@@ -18,7 +18,8 @@ import {
 import { postXeroFeeEntry } from './xeroFeeEntries';
 import { getXeroContact, listXeroContacts, upsertXeroContact } from './xeroContacts';
 import { getXeroItem, listXeroItems, upsertXeroItem } from './xeroItems';
-import { findPushedXeroInvoice, pushXeroInvoice, voidXeroInvoice, xeroInvoicePreflight } from './xeroInvoices';
+import type { BookInvoice } from './accountingInvoiceMatch';
+import { describeXeroInvoice, findPushedXeroInvoice, pushXeroInvoice, readXeroInvoice, voidXeroInvoice, xeroInvoicePreflight } from './xeroInvoices';
 import {
   createXeroPayment, deleteXeroPayment, embedXeroPaymentMarker, extractXeroPaymentMarker, readXeroPaymentChanges,
   xeroPaymentPreflight, XERO_PAYMENT_REF_MAX,
@@ -251,6 +252,11 @@ export class XeroProvider implements AccountingProvider {
   /** Refinement 22: lets a Breeze void reach a create whose response was lost. */
   async findRemoteInvoice(conn: AccountingConnection, invoiceId: string, hint: RemoteInvoiceHint): Promise<{ id: string; remoteVersion?: string } | null> {
     return findPushedXeroInvoice(callContext(conn), invoiceId, hint);
+  }
+
+  async getRemoteInvoice(conn: AccountingConnection, remoteId: string): Promise<BookInvoice | null> {
+    const found = await readXeroInvoice(callContext(conn), remoteId);
+    return found?.InvoiceID ? describeXeroInvoice(found) : null;
   }
 
   // Assumes conn.accessToken is valid (the reconcile worker resolves it first); issues no DB queries.

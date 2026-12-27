@@ -1,3 +1,5 @@
+import type { AccountingPushQuestionFacts } from '@breeze/shared';
+import type { BookInvoice } from './accountingInvoiceMatch';
 import type { PaymentMethod } from '@breeze/shared';
 import type { AccountingConnection, AccountingEnvironment } from './accountingConnectionService';
 
@@ -305,37 +307,34 @@ export interface AccountingInvoicePushHooks {
   /** The provider refused that create for certain, so it made nothing. Not
    *  called when the answer is missing or unclear. */
   createRefused?: () => void;
-  /** Set when an earlier create of this invoice was sent and never confirmed. */
-  earlierCreate?: EarlierInvoiceCreate;
+  /** Which of these remote ids belong to other Breeze invoices. */
+  linkedElsewhere?: LinkedElsewhere;
+  /**
+   * Set when an earlier create of this invoice was sent and never confirmed. The
+   * provider then looks for it first (accountingInvoiceMatch.ts): surely ours is
+   * linked as it stands, without a write, and anything unclear is a question.
+   */
+  earlierCreate?: {
+    /** So long ago that the provider may no longer recognise a repeat of that create. */
+    expired: boolean;
+    /** Nobody asked for this push, so "nothing found" after that time is a question as well. */
+    automatic: boolean;
+  };
+  /** A person answered this question with "create a new one". Any other question is asked again. */
+  createDespite?: AccountingPushQuestionFacts;
 }
 
-/**
- * An earlier create of this invoice may be in the books (#15344). The provider
- * looks for it first. One that surely is ours is linked as it stands, without a
- * write: somebody may have worked on it meanwhile. Anything unclear is refused
- * for a person (`remote_unclear`, `number_taken`, `remote_missing`), and so is a
- * second number while it is unclear.
- */
-export interface EarlierInvoiceCreate {
-  /** A person looked in the books and pushes this invoice again: go on where Breeze alone would stop. */
-  personLooked: boolean;
-  /** The books show nothing. `ask`: refuse with `remote_absent` instead of creating. */
-  whenAbsent: 'create' | 'ask';
-  /** So long ago that the provider may no longer recognise a repeat of that create. */
-  expired: boolean;
-  /** Which of these remote ids belong to other Breeze invoices. */
-  linkedElsewhere: (remoteIds: readonly string[]) => Promise<ReadonlySet<string>>;
-}
+export type LinkedElsewhere = (remoteIds: readonly string[]) => Promise<ReadonlySet<string>>;
 
 /** What identifies a pushed invoice in books that keep no Breeze id on it. */
 export interface RemoteInvoiceHint {
   docNumber: string | null;
   customerId: string | null;
   currencyCode: string;
-  total: string;
+  subtotal: string;
   /** ISO date of the invoice. */
   txnDate: string | null;
-  linkedElsewhere: EarlierInvoiceCreate['linkedElsewhere'];
+  linkedElsewhere: LinkedElsewhere;
 }
 
 export interface AccountingFeeEntryHooks {
@@ -555,11 +554,14 @@ export interface AccountingProvider {
    * OPTIONAL (Xero W04, refinement 22). The live remote invoice a push of this
    * Breeze invoice created, or null. Lets a void reach a create whose response
    * was lost. Xero goes by its adoption key (the Reference). QuickBooks keeps
-   * no Breeze id, so it goes by number, customer, total and currency, because a
+   * no Breeze id, so it goes by what accountingInvoiceMatch.ts compares, because a
    * void cannot be taken back. Null means: the books do not show it. When an
-   * invoice there may be ours but that is not certain, it throws `remote_unclear`.
+   * invoice there may be ours but that is not certain, it throws an
+   * `InvoicePushQuestion`, or `remote_unclear` when there is nothing to compare.
    */
   findRemoteInvoice?(conn: AccountingConnection, invoiceId: string, hint: RemoteInvoiceHint): Promise<{ id: string; remoteVersion?: string } | null>;
+  /** OPTIONAL (#15344). One invoice in the books by its id, or null: read again right before a person's "link this invoice". */
+  getRemoteInvoice?(conn: AccountingConnection, remoteId: string): Promise<BookInvoice | null>;
   /** Post or adopt a separate cash entry for an already collected or refunded processing fee. */
   postFeeEntry(conn: AccountingConnection, entry: AccountingFeeEntryPayload, hooks?: AccountingFeeEntryHooks): Promise<RemoteRef>;
   /**

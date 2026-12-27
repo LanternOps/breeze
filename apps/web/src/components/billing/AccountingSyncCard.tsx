@@ -4,9 +4,11 @@ import { AlertTriangle, CheckCircle2, Clock, Loader2 } from 'lucide-react';
 import '../../lib/i18n';
 import { fetchWithAuth } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
-import { runAction, handleActionError } from '../../lib/runAction';
+import type { AccountingPushAnswer, AccountingPushQuestion } from '@breeze/shared';
+import { ActionError, runAction, handleActionError } from '../../lib/runAction';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import type { AccountingSyncSummary, InvoiceStatus } from './invoiceTypes';
+import AccountingPushQuestionDialog, { useAccountingQuestionText, type AccountingQuestionInvoice } from './AccountingPushQuestionDialog';
 import { ACCOUNTING_PROVIDER_NAMES, accountingPath, type AccountingProviderId } from '../../lib/accountingProviders';
 
 const UNAUTHORIZED = () => void navigateTo('/login', { replace: true });
@@ -49,6 +51,8 @@ interface Props {
    * mount watch rather than a watch armed on a guess.
    */
   invoiceTouchedAt?: string | null;
+  /** What Breeze shows next to an invoice it found in the accounting system. */
+  invoice?: AccountingQuestionInvoice;
   /** `can('invoices','write')` — the same permission the push route requires. */
   canPush: boolean;
   /**
@@ -76,6 +80,12 @@ function isPushable(status: AccountingSyncSummary['syncStatus']): boolean {
  *  reads one of them. */
 function isSettled(status: AccountingSyncSummary['syncStatus']): boolean {
   return status === 'synced' || status === 'synced_with_tax_variance' || status === 'error';
+}
+
+/** The question that a refused push carries, if any. */
+function questionOf(body: unknown): AccountingPushQuestion | null {
+  const question = (body as { question?: AccountingPushQuestion } | null | undefined)?.question;
+  return question && typeof question.id === 'string' && Array.isArray(question.found) ? question : null;
 }
 
 /** Poll cadence and ceiling for the post-issue / post-push watch. The ceiling
@@ -115,9 +125,18 @@ function shouldWatchOnMount(
   return age < MOUNT_WATCH_MAX_AGE_MS;
 }
 
-export default function AccountingSyncCard({ provider, invoiceId, sync, invoiceStatus, invoiceTouchedAt, canPush, onChanged }: Props) {
+export default function AccountingSyncCard({ provider, invoiceId, sync, invoiceStatus, invoiceTouchedAt, invoice, canPush, onChanged }: Props) {
   const { t } = useTranslation('billing');
   const [pushing, setPushing] = useState(false);
+  const [answering, setAnswering] = useState<AccountingPushAnswer | null>(null);
+  const [deciding, setDeciding] = useState(false);
+  // The question of a 409, until the invoice is read again and brings its own.
+  const [refused, setRefused] = useState<AccountingPushQuestion | null>(null);
+  useEffect(() => { setRefused(null); }, [sync]);
+  const question = refused ?? (invoiceStatus === 'void' ? null : sync?.question ?? null);
+  // Answered elsewhere, or the invoice was voided: nothing is left to decide here.
+  useEffect(() => { if (!question) setDeciding(false); }, [question]);
+  const questionText = useAccountingQuestionText(question, sync ? ACCOUNTING_PROVIDER_NAMES[sync.provider] : '');
   // The push is in flight somewhere server-side; poll the invoice until the
   // mapping row settles. Armed on a fresh mount of a just-issued invoice and
   // on the draft -> issued transition. NOT armed by the manual push button:
@@ -193,6 +212,8 @@ export default function AccountingSyncCard({ provider, invoiceId, sync, invoiceS
   // affordance has to go, or the operator double-submits the very push they
   // are waiting on.
   const pushable = canPush && provider !== null && statusPushable && !voided && !remoteDeleted && !watching;
+  // An open question comes first: a push without its answer would only ask it again.
+  const decidable = pushable && question !== null;
   // Display name for the {{provider}} interpolation below. Always read off
   // the synced record's OWN provider (`sync.provider`), never the caller's
   // `provider` prop — that prop can be null (or, in principle, a different
@@ -219,17 +240,25 @@ export default function AccountingSyncCard({ provider, invoiceId, sync, invoiceS
         ? Clock
         : AlertTriangle;
 
-  async function push() {
+  async function push(answer?: AccountingPushAnswer) {
     if (!provider) return;
-    setPushing(true);
+    if (answer) setAnswering(answer); else setPushing(true);
     try {
       await runAction({
-        request: () =>
-          fetchWithAuth(accountingPath(provider, `/invoices/${invoiceId}/push`), { method: 'POST' }),
+        request: () => fetchWithAuth(accountingPath(provider, `/invoices/${invoiceId}/push`), {
+          method: 'POST',
+          ...(answer ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ answer }) } : {}),
+        }),
         errorFallback: t('invoiceDetail.accountingSync.pushFailed', { provider: providerName }),
-        successMessage: t('invoiceDetail.accountingSync.pushed', { provider: providerName }),
+        successMessage: answer?.choice === 'link'
+          ? t('invoiceDetail.accountingSync.question.linked', { provider: providerName })
+          : t('invoiceDetail.accountingSync.pushed', { provider: providerName }),
+        friendly: (code) => (code === 'question_stale' ? t('invoiceDetail.accountingSync.question.stale', { provider: providerName }) : undefined),
+        // The question itself is the message: the dialog opens with it.
+        suppressErrorToast: (_status, _code, body) => questionOf(body) !== null,
         onUnauthorized: UNAUTHORIZED,
       });
+      setDeciding(false);
       // No watch here: unlike the auto-push path, this route AWAITS the
       // QuickBooks call and returns the settled syncStatus, so the refetch
       // already reads the outcome. Arming the watch would strand a retry from
@@ -237,12 +266,17 @@ export default function AccountingSyncCard({ provider, invoiceId, sync, invoiceS
       // again to end it.
       onChanged();
     } catch (err) {
-      // A typed 409 (currency_mismatch, customer_not_mapped, …) has already
-      // been toasted by runAction with the route's own message; deliberately
-      // no refetch, because nothing about the invoice changed.
       handleActionError(err, t('invoiceDetail.accountingSync.pushFailed', { provider: providerName }));
+      if (err instanceof ActionError && err.status === 409) {
+        // The row says more than this card shows: a question, or the end of one.
+        const asked = questionOf(err.body);
+        setRefused(asked);
+        setDeciding(asked !== null);
+        onChanged();
+      }
     } finally {
       setPushing(false);
+      setAnswering(null);
     }
   }
 
@@ -265,7 +299,13 @@ export default function AccountingSyncCard({ provider, invoiceId, sync, invoiceS
           </p>
         )}
 
-        {syncStatus === 'error' && sync.lastError && (
+        {question && (
+          <p className="text-xs text-warning-ink" data-testid="invoice-accounting-sync-question">
+            {questionText} {t('invoiceDetail.accountingSync.question.nothingSent')}
+          </p>
+        )}
+
+        {syncStatus === 'error' && sync.lastError && !question && (
           <p className="text-xs text-red-700" data-testid="invoice-accounting-sync-error">
             {sync.lastError}
           </p>
@@ -299,7 +339,18 @@ export default function AccountingSyncCard({ provider, invoiceId, sync, invoiceS
           </p>
         )}
 
-        {pushable && (
+        {decidable && (
+          <button
+            type="button"
+            data-testid="invoice-accounting-sync-decide"
+            onClick={() => setDeciding(true)}
+            className="inline-flex w-full items-center justify-center rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted"
+          >
+            {t('invoiceDetail.accountingSync.question.decide')}
+          </button>
+        )}
+
+        {pushable && !decidable && (
           <button
             type="button"
             data-testid="invoice-accounting-sync-push"
@@ -312,6 +363,15 @@ export default function AccountingSyncCard({ provider, invoiceId, sync, invoiceS
           </button>
         )}
       </div>
+
+      <AccountingPushQuestionDialog
+        question={deciding ? question : null}
+        provider={providerName}
+        invoice={invoice ?? { number: question?.number ?? null, total: null, currency: null, date: null }}
+        busy={answering}
+        onAnswer={(answer) => void push(answer)}
+        onClose={() => setDeciding(false)}
+      />
     </div>
   );
 }

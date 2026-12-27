@@ -140,7 +140,7 @@ export async function oweInvoiceVoid(tx: DbExecutor, invoiceId: string, partnerI
   await tx.delete(accountingEntityMappings).where(and(rows, eq(accountingEntityMappings.pendingOp, 'push'), nothingSent));
   const now = new Date();
   await tx.update(accountingEntityMappings)
-    .set({ ...touchInvoiceRow(now), pendingOp: 'void', pendingSince: now, terminalReason: null })
+    .set({ ...touchInvoiceRow(now), pendingOp: 'void', pendingSince: now, terminalReason: null, pushQuestion: null })
     .where(and(rows, notRemoteDeleted));
 }
 

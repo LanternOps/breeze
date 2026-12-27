@@ -202,6 +202,13 @@ describe('what an invoice job settles on the mapping row (#15344)', () => {
     expect(outbox.oweInvoiceVoid).toHaveBeenCalledWith(expect.anything(), INV_ID, PARTNER_ID);
     voidInvoiceMock.mockReset();
   });
+  it('a push that may still become visible stays owed: no failure, no job retry', async () => {
+    getConnectionMock.mockResolvedValue(connectionRow());
+    pushInvoiceMock.mockRejectedValueOnce(refuse('create_unconfirmed'));
+    await processAccountingSyncJob(push);
+    expect(outbox.postponeInvoiceWork).toHaveBeenCalledWith(REF, 'push');
+    expect(outbox.failInvoiceWork).not.toHaveBeenCalled();
+  });
   it('a push on the wire keeps its claim while the void waits', async () => {
     getConnectionMock.mockResolvedValue(connectionRow());
     voidInvoiceMock.mockRejectedValueOnce(refuse('sync_in_progress'));

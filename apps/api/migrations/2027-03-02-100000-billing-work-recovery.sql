@@ -57,3 +57,6 @@ ALTER TABLE accounting_entity_mappings ADD COLUMN IF NOT EXISTS create_unclear_s
 -- previous API version writes updated_at only, and existing rows have NULL here:
 -- both mean "nobody knows", and a push or void then looks in the books first.
 ALTER TABLE accounting_entity_mappings ADD COLUMN IF NOT EXISTS create_checked_at timestamptz;
+-- What Breeze asks a person before it links or creates such an invoice: the
+-- question's id and what was found in the books. NULL = no open question.
+ALTER TABLE accounting_entity_mappings ADD COLUMN IF NOT EXISTS push_question jsonb;

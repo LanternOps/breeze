@@ -174,8 +174,9 @@ describe('QuickbooksProvider boundary covers every public async method', () => {
       { remoteEntityId: '310', remoteSyncToken: '4' },
     ),
     findRemoteInvoice: (p) => p.findRemoteInvoice(conn(), 'inv-1', {
-      docNumber: 'INV-1', customerId: '55', currencyCode: 'USD', total: '10.00', txnDate: null, linkedElsewhere: async () => new Set<string>(),
+      docNumber: 'INV-1', customerId: '55', currencyCode: 'USD', subtotal: '10.00', txnDate: null, linkedElsewhere: async () => new Set<string>(),
     }),
+    getRemoteInvoice: (p) => p.getRemoteInvoice(conn(), '310'),
     createPayment: (p) => p.createPayment(conn(), {
       invoicePaymentId: '11111111-1111-1111-1111-111111111111', remoteCustomerId: '55', remoteInvoiceId: '310',
       amount: '10.00', currencyCode: 'USD', txnDate: '2026-09-01', reference: null,
@@ -192,7 +193,7 @@ describe('QuickbooksProvider boundary covers every public async method', () => {
 
   /** Private async helpers the wrappers call — never reachable from the core. */
   const PRIVATE_ASYNC_HELPERS = new Set([
-    'boundary', 'upsertEntity', 'readEntitySyncToken', 'readInvoiceSyncToken', 'readPaymentSyncToken', 'queryInvoices', 'findEarlierInvoice', 'readLiveInvoice',
+    'boundary', 'upsertEntity', 'readEntitySyncToken', 'readInvoiceSyncToken', 'readPaymentSyncToken', 'queryInvoices', 'lookForInvoice', 'readLiveInvoice',
     'postPaymentDelete', 'fetchCdcWindow', 'backfillOverflowedEntity', 'qboRequest', 'requestTokens',
   ]);
 
@@ -203,7 +204,7 @@ describe('QuickbooksProvider boundary covers every public async method', () => {
       return typeof fn === 'function' && fn.constructor.name === 'AsyncFunction';
     });
     expect(reflected.sort()).toEqual(Object.keys(CALLS).sort());
-    expect(Object.keys(CALLS)).toHaveLength(15);
+    expect(Object.keys(CALLS)).toHaveLength(16);
   });
 
   it.each(Object.keys(CALLS))('%s(): a 400 QBO fault rejects as an AccountingProviderError', async (method) => {

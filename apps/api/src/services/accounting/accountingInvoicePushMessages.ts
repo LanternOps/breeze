@@ -1,3 +1,5 @@
+import type { AccountingFoundInvoice, AccountingPushQuestionFacts } from '@breeze/shared';
+
 /**
  * Operator-visible text of the invoice push/void coordinator
  * (`accountingInvoicePush.ts`), labelled by the provider's display name
@@ -5,6 +7,14 @@
  * label 'QuickBooks' every string is byte-identical to the literal it
  * replaced; accountingInvoicePushMessages.test.ts pins each one.
  */
+const one = (f: AccountingFoundInvoice) =>
+  `${f.number ?? 'no number'}, ${[f.total ?? '?', f.currency].filter(Boolean).join(' ')}${f.date ? `, ${f.date}` : ''}`;
+const foundList = (q: AccountingPushQuestionFacts) => q.found.filter((f) => f.role === 'candidate').map(one).join('; ');
+const numberTaken = (label: string, q: AccountingPushQuestionFacts) => (q.found.some((f) => f.role === 'other_customer')
+  ? `Invoice ${q.number} in ${label} belongs to another customer.` : `Invoice ${q.number} in ${label} is another invoice.`);
+const mayBeThere = (q: AccountingPushQuestionFacts) => (q.found.some((f) => f.role === 'candidate')
+  ? `This invoice may be there under another number (${foundList(q)}).` : 'This invoice may be there under another number.');
+
 export const invoicePushMessages = {
   notPushable: (label: string) =>
     `Invoice must be issued and not void before it can be pushed to ${label}`,
@@ -24,17 +34,40 @@ export const invoicePushMessages = {
     `${label} accepted the invoice sync (remote id ${remoteId}) but Breeze failed to record it — do not retry; contact support to reconcile`,
   voidPushInFlight: (label: string) =>
     `A ${label} push for this invoice is still in flight; the void will be retried once it completes`,
-  // --- #15344: an earlier try was never confirmed, and Breeze cannot tell for certain what it did ---
-  numberInUse: (label: string, number: string) =>
-    `${label} already uses the number ${number} for another invoice, and Breeze could not confirm whether an earlier try reached ${label}. Look for this invoice in ${label}; if it is not there, push it again.`,
-  pushUnclear: (label: string, number: string) =>
-    `${label} has an invoice that may be this one, but its number or its amount is not the same, so Breeze did not link it. Compare it with invoice ${number}. If it is this invoice, correct it in ${label} and push again. If it is another one, push again to create this invoice.`,
-  notFound: (label: string, number: string) =>
-    `Breeze could not find this invoice in ${label}, and could not confirm whether an earlier try created it. Look for invoice ${number} in ${label}; if it is not there, push it again.`,
+  // --- #15344: Breeze cannot tell for certain whether the invoice is there already ---
+  /** Kept on the row next to the question itself; the invoice page words the question from its facts. */
+  question: (label: string, q: AccountingPushQuestionFacts) => {
+    const end = `Nothing was sent. Open the invoice in Breeze to choose what to do.`;
+    switch (q.kind) {
+      case 'differs': return `${label} has an invoice ${q.number} for this customer, but its amount or its currency is not the same (${foundList(q)}). ${end}`;
+      case 'several': return `${label} has more than one invoice ${q.number} for this customer (${foundList(q)}). ${end}`;
+      case 'taken': return `${numberTaken(label, q)} ${mayBeThere(q)} ${end}`;
+      case 'other_number': return `${mayBeThere(q)} ${end}`;
+      case 'absent': return `Breeze could not find this invoice in ${label}, and could not confirm whether an earlier try created it. ${end}`;
+    }
+  },
+  questionStale: (label: string) =>
+    `This question was answered already, or the invoice in ${label} changed since. Nothing was sent. Push the invoice again to look for it once more.`,
+  linkRefused: (label: string, why: 'gone' | 'other_customer' | 'other_invoice' | 'changed') =>
+    `Breeze did not link the invoice: in ${label} it ${({
+      gone: 'was voided or deleted', other_customer: 'belongs to another customer now', other_invoice: 'is linked to another Breeze invoice',
+      changed: 'has another number, amount or currency now',
+    } as const)[why]}. Push the invoice again to look for it once more.`,
+  linkUnread: (label: string, fault: string) =>
+    `Breeze could not read the invoice in ${label}${fault}, so it did not link it. Try again.`,
+  notVisible: (label: string) =>
+    `${label} says that the number of this invoice is in use, but does not show that invoice yet. It may be this one, from an earlier try. Try again in a few minutes.`,
   gaveUpPush: (label: string) =>
     `Breeze could not confirm within 7 days that this invoice is in ${label}, and stopped trying. Look for it in ${label}; if it is not there, push it again.`,
-  voidUnclear: (label: string, number: string) =>
-    `Breeze could not tell for certain whether this invoice is in ${label}, so it did not void anything there. Look for invoice ${number} in ${label} and void it there if you find it.`,
+  voidUnclear: (label: string, q: AccountingPushQuestionFacts) => {
+    const check = `If it is this invoice, void it there.`;
+    if (q.kind === 'taken') return `Breeze did not void anything in ${label}. ${numberTaken(label, q)} ${mayBeThere(q)} ${check}`;
+    if (q.kind === 'other_number') return `Breeze did not void anything in ${label}. ${mayBeThere(q)} ${check}`;
+    if (q.kind === 'several') return `Breeze did not void anything in ${label}. It has more than one invoice ${q.number} for this customer (${foundList(q)}). If one of them is this invoice, void it there.`;
+    return `Breeze did not void anything in ${label}. It has an invoice ${q.number} for this customer, but not with the same money (${foundList(q)}). ${check}`;
+  },
+  voidNoCustomer: (label: string) =>
+    `Breeze did not void anything in ${label}, because this organization is not linked to a ${label} customer any more. If an earlier try created this invoice there, void it there.`,
   voidNotVisible: (label: string) =>
     `${label} does not show this invoice yet, and an earlier try may still have created it; the void waits`,
   // --- Xero W04 refusals (terminal; see accountingInvoicePush.ts `invoicePushRefusal`) ---
@@ -45,14 +78,3 @@ export const invoicePushMessages = {
   remoteLocked: (label: string) =>
     `${label} will not update this invoice because a payment or credit is applied to it there, and its amounts differ from Breeze — remove or unapply it in ${label}, then push again`,
 } as const;
-
-/**
- * Did Breeze already ask a person to look for this invoice in the books? The next
- * push of that one invoice by hand is then the answer.
- */
-export function askedAPerson(lastError: string | null | undefined, label: string, number: string): boolean {
-  if (!lastError) return false;
-  const m = invoicePushMessages;
-  return [m.numberInUse(label, number), m.pushUnclear(label, number), m.notFound(label, number)].includes(lastError)
-    || lastError.startsWith(m.gaveUpPush(label));
-}

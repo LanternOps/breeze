@@ -2426,7 +2426,32 @@
       "pushed": "Invoice pushed to {{provider}}.",
       "pushFailed": "Failed to push the invoice to {{provider}}.",
       "voidedHint": "This invoice is voided — there is nothing to push to {{provider}}.",
-      "remoteDeletedHint": "This invoice was deleted in {{provider}}. Pushing again would create a duplicate — resolve it in {{provider}} first."
+      "remoteDeletedHint": "This invoice was deleted in {{provider}}. Pushing again would create a duplicate — resolve it in {{provider}} first.",
+      "question": {
+        "title": "Is this invoice in {{provider}} already?",
+        "differs": "{{provider}} has an invoice {{number}} for this customer, but its amount or its currency is not the same.",
+        "several": "{{provider}} has more than one invoice {{number}} for this customer.",
+        "takenByCustomer": "Invoice {{number}} in {{provider}} belongs to another customer. This invoice may be there under another number.",
+        "takenByInvoice": "Invoice {{number}} in {{provider}} is another invoice. This invoice may be there under another number.",
+        "otherNumber": "{{provider}} has no invoice {{number}}, but it has one for this customer with the same date and amount.",
+        "absent": "Breeze could not find this invoice in {{provider}}. An earlier push was never confirmed, so it may still be there.",
+        "nothingSent": "Nothing was sent.",
+        "inBreeze": "This invoice in Breeze",
+        "remoteId": "ID {{id}}",
+        "roleSameCustomer": "Same customer.",
+        "roleOtherCurrency": "Same customer, another currency.",
+        "roleOtherCustomer": "Belongs to another customer.",
+        "roleOtherInvoice": "Belongs to another invoice in Breeze.",
+        "link": "Link this invoice",
+        "linkHint": "Linking changes nothing in {{provider}}. From then on, changes and payments of this invoice go to the linked one.",
+        "create": "Create a new one",
+        "createHint": "Create a new one only if you looked in {{provider}} and this invoice is not there.",
+        "noCreateHint": "Breeze does not create a second invoice {{number}} for this customer. If the invoice in {{provider}} is a different one, change its number there, then push again.",
+        "later": "Decide later",
+        "decide": "Compare and decide",
+        "linked": "Invoice linked in {{provider}}.",
+        "stale": "This was decided already, or the invoice in {{provider}} changed. Nothing was sent. Push the invoice again to look for it once more."
+      }
     }
   },
   "invoiceDocument": {

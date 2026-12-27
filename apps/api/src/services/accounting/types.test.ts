@@ -187,7 +187,7 @@ describe('invoice push preflight (Xero W04)', () => {
       | undefined
     >();
   });
-  it('declares an optional lookup of a pushed invoice by its Breeze id, or by number, customer and total (refinement 22, #15344)', () => {
+  it('declares an optional lookup of a pushed invoice by its Breeze id, or by number, customer and amount (refinement 22, #15344)', () => {
     expectTypeOf<AccountingProvider['findRemoteInvoice']>().toEqualTypeOf<
       ((conn: AccountingConnection, invoiceId: string, hint: RemoteInvoiceHint) => Promise<{ id: string; remoteVersion?: string } | null>) | undefined
     >();

@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import AccountingSyncCard from './AccountingSyncCard';
+import type { AccountingPushQuestion } from '@breeze/shared';
 import type { AccountingSyncSummary, InvoiceStatus } from './invoiceTypes';
 import { fetchWithAuth } from '../../stores/auth';
 
@@ -263,7 +264,7 @@ describe('AccountingSyncCard', () => {
     expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
   });
 
-  it('surfaces a typed push rejection and does not refetch', async () => {
+  it('surfaces a typed push rejection and reads the invoice again', async () => {
     const onChanged = vi.fn();
     fetchMock.mockResolvedValue(
       json({ error: 'currency_mismatch', message: 'Invoice currency EUR does not match the QuickBooks home currency USD.' }, false, 409),
@@ -273,7 +274,7 @@ describe('AccountingSyncCard', () => {
     fireEvent.click(screen.getByTestId('invoice-accounting-sync-push'));
 
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
-    expect(onChanged).not.toHaveBeenCalled();
+    expect(onChanged).toHaveBeenCalledTimes(1);
     // Button must come back so the operator can retry after fixing the mapping.
     await waitFor(() => expect(screen.getByTestId('invoice-accounting-sync-push')).not.toBeDisabled());
   });
@@ -295,7 +296,7 @@ describe('AccountingSyncCard', () => {
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(
       expect.objectContaining({ type: 'error', message: expect.stringContaining('deleted') }),
     ));
-    expect(onChanged).not.toHaveBeenCalled();
+    expect(onChanged).toHaveBeenCalledTimes(1);
   });
 
   // Ruling R6 (Xero W01c): a throttled provider answers 429
@@ -704,5 +705,113 @@ describe('AccountingSyncCard live sync watch on a fresh mount', () => {
     expect(screen.getByTestId('invoice-accounting-sync-status')).toHaveTextContent('Not pushed yet');
     act(() => { vi.advanceTimersByTime(60000); });
     expect(onChanged).not.toHaveBeenCalled();
+  });
+});
+
+describe('an invoice that may be in the accounting system already', () => {
+  const question = (over: Partial<AccountingPushQuestion> = {}): AccountingPushQuestion => ({
+    id: 'q-1', askedAt: '2026-12-27T10:00:00Z', kind: 'other_number', number: 'INV-2026-0007', canCreate: true,
+    found: [{ remoteId: '310', number: '1043', total: '107.01', currency: 'USD', date: '2026-12-27', role: 'candidate', canLink: true }], ...over,
+  });
+  const invoice = { number: 'INV-2026-0007', total: '107.00', currency: 'USD', date: '2026-12-27' };
+  const card = (s: AccountingSyncSummary, onChanged = vi.fn(), canPush = true) => (
+    <AccountingSyncCard provider="quickbooks" invoiceId="inv-1" sync={s} invoiceStatus="sent" invoice={invoice} canPush={canPush} onChanged={onChanged} />
+  );
+  const withQuestion = (q = question()) => sync({ syncStatus: 'error', lastError: 'server text', question: q });
+  const sent = (call = 0) => JSON.parse(String((fetchMock.mock.calls[call]![1] as RequestInit).body));
+  beforeEach(() => {
+    vi.clearAllMocks();
+    fetchMock.mockResolvedValue(json({ syncStatus: 'synced', docNumber: '1043', taxVarianceCents: null }));
+  });
+
+  it('says what was found and offers to decide instead of to push', () => {
+    render(card(withQuestion()));
+    expect(screen.getByTestId('invoice-accounting-sync-question')).toHaveTextContent('QuickBooks has no invoice INV-2026-0007, but it has one for this customer with the same date and amount.');
+    expect(screen.queryByTestId('invoice-accounting-sync-error')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('invoice-accounting-sync-push')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('invoice-accounting-sync-decide'));
+    const found = screen.getByTestId('accounting-question-found-310');
+    for (const part of ['1043', '107.01', 'USD', '310', 'Same customer.']) expect(found).toHaveTextContent(part);
+    expect(screen.getByTestId('accounting-question-breeze')).toHaveTextContent('INV-2026-0007');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['accounting-question-link-310', { questionId: 'q-1', choice: 'link', remoteId: '310' }, 'Invoice linked in QuickBooks.'],
+    ['accounting-question-create', { questionId: 'q-1', choice: 'create' }, 'Invoice pushed to QuickBooks.'],
+  ])('%s sends the choice with the question it answers', async (button, answer, toast) => {
+    const onChanged = vi.fn();
+    render(card(withQuestion(), onChanged));
+    fireEvent.click(screen.getByTestId('invoice-accounting-sync-decide'));
+    fireEvent.click(screen.getByTestId(button));
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(sent()).toEqual({ answer });
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message: toast }));
+    await waitFor(() => expect(screen.queryByTestId('accounting-question-dialog')).not.toBeInTheDocument());
+  });
+
+  it('an old card: the push is answered with the question, which opens at once, and the card is read again', async () => {
+    fetchMock.mockResolvedValueOnce(json({ error: 'remote_ambiguous', message: 'server text', question: question() }, false, 409));
+    const onChanged = vi.fn();
+    const view = render(card(sync({ syncStatus: 'error', lastError: 'boom' }), onChanged));
+    fireEvent.click(screen.getByTestId('invoice-accounting-sync-push'));
+    await waitFor(() => expect(screen.getByTestId('accounting-question-dialog')).toBeInTheDocument());
+    expect((fetchMock.mock.calls[0]![1] as RequestInit).body).toBeUndefined();
+    expect(onChanged).toHaveBeenCalledTimes(1);
+    expect(showToast).not.toHaveBeenCalled(); // the dialog is the message
+    // The refetched row brings the same question: the dialog stays.
+    view.rerender(card(withQuestion(), onChanged));
+    expect(screen.getByTestId('accounting-question-dialog')).toBeInTheDocument();
+  });
+
+  it('an answer that comes too late is replaced by the question that is open now', async () => {
+    fetchMock.mockResolvedValueOnce(json({ error: 'remote_ambiguous', message: 'x', question: question({ id: 'q-2', kind: 'differs', canCreate: false }) }, false, 409));
+    render(card(withQuestion()));
+    fireEvent.click(screen.getByTestId('invoice-accounting-sync-decide'));
+    fireEvent.click(screen.getByTestId('accounting-question-create'));
+    await waitFor(() => expect(screen.getByTestId('accounting-question-no-create')).toBeInTheDocument());
+    expect(screen.queryByTestId('accounting-question-create')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('accounting-question-link-310'));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    expect(sent(1)).toEqual({ answer: { questionId: 'q-2', choice: 'link', remoteId: '310' } });
+  });
+
+  it('a question that is over says so, and the card is read again', async () => {
+    fetchMock.mockResolvedValueOnce(json({ error: 'question_stale', message: 'server text' }, false, 409));
+    const onChanged = vi.fn();
+    render(card(withQuestion(), onChanged));
+    fireEvent.click(screen.getByTestId('invoice-accounting-sync-decide'));
+    fireEvent.click(screen.getByTestId('accounting-question-create'));
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: expect.stringContaining('was decided already') }));
+    expect(screen.queryByTestId('accounting-question-dialog')).not.toBeInTheDocument();
+  });
+
+  it('an outage keeps the dialog and the answer', async () => {
+    fetchMock.mockResolvedValueOnce(json({ error: 'provider_error', message: 'QuickBooks is down' }, false, 502));
+    render(card(withQuestion()));
+    fireEvent.click(screen.getByTestId('invoice-accounting-sync-decide'));
+    fireEvent.click(screen.getByTestId('accounting-question-create'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
+    await waitFor(() => expect(screen.getByTestId('accounting-question-create')).toBeEnabled());
+  });
+
+  it('the invoice of another customer cannot be linked, and is named as that', () => {
+    render(card(withQuestion(question({ kind: 'taken', found: [
+      { remoteId: '7', number: 'INV-2026-0007', total: '9.00', currency: 'USD', date: null, role: 'other_customer', canLink: false },
+      { remoteId: '310', number: '1043', total: '107.01', currency: 'USD', date: null, role: 'candidate', canLink: true },
+    ] }))));
+    expect(screen.getByTestId('invoice-accounting-sync-question')).toHaveTextContent('Invoice INV-2026-0007 in QuickBooks belongs to another customer. This invoice may be there under another number.');
+    fireEvent.click(screen.getByTestId('invoice-accounting-sync-decide'));
+    expect(screen.getByTestId('accounting-question-found-7')).toHaveTextContent('Belongs to another customer.');
+    expect(screen.queryByTestId('accounting-question-link-7')).not.toBeInTheDocument();
+    expect(screen.getByTestId('accounting-question-link-310')).toBeInTheDocument();
+  });
+
+  it('without the push permission it is shown, and nothing can be decided', () => {
+    render(card(withQuestion(), vi.fn(), false));
+    expect(screen.getByTestId('invoice-accounting-sync-question')).toBeInTheDocument();
+    expect(screen.queryByTestId('invoice-accounting-sync-decide')).not.toBeInTheDocument();
   });
 });

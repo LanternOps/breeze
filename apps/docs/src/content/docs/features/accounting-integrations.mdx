@@ -100,12 +100,28 @@ solve, such as an organization with no QuickBooks customer, shows **Error**
 right away; solve it, then push the invoice.
 
 If an earlier try may have reached QuickBooks, Breeze first looks for the
-invoice there. When the number, the customer, the total and the currency all
-match, Breeze links that invoice and leaves it as it is. When only some of them
-match, when another invoice has the number, or when Breeze has not found the
-invoice after 20 hours, it stops and the invoice shows **Error** with what to
-compare. Look in QuickBooks, then push the invoice again from its page: that
-push is your answer, and Breeze goes on.
+invoice there. When the number, the customer, the currency and the amount before
+tax all match, Breeze links that invoice and leaves it as it is. If QuickBooks
+computed another tax, the invoice shows **Synced (tax variance)**.
+
+In every other case Breeze sends nothing and asks. The accounting card on the
+invoice page says what was found: number, total, currency, date and ID. Select
+**Compare and decide**, then choose:
+
+- **Link this invoice** connects the invoice in Breeze to the one in QuickBooks.
+  It changes nothing in QuickBooks. You can link only an invoice of the same
+  customer that is not linked to another Breeze invoice.
+- **Create a new one** sends the invoice as a new one. Choose it only if you
+  looked in QuickBooks and the invoice is not there. Breeze does not offer it
+  while QuickBooks has an invoice with the same number for the same customer. If
+  that is a different invoice, change its number in QuickBooks, then push again.
+
+Breeze checks QuickBooks again when you choose. If the invoice there changed in
+the meantime, nothing is sent, and you can push again to look once more.
+
+If the number belongs to another customer in QuickBooks, the card says so. Your
+invoice may then be there under another number. Leave the other customer's
+invoice as it is.
 
 A void of an invoice whose push was never confirmed can take a little more than
 an hour, because a new invoice is not always visible in QuickBooks at once.

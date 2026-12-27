@@ -12,7 +12,9 @@ import {
   index,
   foreignKey,
   check,
+  jsonb,
 } from 'drizzle-orm/pg-core';
+import type { AccountingPushQuestion } from '@breeze/shared';
 import { partners } from './orgs';
 import { users } from './users';
 
@@ -201,6 +203,9 @@ export const accountingEntityMappings = pgTable('accounting_entity_mappings', {
   // Equal to `updated_at` when the last writer of the row keeps the column above.
   // Any other value (NULL, an API version without it) means "nobody knows".
   createCheckedAt: timestamp('create_checked_at', { withTimezone: true }),
+  // Invoice rows: the open question about an invoice in the books that may be
+  // this one. It stays until it is answered, or until the push went through.
+  pushQuestion: jsonb('push_question').$type<AccountingPushQuestion>(),
   lastSyncedAt: timestamp('last_synced_at', { withTimezone: true }),
   lastError: text('last_error'),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),

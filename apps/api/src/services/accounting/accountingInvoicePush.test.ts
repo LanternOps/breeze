@@ -131,6 +131,7 @@ vi.mock('./providerRegistry', () => ({
 
 vi.mock('../sentry', () => ({ captureException: captureExceptionMock }));
 
+import { InvoicePushQuestion } from './accountingInvoiceMatch';
 import { invoices, invoiceLines, accountingEntityMappings } from '../../db/schema';
 import {
   pushInvoiceToAccounting,
@@ -185,7 +186,7 @@ interface MappingRow {
   remoteEntityType: string; remoteEntityId: string | null; remoteSyncToken: string | null;
   remoteCurrencyCode: string | null; remoteDocNumber: string | null;
   linkStatus: string; syncStatus: string; lastError: string | null;
-  updatedAt?: Date; createUnclearSince?: Date | null; createCheckedAt?: Date | null; pendingOp?: string | null; pendingSince?: Date | null;
+  updatedAt?: Date; createUnclearSince?: Date | null; createCheckedAt?: Date | null; pushQuestion?: unknown; pendingOp?: string | null; pendingSince?: Date | null;
 }
 
 function conditionContainsValue(obj: unknown, value: string, seen = new Set<unknown>()): boolean {
@@ -2273,7 +2274,7 @@ describe('Xero W04: labels, preflight and provider refusals', () => {
       await voidInvoiceInAccounting(INVOICE, PARTNER, runCtx);
 
       expect(findRemoteInvoice).toHaveBeenCalledWith(expect.objectContaining({ accessToken: 'fresh-token' }), INVOICE, {
-        docNumber: 'INV-2026-0001', customerId: 'qb-cust-1', currencyCode: 'USD', total: '107.00', txnDate: '2026-09-01',
+        docNumber: 'INV-2026-0001', customerId: 'qb-cust-1', currencyCode: 'USD', subtotal: '100.00', txnDate: '2026-09-01',
         linkedElsewhere: expect.any(Function),
       });
       expect(voidInvoiceMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ invoiceId: INVOICE }), { remoteEntityId: 'xi-lost', remoteSyncToken: 'v1' });
@@ -2331,11 +2332,14 @@ describe('Xero W04: labels, preflight and provider refusals', () => {
       expect(columns).toContain('remote_entity_id');
     });
 
-    it('nothing is voided when the provider cannot say which invoice it is: the message says to look there (#15344)', async () => {
-      providerExtras.findRemoteInvoice = vi.fn(async () => { throw refusal('remote_unclear'); });
+    it('nothing is voided when the provider cannot say which invoice it is: the message says what is there (#15344)', async () => {
+      providerExtras.findRemoteInvoice = vi.fn(async () => {
+        throw new InvoicePushQuestion('xero', { kind: 'differs', number: 'INV-2026-0001', canCreate: false,
+          found: [{ remoteId: 'xi-9', number: 'INV-2026-0001', total: '250.00', currency: 'USD', date: null, role: 'candidate', canLink: true }] });
+      });
       setup({ invoice: { status: 'void' }, mappings: [orgMappingRow(), errorRow()] });
       await expect(voidInvoiceInAccounting(INVOICE, PARTNER, runCtx)).rejects.toMatchObject({
-        code: 'remote_ambiguous', message: expect.stringContaining('Look for invoice INV-2026-0001 in Xero'),
+        code: 'remote_ambiguous', message: expect.stringMatching(/did not void anything in Xero.*INV-2026-0001, 250\.00 USD.*If it is this invoice, void it there/),
       });
       expect(voidInvoiceMock).not.toHaveBeenCalled();
     });

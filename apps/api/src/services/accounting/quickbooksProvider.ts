@@ -2,7 +2,8 @@ import { createHmac, timingSafeEqual } from 'crypto';
 import { toMinorUnits } from '@breeze/shared';
 import { runOutsideDbContext } from '../../db';
 import {
-  invoiceMatchRefusal, matchByNumber, sameMoney, settleEarlierCreate, type BookInvoice, type BookMatch, type WantedInvoice,
+  bookToPushResult, matchByNumber, nothingToCompare, sameMoney, settleDuplicateNumber, settleForVoid, settleLook,
+  type BookInvoice, type BookLook, type WantedInvoice,
 } from './accountingInvoiceMatch';
 import { parseQboFault, qboErrorToProviderError, qboFaultOf } from './quickbooksFault';
 import { adoptFeeEntry, feeEntryDocumentNumber, feeEntryError, feeEntryMarker, findFeeEntry, validateFeeEntry } from './accountingFeeEntry';
@@ -28,9 +29,9 @@ import type {
   ChangeSet,
   ChangeSetPaymentLine,
   ConnectionTokens,
-  EarlierInvoiceCreate,
   InvoicePushResult,
   InvoiceVoidResult,
+  LinkedElsewhere,
   PaymentDeleteResult,
   RealmSettings,
   RemoteAddress,
@@ -228,6 +229,9 @@ interface QboRawInvoice {
   TxnTaxDetail?: { TotalTax?: number };
   CustomerRef?: { value?: string };
   CurrencyRef?: { value?: string };
+  TxnDate?: string;
+  /** Companies outside the US: whether the amounts have the tax in them. */
+  GlobalTaxCalculation?: string;
   Balance?: number;
   PrivateNote?: string;
 }
@@ -333,6 +337,19 @@ export function mapQboCdcPayment(raw: QboRawCdcPayment, conn: AccountingConnecti
 function isDeletedOrVoidedInvoice(raw: Pick<QboRawCdcInvoice, 'status' | 'TotalAmt' | 'Balance' | 'PrivateNote'>): boolean {
   if (raw.status === 'Deleted') return true;
   return raw.TotalAmt === 0 && raw.Balance === 0 && typeof raw.PrivateNote === 'string' && raw.PrivateNote.includes('Voided');
+}
+
+/** A QuickBooks invoice in the neutral form of accountingInvoiceMatch.ts. A discount or shipping line that somebody added counts: it changes the money. */
+function describeQboInvoice(raw: QboRawInvoice, conn: Pick<AccountingConnection, 'homeCurrency'>): BookInvoice {
+  const total = raw.TotalAmt ?? null;
+  const taxTotal = raw.TxnTaxDetail?.TotalTax ?? null;
+  const net = total === null ? [] : [total - (taxTotal ?? 0)];
+  return {
+    id: raw.Id, number: raw.DocNumber ?? null, customerId: raw.CustomerRef?.value ?? null, currency: raw.CurrencyRef?.value ?? conn.homeCurrency ?? null,
+    total, taxTotal, date: raw.TxnDate ?? null, version: raw.SyncToken ?? null, gone: isDeletedOrVoidedInvoice(raw),
+    // A company that enters prices with tax reads the amounts Breeze sent as such prices, so they are its total.
+    beforeTax: total !== null && raw.GlobalTaxCalculation === 'TaxInclusive' ? [...net, total] : net,
+  };
 }
 
 function toQboInvoicePushResult(invoice: QboRawInvoice): InvoicePushResult {
@@ -668,11 +685,22 @@ export class QuickbooksProvider implements AccountingProvider {
   async findRemoteInvoice(conn: AccountingConnection, _invoiceId: string, hint: RemoteInvoiceHint): Promise<{ id: string; remoteVersion?: string } | null> {
     return this.boundary('QuickBooks invoice lookup', async () => {
       // The organization may have been mapped to another customer since, or to none now.
-      if (!hint.docNumber || !hint.customerId) throw invoiceMatchRefusal('quickbooks', 'differs');
-      const match = await this.findEarlierInvoice(conn, { ...hint, docNumber: hint.docNumber }, hint.linkedElsewhere, true);
-      if (match.kind === 'ours') return { id: match.invoice.id, remoteVersion: match.invoice.raw.SyncToken };
-      if (match.kind === 'none' || match.kind === 'voided') return null;
-      throw invoiceMatchRefusal('quickbooks', 'differs');
+      if (!hint.docNumber || !hint.customerId) throw nothingToCompare('quickbooks');
+      const want = { number: hint.docNumber, customerId: hint.customerId, currencyCode: hint.currencyCode, subtotal: hint.subtotal };
+      const found = settleForVoid('quickbooks', await this.lookForInvoice(conn, want, hint.txnDate, hint.linkedElsewhere, { alsoWhenNothingHasTheNumber: true }), want);
+      return found ? { id: found.id, ...(found.version ? { remoteVersion: found.version } : {}) } : null;
+    });
+  }
+
+  /** One invoice as it is in QuickBooks now, or null (#15344). */
+  async getRemoteInvoice(conn: AccountingConnection, remoteId: string): Promise<BookInvoice | null> {
+    return this.boundary('QuickBooks invoice read', async () => {
+      try {
+        return describeQboInvoice(await this.readLiveInvoice(conn, remoteId), conn);
+      } catch (err) {
+        if (isQboObjectNotFound(err)) return null;
+        throw err;
+      }
     });
   }
 
@@ -1083,34 +1111,31 @@ export class QuickbooksProvider implements AccountingProvider {
   }
 
   /**
-   * The invoice that an unconfirmed create left in the books (#15344).
+   * What QuickBooks shows of an invoice that may be there already (#15344).
    *
-   * QuickBooks keeps no Breeze id, so the number is the way in. A company can let
-   * QuickBooks number its invoices, and then ours is there under a number that
-   * Breeze never learned. `underAnyNumber` therefore also looks for an invoice of
-   * this customer with this date and this total. That is a hint and no proof, so
-   * it reads `differs`: a person compares.
+   * QuickBooks keeps no Breeze id, so the number is the way in. But ours can be
+   * there under a number that Breeze never learned: when somebody else has our
+   * number, Breeze sends the invoice without one, and a company can let
+   * QuickBooks number everything. Then an invoice of this customer with our day
+   * and our money is a hint. It is no proof, so it only ever becomes a question.
    */
-  private async findEarlierInvoice(
-    conn: AccountingConnection,
-    want: WantedInvoice & { docNumber: string; txnDate: string | null },
-    linkedElsewhere: EarlierInvoiceCreate['linkedElsewhere'],
-    underAnyNumber: boolean,
-  ): Promise<BookMatch<BookInvoice & { raw: QboRawInvoice }>> {
+  private async lookForInvoice(
+    conn: AccountingConnection, want: WantedInvoice, txnDate: string | null, linkedElsewhere: LinkedElsewhere,
+    /** Our day is always read when somebody else has the number. */
+    readOurDay: { alsoWhenNothingHasTheNumber: boolean },
+  ): Promise<BookLook<BookInvoice>> {
     const literal = (value: string) => `'${value.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
-    const describe = (raw: QboRawInvoice) => ({
-      raw, id: raw.Id, customerId: raw.CustomerRef?.value ?? null, currency: raw.CurrencyRef?.value ?? conn.homeCurrency ?? null,
-      total: raw.TotalAmt ?? null, gone: isDeletedOrVoidedInvoice(raw),
-    });
-    const numbered = (await this.queryInvoices(conn, `DocNumber = ${literal(want.docNumber)}`))
-      .filter((i) => i.DocNumber === want.docNumber).map(describe);
-    const match = matchByNumber(numbered, want, await linkedElsewhere(numbered.map((i) => i.id)));
-    if (match.kind !== 'none' || !underAnyNumber || !want.customerId || !want.txnDate) return match;
-    const sameDay = await this.queryInvoices(conn, `CustomerRef = ${literal(want.customerId)} and TxnDate = ${literal(want.txnDate)}`);
-    if (sameDay.length >= QBO_INVOICE_LOOKUP_MAX) return { kind: 'differs' };
-    const alike = sameDay.map(describe).filter((i) => !i.gone && i.customerId === want.customerId && sameMoney(i, want));
-    const others = await linkedElsewhere(alike.map((i) => i.id));
-    return alike.some((i) => !others.has(i.id)) ? { kind: 'differs' } : match;
+    const describe = async (rows: QboRawInvoice[]) => {
+      const elsewhere = await linkedElsewhere(rows.map((r) => r.Id));
+      return rows.map((r) => ({ ...describeQboInvoice(r, conn), ofAnotherInvoice: elsewhere.has(r.Id) }));
+    };
+    const numbered = (await this.queryInvoices(conn, `DocNumber = ${literal(want.number)}`)).filter((i) => i.DocNumber === want.number);
+    const match = matchByNumber(await describe(numbered), want);
+    const readDay = match.kind === 'taken' || (match.kind === 'none' && readOurDay.alsoWhenNothingHasTheNumber);
+    if (!readDay || !want.customerId || !txnDate) return { match, alike: [] };
+    const ourDay = await this.queryInvoices(conn, `CustomerRef = ${literal(want.customerId)} and TxnDate = ${literal(txnDate)}`);
+    return { match, alike: (await describe(ourDay)).filter((i) => !i.gone && !i.ofAnotherInvoice && i.number !== want.number
+      && i.customerId === want.customerId && sameMoney(i, want)) };
   }
 
   private async pushInvoiceRaw(
@@ -1126,13 +1151,16 @@ export class QuickbooksProvider implements AccountingProvider {
 
     // An earlier create may have landed. `requestid` answers a repeat for 24
     // hours only; after that the same create makes a second invoice, so look first.
-    const earlier = mapping ? undefined : hooks.earlierCreate;
-    if (earlier && invoice.docNumber) {
-      const match = await this.findEarlierInvoice(conn, {
-        docNumber: invoice.docNumber, customerId: invoice.customerRef.id, currencyCode: invoice.currencyCode, total: invoice.total, txnDate: invoice.txnDate,
-      }, earlier.linkedElsewhere, earlier.expired && !earlier.personLooked);
-      const landed = settleEarlierCreate('quickbooks', match, earlier);
-      if (landed) return toQboInvoicePushResult(landed.raw);
+    const want: WantedInvoice | null = mapping || !invoice.docNumber ? null : {
+      number: invoice.docNumber, customerId: invoice.customerRef.id, currencyCode: invoice.currencyCode, subtotal: invoice.subtotal,
+    };
+    const look = (w: WantedInvoice) => this.lookForInvoice(conn, w, invoice.txnDate, hooks.linkedElsewhere ?? (async () => new Set<string>()), {
+      // Within a day the repeated create gets the first answer again, so no hint is needed.
+      alsoWhenNothingHasTheNumber: hooks.earlierCreate?.expired === true || hooks.createDespite !== undefined,
+    });
+    if (want && (hooks.earlierCreate || hooks.createDespite)) {
+      const landed = settleLook('quickbooks', await look(want), want, hooks);
+      if (landed) return bookToPushResult(landed);
     }
 
     const lineMappingByLineId = new Map(lineMappings.map((m) => [m.invoiceLineId, m]));
@@ -1219,7 +1247,7 @@ export class QuickbooksProvider implements AccountingProvider {
     // One full push attempt at a given SyncToken, including the
     // DocNumber-duplicate fallback (which is about the document number, not the
     // revision, so it lives inside the attempt rather than around it).
-    const attempt = async (syncToken: string | null): Promise<{ Invoice?: QboRawInvoice }> => {
+    const attempt = async (syncToken: string | null): Promise<{ Invoice?: QboRawInvoice } | { landed: BookInvoice }> => {
       try {
         return await send(true, syncToken);
       } catch (err) {
@@ -1229,8 +1257,10 @@ export class QuickbooksProvider implements AccountingProvider {
         // attempt that actually succeeded but whose response was lost), so
         // retrying with the same number would loop forever — let QBO assign one.
         if (e.status === 400 && invoice.docNumber && typeof e.body === 'string' && /Duplicate Document Number/i.test(e.body)) {
-          // While an earlier create is unclear, a second number could be a second invoice.
-          if (earlier && !earlier.personLooked) throw err;
+          // Whose number is it? Without ours, a create next to an invoice that
+          // has our number and our customer would be a second invoice (#15344).
+          const landed = want ? settleDuplicateNumber('quickbooks', await look(want), want, hooks) : null;
+          if (landed) return { landed };
           // A retry is a later write than the one the caller checked its
           // destination for: the caller rechecks it before this one goes out.
           await hooks.beforeRetry?.();
@@ -1240,7 +1270,7 @@ export class QuickbooksProvider implements AccountingProvider {
       }
     };
 
-    let parsed: { Invoice?: QboRawInvoice };
+    let parsed: { Invoice?: QboRawInvoice } | { landed: BookInvoice };
     try {
       parsed = await attempt(mapping ? mapping.remoteSyncToken : null);
     } catch (err) {
@@ -1260,6 +1290,7 @@ export class QuickbooksProvider implements AccountingProvider {
       parsed = await attempt(freshSyncToken);
     }
 
+    if ('landed' in parsed) return bookToPushResult(parsed.landed);
     if (!parsed.Invoice?.Id) throw new Error('QuickBooks invoice response was missing an Id');
     return toQboInvoicePushResult(parsed.Invoice);
   }

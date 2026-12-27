@@ -14,7 +14,8 @@ import { formatWorkDate } from '@breeze/shared';
 import { capWithSuffix } from './accountingLineDescription';
 import { AccountingProviderError, isAccountingProviderError, providerErrorKindOf } from './accountingProviderError';
 import {
-  invoiceMatchRefusal, matchByNumber, sameMoney, settleEarlierCreate, type BookInvoice, type BookMatch, type WantedInvoice,
+  bookToPushResult, InvoicePushQuestion, matchByNumber, nothingToCompare, pushQuestionOf, sameMoney, settleDuplicateNumber, settleForVoid, settleLook,
+  voidedInBooks, type BookInvoice, type BookLook, type WantedInvoice,
 } from './accountingInvoiceMatch';
 import { allocateInvoiceTax, isZeroAmount } from './accountingTaxAllocation';
 import { parseXeroDate, requireXeroBody, xeroApiGet, xeroApiWrite, xeroArray, xeroQuery, type XeroCallContext } from './xeroHttp';
@@ -22,7 +23,7 @@ import { readXeroItemRefs, type XeroItemRef } from './xeroItems';
 import type { AccountingConnection } from './accountingConnectionService';
 import type {
   AccountingInvoiceLineMapping, AccountingInvoiceLinePayload, AccountingInvoicePayload, AccountingInvoicePreflightRefusal,
-  AccountingInvoicePushHooks, EarlierInvoiceCreate, InvoicePushResult, InvoiceVoidResult, RemoteInvoiceHint,
+  AccountingInvoicePushHooks, InvoicePushResult, InvoiceVoidResult, LinkedElsewhere, RemoteInvoiceHint,
 } from './types';
 
 export const XERO_INVOICE_REFERENCE_PREFIX = 'breeze:';
@@ -291,33 +292,39 @@ export async function findXeroInvoicesByReference(
 }
 
 /**
- * What the books say about our number (#15344). A number is no proof: another
+ * What Xero shows under our number (#15344). A number is no proof: another
  * contact's invoice can have it, and one whose Reference names another Breeze
- * invoice is never ours.
+ * invoice is never ours. No look at our day as for QuickBooks: an invoice that
+ * went in without our number carries our Reference.
  */
-async function matchXeroInvoiceByNumber(
-  ctx: XeroCallContext, invoiceId: string, docNumber: string, want: WantedInvoice, linkedElsewhere: EarlierInvoiceCreate['linkedElsewhere'],
-): Promise<BookMatch<BookInvoice & { raw: XeroInvoice }>> {
+async function lookByNumber(
+  ctx: XeroCallContext, invoiceId: string, want: WantedInvoice, linkedElsewhere: LinkedElsewhere,
+): Promise<BookLook<BookInvoice>> {
   const operation = 'Xero invoice lookup';
   const body = requireXeroBody(
-    await xeroApiGet<InvoicesBody | null>(ctx, `Invoices${xeroQuery({ InvoiceNumbers: docNumber, unitdp: 4 })}`, operation), operation,
+    await xeroApiGet<InvoicesBody | null>(ctx, `Invoices${xeroQuery({ InvoiceNumbers: want.number, unitdp: 4 })}`, operation), operation,
   );
   const numbered = xeroArray<XeroInvoice>(body.Invoices)
-    .filter((i) => i.InvoiceID && (i.Type ?? 'ACCREC') === 'ACCREC' && i.InvoiceNumber === docNumber)
-    .map((raw) => ({ ...describeXeroInvoice(raw), ofAnotherInvoice: raw.Reference?.startsWith(XERO_INVOICE_REFERENCE_PREFIX) === true
-      && raw.Reference !== xeroInvoiceReference(invoiceId) }));
-  return matchByNumber(numbered, want, await linkedElsewhere(numbered.map((i) => i.id)));
+    .filter((i) => i.InvoiceID && (i.Type ?? 'ACCREC') === 'ACCREC' && i.InvoiceNumber === want.number);
+  const elsewhere = await linkedElsewhere(numbered.map((i) => i.InvoiceID as string));
+  return { alike: [], match: matchByNumber(numbered.map((raw) => ({
+    ...describeXeroInvoice(raw), ofAnotherInvoice: elsewhere.has(raw.InvoiceID as string)
+      || (raw.Reference?.startsWith(XERO_INVOICE_REFERENCE_PREFIX) === true && raw.Reference !== xeroInvoiceReference(invoiceId)),
+  })), want) };
 }
 
-function describeXeroInvoice(raw: XeroInvoice): BookInvoice & { raw: XeroInvoice } {
+/** A Xero invoice in the neutral form of accountingInvoiceMatch.ts. SubTotal is without tax, however the prices were entered. */
+export function describeXeroInvoice(raw: XeroInvoice): BookInvoice {
+  const net = raw.SubTotal ?? (raw.Total === undefined ? null : raw.Total - (raw.TotalTax ?? 0));
   return {
-    raw, id: raw.InvoiceID as string, customerId: raw.Contact?.ContactID ?? null, currency: raw.CurrencyCode ?? null,
-    total: raw.Total ?? null, gone: GONE_STATUSES.has(raw.Status ?? ''),
+    id: raw.InvoiceID as string, number: raw.InvoiceNumber || null, customerId: raw.Contact?.ContactID ?? null, currency: raw.CurrencyCode ?? null,
+    total: raw.Total ?? null, taxTotal: raw.TotalTax ?? null, beforeTax: net === null ? [] : [net],
+    date: parseXeroDate(raw.Date)?.slice(0, 10) ?? null, version: parseXeroDate(raw.UpdatedDateUTC), gone: GONE_STATUSES.has(raw.Status ?? ''),
   };
 }
 
 /** One invoice by id, or null on a 404. */
-async function readXeroInvoice(ctx: XeroCallContext, invoiceId: string): Promise<XeroInvoice | null> {
+export async function readXeroInvoice(ctx: XeroCallContext, invoiceId: string): Promise<XeroInvoice | null> {
   const operation = 'Xero invoice read';
   let body: InvoicesBody | null;
   try {
@@ -425,6 +432,12 @@ async function createInvoice(p: PushContext, variant: CreateVariant, supersededI
   }
 }
 
+function wantedOf(invoice: AccountingInvoicePayload): WantedInvoice | null {
+  return invoice.docNumber
+    ? { number: invoice.docNumber, customerId: invoice.customerRef.id, currencyCode: invoice.currencyCode, subtotal: invoice.subtotal } : null;
+}
+const linkedElsewhereOf = (hooks: AccountingInvoicePushHooks): LinkedElsewhere => hooks.linkedElsewhere ?? (async () => new Set<string>());
+
 async function createAdopting(p: PushContext, initialSupersededIds: readonly string[]): Promise<InvoicePushResult> {
   let supersededIds = initialSupersededIds;
   /** After an outcome our create (or a peer's) may have survived: adopt what landed, or null. */
@@ -442,8 +455,12 @@ async function createAdopting(p: PushContext, initialSupersededIds: readonly str
     if (kind !== 'transient' && kind !== 'duplicate_doc_number') throw err;
     const adopted = await lookAgain();
     if (adopted) return adopted;
-    // While an earlier create is unclear, a second number could be a second invoice.
-    if (kind !== 'duplicate_doc_number' || (p.hooks.earlierCreate && !p.hooks.earlierCreate.personLooked)) throw err;
+    if (kind !== 'duplicate_doc_number') throw err;
+    // Whose number is it? Without ours, a create next to an invoice that has our
+    // number and our customer would be a second invoice (#15344).
+    const want = wantedOf(p.invoice);
+    const landed = want ? settleDuplicateNumber('xero', await lookByNumber(p.ctx, p.invoice.invoiceId, want, linkedElsewhereOf(p.hooks)), want, p.hooks) : null;
+    if (landed) return bookToPushResult(landed);
   }
   // Refinement 9: the number belongs to a document that is not ours. One retry
   // without it, under the without-number key.
@@ -478,49 +495,42 @@ export async function pushXeroInvoice(
   }
   const found = await findXeroInvoicesByReference(ctx, invoice.invoiceId);
   const adopted = onlyLive(found);
-  const earlier = hooks.earlierCreate;
-  if (adopted && !earlier) return settleExisting(p, adopted);
-  if (earlier) {
-    const want: WantedInvoice = { customerId: invoice.customerRef.id, currencyCode: invoice.currencyCode, total: invoice.total };
+  if (adopted && !hooks.earlierCreate) return settleExisting(p, adopted);
+  const want = wantedOf(invoice);
+  if (want && (hooks.earlierCreate || hooks.createDespite)) {
     // By our Reference it surely is ours. Somebody may have worked on it since the
-    // unconfirmed create: with the same money it is linked as it stands, and with
-    // other money a person decides whether Breeze writes it again.
+    // unconfirmed create, so it is not written again: with our money it is linked
+    // as it stands, and otherwise a person decides.
     if (adopted) {
       const book = describeXeroInvoice(adopted);
-      if (book.customerId === want.customerId && sameMoney(book, want)) return toXeroPushResult(adopted, 'Xero invoice lookup');
-      if (!earlier.personLooked) throw invoiceMatchRefusal('xero', 'differs');
-      return settleExisting(p, adopted);
+      if (book.customerId === want.customerId && sameMoney(book, want)) return bookToPushResult(book);
+      throw new InvoicePushQuestion('xero', pushQuestionOf({ match: { kind: 'differs', invoices: [book] }, alike: [] }, want, false)!);
     }
-    // Voided or deleted since: that was a decision, so do not undo it.
-    if (found.supersededIds.length > 0) throw invoiceMatchRefusal('xero', 'voided');
+    if (found.supersededIds.length > 0) throw voidedInBooks('xero');
     // The Reference is a field that people edit, so look by number too.
-    if (invoice.docNumber) {
-      const landed = settleEarlierCreate('xero', await matchXeroInvoiceByNumber(ctx, invoice.invoiceId, invoice.docNumber, want, earlier.linkedElsewhere), earlier);
-      if (landed) return toXeroPushResult(landed.raw, 'Xero invoice lookup');
-    }
+    const landed = settleLook('xero', await lookByNumber(ctx, invoice.invoiceId, want, linkedElsewhereOf(hooks)), want, hooks);
+    if (landed) return bookToPushResult(landed);
   }
   return createAdopting(p, found.supersededIds);
 }
 
 /**
  * Refinement 22: the live invoice a push of this Breeze invoice created, or null.
- * By Reference; if somebody edited that, by number, and then only with the same
- * customer, total and currency (#15344).
+ * By Reference; if somebody edited that, by number and what else has to match
+ * (accountingInvoiceMatch.ts, #15344).
  */
 export async function findPushedXeroInvoice(
   ctx: XeroCallContext, invoiceId: string, hint: RemoteInvoiceHint,
 ): Promise<{ id: string; remoteVersion?: string } | null> {
   const byReference = await findXeroInvoicesByReference(ctx, invoiceId);
-  let live = onlyLive(byReference);
-  if (!live && byReference.supersededIds.length === 0 && hint.docNumber) {
-    const match = await matchXeroInvoiceByNumber(ctx, invoiceId, hint.docNumber, hint, hint.linkedElsewhere);
-    if (match.kind === 'ours') live = match.invoice.raw;
-    // `taken` is certain here: a create that went in under another number carries our Reference.
-    else if (match.kind === 'differs' || match.kind === 'several') throw invoiceMatchRefusal('xero', 'differs');
+  const live = onlyLive(byReference);
+  let found = live ? describeXeroInvoice(live) : null;
+  if (!found && byReference.supersededIds.length === 0) {
+    if (!hint.docNumber || !hint.customerId) throw nothingToCompare('xero');
+    const want = { number: hint.docNumber, customerId: hint.customerId, currencyCode: hint.currencyCode, subtotal: hint.subtotal };
+    found = settleForVoid('xero', await lookByNumber(ctx, invoiceId, want, hint.linkedElsewhere), want);
   }
-  if (!live) return null;
-  const remoteVersion = parseXeroDate(live.UpdatedDateUTC);
-  return { id: live.InvoiceID as string, ...(remoteVersion ? { remoteVersion } : {}) };
+  return found ? { id: found.id, ...(found.version ? { remoteVersion: found.version } : {}) } : null;
 }
 
 /**

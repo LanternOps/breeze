@@ -257,16 +257,16 @@ export function providerPermissionMessage(label: string): string {
  *                         on its own (#7300). A `remote_locked` variant whose fix is
  *                         different, so it gets its own text. Payment delete only.
  *                         Surfaced; never retried.
- * After an invoice create that was sent and never confirmed (#15344), all surfaced:
- *  - remote_unclear     — an invoice in the books may be the one it made, but the
- *                         money or the number is not the same.
- *  - number_taken       — another invoice has the number.
- *  - remote_absent      — the books do not show it, and the create is too old to repeat.
+ * About an invoice that may be in the books already (#15344, accountingInvoiceMatch.ts):
+ *  - remote_unclear     — one there may be ours, but the money or the number is not the same. A question to a person.
+ *  - number_taken       — another invoice has the number. A question to a person.
+ *  - remote_absent      — the books do not show it, and the create is too old to repeat. A question to a person.
+ *  - remote_not_visible — our number is in use, and no invoice shows it yet. Look again later.
  */
 export const ACCOUNTING_REFUSAL_CODES = [
   'duplicate_name', 'duplicate_key', 'remote_archived', 'remote_missing', 'insufficient_scope', 'remote_locked',
   'amount_exceeds_due', 'remote_deleted', 'remote_batched',
-  'remote_unclear', 'number_taken', 'remote_absent',
+  'remote_unclear', 'number_taken', 'remote_absent', 'remote_not_visible',
 ] as const;
 export type AccountingRefusalCode = typeof ACCOUNTING_REFUSAL_CODES[number];
 

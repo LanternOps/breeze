@@ -5,6 +5,8 @@
  * `accountingInvoicePush.ts` re-exports both names, so existing imports are
  * unchanged.
  */
+import type { AccountingPushQuestion } from '@breeze/shared';
+import { invoicePushMessages } from './accountingInvoicePushMessages';
 import type { AccountingThrottleSource } from './accountingProviderError';
 
 export type AccountingInvoicePushErrorCode =
@@ -72,15 +74,18 @@ export type AccountingInvoicePushErrorCode =
   | 'remote_locked'
   // Xero W04: the grant does not cover this call; reconnecting is the fix. Terminal.
   | 'provider_permission'
-  // #15344: an earlier try was never confirmed, and another invoice has this
-  // number. A second number could make a second invoice, so a person looks
-  // first. Terminal; the next push by hand goes on.
+  // #15344: another invoice there has this number, and ours may be there under
+  // another one. A person decides (`question`). Terminal.
   | 'number_in_use'
   // #15344: an earlier try was never confirmed, the books do not show the
-  // invoice, and the provider no longer recognises a repeat. Terminal, same remedy.
+  // invoice, and the provider no longer recognises a repeat. Terminal, a question too.
   | 'outcome_unknown'
-  // #15344: a void found nothing, but a create may still become visible. Not
-  // terminal: the void stays owed and the sweep looks again.
+  // #15344: an answer to a question that is not open any more, or about an
+  // invoice that changed since. Nothing was sent.
+  | 'question_stale'
+  // #15344: an earlier create may still become visible, so neither "it is not
+  // there" (a void) nor "somebody else has the number" (a push) is certain. Not
+  // terminal: it stays owed and the sweep looks again.
   | 'create_unconfirmed'
   | 'rate_limited'
   | 'provider_error' | 'record_failed' // 502s; record_failed = remote ok, local persist failed (never retry)
@@ -92,15 +97,24 @@ export class AccountingInvoicePushError extends Error {
   readonly retryAfterMs?: number;
   /** Set on `rate_limited` only: who throttled (provider 429, Breeze's limiter, or its store). */
   readonly throttleSource?: AccountingThrottleSource;
+  /** What a person has to decide; the same object is on the mapping row. */
+  readonly question?: AccountingPushQuestion;
   constructor(
     public readonly code: AccountingInvoicePushErrorCode,
     public readonly status: 404 | 409 | 429 | 502,
     message: string,
-    opts: { retryAfterMs?: number; throttleSource?: AccountingThrottleSource; cause?: unknown } = {},
+    opts: { retryAfterMs?: number; throttleSource?: AccountingThrottleSource; question?: AccountingPushQuestion; cause?: unknown } = {},
   ) {
     super(message, opts.cause === undefined ? undefined : { cause: opts.cause });
     this.name = 'AccountingInvoicePushError';
     this.retryAfterMs = opts.retryAfterMs;
     this.throttleSource = opts.throttleSource;
+    this.question = opts.question;
   }
+}
+
+/** The refusal that carries a question. Its code says what kind of doubt it is. */
+export function questionError(label: string, question: AccountingPushQuestion, cause?: unknown): AccountingInvoicePushError {
+  const code = question.kind === 'taken' ? 'number_in_use' : question.kind === 'absent' ? 'outcome_unknown' : 'remote_ambiguous';
+  return new AccountingInvoicePushError(code, 409, invoicePushMessages.question(label, question), { question, cause });
 }

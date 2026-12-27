@@ -46,6 +46,7 @@
  * context, exactly like `markInvoiceMappingErrorInOwnContext` does for Phase 2.
  */
 
+import { randomUUID } from 'node:crypto';
 import { and, eq, inArray, isNull, ne, notInArray, or, sql } from 'drizzle-orm';
 import { db, runOutsideDbContext, withDbTransaction } from '../../db';
 import { accountingEntityMappings, invoiceLines, invoices } from '../../db/schema';
@@ -81,14 +82,16 @@ import {
   type AccountingInvoiceLineMapping,
   type AccountingInvoiceLinePayload,
   type AccountingInvoicePayload,
-  type EarlierInvoiceCreate,
+  type AccountingInvoicePushHooks,
   type AccountingVoidInvoicePayload,
   type InvoicePushResult,
   type InvoiceVoidResult,
 } from './types';
-import { AccountingInvoicePushError, type AccountingInvoicePushErrorCode } from './accountingInvoicePushErrors';
+import { AccountingInvoicePushError, questionError, type AccountingInvoicePushErrorCode } from './accountingInvoicePushErrors';
 import { assertPushedLinesMatchSubtotal, computeRemoteVariance, pushedLineAmounts } from './accountingInvoiceTotals';
-import { askedAPerson, invoicePushMessages } from './accountingInvoicePushMessages';
+import { InvoicePushQuestion, sameQuestion } from './accountingInvoiceMatch';
+import { invoicePushMessages } from './accountingInvoicePushMessages';
+import type { AccountingPushQuestion } from '@breeze/shared';
 import {
   invoiceLineText, lineWorkedVsBilled, resolveInvoiceLineDetail, type InvoiceLineDetail,
 } from '@breeze/shared';
@@ -112,7 +115,7 @@ type InvoiceLineRow = typeof invoiceLines.$inferSelect;
 type MappingRow = AccountingEntityMappingRow;
 type PushMappingEntityType = 'org' | 'catalog_item' | 'invoice';
 
-const PUSHABLE_STATUSES = new Set(['sent', 'partially_paid', 'overdue', 'paid']);
+export const PUSHABLE_STATUSES = new Set(['sent', 'partially_paid', 'overdue', 'paid']);
 
 // ---------------------------------------------------------------------------
 // Connection/token resolution + error translation
@@ -126,7 +129,7 @@ const PUSHABLE_STATUSES = new Set(['sent', 'partially_paid', 'overdue', 'paid'])
  * becomes a generic upstream failure, and a non-mapping error propagates
  * unchanged rather than being silently swallowed into a generic bucket.
  */
-function translateMappingError(err: unknown): never {
+export function translateMappingError(err: unknown): never {
   if (err instanceof AccountingMappingError) {
     if (err.code === 'not_connected') throw new AccountingInvoicePushError('not_connected', 404, err.message);
     if (err.code === 'reauth_required') throw new AccountingInvoicePushError('reauth_required', 409, err.message);
@@ -149,7 +152,7 @@ function translateMappingError(err: unknown): never {
 // which does a Stripe lookup this coordinator has no reason to pay for).
 // ---------------------------------------------------------------------------
 
-async function loadOwnedInvoice(invoiceId: string, partnerId: string): Promise<InvoiceRow> {
+export async function loadOwnedInvoice(invoiceId: string, partnerId: string): Promise<InvoiceRow> {
   const rows = await db
     .select()
     .from(invoices)
@@ -175,7 +178,7 @@ async function loadInvoiceLinesOrdered(invoiceId: string): Promise<InvoiceLineRo
  * to a single entity in JS — this stays a single query per entity TYPE
  * (org / catalog_item / invoice) rather than one query per invoice line.
  */
-async function loadMappingRowsForType(
+export async function loadMappingRowsForType(
   partnerId: string,
   integrationId: string,
   breezeEntityType: PushMappingEntityType,
@@ -425,22 +428,34 @@ function createStateAfterFailure(sent: SentCreate | null) {
   };
 }
 
-/** Commits before the create leaves: from here on, an invoice may be in the books. */
-async function noteCreateSent(mappingId: string, partnerId: string, at: Date): Promise<void> {
+/**
+ * Commits before the create leaves: from here on, an invoice may be in the books.
+ * A create ends the open question. When it is the answer to one, only the first
+ * create that carries this answer passes here: false = the question is gone.
+ */
+async function noteCreateSent(mappingId: string, partnerId: string, at: Date, answers: AccountingPushQuestion | null): Promise<boolean> {
   const touched = touchInvoiceRow(at);
   const rows = await db.update(accountingEntityMappings)
-    .set({ ...touched, createUnclearSince: sql`COALESCE(${touched.createUnclearSince}, ${at.toISOString()}::timestamptz)` })
-    .where(and(eq(accountingEntityMappings.id, mappingId), eq(accountingEntityMappings.partnerId, partnerId)))
+    .set({ ...touched, pushQuestion: null, createUnclearSince: sql`COALESCE(${touched.createUnclearSince}, ${at.toISOString()}::timestamptz)` })
+    .where(and(
+      eq(accountingEntityMappings.id, mappingId), eq(accountingEntityMappings.partnerId, partnerId),
+      answers ? sql`${accountingEntityMappings.pushQuestion}->>'id' = ${answers.id}` : undefined,
+    ))
     .returning({ id: accountingEntityMappings.id });
-  if (!rows[0]) throw new Error(`invoice mapping ${mappingId} is gone; the create was not sent`);
+  if (!rows[0] && !answers) throw new Error(`invoice mapping ${mappingId} is gone; the create was not sent`);
+  return rows[0] !== undefined;
 }
 
-async function markInvoiceMappingError(mappingId: string, partnerId: string, message: string, sent: SentCreate | null): Promise<void> {
+async function markInvoiceMappingError(
+  mappingId: string, partnerId: string, message: string, sent: SentCreate | null,
+  /** The open question from here on; `undefined` leaves the row's own. */
+  question?: AccountingPushQuestion | null,
+): Promise<void> {
   try {
     const rows = await db
       .update(accountingEntityMappings)
       // The try is over, so its claim is too. `pending_op` stays: the sweep decides (accountingInvoiceOutbox.ts).
-      .set({ syncStatus: 'error', lastError: message, claimedAt: null, ...createStateAfterFailure(sent) })
+      .set({ syncStatus: 'error', lastError: message, claimedAt: null, ...createStateAfterFailure(sent), ...(question === undefined ? {} : { pushQuestion: question }) })
       .where(and(eq(accountingEntityMappings.id, mappingId), eq(accountingEntityMappings.partnerId, partnerId)))
       .returning();
     if (!(rows as unknown[])[0]) {
@@ -470,9 +485,10 @@ async function markInvoiceMappingErrorInOwnContext(
   partnerId: string,
   message: string,
   sent: SentCreate | null,
+  question?: AccountingPushQuestion | null,
 ): Promise<void> {
   try {
-    await runInDbContext(() => markInvoiceMappingError(mappingId, partnerId, message, sent));
+    await runInDbContext(() => markInvoiceMappingError(mappingId, partnerId, message, sent, question));
   } catch (err) {
     captureException(err instanceof Error ? err : new Error(String(err)), undefined, {
       service: 'accountingInvoicePush', accounting_mapping_id: mappingId, partner_id: partnerId,
@@ -496,11 +512,12 @@ async function markInvoiceRateLimitedAndThrow(
   retryAfterMs: number,
   throttle: unknown,
   sent: SentCreate | null,
+  question?: AccountingPushQuestion | null,
 ): Promise<never> {
   // Worded by WHO throttled (F1); the provider wording is unchanged.
   const throttleSource = rateLimitSourceOf(throttle) ?? 'provider';
   const message = providerRateLimitedRetryLaterMessage(accountingProviderDisplayName(provider), 'push', throttleSource);
-  await markInvoiceMappingErrorInOwnContext(runInDbContext, mappingId, partnerId, message, sent);
+  await markInvoiceMappingErrorInOwnContext(runInDbContext, mappingId, partnerId, message, sent, question);
   throw new AccountingInvoicePushError('rate_limited', 429, message, { retryAfterMs, throttleSource, cause: throttle });
 }
 
@@ -601,7 +618,7 @@ async function upsertInvoiceMappingPending(params: {
  * write SUCCEEDED but Breeze failed to record it — the caller must treat that
  * as non-retry-safe (mirrors accountingMappingService's persistRemoteRef).
  */
-async function persistInvoiceRemoteRef(params: {
+export async function persistInvoiceRemoteRef(params: {
   mappingId: string;
   partnerId: string;
   remoteEntityId: string;
@@ -629,6 +646,7 @@ async function persistInvoiceRemoteRef(params: {
       claimedAt: null,
       ...touchInvoiceRow(),
       createUnclearSince: null,
+      pushQuestion: null,
     })
     .where(and(eq(accountingEntityMappings.id, params.mappingId), eq(accountingEntityMappings.partnerId, params.partnerId)))
     .returning();
@@ -741,20 +759,18 @@ function buildInvoicePayload(
  * `INVOICE_USER_RESOLVABLE_CODES`); `remote_ambiguous` is NOT quiet — the
  * worker still reports it, because two live remote invoices for one Breeze
  * invoice should never happen. Null for anything else. QuickBooks sets these
- * neutral codes only on its lookup after an unconfirmed create
- * (accountingInvoiceMatch.ts); its other errors carry Intuit's numeric fault
- * code and keep the generic retryable handling below.
+ * neutral codes only on its lookup (accountingInvoiceMatch.ts); its other errors
+ * carry Intuit's numeric fault code and keep the generic retryable handling
+ * below. A question to a person (`InvoicePushQuestion`) never gets here.
  */
-function invoicePushRefusal(err: unknown, label: string, invoiceNumber: string): { code: AccountingInvoicePushErrorCode; message: string } | null {
+function invoicePushRefusal(err: unknown, label: string): { code: AccountingInvoicePushErrorCode; message: string } | null {
   switch (refusalCodeOf(err)) {
     case 'remote_missing': return { code: 'remote_missing', message: invoicePushMessages.remoteMissing(label) };
     case 'duplicate_key': return { code: 'remote_ambiguous', message: invoicePushMessages.remoteAmbiguous(label) };
     case 'remote_locked': return { code: 'remote_locked', message: invoicePushMessages.remoteLocked(label) };
     case 'insufficient_scope': return { code: 'provider_permission', message: providerPermissionMessage(label) };
-    // #15344: an earlier create was never confirmed, and a person has to look.
-    case 'remote_unclear': return { code: 'remote_ambiguous', message: invoicePushMessages.pushUnclear(label, invoiceNumber) };
-    case 'number_taken': return { code: 'number_in_use', message: invoicePushMessages.numberInUse(label, invoiceNumber) };
-    case 'remote_absent': return { code: 'outcome_unknown', message: invoicePushMessages.notFound(label, invoiceNumber) };
+    // #15344: the number is in use, and nothing shows by whom yet. Not terminal.
+    case 'remote_not_visible': return { code: 'create_unconfirmed', message: invoicePushMessages.notVisible(label) };
     case 'duplicate_name': case 'remote_archived': return null;
     default: return null;
   }
@@ -771,12 +787,13 @@ function invoicePushRefusal(err: unknown, label: string, invoiceNumber: string):
  * (findRemoteInvoice's `onlyLive`, refinement 22, seeing two live remote
  * invoices for this Breeze invoice) carry the same meaning on both paths.
  */
-function voidInvoiceRefusal(err: unknown, label: string, invoiceNumber: string): { code: AccountingInvoicePushErrorCode; message: string } | null {
+function voidInvoiceRefusal(err: unknown, label: string): { code: AccountingInvoicePushErrorCode; message: string } | null {
+  // #15344: the books do not say for certain which invoice an unconfirmed create made.
+  if (err instanceof InvoicePushQuestion) return { code: 'remote_ambiguous', message: invoicePushMessages.voidUnclear(label, err.facts) };
   switch (refusalCodeOf(err)) {
     case 'insufficient_scope': return { code: 'provider_permission', message: providerPermissionMessage(label) };
     case 'duplicate_key': return { code: 'remote_ambiguous', message: invoicePushMessages.remoteAmbiguous(label) };
-    // #15344: an unconfirmed create, and the books do not say for certain which invoice it made.
-    case 'remote_unclear': return { code: 'remote_ambiguous', message: invoicePushMessages.voidUnclear(label, invoiceNumber) };
+    case 'remote_unclear': return { code: 'remote_ambiguous', message: invoicePushMessages.voidNoCustomer(label) };
     default: return null;
   }
 }
@@ -786,14 +803,25 @@ function voidInvoiceRefusal(err: unknown, label: string, invoiceNumber: string):
  * a process that stopped leaves it behind. A row claimed by an API version
  * without the lease goes by its last write.
  */
-function pushOnTheWire(row: MappingRow): boolean {
+export function pushOnTheWire(row: MappingRow): boolean {
   if (row.syncStatus !== 'pending') return false;
   const since = row.claimedAt ?? (row.createCheckedAt?.getTime() === row.updatedAt.getTime() ? null : row.updatedAt);
   return since !== null && Date.now() - since.getTime() < INVOICE_CLAIM_LEASE_MS;
 }
 
+/**
+ * The open question of this row, when it is the one that was answered. Otherwise
+ * the 409 comes again, with the question that is open now, and nothing is sent.
+ */
+export function openQuestion(row: MappingRow | null, questionId: string, label: string): AccountingPushQuestion {
+  const open = row && !row.remoteEntityId ? row.pushQuestion : null;
+  if (!open) throw new AccountingInvoicePushError('question_stale', 409, invoicePushMessages.questionStale(label));
+  if (open.id !== questionId) throw questionError(label, open);
+  return open;
+}
+
 /** Which of these remote invoices belong to OTHER Breeze invoices, so that a lookup never takes one of them. */
-async function remoteIdsOfOtherInvoices(
+export async function remoteIdsOfOtherInvoices(
   remoteIds: readonly string[], invoiceId: string, partnerId: string, connectionId: string,
 ): Promise<ReadonlySet<string>> {
   if (remoteIds.length === 0) return new Set();
@@ -815,11 +843,12 @@ export async function pushInvoiceToAccounting(
   runInDbContext: DbContextRunner,
   target?: ConnectionTarget,
   /**
-   * `automatic`: nobody asked for this push. `person`: a person pushes this one
-   * invoice, so if Breeze asked them to look in the books first, this is their
-   * answer (`askedAPerson`). A push of many invoices is neither.
+   * `automatic`: nobody asked for this push. `answer`: a person read the question
+   * of that id and chose "create a new one". Without it, or with the id of
+   * another question, a push that needs an answer sends nothing and asks (again).
+   * "Link this invoice" is accountingInvoiceLink.ts.
    */
-  opts: { automatic?: boolean; person?: boolean } = {},
+  opts: { automatic?: boolean; answer?: { questionId: string; choice: 'create' } } = {},
 ): Promise<InvoicePushOutcome> {
   assertNoAmbientDbContext('pushInvoiceToAccounting');
 
@@ -935,6 +964,16 @@ export async function pushInvoiceToAccounting(
 
   const { conn, inv, lines } = prep;
 
+  // An answer to a question that is not open sends nothing, not even a customer
+  // or an item. Checked again below, and once more when the create leaves.
+  if (opts.answer) {
+    const { questionId } = opts.answer;
+    await runInDbContext(async () => {
+      const rows = await loadMappingRowsForType(partnerId, conn.id, 'invoice');
+      openQuestion(rows.find((m) => m.breezeEntityId === inv.id) ?? null, questionId, prep.label);
+    });
+  }
+
   // ---- Dependency syncs: each opens its own short phases internally ----
   let orgMapping = prep.orgMapping;
   if (orgMapping.syncStatus !== 'synced') {
@@ -980,7 +1019,7 @@ export async function pushInvoiceToAccounting(
   // marker `voidInvoiceInAccounting` reads, and the row Phase 2 stamps with
   // either the remote ref or the error. Rolled back with the caller it marks
   // nothing at all.
-  const { mappingRow, unclearSince, personLooked } = await runInDbContext(async () => {
+  const { mappingRow, unclearSince, open, answers } = await runInDbContext(async () => {
     // The invoice row first, and locked: a void holds it while it writes what it
     // owes. So either this push sees the void and sends nothing, or the void
     // sees the claimed row below and puts its own debt on it.
@@ -1001,6 +1040,7 @@ export async function pushInvoiceToAccounting(
     if (isInvoiceRemoteDeletedMarker(existingInvoiceMapping?.lastError)) {
       throw new AccountingInvoicePushError('remote_deleted', 409, invoicePushMessages.remoteDeleted(prep.label));
     }
+    const answered = opts.answer ? openQuestion(existingInvoiceMapping, opts.answer.questionId, prep.label) : null;
     const claimed = await upsertInvoiceMappingPending({
       existing: existingInvoiceMapping,
       integrationId: conn.id,
@@ -1011,7 +1051,8 @@ export async function pushInvoiceToAccounting(
     return {
       mappingRow: claimed,
       unclearSince: existingInvoiceMapping ? unclearCreateSince(existingInvoiceMapping) : null,
-      personLooked: opts.person === true && askedAPerson(existingInvoiceMapping?.lastError, prep.label, inv.invoiceNumber ?? ''),
+      open: existingInvoiceMapping?.pushQuestion ?? null,
+      answers: answered,
     };
   });
 
@@ -1048,42 +1089,55 @@ export async function pushInvoiceToAccounting(
   // Written down before each create leaves, so that a lost answer, or a process
   // that stops here, is never taken for "nothing was sent" (#15344).
   let sent: SentCreate | null = null;
+  let answerUsedAlready = false;
   const beforeCreate = async (): Promise<void> => {
     // One push can send a second create, without our number, after the first was
     // refused. They share the time, so that a refusal of the last one clears it.
+    const first = sent === null;
     const at = sent?.at ?? new Date();
-    await runInDbContext(() => noteCreateSent(mappingRow.id, partnerId, at));
+    if (!await runInDbContext(() => noteCreateSent(mappingRow.id, partnerId, at, first ? answers : null))) {
+      answerUsedAlready = true;
+      throw new Error('the answer to this question was used already; the create was not sent');
+    }
     sent = { at, refused: false };
   };
   const createRefused = (): void => { if (sent) sent = { ...sent, refused: true }; };
+  /** A create that was refused for certain, or never left, does not use up the answer. */
+  const questionAfterFailure = () => (answers && (sent as SentCreate | null)?.refused ? answers : undefined);
 
-  const expired = unclearSince !== null && Date.now() - unclearSince.getTime() > INVOICE_REPEAT_MAX_AGE_MS;
-  const earlierCreate: EarlierInvoiceCreate | undefined = unclearSince === null ? undefined : {
-    personLooked, expired, whenAbsent: expired && opts.automatic ? 'ask' : 'create',
+  const hooks: AccountingInvoicePushHooks = {
+    beforeRetry, beforeCreate, createRefused,
     linkedElsewhere: (ids) => runInDbContext(() => remoteIdsOfOtherInvoices(ids, inv.id, partnerId, conn.id)),
+    ...(unclearSince ? { earlierCreate: { expired: Date.now() - unclearSince.getTime() > INVOICE_REPEAT_MAX_AGE_MS, automatic: opts.automatic === true } } : {}),
+    ...(answers ? { createDespite: answers } : {}),
   };
 
   let result: InvoicePushResult;
   try {
     result = await runOutsideDbContext(() => providerImpl.pushInvoice(
-      liveConn, payload, lineMappings, { beforeRetry, beforeCreate, createRefused, earlierCreate },
+      liveConn, payload, lineMappings, hooks,
     ));
   } catch (err) {
     if (destinationRefusal !== null) translateMappingError(destinationRefusal);
-    if (earlierCreate && !personLooked && providerErrorKindOf(err) === 'duplicate_doc_number') {
-      const message = invoicePushMessages.numberInUse(prep.label, inv.invoiceNumber ?? '');
-      await markInvoiceMappingErrorInOwnContext(runInDbContext, mappingRow.id, partnerId, message, sent);
-      throw new AccountingInvoicePushError('number_in_use', 409, message, { cause: err });
+    // The push that used the answer owns the row now; it says how that went.
+    if (answerUsedAlready) throw new AccountingInvoicePushError('question_stale', 409, invoicePushMessages.questionStale(prep.label));
+    if (err instanceof InvoicePushQuestion) {
+      const question = open && sameQuestion(open, err.facts) ? open : { ...err.facts, id: randomUUID(), askedAt: new Date().toISOString() };
+      const asked = questionError(prep.label, question, err);
+      await markInvoiceMappingErrorInOwnContext(runInDbContext, mappingRow.id, partnerId, asked.message, sent, question);
+      throw asked;
     }
     const throttleMs = rateLimitRetryAfterMs(err);
     if (throttleMs !== null) {
-      await markInvoiceRateLimitedAndThrow(runInDbContext, mappingRow.id, partnerId, conn.provider, throttleMs, err, sent);
+      await markInvoiceRateLimitedAndThrow(runInDbContext, mappingRow.id, partnerId, conn.provider, throttleMs, err, sent, questionAfterFailure());
     }
     const label = accountingProviderDisplayName(conn.provider);
-    const refusal = invoicePushRefusal(err, label, inv.invoiceNumber ?? '');
+    const refusal = invoicePushRefusal(err, label);
     if (refusal) {
       logProviderFault('pushInvoice', mappingRow.id, err);
-      await markInvoiceMappingErrorInOwnContext(runInDbContext, mappingRow.id, partnerId, refusal.message, sent);
+      // A refusal by the books themselves (voided there, a payment on it) ends the question.
+      await markInvoiceMappingErrorInOwnContext(runInDbContext, mappingRow.id, partnerId, refusal.message, sent,
+        refusal.code === 'remote_missing' ? null : questionAfterFailure());
       throw new AccountingInvoicePushError(refusal.code, 409, refusal.message, { cause: err });
     }
     const message = sanitizeInvoiceSyncErrorMessage(err, label);
@@ -1098,7 +1152,7 @@ export async function pushInvoiceToAccounting(
       });
     }
     // Phase 2 (failure) — own short context so the marker COMMITS before the throw.
-    await markInvoiceMappingErrorInOwnContext(runInDbContext, mappingRow.id, partnerId, message, sent);
+    await markInvoiceMappingErrorInOwnContext(runInDbContext, mappingRow.id, partnerId, message, sent, questionAfterFailure());
     throw new AccountingInvoicePushError('provider_error', 502, message);
   }
 
@@ -1132,6 +1186,29 @@ export async function pushInvoiceToAccounting(
     throw new AccountingInvoicePushError('record_failed', 502, message);
   }
 
+  await afterInvoiceIsInTheBooks(inv.id, partnerId, conn.id, runInDbContext);
+
+  return {
+    mappingId: persisted.id,
+    // Straight from the just-succeeded provider result, not re-read off
+    // `persisted` — the mapping row's remoteEntityId column is nullable by
+    // schema (it's null before any sync), so `result.id` (typed non-null on
+    // InvoicePushResult) is the source of truth here, not a cast.
+    remoteEntityId: result.id,
+    docNumber: persisted.remoteDocNumber ?? inv.invoiceNumber,
+    syncStatus: variance.syncStatus,
+    taxVarianceCents: variance.taxVarianceCents,
+    totalVarianceCents: variance.totalVarianceCents,
+  };
+}
+
+/**
+ * What follows once an invoice of ours is in the books and recorded, whether a
+ * push created it or a person linked it.
+ */
+export async function afterInvoiceIsInTheBooks(
+  invoiceId: string, partnerId: string, connectionId: string, runInDbContext: DbContextRunner,
+): Promise<void> {
   // The invoice can be voided while this push is mid-flight: the void job saw
   // a `pending` row with no remote id, threw `sync_in_progress` and is backing
   // off. Now that the remote id IS recorded, re-read the status and re-enqueue
@@ -1143,17 +1220,17 @@ export async function pushInvoiceToAccounting(
     const rows = await db
       .select({ status: invoices.status })
       .from(invoices)
-      .where(and(eq(invoices.id, inv.id), eq(invoices.partnerId, partnerId)));
+      .where(and(eq(invoices.id, invoiceId), eq(invoices.partnerId, partnerId)));
     if ((rows as Array<{ status: string }>)[0]?.status !== 'void') return false;
     // The void transaction has normally put its debt on the row already. Not
     // when an API version without the outbox voided it, so make sure.
-    await oweInvoiceVoid(db, inv.id, partnerId);
+    await oweInvoiceVoid(db, invoiceId, partnerId);
     return true;
   });
   if (becameVoid) {
     const { enqueueAccountingInvoiceVoid } = await import('../../jobs/accountingSyncWorker');
     // The connection this push just used (Xero W01: the void targets it too).
-    await enqueueAccountingInvoiceVoid(inv.id, partnerId, conn.id);
+    await enqueueAccountingInvoiceVoid(invoiceId, partnerId, connectionId);
   }
 
   // ...but NOT for an invoice that went void mid-flight: the void job enqueued
@@ -1176,7 +1253,7 @@ export async function pushInvoiceToAccounting(
   // caller's retry back down the create path. The reconcile sweep re-enqueues
   // any mapping row this leaves pending.
   try {
-    const owed = becameVoid ? [] : await fanOutOwedPayments(inv.id, partnerId, runInDbContext);
+    const owed = becameVoid ? [] : await fanOutOwedPayments(invoiceId, partnerId, runInDbContext);
     if (owed.length > 0) {
       const { enqueueAccountingPaymentPush } = await import('../../jobs/accountingSyncWorker');
       for (const mappingId of owed) await enqueueAccountingPaymentPush(mappingId, partnerId);
@@ -1187,22 +1264,9 @@ export async function pushInvoiceToAccounting(
     captureException(
       new Error(`payment-fan-out failed: ${err instanceof Error ? err.message : String(err)}`, { cause: err }),
       undefined,
-      { service: 'accountingInvoicePush', invoice_id: inv.id },
+      { service: 'accountingInvoicePush', invoice_id: invoiceId },
     );
   }
-
-  return {
-    mappingId: persisted.id,
-    // Straight from the just-succeeded provider result, not re-read off
-    // `persisted` — the mapping row's remoteEntityId column is nullable by
-    // schema (it's null before any sync), so `result.id` (typed non-null on
-    // InvoicePushResult) is the source of truth here, not a cast.
-    remoteEntityId: result.id,
-    docNumber: persisted.remoteDocNumber ?? inv.invoiceNumber,
-    syncStatus: variance.syncStatus,
-    taxVarianceCents: variance.taxVarianceCents,
-    totalVarianceCents: variance.totalVarianceCents,
-  };
 }
 
 // ---------------------------------------------------------------------------
@@ -1305,7 +1369,7 @@ export async function voidInvoiceInAccounting(
         // voiding it. Nothing in the provider is the no-op this always was.
         const found = await providerImpl.findRemoteInvoice!(liveConn, inv.id, {
           docNumber: mappingRow.remoteDocNumber ?? inv.invoiceNumber, customerId: prep.customerId,
-          currencyCode: inv.currencyCode, total: inv.total, txnDate: inv.issueDate,
+          currencyCode: inv.currencyCode, subtotal: inv.subtotal, txnDate: inv.issueDate,
           linkedElsewhere: (ids) => runInDbContext(() => remoteIdsOfOtherInvoices(ids, inv.id, partnerId, conn.id)),
         });
         if (!found) return null;
@@ -1329,7 +1393,7 @@ export async function voidInvoiceInAccounting(
     // Xero W04: a scope refusal or a remote ambiguity is terminal. A missing
     // remote invoice never reaches here — the provider treats "already gone"
     // as a successful void.
-    const voidRefusal = voidInvoiceRefusal(err, accountingProviderDisplayName(conn.provider), voidPayload.docNumber ?? '');
+    const voidRefusal = voidInvoiceRefusal(err, accountingProviderDisplayName(conn.provider));
     if (voidRefusal) {
       logProviderFault('voidInvoice', mappingRow.id, err);
       await markInvoiceMappingErrorInOwnContext(runInDbContext, mappingRow.id, partnerId, voidRefusal.message, null);

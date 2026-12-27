@@ -49,6 +49,8 @@ import { captureException } from '../../services/sentry';
 import { ACCOUNTING_PROVIDER_IDS, CALLBACK_REALM_ID_PATTERN } from '../../services/accounting/types';
 import { discardPendingTenantSelection } from '../../services/accounting/accountingTenantSelection';
 import { auditOwedDeletesDiscarded } from './owedDeletesAudit';
+import { linkInvoiceToRemote } from '../../services/accounting/accountingInvoiceLink';
+import type { AccountingPushAnswer } from '@breeze/shared';
 import { AccountingCompanyNotConfirmedError, rateLimitRetryAfterMs } from '../../services/accounting/accountingProviderError';
 import { releaseProviderConnection } from '../../services/accounting/accountingProviderRelease';
 import type { DbContextRunner } from '../../services/accounting/dbContextGuard';
@@ -239,7 +241,7 @@ function handleInvoicePushError(c: Context, err: unknown): Response {
   // AccountingInvoicePushError.status is a narrowed literal union (404|409|429|502), so no cast.
   if (err instanceof AccountingInvoicePushError) {
     setRetryAfter(c, err);
-    return c.json({ error: err.code, message: err.message }, err.status);
+    return c.json({ error: err.code, message: err.message, ...(err.question ? { question: err.question } : {}) }, err.status);
   }
   throw err;
 }
@@ -1117,6 +1119,20 @@ accountingRoutes.post('/:provider/mappings/sync', authMiddleware, partnerScopes,
 // invoice push and remote-candidate search.
 // ---------------------------------------------------------------------------
 
+const pushAnswerSchema = z.object({ answer: z.discriminatedUnion('choice', [
+  z.object({ choice: z.literal('create'), questionId: z.string().uuid() }).strict(),
+  z.object({ choice: z.literal('link'), questionId: z.string().uuid(), remoteId: z.string().min(1).max(128) }).strict(),
+]).optional() }).strict();
+/** The answer to a question about this invoice (#15344). No body at all is a plain push. */
+async function parsePushAnswer(c: Context): Promise<{ ok: true; data: AccountingPushAnswer | undefined } | { ok: false }> {
+  const raw = (await c.req.text()).trim();
+  if (raw === '') return { ok: true, data: undefined };
+  let body: unknown;
+  try { body = JSON.parse(raw); } catch { return { ok: false }; }
+  const parsed = pushAnswerSchema.safeParse(body);
+  return parsed.success ? { ok: true, data: parsed.data.answer } : { ok: false };
+}
+
 // Manual, synchronous invoice push. Write + MFA-gated on INVOICES_WRITE
 // (system scope bypasses the role lookup — see `requireInvoicePush`).
 // `pushInvoiceToAccounting` makes REAL outbound QuickBooks calls and must be
@@ -1146,9 +1162,15 @@ accountingRoutes.post(
     const partner = resolvePartnerId(auth, c.req.valid('query').partnerId);
     if ('error' in partner) return c.json({ error: partner.error }, partner.status);
 
+    const answer = await parsePushAnswer(c);
+    if (!answer.ok) return c.json({ error: 'Invalid request body' }, 400);
+    const runInDbContext = <T>(fn: () => Promise<T>) => withAuthDbAccessContext(auth, fn);
+
     let outcome;
     try {
-      outcome = await pushInvoiceToAccounting(invoiceId, partner.partnerId, (fn) => withAuthDbAccessContext(auth, fn), { provider }, { person: true });
+      outcome = answer.data?.choice === 'link'
+        ? await linkInvoiceToRemote(invoiceId, partner.partnerId, runInDbContext, { provider }, answer.data)
+        : await pushInvoiceToAccounting(invoiceId, partner.partnerId, runInDbContext, { provider }, answer.data ? { answer: answer.data } : {});
     } catch (err) {
       return handleInvoicePushError(c, err);
     }
@@ -1166,6 +1188,7 @@ accountingRoutes.post(
         syncStatus: outcome.syncStatus,
         taxVarianceCents: outcome.taxVarianceCents,
         totalVarianceCents: outcome.totalVarianceCents,
+        ...(answer.data ? { choice: answer.data.choice, questionId: answer.data.questionId } : {}),
       },
     });
 

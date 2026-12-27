@@ -2426,7 +2426,32 @@
       "pushed": "Factura enviada a {{provider}}.",
       "pushFailed": "No se pudo enviar la factura a {{provider}}.",
       "voidedHint": "Esta factura está anulada — no hay nada que enviar a {{provider}}.",
-      "remoteDeletedHint": "Esta factura fue eliminada en {{provider}}. Enviarla de nuevo crearía un duplicado — resuélvelo primero en {{provider}}."
+      "remoteDeletedHint": "Esta factura fue eliminada en {{provider}}. Enviarla de nuevo crearía un duplicado — resuélvelo primero en {{provider}}.",
+      "question": {
+        "title": "¿Esta factura ya está en {{provider}}?",
+        "differs": "{{provider}} tiene una factura {{number}} de este cliente, pero el importe o la moneda no coinciden.",
+        "several": "{{provider}} tiene más de una factura {{number}} de este cliente.",
+        "takenByCustomer": "La factura {{number}} en {{provider}} es de otro cliente. Esta factura puede estar allí con otro número.",
+        "takenByInvoice": "La factura {{number}} en {{provider}} es otra factura. Esta factura puede estar allí con otro número.",
+        "otherNumber": "{{provider}} no tiene una factura {{number}}, pero tiene una de este cliente con la misma fecha y el mismo importe.",
+        "absent": "Breeze no encontró esta factura en {{provider}}. Un envío anterior nunca se confirmó, así que puede estar allí de todos modos.",
+        "nothingSent": "No se envió nada.",
+        "inBreeze": "Esta factura en Breeze",
+        "remoteId": "ID {{id}}",
+        "roleSameCustomer": "El mismo cliente.",
+        "roleOtherCurrency": "El mismo cliente, otra moneda.",
+        "roleOtherCustomer": "Es de otro cliente.",
+        "roleOtherInvoice": "Es de otra factura de Breeze.",
+        "link": "Vincular esta factura",
+        "linkHint": "Vincular no cambia nada en {{provider}}. Desde ese momento, los cambios y pagos de esta factura van a la vinculada.",
+        "create": "Crear una nueva",
+        "createHint": "Crea una nueva solo si buscaste en {{provider}} y esta factura no está allí.",
+        "noCreateHint": "Breeze no crea una segunda factura {{number}} para este cliente. Si la factura en {{provider}} es otra, cambia su número allí y envía la factura de nuevo.",
+        "later": "Decidir más tarde",
+        "decide": "Comparar y decidir",
+        "linked": "Factura vinculada en {{provider}}.",
+        "stale": "Esto ya se decidió, o la factura en {{provider}} cambió. No se envió nada. Envía la factura de nuevo para volver a buscarla."
+      }
     }
   },
   "invoiceDocument": {

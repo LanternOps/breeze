@@ -496,11 +496,11 @@ export async function processAccountingSyncJob(data: AccountingSyncJobData, ctx?
       const throttleMs = rateLimitRetryAfterMs(err);
       if (throttleMs !== null) return delayJobForRateLimit(ctx, err, throttleMs);
       if (err instanceof AccountingInvoicePushError && err.code === 'create_unconfirmed') {
-        // Not a failure: the sweep looks again until the answer is certain. A job
-        // from an API version without the outbox has not written the debt yet.
+        // Not a failure: the sweep looks again until the answer is certain. A void
+        // job from an API version without the outbox has not written the debt yet.
         await runInDbContext(async () => {
-          if (!await voidStillOwed(ref)) await oweInvoiceVoid(db, data.invoiceId, data.partnerId);
-          await postponeInvoiceWork(ref, 'void');
+          if (op === 'void' && !await voidStillOwed(ref)) await oweInvoiceVoid(db, data.invoiceId, data.partnerId);
+          await postponeInvoiceWork(ref, op);
         });
         return;
       }

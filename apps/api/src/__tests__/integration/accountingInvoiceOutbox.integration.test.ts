@@ -13,9 +13,10 @@ import { and, eq, sql } from 'drizzle-orm';
 import { db, withSystemDbAccessContext } from '../../db';
 import { accountingConnections, accountingEntityMappings, invoiceLines, invoices } from '../../db/schema';
 import { createOrganization, createPartner } from './db-utils';
-import { FakeBooks } from './accountingFakeBooks';
+import { FakeBooks, type FakeInvoice } from './accountingFakeBooks';
 import { replayMigration } from './replayMigration';
 import { deleteConnection, resetConnectionForRealmChange, upsertConnection } from '../../services/accounting/accountingConnectionService';
+import { linkInvoiceToRemote } from '../../services/accounting/accountingInvoiceLink';
 import { pushInvoiceToAccounting } from '../../services/accounting/accountingInvoicePush';
 import { getAccountingSyncQueue, processAccountingSyncJob, sweepOwedInvoiceWork, type AccountingSyncJobData } from '../../jobs/accountingSyncWorker';
 import { issueInvoice, voidInvoice } from '../../services/invoiceService';
@@ -105,8 +106,20 @@ async function nextPass(op: 'push' | 'void', id: string) {
   await runJob(op, id);
 }
 /** What POST /accounting/:provider/invoices/:id/push does. */
-const pushByHand = (fx: Fixture, id: string) =>
-  pushInvoiceToAccounting(id, fx.partnerId, (fn) => withSystemDbAccessContext(fn), undefined, { person: true });
+const run = <T>(fn: () => Promise<T>) => withSystemDbAccessContext(fn);
+const pushByHand = (fx: Fixture, id: string) => pushInvoiceToAccounting(id, fx.partnerId, run);
+const createAnyway = (fx: Fixture, id: string, questionId: string) =>
+  pushInvoiceToAccounting(id, fx.partnerId, run, undefined, { answer: { questionId, choice: 'create' } });
+const linkTo = (fx: Fixture, id: string, questionId: string, remoteId: string) =>
+  linkInvoiceToRemote(id, fx.partnerId, run, undefined, { questionId, remoteId });
+/** The question on the row, which is also what the invoice page shows. */
+async function question(id: string) {
+  const row = await mapping(id);
+  expect(row?.pushQuestion, 'an open question').toBeTruthy();
+  return row!.pushQuestion!;
+}
+/** The create leaves and nothing comes back; it did not land. */
+async function unclearPush(id: string) { books.mode = 'unclear'; await runJob('push', id); books.mode = 'ok'; }
 
 /** The create lands in the books, then the server stops: no answer, no error on the row, the claim stays. */
 async function stopAfterCreate(id: string) {
@@ -178,8 +191,8 @@ describe.each<Provider>(['quickbooks', 'xero'])('an owed push (%s)', (provider) 
   });
 
   it.each([
-    ['another amount', { total: 250 }], ['another currency', { currency: 'CAD' }],
-  ] as const)('does not link an invoice with its number but %s: a person compares them', async (_name, edit) => {
+    ['another amount', { total: 250 }, true], ['another currency', { currency: 'CAD' }, false],
+  ] as const)('does not link an invoice with its number but %s by itself: it asks, and never offers a second invoice', async (_name, edit, canLink) => {
     const fx = await fixture(provider);
     const id = await issue(fx);
     await stopAfterCreate(id);
@@ -187,14 +200,42 @@ describe.each<Provider>(['quickbooks', 'xero'])('an owed push (%s)', (provider) 
     await age(id, 26 * HOUR);
     await nextPass('push', id);
     expect(await mapping(id)).toMatchObject({ pendingOp: null, syncStatus: 'error', remoteEntityId: null });
-    expect((await mapping(id))!.lastError).toContain(await numberOf(id));
+    const asked = await question(id);
+    expect(asked).toMatchObject({ kind: 'differs', number: await numberOf(id), canCreate: false, found: [{
+      remoteId: books.invoices[0]!.id, number: await numberOf(id), total: books.invoices[0]!.total.toFixed(2), currency: books.invoices[0]!.currency,
+      date: books.invoices[0]!.date, role: 'candidate', canLink,
+    }] });
+    // Pushing again, or asking for a new one, never makes a second invoice while this one has our number and our customer.
+    await expect(pushByHand(fx, id)).rejects.toMatchObject({ code: 'remote_ambiguous', question: { id: asked.id } });
+    await expect(createAnyway(fx, id, asked.id)).rejects.toMatchObject({ code: 'remote_ambiguous' });
     expect(books).toMatchObject({ creates: 1, updates: 0 });
-    // The person put it right in the books, and pushes again.
-    Object.assign(books.invoices[0]!, { total: 100, currency: 'USD' });
-    await pushByHand(fx, id);
-    expect(await mapping(id)).toMatchObject({ syncStatus: 'synced', remoteEntityId: books.invoices[0]!.id });
+    if (!canLink) { await expect(linkTo(fx, id, asked.id, books.invoices[0]!.id)).rejects.toMatchObject({ code: 'remote_ambiguous' }); return; }
+    await linkTo(fx, id, asked.id, books.invoices[0]!.id);
+    expect(await mapping(id)).toMatchObject({
+      syncStatus: 'synced_with_tax_variance', remoteEntityId: books.invoices[0]!.id, linkStatus: 'confirmed', pushQuestion: null, createUnclearSince: null,
+    });
     expect(books).toMatchObject({ creates: 1, updates: 0 });
   });
+
+  it.each([['its own tax', { taxOff: 0.05 }], ['prices with tax in them', { taxOff: 6.54, taxInclusive: true }]] as const)(
+    'recognises its own invoice in books that have %s, within a day and after it', async (_name, books_) => {
+      if (provider === 'xero' && 'taxInclusive' in books_) return; // Breeze tells Xero that its prices are without tax
+      for (const later_ of [20 * 60_000, 26 * HOUR]) {
+        books = new FakeBooks();
+        vi.mocked(globalThis.fetch).mockImplementation(books.fetch as typeof fetch);
+        const fx = await fixture(provider);
+        const id = await issue(fx);
+        Object.assign(books, books_);
+        await stopAfterCreate(id);
+        await age(id, later_);
+        await nextPass('push', id);
+        const [ours] = books.invoices as [FakeInvoice];
+        expect(await mapping(id)).toMatchObject({ pendingOp: null, syncStatus: 'synced_with_tax_variance', remoteEntityId: ours.id, pushQuestion: null });
+        expect(books).toMatchObject({ creates: 1, updates: 0 });
+        await doVoid(fx, id); await runJob('void', id);
+        expect(ours.voided).toBe(true);
+      }
+    });
 
   it('a create that no search shows yet does not become a second invoice', async () => {
     const fx = await fixture(provider);
@@ -205,9 +246,11 @@ describe.each<Provider>(['quickbooks', 'xero'])('an owed push (%s)', (provider) 
     await nextPass('push', id);
     expect(books.creates).toBe(1);
     if (provider === 'xero') {
-      expect(await mapping(id)).toMatchObject({ pendingOp: null, syncStatus: 'error' });
+      // The number is in use, and nothing shows by whom: still owed, and looked for again.
+      expect(await mapping(id)).toMatchObject({ pendingOp: 'push', remoteEntityId: null, pushQuestion: null });
       books.show();
-      await pushByHand(fx, id);
+      await age(id, 20 * 60_000);
+      await nextPass('push', id);
     }
     expect(await mapping(id)).toMatchObject({ syncStatus: 'synced', remoteEntityId: books.invoices[0]!.id });
     expect(books.creates).toBe(1);
@@ -216,18 +259,17 @@ describe.each<Provider>(['quickbooks', 'xero'])('an owed push (%s)', (provider) 
   it('after 20 hours with an unclear first try and nothing in the books, a person decides', async () => {
     const fx = await fixture(provider);
     const id = await issue(fx);
-    books.mode = 'unclear';
-    await runJob('push', id, 5);
-    books.mode = 'ok';
+    await unclearPush(id);
     expect(await mapping(id)).toMatchObject({ createUnclearSince: expect.any(Date) });
     await age(id, 21 * HOUR);
     await nextPass('push', id);
     expect(books.creates).toBe(0);
     expect(await mapping(id)).toMatchObject({ pendingOp: null, syncStatus: 'error', remoteEntityId: null });
-    expect((await mapping(id))!.lastError).toContain('could not find this invoice');
-    await pushByHand(fx, id);
+    const asked = await question(id);
+    expect(asked).toMatchObject({ kind: 'absent', found: [], canCreate: true });
+    await createAnyway(fx, id, asked.id);
     expect(books.creates).toBe(1);
-    expect(await mapping(id)).toMatchObject({ syncStatus: 'synced', createUnclearSince: null });
+    expect(await mapping(id)).toMatchObject({ syncStatus: 'synced', createUnclearSince: null, pushQuestion: null });
   });
 
   it.each(['throttled', 'unauthorized', 'refused'] as const)('a try that sent nothing does not count (%s)', async (mode) => {
@@ -281,17 +323,32 @@ describe('an invoice number that the books use for something else', () => {
   it.each<Provider>(['quickbooks', 'xero'])('an automatic push whose first try is unclear asks a person instead of creating (%s)', async (provider) => {
     const fx = await fixture(provider);
     const id = await issue(fx);
-    books.enter({ number: await numberOf(id), customer: 'somebody-else', total: 7 });
+    const other = books.enter({ number: await numberOf(id), customer: 'somebody-else', total: 7 });
     books.mode = 'unclear';
     await runJob('push', id, 5); // the second try finds the number
     books.mode = 'ok';
     expect(books.creates).toBe(0);
     expect(await mapping(id)).toMatchObject({ pendingOp: null, syncStatus: 'error', remoteEntityId: null });
-    expect((await mapping(id))!.lastError).toContain(await numberOf(id));
-    // The person looked, and pushes it by hand.
-    await pushByHand(fx, id);
+    const asked = await question(id);
+    expect(asked).toMatchObject({ kind: 'taken', canCreate: true, found: [{ remoteId: other.id, role: 'other_customer', canLink: false }] });
+    // Somebody else's invoice can never be linked, also not by a request that names it.
+    await expect(linkTo(fx, id, asked.id, other.id)).rejects.toMatchObject({ code: 'number_in_use' });
+    await createAnyway(fx, id, asked.id);
     expect(books.creates).toBe(1);
-    expect(await mapping(id)).toMatchObject({ syncStatus: 'synced' });
+    expect(await mapping(id)).toMatchObject({ syncStatus: 'synced', pushQuestion: null });
+  });
+  it.each<Provider>(['quickbooks', 'xero'])('a first push meets our number and our customer on another invoice: no second one, not even under another number (%s)', async (provider) => {
+    const fx = await fixture(provider);
+    const id = await issue(fx);
+    const theirs = books.enter({ number: await numberOf(id), total: 640 });
+    await runJob('push', id);
+    expect(books.creates).toBe(0);
+    expect(await question(id)).toMatchObject({ kind: 'differs', canCreate: false, found: [{ remoteId: theirs.id, canLink: true }] });
+    // The same money: it is this invoice, entered by hand or left from an earlier connection.
+    theirs.total = 100;
+    await pushByHand(fx, id);
+    expect(await mapping(id)).toMatchObject({ syncStatus: 'synced', remoteEntityId: theirs.id, pushQuestion: null });
+    expect(books).toMatchObject({ creates: 0, updates: 0 });
   });
   it.each<Provider>(['quickbooks', 'xero'])('two refusals in one push, of our number and of the invoice without it, count as nothing sent (%s)', async (provider) => {
     const fx = await fixture(provider);
@@ -305,44 +362,37 @@ describe('an invoice number that the books use for something else', () => {
   it('Xero: the number on the invoice of another Breeze invoice is not ours, whatever else matches', async () => {
     const fx = await fixture('xero');
     const id = await issue(fx);
-    books.mode = 'unclear';
-    await runJob('push', id, 5);
-    books.mode = 'ok';
+    await unclearPush(id);
     const other = books.enter({ number: await numberOf(id), total: 100, reference: 'breeze:11111111-1111-4111-8111-111111111111' });
     await age(id, HOUR);
     await nextPass('push', id);
-    expect(await mapping(id)).toMatchObject({ syncStatus: 'error', remoteEntityId: null });
+    expect(await question(id)).toMatchObject({ kind: 'taken', found: [{ remoteId: other.id, role: 'other_invoice', canLink: false }] });
     await doVoid(fx, id);
+    expect((await mapping(id))!.pushQuestion).toBeNull();
     await age(id, 2 * HOUR);
     await nextPass('void', id);
     expect(other.voided).toBe(false);
   });
-  it.each<Provider>(['quickbooks', 'xero'])('an old row without an id: a push by hand does not link by number and customer alone (%s)', async (provider) => {
-    const fx = await fixture(provider);
+  it('an old row without an id: a push by hand asks instead of linking by number and customer alone', async () => {
+    const fx = await fixture();
     const id = await issue(fx);
     await loseJob('push', id);
     // What the version before this one left behind.
     await system(() => db.update(accountingEntityMappings).set({ pendingOp: null, pendingSince: null, createCheckedAt: null, syncStatus: 'error', lastError: 'QuickBooks rejected the invoice sync' })
       .where(and(eq(accountingEntityMappings.breezeEntityType, 'invoice'), eq(accountingEntityMappings.breezeEntityId, id))));
     books.enter({ number: await numberOf(id), total: 640 });
-    await expect(pushByHand(fx, id)).rejects.toMatchObject({ code: 'remote_ambiguous' });
+    await expect(pushByHand(fx, id)).rejects.toMatchObject({ code: 'remote_ambiguous', question: { kind: 'differs' } });
     expect(books).toMatchObject({ creates: 0, updates: 0 });
-    expect(await mapping(id)).toMatchObject({ syncStatus: 'error', remoteEntityId: null });
-    // It says what to compare; pushing again is the person's answer.
-    await pushByHand(fx, id);
-    expect(books.creates).toBe(1);
-    expect(await mapping(id)).toMatchObject({ syncStatus: 'synced', remoteEntityId: books.invoices[1]!.id });
   });
-  it('a push of many invoices never answers for the person', async () => {
+  it('a push of many invoices, or a second press, never answers for the person', async () => {
     const fx = await fixture();
     const id = await issue(fx);
-    books.mode = 'unclear';
-    await runJob('push', id, 5);
-    books.mode = 'ok';
-    books.enter({ number: await numberOf(id), total: 640 });
-    const push = () => pushInvoiceToAccounting(id, fx.partnerId, (fn) => withSystemDbAccessContext(fn));
-    await expect(push()).rejects.toMatchObject({ code: 'remote_ambiguous' });
-    await expect(push()).rejects.toMatchObject({ code: 'remote_ambiguous' });
+    await unclearPush(id);
+    books.enter({ number: await numberOf(id), customer: 'somebody-else', total: 7 });
+    const first = await pushByHand(fx, id).catch((e: unknown) => e);
+    expect(first).toMatchObject({ code: 'number_in_use', status: 409, question: { kind: 'taken' } });
+    const asked = await question(id);
+    await expect(pushByHand(fx, id)).rejects.toMatchObject({ code: 'number_in_use', question: { id: asked.id } });
     expect(books.creates).toBe(0);
   });
   it.each<Provider>(['quickbooks', 'xero'])('an invoice that somebody voided in the books meanwhile is not created again (%s)', async (provider) => {
@@ -358,6 +408,7 @@ describe('an invoice number that the books use for something else', () => {
     expect((await mapping(id))!.lastError).toContain('was voided there');
     // The message says that pushing again does not help, so it does nothing.
     await expect(pushByHand(fx, id)).rejects.toMatchObject({ code: 'remote_missing' });
+    expect((await mapping(id))!.pushQuestion).toBeNull();
     expect(books.creates).toBe(1);
   });
 });
@@ -501,21 +552,133 @@ describe.each<Provider>(['quickbooks', 'xero'])('an owed void (%s)', (provider) 
   });
 });
 
-it('a QuickBooks invoice that went in under another number is not forgotten: staff are asked to void it', async () => {
-  const fx = await fixture();
-  const id = await issue(fx);
-  books.enter({ number: await numberOf(id), customer: 'somebody-else', total: 7 });
-  books.loseNextCreate = true; // our number is refused, the create without it lands, its answer is lost
-  await runJob('push', id);
-  books.mode = 'ok';
-  expect(books.live()).toHaveLength(2);
-  await doVoid(fx, id);
-  await age(id, HOUR);
-  await sweepOwedInvoiceWork(new Date());
-  await runJob('void', id);
-  expect(books.voids).toBe(0);
-  expect(await mapping(id)).toMatchObject({ pendingOp: null, syncStatus: 'error' });
-  expect((await mapping(id))!.lastError).toContain(await numberOf(id));
+describe('our number belongs to another customer, and ours went in without it (QuickBooks)', () => {
+  /** Our number is refused, the create without it lands, its answer is lost. */
+  const underAnotherNumber = async () => {
+    const fx = await fixture();
+    const id = await issue(fx);
+    const stranger = books.enter({ number: await numberOf(id), customer: 'somebody-else', total: 7 });
+    books.loseNextCreate = true;
+    await runJob('push', id);
+    books.mode = 'ok';
+    expect(books.live()).toHaveLength(2);
+    return { fx, id, stranger, ours: books.invoices[1]! };
+  };
+  it('a push finds it on its day and offers to link it', async () => {
+    const { fx, id, stranger, ours } = await underAnotherNumber();
+    await age(id, HOUR);
+    await nextPass('push', id);
+    const asked = await question(id);
+    expect(asked).toMatchObject({ kind: 'taken', canCreate: true, found: [
+      { remoteId: stranger.id, role: 'other_customer', canLink: false }, { remoteId: ours.id, number: ours.number, role: 'candidate', canLink: true },
+    ] });
+    expect((await mapping(id))!.lastError).toContain('belongs to another customer');
+    await linkTo(fx, id, asked.id, ours.id);
+    expect(books.creates).toBe(1);
+    expect(await mapping(id)).toMatchObject({ syncStatus: 'synced', remoteEntityId: ours.id });
+  });
+  it('a void names it, and never tells anybody to void the invoice of the other customer', async () => {
+    const { fx, id, stranger, ours } = await underAnotherNumber();
+    await doVoid(fx, id);
+    await age(id, 2 * HOUR);
+    await nextPass('void', id);
+    expect(books.voids).toBe(0);
+    const row = (await mapping(id))!;
+    expect(row).toMatchObject({ pendingOp: null, syncStatus: 'error' });
+    expect(row.lastError).toContain(ours.number!);
+    expect(row.lastError).toContain(`Invoice ${stranger.number} in QuickBooks belongs to another customer`);
+    expect(row.lastError).not.toMatch(new RegExp(`(void|look for) (invoice )?${stranger.number}`, 'i'));
+  });
+});
+
+describe('an answer', () => {
+  /** An open question after 21 hours: nothing found, "create a new one" is possible. */
+  const openQuestion = async (provider: Provider = 'quickbooks') => {
+    const fx = await fixture(provider);
+    const id = await issue(fx);
+    await unclearPush(id);
+    await age(id, 21 * HOUR);
+    await nextPass('push', id);
+    return { fx, id, asked: await question(id) };
+  };
+  it('to another question, or to one that is answered already, sends nothing', async () => {
+    const { fx, id, asked } = await openQuestion();
+    books.calls = [];
+    await expect(createAnyway(fx, id, '11111111-1111-4111-8111-111111111111')).rejects.toMatchObject({ status: 409, question: { id: asked.id } });
+    expect(books.calls).toHaveLength(0);
+    await createAnyway(fx, id, asked.id);
+    books.calls = [];
+    await expect(createAnyway(fx, id, asked.id)).rejects.toMatchObject({ code: 'question_stale', status: 409 });
+    expect(books.calls).toHaveLength(0);
+    expect(books.creates).toBe(1);
+  });
+  it('is asked for again when the books changed since', async () => {
+    const { fx, id, asked } = await openQuestion();
+    const seen = books.enter({ number: await numberOf(id), total: 640 });
+    await expect(createAnyway(fx, id, asked.id)).rejects.toMatchObject({ code: 'remote_ambiguous', question: { kind: 'differs', found: [{ remoteId: seen.id }] } });
+    expect(books.creates).toBe(0);
+  });
+  it('given twice at the same moment creates once', async () => {
+    const { fx, id, asked } = await openQuestion();
+    const both = await Promise.allSettled([createAnyway(fx, id, asked.id), createAnyway(fx, id, asked.id)]);
+    expect(both.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    expect(books.creates).toBe(1);
+    expect(await mapping(id)).toMatchObject({ syncStatus: 'synced', pushQuestion: null });
+  });
+  it.each(['throttled', 'down', 'refused'] as const)('is not used up by a call that did nothing (%s)', async (mode) => {
+    const { fx, id, asked } = await openQuestion();
+    books.mode = mode;
+    await expect(createAnyway(fx, id, asked.id)).rejects.toBeTruthy();
+    books.mode = 'ok';
+    expect((await question(id)).id).toBe(asked.id);
+    await createAnyway(fx, id, asked.id);
+    expect(books.creates).toBe(1);
+  });
+  it.each<[string, (book: FakeInvoice) => void]>([
+    ['voided', (i) => { i.voided = true; }], ['moved to another customer', (i) => { i.customer = 'somebody-else'; }], ['changed', (i) => { i.total = 900; }],
+    ['deleted', (i) => { books.invoices = books.invoices.filter((x) => x !== i); }],
+  ])('to link is checked against the books at that moment: %s', async (_name, change) => {
+    const fx = await fixture();
+    const id = await issue(fx);
+    await unclearPush(id);
+    const found = books.enter({ number: await numberOf(id), total: 640 });
+    await pushByHand(fx, id).catch(() => {});
+    const asked = await question(id);
+    change(found);
+    await expect(linkTo(fx, id, asked.id, found.id)).rejects.toMatchObject({ code: 'question_stale', status: 409 });
+    expect(await mapping(id)).toMatchObject({ remoteEntityId: null, syncStatus: 'error', pushQuestion: null });
+  });
+  it.each(['throttled', 'down'] as const)('to link is not used up by a call that got no answer (%s)', async (mode) => {
+    const fx = await fixture();
+    const id = await issue(fx);
+    await unclearPush(id);
+    const found = books.enter({ number: await numberOf(id), total: 640 });
+    await pushByHand(fx, id).catch(() => {});
+    const asked = await question(id);
+    books.mode = mode;
+    await expect(linkTo(fx, id, asked.id, found.id)).rejects.toBeTruthy();
+    books.mode = 'ok';
+    await linkTo(fx, id, asked.id, found.id);
+    expect(await mapping(id)).toMatchObject({ remoteEntityId: found.id });
+  });
+  it('cannot link an invoice that belongs to another Breeze invoice since', async () => {
+    books.customNumbers = false;
+    const fx = await fixture();
+    const [first, second] = [await issue(fx), await issue(fx)];
+    for (const id of [first, second]) { await unclearPush(id); await age(id, 21 * HOUR); }
+    const found = books.enter({ number: 'auto-9', total: 100, date: new Date().toISOString().slice(0, 10) });
+    for (const id of [first, second]) await pushByHand(fx, id).catch(() => {});
+    const [q1, q2] = [await question(first), await question(second)];
+    await linkTo(fx, first, q1.id, found.id);
+    await expect(linkTo(fx, second, q2.id, found.id)).rejects.toMatchObject({ code: 'question_stale' });
+    expect(await mapping(second)).toMatchObject({ remoteEntityId: null });
+  });
+  it('is over when the invoice is void in Breeze', async () => {
+    const { fx, id, asked } = await openQuestion();
+    await doVoid(fx, id);
+    await expect(createAnyway(fx, id, asked.id)).rejects.toMatchObject({ status: 409 });
+    expect(books.creates).toBe(0);
+  });
 });
 
 describe('QuickBooks numbers the invoices itself', () => {
@@ -536,19 +699,32 @@ describe('QuickBooks numbers the invoices itself', () => {
     expect(books.creates).toBe(1);
     expect(await mapping(id)).toMatchObject({ syncStatus: 'synced', remoteEntityId: books.invoices[0]!.id, remoteDocNumber: books.invoices[0]!.number });
   });
-  it('after that a push by hand asks first', async () => {
+  it('after that a push by hand asks, and links it when the person says so', async () => {
     const { fx, id } = await landedUnderAnotherNumber();
     await age(id, 26 * HOUR);
     await expect(pushByHand(fx, id)).rejects.toMatchObject({ code: 'remote_ambiguous' });
+    const asked = await question(id);
+    expect(asked).toMatchObject({ kind: 'other_number', canCreate: true, found: [{ remoteId: books.invoices[0]!.id, number: books.invoices[0]!.number, canLink: true }] });
+    await linkTo(fx, id, asked.id, books.invoices[0]!.id);
     expect(books.creates).toBe(1);
+    expect(await mapping(id)).toMatchObject({ syncStatus: 'synced', remoteEntityId: books.invoices[0]!.id, remoteDocNumber: books.invoices[0]!.number, pushQuestion: null });
   });
-  it('a void does not forget it: staff are asked to void it', async () => {
+  it('or creates another one when the person says that', async () => {
+    const { fx, id } = await landedUnderAnotherNumber();
+    await age(id, 26 * HOUR);
+    await pushByHand(fx, id).catch(() => {});
+    await createAnyway(fx, id, (await question(id)).id);
+    expect(books.creates).toBe(2);
+    expect(await mapping(id)).toMatchObject({ syncStatus: 'synced', remoteEntityId: books.invoices[1]!.id });
+  });
+  it('a void does not forget it: staff are asked to void it, by its own number', async () => {
     const { fx, id } = await landedUnderAnotherNumber();
     await doVoid(fx, id);
     await age(id, 2 * HOUR);
     await nextPass('void', id);
     expect(books.voids).toBe(0);
     expect(await mapping(id)).toMatchObject({ pendingOp: null, syncStatus: 'error' });
+    expect((await mapping(id))!.lastError).toContain(books.invoices[0]!.number!);
   });
   it('an invoice that belongs to another Breeze invoice is not mistaken for it', async () => {
     books.customNumbers = false;

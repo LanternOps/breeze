@@ -8,7 +8,8 @@
  *     (`requestid`), 6 minutes by Xero (`Idempotency-Key`), and Xero refuses the
  *     same key with other content. The answer is the ORIGINAL one;
  *   - other people's invoices can have our number, and a voided invoice keeps its own;
- *   - QuickBooks can be set to ignore the number we send (`customNumbers`).
+ *   - QuickBooks can be set to ignore the number we send (`customNumbers`);
+ *   - both work out the tax themselves (`taxOff`), and prices can include it (`taxInclusive`).
  * `pass` moves the clock of the books.
  */
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
@@ -42,6 +43,10 @@ export class FakeBooks {
   refuseWithoutNumber = false;
   /** Off: QuickBooks numbers every invoice itself and ignores ours. */
   customNumbers = true;
+  /** What the books add to the tax that Breeze sent. */
+  taxOff = 0;
+  /** The books take the amounts we send as prices with tax in them. */
+  taxInclusive = false;
   /** Runs while a create is on the wire: the books have the invoice, Breeze has no answer yet. */
   duringCreate: null | (() => Promise<void>) = null;
   private clock = 0;
@@ -59,6 +64,11 @@ export class FakeBooks {
     };
     this.invoices.push(invoice);
     return invoice;
+  }
+  /** Lines without tax, and the tax that Breeze worked out, as the books record them. */
+  private money(net: number, breezeTax: number): Pick<FakeInvoice, 'total' | 'tax'> {
+    const tax = Math.round((breezeTax + this.taxOff) * 100) / 100;
+    return { tax, total: Math.round((this.taxInclusive ? net : net + tax) * 100) / 100 };
   }
   private async create(
     key: string | null, windowMs: number, content: string, fresh: () => FakeInvoice | Response, answer: (i: FakeInvoice) => unknown,
@@ -99,7 +109,7 @@ export class FakeBooks {
   private qbo(i: FakeInvoice) {
     return {
       Id: i.id, SyncToken: String(i.version), DocNumber: i.number ?? undefined, CustomerRef: { value: i.customer }, TxnDate: i.date,
-      CurrencyRef: { value: i.currency },
+      CurrencyRef: { value: i.currency }, GlobalTaxCalculation: this.taxInclusive ? 'TaxInclusive' : 'TaxExcluded',
       TotalAmt: i.voided ? 0 : i.total, Balance: i.voided ? 0 : i.total, TxnTaxDetail: { TotalTax: i.voided ? 0 : i.tax },
       ...(i.voided ? { PrivateNote: 'Voided' } : {}),
     };
@@ -138,7 +148,7 @@ export class FakeBooks {
         }
         return this.enter({
           number: number ?? `auto-${this.next}`, customer: body.CustomerRef.value, date: body.TxnDate,
-          total: body.Line.reduce((s: number, l: any) => s + l.Amount, 0), tax: 0,
+          ...this.money(body.Line.reduce((s: number, l: any) => s + l.Amount, 0), body.TxnTaxDetail?.TotalTax ?? 0),
         });
       }, (i) => ({ Invoice: this.qbo(i) }));
     }
@@ -150,7 +160,7 @@ export class FakeBooks {
   private xi(i: FakeInvoice) {
     return {
       InvoiceID: i.id, Type: 'ACCREC', InvoiceNumber: i.number ?? '', Reference: i.reference ?? '', Status: i.voided ? 'VOIDED' : 'AUTHORISED',
-      Contact: { ContactID: i.customer }, CurrencyCode: i.currency, SubTotal: i.total - i.tax, TotalTax: i.tax, Total: i.total, AmountPaid: 0, AmountCredited: 0,
+      Date: `/Date(${Date.parse(i.date)}+0000)/`, Contact: { ContactID: i.customer }, CurrencyCode: i.currency, SubTotal: i.total - i.tax, TotalTax: i.tax, Total: i.total, AmountPaid: 0, AmountCredited: 0,
       UpdatedDateUTC: `/Date(${1790000000000 + i.version}+0000)/`,
     };
   }
@@ -182,7 +192,8 @@ export class FakeBooks {
       }
       return this.enter({
         number: sent.InvoiceNumber ?? `XERO-${this.next}`, customer: sent.Contact.ContactID, reference: sent.Reference ?? null,
-        date: sent.Date, currency: sent.CurrencyCode, total: sent.LineItems.reduce((s: number, l: any) => s + l.Quantity * l.UnitAmount, 0),
+        date: sent.Date, currency: sent.CurrencyCode,
+        ...this.money(sent.LineItems.reduce((s: number, l: any) => s + l.Quantity * l.UnitAmount, 0), sent.LineItems.reduce((s: number, l: any) => s + (l.TaxAmount ?? 0), 0)),
       });
     }, (i) => ({ Invoices: [this.xi(i)] }));
   }

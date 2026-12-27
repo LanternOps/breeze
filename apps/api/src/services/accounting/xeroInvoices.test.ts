@@ -14,7 +14,7 @@ import {
   buildXeroInvoice, findPushedXeroInvoice, findXeroInvoicesByReference, pushXeroInvoice, toXeroPushResult,
   voidXeroInvoice, xeroInvoiceIdempotencyKey, xeroInvoicePreflight, xeroInvoiceReference, xeroLineAmounts,
 } from './xeroInvoices';
-import type { AccountingInvoiceLinePayload, AccountingInvoicePayload, EarlierInvoiceCreate, RemoteInvoiceHint } from './types';
+import type { AccountingInvoiceLinePayload, AccountingInvoicePayload, AccountingInvoicePushHooks, RemoteInvoiceHint } from './types';
 
 const INVOICE = '0f0e0d0c-0b0a-4908-8706-050403020100';
 const SETTINGS = { defaultIncomeAccountRef: '200', defaultTaxCodeRef: 'OUTPUT2', defaultExemptTaxCodeRef: 'EXEMPTOUTPUT' } as {
@@ -399,6 +399,7 @@ describe('pushXeroInvoice — first push', () => {
       .mockResolvedValueOnce(json({ Invoices: [] }))
       .mockResolvedValueOnce(failing400('Invoice # must be unique.'))
       .mockResolvedValueOnce(json({ Invoices: [] }))
+      .mockResolvedValueOnce(json({ Invoices: [] })) // by number: nobody shows it
       .mockResolvedValueOnce(json({ Invoices: [remote({ InvoiceNumber: 'INV-0042' })] }));
     await expect(pushXeroInvoice(ctx, SETTINGS, invoice(), [])).resolves.toMatchObject({ id: 'xi-1', docNumber: 'INV-0042' });
     const puts = callsOf(fetchMock).filter((c) => c.method === 'PUT');
@@ -408,11 +409,21 @@ describe('pushXeroInvoice — first push', () => {
     expect(keyOf(puts[1]!.init)).toBe(xeroInvoiceIdempotencyKey('ten-A', INVOICE, 'without-number', []));
   });
 
+  it('a number that our own customer has already: no second invoice, a person decides (#15344)', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(json({ Invoices: [] }))
+      .mockResolvedValueOnce(failing400('Invoice # must be unique.'))
+      .mockResolvedValueOnce(json({ Invoices: [] }))
+      .mockResolvedValueOnce(json({ Invoices: [remote({ Reference: 'PO 4711', InvoiceNumber: invoice().docNumber, SubTotal: 999, CurrencyCode: invoice().currencyCode })] }));
+    await expect(pushXeroInvoice(ctx, SETTINGS, invoice(), [])).rejects.toMatchObject({ facts: { kind: 'differs', canCreate: false } });
+    expect(callsOf(fetchMock).filter((c) => c.method === 'PUT')).toHaveLength(1);
+  });
   it('the numberless retry keys on the superseded ids of the LATEST lookup (quorum finding 2)', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch')
       .mockResolvedValueOnce(json({ Invoices: [] }))
       .mockResolvedValueOnce(failing400('Invoice # must be unique.'))
       .mockResolvedValueOnce(json({ Invoices: [remote({ InvoiceID: 'xi-v', Status: 'VOIDED' })] }))
+      .mockResolvedValueOnce(json({ Invoices: [] })) // by number: nobody shows it
       .mockResolvedValueOnce(json({ Invoices: [remote({ InvoiceID: 'xi-2', InvoiceNumber: 'INV-0043' })] }));
     await expect(pushXeroInvoice(ctx, SETTINGS, invoice(), [])).resolves.toMatchObject({ id: 'xi-2' });
     const puts = callsOf(fetchMock).filter((c) => c.method === 'PUT');
@@ -504,7 +515,7 @@ describe('pushXeroInvoice — re-push of an invoice already in Xero (refinement 
 
 describe('findPushedXeroInvoice (refinement 22)', () => {
   const byReferenceOnly: RemoteInvoiceHint = {
-    docNumber: null, customerId: null, currencyCode: 'USD', total: '0.00', txnDate: null, linkedElsewhere: async () => new Set<string>(),
+    docNumber: null, customerId: null, currencyCode: 'USD', subtotal: '0.00', txnDate: null, linkedElsewhere: async () => new Set<string>(),
   };
   it('returns the single live invoice with its version, or null', async () => {
     vi.spyOn(globalThis, 'fetch')
@@ -596,10 +607,11 @@ describe('pushXeroInvoice — bounded outcomes (Review Focus 1 and 2)', () => {
       .mockResolvedValueOnce(json({ Invoices: [] }))
       .mockResolvedValueOnce(failing400('Invoice # must be unique.'))
       .mockResolvedValueOnce(json({ Invoices: [] }))
+      .mockResolvedValueOnce(json({ Invoices: [] })) // by number: nobody shows it
       .mockRejectedValueOnce(timeout())
       .mockResolvedValueOnce(json({ Invoices: [] }));
     await expect(pushXeroInvoice(ctx, SETTINGS, invoice(), [])).rejects.toMatchObject({ kind: 'transient' });
-    expect(methods(fetchMock)).toEqual(['GET', 'PUT', 'GET', 'PUT', 'GET']);
+    expect(methods(fetchMock)).toEqual(['GET', 'PUT', 'GET', 'GET', 'PUT', 'GET']);
   });
 
   it('a timed-out numberless retry that landed is adopted', async () => {
@@ -607,11 +619,12 @@ describe('pushXeroInvoice — bounded outcomes (Review Focus 1 and 2)', () => {
       .mockResolvedValueOnce(json({ Invoices: [] }))
       .mockResolvedValueOnce(failing400('Invoice # must be unique.'))
       .mockResolvedValueOnce(json({ Invoices: [] }))
+      .mockResolvedValueOnce(json({ Invoices: [] })) // by number: nobody shows it
       .mockRejectedValueOnce(timeout())
       .mockResolvedValueOnce(json({ Invoices: [remote({ InvoiceNumber: 'INV-0042' })] }))
       .mockResolvedValueOnce(json({ Invoices: [remote({ InvoiceNumber: 'INV-0042' })] }));
     await expect(pushXeroInvoice(ctx, SETTINGS, invoice(), [])).resolves.toMatchObject({ id: 'xi-1', docNumber: 'INV-0042' });
-    expect(methods(fetchMock)).toEqual(['GET', 'PUT', 'GET', 'PUT', 'GET', 'POST']);
+    expect(methods(fetchMock)).toEqual(['GET', 'PUT', 'GET', 'GET', 'PUT', 'GET', 'POST']);
   });
 });
 
@@ -690,15 +703,13 @@ describe('voidXeroInvoice — bounded outcomes', () => {
 // #15344: a create whose outcome nobody recorded, when the Reference no longer finds it.
 describe('an invoice whose earlier create may have landed', () => {
   const edited = (over: Record<string, unknown> = {}) => remote({ Reference: 'PO 4711', InvoiceNumber: invoice().docNumber, ...over });
-  const earlier = (over: Partial<EarlierInvoiceCreate> = {}): EarlierInvoiceCreate => ({
-    personLooked: false, whenAbsent: 'create', expired: false, linkedElsewhere: async () => new Set<string>(), ...over,
-  });
-  const push = (over: Partial<EarlierInvoiceCreate> = {}) => pushXeroInvoice(ctx, SETTINGS, invoice(), [], { earlierCreate: earlier(over) });
+  const push = (hooks: AccountingInvoicePushHooks = {}) => pushXeroInvoice(ctx, SETTINGS, invoice(), [], { earlierCreate: { expired: false, automatic: false }, ...hooks });
   const hint = (): RemoteInvoiceHint => ({
-    docNumber: invoice().docNumber, customerId: invoice().customerRef.id, currencyCode: invoice().currencyCode, total: invoice().total, txnDate: null,
+    docNumber: invoice().docNumber, customerId: invoice().customerRef.id, currencyCode: invoice().currencyCode, subtotal: invoice().subtotal, txnDate: null,
     linkedElsewhere: async () => new Set<string>(),
   });
-  const same = () => ({ Total: Number(invoice().total), CurrencyCode: invoice().currencyCode });
+  // Xero worked out one cent more tax than Breeze: still our invoice.
+  const same = () => ({ SubTotal: Number(invoice().subtotal), Total: Number(invoice().total) + 0.01, CurrencyCode: invoice().currencyCode });
 
   it('is found by number and adopted without a write when everything matches', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch')
@@ -707,7 +718,7 @@ describe('an invoice whose earlier create may have landed', () => {
     expect(callsOf(fetchMock).map((c) => c.method)).toEqual(['GET', 'GET']);
   });
   it.each<[string, Record<string, unknown>, string]>([
-    ['another amount', { Total: 999 }, 'remote_unclear'],
+    ['another amount', { SubTotal: 999 }, 'remote_unclear'],
     ['another currency', { CurrencyCode: 'JPY' }, 'remote_unclear'],
     ['another contact', { Contact: { ContactID: 'somebody-else' } }, 'number_taken'],
     ['the reference of another Breeze invoice', { Reference: xeroInvoiceReference('22222222-2222-4222-8222-222222222222') }, 'number_taken'],
@@ -721,7 +732,7 @@ describe('an invoice whose earlier create may have landed', () => {
   it('by our Reference: linked without a write when the money is the same, otherwise for a person', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(json({ Invoices: [remote(same())] }));
     await expect(push()).resolves.toMatchObject({ id: 'xi-1' });
-    fetchMock.mockResolvedValueOnce(json({ Invoices: [remote({ ...same(), Total: 999 })] }));
+    fetchMock.mockResolvedValueOnce(json({ Invoices: [remote({ ...same(), SubTotal: 999 })] }));
     await expect(push()).rejects.toMatchObject({ providerCode: 'remote_unclear' });
     expect(callsOf(fetchMock).map((c) => c.method)).toEqual(['GET', 'GET']);
   });
@@ -733,8 +744,8 @@ describe('an invoice whose earlier create may have landed', () => {
   it('a duplicate number is a refusal while the earlier create is unclear', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch')
       .mockResolvedValueOnce(json({ Invoices: [] })).mockResolvedValueOnce(json({ Invoices: [] }))
-      .mockResolvedValueOnce(failing400('Invoice # must be unique.')).mockResolvedValueOnce(json({ Invoices: [] }));
-    await expect(push()).rejects.toMatchObject({ kind: 'duplicate_doc_number' });
+      .mockResolvedValueOnce(failing400('Invoice # must be unique.')).mockResolvedValueOnce(json({ Invoices: [] })).mockResolvedValueOnce(json({ Invoices: [] }));
+    await expect(push()).rejects.toMatchObject({ providerCode: 'remote_not_visible' });
     expect(callsOf(fetchMock).filter((c) => c.method === 'PUT')).toHaveLength(1);
   });
   it.each<[string, () => Response, number]>([
@@ -749,10 +760,10 @@ describe('an invoice whose earlier create may have landed', () => {
     expect(hooks.beforeCreate).toHaveBeenCalledTimes(1);
     expect(hooks.createRefused).toHaveBeenCalledTimes(refusals);
   });
-  it('a void finds it by number only when the total matches', async () => {
+  it('a void finds it by number only when the amount before tax matches', async () => {
     vi.spyOn(globalThis, 'fetch')
       .mockResolvedValueOnce(json({ Invoices: [] })).mockResolvedValueOnce(json({ Invoices: [edited(same())] }))
-      .mockResolvedValueOnce(json({ Invoices: [] })).mockResolvedValueOnce(json({ Invoices: [edited({ ...same(), Total: 999 })] }));
+      .mockResolvedValueOnce(json({ Invoices: [] })).mockResolvedValueOnce(json({ Invoices: [edited({ ...same(), SubTotal: 999 })] }));
     await expect(findPushedXeroInvoice(ctx, INVOICE, hint())).resolves.toMatchObject({ id: 'xi-1' });
     await expect(findPushedXeroInvoice(ctx, INVOICE, hint())).rejects.toMatchObject({ kind: 'validation', providerCode: 'remote_unclear' });
   });

@@ -4,6 +4,7 @@ import { assertCollectionAmountAvailable, assertNoActiveCollection } from './aut
 import { randomUUID } from 'node:crypto';
 import { and, eq, desc, lt, inArray, notInArray, or, sql, count, getTableColumns, isNull } from 'drizzle-orm';
 import { assertInTransaction, db, getCurrentDbAccessContext, runOutsideDbContext, withSystemDbAccessContext } from '../db';
+import type { AccountingPushQuestion } from '@breeze/shared';
 import { requestLikeFromSnapshot, writeAuditEvent } from './auditEvents';
 import {
   invoiceCollectionAttempts, invoices, invoiceLines, invoiceLineDevices, invoicePayments, invoiceStripePayments, organizations, partners,
@@ -908,6 +909,8 @@ export interface InvoiceAccountingSync {
    * string-match `lastError` to decide whether re-pushing is safe.
    */
   remoteDeleted: boolean;
+  /** An invoice in the books may be this one, and a person has to decide (#15344). */
+  question: AccountingPushQuestion | null;
 }
 
 /**
@@ -931,6 +934,8 @@ async function getInvoiceAccountingSync(invoiceId: string, partnerId: string): P
       lastSyncedAt: accountingEntityMappings.lastSyncedAt,
       lastError: accountingEntityMappings.lastError,
       remoteDocNumber: accountingEntityMappings.remoteDocNumber,
+      remoteEntityId: accountingEntityMappings.remoteEntityId,
+      pushQuestion: accountingEntityMappings.pushQuestion,
     })
     .from(accountingEntityMappings)
     .innerJoin(accountingConnections, and(
@@ -952,6 +957,8 @@ async function getInvoiceAccountingSync(invoiceId: string, partnerId: string): P
     lastError: row.lastError,
     remoteDocNumber: row.remoteDocNumber,
     remoteDeleted: isInvoiceRemoteDeletedMarker(row.lastError),
+    // An API version without questions can finish the push and leave one behind.
+    question: row.remoteEntityId ? null : row.pushQuestion ?? null,
   };
 }
 

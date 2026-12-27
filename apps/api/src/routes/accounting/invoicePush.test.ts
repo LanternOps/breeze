@@ -10,6 +10,7 @@ import type { SQL } from 'drizzle-orm';
 // exercise only the three NEW routes here.
 const {
   pushInvoiceToAccountingMock,
+  linkInvoiceToRemoteMock,
   enqueueAccountingInvoicePushMock,
   resolveConnectionAndTokenMock,
   listRemoteCustomersMock,
@@ -21,6 +22,7 @@ const {
   authState,
 } = vi.hoisted(() => {
   const pushInvoiceToAccountingMock = vi.fn();
+  const linkInvoiceToRemoteMock = vi.fn();
   const enqueueAccountingInvoicePushMock = vi.fn();
   const resolveConnectionAndTokenMock = vi.fn();
   const listRemoteCustomersMock = vi.fn();
@@ -32,11 +34,13 @@ const {
     code: string;
     status: 404 | 409 | 429 | 502;
     retryAfterMs?: number;
-    constructor(code: string, status: 404 | 409 | 429 | 502, message: string, opts: { retryAfterMs?: number } = {}) {
+    question?: unknown;
+    constructor(code: string, status: 404 | 409 | 429 | 502, message: string, opts: { retryAfterMs?: number; question?: unknown } = {}) {
       super(message);
       this.code = code;
       this.status = status;
       this.retryAfterMs = opts.retryAfterMs;
+      this.question = opts.question;
       this.name = 'AccountingInvoicePushError';
     }
   }
@@ -61,6 +65,7 @@ const {
   };
   return {
     pushInvoiceToAccountingMock,
+    linkInvoiceToRemoteMock,
     enqueueAccountingInvoicePushMock,
     resolveConnectionAndTokenMock,
     listRemoteCustomersMock,
@@ -77,6 +82,8 @@ vi.mock('../../services/accounting/accountingInvoicePush', () => ({
   pushInvoiceToAccounting: pushInvoiceToAccountingMock,
   AccountingInvoicePushError,
 }));
+
+vi.mock('../../services/accounting/accountingInvoiceLink', () => ({ linkInvoiceToRemote: linkInvoiceToRemoteMock }));
 
 vi.mock('../../jobs/accountingSyncWorker', () => ({
   enqueueAccountingMappingSync: vi.fn().mockResolvedValue(true),
@@ -281,7 +288,7 @@ describe('POST /accounting/:provider/invoices/:invoiceId/push', () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ syncStatus: 'synced', docNumber: '1042', taxVarianceCents: 0, totalVarianceCents: 5000 });
     // The URL's :provider is the push target (Xero W01): never "whatever is connected now".
-    expect(pushInvoiceToAccountingMock).toHaveBeenCalledWith(INVOICE_ID, 'p1', expect.any(Function), { provider: 'quickbooks' }, { person: true });
+    expect(pushInvoiceToAccountingMock).toHaveBeenCalledWith(INVOICE_ID, 'p1', expect.any(Function), { provider: 'quickbooks' }, {});
     await expectAuthContextRunner(pushInvoiceToAccountingMock.mock.calls[0]![2]);
     expect(writeRouteAuditMock).toHaveBeenCalledWith(
       expect.anything(),
@@ -316,6 +323,60 @@ describe('POST /accounting/:provider/invoices/:invoiceId/push', () => {
       message: 'QuickBooks reports this invoice as deleted — pushing again would create a duplicate.',
     });
     expect(writeRouteAuditMock).not.toHaveBeenCalled();
+  });
+
+  // #15344: an invoice that may be in the books already.
+  const QUESTION_ID = '44444444-4444-4444-8444-444444444444';
+  const answerPush = (body: unknown) => app().request(`/accounting/quickbooks/invoices/${INVOICE_ID}/push`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: typeof body === 'string' ? body : JSON.stringify(body),
+  });
+
+  it('a question travels with the 409, so the page can show what was found', async () => {
+    const question = { id: QUESTION_ID, askedAt: '2026-12-27T10:00:00Z', kind: 'absent', number: 'INV-1', canCreate: true, found: [] };
+    pushInvoiceToAccountingMock.mockRejectedValue(new AccountingInvoicePushError('outcome_unknown', 409, 'text', { question }));
+    const res = await pushInvoice();
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: 'outcome_unknown', message: 'text', question });
+    expect(writeRouteAuditMock).not.toHaveBeenCalled();
+  });
+
+  it('"create a new one" goes to the push with the question it answers, and is audited', async () => {
+    pushInvoiceToAccountingMock.mockResolvedValue(pushOutcome());
+    const answer = { questionId: QUESTION_ID, choice: 'create' };
+    expect((await answerPush({ answer })).status).toBe(200);
+    expect(pushInvoiceToAccountingMock).toHaveBeenCalledWith(INVOICE_ID, 'p1', expect.any(Function), { provider: 'quickbooks' }, { answer });
+    expect(linkInvoiceToRemoteMock).not.toHaveBeenCalled();
+    expect(writeRouteAuditMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ details: expect.objectContaining({ choice: 'create', questionId: QUESTION_ID }) }));
+  });
+
+  it('"link this invoice" never enters the push, and is audited', async () => {
+    linkInvoiceToRemoteMock.mockResolvedValue(pushOutcome({ remoteEntityId: '310' }));
+    const answer = { questionId: QUESTION_ID, choice: 'link', remoteId: '310' };
+    expect((await answerPush({ answer })).status).toBe(200);
+    expect(linkInvoiceToRemoteMock).toHaveBeenCalledWith(INVOICE_ID, 'p1', expect.any(Function), { provider: 'quickbooks' }, answer);
+    expect(pushInvoiceToAccountingMock).not.toHaveBeenCalled();
+    expect(writeRouteAuditMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      action: 'accounting.invoice.push', details: expect.objectContaining({ choice: 'link', questionId: QUESTION_ID, remoteEntityId: '310' }),
+    }));
+  });
+
+  it.each([
+    ['no JSON', '{'], ['an unknown choice', { answer: { questionId: QUESTION_ID, choice: 'overwrite' } }],
+    ['a link without an invoice', { answer: { questionId: QUESTION_ID, choice: 'link' } }],
+    ['no question', { answer: { choice: 'create' } }], ['an unknown field', { answer: { questionId: QUESTION_ID, choice: 'create', force: true } }],
+    ['a wrong level', { questionId: QUESTION_ID, choice: 'create' }],
+  ])('400 for a body that is no answer (%s): it is never taken for a plain push', async (_name, body) => {
+    expect((await answerPush(body)).status).toBe(400);
+    expect(pushInvoiceToAccountingMock).not.toHaveBeenCalled();
+    expect(linkInvoiceToRemoteMock).not.toHaveBeenCalled();
+  });
+
+  it.each(['create', 'link'] as const)('%s needs the same permission as a push', async (choice) => {
+    authState.permissions = new Set(['accounting:read', 'accounting:manage']);
+    const answer = { questionId: QUESTION_ID, choice, ...(choice === 'link' ? { remoteId: '310' } : {}) };
+    expect((await answerPush({ answer })).status).toBe(403);
+    expect(pushInvoiceToAccountingMock).not.toHaveBeenCalled();
+    expect(linkInvoiceToRemoteMock).not.toHaveBeenCalled();
   });
 
   it('404 pass-through: an unpushable/unknown invoice preserves its code', async () => {
@@ -358,7 +419,7 @@ describe('POST /accounting/:provider/invoices/:invoiceId/push', () => {
     pushInvoiceToAccountingMock.mockResolvedValue(pushOutcome());
     const res = await pushInvoice(INVOICE_ID, `?partnerId=${OTHER_PARTNER_ID}`);
     expect(res.status).toBe(200);
-    expect(pushInvoiceToAccountingMock).toHaveBeenCalledWith(INVOICE_ID, OTHER_PARTNER_ID, expect.any(Function), { provider: 'quickbooks' }, { person: true });
+    expect(pushInvoiceToAccountingMock).toHaveBeenCalledWith(INVOICE_ID, OTHER_PARTNER_ID, expect.any(Function), { provider: 'quickbooks' }, {});
   });
 
   it('system scope without an explicit partnerId is rejected (400) before calling the coordinator', async () => {
