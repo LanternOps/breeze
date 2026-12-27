@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type MutableRefObject, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertTriangle, Lock, X } from 'lucide-react';
 import type { FilterCondition, FilterConditionGroup, FilterFieldDefinition } from '@breeze/shared';
@@ -36,6 +36,8 @@ export interface ActiveChipsProps {
   onDraftDone(condition: FilterCondition | null): void;
   /** Absent: a nested group cannot be opened here, only removed. */
   onOpenAdvanced?(): void;
+  /** Where focus goes once the row is drawn again: a chip that took a removed one's place, or a condition's own. */
+  focusNext: MutableRefObject<number | FilterCondition | null>;
   /** Focus goes here when no chip is left to take it. */
   focusFallback(): void;
   onClear?(): void;
@@ -57,9 +59,7 @@ export function ActiveChips(props: ActiveChipsProps) {
   const { t } = useTranslation('common');
   const rowRef = useRef<HTMLDivElement>(null);
   const reasonId = useId();
-  // Where focus goes once the row is drawn again: a chip that took a removed one's place, or a condition's own.
-  const focusNext = useRef<number | FilterCondition | null>(null);
-  const { focusFallback } = props;
+  const { focusFallback, focusNext } = props;
 
   useEffect(() => {
     const target = focusNext.current;

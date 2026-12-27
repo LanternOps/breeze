@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { FilterFieldDefinition } from '@breeze/shared';
+import { FilterBar } from './FilterBar';
 import { CLOSED, FIELDS, Host, IMPORTED, OPEN, PRINTER, and, newSeen, or } from './testHost';
 import type { FilterBarProps, FilterBarState, FilterSupports, QuickFilter } from './types';
 
@@ -488,5 +489,44 @@ describe('FilterBar: keyboard and announcements', () => {
     await userEvent.keyboard('{Escape}');
     expect(get('filters')).toHaveFocus();
     expect(seen.filter).toEqual(and(PRINTER));
+  });
+});
+
+describe('FilterBar: the keyboard after Add filter', () => {
+  const add = async (user: ReturnType<typeof userEvent.setup>, field: string) => {
+    get('add').focus();
+    await user.keyboard('{Enter}');
+    await user.keyboard(field);
+    get(`field-${field.toLowerCase()}`).focus();
+    await user.keyboard('{Enter}');
+  };
+
+  it('a filter that applies at once hands the focus to its chip', async () => {
+    const user = userEvent.setup();
+    const seen = show();
+    await add(user, 'Imported');
+    expect(seen.filter).toEqual(and(IMPORTED));
+    expect(get('chip-imported')).toHaveFocus();
+    await add(user, 'Stage');
+    expect(get('chip-stage')).toHaveFocus();
+  });
+
+  it('and so it does from the drawer of a narrow window', async () => {
+    narrowWindow();
+    const user = userEvent.setup();
+    show();
+    await user.click(get('filters'));
+    await add(user, 'Imported');
+    expect(get('chip-imported')).toHaveFocus();
+  });
+
+  it('goes back to Add filter when the page keeps the filter as it was', async () => {
+    const user = userEvent.setup();
+    const state: FilterBarState = {
+      filter: null, setFilter: () => {}, search: '', setSearch: () => {}, clearFilters: () => {}, unreadable: false,
+    };
+    render(<FilterBar fields={FIELDS} testId="bar" state={state} />);
+    await add(user, 'Imported');
+    expect(get('add')).toHaveFocus();
   });
 });
