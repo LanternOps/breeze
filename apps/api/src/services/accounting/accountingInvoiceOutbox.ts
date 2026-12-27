@@ -78,7 +78,8 @@ export function unclearCreateSince(row: Pick<
   return row.createUnclearSince ?? row.updatedAt;
 }
 
-/** The columns that EVERY write of an invoice row sets, so that `unclearCreateSince` keeps its answer. */
+/** The columns that every write of an invoice row WITHOUT a remote id sets, so that `unclearCreateSince` keeps its
+ *  answer. With a remote id the answer is always null, so a writer that found the row by that id needs nothing. */
 export function touchInvoiceRow(now: Date = new Date()) {
   const m = accountingEntityMappings;
   return {

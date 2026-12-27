@@ -233,7 +233,11 @@ async function giveUp(
       orgId: row.orgId, partnerId: row.partnerId, invoiceId: row.invoiceId ?? undefined, partnerOnly: true,
       event: issued ? 'invoice.auto_send_failed' : 'invoice.auto_issue_failed',
       dedupeKey: `contract-auto-issue:${c.periodId}:${issued ? 'send' : 'issue'}`,
-      message: why.message ?? (issued
+      message: why.message ?? (issued && row.unconfirmedMails > 0
+        // An earlier email may have arrived, so "not emailed" would invite a second one.
+        ? `Breeze issued the invoice for the contract "${row.contractName}" and tried to email it, but could not confirm that the email went out, and stopped: ${why.reason}. `
+          + 'The client may have received it. Check with the client before you send it again.'
+        : issued
         ? `Breeze issued the invoice for the contract "${row.contractName}" but did not email it: ${why.reason}. Open the invoice and send it if the client should get it.`
         : `Breeze did not issue the invoice for the contract "${row.contractName}", so it is still a draft: ${why.reason}. Review the draft, then issue it or delete it.`),
     });

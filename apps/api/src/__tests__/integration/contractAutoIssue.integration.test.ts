@@ -428,6 +428,18 @@ describe('the contract was stopped in the meantime', () => {
     expect(s.invoice).toMatchObject({ status: 'sent', sentAt: null });
     expect(s.told).toHaveLength(1);
   });
+  it('cancelled after a mail that may have arrived: staff are told so, not that nothing was sent', async () => {
+    const f = await fixture();
+    h.sendEmail.mockImplementationOnce(async () => { throw noAnswer(); });
+    await runContractBillingSweep(DUE);
+    await setStatus(f, 'cancelled');
+    await drainFor(4 * HOUR);
+    expect(h.sendEmail).toHaveBeenCalledTimes(1);
+    const { told } = await state(f);
+    expect(told).toHaveLength(1);
+    expect(told[0]!.message).toContain('may have received it');
+    expect(told[0]!.message).not.toContain('did not email');
+  });
   it('expired is not stopped: the last invoice of a term is issued and mailed', async () => {
     const f = await fixture();
     await billAndStop(f, 'before');
