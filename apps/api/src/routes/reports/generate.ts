@@ -41,20 +41,25 @@ import {
 } from './helpers';
 import { generateReportSchema } from './schemas';
 
+/**
+ * The first rows of a finished report and its counts (#15373). Only `rows` is
+ * cut: the summary still describes the whole report, and the types that keep
+ * their table inside it send that table whole. The two counts are equal as long
+ * as nothing filters the finished rows.
+ */
+function reportPreview(report: ReportResult, previewRows: number) {
+  const rowCount = report.rowCount ?? report.rows?.length ?? 0;
+  return {
+    ...report,
+    rows: report.rows?.slice(0, previewRows) ?? [],
+    rowCount,
+    rowCountBeforeFilter: rowCount,
+  };
+}
+
 export const generateRoutes = new Hono();
 
 generateRoutes.use('*', authMiddleware);
-
-/** The first `limit` rows of a finished report, with the size of the whole.
- *  Most types ignore `rowLimit` and return every row. */
-function previewOf(report: ReportResult, limit: number): ReportResult {
-  if (!report.rows) return report;
-  return {
-    ...report,
-    rows: report.rows.slice(0, limit),
-    rowCount: report.rowCount ?? report.rows.length,
-  };
-}
 
 // POST /reports/generate - Generate ad-hoc report
 generateRoutes.post(
@@ -210,9 +215,8 @@ generateRoutes.post(
         scope,
         config,
         authority,
-        // A person pressed Generate: see ReportRunOrigin (#12048). A type that
-        // applies the row limit reads only the rows a preview shows.
-        { origin: 'on_demand', ...(data.previewRows === undefined ? {} : { rowLimit: data.previewRows }) },
+        // A person pressed Generate: see ReportRunOrigin (#12048).
+        { origin: 'on_demand' },
       );
     } catch (error) {
       // Also maps ReportScopeMismatchError (a subclass, ruling P11).
@@ -253,7 +257,7 @@ generateRoutes.post(
         ...(scope.kind === 'partner' ? { ownerScope: 'partner', partnerId: scope.partnerId } : {}),
         ...(data.previewRows === undefined ? {} : { preview: true }),
         ...(data.reportId === undefined ? {} : { reportId: data.reportId }),
-      }
+      },
     });
 
     return c.json({
@@ -262,7 +266,7 @@ generateRoutes.post(
       generatedAt: new Date().toISOString(),
       // Only for a saved report: its stored sites are not those of the caller.
       ...(storedScopeDiffers === undefined ? {} : { storedScopeDiffers }),
-      data: data.previewRows === undefined ? reportData : previewOf(reportData, data.previewRows)
+      data: data.previewRows === undefined ? reportData : reportPreview(reportData, data.previewRows)
     });
   }
 );

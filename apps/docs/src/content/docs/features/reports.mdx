@@ -60,7 +60,7 @@ The report builder makes five types: **Devices** (`device_inventory`), **Alerts*
 - **Device group**, for Devices, Software and Compliance.
 - One **export format**, the schedule and the recipients.
 
-The **Live preview** shows the first rows of the report exactly as it would be saved, with the report's own columns, and says how many rows the report has ("First 5 of 37 rows"). The preview of a saved report uses the sites that were stored with the report, as its runs do. If those are not the same as the sites you can see, the page says so. Filters that a template or an API call set on the report, for example the severity of the **Alert Summary Report** template, are shown as one line ("Also limited to: severity critical, high").
+The **Live preview** shows the first rows of the report exactly as it would be saved, with the report's own columns, and says how many rows the report has ("First 5 of 37 rows."). The preview of a saved report uses the sites that were stored with the report, as its runs do. If those are not the same as the sites you can see, the page says so. Filters that a template or an API call set on the report, for example the severity of the **Alert Summary Report** template, are shown as one line ("Also limited to: severity critical, high").
 
 If a report was saved with filter rules in an earlier version, its edit page says **This report's filter was never applied** and lists them. The report has always contained every row, and still does. The rules stay with the report until you choose **Remove these rules** and save.
 
@@ -193,7 +193,7 @@ The response includes:
   Ad-hoc generation returns the data directly in the response body. For large datasets, consider creating a saved report and using the run-based flow, which processes the report asynchronously and provides a download URL.
 </Aside>
 
-To look at a report before generating all of it, add `previewRows` (1 to 50). The report is made in the same way with the same permission checks, but `data.rows` holds only the first rows; `data.rowCount` is still the number of rows in the whole report. The size limit of the software report does not apply to a preview.
+To look at a report before generating all of it, add `previewRows` (1 to 50). The report is made in the same way with the same permission checks, but `data.rows` holds only the first rows; `data.rowCount` is still the number of rows in the whole report. A report that its run would refuse for its size is refused in the preview too, with the same message.
 
 To preview a saved report with other settings before you save them, add its `reportId` as well. The preview then uses the report's organization and the sites stored with it, and `storedScopeDiffers` in the answer says whether those sites differ from the ones you can see. `reportId` works only together with `previewRows`, for a report of one organization, and `type` must be the type of the report.
 

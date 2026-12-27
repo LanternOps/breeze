@@ -247,8 +247,9 @@ const generateReportFields = {
   type: reportTypeSchema.refine(notInternalReportType, INTERNAL_REPORT_TYPE_MESSAGE),
   config: unparsedConfigSchema,
   format: z.enum(['csv', 'pdf', 'excel']).default('csv'),
-  /** Answer only the first rows plus `rowCount`. The report is still made in
-   *  full, by the same path and with the same checks (`previewOf`). */
+  /** #15373: answer with this many first rows and the counts of the whole
+   *  report. The report is still made in full: never pass it on as `rowLimit`,
+   *  which skips the row ceiling that a run has. */
   previewRows: z.number().int().min(1).max(50).optional(),
   /** The saved report that is previewed: its stored site scope applies,
    *  narrowed by the caller's own. For a preview only; a full run of a saved
