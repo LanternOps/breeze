@@ -1,93 +1,104 @@
-# Handoff: spec for deployments in Configuration Policy windows, round 2
+# Handoff: spec and plan for deployments in Configuration Policy windows, round 3
 
 **PR:** #15383, https://github.com/LanternOps/breeze/pull/15383 (draft, base `main`, `Refs #14905`)
-**Branch:** `spec/deployment-policy-windows`, one file:
-`docs/superpowers/specs/vuln-patch/2026-12-27-deployment-policy-windows-spec.md`. No code. `main` was merged at
-`ae2bae38a1`.
+**Branch:** `spec/deployment-policy-windows`, two files, no code. `main` was merged at `29007a9cde`.
 
-## The twelve points
+- Spec: `docs/superpowers/specs/vuln-patch/2026-12-27-deployment-policy-windows-spec.md`, approved 2026-12-27
+- Plan: `docs/superpowers/plans/vuln-patch/2026-12-27-deployment-policy-windows.md`
 
-Each was checked in the code first. Section numbers are those of the spec.
+## What changed in the spec
 
-| Point | Holds? | What changed |
-|---|---|---|
-| 1. A start belongs to one attempt | Yes | The start locks only rows that still have the attempt number, next check and end of the wait that were read (2.3). The same guard for a new check time and the end of the wait (2.2). Every write of a command to its row, also a timeout, refusal or cancel, names command and attempt (2.4). |
-| 2. Window asked again in the start | Yes | Step 4 of the start asks again for the locked devices; the deadline comes from that answer. The batch read only chooses candidates (2.3). |
-| 3. The deadline is a point in time | Yes, with one correction: an install has **two** handovers, push and heartbeat claim. The second sending does not apply to it: `software_install` is a type that is left alone in `apps/api/src/services/commandReconcilePolicy.ts` (`COMMAND_RECONCILE_POLICY_REGISTRY`). | An absolute time from the start to `deliver_by`, checked with the database's clock in the update that hands over. The promise is "handed over in the window" (2.4). A test keeps installs out of the second sending. The agent checks too, right before its first change, in the new wave 6. |
-| 4. Clock change | Yes | The deadline is the end of the part that is open now. The example 01:30 to 02:30 stands in 2.4 with its instants: open 05:30 to 06:00 UTC, closed until 06:30, open until 07:30. |
-| 5. Cancel during a handover | Yes | A table of end states (2.6). The row stays open until the outcome is known: failed push gives cancelled, success gives completed, also a late one. New column `cancel_requested_at`. A command that was given back after a failed push still accepts a late success (2.5). |
-| 6. Retry, cancel and start exclude each other | Yes | All three lock the deployment first. A retry while the first installer may still run waits for twice the install timeout from the handover (2.7). |
-| 7. One lock order | Yes | The table in 2.8, with 17 paths. The changes to paths of today are in wave 1b. The device lock is `FOR KEY SHARE`, with skip; the text says why nothing on a second connection waits for it. |
-| 8. Every wait ends | Yes | Three states, each with a clock, a rule for each way out of them, and a last limit one day after the wait. A deployment without devices reads as cancelled (2.9). |
-| 9. A late success | Yes | A success of any attempt completes the row; a newer attempt that is not handed over is dropped (2.5). One case is left and named: the answer of a successful install never comes back, a person retries, and there is no detection rule. |
-| 10. `latest` | Yes | 2.3 and the review step (5.1) say that the version is the one of the day of the install. |
-| 11. Order of the waves | Yes | The create asks the running servers: a feature in the instance registry for API processes, a name on the reaper's worker for job processes. Else it answers 409 (9). |
-| 12. Two facts | Both were to be corrected | The access rule of `deployment_results` follows the device (`apps/api/migrations/2026-04-11-bucket-c-phase-5-admin-cold-rls.sql`). The reaper knows the refusal (`result.deliveryRefusal` in `reapStaleDeviceCommands`), but `propagateTimedOutDeviceCommand` gets only the text; the spec passes it as a field. |
+"Ruled: a" stands at D1, D2 and D3, and the text that argued for them is gone. Facts that were wrong or that changed:
+
+| Fact | Correction |
+|---|---|
+| A failed push locks the row first | Not when the answer to a heartbeat gives a command back in the transaction that claimed it: that one holds the command already and touches only the command |
+| A command goes back after a failed push | Also when a relay to an API process that ended is withdrawn. It gets the note "sent once" too |
+| `markCommandsSent` has no caller | Two test files call it. They change with it |
+| A second read returns the devices behind a count | The shared device list reads `POST /devices/query`, so it is a projection of that list |
+| Permission of the preview | `devices:execute` and MFA, like the preview for several organizations |
+| The server learns `window_passed` with the agent | It learns it one release before (wave 1b-5) |
+| The reaper takes the row first | Its transaction holds commands of all types and waits. Installs get a transaction of their own |
+| Rules for `policy_window` read the schedule type | A device can answer after it moved, and its deployment stays in the old organization. The row says it itself (`window_wait_until` is never emptied) |
+| Not in the spec before | A person who started the deployment and loses the permission during the wait: the devices that are left end as cancelled at their handover and say why |
 
 ## Waves
 
-| Wave | Size | Change |
-|---|---|---|
-| 1a storage, readers, marker of the servers | M | split off, migration |
-| 1b locks, cancel, retry, reaper, late answers, deadline | L | new size |
-| 2 scheduler | L | same |
-| 3 API and assistant | M | plus the check of the servers |
-| 4 web | M | same |
-| 5 several organizations | S | same |
-| 6 agent | S | new, optional in time |
+Release N changes how every install takes its locks and creates nothing new. N+1 is the feature. N+2 is the agent.
 
-## Decisions for the owner
+| Wave | Release | Content | Needs | Size |
+|---|---|---|---|---|
+| 1a | N | Columns, status, counts, shared check of the running servers (migration) | – | M |
+| 1b-1 | N | Row before command: paths that never wait (claim, reaper) | 1a | S |
+| 1b-2 | N | Row before command: paths that wait (answers, failed push, a person's action) | 1b-1 | M |
+| 1b-3 | N | Row before command: move, delete, decommission, new agent | 1b-2 | M |
+| 1b-4 | N | The deadline as a time, checked at the handover | 1b-2 | M |
+| 1c | N | The fan-out for a part of the devices | 1b-4 | S |
+| 2a | N | The windows of many devices in one read | – | M |
+| 1b-5 | N+1 | Back to waiting; which answer counts | 1b-3, 1b-4 | M |
+| 1b-6 | N+1 | Every wait ends | 1b-5 | M |
+| 1b-7 | N+1 | Cancel and retry | 1b-5 | M |
+| 2b | N+1 | The scheduler's step and the start | 1b-6, 1b-7, 1c, 2a | M |
+| 3a | N+1 | Preview and device projection | 2a | M |
+| 3b | N+1 | Create, reads, API docs | 2b, 3a | M |
+| 3c | N+1 | The assistant | 3b | S |
+| 4a | N+1 | Web: wizard | 3b | M |
+| 4b | N+1 | Web: list, page, cancel, docs | 3b | M |
+| 5 | N+1 | Several organizations | 3b, 4a | M |
+| 6 | N+2 | The agent looks at the time | 1b-5 released, 2b | S |
 
-D1 to D3 are unchanged; no point needed a new one.
+Side by side: 2a with 1a to 1c; 1b-3 with 1b-4 and 1c; 1b-6 with 1b-7; 3a with 1b-5 to 2b; 3c, 4a and 4b. Fixed rules: 1b-2 and
+1b-3 ship in one release; 4a and 4b ship in one release; 6 never ships in the release of 1b-5.
 
-| | Question | Recommendation |
-|---|---|---|
-| D1 | Devices without a window | They wait up to the limit and are shown in the review step |
-| D2 | How long a device waits | 35 days, fixed |
-| D3 | Does a window that suppresses patching open for deployments? | Yes, with a note in the review step |
+**The shared check** is `services/serverFeatures.ts`, wave 1a. The feature for approved and denied titles adds its name to
+`SERVER_FEATURES` and asks `isServerFeatureReady(name)`.
 
-Taken as defaults, to be overruled if wanted: a cancel leaves a handed-over install open until its outcome is known; the
-hold after an unfinished install is twice the install timeout; while an old server runs, the create is refused and not
-queued.
+## Still open
+
+| Question | Recommendation |
+|---|---|
+| A person who started a deployment leaves during the 35 days: the devices that still wait are cancelled one by one as their windows open. Is that enough? | Yes. The check at the handover stays as it is, the page says why, and another person deploys again |
+
+The feature issue and its wave issues are not registered yet; the plan says to do it before wave 1a.
 
 ## Review
 
-Review run: in-session reviewer subagent. It read the second version against the code: 24 findings, all handled. Among
-them were the three paths that the lock table missed, the count of workers that would have refused every create on a
-single server, and the third handover that does not exist. The corrected text had no second review.
+Review run: in-session reviewer subagent. It read the plan against the code: 19 findings, all handled. The two most important:
+the reaper could wait while it held a row, and an answer after a device moved could not read its deployment. The corrected text
+had no second review.
 
 ## Checks
 
 | Check | Result |
 |---|---|
-| `pnpm install --frozen-lockfile` after the merge | done |
-| `pnpm test:docs-automation` | passed |
+| `pnpm install --frozen-lockfile` | done |
+| `pnpm test:docs-automation` | 6 passed, 0 failed |
 | `bash scripts/security/check-customer-pii.sh` | OK |
-| `pnpm --filter @breeze/docs check` | passed |
+| `pnpm --filter @breeze/docs check` | 0 errors |
 | `pnpm --filter @breeze/docs build` | passed |
-| `cd apps/api && npx vitest run contract` | 290 files passed; 9580 tests passed, 3 skipped |
-| `pnpm pre-pr` | 55 passed, 0 failed, 0 skipped |
+| `cd apps/api && npx vitest run contract` | 290 files passed; 9585 tests passed, 3 skipped |
+| `pnpm pre-pr` | 56 passed, 0 failed, 0 skipped |
 
-All but `pnpm pre-pr` started on the first commit of this round; only the spec's text changed after that. `pnpm pre-pr`
-ran on the final commit.
+All but `pnpm pre-pr` started on the first commit of the plan. While the contract tests ran, `main` was merged (four commits) and
+the two documents were corrected. `pnpm pre-pr` ran on the final commit.
 
-**Seen red:** nothing. **Refused calls:** none.
+**Seen red:** nothing; no test was written. **Refused calls:** none. The footer under the `@strix-security review` comment was added by the tool, not by the file that was sent.
 
 ## Not verified
 
-- The design is not built. The lock order was checked by reading only. Not traced: the order in which a merge of two
-  organizations reaches `software_deployments`. The start does not depend on it, because it waits for no device.
-- That BullMQ lists its workers with their names was read in the library, not tried. A Redis service that does not
-  allow the list of clients keeps the create refused.
+- Nothing is built, and every statement about locks comes from reading. Each wave names its tests with a real database.
+- Wave 1b-2 first has to confirm how each transport treats an error in the transaction that stores an answer.
+- That the preview's device list fits the time limit of the shared list with 10,000 devices. Wave 3a measures it and stops if not.
 - The full API, web, shared and agent suites and the integration suites were left to CI. CI was not watched.
 - The answer of the security review bot was not awaited.
 
 ## Notes
 
-- One private note for the orchestrator: `apps/api/src/services/commandDispatch.ts`
-- One private note for the orchestrator: `apps/api/src/services/softwareDeploymentLifecycle.ts`
-- One private note for the orchestrator: `apps/api/src/services/deviceInstallBoundary/handlers/commands.ts`
-- From round 1, one private note each: `apps/api/src/services/maintenanceWindowProjection.ts`,
-  `apps/api/src/services/softwareDeploymentQueries.ts`, and
-  `apps/docs/src/content/docs/features/mcp-server.mdx` with
-  `apps/docs/src/content/docs/features/software-inventory.mdx`
+One private note for the orchestrator each, unchanged from rounds 1 and 2:
+
+- `apps/api/src/services/commandDispatch.ts`
+- `apps/api/src/services/softwareDeploymentLifecycle.ts`
+- `apps/api/src/services/deviceInstallBoundary/handlers/commands.ts`
+- `apps/api/src/services/maintenanceWindowProjection.ts`
+- `apps/api/src/services/softwareDeploymentQueries.ts`
+- `apps/docs/src/content/docs/features/mcp-server.mdx` and `apps/docs/src/content/docs/features/software-inventory.mdx`
