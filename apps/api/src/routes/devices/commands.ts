@@ -62,9 +62,8 @@ const COMMAND_WAKE_ON_LAN = 'wake_on_lan';
 /**
  * A reboot of the device that is still waiting to be handed over (#14905).
  * Queued reboots each run when the device checks in, so a second one would
- * restart it twice. The conditions are those of the claim: a row past its
- * delivery deadline, or one queued before the device came to its organization,
- * is never handed over and does not count.
+ * restart it twice. A row past its delivery deadline, or one queued before the
+ * device came to its organization, is never handed over and does not count.
  */
 async function findWaitingReboot(device: { id: string; orgId: string }): Promise<{ id: string } | undefined> {
   const [waiting] = await db

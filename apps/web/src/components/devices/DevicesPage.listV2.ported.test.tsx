@@ -2026,12 +2026,18 @@ describe('a reboot that waits for a device', () => {
     const quarantined = { status: 'quarantined' } as Partial<DeviceSummary>;
     await reboot([alpha(), beta(offline), gamma(quarantined)]);
     expect(dialog()).toHaveTextContent('2 devices are not online.');
-    expect(dialog()).toHaveTextContent('1 of them is quarantined: its reboot runs only after somebody approves the device.');
+    expect(dialog()).toHaveTextContent('1 device is quarantined: its reboot runs only after somebody approves the device.');
     cleanup();
     await reboot([gamma(quarantined)]);
     expect(dialog()).toHaveTextContent('host-gamma is quarantined. The reboot is queued and runs only after somebody approves the device');
     live('device.offline', DEV_3);
     expect(dialog()).toHaveTextContent('host-gamma is quarantined.');
+  });
+
+  it('does not promise "now" to a device that is updating when it connects again', async () => {
+    await reboot([alpha({ status: 'updating' } as Partial<DeviceSummary>)]);
+    live('device.online', DEV_1);
+    expect(dialog()).toHaveTextContent(`host-alpha ${WAITS}`);
   });
 
   // The server refuses a second one: it would restart the device twice.

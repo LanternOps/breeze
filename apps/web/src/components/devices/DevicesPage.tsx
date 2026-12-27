@@ -1550,7 +1550,8 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
             : t(/* i18n-dynamic */ `devicesPage.actions.${action}`, { defaultValue: action.charAt(0).toUpperCase() + action.slice(1) });
           // #14905: a device on which a reboot already waits gets a sentence of its own, with the place to cancel it.
           const alreadyWaiting = action !== 'reboot' || skippedCount === 0 ? ''
-            : deviceCount === 1
+            // A device the list never loaded has its id for a name (handleListV2Matching).
+            : deviceCount === 1 && selectedDevices[0].hostname !== selectedDevices[0].id
               ? t('devicesPage.toasts.rebootAlreadyWaiting', {
                 hostname: deviceLabelWithHostname(selectedDevices[0].displayName, selectedDevices[0].hostname),
               })
