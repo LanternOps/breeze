@@ -1,15 +1,17 @@
 import { validatePaymentActionNotice, validateReceiptNotice } from './paymentNoticeValidation';
 import { validateReminder } from './reminderValidation';
 import { LIFECYCLE_NOTICE_KINDS, validateLifecycleNotice } from './lifecycleNoticeValidation';
-import { and, asc, eq, inArray, isNull, lte, or, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, lte, or } from 'drizzle-orm';
 import type { BillingNoticeKind } from '@breeze/shared';
 import { db, assertOutsideHeldDbContext, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
-import { billingNoticeOutbox, organizations, partners } from '../../db/schema';
+import { billingNoticeOutbox, invoiceAutopaySchedules, invoices, organizations, partners } from '../../db/schema';
 import { captureException } from '../sentry';
 import { getEmailService } from '../email';
 import { heldSendDecision, isEmailSendHeldError, logHeldSendDropped } from '../emailDomains/heldSend';
 import { isBillingEnabledForOrg } from '../billingEnabled';
 import { isBlockedWhileBillingOff } from './billingNoticePolicy';
+import { enqueueAutopayStaffNotifications } from './staffNotifications';
+import { NOTICE_DELIVERY_FAILED_REASON } from './types';
 import type { Tx, RenderedNotice } from './types';
 export type { RenderedNotice } from './types';
 export async function enqueueBillingNotice(tx: Tx, input: {
@@ -55,6 +57,15 @@ const owns = (row: Row) => and(eq(billingNoticeOutbox.id, row.id),
   eq(billingNoticeOutbox.status, 'sending'), eq(billingNoticeOutbox.attempts, row.attempts));
 
 const ACK_PENDING = 'Delivery acknowledgement pending';
+const UNCONFIRMED = 'Delivery could not be confirmed';
+/**
+ * How long after its lease ended a notice may still be taken over from a worker
+ * that stopped while sending it. Past this age it is not mailed any more: it
+ * becomes `failed`, and a payment that waits for it is left to staff.
+ */
+export const STOPPED_NOTICE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+const stoppedTooLongAgo = (row: Row, now: Date) => row.status === 'sending' && !row.sentAt && row.lastError === ACK_PENDING
+  && row.nextAttemptAt.getTime() <= now.getTime() - STOPPED_NOTICE_MAX_AGE_MS;
 const HELD_ERROR = 'EmailSendHeldError';
 /**
  * How long a held notice keeps being retried (#12249), measured from its FIRST
@@ -79,18 +90,62 @@ function reportFailure(row: Row, phase: string, _error: unknown): void {
   captureException(new Error(`Billing notice ${phase} failed`), undefined, tags);
 }
 
+/**
+ * Close one notice whose worker stopped more than STOPPED_NOTICE_MAX_AGE_MS
+ * ago. The row and the schedule change together: a schedule that waits for a
+ * `failed` notice is otherwise planned again with a new one (scheduler.ts), and
+ * this old payment must not start by itself.
+ */
+async function closeOldStoppedNotice(id: string, now: Date): Promise<boolean> {
+  try {
+    const row = await scope(() => db.transaction(async tx => {
+      const [current] = await tx.select().from(billingNoticeOutbox).where(eq(billingNoticeOutbox.id, id)).limit(1).for('update');
+      if (!current || !stoppedTooLongAgo(current, now)) return null;
+      await tx.update(billingNoticeOutbox).set({ status: 'failed', lastError: UNCONFIRMED }).where(eq(billingNoticeOutbox.id, id));
+      if (current.kind !== 'invoice_autopay' || !current.invoiceId) return current;
+      const [invoice] = await tx.select({ id: invoices.id, partnerId: invoices.partnerId }).from(invoices)
+        .where(and(eq(invoices.id, current.invoiceId), eq(invoices.orgId, current.orgId))).limit(1).for('update');
+      if (!invoice) return current;
+      const [held] = await tx.update(invoiceAutopaySchedules).set({ stateReason: NOTICE_DELIVERY_FAILED_REASON }).where(and(
+        eq(invoiceAutopaySchedules.invoiceId, invoice.id), eq(invoiceAutopaySchedules.noticeOutboxId, id),
+        eq(invoiceAutopaySchedules.state, 'awaiting_notice'), isNull(invoiceAutopaySchedules.stateReason),
+      )).returning({ id: invoiceAutopaySchedules.id });
+      if (held) {
+        await enqueueAutopayStaffNotifications(tx as Tx, { orgId: current.orgId, partnerId: invoice.partnerId, invoiceId: invoice.id,
+          event: 'autopay.needs_attention', dedupeKey: `autopay:${held.id}:notice_unconfirmed:${id}`,
+          message: 'Breeze could not confirm that the automatic payment notice was delivered, so this payment is on hold. '
+            + 'To send a new notice, exclude the invoice from automatic payment and then include it again.' });
+      }
+      return current;
+    }));
+    if (!row) return false;
+    reportFailure(row, 'unconfirmed_past_max_age', undefined);
+    return true;
+  } catch {
+    // One row must not hold up the others or this tick; the next tick tries it
+    // again. The raw message stays out, as in reportFailure.
+    const tags = { service: 'billingNoticeOutbox', billing_notice_id: id, autopay_phase: 'close_unconfirmed' };
+    console.error('[billingNoticeOutbox] closing an old notice failed', tags);
+    captureException(new Error('Billing notice close_unconfirmed failed'), undefined, tags);
+    return false;
+  }
+}
+
 export async function dispatchPendingBillingNotices(now = new Date()): Promise<{ sent: number; failed: number }> {
   assertOutsideHeldDbContext('dispatchPendingBillingNotices');
   return runOutsideDbContext(async () => {
     const counts = { sent: 0, failed: 0 };
+    const tooOld: string[] = [];
     const claimed = await scope(() => db.transaction(async tx => {
       const due = await tx.select().from(billingNoticeOutbox).where(and(
         inArray(billingNoticeOutbox.status, ['pending', 'sending']),
-        sql`NOT (${billingNoticeOutbox.status} = 'sending' AND ${billingNoticeOutbox.sentAt} IS NULL AND ${billingNoticeOutbox.lastError} IS NOT DISTINCT FROM ${ACK_PENDING})`,
         or(isNull(billingNoticeOutbox.nextAttemptAt), lte(billingNoticeOutbox.nextAttemptAt, now)),
       )).orderBy(asc(billingNoticeOutbox.nextAttemptAt), asc(billingNoticeOutbox.id)).limit(50).for('update', { skipLocked: true });
       const rows: Row[] = [];
       for (const row of due) {
+        // A worker that stopped while sending is replaced once its lease has
+        // ended. Its mail may have gone out, so this can be a second notice.
+        if (stoppedTooLongAgo(row, now)) { tooOld.push(row.id); continue; }
         if (row.attempts >= 8) {
           const status = row.sentAt ? 'handler_failed' : 'failed';
           await tx.update(billingNoticeOutbox).set({ status, lastError: 'Attempts exhausted' }).where(eq(billingNoticeOutbox.id, row.id));
@@ -104,6 +159,7 @@ export async function dispatchPendingBillingNotices(now = new Date()): Promise<{
       }
       return rows;
     }));
+    for (const id of tooOld) if (await closeOldStoppedNotice(id, now)) counts.failed++;
     for (let row of claimed) {
       // Read before the renewal below overwrites last_error (#12249).
       const heldSince = parseHeldSince(row.lastError);
@@ -150,12 +206,14 @@ export async function dispatchPendingBillingNotices(now = new Date()): Promise<{
           await email.sendEmail({ purpose: 'billing.notice', trigger: 'internal', partnerId: sender.id, partnerName: sender.name,
             replyTo: sender.billingEmail ?? undefined, to: row.toEmail,
             subject: rendered.subject, html: rendered.html, text: rendered.text });
-          // Acceptance is external to our transaction. Retry ONLY the ack;
-          // never put accepted mail back into the send queue. The durable marker
-          // fences lease recovery if all ack writes fail (or this process dies).
-          // Delivery remains at least once across a provider-acceptance crash:
-          // operators must reconcile parked rows; the transport offers no
-          // idempotency key or receipt lookup to resolve that uncertainty.
+          // Acceptance is external to our transaction. Retry ONLY the ack here.
+          // If every ack write fails, or this process stops, the row keeps the
+          // marker set above, and the next dispatcher takes it over when the
+          // lease ends. Delivery is therefore at least once: the transport has
+          // no idempotency key or receipt lookup, and a second notice is better
+          // than a payment that never starts. The charge does not depend on how
+          // many notices went out: collection needs the one schedule that
+          // invoiceAutopayNoticeSent moves on, and `owns` fences a late worker.
           let ack: Row | undefined;
           let ackError: unknown;
           for (let attempt = 0; attempt < 3; attempt++) {

@@ -1303,6 +1303,86 @@ it('orphan notice sweep retries missing contacts and canceled notices', async ()
   const [notice]=await withSystemDbAccessContext(()=>db.select().from(billingNoticeOutbox).where(eq(billingNoticeOutbox.id,saved.noticeOutboxId!)));
   expect(notice?.status).toBe('pending');
 });
+/** The notice was handed to the mail provider (or not: nobody knows) and the worker stopped before it recorded that. */
+async function stoppedNotice(leaseEnded: Date) {
+  const f=await fixture();
+  await withSystemDbAccessContext(async()=>{
+    await db.update(invoiceAutopaySchedules).set({state:'awaiting_notice',noticeSentAt:null}).where(eq(invoiceAutopaySchedules.id,f.schedule.id));
+    await db.update(billingNoticeOutbox).set({status:'sending',sentAt:null,attempts:1,lastError:'Delivery acknowledgement pending',nextAttemptAt:leaseEnded})
+      .where(eq(billingNoticeOutbox.id,f.notice.id));
+  });
+  return f;
+}
+it('a payment whose notice worker stopped goes on after the lease, and is charged once', async () => {
+  const f=await stoppedNotice(new Date(Date.now()-60_000));
+  await deliverPendingFeeNotice(); // one (possibly second) notice mail
+  const noticed=await scheduleFor(f);
+  expect(noticed).toMatchObject({state:'scheduled',noticeOutboxId:f.notice.id});
+  expect(noticed.noticeSentAt).toBeInstanceOf(Date);
+  // The lead time runs from this mail, not from the one nobody could confirm.
+  expect(await attemptCollection(inputFor(f))).toMatchObject({outcome:'deferred',reason:'notice_lead'});
+  expect(provider.create).not.toHaveBeenCalled();
+  const aged=new Date(Date.now()-2*86_400_000);
+  await withSystemDbAccessContext(async()=>{
+    await db.update(billingNoticeOutbox).set({sentAt:aged}).where(eq(billingNoticeOutbox.id,f.notice.id));
+    await db.update(invoiceAutopaySchedules).set({noticeSentAt:aged,collectOn:new Date().toISOString().slice(0,10)}).where(eq(invoiceAutopaySchedules.id,f.schedule.id));
+  });
+  // Two runs at once, a later tick of both jobs, then one more run: one attempt, one provider charge.
+  const runs=await Promise.all([attemptCollection(inputFor(f)),attemptCollection(inputFor(f))]);
+  expect(runs.filter(r=>r.outcome==='created')).toHaveLength(1);
+  registerAutopayNoticeHandlers();
+  expect(await dispatchPendingBillingNotices(new Date(Date.now()+3_600_000))).toEqual({sent:0,failed:0});
+  await attemptCollection(inputFor(f));
+  expect(await attempts(f.invoice.id)).toHaveLength(1);
+  expect(provider.create).toHaveBeenCalledTimes(1);
+  expect(provider.confirm).toHaveBeenCalledTimes(1);
+});
+it('a late first worker cannot schedule or charge again after another one took the notice over', async () => {
+  const f=await stoppedNotice(new Date(Date.now()-60_000));
+  registerAutopayNoticeHandlers();
+  let release!:()=>void; const held=new Promise<void>(resolve=>{release=resolve;});
+  let started!:()=>void; const running=new Promise<void>(resolve=>{started=resolve;});
+  const sendEmail=vi.fn(async()=>{ if(sendEmail.mock.calls.length===1){started();await held;} });
+  const mail=vi.spyOn(emailModule,'getEmailService').mockReturnValue({sendEmail} as unknown as NonNullable<ReturnType<typeof emailModule.getEmailService>>);
+  try {
+    const slow=dispatchPendingBillingNotices();
+    await running;
+    await withSystemDbAccessContext(()=>db.update(billingNoticeOutbox).set({nextAttemptAt:new Date(Date.now()-1000)}).where(eq(billingNoticeOutbox.id,f.notice.id)));
+    expect(await dispatchPendingBillingNotices()).toEqual({sent:1,failed:0});
+    const taken=await scheduleFor(f);
+    release();
+    expect(await slow).toEqual({sent:0,failed:0});
+    expect(await scheduleFor(f)).toEqual(taken);
+  } finally { mail.mockRestore(); }
+});
+it('a payment whose notice was stopped for more than 24 hours is held for staff: no mail, no new notice, no charge', async () => {
+  const f=await stoppedNotice(new Date(Date.now()-25*3_600_000));
+  const staff=await createUser({partnerId:f.partner.id,withMembership:true});
+  registerAutopayNoticeHandlers();
+  const sendEmail=vi.fn();
+  const mail=vi.spyOn(emailModule,'getEmailService').mockReturnValue({sendEmail} as unknown as NonNullable<ReturnType<typeof emailModule.getEmailService>>);
+  const {sweepOrphanAutopayNotices}=await import('./scheduler');
+  try {
+    expect(await dispatchPendingBillingNotices()).toEqual({sent:0,failed:1});
+    // The orphan pass re-plans a failed notice. It must leave this one to a person.
+    await sweepOrphanAutopayNotices();
+    await dispatchPendingBillingNotices();
+    expect(sendEmail).not.toHaveBeenCalled();
+  } finally { mail.mockRestore(); }
+  expect(await scheduleFor(f)).toMatchObject({state:'awaiting_notice',stateReason:'delivery_failed',noticeOutboxId:f.notice.id,noticeSentAt:null});
+  await runAutopayCollection();
+  expect(provider.create).not.toHaveBeenCalled();
+  const told=await withSystemDbAccessContext(()=>db.select().from(userNotifications).where(eq(userNotifications.userId,staff.id)));
+  expect(told).toHaveLength(1);
+  expect(told[0]).toMatchObject({link:`/billing/invoices/${f.invoice.id}`,priority:'high'});
+  // Exclude, then include: the way for staff to start it again with a fresh notice.
+  const {setInvoiceAutopayExcluded}=await import('./invoiceControls');
+  await withSystemDbAccessContext(()=>setInvoiceAutopayExcluded(db,f.invoice.id,true,f.actor));
+  await withSystemDbAccessContext(()=>setInvoiceAutopayExcluded(db,f.invoice.id,false,f.actor));
+  const again=await scheduleFor(f);
+  expect(again).toMatchObject({state:'awaiting_notice',stateReason:null});
+  expect(again.noticeOutboxId).not.toBe(f.notice.id);
+});
 it.each(['paid','void'] as const)('closes a live schedule for an externally %s invoice', async status=>{
   const f=await fixture();
   await withSystemDbAccessContext(()=>db.update(invoices).set({status}).where(eq(invoices.id,f.invoice.id)));
