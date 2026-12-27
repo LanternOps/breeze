@@ -357,6 +357,18 @@ describe('the patches a ring holds indefinitely', () => {
     expect(window.location.hash).toBe(`#patches&ring=${A}`);
   });
 
+  it('Clear is in the bar when they are the only thing that narrows the list, and ends them', async () => {
+    await open(`patches&held=${A}`);
+    await shows('win', 'win-low');
+    fireEvent.click(screen.getByTestId('patches-filter-bar-clear'));
+    await shows('win', 'win-low', 'mac', 'deb');
+    expect(window.location.hash).toBe(`#patches&ring=${A}`);
+    expect(heldChip()).toBeNull();
+    expect(screen.queryByTestId('patches-filter-bar-clear')).toBeNull();
+    // As for every other condition, also once the other list is read.
+    expect(screen.getByTestId('patches-filter-bar-add')).toHaveFocus();
+  });
+
   it('a link to them shows all of them, whatever was filtered before', async () => {
     await open(`patches&${filtersOf(['source', 'apple'])}`);
     await shows('mac');

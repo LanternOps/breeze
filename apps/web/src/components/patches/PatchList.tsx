@@ -658,7 +658,7 @@ export default function PatchList({
           state={barState}
           supports={supports}
           found={rowsKnown && !held ? found : null}
-          presetChip={hostFilter && { label: hostFilter.label, testId: hostFilter.testId, onRemove: hostFilter.clear }}
+          presetChip={hostFilter && { label: hostFilter.label, testId: hostFilter.testId, onRemove: hostFilter.clear, clearedWithFilters: true }}
         />
       </div>
 

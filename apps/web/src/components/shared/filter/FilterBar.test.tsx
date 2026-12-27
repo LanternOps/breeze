@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { FilterFieldDefinition } from '@breeze/shared';
@@ -63,6 +63,15 @@ describe('FilterBar: the row', () => {
     // The chip goes with its button: the focus must not go with them.
     expect(get('add')).toHaveFocus();
     expect(onRemove).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers Clear for a preset alone only when the page clears it too', () => {
+    show({ presetChip: { label: 'Missing: Edge 131', onRemove: vi.fn() } });
+    expect(screen.queryByTestId('bar-clear')).toBeNull();
+    cleanup();
+    show({ presetChip: { label: 'Held', onRemove: vi.fn(), clearedWithFilters: true } });
+    fireEvent.click(get('clear'));
+    expect(get('add')).toHaveFocus();
   });
 
   it('leaves the focus where the page puts it when its preset goes', () => {
