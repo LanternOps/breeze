@@ -476,6 +476,7 @@ export async function bootWorker(): Promise<void> {
   const { getEventBus } = await import('./services/eventBus');
   const { getClusterCacheBus } = await import('./services/clusterCacheBus');
   const { drainAuditRetryQueue } = await import('./services/auditService');
+  const { waitForRunningCorrections } = await import('./services/auditCorrections');
   const {
     getDbPoolHealthMinTimeouts,
     getDbPoolHealthWindowMs,
@@ -775,7 +776,8 @@ export async function bootWorker(): Promise<void> {
 
     const boundedAuditDrainTask = async () => {
       await Promise.race([
-        drainAuditRetryQueue().then(() => undefined),
+        // Running corrections first (#14783); half of the time at most, so the queue still drains.
+        waitForRunningCorrections(2_500).then(() => drainAuditRetryQueue()).then(() => undefined),
         new Promise<void>((resolve) => setTimeout(resolve, 5_000)),
       ]);
     };
