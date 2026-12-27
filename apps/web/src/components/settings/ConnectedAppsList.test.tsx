@@ -65,6 +65,22 @@ describe('ConnectedAppsList', () => {
     session.canManage = true;
   });
 
+  it('keeps the other apps when the list cannot be read again after a revoke, and can try again', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ clients: sampleApps }));
+    render(<ConnectedAppsList />);
+    await screen.findByText('Claude Desktop');
+    fetchMock.mockResolvedValueOnce(noContent());
+    fetchMock.mockResolvedValueOnce(jsonResponse({ message: 'Try later' }, 500));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Revoke' })[0]!);
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Revoke' }));
+    expect(await screen.findByText('Try later')).toBeTruthy();
+    expect(screen.getByText('ChatGPT')).toBeTruthy();
+    expect(screen.queryByText('Claude Desktop')).toBeNull();
+    fetchMock.mockResolvedValueOnce(jsonResponse({ clients: [sampleApps[1]] }));
+    fireEvent.click(screen.getByTestId('connected-apps-retry'));
+    await waitFor(() => expect(screen.queryByText('Try later')).toBeNull());
+  });
+
   it('says partner, not tenant, when there is no app', async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse({ clients: [] }));
     render(<ConnectedAppsList />);

@@ -1,6 +1,6 @@
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { fetchWithAuth } from '../../stores/auth';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { showToast } from '../shared/Toast';
@@ -23,7 +23,8 @@ type Status =
   | { kind: 'unauthenticated' }
   | { kind: 'disabled' }
   | { kind: 'error'; message: string }
-  | { kind: 'ready'; apps: ConnectedApp[] };
+  /** `error`: the list could not be read again; `apps` is what was read before. */
+  | { kind: 'ready'; apps: ConnectedApp[]; error?: string };
 
 export default function ConnectedAppsList() {
   const { t } = useTranslation('settings');
@@ -33,11 +34,16 @@ export default function ConnectedAppsList() {
   const [revoking, setRevoking] = useState<string | null>(null);
   const [revokeTarget, setRevokeTarget] = useState<ConnectedApp | null>(null);
 
+  const readRef = useRef(0);
   const load = useCallback(async () => {
+    const read = ++readRef.current;
+    const fail = (message: string) =>
+      setStatus((current) => (current.kind === 'ready' ? { ...current, error: message } : { kind: 'error', message }));
     // The list stays on screen while it is read again after a revoke.
     setStatus((current) => (current.kind === 'ready' ? current : { kind: 'loading' }));
     try {
       const res = await fetchWithAuth('/settings/connected-apps');
+      if (read !== readRef.current) return;
       if (res.status === 401) {
         window.location.href = '/login?next=/settings/connected-apps';
         setStatus({ kind: 'unauthenticated' });
@@ -51,13 +57,14 @@ export default function ConnectedAppsList() {
       }
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
-        setStatus({ kind: 'error', message: body?.message ?? t('connectedAppsList.requestFailed', { status: res.status }) });
+        fail(body?.message ?? t('connectedAppsList.requestFailed', { status: res.status }));
         return;
       }
       const body = (await res.json()) as { clients: ConnectedApp[] };
+      if (read !== readRef.current) return;
       setStatus({ kind: 'ready', apps: body.clients ?? [] });
     } catch (err) {
-      setStatus({ kind: 'error', message: err instanceof Error ? err.message : t('connectedAppsList.networkError') });
+      if (read === readRef.current) fail(err instanceof Error ? err.message : t('connectedAppsList.networkError'));
     }
   }, []);
 
@@ -80,6 +87,8 @@ export default function ConnectedAppsList() {
         parseSuccess: () => null,
       });
       setRevokeTarget(null);
+      setStatus((current) =>
+        current.kind === 'ready' ? { ...current, apps: current.apps.filter((a) => a.client_id !== app.client_id) } : current);
       await load();
     } catch (err) {
       setRevokeTarget(null);
@@ -123,15 +132,17 @@ export default function ConnectedAppsList() {
     );
   }
 
-  if (status.kind === 'error') {
-    return (
+  const failure = (message: string) => (
       <div role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive-ink">
-        {status.message}
+        {message}
         <button type="button" onClick={() => void load()} className="ml-2 font-medium underline" data-testid="connected-apps-retry">
           {t('common:actions.retry')}</button>
       </div>
-    );
-  }
+  );
+
+  if (status.kind === 'error') return failure(status.message);
+
+  if (status.apps.length === 0 && status.error) return failure(status.error);
 
   if (status.apps.length === 0) {
     return (
@@ -145,6 +156,7 @@ export default function ConnectedAppsList() {
 
   return (
     <>
+    {status.error && <div className="mb-4">{failure(status.error)}</div>}
     <div className="overflow-x-auto rounded-md border bg-card">
       <table className="w-full text-sm">
         <thead className="bg-muted/40 text-left text-xs uppercase tracking-wide text-muted-foreground">

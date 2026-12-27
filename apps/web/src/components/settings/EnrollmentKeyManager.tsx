@@ -398,7 +398,7 @@ export default function EnrollmentKeyManager() {
       // fields are OMITTED so the server resolves them: posting product values
       // would be treated as an explicit choice (and 400 against a lower
       // partner TTL cap) and would ignore the real partner/org defaults.
-      const usedDefaultCount = !formMaxUsage;
+      const usedDefaultCount = !formMaxUsage && enrollmentDefaults !== null;
       if (formMaxUsage) {
         body.maxUsage = parseInt(formMaxUsage, 10);
       } else if (enrollmentDefaults) {
@@ -1200,7 +1200,8 @@ export default function EnrollmentKeyManager() {
                 <button
                   type="button"
                   onClick={handleCloseModal}
-                  className="h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground transition hover:text-foreground"
+                  disabled={submitting}
+                  className="h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground transition hover:text-foreground disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   {t('common:actions.cancel')}
                 </button>

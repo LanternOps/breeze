@@ -5,7 +5,7 @@ import { useOrgStore } from '../../stores/orgStore';
 import { usePermissions } from '@/lib/permissions';
 import { KeyRound, Lock, Pencil, Plus, Trash2 } from 'lucide-react';
 import type { TenantVariable } from '@breeze/shared';
-import { applyOrgId, fetchWithAuth } from '../../stores/auth';
+import { applyOrgId, fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { ActionError, handleActionError, runAction } from '@/lib/runAction';
 import { loginPathWithNext } from '@/lib/authScope';
 import { navigateTo } from '@/lib/navigation';
@@ -130,6 +130,9 @@ export default function TenantVariablesPage() {
   const organizations = useOrgStore((s) => s.organizations);
   const { can } = usePermissions();
   const mayManage = can('variables', 'manage');
+  // A value for all organizations asks for access to all of them. Unknown until
+  // the session is read; the server decides either way.
+  const mayManageAll = useAuthStore((s) => s.user?.canManagePartnerWide ?? true);
   const allInView = orgScope.scope === 'all';
   const partnerOnly = isPartnerScope && orgScope.scope === 'all';
 
@@ -163,7 +166,7 @@ export default function TenantVariablesPage() {
     if (seq !== loadSeq.current) return;
     // The session ended and the sign-in page takes over: this is no empty list.
     if (!result.ok && result.error === null) return;
-    setVariables(result.ok ? result.data : []);
+    if (result.ok) setVariables(result.data);
     setError(result.ok ? null : result.error);
     setLoading(false);
   }, [partnerOnly, orgScope.orgId]);
@@ -181,7 +184,7 @@ export default function TenantVariablesPage() {
 
   const openNew = () => {
     setIssues([]);
-    setEditing({ draft: emptyDraft(isPartnerScope ? defaultOwnerScope : 'organization', orgScope.orgId ?? '') });
+    setEditing({ draft: emptyDraft(isPartnerScope && mayManageAll ? defaultOwnerScope : 'organization', orgScope.orgId ?? '') });
   };
 
   const openEdit = (variable: TenantVariable) => {
@@ -317,7 +320,7 @@ export default function TenantVariablesPage() {
    * edit them — the API answers 404 for those, so the row actions are hidden
    * rather than offered and then rejected.
    */
-  const canManage = (variable: TenantVariable) => mayManage && (variable.ownerScope === 'organization' || isPartnerScope);
+  const canManage = (variable: TenantVariable) => mayManage && (variable.ownerScope === 'organization' || (isPartnerScope && mayManageAll));
 
   // The organization's own value wins over the one for all organizations.
   const ownValues = new Map(variables.filter((v) => v.ownerScope === 'organization').map((v) => [v.key, v]));
@@ -403,7 +406,7 @@ export default function TenantVariablesPage() {
       )}
 
       <StateRegion label={t('tenantVariablesPage.title')}>
-      {error ? (
+      {error && (
         <ErrorState
           title={t('tenantVariablesPage.errors.load')}
           message={error.message}
@@ -411,7 +414,8 @@ export default function TenantVariablesPage() {
           busy={loading}
           testId="tenant-variables-error"
         />
-      ) : loading && !(background && variables.length > 0) ? (
+      )}
+      {error && variables.length === 0 ? null : loading && !(background && variables.length > 0) ? (
         <LoadingState layout="rows" columns={5} label={t('tenantVariablesPage.loading')} testId="tenant-variables-loading" />
       ) : variables.length === 0 ? (
         <div className="rounded-lg border border-dashed py-12 text-center" data-testid="tenant-variables-empty">
@@ -535,7 +539,7 @@ export default function TenantVariablesPage() {
                 <legend className="px-1 text-xs font-medium uppercase text-muted-foreground">
                   {t('tenantVariablesPage.editor.scopeLegend')}
                 </legend>
-                <label className="flex items-center gap-2 text-sm">
+                {mayManageAll && <label className="flex items-center gap-2 text-sm">
                   <input
                     type="radio"
                     name="tenant-variable-owner"
@@ -546,7 +550,7 @@ export default function TenantVariablesPage() {
                   />
                   {t('tenantVariablesPage.editor.allOrgs')}{' '}
                   <span className="text-muted-foreground">{t('tenantVariablesPage.editor.allOrgsHint')}</span>
-                </label>
+                </label>}
                 <label className="flex items-center gap-2 text-sm">
                   <input
                     type="radio"

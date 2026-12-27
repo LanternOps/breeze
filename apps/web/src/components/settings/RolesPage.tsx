@@ -196,14 +196,20 @@ export default function RolesPage() {
     fetchRoles();
   }, [fetchRoles]);
 
+  // The role that was asked for last is the one that opens.
+  const openingRef = useRef(0);
+
   const handleCreateRole = () => {
+    openingRef.current++;
     setSelectedRole(null);
     setModalMode('create');
   };
 
   const handleEditRole = async (role: Role) => {
+    const opening = ++openingRef.current;
     // Fetch full role with permissions
     const fullRole = await fetchRoleWithPermissions(role.id);
+    if (opening !== openingRef.current) return;
     if (fullRole) {
       setSelectedRole(fullRole);
       void loadInherited(fullRole.parentRoleId ? { roleId: fullRole.id, asParent: false } : null);
@@ -227,8 +233,10 @@ export default function RolesPage() {
   };
 
   const handleCloneRole = async (role: Role) => {
+    const opening = ++openingRef.current;
     // Fetch full role with permissions
     const fullRole = await fetchRoleWithPermissions(role.id);
+    if (opening !== openingRef.current) return;
     if (fullRole) {
       const refusal = cloneRefusal(fullRole);
       if (refusal) {
@@ -242,11 +250,13 @@ export default function RolesPage() {
   };
 
   const handleDeleteRole = (role: Role) => {
+    openingRef.current++;
     setSelectedRole(role);
     setModalMode('delete');
   };
 
   const handleViewUsers = async (role: Role) => {
+    openingRef.current++;
     setSelectedRole(role);
     setModalMode('users');
     await fetchRoleUsers(role.id);

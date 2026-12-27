@@ -1,6 +1,6 @@
 import '@/lib/i18n';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 
 const session = vi.hoisted(() => ({ scope: 'partner', granted: ['*:*'] as string[] }));
@@ -170,8 +170,8 @@ describe('EnrollmentKeyManager — create', () => {
     await openCreate();
     chooseOrg(B);
     await waitFor(() => expect(screen.getByTestId('enrollment-key-site-select')).toHaveValue('s-1'));
-    expect(screen.getByPlaceholderText('Default of the organization')).toBeInTheDocument();
-    expect(screen.getByText('Leave blank for the default of the organization.')).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('Default of the organization, or 1 device')).toBeInTheDocument();
+    expect(screen.getByText('Leave blank for the default of the organization, or of this server if it has none.')).toBeInTheDocument();
     expect(screen.queryByText(/\(org default\)/)).toBeNull();
   });
 
@@ -184,6 +184,34 @@ describe('EnrollmentKeyManager — create', () => {
     await openCreate();
     chooseOrg(B);
     expect(await screen.findByRole('link', { name: 'Create a site' })).toHaveAttribute('href', href);
+  });
+
+  it('keeps what was typed when the key is refused, and stays while the request is on its way', async () => {
+    const dialog = await openCreate();
+    chooseOrg(B);
+    await waitFor(() => expect(screen.getByTestId('enrollment-key-site-select')).toHaveValue('s-1'));
+    fireEvent.change(within(dialog).getByLabelText('Name'), { target: { value: 'Servers' } });
+    let answer = (_: Response) => {};
+    fetchMock.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create Key' }));
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeDisabled());
+    answer(json({ error: 'refused' }, 400));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
+    expect(within(dialog).getByLabelText('Name')).toHaveValue('Servers');
+  });
+
+  it('drops the answer for a page that was left again', async () => {
+    limit = 1;
+    await openPage();
+    let late = (_: Response) => {};
+    fetchMock.mockImplementationOnce(() => new Promise((resolve) => { late = resolve; }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    rows = [row('3', A)];
+    fireEvent.click(screen.getByTestId('hide-expired-toggle'));
+    await screen.findByText('Key 3');
+    await act(async () => late(json({ data: [row('2', B)], pagination: { page: 2, limit: 1, total: 2 } })));
+    expect(screen.getByText('Key 3')).toBeInTheDocument();
+    expect(screen.queryByText('Key 2')).toBeNull();
   });
 
   it('Escape in a filled form asks first', async () => {

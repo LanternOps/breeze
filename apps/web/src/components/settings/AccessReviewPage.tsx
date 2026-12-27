@@ -217,7 +217,10 @@ export default function AccessReviewPage() {
   const [reporting, setReporting] = useState(false);
 
   // A quiet read keeps the page, and an open review, on screen.
+  // An older answer never replaces a newer one.
+  const listReadRef = useRef(0);
   const fetchReviews = useCallback(async ({ quiet = false }: { quiet?: boolean } = {}) => {
+    const read = ++listReadRef.current;
     try {
       // A quiet read follows something else, whose message stays.
       if (!quiet) {
@@ -228,6 +231,7 @@ export default function AccessReviewPage() {
       const response = await fetchWithAuth('/access-reviews');
       if (!response.ok) throw loadErrorFromStatus(response.status, await response.json().catch(() => null));
       const result = await response.json();
+      if (read !== listReadRef.current) return;
       const rows: AccessReview[] = result.data ?? [];
       setReviews(rows);
       // The first decision starts the review; its status is the server's to say.
@@ -236,9 +240,9 @@ export default function AccessReviewPage() {
         return row && row.status !== open.status ? { ...open, status: row.status } : open;
       });
     } catch (err) {
-      setLoadError(loadErrorFromThrown(err));
+      if (read === listReadRef.current) setLoadError(loadErrorFromThrown(err));
     } finally {
-      setLoading(false);
+      if (read === listReadRef.current) setLoading(false);
     }
   }, []);
 
@@ -464,7 +468,7 @@ export default function AccessReviewPage() {
         });
       }
 
-      await fetchReviews();
+      await fetchReviews({ quiet: true });
       handleCloseModal();
     } catch (err) {
       handleActionError(err, t('accessReviewPage.failedToCreateAccessReview'));
@@ -1273,9 +1277,12 @@ export default function AccessReviewPage() {
         onClose={() => setConfirmingComplete(false)}
         onConfirm={() => void handleCompleteReview()}
         title={t('accessReviewPage.completeTitle', { name: selectedReview?.name })}
-        message={decisionCounts.revoked > 0
-          ? t('accessReviewPage.completeWithRevocations', { count: decisionCounts.revoked })
-          : t('accessReviewPage.completeConfirm')}
+        message={[
+          reasonsTyped ? t('accessReviewPage.completeLosesReasons') : '',
+          decisionCounts.revoked > 0
+            ? t('accessReviewPage.completeWithRevocations', { count: decisionCounts.revoked })
+            : t('accessReviewPage.completeConfirm'),
+        ].filter(Boolean).join(' ')}
         confirmLabel={t('accessReviewPage.completeReview')}
         variant={decisionCounts.revoked > 0 ? 'destructive' : 'warning'}
         confirmTestId="access-review-complete-confirm"

@@ -1,5 +1,5 @@
 import '@/lib/i18n';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({ fetchWithAuth: vi.fn(), granted: ['*:*'] as string[] }));
@@ -95,6 +95,31 @@ describe('AccessReviewPage', () => {
     fireEvent.keyDown(dialog, { key: 'Escape' });
     expect(await screen.findByTestId('settings-discard-dialog')).toBeInTheDocument();
     expect(within(dialog).getAllByPlaceholderText('Reason (optional)')[0]).toHaveValue('left the team');
+  });
+
+  it('says before completing that typed reasons are lost', async () => {
+    const dialog = await open();
+    fireEvent.change(within(dialog).getAllByPlaceholderText('Reason (optional)')[0]!, { target: { value: 'left the team' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Complete Review' }));
+    expect(await screen.findByTestId('access-review-complete-dialog')).toHaveTextContent('A reason that you typed is not saved and will be lost.');
+  });
+
+  it('keeps the list and its search while it is read again after a new review', async () => {
+    render(<AccessReviewPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'New Review' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText('Review Name'), { target: { value: 'Q1' } });
+    let answer = (_: Response) => {};
+    mocks.fetchWithAuth.mockImplementation((url: string, init?: RequestInit) => {
+      if (init?.method) return Promise.resolve(json({ id: 'rev-2' }));
+      if (url === '/access-reviews') return new Promise((resolve) => { answer = resolve; });
+      return Promise.resolve(json({}));
+    });
+    for (const name of ['Next', 'Next', 'Create Review']) fireEvent.click(await within(dialog).findByRole('button', { name }));
+    await waitFor(() => expect(mocks.fetchWithAuth.mock.calls.filter(([url, init]) => url === '/access-reviews' && !init?.method)).toHaveLength(2));
+    const shown = screen.queryByText('Q4 Review');
+    await act(async () => answer(json({ data: [REVIEW] })));
+    expect(shown).not.toBeNull();
   });
 
   it('asks before a filled form for a new review is lost', async () => {

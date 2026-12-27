@@ -1,5 +1,5 @@
 import '@/lib/i18n';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const session = vi.hoisted(() => ({ granted: ['*:*'] as string[] }));
@@ -132,7 +132,7 @@ describe('RolesPage — offers only what the server allows', () => {
   });
 
   it.each([
-    ['a role that grants everything', ['*:*'], 'Partner Admin', /grants everything/],
+    ['a role that grants everything', ['*:*'], 'Partner Admin', /permissions for everything \(\*\)/],
     ['a role with a permission you do not have', ['users:read', 'users:write'], 'Service desk', /devices:read/],
   ])('Clone of %s says why not, before a form is filled in', async (_what, given, name, reason) => {
     session.granted = given;
@@ -140,6 +140,21 @@ describe('RolesPage — offers only what the server allows', () => {
     fireEvent.click(within(screen.getByRole('button', { name }).closest('tr')!).getByRole('button', { name: 'Clone' }));
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringMatching(reason) })));
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});
+
+describe('RolesPage — a late answer', () => {
+  it('does not replace the form that was opened after it', async () => {
+    await openPage();
+    let late = (_: Response) => {};
+    fetchMock.mockImplementationOnce(() => new Promise((resolve) => { late = resolve; }));
+    fireEvent.click(within(row('desk')).getByRole('button', { name: 'Edit' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create Role' }));
+    const dialog = await screen.findByRole('dialog');
+    const name = within(dialog).getAllByRole('textbox')[0]!;
+    fireEvent.change(name, { target: { value: 'Weekend crew' } });
+    await act(async () => late(json({ ...ROLES[1], permissions: granted.desk })));
+    expect(within(screen.getByRole('dialog')).getAllByRole('textbox')[0]).toHaveValue('Weekend crew');
   });
 });
 

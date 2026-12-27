@@ -125,6 +125,22 @@ describe('UsersPage — what a row says', () => {
 });
 
 describe('UsersPage — nothing is lost', () => {
+  it('a refused invite keeps what was typed, and Cancel waits for the answer', async () => {
+    await openPage();
+    fireEvent.click(screen.getByTestId('user-list-invite'));
+    const dialog = within(await screen.findByRole('dialog'));
+    fireEvent.change(dialog.getByLabelText(/Email/), { target: { value: 'new@example.com' } });
+    fireEvent.change(dialog.getByLabelText(/Name/), { target: { value: 'Sam' } });
+    fireEvent.change(dialog.getByLabelText(/Role/), { target: { value: 'role-a' } });
+    let answer = (_: Response) => {};
+    fetchMock.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }));
+    fireEvent.submit(dialog.getByLabelText(/Email/).closest('form')!);
+    await waitFor(() => expect(screen.getByTestId('invite-cancel')).toBeDisabled());
+    answer(json({ error: 'refused' }, 400));
+    await waitFor(() => expect(screen.getByTestId('invite-cancel')).toBeEnabled());
+    expect(dialog.getByLabelText(/Email/)).toHaveValue('new@example.com');
+  });
+
   it('Escape in a filled invite asks first', async () => {
     await openPage();
     fireEvent.click(screen.getByTestId('user-list-invite'));

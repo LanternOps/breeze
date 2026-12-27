@@ -2,10 +2,11 @@ import '@/lib/i18n';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
-const session = vi.hoisted(() => ({ granted: ['*:*'] as string[], orgId: 'org-a' as string | null, isPartnerScope: true }));
+const session = vi.hoisted(() => ({ granted: ['*:*'] as string[], orgId: 'org-a' as string | null, isPartnerScope: true, partnerWide: true }));
 vi.mock('../../stores/auth', () => {
   const state = () => ({
     user: {
+      canManagePartnerWide: session.partnerWide,
       permissions: session.granted.map((grant) => {
         const [resource, action] = grant.split(':');
         return { resource, action };
@@ -58,6 +59,7 @@ beforeEach(() => {
   session.granted = ['*:*'];
   session.orgId = 'org-a';
   session.isPartnerScope = true;
+  session.partnerWide = true;
   rows = [variable('v-1')];
   fetchMock.mockImplementation(async (_url, init) => {
     if (init?.method) return json({ data: rows[0] });
@@ -92,6 +94,35 @@ describe('TenantVariablesPage — rows', () => {
     for (const name of ['New variable', 'Edit variable', 'Delete variable']) {
       expect(screen.queryByRole('button', { name }), name).toBeNull();
     }
+  });
+
+  it('offers a person who reaches only some organizations nothing for all of them', async () => {
+    session.partnerWide = false;
+    rows = [variable('v-1'), variable('v-2', { ...everyone, key: 'repo_url' })];
+    await openPage();
+    expect(screen.getByTestId('tenant-variable-edit-syslog_host')).toBeInTheDocument();
+    expect(screen.queryByTestId('tenant-variable-edit-repo_url')).toBeNull();
+    expect(screen.queryByTestId('tenant-variable-delete-repo_url')).toBeNull();
+  });
+
+  it('starts a new variable of such a person at one organization', async () => {
+    session.partnerWide = false;
+    session.orgId = null;
+    rows = [variable('v-2', everyone)];
+    await openPage();
+    fireEvent.click(screen.getByTestId('tenant-variable-create-button'));
+    expect(screen.queryByTestId('tenant-variable-owner-partner')).toBeNull();
+    expect(screen.getByTestId('tenant-variable-owner-org')).toBeChecked();
+  });
+
+  it('keeps the list when it could not be read again after a save, and says so', async () => {
+    await openPage();
+    fireEvent.click(screen.getByTestId('tenant-variable-edit-syslog_host'));
+    type('tenant-variable-description-input', 'Collector');
+    fetchMock.mockImplementation(async (_url, init) => (init?.method ? json({ data: rows[0] }) : json({}, 500)));
+    fireEvent.click(screen.getByTestId('tenant-variable-save'));
+    expect(await screen.findByTestId('tenant-variables-error')).toBeInTheDocument();
+    expect(screen.getByRole('table')).toHaveTextContent('logs.example.net');
   });
 
   it('keeps the list on screen while it is read again after a save', async () => {

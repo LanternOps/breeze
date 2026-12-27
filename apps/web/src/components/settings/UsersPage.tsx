@@ -601,7 +601,8 @@ export default function UsersPage() {
                 <button
                   type="button"
                   onClick={handleCloseModal}
-                  className="h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground transition hover:text-foreground"
+                  disabled={submitting}
+                  className="h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground transition hover:text-foreground disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   {t('common:actions.cancel')}
                 </button>
