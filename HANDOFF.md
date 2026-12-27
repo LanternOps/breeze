@@ -134,5 +134,55 @@ Left to CI: the full web suite, the full API unit suite, the integration suites,
 
 ## Notes
 
-- When only the outstanding amount fails and both lists below load, the overview has no "Try again" to press; a reload of the page reads it. Adding a button was not asked for.
+- (Done in round 3: "Try again" stands at the amount.)
 - The notice about a merge that goes on exists on the list of organizations only. Whoever closes the dialog on the organization record gets the selection moved with its message, and no later word about a merge that fails. It was so before.
+
+# Round 3
+
+Commit: `df42c914e7` on `fix/organizations-and-sites-small`. All three points hold in the code and are done. No new text was needed: the button uses the "Try again" that is there in all 8 locales.
+
+| # | What changed | Red first |
+|---|---|---|
+| 1 | `OrgOverviewTab.tsx`: when the amount could not be loaded, "Try again" stands under it, beside the link of the figure and not in it. It reads only the amount. When that fails again, the button stays. The "Try again" of the lists still reads the amount too. | yes |
+| 2 | `auditResourceLink.ts`: an entry that says that an organization was merged away or erased gives no link. In the record of the surviving organization that is `org.merge.requested`. No request was added. A failed merge (`org.merge.failed`, `org.merge.unfenced_by_sweeper`) and an archive keep the link, the organization is still there. | yes (8 tests); the 7 cases that keep a link or already had none were green |
+| 3 | `IntegrationBadges.tsx`: the reason wraps under the name in the badge, at any place if a word is too long, and is always there in full. A badge with a reason has less round corners, one without is unchanged. | yes, in Chromium and as a unit test |
+
+## Widths, measured in Chromium
+
+The real table with sample rows, five data columns and manual order, on a page of its own. "Smallest" is the width below which the table does not go.
+
+| Language | `main`, smallest | Round 2 | Now | Now in a room of 718 px |
+|---|---|---|---|---|
+| en | 657 | 725 | 657 | 718 |
+| de-DE | 761 | 859 | 761 | 761 |
+| es-419 | 691 | 771 | 691 | 718 |
+| fr-CA, fr-FR | 674 | 776 | 674 | 718 |
+| it-IT | 681 | 777 | 681 | 718 |
+| pt-BR | 693 | 798 | 693 | 718 |
+| tr-TR | 642 | 719 | 642 | 718 |
+
+The numbers differ from the 886 and 819 of the report because the sample rows differ; the growth (68 px in English) is the same within a pixel. German still scrolls at 1024 px with these rows, as on `main`.
+
+## Decisions for the owner
+
+1. The merged organization is a name, not a link to the surviving one. The entry carries the survivor, but it is shown in the survivor's own record, so the link would lead to the page one is on, under another name.
+2. The server writes `org.merge.requested` when a merge starts. If that merge fails, the organization is still there and its name in this one entry has no link either.
+3. The rule is in the shared helper, so the audit log page follows it too.
+
+## Checks of round 3
+
+`origin/main` had not moved.
+
+| Check | Result |
+|---|---|
+| `npx vitest run` in `apps/web` on `components/audit`, `components/organizations`, `lib/__tests__`, `lib/i18n`, `locales`, the guards in `components/shared` | 167 files, 2833 passed, 1 todo |
+| ESLint on the changed files | no finding |
+| `pnpm pre-pr` (with the type check of the web app), after the last code change | 57 passed, 0 failed, 0 skipped |
+
+Left to CI: the full web suite, the full API unit suite, the contract and integration suites, E2E. No review round was run. Refused calls: none.
+
+## Not verified in round 3
+
+- The whole page was not opened with a server. The table and the overview tab were rendered in Chromium with sample data only.
+- In German, long words of a reason break without a hyphen in a narrow column ("fehlgeschla|gen"). The full text is also in the title and the accessible name.
+- Firefox and Safari.
