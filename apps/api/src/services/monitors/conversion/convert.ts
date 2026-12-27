@@ -613,7 +613,7 @@ async function applyTemplateGroupInTx(group: Awaited<ReturnType<typeof loadTempl
         orgId: plan.rule.orgId ?? undefined, recurrenceActions: [], pauseResponsesOnEscalation: true,
       } as Parameters<typeof createMonitorDefinition>[0], { ...auth, partnerId: plan.rule.partnerId ?? auth.partnerId },
       // The legacy rule's own channels, carried over.
-      { heldDeliveryChannelIds: proposed.deliveryChannelIds }, tx);
+      { heldDeliveryChannelIds: proposed.deliveryChannelIds, heldActions: proposed.responses }, tx);
       created.push({ proposed, monitor });
     }
     const link = await addFeatureLink(policy.id, 'monitors', null, {

@@ -2,7 +2,10 @@ import '@/lib/i18n';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', () => ({
+  fetchWithAuth: vi.fn(),
+  useAuthStore: (select: (state: unknown) => unknown) => select({ user: { permissions: [{ resource: '*', action: '*' }] } }),
+}));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
@@ -217,6 +220,20 @@ describe('AutomationEditPage save answer warnings (#13871)', () => {
 
     const panel = await screen.findByTestId('automation-save-warnings');
     expect(within(panel).getByText(WARNING)).toBeInTheDocument();
+  });
+
+  it('words the warning about a kept filter from its fields, by their labels', async () => {
+    const byName = { type: 'filter', filter: { operator: 'AND', conditions: [{ field: 'hostname', operator: 'contains', value: 'srv' }] } };
+    mockEndpoints(
+      automation({ orgId: ORG, partnerId: null, conditions: byName }),
+      saveWith({ warnings: ['Server text (hostname).'], refusedFilterFields: ['hostname'] }),
+    );
+    render(<AutomationEditPage automationId="automation-1" />);
+    fireEvent.click(await screen.findByRole('button', { name: /Save Changes/i }));
+
+    const panel = await screen.findByTestId('automation-save-warnings');
+    expect(panel).toHaveTextContent('details that a device reports about itself (Hostname)');
+    expect(panel).not.toHaveTextContent('Server text');
   });
 
   it("words each group from its verdict and shows the server's text only for a group without one", async () => {

@@ -709,6 +709,16 @@ describe('ApprovalsInbox', () => {
     expect(navigateToMock).not.toHaveBeenCalled();
   });
 
+  it('says that the partner has to approve its own action', async () => {
+    intentApprovalsMock.decide.mockRejectedValue(new ActionError('Forbidden', 403, undefined, { error: 'partner_approver_required' }));
+    render(<ApprovalsInbox />);
+    await screen.findByTestId('approval-row-approval-1');
+    fireEvent.click(screen.getByTestId('approval-approve-approval-1'));
+    const error = await screen.findByTestId('approval-error-approval-1');
+    expect(error).toHaveTextContent(/someone at the partner needs to approve it/i);
+    expect(error).not.toHaveTextContent('partner_approver_required');
+  });
+
   it('polls for approvals every 30 seconds as a fallback for a dead WebSocket', async () => {
     vi.useFakeTimers();
     render(<ApprovalsInbox />);

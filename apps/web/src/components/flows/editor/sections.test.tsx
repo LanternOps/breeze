@@ -102,6 +102,21 @@ describe('ActionsSection', () => {
     expect(values).toEqual(['', 'system', 'user']);
   });
 
+  // No user is signed in here, so nobody who may edit scripts.
+  it('without the permission to edit scripts, runAs offers the script default and what is stored', () => {
+    const open = (action: FlowFormAction) => {
+      const { unmount } = render(<ActionsSection actions={[action]} onChange={vi.fn()} scripts={scripts} channels={channels} />);
+      const select = screen.getByTestId('flow-form-action-0-runas') as HTMLSelectElement;
+      const offered = Array.from(select.options).filter((o) => !o.disabled).map((o) => o.value);
+      expect(select).toHaveAccessibleDescription(/permission to edit scripts/);
+      expect(select).toHaveAccessibleName(/^((?!permission).)*$/);
+      unmount();
+      return offered;
+    };
+    expect(open(script)).toEqual(['']);
+    expect(open({ ...script, runAs: 'user' } as FlowFormAction)).toEqual(['', 'user']);
+  });
+
   it('no command action is offered', () => {
     render(<ActionsSection actions={[]} onChange={vi.fn()} scripts={scripts} channels={channels} />);
     const add = screen.getByTestId('flow-form-actions-add');

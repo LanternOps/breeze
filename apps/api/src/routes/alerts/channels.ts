@@ -17,7 +17,7 @@ import {
   PARTNER_WIDE_WRITE_DENIED_MESSAGE,
 } from '../../services/partnerWideAccess';
 import { canMutateOrgWideGovernance, SITE_CEILING_WRITE_DENIED_MESSAGE } from '../../services/siteCeilingAccess';
-import { previewChannelRemovalFromRoutingRules, removeChannelFromWritableRoutingRules } from '../../services/delivery/routingRuleWrites';
+import { deleteNotificationChannel, previewChannelRemovalFromRoutingRules } from '../../services/delivery/routingRuleWrites';
 import {
   decryptNotificationChannelConfig,
   encryptNotificationChannelConfig,
@@ -474,15 +474,7 @@ channelsRoutes.delete(
       return c.json({ error: PARTNER_WIDE_WRITE_DENIED_MESSAGE }, 403);
     }
 
-    // A rule left pointing at a deleted channel still matches and then delivers
-    // nowhere; with the id gone, an emptied rule is skipped by resolveDelivery (#12002).
-    const routingRuleIds = await db.transaction(async (tx) => {
-      const ruleIds = await removeChannelFromWritableRoutingRules(tx, channelId, auth);
-      await tx
-        .delete(notificationChannels)
-        .where(eq(notificationChannels.id, channelId));
-      return ruleIds;
-    });
+    const routingRuleIds = await deleteNotificationChannel(channel, auth);
 
     writeRouteAudit(c, {
       orgId: channel.orgId,

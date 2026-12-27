@@ -73,7 +73,7 @@ export interface DefaultListTitleResult {
 }
 
 export interface DefaultListRefusal {
-  status: 403 | 409;
+  status: 400 | 403 | 409;
   body: Record<string, unknown>;
 }
 
@@ -359,6 +359,12 @@ async function titlesNamedByOtherPolicies(
   return named;
 }
 
+/** An existing default list a write is about to change, as locked, with the rules it will hold. */
+export interface DefaultListChange {
+  row: DefaultListRow;
+  rules: unknown;
+}
+
 export type DefaultListChangeResult =
   | { refused: DefaultListRefusal }
   | {
@@ -385,6 +391,11 @@ export type DefaultListChangeResult =
  * it) before anything is written; a refusal it returns ends the write with
  * nothing changed. It judges the list about to be linked, so it does not run
  * for an Approve that only takes titles off the Default Blocklist.
+ *
+ * `onChange` runs for every action, on the existing lists the write changes and
+ * the rules it gives them, before anything is written; a refusal it returns
+ * ends the write the same way. A list the write creates is not enforced, so it
+ * is not among them.
  */
 export async function applyDefaultListChange(
   tx: DefaultListTx,
@@ -394,6 +405,7 @@ export async function applyDefaultListChange(
     titles: SoftwareTitleKey[];
     actorUserId: string | null;
     onLocked?: (target: DefaultListRow | null) => Promise<DefaultListRefusal | null>;
+    onChange?: (changes: DefaultListChange[]) => Promise<DefaultListRefusal | null>;
   },
 ): Promise<DefaultListChangeResult> {
   const { orgId, action, actorUserId } = params;
@@ -429,6 +441,14 @@ export async function applyDefaultListChange(
 
   if (params.onLocked && !placementRefusal) {
     const refusal = await params.onLocked(plan.target);
+    if (refusal) return { refused: refusal };
+  }
+  if (params.onChange) {
+    const changes = rows.flatMap((row): DefaultListChange[] => {
+      const rules = plan.changed.get(row.id);
+      return rules ? [{ row, rules }] : [];
+    });
+    const refusal = await params.onChange(changes);
     if (refusal) return { refused: refusal };
   }
 

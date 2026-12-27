@@ -66,6 +66,7 @@ import {
   hypervStagingHelperRefusal,
 } from '../services/backupWriteHelperGate';
 import { captureException } from '../services/sentry';
+import { reportUnevaluableSchedule } from '../services/unevaluableScheduleReport';
 import { insertQueuedCommandInTransaction } from '../services/commandQueueInsert';
 import { CommandTypes } from '../services/commandTypes';
 import { createAuditLogAsync } from '../services/auditService';
@@ -325,21 +326,30 @@ async function createDueScheduledBackupJobs(
 
     const schedule = entry.settings?.schedule as PolicySchedule | null;
     if (!schedule?.frequency || !schedule.time) continue;
-    const occurrenceKey = getDueOccurrenceKey(
-      schedule as never,
-      now,
-      entry.resolvedTimezone,
-      SCHEDULE_LOOKBACK_MINUTES,
-    );
+    let occurrenceKey: string | null;
+    let catchUpUntil: string | undefined;
+    try {
+      // Pure date arithmetic, no query. A schedule with a stored value of another
+      // type (a numeric `time`) cannot be evaluated: skipped, named once a day.
+      occurrenceKey = getDueOccurrenceKey(
+        schedule as never,
+        now,
+        entry.resolvedTimezone,
+        SCHEDULE_LOOKBACK_MINUTES,
+      );
+      if (occurrenceKey && isBackupCatchUpEnabled(schedule)) {
+        catchUpUntil = computeBackupCatchUpUntil(schedule, now, entry.resolvedTimezone);
+      }
+    } catch {
+      reportUnevaluableSchedule({ kind: 'backup_policy_link', id: entry.featureLinkId }, 'malformed_schedule');
+      continue;
+    }
     if (!occurrenceKey) continue;
 
     // Profile fan-out: one job per enabled selection. Legacy custom links
     // (no profile) create a single job with NULL mode, exactly as before.
     const specs = entry.selectionSpecs ?? [undefined];
     const helperQueues = await deviceHelperQueues(entry.deviceId);
-    const catchUpUntil = isBackupCatchUpEnabled(schedule)
-      ? computeBackupCatchUpUntil(schedule, now, entry.resolvedTimezone)
-      : undefined;
     // A created OR skipped occurrence supersedes catch-ups of earlier ones: a
     // waiting catch-up left alive beside a skip would queue behind the running
     // job when its device reconnects, the overlap the skip exists to stop.

@@ -93,6 +93,10 @@ vi.mock('../services/drExecutionService', () => ({
     classifyDrExecutionAuthorizationErrorMock(...(args as [])),
 }));
 
+// Real rows: drRebuildHostScope.integration.test.ts.
+const cancelWaitingDrWork = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock('../services/drRunStop', () => ({ cancelWaitingDrWork }));
+
 vi.mock('../middleware/auth', () => ({
   authMiddleware: vi.fn((c: any, next: any) => {
     c.set('auth', authState);
@@ -593,6 +597,18 @@ describe('dr routes', () => {
     expect(selectMock).toHaveBeenCalledTimes(3);
   });
 
+  it('does not stop an execution that completed in the meantime', async () => {
+    const execution = { id: EXECUTION_ID, planId: PLAN_ID, orgId: ORG_ID, executionType: 'failover', status: 'running', results: {}, createdAt: new Date('2026-03-29T00:00:00.000Z') };
+    selectMock.mockReturnValueOnce(chainMock([execution])).mockReturnValueOnce(chainMock([{ status: 'completed' }]));
+    updateMock.mockReturnValueOnce(chainMock([]));
+
+    const res = await app.request(`/dr/executions/${EXECUTION_ID}/abort`, { method: 'POST', headers: { Authorization: 'Bearer token' } });
+
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: 'Cannot abort execution in completed state' });
+    expect(cancelWaitingDrWork).not.toHaveBeenCalled();
+  });
+
   it('should reject aborting a completed execution', async () => {
     selectMock.mockReturnValueOnce(chainMock([{
       id: EXECUTION_ID,
@@ -768,8 +784,12 @@ describe('dr routes', () => {
         planId: PLAN_ID,
         orgId: ORG_ID,
         status: 'running',
+        results: { groupResults: [], queuedCommands: [], failedDispatches: [], plannedGroups: [] },
       }]));
       selectMock.mockReturnValueOnce(chainMock([{ devices: [DEVICE_ID] }]));
+      selectMock.mockReturnValueOnce(chainMock([{ id: DEVICE_ID, siteId: SITE_A }]));
+      // The run as a reader opens it: its plan's groups and their devices.
+      selectMock.mockReturnValueOnce(chainMock([{ planId: PLAN_ID, devices: [DEVICE_ID] }]));
       selectMock.mockReturnValueOnce(chainMock([{ id: DEVICE_ID, siteId: SITE_A }]));
       updateMock.mockReturnValueOnce(chainMock([{ id: EXECUTION_ID, status: 'aborted' }]));
 
@@ -865,6 +885,85 @@ describe('dr routes', () => {
       expect(res.status).toBe(403);
       expect((await res.json()).error).toMatch(/do not belong to this organization/);
       expect(insertMock).not.toHaveBeenCalled();
+    });
+
+    // The rebuild host is one of the devices a group names.
+    const rebuildOn = (rebuildHostDeviceId: string) => ({ commandType: 'BARE_METAL_REBUILD', rebuildHostDeviceId });
+
+    it.each([
+      ['a site the caller cannot reach', deviceRows, 'site_access_denied'],
+      ['another organization', [deviceRows[0]!], 'One or more devices do not belong to this organization'],
+    ])('rejects a group create whose rebuild host is in %s', async (_case, found, error) => {
+      restrictToSiteA();
+      selectMock.mockReturnValueOnce(chainMock([{ id: PLAN_ID, orgId: ORG_ID, status: 'active' }]));
+      selectMock.mockReturnValueOnce(chainMock(found));
+
+      const res = await app.request(`/dr/plans/${PLAN_ID}/groups`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ name: 'Tier 1', devices: [DEVICE_ID], restoreConfig: rebuildOn(OUT_OF_SITE_DEVICE_ID) }),
+      });
+
+      expect(res.status).toBe(403);
+      expect((await res.json()).error).toBe(error);
+      expect(insertMock).not.toHaveBeenCalled();
+    });
+
+    it('rejects a group update that proposes only a new out-of-site rebuild host', async () => {
+      restrictToSiteA();
+      selectMock.mockReturnValueOnce(chainMock([{ id: GROUP_ID, planId: PLAN_ID, orgId: ORG_ID, devices: [DEVICE_ID] }]));
+      selectMock.mockReturnValueOnce(chainMock([deviceRows[0]!]));
+      selectMock.mockReturnValueOnce(chainMock([deviceRows[1]!]));
+
+      const res = await app.request(`/dr/plans/${PLAN_ID}/groups/${GROUP_ID}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ restoreConfig: rebuildOn(OUT_OF_SITE_DEVICE_ID) }),
+      });
+
+      expect(res.status).toBe(403);
+      expect((await res.json()).error).toBe('site_access_denied');
+      expect(updateMock).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['PATCH', { name: 'Renamed' }],
+      ['PATCH', { status: 'archived' }],
+      ['DELETE', undefined],
+    ])('allows a plan %s (%j) when only a rebuild host is at another site', async (method, body) => {
+      restrictToSiteA();
+      selectMock.mockReturnValueOnce(chainMock([{ id: PLAN_ID, orgId: ORG_ID, status: 'active' }]));
+      selectMock.mockReturnValueOnce(chainMock([{ devices: [DEVICE_ID], restoreConfig: rebuildOn(OUT_OF_SITE_DEVICE_ID) }]));
+      // The recovered device is the only one looked up; a lookup of the host would find it out of site.
+      selectMock.mockReturnValueOnce(chainMock([deviceRows[0]!]));
+      queuePlanWriteReads();
+      updateMock.mockReturnValueOnce(chainMock([{ id: PLAN_ID, orgId: ORG_ID }]));
+
+      const res = await app.request(`/dr/plans/${PLAN_ID}`, {
+        method,
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        ...(body ? { body: JSON.stringify(body) } : {}),
+      });
+
+      expect(res.status).toBe(200);
+    });
+
+    it('allows aborting a recovery whose rebuild host is at another site', async () => {
+      restrictToSiteA();
+      selectMock.mockReturnValueOnce(chainMock([{ id: EXECUTION_ID, planId: PLAN_ID, orgId: ORG_ID, status: 'running', results: { groupResults: [], queuedCommands: [], failedDispatches: [], plannedGroups: [] } }]));
+      selectMock.mockReturnValueOnce(chainMock([{ devices: [DEVICE_ID], restoreConfig: rebuildOn(OUT_OF_SITE_DEVICE_ID) }]));
+      selectMock.mockReturnValueOnce(chainMock([deviceRows[0]!]));
+      // The run as a reader opens it: its plan's groups and their devices.
+      selectMock.mockReturnValueOnce(chainMock([{ planId: PLAN_ID, devices: [DEVICE_ID] }]));
+      selectMock.mockReturnValueOnce(chainMock([{ id: DEVICE_ID, siteId: SITE_A }]));
+      updateMock.mockReturnValueOnce(chainMock([{ id: EXECUTION_ID, status: 'aborted' }]));
+
+      const res = await app.request(`/dr/executions/${EXECUTION_ID}/abort`, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer token' },
+      });
+
+      expect(res.status).toBe(200);
     });
 
     // An unrestricted principal must not pay for the site barrier, and must not
@@ -1243,6 +1342,26 @@ describe('dr routes', () => {
 
       expect(res.status).toBe(403);
       expect((await res.json()).error).toBe('site_access_denied');
+      expect(writeRouteAuditMock).not.toHaveBeenCalled();
+    });
+
+    it('passes the reason and the group names of a refused rehearsal on', async () => {
+      selectMock.mockReturnValueOnce(chainMock([{ id: PLAN_ID, orgId: ORG_ID, status: 'active' }]));
+      createDrExecutionAndEnqueueMock.mockRejectedValueOnce(new Error('rehearsal_not_supported'));
+      classifyDrExecutionAuthorizationErrorMock.mockReturnValueOnce({
+        status: 400, code: 'rehearsal_not_supported', message: 'cannot be rehearsed: DB tier', groups: ['DB tier'],
+      });
+
+      const res = await app.request(`/dr/plans/${PLAN_ID}/execute`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ executionType: 'rehearsal' }),
+      });
+
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({
+        error: 'rehearsal_not_supported', message: 'cannot be rehearsed: DB tier', groups: ['DB tier'],
+      });
       expect(writeRouteAuditMock).not.toHaveBeenCalled();
     });
 

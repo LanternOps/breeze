@@ -171,3 +171,19 @@ describe('ApprovalHistoryFeed lists what the server sent', () => {
     expect(screen.queryByTestId('ai-risk-approvals-truncated')).toBeNull();
   });
 });
+
+describe('ApprovalHistoryFeed arguments the API left out', () => {
+  it('says why instead of showing an empty value', async () => {
+    render(<ApprovalHistoryFeed executions={[resetExecution({ toolInput: null, contentWithheld: true })]} />);
+    await expandRow();
+    expect(screen.getByTestId('approval-history-withheld-exec-1')).toBeTruthy();
+    expect(screen.queryByText('null')).toBeNull();
+  });
+
+  it('shows the arguments otherwise', async () => {
+    render(<ApprovalHistoryFeed executions={[resetExecution({ contentWithheld: false })]} />);
+    await expandRow();
+    expect(screen.queryByTestId('approval-history-withheld-exec-1')).toBeNull();
+    expect(screen.getByText(/jane@customer.com/)).toBeTruthy();
+  });
+});

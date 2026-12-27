@@ -8,6 +8,7 @@ import DeviceGroupsPage from './DeviceGroupsPage';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import { showToast } from '../shared/Toast';
+import { POLICY_HANDOVER_REFUSAL_CODES } from '@breeze/shared';
 
 vi.mock('../../stores/auth', async (importOriginal) => ({
   ...await importOriginal<typeof import('../../stores/auth')>(),
@@ -157,6 +158,34 @@ describe('DeviceGroupsPage: Reassign devices when a group is deleted', () => {
     await userEvent.click(screen.getByTestId('delete-group-confirm'));
     expect(await within(screen.getByTestId('delete-group-dialog')).findByRole('alert')).toHaveTextContent(/2 of 3/);
     expect(writes()).toEqual([]);
+  });
+
+  it('says why the right to delete is not enough when the devices would follow another policy', async () => {
+    answer = (path, method) => path === '/device-groups/g1' && method === 'DELETE'
+      ? json({ error: 'server text', code: 'ARM_REMOVE_EXECUTE_DENIED' }, 403) : undefined;
+    await askDelete('g1');
+    await userEvent.click(screen.getByTestId('delete-group-confirm'));
+    const alert = await within(screen.getByTestId('delete-group-dialog')).findByRole('alert');
+    expect(alert).toHaveTextContent('Without this group, its devices follow another configuration policy.');
+    expect(alert).toHaveTextContent(/uninstall.*devices\.execute/);
+    expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: expect.stringContaining('Without this group') }));
+  });
+
+  it.each([...POLICY_HANDOVER_REFUSAL_CODES])('introduces the reason of %s', async (code) => {
+    answer = (path, method) => path === '/device-groups/g1' && method === 'DELETE' ? json({ error: 'server text', code }, 403) : undefined;
+    await askDelete('g1');
+    await userEvent.click(screen.getByTestId('delete-group-confirm'));
+    const alert = await within(screen.getByTestId('delete-group-dialog')).findByRole('alert');
+    expect(alert).toHaveTextContent('Without this group, its devices follow another configuration policy.');
+  });
+
+  it('says that an assignment which the person cannot remove keeps the group', async () => {
+    answer = (path, method) => path === '/device-groups/g1' && method === 'DELETE'
+      ? json({ error: 'server text', code: 'GROUP_HAS_OTHER_ASSIGNMENTS' }, 409) : undefined;
+    await askDelete('g1');
+    await userEvent.click(screen.getByTestId('delete-group-confirm'));
+    const alert = await within(screen.getByTestId('delete-group-dialog')).findByRole('alert');
+    expect(alert).toHaveTextContent(/A configuration policy that you cannot change is assigned to this group/);
   });
 
   it('says where the devices are when the delete is refused after they were added', async () => {

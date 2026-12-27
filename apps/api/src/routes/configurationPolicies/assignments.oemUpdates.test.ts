@@ -48,6 +48,11 @@ const { executableRulesInForceMock } = vi.hoisted(() => ({ executableRulesInForc
 vi.mock('../../services/configPolicyExecutableRules', () => ({
   softwarePolicyExecutableRulesInForce: executableRulesInForceMock,
 }));
+vi.mock('../../services/configPolicyAutomaticUninstall', () => ({
+  softwarePolicyUninstallsInForce: vi.fn(async () => false),
+  parentPolicyBringsAutomaticUninstall: vi.fn(async () => false),
+  defaultListLinkBringsAutomaticUninstall: vi.fn(async () => false),
+}));
 
 import { assignmentRoutes } from './assignments';
 

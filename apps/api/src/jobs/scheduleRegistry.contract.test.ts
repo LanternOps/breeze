@@ -666,6 +666,7 @@ describe('BullMQ repeatable schedule registry', { timeout: 60_000 }, () => {
       '*/5 * * * *', '0 0 1 * *', '30 4 * * 1-5', '0 3 29 2 *',
       '15 2,14 * * *', '0 0 * * SUN', '5 4 * jan *', '*/15 9-17 * * 1-5',
       '0 */6 * * *', '0 0 * * 7', '30 */2 1-15 3,6,9,12 *',
+      '0 9 ? * MON', '0 9 1 * ?', '5/15 * * * *', '0 9 * * Fri-7',
     ];
     for (const pattern of shouldAccept) {
       let parserAccepts = true;
@@ -684,7 +685,7 @@ describe('BullMQ repeatable schedule registry', { timeout: 60_000 }, () => {
     const shouldReject = [
       'not a cron', '99 * * * *', '0 25 * * *', '0 0 32 * *', '0 0 * 13 *',
       '0 0 * * 9', '0 0 * * * * *', '5-1 * * * *', '0 0 * * mon-xyz',
-      '*/0 * * * *', '0 0 1 * * extra field',
+      '*/0 * * * *', '0 0 1 * * extra field', '0 0 * * fri-sun',
     ];
     for (const pattern of shouldReject) {
       expect(

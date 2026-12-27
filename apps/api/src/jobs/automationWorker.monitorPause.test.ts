@@ -68,7 +68,7 @@ vi.mock('../services/monitors/episodeService', () => ({
 
 vi.mock('../services/automationRuntime', () => ({
   // The automation's own target is checked for unmanaged rows; every device is in it here.
-  automationTargetIncludesDevice: vi.fn(async () => ({ included: true, warnings: [], problems: [], targetNotes: [] })),
+  automationTargetIncludesDevice: vi.fn(async () => ({ included: true, warnings: [], problems: [] })),
   // The owner is active here: the admissions' first check passes.
   automationOwnerRefusalForOccurrence: vi.fn(async () => null),
   createAutomationRunRecord: createAutomationRunRecordMock,

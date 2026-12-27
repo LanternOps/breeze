@@ -471,7 +471,9 @@
     "toast": {
       "enabled": "« {{name}} » activée",
       "disabled": "« {{name}} » désactivée",
-      "deleted": "« {{name}} » supprimée"
+      "deleted": "« {{name}} » supprimée",
+      "deletedWithFlow_one": "« {{name}} » supprimée. Le flux d’où la tâche avait été remise est désactivé.",
+      "deletedWithFlow_other": "« {{name}} » supprimée. Les {{count}} flux d’où la tâche avait été remise sont désactivés."
     }
   },
   "executionDetails": {

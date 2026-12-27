@@ -58,7 +58,8 @@ import {
 import { captureException } from '../services/sentry';
 import { attachWorkerObservability } from './workerObservability';
 import { notParkedDeviceCondition } from '../services/unassignedPool/selectorPredicate';
-import { detectionRulesSchema, SOFTWARE_POLICY_UNSET_GRACE_PERIOD_HOURS } from '@breeze/shared';
+import { detectionRulesSchema } from '@breeze/shared';
+import { readRemovalGracePeriodHours } from '../services/softwarePolicyRemovalArming';
 import { agentSupportsServiceRunningRule } from '../services/softwareInstallAgentSupport';
 import {
   applyServiceRules,
@@ -217,17 +218,9 @@ function readRemediationOptions(raw: unknown): {
   gracePeriodHours: number;
   cooldownMinutes: number;
 } {
-  if (!raw || typeof raw !== 'object') {
-    return {
-      gracePeriodHours: SOFTWARE_POLICY_UNSET_GRACE_PERIOD_HOURS,
-      cooldownMinutes: REMEDIATION_COOLDOWN_DEFAULT_MINUTES,
-    };
-  }
-
-  const options = raw as Record<string, unknown>;
-  const gracePeriodHours = typeof options.gracePeriod === 'number'
-    ? Math.max(0, Math.min(24 * 90, Math.floor(options.gracePeriod)))
-    : SOFTWARE_POLICY_UNSET_GRACE_PERIOD_HOURS;
+  // Shared with the write check, which judges a shorter grace period.
+  const gracePeriodHours = readRemovalGracePeriodHours(raw);
+  const options = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
   const cooldownMinutes = typeof options.cooldownMinutes === 'number'
     ? Math.max(1, Math.min(24 * 90 * 60, Math.floor(options.cooldownMinutes)))
     : REMEDIATION_COOLDOWN_DEFAULT_MINUTES;

@@ -51,6 +51,23 @@ export function remediationOptionsArmsAutoInstall(remediationOptions: unknown): 
   return (remediationOptions as Record<string, unknown>).autoInstall === true;
 }
 
+/** QW10: for a policy that installs software by itself after the write. */
+export const AI_INSTALL_ARMED_POLICY_REFUSAL_MESSAGE =
+  'This policy is armed for automatic install; the AI cannot change it. Edit it in the software policy page.';
+
+/** Input keys a pure deactivation may carry (W04 review). */
+const PURE_DEACTIVATION_KEYS: ReadonlySet<string> = new Set(['action', 'policyId', 'orgId', 'isActive']);
+
+/**
+ * A PURE deactivation is protective: an inactive policy installs nothing, so the
+ * AI may switch an install-armed policy off. Only that: combined with any other
+ * field it could stage AI-authored rules or arming that a human's later
+ * re-activation would arm, so it is refused like any other update.
+ */
+export function isPureDeactivation(stored: { isActive: boolean | null }, input: Record<string, unknown>): boolean {
+  return stored.isActive === true && input.isActive === false && Object.keys(input).every((key) => PURE_DEACTIVATION_KEYS.has(key));
+}
+
 export type SoftwarePolicyToolAuditEntry = {
   orgId: string | null;
   partnerId?: string | null;

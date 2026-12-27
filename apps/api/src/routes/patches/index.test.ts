@@ -2095,7 +2095,7 @@ describe('patch routes', () => {
     // approvedAt is bound as an ISO string (PR #814 fix; postgres-js bind
     // step rejects Date instances). helpers.ts binds order is:
     //   [partnerId, patchId, ringId, status, approvedBy, approvedAtIso,
-    //    deferUntilIso, notes, NIL_UUID]
+    //    deferUntilIso, notes]
     // — so the ISO timestamp lives at values[5]. Assert that, AND scan to
     // catch regressions if the bind order shifts.
     const approvedAt = sqlPayload.values[5];

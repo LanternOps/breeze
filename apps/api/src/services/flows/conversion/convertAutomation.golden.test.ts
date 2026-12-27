@@ -8,6 +8,8 @@ import { describe, expect, it } from 'vitest';
  * captured on code that predates the shared-emitter move. A3 must reproduce
  * every entry byte for byte. A golden diff is a defect in the refactor, never
  * a reason to regenerate (`UPDATE_GOLDEN=1` writes only MISSING entries).
+ * The event cases are Jobs for all devices: an event Job with a device target
+ * is not converted (`event_target_not_carried`).
  */
 import { convertAutomation } from './convertAutomation';
 import { CHANNEL, CHANNEL_PD, PARTNER, SCRIPT, SCRIPT_ELEVATED, ctx, row } from './__fixtures__/automations';
@@ -23,7 +25,7 @@ interface GoldenCase { label: string; r: ReturnType<typeof row>; context?: Param
 const CASES: GoldenCase[] = [
   // The eight cases of convertAutomation.validates.test.ts.
   { label: 'schedule + script on a group', r: row() },
-  { label: 'event + script on the triggering device', r: row({ trigger: { type: 'event', eventType: 'alert.triggered', filter: { severity: 'critical' } } }), context: { currentTargets: null } },
+  { label: 'event + script on the triggering device', r: row({ conditions: null, trigger: { type: 'event', eventType: 'alert.triggered', filter: { severity: 'critical' } } }), context: { currentTargets: null } },
   { label: 'script then notice under stop', r: row({ actions: [script, notify], onFailure: 'stop', conditions: [] }) },
   { label: 'script, script under continue', r: row({ actions: [script, script], onFailure: 'continue' }) },
   { label: 'notify onFailure with two channels', r: row({ actions: [script, alert], onFailure: 'notify', notificationTargets: { channelIds: [CHANNEL, CHANNEL_PD] } }) },
@@ -35,7 +37,7 @@ const CASES: GoldenCase[] = [
   { label: 'alert first (a targets step)', r: row({ actions: [alert, script], onFailure: 'stop' }) },
   { label: 'alert after a script under continue (an a<i>_devices step)', r: row({ actions: [script, alert], onFailure: 'continue' }) },
   { label: 'partner-wide schedule on a filter target', r: row({ orgId: null, partnerId: PARTNER, conditions: { type: 'filter', filter: { operator: 'and', conditions: [{ field: 'osType', operator: 'equals', value: 'windows' }] } } }), context: { owner: { orgId: null, partnerId: PARTNER } as never, partnerOrgs: { live: 3, total: 3 } } },
-  { label: 'event-bound with an alert only', r: row({ trigger: { type: 'event', eventType: 'alert.triggered', filter: {} }, actions: [alert] }), context: { currentTargets: null } },
+  { label: 'event-bound with an alert only', r: row({ conditions: null, trigger: { type: 'event', eventType: 'alert.triggered', filter: {} }, actions: [alert] }), context: { currentTargets: null } },
   // Extra coverage of branches the emitters sit in.
   { label: 'script with parameters, runAs and whenOffline skip', r: row({ actions: [{ type: 'run_script', scriptId: SCRIPT, parameters: { a: '1' }, runAs: 'user', whenOffline: 'skip' }] }) },
   { label: 'elevated script is not pre-approvable', r: row({ actions: [{ type: 'run_script', scriptId: SCRIPT_ELEVATED }] }) },

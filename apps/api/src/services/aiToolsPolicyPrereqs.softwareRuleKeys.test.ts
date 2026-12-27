@@ -169,12 +169,89 @@ describe('manage_software_policies autoRemove (#8959)', () => {
     expect(armRemovalRefusalMock).not.toHaveBeenCalled();
   });
 
+  it('the list-wide automatic uninstall option asks the same check, on create and on update', async () => {
+    const plainRules = { software: [{ name: 'Example Toolbar', vendor: 'Example' }] };
+    const row = { id: POLICY_ID, name: 'Blocked', orgId: ORG_ID, partnerId: null, mode: 'blocklist', enforceMode: true, isActive: true, rules: plainRules };
+    const run = async (input: Record<string, unknown>) => JSON.parse(await tool().handler(input, makeOrgAuth()));
+    mockUpdate();
+
+    const inputs: Array<[Record<string, unknown> | null, Record<string, unknown>]> = [
+      [null, { action: 'create', name: 'Blocked', mode: 'blocklist', enforceMode: true, rules: plainRules, remediationOptions: { autoUninstall: true } }],
+      [{ ...row, remediationOptions: null }, { action: 'update', policyId: POLICY_ID, remediationOptions: { autoUninstall: true } }],
+      [{ ...row, enforceMode: false, remediationOptions: { autoUninstall: true } }, { action: 'update', policyId: POLICY_ID, enforceMode: true }],
+      [{ ...row, remediationOptions: { autoUninstall: true } }, { action: 'update', policyId: POLICY_ID, rules: { software: [...plainRules.software, { name: 'Second Title' }] } }],
+      // An allowlist with the option on uninstalls what it does not name.
+      [null, { action: 'create', name: 'Allowed', mode: 'allowlist', enforceMode: true, rules: plainRules, remediationOptions: { autoUninstall: true } }],
+      [{ ...row, remediationOptions: { autoUninstall: true } }, { action: 'update', policyId: POLICY_ID, mode: 'allowlist' }],
+      [{ ...row, mode: 'allowlist', remediationOptions: { autoUninstall: true } }, { action: 'update', policyId: POLICY_ID, rules: { software: [{ name: 'Second Title' }] } }],
+    ];
+    for (const [stored, input] of inputs) {
+      if (stored) mockSelectReturns([stored]);
+      expect((await run(input)).code, JSON.stringify(input)).toBe('ARM_REMOVE_EXECUTE_DENIED');
+    }
+    expect(armRemovalRefusalMock).toHaveBeenCalledTimes(inputs.length);
+    expect(insertMock).not.toHaveBeenCalled();
+    expect(updateMock).not.toHaveBeenCalled();
+
+    // An armed list renamed, or its option turned off, does not ask.
+    armRemovalRefusalMock.mockClear();
+    mockSelectReturns([{ ...row, remediationOptions: { autoUninstall: true } }]);
+    expect((await run({ action: 'update', policyId: POLICY_ID, name: 'New' })).success).toBe(true);
+    expect((await run({ action: 'update', policyId: POLICY_ID, remediationOptions: { autoUninstall: false } })).success).toBe(true);
+    expect(armRemovalRefusalMock).not.toHaveBeenCalled();
+  });
+
   it('autoRemove on a protected title is refused', async () => {
     const out = JSON.parse(await tool().handler({
       action: 'create', name: 'Blocked', mode: 'blocklist', rules: { software: [{ name: 'Breeze Agent', autoRemove: true }] },
     }, makeOrgAuth()));
     expect(out.code).toBe('SOFTWARE_REMOVAL_PROTECTED_TITLE');
     expect(insertMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('an allowlist that permits no software and automatic uninstall, through manage_software_policies', () => {
+  const ON = { enforceMode: true, remediationOptions: { autoUninstall: true } };
+  const empty = {
+    id: POLICY_ID, name: 'Allowed', orgId: ORG_ID, partnerId: null, mode: 'allowlist', enforceMode: false, isActive: true,
+    remediationOptions: null, rules: { software: [], allowUnknown: false },
+  };
+  const run = async (input: Record<string, unknown>) => JSON.parse(await tool().handler(input, makeOrgAuth()));
+  beforeEach(() => {
+    armRemovalRefusalMock.mockResolvedValue(null);
+    mockUpdate();
+  });
+
+  it.each<[string, Record<string, unknown>]>([
+    ['no rules', {}],
+    ['an empty software list', { rules: { software: [] } }],
+  ])('a create with %s is refused and writes nothing', async (_label, over) => {
+    const out = await run({ action: 'create', name: 'Allowed', mode: 'allowlist', ...ON, ...over });
+    expect(out).toMatchObject({ code: 'SOFTWARE_ALLOWLIST_WOULD_BE_EMPTY', field: 'remediationOptions.autoUninstall' });
+    expect(insertMock).not.toHaveBeenCalled();
+  });
+
+  it.each<[string, Record<string, unknown>, Record<string, unknown>]>([
+    ['turns both on', {}, ON],
+    ['turns enforcement on', { remediationOptions: { autoUninstall: true } }, { enforceMode: true }],
+    ['turns the option on', { enforceMode: true }, { remediationOptions: { autoUninstall: true } }],
+    ['sets it active', { ...ON, isActive: false }, { isActive: true }],
+    ['makes it an allowlist', { ...ON, mode: 'blocklist' }, { mode: 'allowlist' }],
+    ['replaces its rules with none', { ...ON, rules: { software: [{ name: 'Example Notes' }] } }, { rules: { software: [] } }],
+  ])('an update that %s is refused and writes nothing', async (_label, over, input) => {
+    mockSelectReturns([{ ...empty, ...over }]);
+    const out = await run({ action: 'update', policyId: POLICY_ID, ...input });
+    expect(out.code).toBe('SOFTWARE_ALLOWLIST_WOULD_BE_EMPTY');
+    expect(updateMock).not.toHaveBeenCalled();
+  });
+
+  it.each<[string, Record<string, unknown>]>([
+    ['renames it', { name: 'New' }],
+    ['turns enforcement off', { enforceMode: false }],
+    ['adds a software rule', { rules: { software: [{ name: 'Example Notes' }] } }],
+  ])('an update that %s is saved while the policy is so already', async (_label, input) => {
+    mockSelectReturns([{ ...empty, ...ON }]);
+    expect((await run({ action: 'update', policyId: POLICY_ID, ...input })).success).toBe(true);
   });
 });
 

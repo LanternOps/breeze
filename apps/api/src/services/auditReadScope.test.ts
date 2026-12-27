@@ -21,6 +21,9 @@ function auth(scope: AuditReadAuth['scope'], partnerId: string | null, orgIds: s
   return {
     scope,
     partnerId,
+    partnerOrgAccess: 'all',
+    principal: { kind: 'user_session' } as AuditReadAuth['principal'],
+    user: { id: 'user-1' } as AuditReadAuth['user'],
     orgCondition: (col: PgColumn) => (orgIds === null ? undefined : orgIds.length === 0 ? sql`false` : inArray(col, orgIds)),
   };
 }
@@ -36,6 +39,34 @@ describe('auditLogReadCondition (#7696)', () => {
     expect(q.sql).toContain('"audit_logs"."partner_id" = $');
     expect(q.sql).toMatch(/ or /);
     expect(q.params).toEqual([ORG, PARTNER]);
+  });
+
+  it('partner scope without access to every org: records of AI calls only when they are its own', () => {
+    for (const partnerOrgAccess of ['selected', 'none', null, undefined] as const) {
+      const q = render(auditLogReadCondition({ ...auth('partner', PARTNER, [ORG]), partnerOrgAccess }))!;
+      expect(q.sql).toMatch(/"audit_logs"\."action" !~ \$\d+ OR "audit_logs"\."actor_id"::text = \$\d+/);
+      expect(q.params).toContain('user-1');
+      const pattern = new RegExp(q.params[2] as string);
+      for (const action of ['ai.tool.get_quote', 'ai.security.tool_authority_changed', 'ai.external_tool.call', 'mcp.tool.get_quote', 'mcp.tools.call', 'wisp.ceiling_refused']) {
+        expect(pattern.test(action), action).toBe(true);
+      }
+      for (const action of ['partner.settings.update', 'role.create', 'ai.budget.update', 'mcp.transport.http_sse.open']) {
+        expect(pattern.test(action), action).toBe(false);
+      }
+    }
+  });
+
+  it('a key, a client and a Wisp grant are not the person behind them: no record of an AI call at all', () => {
+    const limited = { ...auth('partner', PARTNER, [ORG]), partnerOrgAccess: null };
+    for (const over of [
+      { principal: { kind: 'oauth_grant', grantId: 'g' } }, { principal: { kind: 'api_key', apiKeyId: 'k' } }, { principal: undefined },
+      { wispGrant: { grantId: 'g', grantRevisionId: 'r' } },
+    ]) {
+      const q = render(auditLogReadCondition({ ...limited, ...over } as AuditReadAuth))!;
+      expect(q.sql).toMatch(/"audit_logs"\."action" !~ \$\d+/);
+      expect(q.sql).not.toContain('actor_id');
+      expect(q.params).not.toContain('user-1');
+    }
   });
 
   it('partner scope with zero accessible orgs still reaches its partner-scoped rows', () => {

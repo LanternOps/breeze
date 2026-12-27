@@ -19,7 +19,15 @@ func emulateWindowsLinks(t *testing.T) {
 	toFolder := map[uint64]bool{} // by inode, so a rename keeps the kind
 	inode := func(info os.FileInfo) uint64 { return uint64(info.Sys().(*syscall.Stat_t).Ino) }
 	var stat func(path string) (os.FileInfo, error)
+	nested := 0
 	stat = func(path string) (os.FileInfo, error) {
+		// linkDestination drops `..` without a look at the link before it, so it
+		// can find a circle where os.Stat finds none.
+		if nested++; nested > maxLinkHops {
+			nested--
+			return nil, &os.PathError{Op: "CreateFile", Path: path, Err: syscall.ELOOP}
+		}
+		defer func() { nested-- }()
 		info, err := os.Stat(path)
 		if err != nil {
 			return nil, err

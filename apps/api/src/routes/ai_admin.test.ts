@@ -206,6 +206,15 @@ const ORG_ID = 'org-111';
 const SESSION_ID = '11111111-1111-1111-1111-111111111111';
 
 
+/** The routes hand on the real content condition for an organization login, not "everything". */
+const isOrgLoginContentCondition = {
+  asymmetricMatch: (value: unknown) => {
+    const text = JSON.stringify((value as { queryChunks?: unknown })?.queryChunks ?? null);
+    return text.includes('session_user') && text.includes('topology_site_id');
+  },
+  toString: () => 'OrgLoginContentCondition',
+};
+
 describe('AI routes', () => {
   let app: Hono;
 
@@ -569,6 +578,8 @@ describe('AI routes', () => {
         ORG_ID,
         expect.objectContaining({ flagged: true }),
         { kind: 'all' },
+        isOrgLoginContentCondition,
+        expect.any(String),
       );
     });
   });
@@ -771,7 +782,11 @@ describe('AI routes', () => {
               completedAt: new Date(),
               intentId: 'intent-1',
               tempPasswordState: 'available',
+              contentVisible: true,
             },
+            { id: 'exec-2', sessionId: SESSION_ID, toolName: 'manage_tickets', status: 'failed', toolInput: { subject: 'marker' }, errorMessage: 'marker', contentVisible: false },
+            { id: 'exec-3', sessionId: SESSION_ID, toolName: 'manage_tickets', status: 'failed', toolInput: {}, errorMessage: null, contentVisible: false, requestEnd: { status: 'failed', errorCode: 'tool_returned_error', error: 'marker' } },
+            { id: 'exec-4', sessionId: SESSION_ID, toolName: 'manage_tickets', status: 'failed', toolInput: {}, errorMessage: null, contentVisible: true, requestEnd: { status: 'failed', errorCode: 'tool_returned_error', error: 'shown reason' } },
           ])
         );
 
@@ -785,6 +800,16 @@ describe('AI routes', () => {
       expect(body.executions[0].intentId).toBe('intent-1');
       expect(body.executions[0].tempPasswordState).toBe('available');
       expect(body.executions[0].toolInput.providerConfig.secretKey).toBe('[REDACTED]');
+      expect(body.executions[0]).toMatchObject({ contentWithheld: false });
+      expect(body.executions[0]).not.toHaveProperty('contentVisible');
+      // Text the caller may not read is left out; what ran and how it ended stays.
+      expect(body.executions[1]).toMatchObject({ toolName: 'manage_tickets', status: 'failed', toolInput: null, errorMessage: null, contentWithheld: true });
+      expect(JSON.stringify(body)).not.toContain('marker');
+      // The same for the text of the request behind the call.
+      expect(body.executions[2]).toMatchObject({ errorMessage: null, contentWithheld: true });
+      expect(body.executions[3]).toMatchObject({ contentWithheld: false });
+      expect(body.executions[3].errorMessage).toContain('shown reason');
+      expect(body.executions[2]).not.toHaveProperty('requestEnd');
 
       const selectCalls = vi.mocked(db.select).mock.calls;
       const execFields = selectCalls[selectCalls.length - 1]![0] as Record<string, unknown>;
@@ -1165,7 +1190,7 @@ describe('GET /ai/admin/tool-discovery', () => {
     expect(topologySessionCondition).toHaveBeenCalledWith(visibility);
     expect(readDiscoveryRows).toHaveBeenCalledTimes(1);
     expect(readDiscoveryRows).toHaveBeenCalledWith({
-      sessions: { orgId: ORG_A, condition: SITE_FILTER },
+      sessions: { orgId: ORG_A, condition: SITE_FILTER, contentVisible: isOrgLoginContentCondition },
       since: new Date(since),
       until: new Date(until),
     });
@@ -1181,7 +1206,7 @@ describe('GET /ai/admin/tool-discovery', () => {
 
     expect(res.status).toBe(200);
     const arg = vi.mocked(readDiscoveryRows).mock.calls[0]![0];
-    expect(arg.sessions).toEqual({ orgId: ORG_A, condition: undefined });
+    expect(arg.sessions).toEqual({ orgId: ORG_A, condition: undefined, contentVisible: isOrgLoginContentCondition });
     const span = arg.until.getTime() - arg.since.getTime();
     expect(span).toBe(7 * 24 * 3600 * 1000);
     expect(arg.until.getTime()).toBeGreaterThanOrEqual(before);

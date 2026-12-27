@@ -2,6 +2,7 @@ import { and, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import { db } from '../db';
 import { captureException } from './sentry';
 import { matchesRuleName } from './softwareRuleNameMatch';
+import { compareSoftwareVersions } from './softwarePolicyVersionCompare';
 import { isProtectedSoftwareTitle } from './softwareProtectedTitles';
 import { PamActuationNotFoundError, requestPamCleanup } from './pamActuationLifecycle';
 import {
@@ -15,6 +16,8 @@ import {
   type SoftwarePolicyRulesDefinition,
   type SoftwarePolicyViolation,
 } from '../db/schema';
+
+export { compareSoftwareVersions } from './softwarePolicyVersionCompare';
 
 const BULK_CHUNK_SIZE = 500;
 
@@ -105,39 +108,6 @@ function readOptionalString(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined;
   const trimmed = value.trim();
   return trimmed.length > 0 ? trimmed : undefined;
-}
-
-function compareVersionTokens(left: string, right: string): number {
-  const leftNumeric = /^\d+$/.test(left);
-  const rightNumeric = /^\d+$/.test(right);
-
-  if (leftNumeric && rightNumeric) {
-    const leftNum = Number.parseInt(left, 10);
-    const rightNum = Number.parseInt(right, 10);
-    if (leftNum > rightNum) return 1;
-    if (leftNum < rightNum) return -1;
-    return 0;
-  }
-
-  return left.localeCompare(right, undefined, {
-    numeric: true,
-    sensitivity: 'base',
-  });
-}
-
-export function compareSoftwareVersions(leftVersion: string, rightVersion: string): number {
-  const leftTokens = leftVersion.split(/[^0-9a-zA-Z]+/).filter((token) => token.length > 0);
-  const rightTokens = rightVersion.split(/[^0-9a-zA-Z]+/).filter((token) => token.length > 0);
-  const maxLength = Math.max(leftTokens.length, rightTokens.length);
-
-  for (let index = 0; index < maxLength; index += 1) {
-    const left = leftTokens[index] ?? '0';
-    const right = rightTokens[index] ?? '0';
-    const comparison = compareVersionTokens(left, right);
-    if (comparison !== 0) return comparison;
-  }
-
-  return 0;
 }
 
 function violationFingerprint(violation: SoftwarePolicyViolation): string {
@@ -882,7 +852,7 @@ export async function cleanupSoftwarePolicyElevations(
     WITH matching AS (
       SELECT id
       FROM elevation_requests
-      WHERE metadata->>'software_policy_match_id' = ${policyId}
+      WHERE software_policy_match_id = ${policyId}
         AND status IN ('approved', 'auto_approved', 'actuating')
       FOR UPDATE
     )
@@ -896,7 +866,7 @@ export async function cleanupSoftwarePolicyElevations(
       AND request.status IN ('approved', 'auto_approved', 'actuating')
     RETURNING request.id
   `);
-  const rows = (result as { rows?: Array<{ id: string }> }).rows ?? [];
+  const rows = (result as { rows?: Array<{ id: string }> }).rows ?? (result as unknown as Array<{ id: string }>);
   for (const row of rows) {
     try {
       await requestPamCleanup(tx, {
