@@ -4,7 +4,10 @@ package collectors
 // "_category" keeps Go's filename GOOS matching from applying) so the
 // Windows System-log classification can be unit-tested on macOS/Linux CI.
 
-import "strings"
+import (
+	"regexp"
+	"strings"
+)
 
 // hardwareSystemLogProviders are Windows System-log providers whose errors
 // describe physical storage, filesystem integrity, or machine-check faults.
@@ -77,6 +80,48 @@ func windowsSystemAuditEventType(provider string, eventID int) string {
 	}
 	return ""
 }
+
+const removedServiceArguments = "[arguments removed]"
+
+// withoutServiceArguments removes the arguments of the new service from the
+// text of a service_installed event: they can hold a password or a token, and
+// System events are readable without the right to run commands. The command line
+// comes from the event's data, because the text is in the language of Windows.
+func withoutServiceArguments(message string, e winEvent) string {
+	if windowsSystemAuditEventType(e.ProviderName, e.Id) != "service_installed" {
+		return message
+	}
+	command := strings.TrimSpace(e.ServiceCommand)
+	program := serviceProgram(command)
+	if command != "" && program == command {
+		return message
+	}
+	safe := strings.TrimSpace(program + " " + removedServiceArguments)
+	if command == "" || !strings.Contains(message, command) {
+		// Never send a text that may still hold the arguments.
+		return "A service was installed in the system. Service File Name: " + safe
+	}
+	return strings.ReplaceAll(message, command, safe)
+}
+
+// serviceProgram returns the program of a service command line. In doubt it
+// returns less, never an argument.
+func serviceProgram(command string) string {
+	if quoted, ok := strings.CutPrefix(command, `"`); ok {
+		if program, _, closed := strings.Cut(quoted, `"`); closed {
+			return `"` + program + `"`
+		}
+		return ""
+	}
+	// An unquoted path may contain spaces: C:\Program Files\App\app.exe -k x
+	if m := unquotedServiceProgram.FindString(command); m != "" && !strings.Contains(m, " -") {
+		return strings.TrimSpace(m)
+	}
+	program, _, _ := strings.Cut(command, " ")
+	return program
+}
+
+var unquotedServiceProgram = regexp.MustCompile(`(?i)^(?:[a-z]:)?[\\%][^"/:=]*?\.(?:exe|sys|com|bat|cmd)(?:\s|$)`)
 
 func isWindowsPowerEventID(eventID int) bool {
 	for _, id := range windowsPowerEventIDs {

@@ -378,7 +378,7 @@ func TestWinEventRecordFor(t *testing.T) {
 		{"curated audit success", "security", []string{"security"}, winEvent{Id: 4740, Level: 0}, "warning", "security", false, "", false},
 		{"power", "system-power", []string{"system"}, winEvent{Id: 41, Level: 1}, "critical", "system", false, "unexpected_shutdown", false},
 		{"log cleared", "system-power", []string{"system"}, winEvent{Id: 104, Level: 4, ProviderName: "Microsoft-Windows-Eventlog"}, "warning", "system", false, "log_cleared", false},
-		{"service installed", "system-power", []string{"system"}, winEvent{Id: 7045, Level: 4, ProviderName: "Service Control Manager"}, "warning", "system", false, "service_installed", false},
+		{"service installed", "system-power", []string{"system"}, winEvent{Id: 7045, Level: 4, ProviderName: "Service Control Manager", ServiceCommand: `C:\app.exe`}, "warning", "system", false, "service_installed", false},
 		{"error with a reused audit ID", "system-errors", []string{"system"}, winEvent{Id: 104, Level: 2, ProviderName: "Other"}, "error", "system", false, "", false},
 		{"hardware", "system-errors", []string{"hardware"}, winEvent{Id: 7, Level: 2, ProviderName: "disk"}, "error", "hardware", false, "", false},
 		{"system", "system-errors", []string{"system"}, winEvent{Id: 7000, Level: 2, ProviderName: "Service Control Manager"}, "error", "system", false, "", false},

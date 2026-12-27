@@ -111,7 +111,7 @@ func TestWindowsStreamSelections(t *testing.T) {
 func TestBuildWinEventCommand(t *testing.T) {
 	xpath := "*[System[Provider[@Name='MsiInstaller']]]"
 	got := buildWinEventCommand("Application", xpath)
-	for _, want := range []string{"-LogName 'Application'", "-Oldest", "-MaxEvents 50", "-FilterXPath '*[System[Provider[@Name=''MsiInstaller'']]]'", "NoMatchingEventsFound*", "exit 3", "[Console]::Error.WriteLine", "InsertionText", "$_.Properties.Value -join ' '", "TimeCreatedUtc", "ToUniversalTime()", "Keywords", "exit 0"} {
+	for _, want := range []string{"-LogName 'Application'", "-Oldest", "-MaxEvents 50", "-FilterXPath '*[System[Provider[@Name=''MsiInstaller'']]]'", "NoMatchingEventsFound*", "exit 3", "[Console]::Error.WriteLine", "InsertionText", "ServiceCommand", "$_.Properties.Value -join ' '", "TimeCreatedUtc", "ToUniversalTime()", "Keywords", "exit 0"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("command missing %q: %s", want, got)
 		}

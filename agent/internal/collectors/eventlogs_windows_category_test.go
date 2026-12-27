@@ -1,6 +1,9 @@
 package collectors
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestClassifySystemLogEntry(t *testing.T) {
 	tests := []struct {
@@ -100,5 +103,42 @@ func TestSystemLogQueryEnabled(t *testing.T) {
 		if got := systemLogQueryEnabled(tt.categories); got != tt.want {
 			t.Fatalf("systemLogQueryEnabled(%v) = %v, want %v", tt.categories, got, tt.want)
 		}
+	}
+}
+
+func TestServiceArgumentsAreNotSent(t *testing.T) {
+	const scm = "Service Control Manager"
+	for _, tc := range []struct{ command, want string }{
+		{`C:\Windows\System32\svchost.exe -k secret`, `C:\Windows\System32\svchost.exe [arguments removed]`},
+		{`"C:\Program Files\App\app.exe" --token=secret`, `"C:\Program Files\App\app.exe" [arguments removed]`},
+		{`"C:\Program Files\App\app.exe"`, `"C:\Program Files\App\app.exe"`},
+		{`"C:\Program Files\App\app.exe --token=secret`, `[arguments removed]`},
+		{`C:\Program Files\My App\app.exe /p:secret`, `C:\Program Files\My App\app.exe [arguments removed]`},
+		{`C:\Program Files\My App\app.exe`, `C:\Program Files\My App\app.exe`},
+		{`\SystemRoot\System32\drivers\e1i68x64.sys`, `\SystemRoot\System32\drivers\e1i68x64.sys`},
+		{`%COMSPEC% /c echo secret > \\.\pipe\x`, `%COMSPEC% [arguments removed]`},
+		{`C:\tool -p secret C:\other.exe`, `C:\tool [arguments removed]`},
+		{`C:\tool -p secret other.exe`, `C:\tool [arguments removed]`},
+		{`C:\tool pw=secret other.exe`, `C:\tool [arguments removed]`},
+		{`tool secret other.exe`, `tool [arguments removed]`},
+	} {
+		e := winEvent{Id: 7045, ProviderName: scm, ServiceCommand: tc.command, Message: "Ein Dienst wurde installiert.\r\n\r\nDienstname: X\r\nDateiname: " + tc.command + "\r\nTyp: Y"}
+		want := "Ein Dienst wurde installiert.\r\n\r\nDienstname: X\r\nDateiname: " + tc.want + "\r\nTyp: Y"
+		if got := winEventMessage(e); got != want {
+			t.Errorf("%s: got %q, want %q", tc.command, got, want)
+		}
+	}
+	// Without a safe place to cut, the text of Windows is not used at all.
+	for _, e := range []winEvent{
+		{Id: 7045, ProviderName: scm, Message: "File: a.exe secret"},
+		{Id: 7045, ProviderName: scm, Message: "File: a.exe  secret", ServiceCommand: "a.exe secret"},
+	} {
+		if got := winEventMessage(e); strings.Contains(got, "secret") {
+			t.Errorf("arguments sent: %q", got)
+		}
+	}
+	other := winEvent{Id: 7045, ProviderName: "Other", Message: "kept as it is"}
+	if got := winEventMessage(other); got != other.Message {
+		t.Errorf("event of another provider changed: %q", got)
 	}
 }

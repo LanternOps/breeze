@@ -249,6 +249,8 @@ and shutdown events, and two more that Windows logs only as Information:
 Breeze stores these two at Warning level. Installing ordinary software can also
 install a service, so narrow a monitor for `7045` with the message field where you
 can. They need an agent released after this change; older agents do not send them.
+The arguments of the service's command line are not sent, because they can hold a
+password.
 
 ### Clears when
 
