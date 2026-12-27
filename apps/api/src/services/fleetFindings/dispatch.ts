@@ -48,6 +48,7 @@ import {
 import type { AuthContext } from '../../middleware/auth';
 import { CommandTypes, queueCommandForExecution } from '../commandQueue';
 import { terminalPayloadErasureSet } from '../sensitiveCommandPayload';
+import { choosesAnotherRunAs, mayChooseRunAs, RUN_AS_CHOICE_CODE, RUN_AS_CHOICE_MESSAGE } from '../scriptRunAsAuthority';
 import { captureException } from '../sentry';
 import {
   buildRestorePointRequest,
@@ -187,7 +188,7 @@ function chunkArray<T>(items: T[], size: number): T[][] {
 }
 
 export class RemediationRequestError extends Error {
-  constructor(message: string, public status: 400 | 403 = 400) {
+  constructor(message: string, public status: 400 | 403 = 400, readonly code?: string) {
     super(message);
     this.name = 'RemediationRequestError';
   }
@@ -332,8 +333,9 @@ export async function createRemediationRun(
   // what a command run (reboot, restart_service) needs. Resolved the way
   // requirePermission resolves it, and checked after the finding read so a
   // caller who cannot see the finding still gets the same answer.
+  let permissions: Awaited<ReturnType<typeof getUserPermissions>> = null;
   if (req.actionKind === 'script') {
-    const permissions = await getUserPermissions(auth.user.id, {
+    permissions = await getUserPermissions(auth.user.id, {
       partnerId: auth.partnerId || undefined,
       orgId: auth.orgId || undefined,
       scope: auth.scope,
@@ -349,6 +351,9 @@ export async function createRemediationRun(
   const scriptCheck = req.actionKind === 'script' ? await validateRemediationScript(req.scriptId, finding.orgId) : null;
   if (scriptCheck?.error) {
     throw new RemediationRequestError(scriptCheck.error, 400);
+  }
+  if (req.actionKind === 'script' && choosesAnotherRunAs(req.runAs, scriptCheck?.runAs) && !mayChooseRunAs(permissions)) {
+    throw new RemediationRequestError(RUN_AS_CHOICE_MESSAGE, 403, RUN_AS_CHOICE_CODE);
   }
 
   // Raw membership is still needed to revalidate an explicitly requested id.
@@ -514,9 +519,9 @@ export async function createRemediationRun(
 async function validateRemediationScript(
   scriptId: string,
   findingOrgId: string
-): Promise<{ error?: string }> {
+): Promise<{ error?: string; runAs?: string }> {
   const [script] = await db
-    .select({ id: scripts.id, orgId: scripts.orgId, parameters: scripts.parameters })
+    .select({ id: scripts.id, orgId: scripts.orgId, parameters: scripts.parameters, runAs: scripts.runAs })
     .from(scripts)
     .where(and(eq(scripts.id, scriptId), isNull(scripts.deletedAt)))
     .limit(1);
@@ -533,7 +538,7 @@ async function validateRemediationScript(
   if (hasServerResolvedParameters(script.parameters)) {
     return { error: REMEDIATION_BOUND_PARAMETER_ERROR };
   }
-  return {};
+  return { runAs: script.runAs };
 }
 
 /**

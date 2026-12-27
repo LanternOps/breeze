@@ -602,6 +602,14 @@
         "title": "Condição de destino desconhecida",
         "line": "Um tipo de condição que o executor de jobs ignora; um fluxo não consegue copiá-la com segurança."
       },
+      "target_filter_refused": {
+        "title": "Filtro sobre dados informados pelo dispositivo",
+        "line": "O filtro usa o nome do host, as tags, o software ou outro dado que um dispositivo informa sobre si mesmo. Nenhuma execução o usa. Primeiro altere o filtro ou escolha um grupo de dispositivos."
+      },
+      "event_target_not_carried": {
+        "title": "Job de evento limitado a alguns dispositivos",
+        "line": "Um fluxo iniciado por um evento é executado no dispositivo do evento. A mudança não consegue limitá-lo aos dispositivos deste job; por isso, o job fica como está até que o destino dele seja todos os dispositivos."
+      },
       "targets_over_cap": {
         "title": "Dispositivos demais",
         "line": "Este job tem como destino mais de 400 dispositivos; uma etapa de fluxo executa no máximo 500."

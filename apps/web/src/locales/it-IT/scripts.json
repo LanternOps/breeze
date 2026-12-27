@@ -471,7 +471,9 @@
     "toast": {
       "enabled": "«{{name}}» abilitata",
       "disabled": "«{{name}}» disabilitata",
-      "deleted": "«{{name}}» eliminata"
+      "deleted": "«{{name}}» eliminata",
+      "deletedWithFlow_one": "«{{name}}» eliminata. Il flusso da cui l’attività era stata riportata è disabilitato.",
+      "deletedWithFlow_other": "«{{name}}» eliminata. I {{count}} flussi da cui l’attività era stata riportata sono disabilitati."
     }
   },
   "executionDetails": {

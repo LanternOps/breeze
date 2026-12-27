@@ -224,6 +224,7 @@
     "required": "Requerido"
   },
   "runContext": {
+    "needsScriptWrite": "Para ejecutar un script con una identidad distinta de la guardada, necesitas permiso para editar scripts.",
     "label": "Ejecutar como",
     "scriptDefault": "Predeterminado del script",
     "scriptDefaultNamed": "Predeterminado del script ({{context}})",
@@ -234,6 +235,7 @@
     "userInSession": "Usuario registrado (sesión {{session}})",
     "sessionLabel": "Sesión de destino",
     "sessionAny": "Cualquier sesión activa",
+    "sessionForUserScripts": "La sesión se aplica a los scripts guardados para ejecutarse como el usuario registrado.",
     "effectiveLabel": "Contexto de ejecución"
   },
   "shared": {
@@ -566,6 +568,7 @@
         "refusedGroup": "Este filtro no llega a ningún dispositivo cuando se ejecuta: usa un grupo de dispositivos que no puede ser el destino de una ejecución.",
         "runReaches": "Una ejecución iniciada ahora llega a:"
       },
+      "refusedFilter": "Este filtro no se puede usar como destino: se basa en datos que un dispositivo informa sobre sí mismo ({{fields}}), por lo que un dispositivo podría decidir por su cuenta si es un destino. Usa otros campos, como el sitio o el sistema operativo, o elige un grupo de dispositivos.",
       "groupsLoading": "Cargando grupos de dispositivos…",
       "groupsFailed": "No se pudieron cargar los grupos de dispositivos",
       "ownerChange": {

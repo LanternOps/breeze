@@ -602,6 +602,14 @@
         "title": "Unknown target condition",
         "line": "A condition type the job runner ignores; a flow can't copy it safely."
       },
+      "target_filter_refused": {
+        "title": "Filter on details a device reports",
+        "line": "The filter uses the hostname, tags, software or another detail that a device reports about itself. No run uses it. Change the filter or choose a device group first."
+      },
+      "event_target_not_carried": {
+        "title": "Event job limited to some devices",
+        "line": "A flow that an event starts runs on the device of the event. The move can't limit it to this job's devices, so the job stays as it is until its target is all devices."
+      },
       "targets_over_cap": {
         "title": "Too many devices",
         "line": "This job targets more than 400 devices; a flow step runs at most 500."

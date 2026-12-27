@@ -84,6 +84,7 @@ import {
   resolveTimezoneFromRows,
 } from '../services/portal/timezone';
 import { captureException } from '../services/sentry';
+import { reportUnevaluableSchedule } from '../services/unevaluableScheduleReport';
 import { isEmailSendHeldError, logHeldSendDropped } from '../services/emailDomains/heldSend';
 import { reconcileAllSeries, seriesChildGate } from '../services/reportSeries/reconcile';
 import { isValidRecipientEmail, resolveSeriesChildRecipients } from '../services/reportSeries/recipients';
@@ -296,17 +297,22 @@ export async function findDueReports(
 
   const due: Array<{ id: string; occurrenceKey: number; lastGeneratedAt: Date | null }> = [];
   for (const row of rows) {
-    const candidate: DueCandidate = {
-      id: row.id,
-      schedule: row.schedule as ScheduleCadence,
-      lastGeneratedAt: row.lastGeneratedAt,
-      createdAt: row.createdAt,
-      config: (row.config ?? {}) as Record<string, unknown>,
-      timeZone: resolveTimezoneFromRows(row.orgSettings, row.partnerTimezone, row.partnerSettings),
-    };
-    const key = lastOccurrenceKey(now, candidate.schedule, scheduleConfigOf(candidate.config), candidate.timeZone);
-    if (isReportOccurrenceDue(candidate.lastGeneratedAt, key, candidate.timeZone, candidate.createdAt)) {
-      due.push({ id: candidate.id, occurrenceKey: key, lastGeneratedAt: candidate.lastGeneratedAt });
+    try {
+      const candidate: DueCandidate = {
+        id: row.id,
+        schedule: row.schedule as ScheduleCadence,
+        lastGeneratedAt: row.lastGeneratedAt,
+        createdAt: row.createdAt,
+        config: (row.config ?? {}) as Record<string, unknown>,
+        timeZone: resolveTimezoneFromRows(row.orgSettings, row.partnerTimezone, row.partnerSettings),
+      };
+      const key = lastOccurrenceKey(now, candidate.schedule, scheduleConfigOf(candidate.config), candidate.timeZone);
+      if (isReportOccurrenceDue(candidate.lastGeneratedAt, key, candidate.timeZone, candidate.createdAt)) {
+        due.push({ id: candidate.id, occurrenceKey: key, lastGeneratedAt: candidate.lastGeneratedAt });
+      }
+    } catch {
+      // Pure date arithmetic on this row's own values (no query to roll back).
+      reportUnevaluableSchedule({ kind: 'report', id: row.id }, 'malformed_schedule');
     }
   }
   return due;

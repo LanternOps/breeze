@@ -472,11 +472,12 @@ correlation endpoints remain active.
 | `PUT` | `/scripts/:id` | Update script |
 | `DELETE` | `/scripts/:id` | Delete script |
 | `POST` | `/scripts/:id/execute` | Execute on device(s) or device groups |
+| `POST` | `/scripts/group-target/preview` | Count what a run on device groups takes, without running it |
 | `GET` | `/scripts/:id/executions` | List executions |
 | `GET` | `/scripts/executions/:id` | Get execution details |
 | `POST` | `/scripts/executions/:id/cancel` | Cancel execution |
 
-`POST /scripts/:id/execute` takes exactly one of `deviceIds` (1 to 500 device ids) or `target`. `target` is `{ "type": "groups", "groupIds": [...] }` with 1 to 100 group ids; the server resolves the groups to devices, runs each device once, and returns `warnings` in the `201` body. `targetSessionId` is rejected together with `target`. From v0.132.0, for a partner user with access to all organizations, `groupIds` may also include their own partner's partner-wide groups; their stored members are resolved across the organizations the user can access. A partner user without access to all organizations who names their partner's group now gets `403` where they got `400`.
+`POST /scripts/:id/execute` takes exactly one of `deviceIds` (1 to 500 device ids) or `target`. `target` is `{ "type": "groups", "groupIds": [...] }` with 1 to 500 group ids; the server resolves the groups to devices, runs each device once, and returns `warnings` in the `201` body. `targetSessionId` is rejected together with `target`. With `target`, the optional `confirmedCount` and `previewDigest` (from `POST /scripts/group-target/preview`) make the server refuse the run with `409` `GROUP_TARGET_CHANGED` when the groups stand for other devices by then. From v0.132.0, for a partner user with access to all organizations, `groupIds` may also include their own partner's partner-wide groups; their stored members are resolved across the organizations the user can access. A partner user without access to all organizations who names their partner's group now gets `403` where they got `400`.
 
 | Status | Code | Meaning |
 |---|---|---|
@@ -516,8 +517,8 @@ See [Running on device groups](/features/scripts/#running-on-device-groups) for 
 | `GET` | `/automations` | List automations |
 | `GET` | `/automations/runs/:runId` | Get automation run |
 | `GET` | `/automations/:id` | Get automation |
-| `POST` | `/automations` | Create automation; a filter target is within the [filter limits](/reference/filters-and-search/#condition-group) (`400` `FILTER_TOO_LARGE`) |
-| `PATCH` | `/automations/:id` | Update automation; a filter target is within the [filter limits](/reference/filters-and-search/#condition-group) (`400` `FILTER_TOO_LARGE`) |
+| `POST` | `/automations` | Create automation; a filter target is within the [filter limits](/reference/filters-and-search/#condition-group) (`400` `FILTER_TOO_LARGE`) and matches on no field [that the device reports about itself](/features/automations/#filters-a-run-does-not-use) (`400` `TARGET_FILTER_REFUSED`, with `fields`) |
+| `PATCH` | `/automations/:id` | Update automation; a filter target is within the [filter limits](/reference/filters-and-search/#condition-group) (`400` `FILTER_TOO_LARGE`) and matches on no field [that the device reports about itself](/features/automations/#filters-a-run-does-not-use) (`400` `TARGET_FILTER_REFUSED`, with `fields`) |
 | `DELETE` | `/automations/:id` | Delete automation |
 | `POST` | `/automations/:id/trigger` | Trigger automation |
 | `POST` | `/automations/:id/run` | Run automation immediately |
@@ -602,9 +603,9 @@ Platform-admin scope. Backs the third-party application patching catalog and AI 
 | `GET` | `/security/status/:deviceId` | Device security status |
 | `GET` | `/security/threats` | List threats across org |
 | `GET` | `/security/threats/:deviceId` | List threats for device |
-| `POST` | `/security/threats/:id/quarantine` | Quarantine threat |
-| `POST` | `/security/threats/:id/remove` | Remove threat |
-| `POST` | `/security/threats/:id/restore` | Restore quarantined file |
+| `POST` | `/security/threats/:id/quarantine` | Quarantine threat (`devices:execute`, MFA) |
+| `POST` | `/security/threats/:id/remove` | Remove threat (`devices:execute`, MFA) |
+| `POST` | `/security/threats/:id/restore` | Restore quarantined file (`devices:execute`, MFA) |
 | `POST` | `/security/scan/:deviceId` | Trigger security scan |
 | `GET` | `/security/scans` | List the scans of all devices |
 | `GET` | `/security/scans/:deviceId` | List scan history |

@@ -489,6 +489,7 @@
     "notExact": "Non letto con esattezza",
     "notExactReason": "Non è stato possibile leggere questo valore con esattezza, quindi qui non si può modificare. Salvandolo cambierebbe.",
     "lineBreaksReason": "Questo valore contiene interruzioni di riga o righe vuote che questa finestra non può conservare, quindi non è modificabile qui. Salvandolo cambierebbe.",
+    "readOnlyReason": "Puoi consultare il registro ma non modificarlo: le modifiche vengono eseguite con i diritti dell'agente Breeze e richiedono quindi l'autorizzazione a eseguire script (scripts.execute). Chiedila a un amministratore.",
     "keysTruncated_one": "Il dispositivo ha elencato solo {{count}} chiave. Ce ne sono altre.",
     "keysTruncated_other": "Il dispositivo ha elencato solo le prime {{count}} chiavi. Ce ne sono altre.",
     "valuesTruncated_one": "Il dispositivo ha elencato solo {{count}} valore. Questa chiave ne contiene altri.",

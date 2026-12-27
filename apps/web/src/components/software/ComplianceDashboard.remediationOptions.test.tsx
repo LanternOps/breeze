@@ -6,11 +6,17 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("../../stores/auth", () => ({
-  fetchWithAuth: vi.fn(),
-  useAuthStore: (sel?: (s: { user: null }) => unknown) =>
-    sel ? sel({ user: null }) : { user: null },
-}));
+// Auto-uninstall needs devices.execute; this person has it.
+vi.mock("../../stores/auth", () => {
+  const state = {
+    user: { permissions: [{ resource: "devices", action: "execute" }] },
+  };
+  return {
+    fetchWithAuth: vi.fn(),
+    useAuthStore: (sel?: (s: typeof state) => unknown) =>
+      sel ? sel(state) : state,
+  };
+});
 vi.mock("../shared/Toast", () => ({ showToast: vi.fn() }));
 vi.mock("@/lib/authScope", async () => {
   const actual =

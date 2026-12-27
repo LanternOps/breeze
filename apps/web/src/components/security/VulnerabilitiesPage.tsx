@@ -65,7 +65,7 @@ type Pagination = {
 type ThreatAction = "quarantine" | "remove";
 /** The device has carried the request out once the status says so. */
 const isSettled = (action: ThreatAction, status: string): boolean =>
-  status === "removed" || (action === "quarantine" && status === "quarantined");
+  status === "removed" || status === "restored" || (action === "quarantine" && status === "quarantined");
 const severityBadge: Record<string, string> = {
   critical: SEVERITY_CHIP.critical,
   high: SEVERITY_CHIP.high,
@@ -76,6 +76,7 @@ const statusBadge: Record<string, string> = {
   active: "bg-destructive/15 text-destructive-ink border-destructive/30",
   quarantined: "bg-warning/15 text-warning-ink border-warning/30",
   removed: "bg-success/15 text-success-ink border-success/30",
+  restored: "bg-muted text-muted-foreground border-border",
 };
 const threatId = (threat: Threat) => threat.id;
 export default function VulnerabilitiesPage() {
@@ -497,6 +498,7 @@ export default function VulnerabilitiesPage() {
             <option value="removed">
               {t("securityVulnerabilitiesPage.removed")}
             </option>
+            <option value="restored">{threatStatusLabel("restored", t)}</option>
           </FilterSelect>
           <FilterSelect
             label={t("securityVulnerabilitiesPage.categoryFilterLabel")}

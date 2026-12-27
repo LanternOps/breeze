@@ -719,7 +719,7 @@ describe('ScriptPickerModal saved Run As (#13076)', () => {
     expect(onSelect).toHaveBeenCalledTimes(1);
     expect(onSelect.mock.calls[0][0]).toMatchObject({ id: 'u0', runAs: 'user' });
     expect(onSelect.mock.calls[0][1]).toBe('user');
-    // No session was chosen (the list-step dropdown never showed), so none is sent.
+    // No session was chosen, so none is sent.
     expect(onSelect.mock.calls[0][3]).toBeUndefined();
   });
 
@@ -850,6 +850,105 @@ describe('ScriptPickerModal saved Run As (#13076)', () => {
     expect(screen.queryByTestId('script-picker-secrets-require-system')).toBeNull();
   });
 
+  describe('the session for scripts that run as saved', () => {
+    const chooseListSession = async (value: string) => {
+      await waitFor(() => expect(screen.getByText(/bob/)).toBeDefined());
+      fireEvent.change(screen.getByTestId('script-session-target'), { target: { value } });
+    };
+
+    it('is chosen without permission to edit scripts, and says which scripts take it', async () => {
+      const { onSelect } = renderDevicePicker();
+      await chooseListSession('5');
+      expect((screen.getByTestId('script-run-as') as HTMLSelectElement).value).toBe('');
+      expect(screen.getByRole<HTMLOptionElement>('option', { name: 'Logged-in user' }).disabled).toBe(true);
+      expect(screen.getByLabelText('Target session')).toHaveAccessibleDescription(/scripts saved to run as the logged-in user/);
+
+      await pick('User Quick');
+      expect(onSelect.mock.calls[0].slice(1)).toEqual(['user', undefined, 5]);
+    });
+
+    it('stands in a row of its own, so that its hints leave the search field its width', async () => {
+      renderDevicePicker();
+      await chooseListSession('5');
+      const row = screen.getByRole('searchbox').parentElement!.parentElement!;
+      expect(row).not.toContainElement(screen.getByTestId('script-run-as'));
+      expect(row).not.toContainElement(screen.getByTestId('script-session-target'));
+    });
+
+    it.each(['System Quick', 'Elevated Quick', 'Unset Quick'])('is not sent with %s', async (name) => {
+      const { onSelect } = renderDevicePicker();
+      await chooseListSession('5');
+      await pick(name);
+      expect(onSelect.mock.calls[0].slice(1)).toEqual(['system', undefined, undefined]);
+    });
+
+    it('is carried into the parameter step of such a script, where another one can be chosen for it alone', async () => {
+      const { onSelect } = renderDevicePicker();
+      await chooseListSession('5');
+      await pick('User Params');
+      const session = () => screen.getByTestId('script-session-target') as HTMLSelectElement;
+      expect(session().value).toBe('5');
+      fireEvent.change(session(), { target: { value: '1' } });
+      fireEvent.click(screen.getByLabelText('Back to script list'));
+      expect(session().value).toBe('5');
+      await pick('User Params');
+      fireEvent.click(screen.getByText('Run Script'));
+      expect(onSelect.mock.calls[0].slice(1)).toEqual(['user', { message: 'hi' }, 1]);
+    });
+
+    it('chosen in the list again replaces the one of the parameter step', async () => {
+      renderDevicePicker();
+      await chooseListSession('5');
+      await pick('User Params');
+      fireEvent.click(screen.getByLabelText('Back to script list'));
+      await chooseListSession('1');
+      await pick('User Params');
+      expect((screen.getByTestId('script-session-target') as HTMLSelectElement).value).toBe('1');
+    });
+
+    it('is not sent when the list of sessions could not be read again', async () => {
+      const { onSelect } = renderDevicePicker();
+      await chooseListSession('5');
+      await pick('System Params');
+      fetchWithAuthMock.mockRejectedValue(new Error('offline'));
+      fireEvent.click(screen.getByLabelText('Back to script list'));
+      await waitFor(() => expect(screen.queryByTestId('script-session-target')).toBeNull());
+      await pick('User Quick');
+      expect(onSelect.mock.calls[0].slice(1)).toEqual(['user', undefined, undefined]);
+    });
+
+    it('is offered again when the picker is opened again', async () => {
+      const picker = (isOpen: boolean) => (
+        <ScriptPickerModal isOpen={isOpen} onClose={vi.fn()} onSelect={vi.fn()} deviceId="dev-1" helperLifecycleMode="on-demand" />
+      );
+      const { rerender } = render(picker(true));
+      await chooseListSession('5');
+      rerender(picker(false));
+      rerender(picker(true));
+      await waitFor(() => expect(screen.getByText(/bob/)).toBeDefined());
+      expect((screen.getByTestId('script-session-target') as HTMLSelectElement).value).toBe('');
+    });
+
+    it('is not asked for when no listed script runs as the user, or the device has no session to name', async () => {
+      const answer = (scripts: unknown, sessions: unknown[]) => fetchWithAuthMock.mockImplementation(async (url: string) =>
+        makeJsonResponse(url.startsWith('/devices/') ? { data: { sessions } } : scripts));
+      const liveCalls = () => fetchWithAuthMock.mock.calls.filter(([url]) => String(url).endsWith('/sessions/live'));
+
+      answer(RUN_AS_SCRIPTS.filter((script) => script.runAs !== 'user'), SESSIONS_RESPONSE.data.sessions);
+      const first = render(<ScriptPickerModal isOpen onClose={vi.fn()} onSelect={vi.fn()} deviceId="dev-1" helperLifecycleMode="on-demand" />);
+      await waitFor(() => expect(screen.getByText('System Quick')).toBeDefined());
+      expect(screen.queryByTestId('script-session-target')).toBeNull();
+      expect(liveCalls()).toHaveLength(0);
+      first.unmount();
+
+      answer(RUN_AS_SCRIPTS, []);
+      renderDevicePicker();
+      await waitFor(() => expect(liveCalls()).toHaveLength(1));
+      await waitFor(() => expect(screen.getByText('User Quick')).toBeDefined());
+      expect(screen.queryByTestId('script-session-target')).toBeNull();
+    });
+  });
+
   it('does not carry a session chosen for one script into a different script', async () => {
     const { onSelect } = renderDevicePicker();
     await pick('User Params');
@@ -857,7 +956,7 @@ describe('ScriptPickerModal saved Run As (#13076)', () => {
     fireEvent.change(screen.getByTestId('script-session-target'), { target: { value: '5' } });
     fireEvent.click(screen.getByLabelText('Back to script list'));
 
-    // Quick-run path: the list-step session control was never on screen.
+    // Quick-run path: none was chosen in the list.
     await pick('User Quick');
     expect(onSelect.mock.calls[0][1]).toBe('user');
     expect(onSelect.mock.calls[0][3]).toBeUndefined();

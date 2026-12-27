@@ -224,6 +224,7 @@
     "required": "Erforderlich"
   },
   "runContext": {
+    "needsScriptWrite": "Um ein Skript unter einer anderen Identität als der gespeicherten auszuführen, benötigen Sie die Berechtigung, Skripte zu bearbeiten.",
     "label": "Ausführen als",
     "scriptDefault": "Skript-Standard",
     "scriptDefaultNamed": "Skript-Standard ({{context}})",
@@ -234,6 +235,7 @@
     "userInSession": "Angemeldeter Benutzer (Sitzung {{session}})",
     "sessionLabel": "Zielsitzung",
     "sessionAny": "Beliebige aktive Sitzung",
+    "sessionForUserScripts": "Die Sitzung gilt für Skripte, für die „Angemeldeter Benutzer“ gespeichert ist.",
     "effectiveLabel": "Ausführungskontext"
   },
   "shared": {
@@ -566,6 +568,7 @@
         "refusedGroup": "Dieser Filter erreicht bei der Ausführung keine Geräte: Er verwendet eine Gerätegruppe, die nicht Ziel einer Ausführung sein kann.",
         "runReaches": "Eine jetzt gestartete Ausführung erreicht:"
       },
+      "refusedFilter": "Dieser Filter kann nicht als Ziel verwendet werden: Er stützt sich auf Angaben, die ein Gerät über sich selbst meldet ({{fields}}). Ein Gerät könnte so selbst bestimmen, ob es ein Ziel ist. Verwenden Sie andere Felder, zum Beispiel Standort oder Betriebssystem, oder wählen Sie stattdessen eine Gerätegruppe.",
       "groupsLoading": "Gerätegruppen werden geladen…",
       "groupsFailed": "Die Gerätegruppen konnten nicht geladen werden",
       "ownerChange": {

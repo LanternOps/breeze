@@ -472,6 +472,93 @@ describe('approve on a denied title', () => {
   });
 });
 
+describe('deny on a Default Blocklist that uninstalls automatically', () => {
+  const EXECUTE = [...READ_WRITE, { resource: 'devices', action: 'execute' }];
+
+  /**
+   * A person with these grants, two installed titles, and an enforced list with
+   * the list-wide option on, assigned to the whole organization unless
+   * `siteOnly`. Deny assigns it to the organization where it is not.
+   */
+  async function seedArmed(
+    rolePermissions: typeof READ_WRITE,
+    over: Partial<typeof softwarePolicies.$inferInsert> = {},
+    siteOnly = false,
+  ) {
+    const env = await setupTestEnvironment({ scope: 'organization', rolePermissions, sessionWithSecondFactor: true });
+    const orgId = env.organization.id as string;
+    const deviceId = (await createDevice({ orgId, siteId: env.site.id })).id;
+    await installTitles(orgId, deviceId, [{ name: 'Zoom' }, { name: 'Slack' }]);
+    const policyId = await seedSiteDefaultList({ orgId, siteId: env.site.id, mode: 'blocklist', rules: [{ name: 'Zoom' }] });
+    await getTestDb().update(softwarePolicies)
+      .set({ enforceMode: true, remediationOptions: { autoUninstall: true }, ...over })
+      .where(eq(softwarePolicies.id, policyId));
+    if (!siteOnly) {
+      const [link] = await getTestDb().select({ configPolicyId: configPolicyFeatureLinks.configPolicyId })
+        .from(configPolicyFeatureLinks).where(eq(configPolicyFeatureLinks.featurePolicyId, policyId));
+      await getTestDb().insert(configPolicyAssignments)
+        .values({ configPolicyId: link!.configPolicyId, level: 'organization', targetId: orgId, priority: 0 });
+    }
+    const organizationAssignments = () => getTestDb().select().from(configPolicyAssignments)
+      .where(and(eq(configPolicyAssignments.level, 'organization'), eq(configPolicyAssignments.targetId, orgId)));
+    const stored = async () => {
+      const [row] = await getTestDb().select().from(softwarePolicies).where(eq(softwarePolicies.id, policyId));
+      return { rules: (row!.rules as { software: StoredRule[] }).software, generation: row!.approvalGeneration };
+    };
+    return { env, orgId, policyId, stored, organizationAssignments };
+  }
+  const deny = (token: string, name: string) => ({
+    row: () => post(token, '/deny', { softwareName: name }),
+    bulk: () => post(token, '/bulk', { action: 'deny', titles: [{ name }] }),
+  });
+
+  it.each(['row', 'bulk'] as const)('%s: without devices.execute it is refused and nothing is written', async (kind) => {
+    const f = await seedArmed(READ_WRITE);
+    const before = await f.stored();
+    const res = await deny(f.env.token, 'Slack')[kind]();
+    expect(res.status, await res.clone().text()).toBe(403);
+    expect((await res.json()).code).toBe('ARM_REMOVE_EXECUTE_DENIED');
+    expect(await f.stored()).toEqual(before);
+    expect(await auditRows(f.orgId)).toEqual([]);
+  });
+
+  it.each(['row', 'bulk'] as const)('%s: with devices.execute the title is added', async (kind) => {
+    const f = await seedArmed(EXECUTE);
+    const res = await deny(f.env.token, 'Slack')[kind]();
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect((await f.stored()).rules).toEqual([{ name: 'Zoom' }, { name: 'Slack' }]);
+  });
+
+  it.each(['row', 'bulk'] as const)('%s: a deny that would assign the list to the whole organization needs it too', async (kind) => {
+    const f = await seedArmed(READ_WRITE, {}, true);
+    const before = await f.stored();
+    // Already on the list, so only the assignment asks for it.
+    const res = await deny(f.env.token, 'Zoom')[kind]();
+    expect(res.status, await res.clone().text()).toBe(403);
+    expect((await res.json()).code).toBe('ARM_REMOVE_EXECUTE_DENIED');
+    expect(await f.stored()).toEqual(before);
+    expect(await f.organizationAssignments()).toEqual([]);
+
+    const allowed = await seedArmed(EXECUTE, {}, true);
+    expect((await deny(allowed.env.token, 'Zoom')[kind]()).status).toBe(200);
+    expect(await allowed.organizationAssignments()).toHaveLength(1);
+  });
+
+  it('without devices.execute: a title already on the list, a list with the option off, Approve and Clear are not refused', async () => {
+    const f = await seedArmed(READ_WRITE);
+    expect((await deny(f.env.token, 'Zoom').row()).status).toBe(200);
+    for (const path of ['/approve', '/clear']) {
+      await getTestDb().update(softwarePolicies).set({ rules: { software: [{ name: 'Zoom' }, { name: 'Other' }] } }).where(eq(softwarePolicies.id, f.policyId));
+      const res = await post(f.env.token, path, { softwareName: 'Zoom' });
+      expect(res.status, await res.clone().text()).toBe(200);
+      expect((await f.stored()).rules).toEqual([{ name: 'Other' }]);
+    }
+    const off = await seedArmed(READ_WRITE, { remediationOptions: { autoUninstall: false } });
+    expect((await deny(off.env.token, 'Slack').row()).status).toBe(200);
+    expect((await off.stored()).rules).toEqual([{ name: 'Zoom' }, { name: 'Slack' }]);
+  });
+});
+
 // ============================================
 // 2. all matching resolution
 // ============================================

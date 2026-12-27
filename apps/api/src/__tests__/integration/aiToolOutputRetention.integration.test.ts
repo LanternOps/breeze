@@ -279,7 +279,7 @@ describe('aiToolOutputRetention (real Postgres, breeze_app pool)', () => {
     const sessionId = await insertSession(orgId, null);
     const oldCapture = await insertCapture(orgId, sessionId, daysAgo(40));
     const { withSystemDbAccessContext } = await import('../../db');
-    const auth = { orgCondition: () => undefined } as never;
+    const auth = { scope: 'system', orgCondition: () => undefined } as never;
     expect(await withSystemDbAccessContext(() => findArtifactForAuth(oldCapture, auth))).not.toBeNull();
 
     await scrubOrgToolOutputs(orgId, 30, OPTS);

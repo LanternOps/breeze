@@ -566,6 +566,12 @@ export const SENTRY_EVENT_CODES = [
   /** The reaper gave up destroying a sandbox after its attempt ceiling; the
    *  provider deadline still stops it. */
   'workspace_destroy_abandoned',
+
+  // --- stored schedules ----------------------------------------------------
+  /** A stored schedule cannot be evaluated (unknown time zone, a cron that
+   *  matches no minute, a value of another type). Once per row and day; the
+   *  row is in the `schedule_*` tags. */
+  'schedule_not_evaluable',
 ] as const;
 
 /**

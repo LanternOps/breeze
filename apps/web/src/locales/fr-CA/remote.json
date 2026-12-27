@@ -489,6 +489,7 @@
     "notExact": "Lecture inexacte",
     "notExactReason": "Cette valeur n'a pas pu être lue exactement et ne peut donc pas être modifiée ici. L'enregistrer la changerait.",
     "lineBreaksReason": "Cette valeur contient des sauts de ligne ou des lignes vides que cette fenêtre ne peut pas conserver; elle n’est donc pas modifiable ici. L’enregistrer la changerait.",
+    "readOnlyReason": "Vous pouvez consulter le Registre, mais pas le modifier : les modifications s'exécutent avec les droits de l'agent Breeze et exigent donc la permission d'exécuter des scripts (scripts.execute). Demandez-la à un administrateur.",
     "keysTruncated_one": "L'appareil n'a listé que {{count}} clé. Il y en a d'autres.",
     "keysTruncated_other": "L'appareil n'a listé que les {{count}} premières clés. Il y en a d'autres.",
     "valuesTruncated_one": "L'appareil n'a listé que {{count}} valeur. Cette clé en contient d'autres.",

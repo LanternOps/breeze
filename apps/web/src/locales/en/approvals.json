@@ -113,6 +113,7 @@
     "passwordThrottled": "Too many password attempts. Wait a few minutes and try again.",
     "passwordUnavailable": "Your password can't be checked right now. Try again in a moment.",
     "batchMfaRequired": "Approving these requests together needs a session signed in with multi-factor authentication. Approve each request on its own with a code from your authenticator app, or sign out and sign in again with your second factor.",
+    "partnerApproverRequired": "This action is the partner's own, so someone at the partner needs to approve it, not the organization it concerns.",
     "approverScopeRequired": "This approval affects every organization under the partner, so it needs a partner-level approver with access to all organizations.",
     "verificationFailed": "Verification was canceled or failed. Try again.",
     "alreadyDecided": "This request was already decided, or it has expired.",

@@ -158,7 +158,7 @@ export async function revertConversion(auth: AuthContext, conversionId: string):
       // Turning the Job on: the rule the automation routes and the AI enable
       // apply, on the actions read under the Job's lock.
       const authority = () => codeAuthorityFor(auth, perms);
-      const change = { actions: job.actions, turnsOffOnly: false };
+      const change = { actions: job.actions, turnsOffOnly: false, storedActions: job.actions };
       try {
         await assertAutomationSoftwareDeployAuthority(authority, change);
         await assertAutomationScriptAuthority(db, authority, change);

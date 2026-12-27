@@ -46,6 +46,11 @@ const policyFormSchema = z.object({
   autoInstall: z.boolean().optional(),
   gracePeriod: z.coerce.number().int().min(0).max(2160).optional(),
 });
+// Executable rules stay when the form is saved, so a policy that has them
+// needs no software rule.
+const executableRulesPolicyFormSchema = policyFormSchema.extend({
+  software: z.array(softwareRuleSchema),
+});
 export type PolicyFormValues = z.infer<typeof policyFormSchema>;
 export type CatalogOption = { id: string; name: string; vendor?: string };
 type DryRunState =
@@ -65,6 +70,11 @@ type PolicyFormProps = {
    *  Feeds the install dry-run preview; a brand-new policy has no id to
    *  query yet. */
   policyId?: string;
+  /** How many executable rules the stored policy has. The form shows the number
+   *  only; it does not edit the rules or send them. */
+  executableRuleCount?: number;
+  /** Why the API refused automatic uninstall in the last save, shown at the option. */
+  autoUninstallError?: string | null;
   /** Software catalog items available to link a rule to. Fetched once by the
    *  parent (ComplianceDashboard); an empty array degrades the picker to "no
    *  catalog items" rather than blocking the form (#5509). */
@@ -74,7 +84,8 @@ type PolicyFormProps = {
    *  alike, or the authoring warning blames the operator for a broken feed. */
   catalogUnavailable?: boolean;
   /** True when the person holds devices.execute, which turning on "Uninstall
-   *  when found" needs. UX only: the server re-checks. */
+   *  when found" for a rule, or "Auto-uninstall" for a blocklist, needs. UX
+   *  only: the server re-checks. */
   canArmRemoval?: boolean;
 };
 export default function PolicyForm({
@@ -85,6 +96,8 @@ export default function PolicyForm({
   loading,
   showOwnerScope = false,
   policyId,
+  executableRuleCount = 0,
+  autoUninstallError = null,
   catalogItems = [],
   catalogUnavailable = false,
   canArmRemoval = false,
@@ -99,7 +112,9 @@ export default function PolicyForm({
     setValue,
     formState: { errors, isSubmitting },
   } = useForm<PolicyFormValues>({
-    resolver: zodResolver(policyFormSchema) as never,
+    resolver: zodResolver(
+      executableRuleCount > 0 ? executableRulesPolicyFormSchema : policyFormSchema,
+    ) as never,
     defaultValues: {
       name: "",
       description: "",
@@ -130,6 +145,15 @@ export default function PolicyForm({
   const watchMode = watch("mode");
   const watchEnforceMode = watch("enforceMode");
   const watchAutoInstall = watch("autoInstall");
+  const watchAutoUninstall = watch("autoUninstall");
+  // The API asks for devices.execute where the policy uninstalls by itself: a
+  // blocklist, and an allowlist that does not allow unknown software.
+  const watchAllowUnknown = watch("allowUnknown");
+  const autoUninstallNeedsPermission =
+    !canArmRemoval &&
+    (watchMode === "blocklist" ||
+      (watchMode === "allowlist" && !watchAllowUnknown));
+  const showAutoUninstallError = !!autoUninstallError && !!watchAutoUninstall;
   const watchSoftware = watch("software");
   // Deliberately NOT memoised: react-hook-form mutates the watched array in
   // place, so its identity is stable across edits and a useMemo keyed on it
@@ -333,9 +357,9 @@ export default function PolicyForm({
           </button>
         </div>
 
-        {errors.software?.root && (
+        {(errors.software?.root ?? errors.software)?.message && (
           <p className="text-xs text-destructive">
-            {errors.software.root.message}
+            {(errors.software?.root ?? errors.software)?.message}
           </p>
         )}
 
@@ -450,7 +474,7 @@ export default function PolicyForm({
                 <button
                   type="button"
                   onClick={() => remove(index)}
-                  disabled={fields.length <= 1}
+                  disabled={fields.length <= 1 && executableRuleCount === 0}
                   className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md hover:bg-muted text-destructive disabled:opacity-30"
                   title={i18n.t("policies:software.policyForm.removeRule")}
                 >
@@ -484,6 +508,22 @@ export default function PolicyForm({
             data-testid="policy-permitted-cleared-note"
           >
             {i18n.t("policies:software.policyForm.permittedOnlyCleared")}
+          </p>
+        )}
+
+        {executableRuleCount > 0 && (
+          <p
+            className="text-xs text-muted-foreground"
+            data-testid="policy-executable-rules-note"
+          >
+            {watchMode === defaultValues?.mode
+              ? i18n.t("policies:software.policyForm.executableRulesKept", {
+                  count: executableRuleCount,
+                })
+              : i18n.t(
+                  "policies:software.policyForm.executableRulesKeptNewMode",
+                  { count: executableRuleCount },
+                )}
           </p>
         )}
 
@@ -535,16 +575,49 @@ export default function PolicyForm({
           </label>
 
           {watchEnforceMode && (
-            <label className="flex items-center gap-2">
-              <input
-                type="checkbox"
-                className="h-4 w-4 rounded border-border"
-                {...register("autoUninstall")}
-              />
-              <span className="text-sm">
-                {i18n.t("policies:software.policyForm.autoUninstall")}
-              </span>
-            </label>
+            <div>
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  className="h-4 w-4 rounded border-border"
+                  data-testid="policy-auto-uninstall"
+                  disabled={autoUninstallNeedsPermission && !watchAutoUninstall}
+                  aria-invalid={showAutoUninstallError || undefined}
+                  aria-describedby={
+                    [
+                      autoUninstallNeedsPermission && "policy-auto-uninstall-reason",
+                      showAutoUninstallError && "policy-auto-uninstall-error",
+                    ]
+                      .filter(Boolean)
+                      .join(" ") || undefined
+                  }
+                  {...register("autoUninstall")}
+                />
+                <span className="text-sm">
+                  {i18n.t("policies:software.policyForm.autoUninstall")}
+                </span>
+              </label>
+              {showAutoUninstallError && (
+                <p
+                  id="policy-auto-uninstall-error"
+                  data-testid="policy-auto-uninstall-error"
+                  className="text-xs text-destructive"
+                >
+                  {autoUninstallError}
+                </p>
+              )}
+              {/* Shown while the option is on too: a change that makes such a
+                  policy uninstall more also needs execute. */}
+              {autoUninstallNeedsPermission && (
+                <p
+                  id="policy-auto-uninstall-reason"
+                  data-testid="policy-auto-uninstall-reason"
+                  className="text-xs text-muted-foreground"
+                >
+                  {i18n.t("errors:ARM_REMOVE_EXECUTE_DENIED")}
+                </p>
+              )}
+            </div>
           )}
 
           {watchEnforceMode && watchMode === "allowlist" && (
