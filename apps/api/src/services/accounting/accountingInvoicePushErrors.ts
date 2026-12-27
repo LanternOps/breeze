@@ -72,11 +72,16 @@ export type AccountingInvoicePushErrorCode =
   | 'remote_locked'
   // Xero W04: the grant does not cover this call; reconnecting is the fix. Terminal.
   | 'provider_permission'
-  // #15344: an automatic push, long after a first try whose outcome is unknown,
-  // found its number on another invoice. Creating it under a second number could
-  // make a second invoice, so a person looks first. Terminal; a push by hand
-  // keeps the ordinary fallback to another number.
+  // #15344: an earlier try was never confirmed, and another invoice has this
+  // number. A second number could make a second invoice, so a person looks
+  // first. Terminal; the next push by hand goes on.
   | 'number_in_use'
+  // #15344: an earlier try was never confirmed, the books do not show the
+  // invoice, and the provider no longer recognises a repeat. Terminal, same remedy.
+  | 'outcome_unknown'
+  // #15344: a void found nothing, but a create may still become visible. Not
+  // terminal: the void stays owed and the sweep looks again.
+  | 'create_unconfirmed'
   | 'rate_limited'
   | 'provider_error' | 'record_failed' // 502s; record_failed = remote ok, local persist failed (never retry)
   // 'quickbooks_error': pre-W01 alias; never produced any more, kept for compile compatibility

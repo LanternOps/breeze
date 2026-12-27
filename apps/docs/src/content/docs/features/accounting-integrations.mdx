@@ -100,9 +100,19 @@ solve, such as an organization with no QuickBooks customer, shows **Error**
 right away; solve it, then push the invoice.
 
 If an earlier try may have reached QuickBooks, Breeze first looks for the
-invoice there by its number and customer. An invoice that is already there is
-linked, not created a second time, and changes you made to it in QuickBooks
-stay as they are.
+invoice there. When the number, the customer, the total and the currency all
+match, Breeze links that invoice and leaves it as it is. When only some of them
+match, when another invoice has the number, or when Breeze has not found the
+invoice after 20 hours, it stops and the invoice shows **Error** with what to
+compare. Look in QuickBooks, then push the invoice again from its page: that
+push is your answer, and Breeze goes on.
+
+A void of an invoice whose push was never confirmed can take a little more than
+an hour, because a new invoice is not always visible in QuickBooks at once.
+
+If you disconnect QuickBooks, or connect another company, while Breeze still has
+to void an invoice there, that invoice stays open in QuickBooks. The audit log
+lists it under `accounting.connection.owed_deletes_discarded`.
 
 **Hidden lines.** A line with **Cust** unticked (hidden from the customer) is
 still sent to QuickBooks so the accounting copy shows every line, but it is

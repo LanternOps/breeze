@@ -403,7 +403,9 @@ describe('invoice push and void (Xero W04)', () => {
 
   it('findRemoteInvoice looks the invoice up by its Breeze reference', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(json({ Invoices: [{ InvoiceID: 'xi-1', Type: 'ACCREC', Reference: 'breeze:inv-1', Status: 'AUTHORISED' }] }));
-    await expect(xeroProvider.findRemoteInvoice(conn(settings), 'inv-1', { docNumber: 'INV-1', customerId: 'xc-1', total: '1.00' })).resolves.toEqual({ id: 'xi-1' });
+    await expect(xeroProvider.findRemoteInvoice(conn(settings), 'inv-1', {
+      docNumber: 'INV-1', customerId: 'xc-1', currencyCode: 'USD', total: '1.00', txnDate: null, linkedElsewhere: async () => new Set<string>(),
+    })).resolves.toEqual({ id: 'xi-1' });
     expect(fetchMock.mock.calls[0]![0]).toBe('https://api.xero.com/api.xro/2.0/Invoices?where=Reference%3D%3D%22breeze%3Ainv-1%22&unitdp=4');
   });
 

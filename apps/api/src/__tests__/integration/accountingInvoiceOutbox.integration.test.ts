@@ -15,7 +15,7 @@ import { accountingConnections, accountingEntityMappings, invoiceLines, invoices
 import { createOrganization, createPartner } from './db-utils';
 import { FakeBooks } from './accountingFakeBooks';
 import { replayMigration } from './replayMigration';
-import { upsertConnection } from '../../services/accounting/accountingConnectionService';
+import { deleteConnection, resetConnectionForRealmChange, upsertConnection } from '../../services/accounting/accountingConnectionService';
 import { pushInvoiceToAccounting } from '../../services/accounting/accountingInvoicePush';
 import { getAccountingSyncQueue, processAccountingSyncJob, sweepOwedInvoiceWork, type AccountingSyncJobData } from '../../jobs/accountingSyncWorker';
 import { issueInvoice, voidInvoice } from '../../services/invoiceService';
@@ -91,11 +91,22 @@ async function runJob(op: 'push' | 'void', id: string, tries = 1): Promise<void>
 }
 const loseJob = async (op: 'push' | 'void', id: string) => { await (await getAccountingSyncQueue().getJob(jobId(op, id)))?.remove(); };
 const queued = async (op: 'push' | 'void', id: string) => !!(await getAccountingSyncQueue().getJob(jobId(op, id)));
-/** Move the row back in time, as if the last try and the debt itself were older. */
-const age = (id: string, ms: number) => system(() => db.execute(sql`
-  UPDATE accounting_entity_mappings SET updated_at = updated_at - ${ms} * interval '1 millisecond',
-    pending_since = pending_since - ${ms} * interval '1 millisecond', claimed_at = claimed_at - ${ms} * interval '1 millisecond'
-  WHERE breeze_entity_type = 'invoice' AND breeze_entity_id = ${id}::uuid`));
+/** `ms` later: every time on the row moves back, and the clock of the books moves on. */
+async function age(id: string, ms: number) {
+  books.pass(ms);
+  const back = (column: string) => sql`${sql.identifier(column)} = ${sql.identifier(column)} - ${ms} * interval '1 millisecond'`;
+  await system(() => db.execute(sql`UPDATE accounting_entity_mappings SET
+    ${sql.join(['created_at', 'updated_at', 'pending_since', 'claimed_at', 'create_unclear_since', 'create_checked_at'].map(back), sql`, `)}
+    WHERE breeze_entity_type = 'invoice' AND breeze_entity_id = ${id}::uuid`));
+}
+/** The next sweep, and the job that it queues. */
+async function nextPass(op: 'push' | 'void', id: string) {
+  await sweepOwedInvoiceWork(new Date());
+  await runJob(op, id);
+}
+/** What POST /accounting/:provider/invoices/:id/push does. */
+const pushByHand = (fx: Fixture, id: string) =>
+  pushInvoiceToAccounting(id, fx.partnerId, (fn) => withSystemDbAccessContext(fn), undefined, { person: true });
 
 /** The create lands in the books, then the server stops: no answer, no error on the row, the claim stays. */
 async function stopAfterCreate(id: string) {
@@ -111,7 +122,7 @@ describe.each<Provider>(['quickbooks', 'xero'])('an owed push (%s)', (provider) 
   it('is written with the issue and cleared by the push', async () => {
     const fx = await fixture(provider);
     const id = await issue(fx);
-    expect(await mapping(id)).toMatchObject({ pendingOp: 'push', syncStatus: 'pending', remoteEntityId: null, syncAttempts: 0 });
+    expect(await mapping(id)).toMatchObject({ pendingOp: 'push', syncStatus: 'pending', remoteEntityId: null, createUnclearSince: null });
     await runJob('push', id);
     expect(await mapping(id)).toMatchObject({ pendingOp: null, claimedAt: null, syncStatus: 'synced', remoteEntityId: books.invoices[0]!.id });
     await sweepOwedInvoiceWork(later(DAY));
@@ -147,28 +158,92 @@ describe.each<Provider>(['quickbooks', 'xero'])('an owed push (%s)', (provider) 
     expect(books.live()).toHaveLength(1);
   });
 
-  it('finds the invoice by its number when an earlier create landed without an answer, and leaves its content alone', async () => {
+  it('links the invoice that an earlier create left in the books, and leaves its content alone', async () => {
     const fx = await fixture(provider);
     const id = await issue(fx);
     const number = await numberOf(id);
     await stopAfterCreate(id);
+    books.invoices[0]!.reference = 'PO 4711'; books.invoices[0]!.version++; // somebody worked on it, the money is the same
     // More than a day later the provider no longer recognises the repeated create.
-    books.forgetReplays();
-    books.invoices[0]!.total = 250; books.invoices[0]!.version++; // the bookkeeper corrected it
-    books.invoices[0]!.reference = 'PO 4711';
     await age(id, 26 * HOUR);
     books.creates = 0;
 
-    await sweepOwedInvoiceWork(new Date());
-    await runJob('push', id);
+    await nextPass('push', id);
     await runJob0(fx, id);
     expect(books.live()).toHaveLength(1);
     expect(books.creates).toBe(0);
     expect(books.updates).toBe(0);
-    expect(books.invoices[0]).toMatchObject({ number, total: 250 });
-    expect(await mapping(id)).toMatchObject({
-      pendingOp: null, remoteEntityId: books.invoices[0]!.id, linkStatus: 'confirmed', syncStatus: 'synced_with_tax_variance',
-    });
+    expect(books.invoices[0]).toMatchObject({ number, reference: 'PO 4711' });
+    expect(await mapping(id)).toMatchObject({ pendingOp: null, remoteEntityId: books.invoices[0]!.id, linkStatus: 'confirmed', syncStatus: 'synced' });
+  });
+
+  it.each([
+    ['another amount', { total: 250 }], ['another currency', { currency: 'CAD' }],
+  ] as const)('does not link an invoice with its number but %s: a person compares them', async (_name, edit) => {
+    const fx = await fixture(provider);
+    const id = await issue(fx);
+    await stopAfterCreate(id);
+    Object.assign(books.invoices[0]!, edit, { reference: 'PO 4711' });
+    await age(id, 26 * HOUR);
+    await nextPass('push', id);
+    expect(await mapping(id)).toMatchObject({ pendingOp: null, syncStatus: 'error', remoteEntityId: null });
+    expect((await mapping(id))!.lastError).toContain(await numberOf(id));
+    expect(books).toMatchObject({ creates: 1, updates: 0 });
+    // The person put it right in the books, and pushes again.
+    Object.assign(books.invoices[0]!, { total: 100, currency: 'USD' });
+    await pushByHand(fx, id);
+    expect(await mapping(id)).toMatchObject({ syncStatus: 'synced', remoteEntityId: books.invoices[0]!.id });
+    expect(books).toMatchObject({ creates: 1, updates: 0 });
+  });
+
+  it('a create that no search shows yet does not become a second invoice', async () => {
+    const fx = await fixture(provider);
+    const id = await issue(fx);
+    books.lateToShow = true;
+    await stopAfterCreate(id);
+    await age(id, 20 * 60_000); // Xero has forgotten the key by now
+    await nextPass('push', id);
+    expect(books.creates).toBe(1);
+    if (provider === 'xero') {
+      expect(await mapping(id)).toMatchObject({ pendingOp: null, syncStatus: 'error' });
+      books.show();
+      await pushByHand(fx, id);
+    }
+    expect(await mapping(id)).toMatchObject({ syncStatus: 'synced', remoteEntityId: books.invoices[0]!.id });
+    expect(books.creates).toBe(1);
+  });
+
+  it('after 20 hours with an unclear first try and nothing in the books, a person decides', async () => {
+    const fx = await fixture(provider);
+    const id = await issue(fx);
+    books.mode = 'unclear';
+    await runJob('push', id, 5);
+    books.mode = 'ok';
+    expect(await mapping(id)).toMatchObject({ createUnclearSince: expect.any(Date) });
+    await age(id, 21 * HOUR);
+    await nextPass('push', id);
+    expect(books.creates).toBe(0);
+    expect(await mapping(id)).toMatchObject({ pendingOp: null, syncStatus: 'error', remoteEntityId: null });
+    expect((await mapping(id))!.lastError).toContain('could not find this invoice');
+    await pushByHand(fx, id);
+    expect(books.creates).toBe(1);
+    expect(await mapping(id)).toMatchObject({ syncStatus: 'synced', createUnclearSince: null });
+  });
+
+  it.each(['throttled', 'unauthorized', 'refused'] as const)('a try that sent nothing does not count (%s)', async (mode) => {
+    const fx = await fixture(provider);
+    const id = await issue(fx);
+    books.mode = mode;
+    await runJob('push', id);
+    books.mode = 'ok';
+    expect(await mapping(id)).toMatchObject({ createUnclearSince: null, remoteEntityId: null });
+    expect(books.invoices).toHaveLength(0);
+    // Two days later it is still an ordinary first push, also when somebody else has the number.
+    books.enter({ number: await numberOf(id), customer: 'somebody-else', total: 7 });
+    await age(id, 2 * DAY);
+    await nextPass('push', id);
+    expect(await mapping(id)).toMatchObject({ pendingOp: null, syncStatus: 'synced' });
+    expect(books.creates).toBe(1);
   });
 
   it('two runs of the job at once make one invoice, and neither leaves an error behind', async () => {
@@ -203,35 +278,87 @@ describe('an invoice number that the books use for something else', () => {
     expect(await mapping(id)).toMatchObject({ syncStatus: 'synced', pendingOp: null });
     expect((await mapping(id))!.remoteDocNumber).toBeTruthy();
   });
-  it.each<Provider>(['quickbooks', 'xero'])('a late automatic push whose first try is unclear asks a person instead of creating (%s)', async (provider) => {
+  it.each<Provider>(['quickbooks', 'xero'])('an automatic push whose first try is unclear asks a person instead of creating (%s)', async (provider) => {
     const fx = await fixture(provider);
     const id = await issue(fx);
     books.enter({ number: await numberOf(id), customer: 'somebody-else', total: 7 });
-    books.mode = 'down';
-    await runJob('push', id, 5);
-    books.mode = 'ok'; books.forgetReplays();
-    await age(id, 21 * HOUR);
-    await sweepOwedInvoiceWork(new Date());
-    await runJob('push', id);
+    books.mode = 'unclear';
+    await runJob('push', id, 5); // the second try finds the number
+    books.mode = 'ok';
     expect(books.creates).toBe(0);
     expect(await mapping(id)).toMatchObject({ pendingOp: null, syncStatus: 'error', remoteEntityId: null });
     expect((await mapping(id))!.lastError).toContain(await numberOf(id));
     // The person looked, and pushes it by hand.
-    await pushInvoiceToAccounting(id, fx.partnerId, (fn) => withSystemDbAccessContext(fn));
+    await pushByHand(fx, id);
     expect(books.creates).toBe(1);
     expect(await mapping(id)).toMatchObject({ syncStatus: 'synced' });
+  });
+  it.each<Provider>(['quickbooks', 'xero'])('two refusals in one push, of our number and of the invoice without it, count as nothing sent (%s)', async (provider) => {
+    const fx = await fixture(provider);
+    const id = await issue(fx);
+    books.enter({ number: await numberOf(id), customer: 'somebody-else', total: 7 });
+    books.refuseWithoutNumber = true;
+    await runJob('push', id);
+    expect(books.creates).toBe(0);
+    expect(await mapping(id)).toMatchObject({ syncStatus: 'error', createUnclearSince: null });
+  });
+  it('Xero: the number on the invoice of another Breeze invoice is not ours, whatever else matches', async () => {
+    const fx = await fixture('xero');
+    const id = await issue(fx);
+    books.mode = 'unclear';
+    await runJob('push', id, 5);
+    books.mode = 'ok';
+    const other = books.enter({ number: await numberOf(id), total: 100, reference: 'breeze:11111111-1111-4111-8111-111111111111' });
+    await age(id, HOUR);
+    await nextPass('push', id);
+    expect(await mapping(id)).toMatchObject({ syncStatus: 'error', remoteEntityId: null });
+    await doVoid(fx, id);
+    await age(id, 2 * HOUR);
+    await nextPass('void', id);
+    expect(other.voided).toBe(false);
+  });
+  it.each<Provider>(['quickbooks', 'xero'])('an old row without an id: a push by hand does not link by number and customer alone (%s)', async (provider) => {
+    const fx = await fixture(provider);
+    const id = await issue(fx);
+    await loseJob('push', id);
+    // What the version before this one left behind.
+    await system(() => db.update(accountingEntityMappings).set({ pendingOp: null, pendingSince: null, createCheckedAt: null, syncStatus: 'error', lastError: 'QuickBooks rejected the invoice sync' })
+      .where(and(eq(accountingEntityMappings.breezeEntityType, 'invoice'), eq(accountingEntityMappings.breezeEntityId, id))));
+    books.enter({ number: await numberOf(id), total: 640 });
+    await expect(pushByHand(fx, id)).rejects.toMatchObject({ code: 'remote_ambiguous' });
+    expect(books).toMatchObject({ creates: 0, updates: 0 });
+    expect(await mapping(id)).toMatchObject({ syncStatus: 'error', remoteEntityId: null });
+    // It says what to compare; pushing again is the person's answer.
+    await pushByHand(fx, id);
+    expect(books.creates).toBe(1);
+    expect(await mapping(id)).toMatchObject({ syncStatus: 'synced', remoteEntityId: books.invoices[1]!.id });
+  });
+  it('a push of many invoices never answers for the person', async () => {
+    const fx = await fixture();
+    const id = await issue(fx);
+    books.mode = 'unclear';
+    await runJob('push', id, 5);
+    books.mode = 'ok';
+    books.enter({ number: await numberOf(id), total: 640 });
+    const push = () => pushInvoiceToAccounting(id, fx.partnerId, (fn) => withSystemDbAccessContext(fn));
+    await expect(push()).rejects.toMatchObject({ code: 'remote_ambiguous' });
+    await expect(push()).rejects.toMatchObject({ code: 'remote_ambiguous' });
+    expect(books.creates).toBe(0);
   });
   it.each<Provider>(['quickbooks', 'xero'])('an invoice that somebody voided in the books meanwhile is not created again (%s)', async (provider) => {
     const fx = await fixture(provider);
     const id = await issue(fx);
     await stopAfterCreate(id);
-    books.invoices[0]!.voided = true; books.forgetReplays();
+    books.invoices[0]!.voided = true;
     await age(id, 26 * HOUR);
     await sweepOwedInvoiceWork(new Date());
     await runJob('push', id);
     expect(books.creates).toBe(1);
     expect(await mapping(id)).toMatchObject({ pendingOp: null, syncStatus: 'error' });
     expect((await mapping(id))!.lastError).toContain('was voided there');
+    // The message says that pushing again does not help, so it does nothing.
+    await expect(pushByHand(fx, id)).rejects.toMatchObject({ code: 'remote_missing' });
+    expect(books.creates).toBe(1);
   });
 });
 
@@ -274,16 +401,58 @@ describe.each<Provider>(['quickbooks', 'xero'])('an owed void (%s)', (provider) 
     expect(books.voids).toBe(1);
     expect(await mapping(id)).toMatchObject({ pendingOp: null, syncStatus: 'synced', lastError: null });
   });
-  it('of an invoice whose create never landed ends without a trace', async () => {
+  it('of an invoice whose create never landed ends without a trace, but only when that is certain', async () => {
     const fx = await fixture(provider);
     const id = await issue(fx);
-    books.mode = 'down';
+    books.mode = 'unclear';
     await runJob('push', id, 5);
     books.mode = 'ok';
     await doVoid(fx, id);
     await runJob('void', id);
+    expect(await mapping(id)).toMatchObject({ pendingOp: 'void', remoteEntityId: null });
+    await age(id, 50 * 60_000);
+    await nextPass('void', id);
+    expect(await mapping(id)).toMatchObject({ pendingOp: 'void' });
+    await age(id, 30 * 60_000);
+    await nextPass('void', id);
     expect(books.voids).toBe(0);
     expect(await mapping(id)).toBeNull();
+  });
+  it('right after a create that no search shows yet is not dropped', async () => {
+    const fx = await fixture(provider);
+    const id = await issue(fx);
+    books.lateToShow = true; books.loseNextCreate = true;
+    await runJob('push', id);
+    books.mode = 'ok';
+    await doVoid(fx, id);
+    await runJob('void', id);
+    expect(await mapping(id)).toMatchObject({ pendingOp: 'void', remoteEntityId: null });
+    books.show();
+    await age(id, 20 * 60_000);
+    await nextPass('void', id);
+    expect(books.live()).toHaveLength(0);
+    expect(books.creates).toBe(1);
+    expect(await mapping(id)).toMatchObject({ pendingOp: null, syncStatus: 'synced', lastError: null });
+  });
+  it('after a try that sent nothing has nothing to look for', async () => {
+    const fx = await fixture(provider);
+    const id = await issue(fx);
+    books.mode = 'refused';
+    await runJob('push', id);
+    books.mode = 'ok';
+    books.calls = [];
+    await doVoid(fx, id);
+    await runJob('void', id);
+    expect(books.calls).toHaveLength(0);
+    expect(await mapping(id)).toBeNull();
+  });
+  it('of an invoice that is gone from the books is done', async () => {
+    const fx = await fixture(provider);
+    const id = await pushed(fx);
+    books.invoices = [];
+    await doVoid(fx, id);
+    await runJob('void', id);
+    expect(await mapping(id)).toMatchObject({ pendingOp: null, syncStatus: 'synced', lastError: null });
   });
   it('outlasts an outage and then shows no error any more', async () => {
     const fx = await fixture(provider);
@@ -349,6 +518,55 @@ it('a QuickBooks invoice that went in under another number is not forgotten: sta
   expect((await mapping(id))!.lastError).toContain(await numberOf(id));
 });
 
+describe('QuickBooks numbers the invoices itself', () => {
+  const landedUnderAnotherNumber = async () => {
+    books.customNumbers = false; books.loseNextCreate = true;
+    const fx = await fixture();
+    const id = await issue(fx);
+    await runJob('push', id);
+    books.mode = 'ok';
+    expect(books.live()).toHaveLength(1);
+    expect(books.invoices[0]!.number).not.toBe(await numberOf(id));
+    return { fx, id };
+  };
+  it('a push within a day gets the first answer again', async () => {
+    const { id } = await landedUnderAnotherNumber();
+    await age(id, HOUR);
+    await nextPass('push', id);
+    expect(books.creates).toBe(1);
+    expect(await mapping(id)).toMatchObject({ syncStatus: 'synced', remoteEntityId: books.invoices[0]!.id, remoteDocNumber: books.invoices[0]!.number });
+  });
+  it('after that a push by hand asks first', async () => {
+    const { fx, id } = await landedUnderAnotherNumber();
+    await age(id, 26 * HOUR);
+    await expect(pushByHand(fx, id)).rejects.toMatchObject({ code: 'remote_ambiguous' });
+    expect(books.creates).toBe(1);
+  });
+  it('a void does not forget it: staff are asked to void it', async () => {
+    const { fx, id } = await landedUnderAnotherNumber();
+    await doVoid(fx, id);
+    await age(id, 2 * HOUR);
+    await nextPass('void', id);
+    expect(books.voids).toBe(0);
+    expect(await mapping(id)).toMatchObject({ pendingOp: null, syncStatus: 'error' });
+  });
+  it('an invoice that belongs to another Breeze invoice is not mistaken for it', async () => {
+    books.customNumbers = false;
+    const fx = await fixture();
+    const [first, second] = [await issue(fx), await issue(fx)];
+    await runJob('push', first);
+    books.mode = 'unclear';
+    await runJob('push', second, 5);
+    books.mode = 'ok';
+    await doVoid(fx, second);
+    await age(second, 2 * HOUR);
+    await nextPass('void', second);
+    expect(books.live()).toHaveLength(1);
+    expect(await mapping(second)).toBeNull();
+    expect(await mapping(first)).toMatchObject({ syncStatus: 'synced' });
+  });
+});
+
 it.each<Provider>(['quickbooks', 'xero'])('an invoice whose amount no longer matches is not voided by its number alone (%s)', async (provider) => {
   const fx = await fixture(provider);
   const id = await issue(fx);
@@ -404,6 +622,35 @@ describe('when Breeze stops', () => {
     expect((await mapping(id))!.lastError).toContain('7 days');
     expect(books.calls).toHaveLength(0);
   });
+  it('one pass queues 25 at most for a connection, and still serves the others', async () => {
+    const [busy, quiet] = [await fixture(), await fixture()];
+    const seed = (fx: Fixture, n: number, owedFor: number) => system(async () => {
+      const rows = await db.insert(invoices).values(Array.from({ length: n }, () => ({
+        partnerId: fx.partnerId, orgId: fx.orgId, status: 'sent' as const, currencyCode: 'USD',
+      }))).returning({ id: invoices.id });
+      await db.insert(accountingEntityMappings).values(rows.map(({ id }) => ({
+        integrationId: fx.connectionId, partnerId: fx.partnerId, breezeEntityType: 'invoice', breezeEntityId: id, remoteEntityType: 'Invoice',
+        linkStatus: 'create_new', syncStatus: 'error', pendingOp: 'push' as const, pendingSince: later(-owedFor), updatedAt: later(-7 * HOUR),
+      })));
+    });
+    // The busy one has waited longest, so without a limit it would come first with everything.
+    await seed(busy, 40, 2 * DAY); await seed(quiet, 2, DAY);
+    expect(await sweepOwedInvoiceWork(new Date())).toMatchObject({ enqueued: 27 });
+    const jobs = await getAccountingSyncQueue().getJobs(['waiting', 'delayed', 'prioritized']);
+    const of = (fx: Fixture) => jobs.filter((j) => (j.data as { connectionId?: string }).connectionId === fx.connectionId).length;
+    expect([of(busy), of(quiet)]).toEqual([25, 2]);
+  });
+  it('a try by the version before this one counts as unclear, because that version does not say what it sent', async () => {
+    const fx = await fixture();
+    const id = await issue(fx);
+    await loseJob('push', id);
+    expect(await mapping(id)).toMatchObject({ createUnclearSince: null });
+    // Its claim and its error write: neither knows the new columns.
+    await system(() => db.execute(sql`UPDATE accounting_entity_mappings SET sync_status = 'error', last_error = 'QuickBooks rejected the invoice sync (HTTP 503)',
+      updated_at = now() + interval '1 second' WHERE breeze_entity_type = 'invoice' AND breeze_entity_id = ${id}::uuid`));
+    await doVoid(fx, id);
+    expect(await mapping(id)).toMatchObject({ pendingOp: 'void', createUnclearSince: expect.any(Date) });
+  });
   it('rows from before this change are left as they are', async () => {
     const fx = await fixture();
     const id = await issue(fx);
@@ -418,15 +665,34 @@ describe('when Breeze stops', () => {
   });
 });
 
-it('the migration counts an older invoice row without a remote id as tried, queues nothing, and is repeatable', async () => {
+it('the migration changes no row and is repeatable', async () => {
   const fx = await fixture();
   const [older, owed, synced] = [await issue(fx), await issue(fx), await issue(fx)];
   await runJob('push', synced);
-  const before = await mapping(owed);
-  await system(() => db.update(accountingEntityMappings).set({ pendingOp: null, pendingSince: null, syncStatus: 'error', lastError: 'QuickBooks rejected the invoice sync' })
+  await system(() => db.update(accountingEntityMappings).set({ pendingOp: null, pendingSince: null, createCheckedAt: null, syncStatus: 'error', lastError: 'QuickBooks rejected the invoice sync' })
     .where(and(eq(accountingEntityMappings.breezeEntityType, 'invoice'), eq(accountingEntityMappings.breezeEntityId, older))));
+  const before = [await mapping(older), await mapping(owed), await mapping(synced)];
   for (let i = 0; i < 2; i++) await replayMigration('2027-03-02-100000-billing-work-recovery.sql');
-  expect(await mapping(older)).toMatchObject({ syncAttempts: 1, pendingOp: null, syncStatus: 'error', lastError: 'QuickBooks rejected the invoice sync' });
-  expect(await mapping(owed)).toEqual(before);
-  expect(await mapping(synced)).toMatchObject({ syncAttempts: 0, pendingOp: null, syncStatus: 'synced' });
+  expect([await mapping(older), await mapping(owed), await mapping(synced)]).toEqual(before);
+});
+
+describe('the connection goes away while a void is still owed', () => {
+  const owedVoid = async () => {
+    const fx = await fixture();
+    const id = await issue(fx);
+    await runJob('push', id);
+    await doVoid(fx, id);
+    await loseJob('void', id);
+    return { fx, id, remoteId: books.invoices[0]!.id };
+  };
+  it('a disconnect counts and reports it', async () => {
+    const { fx, id, remoteId } = await owedVoid();
+    const { owedInvoiceVoids } = await system(() => deleteConnection(db, fx.partnerId, 'quickbooks'));
+    expect(owedInvoiceVoids).toEqual({ count: 1, remoteEntityIds: [remoteId], invoiceIds: [id] });
+  });
+  it('so does a reconnect to another company', async () => {
+    const { fx, id, remoteId } = await owedVoid();
+    const { owedInvoiceVoids } = await system(() => resetConnectionForRealmChange(db, fx.connectionId, fx.partnerId));
+    expect(owedInvoiceVoids).toEqual({ count: 1, remoteEntityIds: [remoteId], invoiceIds: [id] });
+  });
 });

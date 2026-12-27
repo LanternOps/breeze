@@ -559,7 +559,7 @@ accountingRoutes.post('/:provider/disconnect', authMiddleware, partnerScopes, re
       onDeleted: (connectionId) => abandonAccountingFees(db, partner.partnerId, connectionId),
     });
     if (!result.discarded) return false;
-    auditOwedDeletesDiscarded(c, { provider, connectionId: result.connectionId, reason: 'disconnect', owed: result.owedPaymentDeletes });
+    auditOwedDeletesDiscarded(c, { provider, connectionId: result.connectionId, reason: 'disconnect', owed: result.owedPaymentDeletes, owedInvoiceVoids: result.owedInvoiceVoids });
     return true;
   };
   if (ref.status === PENDING_TENANT_STATUS && await discardPending()) {
@@ -595,7 +595,7 @@ accountingRoutes.post('/:provider/disconnect', authMiddleware, partnerScopes, re
   // Partner-wide authority and the scoped connection were checked above. The
   // atomic disconnect also fans out user-scoped staff notifications, which
   // cannot be inserted for other MSP staff in the caller's user context.
-  const { removed, connectionId, owedPaymentDeletes } = await runOutsideDbContext(()=>
+  const { removed, connectionId, owedPaymentDeletes, owedInvoiceVoids } = await runOutsideDbContext(()=>
     withSystemDbAccessContext(()=>deleteConnection(db,partner.partnerId,provider),'accounting.disconnect'));
   if (!removed) return c.json({ error: 'Accounting connection not found' }, 404);
   audit(connectionId ?? ref.id, full?.status ?? ref.status, { providerRelease });
@@ -605,7 +605,7 @@ accountingRoutes.post('/:provider/disconnect', authMiddleware, partnerScopes, re
   // wave 2, finding 3). The service already warned and raised Sentry.
   // `connectionId` is non-null whenever `removed` is true (the 404 above).
   auditOwedDeletesDiscarded(c, {
-    provider, connectionId: connectionId ?? partner.partnerId, reason: 'disconnect', owed: owedPaymentDeletes,
+    provider, connectionId: connectionId ?? partner.partnerId, reason: 'disconnect', owed: owedPaymentDeletes, owedInvoiceVoids,
   });
   return c.json({ disconnected: true });
 });
@@ -1148,7 +1148,7 @@ accountingRoutes.post(
 
     let outcome;
     try {
-      outcome = await pushInvoiceToAccounting(invoiceId, partner.partnerId, (fn) => withAuthDbAccessContext(auth, fn), { provider });
+      outcome = await pushInvoiceToAccounting(invoiceId, partner.partnerId, (fn) => withAuthDbAccessContext(auth, fn), { provider }, { person: true });
     } catch (err) {
       return handleInvoicePushError(c, err);
     }

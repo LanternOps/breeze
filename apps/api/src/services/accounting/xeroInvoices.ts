@@ -13,13 +13,16 @@ import { createHash } from 'node:crypto';
 import { formatWorkDate } from '@breeze/shared';
 import { capWithSuffix } from './accountingLineDescription';
 import { AccountingProviderError, isAccountingProviderError, providerErrorKindOf } from './accountingProviderError';
+import {
+  invoiceMatchRefusal, matchByNumber, sameMoney, settleEarlierCreate, type BookInvoice, type BookMatch, type WantedInvoice,
+} from './accountingInvoiceMatch';
 import { allocateInvoiceTax, isZeroAmount } from './accountingTaxAllocation';
 import { parseXeroDate, requireXeroBody, xeroApiGet, xeroApiWrite, xeroArray, xeroQuery, type XeroCallContext } from './xeroHttp';
 import { readXeroItemRefs, type XeroItemRef } from './xeroItems';
 import type { AccountingConnection } from './accountingConnectionService';
 import type {
   AccountingInvoiceLineMapping, AccountingInvoiceLinePayload, AccountingInvoicePayload, AccountingInvoicePreflightRefusal,
-  AccountingInvoicePushHooks, InvoicePushResult, InvoiceVoidResult, RemoteInvoiceHint,
+  AccountingInvoicePushHooks, EarlierInvoiceCreate, InvoicePushResult, InvoiceVoidResult, RemoteInvoiceHint,
 } from './types';
 
 export const XERO_INVOICE_REFERENCE_PREFIX = 'breeze:';
@@ -287,14 +290,30 @@ export async function findXeroInvoicesByReference(
   };
 }
 
-/** The live sales invoices with this number for this customer. A number that another contact's invoice has is not ours. */
-async function findLiveXeroInvoicesByNumber(ctx: XeroCallContext, docNumber: string, contactId: string): Promise<XeroInvoice[]> {
+/**
+ * What the books say about our number (#15344). A number is no proof: another
+ * contact's invoice can have it, and one whose Reference names another Breeze
+ * invoice is never ours.
+ */
+async function matchXeroInvoiceByNumber(
+  ctx: XeroCallContext, invoiceId: string, docNumber: string, want: WantedInvoice, linkedElsewhere: EarlierInvoiceCreate['linkedElsewhere'],
+): Promise<BookMatch<BookInvoice & { raw: XeroInvoice }>> {
   const operation = 'Xero invoice lookup';
   const body = requireXeroBody(
     await xeroApiGet<InvoicesBody | null>(ctx, `Invoices${xeroQuery({ InvoiceNumbers: docNumber, unitdp: 4 })}`, operation), operation,
   );
-  return xeroArray<XeroInvoice>(body.Invoices).filter((i) => i.InvoiceID && (i.Type ?? 'ACCREC') === 'ACCREC'
-    && i.InvoiceNumber === docNumber && i.Contact?.ContactID === contactId && LIVE_STATUSES.has(i.Status ?? ''));
+  const numbered = xeroArray<XeroInvoice>(body.Invoices)
+    .filter((i) => i.InvoiceID && (i.Type ?? 'ACCREC') === 'ACCREC' && i.InvoiceNumber === docNumber)
+    .map((raw) => ({ ...describeXeroInvoice(raw), ofAnotherInvoice: raw.Reference?.startsWith(XERO_INVOICE_REFERENCE_PREFIX) === true
+      && raw.Reference !== xeroInvoiceReference(invoiceId) }));
+  return matchByNumber(numbered, want, await linkedElsewhere(numbered.map((i) => i.id)));
+}
+
+function describeXeroInvoice(raw: XeroInvoice): BookInvoice & { raw: XeroInvoice } {
+  return {
+    raw, id: raw.InvoiceID as string, customerId: raw.Contact?.ContactID ?? null, currency: raw.CurrencyCode ?? null,
+    total: raw.Total ?? null, gone: GONE_STATUSES.has(raw.Status ?? ''),
+  };
 }
 
 /** One invoice by id, or null on a 404. */
@@ -389,13 +408,21 @@ async function createInvoice(p: PushContext, variant: CreateVariant, supersededI
   const payload = {
     Invoices: [buildXeroInvoice(p.invoice, p.lineMappings, await p.loadItems(), p.conn, { includeNumber: variant === 'with-number' })],
   };
-  const res = requireXeroBody(
-    await xeroApiWrite<InvoicesBody | null>(p.ctx, 'PUT', `Invoices${WRITE_QUERY}`, payload, operation, {
-      idempotencyKey: xeroInvoiceIdempotencyKey(p.ctx.tenantId, p.invoice.invoiceId, variant, supersededIds),
-    }),
-    operation,
-  );
-  return toXeroPushResult(xeroArray<XeroInvoice>(res.Invoices)[0], operation);
+  try {
+    const res = requireXeroBody(
+      await xeroApiWrite<InvoicesBody | null>(p.ctx, 'PUT', `Invoices${WRITE_QUERY}`, payload, operation, {
+        idempotencyKey: xeroInvoiceIdempotencyKey(p.ctx.tenantId, p.invoice.invoiceId, variant, supersededIds),
+        beforeCreate: p.hooks.beforeCreate,
+      }),
+      operation,
+    );
+    return toXeroPushResult(xeroArray<XeroInvoice>(res.Invoices)[0], operation);
+  } catch (err) {
+    // `transient` is every answer that says nothing about what Xero did. A token
+    // that Xero does not accept is transient too, but nothing was made with it.
+    if (isAccountingProviderError(err) && (err.kind !== 'transient' || err.httpStatus === 401 || err.httpStatus === 403)) p.hooks.createRefused?.();
+    throw err;
+  }
 }
 
 async function createAdopting(p: PushContext, initialSupersededIds: readonly string[]): Promise<InvoicePushResult> {
@@ -415,7 +442,8 @@ async function createAdopting(p: PushContext, initialSupersededIds: readonly str
     if (kind !== 'transient' && kind !== 'duplicate_doc_number') throw err;
     const adopted = await lookAgain();
     if (adopted) return adopted;
-    if (kind !== 'duplicate_doc_number' || p.hooks.allowOtherNumber === false) throw err;
+    // While an earlier create is unclear, a second number could be a second invoice.
+    if (kind !== 'duplicate_doc_number' || (p.hooks.earlierCreate && !p.hooks.earlierCreate.personLooked)) throw err;
   }
   // Refinement 9: the number belongs to a document that is not ours. One retry
   // without it, under the without-number key.
@@ -450,34 +478,45 @@ export async function pushXeroInvoice(
   }
   const found = await findXeroInvoicesByReference(ctx, invoice.invoiceId);
   const adopted = onlyLive(found);
-  if (adopted) return settleExisting(p, adopted);
-  // The invoice an earlier, unconfirmed create made was voided or deleted in
-  // Xero meanwhile. That was a decision, so do not make it again.
-  if (hooks.priorOutcomeUnknown && found.supersededIds.length > 0) throw remoteMissing('Xero invoice lookup');
-  // The Reference is a field that people edit. After a create whose outcome
-  // nobody knows, look by number too, and leave what is there as it is.
-  if (hooks.priorOutcomeUnknown && invoice.docNumber) {
-    const landed = onlyLive({ live: await findLiveXeroInvoicesByNumber(ctx, invoice.docNumber, invoice.customerRef.id) });
-    if (landed) return toXeroPushResult(landed, 'Xero invoice lookup');
+  const earlier = hooks.earlierCreate;
+  if (adopted && !earlier) return settleExisting(p, adopted);
+  if (earlier) {
+    const want: WantedInvoice = { customerId: invoice.customerRef.id, currencyCode: invoice.currencyCode, total: invoice.total };
+    // By our Reference it surely is ours. Somebody may have worked on it since the
+    // unconfirmed create: with the same money it is linked as it stands, and with
+    // other money a person decides whether Breeze writes it again.
+    if (adopted) {
+      const book = describeXeroInvoice(adopted);
+      if (book.customerId === want.customerId && sameMoney(book, want)) return toXeroPushResult(adopted, 'Xero invoice lookup');
+      if (!earlier.personLooked) throw invoiceMatchRefusal('xero', 'differs');
+      return settleExisting(p, adopted);
+    }
+    // Voided or deleted since: that was a decision, so do not undo it.
+    if (found.supersededIds.length > 0) throw invoiceMatchRefusal('xero', 'voided');
+    // The Reference is a field that people edit, so look by number too.
+    if (invoice.docNumber) {
+      const landed = settleEarlierCreate('xero', await matchXeroInvoiceByNumber(ctx, invoice.invoiceId, invoice.docNumber, want, earlier.linkedElsewhere), earlier);
+      if (landed) return toXeroPushResult(landed.raw, 'Xero invoice lookup');
+    }
   }
   return createAdopting(p, found.supersededIds);
 }
 
 /**
  * Refinement 22: the live invoice a push of this Breeze invoice created, or null.
- * By Reference; if somebody edited that, by number and customer, and then only
- * with the same total (#15344).
+ * By Reference; if somebody edited that, by number, and then only with the same
+ * customer, total and currency (#15344).
  */
 export async function findPushedXeroInvoice(
   ctx: XeroCallContext, invoiceId: string, hint: RemoteInvoiceHint,
 ): Promise<{ id: string; remoteVersion?: string } | null> {
   const byReference = await findXeroInvoicesByReference(ctx, invoiceId);
   let live = onlyLive(byReference);
-  if (!live && byReference.supersededIds.length === 0 && hint.docNumber && hint.customerId) {
-    live = onlyLive({ live: await findLiveXeroInvoicesByNumber(ctx, hint.docNumber, hint.customerId) });
-    if (live && centsOf(live.Total) !== centsOf(hint.total)) {
-      throw refusal('validation', 'remote_unclear', 'Xero invoice lookup', 'Xero holds an invoice with this number and customer, but with another amount');
-    }
+  if (!live && byReference.supersededIds.length === 0 && hint.docNumber) {
+    const match = await matchXeroInvoiceByNumber(ctx, invoiceId, hint.docNumber, hint, hint.linkedElsewhere);
+    if (match.kind === 'ours') live = match.invoice.raw;
+    // `taken` is certain here: a create that went in under another number carries our Reference.
+    else if (match.kind === 'differs' || match.kind === 'several') throw invoiceMatchRefusal('xero', 'differs');
   }
   if (!live) return null;
   const remoteVersion = parseXeroDate(live.UpdatedDateUTC);

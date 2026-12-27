@@ -173,10 +173,7 @@ export const accountingEntityMappings = pgTable('accounting_entity_mappings', {
   // Worker lease. A claim is a compare-and-set on (pending_op IS NOT NULL AND
   // (claimed_at IS NULL OR claimed_at < now() - 10 min)).
   claimedAt: timestamp('claimed_at', { withTimezone: true }),
-  // INVOICE rows count started attempts instead: 0 on an owed push means that
-  // nothing was ever sent, so the invoice cannot be in the books yet.
-  //
-  // PAYMENT rows: consecutive failed attempts at `pending_op`, incremented by every
+  // Payment rows: consecutive failed attempts at `pending_op`, incremented by every
   // error stamp and reset to 0 when the invoice fan-out re-owns the row. The unit is
   // an ATTEMPT, not a sweep: BullMQ retries a retryable failure five times per
   // enqueue, so five attempts is roughly one 15-minute sweep. A `push` row that
@@ -197,6 +194,13 @@ export const accountingEntityMappings = pgTable('accounting_entity_mappings', {
   // `<invoice_payments.id>:g<n>` above it — per ownership, but stable across
   // BullMQ retries of that ownership. Payment rows only.
   pushGeneration: integer('push_generation').notNull().default(0),
+  // Invoice rows without a remote id: the first create that was sent and never
+  // confirmed, so the invoice may be in the books. NULL = none is known. Read
+  // and written through services/accounting/accountingInvoiceOutbox.ts only.
+  createUnclearSince: timestamp('create_unclear_since', { withTimezone: true }),
+  // Equal to `updated_at` when the last writer of the row keeps the column above.
+  // Any other value (NULL, an API version without it) means "nobody knows".
+  createCheckedAt: timestamp('create_checked_at', { withTimezone: true }),
   lastSyncedAt: timestamp('last_synced_at', { withTimezone: true }),
   lastError: text('last_error'),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),

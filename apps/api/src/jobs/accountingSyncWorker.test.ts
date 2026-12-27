@@ -101,7 +101,7 @@ vi.mock('../services/accounting/accountingPaymentPush', async (importOriginal) =
 // accountingInvoiceOutbox.integration.test.ts; here only which one is called.
 const { outbox } = vi.hoisted(() => ({
   outbox: {
-    automaticPushStillOwed: vi.fn(async () => true), voidStillOwed: vi.fn(async () => true), closeInvoiceWork: vi.fn(async () => {}), dropAutomaticPush: vi.fn(async () => {}),
+    automaticPushStillOwed: vi.fn(async () => true), oweInvoiceVoid: vi.fn(async () => {}), voidStillOwed: vi.fn(async () => true), closeInvoiceWork: vi.fn(async () => {}), dropAutomaticPush: vi.fn(async () => {}),
     failInvoiceWork: vi.fn(async () => {}), postponeInvoiceWork: vi.fn(async () => {}),
     giveUpOldInvoiceWork: vi.fn(async () => []), listOwedInvoiceWork: vi.fn(async () => []),
   },
@@ -163,7 +163,7 @@ describe('what an invoice job settles on the mapping row (#15344)', () => {
     await processAccountingSyncJob(voidJob);
     expect(outbox.closeInvoiceWork).toHaveBeenCalledWith(REF, 'void');
   });
-  it.each(['customer_not_mapped', 'number_in_use', 'invoice_not_pushable'] as const)('%s ends the debt with its reason', async (code) => {
+  it.each(['customer_not_mapped', 'number_in_use', 'outcome_unknown', 'invoice_not_pushable'] as const)('%s ends the debt with its reason', async (code) => {
     getConnectionMock.mockResolvedValue(connectionRow());
     pushInvoiceMock.mockRejectedValueOnce(refuse(code));
     await processAccountingSyncJob(push);
@@ -188,6 +188,19 @@ describe('what an invoice job settles on the mapping row (#15344)', () => {
     pushInvoiceMock.mockRejectedValueOnce(new AccountingInvoicePushError('provider_error', 502, 'down'));
     outbox.postponeInvoiceWork.mockRejectedValueOnce(new Error('database down'));
     await expect(processAccountingSyncJob(push)).rejects.toThrow('down');
+  });
+  it('a void of an invoice that may still become visible stays owed: no failure, no job retry', async () => {
+    getConnectionMock.mockResolvedValue(connectionRow());
+    voidInvoiceMock.mockRejectedValue(refuse('create_unconfirmed'));
+    await processAccountingSyncJob({ ...voidJob, owed: true });
+    expect(outbox.postponeInvoiceWork).toHaveBeenCalledWith(REF, 'void');
+    expect(outbox.closeInvoiceWork).not.toHaveBeenCalled();
+    expect(outbox.oweInvoiceVoid).not.toHaveBeenCalled();
+    // A job from an API version without the outbox: the debt is written now.
+    outbox.voidStillOwed.mockResolvedValueOnce(false);
+    await processAccountingSyncJob(voidJob);
+    expect(outbox.oweInvoiceVoid).toHaveBeenCalledWith(expect.anything(), INV_ID, PARTNER_ID);
+    voidInvoiceMock.mockReset();
   });
   it('a push on the wire keeps its claim while the void waits', async () => {
     getConnectionMock.mockResolvedValue(connectionRow());

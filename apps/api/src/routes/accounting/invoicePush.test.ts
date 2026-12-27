@@ -281,7 +281,7 @@ describe('POST /accounting/:provider/invoices/:invoiceId/push', () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ syncStatus: 'synced', docNumber: '1042', taxVarianceCents: 0, totalVarianceCents: 5000 });
     // The URL's :provider is the push target (Xero W01): never "whatever is connected now".
-    expect(pushInvoiceToAccountingMock).toHaveBeenCalledWith(INVOICE_ID, 'p1', expect.any(Function), { provider: 'quickbooks' });
+    expect(pushInvoiceToAccountingMock).toHaveBeenCalledWith(INVOICE_ID, 'p1', expect.any(Function), { provider: 'quickbooks' }, { person: true });
     await expectAuthContextRunner(pushInvoiceToAccountingMock.mock.calls[0]![2]);
     expect(writeRouteAuditMock).toHaveBeenCalledWith(
       expect.anything(),
@@ -358,7 +358,7 @@ describe('POST /accounting/:provider/invoices/:invoiceId/push', () => {
     pushInvoiceToAccountingMock.mockResolvedValue(pushOutcome());
     const res = await pushInvoice(INVOICE_ID, `?partnerId=${OTHER_PARTNER_ID}`);
     expect(res.status).toBe(200);
-    expect(pushInvoiceToAccountingMock).toHaveBeenCalledWith(INVOICE_ID, OTHER_PARTNER_ID, expect.any(Function), { provider: 'quickbooks' });
+    expect(pushInvoiceToAccountingMock).toHaveBeenCalledWith(INVOICE_ID, OTHER_PARTNER_ID, expect.any(Function), { provider: 'quickbooks' }, { person: true });
   });
 
   it('system scope without an explicit partnerId is rejected (400) before calling the coordinator', async () => {

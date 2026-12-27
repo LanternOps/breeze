@@ -298,22 +298,44 @@ export interface AccountingInvoicePushHooks {
    *  first. The coordinator rechecks its destination here; a throw stops the
    *  push before the retry is sent. */
   beforeRetry?: () => Promise<void>;
-  /** A create of this invoice was started before and nobody knows whether it
-   *  landed (#15344). Look the invoice up by its number for this customer
-   *  first. One that is there is adopted as it stands, without a write: somebody
-   *  may have changed it in the books meanwhile. */
-  priorOutcomeUnknown?: boolean;
-  /** `false`: when the number belongs to another invoice, refuse with
-   *  `duplicate_doc_number` instead of creating this one under another number.
-   *  Default: today's fallback to a number of the provider's choice. */
-  allowOtherNumber?: boolean;
+  /** Runs right before each create leaves, after the rate limiter let it
+   *  through (#15344). The coordinator writes down that a create may exist from
+   *  here on; a throw stops the create. */
+  beforeCreate?: () => Promise<void>;
+  /** The provider refused that create for certain, so it made nothing. Not
+   *  called when the answer is missing or unclear. */
+  createRefused?: () => void;
+  /** Set when an earlier create of this invoice was sent and never confirmed. */
+  earlierCreate?: EarlierInvoiceCreate;
+}
+
+/**
+ * An earlier create of this invoice may be in the books (#15344). The provider
+ * looks for it first. One that surely is ours is linked as it stands, without a
+ * write: somebody may have worked on it meanwhile. Anything unclear is refused
+ * for a person (`remote_unclear`, `number_taken`, `remote_missing`), and so is a
+ * second number while it is unclear.
+ */
+export interface EarlierInvoiceCreate {
+  /** A person looked in the books and pushes this invoice again: go on where Breeze alone would stop. */
+  personLooked: boolean;
+  /** The books show nothing. `ask`: refuse with `remote_absent` instead of creating. */
+  whenAbsent: 'create' | 'ask';
+  /** So long ago that the provider may no longer recognise a repeat of that create. */
+  expired: boolean;
+  /** Which of these remote ids belong to other Breeze invoices. */
+  linkedElsewhere: (remoteIds: readonly string[]) => Promise<ReadonlySet<string>>;
 }
 
 /** What identifies a pushed invoice in books that keep no Breeze id on it. */
 export interface RemoteInvoiceHint {
   docNumber: string | null;
   customerId: string | null;
+  currencyCode: string;
   total: string;
+  /** ISO date of the invoice. */
+  txnDate: string | null;
+  linkedElsewhere: EarlierInvoiceCreate['linkedElsewhere'];
 }
 
 export interface AccountingFeeEntryHooks {
@@ -533,10 +555,9 @@ export interface AccountingProvider {
    * OPTIONAL (Xero W04, refinement 22). The live remote invoice a push of this
    * Breeze invoice created, or null. Lets a void reach a create whose response
    * was lost. Xero goes by its adoption key (the Reference). QuickBooks keeps
-   * no Breeze id, so it goes by number, customer AND total, because a void
-   * cannot be taken back. Null means: it is not there. When that cannot be
-   * said for certain (another amount, the number on another customer's
-   * invoice, no customer to compare), it throws `remote_unclear`.
+   * no Breeze id, so it goes by number, customer, total and currency, because a
+   * void cannot be taken back. Null means: the books do not show it. When an
+   * invoice there may be ours but that is not certain, it throws `remote_unclear`.
    */
   findRemoteInvoice?(conn: AccountingConnection, invoiceId: string, hint: RemoteInvoiceHint): Promise<{ id: string; remoteVersion?: string } | null>;
   /** Post or adopt a separate cash entry for an already collected or refunded processing fee. */

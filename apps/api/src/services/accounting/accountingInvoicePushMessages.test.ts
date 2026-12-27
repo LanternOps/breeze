@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { invoicePushMessages as m } from './accountingInvoicePushMessages';
+import { askedAPerson, invoicePushMessages as m } from './accountingInvoicePushMessages';
 
 describe('invoice push operator messages', () => {
   // Every string below is copied verbatim from accountingInvoicePush.ts on main
@@ -31,6 +31,20 @@ describe('invoice push operator messages', () => {
     expect(m.voidUnclear('QuickBooks', 'INV-2026-0001')).toBe(
       'Breeze could not tell for certain whether this invoice is in QuickBooks, so it did not void anything there. Look for invoice INV-2026-0001 in QuickBooks and void it there if you find it.',
     );
+  });
+
+  it('knows its own questions to a person, for this invoice only (#15344)', () => {
+    for (const asked of [m.numberInUse, m.pushUnclear, m.notFound]) {
+      expect(asked('QuickBooks', 'INV-1')).toContain('INV-1');
+      expect(asked('QuickBooks', 'INV-1')).toMatch(/push (it )?again/);
+      expect(askedAPerson(asked('QuickBooks', 'INV-1'), 'QuickBooks', 'INV-1')).toBe(true);
+      expect(askedAPerson(asked('QuickBooks', 'INV-2'), 'QuickBooks', 'INV-1')).toBe(false);
+    }
+    // Its text says that pushing again does not help.
+    expect(askedAPerson(m.remoteMissing('Xero'), 'Xero', 'INV-1')).toBe(false);
+    expect(askedAPerson(`${m.gaveUpPush('Xero')} Last answer: x`, 'Xero', 'INV-1')).toBe(true);
+    expect(askedAPerson('QuickBooks rejected the invoice sync (HTTP 503)', 'QuickBooks', 'INV-1')).toBe(false);
+    expect(askedAPerson(null, 'QuickBooks', 'INV-1')).toBe(false);
   });
 
   it('names the remedy for each Xero W04 refusal', () => {

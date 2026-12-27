@@ -156,7 +156,11 @@ You can also **generate now** to create the current period's invoice immediately
 <Aside>
   When auto-issue is enabled, generated invoices can be emailed to the customer automatically if a billing email is configured. Otherwise they land as drafts for you to review and send.
 
-  If the invoice cannot be issued or emailed at that moment, Breeze tries again by itself, for up to three days. An invoice you edited, voided, or issued yourself in the meantime is left to you. If Breeze has to give up, you get a notification that links to the invoice.
+  If the invoice cannot be issued or emailed at that moment, Breeze tries again by itself, for up to three days. The invoice carries the day on which it is really issued: its issue date, its due date and the year in its number count from that day, not from the day of the billing run.
+
+  An invoice you edited, voided, deleted, or issued yourself in the meantime is left to you. If you paused or cancelled the contract, or switched automatic issue off, Breeze does not issue or email it and tells you that it is waiting. If Breeze has to give up, you also get a notification that links to the invoice.
+
+  When the mail server does not confirm that it took the email, Breeze sends it once more. If that is not confirmed either, you get a notification: ask the client whether the invoice arrived before you send it again.
 </Aside>
 
 ## What each billing period recorded

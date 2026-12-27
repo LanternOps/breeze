@@ -91,7 +91,7 @@ import {
   type AccountingInvoicePushErrorCode,
 } from '../services/accounting/accountingInvoicePush';
 import {
-  automaticPushStillOwed, closeInvoiceWork, dropAutomaticPush, failInvoiceWork, giveUpOldInvoiceWork, listOwedInvoiceWork, postponeInvoiceWork,
+  automaticPushStillOwed, closeInvoiceWork, dropAutomaticPush, failInvoiceWork, giveUpOldInvoiceWork, listOwedInvoiceWork, oweInvoiceVoid, postponeInvoiceWork,
   voidStillOwed,
   type InvoiceWorkRef, type OwedInvoiceWork,
 } from '../services/accounting/accountingInvoiceOutbox';
@@ -197,6 +197,7 @@ const TERMINAL_CODES: ReadonlySet<AccountingInvoicePushErrorCode> = new Set([
   'remote_locked',
   'provider_permission',
   'number_in_use',
+  'outcome_unknown',
 ]);
 
 /** Terminal for the job, not for the debt: the invoice stays owed and the sweep waits for the new sign-in (#15344). */
@@ -216,6 +217,7 @@ const INVOICE_USER_RESOLVABLE_CODES: ReadonlySet<AccountingInvoicePushErrorCode>
   'remote_locked',
   'provider_permission',
   'number_in_use',
+  'outcome_unknown',
 ]);
 
 /**
@@ -493,6 +495,15 @@ export async function processAccountingSyncJob(data: AccountingSyncJobData, ctx?
     } catch (err) {
       const throttleMs = rateLimitRetryAfterMs(err);
       if (throttleMs !== null) return delayJobForRateLimit(ctx, err, throttleMs);
+      if (err instanceof AccountingInvoicePushError && err.code === 'create_unconfirmed') {
+        // Not a failure: the sweep looks again until the answer is certain. A job
+        // from an API version without the outbox has not written the debt yet.
+        await runInDbContext(async () => {
+          if (!await voidStillOwed(ref)) await oweInvoiceVoid(db, data.invoiceId, data.partnerId);
+          await postponeInvoiceWork(ref, 'void');
+        });
+        return;
+      }
       if (err instanceof AccountingInvoicePushError && TERMINAL_CODES.has(err.code)) {
         console.error(
           '[AccountingSyncWorker] terminal failure, not retrying',
