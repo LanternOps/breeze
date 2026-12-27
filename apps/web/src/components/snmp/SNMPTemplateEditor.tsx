@@ -563,7 +563,7 @@ export default function SNMPTemplateEditor({ selectedTemplateId, refreshToken = 
               <p className="text-sm text-muted-foreground">{t('longTail.snmp.SNMPTemplateEditor.description')}</p>
             </div>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
             {templates.length > 0 && (
               <select
                 value={templateId}
@@ -716,7 +716,7 @@ export default function SNMPTemplateEditor({ selectedTemplateId, refreshToken = 
                   key={row.id}
                   className={`rounded-md border bg-background p-4 ${hasValidationError ? 'border-destructive/60' : ''}`}
                 >
-                  <div className="grid gap-3 md:grid-cols-4">
+                  <div className="grid gap-3 md:grid-cols-4 2xl:grid-cols-2">
                     <div>
                       <label className="text-xs font-medium text-muted-foreground">{t('longTail.snmp.SNMPTemplateEditor.oid')}</label>
                       <input
@@ -802,8 +802,8 @@ export default function SNMPTemplateEditor({ selectedTemplateId, refreshToken = 
       </fieldset>
 
       <div className="rounded-lg border bg-card p-6 shadow-xs">
-        <div className="flex items-start justify-between">
-          <div>
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
             <h3 className="text-lg font-semibold">{t('longTail.snmp.SNMPTemplateEditor.oidBrowser')}</h3>
             <p className="text-sm text-muted-foreground">{t('longTail.snmp.SNMPTemplateEditor.oidBrowserDescription')}</p>
           </div>
@@ -846,10 +846,10 @@ export default function SNMPTemplateEditor({ selectedTemplateId, refreshToken = 
           ) : (
             oidSearchResults.map(result => (
               <div key={`${result.oid}-${result.name}`} className="rounded-md border bg-background px-3 py-3">
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <p className="text-sm font-medium text-foreground">{result.name}</p>
-                    <p className="font-mono text-xs text-muted-foreground">{result.oid}</p>
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="break-words text-sm font-medium text-foreground">{result.name}</p>
+                    <p className="break-all font-mono text-xs text-muted-foreground">{result.oid}</p>
                     <p className="mt-1 text-xs text-muted-foreground">{result.description || t('longTail.snmp.SNMPTemplateEditor.noDescriptionProvided')}</p>
                   </div>
                   <div className="flex shrink-0 items-center gap-2">

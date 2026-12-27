@@ -186,7 +186,7 @@ export default function MonitoringPage() {
       {showTemplates && (
         <div {...panel('templates')} hidden={activeTab !== 'templates'}>
           {/* Keyed: both read on mount, and the editor's form belongs to one organization. */}
-          <div key={templatesOrg} className="grid gap-6 xl:grid-cols-[2fr_1fr]">
+          <div key={templatesOrg} className="grid gap-6 *:min-w-0 2xl:grid-cols-[2fr_1fr]">
             <SNMPTemplateList
               selectedTemplateId={selectedTemplateId}
               refreshToken={templateRefreshToken}
