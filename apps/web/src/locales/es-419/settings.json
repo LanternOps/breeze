@@ -14,7 +14,9 @@
       },
       "showCost": "Mostrar costo",
       "hideCost": "Ocultar costo",
-      "notStarted": "Sin iniciar"
+      "notStarted": "Sin iniciar",
+      "refreshFailed": "No se pudo actualizar la lista. Muestra las ejecuciones tal como estaban el {{time}}.",
+      "agentsFailed": "No se pudieron leer los agentes, por lo que este filtro no está completo."
     },
     "detail": {
       "notFoundDescription": "Es posible que esta ejecución se haya eliminado, o que el enlace esté desactualizado.",
@@ -101,7 +103,8 @@
         "evidence": "No se pudieron leer los datos que necesitaba.",
         "unexpected": "Terminó con un error inesperado.",
         "other": "Código de error: {{code}}"
-      }
+      },
+      "refreshFailed": "No se pudo actualizar la ejecución. Esta página la muestra tal como estaba el {{time}}."
     },
     "headerLinks": {
       "fixMemoryReport": "Memoria de correcciones",
@@ -2903,7 +2906,13 @@
     "usageLoadFailed": "No se pudo cargar el uso de la IA",
     "sessionsLoadFailed": "No se pudieron cargar las sesiones de IA",
     "selectOrgForSessions": "Las sesiones se muestran para una organización a la vez. Las cifras de arriba abarcan todas.",
-    "noFlaggedSessions": "No hay sesiones de IA marcadas"
+    "noFlaggedSessions": "No hay sesiones de IA marcadas",
+    "sessionsTruncated": "Solo se muestran las {{count}} conversaciones más recientes.",
+    "sessionStatus": {
+      "active": "Activa",
+      "closed": "Cerrada",
+      "expired": "Vencida"
+    }
   },
   "aiAgentsPage": {
     "schedules": {
@@ -3110,7 +3119,8 @@
       "confirmDisable": "Confirmar deshabilitación",
       "reenable": "Volver a habilitar",
       "runs": "Ejecuciones",
-      "runNow": "Ejecutar ahora"
+      "runNow": "Ejecutar ahora",
+      "openRun": "Abrir ejecución"
     },
     "toasts": {
       "saved": "Agente guardado",
@@ -3558,7 +3568,14 @@
           "attachedToTicket": "Adjuntado al ticket como nota interna",
           "attachFailed": "No se pudo adjuntar el archivo a ese ticket",
           "attachedButCommentFailed": "Se adjuntó el archivo, pero no se pudo agregar la nota al ticket",
-          "downloadExpired": "Este archivo ha vencido y ya no se puede descargar."
+          "downloadExpired": "Este archivo ha vencido y ya no se puede descargar.",
+          "kinds": {
+            "input_capture": "Entrada",
+            "step_script": "Script del paso",
+            "step_stdout": "Salida del paso",
+            "output": "Salida",
+            "report": "Informe"
+          }
         },
         "workspace": {
           "title": "Lo que se ejecutó en el entorno aislado",
@@ -3571,7 +3588,14 @@
           "exitCode": "salida",
           "timedOut": "tiempo agotado",
           "noExitCode": "sin código de salida",
-          "artifactExpired": "expirado"
+          "artifactExpired": "expirado",
+          "statuses": {
+            "creating": "Iniciando",
+            "ready": "Listo",
+            "destroying": "Eliminándose",
+            "destroyed": "Eliminado",
+            "destroy_failed": "No se pudo eliminar"
+          }
         },
         "progress": {
           "title": "Progreso"
@@ -3846,7 +3870,8 @@
         "agentFallback": "Agente de helpdesk",
         "omittedSiteRestricted": "Oculto porque su acceso está limitado a algunos sitios.",
         "empty": "No hay borradores de IA ni aprobaciones de tickets en este período.",
-        "truncated": "Se muestran las 100 filas con más actividad."
+        "truncated": "Se muestran las 100 filas con más actividad.",
+        "unknownOrganization": "Organización desconocida"
       }
     },
     "wispTrust": {
@@ -5555,6 +5580,10 @@
       "discardNewTitle": "¿Descartar este agente nuevo?",
       "discardNewMessage": "El agente aún no se ha creado. Si sale, se descarta todo lo que ingresó.",
       "leaveConfirm": "Este agente tiene cambios sin guardar. ¿Salir de esta página y descartarlos?"
+    },
+    "linkedAgent": {
+      "disabled": "El agente enlazado «{{name}}» está deshabilitado. Puede volver a habilitarlo más abajo.",
+      "gone": "El agente enlazado ya no existe o usted no puede verlo."
     }
   },
   "apiKeyForm": {

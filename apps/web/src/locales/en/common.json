@@ -3357,14 +3357,18 @@
       "retire": "Retire steps",
       "success": "Steps retired.",
       "failed": "Could not retire the steps.",
-      "empty": "No reviewed steps yet. Save steps from a suggestion to see them here."
+      "empty": "No reviewed steps yet. Save steps from a suggestion to see them here.",
+      "newestOnly": "Only the newest {{count}} reviewed steps are shown.",
+      "confirmTitle": "Retire these steps?",
+      "confirmBody": "Retired steps are no longer suggested and leave this list."
     },
     "empty": "No fixes remembered yet. Fixes appear here after they are run and their outcome is observed.",
     "loadMore": "Load more",
     "never": "Never",
     "retry": "Try again",
     "errors": {
-      "loadFailed": "Could not load fix memory."
+      "loadFailed": "Could not load fix memory.",
+      "loadMoreFailed": "Could not load more fixes. The ones above are still shown."
     }
   },
   "islandError": {

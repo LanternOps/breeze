@@ -4,6 +4,7 @@ import '@/lib/i18n';
 import { Plus } from 'lucide-react';
 import { fetchWithAuth } from '../../stores/auth';
 import { Dialog } from '../shared/Dialog';
+import { PageHeader } from '../shared/PageHeader';
 import { ResponsiveTable, DataCard } from '../shared/ResponsiveTable';
 import { ScopeBadge } from '../shared/ScopeBadge';
 import { LoadErrorState } from '../shared/states/LoadErrorState';
@@ -43,11 +44,7 @@ export default function ToolSourcesPage() {
 
   return (
     <div className="space-y-4 p-4" data-testid="tool-sources-page">
-      <header className="flex flex-wrap items-start justify-between gap-2">
-        <div>
-          <h1 className="text-xl font-semibold">{t('title')}</h1>
-          <p className="max-w-2xl text-sm text-muted-foreground">{t('subtitle')}</p>
-        </div>
+      <PageHeader title={t('title')} description={t('subtitle')} actions={(
         <button
           type="button"
           data-testid="tool-sources-add"
@@ -57,7 +54,7 @@ export default function ToolSourcesPage() {
           <Plus className="h-4 w-4" />
           {t('list.add')}
         </button>
-      </header>
+      )} />
 
       <StateRegion label={t('title')}>
       {loadError ? (

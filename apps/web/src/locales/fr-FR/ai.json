@@ -184,7 +184,9 @@
       "session": "Session directe",
       "sessionHint": "Travaillez-y vous-même. Breeze AI agit dans cette conversation et y demande chaque approbation requise.",
       "wispHint": "Votre assistant permanent. Wisp confie les tâches plus longues à des spécialistes et vous en rend compte."
-    }
+    },
+    "listTruncated": "Seules vos {{count}} conversations les plus récentes sont lues ici. Faites une recherche pour trouver les plus anciennes.",
+    "searchTruncated": "Il peut y avoir d’autres résultats. Saisissez davantage de texte pour affiner la recherche."
   },
   "aiConversationMove": {
     "openInAssistant": "Ouvrir dans Breeze AI",
@@ -549,11 +551,26 @@
       "autoDraft": "Je ne pouvais pas faire de draft automatique à partir de cette conversation — vous pouvez remplir le ticket manuellement.",
       "createTicket": "Impossible de créer le ticket.",
       "restore": "Impossible de charger cette conversation.",
-      "restoreHint": "Ses messages sont toujours enregistrés. Réessayez pour les lire."
+      "restoreHint": "Ses messages sont toujours enregistrés. Réessayez pour les lire.",
+      "rename": "Impossible de renommer la conversation.",
+      "start": "Impossible de démarrer la conversation.",
+      "send": "Impossible d’envoyer le message.",
+      "abortPlan": "Impossible d’interrompre le plan.",
+      "pause": "Impossible de mettre l’IA en pause.",
+      "interrupt": "Impossible d’interrompre la réponse.",
+      "flag": "Impossible de signaler la conversation.",
+      "unflag": "Impossible de retirer le signalement de la conversation."
     },
     "createTicket": "Créer un ticket",
     "dismiss": "Fermer",
-    "conversation": "Conversation"
+    "conversation": "Conversation",
+    "sessionClosed": "La conversation de cet onglet a été fermée. Votre prochain message en commence une nouvelle.",
+    "openTicket": "Ouvrir le ticket",
+    "ticketCreated": "Ticket {{number}} créé",
+    "ticketCreatedResolved": "Ticket {{number}} créé et résolu",
+    "ticketNotResolved": "Le ticket a été créé, mais n’a pas pu être résolu automatiquement. Veuillez le résoudre manuellement.",
+    "ticketTimeNotLogged": "Le ticket a été créé, mais le temps n’a pas pu être enregistré.",
+    "newChat": "Nouvelle conversation"
   },
   "workspaceEmptyState": {
     "title": "Breeze AI",

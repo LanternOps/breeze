@@ -1,13 +1,15 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { AiAttachState, AiPageContext, AiStreamEvent, AiApprovalMode, AiTicketDraft, CreateTicketFromChatInput } from '@breeze/shared';
-import { fetchWithAuth } from './auth';
+import { fetchWithAuth, useAuthStore } from './auth';
 import { openAiSession, type AiSessionView } from './aiSessionOpen';
 import { attachAiSession, attachBackoffMs, shouldReattach, trackAttach, type AttachOutcome } from './aiSessionAttach';
 import { classifySendRefusal } from './aiSendRefusal';
 import { registerLogoutHook } from './logoutHooks';
 import { extractApiError } from '@/lib/apiError';
 import { runAction } from '@/lib/runAction';
+import { navigateTo } from '@/lib/navigation';
+import { hasPermission } from '@/lib/permissions';
 import { classifyHttpFailure, isRetryableAiError, retryModeFor, type AiErrorCode, type AiRetryMode, type AiRetryTarget } from '@/lib/aiErrors';
 import { i18n } from '@/lib/i18n';
 import { findActiveWispGrant, WISP_GRANT_UNUSABLE, wispSessionOrgId, type WispGrantLookup } from '@/lib/wispSession';
@@ -91,6 +93,8 @@ export interface TabState {
    * nothing to read. Not persisted.
    */
   restoreState?: 'loading' | 'failed';
+  /** Why a restored tab came back without its conversation. Said while the tab has none. Not persisted. */
+  lostSession?: 'closed' | 'gone';
   /** A refusal the workspace cannot resolve itself: the banner offers the side panel. */
   errorAction: 'continue_in_panel' | null;
   /**
@@ -181,11 +185,19 @@ interface TabAttachAttempt {
   currentAssistantId: string | null;
 }
 
+/** Kept as it is in saved tabs; shown through `newTabTitle`. */
+const DEFAULT_TAB_TITLE = 'New Chat';
+
+/** The title to show: a tab nobody named says "new chat" in the language of the page. */
+export function newTabTitle(tab: Pick<TabState, 'title' | 'isTitleCustom'>): string {
+  return tab.title === DEFAULT_TAB_TITLE && !tab.isTitleCustom ? i18n.t('ai:workspaceChatPanel.newChat') : tab.title;
+}
+
 function createEmptyTab(title?: string): TabState {
   return {
     id: randomUuid(),
     sessionId: null,
-    title: title ?? 'New Chat',
+    title: title ?? DEFAULT_TAB_TITLE,
     isTitleCustom: false,
     contextLabel: null,
     pageContext: null,
@@ -535,7 +547,10 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         // Gone, closed, not a chat type, or a topology investigation
         // (side panel only, D4): the tab keeps its slot, not the session.
         if (result.kind !== 'ok' || result.view.type === 'topology') {
-          updateTab(tabId, { sessionId: null, messages: [], wisp: undefined, restoreState: undefined });
+          updateTab(tabId, {
+            sessionId: null, messages: [], wisp: undefined, restoreState: undefined,
+            lostSession: result.kind === 'closed' ? 'closed' : 'gone',
+          });
           void resolveTabWisp(tabId);
           return;
         }
@@ -661,7 +676,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
             if (outcome.kind === 'not_found') {
               settleReady('not_found');
               updateTab(tabId, {
-                sessionId: null, messages: [], isLoading: false, isStreaming: false, joinedMidResponse: false,
+                lostSession: 'gone', sessionId: null, messages: [], isLoading: false, isStreaming: false, joinedMidResponse: false,
                 pendingApproval: null, pendingPlan: null, activePlan: null, wisp: undefined,
               });
               // The next conversation in this tab is a new session: find out
@@ -862,11 +877,11 @@ export const useWorkspaceStore = create<WorkspaceState>()(
             });
             if (!res.ok) {
               const data = await res.json().catch(() => null);
-              rollbackIfStillCurrent({ error: extractApiError(data, 'Failed to rename chat') });
+              rollbackIfStillCurrent({ error: extractApiError(data, i18n.t('ai:workspaceChatPanel.errors.rename')) });
             }
           } catch (err) {
             console.error('[Workspace] Rename failed:', err);
-            rollbackIfStillCurrent({ error: 'Failed to rename chat' });
+            rollbackIfStillCurrent({ error: i18n.t('ai:workspaceChatPanel.errors.rename') });
           }
         },
 
@@ -939,13 +954,13 @@ export const useWorkspaceStore = create<WorkspaceState>()(
                   updateTab(tabId, { wisp: undefined });
                   void resolveTabWisp(tabId);
                 }
-                throw new Error(extractApiError(data, 'Failed to create session'));
+                throw new Error(extractApiError(data, i18n.t('ai:workspaceChatPanel.errors.start')));
               }
               const data = await res.json();
               if (stale()) return;
               sessionId = data.id;
               // A session created without a grant is a plain chat for good.
-              updateTab(tabId, { sessionId, isLoading: false, ...(wisp ? {} : { wisp: { kind: 'plain' } }) });
+              updateTab(tabId, { sessionId, lostSession: undefined, isLoading: false, ...(wisp ? {} : { wisp: { kind: 'plain' } }) });
 
               const latestTab = getTab(tabId);
               if (latestTab?.isTitleCustom && latestTab.title !== titleAtCreation) {
@@ -957,7 +972,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
             } catch (err) {
               if (stale()) return;
               updateTab(tabId, {
-                error: err instanceof Error ? err.message : 'Failed to create session',
+                error: err instanceof Error ? err.message : i18n.t('ai:workspaceChatPanel.errors.start'),
                 isLoading: false,
                 composerDraft: restoredDraft(trimmed, getTab(tabId)?.composerDraft ?? ''),
               });
@@ -1086,7 +1101,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
               const failureCode = code ?? classifyHttpFailure(res.status);
               const failure: Partial<TabState> = {
                 isStreaming: false,
-                error: extractApiError(data, 'Failed to send message'),
+                error: extractApiError(data, i18n.t('ai:workspaceChatPanel.errors.send')),
                 errorCode: failureCode,
               };
               if (retry) keepBubble(failure);
@@ -1133,7 +1148,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           } catch (err) {
             if (stale()) return;
             updateTab(tabId, {
-              error: err instanceof Error ? err.message : 'Failed to send message',
+              error: err instanceof Error ? err.message : i18n.t('ai:workspaceChatPanel.errors.send'),
               // #9428: the request or its stream broke; the turn may still have run.
               errorCode: 'disconnect',
               errorDetail: null,
@@ -1297,13 +1312,13 @@ export const useWorkspaceStore = create<WorkspaceState>()(
             });
             if (!res.ok) {
               const data = await res.json().catch(() => null);
-              updateTab(tabId, { error: extractApiError(data, 'Failed to abort plan') });
+              updateTab(tabId, { error: extractApiError(data, i18n.t('ai:workspaceChatPanel.errors.abortPlan')) });
               return;
             }
             updateTab(tabId, { activePlan: null });
           } catch (err) {
             console.error('[Workspace] Plan abort failed:', err);
-            updateTab(tabId, { error: 'Failed to abort plan' });
+            updateTab(tabId, { error: i18n.t('ai:workspaceChatPanel.errors.abortPlan') });
           }
         },
 
@@ -1318,13 +1333,13 @@ export const useWorkspaceStore = create<WorkspaceState>()(
             });
             if (!res.ok) {
               const data = await res.json().catch(() => null);
-              updateTab(tabId, { error: extractApiError(data, 'Failed to pause AI') });
+              updateTab(tabId, { error: extractApiError(data, i18n.t('ai:workspaceChatPanel.errors.pause')) });
               return;
             }
             updateTab(tabId, { isPaused: paused });
           } catch (err) {
             console.error('[Workspace] Pause failed:', err);
-            updateTab(tabId, { error: 'Failed to pause AI' });
+            updateTab(tabId, { error: i18n.t('ai:workspaceChatPanel.errors.pause') });
           }
         },
 
@@ -1337,11 +1352,11 @@ export const useWorkspaceStore = create<WorkspaceState>()(
             const res = await fetchWithAuth(`/ai/sessions/${tab.sessionId}/interrupt`, { method: 'POST' });
             const data = await res.json().catch(() => ({}));
             if (!res.ok || data.interrupted === false) {
-              updateTab(tabId, { error: data.reason || 'Could not interrupt the response' });
+              updateTab(tabId, { error: data.reason || i18n.t('ai:workspaceChatPanel.errors.interrupt') });
             }
           } catch (err) {
             console.error('[Workspace] Interrupt failed:', err);
-            updateTab(tabId, { error: 'Failed to interrupt the response' });
+            updateTab(tabId, { error: i18n.t('ai:workspaceChatPanel.errors.interrupt') });
           } finally {
             updateTab(tabId, { isInterrupting: false });
           }
@@ -1358,13 +1373,13 @@ export const useWorkspaceStore = create<WorkspaceState>()(
             });
             if (!res.ok) {
               const data = await res.json().catch(() => null);
-              updateTab(tabId, { error: extractApiError(data, 'Failed to flag session') });
+              updateTab(tabId, { error: extractApiError(data, i18n.t('ai:workspaceChatPanel.errors.flag')) });
               return;
             }
             updateTab(tabId, { isFlagged: true });
           } catch (err) {
             console.error('[Workspace] Flag failed:', err);
-            updateTab(tabId, { error: 'Failed to flag session' });
+            updateTab(tabId, { error: i18n.t('ai:workspaceChatPanel.errors.flag') });
           }
         },
 
@@ -1386,30 +1401,42 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           const sessionId = tab.sessionId;
           const requestedResolve = payload.status === 'resolved';
           const requestedTime = payload.timeMinutes > 0;
-          const result = await runAction<{ ticketNumber: string; resolved: boolean; timeLogged: boolean; timeLogError?: string }>({
+          const { ticketId, ...result } = await runAction<{ ticketId?: string; ticketNumber: string; resolved: boolean; timeLogged: boolean; timeLogError?: string }>({
             request: () => fetchWithAuth(`/ai/sessions/${sessionId}/ticket`, {
               method: 'POST',
               headers: { 'content-type': 'application/json' },
               body: JSON.stringify(payload),
             }),
-            errorFallback: 'Could not create the ticket.',
+            errorFallback: i18n.t('ai:workspaceChatPanel.errors.createTicket'),
             parseSuccess: (data) => {
-              const d = data as { data?: { internalNumber?: string | null; ticketNumber?: string }; resolved?: boolean; timeLogged?: boolean; timeLogError?: string };
+              const d = data as { data?: { id?: string; internalNumber?: string | null; ticketNumber?: string }; resolved?: boolean; timeLogged?: boolean; timeLogError?: string };
               return {
+                ticketId: d.data?.id,
                 ticketNumber: d.data?.internalNumber ?? d.data?.ticketNumber ?? '',
                 resolved: !!d.resolved,
                 timeLogged: !!d.timeLogged,
                 ...(d.timeLogError ? { timeLogError: d.timeLogError } : {}),
               };
             },
-            successMessage: (r) => `Ticket ${r.ticketNumber} created${r.resolved ? ' and resolved' : ''}`,
+          });
+          // Not runAction's own success toast: that one cannot carry the way to the ticket.
+          const mayOpen = ticketId && hasPermission(useAuthStore.getState().user?.permissions, 'tickets', 'read');
+          showToast({
+            type: 'success',
+            message: result.resolved
+              ? i18n.t('ai:workspaceChatPanel.ticketCreatedResolved', { number: result.ticketNumber })
+              : i18n.t('ai:workspaceChatPanel.ticketCreated', { number: result.ticketNumber }),
+            ...(mayOpen ? {
+              duration: 10_000,
+              action: { label: i18n.t('ai:workspaceChatPanel.openTicket'), onClick: () => { void navigateTo(`/tickets/${ticketId}`); } },
+            } : {}),
           });
           // Partial-success warnings: only when the user asked for something that didn't happen.
           if (requestedResolve && !result.resolved) {
-            showToast({ type: 'warning', message: 'Ticket created, but it could not be resolved automatically — please resolve it manually.' });
+            showToast({ type: 'warning', message: i18n.t('ai:workspaceChatPanel.ticketNotResolved') });
           }
           if (requestedTime && !result.timeLogged) {
-            showToast({ type: 'warning', message: `Ticket created, but the time entry could not be logged.${result.timeLogError ? ` ${result.timeLogError}` : ''}` });
+            showToast({ type: 'warning', message: `${i18n.t('ai:workspaceChatPanel.ticketTimeNotLogged')}${result.timeLogError ? ` ${result.timeLogError}` : ''}` });
           }
           return result;
         },
@@ -1422,13 +1449,13 @@ export const useWorkspaceStore = create<WorkspaceState>()(
             const res = await fetchWithAuth(`/ai/sessions/${tab.sessionId}/flag`, { method: 'DELETE' });
             if (!res.ok) {
               const data = await res.json().catch(() => null);
-              updateTab(tabId, { error: extractApiError(data, 'Failed to unflag session') });
+              updateTab(tabId, { error: extractApiError(data, i18n.t('ai:workspaceChatPanel.errors.unflag')) });
               return;
             }
             updateTab(tabId, { isFlagged: false });
           } catch (err) {
             console.error('[Workspace] Unflag failed:', err);
-            updateTab(tabId, { error: 'Failed to unflag session' });
+            updateTab(tabId, { error: i18n.t('ai:workspaceChatPanel.errors.unflag') });
           }
         },
 

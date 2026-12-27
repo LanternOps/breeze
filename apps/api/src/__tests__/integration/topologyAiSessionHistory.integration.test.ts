@@ -24,7 +24,7 @@ const READ = [{ resource: 'topology', action: 'read' }, { resource: 'devices', a
 function app() {
   return new Hono().use('*', authMiddleware)
     .get('/list', async (c) => c.json(await listSessions(c.get('auth'), { page: Number(c.req.query('page') ?? 1), limit: Number(c.req.query('limit') ?? 20) })))
-    .get('/search', async (c) => c.json(await searchSessions(c.get('auth'), c.req.query('q')!, { limit: 20 })))
+    .get('/search', async (c) => c.json((await searchSessions(c.get('auth'), c.req.query('q')!, { limit: 20 })).results))
     .get('/session/:id', async (c) => c.json({ session: await getSession(c.req.param('id'), c.get('auth')) }))
     .get('/messages/:id', async (c) => c.json(await getSessionMessages(c.req.param('id'), c.get('auth'))))
     .get('/admin', async (c) => c.json(await getSessionHistory(c.get('auth').orgId!, { limit: 50 }, await resolveTopologySessionVisibility(c.get('auth')))));

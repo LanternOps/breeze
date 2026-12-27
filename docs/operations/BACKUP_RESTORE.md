@@ -66,14 +66,16 @@ export BACKUP_ENCRYPTION_KEY="a-strong-passphrase-at-least-32-chars"
 # Required for --storage
 export S3_ENDPOINT="http://localhost:9000"
 export S3_BUCKET="breeze"
-export S3_ACCESS_KEY="minioadmin"
-export S3_SECRET_KEY="minioadmin"
+export S3_ACCESS_KEY="<your-access-key>"
+export S3_SECRET_KEY="<your-secret-key>"
 
 # Optional overrides
 export BACKUP_DIR="/var/backups/breeze"          # default: /var/backups/breeze
 export BACKUP_RETENTION_DAYS="30"                # default: 30
 export BACKUP_STORAGE_TOOL="mc"                  # default: auto-detect (mc or aws)
 ```
+
+Do not run the object store with its default credentials (such as `minioadmin`): anyone can guess them. Create your own access key pair and use it here.
 
 ## Manual Backup
 
@@ -294,8 +296,8 @@ Search API logs for:
    BACKUP_ENCRYPTION_KEY=your-strong-passphrase-here
    S3_ENDPOINT=http://localhost:9000
    S3_BUCKET=breeze
-   S3_ACCESS_KEY=minioadmin
-   S3_SECRET_KEY=minioadmin
+   S3_ACCESS_KEY="<your-access-key>"
+   S3_SECRET_KEY="<your-secret-key>"
    BACKUP_DIR=/var/backups/breeze
    BACKUP_RETENTION_DAYS=30
    EOF
