@@ -461,8 +461,9 @@ export default function PrintersPage() {
         </div>
       )}
       {readsAllowed && scope.status !== 'error' && !fleetFailed && noPrintersYet && noPrinters}
+      {/* A card counts without the search, so its list drops it. */}
       {showMain && fleetData && (
-        <PrinterSummaryCards summary={fleetData.summary} estimatesMissing={estimatesMissing} active={filters.state} onSelect={(state) => setFilters({ state })} />
+        <PrinterSummaryCards summary={fleetData.summary} estimatesMissing={estimatesMissing} active={filters.state} onSelect={(state) => setFilters({ state, query: '' })} />
       )}
       {showMain && fleetData?.truncated && (
         <div className="rounded-md border border-warning/40 bg-warning/10 px-4 py-3 text-sm" data-testid="printers-truncated">

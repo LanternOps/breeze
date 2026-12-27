@@ -2256,7 +2256,7 @@
         "builtInReadOnly": "Les modèles intégrés ne peuvent pas être modifiés. Faites une copie pour l’adapter.",
         "readOnly": "Vous pouvez consulter les modèles SNMP, mais pas les modifier.",
         "makeCopy": "Faire une copie",
-        "needsOrg": "Un modèle appartient à une organisation. Choisissez une organisation dans l’en-tête pour en créer un.",
+        "needsOrg": "Choisissez l’organisation à laquelle ce modèle appartient.",
         "copyName": "{{name}} (copie)",
         "unsaved": {
           "title": "Abandonner les modifications non enregistrées ?",
@@ -2328,7 +2328,7 @@
         "summary": {
           "configured": "Configuré",
           "snmpWarnings": "Avertissements SNMP",
-          "shown": "Dans cette liste"
+          "shown": "Sans filtres"
         },
         "assets": "Actifs",
         "assetsDescription": "Vue unifiée des sondages et vérifications réseau de SNMP par actif découvert.",

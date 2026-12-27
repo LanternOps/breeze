@@ -2256,7 +2256,7 @@
         "builtInReadOnly": "Las plantillas integradas no se pueden cambiar. Haz una copia para modificarla.",
         "readOnly": "Puedes ver las plantillas SNMP, pero no cambiarlas.",
         "makeCopy": "Hacer una copia",
-        "needsOrg": "Una plantilla pertenece a una organización. Elige una organización en el encabezado para crear una.",
+        "needsOrg": "Elige la organización a la que pertenece esta plantilla.",
         "copyName": "{{name}} (copia)",
         "unsaved": {
           "title": "¿Descartar los cambios sin guardar?",
@@ -2328,7 +2328,7 @@
         "summary": {
           "configured": "Configurado",
           "snmpWarnings": "SNMP Advertencias",
-          "shown": "En esta lista"
+          "shown": "Sin filtros"
         },
         "assets": "Activos",
         "assetsDescription": "Vista unificada de sondeos SNMP y comprobaciones de red por activo descubierto.",

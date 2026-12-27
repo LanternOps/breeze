@@ -147,6 +147,14 @@ describe('PrintersPage — supplies', () => {
     expect(desktop().getAllByTestId(/^printer-row-/)).toHaveLength(FLEET.printers.length);
   });
 
+  it('a card takes the search off, so that it opens as many rows as it counts', async () => {
+    window.history.replaceState(window.history.state, '', '/monitoring/printers#supplies&q=nothing-like-it');
+    renderPage({ fleet: FLEET });
+    await userEvent.click(await screen.findByTestId('printers-card-low'));
+    expect(desktop().getAllByTestId(/^printer-row-/)).toHaveLength(2);
+    expect(screen.getByTestId('printers-search')).toHaveValue('');
+  });
+
   it('the low supplies card shows low and critical rows, critical first', async () => {
     renderPage({ fleet: FLEET });
     await userEvent.click(await screen.findByTestId('printers-card-low'));
@@ -490,6 +498,21 @@ describe('PrintersPage — a printer that stopped reporting', () => {
     const r = await desktop().findByTestId('printer-row-p-only');
     expect(cell(r, 'Black Toner: 8 % left')).toHaveTextContent(/as of .*28/i);
     expect(cell(r, '~5 days')).toHaveTextContent(/as of .*28/i);
+  });
+
+  it('names the year of a value that is not from this year', async () => {
+    const lastYear = new Date().getFullYear() - 1;
+    renderPage({ fleet: withRow({ state: 'not_reporting', stateReason: 'failing', lastPolledAt: `${lastYear}-06-15T10:00:00Z`, supplies: [supply({ percent: 8, runsOutInDays: 5 })] }) });
+    const r = await desktop().findByTestId('printer-row-p-only');
+    expect(within(r).getByText(/Not reporting since/)).toHaveTextContent(String(lastYear));
+    expect(cell(r, 'Black Toner: 8 % left')).toHaveTextContent(String(lastYear));
+  });
+
+  it('leaves the year out for a value from this year', async () => {
+    const year = new Date().getFullYear();
+    renderPage({ fleet: withRow({ state: 'not_reporting', stateReason: 'failing', lastPolledAt: new Date().toISOString() }) });
+    const r = await desktop().findByTestId('printer-row-p-only');
+    expect(within(r).getByText(/Not reporting since/)).not.toHaveTextContent(String(year));
   });
 
   it('leaves the values of a reporting printer undated', async () => {

@@ -71,6 +71,14 @@ export default function MonitoringPage() {
   // SNMP templates and the add dialog are not filtered by site, but they belong
   // to the header's organization: they wait until the site has settled which one.
   const orgSettled = siteScope.status !== 'reading' && siteScope.status !== 'pending';
+  // Open templates stay while the site is looked up again (Retry, another site):
+  // they belong to the organization that the header still shows.
+  const templatesOrg = currentOrgId ?? 'none';
+  const templatesShownFor = useRef<string | null>(null);
+  const showTemplates = (activeTab === 'templates' || templateDirty) && (orgSettled || templatesShownFor.current === templatesOrg);
+  useEffect(() => {
+    templatesShownFor.current = showTemplates ? templatesOrg : null;
+  }, [showTemplates, templatesOrg]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -175,10 +183,10 @@ export default function MonitoringPage() {
         </div>
       )}
 
-      {(activeTab === 'templates' || templateDirty) && orgSettled && (
+      {showTemplates && (
         <div {...panel('templates')} hidden={activeTab !== 'templates'}>
           {/* Keyed: both read on mount, and the editor's form belongs to one organization. */}
-          <div key={currentOrgId ?? 'none'} className="grid gap-6 xl:grid-cols-[2fr_1fr]">
+          <div key={templatesOrg} className="grid gap-6 xl:grid-cols-[2fr_1fr]">
             <SNMPTemplateList
               selectedTemplateId={selectedTemplateId}
               refreshToken={templateRefreshToken}

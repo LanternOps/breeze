@@ -2256,7 +2256,7 @@
         "builtInReadOnly": "I modelli predefiniti non possono essere modificati. Crea una copia per adattarla.",
         "readOnly": "Puoi leggere i modelli SNMP, ma non modificarli.",
         "makeCopy": "Crea una copia",
-        "needsOrg": "Un modello appartiene a un'organizzazione. Scegli un'organizzazione nell'intestazione per crearne uno.",
+        "needsOrg": "Scegli l'organizzazione a cui appartiene questo modello.",
         "copyName": "{{name}} (copia)",
         "unsaved": {
           "title": "Eliminare le modifiche non salvate?",
@@ -2328,7 +2328,7 @@
         "summary": {
           "configured": "Configurato",
           "snmpWarnings": "Avvisi SNMP",
-          "shown": "In questo elenco"
+          "shown": "Senza filtri"
         },
         "assets": "Risorse",
         "assetsDescription": "Visualizzazione unificata del polling SNMP e dei controlli di rete per risorsa rilevata.",

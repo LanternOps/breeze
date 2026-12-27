@@ -2256,7 +2256,7 @@
         "builtInReadOnly": "Os modelos integrados não podem ser alterados. Faça uma cópia para alterá-lo.",
         "readOnly": "Você pode ver os modelos SNMP, mas não alterá-los.",
         "makeCopy": "Fazer uma cópia",
-        "needsOrg": "Um modelo pertence a uma organização. Escolha uma organização no cabeçalho para criar um.",
+        "needsOrg": "Escolha a organização à qual este modelo pertence.",
         "copyName": "{{name}} (cópia)",
         "unsaved": {
           "title": "Descartar as alterações não salvas?",
@@ -2328,7 +2328,7 @@
         "summary": {
           "configured": "Configurado",
           "snmpWarnings": "Avisos SNMP",
-          "shown": "Nesta lista"
+          "shown": "Sem filtros"
         },
         "assets": "Ativos",
         "assetsDescription": "Visão unificada de polling SNMP e verificações de rede por ativo descoberto.",

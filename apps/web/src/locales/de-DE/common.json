@@ -2256,7 +2256,7 @@
         "builtInReadOnly": "Integrierte Vorlagen können nicht geändert werden. Erstellen Sie eine Kopie, um sie anzupassen.",
         "readOnly": "Sie können SNMP-Vorlagen lesen, aber nicht ändern.",
         "makeCopy": "Kopie erstellen",
-        "needsOrg": "Eine Vorlage gehört zu einer Organisation. Wählen Sie oben eine Organisation aus, um eine zu erstellen.",
+        "needsOrg": "Wählen Sie die Organisation, zu der diese Vorlage gehört.",
         "copyName": "{{name}} (Kopie)",
         "unsaved": {
           "title": "Nicht gespeicherte Änderungen verwerfen?",
@@ -2328,7 +2328,7 @@
         "summary": {
           "configured": "Konfiguriert",
           "snmpWarnings": "SNMP Warnungen",
-          "shown": "In dieser Liste"
+          "shown": "Ohne Filter"
         },
         "assets": "Assets",
         "assetsDescription": "Einheitliche Ansicht von SNMP-Abfragen und Netzwerkprüfungen pro erkanntem Asset.",

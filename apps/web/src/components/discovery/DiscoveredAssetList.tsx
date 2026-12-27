@@ -285,6 +285,12 @@ interface DiscoveredAssetListProps {
   profileNamesState?: ProfileNamesState;
 }
 
+/** Opens the record of a clicked row. A click that ends a text selection (to copy an address) stays here. */
+function openRecord(assetId: string): void {
+  if (window.getSelection()?.isCollapsed === false) return;
+  void navigateTo(`/devices/network/${assetId}`);
+}
+
 export default function DiscoveredAssetList({ timezone, siteId, profileNames, profileNamesState = 'known' }: DiscoveredAssetListProps) {
   const { t } = useTranslation('discovery');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
@@ -748,7 +754,7 @@ export default function DiscoveredAssetList({ timezone, siteId, profileNames, pr
                 filteredAssets.map(asset => (
                   <tr
                     key={asset.id}
-                    onClick={() => void navigateTo(`/devices/network/${asset.id}`)}
+                    onClick={() => openRecord(asset.id)}
                     className={`cursor-pointer transition ${asset.approvalStatus === 'pending' ? 'bg-warning/5 hover:bg-warning/10' : 'hover:bg-muted/40'}`}
                   >
                     {mayDecide && <td className="px-4 py-3 align-top">
@@ -783,7 +789,7 @@ export default function DiscoveredAssetList({ timezone, siteId, profileNames, pr
             filteredAssets.map(asset => (
               <DataCard
                 key={asset.id}
-                onClick={() => void navigateTo(`/devices/network/${asset.id}`)}
+                onClick={() => openRecord(asset.id)}
                 className={asset.approvalStatus === 'pending' ? 'bg-warning/5' : undefined}
               >
                 <div className="flex items-start gap-3">

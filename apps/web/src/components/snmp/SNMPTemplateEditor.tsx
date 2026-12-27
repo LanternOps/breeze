@@ -6,16 +6,22 @@ import { asList } from '@/lib/asList';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { usePermissions } from '@/lib/permissions';
 import { handleActionError, runAction } from '@/lib/runAction';
-import { useOrgStore } from '../../stores/orgStore';
+import { useNewRecordOrg } from '../../hooks/useNewRecordOrg';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { NewRecordOrgField } from '../shared/NewRecordOrgField';
 import { useUnsavedGuard } from '../settings/partnerSettings/useUnsavedGuard';
 
 type OidRow = {
   id: string;
   oid: string;
   name: string;
+  /** '' when none is stored. */
   type: string;
   description: string;
+  /** The type it came with, to offer beside the usual ones. */
+  storedType?: string;
+  /** What is stored beside the fields of the form (label, unit, mode, cadence, ...). A save replaces the whole list, so it goes back as it came. */
+  stored?: Record<string, unknown>;
 };
 
 type Template = {
@@ -60,13 +66,29 @@ const formOf = (template: Pick<Template, 'name' | 'vendor' | 'deviceType' | 'des
 const EMPTY_TEMPLATE: Template = { id: '', name: '', vendor: '', deviceType: '', description: '', builtIn: false, oids: [] };
 const OID_PAGE = 25;
 
+const OID_TYPES = [
+  ['Gauge', 'longTail.snmp.SNMPTemplateEditor.oidTypes.gauge'],
+  ['Counter64', 'longTail.snmp.SNMPTemplateEditor.oidTypes.counter64'],
+  ['TimeTicks', 'longTail.snmp.SNMPTemplateEditor.oidTypes.timeTicks'],
+  ['Integer', 'longTail.snmp.SNMPTemplateEditor.oidTypes.integer'],
+  ['OctetString', 'longTail.snmp.SNMPTemplateEditor.oidTypes.octetString'],
+] as const;
+const isUsualType = (type: string) => OID_TYPES.some(([value]) => value === type);
+
+/** The keys that `normalizeOid` reads into the form. */
+const FORM_KEYS: ReadonlySet<string> = new Set(['id', 'oid', 'objectId', 'name', 'metricName', 'type', 'dataType', 'description']);
+
 function normalizeOid(raw: Record<string, unknown>, index: number): OidRow {
+  const type = String(raw.type ?? raw.dataType ?? '');
   return {
     id: String(raw.id ?? `oid-${index}`),
     oid: String(raw.oid ?? raw.objectId ?? ''),
     name: String(raw.name ?? raw.metricName ?? ''),
-    type: String(raw.type ?? raw.dataType ?? 'Gauge'),
-    description: String(raw.description ?? '')
+    type,
+    description: String(raw.description ?? ''),
+    storedType: type,
+    // The API takes a field that is left out, not one that is null.
+    stored: Object.fromEntries(Object.entries(raw).filter(([key, value]) => !FORM_KEYS.has(key) && value !== null))
   };
 }
 
@@ -171,9 +193,12 @@ export default function SNMPTemplateEditor({ selectedTemplateId, refreshToken = 
   const [opened, setOpened] = useState<Template>(EMPTY_TEMPLATE);
   const { can } = usePermissions();
   const mayWrite = can('devices', 'write');
-  const currentOrgId = useOrgStore((state) => state.currentOrgId);
-  // A template belongs to one organization, which the route takes from the body.
-  const needsOrg = mayWrite && templateId === '' && !currentOrgId;
+  // A new template belongs to one organization, which the route takes from the body.
+  const newOrg = useNewRecordOrg(false);
+  const isNew = templateId === '';
+  // Save was held because no organization is chosen.
+  const [orgUnsetHeld, setOrgUnsetHeld] = useState(false);
+  const orgRef = useRef<HTMLSelectElement>(null);
   const readOnly = !mayWrite || opened.builtIn;
   const dirty = !readOnly && formOf({ name, vendor, deviceType, description, oids }) !== formOf(opened);
   const dirtyRef = useRef(dirty);
@@ -350,7 +375,7 @@ export default function SNMPTemplateEditor({ selectedTemplateId, refreshToken = 
     return () => window.clearTimeout(timer);
   }, [fetchOidBrowserResults, oidQuery]);
 
-  const updateOid = (id: string, field: keyof OidRow, value: string) => {
+  const updateOid = (id: string, field: 'oid' | 'name' | 'type' | 'description', value: string) => {
     setOidValidationResults(prev => prev.filter(result => result.id !== id));
     setOids(prev => prev.map(oid => (oid.id === id ? { ...oid, [field]: value } : oid)));
   };
@@ -406,7 +431,8 @@ export default function SNMPTemplateEditor({ selectedTemplateId, refreshToken = 
           oid: entry.oid,
           name: entry.name,
           type: entry.type || 'Gauge',
-          description: entry.description
+          description: entry.description,
+          storedType: entry.type || 'Gauge'
         }
       ];
     });
@@ -415,6 +441,11 @@ export default function SNMPTemplateEditor({ selectedTemplateId, refreshToken = 
   const handleSave = async () => {
     if (!name.trim()) {
       setError(t('longTail.snmp.SNMPTemplateEditor.errors.templateNameRequired'));
+      return;
+    }
+    if (isNew && newOrg.orgId === null) {
+      setOrgUnsetHeld(true);
+      orgRef.current?.focus();
       return;
     }
 
@@ -429,8 +460,9 @@ export default function SNMPTemplateEditor({ selectedTemplateId, refreshToken = 
           id: row.id,
           oid: row.oid.trim(),
           name: row.name.trim(),
-          type: row.type.trim(),
-          description: row.description.trim()
+          type: row.type.trim() || undefined,
+          description: row.description.trim(),
+          stored: row.stored
         }))
         .filter((row) => row.oid.length > 0);
 
@@ -441,7 +473,7 @@ export default function SNMPTemplateEditor({ selectedTemplateId, refreshToken = 
       // runaction-exempt: checks the OIDs and changes nothing; the answer stands beside each row.
       const validationResponse = await fetchWithAuth('/snmp/oids/validate', {
         method: 'POST',
-        body: JSON.stringify({ oids: oidPayload })
+        body: JSON.stringify({ oids: oidPayload.map(({ stored: _stored, ...row }) => row) })
       });
 
       if (!validationResponse.ok) {
@@ -464,6 +496,7 @@ export default function SNMPTemplateEditor({ selectedTemplateId, refreshToken = 
         deviceType: deviceType.trim(),
         description: description.trim(),
         oids: oidPayload.map(o => ({
+          ...o.stored,
           oid: o.oid,
           name: o.name,
           type: o.type,
@@ -477,7 +510,7 @@ export default function SNMPTemplateEditor({ selectedTemplateId, refreshToken = 
         savedTemplate = await runAction({
           request: () => (templateId
             ? fetchWithAuth(`/snmp/templates/${templateId}`, { method: 'PATCH', body: JSON.stringify(templatePayload) })
-            : fetchWithAuth('/snmp/templates', { method: 'POST', body: JSON.stringify({ ...templatePayload, orgId: currentOrgId ?? undefined }) })),
+            : fetchWithAuth('/snmp/templates', { method: 'POST', body: JSON.stringify({ ...templatePayload, orgId: newOrg.orgId }) })),
           errorFallback: saveError,
           successMessage: t('longTail.snmp.SNMPTemplateEditor.saved', { name: templatePayload.name }),
           parseSuccess: (body) => normalizeTemplate(asRecord(asRecord(body)?.data) ?? asRecord(body) ?? {})
@@ -573,12 +606,6 @@ export default function SNMPTemplateEditor({ selectedTemplateId, refreshToken = 
         </div>
       )}
 
-      {needsOrg && (
-        <p className="rounded-lg border bg-muted/30 px-4 py-3 text-sm" data-testid="snmp-template-needs-org">
-          {t('longTail.snmp.SNMPTemplateEditor.needsOrg')}
-        </p>
-      )}
-
       {readOnly && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/30 px-4 py-3 text-sm" data-testid="snmp-template-read-only">
           <span>{opened.builtIn ? t('longTail.snmp.SNMPTemplateEditor.builtInReadOnly') : t('longTail.snmp.SNMPTemplateEditor.readOnly')}</span>
@@ -595,6 +622,16 @@ export default function SNMPTemplateEditor({ selectedTemplateId, refreshToken = 
       <fieldset disabled={readOnly || saving} className="min-w-0 space-y-6">
       <div className="rounded-lg border bg-card p-6 shadow-xs">
         <h3 className="text-lg font-semibold">{t('longTail.snmp.SNMPTemplateEditor.templateDetails')}</h3>
+        {isNew && !readOnly && newOrg.asks && (
+          <div className="mt-4">
+            <NewRecordOrgField
+              org={newOrg}
+              id="snmp-template-org"
+              unsetMessage={orgUnsetHeld ? t('longTail.snmp.SNMPTemplateEditor.needsOrg') : null}
+              selectRef={orgRef}
+            />
+          </div>
+        )}
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
           <div>
             <label htmlFor={`${fieldId}-name`} className="text-sm font-medium">{t('common:labels.name')}</label>
@@ -705,13 +742,15 @@ export default function SNMPTemplateEditor({ selectedTemplateId, refreshToken = 
                       <select
                         value={row.type}
                         onChange={event => updateOid(row.id, 'type', event.target.value)}
+                        aria-label={t('common:labels.type')}
                         className="mt-2 w-full rounded-md border bg-background px-3 py-2 text-sm"
                       >
-                        <option value="Gauge">{t('longTail.snmp.SNMPTemplateEditor.oidTypes.gauge')}</option>
-                        <option value="Counter64">{t('longTail.snmp.SNMPTemplateEditor.oidTypes.counter64')}</option>
-                        <option value="TimeTicks">{t('longTail.snmp.SNMPTemplateEditor.oidTypes.timeTicks')}</option>
-                        <option value="Integer">{t('longTail.snmp.SNMPTemplateEditor.oidTypes.integer')}</option>
-                        <option value="OctetString">{t('longTail.snmp.SNMPTemplateEditor.oidTypes.octetString')}</option>
+                        {row.storedType !== undefined && !isUsualType(row.storedType) && (
+                          <option value={row.storedType}>{row.storedType || '—'}</option>
+                        )}
+                        {OID_TYPES.map(([value, labelKey]) => (
+                          <option key={value} value={value}>{t(/* i18n-dynamic */ labelKey)}</option>
+                        ))}
                       </select>
                     </div>
                     <div>
@@ -855,7 +894,7 @@ export default function SNMPTemplateEditor({ selectedTemplateId, refreshToken = 
           <button
             type="button"
             onClick={handleSave}
-            disabled={needsOrg || saving || validating}
+            disabled={saving || validating}
             className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
           >
             {saving || validating ? (

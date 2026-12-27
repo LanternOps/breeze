@@ -2256,7 +2256,7 @@
         "builtInReadOnly": "Built-in templates cannot be changed. Make a copy to change it.",
         "readOnly": "You can read SNMP templates, but not change them.",
         "makeCopy": "Make a copy",
-        "needsOrg": "A template belongs to one organization. Choose an organization in the header to create one.",
+        "needsOrg": "Choose the organization that this template belongs to.",
         "copyName": "{{name}} (copy)",
         "unsaved": {
           "title": "Discard unsaved changes?",
@@ -2328,7 +2328,7 @@
         "summary": {
           "configured": "Configured",
           "snmpWarnings": "SNMP Warnings",
-          "shown": "In this list"
+          "shown": "Without filters"
         },
         "assets": "Assets",
         "assetsDescription": "Unified view of SNMP polling and network checks per discovered asset.",

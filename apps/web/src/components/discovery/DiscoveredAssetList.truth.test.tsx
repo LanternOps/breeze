@@ -50,6 +50,20 @@ describe('DiscoveredAssetList: find an asset and open it', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
+  it('a click that ends a text selection does not leave the page', async () => {
+    await show();
+    for (const view of ['responsive-table-desktop', 'responsive-table-cards']) {
+      const address = within(screen.getByTestId(view)).getAllByText(/10\.0\.1\.5/)[0]!;
+      window.getSelection()!.selectAllChildren(address);
+      fireEvent.click(address);
+      expect(navigateTo, view).not.toHaveBeenCalled();
+      window.getSelection()!.removeAllRanges();
+      fireEvent.click(address);
+      expect(navigateTo, view).toHaveBeenCalledWith('/devices/network/sw-1');
+      vi.mocked(navigateTo).mockClear();
+    }
+  });
+
   it('is searched by name, address and MAC, and the search stays in the address', async () => {
     assets = [asset('sw-1'), asset('cam-2', { label: 'Front door', ipAddress: '10.0.1.77', macAddress: 'aa:bb:cc:dd:ee:ff' })];
     const { unmount } = await show();

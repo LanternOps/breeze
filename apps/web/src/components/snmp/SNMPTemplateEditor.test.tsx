@@ -164,7 +164,7 @@ describe('SNMPTemplateEditor — what may be changed, and what is lost', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     grants.write = true;
-    useOrgStore.setState({ currentOrgId: 'org-1' });
+    useOrgStore.setState({ currentOrgId: 'org-1', allOrgs: false, organizations: [] });
     browse.data = { total: 1, results: [oid] };
     fetchWithAuthMock.mockImplementation(async (input, init) => {
       const url = String(input);
@@ -250,11 +250,84 @@ describe('SNMPTemplateEditor — what may be changed, and what is lost', () => {
     expect(nameBox()).toHaveValue('Half typed');
   });
 
-  it('does not send a new template that belongs to no organization, and says why', async () => {
-    useOrgStore.setState({ currentOrgId: null });
+  // What the API stores beside the fields of the form (`oidSchema`), and one that no form knows.
+  const FULL = {
+    ...CUSTOM,
+    oids: [
+      { oid: '1.3.6.1.2.1.43.11.1.1.6', name: 'supplyName', type: 'string', description: 'Supply', label: 'Supply name', unit: 'text', mode: 'walk', cadence: 'slow', later: 7 },
+      { oid: '1.3.6.1.2.1.43.11.1.1.9', name: 'supplyLevel', type: 'table', label: 'Level', unit: null, mode: 'walk', cadence: 'fast' },
+    ],
+  };
+  const serveTemplates = (...templates: object[]) => {
+    const read = fetchWithAuthMock.getMockImplementation()!;
+    fetchWithAuthMock.mockImplementation(async (input, init) => (String(input) === '/snmp/templates' && !init?.method ? makeJsonResponse({ data: templates }) : read(input, init)));
+  };
+  const sent = () => JSON.parse(String(saves()[0]![1]!.body));
+  const save = async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Save template' }));
+    await waitFor(() => expect(saves()).toHaveLength(1));
+  };
+  const SUPPLY_NAME = { oid: '1.3.6.1.2.1.43.11.1.1.6', name: 'supplyName', type: 'string', description: 'Supply', label: 'Supply name', unit: 'text', mode: 'walk', cadence: 'slow', later: 7 };
+  const SUPPLY_LEVEL = { oid: '1.3.6.1.2.1.43.11.1.1.9', name: 'supplyLevel', type: 'table', description: '', label: 'Level', mode: 'walk', cadence: 'fast' };
+
+  it('a copy keeps every stored field of its OIDs', async () => {
+    serveTemplates({ ...FULL, id: 'tpl-3', name: 'Xerox', source: 'builtin' });
+    render(<SNMPTemplateEditor selectedTemplateId="tpl-3" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Make a copy' }));
+    await save();
+    expect(sent().oids).toEqual([SUPPLY_NAME, SUPPLY_LEVEL]);
+  });
+
+  it('an edit keeps every stored field, a new row has none, and a removed row takes its own away', async () => {
+    serveTemplates(FULL);
+    render(<SNMPTemplateEditor selectedTemplateId="tpl-1" />);
+    fireEvent.change(await screen.findByDisplayValue('supplyName'), { target: { value: 'supply' } });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Remove' })[1]!);
+    fireEvent.click(screen.getByRole('button', { name: 'Add OID' }));
+    fireEvent.change(screen.getAllByPlaceholderText('1.3.6.1.2.1.1.3.0')[1]!, { target: { value: '1.3.6.1.2.1.43.11.1.1.9' } });
+    fireEvent.change(screen.getAllByPlaceholderText('System Uptime')[1]!, { target: { value: 'level' } });
+    await save();
+    expect(saves()[0]![1]!.method).toBe('PATCH');
+    expect(sent().oids).toEqual([
+      { ...SUPPLY_NAME, name: 'supply' },
+      { oid: '1.3.6.1.2.1.43.11.1.1.9', name: 'level', type: 'Gauge', description: '' },
+    ]);
+  });
+
+  it('shows the stored type of an OID as it is, and changes it only when the person does', async () => {
+    const { type: _type, ...untyped } = FULL.oids[1]!;
+    serveTemplates({ ...FULL, id: 'tpl-3', source: 'builtin', oids: [...FULL.oids, untyped] });
+    render(<SNMPTemplateEditor selectedTemplateId="tpl-3" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Make a copy' }));
+    const types = () => screen.getAllByRole<HTMLSelectElement>('combobox', { name: 'Type' });
+    expect(types().map((select) => select.selectedOptions[0]!.textContent)).toEqual(['string', 'table', '—']);
+    fireEvent.change(types()[0]!, { target: { value: 'Counter64' } });
+    // The stored one can be chosen again.
+    expect(within(types()[0]!).getByRole('option', { name: 'string' })).toBeInTheDocument();
+    await save();
+    expect(sent().oids.map((row: { type?: string }) => row.type)).toEqual(['Counter64', 'table', undefined]);
+  });
+
+  it('with all organizations selected the person chooses the organization of a copy here', async () => {
+    const organization = (id: string, name: string) => ({ id, partnerId: 'p', name, status: 'active', createdAt: '' });
+    useOrgStore.setState({ currentOrgId: null, allOrgs: true, organizationsLoaded: true, organizations: [organization('org-1', 'Acme'), organization('org-2', 'Globex')] as never });
+    render(<SNMPTemplateEditor selectedTemplateId="tpl-3" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Make a copy' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save template' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Choose the organization that this template belongs to');
+    expect(saves()).toHaveLength(0);
+
+    fireEvent.change(screen.getByRole('combobox', { name: 'Organization' }), { target: { value: 'org-2' } });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(nameBox()).toHaveValue('Generic Printer (copy)');
+    await save();
+    expect(sent()).toMatchObject({ orgId: 'org-2', name: 'Generic Printer (copy)' });
+  });
+
+  it('asks for no organization when the header shows one', async () => {
     render(<SNMPTemplateEditor selectedTemplateId="" />);
-    expect(await screen.findByTestId('snmp-template-needs-org')).toHaveTextContent('Choose an organization');
-    expect(screen.getByRole('button', { name: 'Save template' })).toBeDisabled();
+    await waitFor(() => expect(nameBox()).toHaveValue(''));
+    expect(screen.queryByRole('combobox', { name: 'Organization' })).toBeNull();
   });
 
   it('takes no change while it saves', async () => {

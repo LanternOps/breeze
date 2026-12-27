@@ -52,7 +52,7 @@ const REACHABILITY_SOURCE_KEYS: Record<string, string> = {
  */
 type CollectionState = 'not_configured' | 'paused' | 'no_template' | 'no_agent' | 'never_polled' | 'collecting' | 'partial' | 'failing';
 
-/** Every poll failed, also when none ever succeeded. */
+/** The last poll failed, also when none ever succeeded. */
 const FAILED_STATUSES: ReadonlySet<string> = new Set(['offline', 'warning', 'asset_missing', 'asset_no_site']);
 
 function collectionStateOf(snmp: MonitoringAsset['snmp']): CollectionState {
@@ -62,7 +62,8 @@ function collectionStateOf(snmp: MonitoringAsset['snmp']): CollectionState {
   if (snmp.lastStatus === 'no_agent_in_site') return 'no_agent';
   if (!snmp.lastPolled && !(snmp.lastStatus && FAILED_STATUSES.has(snmp.lastStatus))) return 'never_polled';
   if (snmp.lastStatus === 'online') return 'collecting';
-  if (snmp.lastStatus === 'warning') return 'partial';
+  // A warning brought no value; without an earlier one there is nothing partial.
+  if (snmp.lastStatus === 'warning' && snmp.lastPolled) return 'partial';
   return 'failing';
 }
 

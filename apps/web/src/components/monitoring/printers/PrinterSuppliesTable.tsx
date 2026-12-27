@@ -41,6 +41,12 @@ export function LoadingLine() {
 
 const stopRowClick = (e: MouseEvent) => e.stopPropagation();
 
+/** The day of a last value, with its year when that is not the current one. */
+function lastDay(at: string): string {
+  const year = (value: string | Date) => formatDate(value, { year: 'numeric' });
+  return formatDate(at, { day: 'numeric', month: 'short', ...(year(at) === year(new Date()) ? {} : { year: 'numeric' as const }) });
+}
+
 /**
  * `loading` renders the same table with a single progress row, so the table
  * stays mounted from the first frame to the loaded rows instead of swapping in.
@@ -102,7 +108,7 @@ export function PrinterSuppliesTable({ rows, showOrg, loading = false, estimates
         <div className="space-y-0.5">
           <div className="text-xs font-medium text-warning">
             {row.lastPolledAt
-              ? t('printers.state.notReportingSince', { date: formatDate(row.lastPolledAt, { day: 'numeric', month: 'short' }) })
+              ? t('printers.state.notReportingSince', { date: lastDay(row.lastPolledAt) })
               : t('printers.state.notReporting')}
           </div>
           {reasonKey && <div className="text-xs text-muted-foreground">{t(/* i18n-dynamic */ reasonKey)}</div>}
@@ -133,7 +139,7 @@ export function PrinterSuppliesTable({ rows, showOrg, loading = false, estimates
     return (
       <div className="text-muted-foreground">
         {value}
-        <div className="text-xs">{t('printers.asOf', { date: formatDate(row.lastPolledAt, { day: 'numeric', month: 'short' }) })}</div>
+        <div className="text-xs">{t('printers.asOf', { date: lastDay(row.lastPolledAt) })}</div>
       </div>
     );
   };

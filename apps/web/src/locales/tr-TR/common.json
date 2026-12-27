@@ -2256,7 +2256,7 @@
         "builtInReadOnly": "Yerleşik şablonlar değiştirilemez. Değiştirmek için bir kopyasını oluşturun.",
         "readOnly": "SNMP şablonlarını okuyabilir, ancak değiştiremezsiniz.",
         "makeCopy": "Kopya oluştur",
-        "needsOrg": "Bir şablon tek bir kuruluşa aittir. Oluşturmak için üst bölümden bir kuruluş seçin.",
+        "needsOrg": "Bu şablonun ait olduğu kuruluşu seçin.",
         "copyName": "{{name}} (kopya)",
         "unsaved": {
           "title": "Kaydedilmemiş değişiklikler silinsin mi?",
@@ -2328,7 +2328,7 @@
         "summary": {
           "configured": "Yapılandırıldı",
           "snmpWarnings": "SNMP Uyarılar",
-          "shown": "Bu listede"
+          "shown": "Filtresiz"
         },
         "assets": "Varlıklar",
         "assetsDescription": "SNMP yoklamasının ve keşfedilen varlık başına ağ kontrollerinin birleşik görünümü.",

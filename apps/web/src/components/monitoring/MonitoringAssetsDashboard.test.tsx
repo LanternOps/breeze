@@ -275,6 +275,26 @@ describe('MonitoringAssetsDashboard — tiles, filters and the address', () => {
     expect(window.location.hash).toBe('#assets');
   });
 
+  it('calls an asset failing when its polls brought nothing yet, and partial when they once did', async () => {
+    wire([{ ...baseAsset, id: 'never', snmp: snmp({ lastStatus: 'warning', lastPolled: null }) }, { ...baseAsset, id: 'once', snmp: snmp({ lastStatus: 'warning' }) }]);
+    render(<MonitoringAssetsDashboard />);
+    expect(await rows()).toHaveLength(2);
+    const collection = (id: string) => within(screen.getByTestId('responsive-table-desktop')).getByTestId(`monitoring-asset-collection-${id}`);
+    expect(collection('never')).toHaveTextContent('Failing');
+    expect(collection('once')).toHaveTextContent('Partial');
+  });
+
+  it('the last tile says that it counts without the filters', async () => {
+    window.location.hash = '#assets&q=edge';
+    wire(FLEET);
+    render(<MonitoringAssetsDashboard />);
+    expect(await rows()).toEqual(['cut']);
+    expect(tile('all')).toHaveTextContent('Without filters');
+    expect(tile('all')).toHaveTextContent('5');
+    fireEvent.click(tile('all'));
+    expect(await rows()).toHaveLength(5);
+  });
+
   it('is searched by name and address, and narrowed by type', async () => {
     wire([...FLEET, { ...baseAsset, id: 'ip', hostname: null, ipAddress: '192.168.7.9' }]);
     render(<MonitoringAssetsDashboard />);
