@@ -3,7 +3,9 @@ import { z } from 'zod';
 import { optionalQueryBoolean } from '@breeze/shared';
 import { zValidator } from '../../lib/validation';
 import { requireScope, requirePermission, type AuthContext } from '../../middleware/auth';
-import { PERMISSIONS } from '../../services/permissions';
+import { PERMISSIONS, hasPermission, type UserPermissions } from '../../services/permissions';
+import { contractAccessConditions } from '../../services/contractListQuery';
+import { contractActorFrom } from './contracts';
 import {
   listContractDocuments,
   getContractDocumentPdf,
@@ -42,6 +44,16 @@ function authFrom(c: { get: (k: string) => unknown }): AuthContext {
   return c.get('auth') as AuthContext;
 }
 
+/** Which contracts may be named beside an agreement: those this caller can open,
+ *  so contracts:read, a scope the contract routes admit, and their own row
+ *  access. Undefined = none. */
+function contractReadableBy(c: { get: (k: string) => unknown }) {
+  const perms = c.get('permissions') as UserPermissions | undefined;
+  if (authFrom(c).scope === 'organization' || !perms) return undefined;
+  if (!hasPermission(perms, PERMISSIONS.CONTRACTS_READ.resource, PERMISSIONS.CONTRACTS_READ.action)) return undefined;
+  return contractAccessConditions({}, contractActorFrom(c));
+}
+
 /** Mirrors templates.ts's handleTemplateError — the one error class the service throws maps to its own status/code. */
 function handleDocumentError(c: { json: (b: unknown, s: number) => Response }, err: unknown): Response {
   if (err instanceof ContractDocumentServiceError) return c.json({ error: err.message, code: err.code }, err.status);
@@ -60,7 +72,9 @@ function serializeDocument(doc: { pdfData: Buffer; [k: string]: unknown }) {
 contractDocumentRoutes.get('/', scopes, readPerm, zValidator('query', listQuery), async (c) => {
   try {
     const { contractId, orgId, unattached, linked } = c.req.valid('query');
-    const docs = await listContractDocuments(authFrom(c), { contractId, orgId, unattached, linked });
+    const docs = await listContractDocuments(authFrom(c), {
+      contractId, orgId, unattached, linked, contractReadable: contractReadableBy(c),
+    });
     return c.json({ data: docs });
   } catch (err) {
     return handleDocumentError(c, err);

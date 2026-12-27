@@ -20,6 +20,8 @@ import { useStableT } from '@/lib/i18n/useStableT';
 import { usePermissions } from '../../lib/permissions';
 import { showToast } from '../shared/Toast';
 import { Dialog } from '../shared/Dialog';
+import { EntityLink } from '../shared/EntityLink';
+import { PageHeader } from '../shared/PageHeader';
 import RecordSignedAgreementDialog from './RecordSignedAgreementDialog';
 import SendAgreementDialog from './SendAgreementDialog';
 import AgreementRequestsTable from './AgreementRequestsTable';
@@ -123,7 +125,8 @@ export default function SignedAgreementsPage({
     (h) => (locked ? shownRef.current.unlinkedOnly : new URLSearchParams(h).get('unlinked') === '1' || undefined),
   );
   // `#status=pending|closed` (omitted for the default signed view), combined
-  // with `unlinked=1`, which only applies to the signed view. Embeds keep the
+  // with `unlinked=1`, which filters the signed view and stays in the address
+  // while another view is open, so that a reload does not lose it. Embeds keep the
   // chip state local for the same two-lists-fight-over-the-hash reason.
   const [status, setStatus] = useHashState<StatusView>(defaultStatus, (h) => {
     // The "under agreement" mark of the contract page names a signed one. Only a click
@@ -138,7 +141,7 @@ export default function SignedAgreementsPage({
     if (locked) return;
     const params = new URLSearchParams();
     if (nextStatus !== 'signed') params.set('status', nextStatus);
-    else if (nextUnlinked) params.set('unlinked', '1');
+    if (nextUnlinked) params.set('unlinked', '1');
     window.location.hash = params.toString();
   };
   const toggleUnlinked = () => {
@@ -295,49 +298,45 @@ export default function SignedAgreementsPage({
     setSignedReload((n) => n + 1);
   };
 
+  const headerActions = (
+    <>
+      {canSendRequest && (
+        <button
+          type="button"
+          onClick={() => setSendOpen(true)}
+          data-testid="agreements-send-open"
+          className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:opacity-90"
+        >
+          {t('agreements.signedPage.sendForSignature')}
+        </button>
+      )}
+      {canRecord && (
+        <button
+          type="button"
+          onClick={() => setRecordOpen(true)}
+          data-testid="agreements-record-open"
+          className={
+            canSendRequest
+              ? 'rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted'
+              : 'rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:opacity-90'
+          }
+        >
+          {t('agreements.signedPage.recordSigned')}
+        </button>
+      )}
+    </>
+  );
+
   return (
     <div className="space-y-4" data-testid="signed-agreements-tab">
       {/* Inside an embed the surrounding section already names this list (the
           org record's <summary>, the contract page's own heading), so the
           header row there holds only the record button. The button lives in
           this row on all three surfaces. */}
-      {(!locked || canRecord || canSendRequest) && (
-        <div className="flex items-start justify-between gap-3">
-          {!locked ? (
-            <div>
-              <h2 className="text-lg font-semibold">{t('agreements.signedPage.title')}</h2>
-              <p className="text-sm text-muted-foreground">{t('agreements.signedPage.description')}</p>
-            </div>
-          ) : (
-            <span />
-          )}
-          <div className="flex shrink-0 items-center gap-2">
-            {canSendRequest && (
-              <button
-                type="button"
-                onClick={() => setSendOpen(true)}
-                data-testid="agreements-send-open"
-                className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:opacity-90"
-              >
-                {t('agreements.signedPage.sendForSignature')}
-              </button>
-            )}
-            {canRecord && (
-              <button
-                type="button"
-                onClick={() => setRecordOpen(true)}
-                data-testid="agreements-record-open"
-                className={
-                  canSendRequest
-                    ? 'rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted'
-                    : 'rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:opacity-90'
-                }
-              >
-                {t('agreements.signedPage.recordSigned')}
-              </button>
-            )}
-          </div>
-        </div>
+      {!locked ? (
+        <PageHeader title={t('agreements.signedPage.title')} description={t('agreements.signedPage.description')} actions={headerActions} />
+      ) : (canRecord || canSendRequest) && (
+        <div className="flex items-center justify-end gap-2">{headerActions}</div>
       )}
 
       <div className="flex flex-wrap items-center gap-2">
@@ -429,10 +428,14 @@ export default function SignedAgreementsPage({
               {documents.map((doc) => (
                 <tr key={doc.id} data-testid="contract-document-row" className="border-t hover:bg-muted/20">
                   <td className="px-3 py-2">
-                    {t('contracts.contractDetail.documents.templateVersion', {
-                      name: doc.templateName,
-                      number: doc.templateVersionNumber,
-                    })}
+                    <EntityLink
+                      kind="agreementTemplate"
+                      id={doc.templateId}
+                      name={t('contracts.contractDetail.documents.templateVersion', {
+                        name: doc.templateName,
+                        number: doc.templateVersionNumber,
+                      })}
+                    />
                     {/* The no-quote variant exists because quoteId/quoteNumber are
                         left-joined and genuinely null for a deleted quote. */}
                     <div className="text-xs text-muted-foreground" data-testid="signed-agreement-subtitle">
@@ -453,7 +456,9 @@ export default function SignedAgreementsPage({
                     </div>
                   </td>
                   {!lockedOrgId && (
-                    <td className="px-3 py-2 text-muted-foreground">{orgNames[doc.orgId] ?? '—'}</td>
+                    <td className="px-3 py-2">
+                      <EntityLink kind="org" id={orgNames[doc.orgId] ? doc.orgId : ''} name={orgNames[doc.orgId] ?? '—'} tone="muted" />
+                    </td>
                   )}
                   {/* Evidence snapshot (#8865 W1b): NULL only on a legacy quote row
                       whose acceptance was deleted before the back-fill. */}
@@ -475,18 +480,12 @@ export default function SignedAgreementsPage({
                     )}
                   </td>
                   {!lockedContractId && (
-                    <td className="px-3 py-2">
-                      {/* A generic label, not the contract's name: the list projection
-                          carries contractId but no name, and joining `contracts` into
-                          a list endpoint is not worth it for one cell. */}
-                      {doc.contractId ? (
-                        <a
-                          href={`/contracts/${doc.contractId}`}
-                          data-testid="signed-agreement-contract-link"
-                          className="text-primary hover:underline"
-                        >
-                          {t('agreements.signedPage.viewContract')}
-                        </a>
+                    <td className="max-w-48 px-3 py-2" title={doc.contractName ?? undefined}>
+                      {/* The name is sent only to a reader who may open the contract. */}
+                      {doc.contractId && doc.contractName ? (
+                        <EntityLink kind="contract" id={doc.contractId} name={doc.contractName} testId="signed-agreement-contract-link" />
+                      ) : doc.contractId ? (
+                        <span className="text-muted-foreground">{t('agreements.signedPage.linked')}</span>
                       ) : (
                         <span className="text-muted-foreground">{t('agreements.signedPage.notLinked')}</span>
                       )}
