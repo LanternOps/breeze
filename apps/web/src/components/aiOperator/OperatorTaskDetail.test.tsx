@@ -1,10 +1,12 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+let viewerPermissions: Array<{ resource: string; action: string }> = [];
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   // W07 R2b: the accounts panel reads the viewer's id to decide who may reveal.
-  useAuthStore: (sel: (s: { user: { id: string } | null }) => unknown) => sel({ user: { id: 'u-viewer' } }),
+  useAuthStore: (sel: (s: { user: { id: string; permissions: unknown } | null }) => unknown) =>
+    sel({ user: { id: 'u-viewer', permissions: viewerPermissions } }),
 }));
 
 import OperatorTaskDetail from './OperatorTaskDetail';
@@ -393,5 +395,79 @@ describe('OperatorTaskDetail — accounts panel (W07 R2b)', () => {
     expect(await screen.findByTestId('task-steps-empty')).toBeInTheDocument();
     expect(screen.queryByTestId('task-panel-tab-accounts')).toBeNull();
     expect(screen.queryByTestId('task-accounts')).toBeNull();
+  });
+});
+
+describe('OperatorTaskDetail records', () => {
+  beforeEach(() => { fetchMock.mockReset(); });
+  afterEach(() => { viewerPermissions = []; });
+  const TICKET = {
+    id: 'tg-1', targetKind: 'ticket' as const, deviceId: null, ticketId: 'ti-1', contactId: null, label: 'x',
+    ordinal: 1, state: 'active' as const, detachedAt: null, detachedReason: null, accounts: [],
+  };
+
+  it('links the device, the agent and the ticket', async () => {
+    viewerPermissions = [{ resource: 'tickets', action: 'read' }];
+    fetchMock.mockResolvedValueOnce(json({ data: buildTask({ targets: [TICKET] }) }));
+    render(<OperatorTaskDetail taskId="task-1" />);
+    const target = await screen.findByTestId('operator-task-target');
+    expect(within(target).getByRole('link', { name: 'WKS-01' })).toHaveAttribute('href', '/devices/device-1');
+    expect(screen.getByRole('link', { name: 'Handled by Ops Agent' })).toHaveAttribute('href', '/settings/ai-agents#agent=agent-1');
+    expect(within(screen.getByTestId('operator-task-ticket')).getByRole('link')).toHaveAttribute('href', '/tickets/ti-1');
+  });
+
+  it('offers no ticket link to a viewer who may not read tickets', async () => {
+    fetchMock.mockResolvedValueOnce(json({ data: buildTask({ targets: [TICKET] }) }));
+    render(<OperatorTaskDetail taskId="task-1" />);
+    await screen.findByTestId('operator-task-target');
+    expect(screen.queryByTestId('operator-task-ticket')).not.toBeInTheDocument();
+  });
+});
+
+describe('OperatorTaskDetail live updates', () => {
+  beforeEach(() => { fetchMock.mockReset(); vi.useFakeTimers(); });
+  afterEach(() => {
+    vi.useRealTimers();
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+  });
+  const settle = () => act(async () => { for (let i = 0; i < 20; i += 1) await Promise.resolve(); });
+  const tick = async () => { await act(async () => { vi.advanceTimersByTime(10_000); }); await settle(); };
+
+  it('reads the task again until it is finished, without blanking the page', async () => {
+    fetchMock.mockResolvedValueOnce(json({ data: buildTask({ state: 'running' }) }));
+    render(<OperatorTaskDetail taskId="task-1" />);
+    await settle();
+    fetchMock.mockReturnValueOnce(new Promise(() => {}) as never);
+    await tick();
+    expect(screen.getByTestId('operator-task-state')).toHaveTextContent('Running');
+    fetchMock.mockResolvedValueOnce(json({ data: buildTask({ state: 'completed' }) }));
+    await tick();
+    expect(screen.getByTestId('operator-task-state')).toHaveTextContent('Completed');
+    await tick();
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('does not read while the browser tab is hidden', async () => {
+    fetchMock.mockResolvedValueOnce(json({ data: buildTask({ state: 'waiting' }) }));
+    render(<OperatorTaskDetail taskId="task-1" />);
+    await settle();
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+    await tick();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('says how old the record is when an update fails', async () => {
+    vi.setSystemTime(new Date('2026-10-20T12:00:00.000Z'));
+    fetchMock.mockResolvedValueOnce(json({ data: buildTask({ state: 'running' }) }));
+    render(<OperatorTaskDetail taskId="task-1" />);
+    await settle();
+    fetchMock.mockResolvedValueOnce(json({}, false, 500));
+    await tick();
+    expect(screen.getByTestId('operator-task-state')).toBeInTheDocument();
+    expect(screen.getByTestId('operator-task-refresh-failed')).toHaveTextContent('2026');
+    fetchMock.mockResolvedValueOnce(json({ data: buildTask({ state: 'running' }) }));
+    fireEvent.click(screen.getByTestId('operator-task-refresh-retry'));
+    await settle();
+    expect(screen.queryByTestId('operator-task-refresh-failed')).not.toBeInTheDocument();
   });
 });

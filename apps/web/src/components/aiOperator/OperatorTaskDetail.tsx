@@ -24,9 +24,11 @@ import type {
   AiOperatorTaskOriginKind,
   AiOperatorTaskOutcome,
   AiOperatorTaskPhase,
-  AiOperatorWaitReason,
 } from '@breeze/shared';
-import { taskStateLabel } from './operatorTaskLabels';
+import { usePermissions } from '@/lib/permissions';
+import { EntityLink } from '../shared/EntityLink';
+import ReadFailed from '../shared/ReadFailed';
+import { isTaskUnfinished, taskAgentHref, taskStateLabel, TASK_REFRESH_MS, waitReasonLabel } from './operatorTaskLabels';
 import { usePageItemName } from '../layout/usePageItemName';
 import { readWispProvenance, wispGrantorLabel } from '../wisp/wispProvenance';
 import { useHashState } from '@/lib/useHashState';
@@ -76,18 +78,6 @@ function phaseLabel(t: Translator, phase: AiOperatorTaskPhase): string {
     case 'verify': return t('operatorTaskDetail.phase.verify');
     case 'document': return t('operatorTaskDetail.phase.document');
     default: return phase;
-  }
-}
-
-function waitReasonLabel(t: Translator, reason: AiOperatorWaitReason): string {
-  switch (reason) {
-    case 'approval': return t('operatorTaskDetail.waitReason.approval');
-    case 'information': return t('operatorTaskDetail.waitReason.information');
-    case 'execution': return t('operatorTaskDetail.waitReason.execution');
-    case 'device': return t('operatorTaskDetail.waitReason.device');
-    case 'maintenance_window': return t('operatorTaskDetail.waitReason.maintenanceWindow');
-    case 'verification_window': return t('operatorTaskDetail.waitReason.verificationWindow');
-    default: return reason;
   }
 }
 
@@ -167,6 +157,10 @@ export default function OperatorTaskDetail({ taskId }: OperatorTaskDetailProps) 
   // OperatorTaskActivityFeed's `error` state shape.
   const [error, setError] = useState(false);
   const [notFound, setNotFound] = useState(false);
+  // When the shown task was read, and whether an update failed since.
+  const [readAt, setReadAt] = useState<string | null>(null);
+  const [refreshFailed, setRefreshFailed] = useState(false);
+  const { can } = usePermissions();
   const [panel, setPanel] = useHashState<Panel>('steps', (hash) => {
     const v = readHashParam(hash, 'panel');
     return (PANELS as readonly string[]).includes(v ?? '') ? (v as Panel) : undefined;
@@ -187,12 +181,16 @@ export default function OperatorTaskDetail({ taskId }: OperatorTaskDetailProps) 
     };
   }, []);
 
-  const load = useCallback(async (id: string) => {
+  /** `silent`: an update of the shown task, which stays on screen when it fails. */
+  const load = useCallback(async (id: string, silent = false) => {
     requestIdRef.current += 1;
     const requestId = requestIdRef.current;
-    setLoading(true);
-    setError(false);
-    setNotFound(false);
+    const fail = () => (silent ? setRefreshFailed(true) : setError(true));
+    if (!silent) {
+      setLoading(true);
+      setError(false);
+      setNotFound(false);
+    }
     try {
       const response = await fetchWithAuth(`/ai/operator/tasks/${id}`);
       if (!mountedRef.current || requestId !== requestIdRef.current) return;
@@ -201,20 +199,22 @@ export default function OperatorTaskDetail({ taskId }: OperatorTaskDetailProps) 
         return;
       }
       if (!response.ok) {
-        setError(true);
+        fail();
         return;
       }
       const body = (await response.json()) as { data?: AiOperatorTaskDto };
       if (!mountedRef.current || requestId !== requestIdRef.current) return;
       if (!body.data) {
-        setError(true);
+        fail();
         return;
       }
       setTask(body.data);
+      setReadAt(new Date().toISOString());
+      setRefreshFailed(false);
     } catch (err) {
       if (!mountedRef.current || requestId !== requestIdRef.current) return;
       console.error('[operator-task-detail] load failed', id, err);
-      setError(true);
+      fail();
     } finally {
       if (mountedRef.current && requestId === requestIdRef.current) setLoading(false);
     }
@@ -223,6 +223,15 @@ export default function OperatorTaskDetail({ taskId }: OperatorTaskDetailProps) 
   useEffect(() => {
     void load(taskId);
   }, [taskId, load]);
+
+  const unfinished = task !== null && isTaskUnfinished(task.state);
+  useEffect(() => {
+    if (!unfinished) return undefined;
+    const interval = setInterval(() => {
+      if (document.visibilityState === 'visible') void load(taskId, true);
+    }, TASK_REFRESH_MS);
+    return () => clearInterval(interval);
+  }, [unfinished, taskId, load]);
 
   usePageItemName(task?.objective);
 
@@ -261,9 +270,12 @@ export default function OperatorTaskDetail({ taskId }: OperatorTaskDetailProps) 
 
   // A contact-targeted task (W06) has no inline device target; name its contact.
   const contactTarget = task.targets.find((x) => x.targetKind === 'contact');
-  const targetText = task.target.deviceId
-    ? (task.target.label ?? task.target.deviceId)
+  const target = task.target.deviceId
+    ? <EntityLink kind="device" id={task.target.deviceId} name={task.target.label ?? task.target.deviceId} />
     : contactTarget?.label ?? t('operatorTaskDetail.target.none');
+  const ticketId = can('tickets', 'read')
+    ? task.targets.find((x) => x.targetKind === 'ticket' && x.ticketId && !x.detachedAt)?.ticketId
+    : null;
   const panelLabel = (p: Panel) => (p === 'steps'
     ? t('taskPanels.tabs.steps')
     : p === 'plan' ? t('taskPanels.tabs.plan')
@@ -277,22 +289,41 @@ export default function OperatorTaskDetail({ taskId }: OperatorTaskDetailProps) 
 
   return (
     <div className="space-y-6">
+      {refreshFailed && readAt && (
+        <ReadFailed
+          variant="warning"
+          message={t('operatorTaskDetail.refreshFailed', { time: formatDateTime(readAt) })}
+          onRetry={() => load(taskId, true)}
+          testId="operator-task-refresh-failed"
+          retryTestId="operator-task-refresh-retry"
+        />
+      )}
       <div>
         <p className="text-lg font-semibold">{task.objective}</p>
         <p className="text-sm text-muted-foreground">
-          {t('operatorTaskDetail.agent', { name: task.agent.name })}
+          <a href={taskAgentHref(task.agent.id)} className="underline underline-offset-4 decoration-border hover:decoration-current">
+            {t('operatorTaskDetail.agent', { name: task.agent.name })}
+          </a>
         </p>
       </div>
 
       <dl className="grid grid-cols-2 gap-x-6 gap-y-3 text-sm sm:grid-cols-3">
         <div>
           <dt className="text-xs uppercase text-muted-foreground">{t('operatorTaskDetail.target.label')}</dt>
-          <dd data-testid="operator-task-target">{targetText}</dd>
+          <dd data-testid="operator-task-target">{target}</dd>
         </div>
         <div>
           <dt className="text-xs uppercase text-muted-foreground">{t('operatorTaskDetail.origin.label')}</dt>
           <dd>{originKindLabel(t, task.originKind)}</dd>
         </div>
+        {ticketId && (
+          <div>
+            <dt className="text-xs uppercase text-muted-foreground">{t('operatorTaskDetail.origin.ticket')}</dt>
+            <dd data-testid="operator-task-ticket">
+              <EntityLink kind="ticket" id={ticketId} name={t('taskPanels.steps.openTicket')} />
+            </dd>
+          </div>
+        )}
         {wispProvenance && (
           <div>
             <dt className="text-xs uppercase text-muted-foreground">{t('operatorTaskDetail.requestedBy')}</dt>
