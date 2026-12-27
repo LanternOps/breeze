@@ -570,6 +570,18 @@ describe('updateTimeEntry — own-vs-all + approval semantics (D5)', () => {
     expect(setArgs.approvedAt).toBeNull();
   });
 
+  it('says so in the answer when it cleared an approval', async () => {
+    dbMocks.selectResults.push([{ ...baseEntry, isApproved: true }]);
+    dbMocks.updateResult = [baseEntry];
+    expect(await updateTimeEntry('te-1', { description: 'fixed' }, ADMIN)).toMatchObject({ id: 'te-1', isApproved: false, approvalReset: true });
+  });
+
+  it('has no such field in the answer for an entry that was not approved', async () => {
+    dbMocks.selectResults.push([baseEntry]);
+    dbMocks.updateResult = [baseEntry];
+    expect(await updateTimeEntry('te-1', { description: 'fixed' }, ADMIN)).not.toHaveProperty('approvalReset');
+  });
+
   it('recomputes duration when the range changes', async () => {
     dbMocks.selectResults.push([baseEntry]);
     dbMocks.updateResult = [baseEntry];

@@ -888,6 +888,11 @@
     "limits": "Each run reaches at most {{devices}} devices and sends at most {{notices}} notifications. A flow has at most {{steps}} steps.",
     "save": "Save",
     "saveAndEnable": "Save and enable",
+    "firstSave": {
+      "eventLimit": "Saving updates this older flow. Once it is enabled, events start at most {{runs}} runs a minute for each organization.",
+      "eventLimitAndRunNow": "Saving updates this older flow. Once it is enabled, events start at most {{runs}} runs a minute for each organization, and Run now becomes available.",
+      "runNow": "Saving updates this older flow. Once it is enabled, Run now becomes available."
+    },
     "shadow": {
       "title": "Reset the comparison?",
       "message": "This flow was moved from a job and is still being compared with it. Saving a change resets the comparison evidence, and the comparison starts again."

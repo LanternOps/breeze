@@ -23,11 +23,11 @@ vi.mock('../../../lib/runAction', async (importOriginal) => {
 const navigateMock = vi.hoisted(() => vi.fn(async () => 'soft'));
 vi.mock('../../../lib/navigation', () => ({ navigateTo: navigateMock }));
 // #14794: whether a title keeps removing, as the row's status line read it.
-const keepRemovingOn = vi.hoisted(() => ({ names: new Set<string>(), inactive: false }));
+const keepRemovingOn = vi.hoisted(() => ({ names: new Set<string>(), inactive: false, site: null as string | null }));
 vi.mock('../removal/TitleRemovalStatus', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../removal/TitleRemovalStatus')>()),
-  knownTitleRemovalSummary: (_orgId: string | null, title: { name: string }) =>
-    keepRemovingOn.names.has(title.name) ? { keepRemoving: true, keepRemovingInactive: keepRemovingOn.inactive } : undefined,
+  knownTitleRemovalSummary: (_orgId: string | null, title: { name: string }, siteId: string | null = null) =>
+    keepRemovingOn.names.has(title.name) && siteId === keepRemovingOn.site ? { keepRemoving: true, keepRemovingInactive: keepRemovingOn.inactive } : undefined,
 }));
 
 import { SOFTWARE_TITLE_BULK_MAX } from '@breeze/shared';
@@ -121,6 +121,7 @@ describe('software title row actions', () => {
     await runOn(c, 'clear', row({ policyStatus: 'allowed' }));
     expect(fetchMock).toHaveBeenCalledWith('/software-inventory/clear', {
       method: 'POST',
+      orgIdOverride: 'org-1',
       body: JSON.stringify({ softwareName: 'Zoom', vendor: 'Zoom Video' }),
     });
     expect(runActionSpy.calls).toHaveLength(1);
@@ -148,12 +149,14 @@ describe('software title row actions', () => {
     await runOn(c, 'approve', row({ vendor: null }));
     expect(fetchMock).toHaveBeenLastCalledWith('/software-inventory/approve', {
       method: 'POST',
+      orgIdOverride: 'org-1',
       body: JSON.stringify({ softwareName: 'Zoom' }),
     });
     expect(showToastMock).toHaveBeenLastCalledWith({ type: 'success', message: '"Zoom" approved and allowed' });
     await runOn(c, 'deny', row());
     expect(fetchMock).toHaveBeenLastCalledWith('/software-inventory/deny', {
       method: 'POST',
+      orgIdOverride: 'org-1',
       body: JSON.stringify({ softwareName: 'Zoom', vendor: 'Zoom Video' }),
     });
     expect(showToastMock).toHaveBeenLastCalledWith({ type: 'success', message: '"Zoom" added to blocklist' });
@@ -392,6 +395,20 @@ describe('software title bulk actions', () => {
     expect(clear.appliesTo(row({ policyStatus: 'blocked' }))).toBe(true);
     expect(clear.appliesTo(row({ policyStatus: 'no_policy' }))).toEqual({ reason: expect.any(String) });
     expect(clear.appliesTo(row({ policyStatus: 'audit' }))).toEqual({ reason: expect.any(String) });
+  });
+
+  it.each(['approve', 'deny', 'clear'])('%s of one title is sent for the organization of the list', async (id) => {
+    fetchMock.mockResolvedValueOnce(json({ success: true }));
+    await runOn(ctx({ orgId: ORG_B }), id, row({ policyStatus: 'allowed' }));
+    expect(fetchMock.mock.calls).toEqual([[`/software-inventory/${id}`, expect.objectContaining({ orgIdOverride: ORG_B })]]);
+  });
+
+  it.each(['approve', 'deny', 'clear'])('%s of one title without a known organization is refused in words', async (id) => {
+    const c = ctx({ orgId: null });
+    await runOn(c, id, row({ policyStatus: 'allowed' }));
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(showToastMock).toHaveBeenCalledWith({ type: 'error', message: CHOOSE_ORG });
+    expect(c.refresh).not.toHaveBeenCalled();
   });
 
   it('ticked titles go in one bulk request pinned to the organization', async () => {
@@ -651,6 +668,7 @@ describe('Clear on a title with keep removing on', () => {
     runActionSpy.calls = [];
     keepRemovingOn.names = new Set(['Zoom']);
     keepRemovingOn.inactive = false;
+    keepRemovingOn.site = null;
     useOrgStore.setState({ organizations: [{ id: ORG_A, name: 'First Org' }] as never });
   });
 
@@ -671,6 +689,7 @@ describe('Clear on a title with keep removing on', () => {
     await waitFor(() => expect(c.refresh).toHaveBeenCalledTimes(1));
     expect(fetchMock).toHaveBeenCalledWith('/software-inventory/clear', {
       method: 'POST',
+      orgIdOverride: ORG_A,
       body: JSON.stringify({ softwareName: 'Zoom', vendor: 'Zoom Video' }),
     });
     expect(showToastMock).toHaveBeenCalledWith({
@@ -779,6 +798,34 @@ describe('Clear on a title with keep removing on', () => {
     const dialog = await screen.findByTestId('software-titles-bulk-confirm');
     if (warns) expect(dialog).toHaveTextContent('Keep removing ends');
     else expect(dialog).not.toHaveTextContent('Keep removing ends');
+  });
+
+  it('switching organization while the question about one title is open writes to the organization it was asked for', async () => {
+    const h = mountHarness(ctx({ orgId: ORG_A }));
+    await act(async () => {
+      await h.action('clear').run({ mode: 'ids', ids: [titleRowId(row({ policyStatus: 'blocked' }))], facts: [] });
+    });
+    await screen.findByTestId('software-clear-keep-removing-confirm');
+    h.rerender(ctx({ orgId: ORG_B }));
+    fetchMock.mockResolvedValueOnce(json({ success: true, cleared: true }));
+    fireEvent.click(screen.getByTestId('software-clear-keep-removing-confirm-submit'));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    expect(fetchMock.mock.calls[0]).toEqual(['/software-inventory/clear', expect.objectContaining({ orgIdOverride: ORG_A })]);
+  });
+
+  it('on a site view Clear asks too, for one title and for all matching', async () => {
+    keepRemovingOn.site = 'site-1';
+    const h = mountHarness(ctx({ orgId: ORG_A, siteId: 'site-1' }));
+    await act(async () => {
+      await h.action('clear').run({ mode: 'ids', ids: [titleRowId(row({ policyStatus: 'blocked' }))], facts: [] });
+    });
+    await screen.findByTestId('software-clear-keep-removing-confirm');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    fetchMock.mockResolvedValueOnce(json(resolution()));
+    await act(() => h.action('clear').run({ mode: 'matching', query: { ...matchingQuery(), siteId: 'site-1' }, excluded: [] }));
+    expect(await screen.findByTestId('software-titles-bulk-confirm')).toHaveTextContent('Keep removing ends');
   });
 
   it('Approve and Deny never ask, keep removing or not', async () => {
