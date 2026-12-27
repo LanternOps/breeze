@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -344,20 +345,30 @@ func matchShadowRoot(roots []watchedRoot, sourcePath string) (watchedRoot, bool)
 	return watchedRoot{}, false
 }
 
+// What Windows says of the root of a shadow copy in the seconds after it was
+// lost, and for as long as somebody holds a file of it open. Go counts neither as
+// fs.ErrNotExist. Only roots of shadow copies are asked for, so the numbers never
+// meet another system's meaning of them.
+const (
+	errDevNotExist  = syscall.Errno(55)  // ERROR_DEV_NOT_EXIST
+	errNoSuchDevice = syscall.Errno(433) // ERROR_NO_SUCH_DEVICE
+)
+
 // shadowRootMissing reports whether a root has stopped existing.
 //
 // Three-way, not boolean: (false, nil) alive, (true, nil) confirmed gone, and
-// (false, err) inconclusive. Only a not-exist answer counts as gone. Any OTHER
-// stat error — a momentary I/O hiccup, a permission oddity — is NOT evidence
-// that the snapshot went away, and aborting a whole run on it would recreate
-// the bug this guards against in a new form. The error is returned rather than
-// swallowed so the caller can surface a root it can no longer vouch for.
+// (false, err) inconclusive. Only "does not exist", said of the path or of the
+// device under it, counts as gone. Any OTHER stat error — a momentary I/O
+// hiccup, a permission oddity — is NOT evidence that the snapshot went away,
+// and aborting a whole run on it would recreate the bug this guards against in
+// a new form. The error is returned rather than swallowed so the caller can
+// surface a root it can no longer vouch for.
 func shadowRootMissing(root string) (missing bool, inconclusive error) {
 	_, err := snapshotRootStat(root)
 	if err == nil {
 		return false, nil
 	}
-	if errors.Is(err, fs.ErrNotExist) {
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, errNoSuchDevice) || errors.Is(err, errDevNotExist) {
 		return true, nil
 	}
 	return false, err
