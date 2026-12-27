@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { useEventStream } from '../../hooks/useEventStream';
 import { List, Grid, Plus, ChevronDown, RefreshCw, Upload } from 'lucide-react';
@@ -52,7 +53,8 @@ import {
   type DeviceMatchingHandler,
   type DeviceRowsHandler,
 } from './list/DeviceListView';
-import { ActionMenu } from '../shared/ActionMenu';
+import { ActionMenu, type ActionMenuItem } from '../shared/ActionMenu';
+import { PageHeader } from '../shared/PageHeader';
 import { useCollapseLinkedProfilesItem } from './list/collapseLinkedProfilesItem';
 import { useShowRemovedDevices } from './list/removedDevices';
 import { DEVICES_DIALOG_TOKENS, dialogInHash, dialogSiteInHash, setDevicesDialogHash } from './devicesDialogHash';
@@ -125,10 +127,10 @@ type DeviceGroup = {
 // Compact, bounded summary of which devices failed in a per-item bulk loop, so
 // a 50-device batch with failures yields one readable toast (not 50 toasts or
 // an opaque "some failed"). Caps the named list to avoid an unbounded string.
-function summarizeFailedDevices(names: string[]): string {
-  const shown = names.slice(0, 3);
-  const rest = names.length - shown.length;
-  return rest > 0 ? `${shown.join(', ')} and ${rest} more` : shown.join(', ');
+function shortenDeviceNames(names: string[], t: TFunction<'devices'>): string {
+  const shown = names.slice(0, 3).join(', ');
+  const rest = names.length - 3;
+  return rest > 0 ? t('bulkGroupMembership.andMore', { names: shown, n: rest }) : shown;
 }
 
 // #3698: destructive single-device actions, confirm-gated to match the device
@@ -153,6 +155,9 @@ function summarizeFailedDevices(names: string[]): string {
 // Restore afterwards. The 5s undo toast is not a substitute for a gate: it
 // starts a countdown the operator has to NOTICE to stop.
 const CONFIRM_REQUIRED_ACTIONS = new Set(['reboot', 'reboot_safe_mode', 'shutdown', 'decommission', 'permanent-delete', 'delete-manual']);
+
+/** Asked about one device by its name, also when the list or its bulk bar starts them. */
+const ASKED_BY_NAME: ReadonlySet<string> = new Set(['shutdown', 'decommission', 'permanent-delete']);
 
 // ConfirmDialog encodes severity by SHAPE as well as colour (stop-octagon vs
 // caution-triangle), so the grading has to match the detail page rather than
@@ -188,15 +193,11 @@ function AddAssetMenu({
   onInstallAgent,
   onAddManualAsset,
   onAddNetworkAsset,
-  variant,
-  menuAlignment,
   testIdPrefix,
 }: {
   onInstallAgent: () => void;
   onAddManualAsset: () => void;
   onAddNetworkAsset: () => void;
-  variant: 'primary' | 'secondary';
-  menuAlignment: 'left' | 'right';
   /** Distinguishes the header instance from the empty-state duplicate for testids. */
   testIdPrefix: string;
 }) {
@@ -209,96 +210,33 @@ function AddAssetMenu({
   const canInstallAgent = can('organizations', 'write');
   // #14309: POST /devices/manual and POST /devices/network require devices:write.
   const canAddAsset = can('devices', 'write');
-  const [open, setOpen] = useState(false);
-  const containerRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    if (!open) return;
-    const onDocPointerDown = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) setOpen(false);
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
-    };
-    document.addEventListener('mousedown', onDocPointerDown);
-    document.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', onDocPointerDown);
-      document.removeEventListener('keydown', onKeyDown);
-    };
-  }, [open]);
-
-  if (!canInstallAgent && !canAddAsset) return null;
-
+  const items: ActionMenuItem[] = [
+    ...(canInstallAgent
+      ? [{ id: 'install-agent', label: t('devicesPage.addMenu.installAgent'), testId: `${testIdPrefix}-install-agent`, onSelect: onInstallAgent }]
+      : []),
+    ...(canAddAsset
+      ? [
+          { id: 'add-manual-asset', label: t('devicesPage.addMenu.addManualAsset'), testId: `${testIdPrefix}-add-manual-asset`, onSelect: onAddManualAsset },
+          { id: 'network-asset', label: t('devicesPage.addMenu.addNetworkAsset'), testId: `${testIdPrefix}-network-asset`, onSelect: onAddNetworkAsset },
+        ]
+      : []),
+  ];
+  // Draws nothing without an item.
   return (
-    <div className="relative" ref={containerRef}>
-      <button
-        type="button"
-        data-testid={`${testIdPrefix}-trigger`}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        onClick={() => setOpen((o) => !o)}
-        className={
-          variant === 'primary'
-            ? 'flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:opacity-90'
-            : 'flex items-center gap-2 rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted'
-        }
-      >
-        <Plus className="h-4 w-4" />
-        {t('devicesPage.addMenu.trigger')}
-        <ChevronDown className="h-3.5 w-3.5" />
-      </button>
-      {open && (
-        <div
-          role="menu"
-          data-testid={testIdPrefix}
-          className={`absolute ${menuAlignment === 'left' ? 'left-0' : 'right-0'} z-50 mt-1 w-56 rounded-md border bg-card shadow-lg`}
-        >
-          {canInstallAgent && (
-            <button
-              type="button"
-              role="menuitem"
-              data-testid={`${testIdPrefix}-install-agent`}
-              onClick={() => {
-                setOpen(false);
-                onInstallAgent();
-              }}
-              className="flex w-full items-center gap-2 px-4 py-2 text-left text-sm hover:bg-muted"
-            >
-              {t('devicesPage.addMenu.installAgent')}
-            </button>
-          )}
-          {canAddAsset && (
-          <>
-          <button
-            type="button"
-            role="menuitem"
-            data-testid={`${testIdPrefix}-add-manual-asset`}
-            onClick={() => {
-              setOpen(false);
-              onAddManualAsset();
-            }}
-            className="flex w-full items-center gap-2 px-4 py-2 text-left text-sm hover:bg-muted"
-          >
-            {t('devicesPage.addMenu.addManualAsset')}
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            data-testid={`${testIdPrefix}-network-asset`}
-            onClick={() => {
-              setOpen(false);
-              onAddNetworkAsset();
-            }}
-            className="flex w-full items-center gap-2 px-4 py-2 text-left text-sm hover:bg-muted"
-          >
-            {t('devicesPage.addMenu.addNetworkAsset')}
-          </button>
-          </>
-          )}
-        </div>
-      )}
-    </div>
+    <ActionMenu
+      label={t('devicesPage.addMenu.trigger')}
+      testId={`${testIdPrefix}-trigger`}
+      items={items}
+      triggerClassName="flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:opacity-90"
+      trigger={
+        <>
+          <Plus className="h-4 w-4" aria-hidden="true" />
+          {t('devicesPage.addMenu.trigger')}
+          <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+        </>
+      }
+    />
   );
 }
 
@@ -394,6 +332,7 @@ interface DevicesPageContentProps {
 
 function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
   const { t } = useTranslation('devices');
+  const summarizeFailedDevices = (names: string[]) => shortenDeviceNames(names, t);
   // #9036: the empty-org state offers "Install agent" only to a role that can
   // mint enrollment keys — the same UX gate as the Add menu item (#7217).
   const { can } = usePermissions();
@@ -804,6 +743,11 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
       showToast({ type: 'error', message: t('devicesPage.toasts.agentOnlyActionManual') });
       return;
     }
+    // The question of the bulk bar, for this one device.
+    if (action === 'lock' || action === 'send-message' || action === 'add-to-group') {
+      await handleBulkAction(action, [device]);
+      return;
+    }
     if (connects) {
       connect.open(device, action === 'connect' ? 'start' : 'choose');
       return;
@@ -1092,12 +1036,15 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
       const host = targets.find(d => d.id === hostDeviceId);
       showToast({
         type: 'success',
-        message: `Linked ${targets.length - 1} guest VM${targets.length - 1 === 1 ? '' : 's'} under ${host?.displayName || host?.hostname || 'the host server'}.`,
+        message: t('devicesPage.linkGroup.guestsLinked', {
+          count: targets.length - 1,
+          host: host ? deviceLabel(host) : t('devicesPage.linkGroup.theHost'),
+        }),
       });
       setVmHostPickerDevices(null);
       await refreshDevices();
     } catch (err) {
-      showToast({ type: 'error', message: err instanceof Error ? err.message : 'Failed to link devices' });
+      showToast({ type: 'error', message: err instanceof Error ? err.message : t('devicesPage.linkGroup.linkFailed') });
     } finally {
       setActionInProgress(false);
     }
@@ -1475,7 +1422,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
     // the POST happens in handleVmHostConfirm once a host is chosen.
     if (action === 'link-vm-host') {
       if (deviceIds.length < 2) {
-        showToast({ type: 'error', message: 'Select at least two devices — one host server and its guest VMs.' });
+        showToast({ type: 'error', message: t('devicesPage.linkGroup.selectHostAndGuests') });
         return;
       }
       // #13493: when the selection extends an existing group, its host is
@@ -2084,7 +2031,11 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
       .filter((id) => id !== 'deploy-software' || !deployLeavesListOrg)
       .map((id) => [
         id,
-        (rows: DeviceRow[]) => handleBulkAction(gatingActionId(id), rows.map(deviceRowToLegacyDevice)),
+        (rows: DeviceRow[]) =>
+          // One device is asked about by name, with Undo and "Delete anyway", as on its card (#14905).
+          rows.length === 1 && ASKED_BY_NAME.has(id)
+            ? handleDeviceAction(id, deviceRowToLegacyDevice(rows[0]))
+            : handleBulkAction(gatingActionId(id), rows.map(deviceRowToLegacyDevice)),
       ]),
   );
   for (const id of ['connect', 'connect-with', 'terminal', 'edit-details'] as const) {
@@ -2237,26 +2188,20 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
       <div className="space-y-6">
       {/* A pinned or hosted list sits inside its host page, which has its own header. */}
       {!inHost && (
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        {/* #14316: the title takes the room the buttons leave; the buttons keep their size. */}
-        <div className="min-w-0 flex-1">
-          {/* #9035: the scope rides in the heading instead of a separate
-              layout line above the banner (ContextScopeLine skips /devices). */}
-          <h1 data-testid="devices-heading" className="text-xl font-semibold tracking-tight">
-            {t('devicesPage.title')}
-            {headingScope && (
-              <span data-testid="devices-heading-scope" className="font-normal text-muted-foreground">
-                {' · '}
-                {headingScope}
-              </span>
-            )}
-          </h1>
-          <p className="text-muted-foreground">
-            {t('devicesPage.subtitle')}
-          </p>
-        </div>
-        {!listV2Denied && (
-          <div className="flex shrink-0 items-center gap-3">
+      <PageHeader
+        headingTestId="devices-heading"
+        title={t('devicesPage.title')}
+        // #9035: the scope rides in the heading instead of a separate layout
+        // line above the banner (ContextScopeLine skips /devices).
+        badge={headingScope && (
+          <span data-testid="devices-heading-scope" className="font-normal text-muted-foreground">
+            {'· '}
+            {headingScope}
+          </span>
+        )}
+        description={t('devicesPage.subtitle')}
+        actions={!listV2Denied && (
+          <>
             <button
               type="button"
               data-testid="devices-page-refresh"
@@ -2287,11 +2232,9 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
             </button>
             )}
             <AddAssetMenu
-              variant="primary"
-              menuAlignment="right"
               testIdPrefix="devices-page-add-menu"
-              onInstallAgent={() => setShowAddDevice(true)}
-              onAddManualAsset={() => setShowAddManualAsset(true)}
+              onInstallAgent={() => { setDevicesDialogHash('add-device'); setShowAddDevice(true); }}
+              onAddManualAsset={() => { setDevicesDialogHash('add-manual-asset'); setShowAddManualAsset(true); }}
               onAddNetworkAsset={() => {
                 setDevicesDialogHash('add-network-asset');
                 setShowAddNetworkAsset(true);
@@ -2303,9 +2246,9 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
               triggerClassName="flex h-10 w-10 items-center justify-center rounded-md border transition hover:bg-muted"
               items={[showRemoved.item, collapseLinkedItem]}
             />
-          </div>
+          </>
         )}
-      </div>
+      />
       )}
 
       {bulkProgress && (
@@ -2355,6 +2298,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
                 <DeviceCard
                   key={row.rowId}
                   device={deviceRowToLegacyDevice(row)}
+                  showOrganization={listV2Context.scope === 'all'}
                   onClick={handleSelectDevice}
                   onAction={handleDeviceAction}
                 />
@@ -2366,11 +2310,9 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
             <p className="text-sm text-muted-foreground">{t('devicesPage.emptyDescription')}</p>
             <div className="flex justify-center">
               <AddAssetMenu
-                variant="primary"
-                menuAlignment="left"
                 testIdPrefix="devices-list-v2-empty-add-menu"
-                onInstallAgent={() => setShowAddDevice(true)}
-                onAddManualAsset={() => setShowAddManualAsset(true)}
+                onInstallAgent={() => { setDevicesDialogHash('add-device'); setShowAddDevice(true); }}
+                onAddManualAsset={() => { setDevicesDialogHash('add-manual-asset'); setShowAddManualAsset(true); }}
                 onAddNetworkAsset={() => {
                   setDevicesDialogHash('add-network-asset');
                   setShowAddNetworkAsset(true);

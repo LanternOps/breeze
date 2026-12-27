@@ -13,6 +13,11 @@ vi.mock('../shared/Toast', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../shared/Toast')>()),
   showToast: (toast: unknown) => showToast(toast),
 }));
+const navigateTo = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/navigation', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/navigation')>()),
+  navigateTo,
+}));
 vi.mock('./ScriptPickerModal', () => ({
   default: ({ isOpen, onClose, onSelect }: { isOpen: boolean; onClose: () => void; onSelect: (...args: unknown[]) => void }) =>
     isOpen ? (
@@ -30,9 +35,9 @@ const allow = (...permissions: Array<[string, string]>) =>
     user: { id: 'u1', email: 'u@example.test', name: 'U', permissions: permissions.map(([resource, action]) => ({ resource, action })) },
   } as never);
 
-function Host({ allowed = true, busy = false }: { allowed?: boolean; busy?: boolean }) {
+function Host({ allowed = true, busy = false, devices = targets }: { allowed?: boolean; busy?: boolean; devices?: ScriptTarget[] }) {
   const run = useScriptRun({ scopeKey: 'a', canAct: () => allowed, busy, setBusy: () => {} });
-  return <><button type="button" onClick={() => run.open(targets)}>Open</button>{run.dialogs}</>;
+  return <><button type="button" onClick={() => run.open(devices)}>Open</button>{run.dialogs}</>;
 }
 async function ask() {
   fireEvent.click(screen.getByText('Open'));
@@ -93,5 +98,36 @@ describe('useScriptRun', () => {
     rerender(<Host />);
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(screen.queryByText('Choose Cleanup')).toBeNull();
+  });
+
+  it('says how many of the devices are offline and run it later, before it is sent', async () => {
+    render(<Host devices={[{ ...targets[0]!, status: 'online' }, { ...targets[1]!, status: 'offline' }]} />);
+    await ask();
+    expect(screen.getByTestId('confirm-script-offline')).toHaveTextContent('1 device is offline and runs it when it is back online.');
+  });
+
+  it('says "at least" when it does not know the state of every device, and nothing when none is offline', async () => {
+    const { unmount } = render(<Host devices={[{ ...targets[0]!, status: 'offline' }, targets[1]!]} />);
+    await ask();
+    expect(screen.getByTestId('confirm-script-offline')).toHaveTextContent('At least 1 device is offline.');
+    unmount();
+    render(<Host devices={targets.map((d) => ({ ...d, status: 'online' as const }))} />);
+    await ask();
+    expect(screen.queryByTestId('confirm-script-offline')).toBeNull();
+  });
+
+  it('says how many runs wait for their device, and opens the runs of that script', async () => {
+    fetchMock.mockImplementation(async () => new Response(JSON.stringify({
+      targets: targets.map(({ id }, i) => ({
+        requestedDeviceId: id, admission: 'admitted', executionId: `e-${id}`, ...(i === 1 ? { delivery: 'queued_offline' } : {}),
+      })),
+    }), { status: 201 }));
+    render(<Host />);
+    fireEvent.click(await ask());
+    await waitFor(() => expect(showToast).toHaveBeenCalled());
+    const toast = showToast.mock.calls.at(-1)![0] as { message: string; action: { label: string; onClick: () => void } };
+    expect(toast.message).toContain('1 device is offline and runs it when it is back online.');
+    toast.action.onClick();
+    expect(navigateTo).toHaveBeenCalledWith('/scripts/s1/executions');
   });
 });

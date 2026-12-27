@@ -1146,16 +1146,35 @@ describe('preview port: Remove from the grid card is confirm-gated (#4009, #3987
     await waitFor(() => expect(deviceActions.decommissionDevice).toHaveBeenCalledWith(DEV_1, { uninstallAgent: false }));
   });
 
-  it('a single row from the list kebab goes through the bulk Remove dialog and forwards the agent choice', async () => {
-    vi.mocked(deviceActions.bulkDecommissionDevices).mockResolvedValue({ succeeded: 1, failed: [] } as never);
+  it('one row of the list is removed as its card is: asked by name, with time to undo (#14905)', async () => {
+    vi.mocked(deviceActions.decommissionDevice).mockResolvedValue({ success: true } as never);
     await mount([alpha()]);
     await bulk('decommission', [alpha()]);
+    expect(screen.queryByTestId('confirm-bulk-remove')).toBeNull();
+    expect(await screen.findByRole('dialog')).toHaveTextContent('host-alpha');
+    await withUndoWindow(() => {
+      fireEvent.click(screen.getByTestId('confirm-device-action'));
+      expect(toasts().at(-1)).toMatchObject({ type: 'undo' });
+      expect(deviceActions.decommissionDevice).not.toHaveBeenCalled();
+    });
+    await waitFor(() => expect(deviceActions.decommissionDevice).toHaveBeenCalledWith(DEV_1, { uninstallAgent: true }));
     expect(deviceActions.bulkDecommissionDevices).not.toHaveBeenCalled();
-    fireEvent.click(await screen.findByTestId('confirm-bulk-remove'));
-    await waitFor(() => expect(deviceActions.bulkDecommissionDevices).toHaveBeenCalledTimes(1));
-    const [targets, options] = vi.mocked(deviceActions.bulkDecommissionDevices).mock.calls[0];
-    expect((targets as Array<{ id: string }>).map((d) => d.id)).toEqual([DEV_1]);
-    expect(options).toEqual({ uninstallAgent: true });
+  });
+
+  it('one row deleted for good is asked by name, and offers "Delete anyway" when the uninstall is not confirmed', async () => {
+    mockPermanentDelete(jsonResponse({ error: 'not confirmed', code: 'UNINSTALL_NOT_CONFIRMED', uninstallState: 'pending' }, 409));
+    await mount([alpha({ status: 'decommissioned' })]);
+    await bulk('permanent-delete', [alpha({ status: 'decommissioned' })]);
+    await withUndoWindow(() => { fireEvent.click(screen.getByTestId('confirm-device-action')); });
+    await waitFor(() => expect(deleteCalls()).toHaveLength(1));
+    expect(deviceActions.startBulkPurge).not.toHaveBeenCalled();
+    expect(await screen.findByRole('dialog')).toHaveTextContent('host-alpha');
+  });
+
+  it('several rows keep the question of the bulk bar', async () => {
+    await mount([alpha(), beta()]);
+    await bulk('decommission', [alpha(), beta()]);
+    expect(await screen.findByTestId('confirm-bulk-remove')).toBeInTheDocument();
   });
 });
 
@@ -1441,15 +1460,6 @@ describe('preview port: bulk restore and bulk permanent delete (#2787)', () => {
       expect.objectContaining({ type: 'error', message: expect.stringContaining('Redis went away') }),
     ));
   });
-
-  it('a single row Delete permanently from the list takes the typed-count purge, not the single-row confirm', async () => {
-    await mount(removed());
-    await bulk('permanent-delete', [removed()[0]!]);
-    expect(await screen.findByTestId('bulk-purge-count')).toBeInTheDocument();
-    expect(screen.queryByTestId('confirm-device-action')).toBeNull();
-    expect(deviceActions.startBulkPurge).not.toHaveBeenCalled();
-    expect(deleteCalls()).toHaveLength(0);
-  });
 });
 
 describe('preview port: single permanent delete from the grid card (#2787, #5023, #11153)', () => {
@@ -1733,12 +1743,12 @@ describe('preview port: header "Add" split menu (#5213)', () => {
 
   it('opens the menu and selecting "Add network asset…" sets the hash and closes the menu', async () => {
     await mount([]);
-    expect(screen.queryByTestId('devices-page-add-menu')).toBeNull();
+    expect(screen.queryByRole('menu')).toBeNull();
     fireEvent.click(screen.getByTestId('devices-page-add-menu-trigger'));
-    expect(screen.getByTestId('devices-page-add-menu')).toBeTruthy();
+    expect(screen.getByRole('menu')).toBeTruthy();
     fireEvent.click(screen.getByTestId('devices-page-add-menu-network-asset'));
     expect(window.location.hash).toBe('#add-network-asset');
-    expect(screen.queryByTestId('devices-page-add-menu')).toBeNull();
+    expect(screen.queryByRole('menu')).toBeNull();
   });
 
   it('does not offer "Install agent…" to a role that cannot mint enrollment keys (#7217)', async () => {
@@ -1746,7 +1756,7 @@ describe('preview port: header "Add" split menu (#5213)', () => {
     try {
       await mount([]);
       fireEvent.click(screen.getByTestId('devices-page-add-menu-trigger'));
-      expect(screen.getByTestId('devices-page-add-menu')).toBeTruthy();
+      expect(screen.getByRole('menu')).toBeTruthy();
       expect(screen.queryByTestId('devices-page-add-menu-install-agent')).toBeNull();
       expect(screen.getByTestId('devices-page-add-menu-add-manual-asset')).toBeTruthy();
     } finally {
@@ -1754,12 +1764,19 @@ describe('preview port: header "Add" split menu (#5213)', () => {
     }
   });
 
-  it('selecting "Install agent…" closes the menu without touching the hash and opens the install flow', async () => {
+  it('selecting "Add manual asset…" puts its dialog in the address', async () => {
+    await mount([]);
+    fireEvent.click(screen.getByTestId('devices-page-add-menu-trigger'));
+    fireEvent.click(screen.getByTestId('devices-page-add-menu-add-manual-asset'));
+    expect(window.location.hash).toBe('#add-manual-asset');
+  });
+
+  it('selecting "Install agent…" closes the menu, puts the install flow in the address and opens it', async () => {
     await mount([]);
     fireEvent.click(screen.getByTestId('devices-page-add-menu-trigger'));
     fireEvent.click(screen.getByTestId('devices-page-add-menu-install-agent'));
-    expect(window.location.hash).toBe('');
-    expect(screen.queryByTestId('devices-page-add-menu')).toBeNull();
+    expect(window.location.hash).toBe('#add-device');
+    expect(screen.queryByRole('menu')).toBeNull();
     expect(screen.getByTestId('add-device-modal-stub')).toBeInTheDocument();
   });
 });
@@ -1771,7 +1788,7 @@ describe('preview port: empty state handed to the new list (#9036)', () => {
     expect(empty.getByTestId('devices-list-v2-empty')).toBeInTheDocument();
     expect(screen.queryByTestId('add-device-modal-stub')).toBeNull();
     fireEvent.click(empty.getByTestId('devices-list-v2-empty-add-menu-trigger'));
-    fireEvent.click(empty.getByTestId('devices-list-v2-empty-add-menu-install-agent'));
+    fireEvent.click(screen.getByTestId('devices-list-v2-empty-add-menu-install-agent'));
     expect(screen.getByTestId('add-device-modal-stub')).toBeInTheDocument();
   });
 
@@ -1780,7 +1797,7 @@ describe('preview port: empty state handed to the new list (#9036)', () => {
     await mount([]);
     const empty = within(screen.getByTestId('stub-empty-state'));
     fireEvent.click(empty.getByTestId('devices-list-v2-empty-add-menu-trigger'));
-    fireEvent.click(empty.getByTestId('devices-list-v2-empty-add-menu-network-asset'));
+    fireEvent.click(screen.getByTestId('devices-list-v2-empty-add-menu-network-asset'));
     expect(window.location.hash).toBe('#add-network-asset');
   });
 
@@ -1790,8 +1807,8 @@ describe('preview port: empty state handed to the new list (#9036)', () => {
       await mount([]);
       const empty = within(screen.getByTestId('stub-empty-state'));
       fireEvent.click(empty.getByTestId('devices-list-v2-empty-add-menu-trigger'));
-      expect(empty.queryByTestId('devices-list-v2-empty-add-menu-install-agent')).toBeNull();
-      expect(empty.getByTestId('devices-list-v2-empty-add-menu-add-manual-asset')).toBeInTheDocument();
+      expect(screen.queryByTestId('devices-list-v2-empty-add-menu-install-agent')).toBeNull();
+      expect(screen.getByTestId('devices-list-v2-empty-add-menu-add-manual-asset')).toBeInTheDocument();
     } finally {
       permState.grants = new Set(['organizations:write', 'devices:write']);
     }
@@ -1899,7 +1916,7 @@ describe('preview port: "Don\'t suspend BitLocker this time" on the bulk confirm
 
   it('Shutdown and Lock get no box', async () => {
     await mount(fleet());
-    await bulk('shutdown', [alpha()]);
+    await bulk('shutdown', [alpha(), beta()]);
     await screen.findByTestId('confirm-bulk-command');
     expect(box()).toBeNull();
   });
