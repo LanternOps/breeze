@@ -16,7 +16,7 @@ Branch: `feature/14884-shared-ui-parts/wave-14891`, base `main`. Open, not merge
 | Chips | none | one Policy Status chip, whose editor takes several statuses |
 | Search | own box | in the bar, same test id `software-titles-search` |
 | Advanced | none | none |
-| Tab change | search, filter, sort and page lost | kept while the page is open |
+| Tab change | search, filter, sort and page lost | kept while the page is open; the site too, when it belongs to the selected organization |
 | Organization change | site kept | site, filter, search, sort and page size kept; page number and open application dropped |
 
 ## Link forms, each with its test
@@ -79,4 +79,41 @@ In-session reviewer subagent, on the first commit: no defect in the behaviour. F
 - `SoftwarePage` remembers the hash of the tab that is left, from `oldURL` of `hashchange`. Another page that empties the hash on a tab change can do the same.
 - `ObjectList` steps back from a page past the end with a second request. Test data for `page=2` needs a total above one page.
 
-one private note for the orchestrator: `apps/web/src/components/software/titles/policyListActions.tsx`
+## Round 2
+
+Head `7c69e65d1e` on `feature/14884-shared-ui-parts/wave-14891`. All six points held in the code. `origin/main` had not moved. Paths are in `apps/web/src/components/software/`. The counts in "Checks" above are of round 1.
+
+| Point | What changed | Red first |
+|---|---|---|
+| 1. Tab and header organization | The inventory tells the page which organization a site belongs to (`onSiteRead`). `SoftwarePage` puts the site back only when that is the organization selected at the moment Inventory is pressed. | yes, 5 tests in the new `SoftwarePage.site.test.tsx`, with the real list and the real `useSiteFromHash` |
+| 2. Address of another page | `SoftwarePage` compares the path of `oldURL` with its own. | yes, 3 tests |
+| 3. Missing test | Test added: Inventory with a filter, Policies, a filter there, Inventory. No code change. | the code already did it, so the test passed at once; it fails when either guard is removed |
+| 4. Organization of a single write | Approve, Deny and Clear of one title send `orgIdOverride` with the organization of the list. Not known: refused with "Choose an organization to change its software lists". | yes, 7 new tests and 3 existing ones with the organization added to the expected request |
+| 5. Clear on a site view | `clearEnds` reads the summary of the site, for ticked titles and for the "all matching" confirm. | yes, 2 tests |
+| 6. A 200 without a list | `titles/source.ts` rejects with the failed text, also for a missing or null `data` and an empty body. The page shows the error state. | yes, 5 tests |
+
+In all, 25 tests were red before the code changed. Two more tests, for a site that comes back and for a site that cannot be read, were green at once and were checked by breaking the code.
+
+### Results
+
+| Check | Result |
+|---|---|
+| Web suites, the same list as before | 300 files, 4636 passed, 1 todo |
+| Contracts | 287 files, 9511 passed, 3 skipped |
+| `eslint src` (web) | clean |
+| `astro check` | 0 errors, 0 warnings |
+| `pnpm pre-pr`, after the last code change | 58 passed, 0 failed, 0 skipped |
+
+### Choices made in round 2
+
+- A site that was not read yet when the person left the tab does not come back: its organization is not known. The list then opens without the site.
+- A site that cannot be read (no access, not found) does come back and shows as that, so the tab never turns into the whole list by itself.
+
+### Not verified in round 2
+
+- Nothing was seen in a browser. In the tests the header switch is played by the kept hash, the new selection and a new mount of the page.
+- The Playwright spec was not changed and not run.
+- No second reviewer read the round 2 commit. Full unit and integration suites are left to CI, which had not finished when this was written.
+- No call was refused.
+
+one private note for the orchestrator: `apps/web/src/hooks/useSiteFromHash.ts`
