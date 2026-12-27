@@ -350,6 +350,12 @@ records the view and shows it.
   ends still count from zero. A file is large if its bytes take a hundredth of the part or
   more. A file that gets its turn by itself, but fits no window, is given up by the same
   rule before the server stops the series.
+- **Stored by the backup after that.** Every backup in parts would leave out a file that
+  fits no window. So the first later backup that starts from such a closing part is an
+  ordinary one, which no window ends. This is one turn: whatever comes of it, the next one
+  may go in parts again. Only a job that ended before it started gives the turn back. The
+  closing job keeps the number of such files and the job that has the turn. Unreadable
+  files and files that were set aside do not cause it.
 
 ## 3. Schema and protocol
 

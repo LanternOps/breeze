@@ -4732,6 +4732,25 @@ describe('backup command_result non-terminal guards (guard ordering integration)
     expect(backupCommandResultSchema.parse(queued).snapshot).toStrictEqual(snapshot);
   });
 
+  // A closing part names what it left out. Only the number of files that take
+  // longer than one run allows goes on, never a path.
+  it.each([
+    [[{ path: 'a', reason: 'unreadable' }, { path: 'b', reason: 'too_large_for_session' }, { path: 'c', reason: 'too_large_for_session' }], 2],
+    [[{ path: 'a', reason: 'set_aside_after_crashes' }], 0],
+    [[], 0],
+    ['damaged', undefined],
+    [undefined, undefined],
+  ])('counts the files too large for one run and forwards no path (%j)', async (outstanding, tooLargeFiles) => {
+    const { backupProcessResultSchema } = await import('../jobs/queueSchemas');
+    const { backupCommandResultSchema } = await import('./backup/resultSchemas');
+    const queued = backupProcessResultSchema.parse(JSON.parse(await enqueueRunResult({
+      status: 'partial', seedSeriesId: null, seedOrdinal: 1, seedBaseEpoch: 0, seedCoverageKind: 'selection_complete',
+      snapshot: { id: 'new', coverage: { seriesId: null, ordinal: 1, ...(outstanding === undefined ? {} : { outstanding }) } },
+    })));
+    expect(backupCommandResultSchema.parse(queued).snapshot?.coverage).toEqual({ seriesId: null, ordinal: 1, tooLargeFiles });
+    expect(JSON.stringify(queued)).not.toContain('"path"');
+  });
+
   // Outbox Flush resends the original CommandResult, including its JSON string.
   // Exercise both schemas and the hand-maintained forwarding literal.
   it.each(['outbox', 'tier 3', 'tier 4', 'declined'] as const)('forwards seed result through Redis (%s)', async (transport) => {

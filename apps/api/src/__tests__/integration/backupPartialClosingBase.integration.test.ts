@@ -45,6 +45,9 @@ const ago = (hours: number) => new Date(Date.now() - hours * HOUR);
 
 type Tenant = WriteTenant & {agentId: string};
 type Closing = 'partial' | 'completed';
+// The reasons of the files a closing part left out. A result that was too long
+// arrives without them.
+type LeftOut = string[] | 'not sent';
 
 async function tenant(): Promise<Tenant> {
   const t = await seedWriteTenant({jobStatus: 'pending'});
@@ -104,7 +107,7 @@ async function nextJob(t: Tenant) {
 }
 
 // Publish the result of a dispatched job through the production result path.
-async function publish(t: Tenant, jobId: string, fields: ParsedBackupCommandResult, agentStatus: Closing, full = false) {
+async function publish(t: Tenant, jobId: string, fields: ParsedBackupCommandResult, agentStatus: Closing, full = false, leftOut?: LeftOut) {
   const {orgId, deviceId, configId} = t;
   const base = (await job(jobId)).baseSnapshotId!;
   const id = await withSystemDbAccessContext(() => reserveNewSnapshotId({
@@ -121,7 +124,9 @@ async function publish(t: Tenant, jobId: string, fields: ParsedBackupCommandResu
     objects: [{role: 'manifest', key: `snapshots/${id}/manifest.json`, sha256: digest, size: 10}]});
   const result = backupCommandResultSchema.parse({
     snapshot: {id, ...(full ? {formatVersion: 3} : {baseSnapshotId: base, formatVersion: 2}), size: 5,
-      files: [{sourcePath: 'data/a', backupPath: `snapshots/${full ? id : base}/files/a`, size: 5}]},
+      files: [{sourcePath: 'data/a', backupPath: `snapshots/${full ? id : base}/files/a`, size: 5}],
+      ...(Array.isArray(leftOut) ? {coverage: {ordinal: fields.seedOrdinal, seriesId: fields.seedSeriesId,
+        outstanding: leftOut.map((reason, i) => ({path: `data/left-${i}`, reason}))}} : {})},
     attestation: {statement}, filesBackedUp: 1, bytesBackedUp: 5,
     ...(full ? {uploadedBytes: 5} : {referencedFiles: 1, referencedBytes: 5, uploadedBytes: 0}),
     ...fields,
@@ -146,7 +151,7 @@ const counts = {
 } as const;
 
 /** A series with one promoted part, and its closing backup published with the given job status. */
-async function closedSeries(kind: 'first backup' | 'later', status: Closing, before?: (t: Tenant) => Promise<void>) {
+async function closedSeries(kind: 'first backup' | 'later', status: Closing, before?: (t: Tenant) => Promise<void>, leftOut?: LeftOut) {
   const t = await tenant();
   const fixture = getTestDb();
   const base = kind === 'later' ? await snapshot(t, ago(48), {}) : null;
@@ -166,7 +171,7 @@ async function closedSeries(kind: 'first backup' | 'later', status: Closing, bef
     seedSliceKind: 'reconcile', baseSnapshotId: part.snapshotId}).where(eq(backupJobs.id, t.jobId));
   const out = await publish(t, t.jobId, {...counts, seedCoverageKind: 'selection_complete', seedStopReason: 'inventory_exhausted',
     seedSeriesId: seriesId, seedOrdinal: 2, seedBaseEpoch: 1, seedInventoryComplete: true, seedBytesRemaining: 0,
-    ...(status === 'partial' ? {errorCount: 3} : {})}, status);
+    ...(status === 'partial' ? {errorCount: 3} : {}), ...(leftOut ? {seedOutstandingFiles: leftOut === 'not sent' ? 1 : leftOut.length} : {})}, status, false, leftOut);
   expect(out.snapshotDbId).toBeTruthy();
   expect(await job(t.jobId)).toMatchObject({status});
   return {t, base, part, seriesId, closingId: out.snapshotDbId!};
@@ -676,5 +681,110 @@ describe('the setting for later backups changes while a series is open', () => {
     const [row] = await seriesOf(t);
     await tick(t, row!.id);
     expect(await seriesOf(t)).toMatchObject([{hold: null, closedAt: null}]);
+  });
+});
+
+// A file that takes longer than one run allows is left out of every backup in
+// parts. An ordinary backup has no window that ends it, so it can store it.
+describe.each(['first backup', 'later'] as const)('after a %s series closed without a file that is too large for one run', kind => {
+  const started = {startedAt: new Date()};
+  const settle = (id: string, fields: Partial<typeof backupJobs.$inferInsert>) =>
+    getTestDb().update(backupJobs).set({completedAt: new Date(), ...fields}).where(eq(backupJobs.id, id));
+  async function closed(leftOut: LeftOut = ['unreadable', 'too_large_for_session']) {
+    const {t, closingId} = await closedSeries(kind, 'partial', undefined, leftOut);
+    await verify(closingId);
+    return {t, closing: await stored(closingId)};
+  }
+  const ordinary = async (t: Tenant, jobId: string) => {
+    const payload = await dispatch(t, jobId);
+    expect(payload.seed).toBeUndefined();
+    expect(JSON.stringify(payload)).not.toContain('windowClosesAt');
+    expect(await job(jobId)).toMatchObject({seedOrdinal: null, seedSeriesId: null, seedSliceKind: null, baseSnapshotId: payload.baseSnapshotId});
+    return payload.baseSnapshotId;
+  };
+  const inParts = async (t: Tenant, jobId: string) => {
+    const payload = await dispatch(t, jobId);
+    expect(payload.seed).toMatchObject({autoSlice: true, baseSnapshotId: payload.baseSnapshotId});
+    return payload.baseSnapshotId;
+  };
+
+  it('runs the next backup as an ordinary one, and the one after it in parts again', async () => {
+    const {t, closing} = await closed();
+    const first = await nextJob(t);
+    expect(await ordinary(t, first)).toBe(closing.snapshotId);
+    const out = await publish(t, first, {}, 'completed');
+    await verify(out.snapshotDbId!);
+    const stays = await stored(out.snapshotDbId!);
+    expect(await inParts(t, await nextJob(t))).toBe(stays.snapshotId);
+  });
+
+  it.each(['failed', 'cancelled'] as const)('goes back to parts after an ordinary backup that started and %s', async status => {
+    const {t, closing} = await closed();
+    const first = await nextJob(t);
+    await ordinary(t, first);
+    await settle(first, {...started, status});
+    expect(await inParts(t, await nextJob(t))).toBe(closing.snapshotId);
+  });
+
+  it('goes back to parts after an ordinary backup that ended partial', async () => {
+    const {t, closing} = await closed();
+    const first = await nextJob(t);
+    await ordinary(t, first);
+    await getTestDb().update(backupJobs).set({...started, status: 'running'}).where(eq(backupJobs.id, first));
+    await verify((await publish(t, first, {errorCount: 1}, 'partial')).snapshotDbId!);
+    expect(await inParts(t, await nextJob(t))).toBe(closing.snapshotId);
+  });
+
+  it('keeps the turn for a job that is sent again and gives it to one job only', async () => {
+    const {t} = await closed();
+    const first = await nextJob(t);
+    await ordinary(t, first);
+    await ordinary(t, first);
+    // Started by hand while the scheduled one waits.
+    await inParts(t, await nextJob(t));
+    await ordinary(t, first);
+  });
+
+  it('gives the turn to the next job if the first one was cancelled before it started', async () => {
+    const {t} = await closed();
+    const first = await nextJob(t);
+    await ordinary(t, first);
+    await settle(first, {status: 'cancelled'});
+    const second = await nextJob(t);
+    await ordinary(t, second);
+    await settle(second, {...started, status: 'failed'});
+    await inParts(t, await nextJob(t));
+  });
+
+  it('does not touch another selection of the same device', async () => {
+    const {t} = await closed();
+    const [config] = await getTestDb().select().from(backupConfigs).where(eq(backupConfigs.id, t.configId));
+    const [second] = await getTestDb().insert(backupConfigs).values({...config!, id: randomUUID(), name: 'second'}).returning();
+    const other = {...t, configId: second!.id};
+    const base = await snapshot(other, ago(2), {});
+    expect(await inParts(other, await nextJob(other))).toBe(base.snapshotId);
+    await ordinary(t, await nextJob(t));
+    expect(await inParts(other, await nextJob(other))).toBe(base.snapshotId);
+  });
+
+  it.each([[['unreadable']], [['set_aside_after_crashes', 'unreadable']], [[]]])('goes on in parts if it left out only %j', async leftOut => {
+    const {t, closing} = await closed(leftOut);
+    expect(await inParts(t, await nextJob(t))).toBe(closing.snapshotId);
+  });
+
+  it('runs an ordinary backup to be sure if the reasons did not arrive', async () => {
+    const {t} = await closed('not sent');
+    const first = await nextJob(t);
+    await ordinary(t, first);
+    await settle(first, {...started, status: 'failed'});
+    await inParts(t, await nextJob(t));
+  });
+
+  it('changes nothing with the setting for later backups off', async () => {
+    const {t} = await closed();
+    vi.stubEnv('BACKUP_PROGRESSIVE_SEEDING_LATER', 'off');
+    const before = (await job(t.jobId)).seedResult;
+    await ordinary(t, await nextJob(t));
+    expect((await job(t.jobId)).seedResult).toEqual(before);
   });
 });

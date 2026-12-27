@@ -373,6 +373,37 @@ export async function prepareSeedDispatch(tx: Tx, input: Layout & {
     sliceKind: series.phase === 'reconciling' ? 'reconcile' as const : 'seed' as const };
 }
 
+/**
+ * A series can close without a file that takes longer than one run allows, and
+ * so would every later backup in parts. An ordinary backup has no window that
+ * ends it, so the first one that starts from such a closing part is ordinary.
+ * It is one turn, whatever comes of it: a device whose ordinary backups never
+ * finish keeps its backups in parts. The closing job names the job that has the
+ * turn. Only a job that ended before it started gives it back. The caller holds
+ * the selection lock.
+ */
+async function takesOrdinaryTurn(tx: Tx, {jobId, orgId, deviceId}: Selection & {jobId: string}, baseId: string) {
+  const own = (id: string) => and(eq(backupJobs.id, id), eq(backupJobs.orgId, orgId), eq(backupJobs.deviceId, deviceId));
+  const [closing] = await tx.select({
+    jobId: backupJobs.id, takenBy: sql<string | null>`${backupJobs.seedResult}->>'ordinaryJobId'`,
+  }).from(backupSnapshots).innerJoin(backupJobs, eq(backupJobs.id, backupSnapshots.jobId)).where(and(
+    eq(backupSnapshots.id, baseId), eq(backupSnapshots.orgId, orgId), eq(backupSnapshots.deviceId, deviceId),
+    eq(backupSnapshots.coverageKind, 'selection_complete'), sql`${backupJobs.seedResult}->'seedTooLargeFiles' IS NOT NULL`,
+  )).limit(1);
+  if (!closing) return false;
+  if (closing.takenBy === jobId) return true;
+  if (closing.takenBy) {
+    const [taker] = await tx.select({startedAt: backupJobs.startedAt, status: backupJobs.status})
+      .from(backupJobs).where(own(closing.takenBy)).limit(1);
+    const givenBack = taker && !taker.startedAt && !(IN_FLIGHT_BACKUP_JOB_STATUSES as readonly string[]).includes(taker.status);
+    if (!givenBack) return false;
+  }
+  await tx.update(backupJobs).set({
+    seedResult: sql`${backupJobs.seedResult} || jsonb_build_object('ordinaryJobId', ${jobId}::text)`,
+  }).where(own(closing.jobId));
+  return true;
+}
+
 export async function stampSeedDispatch(
   tx: Tx, plan: NonNullable<Awaited<ReturnType<typeof prepareSeedDispatch>>>, candidate: Candidate | null,
 ) {
@@ -380,7 +411,10 @@ export async function stampSeedDispatch(
   let {seriesId} = identity;
   if (plan.priorCompleteBase && !candidate) throw new Error('base_unavailable');
   const retry = !!seriesId && !!plan.priorCompleteBase && sliceKind === 'reconcile';
-  const auto = !!plan.autoSlice && !!candidate && (retry || (!seriesId && (!plan.retryStamped || !!plan.previousTrial)));
+  const mayAuto = !!plan.autoSlice && !!candidate && (retry || (!seriesId && (!plan.retryStamped || !!plan.previousTrial)));
+  // An open series and a job that was already sent as a part keep their way.
+  const fresh = mayAuto && !!candidate.id && !seriesId && !plan.previousTrial && !plan.restart;
+  const auto = mayAuto && !(fresh && await takesOrdinaryTurn(tx, plan, candidate.id!));
   if (plan.previousTrial && ((!auto && !plan.ordinaryRetry) || (plan.previousTrial.retrySeriesId ?? null) !== seriesId ||
       plan.previousTrial.baseSnapshotDbId !== candidate?.id ||
       plan.previousTrial.baseManifestSha256 !== candidate?.baseAttestation?.manifestSha256)) throw new Error('base_unavailable');

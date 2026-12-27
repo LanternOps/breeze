@@ -37,10 +37,10 @@ it('requires an exact attested base after ordinal one', () => {
 });
 
 const input = {...layout, jobId: 'j', orgId: 'o', configId: 'c', deviceId: 'd'};
-function fakeTx(series: unknown[] = [], complete: unknown[] = [], job: Record<string, unknown> = {}) {
+function fakeTx(series: unknown[] = [], complete: unknown[] = [], job: Record<string, unknown> = {}, taker: unknown[] = []) {
   const rows = [
     [{featureLinkId: null, backupMode: 'file', seedSeriesId: null, backupVersion: '1.0.0', ...job}],
-    series, complete,
+    series, complete, taker,
   ];
   const set = vi.fn();
   const values = vi.fn();
@@ -272,6 +272,38 @@ it('stamps a verified later run without opening a series, retaining its dispatch
   const close = new Date(9000_000);
   expect(buildSeedBlock({...auto, sliceKind: 'reconcile', ...seedFingerprints(layout)}, verified, close, new Date(0)))
     .toMatchObject({sliceMaxSeconds: 9000, windowClosesAt: close.toISOString()});
+});
+
+// The base is the closing part of a series that left out a file that takes
+// longer than one run allows. One ordinary backup gets the turn to store it.
+it.each([
+  ['nobody had the turn', null, [], true],
+  ['this job has it already', 'j', [], true],
+  ['that job was cancelled before it started', 'other', [{startedAt: null, status: 'cancelled'}], true],
+  ['that job failed before it started', 'other', [{startedAt: null, status: 'failed'}], true],
+  ['that job still waits for its start', 'other', [{startedAt: null, status: 'pending'}], false],
+  ['that job runs', 'other', [{startedAt: new Date(), status: 'running'}], false],
+  ['that job failed', 'other', [{startedAt: new Date(), status: 'failed'}], false],
+  ['that job was cancelled while it ran', 'other', [{startedAt: new Date(), status: 'cancelled'}], false],
+  ['that job is gone', 'other', [], false],
+])('gives one ordinary backup the turn after a file that fits no run: %s', async (_name, takenBy, taker, ordinary) => {
+  const {tx, set} = fakeTx([], [{jobId: 'closing', takenBy}], {}, taker);
+  const plan = await prepareSeedDispatch(tx, {...input, autoSlice: true});
+  const block = await stampSeedDispatch(tx, plan!, verified);
+  if (ordinary) expect(block).toBeUndefined();
+  else expect(block).toMatchObject(auto);
+  // An ordinary job carries no stamp. Only the turn itself is written, once.
+  expect(set).toHaveBeenCalledTimes(ordinary && takenBy === 'j' ? 0 : 1);
+  if (ordinary) expect(set).not.toHaveBeenCalledWith(expect.objectContaining({seedOrdinal: 1}));
+});
+
+it('never reads the turn without the setting for later backups', async () => {
+  const {tx, set} = fakeTx([], [{jobId: 'closing', takenBy: null}]);
+  const plan = await prepareSeedDispatch(tx, {...input, autoSlice: false});
+  const select = vi.spyOn(tx, 'select');
+  expect(await stampSeedDispatch(tx, plan!, verified)).toBeUndefined();
+  expect(select).not.toHaveBeenCalled();
+  expect(set).not.toHaveBeenCalled();
 });
 
 it('keeps the original auto stamp on redispatch and refuses a different base or selection', async () => {

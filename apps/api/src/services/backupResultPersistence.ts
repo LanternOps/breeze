@@ -26,7 +26,7 @@ import {
 import { enqueueSnapshotFileIndexHydration } from '../jobs/backupSnapshotFileIndexWorker';
 import { checkSeedResult, seedPublishSchema, publishSeedSnapshot, holdUnsupportedDestination, type SeedJob } from './backupSeedPromotion';
 import { autoDispatch, autoPublicationRefusal, canReconcileSnapshotSql, nextSkippedRetry, refuseAutoResult } from './backupAutoSlice';
-import { pickSeedResult } from './backupSeedResultSchema';
+import { pickSeedResult, tooLargeFiles } from './backupSeedResultSchema';
 import { completedWithoutRestorePoint, NO_RESTORE_POINT_ERROR } from './backupResultPayload';
 import type { ParsedBackupCommandResult } from '../routes/backup/resultSchemas';
 import {
@@ -1844,7 +1844,7 @@ async function applyBackupCommandResult(params: {
 
   const [snapshot] = publishing
     ? [await publishSeedSnapshot(publishing, {
-        ...seedPublishSchema.parse(result), ...uploadMarker, ...(warning ? { warning } : {}),
+        ...seedPublishSchema.parse(result), ...tooLargeFiles(result), ...uploadMarker, ...(warning ? { warning } : {}),
       }, insertValues, updateData,
         statusGuard, SNAPSHOT_ID_RESERVATION_CONSTRAINT)]
     : existingSnapshot
