@@ -404,7 +404,7 @@ describe('resolve - Layer B (token) + guardrails', () => {
       expect(resolve('Alpha Beta', 'Microsoft', index, curated).productId).toBeNull();
     });
 
-    it('still matches VLC, the name of the app on macOS', () => {
+    it('still matches VLC, a short name with one of three words', () => {
       const index = buildCatalogIndex([
         {
           id: 'p-vlc',
