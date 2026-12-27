@@ -22,7 +22,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db, withSystemDbAccessContext } from '../../db';
 import {
   auditLogs, automationRuns, automations, configPolicyAssignments, configPolicyFeatureLinks, configurationPolicies,
-  deviceCommands, deviceRestorePointAttempts, monitorDefinitions, partners, scriptExecutions, scripts,
+  deviceCommands, deviceRestorePointAttempts, monitorDefinitions, organizations, partners, scriptExecutions, scripts,
 } from '../../db/schema';
 import { processScriptMonitorTick } from '../../jobs/monitorScriptWorker';
 import { buildOrgAccessClosures, withAuthDbAccessContext, type AuthContext } from '../../middleware/auth';
@@ -30,13 +30,21 @@ import {
   executeAutomationRun, replaceAutomationResourceBindings, resolveAutomationReferencesForOwner, type AutomationAction,
 } from '../../services/automationRuntime';
 import { PERMISSIONS } from '../../services/permissions';
+import { prepareScriptDispatches } from '../../services/scriptDispatchPreparation';
 import { executeScriptOnDevices } from '../../services/scriptExecution';
 import { dispatchScriptToDevices } from '../../services/scriptFleetDispatch';
+import { TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE } from '../../services/tenantWorkEligibility';
 import { alertDevice, alertMonitor, alertPolicy, alertTenant, orgOwned, type AlertTenant } from './alertEvaluationFixtures';
-import { assignUserToOrganization, assignUserToPartner, createRole, createUser, grantRolePermissions } from './db-utils';
+import { assignUserToOrganization, assignUserToPartner, createRole, createSite, createUser, grantRolePermissions } from './db-utils';
 import { seedEnabledFlowRun } from './helpers/flowSeed';
 import { setOnline } from './policyWinnerFleet';
 import { getTestDb } from './setup';
+
+// The real one, watched.
+vi.mock('../../services/scriptDispatchPreparation', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/scriptDispatchPreparation')>();
+  return { ...actual, prepareScriptDispatches: vi.fn(actual.prepareScriptDispatches) };
+});
 
 const runDb = it.runIf(!!process.env.DATABASE_URL);
 
@@ -93,7 +101,11 @@ const statement = (query: string) => query.replace(/\s+/g, ' ').slice(0, 60);
 /** The test's own sessions, outside the pool under test. */
 let side: ReturnType<typeof postgres>;
 
+/** The site each device had when it was prepared, in order. */
+const preparedSites = () => vi.mocked(prepareScriptDispatches).mock.calls.flatMap(([, devices]) => devices.map((d) => d.siteId));
+
 beforeEach(async () => {
+  vi.mocked(prepareScriptDispatches).mockClear();
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
   vi.spyOn(console, 'warn').mockImplementation(() => undefined);
   side = postgres(process.env.DATABASE_URL!, { max: 3, connection: { application_name: 'side-session' } });
@@ -121,10 +133,9 @@ async function until(what: string, condition: () => Promise<boolean>): Promise<v
 
 /**
  * Runs `work`, stops it right after its first `script_executions` insert (its
- * foreign-key locks are held by then), queues `third` behind it, proves with
- * `pg_blocking_pids` that `third` waits for it, and lets the run go on.
+ * foreign-key locks are held by then), does `meanwhile` and lets the run go on.
  */
-async function withThirdSessionQueued<T>(third: (tx: postgres.TransactionSql) => Promise<unknown>, work: () => Promise<T>): Promise<T> {
+async function pausedAtExecutionInsert<T>(work: () => Promise<T>, meanwhile: (runPid: number) => Promise<unknown>): Promise<T> {
   await getTestDb().execute(sql`
     CREATE FUNCTION test_script_run_gate() RETURNS trigger LANGUAGE plpgsql AS $$
     BEGIN PERFORM pg_advisory_xact_lock_shared(15416); RETURN NULL; END $$`);
@@ -136,7 +147,6 @@ async function withThirdSessionQueued<T>(third: (tx: postgres.TransactionSql) =>
   let release = async () => { await gate`SELECT pg_advisory_unlock(${GATE_KEY})`; release = async () => undefined; };
   const running = work();
   running.catch(() => undefined);
-  let queued: Promise<unknown> = Promise.resolve();
   try {
     let runPid = 0;
     await until('the run reaches its execution insert', async () => {
@@ -145,24 +155,37 @@ async function withThirdSessionQueued<T>(third: (tx: postgres.TransactionSql) =>
       runPid = row?.pid ?? 0;
       return runPid > 0;
     });
-    let thirdPid = 0;
-    queued = side.begin(async (tx) => {
-      await tx`SET LOCAL lock_timeout = '15s'`;
-      [{ pid: thirdPid }] = await tx<[{ pid: number }]>`SELECT pg_backend_pid() AS pid`;
-      await third(tx);
-    });
-    queued.catch(() => undefined);
-    await until('the third session waits for the run', async () => {
-      const [row] = await getTestDb().execute<{ blocked: boolean }>(
-        sql`SELECT ${runPid}::int = ANY(pg_blocking_pids(${thirdPid}::int)) AS blocked`);
-      return row?.blocked === true;
-    });
+    await meanwhile(runPid);
     await release();
     return await running;
   } finally {
     await release();
     gate.release();
     await running.catch(() => undefined);
+  }
+}
+
+async function isBlockedBy(waiterPid: number, holderPid: number): Promise<boolean> {
+  const [row] = await getTestDb().execute<{ blocked: boolean }>(
+    sql`SELECT ${holderPid}::int = ANY(pg_blocking_pids(${waiterPid}::int)) AS blocked`);
+  return row?.blocked === true;
+}
+
+/** Queues `third` behind the paused run and proves with `pg_blocking_pids` that it waits for it. */
+async function withThirdSessionQueued<T>(third: (tx: postgres.TransactionSql) => Promise<unknown>, work: () => Promise<T>): Promise<T> {
+  let queued: Promise<unknown> = Promise.resolve();
+  try {
+    return await pausedAtExecutionInsert(work, async (runPid) => {
+      let thirdPid = 0;
+      queued = side.begin(async (tx) => {
+        await tx`SET LOCAL lock_timeout = '15s'`;
+        [{ pid: thirdPid }] = await tx<[{ pid: number }]>`SELECT pg_backend_pid() AS pid`;
+        await third(tx);
+      });
+      queued.catch(() => undefined);
+      await until('the third session waits for the run', () => isBlockedBy(thirdPid, runPid));
+    });
+  } finally {
     // The third session gets its lock once the run has committed.
     await queued;
   }
@@ -379,5 +402,66 @@ describe('a script run that does not go out leaves no pending execution, command
     await expectNoRunRows(fleet.ids);
     const [refused] = await getTestDb().execute<{ is_called: boolean }>(sql`SELECT is_called FROM test_refused_commands`);
     expect(refused?.is_called).toBe(true);
+  }, 60_000);
+});
+
+/** The callers whose transaction has a tenant scope, and how each reports a refused device. */
+const PREPARED_CALLERS = [
+  ['a manual run', manualRun, { targets: 'tenant_inactive' }],
+  ['a manual run by a partner-level person', partnerManualRun, { targets: 'tenant_inactive' }],
+  ['a flow run', flowRun, { perDevice: TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE }],
+] as const;
+
+function refusals(outcome: unknown): { targets?: Array<string | null>; perDevice?: Array<string | null> } {
+  const run = outcome as { admission?: { targets: Array<{ reasonCode: string | null }> }; perDevice?: Array<{ error: string | null }> };
+  return run.admission ? { targets: run.admission.targets.map((t) => t.reasonCode) } : { perDevice: run.perDevice!.map((d) => d.error) };
+}
+
+describe('a tenant that stops being active while a prepared run is open (#15416)', () => {
+  const SUSPEND = [
+    ['organization', (t: AlertTenant) => getTestDb().update(organizations).set({ status: 'suspended' }).where(eq(organizations.id, t.orgId)).returning()],
+    ['partner', (t: AlertTenant) => getTestDb().update(partners).set({ status: 'suspended' }).where(eq(partners.id, t.partnerId)).returning()],
+  ] as const;
+
+  runDb.each(PREPARED_CALLERS.flatMap(([name, prepare, refused]) => SUSPEND.map(([tenant, suspend]) => ({ name, prepare, refused, tenant, suspend }))))(
+    '$name is refused when its $tenant is suspended after the first insert', async ({ prepare, refused, suspend }) => {
+      const fleet = await windowsFleet(2);
+      const work = await prepare(fleet);
+      let outcome: unknown;
+      expect(await runWatched(async () => {
+        outcome = await pausedAtExecutionInsert(work, async () => expect(await suspend(fleet.t)).toHaveLength(1));
+      })).toEqual([]);
+      const [[kind, reason]] = Object.entries(refused) as [[string, string]];
+      expect(refusals(outcome)).toEqual({ [kind]: [reason, reason] });
+      await expectNoRunRows(fleet.ids);
+    }, 60_000);
+});
+
+describe('a device that changes before a flow run locks it (#15416)', () => {
+  runDb('is prepared again and then dispatched', async () => {
+    const fleet = await windowsFleet(1);
+    const [deviceId] = fleet.ids;
+    const work = await flowRun(fleet);
+    const site = await createSite({ orgId: fleet.t.orgId });
+    let running: Promise<unknown> = Promise.resolve();
+    // The run reads the old site, prepares for it, and waits here for the row lock.
+    await side.begin(async (tx) => {
+      const [{ pid }] = await tx<[{ pid: number }]>`SELECT pg_backend_pid() AS pid`;
+      const moved = await tx`UPDATE devices SET site_id = ${site.id} WHERE id = ${deviceId!} RETURNING id`;
+      expect(moved).toHaveLength(1);
+      running = work();
+      running.catch(() => undefined);
+      await until('the flow run waits for the device row', async () => {
+        const [row] = await getTestDb().execute<{ waits: boolean }>(sql`
+          SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE application_name = 'breeze-api'
+            AND ${pid}::int = ANY(pg_blocking_pids(pid)) AND query ILIKE '%for update%') AS waits`);
+        return row?.waits === true;
+      });
+      expect(preparedSites()).toEqual([fleet.t.siteId]);
+    });
+    const outcome = await running as { perDevice: Array<{ outcome: string; error: string | null }> };
+    expect(outcome.perDevice).toEqual([expect.objectContaining({ deviceId, error: null })]);
+    expect(preparedSites()).toEqual([fleet.t.siteId, site.id]);
+    await expectRunRows(fleet.ids);
   }, 60_000);
 });

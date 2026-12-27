@@ -25,6 +25,7 @@ import { deviceTenantAcceptsCommand } from './tenantWorkEligibility';
 
 type PreparedDevice = Pick<DispatchScriptInput['device'], 'id' | 'orgId' | 'siteId' | 'osType'>;
 type PreparedRun = Pick<DispatchScriptInput, 'source' | 'createdBy' | 'triggeredBy'>;
+type PreparedActor = Pick<PreparedRun, 'createdBy' | 'triggeredBy'>;
 
 export interface ScriptActorProbe {
   /** False when the id is not a `users` row (an agent or other synthetic principal). */
@@ -36,13 +37,19 @@ export interface ScriptActorProbe {
 export interface ScriptDispatchFacts {
   /** What the facts were read for; dispatch refuses them for anything else. */
   device: PreparedDevice;
+  createdBy: string | null;
+  triggeredBy: string | null;
   tenantAccepts: boolean;
   actor: ScriptActorProbe;
   /** Resolved only: its ledger row is written by dispatch, with the command. */
   restorePoint: RestorePointRequestBlock | null;
 }
 
-/** One device's facts, or the failure dispatch rethrows for that device alone. */
+/**
+ * One device's facts, or the failure of its reads. Dispatch rethrows that
+ * failure, and the caller decides what else it ends (see
+ * `prepareScriptDispatches`).
+ */
 export type ScriptDispatchPreparation = { ok: true; facts: ScriptDispatchFacts } | { ok: false; error: unknown };
 
 /** The device changed between the preparation and the dispatch: prepare again. */
@@ -57,7 +64,11 @@ export class StaleScriptPreparationError extends Error {
  * The facts dispatch must use, or null when it may read them itself: only in a
  * system context, or with none held.
  */
-export function preparedFactsFor(preparation: ScriptDispatchPreparation | undefined, device: PreparedDevice): ScriptDispatchFacts | null {
+export function preparedFactsFor(
+  preparation: ScriptDispatchPreparation | undefined,
+  device: PreparedDevice,
+  actor: PreparedActor,
+): ScriptDispatchFacts | null {
   if (!preparation) {
     const held = getCurrentDbAccessContext()?.scope;
     if (held && held !== 'system') {
@@ -66,7 +77,11 @@ export function preparedFactsFor(preparation: ScriptDispatchPreparation | undefi
     return null;
   }
   if (!preparation.ok) throw preparation.error;
-  const { device: read } = preparation.facts;
+  const { device: read, createdBy, triggeredBy } = preparation.facts;
+  // A caller's mistake, not a changed device, so preparing again cannot help.
+  if (createdBy !== (actor.createdBy ?? null) || triggeredBy !== (actor.triggeredBy ?? null)) {
+    throw new Error(`script dispatch preparation for device ${device.id} was read for another actor`);
+  }
   if (read.id !== device.id || read.orgId !== device.orgId || read.siteId !== device.siteId || read.osType !== device.osType) {
     throw new StaleScriptPreparationError(device.id);
   }
@@ -79,12 +94,10 @@ export function preparedFactsFor(preparation: ScriptDispatchPreparation | undefi
  * can hide a partner-level person (#4299).
  *
  * One probe for both columns: every real caller passes the SAME id for
- * triggeredBy and createdBy, or supplies only one. Only a real `createdBy` is
- * asked for authority: a degraded id becomes `created_by = NULL`, which
- * delivery does not revalidate, and a dispatch with no requester (automation,
- * monitors, system work) is never refused by it.
+ * triggeredBy and createdBy, or supplies only one.
+ * Authority is asked only for a real `createdBy`.
  */
-export async function probeScriptActor(run: Pick<PreparedRun, 'createdBy' | 'triggeredBy'>, device: PreparedDevice): Promise<ScriptActorProbe> {
+export async function probeScriptActor(run: PreparedActor, device: PreparedDevice): Promise<ScriptActorProbe> {
   const candidateId = run.createdBy ?? run.triggeredBy ?? null;
   if (!candidateId) return { isRealUser: true, requesterOutsideAuthority: false };
   return readInSystemContext(async () => {
@@ -116,6 +129,8 @@ export function resolveScriptRestorePoint(source: DispatchScriptInput['source'],
 async function readFacts(run: PreparedRun, device: PreparedDevice): Promise<ScriptDispatchFacts> {
   const facts: ScriptDispatchFacts = {
     device: { id: device.id, orgId: device.orgId, siteId: device.siteId, osType: device.osType },
+    createdBy: run.createdBy ?? null,
+    triggeredBy: run.triggeredBy ?? null,
     tenantAccepts: await deviceTenantAcceptsCommand({ deviceId: device.id, commandType: 'script' }),
     actor: { isRealUser: true, requesterOutsideAuthority: false },
     restorePoint: null,
@@ -130,7 +145,9 @@ async function readFacts(run: PreparedRun, device: PreparedDevice): Promise<Scri
 
 /**
  * The facts for every device of a run, on one connection. Call it with no
- * transaction held. A read that fails is that device's failure only.
+ * transaction held. A read that fails does not stop the reads of the other
+ * devices. Dispatch rethrows it when it reaches that device: a flow run then
+ * fails that device only, a manual run ends as a whole.
  */
 export async function prepareScriptDispatches(
   run: PreparedRun,

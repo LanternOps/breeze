@@ -849,9 +849,9 @@ export async function queueCommand(
      */
     requester?: RequesterToRecheck;
     /**
-     * #15416 — SERVER-ONLY. Facts `dispatchScriptToDevice` read before it wrote
-     * anything. It holds a transaction with locks on the device by now, so the
-     * tenant and requester reads below must not open a second connection. The
+     * #15416 — SERVER-ONLY. Facts `dispatchScriptToDevice` has already read.
+     * It holds a transaction with locks on the device by now, so the tenant and
+     * requester reads below must not open a second connection. The
      * checks themselves still run here; partner trust is read on the held
      * transaction. Never map a route or tool input onto it.
      */

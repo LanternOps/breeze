@@ -19,7 +19,8 @@ import { readInSystemContext } from './systemReadContext';
 import { deviceTenantAcceptsCommand } from './tenantWorkEligibility';
 
 const device = (id: string) => ({ id, orgId: 'org-a', siteId: 'site-1', osType: 'windows' as const });
-const run = { source: { kind: 'saved', script: { name: 'Cleanup' } }, createdBy: 'user-1', triggeredBy: 'user-1' } as never;
+const actor = { createdBy: 'user-1', triggeredBy: 'user-1' };
+const run = { source: { kind: 'saved', script: { name: 'Cleanup' } }, ...actor } as never;
 const BLOCK = { requestId: 'req-1', enabled: true } as never;
 
 beforeEach(() => {
@@ -50,7 +51,7 @@ describe('prepareScriptDispatches', () => {
   it('reads every fact for a device', async () => {
     const prepared = await prepareScriptDispatches(run, [device('d1')]);
     expect(prepared.get('d1')).toEqual({ ok: true, facts: {
-      device: device('d1'), tenantAccepts: true, actor: { isRealUser: true, requesterOutsideAuthority: false }, restorePoint: BLOCK,
+      device: device('d1'), createdBy: 'user-1', triggeredBy: 'user-1', tenantAccepts: true, actor: { isRealUser: true, requesterOutsideAuthority: false }, restorePoint: BLOCK,
     } });
   });
 
@@ -67,23 +68,45 @@ describe('prepareScriptDispatches', () => {
     const failure = new Error('db down');
     vi.mocked(resolveRestorePointRequest).mockRejectedValueOnce(failure);
     const prepared = await prepareScriptDispatches(run, [device('d1'), device('d2')]);
-    expect(() => preparedFactsFor(prepared.get('d1')!, device('d1'))).toThrow(failure);
-    expect(preparedFactsFor(prepared.get('d2')!, device('d2'))?.restorePoint).toBe(BLOCK);
+    expect(() => preparedFactsFor(prepared.get('d1')!, device('d1'), actor)).toThrow(failure);
+    expect(preparedFactsFor(prepared.get('d2')!, device('d2'), actor)?.restorePoint).toBe(BLOCK);
   });
 
   it.each([{ id: 'other' }, { orgId: 'org-b' }, { siteId: 'site-2' }, { osType: 'linux' as const }])(
     'refuses facts read for something else: %o', async (changed) => {
       const prepared = await prepareScriptDispatches(run, [device('d1')]);
-      expect(() => preparedFactsFor(prepared.get('d1')!, { ...device('d1'), ...changed })).toThrow(StaleScriptPreparationError);
+      expect(() => preparedFactsFor(prepared.get('d1')!, { ...device('d1'), ...changed }, actor)).toThrow(StaleScriptPreparationError);
     });
+
+  it.each([
+    { createdBy: 'user-2' }, { triggeredBy: 'user-2' }, { createdBy: null }, { triggeredBy: undefined },
+  ])('refuses facts read for another actor, and not as a stale device: %o', async (changed) => {
+    const prepared = await prepareScriptDispatches(run, [device('d1')]);
+    // Also when the device changed: a flow run must not retry this.
+    for (const target of [device('d1'), { ...device('d1'), siteId: 'site-2' }]) {
+      let thrown: unknown;
+      try { preparedFactsFor(prepared.get('d1')!, target, { ...actor, ...changed }); } catch (err) { thrown = err; }
+      expect(thrown).toBeInstanceOf(Error);
+      expect(thrown).not.toBeInstanceOf(StaleScriptPreparationError);
+      expect((thrown as Error).message).toMatch(/another actor/);
+    }
+  });
+
+  it('takes a missing actor id and a null one as the same', async () => {
+    const source = { kind: 'saved', script: { name: 'Cleanup' } } as never;
+    const absent = await prepareScriptDispatches({ source }, [device('d1')]);
+    const nulls = await prepareScriptDispatches({ source, createdBy: null, triggeredBy: null }, [device('d1')]);
+    expect(preparedFactsFor(absent.get('d1')!, device('d1'), { createdBy: null, triggeredBy: null })).not.toBeNull();
+    expect(preparedFactsFor(nulls.get('d1')!, device('d1'), {})).not.toBeNull();
+  });
 
   it.each([undefined, { scope: 'system' }])('lets dispatch read for itself in %o', (held) => {
     vi.mocked(getCurrentDbAccessContext).mockReturnValue(held as never);
-    expect(preparedFactsFor(undefined, device('d1'))).toBeNull();
+    expect(preparedFactsFor(undefined, device('d1'), actor)).toBeNull();
   });
 
   it.each(['organization', 'partner'])('refuses an unprepared dispatch in a held %s context', (scope) => {
     vi.mocked(getCurrentDbAccessContext).mockReturnValue({ scope } as never);
-    expect(() => preparedFactsFor(undefined, device('d1'))).toThrow(/needs a preparation/);
+    expect(() => preparedFactsFor(undefined, device('d1'), actor)).toThrow(/needs a preparation/);
   });
 });

@@ -31,7 +31,12 @@ import {
 import { dispatchCommandToAgent, dispatchDisposition } from './agentCommandRelay';
 import { captureException } from './sentry';
 import { isParkedDevice, PARKED_DEVICE_COMMAND_REFUSAL_MESSAGE } from './unassignedPool/deliveryEligibility';
-import { deviceTenantAcceptsCommand, TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE } from './tenantWorkEligibility';
+import {
+  deviceTenantAcceptsCommand,
+  TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE,
+  TenantInactiveCommandRefusedError,
+} from './tenantWorkEligibility';
+import { orgAcceptsWorkOnHeldTransaction } from './heldTenantStatus';
 import { createAuditLogAsync } from './auditService';
 import { checkScriptMaintenanceSuppression } from './scriptMaintenanceGate';
 import {
@@ -390,7 +395,7 @@ export async function dispatchScriptToDevice(input: DispatchScriptInput): Promis
   }
   // #15416 — what a tenant-scoped caller read before its transaction. Without
   // it, each read below joins the caller's system context.
-  const facts = preparedFactsFor(input.preparation, device);
+  const facts = preparedFactsFor(input.preparation, device, input);
   const tenantAccepts = facts?.tenantAccepts
     ?? await deviceTenantAcceptsCommand({ deviceId: device.id, commandType: 'script' });
   if (!tenantAccepts) {
@@ -720,7 +725,7 @@ export async function dispatchScriptToDevice(input: DispatchScriptInput): Promis
 
   let payload: Record<string, unknown>;
   let command: Awaited<ReturnType<typeof queueCommand>>;
-  let stage: 'payload build' | 'restore point record' | 'queueCommand' = 'payload build';
+  let stage: 'payload build' | 'restore point record' | 'tenant status read' | 'queueCommand' = 'payload build';
   try {
     // Payload build lives inside this guarded region (not after it) so a seal
     // failure — #3409 PR4a made the 'script' entry real — also discards the
@@ -779,6 +784,12 @@ export async function dispatchScriptToDevice(input: DispatchScriptInput): Promis
       deviceCommandId: reservedCommandId,
       scriptExecutionId: executionId,
     });
+    // Prepared facts were read before the caller's transaction, so the tenant
+    // status is read again here, on that transaction. Without a preparation the
+    // read above was made in this dispatch already.
+    stage = 'tenant status read';
+    const tenantStillAccepts = facts ? await orgAcceptsWorkOnHeldTransaction(device.orgId) : tenantAccepts;
+    if (!tenantStillAccepts) throw new TenantInactiveCommandRefusedError(device.id, 'script');
     stage = 'queueCommand';
     // In a savepoint: after a failed insert the discards below still work.
     command = await withDbTransactionIfHeld(() => queueCommand(device.id, 'script', payload, safeCreatedBy ?? undefined, {
@@ -789,7 +800,7 @@ export async function dispatchScriptToDevice(input: DispatchScriptInput): Promis
       // reconnects".
       deliverBy,
       submittedOrgId: device.orgId,
-      preread: { tenantAccepts, orgId: device.orgId, createdBy: safeCreatedBy },
+      preread: { tenantAccepts: tenantStillAccepts, orgId: device.orgId, createdBy: safeCreatedBy },
       // #5022 W01: the script's own command row carries the origin too, so a
       // reader of device_commands alone can still answer "who decided this" --
       // but NOT a second audit row, ONLY when the `ai.script.executed` write
@@ -808,6 +819,9 @@ export async function dispatchScriptToDevice(input: DispatchScriptInput): Promis
   } catch (err) {
     await discardPendingExecution(`${stage} threw`);
     await discardRecordedRestorePointRequest(restorePoint);
+    if (err instanceof TenantInactiveCommandRefusedError) {
+      return { ok: false, code: 'tenant_inactive', error: TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE };
+    }
     throw err;
   }
   if (!command) {
