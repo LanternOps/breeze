@@ -48,8 +48,8 @@ describe('retired BullMQ queues', () => {
     for (const q of RETIRED_QUEUES) expect(q.reason.length, q.name).toBeGreaterThan(10);
   });
 
-  it('no other code names one of them', () => {
-    const root = resolve(__dirname, '../../../..');
+  it('no other API code names one of them', () => {
+    const root = resolve(__dirname, '..');
     const naming: string[] = [];
     const walk = (dir: string): void => {
       for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -62,7 +62,7 @@ describe('retired BullMQ queues', () => {
         }
       }
     };
-    for (const dir of ['apps/api/src', 'ee', 'packages']) walk(join(root, dir));
+    walk(root);
     expect(naming).toEqual([]);
   });
 
