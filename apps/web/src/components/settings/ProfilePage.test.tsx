@@ -134,7 +134,7 @@ describe('ProfilePage — password, passkeys and email', () => {
 
     answer.mockResolvedValueOnce(makeJsonResponse({ success: true }));
     fireEvent.click(screen.getByRole('button', { name: 'Change password' }));
-    expect(await screen.findByText('Password changed. You are signed out everywhere, here too, and your live remote sessions were closed. Sign in with the new password.')).toBeTruthy();
+    expect(await screen.findByText('Password changed. You are signed out everywhere, here too. Sign in with the new password.')).toBeTruthy();
     expect(input('newPassword').value).toBe('');
   });
 

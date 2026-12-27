@@ -6182,7 +6182,7 @@
     "failedToLoadProfileData": "Profildaten konnten nicht geladen werden",
     "profileUpdatedSuccessfully": "Profil erfolgreich aktualisiert",
     "avatarSavedButNameUpdateFailed": "Bildänderung gespeichert, aber dein Name konnte nicht aktualisiert werden: {{error}}",
-    "passwordChanged": "Passwort geändert. Sie sind überall abgemeldet, auch hier, und Ihre laufenden Fernsitzungen wurden beendet. Melden Sie sich mit dem neuen Passwort an.",
+    "passwordChanged": "Passwort geändert. Sie sind überall abgemeldet, auch hier. Melden Sie sich mit dem neuen Passwort an.",
     "multiFactorAuthenticationEnabledSuccessfully": "Multi-Faktor-Authentifizierung erfolgreich aktiviert",
     "multiFactorAuthenticationDisabled": "Multi-Faktor-Authentifizierung deaktiviert",
     "newRecoveryCodesGenerated": "Neue Wiederherstellungscodes generiert",

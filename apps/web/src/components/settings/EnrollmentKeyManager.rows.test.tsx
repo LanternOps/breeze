@@ -29,6 +29,7 @@ vi.mock('../../stores/orgStore', () => ({
 }));
 
 import EnrollmentKeyManager from './EnrollmentKeyManager';
+import enSettings from '../../locales/en/settings.json';
 import { fetchWithAuth } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
 
@@ -78,8 +79,9 @@ beforeEach(() => {
 });
 
 async function openPage() {
-  render(<EnrollmentKeyManager />);
+  const view = render(<EnrollmentKeyManager />);
   await screen.findByText('Key 1');
+  return view;
 }
 async function openCreate() {
   await openPage();
@@ -95,10 +97,16 @@ describe('EnrollmentKeyManager — rows', () => {
     expect(screen.getByTestId('key-org-2')).toHaveTextContent('Brightside Law');
   });
 
-  it('has no organization column for one organization', async () => {
+  it('has no organization column for one organization, and has it again with all in view', async () => {
     store.state.currentOrgId = A;
-    await openPage();
+    const { unmount } = await openPage();
     expect(screen.queryByTestId('key-org-1')).toBeNull();
+    expect(screen.queryByRole('columnheader', { name: 'Organization' })).toBeNull();
+    unmount();
+    store.state.currentOrgId = null;
+    await openPage();
+    expect(screen.getByTestId('key-org-1')).toHaveTextContent('Acme Dental');
+    expect(screen.getByRole('columnheader', { name: 'Organization' })).toBeInTheDocument();
   });
 
   it('says at what time a key expires', async () => {
@@ -234,5 +242,45 @@ describe('EnrollmentKeyManager — create', () => {
     fireEvent.click(within(banner).getByRole('button', { name: 'Copy key' }));
     expect(await within(banner).findByRole('alert')).toHaveTextContent('The key was not copied');
     expect(banner).toHaveTextContent('SECRET-KEY');
+    // Copying something else does not make the new key copied.
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+    await act(async () => { fireEvent.click(screen.getAllByTitle(enSettings.enrollmentKeys.copyShortCode)[0]!); });
+    expect(writeText).toHaveBeenCalledWith('CODE1');
+    expect(within(banner).getByRole('alert')).toHaveTextContent('The key was not copied');
+    fireEvent.click(within(banner).getByRole('button', { name: 'Copy key' }));
+    await waitFor(() => expect(within(banner).queryByRole('alert')).toBeNull());
+  });
+
+  it.each([
+    ['cannot be read', 500, 'Retry'],
+    ['is refused', 403, null],
+  ])('keeps the first key of an organization on screen when the list %s', async (_what, status, retry) => {
+    rows = [];
+    render(<EnrollmentKeyManager />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Create Key' }));
+    const dialog = await screen.findByRole('dialog');
+    chooseOrg(B);
+    await waitFor(() => expect(screen.getByTestId('enrollment-key-site-select')).toHaveValue('s-1'));
+    fireEvent.change(within(dialog).getByLabelText('Name'), { target: { value: 'Servers' } });
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url, init) => (String(url).startsWith('/enrollment-keys?') ? json({}, status) : answer(url, init)));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create Key' }));
+    await waitFor(() => expect(lists()).toHaveLength(2));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    const held = () => {
+      const banner = screen.getByTestId('new-enrollment-key');
+      expect(banner).toHaveTextContent('SECRET-KEY');
+      expect(within(banner).getByRole('button', { name: 'Copy key' })).toBeInTheDocument();
+    };
+    held();
+    if (!retry) return;
+    fireEvent.click(screen.getByRole('button', { name: retry }));
+    await waitFor(() => expect(lists()).toHaveLength(3));
+    held();
+    fetchMock.mockImplementation(answer);
+    fireEvent.click(await screen.findByRole('button', { name: retry }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: retry })).toBeNull());
+    held();
   });
 });

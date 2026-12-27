@@ -315,7 +315,7 @@ export default function EnrollmentKeyManager() {
     try {
       await navigator.clipboard.writeText(key);
       setCopiedId(id);
-      setCopyFailed(false);
+      if (id === NEW_KEY) setCopyFailed(false);
       setTimeout(() => setCopiedId(null), 2000);
     } catch {
       // No clipboard, or it was refused. What was to be copied is on screen.
@@ -651,32 +651,83 @@ export default function EnrollmentKeyManager() {
     return STATUS_STYLES.exhausted;
   };
 
+  // The key is shown once: whatever the page shows below, this stays until it
+  // is dismissed.
+  const newKeyBanner = newlyCreatedKey && (
+    <div
+      data-testid="new-enrollment-key"
+      className="rounded-md border border-warning/40 bg-warning/10 px-4 py-3 text-sm"
+    >
+      <p className="font-medium text-warning-ink">
+        {t('enrollmentKeys.saveNow')}
+      </p>
+      <code className="mt-2 block overflow-x-auto rounded bg-background px-2 py-1 font-mono text-xs">
+        {newlyCreatedKey.key}
+      </code>
+      {newlyCreatedKey.expiresAt && (
+        <p className="mt-2 text-xs">
+          {t('enrollmentKeys.validUntil', { date: formatDateTime(newlyCreatedKey.expiresAt) })}
+        </p>
+      )}
+      {copyFailed && (
+        <p role="alert" className="mt-2 text-xs text-destructive-ink">{t('enrollmentKeys.copyFailed')}</p>
+      )}
+      <div className="mt-2 flex gap-2">
+        <button
+          type="button"
+          onClick={() => handleCopyKey(newlyCreatedKey.key, NEW_KEY)}
+          className="rounded-md border px-2 py-1 text-xs hover:bg-muted"
+        >
+          {copiedId === NEW_KEY ? t('enrollmentKeys.copied') : t('enrollmentKeys.copyKey')}
+        </button>
+        <button
+          type="button"
+          onClick={() => setNewlyCreatedKey(null)}
+          className="rounded-md border px-2 py-1 text-xs hover:bg-muted"
+        >
+          {t('enrollmentKeys.dismiss')}
+        </button>
+      </div>
+    </div>
+  );
+
   if (loading) {
     return (
-      <div className="flex items-center justify-center py-12">
-        <div className="text-center">
-          <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent mx-auto" />
-          <p className="mt-4 text-sm text-muted-foreground">{t('enrollmentKeys.loading')}</p>
+      <div className="space-y-6">
+        {newKeyBanner}
+        <div className="flex items-center justify-center py-12">
+          <div className="text-center">
+            <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent mx-auto" />
+            <p className="mt-4 text-sm text-muted-foreground">{t('enrollmentKeys.loading')}</p>
+          </div>
         </div>
       </div>
     );
   }
 
   if (accessDenied) {
-    return <AccessDenied testId="enrollment-keys-denied" />;
+    return (
+      <div className="space-y-6">
+        {newKeyBanner}
+        <AccessDenied testId="enrollment-keys-denied" />
+      </div>
+    );
   }
 
   if (error && keys.length === 0) {
     return (
-      <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
-        <p className="text-sm text-destructive">{error}</p>
-        <button
-          type="button"
-          onClick={() => fetchKeys()}
-          className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
-        >
-          {t('common:actions.retry')}
-        </button>
+      <div className="space-y-6">
+        {newKeyBanner}
+        <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
+          <p className="text-sm text-destructive">{error}</p>
+          <button
+            type="button"
+            onClick={() => fetchKeys()}
+            className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
+          >
+            {t('common:actions.retry')}
+          </button>
+        </div>
       </div>
     );
   }
@@ -729,43 +780,7 @@ export default function EnrollmentKeyManager() {
         </div>
       )}
 
-      {newlyCreatedKey && (
-        <div
-          data-testid="new-enrollment-key"
-          className="rounded-md border border-warning/40 bg-warning/10 px-4 py-3 text-sm"
-        >
-          <p className="font-medium text-warning-ink">
-            {t('enrollmentKeys.saveNow')}
-          </p>
-          <code className="mt-2 block overflow-x-auto rounded bg-background px-2 py-1 font-mono text-xs">
-            {newlyCreatedKey.key}
-          </code>
-          {newlyCreatedKey.expiresAt && (
-            <p className="mt-2 text-xs">
-              {t('enrollmentKeys.validUntil', { date: formatDateTime(newlyCreatedKey.expiresAt) })}
-            </p>
-          )}
-          {copyFailed && (
-            <p role="alert" className="mt-2 text-xs text-destructive-ink">{t('enrollmentKeys.copyFailed')}</p>
-          )}
-          <div className="mt-2 flex gap-2">
-            <button
-              type="button"
-              onClick={() => handleCopyKey(newlyCreatedKey.key, NEW_KEY)}
-              className="rounded-md border px-2 py-1 text-xs hover:bg-muted"
-            >
-              {copiedId === NEW_KEY ? t('enrollmentKeys.copied') : t('enrollmentKeys.copyKey')}
-            </button>
-            <button
-              type="button"
-              onClick={() => setNewlyCreatedKey(null)}
-              className="rounded-md border px-2 py-1 text-xs hover:bg-muted"
-            >
-              {t('enrollmentKeys.dismiss')}
-            </button>
-          </div>
-        </div>
-      )}
+      {newKeyBanner}
 
       {/* Table toolbar: hide-expired toggle + purge-expired action */}
       <div className="flex flex-wrap items-center justify-between gap-3">

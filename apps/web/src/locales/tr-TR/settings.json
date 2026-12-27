@@ -6182,7 +6182,7 @@
     "failedToLoadProfileData": "Profil verileri yüklenemedi",
     "profileUpdatedSuccessfully": "Profil başarıyla güncellendi",
     "avatarSavedButNameUpdateFailed": "Profil fotoğrafı değişikliği kaydedildi ancak adınız güncellenemedi: {{error}}",
-    "passwordChanged": "Parola değiştirildi. Burası dahil her yerde oturumunuz kapatıldı ve etkin uzak oturumlarınız sonlandırıldı. Yeni parolayla oturum açın.",
+    "passwordChanged": "Parola değiştirildi. Burası dahil her yerde oturumunuz kapatıldı. Yeni parolayla oturum açın.",
     "multiFactorAuthenticationEnabledSuccessfully": "Çok faktörlü kimlik doğrulama başarıyla etkinleştirildi",
     "multiFactorAuthenticationDisabled": "Çok faktörlü kimlik doğrulama devre dışı",
     "newRecoveryCodesGenerated": "Yeni kurtarma kodları oluşturuldu",

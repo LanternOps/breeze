@@ -6182,7 +6182,7 @@
     "failedToLoadProfileData": "No se pudieron cargar los datos del perfil",
     "profileUpdatedSuccessfully": "Perfil actualizado exitosamente",
     "avatarSavedButNameUpdateFailed": "Se guardó el cambio de la foto, pero no se pudo actualizar tu nombre: {{error}}",
-    "passwordChanged": "Contraseña cambiada. Se cerró su sesión en todas partes, también aquí, y se cerraron sus sesiones remotas activas. Inicie sesión con la nueva contraseña.",
+    "passwordChanged": "Contraseña cambiada. Se cerró su sesión en todas partes, también aquí. Inicie sesión con la nueva contraseña.",
     "multiFactorAuthenticationEnabledSuccessfully": "La autenticación multifactor se habilitó correctamente",
     "multiFactorAuthenticationDisabled": "Autenticación multifactor deshabilitada",
     "newRecoveryCodesGenerated": "Nuevos códigos de recuperación generados",

@@ -6180,7 +6180,7 @@
     "failedToLoadProfileData": "Failed to load profile data",
     "profileUpdatedSuccessfully": "Profile updated successfully",
     "avatarSavedButNameUpdateFailed": "Picture change saved, but your name could not be updated: {{error}}",
-    "passwordChanged": "Password changed. You are signed out everywhere, here too, and your live remote sessions were closed. Sign in with the new password.",
+    "passwordChanged": "Password changed. You are signed out everywhere, here too. Sign in with the new password.",
     "multiFactorAuthenticationEnabledSuccessfully": "Multi-factor authentication enabled successfully",
     "multiFactorAuthenticationDisabled": "Multi-factor authentication disabled",
     "newRecoveryCodesGenerated": "New recovery codes generated",

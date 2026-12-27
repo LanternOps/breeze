@@ -2,7 +2,8 @@ import '@/lib/i18n';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
-const session = vi.hoisted(() => ({ granted: ['*:*'] as string[], orgId: 'org-a' as string | null, isPartnerScope: true, partnerWide: true }));
+const session = vi.hoisted(() => ({ granted: ['*:*'] as string[], orgId: 'org-a' as string | null, isPartnerScope: true, partnerWide: true, scope: 'partner', orgStatus: 'resolved', organizations: [] as { id: string; name: string }[] }));
+const ORGS = [{ id: 'org-a', name: 'Acme North' }, { id: 'org-b', name: 'Brightside Law' }];
 vi.mock('../../stores/auth', () => {
   const state = () => ({
     user: {
@@ -12,7 +13,7 @@ vi.mock('../../stores/auth', () => {
         return { resource, action };
       }),
     },
-    tokens: null,
+    tokens: { accessToken: `h.${btoa(JSON.stringify({ scope: session.scope, partnerId: session.scope === 'partner' ? 'p-1' : null }))}.s` },
   });
   return {
     fetchWithAuth: vi.fn(),
@@ -29,11 +30,11 @@ vi.mock('@/hooks/useDefaultOwnerScope', () => ({
   }),
 }));
 vi.mock('@/hooks/useOrgScope', () => ({
-  useOrgScope: () => ({ ready: true, status: 'resolved', scope: session.orgId ? 'org' : 'all', orgId: session.orgId, org: null, error: null }),
+  useOrgScope: () => ({ ready: session.orgStatus === 'resolved', status: session.orgStatus, scope: session.orgStatus !== 'resolved' ? null : session.orgId ? 'org' : 'all', orgId: session.orgId, org: null, error: null }),
 }));
 vi.mock('../../stores/orgStore', () => {
-  const state = { organizations: [{ id: 'org-a', name: 'Acme North' }, { id: 'org-b', name: 'Brightside Law' }] };
-  return { useOrgStore: Object.assign((sel: (s: unknown) => unknown) => sel(state), { getState: () => state }) };
+  const state = () => ({ organizations: session.organizations });
+  return { useOrgStore: Object.assign((sel: (s: unknown) => unknown) => sel(state()), { getState: state }) };
 });
 
 import TenantVariablesPage from './TenantVariablesPage';
@@ -60,6 +61,9 @@ beforeEach(() => {
   session.orgId = 'org-a';
   session.isPartnerScope = true;
   session.partnerWide = true;
+  session.scope = 'partner';
+  session.orgStatus = 'resolved';
+  session.organizations = ORGS;
   rows = [variable('v-1')];
   fetchMock.mockImplementation(async (_url, init) => {
     if (init?.method) return json({ data: rows[0] });
@@ -103,6 +107,18 @@ describe('TenantVariablesPage — rows', () => {
     expect(screen.getByTestId('tenant-variable-edit-syslog_host')).toBeInTheDocument();
     expect(screen.queryByTestId('tenant-variable-edit-repo_url')).toBeNull();
     expect(screen.queryByTestId('tenant-variable-delete-repo_url')).toBeNull();
+  });
+
+  it.each([
+    ['system', true],
+    ['organization', false],
+  ])('a value for all organizations can be changed by a session of scope %s: %s', async (scope, offered) => {
+    session.scope = scope;
+    session.isPartnerScope = false;
+    rows = [variable('v-1'), variable('v-2', { ...everyone, key: 'repo_url' })];
+    await openPage();
+    expect(screen.queryByTestId('tenant-variable-edit-repo_url') !== null).toBe(offered);
+    expect(screen.queryByTestId('tenant-variable-delete-repo_url') !== null).toBe(offered);
   });
 
   it('starts a new variable of such a person at one organization', async () => {
@@ -154,6 +170,67 @@ describe('TenantVariablesPage — editor', () => {
     type('tenant-variable-description-input', 'Collector');
     fireEvent.click(screen.getByTestId('tenant-variable-save'));
     await waitFor(() => expect(sent('PUT')).toEqual({ isSecret: false, description: 'Collector' }));
+  });
+
+  it('keeps the line breaks of a plain value', async () => {
+    rows = [variable('v-1', { value: 'a\nb' })];
+    await openPage();
+    fireEvent.click(screen.getByTestId('tenant-variable-edit-syslog_host'));
+    const field = screen.getByTestId<HTMLTextAreaElement>('tenant-variable-value-input');
+    expect(field).toHaveValue('a\nb');
+    type('tenant-variable-value-input', `${field.value}x`);
+    fireEvent.click(screen.getByTestId('tenant-variable-save'));
+    await waitFor(() => expect(sent('PUT')).toMatchObject({ value: 'a\nbx' }));
+  });
+
+  it('takes line breaks in a new plain value, and hides a secret one', async () => {
+    await openPage();
+    fireEvent.click(screen.getByTestId('tenant-variable-create-button'));
+    type('tenant-variable-value-input', 'a\nb');
+    expect(screen.getByTestId('tenant-variable-value-input')).toHaveValue('a\nb');
+    fireEvent.click(screen.getByTestId('tenant-variable-secret-toggle'));
+    expect(screen.getByTestId('tenant-variable-value-input')).toHaveAttribute('type', 'password');
+  });
+
+  async function saveFor(orgId: string) {
+    type('tenant-variable-key-input', 'repo_url');
+    type('tenant-variable-value-input', 'https://repo.example.net');
+    fireEvent.change(screen.getByLabelText('Organization'), { target: { value: orgId } });
+    fireEvent.click(screen.getByTestId('tenant-variable-save'));
+    await waitFor(() => expect(sent('POST')).toMatchObject({ ownerScope: 'organization', orgId }));
+  }
+
+  it('lets a system administrator with all organizations choose one', async () => {
+    session.scope = 'system';
+    session.isPartnerScope = false;
+    session.orgId = null;
+    await openPage();
+    fireEvent.click(screen.getByTestId('tenant-variable-create-button'));
+    await saveFor('org-b');
+  });
+
+  it('lets a person choose who opened the form before the organizations were known', async () => {
+    session.orgId = null;
+    session.orgStatus = 'loading';
+    session.organizations = [];
+    const { rerender } = render(<TenantVariablesPage />);
+    await screen.findByRole('table');
+    fireEvent.click(screen.getByTestId('tenant-variable-create-button'));
+    fireEvent.click(screen.getByTestId('tenant-variable-owner-org'));
+    session.orgStatus = 'resolved';
+    session.orgId = 'org-a';
+    session.organizations = ORGS;
+    rerender(<TenantVariablesPage />);
+    await saveFor('org-b');
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
+      message: 'Variable saved for Brightside Law. Select that organization to see it in the list.',
+    })));
+  });
+
+  it('asks for no organization when one is selected', async () => {
+    await openPage();
+    fireEvent.click(screen.getByTestId('tenant-variable-create-button'));
+    expect(screen.queryByTestId('tenant-variable-org-select')).toBeNull();
   });
 
   it('does not save an emptied value as if it were kept', async () => {

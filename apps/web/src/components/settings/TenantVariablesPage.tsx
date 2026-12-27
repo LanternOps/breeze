@@ -7,7 +7,7 @@ import { KeyRound, Lock, Pencil, Plus, Trash2 } from 'lucide-react';
 import type { TenantVariable } from '@breeze/shared';
 import { applyOrgId, fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { ActionError, handleActionError, runAction } from '@/lib/runAction';
-import { loginPathWithNext } from '@/lib/authScope';
+import { loginPathWithNext, useJwtClaims } from '@/lib/authScope';
 import { navigateTo } from '@/lib/navigation';
 import { useDefaultOwnerScope, type OwnerScope } from '@/hooks/useDefaultOwnerScope';
 import { useOrgScope } from '@/hooks/useOrgScope';
@@ -30,7 +30,8 @@ interface Draft {
   orgId: string;
 }
 
-type Editing = { id?: string; original?: TenantVariable; draft: Draft } | null;
+/** `chooseOrg`: no organization was selected when the form opened, so it asks for one. */
+type Editing = { id?: string; original?: TenantVariable; chooseOrg?: boolean; draft: Draft } | null;
 type ScopeFilter = 'all' | TenantVariable['ownerScope'];
 
 const UNAUTHORIZED = () => void navigateTo(loginPathWithNext(), { replace: true });
@@ -133,7 +134,11 @@ export default function TenantVariablesPage() {
   // A value for all organizations asks for access to all of them. Unknown until
   // the session is read; the server decides either way.
   const mayManageAll = useAuthStore((s) => s.user?.canManagePartnerWide ?? true);
-  const allInView = orgScope.scope === 'all';
+  // What the service asks of a change to such a row: a partner session with
+  // access to all organizations, or a system one.
+  const claims = useJwtClaims();
+  const isSystemScope = claims.status === 'resolved' && claims.claims.scope === 'system';
+  const mayManagePartnerRows = isSystemScope || (isPartnerScope && mayManageAll);
   const partnerOnly = isPartnerScope && orgScope.scope === 'all';
 
   const [variables, setVariables] = useState<TenantVariable[]>([]);
@@ -184,7 +189,7 @@ export default function TenantVariablesPage() {
 
   const openNew = () => {
     setIssues([]);
-    setEditing({ draft: emptyDraft(isPartnerScope && mayManageAll ? defaultOwnerScope : 'organization', orgScope.orgId ?? '') });
+    setEditing({ chooseOrg: orgScope.orgId === null, draft: emptyDraft(isPartnerScope && mayManageAll ? defaultOwnerScope : 'organization', orgScope.orgId ?? '') });
   };
 
   const openEdit = (variable: TenantVariable) => {
@@ -228,7 +233,7 @@ export default function TenantVariablesPage() {
 
     setIssues([]);
     setSaving(true);
-    const elsewhere = isCreate && partnerOnly && draft.ownerScope === 'organization'
+    const elsewhere = isCreate && draft.ownerScope === 'organization' && (partnerOnly || (orgScope.orgId !== null && orgScope.orgId !== draft.orgId))
       ? organizations.find((org) => org.id === draft.orgId)?.name
       : undefined;
     const description = draft.description.trim() ? draft.description.trim() : null;
@@ -275,7 +280,7 @@ export default function TenantVariablesPage() {
     } finally {
       setSaving(false);
     }
-  }, [editing, saving, load, partnerOnly, organizations, t]);
+  }, [editing, saving, load, partnerOnly, orgScope.orgId, organizations, t]);
 
   // The question names the scripts that use the variable: without it they fail.
   const usageSeq = useRef(0);
@@ -320,7 +325,7 @@ export default function TenantVariablesPage() {
    * edit them — the API answers 404 for those, so the row actions are hidden
    * rather than offered and then rejected.
    */
-  const canManage = (variable: TenantVariable) => mayManage && (variable.ownerScope === 'organization' || (isPartnerScope && mayManageAll));
+  const canManage = (variable: TenantVariable) => mayManage && (variable.ownerScope === 'organization' || mayManagePartnerRows);
 
   // The organization's own value wins over the one for all organizations.
   const ownValues = new Map(variables.filter((v) => v.ownerScope === 'organization').map((v) => [v.key, v]));
@@ -560,23 +565,24 @@ export default function TenantVariablesPage() {
                     onChange={() => patchDraft({ ownerScope: 'organization' })}
                     data-testid="tenant-variable-owner-org"
                   />
-                  {allInView ? t('tenantVariablesPage.editor.oneOrg') : t('tenantVariablesPage.editor.thisOrg')}
+                  {editing.chooseOrg ? t('tenantVariablesPage.editor.oneOrg') : t('tenantVariablesPage.editor.thisOrg')}
                 </label>
-                {allInView && editing.draft.ownerScope === 'organization' && (
-                  <label className="block space-y-1 pl-6 text-sm">
-                    <span className="font-medium">{t('common:labels.organization')}</span>
-                    <select
-                      className={inputCls}
-                      value={editing.draft.orgId}
-                      onChange={(e) => patchDraft({ orgId: e.target.value })}
-                      data-testid="tenant-variable-org-select"
-                    >
-                      <option value="" disabled>{t('apiKeyForm.selectOrganization')}</option>
-                      {organizations.map((org) => <option key={org.id} value={org.id}>{org.name}</option>)}
-                    </select>
-                  </label>
-                )}
               </fieldset>
+            )}
+
+            {editing.chooseOrg && editing.draft.ownerScope === 'organization' && (
+              <label className="block space-y-1 text-sm">
+                <span className="font-medium">{t('common:labels.organization')}</span>
+                <select
+                  className={inputCls}
+                  value={editing.draft.orgId}
+                  onChange={(e) => patchDraft({ orgId: e.target.value })}
+                  data-testid="tenant-variable-org-select"
+                >
+                  <option value="" disabled>{t('apiKeyForm.selectOrganization')}</option>
+                  {organizations.map((org) => <option key={org.id} value={org.id}>{org.name}</option>)}
+                </select>
+              </label>
             )}
 
             <label className="space-y-1 text-sm">
@@ -598,14 +604,25 @@ export default function TenantVariablesPage() {
 
             <label className="space-y-1 text-sm">
               <span className="font-medium">{t('tenantVariablesPage.fields.value')}</span>
-              <input
-                className={inputCls}
-                type={editing.draft.isSecret ? 'password' : 'text'}
-                autoComplete="new-password"
-                value={editing.draft.value}
-                onChange={(e) => patchDraft({ value: e.target.value })}
-                data-testid="tenant-variable-value-input"
-              />
+              {/* A plain value may hold line breaks, which a one-line field drops. */}
+              {editing.draft.isSecret ? (
+                <input
+                  className={inputCls}
+                  type="password"
+                  autoComplete="new-password"
+                  value={editing.draft.value}
+                  onChange={(e) => patchDraft({ value: e.target.value })}
+                  data-testid="tenant-variable-value-input"
+                />
+              ) : (
+                <textarea
+                  className={inputCls}
+                  rows={3}
+                  value={editing.draft.value}
+                  onChange={(e) => patchDraft({ value: e.target.value })}
+                  data-testid="tenant-variable-value-input"
+                />
+              )}
               {editing.original && keepsStoredValue(editing.original) && (
                 <span className="block text-xs text-muted-foreground">
                   {t('tenantVariablesPage.fields.valueKeepHint')}
