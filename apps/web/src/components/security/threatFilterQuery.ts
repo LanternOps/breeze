@@ -44,7 +44,7 @@ function isSendable(condition: FilterCondition): boolean {
 export function threatFilterSupports(t: Translate): FilterSupports {
   return (filter) => {
     const unsupported: Array<{ path: number[]; reason: string }> = [];
-    const refuse = (path: number[], reason: string) => unsupported.push({ path, reason });
+    const refuse = (path: number[], reason: string): void => { unsupported.push({ path, reason }); };
     const seen = new Set<string>();
     const walk = (entry: Entry, path: number[], nested: boolean): void => {
       if (isGroup(entry)) {
