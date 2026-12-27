@@ -145,3 +145,35 @@ On `c366a80549`, the last code commit. `origin/main` had not moved before the pu
 - **A partner-wide monitor switched under A and answered under B:** its read is dropped as asked, so B's list can show the old value until its next read, if B was read before the write landed. Reading B again would close that. Left as the review asked.
 - **After Retry succeeds,** focus is on the list's region and not on a row, as in the other shared lists. Unchanged.
 - **The strip's sentence** says "hidden by the filter" for a search too, as the toasts do.
+
+## Round 3
+
+**Commit:** `465e00a5b3` on the PR branch.
+
+**What changed.** The box around the filter bar and the line about organization names (`toolbar` in `MonitorsListPage.tsx`) now has `min-w-0 flex-1 basis-3xl`. The box is the item of the list's flex row, and it did not grow.
+
+`basis-3xl` is added to the asked `min-w-0 flex-1`, because the shared bar sizes itself that way (`min-w-0 grow basis-3xl`), and `flex-1` alone left the bar narrow at 1024 and 390 px. Measured in Chromium, width of the bar:
+
+| Window | Row | Before | `min-w-0 flex-1` only | Now |
+|---|---|---|---|---|
+| 1440 px | 1136 px | 655 px | 1023 px | 1023 px, Columns beside it |
+| 1024 px | 720 px | 607 px | 607 px | 720 px, Columns on the next line |
+| 390 px | 358 px | 233 px | 245 px | 358 px, Columns on the next line |
+
+The line about missing organization names stands 8 px below the bar at all three widths. Nothing runs over sideways.
+
+**The search hint.** It fits at 390 px now. At 1440 and 1024 px it is still cut: it needs 276 px, and the shared `SearchBox.tsx` gives the search a fixed width from 640 px up (`sm:w-44 xl:w-56`), which leaves 152 or 200 px for the text, however wide the bar is. That is a shared part, so it was left. Either a wider search box there or a shorter hint here would solve it.
+
+**Other pages.** No other page of the shared list wraps its bar like this. The devices list puts the bar straight in the row. `AlertFilterBar.tsx` has a similar box (`space-y-1.5`), but it is not in the list's `toolbar` row.
+
+**Test.** One, in `MonitorsListPage.filterBar.test.tsx`: "the bar with the line below it fills the row…". Seen red first, because the box had only `space-y-2`. jsdom has no layout, so it checks the classes and the order; the widths are from the browser.
+
+| Check | Result |
+|---|---|
+| `npx vitest run src/components/monitoring src/components/shared/filter src/components/shared/list` (apps/web) | 83 files, 1286 passed |
+| `npx eslint src/components/monitoring` | clean |
+| `pnpm pre-pr`, complete, with the web typecheck | 58 passed, 0 failed, 0 skipped |
+
+`origin/main` had not moved.
+
+**Not verified.** Seen in Chromium against a mock API, in English only: not with chips in the bar, in a longer language, or in another browser. The API contract suite was not run again (no API file changed). CI results were not looked at.
