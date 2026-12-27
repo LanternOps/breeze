@@ -98,12 +98,14 @@ queues of both features. Wave 2b adds the name `policy_window`; wave 3b asks. Bo
 word for word:
 
 ```ts
-// apps/api/src/services/serverFeatures.ts
+// apps/api/src/services/serverFeatureNames.ts (imports nothing; serverFeatures.ts exports all of it again)
 export const SERVER_FEATURES: readonly ServerFeature[];              // what every process of this version can do
 export type ServerFeature = 'policy_window' | 'software_list_answers'; // each feature adds its own name in its own wave
 export const FEATURE_QUEUES: Record<ServerFeature, { atLeastOne: readonly string[]; ifAny: readonly string[] }>;
 /** BullMQ worker `name`: `features:a,b`, no spaces; undefined with no feature. */
 export function featureWorkerName(): string | undefined;
+
+// apps/api/src/services/serverFeatures.ts
 export type FeatureSupport = { ok: true } | { ok: false; reason: 'old_process' | 'no_process' | 'no_worker' | 'unreadable' };
 /** Asks the running processes now. Never throws. */
 export function readFeatureSupport(feature: ServerFeature): Promise<FeatureSupport>;
@@ -118,18 +120,26 @@ export function serverFeatureReady(feature: ServerFeature): Promise<FeatureSuppo
 - **API processes:** the instance record gets `features: [...]`; an older record or a bare token reads as none. At
   least one live record, and each one names the feature.
 - **Job processes:** the name is read from `rawname` of `Queue.getWorkers()`, after `:w:`. A client without a name
-  is an older process. A Redis that refuses `CLIENT LIST` is `unreadable`.
-- **Queues:** `policy_window`: at least one worker on `stale-command-reaper`. `software_list_answers`: at least one
-  worker on each of `software-compliance`, `software-remediation`, `action-intents`; if there are any, `flow-runs`
-  and `ai-agent`. All of these workers have `placement: 'global'` in `services/workerRegistry.ts`, so the same
-  processes start them. Every worker on a listed queue must name the feature. A source test holds that every queue
-  in `FEATURE_QUEUES` has a worker that passes `featureWorkerName()`, and that every name fits a Redis client name
-  (`^[a-z][a-z0-9_]{0,40}$`).
+  is an older process. A Redis that refuses `CLIENT LIST` is `unreadable`. An entry of another Redis database
+  number than our own is ignored; one without a readable `db` counts.
+- **Queues:** `policy_window`: at least one worker on each of `stale-command-reaper` and
+  `software-deployment-scheduler`. The second one because a process whose `staleCommandReaper` fails to start
+  closes that worker and reaps on a timer: an old process with `BREEZE_ROLE=worker` in that state would be in
+  neither list. `software_list_answers`: at least one worker on each of `software-compliance`,
+  `software-remediation`, `action-intents`; if there are any, `flow-runs` and `ai-agent`. All of these workers have
+  `placement: 'global'` in `services/workerRegistry.ts`, so the same processes start them. Every worker on a listed
+  queue must name the feature. A source test holds that every queue in `FEATURE_QUEUES` has a worker that passes
+  `featureWorkerName()`, and that every name fits a Redis client name (`^[a-z][a-z0-9_]{0,40}$`).
 - **Note:** one Redis hash per feature, `server-feature:<name>`, with `since` and `checkedAt`, expiring after 10
-  minutes. Deleted when a check fails. A gap of more than 180 s between two checks starts `since` again.
+  minutes. Deleted when a check fails. A gap of more than 180 s between two checks starts `since` again. The note
+  is written when a tick starts, and one tick can handle up to 200 deployments one after another. With one worker
+  process, a tick longer than 180 s makes the feature `too_soon`. So the wave that names the first feature also
+  writes the note between two deployments of a tick, at most once a minute.
 - **Deadline:** every read ends after 3 seconds and is then `unreadable`.
 - With an empty `SERVER_FEATURES` nothing is read from Redis. Tests use an invented name, passed to inner functions
-  that take a plain string.
+  that take a plain string. Two tests expect the empty list and change with the first feature: `with an empty
+  SERVER_FEATURES nothing is read from Redis` in `serverFeatures.test.ts`, and `reads a record that names features`
+  in `agentCommandRelayPermit.integration.test.ts`.
 
 ### The row of an install, locked first (wave 1b-1)
 
@@ -313,8 +323,8 @@ Release N+2   6
 | 1b-2, 1b-4 | `routes/devices/commands.ts` |
 | 1b-1, 1b-5 | `services/commandClaimEligibility.ts` |
 | 1b-2, 1b-5 | `routes/agentWs.ts`, `routes/agents/commands.ts` |
-| A1 of the other plan, 2b | `jobs/softwareDeploymentScheduler.ts`, `services/serverFeatures.ts` |
-| 2b, the wave of the other plan that names `software_list_answers` | `SERVER_FEATURES` in `services/serverFeatures.ts`: one line each, the second one rebases |
+| A1 of the other plan, 2b | `jobs/softwareDeploymentScheduler.ts`, `services/serverFeatureNames.ts` |
+| 2b, the wave of the other plan that names `software_list_answers` | `SERVER_FEATURES` in `services/serverFeatureNames.ts`: one line each, the second one rebases |
 | 1b-4, 1c, 3b | `services/softwareDeployment.ts` |
 | 1a, 3b | `services/softwareDeploymentQueries.ts` |
 | 3a, 3b | `routes/software.ts` |
@@ -764,8 +774,9 @@ their tests changed. **Release note:** none.
 
 **Files.** Create `jobs/policyWindowStarts.ts` (the step), `services/policyWindowStart.ts` (one start transaction),
 tests, and `softwareDeploymentPolicyWindowStart.integration.test.ts`. Change `jobs/softwareDeploymentScheduler.ts`
-(one call after the existing step, in its own `try`), `services/serverFeatures.ts` (only the
-name `policy_window`) and one case in its test.
+(one call after the existing step, in its own `try`), `services/serverFeatureNames.ts` (only the
+name `policy_window`), one case in `serverFeatures.test.ts`, and, if this is the first feature, the two tests of the
+contract that expect the empty list.
 
 1. **The step** (§2.2). At most 500 rows, at most four rounds. Times go back to the guard as text, in microseconds.
    Red: `reads the oldest first`; `a row that was retried in between keeps its new check time`; `the next check is
@@ -792,9 +803,10 @@ name `policy_window`) and one case in its test.
    When that person is no longer active or lost the permission, the claim cancels the command, and the row ends as
    cancelled with a reason that the page can show. Red: `each later device ends as cancelled, and says why`; `no
    install runs`. A person with the permission deploys again; a retry does not take cancelled devices.
-7. **The feature name.** `SERVER_FEATURES` gets `policy_window` in the last commit of this wave, and nothing else in
-   that file changes. Red, `serverFeatures.test.ts`: `this build names policy_window`. If A1 is not merged, this wave
-   stops before this step and does not build the check itself.
+7. **The feature name.** `SERVER_FEATURES` in `services/serverFeatureNames.ts` gets `policy_window` in the last commit of
+   this wave, and nothing else in that file changes. Red, `serverFeatures.test.ts`: `this build names policy_window`. If
+   it is the first feature, the two tests of the contract that expect the empty list change in the same commit. If A1 is
+   not merged, this wave stops before this step and does not build the check itself.
 8. **Measure.** 10,000 waiting rows, and 2,000 windows that open at the same minute, on the test stack. The PR says
    the number of statements and rows per run. If a run takes longer than its minute, lower the rows per round, not
    the rules.
