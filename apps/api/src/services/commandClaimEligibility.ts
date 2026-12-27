@@ -538,6 +538,8 @@ export const REVALIDATION_REQUIRED_TYPES: ReadonlySet<string> = new Set([
   // #14129: broken-install Repair and Re-check (deviceActionCommandRevalidation.ts).
   'repair_package',
   'verify_packages',
+  // #15470: a CIS fix waits for its device for days (deviceActionCommandRevalidation.ts).
+  'apply_cis_remediation',
 ]);
 
 const NO_SUBJECT = { kind: 'none' } as const;

@@ -111,17 +111,14 @@ describe('CIS remediation device organization authority', () => {
 
     expect(result).toEqual({ actionId: ACTION.id, queued: true, commandId: 'command-1' });
     expect(queueCommandMock).toHaveBeenCalledOnce();
-    // The command it creates carries claim-time provenance (#5128). A row with
-    // both submitted_org_id and deliver_by NULL is read by
-    // commandClaimEligibility as a pre-#5128 LEGACY row and delivered
-    // unconditionally, which would leave this lane with no post-creation move
-    // fence at all.
+    // The command it creates carries claim-time provenance (#5128) and a
+    // delivery deadline that ends with its approval at the latest (#15470).
     expect(queueCommandMock).toHaveBeenCalledWith(
       ACTION.deviceId,
       expect.any(String),
       expect.any(Object),
       ACTION.requestedBy,
-      { submittedOrgId: ACTION.orgId },
+      { submittedOrgId: ACTION.orgId, deliverBy: new Date(new Date(ACTION.approvedAt).getTime() + 7 * 24 * 60 * 60 * 1000) },
     );
   });
 

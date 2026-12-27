@@ -496,6 +496,14 @@ export async function propagateCancelledDeviceCommand(params: {
     }
   }
 
+  // #15470: a cancelled CIS fix leaves its remediation action `in_progress`
+  // forever otherwise. DYNAMIC import to keep this module a leaf; in the
+  // caller's transaction and not try/caught, like the branches above.
+  if (type === 'apply_cis_remediation') {
+    const { settleCisRemediationWithoutResult } = await import('./cisRemediationSettle');
+    await settleCisRemediationWithoutResult(executor, { commandId, end: 'cancelled', completedAt });
+  }
+
   await executor
     .update(deploymentResults)
     .set({ status: 'cancelled', errorMessage, completedAt })

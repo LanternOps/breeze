@@ -3,9 +3,9 @@
  * installs.
  *
  * Reboot, shutdown, safe-mode and forced reboot, session lock, incident containment,
- * software install, uninstall and update, and service restart are queued on
+ * software install, uninstall and update, service restart and CIS fixes are queued on
  * `devices:execute` (the device command, force-reboot, device software,
- * software deployment, software policy and remediation routes, and the AI
+ * software deployment, software policy, CIS and remediation routes, and the AI
  * tools' permission map). Such a row can wait for an offline device, and a scheduled
  * software deployment writes its rows under its creator when it fires. At
  * claim the requester-active check alone accepted a requester who had since
@@ -53,6 +53,10 @@ export const DEVICE_ACTION_REVALIDATED_TYPES: readonly string[] = [
   // verify_packages has no requester and is left alone.
   'repair_package',
   'verify_packages',
+  // #15470: a CIS fix waits for its device for days. Its requester (the CIS
+  // routes and the assistant's tool, all on devices:execute) is checked here;
+  // its approver is checked when jobs/cisJobs.ts dispatches it.
+  'apply_cis_remediation',
 ];
 
 export async function revalidateDeviceActionAuthority(
