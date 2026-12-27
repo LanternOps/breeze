@@ -39,7 +39,9 @@ Paths are under `apps/web/src/components/`. In the three point 6 files, 3 furthe
 
 One in-session reviewer subagent. No action hidden from a person who may use it. Fixed: the `a` key, two weak assertions. The rest is under "Decisions for the owner". The summary is a comment on the PR; `@strix-security review` was posted after the last push. Its answer was not waited for.
 
-Refused calls: none.
+Refused calls: none. One difference from the brief: the comment `@strix-security review` was sent with that text as its whole body, but the tooling added the attribution footer below it. It was not edited. If the review did not start, post the comment by hand.
+
+This file has two commits on the handoff branch, because this was found after the first push and the branch was not force-pushed.
 
 ## Not verified
 
