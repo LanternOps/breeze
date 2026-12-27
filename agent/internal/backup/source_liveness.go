@@ -75,6 +75,16 @@ func (live sourceLivenessFn) gone(sourcePath string) error {
 	return live(sourcePath)
 }
 
+// anyGone asks for each of the selected folders and files.
+func (live sourceLivenessFn) anyGone(roots []string) error {
+	for _, root := range roots {
+		if err := live.gone(root); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // sourceGoneError logs that the run ends because its source snapshot is gone and
 // returns the error the job reports, the same wherever the loss was noticed.
 func sourceGoneError(cause error, snapshotID string, uploaded, failed, total int, resumable bool) error {
