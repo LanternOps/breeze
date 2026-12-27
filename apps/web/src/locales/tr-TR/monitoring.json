@@ -64,6 +64,21 @@
     "readOnly": "Monitörleri değiştirme izniniz yok.",
     "attachedOne": "{{formatted}} politikaya bağlı: uyarıları bu politikaların cihazlarında durur."
   },
+  "monitorFilters": {
+    "searchScope": "Monitörleri ada, türe, öneme, dağıtıma veya sorumluya göre ara",
+    "disabled": "Devre dışı",
+    "notHere": "Monitörler listesi buna göre filtrelenemez",
+    "ownerNotKnown": "Kuruluş bilinmiyor",
+    "leftEnabled": "{{name}} artık etkin ve filtreyle eşleşmiyor",
+    "leftDisabled": "{{name}} artık devre dışı ve filtreyle eşleşmiyor",
+    "noOrgNames": "Kuruluş adları kullanılamıyor; bu nedenle arama, monitörleri kuruluşlarına göre bulamaz.",
+    "attachesHidden_one": "Filtrenin gizlediği {{formatted}} monitörü ekler.",
+    "attachesHidden_other": "Hepsi filtre tarafından gizlenen {{formatted}} monitörü ekler.",
+    "attachesHidden": "Hepsi filtre tarafından gizlenen {{formatted}} monitörü ekler.",
+    "attachesSomeHidden_one": "{{total}} monitör ekler; {{formatted}} tanesi filtre tarafından gizleniyor.",
+    "attachesSomeHidden_other": "{{total}} monitör ekler; {{formatted}} tanesi filtre tarafından gizleniyor.",
+    "attachesSomeHidden": "{{total}} monitör ekler; {{formatted}} tanesi filtre tarafından gizleniyor."
+  },
   "lifecycle": {
     "autoResolveOn": "Açık",
     "autoResolveOff": "Kapalı",

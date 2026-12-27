@@ -588,9 +588,6 @@
     "importedOnly": "Imported only"
   },
   "ticketWorkbench": {
-    "notFound": "Ticket not found. It may have been deleted, or you may not have access to it.",
-    "loadFailed": "Ticket failed to load.",
-    "backToQueue": "Back to queue",
     "ticketSubject": "Ticket subject",
     "subjectEditButton": "Edit subject",
     "openFullPage": "Open full page",
@@ -1107,6 +1104,16 @@
       "LINK_GONE": "That link was already removed."
     }
   },
+  "ticketRecord": {
+    "object": "ticket",
+    "heading": "Ticket {{number}}",
+    "message": "Ticket {{number}}: {{message}}",
+    "errorTitle": "The ticket could not be read",
+    "notFoundDetail": "It may have been deleted, or you may not have access to it.",
+    "backToQueue": "Back to queue",
+    "number": "Number",
+    "requester": "Requester"
+  },
   "ticketFocus": {
     "navLabel": "Ticket navigation",
     "backTo": "Back to {{tab}}",
@@ -1115,7 +1122,6 @@
     "next": "Next ticket",
     "firstOnPage": "This is the first ticket on this page",
     "lastOnPage": "This is the last ticket on this page",
-    "more": "More actions",
     "sections": "Ticket sections",
     "tabs": {
       "conversation": "Conversation",

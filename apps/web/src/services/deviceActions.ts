@@ -65,7 +65,7 @@ export type BulkCommandSkipped =
 export interface BulkCommandResponse {
   commands: CommandResult[];
   failed: BulkCommandFailed[];
-  // Present for refresh_inventory dedup and lock's unsupported devices;
+  // Present for the refresh_inventory and reboot dedup and lock's unsupported devices;
   // older API responses may omit it.
   skipped?: BulkCommandSkipped[];
   // #5128 W2 — device IDs whose command was queued for the device's next
@@ -171,10 +171,10 @@ export async function sendDeviceCommand(
   options?: RestartBitLockerOptions,
 ): Promise<CommandResult> {
   const response = await requestDeviceCommand(deviceId, type, payload, options);
-  if (!response.ok)
-    throw new Error(
-      await getErrorMessage(response, 'Failed to send device command'),
-    );
+  if (!response.ok) {
+    const body = await response.json().catch(() => null) as { code?: string } | null;
+    throw new DeviceActionError(apiErrorMessage(body, 'Failed to send device command'), response.status, body?.code);
+  }
   const data = await response.json();
   return data.command ?? data.data ?? data;
 }
@@ -664,6 +664,10 @@ export class DeviceActionError extends Error {
     this.name = 'DeviceActionError';
   }
 }
+
+/** The server refused a reboot because one already waits for the device (#14905). */
+export const rebootAlreadyWaiting = (action: string, err: unknown): boolean =>
+  action === 'reboot' && err instanceof DeviceActionError && err.code === 'ALREADY_PENDING';
 
 /**
  * Manual maintenance mode (RMM-QA-176 D10). Replaces `toggleMaintenanceMode`,

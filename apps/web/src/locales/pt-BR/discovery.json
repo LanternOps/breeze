@@ -78,7 +78,9 @@
     "errors": {
       "approve": "Falha ao aprovar o ativo",
       "bulkApprove": "Falha ao aprovar os ativos selecionados",
+      "bulkApproveUnknown": "O Breeze não recebeu uma resposta clara, então não se sabe se os ativos selecionados foram aprovados. A lista está sendo lida novamente: confira-a antes de tentar de novo.",
       "bulkDismiss": "Falha ao dispensar os ativos selecionados",
+      "bulkDismissUnknown": "O Breeze não recebeu uma resposta clara, então não se sabe se os ativos selecionados foram descartados. A lista está sendo lida novamente: confira-a antes de tentar de novo.",
       "dismiss": "Falha ao dispensar o ativo",
       "fetch": "Falha ao buscar os ativos descobertos",
       "generic": "Ocorreu um erro"
@@ -91,6 +93,20 @@
     },
     "loading": "Carregando ativos descobertos...",
     "monitored": "Monitorado",
+    "neverSeen": "Nenhuma detecção registrada",
+    "tooManySelected": "É possível alterar no máximo {{limit}} ativos por vez. {{count}} estão selecionados.",
+    "toasts": {
+      "approved": "{{count}} ativos aprovados",
+      "approved_one": "{{count}} ativo aprovado",
+      "approved_other": "{{count}} ativos aprovados",
+      "approvedSome": "{{changed}} de {{total}} ativos aprovados. Os demais não foram alterados.",
+      "approvedUncounted": "Os ativos selecionados foram aprovados",
+      "dismissed": "{{count}} ativos descartados",
+      "dismissed_one": "{{count}} ativo descartado",
+      "dismissed_other": "{{count}} ativos descartados",
+      "dismissedSome": "{{changed}} de {{total}} ativos descartados. Os demais não foram alterados.",
+      "dismissedUncounted": "Os ativos selecionados foram descartados"
+    },
     "title": "Ativos descobertos",
     "tryAgain": "Tentar novamente",
     "agentInstalled": "Agente"
@@ -99,6 +115,7 @@
     "actions": {
       "assets": "Ativos",
       "cancelJob": "Cancelar trabalho",
+      "cancelScanOf": "Cancelar a varredura de {{name}}",
       "clearAll": "Limpar tudo",
       "clearFilter": "Limpar filtro",
       "viewDiscoveredAssets": "Ver ativos descobertos"
@@ -113,11 +130,19 @@
       "scheduled": "Agendado",
       "started": "Iniciado"
     },
+    "confirmCancel": {
+      "title": "Cancelar esta varredura?",
+      "message": "A varredura de \"{{name}}\" é marcada como cancelada, e os resultados que ainda não chegaram não são salvos. Um agente que já está fazendo a varredura ainda pode concluí-la. Os ativos já encontrados permanecem.",
+      "confirm": "Cancelar varredura",
+      "keep": "Continuar a varredura"
+    },
     "description": "Acompanhe varreduras em execução e agendadas.",
     "empty": "Nenhum trabalho de descoberta ainda.",
     "emptyForProfile": "Ainda não há trabalhos para este perfil.",
+    "emptyFiltered": "Nenhum trabalho corresponde aos filtros atuais.",
+    "subnetUnknown": "Não foi possível carregar os perfis, portanto os trabalhos desta sub-rede não são conhecidos.",
     "errors": {
-      "cancel": "Falha ao cancelar o trabalho",
+      "cancelNamed": "Não foi possível cancelar a varredura de \"{{name}}\"",
       "fetch": "Falha ao buscar os trabalhos de descoberta",
       "generic": "Ocorreu um erro"
     },
@@ -126,6 +151,9 @@
       "subnet": "Sub-rede"
     },
     "loading": "Carregando trabalhos de descoberta...",
+    "toasts": {
+      "cancelled": "Varredura de \"{{name}}\" cancelada"
+    },
     "status": {
       "scheduled": "Agendado",
       "running": "Em execução",
@@ -136,7 +164,8 @@
     },
     "title": "Trabalhos de descoberta",
     "tryAgain": "Tentar novamente",
-    "unknownProfile": "Perfil desconhecido"
+    "unknownProfile": "Perfil desconhecido",
+    "profileNameUnavailable": "Nome do perfil indisponível"
   },
   "discoveryPage": {
     "actions": {
@@ -310,6 +339,7 @@
     "validation": {
       "invalidCidr": "\"{{value}}\": não é um intervalo CIDR nem endereço IP válido",
       "nameRequired": "Informe um nome de perfil.",
+      "timeRequired": "Informe um horário de início.",
       "octet": "\"{{value}}\": o valor do octeto excede 255",
       "prefix": "\"{{value}}\": o tamanho do prefixo deve ser de 0 a 32",
       "subnetRequired": "É necessário informar pelo menos uma sub-rede ou um endereço IP.",
@@ -376,6 +406,7 @@
       "runProfile": "Executar {{name}}",
       "running": "Executando...",
       "runningProfile": "Executando {{name}}",
+      "showAll": "Mostrar todos os perfis",
       "viewJobs": "Ver trabalhos"
     },
     "columns": {
@@ -388,10 +419,13 @@
     "configuredCount_one": "{{count}} perfil configurado",
     "configuredCount_other": "{{count}} perfis configurados",
     "empty": "Ainda não há perfis de descoberta. Crie o primeiro perfil para iniciar as varreduras.",
+    "emptySite": "Este site não tem nenhum perfil de descoberta. Remova o filtro de site para ver os perfis dos outros sites.",
     "lastRun": "Última execução {{time}}",
     "loading": "Carregando perfis de descoberta...",
     "nextRun": "Próxima: {{time}}",
     "notRunYet": "Ainda não executado",
+    "onlyProfile": "Apenas o perfil {{name}} é exibido.",
+    "profileNotListed": "O perfil que você abriu não está nesta lista. Ele pode ter sido excluído ou pertencer a outro site.",
     "scheduleHint": "Os agendamentos são executados automaticamente ou sob demanda",
     "status": {
       "active": "Ativo",
@@ -440,6 +474,7 @@
       "create": "Falha ao criar a linha de base",
       "delete": "Falha ao excluir a linha de base",
       "load": "Falha ao carregar as linhas de base de rede",
+      "loadMore": "Não foi possível carregar as próximas linhas de base",
       "run": "Falha ao iniciar a varredura da linha de base",
       "save": "Falha ao salvar a linha de base",
       "update": "Falha ao atualizar a linha de base"
@@ -467,12 +502,14 @@
       "updated": "Configurações da linha de base atualizadas."
     },
     "next": "Próxima: {{time}}",
+    "shownOf": "{{shown}} de {{total}} linhas de base exibidas",
+    "shownMore": "{{shown}} linhas de base exibidas, há mais",
     "options": {
       "selectSite": "Selecione o local"
     },
     "paused": "Pausado",
     "scheduleBlocked": "Verificação recorrente pausada: nova aprovação necessária",
-    "permissionManage": "As ações de alteração foram desabilitadas após uma falha na verificação de permissão. Requer `devices:write`.",
+    "permissionManage": "O servidor recusou a última alteração, por isso criar, editar, executar e excluir linhas de base está desativado aqui. Talvez sua função não permita alterar dispositivos.",
     "placeholders": {
       "subnet": "192.168.1.0/24"
     },
@@ -496,6 +533,7 @@
       "linking": "Vinculando..."
     },
     "alreadyAcknowledged": "Este evento já foi reconhecido.",
+    "alertRaised": "Um alerta foi gerado",
     "currentState": "Estado atual",
     "errors": {
       "acknowledge": "Falha ao reconhecer evento",
@@ -505,24 +543,39 @@
     "eventDetailsTitle": "Detalhes do evento",
     "fields": {
       "acknowledgedAt": "Reconhecido em",
-      "alertId": "ID do alerta",
+      "alert": "Alerta",
       "assetType": "Tipo de ativo",
       "linkedDevice": "Dispositivo vinculado",
       "subnet": "Sub-rede"
     },
     "linkManagedDeviceTitle": "Vincular dispositivo gerenciado",
     "noNotes": "Nenhuma nota registrada.",
+    "noStates": "Nada foi registrado sobre este dispositivo antes ou depois da alteração.",
     "notLinked": "Não vinculado",
     "notesTitle": "Notas",
     "options": {
       "selectDevice": "Selecionar dispositivo"
     },
-    "permissionAcknowledge": "Oculto após uma falha na verificação de permissão. Requer `alerts:acknowledge`.",
-    "permissionLinkDevice": "Oculto após uma falha na verificação de permissão. Requer `devices:write`.",
+    "openAlert": "Abrir alerta",
     "placeholders": {
       "ackNotes": "Notas de reconhecimento opcionais"
     },
     "previousState": "Estado anterior",
+    "stateColumns": {
+      "field": "Campo"
+    },
+    "stateFields": {
+      "approvalStatus": "Aprovação",
+      "hostname": "Nome do host",
+      "ipAddress": "Endereço IP",
+      "isOnline": "Visto pela varredura",
+      "lastSeen": "Visto por último",
+      "macAddress": "Endereço MAC",
+      "manufacturer": "Fabricante",
+      "openPorts": "Portas abertas"
+    },
+    "stateNotRecorded": "Não registrado",
+    "statesTitle": "O que mudou",
     "status": {
       "acknowledged": "Reconhecido",
       "unacknowledged": "Não reconhecido"
@@ -532,12 +585,14 @@
   "networkChangesPanel": {
     "actions": {
       "ack": "Reconhecer",
+      "allBaselines": "Mostrar todas as alterações",
       "acknowledgeSelected": "Reconhecer selecionados",
       "acknowledging": "Reconhecendo...",
       "details": "Detalhes",
       "goToProfiles": "Ir para perfis",
       "link": "Vincular",
       "resetFilters": "Redefinir filtros",
+      "clearFilters": "Limpar filtros",
       "loadMore": "Carregar mais",
       "loadingMore": "Carregando mais..."
     },
@@ -582,13 +637,15 @@
     },
     "noMac": "Nenhum MAC",
     "notLinked": "Não vinculado",
+    "onlyBaseline": "Apenas as alterações da linha de base {{subnet}} são exibidas.",
+    "onlyOneBaseline": "Apenas as alterações de uma linha de base são exibidas.",
     "options": {
       "allProfiles": "Todos os perfis",
       "allSites": "Todos os locais",
       "allTypes": "Todos os tipos"
     },
-    "permissionAcknowledge": "As ações de reconhecimento foram desabilitadas após uma falha na verificação de permissão. Requer `alerts:acknowledge`.",
-    "permissionLink": "O vínculo de dispositivos foi desabilitado após uma falha na verificação de permissão. Requer `devices:write`.",
+    "permissionAcknowledge": "O servidor recusou o último reconhecimento, por isso o reconhecimento está desativado aqui. Talvez sua função não permita reconhecer alertas.",
+    "permissionLink": "O servidor recusou vincular o dispositivo, por isso o vínculo está desativado aqui. Talvez sua função não permita alterar dispositivos.",
     "placeholders": {
       "bulkNotes": "Notas de reconhecimento em massa opcionais"
     },

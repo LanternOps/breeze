@@ -7,7 +7,7 @@
 import type { DeviceListSoftwareProjection, FilterConditionGroup } from '@breeze/shared';
 import { i18n } from '@/lib/i18n';
 import { parseHashGrammar, writeHashKeys } from '@/lib/hashParams';
-import { parseListHash, writeListHash } from '../shared/list/useListHashState';
+import { EMPTY_LIST_HASH_STATE, parseListHash, writeListHash } from '../shared/list/useListHashState';
 import type { ListColumn } from '../shared/list/types';
 import type { DeviceRow } from '../../lib/deviceList/types';
 import type { DeviceAction } from '../devices/list/deviceActions';
@@ -119,12 +119,17 @@ export function readDrawerHash(hash: string): DrawerHashState | null {
   return { name, vendor: params.vendor?.join(',') || null };
 }
 
+/** The hash with the inventory as its tab when it names none, so the page reads the link back as the inventory. */
+function onInventoryTab(hash: string): string {
+  const raw = hash.replace(/^#/, '');
+  if (parseHashGrammar(hash, TABS).tab !== null) return hash;
+  return raw ? `#inventory&${raw}` : '#inventory';
+}
+
 /** The hash with the drawer opened on `state` (or closed on null); every other key stays. */
 export function writeDrawerHash(currentHash: string, state: DrawerHashState | null): string {
-  // A hash with no tab token gets the inventory tab, so the page reads the link back as the inventory.
-  const base = parseHashGrammar(currentHash, TABS).tab === null ? `#inventory${currentHash.replace(/^#/, '') ? '&' + currentHash.replace(/^#/, '') : ''}` : currentHash;
   return writeHashKeys(
-    base,
+    onInventoryTab(currentHash),
     { app: state ? [state.name] : null, vendor: state?.vendor ? [state.vendor] : null },
     TABS,
   );
@@ -179,6 +184,24 @@ export function readSiteHash(hash: string): string | null {
 export function withoutSiteHash(hash: string): string {
   const base = parseHashGrammar(hash, TABS).tab === null ? `#inventory&${hash.replace(/^#/, '')}` : hash;
   return writeHashKeys(base, { site: null }, TABS).replace(/^#/, '');
+}
+
+/** The inventory to come back to from another tab: its site, filter, search, sort and page, with no application open. */
+export function inventoryTabHash(hash: string): string {
+  return closeDrawerHash(onInventoryTab(hash));
+}
+
+/**
+ * What of the inventory hash (no leading `#`) stays when the header switches the
+ * organization: a status, a name and a sort mean the same in every one. The page
+ * number and the open application belong to the list before.
+ */
+export function inventoryHashAcrossOrgSwitch(hash: string): string {
+  const site = readSiteHash(hash);
+  const { filter, unreadableFilter, search, sort, pageSize } = parseListHash(hash);
+  return writeListHash(`#${site ? inventorySiteHash(site) : 'inventory'}`, {
+    ...EMPTY_LIST_HASH_STATE, filter, unreadableFilter, search, sort, pageSize,
+  }).replace(/^#/, '');
 }
 
 /** The inventory on one site (no leading `#`). */

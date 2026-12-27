@@ -16,6 +16,12 @@
     "trigger": "Disparador",
     "updated": "Actualizado"
   },
+  "flowFilters": {
+    "refused": {
+      "oneStatus": "La lista de flujos admite un solo estado a la vez",
+      "notHere": "La lista de flujos no se puede filtrar por esto"
+    }
+  },
   "bulk": {
     "tableLabel": "Flujos",
     "open": "Abrir",
@@ -400,6 +406,7 @@
   "disable": {
     "title_one": "Desactivar flujo",
     "title_other": "Desactivar {{count}} flujos",
+    "titleNamed": "Desactivar \"{{name}}\"",
     "message_one": "Al desactivarlo se detienen las nuevas ejecuciones y se cancelan las que están en curso. Puede volver a activar el flujo más tarde.",
     "message_other": "Al desactivarlos se detienen las nuevas ejecuciones de estos flujos y se cancelan las que están en curso. Puede volver a activar los flujos más tarde.",
     "leftOut_one": "Se omite {{count}} de los flujos seleccionados porque no está habilitado.",
@@ -888,6 +895,11 @@
     "limits": "Cada ejecución llega como máximo a {{devices}} dispositivos y envía como máximo {{notices}} notificaciones. Un flujo tiene como máximo {{steps}} pasos.",
     "save": "Guardar",
     "saveAndEnable": "Guardar y habilitar",
+    "firstSave": {
+      "eventLimit": "Al guardar se actualiza este flujo antiguo. Cuando esté habilitado, los eventos inician como máximo {{runs}} ejecuciones por minuto en cada organización.",
+      "eventLimitAndRunNow": "Al guardar se actualiza este flujo antiguo. Cuando esté habilitado, los eventos inician como máximo {{runs}} ejecuciones por minuto en cada organización y la opción \"Ejecutar ahora\" queda disponible.",
+      "runNow": "Al guardar se actualiza este flujo antiguo. Cuando esté habilitado, la opción \"Ejecutar ahora\" queda disponible."
+    },
     "shadow": {
       "title": "¿Restablecer la comparación?",
       "message": "Este flujo se movió desde un trabajo y aún se está comparando con él. Al guardar un cambio se restablece la evidencia de la comparación y esta vuelve a empezar."

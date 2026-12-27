@@ -526,3 +526,15 @@ describe('after a failed action', () => {
     expect(mayHaveHappened(new ActionError('x', status))).toBe(may);
   });
 });
+
+describe('runAction toastText', () => {
+  const toastText = (message: string) => `T-7: ${message}`;
+  it('is put to the success message and to the reason of a failure, and not to the error thrown', async () => {
+    await runAction({ request: async () => res({ ok: true }), errorFallback: 'Failed', successMessage: 'Saved', toastText });
+    expect(showToast).toHaveBeenLastCalledWith({ type: 'success', message: 'T-7: Saved' });
+    await expect(runAction({ request: async () => res({ error: 'Locked' }, 409), errorFallback: 'Failed', toastText })).rejects.toMatchObject({ message: 'Locked' });
+    expect(showToast).toHaveBeenLastCalledWith({ type: 'error', message: 'T-7: Locked' });
+    await expect(runAction({ request: async () => { throw new Error('offline'); }, errorFallback: 'Failed', toastText })).rejects.toMatchObject({ message: 'Failed' });
+    expect(showToast).toHaveBeenLastCalledWith({ type: 'error', message: 'T-7: Failed' });
+  });
+});

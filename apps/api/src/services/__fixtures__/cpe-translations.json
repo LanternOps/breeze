@@ -10,7 +10,6 @@
   { "name": "Zoom", "vendor": "zoom", "product": "zoom" },
   { "name": "VLC", "vendor": "videolan", "product": "vlc_media_player" },
   { "name": "VLC media player", "vendor": "videolan", "product": "vlc_media_player" },
-  { "name": "Microsoft Edge", "vendor": "microsoft", "product": "edge" },
   { "name": "Microsoft OneDrive", "vendor": "microsoft", "product": "onedrive" },
   { "name": "Microsoft Teams", "vendor": "microsoft", "product": "teams" },
   { "name": "Git", "vendor": "git-scm", "product": "git" },

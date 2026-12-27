@@ -1642,13 +1642,13 @@ describe('PatchesPage', () => {
       expect(notice.textContent).toContain('400');
     });
 
-    it('keeps the source-filter counts from the walk', async () => {
+    it('counts on a source chip the rows that were loaded, not the number for the catalog', async () => {
       fetchMock.mockImplementation(async (input) => {
         const url = String(input);
         if (url === '/update-rings') return makeJsonResponse({ data: [] });
         if (url === '/patches?limit=200') {
           return makeJsonResponse({
-            data: [makePatch(1), makePatch(2)],
+            data: [{ ...makePatch(1), source: 'microsoft' }, makePatch(2)],
             counts: { microsoft: 0, apple: 0, linux: 333, third_party: 0, custom: 0 },
             pagination: { page: 1, limit: 200, total: 2 },
           });
@@ -1658,9 +1658,8 @@ describe('PatchesPage', () => {
 
       render(<PatchesPage />);
 
-      // The Linux source chip reflects the catalog-wide count from the response.
-      const chip = await screen.findByTestId('patches-count-linux');
-      expect(chip.textContent).toContain('333');
+      // A press on the chip leaves these rows, so the number says so.
+      await waitFor(() => expect(screen.getByTestId('patches-filter-linux').textContent).toContain('(1)'));
     });
 
     it('shows an error in place of the list when another ring cannot be read, not a silent swap', async () => {

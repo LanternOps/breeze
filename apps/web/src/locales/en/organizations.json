@@ -20,7 +20,7 @@
       "workingHere": "Working here",
       "workingHereLabel": "Working in {{orgName}}",
       "scopeLine": "Working in {{currentOrg}} · this record is {{orgName}}",
-      "created": "Customer since {{date}}"
+      "created": "Added on {{date}}"
     },
     "actions": {
       "workHere": "Work in this org",
@@ -138,7 +138,8 @@
       },
       "account": {
         "title": "Account",
-        "invoices": "Outstanding invoices"
+        "invoices": "Outstanding invoices",
+        "invoicesFailed": "Couldn't load the amount"
       }
     },
     "archived": {
@@ -904,6 +905,8 @@
       "running": "{{loser}} is still being merged into {{survivor}}.",
       "done": "{{loser}} was merged into {{survivor}}.",
       "failed": "{{loser}} was not merged into {{survivor}}.",
+      "back": "{{loser}} is in the organization list again.",
+      "selectionMoved": "Your selection moved to {{name}} while the merge ran.",
       "check": "Check again",
       "notFound": "The result of merging {{loser}} into {{survivor}} is not known: the server has no record of it any more. Check the organization list below."
     }

@@ -60,6 +60,19 @@ describe('OrgSitesTab', () => {
     expect((init as { orgIdOverride?: string })?.orgIdOverride).toBe(RECORD_ORG);
   });
 
+  it('says that a site still has removed devices, links them, and offers no Delete for it', async () => {
+    const orgId = '11111111-1111-4111-8111-111111111111';
+    const id = 'aaaaaaaa-0000-4000-8000-000000000001';
+    granted.add('devices:read');
+    fetchMock.mockResolvedValue(jsonResponse({ data: [{ ...SITE, id, orgId, removedDeviceCount: 1 }] }));
+    const user = userEvent.setup();
+    render(<OrgSitesTab orgId={orgId} orgName="Acme Dental" />);
+    const link = (await screen.findAllByRole('link', { name: /^1 removed/ }))[0]!;
+    expect(link.getAttribute('href')).toMatch(/^\/devices#.*removed=1/);
+    await user.click(screen.getByTestId(`site-${id}-menu`));
+    expect(screen.getByTestId(`site-${id}-delete`)).toHaveAttribute('aria-disabled', 'true');
+  });
+
   it('the add flow POSTs a site scoped to the record org, then refreshes the list', async () => {
     fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
       const u = String(url);

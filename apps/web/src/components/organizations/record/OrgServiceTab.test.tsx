@@ -112,10 +112,11 @@ function deliverable(overrides: Partial<Deliverable> = {}): Deliverable {
 function fetchFor(
   deliverables: Deliverable[],
   contracts: Array<{ id: string; name: string; startDate?: string }> | Response = [],
+  total?: number,
 ): OrgFetch {
   return vi.fn(async (path: string) => {
     if (path.startsWith(`/orgs/${ORG_ID}/deliverables`)) return json({ data: deliverables });
-    if (path.startsWith('/contracts')) return contracts instanceof Response ? contracts : json({ data: contracts });
+    if (path.startsWith('/contracts')) return contracts instanceof Response ? contracts : json({ data: contracts, ...(total === undefined ? {} : { total }) });
     return json({ error: 'unexpected' }, 500);
   }) as unknown as OrgFetch;
 }
@@ -191,8 +192,15 @@ describe('OrgServiceTab', () => {
     });
     const calls = (orgFetch as unknown as ReturnType<typeof vi.fn>).mock.calls as [string][];
     // `listContractsQuerySchema` caps limit at 100; the org pin is orgFetch's job.
-    expect(calls.some(([path]) => path === '/contracts?limit=100')).toBe(true);
+    expect(calls.some(([path]) => path === '/contracts?limit=100&includeTotal=true')).toBe(true);
     expect(ambientFetch).not.toHaveBeenCalled();
+  });
+
+  it('tells the form how many contracts there are, so it can say that its choice is cut', async () => {
+    render(<OrgServiceTab orgId={ORG_ID} orgFetch={fetchFor([], [{ id: 'c-1', name: 'Gold support' }], 134)} />);
+    await screen.findByTestId('deliverables-table');
+    await userEvent.click(screen.getByTestId('org-service-add'));
+    await waitFor(() => expect(formProps.mock.calls.at(-1)?.[0]).toMatchObject({ contractsTotal: 134 }));
   });
 
   it('hands the form contractsState=failed (not an empty list) when the contracts request fails', async () => {

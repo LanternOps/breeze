@@ -46,6 +46,7 @@ import {
   EDITOR_TABS,
   editorFromDocument,
   editorFromValues,
+  firstSaveAddition,
   isEditableStatus,
   newFlowValues,
   parseDocumentText,
@@ -125,6 +126,8 @@ function forOrganization(v: FlowFormValues, orgId: string): FlowFormValues {
 /** The per-run ceilings the editor states at save (FLEET_MAX_TARGETS, FLOW_RUN_LIMITS.notifyPerRunMax). */
 const MAX_TARGET_DEVICES = 500;
 const MAX_NOTICES_PER_RUN = 20;
+/** The server's EVENT_RUNS_PER_MINUTE (apps/api/src/services/flows/quietPeriod.ts), which no shared package exports. */
+const EVENT_RUNS_PER_MINUTE = 60;
 
 type SaveError =
   | { kind: 'conflict' }
@@ -281,6 +284,9 @@ function FlowEditor({ flowId: initialFlowId }: { flowId?: string }) {
   const { flow, baseline, version } = loadedState;
   const parsed = useMemo(() => (editor ? parseDocumentText(editor.text) : null), [editor]);
   const parsedDoc = parsed?.ok ? parsed.value : null;
+  // The last text that was JSON, so that the first-save line does not come and go while someone types.
+  const [lastParsedDoc, setLastParsedDoc] = useState<unknown>(parsedDoc);
+  if (parsed?.ok && parsed.value !== lastParsedDoc) setLastParsedDoc(parsed.value);
   const partnerWide = isNew ? owner === 'partner' : flow?.ownerScope === 'partner';
   const ownerBody = isNew
     ? owner === 'partner'
@@ -347,6 +353,12 @@ function FlowEditor({ flowId: initialFlowId }: { flowId?: string }) {
     : triggerFields.trigger?.type === 'webhook';
   const dirty = isNew || !sameFlowDocument(parsedDoc, baseline);
   const isShadow = flow?.convertedFrom?.state === 'shadow';
+  // The first save of a version 1 flow stores it as version 2: say what that adds (#13824).
+  // A flow moved back to its job gains neither: the server starts no run of it, whatever its version.
+  const addition = flow?.convertedFrom?.state === 'reverted' ? null : firstSaveAddition(baseline, lastParsedDoc);
+  const firstSaveNotice = addition && t(/* i18n-dynamic */ `flowEditor.firstSave.${addition}`, { runs: EVENT_RUNS_PER_MINUTE });
+  // The shadow question shows it, until that question is answered and its save has failed.
+  const noticeInQuestion = isShadow && (!shadowAcknowledged || busy);
 
   const saveValidation = saveError?.kind === 'invalid' && saveError.text === editor.text ? saveError.validation : null;
   // After a failed validate, the loaded document's issues no longer describe the text: show none.
@@ -747,9 +759,15 @@ function FlowEditor({ flowId: initialFlowId }: { flowId?: string }) {
 
       {editable && (
         <footer className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
-          <p className="text-xs text-muted-foreground" data-testid="flow-editor-limits">
-            {t('flowEditor.limits', { devices: MAX_TARGET_DEVICES, notices: MAX_NOTICES_PER_RUN, steps: FLOW_LIMITS.maxSteps })}
-          </p>
+          <div className="min-w-64 flex-1 space-y-1">
+            {/* Always here, so that a screen reader reads the notice when it appears; only read, not seen, where the question shows it. */}
+            <div role="status" className={noticeInQuestion ? 'sr-only' : 'text-sm'} data-testid="flow-editor-first-save">
+              {firstSaveNotice}
+            </div>
+            <p className="text-xs text-muted-foreground" data-testid="flow-editor-limits">
+              {t('flowEditor.limits', { devices: MAX_TARGET_DEVICES, notices: MAX_NOTICES_PER_RUN, steps: FLOW_LIMITS.maxSteps })}
+            </p>
+          </div>
           <div className="flex gap-2">
             <button
               type="button"
@@ -799,7 +817,12 @@ function FlowEditor({ flowId: initialFlowId }: { flowId?: string }) {
           if (action) void (action === 'save' ? runSave() : runSaveAndEnable());
         }}
         title={t('flowEditor.shadow.title')}
-        message={t('flowEditor.shadow.message')}
+        message={(
+          <>
+            {t('flowEditor.shadow.message')}
+            {firstSaveNotice && <span className="mt-2 block" data-testid="flow-editor-first-save-in-question">{firstSaveNotice}</span>}
+          </>
+        )}
         confirmLabel={t('flowEditor.save')}
         variant="warning"
         confirmTestId="flow-editor-shadow-confirm"

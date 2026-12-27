@@ -5,8 +5,16 @@ import { fetchWithAuth } from '@/stores/auth';
 
 type RunState = 'unknown' | 'notFound' | 'running' | 'done' | 'failed';
 
+/** What the page saw of the merge since its dialog was closed. */
+export interface NoticedMerge extends UnknownMerge {
+  /** The organization left the list, or it left and is in it again. */
+  inList?: 'left' | 'back';
+  /** Where the page moved the selection when the selected organization left the list. */
+  selectionMovedTo?: string;
+}
+
 interface MergeNoticeProps {
-  merge: UnknownMerge;
+  merge: NoticedMerge;
   /** After each check, whatever it found: the list may have changed. */
   onChecked(): void;
   onDismiss(): void;
@@ -56,10 +64,14 @@ export function MergeNotice({ merge, onChecked, onDismiss }: MergeNoticeProps) {
     failed: t('orgBoard.mergeNotice.failed', names),
   }[state];
 
+  const isBack = merge.inList === 'back' && (state === 'failed' || state === 'notFound');
+
   return (
     <div role="status" data-testid="org-board-merge-notice" className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border bg-muted/40 px-3 py-2 text-sm">
       <span>
         {text} {state === 'failed' && reason}
+        {isBack && ` ${t('orgBoard.mergeNotice.back', names)}`}
+        {isBack && merge.selectionMovedTo && ` ${t('orgBoard.mergeNotice.selectionMoved', { name: merge.selectionMovedTo })}`}
       </span>
       {(state === 'unknown' || state === 'running') && (
         <button

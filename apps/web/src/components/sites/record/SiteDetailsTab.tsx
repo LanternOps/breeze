@@ -16,7 +16,7 @@ import type { SiteDraft } from './useSiteDraft';
 // route's Zod validation — the bug that made saves appear to reset.
 
 const formatTime = (date: Date) =>
-  formatUserTime(date, { locale: 'en-US', hour: 'numeric', minute: '2-digit' });
+  formatUserTime(date, { hour: 'numeric', minute: '2-digit' });
 
 export interface SiteDetailsTabProps {
   site: SiteRecordSite;
