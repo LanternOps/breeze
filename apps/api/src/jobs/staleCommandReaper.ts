@@ -276,12 +276,15 @@ export async function propagateTimedOutDeviceCommand(params: {
       // module already reaches through `commandQueue`. A static edge would close
       // that into an import cycle.
       const { finalizePatchDeviceForCommand } = await import('../services/patchJobFinalizer');
-      await finalizePatchDeviceForCommand({
+      // In a savepoint, so a failure here is this device's alone: caught without
+      // one, it would undo every command of this pass. The settled-install sweep
+      // below closes the rows later.
+      await withDbTransactionIfHeld(() => finalizePatchDeviceForCommand({
         commandId,
         payload,
         terminal: { kind: params.kind ?? 'timeout', message: errorMsg },
         completedAt,
-      });
+      }));
     } catch (err) {
       console.error(`[StaleCommandReaper] Failed to finalize patch device for command ${commandId}:`, err);
       captureException(err instanceof Error ? err : new Error(String(err)));
@@ -2121,11 +2124,18 @@ async function reapRemovalTargets(): Promise<number> {
   return repairRemovalTargets();
 }
 
+async function closeSettledPatchInstallRows(): Promise<number> {
+  const { closeSettledPatchInstalls } = await import('../services/patchSettledInstalls');
+  return closeSettledPatchInstalls();
+}
+
 export const REAPER_DOMAINS = [
   ['deviceCommands', reapStaleDeviceCommands],
   ['scriptExecutions', reapStaleScriptExecutions],
   ['scriptCancellations', reapStaleCancellations],
   ['patchJobResults', reapStalePatchJobResults],
+  // #15406: queued patch rows whose install command is already final.
+  ['settledPatchInstalls', closeSettledPatchInstallRows],
   ['deploymentDevices', reapStaleDeploymentDevices],
   ['softwareDeploymentResults', reapStaleSoftwareDeploymentResults],
   // #8959 W3b: open removal-run targets whose settle was lost.

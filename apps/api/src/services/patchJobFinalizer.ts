@@ -295,7 +295,20 @@ export type FinalizePatchJobDeviceInput = {
    * commit together or not at all.
    */
   executor?: PatchFinalizerExecutor;
+  /**
+   * The outcome is history (services/patchSettledInstalls.ts): write the rows and
+   * the counters, and nothing else. No restart is evaluated and no failure alert
+   * is raised, and a job this closes ends when its last device did, not now.
+   */
+  recordOnly?: boolean;
 };
+
+/**
+ * Why a call wrote nothing. `job_task_owns` is the normal case of an online
+ * device: its own task still waits for the command and records it. Every other
+ * one is logged, because the command is final and no row followed it.
+ */
+export type PatchFinalizeMiss = 'no_rows' | 'already_closed' | 'job_not_found' | 'lost_race' | 'job_task_owns';
 
 /** Queues the restart a run owes: `executeReboot`, or a wrapper of it that leaves the push to the caller. */
 type QueueReboot = (
@@ -422,6 +435,17 @@ async function finalizeWithReboot(
     ? await applyDeviceTransition(input.executor, input)
     : await db.transaction((tx) => applyDeviceTransition(tx as PatchFinalizerExecutor, input));
 
+  if (outcome.miss && outcome.miss !== 'job_task_owns') {
+    console.warn('[PatchJobFinalizer] a final install command closed no patch result row', {
+      patchJobId: input.patchJobId,
+      deviceId: input.deviceId,
+      commandId: input.commandId,
+      terminal: input.terminal.kind,
+      reason: outcome.miss,
+    });
+  }
+  if (input.recordOnly) return { applied: outcome.applied };
+
   // AFTER the write commits, never inside it (#4228 evaluation, #1105 conn-hold).
   // A reboot dispatched from inside the transaction would either hold a pooled
   // connection across a device command, or be rolled back after the agent had
@@ -439,7 +463,12 @@ async function finalizeWithReboot(
 async function applyDeviceTransition(
   executor: PatchFinalizerExecutor,
   input: FinalizePatchJobDeviceInput,
-): Promise<{ applied: boolean; reboot: PendingRebootEvaluation | null; failureAlert: PendingFailureAlert | null }> {
+): Promise<{
+  applied: boolean;
+  reboot: PendingRebootEvaluation | null;
+  failureAlert: PendingFailureAlert | null;
+  miss?: PatchFinalizeMiss;
+}> {
   const { patchJobId, deviceId, terminal, completedAt, source } = input;
 
   const existing: ExistingResultRow[] = await executor
@@ -459,14 +488,14 @@ async function applyDeviceTransition(
   // touching a counter — a second decrement is how `devices_pending` goes
   // negative and the job never finalises.
   if (existing.length > 0 && active.length === 0) {
-    return { applied: false, reboot: null, failureAlert: null };
+    return { applied: false, reboot: null, failureAlert: null, miss: 'already_closed' };
   }
 
   // A deferred door with no rows is looking at a device whose install is still
   // owned by the running `pollForPatchCommandResult` task. See
   // `PatchFinalizeSource`.
   if (source.kind === 'deferred' && active.length === 0) {
-    return { applied: false, reboot: null, failureAlert: null };
+    return { applied: false, reboot: null, failureAlert: null, miss: await missOfRowlessDevice(executor, patchJobId) };
   }
 
   // Which counter this device is leaving. A `queued` row was moved out of
@@ -479,8 +508,10 @@ async function applyDeviceTransition(
       ? source.context
       : await loadDeviceContext(executor, patchJobId, active, terminal);
   if (!loaded) {
-    // No job row: the job was hard-deleted under us. Nothing to count.
-    return { applied: false, reboot: null, failureAlert: null };
+    // No job row: the job was hard-deleted under us, or it belongs to another
+    // organization than this context (the device moved after it took the
+    // install). Nothing is written here; the settled-install sweep closes the second.
+    return { applied: false, reboot: null, failureAlert: null, miss: 'job_not_found' };
   }
 
   // A patch a claim left out of the command keeps its own reason, whatever became
@@ -519,7 +550,7 @@ async function applyDeviceTransition(
   // and a job could reach 0/0 and report `completed` while another device was
   // still genuinely waiting to reconnect (OD-9).
   if (writes.rows.length > 0 && written === 0) {
-    return { applied: false, reboot: null, failureAlert: null };
+    return { applied: false, reboot: null, failureAlert: null, miss: 'lost_race' };
   }
 
   await executor
@@ -536,7 +567,7 @@ async function applyDeviceTransition(
     })
     .where(eq(patchJobs.id, patchJobId));
 
-  await checkAndFinalizeJob(patchJobId, executor);
+  await checkAndFinalizeJob(patchJobId, executor, { endedWithLastDevice: input.recordOnly });
 
   // A GENUINE install failure — the alert-worthy subset of "not completed".
   // Deliberately narrower than `!writes.countsAsCompleted`: that is also false
@@ -581,6 +612,17 @@ async function applyDeviceTransition(
         }
       : null,
   };
+}
+
+/** A deferred door found no rows: does the job's own task still hold this device as pending? */
+async function missOfRowlessDevice(executor: PatchFinalizerExecutor, patchJobId: string): Promise<PatchFinalizeMiss> {
+  const [job] = await executor
+    .select({ status: patchJobs.status, devicesPending: patchJobs.devicesPending })
+    .from(patchJobs)
+    .where(eq(patchJobs.id, patchJobId))
+    .limit(1);
+  if (!job) return 'job_not_found';
+  return job.status === 'running' && job.devicesPending > 0 ? 'job_task_owns' : 'no_rows';
 }
 
 /**
@@ -997,6 +1039,8 @@ function reportRebootDispatchFailure(deviceId: string, error: string | undefined
 export async function checkAndFinalizeJob(
   patchJobId: string,
   executor: PatchFinalizerExecutor = db,
+  /** `endedWithLastDevice`: for a job closed long after the fact, whose end is its last result's. */
+  options: { endedWithLastDevice?: boolean } = {},
 ): Promise<void> {
   const [job] = await executor
     .select({
@@ -1016,7 +1060,12 @@ export async function checkAndFinalizeJob(
   const finalStatus = job.devicesFailed > 0 ? 'failed' : 'completed';
   await executor
     .update(patchJobs)
-    .set({ status: finalStatus, completedAt: new Date() })
+    .set({
+      status: finalStatus,
+      completedAt: options.endedWithLastDevice
+        ? sql`(SELECT max(${patchJobResults.completedAt}) FROM ${patchJobResults} WHERE ${patchJobResults.jobId} = ${patchJobId})`
+        : new Date(),
+    })
     .where(and(eq(patchJobs.id, patchJobId), eq(patchJobs.status, 'running')));
 }
 

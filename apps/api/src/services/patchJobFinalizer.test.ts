@@ -572,7 +572,10 @@ describe('finalizePatchJobDevice deferred terminals', () => {
     // recordDeviceExecution writes them. A deferred door that counted it here
     // would move devices_pending a second time when that poll finally records
     // the same result.
-    vi.mocked(db.select).mockImplementationOnce(() => whereChain([]) as any);
+    vi.mocked(db.select)
+      .mockImplementationOnce(() => whereChain([]) as any)
+      .mockImplementationOnce(() => limitChain([{ status: 'running', devicesPending: 1 }]) as any);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
     const result = await finalizePatchJobDevice({
       patchJobId: JOB,
@@ -587,6 +590,39 @@ describe('finalizePatchJobDevice deferred terminals', () => {
     expect(result).toEqual({ applied: false });
     expect(inserts).toHaveLength(0);
     expect(updates).toHaveLength(0);
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  describe('a final command that closes no row is logged (#15406)', () => {
+    const cancelled = () => finalizePatchJobDevice({
+      patchJobId: JOB,
+      deviceId: DEVICE,
+      commandId: COMMAND,
+      commandPayload: null,
+      terminal: { kind: 'cancelled', reason: 'cancelled' },
+      completedAt: new Date(),
+      source: { kind: 'deferred' },
+    });
+    const closedRows = () => queuedRows().map((row) => ({ ...row, status: 'completed' }));
+
+    it.each([
+      ['already_closed', () => [whereChain(closedRows())]],
+      ['no_rows', () => [whereChain([]), limitChain([{ status: 'running', devicesPending: 0 }])]],
+      ['no_rows', () => [whereChain([]), limitChain([{ status: 'completed', devicesPending: 0 }])]],
+      ['job_not_found', () => [whereChain([]), limitChain([])]],
+      ['job_not_found', () => [whereChain(queuedRows()), limitChain([])]],
+    ])('%s', async (reason, reads) => {
+      for (const read of reads()) vi.mocked(db.select).mockImplementationOnce(() => read as any);
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      expect(await cancelled()).toEqual({ applied: false });
+      expect(updates).toHaveLength(0);
+      expect(warn).toHaveBeenCalledExactlyOnceWith(
+        '[PatchJobFinalizer] a final install command closed no patch result row',
+        { patchJobId: JOB, deviceId: DEVICE, commandId: COMMAND, terminal: 'cancelled', reason },
+      );
+      warn.mockRestore();
+    });
   });
 
   it('rebuilds the approved set from the queued rows when the agent finally answers', async () => {
@@ -1155,7 +1191,9 @@ describe('deferred entry points', () => {
     // The synchronous path writes no patch_job_results rows until
     // recordDeviceExecution runs, so an online device's result lands here first
     // with nothing to close. Counting it would decrement devices_pending twice.
-    vi.mocked(db.select).mockImplementationOnce(() => whereChain([]) as any);
+    vi.mocked(db.select)
+      .mockImplementationOnce(() => whereChain([]) as any)
+      .mockImplementationOnce(() => limitChain([{ status: 'running', devicesPending: 1 }]) as any);
 
     await handleInstallPatchesResult({
       agentId: 'agent-1',
