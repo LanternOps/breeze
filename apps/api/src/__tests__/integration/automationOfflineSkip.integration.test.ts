@@ -26,12 +26,13 @@ import {
   automationRunDeviceResults,
   automationRuns,
   automations,
+  configPolicyAssignments,
   configPolicyAutomations,
   configPolicyFeatureLinks,
+  configPolicyMaintenanceSettings,
   configurationPolicies,
   deviceCommands,
   devices,
-  maintenanceWindows,
   notificationChannelConfigs,
   notificationChannels,
   scripts,
@@ -216,15 +217,26 @@ async function fixture(
     deviceId: device!.id,
     execute,
     setOnline: () => getTestDb().update(devices).set({ status: 'online' }).where(eq(devices.id, device!.id)),
-    openMaintenanceWindow: () => getTestDb().insert(maintenanceWindows).values({
-      orgId: org.id,
-      name: 'Synthetic window',
-      startTime: new Date(Date.now() - 3_600_000),
-      endTime: new Date(Date.now() + 3_600_000),
-      targetType: 'devices',
-      deviceIds: [device!.id],
-      suppressScripts: true,
-    }),
+    /** The window a script dispatch honours: that of the device's configuration policy. */
+    openMaintenanceWindow: async () => {
+      const [policy] = await getTestDb().insert(configurationPolicies)
+        .values({ orgId: org.id, name: `Offline skip window ${randomUUID()}` })
+        .returning({ id: configurationPolicies.id });
+      const [link] = await getTestDb().insert(configPolicyFeatureLinks)
+        .values({ configPolicyId: policy!.id, featureType: 'maintenance' })
+        .returning({ id: configPolicyFeatureLinks.id });
+      await getTestDb().insert(configPolicyMaintenanceSettings).values({
+        featureLinkId: link!.id,
+        recurrence: 'once',
+        windowStart: new Date(Date.now() - 3_600_000).toISOString().slice(0, 19),
+        durationHours: 4,
+        timezone: 'UTC',
+        suppressScripts: true,
+      });
+      await getTestDb().insert(configPolicyAssignments).values({
+        configPolicyId: policy!.id, level: 'organization', targetId: org.id, priority: 0,
+      });
+    },
     /** Everything an operator can see of the run, for comparing attempts. */
     state: async () => {
       const id = await readRunId();
