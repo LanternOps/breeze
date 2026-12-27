@@ -185,7 +185,7 @@ line across.
 <BetaNote feature="ha_scale_out" detail="Running more than one worker replica is Beta." />
 
 <Aside type="note" title="More than one API container">
-  This page is about one `api` container and a worker. Do not start more `api` containers with `--scale`: a remote desktop, terminal or tunnel session works only when the device and the technician reach the same API container, and the shipped `docker-compose.yml` and proxy do not arrange that. To run two to four API containers on one host (Beta, not in a release yet), use the second Compose file described in [Scaling](/deploy/scaling/#several-api-containers).
+  This page is about one `api` container and a worker. Do not start more `api` containers with `--scale`: a remote desktop, terminal or tunnel session works only when the device and the technician reach the same API container, and the shipped `docker-compose.yml` and proxy do not arrange that. To run two to four API containers on one host (Beta, from v0.134.0), use the second Compose file described in [Scaling](/deploy/scaling/#several-api-containers).
 </Aside>
 
 From v0.128.0 the shipped Compose files no longer give the worker the fixed

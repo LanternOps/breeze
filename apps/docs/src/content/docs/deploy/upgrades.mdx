@@ -49,15 +49,15 @@ If you run [several API containers](/deploy/scaling/#several-api-containers), do
    bash guided-setup.sh --upgrade 0.118.2   # omit the version to use the latest release
    ```
 
-   <Aside type="caution" title="With several API containers, add --no-up">
-     If you run [several API containers](/deploy/scaling/#several-api-containers), always add `--no-up` to this command, also where the version-specific notes below show it without, and go on with [Upgrading several API containers](#upgrading-several-api-containers): without it, the script restarts Breeze from `docker-compose.yml` alone.
+   <Aside type="note" title="With several API containers">
+     This command, here and in the version-specific notes below, replaces all [API containers](/deploy/scaling/#several-api-containers) at the same time, with the files that `COMPOSE_FILE` in `.env` names. To replace them one after the other, see [Upgrading several API containers](#upgrading-several-api-containers). Always fetch the current script first: older copies use `docker-compose.yml` alone, which breaks an install with several API containers.
    </Aside>
 
    The script:
    - downloads the target release's signed image inventory and verifies it against `RELEASE_ARTIFACT_MANIFEST_PUBLIC_KEYS`, the same fail-closed check as a fresh install;
    - backs up `.env`, then rewrites `BREEZE_VERSION` and the four `BREEZE_*_IMAGE_REF` digests together. If verification fails, `.env` is left unchanged and nothing is pulled;
-   - prints links to the target release's `docker-compose.yml` and `.env.example`. It never edits your Compose file, so complete step 2 for the target release;
-   - pulls the verified images, runs `docker compose up -d`, and waits for the API to report healthy.
+   - prints links to the target release's `docker-compose.yml` and `.env.example`. It never edits your `docker-compose.yml`, so complete step 2 for the target release. With several API containers it does replace the two files of that shape, and keeps a backup;
+   - pulls the verified images, runs `docker compose up -d` with the files that `COMPOSE_FILE` in `.env` names (`docker-compose.yml` alone if it is not set), and waits for the API to report healthy.
 
    Add `-y` to run it without prompts, for example from a script. Add `--no-up` to update `.env` only and restart later. The script refuses a target older than your current `BREEZE_VERSION`. Migrations are forward-only, so restore the matching database backup before you pass `--allow-downgrade`. Targets older than 0.112.0 are always refused, because release signatures do not cover those images; `--allow-unverified-release` does not apply to `--upgrade`. It also re-pins the digests when `BREEZE_VERSION` already names the target, which repairs an install where only `BREEZE_VERSION` was edited.
 
@@ -107,137 +107,97 @@ If you run [several API containers](/deploy/scaling/#several-api-containers), do
 
 ## Upgrading several API containers
 
-This section is only for installs with [several API containers](/deploy/scaling/#several-api-containers) (Beta, not in a release yet). It takes the place of steps 4 and 5 above. Steps 1 to 3 stay the same: back up, compare the Compose files, and see how your images are pinned. Compare `deploy/docker-compose.multi-api.yml`, `docker/render-caddy-api-slots.sh` and `docker/Caddyfile.prod` with the target release too.
+This section is for installs with [several API containers](/deploy/scaling/#several-api-containers) (Beta, from v0.134.0). Do steps 1 to 3 above first. In step 2, also compare `docker/Caddyfile.prod` and, if you use the monitoring stack, `monitoring/prometheus.yml`.
 
-Run every command in the directory that holds `docker-compose.yml`. The commands need the `COMPOSE_FILE` line in `.env`.
+Run every command in the directory that holds `docker-compose.yml` and `.env`. Fetch the current scripts each time:
 
-### Choose the way
+```bash
+curl -fsSLO https://raw.githubusercontent.com/lanternops/breeze/main/scripts/guided-setup.sh
+curl -fsSLO https://raw.githubusercontent.com/lanternops/breeze/main/scripts/prod/multi-api-roll.sh
+```
 
 | | All at once | One container at a time |
 |---|---|---|
-| **When** | The [version-specific notes](#version-specific-notes) tell you to stop every old API and worker in the same step, or not to run the new version beside an older one. Also when `.env` sets `BINARY_SOURCE=local`: the new agent files must be in place before the API containers start. | None of that applies. |
+| **When** | The [version-specific notes](#version-specific-notes) tell you to stop every old API and worker in the same step, or not to run the new version beside an older one. Also if you skip a release, and if `.env` sets `BINARY_SOURCE=local`. | None of that applies. |
 | **Users and agents** | Lose the connection until the first new container is ready, as with one API container. | Keep working. [What people notice](/deploy/scaling/#replacing-one-container) |
 | **Time** | As long as an upgrade with one API container. | Longer. In our lab, 18 minutes with two containers and 1,000 agents, and 33 minutes with three and 2,000. That includes spreading the agents at the end. |
 
 One container at a time means that the old and the new version run side by side for that time, and that the new one changes the database while the old one still works with it. That is why the notes decide.
 
-### Prepare the new version
-
-- **Digest-pinned images:** update `.env` without a restart.
-
-  ```bash
-  bash guided-setup.sh --upgrade <version> --no-up
-  ```
-
-  At the end the script prints commands. Do not run its `pull` and `up -d`: they use `docker-compose.yml` alone and would go back to one API container. It also prints one or more commands with `binaries-init`; run those after the `pull` below.
-- **Tag-form images:** set `BREEZE_VERSION` in `.env`.
-
-Then fetch the images. Nothing restarts yet:
-
-```bash
-docker compose config --quiet && docker compose pull
-```
+**Tag-form images:** `guided-setup.sh --upgrade` would change them to digests. To keep tags, copy `deploy/docker-compose.multi-api.yml` and `docker/render-caddy-api-slots.sh` from the target release yourself, and set `BREEZE_VERSION` in `.env`. Then run `docker compose pull && docker compose up -d` for all at once, or go to step 2 below for one at a time.
 
 ### All at once
 
 ```bash
-docker compose up -d
+bash guided-setup.sh --upgrade <version>
 ```
 
-Compose stops all old API containers and the worker first. Then `api` starts and runs the database migrations, and the others follow when it is healthy. Go on with [Finish](#finish).
+All old API containers and the worker stop first. Then `api` starts and runs the database migrations, and the others follow. The script waits until every API container and the worker is healthy.
 
 ### One container at a time
 
 This needs `BREEZE_API_DRAIN_TOKEN` in `.env`. The containers that stay must be able to [carry the whole fleet](/deploy/scaling/#the-others-must-carry-the-whole-fleet).
 
-Take the containers in this order: first those without AI sessions, last the one that serves them. That is `api`, unless `BREEZE_AI_SLOT` names another. So with three: `api-3`, `api-2`, `api`.
-
 <Steps>
 
-1. **Check that every API container is serving.** Ask each one that you run. Each must answer `{"status":"ok"}`.
+1. **Prepare the new version.** This restarts nothing:
 
    ```bash
-   docker compose exec -T api wget -qO- http://127.0.0.1:3001/health/serving
-   docker compose exec -T api-2 wget -qO- http://127.0.0.1:3001/health/serving
+   bash guided-setup.sh --upgrade <version> --no-up
    ```
 
-2. **Empty one container, then replace it.** The `&&` matters: the container is replaced only if it was emptied.
+   Do not run the commands that it prints at the end. They replace all containers at the same time.
+
+2. **Replace the containers:**
 
    ```bash
-   docker compose exec -T api-2 node dist/scripts/api-drain.cjs drain --wait \
-     && docker compose up -d --no-deps --force-recreate api-2
+   bash multi-api-roll.sh roll
    ```
 
-   The first part takes about 5 minutes. With [`BREEZE_ADMISSION_MODE=enforce`](/deploy/environment/#agent-admission-control) it takes longer while the other containers are overloaded, and stops if that lasts. In the default mode, `observe`, it does not wait or stop for an overload, so watch `breeze_admission_level` of the other containers yourself. If it does not succeed, see [If the drain stops or is refused](#if-the-drain-stops-or-is-refused).
+   The script pulls the images. Then it takes one API container after the other: it empties it, replaces it, and waits until the new one is serving. The one that serves the AI sessions comes last. The first new container also runs the database migrations. At the end the script restarts the worker, the dashboard and the customer portal, and says `Done`.
 
-3. **Wait until the new container is serving.** Repeat this until it answers `{"status":"ok"}`. The first container that you replace also runs the database migrations, so it can take longer.
+   In the default [admission mode](/deploy/environment/#agent-admission-control), `observe`, it does not notice when the other containers are overloaded, so watch `breeze_admission_level` yourself. With `enforce` it waits, and stops if that lasts.
+
+3. **Spread the agents again, if you like.** Agents stay where they are, so the container that was replaced last has almost none. Requests are still spread evenly. `roll` prints this command with the right number:
 
    ```bash
-   docker compose exec -T api-2 wget -qO- http://127.0.0.1:3001/health/serving
+   bash multi-api-roll.sh rebalance --fleet <number of agents>
    ```
 
-4. **Do steps 1 to 3 for the next container.** Leave out the containers that you have already replaced.
-
-5. **Update the rest:** the worker, the dashboard and the customer portal. The API containers are up to date by now, so they keep running.
-
-   ```bash
-   docker compose up -d
-   ```
-
-</Steps>
-
-**Never leave a container empty.** An emptied container is out of normal traffic until it is replaced or put back. If your connection to the server breaks during a drain, or you stop halfway, look at each container:
-
-```bash
-docker compose exec -T api-2 node dist/scripts/api-drain.cjs status
-```
-
-`"state":"idle"` is normal. For any other state, either replace the container (the second command of step 2) or put it back:
-
-```bash
-docker compose exec -T api-2 node dist/scripts/api-drain.cjs cancel
-```
-
-#### If the drain stops or is refused
-
-| The command says | What happened | What to do |
-|---|---|---|
-| `survivors_overloaded` or `survivor_load_unknown` | Nothing changed. The other containers are busy. This is normal just after you replaced one. | Wait 30 seconds and try again, up to 5 times. |
-| `last_serving_process` or `serving_state_unknown` | Nothing changed. No other API container is known to be serving. | Do step 1, wait 15 seconds, and try again. |
-| `the drain stopped: its closes were held …` | The other containers could not take the agents. The container serves again, and nothing was replaced. | Choose a quieter time, add an API container, or replace it without a drain. |
-| `gave up waiting` | The container still has connections, and it stays out of the proxy. | Look at `docker compose logs`. Then try again, or put it back with `cancel`. |
-| `BREEZE_API_DRAIN_TOKEN is not set in this container` | Nothing changed. | Set it in `.env`. The containers get it when they are recreated, so do this upgrade all at once or without a drain. |
-
-**Without a drain:** use only the second command of step 2, one container at a time, and wait for step 3 in between. All devices of that container are then disconnected together and come back over a few minutes.
-
-### Finish
-
-1. **Check the versions.** Every Breeze container must have the new image:
-
-   ```bash
-   docker compose ps --all --format '{{.Service}} {{.Image}} {{.Status}}'
-   ```
-
-2. **Recreate the proxy if its files changed.** Compose does not notice a new `docker/Caddyfile.prod` or `docker/render-caddy-api-slots.sh`. This closes every connection once:
+4. **Recreate the proxy if its files changed**, that is `docker/Caddyfile.prod` or `docker/render-caddy-api-slots.sh`. This closes every connection once:
 
    ```bash
    docker compose up -d --no-deps --force-recreate caddy
    ```
 
-3. **Spread the agents again, if you like.** Agents stay where they are, so the container that you replaced last has almost none. Requests are still spread evenly. To even out the connections, wait until all agents are back and read `"sockets"` for each container:
+</Steps>
 
-   ```bash
-   docker compose exec -T api node dist/scripts/api-drain.cjs status
-   docker compose exec -T api-2 node dist/scripts/api-drain.cjs status
-   ```
+If you must update another container too, name it, for example `docker compose up -d --no-deps redis`. Do not run `docker compose up -d` without a name for this: Compose 2.24 then restarts all API containers together. Newer versions, such as 2.29, do not.
 
-   Take the lowest number. For each container above it, one after the other, let it hand over the difference. If `api` has 0 and `api-2` has 1000:
+**If the script stops**, it says why, and it puts a container that it was emptying back to work. Run the same command again: it skips the containers that are done.
 
-   ```bash
-   docker compose exec -T api-2 node dist/scripts/api-drain.cjs shed 1000 --wait
-   ```
+| The script says | What to do |
+|---|---|
+| `the other processes still shed load` or `the drain of … did not finish` | The other containers could not take the agents, and this container was not replaced. Choose a quieter time, add an API container, or replace it without a drain. |
+| `… is not serving. If an earlier run left it drained:` | Run the command that it prints. |
+| `… did not serve within 10 minutes` | Look at `docker compose logs` of that container. If the migrations are still running, wait until they are done, and run the script again. |
 
-   The proxy gives a share of them back to the same container, so they end up even.
+**Without a drain:** `bash multi-api-roll.sh roll --no-drain`. All devices of a container are then disconnected together and come back over a few minutes. This needs no token.
+
+#### By hand
+
+If you cannot use the script, do this for each container, and take the one with the AI sessions last. That is `api`, unless `BREEZE_AI_SLOT` names another.
+
+```bash
+docker compose exec -T api-2 node dist/scripts/api-drain.cjs drain --wait \
+  && docker compose up -d --no-deps --force-recreate api-2
+docker compose exec -T api-2 wget -qO- http://127.0.0.1:3001/health/serving
+```
+
+- Go on only when the last command answers `{"status":"ok"}`. Repeat it until it does.
+- If the first command says `survivors_overloaded`, nothing has changed. This is normal just after you replaced a container. Wait 30 seconds and try again, up to 5 times.
+- Never leave a container empty. If you stop halfway, `node dist/scripts/api-drain.cjs status` in that container must say `"state":"idle"`. If not, `cancel` instead of `status` puts it back.
+- When all are done, update the rest: `docker compose up -d --no-deps binaries-init worker web portal`.
 
 ## Redis 7 to 8
 
@@ -286,12 +246,13 @@ Breeze is tested on PostgreSQL 16, 17 and 18 (see [Supported PostgreSQL versions
 - If you installed the boot service (`breeze-rmm.service` by default), do not reboot the host during the procedure. The service starts every container on boot.
 - This procedure is for the bundled `postgres` service on Docker volumes. For the [local `./data` storage mode](#local-data-storage-mode) or a managed database, see below.
 
-Run every command from the directory that holds `docker-compose.yml` and `.env`. `dc` stands for the Compose command your installation uses. `guided-setup.sh` and its boot service use exactly this form:
+Run every command from the directory that holds `docker-compose.yml` and `.env`. `dc` stands for the Compose command your installation uses. If `.env` does not set `COMPOSE_FILE`, `guided-setup.sh` and its boot service use exactly this form:
 
 ```bash
 dc() { docker compose -f docker-compose.yml --env-file .env "$@"; }
 # Add every other -f file you normally deploy with, in the same order.
-# With several API containers that includes: -f deploy/docker-compose.multi-api.yml
+# If .env sets COMPOSE_FILE, use this instead, so that it names the same files:
+#   dc() { docker compose "$@"; }
 env | grep -E '^POSTGRES_(IMAGE_REF|DATA_VOLUME)=' && echo 'STOP: unset these first'
 ```
 
@@ -565,7 +526,14 @@ docker compose config --quiet
 
 Use the same `-f` options and profiles you normally deploy for validation, pull, and restart so your overrides are included. Validation checks the Compose configuration; it does not prove that a trusted proxy address matches the running proxy.
 
-### Unreleased: several API containers on one host (Beta)
+### Unreleased: `guided-setup.sh` and the boot service read `COMPOSE_FILE`
+
+| Change | Required action |
+|---|---|
+| `guided-setup.sh` and the boot service start Breeze with the files that `COMPOSE_FILE` in `.env` names. Before, they used `docker-compose.yml` alone, and the boot service removed the containers of every other file at shutdown. | Nothing if you use `docker-compose.yml` alone. If you use more files, for example `docker-compose.monitoring.yml`, name all of them in [`COMPOSE_FILE`](/deploy/environment/#docker-deployment). Then update the boot service once, if you installed it: fetch the current script and run `bash guided-setup.sh --install-systemd`. |
+| New optional file `deploy/docker-compose.multi-api.monitoring.yml`, and a change in `monitoring/prometheus.yml` that goes with it. | Only for the monitoring stack with several API containers; see [Scaling](/deploy/scaling/#monitoring-several-api-containers). |
+
+### v0.134.0: several API containers on one host (Beta)
 
 | Change | Required action |
 |---|---|
@@ -951,6 +919,9 @@ No new required variable: an `.env` from v0.133.0 works unchanged. The sections 
 | File backups [leave out application caches](/backup/policies/#skip-application-caches), also in existing policies. | Turn the setting off where you need these folders. |
 | Storage cleanup no longer deletes a finished backup that the database does not know, for example after a restore from an older dump or a change of the storage address. Before, it went after 9 days. | Look for `finished backup(s) have no record` in the log, and see [Backups that Breeze does not know](/backup/storage/#backups-that-breeze-does-not-know). An older version deletes them again: before you go back to one, set `BACKUP_SNAPSHOT_CLEANUP_CRON=off` (v0.130.0 and later). |
 | A SQL Server or Hyper-V backup of a device without a WebSocket connection could read completed without a restore point. | If it is missing from the restore points, run it again. |
+| The setup pages showed a few secrets as commands in `.env` form. Compose does not run commands in `.env`, so a pasted line made the command text itself the value. | Run `grep -nE '^[A-Z_]+=.*[$][(]' .env`. If `TURN_SECRET` is listed, [generate a new one](/deploy/turn-server/#using-the-bundled-turn-server), use the same value on an external TURN server, and run `docker compose up -d`. If you first signed in with such a text as the password, change that password now. Also replace a listed Grafana password, in Grafana too. |
+| With the new agent on Windows, [hardware monitoring](/features/hardware-monitoring/) uses a vendor tool only from a folder that administrators alone can change. | Tools under Program Files need no change. Move a tool from a folder directly on a drive, such as `C:\storcli` or `C:\PERCCLI`, to a folder under Program Files, and add that folder to `hardware.tool_dirs`. Until then its source shows as failed, with the reason. |
+| Choosing the identity a script runs as needs the permission to edit scripts (`scripts:write`), in the run dialogs, the API, the assistant, Fleet Hygiene, monitors, Jobs, policies and flows. The built-in technician roles do not have it. | If technicians start scripts with another **Run as**, or your API clients send `runAs`, save the script with that identity (twice if you need both), or give the role `scripts:write`. API clients without it leave `runAs` out when they create or change monitors, Jobs, policies and flows. See [who can choose the run-as context](/features/scripts/#who-can-choose-the-run-as-context). |
 | With the new agent, a backup selection of a bare drive letter such as `C:` covers the whole drive. | Expect a larger next backup, and check older restore points of such devices. |
 | Remote Tools shows and saves large 64-bit registry numbers digit for digit, and lists with their empty entries. | If somebody edited such a value before, compare it with a known good device. |
 | The rules of [custom fields](/features/custom-fields/) are checked on every write. | Check imports, scripts and integrations that write them. |

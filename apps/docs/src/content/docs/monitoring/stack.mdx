@@ -14,7 +14,19 @@ Breeze includes an optional observability stack as a separate Docker Compose ove
 docker compose -f docker-compose.yml -f docker-compose.monitoring.yml up -d
 ```
 
-If you run [several API containers](/deploy/scaling/#several-api-containers), do not use this command. Add `docker-compose.monitoring.yml` to `COMPOSE_FILE` in `.env` and run `docker compose up -d`.
+### Keep the stack across upgrades and reboots
+
+The command above is good for a first look. To keep the stack, set this in `.env` and run `docker compose up -d`:
+
+```bash
+COMPOSE_FILE=docker-compose.yml:docker-compose.monitoring.yml
+BREEZE_CADDY_IP=172.31.0.250
+TRUSTED_PROXY_CIDRS=172.31.0.250/32
+```
+
+- **`COMPOSE_FILE`** names the files that every `docker compose` command, `guided-setup.sh` and the boot service use. Without it, the boot service removes the monitoring containers when the server shuts down, and does not start them again. If you use `docker-compose.override.yml`, add it to the list: Compose stops reading it by itself. With several API containers there are [two more files](/deploy/scaling/#monitoring-several-api-containers).
+- **`BREEZE_CADDY_IP`** moves the bundled Caddy to an address that no other container gets. The monitoring stack brings the number of containers above the limit described in [Environment Variables](/deploy/environment/#docker-deployment). `TRUSTED_PROXY_CIDRS` must always name the same address. If you changed `BREEZE_DOCKER_SUBNET`, choose an address in your own network.
+- **The boot service** must come from a current copy of `guided-setup.sh`. If you installed it earlier, [fetch the script](/deploy/upgrades/#docker-compose-upgrade) and run `bash guided-setup.sh --install-systemd` once.
 
 ## Components
 
