@@ -111,6 +111,22 @@ describe('NotificationCenter — "Notification preferences" (#15408)', () => {
     expect(screen.queryByRole('link', { name: 'Notification preferences' })).toBeNull();
   });
 
+  // Setting location.hash to what it already is fires no hashchange, so the
+  // second visit to the section needs a scroll of its own.
+  it.each([
+    ['for the first time', ''],
+    ['again, with the section already in the address', '#notifications'],
+  ])('scrolls the open profile page to the section %s', async (_when, hash) => {
+    window.history.replaceState(null, '', `/settings/profile${hash}`);
+    render(<ProfilePage />);
+    await screen.findByTestId('email-notification-settings');
+    const link = await openPanel();
+    scrollMock.mockReset();
+    await userEvent.click(link);
+    await waitFor(() => expect(scrollMock).toHaveBeenCalledTimes(1));
+    expect(scrollMock).toHaveBeenCalledWith(document.getElementById('notifications'), { block: 'start' });
+  });
+
   it('on any other page leaves the click to the router and closes the panel', async () => {
     const link = await openPanel();
     const click = createEvent.click(link, { button: 0 });

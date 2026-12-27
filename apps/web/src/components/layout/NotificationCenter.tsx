@@ -23,6 +23,7 @@ import { replyArrivalCounts, replyHref, replyToastsFor, type ReplyFields } from 
 import { NOTIFICATIONS_CHANGED_EVENT, announceTicketRepliesArrived } from '@/lib/notificationsChanged';
 import { navigateTo } from '@/lib/navigation';
 import { claimSamePageHashClick } from '@/lib/samePageHashClick';
+import { scrollWithinNearest } from '@/lib/scrollWithin';
 import { hashForConcern } from '@/components/wisp/wispThreadHash';
 import { playNotificationChime } from '@/lib/notificationChime';
 import { fetchWithAuth } from '../../stores/auth';
@@ -797,7 +798,13 @@ export default function NotificationCenter() {
             <a
               href="/settings/profile#notifications"
               onClick={(event) => {
-                claimSamePageHashClick(event);
+                // Read before the claim: the hash that is already there fires no
+                // hashchange, so the profile page would not scroll back to it.
+                const alreadyThere = window.location.hash === event.currentTarget.hash;
+                const section = document.getElementById(event.currentTarget.hash.slice(1));
+                if (claimSamePageHashClick(event) && alreadyThere && section) {
+                  scrollWithinNearest(section, { block: 'start' });
+                }
                 // As in handleNavigate: the panel would stay open over the page.
                 // A modified click opens a tab and leaves this page as it is.
                 if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) setIsOpen(false);
