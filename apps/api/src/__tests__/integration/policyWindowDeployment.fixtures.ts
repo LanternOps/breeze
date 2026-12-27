@@ -205,22 +205,30 @@ export async function createPolicyWindowDeployment(input: {
 /**
  * Proves the order "row before command" for one path, without a guessed sleep:
  * this connection holds the row, `path` runs on another one and must come to
- * wait for the row, and while it waits the command must still be free.
+ * wait for the row, and while it waits every command must still be free.
+ * `commandIds` names all commands that the path touches, also those of other
+ * rows: a loop over rows can hold the command of the one before.
  *
- * Throws when the path ends without waiting for the row, or when it holds the
- * command while it waits. The path is always finished when this returns.
+ * Throws when the path ends without waiting for the row, when it waits for
+ * another lock, or when it holds one of the commands while it waits. The path
+ * is always finished when this returns.
+ *
+ * It looks once, at the first wait for a lock. It does not show:
+ * - a path that locks the row first and then the device or the deployment;
+ * - a later transaction of the same path that takes the command first.
  */
 export async function expectRowLockedBeforeCommand(
-  row: { resultId: string; commandId: string },
+  { resultId, commandIds }: { resultId: string; commandIds: string[] },
   path: () => Promise<unknown>,
 ): Promise<void> {
+  if (commandIds.length === 0) throw new Error('no command to check');
   const stop = new AbortController();
   let running: Promise<unknown> | undefined;
   let waiting: Promise<'waiting'> | undefined;
   try {
     await getTestDb().transaction(async (tx) => {
-      const held = await tx.execute(sql`SELECT id FROM deployment_results WHERE id = ${row.resultId}::uuid FOR UPDATE`);
-      if (held.length !== 1) throw new Error(`no deployment result ${row.resultId}`);
+      const held = await tx.execute(sql`SELECT id FROM deployment_results WHERE id = ${resultId}::uuid FOR UPDATE`);
+      if (held.length !== 1) throw new Error(`no deployment result ${resultId}`);
 
       running = path();
       waiting = waitForLockWaiter('the path', stop.signal).then(() => 'waiting' as const);
@@ -234,14 +242,16 @@ export async function expectRowLockedBeforeCommand(
       `);
       if (blocked.length === 0) throw new Error('the path waits for another lock than the result row');
 
-      let command;
-      try {
-        command = await tx.execute(sql`SELECT id FROM device_commands WHERE id = ${row.commandId}::uuid FOR UPDATE NOWAIT`);
-      } catch (err) {
-        if (pgErrorCode(err) !== '55P03') throw err;
-        throw new Error('the path holds the command while it waits for the result row', { cause: err });
+      for (const commandId of commandIds) {
+        let command;
+        try {
+          command = await tx.execute(sql`SELECT id FROM device_commands WHERE id = ${commandId}::uuid FOR UPDATE NOWAIT`);
+        } catch (err) {
+          if (pgErrorCode(err) !== '55P03') throw err;
+          throw new Error(`the path holds command ${commandId} while it waits for the result row`, { cause: err });
+        }
+        if (command.length !== 1) throw new Error(`no command ${commandId}`);
       }
-      if (command.length !== 1) throw new Error(`no command ${row.commandId}`);
     });
   } catch (err) {
     // The row is free again: let the path finish, then report what went wrong.

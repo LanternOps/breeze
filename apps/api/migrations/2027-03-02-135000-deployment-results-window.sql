@@ -6,8 +6,14 @@
 -- keeps NULL. With a time zone, because the times are compared with
 -- clock_timestamp().
 --
+-- lock_timeout bounds the wait for the ACCESS EXCLUSIVE lock: behind a long
+-- transaction on deployment_results every later read would wait for this ALTER.
+-- On timeout the file rolls back and runs again on the next start.
+--
 -- No tenancy change: deployment_results keeps its policies, which follow the
 -- device. Idempotent; no inner BEGIN/COMMIT (autoMigrate wraps each file).
+
+SET LOCAL lock_timeout = '5s';
 
 ALTER TABLE deployment_results
   -- When to look at the row next. A row waits when it is 'pending' and this is set.

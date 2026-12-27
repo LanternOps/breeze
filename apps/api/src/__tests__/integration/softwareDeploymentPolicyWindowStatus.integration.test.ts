@@ -248,14 +248,14 @@ describe('expectRowLockedBeforeCommand', () => {
   const touchCommand = (id: string) => sql`UPDATE device_commands SET progress_stage = 'touched' WHERE id = ${id}::uuid`;
   const installed = async () => {
     const { rows: [row] } = await createPolicyWindowDeployment({ org: first, rows: ['handed_over'] });
-    return { resultId: row!.resultId, commandId: row!.commandId! };
+    return { resultId: row!.resultId, commandIds: [row!.commandId!] };
   };
 
   runDb('accepts a path that takes the row first, and lets it finish', async () => {
     const row = await installed();
     await expectRowLockedBeforeCommand(row, () => getTestDb().transaction(async (tx) => {
       await tx.execute(touchRow(row.resultId));
-      await tx.execute(touchCommand(row.commandId));
+      await tx.execute(touchCommand(row.commandIds[0]!));
     }));
     const [after] = await getTestDb().select({ output: deploymentResults.output }).from(deploymentResults)
       .where(eq(deploymentResults.id, row.resultId));
@@ -265,14 +265,42 @@ describe('expectRowLockedBeforeCommand', () => {
   runDb('refuses a path that takes the command first', async () => {
     const row = await installed();
     await expect(expectRowLockedBeforeCommand(row, () => getTestDb().transaction(async (tx) => {
-      await tx.execute(touchCommand(row.commandId));
+      await tx.execute(touchCommand(row.commandIds[0]!));
       await tx.execute(touchRow(row.resultId));
-    }))).rejects.toThrow('the path holds the command while it waits for the result row');
+    }))).rejects.toThrow(`the path holds command ${row.commandIds[0]} while it waits for the result row`);
   });
 
   runDb('refuses a path that never asks for the row', async () => {
     const row = await installed();
-    await expect(expectRowLockedBeforeCommand(row, () => getTestDb().execute(touchCommand(row.commandId))))
+    await expect(expectRowLockedBeforeCommand(row, () => getTestDb().execute(touchCommand(row.commandIds[0]!))))
       .rejects.toThrow('the path ended without waiting for the result row');
+  });
+
+  runDb('refuses a loop that holds the command of one row while it waits for the next row', async () => {
+    const { rows } = await createPolicyWindowDeployment({ org: first, rows: ['handed_over', 'handed_over'] });
+    const loop = () => getTestDb().transaction(async (tx) => {
+      for (const row of rows) {
+        await tx.execute(touchRow(row.resultId));
+        await tx.execute(touchCommand(row.commandId!));
+      }
+    });
+    await expect(expectRowLockedBeforeCommand({
+      resultId: rows[1]!.resultId, commandIds: rows.map((row) => row.commandId!),
+    }, loop))
+      .rejects.toThrow(`the path holds command ${rows[0]!.commandId} while it waits for the result row`);
+  });
+
+  runDb('refuses a path that waits for another lock than the row', async () => {
+    const { rows: [row] } = await createPolicyWindowDeployment({ org: first, rows: ['handed_over'] });
+    const touchDevice = sql`UPDATE devices SET display_name = 'touched' WHERE id = ${row!.deviceId}::uuid`;
+    await getTestDb().transaction(async (holder) => {
+      await holder.execute(touchDevice);
+      // The holder keeps the device until the helper is done, so the path ends by its own lock timeout.
+      await expect(expectRowLockedBeforeCommand({ resultId: row!.resultId, commandIds: [row!.commandId!] }, () =>
+        getTestDb().transaction(async (tx) => {
+          await tx.execute(sql`SET LOCAL lock_timeout = '3s'`);
+          await tx.execute(touchDevice);
+        }))).rejects.toThrow('the path waits for another lock than the result row');
+    });
   });
 });

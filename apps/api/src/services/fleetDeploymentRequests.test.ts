@@ -183,7 +183,7 @@ describe('createFleetDeploymentRequest', () => {
     });
   });
 
-  it('gives every deployment of a request the schedule type of the request', async () => {
+  it('one call gives the deployment of each organization the schedule type of that call', async () => {
     resolvesTo({ [OA]: ['d1'], [OB]: ['d2'] }, { [OA]: 'Org A', [OB]: 'Org B' });
     noEarlierRows(2);
     h.createMock.mockResolvedValueOnce(created('dep-a')).mockResolvedValueOnce(created('dep-b'));
