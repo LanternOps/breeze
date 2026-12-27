@@ -67,17 +67,6 @@ export function withoutAssignee(filter: FilterConditionGroup): FilterConditionGr
 const conditionOn = (filter: FilterConditionGroup | null, field: string): FilterCondition[] =>
   filter === null || isAnyOf(filter) ? [] : filter.conditions.filter((c): c is FilterCondition => !isGroup(c) && c.field === field);
 
-/** The one ticket type every row of the filter has, or null: the sidebar lights that type's entry. */
-export function ticketTypeOf(filter: FilterConditionGroup | null): TicketType | null {
-  const [only, ...more] = conditionOn(filter, 'type');
-  if (!only || more.length > 0 || !isSendable(only)) return null;
-  const values = [only.value].flat() as TicketType[];
-  return values.length === 1 ? values[0]! : null;
-}
-
-/** The ticket type a queue link is about, in its short form (`#type=<type>`) or in its filter. */
-export const ticketTypeFromHash = (hash: string): TicketType | null => ticketTypeOf(parseQueueHash(hash).filter);
-
 export interface TicketView {
   tab: LiveTab | 'archived';
   /** One that `ticketFilterSupports` takes. */

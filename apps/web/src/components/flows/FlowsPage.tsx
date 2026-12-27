@@ -228,6 +228,7 @@ export default function FlowsPage() {
         <ObjectList<FlowSummaryDto, FlowQuery>
           listId="flows"
           label={t('bulk.tableLabel')}
+          object={t('common:stateParts.objects.flows')}
           columns={columns}
           defaultColumns={['name', 'owner', 'status', 'tier', 'trigger', 'updated']}
           source={source}
