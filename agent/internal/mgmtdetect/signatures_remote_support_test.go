@@ -193,10 +193,10 @@ func TestLinuxRemoteToolSignatures(t *testing.T) {
 			continue
 		}
 		for _, c := range sig.Checks {
-			switch {
-			case c.OS == "":
+			switch c.OS {
+			case "":
 				t.Errorf("%s: probe %q has no OS, so it would run on Linux too", sig.Name, c.Value)
-			case c.OS == "linux":
+			case "linux":
 				got[sig.Name] = append(got[sig.Name], c)
 			}
 		}
