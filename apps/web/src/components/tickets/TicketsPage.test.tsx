@@ -313,6 +313,9 @@ describe('TicketsPage', () => {
 
     act(() => announceTicketRepliesArrived({ 'tk-healthy': 1 }));
     expect(screen.getByTestId('ticket-row-unread-tk-healthy')).toHaveTextContent('2');
+    // The reconcile brings the server's count, and the row stays.
+    await waitFor(() => expect(screen.getByTestId('ticket-row-unread-tk-healthy')).toHaveTextContent('1'));
+    expect(screen.getByTestId('ticket-status-chip-tk-healthy')).toHaveTextContent('Resolved');
     act(() => useTicketSessionStore.setState({ repliesRead: { ticketId: healthy.id, at: Date.now() } }));
     expect(screen.getByTestId('ticket-status-chip-tk-healthy')).toHaveTextContent('Resolved');
     expect(screen.queryByTestId('ticket-row-unread-tk-healthy')).toBeNull();

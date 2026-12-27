@@ -2,20 +2,33 @@ import './setup';
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { Hono } from 'hono';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { db, withSystemDbAccessContext } from '../../db';
-import { organizationUsers, ticketComments, tickets, userNotifications } from '../../db/schema';
+import {
+  organizationUsers, portalUsers, ticketComments, ticketOutbox, tickets, userNotifications,
+} from '../../db/schema';
+import { requesterReplyNotificationFromOutboxRow } from '../../jobs/ticketOutboxPublisher';
+import { collectRequesterReplyNotifications } from '../../jobs/ticketRequesterReplyNotify';
+import { portalRoutes } from '../../routes/portal';
 import { ticketsRoutes } from '../../routes/tickets';
 import { uniqueInternalNumber } from '../../services/inboundEmail/fixtureNumbering';
 import { requesterReplyDedupePrefix } from '../../services/requesterReplyNotifications';
 import { createAccessToken } from '../../services/jwt';
+import { hashPassword } from '../../services/password';
 import {
   assignUserToOrganization, assignUserToPartner, createDevice, createOrganization, createRole, createSite, createUser,
   grantRolePermissions, setupTestEnvironment,
 } from './db-utils';
 
+// The portal reply's BullMQ enqueue is not part of what is tested here.
+vi.mock('../../services/ticketEvents', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../services/ticketEvents')>()),
+  emitTicketEvent: vi.fn(async () => {}),
+}));
+
 const app = new Hono();
 app.route('/tickets', ticketsRoutes);
+app.route('/portal', portalRoutes);
 
 async function seed() {
   const { partner, organization, user, role, token } = await setupTestEnvironment({
@@ -221,5 +234,49 @@ describe('unread replies on resolved and closed tickets', () => {
     // The same three all show to a caller who may see them.
     expect(await listAs(w.partnerToken, query))
       .toMatchObject({ ids: [w.visible, w.otherSite, w.otherOrgTicket].sort(), total: 3 });
+  }, 120_000);
+
+  it('a portal reply leaves the ticket resolved and puts it into the assigned technician\'s list', async () => {
+    const password = 'PortalPass123!';
+    const w = await withSystemDbAccessContext(async () => {
+      const { env, ticket } = await matrixWorld();
+      const orgId = env.organization.id;
+      const email = `portal-reply-${randomUUID()}@example.test`;
+      const [customer] = await db.insert(portalUsers).values({
+        browserAccess: 'granted', orgId, email, name: 'Customer', passwordHash: await hashPassword(password), status: 'active',
+      }).returning({ id: portalUsers.id });
+      const ticketId = await ticket('resolved', { resolvedAt: new Date(), assignedTo: env.user.id, submittedBy: customer!.id });
+      return { token: env.token, orgId, email, ticketId };
+    });
+    const query = 'statusGroup=open&assignee=me&unreadReplies=true';
+    const status = () => withSystemDbAccessContext(() =>
+      db.select({ status: tickets.status }).from(tickets).where(eq(tickets.id, w.ticketId)));
+    expect(await listAs(w.token, query)).toMatchObject({ rows: [], total: 0 });
+
+    const post = (path: string, body: unknown, token?: string) => app.request(path, {
+      method: 'POST', body: JSON.stringify(body),
+      headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    });
+    const login = await post('/portal/auth/login', { email: w.email, password, orgId: w.orgId });
+    expect(login.status).toBe(200);
+    const { accessToken } = await login.json() as { accessToken: string };
+    expect((await post(`/portal/tickets/${w.ticketId}/comments`, { content: 'Thanks, all good' }, accessToken)).status).toBe(201);
+    expect(await status()).toEqual([{ status: 'resolved' }]);
+
+    // The publisher queues this row for the notify worker, which runs the collector.
+    await withSystemDbAccessContext(async () => {
+      const rows = await db.select({
+        id: ticketOutbox.id, org_id: ticketOutbox.orgId, ticket_id: ticketOutbox.ticketId,
+        event_type: ticketOutbox.eventType, payload: ticketOutbox.payload,
+      }).from(ticketOutbox).where(eq(ticketOutbox.ticketId, w.ticketId));
+      const events = rows.map((row) => requesterReplyNotificationFromOutboxRow(row as Parameters<typeof requesterReplyNotificationFromOutboxRow>[0]));
+      const event = events.find((e) => e?.type === 'ticket.requester_replied');
+      if (event?.type !== 'ticket.requester_replied') throw new Error('the reply wrote no ticket.requester_replied row');
+      await collectRequesterReplyNotifications(event, event.eventId!);
+    });
+
+    expect(await listAs(w.token, query))
+      .toMatchObject({ rows: [{ id: w.ticketId, status: 'resolved', unreadReplies: 1 }], total: 1 });
+    expect(await status()).toEqual([{ status: 'resolved' }]);
   }, 120_000);
 });

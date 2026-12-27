@@ -22,14 +22,11 @@ import { Hono } from 'hono';
 import { sql } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { portalRoutes } from '../../routes/portal';
-import { ticketsRoutes } from '../../routes/tickets';
-import { collectRequesterReplyNotifications } from '../../jobs/ticketRequesterReplyNotify';
-import { requesterReplyNotificationFromOutboxRow } from '../../jobs/ticketOutboxPublisher';
-import { withDbAccessContext, withSystemDbAccessContext } from '../../db';
+import { withDbAccessContext } from '../../db';
 import { portalUsers } from '../../db/schema';
 import { hashPassword } from '../../services/password';
 import { mergeTickets } from '../../services/ticketMerge';
-import { createOrganization, createPartner, createUser, setupTestEnvironment } from './db-utils';
+import { createOrganization, createPartner, createUser } from './db-utils';
 import { uniqueInternalNumber } from '../../services/inboundEmail/fixtureNumbering';
 import { getTestDb } from './setup';
 import { handleTicketCommentedEvent } from '../../services/aiAgents/ticketHelpdeskSubscriber';
@@ -252,43 +249,6 @@ describe('a portal reply raises the inbound comment signals (#4176 W02, real RLS
       profile: 'triage',
       dedupeKey: `ticket-commented:${comment.id}`,
     }));
-  }, T);
-
-  runDb('a reply to a resolved ticket leaves it resolved and lists it in the assignee\'s Unread replies', async () => {
-    const tech = await setupTestEnvironment({
-      scope: 'partner', rolePermissions: [{ resource: 'tickets', action: 'read' }],
-    });
-    const user = await portalUser(tech.organization.id, 'a');
-    const ticketId = await ticket(tech.organization.id, tech.partner.id, user.id, 'Printer offline');
-    await all(sql`UPDATE tickets SET status = 'resolved', resolved_at = now(), assigned_to = ${tech.user.id}::uuid WHERE id = ${ticketId}::uuid`);
-    const srv = app();
-    srv.route('/tickets', ticketsRoutes);
-    const unreadInOpenTab = async () => {
-      const res = await srv.request('/tickets?statusGroup=open&assignee=me&unreadReplies=true', {
-        headers: { Authorization: `Bearer ${tech.token}` },
-      });
-      expect(res.status).toBe(200);
-      const { data, pagination } = await res.json() as {
-        data: Array<{ id: string; status: string; unreadReplies: number }>; pagination: { total: number };
-      };
-      return { rows: data.map(({ id, status, unreadReplies }) => ({ id, status, unreadReplies })), total: pagination.total };
-    };
-    expect(await unreadInOpenTab()).toEqual({ rows: [], total: 0 });
-
-    const token = await login(srv, user.email, tech.organization.id);
-    expect((await postComment({ srv, token }, ticketId, 'Thanks, all good')).status).toBe(201);
-    expect(await all(sql`SELECT status FROM tickets WHERE id = ${ticketId}::uuid`)).toEqual([{ status: 'resolved' }]);
-
-    // The publisher queues this row for the notify worker, which runs the collector.
-    const [row] = await all<Parameters<typeof requesterReplyNotificationFromOutboxRow>[0]>(sql`
-      SELECT id, org_id, ticket_id, event_type, payload FROM ticket_outbox
-      WHERE ticket_id = ${ticketId}::uuid AND event_type = 'ticket.requester_replied'`);
-    const event = requesterReplyNotificationFromOutboxRow(row!);
-    if (event?.type !== 'ticket.requester_replied') throw new Error('no requester reply event');
-    await withSystemDbAccessContext(() => collectRequesterReplyNotifications(event, event.eventId!));
-
-    expect(await unreadInOpenTab()).toEqual({ rows: [{ id: ticketId, status: 'resolved', unreadReplies: 1 }], total: 1 });
-    expect(await all(sql`SELECT status FROM tickets WHERE id = ${ticketId}::uuid`)).toEqual([{ status: 'resolved' }]);
   }, T);
 
   runDb('a reply to another org\'s ticket writes no comment, no outbox row and no event', async () => {
