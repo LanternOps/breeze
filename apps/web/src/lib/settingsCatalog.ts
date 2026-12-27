@@ -31,11 +31,10 @@ import type { NavGate } from './navGates';
 
 /**
  * The complete catalogue of settings screens (#6220). Single source of truth for
- * BOTH the /settings index page and the sidebar's Settings group: the sidebar
- * shows the `SIDEBAR_SETTINGS_IDS` subset, /settings shows everything except
- * `sidebarOnly` hubs, and a hub page (/settings/ai) shows one group. Gates
- * live here once and are evaluated by `isNavGateVisible` in both places, so the
- * two surfaces can never disagree (settings rule 8: every screen is in the nav,
+ * the /settings index page, which the one Settings entry of the sidebar opens:
+ * it shows everything except `sidebarOnly` hubs, and a hub page (/settings/ai)
+ * shows one group. Gates live here once and are evaluated by `isNavGateVisible`,
+ * the predicate the sidebar uses, so the two surfaces can never disagree (settings rule 8: every screen is in the nav,
  * at one URL). Navigation only — no setting changes home.
  *
  * `labelKey` is resolved with `t()` against the `common` namespace by default;
@@ -129,18 +128,3 @@ export const SETTINGS_CATALOG: SettingsCatalogEntry[] = [
   { id: 'connected-apps', name: 'Connected Apps', labelKey: card('connectedApps', 'title'), descriptionKey: card('connectedApps', 'description'), href: '/settings/connected-apps', icon: Puzzle, group: 'integrations', refusesLimitedPartnerUser: true, partnerScopeOnly: true, requiredPermission: { resource: 'connected_apps', action: 'read' }, feature: 'mcp_oauth' },
   { id: 'office-addin-bindings', name: 'Outlook Add-in Bindings', labelKey: card('officeAddinBindings', 'title'), descriptionKey: card('officeAddinBindings', 'description'), href: '/settings/office-addin-bindings', icon: FileSpreadsheet, group: 'integrations', refusesLimitedPartnerUser: true, partnerScopeOnly: true },
 ];
-
-/**
- * The daily-use subset shown in the sidebar Settings group, in display order.
- * Everything else is reached through the "More settings" entry → /settings
- * (or, for the AI group, the Settings → AI hub).
- */
-export const SIDEBAR_SETTINGS_IDS = ['partner', 'billing', 'ticketing', 'users', 'integrations', 'ai'] as const;
-
-export function sidebarSettingsEntries(): SettingsCatalogEntry[] {
-  return SIDEBAR_SETTINGS_IDS.map((id) => {
-    const entry = SETTINGS_CATALOG.find((e) => e.id === id);
-    if (!entry) throw new Error(`settingsCatalog: sidebar id "${id}" has no catalogue entry`);
-    return entry;
-  });
-}

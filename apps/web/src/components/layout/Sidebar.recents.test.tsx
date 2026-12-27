@@ -76,7 +76,7 @@ describe('Sidebar — Recent group', () => {
     expect(screen.queryByTestId('sidebar-recent-devices')).toBeNull();
   });
 
-  it('lists devices and named records newest first, directly under Dashboard', () => {
+  it('lists devices and named records newest first, below the areas', () => {
     seedDevices(['alpha']);
     seedPage('/organizations/o1', 'Organization', 'Acme Dental');
     seedPage('/devices', 'Devices');
@@ -86,11 +86,7 @@ describe('Sidebar — Recent group', () => {
     expect(links[0]).toHaveAttribute('href', '/organizations/o1');
     const group = screen.getByTestId('sidebar-recent-group');
     expect(
-      screen.getByRole('link', { name: 'Dashboard' }).compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    expect(
-      group.compareDocumentPosition(screen.getByRole('link', { name: 'Organizations' })) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
+      screen.getByTestId('nav-section-reporting').compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
   });
 
@@ -111,11 +107,11 @@ describe('Sidebar — Recent group', () => {
     expect(within(screen.getByTestId('sidebar-recent')).getByRole('link', { name: 'alpha' })).not.toHaveAttribute('aria-current');
   });
 
-  it('shows at most 10 entries', () => {
+  it('shows at most 5 entries', () => {
     seedDevices(Array.from({ length: 7 }, (_, i) => `dev${i}`));
     for (let i = 0; i < 5; i++) seedPage(`/tickets/t${i}`, 'Ticket', `T-${i}`);
     render(<Sidebar currentPath="/" />);
-    expect(within(screen.getByTestId('sidebar-recent')).getAllByRole('link')).toHaveLength(10);
+    expect(within(screen.getByTestId('sidebar-recent')).getAllByRole('link')).toHaveLength(5);
   });
 
   it('updates live when a device is opened', () => {

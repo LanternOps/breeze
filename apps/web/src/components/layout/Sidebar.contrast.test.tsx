@@ -49,7 +49,7 @@ describe('Sidebar section headings — colour contrast (#7157)', () => {
   it('does not dim the collapsible section heading text below AA contrast', async () => {
     render(<Sidebar currentPath="/" />);
 
-    const heading = await waitFor(() => screen.getByText('Fleet Management'));
+    const heading = await waitFor(() => screen.getByText('Fleet'));
     const button = heading.closest('button');
     expect(button).not.toBeNull();
 
