@@ -131,6 +131,19 @@ describe('recordSchedules', () => {
     expect(pipelined).toHaveLength(1);
   });
 
+  it('decides the other removals in a queue after three failures of a registration that BullMQ rejects', async () => {
+    const { pipelined, queue, redis, schedules } = setup();
+    vi.spyOn(FAULT, 'hit').mockImplementation(() => { throw new Error('Invalid explicit day of month definition'); });
+    await queue.removeRepeatableByKey('dropped');
+    await expect(queue.add('impossible', {}, { repeat: { every: 1000 } })).rejects.toThrow();
+    for (let failures = 1; failures <= 3; failures += 1) {
+      await schedules.finishStart(redis as never, false);
+      expect(pipelined).toHaveLength(failures < 3 ? 0 : 1);
+      await expect(schedules.all()[0]!.register(false)).rejects.toThrow();
+    }
+    vi.mocked(FAULT.hit).mockRestore();
+  });
+
   it('forgets a schedule for which BullMQ found no run', async () => {
     const { queue, schedules } = setup();
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);

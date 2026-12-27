@@ -25,6 +25,9 @@ import type { Redis } from 'ioredis';
 /** A running process reads a new mark within a minute and remembers it. */
 const REMOVAL_MARK_TTL_SECONDS = 24 * 60 * 60;
 
+/** After so many a registration no longer keeps other removals in its queue undecided. */
+const HOPELESS_REJECTIONS = 3;
+
 export type RemovalMark = 'starting' | 'final';
 
 export interface RecordedSchedule {
@@ -41,6 +44,8 @@ export interface RecordedSchedule {
   registering: boolean;
   /** Redis has taken it from this process at least once. */
   registered: boolean;
+  /** Rejected registrations in a row. */
+  rejections: number;
   /** Makes the same call again. `clearMark` ends a removal that another process did not finish. */
   register(clearMark: boolean): Promise<void>;
 }
@@ -54,8 +59,8 @@ export interface ScheduleRecord {
   /**
    * Startup is over: what it removed and did not register again is gone for good.
    * Undecided, and left for the next call, are the removals in a queue with a
-   * registration that has not succeeded yet, and with `failed` (some worker did
-   * not get to register its jobs) those in a queue without any.
+   * registration that may still succeed, and with `failed` (some worker did not
+   * get to register its jobs) those in a queue without any.
    */
   finishStart(redis: Redis, failed: boolean): Promise<void>;
 }
@@ -108,12 +113,13 @@ export function recordSchedules(QueueClass: { prototype: Queue } = Queue): Sched
     }
   };
 
-  const register = (schedule: Omit<RecordedSchedule, 'registering' | 'registered' | 'register'>, call: () => Promise<unknown>): Promise<unknown> => {
+  const register = (schedule: Omit<RecordedSchedule, 'registering' | 'registered' | 'rejections' | 'register'>, call: () => Promise<unknown>): Promise<unknown> => {
     // Recorded before the write: one that fails is then missing, not unknown.
     const entry: RecordedSchedule = {
       ...schedule,
       registering: false,
       registered: false,
+      rejections: 0,
       register: async (clearMark) => void (await run(clearMark)),
     };
     const run = async (clearMark: boolean): Promise<unknown> => {
@@ -133,7 +139,11 @@ export function recordSchedules(QueueClass: { prototype: Queue } = Queue): Sched
           await mark(entry.queue, entry.key, false);
         }
         entry.registered = true;
+        entry.rejections = 0;
         return job;
+      } catch (error) {
+        entry.rejections += 1;
+        throw error;
       } finally {
         entry.registering = false;
       }
@@ -194,10 +204,10 @@ export function recordSchedules(QueueClass: { prototype: Queue } = Queue): Sched
       starting = false;
       if (removedInStart.size === 0) return;
       const entries = [...schedules.values()];
-      const registered = new Set(entries.filter((entry) => entry.registered).map(({ queue }) => queue.name));
-      const pending = new Set(entries.filter((entry) => !entry.registered).map(({ queue }) => queue.name));
+      const settled = new Set(entries.filter((entry) => entry.registered || entry.rejections >= HOPELESS_REJECTIONS).map(({ queue }) => queue.name));
+      const pending = new Set(entries.filter((entry) => !entry.registered && entry.rejections < HOPELESS_REJECTIONS).map(({ queue }) => queue.name));
       const gone = [...removedInStart]
-        .filter(([, queue]) => !pending.has(queue.name) && (!failed || registered.has(queue.name)))
+        .filter(([, queue]) => !pending.has(queue.name) && (!failed || settled.has(queue.name)))
         .map(([markKey]) => markKey);
       if (gone.length === 0) return;
       // XX: another process that registered it meanwhile deleted the mark, and has the last word.

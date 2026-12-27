@@ -336,6 +336,99 @@ describe('a schedule whose entry alone was lost', () => {
     expect((await schedulesInRedis()).runs).toEqual(['nightly']);
   });
 
+  it.each(['is already running', 'is due in a moment'])('does not start a second run of an interval whose next run %s', async (state) => {
+    const endProcess = vi.fn();
+    const { queue, started, check, ready } = await startProcess({ endProcess });
+    const interval = state === 'is already running' ? 60 * MINUTE_MS : 4_000;
+    await queue.upsertJobScheduler('sweep', { every: interval }, { name: 'sweep', data: {}, opts: { removeOnComplete: true } });
+    let finish = (): void => undefined;
+    const running = new Promise<void>((resolve) => { finish = resolve; });
+    const runs: string[] = [];
+    const worker = new Worker(queueName, async (job) => {
+      runs.push(job.id!);
+      if (runs.length > 1 || interval > MINUTE_MS) await running;
+    }, { connection: redis, concurrency: 5, autorun: false });
+    closers.push(() => worker.close(), async () => finish());
+    if (state === 'is already running') {
+      // The entry is lost before the run starts, so that the run does not add a next one.
+      await started();
+      await loseEntry('sweep', { keepNextRun: true });
+      void worker.run();
+    } else {
+      void worker.run();
+      await vi.waitFor(async () => expect((await queue.getJobs(['delayed'])).map(({ name }) => name)).toEqual(['sweep']));
+      await started();
+      await loseEntry('sweep', { keepNextRun: true });
+    }
+    await vi.waitFor(() => expect(runs).toHaveLength(1));
+
+    for (let attempt = 0; attempt < 12; attempt += 1) await check();
+    // The run that was due takes place. Nothing else does, before it or beside it.
+    const expected = state === 'is already running' ? 1 : 2;
+    await vi.waitFor(() => expect(runs).toHaveLength(expected), 10_000);
+    for (let attempt = 0; attempt < 12; attempt += 1) await check();
+    expect(runs).toHaveLength(expected);
+    expect((await queue.getJobs(['delayed', 'waiting'])).map(({ name }) => name)).toEqual([]);
+    expect(await ready()).toBe(true);
+    expect(endProcess).not.toHaveBeenCalled();
+
+    finish();
+    await vi.waitFor(async () => expect(await queue.getActiveCount()).toBe(0));
+    await check();
+    expect((await schedulesInRedis()).names).toEqual(['sweep']);
+  }, 30_000);
+
+  it('comes back when a process finds only the next run at its start', async () => {
+    const before = await startProcess();
+    await before.queue.upsertJobScheduler('nightly', NIGHTLY, { name: 'nightly', data: {} });
+    const { definitions } = await schedulesInRedis();
+    await before.queue.close();
+    await loseEntry('nightly', { keepNextRun: true });
+
+    const { queue, started, check, ready } = await startProcess();
+    await expect(queue.upsertJobScheduler('nightly', NIGHTLY, { name: 'nightly', data: {} })).rejects.toThrow('already exists');
+    await started(true);
+    await check();
+    expect((await schedulesInRedis()).definitions).toEqual(definitions);
+    expect((await schedulesInRedis()).runs).toEqual(['nightly']);
+    expect(await ready()).toBe(true);
+  });
+
+  it('is not called registered when only its entry could be put back, and its next run still takes place', async () => {
+    const { queue, fault, started, check } = await startProcess();
+    await queue.upsertJobScheduler('nightly', NIGHTLY, { name: 'nightly', data: { source: 'boot' } });
+    await started();
+    const before = await schedulesInRedis();
+    await loseEntry('nightly', { keepNextRun: true });
+    fault.failing = true;
+    await check();
+    expect(lines(consoleWarn)).toEqual([]);
+    const after = await schedulesInRedis();
+    expect(after.next).toEqual(before.next);
+    expect(after.runs).toEqual(['nightly']);
+    // It goes on from there: the run brings its data and adds the next one.
+    const worker = new Worker(queueName, async (job) => job.data, { connection: redis });
+    closers.push(() => worker.close());
+    const [job] = await queue.getJobs(['delayed']);
+    await job!.promote();
+    await vi.waitFor(async () => expect((await schedulesInRedis()).next.nightly).toBeGreaterThan(before.next.nightly!));
+    expect(await queue.getJobs(['delayed'])).toMatchObject([{ name: 'nightly', data: { source: 'boot' } }]);
+  });
+
+  it('is not put back by a process whose own version of it BullMQ rejects', async () => {
+    const previous = await startProcess();
+    await previous.queue.upsertJobScheduler('sweep', NIGHTLY, { name: 'sweep', data: {} });
+    await previous.started();
+    const next = await startProcess();
+    await expect(next.queue.upsertJobScheduler('sweep', { pattern: '0 0 30 2 *' }, { name: 'sweep', data: {} })).rejects.toThrow();
+    await loseEntry('sweep', { keepNextRun: true });
+    await next.started(true);
+    await next.check();
+    expect((await schedulesInRedis()).names).toEqual([]);
+    await previous.check();
+    expect((await schedulesInRedis()).definitions).toMatchObject([{ name: 'sweep', pattern: NIGHTLY.pattern }]);
+  });
+
   it('comes back when it still has an entry but lost its description', async () => {
     const { queue, started, check } = await startProcess();
     await queue.upsertJobScheduler('nightly', NIGHTLY, { name: 'nightly', data: {} });
