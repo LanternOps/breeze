@@ -54,17 +54,18 @@ export function runInScope<T>(scope: TransactionScope, fn: () => Promise<T>): Pr
  * `open` must start the savepoint itself: postgres.js also rolls a savepoint
  * back AFTER its callback returned, when the callback caught a failed statement.
  * With no frame around it, it only runs `open`.
+ *
+ * Returns the promise of `open` itself. An `async` function here would delay the
+ * caller and take one of the ten lines of its stack traces.
  */
-export async function runInSavepointFrame<T>(open: () => Promise<T>): Promise<T> {
+export function runInSavepointFrame<T>(open: () => Promise<T>): Promise<T> {
   const parent = currentFrame();
   if (!parent) return open();
   const frame: Frame = { scope: parent.scope, parent, rolledBack: false };
-  try {
-    return await frameStorage.run(frame, open);
-  } catch (err) {
-    frame.rolledBack = true;
-    throw err;
-  }
+  const savepoint = frameStorage.run(frame, open);
+  // Attached first, so the mark is there before the caller sees the rejection.
+  void Promise.resolve(savepoint).catch(() => { frame.rolledBack = true; });
+  return savepoint;
 }
 
 export function exitScope<T>(fn: () => T): T {

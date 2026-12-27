@@ -43,6 +43,17 @@ describe('transaction scope frames', () => {
     for (const name of ['root', 'before', 'after']) expect(frames[name]!.rolledBack, name).toBe(false);
   });
 
+  it('hands back the promise of the savepoint itself: no added step, no added line in a stack trace', async () => {
+    await runInScope(createTransactionScope(), async () => {
+      const savepoint = Promise.resolve('value');
+      expect(runInSavepointFrame(() => savepoint)).toBe(savepoint);
+      // Marked before the code that awaits the savepoint goes on.
+      let frame: Frame | undefined;
+      const failed = runInSavepointFrame(async () => { frame = currentFrame(); throw new Error('x'); });
+      await failed.catch(() => expect(frame!.rolledBack).toBe(true));
+    });
+  });
+
   it('treats a savepoint inside a rolled-back savepoint as rolled back', async () => {
     let inner: Frame | undefined;
     await runInScope(createTransactionScope(), async () => {
