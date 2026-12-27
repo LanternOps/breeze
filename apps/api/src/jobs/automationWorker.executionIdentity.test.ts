@@ -248,7 +248,7 @@ describe('processTriggerConfigPolicySchedule — ownership clamp keys on the ASS
       .mockReturnValueOnce(chain([{ id: 'fl-parent' }]))
       .mockReturnValueOnce(chain([{ level: 'organization', targetId: 'org-a' }])) // policy assignments
       .mockReturnValueOnce(deviceChain);
-    vi.mocked(resolveAutomationsForDeviceWithPolicy).mockResolvedValue({ configPolicyId: 'converted-child', automations: [] });
+    vi.mocked(resolveAutomationsForDeviceWithPolicy).mockResolvedValue({ configPolicyId: 'converted-child', deviceOrgId: 'org-1', automations: [] });
     expect(await processTriggerConfigPolicySchedule({ ...jobData, configPolicyId: 'parent', policyId: 'parent' }))
       .toEqual({ skipped: 'no_winning_devices' });
     expect(queueAdd).not.toHaveBeenCalled();

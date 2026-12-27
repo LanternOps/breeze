@@ -51,6 +51,7 @@ import {
   configPolicyAutomationTriggers,
   configPolicyFeatureLinks,
   configurationPolicies,
+  devices,
 } from '../../db/schema';
 import { __testOnly, handleAutomationEvent } from '../../jobs/automationWorker';
 import { recordConfigPolicyAutomationRun } from '../../services/automationRuntime';
@@ -509,6 +510,40 @@ describe('de-duplication and limits (#13838 Task 2)', () => {
     ]);
   });
 
+  it('a partner-wide policy counts the limit in each organization: one drops its 61st event, the other still runs (#14905)', async () => {
+    const s = await seed({ triggers: [{ kind: 'event', eventType: 'device.online' }], quietPeriodMinutes: 15, devices: 122, partnerWide: true });
+    const first = s.deviceIds.filter((id) => s.orgOf[id] === s.orgId);
+    const second = s.deviceIds.filter((id) => s.orgOf[id] !== s.orgId).slice(0, 2);
+    expect(first).toHaveLength(61);
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(SCAN_DATE.getTime() + 5_000) });
+    for (const deviceId of [...first, ...second]) await deliver(s.orgOf[deviceId]!, deviceId);
+    vi.useRealTimers();
+    const ran = (await runsOf(s.policyId)).flatMap((run) => run.targetDeviceIds ?? []);
+    expect(ran.sort()).toEqual([...first.slice(0, 60), ...second].sort());
+    // The trigger's counter stays one per trigger.
+    expect(await readTriggerCounters([s.triggerKeys[0]!], SCAN_DATE)).toEqual([
+      expect.objectContaining({ triggerKey: s.triggerKeys[0], covered: 0, dropped: 1 }),
+    ]);
+  });
+
+  it('an event published before its device moved counts in the organization the device is in now (#14905)', async () => {
+    const s = await seed({ triggers: [{ kind: 'event', eventType: 'device.online' }], quietPeriodMinutes: 15, devices: 2, partnerWide: true });
+    const [moved, other] = s.deviceIds as [string, string];
+    const target = s.orgOf[other]!;
+    await sys(async () => {
+      const [place] = await getTestDb().select({ siteId: devices.siteId }).from(devices).where(eq(devices.id, other));
+      await getTestDb().update(devices).set({ orgId: target, siteId: place!.siteId }).where(eq(devices.id, moved));
+    });
+    const now = new Date(SCAN_DATE.getTime() + 5_000);
+    const rateKey = (orgId: string) => `automation-event-rate:${s.policyId}:${s.itemKey}:${orgId}:${Math.floor(now.getTime() / 60_000)}`;
+    vi.useFakeTimers({ toFake: ['Date'], now });
+    await deliver(s.orgOf[moved]!, moved);
+    vi.useRealTimers();
+    expect(await runsOf(s.policyId)).toHaveLength(1);
+    expect(await getTestRedis().get(rateKey(target))).toBe('1');
+    expect(await getTestRedis().get(rateKey(s.orgOf[moved]!))).toBeNull();
+  });
+
   it.each([
     ['an organization\'s policy', false],
     ['a partner-wide policy with devices of two organizations', true],
@@ -867,7 +902,7 @@ describe('runs nobody executes (#13838 review round 2)', () => {
     // The first delivery claimed the device (and was counted), then stopped.
     const redis = getTestRedis();
     await redis.set(`automation-quiet:${s.policyId}:${s.itemKey}:${s.deviceIds[0]}`, configPolicyRunIdFor(s.policyId, occurrence), 'EX', 3600);
-    await redis.set(`automation-event-rate:${s.policyId}:${s.itemKey}:${Math.floor(now.getTime() / 60_000)}`, '60', 'EX', 120);
+    await redis.set(`automation-event-rate:${s.policyId}:${s.itemKey}:${s.orgId}:${Math.floor(now.getTime() / 60_000)}`, '60', 'EX', 120);
 
     vi.useFakeTimers({ toFake: ['Date'], now });
     await deliver(s.orgId, s.deviceIds[0]!, 'device.online', eventId);
