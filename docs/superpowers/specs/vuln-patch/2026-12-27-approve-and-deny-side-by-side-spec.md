@@ -326,12 +326,12 @@ Nobody turns anything on. Before a write fills an array, the server asks the run
 
 1. **API processes** name their features in their record in the instance registry (`services/instanceRegistry.ts`). A process of an older version has a record without them.
 2. **Processes that run jobs** carry the features in the name of their BullMQ workers (the `name` option). The queue lists its connected workers with their names (`getWorkers`). An older process is in that list without the name.
-3. **The scheduler checks every minute** (`jobs/softwareDeploymentScheduler.ts`), for each feature: at least one API process is live and all of them name the feature, and the workers of the feature's queues all have the name. It notes in Redis since when this has been true without a break, and when it last looked.
+3. **The scheduler checks every minute** (`jobs/softwareDeploymentScheduler.ts`), for each feature: at least one API process is live and all of them name the feature, and the workers of the feature's queues all have the name. It notes in Redis since when this has been true without a break, and when it last looked. A gap of more than three minutes between two checks is a break.
 4. **A write that fills an array** needs a note that has been true for at least two minutes and is fresh. It then asks the same question once more itself. Two minutes is longer than the record of a dead process lives, and longer than a stopping worker may take for its last job.
 
 Release 1 names the feature, in its last API wave, when every reader, every save and every check handles the arrays. So a mix of release 1 and release 2 servers may fill them.
 
-**The queues.** These are the ones whose worker reads or writes the rules:
+**The queues.** The workers that find, remove, and write policies:
 
 | Queue | What its worker does with the rules | Asked |
 |---|---|---|
@@ -341,11 +341,11 @@ Release 1 names the feature, in its last API wave, when every reader, every save
 | `flow-runs` | flow steps read policies; their writes go through action intents | all with the name, if there is one |
 | `ai-agent` | the same, and only where AI agents are switched on | all with the name, if there is one |
 
-Every process that runs jobs starts the first three. So an older one is always seen, also when it touches the rules in another way, such as the last check before an uninstall is delivered.
+Every process that runs jobs starts the first three. So an older one is always seen, also when it touches the rules in another way: the last check before an uninstall is delivered, or the coverage of managed security agents (`security-agent-coverage`), which reads managed policies only.
 
 **Unknown, unreadable or older: refused.** If a record or a name lacks the feature, if there is no worker, if Redis cannot be read or cannot list its clients, or if the note is missing, too young or old, the write answers 409 `SOFTWARE_LIST_ANSWERS_NOT_READY` and stores nothing: "Some servers are still being updated. Try again in a few minutes." That holds for Approve, Deny, "keep removing", a policy save that adds an entry to an array, and the assistant's tools. In bulk the whole request is refused. Taking a title off, and a save that leaves the arrays as they are, never ask.
 
-With one server the answer is yes two to three minutes after its start.
+With one server the answer is yes a few minutes after its start. A Redis that does not answer within a few seconds counts as unreadable.
 
 **What the check cannot see:**
 

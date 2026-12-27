@@ -140,7 +140,7 @@ export function dueForRemoval<V extends SoftwarePolicyViolation>(violations: rea
 ```ts
 // services/serverFeatures.ts — new; shared with the deployment windows spec
 export const SERVER_FEATURES: readonly ServerFeature[];             // A1 leaves it empty of ours; A9 adds 'software_list_answers'
-export type ServerFeature = 'software_list_answers' | 'policy_window';
+export type ServerFeature = 'software_list_answers';                // the windows feature adds its own name and queues
 export const FEATURE_QUEUES: Record<ServerFeature, { atLeastOne: readonly string[]; ifAny: readonly string[] }>;
 /** The BullMQ worker `name`: `features:a,b`, without spaces; undefined with no feature. */
 export function featureWorkerName(): string | undefined;
@@ -157,7 +157,9 @@ export async function serverFeatureReady(feature: ServerFeature, now: Date): Pro
   queue's. A client without `:w:` is an older process. The library's answer for a Redis without the command is one entry
   without `rawname`: `unreadable`.
 - The note is one hash per feature, `server-feature:<name>` with `since` and `checkedAt`, and expires after 10 minutes. A
-  failed check deletes it.
+  failed check deletes it. A check that finds the last one more than 180 seconds ago starts `since` again.
+- Every read has a deadline of 3 seconds and then answers `unreadable`: the BullMQ connection retries without end while
+  Redis is away, and a write holds locks while it asks.
 - Queues of `software_list_answers`: at least one of `software-compliance`, `software-remediation`, `action-intents`; if
   any, `flow-runs`, `ai-agent`.
 
@@ -166,8 +168,8 @@ export async function serverFeatureReady(feature: ServerFeature, now: Date): Pro
 | Code | Status | When | Release |
 |---|---|---|---|
 | `SOFTWARE_POLICY_WOULD_NOT_APPLY` | 409 | Deny, and no default list would decide a device | as today |
-| `SOFTWARE_DEFAULT_LIST_OFF` | 409 | only a switched-off list could take the answer | 1 |
-| `SOFTWARE_APPROVAL_NOT_STORABLE` | 409 | an approval that only `approved` could hold | 1; gone in 2 |
+| `SOFTWARE_DEFAULT_LIST_OFF` | 409 for the whole request | only a switched-off list could take the answer | 1 |
+| `SOFTWARE_ANSWER_NOT_STORABLE` | 409 | an approval that only `approved` could hold, or a policy save that adds an entry to an array: "This version cannot store this answer yet." | 1; gone in 2 |
 | `SOFTWARE_MANAGED_BY_POLICY` | 409; in bulk a skip per title | §4.7 | 1 |
 | `SOFTWARE_TITLE_REQUIRED` | 409; in bulk a skip per title | Deny, and another required rule covers the title (§4.3); also a policy save | 1 |
 | `SOFTWARE_POLICY_TAKEOVER_UNCONFIRMED` | 409 + `takeover`, `confirmCode` | §4.2 | 1 |
@@ -219,9 +221,9 @@ A7 ships in one release with W2, and A9 with W3.
 |---|---|
 | N−1 and N | N fills nothing. Both find the same titles. A pass of N−1 stores findings without `rule.list`; N removes such a title after its own next pass. N−1 sets no `in_force_since`, so that part of the wait is not counted |
 | N−1 and N, Remediate | N−1 may take the order and does not know its titles. It removes every finding on the device, as today |
-| N and N+1 | N+1 may fill the arrays. N finds, checks, keeps and shows them. A new answer that needs an array is refused on N, with the reason |
+| N and N+1 | N+1 may fill the arrays. N finds, checks, keeps and shows them. A new answer that needs an array is refused on N with `SOFTWARE_ANSWER_NOT_STORABLE` |
 | N−1 and N+1 (a skipped release, or a service left behind) | the arrays stay empty: 409 `SOFTWARE_LIST_ANSWERS_NOT_READY`. Everything else works |
-| N+1 alone | ready two to three minutes after the start |
+| N+1 alone | ready a few minutes after the start |
 | Back from N+1 to N | everything stored keeps its effect. New answers that need an array are refused |
 | Back to N−1 after an array was filled | not supported; the table in §5 "Rollback" |
 | Old page, new server | §5, last paragraph |
@@ -237,10 +239,10 @@ A7 ships in one release with W2, and A9 with W3.
 | A4 | N | Findings with their rule; the uninstall needs that rule | A2 | M |
 | A5 | N | Waiting time per title (migration) | A4 | M |
 | A6 | N | A Remediate order covers the titles the person saw (migration) | A4 | M |
-| A7 | N | Approve records and nothing else; "Remove" and the page status read all lists | A2 | M |
+| A7 | N | Approve records and nothing else; "Remove" and the page status read all lists | A4 | M |
 | A8 | N | Two questions a Deny needs: who would lose devices, what does Breeze manage | A3, A6 | M |
 | A9 | N | Deny as one unit; names the feature | A1, A5, A7, A8 | L |
-| W1 | N | Policy page keeps the arrays; Remediate sends its titles | A2, A6 | S |
+| W1 | N | Policy page keeps the arrays; Remediate sends its titles | A8 | S |
 | W2 | N | What an Approve did | A7 | S |
 | W3 | N | The two questions, for one row, many rows, all matching and "keep removing" | A9, W2 | M |
 | A10 | N+1 | Approve and Deny fill the arrays | N tagged | M |
@@ -249,12 +251,13 @@ A7 ships in one release with W2, and A9 with W3.
 | W5 | N+1 | Words, documentation, release notes, end to end | A11, W3, W4 | M |
 
 ```text
-Release N    A1 ───────────────────────────────┐
-             A2 ─┬─► A3 ───────────────┐       │
-                 ├─► A4 ─┬─► A5 ───────┼───────┤
-                 │       └─► A6 ─► A8 ◄┘──────►A9 ──► W3
-                 └─► A7 ───────────────────────┘      ▲
-                 A2, A6 ─► W1         A7 ─► W2 ───────┘
+Release N    A1 ─────────────────────────────────┐
+             A2 ─┬─► A3 ─────────────────┐       │
+                 └─► A4 ─┬─► A5 ─────────┼───────┤
+                         ├─► A6 ───────► A8 ───► A9 ──► W3
+                         │               └─► W1  ▲      ▲
+                         └─► A7 ─────────────────┘      │
+                             └─► W2 ────────────────────┘
 ── tag N ──────────────────────────────────────────────
 Release N+1  A10 ─┬─► A11 ──────┐
                   └─► W4 ───────┴─► W5
@@ -266,7 +269,7 @@ Release N+1  A10 ─┬─► A11 ──────┐
 |---|---|
 | A1, A2 | `serverFeatures.ts`, `instanceRegistry.ts` and one option per worker, against rule files and saves |
 | A3, A4 | `softwarePolicyRemovalArming.ts`, `softwarePolicyAuthorization.ts` and the saves, against `softwarePolicyService.ts` and the delivery check |
-| A7, and one of A3 to A6 | the default list writer, inventory reads and `softwareRemoval/refusals.ts`, against the workers |
+| A7, and one of A3, A5 or A6 | the default list writer, inventory reads and `softwareRemoval/refusals.ts`, against the workers |
 | W1, W2 | `PolicyForm.tsx`, `ComplianceDashboard.tsx`, `RemediateConfirmDialog.tsx` against `titles/` |
 | A11, W4 | `softwareKeepRemoving.ts` against the policy form |
 
@@ -276,6 +279,9 @@ Release N+1  A10 ─┬─► A11 ──────┐
 | A2, A4 | `softwarePolicyService.ts` (`normalizeSoftwarePolicyRules`) |
 | A1, A4 or A5 or A6 | the worker constructors, if A1 is still open: one line each |
 | A5, A6 | `softwareRemediationWorker.ts` (`processRemediateDevice`), `db/schema/softwarePolicies.ts` |
+| A3, A5 | the three saves (A5 marks a policy that is switched off) |
+| A3, A6 | `routes/softwarePolicies.ts` |
+| A5, A8 | `softwareRemediationWorker.ts` |
 | A6, A8 | `softwareRemediationWorker.ts`, `softwarePolicyRemediationPreview.ts` |
 | A7, A9, A10 | `softwareInventoryDefaultLists.ts`, `softwareInventoryPolicy.ts`, `softwareInventoryTargets.ts` |
 | A7, A8 | `softwareRemoval/refusals.ts` |
@@ -350,7 +356,7 @@ worker names.
 Change `services/instanceRegistry.ts` (`InstanceRecord`, `encodeInstanceRecord`, `parseInstanceRecord`),
 `jobs/softwareDeploymentScheduler.ts` (`createWorker`'s processor), and the worker options in
 `jobs/softwareComplianceWorker.ts`, `jobs/softwareRemediationWorker.ts`, `jobs/intentReleaseWorker.ts`,
-`jobs/flowRunner.ts`, `jobs/aiAgentRunner.ts`.
+`jobs/flowRunner.ts`, `jobs/aiAgentRunner.ts`, and in `jobs/intentOutboxPublisher.ts` the shared queue name.
 
 1. **Record.** Red, `instanceRegistry.test.ts`: `a record names the features of this build`; `an older record and a bare
    token have none`; `a features value that is no list of texts reads as none`; `the relay permit script still reads the
@@ -360,10 +366,11 @@ Change `services/instanceRegistry.ts` (`InstanceRecord`, `encodeInstanceRecord`,
    Red, a source test: `every queue of FEATURE_QUEUES has a worker that passes featureWorkerName()`.
 3. **Direct read.** Red: one test per `reason`; `one old API process beside two new ones is old_process`; `one unnamed
    worker beside a named one is old_process`; `a queue of ifAny without workers is fine`; `a Redis error is unreadable and
-   does not throw`. The names of the queues are constants that the workers and this module share; do not write one twice.
-4. **Note.** Red: `keeps since while the check stays true`; `deletes the note when it fails`; `is not ready before 120
+   does not throw`; `a Redis that does not answer is unreadable after the deadline`. The names of the queues are constants that the workers and this module share; do not write one twice
+   (`action-intents` stands in two files today).
+4. **Note.** Red: `keeps since while the check stays true`; `a gap in the checks starts since again`; `deletes the note when it fails`; `is not ready before 120
    seconds`; `is not ready when the note is older than 180 seconds`; `is not ready when the note is good and the direct
-   read is not`. The tick calls `noteFeatureSupport` in its own catch: `a failed note does not stop due deployments`.
+   read is not`. The tick calls `noteFeatureSupport` first, before it claims deployments, in its own catch: `a failed note does not stop due deployments`.
    A feature that stays refused logs its reason at most once an hour, without names of machines.
 5. **Real Redis.** Red, `serverFeatures.integration.test.ts`: real workers with and without the name on one queue, and
    `a worker that is closing and still runs a job is not listed` (inferred from BullMQ 5.81; this is why the note must be
@@ -395,7 +402,7 @@ Change `services/instanceRegistry.ts` (`InstanceRecord`, `encodeInstanceRecord`,
    true.
 3. **Saves.** Red, for the route and both tools (`softwarePolicies.ruleLists.test.ts`, `aiToolsCompliance.ruleKeys.test.ts`,
    `aiToolsPolicyPrereqs.softwareRuleKeys.test.ts`): `a save without the arrays keeps them`; `a save that adds an entry to
-   an array is refused with SOFTWARE_LIST_ANSWERS_NOT_READY` (until A10); `a save that takes one out is accepted`; `a
+   an array is refused with SOFTWARE_ANSWER_NOT_STORABLE` (until A10); `a save that takes one out is accepted`; `a
    change of mode needs every list in the same request`; `a change to audit with an array is refused`; `a denial and a
    required rule that can meet are refused with SOFTWARE_TITLE_REQUIRED`; `a policy may hold only approved, or only
    denied`; `the audit entry counts the lists`. A policy that already holds such a pair can still be saved when the save
@@ -403,7 +410,8 @@ Change `services/instanceRegistry.ts` (`InstanceRecord`, `encodeInstanceRecord`,
 4. **Every reader is known.** Red, `softwareRuleReaders.contract.test.ts`: it finds each source file that reads
    `rules.software`, `.software` of a normalized policy, or `rules->'software'` in SQL, and compares with a list that
    gives for each file "reads all lists", or "reads one, because …". `services/pamBridge.ts` and the managed policy files
-   are of the second kind. A new file without an entry is red.
+   are of the second kind. A new file without an entry is red. It also covers `apps/web/src`, where
+   W1 and W4 are named as the waves that change a reader.
 5. **Real rows.** Red, `softwarePolicyListAnswers.integration.test.ts`: a policy with both kinds of entry, saved through
    each writer, comes back whole; the proof of the scope table.
 
@@ -446,7 +454,7 @@ denials yet.
 `matchArmedUninstallViolations`, `titleHasVersionRule`, `evaluateSoftwareInventoryDetailed`),
 `services/softwarePolicyServiceRules.ts` (`applyServiceRules`), `db/schema/softwarePolicies.ts` (types),
 `jobs/softwareComplianceWorker.ts` (`installAxisHeld` and the evaluation call), `jobs/softwareRemediationWorker.ts` (the
-command's payload), `services/softwareUninstallRevalidation.ts`.
+command's payload), `services/softwareUninstallRevalidation.ts`, `services/commandClaimEligibility.ts` (`PolicyRemovals`).
 
 1. **Evaluator.** Red, `softwarePolicyService.test.ts`: `a denied title is critical, on a strict and on an open list`;
    `denied wins over a permitted and over a required rule`; `approved on a blocklist changes nothing`; `a policy without
@@ -534,7 +542,7 @@ Create `packages/shared/src/types/softwareListAnswers.ts` and
 1. **The plan.** Red, `softwareInventoryDefaultLists.test.ts`: `a required rule for every version stays, and the answer is
    already allowed and required`; `rules with a version or a catalog limit stay, and a permitted rule is added beside
    them`; `every denial of the title goes, from every active list`; `a wildcard denial stays and is named`; `without an
-   allowlist: a denied title leaves the blocklist, any other is refused with SOFTWARE_APPROVAL_NOT_STORABLE`; `a
+   allowlist: a denied title leaves the blocklist, any other is refused with SOFTWARE_ANSWER_NOT_STORABLE`; `a
    switched-off list is not written and is named`.
 2. **No list, no link.** Red, `softwareInventoryPolicy.test.ts`: `Approve calls neither relinkDefaultList nor
    checkDefaultListPlacement`, `and asks for no removal permission`. Put the real plan in front of
@@ -602,7 +610,9 @@ a Security agents setting installs on the same device."
 `relinkDefaultList`, `linkNotWritten`), `services/softwareInventoryDefaultLists.ts`, `services/softwareKeepRemoving.ts`
 (`denyAndArm`, `keepRemovingTitles`), `services/softwareInventoryTargets.ts`, `routes/softwareInventory.ts`,
 `routes/softwareInventoryBulk.ts`, `routes/softwareInventoryRemoval.ts`, `packages/shared/src/validators` (the bodies gain
-`confirm`), `services/aiToolsSoftwareInventory.ts`, `services/aiToolSchemas.ts`, `services/serverFeatures.ts`. Create
+`confirm`), `services/aiToolsSoftwareInventory.ts`, `services/aiToolSchemasSoftware.ts`, `services/approvalCardDetail.ts`,
+`services/actionIntents/intentService.ts` and `effectDigest.ts` (the entry of `manage_software_inventory`),
+`services/serverFeatures.ts`. Create
 `__tests__/integration/softwareDenyUnit.integration.test.ts`.
 
 1. **One unit.** Red, `softwareDenyUnit.integration.test.ts`: `a refused link stores no rule`; `a failed link stores no rule`;
@@ -613,13 +623,16 @@ a Security agents setting installs on the same device."
    the commit`; `yes does not replace the permission for executable rules, removal or assignments`. The judged rows are
    locked in the order of the global constraints. Red: `two Denies and an Approve at the same time do not deadlock`.
 3. **Refusals.** Red: `SOFTWARE_DEFAULT_LIST_OFF`; `SOFTWARE_TITLE_REQUIRED` for a wildcard, a rule without a vendor and a
-   shared catalog item; `SOFTWARE_MANAGED_BY_POLICY`. In bulk each skips its title and the others are written. When no
+   shared catalog item; `SOFTWARE_MANAGED_BY_POLICY`. In bulk the last two skip
+   their title and the others are written; the first is about the list and refuses the request. When no
    list would decide a device: as today.
 4. **What the rule covers.** Red: `every allow rule of the title goes, required ones too`; `a denial with a version limit stays
    with its flag, and a new rule covers the rest`; `the new rule has since`; `a row without a vendor, and the name with a
    vendor in the inventory: SOFTWARE_DENY_OTHER_VENDORS with those rows`.
 5. **In force.** Red: `the devices the list gained start their wait now` (`gainedDeviceIds`, `in_force_since`).
-6. **The assistant.** Red, `aiToolsSoftwareInventory` tests: `it gets the facts and shows them`; `a confirm code in the input
+6. **The assistant.** Red, `aiToolsSoftwareInventory` tests: `it gets the facts and shows them`; `the approval card names the
+   policies, the devices and the rules that would remove software`, for deny and for remove with `keepRemoving`; `the code
+   is part of what the person approved, and another code needs another approval`; `a confirm code in the input
    of the tool is accepted only from an approval by a person`; `an agent or a flow run is refused`.
 7. **Name the feature.** Add `software_list_answers` to `SERVER_FEATURES`. Red, `serverFeatures.test.ts`: `this build names
    it`. Check first that A2 to A8 are on `main`.
@@ -652,7 +665,7 @@ in A6.
 1. Red, `policyListActions.test.tsx`: one toast for each answer of A7: recorded; already allowed and required; only taken off
    the blocklist; another policy decides on N devices; still denied by a rule; a person's removal is waiting on N devices,
    with a link to it; a switched-off list still holds the title. `an answer without the new fields reads as today`.
-2. Red: the same for many titles, as one toast with counts, and `the refusal SOFTWARE_APPROVAL_NOT_STORABLE says what to
+2. Red: the same for many titles, as one toast with counts, and `the refusal SOFTWARE_ANSWER_NOT_STORABLE says what to
    do`.
 
 **May not touch.** Deny. **Browser:** one title, five titles, all matching. **Release note:** in A7.
@@ -681,7 +694,7 @@ API. **Done when** no 409 of the contract reaches a person as a plain error. **B
 
 **Files.** Change `services/softwareInventoryDefaultLists.ts`, `services/softwareInventoryPolicy.ts`,
 `services/softwareInventoryTargets.ts` (`alreadyApplied`), the three saves (the refusal of A2 becomes the check),
-`routes/softwareInventoryBulk.ts`, `services/aiToolsSoftwareInventory.ts`. Create
+`routes/softwareInventoryBulk.ts`, `services/aiToolsSoftwareInventory.ts`, `services/softwareKeepRemoving.ts` (one refusal). Create
 `services/softwareListAnswersReady.ts` and `__tests__/integration/softwareSideBySide.integration.test.ts`.
 
 ```ts
@@ -703,8 +716,11 @@ export async function listAnswersNotReady(): Promise<{ status: 409; body: { erro
    code is on `main`, so this is the suite of A2 to A7 on these rows. `the rules without the arrays, as an older server
    sees them, give no new finding after an Approve`.
 5. **Permissions.** Red: `a Deny on an armed allowlist needs devices.execute and MFA`, single, bulk and assistant.
+6. **"Keep removing" waits for A11.** It calls the same Deny and then turns enforcement on for the list that comes back. Red,
+   `softwareKeepRemoving.test.ts`: `where the Deny would go to denied it is refused before anything is written, and enforcement
+   stays as it was`, with today's `SOFTWARE_POLICY_WOULD_NOT_APPLY`. A11 takes this refusal out.
 
-Change on purpose: the cases that expect `SOFTWARE_APPROVAL_NOT_STORABLE`, and the last cases of `softwarePolicyTie`.
+Change on purpose: the cases that expect `SOFTWARE_ANSWER_NOT_STORABLE`, and the last cases of `softwarePolicyTie`.
 
 **May not touch.** The evaluator, arming, waiting, the question: they are ready since N.
 
@@ -716,13 +732,13 @@ answers can take a few minutes to become available."
 
 **Files.** Change `services/softwareKeepRemoving.ts` (`planRuleFlags`, `denyAndArm`, `keepRemovingTitles`,
 `stopRemovingTitles`, `rulesStillKeepRemoving`, `otherFlaggedTitles`, `newlyArmedTitles`), `services/softwareRemoval/summary.ts`,
-`services/softwareInventoryTargets.ts` (`keeps_removing`), `routes/softwareInventoryRemoval.ts`,
+`services/softwareRemoval/preview.ts` (`keepRemovingCoverage`), `services/softwareInventoryTargets.ts` (`keeps_removing`), `routes/softwareInventoryRemoval.ts`,
 `services/aiToolsSoftwareInventory.ts`.
 
 1. Red, `softwareKeepRemoving.test.ts`: `the flag goes on the rule in denied`; `refused when turning enforcement on would also
    install something, or remove any other title: an unnamed one on a strict list with automatic uninstall, another flagged
    denial`, with `KEEP_REMOVING_WOULD_ARM_LIST`; `an approved title is refused, also when the approval is on a blocklist`;
-   `Stop removing finds the rule in either list`; `the status line reads it from either list`.
+   `Stop removing finds the rule in either list`; `the status line and the preview's coverage read it from either list`.
 2. Red, `softwareKeepRemoving.integration.test.ts`: `on an open allowlist the title is removed and an unnamed one stays`; `the
    same permission and MFA as on a blocklist`; `not ready: nothing stored, enforcement unchanged, no removal run`.
 3. Red, `softwareKeepRemovingRestart`: `a device that gave up starts again`, on `denied`.
@@ -732,13 +748,16 @@ answers can take a few minutes to become available."
 
 ## W4 — Both lists in the policy editor
 
-**Files.** Create `PolicyOppositeRules.tsx` with its test. Change `PolicyForm.tsx`, `ComplianceDashboard.tsx`, the locales.
+**Files.** Create `PolicyOppositeRules.tsx` with its test. Change `PolicyForm.tsx`, `ComplianceDashboard.tsx`,
+`softwarePolicyChanges.ts`, `apps/web/src/components/configurationPolicies/featureTabs/SoftwarePolicyTab.tsx`, the locales.
 
 1. Red: `a blocklist shows "Approved", an allowlist "Denied", an audit policy neither`; `rows can be added, changed and taken
    out`; `"Uninstall when found" is offered on a denial and needs the permission`; `a change of mode asks for every list in
    one save`; `the server's refusals stand at the row: required and denied, not ready`; `a strict list says that every
    unnamed title is a finding, and points to "Allow unknown software"`.
-2. Red: `an unedited array is not sent`; `since is shown as "Denied since" and never sent`.
+2. Red, `softwarePolicyChanges` and `SoftwarePolicyTab` tests: `an armed denial on an allowlist counts as something the policy
+   uninstalls by itself`; `the tab of a configuration policy lists the approved and denied titles`.
+3. Red: `an unedited array is not sent`; `since is shown as "Denied since" and never sent`.
 
 **May not touch.** `titles/`. **Browser:** create, edit and change of mode on all three modes. **Release note:** in W5.
 
