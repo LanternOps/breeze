@@ -15,6 +15,7 @@ import { defaultVerifyDeps } from '../../services/backupAttestationVerify';
 import { LEGACY_FLAT_ROOT } from '../../services/backupKeyLayout';
 import { createScheduledBackupJobIfAbsent, createSeedContinuation } from '../../services/backupJobCreation';
 import { listBackupHealthRows } from '../../services/backupHealthReadModel';
+import { checkSeedDelivery } from '../../services/backupProgressiveSeedingFlag';
 import { applyBackupCommandResultToJob } from '../../services/backupResultPersistence';
 import { protectedBaseQuery } from '../../services/backupSeedProtection';
 import { reserveNewSnapshotId } from '../../services/backupSnapshotIdReservations';
@@ -28,14 +29,13 @@ vi.mock('../../services/agentWorkExpectation', () => ({recordDispatchedExpectati
 vi.mock('../../services/backupStorageWriteDelivery', () => ({
   brokerWorkerBackupPayload: async ({payload}: {payload: unknown}) => ({mode: 'brokered', reason: 'ok', payload}),
 }));
-// The monitor reads the built-in switch. Dispatch gets it as an argument below.
-vi.mock('../../services/backupProgressiveSeedingFlag', async importOriginal => ({
-  ...(await importOriginal<typeof import('../../services/backupProgressiveSeedingFlag')>()), AUTO_SLICE_ENABLED: true,
-}));
 vi.mock('../../jobs/backupSnapshotAttestationWorker', () => ({enqueueSnapshotAttestationVerification: vi.fn()}));
 vi.mock('../../jobs/backupSnapshotFileIndexWorker', () => ({enqueueSnapshotFileIndexHydration: vi.fn()}));
 
-beforeEach(() => { vi.stubEnv('BACKUP_PROGRESSIVE_SEEDING', 'on'); });
+beforeEach(() => {
+  vi.stubEnv('BACKUP_PROGRESSIVE_SEEDING', 'on');
+  vi.stubEnv('BACKUP_PROGRESSIVE_SEEDING_LATER', 'on');
+});
 afterEach(() => { vi.unstubAllEnvs(); });
 
 const digest = 'a'.repeat(64);
@@ -79,10 +79,10 @@ async function snapshot(t: Tenant, at: Date, job: Partial<typeof backupJobs.$inf
   return row!;
 }
 
-async function dispatch(t: Tenant, jobId: string, auto: boolean) {
+async function dispatch(t: Tenant, jobId: string) {
   const [config] = await getTestDb().select().from(backupConfigs).where(eq(backupConfigs.id, t.configId));
   const result = await withSystemDbAccessContext(() => __testOnly.prepareBackupDispatchTargets(
-    {type: 'dispatch-backup', jobId, configId: t.configId, orgId: t.orgId, deviceId: t.deviceId}, config!, 1, null, auto,
+    {type: 'dispatch-backup', jobId, configId: t.configId, orgId: t.orgId, deviceId: t.deviceId}, config!, 1, null,
   ));
   if (result.status !== 'ok' || !result.prepared[0]) {
     throw new Error(`Dispatch did not produce a command: ${result.status === 'ok' ? result.parentFailureDetail : result.status}`);
@@ -179,7 +179,8 @@ describe.each(['first backup', 'later'] as const)('after the closing backup of a
     const closing = await stored(closingId);
     expect(closing).toMatchObject({coverageKind: 'selection_complete', seedPromotedAt: expect.any(Date), integrityStatus: 'attested'});
     const jobId = await nextJob(t);
-    const payload = await dispatch(t, jobId, false);
+    vi.stubEnv('BACKUP_PROGRESSIVE_SEEDING_LATER', 'off');
+    const payload = await dispatch(t, jobId);
     expect(payload.baseSnapshotId).toBe(closing.snapshotId);
     expect(payload.seed).toBeUndefined();
     expect(await job(jobId)).toMatchObject({baseSnapshotId: closing.snapshotId, fullBackupReason: null, seedOrdinal: null});
@@ -191,7 +192,7 @@ describe.each(['first backup', 'later'] as const)('after the closing backup of a
     await verify(closingId);
     const closing = await stored(closingId);
     const jobId = await nextJob(t);
-    const payload = await dispatch(t, jobId, true);
+    const payload = await dispatch(t, jobId);
     expect(payload).toMatchObject({baseSnapshotId: closing.snapshotId, seed: {autoSlice: true, baseSnapshotId: closing.snapshotId}});
     const out = await publish(t, jobId, outcome === 'fit' ? {...echoes, seedFit: true} : {...echoes, ...counts,
       seedCoverageKind: 'seed_checkpoint', seedStopReason: 'slice_time', seedInventoryComplete: false, seedBytesRemaining: 2},
@@ -225,7 +226,7 @@ describe.each(['first backup', 'later'] as const)('after the closing backup of a
       if (state === 'other bucket') await fixture.update(backupSnapshots).set({storageIdentity: 's3::::other'}).where(eq(backupSnapshots.id, closingId));
       if (state === 'other mode') await fixture.update(backupJobs).set({backupMode: null}).where(eq(backupJobs.id, t.jobId));
       if (state === 'earlier installation') await fixture.update(devices).set({installIncarnation: 2, incarnationStartedAt: new Date()}).where(eq(devices.id, t.deviceId));
-      const payload = await dispatch(t, await nextJob(t), true);
+      const payload = await dispatch(t, await nextJob(t));
       expect(payload.baseSnapshotId).not.toBe(closing.snapshotId);
       expect(payload.baseSnapshotId).toBe(state === 'earlier installation' ? '' : base?.snapshotId ?? '');
     });
@@ -235,7 +236,7 @@ it.each([false, true])('leaves an ordinary partial backup out of the base search
   const t = await tenant();
   const base = older ? await snapshot(t, ago(48), {}) : null;
   await snapshot(t, ago(1), {status: 'partial', errorCount: 3});
-  const payload = await dispatch(t, t.jobId, true);
+  const payload = await dispatch(t, t.jobId);
   expect(payload.baseSnapshotId).toBe(base?.snapshotId ?? '');
   expect(await job(t.jobId)).toMatchObject({fullBackupReason: older ? null : 'base_job_not_completed'});
 });
@@ -265,7 +266,7 @@ it.each(['partial', 'completed'] as const)('refuses a late part once a %s closin
   let late = '';
   const {t, closingId, seriesId} = await closedSeries('later', status, async t => {
     late = await nextJob(t);
-    expect((await dispatch(t, late, true)).seed).toMatchObject({autoSlice: true});
+    expect((await dispatch(t, late)).seed).toMatchObject({autoSlice: true});
     await getTestDb().update(backupJobs).set({status: 'running'}).where(eq(backupJobs.id, late));
   });
   await verify(closingId);
@@ -281,6 +282,23 @@ const fit = {...echoes, seedFit: true as const};
 const ordinaryRun = {...echoes, seedDeclinedReason: 'ordinary_run' as const};
 const firstPart = {...echoes, ...counts, seedCoverageKind: 'seed_checkpoint' as const, seedStopReason: 'slice_time' as const,
   seedInventoryComplete: false, seedBytesRemaining: 2};
+
+const key = (t: Tenant) => ({orgId: t.orgId, configId: t.configId, deviceId: t.deviceId, featureLinkId: null, ...fileSelection});
+
+async function scheduled(t: Tenant) {
+  // The scheduler takes jobs of the same minute for one occurrence.
+  await getTestDb().update(backupJobs).set({createdAt: sql`${backupJobs.createdAt} - interval '10 minutes'`})
+    .where(eq(backupJobs.deviceId, t.deviceId));
+  // A promoted part wakes the monitor, which can hold the selection for a
+  // moment. The scheduler tries again on its next tick.
+  return vi.waitFor(async () => {
+    const out = await withSystemDbAccessContext(() => createScheduledBackupJobIfAbsent({
+      ...key(t), createdAt: new Date(), occurrenceKey: randomUUID(),
+    }));
+    if (!out?.created) throw new Error(`No scheduled backup was created: ${out?.job.errorLog}`);
+    return out.job;
+  }, {timeout: 5_000, interval: 100});
+}
 
 describe('a retry of a later series that ran as an ordinary backup and ended partial', () => {
   // The first part of the series did not pass its check, so every run retries
@@ -304,28 +322,17 @@ describe('a retry of a later series that ran as an ordinary backup and ended par
     const probe = await nextJob(t);
     await fixture.update(backupSeedSeries).set({closedAt: new Date()}).where(eq(backupSeedSeries.id, seriesId));
     await fixture.update(backupSnapshots).set({expiresAt: null}).where(eq(backupSnapshots.id, base.id));
-    const {layoutFingerprint, filterFingerprint} = (await dispatch(t, probe, true)).seed as Record<string, string>;
+    const {layoutFingerprint, filterFingerprint} = (await dispatch(t, probe)).seed as Record<string, string>;
     await fixture.delete(backupJobs).where(eq(backupJobs.id, probe));
     await fixture.update(backupSeedSeries).set({closedAt: null, layoutFingerprint, filterFingerprint})
       .where(eq(backupSeedSeries.id, seriesId));
     await fixture.update(backupSnapshots).set({expiresAt: ago(1)}).where(eq(backupSnapshots.id, base.id));
     return {t, base, seriesId};
   }
-  const key = (t: Tenant) => ({orgId: t.orgId, configId: t.configId, deviceId: t.deviceId, featureLinkId: null, ...fileSelection});
   const due = (id: string) => getTestDb().update(backupSeedSeries).set({nextEligibleAt: ago(1)}).where(eq(backupSeedSeries.id, id));
-  async function scheduled(t: Tenant) {
-    // The scheduler takes jobs of the same minute for one occurrence.
-    await getTestDb().update(backupJobs).set({createdAt: sql`${backupJobs.createdAt} - interval '10 minutes'`})
-      .where(eq(backupJobs.deviceId, t.deviceId));
-    const out = await withSystemDbAccessContext(() => createScheduledBackupJobIfAbsent({
-      ...key(t), createdAt: new Date(), occurrenceKey: randomUUID(),
-    }));
-    if (!out?.created) throw new Error(`No scheduled backup was created: ${out?.job.errorLog}`);
-    return out.job;
-  }
   async function retry(t: Tenant, fields: ParsedBackupCommandResult, status: Closing, full = false) {
     const created = await scheduled(t);
-    const payload = await dispatch(t, created.id, true);
+    const payload = await dispatch(t, created.id);
     const out = await publish(t, created.id, fields, status, full);
     expect(out.snapshotDbId).toBeTruthy();
     return {jobId: created.id, joined: created.seedSeriesId, payload, snapshotDbId: out.snapshotDbId!};
@@ -352,7 +359,7 @@ describe('a retry of a later series that ran as an ordinary backup and ended par
     await due(seriesId);
     const second = await scheduled(t);
     expect(second.seedSeriesId).toBe(seriesId);
-    expect(await dispatch(t, second.id, true)).toMatchObject({baseSnapshotId: base.snapshotId, seed: {autoSlice: true}});
+    expect(await dispatch(t, second.id)).toMatchObject({baseSnapshotId: base.snapshotId, seed: {autoSlice: true}});
   });
 
   it('shows the series as stalled after three of them and goes on with ordinary backups', async () => {
@@ -371,7 +378,7 @@ describe('a retry of a later series that ran as an ordinary backup and ended par
     // The schedule goes on with ordinary backups from the protected base.
     const next = await scheduled(t);
     expect(next.seedSeriesId).toBeNull();
-    const payload = await dispatch(t, next.id, true);
+    const payload = await dispatch(t, next.id);
     expect(payload).toMatchObject({baseSnapshotId: base.snapshotId});
     expect(payload.seed).toBeUndefined();
     const partial = await publish(t, next.id, {errorCount: 3}, 'partial');
@@ -380,7 +387,7 @@ describe('a retry of a later series that ran as an ordinary backup and ended par
     expect(await isProtected(base.id)).toBe(true);
     // The first complete one ends the series.
     const last = await scheduled(t);
-    await dispatch(t, last.id, true);
+    await dispatch(t, last.id);
     const complete = await publish(t, last.id, {}, 'completed');
     await verify(complete.snapshotDbId!);
     expect(await seriesOf(t)).toMatchObject([{closeReason: 'selection_complete', baseSnapshotDbId: complete.snapshotDbId}]);
@@ -426,7 +433,7 @@ describe('an ordinary partial backup and a first backup in parts', () => {
     const t = await tenant();
     await getTestDb().update(devices).set({backupSeedProtocolVersion: capability}).where(eq(devices.id, t.deviceId));
     await snapshot(t, ago(20), {status: 'partial', errorCount: 3});
-    const payload = await dispatch(t, t.jobId, true);
+    const payload = await dispatch(t, t.jobId);
     expect(payload.baseSnapshotId).toBe('');
     expect(payload.seed).toBeUndefined();
     expect(await seriesOf(t)).toEqual([]);
@@ -438,7 +445,7 @@ describe('an ordinary partial backup and a first backup in parts', () => {
     const t = await tenant();
     if (state === 'no capability') await getTestDb().update(devices).set({backupSeedProtocolVersion: 0}).where(eq(devices.id, t.deviceId));
     await snapshot(t, ago(20), {status: 'partial', errorCount: 3});
-    const payload = await dispatch(t, t.jobId, true);
+    const payload = await dispatch(t, t.jobId);
     expect(payload.baseSnapshotId).toBe('');
     expect(payload.seed).toBeUndefined();
     expect(await seriesOf(t)).toEqual([]);
@@ -451,7 +458,7 @@ describe('an ordinary partial backup and a first backup in parts', () => {
     const {t, closingId, seriesId} = await closedSeries('first backup', status);
     await getTestDb().update(backupSeedSeries).set({closedAt: new Date(), phase: 'superseded'}).where(eq(backupSeedSeries.id, seriesId));
     expect(await stored(closingId)).toMatchObject({seedPromotedAt: null, seedDroppedAt: null});
-    const payload = await dispatch(t, await nextJob(t), true);
+    const payload = await dispatch(t, await nextJob(t));
     expect(payload.baseSnapshotId).toBe('');
     expect(payload.seed).toBeUndefined();
     expect(await seriesOf(t)).toHaveLength(1);
@@ -460,13 +467,13 @@ describe('an ordinary partial backup and a first backup in parts', () => {
   it.each(['completed', 'completed_with_errors', 'partial'] as const)(
     'ends a first-backup series after an ordinary %s backup that finished while seeding was off', async status => {
       const t = await tenant();
-      await dispatch(t, t.jobId, true);
+      await dispatch(t, t.jobId);
       const [open] = await seriesOf(t);
       await getTestDb().update(backupJobs).set({status: 'failed', completedAt: new Date()}).where(eq(backupJobs.id, t.jobId));
       const done = await snapshot(t, new Date(), {status, ...(status === 'completed' ? {} : {errorCount: 3})});
       const jobId = await nextJob(t);
       await getTestDb().update(backupJobs).set({seedSeriesId: open!.id}).where(eq(backupJobs.id, jobId));
-      const payload = await dispatch(t, jobId, true);
+      const payload = await dispatch(t, jobId);
       expect(payload.baseSnapshotId).toBe(status === 'partial' ? '' : done.snapshotId);
       expect((await job(jobId)).fullBackupReason).toBe(status === 'partial' ? 'base_job_not_completed' : null);
       if (status === 'partial') expect(payload.seed).toBeUndefined();
@@ -478,7 +485,7 @@ describe('an ordinary partial backup and a first backup in parts', () => {
     const t = await tenant();
     const {orgId, deviceId} = t;
     const at = ago(20 * 24);
-    await dispatch(t, t.jobId, true);
+    await dispatch(t, t.jobId);
     const old = await snapshot(t, at, {status: 'partial', errorCount: 3}, {expiresAt: ago(1)});
     const [open] = await seriesOf(t);
     await getTestDb().update(backupJobs).set({status: 'checkpointed', completedAt: new Date()}).where(eq(backupJobs.id, t.jobId));
@@ -505,7 +512,7 @@ describe('an ordinary partial backup and a first backup in parts', () => {
 it('accepts a part although an ordinary partial backup finished after its start', async () => {
   const t = await tenant();
   const base = await snapshot(t, ago(48), {});
-  expect((await dispatch(t, t.jobId, true)).seed).toMatchObject({autoSlice: true});
+  expect((await dispatch(t, t.jobId)).seed).toMatchObject({autoSlice: true});
   await getTestDb().update(backupJobs).set({status: 'running'}).where(eq(backupJobs.id, t.jobId));
   await snapshot(t, new Date(), {status: 'partial', errorCount: 3});
   const part = await publish(t, t.jobId, firstPart, 'partial');
@@ -516,7 +523,7 @@ it('accepts a part although an ordinary partial backup finished after its start'
 
 it('keeps the parts of a closed series after an ordinary partial backup and releases them after a complete one', async () => {
   const t = await tenant();
-  await dispatch(t, t.jobId, true);
+  await dispatch(t, t.jobId);
   const [open] = await seriesOf(t);
   await getTestDb().update(backupJobs).set({status: 'failed', completedAt: ago(72)}).where(eq(backupJobs.id, t.jobId));
   const at = ago(48);
@@ -531,4 +538,143 @@ it('keeps the parts of a closed series after an ordinary partial backup and rele
   await snapshot(t, ago(12), {}, indexed);
   expect((await cleanupExpiredSnapshots(t.orgId)).deleted).toBe(1);
   expect(await stored(part.id)).toBeUndefined();
+});
+
+describe('the setting for later backups changes while a series is open', () => {
+  const set = (value: string) => vi.stubEnv('BACKUP_PROGRESSIVE_SEEDING_LATER', value);
+  const indexed = {fileIndexStatus: 'complete' as const, fileIndexManifestSha256: digest};
+  const online = (t: Tenant) => getTestDb().update(devices).set({status: 'online'}).where(eq(devices.id, t.deviceId));
+  const tick = async (t: Tenant, id: string) => {
+    await online(t);
+    return withSystemDbAccessContext(() =>
+      createSeedContinuation({...key(t), id, backupVersion: null}, new Date(), async () => {}));
+  };
+  const delivery = (t: Tenant, jobId: string) => checkSeedDelivery(jobId, t.deviceId);
+
+  // Two parts of a later backup. The second one still runs on the device. The
+  // device counts as offline until a tick, or the monitor would add parts.
+  async function open() {
+    set('canary');
+    const t = await tenant();
+    vi.stubEnv('BACKUP_PROGRESSIVE_SEEDING_ORG_IDS', t.orgId);
+    const base = await snapshot(t, ago(48), {});
+    expect((await dispatch(t, t.jobId)).seed).toMatchObject({autoSlice: true, baseSnapshotId: base.snapshotId});
+    const first = await publish(t, t.jobId, firstPart, 'partial');
+    await verify(first.snapshotDbId!);
+    // The base would be gone by its age. Only the open series keeps it.
+    await getTestDb().update(backupSnapshots).set({expiresAt: ago(1)}).where(eq(backupSnapshots.id, base.id));
+    const [row] = await seriesOf(t);
+    const second = await scheduled(t);
+    expect(second.seedSeriesId).toBe(row!.id);
+    const part = await dispatch(t, second.id);
+    expect(part.seed).toMatchObject({seriesId: row!.id, ordinal: 2, sliceKind: 'reconcile'});
+    expect(part.seed).not.toHaveProperty('autoSlice');
+    return {t, base, seriesId: row!.id, first: first.snapshotDbId!, second: second.id};
+  }
+  type Open = Awaited<ReturnType<typeof open>>;
+  const finishPart = async ({t, seriesId, second}: Open) => {
+    const out = await publish(t, second, {...firstPart, seedSeriesId: seriesId, seedOrdinal: 2, seedBaseEpoch: 1}, 'partial');
+    expect(await job(second)).toMatchObject({status: 'checkpointed', errorLog: null});
+    await verify(out.snapshotDbId!);
+    return out.snapshotDbId!;
+  };
+
+  it.each(['off', 'canary without this organization', 'unknown'])(
+    'ends the open part, runs the next backup as an ordinary one and keeps the complete backup (%s)', async value => {
+      const f = await open();
+      const {t, base, seriesId} = f;
+      if (value.startsWith('canary')) vi.stubEnv('BACKUP_PROGRESSIVE_SEEDING_ORG_IDS', randomUUID());
+      else set(value);
+      const part = await finishPart(f);
+      expect(await seriesOf(t)).toMatchObject([{id: seriesId, closedAt: null, epoch: 2, nextOrdinal: 3, baseSnapshotDbId: part}]);
+      expect(await tick(t, seriesId)).toBeNull();
+      expect(await seriesOf(t)).toMatchObject([{hold: 'paused', holdReason: 'seeding_disabled'}]);
+      const next = await scheduled(t);
+      expect(next).toMatchObject({type: 'scheduled', seedSeriesId: null});
+      const payload = await dispatch(t, next.id);
+      expect(payload.seed).toBeUndefined();
+      expect(payload.baseSnapshotId).toBe(base.snapshotId);
+      expect(await job(next.id)).toMatchObject({seedOrdinal: null, fullBackupReason: null});
+      // Between two runs no job pins the base any more.
+      await getTestDb().update(backupJobs).set({status: 'failed', publishLeaseExpiresAt: null, completedAt: new Date()})
+        .where(eq(backupJobs.id, next.id));
+      expect((await cleanupExpiredSnapshots(t.orgId)).deleted).toBe(0);
+      expect(await stored(base.id)).toMatchObject({id: base.id});
+      expect(await isProtected(base.id)).toBe(true);
+      // The ordinary backup finishes the series and takes the place of the base.
+      const last = await scheduled(t);
+      await dispatch(t, last.id);
+      const complete = await publish(t, last.id, {}, 'completed');
+      await verify(complete.snapshotDbId!);
+      expect(await isProtected(base.id)).toBe(true);
+      await getTestDb().update(backupSnapshots).set(indexed).where(eq(backupSnapshots.id, complete.snapshotDbId!));
+      expect(await isProtected(base.id)).toBe(false);
+      expect(await seriesOf(t)).toMatchObject([{closeReason: 'selection_complete', baseSnapshotDbId: complete.snapshotDbId}]);
+      // Switched on again, the next large backup starts from the new one.
+      set('on');
+      expect(await dispatch(t, (await scheduled(t)).id)).toMatchObject({
+        baseSnapshotId: (await stored(complete.snapshotDbId!)).snapshotId, seed: {autoSlice: true, seriesId: null},
+      });
+    });
+
+  it('goes on with the same series when it is switched on again before an ordinary backup finished', async () => {
+    const f = await open();
+    const {t, base, seriesId} = f;
+    set('off');
+    const part = await finishPart(f);
+    const beside = await scheduled(t);
+    expect(beside.seedSeriesId).toBeNull();
+    await getTestDb().update(backupJobs).set({status: 'failed', completedAt: new Date()}).where(eq(backupJobs.id, beside.id));
+    expect(await tick(t, seriesId)).toBeNull();
+    set('canary');
+    const next = await scheduled(t);
+    expect(next.seedSeriesId).toBe(seriesId);
+    expect(await seriesOf(t)).toMatchObject([{hold: null, holdReason: null, closedAt: null}]);
+    expect(await dispatch(t, next.id)).toMatchObject({
+      baseSnapshotId: (await stored(part)).snapshotId, seed: {seriesId, ordinal: 3, sliceKind: 'reconcile'},
+    });
+    expect(await isProtected(base.id)).toBe(true);
+  });
+
+  it('does not deliver a part that waited for the device, and pauses the series', async () => {
+    const f = await open();
+    const {t, base, seriesId, second} = f;
+    expect(await delivery(t, second)).toBeNull();
+    set('off');
+    expect(await delivery(t, second)).toBe('seeding_disabled');
+    expect(await job(second)).toMatchObject({status: 'cancelled', errorLog: 'seeding_disabled'});
+    expect(await seriesOf(t)).toMatchObject([{id: seriesId, closedAt: null, hold: 'paused', holdReason: 'seeding_disabled'}]);
+    const next = await scheduled(t);
+    expect(next.seedSeriesId).toBeNull();
+    expect(await dispatch(t, next.id)).toMatchObject({baseSnapshotId: base.snapshotId});
+  });
+
+  it.each(['scheduled', 'incremental'] as const)('handles a %s job that joined the series before the change', async type => {
+    const f = await open();
+    const {t, base, seriesId, second} = f;
+    await getTestDb().update(backupJobs).set({status: 'failed', completedAt: new Date()}).where(eq(backupJobs.id, second));
+    const jobId = await nextJob(t);
+    await getTestDb().update(backupJobs).set({seedSeriesId: seriesId, type}).where(eq(backupJobs.id, jobId));
+    set('off');
+    if (type === 'scheduled') {
+      const payload = await dispatch(t, jobId);
+      expect(payload).toMatchObject({baseSnapshotId: base.snapshotId});
+      expect(payload.seed).toBeUndefined();
+    } else {
+      // The monitor made it only to continue. An ordinary run would start every five minutes.
+      await expect(dispatch(t, jobId)).rejects.toThrow('Dispatch did not produce a command');
+      expect(await job(jobId)).toMatchObject({status: 'cancelled', errorLog: 'seeding_disabled'});
+      expect(await seriesOf(t)).toMatchObject([{hold: 'paused', holdReason: 'seeding_disabled'}]);
+    }
+  });
+
+  it('leaves a first backup in parts alone', async () => {
+    set('off');
+    const t = await tenant();
+    expect((await dispatch(t, t.jobId)).seed).toMatchObject({sliceKind: 'seed', ordinal: 1});
+    expect(await delivery(t, t.jobId)).toBeNull();
+    const [row] = await seriesOf(t);
+    await tick(t, row!.id);
+    expect(await seriesOf(t)).toMatchObject([{hold: null, closedAt: null}]);
+  });
 });

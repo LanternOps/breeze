@@ -200,6 +200,8 @@ x-api-env: &api-env
   # Progressive backup seeding: off (default) | canary | on (api + worker).
   BACKUP_PROGRESSIVE_SEEDING: ${BACKUP_PROGRESSIVE_SEEDING:-off}
   BACKUP_PROGRESSIVE_SEEDING_ORG_IDS: ${BACKUP_PROGRESSIVE_SEEDING_ORG_IDS:-}
+  # The same for later backups, only where the switch above allows it (same list).
+  BACKUP_PROGRESSIVE_SEEDING_LATER: ${BACKUP_PROGRESSIVE_SEEDING_LATER:-off}
   # Command reconcile: off (default) | canary | on (api + worker). When not off, commands need Redis to be reachable.
   COMMAND_RECONCILE: ${COMMAND_RECONCILE:-off}
   COMMAND_RECONCILE_ORG_IDS: ${COMMAND_RECONCILE_ORG_IDS:-}

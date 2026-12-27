@@ -1,6 +1,6 @@
 import { PgDialect } from 'drizzle-orm/pg-core';
-import { expect, it, vi } from 'vitest';
-import { readSeedGate, retryFields, seedDue, seedHold } from './backupSeedContinuation';
+import { describe, expect, it, vi } from 'vitest';
+import { readOpenSeedSelections, readSeedGate, retryFields, seedDue, seedHold } from './backupSeedContinuation';
 
 vi.mock('./featureConfigResolver', () => ({
   resolveBackupConfigForDevice: async () => ({featureLinkId: 'new', configId: 'config'}),
@@ -48,6 +48,7 @@ it.each([
   [3, 'reconciling', 0, false],
 ] as const)('gates capability %i in %s at epoch %i', async (capability, phase, epoch, allowed) => {
   vi.stubEnv('BACKUP_PROGRESSIVE_SEEDING', 'on');
+  vi.stubEnv('BACKUP_PROGRESSIVE_SEEDING_LATER', 'on');
   try {
     const key = {orgId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', deviceId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
       configId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', featureLinkId: null};
@@ -182,4 +183,58 @@ it.each([
   expect(due).toBe(prompt);
   expect(series).toMatchObject({consecutiveFailures: prompt ? 1 : 2,
     nextEligibleAt: new Date(+completed + (prompt ? 1 : 1800000))});
+});
+
+describe('switching later backups off and on again', () => {
+  const orgId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const read = async (later: string | undefined, epoch: number, laterSeries: boolean, monitor: boolean, held = false) => {
+    vi.stubEnv('BACKUP_PROGRESSIVE_SEEDING', 'on');
+    vi.stubEnv('BACKUP_PROGRESSIVE_SEEDING_LATER', later);
+    try {
+      const key = {orgId, deviceId: 'device', configId: 'config', featureLinkId: null};
+      const series = {...key, id: 'series', phase: 'reconciling', epoch, nextOrdinal: epoch + 1, baseSnapshotDbId: 'base',
+        hold: held ? 'paused' : null, holdReason: held ? 'seeding_disabled' : null, reconcileAttempts: 0};
+      const tx = {
+        select: () => tx, from: () => tx, innerJoin: () => tx, where: () => tx, limit: async () => [{hold: series.hold}],
+        for: async () => [{series, laterSeries, capability: 2, status: 'online'}], update: () => tx, set: () => tx,
+      };
+      const gate = await readSeedGate(tx as unknown as Parameters<typeof readSeedGate>[0], key, completed,
+        monitor ? {id: series.id, alerts: vi.fn()} : undefined);
+      return {gate, hold: series.hold, reason: series.holdReason};
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  };
+
+  it.each([0, 1, 4])('pauses an open later series at epoch %i and leaves the start to an ordinary backup', async epoch => {
+    for (const later of [undefined, 'off', 'canary']) {
+      expect(await read(later, epoch, true, false)).toEqual({gate: null, hold: 'paused', reason: 'seeding_disabled'});
+      const tick = await read(later, epoch, true, true);
+      expect(tick).toMatchObject({gate: {allowed: false}, hold: 'paused', reason: 'seeding_disabled'});
+    }
+  });
+
+  it.each([true, false])('continues where it was once the setting is on again (monitor %s)', async monitor => {
+    expect(await read('on', 1, true, monitor, true)).toMatchObject({gate: {allowed: true}, hold: null, reason: null});
+  });
+
+  it.each([true, false])('does not touch a first backup (monitor %s)', async monitor => {
+    expect(await read('off', 1, false, monitor)).toMatchObject({gate: {allowed: true}, hold: null});
+  });
+
+  it('lists an open later series only while the setting is on', async () => {
+    vi.stubEnv('BACKUP_PROGRESSIVE_SEEDING', 'on');
+    try {
+      const row = {deviceId: 'device', configId: 'config', phase: 'reconciling', epoch: 1, nextOrdinal: 2,
+        baseSnapshotDbId: 'part', hold: null, reconcileAttempts: 0, capability: 2};
+      const reader = {select: () => reader, from: () => reader, innerJoin: () => reader,
+        where: async () => [{...row, laterSeries: true}, {...row, laterSeries: false}]};
+      const list = () => readOpenSeedSelections(reader as unknown as Parameters<typeof readOpenSeedSelections>[0], orgId);
+      expect(await list()).toMatchObject([{laterSeries: false}]);
+      vi.stubEnv('BACKUP_PROGRESSIVE_SEEDING_LATER', 'on');
+      expect(await list()).toHaveLength(2);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 });

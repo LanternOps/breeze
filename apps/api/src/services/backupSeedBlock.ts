@@ -243,6 +243,7 @@ async function restartSeries(tx: Tx, series: Restart, selection: Selection, stor
 
 export async function prepareSeedDispatch(tx: Tx, input: Layout & {
   jobId: string; deviceId: string; orgId: string; configId: string; autoSlice?: boolean; ordinaryOnly?: boolean;
+  laterDisabled?: boolean;
 }) {
   const {jobId, deviceId, orgId, configId, storageIdentity} = input;
   const [job] = await tx.select({
@@ -276,11 +277,15 @@ export async function prepareSeedDispatch(tx: Tx, input: Layout & {
     series.nextOrdinal === 1 && !!series.baseSnapshotDbId;
   // Scheduled catch-ups can spend hours in the queue after joining. If
   // slicing has since stopped, select an ordinary base, never a checkpoint.
-  const fallback = series && (series.laterSeries || epochZeroRetry) &&
-    (series.hold || series.reconcileAttempts >= 3 || input.ordinaryOnly) &&
+  const later = series && (series.laterSeries || epochZeroRetry);
+  // The organization may have lost the setting for later backups while the job
+  // waited in the queue. The next backup is then an ordinary one, and a
+  // continuation that the monitor queued does not run.
+  const ordinaryOnly = input.ordinaryOnly || (!!later && !!input.laterDisabled);
+  const fallback = later && (series.hold || series.reconcileAttempts >= 3 || ordinaryOnly) &&
     job.seedOrdinal == null && (job.type === 'scheduled' || job.type === 'manual');
   const ordinaryRetry = !!job.seedSeriesId && (Boolean(fallback) || (!input.autoSlice && epochZeroRetry));
-  if (input.ordinaryOnly && !ordinaryRetry) return undefined;
+  if (ordinaryOnly && !ordinaryRetry) return undefined;
   const layoutChanged = series && (series.layoutFingerprint !== fingerprints.layoutFingerprint ||
     series.storageIdentity !== storageIdentity);
   // Creation leaves destination refusals unstamped. Only dispatch knows the

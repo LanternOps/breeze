@@ -2,7 +2,7 @@ import { and, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import type { db } from '../db';
 import { backupJobs, backupSeedSeries as seeds, devices } from '../db/schema';
 import { notParkedDeviceCondition } from './unassignedPool/selectorPredicate';
-import { AUTO_SLICE_ENABLED, progressiveSeedingEnabledForOrg } from './backupProgressiveSeedingFlag';
+import { laterBackupPartsEnabledForOrg, progressiveSeedingEnabledForOrg } from './backupProgressiveSeedingFlag';
 import { supportsBackupSeed } from './backupHelperProtocols';
 import { isWithinBackupWindow, laterSeriesSql, supersedeSeed, type BackupWindow } from './backupSeedBlock';
 import { deferredSlice, emptySlice, intentionalSeedStop } from './backupSeedOutcome';
@@ -61,8 +61,8 @@ function startsOrdinary(series: Pick<Series, 'hold' | 'reconcileAttempts'>, late
 // All callers hold the selection advisory lock. Lock the open row too: promotion,
 // pause and resume can independently change eligibility while a tick is waiting.
 export async function readSeedGate(tx: Tx, key: Selection, now: Date, monitor?: {id: string; alerts: CheckAlerts}) {
-  const enabled = progressiveSeedingEnabledForOrg(key.orgId);
-  if (!enabled && !monitor) return null;
+  const seeding = progressiveSeedingEnabledForOrg(key.orgId);
+  if (!seeding && !monitor) return null;
   const [row] = await tx.select({
     series: seeds, laterSeries: laterSeriesSql(), capability: devices.backupSeedProtocolVersion,
     status: devices.status, siteId: devices.siteId,
@@ -89,12 +89,12 @@ export async function readSeedGate(tx: Tx, key: Selection, now: Date, monitor?: 
     return null;
   }
   const within = isWithinBackupWindow((policy?.settings?.schedule ?? {}) as BackupWindow, now, policy?.resolvedTimezone);
-  const autoRetry = isAutoRetry(series);
   const capable = helperCanContinue(series, capability);
-  // A monitor tick must not start an ordinary backup every five minutes
-  // during rollback. Manual and scheduled jobs still reach ordinary dispatch.
-  const monitorPaused = monitor && autoRetry && !AUTO_SLICE_ENABLED;
-  const next = seedHold(series, enabled && !monitorPaused, capable, within);
+  // Without its setting a later series waits on hold at any epoch, and the
+  // monitor starts nothing for it. Manual and scheduled jobs run beside it as
+  // ordinary backups. A hold of this kind ends by itself with the setting.
+  const enabled = row.laterSeries ? laterBackupPartsEnabledForOrg(key.orgId) : seeding;
+  const next = seedHold(series, enabled, capable, within);
   if (next.hold !== series.hold || next.holdReason !== series.holdReason) {
     await tx.update(seeds).set({...next, updatedAt: now}).where(eq(seeds.id, series.id));
     Object.assign(series, next);
@@ -116,7 +116,7 @@ export async function readSeedGate(tx: Tx, key: Selection, now: Date, monitor?: 
 /**
  * The selections `readSeedGate` gives a gate for, without its locks and
  * updates: a hold is read as last saved, so a backup window that opened or
- * closed since then is not seen.
+ * closed since then is not seen. The setting for later backups is.
  */
 export async function readOpenSeedSelections(reader: Pick<typeof db, 'select'>, orgId: string) {
   const rows = await reader.select({deviceId: seeds.deviceId, configId: seeds.configId, featureLinkId: seeds.featureLinkId, backupMode: seeds.backupMode,
@@ -124,7 +124,8 @@ export async function readOpenSeedSelections(reader: Pick<typeof db, 'select'>, 
     hold: seeds.hold, reconcileAttempts: seeds.reconcileAttempts, laterSeries: laterSeriesSql(), capability: devices.backupSeedProtocolVersion})
     .from(seeds).innerJoin(devices, and(eq(devices.id, seeds.deviceId), eq(devices.orgId, seeds.orgId)))
     .where(and(eq(seeds.orgId, orgId), isNull(seeds.closedAt), notParkedDeviceCondition()));
-  return rows.filter(row => !startsOrdinary(row, row.laterSeries, helperCanContinue(row, row.capability)));
+  const later = laterBackupPartsEnabledForOrg(orgId);
+  return rows.filter(row => (later || !row.laterSeries) && !startsOrdinary(row, row.laterSeries, helperCanContinue(row, row.capability)));
 }
 
 // The normal failure paths (including the stale-job reaper) all finish the job.
