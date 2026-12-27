@@ -204,6 +204,36 @@ describe('QuotesPage', () => {
     expect(screen.getByTestId('quotes-status-q-draft')).toHaveTextContent('Draft');
   });
 
+  it('forgets a title typed in the create dialog once it is cancelled', async () => {
+    fetchMock.mockImplementation(async (input: string) => {
+      if (input.startsWith('/orgs/organizations')) return json({ data: ORGS });
+      if (input.startsWith('/quotes')) return json({ data: QUOTES });
+      return json({}, false, 404);
+    });
+    render(<QuotesPage />);
+    await waitFor(() => expect(screen.getByTestId('quotes-table')).toBeInTheDocument());
+
+    fireEvent.click(screen.getByTestId('quotes-create-open'));
+    fireEvent.change(await screen.findByTestId('quotes-create-title'), { target: { value: 'Office move' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(screen.getByTestId('quotes-create-open'));
+    expect(await screen.findByTestId('quotes-create-title')).toHaveValue('');
+  });
+
+  // Hover reveals nothing on a touch screen, and a narrow window scrolls the last column away.
+  it('shows Duplicate at rest and keeps it in view beside a scrolled table', async () => {
+    fetchMock.mockImplementation(async (input: string) => {
+      if (input.startsWith('/orgs/organizations')) return json({ data: ORGS });
+      if (input.startsWith('/quotes')) return json({ data: QUOTES });
+      return json({}, false, 404);
+    });
+    render(<QuotesPage />);
+    const duplicate = await screen.findByTestId('quotes-duplicate-q-1');
+    expect(duplicate).not.toHaveClass('opacity-0');
+    expect(duplicate).toHaveClass('pointer-coarse:h-11');
+    expect(duplicate.closest('td')).toHaveClass('sticky', 'right-0');
+  });
+
   it('the row Duplicate action clones the quote and lands in the new draft', async () => {
     fetchMock.mockImplementation(async (input: string, init?: RequestInit) => {
       if (input.startsWith('/orgs/organizations')) return json({ data: ORGS });

@@ -252,6 +252,7 @@ export function QuotesPage({ lockedOrgId }: QuotesPageProps = {}) {
     setNewSiteId('');
     setNewSites([]);
     setNewSource(null);
+    setNewTitle('');
     setCreateOpen(true);
     if (contextOrgId) void loadNewSites(contextOrgId);
   }, [loadNewSites, lockedOrgId]);
@@ -277,7 +278,6 @@ export function QuotesPage({ lockedOrgId }: QuotesPageProps = {}) {
         onUnauthorized: UNAUTHORIZED,
       });
       setCreateOpen(false);
-      setNewTitle('');
       const newId = result?.data?.quote?.id ?? result?.data?.id;
       if (newId) void navigateTo(`/billing/quotes/${newId}`);
       else refresh();
@@ -595,7 +595,8 @@ export function QuotesPage({ lockedOrgId }: QuotesPageProps = {}) {
                         )}
                       </td>
                       <td className="px-3 py-3 text-muted-foreground">{formatDate(qt.createdAt)}</td>
-                      <td className="px-1.5 py-3 text-right">
+                      {/* Stays in view while a narrow window scrolls the other columns. */}
+                      <td className="sticky right-0 bg-card px-1.5 py-3 text-right transition group-hover/row:bg-muted">
                         {canWrite && (
                           <button
                             type="button"
@@ -604,7 +605,7 @@ export function QuotesPage({ lockedOrgId }: QuotesPageProps = {}) {
                             aria-label={t('quotes.page.duplicateAria', { quote: qt.quoteNumber ?? '' })}
                             title={t('quotes.page.duplicate')}
                             data-testid={`quotes-duplicate-${qt.id}`}
-                            className="inline-flex h-7 w-7 items-center justify-center rounded text-muted-foreground opacity-0 transition-opacity hover:bg-muted hover:text-foreground focus:opacity-100 group-hover/row:opacity-100 disabled:opacity-40"
+                            className="inline-flex h-7 w-7 items-center justify-center rounded text-muted-foreground transition hover:bg-muted hover:text-foreground disabled:opacity-40 pointer-coarse:h-11 pointer-coarse:w-11"
                           >
                             {duplicatingId === qt.id
                               ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
