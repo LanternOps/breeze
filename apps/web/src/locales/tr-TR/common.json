@@ -3354,14 +3354,18 @@
       "retire": "Adımları kaldır",
       "success": "Adımlar kaldırıldı.",
       "failed": "Adımlar kaldırılamadı.",
-      "empty": "Henüz incelenmiş adım yok. Burada görmek için bir öneriden adımları kaydedin."
+      "empty": "Henüz incelenmiş adım yok. Burada görmek için bir öneriden adımları kaydedin.",
+      "newestOnly": "Yalnızca en yeni {{count}} incelenmiş adım gösteriliyor.",
+      "confirmTitle": "Bu adımlar kaldırılsın mı?",
+      "confirmBody": "Kaldırılan adımlar artık önerilmez ve bu listeden çıkar."
     },
     "empty": "Henüz hatırlanan düzeltme yok. Düzeltmeler, çalıştırılıp sonuçları gözlemlendikten sonra burada görünür.",
     "loadMore": "Daha fazla yükle",
     "never": "Hiçbir zaman",
     "retry": "Yeniden dene",
     "errors": {
-      "loadFailed": "Düzeltme belleği yüklenemedi."
+      "loadFailed": "Düzeltme belleği yüklenemedi.",
+      "loadMoreFailed": "Daha fazla düzeltme yüklenemedi. Yukarıdakiler hâlâ gösteriliyor."
     }
   },
   "islandError": {
@@ -3507,7 +3511,6 @@
       "refreshFailed": "Bu içerik yenilenemedi. Gösterilen bilgiler güncel olmayabilir."
     },
     "noMatch": {
-      "title": "Eşleşen sonuç yok",
       "titleFor": "Eşleşme yok: {{object}}",
       "description": "Bir filtreyi kaldırmayı veya aramayı değiştirmeyi deneyin.",
       "clearFilters": "Filtreleri temizle"
@@ -3522,6 +3525,35 @@
       "notApplicable": "Uygulanamaz",
       "unknown": "Bilinmiyor",
       "none": "Yok"
+    },
+    "objects": {
+      "sites": "siteler",
+      "catalogItems": "katalog öğeleri",
+      "configurationPolicies": "yapılandırma politikaları",
+      "peripheralPolicies": "çevre birimi politikaları",
+      "events": "etkinlikler",
+      "checks": "denetim sonuçları",
+      "sessions": "oturumlar",
+      "tickets": "biletler",
+      "deployments": "dağıtımlar",
+      "packages": "paketler",
+      "threats": "tehditler",
+      "incidents": "olaylar",
+      "devices": "cihazlar",
+      "recommendations": "öneriler",
+      "updateRings": "güncelleme halkaları",
+      "installs": "yüklemeler",
+      "baselines": "temel çizgiler",
+      "remediations": "düzeltmeler",
+      "elevationRequests": "yükseltme istekleri",
+      "findings": "bulgular",
+      "scripts": "komut dosyaları",
+      "backupJobs": "yedekleme işleri",
+      "monitors": "monitörler",
+      "flows": "akışlar",
+      "applications": "uygulamalar",
+      "alerts": "uyarılar",
+      "deviceGroups": "cihaz grupları"
     }
   },
   "filterBar": {
@@ -3559,7 +3591,8 @@
       "missing": "Okunamadı:",
       "condition": "Bir koşul",
       "group": "Bir koşul grubu"
-    }
+    },
+    "heldBack": "Henüz uygulanmadı:"
   },
   "fleetFindingFilters": {
     "kind": "Bulgu türü",
@@ -3608,5 +3641,11 @@
   },
   "stepUp": {
     "codeWrong": "Bu kod yanlış. Her kod yalnızca bir kez geçerlidir; kimlik doğrulama uygulamanızdaki sonraki kodu bekleyip yeniden deneyin."
+  },
+  "deviceConditionPicker": {
+    "search": "Cihaz ara",
+    "none": "Eşleşen cihaz yok",
+    "failed": "Cihazlar yüklenemedi",
+    "label": "Cihaz"
   }
 }

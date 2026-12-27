@@ -62,7 +62,12 @@
         "invalidRecipients": "Hesabınız tasarımcının alıcısı olarak ayarlanamadı. Ayarlar → Yapay Zekâ Aracıları altında bir alıcı ekleyin."
       }
     },
-    "evidenceTruncated": "Kanıtlar kısaltıldı — bu tasarım tüm filoyu görmedi."
+    "evidenceTruncated": "Kanıtlar kısaltıldı — bu tasarım tüm filoyu görmedi.",
+    "sitesLoadError": "Sahalar yüklenemedi.",
+    "runFailed": "Çalıştırma bir Filo Tasarımı üretmeden sona erdi.",
+    "openRun": "Çalıştırmayı aç",
+    "openDesign": "Bu tasarımı aç",
+    "newestOnly": "Yalnızca en yeni {{count}} tasarım gösteriliyor."
   },
   "sections": {
     "found": "Neler bulundu",
@@ -133,7 +138,9 @@
     "rollback": "Uygulananları geri al",
     "rollbackDone": "{{count}} öğe geri alındı.",
     "rollbackRefused": "Bazı öğeler geri alınamadı:",
-    "close": "Kapat"
+    "close": "Kapat",
+    "rollbackConfirmTitle": "Bu tasarım geri alınsın mı?",
+    "rollbackConfirmBody": "Bu tasarımın belirlediği cihaz grupları, ilkeler ve roller geri alınır. O zamandan beri değişenler olduğu gibi kalır, oluşturulan betikler kitaplıkta kalır."
   },
   "errors": {
     "genericPreview": "Bu Filo Tasarımının önizlemesi başarısız oldu.",
@@ -160,6 +167,12 @@
       "item": "Öğe",
       "scope": "İşlev / ilke",
       "detail": "Ayrıntı"
+    },
+    "kinds": {
+      "watch": "İzleme",
+      "rule": "Kural",
+      "assignment": "Atama",
+      "group_member": "Grup üyesi"
     }
   },
   "evidence": {

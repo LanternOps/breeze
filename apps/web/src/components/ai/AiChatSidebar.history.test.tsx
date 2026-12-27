@@ -111,7 +111,7 @@ beforeEach(() => {
     const h = routes.get(String(url));
     return h ? h() : json({}, 404);
   });
-  routes.set('/ai/sessions?status=active', () => json({
+  routes.set('/ai/sessions?status=active&limit=21', () => json({
     data: [listRow(S), listRow(PANEL), listRow(PLAIN), listRow(TOPO, { type: 'topology' })],
   }));
   for (const id of [S, PANEL, PLAIN]) {
@@ -142,7 +142,7 @@ afterEach(() => {
 describe('History list', () => {
   it('opening History sends exactly one GET /ai/sessions?status=active and lists the topology row too', async () => {
     await openHistory();
-    expect(urls().filter((u) => u === '/ai/sessions?status=active')).toHaveLength(1);
+    expect(urls().filter((u) => u === '/ai/sessions?status=active&limit=21')).toHaveLength(1);
     expect(urls().some((u) => u.startsWith('/ai/sessions/search'))).toBe(false);
     expect(rowEl(TOPO)).toBeDefined();
   });

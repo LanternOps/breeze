@@ -6,7 +6,7 @@
  * leave a stale tool list under a button that looks like it worked. The page
  * polls the source row until `lastDiscoveredAt` moves, bounded.
  */
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -29,7 +29,8 @@ vi.mock('../../stores/auth', () => ({
     selector({ user: { canManagePartnerWide: true } }),
 }));
 vi.mock('../../stores/orgStore', () => ({
-  useOrgStore: (selector: (s: { currentOrgId: string | null }) => unknown) => selector({ currentOrgId: 'org-1' }),
+  useOrgStore: (selector: (s: { currentOrgId: string | null; organizations: unknown[] }) => unknown) =>
+    selector({ currentOrgId: 'org-1', organizations: [] }),
 }));
 vi.mock('../../hooks/useDefaultOwnerScope', () => ({
   useDefaultOwnerScope: () => ({ isPartnerScope: true, defaultOwnerScope: 'partner' }),
@@ -312,5 +313,48 @@ describe('ToolSourceDetail — openapi diagnostics (#5217)', () => {
     render(<ToolSourceDetail sourceId="s-1" />);
     expect((await screen.findByTestId('tool-source-skipped')).textContent).toContain('some_future_reason');
     expect(screen.getByTestId('tool-source-warnings').textContent).toContain('some_future_warning');
+  });
+});
+
+describe('ToolSourceDetail — a discovery that takes its time', () => {
+  async function startDiscovery() {
+    render(<ToolSourceDetail sourceId="s-1" />);
+    await screen.findByTestId('tool-source-detail');
+    vi.useFakeTimers();
+    fireEvent.click(screen.getByTestId('tool-source-rediscover'));
+    await act(() => vi.advanceTimersByTimeAsync(0));
+  }
+  const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+
+  it('keeps the page when one read fails, says so, and drops the note with the next answer', async () => {
+    api.getToolSource.mockResolvedValueOnce(source()).mockRejectedValueOnce(new Error('boom')).mockResolvedValue(source());
+    await startDiscovery();
+    await pass(3100);
+    expect(screen.getByTestId('tool-source-detail')).toBeInTheDocument();
+    expect(screen.getByTestId('tool-source-refresh-failed')).toBeInTheDocument();
+    await pass(3100);
+    expect(screen.queryByTestId('tool-source-refresh-failed')).toBeNull();
+  });
+
+  it('says after a minute that it goes on, and can be asked again', async () => {
+    await startDiscovery();
+    await pass(61_000);
+    const note = screen.getByTestId('tool-source-still-discovering');
+    expect(note).toHaveTextContent('Discovery is taking longer than a minute and goes on in the background.');
+    api.getToolSource.mockResolvedValue(source({ lastDiscoveredAt: '2026-10-16T02:00:00.000Z' }));
+    fireEvent.click(screen.getByTestId('tool-source-check-again'));
+    await pass(0);
+    expect(screen.queryByTestId('tool-source-still-discovering')).toBeNull();
+  });
+
+  it('stops, and does not say that it goes on, when the discovery failed', async () => {
+    await startDiscovery();
+    api.getToolSource.mockResolvedValue(source({ status: 'error', lastError: 'refused', updatedAt: '2026-10-16T02:00:00.000Z' }));
+    await pass(3100);
+    const calls = api.getToolSource.mock.calls.length;
+    await pass(61_000);
+    expect(api.getToolSource.mock.calls.length).toBe(calls);
+    expect(screen.queryByTestId('tool-source-still-discovering')).toBeNull();
+    expect(screen.getByTestId('tool-source-last-error')).toHaveTextContent('refused');
   });
 });

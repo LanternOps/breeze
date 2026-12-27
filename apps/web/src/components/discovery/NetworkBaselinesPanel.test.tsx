@@ -101,6 +101,12 @@ describe('NetworkBaselinesPanel topology note (site location W2)', () => {
   });
 });
 
+it('a wide table scrolls in its own box, not the page', async () => {
+  render(<NetworkBaselinesPanel currentOrgId="org-1" currentSiteId="site-1" siteOptions={[{ id: 'site-1', name: 'HQ' }]} />);
+  // jsdom has no layout: a grid column grows to its content unless its minimum is taken away.
+  expect((await screen.findByRole('heading', { name: 'Network Baselines' })).closest('.rounded-lg')).toHaveClass('min-w-0');
+});
+
 describe('baselines that could not be read', () => {
   const panel = () => render(
     <NetworkBaselinesPanel currentOrgId="org-1" currentSiteId={null} siteOptions={[{ id: 'site-1', name: 'HQ' }]} />,

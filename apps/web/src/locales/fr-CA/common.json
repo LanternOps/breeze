@@ -3354,14 +3354,18 @@
       "retire": "Retirer les étapes",
       "success": "Étapes retirées.",
       "failed": "Impossible de retirer les étapes.",
-      "empty": "Aucune étape révisée pour l’instant. Enregistrez des étapes à partir d’une suggestion pour les voir ici."
+      "empty": "Aucune étape révisée pour l’instant. Enregistrez des étapes à partir d’une suggestion pour les voir ici.",
+      "newestOnly": "Seules les {{count}} étapes révisées les plus récentes sont affichées.",
+      "confirmTitle": "Retirer ces étapes?",
+      "confirmBody": "Les étapes retirées ne sont plus suggérées et quittent cette liste."
     },
     "empty": "Aucun correctif mémorisé pour l’instant. Les correctifs apparaissent ici après leur exécution et l’observation de leur résultat.",
     "loadMore": "Charger plus",
     "never": "Jamais",
     "retry": "Réessayer",
     "errors": {
-      "loadFailed": "Impossible de charger la mémoire des correctifs."
+      "loadFailed": "Impossible de charger la mémoire des correctifs.",
+      "loadMoreFailed": "Impossible de charger plus de correctifs. Ceux ci-dessus restent affichés."
     }
   },
   "islandError": {
@@ -3507,7 +3511,6 @@
       "refreshFailed": "Impossible d'actualiser ce contenu. Les données affichées peuvent être obsolètes."
     },
     "noMatch": {
-      "title": "Aucun résultat ne correspond",
       "titleFor": "Aucune correspondance : {{object}}",
       "description": "Essayez de retirer un filtre ou de modifier la recherche.",
       "clearFilters": "Effacer les filtres"
@@ -3522,6 +3525,35 @@
       "notApplicable": "Sans objet",
       "unknown": "Inconnu",
       "none": "Aucun"
+    },
+    "objects": {
+      "sites": "sites",
+      "catalogItems": "articles du catalogue",
+      "configurationPolicies": "politiques de configuration",
+      "peripheralPolicies": "politiques de périphériques",
+      "events": "événements",
+      "checks": "résultats de vérification",
+      "sessions": "sessions",
+      "tickets": "billets",
+      "deployments": "déploiements",
+      "packages": "paquets",
+      "threats": "menaces",
+      "incidents": "incidents",
+      "devices": "appareils",
+      "recommendations": "recommandations",
+      "updateRings": "anneaux de mise à jour",
+      "installs": "installations",
+      "baselines": "références",
+      "remediations": "corrections",
+      "elevationRequests": "demandes d’élévation",
+      "findings": "constats",
+      "scripts": "scripts",
+      "backupJobs": "tâches de sauvegarde",
+      "monitors": "moniteurs",
+      "flows": "flux",
+      "applications": "logiciels",
+      "alerts": "alertes",
+      "deviceGroups": "groupes d’appareils"
     }
   },
   "filterBar": {
@@ -3559,7 +3591,8 @@
       "missing": "Impossible à lire :",
       "condition": "Une condition",
       "group": "Un groupe de conditions"
-    }
+    },
+    "heldBack": "Pas encore appliqué :"
   },
   "fleetFindingFilters": {
     "kind": "Type de constat",
@@ -3608,5 +3641,11 @@
   },
   "stepUp": {
     "codeWrong": "Ce code est incorrect. Chaque code ne sert qu’une fois : attendez le suivant dans votre application d’authentification et réessayez."
+  },
+  "deviceConditionPicker": {
+    "search": "Rechercher des appareils",
+    "none": "Aucun appareil ne correspond",
+    "failed": "Impossible de charger les appareils",
+    "label": "Dispositif"
   }
 }

@@ -1104,6 +1104,7 @@ export function DeviceListView(props: DeviceListViewProps) {
       listId={listId}
       hashPrefix={hashPrefix}
       label={label}
+      object={t('common:stateParts.objects.devices')}
       columns={columns}
       defaultColumns={defaultColumns as string[]}
       source={source}

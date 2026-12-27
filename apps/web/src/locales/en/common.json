@@ -3357,14 +3357,18 @@
       "retire": "Retire steps",
       "success": "Steps retired.",
       "failed": "Could not retire the steps.",
-      "empty": "No reviewed steps yet. Save steps from a suggestion to see them here."
+      "empty": "No reviewed steps yet. Save steps from a suggestion to see them here.",
+      "newestOnly": "Only the newest {{count}} reviewed steps are shown.",
+      "confirmTitle": "Retire these steps?",
+      "confirmBody": "Retired steps are no longer suggested and leave this list."
     },
     "empty": "No fixes remembered yet. Fixes appear here after they are run and their outcome is observed.",
     "loadMore": "Load more",
     "never": "Never",
     "retry": "Try again",
     "errors": {
-      "loadFailed": "Could not load fix memory."
+      "loadFailed": "Could not load fix memory.",
+      "loadMoreFailed": "Could not load more fixes. The ones above are still shown."
     }
   },
   "islandError": {
@@ -3507,7 +3511,6 @@
       "refreshFailed": "This could not be refreshed. What is shown may be out of date."
     },
     "noMatch": {
-      "title": "No results match",
       "titleFor": "No {{object}} match",
       "description": "Try removing a filter or changing the search.",
       "clearFilters": "Clear filters"
@@ -3522,6 +3525,35 @@
       "notApplicable": "Not applicable",
       "unknown": "Unknown",
       "none": "None"
+    },
+    "objects": {
+      "sites": "sites",
+      "catalogItems": "catalog items",
+      "configurationPolicies": "configuration policies",
+      "peripheralPolicies": "peripheral policies",
+      "events": "events",
+      "checks": "check results",
+      "sessions": "sessions",
+      "tickets": "tickets",
+      "deployments": "deployments",
+      "packages": "packages",
+      "threats": "threats",
+      "incidents": "incidents",
+      "devices": "devices",
+      "recommendations": "recommendations",
+      "updateRings": "update rings",
+      "installs": "installs",
+      "baselines": "baselines",
+      "remediations": "remediations",
+      "elevationRequests": "elevation requests",
+      "findings": "findings",
+      "scripts": "scripts",
+      "backupJobs": "backup jobs",
+      "monitors": "monitors",
+      "flows": "flows",
+      "applications": "applications",
+      "alerts": "alerts",
+      "deviceGroups": "device groups"
     }
   },
   "filterBar": {
@@ -3559,7 +3591,8 @@
       "missing": "Could not be read:",
       "condition": "A condition",
       "group": "A group of conditions"
-    }
+    },
+    "heldBack": "Not applied yet:"
   },
   "fleetFindingFilters": {
     "kind": "Finding type",
@@ -3608,5 +3641,11 @@
   },
   "stepUp": {
     "codeWrong": "This code is wrong. Each code works once, so wait for the next one in your authenticator app and try again."
+  },
+  "deviceConditionPicker": {
+    "search": "Search devices",
+    "none": "No devices match",
+    "failed": "Devices could not be loaded",
+    "label": "Device"
   }
 }

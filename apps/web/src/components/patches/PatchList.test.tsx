@@ -139,9 +139,9 @@ describe('PatchList name column keeps a readable width (#14316)', () => {
     const byLabel = (re: RegExp) => headers.find((h) => re.test(h.textContent ?? ''))!;
 
     expect(byLabel(/patch/i).className).toMatch(/min-w-\[/);
-    // hidden only below 2xl (1536px)
+    // With these two a German table is still wider than its box at 1536px.
     for (const re of [/source/i, /^os/i]) {
-      expect(byLabel(re).className).toMatch(/\bhidden\b.*2xl:table-cell/);
+      expect(byLabel(re).className).toMatch(/\bhidden\b.*min-\[1800px\]:table-cell/);
     }
     // visible as columns at 1440: either never hidden, or hidden only below a breakpoint at or under 1440px
     for (const re of [/severity/i, /release/i, /devices/i]) {
@@ -154,7 +154,7 @@ describe('PatchList name column keeps a readable width (#14316)', () => {
     const id = '11111111-1111-1111-1111-111111111111';
     render(<PatchList patches={[makePatch({ id, outstandingDeviceCount: 3 })]} loadPatchDevices={async () => ({ devices: [], total: 0 })} />);
     const meta = screen.getAllByTestId(`patch-row-${id}-meta`)[0];
-    expect(meta).toHaveTextContent(/third_party/i);
+    expect(meta).toHaveTextContent(/third-party/i);
     expect(meta).toHaveTextContent(/windows/i);
     expect(meta).toHaveTextContent(/3 devices/i);
     expect(screen.getAllByTestId(`patch-row-${id}-severity-chip`)[0].className).toMatch(/min-\[1400px\]:hidden/);
@@ -903,5 +903,30 @@ describe('PatchList same-title rows (#9533)', () => {
     expect(desktop.getByTestId('patch-row-a-disambiguator')).toHaveTextContent('Package version 26100.1 · Catalog ID kb-a-guid');
     expect(desktop.getByTestId('patch-row-b-disambiguator')).toHaveTextContent('Catalog ID kb-b-guid');
     expect(desktop.queryByTestId('patch-row-c-disambiguator')).toBeNull();
+  });
+});
+
+describe('PatchList rows read like the filter and fit', () => {
+  it('names the source as the filter does, in the line under the title, the column and the card', () => {
+    const { container } = render(<PatchList patches={[makePatch({ source: 'third_party' })]} />);
+    expect(container).not.toHaveTextContent('third_party');
+    const desktop = within(screen.getByTestId('responsive-table-desktop'));
+    expect(desktop.getAllByText(/^Third-party/)).toHaveLength(2);
+    expect(within(screen.getByTestId('responsive-table-cards')).getByText('Third-party')).toBeInTheDocument();
+  });
+
+  it('a source the filter does not know is shown as it came', () => {
+    render(<PatchList patches={[makePatch({ source: 'acme_feed' as Patch['source'] })]} />);
+    expect(within(screen.getByTestId('responsive-table-desktop')).getAllByText(/^acme_feed/)).toHaveLength(2);
+  });
+
+  it('the buttons of a row go on a second line before the table grows wider than its box', () => {
+    render(<PatchList patches={[makePatch({ approvalStatus: 'approved' })]} onDeploy={vi.fn()} onUnapprove={vi.fn()} />);
+    const id = makePatch().id;
+    const desktop = within(screen.getByTestId('responsive-table-desktop'));
+    // jsdom has no layout. The title must not claim the whole width, or the buttons would always be on two lines.
+    expect(desktop.getByTestId(`patch-row-${id}-details`).parentElement).toHaveClass('flex-wrap', 'min-[1800px]:flex-nowrap');
+    expect(desktop.getByRole('columnheader', { name: /^patch/i })).toHaveClass('min-[1800px]:w-full');
+    expect(desktop.getByRole('columnheader', { name: /^patch/i })).not.toHaveClass('w-full');
   });
 });

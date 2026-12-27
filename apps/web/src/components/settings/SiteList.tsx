@@ -302,7 +302,7 @@ export default function SiteList({
               {filteredSites.length === 0 ? (
                 <tr>
                   <td colSpan={columnCount} className="px-4 py-6 text-center text-sm text-muted-foreground">
-                    {noMatch ? <NoMatchState size="sm" onClearFilters={clearSearch} testId="sites-no-match" /> : emptyText}
+                    {noMatch ? <NoMatchState object={t('common:stateParts.objects.sites')} size="sm" onClearFilters={clearSearch} testId="sites-no-match" /> : emptyText}
                   </td>
                 </tr>
               ) : (
@@ -333,7 +333,7 @@ export default function SiteList({
           filteredSites.length === 0 ? (
             <DataCard>
               {noMatch ? (
-                <NoMatchState size="sm" onClearFilters={clearSearch} testId="sites-card-no-match" />
+                <NoMatchState object={t('common:stateParts.objects.sites')} size="sm" onClearFilters={clearSearch} testId="sites-card-no-match" />
               ) : (
                 <p className="py-2 text-center text-sm text-muted-foreground">{emptyText}</p>
               )}

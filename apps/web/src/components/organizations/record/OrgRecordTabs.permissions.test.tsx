@@ -76,3 +76,28 @@ it('a reader sees every site, opens it, and is offered no Delete', async () => {
   fireEvent.click(screen.getByTestId('site-row-site-1'));
   expect(navigateTo).toHaveBeenCalledWith('/settings/sites/site-1');
 });
+
+describe('a document in the list', () => {
+  const DOC = {
+    id: 'd-1', orgId: ORG, title: 'Firewall baseline', description: null, category: 'baseline', contentType: 'application/pdf',
+    byteSize: 2048, sha256: 'a'.repeat(64), originalFilename: 'fw.pdf', uploadedByUserId: 'u1', portalVisible: true,
+    supersedesDocumentId: null, supersededByDocumentId: null, createdAt: '2026-10-01T00:00:00.000Z',
+  };
+  it.each([
+    ['documents:write', ['documents:read', 'documents:write'], true],
+    ['the read permission alone', ['documents:read'], false],
+    ['permissions not loaded yet', undefined, false],
+  ] as const)('%s: Replace, Delete and the portal tick box', async (_case, permissions, offered) => {
+    fetchMock.mockImplementation(async () => json({ data: [DOC] }));
+    signIn(permissions && [...permissions]);
+    await show(() => <OrgDocumentsTab orgId={ORG} orgName="Acme" orgFetch={orgFetch} />);
+    for (const id of ['replace', 'delete', 'portal']) {
+      expect(screen.queryByTestId(`org-document-${id}-d-1`) !== null, id).toBe(offered);
+    }
+    // Everyone reads the row, downloads the file and sees whether the portal shows it.
+    const row = screen.getByTestId('org-document-row-d-1');
+    expect(row).toHaveTextContent('Firewall baseline');
+    expect(screen.getByTestId('org-document-download-d-1')).toBeInTheDocument();
+    if (!offered) expect(screen.getByTestId('org-document-portal-text-d-1')).toHaveTextContent('Yes');
+  });
+});

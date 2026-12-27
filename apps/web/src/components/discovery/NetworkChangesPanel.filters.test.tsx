@@ -120,12 +120,22 @@ describe('NetworkChangesPanel: no change matches the filters', () => {
     ? res({ data: profiles }) : res({ data: [], pagination: { total: 0 } })));
   const desktop = () => within(screen.getByTestId('responsive-table-desktop'));
 
+  it.each([['alerting off', [quiet]], ['alerting on', [{ ...quiet, alertSettings: { enabled: true } }]]])('without a filter it leads to the acknowledged ones, and only then says that none are recorded (%s)', async (_name, profiles) => {
+    answerProfiles(profiles);
+    window.history.replaceState(null, '', '/discovery#changes');
+    render(<NetworkChangesPanel currentOrgId="org-1" siteOptions={SITES} />);
+    expect(await desktop().findByText('No unacknowledged change events.')).toBeInTheDocument();
+    fireEvent.click(desktop().getByRole('button', { name: 'Show acknowledged too' }));
+    expect(await desktop().findByText('No change events recorded yet.')).toBeInTheDocument();
+    expect(window.location.hash).toBe('#changes&changes.ack=all');
+    expect(reads().at(-1)).not.toHaveProperty('acknowledged');
+  });
+
   it.each([
     ['Since', `changes.since=${encodeURIComponent('2026-12-01T08:30:00.000Z')}`],
     ['Profile', 'changes.profile=p-1'],
     ['Event type', 'changes.type=rogue_device'],
     ['Acknowledged', 'changes.ack=true'],
-    ['all states', 'changes.ack=all'],
     ['Baseline', `changes.baseline=${BASELINE}`],
   ])('%s: says that none match, and clears the filter', async (_name, filter) => {
     answerProfiles([quiet]);
@@ -134,7 +144,9 @@ describe('NetworkChangesPanel: no change matches the filters', () => {
     expect(await desktop().findByText('No change events match the selected filters.')).toBeInTheDocument();
     expect(desktop().queryByText('No change events recorded yet.')).not.toBeInTheDocument();
     fireEvent.click(desktop().getByRole('button', { name: 'Clear filters' }));
-    expect(await desktop().findByText('No change events recorded yet.')).toBeInTheDocument();
+    // Without a filter the list holds the unacknowledged ones only, so it says no more than that.
+    expect(await desktop().findByText('No unacknowledged change events.')).toBeInTheDocument();
+    expect(desktop().queryByText('No change events recorded yet.')).not.toBeInTheDocument();
     expect(window.location.hash).toBe('#changes');
     expect(reads().at(-1)).toEqual({ orgId: 'org-1', acknowledged: 'false', limit: expect.any(String) });
     expect(desktop().queryByRole('button', { name: 'Clear filters' })).not.toBeInTheDocument();

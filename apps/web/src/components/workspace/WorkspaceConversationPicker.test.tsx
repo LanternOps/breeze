@@ -42,7 +42,7 @@ beforeEach(() => {
   fetchMock.mockReset();
   fetchMock.mockImplementation(async (url: string | URL | Request) => {
     const u = String(url);
-    if (u === '/ai/sessions?status=active') {
+    if (u === '/ai/sessions?status=active&limit=21') {
       return json({ data: [row(A), row(B, { orgId: 'org-2', deviceId: 'dev-1' }), row(T, { type: 'topology' }), row(C, { type: 'script_builder' })] });
     }
     if (u.startsWith('/ai/sessions/search')) {
@@ -68,7 +68,7 @@ describe('WorkspaceConversationPicker', () => {
     expect(screen.getByRole('dialog')).toHaveAccessibleName('Open a past conversation');
     expect(picker).toHaveTextContent('Open a past conversation');
     await waitFor(() => expect(rowIds()).toEqual([A, B]));
-    expect(urls().filter((u) => u === '/ai/sessions?status=active')).toHaveLength(1);
+    expect(urls().filter((u) => u === '/ai/sessions?status=active&limit=21')).toHaveLength(1);
   });
 
   it('rows carry the org and Device chips', async () => {
@@ -120,6 +120,6 @@ describe('WorkspaceConversationPicker', () => {
     await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
     rerender(<WorkspaceConversationPicker open onClose={vi.fn()} onPick={vi.fn()} />);
     expect(screen.getByTestId('ai-conversation-search')).toHaveValue('');
-    await waitFor(() => expect(urls().filter((u) => u === '/ai/sessions?status=active')).toHaveLength(2));
+    await waitFor(() => expect(urls().filter((u) => u === '/ai/sessions?status=active&limit=21')).toHaveLength(2));
   });
 });

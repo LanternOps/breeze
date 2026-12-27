@@ -81,3 +81,10 @@ describe('RunArtifactsSection (spec §5.8, §8)', () => {
     expect(getByTestId('run-artifact-preview-a2').textContent).toContain('<img src=x');
   });
 });
+
+describe('RunArtifactsSection wording', () => {
+  it('says the kind of a file from the locales', () => {
+    const { getByTestId } = render(<RunArtifactsSection artifacts={[artifact]} orgId="org-1" />);
+    expect(getByTestId('run-artifact-row-a1')).toHaveTextContent('aiAgentsPage.runs.detail.artifacts.kinds.output');
+  });
+});
