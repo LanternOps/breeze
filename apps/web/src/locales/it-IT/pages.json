@@ -342,7 +342,6 @@
     "description": "Identità fiscale e indirizzo di fatturazione usati nelle fatture di questa organizzazione."
   },
   "alertsCorrelationsPage": {
-    "heading": "Correlazioni degli avvisi",
     "description": "Rivedi gli incidenti di avvisi raggruppati, le prove condivise e la RCA su richiesta."
   },
   "reportsBuilderPage": {
@@ -382,8 +381,5 @@
   "maturity": {
     "beta": "Beta",
     "betaDisclaimer": "Questa funzionalità è in versione beta. Funziona, ma potrebbe cambiare e non è stata testata su tutte le configurazioni."
-  },
-  "breadcrumbs": {
-    "alertsDelivery": "Consegna"
   }
 }

@@ -19,6 +19,7 @@ import { OverdueDeviceRow } from './OverdueDeviceRow';
 import { OverdueDevicesDialog } from './OverdueDevicesDialog';
 import type { OverdueRun } from './useOverdueRun';
 import { ErrorState } from '../shared/states/ErrorState';
+import { TabIntro } from '../shared/TabIntro';
 import BackupRunResult, { type BackupRunOutcome, groupDevices, NotStartedList, type RunAllPreview } from './BackupRunResult';
 import {
   type AttentionItem,
@@ -246,10 +247,7 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
   );
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-muted-foreground">
-          {t('backupOverviewContent.monitorProtectionCoverageStorageTrendsAndRecentActivity')}
-        </p>
+      <TabIntro actions={(
         <button
           type="button"
           onClick={handleRunAllClick}
@@ -259,7 +257,9 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
           {runAllLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <PlayCircle className="h-4 w-4" />}
           {t('backupOverviewContent.runAllBackups')}
         </button>
-      </div>
+      )}>
+        {t('backupOverviewContent.monitorProtectionCoverageStorageTrendsAndRecentActivity')}
+      </TabIntro>
 
       {runAllResult && <BackupRunResult outcome={runAllResult} testId="backup-run-all-result" />}
 
