@@ -251,6 +251,8 @@ To deploy with monitoring:
 docker compose -f docker-compose.yml -f docker-compose.monitoring.yml up -d
 ```
 
+If you run [several API containers](/deploy/scaling/#several-api-containers), add `docker-compose.monitoring.yml` to `COMPOSE_FILE` in `.env` instead and run `docker compose up -d`.
+
 Add a Grafana password to `.env`:
 
 ```bash

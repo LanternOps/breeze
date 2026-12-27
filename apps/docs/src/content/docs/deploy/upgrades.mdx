@@ -113,7 +113,7 @@ Run every command in the directory that holds `docker-compose.yml`. The commands
 |---|---|---|
 | **When** | The [version-specific notes](#version-specific-notes) tell you to stop every old API and worker in the same step, or not to run the new version beside an older one. Also when `.env` sets `BINARY_SOURCE=local`: the new agent files must be in place before the API containers start. | None of that applies. |
 | **Users and agents** | Lose the connection until the first new container is ready, as with one API container. | Keep working. [What people notice](/deploy/scaling/#replacing-one-container) |
-| **Time** | A few minutes. | In our lab, 18 minutes with two containers and 1,000 agents, and 33 minutes with three and 2,000. |
+| **Time** | As long as an upgrade with one API container. | Longer. In our lab, 18 minutes with two containers and 1,000 agents, and 33 minutes with three and 2,000. That includes spreading the agents at the end. |
 
 One container at a time means that the old and the new version run side by side for that time, and that the new one changes the database while the old one still works with it. That is why the notes decide.
 
@@ -125,7 +125,7 @@ One container at a time means that the old and the new version run side by side 
   bash guided-setup.sh --upgrade <version> --no-up
   ```
 
-  At the end the script prints commands. Do not run its `pull` and `up -d`: they use `docker-compose.yml` alone and would go back to one API container. If it also prints commands with `binaries-init`, run those after the `pull` below.
+  At the end the script prints commands. Do not run its `pull` and `up -d`: they use `docker-compose.yml` alone and would go back to one API container. It also prints one or more commands with `binaries-init`; run those after the `pull` below.
 - **Tag-form images:** set `BREEZE_VERSION` in `.env`.
 
 Then fetch the images. Nothing restarts yet:
@@ -150,7 +150,7 @@ Take the containers in this order: first those without AI sessions, last the one
 
 <Steps>
 
-1. **Check that every API container is serving.** Each must answer `{"status":"ok"}`.
+1. **Check that every API container is serving.** Ask each one that you run. Each must answer `{"status":"ok"}`.
 
    ```bash
    docker compose exec -T api wget -qO- http://127.0.0.1:3001/health/serving
@@ -182,7 +182,7 @@ Take the containers in this order: first those without AI sessions, last the one
 
 </Steps>
 
-**Never leave a container empty.** An emptied container gets no requests until it is replaced or put back. If your connection to the server breaks during a drain, or you stop halfway, look at each container:
+**Never leave a container empty.** An emptied container is out of normal traffic until it is replaced or put back. If your connection to the server breaks during a drain, or you stop halfway, look at each container:
 
 ```bash
 docker compose exec -T api-2 node dist/scripts/api-drain.cjs status
@@ -211,8 +211,7 @@ docker compose exec -T api-2 node dist/scripts/api-drain.cjs cancel
 1. **Check the versions.** Every Breeze container must have the new image:
 
    ```bash
-   docker compose ps --all --format '{{.Service}} {{.Status}}'
-   docker compose images
+   docker compose ps --all --format '{{.Service}} {{.Image}} {{.Status}}'
    ```
 
 2. **Recreate the proxy if its files changed.** Compose does not notice a new `docker/Caddyfile.prod` or `docker/render-caddy-api-slots.sh`. This closes every connection once:
@@ -221,7 +220,7 @@ docker compose exec -T api-2 node dist/scripts/api-drain.cjs cancel
    docker compose up -d --no-deps --force-recreate caddy
    ```
 
-3. **Spread the agents again, if you like.** Agents stay where they are, so the container that you replaced last has almost none. Requests are spread evenly all the same. To even out the connections, wait until all agents are back and read `"sockets"` for each container:
+3. **Spread the agents again, if you like.** Agents stay where they are, so the container that you replaced last has almost none. Requests are still spread evenly. To even out the connections, wait until all agents are back and read `"sockets"` for each container:
 
    ```bash
    docker compose exec -T api node dist/scripts/api-drain.cjs status
@@ -288,6 +287,7 @@ Run every command from the directory that holds `docker-compose.yml` and `.env`.
 ```bash
 dc() { docker compose -f docker-compose.yml --env-file .env "$@"; }
 # Add every other -f file you normally deploy with, in the same order.
+# With several API containers that includes: -f deploy/docker-compose.multi-api.yml
 env | grep -E '^POSTGRES_(IMAGE_REF|DATA_VOLUME)=' && echo 'STOP: unset these first'
 ```
 
@@ -312,6 +312,7 @@ The last line must print nothing. Compose prefers a variable exported in your sh
    ```bash
    dc stop api
    dc --profile worker-split stop worker   # only if you run the separate worker
+   dc stop api-2 worker                    # only with several API containers; add api-3 and api-4 if you run them
    ```
 
    Leave `postgres` and `redis` running. Agents keep running on the devices and reconnect when the API is back.

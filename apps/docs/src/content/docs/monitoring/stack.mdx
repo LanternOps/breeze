@@ -14,6 +14,8 @@ Breeze includes an optional observability stack as a separate Docker Compose ove
 docker compose -f docker-compose.yml -f docker-compose.monitoring.yml up -d
 ```
 
+If you run [several API containers](/deploy/scaling/#several-api-containers), do not use this command. Add `docker-compose.monitoring.yml` to `COMPOSE_FILE` in `.env` and run `docker compose up -d`.
+
 ## Components
 
 | Component | Port | Purpose |

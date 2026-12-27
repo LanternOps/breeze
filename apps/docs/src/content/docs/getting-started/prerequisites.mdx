@@ -38,11 +38,11 @@ We ran these sizes in our lab, with simulated agents. They are measurements, not
 | 1,000 | 1 | 4 vCPU / 8 GB | 56 | 213 to 240 ms | 42 to 44 % | Enough. The API container was busy half of the time. |
 | 1,000 | 2 | 8 vCPU / 16 GB | 56 | 213 ms | 35 % | Enough. |
 | 1,000 | 3 | 8 vCPU / 16 GB | 68 | 213 ms | 36 % | Enough. No better than two. |
-| 2,000 | 1 | 4 vCPU / 8 GB | 60 | over 28 s | 89 % | **Not enough.** The API container had no time left. It refused requests, and heartbeats were lost. |
-| 2,000 | 1, prepared statements | 4 vCPU / 8 GB | 59 | 608 ms | 54 % | **At its limit.** No heartbeat was refused, but there was no room left. |
-| 2,000 | 2 | 8 vCPU / 16 GB | 59 | 551 to 596 ms | 62 to 64 % | Works, but slowly. PostgreSQL was the limit. |
+| 2,000 | 1 | 4 vCPU / 8 GB | 60 | over 28 s | 89 % | **Not enough.** The CPU core of the API container was fully busy. It refused requests, and heartbeats were lost. |
+| 2,000 | 1, prepared statements | 4 vCPU / 8 GB | 59 | 608 ms | 54 % | **At its limit.** No heartbeat was refused, but the CPU core of the API container was fully busy at peaks. |
+| 2,000 | 2 | 8 vCPU / 16 GB | 59 | 551 to 596 ms | 62 to 64 % | Works, but slowly. PostgreSQL was the likely limit. |
 | 2,000 | 2, prepared statements | 8 vCPU / 16 GB | 59 | 245 ms | 36 % | Enough, but not for an [update with a drain](/deploy/scaling/#the-others-must-carry-the-whole-fleet). |
-| 2,000 | 3 | 8 vCPU / 16 GB | 72 | 596 ms | 68 % | Works, but slowly. PostgreSQL was the limit, so the third container did not help. |
+| 2,000 | 3 | 8 vCPU / 16 GB | 72 | 596 ms | 68 % | Works, but slowly. PostgreSQL was the likely limit: the third container did not help. |
 | 2,000 | 3, prepared statements | 8 vCPU / 16 GB | 70 | 143 ms | 40 % | Enough, also for an update with a drain. |
 | 5,000 or 10,000 | | | | | | Not measured. |
 
@@ -53,13 +53,13 @@ We ran these sizes in our lab, with simulated agents. They are measurements, not
 - **Heartbeat p95:** 95 % of the agents' heartbeats were answered within this time. At 500 and 1,000 agents, sign-in and the device list also took less than half a second for 95 % of the requests.
 - **PostgreSQL connections open** is the highest number we saw. The number to allow is higher; see [Connection budget](/deploy/scaling/#connection-budget).
 - **Runs differ.** Earlier runs of two API containers with prepared statements at 2,000 agents gave 260, 304 and 336 ms.
-- In the runs with 2,000 agents that worked, the API still refused 2 to 7 % of the requests for the moment: inventory and status uploads. The agents try again later or send the next one. At 1,000 agents this was rare.
+- In the runs with 2,000 agents that worked, the API turned away 2 to 7 % of the requests: inventory and status uploads. The agents try again later or send the next one. At 1,000 agents this was rare, except for about 30 seconds in the run with three API containers.
 
 **Memory:**
 
-- Plan **2 GB for each API container**. Most used 1 to 1.5 GB at 1,000 to 2,000 agents. After a restart some came close to 2 GB.
-- PostgreSQL used 2 to 5.5 GB on the 16 GB server, the worker up to 0.9 GB and Caddy up to 0.75 GB.
-- The 8 GB server ran out of memory at 2,000 agents in two cases: with three API containers, and with two API containers and prepared statements. The program that simulates the agents used about 0.3 GB of it.
+- Plan **2 GB for each API container**, and leave some memory free on the server. At 1,000 to 2,000 agents most of them used 0.8 to 1.5 GB. Some used about 2 GB after a start, and the highest value was 2.3 GB.
+- PostgreSQL used 2 to 5.6 GB on the 16 GB server, the worker up to 0.9 GB and Caddy up to 0.8 GB.
+- The 8 GB server ran out of memory at 2,000 agents in two cases: with three API containers, and with two API containers and prepared statements. The program that simulates the agents used about 0.3 GB of it. These two runs used an earlier build.
 
 **What we ran:**
 
