@@ -7411,7 +7411,9 @@
       "externalId": "ID esterno",
       "externalSystem": "Sistema esterno",
       "timezone": "Fuso orario",
-      "organizationRequired": "Mappa la colonna organizzazione per continuare."
+      "organizationRequired": "Mappa la colonna organizzazione per continuare.",
+      "leftOut_one": "{{count}} riga senza nome dell'organizzazione viene esclusa.",
+      "leftOut_other": "{{count}} righe senza nome dell'organizzazione vengono escluse."
     },
     "mode": {
       "label": "Organizzazioni esistenti",
@@ -7630,6 +7632,8 @@
       "remove": "Rimuovi l'assegnazione della policy",
       "allOrgPolicies": "Tutti i criteri di {{organization}}",
       "removeConfirmMessage": "«{{policy}}» smette di applicarsi ai dispositivi di questo sito, a meno che non sia assegnato anche a un altro livello.",
+      "assignedToast": "«{{policy}}» è assegnato a questo sito.",
+      "removedToast": "«{{policy}}» non è più assegnato a questo sito.",
       "appliedTitle": "Si applicano anche qui",
       "appliedHelp": "Per la maggior parte delle funzionalità prevale il livello più vicino. Apri un dispositivo per vedere cosa è in vigore, compresi i criteri assegnati solo a quel dispositivo.",
       "appliedEmpty": "Nessun altro criterio di configurazione si applica qui.",
@@ -7741,6 +7745,11 @@
     "title": "Siti",
     "count": "{{filtered}} di {{total}} siti",
     "searchPlaceholder": "Cerca siti",
+    "removedDevices_one": "{{count}} rimosso",
+    "removedDevices_other": "{{count}} rimossi",
+    "viewRemovedDevicesAt": "mostra i dispositivi rimossi di {{name}}",
+    "deleteBlockedByRemoved_one": "{{count}} dispositivo rimosso appartiene ancora a questo sito. Eliminalo prima definitivamente.",
+    "deleteBlockedByRemoved_other": "{{count}} dispositivi rimossi appartengono ancora a questo sito. Eliminali prima definitivamente.",
     "actions": {
       "add": "Aggiungi sito",
       "open": "Apri",

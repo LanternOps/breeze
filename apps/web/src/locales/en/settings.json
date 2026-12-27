@@ -7416,7 +7416,9 @@
       "externalId": "External ID",
       "externalSystem": "External system",
       "timezone": "Timezone",
-      "organizationRequired": "Map the organization column to continue."
+      "organizationRequired": "Map the organization column to continue.",
+      "leftOut_one": "{{count}} row without an organization name is left out.",
+      "leftOut_other": "{{count}} rows without an organization name are left out."
     },
     "mode": {
       "label": "Existing organizations",
@@ -7635,6 +7637,8 @@
       "remove": "Remove policy assignment",
       "allOrgPolicies": "All policies for {{organization}}",
       "removeConfirmMessage": "“{{policy}}” stops applying to this site's devices unless it is also assigned at another level.",
+      "assignedToast": "“{{policy}}” is assigned to this site.",
+      "removedToast": "“{{policy}}” is no longer assigned to this site.",
       "appliedTitle": "Also applies here",
       "appliedHelp": "For most features the closest level wins. Open a device to see what is in effect on it, including policies assigned to that device alone.",
       "appliedEmpty": "No other configuration policies apply here.",
@@ -7746,6 +7750,11 @@
     "title": "Sites",
     "count": "{{filtered}} of {{total}} sites",
     "searchPlaceholder": "Search sites",
+    "removedDevices_one": "{{count}} removed",
+    "removedDevices_other": "{{count}} removed",
+    "viewRemovedDevicesAt": "view removed devices at {{name}}",
+    "deleteBlockedByRemoved_one": "{{count}} removed device still belongs to this site. Delete it permanently first.",
+    "deleteBlockedByRemoved_other": "{{count}} removed devices still belong to this site. Delete them permanently first.",
     "actions": {
       "add": "Add site",
       "open": "Open",
