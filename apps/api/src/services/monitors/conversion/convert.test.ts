@@ -968,10 +968,15 @@ it('commits other partner sources when network capability is missing', async () 
   m.networkPreview.mockResolvedValue({ orgId: 'o', previewHash: '', items: [], blockedBy: 'prerequisite_missing', missingPrerequisites: ['capability'] });
   m.transaction.mockImplementationOnce(async fn => h.tx.transaction(fn));
   const preview = await previewPartnerConversion('p', partnerAuth);
+  // The whole partner preview is rolled back: no write in it is judged on the caller's rights.
+  const staged = vi.mocked(createMonitorDefinition).mock.calls.map((call) => call[2]);
+  expect(staged).toHaveLength(2);
+  for (const options of staged) expect(options).toMatchObject({ rolledBackTrial: true });
   m.transaction.mockImplementationOnce(async fn => h.tx.transaction(fn));
   expect(await convertPartnerLegacy('p', preview.previewHash, partnerAuth)).toMatchObject({
     converted: 1, unconvertible: 0, blocked: [{ sourceTable: 'network_monitors', reason: 'prerequisite_missing' }],
   });
+  expect(vi.mocked(createMonitorDefinition).mock.calls.at(-1)![2]).not.toHaveProperty('rolledBackTrial');
   expect(h.persisted().get(monitorConversions)).toHaveLength(1);
   expect(m.networkAdopt).not.toHaveBeenCalled();
 });
