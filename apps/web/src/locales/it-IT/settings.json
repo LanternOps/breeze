@@ -14,7 +14,9 @@
       },
       "showCost": "Mostra costo",
       "hideCost": "Nascondi costo",
-      "notStarted": "Non avviata"
+      "notStarted": "Non avviata",
+      "refreshFailed": "Impossibile aggiornare l’elenco. Mostra le esecuzioni com’erano il {{time}}.",
+      "agentsFailed": "Impossibile leggere gli agenti, quindi questo filtro non è completo."
     },
     "detail": {
       "notFoundDescription": "Questa esecuzione potrebbe essere stata eliminata, oppure il link non è più valido.",
@@ -101,7 +103,8 @@
         "evidence": "Impossibile leggere i dati necessari.",
         "unexpected": "È terminata con un errore imprevisto.",
         "other": "Codice di errore: {{code}}"
-      }
+      },
+      "refreshFailed": "Impossibile aggiornare l’esecuzione. Questa pagina la mostra com’era il {{time}}."
     },
     "headerLinks": {
       "fixMemoryReport": "Memoria delle correzioni",
@@ -2903,7 +2906,13 @@
     "usageLoadFailed": "Impossibile caricare l'utilizzo dell'IA",
     "sessionsLoadFailed": "Impossibile caricare le sessioni IA",
     "selectOrgForSessions": "Le sessioni sono elencate per una sola organizzazione alla volta. I dati qui sopra le comprendono tutte.",
-    "noFlaggedSessions": "Nessuna sessione IA segnalata"
+    "noFlaggedSessions": "Nessuna sessione IA segnalata",
+    "sessionsTruncated": "Sono elencate solo le {{count}} conversazioni più recenti.",
+    "sessionStatus": {
+      "active": "Attiva",
+      "closed": "Chiusa",
+      "expired": "Scaduta"
+    }
   },
   "aiAgentsPage": {
     "schedules": {
@@ -3110,7 +3119,8 @@
       "confirmDisable": "Conferma disattivazione",
       "reenable": "Riattiva",
       "runs": "Esecuzioni",
-      "runNow": "Esegui ora"
+      "runNow": "Esegui ora",
+      "openRun": "Apri esecuzione"
     },
     "toasts": {
       "saved": "Agente salvato",
@@ -3558,7 +3568,14 @@
           "attachedToTicket": "Allegato al ticket come nota interna",
           "attachFailed": "Impossibile allegare il file a quel ticket",
           "attachedButCommentFailed": "Il file è stato allegato, ma non è stato possibile aggiungere la nota al ticket",
-          "downloadExpired": "Questo file è scaduto e non è più disponibile per il download."
+          "downloadExpired": "Questo file è scaduto e non è più disponibile per il download.",
+          "kinds": {
+            "input_capture": "Input",
+            "step_script": "Script del passaggio",
+            "step_stdout": "Output del passaggio",
+            "output": "Output",
+            "report": "Report"
+          }
         },
         "workspace": {
           "title": "Cosa è stato eseguito nella sandbox",
@@ -3571,7 +3588,14 @@
           "exitCode": "uscita",
           "timedOut": "timeout",
           "noExitCode": "nessun codice di uscita",
-          "artifactExpired": "scaduto"
+          "artifactExpired": "scaduto",
+          "statuses": {
+            "creating": "In avvio",
+            "ready": "Pronta",
+            "destroying": "In rimozione",
+            "destroyed": "Rimossa",
+            "destroy_failed": "Rimozione non riuscita"
+          }
         },
         "progress": {
           "title": "Avanzamento"
@@ -3846,7 +3870,8 @@
         "agentFallback": "Agente helpdesk",
         "omittedSiteRestricted": "Nascosto perché il tuo accesso è limitato ad alcuni siti.",
         "empty": "Nessuna bozza dell’IA né approvazione dei ticket in questo periodo.",
-        "truncated": "Vengono mostrate le 100 righe più attive."
+        "truncated": "Vengono mostrate le 100 righe più attive.",
+        "unknownOrganization": "Organizzazione sconosciuta"
       }
     },
     "wispTrust": {
@@ -5555,6 +5580,10 @@
       "discardNewTitle": "Eliminare questo nuovo agente?",
       "discardNewMessage": "L'agente non è ancora stato creato. Uscendo perderai tutto ciò che hai inserito.",
       "leaveConfirm": "Questo agente contiene modifiche non salvate. Uscire dalla pagina e annullarle?"
+    },
+    "linkedAgent": {
+      "disabled": "L’agente “{{name}}” indicato dal link è disattivato. Puoi riattivarlo qui sotto.",
+      "gone": "L’agente indicato dal link non esiste più oppure non puoi vederlo."
     }
   },
   "apiKeyForm": {

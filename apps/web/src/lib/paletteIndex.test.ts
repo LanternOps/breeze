@@ -178,3 +178,27 @@ describe('isNavEntryVisible (#12752)', () => {
     expect(isNavEntryVisible('/no-such-page', ctx())).toBe(false);
   });
 });
+
+describe('searchNavPages: AI pages without a sidebar entry of their own', () => {
+  it.each([
+    ['fix memory', '/ai-agents/fix-memory'],
+    ['fleet design', '/ai-agents/fleet-design'],
+  ])('finds "%s"', (query, href) => {
+    expect(hrefs(query)).toContain(href);
+    expect(hrefs(query, ctx({ permissions: [] }))).not.toContain(href);
+  });
+
+  it('finds the AI tasks only while the server has them on', () => {
+    expect(hrefs('ai tasks', ctx({ aiOperatorTasksEnabled: true }))).toContain('/operator');
+    expect(hrefs('ai tasks', ctx({ aiOperatorTasksEnabled: true, permissions: [] }))).not.toContain('/operator');
+    expect(hrefs('ai tasks')).not.toContain('/operator');
+  });
+
+  it.each([
+    ['runs', '/ai-agents/runs'],
+    ['impact', '/ai-agents/impact'],
+    ['breeze ai', '/ai/chat'],
+  ])('finds "%s"', (query, href) => {
+    expect(hrefs(query)).toContain(href);
+  });
+});

@@ -388,6 +388,7 @@ export default function CommandPalette() {
   const flowsEnabled = useFeaturesStore((s) => s.features.flows);
   // The sidebar's answer: known once it asked, never asked for here.
   const autopayEnabled = useKnownAutopayEnabled();
+  const aiOperatorTasksEnabled = useFeaturesStore((s) => s.features.aiOperatorTasks);
   // Hidden features the server previews; a store read like the flags above.
   const previewFeatures = usePreviewFeatures();
   const { wispEnabled, aiForOfficeEnabled } = usePartnerAiFlags(open);
@@ -646,6 +647,7 @@ export default function CommandPalette() {
     getScope: () => scope,
     toolSourcesEnabled,
     flowsEnabled,
+    aiOperatorTasksEnabled,
     // Read on first open, never at mount (usePartnerAiFlags).
     aiForOfficeEnabled,
     wispEnabled,
@@ -653,7 +655,7 @@ export default function CommandPalette() {
     canManagePartnerWide,
     previewFeatures,
     autopayEnabled,
-  }), [autopayEnabled, isPlatformAdmin, permissions, canManagePartnerWide, scope, toolSourcesEnabled, flowsEnabled, aiForOfficeEnabled, wispEnabled, serviceManagementMode, previewFeatures]);
+  }), [autopayEnabled, isPlatformAdmin, permissions, canManagePartnerWide, scope, toolSourcesEnabled, flowsEnabled, aiOperatorTasksEnabled, aiForOfficeEnabled, wispEnabled, serviceManagementMode, previewFeatures]);
 
   // Pages and settings results are built client-side from the sidebar nav, the
   // settings catalogue (#8365) and the Partner Settings sections (#12210,

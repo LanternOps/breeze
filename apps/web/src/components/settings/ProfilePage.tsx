@@ -15,7 +15,7 @@ import TicketPushoverSettings from './TicketPushoverSettings';
 import EmailNotificationSettings from './EmailNotificationSettings';
 import ApproverDevicesSection from './ApproverDevicesSection';
 import ThemingSettings from './ThemingSettings';
-import CharacterKeyShortcutsSettings from './CharacterKeyShortcutsSettings';
+import CharacterKeyShortcutsSettings, { CHARACTER_KEY_SHORTCUTS_ANCHOR } from './CharacterKeyShortcutsSettings';
 import { alternateReauthTier, pickReauthTier, type ReauthTier } from './StepUpPrompt';
 import { mintStepUpGrant, StepUpMintError } from '../../lib/mfaStepUp';
 import { totpEnrolledAfterPrimaryChange } from '../../lib/mfaFactorState';
@@ -44,6 +44,7 @@ import {
 } from '@/lib/ssoReauthIntent';
 import { clearSsoReauthGrant, readSsoReauthGrant, stashSsoReauthGrant } from '@/lib/ssoReauthGrant';
 import { replaceUrl } from '../../lib/replaceUrl';
+import { useScrollToHash } from '../../lib/useScrollToHash';
 import { UnsavedFormsContext, useUnsavedForms } from './unsavedForms';
 
 /**
@@ -53,6 +54,11 @@ import { UnsavedFormsContext, useUnsavedForms } from './unsavedForms';
  * apps/api/src/routes/auth/helpers.ts. Branch on the code, never the text.
  */
 const SSO_REAUTH_MANAGE_DEAD_GRANT_CODES = new Set(['sso_reauth_required', 'sso_reauth_grant_expired']);
+
+/** The section with the user's own notification cards. */
+const NOTIFICATIONS_ANCHOR = 'notifications';
+/** Sections that links from other places name in the hash. */
+const LINKED_ANCHORS = [CHARACTER_KEY_SHORTCUTS_ANCHOR, NOTIFICATIONS_ANCHOR];
 
 const createProfileSchema = (t: TFunction) => z.object({
   name: z.string().trim()
@@ -411,6 +417,10 @@ export default function ProfilePage({ initialUser }: ProfilePageProps) {
   useEffect(() => {
     if (!initialUser) void fetchUser();
   }, [initialUser, fetchUser]);
+
+  // The sections are drawn once the user is known. `#ssoReauthGrant=` is no
+  // anchor and stays the business of the SSO effect below.
+  useScrollToHash(LINKED_ANCHORS, Boolean(user) && !isLoadingUser);
 
   const loadPasskeys = useCallback(async () => {
     try {
@@ -2216,8 +2226,11 @@ export default function ProfilePage({ initialUser }: ProfilePageProps) {
         preferences={user?.preferences}
         onSaved={(preferences) => setUser(prev => (prev ? { ...prev, preferences } : prev))}
       />
-      <TicketPushoverSettings />
-      <EmailNotificationSettings />
+      {/* The notification panel in the header links here (#15408). */}
+      <div id={NOTIFICATIONS_ANCHOR} className="scroll-mt-4 space-y-8 md:scroll-mt-6">
+        <TicketPushoverSettings />
+        <EmailNotificationSettings />
+      </div>
 
       {/* Onboarding */}
       <div className="rounded-lg border bg-card p-6 shadow-xs">
