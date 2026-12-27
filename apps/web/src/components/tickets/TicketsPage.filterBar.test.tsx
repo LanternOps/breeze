@@ -948,3 +948,34 @@ describe('what an empty or failed queue says (F16, F17)', () => {
     expect(screen.queryByTestId('tickets-error')).toBeNull();
   });
 });
+
+describe('what the queue offers', () => {
+  it.each([
+    ['tickets:write', [{ resource: 'tickets', action: 'read' }, { resource: 'tickets', action: 'write' }], true],
+    ['the read permission alone', [{ resource: 'tickets', action: 'read' }], false],
+    ['permissions not loaded yet', undefined, false],
+  ])('%s: New ticket, the tick boxes and the bulk bar', async (_name, permissions, offered) => {
+    auth.permissions = permissions;
+    open('/tickets');
+    await board();
+    expect(screen.queryByTestId('tickets-create-button') !== null).toBe(offered);
+    expect(screen.queryByTestId('ticket-select-tk-1') !== null).toBe(offered);
+    expect(screen.queryByTestId('tickets-select-all-header') !== null).toBe(offered);
+    press('j');
+    press('x');
+    await tick(20);
+    expect(screen.queryByTestId('tickets-bulk-bar') !== null).toBe(offered);
+  });
+
+  it.each([
+    ['tickets:write', [{ resource: 'tickets', action: 'write' }], true],
+    ['the read permission alone', [{ resource: 'tickets', action: 'read' }], false],
+  ])('%s: New ticket in an empty queue', async (_name, permissions, offered) => {
+    auth.permissions = permissions;
+    list = () => json({ data: [], pagination: { total: 0 } });
+    open('/tickets');
+    await screen.findByTestId('tickets-empty');
+    expect(screen.queryByTestId('tickets-empty-create') !== null).toBe(offered);
+    expect(screen.getByTestId('tickets-empty-closed')).toBeInTheDocument();
+  });
+});

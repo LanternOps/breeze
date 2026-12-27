@@ -206,7 +206,7 @@ describe('TicketsPage', () => {
     clearHash();
     capturedWorkbenchProps.length = 0;
     // Default: no manage grant → delete/archived controls hidden. Manage tests opt in.
-    authState.permissions = [];
+    authState.permissions = [{ resource: 'tickets', action: 'write' }];
     // Default to partner scope so existing tests behave as before.
     mockGetJwtClaims.mockReturnValue({ scope: 'partner', orgId: null, partnerId: 'p-1' });
     fetchConfigMock.mockResolvedValue(null);
@@ -1543,7 +1543,7 @@ describe('TicketsPage', () => {
   });
 
   describe('soft-delete + archived (tickets:manage)', () => {
-    const grantManage = () => { authState.permissions = [{ resource: 'tickets', action: 'manage' }]; };
+    const grantManage = () => { authState.permissions = [{ resource: 'tickets', action: 'write' }, { resource: 'tickets', action: 'manage' }]; };
 
     it('hides the Archived tab and the bulk Delete button without tickets:manage', async () => {
       mockListApi([healthy, atRisk]);
@@ -1638,7 +1638,7 @@ describe('TicketsPage — merged tickets (#8972)', () => {
     vi.clearAllMocks();
     clearHash();
     capturedWorkbenchProps.length = 0;
-    authState.permissions = [];
+    authState.permissions = [{ resource: 'tickets', action: 'write' }];
     mockGetJwtClaims.mockReturnValue({ scope: 'partner', orgId: null, partnerId: 'p-1' });
     fetchConfigMock.mockResolvedValue(null);
     Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 1280 });
