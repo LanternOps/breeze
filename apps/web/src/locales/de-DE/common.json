@@ -3227,7 +3227,10 @@
     },
     "onedrive": {
       "presetLabel": "Meldet OneDrive-Status",
-      "empty": "Noch keine Geräte melden einen OneDrive-Status. Aktivieren Sie die Funktion OneDrive Helper in einer Konfigurationsrichtlinie und weisen Sie sie Ihren Geräten zu — sie melden sich mit dem nächsten Heartbeat, nachdem die Richtlinie angewendet wurde.",
+      "description": "OneDrive auf Ihren Geräten: Anmeldung, Schutz durch das Verschieben bekannter Ordner und Abweichungen bei eingebundenen Bibliotheken.",
+      "emptyTitle": "Noch keine Geräte melden einen OneDrive-Status",
+      "empty": "Aktivieren Sie die Funktion OneDrive Helper in einer Konfigurationsrichtlinie und weisen Sie sie Ihren Geräten zu. Sie melden sich mit dem nächsten Heartbeat, nachdem die Richtlinie angewendet wurde.",
+      "openPolicies": "Konfigurationsrichtlinien öffnen",
       "deviceLoading": "OneDrive-Status wird geladen…",
       "deviceLoadFailed": "Der OneDrive-Status konnte nicht geladen werden",
       "deviceEmpty": "Noch kein OneDrive-Status gemeldet — der Agent meldet ihn mit dem nächsten Heartbeat, nachdem eine Richtlinie angewendet wurde.",
@@ -3255,11 +3258,11 @@
         "redirected": "{{redirected}}/{{total}} umgeleitet"
       },
       "filters": {
-        "kfmProtected": "KFM-geschützt",
-        "kfmGap": "KFM-Lücke",
+        "kfmProtected": "Verschieben bekannter Ordner: geschützt",
+        "kfmGap": "Verschieben bekannter Ordner: nicht geschützt",
         "hasDrift": "Mit Abweichung",
-        "kfmFolders": "Gemeldete KFM-Ordner",
-        "kfmRedirected": "Umgeleitete KFM-Ordner"
+        "kfmFolders": "Verschieben bekannter Ordner: gemeldete Ordner",
+        "kfmRedirected": "Verschieben bekannter Ordner: umgeleitete Ordner"
       },
       "driftReasons": {
         "not_mounted": "Nicht eingebunden",

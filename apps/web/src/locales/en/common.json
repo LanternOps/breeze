@@ -3227,7 +3227,10 @@
     },
     "onedrive": {
       "presetLabel": "Reporting OneDrive state",
-      "empty": "No devices are reporting OneDrive state yet. Enable the OneDrive Helper feature on a configuration policy and assign it to your devices — they report on the next heartbeat after the policy applies.",
+      "description": "OneDrive across your devices: sign-in, Known Folder Move protection and library mount drift.",
+      "emptyTitle": "No devices are reporting OneDrive state yet",
+      "empty": "Enable the OneDrive Helper feature on a configuration policy and assign it to your devices. They report on the next heartbeat after the policy applies.",
+      "openPolicies": "Open configuration policies",
       "deviceLoading": "Loading OneDrive state…",
       "deviceLoadFailed": "The OneDrive state could not be loaded",
       "deviceEmpty": "No OneDrive state reported yet — the agent reports on its next heartbeat after a policy applies.",
@@ -3255,11 +3258,11 @@
         "redirected": "{{redirected}}/{{total}} redirected"
       },
       "filters": {
-        "kfmProtected": "KFM protected",
-        "kfmGap": "KFM gap",
+        "kfmProtected": "Known Folder Move: protected",
+        "kfmGap": "Known Folder Move: not protected",
         "hasDrift": "Has drift",
-        "kfmFolders": "KFM folders reported",
-        "kfmRedirected": "KFM folders redirected"
+        "kfmFolders": "Known Folder Move: folders reported",
+        "kfmRedirected": "Known Folder Move: folders redirected"
       },
       "driftReasons": {
         "not_mounted": "Not mounted",

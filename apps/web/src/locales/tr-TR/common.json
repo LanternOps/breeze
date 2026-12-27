@@ -3227,7 +3227,10 @@
     },
     "onedrive": {
       "presetLabel": "OneDrive durumu bildiren",
-      "empty": "Henüz OneDrive durumu bildiren cihaz yok. Bir yapılandırma ilkesinde OneDrive Helper özelliğini etkinleştirin ve cihazlarınıza atayın — ilke uygulandıktan sonraki ilk heartbeat'te bildirirler.",
+      "description": "Cihazlarınızda OneDrive: oturum açma, Bilinen Klasörü Taşıma koruması ve kitaplık bağlama sapmaları.",
+      "emptyTitle": "Henüz OneDrive durumu bildiren cihaz yok",
+      "empty": "Bir yapılandırma ilkesinde OneDrive Helper özelliğini etkinleştirin ve cihazlarınıza atayın. İlke uygulandıktan sonraki ilk heartbeat'te bildirirler.",
+      "openPolicies": "Yapılandırma ilkelerini aç",
       "deviceLoading": "OneDrive durumu yükleniyor…",
       "deviceLoadFailed": "OneDrive durumu yüklenemedi",
       "deviceEmpty": "Henüz OneDrive durumu bildirilmedi — aracı, bir politika uygulandıktan sonraki ilk heartbeat'te bildirir.",
@@ -3255,11 +3258,11 @@
         "redirected": "{{redirected}}/{{total}} yönlendirildi"
       },
       "filters": {
-        "kfmProtected": "KFM korumalı",
-        "kfmGap": "KFM açığı",
+        "kfmProtected": "Bilinen Klasörü Taşıma: korumalı",
+        "kfmGap": "Bilinen Klasörü Taşıma: korumasız",
         "hasDrift": "Sapması var",
-        "kfmFolders": "Bildirilen KFM klasörleri",
-        "kfmRedirected": "Yönlendirilen KFM klasörleri"
+        "kfmFolders": "Bilinen Klasörü Taşıma: bildirilen klasörler",
+        "kfmRedirected": "Bilinen Klasörü Taşıma: yönlendirilen klasörler"
       },
       "driftReasons": {
         "not_mounted": "Bağlı değil",

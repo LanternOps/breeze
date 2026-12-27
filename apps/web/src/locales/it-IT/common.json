@@ -3227,7 +3227,10 @@
     },
     "onedrive": {
       "presetLabel": "Con stato OneDrive segnalato",
-      "empty": "Nessun dispositivo segnala ancora lo stato di OneDrive. Abilita la funzionalità OneDrive Helper in un criterio di configurazione e assegnalo ai tuoi dispositivi: lo segnaleranno al prossimo heartbeat dopo l’applicazione del criterio.",
+      "description": "OneDrive sui tuoi dispositivi: accesso, protezione con lo spostamento delle cartelle note e scostamenti nel montaggio delle raccolte.",
+      "emptyTitle": "Nessun dispositivo segnala ancora lo stato di OneDrive",
+      "empty": "Abilita la funzionalità OneDrive Helper in un criterio di configurazione e assegnalo ai tuoi dispositivi. Lo segnaleranno al prossimo heartbeat dopo l’applicazione del criterio.",
+      "openPolicies": "Apri i criteri di configurazione",
       "deviceLoading": "Caricamento dello stato di OneDrive…",
       "deviceLoadFailed": "Impossibile caricare lo stato di OneDrive",
       "deviceEmpty": "Nessuno stato di OneDrive segnalato finora: l’agente lo segnala al prossimo heartbeat dopo l’applicazione di un criterio.",
@@ -3255,11 +3258,11 @@
         "redirected": "{{redirected}}/{{total}} reindirizzate"
       },
       "filters": {
-        "kfmProtected": "Protetto da KFM",
-        "kfmGap": "Lacuna KFM",
+        "kfmProtected": "Spostamento cartelle note: protetto",
+        "kfmGap": "Spostamento cartelle note: non protetto",
         "hasDrift": "Con scostamento",
-        "kfmFolders": "Cartelle KFM segnalate",
-        "kfmRedirected": "Cartelle KFM reindirizzate"
+        "kfmFolders": "Spostamento cartelle note: cartelle segnalate",
+        "kfmRedirected": "Spostamento cartelle note: cartelle reindirizzate"
       },
       "driftReasons": {
         "not_mounted": "Non montata",

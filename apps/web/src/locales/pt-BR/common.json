@@ -3227,7 +3227,10 @@
     },
     "onedrive": {
       "presetLabel": "Informa estado do OneDrive",
-      "empty": "Nenhum dispositivo informa o estado do OneDrive ainda. Ative o recurso OneDrive Helper em uma política de configuração e atribua-a aos seus dispositivos — eles informarão no próximo heartbeat após a aplicação da política.",
+      "description": "OneDrive nos seus dispositivos: entrada, proteção pela movimentação de pastas conhecidas e desvios na montagem de bibliotecas.",
+      "emptyTitle": "Nenhum dispositivo informa o estado do OneDrive ainda",
+      "empty": "Ative o recurso OneDrive Helper em uma política de configuração e atribua-a aos seus dispositivos. Eles informarão no próximo heartbeat após a aplicação da política.",
+      "openPolicies": "Abrir políticas de configuração",
       "deviceLoading": "Carregando o estado do OneDrive…",
       "deviceLoadFailed": "Não foi possível carregar o estado do OneDrive",
       "deviceEmpty": "Nenhum estado do OneDrive informado ainda — o agente informa no próximo heartbeat após a aplicação de uma política.",
@@ -3255,11 +3258,11 @@
         "redirected": "{{redirected}}/{{total}} redirecionadas"
       },
       "filters": {
-        "kfmProtected": "Protegido por KFM",
-        "kfmGap": "Lacuna de KFM",
+        "kfmProtected": "Movimentação de pastas conhecidas: protegido",
+        "kfmGap": "Movimentação de pastas conhecidas: não protegido",
         "hasDrift": "Com desvio",
-        "kfmFolders": "Pastas KFM informadas",
-        "kfmRedirected": "Pastas KFM redirecionadas"
+        "kfmFolders": "Movimentação de pastas conhecidas: pastas informadas",
+        "kfmRedirected": "Movimentação de pastas conhecidas: pastas redirecionadas"
       },
       "driftReasons": {
         "not_mounted": "Não montada",

@@ -3227,7 +3227,10 @@
     },
     "onedrive": {
       "presetLabel": "Signale un état OneDrive",
-      "empty": "Aucun appareil ne signale encore d’état OneDrive. Activez la fonctionnalité OneDrive Helper dans une stratégie de configuration et attribuez-la à vos appareils — ils le signaleront au prochain heartbeat après l’application de la stratégie.",
+      "description": "OneDrive sur vos appareils : connexion, protection par le déplacement des dossiers connus et écarts de montage des bibliothèques.",
+      "emptyTitle": "Aucun appareil ne signale encore d’état OneDrive",
+      "empty": "Activez la fonctionnalité OneDrive Helper dans une stratégie de configuration et attribuez-la à vos appareils. Ils signaleront leur état au prochain heartbeat après l’application de la stratégie.",
+      "openPolicies": "Ouvrir les stratégies de configuration",
       "deviceLoading": "Chargement de l’état OneDrive…",
       "deviceLoadFailed": "Impossible de charger l’état OneDrive",
       "deviceEmpty": "Aucun état OneDrive signalé pour l’instant — l’agent le signale au prochain heartbeat après l’application d’une politique.",
@@ -3255,11 +3258,11 @@
         "redirected": "{{redirected}}/{{total}} redirigés"
       },
       "filters": {
-        "kfmProtected": "Protégé par KFM",
-        "kfmGap": "Lacune KFM",
+        "kfmProtected": "Déplacement des dossiers connus : protégé",
+        "kfmGap": "Déplacement des dossiers connus : non protégé",
         "hasDrift": "Avec écart",
-        "kfmFolders": "Dossiers KFM signalés",
-        "kfmRedirected": "Dossiers KFM redirigés"
+        "kfmFolders": "Déplacement des dossiers connus : dossiers signalés",
+        "kfmRedirected": "Déplacement des dossiers connus : dossiers redirigés"
       },
       "driftReasons": {
         "not_mounted": "Non montée",
