@@ -42,6 +42,12 @@
     "entry_mismatch": "The file counts don’t match the previous restore point. Retry the backup to create a restore point.",
     "newer_backup": "A newer backup finished first. Breeze kept the newer result. No action is needed."
   },
+  "unfinishedBackup": {
+    "startedOverLabel": "Started again from the beginning",
+    "startedOver": "The earlier unfinished backup is more than 4.5 days old and can no longer be continued. This backup starts from the beginning. What helps: a longer backup window or none, less data to back up, a faster connection, or fewer restarts.",
+    "willNotFinishLabel": "Not enough time to finish",
+    "willNotFinish": "At the present speed this backup needs about {{need}} more, but it must finish within {{left}}."
+  },
   "seedJobs": {
     "checkpointed": "Checkpoint uploaded",
     "uploading": "Uploading",

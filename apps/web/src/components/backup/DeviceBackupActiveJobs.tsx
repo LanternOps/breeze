@@ -20,6 +20,7 @@ import {
   writerWaitRemainingMs,
   type ProgressSample,
 } from './backupJobProgress';
+import UnfinishedBackupNotice from './UnfinishedBackupNotice';
 import '../../lib/i18n';
 
 const MODE_KEYS = ['file', 'system_image', 'mssql', 'hyperv'] as const;
@@ -155,6 +156,8 @@ export default function DeviceBackupActiveJobs({ jobs, onStop, stoppingId }: Dev
                   </button>
                 )}
               </div>
+
+              <UnfinishedBackupNotice job={job} className="mt-3 text-xs" />
 
               <div
                 data-testid="device-backup-active-job-progress"

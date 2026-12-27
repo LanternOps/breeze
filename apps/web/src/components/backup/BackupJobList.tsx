@@ -17,6 +17,7 @@ import { useTranslation } from 'react-i18next';
 import { i18n } from '@/lib/i18n';
 import { asList, hasList } from '@/lib/asList';
 import ReparseSkipNotice from './ReparseSkipNotice';
+import UnfinishedBackupNotice, { hasUnfinishedNotice, type UnfinishedBackupFields } from './UnfinishedBackupNotice';
 import BackupFailureCategoryBadge from './BackupFailureCategoryBadge';
 import { formatSkipReason, isSkippedBackupMessage, stripInternalTagPrefix, truncateErrorSummary } from './backupErrorText';
 import type { TFunction } from 'i18next';
@@ -35,7 +36,7 @@ import { BACKUP_JOBS_LEGACY_KEYS, backupJobFilterSupports, jobOfHash, keepListOn
 import { jobStatusLabels, type JobStatus } from './backupJobFilterCatalog';
 import { useBackupJobActions } from './backupJobListActions';
 
-type BackupJobRaw = JobPhaseFields & LaterPartFields & {
+type BackupJobRaw = JobPhaseFields & LaterPartFields & UnfinishedBackupFields & {
   autoRefusal?: string | null;
   /** Absent on an older API during a rolling deploy, like `waitingForDevice`. */
   kind?: string | null;
@@ -77,7 +78,7 @@ type BackupJobRaw = JobPhaseFields & LaterPartFields & {
   updatedAt?: string | null;
 };
 
-type BackupJob = JobPhaseFields & LaterPartFields & {
+type BackupJob = JobPhaseFields & LaterPartFields & UnfinishedBackupFields & {
   seeding: boolean;
   id: string;
   deviceId?: string | null;
@@ -242,6 +243,8 @@ function mapJob(raw: BackupJobRaw, t: TFunction<'backup'>): BackupJob {
     id: raw.id,
     laterSeries: raw.laterSeries,
     partUnused: raw.partUnused,
+    startedOver: raw.startedOver,
+    finishForecast: raw.finishForecast,
     seeding: !!raw.seedSeriesId,
     deviceId: raw.deviceId,
     deviceName: raw.deviceName ?? raw.deviceId?.slice(0, 8) ?? '--',
@@ -696,8 +699,9 @@ export default function BackupJobList({ readAgain }: { readAgain?: number }) {
       exportValue: (job) => (job.errorSummary === '-' ? null : job.errorSummary),
       card: 'field',
       cell: (job) =>
-        job.failureCategory || job.errorSummary !== '-' ? (
+        job.failureCategory || job.errorSummary !== '-' || hasUnfinishedNotice(job) ? (
           <div className="flex flex-wrap items-center gap-1.5">
+            <UnfinishedBackupNotice job={job} short />
             <BackupFailureCategoryBadge category={job.failureCategory} cause={job.failureCause} skipped={job.skipped} />
             {job.errorSummary !== '-' && (
               <span
@@ -871,6 +875,7 @@ export default function BackupJobList({ readAgain }: { readAgain?: number }) {
                     {t('backupJobList.writerWaitExplain')}
                   </p>
                 )}
+                <UnfinishedBackupNotice job={details} className="mt-4" />
                 {details.dataAccounting && (
                   <BackupJobDataSummary
                     accounting={details.dataAccounting}

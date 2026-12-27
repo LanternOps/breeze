@@ -30,6 +30,7 @@ import { formatBytes, laterPartLabel, type LaterPartFields } from './backupDashb
 import BackupJobDataSummary from './BackupJobDataSummary';
 import DeviceVaultStatus from './DeviceVaultStatus';
 import ReparseSkipNotice from './ReparseSkipNotice';
+import UnfinishedBackupNotice, { hasUnfinishedNotice, type UnfinishedBackupFields } from './UnfinishedBackupNotice';
 import {
   splitReparseSkipNotice,
   stripInlineIndexDropNote,
@@ -79,7 +80,7 @@ type VssMetadata = {
   warnings?: string[] | null;
 } | VssWriter[];
 
-type BackupJob = JobPhaseFields & LaterPartFields & {
+type BackupJob = JobPhaseFields & LaterPartFields & UnfinishedBackupFields & {
   autoRefusal?: string | null;
   id: string;
   deviceId: string;
@@ -958,6 +959,7 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
                       <td className="py-2">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <BackupFailureCategoryBadge category={job.failureCategory} cause={job.failureCause} skipped={jobSkipped} />
+                          <UnfinishedBackupNotice job={job} short />
                           {errorCount > 0 ? (
                             <span
                               data-testid="backup-job-error-count"
@@ -967,7 +969,7 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
                               {errorCount}
                             </span>
                           ) : (
-                            !job.failureCategory && !jobRowText && <span className="text-muted-foreground">0</span>
+                            !job.failureCategory && !jobRowText && !hasUnfinishedNotice(job) && <span className="text-muted-foreground">0</span>
                           )}
                           {jobRowText && (
                             <>
@@ -1058,6 +1060,8 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
           </div>
         </div>
       )}
+      {/* A running job says it on its own card above. */}
+      {lastJob && !IN_FLIGHT_STATUSES.includes(lastJob.status) && <UnfinishedBackupNotice job={lastJob} />}
       {lastJobReparseSkipped && <ReparseSkipNotice summary={lastJobReparseSkipped} />}
 
       {/* VSS Status */}

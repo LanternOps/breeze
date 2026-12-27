@@ -42,6 +42,12 @@
     "entry_mismatch": "Dosya sayısı önceki geri yükleme noktasıyla eşleşmiyor. Geri yükleme noktası oluşturmak için yedeklemeyi yeniden deneyin.",
     "newer_backup": "Daha yeni bir yedekleme önce tamamlandı. Breeze daha yeni sonucu sakladı. İşlem yapmanız gerekmiyor."
   },
+  "unfinishedBackup": {
+    "startedOverLabel": "Baştan başladı",
+    "startedOver": "Önceki tamamlanmamış yedekleme 4,5 günden eski ve artık sürdürülemez. Bu yedekleme baştan başlıyor. Yardımcı olanlar: daha uzun bir yedekleme aralığı veya hiç aralık olmaması, yedeklenecek daha az veri, daha hızlı bir bağlantı veya daha az yeniden başlatma.",
+    "willNotFinishLabel": "Bitirmek için süre yetersiz",
+    "willNotFinish": "Şu anki hızla bu yedekleme yaklaşık {{need}} daha sürer, ancak {{left}} içinde bitmesi gerekir."
+  },
   "seedJobs": {
     "checkpointed": "Denetim noktası yüklendi",
     "uploading": "Yükleniyor",

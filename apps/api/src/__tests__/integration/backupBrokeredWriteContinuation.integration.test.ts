@@ -25,11 +25,14 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { sql } from 'drizzle-orm';
+import { eq, inArray, sql } from 'drizzle-orm';
 import { describe, expect, it, vi } from 'vitest';
-import { withDbAccessContext } from '../../db';
+import { db, withDbAccessContext, withSystemDbAccessContext } from '../../db';
+import { backupJobs } from '../../db/schema';
 import { normalizeStorageIdentity } from '../../jobs/backupRetention';
 import { runBackupWriteSessionJanitor } from '../../jobs/backupWriteSessionJanitor';
+import { backupJobColumns } from '../../routes/backup/helpers';
+import { applyBackupProgress } from '../../services/backupProgress';
 import { reconcileOrphanedBackupSnapshots } from '../../services/backupSnapshotReconcile';
 import { setBackupMetricsRecorder } from '../../services/backupMetrics';
 import { applyBackupCommandResultToJob } from '../../services/backupResultPersistence';
@@ -42,6 +45,7 @@ import {
   resumeWriteSession,
   type WriteSessionDeps,
 } from '../../services/backupStorageWriteSessions';
+import { loadFinishForecasts } from '../../services/backupUnfinishedNotice';
 import {
   WRITE_DESTINATION,
   expectSqlState,
@@ -273,6 +277,120 @@ describe('taking over an earlier job\'s unfinished snapshot id', () => {
     expect(waiting).toMatchObject({ status: 409, code: 'previous_writer_active' });
     expect((waiting as { retryAfterSeconds?: number }).retryAfterSeconds).toBeGreaterThan(0);
     expect((await reservationRow(x))?.state).toBe('abandoned');
+  });
+});
+
+describe('an unfinished backup that is too old to continue', () => {
+  /** The job as the pages read it. */
+  const view = async (t: WriteTenant, jobId: string) => withDbAccessContext(orgContext(t.orgId), async () => {
+    const [job] = await db.select(backupJobColumns()).from(backupJobs).where(eq(backupJobs.id, jobId));
+    return job!;
+  });
+  const age = (x: string, ms: number) => dbExec(sql`UPDATE backup_snapshot_id_reservations
+    SET created_at = ${new Date(Date.now() - ms).toISOString()}::timestamptz WHERE snapshot_id = ${x}`);
+  const finish = (t: WriteTenant, jobId: string, snapshotId: string | undefined, over: Record<string, unknown>) =>
+    withDbAccessContext(orgContext(t.orgId), () => applyBackupCommandResultToJob({
+      jobId, orgId: t.orgId, deviceId: t.deviceId, resultStatus: snapshotId ? 'completed' : 'failed', source: 'agent',
+      result: { snapshotId, filesBackedUp: 1, bytesBackedUp: 1, ...over },
+    }));
+
+  runDb('answers 409 and marks the run that starts over, through progress and a completed result', async () => {
+    const t = await seedWriteTenant();
+    const { x } = await unfinishedId(t);
+    await age(x, SNAPSHOT_TAKEOVER_MAX_AGE_MS + 60_000);
+    const b = await laterJob(t);
+    expect((await view(t, b.jobB)).startedOver).toBe(false);
+    expect(await resume(t, b.session, x)).toMatchObject({ status: 409, code: 'not_resumable' });
+    expect(await view(t, b.jobB)).toMatchObject({ status: 'running', startedOver: true });
+
+    const [device] = await dbExec(sql`SELECT agent_id FROM devices WHERE id = ${t.deviceId}`);
+    expect(await withSystemDbAccessContext(() => applyBackupProgress({
+      agentId: (device as { agent_id: string }).agent_id, commandId: b.jobB,
+      progress: { phase: 'uploading', activity: 'uploading', current: 5, bytesProcessed: 5, total: 10 },
+    }))).toMatchObject({ applied: true });
+    expect(await view(t, b.jobB)).toMatchObject({ bytesProcessed: 5, startedOver: true });
+
+    await finish(t, b.jobB, b.snapshotId, { warning: 'one file changed while it was read' });
+    expect(await view(t, b.jobB)).toMatchObject({
+      status: 'completed', startedOver: true, warning: 'one file changed while it was read',
+    });
+  });
+
+  runDb('keeps the mark on a run that fails', async () => {
+    const t = await seedWriteTenant();
+    const { x } = await unfinishedId(t);
+    await age(x, SNAPSHOT_TAKEOVER_MAX_AGE_MS + 60_000);
+    const b = await laterJob(t);
+    expect((await resume(t, b.session, x)).status).toBe(409);
+    await finish(t, b.jobB, undefined, { error: 'backup stopped' });
+    expect(await view(t, b.jobB)).toMatchObject({ status: 'failed', errorLog: 'backup stopped', startedOver: true });
+  });
+
+  runDb('marks nothing when the backup was refused for another reason, or continued', async () => {
+    const t = await seedWriteTenant();
+    const old = SNAPSHOT_TAKEOVER_MAX_AGE_MS + 60_000;
+    // Too old, but another restore point to build on would have refused it anyway.
+    const other = await unfinishedId(t, { base: 'snapshot-20261101T000000Z-aaaaaaaaaaaaaaaaaaaaaaaa' });
+    await age(other.x, old);
+    const b = await laterJob(t);
+    expect((await resume(t, b.session, other.x)).status).toBe(409);
+    expect((await view(t, b.jobB)).startedOver).toBe(false);
+
+    const young = await unfinishedId(t);
+    const c = await laterJob(t);
+    expect((await resume(t, c.session, young.x)).status).toBe(200);
+    expect((await view(t, c.jobB)).startedOver).toBe(false);
+
+    // One part of a large first backup: only that part begins again.
+    const part = await unfinishedId(t);
+    await age(part.x, old);
+    const d = await laterJob(t);
+    await dbExec(sql`UPDATE backup_jobs SET seed_ordinal = 2 WHERE id = ${d.jobB}`);
+    expect((await resume(t, d.session, part.x)).status).toBe(409);
+    expect((await view(t, d.jobB)).startedOver).toBe(false);
+  });
+});
+
+describe('forecast of an interrupted backup', () => {
+  const HOUR = 60 * 60 * 1000;
+  const now = Date.now();
+  const ago = (hours: number) => new Date(now - hours * HOUR).toISOString();
+  /** Eight hours a night, a sixth of the backup each: two nights done, the second ended ten hours ago. */
+  async function twoNights(t: WriteTenant) {
+    const { jobA, x } = await unfinishedId(t);
+    const jobB = await seedBackupJob(t.orgId, t.configId, t.deviceId, 'failed');
+    await dbExec(sql`UPDATE backup_snapshot_id_reservations SET created_at = ${ago(42)}::timestamptz, current_job_id = ${jobB} WHERE snapshot_id = ${x}`);
+    for (const [job, from, to, done] of [[jobA, 42, 34, 1000], [jobB, 18, 10, 2000]] as const) {
+      await dbExec(sql`UPDATE backup_jobs SET snapshot_id = ${x}, created_at = ${ago(from)}::timestamptz,
+        started_at = ${ago(from)}::timestamptz, completed_at = ${ago(to)}::timestamptz, last_progress_at = ${ago(to)}::timestamptz,
+        total_size = 12000, total_files = 1200, file_count = ${done / 10}, transferred_size = 1000,
+        seed_result = ${JSON.stringify({ bytesProcessed: done })}::jsonb WHERE id = ${job}`);
+    }
+    return { jobA, jobB, x };
+  }
+  const load = (t: WriteTenant, ids: string[]) => withDbAccessContext(orgContext(t.orgId), async () =>
+    loadFinishForecasts(await db.select().from(backupJobs).where(inArray(backupJobs.id, ids)), new Date(now)));
+
+  runDb('is on the last interrupted run only, and gone once a later run has its own backup', async () => {
+    const t = await seedWriteTenant();
+    const { jobA, jobB } = await twoNights(t);
+    expect(await load(t, [jobA, jobB])).toEqual(new Map([[jobB, { needHours: 160, leftHours: 66 }]]));
+
+    // A later run that only waits changes nothing. One that began its own backup does.
+    const later = await seedBackupJob(t.orgId, t.configId, t.deviceId, 'pending');
+    expect((await load(t, [jobB])).size).toBe(1);
+    await dbExec(sql`UPDATE backup_jobs SET snapshot_id = 'snapshot-own' WHERE id = ${later}`);
+    expect((await load(t, [jobB])).size).toBe(0);
+  });
+
+  runDb('is not given to a run that builds on an earlier restore point, nor to another organization', async () => {
+    const t = await seedWriteTenant();
+    const { jobB } = await twoNights(t);
+    const other = await seedWriteTenant();
+    const rows = await withDbAccessContext(orgContext(t.orgId), () => db.select().from(backupJobs).where(eq(backupJobs.id, jobB)));
+    expect((await withDbAccessContext(orgContext(other.orgId), () => loadFinishForecasts(rows, new Date(now)))).size).toBe(0);
+    await setBase(jobB, 'snapshot-20261101T000000Z-aaaaaaaaaaaaaaaaaaaaaaaa');
+    expect((await load(t, [jobB])).size).toBe(0);
   });
 });
 

@@ -42,6 +42,12 @@
     "entry_mismatch": "A contagem de arquivos não corresponde à do ponto de restauração anterior. Execute o backup novamente para criar um ponto de restauração.",
     "newer_backup": "Um backup mais recente terminou primeiro. O Breeze manteve o resultado mais recente. Nenhuma ação é necessária."
   },
+  "unfinishedBackup": {
+    "startedOverLabel": "Recomeçou do início",
+    "startedOver": "O backup anterior, não concluído, tem mais de 4,5 dias e não pode mais ser continuado. Este backup começa do início. O que ajuda: uma janela de backup mais longa ou nenhuma, menos dados para o backup, uma conexão mais rápida ou menos reinicializações.",
+    "willNotFinishLabel": "Tempo insuficiente para terminar",
+    "willNotFinish": "Na velocidade atual, este backup ainda precisa de cerca de {{need}}, mas deve terminar em até {{left}}."
+  },
   "seedJobs": {
     "checkpointed": "Ponto de controle enviado",
     "uploading": "Enviando arquivos",

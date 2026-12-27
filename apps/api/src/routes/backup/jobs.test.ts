@@ -43,6 +43,7 @@ vi.mock('../../db', () => ({
 
 vi.mock('../../db/schema', () => ({
   patchPolicies: {},
+  backupSnapshotIdReservations: {},
   backupJobs: {
     seedResult: 'backup_jobs.seed_result',
     configId: 'backupJobs.configId',
@@ -94,6 +95,8 @@ vi.mock('drizzle-orm', () => ({
   lte: (column: unknown, value: unknown) => ({ op: 'lte', column, value }),
   inArray: (column: unknown, values: unknown[]) => ({ op: 'inArray', column, values }),
   isNotNull: (column: unknown) => ({ op: 'isNotNull', column }),
+  isNull: (column: unknown) => ({ op: 'isNull', column }),
+  gt: (column: unknown, value: unknown) => ({ op: 'gt', column, value }),
   max: (column: unknown) => ({ op: 'max', column }),
   sql: Object.assign(
     (strings: TemplateStringsArray, ...values: unknown[]) => ({ op: 'sql', strings, values }),
@@ -789,6 +792,44 @@ describe('backup jobs routes', () => {
       const res = await app.request('/jobs');
 
       expect((await res.json()).data[0].writerWaitUntil).toBe(new Date(h.getTime() + 15 * 60_000).toISOString());
+    });
+  });
+
+  describe('a backup that cannot finish in time', () => {
+    const row = (job: Record<string, unknown>) => ({
+      job: makeJob(job), deviceName: 'Device', deviceHostname: 'host', siteId: null, configName: 'Primary Backup',
+    });
+    const read = async (path: string) => {
+      const body = await (await app.request(path)).json();
+      return body.data?.[0] ?? body;
+    };
+
+    it.each([['/jobs', 0], [`/jobs/${JOB_ID}`, 1]])('%s says that the run started over, without the agent\'s own line about it', async (path, readsAfter) => {
+      const note = "journal_discarded_other_run: an interrupted run's checkpoint for a different job was discarded; this run started a new snapshot";
+      selectMock.mockReturnValueOnce(makeSelectChain([row({ status: 'failed', startedOver: true, errorLog: `backup stopped; ${note}` })]));
+      if (readsAfter) selectMock.mockReturnValueOnce(makeSelectChain([])); // resumedAt
+      expect(await read(path)).toMatchObject({ startedOver: true, errorLog: 'backup stopped', failureSummary: 'backup stopped' });
+
+      selectMock.mockReturnValueOnce(makeSelectChain([row({ status: 'failed', startedOver: false, errorLog: note })]));
+      if (readsAfter) selectMock.mockReturnValueOnce(makeSelectChain([]));
+      const other = await read(path);
+      expect(other.startedOver).toBeUndefined();
+      expect(other.errorLog).toBe(note);
+    });
+
+    it.each([['/jobs', 0], [`/jobs/${JOB_ID}`, 1]])('%s says how long an interrupted backup still needs and has', async (path, readsBefore) => {
+      const hour = 60 * 60 * 1000;
+      const ago = (hours: number) => new Date(Date.now() - hours * hour);
+      const run = {
+        snapshotId: 'snapshot-1', startedAt: ago(32.4), completedAt: ago(0), lastProgressAt: ago(0),
+        totalSize: 1200, totalFiles: 120, fileCount: 20, transferredSize: 200, bytesProcessed: 200,
+      };
+      selectMock.mockReturnValueOnce(makeSelectChain([row({ ...run, status: 'failed' })]));
+      if (readsBefore) selectMock.mockReturnValueOnce(makeSelectChain([])); // resumedAt
+      selectMock
+        .mockReturnValueOnce(makeSelectChain([{ jobId: JOB_ID, snapshotId: 'snapshot-1', issuedAt: ago(32.4) }]))
+        .mockReturnValueOnce(makeSelectChain([run]));
+      expect((await read(path)).finishForecast).toEqual({ needHours: 162, leftHours: 75 });
     });
   });
 

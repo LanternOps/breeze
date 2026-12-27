@@ -523,6 +523,32 @@ describe('DeviceBackupTab', () => {
       expect(within(banner).getByRole('link', { name: 'Troubleshooting guide' })).toBeTruthy();
     });
 
+    it('says on the last job and in its row that the backup cannot finish in time', async () => {
+      const run = {
+        ...baseJob, status: 'failed', errorLog: 'backup stopped', failureCategory: null,
+        finishForecast: { needHours: 174, leftHours: 76 },
+      };
+      mockTab({ lastJob: run, jobs: [run] });
+
+      render(<DeviceBackupTab deviceId="device-1" />);
+
+      const row = await historyRow();
+      expect(within(row).getByTestId('unfinished-backup-label').textContent).toBe('Not enough time to finish');
+      expect(screen.getByTestId('unfinished-backup-notice').textContent).toBe(
+        'At the present speed this backup needs about 7 days more, but it must finish within 3 days.',
+      );
+    });
+
+    it('leaves the words about a running job to its own card', async () => {
+      const run = { ...baseJob, status: 'running', completedAt: null, startedOver: true };
+      mockTab({ lastJob: run, jobs: [run] });
+
+      render(<DeviceBackupTab deviceId="device-1" />);
+
+      expect(within(await historyRow()).getByTestId('unfinished-backup-label').textContent).toBe('Started again from the beginning');
+      expect(screen.queryByTestId('unfinished-backup-notice')).toBeNull();
+    });
+
     it('keeps the plain banner title when the API sends no category', async () => {
       mockTab({ lastJob: { ...baseJob, status: 'failed', errorLog: 'backup helper exited unexpectedly' } });
 
