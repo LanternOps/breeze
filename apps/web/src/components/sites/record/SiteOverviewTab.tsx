@@ -50,8 +50,8 @@ export default function SiteOverviewTab({ site }: { site: SiteRecordSite }) {
     postalCode: site.address?.postalCode,
     country: site.address?.country,
   });
-  const contact = [site.contact?.name, site.contact?.email, site.contact?.phone].filter(
-    (v): v is string => typeof v === 'string' && v.trim() !== '',
+  const [contactName, contactEmail, contactPhone] = [site.contact?.name, site.contact?.email, site.contact?.phone].map((v) =>
+    typeof v === 'string' ? v.trim() : '',
   );
   const notSet = <span className="text-muted-foreground">{t('siteRecord.overview.notSet')}</span>;
 
@@ -218,11 +218,19 @@ export default function SiteOverviewTab({ site }: { site: SiteRecordSite }) {
                 label: t('siteForm.primaryContact'),
                 testId: 'site-overview-contact',
                 value:
-                  contact.length > 0 ? (
+                  contactName || contactEmail || contactPhone ? (
                     <span className="flex flex-col">
-                      {contact.map((line) => (
-                        <span key={line}>{line}</span>
-                      ))}
+                      {contactName && <span>{contactName}</span>}
+                      {contactEmail && (
+                        <span>
+                          <a href={`mailto:${contactEmail}`} className="text-primary hover:underline">{contactEmail}</a>
+                        </span>
+                      )}
+                      {contactPhone && (
+                        <span>
+                          <a href={`tel:${contactPhone}`} className="text-primary hover:underline">{contactPhone}</a>
+                        </span>
+                      )}
                     </span>
                   ) : (
                     notSet

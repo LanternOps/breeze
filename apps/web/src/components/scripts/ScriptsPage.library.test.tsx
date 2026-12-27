@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
 import ScriptsPage from './ScriptsPage';
@@ -14,7 +15,7 @@ vi.mock('../shared/Toast', () => ({ showToast: toast }));
 vi.mock('@/lib/authScope', () => ({ useJwtClaims: () => ({ status: 'resolved', claims: { scope: state.scope, partnerId: 'partner-a', orgId: 'org-a' } }) }));
 vi.mock('../../stores/auth', () => ({ registerOrgIdProvider: vi.fn(),
   fetchWithAuth: vi.fn(),
-  useAuthStore: (selector: (s: unknown) => unknown) => selector({ user: { canManagePartnerWide: state.canManagePartnerWide } }),
+  useAuthStore: (selector: (s: unknown) => unknown) => selector({ user: { permissions: [{ resource: 'scripts', action: 'write' }], canManagePartnerWide: state.canManagePartnerWide } }),
 }));
 vi.mock('../../stores/orgStore', () => ({
   useOrgStore: Object.assign(() => state, {
@@ -62,12 +63,11 @@ describe('ScriptsPage built-in provenance', () => {
       });
     });
     render(<ScriptsPage />);
-    const filter = await screen.findByTestId('script-origin-filter');
-    fireEvent.change(filter, { target: { value: 'system' } });
+    fireEvent.click(await screen.findByTestId('script-open-library'));
     await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledWith('/scripts/system-library'));
     expect(screen.getByTestId('scripts-library-dialog')).toHaveTextContent('Built-in cleanup');
     expect(screen.getByTestId('script-table-row-custom')).toBeInTheDocument();
-    expect(filter).toHaveValue('all');
+    expect(window.location.hash).not.toMatch(/origin|filters/);
     fireEvent.click(screen.getByTestId('scripts-library-close'));
     expect(screen.queryByTestId('scripts-library-dialog')).not.toBeInTheDocument();
     expect(screen.getByTestId('script-table-row-custom')).toBeInTheDocument();
@@ -90,7 +90,7 @@ describe('system library import target', () => {
 
   async function openLibrary() {
     render(<ScriptsPage />);
-    fireEvent.change(await screen.findByTestId('script-origin-filter'), { target: { value: 'system' } });
+    fireEvent.click(await screen.findByTestId('script-open-library'));
     return screen.findByTestId('scripts-library-import-built-in');
   }
 
@@ -158,7 +158,7 @@ describe('system library that could not be read', () => {
       ? library()
       : new Response(JSON.stringify({ data: String(input).startsWith('/scripts?') ? [script] : [] }), { status: 200 })));
     render(<ScriptsPage />);
-    fireEvent.change(await screen.findByTestId('script-origin-filter'), { target: { value: 'system' } });
+    fireEvent.click(await screen.findByTestId('script-open-library'));
     return screen.findByTestId('scripts-library-dialog');
   };
 
@@ -189,5 +189,34 @@ describe('system library that could not be read', () => {
     const dialog = await open(() => new Response(JSON.stringify({ data: [] }), { status: 200 }));
     await waitFor(() => expect(dialog).toHaveTextContent('No system scripts available'));
     expect(screen.queryByTestId('scripts-library-error')).toBeNull();
+  });
+});
+
+describe('the library window and the keyboard', () => {
+  it('takes the focus, keeps Tab inside, and gives the focus back on Escape', async () => {
+    state.scope = 'organization';
+    state.currentOrgId = 'org-a';
+    vi.mocked(fetchWithAuth).mockImplementation(async (input) => new Response(JSON.stringify({
+      data: String(input).startsWith('/scripts?') ? [script]
+        : String(input) === '/scripts/system-library' ? [{ ...script, id: 'built-in', name: 'Built-in cleanup' }] : [],
+    }), { status: 200 }));
+    const user = userEvent.setup();
+    render(<ScriptsPage />);
+    await screen.findByTestId('script-table-row-custom');
+    const opener = screen.getByRole('button', { name: 'Import from Library' });
+    opener.focus();
+    await user.keyboard('{Enter}');
+
+    const dialog = await screen.findByRole('dialog', { name: 'System Script Library' });
+    await screen.findByTestId('scripts-library-import-built-in');
+    await waitFor(() => expect(dialog).toContainElement(document.activeElement as HTMLElement));
+    expect(screen.getByRole('button', { name: 'Close' })).toHaveFocus();
+    for (let i = 0; i < 8; i += 1) {
+      await user.tab();
+      expect(dialog).toContainElement(document.activeElement as HTMLElement);
+    }
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(opener).toHaveFocus();
   });
 });

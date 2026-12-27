@@ -5,7 +5,8 @@ import { TIME_ENTRY_MAX_MINUTES } from '@breeze/shared';
 import { fetchWithAuth } from '../../stores/auth';
 import { useIsOrganizationScope } from '../../lib/partnerOnlyFeatures';
 import { usePermissions } from '../../lib/permissions';
-import { runAction, handleActionError } from '../../lib/runAction';
+import { handleActionError } from '../../lib/runAction';
+import { useTicketAction, useTicketMessageText } from './ticketActionContext';
 import { broadcastBillingChanged } from '../../lib/timerActions';
 import { watchOutcome } from '../../lib/billingWrite';
 import { requireApiAnswer } from '../../lib/unknownOutcome';
@@ -56,6 +57,8 @@ function Problem({ id, children }: { id: string; children: string }) {
  */
 export default function TicketQuickTimeEntry({ ticketId: fixedTicketId, chooseTicket = false, defaults: defaultsProp, testIdPrefix = 'ticket-billing-quick-add', onLogged, onNotKnown }: Props) {
   const { t } = useTranslation('tickets');
+  const runAction = useTicketAction();
+  const messageText = useTicketMessageText();
   const { can } = usePermissions();
   const canManageBilling = can('time_entries', 'manage_billing');
   // billing-summary is partner-only on the API; no prefill fetch for an
@@ -197,7 +200,7 @@ export default function TicketQuickTimeEntry({ ticketId: fixedTicketId, chooseTi
     const rateNumber = parsedRate;
     sending.current = true;
     setBusy(true);
-    const outcome = watchOutcome();
+    const outcome = watchOutcome(messageText());
     try {
       const saved = await runAction({
         request: () =>

@@ -52,6 +52,7 @@ import {
   type HandoffSelection,
 } from '../../../lib/selectionHandoff';
 import { showToast } from '../../shared/Toast';
+import { connectionStatus } from '../deviceConnection';
 import type { ActionTargets, BlockReason, ObjectAction, RowFacts } from '../../shared/list/types';
 import {
   Columns2, Eye, FileCode, FolderMinus, FolderPlus, Link, Lock, MapPin, MessageSquarePlus,
@@ -68,6 +69,7 @@ import {
   isCommandQueueable,
   notOnlineTitle,
   notQueueableTitle,
+  waitsForCheckIn,
 } from '../bulkActionGating';
 
 import {
@@ -255,12 +257,14 @@ export const DEVICE_ACTION_ICONS: Record<DeviceActionId, LucideIcon> = {
   'link-multiboot': Link, 'link-vm-host': Server,
 };
 
-export type DeviceMenuFacts = Pick<RowFacts, 'class' | 'status' | 'maintenanceUntil'> & { wakeAvailability?: { show: boolean }; record?: DeviceRecordFacts };
+/** `connection`: the status, with whether the device is connected in place of `maintenance` (`connectionStatus`). */
+export type DeviceMenuFacts = Pick<RowFacts, 'class' | 'status' | 'maintenanceUntil'> & { connection?: DeviceStatus; wakeAvailability?: { show: boolean }; record?: DeviceRecordFacts };
 
-export function deviceMenuFacts(device: Pick<Device, 'deviceClass' | 'status' | 'orgId' | 'siteId' | 'wakeAvailability' | 'maintenanceUntil'>): RowFacts & DeviceMenuFacts {
+export function deviceMenuFacts(device: Pick<Device, 'deviceClass' | 'status' | 'orgId' | 'siteId' | 'wakeAvailability' | 'maintenanceUntil'> & Partial<Pick<Device, 'lastSeen'>>): RowFacts & DeviceMenuFacts {
   return {
     class: device.deviceClass ?? 'agent',
     status: device.status,
+    connection: connectionStatus({ status: device.status, lastSeen: device.lastSeen ?? '' }),
     orgId: device.orgId,
     siteId: device.siteId || null,
     decommissioned: device.status === 'decommissioned',
@@ -299,6 +303,7 @@ type RegistryAction = Omit<DeviceAction, 'visibleFor'> & {
   id: DeviceRegistryActionId;
   visibleFor?: (facts: DeviceMenuFacts) => boolean;
   recordLabel?: Spec['recordLabel'];
+  recordLabelInRow?: Spec['recordLabelInRow'];
   recordHint?: Spec['recordHint'];
   appliesToFacts: (facts: RowFacts) => Verdict;
 };
@@ -320,13 +325,14 @@ export function deviceMenuEntries(
   return actions
     .filter(a => (surface === 'record' || !a.primary) && a.surfaces.includes(surface) && (a.visibleFor?.(visibility) ?? true))
     .sort((a, b) => rank(a) - rank(b))
-    .map(({ id, label, recordLabel, recordHint, appliesToFacts, surfaces }) => {
+    .map(({ id, label, recordLabel, recordLabelInRow, recordHint, appliesToFacts, surfaces }) => {
       const verdict = appliesToFacts(facts);
       const removal = REMOVAL.includes(id as DeviceActionId);
       const hint = surface === 'record' ? recordHint?.(facts) : undefined;
       return {
         id,
-        label: surface === 'record' ? recordLabel?.(facts) ?? label : label,
+        label: (surface === 'record' ? recordLabel?.(facts)
+          : recordLabelInRow && recordLabel?.({ ...facts, status: facts.connection ?? facts.status })) || label,
         ...(hint ? { hint } : {}),
         icon: { ...DEVICE_ACTION_ICONS, ...DEVICE_RECORD_ONLY_ICONS }[id],
         surfaces,
@@ -343,6 +349,8 @@ type Verdict = true | { reason: string };
 interface Spec {
   label: string;
   recordLabel?: (facts: DeviceMenuFacts) => string | undefined;
+  /** The row menu and the grid card use `recordLabel` too; the bulk bar never does. */
+  recordLabelInRow?: true;
   recordHint?: (facts: DeviceMenuFacts) => string | undefined;
   surfaces: DeviceAction['surfaces'];
   /** Row menus leave the action out where this is false. */
@@ -390,16 +398,24 @@ function bulkSpecs(t: DeviceTranslation): Record<DeviceStandardBulkActionId, Spe
   return {
     // Compare is a hidden feature (`device_compare`): the page passes its handler only while it is available.
     compare: { label: t('devices:deviceListV2.actions.compare'), surfaces: bulk },
-    reboot: { label: t('devices:deviceListV2.actions.reboot'), surfaces: rowAndBulk, visibleFor: isAgent },
+    reboot: {
+      label: t('devices:deviceListV2.actions.reboot'),
+      recordLabel: ({ status }) => waitsForCheckIn(status) ? t('devices:deviceActions.rebootQueuedLabel') : undefined,
+      recordLabelInRow: true,
+      recordHint: ({ status }) => waitsForCheckIn(status)
+        ? t(/* i18n-dynamic */ `devices:deviceActions.${status === 'quarantined' ? 'rebootQuarantinedHint' : 'rebootQueuedHint'}`,
+          { reason: deviceLiveSessionReason(status, t) }) : undefined,
+      surfaces: rowAndBulk,
+      visibleFor: isAgent,
+    },
     'reboot-safe-mode': { label: t('devices:deviceListV2.actions.rebootSafeMode'), surfaces: bulk },
     shutdown: { label: t('devices:deviceListV2.actions.shutdown'), surfaces: bulk },
     lock: { label: t('devices:deviceListV2.actions.lock'), surfaces: bulk },
     'send-message': { label: t('devices:deviceListV2.actions.sendMessage'), surfaces: bulk },
     'run-script': {
       label: t('devices:deviceListV2.actions.runScript'),
-      recordLabel: ({ status }) => status !== 'online' && isCommandQueueable(status)
-        ? t('devices:deviceActions.runScriptQueuedLabel') : undefined,
-      recordHint: ({ status }) => status !== 'online' && isCommandQueueable(status)
+      recordLabel: ({ status }) => waitsForCheckIn(status) ? t('devices:deviceActions.runScriptQueuedLabel') : undefined,
+      recordHint: ({ status }) => waitsForCheckIn(status)
         ? t('devices:deviceActions.runScriptQueuedHint', { reason: deviceLiveSessionReason(status, t) }) : undefined,
       surfaces: rowAndBulk,
       visibleFor: isAgent,
@@ -620,6 +636,12 @@ export function buildDeviceActions(opts: DeviceActionOptions): RegistryAction[] 
     actions.push({
       id,
       label: spec.label,
+      ...(spec.recordLabelInRow ? {
+        recordLabelInRow: true,
+        rowLabel: (row: DeviceRow) => spec.recordLabel?.({
+          ...deviceRowFacts(row), status: connectionStatus({ status: row.status as DeviceStatus, lastSeen: row.lastSeenAt ?? '' }),
+        }),
+      } : {}),
       permission: deviceActionPermission(id),
       appliesTo: (row) => eligible(deviceRowFacts(row)),
       appliesToFacts: eligible,

@@ -6,7 +6,7 @@ import { fetchWithAuth } from '@/stores/auth';
 import { showToast } from '@/components/shared/Toast';
 import { ALL_CAPS, ALPHA, BETA, GAMMA, NEW_ORG_ID, flush, jsonResponse, mockBoardApi, readinessFor, renderedRowIds } from './boardTestKit';
 
-vi.mock('@/stores/auth', () => ({ fetchWithAuth: vi.fn(), handleSessionExpired: vi.fn() }));
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => true, fetchWithAuth: vi.fn(), handleSessionExpired: vi.fn() }));
 vi.mock('@/components/shared/Toast', () => ({ showToast: vi.fn() }));
 const navigateTo = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/navigation', () => ({ navigateTo }));

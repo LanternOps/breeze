@@ -238,7 +238,7 @@ describe('a failed read is never rendered as an all-clear (#2472)', () => {
     await act(async () => {
       checkbox.click();
     });
-    const quarantine = screen.getByRole('button', { name: /quarantine/i });
+    const quarantine = screen.getByRole('button', { name: 'Quarantine' });
     await act(async () => {
       quarantine.click();
     });

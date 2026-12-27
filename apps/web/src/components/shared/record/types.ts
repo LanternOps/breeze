@@ -97,6 +97,8 @@ export interface RecordHeaderSpec<T> {
      * the whole title on hover. Below `md` the status goes under it.
      */
     clamp?: boolean;
+    /** A smaller title below `sm`, for a header that must stay low on a phone. */
+    compact?: boolean;
     /** Beside the title: the button that starts an edit. */
     edit?: ReactNode;
     /** In place of the title and `edit` while it is edited. */

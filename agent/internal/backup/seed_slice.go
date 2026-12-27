@@ -242,7 +242,7 @@ func (m *BackupManager) prepareSeed(ctx context.Context, job *BackupJob, state *
 	return block, updateSeedInventory(state.config, block, nil, nil)
 }
 
-func (m *BackupManager) inventorySeed(ctx context.Context, state *seedState, b *SeedBlock, excludes []string, shadows map[string]string, progress ProgressFn, stream *streamRun) error {
+func (m *BackupManager) inventorySeed(ctx context.Context, state *seedState, b *SeedBlock, excludes []string, shadows map[string]string, progress ProgressFn, stream *streamRun, live sourceLivenessFn) error {
 	coverage, err := m.seedBaseCoverage(ctx, b, stream)
 	if err != nil {
 		return err
@@ -274,7 +274,7 @@ func (m *BackupManager) inventorySeed(ctx context.Context, state *seedState, b *
 			}
 		}
 	}
-	return m.collectInventory(&inventoryRequest{checkpoint: checkpoint,
+	return m.collectInventory(&inventoryRequest{checkpoint: checkpoint, sourceLiveness: live,
 		coverage: coverage, ctx: ctx, stateDir: state.config.Name(), stateRoot: state.config, layout: b.LayoutFingerprint, filter: b.FilterFingerprint, excludes: excludes, shadows: shadows,
 		progress: func(p seedinventory.Progress) {
 			if checkpoint != nil {

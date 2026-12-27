@@ -793,7 +793,11 @@ aiRoutes.post(
     let resolved = false;
     if (body.status === 'resolved') {
       try {
-        await changeTicketStatus(ticket.id, { status: 'resolved' }, { resolutionNote: body.resolutionNote }, actor);
+        // Staff only: the chat's form does not say that the requester sees this
+        // note, and the new ticket has no requester address to e-mail it to.
+        await changeTicketStatus(
+          ticket.id, { status: 'resolved' }, { resolutionNote: body.resolutionNote, resolutionNoteStaffOnly: true }, actor,
+        );
         resolved = true;
       } catch (err) {
         console.error(`[AI] Ticket ${ticket.id} created but resolve failed:`, err);

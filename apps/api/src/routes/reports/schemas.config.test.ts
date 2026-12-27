@@ -350,6 +350,32 @@ describe('createReportSchema / generateReportSchema: ownerScope discriminated un
   });
 });
 
+describe('generateReportSchema previewRows (#15373)', () => {
+  const bodies = [
+    { type: 'device_inventory' },
+    { type: 'ar_aging', ownerScope: 'partner' },
+  ];
+
+  it('takes previewRows from 1 to 50', () => {
+    for (const body of bodies) {
+      for (const previewRows of [1, 5, 50]) {
+        expect(generateReportSchema.parse({ ...body, previewRows }).previewRows).toBe(previewRows);
+      }
+      expect(generateReportSchema.parse(body)).not.toHaveProperty('previewRows');
+    }
+  });
+
+  it('refuses 0, 51, 2.5 and "5"', () => {
+    for (const body of bodies) {
+      for (const previewRows of [0, 51, 2.5, '5']) {
+        const result = generateReportSchema.safeParse({ ...body, previewRows });
+        expect(result.success, String(previewRows)).toBe(false);
+        expect(result.error?.issues[0]?.path).toEqual(['previewRows']);
+      }
+    }
+  });
+});
+
 describe('generateReportSchema config (#3198 W02)', () => {
   it('keeps keys the old strict generate schema stripped (business options, builder metadata)', () => {
     const parsed = generateReportSchema.parse({

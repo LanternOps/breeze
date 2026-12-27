@@ -4,6 +4,7 @@
 
 import { useTranslation } from 'react-i18next';
 import EmptyState from '../../shared/EmptyState';
+import { usePermissions } from '../../../lib/permissions';
 import { formatLastSeen } from '@/lib/formatTime';
 import { formatPing } from '../../discovery/pingFormat';
 import { Section } from './primitives';
@@ -17,19 +18,20 @@ const STATUS_CLASSES: Record<string, string> = {
 };
 
 export function NetworkChecksSection({
+  assetId,
   checks,
   timezone,
-  onAddCheck,
   checksError = false,
   onRetry,
 }: {
+  assetId: string;
   checks: NetworkCheckSummary[];
   timezone: string;
-  onAddCheck: () => void;
   checksError?: boolean;
   onRetry?: () => void;
 }) {
   const { t } = useTranslation('devices');
+  const { can } = usePermissions();
 
   return (
     <Section title={t('networkDeviceDetailPage.sections.networkChecks')} testId="network-detail-checks">
@@ -54,16 +56,15 @@ export function NetworkChecksSection({
           testId="network-detail-checks-empty"
           title={t('networkDeviceDetailPage.checks.emptyTitle')}
           description={t('networkDeviceDetailPage.checks.emptyDescription')}
-          action={
-            <button
-              type="button"
+          action={can('alerts', 'write') ? (
+            <a
+              href={`/alerts/monitors/new#kind=network_check&assetId=${encodeURIComponent(assetId)}`}
               data-testid="network-detail-add-check"
-              onClick={onAddCheck}
               className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:opacity-90 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
             >
               {t('networkDeviceDetailPage.checks.add')}
-            </button>
-          }
+            </a>
+          ) : undefined}
         />
       ) : (
         <ul className="divide-y text-sm">
@@ -79,9 +80,17 @@ export function NetworkChecksSection({
               <li key={check.id} className="py-2" data-testid={`network-detail-check-${check.id}`}>
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
                   <span className="font-medium">
-                    {check.name}
-                    <span className="ml-1 font-mono text-xs font-normal text-muted-foreground">
-                      {check.monitorType} · {check.target}
+                    {check.managedByMonitorId && can('alerts', 'read') ? (
+                      <a
+                        href={`/alerts/monitors/${encodeURIComponent(check.managedByMonitorId)}`}
+                        className="text-primary hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        {check.name}
+                      </a>
+                    ) : check.name}
+                    <span className="ml-1 text-xs font-normal text-muted-foreground">
+                      {t(/* i18n-dynamic */ `monitoring:checkTypes.${check.monitorType}`, { defaultValue: check.monitorType })}
+                      {' · '}<span className="font-mono">{check.target}</span>
                     </span>
                   </span>
                   <span

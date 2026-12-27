@@ -86,6 +86,78 @@ describe('leaving the monitor editor', () => {
   });
 });
 
+describe('leaving a new monitor that opened with values filled in', () => {
+  const ASSET = '11111111-1111-4111-8111-111111111111';
+  const asset = { id: ASSET, orgId: 'org-1', label: 'Core switch', hostname: null, ipAddress: '192.0.2.7' };
+  const open = (hash: string) => { window.location.hash = hash; render(<MonitorEditor />); };
+  const answerAsset = (answer: () => Promise<Response>) => {
+    const route = request.getMockImplementation()!;
+    request.mockImplementation((url, init) => (url === `/discovery/assets/${ASSET}` ? answer() : route(url, init)));
+  };
+  const name = () => screen.getByTestId('monitor-editor-name');
+
+  it('a check for a network device: no question until something is changed', async () => {
+    answerAsset(async () => json({ data: asset }));
+    open(`#kind=network_check&assetId=${ASSET}`);
+    await waitFor(() => expect(name()).toHaveValue('Ping Core switch'));
+    expect(screen.getByTestId('monitor-editor-kind')).toHaveValue('network_check');
+    expect(screen.getByTestId('condition-field-target')).toHaveValue('192.0.2.7');
+    expect(back()).toBe(false);
+    expect(confirm).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByTestId('condition-field-target'), { target: { value: '192.0.2.8' } });
+    await waitFor(() => expect(back()).toBe(true));
+    fireEvent.change(screen.getByTestId('condition-field-target'), { target: { value: '192.0.2.7' } });
+    await waitFor(() => expect(back()).toBe(false));
+  });
+
+  it('a service to watch: no question until something is changed', async () => {
+    open('#kind=service&serviceName=Spooler');
+    await waitFor(() => expect(name()).toHaveValue('Service stopped Spooler'));
+    expect(back()).toBe(false);
+    rename('Print queue');
+    await waitFor(() => expect(back()).toBe(true));
+  });
+
+  it('a device that could not be read: no question', async () => {
+    answerAsset(async () => json({}, 500));
+    open(`#kind=network_check&assetId=${ASSET}`);
+    await waitFor(() => expect(screen.getByTestId('monitor-editor-kind')).toHaveValue('network_check'));
+    await waitFor(() => expect(screen.getAllByRole('alert').length).toBeGreaterThan(0));
+    expect(back()).toBe(false);
+  });
+
+  it('another part of the check changed before the device was read stays, and is asked about', async () => {
+    let answer: (response: Response) => void = () => {};
+    answerAsset(() => new Promise((resolve) => { answer = resolve; }));
+    open(`#kind=network_check&assetId=${ASSET}`);
+    const timeout = await screen.findByTestId('condition-field-timeoutSeconds');
+    fireEvent.change(timeout, { target: { value: '9' } });
+    answer(json({ data: asset }));
+    await waitFor(() => expect(screen.getByTestId('condition-field-target')).toHaveValue('192.0.2.7'));
+    expect(screen.getByTestId('condition-field-timeoutSeconds')).toHaveValue(9);
+    expect(back()).toBe(true);
+  });
+
+  it('what was typed before the device was read stays, and is asked about', async () => {
+    let answer: (response: Response) => void = () => {};
+    answerAsset(() => new Promise((resolve) => { answer = resolve; }));
+    open(`#kind=network_check&assetId=${ASSET}`);
+    await waitFor(() => expect(screen.getByTestId('monitor-editor-kind')).toHaveValue('network_check'));
+    rename('My own name');
+    answer(json({ data: asset }));
+    await waitFor(() => expect(screen.getByTestId('condition-field-target')).toHaveValue('192.0.2.7'));
+    expect(name()).toHaveValue('My own name');
+    expect(back()).toBe(true);
+    fireEvent.click(screen.getByTestId('monitor-editor-save'));
+    await waitFor(() => expect(request.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(true));
+    const post = request.mock.calls.find(([, init]) => init?.method === 'POST')!;
+    expect(JSON.parse(String(post[1]!.body))).toMatchObject({
+      name: 'My own name', kind: 'network_check', condition: { assetId: ASSET, target: '192.0.2.7' },
+    });
+  });
+});
+
 it('a viewer can read the monitor, and is offered no change', async () => {
   user.permissions = [{ resource: 'alerts', action: 'read' }];
   render(<MonitorEditor monitorId="m1" />);

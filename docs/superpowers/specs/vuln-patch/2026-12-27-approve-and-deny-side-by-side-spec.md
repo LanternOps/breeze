@@ -1,6 +1,6 @@
 ---
 title: Approved and denied software titles side by side
-status: Draft
+status: approved 2026-12-27
 date: 2026-12-27
 issues: "Refs #14905"
 related: "#7947, #9635, #14797"
@@ -8,11 +8,11 @@ related: "#7947, #9635, #14797"
 
 # Approved and denied software titles side by side
 
-API paths are relative to `apps/api/src/`. Everything about today's behaviour was read in the code at `74630a288`. The software policy services are the same at `ae2bae38a`.
+API paths are relative to `apps/api/src/`. Everything about today's behaviour was read in the code at `74630a288` and checked again at `3781738233`. The plan is `docs/superpowers/plans/vuln-patch/2026-12-27-approve-and-deny-side-by-side.md`.
 
 **The ruling (2026-12-26).** In one organization a person can approve some titles and deny others from the software inventory at the same time. Where both match, Deny wins.
 
-**The proposal in short.** A device keeps following one software policy. Each default list also stores the opposite answer, in an array of its own: a blocklist can hold `approved`, an allowlist can hold `denied`. Deny is written to whichever default list decides devices, and asks first where it would change which policy decides a device. Approve only ever records an answer: it never creates an allowlist, never changes a required rule and never puts a list into force. Section 6 has four decisions for the owner.
+**In short.** A device keeps following one software policy. Each default list also stores the opposite answer, in an array of its own: a blocklist can hold `approved`, an allowlist can hold `denied`. Deny is written to whichever default list decides devices, and asks first where it would change which policy decides a device. Approve only ever records an answer: it never creates an allowlist, never changes a required rule and never puts a list into force. Section 6 has the four rulings.
 
 ## 1. How it works today
 
@@ -111,7 +111,7 @@ An automatic uninstall below always also needs enforcement on, a switch from 1.4
 - **Audit:** the inventory actions never write an audit policy. An approval next to it is recorded and does not remove the audit finding.
 - **Timing:** findings change at the next compliance pass, as today. After an Approve, Remediate leaves the title out at once (4.6).
 - **Software that Breeze manages:** "denied" does not remove it where a security agents policy installs it (4.7).
-- **How "both" can happen:** one title's own two rules cannot coexist, because each write removes the other. It happens with a wildcard, or with a rule without a vendor: "Example*" is denied and "Example Reader" is approved. Deny wins, and the answer to the Approve names the wildcard (`stillCoveredBy`, exists today). The page status must follow these wider rules, so that the row reads "blocked". It does so from wave 2 on, before the first such approval can be stored.
+- **How "both" can happen:** one title's own two rules cannot coexist, because each write removes the other. It happens with a wildcard, or with a rule without a vendor: "Example*" is denied and "Example Reader" is approved. Deny wins, and the answer to the Approve names the wildcard (`stillCoveredBy`, exists today). The page status must follow these wider rules, so that the row reads "blocked". It does so from release 1 on, before the first such approval can be stored.
 - **Several policies:** the closest policy still decides a device whole. The page status still reads all policies, so a title can read "blocked" while the policy that decides a certain device does not name it.
 
 ## 3. The dangerous case
@@ -167,13 +167,13 @@ Deny needs its own tests, because it can lead to an uninstall:
 - Approve, Clear and a policy save that take a title off `denied`: its uninstalls not yet sent are cancelled.
 - A default list that is switched off: refused, nothing written.
 - Policy saves with and without the arrays, through the route and both assistant tools.
-- Release 1 and release 2 on the same lists, both ways; the switch off, on, and off again; a process with an older format record, and a record that cannot be read; release 3 with and without the mark of release 2 (section 5).
+- Release 1 and release 2 on the same lists, both ways. The check of the running servers (section 5): one API process without the feature; one worker without the name on each queue; no worker; Redis that cannot be read or cannot list its clients; a note that is too young or too old. Each time the write is refused with the reason and nothing is stored.
 
-Existing cases change on purpose, one by one, in waves 3 and 4: those that expect a refusal or a skip, and those that expect Approve to create, link or take over with an allowlist. They are in `softwarePolicyTie`, the inventory bulk suites, and the suites for the default list's assignment and link.
+Existing cases change on purpose, one by one, in waves A7, A9 and A10: those that expect a refusal or a skip, and those that expect Approve to create, link or take over with an allowlist. They are in `softwarePolicyTie`, the inventory bulk suites, and the suites for the default list's assignment and link.
 
-## 4. Designs
+## 4. Design
 
-### 4.1 Design 1 (recommended): one list decides, and stores both answers
+### 4.1 One list decides, and stores both answers
 
 The rules of a software policy get two optional arrays with the same rule shape as `software`:
 
@@ -264,7 +264,7 @@ A rule without a vendor matches the name from **every** vendor. An exact "no ven
 
 ### 4.6 Time, and orders a person gave
 
-- **A denial starts its own waiting time.** Deny, and a policy save that adds or changes a denial, stamps the rule with `since`. Only the server sets it: a value from a client is ignored, and a rule that is saved unchanged keeps its own. The time before an automatic uninstall runs from the latest of three: `since`, the finding, and the moment the list came into force on the device. An older finding on the same title does not shorten it, and neither does an Approve or a Clear that takes a newer denial away.
+- **A denial starts its own waiting time.** Deny, and a policy save that adds or changes a denial, stamps the rule with `since`. Only the server sets it: a value from a client is ignored, and a rule that is saved unchanged keeps its own. The time before an automatic uninstall runs from the latest of three: `since`, the finding, and the moment the list came into force on the device. For that, the compliance status of a device and a policy keeps when the list came into force and when it went out of force. An older finding on the same title does not shorten it, and neither does an Approve or a Clear that takes a newer denial away.
 - **Each title waits for itself.** Only the titles whose own waiting time is over are queued, not every title on the device.
 - Rules stored before the upgrade have no `since`. Their time runs from the later of the other two.
 - **Remediate covers the titles the person saw.** The confirmed list of titles (name, vendor, version) is stored with the order for each device, on its authorization record (`software_remediation_requests`). The preview therefore gives the full list for each device, also where the page shows a summary. The worker removes only titles that are on that list, are still findings, and are not allowed by the deciding list at that moment. A title denied later is not part of the order. If the policy no longer decides the device, the order ends without a removal. A request without a title list, as an old page sends it, covers the findings stored at that moment.
@@ -285,48 +285,29 @@ A policy generated from the security agents setting (`managedByLinkId`) installs
 - A policy may hold only `approved`. It then finds nothing. An allowlist may hold only `denied`. If it does not allow unknown software and removes by itself, it stays refused, because it would remove everything (`emptyAllowlistRefusal`). The policy page, its route and `manage_software_policy` ask for at least one rule today, and accept both cases after the change. `manage_software_policies` does not ask.
 - "Remove" asks for a denial first and an approval second. Otherwise an approved title under a denied wildcard would be skipped.
 
-### Reasons, cost and risk of Design 1
+### 4.9 Storage, readers and limits
 
-**Why separate arrays, and not a mark on each rule in `software`.** A server without this change ignores an array it does not know. It would read a marked rule in `software` as a normal one, so an approved title on a blocklist would count as denied, and could be uninstalled.
-
-- **Cost:** large. No new table, and two new columns (the titles of a Remediate order, and the time a list came into force on a device) and a place for the mark of release 2 (section 5). Touches the evaluator, the arming checks, the write path, the removal worker, the page and the editor. The question, the waiting time and the managed software rule are needed by every design in which Deny works beside approvals.
-- **Risk:** an evaluator that forgets `denied` finds too little, never too much. A permission or cancel check that forgets it could let an uninstall through, so those checks are named above and each has its own test. A test also lists every reader of `rules.software` and fails on a new one that ignores the arrays.
-- **Limit:** a strict allowlist stays strict. In an organization that already has one, unnamed titles stay findings, as today.
-
-### 4.9 Design 2: both default lists apply together
-
-The resolver returns up to two policies per device, and the results are merged with Deny first.
-
-- **For:** the lists stay simple, one meaning each.
-- **Cost:** larger than Design 1. Everything that asks for "the" policy of a device changes: compliance rows, coverage, remediation, the check at delivery, elevation requests, the reports.
-- **Risk:** high. A second list that lost the tie and was stored before the refusal existed would come into force at the upgrade. An approval still creates a strict allowlist, so section 3 needs separate protection.
-
-### 4.10 Design 3: Approve becomes a mark in its own table
-
-Approvals move out of the policies into a table of their own. Only Deny stays a policy.
-
-- **For:** Approve can never touch compliance, by construction.
-- **Cost:** medium to large. A tenant table with row security, organization delete, merge and export registration, and a migration of the existing approvals.
-- **Risk:** medium. Two sources for "allowed". In an organization with a strict allowlist, Approve must still write that list, or the title stays a finding. Deny there still has no place, so half of the ruling needs Design 1 anyway.
-
-**Recommendation: Design 1.** It is the only one that solves both directions and keeps one deciding policy per device. Approve never changes which one, and Deny only after a yes. An older server never finds more titles because of the new arrays.
+- **The opposite answers are arrays of their own, never a mark on a rule in `software`.** A server without this change ignores an array it does not know. It would read a marked rule in `software` as a normal one, so an approved title on a blocklist would count as denied and could be uninstalled.
+- **No new table.** Three new columns: the titles of a Remediate order, and when a list came into force and went out of force on a device.
+- **Every reader is known.** An evaluator that forgets `denied` finds too little, never too much. A permission or cancel check that forgets it could let an uninstall through, so those checks are named in 4.4 and each has its own test. A test also lists every reader of `rules.software` and fails on a new one that ignores the arrays.
+- **A strict allowlist stays strict.** In an organization that already has one, unnamed titles stay findings, as today.
 
 ## 5. Upgrade, rollback and mixed versions
 
-**Upgrade: no stored list changes its findings by itself.** Three small schema changes come with it (section 7), and no stored data is rewritten. Rules without the new arrays give the same findings as before. Automatic removal can only wait longer than before, because each title waits for itself (4.6).
+**Upgrade: no stored list changes its findings by itself.** Three new columns come with it (4.9), and no stored data is rewritten. Rules without the new arrays give the same findings as before. Automatic removal can only wait longer than before, because each title waits for itself (4.6).
 
 - For a list already in force at the upgrade, the time it came into force is unknown and is not counted.
 - An organization with a strict Default Allowlist keeps it, and unnamed titles stay findings. The policy page says so and points to the existing "Allow unknown software" switch. Nobody's switch is changed.
 - A default list that is stored but decides nothing stays that way. Its titles are not copied into the other list. To make them count, a person denies them again. The release notes say so.
 - Existing approvals keep working where they are.
 
-### Three releases
+### Two releases
 
-| | Release 1 | Release 2 | Release 3 |
-|---|---|---|---|
-| Reads `approved`, `denied` and `since` | yes, everywhere | yes | yes |
-| Puts a title on `approved` or `denied` | never | only with the switch on | switch on by default, where release 2 has run before |
-| Takes a title off them | yes | yes | yes |
+| | Release 1 | Release 2 |
+|---|---|---|
+| Reads `approved`, `denied` and `since` | yes, everywhere | yes |
+| Puts a title on `approved` or `denied` | never | yes, when every running server is new enough |
+| Takes a title off them | yes | yes |
 
 **Release 1 already writes as release 2 does, except that it does not fill the arrays:**
 
@@ -335,21 +316,54 @@ Approvals move out of the policies into a table of their own. Only Deny stays a 
 - Deny asks (4.2), is one unit with its link, stamps `since`, refuses managed software and checks each switch (4.4). Where only `denied` could hold it, it is refused as today. Where the blocklist decides some devices and an allowlist the others, it is written to the blocklist, and the answer gives the number of devices where it holds.
 - Policy saves and the assistant's tools keep stored arrays, and refuse to add entries to them.
 
-**How release 2 knows that everyone understands.** The assistant's tools run inside the API and worker processes, so these two kinds are all the writers and readers.
+There are two releases, and not one, for the way back: a step back from release 2 lands on a server that reads the arrays.
 
-1. A switch, `BREEZE_SOFTWARE_LIST_ANSWERS`, is off in release 2. The operator turns it on after the version check of the deployment runbook shows no service older than release 1. The repository already works this way for remote viewer tickets (`BREEZE_REMOTE_TICKET_V3`).
-2. From release 1 on, each API and worker process keeps a short-lived record of the list format it understands. API processes have such a record today (`services/instanceRegistry.ts`); workers get one.
-3. With the switch on, a write that would fill an array first reads the records. If one shows an older format or no format, or the records cannot be read, the write is refused with the reason, and nothing is stored.
+### The server checks that every running server is new enough
 
-The records alone are not enough: a worker from before release 1 writes none, so its presence cannot be seen. That is what the switch is for.
+Nobody turns anything on. Before a write fills an array, the server asks the running servers. The assistant's tools run inside the API and job processes, so these are all the readers and writers.
 
-Release 3 must not lose this. When release 2 has started both as API and as worker, it leaves a lasting mark in the database. Release 3 turns the switch on by default only where it finds that mark. An installation that comes straight from an older release stays off, and the server log and the release notes say what to do.
+**One mechanism for this and for the deployment windows** (`2026-12-27-deployment-policy-windows-spec.md`, "The first deployment of the new kind waits for the last old server"). It is one module, `services/serverFeatures.ts`, with one list of feature names: `policy_window` there, `software_list_answers` here. The feature that ships first builds it. The other adds its name and its queues, and builds nothing.
+
+1. **API processes** name their features in their record in the instance registry (`services/instanceRegistry.ts`). A process of an older version has a record without them.
+2. **Processes that run jobs** carry the features in the name of their BullMQ workers (the `name` option). The queue lists its connected workers with their names (`getWorkers`). An older process is in that list without the name.
+3. **The scheduler checks every minute** (`jobs/softwareDeploymentScheduler.ts`), for each feature: at least one API process is live and all of them name the feature, and the workers of the feature's queues all have the name. It notes in Redis since when this has been true without a break, and when it last looked. A gap of more than three minutes between two checks is a break.
+4. **A write that fills an array** needs a note that has been true for at least two minutes and is fresh. It then asks the same question once more itself. Two minutes is longer than the record of a dead process lives, and longer than a stopping worker may take for its last job.
+
+Release 1 names the feature, in its last API wave, when every reader, every save and every check handles the arrays. So a mix of release 1 and release 2 servers may fill them.
+
+**The queues.** The workers that find, remove, and write policies:
+
+| Queue | What its worker does with the rules | Asked |
+|---|---|---|
+| `software-compliance` | finds, and repairs the managed policies | at least one worker, all with the name |
+| `software-remediation` | decides what is removed | the same |
+| the action intents queue (`ACTION_INTENTS_QUEUE_NAME`) | carries out the assistant's approved policy writes | the same |
+| `flow-runs` | flow steps read policies; their writes go through action intents | all with the name, if there is one |
+| `ai-agent` | the same, and only where AI agents are switched on | all with the name, if there is one |
+
+Every process that runs jobs starts the first three. So an older one is always seen, also when it touches the rules in another way: the last check before an uninstall is delivered, or the coverage of managed security agents (`security-agent-coverage`), which reads managed policies only.
+
+**Unknown, unreadable or older: refused.** If a record or a name lacks the feature, if there is no worker, if Redis cannot be read or cannot list its clients, or if the note is missing, too young or old, the write answers 409 `SOFTWARE_LIST_ANSWERS_NOT_READY` and stores nothing: "Some servers are still being updated. Try again in a few minutes." That holds for Approve, Deny, "keep removing", a policy save that adds an entry to an array, and the assistant's tools. In bulk the whole request is refused. Taking a title off, and a save that leaves the arrays as they are, never ask.
+
+With one server the answer is yes a few minutes after its start. A Redis that does not answer within a few seconds counts as unreadable.
+
+**What the check cannot see:**
+
+| Case | What holds |
+|---|---|
+| An older process that started without Redis. It has no record and no worker | It runs no compliance or removal job, but its pages still answer. A policy save there drops the arrays, and an Approve there can create a strict allowlist. The release notes say to restart such a process first |
+| A process that lost Redis for longer than its record lives | the same, until it reconnects. Then the next write is refused |
+| An older server that is started after an array was filled | The next write that fills an array is refused. What is stored meets the table under Rollback |
+
+A new process that has no Redis itself refuses every write that fills an array.
+
+**The release notes tell operators:** update all services together, the worker too; first restart a server that was started while Redis was away; Redis must allow Breeze the commands `CLIENT SETNAME` and `CLIENT LIST`, or these answers stay refused, and the log says why once an hour; after an array was filled, go back no further than release 1.
 
 ### Rollback
 
-**From release 2 or 3 to release 1, or with the switch turned off again:** everything stored keeps its effect, because release 1 reads it. Refused, with the reason: a new approval or denial that only the arrays could hold, an array entry in a policy save, and "keep removing" where the Deny would go to an allowlist. Approve and Clear still take titles off.
+**From release 2 to release 1:** everything stored keeps its effect, because release 1 reads it. Refused, with the reason: a new approval or denial that only the arrays could hold, an array entry in a policy save, and "keep removing" where the Deny would go to an allowlist. Approve and Clear still take titles off.
 
-**To a server from before release 1:** not supported once the switch has been on. The release notes say so. Such a server cannot be made to refuse anything, and ignores the arrays:
+**To a server from before release 1:** not supported once an array has been filled. The release notes say so. Such a server cannot be made to refuse anything, and ignores the arrays:
 
 | Stored | Server from before release 1 |
 |---|---|
@@ -373,45 +387,34 @@ Before such a step back, let open Remediate orders finish, and turn enforcement 
 
 ## 6. Decisions
 
-**D1. Which design?**
+**D1. The design.** Ruled 2026-12-27: Design 1, one list stores both answers (section 4).
 
-- **Design 1, one list stores both answers.** For: solves both directions, with one deciding policy per device. Against: two more arrays that every reader must know.
-- **Design 2, both lists apply.** For: simple lists. Against: large, and stored lists could wake up.
-- **Design 3, a table for approvals.** For: Approve is harmless by construction. Against: Deny next to a strict allowlist stays unsolved.
-- **Recommend Design 1.**
+**D2. The first Approve in an organization without a list.** Ruled 2026-12-27: it records the approval only (section 3).
 
-**D2. What does the first Approve do in an organization with no list?**
+**D3. A Deny that would override another policy, or put stored denials into force.** Ruled 2026-12-27: it asks first (4.2).
 
-- **Records the approval only.** For: a click on one title never makes every other title a finding. Against: someone who wants a strict allowlist has to create that policy on the Software policies page.
-- **Starts a strict allowlist, as today.** For: no change for people used to it. Against: it is the dangerous case of section 3, one step earlier.
-- **Recommend: records the approval only.**
-
-**D3. What does a Deny do that changes which policy decides a device, or puts stored rules into force on more devices?**
-
-- **Ask first.** The default list takes over as today, but only after a yes to exactly the state shown (4.2). For: nobody loses another policy's denials, or starts stored removals, unknowingly. Against: one more step, and a second question when something changed in between.
-- **Judge all policies' denials together.** For: a partner's denials always hold. Against: a change in how all policies combine, with its own spec.
-- **Recommend: ask first**, and a separate issue for the second if wanted.
-
-**D4. What starts the filling of the new arrays?**
-
-- **A switch, off in release 2 and on by default in release 3 where release 2 has run.** For: it also protects against an old worker that nobody can see. Against: self-hosted installations get the feature one release later, or turn it on themselves.
-- **The release number alone.** For: no switch. Against: an installation that skips release 1 or leaves one service behind could mix servers that do not understand each other.
-- **Recommend: the switch.**
+**D4. What starts the filling of the new arrays.** Ruled 2026-12-27: no switch for an operator. The server itself checks that every running server is new enough (section 5).
 
 ## 7. Waves
 
-Waves 1 to 3 are release 1, waves 4 to 6 release 2, wave 7 release 3. The order inside release 1 matters: readers and checks before new write behaviour.
+The plan has the tasks, files and tests. The order inside release 1 matters: readers and checks before new write behaviour.
 
-| Wave | Content | Size | Migration | Permissions touched |
+| Wave | Release | Content | Migration | Permissions touched |
 |---|---|---|---|---|
-| 1 | `approved`, `denied` and `since` in the rule schema; every reader and every policy save handles them, also the SQL readers and the input schemas of the assistant's tools; the removal check of 4.4; format records for API and worker; the test that lists every reader | M | no | yes: when a save arms a removal |
-| 2 | Evaluator, matched rules kept per rule, the rule stored on the finding, waiting time per title, delivery check, page status with wider rules, "Remove", managed software left alone, the titles of a Remediate order | L | yes: one column on `software_remediation_requests`, with its export classification, and the time a list came into force on `software_compliance_status` | no |
-| 3 | Approve without list creation, link or change to a required rule; Deny as one unit, with the question, the managed software refusal and the vendor question; the page's dialogs, bulk and the assistant | L | no | yes: which checks an Approve and a Deny run |
-| 4 | The switch and the mark of release 2; Approve, Deny, bulk and "all matching" fill the arrays; the tests of section 3 | M | yes: a place for the mark | yes: a Deny can arm a removal on an allowlist |
-| 5 | "Keep removing" in organizations with an allowlist. Refused where turning enforcement on would also start installs or remove any other title. Refused altogether until this wave | S–M | no | yes: same permission and sign-in step as on a blocklist |
-| 6 | Page texts, both lists in the policy editor, user documentation, release notes with the rollback rule | M | no | no |
-| 7 | The switch is on by default where the mark of release 2 exists | S | no | no |
+| A1 | 1 | The shared check of the running servers | no | no |
+| A2 | 1 | `approved`, `denied` and `since` in the rule schema; every reader and every policy save handles them | no | no |
+| A3 | 1 | The removal check of 4.4 | no | yes: when a write arms a removal |
+| A4 | 1 | Evaluator, matched rules kept per rule, the rule stored on the finding, delivery check | no | no |
+| A5 | 1 | Waiting time per title | yes: two columns on `software_compliance_status` | no |
+| A6 | 1 | The titles of a Remediate order | yes: one column on `software_remediation_requests` | no |
+| A7 | 1 | Approve without list creation, link or change to a required rule; page status with wider rules; "Remove" | no | yes: which checks an Approve runs |
+| A8 | 1 | The facts for the question of 4.2; managed software left alone | no | no |
+| A9 | 1 | Deny as one unit, with the questions and the refusals | no | yes: which checks a Deny runs |
+| W1 to W3 | 1 | The policy page keeps the arrays; Remediate sends its titles; the page's answers and questions | no | no |
+| A10 | 2 | Approve, Deny, bulk and "all matching" fill the arrays | no | yes: a Deny can arm a removal on an allowlist |
+| A11 | 2 | "Keep removing" in organizations with an allowlist. Refused where turning enforcement on would also start installs or remove any other title. Refused altogether until this wave | no | yes: same permission and sign-in step as on a blocklist |
+| W4, W5 | 2 | Both lists in the policy editor, texts, user documentation, release notes | no | no |
 
-**Settings home:** Software policies, per organization, as today. No new setting there and no second place to edit one. The switch of section 5 is a deployment variable, not a setting.
+**Settings home:** Software policies, per organization, as today. No new setting, no second place to edit one, and no deployment variable.
 
 **Not in this change:** how policies at different levels combine, alerts for software findings, version-specific answers from the inventory, exact "no vendor" rules, and audit policies.

@@ -104,8 +104,9 @@ export default function BulkOrgImport({ onImported, onUnauthorized, onClose }: P
   const [failures, setFailures] = useState<OrgImportSummary['errors']>([]);
   const [lastSummary, setLastSummary] = useState<string | null>(null);
 
-  const importRows = useMemo<ImportRow[]>(() => {
-    if (!csv || !mapping.organization) return [];
+  /** The rows to import, and how many of the file have no organization name and are left out. */
+  const { importRows, leftOut } = useMemo<{ importRows: ImportRow[]; leftOut: number }>(() => {
+    if (!csv || !mapping.organization) return { importRows: [], leftOut: 0 };
     const col = (field: MappableField) => {
       const header = mapping[field];
       return header ? csv.headers.indexOf(header) : -1;
@@ -118,10 +119,15 @@ export default function BulkOrgImport({ onImported, onUnauthorized, onClose }: P
       timezone: col('timezone'),
     };
     const rows: ImportRow[] = [];
+    let leftOut = 0;
     for (const raw of csv.rows) {
       const cell = (i: number) => (i >= 0 ? (raw[i] ?? '').trim() : '');
       const organization = cell(idx.organization);
-      if (!organization) continue; // fully unmapped/blank row
+      if (!organization) {
+        // A row of empty cells (`,,`) holds nothing that could be missed.
+        if (raw.some((value) => value.trim() !== '')) leftOut += 1;
+        continue;
+      }
       const row: ImportRow = { organization };
       const site = cell(idx.site);
       const externalId = cell(idx.externalId);
@@ -133,7 +139,7 @@ export default function BulkOrgImport({ onImported, onUnauthorized, onClose }: P
       if (timezone) row.timezone = timezone;
       rows.push(row);
     }
-    return rows;
+    return { importRows: rows, leftOut };
   }, [csv, mapping]);
 
   function loadFile(file: File) {
@@ -341,6 +347,11 @@ export default function BulkOrgImport({ onImported, onUnauthorized, onClose }: P
             </button>
             {!mapping.organization && (
               <span className="text-xs text-muted-foreground">{t('bulkOrgImport.mapping.organizationRequired')}</span>
+            )}
+            {leftOut > 0 && (
+              <span role="status" data-testid="bulk-org-import-left-out" className="text-xs text-muted-foreground">
+                {t('bulkOrgImport.mapping.leftOut', { count: leftOut })}
+              </span>
             )}
           </div>
         </div>

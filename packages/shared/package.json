@@ -21,6 +21,7 @@
     "./pgErrors": "./src/pgErrors/index.ts",
     "./testing/mssqlBackupChains": "./src/testing/mssqlBackupChains.ts",
     "./testing/topologyFleet": "./src/testing/topologyFleet.ts",
+    "./testing/reportFilterCases": "./src/testing/reportFilterCases.ts",
     "./validators/complianceInlineSettings": "./src/validators/complianceInlineSettings.ts",
     "./validators/ai": "./src/validators/ai.ts",
     "./validators/topology": "./src/validators/topology.ts",

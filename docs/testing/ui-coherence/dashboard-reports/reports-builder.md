@@ -39,28 +39,28 @@ Described in the [area page](README.md#shared-faults).
 - Evidence: `apps/api/src/services/reportGenerationService.ts:703-716`; the tile promises "Audit readiness and policy alignment visibility" (`locales/en/reports.json:968-971`), and an organization with no devices gets 100% (`apps/api/src/services/reportGenerationService.ts:727`), verified in code.
 - Cost: A. Size: M.
 - Belongs to: this area.
-- Fix: name it for what it measures now; a report on real policy results needs its own design. Filed: . Fixed: .
+- Fix: name it for what it measures now; a report on real policy results needs its own design. Filed: . Fixed: #15013 (the tile says what is checked).
 
 ### F2. "Save as template" and its name do nothing.
 - Rule: 9. Mark: Partial.
 - Evidence: both are stored (`components/reports/ReportBuilder.tsx:1673-1674`) and nothing reads them (`apps/api/src/services/reportSeries/combineKey.ts:30-31` says so); the templates page lists every saved report (`apps/api/src/routes/reports/core.ts:528-534`), verified in code.
 - Cost: A. Size: S.
 - Belongs to: this area.
-- Fix: remove the choice, or list only the reports that have it. Filed: . Fixed: .
+- Fix: remove the choice, or list only the reports that have it. Filed: . Fixed: #15013.
 
 ### F3. Several file formats can be ticked, and only the first one is made.
 - Rule: 9. Mark: Partial.
 - Evidence: `components/reports/ReportBuilder.tsx:1485`, `:1610` and `:1634`; the preview lists them all (`:2690-2692`), verified in code.
 - Cost: A. Size: S.
 - Belongs to: this area.
-- Fix: one choice of format. Filed: . Fixed: .
+- Fix: one choice of format. Filed: . Fixed: #15013.
 
 ### F4. The live preview shows five rows and does not say of how many.
 - Rule: 15. Mark: Partial.
 - Evidence: `components/reports/ReportBuilder.tsx:1259-1262` and `:2726-2740`, verified in code.
 - Cost: B. Size: S.
 - Belongs to: this area.
-- Fix: "5 of 214 rows". Filed: . Fixed: .
+- Fix: "5 of 214 rows". Filed: . Fixed: #15013.
 
 ### F5. The run time does not say in which time zone it is.
 - Rule: 4. Mark: Partial.

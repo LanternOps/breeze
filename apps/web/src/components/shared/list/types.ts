@@ -163,6 +163,8 @@ export type ActionTargets<Q> =
 export interface ObjectAction<Row, Q> {
   id: string;
   label: string;
+  /** The name on the menu of this one row, where it differs from `label`. */
+  rowLabel?: (row: Row) => string | undefined;
   permission?: string; // `resource:action`; absent from menus without it
   appliesTo: (row: Row) => true | { reason: string };
   /** `appliesTo` for a ticked row whose page is gone. Actions on the `bulk` surface set it. */

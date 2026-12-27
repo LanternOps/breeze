@@ -371,6 +371,21 @@ ticketRoutes.post('/tickets', zValidator('json', createTicketSchema), async (c) 
   return c.json({ ticket }, 201);
 });
 
+/**
+ * The resolution note the requester may read: only on a ticket that is resolved
+ * or closed now, and only a note stored as visible in the portal. The flag is
+ * false for every note written before it existed, for imports and for merges.
+ */
+function portalResolutionNote(ticket: {
+  status: string;
+  resolutionNote: string | null;
+  resolutionNotePortalVisible: boolean;
+}): string | null {
+  if (ticket.status !== 'resolved' && ticket.status !== 'closed') return null;
+  if (!ticket.resolutionNotePortalVisible) return null;
+  return ticket.resolutionNote?.trim() ? ticket.resolutionNote : null;
+}
+
 ticketRoutes.get('/tickets/:id', zValidator('param', ticketParamSchema), async (c) => {
   const auth = c.get('portalAuth');
   const { id } = c.req.valid('param');
@@ -393,6 +408,8 @@ ticketRoutes.get('/tickets/:id', zValidator('param', ticketParamSchema), async (
       statusName: ticketStatuses.name,
       mergedIntoTicketId: tickets.mergedIntoTicketId,
       mergedAt: tickets.mergedAt,
+      resolutionNote: tickets.resolutionNote,
+      resolutionNotePortalVisible: tickets.resolutionNotePortalVisible,
       ...PORTAL_TICKET_SLA_COLUMNS,
     })
     .from(tickets)
@@ -511,6 +528,7 @@ ticketRoutes.get('/tickets/:id', zValidator('param', ticketParamSchema), async (
     updatedAt: ticket.updatedAt,
     statusName: ticket.statusName,
     sla: ticketSla(ticket, new Date()),
+    resolutionNote: portalResolutionNote(ticket),
   };
   const payload = {
     ticket: {

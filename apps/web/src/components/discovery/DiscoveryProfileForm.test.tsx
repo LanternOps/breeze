@@ -51,6 +51,34 @@ describe('DiscoveryProfileForm', () => {
     expect(screen.queryByTestId('discovery-snmp-settings')).not.toBeInTheDocument();
   });
 
+  it.each(['daily', 'weekly', 'monthly'] as const)('refuses an empty start time (%s), says so beside it, and saves the one that is typed', (cadence) => {
+    const onSubmit = vi.fn();
+    const { container } = render(<DiscoveryProfileForm initialValues={{ ...baseProfile, schedule: { ...baseProfile.schedule, cadence } }} sites={[]} onSubmit={onSubmit} />);
+    const time = screen.getByLabelText('Time');
+    fireEvent.change(time, { target: { value: '' } });
+    fireEvent.submit(container.querySelector('form')!);
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(time).toHaveAccessibleDescription('Enter a start time.');
+    expect(time).toBeInvalid();
+    expect(time).toHaveFocus();
+
+    fireEvent.change(time, { target: { value: '03:30' } });
+    expect(screen.queryByText('Enter a start time.')).not.toBeInTheDocument();
+    fireEvent.submit(container.querySelector('form')!);
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(onSubmit.mock.calls[0]![0].schedule).toMatchObject({ cadence, time: '03:30' });
+  });
+
+  it('an empty start time does not hold back a schedule that has none', () => {
+    const onSubmit = vi.fn();
+    const { container } = render(<DiscoveryProfileForm initialValues={baseProfile} sites={[]} onSubmit={onSubmit} />);
+    fireEvent.change(screen.getByLabelText('Time'), { target: { value: '' } });
+    fireEvent.submit(container.querySelector('form')!);
+    fireEvent.change(screen.getByDisplayValue('Daily'), { target: { value: 'hourly' } });
+    fireEvent.submit(container.querySelector('form')!);
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+
   it('rejects a subnet the agent would skip (> 65,536 hosts) inline and does not submit', () => {
     const onSubmit = vi.fn();
     const { container } = render(<DiscoveryProfileForm initialValues={baseProfile} sites={[]} onSubmit={onSubmit} />);

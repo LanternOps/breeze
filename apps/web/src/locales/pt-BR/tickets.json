@@ -588,9 +588,6 @@
     "importedOnly": "Somente importados"
   },
   "ticketWorkbench": {
-    "notFound": "Chamado não encontrado. Ele pode ter sido excluído ou você pode não ter acesso a ele.",
-    "loadFailed": "Falha ao carregar chamado.",
-    "backToQueue": "Voltar à fila",
     "ticketSubject": "Assunto do chamado",
     "subjectEditButton": "Editar assunto",
     "openFullPage": "Abrir página completa",
@@ -1107,6 +1104,16 @@
       "LINK_GONE": "Esse vínculo já foi removido."
     }
   },
+  "ticketRecord": {
+    "object": "chamado",
+    "heading": "Chamado {{number}}",
+    "message": "Chamado {{number}}: {{message}}",
+    "errorTitle": "Não foi possível ler o chamado",
+    "notFoundDetail": "Ele pode ter sido excluído ou você pode não ter acesso a ele.",
+    "backToQueue": "Voltar à fila",
+    "number": "Número",
+    "requester": "Solicitante"
+  },
   "ticketFocus": {
     "navLabel": "Navegação de chamados",
     "backTo": "Voltar para {{tab}}",
@@ -1115,7 +1122,6 @@
     "next": "Próximo chamado",
     "firstOnPage": "Este é o primeiro chamado desta página",
     "lastOnPage": "Este é o último chamado desta página",
-    "more": "Mais ações",
     "sections": "Seções do chamado",
     "tabs": {
       "conversation": "Conversa",

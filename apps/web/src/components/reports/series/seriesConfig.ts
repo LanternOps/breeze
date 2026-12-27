@@ -47,7 +47,7 @@ export function availableCoversModes(type: string | undefined, partnerWide: bool
   return ['org'];
 }
 
-/** Builder filter fields that name an org's own entities (ReportBuilder fieldDefinitionsByType). */
+/** Fields of the old builder's rules that name an org's own entities. */
 // Mirrors the server's ORG_SPECIFIC_CONDITION_FIELDS (services/reportSeries/validation.ts):
 // a series refuses any condition naming one org's site or device.
 export const ORG_SPECIFIC_CONDITION_FIELDS: ReadonlySet<string> = new Set(['site', 'siteId', 'device', 'deviceId', 'group', 'groupId']);
@@ -174,8 +174,9 @@ export function seriesBuilderDefaults(series: SeriesDefinition): Partial<ReportB
     type: series.type,
     schedule: series.schedule,
     format: series.format,
-    dateRange: (config.dateRange as ReportBuilderFormValues['dateRange']) ?? { preset: 'last_30_days' },
-    filters: (config.filters as ReportBuilderFormValues['filters']) ?? {},
+    // As stored: a series without a period covers all time and must stay so.
+    dateRange: config.dateRange as ReportBuilderFormValues['dateRange'],
+    filters: config.filters as ReportBuilderFormValues['filters'],
     ...(typeof schedule.time === 'string' ? { scheduleTime: schedule.time } : {}),
     ...(typeof schedule.day === 'string' ? { scheduleDay: schedule.day } : {}),
     ...(typeof schedule.date === 'string' ? { scheduleDate: schedule.date } : {}),

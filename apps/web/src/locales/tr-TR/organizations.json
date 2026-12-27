@@ -20,7 +20,7 @@
       "workingHere": "Burada çalışıyorsunuz",
       "workingHereLabel": "{{orgName}} içinde çalışıyorsunuz",
       "scopeLine": "{{currentOrg}} içinde çalışıyorsunuz · bu kayıt {{orgName}}",
-      "created": "{{date}} tarihinden beri müşteri"
+      "created": "{{date}} tarihinde eklendi"
     },
     "actions": {
       "workHere": "Bu kuruluşta çalış",
@@ -138,7 +138,8 @@
       },
       "account": {
         "title": "Hesap",
-        "invoices": "Ödenmemiş faturalar"
+        "invoices": "Ödenmemiş faturalar",
+        "invoicesFailed": "Tutar yüklenemedi"
       }
     },
     "archived": {
@@ -898,6 +899,8 @@
       "running": "{{loser}} hâlâ {{survivor}} ile birleştiriliyor.",
       "done": "{{loser}}, {{survivor}} ile birleştirildi.",
       "failed": "{{loser}}, {{survivor}} ile birleştirilmedi.",
+      "back": "{{loser}} yeniden kuruluş listesinde.",
+      "selectionMoved": "Birleştirme sürerken seçiminiz {{name}} olarak değişti.",
       "check": "Yeniden denetle",
       "notFound": "{{loser}} kuruluşunun {{survivor}} ile birleştirilmesinin sonucu bilinmiyor: sunucuda artık kaydı yok. Aşağıdaki kuruluş listesini denetleyin."
     }

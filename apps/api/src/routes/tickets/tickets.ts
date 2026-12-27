@@ -356,7 +356,9 @@ ticketsRoutes.get(
       conditions.push(waitingForTechnicianCondition(OPEN_STATUSES, q.waitingForTechnician));
     }
     if (q.status) conditions.push(eq(tickets.status, q.status));
-    else if (q.statusGroup === 'open') conditions.push(inArray(tickets.status, [...OPEN_STATUSES]));
+    // A portal reply leaves a resolved ticket resolved, and every open view asks for
+    // statusGroup=open: when unread replies are asked for, it must not hide that ticket.
+    else if (q.statusGroup === 'open' && q.unreadReplies !== true) conditions.push(inArray(tickets.status, [...OPEN_STATUSES]));
     else if (q.statusGroup === 'closed') conditions.push(inArray(tickets.status, [...CLOSED_STATUSES]));
     if (q.assignee === 'me') conditions.push(eq(tickets.assignedTo, auth.user.id));
     else if (q.assignee === 'unassigned') conditions.push(isNull(tickets.assignedTo));

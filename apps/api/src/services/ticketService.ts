@@ -1697,6 +1697,12 @@ async function writeRoutingNote(ticketId: string, outcome: RoutingOutcome): Prom
 
 export interface ChangeStatusOptions {
   resolutionNote?: string;
+  /**
+   * Keeps the stored note out of the customer portal. For a caller whose
+   * author was not told that the requester sees the note, and whose note does
+   * not reach the requester by e-mail either.
+   */
+  resolutionNoteStaffOnly?: boolean;
   pendingReason?: string;
   /**
    * P2-4 (#4191), Task A10 — an active `resolution_note`-kind `ticket_drafts`
@@ -1811,6 +1817,19 @@ function aiDraftOutboxClaim(
 }
 
 /**
+ * tickets.resolution_note_portal_visible for a write that stores `note`: the
+ * portal shows the requester a non-empty note only. An imported note was
+ * written in another desk, not for this portal's requester.
+ */
+function resolutionNoteVisibleInPortal(
+  note: string | undefined,
+  opts: ChangeStatusOptions,
+  importing: boolean,
+): boolean {
+  return !importing && !opts.resolutionNoteStaffOnly && (note?.trim().length ?? 0) > 0;
+}
+
+/**
  * Import mode (#8313 §4.2): the same transition table, but `resolved` may
  * omit the note; resolved/closed times come from the source; no SLA pause
  * bookkeeping (an imported ticket has no targets); the feed row is stamped at
@@ -1901,6 +1920,7 @@ export async function changeTicketStatus(
       : undefined;
     if (sameStatusDraft) {
       patch.resolutionNote = appliedResolutionNote;
+      patch.resolutionNotePortalVisible = resolutionNoteVisibleInPortal(appliedResolutionNote, opts, importMode !== null);
     }
     // #8972 W0: after the draft (a pre-ticket child), before the ticket write.
     await lockTicketOrThrow(ticketId);
@@ -2007,6 +2027,7 @@ export async function changeTicketStatus(
   if (toStatus === 'resolved') {
     patch.resolvedAt = current.resolvedAt ?? now;
     patch.resolutionNote = resolutionNote;
+    patch.resolutionNotePortalVisible = resolutionNoteVisibleInPortal(resolutionNote, opts, importMode !== null);
     patch.pendingReason = null;
   } else if (toStatus === 'closed') {
     patch.closedAt = now;
@@ -2015,8 +2036,11 @@ export async function changeTicketStatus(
     patch.pendingReason = null;
   } else if (toStatus === 'open' && (fromStatus === 'resolved' || fromStatus === 'closed')) {
     // Reopen: clear resolution/close stamps (and recompute the resolution
-    // deadline below, #8973)
+    // deadline below, #8973). The note itself stays for staff, but it describes
+    // a resolution that no longer holds: only the next resolve may show one,
+    // so a direct close after this does not bring the old note back.
     patch.resolvedAt = null;
+    patch.resolutionNotePortalVisible = false;
     patch.closedAt = null;
     patch.closedBy = null;
     patch.pendingReason = null;

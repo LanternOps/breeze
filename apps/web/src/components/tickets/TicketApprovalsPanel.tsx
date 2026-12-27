@@ -3,7 +3,8 @@ import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
 import { usePermissions } from '../../lib/permissions';
-import { runAction, handleActionError } from '../../lib/runAction';
+import { handleActionError } from '../../lib/runAction';
+import { useTicketAction } from './ticketActionContext';
 import {
   approvalFriendly,
   formatApprovalAsk,
@@ -44,6 +45,7 @@ interface Props {
 
 export default function TicketApprovalsPanel({ summary, onChanged, readOnly = false }: Props) {
   const { t } = useTranslation('tickets');
+  const runAction = useTicketAction();
   const { can } = usePermissions();
   const canWrite = can('tickets', 'write') && !readOnly;
   const canRecord = can('tickets', 'record_approval');
