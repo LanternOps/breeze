@@ -155,17 +155,13 @@ Environment overrides:
   BREEZE_SETUP_MIN_DISK_GB   Minimum free disk before a warning.
 
 Compose files:
-  COMPOSE_FILE               The Compose files this install runs with, as
-                             `docker compose` reads it: from the environment, else
-                             from .env (preferred: the boot service has no shell).
-                             docker-compose.yml first; relative paths start at
-                             WORK_DIR; the separator is COMPOSE_PATH_SEPARATOR, or
-                             ":"; variables are not expanded. Setup, --upgrade and
-                             the boot service use this list. Unset, or a list that
-                             cannot be used: docker-compose.yml alone. An install
-                             with several API containers must name
-                             deploy/docker-compose.multi-api.yml in it, and stops
-                             when the list cannot be used.
+  COMPOSE_FILE               The Compose files of this install, docker-compose.yml
+                             first, from the environment or .env (preferred). Paths
+                             start at WORK_DIR, COMPOSE_PATH_SEPARATOR or ":" is
+                             between them, variables are not expanded. Unset, or
+                             not usable: docker-compose.yml alone. With several API
+                             containers it must name, and be usable with,
+                             deploy/docker-compose.multi-api.yml.
 EOF
 }
 
@@ -281,11 +277,10 @@ if [[ "${SYSTEMD_HELPER_FILE}" != /* ]]; then
   exit 2
 fi
 
-# Two different things share this name. Compose's own COMPOSE_FILE setting is the
-# install's file LIST; the caller's value of it is kept here. From the next line
-# on, COMPOSE_FILE is this script's variable: the one docker-compose.yml that
-# setup generates and rewrites. COMPOSE_FILES is the list Compose runs with; see
-# resolve_install_compose_files.
+# Two things share this name. Compose's own COMPOSE_FILE is the install's file
+# LIST; the caller's value of it is kept here. From the next line on it is this
+# script's variable: the docker-compose.yml that setup generates. COMPOSE_FILES is
+# the list Compose runs with; see resolve_install_compose_files.
 CALLER_COMPOSE_FILE="${COMPOSE_FILE:-}"
 COMPOSE_FILE="${WORK_DIR}/docker-compose.yml"
 ENV_EXAMPLE_FILE="${WORK_DIR}/.env.example"
@@ -319,8 +314,6 @@ MULTI_API_PROXY_PARTS=(
   '  @api path '
   '  handle @api {'
 )
-# Why this install counts as one with several API containers; see find_api_slots.
-API_SLOTS_EVIDENCE=""
 # "true" in the modes that download the multi-API files, so that they may be
 # listed before they exist.
 FETCHES_MULTI_API_FILES="false"
@@ -858,7 +851,7 @@ systemd_escape_specifiers() {
 # --- The install's Compose files (#15338) -------------------------------------
 # The functions listed in BOOT_HELPER_FUNCTIONS also go into the boot helper, so
 # a reboot uses the same files and refuses in the same case. They may use only
-# each other, `fail` and the variables render_boot_helper writes.
+# each other, `compose`, `warn`, `fail` and the variables render_boot_helper writes.
 BOOT_HELPER_FUNCTIONS=(
   strip_wrapping_quotes
   env_file_value
@@ -872,7 +865,10 @@ BOOT_HELPER_FUNCTIONS=(
   resolve_install_compose_files
   use_base_file_alone
   refuse_compose_files
-  may_use_base_file_alone
+  listed_services
+  start_extra_services
+  compose_command_for_display
+  bash_source_quote
 )
 
 # Prints KEY as Compose reads it: from the caller's environment, else from .env.
@@ -894,10 +890,10 @@ lists_multi_api_override() {
   return 1
 }
 
-# Sets API_SLOTS_EVIDENCE when this install runs several API containers: a slot
+# Sets API_SLOTS_EVIDENCE to why this install runs several API containers: a slot
 # besides api-1 in BREEZE_API_SLOTS (one name is one API container), the override
-# in COMPOSE_FILE, or an api-<number> container of this Compose project. $1: what
-# to do when Docker cannot list the containers, `required` or `optional`.
+# in COMPOSE_FILE, or an api-<number> container of this Compose project. When
+# Docker does not answer, nothing can be started either; what needs no Docker goes on.
 find_api_slots() {
   local slots slot list project containers labels found=""
   local slot_label='com\.docker\.compose\.service[=:](api-[0-9]+)([^a-zA-Z0-9_.-]|$)'
@@ -920,12 +916,7 @@ find_api_slots() {
 
   [[ -f "${ENV_FILE}" ]] || return 0
   project="$(compose_project_name)" || exit 1
-  if [[ "$1" == "optional" ]]; then
-    containers="$(docker ps -a --filter "label=com.docker.compose.project=${project}" --format '{{.Labels}}' 2>/dev/null)" || return 0
-  else
-    containers="$(docker ps -a --filter "label=com.docker.compose.project=${project}" --format '{{.Labels}}')" \
-      || fail "Docker did not say which containers project ${project} has, so this install may run several API containers. Check that Docker runs and that this user may use it. Nothing was changed."
-  fi
+  containers="$(docker ps -a --filter "label=com.docker.compose.project=${project}" --format '{{.Labels}}' 2>/dev/null)" || return 0
   while IFS= read -r labels; do
     [[ ! "${labels}" =~ ${slot_label} ]] || found+="${found:+, }${BASH_REMATCH[1]}"
   done <<< "${containers}"
@@ -985,13 +976,13 @@ unlisted_override_note() {
 # Sets COMPOSE_FILES to the files this install runs with, in their order, when
 # COMPOSE_FILE names some; otherwise leaves the default. A list that cannot be
 # used: with one API container, docker-compose.yml alone, as before this script
-# read COMPOSE_FILE; with several, an error, because docker-compose.yml alone
-# breaks them. $1 as in find_api_slots, `required` by default.
+# read COMPOSE_FILE; with several, an error. One that can be used is not dropped
+# later: Breeze could lose a port or a volume.
 resolve_install_compose_files() {
   local configured separator rest entry path problem
   local files=()
 
-  find_api_slots "${1:-required}"
+  find_api_slots
   configured="$(install_setting COMPOSE_FILE)" || exit 1
   if [[ -n "${configured}" ]]; then
     separator="$(install_setting COMPOSE_PATH_SEPARATOR)" || exit 1
@@ -1036,19 +1027,6 @@ use_base_file_alone() {
   warn "COMPOSE_FILE is not used: $1. Going on with ${COMPOSE_FILE} alone. ${source}$(unlisted_override_note)"
 }
 
-# After a start with the whole list failed: whether to repeat it with
-# docker-compose.yml alone. Not with several API containers, and not while the API
-# is still starting (a migration can take long): the list is not at fault then, and
-# the container would be recreated halfway. An API that keeps restarting counts as
-# failed.
-may_use_base_file_alone() {
-  local state
-
-  (( ${#COMPOSE_FILES[@]} > 1 )) && ! lists_multi_api_override || return 1
-  state="$(docker inspect -f '{{.State.Running}} {{.RestartCount}} {{if .State.Health}}{{.State.Health.Status}}{{end}}' breeze-api 2>/dev/null)" || return 0
-  [[ "${state}" != "true 0 starting" && "${state}" != "true 0 unhealthy" ]]
-}
-
 # With docker-compose.yml alone, Compose recreates `api` as the process that also
 # runs the scheduled jobs, while the worker and api-2 of the override go on: each
 # job then runs twice. $1 says what is wrong with the list.
@@ -1071,17 +1049,71 @@ Set this in ${ENV_FILE}, with every other Compose file you start Breeze with (do
 If this install is back to one API container, take the override out of COMPOSE_FILE, remove BREEZE_API_SLOTS from ${ENV_FILE} and remove the leftover containers instead: see \"Back to one process\" in ${MULTI_API_OVERRIDE}."
 }
 
-# The script's own entry to resolve_install_compose_files. A run that starts
-# nothing does not need Docker.
+# Prints the services that start: Breeze's `own` (of docker-compose.yml and the
+# multi-API override) or the `extra` ones. One that another file switches off (a
+# profile) is in neither.
+listed_services() {
+  local kind="$1" file files=() all own
+
+  if (( ${#COMPOSE_FILES[@]} == 1 )); then
+    [[ "${kind}" != "own" ]] || compose config --services
+    return
+  fi
+  for file in "${COMPOSE_FILES[@]}"; do
+    [[ "${file}" != "${COMPOSE_FILE}" && "${file##*/}" != "${MULTI_API_OVERRIDE##*/}" ]] || files+=(-f "${file}")
+  done
+  all="$(compose config --services)" || return 1
+  own="$(docker compose "${files[@]}" --env-file "${ENV_FILE}" --profile '*' config --services)" || return 1
+  if [[ "${kind}" == "own" ]]; then grep -xF -- "${own}" <<< "${all}" || true; fi
+  if [[ "${kind}" == "extra" ]]; then grep -vxF -- "${own}" <<< "${all}" || true; fi
+}
+
+# Starts the services that only other files have, one by one and without touching
+# Breeze's containers. Best effort: never fails. `pull` as $1 pulls their images
+# first; other arguments are options for `up`.
+start_extra_services() {
+  local service services failed=""
+
+  services="$(listed_services extra)" || warn "Could not list the services of the other Compose files, so they were not started."
+  [[ -n "${services}" ]] || return 0
+  # shellcheck disable=SC2086 # one word per service
+  if [[ "${1:-}" == "pull" ]]; then
+    shift
+    compose pull --ignore-pull-failures ${services} || true
+  fi
+  for service in ${services}; do
+    compose up -d --no-deps "$@" "${service}" || failed+=" ${service}"
+  done
+  [[ -z "${failed}" ]] \
+    || warn "Not started (reason above):${failed}. Breeze runs without them. To try again: $(compose_command_for_display) up -d${failed}"
+}
+
+# Stops when the list would start Postgres on another volume or folder than
+# breeze-postgres has now: Breeze would come up with an empty database.
+check_postgres_data() {
+  local now next
+
+  now="$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/var/lib/postgresql/data"}}{{or .Name .Source}}{{end}}{{end}}' breeze-postgres 2>/dev/null)" || return 0
+  next="$(compose config 2>/dev/null | awk '
+    /^[^ ]/ { section = $1 }
+    /^  [^ ]/ { entry = section $1 }
+    /^ +(source|target|name): / { value = $0; sub(/^ +[a-z]+: /, "", value) }
+    entry == "services:postgres:" && /^ +source: / { source = value }
+    entry == "services:postgres:" && value == "/var/lib/postgresql/data" { data = source }
+    entry == "volumes:" data ":" && /^    name: / { data = value }
+    END { print data }')" || return 0
+  # Docker Desktop puts a prefix before a folder; a folder can have two paths.
+  [[ -z "${now}" || -z "${next}" || "${now}" == *"${next}" || "${now}" -ef "${next}" ]] \
+    || fail "With the files in COMPOSE_FILE, Postgres would keep its data in ${next}, but breeze-postgres has it in ${now}: Breeze would start with another database. Nothing was changed. Take the volume of postgres out of the other Compose file, or move the data there first."
+}
+
+# The script's own entry to resolve_install_compose_files.
 use_install_compose_files() {
   local file
 
-  if [[ "${NO_UP}" == "true" || -n "${RENDER_SYSTEMD_DIR}" ]] || dry_run_enabled; then
-    resolve_install_compose_files optional
-  else
-    resolve_install_compose_files required
-  fi
+  resolve_install_compose_files
   (( ${#COMPOSE_FILES[@]} > 1 )) || return 0
+  check_postgres_data
 
   log "Compose files of this install (COMPOSE_FILE):"
   for file in "${COMPOSE_FILES[@]}"; do
@@ -1184,12 +1216,11 @@ check_multi_api_proxy_file() {
 }
 
 # Reads the whole list, staged files included, with the .env in $1, before the
-# staged files (and, with --upgrade, that .env) replace the installed ones. $2 =
-# `pull`: also pulls the images, so that an image of another file than
-# docker-compose.yml cannot stop an upgrade halfway. A list that fails here is an
-# error with several API containers; with one, docker-compose.yml goes on alone.
+# staged files (and, with --upgrade, that .env) replace the installed ones. With
+# several API containers a failure is an error, also of the image pull that $2 =
+# `pull` asks for; with one, docker-compose.yml goes on alone.
 check_staged_compose_files() {
-  local file problem="" files=() installed=("${COMPOSE_FILES[@]}") real_env="${ENV_FILE}" registry="up"
+  local file problem="" files=() installed=("${COMPOSE_FILES[@]}") real_env="${ENV_FILE}"
   local release="${SELECTED_BREEZE_VERSION:-$(get_env_value BREEZE_VERSION)}"
 
   (( ${#COMPOSE_FILES[@]} > 1 )) || return 0
@@ -1201,21 +1232,12 @@ check_staged_compose_files() {
   ENV_FILE="$1"
   if ! compose config --quiet; then
     problem="its files do not render for Breeze ${release} (reason above)"
-  elif [[ "${2:-}" == "pull" ]]; then
-    log "Pulling the images of every Compose file before .env changes."
-    if ! compose pull; then
-      problem="an image of its files cannot be pulled (reason above)"
-      # Only an image of another file is that file's fault.
-      if ! lists_multi_api_override; then
-        COMPOSE_FILES=("${COMPOSE_FILE}")
-        compose pull || registry="down"
-      fi
-    fi
+  elif [[ "${2:-}" == "pull" ]] && lists_multi_api_override && ! compose pull; then
+    problem="an image of its files cannot be pulled (reason above)"
   fi
   ENV_FILE="${real_env}"
   COMPOSE_FILES=("${installed[@]}")
   [[ -n "${problem}" ]] || return 0
-  [[ "${registry}" == "up" ]] || fail "docker compose pull failed for docker-compose.yml too (reason above). Nothing was changed. Fix registry access, then run this again."
   if lists_multi_api_override; then
     fail "COMPOSE_FILE cannot be used: ${problem}. Nothing was started. Correct that (a listed file may be older than the release), then run this again."
   fi
@@ -1266,7 +1288,6 @@ WORK_DIR=$(bash_source_quote "${WORK_DIR}")
 ENV_FILE=$(bash_source_quote "${ENV_FILE}")
 MULTI_API_OVERRIDE=$(bash_source_quote "${MULTI_API_OVERRIDE}")
 FETCHES_MULTI_API_FILES=false
-API_SLOTS_EVIDENCE=""
 CALLER_COMPOSE_FILE="\${COMPOSE_FILE:-}"
 COMPOSE_FILE=$(bash_source_quote "${COMPOSE_FILE}")
 # The Compose files, unless COMPOSE_FILE in .env (or the environment) names some.
@@ -1285,27 +1306,19 @@ fail() {
 $(declare -f "${BOOT_HELPER_FUNCTIONS[@]}")
 
 set_compose_command() {
-  resolve_install_compose_files
-  build_compose_command
-}
-
-build_compose_command() {
   local file
 
+  resolve_install_compose_files
   compose=(docker compose)
   for file in "\${COMPOSE_FILES[@]}"; do
     compose+=(-f "\${file}")
   done
   compose+=(--env-file "\${ENV_FILE}")
   up=("\${compose[@]}" up -d --pull never)
+}
 
-  # Breeze's own files. A service that only another file has (monitoring, for
-  # example) may fail to start without keeping the rest down.
-  breeze=(docker compose -f "\${COMPOSE_FILE}")
-  for file in "\${COMPOSE_FILES[@]}"; do
-    [[ "\${file##*/}" != "\${MULTI_API_OVERRIDE##*/}" ]] || breeze+=(-f "\${file}")
-  done
-  breeze+=(--env-file "\${ENV_FILE}")
+compose() {
+  "\${compose[@]}" "\$@"
 }
 
 wait_for_docker() {
@@ -1329,16 +1342,26 @@ service_exists() {
   grep -qx -- "\$1" <<< "\${services}"
 }
 
-start_remaining_services() {
-  local service services breeze_services
+# Starts the named services, without those another listed file switches off:
+# naming one would start it.
+start() {
+  local word args=() any="false"
 
-  if ! services="\$("\${compose[@]}" config --services)"; then
+  for word in "\$@"; do
+    if [[ "\${word}" != --* ]]; then
+      (( \${#COMPOSE_FILES[@]} == 1 )) || service_exists "\${word}" || continue
+      any="true"
+    fi
+    args+=("\${word}")
+  done
+  [[ "\${any}" == "false" ]] || "\${up[@]}" "\${args[@]}"
+}
+
+start_remaining_services() {
+  local service services
+
+  if ! services="\$(listed_services own)"; then
     echo "Failed to read Compose services from docker compose config --services." >&2
-    return 1
-  fi
-  breeze_services="\${services}"
-  if (( \${#breeze[@]} < \${#compose[@]} )) && ! breeze_services="\$("\${breeze[@]}" config --services)"; then
-    echo "Failed to read Breeze's own services from docker compose config --services." >&2
     return 1
   fi
 
@@ -1347,25 +1370,8 @@ start_remaining_services() {
     case "\${service}" in
       postgres|redis|binaries-init|api|web|caddy) continue ;;
     esac
-    if ! grep -qx -- "\${service}" <<< "\${breeze_services}"; then
-      "\${up[@]}" "\${service}" || warn "\${service} did not start. Breeze itself does not need it."
-      continue
-    fi
-    "\${up[@]}" "\${service}" || return 1
+    "\${up[@]}" "\${service}"
   done <<< "\${services}"
-}
-
-# Each step has its own return: called from an if, set -e is off in here.
-start_breeze() {
-  "\${up[@]}" postgres redis || return 1
-  "\${up[@]}" --force-recreate binaries-init || return 1
-  "\${up[@]}" --force-recreate api web || return 1
-
-  if service_exists caddy; then
-    "\${up[@]}" --force-recreate caddy || return 1
-  fi
-
-  start_remaining_services
 }
 
 case "\${1:-up}" in
@@ -1374,12 +1380,16 @@ case "\${1:-up}" in
     set_compose_command
     "\${compose[@]}" config --quiet
 
-    if ! start_breeze; then
-      may_use_base_file_alone || exit 1
-      use_base_file_alone "with its files not every Breeze container started (reason above)"
-      build_compose_command
-      start_breeze
+    start postgres redis
+    start --force-recreate binaries-init
+    start --force-recreate api web
+
+    if service_exists caddy; then
+      "\${up[@]}" --force-recreate caddy
     fi
+
+    start_remaining_services
+    start_extra_services --pull never
     ;;
   down)
     if docker info >/dev/null 2>&1; then
@@ -3239,31 +3249,8 @@ get_env_value() {
   [[ -f "${ENV_FILE}" ]] || fail "Missing ${ENV_FILE}; cannot read ${key}."
   [[ -r "${ENV_FILE}" ]] || fail "${ENV_FILE} is not readable; fix permissions before continuing."
 
-  if ! value="$(
-    awk -v key="${key}" '
-      $0 ~ "^[[:space:]]*" key "=" {
-        raw = substr($0, index($0, "=") + 1)
-        sub(/^[[:space:]]+/, "", raw)
-        # Only strip an inline "# comment" on UNQUOTED values; a quoted value
-        # may legitimately contain " #" (\047 is a single quote). Trailing
-        # whitespace is trimmed either way; strip_wrapping_quotes then removes
-        # the quotes and reverses any escaping.
-        first = substr(raw, 1, 1)
-        if (first != "\"" && first != "\047") {
-          sub(/[[:space:]]+#.*$/, "", raw)
-        }
-        sub(/[[:space:]]+$/, "", raw)
-        found = raw
-      }
-      END {
-        if (found != "") print found
-      }
-    ' "${ENV_FILE}"
-  )"; then
-    fail "Failed to read ${key} from ${ENV_FILE}."
-  fi
-
-  strip_wrapping_quotes "${value}"
+  value="$(env_file_value "${ENV_FILE}" "${key}")" || fail "Failed to read ${key} from ${ENV_FILE}."
+  printf '%s' "${value}"
 }
 
 format_env_value() {
@@ -3412,13 +3399,15 @@ env_file_value() {
       $0 ~ "^[[:space:]]*" key "=" {
         raw = substr($0, index($0, "=") + 1)
         sub(/^[[:space:]]+/, "", raw)
-        # Only strip an inline "# comment" on UNQUOTED values; a quoted value
-        # may legitimately contain " #" (\047 is a single quote). Trailing
+        # An inline "# comment" ends an unquoted value; a quoted one may contain
+        # " #" and ends at its closing quote (\047 is a single quote). Trailing
         # whitespace is trimmed either way; strip_wrapping_quotes then removes
         # the quotes and reverses any escaping.
         first = substr(raw, 1, 1)
         if (first != "\"" && first != "\047") {
           sub(/[[:space:]]+#.*$/, "", raw)
+        } else if (match(raw, "^" first "([^" first "\\\\]|\\\\.)*" first "[[:space:]]+#")) {
+          raw = substr(raw, 1, RLENGTH - 1)
         }
         sub(/[[:space:]]+$/, "", raw)
         found = raw
@@ -5380,32 +5369,22 @@ compose_command_for_display() {
   printf '%s' "${cmd}"
 }
 
-# Recreates the containers that hold the one-time admin values: with several API
-# containers those are all of them and the worker, not only `api`.
-recreate_api_containers() {
-  if lists_multi_api_override; then
-    start_containers
-  else
-    compose up -d api
+# Runs `docker compose $@` for Breeze's own services: by name for one API container
+# with a list, else without names, which is every service of the files.
+compose_breeze() {
+  local own=""
+
+  if (( ${#COMPOSE_FILES[@]} > 1 )) && ! lists_multi_api_override; then
+    own="$(listed_services own)" && [[ -n "${own}" ]] || return 1
   fi
+  # shellcheck disable=SC2086 # one word per service
+  compose "$@" ${own}
 }
 
-# Starts the stack. With one API container, another file must not keep Breeze down:
-# first try Breeze's own services with the whole list, then docker-compose.yml alone.
+# Starts Breeze, which must succeed, then what else the list has, which need not.
 start_containers() {
-  local services
-
-  compose up -d && return 0
-  may_use_base_file_alone || return 1
-  services="$(docker compose -f "${COMPOSE_FILE}" --env-file "${ENV_FILE}" config --services)" || return 1
-  # shellcheck disable=SC2086 # one word per service
-  if [[ -n "${services}" ]] && compose up -d ${services}; then
-    warn "Not every container of the other Compose files started (reason above). Breeze itself did. See: $(compose_command_for_display) ps -a"
-    return 0
-  fi
-  may_use_base_file_alone || return 1
-  use_base_file_alone "with its files not every Breeze container started (reason above)"
-  compose up -d
+  compose_breeze up -d || return 1
+  lists_multi_api_override || start_extra_services "$@"
 }
 
 print_api_logs_for_timeout() {
@@ -5530,7 +5509,9 @@ scrub_bootstrap_env() {
 
   if [[ "${STACK_STARTED}" == "true" ]]; then
     if ask_yes_no "Recreate the API container now so bootstrap values are removed from its environment?" "yes"; then
-      if ! recreate_api_containers; then
+      # With several API containers all of them and the worker hold the values.
+      # shellcheck disable=SC2046 # no word, not an empty one
+      if ! compose up -d $(lists_multi_api_override || echo api); then
         warn "Leaving backup at ${backup}; it may contain bootstrap admin credentials."
         fail "Failed to recreate the API container after bootstrap cleanup."
       fi
@@ -5552,29 +5533,18 @@ scrub_bootstrap_env() {
 }
 
 start_stack() {
-  local pulled="false" files
+  local pull="pull"
 
   section "Start Breeze"
 
   if ! ask_yes_no "Pull Breeze and dependency images now?" "yes"; then
     log "Skipping docker compose pull."
-  elif ! compose pull; then
+    pull=""
+  elif ! compose_breeze pull; then
     # Non-fatal: any images already present locally may still let `up` succeed.
     # But surface it — start_stack runs under `if start_stack; then`, which
     # disables set -e, so a swallowed failure would otherwise be invisible.
-    if (( ${#COMPOSE_FILES[@]} > 1 )) && ! lists_multi_api_override; then
-      # Only when docker-compose.yml alone can be pulled is another file at fault.
-      files=("${COMPOSE_FILES[@]}")
-      COMPOSE_FILES=("${COMPOSE_FILE}")
-      if compose pull; then
-        pulled="true"
-        use_base_file_alone "an image of its files cannot be pulled (reason above)"
-      else
-        COMPOSE_FILES=("${files[@]}")
-      fi
-    fi
-    [[ "${pulled}" == "true" ]] \
-      || warn "docker compose pull failed (network, registry, or auth). Will still try to start with images already present locally."
+    warn "docker compose pull failed (network, registry, or auth). Will still try to start with images already present locally."
   fi
 
   if ! ask_yes_no "Start Breeze with docker compose up -d?" "yes"; then
@@ -5585,7 +5555,7 @@ start_stack() {
   fi
 
   place_release_manifest_pair_in_binaries_volume
-  if ! start_containers; then
+  if ! start_containers ${pull:+pull}; then
     warn "docker compose up -d failed; the stack did not start."
     print_manual_start_commands
     print_bootstrap_cleanup_reminder
@@ -5807,10 +5777,10 @@ run_upgrade() {
     log "  $(compose_command_for_display) up -d"
     return
   fi
-  compose pull \
+  compose_breeze pull \
     || fail "docker compose pull failed; ${ENV_FILE} now pins ${target}. Fix registry access, then run: $(compose_command_for_display) pull && $(release_manifest_pair_place_command_for_display " && ") && $(compose_command_for_display) up -d"
   place_release_manifest_pair_in_binaries_volume
-  start_containers \
+  start_containers pull \
     || fail "docker compose up -d failed. Inspect with: $(compose_command_for_display) logs api"
   if ! wait_for_api_health; then
     warn "Breeze ${target} did not report healthy. The previous .env is in the backup listed above."
