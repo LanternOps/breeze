@@ -698,7 +698,6 @@
         "saving": "Saving...",
         "notSaved": "Not saved: {{reason}}",
         "saveBlocked": "Not saved. Fix the highlighted problem and try again.",
-        "storedUnreadable": "The stored settings of this feature cannot be read. The form shows the default values, not what is stored. Save replaces the stored settings with what you see here.",
         "revertConfirmTitle": "Reset to the parent policy?",
         "revertConfirmMessage": "This deletes this policy's own {{feature}} settings, and the parent policy's settings apply instead. This cannot be undone.",
         "removeConfirmTitle": "Remove this configuration?",
@@ -1486,7 +1485,10 @@
       },
       "removedDone": "Removed from this policy",
       "resetToParentDone": "Reset: the parent policy's settings apply again",
-      "linkedPolicyFailed": "The linked policy could not be loaded."
+      "linkedPolicyFailed": "The linked policy could not be loaded.",
+      "numberInput": {
+        "corrected": "Changed {{typed}} to {{to}}. Allowed: whole numbers from {{min}} to {{max}}."
+      }
     },
     "featureNames": {
       "patch": {

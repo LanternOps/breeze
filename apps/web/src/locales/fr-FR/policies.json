@@ -698,7 +698,6 @@
         "saving": "Enregistrement...",
         "notSaved": "Non enregistré : {{reason}}",
         "saveBlocked": "Non enregistré. Corrigez le problème signalé et réessayez.",
-        "storedUnreadable": "Les paramètres enregistrés de cette fonctionnalité ne peuvent pas être lus. Le formulaire affiche les valeurs par défaut, et non ce qui est enregistré. L’enregistrement remplace les paramètres enregistrés par ce que vous voyez ici.",
         "revertConfirmTitle": "Rétablir la politique parente ?",
         "revertConfirmMessage": "Cela supprime les paramètres propres de {{feature}} de cette politique, et ceux de la politique parente s’appliquent à la place. Cette action est irréversible.",
         "removeConfirmTitle": "Supprimer cette configuration ?",
@@ -1486,7 +1485,10 @@
       },
       "removedDone": "Retiré de cette politique",
       "resetToParentDone": "Réinitialisé : les paramètres de la politique parente s'appliquent à nouveau",
-      "linkedPolicyFailed": "La stratégie liée n’a pas pu être chargée."
+      "linkedPolicyFailed": "La stratégie liée n’a pas pu être chargée.",
+      "numberInput": {
+        "corrected": "{{typed}} a été remplacé par {{to}}. Valeurs admises : nombres entiers de {{min}} à {{max}}."
+      }
     },
     "featureNames": {
       "patch": {

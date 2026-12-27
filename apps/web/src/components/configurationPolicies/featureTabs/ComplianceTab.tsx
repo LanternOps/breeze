@@ -1456,8 +1456,8 @@ export default function ComplianceTab({
                       )}
                     </label>
                     <NumberInput
-                      min={5}
-                      max={1440}
+                      min={1}
+                      max={10080}
                       value={item.checkIntervalMinutes}
                       onValueChange={(n) => updateItem(index, { checkIntervalMinutes: n })}
                       className="mt-1 h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"

@@ -38,7 +38,7 @@ const OPERATOR_SHOWN: Record<string, string> = {
   eq: "eq",
   minimum: "gte",
   gte: "gte",
-  // The check reads "above" as "at least" (its versionSatisfies), so that is what is shown.
+  // The check reads "above" as "at least" (evaluateRequiredSoftwareRule in the API), so that is what is shown.
   gt: "gte",
   maximum: "lte",
   lte: "lte",

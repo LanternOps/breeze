@@ -698,7 +698,6 @@
         "saving": "Salvataggio...",
         "notSaved": "Non salvato: {{reason}}",
         "saveBlocked": "Non salvato. Correggi il problema evidenziato e riprova.",
-        "storedUnreadable": "Impossibile leggere le impostazioni archiviate di questa funzionalità. Il modulo mostra i valori predefiniti, non quelli archiviati. Il salvataggio sostituisce le impostazioni archiviate con quelle visualizzate qui.",
         "revertConfirmTitle": "Ripristinare il criterio padre?",
         "revertConfirmMessage": "Questa azione elimina le impostazioni di {{feature}} proprie di questo criterio e si applicano invece quelle del criterio padre. L'azione non può essere annullata.",
         "removeConfirmTitle": "Rimuovere questa configurazione?",
@@ -1486,7 +1485,10 @@
       },
       "removedDone": "Rimosso da questo criterio",
       "resetToParentDone": "Ripristinato: valgono di nuovo le impostazioni del criterio padre",
-      "linkedPolicyFailed": "Impossibile caricare il criterio collegato."
+      "linkedPolicyFailed": "Impossibile caricare il criterio collegato.",
+      "numberInput": {
+        "corrected": "{{typed}} è stato cambiato in {{to}}. Valori ammessi: numeri interi da {{min}} a {{max}}."
+      }
     },
     "featureNames": {
       "patch": {

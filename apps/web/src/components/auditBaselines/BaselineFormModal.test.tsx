@@ -124,6 +124,54 @@ describe('BaselineFormModal org scoping', () => {
     expect(field.value).toBe('{"mine":1}');
   });
 
+  describe('edited settings and another system', () => {
+    const stored = { ...existing, settings: { 'auditpol:Logon': 'Success' } };
+    const edit = (baseline: Baseline | null = stored) => {
+      render(<BaselineFormModal baseline={baseline} onClose={vi.fn()} onSaved={vi.fn()} />);
+      const field = screen.getByLabelText('Settings (JSON)') as HTMLTextAreaElement;
+      fireEvent.change(field, { target: { value: '{"auditpol:Logon":"Failure"}' } });
+      fireEvent.change(screen.getByLabelText('OS Type'), { target: { value: 'linux' } });
+      return { field, system: screen.getByLabelText('OS Type') as HTMLSelectElement };
+    };
+
+    it('asks before it replaces them, and keeps the system and the text on Cancel', () => {
+      const { field, system } = edit();
+      expect(screen.getByTestId('audit-baseline-os-confirm-dialog')).toHaveTextContent('The settings you typed are for Windows.');
+      expect(system.value).toBe('windows');
+      fireEvent.click(screen.getByRole('button', { name: 'Keep Windows' }));
+      expect(system.value).toBe('windows');
+      expect(field.value).toBe('{"auditpol:Logon":"Failure"}');
+    });
+
+    it('never stores the settings of the old system on the new one', async () => {
+      const { field, system } = edit();
+      fireEvent.click(screen.getByTestId('audit-baseline-os-confirm'));
+      expect(system.value).toBe('linux');
+      expect(field.value).toBe('');
+      fireEvent.click(screen.getByRole('button', { name: 'Update' }));
+      await waitFor(() => expect(fetchWithAuthMock).toHaveBeenCalledTimes(1));
+      expect(submittedBody()).toEqual({ id: 'baseline-1', orgId: 'org-other', osType: 'linux' });
+    });
+
+    it('asks for a new baseline too', () => {
+      const { field, system } = edit(null);
+      expect(system.value).toBe('windows');
+      fireEvent.click(screen.getByTestId('audit-baseline-os-confirm'));
+      expect([system.value, field.value]).toEqual(['linux', '']);
+    });
+
+    it('does not ask when the text is the stored one again', () => {
+      render(<BaselineFormModal baseline={stored} onClose={vi.fn()} onSaved={vi.fn()} />);
+      const field = screen.getByLabelText('Settings (JSON)') as HTMLTextAreaElement;
+      const text = field.value;
+      fireEvent.change(field, { target: { value: '{}' } });
+      fireEvent.change(field, { target: { value: text } });
+      fireEvent.change(screen.getByLabelText('OS Type'), { target: { value: 'linux' } });
+      expect(screen.queryByTestId('audit-baseline-os-confirm-dialog')).toBeNull();
+      expect(field.value).toBe('');
+    });
+  });
+
   it('says which active baseline goes off when this one is saved as active', () => {
     const other = { ...existing, id: 'b-2', orgId: 'org-other', name: 'Old one' };
     render(<BaselineFormModal baseline={{ ...existing, isActive: false }} baselines={[other]} onClose={vi.fn()} onSaved={vi.fn()} />);

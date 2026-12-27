@@ -1039,7 +1039,7 @@ export default function PatchTab({
                   <NumberInput
                     id="patch-reboot-max-deferrals"
                     data-testid="patch-reboot-max-deferrals"
-                    min={1}
+                    min={0}
                     max={10}
                     value={settings.rebootMaxDeferrals}
                     onValueChange={(n) => update("rebootMaxDeferrals", n)}

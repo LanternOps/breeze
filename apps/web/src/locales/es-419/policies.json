@@ -698,7 +698,6 @@
         "saving": "Guardando...",
         "notSaved": "No se guardó: {{reason}}",
         "saveBlocked": "No se guardó. Corrige el problema resaltado e inténtalo de nuevo.",
-        "storedUnreadable": "No se puede leer la configuración guardada de esta función. El formulario muestra los valores predeterminados, no lo que está guardado. Al guardar, la configuración guardada se reemplaza por lo que ve aquí.",
         "revertConfirmTitle": "¿Restablecer a la política principal?",
         "revertConfirmMessage": "Esto elimina la configuración propia de {{feature}} de esta política, y se aplica en su lugar la de la política principal. Esta acción no se puede deshacer.",
         "removeConfirmTitle": "¿Quitar esta configuración?",
@@ -1486,7 +1485,10 @@
       },
       "removedDone": "Se quitó de esta política",
       "resetToParentDone": "Se restableció: vuelve a aplicarse la configuración de la política principal",
-      "linkedPolicyFailed": "No se pudo cargar la política vinculada."
+      "linkedPolicyFailed": "No se pudo cargar la política vinculada.",
+      "numberInput": {
+        "corrected": "Se cambió {{typed}} por {{to}}. Se permiten números enteros de {{min}} a {{max}}."
+      }
     },
     "featureNames": {
       "patch": {

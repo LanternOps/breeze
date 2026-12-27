@@ -2372,6 +2372,12 @@
     },
     "activeHelp": "(Une seule référence par type de système d’exploitation peut être active)",
     "templateDefaultsHelp": "Laissez vide pour utiliser les paramètres par défaut du modèle",
+    "changeOs": {
+      "title": "Passer à {{next}} ?",
+      "message": "Les paramètres que vous avez saisis sont pour {{current}}. {{next}} a besoin des siens : le champ des paramètres est réinitialisé et votre saisie est supprimée.",
+      "confirm": "Passer à {{next}}",
+      "keep": "Garder {{current}}"
+    },
     "actions": {
       "cancel": "Annuler",
       "update": "Mettre à jour",

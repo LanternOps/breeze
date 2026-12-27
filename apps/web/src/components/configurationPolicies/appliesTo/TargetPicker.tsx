@@ -341,12 +341,12 @@ export default function TargetPicker({
                   ? optionButton('organization', o, `target-picker-org-${o.id}`, () => chooseOrg(o), true)
                   : optionButton(level, o, `target-picker-option-${o.id}`, () => pick(level, o)),
               )}
+            </ul>
+          )}
           {more && options.length > 0 && (
             <p data-testid="target-picker-more" className="text-xs text-muted-foreground">
               {t('configurationPolicies.targetPicker.moreExist', { shown: options.length })}
             </p>
-          )}
-            </ul>
           )}
         </div>
       )}

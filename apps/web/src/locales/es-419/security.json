@@ -2372,6 +2372,12 @@
     },
     "activeHelp": "(Solo puede estar activa una línea base por tipo OS)",
     "templateDefaultsHelp": "Déjelo vacío para usar los valores predeterminados de la plantilla.",
+    "changeOs": {
+      "title": "¿Cambiar a {{next}}?",
+      "message": "La configuración que escribió es para {{current}}. {{next}} necesita la suya: el campo de configuración se restablece y se elimina lo que escribió.",
+      "confirm": "Cambiar a {{next}}",
+      "keep": "Mantener {{current}}"
+    },
     "actions": {
       "cancel": "Cancelar",
       "update": "Actualizar",

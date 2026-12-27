@@ -230,6 +230,7 @@ describe('TargetPicker — more than one page, and a failed read', () => {
     render(<TargetPicker owner={{ kind: 'org', orgId: ORG, orgName: 'Acme' }} onPick={vi.fn()} />);
     fireEvent.click(screen.getByTestId('target-picker-level-site'));
     expect(await screen.findByTestId('target-picker-more')).toHaveTextContent('Only the first 50 are listed. Search to find the others.');
+    expect(screen.getByTestId('target-picker-more').closest('ul')).toBeNull();
   });
 
   it('says nothing when the page holds all of them', async () => {
