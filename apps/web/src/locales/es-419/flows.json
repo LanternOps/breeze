@@ -888,6 +888,11 @@
     "limits": "Cada ejecución llega como máximo a {{devices}} dispositivos y envía como máximo {{notices}} notificaciones. Un flujo tiene como máximo {{steps}} pasos.",
     "save": "Guardar",
     "saveAndEnable": "Guardar y habilitar",
+    "firstSave": {
+      "eventLimit": "Al guardar se actualiza este flujo antiguo. Cuando esté habilitado, los eventos inician como máximo {{runs}} ejecuciones por minuto en cada organización.",
+      "eventLimitAndRunNow": "Al guardar se actualiza este flujo antiguo. Cuando esté habilitado, los eventos inician como máximo {{runs}} ejecuciones por minuto en cada organización y la opción \"Ejecutar ahora\" queda disponible.",
+      "runNow": "Al guardar se actualiza este flujo antiguo. Cuando esté habilitado, la opción \"Ejecutar ahora\" queda disponible."
+    },
     "shadow": {
       "title": "¿Restablecer la comparación?",
       "message": "Este flujo se movió desde un trabajo y aún se está comparando con él. Al guardar un cambio se restablece la evidencia de la comparación y esta vuelve a empezar."

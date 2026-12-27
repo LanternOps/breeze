@@ -2579,7 +2579,6 @@
       "failedToApprove": "Failed to approve",
       "failedToDeny": "Failed to deny",
       "failedToClearStatus": "Failed to clear status",
-      "searchSoftware": "Search software...",
       "uniqueSoftwareSummary": "{{total}} unique software",
       "vendor": "Vendor",
       "devices": "Devices",
@@ -2617,7 +2616,6 @@
       "clearKeepRemovingTitleMany": "Clear the status of {{formatted}} applications?",
       "clearKeepRemovingMessage": "Keep removing ends, and automatic uninstalls that no device has picked up yet are cancelled. A device that is already running the uninstall finishes it.",
       "chooseOrganizationToChange": "Choose an organization to change its software lists",
-      "filterByName": "Filter this list by software name...",
       "tableLabel": "Software titles",
       "bulk": {
         "codeNotFound": "not in this organization's inventory",
@@ -3025,6 +3023,16 @@
       "deviceNotEligible": "The device could no longer take installs when its turn came, so nothing was sent to it.",
       "movedOrganization": "The device was moved to another organization, so nothing was sent to it.",
       "requesterInactive": "The user who created the deployment is no longer active, so nothing was sent to the device."
+    }
+  },
+  "inventoryFilters": {
+    "category": "Software",
+    "search": "Search software names",
+    "rowsLoading": "Not available until the list has loaded.",
+    "refused": {
+      "notHere": "The software list cannot be filtered by this",
+      "twice": "The list takes one condition on policy status",
+      "value": "Policy status takes one or more statuses from the list"
     }
   },
   "policyRecord": {

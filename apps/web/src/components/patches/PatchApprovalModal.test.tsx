@@ -400,7 +400,7 @@ describe('PatchApprovalModal', () => {
         <PatchApprovalModal open patch={PATCH} ringId="ring-1" ringName="Pilot" ringDeviceCount={5} onClose={() => {}} />
       );
       await openConfirm();
-      expect(screen.getByText('Approve patch on 5 devices across all organizations in ring Pilot?')).toBeTruthy();
+      expect(screen.getByText('Approve “Security Update” on 5 devices across all organizations in ring Pilot?')).toBeTruthy();
       expect(screen.queryByText(/Acme/)).toBeNull();
     });
 
@@ -409,7 +409,7 @@ describe('PatchApprovalModal', () => {
         <PatchApprovalModal open patch={PATCH} ringId="ring-1" ringName={null} ringDeviceCount={5} onClose={() => {}} />
       );
       await openConfirm();
-      expect(screen.getByText('Approve patch on 5 devices across all organizations in ring (unnamed)?')).toBeTruthy();
+      expect(screen.getByText('Approve “Security Update” on 5 devices across all organizations in ring (unnamed)?')).toBeTruthy();
     });
 
     it('ring selected, 1 device: singular wording (#9634)', async () => {
@@ -417,7 +417,7 @@ describe('PatchApprovalModal', () => {
         <PatchApprovalModal open patch={PATCH} ringId="ring-1" ringName="Pilot" ringDeviceCount={1} onClose={() => {}} />
       );
       await openConfirm();
-      expect(screen.getByText('Approve patch on 1 device across all organizations in ring Pilot?')).toBeTruthy();
+      expect(screen.getByText('Approve “Security Update” on 1 device across all organizations in ring Pilot?')).toBeTruthy();
     });
 
     it('no ring: says partner-wide, with no "1 device" and no org name', async () => {
@@ -425,7 +425,7 @@ describe('PatchApprovalModal', () => {
         <PatchApprovalModal open patch={PATCH} ringId={null} ringDeviceCount={null} onClose={() => {}} />
       );
       await openConfirm();
-      expect(screen.getByText('Approve patch for all organizations under your partner?')).toBeTruthy();
+      expect(screen.getByText('Approve “Security Update” for all organizations under your partner?')).toBeTruthy();
       expect(screen.queryByText(/1 device/)).toBeNull();
     });
   });
