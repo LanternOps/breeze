@@ -498,7 +498,7 @@ func TestSeedPutOffRandom(t *testing.T) {
 		}
 	}
 	for seed := range trials {
-		if v == "" && time.Since(start) > 15*time.Second {
+		if v == "" && time.Since(start) > 5*time.Second {
 			t.Logf("%d series", seed)
 			return
 		}

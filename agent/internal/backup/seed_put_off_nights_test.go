@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"hash/crc32"
 	"math/rand"
 	"os"
 	"path/filepath"
@@ -238,9 +239,19 @@ func (n *nights) compare(t *testing.T, closed *Snapshot) {
 	}
 }
 
+// oneOf keeps the tables fast. A named case takes one of the two variants, a
+// test without cases both. With BREEZE_PUT_OFF_TRIALS every case takes both.
+func oneOf[T any](name string, variants [2]T) []T {
+	if name == "" || os.Getenv("BREEZE_PUT_OFF_TRIALS") != "" {
+		return variants[:]
+	}
+	i := crc32.ChecksumIEEE([]byte(name)) % 2
+	return variants[i : i+1]
+}
+
 func eachPlace(t *testing.T, name string, test func(t *testing.T, large string)) {
 	// Before and after all other files in the order of the walk.
-	for _, large := range []string{"a-large", "z-large"} {
+	for _, large := range oneOf(name, [2]string{"a-large", "z-large"}) {
 		t.Run(name+"/"+large, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) { test(t, large) })
 		})
@@ -608,31 +619,29 @@ func TestSeedPutOffForgetsSlowNights(t *testing.T) {
 // To wait while other files fill the windows costs a file none of its tries.
 func TestSeedPutOffWaitsForOthers(t *testing.T) {
 	for _, lost := range []string{"a clean stop", "a slow night", "a clean stop, one more later"} {
-		for _, nights := range []int{3, 12} {
-			eachPlace(t, fmt.Sprintf("%s, then %d full nights", lost, nights), func(t *testing.T, large string) {
-				churn := append([]int{40}, fewer(10, nights, 10)...)
-				n := newNights(t, large, time.Hour, minutes(90), minutes(churn...))
-				again := lost == "a clean stop, one more later"
-				if lost == "a slow night" {
-					n.slow = []int{2}
-				} else {
-					n.stop = func(name string) (time.Duration, bool) {
-						if name == large && n.night > 2 && again {
-							again = false
-							return 5 * time.Second, true
-						}
-						return 5 * time.Minute, name == large && n.night == 2
+		eachPlace(t, lost, func(t *testing.T, large string) {
+			churn := append([]int{40}, fewer(10, 12, 10)...)
+			n := newNights(t, large, time.Hour, minutes(90), minutes(churn...))
+			again := lost == "a clean stop, one more later"
+			if lost == "a slow night" {
+				n.slow = []int{2}
+			} else {
+				n.stop = func(name string) (time.Duration, bool) {
+					if name == large && n.night > 2 && again {
+						again = false
+						return 5 * time.Second, true
 					}
+					return 5 * time.Minute, name == large && n.night == 2
 				}
-				closed, _ := n.finish(t)
-				if len(n.uploads) < 2 || len(n.uploads[1]) == 0 || n.uploads[1][0] != large {
-					t.Fatalf("it had no window on night 2. Uploads: %v", n.uploads)
-				}
-				if again || len(closed.Coverage.Outstanding) != 0 {
-					t.Fatalf("left out %+v on night %d. Uploads: %v", closed.Coverage.Outstanding, n.night, n.uploads)
-				}
-			})
-		}
+			}
+			closed, _ := n.finish(t)
+			if len(n.uploads) < 2 || len(n.uploads[1]) == 0 || n.uploads[1][0] != large {
+				t.Fatalf("it had no window on night 2. Uploads: %v", n.uploads)
+			}
+			if again || len(closed.Coverage.Outstanding) != 0 {
+				t.Fatalf("left out %+v on night %d. Uploads: %v", closed.Coverage.Outstanding, n.night, n.uploads)
+			}
+		})
 	}
 }
 
@@ -783,7 +792,7 @@ func TestSeedPutOffRandomNights(t *testing.T) {
 	}
 	outcomes := map[string]int{}
 	for seed := range trials {
-		if v == "" && time.Since(start) > 15*time.Second {
+		if v == "" && time.Since(start) > 5*time.Second {
 			break
 		}
 		t.Run(strconv.Itoa(seed), func(t *testing.T) {

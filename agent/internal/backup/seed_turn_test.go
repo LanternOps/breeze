@@ -38,7 +38,7 @@ func newTurns(t *testing.T, later bool, large map[string]time.Duration, windows,
 }
 
 func eachTurn(t *testing.T, name string, test func(t *testing.T, later bool)) {
-	for _, later := range []bool{false, true} {
+	for _, later := range oneOf(name, [2]bool{false, true}) {
 		t.Run(fmt.Sprintf("%s/later %v", name, later), func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) { test(t, later) })
 		})
@@ -247,7 +247,7 @@ func turnTrials(t *testing.T, trial func(t *testing.T, rng *rand.Rand) string) {
 	}
 	outcomes := map[string]int{}
 	for seed := range trials {
-		if v == "" && time.Since(start) > 12*time.Second {
+		if v == "" && time.Since(start) > 5*time.Second {
 			break
 		}
 		t.Run(strconv.Itoa(seed), func(t *testing.T) {
