@@ -133,7 +133,7 @@ describe('the ticket record offers the actions a person may use', () => {
     expect(screen.getByTestId('ticket-workbench-priority-value')).toHaveTextContent('High');
     expect(screen.getByTestId('ticket-workbench-assignee-name')).toHaveTextContent('Tech Two');
     expect(screen.getByTestId('ticket-workbench-category-value')).toHaveTextContent('Hardware');
-    expect(screen.getByTestId('ticket-workbench-due-value')).toHaveTextContent('2026');
+    expect(screen.getByTestId('ticket-workbench-due-value')).toHaveTextContent(/\b0?4\b.*2026/);
     expect(screen.getByText('vip')).toBeInTheDocument();
     expect(screen.getByText('It does not print')).toBeInTheDocument();
     expect(screen.getByText('Words of c-own')).toBeInTheDocument();

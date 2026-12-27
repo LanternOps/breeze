@@ -11,6 +11,7 @@ import OrgSitesTab from './OrgSitesTab';
 import OrgServiceTab from './OrgServiceTab';
 import OrgDocumentsTab from './OrgDocumentsTab';
 import OrgTicketsTab from './OrgTicketsTab';
+import type { OrgFetch } from './orgRecordFetch';
 import { useAuthStore } from '@/stores/auth';
 import { navigateTo } from '@/lib/navigation';
 
@@ -22,15 +23,16 @@ vi.mock('@/stores/auth', async (importOriginal) => ({
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('@/components/deliverables/DeliverableTable', () => ({ default: () => null }));
 
+const orgFetch = fetchMock as unknown as OrgFetch;
 const ORG = '11111111-1111-4111-8111-111111111111';
 const SITE = { id: 'site-1', name: 'Downtown Office', timezone: 'UTC', deviceCount: 0 };
 const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
 
 const TABS: Array<[name: string, tab: () => ReactElement, permission: string, ids: string[]]> = [
   ['sites', () => <OrgSitesTab orgId={ORG} orgName="Acme" />, 'sites:write', ['button:Add site']],
-  ['service', () => <OrgServiceTab orgId={ORG} orgFetch={fetchMock} />, 'contracts:write', ['org-service-add', 'org-service-apply-template']],
-  ['documents', () => <OrgDocumentsTab orgId={ORG} orgFetch={fetchMock} />, 'documents:write', ['org-documents-upload-open']],
-  ['tickets', () => <OrgTicketsTab orgId={ORG} orgFetch={fetchMock} />, 'tickets:write', ['org-tickets-new']],
+  ['service', () => <OrgServiceTab orgId={ORG} orgFetch={orgFetch} />, 'contracts:write', ['org-service-add', 'org-service-apply-template']],
+  ['documents', () => <OrgDocumentsTab orgId={ORG} orgName="Acme" orgFetch={orgFetch} />, 'documents:write', ['org-documents-upload-open']],
+  ['tickets', () => <OrgTicketsTab orgId={ORG} orgFetch={orgFetch} />, 'tickets:write', ['org-tickets-new']],
 ];
 const find = (id: string) => (id.startsWith('button:')
   ? screen.queryByRole('button', { name: id.slice('button:'.length) })

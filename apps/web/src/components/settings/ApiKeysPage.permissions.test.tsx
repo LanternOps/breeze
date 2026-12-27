@@ -45,7 +45,8 @@ describe('API keys: who is offered what', () => {
     const dialog = within(await screen.findByRole('dialog'));
     expect(dialog.getByText('brz_abc...')).toBeInTheDocument();
     expect(dialog.queryByTestId('api-key-tool-list-save') !== null).toBe(offered);
-    for (const field of dialog.queryAllByRole('combobox')) {
+    const fields = dialog.getAllByRole('combobox');
+    for (const field of fields) {
       if (offered) expect(field).toBeEnabled(); else expect(field).toBeDisabled();
     }
   });
