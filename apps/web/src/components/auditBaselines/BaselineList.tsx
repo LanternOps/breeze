@@ -6,9 +6,13 @@ import { cn } from '@/lib/utils';
 import { fetchWithAuth, handleSessionExpired } from '../../stores/auth';
 import ReadFailed from '../shared/ReadFailed';
 import { runAction, handleActionError } from '@/lib/runAction';
-import { EmptyState, LoadErrorState, LoadingState, readBody, StateRegion, useRead } from '../shared/states';
+import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { EntityLink } from '../shared/EntityLink';
+import { EmptyState, LoadErrorState, LoadingState, StateRegion, useRead } from '../shared/states';
 import { useOrgStore } from '../../stores/orgStore';
+import { formatDate } from '@/lib/dateTimeFormat';
 import BaselineFormModal, { type Baseline } from './BaselineFormModal';
+import { loadBaselines, switchedOffBy } from './baselineShared';
 import { CHIP_TONE } from '../shared/chipTones';
 
 const osLabelKey: Record<string, string> = { windows: 'windows', macos: 'macos', linux: 'linux' };
@@ -19,16 +23,12 @@ const osBadge: Record<string, string> = {
   linux: CHIP_TONE.neutral,
 };
 
-async function loadBaselines(url: string): Promise<{ baselines: Baseline[]; canManage: boolean }> {
-  const body = await readBody<Baseline[] | { data?: Baseline[]; canManage?: boolean } | null>(await fetchWithAuth(url));
-  const baselines = Array.isArray(body) ? body : body?.data;
-  if (!Array.isArray(baselines)) throw new Error('The baselines came without a list');
-  return { baselines, canManage: Array.isArray(body) || body?.canManage !== false };
-}
-
 export default function BaselineList() {
   const { t } = useTranslation(['security', 'flows', 'common']);
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
+  const organizations = useOrgStore((s) => s.organizations);
+  // A baseline whose activation switches another one off, while the user is asked.
+  const [activating, setActivating] = useState<{ baseline: Baseline; others: string } | null>(null);
   const [modalBaseline, setModalBaseline] = useState<Baseline | null | undefined>(undefined);
   const read = useRead(`/audit-baselines?${new URLSearchParams(currentOrgId ? { orgId: currentOrgId } : {})}`, loadBaselines, {
     keepOnFailure: (data) => data.baselines.length > 0,
@@ -55,12 +55,19 @@ export default function BaselineList() {
             body: JSON.stringify(body),
           }),
         errorFallback: t('auditBaselinesBaselineList.messages.toggleFailed'),
+        successMessage: t(baseline.isActive ? 'auditBaselinesBaselineList.messages.deactivated' : 'auditBaselinesBaselineList.messages.activated', { name: baseline.name }),
         onUnauthorized: handleSessionExpired,
       });
       read.reload();
     } catch (err) {
       handleActionError(err, t('auditBaselinesBaselineList.messages.toggleFailed'));
     }
+  };
+
+  const askOrToggle = (baseline: Baseline) => {
+    const others = baseline.isActive ? '' : switchedOffBy(read.data?.baselines ?? [], baseline);
+    if (others) setActivating({ baseline, others });
+    else void handleToggleActive(baseline);
   };
 
   if (!read.data) {
@@ -126,16 +133,17 @@ export default function BaselineList() {
           testId="audit-baselines-empty"
         />
       ) : (
-      <div className="rounded-lg border bg-card shadow-xs">
+      <div className="overflow-x-auto rounded-lg border bg-card shadow-xs">
         <table className="w-full text-sm">
           <thead className="bg-muted/40">
             <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
               <th className="px-4 py-3">{t('auditBaselinesBaselineList.table.name')}</th>
+              {!currentOrgId && <th className="px-4 py-3">{t('common:labels.organization')}</th>}
               <th className="px-4 py-3">{t('auditBaselinesBaselineList.table.os')}</th>
               <th className="px-4 py-3">{t('auditBaselinesBaselineList.table.profile')}</th>
               <th className="px-4 py-3">{t('auditBaselinesBaselineList.table.active')}</th>
               <th className="px-4 py-3">{t('auditBaselinesBaselineList.table.updated')}</th>
-              <th className="px-4 py-3 text-right">{t('auditBaselinesBaselineList.table.actions')}</th>
+              <th className="sticky right-0 bg-muted px-4 py-3 text-right">{t('auditBaselinesBaselineList.table.actions')}</th>
             </tr>
           </thead>
           <tbody>
@@ -149,6 +157,11 @@ export default function BaselineList() {
                       {bl.name}
                     </a>
                   </td>
+                  {!currentOrgId && (
+                    <td className="px-4 py-3">
+                      <EntityLink kind="org" id={bl.orgId} name={organizations.find((org) => org.id === bl.orgId)?.name ?? bl.orgId} tone="muted" />
+                    </td>
+                  )}
                   <td className="px-4 py-3">
                     <span
                       className={cn(
@@ -167,7 +180,7 @@ export default function BaselineList() {
                   <td className="px-4 py-3">
                     <button
                       type="button"
-                      onClick={() => handleToggleActive(bl)}
+                      onClick={() => askOrToggle(bl)}
                       disabled={!canManage}
                       className={cn(
                         'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium transition',
@@ -188,9 +201,9 @@ export default function BaselineList() {
                     </button>
                   </td>
                   <td className="px-4 py-3 text-muted-foreground">
-                    {new Date(bl.updatedAt).toLocaleDateString()}
+                    {formatDate(bl.updatedAt)}
                   </td>
-                  <td className="px-4 py-3">
+                  <td className="sticky right-0 bg-card px-4 py-3">
                     <div className="flex items-center justify-end gap-1">
                       {canManage && (
                         <button
@@ -211,9 +224,26 @@ export default function BaselineList() {
       </div>
       )}
 
+      {activating && (
+        <ConfirmDialog
+          open
+          variant="warning"
+          onClose={() => setActivating(null)}
+          onConfirm={() => {
+            setActivating(null);
+            void handleToggleActive(activating.baseline);
+          }}
+          title={t('auditBaselinesBaselineList.activate.title', { name: activating.baseline.name })}
+          message={t('auditBaselinesBaselineList.activate.message', { others: activating.others })}
+          confirmLabel={t('auditBaselinesBaselineList.activate.confirm')}
+          confirmTestId="audit-baseline-activate-confirm"
+        />
+      )}
+
       {modalBaseline !== undefined && (
         <BaselineFormModal
           baseline={modalBaseline}
+          baselines={baselines}
           onClose={() => setModalBaseline(undefined)}
           onSaved={() => {
             setModalBaseline(undefined);

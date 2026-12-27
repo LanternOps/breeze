@@ -5,8 +5,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import BaselineList from './BaselineList';
 import type { Baseline } from './BaselineFormModal';
 import { fetchWithAuth } from '../../stores/auth';
+import { showToast } from '../shared/Toast';
 
 vi.mock('../../stores/auth', () => ({
+  registerOrgIdProvider: vi.fn(),
   fetchWithAuth: vi.fn(),
   handleSessionExpired: vi.fn()
 }));
@@ -183,5 +185,35 @@ describe('BaselineList offers no delete', () => {
 
     expect(await screen.findByTitle('Edit')).toBeInTheDocument();
     expect(screen.queryByTitle('Delete')).toBeNull();
+  });
+});
+
+describe('BaselineList makes one baseline active', () => {
+  const macOther = { ...existing, id: 'b-mac', name: 'Mac', osType: 'macos' as const };
+  const inactive = { ...existing, id: 'b-2', name: 'Windows CIS L2', isActive: false };
+  beforeEach(() => {
+    fetchWithAuthMock.mockReset();
+    fetchWithAuthMock.mockImplementation(async (_url, init) =>
+      (init as RequestInit | undefined)?.method === 'POST' ? jsonResponse({}) : jsonResponse({ data: [existing, macOther, inactive] }));
+  });
+
+  it('asks first when that switches another one off, and names it', async () => {
+    render(<BaselineList />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Inactive' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('Make “Windows CIS L2” the active baseline?');
+    expect(dialog).toHaveTextContent('This switches off Windows CIS L1:');
+    expect(fetchWithAuthMock.mock.calls.some(([, init]) => (init as RequestInit | undefined)?.method === 'POST')).toBe(false);
+    await userEvent.click(screen.getByTestId('audit-baseline-activate-confirm'));
+    await waitFor(() => expect(postBody()).toEqual({ id: 'b-2', orgId: 'org-other', isActive: true }));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message: '“Windows CIS L2” is active now.' })));
+  });
+
+  it('with all organizations in view, says whose each baseline is', async () => {
+    orgStoreState.currentOrgId = null;
+    orgStoreState.organizations = [{ id: 'org-other', name: 'Contoso' }];
+    render(<BaselineList />);
+    expect(await screen.findByRole('columnheader', { name: 'Organization' })).toBeInTheDocument();
+    expect(screen.getAllByRole('link', { name: 'Contoso' })[0]).toHaveAttribute('href', '/organizations/org-other');
   });
 });

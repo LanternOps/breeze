@@ -103,8 +103,9 @@ function Compliance({ data }: { data: ComplianceData }) {
               <Monitor className="h-4 w-4 text-muted-foreground" />
             </div>
             <div>
-              <p className="text-xs text-muted-foreground">{t('auditBaselinesComplianceDashboard.cards.devicesEvaluated')}</p>
+              <p className="text-xs text-muted-foreground">{t('auditBaselinesComplianceDashboard.cards.results')}</p>
               <p className="text-xl font-semibold">{data.totalDevices}</p>
+              <p className="text-xs text-muted-foreground">{t('auditBaselinesComplianceDashboard.cards.resultsHint')}</p>
             </div>
           </div>
         </div>
@@ -154,7 +155,7 @@ function Compliance({ data }: { data: ComplianceData }) {
       </div>
 
       {data.baselines.length > 0 && (
-        <div className="rounded-lg border bg-card p-6 shadow-xs">
+        <div className="overflow-x-auto rounded-lg border bg-card p-6 shadow-xs">
           <h3 className="text-sm font-semibold">{t('auditBaselinesComplianceDashboard.byBaseline')}</h3>
           <table className="mt-4 w-full text-sm">
             <thead className="bg-muted/40">
