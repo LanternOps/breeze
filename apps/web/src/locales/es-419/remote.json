@@ -489,6 +489,7 @@
     "notExact": "No se leyó con exactitud",
     "notExactReason": "Este valor no se pudo leer con exactitud, por lo que no se puede editar aquí. Guardarlo lo cambiaría.",
     "lineBreaksReason": "Este valor contiene saltos de línea o líneas vacías que este cuadro no puede conservar, por lo que no se puede editar aquí. Al guardarlo, cambiaría.",
+    "readOnlyReason": "Puede ver el registro, pero no modificarlo: los cambios se ejecutan con los derechos del agente de Breeze, por lo que requieren el permiso para ejecutar scripts (scripts.execute). Solicítelo a un administrador.",
     "keysTruncated_one": "El dispositivo solo enumeró {{count}} clave. Hay más.",
     "keysTruncated_other": "El dispositivo solo enumeró las primeras {{count}} claves. Hay más.",
     "valuesTruncated_one": "El dispositivo solo enumeró {{count}} valor. Esta clave contiene más.",

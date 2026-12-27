@@ -224,6 +224,7 @@
     "required": "Obligatoire"
   },
   "runContext": {
+    "needsScriptWrite": "Pour exécuter un script sous une autre identité que celle enregistrée, vous devez avoir l’autorisation de modifier les scripts.",
     "label": "Exécuter en tant que",
     "scriptDefault": "Valeur par défaut du script",
     "scriptDefaultNamed": "Valeur par défaut du script ({{context}})",
@@ -234,6 +235,7 @@
     "userInSession": "Utilisateur connecté (session {{session}})",
     "sessionLabel": "Session cible",
     "sessionAny": "Toute session active",
+    "sessionForUserScripts": "La session s’applique aux scripts enregistrés pour s’exécuter en tant qu’utilisateur connecté.",
     "effectiveLabel": "Contexte d’exécution"
   },
   "shared": {
@@ -566,6 +568,7 @@
         "refusedGroup": "Ce filtre n’atteint aucun appareil lors de l’exécution : il utilise un groupe d’appareils qui ne peut pas être la cible d’une exécution.",
         "runReaches": "Une exécution lancée maintenant atteint :"
       },
+      "refusedFilter": "Ce filtre ne peut pas servir de cible : il repose sur des informations qu’un appareil signale sur lui-même ({{fields}}), un appareil pourrait donc décider seul s’il est une cible. Utilisez d’autres champs, comme l’emplacement ou le système d’exploitation, ou choisissez plutôt un groupe d’appareils.",
       "groupsLoading": "Chargement des groupes d’appareils…",
       "groupsFailed": "Impossible de charger les groupes d’appareils",
       "ownerChange": {

@@ -1,11 +1,16 @@
 /**
- * Removal arming, the pure decision (#8959 W4a). `autoRemove` on a blocklist
- * rule ("keep removing") uninstalls that title from every device the list
- * governs, so arming it needs devices.execute and MFA
+ * Removal arming, the pure decision (#8959 W4a). A policy uninstalls software
+ * by itself in two ways: `autoRemove` on a blocklist rule ("keep removing")
+ * for that title, and `remediationOptions.autoUninstall` for every title a
+ * blocklist names or an allowlist does not. A write that makes a policy
+ * uninstall more than before needs devices.execute and MFA
  * (softwarePolicyAuthorization.ts asserts it). Imports nothing that reaches the
  * database, so the AI tools can decide before loading the permission lookup.
  */
+import { SOFTWARE_POLICY_UNSET_GRACE_PERIOD_HOURS } from '@breeze/shared';
 import { isProtectedSoftwareTitle, PROTECTED_SOFTWARE_TITLE_CODE, PROTECTED_SOFTWARE_TITLE_MESSAGE } from './softwareProtectedTitles';
+import { matchesRuleName } from './softwareRuleNameMatch';
+import { compareSoftwareVersions } from './softwarePolicyVersionCompare';
 
 /**
  * A policy write is conditional on the approval generation of the row its
@@ -15,15 +20,21 @@ export const SOFTWARE_POLICY_CHANGED_MESSAGE = 'This policy changed while you we
 export const SOFTWARE_POLICY_CHANGED_CODE = 'SOFTWARE_POLICY_CHANGED' as const;
 
 export const ARM_REMOVE_EXECUTE_DENIED_MESSAGE =
-  'Turning on automatic removal of a title (autoRemove on a blocklist rule) uninstalls it from managed devices, '
-  + 'so it requires the devices.execute permission, the same permission as removing software from devices.';
+  'This change makes the policy uninstall more software from managed devices automatically (autoRemove on a blocklist '
+  + 'rule, or remediationOptions.autoUninstall for everything a blocklist names or an allowlist does not), so it '
+  + 'requires the devices.execute permission, the same permission as removing software from devices.';
 
-/** A policy's state as far as removal arming reads it. */
-export type SoftwarePolicyRemovalArmingState = {
+/**
+ * A policy's state as far as removal of its titles reads it.
+ * `remediationOptions` is required: it holds the list-wide automatic
+ * uninstall option, so a caller loads it together with the rules.
+ */
+export type SoftwarePolicyRemovalState = {
   mode: string | null | undefined;
   enforceMode: boolean | null | undefined;
   isActive?: boolean | null;
   rules: unknown;
+  remediationOptions: unknown;
 };
 
 /** The subset of a policy write that can change removal arming; an absent field keeps its stored value. */
@@ -32,6 +43,8 @@ export type SoftwarePolicyRemovalArmingPatch = {
   enforceMode?: boolean | null;
   isActive?: boolean | null;
   rules?: unknown;
+  /** Replaces the stored options as a whole, as the writes do. */
+  remediationOptions?: unknown;
 };
 
 function readSoftwareRules(rules: unknown): Array<Record<string, unknown>> {
@@ -45,9 +58,43 @@ function readSoftwareRules(rules: unknown): Array<Record<string, unknown>> {
 const lowerText = (value: unknown) => (typeof value === 'string' ? value.trim().toLowerCase() : '');
 const text = (value: unknown) => (typeof value === 'string' ? value : '');
 
-/** Nothing is armed unless the policy is an active blocklist with enforcement on. */
-function blocklistMayArm(state: SoftwarePolicyRemovalArmingState): boolean {
-  return state.mode === 'blocklist' && state.enforceMode === true && state.isActive !== false;
+/** Nothing is uninstalled unless the policy is active with enforcement on. */
+function mayArm(state: SoftwarePolicyRemovalState): boolean {
+  return state.enforceMode === true && state.isActive !== false;
+}
+
+/** The option for every title of the policy; absent or any other value means off, as the compliance worker reads it. */
+function uninstallsListWide(state: SoftwarePolicyRemovalState): boolean {
+  const options = state.remediationOptions;
+  return !!options && typeof options === 'object' && (options as Record<string, unknown>).autoUninstall === true;
+}
+
+function allowsUnknown(rules: unknown): boolean {
+  return !!rules && typeof rules === 'object' && (rules as Record<string, unknown>).allowUnknown === true;
+}
+
+/** Hours between a finding and its uninstall. Not set means no wait (the compliance worker reads it from here). */
+export function readRemovalGracePeriodHours(remediationOptions: unknown): number {
+  const value = remediationOptions && typeof remediationOptions === 'object'
+    ? (remediationOptions as Record<string, unknown>).gracePeriod
+    : undefined;
+  return typeof value === 'number'
+    ? Math.max(0, Math.min(24 * 90, Math.floor(value)))
+    : SOFTWARE_POLICY_UNSET_GRACE_PERIOD_HOURS;
+}
+
+/** The state a write leaves: each field of the patch, else the stored one. A new policy is active. */
+function resultingState(
+  stored: SoftwarePolicyRemovalState | null,
+  patch: SoftwarePolicyRemovalArmingPatch,
+): SoftwarePolicyRemovalState {
+  return {
+    mode: patch.mode !== undefined ? patch.mode : stored?.mode,
+    enforceMode: patch.enforceMode !== undefined ? patch.enforceMode : stored?.enforceMode,
+    isActive: patch.isActive !== undefined ? patch.isActive : (stored ? stored.isActive : true),
+    rules: patch.rules !== undefined ? patch.rules : stored?.rules,
+    remediationOptions: patch.remediationOptions !== undefined ? patch.remediationOptions : stored?.remediationOptions,
+  };
 }
 
 /** A rule keyed by everything that decides what it matches. */
@@ -62,30 +109,48 @@ function removalRuleKey(rule: Record<string, unknown>): string {
   ]);
 }
 
-/** Every armed `autoRemove` rule of a policy state, by its match key. */
-function armedRemovalRuleKeys(state: SoftwarePolicyRemovalArmingState): Set<string> {
-  const keys = new Set<string>();
-  if (!blocklistMayArm(state)) return keys;
-  for (const rule of readSoftwareRules(state.rules)) {
-    if (rule.autoRemove === true) keys.add(removalRuleKey(rule));
-  }
-  return keys;
-}
-
-/** A policy's state as far as removal of its titles reads it: arming plus the list-wide automatic uninstall option. */
-export type SoftwarePolicyRemovalState = SoftwarePolicyRemovalArmingState & { remediationOptions: unknown };
-
 /**
  * The rules whose titles a policy state removes (#14736): on an active,
  * enforced blocklist, each `autoRemove` rule, and every rule while the
  * list-wide automatic uninstall option is on (the blocklist answer of
- * softwarePolicyService.evaluateRuleArming). None for any other state.
+ * softwarePolicyService.evaluateRuleArming). None for any other state: an
+ * allowlist removes what its rules do not name (policyUninstallsByItself).
  */
 export function rulesArmedForRemoval(state: SoftwarePolicyRemovalState): Array<Record<string, unknown>> {
-  if (!blocklistMayArm(state)) return [];
-  const options = state.remediationOptions;
-  const listWide = !!options && typeof options === 'object' && (options as Record<string, unknown>).autoUninstall === true;
+  if (state.mode !== 'blocklist' || !mayArm(state)) return [];
+  const listWide = uninstallsListWide(state);
   return readSoftwareRules(state.rules).filter((rule) => listWide || rule.autoRemove === true);
+}
+
+/**
+ * The one definition of "this policy uninstalls software by itself": active,
+ * enforced, and either a blocklist with a rule armed for removal, or an
+ * allowlist with the list-wide option on that does not allow unknown software.
+ */
+export function policyUninstallsByItself(state: SoftwarePolicyRemovalState): boolean {
+  if (state.mode === 'allowlist') return mayArm(state) && uninstallsListWide(state) && !allowsUnknown(state.rules);
+  return rulesArmedForRemoval(state).length > 0;
+}
+
+/**
+ * True when `wide` matches every title that `narrow` matches (the match of
+ * softwarePolicyService.matchesSoftwareRule). A wildcard name matched against
+ * the other rule's name as text answers it for names: the text's own `*` can
+ * only be taken up by a wildcard.
+ */
+function ruleCovers(wide: Record<string, unknown>, narrow: Record<string, unknown>): boolean {
+  const wideName = text(wide.name).trim();
+  const narrowName = text(narrow.name).trim();
+  const exact = wide.literalName === true || !wideName.includes('*');
+  if (exact && narrow.literalName !== true && narrowName.includes('*')) return false;
+  if (!matchesRuleName(wideName, narrowName, { literal: exact })) return false;
+  if (lowerText(wide.vendor) && lowerText(wide.vendor) !== lowerText(narrow.vendor)) return false;
+  const [wideCatalog, wideMin, wideMax] = [wide.catalogId, wide.minVersion, wide.maxVersion].map((value) => text(value).trim());
+  const [catalog, min, max] = [narrow.catalogId, narrow.minVersion, narrow.maxVersion].map((value) => text(value).trim());
+  if (wideCatalog && wideCatalog !== catalog) return false;
+  if (wideMin && (!min || compareSoftwareVersions(min, wideMin) < 0)) return false;
+  if (wideMax && (!max || compareSoftwareVersions(max, wideMax) > 0)) return false;
+  return true;
 }
 
 /**
@@ -101,26 +166,91 @@ export function disarmsRemoval(before: SoftwarePolicyRemovalState, after: Softwa
 }
 
 /**
- * True when the write leaves an armed `autoRemove` rule that the stored policy
- * did not have armed: a rule that gains the flag, a flagged rule whose match
- * changes (a dropped vendor widens it), or a flagged list whose enforcement,
- * activation or mode turns it on. An armed rule left as it was needs nothing.
+ * True when the write makes the policy uninstall more by itself than the
+ * stored policy does (`stored` is null on create), so it needs devices.execute
+ * and MFA:
+ *  - it uninstalls by itself from now on (policyUninstallsByItself);
+ *  - it changes mode and still does;
+ *  - its grace period gets shorter;
+ *  - a blocklist has an armed rule that was not armed with the same match: one
+ *    added, flagged, or changed in what it matches (also when the new match is
+ *    narrower);
+ *  - an allowlist no longer covers a rule it had: one taken away or narrowed.
+ *    An allowlist that starts to refuse unknown software starts to uninstall.
+ * A save that leaves such a policy as it was, or that makes it uninstall less,
+ * needs nothing.
  */
 export function willBeArmedForRemoval(
-  stored: SoftwarePolicyRemovalArmingState | null,
+  stored: SoftwarePolicyRemovalState | null,
   patch: SoftwarePolicyRemovalArmingPatch,
 ): boolean {
-  const resulting: SoftwarePolicyRemovalArmingState = {
-    mode: patch.mode !== undefined ? patch.mode : stored?.mode,
-    enforceMode: patch.enforceMode !== undefined ? patch.enforceMode : stored?.enforceMode,
-    isActive: patch.isActive !== undefined ? patch.isActive : (stored ? stored.isActive : true),
-    rules: patch.rules !== undefined ? patch.rules : stored?.rules,
-  };
-  const before = stored ? armedRemovalRuleKeys(stored) : new Set<string>();
-  for (const key of armedRemovalRuleKeys(resulting)) {
-    if (!before.has(key)) return true;
+  const resulting = resultingState(stored, patch);
+  if (!policyUninstallsByItself(resulting)) return false;
+  if (!stored || !policyUninstallsByItself(stored) || stored.mode !== resulting.mode) return true;
+  if (readRemovalGracePeriodHours(resulting.remediationOptions) < readRemovalGracePeriodHours(stored.remediationOptions)) {
+    return true;
   }
-  return false;
+  if (resulting.mode === 'allowlist') {
+    const allowed = readSoftwareRules(resulting.rules);
+    return readSoftwareRules(stored.rules).some((rule) => !allowed.some((next) => ruleCovers(next, rule)));
+  }
+  const before = new Set(rulesArmedForRemoval(stored).map(removalRuleKey));
+  return rulesArmedForRemoval(resulting).some((rule) => !before.has(removalRuleKey(rule)));
+}
+
+/**
+ * An allowlist with enforcement and automatic uninstall on that has no software
+ * rule and does not allow unknown software: every application counts as a
+ * violation. A rule with a blank name is none, as the rule normalizer reads it.
+ */
+function uninstallsEverySoftware(state: SoftwarePolicyRemovalState): boolean {
+  return state.mode === 'allowlist'
+    && state.enforceMode === true
+    && uninstallsListWide(state)
+    && !allowsUnknown(state.rules)
+    && !readSoftwareRules(state.rules).some((rule) => text(rule.name).trim() !== '');
+}
+
+/**
+ * Refuses a write that leaves a policy in that state (`stored` is null on
+ * create), whichever field brings it there, and one that sets such a policy
+ * active. Any other write to a policy already in that state is accepted.
+ */
+export function emptyAllowlistRefusal(
+  stored: SoftwarePolicyRemovalState | null,
+  patch: SoftwarePolicyRemovalArmingPatch,
+): { error: string; code: 'SOFTWARE_ALLOWLIST_WOULD_BE_EMPTY'; field: 'remediationOptions.autoUninstall' } | null {
+  const resulting = resultingState(stored, patch);
+  if (!uninstallsEverySoftware(resulting)) return null;
+  const activates = stored?.isActive === false && resulting.isActive !== false;
+  if (stored && uninstallsEverySoftware(stored) && !activates) return null;
+  return {
+    error: 'An allowlist without software rules that does not allow unknown software cannot have automatic uninstall on. '
+      + 'Add or keep a software rule, allow unknown software, or turn automatic uninstall off.',
+    code: 'SOFTWARE_ALLOWLIST_WOULD_BE_EMPTY',
+    field: 'remediationOptions.autoUninstall',
+  };
+}
+
+/**
+ * A software list is what an allowlist keeps and what a blocklist or audit
+ * policy finds. For a caller that shows nobody the stored list (the
+ * assistant's tools): changing the mode to or from allowlist needs the list
+ * for the new mode, so the stored one never turns into its opposite unseen.
+ */
+export function carriedSoftwareListRefusal(
+  stored: { mode: string; rules: unknown },
+  mode: unknown,
+  listGiven: boolean,
+): { error: string; code: 'SOFTWARE_LIST_REQUIRED_FOR_MODE' } | null {
+  if (listGiven || typeof mode !== 'string') return null;
+  if ((stored.mode === 'allowlist') === (mode === 'allowlist')) return null;
+  if (readSoftwareRules(stored.rules).length === 0) return null;
+  return {
+    error: `The stored software list was made for ${stored.mode} mode and would mean the opposite in ${mode} mode. `
+      + 'Read the policy, and send the software list for the new mode in the same call.',
+    code: 'SOFTWARE_LIST_REQUIRED_FOR_MODE',
+  };
 }
 
 /**

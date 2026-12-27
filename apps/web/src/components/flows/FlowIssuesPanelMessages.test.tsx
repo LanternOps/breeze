@@ -39,6 +39,15 @@ describe('FlowIssuesPanel friendly messages (#12497)', () => {
     expect(text).toContain('/steps/0/input/scriptId');
   });
 
+  it.each(['error', 'warning'] as const)('names the filter fields a step cannot use, in place of the server text (%s)', (severity) => {
+    render(<FlowIssuesPanel issues={[issue({
+      code: 'target_filter_refused', severity, stepId: 'targets', pointer: '/steps/0/input/target', fields: ['hostname', 'custom.rack'], message: 'server text (hostname, custom.rack)',
+    })]} />);
+    const text = screen.getByTestId('flow-issue-target_filter_refused').textContent ?? '';
+    expect(text).toMatch(/This filter cannot be used as a target: .*\(Hostname, custom\.rack\).*device group/);
+    expect(text).not.toContain('server text');
+  });
+
   it('keeps the server message beside the sentence when it names the culprit, and only then', () => {
     render(
       <FlowIssuesPanel

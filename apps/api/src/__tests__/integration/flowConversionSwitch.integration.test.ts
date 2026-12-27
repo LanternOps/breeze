@@ -474,6 +474,30 @@ describe('flow conversion switch (real Postgres, #5221 B3)', () => {
     expect(verifyFlowWebhook({ rawBody: body, headers: forged, secret: stored!, mode: 'hmac', now: Date.now() })).toMatchObject({ ok: false });
   });
 
+  runDb('a Job that names the identity its script runs as is switched only by someone who may edit scripts', async () => {
+    const t = await tenant();
+    const role = await createRole({ scope: 'organization', orgId: t.orgId, partnerId: t.partnerId });
+    await grantRolePermissions(role.id, PERMS.filter((p) => !(p.resource === 'scripts' && p.action === 'write')));
+    const u = await createUser({ partnerId: t.partnerId, orgId: t.orgId, email: `sw-runs-${randomUUID()}@switch.test` });
+    await assignUserToOrganization(u.id, t.orgId, role.id);
+    const runner = { id: u.id, email: u.email };
+    const [script] = await system(() => db.insert(scripts).values({
+      orgId: t.orgId, partnerId: t.partnerId, name: `lib-${randomUUID().slice(0, 6)}`, language: 'powershell', content: 'Write-Output lib',
+      osTypes: ['windows'], runAs: 'user', timeoutSeconds: 60,
+    }).returning({ id: scripts.id }));
+    const as = (who: { id: string; email: string }, id: string) => t.asOrg(() => switchConversion(t.orgAuth(who), id, req()), who);
+
+    const row = await job(t, { actions: [{ type: 'run_script', scriptId: script!.id, runAs: 'system', whenOffline: 'queue' }] });
+    const s = await converted(t, row);
+    expect(await as(runner, s.conversionId)).toMatchObject({ ok: false, error: 'permission_missing', missing: [{ stepId: 'a0_run_script', permission: 'scripts.write' }] });
+    expect(await automationRow(row.id)).toMatchObject({ enabled: true, retiredAt: null });
+    expect(await as(t.switcher, s.conversionId)).toMatchObject({ ok: true });
+
+    // One that leaves it to the script needs nothing more.
+    const plain = await job(t, { actions: [{ type: 'run_script', scriptId: script!.id, whenOffline: 'queue' }] });
+    expect(await as(runner, (await converted(t, plain)).conversionId)).toMatchObject({ ok: true });
+  });
+
   runDb("a shadow conversion's draft cannot be enabled directly", async () => {
     const t = await tenant();
     const [script] = await system(() => db.insert(scripts).values({

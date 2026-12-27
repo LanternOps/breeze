@@ -774,6 +774,14 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
           delivery: { type: 'string', enum: ['delivered', 'queued_offline'] }
         }
       },
+      ScriptRunGroupTarget: {
+        type: 'object',
+        required: ['type', 'groupIds'],
+        properties: {
+          type: { type: 'string', enum: ['groups'] },
+          groupIds: { type: 'array', items: { type: 'string', format: 'uuid' }, minItems: 1, maxItems: 500 }
+        }
+      },
       ScriptAdmissionResult: {
         type: 'object',
         additionalProperties: false,
@@ -4189,12 +4197,78 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
         }
       }
     },
+    '/scripts/group-target/preview': {
+      post: {
+        operationId: 'previewScriptGroupTarget',
+        tags: ['Scripts'],
+        summary: 'Preview a script run on device groups',
+        description: 'Resolve saved device groups to the devices a script run takes at this moment, with the access checks of the run: the number of devices, the numbers per group and organization, and what each group leaves out and why. Nothing runs. Send `count` and `previewDigest` back with the run as `confirmedCount` and `previewDigest`. Requires MFA.',
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                properties: { target: { $ref: '#/components/schemas/ScriptRunGroupTarget' } },
+                required: ['target']
+              }
+            }
+          }
+        },
+        responses: {
+          '200': {
+            description: 'What the run takes at this moment. A count of 0 or above `maxTargets` cannot run. The checks of each device (decommissioned, operating system, organization, maintenance windows) follow when the script runs.',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    data: {
+                      type: 'object',
+                      properties: {
+                        count: { type: 'integer' },
+                        previewDigest: { type: 'string', nullable: true },
+                        maxTargets: { type: 'integer' },
+                        groups: {
+                          type: 'array',
+                          items: {
+                            type: 'object',
+                            properties: {
+                              groupId: { type: 'string', format: 'uuid' },
+                              count: { type: 'integer' },
+                              refused: { type: 'boolean' },
+                              execution: { type: 'object' }
+                            }
+                          }
+                        },
+                        organizations: {
+                          type: 'array',
+                          items: {
+                            type: 'object',
+                            properties: { orgId: { type: 'string', format: 'uuid' }, count: { type: 'integer' } }
+                          }
+                        },
+                        osTypes: { type: 'array', items: { type: 'string' } },
+                        outsideSites: { type: 'integer' }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          '400': { description: 'PARTNER_GROUP_TARGET_UNSUPPORTED: a partner-wide group, for an organization user or system scope; `groupIds` names it. Also an invalid `target`' },
+          '403': { description: 'PARTNER_GROUP_TARGET_UNSUPPORTED: a partner-wide group, for a partner user without access to all organizations; `groupIds` names it. Also a caller without `scripts:execute` or MFA' },
+          '404': { description: 'GROUP_NOT_FOUND: a group does not exist or is not accessible; `groupIds` names it' }
+        }
+      }
+    },
     '/scripts/{id}/execute': {
       post: {
         operationId: 'executeScript',
         tags: ['Scripts'],
         summary: 'Queue script execution',
-        description: 'Authorize and admit a script for one or more devices. A 201 response reports queue admission per distinct requested target and is not evidence of terminal execution success. Requires MFA.',
+        description: 'Authorize and admit a script for one or more devices, named by `deviceIds` or by saved device groups (`target`): provide exactly one of the two. A 201 response reports queue admission per distinct requested target and is not evidence of terminal execution success. Requires MFA.',
         parameters: [{ $ref: '#/components/parameters/idParam' }],
         requestBody: {
           required: true,
@@ -4204,15 +4278,26 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
                 type: 'object',
                 properties: {
                   deviceIds: { type: 'array', items: { type: 'string', format: 'uuid' }, minItems: 1 },
+                  target: { $ref: '#/components/schemas/ScriptRunGroupTarget' },
+                  confirmedCount: {
+                    type: 'integer',
+                    minimum: 0,
+                    description: 'With `target` only: the number of devices that was confirmed (`count` of the preview)'
+                  },
+                  previewDigest: {
+                    type: 'string',
+                    pattern: '^[0-9a-f]{64}$',
+                    description: 'With `target` only: the digest of the preview that was confirmed'
+                  },
                   parameters: { type: 'object' },
                   triggerType: { type: 'string', enum: ['manual', 'scheduled', 'alert', 'policy'] },
                   runAs: {
                     type: 'string',
                     enum: ['system', 'user'],
-                    description: 'Optional execution context override'
+                    description: 'Execution context. Without it the script runs as saved. Another context than the saved one requires scripts:write; otherwise the answer is 403 with code RUN_AS_REQUIRES_SCRIPTS_WRITE'
                   }
                 },
-                required: ['deviceIds']
+                oneOf: [{ required: ['deviceIds'] }, { required: ['target'] }]
               }
             }
           }
@@ -4225,7 +4310,8 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
                 schema: { $ref: '#/components/schemas/ScriptAdmissionResult' }
               }
             }
-          }
+          },
+          '409': { description: 'GROUP_TARGET_CHANGED: the groups resolve to other devices than the confirmed ones. Nothing ran; `count` and `preview` hold the present state' }
         }
       }
     },

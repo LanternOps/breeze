@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from 'crypto';
 import { and, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 import { switchedConvertedAutomationCondition } from './flows/conversion/claims';
-import { automationActionSchema, scriptParametersSchema, alertTriggerKey, buildTriggerKey, interpolateAlertTemplate, isFiveFieldCron, type AutomationRunSkipReason, type RemediationTrigger, type DeploymentTargetConfig } from '@breeze/shared';
+import { automationActionSchema, CRON_MAX_LENGTH, scriptParametersSchema, alertTriggerKey, buildTriggerKey, interpolateAlertTemplate, isFiveFieldCron, type AutomationRunSkipReason, type RemediationTrigger, type DeploymentTargetConfig } from '@breeze/shared';
 import { db, runOutsideDbContext, withDbTransaction, withSystemDbAccessContext } from '../db';
 import { AutomationValidationError } from './automationValidationError';
 import {
@@ -24,7 +24,9 @@ import type { NotificationChannelWithConfig } from './notificationChannelConfig'
 import { resolveDeploymentTargets } from './deploymentEngine';
 import { storedGroupIdsForDevices } from './executionGroupMembers';
 import { resolveDeploymentTargetsWithWarnings } from './deploymentTargetResolver';
+import { refusedFilterFieldsReason, refusedTargetFilterFields } from './targetFilterRefusal';
 import { checkLegacyConditionGroups, legacyConditionGroupIds } from './automationRuntimeConditionGroups';
+import { isDeploymentTargetConfig, isEffectiveTargetCondition, triggerTargetDeviceIds } from './automationTargetShape';
 import { resolvePartnerAutomationGroupTargets } from './automationRuntimePartnerGroups';
 import { canAccessSite, type UserPermissions } from './permissions';
 import { dispatchScriptToDevice, type DispatchScriptResult } from './scriptDispatch';
@@ -548,22 +550,14 @@ function toTriggerBase(input: unknown): Record<string, unknown> {
   return input;
 }
 
-function isDeploymentTargetConfig(value: unknown): value is DeploymentTargetConfig {
-  if (!isPlainRecord(value)) return false;
-  const type = asString(value.type);
-  return type === 'all' || type === 'devices' || type === 'groups' || type === 'filter';
-}
-
-function normalizeLegacyConditions(input: unknown): Array<Record<string, unknown>> {
-  if (!Array.isArray(input)) return [];
-  return input.filter((item): item is Record<string, unknown> => isPlainRecord(item));
-}
-
 // The five-field rule lives in @breeze/shared (validators/automationTriggers.ts)
 // so the config-policy trigger list and flows check schedules the same way.
 export { isFiveFieldCron };
 
 function validateCronExpression(cronExpression: string): void {
+  if (cronExpression.trim().length > CRON_MAX_LENGTH) {
+    throw new AutomationValidationError(`schedule trigger cron expression must be at most ${CRON_MAX_LENGTH} characters`);
+  }
   if (!isFiveFieldCron(cronExpression)) {
     throw new AutomationValidationError('schedule trigger cron expression must have 5 fields');
   }
@@ -1009,7 +1003,8 @@ async function resolveLegacyConditionTargets(
 ): Promise<string[]> {
   if (orgIds.length === 0) return [];
   const onlyDevice = onlyDeviceId === undefined ? undefined : eq(devices.id, onlyDeviceId);
-  const conditions = normalizeLegacyConditions(conditionsInput);
+  // A condition the run does not apply selects every device, so only the others decide.
+  const conditions = Array.isArray(conditionsInput) ? conditionsInput.filter(isEffectiveTargetCondition) : [];
   if (conditions.length === 0) {
     const orgDevices = await db
       .select({ id: devices.id })
@@ -1096,9 +1091,11 @@ async function resolveLegacyConditionTargets(
  * #8598 — what a run needs to know about its target set beyond the device ids.
  *
  * - `warnings`: the run proceeds; each is written to the run log (a refused
- *   group, a valid group that currently has no members).
+ *   group, a valid group that currently has no members, a partner-wide filter
+ *   that some of the organizations refuse).
  * - `problems`: the configured target is broken (a group that was deleted or
- *   is not in the owner org, every target group refused, a partner-wide
+ *   is not in the owner org, every target group refused, a filter refused
+ *   for the fields or the groups it uses, a partner-wide
  *   automation's group that is not one of its partner's groups, or a group in
  *   a partner-wide automation's condition array). The run is recorded `failed` with these as its
  *   reasons and dispatches nothing — never a quiet zero-device "completed".
@@ -1128,16 +1125,12 @@ export interface AutomationTargetResolutionOptions {
    * requires the device's id; the checks that decide whether the target can be
    * used (group judgement, problems, refusal warnings) run exactly as for the
    * whole target. So `deviceIds` is the full resolution's ids restricted to
-   * the device, and `problems` are the full resolution's problems.
+   * the device, and `problems` are the full resolution's problems. One
+   * exception: a partner-wide filter that references a group is asked in the
+   * device's organization only, so a refusal there is a problem even when other
+   * organizations take the filter.
    */
   onlyDevice?: AutomationTargetDeviceRestriction;
-  /**
-   * Receives the warnings of the per-organization deployment resolver for a
-   * `devices`, `filter` or `all` target (for example an inline filter refused
-   * for the fields it matches on). They are not part of the resolution's own
-   * `warnings`, which run diagnostics carry.
-   */
-  deploymentWarnings?: string[];
 }
 
 /**
@@ -1200,9 +1193,44 @@ async function resolveAutomationGroupTargets(
 }
 
 /**
+ * A `filter` target, resolved per owner org. The resolver refuses the whole
+ * filter for the fields it matches on (the same answer in every org) or for a
+ * group it references (judged per org). Refused everywhere: a problem, because
+ * the empty device set says nothing about what the filter matches. Refused in
+ * some orgs of a partner-wide automation: a warning, and the others run.
+ */
+async function resolveAutomationFilterTarget(
+  automation: Pick<AutomationRow, 'orgId' | 'partnerId'>,
+  targetConfig: DeploymentTargetConfig,
+  options: AutomationTargetResolutionOptions,
+): Promise<AutomationTargetResolution> {
+  const ownerOrgIds = await automationOwnerOrgIds(automation, options.onlyDevice?.orgId);
+  if (ownerOrgIds.length === 0) {
+    // No organization to ask; the fields decide without one.
+    const refusedFields = refusedTargetFilterFields(targetConfig);
+    return { deviceIds: [], warnings: [], problems: refusedFields.length > 0 ? [refusedFilterFieldsReason(refusedFields)] : [] };
+  }
+  const deviceIds = new Set<string>();
+  const refusals = new Set<string>();
+  let refusedOrgs = 0;
+  for (const orgId of ownerOrgIds) {
+    const resolved = await resolveDeploymentTargetsWithWarnings({ orgId, targetConfig, ...deploymentRestriction(options) });
+    if (resolved.filterRefused) {
+      refusedOrgs += 1;
+      for (const warning of resolved.warnings) refusals.add(warning);
+    }
+    for (const id of resolved.deviceIds) deviceIds.add(id);
+  }
+  if (refusedOrgs === ownerOrgIds.length) {
+    return { deviceIds: [], warnings: [], problems: [...refusals] };
+  }
+  return { deviceIds: [...deviceIds], warnings: [...refusals], problems: [] };
+}
+
+/**
  * The automation's configured target set, with diagnostics. A `groups` target,
- * and a condition array that names a device group, produce diagnostics; every
- * other shape resolves exactly as before (`resolveAutomationTargetDeviceIds` is
+ * a `filter` target and a condition array that names a device group produce
+ * diagnostics; every other shape has none (`resolveAutomationTargetDeviceIds` is
  * a thin wrapper over this). The only path to the condition-array resolver.
  */
 export async function resolveAutomationTargetsDetailed(
@@ -1225,6 +1253,9 @@ export async function resolveAutomationTargetsDetailed(
     }
     return resolveAutomationGroupTargets(automation.orgId, automation.conditions.groupIds ?? [], options);
   }
+  if (isDeploymentTargetConfig(automation.conditions) && automation.conditions.type === 'filter') {
+    return resolveAutomationFilterTarget(automation, automation.conditions, options);
+  }
   // A condition array that names a group is judged like a `groups` target
   // before any membership is read; any problem resolves no devices.
   const conditionGroupIds = legacyConditionGroupIds(automation.conditions);
@@ -1243,8 +1274,6 @@ export async function resolveAutomationTargetsDetailed(
  * resolver restricted to the device (`resolveAutomationTargetsDetailed` with
  * `onlyDevice`), so the answer is exactly whether a scheduled run of the same
  * automation would resolve it. A target with problems includes no device.
- * `targetNotes` are the deployment resolver's warnings (see
- * `AutomationTargetResolutionOptions.deploymentWarnings`), for the caller's log.
  *
  * A caller that asks on every event writes no more refusal audit rows than a
  * scheduled run: each distinct refusal is recorded once per window
@@ -1253,17 +1282,12 @@ export async function resolveAutomationTargetsDetailed(
 export async function automationTargetIncludesDevice(
   automation: Pick<AutomationRow, 'orgId' | 'partnerId' | 'conditions' | 'trigger'>,
   device: AutomationTargetDeviceRestriction,
-): Promise<{ included: boolean; targetNotes: string[] } & AutomationTargetDiagnostics> {
-  const deploymentWarnings: string[] = [];
-  const resolution = await resolveAutomationTargetsDetailed(automation, {
-    onlyDevice: device,
-    deploymentWarnings,
-  });
+): Promise<{ included: boolean } & AutomationTargetDiagnostics> {
+  const resolution = await resolveAutomationTargetsDetailed(automation, { onlyDevice: device });
   return {
     included: resolution.problems.length === 0 && resolution.deviceIds.includes(device.deviceId),
     warnings: resolution.warnings,
     problems: resolution.problems,
-    targetNotes: deploymentWarnings,
   };
 }
 
@@ -1297,13 +1321,7 @@ async function resolveConfiguredTargetDeviceIds(
     const merged = new Set<string>();
     for (const orgId of ownerOrgIds) {
       const target = { orgId, targetConfig: automation.conditions, ...deploymentRestriction(options) };
-      if (options.deploymentWarnings) {
-        const { deviceIds, warnings } = await resolveDeploymentTargetsWithWarnings(target);
-        options.deploymentWarnings.push(...warnings);
-        for (const id of deviceIds) merged.add(id);
-      } else {
-        for (const id of await resolveDeploymentTargets(target)) merged.add(id);
-      }
+      for (const id of await resolveDeploymentTargets(target)) merged.add(id);
     }
     return [...merged];
   }
@@ -1312,8 +1330,7 @@ async function resolveConfiguredTargetDeviceIds(
     return resolveLegacyConditionTargets(ownerOrgIds, automation.conditions, onlyDeviceId);
   }
 
-  const trigger = isPlainRecord(automation.trigger) ? automation.trigger : null;
-  const triggerDeviceIds = trigger ? asStringArray(trigger.deviceIds) : [];
+  const triggerDeviceIds = triggerTargetDeviceIds(automation.trigger);
 
   if (triggerDeviceIds.length > 0) {
     const scopedDevices = await db
@@ -1353,8 +1370,7 @@ function isUnboundedOrgWideTarget(automation: Pick<AutomationRow, 'conditions' |
     return true;
   }
 
-  const trigger = isPlainRecord(automation.trigger) ? automation.trigger : null;
-  const triggerDeviceIds = trigger ? asStringArray(trigger.deviceIds) : [];
+  const triggerDeviceIds = triggerTargetDeviceIds(automation.trigger);
   // No explicit deviceIds means the resolver falls back to all org devices.
   return triggerDeviceIds.length === 0;
 }

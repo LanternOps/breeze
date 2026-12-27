@@ -17,6 +17,7 @@ import * as Sentry from '@sentry/astro';
 import { fetchWithAuth, handleSessionExpired } from '@/stores/auth';
 import { fetchSystemTools, systemToolsTimeoutMs } from '@/lib/systemToolsFetch';
 import { extractApiError } from '@/lib/apiError';
+import { apiErrorMessage } from '@/lib/apiErrorMessage';
 import { ActionError, runAction } from '@/lib/runAction';
 import { navigateTo } from '@/lib/navigation';
 import { useHashTab } from '@/lib/useHashState';
@@ -971,7 +972,7 @@ export default function RemoteToolsPage({
     const res = await fetchSystemTools(`/system-tools/devices/${deviceId}/registry/keys?${params}`);
     if (!res.ok) {
       const json = await res.json();
-      throw new Error(json.error || t('remoteToolsPage.errors.registryKeys'));
+      throw new Error(apiErrorMessage(json, t('remoteToolsPage.errors.registryKeys')));
     }
     const json = await res.json();
     const data: Array<{ name: string; path: string; subKeyCount?: number }> = Array.isArray(json.data) ? json.data : [];
@@ -993,7 +994,7 @@ export default function RemoteToolsPage({
     const res = await fetchSystemTools(`/system-tools/devices/${deviceId}/registry/values?${params}`);
     if (!res.ok) {
       const json = await res.json();
-      throw new Error(json.error || t('remoteToolsPage.errors.registryValues'));
+      throw new Error(apiErrorMessage(json, t('remoteToolsPage.errors.registryValues')));
     }
     const json = await res.json();
     const items: RegistryValue[] = Array.isArray(json.data) ? json.data : [];

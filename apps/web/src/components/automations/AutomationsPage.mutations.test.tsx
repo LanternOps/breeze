@@ -244,6 +244,17 @@ describe('AutomationsPage delete confirmation (#3531)', () => {
   });
 });
 
+describe('AutomationsPage turning on a job whose filter no run uses', () => {
+  it('names the fields in the reader\'s words and says what to use instead', async () => {
+    routeFetch({ status: 400, payload: { error: 'server text (hostname, software.installed)', code: 'TARGET_FILTER_REFUSED', fields: ['hostname', 'software.installed'] } });
+    render(<AutomationsPage />);
+    await screen.findByText('Nightly cleanup');
+    fireEvent.click(screen.getByTestId('automation-toggle-automation-1'));
+    await waitFor(() => expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: expect.stringMatching(/\(Hostname, Software installed\).*device group/) })));
+    expect(toastMock).not.toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('server text') }));
+  });
+});
+
 describe('AutomationsPage run history', () => {
   const list = () => routeFetch({ status: 200, payload: { data: [], pagination: { page: 1, limit: 50, total: 0 } } });
   const goTo = (hash: string) => act(async () => {
@@ -298,6 +309,16 @@ describe('AutomationsPage: what a person is told', () => {
     await waitFor(() => expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message: '“Nightly cleanup” deleted' })));
     expect(again).toHaveBeenCalledTimes(1);
     window.removeEventListener('breeze:jobs-changed', again);
+  });
+
+  it.each([
+    [[{ id: 'f-1', name: 'Nightly cleanup' }], '“Nightly cleanup” deleted. The flow it was moved back from is disabled.'],
+    [[{ id: 'f-1', name: 'Nightly cleanup' }, { id: 'f-2', name: 'Nightly cleanup' }], '“Nightly cleanup” deleted. The 2 flows it was moved back from are disabled.'],
+    [[], '“Nightly cleanup” deleted'],
+  ])('says when a deleted job took its flow with it: %j', async (disabledFlows, message) => {
+    routeFetch({ status: 200, payload: { success: true, disabledFlows } });
+    fireEvent.click(await openDeleteDialog());
+    await waitFor(() => expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message })));
   });
 
   it('a read that is denied says "Access denied" and offers no Retry; another failure offers it', async () => {

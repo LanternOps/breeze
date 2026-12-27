@@ -366,7 +366,7 @@ The same **Hardware-attested** / **Not attested** distinction is shown per devic
 </Aside>
 
 <Aside type="note">
-  Registration can also succeed but still land on the legacy, unattested basis -- most often because the phone is running an app build older than the one that added attestation. That phone is not broken and can still approve ordinary requests; it just cannot reach L4 yet. The app shows a banner for this too -- **"This phone can't approve critical actions yet"** -- and the fix is to update to the latest app version and sign out and back in, which re-runs registration on a build that can attest the key.
+  Registration can also succeed but still land on the legacy, unattested basis -- most often because the phone is running an app build older than the one that added attestation. That phone is not broken and can still approve ordinary requests; it just cannot reach L4 yet. The app shows a banner for this too -- **"This phone can't approve critical actions yet"** -- and the fix is to update to the latest app version and sign out and back in, which replaces the old key with an attested one. Accept the Face ID or fingerprint prompt during that sign-in. If the replacement does not finish, the phone keeps its existing registration, and the small print on the banner says why.
 </Aside>
 
 ### `approval_requests` table

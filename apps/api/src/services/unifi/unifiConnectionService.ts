@@ -1,4 +1,4 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { unifiIntegrationKeys, unifiIntegrations } from '../../db/schema';
 import { sealUnifiKey, unifiKeyLast4 } from './unifiKeyService';
 
@@ -113,7 +113,9 @@ export async function upsertConnection(
       })
       .onConflictDoUpdate({
         target: unifiIntegrations.partnerId,
-        targetWhere: eq(unifiIntegrations.isActive, true),
+        // Literal, like the predicate of unifi_integrations_partner_active_idx: a
+        // bound value is unknown in the generic plan of a prepared statement.
+        targetWhere: sql`${unifiIntegrations.isActive}`,
         set: {
           connectionType: 'cloud',
           baseUrl: fields.baseUrl,
@@ -188,7 +190,9 @@ export async function createSelfHostedIntegration(
       })
       .onConflictDoUpdate({
         target: unifiIntegrations.partnerId,
-        targetWhere: eq(unifiIntegrations.isActive, true),
+        // Literal, like the predicate of unifi_integrations_partner_active_idx: a
+        // bound value is unknown in the generic plan of a prepared statement.
+        targetWhere: sql`${unifiIntegrations.isActive}`,
         set: {
           connectionType: 'self_hosted',
           accountLabel: fields.accountLabel ?? null,

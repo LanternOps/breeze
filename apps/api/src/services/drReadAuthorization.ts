@@ -146,9 +146,11 @@ export function drReadUnrestricted(auth: AuthContext, override?: string[]): bool
 async function readableKeys(
   auth: AuthContext,
   orgId: string,
-  entries: Array<{ key: string; ids: string[] | null }>,
+  named: Array<{ key: string; ids: string[] | null }>,
   override?: string[],
 ): Promise<Set<string>> {
+  // Upper and lower case name the same device; the database answers in lower case.
+  const entries = named.map(({ key, ids }) => ({ key, ids: ids?.map((id) => id.toLowerCase()) ?? null }));
   const sites = drReadSiteCeiling(auth, override);
   const allowedDevices = auth.allowedDeviceIds ? new Set(auth.allowedDeviceIds) : null;
   if (sites !== null && sites.length === 0) return new Set();
@@ -184,6 +186,40 @@ async function readableKeys(
     return siteId === null || !allowed.has(siteId);
   };
   return visibleOn(denies);
+}
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** A rebuild host as a plan, an execution or a recovery of `orgId` names it. */
+export type DrHostRef = { orgId: string; deviceId: string };
+export type DrHostOpenable = (orgId: string, deviceId: string) => boolean;
+
+/**
+ * Which of these hosts the caller may open: a device of the organization that
+ * names it, inside the caller's site and exact-device ceilings. An id with no
+ * such device is not one of them, for any caller; that includes a device that
+ * has since moved to another organization. The caller has already been let in
+ * to the naming plan or recovery. Upper and lower case name the same device.
+ */
+export async function openableDrHosts(
+  named: readonly DrHostRef[], auth: AuthContext, override?: string[],
+): Promise<DrHostOpenable> {
+  const sites = drReadSiteCeiling(auth, override);
+  const allowedDevices = auth.allowedDeviceIds ? new Set(auth.allowedDeviceIds) : null;
+  const wanted = named.map((ref) => ({ ...ref, deviceId: ref.deviceId.toLowerCase() })).filter(({ deviceId }) =>
+    UUID_PATTERN.test(deviceId) && (allowedDevices === null || allowedDevices.has(deviceId)));
+  const homeOrg = new Map<string, string>();
+  if (sites?.length !== 0) {
+    const orgIds = [...new Set(wanted.map((ref) => ref.orgId))];
+    for (const idChunk of chunks([...new Set(wanted.map((ref) => ref.deviceId))])) {
+      const rows = await db.select({ id: devices.id, orgId: devices.orgId, siteId: devices.siteId }).from(devices)
+        .where(and(inArray(devices.id, idChunk), inArray(devices.orgId, orgIds)));
+      for (const row of rows) {
+        if (sites === null || (row.siteId !== null && sites.includes(row.siteId))) homeOrg.set(row.id, row.orgId);
+      }
+    }
+  }
+  return (orgId, deviceId) => homeOrg.get(deviceId.toLowerCase()) === orgId;
 }
 
 export async function filterReadableDrPlans<T extends { id: string }>(

@@ -190,6 +190,31 @@ describe('DRPlanGroupCard rebuild host platform (W06d)', () => {
   });
 });
 
+describe('DRPlanGroupCard with a rebuild host that is not shown', () => {
+  beforeEach(() => {
+    fetchMock.mockReset();
+    fetchMock.mockResolvedValue(makeJsonResponse({
+      data: [{ id: 'host-1', hostname: 'rebuild-host-01', displayName: null, osType: 'linux', status: 'online', siteId: null, siteName: null }],
+      page: { nextCursor: null, returned: 1, total: 1, hasMore: false, observedAt: '' },
+    }));
+  });
+
+  it('says that a host is set until another one is chosen', async () => {
+    renderCard(makeGroup({ stepType: 'BARE_METAL_REBUILD', rebuildHostWithheld: true }));
+    expect(screen.getByTestId('dr-group-rebuild-host-withheld')).toHaveTextContent(/A rebuild host is set, but it is not shown to you/);
+    await screen.findAllByText('rebuild-host-01');
+  });
+
+  it.each([
+    ['another host is chosen', { rebuildHostWithheld: true, rebuildHostDeviceId: 'host-1' }],
+    ['no host is set', {}],
+  ])('says nothing when %s', async (_case, over) => {
+    renderCard(makeGroup({ stepType: 'BARE_METAL_REBUILD', ...over }));
+    await screen.findAllByText('rebuild-host-01');
+    expect(screen.queryByTestId('dr-group-rebuild-host-withheld')).toBeNull();
+  });
+});
+
 describe('DRPlanGroupCard step types of hidden features', () => {
   beforeEach(() => {
     fetchMock.mockReset();

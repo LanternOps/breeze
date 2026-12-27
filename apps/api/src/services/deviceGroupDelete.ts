@@ -8,6 +8,14 @@
  * lock set and no invisible memberships survive. Callers MUST first establish
  * readability and enforce canManagePartnerWidePolicies in routes/groups.ts.
  *
+ * The policy assignments on the group go with it, so its devices follow the
+ * next policy in line. That needs what removing each assignment needs
+ * (configurationPolicy.ts `unassignPolicy`), judged here with the caller's
+ * authority; a refusal is a ConfigPolicyCodeAuthoringError or a
+ * PamLinkWriteError and rolls the delete back. An assignment that row security
+ * keeps from the caller, such as one of a partner-wide policy, stops the delete
+ * with HAS_OTHER_ASSIGNMENTS.
+ *
  * Refuses while a draft/active/paused contract or draft/sent/viewed quote has
  * a per_device_group line on the group. Terminal documents do not block: the
  * FK nulls their device_group_id and the stamped device_group_name keeps the
@@ -17,9 +25,11 @@
  * insert takes FOR KEY SHARE on the same row (its composite FK), so one side
  * waits for the other and the loser fails cleanly.
  */
-import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import { pgErrorCode } from '../utils/pgErrors';
+import { assertCodeHandoffAllowed, ConfigPolicyCodeAuthoringError, type ConfigPolicyCodeAuthority } from './configPolicyCodeAuthoring';
+import { assertPamInEffectChangeAuthorized, PamLinkWriteError } from './configPolicyPamLink';
 import { configPolicyAssignments, contracts, contractLines, deviceGroups, deviceGroupMemberships, groupMembershipLog, organizations, quotes, quoteLines } from '../db/schema';
 
 export type DeviceGroupDeleteCode = 'NOT_FOUND' | 'HAS_CHILDREN' | 'BILLED_BY_CONTRACTS' | 'QUOTED_BY_QUOTES' | 'HAS_OTHER_ASSIGNMENTS';
@@ -39,6 +49,7 @@ export class DeviceGroupDeleteError extends Error {
 }
 
 type Executor = Pick<typeof db, 'select'>;
+type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 const BLOCKING_STATUSES = ['draft', 'active', 'paused'] as const;
 /** Quotes that still PRICE the group. Accepted, declined, expired, converted
  *  and superseded quotes do NOT block: their lines are historical, the stamp
@@ -73,6 +84,8 @@ export interface DeleteDeviceGroupResult {
 }
 
 export interface DeleteDeviceGroupOptions {
+  /** The caller's authority, for the policies that the group's devices follow without it. */
+  codeAuthority: ConfigPolicyCodeAuthority;
   /**
    * Delete the group only if every policy assignment on it is of one of these
    * policies. The assignment delete itself is the check (its RETURNING), so an
@@ -85,7 +98,7 @@ export interface DeleteDeviceGroupOptions {
 export async function deleteDeviceGroup(
   groupId: string,
   owner: { orgId: string } | { partnerId: string },
-  options: DeleteDeviceGroupOptions = {},
+  options: DeleteDeviceGroupOptions,
 ): Promise<DeleteDeviceGroupResult> {
   const remove = () => db.transaction(async (tx) => {
     const [group] = await tx
@@ -140,15 +153,31 @@ export async function deleteDeviceGroup(
       eq(configPolicyAssignments.level, 'device_group'),
       eq(configPolicyAssignments.targetId, groupId),
     );
+    // The assignments go first and the members last, so what the members follow
+    // from now on is judged without any assignment on this group.
+    const removed = await tx.delete(configPolicyAssignments).where(assignmentsOnGroup).returning({
+      configPolicyId: configPolicyAssignments.configPolicyId,
+      level: configPolicyAssignments.level,
+      targetId: configPolicyAssignments.targetId,
+      priority: configPolicyAssignments.priority,
+      roleFilter: configPolicyAssignments.roleFilter,
+      osFilter: configPolicyAssignments.osFilter,
+    });
     const allowed = options.allowAssignmentsOf;
-    if (allowed) {
-      const removed = await tx.delete(configPolicyAssignments).where(assignmentsOnGroup)
-        .returning({ configPolicyId: configPolicyAssignments.configPolicyId });
-      if (removed.some((a) => !allowed.has(a.configPolicyId))) {
-        throw new DeviceGroupDeleteError('HAS_OTHER_ASSIGNMENTS', 'Group carries assignments of other policies');
-      }
-    } else {
-      await tx.delete(configPolicyAssignments).where(assignmentsOnGroup);
+    if (allowed && removed.some((a) => !allowed.has(a.configPolicyId))) {
+      throw new DeviceGroupDeleteError('HAS_OTHER_ASSIGNMENTS', 'Group carries assignments of other policies');
+    }
+    // A partner-owned group is deleted in the system scope, which sees them all.
+    if ('orgId' in owner && await anyLeftForSystem(tx, assignmentsOnGroup)) {
+      throw new DeviceGroupDeleteError(
+        'HAS_OTHER_ASSIGNMENTS',
+        'The group is not deleted: a configuration policy that this account cannot change is assigned to it. '
+        + 'A person who manages policies for all organizations must remove the assignment first.',
+      );
+    }
+    for (const { configPolicyId, ...scope } of removed) {
+      await assertPamInEffectChangeAuthorized(tx, configPolicyId, options.codeAuthority);
+      await assertCodeHandoffAllowed(tx, configPolicyId, { scopes: [scope] }, options.codeAuthority);
     }
     await tx.delete(groupMembershipLog).where(eq(groupMembershipLog.groupId, groupId));
     await tx.delete(deviceGroupMemberships).where(eq(deviceGroupMemberships.groupId, groupId));
@@ -169,6 +198,25 @@ export async function deleteDeviceGroup(
     await new Promise((resolve) => setTimeout(resolve, DELETE_RETRY_PAUSE_MS + Math.floor(Math.random() * DELETE_RETRY_PAUSE_MS)));
     return remove();
   }
+}
+
+/**
+ * Whether a policy assignment matches, whoever may see it: this one read runs
+ * in the system scope, on the caller's transaction, which holds the lock on the
+ * group. The scope is set back after it; an error rolls the transaction back,
+ * and the scope with it.
+ */
+async function anyLeftForSystem(tx: Transaction, where: SQL | undefined): Promise<boolean> {
+  const [before] = await tx.execute<{ scope: string | null }>(sql`SELECT current_setting('breeze.scope', true) AS scope`);
+  await tx.execute(sql`SELECT set_config('breeze.scope', 'system', true)`);
+  const [left] = await tx.select({ id: configPolicyAssignments.id }).from(configPolicyAssignments).where(where).limit(1);
+  await tx.execute(sql`SELECT set_config('breeze.scope', ${before?.scope ?? ''}, true)`);
+  return left !== undefined;
+}
+
+/** The refusal of the caller's authority in a thrown delete, as the policy routes answer it; null for any other error. */
+export function groupDeleteAuthorityRefusal(err: unknown): { status: 400 | 403; body: { error: string; code: string } } | null {
+  return err instanceof ConfigPolicyCodeAuthoringError || err instanceof PamLinkWriteError ? { status: err.status, body: err.body } : null;
 }
 
 /** Base pause before the one retry of an org-owned group delete (jittered up to 2x). */

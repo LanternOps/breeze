@@ -108,6 +108,12 @@ describe('drRestoreConfigSchema', () => {
     });
   });
 
+  it('keeps the rebuild host in lower case', () => {
+    const host = 'abcdefab-cdef-4abc-8def-abcdefabcdef';
+    expect(drRestoreConfigSchema.parse({ commandType: 'BARE_METAL_REBUILD', rebuildHostDeviceId: host.toUpperCase() }))
+      .toMatchObject({ rebuildHostDeviceId: host });
+  });
+
   // A plain z.union([strict, record]) would let this fall through to the open record.
   it('does NOT let an invalid BARE_METAL_REBUILD config fall through to the open record', () => {
     const result = drRestoreConfigSchema.safeParse({ commandType: 'BARE_METAL_REBUILD', waitTimeoutMinutes: 2 });

@@ -153,14 +153,16 @@ export async function readApproverCredential(
 }
 
 /**
- * Record a registration. The attested marker is written in both directions and
- * first, then the owner, then the credential id: a process that dies part way
- * leaves either no credential id (inert) or one whose signer and owner are
- * already right.
+ * Record a registration. Any previous credential id is removed first, then the
+ * attested marker is written in both directions, then the owner, then the new
+ * credential id: a process that dies part way leaves no credential id (inert;
+ * the next sign-in registers again), never the previous one paired with the
+ * new key's marker.
  */
 export async function writeApproverCredential(
   record: ApproverCredential & { ownerUserId: string },
 ): Promise<void> {
+  await SecureStore.deleteItemAsync(APPROVER_CREDENTIAL_ID_KEY);
   if (record.attested) {
     await SecureStore.setItemAsync(APPROVER_ATTESTED_KEY, '1');
   } else {

@@ -21,12 +21,14 @@
  *
  * Callers: the HTTP routes (routes/dr.ts) and the AI/MCP `manage_dr_plan` tool
  * (aiToolsDR.ts). Authorization of the caller and of the devices it names
- * stays with each caller; this module owns only the consistency of the write.
+ * stays with each caller; this module owns only the consistency of the write,
+ * which includes the form of the device list (drRecoveredDevices).
  */
 import { and, eq, inArray } from 'drizzle-orm';
 import { isPgForeignKeyViolationCode } from '../utils/pgErrors';
 import { db, withDbTransaction } from '../db';
 import { drExecutions, drPlanGroups, drPlans } from '../db/schema';
+import { drRecoveredDevices } from './drGroupDevices';
 import { drStepTypeOf, isDrStepTypeHidden } from './drStepFeature';
 
 export const DR_PLAN_EXECUTION_IN_PROGRESS = 'dr_plan_execution_in_progress';
@@ -239,7 +241,7 @@ export async function addDrPlanGroup(input: {
         name: input.values.name,
         sequence: input.values.sequence ?? 0,
         dependsOnGroupId: input.values.dependsOnGroupId ?? null,
-        devices: input.values.devices ?? [],
+        devices: drRecoveredDevices(input.values.devices ?? []),
         restoreConfig: input.values.restoreConfig ?? {},
         estimatedDurationMinutes: input.values.estimatedDurationMinutes ?? null,
       })
@@ -257,9 +259,10 @@ export async function updateDrPlanGroup(input: {
   return writeUnderPlanLock(input.planId, input.orgId, { status: 'group_not_found' }, async () => {
     await assertDependencyInPlan(input.changes.dependsOnGroupId, input.planId, input.orgId, input.groupId);
     await assertStepTypeChangeAllowed(input.changes.restoreConfig, input.planId, input.orgId, input.groupId);
+    const { devices } = input.changes;
     const [row] = await db
       .update(drPlanGroups)
-      .set(input.changes)
+      .set({ ...input.changes, ...(devices ? { devices: drRecoveredDevices(devices) } : {}) })
       .where(and(
         eq(drPlanGroups.id, input.groupId),
         eq(drPlanGroups.planId, input.planId),

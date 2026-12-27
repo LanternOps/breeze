@@ -111,6 +111,23 @@ describe('ThreatList', () => {
     expect(desktop.queryByText('No threats found.')).toBeNull();
   });
 
+  it('a restored threat is Restored, has a colour of its own, and can be asked for', async () => {
+    routeFetch([
+      { ...threatFixture, status: 'restored' },
+      { ...threatFixture, id: 't2', name: 'Eicar', status: 'removed' },
+    ]);
+    render(<ThreatList />);
+
+    const desktop = within(await screen.findByTestId('responsive-table-desktop'));
+    const restored = await desktop.findByText('Restored');
+    // Not the green of a threat that is gone, and not a badge without a style.
+    expect(restored.className).toContain('border-border');
+    expect(restored.className).not.toBe(desktop.getByText('Removed').className);
+
+    fireEvent.change(screen.getByDisplayValue('All statuses'), { target: { value: 'restored' } });
+    await waitFor(() => expect(getThreatUrls().at(-1)).toContain('status=restored'));
+  });
+
   it('omits severity/status params on the initial (all) fetch and adds them once selected', async () => {
     routeFetch([
       {

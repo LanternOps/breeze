@@ -224,6 +224,7 @@
     "required": "Required"
   },
   "runContext": {
+    "needsScriptWrite": "To run a script as another identity than the saved one, you need permission to edit scripts.",
     "label": "Run as",
     "scriptDefault": "Script default",
     "scriptDefaultNamed": "Script default ({{context}})",
@@ -234,6 +235,7 @@
     "userInSession": "Logged-in user (session {{session}})",
     "sessionLabel": "Target session",
     "sessionAny": "Any active session",
+    "sessionForUserScripts": "The session applies to scripts saved to run as the logged-in user.",
     "effectiveLabel": "Run context"
   },
   "shared": {
@@ -566,6 +568,7 @@
         "refusedGroup": "This filter reaches no devices when it runs: it uses a device group that cannot be the target of a run.",
         "runReaches": "A run started now reaches:"
       },
+      "refusedFilter": "This filter cannot be used as a target: it matches on details that a device reports about itself ({{fields}}), so a device could decide on its own whether it is a target. Use other fields, such as site or operating system, or choose a device group instead.",
       "groupsLoading": "Loading device groups…",
       "groupsFailed": "The device groups could not be loaded",
       "ownerChange": {

@@ -18,8 +18,12 @@ import { EVERY_CALL } from './partnerWideEffect';
  *  - `delete_tenant` (every call; the tool has no `action`): the handler needs a partner-scoped key or full partner
  *    access (`partnerWideGateRefusesTool`). A key-filed intent is rebuilt from the live key in actorContext.ts, never here.
  *
- * Every entry in `PARTNER_WIDE_EFFECT_ACTIONS` (partner-axis approver) must be released on the partner axis too, or the
- * approval is spent on a release that refuses; partnerAxisRelease.contract.test.ts holds the two lists together.
+ *  - Every other four-eyes action whose approver must be partner staff (`partnerWideEffect.ts`): money, orders, portal
+ *    disclosure, organizations, the partner's own ticketing and policy rows. Their handlers refuse the organization axis,
+ *    or decide by `partnerOrgAccess`.
+ *
+ * Every four-eyes action with a partner approver must be released on the partner axis too, or the approval is spent on a
+ * release that refuses; partnerAxisRelease.contract.test.ts and approverAudience.contract.test.ts hold the lists together.
  *
  * Only a `user_session` origin whose CURRENT permissions resolve on the intent's own partner takes the axis, and
  * `partnerOrgAccess` is that live membership, so a member since narrowed to `selected` fails the partner-wide gate at
@@ -33,6 +37,19 @@ export const PARTNER_AXIS_RELEASE_ACTIONS: ReadonlyMap<string, readonly string[]
   ['manage_ai_agent_schedules', ['create', 'update', 'delete']],
   ['manage_org_portal_settings', ['set_sensitive_access']],
   ['delete_tenant', EVERY_CALL],
+  ['manage_invoices', ['issue', 'void', 'record_payment', 'void_payment']],
+  ['manage_contracts', ['activate', 'cancel', 'generate_invoice']],
+  ['manage_quotes', ['send']],
+  ['manage_pax8_orders', ['submit']],
+  ['manage_accounting_sync', ['push', 'push_bulk']],
+  ['manage_organizations', ['create_org', 'update_org']],
+  ['manage_ticket_config', ['delete_domain']],
+  ['manage_ticket_forms', ['delete']],
+  ['manage_ticket_checklist_templates', ['delete']],
+  ['manage_ticket_response_templates', ['delete']],
+  ['manage_notification_channels', ['delete']],
+  ['manage_compliance_policies', ['deactivate']],
+  ['manage_security_policies', ['create']],
 ]);
 
 /** True when this `(tool, arguments)` is released on the requester's partner axis (origin aside). */

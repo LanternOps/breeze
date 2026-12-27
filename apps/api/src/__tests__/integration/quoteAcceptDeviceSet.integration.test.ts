@@ -19,6 +19,9 @@ import {
 import { deleteDeviceGroup } from '../../services/deviceGroupDelete';
 import { acceptQuote } from '../../services/quoteAcceptService';
 
+/** Nobody's authority: these groups hand no device to a policy that needs any. */
+const NO_AUTHORITY = { codeAuthority: { scriptsExecute: false, canAccessOrg: () => false } };
+
 vi.mock('../../services/invoiceEvents', () => ({ emitInvoiceEvent: vi.fn().mockResolvedValue(undefined) }));
 vi.mock('../../services/contractEvents', () => ({ emitContractEvent: vi.fn().mockResolvedValue(undefined) }));
 vi.mock('../../jobs/invoiceWorker', () => ({ enqueueInvoicePdfRender: vi.fn().mockResolvedValue(undefined) }));
@@ -292,7 +295,7 @@ describe('#3205 W05 — deleted or forged references abort before writes', () =>
 
     const accepting = accept(quote.id);
     await started;
-    const deleting = withSystemDbAccessContext(() => deleteDeviceGroup(f.group.id, { orgId: f.orgId }))
+    const deleting = withSystemDbAccessContext(() => deleteDeviceGroup(f.group.id, { orgId: f.orgId }, NO_AUTHORITY))
       .then(() => ({ settled: true, code: null as string | null }))
       .catch((err: { code?: string }) => ({ settled: true, code: err.code ?? null }));
     const whileCapturePaused = await Promise.race([
