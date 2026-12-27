@@ -167,6 +167,12 @@
       "item": "Öğe",
       "scope": "İşlev / ilke",
       "detail": "Ayrıntı"
+    },
+    "kinds": {
+      "watch": "İzleme",
+      "rule": "Kural",
+      "assignment": "Atama",
+      "group_member": "Grup üyesi"
     }
   },
   "evidence": {

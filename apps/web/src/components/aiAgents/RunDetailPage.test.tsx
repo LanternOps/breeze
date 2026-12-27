@@ -2276,6 +2276,7 @@ describe('RunDetailPage — patch plan', () => {
     expect(screen.getByTestId('ai-agent-run-patch-summary')).toHaveTextContent('Two servers are behind');
 
     const first = screen.getByTestId('ai-agent-run-patch-item-0');
+    expect(within(first).getByRole('link', { name: PATCH.items[0].deviceHostname! })).toHaveAttribute('href', `/devices/${PATCH.items[0].deviceId}`);
     expect(first).toHaveTextContent('Install three critical updates');
     expect(first).toHaveTextContent('WKS-01');
     expect(first).toHaveTextContent('KB5000001');

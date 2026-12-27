@@ -167,6 +167,12 @@
       "item": "Élément",
       "scope": "Fonction / politique",
       "detail": "Détail"
+    },
+    "kinds": {
+      "watch": "Surveillance",
+      "rule": "Règle",
+      "assignment": "Attribution",
+      "group_member": "Membre du groupe"
     }
   },
   "evidence": {

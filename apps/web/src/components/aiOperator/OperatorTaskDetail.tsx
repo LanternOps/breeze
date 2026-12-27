@@ -15,7 +15,6 @@ import '@/lib/i18n';
 import { fetchWithAuth } from '../../stores/auth';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { EmptyState } from '../shared/EmptyState';
-import { cn } from '@/lib/utils';
 import type {
   AiOperatorOperationDispatchState,
   AiOperatorOperationResultState,
@@ -27,6 +26,8 @@ import type {
 } from '@breeze/shared';
 import { usePermissions } from '@/lib/permissions';
 import { EntityLink } from '../shared/EntityLink';
+import { OverflowTabs, overflowPanelId, overflowTabId } from '../shared/OverflowTabs';
+import { PageHeader } from '../shared/PageHeader';
 import ReadFailed from '../shared/ReadFailed';
 import { isTaskUnfinished, taskAgentHref, taskStateLabel, TASK_REFRESH_MS, waitReasonLabel } from './operatorTaskLabels';
 import { usePageItemName } from '../layout/usePageItemName';
@@ -45,6 +46,7 @@ import { readHashParam, writeHashParam } from './operatorHash';
  */
 const PANELS = ['steps', 'plan', 'events', 'accounts'] as const;
 type Panel = (typeof PANELS)[number];
+const TAB_PREFIX = 'task-panel-tab-';
 
 interface OperatorTaskDetailProps {
   taskId: string;
@@ -298,14 +300,14 @@ export default function OperatorTaskDetail({ taskId }: OperatorTaskDetailProps) 
           retryTestId="operator-task-refresh-retry"
         />
       )}
-      <div>
-        <p className="text-lg font-semibold">{task.objective}</p>
-        <p className="text-sm text-muted-foreground">
-          <a href={taskAgentHref(task.agent.id)} className="underline underline-offset-4 decoration-border hover:decoration-current">
+      <PageHeader
+        title={task.objective}
+        description={(
+          <a href={taskAgentHref(task.agent.id)} className="text-sm underline underline-offset-4 decoration-border hover:decoration-current">
             {t('operatorTaskDetail.agent', { name: task.agent.name })}
           </a>
-        </p>
-      </div>
+        )}
+      />
 
       <dl className="grid grid-cols-2 gap-x-6 gap-y-3 text-sm sm:grid-cols-3">
         <div>
@@ -337,7 +339,7 @@ export default function OperatorTaskDetail({ taskId }: OperatorTaskDetailProps) 
           <dd>
             <span
               data-testid="operator-task-state"
-              className={cn('inline-flex items-center rounded-md border px-1.5 py-0.5 text-xs font-medium')}
+              className="inline-flex items-center rounded-md border px-1.5 py-0.5 text-xs font-medium"
             >
               {taskStateLabel(t, task.state)}
             </span>
@@ -387,27 +389,14 @@ export default function OperatorTaskDetail({ taskId }: OperatorTaskDetailProps) 
       )}
 
       <div className="space-y-3">
-        <div role="tablist" aria-label={t('taskPanels.tabsLabel')} className="flex gap-1 border-b">
-          {panels.map((p) => (
-            <button
-              key={p}
-              id={`task-panel-tab-${p}`}
-              type="button"
-              role="tab"
-              aria-selected={shownPanel === p}
-              aria-controls={shownPanel === p ? `task-panel-${p}` : undefined}
-              data-testid={`task-panel-tab-${p}`}
-              onClick={() => selectPanel(p)}
-              className={cn(
-                '-mb-px border-b-2 px-3 py-2 text-sm font-medium',
-                shownPanel === p ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground',
-              )}
-            >
-              {panelLabel(p)}
-            </button>
-          ))}
-        </div>
-        <div role="tabpanel" id={`task-panel-${shownPanel}`} aria-labelledby={`task-panel-tab-${shownPanel}`}>
+        <OverflowTabs
+          tabs={panels.map((p) => ({ id: p, label: panelLabel(p), icon: null }))}
+          activeTab={shownPanel}
+          onTabChange={(id) => selectPanel(id as Panel)}
+          ariaLabel={t('taskPanels.tabsLabel')}
+          testIdPrefix={TAB_PREFIX}
+        />
+        <div role="tabpanel" id={overflowPanelId(shownPanel, TAB_PREFIX)} aria-labelledby={overflowTabId(shownPanel, TAB_PREFIX)}>
           {shownPanel === 'steps' && <OperatorTaskSteps task={task} />}
           {shownPanel === 'plan' && <OperatorTaskPlan plan={task.plan} />}
           {shownPanel === 'events' && <OperatorTaskEvents events={task.events} />}
@@ -455,7 +444,7 @@ export default function OperatorTaskDetail({ taskId }: OperatorTaskDetailProps) 
                   className="flex items-center gap-2 px-3 py-2 text-sm hover:bg-muted/50"
                 >
                   <span className="font-mono text-xs text-muted-foreground">{run.id}</span>
-                  <span>{run.status}</span>
+                  <span>{t(/* i18n-dynamic */ `settings:aiAgentsPage.runs.statuses.${run.status}`, { defaultValue: run.status })}</span>
                 </a>
               </li>
             ))}

@@ -167,6 +167,12 @@
       "item": "Elemento",
       "scope": "Funzione / criterio",
       "detail": "Dettaglio"
+    },
+    "kinds": {
+      "watch": "Monitoraggio",
+      "rule": "Regola",
+      "assignment": "Assegnazione",
+      "group_member": "Membro del gruppo"
     }
   },
   "evidence": {

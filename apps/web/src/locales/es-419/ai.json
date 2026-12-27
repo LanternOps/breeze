@@ -551,7 +551,15 @@
       "autoDraft": "No se pudo realizar un borrador automático de esta conversación; puede completar el ticket manualmente.",
       "createTicket": "No se pudo crear el ticket.",
       "restore": "No se pudo cargar esta conversación.",
-      "restoreHint": "Sus mensajes siguen guardados. Vuelva a intentarlo para leerlos."
+      "restoreHint": "Sus mensajes siguen guardados. Vuelva a intentarlo para leerlos.",
+      "rename": "No se pudo cambiar el nombre del chat.",
+      "start": "No se pudo iniciar la conversación.",
+      "send": "No se pudo enviar el mensaje.",
+      "abortPlan": "No se pudo cancelar el plan.",
+      "pause": "No se pudo pausar la IA.",
+      "interrupt": "No se pudo interrumpir la respuesta.",
+      "flag": "No se pudo marcar la conversación.",
+      "unflag": "No se pudo quitar la marca de la conversación."
     },
     "createTicket": "Crear ticket",
     "dismiss": "Descartar",
@@ -561,7 +569,8 @@
     "ticketCreated": "Ticket {{number}} creado",
     "ticketCreatedResolved": "Ticket {{number}} creado y resuelto",
     "ticketNotResolved": "El ticket se creó, pero no se pudo resolver automáticamente. Resuélvalo manualmente.",
-    "ticketTimeNotLogged": "El ticket se creó, pero no se pudo registrar el tiempo."
+    "ticketTimeNotLogged": "El ticket se creó, pero no se pudo registrar el tiempo.",
+    "newChat": "Nuevo chat"
   },
   "workspaceEmptyState": {
     "title": "Breeze AI",

@@ -2906,7 +2906,12 @@
     "sessionsLoadFailed": "Impossibile caricare le sessioni IA",
     "selectOrgForSessions": "Le sessioni sono elencate per una sola organizzazione alla volta. I dati qui sopra le comprendono tutte.",
     "noFlaggedSessions": "Nessuna sessione IA segnalata",
-    "sessionsTruncated": "Sono elencate solo le {{count}} conversazioni più recenti."
+    "sessionsTruncated": "Sono elencate solo le {{count}} conversazioni più recenti.",
+    "sessionStatus": {
+      "active": "Attiva",
+      "closed": "Chiusa",
+      "expired": "Scaduta"
+    }
   },
   "aiAgentsPage": {
     "schedules": {
@@ -3562,7 +3567,14 @@
           "attachedToTicket": "Allegato al ticket come nota interna",
           "attachFailed": "Impossibile allegare il file a quel ticket",
           "attachedButCommentFailed": "Il file è stato allegato, ma non è stato possibile aggiungere la nota al ticket",
-          "downloadExpired": "Questo file è scaduto e non è più disponibile per il download."
+          "downloadExpired": "Questo file è scaduto e non è più disponibile per il download.",
+          "kinds": {
+            "input_capture": "Input",
+            "step_script": "Script del passaggio",
+            "step_stdout": "Output del passaggio",
+            "output": "Output",
+            "report": "Report"
+          }
         },
         "workspace": {
           "title": "Cosa è stato eseguito nella sandbox",
@@ -3575,7 +3587,14 @@
           "exitCode": "uscita",
           "timedOut": "timeout",
           "noExitCode": "nessun codice di uscita",
-          "artifactExpired": "scaduto"
+          "artifactExpired": "scaduto",
+          "statuses": {
+            "creating": "In avvio",
+            "ready": "Pronta",
+            "destroying": "In rimozione",
+            "destroyed": "Rimossa",
+            "destroy_failed": "Rimozione non riuscita"
+          }
         },
         "progress": {
           "title": "Avanzamento"

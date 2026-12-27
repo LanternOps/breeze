@@ -16,6 +16,9 @@ const json = (body: unknown, ok = true, status = 200) => ({ ok, status, json: as
 const row = { id: 'm-1', scope: 'all_clients', orgId: null, fixKind: 'builtin_action', label: 'Restart service', osType: 'windows', attempts: 8, verified: 7, failed: 1, recurred: 0, successRate: 0.875, status: 'active', stale: false, lastVerifiedAt: '2026-11-01T00:00:00Z', condition: 'rule:service_stopped', signatureKeyPrefix: 'abcdef01' };
 const orgRow = { ...row, id: 'm-2', scope: 'this_client', orgId: 'org-1', label: 'Clear cache', condition: null };
 
+// jsdom has no layout: without a width the tab strip puts its tabs behind "More".
+Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, value: 1000 });
+
 describe('FixMemoryPage', () => {
   beforeEach(() => { f.mockReset(); window.location.hash = ''; authState.canManagePartnerWide = true; });
 
@@ -134,5 +137,16 @@ describe('FixMemoryPage', () => {
     const r = await screen.findByTestId('fix-memory-row-m-1');
     expect(within(r).getByRole('link', { name: 'Restart spooler' }).getAttribute('href')).toBe('/scripts/s-1');
     expect(within(screen.getByTestId('fix-memory-row-m-2')).queryByRole('link')).toBeNull();
+  });
+
+  it('its tabs are the shared strip: the arrow keys move between them', async () => {
+    f.mockResolvedValue(json({ data: [], total: 0 }));
+    render(<FixMemoryPage />);
+    await screen.findByTestId('fix-memory-empty');
+    fireEvent.keyDown(screen.getByTestId('fix-memory-tab-fixes'), { key: 'ArrowRight' });
+    expect(screen.getByTestId('fix-memory-tab-steps')).toHaveAttribute('aria-selected', 'true');
+    const panel = screen.getByRole('tabpanel');
+    expect(panel).toHaveAttribute('aria-labelledby', 'fix-memory-tab-steps');
+    expect(screen.getByTestId('fix-memory-tab-steps')).toHaveAttribute('aria-controls', panel.id);
   });
 });

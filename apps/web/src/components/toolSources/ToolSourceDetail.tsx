@@ -8,8 +8,10 @@ import { showToast } from '../shared/Toast';
 import { runClientAction } from '../../lib/runClientAction';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { Dialog } from '../shared/Dialog';
+import { PageHeader } from '../shared/PageHeader';
 import ReadFailed from '../shared/ReadFailed';
 import { ScopeBadge } from '../shared/ScopeBadge';
+import { LoadingState } from '../shared/states/LoadingState';
 import {
   deleteToolSource,
   discoverToolSource,
@@ -149,7 +151,7 @@ export default function ToolSourceDetail({ sourceId }: { sourceId: string }) {
     return <p data-testid="tool-source-detail-error" className="p-4 text-sm text-destructive">{loadError}</p>;
   }
 
-  if (!source) return <div className="p-4 text-sm text-muted-foreground">{t('detail.back')}</div>;
+  if (!source) return <LoadingState testId="tool-source-detail-loading" />;
 
   return (
     <div className="space-y-4 p-4" data-testid="tool-source-detail">
@@ -158,10 +160,34 @@ export default function ToolSourceDetail({ sourceId }: { sourceId: string }) {
         {t('detail.back')}
       </a>
 
-      <header className="flex flex-wrap items-start justify-between gap-3">
+      <div className="space-y-2">
+        <PageHeader title={source.name} actions={(
+          <>
+            <button
+              type="button"
+              data-testid="tool-source-rediscover"
+              disabled={discovering}
+              className="flex h-9 items-center gap-1 rounded-md border px-3 text-sm disabled:opacity-50"
+              onClick={() => void rediscover()}
+            >
+              <RefreshCw className={discovering ? 'h-4 w-4 animate-spin' : 'h-4 w-4'} />
+              {discovering ? t('detail.discovering') : t('detail.rediscover')}
+            </button>
+            <button type="button" data-testid="tool-source-edit" className="h-9 rounded-md border px-3 text-sm" onClick={() => setEditing(true)}>
+              {t('detail.edit')}
+            </button>
+            <button
+              type="button"
+              data-testid="tool-source-delete"
+              className="h-9 rounded-md border border-destructive px-3 text-sm text-destructive"
+              onClick={() => setConfirmingDelete(true)}
+            >
+              {t('detail.delete')}
+            </button>
+          </>
+        )} />
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-xl font-semibold">{source.name}</h1>
             <span className="font-mono text-xs text-muted-foreground">{source.slug}</span>
             <ScopeBadge orgId={source.orgId} partnerId={source.partnerId} isSystem={false} />
             <StatusChip status={source.status} lastError={source.lastError} />
@@ -181,30 +207,7 @@ export default function ToolSourceDetail({ sourceId }: { sourceId: string }) {
             <p data-testid="tool-source-last-error" className="text-sm text-destructive">{source.lastError}</p>
           )}
         </div>
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            data-testid="tool-source-rediscover"
-            disabled={discovering}
-            className="flex h-9 items-center gap-1 rounded-md border px-3 text-sm disabled:opacity-50"
-            onClick={() => void rediscover()}
-          >
-            <RefreshCw className={discovering ? 'h-4 w-4 animate-spin' : 'h-4 w-4'} />
-            {discovering ? t('detail.discovering') : t('detail.rediscover')}
-          </button>
-          <button type="button" data-testid="tool-source-edit" className="h-9 rounded-md border px-3 text-sm" onClick={() => setEditing(true)}>
-            {t('detail.edit')}
-          </button>
-          <button
-            type="button"
-            data-testid="tool-source-delete"
-            className="h-9 rounded-md border border-destructive px-3 text-sm text-destructive"
-            onClick={() => setConfirmingDelete(true)}
-          >
-            {t('detail.delete')}
-          </button>
-        </div>
-      </header>
+      </div>
 
       {refreshFailed && (
         <ReadFailed

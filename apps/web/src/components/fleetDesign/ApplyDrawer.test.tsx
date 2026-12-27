@@ -149,6 +149,15 @@ describe('ApplyDrawer', () => {
     });
   });
 
+  it('links the device of a corrected role', async () => {
+    previewApplyMock.mockResolvedValue(jsonResponse({
+      ...EMPTY_PREVIEW,
+      roleCorrections: [{ deviceId: 'dev-1', hostname: 'SRV-01', from: 'workstation', to: 'server' }],
+    }));
+    render(<ApplyDrawer open reportRunId="run-1" approvalBase={{ ...EMPTY_BASE, roleCorrections: ['dev-1'] }} onClose={vi.fn()} onApplied={vi.fn()} />);
+    expect(await screen.findByRole('link', { name: 'SRV-01' })).toHaveAttribute('href', '/devices/dev-1');
+  });
+
   it('offers a rollback button on a partial apply result', async () => {
     previewApplyMock.mockResolvedValue(jsonResponse(EMPTY_PREVIEW));
     const partialResult: FleetDesignApplyResult = {

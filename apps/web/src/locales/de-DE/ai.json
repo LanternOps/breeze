@@ -551,7 +551,15 @@
       "autoDraft": "Aus dieser Unterhaltung konnte kein automatischer Entwurf erstellt werden – das Ticket kann manuell ausgefüllt werden.",
       "createTicket": "Ticket konnte nicht erstellt werden.",
       "restore": "Diese Unterhaltung konnte nicht geladen werden.",
-      "restoreHint": "Ihre Nachrichten sind weiterhin gespeichert. Versuchen Sie es erneut, um sie zu lesen."
+      "restoreHint": "Ihre Nachrichten sind weiterhin gespeichert. Versuchen Sie es erneut, um sie zu lesen.",
+      "rename": "Der Chat konnte nicht umbenannt werden.",
+      "start": "Die Unterhaltung konnte nicht gestartet werden.",
+      "send": "Die Nachricht konnte nicht gesendet werden.",
+      "abortPlan": "Der Plan konnte nicht abgebrochen werden.",
+      "pause": "Die KI konnte nicht angehalten werden.",
+      "interrupt": "Die Antwort konnte nicht unterbrochen werden.",
+      "flag": "Die Unterhaltung konnte nicht markiert werden.",
+      "unflag": "Die Markierung konnte nicht entfernt werden."
     },
     "createTicket": "Ticket erstellen",
     "dismiss": "Schließen",
@@ -561,7 +569,8 @@
     "ticketCreated": "Ticket {{number}} erstellt",
     "ticketCreatedResolved": "Ticket {{number}} erstellt und gelöst",
     "ticketNotResolved": "Das Ticket wurde erstellt, konnte aber nicht automatisch gelöst werden. Bitte lösen Sie es manuell.",
-    "ticketTimeNotLogged": "Das Ticket wurde erstellt, aber der Zeiteintrag konnte nicht erfasst werden."
+    "ticketTimeNotLogged": "Das Ticket wurde erstellt, aber der Zeiteintrag konnte nicht erfasst werden.",
+    "newChat": "Neuer Chat"
   },
   "workspaceEmptyState": {
     "title": "Breeze AI",

@@ -185,11 +185,19 @@ interface TabAttachAttempt {
   currentAssistantId: string | null;
 }
 
+/** Kept as it is in saved tabs; shown through `newTabTitle`. */
+const DEFAULT_TAB_TITLE = 'New Chat';
+
+/** The title to show: a tab nobody named says "new chat" in the language of the page. */
+export function newTabTitle(tab: Pick<TabState, 'title' | 'isTitleCustom'>): string {
+  return tab.title === DEFAULT_TAB_TITLE && !tab.isTitleCustom ? i18n.t('ai:workspaceChatPanel.newChat') : tab.title;
+}
+
 function createEmptyTab(title?: string): TabState {
   return {
     id: randomUuid(),
     sessionId: null,
-    title: title ?? 'New Chat',
+    title: title ?? DEFAULT_TAB_TITLE,
     isTitleCustom: false,
     contextLabel: null,
     pageContext: null,
@@ -869,11 +877,11 @@ export const useWorkspaceStore = create<WorkspaceState>()(
             });
             if (!res.ok) {
               const data = await res.json().catch(() => null);
-              rollbackIfStillCurrent({ error: extractApiError(data, 'Failed to rename chat') });
+              rollbackIfStillCurrent({ error: extractApiError(data, i18n.t('ai:workspaceChatPanel.errors.rename')) });
             }
           } catch (err) {
             console.error('[Workspace] Rename failed:', err);
-            rollbackIfStillCurrent({ error: 'Failed to rename chat' });
+            rollbackIfStillCurrent({ error: i18n.t('ai:workspaceChatPanel.errors.rename') });
           }
         },
 
@@ -946,7 +954,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
                   updateTab(tabId, { wisp: undefined });
                   void resolveTabWisp(tabId);
                 }
-                throw new Error(extractApiError(data, 'Failed to create session'));
+                throw new Error(extractApiError(data, i18n.t('ai:workspaceChatPanel.errors.start')));
               }
               const data = await res.json();
               if (stale()) return;
@@ -964,7 +972,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
             } catch (err) {
               if (stale()) return;
               updateTab(tabId, {
-                error: err instanceof Error ? err.message : 'Failed to create session',
+                error: err instanceof Error ? err.message : i18n.t('ai:workspaceChatPanel.errors.start'),
                 isLoading: false,
                 composerDraft: restoredDraft(trimmed, getTab(tabId)?.composerDraft ?? ''),
               });
@@ -1093,7 +1101,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
               const failureCode = code ?? classifyHttpFailure(res.status);
               const failure: Partial<TabState> = {
                 isStreaming: false,
-                error: extractApiError(data, 'Failed to send message'),
+                error: extractApiError(data, i18n.t('ai:workspaceChatPanel.errors.send')),
                 errorCode: failureCode,
               };
               if (retry) keepBubble(failure);
@@ -1140,7 +1148,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           } catch (err) {
             if (stale()) return;
             updateTab(tabId, {
-              error: err instanceof Error ? err.message : 'Failed to send message',
+              error: err instanceof Error ? err.message : i18n.t('ai:workspaceChatPanel.errors.send'),
               // #9428: the request or its stream broke; the turn may still have run.
               errorCode: 'disconnect',
               errorDetail: null,
@@ -1304,13 +1312,13 @@ export const useWorkspaceStore = create<WorkspaceState>()(
             });
             if (!res.ok) {
               const data = await res.json().catch(() => null);
-              updateTab(tabId, { error: extractApiError(data, 'Failed to abort plan') });
+              updateTab(tabId, { error: extractApiError(data, i18n.t('ai:workspaceChatPanel.errors.abortPlan')) });
               return;
             }
             updateTab(tabId, { activePlan: null });
           } catch (err) {
             console.error('[Workspace] Plan abort failed:', err);
-            updateTab(tabId, { error: 'Failed to abort plan' });
+            updateTab(tabId, { error: i18n.t('ai:workspaceChatPanel.errors.abortPlan') });
           }
         },
 
@@ -1325,13 +1333,13 @@ export const useWorkspaceStore = create<WorkspaceState>()(
             });
             if (!res.ok) {
               const data = await res.json().catch(() => null);
-              updateTab(tabId, { error: extractApiError(data, 'Failed to pause AI') });
+              updateTab(tabId, { error: extractApiError(data, i18n.t('ai:workspaceChatPanel.errors.pause')) });
               return;
             }
             updateTab(tabId, { isPaused: paused });
           } catch (err) {
             console.error('[Workspace] Pause failed:', err);
-            updateTab(tabId, { error: 'Failed to pause AI' });
+            updateTab(tabId, { error: i18n.t('ai:workspaceChatPanel.errors.pause') });
           }
         },
 
@@ -1344,11 +1352,11 @@ export const useWorkspaceStore = create<WorkspaceState>()(
             const res = await fetchWithAuth(`/ai/sessions/${tab.sessionId}/interrupt`, { method: 'POST' });
             const data = await res.json().catch(() => ({}));
             if (!res.ok || data.interrupted === false) {
-              updateTab(tabId, { error: data.reason || 'Could not interrupt the response' });
+              updateTab(tabId, { error: data.reason || i18n.t('ai:workspaceChatPanel.errors.interrupt') });
             }
           } catch (err) {
             console.error('[Workspace] Interrupt failed:', err);
-            updateTab(tabId, { error: 'Failed to interrupt the response' });
+            updateTab(tabId, { error: i18n.t('ai:workspaceChatPanel.errors.interrupt') });
           } finally {
             updateTab(tabId, { isInterrupting: false });
           }
@@ -1365,13 +1373,13 @@ export const useWorkspaceStore = create<WorkspaceState>()(
             });
             if (!res.ok) {
               const data = await res.json().catch(() => null);
-              updateTab(tabId, { error: extractApiError(data, 'Failed to flag session') });
+              updateTab(tabId, { error: extractApiError(data, i18n.t('ai:workspaceChatPanel.errors.flag')) });
               return;
             }
             updateTab(tabId, { isFlagged: true });
           } catch (err) {
             console.error('[Workspace] Flag failed:', err);
-            updateTab(tabId, { error: 'Failed to flag session' });
+            updateTab(tabId, { error: i18n.t('ai:workspaceChatPanel.errors.flag') });
           }
         },
 
@@ -1441,13 +1449,13 @@ export const useWorkspaceStore = create<WorkspaceState>()(
             const res = await fetchWithAuth(`/ai/sessions/${tab.sessionId}/flag`, { method: 'DELETE' });
             if (!res.ok) {
               const data = await res.json().catch(() => null);
-              updateTab(tabId, { error: extractApiError(data, 'Failed to unflag session') });
+              updateTab(tabId, { error: extractApiError(data, i18n.t('ai:workspaceChatPanel.errors.unflag')) });
               return;
             }
             updateTab(tabId, { isFlagged: false });
           } catch (err) {
             console.error('[Workspace] Unflag failed:', err);
-            updateTab(tabId, { error: 'Failed to unflag session' });
+            updateTab(tabId, { error: i18n.t('ai:workspaceChatPanel.errors.unflag') });
           }
         },
 

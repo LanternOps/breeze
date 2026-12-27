@@ -9,6 +9,7 @@ import type {
 } from "@breeze/shared";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
 import { Drawer } from "../shared/Drawer";
+import { EntityLink } from "../shared/EntityLink";
 import { ActionError, runAction } from "@/lib/runAction";
 import { apply, previewApply, rollback } from "@/lib/api/fleetDesign";
 
@@ -329,7 +330,7 @@ export default function ApplyDrawer({ open, onClose, reportRunId, approvalBase, 
                 <ul className="mt-1 space-y-1 text-sm">
                   {preview.roleCorrections.map((rc) => (
                     <li key={rc.deviceId}>
-                      {rc.hostname}: {rc.from} → {rc.to}
+                      <EntityLink kind="device" id={rc.deviceId} name={rc.hostname} />: {rc.from} → {rc.to}
                     </li>
                   ))}
                 </ul>

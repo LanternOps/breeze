@@ -477,6 +477,13 @@ describe('AiUsagePage sessions removed by retention (#4342 W4)', () => {
     expect(r.getByTestId('ai-usage-session-title-s-1')).not.toHaveTextContent('Untitled');
   });
 
+  it('says the state of a conversation, and why it is flagged, in words', async () => {
+    mockSessions([session({ status: 'expired', flaggedAt: '2026-01-03T00:00:00Z' })]);
+    const r = renderPage();
+    expect(await r.findByTestId('ai-usage-session-status-s-1')).toHaveTextContent(/^Expired$/);
+    expect(r.getByTestId('ai-usage-session-flag-s-1')).not.toHaveAttribute('title');
+  });
+
   it('keeps Untitled when the session was not purged', async () => {
     mockSessions([session({ transcriptPurgedAt: null })]);
     const r = renderPage();

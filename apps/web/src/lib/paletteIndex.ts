@@ -40,6 +40,11 @@ export const NAV_KEYWORDS: Record<string, readonly string[]> = {
   '/wisp': ['assistant', 'ai assistant'],
   '/ai/chat': ['assistant', 'chatbot', 'llm', 'ai assistant'],
   '/settings/ai-agents': ['workers', 'ai workers'],
+  '/ai-agents/runs': ['agent runs', 'run history'],
+  '/operator': ['operator', 'recipes', 'delegated tasks'],
+  '/ai-agents/impact': ['time saved', 'ai value'],
+  '/ai-agents/fix-memory': ['known fixes', 'remembered fixes', 'reviewed steps'],
+  '/ai-agents/fleet-design': ['designer', 'fleet designer', 'monitoring design'],
   // Saved filters and saved views became device groups (#13184).
   '/devices/groups': ['group', 'collections', 'tags', 'saved filters', 'saved views', 'saved searches'],
   '/settings/sites': ['locations', 'offices', 'branches'],
@@ -113,12 +118,20 @@ export const PARTNER_SETTINGS_KEYWORDS: Record<string, readonly string[]> = {
  */
 const JOBS_TAB_KEYWORDS = ['job', 'jobs'] as const;
 
+type NavItem = (typeof topLevelNav)[number];
+
+/** Pages reached from another page and not from the sidebar. */
+const UNLISTED_AI_PAGES: Array<Pick<NavItem, 'name' | 'labelKey' | 'href' | 'requiredPermission'>> = [
+  { name: 'Fix memory', labelKey: 'pages:titles.aiAgentsFixMemory', href: '/ai-agents/fix-memory', requiredPermission: { resource: 'ai_agents', action: 'read' } },
+  { name: 'Fleet Design', labelKey: 'pages:titles.aiAgentsFleetDesign', href: '/ai-agents/fleet-design', requiredPermission: { resource: 'ai_agents', action: 'read' } },
+];
+
 const matches = (needle: string, ...parts: Array<string | undefined | readonly string[]>): boolean =>
   parts.flat().some((p) => p !== undefined && p.toLowerCase().includes(needle));
 
 /**
  * Sidebar pages for the palette. `ctx` is the palette's partial gate context:
- * flags it does not know (autopay, pre-assignment, AI operator tasks) leave
+ * flags it does not know (autopay, pre-assignment) leave
  * their pages hidden rather than offering a link the sidebar would not show.
  */
 export function searchNavPages(
@@ -132,14 +145,15 @@ export function searchNavPages(
   const hits: PaletteIndexHit[] = [];
   const seen = new Set<string>();
   const consider = (
-    items: typeof topLevelNav,
+    items: Array<Partial<NavItem> & Pick<NavItem, 'name' | 'href'>>,
     sectionLabel: string | undefined,
     sectionGate: { requiresModule?: 'service_management' } | undefined,
   ) => {
     for (const item of items) {
       // Settings hubs are covered by the settings catalogue; ticket-type
       // filters depend on org config the palette does not load.
-      if (item.hubGroup || item.ticketType || item.requiresAiOperatorTasks) continue;
+      if (item.hubGroup || item.ticketType) continue;
+      if (item.requiresAiOperatorTasks && ctx.aiOperatorTasksEnabled !== true) continue;
       if (item.lockedWhenWispOff && ctx.wispEnabled !== true) continue;
       if (sectionGate && !isNavGateVisible(sectionGate, ctx)) continue;
       if (!isNavGateVisible(item, ctx) || seen.has(item.href)) continue;
@@ -167,6 +181,7 @@ export function searchNavPages(
     const label = translate(section.labelKey ?? '', section.label);
     // A section name ("Security", "Backup") lists the section's pages.
     consider(section.items, label, section);
+    if (section.id === 'ai') consider(UNLISTED_AI_PAGES, label, section);
   }
   return hits;
 }

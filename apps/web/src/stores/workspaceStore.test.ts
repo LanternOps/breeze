@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { i18n, loadLocale } from '@/lib/i18n';
 import type { CreateTicketFromChatInput } from '@breeze/shared';
 
 const storageHarness = vi.hoisted(() => {
@@ -230,6 +231,18 @@ describe('workspace store renameTab', () => {
     expect(tabById('tab-1').title).toBe('New Chat');
     expect(tabById('tab-1').isTitleCustom).toBe(false);
     expect(tabById('tab-1').error).toBe('Failed to rename chat');
+  });
+
+  it('says a failed rename in the language of the page', async () => {
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+    try {
+      fetchWithAuthMock.mockRejectedValueOnce(new Error('network down'));
+      await useWorkspaceStore.getState().renameTab('tab-1', 'Will fail');
+      expect(tabById('tab-1').error).toBe('Der Chat konnte nicht umbenannt werden.');
+    } finally {
+      await i18n.changeLanguage('en');
+    }
   });
 
   it('updates local state without calling the API when the tab has no session yet', async () => {

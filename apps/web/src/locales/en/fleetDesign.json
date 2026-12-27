@@ -167,6 +167,12 @@
       "item": "Item",
       "scope": "Function / policy",
       "detail": "Detail"
+    },
+    "kinds": {
+      "watch": "Watch",
+      "rule": "Rule",
+      "assignment": "Assignment",
+      "group_member": "Group member"
     }
   },
   "evidence": {

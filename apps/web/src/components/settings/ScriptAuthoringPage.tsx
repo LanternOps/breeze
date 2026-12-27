@@ -24,6 +24,7 @@ import { ActionError, runAction } from '@/lib/runAction';
 import { showToast } from '../shared/Toast';
 import { ErrorState, StateRegion } from '../shared/states';
 import { EntityLink } from '../shared/EntityLink';
+import { PageHeader } from '../shared/PageHeader';
 import { mintStepUpGrant, StepUpMintError, type StepUpReauth } from '../../lib/mfaStepUp';
 import { stepUpErrorMessage } from '../../lib/stepUpErrorMessage';
 import StepUpPrompt, { type ReauthTier } from './StepUpPrompt';
@@ -616,15 +617,11 @@ export default function ScriptAuthoringPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-xl font-semibold tracking-tight">
-          {t('scriptAuthoringPage.title')}{' '}
-          <span className="ml-2 align-middle">
-            <MaturityBadge feature="script_ai" />
-          </span>
-        </h1>
-        <p className="text-muted-foreground">{t('scriptAuthoringPage.subtitle')}</p>
-      </div>
+      <PageHeader
+        title={t('scriptAuthoringPage.title')}
+        badge={<MaturityBadge feature="script_ai" />}
+        description={t('scriptAuthoringPage.subtitle')}
+      />
 
       {error && (
         <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive" role="alert" data-testid="script-authoring-error">

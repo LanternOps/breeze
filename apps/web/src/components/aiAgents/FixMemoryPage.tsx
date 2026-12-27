@@ -12,10 +12,12 @@ import { formatDateTime } from '@/lib/dateTimeFormat';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { EmptyState } from '../shared/EmptyState';
 import { EntityLink } from '../shared/EntityLink';
+import { OverflowTabs, overflowPanelId, overflowTabId } from '../shared/OverflowTabs';
 import { PageHeader } from '../shared/PageHeader';
 import ReadFailed from '../shared/ReadFailed';
 
 const TABS = ['fixes', 'steps'] as const;
+const TAB_PREFIX = 'fix-memory-tab-';
 const PAGE_SIZE = 50;
 const CONDITION_DEBOUNCE_MS = 300;
 const FILTER_ALL = '';
@@ -204,19 +206,10 @@ export default function FixMemoryPage() {
   const canRetire = (r: FixMemoryRow) => r.status !== 'retired' && (r.scope === 'this_client' || canManagePartnerWide);
   const fmtDate = (v: string | null) => (v ? formatDateTime(v) : t('fixMemoryPage.never'));
 
-  const tabButton = (id: (typeof TABS)[number], label: string) => (
-    <button
-      key={id}
-      type="button"
-      role="tab"
-      aria-selected={tab === id}
-      data-testid={`fix-memory-tab-${id}`}
-      onClick={() => setTab(id)}
-      className={`border-b-2 px-3 py-2 text-sm font-medium ${tab === id ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}`}
-    >
-      {label}
-    </button>
-  );
+  const tabs = [
+    { id: 'fixes', label: t('fixMemoryPage.tabs.fixes'), icon: null },
+    { id: 'steps', label: t('fixMemoryPage.tabs.steps'), icon: null },
+  ];
 
   const retryButton = (testId: string) => (
     <button type="button" data-testid={testId} onClick={() => setReloadKey((k) => k + 1)} className="h-9 rounded-md border px-3 text-sm hover:bg-muted">
@@ -228,13 +221,16 @@ export default function FixMemoryPage() {
     <div className="space-y-4" data-testid="fix-memory-page">
       <PageHeader icon={<BookCheck className="h-5 w-5" />} title={t('fixMemoryPage.title')} description={t('fixMemoryPage.subtitle')} />
 
-      <div role="tablist" className="flex gap-1 border-b">
-        {tabButton('fixes', t('fixMemoryPage.tabs.fixes'))}
-        {tabButton('steps', t('fixMemoryPage.tabs.steps'))}
-      </div>
+      <OverflowTabs
+        tabs={tabs}
+        activeTab={tab}
+        onTabChange={(id) => setTab(id as (typeof TABS)[number])}
+        ariaLabel={t('fixMemoryPage.title')}
+        testIdPrefix={TAB_PREFIX}
+      />
 
       {tab === 'fixes' && (
-        <div className="space-y-3">
+        <div role="tabpanel" id={overflowPanelId('fixes', TAB_PREFIX)} aria-labelledby={overflowTabId('fixes', TAB_PREFIX)} className="space-y-3">
           <div className="flex flex-wrap items-center gap-2">
             <select aria-label={t('fixMemoryPage.filters.os')} data-testid="fix-memory-filter-os" className={selectClass} value={osType} onChange={(e) => setOsType(e.target.value)}>
               <option value="">{t('fixMemoryPage.filters.anyOs')}</option>
@@ -335,7 +331,7 @@ export default function FixMemoryPage() {
       )}
 
       {tab === 'steps' && (
-        <div className="space-y-3">
+        <div role="tabpanel" id={overflowPanelId('steps', TAB_PREFIX)} aria-labelledby={overflowTabId('steps', TAB_PREFIX)} className="space-y-3">
           {stepsError ? (
             <div className="flex items-center gap-3 rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm" data-testid="fix-steps-error" role="alert">
               <span>{t('fixMemoryPage.errors.loadFailed')}</span>

@@ -551,7 +551,15 @@
       "autoDraft": "Não foi possível criar um rascunho automático desta conversa — você pode preencher o chamado manualmente.",
       "createTicket": "Não foi possível criar o chamado.",
       "restore": "Não foi possível carregar esta conversa.",
-      "restoreHint": "As mensagens continuam salvas. Tente novamente para lê-las."
+      "restoreHint": "As mensagens continuam salvas. Tente novamente para lê-las.",
+      "rename": "Não foi possível renomear o chat.",
+      "start": "Não foi possível iniciar a conversa.",
+      "send": "Não foi possível enviar a mensagem.",
+      "abortPlan": "Não foi possível cancelar o plano.",
+      "pause": "Não foi possível pausar a IA.",
+      "interrupt": "Não foi possível interromper a resposta.",
+      "flag": "Não foi possível sinalizar a conversa.",
+      "unflag": "Não foi possível remover a sinalização da conversa."
     },
     "createTicket": "Criar chamado",
     "dismiss": "Dispensar",
@@ -561,7 +569,8 @@
     "ticketCreated": "Chamado {{number}} criado",
     "ticketCreatedResolved": "Chamado {{number}} criado e resolvido",
     "ticketNotResolved": "O chamado foi criado, mas não pôde ser resolvido automaticamente. Resolva-o manualmente.",
-    "ticketTimeNotLogged": "O chamado foi criado, mas o tempo não pôde ser registrado."
+    "ticketTimeNotLogged": "O chamado foi criado, mas o tempo não pôde ser registrado.",
+    "newChat": "Novo chat"
   },
   "workspaceEmptyState": {
     "title": "Breeze AI",

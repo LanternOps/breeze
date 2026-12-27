@@ -2906,7 +2906,12 @@
     "sessionsLoadFailed": "Yapay zekâ oturumları yüklenemedi",
     "selectOrgForSessions": "Oturumlar her seferinde tek bir kuruluş için listelenir. Yukarıdaki rakamlar tüm kuruluşları kapsar.",
     "noFlaggedSessions": "İşaretlenmiş yapay zekâ oturumu yok",
-    "sessionsTruncated": "Yalnızca en yeni {{count}} konuşma listelenir."
+    "sessionsTruncated": "Yalnızca en yeni {{count}} konuşma listelenir.",
+    "sessionStatus": {
+      "active": "Etkin",
+      "closed": "Kapalı",
+      "expired": "Süresi doldu"
+    }
   },
   "aiAgentsPage": {
     "schedules": {
@@ -3562,7 +3567,14 @@
           "attachedToTicket": "Bilete dahili not olarak eklendi",
           "attachFailed": "Dosya bu bilete eklenemedi",
           "attachedButCommentFailed": "Dosya eklendi, ancak bilete not eklenemedi",
-          "downloadExpired": "Bu dosyanın süresi doldu ve artık indirilemiyor."
+          "downloadExpired": "Bu dosyanın süresi doldu ve artık indirilemiyor.",
+          "kinds": {
+            "input_capture": "Girdi",
+            "step_script": "Adım betiği",
+            "step_stdout": "Adım çıktısı",
+            "output": "Çıktı",
+            "report": "Rapor"
+          }
         },
         "workspace": {
           "title": "Korumalı alanda ne çalıştı",
@@ -3575,7 +3587,14 @@
           "exitCode": "çıkış",
           "timedOut": "zaman aşımı",
           "noExitCode": "çıkış kodu yok",
-          "artifactExpired": "süresi doldu"
+          "artifactExpired": "süresi doldu",
+          "statuses": {
+            "creating": "Başlatılıyor",
+            "ready": "Hazır",
+            "destroying": "Kaldırılıyor",
+            "destroyed": "Kaldırıldı",
+            "destroy_failed": "Kaldırılamadı"
+          }
         },
         "progress": {
           "title": "İlerleme"

@@ -5,6 +5,7 @@ import { Bot, Coins, DollarSign, Flag, MessageSquare, Zap } from 'lucide-react';
 import { fetchWithAuth } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import { EntityLink } from '../shared/EntityLink';
+import { PageHeader } from '../shared/PageHeader';
 import { LoadingState, OrgRequiredState, ReadRegion, readBody, useRead } from '../shared/states';
 import AiUsageBreakdown from './aiModels/AiUsageBreakdown';
 import BuyCreditsLink from '../ai/BuyCreditsLink';
@@ -189,8 +190,7 @@ export default function AiUsagePage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-xl font-semibold tracking-tight">{t('aiUsagePage.aIUsageBudget')}</h1>
-        <p className="text-muted-foreground">{t('aiUsagePage.monitorAIAssistantUsage')}</p>
+        <PageHeader title={t('aiUsagePage.aIUsageBudget')} description={t('aiUsagePage.monitorAIAssistantUsage')} />
         {currentOrgId && orgName && (
           <p className="mt-1 text-sm" data-testid="ai-usage-organization">
             {t('common:labels.organization')}: <EntityLink kind="org" id={currentOrgId} name={orgName} />
@@ -384,19 +384,20 @@ export default function AiUsagePage() {
                           <td className="px-4 py-2.5 text-right">{s.turnCount}</td>
                           <td className="px-4 py-2.5 text-right">{formatCost(s.totalCostCents)}</td>
                           <td className="px-4 py-2.5">
-                            <span className={`inline-block rounded-full px-2 py-0.5 text-xs ${
+                            <span data-testid={`ai-usage-session-status-${s.id}`} className={`inline-block rounded-full px-2 py-0.5 text-xs ${
                               s.status === 'active' ? 'bg-green-500/20 text-green-400' :
                               s.status === 'closed' ? 'bg-gray-500/20 text-gray-400' :
                               'bg-yellow-500/20 text-yellow-400'
                             }`}>
-                              {s.status}
+                              {t(/* i18n-dynamic */ `aiUsagePage.sessionStatus.${s.status}`, { defaultValue: s.status })}
                             </span>
                           </td>
                           <td className="px-4 py-2.5">
                             {s.flaggedAt ? (
                               <span
                                 className="inline-flex items-center gap-1 rounded-full bg-amber-500/20 px-2 py-0.5 text-xs text-amber-400"
-                                title={s.flagReason || 'Flagged'}
+                                data-testid={`ai-usage-session-flag-${s.id}`}
+                                title={s.flagReason || undefined}
                               >
                                 <Flag className="h-3 w-3" />
                                 {t('aiUsagePage.flagged')}</span>

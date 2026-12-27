@@ -167,6 +167,12 @@
       "item": "Element",
       "scope": "Funktion / Richtlinie",
       "detail": "Einzelheit"
+    },
+    "kinds": {
+      "watch": "Überwachung",
+      "rule": "Regel",
+      "assignment": "Zuweisung",
+      "group_member": "Gruppenmitglied"
     }
   },
   "evidence": {

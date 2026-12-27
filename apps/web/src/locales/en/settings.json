@@ -2906,7 +2906,12 @@
     "sessionsLoadFailed": "The AI sessions could not be loaded",
     "selectOrgForSessions": "Sessions are listed for one organization at a time. The figures above cover all of them.",
     "noFlaggedSessions": "No flagged AI sessions",
-    "sessionsTruncated": "Only the {{count}} newest conversations are listed."
+    "sessionsTruncated": "Only the {{count}} newest conversations are listed.",
+    "sessionStatus": {
+      "active": "Active",
+      "closed": "Closed",
+      "expired": "Expired"
+    }
   },
   "aiAgentsPage": {
     "schedules": {
@@ -3562,7 +3567,14 @@
           "attachedToTicket": "Attached to the ticket as an internal note",
           "attachFailed": "Could not attach the file to that ticket",
           "attachedButCommentFailed": "The file was attached, but the ticket note could not be added",
-          "downloadExpired": "This file has expired and is no longer available to download."
+          "downloadExpired": "This file has expired and is no longer available to download.",
+          "kinds": {
+            "input_capture": "Input",
+            "step_script": "Step script",
+            "step_stdout": "Step output",
+            "output": "Output",
+            "report": "Report"
+          }
         },
         "workspace": {
           "title": "What ran in the workspace",
@@ -3575,7 +3587,14 @@
           "exitCode": "exit",
           "timedOut": "timed out",
           "noExitCode": "no exit code",
-          "artifactExpired": "expired"
+          "artifactExpired": "expired",
+          "statuses": {
+            "creating": "Starting",
+            "ready": "Ready",
+            "destroying": "Being removed",
+            "destroyed": "Removed",
+            "destroy_failed": "Could not be removed"
+          }
         },
         "progress": {
           "title": "Progress"

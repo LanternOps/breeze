@@ -2906,7 +2906,12 @@
     "sessionsLoadFailed": "No se pudieron cargar las sesiones de IA",
     "selectOrgForSessions": "Las sesiones se muestran para una organización a la vez. Las cifras de arriba abarcan todas.",
     "noFlaggedSessions": "No hay sesiones de IA marcadas",
-    "sessionsTruncated": "Solo se muestran las {{count}} conversaciones más recientes."
+    "sessionsTruncated": "Solo se muestran las {{count}} conversaciones más recientes.",
+    "sessionStatus": {
+      "active": "Activa",
+      "closed": "Cerrada",
+      "expired": "Vencida"
+    }
   },
   "aiAgentsPage": {
     "schedules": {
@@ -3562,7 +3567,14 @@
           "attachedToTicket": "Adjuntado al ticket como nota interna",
           "attachFailed": "No se pudo adjuntar el archivo a ese ticket",
           "attachedButCommentFailed": "Se adjuntó el archivo, pero no se pudo agregar la nota al ticket",
-          "downloadExpired": "Este archivo ha vencido y ya no se puede descargar."
+          "downloadExpired": "Este archivo ha vencido y ya no se puede descargar.",
+          "kinds": {
+            "input_capture": "Entrada",
+            "step_script": "Script del paso",
+            "step_stdout": "Salida del paso",
+            "output": "Salida",
+            "report": "Informe"
+          }
         },
         "workspace": {
           "title": "Lo que se ejecutó en el entorno aislado",
@@ -3575,7 +3587,14 @@
           "exitCode": "salida",
           "timedOut": "tiempo agotado",
           "noExitCode": "sin código de salida",
-          "artifactExpired": "expirado"
+          "artifactExpired": "expirado",
+          "statuses": {
+            "creating": "Iniciando",
+            "ready": "Listo",
+            "destroying": "Eliminándose",
+            "destroyed": "Eliminado",
+            "destroy_failed": "No se pudo eliminar"
+          }
         },
         "progress": {
           "title": "Progreso"

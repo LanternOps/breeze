@@ -2906,7 +2906,12 @@
     "sessionsLoadFailed": "Die KI-Sitzungen konnten nicht geladen werden",
     "selectOrgForSessions": "Sitzungen werden jeweils für eine Organisation aufgelistet. Die Zahlen oben umfassen alle.",
     "noFlaggedSessions": "Keine markierten KI-Sitzungen",
-    "sessionsTruncated": "Nur die {{count}} neuesten Unterhaltungen werden aufgeführt."
+    "sessionsTruncated": "Nur die {{count}} neuesten Unterhaltungen werden aufgeführt.",
+    "sessionStatus": {
+      "active": "Aktiv",
+      "closed": "Geschlossen",
+      "expired": "Abgelaufen"
+    }
   },
   "aiAgentsPage": {
     "schedules": {
@@ -3562,7 +3567,14 @@
           "attachedToTicket": "Als interne Notiz an das Ticket angehängt",
           "attachFailed": "Die Datei konnte nicht an dieses Ticket angehängt werden",
           "attachedButCommentFailed": "Die Datei wurde angehängt, aber die Notiz konnte nicht zum Ticket hinzugefügt werden",
-          "downloadExpired": "Diese Datei ist abgelaufen und kann nicht mehr heruntergeladen werden."
+          "downloadExpired": "Diese Datei ist abgelaufen und kann nicht mehr heruntergeladen werden.",
+          "kinds": {
+            "input_capture": "Eingabe",
+            "step_script": "Schrittskript",
+            "step_stdout": "Schrittausgabe",
+            "output": "Ausgabe",
+            "report": "Bericht"
+          }
         },
         "workspace": {
           "title": "Was in der Sandbox ausgeführt wurde",
@@ -3575,7 +3587,14 @@
           "exitCode": "Exit",
           "timedOut": "Zeitüberschreitung",
           "noExitCode": "kein Exit-Code",
-          "artifactExpired": "abgelaufen"
+          "artifactExpired": "abgelaufen",
+          "statuses": {
+            "creating": "Wird gestartet",
+            "ready": "Bereit",
+            "destroying": "Wird entfernt",
+            "destroyed": "Entfernt",
+            "destroy_failed": "Konnte nicht entfernt werden"
+          }
         },
         "progress": {
           "title": "Fortschritt"

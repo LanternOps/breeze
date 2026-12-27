@@ -15,6 +15,7 @@ import RunChainSection, { analysisScopeLabel } from './RunChainSection';
 import { badgeClass, isUnreviewedTerminalStatus, runStatusTone, verdictTone } from './statusBadge';
 import { EmptyState } from '../shared/EmptyState';
 import { EntityLink } from '../shared/EntityLink';
+import { PageHeader } from '../shared/PageHeader';
 import { DeviceCell } from '../shared/list';
 import { reportRunHref } from '../reports/series/listModel';
 import { RunTrigger } from './RunTrigger';
@@ -662,7 +663,7 @@ function PatchPlanItem({
         <span className="text-xs text-muted-foreground">{patchItemClassLabel(t, item.class)}</span>
         {item.deviceHostname && (
           <span className="text-xs font-medium" data-testid={`ai-agent-run-patch-item-${item.index}-device`}>
-            {item.deviceHostname}
+            <EntityLink kind="device" id={item.deviceId ?? ''} name={item.deviceHostname} tone="primary" />
           </span>
         )}
         {item.patchCount > 0 && (
@@ -1716,14 +1717,24 @@ export default function RunDetailPage({ runId }: RunDetailPageProps) {
       </a>
 
       <div data-testid="run-detail-header" className="rounded-lg border bg-card p-4">
-        <div className="flex flex-wrap items-center gap-2">
-          <Bot className="h-5 w-5 text-muted-foreground" />
-          {/* UI critique finding #7 — the h1 used to be the bare agent name
-              (indistinguishable from a device/org page's own h1), with no
-              visible sense of WHICH run this is beyond the URL. */}
-          <h1 className="text-xl font-semibold tracking-tight">
-            {t('aiAgentsRuns.detail.header.title', { agent: run.agentName ?? t('aiAgentsPage.runs.noAgent') })}
-          </h1>
+        {/* UI critique finding #7 — the title says it is a run and whose, so
+            it is not mistaken for a device or organization page. */}
+        <PageHeader
+          icon={<Bot className="h-5 w-5" />}
+          title={t('aiAgentsRuns.detail.header.title', { agent: run.agentName ?? t('aiAgentsPage.runs.noAgent') })}
+          actions={showStop && (
+          <button
+            type="button"
+            data-testid="run-stop-button"
+            onClick={() => stopRun.requestStop(run)}
+            disabled={stopRun.stoppingId !== null}
+            className="rounded-md border border-destructive/40 px-3 py-1.5 text-sm font-medium text-destructive hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {t('aiAgentsRuns.stop.action')}
+          </button>
+          )}
+        />
+        <div className="mt-2 flex flex-wrap items-center gap-2">
           <span className="text-sm font-normal text-muted-foreground" data-testid="run-detail-header-started">
             <span className="sr-only">{t('aiAgentsRuns.detail.header.startedLabel')}</span>
             {run.startedAt ? formatTime(run.startedAt) : '—'}
@@ -1760,17 +1771,6 @@ export default function RunDetailPage({ runId }: RunDetailPageProps) {
             <span data-testid="run-detail-profile-triage" className={badgeClass('muted', { size: 'sm' })}>
               {t('aiAgentsPage.runs.profile.triage')}
             </span>
-          )}
-          {showStop && (
-            <button
-              type="button"
-              data-testid="run-stop-button"
-              onClick={() => stopRun.requestStop(run)}
-              disabled={stopRun.stoppingId !== null}
-              className="ml-auto rounded-md border border-destructive/40 px-3 py-1.5 text-sm font-medium text-destructive hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {t('aiAgentsRuns.stop.action')}
-            </button>
           )}
         </div>
 

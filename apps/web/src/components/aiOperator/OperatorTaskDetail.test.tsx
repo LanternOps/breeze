@@ -19,6 +19,9 @@ import {
   type AiOperatorTaskState,
 } from '@breeze/shared';
 
+// jsdom has no layout: without a width the tab strip puts its tabs behind "More".
+Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, value: 1000 });
+
 const fetchMock = vi.mocked(fetchWithAuth);
 
 const json = (payload: unknown, ok = true, status = 200): Response =>
@@ -306,6 +309,17 @@ describe('OperatorTaskDetail panels (W06 R1b)', () => {
     render(<OperatorTaskDetail taskId="task-1" />);
     expect(await screen.findByTestId('task-steps')).toBeInTheDocument();
     expect(screen.getByTestId('task-step-effects')).toHaveTextContent('Waiting for approval of the plan.');
+  });
+
+  it('has the objective as its page title, the shared tab strip, and says a run status in words', async () => {
+    fetchMock.mockResolvedValueOnce(json({ data: { ...identityTask(), runs: [{ id: 'run-1', status: 'awaiting_approval' }] } }));
+    render(<OperatorTaskDetail taskId="task-1" />);
+    await screen.findByTestId('task-steps');
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(identityTask().objective);
+    expect(screen.getByTestId('operator-task-run-run-1')).toHaveTextContent('Awaiting approval');
+    fireEvent.keyDown(screen.getByTestId('task-panel-tab-steps'), { key: 'ArrowRight' });
+    expect(window.location.hash).toBe('#panel=plan');
+    expect(screen.getByTestId('task-panel-tab-plan')).toHaveAttribute('aria-controls', screen.getByRole('tabpanel').id);
   });
 
   it('#panel=plan renders the plan panel through the page', async () => {

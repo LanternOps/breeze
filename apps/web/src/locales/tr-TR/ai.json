@@ -551,7 +551,15 @@
       "autoDraft": "Bu görüşmeden otomatik olarak taslak oluşturulamadı; bileti manuel olarak doldurabilirsiniz.",
       "createTicket": "Bilet oluşturulamadı.",
       "restore": "Bu konuşma yüklenemedi.",
-      "restoreHint": "Mesajları hâlâ kayıtlı. Okumak için yeniden deneyin."
+      "restoreHint": "Mesajları hâlâ kayıtlı. Okumak için yeniden deneyin.",
+      "rename": "Sohbet yeniden adlandırılamadı.",
+      "start": "Konuşma başlatılamadı.",
+      "send": "Mesaj gönderilemedi.",
+      "abortPlan": "Plan iptal edilemedi.",
+      "pause": "Yapay zekâ duraklatılamadı.",
+      "interrupt": "Yanıt durdurulamadı.",
+      "flag": "Konuşma işaretlenemedi.",
+      "unflag": "Konuşmanın işareti kaldırılamadı."
     },
     "createTicket": "Bilet Oluştur",
     "dismiss": "Kapat",
@@ -561,7 +569,8 @@
     "ticketCreated": "{{number}} numaralı bilet oluşturuldu",
     "ticketCreatedResolved": "{{number}} numaralı bilet oluşturuldu ve çözüldü",
     "ticketNotResolved": "Bilet oluşturuldu ancak otomatik olarak çözülemedi. Lütfen elle çözün.",
-    "ticketTimeNotLogged": "Bilet oluşturuldu ancak zaman kaydı girilemedi."
+    "ticketTimeNotLogged": "Bilet oluşturuldu ancak zaman kaydı girilemedi.",
+    "newChat": "Yeni sohbet"
   },
   "workspaceEmptyState": {
     "title": "Breeze AI",
