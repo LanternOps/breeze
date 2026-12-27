@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   showToast: vi.fn(),
   ownerId: '66666666-6666-4666-8666-666666666666',
 }));
+vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: mocks.fetchWithAuth,
   useAuthStore: (selector: (state: { user: { id: string } }) => unknown) => selector({ user: { id: mocks.ownerId } }),

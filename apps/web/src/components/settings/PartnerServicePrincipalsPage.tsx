@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, Copy } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { navigateTo } from '@/lib/navigation';
+import { usePermissions } from '@/lib/permissions';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { formatNumber } from '@/lib/i18n/format';
@@ -123,6 +124,10 @@ function editLoosensRestrictions(draft: PrincipalDraft, original: PrincipalDraft
 export default function PartnerServicePrincipalsPage() {
   const { t } = useTranslation('settings');
   const currentUserId = useAuthStore((state) => state.user?.id);
+  // Every write here asks for both. Absent = capable, as on the other pages.
+  const canManagePartnerWide = useAuthStore((state) => state.user?.canManagePartnerWide ?? true);
+  const { can } = usePermissions();
+  const canManage = can('organizations', 'write') && canManagePartnerWide;
   const [principals, setPrincipals] = useState<Principal[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<LoadError | null>(null);
@@ -198,13 +203,14 @@ export default function PartnerServicePrincipalsPage() {
   const isOwner = (principal: Principal) => Boolean(currentUserId) && principal.owner?.id === currentUserId;
   const ownerName = (principal: Principal) => principal.owner?.name ?? t('partnerServicePrincipals.unknownOwner');
 
-  // Why Issue or Rotate is off, or undefined. Expiry comes first: it stops the owner too.
+  // Why Issue or Rotate is off, or undefined. Disabled and expired come first: they stop the owner too.
   const issueBlocked = (principal: Principal) => {
+    if (principal.status === 'disabled') return t('partnerServicePrincipals.principalDisabledTooltip');
     if (isPast(principal.expiresAt)) return t('partnerServicePrincipals.principalExpiredTooltip');
     return isOwner(principal) ? undefined : t('partnerServicePrincipals.ownerOnlyTooltip', { owner: ownerName(principal) });
   };
   const rotateBlocked = (principal: Principal, key: PrincipalKey) =>
-    isPast(key.expiresAt) && !isPast(principal.expiresAt)
+    principal.status !== 'disabled' && isPast(key.expiresAt) && !isPast(principal.expiresAt)
       ? t('partnerServicePrincipals.keyExpiredTooltip')
       : issueBlocked(principal);
 
@@ -396,7 +402,7 @@ export default function PartnerServicePrincipalsPage() {
   return <><StateRegion label={t('partnerServicePrincipals.title')}><div className="space-y-6" data-testid="partner-service-principals-page">
     <div className="flex items-start justify-between gap-4">
       <div><h1 className="text-xl font-semibold">{t('partnerServicePrincipals.title')}</h1><p className="text-sm text-muted-foreground">{t('partnerServicePrincipals.description')}</p></div>
-      <button data-testid="create-principal" className="rounded bg-primary px-4 py-2 text-sm text-primary-foreground" onClick={openCreate}>{t('partnerServicePrincipals.create')}</button>
+      {canManage && <button data-testid="create-principal" className="rounded bg-primary px-4 py-2 text-sm text-primary-foreground" onClick={openCreate}>{t('partnerServicePrincipals.create')}</button>}
     </div>
 
     {principals.length === 0 && <p className="rounded border p-6 text-center text-muted-foreground">{t('partnerServicePrincipals.empty')}</p>}
@@ -416,19 +422,19 @@ export default function PartnerServicePrincipalsPage() {
               : principal.scopes.map((scope) => <span key={scope} className="rounded-full border bg-muted px-2 py-0.5 font-mono text-xs">{scope}</span>)}
           </div>
         </div>
-        <div className="flex gap-2">
-          <button className="rounded border px-3 py-1.5 text-sm" onClick={() => openEdit(principal)}>{t('partnerServicePrincipals.edit')}</button>
+        {canManage && <div className="flex gap-2">
+          <button data-testid={`edit-principal-${principal.id}`} className="rounded border px-3 py-1.5 text-sm" onClick={() => openEdit(principal)}>{t('partnerServicePrincipals.edit')}</button>
           {principal.status === 'active' && <button data-testid={`disable-principal-${principal.id}`} className="rounded border px-3 py-1.5 text-sm" onClick={() => setQuestion({ action: 'disable', principal })}>{t('partnerServicePrincipals.disable')}</button>}
           {principal.status === 'disabled' && <span title={isOwner(principal) ? undefined : t('partnerServicePrincipals.ownerOnlyEnableTooltip', { owner: ownerName(principal) })}><button data-testid={`enable-principal-${principal.id}`} disabled={!isOwner(principal)} className="rounded border px-3 py-1.5 text-sm disabled:cursor-not-allowed disabled:opacity-50" onClick={() => void setPrincipalStatus(principal, 'active')}>{t('partnerServicePrincipals.enable')}</button></span>}
-          <span title={principal.status === 'disabled' ? t('partnerServicePrincipals.principalDisabledTooltip') : issueBlocked(principal)}><button data-testid={`issue-key-${principal.id}`} disabled={principal.status !== 'active' || issueBlocked(principal) !== undefined || keyBusy} className="rounded border px-3 py-1.5 text-sm disabled:cursor-not-allowed disabled:opacity-50" onClick={() => openIssue(principal)}>{t('partnerServicePrincipals.issueKey')}</button></span>
-        </div>
+          <span title={issueBlocked(principal)}><button data-testid={`issue-key-${principal.id}`} disabled={issueBlocked(principal) !== undefined || keyBusy} className="rounded border px-3 py-1.5 text-sm disabled:cursor-not-allowed disabled:opacity-50" onClick={() => openIssue(principal)}>{t('partnerServicePrincipals.issueKey')}</button></span>
+        </div>}
       </div>
-      <div className="mt-4 overflow-x-auto"><table className="w-full text-sm"><thead><tr className="border-b text-left"><th className="py-2">{t('partnerServicePrincipals.keyName')}</th><th>{t('partnerServicePrincipals.prefix')}</th><th>{t('partnerServicePrincipals.status')}</th><th>{t('partnerServicePrincipals.expiry')}</th><th>{t('partnerServicePrincipals.lastUsed')}</th><th>{t('partnerServicePrincipals.rateLimit')}</th><th className="text-right">{t('partnerServicePrincipals.actions')}</th></tr></thead><tbody>
+      <div className="mt-4 overflow-x-auto"><table className="w-full text-sm"><thead><tr className="border-b text-left"><th className="py-2">{t('partnerServicePrincipals.keyName')}</th><th>{t('partnerServicePrincipals.prefix')}</th><th>{t('partnerServicePrincipals.status')}</th><th>{t('partnerServicePrincipals.expiry')}</th><th>{t('partnerServicePrincipals.lastUsed')}</th><th>{t('partnerServicePrincipals.rateLimit')}</th>{canManage && <th className="text-right">{t('partnerServicePrincipals.actions')}</th>}</tr></thead><tbody>
         {principal.keys.map((key) => <tr key={key.id} className="border-b last:border-0"><td className="py-2">{key.name}</td><td className="font-mono">{key.keyPrefix}…</td><td>{t(/* i18n-dynamic */ `partnerServicePrincipals.keyStatuses.${shownStatus(key)}`)}</td>
           <td>{key.expiresAt ? dateTime(key.expiresAt) : t('partnerServicePrincipals.neverExpires')}</td>
           <td>{key.lastUsedAt ? dateTime(key.lastUsedAt) : t('partnerServicePrincipals.neverUsed')}</td>
           <td>{t('partnerServicePrincipals.perHour', { limit: formatNumber(key.rateLimit) })}</td>
-          <td className="space-x-2 text-right">{key.status === 'active' && <><span title={rotateBlocked(principal, key)}><button data-testid={`rotate-key-${key.id}`} disabled={rotateBlocked(principal, key) !== undefined || keyBusy} className="underline disabled:cursor-not-allowed disabled:no-underline disabled:opacity-50" onClick={() => setQuestion({ action: 'rotate', principal, key })}>{t('partnerServicePrincipals.rotate')}</button></span><button data-testid={`revoke-key-${key.id}`} className="underline" onClick={() => setQuestion({ action: 'revoke', principal, key })}>{t('partnerServicePrincipals.revoke')}</button></>}</td></tr>)}
+          {canManage && <td className="space-x-2 text-right">{key.status === 'active' && <><span title={rotateBlocked(principal, key)}><button data-testid={`rotate-key-${key.id}`} disabled={rotateBlocked(principal, key) !== undefined || keyBusy} className="underline disabled:cursor-not-allowed disabled:no-underline disabled:opacity-50" onClick={() => setQuestion({ action: 'rotate', principal, key })}>{t('partnerServicePrincipals.rotate')}</button></span><button data-testid={`revoke-key-${key.id}`} className="underline" onClick={() => setQuestion({ action: 'revoke', principal, key })}>{t('partnerServicePrincipals.revoke')}</button></>}</td>}</tr>)}
       </tbody></table></div>
     </section>)}
 

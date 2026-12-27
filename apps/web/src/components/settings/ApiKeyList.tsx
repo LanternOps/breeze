@@ -56,6 +56,8 @@ type ApiKeyListProps = {
   onView?: (apiKey: ApiKey) => void;
   onRotate?: (apiKey: ApiKey) => void;
   onRevoke?: (apiKey: ApiKey) => void;
+  /** The person may create a key: an empty list asks for a first one. */
+  canCreate?: boolean;
   currentPage?: number;
   totalPages?: number;
   onPageChange?: (page: number) => void;
@@ -94,6 +96,7 @@ export default function ApiKeyList({
   onView,
   onRotate,
   onRevoke,
+  canCreate = false,
   currentPage = 1,
   totalPages = 1,
   onPageChange
@@ -197,9 +200,9 @@ export default function ApiKeyList({
                       />
                     </svg>
                     <p className="text-sm font-medium text-muted-foreground">{t('apiKeyList.noAPIKeysFound')}</p>
-                    <p className="text-xs text-muted-foreground">
+                    {canCreate && <p className="text-xs text-muted-foreground">
                       {t('apiKeyList.createYourFirstAPIKeyToGetStarted')}
-                    </p>
+                    </p>}
                   </div>
                 </td>
               </tr>
@@ -264,18 +267,18 @@ export default function ApiKeyList({
                         {t('apiKeyList.view')}</button>
                       {apiKey.status === 'active' && (
                         <>
-                          <button
+                          {onRotate && <button
                             type="button"
-                            onClick={() => onRotate?.(apiKey)}
+                            onClick={() => onRotate(apiKey)}
                             className="rounded-md border px-3 py-1 text-xs font-medium hover:bg-muted"
                           >
-                            {t('apiKeyList.rotate')}</button>
-                          <button
+                            {t('apiKeyList.rotate')}</button>}
+                          {onRevoke && <button
                             type="button"
-                            onClick={() => onRevoke?.(apiKey)}
+                            onClick={() => onRevoke(apiKey)}
                             className="rounded-md border border-destructive/40 px-3 py-1 text-xs font-medium text-destructive hover:bg-destructive/10"
                           >
-                            {t('apiKeyList.revoke')}</button>
+                            {t('apiKeyList.revoke')}</button>}
                         </>
                       )}
                     </div>
