@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { ArrowRight, Pencil, Play, RefreshCw, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { usePermissions } from '@/lib/permissions';
 import HashLink from '../shared/HashLink';
 import { formatNumber } from '@/lib/i18n/format';
 import { formatDiscoveryHash } from './discoveryHash';
@@ -86,7 +87,11 @@ export default function NetworkBaselinesPanel({
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [canManage, setCanManage] = useState(true);
+  const { can } = usePermissions();
+  // Without the permission nothing is offered. Refused all the same: the controls stay, off, and the panel says why.
+  const mayManage = can('devices', 'write');
+  const [refused, setRefused] = useState(false);
+  const canManage = mayManage && !refused;
   const [editingId, setEditingId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<NetworkBaseline | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -212,7 +217,7 @@ export default function NetworkBaselinesPanel({
       handleActionError(err, fallback);
       if (err instanceof ActionError) {
         if (err.status === 401) return;
-        if (err.status === 403) setCanManage(false);
+        if (err.status === 403) setRefused(true);
       }
       setError(err instanceof Error ? err.message : fallback);
     };
@@ -286,7 +291,7 @@ export default function NetworkBaselinesPanel({
     } catch (runError) {
       handleActionError(runError, fallback);
       if (runError instanceof ActionError && runError.status === 401) return;
-      if (runError instanceof ActionError && runError.status === 403) setCanManage(false);
+      if (runError instanceof ActionError && runError.status === 403) setRefused(true);
       setError(runError instanceof Error ? runError.message : fallback);
     }
   };
@@ -324,7 +329,7 @@ export default function NetworkBaselinesPanel({
     } catch (deleteError) {
       handleActionError(deleteError, fallback);
       if (deleteError instanceof ActionError && deleteError.status === 401) return;
-      if (deleteError instanceof ActionError && deleteError.status === 403) setCanManage(false);
+      if (deleteError instanceof ActionError && deleteError.status === 403) setRefused(true);
       setError(deleteError instanceof Error ? deleteError.message : fallback);
     } finally {
       setDeleting(false);
@@ -392,7 +397,7 @@ export default function NetworkBaselinesPanel({
         {t('networkBaselinesPanel.actions.changes')}
         <ArrowRight className="h-3 w-3" />
       </HashLink>
-      <button
+      {mayManage && <><button
         type="button"
         onClick={() => handleRunNow(baseline)}
         disabled={!canManage}
@@ -418,7 +423,7 @@ export default function NetworkBaselinesPanel({
         title={t('common:actions.delete')}
       >
         <Trash2 className="h-4 w-4" />
-      </button>
+      </button></>}
     </div>
   );
 
@@ -432,7 +437,7 @@ export default function NetworkBaselinesPanel({
 
   return (
     <>
-    <div className="grid gap-6 xl:grid-cols-[2fr_1fr]">
+    <div className={mayManage ? 'grid gap-6 xl:grid-cols-[2fr_1fr]' : 'grid gap-6'}>
       <div className="rounded-lg border bg-card p-6 shadow-xs">
         <div className="flex items-center justify-between">
           <div>
@@ -451,7 +456,7 @@ export default function NetworkBaselinesPanel({
           </button>
         </div>
 
-        {!canManage && (
+        {refused && (
           <div className="mt-4 rounded-md border border-yellow-500/40 bg-yellow-500/10 px-3 py-2 text-sm text-yellow-800">
             {t('networkBaselinesPanel.permissionManage')}
           </div>
@@ -582,7 +587,7 @@ export default function NetworkBaselinesPanel({
         </StateRegion>
       </div>
 
-      <form onSubmit={handleSubmit} className="rounded-lg border bg-card p-6 shadow-xs">
+      {mayManage && <form onSubmit={handleSubmit} className="rounded-lg border bg-card p-6 shadow-xs">
         <div className="flex items-center justify-between">
           <div>
             <h2 className="text-lg font-semibold">{editingBaseline ? t('networkBaselinesPanel.form.editTitle') : t('networkBaselinesPanel.form.createTitle')}</h2>
@@ -711,7 +716,7 @@ export default function NetworkBaselinesPanel({
             ? (editingBaseline ? t('common:states.saving') : t('networkBaselinesPanel.actions.creating'))
             : (editingBaseline ? t('networkBaselinesPanel.actions.saveSettings') : t('networkBaselinesPanel.actions.create'))}
         </button>
-      </form>
+      </form>}
     </div>
     <ConfirmDialog
       open={deleteTarget !== null}
