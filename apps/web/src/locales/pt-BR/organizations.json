@@ -20,7 +20,7 @@
       "workingHere": "Trabalhando aqui",
       "workingHereLabel": "Trabalhando em {{orgName}}",
       "scopeLine": "Trabalhando em {{currentOrg}} · este registro é {{orgName}}",
-      "created": "Cliente desde {{date}}"
+      "created": "Adicionada em {{date}}"
     },
     "actions": {
       "workHere": "Trabalhar nesta organização",
@@ -138,7 +138,8 @@
       },
       "account": {
         "title": "Conta",
-        "invoices": "Faturas em aberto"
+        "invoices": "Faturas em aberto",
+        "invoicesFailed": "Não foi possível carregar o valor"
       }
     },
     "archived": {
@@ -898,6 +899,8 @@
       "running": "{{loser}} ainda está sendo mesclada com {{survivor}}.",
       "done": "{{loser}} foi mesclada com {{survivor}}.",
       "failed": "{{loser}} não foi mesclada com {{survivor}}.",
+      "back": "{{loser}} está novamente na lista de organizações.",
+      "selectionMoved": "Sua seleção mudou para {{name}} durante a mesclagem.",
       "check": "Verificar novamente",
       "notFound": "O resultado da mesclagem de {{loser}} com {{survivor}} não é conhecido: o servidor não tem mais registro dela. Verifique a lista de organizações abaixo."
     }

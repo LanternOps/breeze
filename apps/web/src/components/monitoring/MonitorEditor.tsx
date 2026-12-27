@@ -380,6 +380,16 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
     formState: { errors, isSubmitting, isDirty },
   } = methods;
 
+  // What a new monitor opens with. Values filled in from the address or the asset join it,
+  // so only what the person changes counts as unsaved; what was changed already stays changed.
+  const startValues = useRef<MonitorFormValues>({ ...DEFAULT_VALUES, ownerScope: defaultOwnerScope });
+  const startWith = useCallback((prefill: Partial<MonitorFormValues>, shown = prefill) => {
+    const current = getValues();
+    startValues.current = { ...startValues.current, ...prefill };
+    reset(startValues.current);
+    reset({ ...current, ...shown }, { keepDefaultValues: true });
+  }, [getValues, reset]);
+
   // A finished save or delete leaves the page: through an effect, so the guard has let go first.
   const [leaveTo, setLeaveTo] = useState<string | null>(null);
   useUnsavedGuard(isDirty && leaveTo === null, t('scripts:scriptForm.unsavedConfirm'));
@@ -604,9 +614,9 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
     const params = editorHashParams(window.location.hash);
     const kind = params.get('kind');
     if (!kind || !(MONITOR_KINDS as readonly string[]).includes(kind)) return;
-    setValue('kind', kind as MonitorKind);
+    const prefill: Partial<MonitorFormValues> = { kind: kind as MonitorKind };
     if (NEW_MONITOR_AUTO_RESOLVE[kind as MonitorKind] && getValues('autoResolve') === null) {
-      setValue('autoResolve', true);
+      prefill.autoResolve = true;
       autoResolveFromKindDefault.current = true;
     }
     const condition = defaultConditionFor(kind as MonitorKind);
@@ -621,11 +631,11 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
     if (watchedName) {
       condition[kind === 'service' ? 'serviceName' : 'processName'] = watchedName;
       if (!getValues('name')) {
-        setValue('name', `${kind === 'service' ? stableT('monitoring:kinds.service') : stableT('monitoring:kinds.process')} ${watchedName}`, { shouldDirty: true });
+        prefill.name = `${kind === 'service' ? stableT('monitoring:kinds.service') : stableT('monitoring:kinds.process')} ${watchedName}`;
       }
     }
-    setValue('condition', condition);
-  }, [isNew, setValue, getValues, stableT]);
+    startWith({ ...prefill, condition });
+  }, [isNew, startWith, getValues, stableT]);
 
   useEffect(() => {
     if (!isNew) return;
@@ -635,7 +645,7 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
       || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(assetId)) return;
     let cancelled = false;
     setAssetPrefillError(false);
-    setValue('ownerScope', 'organization');
+    startWith({ ownerScope: 'organization' });
     const initialCondition = getValues('condition');
     const initialBinding = [initialCondition.checkType, initialCondition.target, initialCondition.assetId];
     void (async () => {
@@ -650,20 +660,24 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
         setPrefillOrgId(asset.orgId);
         // A new asset handoff without a target should use the asset, not the
         // condition's sample target. The guard above preserves any user edits.
-        const bound = bindNetworkAsset({ ...getValues('condition'), target: params.get('target') ?? '' }, asset);
-        setValue('condition', bound, { shouldDirty: true });
+        const bind = (condition: Record<string, unknown>) =>
+          bindNetworkAsset({ ...condition, target: params.get('target') ?? '' }, asset);
+        const bound = bind(getValues('condition'));
+        const prefill: Partial<MonitorFormValues> = { condition: bind(startValues.current.condition) };
         if (!getValues('name')) {
           const label = asset.label ?? asset.hostname ?? asset.ipAddress ?? asset.id;
-          setValue('name', bound.checkType === 'icmp_ping'
+          prefill.name = bound.checkType === 'icmp_ping'
             ? stableT('monitoring:editor.networkCheckAsset.pingName', { label })
-            : `${stableT('monitoring:kinds.network_check')} ${label}`, { shouldDirty: true });
+            : `${stableT('monitoring:kinds.network_check')} ${label}`;
         }
+        // Another part of the condition may have been changed while the asset was read.
+        startWith(prefill, { ...prefill, condition: bound });
       } catch {
         if (!cancelled) setAssetPrefillError(true);
       }
     })();
     return () => { cancelled = true; };
-  }, [isNew, assetPrefillAttempt, getValues, setValue, stableT]);
+  }, [isNew, assetPrefillAttempt, getValues, startWith, stableT]);
 
   useEffect(() => {
     if (!isPartnerOwned || watchKind !== 'network_check') return;

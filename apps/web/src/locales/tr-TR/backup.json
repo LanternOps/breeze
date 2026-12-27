@@ -129,10 +129,6 @@
     "tryAgain": "Tekrar deneyin",
     "backupJobs": "Yedekleme İşleri",
     "trackJobExecutionStatusAndTroubleshootErrors": "İşin yürütme durumunu izleyin ve hataları giderin.",
-    "searchDevice": "Arama cihazı",
-    "searchDevice2": "Cihazı arayın...",
-    "filterByStatus": "Duruma göre filtrele",
-    "allStatus": "Tüm durumlar",
     "running": "Çalışıyor",
     "failed": "Başarısız",
     "completed": "Tamamlandı",
@@ -140,8 +136,6 @@
     "partial": "Kısmi",
     "queued": "Sıraya alındı",
     "cancelled": "İptal edildi",
-    "filterByConfig": "Yapılandırmaya göre filtrele",
-    "allConfigs": "Tüm yapılandırmalar",
     "device": "Cihaz",
     "config": "Yapılandırma",
     "type": "Tür",
@@ -151,7 +145,6 @@
     "size": "Boyut",
     "errors": "Hatalar",
     "actions": "Eylemler",
-    "noBackupJobsMatchYourFilters": "Filtrelerinizle eşleşen yedekleme işi yok.",
     "cancel": "İptal",
     "stop": "Durdur",
     "failedToCancelJob": "İş iptal edilemedi",
@@ -209,6 +202,11 @@
     "stoppedOf": "{{total}} işten {{stopped}} tanesi durduruldu",
     "alreadyStopped": "Zaten durdurulmuş",
     "linkedJobNotFound": "Bu bağlantıdaki yedekleme işi bulunamadı. Silinmiş veya başka bir kuruluşa ait olabilir."
+  },
+  "backupJobFilters": {
+    "category": "Yedekleme işi",
+    "search": "Cihaza veya yapılandırmaya göre ara",
+    "notHere": "Yedekleme işleri listesi buna göre filtrelenemez"
   },
   "backupOverviewContent": {
     "noProviderTimelineAvailableYet": "Henüz sağlayıcı zaman çizelgesi mevcut değil.",

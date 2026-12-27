@@ -540,8 +540,9 @@ describe('OrganizationRecordPage — merge and restore', () => {
     expect(useOrgStore.getState().currentOrgId).toBe(OTHER_ORG);
   });
 
-  it('goes to all organizations, not to another customer, when the header showed the one that is gone', async () => {
-    seedStore([{ id: RECORD_ORG, name: 'Acme Dental' }, { id: OTHER_ORG, name: 'Beta Legal' }], RECORD_ORG);
+  it('selects the organization it was merged into when the header showed the one that is gone', async () => {
+    // Without that, the store takes the first organization of its new list: another customer.
+    seedStore([{ id: 'c0000000-0000-4000-8000-000000000000', name: 'Aardvark' }, { id: RECORD_ORG, name: 'Acme Dental' }, { id: OTHER_ORG, name: 'Beta Legal' }], RECORD_ORG);
     let atRefresh: unknown;
     useOrgStore.setState({
       fetchOrganizations: async () => { atRefresh = { ...useOrgStore.getState() }; },
@@ -561,7 +562,7 @@ describe('OrganizationRecordPage — merge and restore', () => {
     atRefresh = undefined;
     await userEvent.click(screen.getByTestId('org-merge-submit'));
     await screen.findByTestId('org-merge-done');
-    await waitFor(() => expect(atRefresh).toMatchObject({ currentOrgId: null, allOrgs: true }));
+    await waitFor(() => expect(atRefresh).toMatchObject({ currentOrgId: OTHER_ORG, allOrgs: false }));
   });
 
   const archivedWith = (restore: () => Response) =>

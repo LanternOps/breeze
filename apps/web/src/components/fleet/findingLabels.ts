@@ -24,6 +24,8 @@ export const FINDING_SEVERITIES: readonly FleetFindingSeverity[] = [
   'info',
 ];
 
+export const FINDING_STATUSES: readonly FleetFindingStatus[] = ['open', 'acknowledged', 'dismissed', 'resolved'];
+
 export const KIND_LABEL_KEYS: Record<FleetFindingKind, string> = {
   metric_anomaly_pattern: 'longTail.fleet.FindingsFeed.kinds.metricAnomalyPattern',
   log_correlation: 'longTail.fleet.FindingsFeed.kinds.logCorrelation',

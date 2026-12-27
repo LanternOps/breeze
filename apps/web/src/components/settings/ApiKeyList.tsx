@@ -22,6 +22,8 @@ export type ApiKey = {
   keyPrefix: string;
   scopes: string[];
   createdAt: string;
+  /** The id of the user who created the key; the API sends no name. */
+  createdBy?: string;
   lastUsedAt: string | null;
   status: ApiKeyStatus;
   expiresAt: string | null;

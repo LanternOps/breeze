@@ -6,7 +6,7 @@ import '@/lib/i18n';
 import type { Organization } from '@/components/settings/organizationTypes';
 import OrganizationForm from '@/components/settings/OrganizationForm';
 import MergeOrgModal, { type UnknownMerge } from '@/components/settings/MergeOrgModal';
-import { MergeNotice } from './MergeNotice';
+import { MergeNotice, type NoticedMerge } from './MergeNotice';
 import ArchiveOrgModal from '@/components/settings/ArchiveOrgModal';
 import BulkOrgImport from '@/components/organizations/BulkOrgImport';
 import { Dialog } from '@/components/shared/Dialog';
@@ -147,7 +147,7 @@ export default function OrganizationsBoardPage() {
   const [targetOrg, setTargetOrg] = useState<Organization | null>(null);
   const [submitting, setSubmitting] = useState(false);
   /** A merge that goes on after its dialog closed without knowing the result. */
-  const [mergeNotice, setMergeNotice] = useState<UnknownMerge | null>(null);
+  const [mergeNotice, setMergeNotice] = useState<NoticedMerge | null>(null);
   const [showBulkImport, setShowBulkImport] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [sort, setSort] = useState<BoardSort>('manual');
@@ -183,9 +183,12 @@ export default function OrganizationsBoardPage() {
   const mode = readiness.mode ?? storeMode;
   const archived = useArchivedOrganizations({ enabled: filter === 'archived', search: searchQuery });
 
-  /** `silent` keeps the rows on screen: a reorder reconciliation must not blank the list under its own error toast. */
+  /**
+   * `silent` keeps the rows on screen: a reorder reconciliation must not blank the list under its own error toast.
+   * Resolves to the list, or to null when it could not be read.
+   */
   const fetchOrganizations = useCallback(
-    async (options?: { silent?: boolean }) => {
+    async (options?: { silent?: boolean }): Promise<BoardOrganization[] | null> => {
       const silent = options?.silent === true;
       try {
         if (!silent) setLoading(true);
@@ -205,17 +208,18 @@ export default function OrganizationsBoardPage() {
           }
           return response.json();
         }, { order: 'server' });
-        if (list === null) return;
-        setOrganizations(list);
+        if (list !== null) setOrganizations(list);
+        return list;
       } catch (err) {
         setError(err instanceof Error ? err.message : stableT('orgBoard.errors.generic'));
+        return null;
       } finally {
         if (!silent) setLoading(false);
       }
     },
     [stableT],
   );
-  const refetchSilently = useCallback(() => fetchOrganizations({ silent: true }), [fetchOrganizations]);
+  const refetchSilently = useCallback(async () => { await fetchOrganizations({ silent: true }); }, [fetchOrganizations]);
   const manualOrder = useManualOrder({ organizations, setOrganizations, refetch: refetchSilently });
 
   // Refresh both this list and the global org store (side nav / switcher).
@@ -444,15 +448,45 @@ export default function OrganizationsBoardPage() {
   };
   /** The job id is the same for every merge of one organization, so the notice of an earlier one must not outlive a new start. */
   const clearMergeNotice = (loserId: string) => setMergeNotice((prev) => (prev?.loser.id === loserId ? null : prev));
-  const refetchAfterMergeCheck = () => void Promise.allSettled([refetchSilently(), useOrgStore.getState().fetchOrganizations()]);
+  /**
+   * The switcher reads its list again after a merge. The selection moves BEFORE
+   * that: the store selects the first organization of its list when the one it
+   * had selected is gone, and that is another customer.
+   */
+  const refreshSwitcherAfterMerge = (loserId: string, survivor: { id: string; name: string } | undefined) => {
+    const store = useOrgStore.getState();
+    if (store.currentOrgId === loserId) {
+      if (survivor) {
+        store.selectOrganization(survivor.id);
+        showToast({ type: 'success', message: t('common:layout.org.toast.switched', { name: survivor.name }) });
+      } else store.selectAllOrgs();
+    }
+    return store.fetchOrganizations().catch((err: unknown) => console.warn('[OrganizationsBoardPage] org store refresh failed after merge', err));
+  };
+  /** Whether the merged organization is gone is not known here: the list says it. One whose merge failed comes back. */
+  const refetchAfterMergeCheck = async (merge: UnknownMerge) => {
+    const list = await fetchOrganizations({ silent: true });
+    if (!list) return;
+    const note = (next: (prev: NoticedMerge) => NoticedMerge) => setMergeNotice((prev) => (prev?.jobId === merge.jobId ? next(prev) : prev));
+    if (list.some((org) => org.id === merge.loser.id && org.status !== 'merging')) {
+      note((prev) => (prev.inList === 'left' ? { ...prev, inList: 'back' } : prev));
+      await useOrgStore.getState().fetchOrganizations();
+      return;
+    }
+    const wasSelected = useOrgStore.getState().currentOrgId === merge.loser.id;
+    const movedTo = wasSelected ? merge.survivor?.name ?? t('common:layout.org.allOrganizations') : undefined;
+    note((prev) => ({ ...prev, inList: 'left', selectionMovedTo: movedTo ?? prev.selectionMovedTo }));
+    await refreshSwitcherAfterMerge(merge.loser.id, merge.survivor);
+  };
   const handleMergeUnknown = (merge: UnknownMerge) => {
     setMergeNotice(merge);
     // The notice points to the list, so the list has to be the present one.
-    if (merge.runNotFound) refetchAfterMergeCheck();
+    if (merge.runNotFound) void refetchAfterMergeCheck(merge);
   };
-  /** NOT a refetch: the loser ends up a terminal `status='merging'` shell that a refetch would still return. */
-  const handleMergeComplete = (loserId: string) => {
+  /** The rows are not read again: only the merged organization leaves them. */
+  const handleMergeComplete = (loserId: string, survivorId: string) => {
     clearMergeNotice(loserId);
+    void refreshSwitcherAfterMerge(loserId, organizations.find((o) => o.id === survivorId));
     setOrganizations((prev) => prev.filter((o) => o.id !== loserId));
   };
   const handleMergeDoneClose = () => {
@@ -740,7 +774,7 @@ export default function OrganizationsBoardPage() {
       </div>
 
       {showBulkImport && (
-        <BulkOrgImport onImported={() => void fetchOrganizations()} onClose={() => setShowBulkImport(false)} onUnauthorized={handleSessionExpired} />
+        <BulkOrgImport onImported={() => void refreshOrgs()} onClose={() => setShowBulkImport(false)} onUnauthorized={handleSessionExpired} />
       )}
 
       {error && <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</div>}
@@ -749,7 +783,7 @@ export default function OrganizationsBoardPage() {
         <MergeNotice
           key={mergeNotice.jobId}
           merge={mergeNotice}
-          onChecked={refetchAfterMergeCheck}
+          onChecked={() => void refetchAfterMergeCheck(mergeNotice)}
           onDismiss={() => setMergeNotice(null)}
         />
       )}

@@ -318,11 +318,11 @@ describe('TicketWorkbench focus layout — below 1024px', () => {
     }
   });
 
-  it('phone width: the header is compact (smaller subject, tighter padding) (#14081)', async () => {
+  it('phone width: the header is compact (at most two lines of subject, tighter padding) (#14081)', async () => {
     mockApi(makeTicket());
     render(<TicketWorkbench ticketId="tk-1" />);
-    expect((await screen.findByTestId('ticket-focus-header')).className).toContain('max-sm:py-2');
-    expect(screen.getByTestId('ticket-workbench-subject').className).toContain('max-sm:text-base');
+    expect((await screen.findByTestId('ticket-focus-header')).closest('.border-b')!.className).toContain('max-sm:py-2');
+    expect(screen.getByTestId('ticket-workbench-subject').className).toContain('line-clamp-2');
   });
 
   it('reveals the conversation from Details only for a matching message anchor', async () => {
@@ -460,8 +460,8 @@ describe('TicketWorkbench focus layout — 1024px and up', () => {
     expect(within(header).queryByTestId('ticket-workbench-type')).toBeNull();
     expect(within(header).queryByTestId('ticket-workbench-category')).toBeNull();
     expect(within(header).queryByTestId('ticket-workbench-create-invoice')).toBeNull();
-    expect(within(header).getByTestId('ticket-workbench-meta')).toHaveTextContent('Acme Corp');
-    expect(within(header).getByTestId('ticket-workbench-meta')).toHaveTextContent('Pat Smith');
+    expect(within(header).getByTestId('ticket-workbench-scope')).toHaveTextContent('Acme Corp');
+    expect(within(header).getByTestId('ticket-workbench-identity')).toHaveTextContent('Requester: Pat Smith');
 
     const props = screen.getByTestId('ticket-details-properties');
     expect(within(props).getByTestId('ticket-workbench-type')).toBeInTheDocument();

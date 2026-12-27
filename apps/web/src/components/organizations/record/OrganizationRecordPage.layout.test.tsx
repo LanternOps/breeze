@@ -254,7 +254,7 @@ describe('what the record read answered', () => {
     arrive(`/organizations/${ORG}`);
     const card = await screen.findByTestId('org-record-lifecycle');
     expect(within(card).getByRole('heading', { name: 'Acme Dental' })).toBeInTheDocument();
-    expect(card).toHaveTextContent('Customer since');
+    expect(card).toHaveTextContent('Added on');
     expect(within(card).getByRole('link', { name: 'Back to organizations' })).toHaveAttribute('href', '/organizations');
     expect(screen.queryByTestId('org-record-not-found')).toBeNull();
     // The cached row is enough: the history is not asked first whether it can be read.
