@@ -64,6 +64,21 @@
     "readOnly": "Non hai l’autorizzazione per modificare i monitor.",
     "attachedOne": "È associato a {{formatted}} criteri: i suoi avvisi si interrompono sui dispositivi di quei criteri."
   },
+  "monitorFilters": {
+    "searchScope": "Cerca monitor per nome, tipo, gravità, distribuzione o responsabile",
+    "disabled": "Disabilitato",
+    "notHere": "L’elenco dei monitor non può essere filtrato in base a questo",
+    "ownerNotKnown": "Organizzazione sconosciuta",
+    "leftEnabled": "{{name}} ora è abilitato e non corrisponde più al filtro",
+    "leftDisabled": "{{name}} ora è disabilitato e non corrisponde più al filtro",
+    "noOrgNames": "I nomi delle organizzazioni non sono disponibili, quindi la ricerca non trova un monitor in base alla sua organizzazione.",
+    "attachesHidden_one": "Collega {{formatted}} monitor, nascosto dal filtro.",
+    "attachesHidden_other": "Collega {{formatted}} monitor, tutti nascosti dal filtro.",
+    "attachesHidden": "Collega {{formatted}} monitor, tutti nascosti dal filtro.",
+    "attachesSomeHidden_one": "Collega {{total}} monitor, di cui {{formatted}} nascosto dal filtro.",
+    "attachesSomeHidden_other": "Collega {{total}} monitor, di cui {{formatted}} nascosti dal filtro.",
+    "attachesSomeHidden": "Collega {{total}} monitor, di cui {{formatted}} nascosti dal filtro."
+  },
   "lifecycle": {
     "autoResolveOn": "Attivo",
     "autoResolveOff": "Disattivo",

@@ -75,7 +75,7 @@ Described in the [area page](README.md#shared-faults).
 - Evidence: `components/fleet/FindingsFeed.tsx:104-107`, `components/fleet/FindingsFeed.tsx:276-318`. Verified in code.
 - Cost: B. Size: S.
 - Belongs to: F4h.
-- Fix: the organization field of the filter bar. Filed: . Fixed: .
+- Fix: the organization field of the filter bar. Filed: . Fixed: #15323.
 
 ### F7. The evidence of a finding is raw program text, cut at 4,000 characters.
 - Rule: 4. Mark: Partial.
@@ -89,7 +89,7 @@ Described in the [area page](README.md#shared-faults).
 - Evidence: a search for `select` in `components/fleet/FindingsFeed.tsx` finds only the filters and the open finding. Verified in code.
 - Cost: B. Size: M.
 - Belongs to: F4h.
-- Fix: selection and a bulk bar with the filter bar. Filed: . Fixed: .
+- Fix: selection and a bulk bar with the filter bar. Filed: . Fixed: #15323.
 
 ### F9. The progress of a fix is lost on reload.
 - Rule: 12. Mark: Partial.

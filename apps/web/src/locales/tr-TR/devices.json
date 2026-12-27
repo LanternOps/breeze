@@ -433,6 +433,21 @@
         "message": "{{hostname}}'yi yeniden başlatmak istediğinizden emin misiniz? Bu, cihazın ve tüm etkin oturumların bağlantısını geçici olarak kesecektir.",
         "confirm": "Yeniden Başlat"
       },
+      "rebootQueued": {
+        "title": "Çevrimiçi olunca yeniden başlat",
+        "message": "{{hostname}} çevrimiçi değil. Yeniden başlatma kuyruğa alınır ve cihaz yeniden bağlandığında çalışır. O zamana kadar cihazın Genel Bakış sekmesindeki Sıradaki eylemler bölümünden iptal edebilirsiniz. Cihaz çok uzun süre bağlanmazsa yeniden başlatma çalışmaz.",
+        "confirm": "Çevrimiçi olunca yeniden başlat"
+      },
+      "rebootNextCheckIn": {
+        "title": "Cihazı Yeniden Başlat",
+        "message": "{{hostname}}'yi yeniden başlatmak istediğinizden emin misiniz? Bu, cihazın ve tüm etkin oturumların bağlantısını geçici olarak kesecektir. Cihaz bakımda: yeniden başlatma kuyruğa alınır ve cihazın bir sonraki bağlantısında çalışır.",
+        "confirm": "Yeniden Başlat"
+      },
+      "rebootQuarantined": {
+        "title": "Çevrimiçi olunca yeniden başlat",
+        "message": "{{hostname}} karantinada. Yeniden başlatma kuyruğa alınır ve ancak biri cihazı onayladıktan ve cihaz yeniden bağlandıktan sonra çalışır. O zamana kadar cihazın Genel Bakış sekmesindeki Sıradaki eylemler bölümünden iptal edebilirsiniz. Bu çok uzun sürerse yeniden başlatma çalışmaz.",
+        "confirm": "Çevrimiçi olunca yeniden başlat"
+      },
       "rebootSafeMode": {
         "title": "Güvenli Modda Yeniden Başlat",
         "message": "{{hostname}} cihazını Ağ İletişimi ile Güvenli Modda yeniden başlatmak istediğinizden emin misiniz? Cihaz, ağ erişimi olan minimum Windows ortamında önyükleme yapacak. Aracı, bir sonraki yeniden başlatmanın normal moda dönmesi için güvenli mod bayrağını otomatik olarak temizleyecektir.",
@@ -522,6 +537,9 @@
     },
     "runScriptQueuedLabel": "Çevrimiçi olunca komut dosyasını çalıştır",
     "runScriptQueuedHint": "{{reason}}. Komut dosyası kuyruğa alınır ve cihaz bir sonraki bağlantısında çalışır.",
+    "rebootQueuedLabel": "Çevrimiçi olunca yeniden başlat",
+    "rebootQueuedHint": "{{reason}}. Yeniden başlatma kuyruğa alınır ve cihaz bir sonraki bağlantısında çalışır.",
+    "rebootQuarantinedHint": "{{reason}}. Yeniden başlatma kuyruğa alınır ve ancak biri cihazı onayladıktan ve cihaz yeniden bağlandıktan sonra çalışır.",
     "remoteTools": "Uzaktan Araçlar",
     "reRunAgentInventoryCollectorsSo": "Envanteri şimdi topla",
     "refresh": "Yenile",
@@ -3009,6 +3027,9 @@
       "agentOnlyAction": "Bu eylem yalnızca aracı cihazlar için geçerlidir. Ağ cihazlarının aracısı yoktur ve atlanmıştır.",
       "agentOnlyActionManual": "Bu eylem yalnızca aracı cihazlar için geçerlidir. Manuel varlıkların aracısı yoktur.",
       "alreadyPendingTail": ", {{count}} zaten beklemede",
+      "rebootAlreadyWaiting": "{{hostname}} için zaten bekleyen bir yeniden başlatma var. Cihazın Genel Bakış sekmesindeki Sıradaki eylemler bölümünden iptal edebilirsiniz.",
+      "rebootAlreadyWaitingFor_one": "{{count}} cihaz için zaten bekleyen bir yeniden başlatma var; cihazın Genel Bakış sekmesindeki Sıradaki eylemler bölümünden iptal edebilirsiniz.",
+      "rebootAlreadyWaitingFor_other": "{{count}} cihaz için zaten bekleyen bir yeniden başlatma var; her birini ilgili cihazın Genel Bakış sekmesindeki Sıradaki eylemler bölümünden iptal edebilirsiniz.",
       "lockSkipped": "Kilitle, seçili cihazlardan {{count}} tanesini atlıyor: {{reasons}}.",
       "lockNoneSupported": "Kilitle, seçili cihazların hiçbirinde çalıştırılamaz: {{reasons}}.",
       "lockReasonMacos": "macOS’ta desteklenmiyor ({{count}})",
@@ -3058,8 +3079,6 @@
       "unknownBulkAction": "Bilinmeyen toplu eylem: {{action}}",
       "wakeSentWatching": "Wake-on-LAN, {{relay}} üzerinden {{hostname}} cihazına gönderildi ({{broadcast}}). Çevrimiçi olması bekleniyor…",
       "wakeTimeout": "{{hostname}} 4 dakika içinde çevrimiçi olmadı. Ethernet + BIOS WoL ayarını kontrol edin.",
-      "queuedOfflineTail": ", {{count}} çevrimdışı cihaz için sıraya alındı",
-      "lockQueuedOfflineTail": ", {{count}} çevrimdışı cihaz için en fazla {{minutes}} dakika bekliyor, sonra süresi doluyor",
       "runsWhenOnline": "Cihaz çevrimiçi olduğunda çalışır — son geçerlilik: {{date}}",
       "runsWhenOnlineNoExpiry": "Cihaz çevrimiçi olduğunda çalışır",
       "deleteManualFailed": "{{hostname}} silinemedi.",
@@ -3073,10 +3092,18 @@
       "bulkManualDeleteSomeFailed": "{{succeeded}} silindi; {{failed}} başarısız oldu: {{devices}}.",
       "bulkAllDecommissioned_one": "Seçilen tüm {{count}} cihaz zaten çıkarılmış.",
       "bulkAllDecommissioned_other": "Seçilen tüm {{count}} cihaz zaten çıkarılmış.",
-      "bulkCommandPartialFailed_one": "{{action}}, {{count}} cihaza gönderildi{{queuedTail}}{{skippedTail}}; {{failed}} başarısız oldu: {{failureSummary}}",
-      "bulkCommandPartialFailed_other": "{{action}}, {{count}} cihaza gönderildi{{queuedTail}}{{skippedTail}}; {{failed}} başarısız oldu: {{failureSummary}}",
-      "bulkCommandSent_one": "{{action}}, {{count}} cihaza gönderildi{{queuedTail}}{{skippedTail}}",
-      "bulkCommandSent_other": "{{action}}, {{count}} cihaza gönderildi{{queuedTail}}{{skippedTail}}",
+      "bulkCommandPartialFailed_one": "{{action}}, {{count}} cihaza gönderildi{{skippedTail}}; {{failed}} başarısız oldu: {{failureSummary}}",
+      "bulkCommandPartialFailed_other": "{{action}}, {{count}} cihaza gönderildi{{skippedTail}}; {{failed}} başarısız oldu: {{failureSummary}}",
+      "bulkCommandSent_one": "{{action}}, {{count}} cihaza gönderildi{{skippedTail}}",
+      "bulkCommandSent_other": "{{action}}, {{count}} cihaza gönderildi{{skippedTail}}",
+      "bulkCommandQueued_one": "{{action}}, {{count}} cihaz için kuyruğa alındı{{skippedTail}}. Cihaz bağlandığında çalışır.",
+      "bulkCommandQueued_other": "{{action}}, {{count}} cihaz için kuyruğa alındı{{skippedTail}}. Her birinde, o cihaz bağlandığında çalışır.",
+      "bulkCommandNeedsApproval_one": "{{action}}, karantinadaki {{count}} cihaz için kuyruğa alındı{{skippedTail}}. Ancak biri cihazı onayladıktan sonra çalışır.",
+      "bulkCommandNeedsApproval_other": "{{action}}, karantinadaki {{count}} cihaz için kuyruğa alındı{{skippedTail}}. Her birinde, ancak biri o cihazı onayladıktan sonra çalışır.",
+      "bulkLockQueued_one": "{{action}}, {{count}} cihaz için kuyruğa alındı{{skippedTail}}. Cihaz {{minutes}} dakika içinde bağlanmazsa süresi dolar.",
+      "bulkLockQueued_other": "{{action}}, {{count}} cihaz için kuyruğa alındı{{skippedTail}}. {{minutes}} dakika içinde bağlanmayan her cihaz için süresi dolar.",
+      "bulkCommandFailed_one": "{{count}} başarısız oldu: {{failureSummary}}",
+      "bulkCommandFailed_other": "{{count}} başarısız oldu: {{failureSummary}}",
       "bulkDecommissionAllFailed_one": "Tüm {{count}} cihaz çıkarılamadı: {{devices}}",
       "bulkDecommissionAllFailed_other": "Tüm {{count}} cihaz çıkarılamadı: {{devices}}",
       "bulkDecommissionFailed_one": "{{count}} cihaz çıkarıldı; {{failed}} başarısız: {{devices}}",
@@ -3147,6 +3174,12 @@
       "message_other": "{{action}} komutu {{count}} cihaza {{scope}} gönderilecek.",
       "messageSplit_one": "{{action}} komutu {{count}} cihaza {{scope}} gönderilecek: {{online}} şu an çevrimiçi · {{queued}} sonraki check-in için sırada.",
       "messageSplit_other": "{{action}} komutu {{count}} cihaza {{scope}} gönderilecek: {{online}} şu an çevrimiçi · {{queued}} sonraki check-in için sırada.",
+      "rebootQueued_one": "{{count}} cihaz çevrimiçi değil. Yeniden başlatması kuyruğa alınır ve cihaz yeniden bağlandığında çalışır. O zamana kadar cihazın Genel Bakış sekmesindeki Sıradaki eylemler bölümünden iptal edebilirsiniz. Bir cihaz çok uzun süre bağlanmazsa yeniden başlatması çalışmaz.",
+      "rebootQueued_other": "{{count}} cihaz çevrimiçi değil. Her birinin yeniden başlatması kuyruğa alınır ve o cihaz yeniden bağlandığında çalışır. O zamana kadar cihazın Genel Bakış sekmesindeki Sıradaki eylemler bölümünden iptal edebilirsiniz. Bir cihaz çok uzun süre bağlanmazsa yeniden başlatması çalışmaz.",
+      "rebootQuarantined_one": "{{count}} cihaz karantinada: yeniden başlatması ancak biri cihazı onayladıktan sonra çalışır.",
+      "rebootQuarantined_other": "{{count}} cihaz karantinada: her birinin yeniden başlatması ancak biri cihazı onayladıktan sonra çalışır.",
+      "rebootNextCheckIn_one": "{{count}} cihaz bakımda ve yeniden başlatmayı bir sonraki bağlantısında alır.",
+      "rebootNextCheckIn_other": "{{count}} cihaz bakımda ve yeniden başlatmayı bir sonraki bağlantılarında alır.",
       "messageSplitLock_one": "{{action}} komutu {{count}} cihaza {{scope}} gönderilecek: {{online}} şu an çevrimiçi · {{queued}} çevrimdışı. Çevrimdışı bir cihaz yalnızca {{minutes}} dakika içinde yeniden bağlanırsa kilitlenir; sonrasında kilit komutunun süresi dolar ve hiç çalışmaz.",
       "messageSplitLock_other": "{{action}} komutu {{count}} cihaza {{scope}} gönderilecek: {{online}} şu an çevrimiçi · {{queued}} çevrimdışı. Çevrimdışı bir cihaz yalnızca {{minutes}} dakika içinde yeniden bağlanırsa kilitlenir; sonrasında kilit komutunun süresi dolar ve hiç çalışmaz."
     },
@@ -3544,6 +3577,7 @@
       "lowestSupply": "En düşük sarf malzemesi seviyesi",
       "portsUp": "Etkin bağlantı noktaları",
       "portsUpValue": "{{total}} bağlantı noktasından {{up}} etkin",
+      "noReadingTime": "Bu okumanın zamanı bilinmiyor",
       "reachability": "Erişilebilirlik",
       "lastPoll": "Son sorgulama"
     },
@@ -3841,6 +3875,9 @@
       "noTemplate": "SNMP açık, ancak bir şablon atanmamış; bu nedenle hiçbir şey sorgulanmıyor.",
       "pickTemplate": "Şablon seç",
       "viewAllOids": "{{count}} OID’nin tümünü görüntüle",
+      "moreValues": "+{{count}} değer daha",
+      "moreValues_one": "+{{count}} değer daha",
+      "moreValues_other": "+{{count}} değer daha",
       "loadFailed": "İzleme verileri yüklenemedi"
     },
     "printer": {
@@ -5844,6 +5881,7 @@
       "title": "{{action}}: eşleşen tüm cihazlar",
       "included": "Dahil: {{formatted}}",
       "lockOfflineExpiry": "Çevrimdışı bir cihaz yalnızca {{minutes}} dakika içinde yeniden bağlanırsa kilitlenir; sonrasında kilit komutunun süresi dolar ve hiç çalışmaz.",
+      "rebootOffline": "Bir cihaz çevrimiçi değilse yeniden başlatması kuyruğa alınır ve cihaz yeniden bağlandığında çalışır. O zamana kadar cihazın Genel Bakış sekmesindeki Sıradaki eylemler bölümünden iptal edebilirsiniz. Bir cihaz çok uzun süre bağlanmazsa yeniden başlatması çalışmaz. Karantinadaki bir cihazda ancak biri cihazı onayladıktan sonra çalışır.",
       "skippedHeading": "Atlanan:",
       "skipped": {
         "excluded": "İşareti kaldırılan: {{formatted}}",

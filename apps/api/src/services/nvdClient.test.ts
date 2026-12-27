@@ -208,6 +208,103 @@ describe('parseNvd', () => {
   });
 });
 
+describe('platform conditions (#15185)', () => {
+  const CHROME = 'cpe:2.3:a:google:chrome:*:*:*:*:*:*:*:*';
+  const app = (criteria = CHROME, versionEndExcluding = '148.0.7778.168') => ({
+    operator: 'OR',
+    negate: false,
+    cpeMatch: [{ vulnerable: true, criteria, versionEndExcluding }],
+  });
+  const on = (...products: string[]) => ({
+    operator: 'OR',
+    negate: false,
+    cpeMatch: products.map((p) => ({ vulnerable: false, criteria: `cpe:2.3:${p}:-:*:*:*:*:*:*:*` })),
+  });
+  const and = (...nodes: unknown[]) => ({ operator: 'AND', nodes });
+  const matchesOf = (...configurations: unknown[]) =>
+    parseNvd({ vulnerabilities: [{ cve: { id: 'CVE-2026-8566', metrics: {}, configurations } }] })
+      .records[0]!.cpeMatches;
+  const platformsOf = (...configurations: unknown[]) => matchesOf(...configurations).map((m) => m.platforms);
+
+  it.each([
+    ['Android', ['o:google:android'], []],
+    ['iOS and iPadOS', ['o:apple:iphone_os', 'o:apple:ipados'], []],
+    ['Windows', ['o:microsoft:windows'], ['windows']],
+    ['a Windows release', ['o:microsoft:windows_10_22h2'], ['windows']],
+    ['macOS under its old name', ['o:apple:mac_os_x'], ['macos']],
+    ['macOS and Windows', ['o:apple:macos', 'o:microsoft:windows'], ['windows', 'macos']],
+    ['Android and Linux', ['o:google:android', 'o:linux:linux_kernel'], ['linux']],
+  ])('limits a match that requires %s', (_label, products, expected) => {
+    expect(platformsOf(and(app(), on(...products)))).toEqual([expected]);
+  });
+
+  it('keeps the range of a limited match', () => {
+    expect(matchesOf(and(app(), on('o:google:android')))[0]?.range.endExcluding).toBe('148.0.7778.168');
+  });
+
+  it.each([
+    ['there is no condition', { nodes: [app()] }],
+    ['the operator is not AND', { operator: 'OR', nodes: [app(), on('o:google:android')] }],
+    ['the platform is not known', and(app(), on('o:unix:unix'))],
+    ['one of several platforms is not known', and(app(), on('o:google:android', 'o:unix:unix'))],
+    ['the condition is an application', and(app(), on('a:gnome:gnome'))],
+    ['the condition is hardware', and(app(), on('h:apple:ipad2'))],
+    ['the condition is negated', and(app(), { ...on('o:google:android'), negate: true })],
+    ['the platform itself is vulnerable', and(app(), {
+      operator: 'OR',
+      cpeMatch: [{ vulnerable: true, criteria: 'cpe:2.3:o:google:android:-:*:*:*:*:*:*:*', versionEndExcluding: '15' }],
+    })],
+  ])('sets no limit when %s', (_label, configuration) => {
+    expect(matchesOf(configuration).find((m) => m.cpePrefix === 'cpe:2.3:a:google:chrome'))
+      .not.toHaveProperty('platforms');
+  });
+
+  it('needs every condition of a configuration', () => {
+    expect(platformsOf(and(app(), on('o:apple:macos', 'o:microsoft:windows'), on('o:microsoft:windows'))))
+      .toEqual([['windows']]);
+  });
+
+  const zoomFor = (target: string) => app(`cpe:2.3:a:zoom:zoom:*:*:*:*:*:${target}:*:*`);
+
+  it.each([
+    ['target_sw and the condition', and(zoomFor('macos'), on('o:microsoft:windows'))],
+    ['two conditions', and(app(), on('o:apple:macos'), on('o:microsoft:windows'))],
+    ['two of three conditions', and(app(), on('o:apple:macos'), on('o:microsoft:windows'), on('o:microsoft:windows'))],
+    ['two conditions, with target_sw naming one of them', and(zoomFor('windows'), on('o:apple:macos'), on('o:microsoft:windows'))],
+  ])('sets no limit when %s name different desktop platforms', (_label, configuration) => {
+    expect(platformsOf(configuration)).toEqual([undefined]);
+  });
+
+  it('keeps a mobile-only limit next to a desktop one', () => {
+    expect(platformsOf(and(zoomFor('android'), on('o:microsoft:windows')))).toEqual([[]]);
+  });
+
+  it('joins the platforms of configurations that repeat one match', () => {
+    expect(platformsOf(and(app(), on('o:google:android')), and(app(), on('o:microsoft:windows'))))
+      .toEqual([['windows']]);
+    expect(platformsOf(and(app(), on('o:google:android')), { nodes: [app()] })).toEqual([undefined]);
+  });
+
+  it('keeps matches with different ranges apart', () => {
+    expect(platformsOf(
+      and(app(CHROME, '148.0'), on('o:google:android')),
+      and(app(CHROME, '147.0'), on('o:microsoft:windows')),
+    )).toEqual([[], ['windows']]);
+  });
+
+  it.each([
+    ['android', []],
+    ['iphone_os', []],
+    ['windows', ['windows']],
+    ['macos', ['macos']],
+    ['linux', ['linux']],
+    ['*', undefined],
+    ['wordpress', undefined],
+  ])('reads target software %s from the CPE itself', (target, expected) => {
+    expect(platformsOf({ nodes: [app(`cpe:2.3:a:zoom:zoom:*:*:*:*:*:${target}:*:*`)] })).toEqual([expected]);
+  });
+});
+
 describe('fetchNvdCve (#14475)', () => {
   afterEach(() => {
     vi.unstubAllGlobals();

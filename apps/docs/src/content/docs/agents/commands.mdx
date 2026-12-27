@@ -275,6 +275,8 @@ Platform behavior:
 - **Windows**: Runs `shutdown /r /t <seconds>` (reboot) or `shutdown /s /t <seconds>` (shutdown)
 - **Linux/macOS**: Runs `shutdown -r +<minutes>` (reboot) or `shutdown -h +<minutes>` (shutdown)
 
+These two endpoints refuse a second `reboot` while one waits. While one is still `pending` and has not passed its delivery deadline, `POST /devices/:id/commands` returns `409 Conflict` with `code: "ALREADY_PENDING"` and its `commandId`; `POST /devices/bulk/commands` lists the device under `skipped` with the same code. `shutdown` has no such check.
+
 ### `lock`
 
 No payload parameters. The agent attempts to lock every signed-in session (agent 0.134.0 and later).

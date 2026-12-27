@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import SiteList from '@/components/settings/SiteList';
 import SiteModals from '@/components/settings/SiteModals';
+import { siteRemovedDevicesHref } from '@/components/contracts/deviceCoverageLinks';
 import { useSiteCrud } from '@/components/settings/useSiteCrud';
 import { navigateTo } from '@/lib/navigation';
 import { usePermissions } from '@/lib/permissions';
@@ -26,7 +27,9 @@ export interface OrgSitesTabProps {
  */
 export default function OrgSitesTab({ orgId, orgName, onSitesChanged }: OrgSitesTabProps) {
   const { t } = useTranslation('settings');
-  const canWrite = usePermissions().can('sites', 'write');
+  const { can } = usePermissions();
+  const canWrite = can('sites', 'write');
+  const canReadDevices = can('devices', 'read');
   const siteCrud = useSiteCrud(orgId, { onUnauthorized: handleSessionExpired, t, onChanged: onSitesChanged });
 
   useEffect(() => {
@@ -64,6 +67,7 @@ export default function OrgSitesTab({ orgId, orgName, onSitesChanged }: OrgSites
           onAddSite={siteCrud.openAdd}
           onEdit={canWrite ? (site) => void navigateTo(siteRecordHref(site.id, 'details') ?? `/settings/sites/${site.id}#details`) : undefined}
           onDelete={siteCrud.openDelete}
+          removedDevicesHref={(site) => (canReadDevices ? siteRemovedDevicesHref(orgId, site.id) : null)}
           onSiteClick={(site) => void navigateTo(`/settings/sites/${site.id}`)}
         />
       )}

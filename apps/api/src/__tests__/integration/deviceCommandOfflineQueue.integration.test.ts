@@ -407,6 +407,58 @@ describe('device command offline queue — real PostgreSQL (#5128 W1)', () => {
     expect(second.status).toBe(409);
   });
 
+  // #14905: queued reboots each run at the next check-in.
+  it('refuses a second reboot while one waits, and takes one again once none does', async () => {
+    const device = await makeDevice(env.organization.id, env.site.id, 'offline');
+    const other = await makeDevice(env.organization.id, env.site.id, 'offline');
+    const elsewhere = await createOrganization({ partnerId: env.partner.id });
+    const app = new Hono();
+    app.route('/devices', commandsRoutes);
+    const token = await createAccessToken({
+      sub: env.user.id, email: env.user.email, roleId: env.role.id, orgId: env.organization.id,
+      partnerId: env.partner.id, scope: 'organization', mfa: true, aep: 1, mep: 1, sid: randomUUID(),
+    });
+    const post = (path: string, body: unknown) => app.request(path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify(body),
+    });
+    const reboot = () => post(`/devices/${device.id}/commands`, { type: 'reboot' });
+    const change = (id: string, values: Partial<typeof deviceCommands.$inferInsert>) =>
+      getTestDb().update(deviceCommands).set(values).where(eq(deviceCommands.id, id));
+
+    // Another waiting command does not count.
+    expect((await post(`/devices/${device.id}/commands`, { type: 'shutdown' })).status).toBe(201);
+    const first = await reboot();
+    expect(first.status).toBe(201);
+    const { id } = await first.json() as { id: string };
+
+    const second = await reboot();
+    expect(second.status).toBe(409);
+    expect(await second.json()).toMatchObject({ code: 'ALREADY_PENDING', commandId: id });
+
+    const bulk = await post('/devices/bulk/commands', { deviceIds: [device.id, other.id], type: 'reboot' });
+    expect(bulk.status).toBe(201);
+    expect(await bulk.json()).toMatchObject({
+      commands: [{ deviceId: other.id }],
+      failed: [],
+      skipped: [{ deviceId: device.id, code: 'ALREADY_PENDING', commandId: id }],
+    });
+
+    // Past its deadline, queued for another organization, or handed over: it waits no more.
+    await change(id, { deliverBy: new Date(Date.now() - 1000) });
+    const afterDeadline = await reboot();
+    expect(afterDeadline.status).toBe(201);
+    const { id: next } = await afterDeadline.json() as { id: string };
+    await change(next, { submittedOrgId: elsewhere.id });
+    const afterMove = await reboot();
+    expect(afterMove.status).toBe(201);
+    const { id: last } = await afterMove.json() as { id: string };
+    expect((await reboot()).status).toBe(409);
+    await change(last, { status: 'sent' });
+    expect((await reboot()).status).toBe(201);
+  });
+
   it('a cancelled row is never claimed afterwards', async () => {
     const device = await makeDevice(env.organization.id, env.site.id, 'online');
     const [row] = await getTestDb()

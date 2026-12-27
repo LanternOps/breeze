@@ -28,7 +28,10 @@ import { enqueueBusinessCalendarRecompute } from '../../jobs/businessCalendarRec
 import { captureException } from '../sentry';
 import * as repo from './repository';
 import { resolveBusinessCalendar } from './resolve';
+import { localDateIn } from './localDate';
 import type { CalendarRow, Owner } from './repository';
+
+export { localDateIn };
 
 export class BusinessCalendarError extends Error {
   constructor(message: string, readonly status: 400 | 403 | 404 | 409, readonly code: string) {
@@ -360,13 +363,6 @@ export async function deleteCalendar(auth: CalendarAuth, calendarId: string): Pr
   }
   await repo.deleteCalendarRow(row.id);
   return ownerRef(row);
-}
-
-/** 'YYYY-MM-DD' of `now` in `timezone`. */
-export function localDateIn(timezone: string, now: Date = new Date()): string {
-  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(now);
-  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? '';
-  return `${get('year')}-${get('month')}-${get('day')}`;
 }
 
 /**

@@ -83,6 +83,22 @@ describe('ad-hoc report (#11618)', () => {
     expect(builderCard?.parentElement?.className ?? '').not.toMatch(/\bgrid-cols-2\b/);
   });
 
+  it('ReportBuilderPage keeps the page column at the page width when the result table is wider (#13796)', async () => {
+    // jsdom has no layout: assert the markup. An implicit grid column grows to
+    // its widest item, so a wide result table stretched the builder card too.
+    // `grid-cols-1` is `minmax(0, 1fr)`: the table scrolls inside its own card.
+    render(<ReportBuilderPage />);
+    fireEvent.click(await screen.findByTestId('report-builder-submit'));
+
+    const table = (await screen.findByText('adhoc-host-1')).closest('table');
+    expect(table?.parentElement).toHaveClass('overflow-x-auto');
+
+    const builderCard = screen.getByTestId('report-builder-live-preview').closest('.rounded-lg.border');
+    const pageGrid = builderCard?.parentElement;
+    expect(pageGrid).toContainElement(table);
+    expect(pageGrid).toHaveClass('grid', 'grid-cols-1');
+  });
+
   it('ReportBuilderPage surfaces a failed generate as an error, not a silent no-op', async () => {
     fetchMock.mockResolvedValue(json({ error: 'boom' }, false, 500));
     render(<ReportBuilderPage />);

@@ -9,6 +9,7 @@ import { navigateTo } from '@/lib/navigation';
 import { ActionError, runAction, handleActionError } from '@/lib/runAction';
 import { showToast } from '../shared/Toast';
 import { Dialog } from '../shared/Dialog';
+import { useRequesterName } from '../auditBaselines/applyRequestParties';
 import { useDiscardGuard } from './useDiscardGuard';
 import McpToolListModeField from '../shared/McpToolListModeField';
 import type { McpToolListMode } from '@breeze/shared';
@@ -28,7 +29,7 @@ export default function ApiKeysPage() {
   const [modalMode, setModalMode] = useState<ModalMode>('closed');
   const [selectedKey, setSelectedKey] = useState<ApiKey | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [createdKey, setCreatedKey] = useState<string | null>(null);
+  const [createdKey, setCreatedKey] = useState<{ key: string; rotatedName?: string } | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [total, setTotal] = useState<number>();
@@ -153,6 +154,9 @@ export default function ApiKeysPage() {
     setSelectedKey(null);
   };
 
+  const creatorId = modalMode === 'view' ? selectedKey?.createdBy : undefined;
+  const userName = useRequesterName(creatorId ? [creatorId] : []);
+
   const toolListDirty =
     modalMode === 'view' &&
     selectedKey !== null &&
@@ -196,7 +200,7 @@ export default function ApiKeysPage() {
       });
       // The windows change over before the list is read again: closing the first
       // one later would take the focus out of the window with the new key.
-      setCreatedKey(data?.key ?? null);
+      setCreatedKey(data?.key ? { key: data.key } : null);
       handleCloseModal();
       await fetchApiKeys(currentPage);
     } catch (err) {
@@ -252,7 +256,7 @@ export default function ApiKeysPage() {
       });
       // The windows change over before the list is read again: closing the first
       // one later would take the focus out of the window with the new key.
-      setCreatedKey(data?.key ?? null);
+      setCreatedKey(data?.key ? { key: data.key, rotatedName: selectedKey.name } : null);
       handleCloseModal();
       await fetchApiKeys(currentPage);
     } catch (err) {
@@ -427,6 +431,12 @@ export default function ApiKeysPage() {
                   ))}
                 </div>
               </div>
+              {creatorId && (
+                <div>
+                  <p className="text-xs font-medium uppercase text-muted-foreground">{t('apiKeysPage.createdBy')}</p>
+                  <p className="mt-1 text-sm" data-testid="api-key-creator">{userName(creatorId)}</p>
+                </div>
+              )}
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <label className="text-xs font-medium uppercase text-muted-foreground">{t('apiKeysPage.created')}</label>
@@ -588,7 +598,8 @@ export default function ApiKeysPage() {
       {/* Created Key Modal */}
       <CreatedKeyModal
         isOpen={!!createdKey}
-        apiKey={createdKey ?? ''}
+        apiKey={createdKey?.key ?? ''}
+        rotatedName={createdKey?.rotatedName}
         onClose={handleCloseCreatedKeyModal}
       />
     </div>

@@ -214,7 +214,9 @@ export async function buildOrgSummary(id: string, can: GrantCheck): Promise<OrgS
       .select({
         outstanding: sql<string>`COALESCE(SUM(${invoices.total} - ${invoices.amountPaid}) FILTER (WHERE ${invoices.status} IN (${invoiceOpenStatusesSql})), 0)::text`,
         nextDueAt: sql<string | null>`MIN(${invoices.dueDate}) FILTER (WHERE ${invoices.status} IN (${invoiceOpenStatusesSql}))`,
-        overdueCount: sql<string>`count(*) FILTER (WHERE ${invoices.status} IN (${invoiceOpenStatusesSql}) AND ${invoices.dueDate} < CURRENT_DATE)`,
+        // By status, as the invoice list counts them: the overdue sweep sets it once
+        // the due day has ended for the partner, which a UTC date cannot tell.
+        overdueCount: sql<string>`count(*) FILTER (WHERE ${invoices.status} = 'overdue')`,
       })
       .from(invoices)
       .where(eq(invoices.orgId, id));

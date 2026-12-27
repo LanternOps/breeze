@@ -55,6 +55,7 @@ export function FlowEnableDialog({
   onClose,
   onEnabled,
   onStale,
+  onBusyChange,
 }: {
   open: boolean;
   flow: FlowDetailDto;
@@ -64,6 +65,8 @@ export function FlowEnableDialog({
   onEnabled: (result: EnableFlowResult) => void;
   /** Called on a 409 (version conflict / already enabled) so the caller can reload the flow. */
   onStale?: () => void;
+  /** Told when the request starts and when it has been answered. */
+  onBusyChange?: (busy: boolean) => void;
 }) {
   const { t } = useTranslation('flows');
   const describeIssue = useDescribeFlowIssue();
@@ -105,6 +108,7 @@ export function FlowEnableDialog({
   const submit = async () => {
     if (!canSubmit) return;
     setSubmitting(true);
+    onBusyChange?.(true);
     setError(null);
     try {
       const preApprovedStepIds = preApproved.map((p) => p.id);
@@ -117,6 +121,7 @@ export function FlowEnableDialog({
         preApprovedStepIds,
         ...(fleetPreApproved.length > 0 ? { fleetMaxTargets } : {}),
       });
+      onBusyChange?.(false);
       onEnabled(result);
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return; // auth redirect handles it
@@ -129,6 +134,7 @@ export function FlowEnableDialog({
         showToast({ type: 'error', message: t('enable.generic') });
       }
     } finally {
+      onBusyChange?.(false);
       setSubmitting(false);
     }
   };

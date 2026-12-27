@@ -2579,7 +2579,6 @@
       "failedToApprove": "Genehmigung fehlgeschlagen",
       "failedToDeny": "Ablehnen fehlgeschlagen",
       "failedToClearStatus": "Status konnte nicht zurückgesetzt werden",
-      "searchSoftware": "Software suchen...",
       "uniqueSoftwareSummary": "{{total}} einzigartige Software",
       "vendor": "Anbieter",
       "devices": "Geräte",
@@ -2617,7 +2616,6 @@
       "clearKeepRemovingTitleMany": "Status von {{formatted}} Anwendungen zurücksetzen?",
       "clearKeepRemovingMessage": "„Weiter entfernen“ endet, und automatische Deinstallationen, die noch kein Gerät übernommen hat, werden abgebrochen. Ein Gerät, das die Deinstallation bereits ausführt, schließt sie ab.",
       "chooseOrganizationToChange": "Wählen Sie eine Organisation, um ihre Softwarelisten zu ändern",
-      "filterByName": "Diese Liste nach Softwarename filtern...",
       "tableLabel": "Softwaretitel",
       "bulk": {
         "codeNotFound": "nicht im Inventar dieser Organisation",
@@ -3025,6 +3023,16 @@
       "deviceNotEligible": "Das Gerät konnte keine Installationen mehr annehmen, als es an der Reihe war, daher wurde ihm nichts gesendet.",
       "movedOrganization": "Das Gerät wurde in eine andere Organisation verschoben, daher wurde ihm nichts gesendet.",
       "requesterInactive": "Das Benutzerkonto, das die Bereitstellung erstellt hat, ist nicht mehr aktiv, daher wurde dem Gerät nichts gesendet."
+    }
+  },
+  "inventoryFilters": {
+    "category": "Software",
+    "search": "Softwarenamen suchen",
+    "rowsLoading": "Erst verfügbar, wenn die Liste geladen ist.",
+    "refused": {
+      "notHere": "Die Softwareliste kann hiernach nicht gefiltert werden",
+      "twice": "Die Liste akzeptiert nur eine Bedingung für den Richtlinienstatus",
+      "value": "Der Richtlinienstatus akzeptiert einen oder mehrere Status aus der Liste"
     }
   },
   "policyRecord": {

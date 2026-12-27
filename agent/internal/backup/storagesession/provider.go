@@ -222,6 +222,10 @@ func storageClient(injected *http.Client) *http.Client {
 	}
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.ResponseHeaderTimeout = 2 * time.Minute
+	// Every object of a run lives on one host. The default keeps two idle
+	// connections to it, so concurrent workers would set up a new one for
+	// most small files.
+	transport.MaxIdleConnsPerHost = 32
 	c.Transport = transport
 	return c
 }

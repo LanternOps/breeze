@@ -9,6 +9,7 @@ import { fetchWithAuth } from '../../stores/auth';
 vi.mock('../../lib/permissions', () => ({ usePermissions: () => ({ can: () => true }) }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
+  registerOrgIdProvider: vi.fn(),
 }));
 
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
@@ -316,6 +317,7 @@ describe('subnet chips go by the address of the asset', () => {
   const shown = (id: string) => screen.queryAllByText(id).length > 0;
 
   const show = async (assets: ApiDiscoveryAsset[]) => {
+    window.history.replaceState(null, '', '/discovery');
     fetchMock.mockReset();
     fetchMock.mockResolvedValue(jsonResponse({ data: assets }));
     render(<DiscoveredAssetList />);

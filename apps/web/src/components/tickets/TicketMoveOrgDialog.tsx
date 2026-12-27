@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
-import { runAction, ActionError } from '../../lib/runAction';
+import { ActionError } from '../../lib/runAction';
+import { useTicketAction, useTicketMessageText } from './ticketActionContext';
 import { watchOutcome } from '../../lib/billingWrite';
 import { requireApiAnswer } from '../../lib/unknownOutcome';
 import { navigateTo } from '@/lib/navigation';
@@ -31,6 +32,8 @@ interface Props {
  */
 export default function TicketMoveOrgDialog({ open, onClose, ticketId, currentOrgId, orgs, onMoved }: Props) {
   const { t } = useTranslation('tickets');
+  const runAction = useTicketAction();
+  const messageText = useTicketMessageText();
   const [moveOrgTargetId, setMoveOrgTargetId] = useState('');
   const [moveBlocked, setMoveBlocked] = useState<MoveBlockedDetails | null>(null);
   const [acceptCurrency, setAcceptCurrency] = useState(false);
@@ -56,7 +59,7 @@ export default function TicketMoveOrgDialog({ open, onClose, ticketId, currentOr
     if (sending.current) return false;
     sending.current = true;
     setMoving(true);
-    const outcome = watchOutcome();
+    const outcome = watchOutcome(messageText());
     try {
       await runAction({
         request: () => fetchWithAuth(`/tickets/${ticketId}/move-org`, {
@@ -90,7 +93,7 @@ export default function TicketMoveOrgDialog({ open, onClose, ticketId, currentOr
       sending.current = false;
       setMoving(false);
     }
-  }, [ticketId, orgs, onMoved, t]);
+  }, [ticketId, orgs, onMoved, messageText, t]);
 
   const cancel = () => { setMoveBlocked(null); setAcceptCurrency(false); onClose(); };
 
