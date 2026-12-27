@@ -34,7 +34,7 @@ import { propagateTimedOutDeviceCommand } from './staleCommandReaper';
 
 const completedAt = new Date('2026-12-20T12:00:00Z');
 const timedOut = (overrides: Record<string, unknown> = {}) => propagateTimedOutDeviceCommand({
-  commandId: 'cmd-1', payload: {}, errorMsg: 'timeout', completedAt, kind: 'timeout',
+  commandId: 'cmd-1', payload: { actionId: 'act-1' }, errorMsg: 'timeout', completedAt, kind: 'timeout',
   commandType: 'apply_cis_remediation', deviceId: 'dev-1', ...overrides,
 } as never);
 
@@ -53,7 +53,12 @@ describe('staleCommandReaper CIS remediation outcome (#15470)', () => {
     [{ kind: 'timeout', neverDelivered: true }, 'not_delivered'],
   ])('%j closes the action as %s', async (input, end) => {
     await timedOut(input);
-    expect(settleMock).toHaveBeenCalledExactlyOnceWith(expect.anything(), { commandId: 'cmd-1', end, completedAt });
+    expect(settleMock).toHaveBeenCalledExactlyOnceWith(expect.anything(), { commandId: 'cmd-1', actionId: 'act-1', end, completedAt });
+  });
+
+  it('a command without a payload is closed by its id alone', async () => {
+    await timedOut({ payload: null });
+    expect(settleMock).toHaveBeenCalledExactlyOnceWith(expect.anything(), { commandId: 'cmd-1', actionId: undefined, end: 'no_answer', completedAt });
   });
 
   it('a settle failure is contained in its savepoint and reported; the rest still runs', async () => {

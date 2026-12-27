@@ -7,26 +7,28 @@
  * cancelled, and the action has to say which.
  *
  * Why integration, not unit: each case is decided by SQL (the reaper's two
- * clocks, the claim's requester re-check, the compare-and-set on the action,
+ * clocks, the claim's requester and approver re-check, the compare-and-set on the action,
  * the repair pass's join). Dispatch, reaper, cancel, claim and the agent
  * socket handler are the real ones.
  */
 import './setup';
 
 import { randomUUID } from 'node:crypto';
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { db, runOutsideDbContext, withDbAccessContext, withSystemDbAccessContext } from '../../db';
-import { cisRemediationActions, deviceCommands } from '../../db/schema';
+import { cisRemediationActions, deviceCommands, organizationUsers, users } from '../../db/schema';
 import { __testOnly as cisJobs } from '../../jobs/cisJobs';
 import { REAPER_DOMAINS, propagateTimedOutDeviceCommand, reapStaleDeviceCommands } from '../../jobs/staleCommandReaper';
 import { createAgentWsHandlers } from '../../routes/agentWs';
 import { cancelDeviceCommands } from '../../services/commandCancelPropagation';
 import { claimPendingCommandForDelivery, claimPendingCommandsForDevice } from '../../services/commandDispatch';
+import { settleCisRemediationWithoutResult } from '../../services/cisRemediationSettle';
 import { moveDeviceOrgInTransaction } from '../../services/deviceOrgMove/moveDeviceOrgInTransaction';
 import {
   assignUserToOrganization,
+  assignUserToPartner,
   createDevice,
   createOrganization,
   createPartner,
@@ -58,6 +60,7 @@ type Fixture = {
   requesterId: string;
   requesterRoleId: string;
   approverId: string;
+  approverRoleId: string;
 };
 
 let f: Fixture;
@@ -84,6 +87,7 @@ beforeEach(async () => {
     requesterId: requester.userId,
     requesterRoleId: requester.roleId,
     approverId: approver.userId,
+    approverRoleId: approver.roleId,
   };
 });
 
@@ -353,15 +357,21 @@ describe('how long a CIS fix waits for its device', () => {
   });
 });
 
+/** Claim as the heartbeat does: in the agent's organization context. */
+const claimAsAgent = () => withDbAccessContext(
+  { scope: 'organization', orgId: f.orgId, accessibleOrgIds: [f.orgId], accessiblePartnerIds: [], currentPartnerId: f.partnerId },
+  () => claimPendingCommandsForDevice(
+    { deviceId: f.deviceId, agentId: f.agentId, installIncarnation: 1 }, 10, 'agent', undefined,
+    { peripheralPolicyProtocolVersion: 2, rollbackProtocolVersion: 1, pamLifetimeProtocolVersion: 2 },
+  ),
+);
+
+const loseExecute = (roleId: string) => getTestDb().execute(sql`DELETE FROM role_permissions WHERE role_id = ${roleId}::uuid`);
+const membership = (userId: string) => and(eq(organizationUsers.userId, userId), eq(organizationUsers.orgId, f.orgId));
+const disable = (userId: string) => getTestDb().update(users).set({ status: 'disabled' }).where(eq(users.id, userId));
+
 describe('the claim checks the requester of a CIS fix again', () => {
-  const claimAsAgent = () => withDbAccessContext(
-    { scope: 'organization', orgId: f.orgId, accessibleOrgIds: [f.orgId], accessiblePartnerIds: [], currentPartnerId: f.partnerId },
-    () => claimPendingCommandsForDevice(
-      { deviceId: f.deviceId, agentId: f.agentId, installIncarnation: 1 }, 10, 'agent', undefined,
-      { peripheralPolicyProtocolVersion: 2, rollbackProtocolVersion: 1, pamLifetimeProtocolVersion: 2 },
-    ),
-  );
-  const demoteRequester = () => getTestDb().execute(sql`DELETE FROM role_permissions WHERE role_id = ${f.requesterRoleId}::uuid`);
+  const demoteRequester = () => loseExecute(f.requesterRoleId);
 
   it('delivers it while the requester holds devices:execute', async () => {
     const { actionId, commandId } = await dispatch();
@@ -397,6 +407,141 @@ describe('the claim checks the requester of a CIS fix again', () => {
   it('a command with no requester is left alone', async () => {
     const { commandId } = await dispatch({ requestedBy: null });
     expect((await claimAsAgent()).map((c) => c.id)).toEqual([commandId]);
+  });
+});
+
+describe('the claim checks the approver of a CIS fix again', () => {
+  const APPROVER_REFUSED = 'Cancelled before the device received it: no active approver of this fix holds devices:execute '
+    + 'for this device, its organization or its site (approver_not_authorized)';
+  /** Cancelled at the claim, never delivered, and the action says it was the approval. */
+  async function expectApproverRefused({ actionId, commandId }: { actionId: string; commandId: string }) {
+    const stored = await command(commandId);
+    expect(stored).toMatchObject({
+      status: 'cancelled', executedAt: null, result: { reason: 'approver_not_authorized', cancelledBy: 'claim_eligibility' },
+    });
+    const row = await action(actionId);
+    expect(row.status).toBe('cancelled');
+    expect(row.details).toMatchObject({ commandId, commandStatus: 'cancelled', error: APPROVER_REFUSED });
+  }
+  const refusals: ReadonlyArray<readonly [string, (ids: { actionId: string }) => PromiseLike<unknown>]> = [
+    ['the approver is disabled', () => disable(f.approverId)],
+    ['the approver lost devices:execute', () => loseExecute(f.approverRoleId)],
+    ['the approver left the organization', () => getTestDb().delete(organizationUsers).where(membership(f.approverId))],
+    ['the approver no longer reaches the site', async () => {
+      const elsewhere = (await createSite({ orgId: f.orgId }))!.id;
+      await getTestDb().update(organizationUsers).set({ siteIds: [elsewhere] }).where(membership(f.approverId));
+    }],
+    ['the action has no approver', ({ actionId }) => setAction(actionId, { approvedBy: null })],
+  ];
+
+  it.each(refusals)('heartbeat claim: cancels it when %s', async (_name, change) => {
+    const ids = await dispatch();
+    await change(ids);
+    expect(await claimAsAgent()).toHaveLength(0);
+    await expectApproverRefused(ids);
+  });
+
+  it.each(refusals)('push claim: cancels it when %s', async (_name, change) => {
+    const ids = await dispatch();
+    await change(ids);
+    expect((await claimPendingCommandForDelivery(ids.commandId)).status).toBe('cancelled');
+    await expectApproverRefused(ids);
+  });
+
+  it('delivers it while the approver still qualifies, a site limit that includes the device too', async () => {
+    const { actionId, commandId } = await dispatch();
+    await getTestDb().update(organizationUsers).set({ siteIds: [f.siteId] }).where(membership(f.approverId));
+    expect((await claimAsAgent()).map((c) => c.id)).toEqual([commandId]);
+    expect((await action(actionId)).status).toBe('in_progress');
+  });
+
+  // The agent's context cannot see a partner technician's user or membership row.
+  it('delivers it when the approver is a partner technician, until they lose the permission', async () => {
+    const user = await createUser({ partnerId: f.partnerId, orgId: null, email: `cis-${randomUUID()}@example.com` });
+    const role = (await createRole({ scope: 'partner', partnerId: f.partnerId, name: `cis-${randomUUID()}` }))!;
+    await grantRolePermissions(role.id, [{ resource: 'devices', action: 'execute' }]);
+    await assignUserToPartner(user.id, f.partnerId, role.id, 'all');
+
+    const first = await dispatch({ approvedBy: user.id });
+    expect((await claimAsAgent()).map((c) => c.id)).toEqual([first.commandId]);
+
+    const second = await dispatch({ approvedBy: user.id, checkId: '2.2.2' });
+    await loseExecute(role.id);
+    expect(await claimAsAgent()).toHaveLength(0);
+    await expectApproverRefused(second);
+  });
+
+  it('judges the approver of the action that the command belongs to', async () => {
+    // The payload names an action that is on another command.
+    const { actionId, commandId } = await dispatch();
+    await setAction(actionId, { commandId: randomUUID() });
+    expect(await claimAsAgent()).toHaveLength(0);
+    expect(await command(commandId)).toMatchObject({ status: 'cancelled', result: { reason: 'approver_not_authorized' } });
+    expect((await action(actionId)).status).toBe('in_progress');
+  });
+
+  it.each([{}, { actionId: 'not-an-id' }, { actionId: randomUUID() }])('cancels a command whose payload names no action (%j)', async (payload) => {
+    const { commandId } = await dispatch();
+    await setCommand(commandId, { payload });
+    expect(await claimAsAgent()).toHaveLength(0);
+    expect(await command(commandId)).toMatchObject({ status: 'cancelled', result: { reason: 'approver_not_authorized' } });
+  });
+
+  it('checks the approver of a command with no requester', async () => {
+    const ids = await dispatch({ requestedBy: null });
+    await loseExecute(f.approverRoleId);
+    expect(await claimAsAgent()).toHaveLength(0);
+    await expectApproverRefused(ids);
+  });
+
+  it('one refused approver does not stop the other fixes of the batch', async () => {
+    const other = await executor(f.partnerId, f.orgId);
+    const refused = await dispatch();
+    const good = await dispatch({ checkId: '2.2.2', approvedBy: other.userId });
+    await disable(f.approverId);
+    expect((await claimAsAgent()).map((c) => c.id)).toEqual([good.commandId]);
+    await expectApproverRefused(refused);
+  });
+
+  it('a requester check that fails still wins', async () => {
+    const { actionId, commandId } = await dispatch();
+    await loseExecute(f.requesterRoleId);
+    await disable(f.approverId);
+    expect(await claimAsAgent()).toHaveLength(0);
+    expect(await command(commandId)).toMatchObject({ status: 'cancelled', result: { reason: 'scope_changed' } });
+    expect((await action(actionId)).details!.error).toMatch(/\(scope_changed\)$/);
+  });
+
+  it('one person for both: refused once, as the requester', async () => {
+    const { commandId } = await dispatch({ approvedBy: f.requesterId });
+    await loseExecute(f.requesterRoleId);
+    expect(await claimAsAgent()).toHaveLength(0);
+    expect(await command(commandId)).toMatchObject({ status: 'cancelled', result: { reason: 'scope_changed' } });
+  });
+});
+
+describe('which action a command closes', () => {
+  const settle = (commandId: string, actionId?: unknown) => asSystem(() => settleCisRemediationWithoutResult(db, {
+    commandId, actionId, end: 'no_answer', completedAt: new Date(),
+  }));
+
+  it('the one its payload names, and only while that action is on this command', async () => {
+    const mine = await dispatch();
+    const other = await dispatch({ checkId: '2.2.2' });
+
+    expect(await settle(mine.commandId, other.actionId)).toBe(false);
+    expect((await action(mine.actionId)).status).toBe('in_progress');
+    expect((await action(other.actionId)).status).toBe('in_progress');
+
+    expect(await settle(mine.commandId, mine.actionId)).toBe(true);
+    expect((await action(mine.actionId)).status).toBe('failed');
+    expect(await settle(mine.commandId, mine.actionId)).toBe(false);
+  });
+
+  it.each([undefined, null, '', 'not-an-id', 7])('by its command alone when the payload has no valid id (%j)', async (actionId) => {
+    const ids = await dispatch();
+    expect(await settle(ids.commandId, actionId)).toBe(true);
+    expect((await action(ids.actionId)).status).toBe('failed');
   });
 });
 

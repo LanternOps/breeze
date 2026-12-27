@@ -452,7 +452,7 @@ Someone with `devices:execute` and MFA must approve it again.
 
 ### Devices that are offline
 
-A device that is offline can still receive an approved fix for up to 7 days after its approval; the fix stays `in_progress` while it waits, and it is cancelled if the person who requested it no longer holds `devices:execute` when the device checks in. A fix whose device never checked in becomes `failed` and its `details.error` says that nothing was changed; if the device received the fix but never reported back, it says that the change may have been applied, so run a scan to check.
+A device that is offline can still receive an approved fix for up to 7 days after its approval; the fix stays `in_progress` while it waits, and it is cancelled if the person who requested it or the person who approved it is no longer active, or no longer holds `devices:execute` for the device, when the device checks in. A fix that waits is not changed or withdrawn when the baseline changes or a later scan passes. A fix whose device never checked in becomes `failed` and its `details.error` says that nothing was changed; if the device received the fix but never reported back, it says that the change may have been applied, so run a scan to check.
 
 ### Listing Remediation Actions
 

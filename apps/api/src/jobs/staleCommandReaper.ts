@@ -457,6 +457,7 @@ export async function propagateTimedOutDeviceCommand(params: {
       const neverDelivered = params.neverDelivered ?? params.kind === 'expired';
       await withDbTransactionIfHeld(() => settleCisRemediationWithoutResult(db, {
         commandId,
+        actionId: params.payload?.actionId,
         end: neverDelivered ? 'not_delivered' : 'no_answer',
         completedAt,
       }));

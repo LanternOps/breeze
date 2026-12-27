@@ -21,6 +21,7 @@ import type { ClaimCancelReason } from './commandClaimEligibility';
 import { cancelledMessage } from './commandCancelPropagation';
 import { SERVER_TIMEOUT_RESULT_STATUS } from './commandResultAcceptance';
 import { captureException } from './sentry';
+import { PG_UUID_REGEX } from '../utils/uuid';
 
 export type CisRemediationEnd =
   /** The device never claimed the command. */
@@ -63,15 +64,19 @@ function cancelMessage(command: { executedAt: Date | null; result: unknown } | u
  * already recorded stays. `executed_at` and the before/after states are the
  * device's evidence and are left alone.
  *
+ * `actionId` is the one in the command's payload. It finds the action by its
+ * primary key: `command_id` has no index. Without a valid one the action is
+ * found by `commandId` alone.
+ *
  * Call it after the command row is terminal: a cancel's reason is read there.
  *
  * @returns whether an action was closed.
  */
 export async function settleCisRemediationWithoutResult(
   executor: Pick<typeof db, 'select' | 'update'>,
-  input: { commandId: string; end: CisRemediationEnd; completedAt: Date; commandStatus?: string },
+  input: { commandId: string; actionId?: unknown; end: CisRemediationEnd; completedAt: Date; commandStatus?: string },
 ): Promise<boolean> {
-  const { commandId, end, completedAt } = input;
+  const { commandId, actionId, end, completedAt } = input;
   let error: string;
   if (end === 'cancelled') {
     const [command] = await executor
@@ -97,6 +102,7 @@ export async function settleCisRemediationWithoutResult(
       details: sql`coalesce(${cisRemediationActions.details}, '{}'::jsonb) || ${JSON.stringify(outcome)}::jsonb`,
     })
     .where(and(
+      typeof actionId === 'string' && PG_UUID_REGEX.test(actionId) ? eq(cisRemediationActions.id, actionId) : undefined,
       eq(cisRemediationActions.commandId, commandId),
       eq(cisRemediationActions.status, 'in_progress'),
     ))
@@ -176,7 +182,7 @@ export async function repairCisRemediations(limit = CIS_REMEDIATION_REPAIR_BATCH
     const commandId = row.commandId!;
     try {
       if (await withDbTransaction(() =>
-        settleCisRemediationWithoutResult(db, { commandId, completedAt: row.completedAt ?? now, ...endOf(row) }))) closed++;
+        settleCisRemediationWithoutResult(db, { commandId, actionId: row.actionId, completedAt: row.completedAt ?? now, ...endOf(row) }))) closed++;
     } catch (err) {
       console.error('[cisRemediationSettle] could not close a stranded remediation action', {
         actionId: row.actionId,

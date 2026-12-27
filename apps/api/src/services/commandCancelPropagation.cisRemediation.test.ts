@@ -19,7 +19,7 @@ import { propagateCancelledDeviceCommand } from './commandCancelPropagation';
 const completedAt = new Date('2026-12-20T12:00:00Z');
 const executor = () => ({ update: vi.fn(() => ({ set: () => ({ where: () => Promise.resolve([]) }) })) });
 const cancel = (type: string, tx: unknown) =>
-  propagateCancelledDeviceCommand({ commandId: 'cmd-1', type, payload: {}, completedAt, executor: tx as never });
+  propagateCancelledDeviceCommand({ commandId: 'cmd-1', type, payload: { actionId: 'act-1' }, completedAt, executor: tx as never });
 
 describe('apply_cis_remediation cancel propagation (#15470)', () => {
   beforeEach(() => {
@@ -30,7 +30,7 @@ describe('apply_cis_remediation cancel propagation (#15470)', () => {
   it("closes the action in the caller's transaction", async () => {
     const tx = executor();
     await cancel('apply_cis_remediation', tx);
-    expect(settleMock).toHaveBeenCalledExactlyOnceWith(tx, { commandId: 'cmd-1', end: 'cancelled', completedAt });
+    expect(settleMock).toHaveBeenCalledExactlyOnceWith(tx, { commandId: 'cmd-1', actionId: 'act-1', end: 'cancelled', completedAt });
   });
 
   // Like the branches beside it: a failure rolls the caller's cancel back.

@@ -54,10 +54,11 @@ export type DeviceCommandCancelSubject = {
 
 const CANCELLED_BEFORE_DELIVERY = 'Cancelled before the device received it';
 
-/** Plain words for the claim-time reasons a requester re-check gives. */
+/** Plain words for the claim-time reasons a requester or approver re-check gives. */
 const CLAIM_CANCEL_REASON_TEXT: Partial<Record<ClaimCancelReason, string>> = {
   scope_changed: 'the person it runs as no longer holds devices:execute for this device, its organization or its site',
   requester_inactive: 'the person it runs as is no longer an active member of this tenant',
+  approver_not_authorized: 'no active approver of this fix holds devices:execute for this device, its organization or its site',
   authorization_revoked: 'the person who requested it no longer has the permission it needs for this device, its organization or its site',
 };
 
@@ -501,7 +502,7 @@ export async function propagateCancelledDeviceCommand(params: {
   // caller's transaction and not try/caught, like the branches above.
   if (type === 'apply_cis_remediation') {
     const { settleCisRemediationWithoutResult } = await import('./cisRemediationSettle');
-    await settleCisRemediationWithoutResult(executor, { commandId, end: 'cancelled', completedAt });
+    await settleCisRemediationWithoutResult(executor, { commandId, actionId: payload?.actionId, end: 'cancelled', completedAt });
   }
 
   await executor
