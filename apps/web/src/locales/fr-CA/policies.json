@@ -89,9 +89,6 @@
       "archived2": "Archivé",
       "features": "Caractéristiques",
       "noPoliciesYet": "Aucune politique de configuration pour l’instant. Créez-en une, puis choisissez où elle s’applique.",
-      "page": "Page",
-      "of2": "de",
-      "itsOwningOrganization": "son organisation propriétaire",
       "rangeSummary": "{{from}}-{{to}} sur {{total}} politiques",
       "deviceCountsFailed": "Le nombre d'appareils par politique n'a pas pu être lu.",
       "organizationFilterLabel": "Organisation",
@@ -100,8 +97,12 @@
       "inheritsBadge": "Hérite",
       "statusFilterLabel": "État",
       "appliesToHeader": "S’applique à",
-      "managedByOrganization": "Géré par {{organization}}",
+      "managedByHeader": "Gérée par",
+      "managedByYourMsp": "Votre MSP",
       "notAppliedChip": "Non appliquée",
+      "moreActionsFor": "Autres actions pour {{name}}",
+      "openToActivate": "Ouvrir pour activer",
+      "openToActivateHint": "Elle ne s’applique encore nulle part. Choisissez où sur sa page, puis activez-la.",
       "inUseChip_one": "Utilisée par l’intermédiaire de {{count}} politique",
       "inUseChip_other": "Utilisée par l’intermédiaire de {{count}} politiques"
     },
@@ -116,10 +117,6 @@
       "newPolicy": "Nouvelle politique",
       "totalPolicies": "Nombre total de stratégies",
       "deletePolicy": "Supprimer la politique",
-      "areYouSureYouWantToDelete": "Êtes-vous sûr de vouloir supprimer ?",
-      "thisWillAlsoRemoveAllFeatureLinks": "? Cela supprimera également tous les liens de fonctionnalités et attributions. Cette action ne peut être annulée.",
-      "delete": "supprimer",
-      "deleting": "Suppression…",
       "deleteBlockedByChildren": "Supprimez d'abord les politiques qui héritent de celle-ci :"
     },
     "featureTabs": {
@@ -1783,6 +1780,7 @@
       "restoreAction": "Restaurer",
       "restoreHint": "Restaure la politique comme Inactive.",
       "deactivateConfirmTitle": "Désactiver cette politique?",
+      "deactivateNamedTitle": "Désactiver « {{name}} » ?",
       "deactivateConfirmMessage": "Elle cesse d’appliquer ses paramètres aux appareils qu’elle cible directement. Vous pouvez la réactiver plus tard.",
       "deactivateImpactDirect": "Elle cible directement {{devices}}: ils ne reçoivent plus ses paramètres.",
       "deactivateImpactNoneVisible": "Elle ne cible directement aucun appareil que vous pouvez voir.",
@@ -1794,6 +1792,12 @@
       "deactivatedToast": "Politique désactivée",
       "archivedToast": "Politique archivée",
       "restoredToast": "Politique restaurée comme Inactive"
+    },
+    "deletePolicy": {
+      "message": "Supprimer « {{name}} » ? Les paramètres de ses fonctionnalités et ses attributions sont aussi supprimés. Cette action est irréversible.",
+      "deleted": "Politique « {{name}} » supprimée.",
+      "notActive": "Elle n’est pas active : aucun appareil n’utilise actuellement ses paramètres par son intermédiaire.",
+      "devicesUnknown": "Le nombre d’appareils auxquels elle s’applique n’a pas pu être lu."
     },
     "policyCreate": {
       "title": "Nouvelle politique de configuration",

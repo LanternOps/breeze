@@ -17,9 +17,6 @@ components/backup/SLAConfigDialog.tsx
 components/backup/VaultConfigDialog.tsx
 components/c2c/C2CConnectionWizard.tsx
 components/cisHardening/CisBaselineForm.tsx
-components/configurationPolicies/ConfigurationPoliciesPage.tsx
-components/configurationPolicies/featureTabs/OneDriveLibraryPicker.tsx
-components/configurationPolicies/featureTabs/RemediationScriptPicker.tsx
 components/devices/DeviceEdrPanel.tsx
 components/devices/DeviceSoftwareInventory.tsx
 components/devices/DeviceVulnerabilitiesTab.tsx

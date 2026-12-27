@@ -85,6 +85,7 @@ vi.mock('./appliesTo/AppliesToPanel', () => ({ default: () => <div data-testid="
 
 import ConfigPolicyDetailPage from './ConfigPolicyDetailPage';
 import { fetchWithAuth } from '../../stores/auth';
+import * as navigation from '../../lib/navigation';
 import * as Toast from '../shared/Toast';
 import { i18n, loadLocale } from '../../lib/i18n';
 
@@ -976,6 +977,31 @@ describe('ConfigPolicyDetailPage — state actions and reach (#12470)', () => {
     expect(patches()).toEqual([{ status: 'inactive' }]);
   });
 
+  it('Delete asks with the number of devices, then leads back to the policies', async () => {
+    const navigate = vi.spyOn(navigation, 'navigateTo').mockResolvedValue('soft');
+    withReach('active', { direct: 5, throughChildren: 0, organizations: 1 });
+    const base = fetchMock.getMockImplementation()!;
+    const deletes: string[] = [];
+    fetchMock.mockImplementation(async (input, init) => {
+      if (String(input).startsWith('/configuration-policies/reach')) return json({ data: { 'pol-1': { direct: 5, throughChildren: 0, organizations: 1 } } });
+      if ((init as RequestInit | undefined)?.method !== 'DELETE') return base(input, init);
+      deletes.push(String(input));
+      return json({ success: true });
+    });
+    render(<ConfigPolicyDetailPage policyId="pol-1" />);
+    await screen.findByRole('heading', { name: 'Test Policy' });
+    // Typed and not saved: it belongs to the policy that goes.
+    fireEvent.change(screen.getByTestId('patch-field'), { target: { value: 'x' } });
+    fireEvent.click(screen.getByTestId('config-policy-record-more'));
+    fireEvent.click(screen.getByTestId('config-policy-delete'));
+    expect(await screen.findByTestId('config-policy-delete-impact')).toHaveTextContent('5 devices');
+    expect(deletes).toEqual([]);
+    fireEvent.click(screen.getByTestId('config-policy-delete-confirm'));
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith('/configuration-policies', { replace: true }));
+    expect(deletes).toEqual(['/configuration-policies/pol-1']);
+    navigate.mockRestore();
+  });
+
   it('a refused Activate leaves its reason on the page', async () => {
     withReach('inactive', { direct: 5, throughChildren: 0, organizations: 1 });
     const base = fetchMock.getMockImplementation()!;
@@ -998,6 +1024,7 @@ describe('ConfigPolicyDetailPage — state actions and reach (#12470)', () => {
     await screen.findByRole('heading', { name: 'Test Policy' });
     expect(screen.queryByTestId('config-policy-state-actions')).toBeNull();
     expect(screen.queryByTestId('config-policy-deactivate')).toBeNull();
+    expect(screen.queryByTestId('config-policy-record-more')).toBeNull();
   });
 });
 

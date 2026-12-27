@@ -89,9 +89,6 @@
       "archived2": "Archivado",
       "features": "Características",
       "noPoliciesYet": "Aún no hay políticas de configuración. Cree una y luego elija dónde se aplica.",
-      "page": "Página",
-      "of2": "de",
-      "itsOwningOrganization": "su organización propietaria",
       "rangeSummary": "{{from}}-{{to}} de {{total}} políticas",
       "deviceCountsFailed": "No se pudo leer la cantidad de dispositivos por política.",
       "organizationFilterLabel": "Organización",
@@ -100,8 +97,12 @@
       "inheritsBadge": "Hereda",
       "statusFilterLabel": "Estado",
       "appliesToHeader": "Se aplica a",
-      "managedByOrganization": "Administrada por {{organization}}",
+      "managedByHeader": "Administrada por",
+      "managedByYourMsp": "Su MSP",
       "notAppliedChip": "No aplicada",
+      "moreActionsFor": "Más acciones para {{name}}",
+      "openToActivate": "Abrir para activar",
+      "openToActivateHint": "Todavía no se aplica en ningún lugar. Elija dónde en su página y luego actívela.",
       "inUseChip_one": "En uso mediante {{count}} política",
       "inUseChip_other": "En uso mediante {{count}} políticas"
     },
@@ -116,10 +117,6 @@
       "newPolicy": "Nueva política",
       "totalPolicies": "Políticas totales",
       "deletePolicy": "Eliminar política",
-      "areYouSureYouWantToDelete": "¿Está seguro de que desea eliminar?",
-      "thisWillAlsoRemoveAllFeatureLinks": "? Esto también eliminará todos los enlaces y asignaciones de funciones. Esta acción no se puede deshacer.",
-      "delete": "borrar",
-      "deleting": "Eliminando...",
       "deleteBlockedByChildren": "Elimine primero las políticas que heredan de esta:"
     },
     "featureTabs": {
@@ -1783,6 +1780,7 @@
       "restoreAction": "Restaurar",
       "restoreHint": "Restaura la política como Inactiva.",
       "deactivateConfirmTitle": "¿Desactivar esta política?",
+      "deactivateNamedTitle": "¿Desactivar “{{name}}”?",
       "deactivateConfirmMessage": "Deja de aplicar su configuración a los dispositivos a los que se dirige directamente. Puede activarla de nuevo más adelante.",
       "deactivateImpactDirect": "Se dirige directamente a {{devices}}: dejan de recibir su configuración.",
       "deactivateImpactNoneVisible": "No se dirige directamente a ningún dispositivo que puedas ver.",
@@ -1794,6 +1792,12 @@
       "deactivatedToast": "Política desactivada",
       "archivedToast": "Política archivada",
       "restoredToast": "Política restaurada como Inactiva"
+    },
+    "deletePolicy": {
+      "message": "¿Eliminar “{{name}}”? También se eliminan la configuración de sus funciones y dónde se aplica. Esta acción no se puede deshacer.",
+      "deleted": "Se eliminó la política “{{name}}”.",
+      "notActive": "No está activa, por lo que ningún dispositivo usa ahora su configuración a través de ella.",
+      "devicesUnknown": "No se pudo leer la cantidad de dispositivos a los que se aplica."
     },
     "policyCreate": {
       "title": "Nueva política de configuración",

@@ -89,9 +89,6 @@
       "archived2": "Archiviata",
       "features": "Funzionalità",
       "noPoliciesYet": "Nessun criterio di configurazione per ora. Creane uno, poi scegli dove si applica.",
-      "page": "Pagina",
-      "of2": "di",
-      "itsOwningOrganization": "la sua organizzazione di appartenenza",
       "rangeSummary": "{{from}}-{{to}} di {{total}} criteri",
       "deviceCountsFailed": "Impossibile leggere il numero di dispositivi per criterio.",
       "organizationFilterLabel": "Organizzazione",
@@ -100,8 +97,12 @@
       "inheritsBadge": "Eredita",
       "statusFilterLabel": "Stato",
       "appliesToHeader": "Si applica a",
-      "managedByOrganization": "Gestito da {{organization}}",
+      "managedByHeader": "Gestito da",
+      "managedByYourMsp": "Il tuo MSP",
       "notAppliedChip": "Non applicato",
+      "moreActionsFor": "Altre azioni per {{name}}",
+      "openToActivate": "Apri per attivare",
+      "openToActivateHint": "Non si applica ancora da nessuna parte. Scegliere dove nella sua pagina, quindi attivarlo.",
       "inUseChip_one": "In uso tramite {{count}} criterio",
       "inUseChip_other": "In uso tramite {{count}} criteri"
     },
@@ -116,10 +117,6 @@
       "newPolicy": "Nuovo criterio",
       "totalPolicies": "Criteri totali",
       "deletePolicy": "Elimina criterio",
-      "areYouSureYouWantToDelete": "Vuoi davvero eliminare",
-      "thisWillAlsoRemoveAllFeatureLinks": "? Verranno rimossi anche tutti i collegamenti alle funzionalità e le assegnazioni. Questa azione non può essere annullata.",
-      "delete": "delete",
-      "deleting": "Eliminazione...",
       "deleteBlockedByChildren": "Elimina prima i criteri che ereditano da questo:"
     },
     "featureTabs": {
@@ -1783,6 +1780,7 @@
       "restoreAction": "Ripristina",
       "restoreHint": "Ripristina il criterio come Inattivo.",
       "deactivateConfirmTitle": "Disattivare questo criterio?",
+      "deactivateNamedTitle": "Disattivare “{{name}}”?",
       "deactivateConfirmMessage": "Smette di applicare le sue impostazioni ai dispositivi che ha come destinazione diretta. Puoi riattivarlo in seguito.",
       "deactivateImpactDirect": "Ha come destinazione diretta {{devices}}: smettono di ricevere le sue impostazioni.",
       "deactivateImpactNoneVisible": "Non si applica direttamente a nessun dispositivo che puoi vedere.",
@@ -1794,6 +1792,12 @@
       "deactivatedToast": "Criterio disattivato",
       "archivedToast": "Criterio archiviato",
       "restoredToast": "Criterio ripristinato come Inattivo"
+    },
+    "deletePolicy": {
+      "message": "Eliminare “{{name}}”? Vengono eliminate anche le impostazioni delle funzionalità e le assegnazioni. L’operazione non può essere annullata.",
+      "deleted": "Criterio “{{name}}” eliminato.",
+      "notActive": "Non è attivo, quindi al momento nessun dispositivo ne usa le impostazioni.",
+      "devicesUnknown": "Impossibile leggere il numero di dispositivi a cui si applica."
     },
     "policyCreate": {
       "title": "Nuovo criterio di configurazione",

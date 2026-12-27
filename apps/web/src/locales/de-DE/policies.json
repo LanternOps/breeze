@@ -89,9 +89,6 @@
       "archived2": "Archiviert",
       "features": "Funktionen",
       "noPoliciesYet": "Noch keine Konfigurationsrichtlinien. Erstellen Sie eine und legen Sie dann fest, wo sie gilt.",
-      "page": "Seite",
-      "of2": "von",
-      "itsOwningOrganization": "seine Eigentümerorganisation",
       "rangeSummary": "{{from}}-{{to}} von {{total}} Richtlinien",
       "deviceCountsFailed": "Die Anzahl der Geräte pro Richtlinie konnte nicht gelesen werden.",
       "organizationFilterLabel": "Organisation",
@@ -100,8 +97,12 @@
       "inheritsBadge": "Erbt",
       "statusFilterLabel": "Status",
       "appliesToHeader": "Gilt für",
-      "managedByOrganization": "Verwaltet von {{organization}}",
+      "managedByHeader": "Verwaltet von",
+      "managedByYourMsp": "Ihr MSP",
       "notAppliedChip": "Nicht angewendet",
+      "moreActionsFor": "Weitere Aktionen für {{name}}",
+      "openToActivate": "Zum Aktivieren öffnen",
+      "openToActivateHint": "Sie gilt noch nirgends. Wählen Sie auf ihrer Seite aus, wo sie gelten soll, und aktivieren Sie sie dann.",
       "inUseChip_one": "In Verwendung über {{count}} Richtlinie",
       "inUseChip_other": "In Verwendung über {{count}} Richtlinien"
     },
@@ -116,10 +117,6 @@
       "newPolicy": "Neue Richtlinie",
       "totalPolicies": "Gesamtrichtlinien",
       "deletePolicy": "Richtlinie löschen",
-      "areYouSureYouWantToDelete": "Sind Sie sicher, dass Sie löschen möchten?",
-      "thisWillAlsoRemoveAllFeatureLinks": "? Dadurch werden auch alle Funktionsverknüpfungen und Zuweisungen entfernt. Diese Aktion kann nicht rückgängig gemacht werden.",
-      "delete": "löschen",
-      "deleting": "Löschen...",
       "deleteBlockedByChildren": "Löschen Sie zuerst die Richtlinien, die von dieser erben:"
     },
     "featureTabs": {
@@ -1783,6 +1780,7 @@
       "restoreAction": "Wiederherstellen",
       "restoreHint": "Stellt die Richtlinie als Inaktiv wieder her.",
       "deactivateConfirmTitle": "Diese Richtlinie deaktivieren?",
+      "deactivateNamedTitle": "„{{name}}“ deaktivieren?",
       "deactivateConfirmMessage": "Sie wendet ihre Einstellungen nicht mehr auf die Geräte an, die sie direkt anvisiert. Sie können sie später wieder aktivieren.",
       "deactivateImpactDirect": "Sie gilt direkt für {{devices}}: Diese erhalten ihre Einstellungen nicht mehr.",
       "deactivateImpactNoneVisible": "Sie richtet sich direkt an keine Geräte, die Sie sehen können.",
@@ -1794,6 +1792,12 @@
       "deactivatedToast": "Richtlinie deaktiviert",
       "archivedToast": "Richtlinie archiviert",
       "restoredToast": "Richtlinie als Inaktiv wiederhergestellt"
+    },
+    "deletePolicy": {
+      "message": "„{{name}}“ löschen? Dabei werden auch die Funktionseinstellungen und die Zuordnungen gelöscht. Dies kann nicht rückgängig gemacht werden.",
+      "deleted": "Richtlinie „{{name}}“ gelöscht.",
+      "notActive": "Sie ist nicht aktiv, daher verwendet derzeit kein Gerät ihre Einstellungen über sie.",
+      "devicesUnknown": "Die Anzahl der Geräte, für die sie gilt, konnte nicht gelesen werden."
     },
     "policyCreate": {
       "title": "Neue Konfigurationsrichtlinie",

@@ -89,9 +89,6 @@
       "archived2": "Arşivlendi",
       "features": "Özellikler",
       "noPoliciesYet": "Henüz yapılandırma politikası yok. Bir tane oluşturun, ardından nereye uygulanacağını seçin.",
-      "page": "Sayfa",
-      "of2": "arasında",
-      "itsOwningOrganization": "kendi sahibi kuruluş",
       "rangeSummary": "{{from}}-{{to}} / {{total}} politika",
       "deviceCountsFailed": "Politika başına cihaz sayısı okunamadı.",
       "organizationFilterLabel": "Kuruluş",
@@ -100,8 +97,12 @@
       "inheritsBadge": "Devralıyor",
       "statusFilterLabel": "Durum",
       "appliesToHeader": "Uygulandığı yer",
-      "managedByOrganization": "Yöneten: {{organization}}",
+      "managedByHeader": "Yöneten",
+      "managedByYourMsp": "MSP’niz",
       "notAppliedChip": "Uygulanmıyor",
+      "moreActionsFor": "{{name}} için diğer işlemler",
+      "openToActivate": "Etkinleştirmek için aç",
+      "openToActivateHint": "Henüz hiçbir yere uygulanmıyor. Sayfasında nereye uygulanacağını seçin, ardından etkinleştirin.",
       "inUseChip_one": "{{count}} politika aracılığıyla kullanımda",
       "inUseChip_other": "{{count}} politika aracılığıyla kullanımda"
     },
@@ -116,10 +117,6 @@
       "newPolicy": "Yeni Politika",
       "totalPolicies": "Toplam Politikalar",
       "deletePolicy": "Politikayı Sil",
-      "areYouSureYouWantToDelete": "Silmek istediğinizden emin misiniz?",
-      "thisWillAlsoRemoveAllFeatureLinks": "? Bu aynı zamanda tüm özellik bağlantılarını ve atamalarını da kaldıracaktır. Bu eylem geri alınamaz.",
-      "delete": "sil",
-      "deleting": "Siliniyor...",
       "deleteBlockedByChildren": "Önce bundan devralan politikaları silin:"
     },
     "featureTabs": {
@@ -1783,6 +1780,7 @@
       "restoreAction": "Geri yükle",
       "restoreHint": "Politikayı Etkin değil olarak geri yükler.",
       "deactivateConfirmTitle": "Bu politika devre dışı bırakılsın mı?",
+      "deactivateNamedTitle": "“{{name}}” devre dışı bırakılsın mı?",
       "deactivateConfirmMessage": "Doğrudan hedeflediği cihazlara ayarlarını uygulamayı durdurur. Daha sonra yeniden etkinleştirebilirsiniz.",
       "deactivateImpactDirect": "Doğrudan hedefi: {{devices}}. Bu cihazlar artık ayarlarını almaz.",
       "deactivateImpactNoneVisible": "Doğrudan görebileceğiniz hiçbir cihazı hedeflemiyor.",
@@ -1794,6 +1792,12 @@
       "deactivatedToast": "Politika devre dışı bırakıldı",
       "archivedToast": "Politika arşivlendi",
       "restoredToast": "Politika Etkin değil olarak geri yüklendi"
+    },
+    "deletePolicy": {
+      "message": "“{{name}}” silinsin mi? Özellik ayarları ve uygulandığı yerler de silinir. Bu işlem geri alınamaz.",
+      "deleted": "“{{name}}” ilkesi silindi.",
+      "notActive": "Etkin değil, bu nedenle şu anda hiçbir cihaz ayarlarını onun üzerinden kullanmıyor.",
+      "devicesUnknown": "Uygulandığı cihaz sayısı okunamadı."
     },
     "policyCreate": {
       "title": "Yeni yapılandırma politikası",

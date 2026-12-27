@@ -28,6 +28,7 @@ import {
 import { EntityReads } from "./entityReads";
 import { useStoredName } from "./useStoredName";
 import FeatureDirtyBridge from "./FeatureDirtyBridge";
+import { EntityLink } from "../../shared/EntityLink";
 import RemediationScriptPicker, {
   type SelectedScript,
 } from "./RemediationScriptPicker";
@@ -237,7 +238,7 @@ function FieldProblem({ id, problem }: { id: string; problem?: RuleProblem }) {
 function StoredScriptName({ scriptId }: { scriptId: string }) {
   const stored = useStoredName("/scripts", scriptId);
   if (stored.status === "loading") return <>{i18n.t("common:states.loading")}</>;
-  if (stored.status === "known") return <>{stored.name}</>;
+  if (stored.status === "known") return <EntityLink kind="script" id={scriptId} name={stored.name} />;
   return stored.missing ? (
     <>
       {i18n.t(
@@ -1321,7 +1322,9 @@ export default function ComplianceTab({
                                         <div className="flex items-center gap-2">
                                           <span className="inline-flex items-center gap-1.5 rounded-full border bg-muted/30 px-3 py-1 text-xs font-medium">
                                             <FileCode className="h-3 w-3" />
-                                            {rule.remediation.scriptName || (
+                                            {rule.remediation.scriptName && rule.remediation.scriptId ? (
+                                              <EntityLink kind="script" id={rule.remediation.scriptId} name={rule.remediation.scriptName} />
+                                            ) : rule.remediation.scriptName || (
                                               <StoredScriptName scriptId={rule.remediation.scriptId} />
                                             )}
                                           </span>

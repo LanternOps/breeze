@@ -91,17 +91,18 @@
       "archived2": "Archived",
       "features": "Features",
       "noPoliciesYet": "No configuration policies yet. Create one, then choose where it applies.",
-      "page": "Page",
-      "of2": "of",
-      "itsOwningOrganization": "its owning organization",
       "rangeSummary": "{{from}}-{{to}} of {{total}} policies",
       "deviceCountsFailed": "The number of devices per policy could not be read.",
       "organizationFilterLabel": "Organization",
       "allOrganizations": "All organizations",
       "notAppliedFilterLabel": "Not applied",
       "appliesToHeader": "Applies to",
-      "managedByOrganization": "Managed by {{organization}}",
+      "managedByHeader": "Managed by",
+      "managedByYourMsp": "Your MSP",
       "notAppliedChip": "Not applied",
+      "moreActionsFor": "More actions for {{name}}",
+      "openToActivate": "Open to activate",
+      "openToActivateHint": "It applies nowhere yet. Choose where on its page, then activate it.",
       "inUseChip_one": "In use through {{count}} policy",
       "inUseChip_other": "In use through {{count}} policies"
     },
@@ -116,11 +117,7 @@
       "breezeDefaults": "Breeze Defaults",
       "newPolicy": "New Policy",
       "totalPolicies": "Total Policies",
-      "deletePolicy": "Delete Policy",
-      "areYouSureYouWantToDelete": "Are you sure you want to delete",
-      "thisWillAlsoRemoveAllFeatureLinks": "? This will also remove all feature links and assignments. This action cannot be undone.",
-      "delete": "delete",
-      "deleting": "Deleting..."
+      "deletePolicy": "Delete Policy"
     },
     "featureTabs": {
       "featureHidden": "This option is not available on this server.",
@@ -1783,6 +1780,7 @@
       "restoreAction": "Restore",
       "restoreHint": "Restores the policy as Inactive.",
       "deactivateConfirmTitle": "Deactivate this policy?",
+      "deactivateNamedTitle": "Deactivate “{{name}}”?",
       "deactivateConfirmMessage": "It stops applying its settings to the devices it targets directly. You can activate it again later.",
       "deactivateImpactDirect": "It targets {{devices}} directly: they stop receiving its settings.",
       "deactivateImpactNoneVisible": "It targets no devices you can see directly.",
@@ -1794,6 +1792,12 @@
       "deactivatedToast": "Policy deactivated",
       "archivedToast": "Policy archived",
       "restoredToast": "Policy restored as Inactive"
+    },
+    "deletePolicy": {
+      "message": "Delete “{{name}}”? This also deletes its feature settings and where it applies. This cannot be undone.",
+      "deleted": "Policy “{{name}}” deleted.",
+      "notActive": "It is not active, so no device uses its settings through it now.",
+      "devicesUnknown": "The number of devices it applies to could not be read."
     },
     "policyCreate": {
       "title": "New configuration policy",

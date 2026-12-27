@@ -79,7 +79,7 @@ describe('what the form shows is what the evaluator reads', () => {
     expect(minimumFreeGb(rule)).toBe(gb);
   });
 
-  it.each([['GT', 'gt'], [' exact ', 'eq'], ['newest', 'any'], [undefined, 'any'], [5, 'any']])('operator %j is %j', (stored, shown) => {
+  it.each([['GT', 'gte'], [' exact ', 'eq'], ['newest', 'any'], [undefined, 'any'], [5, 'any']])('operator %j is %j', (stored, shown) => {
     expect(shownVersionOperator(stored)).toBe(shown);
   });
 
