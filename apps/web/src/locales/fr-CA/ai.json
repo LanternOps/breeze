@@ -184,7 +184,9 @@
       "session": "Session directe",
       "sessionHint": "Travaillez-y vous-même. Breeze AI agit dans cette conversation et y demande chaque approbation requise.",
       "wispHint": "Votre assistant permanent. Wisp confie les tâches plus longues à des spécialistes et vous fait rapport."
-    }
+    },
+    "listTruncated": "Seules vos {{count}} conversations les plus récentes sont lues ici. Faites une recherche pour trouver les plus anciennes.",
+    "searchTruncated": "D’autres conversations correspondent. Saisissez davantage de texte pour affiner la recherche."
   },
   "aiConversationMove": {
     "openInAssistant": "Ouvrir dans Breeze AI",
@@ -553,7 +555,13 @@
     },
     "createTicket": "Créer un ticket",
     "dismiss": "Fermer",
-    "conversation": "Conversation"
+    "conversation": "Conversation",
+    "sessionClosed": "La conversation de cet onglet a été fermée. Votre prochain message en commence une nouvelle.",
+    "openTicket": "Ouvrir le ticket",
+    "ticketCreated": "Ticket {{number}} créé",
+    "ticketCreatedResolved": "Ticket {{number}} créé et résolu",
+    "ticketNotResolved": "Le ticket a été créé, mais n’a pas pu être résolu automatiquement. Veuillez le résoudre manuellement.",
+    "ticketTimeNotLogged": "Le ticket a été créé, mais le temps n’a pas pu être enregistré."
   },
   "workspaceEmptyState": {
     "title": "Breeze AI",

@@ -178,3 +178,26 @@ describe('transcript removed by retention (#4342 W4)', () => {
     expect(rowEl('s2')).toHaveTextContent('Untitled conversation');
   });
 });
+
+describe('what a row and the list say', () => {
+  it('names the device of a conversation, and keeps the plain word when the name is not known', () => {
+    renderList({ rows: [row('a', { deviceId: 'd1', deviceName: 'WKS-042' }), row('b', { deviceId: 'd2' })] });
+    expect(within(rowEl('a')).getByTestId('workspace-chip-device')).toHaveTextContent('WKS-042');
+    expect(within(rowEl('b')).getByTestId('workspace-chip-device')).toHaveTextContent('Device');
+  });
+
+  it('says that the list ends at the newest conversations', () => {
+    renderList({ rows: [row('a')], truncated: true });
+    expect(screen.getByTestId('ai-conversation-truncated')).toHaveTextContent('Only your 20 newest conversations are read here. Search to find older ones.');
+  });
+
+  it('says that a search left matches out', () => {
+    renderList({ rows: [row('a')], truncated: true, query: 'pa' });
+    expect(screen.getByTestId('ai-conversation-truncated')).toHaveTextContent('More conversations match. Type more to narrow the search.');
+  });
+
+  it('says nothing about an end that was not reached', () => {
+    renderList({ rows: [row('a')] });
+    expect(screen.queryByTestId('ai-conversation-truncated')).toBeNull();
+  });
+});

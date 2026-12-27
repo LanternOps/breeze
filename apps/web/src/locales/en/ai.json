@@ -184,7 +184,9 @@
       "session": "Direct session",
       "sessionHint": "Work on this yourself. Breeze AI acts in this chat and asks here for any approval it needs.",
       "wispHint": "Your standing assistant. Wisp hands longer jobs to specialists and reports back."
-    }
+    },
+    "listTruncated": "Only your {{count}} newest conversations are read here. Search to find older ones.",
+    "searchTruncated": "More conversations match. Type more to narrow the search."
   },
   "aiConversationMove": {
     "openInAssistant": "Open in Breeze AI",
@@ -553,7 +555,13 @@
     },
     "createTicket": "Create Ticket",
     "dismiss": "Dismiss",
-    "conversation": "Conversation"
+    "conversation": "Conversation",
+    "sessionClosed": "The conversation in this tab has been closed. Your next message starts a new one.",
+    "openTicket": "Open ticket",
+    "ticketCreated": "Ticket {{number}} created",
+    "ticketCreatedResolved": "Ticket {{number}} created and resolved",
+    "ticketNotResolved": "Ticket created, but it could not be resolved automatically — please resolve it manually.",
+    "ticketTimeNotLogged": "Ticket created, but the time entry could not be logged."
   },
   "workspaceEmptyState": {
     "title": "Breeze AI",

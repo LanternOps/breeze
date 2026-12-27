@@ -1,13 +1,15 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { AiAttachState, AiPageContext, AiStreamEvent, AiApprovalMode, AiTicketDraft, CreateTicketFromChatInput } from '@breeze/shared';
-import { fetchWithAuth } from './auth';
+import { fetchWithAuth, useAuthStore } from './auth';
 import { openAiSession, type AiSessionView } from './aiSessionOpen';
 import { attachAiSession, attachBackoffMs, shouldReattach, trackAttach, type AttachOutcome } from './aiSessionAttach';
 import { classifySendRefusal } from './aiSendRefusal';
 import { registerLogoutHook } from './logoutHooks';
 import { extractApiError } from '@/lib/apiError';
 import { runAction } from '@/lib/runAction';
+import { navigateTo } from '@/lib/navigation';
+import { hasPermission } from '@/lib/permissions';
 import { classifyHttpFailure, isRetryableAiError, retryModeFor, type AiErrorCode, type AiRetryMode, type AiRetryTarget } from '@/lib/aiErrors';
 import { i18n } from '@/lib/i18n';
 import { findActiveWispGrant, WISP_GRANT_UNUSABLE, wispSessionOrgId, type WispGrantLookup } from '@/lib/wispSession';
@@ -91,6 +93,8 @@ export interface TabState {
    * nothing to read. Not persisted.
    */
   restoreState?: 'loading' | 'failed';
+  /** Why a restored tab came back without its conversation. Said while the tab has none. Not persisted. */
+  lostSession?: 'closed' | 'gone';
   /** A refusal the workspace cannot resolve itself: the banner offers the side panel. */
   errorAction: 'continue_in_panel' | null;
   /**
@@ -535,7 +539,10 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         // Gone, closed, not a chat type, or a topology investigation
         // (side panel only, D4): the tab keeps its slot, not the session.
         if (result.kind !== 'ok' || result.view.type === 'topology') {
-          updateTab(tabId, { sessionId: null, messages: [], wisp: undefined, restoreState: undefined });
+          updateTab(tabId, {
+            sessionId: null, messages: [], wisp: undefined, restoreState: undefined,
+            lostSession: result.kind === 'closed' ? 'closed' : 'gone',
+          });
           void resolveTabWisp(tabId);
           return;
         }
@@ -1386,30 +1393,42 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           const sessionId = tab.sessionId;
           const requestedResolve = payload.status === 'resolved';
           const requestedTime = payload.timeMinutes > 0;
-          const result = await runAction<{ ticketNumber: string; resolved: boolean; timeLogged: boolean; timeLogError?: string }>({
+          const { ticketId, ...result } = await runAction<{ ticketId?: string; ticketNumber: string; resolved: boolean; timeLogged: boolean; timeLogError?: string }>({
             request: () => fetchWithAuth(`/ai/sessions/${sessionId}/ticket`, {
               method: 'POST',
               headers: { 'content-type': 'application/json' },
               body: JSON.stringify(payload),
             }),
-            errorFallback: 'Could not create the ticket.',
+            errorFallback: i18n.t('ai:workspaceChatPanel.errors.createTicket'),
             parseSuccess: (data) => {
-              const d = data as { data?: { internalNumber?: string | null; ticketNumber?: string }; resolved?: boolean; timeLogged?: boolean; timeLogError?: string };
+              const d = data as { data?: { id?: string; internalNumber?: string | null; ticketNumber?: string }; resolved?: boolean; timeLogged?: boolean; timeLogError?: string };
               return {
+                ticketId: d.data?.id,
                 ticketNumber: d.data?.internalNumber ?? d.data?.ticketNumber ?? '',
                 resolved: !!d.resolved,
                 timeLogged: !!d.timeLogged,
                 ...(d.timeLogError ? { timeLogError: d.timeLogError } : {}),
               };
             },
-            successMessage: (r) => `Ticket ${r.ticketNumber} created${r.resolved ? ' and resolved' : ''}`,
+          });
+          // Not runAction's own success toast: that one cannot carry the way to the ticket.
+          const mayOpen = ticketId && hasPermission(useAuthStore.getState().user?.permissions, 'tickets', 'read');
+          showToast({
+            type: 'success',
+            message: result.resolved
+              ? i18n.t('ai:workspaceChatPanel.ticketCreatedResolved', { number: result.ticketNumber })
+              : i18n.t('ai:workspaceChatPanel.ticketCreated', { number: result.ticketNumber }),
+            ...(mayOpen ? {
+              duration: 10_000,
+              action: { label: i18n.t('ai:workspaceChatPanel.openTicket'), onClick: () => { void navigateTo(`/tickets/${ticketId}`); } },
+            } : {}),
           });
           // Partial-success warnings: only when the user asked for something that didn't happen.
           if (requestedResolve && !result.resolved) {
-            showToast({ type: 'warning', message: 'Ticket created, but it could not be resolved automatically — please resolve it manually.' });
+            showToast({ type: 'warning', message: i18n.t('ai:workspaceChatPanel.ticketNotResolved') });
           }
           if (requestedTime && !result.timeLogged) {
-            showToast({ type: 'warning', message: `Ticket created, but the time entry could not be logged.${result.timeLogError ? ` ${result.timeLogError}` : ''}` });
+            showToast({ type: 'warning', message: `${i18n.t('ai:workspaceChatPanel.ticketTimeNotLogged')}${result.timeLogError ? ` ${result.timeLogError}` : ''}` });
           }
           return result;
         },

@@ -13,6 +13,8 @@ import { isChatSessionType } from '@/stores/aiSessionOpen';
 export const SEARCH_DEBOUNCE_MS = 300;
 export const MIN_SEARCH_CHARS = 2;
 const SEARCH_LIMIT = 20;
+/** How many conversations `GET /ai/sessions` answers with when no limit is asked for. */
+export const LIST_LIMIT = 20;
 
 export type ConversationSurface = 'panel' | 'workspace';
 type SessionStatus = 'active' | 'closed' | 'expired';
@@ -23,6 +25,8 @@ export interface ConversationRow {
   orgId: string;
   type: 'general' | 'topology';
   deviceId: string | null;
+  /** Absent when the server did not send it, e.g. the viewer may not read devices. */
+  deviceName?: string;
   status: SessionStatus;
   lastActivityAt?: string;
   createdAt: string;
@@ -50,6 +54,7 @@ function toRow(raw: unknown): BaseRow | null {
   const lastActivityAt = str(r.lastActivityAt);
   const matchedContent = str(r.matchedContent);
   const transcriptPurgedAt = str(r.transcriptPurgedAt);
+  const deviceName = str(r.deviceName);
   return {
     id,
     title: str(r.title) ?? null,
@@ -58,6 +63,7 @@ function toRow(raw: unknown): BaseRow | null {
     deviceId: str(r.deviceId) ?? null,
     status: status as SessionStatus,
     createdAt,
+    ...(deviceName ? { deviceName } : {}),
     ...(lastActivityAt ? { lastActivityAt } : {}),
     ...(matchedContent ? { matchedContent } : {}),
     ...(transcriptPurgedAt ? { transcriptPurgedAt } : {}),
@@ -121,10 +127,12 @@ function useWorkspaceTabSessionIds(): ReadonlySet<string> {
 export function useAiConversationSource({ surface }: { surface: ConversationSurface }) {
   const [list, setList] = useState<BaseRow[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [listFull, setListFull] = useState(false);
   const [listError, setListError] = useState<string | null>(null);
 
   const [query, setQuery] = useState('');
   const [hits, setHits] = useState<BaseRow[]>([]);
+  const [hitsCut, setHitsCut] = useState(false);
   const [isSearching, setIsSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
 
@@ -141,6 +149,8 @@ export function useAiConversationSource({ surface }: { surface: ConversationSurf
         const data = await res.json();
         if (!alive) return;
         setList(rowsOf(data));
+        // Counted as sent: rows this surface drops below still took a place.
+        setListFull((data as { data: unknown[] }).data.length >= LIST_LIMIT);
       } catch (err) {
         if (!alive) return;
         console.error('[AI] Failed to load conversations:', err);
@@ -156,6 +166,7 @@ export function useAiConversationSource({ surface }: { surface: ConversationSurf
   useEffect(() => {
     if (!searching) {
       setHits([]);
+      setHitsCut(false);
       setIsSearching(false);
       setSearchError(null);
       return;
@@ -170,11 +181,13 @@ export function useAiConversationSource({ surface }: { surface: ConversationSurf
         const data = await res.json();
         if (!current) return;
         setHits(rowsOf(data));
+        setHitsCut((data as { truncated?: unknown }).truncated === true);
         setSearchError(null);
       } catch (err) {
         if (!current) return;
         console.error('[AI] Conversation search failed:', err);
         setHits([]);
+        setHitsCut(false);
         setSearchError('search_failed');
       } finally {
         if (current) setIsSearching(false);
@@ -199,6 +212,8 @@ export function useAiConversationSource({ surface }: { surface: ConversationSurf
 
   return {
     items,
+    /** The server has more than it sent. */
+    truncated: searching ? hitsCut : listFull,
     query,
     setQuery,
     isLoading,

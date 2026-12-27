@@ -184,7 +184,9 @@
       "session": "Doğrudan oturum",
       "sessionHint": "Bunun üzerinde kendiniz çalışın. Breeze AI bu sohbette işlem yapar ve gereken her onayı burada ister.",
       "wispHint": "Kalıcı asistanınız. Wisp uzun işleri uzmanlara devreder ve sonucu bildirir."
-    }
+    },
+    "listTruncated": "Burada yalnızca en yeni {{count}} konuşmanız okunur. Daha eskileri için arama yapın.",
+    "searchTruncated": "Eşleşen başka konuşmalar da var. Aramayı daraltmak için daha fazla yazın."
   },
   "aiConversationMove": {
     "openInAssistant": "Breeze AI'da aç",
@@ -553,7 +555,13 @@
     },
     "createTicket": "Bilet Oluştur",
     "dismiss": "Kapat",
-    "conversation": "Konuşma"
+    "conversation": "Konuşma",
+    "sessionClosed": "Bu sekmedeki konuşma kapatıldı. Sonraki mesajınız yeni bir konuşma başlatır.",
+    "openTicket": "Bileti aç",
+    "ticketCreated": "{{number}} numaralı bilet oluşturuldu",
+    "ticketCreatedResolved": "{{number}} numaralı bilet oluşturuldu ve çözüldü",
+    "ticketNotResolved": "Bilet oluşturuldu ancak otomatik olarak çözülemedi. Lütfen elle çözün.",
+    "ticketTimeNotLogged": "Bilet oluşturuldu ancak zaman kaydı girilemedi."
   },
   "workspaceEmptyState": {
     "title": "Breeze AI",

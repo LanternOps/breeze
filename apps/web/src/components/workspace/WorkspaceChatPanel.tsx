@@ -130,6 +130,7 @@ export default function WorkspaceChatPanel({ tab, onContinueInPanel }: Workspace
           <WorkspaceSessionChips
             orgId={tab.orgId}
             deviceLabel={tab.deviceLabel}
+            deviceId={tab.deviceId}
             m365ConnectionId={tab.m365ConnectionId}
           />
         </div>
@@ -199,6 +200,13 @@ export default function WorkspaceChatPanel({ tab, onContinueInPanel }: Workspace
         >
           {t("aiConversationMove.joinedMidResponse")}
         </div>
+      )}
+
+      {/* A restored tab without its old conversation is empty for a reason. */}
+      {!tab.sessionId && tab.lostSession && (
+        <p className="border-b px-4 py-2 text-xs text-muted-foreground" role="status" data-testid="workspace-lost-session">
+          {tab.lostSession === "closed" ? t("workspaceChatPanel.sessionClosed") : t("aiErrorBanner.conversationGone")}
+        </p>
       )}
 
       <StateRegion

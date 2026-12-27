@@ -320,3 +320,32 @@ describe('openIn', () => {
     expect(renders).toBe(settled);
   });
 });
+
+describe('where the list ends', () => {
+  it('counts what the server sent, before topology rows are dropped', async () => {
+    listRows = Array.from({ length: 20 }, (_, i) => row(`${A.slice(0, -2)}${10 + i}`, i < 5 ? { type: 'topology' } : {}));
+    const { result } = renderHook(() => useAiConversationSource({ surface: 'workspace' }));
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(result.current.items).toHaveLength(15);
+    expect(result.current.truncated).toBe(true);
+  });
+
+  it('is not cut below 20, and carries the device name', async () => {
+    listRows = [row(A, { deviceId: 'dev-1', deviceName: 'WKS-042' })];
+    const { result } = renderHook(() => useAiConversationSource({ surface: 'workspace' }));
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(result.current.truncated).toBe(false);
+    expect(result.current.items[0]?.deviceName).toBe('WKS-042');
+  });
+
+  it('takes the answer of the server for a search', async () => {
+    fetchMock.mockImplementation(async (url: string | URL | Request) =>
+      json(String(url).startsWith('/ai/sessions/search') ? { data: [hit(A)], truncated: true } : { data: [] }));
+    const { result } = renderHook(() => useAiConversationSource({ surface: 'workspace' }));
+    act(() => result.current.setQuery('disk'));
+    await waitFor(() => expect(result.current.items).toHaveLength(1), { timeout: 2000 });
+    expect(result.current.truncated).toBe(true);
+    act(() => result.current.setQuery(''));
+    await waitFor(() => expect(result.current.truncated).toBe(false));
+  });
+});
