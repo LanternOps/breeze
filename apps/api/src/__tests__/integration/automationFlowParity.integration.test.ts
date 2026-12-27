@@ -33,7 +33,9 @@
  *    being the device's own dispatch error (#10705). Same recipients, title,
  *    device and count — the message body differs.
  * A third is pinned in its own cases (#15407): an offline device under
- * `whenOffline: skip` is skipped by legacy but failed by the flow step.
+ * `whenOffline: skip` is skipped by legacy but failed by the flow step, so only
+ * the flow sends a failure notice for it. The later actions agree: under stop
+ * and notify neither engine runs them on that device, under continue both do.
  *
  * Mocked: the BullMQ producers (adds are recorded and `execute-run` jobs are
  * drained by calling the runtime), the automation.started publish, the
@@ -561,12 +563,19 @@ describe('legacy ↔ converted flow effect parity (real Postgres, #5221 B7)', ()
     // Every device is offline, so the flow step fails all three without dispatching. It
     // records an offline skip's reason only in the device row's output (no error column).
     const { row, legacy, flow } = await scheduleScriptFixture('notify', null, 'skip');
-    // Legacy records them as skipped: no failure notice, and the later action runs (#15407).
+    // Legacy records them as skipped: no failure notice, and no later action either (#15407).
     expect(legacy.rawFailureNoticeMessages).toEqual([]);
-    expect(legacy.notices).toHaveLength(3);
+    expect(legacy.notices).toEqual([]);
+    expect(flow.notices).toHaveLength(3);
     expect(flow.rawFailureNoticeMessages).toEqual(['dev0', 'dev1', 'dev2'].map(
       (d) => `Automation ${row.name} action 1 failed on <${d}>: Device is offline, cannot execute command`,
     ));
+  }, 120_000);
+
+  runDb('offline devices under skip and continue: every device gets the later action in both engines (#15407)', async () => {
+    const { legacy, flow } = await scheduleScriptFixture('continue', null, 'skip');
+    expect(legacy.notices).toHaveLength(3);
+    expectParity(legacy, flow);
   }, 120_000);
 
   runDb('event + send_notification with a filter: a matching event notifies, a non-matching one does nothing', async () => {
@@ -693,18 +702,10 @@ describe('legacy ↔ converted flow effect parity (real Postgres, #5221 B7)', ()
 
       expect(legacy.dispatches).toHaveLength(1);
       expect(legacy.dispatches[0]).toContain(whenOffline === 'skip' ? '"reject"' : '"queue"');
-      if (whenOffline === 'queue') {
-        expectParity(legacy, flow);
-        return;
-      }
-      // The documented difference, pinned (#15407): legacy records an offline device under
-      // skip as skipped, so its later actions still run. The flow step counts it as failed
-      // (runScriptOnTargets.ts), so its later steps leave the device out.
-      expect(flow.dispatches).toEqual(legacy.dispatches);
-      expect(legacy.order.dev0!.map((o) => o.split(':')[0])).toEqual(['dispatch', 'notice']);
-      expect(flow.order.dev0!.map((o) => o.split(':')[0])).toEqual(['dispatch']);
-      expect(legacy.notices).toHaveLength(1);
-      expect(flow.notices).toEqual([]);
+      expectParity(legacy, flow);
+      // Under stop, a device left out by skip gets no later action in either engine (#15407).
+      expect(legacy.order.dev0!.map((o) => o.split(':')[0]))
+        .toEqual(whenOffline === 'skip' ? ['dispatch'] : ['dispatch', 'notice']);
     }, 120_000);
   }
 });

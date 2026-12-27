@@ -53,7 +53,8 @@ export const automationActionSchema = z.discriminatedUnion('type', [
     // time. 'queue' (the default) persists the command with a delivery
     // deadline and the agent claims it on its next successful heartbeat;
     // 'skip' leaves the device out: the step is recorded as skipped, not
-    // failed (#15407). Defaulted rather than optional so a stored action
+    // failed, and its later actions are skipped too unless the automation's
+    // onFailure is 'continue' (#15407). Defaulted rather than optional so a stored action
     // authored before this field existed reads as 'queue'.
     whenOffline: z.enum(['queue', 'skip']).default('queue'),
   }),

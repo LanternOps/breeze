@@ -63,6 +63,7 @@ import {
   claimAutomationActionDispatches,
   readAutomationActionState,
   claimAutomationFailureNotification,
+  skipLaterAutomationActionsInDispatch,
   failPendingAutomationActions,
   recordAutomationActionDispatch,
   reconcileAutomationRun,
@@ -1637,8 +1638,9 @@ type ActionExecutionOutcome =
     }
   | { status: 'succeeded' }
   // #4919 — a device maintenance window suppressed the dispatch. Deliberately
-  // NOT 'failed': the run stays green, trailing actions still execute, and no
-  // on-failure notification fires. An operator's maintenance window, or an
+  // NOT 'failed': the run stays green, trailing actions still execute (after an
+  // offline skip only under "continue", see `offlineSkip`), and no on-failure
+  // notification fires. An operator's maintenance window, or an
   // offline device under "When offline: Skip" (#15407), is a policy decision,
   // not an automation defect — the same classification the
   // `maintenance_window` admission-gate skip already carries.
@@ -1655,6 +1657,12 @@ type ActionExecutionResult = {
    * in place of this one. `outcome` here is a pre-send placeholder.
    */
   afterCommit?: () => Promise<ActionExecutionResult>;
+  /**
+   * #15407 — skipped because the device is offline and the action says "When
+   * offline: Skip". Unless "On failure" is Continue, the device's later
+   * actions are skipped too. A maintenance window skip never sets this.
+   */
+  offlineSkip?: true;
 };
 
 /**
@@ -1947,6 +1955,8 @@ function throwIfTenantRefusedDispatch(dispatch: DispatchScriptResult, deviceId: 
  * The dispatch refusals that are the operator's own choice, recorded as a skip
  * instead of a failure: a maintenance window that suppresses scripts (#4919),
  * and an offline device when THIS action says "When offline: Skip" (#15407).
+ * Only the offline skip leaves the device out of its later actions, and only
+ * when "On failure" is Stop or Notify (`offlineSkip`).
  * Returns null for every other refusal, including `device_offline` on an
  * action that asked to queue: that one did not get what the operator asked for.
  */
@@ -1968,6 +1978,7 @@ function operatorChosenSkip(
       deviceId: context.device.id,
       details: { reason: refusal.code, ...details },
     }),
+    ...(refusal.code === 'device_offline' ? { offlineSkip: true as const } : {}),
   };
 }
 
@@ -2782,11 +2793,19 @@ async function skipTrailingAutomationActions(
   }
 }
 
+/**
+ * #15407 — stored on a device's later actions after an offline skip under Stop
+ * or Notify. A replay recognises the row by it and stops the device there, as
+ * the first attempt did.
+ */
+const SKIPPED_AFTER_OFFLINE_MESSAGE = 'Skipped: the device was offline at an earlier action';
+
 const REPLAYED_ACTION_MESSAGE =
   'Action already dispatched by an earlier attempt of this run; not dispatched again';
 
 type ReplayedAction =
   | { kind: 'terminal_ok' }
+  | { kind: 'left_out_offline' }
   | { kind: 'terminal_failed'; message: string }
   | { kind: 'in_flight' };
 
@@ -2798,8 +2817,9 @@ type ReplayedAction =
  */
 function classifyReplayedAction(state: AutomationActionLedgerState): ReplayedAction {
   switch (state.status) {
-    case 'succeeded':
     case 'skipped':
+      return { kind: state.message === SKIPPED_AFTER_OFFLINE_MESSAGE ? 'left_out_offline' : 'terminal_ok' };
+    case 'succeeded':
       return { kind: 'terminal_ok' };
     case 'failed':
     case 'timed_out':
@@ -3811,6 +3831,10 @@ async function executeAutomationActionsInOrder(args: {
       });
       return;
     }
+    if (replayed.kind === 'left_out_offline') {
+      activeDeviceIds.delete(device.id);
+      return;
+    }
     if (replayed.kind === 'in_flight') {
       hasNonterminalActions = true;
       if (!hasCorrelation(state)) {
@@ -4047,6 +4071,16 @@ async function executeAutomationActionsInOrder(args: {
                 `Automation action claim was not stamped (run=${args.runId} device=${currentDevice.id} action=${actionIndex})`,
               );
             }
+            if (result.offlineSkip && args.onFailure !== 'continue') {
+              // In THIS transaction: a replay after a crash, with the device
+              // online again, must not find a later action still pending.
+              await skipLaterAutomationActionsInDispatch({
+                runId: args.runId,
+                deviceId: currentDevice.id,
+                afterActionIndex: actionIndex,
+                message: SKIPPED_AFTER_OFFLINE_MESSAGE,
+              });
+            }
             return { currentDevice, result } as const;
           });
           if ('refused' in admitted) {
@@ -4058,6 +4092,8 @@ async function executeAutomationActionsInOrder(args: {
             await applyReplayedAction(currentDevice, actionIndex, admitted.replayed);
             return;
           }
+          // Left out, not failed: no failure policy and no notification.
+          if (admitted.result.offlineSkip && args.onFailure !== 'continue') activeDeviceIds.delete(currentDevice.id);
           // Committed: the rows are visible to the agent result path now.
           const result = admitted.result.afterCommit
             ? await admitted.result.afterCommit()

@@ -266,8 +266,10 @@ describe('executeCommandAction — offline policy', () => {
 
 /**
  * #15407 — "When offline: Skip" is the operator's own choice, so the refusal it
- * asks for is a skip (run stays green, later actions run, nobody is paged),
- * exactly like a maintenance window. Any other refusal stays a failure.
+ * asks for is a skip (run stays green, nobody is paged), like a maintenance
+ * window. Any other refusal stays a failure. Whether the later actions run is
+ * decided from `offlineSkip` and "On failure" (automationRuntime.replayIdempotency
+ * tests); a maintenance window skip never sets it.
  */
 describe('an offline device under whenOffline (#15407)', () => {
   const OFFLINE = {
@@ -308,11 +310,22 @@ describe('an offline device under whenOffline (#15407)', () => {
       details: { reason: 'device_offline', ...details },
     });
 
+    expect(result.offlineSkip).toBe(true);
+
     // The reason reaches the stored action result, not only the run log.
     await persistActionExecutionOutcome(RUN_ID, DEVICE.id, 2, result);
     expect(recordDispatchMock).toHaveBeenCalledWith(expect.objectContaining({
       actionIndex: 2, status: 'skipped', message: OFFLINE.error,
     }));
+  });
+
+  it.each(ACTIONS)('$type with Skip in a maintenance window is not an offline skip', async ({ run }) => {
+    dispatchMock.mockResolvedValue({ ok: false, code: 'maintenance_suppressed', error: 'In maintenance' });
+
+    const result = await run({ whenOffline: 'skip' });
+
+    expect(result.outcome).toEqual({ status: 'skipped', message: 'In maintenance' });
+    expect(result.offlineSkip).toBeUndefined();
   });
 
   it.each(ACTIONS.flatMap((action) => [

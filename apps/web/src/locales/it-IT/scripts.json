@@ -142,7 +142,7 @@
         "alsoNotified": "Notificati anche:",
         "removeChannel": "Non notificare più {{name}}"
       },
-      "meaning": "Conta come non riuscita solo un’azione che non può essere avviata o inviata; un’azione saltata per un dispositivo offline (con l’opzione Salta), una finestra di manutenzione, un sistema non supportato o una versione già aggiornata non conta, e ciò che un’azione fa in seguito sul dispositivo non interrompe nulla e non avvisa nessuno."
+      "meaning": "Conta come non riuscita solo un’azione che non può essere avviata o inviata; un’azione saltata per un dispositivo offline (con l’opzione Salta), una finestra di manutenzione, un sistema non supportato o una versione già aggiornata non conta, e ciò che un’azione fa in seguito sul dispositivo non interrompe nulla e non avvisa nessuno. Dopo che un dispositivo offline è stato saltato con l’opzione Salta, le azioni rimanenti vengono eseguite su quel dispositivo solo con Continua."
     },
     "actions": {
       "saveAutomation": "Salva attività",
@@ -184,7 +184,7 @@
       }
     },
     "hints": {
-      "whenOffline": "Il lavoro in coda attende il dispositivo e viene eseguito alla connessione successiva, oppure scade dopo 7 giorni. Salta esclude il dispositivo: il passaggio viene registrato come saltato, non come non riuscito."
+      "whenOffline": "Il lavoro in coda attende il dispositivo e viene eseguito alla connessione successiva, oppure scade dopo 7 giorni. Salta esclude il dispositivo: il passaggio viene registrato come saltato, non come non riuscito. Con Interrompi esecuzione o Interrompi e notifica, anche le azioni successive vengono saltate su quel dispositivo; con Continua vengono comunque eseguite."
     },
     "placeholders": {
       "name": "Controllo manutenzione giornaliero",

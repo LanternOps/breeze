@@ -12,6 +12,7 @@ const {
   stampClaimedActionOutcomeMock,
   readActionStateMock,
   claimFailureNotificationMock,
+  skipLaterMock,
 } = vi.hoisted(() => ({
   resolveOwnedAutomationReferencesMock: vi.fn(),
   seedActionResultsMock: vi.fn(),
@@ -24,6 +25,7 @@ const {
   stampClaimedActionOutcomeMock: vi.fn(),
   readActionStateMock: vi.fn(),
   claimFailureNotificationMock: vi.fn(),
+  skipLaterMock: vi.fn(),
 }));
 
 vi.mock('./automationActionResults', () => ({
@@ -35,6 +37,7 @@ vi.mock('./automationActionResults', () => ({
   stampClaimedAutomationActionOutcome: stampClaimedActionOutcomeMock,
   readAutomationActionState: readActionStateMock,
   claimAutomationFailureNotification: claimFailureNotificationMock,
+  skipLaterAutomationActionsInDispatch: skipLaterMock,
 }));
 
 vi.mock('./automationReferenceAuthorization', () => ({
@@ -1015,13 +1018,13 @@ describe('executeConfigPolicyAutomationRun', () => {
     }));
   });
 
-  it('an offline device under Skip leaves the run completed, still runs the next action and notifies nobody (#15407)', async () => {
+  it.each(['stop', 'notify', 'continue'] as const)('an offline device under Skip with %s leaves the run completed and notifies nobody; only continue goes on (#15407)', async (onFailure) => {
     const automation = makeConfigPolicyAutomation({
       actions: [
         { type: 'execute_command', command: 'echo one', whenOffline: 'skip' },
         { type: 'execute_command', command: 'echo two', whenOffline: 'skip' },
       ],
-      onFailure: 'notify',
+      onFailure,
     });
 
     let selectCallCount = 0;
@@ -1072,12 +1075,21 @@ describe('executeConfigPolicyAutomationRun', () => {
     const result = await executeConfigPolicyAutomationRun(automation, 'cp-1', ['dev-1'], 'scheduler');
 
     expect(result).toMatchObject({ status: 'completed', devicesFailed: 0 });
-    expect(dispatchScriptToDevice).toHaveBeenCalledTimes(2);
-    for (const actionIndex of [0, 1]) {
+    const attempted = onFailure === 'continue' ? [0, 1] : [0];
+    expect(dispatchScriptToDevice).toHaveBeenCalledTimes(attempted.length);
+    for (const actionIndex of attempted) {
       expect(recordActionDispatchMock).toHaveBeenCalledWith(expect.objectContaining({
         runId: 'run-1', deviceId: 'dev-1', actionIndex, status: 'skipped',
         message: 'Device is offline, cannot execute command',
       }));
+    }
+    if (onFailure === 'continue') {
+      expect(skipLaterMock).not.toHaveBeenCalled();
+    } else {
+      expect(skipLaterMock).toHaveBeenCalledWith({
+        runId: 'run-1', deviceId: 'dev-1', afterActionIndex: 0,
+        message: 'Skipped: the device was offline at an earlier action',
+      });
     }
     expect(claimFailureNotificationMock).not.toHaveBeenCalled();
   });

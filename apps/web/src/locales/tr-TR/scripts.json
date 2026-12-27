@@ -142,7 +142,7 @@
         "alsoNotified": "Ayrıca bildirim gönderilenler:",
         "removeChannel": "{{name}} kanalına bildirimi durdur"
       },
-      "meaning": "Yalnızca başlatılamayan veya gönderilemeyen bir işlem başarısız sayılır; çevrimdışı cihaz (Atla seçiliyken), bakım penceresi, desteklenmeyen sistem veya zaten güncel sürüm nedeniyle atlanan bir işlem sayılmaz ve bir işlemin sonrasında cihazda yaptıkları hiçbir şeyi durdurmaz, kimseye bildirim göndermez."
+      "meaning": "Yalnızca başlatılamayan veya gönderilemeyen bir işlem başarısız sayılır; çevrimdışı cihaz (Atla seçiliyken), bakım penceresi, desteklenmeyen sistem veya zaten güncel sürüm nedeniyle atlanan bir işlem sayılmaz ve bir işlemin sonrasında cihazda yaptıkları hiçbir şeyi durdurmaz, kimseye bildirim göndermez. Çevrimdışı bir cihaz Atla seçeneğiyle dışarıda bırakıldığında, kalan işlemler o cihazda yalnızca Devam et seçiliyken çalışır."
     },
     "actions": {
       "saveAutomation": "İşi kaydet",
@@ -184,7 +184,7 @@
       }
     },
     "hints": {
-      "whenOffline": "Kuyruğa alınan iş cihazı bekler ve bir sonraki bağlantısında çalışır ya da 7 gün sonra sona erer. Atla cihazı dışarıda bırakır: adım başarısız değil, atlandı olarak kaydedilir."
+      "whenOffline": "Kuyruğa alınan iş cihazı bekler ve bir sonraki bağlantısında çalışır ya da 7 gün sonra sona erer. Atla cihazı dışarıda bırakır: adım başarısız değil, atlandı olarak kaydedilir. Yürütmeyi Durdur veya Durdur ve Bildir seçiliyken sonraki işlemler de bu cihazda atlanır; Devam et seçiliyken yine de çalışır."
     },
     "placeholders": {
       "name": "Günlük bakım kontrolü",

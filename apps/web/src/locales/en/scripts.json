@@ -142,7 +142,7 @@
         "alsoNotified": "Also notified:",
         "removeChannel": "Stop notifying {{name}}"
       },
-      "meaning": "Only an action that cannot be started or sent counts as failed; one skipped for an offline device set to Skip, a maintenance window, an unsupported system or an already current version does not, and what an action does on the device afterwards stops nothing and notifies nobody."
+      "meaning": "Only an action that cannot be started or sent counts as failed; one skipped for an offline device set to Skip, a maintenance window, an unsupported system or an already current version does not, and what an action does on the device afterwards stops nothing and notifies nobody. After an offline device set to Skip, the remaining actions run on that device only with Continue."
     },
     "actions": {
       "saveAutomation": "Save job",
@@ -184,7 +184,7 @@
       }
     },
     "hints": {
-      "whenOffline": "Queued work waits for the device and runs on its next check-in, or expires after 7 days. Skip leaves the device out: the step is recorded as skipped, not failed."
+      "whenOffline": "Queued work waits for the device and runs on its next check-in, or expires after 7 days. Skip leaves the device out: the step is recorded as skipped, not failed. With Stop Execution or Stop & Notify, the later actions are skipped on that device too; with Continue they still run."
     },
     "placeholders": {
       "name": "Daily maintenance check",

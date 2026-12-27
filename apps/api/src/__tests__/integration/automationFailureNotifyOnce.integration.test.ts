@@ -258,7 +258,7 @@ describe('automation on-failure notification is sent once — real PostgreSQL (#
     ));
     expect(skipped.map((row) => [row.status, row.message])).toEqual([
       ['skipped', 'Device is offline, cannot execute command'],
-      ['skipped', 'Device is offline, cannot execute command'],
+      ['skipped', 'Skipped: the device was offline at an earlier action'],
     ]);
     const [deviceResult] = await getTestDb().select().from(automationRunDeviceResults).where(and(
       eq(automationRunDeviceResults.runId, f.runId),
