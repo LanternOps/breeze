@@ -183,6 +183,17 @@ describe('createFleetDeploymentRequest', () => {
     });
   });
 
+  it('gives every deployment of a request the schedule type of the request', async () => {
+    resolvesTo({ [OA]: ['d1'], [OB]: ['d2'] }, { [OA]: 'Org A', [OB]: 'Org B' });
+    noEarlierRows(2);
+    h.createMock.mockResolvedValueOnce(created('dep-a')).mockResolvedValueOnce(created('dep-b'));
+
+    await call({ scheduleType: 'scheduled', scheduledAt: '2099-01-01T00:00:00.000Z' });
+
+    expect(h.createMock.mock.calls.map(([input]) => [input.orgId, input.payload.scheduleType]))
+      .toEqual([[OA, 'scheduled'], [OB, 'scheduled']]);
+  });
+
   it('maps a failed deployment to failed with its message', async () => {
     resolvesTo({ [OA]: ['d1'] }, { [OA]: 'Org A' });
     noEarlierRows(1);
