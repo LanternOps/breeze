@@ -312,7 +312,7 @@ test('known_flake needs every failing id corroborated, from another PR or a merg
 test('a failed job outside CI Success needs is ignored (Test Agent (race) does not block)', () => {
   assert.ok(!requiredJobs.has('test-agent-race'));
   const fx = clone(fixture('synthetic-aggregate-only'));
-  fx.facts.jobs.unshift(vitestJob({ name: 'Test Agent (race)', jobId: 'test-agent-race', label: 'agent-race', runner: 'go', conclusion: 'cancelled' }));
+  fx.facts.jobs.unshift(vitestJob({ name: 'Test Agent (race, shard 1/2)', jobId: 'test-agent-race', label: 'agent-race-1', runner: 'go', conclusion: 'cancelled' }));
   assert.deepEqual(classify(fx).evidence, ['aggregate_only']);
   // Without the needs list every failed job counts.
   assert.equal(classifyRun(fx.facts, { ...ctxFor(fx), requiredJobs: undefined }).class, 'unknown');
