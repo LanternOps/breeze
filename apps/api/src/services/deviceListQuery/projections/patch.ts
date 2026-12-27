@@ -90,7 +90,8 @@ function lateral(args: DeviceListPatchProjectionArgs): SQL {
   const device = listedDevice();
   const count = (predicate: SQL) => sql`count(*) FILTER (WHERE ${predicate})::int`;
   // Only a patch still outstanding on the device can count as failed, so only
-  // attempts at those are read. An array, read once: `failedInstallAttemptPatchesSql`
+  // attempts at those are read. An array, so built once for each of the two
+  // attempt sources and not once per attempt: `failedInstallAttemptPatchesSql`
   // needs a test on the attempt, not a side to join from.
   const isOutstandingPatch = (patchId: SQL): SQL =>
     sql`${patchId} = ANY (ARRAY(SELECT dp.patch_id ${patchRows({}, device, false)} AND ${outstanding()}))`;

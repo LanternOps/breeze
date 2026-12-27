@@ -24,8 +24,9 @@ import { DeviceListQueryError } from '../../services/deviceListQuery/errors';
 import { runDeviceListQuery } from '../../services/deviceListQuery/run';
 
 /**
- * One line per LIST_QUERY_TIMEOUT: which read went over its budget, for which
- * kind of list. It holds names only, never a filter value, the search text, an
+ * One line per LIST_QUERY_TIMEOUT: which read was `cancelled` over its time
+ * limit, or not started because the reads before it had used the request's
+ * deadline (`cancelled` false), and for which kind of list. It holds names only, never a filter value, the search text, an
  * id or a projection's args; a `custom.<key>` sort key is a name the customer
  * chose, so it is logged as `custom`.
  */
@@ -34,6 +35,7 @@ function warnListTimeout(query: DeviceListQueryInput, error: DeviceListQueryErro
   console.warn(JSON.stringify({
     event: 'device_list_query_timeout',
     read: error.read ?? null,
+    cancelled: error.cause !== undefined,
     projections: (query.include ?? []).map((projection) => projection.name),
     sortKey: sortKey?.startsWith('custom.') ? 'custom' : sortKey,
     elapsedMs,

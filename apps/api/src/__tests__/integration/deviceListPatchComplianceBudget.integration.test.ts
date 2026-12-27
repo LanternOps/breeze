@@ -8,7 +8,7 @@
  *
  * Seeded to that shape, against real Postgres as `breeze_app`: the page must
  * load inside the budget, read each device's commands once, and parse a
- * command result at most once per (device, named patch). The bounds count
+ * command result at most once per (device, outstanding patch). The bounds count
  * plan work, not time, as deviceListPatchQueryWork.integration.test.ts does.
  *
  * #15466: that one pass over a device's attempts was itself run again for each
@@ -121,6 +121,11 @@ async function useNestedLoopsOnly(): Promise<void> {
   for (const setting of NESTED_LOOPS_ONLY) await db.execute(sql.raw(`SET LOCAL ${setting} = off`));
 }
 
+/** The settings took: no join keeps its inner side, so a repeated pass would show. */
+function expectNestedLoopsOnly(plan: PlanNode): void {
+  expect(nodesOf(plan).map((node) => node['Node Type']).filter((type) => /^(Hash Join|Merge Join|Materialize|Memoize)$/.test(type))).toEqual([]);
+}
+
 /**
  * The statements `work` sends that match `pattern`, each planned and run again
  * in the same transaction, after `prepare` (planner settings).
@@ -231,7 +236,7 @@ function partner(f: TwoPartners): { auth: DeviceListAuth; context: DbAccessConte
 const over = (name: string, n: number, bound: number): string[] => (n <= bound ? [] : [`${name}: ${n} > ${bound}`]);
 
 describe('POST /devices/query: the Compliance list inside its budget (#14489)', () => {
-  runDb('all rings: one pass over each device\'s install attempts, one parse per named patch', async () => {
+  runDb('all rings: one pass over each device\'s install attempts, one parse per outstanding patch', async () => {
     const f = await seedReal();
     const { auth, context } = partner(f);
     const query = listQuery({ pageSize: PAGE_SIZE, include: [{ name: 'patch', args: {} }], sort: { key: 'patch.attention', dir: 'desc' } }) as DeviceListQueryInput;
@@ -243,6 +248,7 @@ describe('POST /devices/query: the Compliance list inside its budget (#14489)', 
     // One read of the command history per listed device (it was one per outstanding row, three times over).
     expect(scansOf(page, 'device_commands')).toBeLessThanOrEqual(DEVICES);
     // A command result is parsed at most once per (device, outstanding patch).
+    expect(resultParses(page)).toBeGreaterThan(0);
     expect(resultParses(page)).toBeLessThanOrEqual(DEVICES * PENDING);
     // Job results for patches that are no longer outstanding are not read (the index finds the others).
     expect(scansOf(page, 'patch_job_results')).toBeGreaterThan(0);
@@ -263,8 +269,7 @@ describe('POST /devices/query: the Compliance list inside its budget (#14489)', 
     expect(value.data).toHaveLength(FEW_DEVICES);
     expect(plans).toHaveLength(1);
     const page = plans[0]!;
-    // The settings took: no join keeps its inner side, so a repeated pass would show.
-    expect(nodesOf(page).filter((node) => /^(Hash Join|Merge Join|Materialize|Memoize)$/.test(node['Node Type']))).toEqual([]);
+    expectNestedLoopsOnly(page);
     const misses: string[] = [];
     for (const table of ['patch_job_results', 'device_commands']) {
       expect(scansOf(page, table), table).toBeGreaterThan(0);
@@ -274,6 +279,7 @@ describe('POST /devices/query: the Compliance list inside its budget (#14489)', 
     // result parsed. (An index scan in patch order tests the array on each entry; the case above has the bound on reads.)
     misses.push(...over('job results returned', rowsReturned(page, 'patch_job_results'), FEW_DEVICES * JOB_OUTSTANDING));
     misses.push(...over('job lookups', scansOf(page, 'patch_jobs'), FEW_DEVICES * JOB_OUTSTANDING));
+    expect(resultParses(page)).toBeGreaterThan(0);
     misses.push(...over('command results parsed', resultParses(page), FEW_DEVICES * PENDING));
     expect(misses).toEqual([]);
   }, 120_000);
@@ -309,7 +315,11 @@ describe('POST /devices/query: the Compliance list inside its budget (#14489)', 
           plansOf(() => runDeviceListQuery(auth, undefined, query), /WITH list_|AS agent_count/, useNestedLoopsOnly));
         expect(plans, name).toHaveLength(2);
         const [page, count] = plans;
+        expectNestedLoopsOnly(page!);
+        expectNestedLoopsOnly(count!);
         for (const table of ['patch_job_results', 'device_commands']) {
+          expect(scansOf(page!, table), name).toBeGreaterThan(0);
+          if (name.startsWith('filter')) expect(scansOf(count!, table), name).toBeGreaterThan(0);
           // The page also reads the projection's own values, once per listed device.
           misses.push(...over(`${name} ${JSON.stringify(Object.keys(args))} page ${table}`, scansOf(page!, table), 2 * FEW_DEVICES));
           misses.push(...over(`${name} ${JSON.stringify(Object.keys(args))} count ${table}`, scansOf(count!, table), name.startsWith('filter') ? FEW_DEVICES : 0));

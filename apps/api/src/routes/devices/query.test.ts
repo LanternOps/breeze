@@ -182,14 +182,14 @@ describe('POST /devices/query', () => {
       expect(await res.json()).not.toHaveProperty('read');
       expect(lines).toHaveLength(1);
       const { elapsedMs, ...line } = JSON.parse(lines[0]!);
-      expect(line).toEqual({ event: 'device_list_query_timeout', read: 'page', projections: ['patch'], sortKey: 'patch.attention' });
+      expect(line).toEqual({ event: 'device_list_query_timeout', read: 'page', cancelled: true, projections: ['patch'], sortKey: 'patch.attention' });
       expect(elapsedMs).toBeGreaterThanOrEqual(0);
       for (const text of ['secret', RING, ORG_A]) expect(lines[0]).not.toContain(text);
     });
 
     it('a custom field sort is logged without the field\'s name; no sort and no projection are empty', async () => {
       const custom = await logged(listQueryTimeout(undefined, 'counts'), { ...QUERY, sort: { key: 'custom.secret_field', dir: 'asc' } });
-      expect(JSON.parse(custom.lines[0]!)).toMatchObject({ read: 'counts', projections: [], sortKey: 'custom' });
+      expect(JSON.parse(custom.lines[0]!)).toMatchObject({ read: 'counts', cancelled: false, projections: [], sortKey: 'custom' });
       const plain = await logged(listQueryTimeout(), QUERY);
       expect(JSON.parse(plain.lines[0]!)).toMatchObject({ read: null, projections: [], sortKey: null });
     });

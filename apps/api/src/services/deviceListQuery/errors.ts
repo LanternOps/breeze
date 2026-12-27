@@ -18,7 +18,10 @@ export type DeviceListQueryErrorStatus = 400 | 403 | 404 | 503;
 export type DeviceListReadName = 'references' | 'page' | 'reachability' | 'counts';
 
 export class DeviceListQueryError extends Error {
-  /** On LIST_QUERY_TIMEOUT, the read that went over its budget, when it has a name. For the log, never the answer. */
+  /**
+   * On LIST_QUERY_TIMEOUT, the read that was cancelled, or that had no time left to start, when it has a name.
+   * `cause` is set only when it was cancelled. For the log, never the answer.
+   */
   readonly read?: DeviceListReadName;
 
   constructor(
