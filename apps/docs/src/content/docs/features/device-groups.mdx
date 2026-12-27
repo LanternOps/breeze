@@ -928,7 +928,7 @@ The feature uses three tables:
 
 ### Deleting a group that reports use
 
-From the release after v0.133.0, the delete confirmation in the web app says which reports are limited to the group, with a link to each. It names up to 20 and counts the rest. For a partner-wide group it also names the [multi-org report series](/features/reports/#multi-org-reports-one-per-organization) that use it, if you can manage them.
+From v0.134.0, the delete confirmation in the web app says which reports are limited to the group, with a link to each. It names up to 20 and counts the rest. For a partner-wide group it also names the [multi-org report series](/features/reports/#multi-org-reports-one-per-organization) that use it, if you can manage them.
 
 You can still delete the group. Each of those reports then fails its next run with the reason `scope_group_unavailable`, and produces no report, until you choose another group for it or remove the group from it.
 
