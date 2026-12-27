@@ -34,14 +34,16 @@ vi.mock('../../services/auditCorrections', async (importOriginal) => {
 });
 
 import { db, runOutsideDbContext, withDbAccessContext, withDbTransaction, withSystemDbAccessContext, type DbAccessContext } from '../../db';
-import { auditLogs, deviceCommands, devices, organizations, scriptExecutions, scripts, sites } from '../../db/schema';
+import { auditLogs, deviceCommands, devices, organizations, partnerUsers, scriptExecutions, scripts, sites, userRiskScores } from '../../db/schema';
 import { authMiddleware } from '../../middleware/auth';
+import { auditLogRoutes } from '../../routes/auditLogs';
 import { correctionIdFor, correctionIdSql, waitForRunningCorrections } from '../../services/auditCorrections';
 import { writeAuditEvent, writeRouteAudit, type RouteAuditInput } from '../../services/auditEvents';
 import { resolveFallbackOrgId } from '../../services/auditFallbackOrg';
 import { _resetRetryQueueForTest, getAuditRetryQueueDepth, runWithAuditRequestTracking } from '../../services/auditService';
 import { isRecoverablePostgresConnectionTeardown } from '../../services/rejectionSuppressions';
 import { cancelScriptExecution } from '../../services/scriptCancellation';
+import { computeAndPersistOrgUserRisk } from '../../services/userRiskScoring';
 import { awaitAuditRows } from './auditWait';
 import { createOrganization, createPartner, createSite, setupTestEnvironment } from './db-utils';
 import { failItemAtCommit } from './helpers/bulkAuditTiming';
@@ -427,6 +429,102 @@ describe('controls', () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ result: 'failure', details: { fallback: true } });
     expect(started).toEqual([]);
+  });
+});
+
+describe('readers', () => {
+  const read = (token: string, path: string) => new Hono().route('/audit-logs', auditLogRoutes)
+    .request(`/audit-logs${path}`, { headers: { Authorization: `Bearer ${token}` } });
+  type Entry = { id: string; action: string; correction: unknown; corrects: unknown; errorMessage?: string };
+  /** One corrected and one saved entry, written by failed and successful requests. */
+  async function seedPair(env: Awaited<ReturnType<typeof setupTestEnvironment>>, event: Partial<RouteAuditInput> & { orgId: string | null }) {
+    await failItemAtCommit({ table: 'sites', event: 'UPDATE', failingId: env.site.id }, () => send(env.token, async (c) => {
+      await rename(env.site.id);
+      audit(c, event);
+      return c.json({ ok: true });
+    }));
+    await send(env.token, async (c) => { audit(c, { orgId: event.orgId, action: 'probe.saved' }); return c.json({ ok: true }); });
+    const rows = await awaitEntries(env.user.id, 3);
+    const { first, corrections: [correction] } = pairs(rows);
+    return { first: first.find((row) => row.action !== 'probe.saved')!, saved: first.find((row) => row.action === 'probe.saved')!, correction: correction! };
+  }
+
+  it('list, fast path, search, single entry, filters and export show the pair', async () => {
+    const env = await setupTestEnvironment({ scope: 'organization', sessionWithSecondFactor: true });
+    const { first, saved, correction } = await seedPair(env, { orgId: env.organization.id });
+    const mark = { id: correction.id, outcome: 'not_saved', part: 'request' };
+    const link = { id: first.id, action: 'site.update', outcome: 'not_saved' };
+    for (const [path, key] of [['', 'entries'], ['/logs', 'data'], ['/logs?limit=100&skipCount=true', 'data'], ['/search?q=e', 'data']] as const) {
+      const res = await read(env.token, path);
+      expect(res.status, path).toBe(200);
+      const byId = new Map((await res.json() as Record<string, Entry[]>)[key]!.map((entry) => [entry.id, entry]));
+      expect(byId.get(first.id), path).toMatchObject({ correction: mark, corrects: null });
+      expect(byId.get(correction.id), path).toMatchObject({ correction: null, corrects: link, errorMessage: text(first, NOT_SAVED) });
+      expect(byId.get(saved.id), path).toMatchObject({ correction: null, corrects: null });
+    }
+    expect(await (await read(env.token, `/logs/${first.id}`)).json()).toMatchObject({ correction: mark });
+    expect(await (await read(env.token, `/logs/${correction.id}`)).json()).toMatchObject({ corrects: link });
+
+    const actions = async (query: string, key: string) =>
+      (await (await read(env.token, query)).json() as Record<string, Entry[]>)[key]!.map((entry) => entry.action).sort();
+    // A filter by action leaves the correction out; the mark is on the entry (proved above).
+    expect(await actions('?action=site', 'entries')).toEqual(['site.update']);
+    expect(await actions('?action=audit.entry.corrected', 'entries')).toEqual(['audit.entry.corrected']);
+    // Hiding an action hides its correction, and only its own, in both query paths.
+    for (const [path, key] of [['?', 'entries'], ['/logs?limit=100&skipCount=true&', 'data']] as const) {
+      expect(await actions(`${path}excludeActions=site.update`, key), path).toEqual(['probe.saved']);
+      expect(await actions(`${path}excludeActions=probe.saved`, key), path).toEqual(['audit.entry.corrected', 'site.update']);
+    }
+
+    const csv = await (await read(env.token, '/export?columns=id,action')).text();
+    const lines = csv.split('\n');
+    expect(lines[0]).toBe('"id","action","correction"');
+    expect(lines).toContain(`"${first.id}","site.update","not_saved"`);
+    expect(lines).toContain(`"${correction.id}","audit.entry.corrected","corrects ${first.id}"`);
+    expect(lines).toContain(`"${saved.id}","probe.saved",""`);
+  });
+
+  it('a partner user gets the correction of a partner entry exactly when they get the entry', async () => {
+    const env = await setupTestEnvironment({ scope: 'partner' });
+    const colleague = await setupTestEnvironment({ scope: 'partner' });
+    // A second user of the same partner, whose access is limited to selected organizations.
+    await getTestDb().update(partnerUsers).set({ partnerId: env.partner.id, orgAccess: 'selected', orgIds: [env.organization.id] })
+      .where(eq(partnerUsers.userId, colleague.user.id));
+    await getTestDb().execute(sql`UPDATE users SET partner_id = ${env.partner.id} WHERE id = ${colleague.user.id}`);
+    await getTestDb().execute(sql`UPDATE roles SET partner_id = ${env.partner.id} WHERE id = ${colleague.role.id}`);
+    const { createAccessToken } = await import('../../services/jwt');
+    const limited = await createAccessToken({
+      sub: colleague.user.id, email: colleague.user.email, roleId: colleague.role.id, orgId: null, partnerId: env.partner.id,
+      scope: 'partner', mfa: true, aep: 1, mep: 1, sid: randomUUID(),
+    });
+    const { first, saved, correction } = await seedPair(env, { orgId: null, action: 'ai.tool.probe', resourceType: 'ai' });
+    for (const path of ['/logs', '/logs?limit=100&skipCount=true']) {
+      const seen = async (token: string) => {
+        const res = await read(token, path);
+        expect(res.status, path).toBe(200);
+        return (await res.json() as { data: Entry[] }).data.map((entry) => entry.id).filter((id) => [first.id, saved.id, correction.id].includes(id)).sort();
+      };
+      expect(await seen(env.token), path).toEqual([first.id, saved.id, correction.id].sort());
+      expect(await seen(limited), path).toEqual([saved.id]);
+    }
+    expect((await read(limited, `/logs/${correction.id}`)).status).toBe(404);
+    expect((await read(env.token, `/logs/${correction.id}`)).status).toBe(200);
+  });
+
+  it('a correction does not raise the risk score of the person', async () => {
+    const env = await setupTestEnvironment({ scope: 'organization' });
+    const factors = async () => {
+      await withSystemDbAccessContext(() => computeAndPersistOrgUserRisk(env.organization.id));
+      const rows = await getTestDb().select({ factors: userRiskScores.factors }).from(userRiskScores)
+        .where(eq(userRiskScores.userId, env.user.id)).orderBy(sql`${userRiskScores.calculatedAt} DESC`).limit(1);
+      return (rows[0]!.factors as { authFailureRisk: number }).authFailureRisk;
+    };
+    await seedPair(env, { orgId: env.organization.id });
+    expect(await factors()).toBe(0);
+    await getTestDb().insert(auditLogs).values({
+      orgId: env.organization.id, actorType: 'user', actorId: env.user.id, action: 'user.login.failed', resourceType: 'user', result: 'failure',
+    });
+    expect(await factors()).toBeGreaterThan(0); // a failure of their own still counts
   });
 });
 
