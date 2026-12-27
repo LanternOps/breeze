@@ -110,6 +110,12 @@ function nextOpenAfter(list: TicketSummary[], id: string): TicketSummary | null 
   return (idx >= 0 ? list.slice(idx + 1).find(isNext) : undefined) ?? list.find(isNext) ?? null;
 }
 
+/** Whether the address names this ticket, by its number or its id. A link typed by hand can be in any case. */
+function isNamedBy(ticket: TicketSummary, key: string): boolean {
+  const wanted = key.toLowerCase();
+  return ticket.internalNumber?.toLowerCase() === wanted || ticket.id.toLowerCase() === wanted;
+}
+
 /** Escape inside a dialog or menu belongs to it, never to "back to the queue". */
 const OVERLAY = '[aria-modal="true"],[role="dialog"],[role="alertdialog"],[role="menu"]';
 function isEditable(el: Element | null): boolean {
@@ -536,9 +542,9 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
   }, [viewQuery]);
 
   const heldMatchesFocus = heldTicket !== null && focusKey !== null
-    && (heldTicket.internalNumber === focusKey || heldTicket.id === focusKey);
+    && isNamedBy(heldTicket, focusKey);
   const focusedInList = useMemo(
-    () => (focusKey === null ? null : tickets.find((t) => t.internalNumber === focusKey || t.id === focusKey) ?? null),
+    () => (focusKey === null ? null : tickets.find((t) => isNamedBy(t, focusKey)) ?? null),
     [tickets, focusKey]
   );
   // Fall back to the held ticket when the list no longer contains it.
@@ -616,7 +622,7 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
           const res = await fetchWithAuth(`/tickets?${params}`);
           if (res.ok) {
             const rows = ((await res.json()) as { data?: TicketSummary[] }).data;
-            if (Array.isArray(rows)) found = rows.find((r) => r.internalNumber?.toLowerCase() === key.toLowerCase()) ?? null;
+            if (Array.isArray(rows)) found = rows.find((r) => isNamedBy(r, key)) ?? null;
             else answered = false;
           } else {
             answered = false;

@@ -429,6 +429,21 @@ describe('TicketsPage', () => {
     expect(screen.getByTestId('ticket-row-tk-healthy')).toHaveAttribute('aria-selected', 'false');
   });
 
+  it.each([
+    ['not in the list', 't-2026-0044', (url: string) => url.includes('search=')],
+    ['in the list', 't-2026-0044', () => true],
+  ])('a number in lower case opens the ticket when it is %s', async (_name, key, answers) => {
+    window.location.hash = `#${key}`;
+    const wanted = makeTicket({ id: 'tk-44', internalNumber: 'T-2026-0044', subject: 'Lower case' });
+    mockListApi((url) => (answers(url) ? [wanted] : [healthy]));
+    render(<TicketsPage />);
+    await waitFor(() => expect(screen.getByTestId('ticket-workbench-mock')).toHaveTextContent('tk-44'));
+    // It stays: the held ticket is not let go again because the address spells it differently.
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+    expect(screen.getByTestId('ticket-workbench-mock')).toHaveTextContent('tk-44');
+    expect(screen.queryByTestId('tickets-focus-loading')).toBeNull();
+  });
+
   it('picking a priority adds priority= to the fetch and re-renders from the result', async () => {
     mockListApi((url) => (url.includes('priority=high') ? [atRisk] : [healthy, atRisk, breached]));
     render(<TicketsPage />);
