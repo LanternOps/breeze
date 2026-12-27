@@ -36,6 +36,10 @@ func TestVSSMetadataPopulatesEveryField(t *testing.T) {
 	value := reflect.ValueOf(*buildVSSMetadata(sampleVSSSession(), 42))
 	typ := value.Type()
 	for i := 0; i < typ.NumField(); i++ {
+		// Read while the run lasts and filled in at its end (shadow_space.go).
+		if typ.Field(i).Name == "ShadowStorage" {
+			continue
+		}
 		if value.Field(i).IsZero() {
 			t.Errorf("VSSMetadata.%s was left at its zero value even though the session carries one: "+
 				"buildVSSMetadata is dropping a diagnostic the server needs", typ.Field(i).Name)

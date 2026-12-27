@@ -40,6 +40,16 @@ type fakeVSSProvider struct {
 	// onCreate, when set, runs at the start of CreateShadowCopy so a test can
 	// order the snapshot against other steps of the run.
 	onCreate func()
+
+	// storage answers what space Windows gives shadow copies, nil for no answer.
+	storage func(volumes []string) (map[string]vss.ShadowStorage, error)
+}
+
+func (f *fakeVSSProvider) ReadShadowStorage(volumes []string) (map[string]vss.ShadowStorage, error) {
+	if f.storage == nil {
+		return nil, nil
+	}
+	return f.storage(volumes)
 }
 
 func (f *fakeVSSProvider) CreateShadowCopy(_ context.Context, volumes []string) (*vss.VSSSession, error) {

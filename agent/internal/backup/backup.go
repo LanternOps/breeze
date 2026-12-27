@@ -1140,6 +1140,7 @@ func (m *BackupManager) runPassAttempt(runCtx context.Context, excludes []string
 	}
 	// VSS: create shadow copy on Windows for application-consistent backup
 	var vssSession *vss.VSSSession
+	var shadowSpace *shadowSpaceWatch
 	var freezeLowerBound time.Time
 	// vssFailed records that this run asked for VSS and did not get it, so
 	// system-state collection does not ask the same VSS subsystem again for
@@ -1199,6 +1200,12 @@ func (m *BackupManager) runPassAttempt(runCtx context.Context, excludes []string
 					log.Warn("failed to release VSS shadow copy", "error", releaseErr.Error())
 				}
 			}()
+			// Every kind of run reads from this session, and its progress ticks
+			// go on until it is released. Reported before the result is delivered.
+			shadowSpace = newShadowSpaceWatch(provider, session)
+			phases.onTick(shadowSpace.poke)
+			shadowSpace.poke()
+			defer func() { shadowSpace.report(job, runErr) }()
 		}
 	}
 
@@ -1339,7 +1346,7 @@ func (m *BackupManager) runPassAttempt(runCtx context.Context, excludes []string
 
 	// Rewrite paths to shadow copy device paths when VSS is active
 	if vssSession != nil {
-		sourceLiveness = newShadowRootLiveness(vssSession.ShadowPaths)
+		sourceLiveness = shadowSpace.explain(newShadowRootLiveness(vssSession.ShadowPaths))
 		var unmappedIdx []int
 		backupPaths, unmappedIdx = walkRoots(m.config.Paths, vssSession.ShadowPaths)
 
