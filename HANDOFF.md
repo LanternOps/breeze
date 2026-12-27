@@ -1,10 +1,36 @@
 # Handoff: Reboot on the device page waits for an offline device
 
-**PR:** #15331, https://github.com/LanternOps/breeze/pull/15331 (open, base `main`, head `feat/device-page-offline-reboot` at `feeb926f43` after round 2). Not merged, issue not closed.
+**PR:** #15331, https://github.com/LanternOps/breeze/pull/15331 (open, base `main`, head `feat/device-page-offline-reboot` at `65c0a4ff5b` after round 3). Not merged, issue not closed.
 
 ## Release note line
 
 - **Reboot** on the device page can now be used while the device is not online, as in the device list. It is queued and runs when the device checks in again; the confirmation says so and names where you can cancel it until then (**Queued actions** on the **Overview** tab). **Shut down** and **Reboot in safe mode** still need an online device. While a reboot is already waiting for a device, a second one from the device page, the ticket and incident menus or the device list is refused, and the message says where to cancel the waiting one.
+
+## Round 3 (found in a browser)
+
+Commit: `65c0a4ff5b`. Both points held in the code. Web only, no API change.
+
+| Point | What changed | Red first |
+|---|---|---|
+| 1. Message after a bulk or row menu command | Each device is counted in one sentence: sent now ("Reboot sent to 1 device."), waiting for its check-in ("Reboot queued for 2 devices. It runs on each when that device checks in."), or quarantined ("Reboot queued for 1 quarantined device. It runs only after somebody approves the device."). "Sent to" no longer includes the queued ones and is left out when nothing was sent. Failures and a reboot that already waits keep their own sentence. The message is shared with **Shut down**, **Reboot in safe mode** and **Lock**: the first two use the same sentences, Lock says "It expires if the device does not check in within 15 minutes." The old "queued for offline devices" texts are removed. Four new messages with plural forms in all 8 locales. | Yes, 7 tests: the old message or a double count |
+| 2. Label | The row menu and the grid card say **Reboot when online** when the device page does, including a device in maintenance that is no longer connected. The bulk bar keeps **Reboot**. | Yes, 6 cases with the change taken out. The cases that keep "Reboot", and the bulk bar test, pin what was there. |
+
+Docs: `features/devices.mdx` names the label and the message.
+
+| Check | Result |
+|---|---|
+| Web suites as in round 2, plus `src/components/shared/list` | 538 files, 9021 passed, 1 todo |
+| `npx eslint src`, `npx astro check` (apps/web) | exit 0; 0 errors, 0 warnings, 483 hints |
+| `pnpm pre-pr` | **59 passed, 1 failed:** the type check of `@breeze/api` ran out of memory again. This round changes no API file; **Type Check** and **CI Success** passed in CI on this head. |
+
+**Not verified:** the new message and labels were not looked at in a browser (the longest mixed message on a phone is the one to look at), and no native speaker has read the translations.
+
+**Left as it is**
+
+- **Run script** in the row menu and on the grid card keeps its label, while the device page says that it waits. It was not part of this round.
+- A reboot from the grid card or the device page still answers "Runs when the device is online", also for a quarantined device; its question says that an approval is needed.
+- Quarantined is taken from the status that the list has read. For a device picked through "all matching" that the list never loaded, the message says that it runs at the check-in.
+- No review round and no new review comment on the pull request, as asked.
 
 ## Round 2
 
@@ -96,7 +122,7 @@ None.
 2. **Force reboot** stays online-only, like Shut down and safe mode.
 3. **"All matching" selection:** the server does not say how many of the devices are online, so the confirmation has a general sentence without a number.
 4. **Expiry:** decided in round 2; the confirmations say it without a number.
-5. **Row menu and grid card** keep the label "Reboot", as for Run script; only the confirmation says that it waits.
+5. **Row menu and grid card:** decided in round 3; they say **Reboot when online**.
 6. **Pinned and hosted device lists** have no event stream, so an open question there follows new reads of the rows only.
 7. **Maintenance:** decided in round 2; the question no longer says "now".
 8. **Fix picker of the fleet pages** (`fleet/FixPickerModal.tsx`): the reviewer noted that its restart text says "immediately" for all devices. Outside this brief, not touched.
