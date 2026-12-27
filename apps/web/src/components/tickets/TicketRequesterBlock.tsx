@@ -21,6 +21,10 @@ const MANUAL_REQUESTER = '__manual__';
 interface Props {
   ticket: TicketDetail;
   merged: boolean;
+  /** tickets:write on a ticket that is not merged: change who asked. */
+  canEdit: boolean;
+  /** organizations:write: confirm the contact, verify the caller. */
+  canWriteOrg: boolean;
   /** Deep-link the caller-verification modal (only where the page does not own the hash). */
   verificationHash?: string;
   callerRevision: number;
@@ -47,7 +51,7 @@ function assistAccountLine(assist: TicketAssistInfo, t: (key: string, opts?: Rec
 }
 
 /** Who asked: name, reply address, caller verification and the person recipes. */
-export default function TicketRequesterBlock({ ticket, merged, verificationHash, callerRevision, onCallerChanged, onSave, onContactConfirmed }: Props) {
+export default function TicketRequesterBlock({ ticket, merged, canEdit, canWriteOrg, verificationHash, callerRevision, onCallerChanged, onSave, onContactConfirmed }: Props) {
   const { t } = useTranslation('tickets');
   const runAction = useTicketAction();
   const [confirming, setConfirming] = useState(false);
@@ -137,7 +141,7 @@ export default function TicketRequesterBlock({ ticket, merged, verificationHash,
   return (
     <section aria-labelledby="ticket-requester-heading">
       <h3 id="ticket-requester-heading" className="text-xs text-muted-foreground">{t('ticketWorkbench.requester.label')}</h3>
-      {editing && !merged ? (
+      {editing && canEdit ? (
         <StateRegion label={t('ticketWorkbench.requester.label')} className="mt-1 space-y-2">
           <select
             value={reqSel}
@@ -227,7 +231,7 @@ export default function TicketRequesterBlock({ ticket, merged, verificationHash,
               <p className="text-xs text-muted-foreground" data-testid="ticket-workbench-requester-no-email">{t('ticketFocus.requester.noEmail')}</p>
             )}
           </div>
-          {!merged && <button
+          {canEdit && <button
             type="button"
             onClick={openEditor}
             className="shrink-0 rounded px-1 text-xs text-muted-foreground opacity-0 hover:text-foreground group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
@@ -281,7 +285,7 @@ export default function TicketRequesterBlock({ ticket, merged, verificationHash,
           >
             {t('ticketFocus.requester.contactConfirm.badge')}
           </span>
-          <button
+          {canWriteOrg && <><button
             type="button"
             onClick={() => void confirmContact()}
             disabled={confirming}
@@ -290,7 +294,7 @@ export default function TicketRequesterBlock({ ticket, merged, verificationHash,
           >
             {t('ticketFocus.requester.contactConfirm.confirm')}
           </button>
-          <span className="text-muted-foreground">{t('ticketFocus.requester.contactConfirm.hint')}</span>
+          <span className="text-muted-foreground">{t('ticketFocus.requester.contactConfirm.hint')}</span></>}
         </div>
       )}
       <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs empty:hidden">
@@ -299,14 +303,14 @@ export default function TicketRequesterBlock({ ticket, merged, verificationHash,
           // caller-verification flag is on.
           <>
             <TicketVerificationBadge orgId={ticket.orgId} ticketId={ticket.id} revision={callerRevision} />
-            <CallerVerificationEntry
+            {canWriteOrg && <CallerVerificationEntry
               orgId={ticket.orgId}
               initialContactId={ticket.requesterContactId}
               lockContact
               ticketId={ticket.id}
               hash={verificationHash}
               onChanged={onCallerChanged}
-            />
+            />}
           </>
         )}
         {/* Renders nothing unless the Operator flag is on and the org can run offboarding. */}

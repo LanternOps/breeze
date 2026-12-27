@@ -20,6 +20,7 @@ import { emitInvoiceEvent } from './invoiceEvents';
 import { enqueueInvoicePdfRender } from '../jobs/invoiceWorker';
 import { enqueueAccountingInvoicePush } from '../jobs/accountingSyncWorker';
 import { resolveActiveConnectionFor } from './accounting/accountingConnectionService';
+import { oweInvoicePush } from './accounting/accountingInvoiceOutbox';
 import { buildContractSpecsFromQuote, type QuoteLineForContract } from './quoteToContract';
 import { createContractWithLinesDetailed } from './contractService';
 import { stagePax8OrderFromQuote } from './quoteToPax8Order';
@@ -664,7 +665,11 @@ export async function acceptQuote(
     }
   }
   await db.update(invoices).set(issueFields).where(eq(invoices.id, invoice!.id));
-  if (oneTime.length > 0) await planAutopayForInvoice(db, invoice!.id);
+  if (oneTime.length > 0) {
+    await planAutopayForInvoice(db, invoice!.id);
+    // As in issueInvoice: owed with the issue, the job after the commit is only a nudge.
+    await oweInvoicePush(db, invoice!.id, quote.partnerId);
+  }
 
   // 3. Transition the quote to converted.
   await db

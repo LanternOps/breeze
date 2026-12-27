@@ -14,7 +14,7 @@ import type { ActionMenuItem } from '@/components/shared/ActionMenu';
 import { showToast } from '@/components/shared/Toast';
 import { useFocusAfterAction } from '@/components/shared/record/useFocusAfterAction';
 import { AccessDenied, ErrorState, LoadingState, StateRegion } from '@/components/shared/states';
-import { fetchWithAuth, handleSessionExpired } from '@/stores/auth';
+import { fetchWithAuth, handleSessionExpired, useAuthStore } from '@/stores/auth';
 import { useOrgStore } from '@/stores/orgStore';
 import { useJwtClaims } from '@/lib/authScope';
 import { usePermissions } from '@/lib/permissions';
@@ -136,6 +136,10 @@ export default function OrganizationsBoardPage() {
   const jwt = useJwtClaims();
   const canMergeOrgs = jwt.status === 'resolved' && jwt.claims.scope === 'partner';
   const { can } = usePermissions();
+  const canAddOrg = can('organizations', 'write');
+  // The import creates organizations and their sites, for the whole partner.
+  const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide) === true;
+  const canImportOrgs = canAddOrg && can('sites', 'write') && canManagePartnerWide;
   const workspaceOrgId = useOrgStore((s) => s.currentOrgId);
   const storeMode = useOrgStore((s) => s.serviceManagementMode);
 
@@ -698,9 +702,9 @@ export default function OrganizationsBoardPage() {
           <div className="max-w-lg">
             <h2 className="mb-2 text-lg font-semibold">{t('orgBoard.empty.title')}</h2>
             <p className="mb-6 text-sm text-muted-foreground">{t('orgBoard.empty.description')}</p>
-            <button type="button" onClick={() => setModalMode('add')} className={PRIMARY_BUTTON}>
+            {canAddOrg && <button type="button" onClick={() => setModalMode('add')} className={PRIMARY_BUTTON}>
               {t('orgBoard.actions.addOrganization')}
-            </button>
+            </button>}
           </div>
         </div>
       );
@@ -764,16 +768,16 @@ export default function OrganizationsBoardPage() {
           <p className="text-muted-foreground">{t('orgBoard.description')}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <button type="button" data-testid="bulk-org-import-toggle" onClick={() => setShowBulkImport((v) => !v)} className={SECONDARY_BUTTON}>
+          {canImportOrgs && <button type="button" data-testid="bulk-org-import-toggle" onClick={() => setShowBulkImport((v) => !v)} className={SECONDARY_BUTTON}>
             {tSettings('bulkOrgImport.title')}
-          </button>
-          <button type="button" data-testid="org-board-add" onClick={() => setModalMode('add')} className={PRIMARY_BUTTON}>
+          </button>}
+          {canAddOrg && <button type="button" data-testid="org-board-add" onClick={() => setModalMode('add')} className={PRIMARY_BUTTON}>
             {t('orgBoard.actions.addOrganization')}
-          </button>
+          </button>}
         </div>
       </div>
 
-      {showBulkImport && (
+      {showBulkImport && canImportOrgs && (
         <BulkOrgImport onImported={() => void refreshOrgs()} onClose={() => setShowBulkImport(false)} onUnauthorized={handleSessionExpired} />
       )}
 

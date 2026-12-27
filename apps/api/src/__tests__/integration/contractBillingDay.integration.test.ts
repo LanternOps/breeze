@@ -10,7 +10,9 @@ const { contractEventMock, sendInvoiceEmailMock, captureMock } = vi.hoisted(() =
 vi.mock('../../services/contractEvents', () => ({ emitContractEvent: contractEventMock }));
 vi.mock('../../services/invoiceEvents', () => ({ emitInvoiceEvent: vi.fn().mockResolvedValue(undefined) }));
 vi.mock('../../services/invoicePdf', async (original) => ({
-  ...(await original<typeof import('../../services/invoicePdf')>()), sendInvoiceEmail: sendInvoiceEmailMock }));
+  ...(await original<typeof import('../../services/invoicePdf')>()),
+  // The three steps of the mail in contractAutoIssue.ts; the send itself is the mock.
+  prepareInvoiceEmail: async () => ({ via: 'email', message: {} }), dispatchInvoiceEmail: sendInvoiceEmailMock }));
 vi.mock('../../services/sentry', async (original) => ({
   ...(await original<typeof import('../../services/sentry')>()), captureException: captureMock }));
 vi.mock('../../jobs/invoiceWorker', () => ({ enqueueInvoicePdfRender: vi.fn().mockResolvedValue(undefined) }));

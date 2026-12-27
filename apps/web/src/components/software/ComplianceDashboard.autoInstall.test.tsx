@@ -3,8 +3,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../../stores/auth", () => ({
   fetchWithAuth: vi.fn(),
-  // The inventory's shared list reads the user's permissions for its row menu.
-  useAuthStore: (sel?: (s: { user: null }) => unknown) => (sel ? sel({ user: null }) : { user: null }),
+  // The inventory's shared list offers Create Policy in its row menu only with this permission.
+  useAuthStore: (sel?: (s: { user: { permissions: { resource: string; action: string }[] } }) => unknown) => {
+    const state = { user: { permissions: [{ resource: "devices", action: "write" }] } };
+    return sel ? sel(state) : state;
+  },
 }));
 const showToast = vi.fn();
 vi.mock("../shared/Toast", () => ({ showToast: (a: unknown) => showToast(a) }));

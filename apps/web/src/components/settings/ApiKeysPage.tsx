@@ -6,6 +6,7 @@ import ApiKeyForm, { CreatedKeyModal, type ApiKeyFormValues } from './ApiKeyForm
 import { fetchWithAuth, handleSessionExpired } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import { navigateTo } from '@/lib/navigation';
+import { usePermissions } from '@/lib/permissions';
 import { ActionError, runAction, handleActionError } from '@/lib/runAction';
 import { showToast } from '../shared/Toast';
 import { Dialog } from '../shared/Dialog';
@@ -26,6 +27,8 @@ export default function ApiKeysPage() {
   const [refreshing, setRefreshing] = useState(false);
   const hasLoadedRef = useRef(false);
   const [error, setError] = useState<string>();
+  const { can } = usePermissions();
+  const canManage = can('organizations', 'write');
   const [modalMode, setModalMode] = useState<ModalMode>('closed');
   const [selectedKey, setSelectedKey] = useState<ApiKey | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -330,7 +333,7 @@ export default function ApiKeysPage() {
           <p className="text-muted-foreground">
             {t('apiKeysPage.manageAPIKeysForProgrammaticAccessToYourAccount')}</p>
         </div>
-        <button
+        {canManage && <button
           type="button"
           onClick={handleCreate}
           className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90"
@@ -338,7 +341,7 @@ export default function ApiKeysPage() {
           <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
           </svg>
-          {t('apiKeysPage.createKey')}</button>
+          {t('apiKeysPage.createKey')}</button>}
       </div>
 
       {refreshing && (
@@ -368,8 +371,9 @@ export default function ApiKeysPage() {
         onClearFilters={() => { setQuery(''); setStatus('all'); }}
         showOrganization={!currentOrgId}
         onView={handleView}
-        onRotate={handleRotate}
-        onRevoke={handleRevoke}
+        canCreate={canManage}
+        onRotate={canManage ? handleRotate : undefined}
+        onRevoke={canManage ? handleRevoke : undefined}
         currentPage={currentPage}
         totalPages={totalPages}
         onPageChange={handlePageChange}
@@ -484,9 +488,9 @@ export default function ApiKeysPage() {
                     }
                     deploymentDefault={mcpToolListDefault}
                     onChange={mode => setToolListDraft({ keyId: selectedKey.id, mode })}
-                    disabled={submitting || selectedKey.status !== 'active'}
+                    disabled={submitting || !canManage || selectedKey.status !== 'active'}
                   />
-                  {selectedKey.status === 'active' && (
+                  {canManage && selectedKey.status === 'active' && (
                     <div className="flex justify-end">
                       <button
                         type="button"
