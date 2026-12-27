@@ -52,7 +52,7 @@ None was already fixed or wrong.
 
 Review run: in-session reviewer subagent. Ten findings, no blocker. Fixed, seven of them test-first: a partly refused decision for several people; a late answer clearing another review's input; a half-typed principal expiry saved as "never expires"; "not in your list" said of a list that was not read; a running PSA test marking the next form; "Not created yet" said of a ticket that may exist; internal codes and a promise of "their reason"; wording (gender, Portuguese "ticket", the webhook help). Not changed: the two in the decisions below.
 
-## Checks
+## Checks (round 1; the results on the last code are in "Round 2")
 
 One French word changed after the first three runs; the i18n suites, the contract tests and `pre-pr` ran on the last code:
 - `vitest run src/components/settings`: 263 files, 4279 passed
@@ -80,8 +80,8 @@ None.
 
 ## Decisions for the owner
 
-1. A refused decision in an access review is still reported on the page behind the review window (F8 of that page, not in this brief). Next step: show it in the window.
-2. Issue key and Rotate stay on for an expired principal or key; the server refuses with its reason. The page says that the keys no longer work. Turn the buttons off with a reason?
+1. Decided and done in round 2: a refused decision in an access review shows in the window.
+2. Decided and done in round 2: Issue key and Rotate are off when expired, with the reason.
 3. A person who was decided on leaves the selection, so that a later decision for several people cannot change a row a filter hides.
 4. The creator of an API key is in the details, not a column, to spare a tenth column and a name lookup per row. It reuses the name lookup of the audit baseline approvals.
 5. Ambiguous and rejected PSA tickets are listed without buttons, because the server accepts neither action for them. The docs page on PSA alert ticketing lists fewer states than the page now does; docs were not changed.
@@ -90,3 +90,49 @@ None.
 ## Note
 
 One private note for the orchestrator: `apps/api/src/routes/psa.ts`.
+
+## Round 2
+
+`origin/main` had not moved; nothing to merge. Two commits on top of `aba4002698`.
+
+| Point | What changed | Red first | Test |
+|---|---|---|---|
+| 1 | Issue is off on an expired principal, Rotate on an expired principal or key; the title gives the reason. Revoke stays. | yes | `PartnerServicePrincipalsPage.keys`: "an expired principal or key" |
+| 2 | After a decision, saved or refused, the details are read again quietly and the rows taken over. Filter, selection and typed reasons stay; a reason nobody typed here follows the server; the rows keep their order. If that read fails, the window says that the decision was saved but others' decisions may be missing. | yes | `AccessReviewPage.decisions`: "what another admin decided meanwhile"; the test that expected one read now expects two |
+| 3a | A refused decision shows in the window (in a toast naming the review, if that window was closed meanwhile). | yes for the window; the toast test was written after the code | "a refused decision"; "late answers" |
+| 3b | A decision for several people, and the "selected" count, cover the ticked rows that are shown. Hidden ones stay ticked. | yes | "a decision for several people" |
+| 3c | A late answer with the details of A does not replace B, nor open after its window was left. | yes for replace; for open it was written after the code and seen red with the guard taken out | "late answers"; "a window that is closed while an answer is awaited" |
+| 4 | The list read uses the owner filter that is set now. | yes | `WebhooksPage.outcomes`: "reads the list with the owner filter that is set now" |
+| 5 | "Create anyway" is looked at first: always "No ticket number" after it. | yes (failed, rejected) | `PsaTicketList` |
+| 6 | A cleared default queue is sent as an empty text when one was stored; the server merges settings, so it replaces the old one. | yes | `PsaConnectionsPage.dialogs`: "default queue" |
+| 7 | The key window is mounted only while open, so no copy of the key and no memory of copying is left. Issue and Rotate are off while either runs and while a one-time key is on screen. | yes | `ApiKeysPage.keyWindows`: "a new key after its window was closed"; `PartnerServicePrincipalsPage.keys`: "two one-time keys" |
+| 8 | All five asked-for tests are in the rows above. | | |
+
+One part of point 4 does not hold: Pause and Retry do not read the list. Pause puts the saved status into its row, Retry reads the history only. Test, Save and Delete read the list, and all use the filter that is set now.
+
+### Review
+
+Review run: in-session reviewer subagent. Four findings and a test gap, all fixed, each fix seen red first:
+- completing A closed B, or stopped B from opening, when B was opened meanwhile;
+- a quiet list read wiped the reason why another review did not open;
+- the same review, opened again while its decision was being saved, could show the old state;
+- the reason on an expired key advised to issue a new one also to people who cannot; it now only says that an expired key cannot be rotated.
+
+### Checks, all on the last code
+
+- `vitest run src/components/settings`: 263 files, 4294 passed
+- `vitest run src/components/{webhooks,psa,integrations,shared} src/lib/__tests__ src/lib/i18n src/locales`: 279 files, 4521 passed, 1 todo
+- `apps/api`, `vitest run contract`: 287 files, 9511 passed, 3 skipped
+- `pnpm pre-pr` (complete): 57 passed, 0 failed, 0 skipped
+
+### Not verified
+
+- Nothing was seen in a browser, among it the message in the review window, which stays at the top while a long list scrolls.
+- Two admins deciding at the same time against a real server; the tests simulate the second one.
+- The cleared queue against a real server; that an empty text is accepted and replaces the old one was read in `apps/api/src/routes/psa.ts`.
+- Three new texts in seven languages by a native speaker.
+- CI on the last push: not waited for.
+
+### Known limit
+
+What another admin decides is seen after the next decision here, or when the review is opened again; the window does not read by itself in between. A decision on a row that changed since the last read still replaces the other one.
