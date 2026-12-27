@@ -39,7 +39,7 @@ scrape_configs:
     # only with deploy/docker-compose.multi-api.monitoring.yml; without it this
     # finds nothing.
     file_sd_configs:
-      - files: ['/etc/prometheus/targets/api-slots.yml']
+      - files: ['/etc/prometheus/api-slots.yml']
     metrics_path: /metrics/scrape
     scheme: http
     authorization:

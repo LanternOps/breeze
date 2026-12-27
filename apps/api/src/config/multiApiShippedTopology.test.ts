@@ -412,6 +412,9 @@ describe('deploy/docker-compose.multi-api.monitoring.yml', () => {
   it('with it, every slot is scraped once, slot 1 under the name it always had', () => {
     const { content, target } = targetFile();
     expect(apiJob().file_sd_configs!.flatMap((c) => c.files)).toEqual([target]);
+    // A directory of the Prometheus image: without this file, one that does not
+    // exist is an error line in the log at every refresh.
+    expect(path.posix.dirname(target)).toBe('/etc/prometheus');
     expect(scraped(content)).toEqual([['api', 'api:3001'], ['api-2', 'api-2:3001']]);
     expect(scraped(targetFile({ BREEZE_API_SLOTS: 'api-1, api-2, api-3' }).content).map(([instance]) => instance)).toEqual(['api', 'api-2', 'api-3']);
   });

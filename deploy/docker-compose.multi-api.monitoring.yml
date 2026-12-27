@@ -16,7 +16,7 @@ services:
   prometheus:
     configs:
       - source: api_slots
-        target: /etc/prometheus/targets/api-slots.yml
+        target: /etc/prometheus/api-slots.yml
 
 configs:
   api_slots:

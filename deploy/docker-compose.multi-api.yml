@@ -10,7 +10,8 @@
 #
 #   COMPOSE_FILE=docker-compose.yml:deploy/docker-compose.multi-api.yml
 #
-# Add every other file you start Breeze with. Without this file in the list,
+# Add every other file you start Breeze with, docker-compose.override.yml too:
+# Compose stops reading that one by itself. Without this file in the list,
 # guided-setup.sh and the boot service stop on an install that has slots. A boot
 # service from an earlier release does not read the list: rerun
 # `guided-setup.sh --install-systemd` once.
