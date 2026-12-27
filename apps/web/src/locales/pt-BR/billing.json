@@ -1521,6 +1521,7 @@
         "noEmailService": "Proposta marcada como Enviada, mas nenhum e-mail foi entregue — o e-mail não está configurado neste servidor.",
         "pdfRenderFailed": "Proposta marcada como Enviada, mas o PDF não pôde ser gerado, portanto nenhum e-mail foi entregue. Verifique os arquivos de contrato anexados e envie novamente.",
         "sendFailed": "Proposta marcada como Enviada, mas o e-mail não pôde ser entregue. Verifique o endereço e envie novamente.",
+        "sendUnconfirmed": "Proposta marcada como Enviada, mas o Breeze não conseguiu confirmar o envio do e-mail. Pergunte ao cliente se ele chegou ou envie novamente.",
         "shareLinkHint": "Use \"{{action}}\" nesta proposta para copiar o link e enviá-lo você mesmo."
       },
       "sendError": "Não foi possível enviar a proposta.",
@@ -2425,7 +2426,35 @@
       "pushed": "Fatura enviada ao {{provider}}.",
       "pushFailed": "Falha ao enviar a fatura ao {{provider}}.",
       "voidedHint": "Esta fatura está anulada — não há nada para enviar ao {{provider}}.",
-      "remoteDeletedHint": "Esta fatura foi excluída no {{provider}}. Enviá-la novamente criaria uma duplicata — resolva isso no {{provider}} primeiro."
+      "remoteDeletedHint": "Esta fatura foi excluída no {{provider}}. Enviá-la novamente criaria uma duplicata — resolva isso no {{provider}} primeiro.",
+      "question": {
+        "title": "Esta fatura já está no {{provider}}?",
+        "differs": "O {{provider}} tem uma fatura {{number}} deste cliente, mas o valor ou a moeda não coincide.",
+        "several": "O {{provider}} tem mais de uma fatura {{number}} deste cliente.",
+        "takenByCustomer": "A fatura {{number}} no {{provider}} é de outro cliente. Esta fatura pode estar lá com outro número.",
+        "takenByInvoice": "A fatura {{number}} no {{provider}} é outra fatura. Esta fatura pode estar lá com outro número.",
+        "otherNumber": "O {{provider}} não tem uma fatura {{number}}, mas tem uma deste cliente com a mesma data e o mesmo valor.",
+        "absent": "O Breeze não encontrou esta fatura no {{provider}}. Um envio anterior nunca foi confirmado, então ela ainda pode estar lá.",
+        "nothingSent": "Nada foi enviado.",
+        "inBreeze": "Esta fatura no Breeze",
+        "remoteId": "ID {{id}}",
+        "roleSameCustomer": "Mesmo cliente.",
+        "roleOtherCurrency": "Mesmo cliente, outra moeda.",
+        "roleOtherCustomer": "É de outro cliente.",
+        "roleOtherInvoice": "É de outra fatura do Breeze.",
+        "link": "Vincular esta fatura",
+        "linkHint": "Vincular não muda nada no {{provider}}. A partir daí, alterações e pagamentos desta fatura vão para a fatura vinculada.",
+        "create": "Criar uma nova",
+        "createHint": "Crie uma nova somente se você verificou no {{provider}} e esta fatura não está lá.",
+        "noCreateHint": "O Breeze não cria uma segunda fatura {{number}} para este cliente. Se a fatura no {{provider}} for outra, altere o número dela lá e procure novamente.",
+        "later": "Decidir depois",
+        "decide": "Comparar e decidir",
+        "linked": "Fatura vinculada no {{provider}}.",
+        "stale": "Isso já foi decidido, ou a fatura no {{provider}} mudou. Nada foi enviado. Se ela ainda não estiver sincronizada, procure novamente.",
+        "ownOtherCustomer": "O {{provider}} tem esta fatura, mas lá ela é de outro cliente.",
+        "fixCustomerHint": "Corrija o cliente no {{provider}}, ou vincule esta organização a esse cliente no Breeze. Depois procure novamente.",
+        "lookAgain": "Procurar novamente"
+      }
     }
   },
   "invoiceDocument": {

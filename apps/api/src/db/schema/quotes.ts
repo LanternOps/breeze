@@ -22,11 +22,13 @@ export const quoteDepositTypeEnum = pgEnum('quote_deposit_type', ['none', 'perce
  *  a pg enum — adding a code is a type change, not a migration). The first
  *  four appear on SENT quotes (send committed, email step failed);
  *  'schedule_failed' appears only on DRAFTS (a scheduled send was rejected at
- *  fire time — nothing was sent). Keep the web mirror
+ *  fire time, or its job is gone — nothing was sent). 'send_unconfirmed' means
+ *  the server stopped during the email step of a SENT quote, so nobody knows
+ *  whether the email went out. Keep the web mirror
  *  (`QuoteSendEmailReason` in apps/web/src/lib/api/quotes.ts) in sync. */
 export type SendQuoteEmailReason =
   | 'no_email_service' | 'no_billing_contact' | 'pdf_render_failed' | 'send_failed'
-  | 'schedule_failed';
+  | 'schedule_failed' | 'send_unconfirmed';
 
 function sqlNumberPresent(t: { quoteNumber: unknown }): SQL { return sql`${t.quoteNumber} IS NOT NULL`; }
 function sqlOpenForExpiry(t: { status: unknown }): SQL { return sql`${t.status} IN ('sent','viewed')`; }
@@ -95,6 +97,10 @@ export const quotes = pgTable('quotes', {
   // a persistent failure banner). Cleared when a fresh schedule is stamped and
   // by sendQuote's draft→sent claim.
   sendEmailReason: text('send_email_reason').$type<SendQuoteEmailReason>(),
+  // Set in the draft→sent claim and cleared when the email step ends. A value
+  // that stays means the server stopped in between: the quote sweep turns it
+  // into the reason 'send_unconfirmed' (services/quoteSendRecovery.ts).
+  sendEmailPendingSince: timestamp('send_email_pending_since', { withTimezone: true }),
   firstViewedAt: timestamp('first_viewed_at'),
   viewedAt: timestamp('viewed_at'),
   // Identity of the accept token minted at send. NOT the token itself — these
