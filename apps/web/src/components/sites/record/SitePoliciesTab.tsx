@@ -48,7 +48,7 @@ const LIST_ID = 'sites.policies';
  */
 export default function SitePoliciesTab({ site }: { site: { id: string; orgId: string } }) {
   const siteId = site.id;
-  const { t } = useTranslation('settings');
+  const { t } = useTranslation(['settings', 'policies']);
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const { can } = usePermissions();
   const canWrite = can('devices', 'write');
@@ -137,7 +137,7 @@ export default function SitePoliciesTab({ site }: { site: { id: string; orgId: s
             }),
           }),
         errorFallback: t('siteDetailPage.errors.assignPolicy'),
-        successMessage: t('common:states.saved'),
+        successMessage: t('siteDetailPage.policies.assignedToast', { policy: availablePolicies.find((p) => p.id === selectedPolicyId)?.name ?? '' }),
       });
       setSelectedPolicyId('');
       setAssignPriority('0');
@@ -159,7 +159,7 @@ export default function SitePoliciesTab({ site }: { site: { id: string; orgId: s
             method: 'DELETE',
           }),
         errorFallback: t('siteDetailPage.errors.removeAssignment'),
-        successMessage: t('common:states.saved'),
+        successMessage: t('siteDetailPage.policies.removedToast', { policy: a.policyName }),
       });
       await fetchAssignments();
     } catch (err) {
@@ -338,10 +338,12 @@ export default function SitePoliciesTab({ site }: { site: { id: string; orgId: s
                     type="number"
                     min={0}
                     max={1000}
+                    aria-describedby="site-policy-priority-hint"
                     value={assignPriority}
                     onChange={(e) => setAssignPriority(e.target.value)}
                     className="mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                   />
+                  <p id="site-policy-priority-hint" className="mt-1 text-xs text-muted-foreground">{t('policies:configurationPolicies.appliesToPanel.priorityHint')}</p>
                 </div>
                 <div className="flex items-end">
                   <button

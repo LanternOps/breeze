@@ -5,6 +5,7 @@ import { FileText, LayoutDashboard, MapPin, Monitor } from 'lucide-react';
 import { RecordPage, useRecordSource, type RecordTab } from '@/components/shared/record';
 import { loadErrorFromStatus } from '@/components/shared/states';
 import SendMessageDialog from '@/components/endpointMessages/SendMessageDialog';
+import { useUnsavedGuard } from '@/components/settings/partnerSettings/useUnsavedGuard';
 import { isOrgIdForHash } from '@/components/devices/orgIdShape';
 import { useJwtClaims } from '@/lib/authScope';
 import { fetchWithAuth } from '@/stores/auth';
@@ -51,6 +52,7 @@ export default function SiteRecordPage({ siteId }: { siteId: string }) {
   // The Details draft lives here, not in the tab, so it survives a tab switch (rule 14).
   const source = useRecordSource(siteId, loadSite);
   const siteDraft = useSiteDraft(source.record);
+  useUnsavedGuard(siteDraft.hasUnsavedChanges, t('partnerSettingsPage.unsavedConfirm'));
 
   return (
     <>

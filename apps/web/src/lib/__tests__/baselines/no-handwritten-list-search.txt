@@ -2,7 +2,6 @@ components/admin/ThirdPartyCatalog.tsx
 components/ai-risk/RejectionDenialLog.tsx
 components/aiAgents/FixMemoryPage.tsx
 components/automations/AutomationList.tsx
-components/backup/BackupJobList.tsx
 components/backup/HypervDashboard.tsx
 components/backup/MssqlDashboard.tsx
 components/backup/RecoveryBootstrapTab.tsx
@@ -33,12 +32,9 @@ components/remote/ScheduledTasks.tsx
 components/remote/ServicesManager.tsx
 components/remote/SessionHistory.tsx
 components/scripts/ExecutionHistory.tsx
-components/scripts/ScriptList.tsx
 components/security/AdminAuditPage.tsx
 components/security/HuntressIncidentList.tsx
 components/security/S1ThreatList.tsx
-components/security/ThreatList.tsx
-components/security/VulnerabilitiesPage.tsx
 components/sensitiveData/FindingsTab.tsx
 components/settings/AccessReviewList.tsx
 components/settings/ApiKeyList.tsx

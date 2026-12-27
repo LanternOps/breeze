@@ -1086,6 +1086,16 @@
       "docsLink": "Özel alanlar belgeleri"
     }
   },
+  "scriptFilters": {
+    "category": "Komut dosyası ayrıntıları",
+    "search": "Komut dosyalarında ara",
+    "builtIn": "Yerleşik komut dosyaları",
+    "unknownOrganization": "Bilinmeyen organizasyon",
+    "includesNeverRun": "Hiç çalıştırılmamış komut dosyalarını içerir",
+    "orNever": "{{condition}} veya hiçbir zaman",
+    "wholeMonths": "Aylar için yalnızca tam sayılar kullanılabilir",
+    "notHere": "Komut dosyası listesi buna göre filtrelenemez"
+  },
   "scriptList": {
     "never": "Hiçbir zaman",
     "relativeTime": {
@@ -1094,11 +1104,9 @@
       "hoursAgo": "{{count}}h önce",
       "daysAgo": "{{count}}d önce"
     },
-    "searchPlaceholder": "Arama komut dosyaları...",
     "filters": {
       "allCategories": "Tüm Kategoriler",
-      "allLanguages": "Tüm Diller",
-      "allOs": "Tüm İşletim Sistemi"
+      "allLanguages": "Tüm Diller"
     },
     "languages": {
       "powershell": "PowerShell",
@@ -1117,7 +1125,6 @@
       "os": "İşletim Sistemi",
       "lastRun": "Son Çalıştırma"
     },
-    "empty": "Komut dosyası bulunamadı. Aramanızı veya filtrelerinizi ayarlamayı deneyin.",
     "actions": {
       "duplicateTitle": "Komut dosyasını çoğalt"
     },
@@ -1389,8 +1396,7 @@
     "provenanceTitle": "Kaynak geçmişi",
     "reviewSummary": "İnceleme özeti",
     "approvedBy": "Onaylayan",
-    "evidenceErased": "İnceleme kanıtı silindi",
-    "allOrigins": "Tüm kökenler"
+    "evidenceErased": "İnceleme kanıtı silindi"
   },
   "scriptProposalDetail": {
     "loading": "Yükleniyor…",

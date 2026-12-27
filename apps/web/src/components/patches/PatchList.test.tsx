@@ -467,7 +467,7 @@ describe('PatchList unapprove (#5585)', () => {
     const patch = makePatch({ id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', approvalStatus: 'approved' });
     const onUnapprove = vi.fn();
 
-    render(<PatchList patches={[patch]} onUnapprove={onUnapprove} />);
+    render(<PatchList patches={[patch]} onDeploy={vi.fn()} onUnapprove={onUnapprove} />);
 
     const desktop = within(screen.getByTestId('responsive-table-desktop'));
     const button = desktop.getByTestId(`patch-row-${patch.id}-unapprove`);

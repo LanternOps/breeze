@@ -291,6 +291,9 @@ const restoreStructuredResultObject = z.object({
   // ended (code `storage_session_lost`). Neither restored nor failed; running
   // the same restore again resumes them.
   filesNotAttempted: z.number().int().nonnegative().optional(),
+  // backup_restore: the part of filesFailed whose place in the target holds
+  // another file of the backup.
+  filesClashed: z.number().int().nonnegative().optional(),
   // A path list from file restores; a count from the bare-metal recovery
   // helper (bmr_recover), which always sends the field.
   failedFiles: z.union([

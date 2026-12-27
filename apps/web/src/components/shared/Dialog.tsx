@@ -239,6 +239,7 @@ const useIsomorphicLayoutEffect = typeof document !== 'undefined' ? useLayoutEff
 
 export interface DialogProps {
   open: boolean;
+  /** Escape or the backdrop. A dialog that must stay while it saves does nothing here meanwhile. */
   onClose: () => void;
   /** Accessible label (used as aria-label). Ignored when `labelledBy` is set. */
   title: string;
@@ -300,28 +301,16 @@ export function Dialog({
     return release;
   }, [open]);
 
-  // The control the person used last, by focus or by press (Safari does not focus a pressed button).
-  const lastUsedRef = useRef<Element | null>(null);
-  const noteUsed = useCallback((target: EventTarget) => {
-    const control = target instanceof Element ? target.closest('button,input,select,textarea,a') : null;
-    if (control && !control.matches(':disabled') && panelRef.current?.contains(control)) lastUsedRef.current = control;
-  }, []);
-
-  // Disabled since it was used: its request is under way. Closed now, the window
-  // would take the answer with it. Focus on any other control ends the wait.
-  const closeOnEscape = useCallback(() => {
-    const used = lastUsedRef.current;
-    if (used?.isConnected && used.matches(':disabled')) return;
-    onClose();
-  }, [onClose]);
-
   // A pressed button that is disabled while its request runs drops focus to the
   // page, where the key handler below hears nothing: Escape did nothing after a
   // refused request. Focus comes back to the panel, and Escape closes again.
+  // Whether the dialog may close now is the caller's to say, in `onClose`: for
+  // Escape as for the backdrop. A disabled button says nothing of it, since it
+  // is as often one that has nothing to save.
   useOverlayFocusRecovery(panelRef, {
     active: open,
     isTopLayer: () => !!panelRef.current && !modalAbove(panelRef.current, false),
-    onEscape: closeOnEscape,
+    onEscape: onClose,
   });
 
   // #3705: arm the guard as the portal is torn out — but ONLY when a completed
@@ -350,7 +339,7 @@ export function Dialog({
     (e: KeyboardEvent<HTMLDivElement>) => {
       if (e.key === 'Escape') {
         e.stopPropagation();
-        closeOnEscape();
+        onClose();
         return;
       }
       if (e.key === 'Tab' && panelRef.current) {
@@ -372,7 +361,7 @@ export function Dialog({
         }
       }
     },
-    [closeOnEscape],
+    [onClose],
   );
 
   const handleBackdropClick = useCallback(
@@ -392,10 +381,8 @@ export function Dialog({
       style={{ animation: 'dialog-backdrop-in 150ms ease-out' }}
       onClick={handleBackdropClick}
       onKeyDown={handleKeyDown}
-      onFocusCapture={(e) => noteUsed(e.target)}
-      onClickCapture={(e) => {
+      onClickCapture={() => {
         lastClickInsideAtRef.current = Date.now();
-        noteUsed(e.target);
       }}
     >
       <div

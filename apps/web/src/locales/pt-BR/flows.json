@@ -16,6 +16,12 @@
     "trigger": "Gatilho",
     "updated": "Atualizado"
   },
+  "flowFilters": {
+    "refused": {
+      "oneStatus": "A lista de fluxos aceita um único status por vez",
+      "notHere": "A lista de fluxos não pode ser filtrada por isto"
+    }
+  },
   "bulk": {
     "tableLabel": "Fluxos",
     "open": "Abrir",
@@ -400,6 +406,7 @@
   "disable": {
     "title_one": "Desativar fluxo",
     "title_other": "Desativar {{count}} fluxos",
+    "titleNamed": "Desativar \"{{name}}\"",
     "message_one": "Desativar interrompe novas execuções e cancela as que estão em andamento. Você pode ativar o fluxo novamente depois.",
     "message_other": "Desativar interrompe novas execuções destes fluxos e cancela as que estão em andamento. Você pode ativar os fluxos novamente depois.",
     "leftOut_one": "{{count}} dos fluxos selecionados fica de fora porque não está ativado.",

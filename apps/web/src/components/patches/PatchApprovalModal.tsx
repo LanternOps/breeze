@@ -266,7 +266,7 @@ export default function PatchApprovalModal({
 
   return (
     <>
-    <Dialog open={open} onClose={onClose} title={dialogTitle} className="p-6">
+    <Dialog open={open} onClose={isSubmitting ? () => {} : onClose} title={dialogTitle} className="p-6">
         <div className="flex items-start justify-between gap-4">
           <div>
             <h2 className="text-lg font-semibold">{dialogTitle}</h2>

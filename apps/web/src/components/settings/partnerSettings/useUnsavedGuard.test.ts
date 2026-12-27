@@ -96,9 +96,6 @@ describe('useUnsavedGuard (#12622)', () => {
       ['a handler cancels the click after Leave', () => {
         clickLink('/devices', {}, {}, (e) => e.preventDefault());
       }],
-      ['a link whose scheme does not navigate (mailto:)', () => {
-        clickLink('mailto:help@example.com');
-      }],
     ];
     for (const [name, act] of cases) {
       it(`prompts again after: ${name}`, () => {
@@ -123,6 +120,21 @@ describe('useUnsavedGuard (#12622)', () => {
       clickLink('#patch');
       expect(confirm).not.toHaveBeenCalled();
       expect(isBlocked('beforeunload')).toBe(true);
+    });
+
+    it('a mail or phone link never arms the flag either: only the beforeunload of its own click passes', () => {
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+      renderHook(() => useUnsavedGuard(true, MESSAGE));
+      for (const href of ['mailto:help@example.com', 'tel:+15550100']) {
+        confirm.mockClear();
+        clickLink(href);
+        expect(confirm).not.toHaveBeenCalled();
+        expect(isBlocked('beforeunload')).toBe(false);
+        expect(isBlocked('beforeunload')).toBe(true);
+        clickLink(href);
+        expect(isBlocked('astro:before-preparation')).toBe(true);
+        expect(confirm).toHaveBeenCalledTimes(1);
+      }
     });
 
     it('Leave still suppresses the prompt for the navigation that follows', () => {

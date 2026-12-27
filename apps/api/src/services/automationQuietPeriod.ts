@@ -34,9 +34,10 @@
  * expiry gives the time back; without one it covers nothing.
  *
  * Event rate limit, for items that have a quiet period: at most 60
- * event-started device runs per item and minute,
- * `automation-event-rate:<configPolicyId>:<itemKey>:<epochMinute>`; past it
- * the event is dropped (the next schedule slot covers the device, if the item
+ * event-started device runs per item and minute in each organization, also
+ * for a partner-wide policy, as for a v2 flow (flows/quietPeriod.ts),
+ * `automation-event-rate:<configPolicyId>:<itemKey>:<orgId>:<epochMinute>`;
+ * past it the event is dropped (the next schedule slot covers the device, if the item
  * has a schedule). Without Redis the limit is not applied (logged): it guards
  * against floods, while the quiet period is what keeps a device from running
  * twice. With a quiet period of 0 every trigger runs: nothing is claimed, no
@@ -55,7 +56,7 @@ import { runningItemRunsHolding } from './configPolicyAutomationTriggerReads';
 const MINUTE_MS = 60_000;
 const DAY_MS = 24 * 60 * MINUTE_MS;
 
-/** Event-started device runs per item and minute (spec §4.B.5). */
+/** Event-started device runs per item, organization and minute (spec §4.B.5). */
 export const AUTOMATION_EVENT_RUNS_PER_MINUTE = 60;
 /** How long a day's trigger counters are kept; reads cover the last 7 days. */
 const COUNTER_TTL_SECONDS = 8 * 24 * 60 * 60;
@@ -325,26 +326,31 @@ export async function claimAutomationDevices(i: ClaimAutomationDevicesInput): Pr
   };
 }
 
-/** Counts one event-started device run; false past the limit for this minute. */
+/**
+ * Counts one event-started device run; false past the limit for this minute.
+ * `orgId` is the organization the device is in: each one counts on its own, so
+ * one customer's events never use up another's under a partner-wide policy.
+ */
 export async function takeAutomationEventRunSlot(
   configPolicyId: string,
   itemKey: string,
+  orgId: string,
   now: Date = new Date(),
 ): Promise<boolean> {
-  const key = `automation-event-rate:${configPolicyId}:${itemKey}:${Math.floor(now.getTime() / MINUTE_MS)}`;
+  const key = `automation-event-rate:${configPolicyId}:${itemKey}:${orgId}:${Math.floor(now.getTime() / MINUTE_MS)}`;
   // A flood guard, not a correctness check: when the count cannot be taken
   // the event runs (a quiet period still de-duplicates it), and the failure
   // is logged.
   const redis = getRedis();
   if (!redis) {
-    console.warn(`[AutomationQuietPeriod] event rate limit not applied (policy=${configPolicyId}, item=${itemKey}): Redis is unavailable`);
+    console.warn(`[AutomationQuietPeriod] event rate limit not applied (policy=${configPolicyId}, item=${itemKey}, org=${orgId}): Redis is unavailable`);
     return true;
   }
   try {
     const [count] = okResults(await redis.pipeline().incr(key).expire(key, 120).exec());
     return Number(count) <= AUTOMATION_EVENT_RUNS_PER_MINUTE;
   } catch (err) {
-    console.warn(`[AutomationQuietPeriod] event rate limit not applied (policy=${configPolicyId}, item=${itemKey}):`, err);
+    console.warn(`[AutomationQuietPeriod] event rate limit not applied (policy=${configPolicyId}, item=${itemKey}, org=${orgId}):`, err);
     return true;
   }
 }

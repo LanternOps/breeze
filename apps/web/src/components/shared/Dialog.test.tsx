@@ -1,5 +1,7 @@
 import { createPortal } from 'react-dom';
+import { useState } from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
 import { Dialog } from './Dialog';
@@ -43,43 +45,37 @@ describe('Dialog', () => {
     await waitFor(() => expect(screen.getByRole('dialog')).toHaveFocus());
   });
 
-  // Most callers hand over a plain `onClose`: closed in the middle of its request,
-  // the window would take the refusal with it.
-  it('stays open on Escape while the pressed button waits for its request', async () => {
+  // Save while it saves, or for good after an error: the window still has a way out.
+  it('closes on Escape while the button used last is disabled', async () => {
+    const user = userEvent.setup();
     const onClose = vi.fn();
-    const view = (busy: boolean) => (
-      <Dialog open onClose={onClose} title="Example">
-        <button type="button">Other</button>
-        <button type="button" disabled={busy}>Send</button>
-      </Dialog>
-    );
-    const { rerender } = render(view(false));
-    const send = screen.getByRole('button', { name: 'Send' });
-    const press = () => {
-      send.focus();
-      fireEvent.click(send);
-      send.blur();
-    };
-    press();
-    rerender(view(true));
-    await waitFor(() => expect(screen.getByRole('dialog')).toHaveFocus());
-    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
-    (document.activeElement as HTMLElement).blur();
-    fireEvent.keyDown(document.body, { key: 'Escape' });
-    expect(onClose).not.toHaveBeenCalled();
-
-    // Refused: the button works again, and so does Escape.
-    rerender(view(false));
-    screen.getByRole('dialog').focus();
-    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    function Example() {
+      const [off, setOff] = useState(false);
+      return (
+        <Dialog open onClose={onClose} title="Example">
+          <button type="button">Other</button>
+          <button type="button" disabled={off} onClick={() => setOff(true)}>Save</button>
+        </Dialog>
+      );
+    }
+    render(<Example />);
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    await user.keyboard('{Escape}');
     expect(onClose).toHaveBeenCalledTimes(1);
 
-    // Who has gone on to another control leaves from there.
-    press();
-    rerender(view(true));
-    screen.getByRole('button', { name: 'Other' }).focus();
-    fireEvent.keyDown(screen.getByRole('button', { name: 'Other' }), { key: 'Escape' });
+    // And from the page itself, where a browser leaves the focus.
+    (document.activeElement as HTMLElement).blur();
+    expect(document.body).toHaveFocus();
+    await user.keyboard('{Escape}');
     expect(onClose).toHaveBeenCalledTimes(2);
+
+    // Tab stays inside.
+    (document.activeElement as HTMLElement).blur();
+    await user.tab();
+    expect(screen.getByRole('button', { name: 'Other' })).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole('dialog')).toContainElement(document.activeElement as HTMLElement);
   });
 
   it('leaves Escape on the page to the dialog on top', () => {

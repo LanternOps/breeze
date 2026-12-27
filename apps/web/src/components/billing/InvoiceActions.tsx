@@ -5,7 +5,7 @@ import { Loader2 } from 'lucide-react';
 import '../../lib/i18n';
 import { fetchWithAuth } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
-import { runAction, handleActionError, mayHaveHappened } from '../../lib/runAction';
+import { ActionError, runAction, handleActionError, mayHaveHappened } from '../../lib/runAction';
 import { reportActionError } from '../../lib/reportActionError';
 import { isUnknownOutcome, requireApiAnswer } from '../../lib/unknownOutcome';
 import { usePermissions } from '../../lib/permissions';
@@ -312,7 +312,7 @@ export default function InvoiceActions({ detail, onChanged, variant, savePending
       // out. Both routes swallow delivery failures into `reason`, so the
       // outcome is post-processed below — `emailed !== true` (not `=== false`)
       // so an unexpected response shape can't be read as success.
-      const result = await runAction<{ data?: { emailed?: boolean; reason?: string } }>({
+      const result = await runAction<{ data?: { emailed?: boolean; reason?: string; refused?: boolean } }>({
         request: () => fetchWithAuth(`/invoices/${invoice.id}/${neverEmailed ? 'send' : 'resend'}`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -324,6 +324,9 @@ export default function InvoiceActions({ detail, onChanged, variant, savePending
       setResendOpen(false);
       if (result?.data?.reason === 'notice_queued') {
         showToast({ type: 'success', message: stableT('autopay.noticeQueued') });
+      } else if (result?.data?.reason === 'send_failed') {
+        // The mail server said no, or it said nothing: then the client may have it.
+        showToast({ type: 'warning', message: result.data.refused ? t('errors:EMAIL_REFUSED') : t('errors:EMAIL_UNCONFIRMED') });
       } else if (result?.data?.emailed !== true) {
         showToast({ type: 'warning', message: t('invoiceDetail.requestPayment.noEmailWarning') });
       } else {
@@ -346,9 +349,12 @@ export default function InvoiceActions({ detail, onChanged, variant, savePending
       // Leave the composer open on a failure so the typed recipients and note
       // survive for a retry.
       handleActionError(err, t('invoiceDetail.requestPayment.sendError'));
+      // It was emailed in the meantime, or is being emailed: this message is over.
+      const elsewhere = err instanceof ActionError && (err.code === 'ALREADY_EMAILED' || err.code === 'EMAIL_IN_PROGRESS');
+      if (elsewhere) setResendOpen(false);
       // Read first whether it was sent after all, before the same button is
       // offered again.
-      if (mayHaveHappened(err)) await refresh();
+      if (elsewhere || mayHaveHappened(err)) await refresh();
     } finally {
       setResending(false);
     }

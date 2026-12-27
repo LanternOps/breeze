@@ -244,3 +244,15 @@ describe('DeployKeyIssueDialog — rotate', () => {
     expect(onIssued).not.toHaveBeenCalled();
   });
 });
+
+it('stays open on Escape while its request is under way', async () => {
+  const user = userEvent.setup();
+  fetchMock.mockReset();
+  fetchMock.mockReturnValue(new Promise(() => {}));
+  const { onClose } = renderDialog();
+  await fillMint(user);
+  await user.click(screen.getByTestId('deploy-key-issue-submit'));
+  expect(screen.getByTestId('deploy-key-issue-cancel')).toBeDisabled();
+  await user.keyboard('{Escape}');
+  expect(onClose).not.toHaveBeenCalled();
+});

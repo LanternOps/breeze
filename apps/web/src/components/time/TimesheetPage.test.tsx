@@ -1,5 +1,6 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, fireEvent, act, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { applyLocale } from '../../lib/i18n';
 
 let canManageBilling = true;
@@ -1165,5 +1166,20 @@ describe('TimesheetPage — the technicians cannot be read (F10)', () => {
     expect(await screen.findByTestId('timesheet-day-2026-06-08')).toBeInTheDocument();
     expect(screen.queryByTestId('timesheet-tech-select')).toBeNull();
     expect(screen.queryByTestId('timesheet-technicians-failed')).toBeNull();
+  });
+});
+
+describe('TimesheetPage: the keyboard focus', () => {
+  it.each(['save', 'cancel'])('goes back to Edit of the entry after %s', async (button) => {
+    const user = userEvent.setup();
+    render(<TimesheetPage />);
+    (await screen.findByTestId('timesheet-edit-te-1')).focus();
+    await user.keyboard('{Enter}');
+    await user.click(screen.getByTestId('timesheet-edit-description-te-1'));
+    await user.keyboard(' twice');
+    screen.getByTestId(`timesheet-edit-${button}-te-1`).focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(screen.queryByTestId('timesheet-edit-description-te-1')).toBeNull());
+    await waitFor(() => expect(screen.getByTestId('timesheet-edit-te-1')).toHaveFocus());
   });
 });

@@ -32,6 +32,9 @@ vi.mock('../../services/invoiceBillingGate', () => ({
 }));
 
 // Mock the Phase 5 PDF/email service — /:id/send + /:id/pdf delegate here.
+// #15344: who emails a contract invoice, staff or the retry pass, runs on real
+// Postgres in contractAutoIssue.integration.test.ts.
+vi.mock('../../services/invoiceStaffSend', () => ({ sendInsteadOfPass: (_id: string, _actor: unknown, send: () => unknown) => send() }));
 vi.mock('../../services/invoicePdf', () => ({
   sendInvoiceEmail: vi.fn(),
   resendInvoiceEmail: vi.fn(),

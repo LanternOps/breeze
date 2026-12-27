@@ -20,7 +20,7 @@
       "workingHere": "Vous travaillez ici",
       "workingHereLabel": "Vous travaillez dans {{orgName}}",
       "scopeLine": "Vous travaillez dans {{currentOrg}} · cette fiche est {{orgName}}",
-      "created": "Client depuis {{date}}"
+      "created": "Ajoutée le {{date}}"
     },
     "actions": {
       "workHere": "Travailler dans cette organisation",
@@ -138,7 +138,8 @@
       },
       "account": {
         "title": "Compte",
-        "invoices": "Factures impayées"
+        "invoices": "Factures impayées",
+        "invoicesFailed": "Impossible de charger le montant"
       }
     },
     "archived": {
@@ -898,6 +899,8 @@
       "running": "La fusion de {{loser}} avec {{survivor}} est toujours en cours.",
       "done": "{{loser}} a été fusionnée avec {{survivor}}.",
       "failed": "{{loser}} n’a pas été fusionnée avec {{survivor}}.",
+      "back": "{{loser}} figure à nouveau dans la liste des organisations.",
+      "selectionMoved": "Votre sélection a basculé vers {{name}} pendant la fusion.",
       "check": "Vérifier à nouveau",
       "notFound": "Le résultat de la fusion de {{loser}} avec {{survivor}} n’est pas connu : le serveur n’en a plus aucune trace. Consultez la liste des organisations ci-dessous."
     }

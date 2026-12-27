@@ -75,6 +75,7 @@ const EXEMPT_TABLES: ReadonlySet<string> = new Set<string>([
   'partner_billing_fraud_flags',
   'ai_kill_state',
   'trust_signing_keys',
+  'ticket_email_intake',
 ]);
 
 // System-scoped tables: forced RLS with either no permissive policies at all,
@@ -128,6 +129,7 @@ const INTENTIONAL_UNSCOPED: ReadonlySet<string> = new Set<string>([
   'system_one_time_tasks', // One row per finished one-time maintenance step (first: sealing cached invites). No tenant column, so no cascade, merge or export registration. Forced RLS, system-only policy, mirrors abuse_sweep_state.
   'abuse_endpoint_fingerprints', // Cross-partner endpoint-fingerprint corpus for the recidivist-endpoint abuse detector. Carries partner_id but is deliberately operator-only (mirrors abuse_script_hosts). Forced RLS, system-only policy.
   'partner_billing_fraud_flags', // Core's ledger of billing fraud flags it acted on (billing#51). Carries partner_id but is operator-only (mirrors partner_abuse_signals): partners must never read why they were restricted. Forced RLS, system-only policy; lockout forged in partnerTrustFraudFlags.integration.test.ts. No org_id, so no org cascade/merge/export registration; partner_id cascades on partner delete.
+  'ticket_email_intake', // Incoming ticket mail that is accepted and not finished (2027-03-02-130000). Unscreened customer mail whose partner may be unknown, so no tenant session reads it; staff see it in ticket_email_inbound once it has an outcome. Carries partner_id (nullable) so the partner purge sweep reaches it. Forced RLS, single system-only policy. No org_id: the organization is not known before processing, so no cascade/merge/export registration. A row is deleted with its outcome, at the latest about a day after it was stored. Proven by ticketEmailIntake.integration.test.ts.
   'ai_kill_state', // Wave 5 Part A (#3827): system-scoped, single-row (id='global'), epoch'd AI-agent kill switch. Mirrors abuse_sweep_state verbatim — no tenant column, forced RLS, single system-only policy. Flipped only via SQL by ops (or a future admin route); no org/partner/user axis applies.
   'sso_sessions', // Pre-auth SSO CSRF/PKCE transaction store (state/nonce/code_verifier + link binding). No tenant column; written/consumed only by unauthenticated callback + system-context routes. Forced RLS, system-only policy → only system context.
   'auth_browser_transitions', // Browser/native authentication transition state. Forced RLS, one system-only ALL policy; raw bindings are never stored and tenants cannot read browser-to-account correlation.

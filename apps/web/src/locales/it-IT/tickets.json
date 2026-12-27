@@ -588,9 +588,6 @@
     "importedOnly": "Solo importati"
   },
   "ticketWorkbench": {
-    "notFound": "Ticket non trovato. Potrebbe essere stato eliminato oppure potresti non avere accesso.",
-    "loadFailed": "Impossibile caricare il ticket.",
-    "backToQueue": "Torna alla coda",
     "ticketSubject": "Oggetto del ticket",
     "subjectEditButton": "Modifica oggetto",
     "openFullPage": "Apri pagina completa",
@@ -1107,6 +1104,16 @@
       "LINK_GONE": "Quel collegamento è già stato rimosso."
     }
   },
+  "ticketRecord": {
+    "object": "ticket",
+    "heading": "Ticket {{number}}",
+    "message": "Ticket {{number}}: {{message}}",
+    "errorTitle": "Impossibile leggere il ticket",
+    "notFoundDetail": "Potrebbe essere stato eliminato, oppure potresti non avere accesso.",
+    "backToQueue": "Torna alla coda",
+    "number": "Numero",
+    "requester": "Richiedente"
+  },
   "ticketFocus": {
     "navLabel": "Navigazione tra ticket",
     "backTo": "Torna a {{tab}}",
@@ -1115,7 +1122,6 @@
     "next": "Ticket successivo",
     "firstOnPage": "Questo è il primo ticket di questa pagina",
     "lastOnPage": "Questo è l’ultimo ticket di questa pagina",
-    "more": "Altre azioni",
     "sections": "Sezioni del ticket",
     "tabs": {
       "conversation": "Conversazione",

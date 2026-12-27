@@ -25,10 +25,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { Hono } from 'hono';
 
-const { verifyMock, parseMock, enqueueMock, rateLimiterMock, qboVerifyWebhookMock } = vi.hoisted(() => ({
+const { verifyMock, parseMock, acceptMock, rateLimiterMock, qboVerifyWebhookMock } = vi.hoisted(() => ({
   verifyMock: vi.fn(),
   parseMock: vi.fn(),
-  enqueueMock: vi.fn().mockResolvedValue(undefined),
+  acceptMock: vi.fn().mockResolvedValue(undefined),
   rateLimiterMock: vi.fn(),
   qboVerifyWebhookMock: vi.fn()
 }));
@@ -41,8 +41,8 @@ vi.mock('../services/inboundEmail/mailgun', () => ({
     parse(...args: unknown[]) { return parseMock(...args); }
   }
 }));
-vi.mock('../services/inboundEmailQueue', () => ({
-  enqueueInboundEmail: enqueueMock
+vi.mock('../services/inboundEmail/intake', () => ({
+  acceptInboundEmail: acceptMock
 }));
 vi.mock('../services/rate-limit', () => ({
   rateLimiter: rateLimiterMock
@@ -163,7 +163,7 @@ describe('webhooks mount-order regression (#2053)', () => {
   it('inbound email with a valid signature is accepted (202)', async () => {
     const res = await postInbound(buildApp());
     expect(res.status).toBe(202);
-    expect(enqueueMock).toHaveBeenCalled();
+    expect(acceptMock).toHaveBeenCalled();
   });
 
   it('Stripe Connect webhook reaches the signature handler, not session auth (no sig → 400)', async () => {

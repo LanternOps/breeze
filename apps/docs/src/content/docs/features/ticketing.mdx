@@ -33,7 +33,7 @@ Below the tabs, a filter bar narrows any view by **organization**, **priority**,
 
 You can combine these filters or use either one on its own.
 
-- **Unread replies** shows tickets with reply notifications you haven't read. The count on a row updates the next time the list loads. Viewing the thread on the ticket page, in **Ticket reply** or on your phone marks your reply notifications for that ticket as read.
+- **Unread replies** shows tickets with reply notifications you haven't read. On the open tabs it also lists a resolved or closed ticket with a reply you haven't read, because a reply in the customer portal doesn't reopen the ticket. The count on a row updates the next time the list loads. Viewing the thread on the ticket page, in **Ticket reply** or on your phone marks your reply notifications for that ticket as read.
 - **Waiting for technician** shows open tickets where the requester or another participant wrote the latest public message. Internal notes, deleted messages and system activity don't count. Reading the message clears your unread count but leaves the ticket waiting for a public response.
 
 ### Ticket types
@@ -382,7 +382,7 @@ Edit the acknowledgement under **Settings → Partner → Email templates** (Tic
 
 Emails that Breeze can't automatically turn into a ticket land in a **review queue** instead -- so unsolicited or unprocessable mail doesn't flood the ticket queue. From there you can convert a message into a ticket (assigning it to the right organization) or dismiss it. Working the queue needs the `tickets:email_review` permission (full admins already have it), so you can give a triage role or service account access to the queue without making it a full admin. The permission alone is enough to read the queue and to convert a message into a ticket in any of the partner's organizations, so grant it deliberately. Two kinds of mail land here:
 
-- Any email that **failed to process** -- for example, one with no usable sender address.
+- Any email that **failed to process** -- for example, one with no usable sender address, one that Breeze accepted but could not process within 24 hours, or one that was still waiting when its mailbox was disconnected or connected again.
 - Emails from **unknown senders**, if your **Unknown senders** setting is left on its default. See [Unknown sender handling](#unknown-sender-handling) below to change that behavior.
 
 <Aside>

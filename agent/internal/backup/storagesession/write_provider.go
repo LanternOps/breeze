@@ -123,6 +123,9 @@ type WriteProvider struct {
 	// this writer (uploads, parts, read-backs) and, past
 	// destinationRefusalThreshold, fails every later one (#11765).
 	refusals refusalTracker
+
+	etagProof etagProof // see write_etag_proof.go
+	readRate  readRate
 }
 
 var (
@@ -390,6 +393,9 @@ func (p *WriteProvider) callWithHeader(ctx context.Context, op string, body any,
 				}
 				throttled++
 				rateWaited += wait
+				if op == "objects:resolve" {
+					p.readsRefused(wait)
+				}
 			case status == http.StatusConflict:
 				retryAfter := httputil.ParseRetryAfter(resp.Header, time.Now())
 				code := errorCode(resp)
@@ -658,12 +664,16 @@ type hashingReader struct {
 	h      hash.Hash
 	n      int64
 	onRead func(n int64)
+	also   hash.Hash // a second digest of the same bytes, or nil
 }
 
 func (r *hashingReader) Read(b []byte) (int, error) {
 	n, err := r.r.Read(b)
 	if n > 0 {
 		_, _ = r.h.Write(b[:n])
+		if r.also != nil {
+			_, _ = r.also.Write(b[:n])
+		}
 		r.n += int64(n)
 		if r.onRead != nil {
 			r.onRead(r.n)
@@ -973,16 +983,19 @@ func (p *WriteProvider) putAttempt(ctx context.Context, localPath, key, tier str
 	}
 	progress := providers.UploadProgressFunc(ctx)
 	body := &hashingReader{r: io.LimitReader(file, size), h: sha256.New(), onRead: progress}
+	proof := p.beginETagProof(ctx, body)
 	attemptCtx, touch, mapErr, done := p.idleContext(ctx, obj.expiresAt)
 	defer done()
 	started := time.Now()
-	if _, err := p.sendPut(attemptCtx, obj, key, body, size, touch); err != nil {
+	etag, err := p.sendPut(attemptCtx, obj, key, body, size, touch)
+	if err != nil {
 		return providers.UploadDigest{}, mapErr(err)
 	}
 	p.recordThroughput(size, time.Since(started))
 	if body.n != size {
 		return providers.UploadDigest{}, sessionErr("source file %s changed size while it was uploaded", filepath.Base(localPath))
 	}
+	p.finishETagProof(ctx, key, size, proof, etag)
 	return body.digest(), nil
 }
 

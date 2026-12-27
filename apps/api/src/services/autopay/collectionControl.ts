@@ -97,6 +97,13 @@ export function pendingInvoiceControl(reason: string | null): ControlMarker | nu
   return SCHEDULE_CONTROL_MARKERS.find(marker => reason === `control_pending:${marker}`) ?? null;
 }
 
+/**
+ * `updated_at` of a draft says when somebody last edited it, and a changed one
+ * ends the automatic issue of a contract invoice (services/contractAutoIssue.ts).
+ * How the invoice will be paid is no edit, so a draft keeps its time.
+ */
+export const invoiceTouch = (invoice: Pick<typeof invoices.$inferSelect, 'status'>, now: Date) => (invoice.status === 'draft' ? {} : { updatedAt: now });
+
 /** Fence first under the shared invoice lock. This request path never calls Stripe or releases money.
  * Batch H's reconciler finalizes pending requests after verified cancellation/settlement.
  */
@@ -129,7 +136,7 @@ export async function requestInvoiceControl(tx: Tx, input: {
   }
   const now = new Date();
   if (input.kind === 'exclude' && !invoice.autopayExcluded) {
-    await tx.update(invoices).set({ autopayExcluded: true, updatedAt: now }).where(eq(invoices.id, invoice.id));
+    await tx.update(invoices).set({ autopayExcluded: true, ...invoiceTouch(invoice, now) }).where(eq(invoices.id, invoice.id));
   }
   // Reservations are invoice-wide: client-on-session attempts need no schedule.
   // The invoice fence plus attempt.invoiceId lets the reconciler discover these

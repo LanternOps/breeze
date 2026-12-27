@@ -38,6 +38,20 @@ describe('useRead and ReadRegion', () => {
     expect(screen.getByText('third')).toBeInTheDocument();
   });
 
+  it('a failure does not come back when its key is read again after another one', async () => {
+    let fails = true;
+    const get = (url: string) => (url === '/a' && fails ? Promise.resolve(res(500, {})) : new Promise<Response>(() => {}));
+    const { rerender } = render(<Part url="/a" get={get} />);
+    expect(await screen.findByTestId('names-error')).toBeInTheDocument();
+    fails = false;
+    for (const between of ['/b', null]) {
+      rerender(<Part url={between} get={get} />);
+      rerender(<Part url="/a" get={get} />);
+      expect(screen.queryByTestId('names-error')).toBeNull();
+      expect(await screen.findByTestId('names-loading')).toBeInTheDocument();
+    }
+  });
+
   it('drops a failure that comes too late, of another key and of an older read of the same one', async () => {
     const fail: Array<(r: Response) => void> = [];
     const get = vi.fn((url: string) => (url === '/slow'

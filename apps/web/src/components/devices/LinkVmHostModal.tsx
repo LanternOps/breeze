@@ -25,6 +25,7 @@ export default function LinkVmHostModal({ isOpen, devices, busy, onConfirm, onCl
   const [hostId, setHostId] = useState<string | null>(null);
 
   const handleClose = () => {
+    if (busy) return;
     setHostId(null);
     onClose();
   };

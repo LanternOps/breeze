@@ -15,6 +15,7 @@ vi.mock('@/lib/navigation', async (importOriginal) => ({
 import SecurityScansPage from './SecurityScansPage';
 import VulnerabilitiesPage from './VulnerabilitiesPage';
 import { encodeScansHash, parseScansHash, threatHref } from './scansHash';
+import { follow, pressFilter, searchThreats, threatFilterKeys } from './threatFilterTestKit';
 import { answer, reads, serve, settle, type Handler } from './readStatesTestKit';
 
 const ID = '3f2b8c1e-5a47-4d0e-9c1a-0b7e6d5f4a32';
@@ -42,11 +43,11 @@ afterEach(() => { window.history.replaceState(null, '', window.location.pathname
 
 describe('the address of a threat', () => {
   it('goes through the hash and back, with the filters of the list it came from', () => {
-    const href = threatHref(ID, { status: 'active', severity: 'critical', category: '', search: 'a,b & c' });
+    const href = threatHref(ID, '#status=active&severity=critical&search=a%2Cb%20%26%20c');
     expect(href.startsWith('/security/scans#threats&threat=')).toBe(true);
     const state = parseScansHash(href.slice(href.indexOf('#')));
     expect(state).toMatchObject({ tab: 'threats', threat: ID });
-    expect(state.from).toBe('#status=active&severity=critical&search=a%2Cb%20%26%20c');
+    expect(state.from).toBe(`#${threatFilterKeys({ status: 'active', severity: 'critical' })}&q=a%2Cb%20%26%20c`);
     expect(encodeScansHash(state)).toBe(href.slice(href.indexOf('#')));
   });
 
@@ -97,16 +98,16 @@ describe('the address of a threat', () => {
     serve(fetchWithAuth, { [DETAILS]: details, '/security/threats': list });
     window.location.hash = '#threats';
     render(<SecurityScansPage />);
-    fireEvent.change(await screen.findByDisplayValue('All severities'), { target: { value: 'critical' } });
+    await screen.findAllByTestId(`threat-open-${ID}`);
+    pressFilter('critical');
     await waitFor(() => expect(String(fetchWithAuth.mock.lastCall![0])).toContain('severity=critical'));
     fireEvent.click((await screen.findAllByTestId(`threat-open-${ID}`))[0]!);
     expect(await screen.findByTestId('security-threat-detail')).toBeInTheDocument();
-    expect(window.location.hash).toBe(`#threats&threat=${ID}`);
-    act(() => {
-      window.location.hash = '#threats';
-      window.dispatchEvent(new HashChangeEvent('hashchange'));
-    });
-    expect(await screen.findByDisplayValue('Critical')).toBeInTheDocument();
+    const critical = threatFilterKeys({ severity: 'critical' }, 'threats.');
+    expect(window.location.hash).toBe(`#threats&threat=${ID}&${critical}`);
+    // What Back puts there.
+    follow(`#threats&${critical}`);
+    await waitFor(() => expect(screen.getByTestId('threats-filter-quick-critical')).toHaveAttribute('aria-pressed', 'true'));
     expect(screen.queryByTestId('security-threat-detail')).toBeNull();
   });
 });
@@ -117,10 +118,9 @@ describe('Threats page: a name opens the threat', () => {
     window.location.hash = '#status=active';
     render(<VulnerabilitiesPage />);
     await screen.findAllByRole('link', { name: 'Emotet' });
-    fireEvent.change(screen.getByRole('combobox', { name: 'Category' }), { target: { value: 'trojan' } });
-    fireEvent.change(screen.getByRole('combobox', { name: 'Severity' }), { target: { value: 'high' } });
-    fireEvent.change(screen.getByPlaceholderText('Search threats...'), { target: { value: 'emo' } });
-    await waitFor(() => expect(window.location.hash).toBe('#status=active&severity=high&category=trojan&search=emo'));
+    pressFilter('high');
+    searchThreats('emo');
+    await waitFor(() => expect(window.location.hash).toBe(`#${threatFilterKeys({ status: 'active', severity: 'high' })}&q=emo`));
     await waitFor(() => {
       const links = screen.getAllByRole('link', { name: 'Emotet' });
       expect(links).toHaveLength(2);
@@ -138,15 +138,17 @@ describe('Threats page: a name opens the threat', () => {
     await settle();
     const url = String(fetchWithAuth.mock.lastCall![0]);
     for (const part of ['status=active', 'severity=high', 'category=trojan', 'search=emo']) expect(url).toContain(part);
-    expect(screen.getByPlaceholderText('Search threats...')).toHaveValue('emo');
+    expect(screen.getByRole('textbox', { name: 'Search threats' })).toHaveValue('emo');
   });
 
-  it('Back on the threat returns to that list with its filter', async () => {
+  it.each([
+    ['a link of today', threatHref(ID, '#status=active')],
+    ['one from before the bar', `#threats&threat=${ID}&from=${encodeURIComponent('#status=active')}`],
+  ])('Back on the threat returns to that list with its filter: %s', async (_name, href) => {
     serve(fetchWithAuth, { [DETAILS]: details, '/security/threats': list });
-    const href = threatHref(ID, { status: 'active', severity: '', category: '', search: '' });
     window.location.hash = href.slice(href.indexOf('#'));
     render(<SecurityScansPage />);
     fireEvent.click(await screen.findByTestId('security-threat-detail-close'));
-    expect(navigateTo).toHaveBeenCalledWith('/security/vulnerabilities#status=active');
+    expect(navigateTo).toHaveBeenCalledWith(`/security/vulnerabilities#${threatFilterKeys({ status: 'active' })}`);
   });
 });
