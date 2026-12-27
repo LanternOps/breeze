@@ -888,6 +888,11 @@
     "limits": "Ogni esecuzione raggiunge al massimo {{devices}} dispositivi e invia al massimo {{notices}} notifiche. Un flusso ha al massimo {{steps}} passaggi.",
     "save": "Salva",
     "saveAndEnable": "Salva e abilita",
+    "firstSave": {
+      "eventLimit": "Il salvataggio aggiorna questo flusso meno recente. Quando il flusso è abilitato, gli eventi avviano al massimo {{runs}} esecuzioni al minuto per ogni organizzazione.",
+      "eventLimitAndRunNow": "Il salvataggio aggiorna questo flusso meno recente. Quando il flusso è abilitato, gli eventi avviano al massimo {{runs}} esecuzioni al minuto per ogni organizzazione e \"Esegui ora\" diventa disponibile.",
+      "runNow": "Il salvataggio aggiorna questo flusso meno recente. Quando il flusso è abilitato, \"Esegui ora\" diventa disponibile."
+    },
     "shadow": {
       "title": "Reimpostare il confronto?",
       "message": "Questo flusso è stato spostato da un'attività ed è ancora confrontato con essa. Salvare una modifica reimposta le prove del confronto e il confronto riparte da capo."
