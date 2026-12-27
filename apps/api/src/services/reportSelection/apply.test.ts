@@ -137,6 +137,13 @@ describe('applyReportSelection', () => {
     await expect(applyReportSelection({}, 'alert_summary', pick({ filter: active }), NOW)).rejects.toThrow(/rows/);
   });
 
+  it('refuses a selection that chooses nothing: it would read as "no filter"', async () => {
+    await expect(applyReportSelection(report('alert_summary'), 'alert_summary', pick({}), NOW)).rejects.toThrow(/neither/);
+    for (const damaged of [{ filter: null }, { filter: null, columns: ['title'] }, { filter: active, columns: null }]) {
+      await expect(applyReportSelection(report('alert_summary'), 'alert_summary', pick(damaged as unknown as ReportSelection), NOW)).rejects.toThrow();
+    }
+  });
+
   it('every type can show each of its columns', async () => {
     for (const [type, fields] of Object.entries(REPORT_ROW_FIELDS) as [ReportSelectionType, (typeof REPORT_ROW_FIELDS)[ReportSelectionType]][]) {
       const columns = fields.map((field) => field.key).reverse();

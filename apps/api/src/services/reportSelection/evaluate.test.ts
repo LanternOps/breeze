@@ -112,6 +112,8 @@ describe('compileReportFilter', () => {
       ['an unknown join', 'alert_summary', { operator: 'NOT' as 'AND', conditions: [is('title', 'equals', 'x')] }, /AND or OR/],
       ['an empty list', 'alert_summary', all(is('severity', 'in', [])), /severity/],
       ['one text in place of a list', 'alert_summary', all(is('severity', 'notIn', 'low')), /severity/],
+      ['a value outside a closed set', 'alert_summary', all(is('status', 'notEquals', 'bogus')), /status/],
+      ['a value outside a closed set in a list', 'alert_summary', all(is('severity', 'notIn', ['low', 'bogus'])), /severity/],
       ['a number as text', 'performance', all(is('avgCpu', 'greaterThan', '5')), /avgCpu/],
       ['a yes/no as text', 'compliance', all(is('isCompliant', 'equals', 'false')), /isCompliant/],
       ['a number for a text', 'alert_summary', all(is('title', 'contains', 5)), /title/],

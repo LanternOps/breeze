@@ -58,8 +58,12 @@ export async function applyReportSelection(
 ): Promise<ReportResult & { rowCountBeforeFilter: number }> {
   const fields = REPORT_ROW_FIELDS[type];
   const { filter, columns } = selection;
-  const matches = filter && compileReportFilter(filter, fields, now);
-  if (columns) {
+  // A damaged choice is not an absent one: that would read as "no filter".
+  if (filter === undefined && columns === undefined) {
+    throw new Error('This report selection cannot be applied: it holds neither a filter nor columns.');
+  }
+  const matches = filter !== undefined && compileReportFilter(filter, fields, now);
+  if (columns !== undefined) {
     if (columns.length === 0) throw new Error('This report selection cannot be applied: it names no column.');
     const unknown = columns.find((key) => !fields.some((field) => field.key === key));
     if (unknown !== undefined) throw new Error(`This report selection cannot be applied: the report has no column ${unknown}.`);

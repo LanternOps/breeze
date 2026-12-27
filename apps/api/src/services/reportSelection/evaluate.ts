@@ -13,6 +13,10 @@ import type {
  * arithmetic is in UTC, and no name of an organization or a site is known.
  * What cannot be read throws, in the filter and in a row alike; it is never
  * "no match", and never "no filter".
+ *
+ * One limit: a row holds an instant to the millisecond, Postgres to the
+ * microsecond. Within the same millisecond as a condition's edge the two can
+ * differ.
  */
 
 type Row = Record<string, unknown>;
@@ -113,7 +117,11 @@ function valueTest(condition: FilterCondition, field: ReportRowField, now: Date)
   const { operator } = condition;
   // A list is asked for a text.
   const { expected, read } = field.type === 'array' ? READERS.string : readerOf(field);
-  const one = (value: unknown) => read(value) ?? refuse(condition, `takes ${expected}`);
+  const one = (value: unknown) => {
+    // Postgres refuses a value its closed set does not have.
+    if (field.type === 'enum' && !field.enumValues?.includes(value as string)) return refuse(condition, 'takes a value of its closed set');
+    return read(value) ?? refuse(condition, `takes ${expected}`);
+  };
   const text = () => fold(READERS.string.read(condition.value) ?? refuse(condition, 'takes a text'));
   const set = () => {
     if (!Array.isArray(condition.value) || condition.value.length === 0) return refuse(condition, 'takes at least one value');
