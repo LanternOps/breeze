@@ -138,3 +138,16 @@ it('retains invalid interval text instead of clamping it', () => {
       .disabled,
   ).toBe(true);
 });
+
+it('says that stored settings cannot be read instead of showing defaults as if they were stored', () => {
+  const { rerender } = render(
+    <TimeSyncTab {...props} existingLink={{ id: 'l', featureType: 'time_sync', featurePolicyId: null, inlineSettings: { pollIntervalMinutes: 'often' } }} />,
+  );
+  expect(screen.getByTestId('stored-settings-unreadable')).toHaveTextContent(
+    'The stored settings of this feature cannot be read. The form shows the default values, not what is stored. Save replaces the stored settings with what you see here.',
+  );
+  rerender(
+    <TimeSyncTab {...props} existingLink={{ id: 'l', featureType: 'time_sync', featurePolicyId: null, inlineSettings: { pollIntervalMinutes: 60 } }} />,
+  );
+  expect(screen.queryByTestId('stored-settings-unreadable')).toBeNull();
+});

@@ -582,7 +582,6 @@
         "automaticallyRemediateNonCompliance": "Réparer automatiquement le non-respect.",
         "exact": "= (exact)",
         "minimum": ">= (minimum)",
-        "above": "> (ci-dessus)",
         "maximum": "<= (maximum)",
         "complianceRuleSets": "Ensembles de règles de conformité",
         "addComplianceRule": "Ajouter une règle de conformité",
@@ -674,6 +673,7 @@
         "rateLimitPerHour": "Limite de tarif par heure",
         "aPISidePerDeviceRateLimitEvents": "Limite de débit par appareil (événements/heure) côté API.",
         "collectCategories": "Catégories de collection",
+        "lastCategoryKept": "Au moins une catégorie doit rester sélectionnée.",
         "retentionDays2": "Jours de rétention",
         "maxEventsPerCycle2": "maxEventsPerCycle",
         "minimumLevel": "minimumLevel",
@@ -698,6 +698,7 @@
         "saving": "Enregistrement...",
         "notSaved": "Non enregistré : {{reason}}",
         "saveBlocked": "Non enregistré. Corrigez le problème signalé et réessayez.",
+        "storedUnreadable": "Les paramètres enregistrés de cette fonctionnalité ne peuvent pas être lus. Le formulaire affiche les valeurs par défaut, et non ce qui est enregistré. L’enregistrement remplace les paramètres enregistrés par ce que vous voyez ici.",
         "revertConfirmTitle": "Rétablir la politique parente?",
         "revertConfirmMessage": "Cela supprime les paramètres propres de {{feature}} de cette politique, et ceux de la politique parente s’appliquent à la place. Cette action est irréversible.",
         "removeConfirmTitle": "Supprimer cette configuration ?",
@@ -843,6 +844,7 @@
         "noMonitorsAttached": "Aucun moniteur associé à cette politique pour l’instant.",
         "inherited": "Hérité",
         "overrideValue": "Valeur de remplacement",
+        "overrideIgnored": "Ce type de moniteur n’utilise pas de valeur de remplacement. Videz le champ pour la supprimer.",
         "overridesLabel": "Remplacements :",
         "failedToLoadMonitors": "Échec du chargement des moniteurs",
         "monitorsUnread": "Les moniteurs disponibles n'ont pas pu être chargés.",
@@ -994,6 +996,7 @@
         "loadingPolicies": "Politiques de chargement...",
         "noExistingPoliciesFound": "Aucune stratégie existante n’a été trouvée.",
         "selectAPolicy": "Choisissez une stratégie...",
+        "chooseFirst": "Choisissez d’abord une politique à lier.",
         "clearSelection": "Effacer la sélection",
         "allOrgs": "Toutes les orgs",
         "otherOrg": "autre organisation",
@@ -1098,7 +1101,7 @@
         "dayOfWeek": "Jour de la semaine",
         "exclusions": "Exclusions",
         "skipTrustedLocationsDuringScans": "Ignorer les emplacements approuvés pendant les analyses.",
-        "addPathOrProcess": "Ajouter un chemin ou un processus",
+        "addPath": "Ajouter un chemin de fichier ou de dossier",
         "autoQuarantine": "Auto-quarantaine",
         "moveThreatsToQuarantineImmediately": "Mettez les menaces en quarantaine immédiatement.",
         "autoQuarantineReapproval": "La mise en quarantaine automatique est en pause : les analyses se limitent à la détection jusqu'à ce qu'un utilisateur disposant de l'autorisation devices:execute enregistre de nouveau ces paramètres.",
@@ -1148,6 +1151,7 @@
         "financial": "Financier",
         "bankAccountsRoutingNumbers": "Comptes bancaires, numéros de routage",
         "detectionClasses": "Classes de détection",
+        "lastClassKept": "Au moins une classe de détection doit rester sélectionnée.",
         "selectWhichTypesOfSensitiveDataTo": "Sélectionnez les types de données sensibles à scanner.",
         "homeVarData": "/home, /var/data",
         "tmpProc": "/tmp, /proc",
@@ -1672,6 +1676,7 @@
       "loading": "Chargement…",
       "loadFailed": "Impossible de charger les cibles",
       "noResults": "Aucun résultat",
+      "moreExist": "Seuls les {{shown}} premiers sont affichés. Faites une recherche pour trouver les autres.",
       "alreadyListed": "Déjà dans la liste",
       "changeOrganization": "Changer d’organisation",
       "chooseOrganizationFirst": "Choisissez d’abord l’organisation.",
@@ -3043,6 +3048,7 @@
   "oneDriveLibraryPicker": {
     "connectionFailed": "Impossible de lire la connexion Microsoft 365.",
     "librariesFailed": "Impossible de lire les bibliothèques SharePoint.",
-    "label": "Bibliothèques SharePoint"
+    "label": "Bibliothèques SharePoint",
+    "siteLimit": "Les bibliothèques d’au plus 100 sites SharePoint sont affichées. Collez l’identifiant de la bibliothèque pour en ajouter une d’un autre site."
   }
 }

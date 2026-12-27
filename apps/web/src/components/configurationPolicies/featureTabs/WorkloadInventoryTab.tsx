@@ -11,6 +11,7 @@ import {
 import { type FeatureTabProps } from './types';
 import { useFeatureLink } from './useFeatureLink';
 import FeatureTabShell from './FeatureTabShell';
+import StoredSettingsNotice from './StoredSettingsNotice';
 import { useChangeForPolicy } from './useChangeForPolicy';
 import { featureEditProps } from './featureEditAction';
 import '@/lib/i18n';
@@ -101,6 +102,7 @@ export default function WorkloadInventoryTab({
       isInherited={inherited}
       {...change.shellProps}
     >
+      <StoredSettingsNotice stored={(existingLink ?? parentLink)?.inlineSettings} schema={workloadInventoryInlineSettingsSchema} />
       <p className="mb-4 text-sm text-muted-foreground">{t('workloads.policy.offNote')}</p>
       <fieldset disabled={change.locked || saving} className="space-y-4">
         <label className="flex items-center gap-2">

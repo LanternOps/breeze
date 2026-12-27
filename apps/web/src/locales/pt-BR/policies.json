@@ -582,7 +582,6 @@
         "automaticallyRemediateNonCompliance": "Corrigir automaticamente a não conformidade.",
         "exact": "= (exato)",
         "minimum": ">= (mínimo)",
-        "above": "> (acima)",
         "maximum": "<= (máximo)",
         "complianceRuleSets": "Conjuntos de regras de conformidade",
         "addComplianceRule": "Adicionar regra de conformidade",
@@ -674,6 +673,7 @@
         "rateLimitPerHour": "Limite de taxa por hora",
         "aPISidePerDeviceRateLimitEvents": "Limite de taxa por dispositivo na API (eventos/hora).",
         "collectCategories": "Coletar categorias",
+        "lastCategoryKept": "Pelo menos uma categoria deve permanecer selecionada.",
         "retentionDays2": "retentionDays",
         "maxEventsPerCycle2": "maxEventsPerCycle",
         "minimumLevel": "minimumLevel",
@@ -698,6 +698,7 @@
         "saving": "Salvando...",
         "notSaved": "Não salvo: {{reason}}",
         "saveBlocked": "Não salvo. Corrija o problema destacado e tente novamente.",
+        "storedUnreadable": "Não é possível ler as configurações armazenadas deste recurso. O formulário mostra os valores padrão, não o que está armazenado. Salvar substitui as configurações armazenadas pelo que você vê aqui.",
         "revertConfirmTitle": "Redefinir para a política principal?",
         "revertConfirmMessage": "Isso exclui as configurações próprias de {{feature}} desta política, e passam a valer as da política principal. Esta ação não pode ser desfeita.",
         "removeConfirmTitle": "Remover esta configuração?",
@@ -843,6 +844,7 @@
         "noMonitorsAttached": "Ainda não há monitores anexados a esta política.",
         "inherited": "Herdado",
         "overrideValue": "Valor de substituição",
+        "overrideIgnored": "Este tipo de monitor não usa um valor de substituição. Limpe o campo para removê-lo.",
         "overridesLabel": "Substituições:",
         "failedToLoadMonitors": "Falha ao carregar os monitores",
         "monitorsUnread": "Não foi possível carregar os monitores disponíveis para escolha.",
@@ -994,6 +996,7 @@
         "loadingPolicies": "Carregando políticas...",
         "noExistingPoliciesFound": "Nenhuma política existente encontrada.",
         "selectAPolicy": "Selecionar a política...",
+        "chooseFirst": "Primeiro escolha uma política para vincular.",
         "clearSelection": "Limpar seleção",
         "allOrgs": "Todas as orgs",
         "otherOrg": "outra organização",
@@ -1098,7 +1101,7 @@
         "dayOfWeek": "Dia da semana",
         "exclusions": "Exclusões",
         "skipTrustedLocationsDuringScans": "Ignorar locais confiáveis durante as verificações.",
-        "addPathOrProcess": "Adicionar caminho ou processo",
+        "addPath": "Adicionar um caminho de arquivo ou pasta",
         "autoQuarantine": "Quarentena automática",
         "moveThreatsToQuarantineImmediately": "Mover ameaças imediatamente para a quarentena.",
         "autoQuarantineReapproval": "A quarentena automática está pausada: as verificações apenas detectam até que um usuário com a permissão devices:execute salve estas configurações novamente.",
@@ -1148,6 +1151,7 @@
         "financial": "Financeiro",
         "bankAccountsRoutingNumbers": "Contas bancárias, números de roteamento",
         "detectionClasses": "Classes de detecção",
+        "lastClassKept": "Pelo menos uma classe de detecção deve permanecer selecionada.",
         "selectWhichTypesOfSensitiveDataTo": "Selecione quais tipos de dados confidenciais devem ser verificados.",
         "homeVarData": "/home, /var/data",
         "tmpProc": "/tmp, /proc",
@@ -1672,6 +1676,7 @@
       "loading": "Carregando…",
       "loadFailed": "Não foi possível carregar os destinos",
       "noResults": "Nenhuma correspondência",
+      "moreExist": "Somente os primeiros {{shown}} são listados. Pesquise para encontrar os outros.",
       "alreadyListed": "Já está na lista",
       "changeOrganization": "Alterar organização",
       "chooseOrganizationFirst": "Escolha primeiro a organização.",
@@ -3043,6 +3048,7 @@
   "oneDriveLibraryPicker": {
     "connectionFailed": "Não foi possível ler a conexão do Microsoft 365.",
     "librariesFailed": "Não foi possível ler as bibliotecas do SharePoint.",
-    "label": "Bibliotecas do SharePoint"
+    "label": "Bibliotecas do SharePoint",
+    "siteLimit": "São listadas bibliotecas de no máximo 100 sites do SharePoint. Cole o ID da biblioteca para adicionar uma de outro site."
   }
 }

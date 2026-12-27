@@ -582,7 +582,6 @@
         "automaticallyRemediateNonCompliance": "Automatically remediate non-compliance.",
         "exact": "= (exact)",
         "minimum": ">= (minimum)",
-        "above": "> (above)",
         "maximum": "<= (maximum)",
         "complianceRuleSets": "Compliance Rule Sets",
         "addComplianceRule": "Add Compliance Rule",
@@ -674,6 +673,7 @@
         "rateLimitPerHour": "Rate limit per hour",
         "aPISidePerDeviceRateLimitEvents": "API-side per-device rate limit (events/hour).",
         "collectCategories": "Collect Categories",
+        "lastCategoryKept": "At least one category must stay selected.",
         "retentionDays2": "retentionDays",
         "maxEventsPerCycle2": "maxEventsPerCycle",
         "minimumLevel": "minimumLevel",
@@ -698,6 +698,7 @@
         "saving": "Saving...",
         "notSaved": "Not saved: {{reason}}",
         "saveBlocked": "Not saved. Fix the highlighted problem and try again.",
+        "storedUnreadable": "The stored settings of this feature cannot be read. The form shows the default values, not what is stored. Save replaces the stored settings with what you see here.",
         "revertConfirmTitle": "Reset to the parent policy?",
         "revertConfirmMessage": "This deletes this policy's own {{feature}} settings, and the parent policy's settings apply instead. This cannot be undone.",
         "removeConfirmTitle": "Remove this configuration?",
@@ -843,6 +844,7 @@
         "noMonitorsAttached": "No monitors attached to this policy yet.",
         "inherited": "Inherited",
         "overrideValue": "Override value",
+        "overrideIgnored": "This kind of monitor does not use an override value. Clear it to remove it.",
         "overridesLabel": "Overrides:",
         "failedToLoadMonitors": "Failed to load monitors",
         "monitorsUnread": "The monitors to choose from could not be loaded.",
@@ -994,6 +996,7 @@
         "loadingPolicies": "Loading policies...",
         "noExistingPoliciesFound": "No existing policies found.",
         "selectAPolicy": "Select a policy...",
+        "chooseFirst": "Choose a policy to link first.",
         "clearSelection": "Clear selection",
         "allOrgs": "All orgs",
         "otherOrg": "another organization",
@@ -1098,7 +1101,7 @@
         "dayOfWeek": "Day of week",
         "exclusions": "Exclusions",
         "skipTrustedLocationsDuringScans": "Skip trusted locations during scans.",
-        "addPathOrProcess": "Add path or process",
+        "addPath": "Add a file or folder path",
         "autoQuarantine": "Auto-quarantine",
         "moveThreatsToQuarantineImmediately": "Move threats to quarantine immediately.",
         "autoQuarantineReapproval": "Auto-quarantine is paused: scans run detect-only until a user with the devices:execute permission saves these settings again.",
@@ -1148,6 +1151,7 @@
         "financial": "Financial",
         "bankAccountsRoutingNumbers": "Bank accounts, routing numbers",
         "detectionClasses": "Detection Classes",
+        "lastClassKept": "At least one detection class must stay selected.",
         "selectWhichTypesOfSensitiveDataTo": "Select which types of sensitive data to scan for.",
         "homeVarData": "/home, /var/data",
         "tmpProc": "/tmp, /proc",
@@ -1672,6 +1676,7 @@
       "loading": "Loading…",
       "loadFailed": "Could not load targets",
       "noResults": "No matches",
+      "moreExist": "Only the first {{shown}} are listed. Search to find the others.",
       "alreadyListed": "Already listed",
       "changeOrganization": "Change organization",
       "chooseOrganizationFirst": "Choose the organization first.",
@@ -3043,6 +3048,7 @@
   "oneDriveLibraryPicker": {
     "connectionFailed": "The Microsoft 365 connection could not be read.",
     "librariesFailed": "The SharePoint libraries could not be read.",
-    "label": "SharePoint libraries"
+    "label": "SharePoint libraries",
+    "siteLimit": "Libraries of at most 100 SharePoint sites are listed. Paste the library ID to add one from another site."
   }
 }

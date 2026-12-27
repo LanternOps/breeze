@@ -582,7 +582,6 @@
         "automaticallyRemediateNonCompliance": "Remediar automáticamente el incumplimiento.",
         "exact": "= (exacto)",
         "minimum": ">= (mínimo)",
-        "above": "> (arriba)",
         "maximum": "<= (máximo)",
         "complianceRuleSets": "Conjuntos de reglas de cumplimiento",
         "addComplianceRule": "Agregar regla de cumplimiento",
@@ -674,6 +673,7 @@
         "rateLimitPerHour": "Límite de tarifa por hora",
         "aPISidePerDeviceRateLimitEvents": "API-side límite de velocidad por dispositivo (eventos/hora).",
         "collectCategories": "Recopilar categorías",
+        "lastCategoryKept": "Debe quedar seleccionada al menos una categoría.",
         "retentionDays2": "retentionDays",
         "maxEventsPerCycle2": "maxEventsPerCycle",
         "minimumLevel": "minimumLevel",
@@ -698,6 +698,7 @@
         "saving": "Guardando...",
         "notSaved": "No se guardó: {{reason}}",
         "saveBlocked": "No se guardó. Corrige el problema resaltado e inténtalo de nuevo.",
+        "storedUnreadable": "No se puede leer la configuración guardada de esta función. El formulario muestra los valores predeterminados, no lo que está guardado. Al guardar, la configuración guardada se reemplaza por lo que ve aquí.",
         "revertConfirmTitle": "¿Restablecer a la política principal?",
         "revertConfirmMessage": "Esto elimina la configuración propia de {{feature}} de esta política, y se aplica en su lugar la de la política principal. Esta acción no se puede deshacer.",
         "removeConfirmTitle": "¿Quitar esta configuración?",
@@ -843,6 +844,7 @@
         "noMonitorsAttached": "Todavía no hay monitores adjuntos a esta política.",
         "inherited": "Heredado",
         "overrideValue": "Valor de anulación",
+        "overrideIgnored": "Este tipo de monitor no usa un valor de reemplazo. Borre el campo para quitarlo.",
         "overridesLabel": "Anulaciones:",
         "failedToLoadMonitors": "Error al cargar los monitores",
         "monitorsUnread": "No se pudieron cargar los monitores que se pueden elegir.",
@@ -994,6 +996,7 @@
         "loadingPolicies": "Cargando políticas...",
         "noExistingPoliciesFound": "No se encontraron políticas existentes.",
         "selectAPolicy": "Seleccione una política...",
+        "chooseFirst": "Primero elija una política para vincular.",
         "clearSelection": "Borrar selección",
         "allOrgs": "Todas las orgs",
         "otherOrg": "otra organización",
@@ -1098,7 +1101,7 @@
         "dayOfWeek": "dia de la semana",
         "exclusions": "Exclusiones",
         "skipTrustedLocationsDuringScans": "Omita ubicaciones confiables durante los análisis.",
-        "addPathOrProcess": "Agregar ruta o proceso",
+        "addPath": "Agregar una ruta de archivo o carpeta",
         "autoQuarantine": "Cuarentena automática",
         "moveThreatsToQuarantineImmediately": "Mueva las amenazas a cuarentena inmediatamente.",
         "autoQuarantineReapproval": "La cuarentena automática está en pausa: los análisis solo detectan hasta que un usuario con el permiso devices:execute vuelva a guardar esta configuración.",
@@ -1148,6 +1151,7 @@
         "financial": "Financiero",
         "bankAccountsRoutingNumbers": "Cuentas bancarias, números de ruta",
         "detectionClasses": "Clases de detección",
+        "lastClassKept": "Debe quedar seleccionada al menos una clase de detección.",
         "selectWhichTypesOfSensitiveDataTo": "Seleccione qué tipos de datos confidenciales buscar.",
         "homeVarData": "/home, /var/data",
         "tmpProc": "/tmp, /proc",
@@ -1672,6 +1676,7 @@
       "loading": "Cargando…",
       "loadFailed": "No se pudieron cargar los destinos",
       "noResults": "Sin coincidencias",
+      "moreExist": "Solo se muestran los primeros {{shown}}. Busque para encontrar los demás.",
       "alreadyListed": "Ya está en la lista",
       "changeOrganization": "Cambiar organización",
       "chooseOrganizationFirst": "Primero elija la organización.",
@@ -3043,6 +3048,7 @@
   "oneDriveLibraryPicker": {
     "connectionFailed": "No se pudo leer la conexión de Microsoft 365.",
     "librariesFailed": "No se pudieron leer las bibliotecas de SharePoint.",
-    "label": "Bibliotecas de SharePoint"
+    "label": "Bibliotecas de SharePoint",
+    "siteLimit": "Se muestran bibliotecas de un máximo de 100 sitios de SharePoint. Pegue el ID de la biblioteca para agregar una de otro sitio."
   }
 }

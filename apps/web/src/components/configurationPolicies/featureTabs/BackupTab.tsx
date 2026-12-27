@@ -14,6 +14,7 @@ import type { FeatureTabProps } from "./types";
 import { FEATURE_META } from "./types";
 import { useFeatureLink } from "./useFeatureLink";
 import FeatureTabShell from "./FeatureTabShell";
+import { CommaListInput, NumberInput } from "./DraftInputs";
 import { useChangeForPolicy } from "./useChangeForPolicy";
 import { featureEditProps } from "./featureEditAction";
 import StorageKeyRevocationCard from "./StorageKeyRevocationCard";
@@ -1157,6 +1158,9 @@ export default function BackupTab({
       const cfg = updated.data ?? updated;
       setConfigs((prev) => prev.map((c) => (c.id === cfg.id ? cfg : c)));
       setSelectedConfigId(cfg.id);
+      // The last test was of the details before this change.
+      setTestStatus("idle");
+      setTestMessage(undefined);
       setEditingConfigId(null);
       setMode("select");
       return cfg.id;
@@ -1873,21 +1877,9 @@ export default function BackupTab({
                     "policies:configurationPolicies.featureTabs.backupTab.excludeVMs",
                   )}
                 </label>
-                <input
-                  value={
-                    Array.isArray(targets.excludeVms)
-                      ? (targets.excludeVms as string[]).join(", ")
-                      : ""
-                  }
-                  onChange={(e) =>
-                    setTargets({
-                      ...targets,
-                      excludeVms: e.target.value
-                        .split(",")
-                        .map((s) => s.trim())
-                        .filter(Boolean),
-                    })
-                  }
+                <CommaListInput
+                  value={targets.excludeVms}
+                  onValueChange={(names) => setTargets({ ...targets, excludeVms: names })}
                   placeholder={i18n.t(
                     "policies:configurationPolicies.featureTabs.backupTab.vMDev01VMTest02",
                   )}
@@ -1951,21 +1943,9 @@ export default function BackupTab({
                     "policies:configurationPolicies.featureTabs.backupTab.excludeDatabases",
                   )}
                 </label>
-                <input
-                  value={
-                    Array.isArray(targets.excludeDatabases)
-                      ? (targets.excludeDatabases as string[]).join(", ")
-                      : ""
-                  }
-                  onChange={(e) =>
-                    setTargets({
-                      ...targets,
-                      excludeDatabases: e.target.value
-                        .split(",")
-                        .map((s) => s.trim())
-                        .filter(Boolean),
-                    })
-                  }
+                <CommaListInput
+                  value={targets.excludeDatabases}
+                  onValueChange={(names) => setTargets({ ...targets, excludeDatabases: names })}
                   placeholder={i18n.t(
                     "policies:configurationPolicies.featureTabs.backupTab.tempdbModel",
                   )}
@@ -2353,14 +2333,11 @@ export default function BackupTab({
                       "policies:configurationPolicies.featureTabs.backupTab.dayOfMonth",
                     )}
                   </label>
-                  <input
-                    type="number"
+                  <NumberInput
                     min={1}
                     max={28}
                     value={settings.scheduleDayOfMonth}
-                    onChange={(e) =>
-                      update("scheduleDayOfMonth", Number(e.target.value) || 1)
-                    }
+                    onValueChange={(n) => update("scheduleDayOfMonth", n)}
                     className="mt-1 h-10 w-full rounded-md border bg-background px-3 text-sm"
                   />
                 </div>
@@ -2419,18 +2396,12 @@ export default function BackupTab({
                       "policies:configurationPolicies.featureTabs.backupTab.retentionDays",
                     )}
                   </label>
-                  <input
-                    type="number"
+                  <NumberInput
                     min={1}
                     max={3650}
-                    value={settings.retentionDays ?? ""}
+                    value={settings.retentionDays}
                     placeholder={retentionNotSet}
-                    onChange={(e) =>
-                      updateCustomRetention(
-                        "retentionDays",
-                        Number(e.target.value) || 30,
-                      )
-                    }
+                    onValueChange={(n) => updateCustomRetention("retentionDays", n)}
                     className="mt-1 h-10 w-full rounded-md border bg-background px-3 text-sm"
                   />
                 </div>
@@ -2440,18 +2411,12 @@ export default function BackupTab({
                       "policies:configurationPolicies.featureTabs.backupTab.maxVersions",
                     )}
                   </label>
-                  <input
-                    type="number"
+                  <NumberInput
                     min={1}
                     max={100}
-                    value={settings.retentionVersions ?? ""}
+                    value={settings.retentionVersions}
                     placeholder={retentionNotSet}
-                    onChange={(e) =>
-                      updateCustomRetention(
-                        "retentionVersions",
-                        Number(e.target.value) || 5,
-                      )
-                    }
+                    onValueChange={(n) => updateCustomRetention("retentionVersions", n)}
                     className="mt-1 h-10 w-full rounded-md border bg-background px-3 text-sm"
                   />
                 </div>
@@ -2516,18 +2481,12 @@ export default function BackupTab({
                           "policies:configurationPolicies.featureTabs.backupTab.daily2",
                         )}
                       </label>
-                      <input
-                        type="number"
+                      <NumberInput
                         min={1}
                         max={365}
-                        value={settings.gfsDailyRetention ?? ""}
+                        value={settings.gfsDailyRetention}
                         placeholder={retentionNotSet}
-                        onChange={(e) =>
-                          update(
-                            "gfsDailyRetention",
-                            Number(e.target.value) || 7,
-                          )
-                        }
+                        onValueChange={(n) => update("gfsDailyRetention", n)}
                         className="mt-1 h-10 w-full rounded-md border bg-background px-3 text-sm"
                       />
                     </div>
@@ -2537,18 +2496,12 @@ export default function BackupTab({
                           "policies:configurationPolicies.featureTabs.backupTab.weekly2",
                         )}
                       </label>
-                      <input
-                        type="number"
+                      <NumberInput
                         min={1}
                         max={260}
-                        value={settings.gfsWeeklyRetention ?? ""}
+                        value={settings.gfsWeeklyRetention}
                         placeholder={retentionNotSet}
-                        onChange={(e) =>
-                          update(
-                            "gfsWeeklyRetention",
-                            Number(e.target.value) || 4,
-                          )
-                        }
+                        onValueChange={(n) => update("gfsWeeklyRetention", n)}
                         className="mt-1 h-10 w-full rounded-md border bg-background px-3 text-sm"
                       />
                     </div>
@@ -2558,18 +2511,12 @@ export default function BackupTab({
                           "policies:configurationPolicies.featureTabs.backupTab.monthly2",
                         )}
                       </label>
-                      <input
-                        type="number"
+                      <NumberInput
                         min={1}
                         max={120}
-                        value={settings.gfsMonthlyRetention ?? ""}
+                        value={settings.gfsMonthlyRetention}
                         placeholder={retentionNotSet}
-                        onChange={(e) =>
-                          update(
-                            "gfsMonthlyRetention",
-                            Number(e.target.value) || 12,
-                          )
-                        }
+                        onValueChange={(n) => update("gfsMonthlyRetention", n)}
                         className="mt-1 h-10 w-full rounded-md border bg-background px-3 text-sm"
                       />
                     </div>
@@ -2579,18 +2526,12 @@ export default function BackupTab({
                           "policies:configurationPolicies.featureTabs.backupTab.yearly",
                         )}
                       </label>
-                      <input
-                        type="number"
+                      <NumberInput
                         min={1}
                         max={25}
-                        value={settings.gfsYearlyRetention ?? ""}
+                        value={settings.gfsYearlyRetention}
                         placeholder={retentionNotSet}
-                        onChange={(e) =>
-                          update(
-                            "gfsYearlyRetention",
-                            Number(e.target.value) || 3,
-                          )
-                        }
+                        onValueChange={(n) => update("gfsYearlyRetention", n)}
                         className="mt-1 h-10 w-full rounded-md border bg-background px-3 text-sm"
                       />
                     </div>
@@ -2864,14 +2805,11 @@ export default function BackupTab({
                   "policies:configurationPolicies.featureTabs.backupTab.immutableForDays",
                 )}
               </label>
-              <input
-                type="number"
+              <NumberInput
                 min={1}
                 max={3650}
                 value={settings.immutableDays}
-                onChange={(e) =>
-                  update("immutableDays", Number(e.target.value) || 30)
-                }
+                onValueChange={(n) => update("immutableDays", n)}
                 className="mt-1 h-10 w-full rounded-md border bg-background px-3 text-sm"
               />
             </div>

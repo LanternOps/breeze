@@ -582,7 +582,6 @@
         "automaticallyRemediateNonCompliance": "Correggi automaticamente la non conformità.",
         "exact": "= (esatto)",
         "minimum": ">= (minimo)",
-        "above": "> (superiore)",
         "maximum": "<= (massimo)",
         "complianceRuleSets": "Set di regole di conformità",
         "addComplianceRule": "Aggiungi regola di conformità",
@@ -674,6 +673,7 @@
         "rateLimitPerHour": "Limite di frequenza orario",
         "aPISidePerDeviceRateLimitEvents": "Limite di frequenza lato API per dispositivo (eventi/ora).",
         "collectCategories": "Categorie da raccogliere",
+        "lastCategoryKept": "Almeno una categoria deve rimanere selezionata.",
         "retentionDays2": "retentionDays",
         "maxEventsPerCycle2": "maxEventsPerCycle",
         "minimumLevel": "minimumLevel",
@@ -698,6 +698,7 @@
         "saving": "Salvataggio...",
         "notSaved": "Non salvato: {{reason}}",
         "saveBlocked": "Non salvato. Correggi il problema evidenziato e riprova.",
+        "storedUnreadable": "Impossibile leggere le impostazioni archiviate di questa funzionalità. Il modulo mostra i valori predefiniti, non quelli archiviati. Il salvataggio sostituisce le impostazioni archiviate con quelle visualizzate qui.",
         "revertConfirmTitle": "Ripristinare il criterio padre?",
         "revertConfirmMessage": "Questa azione elimina le impostazioni di {{feature}} proprie di questo criterio e si applicano invece quelle del criterio padre. L'azione non può essere annullata.",
         "removeConfirmTitle": "Rimuovere questa configurazione?",
@@ -843,6 +844,7 @@
         "noMonitorsAttached": "Nessun monitor ancora collegato a questa policy.",
         "inherited": "Ereditato",
         "overrideValue": "Valore di override",
+        "overrideIgnored": "Questo tipo di monitor non usa un valore di sostituzione. Svuotare il campo per rimuoverlo.",
         "overridesLabel": "Override:",
         "failedToLoadMonitors": "Impossibile caricare i monitor",
         "monitorsUnread": "Impossibile caricare i monitor tra cui scegliere.",
@@ -994,6 +996,7 @@
         "loadingPolicies": "Caricamento criteri...",
         "noExistingPoliciesFound": "Nessun criterio esistente trovato.",
         "selectAPolicy": "Seleziona un criterio...",
+        "chooseFirst": "Scegliere prima un criterio da collegare.",
         "clearSelection": "Cancella selezione",
         "allOrgs": "Tutte le org",
         "otherOrg": "altra organizzazione",
@@ -1098,7 +1101,7 @@
         "dayOfWeek": "Giorno della settimana",
         "exclusions": "Esclusioni",
         "skipTrustedLocationsDuringScans": "Ignora le posizioni attendibili durante le scansioni.",
-        "addPathOrProcess": "Aggiungi percorso o processo",
+        "addPath": "Aggiungi il percorso di un file o di una cartella",
         "autoQuarantine": "Quarantena automatica",
         "moveThreatsToQuarantineImmediately": "Sposta immediatamente le minacce in quarantena.",
         "autoQuarantineReapproval": "La quarantena automatica è in pausa: le scansioni eseguono solo il rilevamento finché un utente con l'autorizzazione devices:execute non salva di nuovo queste impostazioni.",
@@ -1148,6 +1151,7 @@
         "financial": "Finanziari",
         "bankAccountsRoutingNumbers": "Conti bancari, codici di routing",
         "detectionClasses": "Classi di rilevamento",
+        "lastClassKept": "Almeno una classe di rilevamento deve rimanere selezionata.",
         "selectWhichTypesOfSensitiveDataTo": "Seleziona i tipi di dati sensibili da cercare.",
         "homeVarData": "/home, /var/data",
         "tmpProc": "/tmp, /proc",
@@ -1672,6 +1676,7 @@
       "loading": "Caricamento…",
       "loadFailed": "Impossibile caricare le destinazioni",
       "noResults": "Nessuna corrispondenza",
+      "moreExist": "Sono elencati solo i primi {{shown}}. Eseguire una ricerca per trovare gli altri.",
       "alreadyListed": "Già in elenco",
       "changeOrganization": "Cambia organizzazione",
       "chooseOrganizationFirst": "Scegli prima l’organizzazione.",
@@ -3043,6 +3048,7 @@
   "oneDriveLibraryPicker": {
     "connectionFailed": "Impossibile leggere la connessione a Microsoft 365.",
     "librariesFailed": "Impossibile leggere le raccolte di SharePoint.",
-    "label": "Raccolte di SharePoint"
+    "label": "Raccolte di SharePoint",
+    "siteLimit": "Sono elencate le raccolte di al massimo 100 siti SharePoint. Incollare l’ID della raccolta per aggiungerne una di un altro sito."
   }
 }

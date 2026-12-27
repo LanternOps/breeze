@@ -8,6 +8,7 @@ import {
 import { type FeatureTabProps } from './types';
 import { useFeatureLink } from './useFeatureLink';
 import FeatureTabShell from './FeatureTabShell';
+import StoredSettingsNotice from './StoredSettingsNotice';
 import { useChangeForPolicy } from './useChangeForPolicy';
 import { featureEditProps } from './featureEditAction';
 import TimezoneSelect from '../../shared/TimezoneSelect';
@@ -96,6 +97,7 @@ export default function TimeSyncTab({
       isInherited={inherited}
       {...change.shellProps}
     >
+      <StoredSettingsNotice stored={(existingLink ?? parentLink)?.inlineSettings} schema={timeSyncInlineSettingsSchema} />
       <p className="mb-4 text-sm text-muted-foreground">
         {t('timeSync.management.domainRule')}
       </p>

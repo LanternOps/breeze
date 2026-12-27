@@ -582,7 +582,6 @@
         "automaticallyRemediateNonCompliance": "Beheben Sie automatisch Verstöße.",
         "exact": "= (genau)",
         "minimum": ">= (Minimum)",
-        "above": "> (oben)",
         "maximum": "<= (maximal)",
         "complianceRuleSets": "Compliance-Regelsätze",
         "addComplianceRule": "Compliance-Regel hinzufügen",
@@ -674,6 +673,7 @@
         "rateLimitPerHour": "Ratenlimit pro Stunde",
         "aPISidePerDeviceRateLimitEvents": "API-seitiges Ratenlimit pro Gerät (Ereignisse/Stunde).",
         "collectCategories": "Kategorien erfassen",
+        "lastCategoryKept": "Mindestens eine Kategorie muss ausgewählt bleiben.",
         "retentionDays2": "Aufbewahrungstage",
         "maxEventsPerCycle2": "maxEventsPerCycle",
         "minimumLevel": "MinimumLevel",
@@ -698,6 +698,7 @@
         "saving": "Speichern...",
         "notSaved": "Nicht gespeichert: {{reason}}",
         "saveBlocked": "Nicht gespeichert. Beheben Sie das markierte Problem und versuchen Sie es erneut.",
+        "storedUnreadable": "Die gespeicherten Einstellungen dieser Funktion können nicht gelesen werden. Das Formular zeigt die Standardwerte, nicht das Gespeicherte. Beim Speichern werden die gespeicherten Einstellungen durch das ersetzt, was Sie hier sehen.",
         "revertConfirmTitle": "Auf die übergeordnete Richtlinie zurücksetzen?",
         "revertConfirmMessage": "Dadurch werden die eigenen Einstellungen dieser Richtlinie für {{feature}} gelöscht, und stattdessen gelten die Einstellungen der übergeordneten Richtlinie. Das kann nicht rückgängig gemacht werden.",
         "removeConfirmTitle": "Diese Konfiguration entfernen?",
@@ -843,6 +844,7 @@
         "noMonitorsAttached": "Dieser Richtlinie sind noch keine Überwachungen zugeordnet.",
         "inherited": "Geerbt",
         "overrideValue": "Überschreibungswert",
+        "overrideIgnored": "Diese Art von Monitor verwendet keinen Überschreibungswert. Leeren Sie das Feld, um ihn zu entfernen.",
         "overridesLabel": "Überschreibungen:",
         "failedToLoadMonitors": "Überwachungen konnten nicht geladen werden",
         "monitorsUnread": "Die auswählbaren Überwachungen konnten nicht geladen werden.",
@@ -994,6 +996,7 @@
         "loadingPolicies": "Richtlinien werden geladen...",
         "noExistingPoliciesFound": "Keine vorhandenen Richtlinien gefunden.",
         "selectAPolicy": "Wählen Sie eine Richtlinie aus...",
+        "chooseFirst": "Wählen Sie zuerst eine Richtlinie zum Verknüpfen aus.",
         "clearSelection": "Auswahl aufheben",
         "allOrgs": "Alle Orgs",
         "otherOrg": "andere Organisation",
@@ -1098,7 +1101,7 @@
         "dayOfWeek": "Wochentag",
         "exclusions": "Ausschlüsse",
         "skipTrustedLocationsDuringScans": "Überspringen Sie vertrauenswürdige Speicherorte bei Scans.",
-        "addPathOrProcess": "Pfad oder Prozess hinzufügen",
+        "addPath": "Datei- oder Ordnerpfad hinzufügen",
         "autoQuarantine": "Automatische Quarantäne",
         "moveThreatsToQuarantineImmediately": "Verschieben Sie Bedrohungen sofort in die Quarantäne.",
         "autoQuarantineReapproval": "Die automatische Quarantäne ist pausiert: Scans laufen nur zur Erkennung, bis ein Benutzer mit der Berechtigung devices:execute diese Einstellungen erneut speichert.",
@@ -1148,6 +1151,7 @@
         "financial": "Finanziell",
         "bankAccountsRoutingNumbers": "Bankkonten, Bankleitzahlen",
         "detectionClasses": "Erkennungsklassen",
+        "lastClassKept": "Mindestens eine Erkennungsklasse muss ausgewählt bleiben.",
         "selectWhichTypesOfSensitiveDataTo": "Wählen Sie aus, nach welchen Arten sensibler Daten gescannt werden soll.",
         "homeVarData": "/home, /var/data",
         "tmpProc": "/tmp, /proc",
@@ -1672,6 +1676,7 @@
       "loading": "Wird geladen…",
       "loadFailed": "Ziele konnten nicht geladen werden",
       "noResults": "Keine Treffer",
+      "moreExist": "Nur die ersten {{shown}} werden aufgeführt. Suchen Sie, um die anderen zu finden.",
       "alreadyListed": "Bereits aufgeführt",
       "changeOrganization": "Organisation ändern",
       "chooseOrganizationFirst": "Wählen Sie zuerst die Organisation aus.",
@@ -3043,6 +3048,7 @@
   "oneDriveLibraryPicker": {
     "connectionFailed": "Die Microsoft 365-Verbindung konnte nicht gelesen werden.",
     "librariesFailed": "Die SharePoint-Bibliotheken konnten nicht gelesen werden.",
-    "label": "SharePoint-Bibliotheken"
+    "label": "SharePoint-Bibliotheken",
+    "siteLimit": "Es werden Bibliotheken von höchstens 100 SharePoint-Websites aufgeführt. Fügen Sie die Bibliotheks-ID ein, um eine von einer anderen Website hinzuzufügen."
   }
 }

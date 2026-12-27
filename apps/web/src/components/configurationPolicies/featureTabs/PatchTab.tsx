@@ -5,6 +5,7 @@ import type { FeatureTabProps } from "./types";
 import { FEATURE_META } from "./types";
 import { useFeatureLink } from "./useFeatureLink";
 import FeatureTabShell from "./FeatureTabShell";
+import { NumberInput } from "./DraftInputs";
 import { useChangeForPolicy } from "./useChangeForPolicy";
 import { featureEditProps } from "./featureEditAction";
 import { useFeatureReadOnly } from "./featureEditing";
@@ -860,16 +861,13 @@ export default function PatchTab({
                   "policies:configurationPolicies.featureTabs.patchTab.dayOfMonth",
                 )}
               </label>
-              <input
+              <NumberInput
                 id="patch-schedule-day-of-month"
                 data-testid="patch-schedule-day-of-month"
-                type="number"
                 min={1}
                 max={28}
                 value={settings.scheduleDayOfMonth}
-                onChange={(e) =>
-                  update("scheduleDayOfMonth", Number(e.target.value) || 1)
-                }
+                onValueChange={(n) => update("scheduleDayOfMonth", n)}
                 className="mt-1 h-10 w-full rounded-md border bg-background px-3 text-sm"
               />
             </div>
@@ -969,16 +967,13 @@ export default function PatchTab({
                 "policies:configurationPolicies.featureTabs.patchTab.rebootDelayMinutes",
               )}
             </label>
-            <input
+            <NumberInput
               id="patch-reboot-delay-minutes"
               data-testid="patch-reboot-delay-minutes"
-              type="number"
               min={1}
               max={1440}
               value={settings.rebootDelayMinutes}
-              onChange={(e) =>
-                update("rebootDelayMinutes", Number(e.target.value) || 15)
-              }
+              onValueChange={(n) => update("rebootDelayMinutes", n)}
               className="mt-1 h-10 w-full rounded-md border bg-background px-3 text-sm"
             />
             <p className="mt-1 text-xs text-muted-foreground">
@@ -1041,19 +1036,13 @@ export default function PatchTab({
                       "policies:configurationPolicies.featureTabs.patchTab.rebootMaxDeferrals",
                     )}
                   </label>
-                  <input
+                  <NumberInput
                     id="patch-reboot-max-deferrals"
                     data-testid="patch-reboot-max-deferrals"
-                    type="number"
                     min={1}
                     max={10}
                     value={settings.rebootMaxDeferrals}
-                    onChange={(e) =>
-                      update(
-                        "rebootMaxDeferrals",
-                        Number(e.target.value) || 3,
-                      )
-                    }
+                    onValueChange={(n) => update("rebootMaxDeferrals", n)}
                     className="mt-1 h-10 w-full rounded-md border bg-background px-3 text-sm"
                   />
                   <p className="mt-1 text-xs text-muted-foreground">
@@ -1071,19 +1060,13 @@ export default function PatchTab({
                       "policies:configurationPolicies.featureTabs.patchTab.rebootDeferralMinutes",
                     )}
                   </label>
-                  <input
+                  <NumberInput
                     id="patch-reboot-deferral-minutes"
                     data-testid="patch-reboot-deferral-minutes"
-                    type="number"
                     min={5}
                     max={1440}
                     value={settings.rebootDeferralMinutes}
-                    onChange={(e) =>
-                      update(
-                        "rebootDeferralMinutes",
-                        Number(e.target.value) || 60,
-                      )
-                    }
+                    onValueChange={(n) => update("rebootDeferralMinutes", n)}
                     className="mt-1 h-10 w-full rounded-md border bg-background px-3 text-sm"
                   />
                   <p className="mt-1 text-xs text-muted-foreground">

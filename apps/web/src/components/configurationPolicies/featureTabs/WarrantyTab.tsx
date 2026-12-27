@@ -4,6 +4,7 @@ import type { FeatureTabProps } from "./types";
 import { FEATURE_META } from "./types";
 import { useFeatureLink } from "./useFeatureLink";
 import FeatureTabShell from "./FeatureTabShell";
+import { NumberInput } from "./DraftInputs";
 import { useChangeForPolicy } from "./useChangeForPolicy";
 import { featureEditProps } from "./featureEditAction";
 import { useTranslation } from "react-i18next";
@@ -239,14 +240,11 @@ export default function WarrantyTab({
                   "policies:configurationPolicies.featureTabs.warrantyTab.warningThresholdDays",
                 )}
               </label>
-              <input
-                type="number"
+              <NumberInput
                 min={1}
                 max={365}
                 value={settings.warnDays}
-                onChange={(e) =>
-                  update("warnDays", Number(e.target.value) || 90)
-                }
+                onValueChange={(n) => update("warnDays", n)}
                 className="mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
               />
               <p className="mt-1 text-xs text-muted-foreground">
@@ -262,14 +260,11 @@ export default function WarrantyTab({
                   "policies:configurationPolicies.featureTabs.warrantyTab.urgentThresholdDays",
                 )}
               </label>
-              <input
-                type="number"
+              <NumberInput
                 min={1}
                 max={365}
                 value={settings.criticalDays}
-                onChange={(e) =>
-                  update("criticalDays", Number(e.target.value) || 30)
-                }
+                onValueChange={(n) => update("criticalDays", n)}
                 className="mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
               />
               <p className="mt-1 text-xs text-muted-foreground">

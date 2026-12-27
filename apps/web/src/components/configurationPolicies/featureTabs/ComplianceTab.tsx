@@ -13,6 +13,7 @@ import type { FeatureTabProps } from "./types";
 import { FEATURE_META } from "./types";
 import { useFeatureLink } from "./useFeatureLink";
 import FeatureTabShell from "./FeatureTabShell";
+import { NumberInput } from "./DraftInputs";
 import { useChangeForPolicy } from "./useChangeForPolicy";
 import { featureEditProps } from "./featureEditAction";
 import { useFeatureReadOnly } from "./featureEditing";
@@ -193,12 +194,6 @@ const createVersionOperators = () => [
     value: "gte",
     label: i18n.t(
       "policies:configurationPolicies.featureTabs.complianceTab.minimum",
-    ),
-  },
-  {
-    value: "gt",
-    label: i18n.t(
-      "policies:configurationPolicies.featureTabs.complianceTab.above",
     ),
   },
   {
@@ -1457,16 +1452,11 @@ export default function ComplianceTab({
                         "policies:configurationPolicies.featureTabs.complianceTab.checkIntervalMinutes",
                       )}
                     </label>
-                    <input
-                      type="number"
+                    <NumberInput
                       min={5}
                       max={1440}
                       value={item.checkIntervalMinutes}
-                      onChange={(e) =>
-                        updateItem(index, {
-                          checkIntervalMinutes: Number(e.target.value) || 60,
-                        })
-                      }
+                      onValueChange={(n) => updateItem(index, { checkIntervalMinutes: n })}
                       className="mt-1 h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                     />
                   </div>

@@ -4,6 +4,7 @@ import { HARDWARE_MONITORING_DEFAULTS,hardwareMonitoringInlineSettingsSchema } f
 import { FEATURE_META,type FeatureTabProps } from './types';
 import { useFeatureLink } from './useFeatureLink';
 import FeatureTabShell from './FeatureTabShell';
+import StoredSettingsNotice from './StoredSettingsNotice';
 import { useChangeForPolicy } from './useChangeForPolicy';
 import { featureEditProps } from './featureEditAction';
 
@@ -48,6 +49,7 @@ export default function HardwareMonitoringTab({policyId,existingLink,parentLink,
    isInherited={inherited}
    {...change.shellProps}
   >
+      <StoredSettingsNotice stored={(existingLink ?? parentLink)?.inlineSettings} schema={hardwareMonitoringInlineSettingsSchema} />
    <p className="mb-4 text-sm text-muted-foreground">Probes installed RAID tools and disk health sources. Collection is enabled by default. Attach hardware monitors separately to receive alerts.</p>
    <fieldset disabled={change.locked||saving} className="space-y-4">
     <label htmlFor="hardware-enabled" className="flex items-center gap-2">

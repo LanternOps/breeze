@@ -582,7 +582,6 @@
         "automaticallyRemediateNonCompliance": "Uyumsuzluğu otomatik olarak düzeltin.",
         "exact": "= (tam)",
         "minimum": ">= (minimum)",
-        "above": "> (yukarıda)",
         "maximum": "<= (maksimum)",
         "complianceRuleSets": "Uyumluluk Kural Setleri",
         "addComplianceRule": "Uyumluluk Kuralı Ekle",
@@ -674,6 +673,7 @@
         "rateLimitPerHour": "Saat başına ücret sınırı",
         "aPISidePerDeviceRateLimitEvents": "API-taraflı cihaz başına hız sınırı (olay/saat).",
         "collectCategories": "Kategorileri Topla",
+        "lastCategoryKept": "En az bir kategori seçili kalmalıdır.",
         "retentionDays2": "saklamaGünleri",
         "maxEventsPerCycle2": "maxEventsPerCycle",
         "minimumLevel": "minimumSeviye",
@@ -698,6 +698,7 @@
         "saving": "Kaydediliyor...",
         "notSaved": "Kaydedilmedi: {{reason}}",
         "saveBlocked": "Kaydedilmedi. Vurgulanan sorunu düzeltip tekrar deneyin.",
+        "storedUnreadable": "Bu özelliğin kayıtlı ayarları okunamıyor. Form, kayıtlı olanı değil varsayılan değerleri gösterir. Kaydettiğinizde kayıtlı ayarlar burada gördüklerinizle değiştirilir.",
         "revertConfirmTitle": "Üst politikaya sıfırlansın mı?",
         "revertConfirmMessage": "Bu işlem, bu politikanın kendi {{feature}} ayarlarını siler ve bunun yerine üst politikanın ayarları geçerli olur. Bu işlem geri alınamaz.",
         "removeConfirmTitle": "Bu yapılandırma kaldırılsın mı?",
@@ -843,6 +844,7 @@
         "noMonitorsAttached": "Bu politikaya henüz izleyici eklenmedi.",
         "inherited": "Devralındı",
         "overrideValue": "Geçersiz kılma değeri",
+        "overrideIgnored": "Bu izleyici türü geçersiz kılma değeri kullanmaz. Kaldırmak için alanı temizleyin.",
         "overridesLabel": "Geçersiz kılmalar:",
         "failedToLoadMonitors": "İzleyiciler yüklenemedi",
         "monitorsUnread": "Seçilebilecek izleyiciler yüklenemedi.",
@@ -994,6 +996,7 @@
         "loadingPolicies": "Politikalar yükleniyor...",
         "noExistingPoliciesFound": "Mevcut politika bulunamadı.",
         "selectAPolicy": "Bir politika seçin...",
+        "chooseFirst": "Önce bağlanacak bir ilke seçin.",
         "clearSelection": "Seçimi temizle",
         "allOrgs": "Tüm kuruluşlar",
         "otherOrg": "başka bir kuruluş",
@@ -1098,7 +1101,7 @@
         "dayOfWeek": "Haftanın günü",
         "exclusions": "Hariç Tutulanlar",
         "skipTrustedLocationsDuringScans": "Taramalar sırasında güvenilen konumları atlayın.",
-        "addPathOrProcess": "Yol veya süreç ekle",
+        "addPath": "Dosya veya klasör yolu ekle",
         "autoQuarantine": "Otomatik karantina",
         "moveThreatsToQuarantineImmediately": "Tehditleri hemen karantinaya taşıyın.",
         "autoQuarantineReapproval": "Otomatik karantina duraklatıldı: devices:execute iznine sahip bir kullanıcı bu ayarları yeniden kaydedene kadar taramalar yalnızca algılama yapar.",
@@ -1148,6 +1151,7 @@
         "financial": "Finansal",
         "bankAccountsRoutingNumbers": "Banka hesapları, yönlendirme numaraları",
         "detectionClasses": "Algılama Sınıfları",
+        "lastClassKept": "En az bir algılama sınıfı seçili kalmalıdır.",
         "selectWhichTypesOfSensitiveDataTo": "Hangi tür hassas verilerin taranacağını seçin.",
         "homeVarData": "/ev, /var/data",
         "tmpProc": "/tmp, /proc",
@@ -1672,6 +1676,7 @@
       "loading": "Yükleniyor…",
       "loadFailed": "Hedefler yüklenemedi",
       "noResults": "Eşleşme yok",
+      "moreExist": "Yalnızca ilk {{shown}} öğe listeleniyor. Diğerlerini bulmak için arama yapın.",
       "alreadyListed": "Zaten listede",
       "changeOrganization": "Kuruluşu değiştir",
       "chooseOrganizationFirst": "Önce kuruluşu seçin.",
@@ -3043,6 +3048,7 @@
   "oneDriveLibraryPicker": {
     "connectionFailed": "Microsoft 365 bağlantısı okunamadı.",
     "librariesFailed": "SharePoint kitaplıkları okunamadı.",
-    "label": "SharePoint kitaplıkları"
+    "label": "SharePoint kitaplıkları",
+    "siteLimit": "En fazla 100 SharePoint sitesinin kitaplıkları listelenir. Başka bir siteden eklemek için kitaplık kimliğini yapıştırın."
   }
 }
