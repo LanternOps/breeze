@@ -67,6 +67,7 @@ import {
   FlaskConical,
   Pin,
   PinOff,
+  CircleAlert,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useUiStore } from '../../stores/uiStore';
@@ -699,9 +700,8 @@ function useDeletionRequestsBadge(enabled: boolean): number | undefined {
   return count;
 }
 
-// Warn once per session when the approvals badge fetch fails. The badge only
-// hides itself on failure, so without a trace the failure is invisible — but
-// the 30s poll means warning every time would spam the console.
+// Warn once per session when the approvals badge fetch fails: the 30s poll
+// means warning every time would spam the console.
 let approvalsBadgeFailureWarned = false;
 function warnApprovalsBadgeFailureOnce(detail: unknown): void {
   if (approvalsBadgeFailureWarned) return;
@@ -709,28 +709,34 @@ function warnApprovalsBadgeFailureOnce(detail: unknown): void {
   console.warn('[sidebar] pending-approvals badge fetch failed', detail);
 }
 
-function usePendingApprovalsBadge(): number | undefined {
+/**
+ * `failed`: the last read did not work and no count above zero is on screen, so
+ * the menu must not look like nothing waits. A 4xx is not a failure: the user
+ * or the server has no such count.
+ */
+function usePendingApprovalsBadge(): { count: number | undefined; failed: boolean } {
   const [count, setCount] = useState<number | undefined>(undefined);
+  const [lastReadFailed, setLastReadFailed] = useState(false);
   useEffect(() => {
     let cancelled = false;
     const load = async () => {
       try {
         const response = await fetchWithAuth('/approvals/pending/count');
-        if (!response.ok) return;
-        let data: unknown;
-        try {
-          data = await response.json();
-        } catch (err) {
-          // Malformed body: keep the previously shown count. Coercing a parse
-          // failure to 0 would affirmatively claim "nothing pending".
-          warnApprovalsBadgeFailureOnce(err);
+        if (!response.ok) {
+          if (response.status >= 500) throw new Error(`HTTP ${response.status}`);
+          if (!cancelled) setLastReadFailed(false);
           return;
         }
+        // A malformed body throws: keep the previously shown count. Coercing a
+        // parse failure to 0 would affirmatively claim "nothing pending".
+        const data: unknown = await response.json();
         const nextCount = (data as { count?: unknown } | null | undefined)?.count;
-        if (!cancelled) setCount(typeof nextCount === 'number' ? nextCount : 0);
+        if (cancelled) return;
+        setCount(typeof nextCount === 'number' ? nextCount : 0);
+        setLastReadFailed(false);
       } catch (err) {
-        // The inbox remains reachable; a badge fetch failure only hides its count.
         warnApprovalsBadgeFailureOnce(err);
+        if (!cancelled) setLastReadFailed(true);
       }
     };
     void load();
@@ -740,7 +746,7 @@ function usePendingApprovalsBadge(): number | undefined {
       window.clearInterval(interval);
     };
   }, []);
-  return count;
+  return { count, failed: lastReadFailed && !count };
 }
 
 export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps) {
@@ -813,6 +819,10 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
 
   const [brandName, setBrandName] = useState<string | null>(null);
   const [brandLogoUrl, setBrandLogoUrl] = useState<string | null>(null);
+  // Until the partner answers, the Breeze name would flash and then change.
+  const [brandAnswered, setBrandAnswered] = useState(false);
+  const brandPending = !hydrated
+    || (jwtScope === 'partner' ? !brandAnswered : jwtScope === null && accessToken === null);
   const [aiForOfficeEnabled, setAiForOfficeEnabled] = useState(false);
   // #10135: 'unknown' until /orgs/partners/me answers (or for a non-partner
   // token, which never asks). Only a real 'off' answer locks the Wisp entry, so
@@ -910,7 +920,8 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
       })
       .catch((err) => {
         console.warn('[Sidebar] Failed to fetch partner branding:', err);
-      });
+      })
+      .finally(() => { if (!cancelled) setBrandAnswered(true); });
     return () => { cancelled = true; };
   }, [jwtScope]);
 
@@ -1187,7 +1198,7 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
   }, [expandedSections, autoOpenSectionId]);
 
   const deletionRequestsCount = useDeletionRequestsBadge(isPlatformAdmin);
-  const pendingApprovalsCount = usePendingApprovalsBadge();
+  const { count: pendingApprovalsCount, failed: approvalsCountFailed } = usePendingApprovalsBadge();
 
   // --- Render a single nav item -------------------------------------------
   // Whether a nav item passes all visibility gates (feature flag, platform
@@ -1232,6 +1243,7 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
           ? pendingApprovalsCount
           : undefined;
     const showBadge = typeof badgeCount === 'number' && badgeCount > 0;
+    const countFailed = item.badgeKind === 'approvals' && approvalsCountFailed ? t('layout.sidebar.approvalsUnknown') : null;
     const badgeLabel = item.badgeKind === 'approvals'
       ? t('nav.pendingApprovals', { count: badgeCount })
       : `${badgeCount} pending`;
@@ -1333,6 +1345,20 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
             {badgeCount! > 99 ? '99+' : badgeCount}
           </span>
         )}
+        {countFailed && (
+          <span
+            role="img"
+            aria-label={countFailed}
+            title={countFailed}
+            className={cn(
+              'flex shrink-0',
+              labels ? 'h-5 w-5 items-center justify-center' : 'absolute right-1.5 top-0.5 rounded-full bg-card',
+              isFilled && labels ? 'text-primary-foreground' : 'text-muted-foreground',
+            )}
+          >
+            <CircleAlert className={labels ? 'h-4 w-4' : 'h-3.5 w-3.5'} aria-hidden="true" />
+          </span>
+        )}
         {/* The rail has no room for the number; a dot says something waits. */}
         {!labels && showBadge && (
           <span
@@ -1429,14 +1455,19 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
     const isPinVisible = (item: NavItem) =>
       isNavItemVisible(item) && !(serviceManagementMode !== 'native' && moduleSectionHrefs.has(item.href));
     const items = pins.map((href) => pinnableItems.get(href)).filter((item): item is NavItem => !!item && isPinVisible(item));
-    if (items.length === 0) return null;
     const labels = surface === 'mobile' || showLabels;
+    // Until the user's first pin or unpin, and whenever the list is empty, one
+    // line says how the group is filled. Not for a user with no page to pin.
+    const untouched = editedPins === null && (!hydrated || !Array.isArray(savedPins));
+    const showHint = labels && (untouched || items.length === 0) && [...pinnableItems.values()].some(isPinVisible);
+    if (items.length === 0 && !showHint) return null;
     return (
       <div data-testid="sidebar-pinned" role="group" aria-label={t('layout.sidebar.pinned')} className="space-y-px">
         {labels
           ? <div aria-hidden="true" className="px-3 pb-1 pt-4 text-xs font-semibold text-muted-foreground">{t('layout.sidebar.pinned')}</div>
           : <div className="my-2 border-t" />}
         {items.map((item) => renderNavItem(item, surface, 'pinned'))}
+        {showHint && <p className="text-pretty px-3 pt-1 text-xs text-muted-foreground">{t('layout.sidebar.pinHint')}</p>}
       </div>
     );
   };
@@ -1612,9 +1643,13 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
     >
       {sectionAnimCss}
 
-      <div data-nav-brand="" className="flex h-16 shrink-0 items-center justify-between gap-2 border-b px-4">
-        <BrandHeader logoUrl={brandLogoUrl} name={brandName} showLabel={showLabels} />
-        <div className="flex shrink-0 items-center gap-1">
+      <div
+        data-nav-brand=""
+        className={cn('flex h-16 shrink-0 items-center gap-2 border-b', showLabels ? 'justify-between px-4' : 'justify-center px-2')}
+      >
+        {/* The rail is too narrow for a readable logo: it keeps the toggle only. */}
+        {showLabels && <BrandHeader logoUrl={brandLogoUrl} name={brandName} pending={brandPending} />}
+        <div className="flex shrink-0 items-center">
           {/* Collapse every section except the active one. Only meaningful when
               section labels (and thus expandable groups) are shown. */}
           {showLabels && (
@@ -1709,8 +1744,8 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
         {sectionAnimCss}
 
         <div data-nav-brand="" className="flex h-16 shrink-0 items-center justify-between gap-2 border-b px-4">
-          <BrandHeader logoUrl={brandLogoUrl} name={brandName} showLabel />
-          <div className="flex shrink-0 items-center gap-1">
+          <BrandHeader logoUrl={brandLogoUrl} name={brandName} pending={brandPending} />
+          <div className="flex shrink-0 items-center">
             <button
               type="button"
               onClick={collapseAllExceptActive}

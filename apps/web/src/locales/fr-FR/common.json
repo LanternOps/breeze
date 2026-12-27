@@ -967,7 +967,9 @@
       "unpinPage": "Désépingler {{page}}",
       "pinsFull": "Vous pouvez épingler jusqu’à {{count}} pages. Désépinglez-en une d’abord.",
       "pinSaveFailed": "Impossible d’enregistrer vos pages épinglées",
-      "containsCurrentPage": "Contient la page actuelle"
+      "containsCurrentPage": "Contient la page actuelle",
+      "pinHint": "Pointez sur une page ci-dessous pour l’épingler.",
+      "approvalsUnknown": "Impossible de vérifier les approbations"
     },
     "orgRequired": {
       "title": "Sélectionnez une organisation",

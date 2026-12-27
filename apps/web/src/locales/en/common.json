@@ -967,7 +967,9 @@
       "unpinPage": "Unpin {{page}}",
       "pinsFull": "You can pin up to {{count}} pages. Unpin one first.",
       "pinSaveFailed": "Could not save your pinned pages",
-      "containsCurrentPage": "Contains the current page"
+      "containsCurrentPage": "Contains the current page",
+      "pinHint": "Point to a page below to pin it.",
+      "approvalsUnknown": "Could not check for approvals"
     },
     "orgRequired": {
       "title": "Select an organization",

@@ -967,7 +967,9 @@
       "unpinPage": "{{page}} sabitlemesini kaldır",
       "pinsFull": "En fazla {{count}} sayfa sabitleyebilirsiniz. Önce birinin sabitlemesini kaldırın.",
       "pinSaveFailed": "Sabitlenen sayfalar kaydedilemedi",
-      "containsCurrentPage": "Geçerli sayfayı içerir"
+      "containsCurrentPage": "Geçerli sayfayı içerir",
+      "pinHint": "Sabitlemek için aşağıdaki bir sayfanın üzerine gelin.",
+      "approvalsUnknown": "Onaylar kontrol edilemedi"
     },
     "orgRequired": {
       "title": "Bir kuruluş seçin",

@@ -967,7 +967,9 @@
       "unpinPage": "Desafixar {{page}}",
       "pinsFull": "Você pode fixar até {{count}} páginas. Desafixe uma primeiro.",
       "pinSaveFailed": "Não foi possível salvar as páginas fixadas",
-      "containsCurrentPage": "Contém a página atual"
+      "containsCurrentPage": "Contém a página atual",
+      "pinHint": "Aponte para uma página abaixo para fixá-la.",
+      "approvalsUnknown": "Não foi possível verificar as aprovações"
     },
     "orgRequired": {
       "title": "Selecione uma organização",

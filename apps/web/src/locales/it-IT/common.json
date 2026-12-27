@@ -967,7 +967,9 @@
       "unpinPage": "Rimuovi {{page}} dalle pagine fissate",
       "pinsFull": "Puoi fissare fino a {{count}} pagine. Prima rimuovine una.",
       "pinSaveFailed": "Impossibile salvare le pagine fissate",
-      "containsCurrentPage": "Contiene la pagina corrente"
+      "containsCurrentPage": "Contiene la pagina corrente",
+      "pinHint": "Punta una pagina qui sotto per fissarla.",
+      "approvalsUnknown": "Impossibile verificare le approvazioni"
     },
     "orgRequired": {
       "title": "Seleziona un'organizzazione",

@@ -967,7 +967,9 @@
       "unpinPage": "{{page}} lösen",
       "pinsFull": "Sie können bis zu {{count}} Seiten anheften. Lösen Sie zuerst eine.",
       "pinSaveFailed": "Die angehefteten Seiten konnten nicht gespeichert werden",
-      "containsCurrentPage": "Enthält die aktuelle Seite"
+      "containsCurrentPage": "Enthält die aktuelle Seite",
+      "pinHint": "Zeigen Sie unten auf eine Seite, um sie anzuheften.",
+      "approvalsUnknown": "Genehmigungen konnten nicht geprüft werden"
     },
     "orgRequired": {
       "title": "Organisation auswählen",

@@ -278,3 +278,70 @@ describe('pinning the open page', () => {
     view.unmount();
   });
 });
+
+describe('the approvals count that could not be read', () => {
+  const answer = (count: () => Promise<Response> | Response) =>
+    h.fetchWithAuth.mockImplementation(async (url: string) =>
+      (url === '/approvals/pending/count' ? count() : { ok: false, status: 404, json: async () => ({}) } as Response));
+  beforeEach(() => { vi.spyOn(console, 'warn').mockImplementation(() => {}); });
+
+  it.each([
+    ['the server fails', () => ({ ok: false, status: 500, json: async () => ({}) }) as Response],
+    ['the network fails', () => Promise.reject(new TypeError('offline'))],
+  ])('says so when %s, instead of looking like none waiting', async (_name, count) => {
+    answer(count);
+    render(<Sidebar currentPath="/" />);
+    const mark = await screen.findByLabelText('Could not check for approvals');
+    expect(mark.closest('a')).toHaveAttribute('href', '/approvals');
+  });
+
+  it.each([403, 404])('stays quiet on %i: this user or server has no count to show', async (status) => {
+    answer(() => ({ ok: false, status, json: async () => ({}) }) as Response);
+    render(<Sidebar currentPath="/" />);
+    await waitFor(() => expect(h.fetchWithAuth).toHaveBeenCalledWith('/approvals/pending/count'));
+    await Promise.resolve();
+    expect(screen.queryByLabelText('Could not check for approvals')).toBeNull();
+  });
+
+  it('shows nothing when none are waiting', async () => {
+    answer(() => ({ ok: true, status: 200, json: async () => ({ count: 0 }) }) as Response);
+    render(<Sidebar currentPath="/" />);
+    await waitFor(() => expect(h.fetchWithAuth).toHaveBeenCalledWith('/approvals/pending/count'));
+    await Promise.resolve();
+    expect(screen.queryByLabelText('Could not check for approvals')).toBeNull();
+  });
+});
+
+describe('the pinning hint', () => {
+  const HINT = 'Point to a page below to pin it.';
+
+  it('explains pins until the user has pinned or unpinned a page', async () => {
+    render(<Sidebar currentPath="/" />);
+    const group = screen.getByTestId('sidebar-pinned');
+    expect(within(group).getByText(HINT)).toBeInTheDocument();
+    fireEvent.click(within(group).getByRole('button', { name: 'Unpin Scripts' }));
+    await waitFor(() => expect(screen.queryByText(HINT)).toBeNull());
+  });
+
+  it('is gone for a user with a saved list', () => {
+    h.user.preferences = { navPins: ['/scripts'] };
+    render(<Sidebar currentPath="/" />);
+    expect(screen.queryByText(HINT)).toBeNull();
+  });
+
+  it('keeps the group, with the hint, for a user who unpinned everything', () => {
+    h.user.preferences = { navPins: [] };
+    render(<Sidebar currentPath="/" />);
+    expect(within(screen.getByTestId('sidebar-pinned')).getByText(HINT)).toBeInTheDocument();
+  });
+
+  it('is not drawn for a user with no page to pin', () => {
+    h.user.permissions = [];
+    try {
+      render(<Sidebar currentPath="/" />);
+      expect(screen.queryByTestId('sidebar-pinned')).toBeNull();
+    } finally {
+      h.user.permissions = [{ resource: '*', action: '*' }];
+    }
+  });
+});
