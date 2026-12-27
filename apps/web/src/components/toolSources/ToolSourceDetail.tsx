@@ -151,7 +151,7 @@ export default function ToolSourceDetail({ sourceId }: { sourceId: string }) {
     return <p data-testid="tool-source-detail-error" className="p-4 text-sm text-destructive">{loadError}</p>;
   }
 
-  if (!source) return <LoadingState testId="tool-source-detail-loading" />;
+  if (!source) return <LoadingState layout="record" testId="tool-source-detail-loading" />;
 
   return (
     <div className="space-y-4 p-4" data-testid="tool-source-detail">
