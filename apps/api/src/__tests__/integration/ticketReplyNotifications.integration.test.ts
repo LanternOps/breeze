@@ -271,8 +271,8 @@ describe('unread replies on resolved and closed tickets', () => {
       }).from(ticketOutbox).where(eq(ticketOutbox.ticketId, w.ticketId));
       const events = rows.map((row) => requesterReplyNotificationFromOutboxRow(row as Parameters<typeof requesterReplyNotificationFromOutboxRow>[0]));
       const event = events.find((e) => e?.type === 'ticket.requester_replied');
-      if (event?.type !== 'ticket.requester_replied') throw new Error('the reply wrote no ticket.requester_replied row');
-      await collectRequesterReplyNotifications(event, event.eventId!);
+      if (event?.type !== 'ticket.requester_replied' || !event.eventId) throw new Error('the reply wrote no ticket.requester_replied row');
+      await collectRequesterReplyNotifications({ ...event, eventId: event.eventId }, event.eventId);
     });
 
     expect(await listAs(w.token, query))
