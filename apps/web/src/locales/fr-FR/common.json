@@ -3548,7 +3548,8 @@
       "monitors": "moniteurs",
       "flows": "flux",
       "applications": "logiciels",
-      "alerts": "alertes"
+      "alerts": "alertes",
+      "deviceGroups": "groupes d’appareils"
     }
   },
   "filterBar": {

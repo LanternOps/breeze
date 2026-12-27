@@ -514,6 +514,35 @@ describe('BackupDashboard usage history chart', () => {
       expect(scrollWithinNearest).not.toHaveBeenCalled();
     });
 
+    const goTo = (hash: string) => act(() => { window.location.hash = hash; window.dispatchEvent(new HashChangeEvent('hashchange')); });
+
+    it('a link opened after the button was used brings the list into view', async () => {
+      scrollWithinNearest.mockClear();
+      window.location.hash = '';
+      render(<BackupDashboard />);
+      fireEvent.click(await screen.findByText('View all'));
+      await waitFor(() => expect(rows()).toHaveLength(2));
+      goTo('verification');
+      await waitFor(() => expect(screen.queryByTestId('backup-job-filter')).toBeNull());
+      goTo('class=failed');
+      await waitFor(() => expect(rows()).toEqual(['job-7']));
+      expect(scrollWithinNearest).toHaveBeenCalledTimes(1);
+    });
+
+    it('Back to the same link leaves the page where it is', async () => {
+      scrollWithinNearest.mockClear();
+      window.location.hash = 'class=failed';
+      render(<BackupDashboard />);
+      await waitFor(() => expect(rows()).toEqual(['job-7']));
+      // The list wrote the filter in its own form, which is what Back returns to.
+      const left = window.location.hash;
+      goTo('verification');
+      await waitFor(() => expect(screen.queryByTestId('backup-job-filter')).toBeNull());
+      goTo(left);
+      await waitFor(() => expect(rows()).toEqual(['job-7']));
+      expect(scrollWithinNearest).toHaveBeenCalledTimes(1);
+    });
+
     it('from another tab too', async () => {
       window.location.hash = 'verification';
       render(<BackupDashboard />);

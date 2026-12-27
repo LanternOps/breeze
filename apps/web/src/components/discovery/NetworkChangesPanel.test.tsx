@@ -306,6 +306,8 @@ describe('NetworkChangesPanel empty state', () => {
       expect(desktop().getByTestId('changes-no-profiles-hint')).toBeInTheDocument();
     });
     expect(desktop().queryByText('Loading network changes...')).not.toBeInTheDocument();
+    // Changes stay when their profile is deleted, so the acknowledged ones are offered here too.
+    expect(within(desktop().getByTestId('changes-no-profiles-hint')).getByRole('button', { name: 'Show acknowledged too' })).toBeInTheDocument();
   });
 
   it('shows a setup prompt when no discovery profiles exist', async () => {

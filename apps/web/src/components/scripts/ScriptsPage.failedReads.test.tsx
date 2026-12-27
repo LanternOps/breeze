@@ -41,6 +41,13 @@ beforeEach(() => {
 });
 
 describe('ScriptsPage: scripts that could not be read', () => {
+  it('the filter is in reach while the scripts are read', async () => {
+    scripts = () => new Promise(() => {});
+    render(<ScriptsPage />);
+    expect(await screen.findByRole('textbox', { name: /search scripts/i })).toBeInTheDocument();
+    expect(screen.getByTestId('scripts-heading')).toBeInTheDocument();
+  });
+
   it.each([['a server fault', fault], ['a network error', offline]])(
     '%s stands in place of the list, with a Retry that reads it again', async (_name, failure) => {
       scripts = failure;

@@ -1064,6 +1064,7 @@
       "triggers": "Bir akışta en fazla 5 tetikleyici olabilir: en çok 3 zamanlama, bir webhook ve olay başına bir tetikleyici."
     },
     "enableOpenFailed": "Taslak kaydedildi, ancak etkinleştirme penceresi açılamadı. Etkinleştirmek için akışı açın.",
-    "nothingChanged": "Hiçbir şey değişmedi, bu yüzden kaydedilecek bir şey yoktu."
+    "nothingChanged": "Hiçbir şey değişmedi, bu yüzden kaydedilecek bir şey yoktu.",
+    "enableNotOpened": "Etkinleştirme penceresi açılamadı. Yeniden deneyin."
   }
 }

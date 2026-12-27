@@ -1064,6 +1064,7 @@
       "triggers": "Um fluxo pode ter até 5 gatilhos: no máximo 3 agendamentos, um webhook e um gatilho por evento."
     },
     "enableOpenFailed": "O rascunho foi salvo, mas não foi possível abrir a caixa de diálogo de ativação. Abra o fluxo para ativá-lo.",
-    "nothingChanged": "Nada mudou, portanto não havia nada para salvar."
+    "nothingChanged": "Nada mudou, portanto não havia nada para salvar.",
+    "enableNotOpened": "Não foi possível abrir a janela de ativação. Tente novamente."
   }
 }

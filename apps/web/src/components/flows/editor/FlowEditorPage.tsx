@@ -252,6 +252,9 @@ function FlowEditor({ flowId: initialFlowId }: { flowId?: string }) {
     setTab(id);
   };
 
+  // True only of the document that Save was pressed on, not after an edit, also one taken back, or a reload.
+  useEffect(() => setNothingToSave(false), [editor?.text, loadedState.flow]);
+
   // Load (and Reload, after a conflict or a disable): replaces the document with the stored one.
   useEffect(() => {
     if (!enabled || flowId === undefined) return;
@@ -455,13 +458,15 @@ function FlowEditor({ flowId: initialFlowId }: { flowId?: string }) {
       if (err instanceof ActionError && err.status === 401) return;
       // The save itself succeeded (and was toasted); only opening the dialog failed.
       console.error('[FlowEditorPage] could not reload the flow to open the enable dialog', err);
-      showToast({ type: 'error', message: t('flowEditor.enableOpenFailed') });
+      showToast({ type: 'error', message: result.unchanged ? t('flowEditor.enableNotOpened') : t('flowEditor.enableOpenFailed') });
       if (result.created) {
         setLeaveTo(`/flows/${result.flow.id}/edit`);
         return; // leaving: stay busy
       }
-      setSavedNotice(true);
-      setSavedThisSession(true);
+      if (!result.unchanged) {
+        setSavedNotice(true);
+        setSavedThisSession(true);
+      }
     }
     setBusy(false);
   };
@@ -755,9 +760,10 @@ function FlowEditor({ flowId: initialFlowId }: { flowId?: string }) {
         </div>
       )}
 
-      {nothingToSave && !dirty && (
-        <p role="status" className="text-sm text-muted-foreground" data-testid="flow-editor-unchanged">{t('flowEditor.nothingChanged')}</p>
-      )}
+      {/* Always here, so that a screen reader reads the text when it appears. */}
+      <div role="status" className={nothingToSave ? 'text-sm text-muted-foreground' : 'sr-only'} data-testid="flow-editor-unchanged-region">
+        {nothingToSave && <p data-testid="flow-editor-unchanged">{t('flowEditor.nothingChanged')}</p>}
+      </div>
       {savedNotice && !showWebhookNext && (
         <p role="status" className="text-sm text-muted-foreground" data-testid="flow-editor-saved">{flow?.status === 'draft' ? t('toast.draftSaved') : t('toast.saved')}</p>
       )}

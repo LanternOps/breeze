@@ -422,6 +422,18 @@ describe('FilterBar: a row in Advanced the page refuses', () => {
     expect(seen.filter).toEqual(and({ ...PRINTER, value: 'printers' }));
   });
 
+  it('waits also when another refused row is put right', async () => {
+    const seen = show({ supports: short, quickFilters: undefined }, { filter: and({ ...PRINTER, value: 'from a link' }, { ...PRINTER, value: 'scanner' }) });
+    await userEvent.click(get('advanced'));
+    const [first, second] = within(get('advanced-panel')).getAllByRole('textbox');
+    await userEvent.type(second!, 's at all');
+    expect(get('advanced-panel-held')).toBeInTheDocument();
+    await userEvent.type(first!, '{Backspace}{Backspace}{Backspace}{Backspace}');
+    expect(first).toHaveValue('from a ');
+    expect(get('advanced-panel-held')).toBeInTheDocument();
+    expect(JSON.stringify(seen.filter)).not.toContain('scanners at');
+  });
+
   it('that came with a link can still be edited beside it', async () => {
     const seen = show({ supports: short, quickFilters: undefined }, { filter: and({ ...PRINTER, value: 'a value from a link' }, IMPORTED) });
     await userEvent.click(get('advanced'));

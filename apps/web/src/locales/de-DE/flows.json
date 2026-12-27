@@ -1064,6 +1064,7 @@
       "triggers": "Ein Ablauf kann bis zu 5 Auslöser haben: höchstens 3 Zeitpläne, einen Webhook und einen Auslöser pro Ereignis."
     },
     "enableOpenFailed": "Der Entwurf wurde gespeichert, aber der Aktivierungsdialog konnte nicht geöffnet werden. Öffnen Sie den Ablauf, um ihn zu aktivieren.",
-    "nothingChanged": "Es wurde nichts geändert, daher gab es nichts zu speichern."
+    "nothingChanged": "Es wurde nichts geändert, daher gab es nichts zu speichern.",
+    "enableNotOpened": "Der Dialog zum Aktivieren konnte nicht geöffnet werden. Versuchen Sie es erneut."
   }
 }

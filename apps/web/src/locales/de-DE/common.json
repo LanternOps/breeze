@@ -3548,7 +3548,8 @@
       "monitors": "Monitore",
       "flows": "Abläufe",
       "applications": "Anwendungen",
-      "alerts": "Warnungen"
+      "alerts": "Warnungen",
+      "deviceGroups": "Gerätegruppen"
     }
   },
   "filterBar": {

@@ -3548,7 +3548,8 @@
       "monitors": "monitor",
       "flows": "flussi",
       "applications": "applicazioni",
-      "alerts": "avvisi"
+      "alerts": "avvisi",
+      "deviceGroups": "gruppi di dispositivi"
     }
   },
   "filterBar": {

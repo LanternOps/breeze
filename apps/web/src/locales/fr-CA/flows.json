@@ -1064,6 +1064,7 @@
       "triggers": "Un flux peut avoir jusqu'à 5 déclencheurs : au plus 3 calendriers, un webhook et un déclencheur par événement."
     },
     "enableOpenFailed": "Le brouillon a été enregistré, mais la boîte de dialogue d'activation n'a pas pu s'ouvrir. Ouvrez le flux pour l'activer.",
-    "nothingChanged": "Rien n’a changé, il n’y avait donc rien à enregistrer."
+    "nothingChanged": "Rien n’a changé, il n’y avait donc rien à enregistrer.",
+    "enableNotOpened": "Impossible d’ouvrir la fenêtre d’activation. Réessayez."
   }
 }

@@ -548,18 +548,21 @@ export default function NetworkChangesPanel({
   const isNarrowed = siteFilter !== 'all' || profileFilter !== 'all' || eventType !== 'all' || since !== '' || baselineFilter !== null;
   const isFiltered = isNarrowed || acknowledged !== 'false';
   // Without a filter the list leaves out the acknowledged ones, so only "all" may say that there are none.
+  const showAcknowledgedButton = (
+    <button
+      type="button"
+      onClick={() => setFilters({ ack: 'all' })}
+      className="inline-flex items-center rounded-md border px-3 py-1.5 text-xs font-medium text-foreground hover:bg-muted"
+    >
+      {t('networkChangesPanel.actions.showAcknowledged')}
+    </button>
+  );
   const genericEmptyState = !isNarrowed && acknowledged === 'all' ? (
     <p className="text-sm font-medium text-foreground">{t('networkChangesPanel.empty.noEventsTitle')}</p>
   ) : !isFiltered ? (
     <div className="space-y-3 text-sm">
       <p className="font-medium text-foreground">{t('networkChangesPanel.empty.noneUnacknowledged')}</p>
-      <button
-        type="button"
-        onClick={() => setFilters({ ack: 'all' })}
-        className="inline-flex items-center rounded-md border px-3 py-1.5 text-xs font-medium text-foreground hover:bg-muted"
-      >
-        {t('networkChangesPanel.actions.showAcknowledged')}
-      </button>
+      {showAcknowledgedButton}
     </div>
   ) : (
     <div className="space-y-3 text-sm text-muted-foreground">
@@ -614,7 +617,9 @@ export default function NetworkChangesPanel({
           data-testid="changes-create-profile"
         >
           {t('networkChangesPanel.actions.goToProfiles')}
-        </button>
+        </button>{' '}
+        {/* Changes stay when their profile is deleted. */}
+        {showAcknowledgedButton}
       </div>
     ) : profilesLoaded && alertingPrerequisite ? (
       <div className="mx-auto max-w-xl space-y-3 text-sm text-muted-foreground" data-testid="changes-alerting-hint">

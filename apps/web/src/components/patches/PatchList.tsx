@@ -155,7 +155,7 @@ const isSortKey = (key: string): key is SortKey => (SORT_KEYS as readonly string
 // The name column takes the flexible width; secondary columns drop out below
 // the breakpoint where they would squeeze it to a few characters (#14316).
 // Severity, release and devices stay columns from 1400px (laptop width) up;
-// source and OS only from 2xl. Hidden fields repeat under the name.
+// source and OS only from 1800px. Hidden fields repeat under the name.
 const WIDE_COLUMN = 'hidden min-[1400px]:table-cell';
 const COLUMN_CLASS: Partial<Record<SortKey, string>> = {
   title: 'min-w-[16rem] min-[1800px]:w-full',

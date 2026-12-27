@@ -531,6 +531,7 @@ describe('ObjectList: a change of the source (sourceKey, #13852)', () => {
     const props = (narrow: string): ObjectListProps<Fruit, Query> => ({
       listId: 'fruit',
       label: 'Fruit',
+      object: 'fruit',
       columns: COLUMNS,
       defaultColumns: ['name', 'kind'],
       source: narrowed(narrow),
@@ -591,6 +592,7 @@ describe('ObjectList: a change of the source (sourceKey, #13852)', () => {
     const props = (ring: string): ObjectListProps<Fruit, Query> => ({
       listId: 'fruit',
       label: 'Fruit',
+      object: 'fruit',
       columns: COLUMNS,
       defaultColumns: ['name', 'kind'],
       source: ringSource(ring, calls),
@@ -641,6 +643,7 @@ describe('ObjectList: a change of the source (sourceKey, #13852)', () => {
     const props = (ring: string): ObjectListProps<Fruit, Query> => ({
       listId: 'fruit',
       label: 'Fruit',
+      object: 'fruit',
       columns: COLUMNS,
       defaultColumns: ['name', 'kind'],
       source: sourceFor(ring),

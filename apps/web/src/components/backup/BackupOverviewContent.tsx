@@ -12,7 +12,6 @@ import {
 import { cn, widthPercentClass } from '@/lib/utils';
 import { formatNumber } from '@/lib/i18n/format';
 import { formatDate } from '@/lib/dateTimeFormat';
-import { scrollWithinNearest } from '@/lib/scrollWithin';
 import BackupHealthOverview from './BackupHealthOverview';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import BackupJobList from './BackupJobList';
@@ -183,8 +182,8 @@ export type BackupOverviewContentProps = {
   nothingBackedUp: boolean;
   showAllJobs: boolean;
   setShowAllJobs: (value: boolean) => void;
-  /** A link opened the full list, which is far down the page: it is brought into view. */
-  bringJobsIntoView: boolean;
+  /** Called with the card of the full list once that list was read and has its height. */
+  onJobsFirstRead: (card: HTMLElement) => void;
   error?: string;
   runAllResult?: BackupRunOutcome;
   runAllLoading: boolean;
@@ -230,7 +229,7 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
   const { t } = useTranslation('backup');
   const {
     stats, recentJobs, overdueDevices, storageProviders, usageHistory,
-    usageHistoryError, attentionItems, overdueUnknown, attentionUnknown, nothingBackedUp, showAllJobs, setShowAllJobs, bringJobsIntoView, error,
+    usageHistoryError, attentionItems, overdueUnknown, attentionUnknown, nothingBackedUp, showAllJobs, setShowAllJobs, onJobsFirstRead, error,
     runAllResult, runAllLoading, runAllPreview, overdueRun, runAllDialogRef,
     handleRunAllClick, handleRunAllConfirm, handleRunAllCancel,
     resolveChangeType, resolveStatIcon, resolveJobStatus, resolveProviderPercent,
@@ -369,7 +368,7 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
             <div className="mt-4">
               <BackupJobList
                 readAgain={readAgain}
-                onFirstRead={() => { if (bringJobsIntoView && jobsCard.current) scrollWithinNearest(jobsCard.current, { block: 'start' }); }}
+                onFirstRead={() => { if (jobsCard.current) onJobsFirstRead(jobsCard.current); }}
               />
             </div>
           ) : (

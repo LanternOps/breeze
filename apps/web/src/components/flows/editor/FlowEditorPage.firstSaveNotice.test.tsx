@@ -55,6 +55,7 @@ vi.mock('../FlowEnableDialog', () => ({ FlowEnableDialog: () => <div data-testid
 vi.mock('../../shared/Toast', () => ({ showToast: vi.fn() }));
 
 import { ActionError } from '@/lib/runAction';
+import { showToast } from '../../shared/Toast';
 import FlowEditorPage from './FlowEditorPage';
 
 const ID = '9f1c0f4e-0000-4000-8000-000000000001';
@@ -138,6 +139,28 @@ describe('FlowEditorPage: what the first save of a version 1 flow adds (#13824)'
     click('flow-editor-save');
     expect(await screen.findByTestId('flow-editor-saved')).toBeInTheDocument();
     expect(screen.queryByTestId('flow-editor-unchanged')).toBeNull();
+  });
+
+  it('does not say again that nothing changed after an edit was taken back', async () => {
+    await open(v1('event'));
+    const region = screen.getByTestId('flow-editor-unchanged-region');
+    expect(region).toHaveAttribute('role', 'status');
+    expect(region).toBeEmptyDOMElement();
+    click('flow-editor-save');
+    await screen.findByTestId('flow-editor-unchanged');
+    click('rename');
+    expect(region).toBeEmptyDOMElement();
+    click('unrename');
+    expect(region).toBeEmptyDOMElement();
+  });
+
+  it('Save and enable on an unchanged flow does not say that it was saved when the dialog cannot open', async () => {
+    await open(v1('event'));
+    api.getFlow.mockRejectedValue(new Error('offline'));
+    click('flow-editor-save-enable');
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith({ type: 'error', message: 'The enable dialog could not open. Try again.' }));
+    expect(screen.queryByTestId('flow-editor-saved')).toBeNull();
+    expect(api.updateFlowDraft).not.toHaveBeenCalled();
   });
 
   it('is a status region that was there before its text, so a screen reader reads it', async () => {

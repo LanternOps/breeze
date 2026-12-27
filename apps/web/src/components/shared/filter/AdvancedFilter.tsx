@@ -9,7 +9,7 @@ import { operatorLabel } from '../../filters/OperatorSelector';
 import { readDamagedFilter, type DamagedPart } from '../list/listFilterCodec';
 import { conditionIsReady } from './conditionIsReady';
 import { fieldsAt, type FieldLookup } from './fieldLookup';
-import { editRefusals, isGroup, refusals } from './filterGroup';
+import { isGroup, refusals, rowRefusals } from './filterGroup';
 import type { ConditionEditorSlot, FilterSupports } from './types';
 
 /** The group without its half-built rows; null when nothing is left. */
@@ -91,7 +91,7 @@ export function AdvancedFilter({ filter, filterKey, unreadableFilter, lookup, su
     return complete && normalize(start, complete);
   };
   // Why the rows as they are may not reach the list; it keeps its filter until they may.
-  const held = editRefusals(supports, start, applicable(rows));
+  const held = rowRefusals(supports, start, applicable(rows));
   const apply = (next: FilterConditionGroup | null) => {
     sent.current = JSON.stringify(next);
     own.current = true;
@@ -108,7 +108,7 @@ export function AdvancedFilter({ filter, filterKey, unreadableFilter, lookup, su
           setRows(shown);
           const complete = applicable(shown);
           const text = JSON.stringify(complete);
-          if (text === sent.current || editRefusals(supports, start, complete).length > 0) return;
+          if (text === sent.current || rowRefusals(supports, start, complete).length > 0) return;
           if (start) {
             // A filter that came with a condition without a value (from a link) is held whole. The rows wait
             // with it until every condition has a value: without the others the list would show more.
@@ -131,7 +131,8 @@ export function AdvancedFilter({ filter, filterKey, unreadableFilter, lookup, su
         conditionEditor={conditionEditor}
         stacked={stacked}
       />
-      <div role="status" className="text-xs text-warning-ink empty:hidden">
+      {/* Always here, so that a screen reader reads the reason when it appears. */}
+      <div role="status" className={held.length > 0 ? 'text-xs text-warning-ink' : 'sr-only'}>
         {held.length > 0 && <p data-testid={`${testId}-held`}>{t('filterBar.heldBack')} {held.join(' ')}</p>}
       </div>
       {footer && <div className="text-xs text-muted-foreground">{footer(uncounted ? null : filter)}</div>}

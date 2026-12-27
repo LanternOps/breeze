@@ -3548,7 +3548,8 @@
       "monitors": "monitörler",
       "flows": "akışlar",
       "applications": "uygulamalar",
-      "alerts": "uyarılar"
+      "alerts": "uyarılar",
+      "deviceGroups": "cihaz grupları"
     }
   },
   "filterBar": {
