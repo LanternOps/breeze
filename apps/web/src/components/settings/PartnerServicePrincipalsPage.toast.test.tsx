@@ -19,7 +19,7 @@ vi.mock('../shared/Toast', () => ({ showToast: mocks.showToast }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 // '@/lib/i18n' (the page's side-effect import) and runAction's './i18n' are
 // the same module, so one mock serves both.
-vi.mock('@/lib/i18n', () => ({ default: {}, i18n: { exists: () => false, t: (key: string) => key } }));
+vi.mock('@/lib/i18n', () => ({ default: {}, i18n: { exists: () => false, t: (key: string) => key }, getFallbackFormattingLocale: () => 'en-US' }));
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 
 import PartnerServicePrincipalsPage from './PartnerServicePrincipalsPage';

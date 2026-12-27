@@ -309,13 +309,14 @@ export default function WebhookList({
                     <td className="px-4 py-3 text-right">
                       <div className="flex justify-end gap-2">
                         {onTest && (
+                        <span title={status === 'active' ? undefined : t('longTail.webhooks.WebhooksPage.details.inactiveNote')}>
                         <button
                           type="button"
                           onClick={event => {
                             event.stopPropagation();
                             handleTest(webhook);
                           }}
-                          disabled={isTesting}
+                          disabled={isTesting || status !== 'active'}
                           className="inline-flex h-8 items-center gap-1 rounded-md border px-2 text-xs font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
                         >
                           {isTesting ? (
@@ -325,6 +326,7 @@ export default function WebhookList({
                           )}
                           {t('longTail.webhooks.WebhookList.actions.test')}
                         </button>
+                        </span>
                         )}
                         {onEdit && (
                         <button
