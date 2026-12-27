@@ -51,9 +51,9 @@ export const COMBINE_IGNORED_CONFIG_KEYS: ReadonlySet<string> = new Set([
  * a `selection` reads. They leave the KEY of those types, otherwise a report
  * saved by the old builder never matches one saved by the new. Per type, and
  * not in COMBINE_IGNORED_CONFIG_KEYS: other types may read them (`groupBy`),
- * and the series keeps them in its config. Rules among them that nobody ever
- * applied are not lost: such a report is not offered at all
- * (combinePlan.ts, `filter_not_applied`).
+ * and the series keeps them in its config. A report with a rule among them
+ * that `unappliedReportRules` reads is not offered at all, so that a person
+ * decides about the rule first (combinePlan.ts, `filter_not_applied`).
  */
 const DEAD_BUILDER_KEYS: ReadonlySet<string> = new Set([
   'filterConditions',

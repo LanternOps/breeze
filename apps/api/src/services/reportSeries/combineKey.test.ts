@@ -125,7 +125,8 @@ describe("a report's own filter in the key", () => {
     expect(keyOf({ selection: { ...selection, columns: ['title', 'severity'] } })).not.toBe(base);
     expect(keyOf({ selection: { version: 1, filter: severe } })).not.toBe(base);
     expect(keyOf({ selection: { version: 1, columns: ['severity', 'title'] } })).not.toBe(base);
-    expect(keyOf({ selection: { ...selection, filter: { ...severe, operator: 'OR' } } })).not.toBe(base);
+    const two = (operator: string) => ({ operator, conditions: [...severe.conditions, rule('title', 'contains', 'disk')] });
+    expect(keyOf({ selection: { ...selection, filter: two('OR') } })).not.toBe(keyOf({ selection: { ...selection, filter: two('AND') } }));
     expect(keyOf({ selection: { ...selection, filter: { operator: 'AND', conditions: [rule('severity', 'in', ['critical'])] } } })).not.toBe(base);
   });
 
