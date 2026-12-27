@@ -5,6 +5,17 @@
 #
 #   docker compose -f docker-compose.yml -f deploy/docker-compose.multi-api.yml up -d
 #
+# Name the files in .env as well, then plain `docker compose` commands,
+# scripts/guided-setup.sh (setup and --upgrade) and the boot service use them:
+#
+#   COMPOSE_FILE=docker-compose.yml:deploy/docker-compose.multi-api.yml
+#
+# Add every other file you start Breeze with, docker-compose.override.yml too:
+# Compose stops reading that one by itself. Without this file in the list,
+# guided-setup.sh and the boot service stop on an install that has slots. A boot
+# service from an earlier release does not read the list: rerun
+# `guided-setup.sh --install-systemd` once.
+#
 # Run from the directory that holds docker-compose.yml, with that file first:
 # Compose resolves the paths below, and `extends`, against it. Needs Docker
 # Compose 2.24.4 or later (`!reset`).
@@ -24,9 +35,16 @@
 # start (its log says "[proxy-trust]") instead of warning as a one-process
 # install does: otherwise every client would be taken for the proxy and the
 # per-address limits of all the processes would collapse onto one address. If
-# you set TRUSTED_PROXY_CIDRS in .env, change it together with BREEZE_CADDY_IP
-# and BREEZE_DOCKER_SUBNET. The check compares subnets: a list that names the
-# wrong address inside the right subnet is not caught.
+# you set TRUSTED_PROXY_CIDRS in .env, it must hold the proxy's own address:
+# change it together with BREEZE_CADDY_IP and BREEZE_DOCKER_SUBNET.
+#
+# The proxy's address: a new container gets the lowest free one. With more than
+# eight other containers on the network (four slots, or the monitoring stack),
+# one of them can take the proxy's 172.31.0.10 while the proxy is being replaced,
+# and the proxy then does not start ("Address already in use"). Before you run
+# that many, set BREEZE_CADDY_IP in .env to a high address of the subnet, for
+# example 172.31.0.250, and TRUSTED_PROXY_CIDRS to the same one as a /32 if .env
+# sets it.
 #
 # Limit: the proxy must be on a network the API containers are attached to.
 # A proxy on none of them (an external load balancer, a routed overlay) cannot
@@ -46,7 +64,10 @@
 #                            is a pool entry that never passes its check.
 #   BREEZE_AI_SLOT           the process that serves every AI session; empty is
 #                            the first slot. While it is down, AI requests fail
-#                            (502 from the proxy) and everything else works.
+#                            (502 from the proxy). If it is the first slot, most
+#                            customer portal pages cannot load their data
+#                            either: the portal's server calls `api` directly.
+#                            The rest works.
 #   BREEZE_API_DB_POOL_MAX   database pool of each API process (default 15; the
 #                            worker keeps DB_POOL_MAX). Never below 10.
 #   POSTGRES_MAX_CONNECTIONS default 200 here (100 without this file). Check it:
@@ -61,11 +82,20 @@
 # COMPOSE_PROFILES=api-3,api-4 in .env. More than four needs a larger database
 # budget than this file plans for.
 #
-# Back to one process: `docker compose -f docker-compose.yml -f
-# deploy/docker-compose.multi-api.yml stop worker api-2` (and api-3, api-4 if
-# you run them), then `docker compose -f docker-compose.yml up -d
-# --remove-orphans`. Stop the worker too: it runs only because of this file,
-# and `api` goes back to BREEZE_ROLE=all, which runs the global jobs itself.
+# Metrics of every process: deploy/docker-compose.multi-api.monitoring.yml, next
+# to docker-compose.monitoring.yml.
+#
+# Back to one process:
+#   1. `docker compose -f docker-compose.yml -f
+#      deploy/docker-compose.multi-api.yml stop worker api-2` (and api-3, api-4
+#      if you run them). The worker too: it runs only because of this file.
+#   2. In .env, take this file out of COMPOSE_FILE and remove BREEZE_API_SLOTS.
+#      Remove BREEZE_API_ROLE=api too, if it is there: `api` takes its role from
+#      it, and with `api` no process runs the global jobs once the worker has
+#      stopped. Without it, `api` runs them itself (BREEZE_ROLE=all).
+#   3. `docker compose up -d --remove-orphans`. This also removes the containers
+#      of any file that is not in COMPOSE_FILE (or given with -f), the
+#      monitoring stack for example.
 # That `up` recreates `api`, `caddy` (the plain shipped file) and `postgres`
 # (back to 100 connections, so the database restarts). Agents on the stopped
 # processes reconnect to the one that is left. The `api_shared` volume stays;
@@ -83,8 +113,13 @@
 #
 # Rolling deploy, one process at a time (docs/agents/merge-and-deploy.md has the
 # full loop, and the rebalance after it):
+#   docker compose ... run --rm --no-deps binaries-init
 #   docker compose ... exec -T api-2 node dist/scripts/api-drain.cjs drain --wait
 #   docker compose ... up -d --no-deps api-2
+# The first line once, before the first process: `--no-deps` leaves it out, and
+# with BINARY_SOURCE=local the new process would register the agent files of the
+# previous release. With BINARY_SOURCE=local also place the release manifest
+# pair then (`guided-setup.sh --upgrade <version> --no-up` prints how).
 # The drain withdraws the process from the proxy, then closes its agent sockets
 # over 5 minutes, paced so the other processes admit every agent; each agent is
 # told when to come back. A process that is stopped while it drains finishes
@@ -99,6 +134,9 @@ x-api-process-env: &api-process-env
   BREEZE_REMOTE_TICKET_V3: "true"
   BREEZE_API_SLOTS: &api-slots ${BREEZE_API_SLOTS:-api-1,api-2}
   BREEZE_AI_SLOT: &ai-slot ${BREEZE_AI_SLOT:-}
+  # Hosts of plain-HTTP calls inside the network under FORCE_HTTPS: the shipped
+  # value plus every slot, which Prometheus calls by name.
+  INTERNAL_API_HOSTS: ${INTERNAL_API_HOSTS:-api:3001},api-1:3001,api-2:3001,api-3:3001,api-4:3001
   # The operator drain (#14262); empty leaves its routes off.
   BREEZE_API_DRAIN_TOKEN: ${BREEZE_API_DRAIN_TOKEN:-}
   # Per-host shared storage (#14253): what one process writes, another reads.

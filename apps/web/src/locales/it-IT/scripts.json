@@ -471,7 +471,9 @@
     "toast": {
       "enabled": "«{{name}}» abilitata",
       "disabled": "«{{name}}» disabilitata",
-      "deleted": "«{{name}}» eliminata"
+      "deleted": "«{{name}}» eliminata",
+      "deletedWithFlow_one": "«{{name}}» eliminata. Il flusso da cui l’attività era stata riportata è disabilitato.",
+      "deletedWithFlow_other": "«{{name}}» eliminata. I {{count}} flussi da cui l’attività era stata riportata sono disabilitati."
     }
   },
   "executionDetails": {
@@ -1084,6 +1086,16 @@
       "docsLink": "Documentazione dei campi personalizzati"
     }
   },
+  "scriptFilters": {
+    "category": "Dettagli dello script",
+    "search": "Cerca script",
+    "builtIn": "Script integrati",
+    "unknownOrganization": "Organizzazione sconosciuta",
+    "includesNeverRun": "Include gli script mai eseguiti",
+    "orNever": "{{condition}}, o mai",
+    "wholeMonths": "Per i mesi sono ammessi solo numeri interi",
+    "notHere": "L’elenco degli script non può essere filtrato in base a questo"
+  },
   "scriptList": {
     "never": "Mai",
     "relativeTime": {
@@ -1092,11 +1104,9 @@
       "hoursAgo": "{{count}} h fa",
       "daysAgo": "{{count}} g fa"
     },
-    "searchPlaceholder": "Cerca script...",
     "filters": {
       "allCategories": "Tutte le categorie",
-      "allLanguages": "Tutti i linguaggi",
-      "allOs": "Tutti gli OS"
+      "allLanguages": "Tutti i linguaggi"
     },
     "languages": {
       "powershell": "PowerShell",
@@ -1115,7 +1125,6 @@
       "os": "OS",
       "lastRun": "Ultima esecuzione"
     },
-    "empty": "Nessuno script trovato. Prova a modificare la ricerca o i filtri.",
     "actions": {
       "duplicateTitle": "Duplica script"
     },
@@ -1387,8 +1396,7 @@
     "provenanceTitle": "Provenienza",
     "reviewSummary": "Riepilogo della revisione",
     "approvedBy": "Approvato da",
-    "evidenceErased": "Prove della revisione eliminate",
-    "allOrigins": "Tutte le origini"
+    "evidenceErased": "Prove della revisione eliminate"
   },
   "scriptProposalDetail": {
     "loading": "Caricamento…",

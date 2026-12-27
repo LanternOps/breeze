@@ -207,6 +207,8 @@ vi.mock('./featureConfigResolver', () => ({
 }));
 
 import { db } from '../db';
+import { backupJobWarning } from '../routes/backup/helpers';
+import { readBackupResultPayload } from './backupResultPayload';
 import { nudgeConnectionHealth } from './connectionHealth/nudge';
 import {
   applyBackupCommandResultToJob,
@@ -1379,6 +1381,21 @@ describe('backup result persistence', () => {
       jobId: 'job-1', orgId: 'org-1', deviceId: 'device-1', resultStatus: 'completed', agentStatus: 'skipped', result: { filesBackedUp: 0 },
     });
     expect(updateChain.set).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ status: 'completed', errorLog: null }));
+  });
+
+  // A selection of nothing but a Windows junction saves no file, so the agent skips the run.
+  it('shows the warning of a run the device skipped', async () => {
+    const updateChain = chainMock([{ id: 'job-1', orgId: 'org-1', configId: null, backupType: 'file' }]);
+    vi.mocked(db.update).mockReturnValue(updateChain as any);
+    const warning = '1 selected path(s) are only links to a folder. The files behind them were not backed up.';
+    const payload = readBackupResultPayload('completed', { jobId: 'job-1', status: 'skipped', filesBackedUp: 0, warning });
+    if (!payload.ok) throw new Error(payload.error);
+    await applyBackupCommandResultToJob({
+      jobId: 'job-1', orgId: 'org-1', deviceId: 'device-1', resultStatus: 'completed', agentStatus: payload.data.status, result: payload.data,
+    });
+    const stored = updateChain.set.mock.calls[0][0] as { status: string; seedResult: unknown };
+    expect(stored.status).toBe('completed');
+    expect(backupJobWarning(stored)).toBe(warning);
   });
 
   it.each(['completed', 'partial', undefined])('fails a run called completed (agent status %s) that names no snapshot', async (agentStatus) => {

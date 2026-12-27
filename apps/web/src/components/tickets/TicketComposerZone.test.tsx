@@ -43,6 +43,7 @@ function renderZone(draft: TicketAiDraft, aiOverrides: Record<string, unknown> =
     <TicketComposerZone
       ticket={{ id: 'tk-1' } as never}
       merged={false}
+      canWrite
       config={null}
       categories={[]}
       ai={ai as never}
@@ -199,6 +200,7 @@ function liveZone(live: AssistLive | null, ticketOverrides: Record<string, unkno
     <TicketComposerZone
       ticket={{ id: 'tk-1', orgId: 'org', subject: 'Help', internalNumber: 'T-1', deviceId: null, status: 'open', submitterName: 'Pat (form)', assist: assistInfo, ...ticketOverrides } as never}
       merged={false}
+      canWrite
       config={null}
       categories={[]}
       ai={ai as never}

@@ -191,6 +191,27 @@ describe('SitePoliciesTab', () => {
     );
   });
 
+  it('says which policy was assigned and which was removed', async () => {
+    granted.add('devices:write');
+    route();
+    render(<SitePoliciesTab site={site} />);
+    await screen.findAllByText('Baseline');
+    fireEvent.change(await screen.findByTestId('site-policy-select'), { target: { value: 'pol-2' } });
+    fireEvent.click(screen.getByTestId('site-policy-assign'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith({ type: 'success', message: '“Extra” is assigned to this site.' }));
+    fireEvent.click(document.querySelector('[data-testid*="-menu-"]') as HTMLElement);
+    fireEvent.click(await screen.findByTestId(/-action-remove-/));
+    fireEvent.click(await screen.findByTestId('site-policy-remove-confirm'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith({ type: 'success', message: '“Baseline” is no longer assigned to this site.' }));
+  });
+
+  it('says what the number in Priority does', async () => {
+    granted.add('devices:write');
+    route();
+    render(<SitePoliciesTab site={site} />);
+    expect(await screen.findByLabelText('Priority')).toHaveAccessibleDescription('At the same level, the lower number wins.');
+  });
+
   it('an MFA or ownership refusal on Assign surfaces through runAction', async () => {
     granted.add('devices:write');
     route({ mutation: json(403, { error: 'MFA required' }) });

@@ -81,7 +81,8 @@ vi.mock('../services/auditEvents', () => ({
   requestLikeFromSnapshot: vi.fn(() => ({ req: { header: () => undefined } })),
 }));
 
-vi.mock('../services/cronDue', () => ({
+vi.mock('../services/cronDue', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/cronDue')>()),
   isCronDue: vi.fn(),
 }));
 
@@ -195,6 +196,65 @@ describe('schedule-policies repeatable tick evaluates schedules on the wall cloc
     await tick();
     expect(vi.mocked(isCronDue).mock.calls[1]![2]).toEqual(new Date('2026-09-18T02:00:30.000Z'));
     expect(db.transaction).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the schedule-policies tick skips a schedule that cannot be evaluated', () => {
+  const policy = (id: string, over: Record<string, unknown> = {}) => ({
+    id,
+    orgId: 'org-1',
+    partnerId: null,
+    isActive: true,
+    schedule: { enabled: true, type: 'cron', cron: '0 2 * * *', timezone: 'UTC', ...over },
+  });
+  let error: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-09-20T02:00:30.000Z'));
+    error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const actual = await vi.importActual<typeof import('../services/cronDue')>('../services/cronDue');
+    vi.mocked(isCronDue).mockImplementation(actual.isCronDue);
+    vi.mocked(db.transaction).mockReset().mockResolvedValue(null as never);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    error.mockRestore();
+    vi.mocked(isCronDue).mockReset();
+  });
+
+  it('claims the due policies; one that cannot be evaluated is skipped and named once a day', async () => {
+    const list: any = Promise.resolve([
+      policy('policy-a'),
+      policy('policy-b', { timezone: 'Not/A_Zone' }),
+      policy('policy-no-cron', { cron: undefined }),
+      policy('policy-devices', { type: 'interval', intervalMinutes: 5, deviceIds: ['11111111-1111-4111-8111-111111111111', 'laptop'] }),
+      policy('policy-off', { timezone: 'Not/A_Zone', enabled: false }),
+      policy('policy-c'),
+    ]);
+    list.from = () => list;
+    list.where = () => list;
+    vi.mocked(db.select).mockReset().mockReturnValue(list);
+    const processor = (createSensitiveDataWorker() as unknown as {
+      __processor: (job: unknown) => Promise<unknown>;
+    }).__processor;
+    const tick = () => processor({ name: 'schedule-policies', data: { type: 'schedule-policies', scanAt: '2026-09-20T01:58:00.000Z' }, id: 'repeat:1' });
+
+    await tick();
+    // One occurrence claim for each of the two policies that are due.
+    expect(db.transaction).toHaveBeenCalledTimes(2);
+
+    await tick();
+    const lines = error.mock.calls.map((call: unknown) => JSON.stringify(call));
+    expect(lines).toHaveLength(3);
+    expect(lines[0]).toContain('policy-b');
+    expect(lines[0]).toContain('sensitive_data_policy');
+    expect(lines[1]).toContain('policy-no-cron');
+    expect(lines[2]).toContain('policy-devices');
+    expect(lines[2]).toContain('malformed_schedule');
+    expect(lines.join()).not.toContain('Not/A_Zone');
   });
 });
 

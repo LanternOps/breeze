@@ -4,6 +4,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import DeviceDetailPage from './DeviceDetailPage';
+import { COMMAND_QUEUED_EVENT } from './commandQueuedEvent';
 
 /**
  * #5128 W2 — the single-command toast on the device detail page now reads
@@ -68,7 +69,7 @@ function deviceResponse() {
   });
 }
 
-async function rebootFromDetailPage(commandResponse: unknown) {
+async function rebootFromDetailPage(commandResponse: unknown, status = 200) {
   fetchWithAuthMock.mockReset();
   showToastMock.mockReset();
   fetchWithAuthMock.mockImplementation((url: string, init?: RequestInit) => {
@@ -76,7 +77,7 @@ async function rebootFromDetailPage(commandResponse: unknown) {
       return Promise.resolve(deviceResponse());
     }
     if (url === `/devices/${DEVICE_ID}/commands` && init?.method === 'POST') {
-      return Promise.resolve(jsonResponse(commandResponse));
+      return Promise.resolve(jsonResponse(commandResponse, status < 400, status));
     }
     return Promise.resolve(jsonResponse({}, false, 404));
   });
@@ -150,6 +151,32 @@ describe('DeviceDetailPage single-command toast reads delivery, not device.statu
     const success = toasts.find((t) => t.type === 'success');
     expect(success?.message).toMatch(/reboot: command sent to ws-detail-01/i);
     expect(success?.message).not.toMatch(/runs when the device is online/i);
+  });
+
+  it.each([['queued_offline', 1], ['queued_live', 0], ['delivered', 0], ['cancelled', 0]])(
+    'tells Queued actions of a command that waits: %s, %i time(s)', async (delivery, times) => {
+      const heard = vi.fn();
+      const listen = (event: Event) => heard((event as CustomEvent).detail);
+      window.addEventListener(COMMAND_QUEUED_EVENT, listen);
+      await rebootFromDetailPage({ id: 'cmd-1', deviceId: DEVICE_ID, type: 'reboot', delivery, deliverBy: null });
+      window.removeEventListener(COMMAND_QUEUED_EVENT, listen);
+      expect(heard).toHaveBeenCalledTimes(times);
+      if (times > 0) expect(heard).toHaveBeenCalledWith({ deviceId: DEVICE_ID });
+    },
+  );
+
+  it('says that a reboot is already waiting and where to cancel it, and Queued actions reads again', async () => {
+    const heard = vi.fn();
+    window.addEventListener(COMMAND_QUEUED_EVENT, heard);
+    const toasts = await rebootFromDetailPage(
+      { error: 'A reboot is already waiting for this device', code: 'ALREADY_PENDING', commandId: 'cmd-waiting' }, 409,
+    );
+    window.removeEventListener(COMMAND_QUEUED_EVENT, heard);
+    expect(toasts).toEqual([{
+      type: 'warning',
+      message: "A reboot is already waiting for ws-detail-01. You can cancel it under Queued actions on the device's Overview tab.",
+    }]);
+    expect(heard).toHaveBeenCalledTimes(1);
   });
 
   it('omits the expiry clause when a queued_offline result carries no deliverBy', async () => {

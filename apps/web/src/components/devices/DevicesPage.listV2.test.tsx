@@ -667,6 +667,22 @@ describe('DevicesPage — device_list_v2 on', () => {
     expect(sendBulkCommand).toHaveBeenCalledWith([DEV_1, OFF_PAGE], 'reboot');
   });
 
+  it('an "all matching" reboot that already waits on one device never shown does not name it by its id', async () => {
+    vi.mocked(sendBulkCommand).mockResolvedValueOnce({
+      commands: [], failed: [], skipped: [{ deviceId: OFF_PAGE, code: 'ALREADY_PENDING', commandId: 'c1' }],
+    } as never);
+    setPreview('on');
+    render(<DevicesPage />);
+    await screen.findByTestId('device-list-v2-stub');
+    await act(async () => {
+      await listView.props!.onMatchingTargets!('reboot', { deviceIds: [OFF_PAGE], knownRows: [] });
+    });
+    expect(showToast).toHaveBeenCalledWith({
+      type: 'warning',
+      message: "A reboot is already waiting for 1 device; you can cancel it under Queued actions on the device's Overview tab.",
+    });
+  });
+
   // #13204: the list's matching confirm carries the BitLocker box; its answer
   // reaches the request only for a restart.
   it.each([

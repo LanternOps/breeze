@@ -9,6 +9,12 @@ Fleet Hygiene turns per-device noise into fleet-wide signal. Instead of raising 
 
 The findings feed lives on the **Fleet** page (`/fleet`), under the fleet stat cards: *"Cross-device patterns worth one action instead of many."*
 
+The feed shows open and acknowledged findings. Use the filter bar to narrow it by finding type, severity or status, and by organization while **All organizations** is selected at the top of the page. The filter is part of the page address, so a copied link opens the same list.
+
+To dismiss several findings at once, tick them and choose **Dismiss** in the bar above the list. You need the permission to change devices to see the checkboxes. A note is stored on every finding that is dismissed, so it can be given only when the ticked findings belong to one organization. Findings that could not be dismissed stay ticked, and the message says why.
+
+Resolved findings are listed on their own, not together with another status, and only the newest 500 are shown.
+
 ---
 
 ## Finding Types
@@ -28,7 +34,7 @@ Quick Support (ephemeral) devices and decommissioned devices are never counted �
 A finding is **Open** when first detected. From there:
 
 - **Acknowledge** — mark it as seen; it stays in the default feed view.
-- **Dismiss** — suppress it (a dismissal note is required). Dismissed findings stop updating but remain visible under the *Dismissed* filter.
+- **Dismiss** — suppress it (a dismissal note is required when you dismiss from the finding, and optional when you dismiss several at once). Dismissed findings stop updating but remain visible under the *Dismissed* quick filter.
 - **Reopen** — return an acknowledged or dismissed finding to Open.
 - **Resolved** — automatic only. When the underlying signal clears (anomalies close, the correlation deactivates, reliability recovers), the finding resolves itself on the next scan. You cannot resolve a finding by hand, and a resolved finding never reopens — if the pattern recurs, a **new** finding is created so each episode keeps its own history.
 

@@ -129,10 +129,6 @@
     "tryAgain": "Riprova",
     "backupJobs": "Processi di backup",
     "trackJobExecutionStatusAndTroubleshootErrors": "Monitora lo stato di esecuzione dei processi e risolvi gli errori.",
-    "searchDevice": "Cerca dispositivo",
-    "searchDevice2": "Cerca dispositivo...",
-    "filterByStatus": "Filtra per stato",
-    "allStatus": "Tutti gli stati",
     "running": "In esecuzione",
     "failed": "Non riuscito",
     "completed": "Completato",
@@ -140,8 +136,6 @@
     "partial": "Parziale",
     "queued": "In coda",
     "cancelled": "Annullato",
-    "filterByConfig": "Filtra per configurazione",
-    "allConfigs": "Tutte le configurazioni",
     "device": "Dispositivo",
     "config": "Configurazione",
     "type": "Tipo",
@@ -151,7 +145,6 @@
     "size": "Dimensione",
     "errors": "Errori",
     "actions": "Azioni",
-    "noBackupJobsMatchYourFilters": "Nessun processo di backup corrisponde ai filtri.",
     "cancel": "Annulla",
     "stop": "Arresta",
     "failedToCancelJob": "Impossibile annullare il processo",
@@ -209,6 +202,11 @@
     "stoppedOf": "{{stopped}} di {{total}} interrotti",
     "alreadyStopped": "Già interrotti",
     "linkedJobNotFound": "Il processo di backup di questo link non è stato trovato. Potrebbe essere stato eliminato o appartenere a un'altra organizzazione."
+  },
+  "backupJobFilters": {
+    "category": "Processo di backup",
+    "search": "Cerca per dispositivo o configurazione",
+    "notHere": "L’elenco dei processi di backup non può essere filtrato in base a questo"
   },
   "backupOverviewContent": {
     "noProviderTimelineAvailableYet": "Nessuna cronologia provider ancora disponibile.",
@@ -1317,7 +1315,10 @@
     "executeErrorInvalidStepConfig": "Avvio non riuscito: un gruppo di ripristino ha una configurazione del passaggio non valida. Modifica il gruppo e correggi le impostazioni.",
     "executeErrorResourceNotFound": "Avvio non riuscito: uno snapshot a cui questo piano fa riferimento non esiste più. Modifica il gruppo interessato e scegli uno snapshot attuale.",
     "executeErrorBackupWriteRequired": "Avvio non riuscito: questo piano contiene un gruppo di ricostruzione bare-metal, che richiede l'autorizzazione di scrittura dei backup.",
-    "executeErrorStepTypeUnavailable": "Avvio non riuscito: questo piano contiene un gruppo il cui tipo di passaggio non è disponibile su questo server. Cambia il tipo di passaggio di quel gruppo, poi avvia di nuovo il piano."
+    "executeErrorStepTypeUnavailable": "Avvio non riuscito: questo piano contiene un gruppo il cui tipo di passaggio non è disponibile su questo server. Cambia il tipo di passaggio di quel gruppo, poi avvia di nuovo il piano.",
+    "rehearsalBlocked": "Questo piano non può essere provato: una prova esegue solo passaggi di ricostruzione bare-metal, su un host di ricostruzione.",
+    "rehearsalBlockedGroups": "Gruppi che non possono essere provati: {{groups}}.",
+    "rehearsalBlockedNext": "Verifica questi ripristini separatamente oppure sposta questi gruppi in un piano a parte."
   },
   "dRExecutionView": {
     "executionDetails": "Dettagli esecuzione",
@@ -1395,6 +1396,7 @@
     "chooseAStepTypeForEachGroup": "Scegli un tipo di passaggio per ogni gruppo di ripristino.",
     "rebuildWaitTimeoutOutOfRange": "Il timeout di attesa della ricostruzione bare-metal deve essere un numero intero compreso tra {{min}} e {{max}} minuti.",
     "rebuildOutputDirMustBeAbsolute": "La directory di output della ricostruzione bare-metal deve essere un percorso assoluto (che inizia con \"/\" o con un'unità Windows come C:\\) e non superare {{max}} caratteri.",
+    "rebuildHostNotShown": "L'host di ricostruzione di \"{{group}}\" non ti viene mostrato. Scegli un host di ricostruzione prima di modificare la directory di output o il timeout di attesa.",
     "partialSaveFailure": "Parte di questo piano è stata salvata prima dell'errore, quindi il piano e l'elenco potrebbero non coincidere. Risolvi il problema e salva di nuovo. Il server segnala: {{message}}"
   },
   "dRPlanGroupCard": {
@@ -1423,6 +1425,7 @@
     },
     "rebuildHost": "Host di ricostruzione",
     "rebuildHostHint": "Deve eseguire lo stesso sistema operativo dei dispositivi provati; Breeze rifiuta una coppia non corrispondente all'avvio. In failover, ogni dispositivo si avvia invece dal supporto di ripristino.",
+    "rebuildHostWithheld": "È impostato un host di ricostruzione, ma non ti viene mostrato. Resta invariato finché non ne scegli un altro.",
     "rebuildHostOs": "Sistema operativo dell'host",
     "rebuildHostOsLinux": "Host Linux",
     "rebuildHostOsWindows": "Host Windows",

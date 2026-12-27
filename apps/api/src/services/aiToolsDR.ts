@@ -7,15 +7,14 @@
  */
 
 import { db } from '../db';
-import { devices, drExecutions, drPlanGroups, drPlans } from '../db/schema';
-import { eq, and, asc, desc, inArray, lt, or, sql, SQL } from 'drizzle-orm';
+import { drExecutions, drPlanGroups, drPlans } from '../db/schema';
+import { eq, and, asc, desc, lt, or, sql, SQL } from 'drizzle-orm';
 import type { AuthContext } from '../middleware/auth';
 import { mfaGatedToolError } from './aiToolMfaGate';
 import type { AiTool } from './aiTools';
 import { classifyDrExecutionAuthorizationError, createDrExecutionAndEnqueue } from './drExecutionService';
 import { drRestoreConfigSchema, isBareMetalRebuildConfig } from './drBareMetalRebuildStep';
 import { DR_STEP_TYPE_UNAVAILABLE } from './drStepFeature';
-import { verifyDeviceAccess } from './aiTools';
 import { deviceSiteDenied, resolveSiteDevicePartition } from './aiToolsSiteScope';
 import {
   collectReadableDrRows,
@@ -29,7 +28,12 @@ import { resolveWritableToolOrgId } from './aiToolWriteOrg';
 import { resolveAiCallerPermissions } from './aiToolsRestoreAuthorization';
 import { hasPermission, PERMISSIONS } from './permissions';
 import type { ToolExecutionContext } from './toolExecutionContext';
-import { drExecutionView } from './drExecutionView';
+import { drAnswerView } from './drExecutionView';
+import {
+  drGroupDeviceIds,
+  proposedDrGroupDevicesDenial,
+  type DrGroupDeviceFields,
+} from './drGroupDevices';
 import {
   addDrPlanGroup,
   deleteDrPlanGroup,
@@ -40,34 +44,29 @@ import {
   updateDrPlanGroup,
   type DrPlanChanges,
   type DrPlanGroupChanges,
+  type DrPlanGroupRow,
   type DrPlanWriteResult,
 } from './drPlanWrites';
 
 const DEVICE_ORG_DENIED = 'One or more devices do not belong to this organization';
 
 /**
- * A DR group may only hold devices of its PLAN's org. The central `deviceArgs`
+ * A DR group may only name devices of its PLAN's org. The central `deviceArgs`
  * gate checks each submitted device against the caller's reach, and a
- * multi-org partner caller reaches several orgs — so it would accept an org-B
- * device into an org-A plan, whose execution then dispatches restores to it.
- * Route parity: authorizeProposedDevices in routes/dr.ts checks the org and
- * then the site axis of every proposed device; so does this.
+ * multi-org partner caller reaches several orgs. It also sees only top-level
+ * input properties, so not the rebuild host inside restoreConfig. This judges
+ * all of them the way routes/dr.ts does (services/drGroupDevices.ts), with
+ * this caller's site and exact-device ceilings.
  */
 async function proposedDevicesDenied(
   auth: AuthContext,
-  submitted: unknown,
+  group: DrGroupDeviceFields,
   orgId: string,
 ): Promise<string | null> {
-  if (!Array.isArray(submitted)) return null;
-  if (submitted.some((id) => typeof id !== 'string')) return DEVICE_ORG_DENIED;
-  const ids = [...new Set(submitted as string[])];
-  if (ids.length === 0) return null;
-  const owned = await db
-    .select({ id: devices.id, siteId: devices.siteId })
-    .from(devices)
-    .where(and(inArray(devices.id, ids), eq(devices.orgId, orgId)));
-  if (owned.length !== ids.length) return DEVICE_ORG_DENIED;
-  return owned.some((row) => deviceSiteDenied(auth, row.siteId, row.id)) ? 'site_access_denied' : null;
+  const denial = await proposedDrGroupDevicesDenial(group, orgId, (device) =>
+    !deviceSiteDenied(auth, device.siteId, device.id)
+    && (!auth.helperDeviceId || auth.helperDeviceId === device.id));
+  return denial === 'outside_org' ? DEVICE_ORG_DENIED : denial;
 }
 
 /**
@@ -91,40 +90,45 @@ async function forbiddenDeviceIds(
   return partition ? new Set(partition.forbidden) : null;
 }
 
-function holdsForbiddenDevice(forbidden: Set<string>, storedDevices: unknown): boolean {
-  return (Array.isArray(storedDevices) ? storedDevices : [])
-    .some((id) => typeof id === 'string' && forbidden.has(id));
+function namesForbiddenDevice(forbidden: Set<string>, group: DrGroupDeviceFields): boolean {
+  return drGroupDeviceIds(group).some((id) => forbidden.has(id));
 }
 
 async function storedGroupDevicesDenied(
   auth: AuthContext,
   orgId: string,
-  storedDevices: unknown,
+  stored: DrGroupDeviceFields,
 ): Promise<boolean> {
   const forbidden = await forbiddenDeviceIds(auth, orgId);
-  return forbidden ? holdsForbiddenDevice(forbidden, storedDevices) : false;
+  return forbidden ? namesForbiddenDevice(forbidden, stored) : false;
 }
 
 /**
- * Deny a plan-level mutation when ANY of the plan's groups reaches outside the
+ * Deny a plan-level action when ANY device the plan recovers is outside the
  * caller's sites. Plan status gates execution and archival disables recovery
  * outright, so this is a control-plane action over every site the plan touches
- * — the AI-tool counterpart of authorizePlanStoredDevices in routes/dr.ts.
+ * — the AI-tool counterpart of authorizePlanRecoveredDevices in routes/dr.ts.
+ * A rehearsal also runs on the rebuild host of each rebuild step; nothing else
+ * uses that host, so nothing else is judged on it.
  */
-async function planStoredDevicesDenied(
+async function planDevicesDenied(
   auth: AuthContext,
   orgId: string,
   planId: string,
+  { rehearsal = false }: { rehearsal?: boolean } = {},
 ): Promise<boolean> {
   const forbidden = await forbiddenDeviceIds(auth, orgId);
   if (!forbidden) return false;
 
   const groups = await db
-    .select({ devices: drPlanGroups.devices })
+    .select({ devices: drPlanGroups.devices, restoreConfig: drPlanGroups.restoreConfig })
     .from(drPlanGroups)
     .where(and(eq(drPlanGroups.planId, planId), eq(drPlanGroups.orgId, orgId)));
 
-  return groups.some((group) => holdsForbiddenDevice(forbidden, group.devices));
+  return groups.some((group) => namesForbiddenDevice(
+    forbidden,
+    rehearsal && isBareMetalRebuildConfig(group.restoreConfig) ? group : { devices: group.devices },
+  ));
 }
 
 type DRHandler = (
@@ -135,10 +139,7 @@ type DRHandler = (
 
 /**
  * W05b: `restoreConfig` goes through the same schema the HTTP routes use, so a
- * BARE_METAL_REBUILD config is stored normalised or rejected. The central
- * `deviceArgs` gate only sees top-level input properties, so the rebuild host
- * nested in the config is gated here with the very same check
- * (`verifyDeviceAccess`: org + device-exact + site axes).
+ * BARE_METAL_REBUILD config is stored normalised or rejected.
  */
 function parseRestoreConfigInput(
   input: unknown,
@@ -153,12 +154,6 @@ function parseRestoreConfigInput(
     return { error: `Invalid restoreConfig${where}: ${first?.message ?? 'invalid'}` };
   }
   return { config: parsed.data };
-}
-
-async function rebuildHostDenied(config: Record<string, unknown>, auth: AuthContext): Promise<string | null> {
-  if (!isBareMetalRebuildConfig(config) || typeof config.rebuildHostDeviceId !== 'string') return null;
-  const access = await verifyDeviceAccess(config.rebuildHostDeviceId, auth);
-  return 'error' in access ? access.error : null;
 }
 
 // ============================================
@@ -217,6 +212,13 @@ export { DR_PLAN_EXECUTION_IN_PROGRESS };
 
 const PLAN_NOT_FOUND = 'Plan not found or access denied';
 const GROUP_NOT_FOUND = 'Group not found or access denied';
+
+/** The tool's JSON reply for a group write: the stored group as this caller sees it. */
+async function groupWriteReply(result: DrPlanWriteResult<DrPlanGroupRow>, auth: AuthContext): Promise<string> {
+  if (result.status !== 'written') return planWriteReply(result, 'group');
+  const [row] = (await drAnswerView({ groups: [result.row] }, auth)).groups;
+  return planWriteReply({ status: 'written', row }, 'group');
+}
 
 /** The tool's JSON reply for a plan write. */
 function planWriteReply<T>(result: DrPlanWriteResult<T>, key: 'plan' | 'group'): string {
@@ -359,7 +361,7 @@ export function registerDRTools(aiTools: Map<string, AiTool>): void {
 
       return JSON.stringify({
         ...plan,
-        groups,
+        groups: (await drAnswerView({ groups }, auth)).groups,
         groupCount: groups.length,
       });
     }),
@@ -420,10 +422,11 @@ export function registerDRTools(aiTools: Map<string, AiTool>): void {
         }
         // A missing plan is a dangling reference, not an authorization failure —
         // mirrors the HTTP twin in routes/dr.ts, which returns `plan: null`.
+        const view = await drAnswerView({ executions: [execution], groups }, auth);
         return JSON.stringify({
-          ...drExecutionView(execution),
+          ...view.executions[0],
           plan: plan ?? null,
-          groups,
+          groups: view.groups,
         });
       }
 
@@ -445,7 +448,7 @@ export function registerDRTools(aiTools: Map<string, AiTool>): void {
           )!);
         }
         return db.select({
-          id: drExecutions.id, planId: drExecutions.planId, planName: drPlans.name,
+          id: drExecutions.id, orgId: drExecutions.orgId, planId: drExecutions.planId, planName: drPlans.name,
           executionType: drExecutions.executionType, status: drExecutions.status,
           startedAt: drExecutions.startedAt, completedAt: drExecutions.completedAt,
           initiatedBy: drExecutions.initiatedBy, results: drExecutions.results,
@@ -458,8 +461,8 @@ export function registerDRTools(aiTools: Map<string, AiTool>): void {
       // only the restricted branch needs a concrete org, and fails closed
       // without one.
       if (drReadUnrestricted(auth)) {
-        const rows = await load(undefined, limit);
-        return JSON.stringify({ executions: rows.map(drExecutionView), showing: rows.length });
+        const { executions } = await drAnswerView({ executions: await load(undefined, limit) }, auth);
+        return JSON.stringify({ executions, showing: executions.length });
       }
       const orgId = getOrgId(auth);
       if (!orgId) return JSON.stringify({ executions: [], showing: 0 });
@@ -468,7 +471,8 @@ export function registerDRTools(aiTools: Map<string, AiTool>): void {
         load,
         filter: (rows) => filterReadableDrExecutions(rows, auth, orgId),
       });
-      return JSON.stringify({ executions: visible.map(drExecutionView), showing: visible.length });
+      const { executions } = await drAnswerView({ executions: visible }, auth);
+      return JSON.stringify({ executions, showing: executions.length });
     }),
   });
 
@@ -482,7 +486,7 @@ export function registerDRTools(aiTools: Map<string, AiTool>): void {
     searchHint: 'disaster recovery plan execution: rehearsal, failover, failback',
     definition: {
       name: 'execute_dr_plan',
-      description: 'Create a DR execution record and queue the execution manifest for failover, failback, or rehearsal.',
+      description: 'Start a DR failover, failback or rehearsal of a plan. A rehearsal runs only BARE_METAL_REBUILD steps, onto a rebuild host; a plan with any other step type is refused, with the group names.',
       input_schema: {
         type: 'object' as const,
         properties: {
@@ -508,7 +512,7 @@ export function registerDRTools(aiTools: Map<string, AiTool>): void {
       // name — none of which the caller had to submit, so the declarative
       // `deviceArgs` gate never saw them (#6096 #2). Same helper the plan-level
       // mutations use; a no-op for unrestricted callers.
-      if (await planStoredDevicesDenied(auth, plan.orgId, plan.id)) {
+      if (await planDevicesDenied(auth, plan.orgId, plan.id, { rehearsal: executionType === 'rehearsal' })) {
         return JSON.stringify({ error: 'Plan not found or access denied' });
       }
 
@@ -556,7 +560,8 @@ export function registerDRTools(aiTools: Map<string, AiTool>): void {
       } catch (error) {
         const failure = classifyDrExecutionAuthorizationError(error);
         if (!failure) throw error;
-        return JSON.stringify({ error: failure.code });
+        const { status: _status, code, ...detail } = failure;
+        return JSON.stringify({ error: code, ...detail });
       }
       if (!execution) return JSON.stringify({ error: 'Failed to create DR execution record' });
 
@@ -664,7 +669,7 @@ export function registerDRTools(aiTools: Map<string, AiTool>): void {
 
         const plan = await loadPlanWithAccess(planId, auth);
         if (!plan) return JSON.stringify({ error: 'Plan not found or access denied' });
-        if (await planStoredDevicesDenied(auth, plan.orgId, plan.id)) {
+        if (await planDevicesDenied(auth, plan.orgId, plan.id)) {
           return JSON.stringify({ error: 'Plan not found or access denied' });
         }
 
@@ -694,15 +699,15 @@ export function registerDRTools(aiTools: Map<string, AiTool>): void {
         // The submitted `devices` are gated by `deviceArgs`, but the PLAN being
         // extended is not: attaching a group is a control-plane write over every
         // site/device the plan already reaches (#6096 #2).
-        if (await planStoredDevicesDenied(auth, plan.orgId, plan.id)) {
+        if (await planDevicesDenied(auth, plan.orgId, plan.id)) {
           return JSON.stringify({ error: 'Plan not found or access denied' });
         }
-        const hostDenied = await rebuildHostDenied(restoreConfig.config, auth);
-        if (hostDenied) return JSON.stringify({ error: hostDenied });
-        const proposedDenied = await proposedDevicesDenied(auth, input.devices, plan.orgId);
+        const proposedDenied = await proposedDevicesDenied(
+          auth, { devices: input.devices, restoreConfig: restoreConfig.config }, plan.orgId,
+        );
         if (proposedDenied) return JSON.stringify({ error: proposedDenied });
         // The predecessor is checked by the write path, under the plan lock.
-        return planWriteReply(await addDrPlanGroup({
+        return groupWriteReply(await addDrPlanGroup({
           planId: plan.id,
           orgId: plan.orgId,
           values: {
@@ -716,7 +721,7 @@ export function registerDRTools(aiTools: Map<string, AiTool>): void {
                 ? Number(input.estimatedDurationMinutes)
                 : null,
           },
-        }), 'group');
+        }), auth);
       }
 
       if (action === 'update_group') {
@@ -730,13 +735,16 @@ export function registerDRTools(aiTools: Map<string, AiTool>): void {
         const gc = orgWhere(auth, drPlanGroups.orgId);
         if (gc) groupConditions.push(gc);
         const [existing] = await db
-          .select({ id: drPlanGroups.id, orgId: drPlanGroups.orgId, devices: drPlanGroups.devices })
+          .select({
+            id: drPlanGroups.id, orgId: drPlanGroups.orgId,
+            devices: drPlanGroups.devices, restoreConfig: drPlanGroups.restoreConfig,
+          })
           .from(drPlanGroups)
           .where(and(...groupConditions))
           .limit(1);
 
         if (!existing) return JSON.stringify({ error: 'Group not found or access denied' });
-        if (await storedGroupDevicesDenied(auth, existing.orgId, existing.devices)) {
+        if (await storedGroupDevicesDenied(auth, existing.orgId, existing)) {
           return JSON.stringify({ error: 'Group not found or access denied' });
         }
 
@@ -748,28 +756,24 @@ export function registerDRTools(aiTools: Map<string, AiTool>): void {
           changes.dependsOnGroupId =
             typeof input.dependsOnGroupId === 'string' ? input.dependsOnGroupId : null;
         }
-        if (Array.isArray(input.devices)) {
-          // The group's org is its plan's org (both written from the plan row).
-          const proposedDenied = await proposedDevicesDenied(auth, input.devices, existing.orgId);
-          if (proposedDenied) return JSON.stringify({ error: proposedDenied });
-          changes.devices = input.devices as string[];
-        }
+        if (Array.isArray(input.devices)) changes.devices = input.devices as string[];
         if (input.restoreConfig !== undefined) {
           const restoreConfig = parseRestoreConfigInput(input.restoreConfig);
           if ('error' in restoreConfig) return JSON.stringify({ error: restoreConfig.error });
-          const hostDenied = await rebuildHostDenied(restoreConfig.config, auth);
-          if (hostDenied) return JSON.stringify({ error: hostDenied });
           changes.restoreConfig = restoreConfig.config;
         }
+        // The group's org is its plan's org (both written from the plan row).
+        const proposedDenied = await proposedDevicesDenied(auth, changes, existing.orgId);
+        if (proposedDenied) return JSON.stringify({ error: proposedDenied });
         if (input.estimatedDurationMinutes !== undefined) {
           changes.estimatedDurationMinutes = Number(input.estimatedDurationMinutes);
         }
-        return planWriteReply(await updateDrPlanGroup({
+        return groupWriteReply(await updateDrPlanGroup({
           planId,
           orgId: existing.orgId,
           groupId,
           changes,
-        }), 'group');
+        }), auth);
       }
 
       if (action === 'delete_group') {
@@ -783,13 +787,16 @@ export function registerDRTools(aiTools: Map<string, AiTool>): void {
         const gc = orgWhere(auth, drPlanGroups.orgId);
         if (gc) groupConditions.push(gc);
         const [existing] = await db
-          .select({ id: drPlanGroups.id, orgId: drPlanGroups.orgId, devices: drPlanGroups.devices })
+          .select({
+            id: drPlanGroups.id, orgId: drPlanGroups.orgId,
+            devices: drPlanGroups.devices, restoreConfig: drPlanGroups.restoreConfig,
+          })
           .from(drPlanGroups)
           .where(and(...groupConditions))
           .limit(1);
 
         if (!existing) return JSON.stringify({ error: 'Group not found or access denied' });
-        if (await storedGroupDevicesDenied(auth, existing.orgId, existing.devices)) {
+        if (await storedGroupDevicesDenied(auth, existing.orgId, existing)) {
           return JSON.stringify({ error: 'Group not found or access denied' });
         }
 

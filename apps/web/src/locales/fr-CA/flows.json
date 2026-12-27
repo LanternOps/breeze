@@ -16,6 +16,12 @@
     "trigger": "Déclencheur",
     "updated": "Mis à jour"
   },
+  "flowFilters": {
+    "refused": {
+      "oneStatus": "La liste des flux accepte un seul statut à la fois",
+      "notHere": "La liste des flux ne peut pas être filtrée par ceci"
+    }
+  },
   "bulk": {
     "tableLabel": "Flux",
     "open": "Ouvrir",
@@ -400,6 +406,7 @@
   "disable": {
     "title_one": "Désactiver le flux",
     "title_other": "Désactiver {{count}} flux",
+    "titleNamed": "Désactiver « {{name}} »",
     "message_one": "La désactivation arrête les nouvelles exécutions et annule celles en cours. Vous pourrez réactiver le flux plus tard.",
     "message_other": "La désactivation arrête les nouvelles exécutions de ces flux et annule celles en cours. Vous pourrez réactiver les flux plus tard.",
     "leftOut_one": "{{count}} des flux sélectionnés est laissé de côté, car il n’est pas activé.",
@@ -601,6 +608,14 @@
       "condition_unknown_type": {
         "title": "Condition de cible inconnue",
         "line": "Un type de condition que l'exécuteur de tâches ignore; un flux ne peut pas la copier en toute sécurité."
+      },
+      "target_filter_refused": {
+        "title": "Filtre sur des informations signalées par l'appareil",
+        "line": "Le filtre utilise le nom d'hôte, les étiquettes, les logiciels ou une autre information qu'un appareil signale sur lui-même. Aucune exécution ne l'utilise. Modifiez d'abord le filtre ou choisissez un groupe d'appareils."
+      },
+      "event_target_not_carried": {
+        "title": "Tâche d'événement limitée à certains appareils",
+        "line": "Un flux lancé par un événement s'exécute sur l'appareil de l'événement. Le déplacement ne peut pas le limiter aux appareils de cette tâche; la tâche reste donc telle quelle tant que sa cible n'est pas tous les appareils."
       },
       "targets_over_cap": {
         "title": "Trop d'appareils",
@@ -880,6 +895,11 @@
     "limits": "Chaque exécution atteint au plus {{devices}} appareils et envoie au plus {{notices}} notifications. Un flux compte au plus {{steps}} étapes.",
     "save": "Enregistrer",
     "saveAndEnable": "Enregistrer et activer",
+    "firstSave": {
+      "eventLimit": "L'enregistrement met à jour cet ancien flux. Une fois qu'il est activé, les événements lancent au plus {{runs}} exécutions par minute pour chaque organisation.",
+      "eventLimitAndRunNow": "L'enregistrement met à jour cet ancien flux. Une fois qu'il est activé, les événements lancent au plus {{runs}} exécutions par minute pour chaque organisation, et « Exécuter maintenant » devient disponible.",
+      "runNow": "L'enregistrement met à jour cet ancien flux. Une fois qu'il est activé, « Exécuter maintenant » devient disponible."
+    },
     "shadow": {
       "title": "Réinitialiser la comparaison ?",
       "message": "Ce flux a été déplacé depuis une tâche et est toujours comparé à celle-ci. L'enregistrement d'une modification réinitialise les preuves de comparaison, et la comparaison recommence."

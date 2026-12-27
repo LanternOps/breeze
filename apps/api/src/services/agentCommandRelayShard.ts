@@ -216,7 +216,7 @@ export async function drainRelayQueue(
     const acks = await Promise.allSettled(pendingAcks.map((write) => write()));
     const failed = acks.filter((ack) => ack.status === 'rejected');
     if (failed.length > 0) {
-      // Those producers time out to `indeterminate` instead; the queue must still go.
+      // Those producers get no answer instead, and withdraw the relay; the queue must still go.
       console.warn(
         `[AgentRelayShard] ${failed.length} of ${pendingAcks.length} owner_mismatch ack(s) on ${queueName} failed:`,
         (failed[0] as PromiseRejectedResult).reason,

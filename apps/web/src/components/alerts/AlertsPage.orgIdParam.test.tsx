@@ -2,7 +2,8 @@ import { render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import AlertsPage from './AlertsPage';
-import { parseAlertsHash } from './alertsHash';
+import { encodeAlertsHash, parseAlertsHash } from './alertsHash';
+import { orgSwitchKeptHash } from '../../lib/orgSwitch';
 import { fetchWithAuth } from '../../stores/auth';
 
 // #9108: `/alerts?orgId=<id>` (the org record's links) must open THAT org's
@@ -85,10 +86,29 @@ describe('AlertsPage — ?orgId= deep link (#9108)', () => {
     });
     render(<AlertsPage />);
     await waitFor(() => expect(applyOrgSwitchMock).toHaveBeenCalledTimes(1));
-    // applyOrgSwitch's navigation to '/alerts' then targets the current URL (a
+    // applyOrgSwitch's navigation to '/alerts' then targets the current page (a
     // replace, not a push) — no '/alerts?orgId=' entry is left behind.
-    expect(urlAtSwitch).toBe('/alerts');
+    expect(urlAtSwitch.split('#')[0]).toBe('/alerts');
     expect(window.history.length).toBe(historyLength);
+  });
+
+  it('keeps the filter of the link through the switch, so a new tab shows the critical alerts and not all', async () => {
+    const hash = encodeAlertsHash({ status: ['active', 'acknowledged'], severity: ['critical'] });
+    setUrl(`/alerts?orgId=org-2${hash}`);
+    let urlAtSwitch = '';
+    let kept: string | null = null;
+    applyOrgSwitchMock.mockImplementationOnce(() => {
+      urlAtSwitch = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+      kept = orgSwitchKeptHash();
+      return Promise.resolve();
+    });
+    render(<AlertsPage />);
+    await waitFor(() => expect(applyOrgSwitchMock).toHaveBeenCalledTimes(1));
+    // No destination: an in-place switch, the one that puts the page's own hash back after the swap.
+    expect(applyOrgSwitchMock).toHaveBeenCalledWith('org-2', 'Switched to Beta Logistics', undefined);
+    expect(urlAtSwitch).toBe(`/alerts${hash}`);
+    expect(`#${kept}`).toBe(hash);
+    expect(alertListRequests()).toHaveLength(0);
   });
 
   it('switches out of the fleet (All organizations) view too', async () => {

@@ -234,7 +234,8 @@ describe('ScriptExecutionModal device option paging', () => {
 describe('ScriptExecutionModal admission truth', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.useFakeTimers({ shouldAdvanceTime: true });
+    // Not `setImmediate`: jsdom queues one of its own when the focus moves, and it would count as a timer here.
+    vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
   });
 
   afterEach(() => {
@@ -458,6 +459,14 @@ describe('ScriptExecutionModal secret parameters (#3409 PR4c-2)', () => {
 // #13076 — this dialog is the reference behaviour the device script picker was
 // brought in line with: Run as starts from the script's saved context, via the
 // shared `launchRunContextFor`.
+// The stub has no signed-in user, so nobody who may edit scripts.
+it('offers only the saved identity to someone who may not edit scripts', () => {
+  renderModal([], vi.fn());
+  const options = [...document.querySelectorAll<HTMLOptionElement>('option[value="system"], option[value="user"]')];
+  expect(options.map((option) => [option.value, option.disabled])).toEqual([['system', false], ['user', true]]);
+  expect(screen.getByTestId('run-context-permission-hint')).toBeInTheDocument();
+});
+
 describe('ScriptExecutionModal starts from the saved Run as (#13076)', () => {
   beforeEach(() => {
     vi.clearAllMocks();

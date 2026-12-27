@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { encodeScansHash, parseScansHash } from './scansHash';
+import { encodeScansHash, parseScansHash, adoptScansLink, writeScansHash } from './scansHash';
 
 const GROUP = '3f2b8c1e-5a47-4d0e-9c1a-0b7e6d5f4a32';
 
@@ -81,5 +81,26 @@ describe('encodeScansHash', () => {
     for (const bad of ['#threats&page=0', '#threats&page=-1', '#threats&page=x', '#scans&page=2']) {
       expect(parseScansHash(bad).page).toBeUndefined();
     }
+  });
+});
+
+describe('adoptScansLink', () => {
+  const LIST = 'threats.filters=abc&threats.q=emo';
+  const T1 = '4f2b8c1e-5a47-4d0e-9c1a-0b7e6d5f4a32';
+  it.each([
+    ['a threat keeps the list and its page', `#threats&threat=${T1}`, `#threats&page=2&${LIST}`, `#threats&threat=${T1}&page=2&${LIST}`],
+    ['a sweep keeps the list, not the page', `#sweeps&group=${GROUP}`, `#threats&page=2&${LIST}`, `#sweeps&group=${GROUP}&${LIST}`],
+    ['the list itself shows what it says', '#threats', `#threats&${LIST}`, '#threats'],
+    ['a link with a filter shows that one', '#threats&threats.q=x', `#threats&${LIST}`, '#threats&threats.q=x'],
+    ['nothing to keep', '#sweeps', '#threats', '#sweeps'],
+    ['an anchor of the document is no address of the page', '#main-content', `#threats&${LIST}`, '#main-content'],
+  ])('%s', (_name, hash, before, expected) => {
+    expect(adoptScansLink(hash, before)).toBe(expected);
+  });
+});
+
+describe('writeScansHash', () => {
+  it('writes the state over its own keys, and keeps every other', () => {
+    expect(writeScansHash('#threats&page=2&other=1&threats.q=emo', { tab: 'sweeps', group: GROUP })).toBe(`#sweeps&group=${GROUP}&other=1&threats.q=emo`);
   });
 });

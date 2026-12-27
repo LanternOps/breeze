@@ -30,7 +30,7 @@ it('a technician-started ticket in the dock shows the opening once, as the techn
   render(
     <div data-testid="dock-thread">
       <TicketConversation
-        compact ticket={technicianStartedTicket()} merged={false} mergedFromNumbers={{}}
+        compact ticket={technicianStartedTicket()} merged={false} canWrite={false} mergedFromNumbers={{}}
         canManageAnyComment={false} onSaveDescription={vi.fn()}
       />
     </div>,

@@ -87,8 +87,8 @@ describe('BackupJobList on the shared list (#7947 W8b)', () => {
     mockApi();
     render(<BackupJobList />);
     await screen.findByTestId('backup-jobs-table-row-q1');
-    fireEvent.change(screen.getByTestId('backup-job-status-filter'), { target: { value: 'failed' } });
-    expect(window.location.hash).toContain('class=failed');
+    fireEvent.click(screen.getByTestId('backup-job-filter-quick-failed'));
+    expect(window.location.hash).toContain('filters=');
     await waitFor(() => expect(screen.queryByTestId('backup-jobs-table-row-q1')).toBeNull());
     expect(screen.getByTestId('backup-jobs-table-row-f1')).toBeTruthy();
   });

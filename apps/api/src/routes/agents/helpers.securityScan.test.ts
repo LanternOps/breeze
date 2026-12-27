@@ -183,7 +183,7 @@ it('still ingests a result from an agent that sends none of the new keys', async
   }));
 });
 
-// #6685 -- updateThreatStatusForAction is now the SOLE place a threat's
+// #6685 -- updateThreatForAction is now the SOLE place a threat's
 // status becomes terminal (the enqueue-time route handler no longer writes
 // it optimistically). These prove the agent-result path still flips status
 // correctly for each action once the agent actually reports back.
@@ -195,7 +195,7 @@ describe('quarantine/remove/restore command results (#6685)', () => {
     ['remove' as const, 'security_threat_remove', 'removed'],
     ['restore' as const, 'security_threat_restore', 'allowed'],
   ])('flips the threat to %s only after the agent reports a completed result', async (_label, type, expectedStatus) => {
-    // handleSecurityCommandResult: device org lookup only (updateThreatStatusForAction
+    // handleSecurityCommandResult: device org lookup only (updateThreatForAction
     // resolves the threat directly via payload.threatId, no extra select).
     selectQueue.push([{ orgId: ORG_ID }]);
 
@@ -215,7 +215,9 @@ describe('quarantine/remove/restore command results (#6685)', () => {
 
     await handleSecurityCommandResult(command, makeResult({ status: 'failed' }));
 
-    expect(updateSetMock).not.toHaveBeenCalled();
+    // Only the reason is noted (helpers.threatAction.test.ts).
+    expect(updateSetMock).toHaveBeenCalledTimes(1);
+    expect(updateSetMock).toHaveBeenCalledWith({ details: expect.anything() });
   });
 });
 
@@ -270,6 +272,23 @@ describe('security_scan attribution and YARA detail (#6265)', () => {
       sha256: 'ab'.repeat(32),
       matchedStrings: [{ id: '$a', offset: 7 }],
       quarantineFailed: false,
+    });
+  });
+
+  it('a file that automatic quarantine left in place stays a detected threat, with the reason', async () => {
+    selectQueue.push([{ orgId: ORG_ID }], [{ id: SCAN_ID }]);
+
+    await handleSecurityCommandResult(scanCommand, makeResult({
+      durationMs: 1000,
+      stdout: JSON.stringify({
+        scanRecordId: SCAN_ID,
+        threatsFound: 1,
+        threats: [{ name: 'x', path: 'C:\\data\\mnt\\x.exe', quarantineFailed: true, quarantineError: 'the file is on a mounted volume' }],
+      }),
+    }));
+
+    expect(threatInsertFrom()[0]).toMatchObject({
+      status: 'detected', details: { quarantineFailed: true, quarantineError: 'the file is on a mounted volume' },
     });
   });
 

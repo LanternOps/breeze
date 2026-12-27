@@ -122,17 +122,18 @@ printf 'caddy\n'
 STUB
 chmod +x "${STUB_BIN}/docker"
 
-service_exists_fn="$(awk '/^service_exists\(\) \{$/,/^\}$/' "${HELPER}")"
-# The helper's own compose=( ... ) array, so the stub sees the real -f/--env-file arguments.
-compose_decl="$(awk '/^compose=\($/,/^\)$/' "${HELPER}")"
-if [[ -z "${service_exists_fn}" || -z "${compose_decl}" ]]; then
-  echo "ERROR: rendered boot helper has no service_exists() function or compose=( ) array" >&2
+# The helper up to its `case`: every function, nothing run. set_compose_command
+# builds the helper's own compose array, so the stub sees the real -f/--env-file
+# arguments.
+helper_functions="$(sed '/^case "\${1:-up}" in$/,$d' "${HELPER}")"
+if ! grep -q '^service_exists() {$' <<<"${helper_functions}" || ! grep -q '^set_compose_command() {$' <<<"${helper_functions}"; then
+  echo "ERROR: rendered boot helper has no service_exists() or set_compose_command() function" >&2
   fail=1
 else
   probe() {
     : >"${STUB_CALLS}"
     STUB_SERVICE="${STUB_SERVICE}" STUB_CALLS="${STUB_CALLS}" PATH="${STUB_BIN}:${PATH}" \
-      bash -c 'set -euo pipefail; eval "$1"; eval "$2"; service_exists "$3"' _ "${compose_decl}" "${service_exists_fn}" "$1"
+      bash -c 'eval "$1"; set_compose_command; service_exists "$2"' _ "${helper_functions}" "$1"
   }
   STUB_SERVICE="probe-svc-${RANDOM}${RANDOM}"
   if ! probe "${STUB_SERVICE}"; then
@@ -154,9 +155,9 @@ else
   # A failed compose query must stop the helper, not read as "absent": the
   # helper calls service_exists inside an if, where set -e does not apply.
   query_failure_out="$(STUB_FAIL=1 STUB_SERVICE=unused STUB_CALLS="${STUB_CALLS}" PATH="${STUB_BIN}:${PATH}" \
-    bash -c 'set -euo pipefail; eval "$1"; eval "$2"; if service_exists caddy; then :; fi; echo continued' \
-    _ "${compose_decl}" "${service_exists_fn}" 2>/dev/null || true)"
-  if [[ "${query_failure_out}" == *continued* ]]; then
+    bash -c 'eval "$1"; set_compose_command; echo started; if service_exists caddy; then :; fi; echo continued' \
+    _ "${helper_functions}" 2>/dev/null || true)"
+  if [[ "${query_failure_out}" != started ]]; then
     echo "ERROR: service_exists treated a failed docker compose query as a missing service; the helper kept going." >&2
     fail=1
   fi

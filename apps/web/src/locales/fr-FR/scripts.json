@@ -471,7 +471,9 @@
     "toast": {
       "enabled": "« {{name}} » activée",
       "disabled": "« {{name}} » désactivée",
-      "deleted": "« {{name}} » supprimée"
+      "deleted": "« {{name}} » supprimée",
+      "deletedWithFlow_one": "« {{name}} » supprimée. Le flux d’où la tâche avait été remise est désactivé.",
+      "deletedWithFlow_other": "« {{name}} » supprimée. Les {{count}} flux d’où la tâche avait été remise sont désactivés."
     }
   },
   "executionDetails": {
@@ -1084,6 +1086,16 @@
       "docsLink": "Documentation des champs personnalisés"
     }
   },
+  "scriptFilters": {
+    "category": "Détails du script",
+    "search": "Rechercher des scripts",
+    "builtIn": "Scripts intégrés",
+    "unknownOrganization": "Organisation inconnue",
+    "includesNeverRun": "Inclut les scripts qui n’ont jamais été exécutés",
+    "orNever": "{{condition}}, ou jamais",
+    "wholeMonths": "Les mois n’acceptent que des nombres entiers",
+    "notHere": "La liste des scripts ne peut pas être filtrée ainsi"
+  },
   "scriptList": {
     "never": "Jamais",
     "relativeTime": {
@@ -1092,11 +1104,9 @@
       "hoursAgo": "Il y a {{count}} h",
       "daysAgo": "Il y a {{count}} j"
     },
-    "searchPlaceholder": "Rechercher des scripts...",
     "filters": {
       "allCategories": "Toutes les catégories",
-      "allLanguages": "Tous les langages",
-      "allOs": "Tous les OS"
+      "allLanguages": "Tous les langages"
     },
     "languages": {
       "powershell": "PowerShell",
@@ -1115,7 +1125,6 @@
       "os": "OS",
       "lastRun": "Dernière exécution"
     },
-    "empty": "Aucun script trouvé. Essayez d’ajuster votre recherche ou vos filtres.",
     "actions": {
       "duplicateTitle": "Dupliquer le script"
     },
@@ -1387,8 +1396,7 @@
     "provenanceTitle": "Traçabilité",
     "reviewSummary": "Résumé de la relecture",
     "approvedBy": "Approuvé par",
-    "evidenceErased": "Preuves de relecture supprimées",
-    "allOrigins": "Toutes les origines"
+    "evidenceErased": "Preuves de relecture supprimées"
   },
   "scriptProposalDetail": {
     "loading": "Chargement…",

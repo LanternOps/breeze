@@ -57,12 +57,16 @@ type fileUploadTask struct {
 type fileUploadDigest struct {
 	providers.UploadDigest
 	receipt     *uploadEvidence
+	proof       *uploadEvidence // the store's answer to an ordinary upload, empty without one
 	recoveredBy string
 }
 
 func (d fileUploadDigest) record(j *snapshotJournal, entry SnapshotFile) error {
 	if d.receipt != nil {
 		return j.recordDigestUpload(entry, d.receipt.Tier, d.receipt.Digest)
+	}
+	if d.proof != nil {
+		return j.recordOrdinaryUpload(entry, *d.proof)
 	}
 	return j.Record(entry)
 }

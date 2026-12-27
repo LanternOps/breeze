@@ -471,7 +471,9 @@
     "toast": {
       "enabled": "«{{name}}» habilitado",
       "disabled": "«{{name}}» deshabilitado",
-      "deleted": "«{{name}}» eliminado"
+      "deleted": "«{{name}}» eliminado",
+      "deletedWithFlow_one": "«{{name}}» eliminado. El flujo desde el que se devolvió el trabajo queda deshabilitado.",
+      "deletedWithFlow_other": "«{{name}}» eliminado. Los {{count}} flujos desde los que se devolvió el trabajo quedan deshabilitados."
     }
   },
   "executionDetails": {
@@ -1084,6 +1086,16 @@
       "docsLink": "Documentación de campos personalizados"
     }
   },
+  "scriptFilters": {
+    "category": "Detalles del script",
+    "search": "Buscar scripts",
+    "builtIn": "Scripts integrados",
+    "unknownOrganization": "Organización desconocida",
+    "includesNeverRun": "Incluye los scripts que nunca se ejecutaron",
+    "orNever": "{{condition}}, o nunca",
+    "wholeMonths": "Los meses solo admiten números enteros",
+    "notHere": "La lista de scripts no se puede filtrar por esto"
+  },
   "scriptList": {
     "never": "Nunca",
     "relativeTime": {
@@ -1092,11 +1104,9 @@
       "hoursAgo": "hace {{count}}h",
       "daysAgo": "hace {{count}}d"
     },
-    "searchPlaceholder": "Buscar scripts...",
     "filters": {
       "allCategories": "Todas las categorías",
-      "allLanguages": "Todos los idiomas",
-      "allOs": "Todo OS"
+      "allLanguages": "Todos los idiomas"
     },
     "languages": {
       "powershell": "PowerShell",
@@ -1115,7 +1125,6 @@
       "os": "OS",
       "lastRun": "Última ejecución"
     },
-    "empty": "No se encontraron scripts. Intente ajustar su búsqueda o filtros.",
     "actions": {
       "duplicateTitle": "Duplicar script"
     },
@@ -1387,8 +1396,7 @@
     "provenanceTitle": "Procedencia",
     "reviewSummary": "Resumen de la revisión",
     "approvedBy": "Aprobado por",
-    "evidenceErased": "Evidencia de revisión eliminada",
-    "allOrigins": "Todos los orígenes"
+    "evidenceErased": "Evidencia de revisión eliminada"
   },
   "scriptProposalDetail": {
     "loading": "Cargando…",

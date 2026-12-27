@@ -1,6 +1,7 @@
 import '@/lib/i18n';
 
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
@@ -88,6 +89,20 @@ describe('ChangeSiteModal — bulk variant', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it('stays open on Escape while its request is under way', async () => {
+    vi.mocked(fetchWithAuth).mockImplementation((url: string) =>
+      (url.startsWith('/orgs/sites') ? Promise.resolve(json(200, SITES)) : new Promise(() => {})));
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    render(<ChangeSiteModal devices={[dev('d1', 'site-hq', 'HQ')]} isOpen onClose={onClose} onSaved={vi.fn()} onBulkMoved={vi.fn()} />);
+    await screen.findByRole('option', { name: 'Branch' });
+    await user.selectOptions(screen.getByLabelText(/New site/), 'site-branch');
+    await user.click(screen.getByTestId('change-site-submit'));
+    expect(vi.mocked(fetchWithAuth)).toHaveBeenCalledWith('/devices/bulk/site', expect.anything());
+    await user.keyboard('{Escape}');
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
   it('a whole-batch refusal keeps the dialog open with the reason (and runAction toasts it)', async () => {
     rigFetch(json(400, { error: 'Selected devices belong to more than one organization', code: 'mixed_org' }));
     const onBulkMoved = vi.fn();
@@ -108,7 +123,7 @@ describe('ChangeSiteModal — bulk variant', () => {
     await screen.findByRole('option', { name: 'Branch' });
     fireEvent.change(screen.getByLabelText(/New site/), { target: { value: 'site-branch' } });
     fireEvent.click(screen.getByTestId('change-site-submit'));
-    expect(await screen.findByText('Multi-factor authentication is required')).toBeTruthy();
+    expect(await screen.findByText('Multi-factor authentication is required. Sign out and sign in again with your second factor.')).toBeTruthy();
   });
 
   it('a 401 is left to the session-expiry path: no inline error, no toast, dialog untouched', async () => {

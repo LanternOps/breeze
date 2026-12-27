@@ -121,7 +121,8 @@ function parseScanSchedule(value: unknown): NetworkBaselineScanSchedule {
   return {
     enabled: asBoolean(schedule?.enabled) ?? true,
     intervalHours: interval !== null ? Math.min(Math.max(interval, 1), 168) : 4,
-    nextScanAt: asString(schedule?.nextScanAt) ?? new Date().toISOString()
+    // Empty when the server names no next scan: the time of this read is not one.
+    nextScanAt: asString(schedule?.nextScanAt) ?? ''
   };
 }
 

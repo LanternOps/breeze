@@ -85,6 +85,7 @@
     "policyRefused": "Your organization's approval policy needs a stronger verification to approve this action. It is still waiting: approve it on the Approvals page.",
     "openInApprovals": "Open in Approvals",
     "codeRejected": "That code was not accepted. Each code works once, so wait for the next code from your authenticator app and try again.",
+    "partnerApproverRequired": "This action is the partner's own, so someone at the partner needs to approve it, not the organization it concerns.",
     "approverScopeRequired": "This approval affects every organization under the partner, so it needs a partner-level approver with access to all organizations.",
     "noApproverDevice": "Approving your own request requires Touch ID / Windows Hello.",
     "freshFactorRequired": "This check needs a fresh passkey confirmation (Touch ID, Windows Hello or a hardware key) made for this approval. Try again.",

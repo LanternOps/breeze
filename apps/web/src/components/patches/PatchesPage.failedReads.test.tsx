@@ -155,12 +155,12 @@ describe('the patch list without rows (/patches F12)', () => {
     open('patches');
     const failed = await screen.findByTestId('patch-list-failed');
     expect(screen.queryByTestId('patch-list-empty')).toBeNull();
-    expect(screen.queryByTestId('patches-count-all')).toBeNull();
+    expect(screen.getByTestId('patches-filter-microsoft').textContent).toBe('Microsoft');
     expect(screen.queryByText(/\b0 of 0\b/)).toBeNull();
     answers['/patches?limit=200'] = PATCHES;
     fireEvent.click(within(failed).getByRole('button', { name: 'Retry' }));
     expect((await screen.findAllByText('Critical Security Update')).length).toBeGreaterThan(0);
-    expect(screen.getByTestId('patches-count-all')).toHaveTextContent('1');
+    expect(screen.getByTestId('patches-filter-microsoft')).toHaveTextContent('Microsoft (1)');
   });
 
   it('a refusal says that access is missing', async () => {

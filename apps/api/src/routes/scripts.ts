@@ -3,6 +3,7 @@ import { zValidator } from '../lib/validation';
 import { z } from 'zod';
 import {
   exitCodeSeverityMappingSchema,
+  SCRIPT_RUN_GROUP_TARGET_CHANGED,
   scriptParameterDefinitionsEqual,
   scriptParameterDefinitionsSchema,
   type ScriptAdmissionResult,
@@ -29,6 +30,7 @@ import { canAccessSite, PERMISSIONS, type UserPermissions } from '../services/pe
 import { writeRouteAudit } from '../services/auditEvents';
 import { executeScriptOnDevices } from '../services/scriptExecution';
 import type { TrustDenyCode } from '../services/partnerTrust';
+import type { RUN_AS_CHOICE_CODE } from '../services/scriptRunAsAuthority';
 import {
   resolveScriptRunTargets,
   scriptRunPartnerGroupAccess,
@@ -36,6 +38,8 @@ import {
   type ScriptRunOrgScope,
   type ScriptRunTargetFailureCode,
 } from '../services/scriptRunTargets';
+import { isCountedResolution, scriptRunConfirmationChange } from '../services/scriptRunGroupPreview';
+import { createExecutionTargetScan } from '../services/executionTargetGating';
 import {
   canManagePartnerWidePolicies,
   PARTNER_WIDE_WRITE_DENIED_MESSAGE,
@@ -51,6 +55,7 @@ import {
   type ScriptCreateScope,
 } from '../services/scriptWrite';
 import { scriptsBulkRoutes } from './scriptsBulk';
+import { scriptsGroupTargetRoutes } from './scriptsGroupTarget';
 import {
   MAX_ACKNOWLEDGED_SECURITY_PATTERNS,
   resolveScriptSecurityAcknowledgement,
@@ -307,6 +312,10 @@ scriptRoutes.route('/bundle', scriptBundleRoutes);
 // POST /scripts/bulk (#7947): delete or re-categorize many scripts. No
 // `POST /:id` exists, so `/bulk` cannot be taken for an id.
 scriptRoutes.route('/bulk', scriptsBulkRoutes);
+
+// POST /scripts/group-target/preview: what a run on device groups takes now.
+// `/:id/<action>` has no action named `preview`.
+scriptRoutes.route('/group-target', scriptsGroupTargetRoutes);
 
 // GET /scripts - List scripts with filters
 scriptRoutes.get(
@@ -1233,12 +1242,43 @@ scriptRoutes.post(
     if (data.target) {
       const target = data.target;
       const partnerGroups = scriptRunPartnerGroupAccess(auth, permissions);
-      const resolution = await withAuthDbAccessContext(auth, () => resolveScriptRunTargets({
-        auth,
-        permissions,
-        target,
-        partnerGroups,
-      }));
+      // The number and digest a person confirmed, when the request carries
+      // them, are compared with this very resolution, so the devices that run
+      // are the compared ones.
+      const confirmation = data.confirmedCount !== undefined || data.previewDigest !== undefined
+        ? { confirmedCount: data.confirmedCount, previewDigest: data.previewDigest }
+        : null;
+      const { resolution, changed } = await withAuthDbAccessContext(auth, async () => {
+        if (!confirmation) {
+          return { resolution: await resolveScriptRunTargets({ auth, permissions, target, partnerGroups }), changed: null };
+        }
+        const scan = createExecutionTargetScan();
+        const resolved = await resolveScriptRunTargets({ auth, permissions, target, partnerGroups, scan });
+        return {
+          resolution: resolved,
+          changed: isCountedResolution(resolved)
+            ? await scriptRunConfirmationChange({ auth, permissions, resolution: resolved, confirmation, scan })
+            : null,
+        };
+      });
+      if (changed) {
+        auditScriptGroupTarget(c, {
+          scriptId,
+          orgId: rejectedRunOrgId(resolution.resolvedGroups, auth.orgId ?? null),
+          target,
+          resolvedGroups: resolution.resolvedGroups ?? [],
+          deviceIds: resolution.ok ? resolution.deviceIds : [],
+          count: changed.count,
+          outcome: 'rejected',
+          code: SCRIPT_RUN_GROUP_TARGET_CHANGED,
+        });
+        return c.json({
+          error: 'The devices of the selected device group(s) are not the ones that were confirmed; nothing was run. Review the present number and confirm again',
+          code: SCRIPT_RUN_GROUP_TARGET_CHANGED,
+          count: changed.count,
+          preview: changed,
+        }, 409);
+      }
       if (!resolution.ok) {
         auditScriptGroupTarget(c, {
           scriptId,
@@ -1559,7 +1599,7 @@ function auditScriptGroupTarget(c: Parameters<typeof writeRouteAudit>[0], input:
   deviceIds: string[];
   count: number;
   outcome: 'admitted' | 'none_admitted' | 'rejected';
-  code?: ScriptRunTargetFailureCode | 'SCRIPT_NOT_FOUND' | 'REQUESTER_NO_SCRIPT_AUTHORITY' | 'refused_before_dispatch' | TrustDenyCode;
+  code?: ScriptRunTargetFailureCode | typeof SCRIPT_RUN_GROUP_TARGET_CHANGED | 'SCRIPT_NOT_FOUND' | 'REQUESTER_NO_SCRIPT_AUTHORITY' | typeof RUN_AS_CHOICE_CODE | 'refused_before_dispatch' | TrustDenyCode;
   requestId?: string;
   /** Only on the partner-level row of an organization-owned script's denied devices. */
   admissionStatus?: ScriptAdmissionResult['status'];

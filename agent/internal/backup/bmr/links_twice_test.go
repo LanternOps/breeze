@@ -156,7 +156,7 @@ func TestRecoveryLinks_ANewLinkChangesPlaces(t *testing.T) {
 	if err := os.Mkdir(folder, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	r := &recoveryLinks{seed: maphash.MakeSeed()}
+	r := &recoveryLinks{each: noRecordedLink, seed: maphash.MakeSeed()}
 	if place, ok := r.placeOf(filepath.Join(cur, "a")); ok {
 		t.Fatalf("place %x of nothing", place)
 	}

@@ -51,10 +51,17 @@ async function drawnRowIds(page: Page): Promise<string[]> {
   return [...new Set(testIds.filter((id) => id.startsWith(prefix)).map((id) => id.slice(prefix.length)))];
 }
 
-async function setStatusFilter(page: Page, status: 'no_policy' | 'allowed' | 'blocked' | 'audit', on: boolean) {
-  const chip = page.getByTestId(`software-titles-status-filter-${status}`);
-  if (on) await chip.check();
-  else await chip.uncheck();
+type Status = 'no_policy' | 'allowed' | 'blocked' | 'audit';
+
+const statusFilter = (page: Page, status: Status) => page.getByTestId(`software-titles-status-filter-${status}`);
+
+const isStatusFilterOn = async (page: Page, status: Status) =>
+  (await statusFilter(page, status).getAttribute('aria-pressed')) === 'true';
+
+/** The status filters are buttons, one on at a time: turning one on turns the one before it off. */
+async function setStatusFilter(page: Page, status: Status, on: boolean) {
+  if ((await isStatusFilterOn(page, status)) !== on) await statusFilter(page, status).click();
+  await expect(statusFilter(page, status)).toHaveAttribute('aria-pressed', String(on));
 }
 
 /**
@@ -176,11 +183,9 @@ test.describe('Software Inventory bulk approve', () => {
 
     await test.step('reload: the approved titles are Allowed', async () => {
       await page.reload();
-      // Clear the No policy chip a hash restore may have kept, then look at Allowed.
-      const noPolicy = page.getByTestId('software-titles-status-filter-no_policy');
-      await expect(noPolicy).toBeVisible({ timeout: 15_000 });
+      // Allowed takes the place of the No policy filter the address kept.
+      await expect(statusFilter(page, 'no_policy')).toBeVisible({ timeout: 15_000 });
       const loaded = listLoaded(page, ['allowed'], 100);
-      if (await noPolicy.isChecked()) await setStatusFilter(page, 'no_policy', false);
       await setStatusFilter(page, 'allowed', true);
       await showHundredPerPage(page);
       await loaded;
@@ -208,20 +213,16 @@ async function resetTitlesToNoPolicy(page: Page) {
 
 /**
  * Clears the status of the Allowed titles `pick` accepts: ticked rows, so the bar
- * posts at once with no dialog. Leaves only the Allowed chip off.
+ * posts at once with no dialog. Leaves the Allowed filter off.
  */
 async function clearAllowed(page: Page, pick: (rowId: string) => boolean) {
   await page.getByTestId('software-titles-status-filter').waitFor({ state: 'visible', timeout: 15_000 });
   const search = page.getByTestId('software-titles-search');
-  const others = ['no_policy', 'blocked', 'audit'].map((status) => page.getByTestId(`software-titles-status-filter-${status}`));
-  const allowedChip = page.getByTestId('software-titles-status-filter-allowed');
   // Wait for a load only when one of these changes the list; otherwise it is already showing.
-  let changes = (await search.inputValue()) !== TITLE_PREFIX || !(await allowedChip.isChecked());
+  let changes = (await search.inputValue()) !== TITLE_PREFIX || !(await isStatusFilterOn(page, 'allowed'));
   changes ||= (await page.getByTestId('software-titles-pager-size').inputValue()) !== '100';
-  for (const chip of others) changes ||= await chip.isChecked();
   const loaded = changes ? listLoaded(page, ['allowed'], 100) : Promise.resolve();
   await search.fill(TITLE_PREFIX);
-  for (const chip of others) if (await chip.isChecked()) await chip.uncheck();
   await setStatusFilter(page, 'allowed', true);
   await showHundredPerPage(page);
   await loaded;

@@ -40,6 +40,22 @@ describe('useListFilterHash', () => {
     expect(result.current).toMatchObject({ filter: null, held: true });
   });
 
+  it('leaves the address of another page alone while Back loads it and this list is still on screen', () => {
+    const legacyKeys = { status: (v: string[]) => ({ field: 'status', operator: 'equals' as const, value: v[0]! }) };
+    const { result } = renderHook(() => useListFilterHash({ legacyKeys, supports }));
+    act(() => {
+      window.history.replaceState(null, '', '/others#software&status=open');
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    expect(window.location.pathname + window.location.hash).toBe('/others#software&status=open');
+    act(() => {
+      go('#status=open');
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    expect(result.current.filter).toEqual(OPEN);
+    expect(window.location.hash).toMatch(/^#filters=/);
+  });
+
   it('keeps every key and segment it does not own', () => {
     // `sort=newest` and `size=7` are not the shared list's grammar: they are the page's own.
     go('#1234&sort=newest&size=7&group=g1&class=x&flag&page=3');

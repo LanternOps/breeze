@@ -489,6 +489,7 @@
     "notExact": "Tam olarak okunamadı",
     "notExactReason": "Bu değer tam olarak okunamadı, bu yüzden burada düzenlenemez. Kaydedilmesi değeri değiştirir.",
     "lineBreaksReason": "Bu değer, bu iletişim kutusunun koruyamadığı satır sonları veya boş satırlar içeriyor; bu yüzden burada düzenlenemez. Kaydetmek değeri değiştirir.",
+    "readOnlyReason": "Kayıt defterini görüntüleyebilir ancak değiştiremezsiniz: değişiklikler Breeze aracısının haklarıyla çalışır ve bu nedenle betik çalıştırma izni (scripts.execute) gerektirir. Bu izni bir yöneticiden isteyin.",
     "keysTruncated_one": "Cihaz yalnızca {{count}} anahtar listeledi. Daha fazlası var.",
     "keysTruncated_other": "Cihaz yalnızca ilk {{count}} anahtarı listeledi. Daha fazlası var.",
     "valuesTruncated_one": "Cihaz yalnızca {{count}} değer listeledi. Bu anahtarda daha fazlası var.",

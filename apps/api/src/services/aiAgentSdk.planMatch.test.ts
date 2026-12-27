@@ -8,6 +8,12 @@ import { waitForApproval } from './aiAgent';
 // Mocks (mirror aiAgentSdk.test.ts)
 // ============================================
 
+// Only the device READ is stubbed (it needs the tool registry); the rules on top of it are real.
+vi.mock('./actionIntents/intentDeviceTarget', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./actionIntents/intentDeviceTarget')>()),
+  resolveIntentDeviceTarget: async () => null,
+}));
+
 // W03: preflight resolves through the registry; these suites never reach it.
 vi.mock('./aiModels/sessionModel', () => ({ resolveSessionTurn: vi.fn() }));
 vi.mock('../db', () => ({

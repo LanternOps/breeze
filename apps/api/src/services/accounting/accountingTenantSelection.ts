@@ -17,7 +17,7 @@ import { findAccountingProvider, getAccountingProvider } from './providerRegistr
 import {
   deletePendingTenantRow, listHeldTenantKeys, listStalePendingTenantConnections, loadPendingTenantRow, pendingGrantFingerprint,
 } from './accountingTenantSelectionStore';
-import type { AccountingConnection, OwedPaymentDeletes } from './accountingConnectionService';
+import type { AccountingConnection, OwedInvoiceVoids, OwedPaymentDeletes } from './accountingConnectionService';
 import type { AccountingProviderId, ProviderTenant, ProviderTenantSelection } from './types';
 
 export const PENDING_TENANT_TTL_MS = 60 * 60 * 1000;
@@ -146,7 +146,7 @@ export async function releaseUnchosenTenants(input: {
  * `keptOwedPaymentDeletes` is the reaper's refusal: the row was left in place.
  */
 export type DiscardPendingResult =
-  | { discarded: true; connectionId: string; owedPaymentDeletes: OwedPaymentDeletes }
+  | { discarded: true; connectionId: string; owedPaymentDeletes: OwedPaymentDeletes; owedInvoiceVoids: OwedInvoiceVoids }
   | { discarded: false; keptOwedPaymentDeletes?: OwedPaymentDeletes };
 
 export async function discardPendingTenantSelection(input: {
@@ -176,18 +176,18 @@ export async function discardPendingTenantSelection(input: {
   if (!deleted) return { discarded: false };
   if (deleted.kind === 'kept_owed_payment_deletes') {
     const { count, remoteEntityIds } = deleted.owedPaymentDeletes;
-    console.warn('[accountingTenantSelection] stale pending connection NOT reaped: it still owes payment delete(s); '
+    console.warn('[accountingTenantSelection] stale pending connection NOT reaped: it still owes payment delete(s) or invoice void(s); '
       + 'cancel or disconnect it to discard them, or pick the same organisation to keep them', {
-      connectionId: deleted.id, partnerId: input.partnerId, provider: input.provider, count, remoteEntityIds,
+      connectionId: deleted.id, partnerId: input.partnerId, provider: input.provider, count, remoteEntityIds, owedInvoiceVoids: deleted.owedInvoiceVoids,
     });
     captureException(
-      new Error('accountingTenantSelection: stale pending connection kept because it still owes payment deletes'),
+      new Error('accountingTenantSelection: stale pending connection kept because it still owes payment deletes or invoice voids'),
       undefined,
       { service: 'accountingTenantSelection', accounting_connection_id: deleted.id },
     );
     return { discarded: false, keptOwedPaymentDeletes: deleted.owedPaymentDeletes };
   }
-  const discarded: DiscardPendingResult = { discarded: true, connectionId: deleted.id, owedPaymentDeletes: deleted.owedPaymentDeletes };
+  const discarded: DiscardPendingResult = { discarded: true, connectionId: deleted.id, owedPaymentDeletes: deleted.owedPaymentDeletes, owedInvoiceVoids: deleted.owedInvoiceVoids };
 
   const impl = findAccountingProvider(input.provider);
   const selection = impl?.tenantSelection;

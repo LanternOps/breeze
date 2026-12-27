@@ -13,6 +13,8 @@ Every operation is dispatched to the Breeze agent running on the target device v
   System Tools require authentication with MFA and a role that includes the `devices.execute` permission, for reads as well as changes. Every tool, including listing processes, services, files, registry keys, event logs and scheduled tasks, runs a live command on the device. Roles with only `devices.read` (such as the built-in Viewer roles) can still see the inventory Breeze has already collected on the device page, but cannot open Remote Tools.
 
   Uploading, copying and moving files also require `scripts.execute`, the same permission as running a script, because the agent writes files with its own system privileges. The built-in Technician and Admin roles already include `scripts.execute`. A custom role that has `devices.execute` without `scripts.execute` can browse, download and delete files, but cannot upload, copy or move them.
+
+  The same holds for the Windows registry: setting and deleting values, and creating and deleting keys, require `scripts.execute` as well. With `devices.execute` alone, the Registry tab shows keys and values and says why they cannot be changed.
 </Aside>
 
 ---
@@ -245,6 +247,8 @@ The **Registry** tab provides a tree-based browser for the Windows registry. Use
 - **View values.** Each value shows its name, type (REG_SZ, REG_DWORD, REG_QWORD, REG_MULTI_SZ, REG_EXPAND_SZ, REG_BINARY), and data.
 - **Edit values.** Click a value to open the edit dialog. Modify the data and save.
 - **Create and delete.** Create new keys or values using the corresponding buttons. Delete keys or values with the delete action.
+
+Every change needs the `scripts.execute` permission in addition to `devices.execute`. Without it the buttons are disabled, and the tab says which permission is needed. The AI assistant's registry changes follow the same rule.
 
 <Aside type="caution">
   The Registry Editor is **Windows-only**. It only appears on Windows devices in the Remote Tools panel.
@@ -604,10 +608,10 @@ All endpoints are prefixed with `/api/v1/system-tools/devices/:deviceId`. Replac
 | GET    | `/registry/keys?hive=...&path=...`   | List subkeys      | `devices.execute` |
 | GET    | `/registry/values?hive=...&path=...` | List values        | `devices.execute` |
 | GET    | `/registry/value?hive=...&path=...&name=...` | Get value  | `devices.execute` |
-| PUT    | `/registry/value`             | Set value                | `devices.execute` |
-| DELETE | `/registry/value?hive=...&path=...&name=...` | Delete value | `devices.execute` |
-| POST   | `/registry/key`               | Create key               | `devices.execute` |
-| DELETE | `/registry/key?hive=...&path=...` | Delete key           | `devices.execute` |
+| PUT    | `/registry/value`             | Set value                | `devices.execute` + `scripts.execute` |
+| DELETE | `/registry/value?hive=...&path=...&name=...` | Delete value | `devices.execute` + `scripts.execute` |
+| POST   | `/registry/key`               | Create key               | `devices.execute` + `scripts.execute` |
+| DELETE | `/registry/key?hive=...&path=...` | Delete key           | `devices.execute` + `scripts.execute` |
 
 ### Event Logs (Windows only)
 
@@ -673,5 +677,7 @@ These tools require a Windows device. The agent returns a platform-not-supported
 On Linux, the agent must be running with sufficient privileges (typically root) to manage systemd services. On macOS, managing system-level `launchd` services similarly requires elevated privileges. On Windows, the agent service account must have permission to control the target service.
 
 ### Registry write operations failing
+
+A `403` means that your role lacks `scripts.execute`, which every registry change needs in addition to `devices.execute`.
 
 Ensure the agent is running with sufficient privileges to write to the target registry hive. Writing to `HKEY_LOCAL_MACHINE` typically requires the agent to run as `SYSTEM` or an administrator. The path must not exceed 1024 characters and the value name must not exceed 256 characters (enforced by input validation).

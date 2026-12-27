@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
 
@@ -400,7 +401,7 @@ describe('PatchApprovalModal', () => {
         <PatchApprovalModal open patch={PATCH} ringId="ring-1" ringName="Pilot" ringDeviceCount={5} onClose={() => {}} />
       );
       await openConfirm();
-      expect(screen.getByText('Approve patch on 5 devices across all organizations in ring Pilot?')).toBeTruthy();
+      expect(screen.getByText('Approve “Security Update” on 5 devices across all organizations in ring Pilot?')).toBeTruthy();
       expect(screen.queryByText(/Acme/)).toBeNull();
     });
 
@@ -409,7 +410,7 @@ describe('PatchApprovalModal', () => {
         <PatchApprovalModal open patch={PATCH} ringId="ring-1" ringName={null} ringDeviceCount={5} onClose={() => {}} />
       );
       await openConfirm();
-      expect(screen.getByText('Approve patch on 5 devices across all organizations in ring (unnamed)?')).toBeTruthy();
+      expect(screen.getByText('Approve “Security Update” on 5 devices across all organizations in ring (unnamed)?')).toBeTruthy();
     });
 
     it('ring selected, 1 device: singular wording (#9634)', async () => {
@@ -417,7 +418,7 @@ describe('PatchApprovalModal', () => {
         <PatchApprovalModal open patch={PATCH} ringId="ring-1" ringName="Pilot" ringDeviceCount={1} onClose={() => {}} />
       );
       await openConfirm();
-      expect(screen.getByText('Approve patch on 1 device across all organizations in ring Pilot?')).toBeTruthy();
+      expect(screen.getByText('Approve “Security Update” on 1 device across all organizations in ring Pilot?')).toBeTruthy();
     });
 
     it('no ring: says partner-wide, with no "1 device" and no org name', async () => {
@@ -425,8 +426,20 @@ describe('PatchApprovalModal', () => {
         <PatchApprovalModal open patch={PATCH} ringId={null} ringDeviceCount={null} onClose={() => {}} />
       );
       await openConfirm();
-      expect(screen.getByText('Approve patch for all organizations under your partner?')).toBeTruthy();
+      expect(screen.getByText('Approve “Security Update” for all organizations under your partner?')).toBeTruthy();
       expect(screen.queryByText(/1 device/)).toBeNull();
     });
   });
+});
+
+it('stays open on Escape while its request is under way', async () => {
+  getJwtClaimsMock.mockReturnValue({ scope: 'partner', partnerId: 'partner-1', orgId: null });
+  fetchMock.mockReset();
+  fetchMock.mockReturnValue(new Promise(() => {}));
+  const onClose = vi.fn();
+  render(<PatchApprovalModal open patch={PATCH} ringId="ring-1" initialAction="decline" onClose={onClose} />);
+  await userEvent.click(screen.getAllByRole('button', { name: /Decline/i }).at(-1)!);
+  expect(fetchMock).toHaveBeenCalled();
+  await userEvent.keyboard('{Escape}');
+  expect(onClose).not.toHaveBeenCalled();
 });

@@ -421,6 +421,9 @@ const TARGET_GLOBS = [
   'src/components/auditBaselines/BaselineList.tsx',
   'src/components/remote/RemoteToolsPage.tsx',
   'src/components/discovery/NetworkBaselinesPanel.tsx',
+  // Bulk approve/dismiss and cancelling a scan reported nothing.
+  'src/components/discovery/DiscoveredAssetList.tsx',
+  'src/components/discovery/DiscoveryJobList.tsx',
   'src/components/sensitiveData/PoliciesTab.tsx',
   'src/components/settings/EnrollmentKeyManager.tsx',
   'src/components/settings/UsersPage.tsx',

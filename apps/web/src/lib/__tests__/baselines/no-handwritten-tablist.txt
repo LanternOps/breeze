@@ -9,7 +9,6 @@ components/devices/networkIsolation/BreakGlassCodePopover.tsx
 components/flows/editor/FlowEditorPage.tsx
 components/integrations/AccountingMappingWorkbench.tsx
 components/monitoring/MonitorEditor.tsx
-components/monitoring/MonitorsListPage.tsx
 components/monitoring/printers/PrintersPage.tsx
 components/organizations/record/OrgTicketsTab.tsx
 components/pam/PamPage.tsx
@@ -19,7 +18,6 @@ components/settings/WispMemoryPage.tsx
 components/settings/aiModels/AiUsageBreakdown.tsx
 components/software/AddPackageModal.tsx
 components/software/PackageManagerPicker.tsx
-components/tickets/TicketWorkbench.tsx
 components/tickets/useQueueKeyboard.ts
 components/vulnerabilities/VulnerabilityFleetPage.tsx
 components/wisp/WispEntityPicker.tsx

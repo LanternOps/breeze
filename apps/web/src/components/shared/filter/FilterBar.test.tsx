@@ -1,7 +1,8 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { FilterFieldDefinition } from '@breeze/shared';
+import { FilterBar } from './FilterBar';
 import { CLOSED, FIELDS, Host, IMPORTED, OPEN, PRINTER, and, newSeen, or } from './testHost';
 import type { FilterBarProps, FilterBarState, FilterSupports, QuickFilter } from './types';
 
@@ -60,7 +61,25 @@ describe('FilterBar: the row', () => {
     show({ presetChip: { label: 'Missing: Edge 131', onRemove } }, { filter: and(PRINTER) });
     expect(get('active').firstElementChild).toBe(get('preset'));
     fireEvent.click(within(get('preset')).getByRole('button', { name: /Missing: Edge 131/ }));
+    // The chip goes with its button: the focus must not go with them.
+    expect(get('add')).toHaveFocus();
     expect(onRemove).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers Clear for a preset alone only when the page clears it too', () => {
+    show({ presetChip: { label: 'Missing: Edge 131', onRemove: vi.fn() } });
+    expect(screen.queryByTestId('bar-clear')).toBeNull();
+    cleanup();
+    show({ presetChip: { label: 'Held', onRemove: vi.fn(), clearedWithFilters: true } });
+    fireEvent.click(get('clear'));
+    expect(get('add')).toHaveFocus();
+  });
+
+  it('leaves the focus where the page puts it when its preset goes', () => {
+    const onRemove = () => get('search').focus();
+    show({ presetChip: { label: 'Missing: Edge 131', onRemove } }, { filter: and(PRINTER) });
+    fireEvent.click(within(get('preset')).getByRole('button'));
+    expect(get('search')).toHaveFocus();
   });
 
   it('hands the group menu the filter as it is and tells it of an unreadable link', () => {
@@ -470,5 +489,52 @@ describe('FilterBar: keyboard and announcements', () => {
     await userEvent.keyboard('{Escape}');
     expect(get('filters')).toHaveFocus();
     expect(seen.filter).toEqual(and(PRINTER));
+  });
+});
+
+describe('FilterBar: the keyboard after Add filter', () => {
+  const add = async (user: ReturnType<typeof userEvent.setup>, field: string) => {
+    get('add').focus();
+    await user.keyboard('{Enter}');
+    await user.keyboard(field);
+    get(`field-${field.toLowerCase()}`).focus();
+    await user.keyboard('{Enter}');
+  };
+
+  it('a filter that applies at once hands the focus to its chip', async () => {
+    const user = userEvent.setup();
+    const seen = show();
+    await add(user, 'Imported');
+    expect(seen.filter).toEqual(and(IMPORTED));
+    expect(get('chip-imported')).toHaveFocus();
+    await add(user, 'Stage');
+    expect(get('chip-stage')).toHaveFocus();
+  });
+
+  it('goes to the new filter, not to an older one on the same field', async () => {
+    const user = userEvent.setup();
+    const seen = show({}, { filter: and({ field: 'stage', operator: 'notEquals', value: 'closed' }) });
+    await add(user, 'Stage');
+    expect(seen.filter?.conditions).toHaveLength(2);
+    expect(screen.getAllByTestId('bar-chip-stage')[1]).toHaveFocus();
+  });
+
+  it('and so it does from the drawer of a narrow window', async () => {
+    narrowWindow();
+    const user = userEvent.setup();
+    show();
+    await user.click(get('filters'));
+    await add(user, 'Imported');
+    expect(get('chip-imported')).toHaveFocus();
+  });
+
+  it('goes back to Add filter when the page keeps the filter as it was', async () => {
+    const user = userEvent.setup();
+    const state: FilterBarState = {
+      filter: null, setFilter: () => {}, search: '', setSearch: () => {}, clearFilters: () => {}, unreadable: false,
+    };
+    render(<FilterBar fields={FIELDS} testId="bar" state={state} />);
+    await add(user, 'Imported');
+    expect(get('add')).toHaveFocus();
   });
 });

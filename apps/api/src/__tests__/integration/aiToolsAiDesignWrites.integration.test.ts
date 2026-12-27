@@ -476,7 +476,7 @@ describe('manage_org_portal_settings:set_sensitive_access released by the worker
 
   runDb('filed by a partner admin, approved by a second user, released with the session gone: it lands', async () => {
     const f = await seedPartner(grants);
-    const intent = await fileAndRelease(f.auth, 'manage_org_portal_settings', input(f.org.id), f.approver);
+    const intent = await fileAndRelease(f.auth, 'manage_org_portal_settings', input(f.org.id), await addPartnerApprover(f.partner.id), { approverScope: 'partner' });
     expect(intent.status, JSON.stringify(intent.result)).toBe('completed');
     const [row] = await getTestDb().select().from(portalBranding).where(eq(portalBranding.orgId, f.org.id));
     expect(row?.enablePatchDetail).toBe(true);
@@ -485,7 +485,8 @@ describe('manage_org_portal_settings:set_sensitive_access released by the worker
   runDb('a flag changed after approval still refuses: the digest re-check is intact', async () => {
     const f = await seedPartner(grants);
     await getTestDb().insert(portalBranding).values({ orgId: f.org.id });
-    const intent = await fileAndRelease(f.auth, 'manage_org_portal_settings', input(f.org.id), f.approver, {
+    const intent = await fileAndRelease(f.auth, 'manage_org_portal_settings', input(f.org.id), await addPartnerApprover(f.partner.id), {
+      approverScope: 'partner',
       beforeRelease: async () => {
         await getTestDb().update(portalBranding).set({ enablePhysicalPlacement: true }).where(eq(portalBranding.orgId, f.org.id));
       },

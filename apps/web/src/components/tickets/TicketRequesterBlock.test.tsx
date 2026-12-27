@@ -32,6 +32,8 @@ function renderBlock(trust: unknown, onContactConfirmed = vi.fn(), onSave = vi.f
     <TicketRequesterBlock
       ticket={ticket(trust)}
       merged={false}
+      canEdit
+      canWriteOrg
       callerRevision={0}
       onCallerChanged={vi.fn()}
       onSave={onSave}
@@ -157,7 +159,7 @@ describe('TicketRequesterBlock requester contact trust', () => {
       render(<TicketRequesterBlock ticket={{
         id: 'tk-1', orgId: 'org-1', submittedBy: null, requesterContactId: null,
         submitterName: 'Pat', submitterEmail: 'pat@example.com',
-      } as never} merged={false}
+      } as never} merged={false} canEdit canWriteOrg
         callerRevision={0} onCallerChanged={vi.fn()} onSave={onSave} onContactConfirmed={vi.fn()} />);
       fireEvent.click(screen.getByTestId('ticket-workbench-requester-edit'));
       fireEvent.click(screen.getByTestId('ticket-workbench-save-requester-contact'));
@@ -221,6 +223,8 @@ describe('TicketRequesterBlock — Breeze Assist requests (#13240 W05)', () => {
           submitterEmail: null, requesterContactId: null, requesterContactTrust: null, assist, ...extra,
         } as never}
         merged={false}
+        canEdit
+        canWriteOrg
         callerRevision={0}
         onCallerChanged={vi.fn()}
         onSave={vi.fn()}

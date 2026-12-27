@@ -14,6 +14,7 @@ vi.mock('@/stores/auth', async (importOriginal) => ({
 }));
 
 import { useOrgStore } from '@/stores/orgStore';
+import { follow, pressFilter, searchThreats, threatFilterKeys } from './threatFilterTestKit';
 import VulnerabilitiesPage from './VulnerabilitiesPage';
 
 function ok(body: unknown) {
@@ -40,15 +41,6 @@ beforeEach(() => {
 afterEach(() => {
   act(() => useOrgStore.setState({ currentOrgId: null }));
   window.history.replaceState(null, '', window.location.pathname);
-});
-
-describe('VulnerabilitiesPage filter selects accessible name (#7156)', () => {
-  it('gives the severity/status/category filter selects a real accessible name', async () => {
-    render(<VulnerabilitiesPage />);
-    expect(await screen.findByRole('combobox', { name: 'Severity' })).toBeInTheDocument();
-    expect(screen.getByRole('combobox', { name: 'Status' })).toBeInTheDocument();
-    expect(screen.getByRole('combobox', { name: 'Category' })).toBeInTheDocument();
-  });
 });
 
 describe('VulnerabilitiesPage checkbox accessible names', () => {
@@ -84,15 +76,11 @@ describe('VulnerabilitiesPage', () => {
     });
   });
 
-  it('ignores an unknown severity value in the hash', async () => {
+  it('holds the list for an unknown severity in the hash, and asks for nothing', async () => {
     window.location.hash = '#severity=bogus';
     render(<VulnerabilitiesPage />);
-
-    await waitFor(() => {
-      expect(fetchWithAuth).toHaveBeenCalled();
-    });
-    const [url] = fetchWithAuth.mock.calls[0];
-    expect(String(url)).not.toContain('severity=');
+    expect(await screen.findByTestId('security-vulnerabilities-held')).toBeInTheDocument();
+    expect(fetchWithAuth).not.toHaveBeenCalled();
   });
 });
 
@@ -200,6 +188,21 @@ describe('VulnerabilitiesPage quarantine and remove (F1)', () => {
     expect(table().queryByText('Removal sent, not confirmed by the device yet')).toBeNull();
   });
 
+  it('a threat restored since is Restored, and no longer waits for the device', async () => {
+    const state = { rows: [threat('1')] };
+    route(state, () => ok({ success: true }));
+    render(<VulnerabilitiesPage />);
+    await screen.findAllByText('Threat-1');
+    select('1');
+    fireEvent.click(screen.getByRole('button', { name: 'Quarantine' }));
+    fireEvent.click(screen.getByTestId('threat-action-confirm'));
+    await table().findByText('Quarantine sent, not confirmed by the device yet');
+    state.rows = [threat('1', 'restored')];
+    fireEvent.click(screen.getByRole('button', { name: /refresh/i }));
+    await table().findByText('Restored');
+    expect(table().queryByText('Quarantine sent, not confirmed by the device yet')).toBeNull();
+  });
+
   it('goes on after a failure, says how many failed and why, and keeps them selected', async () => {
     route({ rows: [threat('1'), threat('2')] }, (url) => (url.includes('/1/') ? failed(409, 'Threat already removed') : ok({ success: true })));
     render(<VulnerabilitiesPage />);
@@ -244,7 +247,7 @@ describe('VulnerabilitiesPage quarantine and remove (F1)', () => {
     await waitFor(() => expect(posts()).toHaveLength(1));
     for (const box of screen.getAllByRole('checkbox')) expect(box).toBeDisabled();
 
-    fireEvent.change(screen.getByLabelText('Severity'), { target: { value: 'high' } });
+    pressFilter('high');
     await waitFor(() => expect(String(fetchWithAuth.mock.calls.at(-1)![0])).toContain('severity=high'));
     const before = fetchWithAuth.mock.calls.length;
     settle(ok({ success: true }));
@@ -289,7 +292,7 @@ describe('VulnerabilitiesPage quarantine and remove (F1)', () => {
       await screen.findAllByText('Threat-1');
       select('1');
       expect(screen.getByTestId('threats-selected-count')).toHaveTextContent('1 selected');
-      fireEvent.change(screen.getByLabelText('Severity'), { target: { value: 'low' } });
+      follow(`#${threatFilterKeys({ severity: 'low' })}`);
       await waitFor(() => expect(table().queryByText('Threat-1')).toBeNull());
       expect(screen.queryByTestId('threats-selected-count')).toBeNull();
       select('2');
@@ -306,11 +309,10 @@ describe('VulnerabilitiesPage quarantine and remove (F1)', () => {
       render(<VulnerabilitiesPage />);
       await screen.findAllByText('Threat-1');
       select('1');
-      fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Threat-2' } });
-      for (const button of [bulk('Remove'), bulk('Quarantine')]) {
-        expect(button).toHaveAttribute('aria-disabled', 'true');
-        fireEvent.click(button);
-      }
+      // Going to a button leaves the box, and that sends the text: the ticks and their buttons are gone before a press.
+      searchThreats('Threat-2');
+      expect(screen.queryByRole('button', { name: 'Remove' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Quarantine' })).toBeNull();
       expect(screen.queryByTestId('threat-action-dialog')).toBeNull();
       await waitFor(() => expect(table().queryByText('Threat-1')).toBeNull());
       expect(screen.queryByTestId('threats-selected-count')).toBeNull();

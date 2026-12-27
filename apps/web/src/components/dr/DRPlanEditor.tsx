@@ -40,6 +40,7 @@ type DRPlanDetails = {
     devices: string[];
     estimatedDurationMinutes: number | null;
     restoreConfig?: Record<string, unknown> | null;
+    rebuildHostWithheld?: boolean;
   }>;
 };
 
@@ -98,6 +99,7 @@ function restoreConfigFromGroup(group: DRGroupForm): Record<string, unknown> {
 }
 
 function loadedGroupToForm(group: LoadedGroup): DRGroupForm {
+  const step = stepFieldsFromRestoreConfig(group.restoreConfig);
   return {
     localId: group.id,
     id: group.id,
@@ -106,8 +108,58 @@ function loadedGroupToForm(group: LoadedGroup): DRGroupForm {
     estimatedDurationMinutes:
       typeof group.estimatedDurationMinutes === 'number' ? `${group.estimatedDurationMinutes}` : '',
     dependsOnGroupKey: group.dependsOnGroupId,
-    ...stepFieldsFromRestoreConfig(group.restoreConfig),
+    sequence: group.sequence,
+    rebuildHostWithheld: group.rebuildHostWithheld === true && step.stepType === 'BARE_METAL_REBUILD',
+    ...step,
   };
+}
+
+/** The fields of a group as the API stores them. */
+function groupFields(group: DRGroupForm, sequence: number | undefined, dependsOnGroupId: string | null) {
+  return {
+    name: group.name.trim(),
+    sequence,
+    dependsOnGroupId,
+    devices: group.deviceIds,
+    estimatedDurationMinutes: group.estimatedDurationMinutes ? Number(group.estimatedDurationMinutes) : null,
+    restoreConfig: restoreConfigFromGroup(group),
+  };
+}
+
+type GroupFields = ReturnType<typeof groupFields>;
+
+function changedFields(fields: GroupFields, stored: DRGroupForm | undefined): Partial<GroupFields> {
+  if (!stored) return fields;
+  const before = groupFields(stored, stored.sequence, stored.dependsOnGroupKey);
+  return Object.fromEntries(
+    Object.entries(fields).filter(([key, value]) =>
+      JSON.stringify(value) !== JSON.stringify(before[key as keyof GroupFields]))
+  );
+}
+
+/**
+ * The order number of each group. While the stored groups keep their order (new
+ * ones may follow them), they keep their numbers, so none of them counts as
+ * changed. Otherwise the groups are numbered from 0.
+ */
+function groupSequences(groups: DRGroupForm[], stored: DRGroupForm[]): { numbers: number[]; renumbered: boolean } {
+  const positions = groups.map((group) => stored.findIndex((entry) => entry.localId === group.localId));
+  const renumbered = positions.some((position, index) =>
+    position !== -1
+    && (stored[position]!.sequence === undefined
+      || (index > 0 && (positions[index - 1] === -1 || positions[index - 1]! > position))));
+  if (renumbered) return { numbers: groups.map((_group, index) => index), renumbered };
+  let last = -1;
+  const numbers = positions.map((position) => {
+    last = position === -1 ? last + 1 : stored[position]!.sequence!;
+    return last;
+  });
+  return { numbers, renumbered };
+}
+
+/** A stored rebuild host that this user is not shown and has not replaced. */
+function keepsHiddenHost(group: DRGroupForm): boolean {
+  return group.rebuildHostWithheld === true && group.stepType === 'BARE_METAL_REBUILD' && !group.rebuildHostDeviceId;
 }
 
 type DRPlanEditorProps = {
@@ -313,6 +365,17 @@ export default function DRPlanEditor({
       );
       return;
     }
+    // The step configuration is stored as a whole, and this one would go out
+    // without its host.
+    const missingHost = groups.find((group) => {
+      const stored = originalGroups.find((entry) => entry.localId === group.localId);
+      return keepsHiddenHost(group) && !!stored
+        && JSON.stringify(restoreConfigFromGroup(group)) !== JSON.stringify(restoreConfigFromGroup(stored));
+    });
+    if (missingHost) {
+      fail(t('dRPlanEditor.rebuildHostNotShown', { group: missingHost.name.trim() }));
+      return;
+    }
     if (groups.some((group) => groupReadiness[group.localId] !== true)) {
       fail('Device choices are not ready. Retry or finish loading devices before saving.');
       return;
@@ -364,39 +427,47 @@ export default function DRPlanEditor({
         if (group.id) persistedIds.set(group.localId, group.id);
       });
 
+      const { numbers, renumbered } = groupSequences(groups, originalGroups);
+      // A save can stop halfway. `originalGroups` follows what is stored, so the
+      // next save compares with that; a half-written order is numbered again.
+      if (renumbered) {
+        setOriginalGroups((prev) => prev.map((group) => ({ ...group, sequence: undefined })));
+      }
+
       for (let index = 0; index < groups.length; index += 1) {
         const group = groups[index]!;
         const dependencyId = group.dependsOnGroupKey
           ? persistedIds.get(group.dependsOnGroupKey) ?? null
           : null;
-        const body = {
-          name: group.name.trim(),
-          sequence: index,
-          dependsOnGroupId: dependencyId ?? undefined,
-          devices: group.deviceIds,
-          estimatedDurationMinutes: group.estimatedDurationMinutes
-            ? Number(group.estimatedDurationMinutes)
-            : undefined,
-          restoreConfig: restoreConfigFromGroup(group),
-        };
+        const sequence = numbers[index]!;
+        const fields = groupFields(group, sequence, dependencyId);
 
         if (group.id) {
+          persistedIds.set(group.localId, group.id);
+          const changes = changedFields(fields, originalGroups.find((entry) => entry.id === group.id));
+          if (Object.keys(changes).length === 0) continue;
           await runAction({
             request: () =>
               fetchWithAuth(`/dr/plans/${activePlanId}/groups/${group.id}`, {
                 method: 'PATCH',
-                body: JSON.stringify(body),
+                body: JSON.stringify(changes),
               }),
             errorFallback: `Failed to update group "${group.name}"`,
           });
           wroteSomething = true;
-          persistedIds.set(group.localId, group.id);
+          setOriginalGroups((prev) =>
+            prev.map((entry) => (entry.id === group.id ? { ...group, sequence } : entry))
+          );
         } else {
           const payload = await runAction<{ data?: { id?: string }; id?: string }>({
             request: () =>
               fetchWithAuth(`/dr/plans/${activePlanId}/groups`, {
                 method: 'POST',
-                body: JSON.stringify(body),
+                body: JSON.stringify({
+                  ...fields,
+                  dependsOnGroupId: fields.dependsOnGroupId ?? undefined,
+                  estimatedDurationMinutes: fields.estimatedDurationMinutes ?? undefined,
+                }),
               }),
             errorFallback: `Failed to create group "${group.name}"`,
           });
@@ -466,7 +537,7 @@ export default function DRPlanEditor({
   return (
     <Dialog
       open={open}
-      onClose={onClose}
+      onClose={saving ? () => {} : onClose}
       title={isEdit ? 'Edit Recovery Plan' : 'Create Recovery Plan'}
       maxWidth="5xl"
       alignTop

@@ -280,3 +280,33 @@ describe('a filter that cannot be read', () => {
     }
   });
 });
+
+// Back draws the other page's address first: this list is still on screen for a moment.
+describe('on another page\'s address', () => {
+  const legacyKeys = { status: ([value]: string[]) => ({ field: 'status', operator: 'equals' as const, value: value! }) };
+  const goTo = (url: string) =>
+    act(() => {
+      window.history.replaceState(null, '', url);
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+
+  it('rewrites an old key on its own page only', () => {
+    window.history.replaceState(null, '', '/scripts#status=active');
+    renderHook(() => useListHashState({ legacyKeys }));
+    expect(window.location.hash).toMatch(/^#filters=/);
+
+    goTo('/tickets#status=open');
+    expect(window.location.pathname + window.location.hash).toBe('/tickets#status=open');
+
+    goTo('/scripts#status=paused');
+    expect(window.location.hash).toMatch(/^#filters=/);
+  });
+
+  it('writes nothing there', () => {
+    window.history.replaceState(null, '', '/scripts');
+    const { result } = renderHook(() => useListHashState({ legacyKeys }));
+    goTo('/tickets#status=open');
+    act(() => result.current.update({ search: 'late' }));
+    expect(window.location.pathname + window.location.hash).toBe('/tickets#status=open');
+  });
+});

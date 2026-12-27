@@ -5,13 +5,14 @@ const mocks = vi.hoisted(() => ({
   fetchWithAuth: vi.fn(), runAction: vi.fn(), handleActionError: vi.fn(),
   currentUserId: '' as string,
 }));
+vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: mocks.fetchWithAuth,
   useAuthStore: (selector: (state: { user: { id: string } }) => unknown) => selector({ user: { id: mocks.currentUserId } }),
 }));
 vi.mock('../../lib/runAction', () => ({ runAction: mocks.runAction, handleActionError: mocks.handleActionError }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
-vi.mock('@/lib/i18n', () => ({ default: {} }));
+vi.mock('@/lib/i18n', () => ({ default: {}, i18n: {}, getFallbackFormattingLocale: () => 'en-US' }));
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
     t: (key: string, options?: { owner?: string; name?: string; principal?: string; keys?: string }) => {
@@ -251,6 +252,7 @@ describe('PartnerServicePrincipalsPage', () => {
     render(<PartnerServicePrincipalsPage />);
     await screen.findByText('Weavestream');
     fireEvent.click(screen.getByTestId('create-principal'));
+    fireEvent.change(screen.getByText('partnerServicePrincipals.name').querySelector('input')!, { target: { value: 'Sync' } });
 
     const defaultScopes = [
       'organizations:read', 'sites:read', 'devices:read', 'inventory:read',

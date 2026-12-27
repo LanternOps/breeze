@@ -119,6 +119,10 @@ const SELF_MANAGED_DB_CONTEXT_ROUTES: readonly SelfManagedRoute[] = [
   { method: 'POST', pattern: /^\/api\/v1\/billing\/portal\/?$/ },
   { method: 'POST', pattern: /^\/api\/v1\/support\/?$/ },
   { method: 'POST', pattern: /^\/api\/v1\/invoices\/[^/]+\/autopay\/charge-now\/?$/ },
+  // Bill a contract now: with automatic issue the invoice is also mailed before
+  // the answer. The handler authorizes in a short caller-scoped context, bills in
+  // its own transaction and mails with none open.
+  { method: 'POST', pattern: /^\/api\/v1\/contracts\/[^/]+\/generate\/?$/ },
   // Autopay routes own short authorized contexts; no outer request transaction.
   { method: 'GET', pattern: /^\/api\/v1\/billing\/autopay\/?$/ },
   { method: 'GET', pattern: /^\/api\/v1\/orgs\/[^/]+\/autopay\/?$/ },

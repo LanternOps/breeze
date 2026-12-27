@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@/lib/i18n';
 
@@ -91,6 +91,30 @@ describe('OrgRecordHeader', () => {
     const contact = screen.getByTestId('org-record-primary-contact');
     expect(contact.textContent).toContain('Dana Reed');
     expect(screen.getByRole('link', { name: /dana@acme.test/ }).getAttribute('href')).toBe('mailto:dana@acme.test');
+  });
+
+  it('the name of the primary contact and the number of sites open their tabs', () => {
+    renderHeader();
+    expect(screen.getByRole('link', { name: 'Dana Reed' })).toHaveAttribute('href', '#contacts');
+    expect(screen.getByRole('link', { name: '3 sites' })).toHaveAttribute('href', '#sites');
+  });
+
+  it('the name of a site contact opens the contacts, and a contact without a name leaves no empty link', () => {
+    const at = (name: string) => ({
+      ...SUMMARY,
+      contacts: { count: 1, primary: null, sitePrimaries: [{ id: 'a', name, email: null, phone: null, siteId: 's-a', siteName: 'HQ' }] },
+    });
+    const { unmount } = renderHeader({ summary: at('Sam Site') });
+    expect(screen.getByRole('link', { name: 'Sam Site' })).toHaveAttribute('href', '#contacts');
+    unmount();
+    renderHeader({ summary: { ...SUMMARY, contacts: { count: 1, primary: { id: 'c1', name: '', email: 'ops@acme.test', phone: null } } } });
+    expect(within(screen.getByTestId('org-record-primary-contact')).getAllByRole('link')).toHaveLength(1);
+  });
+
+  it.each(['customer', 'internal'] as const)('names the day the record was added for a %s organization, not since when it is a customer', (type) => {
+    renderHeader({ org: { ...ORG, type } });
+    expect(screen.getByText(/^Added on /)).toBeInTheDocument();
+    expect(screen.queryByText(/Customer since/)).toBeNull();
   });
 
   it('says so explicitly when a loaded summary has no primary contact, with a way to add one', () => {

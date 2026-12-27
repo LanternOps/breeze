@@ -14,7 +14,7 @@ import { eq, and, desc, inArray, sql, type SQL } from 'drizzle-orm';
 import type { AuthContext } from '../middleware/auth';
 import type { AiPageContext, AiApprovalMode, AiApprovalOutcome } from '@breeze/shared/types/ai';
 import type { OfferingOptions } from '@breeze/shared';
-import { buildSessionContextSnapshot } from './aiSessionOrgAnchor';
+import { FALLBACK_ORG_ANCHOR, PAGE_CONTEXT_ORG_ANCHOR, buildSessionContextSnapshot } from './aiSessionOrgAnchor';
 import { CHAT_SESSION_TYPES } from './aiChatSessionTypes';
 import type { ActiveSession } from './streamingSessionManager';
 import type { ToolExposure } from './aiModels/toolExposure';
@@ -232,6 +232,10 @@ export async function createSession(
   // AI writes can default to it. Only when the page anchor is what won the
   // chain above — never for an explicit orgId, a bound device, or a fallback.
   const orgAnchoredToPage = pageContextOrgId !== undefined && orgId === pageContextOrgId;
+  // Nobody chose this org: no site, explicit org, device, page, own org or Wisp focus named one,
+  // and the caller reaches several.
+  const orgIsFallback = !orgAnchoredToPage && !auth.orgId && !topologySite && !options.orgId && !deviceAnchorOrgId
+    && !wisp?.focusOrgId && auth.accessibleOrgIds?.length !== 1;
 
   // Cross-org validation (SECURITY-CRITICAL): a session may only be bound to an
   // active M365 connection that belongs to the session's org.
@@ -313,7 +317,10 @@ export async function createSession(
       options: choice.options,
       billingSource: choice.billingSource,
       title: options.title ?? null,
-      contextSnapshot: buildSessionContextSnapshot(sanitizedPageContext, orgAnchoredToPage),
+      contextSnapshot: buildSessionContextSnapshot(
+        sanitizedPageContext,
+        orgAnchoredToPage ? PAGE_CONTEXT_ORG_ANCHOR : orgIsFallback ? FALLBACK_ORG_ANCHOR : undefined,
+      ),
       delegantM365ConnectionId,
       deviceId,
       maxTurns: budget.maxTurnsPerSession,

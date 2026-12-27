@@ -51,6 +51,7 @@ CONTRACTS = [
     "scripts/eslint/no-direct-sqlstate.test.mjs",
     "scripts/patch-advisory-feed/*.test.mjs",
     "scripts/prod/caddy-route-parity.test.mjs",
+    "scripts/prod/multi-api-roll.test.mjs",
     "scripts/release/attest-macos-pkg.test.mjs",
     "scripts/release/macho-min-os.test.mjs",
     "scripts/release/package-viewer-windows-updater.test.mjs",

@@ -33,7 +33,7 @@ Below the tabs, a filter bar narrows any view by **organization**, **priority**,
 
 You can combine these filters or use either one on its own.
 
-- **Unread replies** shows tickets with reply notifications you haven't read. The count on a row updates the next time the list loads. Viewing the thread on the ticket page, in **Ticket reply** or on your phone marks your reply notifications for that ticket as read.
+- **Unread replies** shows tickets with reply notifications you haven't read. On the open tabs it also lists a resolved or closed ticket with a reply you haven't read, because a reply in the customer portal doesn't reopen the ticket. The count on a row updates the next time the list loads. Viewing the thread on the ticket page, in **Ticket reply** or on your phone marks your reply notifications for that ticket as read.
 - **Waiting for technician** shows open tickets where the requester or another participant wrote the latest public message. Internal notes, deleted messages and system activity don't count. Reading the message clears your unread count but leaves the ticket waiting for a public response.
 
 ### Ticket types
@@ -382,7 +382,7 @@ Edit the acknowledgement under **Settings → Partner → Email templates** (Tic
 
 Emails that Breeze can't automatically turn into a ticket land in a **review queue** instead -- so unsolicited or unprocessable mail doesn't flood the ticket queue. From there you can convert a message into a ticket (assigning it to the right organization) or dismiss it. Working the queue needs the `tickets:email_review` permission (full admins already have it), so you can give a triage role or service account access to the queue without making it a full admin. The permission alone is enough to read the queue and to convert a message into a ticket in any of the partner's organizations, so grant it deliberately. Two kinds of mail land here:
 
-- Any email that **failed to process** -- for example, one with no usable sender address.
+- Any email that **failed to process** -- for example, one with no usable sender address, one that Breeze accepted but could not process within 24 hours, or one that was still waiting when its mailbox was disconnected or connected again.
 - Emails from **unknown senders**, if your **Unknown senders** setting is left on its default. See [Unknown sender handling](#unknown-sender-handling) below to change that behavior.
 
 <Aside>
@@ -607,7 +607,7 @@ Invoices bill the minutes of time entries, so a mistyped year or date must not t
 
 **A running timer is not limited.** A timer that ran for more than 24 hours can always be stopped, and is recorded with the time it really ran; a phone that was offline sends the stop later. Starting a new timer still stops it. A timer that was started offline and is only on the phone is a new entry when the phone sends it, so the 24 hours apply to it.
 
-An entry that is **longer than 24 hours already** keeps all other edits: description, ticket, billing and approval. Its start and end can be corrected through the API (`PATCH /time-entries/:id`) or the AI assistant, but only to make the entry shorter. The result may still be longer than 24 hours.
+An entry that is **longer than 24 hours already** keeps all other edits: description, ticket, billing and approval. Its start and end can be corrected on the timesheet, through the API (`PATCH /time-entries/:id`) or by the AI assistant, but only to make the entry shorter. The result may still be longer than 24 hours.
 
 Over the API, a refusal is a `400` with one of these codes:
 
@@ -617,6 +617,24 @@ Over the API, a refusal is a `400` with one of these codes:
 | `TIME_ENTRY_START_IN_FUTURE` | The start is in the future |
 | `TIME_ENTRY_START_TOO_EARLY` | The start is before 2000-01-01 |
 | `TIME_ENTRY_ONLY_SHORTER` | The entry is longer than 24 hours already, and the change would make it longer |
+
+### Correcting the start and end
+
+A timer you forgot to stop does not have to be deleted and logged again. You can correct the start and end of **your own finished entries** until they are approved or invoiced, or taken from a block of prepaid hours:
+
+1. Open **/timesheet**, go to the week of the entry and click **Edit** on its row.
+2. Change the day or time of **Start** or **End**. The new duration is shown while you type.
+3. Click **Save**.
+
+Days and times in this form are on **your own clock**, as in **Log time**: if you worked until 18:00, type 18:00. The timesheet lists each entry under the UTC day of its start. When that is not the day you typed, the form says which day it is, and so does the message after saving.
+
+In the night the clocks go forward, a time in the skipped hour is refused. In the night they go back, a time that comes twice is taken as the first of the two, or as the second if the start or end you correct was in the second. A start or end you do not change stays exactly as it was.
+
+The [limits on time entries](#limits-on-time-entries) apply, the end must be after the start, and a new end cannot be in the future. The form says what is wrong beside the field and keeps what you typed. An entry whose start moves to another week leaves the week on screen, and the message after saving says where it went.
+
+A draft invoice that already holds the entry keeps its old quantity when you correct the entry's times: edit the quantity of that [invoice line](/features/invoices/), or make the draft again.
+
+Correcting a running timer's entry starts with stopping the timer. When you stop a timer that ran for more than 8 hours, the message has a link to its entry on the timesheet.
 
 ### Deleting a time entry
 
@@ -671,7 +689,7 @@ The Parts card on the ticket rail lets you record physical or consumable items u
 
 Open **/timesheet** from the sidebar to see a week-at-a-glance view of all your time entries, grouped by day with billable totals. Billable amounts -- here and in the ticket's Time & Billing rail -- are totalled **per currency**; if a technician's week spans organizations that bill in different currencies, you see one total per currency rather than a single combined figure. Use the week navigation buttons to move backwards and forwards. Technicians with a wildcard-permission admin role can switch to any other technician's timesheet via the dropdown.
 
-Admins can select one or more completed entries and click **Approve selected** to mark them approved. Approved entries become immutable for non-admins.
+Admins can select one or more completed entries and click **Approve selected** to mark them approved. Approved entries become immutable for non-admins. When an admin saves a change to an approved entry, its approval is removed, and the message says that the entry has to be approved again.
 
 Entries that were logged from a remote session carry a provenance badge on the row. The [suggested time entries](#suggested-time-entries) list itself -- the unlogged sessions waiting to be confirmed -- is a Breeze mobile app screen; the web timesheet does not show it.
 

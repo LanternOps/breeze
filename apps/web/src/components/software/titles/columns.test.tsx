@@ -64,6 +64,14 @@ describe('software title columns', () => {
     expect(screen.getByTestId('extra')).toBeTruthy();
   });
 
+  it('an allowed title that is required too says so', () => {
+    for (const [allowedRequired, text] of [[true, 'Allowed, required'], [false, 'Allowed'], [undefined, 'Allowed']] as const) {
+      const view = cell('policyStatus', row({ allowedRequired }));
+      expect(view.container.textContent).toBe(text);
+      view.unmount();
+    }
+  });
+
   it('falls back to No Policy for an unknown status', () => {
     cell('policyStatus', row({ policyStatus: 'weird' as never }));
     expect(screen.getByText('No Policy')).toBeTruthy();

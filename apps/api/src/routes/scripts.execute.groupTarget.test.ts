@@ -42,6 +42,17 @@ vi.mock('../services/scriptRunTargets', async (importOriginal) => ({
   resolveScriptRunTargets: resolveScriptRunTargetsMock,
 }));
 
+const { scriptRunConfirmationChangeMock } = vi.hoisted(() => ({
+  scriptRunConfirmationChangeMock: vi.fn(),
+}));
+
+vi.mock('../services/scriptRunGroupPreview', () => ({
+  isCountedResolution: (resolution: { ok: boolean; code?: string }) =>
+    resolution.ok || resolution.code === 'NO_TARGETS' || resolution.code === 'TOO_MANY_TARGETS',
+  scriptRunConfirmationChange: scriptRunConfirmationChangeMock,
+  previewScriptRunGroups: vi.fn(),
+}));
+
 vi.mock('../services/automationActionResults', () => ({
   applyAutomationActionTerminal: (...args: unknown[]) =>
     applyAutomationActionTerminalMock(...(args as [])),
@@ -508,6 +519,120 @@ describe('POST /scripts/:id/execute — group target (#8598)', () => {
     expect(res.status).toBe(400);
     expect(resolveScriptRunTargetsMock).not.toHaveBeenCalled();
     expect(executeScriptOnDevicesMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('POST /scripts/:id/execute — the number a person confirmed', () => {
+  let app: Hono;
+  const DIGEST = 'a'.repeat(64);
+  const body = { target: { type: 'groups', groupIds: [G1] }, confirmedCount: 2, previewDigest: DIGEST };
+  const preview = (count: number) => ({
+    count, previewDigest: 'b'.repeat(64), maxTargets: 500, outsideSites: 0, osTypes: ['windows'],
+    groups: [{ groupId: G1, count, refused: false, execution: { source: 'members', memberCount: count } }],
+    organizations: [{ orgId: ORG_ID, count }],
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resolveScriptRunTargetsMock.mockReset();
+    app = new Hono();
+    app.route('/scripts', scriptRoutes);
+  });
+
+  it('runs the resolved devices when they are the confirmed ones, compared in the context that resolved them', async () => {
+    const order: string[] = [];
+    withAuthDbAccessContextMock.mockImplementationOnce(async (_auth: unknown, fn: () => Promise<unknown>) => {
+      order.push('context-open');
+      const out = await fn();
+      order.push('context-closed');
+      return out;
+    });
+    resolveScriptRunTargetsMock.mockResolvedValueOnce(resolvedOk([D1, D2]));
+    scriptRunConfirmationChangeMock.mockImplementationOnce(async () => { order.push('compare'); return null; });
+    executeScriptOnDevicesMock.mockResolvedValueOnce(admitted([D1, D2]));
+
+    const res = await app.request(`/scripts/${SCRIPT_ID_1}/execute`, post(body));
+
+    expect(res.status).toBe(201);
+    expect(order).toEqual(['context-open', 'compare', 'context-closed']);
+    expect(scriptRunConfirmationChangeMock).toHaveBeenCalledWith(expect.objectContaining({
+      resolution: expect.objectContaining({ deviceIds: [D1, D2] }),
+      confirmation: { confirmedCount: 2, previewDigest: DIGEST },
+    }));
+    expect(executeScriptOnDevicesMock).toHaveBeenCalledWith(expect.objectContaining({ deviceIds: [D1, D2] }));
+  });
+
+  it('answers 409 GROUP_TARGET_CHANGED with the present numbers, runs nothing and records the refusal', async () => {
+    resolveScriptRunTargetsMock.mockResolvedValueOnce(resolvedOk([D1, D2, SCRIPT_ID_2]));
+    scriptRunConfirmationChangeMock.mockResolvedValueOnce(preview(3));
+
+    const res = await app.request(`/scripts/${SCRIPT_ID_1}/execute`, post(body));
+
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({
+      error: expect.any(String), code: 'GROUP_TARGET_CHANGED', count: 3, preview: preview(3),
+    });
+    expect(executeScriptOnDevicesMock).not.toHaveBeenCalled();
+    expect(auditCalls('script.execute')).toHaveLength(0);
+    expect(auditCalls('script.execute_group_target')).toEqual([
+      expect.objectContaining({
+        result: 'failure',
+        details: {
+          target: body.target, resolvedGroups: resolvedOk([D1, D2, SCRIPT_ID_2]).resolvedGroups, deviceIds: [D1, D2, SCRIPT_ID_2],
+          count: 3, outcome: 'rejected', code: 'GROUP_TARGET_CHANGED',
+        },
+      }),
+    ]);
+  });
+
+  it.each([
+    ['the number', { confirmedCount: 2 }],
+    ['the digest', { previewDigest: DIGEST }],
+  ])('compares %s when it comes alone', async (_what, confirmation) => {
+    resolveScriptRunTargetsMock.mockResolvedValueOnce(resolvedOk([D1]));
+    scriptRunConfirmationChangeMock.mockResolvedValueOnce(preview(1));
+
+    const res = await app.request(`/scripts/${SCRIPT_ID_1}/execute`, post({ target: body.target, ...confirmation }));
+
+    expect(res.status).toBe(409);
+    expect(scriptRunConfirmationChangeMock).toHaveBeenCalledWith(expect.objectContaining({ confirmation }));
+    expect(executeScriptOnDevicesMock).not.toHaveBeenCalled();
+  });
+
+  it('answers 409 as well when the groups hold no device any more or more than a run takes', async () => {
+    for (const [code, count] of [['NO_TARGETS', 0], ['TOO_MANY_TARGETS', 501]] as const) {
+      vi.clearAllMocks();
+      resolveScriptRunTargetsMock.mockResolvedValueOnce({
+        ok: false, status: 400, code, error: 'resolver text', count, resolvedGroups: [], outsideSites: 0,
+      });
+      scriptRunConfirmationChangeMock.mockResolvedValueOnce(preview(count));
+
+      const res = await app.request(`/scripts/${SCRIPT_ID_1}/execute`, post(body));
+
+      expect(res.status, code).toBe(409);
+      expect(await res.json(), code).toMatchObject({ code: 'GROUP_TARGET_CHANGED', count });
+      expect(executeScriptOnDevicesMock).not.toHaveBeenCalled();
+    }
+  });
+
+  it('keeps the answers for a missing group and a partner-wide group, whatever was confirmed', async () => {
+    resolveScriptRunTargetsMock.mockResolvedValueOnce({
+      ok: false, status: 404, code: 'GROUP_NOT_FOUND', error: 'not found', groupIds: [G1],
+    });
+    const missing = await app.request(`/scripts/${SCRIPT_ID_1}/execute`, post(body));
+    expect(missing.status).toBe(404);
+    expect(await missing.json()).toMatchObject({ code: 'GROUP_NOT_FOUND', groupIds: [G1] });
+    expect(scriptRunConfirmationChangeMock).not.toHaveBeenCalled();
+  });
+
+  it('compares nothing when the request carries no confirmed number', async () => {
+    resolveScriptRunTargetsMock.mockResolvedValueOnce(resolvedOk([D1]));
+    executeScriptOnDevicesMock.mockResolvedValueOnce(admitted([D1]));
+
+    const res = await app.request(`/scripts/${SCRIPT_ID_1}/execute`, post({ target: { type: 'groups', groupIds: [G1] } }));
+
+    expect(res.status).toBe(201);
+    expect(scriptRunConfirmationChangeMock).not.toHaveBeenCalled();
   });
 });
 

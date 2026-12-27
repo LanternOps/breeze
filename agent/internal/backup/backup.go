@@ -1428,7 +1428,10 @@ func (m *BackupManager) runPassAttempt(runCtx context.Context, excludes []string
 				return declineTrial(err)
 			}
 			defer dispatch.watch()()
-		} else if err := m.inventorySeed(dispatch.work, seedDir, seed, excludes, shadows, progressFn, stream); err != nil {
+		} else if err := m.inventorySeed(dispatch.work, seedDir, seed, excludes, shadows, progressFn, stream, sourceLiveness); err != nil {
+			if errors.Is(err, errSourceSnapshotGone) {
+				return failRun(sourceGoneError(err, journal.snapshotID, 0, 0, 0, true))
+			}
 			if runCtx.Err() == nil && dispatch.work.Err() != nil && (errors.Is(err, context.Canceled) || errors.Is(err, errBackupStopped)) {
 				return finishEmptySlice(dispatch.interrupted())
 			}
@@ -1580,6 +1583,18 @@ func (m *BackupManager) runPassAttempt(runCtx context.Context, excludes []string
 			}
 		}
 	}
+	if scanErr != nil || permissions.reads.count > 0 || permissions.folders > 0 || reparseSkipped.total > 0 {
+		// Of a volume whose shadow copy went away during the scan only a part
+		// is known. If that part is unchanged nothing is uploaded, so no upload
+		// would notice, and the rest would be missing without a word.
+		if gone := sourceLiveness.anyGone(backupPaths); gone != nil {
+			snapshotID := ""
+			if journal != nil {
+				snapshotID = journal.snapshotID
+			}
+			return failRun(sourceGoneError(gone, snapshotID, 0, 0, fileCount, journal != nil))
+		}
+	}
 	// Junctions and mount points the walk skipped (#7051). Reported right
 	// after a completed scan, so the Warning is on the job however the rest
 	// of the run ends. A run stopped mid-scan (above) produces no snapshot
@@ -1599,6 +1614,9 @@ func (m *BackupManager) runPassAttempt(runCtx context.Context, excludes []string
 			}
 		}
 	}
+	// Before the longer notes, which can be cut at the end.
+	liveRoots, _ := walkRoots(m.config.Paths, nil)
+	reportLinkedRoots(runCtx, job, reparseSkipped.linkedRoots, liveRoots, excludes)
 	reportSkippedReparsePoints(job, reparseSkipped)
 	if n := len(reparseSkipped.junctions); n > 0 {
 		log.Info("backup scan captured junctions as links", "jobId", job.ID, "junctions", n)
@@ -2542,6 +2560,7 @@ type inventoryRequest struct {
 	coverage                 seedinventory.Coverage
 	progress                 func(seedinventory.Progress)
 	visit                    func(seedinventory.Record) error
+	sourceLiveness           sourceLivenessFn
 }
 
 func (m *BackupManager) collectInventory(req *inventoryRequest) error {
@@ -2607,6 +2626,7 @@ func (m *BackupManager) collectInventory(req *inventoryRequest) error {
 		Dir:              dir.Name(), StateRoot: dir, LayoutFingerprint: req.layout, FilterFingerprint: filter,
 		Roots: roots, LiveRoots: liveRoots, StateDirs: dirs, Exclude: newExcludeMatcher(excludes).matches,
 		Coverage: req.coverage, Progress: req.progress, EnterWalk: m.enterBackupWalk,
+		SourceGone: func() error { return req.sourceLiveness.anyGone(roots) },
 		Skip: func(path string, info os.FileInfo) bool {
 			if info.Mode()&os.ModeSymlink != 0 {
 				return false // recorded as a link by both walks
@@ -3166,6 +3186,9 @@ func (m *BackupManager) walkWithPermissions(ctx context.Context, paths []string,
 					report(fmt.Errorf("failed to read symlink %s: %w", path, linkErr))
 					return unknown(path)
 				}
+				if path == cleanRoot { // A selected link to a file does not get here.
+					skips.linkedRoots = append(skips.linkedRoots, linkedRoot{index: idx, target: target})
+				}
 				return add(backupFile{
 					sourcePath: path, snapshotPath: snapshotPath, modTime: info.ModTime(), mode: info.Mode(),
 					kind: KindSymlink, linkTarget: target, owner: fileOwner(info), pathUsers: linkPath.users(path, info, target), winAttrs: winFileAttrs(info),
@@ -3179,6 +3202,9 @@ func (m *BackupManager) walkWithPermissions(ctx context.Context, paths []string,
 				if sp.kind == reparseKindNotLocal {
 					skips.addNotLocal(sp)
 				} else if sp.kind != "" {
+					if path == cleanRoot { // Also when it is not captured, such as a mount point.
+						skips.linkedRoots = append(skips.linkedRoots, linkedRootAt(idx, sp))
+					}
 					if j, captured := capturedJunction(&sp, info); captured {
 						// A folder replaced by a drive-path junction is now a link.
 						// Reconcile drops its old entries just as an ordinary run does.
@@ -3209,6 +3235,7 @@ func (m *BackupManager) walkWithPermissions(ctx context.Context, paths []string,
 			dirs = dirs[:len(dirs)-1]
 			info, statErr := os.Lstat(d.path)
 			if statErr != nil {
+				permissions.folders++
 				if rec != nil {
 					report(fmt.Errorf("failed to stat directory %s: %w", path, statErr))
 				}

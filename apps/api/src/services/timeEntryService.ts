@@ -1660,7 +1660,12 @@ export async function updateTimeEntry(id: string, input: UpdateTimeEntryInput, a
     actorUserId: actor.userId,
     payload: { changed }
   });
-  return { ...mutated, approvalHold: holdOf(plan) };
+  return {
+    ...mutated,
+    approvalHold: holdOf(plan),
+    // Only when there was an approval to clear, so that a client can say so.
+    ...(entry.isApproved ? { approvalReset: true as const } : {}),
+  };
 }
 
 export async function deleteTimeEntry(id: string, actor: TimeEntryActor) {
