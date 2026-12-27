@@ -5,7 +5,7 @@ import { ListSkeleton, ListStates, useDelayedFlag, type ListViewState } from './
 
 function setup(state: ListViewState, extra: Partial<React.ComponentProps<typeof ListStates>> = {}) {
   const props = { onRetry: vi.fn(), onClearFilters: vi.fn(), ...extra };
-  render(<ListStates state={state} columnCount={4} testId="s" {...props} />);
+  render(<ListStates object="scripts" state={state} columnCount={4} testId="s" {...props} />);
   return props;
 }
 
@@ -31,18 +31,18 @@ describe('ListStates', () => {
   });
 
   it('empty and noMatch differ; Clear filters calls the handler', () => {
-    const { rerender } = render(<ListStates state={{ kind: 'empty' }} columnCount={2} testId="s" />);
+    const { rerender } = render(<ListStates object="scripts" state={{ kind: 'empty' }} columnCount={2} testId="s" />);
     expect(screen.getByTestId('s-empty')).toHaveTextContent('Nothing here yet');
     expect(screen.queryByTestId('s-clear-filters')).toBeNull();
     const onClearFilters = vi.fn();
-    rerender(<ListStates state={{ kind: 'noMatch' }} columnCount={2} testId="s" onClearFilters={onClearFilters} />);
-    expect(screen.getByTestId('s-no-match')).toHaveTextContent('No results match');
+    rerender(<ListStates object="scripts" state={{ kind: 'noMatch' }} columnCount={2} testId="s" onClearFilters={onClearFilters} />);
+    expect(screen.getByTestId('s-no-match')).toHaveTextContent('No scripts match');
     fireEvent.click(screen.getByTestId('s-clear-filters'));
     expect(onClearFilters).toHaveBeenCalledTimes(1);
   });
 
   it('noMatch omits the button without a handler', () => {
-    render(<ListStates state={{ kind: 'noMatch' }} columnCount={2} testId="s" />);
+    render(<ListStates object="scripts" state={{ kind: 'noMatch' }} columnCount={2} testId="s" />);
     expect(screen.queryByTestId('s-clear-filters')).toBeNull();
   });
 
@@ -107,7 +107,7 @@ describe('ListStates', () => {
     const expected = ['E', 'N', 'R', 'F', 'O'];
     states.forEach((state, i) => {
       const { container, unmount } = render(
-        <ListStates state={state} columnCount={2} testId="s" overrides={overrides} />,
+        <ListStates object="scripts" state={state} columnCount={2} testId="s" overrides={overrides} />,
       );
       expect(container).toHaveTextContent(expected[i]);
       expect(container.querySelector('[data-testid^="s-"]')).toBeNull();

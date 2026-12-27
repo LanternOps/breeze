@@ -446,6 +446,7 @@ export default function DeploymentList({
         ) : rowCount === 0 ? (
           filtered ? (
             <NoMatchState
+              object={t('common:stateParts.objects.deployments')}
               onClearFilters={() => changeView(FIRST_DEPLOYMENT_LIST_VIEW)}
               testId="deployment-list-no-match"
             />

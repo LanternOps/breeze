@@ -351,7 +351,7 @@ export default function ThreatList({
       >
         {() => threats.length === 0 ? (
           filtered ? (
-            <NoMatchState size="sm" variant="plain" onClearFilters={bar.clearFilters} testId="security-threat-list-no-match" />
+            <NoMatchState object={t('common:stateParts.objects.threats')} size="sm" variant="plain" onClearFilters={bar.clearFilters} testId="security-threat-list-no-match" />
           ) : (
             <EmptyState size="sm" variant="plain" title={t("securityThreatList.noThreatsFound")} testId="security-threat-list-none" />
           )

@@ -1,14 +1,15 @@
 /**
  * The board offers Add organization and the import only to a person who may use
  * them: `POST /orgs/organizations` asks for organizations:write, and
- * `POST /orgs/import` for that, sites:write and full partner access.
+ * `POST /orgs/import` for that, sites:write and full partner access. Archive,
+ * Restore and Merge in a row's menu ask for organizations:write as well.
  */
 import '@/lib/i18n';
-import { act, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import OrganizationsBoardPage from './OrganizationsBoardPage';
 import { fetchWithAuth, useAuthStore } from '@/stores/auth';
-import { ALPHA, BETA, GAMMA, mockBoardApi, renderedRowIds } from './boardTestKit';
+import { ALPHA, ARCHIVED_ORG, BETA, GAMMA, mockBoardApi, renderedRowIds } from './boardTestKit';
 
 vi.mock('@/stores/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/stores/auth')>()),
@@ -69,5 +70,32 @@ describe('organizations board: who is offered what', () => {
     await settle();
     expect(screen.getByTestId('org-board-empty')).toBeInTheDocument();
     expect(screen.queryAllByRole('button', { name: 'Add organization' })).toHaveLength(buttons);
+  });
+
+  const menuOf = (orgId: string) => {
+    const row = within(within(screen.getByTestId('responsive-table-desktop')).getByTestId(`org-board-row-${orgId}`));
+    fireEvent.click(row.getByRole('button', { name: /actions/i }));
+    return within(screen.getByRole('menu'));
+  };
+  it.each([
+    ['organizations:write', [...READ, 'organizations:write'], true],
+    ['the read permission alone', READ, false],
+    ['permissions not loaded yet', undefined, false],
+  ] as const)('the row menu, with %s', async (_name, permissions, offered) => {
+    signIn(permissions && [...permissions]);
+    mockBoardApi(fetchMock, { archivedOrgs: [ARCHIVED_ORG] });
+    render(<OrganizationsBoardPage />);
+    await settle();
+    const live = menuOf(ALPHA.id);
+    expect(live.getByTestId('org-board-menu-open-record')).toBeInTheDocument();
+    expect(live.queryByTestId('org-board-menu-archive') !== null).toBe(offered);
+    expect(live.queryByTestId('org-board-menu-merge') !== null).toBe(offered);
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+
+    fireEvent.click(screen.getByTestId('org-board-filter-archived'));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 400)); });
+    const archived = menuOf(ARCHIVED_ORG.id);
+    expect(archived.getByTestId('org-board-menu-open-record')).toBeInTheDocument();
+    expect(archived.queryByTestId('org-board-menu-restore') !== null).toBe(offered);
   });
 });

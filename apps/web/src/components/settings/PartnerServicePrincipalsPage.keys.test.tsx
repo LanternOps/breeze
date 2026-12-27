@@ -297,6 +297,21 @@ describe('a new key that could not be copied', () => {
   });
 });
 
+it('the columns of the keys table keep a space between them', async () => {
+  await renderPage();
+  const table = screen.getByRole('table');
+  // jsdom has no layout: each cell but the last has its own space, so a narrow table scrolls in its box.
+  for (const cell of within(table).getAllByRole('columnheader').slice(0, -1)) expect(cell).toHaveClass('pr-4', 'whitespace-nowrap');
+  for (const cell of within(table).getAllByRole('cell').slice(0, -1)) expect(cell).toHaveClass('pr-4');
+});
+
+it('Issue key and Rotate on a disabled principal say the same', async () => {
+  await renderPage(principal({ status: 'disabled' }));
+  const why = screen.getByTestId('issue-key-p1').parentElement!.title;
+  expect(why).not.toBe('');
+  expect(screen.getByTestId('rotate-key-k1').parentElement).toHaveAttribute('title', why);
+});
+
 describe('the windows and the keyboard', () => {
   const press = async (user: ReturnType<typeof userEvent.setup>, button: HTMLElement) => {
     button.focus();

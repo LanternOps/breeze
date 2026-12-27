@@ -16,7 +16,7 @@ export default function FindingsEmpty({ filtered, onClearFilters }: { filtered: 
   const { t } = useTranslation('security');
   const scans = useRead(filtered ? null : SCANS_URL, async (url, signal) =>
     rowsIn((await readBody<{ data?: Array<{ status: string }> }>(await fetchWithAuth(url, { signal }))).data));
-  if (filtered) return <NoMatchState onClearFilters={onClearFilters} testId="sensitive-findings-no-match" />;
+  if (filtered) return <NoMatchState object={t('common:stateParts.objects.findings')} onClearFilters={onClearFilters} testId="sensitive-findings-no-match" />;
   return (
     <ReadRegion
       read={scans}

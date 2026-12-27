@@ -167,11 +167,6 @@
     "saveAsGroup": "Salva le condizioni dei dispositivi come gruppo",
     "saveAsGroupTitle": "Salva le condizioni dei dispositivi di questo filtro come gruppo di dispositivi",
     "sitesFailed": "Impossibile caricare i siti",
-    "devicePicker": {
-      "search": "Cerca dispositivi",
-      "none": "Nessun dispositivo corrisponde",
-      "failed": "Impossibile caricare i dispositivi"
-    },
     "refused": {
       "nested": "Le condizioni sull’avviso possono essere unite solo con E, fuori da un gruppo",
       "twice": "L’elenco accetta una sola condizione su questo campo",
