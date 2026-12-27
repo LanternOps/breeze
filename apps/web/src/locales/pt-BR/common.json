@@ -3362,14 +3362,18 @@
       "retire": "Aposentar etapas",
       "success": "Etapas aposentadas.",
       "failed": "Não foi possível aposentar as etapas.",
-      "empty": "Nenhuma etapa revisada ainda. Salve etapas de uma sugestão para vê-las aqui."
+      "empty": "Nenhuma etapa revisada ainda. Salve etapas de uma sugestão para vê-las aqui.",
+      "newestOnly": "Somente as {{count}} etapas revisadas mais recentes são exibidas.",
+      "confirmTitle": "Aposentar estas etapas?",
+      "confirmBody": "Etapas aposentadas deixam de ser sugeridas e saem desta lista."
     },
     "empty": "Nenhuma correção memorizada ainda. As correções aparecem aqui depois de executadas e de o resultado ser observado.",
     "loadMore": "Carregar mais",
     "never": "Nunca",
     "retry": "Tentar novamente",
     "errors": {
-      "loadFailed": "Não foi possível carregar a memória de correções."
+      "loadFailed": "Não foi possível carregar a memória de correções.",
+      "loadMoreFailed": "Não foi possível carregar mais correções. As anteriores continuam visíveis."
     }
   },
   "islandError": {

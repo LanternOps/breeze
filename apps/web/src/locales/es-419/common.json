@@ -3362,14 +3362,18 @@
       "retire": "Retirar pasos",
       "success": "Pasos retirados.",
       "failed": "No se pudieron retirar los pasos.",
-      "empty": "Aún no hay pasos revisados. Guarde pasos desde una sugerencia para verlos aquí."
+      "empty": "Aún no hay pasos revisados. Guarde pasos desde una sugerencia para verlos aquí.",
+      "newestOnly": "Solo se muestran los {{count}} pasos revisados más recientes.",
+      "confirmTitle": "¿Retirar estos pasos?",
+      "confirmBody": "Los pasos retirados dejan de sugerirse y salen de esta lista."
     },
     "empty": "Aún no se recuerda ninguna corrección. Las correcciones aparecen aquí después de ejecutarse y de observar su resultado.",
     "loadMore": "Cargar más",
     "never": "Nunca",
     "retry": "Reintentar",
     "errors": {
-      "loadFailed": "No se pudo cargar la memoria de correcciones."
+      "loadFailed": "No se pudo cargar la memoria de correcciones.",
+      "loadMoreFailed": "No se pudieron cargar más correcciones. Las anteriores siguen a la vista."
     }
   },
   "islandError": {

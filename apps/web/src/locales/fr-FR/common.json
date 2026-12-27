@@ -3362,14 +3362,18 @@
       "retire": "Retirer les étapes",
       "success": "Étapes retirées.",
       "failed": "Impossible de retirer les étapes.",
-      "empty": "Aucune étape révisée pour l’instant. Enregistrez des étapes à partir d’une suggestion pour les voir ici."
+      "empty": "Aucune étape révisée pour l’instant. Enregistrez des étapes à partir d’une suggestion pour les voir ici.",
+      "newestOnly": "Seules les {{count}} étapes révisées les plus récentes sont affichées.",
+      "confirmTitle": "Retirer ces étapes ?",
+      "confirmBody": "Les étapes retirées ne sont plus suggérées et quittent cette liste."
     },
     "empty": "Aucun correctif mémorisé pour l’instant. Les correctifs apparaissent ici après leur exécution et l’observation de leur résultat.",
     "loadMore": "Charger plus",
     "never": "Jamais",
     "retry": "Réessayer",
     "errors": {
-      "loadFailed": "Impossible de charger la mémoire des correctifs."
+      "loadFailed": "Impossible de charger la mémoire des correctifs.",
+      "loadMoreFailed": "Impossible de charger plus de correctifs. Ceux ci-dessus restent affichés."
     }
   },
   "islandError": {

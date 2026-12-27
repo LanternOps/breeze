@@ -3362,14 +3362,18 @@
       "retire": "Ritira passaggi",
       "success": "Passaggi ritirati.",
       "failed": "Impossibile ritirare i passaggi.",
-      "empty": "Nessun passaggio verificato. Salva i passaggi da un suggerimento per vederli qui."
+      "empty": "Nessun passaggio verificato. Salva i passaggi da un suggerimento per vederli qui.",
+      "newestOnly": "Sono mostrati solo i {{count}} passaggi verificati più recenti.",
+      "confirmTitle": "Ritirare questi passaggi?",
+      "confirmBody": "I passaggi ritirati non vengono più suggeriti e scompaiono da questo elenco."
     },
     "empty": "Nessuna correzione memorizzata. Le correzioni compaiono qui dopo essere state eseguite e dopo l’osservazione del risultato.",
     "loadMore": "Carica altro",
     "never": "Mai",
     "retry": "Riprova",
     "errors": {
-      "loadFailed": "Impossibile caricare la memoria delle correzioni."
+      "loadFailed": "Impossibile caricare la memoria delle correzioni.",
+      "loadMoreFailed": "Impossibile caricare altre correzioni. Quelle sopra restano visibili."
     }
   },
   "islandError": {

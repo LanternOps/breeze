@@ -3362,14 +3362,18 @@
       "retire": "Schritte zurückziehen",
       "success": "Schritte zurückgezogen.",
       "failed": "Die Schritte konnten nicht zurückgezogen werden.",
-      "empty": "Noch keine geprüften Schritte. Speichern Sie Schritte aus einem Vorschlag, damit sie hier erscheinen."
+      "empty": "Noch keine geprüften Schritte. Speichern Sie Schritte aus einem Vorschlag, damit sie hier erscheinen.",
+      "newestOnly": "Nur die neuesten {{count}} geprüften Schritte werden angezeigt.",
+      "confirmTitle": "Diese Schritte zurückziehen?",
+      "confirmBody": "Zurückgezogene Schritte werden nicht mehr vorgeschlagen und verschwinden aus dieser Liste."
     },
     "empty": "Noch keine Fixes gespeichert. Fixes erscheinen hier, nachdem sie ausgeführt und ihr Ergebnis beobachtet wurde.",
     "loadMore": "Mehr laden",
     "never": "Nie",
     "retry": "Erneut versuchen",
     "errors": {
-      "loadFailed": "Fix-Gedächtnis konnte nicht geladen werden."
+      "loadFailed": "Fix-Gedächtnis konnte nicht geladen werden.",
+      "loadMoreFailed": "Weitere Fixes konnten nicht geladen werden. Die bisherigen bleiben sichtbar."
     }
   },
   "islandError": {

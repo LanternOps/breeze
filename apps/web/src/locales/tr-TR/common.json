@@ -3362,14 +3362,18 @@
       "retire": "Adımları kaldır",
       "success": "Adımlar kaldırıldı.",
       "failed": "Adımlar kaldırılamadı.",
-      "empty": "Henüz incelenmiş adım yok. Burada görmek için bir öneriden adımları kaydedin."
+      "empty": "Henüz incelenmiş adım yok. Burada görmek için bir öneriden adımları kaydedin.",
+      "newestOnly": "Yalnızca en yeni {{count}} incelenmiş adım gösteriliyor.",
+      "confirmTitle": "Bu adımlar kaldırılsın mı?",
+      "confirmBody": "Kaldırılan adımlar artık önerilmez ve bu listeden çıkar."
     },
     "empty": "Henüz hatırlanan düzeltme yok. Düzeltmeler, çalıştırılıp sonuçları gözlemlendikten sonra burada görünür.",
     "loadMore": "Daha fazla yükle",
     "never": "Hiçbir zaman",
     "retry": "Yeniden dene",
     "errors": {
-      "loadFailed": "Düzeltme belleği yüklenemedi."
+      "loadFailed": "Düzeltme belleği yüklenemedi.",
+      "loadMoreFailed": "Daha fazla düzeltme yüklenemedi. Yukarıdakiler hâlâ gösteriliyor."
     }
   },
   "islandError": {
