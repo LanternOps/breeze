@@ -4,6 +4,7 @@ import MaturityBadge from '../shared/MaturityBadge';
 import { useCallback, useMemo, useState, useEffect } from 'react';
 import { Plus, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { usePermissions } from '@/lib/permissions';
 import type { TFunction } from 'i18next';
 import DiscoveryProfileList, { type DiscoveryProfile, type DiscoveryProfileStatus } from './DiscoveryProfileList';
 import { parseSimpleCron } from '@/lib/simpleCron';
@@ -602,6 +603,10 @@ export default function DiscoveryPage() {
     });
   }, []);
 
+  const { can } = usePermissions();
+  const canManageProfiles = can('devices', 'write');
+  const canScan = can('devices', 'execute');
+
   const handleCloseProfileModal = useCallback(() => {
     if (savingProfile) return;
     setIsProfileModalOpen(false);
@@ -618,7 +623,7 @@ export default function DiscoveryPage() {
             {t('discoveryPage.description')}
           </p>
         </div>
-        {activeTab === 'profiles' && !allOrgsMode && (
+        {activeTab === 'profiles' && !allOrgsMode && canManageProfiles && (
           <button
             type="button"
             className="flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:opacity-90"
@@ -671,9 +676,9 @@ export default function DiscoveryPage() {
           error={profilesError}
           denied={profilesDenied}
           onRetry={fetchProfiles}
-          onEdit={handleEditProfile}
-          onDelete={handleDeleteProfile}
-          onRun={handleRunProfile}
+          onEdit={canManageProfiles ? handleEditProfile : undefined}
+          onDelete={canManageProfiles ? handleDeleteProfile : undefined}
+          onRun={canScan ? handleRunProfile : undefined}
           runningProfileId={runningProfileId}
           onViewJobs={handleNavigateToJobs}
         />

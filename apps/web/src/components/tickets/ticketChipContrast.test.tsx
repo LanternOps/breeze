@@ -95,7 +95,7 @@ describe('other queue and pane labels clear 4.5:1 in both themes', () => {
     render(
       <>
         {ticketHeader(detail, {
-          t: ((key: string) => key) as never, assignees: null, merged: false, canEdit: false, canManage: false, otherOrgSelected: false,
+          t: ((key: string) => key) as never, assignees: null, merged: false, canEdit: false, canManage: false, canMove: false, otherOrgSelected: false,
           editingSubject: false, setEditingSubject: vi.fn(), onSubjectSave: vi.fn(), onAssign: vi.fn(),
           onOpenMove: vi.fn(), onOpenMerge: vi.fn(), onOpenDelete: vi.fn(), banners: [], aside: null,
         }).facts}

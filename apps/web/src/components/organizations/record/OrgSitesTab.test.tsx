@@ -117,14 +117,13 @@ describe('OrgSitesTab', () => {
     expect(screen.queryByLabelText(/site name/i)).toBeNull();
   });
 
-  it('offers Edit only with sites:write (#14565)', async () => {
+  it('offers Edit and Delete only with sites:write, and no empty menu without it (#14565)', async () => {
     granted.clear();
     fetchMock.mockResolvedValue(jsonResponse({ data: [SITE] }));
-    const user = userEvent.setup();
     render(<OrgSitesTab orgId={RECORD_ORG} orgName="Acme Dental" />);
 
     await waitFor(() => expect(screen.getByTestId('site-row-site-1')).toBeTruthy());
-    await user.click(screen.getByTestId('site-site-1-menu'));
+    expect(screen.queryByTestId('site-site-1-menu')).toBeNull();
     expect(screen.queryByRole('menuitem', { name: 'Edit' })).toBeNull();
   });
 

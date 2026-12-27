@@ -127,10 +127,10 @@ export function useScriptListActions(opts: ScriptListActionOptions): {
     });
     const list: ObjectAction<Script, unknown>[] = [
       ...(onRun ? [rowAction('run', t('common:actions.run'), onRun, { primary: true, permission: 'scripts:execute' })] : []),
-      rowAction('edit', t('common:actions.edit'), onEdit),
+      rowAction('edit', t('common:actions.edit'), onEdit, { permission: 'scripts:write' }),
     ];
-    if (onDuplicate) list.push(rowAction('duplicate', t('scripts:scriptList.actions.duplicateTitle'), onDuplicate));
-    list.push(rowAction('delete', t('common:actions.delete'), onDelete, { confirm: 'destructive' }));
+    if (onDuplicate) list.push(rowAction('duplicate', t('scripts:scriptList.actions.duplicateTitle'), onDuplicate, { permission: 'scripts:write' }));
+    list.push(rowAction('delete', t('common:actions.delete'), onDelete, { permission: 'scripts:delete', confirm: 'destructive' }));
     list.push({
       id: 'changeCategory',
       label: t('scripts:scriptList.bulk.changeCategory'),

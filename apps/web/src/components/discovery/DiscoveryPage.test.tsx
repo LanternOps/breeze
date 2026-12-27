@@ -9,6 +9,7 @@ import { showToast } from '../shared/Toast';
 import HashLink from '../shared/HashLink';
 import { applyOrgSwitch } from '../../lib/orgSwitch';
 
+vi.mock('../../lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn()
 }));

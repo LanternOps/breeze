@@ -1259,7 +1259,8 @@ export default function PatchesPage() {
             scanning={scanLoading}
             onReview={handleReview}
             onView={openPatchDetails}
-            onDeploy={handleDeploy}
+            // Deploy leads to POST /patches/install, which requires devices.execute as well.
+            onDeploy={can('devices', 'execute') ? handleDeploy : undefined}
             onUnapprove={handleUnapprove}
             onBulkApprove={handleBulkApprove}
             onBulkDecline={handleBulkDecline}

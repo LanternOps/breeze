@@ -15,6 +15,7 @@ import { ActionError, runAction } from '@/lib/runAction';
 import { useScopeChange } from '@/hooks/useScopeChange';
 import { showToast } from '@/components/shared/Toast';
 import { useLatest, type OrgFetch } from './orgRecordFetch';
+import { usePermissions } from '@/lib/permissions';
 import { useDocumentQuestion } from './useDocumentQuestion';
 
 /**
@@ -60,6 +61,7 @@ export default function OrgDocumentsTab({ orgId, orgName, orgFetch }: { orgId: s
   const [category, setCategory] = useState<OrgDocumentCategory | ''>('');
   const [includeSuperseded, setIncludeSuperseded] = useState(false);
   const [form, setForm] = useState<FormState>(null);
+  const { can } = usePermissions();
   const [fields, setFields] = useState<{ title: string; description: string; category: OrgDocumentCategory }>({
     title: '', description: '', category: 'other',
   });
@@ -260,7 +262,7 @@ export default function OrgDocumentsTab({ orgId, orgName, orgFetch }: { orgId: s
             />
             {tr('showSuperseded')}
           </label>
-          <button
+          {can('documents', 'write') && <button
             type="button"
             className="inline-flex items-center gap-1 rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground"
             data-testid="org-documents-upload-open"
@@ -268,7 +270,7 @@ export default function OrgDocumentsTab({ orgId, orgName, orgFetch }: { orgId: s
           >
             <Plus className="h-4 w-4" aria-hidden="true" />
             {tr('upload')}
-          </button>
+          </button>}
         </div>
       </div>
 
