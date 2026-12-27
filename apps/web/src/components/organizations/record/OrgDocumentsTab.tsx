@@ -449,7 +449,7 @@ export default function OrgDocumentsTab({ orgId, orgName, orgFetch }: { orgId: s
                         />
                       ) : (
                         <span data-testid={`org-document-portal-text-${row.id}`}>
-                          {t(row.portalVisible ? 'common:labels.yes' : 'common:labels.no')}
+                          {row.portalVisible ? t('common:labels.yes') : t('common:labels.no')}
                         </span>
                       )}
                     </td>
