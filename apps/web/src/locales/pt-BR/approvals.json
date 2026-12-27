@@ -112,6 +112,7 @@
     "passwordThrottled": "Muitas tentativas de senha. Aguarde alguns minutos e tente novamente.",
     "passwordUnavailable": "Não é possível verificar a sua senha no momento. Tente novamente em instantes.",
     "batchMfaRequired": "Aprovar estas solicitações em conjunto exige uma sessão iniciada com autenticação multifator. Aprove cada solicitação separadamente com um código do seu app autenticador, ou saia e entre novamente com o seu segundo fator.",
+    "partnerApproverRequired": "Esta ação é do próprio parceiro, portanto alguém do parceiro precisa aprová-la, e não a organização a que ela se refere.",
     "approverScopeRequired": "Esta aprovação afeta todas as organizações do parceiro, portanto exige um aprovador no nível do parceiro com acesso a todas as organizações.",
     "verificationFailed": "A verificação foi cancelada ou falhou. Tente novamente.",
     "alreadyDecided": "Esta solicitação já foi decidida ou expirou.",

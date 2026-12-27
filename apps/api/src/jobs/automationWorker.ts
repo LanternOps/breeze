@@ -83,6 +83,7 @@ import {
   legacyConfigPolicyScheduleOccurrence,
 } from './configPolicyAutomationJobShapes';
 import { attachWorkerObservability } from './workerObservability';
+import { reportUnevaluableSchedule, scheduleIsEvaluable } from '../services/unevaluableScheduleReport';
 import { policyWorkflowApplies } from '../services/monitors/conversion/workflows';
 import { ALERT_RULE_GROUP_SKIP_REASON, alertRuleGroupReach, type AlertRuleGroupReach } from '../services/alertRuleGroupReach';
 import { recordEpisodeResponse } from '../services/monitors/episodeService';
@@ -392,14 +393,22 @@ async function processScanSchedules(_scanAt: string): Promise<{ due: number }> {
     ...switchedRows.map(({ automation, conversion }) => ({ automation, switched: conversion })),
   ];
   for (const { automation, switched } of entries) {
+    const row = { kind: 'automation', id: automation.id } as const;
     let trigger;
     try {
       trigger = normalizeAutomationTrigger(automation.trigger);
     } catch {
+      if (isPlainRecord(automation.trigger) && automation.trigger.type === 'schedule') {
+        reportUnevaluableSchedule(row, 'malformed_trigger');
+      }
       continue;
     }
 
     if (trigger.type !== 'schedule') {
+      continue;
+    }
+
+    if (!scheduleIsEvaluable(row, trigger.cronExpression, trigger.timezone)) {
       continue;
     }
 
@@ -1087,7 +1096,7 @@ async function admitTriggerEvent(
 
     // The automation's own device target applies to the event's device: it
     // runs only when a scheduled run of the same automation would include
-    // that device now. A target with problems (a refused or missing group)
+    // that device now. A target with problems (a refused or missing group, a refused filter)
     // includes no device. The device id is the stored one, whatever case the
     // event payload used.
     const target = await checkEventDeviceTarget(automation, { deviceId: device.id, orgId: device.orgId });
@@ -1102,7 +1111,7 @@ async function admitTriggerEvent(
       const reason = target.problems.length > 0 ? 'event_automation_target_unresolvable' : 'event_device_outside_automation_target';
       // The resolver's reasons (codes, group ids, field names): a refused
       // target reads differently from an ordinary non-match.
-      const reasons = [...target.problems, ...target.warnings, ...target.targetNotes];
+      const reasons = [...target.problems, ...target.warnings];
       const why = reasons.length > 0 ? `: ${reasons.join('; ')}` : '';
       console.warn(`[AutomationWorker] Skipping automation ${automation.id}: ${reason} (device ${device.id})${why}`);
       return { skipped: reason };

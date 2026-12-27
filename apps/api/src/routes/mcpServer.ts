@@ -26,7 +26,7 @@ import { apiKeyAuthMiddleware, requireApiKeyScope } from '../middleware/apiKeyAu
 import { isPartnerServicePrincipalKeyFormat } from '../services/partnerServicePrincipalCredential';
 import { conversionSummarySql } from '../services/flows/conversion/ledger';
 import { partnerServicePrincipalMcpAuthMiddleware } from '../middleware/partnerServicePrincipalMcpAuth';
-import { bearerTokenAuthMiddleware, filterBlockedOAuthClientOrgIds } from '../middleware/bearerTokenAuth';
+import { bearerTokenAuthMiddleware } from '../middleware/bearerTokenAuth';
 import { getToolDefinitions, executeTool, getToolTier, getToolDomain, getToolSearchHint, aiTools, toolManagesDbContext } from '../services/aiTools';
 import { unattendedNoteWriteContext } from '../services/deviceNoteBounds';
 import { isTopologyAiToolName } from '../services/topology/aiToolGate';
@@ -49,6 +49,7 @@ import { resolveServerUrl } from '../services/recoveryBootstrap';
 import { resolveSiteAllowedDeviceIds, deviceSiteDenied } from '../services/aiToolsSiteScope';
 import { alertSiteScopeByDeviceIds } from './alerts/helpers';
 import { writeAuditEvent } from '../services/auditEvents';
+import { aiSessionRecordOwner } from '../services/aiRecordOwner';
 import { compactToolResultForChat, redactAiToolOutputText } from '../services/aiToolOutput';
 import { redactToolOutputFields } from '../services/logRedaction';
 import { sanitizeThrownToolError } from '../services/aiToolErrors';
@@ -134,7 +135,7 @@ import { computeToolsListCatalogFingerprint, decodeToolsListCursor, encodeToolsL
 import { MCP_CAPABILITY_REQUIRED, classifyMcpRequest, validateJsonRpcEnvelope, type McpRejection, type ModernRequestMeta } from '../services/mcpModernEnvelope';
 import { buildDiscoverResult, decorateModernResult, recordMcpEraRejection, resolveMcpHttpStatus } from '../services/mcpModernResult';
 import { buildMcpRequestCorrelation, correlationAuditDetails, type McpRequestCorrelation } from '../services/mcpRequestCorrelation';
-import { requestAuditSink, runMcpTier3Lifecycle, writeMcpToolAuditEvent, type McpTier3ExecutionOutcome } from '../services/mcpTier3Lifecycle';
+import { mcpToolRecordOwner, requestAuditSink, runMcpTier3Lifecycle, writeMcpToolAuditEvent, type McpTier3ExecutionOutcome } from '../services/mcpTier3Lifecycle';
 import { checkMcpOrigin } from '../services/corsPolicy';
 import { type McpToolExecutionLedgerHandle } from '../services/mcpToolExecutionLedger';
 import { McpExecutionOrgError, mcpExecutionOrgRpcError, resolveMcpExecutionContext, resolveMcpExecutionOrgId } from './mcpExecutionOrg';
@@ -552,18 +553,11 @@ mcpServerRoutes.get(
     // D-B22: count usage at stream establishment — an idle legacy client
     // never reaches dispatch, so per-request rows alone would miss it. The
     // removal gate is 30 consecutive days of zero of these rows.
-    // No AuthContext is built for the stream itself, so an OAuth client's
-    // organization blocks are applied to the default here: a blocking
-    // organization is never the attribution org (the row keeps its partner).
-    const defaultAuditOrgId = apiKey.orgId ?? (apiKey.partnerId ? await resolveDefaultOrgId(apiKey.partnerId) : null);
-    const openAuditOrgId = defaultAuditOrgId && !apiKey.orgId && apiKey.oauthClientId
-      ? (await filterBlockedOAuthClientOrgIds([defaultAuditOrgId], apiKey.oauthClientId))[0] ?? null
-      : defaultAuditOrgId;
     writeAuditEvent(c, {
-      orgId: openAuditOrgId,
+      // A partner-wide connection belongs to the partner, not to one of its organizations.
+      orgId: apiKey.orgId ?? null,
       // Explicit: this route runs no auth-context middleware, so the audit
-      // writer could not derive the partner, and a partner-scoped key whose
-      // default org fails to resolve would otherwise write an unattributed row.
+      // writer could not derive the partner.
       partnerId: apiKey.partnerId ?? null,
       actorType: 'api_key',
       actorId: apiKey.id,
@@ -876,14 +870,10 @@ async function dispatchAndAudit(
   // B-W05 (#6159, D-B44): memoised, so a handler's read is reused here.
   const clientExtensions = await ctx.resolveClientExtensions();
 
-  // OAuth-bearer callers carry partner-scope tokens with apiKey.orgId=null
-  // by design (partner admins span every org). Without the fallback, every
-  // authed MCP audit event would lose org attribution.
-  const auditOrgId =
-    apiKey.orgId ??
-    (auth.partnerId ? await resolveDefaultOrgId(auth.partnerId, auth.accessibleOrgIds) : null);
+  // A partner-scope caller has no org of its own (apiKey.orgId is null by design), so the
+  // request row stays with the partner. Which org a tool call was about is on the tool's own row.
   writeAuditEvent(c, {
-    orgId: auditOrgId,
+    ...(apiKey.orgId ? { orgId: apiKey.orgId } : aiSessionRecordOwner(auth)),
     actorType: 'api_key',
     actorId: apiKey.id,
     action: buildMcpAuditAction(body.method),
@@ -2828,8 +2818,9 @@ async function handleToolsCall(
   // devices / org-pinned callers reaching outside their org are rejected here,
   // BEFORE any ledger or audit mutation. Non-device tools keep prior behavior.
   let executionOrgId: string | null;
+  let deviceOrgId: string | undefined;
   try {
-    ({ orgId: executionOrgId } = await resolveMcpExecutionContext({
+    ({ orgId: executionOrgId, deviceOrgId } = await resolveMcpExecutionContext({
       auth, apiKey: apiKey ?? null, toolName, toolInput, proposalOrgId: proposalLookup?.proposalOrgId ?? null,
     }));
   } catch (err) {
@@ -2980,6 +2971,7 @@ async function handleToolsCall(
       principal: apiKey,
       correlation,
       orgId: executionOrgId,
+      deviceOrgId,
       toolName,
       requestedToolName,
       tier,
@@ -3553,6 +3545,12 @@ async function handleTenantToolCall(
     return jsonRpcError(id, -32000, 'Unable to verify rate limits');
   }
 
+  // The org the call runs in, not one read from the arguments: those are the vendor's own. It is no
+  // proof when it is only the caller's first one, for a partner's tool without an accepted orgId.
+  const isChosen = toolInput.orgId === executionOrgId || d.ownerRef.orgId === executionOrgId;
+  const owner = await mcpToolRecordOwner({
+    principal: apiKey, auth, toolName, toolInput, ...(isChosen ? { provenOrgId: executionOrgId } : {}),
+  });
   const startTime = Date.now();
   const { isError, text: resultText } = await liveExecuteTenantToolDetailed(d, toolInput, auth, {
     surface: 'mcp',
@@ -3564,7 +3562,7 @@ async function handleTenantToolCall(
     principal: apiKey,
     auth,
     correlation,
-    orgId: executionOrgId,
+    owner,
     toolName,
     tier,
     toolInput,
@@ -3659,7 +3657,7 @@ async function handleFlowToolCall(
         principal: apiKey,
         auth,
         correlation,
-        orgId: executionOrgId,
+        owner: await mcpToolRecordOwner({ principal: apiKey, auth, toolName, toolInput }),
         toolName,
         tier: outcome.tier,
         toolInput,

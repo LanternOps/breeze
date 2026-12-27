@@ -112,4 +112,23 @@ describe('PATCH /discovery/profiles/:id with only what was edited', () => {
     expect((await send('PATCH', `/discovery/profiles/${id}`, { snmpCommunities: ['second'], updatedAt: await read() })).status).toBe(200);
     expect((await stored(id)).snmpCommunities).toEqual(['second']);
   });
+
+  it('a stored schedule in an unknown time zone may be sent back as it is, and must name a known one when the profile is turned on', async () => {
+    const id = await createProfile({ type: 'manual' });
+    const schedule = { type: 'cron', cron: '0 2 * * *', timezone: 'Not/A_Zone' };
+    await getTestDb().update(discoveryProfiles).set({ schedule, enabled: false }).where(eq(discoveryProfiles.id, id));
+
+    expect((await send('PATCH', `/discovery/profiles/${id}`, { name: 'Renamed', schedule })).status).toBe(200);
+    const before = await stored(id);
+    expect(before).toMatchObject({ name: 'Renamed', schedule, enabled: false });
+
+    for (const body of [{ enabled: true }, { schedule: { ...schedule, cron: '0 3 * * *' } }]) {
+      const refused = await send('PATCH', `/discovery/profiles/${id}`, body);
+      expect(refused.status).toBe(400);
+      expect(((await refused.json()) as { issues: unknown[] }).issues).toEqual([expect.objectContaining({ path: ['schedule', 'timezone'] })]);
+      expect(await stored(id)).toEqual(before);
+    }
+
+    expect((await send('PATCH', `/discovery/profiles/${id}`, { enabled: true, schedule: { ...schedule, timezone: 'UTC' } })).status).toBe(200);
+  });
 });

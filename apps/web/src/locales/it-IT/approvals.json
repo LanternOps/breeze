@@ -112,6 +112,7 @@
     "passwordThrottled": "Troppi tentativi di password. Attendi qualche minuto e riprova.",
     "passwordUnavailable": "Al momento non è possibile verificare la password. Riprova tra un attimo.",
     "batchMfaRequired": "L'approvazione congiunta di queste richieste richiede una sessione avviata con l'autenticazione a più fattori. Approva ogni richiesta singolarmente con un codice della tua app di autenticazione, oppure esci e accedi di nuovo con il secondo fattore.",
+    "partnerApproverRequired": "Questa azione è del partner, quindi deve approvarla qualcuno del partner e non l'organizzazione interessata.",
     "approverScopeRequired": "Questa approvazione riguarda tutte le organizzazioni del partner, quindi richiede un approvatore a livello di partner con accesso a tutte le organizzazioni.",
     "verificationFailed": "La verifica è stata annullata o non è riuscita. Riprova.",
     "alreadyDecided": "Questa richiesta è già stata decisa oppure è scaduta.",

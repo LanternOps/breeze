@@ -85,6 +85,7 @@
     "policyRefused": "Il criterio di approvazione della tua organizzazione richiede una verifica più forte per approvare questa azione. È ancora in attesa: approvala nella pagina Approvazioni.",
     "openInApprovals": "Apri in Approvazioni",
     "codeRejected": "Il codice non è stato accettato. Ogni codice funziona una sola volta: attendi il codice successivo della tua app di autenticazione e riprova.",
+    "partnerApproverRequired": "Questa azione è del partner, quindi deve approvarla qualcuno del partner e non l'organizzazione interessata.",
     "approverScopeRequired": "Questa approvazione riguarda tutte le organizzazioni del partner, quindi richiede un approvatore a livello di partner con accesso a tutte le organizzazioni.",
     "noApproverDevice": "Approvare la tua stessa richiesta richiede Touch ID / Windows Hello.",
     "freshFactorRequired": "Questo controllo richiede una nuova conferma con passkey (Touch ID, Windows Hello o una chiave hardware) per questa approvazione. Riprova.",

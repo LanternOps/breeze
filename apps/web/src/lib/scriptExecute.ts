@@ -11,7 +11,11 @@ import { UnknownOutcomeError, isUnknownOutcome } from './unknownOutcome';
 /** Mirrors `MAX_SCRIPT_RUN_TARGETS` in apps/api/src/services/scriptRunTargets.ts. */
 export const MAX_SCRIPT_RUN_TARGETS = 500;
 
-/** Mirrors `scriptRunGroupTargetSchema` (groups only, 1 to 100). */
+/**
+ * Most groups the Run Script modal's picker takes: it reads the members of
+ * each chosen group to count them. The server takes more
+ * (`SCRIPT_RUN_MAX_GROUPS`).
+ */
 export const MAX_SCRIPT_RUN_GROUPS = 100;
 
 export type ScriptRunGroupTarget = { type: 'groups'; groupIds: string[] };

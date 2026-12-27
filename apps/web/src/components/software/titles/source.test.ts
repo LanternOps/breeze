@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
 import { createSoftwareTitleSource } from './source';
-import { filterForPolicyStatuses } from './StatusFilter';
+import { filterForPolicyStatuses } from './titleFilterQuery';
 import { titleKeyFromRowId, titleRowId } from './types';
 import type { ListQueryState } from '../../shared/list/types';
 
@@ -138,6 +138,20 @@ describe('software title source', () => {
     const controller = new AbortController();
     await src.load(src.toServerQuery(state()), controller.signal);
     expect(fetchMock.mock.calls[0]![1]).toEqual({ signal: controller.signal });
+  });
+
+  it.each([
+    ['no data', {}],
+    ['data that is not a list', { data: { rows: [] }, pagination: { total: 0 } }],
+    ['data null', { data: null }],
+    ['an empty answer', null],
+  ])('a 200 with %s rejects with the failed text', async (_name, body) => {
+    fetchMock.mockResolvedValue(ok(body));
+    const src = createSoftwareTitleSource({ orgId: null, siteId: null });
+    await expect(src.load(src.toServerQuery(state()), new AbortController().signal)).rejects.toEqual({
+      kind: 'network',
+      message: 'Failed to load software inventory',
+    });
   });
 
   it('returns rows and the total', async () => {

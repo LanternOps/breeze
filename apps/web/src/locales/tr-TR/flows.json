@@ -609,6 +609,14 @@
         "title": "Bilinmeyen hedef koşulu",
         "line": "İş çalıştırıcısının yok saydığı bir koşul türü; akış bunu güvenle kopyalayamaz."
       },
+      "target_filter_refused": {
+        "title": "Cihazın bildirdiği bilgilere göre filtre",
+        "line": "Filtre, ana bilgisayar adını, etiketleri, yazılımı veya bir cihazın kendisi hakkında bildirdiği başka bir bilgiyi kullanıyor. Hiçbir çalıştırma onu kullanmaz. Önce filtreyi değiştirin veya bir cihaz grubu seçin."
+      },
+      "event_target_not_carried": {
+        "title": "Bazı cihazlarla sınırlı olay işi",
+        "line": "Bir olayın başlattığı akış, olayın cihazında çalışır. Taşıma, akışı bu işin cihazlarıyla sınırlayamaz; bu nedenle hedefi tüm cihazlar olana kadar iş olduğu gibi kalır."
+      },
       "targets_over_cap": {
         "title": "Çok fazla cihaz",
         "line": "Bu iş 400'den fazla cihazı hedefliyor; bir akış adımı en fazla 500 cihazda çalışır."
@@ -887,6 +895,11 @@
     "limits": "Her çalıştırma en fazla {{devices}} cihaza ulaşır ve en fazla {{notices}} bildirim gönderir. Bir akışta en fazla {{steps}} adım olabilir.",
     "save": "Kaydet",
     "saveAndEnable": "Kaydet ve etkinleştir",
+    "firstSave": {
+      "eventLimit": "Kaydetmek bu eski akışı günceller. Akış etkinleştirildiğinde olaylar her kuruluş için dakikada en fazla {{runs}} çalıştırma başlatır.",
+      "eventLimitAndRunNow": "Kaydetmek bu eski akışı günceller. Akış etkinleştirildiğinde olaylar her kuruluş için dakikada en fazla {{runs}} çalıştırma başlatır ve \"Şimdi çalıştır\" seçeneği kullanılabilir olur.",
+      "runNow": "Kaydetmek bu eski akışı günceller. Akış etkinleştirildiğinde \"Şimdi çalıştır\" seçeneği kullanılabilir olur."
+    },
     "shadow": {
       "title": "Karşılaştırma sıfırlansın mı?",
       "message": "Bu akış bir işten taşındı ve hâlâ onunla karşılaştırılıyor. Bir değişikliği kaydetmek karşılaştırma kanıtlarını sıfırlar ve karşılaştırma yeniden başlar."

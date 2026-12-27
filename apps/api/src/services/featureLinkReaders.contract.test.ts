@@ -184,7 +184,7 @@ const DIRECT_READ_ALLOWLIST = new Set([
   // and, when it has none, its parent's OWN link, so an unreadable parent fails
   // closed (the view would read it as "no link"). Same reading as the arming
   // helpers in services/configurationPolicy.ts; it resolves nothing per device.
-  'services/configPolicyExecutableRules.ts',
+  'services/configPolicySoftwarePolicyLink.ts',
   // PAM link gate: the same reading as the file above, for the `pam` link (a
   // policy's OWN link, else its parent's OWN link, so an unreadable parent
   // fails closed). It decides who may write or assign; it resolves nothing per

@@ -35,6 +35,14 @@ import {
 export const GUARDED_DISCOVERY_MIN_AGENT_VERSION = '999.0.0';
 
 /**
+ * The agent release that a restore of a quarantined file needs: it puts the
+ * file back in the folder it came from, under its own name, with its mode and
+ * owner (agent/internal/security/quarantine.go). Equal to the release that
+ * carries this restore.
+ */
+export const THREAT_RESTORE_MIN_AGENT_VERSION = '0.134.0';
+
+/**
  * Learned networks (#12369 E7): the first agent release with the guarded SNMP poll and network
  * checks. A placeholder like the one above. The checks have their own value because they ship in
  * a later release than the scan.
@@ -64,6 +72,9 @@ export const COMMAND_MIN_AGENT_VERSION: Readonly<Record<string, string>> = Objec
   // agent version, again at delivery (services/deviceLock.ts lockRefusal /
   // lockDeliveryCancel, applied in partitionClaimable).
   lock: LOCK_MIN_AGENT_VERSION,
+  // Read before a restore is queued and again when it is delivered
+  // (services/threatActions.ts).
+  security_threat_restore: THREAT_RESTORE_MIN_AGENT_VERSION,
 });
 
 /** Fails closed: null, unparseable and older versions are all false. */

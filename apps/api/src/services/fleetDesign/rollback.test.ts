@@ -15,6 +15,12 @@ const configPolicyMock = vi.hoisted(() => ({
 }));
 vi.mock('../configurationPolicy', () => configPolicyMock);
 
+const CODE_AUTHORITY = vi.hoisted(() => ({ scriptsExecute: false, canAccessOrg: () => false }));
+const codeAuthorityForToolCaller = vi.hoisted(() => vi.fn());
+vi.mock('../configPolicyCodeAuthoring', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../configPolicyCodeAuthoring')>(),
+  codeAuthorityForToolCaller,
+}));
 const deviceGroupDeleteMock = vi.hoisted(() => ({ deleteDeviceGroup: vi.fn() }));
 vi.mock('../deviceGroupDelete', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../deviceGroupDelete')>();
@@ -156,6 +162,7 @@ function lockedOk() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  codeAuthorityForToolCaller.mockResolvedValue(CODE_AUTHORITY);
   dbHolder.selectQueues.clear();
   dbHolder.updateQueues.clear();
   dbHolder.updates.length = 0;
@@ -529,7 +536,7 @@ describe('rollbackFleetDesign — function row (group + assessments)', () => {
 
     expect(deviceFunctionMock.restoreDeviceFunction).toHaveBeenCalledWith({ deviceId: 'd1', orgId: ORG, assessmentId: 'prior-1', userId: USER });
     expect(deviceFunctionMock.restoreDeviceFunction).toHaveBeenCalledWith({ deviceId: 'd2', orgId: ORG, assessmentId: null, userId: USER });
-    expect(deviceGroupDeleteMock.deleteDeviceGroup).toHaveBeenCalledWith('g1', { orgId: ORG }, { allowAssignmentsOf: new Set() });
+    expect(deviceGroupDeleteMock.deleteDeviceGroup).toHaveBeenCalledWith('g1', { orgId: ORG }, { allowAssignmentsOf: new Set(), codeAuthority: CODE_AUTHORITY });
     expect(result.rolledBack).toEqual(['functions:file_server']);
   });
 
@@ -618,7 +625,7 @@ describe('rollbackFleetDesign — a created group another policy now targets', (
 
     expect(result.refused).toEqual([]);
     expect(result.rolledBack).toEqual(['policy:file_server', 'functions:file_server']);
-    expect(deviceGroupDeleteMock.deleteDeviceGroup).toHaveBeenCalledWith('g1', { orgId: ORG }, { allowAssignmentsOf: new Set(['p1']) });
+    expect(deviceGroupDeleteMock.deleteDeviceGroup).toHaveBeenCalledWith('g1', { orgId: ORG }, { allowAssignmentsOf: new Set(['p1']), codeAuthority: CODE_AUTHORITY });
   });
 
   it('hands the group back when a policy is assigned to it after the early check: the delete itself refuses', async () => {
@@ -637,7 +644,7 @@ describe('rollbackFleetDesign — a created group another policy now targets', (
 
     const result = await rollbackFleetDesign(makeAuth(), RUN);
 
-    expect(deviceGroupDeleteMock.deleteDeviceGroup).toHaveBeenCalledWith('g1', { orgId: ORG }, { allowAssignmentsOf: new Set(['p1']) });
+    expect(deviceGroupDeleteMock.deleteDeviceGroup).toHaveBeenCalledWith('g1', { orgId: ORG }, { allowAssignmentsOf: new Set(['p1']), codeAuthority: CODE_AUTHORITY });
     expect(result.rolledBack).toEqual(['policy:file_server']);
     expect(result.refused).toEqual([{ itemRef: 'functions:file_server', reason: 'modified_since_apply' }]);
     expect(ledgerMock.markRolledBack).not.toHaveBeenCalledWith(['function-1'], ORG, USER);
@@ -673,7 +680,7 @@ describe('rollbackFleetDesign — a created group another policy now targets', (
     expect(result).toEqual({ rolledBack: ['policy:file_server', 'functions:file_server'], refused: [] });
     expect(configPolicyMock.updateConfigPolicy).toHaveBeenCalledWith('p1', { status: 'archived' }, expect.anything());
     expect(deviceFunctionMock.restoreDeviceFunction).toHaveBeenCalledWith({ deviceId: 'd1', orgId: ORG, assessmentId: 'prior-1', userId: USER });
-    expect(deviceGroupDeleteMock.deleteDeviceGroup).toHaveBeenCalledWith('g1', { orgId: ORG }, { allowAssignmentsOf: new Set(['p1']) });
+    expect(deviceGroupDeleteMock.deleteDeviceGroup).toHaveBeenCalledWith('g1', { orgId: ORG }, { allowAssignmentsOf: new Set(['p1']), codeAuthority: CODE_AUTHORITY });
   });
 
   it('a reused group keeps its other policies and still has the apply\'s membership undone', async () => {

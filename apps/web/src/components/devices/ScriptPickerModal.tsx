@@ -51,7 +51,7 @@ type ScriptPickerModalProps = {
   deviceHostname?: string;
   deviceOs?: OSType | OSType[];
   // Single-device context only: enables the RDS session-target dropdown for
-  // runAs=user when the device reports on-demand helper lifecycle.
+  // runs as the logged-in user when the device reports on-demand helper lifecycle.
   deviceId?: string;
   helperLifecycleMode?: 'always-on' | 'on-demand' | null;
   /**
@@ -117,19 +117,26 @@ export default function ScriptPickerModal({
   const [runAsChoice, setRunAsChoice] = useState<ScriptRunAsSelection | null>(null);
   // The parameter step's context, prefilled for the selected script and bound
   // to it: a hand-made change survives Back + re-selecting the same script, and
-  // a different script starts again from its own saved value.
-  const [scriptRunAs, setScriptRunAs] = useState<{ scriptId: string; value: ScriptRunAsSelection } | null>(null);
+  // a different script starts again from its own saved value. Its session starts
+  // from the one chosen in the list.
+  const [scriptRunAs, setScriptRunAs] = useState<
+    { scriptId: string; value: ScriptRunAsSelection; sessionId?: number } | null
+  >(null);
 
   // RDS session targeting: only offered for a single on-demand device when
   // running as the logged-in user. All sessions (incl. disconnected) are
   // selectable for scripts — a process keeps running in a disconnected session.
   const [liveSessions, setLiveSessions] = useState<LiveSession[]>([]);
+  // The session chosen in the list, for every script that runs as the user.
   const [targetSessionId, setTargetSessionId] = useState<number | undefined>();
   const sessionTargetEligible = showRunAsSelector && helperLifecycleMode === 'on-demand' && !!deviceId;
   // The session for a run in `runAs`: only a user run on an eligible device
-  // carries one (the API refuses it for anything else).
-  const sessionFor = (runAs: ScriptRunAsSelection) =>
-    sessionTargetEligible && runAs === 'user' ? targetSessionId : undefined;
+  // carries one (the API refuses it for anything else), and only one that the
+  // dropdown lists, so that what is sent is what is shown.
+  const sessionFor = (runAs: ScriptRunAsSelection, sessionId: number | undefined) =>
+    sessionTargetEligible && runAs === 'user' && liveSessions.some((session) => session.sessionId === sessionId)
+      ? sessionId
+      : undefined;
 
   // Parameter step state
   const [view, setView] = useState<'list' | 'params'>('list');
@@ -137,9 +144,12 @@ export default function ScriptPickerModal({
   const [paramValues, setParamValues] = useState<Record<string, unknown>>({});
   const [paramError, setParamError] = useState<string | undefined>();
 
-  // Whichever control is on screen decides whether the session dropdown shows.
+  // Whichever control is on screen decides whether a session can be chosen.
+  // "Script default" is a user run for the scripts saved that way.
   const visibleRunAs = view === 'params' ? scriptRunAs?.value ?? null : runAsChoice;
-  const showSessionTarget = sessionTargetEligible && visibleRunAs === 'user';
+  const showSessionTarget = isOpen && sessionTargetEligible
+    && (visibleRunAs === 'user'
+      || (visibleRunAs === null && scripts.some((script) => launchRunContextFor(script.runAs) === 'user')));
 
   useEffect(() => {
     if (isOpen) {
@@ -246,10 +256,7 @@ export default function ScriptPickerModal({
     // fires the instant they click the row. Only a script with no parameters
     // at all runs straight through.
     if (!script.parameters || script.parameters.length === 0) {
-      // Only a session the operator could see here: the list-step dropdown
-      // shows for an explicit "Logged-in user" alone, so a session left over
-      // from another script's parameter step must not ride along.
-      if (onSelect(script, runAs, undefined, runAsChoice === 'user' ? sessionFor(runAs) : undefined) === false) return;
+      if (onSelect(script, runAs, undefined, sessionFor(runAs, targetSessionId)) === false) return;
       onClose();
       return;
     }
@@ -273,11 +280,7 @@ export default function ScriptPickerModal({
     }
     setParamValues(defaults);
     if (scriptRunAs?.scriptId !== script.id) {
-      setScriptRunAs({ scriptId: script.id, value: runAs });
-      // A session picked on another script's parameter step belongs to that
-      // script; one picked on the list step (explicit "Logged-in user") is the
-      // operator's list-level choice and stays.
-      if (runAsChoice !== 'user') setTargetSessionId(undefined);
+      setScriptRunAs({ scriptId: script.id, value: runAs, sessionId: sessionFor(runAs, targetSessionId) });
     }
     setSelectedScript(script);
     setParamError(undefined);
@@ -291,17 +294,16 @@ export default function ScriptPickerModal({
   // where both halves are known. Advisory only: the server gate is
   // authoritative and the operator may still submit.
   const paramRunAs: ScriptRunAsSelection = scriptRunAs?.value ?? 'system';
+  const paramSessionId = sessionFor(paramRunAs, scriptRunAs?.sessionId);
   const secretsBlocked = hasSecretParameters(selectedScript?.parameters)
-    && secretsBlockedForRun({ runAs: paramRunAs, targetSessionId: sessionFor(paramRunAs) });
+    && secretsBlockedForRun({ runAs: paramRunAs, targetSessionId: paramSessionId });
 
-  const sessionTargetProp = sessionTargetEligible
-    ? {
-        sessions: liveSessions,
-        value: targetSessionId ?? null,
-        onChange: (value: number | null) => setTargetSessionId(value ?? undefined),
-        testId: 'script-session-target',
-      }
-    : undefined;
+  const sessionTargetFor = (value: number | undefined, choose: (sessionId: number | undefined) => void) => ({
+    sessions: liveSessions,
+    value: value ?? null,
+    onChange: (next: number | null) => choose(next ?? undefined),
+    testId: 'script-session-target',
+  });
 
   const handleBack = () => {
     setSelectedScript(null);
@@ -317,7 +319,7 @@ export default function ScriptPickerModal({
       setParamError(error);
       return;
     }
-    if (onSelect(selectedScript, paramRunAs, paramValues, sessionFor(paramRunAs)) === false) return;
+    if (onSelect(selectedScript, paramRunAs, paramValues, paramSessionId) === false) return;
     onClose();
   };
 
@@ -371,24 +373,34 @@ export default function ScriptPickerModal({
                   ))}
                 </select>
               )}
-              {showRunAsSelector && (
-                <RunContextSelect
-                  id="script-picker-run-as"
-                  showLabel
-                  value={runAsChoice}
-                  onChange={(next) => {
-                    setRunAsChoice(next);
-                    // A new list-level decision supersedes one made for a
-                    // script, session included.
-                    setScriptRunAs(null);
-                    setTargetSessionId(undefined);
-                  }}
-                  allowScriptDefault
-                  testId="script-run-as"
-                  sessionTarget={sessionTargetProp}
-                />
-              )}
             </div>
+            {/* In a row of its own: its hints are wide and would take the width of the search field. */}
+            {showRunAsSelector && (
+              <RunContextSelect
+                id="script-picker-run-as"
+                className="mt-2"
+                showLabel
+                value={runAsChoice}
+                onChange={(next) => {
+                  setRunAsChoice(next);
+                  // A new list-level decision supersedes one made for a
+                  // script, session included.
+                  setScriptRunAs(null);
+                  setTargetSessionId(undefined);
+                }}
+                allowScriptDefault
+                testId="script-run-as"
+                // "Script default" names no identity, so it asks for a session
+                // only when there is one to choose.
+                sessionTarget={showSessionTarget && (runAsChoice === 'user' || liveSessions.length > 0)
+                  ? sessionTargetFor(targetSessionId, (sessionId) => {
+                      setTargetSessionId(sessionId);
+                      // Like the identity: a new list-level choice supersedes a script's own.
+                      setScriptRunAs(null);
+                    })
+                  : undefined}
+              />
+            )}
           </div>
 
           {/* Content */}
@@ -560,7 +572,10 @@ export default function ScriptPickerModal({
                   if (next) setScriptRunAs({ scriptId: scriptRunAs.scriptId, value: next });
                 }}
                 testId="script-param-run-as"
-                sessionTarget={sessionTargetProp}
+                sessionTarget={showSessionTarget
+                  ? sessionTargetFor(scriptRunAs.sessionId, (sessionId) =>
+                      setScriptRunAs((current) => current && { ...current, sessionId }))
+                  : undefined}
               />
             )}
             {selectedScript?.parameters && (

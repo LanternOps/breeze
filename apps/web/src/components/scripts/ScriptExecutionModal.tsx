@@ -17,7 +17,7 @@ import ScriptParametersForm, { validateParameters as validateParamsHelper } from
 import { useDeviceOptions, type UseDeviceOptionsResult } from '../../hooks/useDeviceOptions';
 import { DeviceOptionPicker } from '../filters/DeviceOptionPicker';
 import GroupTargetPicker, { type GroupSelectionSummary } from './GroupTargetPicker';
-import { launchRunContextFor } from '../common/RunContext';
+import { launchRunContextFor, RunContextPermissionHint, useMayChooseRunContext } from '../common/RunContext';
 import {
   MAX_SCRIPT_RUN_TARGETS,
   describeScriptExecuteError,
@@ -107,6 +107,7 @@ export default function ScriptExecutionModal({
   );
   const [parameters, setParameters] = useState<Record<string, string | number | boolean>>({});
   const [runAs, setRunAs] = useState<'system' | 'user'>('system');
+  const mayChooseRunAs = useMayChooseRunContext();
   const [executionState, setExecutionState] = useState<ExecutionState>('idle');
   const [admissionResult, setAdmissionResult] = useState<ScriptExecuteResult | null>(null);
   // #8599 — what the operator is targeting. Component state, not the URL hash:
@@ -569,12 +570,14 @@ export default function ScriptExecutionModal({
             <h3 className="text-sm font-semibold">{t('scriptExecutionModal.fields.runAs')}</h3>
             <select
               value={runAs}
+              aria-describedby={mayChooseRunAs ? undefined : 'script-run-as-hint'}
               onChange={e => setRunAs(e.target.value as 'system' | 'user')}
               className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring sm:w-80"
             >
-              <option value="system">{t('scriptExecutionModal.runAs.system')}</option>
-              <option value="user">{t('scriptExecutionModal.runAs.user')}</option>
+              <option value="system" disabled={!mayChooseRunAs && runAs !== 'system'}>{t('scriptExecutionModal.runAs.system')}</option>
+              <option value="user" disabled={!mayChooseRunAs && runAs !== 'user'}>{t('scriptExecutionModal.runAs.user')}</option>
             </select>
+            <RunContextPermissionHint id="script-run-as-hint" />
             <p className="text-xs text-muted-foreground">
               {runAs === 'system'
                 ? t('scriptExecutionModal.runAs.systemDescription')

@@ -25,7 +25,7 @@ import DeviceEdrPanel from './DeviceEdrPanel';
 import TpmKeyPanel from './TpmKeyPanel';
 
 type ThreatSeverity = 'low' | 'medium' | 'high' | 'critical';
-type ThreatStatus = 'active' | 'quarantined' | 'removed';
+type ThreatStatus = 'active' | 'quarantined' | 'removed' | 'restored';
 type ScanStatus = 'queued' | 'running' | 'completed' | 'failed' | 'cancelled' | 'expired';
 
 type BreezeThreatAction = 'quarantine' | 'remove' | 'restore';
@@ -68,7 +68,8 @@ const severityBadge: Record<ThreatSeverity, string> = {
 const statusBadge: Record<ThreatStatus, string> = {
   active: 'bg-red-500/15 text-red-700 border-red-500/30',
   quarantined: 'bg-amber-500/20 text-amber-800 border-amber-500/40',
-  removed: 'bg-emerald-500/20 text-emerald-700 border-emerald-500/40'
+  removed: 'bg-emerald-500/20 text-emerald-700 border-emerald-500/40',
+  restored: 'bg-muted text-muted-foreground border-border'
 };
 
 const scanStatusBadge: Record<ScanStatus, string> = {

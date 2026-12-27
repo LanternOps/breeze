@@ -2453,6 +2453,10 @@
       "permittedOnly": "İzinli, zorunlu değil",
       "permittedOnlyHelp": "Kurulu olduğu yerde izinlidir; hiçbir zaman eksik olarak raporlanmaz veya kurulmaz.",
       "permittedOnlyCleared": "\"İzinli, zorunlu değil\" yalnızca izin listesi kurallarına uygulanır, bu yüzden işaret kaldırıldı.",
+      "executableRulesKept_one": "Bu politikada ayrıca {{count}} yürütülebilir kural var. Kaydettiğinizde olduğu gibi kalır.",
+      "executableRulesKept_other": "Bu politikada ayrıca {{count}} yürütülebilir kural var. Kaydettiğinizde oldukları gibi kalırlar.",
+      "executableRulesKeptNewMode_one": "Bu politikada ayrıca {{count}} yürütülebilir kural var. Kaydettiğinizde olduğu gibi kalır ve yeni moda göre uygulanır.",
+      "executableRulesKeptNewMode_other": "Bu politikada ayrıca {{count}} yürütülebilir kural var. Kaydettiğinizde oldukları gibi kalırlar ve yeni moda göre uygulanırlar.",
       "autoRemove": "Bulunduğunda kaldır",
       "autoRemoveHelp": "Zorla açıkken, bu listenin yönettiği her cihazdan bulunduğu her seferde kaldırır.",
       "scope": "Kapsam",
@@ -2575,7 +2579,6 @@
       "failedToApprove": "Onaylanamadı",
       "failedToDeny": "Reddedilemedi",
       "failedToClearStatus": "Durum temizlenemedi",
-      "searchSoftware": "Arama yazılımı...",
       "uniqueSoftwareSummary": "{{total}} benzersiz yazılım",
       "vendor": "Satıcı",
       "devices": "Cihazlar",
@@ -2613,7 +2616,6 @@
       "clearKeepRemovingTitleMany": "{{formatted}} uygulamanın durumu temizlensin mi?",
       "clearKeepRemovingMessage": "\"Kaldırmaya devam et\" sona erer ve henüz hiçbir cihazın almadığı otomatik kaldırmalar iptal edilir. Kaldırmayı zaten çalıştıran bir cihaz onu tamamlar.",
       "chooseOrganizationToChange": "Yazılım listelerini değiştirmek için bir kuruluş seçin",
-      "filterByName": "Bu listeyi yazılım adına göre filtrele...",
       "tableLabel": "Yazılım başlıkları",
       "bulk": {
         "codeNotFound": "bu kuruluşun envanterinde yok",
@@ -3021,6 +3023,16 @@
       "deviceNotEligible": "Sırası geldiğinde cihaz artık kurulum alamıyordu, bu nedenle ona hiçbir şey gönderilmedi.",
       "movedOrganization": "Cihaz başka bir kuruluşa taşındı, bu nedenle ona hiçbir şey gönderilmedi.",
       "requesterInactive": "Dağıtımı oluşturan kullanıcı artık etkin değil, bu nedenle cihaza hiçbir şey gönderilmedi."
+    }
+  },
+  "inventoryFilters": {
+    "category": "Yazılım",
+    "search": "Yazılım adlarında ara",
+    "rowsLoading": "Liste yüklenene kadar kullanılamaz.",
+    "refused": {
+      "notHere": "Yazılım listesi buna göre filtrelenemez",
+      "twice": "Liste, politika durumu için tek bir koşul kabul eder",
+      "value": "Politika durumu, listedeki bir veya daha fazla durumu kabul eder"
     }
   },
   "policyRecord": {

@@ -489,6 +489,7 @@
     "notExact": "Nicht genau gelesen",
     "notExactReason": "Dieser Wert konnte nicht genau gelesen werden und lässt sich hier deshalb nicht bearbeiten. Beim Speichern würde er verändert.",
     "lineBreaksReason": "Dieser Wert enthält Zeilenumbrüche oder leere Zeilen, die dieser Dialog nicht erhalten kann, und lässt sich deshalb hier nicht bearbeiten. Beim Speichern würde er sich ändern.",
+    "readOnlyReason": "Sie können die Registrierung ansehen, aber nicht ändern: Änderungen laufen mit den Rechten des Breeze-Agenten und erfordern daher die Berechtigung zum Ausführen von Skripten (scripts.execute). Bitten Sie einen Administrator darum.",
     "keysTruncated_one": "Das Gerät hat nur {{count}} Schlüssel aufgelistet. Es gibt weitere.",
     "keysTruncated_other": "Das Gerät hat nur die ersten {{count}} Schlüssel aufgelistet. Es gibt weitere.",
     "valuesTruncated_one": "Das Gerät hat nur {{count}} Wert aufgelistet. Dieser Schlüssel enthält weitere.",

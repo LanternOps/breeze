@@ -115,8 +115,9 @@ describe('the ring in view', () => {
     answers[listOf(B)] = () => new Promise(() => {});
     fireEvent.change(ringChoice(), { target: { value: B } });
     await screen.findByTestId('patch-list-loading');
-    expect(screen.getByTestId('patch-bulk-approve')).toBeDisabled();
-    expect(screen.getByTestId('patch-bulk-decline')).toBeDisabled();
+    // The ticks were of the ring before.
+    expect(screen.queryByTestId('patch-bulk-approve')).toBeNull();
+    expect(screen.queryByTestId('patch-bulk-decline')).toBeNull();
   });
 
   it('keeps its list when the read of the ring before fails late', async () => {
