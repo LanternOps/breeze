@@ -234,7 +234,7 @@ function withFilesNote(reason: string, n: NormalizedInboundEmail): string {
  * organization. Another partner that connects the same address has another row.
  */
 async function mailboxIsOf(partnerId: string | null | undefined, generation: MailboxGenerationContext): Promise<boolean> {
-  if (!partnerId || partnerId !== generation.partnerId) return false;
+  if (!partnerId) return false;
   const [connection] = await db.select({ id: ticketMailboxConnections.id }).from(ticketMailboxConnections)
     .where(and(eq(ticketMailboxConnections.id, generation.connectionId), eq(ticketMailboxConnections.partnerId, partnerId)))
     .limit(1);
