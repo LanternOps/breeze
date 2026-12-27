@@ -1029,11 +1029,11 @@ resolve_install_compose_files() {
 # For an install with one API container: goes on as before this script read
 # COMPOSE_FILE. $1 says why the list is not used.
 use_base_file_alone() {
-  local remedy="Correct COMPOSE_FILE in ${ENV_FILE}."
+  local source="COMPOSE_FILE is set in ${ENV_FILE}."
 
   COMPOSE_FILES=("${COMPOSE_FILE}")
-  [[ -z "${CALLER_COMPOSE_FILE}" ]] || remedy="It comes from this shell and goes before the one in ${ENV_FILE}: unset it there, or correct it."
-  warn "COMPOSE_FILE is not used: $1. Going on with ${COMPOSE_FILE} alone. ${remedy}$(unlisted_override_note)"
+  [[ -z "${CALLER_COMPOSE_FILE}" ]] || source="COMPOSE_FILE is set in this shell, which goes before ${ENV_FILE}: unset or correct it there."
+  warn "COMPOSE_FILE is not used: $1. Going on with ${COMPOSE_FILE} alone. ${source}$(unlisted_override_note)"
 }
 
 # With docker-compose.yml alone, Compose recreates `api` as the process that also
@@ -1169,13 +1169,13 @@ check_multi_api_proxy_file() {
     || fail "BREEZE_AI_SLOT is ${ai_slot}, which is not one of BREEZE_API_SLOTS (${slots}). The proxy does not start with that."
 }
 
-# Reads the whole list, staged files included, with ENV_FILE, before the staged
-# files (and, with --upgrade, the staged .env) replace the installed ones. $1 =
+# Reads the whole list, staged files included, with the .env in $1, before the
+# staged files (and, with --upgrade, that .env) replace the installed ones. $2 =
 # `pull`: also pulls the images, so that an image of another file than
 # docker-compose.yml cannot stop an upgrade halfway. A list that fails here is an
 # error with several API containers; with one, docker-compose.yml goes on alone.
 check_staged_compose_files() {
-  local file problem="" files=() installed=("${COMPOSE_FILES[@]}")
+  local file problem="" files=() installed=("${COMPOSE_FILES[@]}") real_env="${ENV_FILE}"
 
   (( ${#COMPOSE_FILES[@]} > 1 )) || return 0
   docker compose version >/dev/null 2>&1 || return 0
@@ -1183,16 +1183,18 @@ check_staged_compose_files() {
     files+=("$(staged_multi_api_file "deploy/${file##*/}" "${file}")")
   done
   COMPOSE_FILES=("${files[@]}")
+  ENV_FILE="$1"
   if ! compose config --quiet; then
     problem="its files do not render for Breeze ${SELECTED_BREEZE_VERSION} (reason above)"
-  elif [[ "${1:-}" == "pull" ]]; then
+  elif [[ "${2:-}" == "pull" ]]; then
     log "Pulling the images of every Compose file before .env changes."
     compose pull || problem="an image of its files cannot be pulled (reason above)"
   fi
+  ENV_FILE="${real_env}"
   COMPOSE_FILES=("${installed[@]}")
   [[ -n "${problem}" ]] || return 0
   if lists_multi_api_override; then
-    fail "COMPOSE_FILE cannot be used: ${problem}. ${COMPOSE_FILE} and the other files in it are yours to update: compare them with that release, then run this again."
+    fail "COMPOSE_FILE cannot be used: ${problem}. Nothing was started. Correct that (a listed file may be older than the release), then run this again."
   fi
   use_base_file_alone "${problem}"
 }
@@ -5146,7 +5148,7 @@ validate_compose_config() {
   section "Compose Validation"
   check_staged_multi_api_files
   check_multi_api_proxy_file
-  check_staged_compose_files
+  check_staged_compose_files "${ENV_FILE}"
   install_staged_multi_api_files
   compose config >/dev/null
   log "${C_OK}Compose configuration rendered successfully.${C_RESET}"
@@ -5636,13 +5638,11 @@ stage_upgraded_env() {
   stage_multi_api_files
   check_staged_multi_api_files
   check_multi_api_proxy_file
-  ENV_FILE="${UPGRADE_STAGED_ENV}"
   if [[ "${NO_UP}" == "true" ]]; then
-    check_staged_compose_files
+    check_staged_compose_files "${UPGRADE_STAGED_ENV}"
   else
-    check_staged_compose_files pull
+    check_staged_compose_files "${UPGRADE_STAGED_ENV}" pull
   fi
-  ENV_FILE="${real_env}"
 
   backup_file "${ENV_FILE}"
   local staged="${UPGRADE_STAGED_ENV}"

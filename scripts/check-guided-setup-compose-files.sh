@@ -348,6 +348,7 @@ expect_one_warning() {
   local label="$1" output="$2"
   [[ "$(grep -c '^\[warn\]' <<< "${output}")" == 1 ]] || fail "${label}: expected exactly one warning:\n${output}"
   grep -q '^\[warn\] COMPOSE_FILE is not used: ' <<< "${output}" || fail "${label}: unexpected warning:\n${output}"
+  if grep -q '^\[warn\].*\.env\.upgrade\.' <<< "${output}"; then fail "${label}: the warning names a temporary file:\n${output}"; fi
 }
 for entry in "${UNUSABLE[@]}"; do
   label="one container, ${entry%% *}"
@@ -476,6 +477,7 @@ if grep -q "Downloading ${OVERRIDE%/*}" <<< "${output}"; then fail "files were f
 before="$(snapshot "${stops}")"
 if output="$(STUB_FAIL=".env.upgrade.* pull " upgrade "${stops}")"; then fail "an image that cannot be pulled must stop --upgrade:\n${output}"; fi
 grep -q 'cannot be pulled' <<< "${output}" || fail "unexpected message for a failed pull:\n${output}"
+if grep -q '\[error\].*\.env\.upgrade\.' <<< "${output}"; then fail "the message names a temporary file:\n${output}"; fi
 [[ "$(snapshot "${stops}")" == "${before}" ]] || fail "a failed pull left the install half upgraded:\n$(diff <(echo "${before}") <(snapshot "${stops}"))"
 
 # The proxy file: each part looked for is one the renderer cannot do without, and
@@ -626,7 +628,8 @@ expect_base_boot() {
   : > "${STUB_LOG}"
   output="$(helper up)" || fail "${label}: helper up must go on:\n${output}"
   expect_one_warning "${label}" "${output}"
-  if [[ -n "$(calls | grep '^compose' | grep -vF -- "${args} ")" ]]; then fail "${label}: expected docker-compose.yml alone:\n$(calls)"; fi
+  # `version` and `config --quiet` only look at the list.
+  if [[ -n "$(calls | grep '^compose' | grep -vE '^compose version$| config --quiet$' | grep -vF -- "${args} ")" ]]; then fail "${label}: expected docker-compose.yml alone:\n$(calls)"; fi
   grep -qxF -- "${args} up -d --pull never portal" <<< "$(calls)" || fail "${label}: not everything was started:\n$(calls)"
 }
 rm -f "${shell_only}/docker-compose.monitoring.yml"
@@ -636,6 +639,9 @@ for entry in "${UNUSABLE[@]}"; do
   render_helper "${dir}"
   expect_base_boot "boot, ${entry%% *}" "${dir}"
 done
+dir="$(new_install boot-render "COMPOSE_FILE=docker-compose.yml:docker-compose.monitoring.yml")"
+render_helper "${dir}"
+STUB_FAIL="docker-compose.monitoring.yml*config --quiet" expect_base_boot "boot, files that do not render together" "${dir}"
 # A service of another file that does not start must not keep Breeze's own down.
 extra="$(new_install boot-extra "COMPOSE_FILE=docker-compose.yml:docker-compose.monitoring.yml")"
 render_helper "${extra}"

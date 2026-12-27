@@ -28,7 +28,7 @@ const otherSuites = new Map([
 // These existing Compose/setup guards use arbitrary bash (including eval and generated
 // scripts). Only their reviewed bodies are leaves. Changes go through the resolver.
 const reviewedShell = new Map([
-  ['scripts/check-guided-setup-compose-files.sh', 'c1cb068d96630ef68570de4ca53de78eb664052ace625df9465207031ae6b65a'],
+  ['scripts/check-guided-setup-compose-files.sh', 'd198c2521ec69e5d05ddbf58b4a88cad21f03cfacc2c4e4e4b3c7d7bc0ed900b'],
   ['scripts/check-guided-setup-compose-rewrites.sh', '9185b3c04de96b0f483c5064b091cfadb9ef85f91bbe1b62736517e1a42a3150'],
   ['scripts/check-guided-setup-default-project.sh', '36a63f0adc109df95bffa058f6f4b7498a8e07f6617556be1e7a06cc4771c85c'],
   ['scripts/check-selfhost-db-urls.sh', 'eae5ca738bebc4a147186cba2a2935ce5273fce6a644ef3935d3136d2788049f'],
