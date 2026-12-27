@@ -58,7 +58,7 @@ it('a record that loads has the card its header will have, so the page does not 
   try {
     render(<><LoadingState layout="record" framed testId="rec-loading" /><LoadingState layout="record" testId="plain" /></>);
     act(() => void vi.advanceTimersByTime(1000));
-    expect(screen.getByTestId('rec-loading-header')).toHaveClass('rounded-lg', 'border', 'bg-card', 'p-4', 'shadow-xs', 'md:p-6');
+    expect(screen.getByTestId('rec-loading-header')).toHaveClass('rounded-lg', 'border', 'bg-card', 'p-6', 'max-md:p-4', 'shadow-xs');
     expect(screen.getByTestId('plain-header')).not.toHaveClass('border');
   } finally {
     vi.useRealTimers();

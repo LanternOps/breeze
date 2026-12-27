@@ -81,7 +81,7 @@ const SHAPES: Record<'record' | 'cards' | 'block', (testId: string, rows?: numbe
   // Title, identity line and one action; the tab strip; the first panel.
   record: (testId, rows, framed) => (
     <div className="space-y-6">
-      <div className={`flex items-start justify-between gap-4${framed ? ' rounded-lg border bg-card p-4 shadow-xs md:p-6' : ''}`} data-testid={`${testId}-header`}>
+      <div className={`flex items-start justify-between gap-4${framed ? ' rounded-lg border bg-card p-6 shadow-xs max-md:p-4' : ''}`} data-testid={`${testId}-header`}>
         <div className="min-w-0 flex-1 space-y-2">
           <div className={`h-7 w-64 max-w-full ${BONE}`} />
           <div className={`h-4 w-40 max-w-full ${BONE}`} />

@@ -255,9 +255,10 @@ describe('RecordHeader: identity and scope', () => {
   });
 
   it('is a card, but not inside a pane that has its own frame', () => {
-    const card = ['rounded-lg', 'border', 'bg-card', 'shadow-xs'];
+    // `p-6` by itself is the class that the compact and dense settings change, as on every other card.
+    const card = ['rounded-lg', 'border', 'bg-card', 'shadow-xs', 'p-6', 'max-md:p-4'];
     const page = draw({});
-    expect(screen.getByTestId('rec-header')).toHaveClass(...card);
+    expect(screen.getByTestId('rec-header')).toHaveClass(...card, 'gap-3');
     page.unmount();
     render(
       <RecordHeader kind="ticket" id="t" record={{}} spec={{ title: 'Printer', scope: { orgId: ORG }, actions: [] }} can={() => true} framed={false} testId="rec" />,

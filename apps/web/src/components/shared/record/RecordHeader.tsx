@@ -176,7 +176,7 @@ export function RecordHeader<T>({ kind, id, record, spec, breadcrumbs, can, clas
         data-testid={slot('header', 'header')}
         // Side by side while the title keeps 20rem beside the actions in one line. Measured on the
         // header, not on the window: the sidebar and a docked panel take their part of that.
-        className={`flex flex-wrap items-center justify-between gap-x-4 gap-y-3${framed ? ' rounded-lg border bg-card p-4 shadow-xs md:p-6' : ''}`}
+        className={`flex flex-wrap items-center justify-between gap-3${framed ? ' rounded-lg border bg-card p-6 shadow-xs max-md:p-4' : ''}`}
       >
         <div className="min-w-0 flex-[1_1_20rem]">
           <div className={`flex flex-wrap items-center gap-x-3 gap-y-1${spec.heading?.clamp ? ' flex-col max-md:items-start md:flex-row' : ''}`}>
