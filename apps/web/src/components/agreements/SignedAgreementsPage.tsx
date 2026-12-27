@@ -480,7 +480,7 @@ export default function SignedAgreementsPage({
                     )}
                   </td>
                   {!lockedContractId && (
-                    <td className="px-3 py-2">
+                    <td className="max-w-48 px-3 py-2" title={doc.contractName ?? undefined}>
                       {/* The name is sent only to a reader who may open the contract. */}
                       {doc.contractId && doc.contractName ? (
                         <EntityLink kind="contract" id={doc.contractId} name={doc.contractName} testId="signed-agreement-contract-link" />

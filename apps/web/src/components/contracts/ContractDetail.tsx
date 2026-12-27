@@ -334,7 +334,7 @@ export default function ContractDetail({ detail, onChanged, agreementsVersion = 
     <div className="space-y-6" data-testid="contract-detail">
       <div className="grid gap-6 lg:grid-cols-[1fr_320px]">
         {/* ── header (read-only) + lines + period history ───────────────── */}
-        <div className="space-y-6">
+        <div className="min-w-0 space-y-6">
           <RelatedContractsNotice related={detail.relatedContracts} adopt={adoptDraft} />
           <div className="rounded-lg border bg-card p-4 shadow-xs" data-testid="contract-header">
             <dl className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">

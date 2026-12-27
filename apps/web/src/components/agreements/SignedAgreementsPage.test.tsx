@@ -309,6 +309,9 @@ describe('SignedAgreementsPage', () => {
     const contract = within(rows[0]).getByTestId('signed-agreement-contract-link');
     expect(contract).toHaveAttribute('href', '/contracts/ct-9');
     expect(contract).toHaveTextContent('Acme managed services');
+    // A long name is cut, so that the buttons of the row stay in view.
+    expect(contract.closest('td')).toHaveClass('max-w-48');
+    expect(contract.closest('td')).toHaveAttribute('title', 'Acme managed services');
     const template = within(rows[0]).getByRole('link', { name: /MSA/ });
     expect(template).toHaveAttribute('href', '/agreements/templates/t-1');
   });

@@ -108,6 +108,8 @@ describe('InvoiceWorkspace', () => {
     const source = await screen.findByTestId('invoice-workspace-source');
     expect(within(source).getByRole('link', { name: 'From contract Managed IT' })).toHaveAttribute('href', '/contracts/c-1');
     expect(within(source).getByRole('link', { name: 'From quote Q-0007' })).toHaveAttribute('href', '/billing/quotes/q-1');
+    // A long contract name is cut on a phone instead of widening the page.
+    expect(source).toHaveClass('min-w-0', 'max-w-full');
   });
 
   it('says nothing of a source for an invoice that has none', async () => {

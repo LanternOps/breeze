@@ -227,12 +227,12 @@ export default function InvoiceWorkspace({ id }: Props) {
       metaSlot={showCustomer || hasSource ? (
         <>
           {showCustomer && (
-            <p className="text-sm text-muted-foreground" data-testid="invoice-workspace-customer">
+            <p className="min-w-0 max-w-full text-sm text-muted-foreground" data-testid="invoice-workspace-customer">
               <EntityLink kind="org" id={detail.invoice.orgId} name={detail.invoice.billToName!} tone="muted" />
             </p>
           )}
           {hasSource && (
-            <p className="flex flex-wrap gap-x-3 text-sm text-muted-foreground" data-testid="invoice-workspace-source">
+            <p className="flex min-w-0 max-w-full flex-wrap gap-x-3 text-sm text-muted-foreground" data-testid="invoice-workspace-source">
               {source?.contracts.map((c) => (
                 <EntityLink key={c.id} kind="contract" id={c.id} name={t('invoiceWorkspace.fromContract', { name: c.name })} tone="muted" />
               ))}
