@@ -51,6 +51,23 @@ describe('DiscoveryProfileForm', () => {
     expect(screen.queryByTestId('discovery-snmp-settings')).not.toBeInTheDocument();
   });
 
+  it.each(['', '0', '29', '2.5'])('refuses "%s" as the day of the month, says so beside it, and saves the one that is typed', (typed) => {
+    const onSubmit = vi.fn();
+    const { container } = render(<DiscoveryProfileForm initialValues={{ ...baseProfile, schedule: { ...baseProfile.schedule, cadence: 'monthly', dayOfMonth: '15' } }} sites={[]} onSubmit={onSubmit} />);
+    const day = screen.getByLabelText('Day of month');
+    fireEvent.change(day, { target: { value: typed } });
+    fireEvent.submit(container.querySelector('form')!);
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(day).toHaveAccessibleDescription('Enter a day from 1 to 28.');
+    expect(day).toBeInvalid();
+    expect(day).toHaveFocus();
+
+    fireEvent.change(day, { target: { value: '20' } });
+    expect(screen.queryByText('Enter a day from 1 to 28.')).not.toBeInTheDocument();
+    fireEvent.submit(container.querySelector('form')!);
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ schedule: expect.objectContaining({ dayOfMonth: '20' }) }));
+  });
+
   it.each(['daily', 'weekly', 'monthly'] as const)('refuses an empty start time (%s), says so beside it, and saves the one that is typed', (cadence) => {
     const onSubmit = vi.fn();
     const { container } = render(<DiscoveryProfileForm initialValues={{ ...baseProfile, schedule: { ...baseProfile.schedule, cadence } }} sites={[]} onSubmit={onSubmit} />);

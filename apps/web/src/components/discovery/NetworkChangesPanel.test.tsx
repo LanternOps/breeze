@@ -164,7 +164,7 @@ describe('NetworkChangesPanel empty state', () => {
 
     await waitFor(() => {
       expect(
-        desktop().getByText('No change events match the selected filters.')
+        desktop().getByText('No unacknowledged change events.')
       ).toBeInTheDocument();
     });
     expect(desktop().queryByTestId('changes-alerting-hint')).not.toBeInTheDocument();
@@ -184,7 +184,7 @@ describe('NetworkChangesPanel empty state', () => {
     // With p2 recording, the default 'all' view shows the generic message.
     await waitFor(() => {
       expect(
-        desktop().getByText('No change events match the selected filters.')
+        desktop().getByText('No unacknowledged change events.')
       ).toBeInTheDocument();
     });
 
@@ -235,7 +235,7 @@ describe('NetworkChangesPanel empty state', () => {
     // 'all' sites + one recording profile → generic message.
     await waitFor(() => {
       expect(
-        desktop().getByText('No change events match the selected filters.')
+        desktop().getByText('No unacknowledged change events.')
       ).toBeInTheDocument();
     });
 
@@ -255,7 +255,7 @@ describe('NetworkChangesPanel empty state', () => {
     await waitFor(() => {
       expect(screen.getByText('Profile metadata unavailable')).toBeInTheDocument();
     });
-    expect(desktop().getByText('No change events match the selected filters.')).toBeInTheDocument();
+    expect(desktop().getByText('No unacknowledged change events.')).toBeInTheDocument();
     expect(desktop().queryByTestId('changes-no-profiles-hint')).not.toBeInTheDocument();
     expect(desktop().queryByTestId('changes-alerting-hint')).not.toBeInTheDocument();
   });

@@ -544,20 +544,32 @@ export default function NetworkChangesPanel({
     if (onSiteChange && siteId) onSiteChange(null, true);
     else setFilters({ profile: undefined, type: undefined, ack: undefined, since: undefined, baseline: undefined });
   };
-  const isFiltered = siteFilter !== 'all' || profileFilter !== 'all' || eventType !== 'all'
-    || acknowledged !== 'false' || since !== '' || baselineFilter !== null;
-  const genericEmptyState = (
+  const isNarrowed = siteFilter !== 'all' || profileFilter !== 'all' || eventType !== 'all' || since !== '' || baselineFilter !== null;
+  const isFiltered = isNarrowed || acknowledged !== 'false';
+  // Without a filter the list leaves out the acknowledged ones, so only "all" may say that there are none.
+  const genericEmptyState = !isNarrowed && acknowledged === 'all' ? (
+    <p className="text-sm font-medium text-foreground">{t('networkChangesPanel.empty.noEventsTitle')}</p>
+  ) : !isFiltered ? (
+    <div className="space-y-3 text-sm">
+      <p className="font-medium text-foreground">{t('networkChangesPanel.empty.noneUnacknowledged')}</p>
+      <button
+        type="button"
+        onClick={() => setFilters({ ack: 'all' })}
+        className="inline-flex items-center rounded-md border px-3 py-1.5 text-xs font-medium text-foreground hover:bg-muted"
+      >
+        {t('networkChangesPanel.actions.showAcknowledged')}
+      </button>
+    </div>
+  ) : (
     <div className="space-y-3 text-sm text-muted-foreground">
       <p>{t('networkChangesPanel.empty.filtered')}</p>
-      {isFiltered && (
-        <button
-          type="button"
-          onClick={resetFilters}
-          className="inline-flex items-center rounded-md border px-3 py-1.5 text-xs font-medium text-foreground hover:bg-muted"
-        >
-          {t('networkChangesPanel.actions.clearFilters')}
-        </button>
-      )}
+      <button
+        type="button"
+        onClick={resetFilters}
+        className="inline-flex items-center rounded-md border px-3 py-1.5 text-xs font-medium text-foreground hover:bg-muted"
+      >
+        {t('networkChangesPanel.actions.clearFilters')}
+      </button>
     </div>
   );
 
@@ -605,9 +617,7 @@ export default function NetworkChangesPanel({
       </div>
     ) : profilesLoaded && alertingPrerequisite ? (
       <div className="mx-auto max-w-xl space-y-3 text-sm text-muted-foreground" data-testid="changes-alerting-hint">
-        {isFiltered ? genericEmptyState : (
-          <p className="font-medium text-foreground">{t('networkChangesPanel.empty.noEventsTitle')}</p>
-        )}
+        {genericEmptyState}
         <p>
           {alertingPrerequisite.state === 'profile-disabled'
             ? t('networkChangesPanel.empty.profileAlertingDisabled', { profile: alertingPrerequisite.profileName })
