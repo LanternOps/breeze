@@ -203,7 +203,17 @@ export async function createAuditLog(params: CreateAuditLogParams): Promise<void
   const recordedAt = new Date();
   await persistAuditLog(entry);
   markRequestAuditWritten();
-  rememberForCorrection(entry, Promise.resolve('stored'), storeOrQueue, recordedAt);
+  remember(entry, Promise.resolve('stored'), recordedAt);
+}
+
+/** The entry is written either way, so a failure to remember it must not reach the caller. */
+function remember(entry: StoredAuditEntry, first: Promise<FirstAttempt>, recordedAt?: Date): void {
+  try {
+    rememberForCorrection(entry, first, storeOrQueue, recordedAt);
+  } catch {
+    // Ids only: an error text can quote the entry.
+    console.error('[audit] an entry could not be remembered; it gets no correcting entry if its request fails:', { id: entry.id });
+  }
 }
 
 /** One attempt, then the retry queue. Never rejects; says what became of the entry. */
@@ -234,7 +244,7 @@ export async function createAuditLogAsync(params: CreateAuditLogParams): Promise
   const entry = { ...params, id: randomUUID() };
   const first = storeOrQueue(entry);
   // If the open transaction does not save its changes, a second entry says so (#14783).
-  rememberForCorrection(entry, first, storeOrQueue);
+  remember(entry, first);
   await first;
 }
 

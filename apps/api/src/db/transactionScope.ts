@@ -31,6 +31,10 @@ export interface Frame {
   readonly scope: TransactionScope;
   readonly parent?: Frame;
   rolledBack: boolean;
+  /** A savepoint only: true once it was released. What it did is then part of the frame around it. */
+  released?: boolean;
+  /** Called once when the savepoint has ended, after the flag for it is set. */
+  onEnd?: () => void;
 }
 
 const frameStorage = new AsyncLocalStorage<Frame>();
@@ -63,10 +67,24 @@ export function runInSavepointFrame<T>(open: () => Promise<T>): Promise<T> {
   const parent = currentFrame();
   if (!parent) return open();
   const frame: Frame = { scope: parent.scope, parent, rolledBack: false };
-  return frameStorage.run(frame, open).then(undefined, (err: unknown) => {
+  return frameStorage.run(frame, open).then((value) => {
+    frame.released = true;
+    reportEnd(frame);
+    return value;
+  }, (err: unknown) => {
     frame.rolledBack = true;
+    reportEnd(frame);
     throw err;
   });
+}
+
+/** Bookkeeping must never change how a savepoint ends for its caller. */
+function reportEnd(frame: Frame): void {
+  try {
+    frame.onEnd?.();
+  } catch (err) {
+    console.error('[db] the end of a savepoint could not be recorded:', err);
+  }
 }
 
 export function exitScope<T>(fn: () => T): T {
@@ -89,11 +107,16 @@ export function isFrameRolledBack(frame: Frame): boolean {
  * What a rejected transaction means for its changes. Before COMMIT was sent
  * they are gone. After that, only an error the SERVER reported proves it, and
  * not one that says the connection or the backend went away. The error name is
- * checked because `EPIPE` also has the shape of a SQLSTATE. In doubt: `unknown`.
+ * checked because `EPIPE` also has the shape of a SQLSTATE. In doubt: `unknown`,
+ * also for an error that cannot be read. Never throws.
  */
 export function classifyNotCommitted(commitReached: boolean, err: unknown): NotSaved {
   if (!commitReached) return 'not_saved';
-  const { name, code } = (err ?? {}) as { name?: unknown; code?: unknown };
-  if (name !== 'PostgresError' || typeof code !== 'string' || !/^[0-9A-Z]{5}$/.test(code)) return 'unknown';
-  return /^(08|57P)/.test(code) || code === '40003' ? 'unknown' : 'not_saved';
+  try {
+    const { name, code } = (err ?? {}) as { name?: unknown; code?: unknown };
+    if (name !== 'PostgresError' || typeof code !== 'string' || !/^[0-9A-Z]{5}$/.test(code)) return 'unknown';
+    return /^(08|57P)/.test(code) || code === '40003' ? 'unknown' : 'not_saved';
+  } catch {
+    return 'unknown';
+  }
 }

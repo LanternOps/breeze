@@ -800,8 +800,9 @@ function runInPoolSlot<T>(
             slot.release('resolved');
           },
           (err: unknown) => {
-            end = classifyNotCommitted(transactionScope.commitReached, err);
+            // The permit first: nothing that follows may keep it.
             slot.release(classifyPoolSlotSettlement(err));
+            end = classifyNotCommitted(transactionScope.commitReached, err);
           },
         )
         // One hop, not two (#14533 round 5): the readiness hook runs in the

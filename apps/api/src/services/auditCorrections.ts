@@ -2,7 +2,8 @@ import { and, eq, inArray, sql, type SQL, type SQLWrapper } from 'drizzle-orm';
 import { Counter } from 'prom-client';
 import { db } from '../db';
 import { auditLogs } from '../db/schema';
-import { countRolledBackFrames, currentFrame, type Frame, type NotSaved, type TransactionScope } from '../db/transactionScope';
+import { countRolledBackFrames, currentFrame, isFrameRolledBack, type Frame, type NotSaved, type TransactionScope } from '../db/transactionScope';
+import { AUDIT_CORRECTION_ACTION } from './auditCorrectionAction';
 import { boundAuditLogFields } from './auditFieldBounds';
 import type { CreateAuditLogParams } from './auditService';
 import { metricsRegistry } from './metricsRegistry';
@@ -16,7 +17,7 @@ import { metricsRegistry } from './metricsRegistry';
  * of the request's database changes and never say that nothing happened.
  */
 
-export const AUDIT_CORRECTION_ACTION = 'audit.entry.corrected';
+export { AUDIT_CORRECTION_ACTION };
 
 /**
  * Keys of `details` by which readers narrow or name a row. The correction copies
@@ -67,17 +68,18 @@ interface Remembered {
   firstEntry: FirstAttempt | 'pending';
 }
 
-interface OverCap {
-  tenant: string;
-  frame: Frame;
-  rolledBackBefore: number;
-  count: number;
-}
+/** Entries over the cap, by tenant. */
+type OverCapCounts = Map<string, number>;
 
 interface ScopeEntries {
   remembered: Remembered[];
-  /** By frame, then by tenant and `rolledBackBefore`. */
-  overCap: Map<Frame, Map<string, OverCap>>;
+  /**
+   * Counted once per transaction, however many savepoints it has: `saved` holds
+   * what is saved if the transaction is, `lost` what a savepoint took with it.
+   */
+  overCap: { saved: OverCapCounts; lost: OverCapCounts };
+  /** The savepoints that are open now; each joins one of the two above when it ends. */
+  overCapOfOpen: Map<Frame, OverCapCounts>;
 }
 
 const entriesByScope = new WeakMap<TransactionScope, ScopeEntries>();
@@ -96,6 +98,13 @@ const overCapTotal = counter(
   'breeze_audit_corrections_over_cap_total',
   'Audit entries left without a correcting entry because their transaction had written more than the cap',
 );
+
+/** How many counts of entries over the cap an open transaction holds. */
+export function _overCapGroupsForTest(scope: TransactionScope): number {
+  const entries = entriesByScope.get(scope);
+  if (!entries) return 0;
+  return [entries.overCap.saved, entries.overCap.lost, ...entries.overCapOfOpen.values()].reduce((sum, counts) => sum + counts.size, 0);
+}
 
 const V4_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
@@ -131,7 +140,7 @@ export function rememberForCorrection(
   const { scope } = frame;
   let entries = entriesByScope.get(scope);
   if (!entries) {
-    entries = { remembered: [], overCap: new Map() };
+    entries = { remembered: [], overCap: { saved: new Map(), lost: new Map() }, overCapOfOpen: new Map() };
     entriesByScope.set(scope, entries);
     const list = entries;
     scope.onEnd = (how) => {
@@ -144,12 +153,7 @@ export function rememberForCorrection(
 
   if (entries.remembered.length >= MAX_REMEMBERED_ENTRIES) {
     const tenant = entry.orgId ? `org:${entry.orgId}` : entry.partnerId ? `partner:${entry.partnerId}` : 'none';
-    let ofFrame = entries.overCap.get(frame);
-    if (!ofFrame) entries.overCap.set(frame, (ofFrame = new Map()));
-    const key = `${rolledBackBefore}|${tenant}`;
-    const known = ofFrame.get(key);
-    if (known) known.count += 1;
-    else ofFrame.set(key, { tenant, frame, rolledBackBefore, count: 1 });
+    addCount(overCapCountsOf(entries, frame), tenant, 1);
     return;
   }
 
@@ -180,6 +184,28 @@ export function rememberForCorrection(
   void first.then((state) => { record.firstEntry = state; });
   entries.remembered.push(record);
   scope.remembered += 1;
+}
+
+function addCount(counts: OverCapCounts, tenant: string, count: number): void {
+  counts.set(tenant, (counts.get(tenant) ?? 0) + count);
+}
+
+/** Where an entry over the cap that is written in `frame` is counted. */
+function overCapCountsOf(entries: ScopeEntries, frame: Frame): OverCapCounts {
+  // Written after a savepoint around it had rolled back: nobody can tell, so it counts as not saved.
+  if (isFrameRolledBack(frame)) return entries.overCap.lost;
+  if (!frame.parent) return entries.overCap.saved;
+  if (frame.released) return overCapCountsOf(entries, frame.parent);
+  const known = entries.overCapOfOpen.get(frame);
+  if (known) return known;
+  const counts: OverCapCounts = new Map();
+  entries.overCapOfOpen.set(frame, counts);
+  frame.onEnd = () => {
+    entries.overCapOfOpen.delete(frame);
+    const joined = overCapCountsOf(entries, frame);
+    for (const [tenant, count] of counts) addCount(joined, tenant, count);
+  };
+  return counts;
 }
 
 function pickScopeKeys(details: Record<string, unknown> | undefined): Record<string, unknown> {
@@ -218,7 +244,7 @@ function endOfTransaction(
     if (end) toCorrect.push(Object.assign(record, { end }));
   }
   // Also when nothing else needs a correction: these entries get none.
-  reportOverCap(entries.overCap, how);
+  reportOverCap(entries, how);
   if (toCorrect.length === 0) return undefined;
 
   // Before any write: if the process stops here, this line is what remains.
@@ -238,14 +264,14 @@ function endOfTransaction(
   };
 }
 
-function reportOverCap(overCap: ScopeEntries['overCap'], how: 'committed' | NotSaved): void {
+function reportOverCap({ overCap, overCapOfOpen }: ScopeEntries, how: 'committed' | NotSaved): void {
   const byTenant: Record<string, number> = {};
   let notCorrected = 0;
-  for (const ofFrame of overCap.values()) {
-    for (const group of ofFrame.values()) {
-      if (!outcomeOf(group, how)) continue;
-      byTenant[group.tenant] = (byTenant[group.tenant] ?? 0) + group.count;
-      notCorrected += group.count;
+  const notSaved = how === 'committed' ? [overCap.lost] : [overCap.saved, overCap.lost, ...overCapOfOpen.values()];
+  for (const counts of notSaved) {
+    for (const [tenant, count] of counts) {
+      byTenant[tenant] = (byTenant[tenant] ?? 0) + count;
+      notCorrected += count;
     }
   }
   if (notCorrected === 0) return;

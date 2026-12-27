@@ -100,6 +100,11 @@ describe('classifyNotCommitted', () => {
     expect(classifyNotCommitted(true, pg(code))).toBe('not_saved');
   });
 
+  it('is unknown, and never throws, for an error that cannot be read', () => {
+    const unreadable = Object.defineProperty(new Error('x'), 'name', { get() { throw new Error('no name'); } });
+    expect(classifyNotCommitted(true, unreadable)).toBe('unknown');
+  });
+
   it.each([
     ['a lost connection reported by the server (08006)', pg('08006')],
     ['a terminated backend (57P01)', pg('57P01')],

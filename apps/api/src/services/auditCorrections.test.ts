@@ -16,11 +16,12 @@ vi.mock('../db', () => ({
 vi.mock('../db/schema', () => ({ auditLogs: {} }));
 vi.mock('./sentry', () => ({ captureException: vi.fn() }));
 
-import { createTransactionScope, runInSavepointFrame, runInScope, type NotSaved } from '../db/transactionScope';
+import { createTransactionScope, currentFrame, runInSavepointFrame, runInScope, type NotSaved } from '../db/transactionScope';
 import {
   AUDIT_CORRECTION_ACTION,
   CORRECTION_SCOPE_KEYS,
   MAX_REMEMBERED_ENTRIES,
+  _overCapGroupsForTest,
   correctionIdFor,
   waitForRunningCorrections,
 } from './auditCorrections';
@@ -306,6 +307,39 @@ describe('cap, log lines, counters, shutdown', () => {
     });
     expect(started).toBe(false);
     expect(error.mock.calls.map((call: unknown[]) => call[1])).toEqual([{ notCorrected: 1, byTenant: { [`org:${ORG}`]: 1 } }]);
+  });
+
+  it('counts entries over the cap by how their savepoint ended, in one place per transaction', async () => {
+    const other = '55555555-5555-4555-8555-555555555555';
+    let groups = -1;
+    const work = async () => {
+      for (let i = 0; i < MAX_REMEMBERED_ENTRIES; i += 1) await createAuditLogAsync(base);
+      const { AsyncResource } = await import('node:async_hooks');
+      let late!: () => Promise<void>;
+      for (let i = 0; i < 50; i += 1) {
+        // Saved: 50 of ORG. Rolled back: 50 of `other`, half of them in a savepoint that itself was released.
+        await runInSavepointFrame(() => createAuditLogAsync(base));
+        await runInSavepointFrame(async () => {
+          if (i % 2) await createAuditLogAsync({ ...base, orgId: other });
+          else await runInSavepointFrame(() => createAuditLogAsync({ ...base, orgId: other }));
+          late = AsyncResource.bind(() => createAuditLogAsync({ ...base, orgId: null, partnerId: PARTNER }));
+          throw new Error('rolled back');
+        }).catch(() => undefined);
+      }
+      await late(); // through a savepoint that had already rolled back: nobody can tell
+      groups = _overCapGroupsForTest(currentFrame()!.scope);
+    };
+    await transaction('committed', work);
+    expect(error.mock.calls.map((call: unknown[]) => call[1])).toEqual([
+      { notCorrected: 51, byTenant: { [`org:${other}`]: 50, [`partner:${PARTNER}`]: 1 } },
+    ]);
+    expect(groups).toBeLessThanOrEqual(3); // one per tenant, not one per savepoint
+
+    error.mockClear();
+    await transaction('not_saved', work);
+    expect(error.mock.calls.map((call: unknown[]) => call[1])).toEqual([
+      { notCorrected: 101, byTenant: { [`org:${ORG}`]: 50, [`org:${other}`]: 50, [`partner:${PARTNER}`]: 1 } },
+    ]);
   });
 
   it('says nothing about entries over the cap when the request commits', async () => {

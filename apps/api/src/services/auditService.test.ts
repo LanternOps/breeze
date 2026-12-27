@@ -235,3 +235,46 @@ describe('entry ids made by the writer (#14783)', () => {
     expect(await audit.storeOrQueue(big())).toBe('queued');
   });
 });
+
+describe('remembering an entry for a correction never fails the caller (#14783)', () => {
+  beforeEach(() => {
+    vi.resetModules();
+    vi.clearAllMocks();
+  });
+
+  it.each(['createAuditLogAsync', 'createAuditLog'] as const)('%s stores the entry and resolves', async (writer) => {
+    const values = vi.fn(async (_row: { id: string }) => undefined);
+    vi.doMock('../db', () => ({
+      db: { insert: () => ({ values }) },
+      withSystemDbAccessContext: (fn: () => Promise<unknown>) => fn(),
+      runOutsideDbContext: (fn: () => unknown) => fn(),
+    }));
+    mockSchema();
+    vi.doMock('./sentry', () => ({ captureException: vi.fn() }));
+    vi.doMock('./auditCorrections', () => ({ rememberForCorrection: () => { throw new Error('secret-hostname'); } }));
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const service = await import('./auditService');
+      let written!: Promise<void>;
+      const marked = await service.runWithAuditRequestTracking(async () => {
+        written = service[writer]({
+          actorType: 'user', actorId: '00000000-0000-0000-0000-000000000001', actorEmail: 'tech@example.test',
+          action: 'device.update', resourceType: 'device', resourceName: 'secret-hostname', result: 'success',
+        });
+        if (writer === 'createAuditLog') await written;
+        else written.catch(() => undefined); // not awaited, so the mark below was set synchronously
+      });
+      await expect(written).resolves.toBeUndefined();
+      expect(marked).toBe(true);
+      expect(values).toHaveBeenCalledTimes(1);
+      expect(error).toHaveBeenCalledTimes(1);
+      const logged = JSON.stringify(error.mock.calls[0]);
+      expect(logged).toContain(values.mock.calls[0]![0].id);
+      expect(logged).not.toContain('secret-hostname');
+      expect(logged).not.toContain('tech@example.test');
+    } finally {
+      error.mockRestore();
+      vi.doUnmock('./auditCorrections');
+    }
+  });
+});
