@@ -5,6 +5,13 @@
  */
 export const DEFAULT_NAV_PINS: readonly string[] = ['/scripts', '/remote', '/patches'];
 
+declare module '../stores/auth' {
+  interface UserPreferences {
+    /** Pinned sidebar pages, by nav href. Absent = the defaults. */
+    navPins?: string[];
+  }
+}
+
 /** The list is a shortcut, not a second menu. */
 export const MAX_NAV_PINS = 8;
 

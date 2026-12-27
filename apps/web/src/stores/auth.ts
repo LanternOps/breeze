@@ -69,8 +69,6 @@ export interface UserPreferences {
    * `/`, `?`, `[`, ticket-queue keys). Absent = on; only `false` disables.
    */
   characterKeyShortcuts?: boolean;
-  /** Pinned sidebar pages, by nav href (`lib/navPins.ts`). Absent = the defaults. */
-  navPins?: string[];
 }
 
 /** A single permission grant ({ resource, action }), mirroring the API. */
