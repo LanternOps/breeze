@@ -11,7 +11,7 @@ vi.mock('../../stores/ticketSessionStore', async () => {
   const { create } = await import('zustand');
   return { useTicketSessionStore: create(() => ({ repliesRead: null })) };
 });
-const user = { id: 'user-1', permissions: [{ resource: 'tickets', action: 'manage' }] };
+const user = { id: 'user-1', permissions: [{ resource: 'tickets', action: 'write' }, { resource: 'tickets', action: 'manage' }] };
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   registerOrgIdProvider: vi.fn(),

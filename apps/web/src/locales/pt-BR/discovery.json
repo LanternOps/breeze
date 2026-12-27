@@ -344,7 +344,8 @@
       "prefix": "\"{{value}}\": o tamanho do prefixo deve ser de 0 a 32",
       "subnetRequired": "É necessário informar pelo menos uma sub-rede ou um endereço IP.",
       "subnetTooLarge": "\"{{value}}\": a sub-rede é grande demais. O agente ignora sub-redes com mais de {{limit}} endereços (maiores que uma /16); divida-a em intervalos menores",
-      "communityRequired": "Sem uma comunidade, estas configurações não coletam dados SNMP. Digite uma (muitos dispositivos usam \"public\") ou desative o método SNMP."
+      "communityRequired": "Sem uma comunidade, estas configurações não coletam dados SNMP. Digite uma (muitos dispositivos usam \"public\") ou desative o método SNMP.",
+      "dayOfMonthRequired": "Informe um dia de 1 a 28."
     },
     "actions": {
       "saveProfile": "Salvar perfil"
@@ -594,7 +595,8 @@
       "resetFilters": "Redefinir filtros",
       "clearFilters": "Limpar filtros",
       "loadMore": "Carregar mais",
-      "loadingMore": "Carregando mais..."
+      "loadingMore": "Carregando mais...",
+      "showAcknowledged": "Mostrar também os reconhecidos"
     },
     "columns": {
       "detected": "Detectado",
@@ -610,7 +612,8 @@
       "noProfilesDescription": "Os eventos de alteração de rede são criados por perfis de descoberta. Crie um perfil e habilite os alertas para registrar dispositivos novos, alterados ou desaparecidos.",
       "noProfilesTitle": "Configure um perfil de descoberta de rede para começar a acompanhar alterações.",
       "profileAlertingDisabled": "As varreduras de descoberta em “{{profile}}” não registrarão alterações até que os alertas sejam habilitados nesse perfil.",
-      "enableAlertingSuffix": "nas configurações do perfil (aba Perfis) para começar a acompanhar alterações de rede."
+      "enableAlertingSuffix": "nas configurações do perfil (aba Perfis) para começar a acompanhar alterações de rede.",
+      "noneUnacknowledged": "Nenhum evento de alteração não reconhecido."
     },
     "errors": {
       "acknowledgeEvent": "Falha ao reconhecer evento",

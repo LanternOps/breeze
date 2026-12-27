@@ -167,11 +167,6 @@
     "saveAsGroup": "Enregistrer les conditions d’appareil comme groupe",
     "saveAsGroupTitle": "Enregistre les conditions d’appareil de ce filtre comme groupe d’appareils",
     "sitesFailed": "Impossible de charger les sites",
-    "devicePicker": {
-      "search": "Rechercher des appareils",
-      "none": "Aucun appareil ne correspond",
-      "failed": "Impossible de charger les appareils"
-    },
     "refused": {
       "nested": "Les conditions sur l’alerte ne peuvent être jointes que par ET, hors d’un groupe",
       "twice": "La liste accepte une seule condition sur ce champ",
