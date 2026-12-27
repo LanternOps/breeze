@@ -76,7 +76,7 @@ describe('Sidebar — Recent group', () => {
     expect(screen.queryByTestId('sidebar-recent-devices')).toBeNull();
   });
 
-  it('lists devices and named records newest first, below the areas', () => {
+  it('lists devices and named records newest first, above the areas', () => {
     seedDevices(['alpha']);
     seedPage('/organizations/o1', 'Organization', 'Acme Dental');
     seedPage('/devices', 'Devices');
@@ -86,7 +86,7 @@ describe('Sidebar — Recent group', () => {
     expect(links[0]).toHaveAttribute('href', '/organizations/o1');
     const group = screen.getByTestId('sidebar-recent-group');
     expect(
-      screen.getByTestId('nav-section-reporting').compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING,
+      group.compareDocumentPosition(screen.getByTestId('nav-section-fleet-management')) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
   });
 

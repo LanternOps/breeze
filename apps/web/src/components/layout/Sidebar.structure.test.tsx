@@ -189,13 +189,14 @@ describe('the icon rail', () => {
 });
 
 describe('Recent', () => {
-  it('comes after the areas, so opening things never moves the menu, and holds five', () => {
+  it('sits between the pinned pages and the areas, and holds five', () => {
     const s = useRecentsStore.getState();
     s.hydrate('u1');
     for (let i = 0; i < 8; i++) s.recordDevice({ id: `d${i}`, name: `dev${i}` });
     render(<Sidebar currentPath="/" />);
     const group = screen.getByTestId('sidebar-recent-group');
     expect(within(group).getAllByRole('link')).toHaveLength(5);
-    expect(follows(screen.getByTestId('nav-section-reporting'), group)).toBe(true);
+    expect(follows(screen.getByTestId('sidebar-pinned'), group)).toBe(true);
+    expect(follows(group, screen.getByTestId('nav-section-fleet-management'))).toBe(true);
   });
 });

@@ -1,4 +1,4 @@
-import { Fragment, useState, useCallback, useMemo, useEffect, useRef, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { useState, useCallback, useMemo, useEffect, useRef, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   MessageSquare,
@@ -15,7 +15,6 @@ import {
   CreditCard,
   Tags,
   FileSpreadsheet,
-  Building,
   Building2,
   Settings,
   ListChecks,
@@ -27,7 +26,6 @@ import {
   ShieldCheck,
   ClipboardList,
   KeyRound,
-  LayoutTemplate,
   Package,
   Plug,
   Network,
@@ -186,7 +184,7 @@ type NavItem = {
   testId?: string;
   /**
    * A catch-all entry: every page under its path that has no entry of its own
-   * is reached through it, so it stays lit there (More settings, #6220). Any
+   * is reached through it, so it stays lit there (Settings, #6220). Any
    * other entry that is the parent of entries in its section is that section's
    * overview, lit on its own path only (#14388).
    */
@@ -1373,9 +1371,10 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
                     href={entry.href}
                     title={entry.label}
                     onClick={forMobileOverlay ? () => closeMobileMenu() : undefined}
-                    className="flex items-center gap-2 rounded-md py-1.5 pl-3 pr-3 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                    className="flex items-center gap-3 rounded-md py-1.5 pl-3 pr-3 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                   >
-                    <Icon className="h-3.5 w-3.5 shrink-0 opacity-70" aria-hidden="true" />
+                    {/* Same column as the 20px menu icons, so the names line up. */}
+                    <Icon className="mx-[3px] h-3.5 w-3.5 shrink-0 opacity-70" aria-hidden="true" />
                     <span className="truncate">{entry.label}</span>
                   </a>
                 </li>
@@ -1412,10 +1411,11 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
       <>
         {topLevelNav.map((item) => renderNavItem(item, surface))}
         {renderPinned(surface)}
+        {/* Above the areas, so an open area never pushes it out of view. */}
+        {renderRecentGroup(forMobileOverlay)}
         <div className="my-2 border-t" />
         {navSections.map((section) => renderCollapsibleSection(section, forMobileOverlay))}
         {extensionsSection && renderCollapsibleSection(extensionsSection, forMobileOverlay)}
-        {renderRecentGroup(forMobileOverlay)}
       </>
     );
   };
@@ -1451,11 +1451,11 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
 
   // --- Render a collapsible section ----------------------------------------
   const renderCollapsibleSection = (section: NavSection, forMobileOverlay = false) => {
-    // Hide the whole section (header + divider) when every item is filtered out
+    // Hide the whole area, header included, when every item is filtered out
     // by permissions/scope/flags — otherwise a permission-limited user sees an
     // empty group header that expands to nothing (#1629 follow-up).
-    // Section-level module gate first: a hidden module takes the header and the
-    // divider with it, not just the links.
+    // Section-level module gate first: a hidden module takes the header with it, not
+    // just the links.
     if (section.requiresModule === 'service_management' && serviceManagementMode !== 'native') return null;
     if (!section.items.some(isNavItemVisible)) return null;
 

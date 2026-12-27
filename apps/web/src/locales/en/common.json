@@ -2880,7 +2880,7 @@
         "steps": {
           "navigate": {
             "title": "Navigate your tools",
-            "description": "Your most-used tools are always visible. Expand sections like Security or Operations to find more."
+            "description": "Your daily pages are always at the top. Pin the other pages you use often, or open an area like Fleet or Security to find more."
           },
           "search": {
             "title": "Search anything",
