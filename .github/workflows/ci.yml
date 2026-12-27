@@ -447,6 +447,12 @@ jobs:
         run: node --test --test-timeout=300000 scripts/prod/caddy-route-parity.test.mjs
         timeout-minutes: 10
 
+      # Operators run this script against production to roll the API processes
+      # of a multi-API stack (#14774). The test runs it against a fake docker.
+      - name: Test multi-API roll script
+        run: node --test --test-timeout=300000 scripts/prod/multi-api-roll.test.mjs
+        timeout-minutes: 10
+
       - name: Test mobile native CI contract
         run: node --test --test-timeout=300000 .github/scripts/mobile-native-ci.test.mjs
         timeout-minutes: 10

@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { useState, useEffect, useCallback, useLayoutEffect, useMemo, useRef } from 'react';
 import { postScriptExecute, isGroupTarget, type ScriptExecuteResult, type ScriptRunTarget } from '@/lib/scriptExecute';
 import { useTranslation } from 'react-i18next';
 import { Plus, Download, Search, Upload, X, Loader2, Check, FileCode, ArrowRight } from 'lucide-react';
@@ -14,6 +14,10 @@ import { usePermissions } from '@/lib/permissions';
 import { fetchAllScripts } from '@/lib/scriptsFetch';
 import { useJwtClaims } from '@/lib/authScope';
 import { useOrgStore } from '../../stores/orgStore';
+import { keepHashAcrossOrgSwitch } from '../../lib/orgSwitch';
+import { replaceUrl } from '../../lib/replaceUrl';
+import { useListSetChange } from '../shared/list/useListSetChange';
+import { SCRIPT_LEGACY_KEYS, scriptsHashAcrossOrgSwitch, withoutLibraryLink } from './scriptFilterQuery';
 import { showToast } from '../shared/Toast';
 import { PageHeader } from '../shared/PageHeader';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
@@ -55,6 +59,7 @@ type SystemScript = {
 };
 
 const NO_SCRIPTS: SystemScript[] = [];
+const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 
 async function loadLibrary(url: string): Promise<SystemScript[]> {
   const { data } = await readBody<{ data?: SystemScript[] }>(await fetchWithAuth(url));
@@ -69,7 +74,18 @@ export default function ScriptsPage() {
   const [scripts, setScripts] = useState<ScriptWithDetails[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<LoadError | null>(null);
-  const [modalMode, setModalMode] = useState<ModalMode>('closed');
+  const [modalMode, setMode] = useState<ModalMode>('closed');
+  // Counts what was asked for: a late answer to Run opens nothing over a later dialog.
+  const asked = useRef(0);
+  const setModalMode = (mode: ModalMode) => {
+    asked.current++;
+    setMode(mode);
+  };
+  const [bulkQuestion, setBulkQuestion] = useState(false);
+  const onBulkQuestion = useCallback((open: boolean) => {
+    if (open) asked.current++;
+    setBulkQuestion(open);
+  }, []);
   const [selectedScript, setSelectedScript] = useState<ScriptWithDetails | null>(null);
   const [selectedExecution, setSelectedExecution] = useState<ScriptExecution | null>(null);
   const sites = useRunSites(modalMode === 'execute' ? selectedScript : null);
@@ -80,7 +96,7 @@ export default function ScriptsPage() {
   const [libraryQuery, setLibraryQuery] = useState('');
   const [libraryCategoryFilter, setLibraryCategoryFilter] = useState<string>('all');
 
-  const { organizations, currentOrgId } = useOrgStore();
+  const { organizations, currentOrgId, organizationsLoaded, error: organizationsError } = useOrgStore();
   const claims = useJwtClaims();
   const isPartner = claims.status === 'resolved' && claims.claims.scope === 'partner';
   const canManagePartnerWide = useAuthStore(s => s.user?.canManagePartnerWide ?? true);
@@ -133,18 +149,20 @@ export default function ScriptsPage() {
   }, [fetchScripts]);
 
   const handleRun = async (script: Script) => {
+    const mine = ++asked.current;
     // Fetch full script details including parameters
+    let details: ScriptWithDetails = script;
     try {
       const response = await fetchWithAuth(`/scripts/${script.id}`);
       if (response.ok) {
         const data = await response.json();
-        setSelectedScript(data.script ?? data);
-      } else {
-        setSelectedScript(script);
+        details = data.script ?? data;
       }
     } catch {
-      setSelectedScript(script);
+      // The dialog opens with what the list knows.
     }
+    if (mine !== asked.current) return;
+    setSelectedScript(details);
     setModalMode('execute');
   };
 
@@ -183,6 +201,11 @@ export default function ScriptsPage() {
     setSelectedScript(null);
     setSelectedExecution(null);
   };
+  // A question, and a Run still on its way, are about a row of the list as it was.
+  useListSetChange(() => {
+    asked.current++;
+    if (modalMode === 'delete') handleCloseModal();
+  }, { legacyKeys: SCRIPT_LEGACY_KEYS });
 
   const handleExecute = async (
     scriptId: string,
@@ -259,6 +282,33 @@ export default function ScriptsPage() {
     setLibraryQuery('');
     setLibraryCategoryFilter('all');
   };
+
+  useEffect(() => keepHashAcrossOrgSwitch(() => scriptsHashAcrossOrgSwitch(window.location.hash)), []);
+
+  // `#origin=system` is an old link to the built-in scripts, which are in the library and not in the list.
+  const [libraryAsked, setLibraryAsked] = useState(false);
+  useIsomorphicLayoutEffect(() => {
+    const take = (followed: string) => {
+      if (withoutLibraryLink(followed) === null) return;
+      const rest = withoutLibraryLink(window.location.hash);
+      if (rest !== null) replaceUrl(window.location.pathname + window.location.search + rest);
+      setLibraryAsked(true);
+    };
+    take(window.location.hash);
+    // The link as it was followed: the list can have rewritten the address before this is called.
+    const onHashChange = ({ newURL }: HashChangeEvent) => take(newURL ? new URL(newURL).hash : window.location.hash);
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+  // The library opens on the target to import into, so it waits until that is known, and for an open dialog or question.
+  const targetKnown = claims.status === 'resolved' && (currentOrgId !== null || organizationsLoaded || organizationsError !== null);
+  useEffect(() => {
+    if (!libraryAsked) return;
+    if (modalMode === 'import-library') setLibraryAsked(false); // open already
+    if (!targetKnown || modalMode !== 'closed' || bulkQuestion) return;
+    setLibraryAsked(false);
+    handleOpenLibrary();
+  }, [libraryAsked, targetKnown, modalMode, bulkQuestion]);
 
   const handleImport = async (systemScript: SystemScript) => {
     if (isPartner && !importTarget) return;
@@ -398,7 +448,8 @@ export default function ScriptsPage() {
           onEdit={handleEdit}
           onDuplicate={(script) => void handleDuplicate(script)}
           onDelete={handleDelete}
-          onOpenLibrary={() => void handleOpenLibrary()}
+          onOpenLibrary={canWrite ? handleOpenLibrary : undefined}
+          onQuestion={onBulkQuestion}
           onChanged={() => void fetchScripts({ silent: true })}
           organizations={organizations}
         />
@@ -456,7 +507,7 @@ export default function ScriptsPage() {
             <div className="flex items-center justify-between border-b px-6 py-4">
               <div>
                 <h2 id="scripts-library-title" className="text-lg font-semibold">{t('scriptsPage.library.title')}</h2>
-                <p className="text-sm text-muted-foreground">{t('scriptsPage.library.description')}</p>
+                {canWrite && <p className="text-sm text-muted-foreground">{t('scriptsPage.library.description')}</p>}
               </div>
               <button
                 type="button"
@@ -469,7 +520,7 @@ export default function ScriptsPage() {
               </button>
             </div>
 
-            {isPartner && (
+            {canWrite && isPartner && (
               <div className="space-y-2 border-b px-6 py-3">
                 <label htmlFor="scripts-library-target" className="block text-sm font-medium">
                   {t('scriptsPage.library.target')}
@@ -572,7 +623,7 @@ export default function ScriptsPage() {
                             <Check className="h-4 w-4" />
                             {t('scriptsPage.library.imported')}
                           </span>
-                        ) : (
+                        ) : canWrite && (
                           <button
                             type="button"
                             data-testid={`scripts-library-import-${script.id}`}

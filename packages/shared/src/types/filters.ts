@@ -89,6 +89,12 @@ export interface FilterFieldDefinition {
   enumLabels?: Record<string, string>;
   description?: string;
   computed?: boolean;
+  /**
+   * A row can have several values for the field (a script's operating systems):
+   * two choices on it are two conditions, not one choice. For a field of a
+   * list's own; the device catalog names its fields in `oneValueFields.ts`.
+   */
+  severalValues?: boolean;
 }
 
 /**
