@@ -1,7 +1,8 @@
 ---
 title: Software deployments use the maintenance windows of Configuration Policies
-status: Draft; waits for the owner's decisions D1 to D3
+status: approved 2026-12-27
 date: 2026-12-27
+plan: docs/superpowers/plans/vuln-patch/2026-12-27-deployment-policy-windows.md
 issues: "#14905 (this spec)"
 related: "#13183 (one deployment request over several organizations), #5128 (delivery deadline of queued commands), #7347 (commit first, then push), #14841 (maintenance windows of many devices in one read)"
 ---
@@ -10,7 +11,7 @@ related: "#13183 (one deployment request over several organizations), #5128 (del
 
 API paths are relative to `apps/api/src/`, web paths to `apps/web/src/`, unless they start with `apps/`,
 `docs/` or `packages/`. Facts about today were read in the code at `74630a2882` and checked again at
-`ae2bae38a1` (2026-12-27).
+`37817382335a` (2026-12-27).
 
 **The owner's ruling (2026-12-26).** A software deployment that waits for a maintenance window accepts the
 windows of Configuration Policies. There is no second page for windows.
@@ -90,7 +91,7 @@ the same time. **Retry** is refused until the deployment has been dispatched.
 
 ## 2. The change: each device starts by itself
 
-This section is the recommended design (design A). Section 7 compares it with the alternative.
+Section 7 names the design that was not chosen.
 
 ### 2.1 What is stored
 
@@ -169,7 +170,7 @@ hour, so none is missed for this reason.
 | A deployment for 10,000 devices is created | its first checks take about 5 minutes |
 | 10,000 windows open at the same minute | at most 2,000 starts per minute, so the last device starts about 5 minutes after the first |
 
-500 rows and four rounds are first values. Wave 2 measures them.
+500 rows and four rounds are first values. Wave 2b measures them.
 
 **An error never blocks the queue.** If the windows of a batch cannot be read, or a start fails, no install is
 sent. The next check of those rows moves 5 minutes ahead, in a transaction of its own, so other rows are read first.
@@ -250,7 +251,7 @@ condition `deliver_by > clock_timestamp()`: the clock of the database at that st
 read before. No row back means: not handed over. Breeze can also send some commands a second time when their arrival
 is unknown (`services/commandReconcile.ts`). Installs are not among them (`services/commandReconcilePolicy.ts`), and
 that stays so; a test holds it. That statement gets the same condition all the same, for a type that is added later.
-`markCommandsSent`, which has no caller, is removed.
+`markCommandsSent`, which only tests call, is removed with those tests.
 
 **The end of the part that is open now.** When clocks go back, one hour comes twice, and a window can be closed
 between two open parts. So the end is the first moment from now at which `isInMaintenanceWindow` would say no, not
@@ -318,7 +319,9 @@ When a success of an earlier attempt completes the row, the same transaction loo
 - its command is handed over: it cannot be called back. The row stays completed, whatever the second answer is.
 
 **A command that was given back.** When a push is reported as failed, the command goes back to the queue, and in
-rare cases the agent has it all the same. The release notes on the command that it was sent once. When such an
+rare cases the agent has it all the same. The same holds when the push went through another API process that ended
+before it confirmed: the relay is withdrawn and the command goes back. The release notes on the command that it was
+sent once. A release because the preparation failed notes nothing, since nothing was sent. When such an
 install is closed later, by its deadline, by a cancel, by a newer success or by a failed sending after a cancel, it
 is closed as a server timeout, with the marker with which a late answer is accepted today
 (`services/commandResultAcceptance.ts`), and not as `cancelled`, which accepts none. The row still reads as
@@ -392,8 +395,8 @@ several rows of one table in the order of their ids. A path can leave steps out,
 
 | Path | Deployment | Device | Result rows | Commands | Part of wave 1 |
 |---|---|---|---|---|---|
-| Start (section 2.3) | 1. no-key update | 2. key share, with skip | 3. update | 4. insert | new, in wave 2 |
-| New check time, end of the wait | – | – | 1. with skip | – | new, in wave 2 |
+| Start (section 2.3) | 1. no-key update | 2. key share, with skip | 3. update | 4. insert | new, in wave 2b |
+| New check time, end of the wait | – | – | 1. with skip | – | new, in wave 2b |
 | Cancel | 1. no-key update | – | 2. update | 3. update | takes the deployment also after the first start; reads the commands under a lock before it decides |
 | Retry of a `policy_window` deployment | 1. no-key update | – | 2. update | – | takes the deployment first |
 | Reaper: a command that ran out of time | – | – | 1. with skip | 2. update | locks the row of an install before its command |
@@ -401,6 +404,7 @@ several rows of one table in the order of their ids. A path can leave steps out,
 | Answer of the agent | – | – | 1. update | 2. update | same |
 | Claim by push or heartbeat | – | – | only for a refusal: with skip | with skip, first | a refused install whose row is busy stays queued until the next claim |
 | Push failed, command goes back | – | – | 1. update | 2. update | locks the row first and reads `cancel_requested_at` |
+| The answer to a heartbeat gives a command back in the transaction that claimed it | – | – | – | 1. held since the claim | touches the command only; see below the table |
 | One command marked as failed by a person | – | – | 1. update | 2. update | locks the row first |
 | Commands cancelled through `cancelDeviceCommands`: one by a person, all of a tenant that is closed or suspended | – | – | 1. update | 2. update | the change is inside this shared function, so it holds for every caller |
 | The agent is installed again (`services/deviceInstallBoundary/`) | – | in its own order, before the rows | 2. update | 3. update | result rows before commands; what becomes of the rows is below the table |
@@ -413,6 +417,11 @@ several rows of one table in the order of their ids. A path can leave steps out,
 "Locks the row first" is one shared function. It reads the command without a lock, finds the row by the deployment and
 the device in the command, locks it, and then goes on to the command. For other types of command it does nothing.
 
+**A command that is given back in the transaction that claimed it** was never seen as handed over by anyone else, so
+no cancel can have set `cancel_requested_at` because of it. A cancel that came meanwhile waits for the command and
+then finds it queued. This release therefore leaves the row alone and keeps the order. The caller says which of the
+two cases it is.
+
 **When the agent is installed again,** the answers of the old agent are not accepted any more. A row that waits
 stays as it is. A row whose command was queued goes back to waiting. A row whose command was handed over, or sent
 once, ends as failed: "The agent was installed again before it answered. The software may be installed."
@@ -423,8 +432,8 @@ updates other columns. A device that another path has locked is skipped, so a st
 Queueing a command uses a second connection for some reads and for the audit log. Those are plain reads, which wait
 for no row lock, or inserts whose foreign key takes the same key-share lock, which goes together with this one. So
 nothing that the start itself calls waits for the start. The settling of automation actions, which also uses a
-second connection, is not called for `policy_window` deployments, because an automation never creates one. Wave 1b
-adds this condition to cancel, answer, reaper and propagation.
+second connection, is not called for `policy_window` deployments, because an automation never creates one. Wave 1b-5
+adds this condition to answer, reaper and propagation, wave 1b-7 to cancel.
 
 ### 2.9 Every wait ends
 
@@ -601,13 +610,15 @@ The new texts are added in every language Breeze ships.
   answers 409 "The servers are being updated. Try again in a few minutes." (section 9).
 - `POST /software/deployments/window-preview` takes the targets of a create request and returns, per organization:
   devices, open now, with a window, without a window by reason, next opening, the opening of the last device. It
-  writes nothing. A second, paged read returns the devices behind a count.
+  writes nothing. The devices behind a count come from the shared list read, `POST /devices/query`, with a new
+  projection `policyWindow` that takes the same targets. So the list keeps its own organization and site limits.
 - `POST /software/deployment-requests` (several organizations) accepts `policy_window`; its preview returns the same
   counts. `maintenance` stays refused there.
 - Reads return `waiting` in the counts, `cancelRequested` per device, and per device `windowOpensAt`,
   `windowClosesAt`, `waitUntil` and the reason when there is no window.
-- **Permissions.** Create, cancel and retry keep `devices:execute` and MFA. The preview needs what the target step
-  needs, and resolves the targets with the caller's own organization and site limits, the same way the create does.
+- **Permissions.** Create, cancel and retry keep `devices:execute` and MFA. The preview asks for the same two, like
+  the preview for several organizations, and resolves the targets with the caller's own organization and site
+  limits, the same way the create does.
 
 ### 5.4 The assistant's tool
 
@@ -616,9 +627,9 @@ service function as the API, so the numbers agree. Before it proposes a deployme
 and the next opening, names the devices without a window, and says what **latest** means here. The approval shows
 the schedule in words ("in each device's maintenance window, for up to 35 days") and the counts as of the proposal.
 The approval still pins the package and the devices, not the window times: a policy can change after it, and section
-2.2 then follows the policy. `preview_windows` is registered as a read in the tool's schema, permission, verb and
-coverage lists. The tool says "maintenance window of the device's Configuration Policy" and points to
-`manage_policy_feature_link` when a device has none.
+2.2 then follows the policy. `preview_windows` changes nothing on a device and is registered so in the tool's
+schema, permission, verb and coverage lists, with the permission of its route. The tool says "maintenance window of
+the device's Configuration Policy" and points to `manage_policy_feature_link` when a device has none.
 
 ---
 
@@ -639,67 +650,29 @@ policy window. Otherwise a window that no page shows would start an install.
 
 ---
 
-## 7. Two designs
+## 7. The design that was not chosen
 
-**A. Each device's row waits, and the scheduler starts it (section 2).** The command is created when the window
+All commands are created at once and held at each claim until the window opens
+(`services/commandClaimEligibility.ts`). The approved design is section 2: the command is created when the window
 opens.
-
-**B. All commands are created at once and held until the window opens.** `services/commandClaimEligibility.ts` can
-already hold a type of command when an agent asks for its work. A hold for `software_install` would ask at each
-claim whether the device's window is open.
-
-| | A | B |
-|---|---|---|
-| Storage | six columns and one index | nearly none; the opening time still has to be stored for display |
-| Work while devices wait | one batch read per minute, whatever the devices do | a policy read per waiting device at every claim |
-| Opening for a connected device | the scheduler pushes within a minute | nothing happens at the opening by itself; a wake-up has to be added |
-| Package check, install variables, minimum agent version, destination rules | checked at the start, as for scheduled deployments | checked when the deployment is created, up to 35 days before the install |
-| Delivery deadline | five minutes before the open part of the window ends, known at the start | 168 hours today; must become 35 days, and says nothing about the window |
-| What a person sees | "Starts in its maintenance window" | "Queued", unless the display learns the hold |
-| A fault in the rule | no install is sent | a hold that fails open sends installs outside a window |
-| Other installs | not touched | every `software_install` command passes the new hold, also immediate ones |
-| Size | larger: scheduler, status, reaper | smaller at first; the wake-up, the display and the refresh at delivery add up |
-| Main risk | a place that reads "pending" as "on its way": status, reaper, cancel, retry (sections 2.4 to 2.10; wave 1 comes first for this) | installs outside the window |
-
-**Recommendation: A.** It decides everything at the moment of the install, touches no other install, and a fault in
-it leaves a device waiting instead of installing at the wrong time.
 
 ---
 
-## 8. Decisions for the owner
+## 8. Decisions of the owner (2026-12-27)
 
 ### D1. Devices without a window
 
-| Option | For | Against |
-|---|---|---|
-| **a. They wait up to the limit (recommended)** | One rule for a device that never had a window and one that loses it for an hour; giving it a policy is enough to start it. | The deployment stays open for the sake of those devices. |
-| b. They end at once: "No maintenance window" | The deployment ends sooner. | Each one needs a retry after the policy is set, and a device that loses its policy for a moment is lost. |
-| c. They start at once | Nothing is left behind. | Installs in working hours on devices for which nobody chose a time. |
-
-**Recommendation: a.** The review shows them before the start, and the page shows them while they wait.
+**Ruled: a.** They wait up to the limit. The review lists them before the start, and the page shows them while they
+wait.
 
 ### D2. How long a device waits
 
-| Option | For | Against |
-|---|---|---|
-| **a. 35 days, fixed (recommended)** | Every monthly window opens at least once; nothing to choose or explain. | A device that misses its one monthly window may get no second one. |
-| b. Chosen in the wizard, 1 to 90 days, 35 to begin with | Fits urgent and slow rollouts. | One more field that most people leave alone. |
-
-**Recommendation: a.** The limit is stored per device, so b can be added later without a migration.
+**Ruled: a.** 35 days, fixed. The limit is stored per device.
 
 ### D3. Does a window that suppresses patching open for deployments?
 
-The Maintenance tab has a switch **Suppress patching**, off by default. With it on, patches are not installed during
-the window. The settings example that the assistant follows has it on, so windows that the assistant made often have
-it.
-
-| Option | For | Against |
-|---|---|---|
-| **a. Yes, every window opens (recommended)** | A window is a window, as in the ruling; the person chose this time for the install and reads the note in the review. | Software is installed in a time in which the same policy keeps patches away. |
-| b. No, such a window does not count | "No patches now" is read as "no installs now". | Many devices that have a window would show as having none, and their owners would have to change the policy first. |
-
-**Recommendation: a.** The switch is about patches that Breeze installs by itself. A deployment is a person's choice
-of this window. The other switches (alerts, automations, scripts) play no part either way.
+**Ruled: a.** Yes, every window opens. The review says how many of the windows suppress patching. The other switches
+of the Maintenance tab (alerts, automations, scripts) play no part either.
 
 ---
 
@@ -709,31 +682,50 @@ Sizes: S is up to about 300 changed lines with tests, M up to about 800, L more.
 
 | Wave | Content | Size | Migration | Permissions or tenancy |
 |---|---|---|---|---|
-| **1. Storage, readers and rules** | Two pull requests. **1a:** the columns and the index; status in JS and SQL (deployments and requests), counts, summary, filters; the marker of the servers (below). **1b:** the lock order of section 2.8 in every path of its table; cancel, retry, reaper and return to waiting; which answer counts; the deadline as a time, checked in the statements that hand over; organization move, deletion, decommission and a new install of the agent. Nothing creates a waiting row yet. | M + L | yes, in 1a: columns; the index in a file of its own, built without blocking writes | tenancy: the organization move ends waiting rows |
-| **2. Scheduler** | The batch read of the open or next window and the end of the open part; the step of section 2.2; the start with its second look at the window; the end of the wait. | L | no | tenancy: a background job with system access; it checks each device's organization at the start |
-| **3. API and assistant** | `policy_window` with the check of the running servers, the preview, the tool, the approval text, the API docs. | M | no | permissions: the new preview route and tool action; the existing gates for create, cancel and retry |
-| **4. Web** | The wizard, the list, the deployment page, cancel and retry dialogs, the texts, the glossary row, product docs. The old picker goes. | M | no | no |
-| **5. Several organizations** | `policy_window` for deployment requests, counts per organization in the preview and the wizard. | S | no | tenancy: one request over several organizations |
-| **6. Agent** | The agent looks at the time right before its first change; the server adds the seconds and takes `window_passed` back to waiting. | S | no | no; it is code that ships to devices, so it gets the full agent suite |
+| **1a. Storage, status and the server check** | The columns and the index; status in JS and SQL (deployments and requests), counts, summary, filters; the shared check of the running servers (below). | M | yes: columns; the index in a file of its own, built without blocking writes | no new entry |
+| **1b-1. Row before command: paths that never wait** | The shared function "locks the row first", in the claim and the reaper. The order changes, no outcome does. | S | no | no |
+| **1b-2. Row before command: paths that wait** | The two answers of the agent, the failed push, "mark as failed", `cancelDeviceCommands`. | M | no | no |
+| **1b-3. Row before command: paths of a device** | Organization move, deletion, decommission and a new install of the agent; move and decommission end waiting rows. | M | no | tenancy: the organization move ends waiting rows |
+| **1b-4. The deadline as a time** | `deliver_by` as a point in time, checked in the statements that hand over; the note "sent once"; the kind of the end as a field. | M | no | no |
+| **1b-5. Back to waiting** | Return to waiting, the guard on every write from a command to its row, which answer counts, `window_passed` as an answer the server knows. | M | no | no |
+| **1b-6. Every wait ends** | The clocks, the sweep and the last limit of section 2.9. | M | no | no |
+| **1b-7. Cancel and retry** | Sections 2.6 and 2.7. | M | no | the existing gates; two actions of a person |
+| **2a. Windows of many devices** | The batch read of the open or next window and the end of the open part. | M | no | no |
+| **2b. Scheduler** | The step of section 2.2; the start with its second look at the window; the end of the wait. | L | no | tenancy: a background job with system access; it checks each device's organization at the start |
+| **3a. Preview** | The preview and the projection of the device list. | M | no | permissions: a new route |
+| **3b. Create and reads** | `policy_window` with the check of the running servers, the reads, the API docs. | M | no | the existing gates for create, cancel and retry |
+| **3c. Assistant** | The tool and the approval text. | S | no | permissions: a new tool action |
+| **4a. Web: wizard** | The choice, the review, the devices behind a number. The old picker goes. | M | no | no |
+| **4b. Web: list and page** | The list, the deployment page, cancel and retry dialogs, the glossary row, product docs. | M | no | no |
+| **5. Several organizations** | `policy_window` for deployment requests, counts per organization in the preview and the wizard. | M | no | tenancy: one request over several organizations |
+| **6. Agent** | The agent looks at the time right before its first change; the server adds the seconds. | S | no | no; it is code that ships to devices, so it gets the full agent suite |
 
-**Order.** 1a, 1b, 2, 3, 4, 5. Wave 6 needs 1b and 2 and can come at any time after them; nothing waits for it.
-Waves 1 and 2 change nothing that a person sees. Until wave 5, the wizard offers the new choice for one organization
-only.
+The plan (`docs/superpowers/plans/vuln-patch/2026-12-27-deployment-policy-windows.md`) has the files, the tests and
+the order in detail. Nothing creates a waiting row before wave 3a.
 
-**The first deployment of the new kind waits for the last old server.** A server without waves 1 and 2 does not know a
-waiting row, and its reaper would end it. That a release contains wave 3 says nothing about the other servers while
-they are being updated. So the create asks, and the answer comes from the running servers themselves:
+**Order.** 1a, 1b-1, 1b-2, then 1b-3 beside 1b-4, 1b-5, then 1b-6 beside 1b-7, 2b, 3b, then 3c, 4a and 4b side by
+side, then 5. Waves 2a and 3a do not touch the queue and can run beside waves 1 and 2. 1a to 1b-4 change the locks
+and the deadline check of every install, so they ship one release before the rest. Wave 6 ships a release after
+1b-5, because every server must know the answer `window_passed` before one asks an agent for it. Until wave 5, the
+wizard offers the new choice for one organization only.
+
+**The first deployment of the new kind waits for the last old server.** A server without waves 1a to 2b does not
+know a waiting row, and its reaper would end it. That a release contains wave 3b says nothing about the other
+servers while they are being updated. So the create asks, and the answer comes from the running servers themselves.
+The check is a small shared service with a list of feature names (`services/serverFeatures.ts`), because other
+features need the same answer: such a feature adds its name to the list and nothing else.
 
 1. **API processes** answer retries, cancels and results. Each keeps a record in the instance registry with a short
-   lifetime (`services/instanceRegistry.ts`). Wave 1a adds a list of features to the record, and wave 2 adds the
-   feature `policy_window` to that list. A process of an older version has a record without it.
+   lifetime (`services/instanceRegistry.ts`). Wave 1a adds the list of features to the record, empty at first, and
+   wave 2b adds the feature `policy_window` to it. A process of an older version has a record without it.
 2. **Processes that run jobs** run the reaper and the scheduler. This can be a worker process or the API process
-   itself. From wave 2 on, their worker for the reaper's queue has a name with the same feature in it (the `name`
+   itself. From wave 1a on, their worker for the reaper's queue has a name that holds the same list (the `name`
    option of a BullMQ worker). The queue can list its connected workers with their names (`getWorkers`). An old
-   process is in that list without the name. So the processes are compared one by one, not by number.
+   process is in that list without the name or without the feature. So the processes are compared one by one, not by
+   number.
 3. The scheduler checks every minute: at least one API process is live and all of them name the feature, and at
-   least one worker is connected and all of them have the name. It notes since when this has been true without a
-   break. Wave 3 creates a `policy_window` deployment only when that is at least two minutes ago, longer than a dead
+   least one worker is connected and all of them name it. It notes since when this has been true without a
+   break. Wave 3b creates a `policy_window` deployment only when that is at least two minutes ago, longer than a dead
    process's record lives, and the note itself is fresh. Else, and also when Redis cannot be read or cannot list its
    clients, the create answers 409 (section 5.3). The wizard shows that text and keeps the entries; the assistant's
    tool returns it.
@@ -741,7 +733,7 @@ they are being updated. So the create asks, and the answer comes from the runnin
 With one server this is true two to three minutes after its start. One process is not seen: one that started without
 Redis runs the reaper by a timer and has no record. The upgrade notes say to restart such a process first.
 
-**Going back** to a version before wave 1 is outside this check: the runbook says to cancel the waiting deployments
+**Going back** to a version before the feature is outside this check: the runbook says to cancel the waiting deployments
 first. If nobody does, their devices end as failed, and nothing starts by itself outside a window.
 
 **Tests that decide.** With a real database unless noted.
