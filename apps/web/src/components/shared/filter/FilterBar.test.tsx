@@ -511,6 +511,14 @@ describe('FilterBar: the keyboard after Add filter', () => {
     expect(get('chip-stage')).toHaveFocus();
   });
 
+  it('goes to the new filter, not to an older one on the same field', async () => {
+    const user = userEvent.setup();
+    const seen = show({}, { filter: and({ field: 'stage', operator: 'notEquals', value: 'closed' }) });
+    await add(user, 'Stage');
+    expect(seen.filter?.conditions).toHaveLength(2);
+    expect(screen.getAllByTestId('bar-chip-stage')[1]).toHaveFocus();
+  });
+
   it('and so it does from the drawer of a narrow window', async () => {
     narrowWindow();
     const user = userEvent.setup();

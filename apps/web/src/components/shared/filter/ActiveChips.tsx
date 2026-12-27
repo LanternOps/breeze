@@ -48,6 +48,12 @@ const CHIP = 'inline-flex items-center gap-1 rounded-full border pl-2.5 text-xs 
 const CHIP_BUTTON = 'min-w-0 truncate py-1 text-left hover:underline max-sm:min-h-10';
 const REMOVE = 'inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full hover:bg-muted hover:text-destructive max-sm:h-10 max-sm:w-10';
 
+/** The condition itself, else the last one on its field: its choices can have been merged into it. */
+function placeOfCondition(conditions: FilterConditionGroup['conditions'], target: FilterCondition): number {
+  const same = conditions.findIndex((c) => JSON.stringify(c) === JSON.stringify(target));
+  return same >= 0 ? same : conditions.findLastIndex((c) => !isGroup(c) && c.field === target.field);
+}
+
 /**
  * The bar's active row: the page's locked preset, the filter's top-level
  * conditions as chips, and Clear. A chip opens its editor; a nested group is
@@ -69,7 +75,7 @@ export function ActiveChips(props: ActiveChipsProps) {
     const index =
       typeof target === 'number'
         ? Math.min(target, conditions.length - 1)
-        : conditions.findIndex((c) => !isGroup(c) && c.field === target.field);
+        : placeOfCondition(conditions, target);
     const chip = index < 0 ? null : rowRef.current?.querySelector<HTMLElement>(`[data-chip="${index}"]`);
     if (chip) chip.focus();
     else focusFallback();
