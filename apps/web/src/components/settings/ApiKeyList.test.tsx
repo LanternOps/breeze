@@ -1,3 +1,4 @@
+import { formatDate } from '@/lib/dateTimeFormat';
 import { i18n, loadLocale } from '@/lib/i18n';
 import { render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -32,7 +33,7 @@ describe('ApiKeyList expiry column', () => {
       />,
     );
     expect(screen.getByRole('columnheader', { name: 'Expires' })).toBeInTheDocument();
-    expect(screen.getByTestId('api-key-expires-k-dated').textContent).toBe(new Date(expiresAt).toLocaleDateString());
+    expect(screen.getByTestId('api-key-expires-k-dated').textContent).toBe(formatDate(expiresAt));
     expect(screen.getByTestId('api-key-expires-k-open').textContent).toBe('Never');
   });
 });

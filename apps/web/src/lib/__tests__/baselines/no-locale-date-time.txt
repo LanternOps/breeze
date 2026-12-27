@@ -25,8 +25,6 @@ components/psa/PsaTicketList.tsx
 components/restorePoints/RestorePointBadge.tsx
 components/scripts/ScriptVersionHistory.tsx
 components/sensitiveData/FindingsTab.tsx
-components/settings/ApiKeyList.tsx
-components/settings/ApiKeysPage.tsx
 components/settings/ArchiveOrgModal.tsx
 components/settings/OrgPortalUsersEditor.tsx
 components/settings/SsoProviderList.tsx

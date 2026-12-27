@@ -3290,7 +3290,6 @@
   "settings.apiKeyForm.adminOnly",
   "settings.apiKeyForm.clearAll",
   "settings.apiKeyForm.createKey",
-  "settings.apiKeyForm.leaveEmptyForDefault",
   "settings.apiKeyForm.neverExpires",
   "settings.apiKeyForm.selectAll",
   "settings.apiKeyList.allStatuses",
