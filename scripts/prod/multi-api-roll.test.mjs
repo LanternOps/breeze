@@ -22,13 +22,31 @@ const save = (s) => { fs.writeFileSync(dir + '/state.tmp.' + process.pid, JSON.s
 const clock = () => Number(fs.readFileSync(dir + '/clock', 'utf8'));
 const say = (l) => fs.writeSync(1, l + '\n');
 const log = (l) => fs.appendFileSync(dir + '/calls', clock() + ' ' + l + '\n');
+const forever = () => setInterval(() => {}, 1000);
 let args = process.argv.slice(2);
 if (process.env.LEAKED !== undefined) log('LEAKED ' + process.env.LEAKED);
 const s = load();
 for (const p of s.arrivals ?? []) if (!p.done && clock() >= p.at) { s.slots[p.svc].sockets += p.n; p.done = true; }
 save(s);
-if (args[0] === 'inspect') { const c = Object.values(s.slots).find((x) => x.cid === args.at(-1)); if (!c) process.exit(1); say((c.state === 'down' ? 'exited ' : 'running ') + c.image); process.exit(0); }
+const all = () => ({ ...s.slots, ...s.others, 'binaries-init': s.init });
+const down = (c) => c.state === 'down' || c.state === 'exited';
+// A hosted API process refuses to start while the volume holds another release (services/binarySync.ts).
+const release = (image) => image.replace(/^sha256:(bin-)?/, '');
+const boot = (c) => { c.sockets = 0; c.state = s.newImageBroken && release(c.image) === 'new' ? 'broken' : release(c.image) === s.volume ? 'serving' : 'broken'; };
+if (args[0] === 'inspect') {
+  const c = Object.values(all()).find((x) => x && x.cid === args.at(-1));
+  if (!c) process.exit(1);
+  const state = down(c) ? 'exited' : 'running';
+  say(args[2].replace(/{{if eq .State.Status "exited"}}(.*?){{end}}/, state === 'exited' ? '$1' : '').replace('{{.State.Status}}', state).replace('{{.State.ExitCode}}', c.code ?? 0).replace('{{.Image}}', c.image));
+  process.exit(0);
+}
 if (args[0] === 'image') { say(s.images[args.at(-1)] ?? process.exit(1)); process.exit(0); }
+if (args[0] === 'start') {
+  const [name, c] = Object.entries(s.slots).find(([, x]) => x.cid === args.at(-1)) ?? process.exit(1);
+  log('start ' + name);
+  if (down(c)) boot(c);
+  save(s); process.exit(0);
+}
 if (args[0] !== 'compose') process.exit(9);
 args = args.slice(1);
 if (process.env.COMPOSE_FILE !== (s.composeFile ?? 'docker-compose.yml:deploy/docker-compose.multi-api.yml')) { say('wrong COMPOSE_FILE'); process.exit(14); }
@@ -37,31 +55,67 @@ const svcs = Object.keys(s.slots);
 const profiles = (process.env.COMPOSE_PROFILES ?? '').split(',');
 const active = svcs.filter((v) => !s.slots[v].profile || profiles.includes(s.slots[v].profile));
 if (cmd === 'config') {
-  if (rest[0] === '--services') { [...active, ...s.others].forEach(say); process.exit(0); }
+  const names = [...active, ...(s.init ? ['binaries-init'] : []), ...Object.keys(s.others), 'redis'];
+  if (rest[0] === '--services') { names.forEach(say); process.exit(0); }
   say('name: fake'); say('services:');
-  for (const v of active) { say('  ' + v + ':'); say('    environment:'); say('      image: decoy'); say('    image: ' + s.ref); }
+  for (const v of names) {
+    say('  ' + v + ':'); say('    environment:'); say('      image: decoy');
+    if (active.includes(v)) say('      BREEZE_INSTANCE_SLOT: ' + (v === 'api' ? 'api-1' : v));
+    say('    image: ' + (v === 'binaries-init' ? s.binRef : s.ref));
+  }
+  say('volumes:'); say('  binaries:');
   process.exit(0);
 }
 if (cmd === 'pull') { log('pull ' + rest.join(' ')); process.exit(s.pullFails ? 1 : 0); }
-if (cmd === 'ps') { if (s.psFails) process.exit(1); const c = s.slots[rest.at(-1)]; if (c) say(c.cid); process.exit(0); }
-if (cmd === 'stop') { log('stop ' + rest.at(-1)); if (s.stopFails) process.exit(1); s.slots[rest.at(-1)].state = 'down'; s.slots[rest.at(-1)].sockets = 0; save(s); process.exit(0); }
+if (cmd === 'ps') { if (s.psFails) process.exit(1); const c = all()[rest.at(-1)]; if (c) say(c.cid); process.exit(0); }
+if (cmd === 'stop') {
+  const c = s.slots[rest.at(-1)];
+  log('stop ' + rest.at(-1));
+  if (s.stopFails) process.exit(1);
+  c.state = 'down'; c.sockets = 0;
+  const hang = s.stopHangs; s.stopHangs = false; save(s);
+  if (hang) { forever(); return; }
+  process.exit(0);
+}
 if (cmd === 'up') {
-  const names = rest.filter((a) => !a.startsWith('-'));
+  const names = rest.filter((a, i) => !a.startsWith('-') && !['--pull', '--wait-timeout'].includes(rest[i - 1]));
+  if (rest.includes('--dry-run')) {
+    const c = s.slots[names[0]];
+    if (s.dryRunSilent) process.exit(0);
+    say(' DRY-RUN MODE -  Container x  ' + (c.image === s.images[s.ref] && c.config === s.config ? 'Running' : 'Recreate'));
+    process.exit(0);
+  }
   log('up ' + names.join(' '));
+  if (names[0] === 'binaries-init') {
+    if (s.initFails) { s.init.code = 1; s.init.image = s.images[s.binRef]; save(s); process.exit(s.initFails === 'up' ? 1 : 0); }
+    Object.assign(s.init, { image: s.images[s.binRef], state: 'exited', code: 0, cid: s.init.cid + 'x' });
+    s.volume = release(s.init.image);
+    save(s); process.exit(0);
+  }
   if (s.upFails === (names[0] === 'worker' ? 'others' : 'slots')) process.exit(1);
   for (const n of names) {
+    const o = s.others[n];
+    if (o) { if (s.othersKeepImage !== n) o.image = s.images[s.ref]; o.state = s.othersDie === n ? 'exited' : 'running'; o.cid += 'x'; continue; }
     const c = s.slots[n];
-    if (!c) continue;
-    const same = c.state !== 'down' && c.image === s.images[s.ref] && !rest.includes('--force-recreate');
+    if (s.upHangs) { s.upHangs = false; c.state = 'down'; c.sockets = 0; save(s); forever(); return; }
+    const same = !down(c) && c.image === s.images[s.ref] && c.config === s.config && !rest.includes('--force-recreate');
     if (same) continue; // Compose: "Running", nothing happens
     if (!s.upKeepsImage) c.image = s.images[s.ref];
-    c.cid = c.cid + 'x'; c.sockets = 0; c.state = s.newImageBroken ? 'broken' : 'serving';
+    c.config = s.config; c.cid += 'x';
+    boot(c);
+    if (s.dies === n) { s.dies = null; s.dead = n; }
   }
-  save(s); process.exit(0);
+  // A slot that rolled well and stops serving while the roll goes on.
+  if (names[0] === 'worker' && s.dead) s.slots[s.dead].state = 'broken';
+  save(s); process.exit(rest.includes('--wait') && s.othersDie ? 1 : 0);
 }
 if (cmd !== 'exec' || s.execFails === rest[1]) { process.stderr.write('Error response from daemon\n'); process.exit(9); }
-const svc = rest[1]; const c = s.slots[svc]; const tool = rest.slice(2);
-if (!c || c.state === 'down') process.exit(1);
+const svc = rest[1]; const c = s.slots[svc]; let tool = rest.slice(2);
+if (!c || down(c)) process.exit(1);
+const limited = tool[0] === 'timeout' || tool.includes('-T');
+if (tool[0] === 'timeout') tool = tool.slice(2);
+// Accepts the connection and never answers: only a limit ends the call.
+if (c.state === 'hung') { if (limited) process.exit(143); forever(); return; }
 if (tool[0] === 'wget') { if (c.state !== 'serving') process.exit(8); say('{"status":"ok"}'); process.exit(0); }
 const verb = tool[2];
 const status = (x) => JSON.stringify({ slot: svc, status: { state: x.state === 'serving' ? 'idle' : x.state, done: x.state === 'drained', sockets: x.sockets } });
@@ -69,7 +123,7 @@ if (verb !== 'status') log(verb + ' ' + svc + (verb === 'shed' ? ' ' + tool[3] :
 if (s.noToken) { say('BREEZE_API_DRAIN_TOKEN is not set in this container; the drain routes are off'); process.exit(1); }
 if (c.state === 'broken' || c.mute) { process.stderr.write('[api-drain] failed: fetch failed\n'); process.exit(1); }
 if (verb === 'status') { say(status(c)); process.exit(0); }
-if (verb === 'cancel') { if (s.cancelFails) { say('{"error":"shutting_down"}'); process.exit(1); } c.shedding = false; if (c.state === 'drained' || c.state === 'draining') c.state = 'serving'; save(s); say(status(c)); process.exit(0); }
+if (verb === 'cancel') { if (s.cancelFails) { say('{"error":"internal_error"}'); process.exit(1); } c.shedding = false; if (c.state === 'drained' || c.state === 'draining') c.state = 'serving'; save(s); say(status(c)); process.exit(0); }
 const refusal = verb === 'drain' && (s.refusals ?? []).shift();
 if (refusal) { save(s); say(JSON.stringify({ error: refusal, message: 'nothing changed' })); process.exit(1); }
 const others = svcs.filter((v) => v !== svc && s.slots[v].state === 'serving');
@@ -83,6 +137,7 @@ if (verb === 'shed') {
 }
 if (s.holdLimit) { say(status(c)); say('the drain stopped: its closes were held 120 s (continuous limit, takers_overloaded); 0 closed, 9 not closed.'); process.exit(1); }
 c.state = 'draining'; save(s); say(status(c));
+if (s.goesSilent) { forever(); return; }
 if (s.blocks) {
   setInterval(() => { const now = load().slots[svc]; if (now.state !== 'draining') { say('the drain is no longer running'); process.exit(1); } say(status(now)); }, 50);
 } else { spread(c.sockets, others); c.sockets = 0; c.state = 'drained'; save(s); say(status(c)); process.exit(0); }
@@ -93,12 +148,20 @@ t=$(cat "$FAKE_DIR/clock"); echo $((t + $1 * \${FAKE_SPEED:-1})) > "$FAKE_DIR/cl
 `;
 const FAKE_DATE = '#!/bin/sh\ncat "$FAKE_DIR/clock"\n';
 
-/** Three slots on the old image; `.env` as a real one: values with spaces, a command, a comment. */
+/**
+ * Three slots on the old image, the volume of agent binaries on the old release,
+ * and a hosted build: a new process over the old volume, or the reverse, does
+ * not start. So every case also proves that the volume moves at the right time.
+ */
 function lab(over = {}, env = 'BREEZE_API_SLOTS=api-1,api-2,api-3\n') {
   const dir = mkdtempSync(path.join(tmpdir(), 'multi-api-roll-'));
-  const slot = (cid, sockets) => ({ cid, image: 'sha256:old', state: 'serving', sockets });
+  const slot = (cid, sockets) => ({ cid, image: 'sha256:old', config: 'c1', state: 'serving', sockets });
+  const other = (cid) => ({ cid, image: 'sha256:old', state: 'running' });
   const state = {
-    ref: 'breeze-api:9', images: { 'breeze-api:9': 'sha256:new' }, others: ['worker', 'web', 'portal', 'redis'],
+    ref: 'breeze-api:9', binRef: 'breeze-bin:9', config: 'c1', volume: 'old',
+    images: { 'breeze-api:8': 'sha256:old', 'breeze-bin:8': 'sha256:bin-old', 'breeze-api:9': 'sha256:new', 'breeze-bin:9': 'sha256:bin-new' },
+    init: { cid: 'i1', image: 'sha256:bin-old', state: 'exited', code: 0 },
+    others: { worker: other('o1'), web: other('o2'), portal: other('o3') },
     slots: { api: slot('c1', 667), 'api-2': slot('c2', 667), 'api-3': slot('c3', 666) }, ...over,
   };
   writeFileSync(`${dir}/state.json`, JSON.stringify(state));
@@ -119,7 +182,7 @@ function lab(over = {}, env = 'BREEZE_API_SLOTS=api-1,api-2,api-3\n') {
     sleeps: (n) => readFileSync(`${dir}/calls`, 'utf8').split('\n').filter((l) => l.endsWith(` sleep ${n}`)).length,
     start(...args) {
       const child = spawn('bash', [SCRIPT, ...args], {
-        cwd: dir, detached: true, env: { FAKE_SPEED: over.speed ?? 1, PATH: `${dir}:${process.env.PATH}`, FAKE_DIR: dir, HOME: dir }, stdio: ['ignore', 'pipe', 'pipe'],
+        cwd: dir, detached: true, env: { FAKE_SPEED: over.speed ?? 1, MULTI_API_ROLL_SILENCE: over.silence ?? 60, PATH: `${dir}:${process.env.PATH}`, FAKE_DIR: dir, HOME: dir }, stdio: ['ignore', 'pipe', 'pipe'],
       });
       children.push(child);
       const run = { child, out: '' };
@@ -155,7 +218,7 @@ withLab('rolls every slot, one at a time, the AI slot last, then the other servi
   const { code, out } = await l.run('roll');
   assert.equal(code, 0, out);
   assert.deepEqual(l.calls(), [
-    'pull api worker web portal', 'drain api-2', 'up api-2', 'drain api-3', 'up api-3', 'drain api', 'up api', 'up worker web portal',
+    'pull api binaries-init worker web portal', 'drain api-2', 'up binaries-init', 'up api-2', 'drain api-3', 'up api-3', 'drain api', 'up api', 'up worker web portal',
   ]);
   assert.match(out, /rebalance --fleet 2000/);
   assert.equal(l.sleeps(12), 3); // each new process gets one registry refresh before the next drain
@@ -263,10 +326,12 @@ withLab('a slot that Compose does not know stops the roll before the first drain
 withLab('a rerun skips a slot that already runs the target image', [], async (l) => {
   const s = l.state();
   s.slots['api-2'].image = 'sha256:new';
+  s.volume = 'new';
+  s.init.image = 'sha256:bin-new';
   l.set(s);
   const { code, out } = await l.run('roll');
   assert.equal(code, 0, out);
-  assert.deepEqual(l.calls().filter((c) => c.endsWith('api-2')), []);
+  assert.deepEqual(l.calls().filter((c) => c.endsWith('api-2') || c.endsWith('init')), []);
   assert.match(out, /api-2 already runs the target image/);
   assert.ok(Object.values(l.state().slots).every((x) => x.state === 'serving' && x.image === 'sha256:new'));
 });
@@ -274,6 +339,7 @@ withLab('a rerun skips a slot that already runs the target image', [], async (l)
 withLab('a skipped slot that an earlier run left drained serves again', [], async (l) => {
   const s = l.state();
   Object.assign(s.slots['api-2'], { image: 'sha256:new', state: 'drained', sockets: 0 });
+  Object.assign(s, { volume: 'new', init: { ...s.init, image: 'sha256:bin-new' } });
   l.set(s);
   const { code, out } = await l.run('roll');
   assert.equal(code, 0, out);
@@ -281,13 +347,21 @@ withLab('a skipped slot that an earlier run left drained serves again', [], asyn
   assert.equal(l.state().slots['api-2'].state, 'serving');
 });
 
-withLab('--recreate rolls a slot on the same image too (a change of .env only)', [{ images: { 'breeze-api:9': 'sha256:old' } }], async (l) => {
-  assert.equal((await l.run('roll')).code, 0);
-  assert.deepEqual(l.calls().filter((c) => c.startsWith('drain')), []);
-  const { code, out } = await l.run('roll', '--recreate');
+// The image alone says nothing about a changed .env.
+withLab('a slot on the target image with another configuration is rolled', [{ config: 'c2', ref: 'breeze-api:8', binRef: 'breeze-bin:8' }], async (l) => {
+  const s = l.state();
+  s.slots['api-3'].config = 'c2';
+  l.set(s);
+  const { code, out } = await l.run('roll');
   assert.equal(code, 0, out);
-  assert.equal(l.calls().filter((c) => c.startsWith('drain')).length, 3);
-  assert.ok(Object.values(l.state().slots).every((x) => x.state === 'serving' && x.cid.endsWith('x')));
+  assert.deepEqual(l.calls().filter((c) => /^(drain|up)/.test(c)), ['drain api-2', 'up api-2', 'drain api', 'up api', 'up worker web portal']);
+  assert.ok(Object.values(l.state().slots).every((x) => x.state === 'serving' && x.config === 'c2'));
+});
+
+withLab('a Compose that does not say whether a slot changed gets a warning', [{ ref: 'breeze-api:8', binRef: 'breeze-bin:8', dryRunSilent: true }], async (l) => {
+  const { code, out } = await l.run('roll');
+  assert.equal(code, 0, out);
+  assert.match(out, /WARNING: .*configuration of api-2/);
 });
 
 // Fault 6: the loop stopped at a normal refusal.
@@ -354,8 +428,8 @@ withLab('a failed replacement cancels the drain', [{ upFails: 'slots' }], async 
 withLab('a new process that never serves stops the roll after ten minutes', [{ newImageBroken: true, speed: 12 }], async (l) => {
   const { code, out } = await l.run('roll');
   assert.equal(code, 1, out);
-  assert.deepEqual(l.calls().filter((c) => c.startsWith('up')), ['up api-2']);
-  assert.match(out, /runs the target image but did not serve.*previous version/);
+  assert.deepEqual(l.calls().filter((c) => c.startsWith('up')), ['up binaries-init', 'up api-2']);
+  assert.match(out, /runs the target image but did not serve.*To go back/);
   assert.deepEqual(l.calls().filter((c) => c.startsWith('cancel')), []);
 });
 
@@ -377,7 +451,7 @@ for (const state of ['broken', 'down']) {
     l.set(s);
     const { code, out } = await l.run('roll');
     assert.equal(code, 0, out);
-    assert.deepEqual(l.calls().filter((c) => /^(drain|up)/.test(c)), ['up api', 'drain api-2', 'up api-2', 'drain api-3', 'up api-3', 'up worker web portal']);
+    assert.deepEqual(l.calls().filter((c) => /^(drain|up)/.test(c)), ['up binaries-init', 'up api', 'drain api-2', 'up api-2', 'drain api-3', 'up api-3', 'up worker web portal']);
   });
 }
 
@@ -403,7 +477,7 @@ withLab('--no-drain stops, starts and waits for each slot, and needs no token', 
   const { code, out } = await l.run('roll', '--no-drain');
   assert.equal(code, 0, out);
   assert.deepEqual(l.calls().filter((c) => !c.startsWith('pull')), [
-    'stop api-2', 'up api-2', 'stop api-3', 'up api-3', 'stop api', 'up api', 'up worker web portal',
+    'stop api-2', 'up binaries-init', 'up api-2', 'stop api-3', 'up api-3', 'stop api', 'up api', 'up worker web portal',
   ]);
   assert.doesNotMatch(out, /Next: rebalance/);
 });
@@ -413,17 +487,17 @@ for (const [what, over] of [['a failed stop', { stopFails: true }], ['a failed s
     const { code, out } = await l.run('roll', '--no-drain');
     assert.equal(code, 1, out);
     assert.equal(l.calls().filter((c) => c.startsWith('stop')).length, 1);
-    if (over.upFails) assert.match(out, /WARNING: api-2 is stopped/); else assert.doesNotMatch(out, /WARNING/);
+    if (over.upFails) assert.match(out, /WARNING: api-2 is down/); else assert.doesNotMatch(out, /WARNING/);
   });
 }
 
-withLab('a cancel that fails is not reported as done', [{ blocks: true, cancelFails: true }], async (l) => {
+withLab('a cancel that fails is not reported as done', [{ blocks: true, cancelFails: true, speed: 5 }], async (l) => {
   const run = l.start('roll');
   await until('the drain', () => l.state().slots['api-2'].state === 'draining' && /draining/.test(run.out));
   run.child.kill('SIGTERM');
   await run.exit;
   assert.doesNotMatch(run.out, /serves again/);
-  assert.match(run.out, /WARNING: api-2 did not take the cancel: .*shutting_down/);
+  assert.match(run.out, /WARNING: api-2 did not take the cancel: .*internal_error/);
   assert.match(run.out, /cd .* docker compose exec -T api-2 node dist\/scripts\/api-drain\.cjs cancel/);
 });
 
@@ -441,7 +515,7 @@ withLab('--no-drain without a token also rolls back a slot that cannot start', [
   l.set(s);
   const { code, out } = await l.run('roll', '--no-drain');
   assert.equal(code, 0, out);
-  assert.equal(l.calls().find((c) => c.startsWith('up')), 'up api-3');
+  assert.equal(l.calls().filter((c) => c.startsWith('up'))[1], 'up api-3');
 });
 
 withLab('a slot that is stopped is started on the new image, without a drain', [], async (l) => {
@@ -456,7 +530,7 @@ withLab('a slot that is stopped is started on the new image, without a drain', [
 withLab('a failed pull stops before anything else', [{ pullFails: true }], async (l) => {
   const { code } = await l.run('roll');
   assert.equal(code, 1);
-  assert.deepEqual(l.calls(), ['pull api worker web portal']);
+  assert.deepEqual(l.calls(), ['pull api binaries-init worker web portal']);
 });
 
 withLab('one slot has nowhere to send its agents', [{}, 'BREEZE_API_SLOTS=api-1\n'], async (l) => {
@@ -558,7 +632,7 @@ withLab('an interrupted rebalance stops its shed', [{ ...counts(0, 1000, 1000), 
 });
 
 // A shedding process serves all the time, so `/health/serving` cannot show the cancel.
-withLab('a shed whose cancel fails is not reported as cancelled', [{ ...counts(0, 1000, 1000), blocks: true, cancelFails: true }], async (l) => {
+withLab('a shed whose cancel fails is not reported as cancelled', [{ ...counts(0, 1000, 1000), blocks: true, cancelFails: true, speed: 5 }], async (l) => {
   const run = l.start('rebalance');
   await until('the shed', () => l.state().slots['api-2'].shedding && /"sockets"/.test(run.out.split('== shed')[1] ?? ''));
   run.child.kill('SIGTERM');
@@ -567,7 +641,148 @@ withLab('a shed whose cancel fails is not reported as cancelled', [{ ...counts(0
   assert.match(run.out, /WARNING: api-2 did not take the cancel/);
 });
 
+// 1 and 2: the volume of agent binaries moves with the release.
+withLab('a drain that stops at the first slot leaves the volume alone', [{ holdLimit: true }], async (l) => {
+  const { code } = await l.run('roll');
+  assert.equal(code, 1);
+  assert.equal(l.state().volume, 'old');
+  assert.deepEqual(l.calls().filter((c) => c.startsWith('up')), []);
+});
+
+withLab('a rollback after the first new process did not start: volume, dead slot, and nothing else', [{ newImageBroken: true, speed: 12 }], async (l) => {
+  assert.equal((await l.run('roll')).code, 1);
+  assert.equal(l.state().volume, 'new');
+  const before = l.calls().length;
+  l.set({ ref: 'breeze-api:8', binRef: 'breeze-bin:8' });
+  const { code, out } = await l.run('roll');
+  assert.equal(code, 0, out);
+  assert.deepEqual(l.calls().slice(before), ['pull api binaries-init worker web portal', 'up binaries-init', 'up api-2', 'up worker web portal']);
+  assert.equal(l.state().volume, 'old');
+  assert.ok(Object.values(l.state().slots).every((x) => x.state === 'serving' && x.image === 'sha256:old'));
+});
+
+withLab('a rollback with every slot on the old image still takes the volume back', [{ volume: 'new', ref: 'breeze-api:8', binRef: 'breeze-bin:8' }], async (l) => {
+  const s = l.state();
+  s.init.image = 'sha256:bin-new';
+  l.set(s);
+  const { code, out } = await l.run('roll');
+  assert.equal(code, 0, out);
+  assert.equal(l.state().volume, 'old');
+  assert.deepEqual(l.calls().filter((c) => c.startsWith('drain')), []);
+});
+
+for (const how of ['up', 'exit']) {
+  withLab(`a failed refresh of the volume (${how}) stops and cancels the drain`, [{ initFails: how }], async (l) => {
+    const { code, out } = await l.run('roll');
+    assert.equal(code, 1, out);
+    assert.deepEqual(l.calls().filter((c) => c.startsWith('up')), ['up binaries-init']);
+    assert.match(out, /STOP: .*binaries/);
+    assert.match(out, /cancelled: api-2 serves again/);
+  });
+}
+
+withLab('a configuration without binaries-init has no volume to refresh', [{ init: null, volume: 'new' }], async (l) => {
+  const { code, out } = await l.run('roll');
+  assert.equal(code, 0, out);
+  assert.equal(l.calls()[0], 'pull api worker web portal');
+});
+
+// 3: no alert can see a slot that is stopped if nothing scrapes it, so the run starts it again.
+// The signal goes to the whole process group, as from a terminal that closes.
+const killGroup = (run, signal) => process.kill(-run.child.pid, signal);
+for (const signal of ['SIGHUP', 'SIGINT']) {
+  withLab(`--no-drain interrupted by ${signal} in the stop: the slot starts again as it was`, [{ stopHangs: true }], async (l) => {
+    const run = l.start('roll', '--no-drain');
+    await until('the stop', () => l.state().slots['api-2'].state === 'down');
+    if (signal === 'SIGHUP') { run.child.stdout.destroy(); run.child.stderr.destroy(); }
+    killGroup(run, signal);
+    await new Promise((r) => { setTimeout(r, 150); });
+    try { killGroup(run, signal); } catch { /* ended */ } // an impatient second one
+    assert.notEqual(await run.exit, 0);
+    const slot = l.state().slots['api-2'];
+    assert.deepEqual([slot.state, slot.image, l.state().volume], ['serving', 'sha256:old', 'old'], run.out);
+  });
+
+  withLab(`a drained roll interrupted by ${signal} in the replacement: the slot starts on the new release`, [{ upHangs: true }], async (l) => {
+    const run = l.start('roll');
+    await until('the replacement', () => l.state().slots['api-2'].state === 'down');
+    if (signal === 'SIGHUP') { run.child.stdout.destroy(); run.child.stderr.destroy(); }
+    killGroup(run, signal);
+    assert.notEqual(await run.exit, 0);
+    const slot = l.state().slots['api-2'];
+    assert.deepEqual([slot.state, slot.image, l.state().volume], ['serving', 'sha256:new', 'new'], run.out);
+  });
+}
+
+// 4: "Done" is said about what runs, not about what was started.
+withLab('a slot that stopped serving after its own turn is not Done', [{ dies: 'api-2' }], async (l) => {
+  const { code, out } = await l.run('roll');
+  assert.equal(code, 1, out);
+  assert.doesNotMatch(out, /Done/);
+  assert.match(out, /STOP: api-2/);
+});
+
+for (const [what, over] of [['does not stay up', { othersDie: 'web' }], ['stays on the old image', { othersKeepImage: 'portal' }]]) {
+  withLab(`a web service that ${what} is not Done`, [over], async (l) => {
+    const { code, out } = await l.run('roll');
+    assert.equal(code, 1, out);
+    assert.doesNotMatch(out, /Done/);
+    assert.match(out, /STOP: .*(web|portal)/);
+  });
+}
+
+for (const [what, list, name] of [['named twice', 'api-1,api-2,api-3,api-2', 'api-2'], ['in the configuration and not listed', 'api-1,api-2', 'api-3']]) {
+  withLab(`a slot ${what} is refused before anything changes`, [{}, `BREEZE_API_SLOTS=${list}\n`], async (l) => {
+    const { code, out } = await l.run('roll');
+    assert.equal(code, 1, out);
+    assert.deepEqual(l.calls(), []);
+    assert.match(out, new RegExp(`STOP: .*${name}`));
+  });
+}
+
+// 5: a process that accepts and never answers.
+withLab('a hung process does not hang the roll', [], async (l) => {
+  const s = l.state();
+  s.slots['api-3'].state = 'hung';
+  l.set(s);
+  const { code, out } = await l.run('roll');
+  assert.equal(code, 1, out);
+  assert.deepEqual(l.calls().filter((c) => /^(drain|up|stop)/.test(c)), []);
+  assert.match(out, /STOP: .*api-3/);
+});
+
+withLab('a drain that says nothing more is given up and cancelled', [{ goesSilent: true, silence: 2 }], async (l) => {
+  const { code, out } = await l.run('roll');
+  assert.equal(code, 1, out);
+  assert.match(out, /cancelled: api-2 serves again/);
+  assert.deepEqual(l.calls().filter((c) => c.startsWith('up')), []);
+});
+
+// 8
+withLab('a second run is refused while the first one works, and the first one is not disturbed', [{ blocks: true }], async (l) => {
+  const first = l.start('roll');
+  await until('the drain', () => l.state().slots['api-2'].state === 'draining' && /draining/.test(first.out));
+  for (const args of [['roll'], ['rebalance']]) {
+    const { code, out } = await l.run(...args);
+    assert.equal(code, 1, out);
+    assert.match(out, /STOP: another run/);
+  }
+  assert.equal(l.state().slots['api-2'].state, 'draining');
+  first.child.kill('SIGTERM');
+  await first.exit;
+  assert.equal(l.calls().filter((c) => c.startsWith('drain')).length, 1);
+});
+
+for (const [what, text] of [['of a run that is gone', '999999'], ['whose number another program has now', '1'], ['that is empty', '']]) {
+  withLab(`a lock ${what} is taken over`, [], async (l) => {
+    writeFileSync(`${l.dir}/.multi-api-roll.lock`, `${text}\n`);
+    const { code, out } = await l.run('roll');
+    assert.equal(code, 0, out);
+    assert.equal(existsSync(`${l.dir}/.multi-api-roll.lock`), false);
+  });
+}
+
 // Each case is its own processes and directory, so they can run side by side.
 describe('multi-api-roll.sh', { concurrency: 6 }, () => {
-  for (const [name, body] of cases) it(name, { timeout: 120_000 }, body);
+  for (const [name, body] of cases) it(name, { timeout: 40_000 }, body);
 });
