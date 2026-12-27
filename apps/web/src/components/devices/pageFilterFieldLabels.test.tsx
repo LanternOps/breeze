@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FilterFieldDefinition } from '@breeze/shared';
 
 import { alertFilterFields } from '../alerts/alertFilterCatalog';
+import { monitorFilterFields } from '../monitoring/monitorFilterCatalog';
 import { encryptionFilterFields } from '../security/EncryptionPage';
 import { firewallFilterFields } from '../security/FirewallPage';
 import { passwordPolicyFilterFields } from '../security/PasswordPolicyPage';
@@ -46,6 +47,7 @@ type Factory = (t: never) => FilterFieldDefinition[];
  */
 const FACTORIES: Record<string, { factory: Factory; ns: string }> = {
   alertFilterFields: { factory: alertFilterFields, ns: 'alerts' },
+  monitorFilterFields: { factory: monitorFilterFields, ns: 'monitoring' },
   encryptionFilterFields: { factory: encryptionFilterFields, ns: 'security' },
   ticketFilterFields: { factory: ticketFilterFields, ns: 'tickets' },
   firewallFilterFields: { factory: firewallFilterFields, ns: 'security' },
