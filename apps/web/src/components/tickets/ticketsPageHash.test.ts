@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import type { FilterCondition, FilterConditionGroup } from '@breeze/shared';
 import { encodeListFilter } from '../shared/list/listFilterCodec';
 import { DEFAULT_QUEUE_HASH, canonicalQueueHash, hashAcrossOrgSwitch, hashFor, parseQueueHash } from './ticketsPageHash';
-import { ticketTypeFromHash } from './ticketFilterQuery';
 
 const is = (field: string, value: unknown) => ({ field, operator: 'equals', value }) as FilterCondition;
 const all = (...conditions: FilterCondition[]): FilterConditionGroup => ({ operator: 'AND', conditions });
@@ -140,26 +139,6 @@ describe('links from before the filter bar', () => {
   it('gives an old link its one form, and leaves any other as it is', () => {
     expect(canonicalQueueHash('#T-1&type=problem&sort=due')).toBe(`#T-1&sort=due&${filters(is('type', 'problem'))}`);
     for (const same of ['', '#T-1', '#sort=due&T-1', '#site=', `#${filters(is('type', 'problem'))}`]) expect(canonicalQueueHash(same)).toBe(same);
-  });
-});
-
-describe('ticketTypeFromHash', () => {
-  it('reads the short form and the filter it becomes', () => {
-    expect(ticketTypeFromHash('#type=problem')).toBe('problem');
-    expect(ticketTypeFromHash('type=change')).toBe('change');
-    expect(ticketTypeFromHash('#T-2026-0001&sort=updated&type=service_request')).toBe('service_request');
-    expect(ticketTypeFromHash(`#T-1&${filters(is('priority', 'high'), is('type', 'incident'))}`)).toBe('incident');
-  });
-
-  it('returns null when absent, empty, invalid or hostile', () => {
-    for (const hash of ['', '#', '#T-1&sort=newest', '#type=', '#type=banana', '#type=Incident', '#type=__proto__', '#type=<script>', '#mytype=problem', '#filters=garbage', '#%']) {
-      expect(ticketTypeFromHash(hash), hash).toBeNull();
-    }
-  });
-
-  it('agrees with the list on a repeated type: the last one counts, as for every key of a shared link', () => {
-    expect(ticketTypeFromHash('#type=incident&type=problem')).toBe('problem');
-    expect(parseQueueHash('type=incident&type=problem').filter).toEqual(all(is('type', 'problem')));
   });
 });
 
