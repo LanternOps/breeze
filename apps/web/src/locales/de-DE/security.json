@@ -2372,6 +2372,12 @@
     },
     "activeHelp": "(Es kann nur eine Baseline pro Betriebssystemtyp aktiv sein)",
     "templateDefaultsHelp": "Lassen Sie das Feld leer, um die Standardeinstellungen der Vorlage zu verwenden",
+    "changeOs": {
+      "title": "Zu {{next}} wechseln?",
+      "message": "Die eingegebenen Einstellungen gelten für {{current}}. {{next}} braucht eigene: Das Einstellungsfeld wird zurückgesetzt und Ihre Eingabe entfernt.",
+      "confirm": "Zu {{next}} wechseln",
+      "keep": "{{current}} beibehalten"
+    },
     "actions": {
       "cancel": "Abbrechen",
       "update": "Aktualisieren",

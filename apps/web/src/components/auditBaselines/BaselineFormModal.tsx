@@ -5,6 +5,7 @@ import { X, Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { ActionError, runAction } from '@/lib/runAction';
 import { useNewRecordOrg } from '../../hooks/useNewRecordOrg';
+import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { Dialog } from '../shared/Dialog';
 import { fetchWithAuth } from '../../stores/auth';
 import { NewRecordOrgField } from '../shared/NewRecordOrgField';
@@ -59,7 +60,17 @@ export default function BaselineFormModal({ baseline, baselines = [], onClose, o
   // stored system and profile (a custom profile may start from them).
   const [typedSettings, setSettingsJson] = useState<string | null>(null);
   const storedFit = baseline?.settings && osType === baseline.osType && (profile === baseline.profile || profile === 'custom');
-  const settingsJson = typedSettings ?? (storedFit ? JSON.stringify(baseline.settings, null, 2) : '');
+  const storedText = storedFit ? JSON.stringify(baseline.settings, null, 2) : '';
+  const settingsJson = typedSettings ?? storedText;
+  // The system chosen while typed settings for another one are in the form.
+  const [askedOs, setAskedOs] = useState<Baseline['osType'] | null>(null);
+  // Settings are for one system: another one starts from its stored settings or its template.
+  const changeOs = (next: Baseline['osType']) => {
+    setOsType(next);
+    setSettingsJson(null);
+    setAskedOs(null);
+  };
+  const osName = (os: Baseline['osType']) => t(/* i18n-dynamic */ `auditBaselinesBaselineFormModal.os.${os}`);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string>();
   const switchedOff = isActive ? switchedOffBy(baselines, { id: baseline?.id, orgId, osType }) : '';
@@ -111,6 +122,7 @@ export default function BaselineFormModal({ baseline, baselines = [], onClose, o
   };
 
   return (
+    <>
     <Dialog
       open={true}
       onClose={onClose}
@@ -165,7 +177,11 @@ export default function BaselineFormModal({ baseline, baselines = [], onClose, o
               <select
                 id="bl-os"
                 value={osType}
-                onChange={(e) => setOsType(e.target.value as Baseline['osType'])}
+                onChange={(e) => {
+                  const next = e.target.value as Baseline['osType'];
+                  if (typedSettings?.trim() && typedSettings !== storedText) setAskedOs(next);
+                  else changeOs(next);
+                }}
                 className="mt-1 block w-full rounded-md border bg-background px-3 py-2 text-sm outline-hidden focus:ring-2 focus:ring-primary"
               >
                 {OS_OPTIONS.map((opt) => (
@@ -270,5 +286,20 @@ export default function BaselineFormModal({ baseline, baselines = [], onClose, o
           </div>
         </form>
     </Dialog>
+    {askedOs && (
+      <ConfirmDialog
+        open
+        variant="warning"
+        onClose={() => setAskedOs(null)}
+        onConfirm={() => changeOs(askedOs)}
+        title={t('auditBaselinesBaselineFormModal.changeOs.title', { next: osName(askedOs) })}
+        message={t('auditBaselinesBaselineFormModal.changeOs.message', { current: osName(osType), next: osName(askedOs) })}
+        confirmLabel={t('auditBaselinesBaselineFormModal.changeOs.confirm', { next: osName(askedOs) })}
+        cancelLabel={t('auditBaselinesBaselineFormModal.changeOs.keep', { current: osName(osType) })}
+        confirmTestId="audit-baseline-os-confirm"
+        dialogTestId="audit-baseline-os-confirm-dialog"
+      />
+    )}
+    </>
   );
 }

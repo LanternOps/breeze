@@ -698,7 +698,6 @@
         "saving": "Kaydediliyor...",
         "notSaved": "Kaydedilmedi: {{reason}}",
         "saveBlocked": "Kaydedilmedi. Vurgulanan sorunu düzeltip tekrar deneyin.",
-        "storedUnreadable": "Bu özelliğin kayıtlı ayarları okunamıyor. Form, kayıtlı olanı değil varsayılan değerleri gösterir. Kaydettiğinizde kayıtlı ayarlar burada gördüklerinizle değiştirilir.",
         "revertConfirmTitle": "Üst politikaya sıfırlansın mı?",
         "revertConfirmMessage": "Bu işlem, bu politikanın kendi {{feature}} ayarlarını siler ve bunun yerine üst politikanın ayarları geçerli olur. Bu işlem geri alınamaz.",
         "removeConfirmTitle": "Bu yapılandırma kaldırılsın mı?",
@@ -1486,7 +1485,10 @@
       },
       "removedDone": "Bu politikadan kaldırıldı",
       "resetToParentDone": "Sıfırlandı: üst politikanın ayarları yeniden geçerli",
-      "linkedPolicyFailed": "Bağlı ilke yüklenemedi."
+      "linkedPolicyFailed": "Bağlı ilke yüklenemedi.",
+      "numberInput": {
+        "corrected": "{{typed}}, {{to}} olarak değiştirildi. İzin verilen: {{min}} ile {{max}} arasındaki tam sayılar."
+      }
     },
     "featureNames": {
       "patch": {

@@ -2372,6 +2372,12 @@
     },
     "activeHelp": "(Only one baseline per OS type can be active)",
     "templateDefaultsHelp": "Leave empty to use template defaults",
+    "changeOs": {
+      "title": "Change to {{next}}?",
+      "message": "The settings you typed are for {{current}}. {{next}} needs its own: the settings field is reset, and what you typed is removed.",
+      "confirm": "Change to {{next}}",
+      "keep": "Keep {{current}}"
+    },
     "actions": {
       "cancel": "Cancel",
       "update": "Update",

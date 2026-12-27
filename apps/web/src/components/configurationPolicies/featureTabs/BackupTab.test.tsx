@@ -316,6 +316,38 @@ describe('BackupTab', () => {
     expect(screen.getByText(unsupportedMessage).className).not.toMatch(/success|emerald/);
   });
 
+  it.each(['passes', 'fails to arrive'])('ignores a test of the older details that %s after they were changed', async (end) => {
+    const fallback = fetchMock.getMockImplementation()!;
+    let answer!: () => Promise<void>;
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = String(input);
+      const method = (init as RequestInit | undefined)?.method;
+      if (url === '/backup/configs/config-1/test' && method === 'POST') {
+        return new Promise((resolve, reject) => {
+          answer = async () => (end === 'passes' ? resolve(await fallback(input, init)) : reject(new Error('offline')));
+        });
+      }
+      if (url === '/backup/configs/config-1' && method === 'PATCH') {
+        return makeJsonResponse({ ...baseConfig, name: 'Second S3', details: { ...baseConfig.details, bucket: 'other' } });
+      }
+      return fallback(input, init);
+    });
+    render(<BackupTab policyId="policy-1" existingLink={baseLink} linkedPolicyId={null} onLinkChanged={vi.fn()} />);
+    await screen.findByText(/Primary S3/i);
+    fireEvent.click(screen.getByRole('button', { name: /^Test$/i }));
+    await waitFor(() => expect(answer).toBeDefined());
+    fireEvent.click(screen.getByRole('button', { name: /Edit/i }));
+    fireEvent.change(screen.getByDisplayValue('backups'), { target: { value: 'other' } });
+    fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
+    await screen.findByText(/Second S3/i);
+    await act(async () => { await answer(); });
+    expect(screen.getByRole('button', { name: /^Test$/i })).toBeInTheDocument();
+    expect(screen.queryByText(/Connection succeeded|test failed/i)).toBeNull();
+    // The list keeps the details that were saved.
+    expect(screen.getByText(/Second S3/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Primary S3/i)).toBeNull();
+  });
+
   it('a destination whose details were changed after a passed test is not shown as tested', async () => {
     const fallback = fetchMock.getMockImplementation()!;
     fetchMock.mockImplementation(async (input, init) =>

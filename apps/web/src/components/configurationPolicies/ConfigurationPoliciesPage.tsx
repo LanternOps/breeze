@@ -202,8 +202,10 @@ export default function ConfigurationPoliciesPage() {
   fetchRef.current = fetchPolicies;
   const rereadList = useCallback(() => fetchRef.current(), []);
 
-  // The rows this person may change, as the policy's own page decides it. Copy
-  // makes a policy of their own, so it needs no more than canWrite.
+  // The rows this person may change, as far as the list can know: its answer has
+  // no `access`, unlike that of the policy's own page. A refusal of the server is
+  // shown as a message and the row stays as it was. Copy makes a policy of their
+  // own, so it needs no more than canWrite.
   const canChange = useCallback(
     (policy: ConfigPolicy) =>
       resolveViewerAccess({ access: undefined, policyOrgId: policy.orgId, claims: jwtClaims, permissions, canManagePartnerWide }).canEdit,

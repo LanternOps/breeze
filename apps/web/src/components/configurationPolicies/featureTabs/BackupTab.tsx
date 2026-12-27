@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import {
   HardDrive,
   Plus,
@@ -723,6 +723,10 @@ export default function BackupTab({
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [testStatus, setTestStatus] = useState<TestStatus>("idle");
   const [testMessage, setTestMessage] = useState<string>();
+  // An answer counts only for the test shown now, and its stored destination
+  // only while no newer details were saved.
+  const testRun = useRef(0);
+  const detailsSaves = useRef(0);
 
   // Typed-but-not-added backup path, flushed on save (controlled PathList input)
   const [pendingPath, setPendingPath] = useState("");
@@ -871,6 +875,7 @@ export default function BackupTab({
 
   // Reset test status when config changes
   useEffect(() => {
+    testRun.current += 1;
     setTestStatus("idle");
     setTestMessage(undefined);
   }, [selectedConfigId]);
@@ -966,6 +971,8 @@ export default function BackupTab({
   // ── Test connection ────────────────────────────────────────────────────────
   const handleTestConnection = async () => {
     if (!selectedConfigId) return;
+    const run = ++testRun.current;
+    const saves = detailsSaves.current;
     setTestStatus("testing");
     setTestMessage(undefined);
     try {
@@ -978,13 +985,14 @@ export default function BackupTab({
       );
       const data = await response.json().catch(() => ({}));
       const nextConfig = data?.config;
-      if (nextConfig?.id) {
+      if (nextConfig?.id && saves === detailsSaves.current) {
         setConfigs((prev) =>
           prev.map((config) =>
             config.id === nextConfig.id ? nextConfig : config,
           ),
         );
       }
+      if (run !== testRun.current) return;
       const capability = data?.providerCapabilities?.objectLock;
       // The server reports a destination it does not test (for example a
       // local destination without API-side storage) as "unsupported": show
@@ -1010,6 +1018,7 @@ export default function BackupTab({
       // those into a generic string with the error object discarded leaves no
       // way to tell "storage rejected us" from "our own code threw".
       console.error("[BackupTab] Connection test failed:", err);
+      if (run !== testRun.current) return;
       setTestStatus("failed");
       setTestMessage(
         i18n.t(
@@ -1158,7 +1167,9 @@ export default function BackupTab({
       const cfg = updated.data ?? updated;
       setConfigs((prev) => prev.map((c) => (c.id === cfg.id ? cfg : c)));
       setSelectedConfigId(cfg.id);
-      // The last test was of the details before this change.
+      // The last test was of the details before this change, also one still running.
+      testRun.current += 1;
+      detailsSaves.current += 1;
       setTestStatus("idle");
       setTestMessage(undefined);
       setEditingConfigId(null);

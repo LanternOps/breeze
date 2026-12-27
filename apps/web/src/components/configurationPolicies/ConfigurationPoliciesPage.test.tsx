@@ -411,6 +411,25 @@ describe('ConfigurationPoliciesPage server paging and filters (W03d C4)', () => 
     expect(mainCalls().at(-1)!.get('status')).toBe('inactive');
   });
 
+  it('a status change the server refuses is said, and leaves the row as it was', async () => {
+    const user = userEvent.setup();
+    routeFetch(() => page(rows(1), 1));
+    const base = fetchWithAuthMock.getMockImplementation()!;
+    fetchWithAuthMock.mockImplementation((url: string, init?: { method?: string }) =>
+      init?.method === 'PATCH' ? Promise.resolve(respond({ status: 403, body: { error: 'This policy is read-only.' } })) : base(url, init));
+    render(<ConfigurationPoliciesPage />);
+    const row = (await screen.findByTestId('config-policy-row-more')).closest('tr')!;
+    const before = row.textContent;
+    const reads = mainCalls().length;
+    await user.click(screen.getByTestId('config-policy-row-more'));
+    await user.click(await screen.findByTestId('config-policy-row-deactivate'));
+    await user.click(await screen.findByTestId('config-policy-deactivate-confirm'));
+    await waitFor(() => expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: expect.stringContaining('This policy is read-only.') })));
+    expect(showToastMock).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
+    expect(screen.getByTestId('config-policy-row-more').closest('tr')!.textContent).toBe(before);
+    expect(mainCalls().length).toBe(reads);
+  });
+
   it('a card opens the list its number counts, and keeps the other filters', async () => {
     const user = userEvent.setup();
     window.location.hash = '#q=lap';

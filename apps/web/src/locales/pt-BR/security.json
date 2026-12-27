@@ -2372,6 +2372,12 @@
     },
     "activeHelp": "(Apenas uma linha de base por tipo de SO pode estar ativa)",
     "templateDefaultsHelp": "Deixe vazio para usar os padrões do modelo",
+    "changeOs": {
+      "title": "Mudar para {{next}}?",
+      "message": "As configurações que você digitou são para {{current}}. {{next}} precisa das suas: o campo de configurações é redefinido e o que você digitou é removido.",
+      "confirm": "Mudar para {{next}}",
+      "keep": "Manter {{current}}"
+    },
     "actions": {
       "cancel": "Cancelar",
       "update": "Atualizar",

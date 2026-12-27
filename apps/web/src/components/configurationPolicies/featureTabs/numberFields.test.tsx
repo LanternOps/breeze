@@ -9,7 +9,9 @@ vi.mock('../../../stores/auth', () => ({ registerOrgIdProvider: vi.fn(), fetchWi
   useAuthStore: (select: (s: unknown) => unknown) => select({ user: { permissions: [{ resource: '*', action: '*' }] } }),
 }));
 
+import ComplianceTab from './ComplianceTab';
 import EventLogTab from './EventLogTab';
+import PatchTab from './PatchTab';
 import SecurityTab from './SecurityTab';
 import WarrantyTab from './WarrantyTab';
 
@@ -71,5 +73,64 @@ describe('number fields of the feature tabs', () => {
     type(field, '45');
     fireEvent.blur(field);
     expect(field.value).toBe('45');
+  });
+
+  it('says what a number was changed to and which are allowed, until the next edit', () => {
+    render(<EventLogTab {...props} />);
+    const field = screen.getAllByRole('spinbutton')[0] as HTMLInputElement;
+    type(field, '999');
+    expect(screen.queryByTestId('number-corrected')).toBeNull();
+    fireEvent.blur(field);
+    expect(screen.getByRole('status')).toHaveTextContent('Changed 999 to 365. Allowed: whole numbers from 7 to 365.');
+    expect(field).toHaveAccessibleDescription(/Changed 999 to 365/);
+    type(field, '30');
+    fireEvent.blur(field);
+    expect(field.value).toBe('30');
+    expect(screen.queryByTestId('number-corrected')).toBeNull();
+  });
+
+  it('says so too when the correction is the number that was there before', () => {
+    render(<EventLogTab {...props} existingLink={{ id: 'l', featureType: 'event_log', featurePolicyId: null, inlineSettings: { retentionDays: 365 } }} />);
+    const field = screen.getAllByRole('spinbutton')[0] as HTMLInputElement;
+    type(field, '400');
+    fireEvent.blur(field);
+    expect(field.value).toBe('365');
+    expect(screen.getByTestId('number-corrected')).toHaveTextContent('Changed 400 to 365.');
+  });
+
+  // The limits are those of the API schemas: a number it accepts is sent as typed.
+  it('sends a compliance check interval of 2880 minutes as typed', async () => {
+    render(<ComplianceTab {...props} existingLink={{ id: 'l', featureType: 'compliance', featurePolicyId: null, inlineSettings: { items: [
+      { name: 'Rules', enforcementLevel: 'monitor', checkIntervalMinutes: 60, rules: [{ type: 'required_software', softwareName: 'Contoso Agent', versionOperator: 'any' }] },
+    ] } }} />);
+    if (!screen.queryByDisplayValue('60')) fireEvent.click(screen.getByRole('button', { name: /^Rules/ }));
+    const field = screen.getByDisplayValue('60') as HTMLInputElement;
+    type(field, '2880');
+    fireEvent.blur(field);
+    expect(field.value).toBe('2880');
+    fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
+    await waitFor(() => expect(saveMock).toHaveBeenCalled());
+    expect((saved().items as { checkIntervalMinutes: number }[])[0]!.checkIntervalMinutes).toBe(2880);
+  });
+
+  it('sends warranty thresholds of 730 days as typed', async () => {
+    render(<WarrantyTab {...props} />);
+    for (const field of screen.getAllByRole('spinbutton') as HTMLInputElement[]) {
+      type(field, '730');
+      fireEvent.blur(field);
+      expect(field.value).toBe('730');
+    }
+    fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
+    await waitFor(() => expect(saveMock).toHaveBeenCalled());
+    expect(saved()).toMatchObject({ warnDays: 730, criticalDays: 730 });
+  });
+
+  it('sends 0 restart postponements as typed', async () => {
+    render(<PatchTab {...props} existingLink={{ id: 'l', featureType: 'patch', featurePolicyId: null, inlineSettings: { rebootPolicy: 'if_required', rebootAllowDeferral: true, rebootMaxDeferrals: 3 } }} />);
+    const field = await screen.findByTestId('patch-reboot-max-deferrals') as HTMLInputElement;
+    type(field, '0');
+    fireEvent.blur(field);
+    expect(field.value).toBe('0');
+    expect(screen.queryByTestId('number-corrected')).toBeNull();
   });
 });

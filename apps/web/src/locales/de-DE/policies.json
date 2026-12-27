@@ -698,7 +698,6 @@
         "saving": "Speichern...",
         "notSaved": "Nicht gespeichert: {{reason}}",
         "saveBlocked": "Nicht gespeichert. Beheben Sie das markierte Problem und versuchen Sie es erneut.",
-        "storedUnreadable": "Die gespeicherten Einstellungen dieser Funktion können nicht gelesen werden. Das Formular zeigt die Standardwerte, nicht das Gespeicherte. Beim Speichern werden die gespeicherten Einstellungen durch das ersetzt, was Sie hier sehen.",
         "revertConfirmTitle": "Auf die übergeordnete Richtlinie zurücksetzen?",
         "revertConfirmMessage": "Dadurch werden die eigenen Einstellungen dieser Richtlinie für {{feature}} gelöscht, und stattdessen gelten die Einstellungen der übergeordneten Richtlinie. Das kann nicht rückgängig gemacht werden.",
         "removeConfirmTitle": "Diese Konfiguration entfernen?",
@@ -1486,7 +1485,10 @@
       },
       "removedDone": "Aus dieser Richtlinie entfernt",
       "resetToParentDone": "Zurückgesetzt: Es gelten wieder die Einstellungen der übergeordneten Richtlinie",
-      "linkedPolicyFailed": "Die verknüpfte Richtlinie konnte nicht geladen werden."
+      "linkedPolicyFailed": "Die verknüpfte Richtlinie konnte nicht geladen werden.",
+      "numberInput": {
+        "corrected": "{{typed}} wurde in {{to}} geändert. Zulässig: ganze Zahlen von {{min}} bis {{max}}."
+      }
     },
     "featureNames": {
       "patch": {

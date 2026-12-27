@@ -698,7 +698,6 @@
         "saving": "Salvando...",
         "notSaved": "Não salvo: {{reason}}",
         "saveBlocked": "Não salvo. Corrija o problema destacado e tente novamente.",
-        "storedUnreadable": "Não é possível ler as configurações armazenadas deste recurso. O formulário mostra os valores padrão, não o que está armazenado. Salvar substitui as configurações armazenadas pelo que você vê aqui.",
         "revertConfirmTitle": "Redefinir para a política principal?",
         "revertConfirmMessage": "Isso exclui as configurações próprias de {{feature}} desta política, e passam a valer as da política principal. Esta ação não pode ser desfeita.",
         "removeConfirmTitle": "Remover esta configuração?",
@@ -1486,7 +1485,10 @@
       },
       "removedDone": "Removido desta política",
       "resetToParentDone": "Redefinido: as configurações da política principal voltam a valer",
-      "linkedPolicyFailed": "Não foi possível carregar a política vinculada."
+      "linkedPolicyFailed": "Não foi possível carregar a política vinculada.",
+      "numberInput": {
+        "corrected": "{{typed}} foi alterado para {{to}}. Permitido: números inteiros de {{min}} a {{max}}."
+      }
     },
     "featureNames": {
       "patch": {

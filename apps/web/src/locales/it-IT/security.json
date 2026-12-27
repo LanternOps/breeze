@@ -2372,6 +2372,12 @@
     },
     "activeHelp": "(Può essere attiva una sola baseline per tipo OS)",
     "templateDefaultsHelp": "Lascia vuoto per usare i valori predefiniti del modello",
+    "changeOs": {
+      "title": "Passare a {{next}}?",
+      "message": "Le impostazioni che hai digitato sono per {{current}}. {{next}} richiede le proprie: il campo delle impostazioni viene reimpostato e il testo digitato viene rimosso.",
+      "confirm": "Passa a {{next}}",
+      "keep": "Mantieni {{current}}"
+    },
     "actions": {
       "cancel": "Annulla",
       "update": "Aggiorna",

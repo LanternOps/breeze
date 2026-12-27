@@ -2372,6 +2372,12 @@
     },
     "activeHelp": "(İşletim sistemi türü başına yalnızca bir temel etkin olabilir)",
     "templateDefaultsHelp": "Şablon varsayılanlarını kullanmak için boş bırakın",
+    "changeOs": {
+      "title": "{{next}} seçilsin mi?",
+      "message": "Yazdığınız ayarlar {{current}} içindir. {{next}} için ayrı ayarlar gerekir: ayarlar alanı sıfırlanır ve yazdıklarınız silinir.",
+      "confirm": "{{next}} seç",
+      "keep": "{{current}} kalsın"
+    },
     "actions": {
       "cancel": "İptal",
       "update": "Güncelle",

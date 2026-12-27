@@ -242,7 +242,7 @@ export default function WarrantyTab({
               </label>
               <NumberInput
                 min={1}
-                max={365}
+                max={3650}
                 value={settings.warnDays}
                 onValueChange={(n) => update("warnDays", n)}
                 className="mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
@@ -262,7 +262,7 @@ export default function WarrantyTab({
               </label>
               <NumberInput
                 min={1}
-                max={365}
+                max={3650}
                 value={settings.criticalDays}
                 onValueChange={(n) => update("criticalDays", n)}
                 className="mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
