@@ -78,7 +78,7 @@ Each individual CIS check produces one of these results:
 |--------|-------------|
 | `pending_approval` | Remediation requested but awaiting administrator approval |
 | `queued` | Approved and queued for dispatch to the agent |
-| `in_progress` | Agent is executing the remediation |
+| `in_progress` | Dispatched: waiting for the device to check in, or running on it |
 | `completed` | Remediation completed successfully |
 | `failed` | Remediation failed during execution |
 | `cancelled` | Remediation was rejected or cancelled |
@@ -449,6 +449,10 @@ An approved remediation is dispatched under its approver's authority. It returns
 - it was approved more than 7 days ago and still has not been dispatched.
 
 Someone with `devices:execute` and MFA must approve it again.
+
+### Devices that are offline
+
+A device that is offline can still receive an approved fix for up to 7 days after its approval; the fix stays `in_progress` while it waits, and it is cancelled if the person who requested it no longer holds `devices:execute` when the device checks in. A fix whose device never checked in becomes `failed` and its `details.error` says that nothing was changed; if the device received the fix but never reported back, it says that the change may have been applied, so run a scan to check.
 
 ### Listing Remediation Actions
 
