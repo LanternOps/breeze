@@ -1666,7 +1666,10 @@
             "success": "Sipariş kaydedildi",
             "title": "Sipariş edilen ürünleri işaretleyin",
             "tracking": "Takip numarası",
-            "vendor": "Satıcı"
+            "vendor": "Satıcı",
+            "qtyWrong": "{{items}} için 0'dan büyük bir miktar girin.",
+            "leftOut_one": "Seçilen {{count}} satır zaten siparişte olduğu için dışarıda bırakıldı.",
+            "leftOut_other": "Seçilen {{count}} satır zaten siparişte olduğu için dışarıda bırakıldı."
           },
           "markOrdered": "İşaretleme emri verildi",
           "receive": "İşaret alındı",
@@ -1679,6 +1682,11 @@
             "ordered": "Sipariş verildi",
             "partiallyReceived": "Kısmen alındı",
             "received": "Alındı"
+          },
+          "cancelConfirm": {
+            "title": "Bu sipariş satırı iptal edilsin mi?",
+            "message": "{{qty}} × {{item}} siparişi iptal edildi olarak işaretlenecek. Satır daha sonra yeniden sipariş edilebilir.",
+            "keep": "Satırı koru"
           }
         },
         "itemCount_one": "{{count}} öğe",
@@ -1821,7 +1829,8 @@
       "syncedMinutesAgo": "{{count}} dakika önce senkronize edildi",
       "syncedUnknown": "senkronizasyon zamanı bilinmiyor",
       "toBeDiscontinued": "Üretimi durdurulacak",
-      "warehouses": "Depolar: {{list}}"
+      "warehouses": "Depolar: {{list}}",
+      "limitReached": "İlk {{shown}} ürün gösteriliyor. Diğerlerini bulmak için aramayı daraltın."
     },
     "document": {
       "deviceSet": {

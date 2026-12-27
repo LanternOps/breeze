@@ -1666,7 +1666,10 @@
             "success": "Pedido registrado",
             "title": "Marcar itens como pedidos",
             "tracking": "Número de rastreio",
-            "vendor": "Fornecedor"
+            "vendor": "Fornecedor",
+            "qtyWrong": "Informe uma quantidade maior que 0 para {{items}}.",
+            "leftOut_one": "{{count}} linha selecionada ficou de fora porque já está pedida.",
+            "leftOut_other": "{{count}} linhas selecionadas ficaram de fora porque já estão pedidas."
           },
           "markOrdered": "Marcar como pedido",
           "receive": "Marcar como recebido",
@@ -1679,6 +1682,11 @@
             "ordered": "Pedido",
             "partiallyReceived": "Recebido em parte",
             "received": "Recebido"
+          },
+          "cancelConfirm": {
+            "title": "Cancelar esta linha do pedido?",
+            "message": "O pedido de {{qty}} × {{item}} será marcado como cancelado. Depois, a linha poderá ser pedida novamente.",
+            "keep": "Manter linha"
           }
         },
         "itemCount_one": "{{count}} item",
@@ -1821,7 +1829,8 @@
       "syncedMinutesAgo": "sincronizado há {{count}}min",
       "syncedUnknown": "horário de sincronização desconhecido",
       "toBeDiscontinued": "Será descontinuado",
-      "warehouses": "Depósitos: {{list}}"
+      "warehouses": "Depósitos: {{list}}",
+      "limitReached": "Mostrando os primeiros {{shown}} produtos. Refine a busca para encontrar outros."
     },
     "document": {
       "deviceSet": {

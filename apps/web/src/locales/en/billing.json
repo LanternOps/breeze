@@ -1666,7 +1666,10 @@
             "success": "Order recorded",
             "title": "Mark items ordered",
             "tracking": "Tracking number",
-            "vendor": "Vendor"
+            "vendor": "Vendor",
+            "qtyWrong": "Enter a quantity above 0 for {{items}}.",
+            "leftOut_one": "{{count}} selected line was left out because it is already on order.",
+            "leftOut_other": "{{count}} selected lines were left out because they are already on order."
           },
           "markOrdered": "Mark ordered",
           "receive": "Mark received",
@@ -1679,6 +1682,11 @@
             "ordered": "Ordered",
             "partiallyReceived": "Partly received",
             "received": "Received"
+          },
+          "cancelConfirm": {
+            "title": "Cancel this order line?",
+            "message": "The order of {{qty}} × {{item}} will be marked as cancelled. The line can then be ordered again.",
+            "keep": "Keep line"
           }
         },
         "itemCount_one": "{{count}} item",
@@ -1821,7 +1829,8 @@
       "syncedMinutesAgo": "synced {{count}}m ago",
       "syncedUnknown": "sync time unknown",
       "toBeDiscontinued": "To be discontinued",
-      "warehouses": "Warehouses: {{list}}"
+      "warehouses": "Warehouses: {{list}}",
+      "limitReached": "Showing the first {{shown}} products. Narrow the search to find others."
     },
     "document": {
       "deviceSet": {

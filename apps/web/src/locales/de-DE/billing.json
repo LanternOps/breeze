@@ -1666,7 +1666,10 @@
             "success": "Bestellung erfasst",
             "title": "Artikel als bestellt markieren",
             "tracking": "Sendungsnummer",
-            "vendor": "Anbieter"
+            "vendor": "Anbieter",
+            "qtyWrong": "Geben Sie für {{items}} eine Menge über 0 ein.",
+            "leftOut_one": "{{count}} ausgewählte Position wurde ausgelassen, weil sie bereits bestellt ist.",
+            "leftOut_other": "{{count}} ausgewählte Positionen wurden ausgelassen, weil sie bereits bestellt sind."
           },
           "markOrdered": "Als bestellt markieren",
           "receive": "Als erhalten markieren",
@@ -1679,6 +1682,11 @@
             "ordered": "Bestellt",
             "partiallyReceived": "Teilweise erhalten",
             "received": "Erhalten"
+          },
+          "cancelConfirm": {
+            "title": "Diese Bestellposition stornieren?",
+            "message": "Die Bestellung von {{qty}} × {{item}} wird als storniert markiert. Die Position kann danach erneut bestellt werden.",
+            "keep": "Position behalten"
           }
         },
         "itemCount_one": "{{count}} Artikel",
@@ -1821,7 +1829,8 @@
       "syncedMinutesAgo": "vor {{count}} Min. synchronisiert",
       "syncedUnknown": "Synchronisierungszeit unbekannt",
       "toBeDiscontinued": "Wird eingestellt",
-      "warehouses": "Lager: {{list}}"
+      "warehouses": "Lager: {{list}}",
+      "limitReached": "Es werden die ersten {{shown}} Produkte angezeigt. Grenzen Sie die Suche ein, um andere zu finden."
     },
     "document": {
       "deviceSet": {
