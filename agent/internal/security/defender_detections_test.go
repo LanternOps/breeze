@@ -21,8 +21,8 @@ func withDefenderOutput(t *testing.T, output string, runErr error) *int {
 
 func TestCollectDefenderDetections(t *testing.T) {
 	withDefenderOutput(t, "WARNING: noise\r\n"+
-		`{"detections":[{"detectionId":"{A1}","threatId":"2147519003","threatName":"Virus:DOS/EICAR_Test_File","severityId":5,"categoryId":42,"statusId":3,`+
-		`"initialDetectionTime":"2026-12-20T10:00:00.0000000Z","statusChangedTime":"2026-12-20T10:01:00.0000000Z","processName":"C:\\x.exe","resources":["file:_C:\\Users\\ömer\\eicar.com"]},`+
+		`{"detections":[{"detectionId":"{A1}","threatId":"2147519003","threatName":"Trojan:Win32/Example","severityId":5,"categoryId":42,"statusId":3,`+
+		`"initialDetectionTime":"2026-12-20T10:00:00.0000000Z","statusChangedTime":"2026-12-20T10:01:00.0000000Z","processName":"C:\\x.exe","resources":["file:_C:\\Users\\ömer\\sample.exe"]},`+
 		`{"detectionId":" ","statusId":1},{"detectionId":"`+strings.Repeat("x", 101)+`","statusId":1}]}`+"\r\ntrailing text", nil)
 
 	got, err := collectDefenderDetections()
@@ -33,7 +33,7 @@ func TestCollectDefenderDetections(t *testing.T) {
 		t.Fatalf("got %d detections, want only the one with a usable ID", len(got))
 	}
 	d := got[0]
-	if d.DetectionID != "{A1}" || d.SeverityID != 5 || d.StatusID != 3 || d.Resources[0] != `file:_C:\Users\ömer\eicar.com` {
+	if d.DetectionID != "{A1}" || d.SeverityID != 5 || d.StatusID != 3 || d.Resources[0] != `file:_C:\Users\ömer\sample.exe` {
 		t.Fatalf("unexpected detection: %+v", d)
 	}
 }
