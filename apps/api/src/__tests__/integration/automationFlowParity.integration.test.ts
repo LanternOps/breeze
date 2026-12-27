@@ -555,10 +555,13 @@ describe('legacy ↔ converted flow effect parity (real Postgres, #5221 B7)', ()
     expect(flow.rawFailureNoticeMessages).toEqual([`Automation ${row.name} action 1 failed on <dev1>: ${INJECTED_FAILURE}`]);
   }, 120_000);
 
-  runDb('offline devices under skip and notify: each failure notice names the device\'s offline reason (#10705)', async () => {
-    // Every device is offline, so `skip` fails all three without dispatching. The flow
+  runDb('offline devices under skip and notify: legacy sends no failure notice, each flow one names the device\'s offline reason (#10705)', async () => {
+    // Every device is offline, so the flow step fails all three without dispatching. It
     // records an offline skip's reason only in the device row's output (no error column).
-    const { row, flow } = await scheduleScriptFixture('notify', null, 'skip');
+    const { row, legacy, flow } = await scheduleScriptFixture('notify', null, 'skip');
+    // Legacy records them as skipped: no failure notice, and the later action runs (#15407).
+    expect(legacy.rawFailureNoticeMessages).toEqual([]);
+    expect(legacy.notices).toHaveLength(3);
     expect(flow.rawFailureNoticeMessages).toEqual(['dev0', 'dev1', 'dev2'].map(
       (d) => `Automation ${row.name} action 1 failed on <${d}>: Device is offline, cannot execute command`,
     ));
@@ -688,7 +691,18 @@ describe('legacy ↔ converted flow effect parity (real Postgres, #5221 B7)', ()
 
       expect(legacy.dispatches).toHaveLength(1);
       expect(legacy.dispatches[0]).toContain(whenOffline === 'skip' ? '"reject"' : '"queue"');
-      expectParity(legacy, flow);
+      if (whenOffline === 'queue') {
+        expectParity(legacy, flow);
+        return;
+      }
+      // The documented difference, pinned (#15407): legacy records an offline device under
+      // skip as skipped, so its later actions still run. The flow step counts it as failed
+      // (runScriptOnTargets.ts), so its later steps leave the device out.
+      expect(flow.dispatches).toEqual(legacy.dispatches);
+      expect(legacy.order.dev0!.map((o) => o.split(':')[0])).toEqual(['dispatch', 'notice']);
+      expect(flow.order.dev0!.map((o) => o.split(':')[0])).toEqual(['dispatch']);
+      expect(legacy.notices).toHaveLength(1);
+      expect(flow.notices).toEqual([]);
     }, 120_000);
   }
 });

@@ -142,7 +142,7 @@
         "alsoNotified": "Ebenfalls benachrichtigt:",
         "removeChannel": "{{name}} nicht mehr benachrichtigen"
       },
-      "meaning": "Nur eine Aktion, die nicht gestartet oder gesendet werden kann, gilt als fehlgeschlagen. Wird eine Aktion wegen eines Wartungsfensters, eines nicht unterstützten Systems oder einer bereits aktuellen Version übersprungen, gilt sie nicht als fehlgeschlagen, und was eine Aktion danach auf dem Gerät tut, stoppt nichts und benachrichtigt niemanden."
+      "meaning": "Nur eine Aktion, die nicht gestartet oder gesendet werden kann, gilt als fehlgeschlagen. Wird eine Aktion wegen eines Offline-Geräts (bei Auswahl von „Überspringen“), eines Wartungsfensters, eines nicht unterstützten Systems oder einer bereits aktuellen Version übersprungen, gilt sie nicht als fehlgeschlagen, und was eine Aktion danach auf dem Gerät tut, stoppt nichts und benachrichtigt niemanden."
     },
     "actions": {
       "saveAutomation": "Auftrag speichern",
@@ -184,7 +184,7 @@
       }
     },
     "hints": {
-      "whenOffline": "Eingereihte Aufgaben warten auf das Gerät und werden bei der nächsten Verbindung ausgeführt oder verfallen nach 7 Tagen. Überspringen lässt den Schritt sofort fehlschlagen."
+      "whenOffline": "Eingereihte Aufgaben warten auf das Gerät und werden bei der nächsten Verbindung ausgeführt oder verfallen nach 7 Tagen. Überspringen lässt das Gerät aus: Der Schritt gilt als übersprungen, nicht als fehlgeschlagen."
     },
     "placeholders": {
       "name": "Tägliche Wartungskontrolle",

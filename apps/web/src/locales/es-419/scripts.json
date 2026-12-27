@@ -142,7 +142,7 @@
         "alsoNotified": "También se notifica a:",
         "removeChannel": "Dejar de notificar a {{name}}"
       },
-      "meaning": "Solo cuenta como fallida una acción que no se puede iniciar o enviar; una acción que se omite por una ventana de mantenimiento, un sistema no compatible o una versión ya actualizada no cuenta, y lo que una acción haga después en el dispositivo no detiene nada ni notifica a nadie."
+      "meaning": "Solo cuenta como fallida una acción que no se puede iniciar o enviar; una acción que se omite por un dispositivo sin conexión (con la opción Omitir), una ventana de mantenimiento, un sistema no compatible o una versión ya actualizada no cuenta, y lo que una acción haga después en el dispositivo no detiene nada ni notifica a nadie."
     },
     "actions": {
       "saveAutomation": "Guardar trabajo",
@@ -184,7 +184,7 @@
       }
     },
     "hints": {
-      "whenOffline": "El trabajo en cola espera al dispositivo y se ejecuta en su próxima conexión, o vence a los 7 días. Omitir hace que el paso falle de inmediato."
+      "whenOffline": "El trabajo en cola espera al dispositivo y se ejecuta en su próxima conexión, o vence a los 7 días. Omitir deja fuera el dispositivo: el paso se registra como omitido, no como fallido."
     },
     "placeholders": {
       "name": "Control de mantenimiento diario",

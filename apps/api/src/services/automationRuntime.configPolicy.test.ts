@@ -11,6 +11,7 @@ const {
   claimActionDispatchesMock,
   stampClaimedActionOutcomeMock,
   readActionStateMock,
+  claimFailureNotificationMock,
 } = vi.hoisted(() => ({
   resolveOwnedAutomationReferencesMock: vi.fn(),
   seedActionResultsMock: vi.fn(),
@@ -22,6 +23,7 @@ const {
   claimActionDispatchesMock: vi.fn(),
   stampClaimedActionOutcomeMock: vi.fn(),
   readActionStateMock: vi.fn(),
+  claimFailureNotificationMock: vi.fn(),
 }));
 
 vi.mock('./automationActionResults', () => ({
@@ -32,6 +34,7 @@ vi.mock('./automationActionResults', () => ({
   claimAutomationActionDispatches: claimActionDispatchesMock,
   stampClaimedAutomationActionOutcome: stampClaimedActionOutcomeMock,
   readAutomationActionState: readActionStateMock,
+  claimAutomationFailureNotification: claimFailureNotificationMock,
 }));
 
 vi.mock('./automationReferenceAuthorization', () => ({
@@ -1010,6 +1013,73 @@ describe('executeConfigPolicyAutomationRun', () => {
       runId: 'run-1', deviceId: 'dev-1', actionIndex: 1, status: 'skipped',
       message: expect.stringContaining('maintenance window'),
     }));
+  });
+
+  it('an offline device under Skip leaves the run completed, still runs the next action and notifies nobody (#15407)', async () => {
+    const automation = makeConfigPolicyAutomation({
+      actions: [
+        { type: 'execute_command', command: 'echo one', whenOffline: 'skip' },
+        { type: 'execute_command', command: 'echo two', whenOffline: 'skip' },
+      ],
+      onFailure: 'notify',
+    });
+
+    let selectCallCount = 0;
+    vi.mocked(db.select).mockImplementation(() => {
+      selectCallCount++;
+      if (selectCallCount === 1) {
+        return {
+          from: vi.fn().mockReturnValue({
+            innerJoin: vi.fn().mockReturnValue({
+              where: vi.fn().mockReturnValue({
+                limit: vi.fn().mockResolvedValue([{ orgId: 'org-1' }]),
+              }),
+            }),
+          }),
+        } as any;
+      }
+      if (selectCallCount === 2) {
+        return {
+          from: vi.fn().mockReturnValue({
+            where: vi.fn().mockResolvedValue([
+              { id: 'dev-1', hostname: 'host-1', displayName: null, osType: 'linux', status: 'offline' },
+            ]),
+          }),
+        } as any;
+      }
+      return {
+        from: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue([]) }),
+      } as any;
+    });
+
+    const run = { id: 'run-1', automationId: null, status: 'running', logs: [] };
+    vi.mocked(db.insert).mockReturnValue({
+      values: vi.fn().mockReturnValue({
+        returning: vi.fn().mockResolvedValue([run]),
+        onConflictDoNothing: vi.fn().mockResolvedValue(undefined),
+      }),
+    } as any);
+    vi.mocked(db.update).mockReturnValue({
+      set: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(undefined) }),
+    } as any);
+
+    vi.mocked(dispatchScriptToDevice).mockResolvedValue({
+      ok: false,
+      code: 'device_offline',
+      error: 'Device is offline, cannot execute command',
+    } as any);
+
+    const result = await executeConfigPolicyAutomationRun(automation, 'cp-1', ['dev-1'], 'scheduler');
+
+    expect(result).toMatchObject({ status: 'completed', devicesFailed: 0 });
+    expect(dispatchScriptToDevice).toHaveBeenCalledTimes(2);
+    for (const actionIndex of [0, 1]) {
+      expect(recordActionDispatchMock).toHaveBeenCalledWith(expect.objectContaining({
+        runId: 'run-1', deviceId: 'dev-1', actionIndex, status: 'skipped',
+        message: 'Device is offline, cannot execute command',
+      }));
+    }
+    expect(claimFailureNotificationMock).not.toHaveBeenCalled();
   });
 
   it('does not dispatch a later command after an earlier software refusal with stop', async () => {

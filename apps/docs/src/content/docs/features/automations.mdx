@@ -272,7 +272,7 @@ A slot that could not run because a check failed (for example, no target device'
 | `continue` | If an action cannot be started on a device, the remaining actions still run on that device |
 | `notify` | Same as `stop`, and a failure notification is sent for that device when the action fails |
 
-Only an action that cannot be started or sent counts as failed; that includes a script or command set to `whenOffline: skip` on an offline device. An action that is skipped for a device (a maintenance window, software that does not support its OS or is already current) does not, and what an action does on the device afterwards, such as a script that ends with an error, stops nothing and notifies nobody.
+Only an action that cannot be started or sent counts as failed. An action that is skipped for a device (an offline device when the script or command is set to `whenOffline: skip`, a maintenance window, software that does not support its OS or is already current) does not, and what an action does on the device afterwards, such as a script that ends with an error, stops nothing and notifies nobody.
 
 In an automation of a configuration policy, `notify` (**Stop and notify**) writes to the channels of that automation's own Send Notification steps. Without such a step, nobody is notified.
 
@@ -714,4 +714,4 @@ Verify the URL is `/automations/webhooks/:id` where `:id` is the automation's UU
 Retrieve the full run detail via `GET /automations/runs/:runId` and examine the `logs` array for entries with `level: "error"`. If `onFailure` was `continue`, later actions may have still executed on devices that had earlier failures; with `stop` or `notify` they were skipped on those devices — review logs per `actionIndex` separately.
 
 **Script/command action failing.**
-The script referenced by `scriptId` must exist in the library and be accessible to the automation's organization. For `run_script` and `execute_command` actions, an offline target device is not an automatic failure: by default (`whenOffline: queue`) the run is queued and delivered on the device's next successful heartbeat, up to a 7-day deadline. Set `whenOffline: skip` on the action if you want an offline device to produce an immediate failure entry in the run logs instead.
+The script referenced by `scriptId` must exist in the library and be accessible to the automation's organization. For `run_script` and `execute_command` actions, an offline target device is not an automatic failure: by default (`whenOffline: queue`) the run is queued and delivered on the device's next successful heartbeat, up to a 7-day deadline. Set `whenOffline: skip` on the action to leave an offline device out instead: the action is recorded as skipped on that device, with a warning in the run logs, and the device does not count as failed.

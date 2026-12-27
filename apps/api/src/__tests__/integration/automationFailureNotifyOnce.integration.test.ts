@@ -24,6 +24,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import {
   automationActionResults,
+  automationRunDeviceResults,
   automationRuns,
   automations,
   devices,
@@ -31,6 +32,7 @@ import {
   notificationChannels,
 } from '../../db/schema';
 import {
+  applyAutomationActionTerminal,
   claimAutomationFailureNotification,
   seedAutomationActionResults,
 } from '../../services/automationActionResults';
@@ -56,7 +58,7 @@ vi.mock('../../services/notificationSenders', async (importOriginal) => {
 
 const runDb = it.runIf(!!process.env.DATABASE_URL);
 
-async function fixture() {
+async function fixture(whenOffline?: 'queue' | 'skip') {
   const adminDb = getTestDb();
   const partner = await createPartner();
   const org = await createOrganization({ partnerId: partner.id });
@@ -89,8 +91,8 @@ async function fixture() {
     trigger: { type: 'manual' },
     conditions: { type: 'devices', deviceIds: [device!.id] },
     actions: [
-      { type: 'execute_command', command: 'synthetic-notify-first' },
-      { type: 'execute_command', command: 'synthetic-notify-second' },
+      { type: 'execute_command', command: 'synthetic-notify-first', ...(whenOffline ? { whenOffline } : {}) },
+      { type: 'execute_command', command: 'synthetic-notify-second', ...(whenOffline ? { whenOffline } : {}) },
     ],
     onFailure: 'notify',
     notificationTargets: { channelIds: [channel!.id] },
@@ -121,7 +123,7 @@ async function fixture() {
       { actionIndex: 1, actionType: 'execute_command' },
     ],
   });
-  return { runId: run!.id, deviceId: device!.id };
+  return { runId: run!.id, deviceId: device!.id, orgId: org.id, siteId: site.id };
 }
 
 /** The first attempt recorded action 0 as failed, then died before notifying. */
@@ -210,5 +212,63 @@ describe('automation on-failure notification is sent once — real PostgreSQL (#
 
     expect(sendWebhookNotificationMock).not.toHaveBeenCalled();
     expect(await notifiedAt(f.runId, f.deviceId, 0)).toBeNull();
+  });
+
+  runDb('an offline device under Skip is skipped, notifies nobody and leaves the run completed (#15407)', async () => {
+    sendWebhookNotificationMock.mockReset();
+    sendWebhookNotificationMock.mockResolvedValue({ success: true });
+    const f = await fixture('skip');
+    const [offline] = await getTestDb().insert(devices).values({
+      orgId: f.orgId,
+      siteId: f.siteId,
+      agentId: `notify-once-offline-${randomUUID()}`,
+      hostname: 'notify-once-offline',
+      osType: 'linux' as const,
+      osVersion: 'test',
+      architecture: 'amd64',
+      agentVersion: 'test',
+      status: 'offline' as const,
+    }).returning({ id: devices.id });
+    await seedAutomationActionResults({
+      runId: f.runId,
+      device: { id: offline!.id, orgId: f.orgId },
+      actions: [
+        { actionIndex: 0, actionType: 'execute_command' },
+        { actionIndex: 1, actionType: 'execute_command' },
+      ],
+    });
+
+    await executeAutomationRun(f.runId, [f.deviceId, offline!.id]);
+
+    // The online device's commands report success.
+    const sent = await getTestDb().select().from(automationActionResults).where(and(
+      eq(automationActionResults.runId, f.runId),
+      eq(automationActionResults.deviceId, f.deviceId),
+    ));
+    expect(sent.map((row) => row.commandId)).toEqual([expect.any(String), expect.any(String)]);
+    for (const row of sent) {
+      expect(await applyAutomationActionTerminal({
+        source: 'command', commandId: row.commandId!, terminalStatus: 'succeeded', completedAt: new Date(),
+      })).toBe(true);
+    }
+
+    const skipped = await getTestDb().select().from(automationActionResults).where(and(
+      eq(automationActionResults.runId, f.runId),
+      eq(automationActionResults.deviceId, offline!.id),
+    ));
+    expect(skipped.map((row) => [row.status, row.message])).toEqual([
+      ['skipped', 'Device is offline, cannot execute command'],
+      ['skipped', 'Device is offline, cannot execute command'],
+    ]);
+    const [deviceResult] = await getTestDb().select().from(automationRunDeviceResults).where(and(
+      eq(automationRunDeviceResults.runId, f.runId),
+      eq(automationRunDeviceResults.deviceId, offline!.id),
+    ));
+    expect(deviceResult).toMatchObject({ status: 'skipped', error: null });
+    expect(deviceResult!.output).toContain('Device is offline');
+    const [run] = await getTestDb().select().from(automationRuns).where(eq(automationRuns.id, f.runId));
+    expect(run).toMatchObject({ status: 'completed', devicesTargeted: 2, devicesSucceeded: 1, devicesFailed: 0 });
+    expect(sendWebhookNotificationMock).not.toHaveBeenCalled();
+    expect(await notifiedAt(f.runId, offline!.id, 0)).toBeNull();
   });
 });

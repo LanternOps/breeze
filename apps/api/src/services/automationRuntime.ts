@@ -1638,8 +1638,9 @@ type ActionExecutionOutcome =
   | { status: 'succeeded' }
   // #4919 — a device maintenance window suppressed the dispatch. Deliberately
   // NOT 'failed': the run stays green, trailing actions still execute, and no
-  // on-failure notification fires. An operator's maintenance window is a
-  // policy decision, not an automation defect — the same classification the
+  // on-failure notification fires. An operator's maintenance window, or an
+  // offline device under "When offline: Skip" (#15407), is a policy decision,
+  // not an automation defect — the same classification the
   // `maintenance_window` admission-gate skip already carries.
   | { status: 'skipped'; message?: string }
   | { status: 'failed'; message?: string };
@@ -1891,7 +1892,7 @@ export async function executeRunScriptAction(
   // WS-send. On a queueCommand throw it deletes its own pending execution row
   // before rethrowing (the old discardQueuelessExecution catch, now inside the
   // core). #5128 W4: the offline policy now comes from the action's
-  // `whenOffline` option — 'skip' (or the queue flag being off) reproduces
+  // `whenOffline` option — 'skip' reproduces
   // queueCommandForExecution's online gate, in which case offline devices
   // short-circuit before any insert, so there is no orphan row to discard on
   // that path either.
@@ -1942,6 +1943,34 @@ function throwIfTenantRefusedDispatch(dispatch: DispatchScriptResult, deviceId: 
   }
 }
 
+/**
+ * The dispatch refusals that are the operator's own choice, recorded as a skip
+ * instead of a failure: a maintenance window that suppresses scripts (#4919),
+ * and an offline device when THIS action says "When offline: Skip" (#15407).
+ * Returns null for every other refusal, including `device_offline` on an
+ * action that asked to queue: that one did not get what the operator asked for.
+ */
+function operatorChosenSkip(
+  refusal: Extract<DispatchScriptResult, { ok: false }>,
+  action: RunScriptAction | ExecuteCommandAction,
+  actionIndex: number,
+  context: ActionExecutionContext,
+  details: Record<string, unknown>,
+): ActionExecutionResult | null {
+  const chosen = refusal.code === 'maintenance_suppressed'
+    || (refusal.code === 'device_offline' && asWhenOffline(action.whenOffline) === 'skip');
+  if (!chosen) return null;
+  return {
+    outcome: { status: 'skipped', message: refusal.error },
+    log: logEntry(`Skipped ${action.type} action: ${refusal.error}`, 'warning', {
+      actionType: action.type,
+      actionIndex,
+      deviceId: context.device.id,
+      details: { reason: refusal.code, ...details },
+    }),
+  };
+}
+
 async function settleRunScriptDispatch(
   dispatch: DispatchScriptResult,
   scriptId: string,
@@ -1952,17 +1981,8 @@ async function settleRunScriptDispatch(
   const script = { id: scriptId };
   if (!dispatch.ok) {
     throwIfTenantRefusedDispatch(dispatch, context.device.id);
-    if (dispatch.code === 'maintenance_suppressed') {
-      return {
-        outcome: { status: 'skipped', message: dispatch.error },
-        log: logEntry(`Skipped run_script action: ${dispatch.error}`, 'warning', {
-          actionType: action.type,
-          actionIndex,
-          deviceId: context.device.id,
-          details: { reason: 'maintenance_suppressed', scriptId: script.id },
-        }),
-      };
-    }
+    const skipped = operatorChosenSkip(dispatch, action, actionIndex, context, { scriptId: script.id });
+    if (skipped) return skipped;
     return {
       outcome: { status: 'failed', message: dispatch.error },
       log: logEntry('Failed to queue run_script action command', 'error', {
@@ -2092,21 +2112,10 @@ function settleExecuteCommandDispatch(
 ): ActionExecutionResult {
   if (!dispatch.ok) {
     throwIfTenantRefusedDispatch(dispatch, context.device.id);
-    if (dispatch.code === 'maintenance_suppressed') {
-      // #4919 — `execute_command` reaches the device through the same script
-      // dispatch seam (a `raw` source), so the same window suppresses it. It
-      // gets its own branch because an automation that shells out ad-hoc is
-      // not a smaller blast radius than one that runs a saved script.
-      return {
-        outcome: { status: 'skipped', message: dispatch.error },
-        log: logEntry(`Skipped execute_command action: ${dispatch.error}`, 'warning', {
-          actionType: action.type,
-          actionIndex,
-          deviceId: context.device.id,
-          details: { reason: 'maintenance_suppressed', shell },
-        }),
-      };
-    }
+    // #4919 — `execute_command` reaches the device through the same script
+    // dispatch seam (a `raw` source), so the same refusals are skips here.
+    const skipped = operatorChosenSkip(dispatch, action, actionIndex, context, { shell });
+    if (skipped) return skipped;
     return {
       outcome: { status: 'failed', message: dispatch.error },
       log: logEntry('Failed to queue execute_command action', 'error', {
