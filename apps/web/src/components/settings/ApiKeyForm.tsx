@@ -1,6 +1,6 @@
 import { i18n } from '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
 import { endOfLocalDayIso, localDateInputValue } from '@/lib/localDate';
 import type { McpGrantableDomain, McpToolListMode } from '@breeze/shared';
@@ -63,12 +63,21 @@ type ApiKeyFormProps = {
 type CreatedKeyModalProps = {
   isOpen: boolean;
   apiKey: string;
+  /** The name of the key that was rotated; without it the key is a new one. */
+  rotatedName?: string;
   onClose: () => void;
 };
 
-export function CreatedKeyModal({ isOpen, apiKey, onClose }: CreatedKeyModalProps) {
+/** Mounted only while open, so that nothing about a key outlives its window. */
+export function CreatedKeyModal({ isOpen, ...window }: CreatedKeyModalProps) {
+  return isOpen ? <CreatedKeyWindow {...window} /> : null;
+}
+
+function CreatedKeyWindow({ apiKey, rotatedName, onClose }: Omit<CreatedKeyModalProps, 'isOpen'>) {
   const [copied, setCopied] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [copyFailed, setCopyFailed] = useState(false);
+  const keyRef = useRef<HTMLInputElement>(null);
   const { requestClose, discardDialog } = useDiscardGuard({
     dirty: copiedKey !== apiKey,
     onClose,
@@ -82,22 +91,26 @@ export function CreatedKeyModal({ isOpen, apiKey, onClose }: CreatedKeyModalProp
   const handleCopy = async () => {
     try {
       await navigator.clipboard.writeText(apiKey);
+      setCopyFailed(false);
       setCopied(true);
       setCopiedKey(apiKey);
       setTimeout(() => setCopied(false), 2000);
-    } catch (err) {
-      console.error('Failed to copy:', err);
+    } catch {
+      // No clipboard, or it was refused: leave the key selected, to copy by hand.
+      setCopied(false);
+      setCopyFailed(true);
+      keyRef.current?.select();
     }
   };
 
-  if (!isOpen) return null;
+  const title = rotatedName ? i18n.t('settings:apiKeyForm.aPIKeyRotated') : i18n.t('settings:apiKeyForm.aPIKeyCreated');
 
   return (
     <>
       <Dialog
         open
         onClose={requestClose}
-        title={i18n.t('settings:apiKeyForm.aPIKeyCreated')}
+        title={title}
         labelledBy="api-key-created-title"
         dismissOnBackdrop={false}
         className="p-6"
@@ -114,9 +127,11 @@ export function CreatedKeyModal({ isOpen, apiKey, onClose }: CreatedKeyModalProp
             </svg>
           </div>
           <div className="flex-1">
-            <h2 id="api-key-created-title" className="text-lg font-semibold">{i18n.t('settings:apiKeyForm.aPIKeyCreated')}</h2>
+            <h2 id="api-key-created-title" className="text-lg font-semibold">{title}</h2>
             <p className="mt-1 text-sm text-muted-foreground">
-              {i18n.t('settings:apiKeyForm.yourNewAPIKeyHasBeenCreatedSuccessfully')}</p>
+              {rotatedName
+                ? i18n.t('settings:apiKeyForm.keyHasANewValue', { name: rotatedName })
+                : i18n.t('settings:apiKeyForm.yourNewAPIKeyHasBeenCreatedSuccessfully')}</p>
           </div>
         </div>
 
@@ -145,6 +160,7 @@ export function CreatedKeyModal({ isOpen, apiKey, onClose }: CreatedKeyModalProp
             {i18n.t('settings:apiKeyForm.yourAPIKey')}</label>
           <div className="mt-2 flex gap-2">
             <input
+              ref={keyRef}
               id="api-key-value"
               type="text"
               value={apiKey}
@@ -181,6 +197,9 @@ export function CreatedKeyModal({ isOpen, apiKey, onClose }: CreatedKeyModalProp
               )}
             </button>
           </div>
+          {copyFailed && (
+            <p role="alert" className="mt-2 text-sm text-destructive">{i18n.t('settings:apiKeyForm.copyFailed')}</p>
+          )}
         </div>
 
         <div className="mt-6 flex justify-end">
