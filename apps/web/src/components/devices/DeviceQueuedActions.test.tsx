@@ -10,6 +10,7 @@ import { showToast } from '../shared/Toast';
 
 vi.mock('@/stores/auth', () => ({
   fetchWithAuth: vi.fn(),
+  useAuthStore: (select: (s: unknown) => unknown) => select({ user: { permissions: [{ resource: 'devices', action: 'execute' }] } }),
 }));
 
 // runAction calls showToast for the cancel outcome; mock it so we can assert
