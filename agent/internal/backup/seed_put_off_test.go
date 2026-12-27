@@ -1,6 +1,7 @@
 package backup
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -29,7 +30,7 @@ func (s *seriesServer) killedRun(t *testing.T, limit int32, mode string, kill fu
 	capture := s.crashImage(t, true)
 	image := s.restart
 	s.restart = nil
-	s.onUpload = func(name string) error {
+	s.onUpload = func(_ context.Context, name string) error {
 		mu.Lock()
 		defer mu.Unlock()
 		if killed || !kill(name) {
@@ -264,35 +265,22 @@ func TestSeedPutOffLargeFile(t *testing.T) {
 		s.next.SliceKind = "reconcile"
 		settledFile(t, s.root, "large", strings.Repeat("l", 4096))
 		s.changeCrashes(t, func(c *seedCrashes) error { return c.putOff(filepath.Join(s.root, "large")) })
-		for part := range 3 {
-			settledFile(t, s.root, fmt.Sprintf("changed-%d", part), "x")
-			s.next.SliceMaxSeconds = 600
-			j, err := s.run(t, 100, "timed")
-			if err != nil {
-				t.Fatal(err)
-			}
-			if len(j.SeedResult.Coverage.Outstanding) != 0 {
-				t.Fatalf("part %d: %+v", part, j.SeedResult.Coverage.Outstanding)
-			}
-			closed := s.promote(t, j)
-			if closed == nil {
-				t.Fatalf("part %d: %+v", part, j.SeedResult)
-			}
-			// Nothing is left after it, so a part that took longer than its
-			// share still closes the series. Files that change every day
-			// would keep it open for ever.
-			done := part == 1
-			if stored := slices.Contains(partNames(closed), "large"); stored != done || (closed.CoverageKind == selectionComplete) != done {
-				t.Fatalf("part %d: %s, stored %v, %+v", part, closed.CoverageKind, stored, j.SeedResult)
-			}
-			if done {
-				if j.SeedResult.StopReason != "inventory_exhausted" || j.SeedResult.BytesRemaining != 0 || len(closed.Files) != 6 {
-					t.Fatalf("%+v with %v", j.SeedResult, partNames(closed))
-				}
-				return
-			}
+		settledFile(t, s.root, "changed", "x")
+		s.next.SliceMaxSeconds = 600
+		j, err := s.run(t, 100, "timed")
+		if err != nil {
+			t.Fatal(err)
 		}
-		t.Fatal("the series does not end")
+		// Nothing is left after it, so a part that took longer than its share
+		// still closes the series. Files that change every day would keep it
+		// open for ever.
+		closed := s.promote(t, j)
+		if closed == nil || closed.CoverageKind != selectionComplete || !slices.Equal(partNames(closed), []string{"changed", "f000", "f001", "f002", "large"}) {
+			t.Fatalf("%+v", j.SeedResult)
+		}
+		if j.SeedResult.StopReason != "inventory_exhausted" || j.SeedResult.BytesRemaining != 0 || len(closed.Coverage.Outstanding) != 0 {
+			t.Fatalf("%+v", j.SeedResult)
+		}
 	})
 }
 
@@ -332,40 +320,6 @@ func TestSeedPutOffRemaining(t *testing.T) {
 	if part.CoverageKind != checkpointKind || j.SeedResult.BytesRemaining != 7 || !slices.Contains(partNames(part), "b") || slices.Contains(partNames(part), "a-put-off") {
 		t.Fatalf("%s with %v, remaining %d", part.CoverageKind, partNames(part), j.SeedResult.BytesRemaining)
 	}
-}
-
-// The server counts closing parts in which the work left does not shrink and
-// stops the series after three. A file that is given up is no work any more.
-func TestSeedPutOffTooLargeLeavesNoWork(t *testing.T) {
-	defer setUploadTimeoutFloorForTest(24 * time.Hour)()
-	synctest.Test(t, func(t *testing.T) {
-		s := newSeriesServer(t, 3)
-		s.slice(t, 100, "", "inventory_exhausted")
-		s.next.SliceKind = "reconcile"
-		large := settledFile(t, s.root, "large", strings.Repeat("l", 4096))
-		s.changeCrashes(t, func(c *seedCrashes) error { return c.putOff(large) })
-		// The first part measures the rate. Three whole windows follow.
-		left, without := int64(-1), 0
-		for range 6 {
-			part := s.slice(t, 100, "timed", "")
-			if part.CoverageKind == selectionComplete {
-				if o := part.Coverage.Outstanding; len(o) != 1 || o[0].Reason != "too_large_for_session" {
-					t.Fatalf("outstanding %+v", o)
-				}
-				return
-			}
-			if left >= 0 && s.remaining >= left {
-				without++
-			} else {
-				without = 0
-			}
-			if left = s.remaining; without == 3 {
-				t.Fatalf("the server stops the series with %d bytes left", left)
-			}
-			time.Sleep(24 * time.Hour)
-		}
-		t.Fatal("the series does not end")
-	})
 }
 
 // A stored file starts from zero. It may change and be uploaded again before

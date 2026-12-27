@@ -32,7 +32,7 @@ type seriesServer struct {
 	excludes                  []string
 	vss                       *fakeVSSProvider // nil reads the live volume
 	progress                  ProgressFn
-	onUpload                  func(name string) error // before each file upload
+	onUpload                  func(ctx context.Context, name string) error // before each file is stored
 	store                     *mockProvider
 	att                       *BaseAttestation
 	next                      SeedBlock
@@ -41,7 +41,9 @@ type seriesServer struct {
 	restart                   func()
 	promoted                  map[int]string
 	baseCount                 int64
-	remaining                 int64 // work left after the last promoted part
+	remaining                 int64 // work left after the last closing part
+	withoutLess               int   // closing parts in a row in which it did not shrink
+	counted                   bool
 	writes                    map[string]int
 }
 
@@ -72,7 +74,7 @@ type seriesWriter struct {
 	timed        bool
 	deadline     bool
 	pace         time.Duration
-	onUpload     func(name string) error
+	onUpload     func(ctx context.Context, name string) error
 }
 
 type seriesReceiptKey struct{}
@@ -103,7 +105,7 @@ func (p *seriesWriter) SeedAdmissionError() error {
 func (p *seriesWriter) UploadWithDigest(ctx context.Context, local, key string) (providers.UploadDigest, error) {
 	if strings.Contains(key, "/files/") {
 		if p.onUpload != nil {
-			if err := p.onUpload(strings.TrimSuffix(path.Base(key), ".gz")); err != nil {
+			if err := p.onUpload(ctx, strings.TrimSuffix(path.Base(key), ".gz")); err != nil {
 				return providers.UploadDigest{}, err
 			}
 		}
@@ -338,7 +340,14 @@ func (s *seriesServer) promote(t *testing.T, j *BackupJob) *Snapshot {
 	}
 	s.promoted[s.next.Ordinal] = id
 	s.baseCount = int64(len(wire.Files))
-	s.remaining = r.BytesRemaining
+	if s.next.SliceKind == "reconcile" && kind == checkpointKind {
+		// As promotionFields in backupSeedPromotion.ts counts. The server
+		// stops a series at three.
+		if s.withoutLess++; !s.counted || r.BytesRemaining < s.remaining {
+			s.withoutLess = 0
+		}
+		s.remaining, s.counted = r.BytesRemaining, true
+	}
 	s.base, s.att = id, att
 	s.next.BaseSnapshotID = &id
 	s.next.BaseManifestSHA256 = &att.ManifestSHA256

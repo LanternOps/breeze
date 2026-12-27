@@ -515,6 +515,10 @@ func (p streamPass) join(ctx context.Context, walk *walkSink, base *baseSpool) (
 		if err := p.seed.dispatch.order.reorder(ctx, p, s); err != nil {
 			return nil, err
 		}
+	} else if p.seed != nil {
+		if err := p.seed.chooseLead(ctx, p, s); err != nil {
+			return nil, err
+		}
 	}
 	if err := s.prepareClaims(ctx, p); err != nil {
 		return nil, err

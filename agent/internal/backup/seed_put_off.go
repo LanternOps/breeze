@@ -1,0 +1,231 @@
+package backup
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"slices"
+	"time"
+
+	"github.com/breeze-rmm/agent/internal/backup/providers"
+)
+
+// A file that was in flight at two abnormal ends in a row waits until a
+// closing part has stored everything else, and gets its last try there. That
+// is over with a crash or with the file stored. If only the time ends it, the
+// file has shown that it needs more than the others left of the window. Then
+// it goes first in the next part that is longer than any it has failed in.
+// Cut off there, it stands back again, so other files wait for one part only.
+
+// Held decisions stay in memory with their claimed object keys. Files beyond
+// this wait for another slice, after these have been stored or given up.
+const maxHeldUploads = 64
+
+type heldUpload struct {
+	fileDecision
+	tries outstandingRecord
+}
+
+func (c *seedCheckpoint) hold(d fileDecision) error {
+	if len(c.held) == maxHeldUploads {
+		c.pending(d.file)
+		return nil
+	}
+	tries, err := c.crashes.lookup(journalLookupKey(d.file))
+	if err != nil {
+		return err
+	}
+	c.held = append(c.held, heldUpload{d, tries})
+	return nil
+}
+
+// uploadHeld gives every file that was put off its last try, one at a time,
+// once nothing else is left to upload. Earlier slices of a first backup leave
+// that to the closing part, unless there is nothing else to publish at all.
+// Otherwise no part would ever follow.
+func (c *seedCheckpoint) uploadHeld(ctx context.Context, planner providers.UploadPlanner, visit func(fileDecision) error, flush func() error) error {
+	run := c.dispatch
+	if len(c.held) == 0 || c.stop != nil || run.reason != "" || run.skipReason != "" ||
+		c.reconcile == nil && (c.committed > 0 || c.coverage.Ordinal > 1) {
+		return nil
+	}
+	c.lastTries = true
+	defer func() { c.lastTries = false }()
+	// Each gets its turn, however long the others have been waiting.
+	slices.SortStableFunc(c.held, func(a, b heldUpload) int {
+		return cmp.Or(cmp.Compare(a.tries.Windows, b.tries.Windows), cmp.Compare(a.tries.LongestWindow, b.tries.LongestWindow))
+	})
+	// All others are stored, so the first one left may go first next time.
+	leave := func(d heldUpload) {
+		if run.skipped == "" {
+			run.skipped = journalLookupKey(d.file)
+		}
+	}
+	for len(c.held) > 0 {
+		d := c.held[0]
+		if !d.tries.worthTrying(run.available(), c.longest) {
+			leave(d)
+			run.skipReason = "slice_time"
+			c.pending(d.file)
+			c.held = c.held[1:]
+			continue
+		}
+		if p, ok := planner.(interface{ SeedPlanLimit() int }); ok && p.SeedPlanLimit() == 0 {
+			leave(d)
+			run.reason = run.check()
+			return errSliceEnd
+		}
+		if planner != nil {
+			planner.PrepareUploads([]providers.PlannedUpload{{LocalPath: d.file.sourcePath, Key: d.key}})
+		}
+		run.beginAlone()
+		c.lastStored = false
+		if err := c.runFlight(ctx, []fileDecision{d.fileDecision}, true, visit, flush); err != nil {
+			if errors.Is(err, errSliceEnd) {
+				leave(d)
+			}
+			return err
+		}
+		c.held = c.held[1:]
+		if c.stop != nil {
+			return c.stop
+		}
+	}
+	return nil
+}
+
+// allStored reports that the last file of the series was stored and nothing is
+// left. Its upload may have used up the share of this slice, which would leave
+// the series open for files that changed in the meantime.
+func (c *seedCheckpoint) allStored() bool {
+	return c.lastStored && c.reconcile != nil && !c.reconcile.pending && len(c.held) == 0 && c.stop == nil && c.dispatch.reason == "" && c.dispatch.skipReason == ""
+}
+
+// pendHeld leaves what this slice did not try to the next one.
+func (c *seedCheckpoint) pendHeld() {
+	for _, d := range c.held {
+		c.pending(d.file)
+	}
+	c.held = nil
+}
+
+// chooseLead moves the file that waited behind all others to the front of the
+// closing part. The walk could reach it last, with the window half gone.
+func (c *seedCheckpoint) chooseLead(ctx context.Context, p streamPass, s *decisionSpool) (err error) {
+	if c.reconcile == nil || c.autoSlice() || c.dispatch == nil || c.stop != nil {
+		return nil
+	}
+	left, stuck := c.crashes.progress.before(c.coverage.Ordinal)
+	available := c.dispatch.available()
+	c.longest = max(available, c.crashes.progress.longest())
+	key := c.crashes.deferred
+	if key == "" {
+		return nil
+	}
+	item, err := c.crashes.lookup(key)
+	if err != nil || !item.putOff() || !item.worthTrying(available, c.longest) {
+		return err
+	}
+	old := s.sorted
+	defer func() { err = errors.Join(err, old.Close()) }()
+	s.sorted = p.dir.New(p.budget, func(a, b []byte) bool { return walkOrder.Uint64(a) < walkOrder.Uint64(b) })
+	s.ranked = true
+	var rank uint64
+	return old.Drain(func(raw []byte) error {
+		if ctx.Err() != nil {
+			return errBackupStopped
+		}
+		d, err := decodeDecision(raw)
+		if err != nil {
+			return err
+		}
+		rank++
+		at := rank
+		if c.lead == "" && d.kind == slotUpload && journalLookupKey(d.file) == key {
+			// In the last part before the server stops the series, giving this
+			// file up must leave less work than before, even if the others
+			// did not get their turn.
+			if others := s.plannedBytes - max(0, d.file.size); stuck+1 < partsWithoutProgress || others < left {
+				c.lead, at = key, 0
+			}
+		}
+		return s.sorted.Add(append(walkOrder.AppendUint64(nil, at), raw...))
+	})
+}
+
+// The server stops a series after so many closing parts in a row in which the
+// work left did not shrink. See promotionFields in backupSeedPromotion.ts.
+const partsWithoutProgress = 3
+
+// seedProgress counts like the server. It keeps the counts from before its
+// slice too, for a slice that runs again.
+type seedProgress struct {
+	Ordinal           int
+	Left, PriorLeft   int64 // -1 before the first closing part
+	Stuck, PriorStuck int
+	Longest           time.Duration
+}
+
+func (p *seedProgress) before(ordinal int) (left int64, stuck int) {
+	switch {
+	case p == nil || p.Ordinal > ordinal:
+		return -1, 0
+	case p.Ordinal == ordinal:
+		return p.PriorLeft, p.PriorStuck
+	}
+	return p.Left, p.Stuck
+}
+
+func (p *seedProgress) longest() time.Duration {
+	if p == nil {
+		return 0
+	}
+	return p.Longest
+}
+
+// keepMoving runs when a closing part leaves work behind. A file that was put
+// off, had its try and is still waiting must not stop the whole series: a first
+// backup has no ordinary backups beside it. It is given up while that still
+// counts as progress.
+func (c *seedCheckpoint) keepMoving(ctx context.Context, decisions *decisionSpool) error {
+	r := c.reconcile
+	if r == nil || c.coverage.InventoryComplete && c.stop == nil && !r.pending {
+		return nil
+	}
+	left, before := c.crashes.progress.before(c.coverage.Ordinal)
+	shrank := func() bool { return left < 0 || r.remaining < left }
+	if !shrank() && before+1 >= partsWithoutProgress && !c.autoSlice() {
+		var waiting []heldUpload
+		if err := decisions.each(ctx, func(_ uint64, d fileDecision) error {
+			if d.kind != slotUpload || len(waiting) == maxHeldUploads {
+				return nil
+			}
+			tries, err := c.crashes.lookup(journalLookupKey(d.file))
+			if err == nil && tries.putOff() && tries.LongestWindow > 0 {
+				waiting = append(waiting, heldUpload{fileDecision{file: d.file}, tries})
+			}
+			return err
+		}); err != nil {
+			return err
+		}
+		slices.SortStableFunc(waiting, func(a, b heldUpload) int {
+			return cmp.Or(cmp.Compare(b.tries.Windows, a.tries.Windows), cmp.Compare(b.tries.LongestWindow, a.tries.LongestWindow))
+		})
+		for _, d := range waiting {
+			if shrank() {
+				break
+			}
+			if err := c.outstanding(d.file, "too_large_for_session"); err != nil {
+				return err
+			}
+			r.remaining -= max(0, d.file.size)
+		}
+	}
+	stuck := before + 1
+	if shrank() {
+		stuck = 0
+	}
+	c.crashes.progress = &seedProgress{Ordinal: c.coverage.Ordinal, Left: r.remaining, Stuck: stuck,
+		PriorLeft: left, PriorStuck: before, Longest: max(c.longest, c.crashes.progress.longest())}
+	return c.crashes.saveRate(c.crashes.rate)
+}

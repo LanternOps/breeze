@@ -30,6 +30,7 @@ type seedCrashes struct {
 	rate      float64
 	largeRate float64
 	deferred  string
+	progress  *seedProgress
 	log       *os.File
 	size      int64
 	heads     [1 << 16]int64
@@ -77,6 +78,7 @@ func (c *seedCrashes) close() error { return c.log.Close() }
 type seedRates struct {
 	Rate, LargeRate float64
 	Deferred        []byte
+	Progress        *seedProgress `json:",omitempty"`
 }
 
 var errDamagedOutstanding = errors.New("invalid seed outstanding record")
@@ -137,7 +139,7 @@ func (c *seedCrashes) restore(replay *journalSpool) error {
 			if err := json.Unmarshal(data, &hints); err != nil {
 				return err
 			}
-			c.rate, c.largeRate, c.deferred = hints.Rate, hints.LargeRate, string(hints.Deferred)
+			c.rate, c.largeRate, c.deferred, c.progress = hints.Rate, hints.LargeRate, string(hints.Deferred), hints.Progress
 		} else if err := json.Unmarshal(data, &c.rate); err != nil {
 			return err
 		}
@@ -246,7 +248,7 @@ func (c *seedCrashes) end() error {
 }
 
 func (c *seedCrashes) saveRate(rate float64) error {
-	if err := c.replace("rate", seedRates{rate, c.largeRate, []byte(c.deferred)}); err != nil {
+	if err := c.replace("rate", seedRates{rate, c.largeRate, []byte(c.deferred), c.progress}); err != nil {
 		return err
 	}
 	c.rate = rate
@@ -292,6 +294,14 @@ const crashesBeforeLastTry = 2
 
 func (r outstandingRecord) putOff() bool {
 	return r.Crashes >= crashesBeforeLastTry && (r.Reason == "" || r.Reason == "unreadable")
+}
+
+// worthTrying reports whether an upload that may take this long can end better
+// than the ones that ran out of time. A window of the same length gets another
+// chance, for a slower night, unless longer ones are known to come.
+func (r outstandingRecord) worthTrying(available, longest time.Duration) bool {
+	nearly := func(d time.Duration) bool { return available >= d/20*19 }
+	return available > r.LongestWindow || r.Windows > 0 && nearly(r.LongestWindow) && nearly(longest)
 }
 
 func (r outstandingRecord) valid() bool {

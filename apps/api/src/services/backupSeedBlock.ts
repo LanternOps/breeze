@@ -279,8 +279,9 @@ export async function prepareSeedDispatch(tx: Tx, input: Layout & {
   // slicing has since stopped, select an ordinary base, never a checkpoint.
   const later = series && (series.laterSeries || epochZeroRetry);
   // The organization may have lost the setting for later backups while the job
-  // waited in the queue. The next backup is then an ordinary one, and a
-  // continuation that the monitor queued does not run.
+  // waited in the queue. The next backup is then an ordinary one. A
+  // continuation that the monitor queued does not run, except at epoch zero:
+  // it has the complete base and runs once, as an ordinary backup.
   const ordinaryOnly = input.ordinaryOnly || (!!later && !!input.laterDisabled);
   const fallback = later && (series.hold || series.reconcileAttempts >= 3 || ordinaryOnly) &&
     job.seedOrdinal == null && (job.type === 'scheduled' || job.type === 'manual');

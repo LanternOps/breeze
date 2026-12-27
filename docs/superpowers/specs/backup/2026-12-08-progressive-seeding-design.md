@@ -334,7 +334,11 @@ records the view and shows it.
 - **In flight at two abnormal slice ends in a row.** Put off until the series has nothing
   else to upload, then tried once more, alone. A switched-off machine must not cost a
   healthy file. A third abnormal end sets it aside for this series with a reason, and it
-  is reported. One bad file must not stop every slice at the same place.
+  is reported. One bad file must not stop every slice at the same place. If only the time
+  ends that try, the file goes first in the next closing part that is longer than any it
+  has failed in. Cut off there, it lets the other files go first in the part after that. It is
+  given up as too large after three whole windows, or in the part in which the server
+  would otherwise stop the series for making no progress.
 
 ## 3. Schema and protocol
 

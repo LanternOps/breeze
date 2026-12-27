@@ -183,7 +183,7 @@ func TestSliceCrashResumeAndSample(t *testing.T) {
 				t.Fatalf("not held: %v, %+v, %v", ok, cp.held, err)
 			}
 			cp.lastTries = true
-			ok, err = cp.selectFile(cp.held[0])
+			ok, err = cp.selectFile(cp.held[0].fileDecision)
 		}
 		if err != nil || ok != (i < 3) {
 			t.Fatalf("attempt %d admitted %v: %v", i, ok, err)

@@ -252,11 +252,8 @@ func (a *seedAdmission) decide(size int64, check, deferred bool) string {
 	dedicated := !check && !a.admitted && (deferred || a.needsDedicated(size, now))
 	if dedicated {
 		a.dedicatedStart = now
-		a.dedicatedBudget = session.Sub(now)
+		a.dedicatedBudget = a.allowance(now, session)
 		a.fullSession = !a.shared && (a.window.IsZero() || !a.window.Before(session))
-		if !a.window.IsZero() {
-			a.dedicatedBudget = min(a.dedicatedBudget, a.window.Sub(now))
-		}
 	} else if !a.autoSlice && (a.rate() > 0 || a.files > 0) {
 		// Only an open series can skip ahead on an estimate. For an
 		// incremental, slow samples and in-flight charges cannot prove
@@ -280,6 +277,23 @@ func (a *seedAdmission) decide(size int64, check, deferred bool) string {
 		a.dedicated = dedicated
 	}
 	return ""
+}
+
+// allowance is the time for a file that gets the rest of the session.
+func (a *seedAdmission) allowance(now, session time.Time) time.Duration {
+	left := session.Sub(now)
+	if !a.window.IsZero() {
+		left = min(left, a.window.Sub(now))
+	}
+	return left
+}
+
+func (a *seedAdmission) available() time.Duration {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	now := a.now()
+	_, session := a.limits(now)
+	return a.allowance(now, session)
 }
 
 // beginAlone is for a file at the end of a slice, with nothing else in flight

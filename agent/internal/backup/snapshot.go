@@ -3749,6 +3749,14 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 		}
 	}
 	if !ordinary && err == nil {
+		if slice != nil {
+			if err := seed.keepMoving(ctx, decisions); err != nil {
+				if auto {
+					err = errors.Join(errTrialUnavailable, err)
+				}
+				return nil, err
+			}
+		}
 		snapshot.Junctions = options.junctions
 		ended := snapshot.Timestamp
 		if slice != nil {
