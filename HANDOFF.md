@@ -73,3 +73,44 @@ Not verified: the page against a running API; a real switch of organization; the
 5. `origin=system` together with other filters opens the library and keeps the others.
 6. Status needs the API to send it with the rows. Until then the status column shows its default.
 7. Two small guards beyond the filter: a late answer to Run does not open over a newer dialog, and open delete and category questions close when the list changes.
+
+## Round 2
+
+PR head is now `69927075f5`. `origin/main` had not moved. All points held in the code. Where round 1 above says otherwise, this section counts.
+
+| Point | What changed | Red first |
+|---|---|---|
+| 1. Quick filter and OS filter | `sameCondition` in `filterGroup.ts` reads "is any of" with one value as "is", for every field | yes: `filterGroup.test.ts`, and on the page |
+| 2. Order of the listeners | The page reads `newURL` of the event, and `system` no longer holds the list. No capture flag any more | yes, for "the shared hash listener first". "The page first" passed before too. With either half of the fix taken out, the first one fails |
+| 3. Library opens again | The request is forgotten while the library is open. An open bulk question delays the opening until it is closed | yes, both |
+| 4. Slow Run | A change of filter or search drops the answer | yes |
+| 5. Parts of a month | Refused with a reason of its own; the editor says "Months take whole numbers only". Other units still take parts | yes |
+| 6. Chip of "not within last" | Reads "… not within last 30 days, or never" | yes |
+| 7. Added tests | Quick filter beside a chip with one value; partner-wide scripts alone, and with one organization; an unreadable last run time | the first was red. The other rules were right already: the tests for partner-wide scripts alone and for the unreadable time fail with their rule taken out |
+
+**Callers of `sameCondition`:** `holds`, `withCondition` and `dropOrphans` use the new reading. `mergeChoices` does not: it asks whether a choice is new, and compares conditions as they are written. With the new reading, choosing the same value again in the other form would leave two chips where there is one today; a test holds this. For the device fields that hold several values and take both forms, the server gives the same rows for both.
+
+**Partner-wide with one organization:** that list has two owners, so Organization is offered without the special rule. Only partner-wide scripts alone need the rule; both cases have a test.
+
+### Results
+
+| Check | Result |
+|---|---|
+| Scripts, shared, filters, the whole devices folder, `lib/__tests__`, `lib/i18n`, `locales` | 658 files, 10840 passed |
+| Scripts, `locales`, `lib/i18n`, after the last change (one Turkish text) | 91 files, 1728 passed |
+| API contract tests | 287 files, 9511 passed, 3 skipped |
+| `pnpm pre-pr`, after the last change | 59 passed, 1 failed: `typecheck @breeze/api` was killed for lack of memory again. **No result; left to CI** |
+| ESLint, scripts, shared filter, filters | clean |
+| Reviewer subagent on the round 2 diff | one finding, a Turkish text, fixed |
+| Chromium, 1280 and 375 px, made-up API answers | `origin=system` followed on the open page opens the library, does not hold the list, and stays closed after closing; the chip text, the reason for 1.5 months and the quick filter beside "any of" are right |
+
+### Not verified
+
+- The page against a running API, and a real switch of organization.
+- In Chromium: the case where the shared hash listener is certain to be there first (only the jsdom test sets that order), the slow Run, and the bulk question with the link.
+- The adapted Playwright spec was not run. Translations were not read by a native speaker.
+
+### For the next wave
+
+- Do not rely on the capture phase of `hashchange`: read `newURL` of the event.
+- `describe` of the bar can add to the usual chip text with `conditionText`.
