@@ -158,6 +158,24 @@ describe('tierConfig.ts ↔ aiGuardrails tier tables parity (#2686)', () => {
     ).toEqual([]);
   });
 
+  it.each([
+    ['manage_dns_policy', undefined],
+    ['detect_log_correlations', undefined],
+    ['ioc_hunt', 'preview_sweep'],
+  ] as const)('RBAC_MAPPINGS shows the live permission of %s %s', (tool, action) => {
+    const shown = RBAC_MAPPINGS[tool];
+    const claimed = typeof shown === 'object' && action ? shown[action] : shown;
+    const live = requiredPermissionsForTool(tool, action ? { action } : {});
+    expect((live ?? []).map((p) => `${p.resource}.${p.action}`)).toEqual([claimed]);
+  });
+
+  it('the Rate Limits tab shows the live permission of detect_log_correlations', () => {
+    const live = requiredPermissionsForTool('detect_log_correlations', {});
+    expect((live ?? []).map((p) => `${p.resource}.${p.action}`)).toEqual([
+      RATE_LIMIT_CONFIGS.find((c) => c.toolName === 'detect_log_correlations')?.permission,
+    ]);
+  });
+
   it('every rate-limited tool has a RATE_LIMIT_CONFIGS row (sweep E3, #6932)', () => {
     // GET /ai/tool-rate-limits returns every key in TOOL_RATE_LIMITS. A tool
     // missing from RATE_LIMIT_CONFIGS still renders on the AI Risk → Rate

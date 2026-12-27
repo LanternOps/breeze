@@ -529,8 +529,8 @@ Control D endpoints that you delete in the Control D dashboard also uninstall th
 | Method | Path | Description |
 |--------|------|-------------|
 | GET | `/dns-security/policies` | List all DNS policies for the organization |
-| POST | `/dns-security/policies` | Create a new allowlist or blocklist policy (requires `orgs:write`) |
-| PATCH | `/dns-security/policies/:id/domains` | Add or remove domains from a policy (requires `orgs:write`) |
+| POST | `/dns-security/policies` | Create a new allowlist or blocklist policy (requires `organizations:write`) |
+| PATCH | `/dns-security/policies/:id/domains` | Add or remove domains from a policy (requires `organizations:write`) |
 
 <Aside>
   All DNS security endpoints require authentication and one of these scopes: `organization`, `partner`, or `system`. Organization-scoped tokens are automatically restricted to their own organization's data. Creating, editing and deleting integrations additionally require MFA verification.

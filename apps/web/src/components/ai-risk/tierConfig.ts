@@ -735,7 +735,7 @@ export const RATE_LIMIT_CONFIGS: RateLimitConfig[] = [
   { toolName: 'manage_scheduled_tasks', tier: 1, permission: 'devices.execute', category: 'Services & Processes' },
   // Security & Compliance
   { toolName: 'security_scan', tier: 3, permission: 'devices.execute', category: 'Security & Compliance' },
-  { toolName: 'ioc_hunt', tier: 1, permission: 'devices.read', category: 'Security & Compliance' },
+  { toolName: 'ioc_hunt', tier: 1, permission: 'devices.read / devices.write / devices.execute', category: 'Security & Compliance' },
   // Files, Disk & Registry
   { toolName: 'file_operations', tier: 3, permission: 'devices.execute', category: 'Files, Disk & Registry' },
   { toolName: 'analyze_disk_usage', tier: 1, permission: 'devices.read', category: 'Files, Disk & Registry' },
@@ -748,7 +748,7 @@ export const RATE_LIMIT_CONFIGS: RateLimitConfig[] = [
   // Logs & Audit
   { toolName: 'search_logs', tier: 1, permission: 'devices.read', category: 'Logs & Audit' },
   { toolName: 'get_log_trends', tier: 1, permission: 'devices.read', category: 'Logs & Audit' },
-  { toolName: 'detect_log_correlations', tier: 2, permission: 'devices.read', category: 'Logs & Audit' },
+  { toolName: 'detect_log_correlations', tier: 2, permission: 'devices.execute', category: 'Logs & Audit' },
   { toolName: 'set_agent_log_level', tier: 2, permission: 'devices.execute', category: 'Logs & Audit' },
   { toolName: 'capture_agent_pprof', tier: 2, permission: 'devices.execute', category: 'Logs & Audit' },
   // Configuration Policies
@@ -1161,7 +1161,7 @@ export const RBAC_MAPPINGS: Record<string, string | Record<string, string>> = {
   get_dns_security: 'devices.read',
   acknowledge_network_device: 'devices.write',
   configure_network_baseline: 'devices.write',
-  manage_dns_policy: 'devices.write',
+  manage_dns_policy: 'organizations.write',
   // Commands
   execute_command: 'devices.execute',
   run_script: 'scripts.execute',
@@ -1180,7 +1180,7 @@ export const RBAC_MAPPINGS: Record<string, string | Record<string, string>> = {
   manage_scheduled_tasks: { list: 'devices.execute', run: 'devices.execute', disable: 'devices.execute', enable: 'devices.execute' },
   // Security
   security_scan: { scan: 'devices.execute', status: 'devices.execute', quarantine: 'devices.execute', remove: 'devices.execute', restore: 'devices.execute', vulnerabilities: 'devices.read' },
-  ioc_hunt: { list_rule_sets: 'devices.read', preview_sweep: 'devices.read', list_sweeps: 'devices.read', sweep_status: 'devices.read', sweep: 'devices.execute', cancel_sweep: 'devices.execute', import_iocs: 'devices.write' },
+  ioc_hunt: { list_rule_sets: 'devices.read', preview_sweep: 'devices.execute', list_sweeps: 'devices.read', sweep_status: 'devices.read', sweep: 'devices.execute', cancel_sweep: 'devices.execute', import_iocs: 'devices.write' },
   get_security_posture: 'devices.read',
   get_trust_page_status: 'organizations.read',
   get_partner_settings_inheritance: 'organizations.read',
@@ -1212,7 +1212,7 @@ export const RBAC_MAPPINGS: Record<string, string | Record<string, string>> = {
   query_change_log: 'devices.read',
   search_logs: 'devices.read',
   get_log_trends: 'devices.read',
-  detect_log_correlations: 'devices.read',
+  detect_log_correlations: 'devices.execute',
   search_agent_logs: 'devices.read',
   set_agent_log_level: 'devices.execute',
   capture_agent_pprof: 'devices.execute',
