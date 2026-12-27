@@ -176,4 +176,10 @@ describe('a schedule that cannot be evaluated', () => {
     expect(cronScheduleFault('* * * * *', zone)).toBeNull();
     expect(evaluate('* * * * *', zone, NOW)).toBe(true);
   });
+
+  it('an expression over the length limit is an invalid cron, and never due', () => {
+    const over = `* * * * ${'*,'.repeat(1_000)}*`;
+    expect(cronScheduleFault(over, 'UTC')).toBe('invalid_cron');
+    expect(evaluate(over, 'UTC', NOW)).toBe(false);
+  });
 });

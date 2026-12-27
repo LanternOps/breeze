@@ -158,7 +158,7 @@ function getZonedDateParts(date: Date, timeZone: string): {
 /** Why a stored schedule cannot be evaluated at any time. */
 export type CronScheduleFault = 'unknown_time_zone' | 'invalid_cron';
 
-/** Null for a stored value that is no text, and for an expression without five fields. */
+/** Null for a stored value that is no text, and for an expression without five fields or over the length limit. */
 function cronFields(cronExpression: string): string[] | null {
   return typeof cronExpression === 'string' ? fiveCronFields(cronExpression) : null;
 }

@@ -240,4 +240,11 @@ describe('schedule trigger five-field rule (shared with the job trigger list, #1
     expect(() => normalizeAutomationTrigger({ type: 'schedule', cron: '0 0 6 * * *' })).toThrow('schedule trigger cron expression must have 5 fields');
     expect(normalizeAutomationTrigger({ type: 'schedule', cron: ' 0 6 * * 1-5 ' })).toMatchObject({ type: 'schedule' });
   });
+
+  it('a standalone schedule trigger refuses a cron over the length limit', async () => {
+    const { normalizeAutomationTrigger, AutomationValidationError } = await import('./automationRuntime');
+    const over = () => normalizeAutomationTrigger({ type: 'schedule', cron: `${'0,'.repeat(1_000)}0 6 * * *` });
+    expect(over).toThrow(AutomationValidationError);
+    expect(over).toThrow('schedule trigger cron expression must be at most 500 characters');
+  });
 });

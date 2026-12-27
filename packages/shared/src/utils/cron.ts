@@ -63,9 +63,17 @@ export function readCronItem(item: string, field: number): CronItem | null {
 /** The two day fields take a lone `?`, another way to write `*`. */
 const withStarForAnyDay = (field: string, index: number): string => (field === '?' && (index === 2 || index === 4) ? '*' : field);
 
-/** The five fields of an expression, a day field's `?` written as `*`; null when there are not five. */
+/**
+ * The most characters an expression can have. A list of every value in every
+ * field is shorter. A scheduler reads each stored expression every minute.
+ */
+export const CRON_MAX_LENGTH = 500;
+
+/** The five fields of an expression, a day field's `?` written as `*`; null when there are not five, or over the length limit. */
 export function fiveCronFields(cron: string): string[] | null {
-  const fields = cron.trim().split(/\s+/);
+  const text = cron.trim();
+  if (text.length > CRON_MAX_LENGTH) return null;
+  const fields = text.split(/\s+/);
   return fields.length === 5 ? fields.map(withStarForAnyDay) : null;
 }
 

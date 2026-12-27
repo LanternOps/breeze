@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fiveCronFields, isStructurallyValidCron, nextCronOccurrence, nextCronOccurrenceAt, parseFiveFieldCron, readCronItem } from './cron';
+import { CRON_MAX_LENGTH, fiveCronFields, isStructurallyValidCron, nextCronOccurrence, nextCronOccurrenceAt, parseFiveFieldCron, readCronItem } from './cron';
 describe('isStructurallyValidCron', () => {
   it.each(['0 6 * * 1-5', '*/15 * * * *', '0 0 6 * * *'])('accepts %s', (p) => expect(isStructurallyValidCron(p)).toBe(true));
   it.each(['', '0 6 * *', 'every morning', '60 6 * * *'])('rejects %s', (p) => expect(isStructurallyValidCron(p)).toBe(false));
@@ -97,5 +97,23 @@ describe('nextCronOccurrenceAt', () => {
   });
   it('falls back to UTC for an unknown timezone rather than throwing', () => {
     expect(nextCronOccurrenceAt('0 2 * * *', 'Mars/Olympus', now)).toBe('2026-09-15T02:00:00.000Z');
+  });
+});
+
+describe('the length of an expression', () => {
+  const list = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => from + i).join(',');
+
+  it('leaves room for a list of every value in every field', () => {
+    const all = [list(0, 59), list(0, 23), list(1, 31), list(1, 12), list(0, 7)].join(' ');
+    expect(fiveCronFields(all)).toHaveLength(5);
+  });
+
+  it('is limited, without counting the space around it', () => {
+    const longest = `${'0,'.repeat((CRON_MAX_LENGTH - 9) / 2)}0 * * * *`;
+    expect(longest.length).toBeLessThanOrEqual(CRON_MAX_LENGTH);
+    expect(fiveCronFields(`  ${longest}  `)).toHaveLength(5);
+    const over = `${'0,'.repeat(CRON_MAX_LENGTH)}0 * * * *`;
+    expect(fiveCronFields(over)).toBeNull();
+    expect(parseFiveFieldCron(over)).toBeNull();
   });
 });

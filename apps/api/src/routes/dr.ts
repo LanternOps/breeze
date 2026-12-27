@@ -177,7 +177,9 @@ async function authorizeStoredDevices(
  * Authorize every device a plan recovers. Plan status gates execution, archival
  * disables recovery outright and an abort halts it, so those are control-plane
  * actions over every site the plan touches — not just the caller's own. The
- * rebuild host is not one of those sites: none of these actions uses it.
+ * rebuild host is not one of those sites: none of these actions starts work on
+ * it. An abort cancels the run's own rebuilds that have not begun there, as
+ * whoever manages the recovered device can cancel its recovery.
  */
 async function authorizePlanRecoveredDevices(
   c: Context,

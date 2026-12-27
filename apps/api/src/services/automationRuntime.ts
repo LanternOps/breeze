@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from 'crypto';
 import { and, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 import { switchedConvertedAutomationCondition } from './flows/conversion/claims';
-import { automationActionSchema, scriptParametersSchema, alertTriggerKey, buildTriggerKey, interpolateAlertTemplate, isFiveFieldCron, type AutomationRunSkipReason, type RemediationTrigger, type DeploymentTargetConfig } from '@breeze/shared';
+import { automationActionSchema, CRON_MAX_LENGTH, scriptParametersSchema, alertTriggerKey, buildTriggerKey, interpolateAlertTemplate, isFiveFieldCron, type AutomationRunSkipReason, type RemediationTrigger, type DeploymentTargetConfig } from '@breeze/shared';
 import { db, runOutsideDbContext, withDbTransaction, withSystemDbAccessContext } from '../db';
 import { AutomationValidationError } from './automationValidationError';
 import {
@@ -555,6 +555,9 @@ function toTriggerBase(input: unknown): Record<string, unknown> {
 export { isFiveFieldCron };
 
 function validateCronExpression(cronExpression: string): void {
+  if (cronExpression.trim().length > CRON_MAX_LENGTH) {
+    throw new AutomationValidationError(`schedule trigger cron expression must be at most ${CRON_MAX_LENGTH} characters`);
+  }
   if (!isFiveFieldCron(cronExpression)) {
     throw new AutomationValidationError('schedule trigger cron expression must have 5 fields');
   }
