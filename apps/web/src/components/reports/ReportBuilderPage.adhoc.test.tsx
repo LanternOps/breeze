@@ -87,6 +87,17 @@ describe('ad-hoc report (#11618)', () => {
     expect(builderCard?.parentElement?.className ?? '').not.toMatch(/\bgrid-cols-2\b/);
   });
 
+  it('a wide preview table cannot push the form past the edge of a phone', async () => {
+    // jsdom has no layout: assert the markup. `grid-cols-1` is minmax(0, 1fr); a bare `grid` grows to its widest card.
+    fetchMock.mockImplementation(async () => json({ type: 'device_inventory', format: 'csv', generatedAt: '2026-01-05T08:00:00Z', data: { rows: [{ hostname: 'pc-1' }], rowCount: 1 } }));
+    render(<ReportBuilderPage />);
+    const builderCard = screen.getByTestId('report-builder-submit').closest('form')!.closest('.rounded-lg.border');
+    expect(builderCard?.parentElement).toHaveClass('grid-cols-1');
+    fireEvent.click(screen.getByTestId('report-builder-preview'));
+    const exportButton = await screen.findByRole('button', { name: /^csv$/i });
+    expect(exportButton.closest('.justify-between')).toHaveClass('flex-wrap');
+  });
+
   it('ReportBuilderPage surfaces a failed generate as an error, not a silent no-op', async () => {
     fetchMock.mockResolvedValue(json({ error: 'boom' }, false, 500));
     render(<ReportBuilderPage />);

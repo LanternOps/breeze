@@ -176,7 +176,7 @@ export default function ReportPreview({
   return (
     <div className="space-y-4">
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h3 className="text-lg font-semibold">{t(/* i18n-dynamic */ `reports.reportPreview.reportTypes.${data.type}`)/* i18n-dynamic */}</h3>
           <p className="text-sm text-muted-foreground">

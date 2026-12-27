@@ -156,7 +156,7 @@ export default function ReportBuilderPage({ timezone }: ReportBuilderPageProps =
       </div>
 
       {/* Stacked, not side by side: half the page is too narrow for the form (#13685). */}
-      <div className="grid gap-6">
+      <div className="grid grid-cols-1 gap-6">
         {/* Builder Section */}
         <div className="rounded-lg border bg-card p-6 shadow-xs">
           <div className="flex items-center gap-2 mb-6">
