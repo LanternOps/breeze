@@ -546,6 +546,14 @@ The first Approve or Deny assigns the **Default Allowlist Config** or **Default 
 
 Approve, Deny, and Clear need the `devices.write` permission; without it they are not offered.
 
+When a default list is active, enforced and set to uninstall automatically, an action that makes it uninstall more also needs the `devices:execute` permission, and MFA when your MFA policy requires it:
+
+- **Deny** with such a **Default Blocklist**, because the software is then uninstalled from the devices.
+- **Deny** and **Clear status** when they take software off such a **Default Allowlist** that does not allow unknown software, because what is not on that list is uninstalled.
+- **Approve** and **Deny** when they link such a list to its configuration policy, or assign that policy to the organization, because the list then reaches devices it did not reach.
+
+Without them the action changes nothing, and the message says what is needed. The same applies to actions on several rows at once and to the AI assistant. **Deny** and **Clear status** also change nothing when they would take the last software off a **Default Allowlist** that is enforced, uninstalls automatically and does not allow unknown software. In every other case the three actions need only `devices:write`. [Remediation Options](/features/software-policies/#remediation-options) lists the same rule for changes to a policy.
+
 ### Keep removing
 
 **Keep removing** blocks an application on the organization's **Default Blocklist** and has Breeze uninstall it again whenever a compliance check finds it. The line under the application says what is true now:

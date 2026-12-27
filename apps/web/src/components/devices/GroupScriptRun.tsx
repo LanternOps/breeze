@@ -1,84 +1,81 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import type { ScriptAdmissionResult } from "@breeze/shared";
+import {
+  SCRIPT_RUN_GROUP_TARGET_CHANGED,
+  SCRIPT_RUN_MAX_GROUPS,
+  type ScriptAdmissionResult,
+  type ScriptRunGroupPreview,
+} from "@breeze/shared";
 import { fetchWithAuth } from "@/stores/auth";
 import { runAction, ActionError } from "@/lib/runAction";
 import { isUnknownOutcome } from "@/lib/unknownOutcome";
 import { usePermissions } from "@/lib/permissions";
 import { navigateTo } from "@/lib/navigation";
 import { scriptExecutionsHref } from "@/lib/deviceScriptsLink";
+import { describeScriptExecuteError } from "@/lib/scriptExecute";
+import { canRunPreview, parseScriptRunGroupPreview, readScriptRunGroupPreview } from "@/lib/scriptRunGroupPreview";
 import { getOrgScope, orgScopeKey } from "@/hooks/useOrgScope";
 import { useScopeChange } from "@/hooks/useScopeChange";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
+import { Dialog } from "../shared/Dialog";
 import { showToast } from "../shared/Toast";
 import { useRunContextLabel } from "../common/RunContext";
 import { admissionReasonsSummary } from "../scripts/admissionReason";
 import ScriptPickerModal, { type OSType, type Script, type ScriptRunAsSelection } from "./ScriptPickerModal";
+import { GroupScriptRunTargets } from "./GroupScriptRunTargets";
 import "../../lib/i18n";
-
-/**
- * Mirrors the `deviceIds` cap in the API's `executeScriptSchema`
- * (`apps/api/src/services/scriptRunRequest.ts`). Checked client-side so the
- * user gets a sentence naming the device count instead of a raw validation
- * error; the server still enforces it.
- */
-const MAX_SCRIPT_TARGETS = 500;
 
 /** How long a question that came back takes no press: the second half of a double click must not confirm it. */
 const CHANGED_QUESTION_HOLD_MS = 1000;
 
-/** A chosen group as the question names it, fixed when Run script is pressed. */
-export type ScriptRunGroup = { id: string; name: string; owner?: string };
+const OS_TYPES: readonly OSType[] = ["windows", "macos", "linux"];
+const isOSType = (os: string): os is OSType => (OS_TYPES as readonly string[]).includes(os);
 
-type Targets = {
-  /** Every device of the groups, once each. */
-  deviceIds: string[];
-  osTypes: OSType[];
-  countByGroup: Record<string, number>;
-  /** How many of the devices each organization has. */
-  countByOrg: Record<string, number>;
-};
+/** Refusals of the groups themselves: said in the dialog, or in one message where no dialog is open. */
+const GROUP_REFUSALS = new Set(["GROUP_NOT_FOUND", "PARTNER_GROUP_TARGET_UNSUPPORTED", "NO_TARGETS", "TOO_MANY_TARGETS"]);
+
+/** A chosen group as the question names it, fixed when Run script is pressed. */
+export type ScriptRunGroup = { id: string; name: string; owner?: string; partnerWide?: boolean };
 
 type Choice = { script: Script; runAs: ScriptRunAsSelection; parameters?: Record<string, unknown> };
 
-type Run = { groups: ScriptRunGroup[]; scopeKey: string; targets: Targets } & (
+type Run = { groups: ScriptRunGroup[]; scopeKey: string; preview: ScriptRunGroupPreview } & (
+  /** Every device of the groups is left out: the reasons, and nothing to run. */
+  | { stage: "none" }
   | { stage: "pick" }
   | { stage: "confirm"; choice: Choice; changed: boolean }
 );
 
-const sameDevices = (a: string[], b: string[]) => {
-  const known = new Set(a);
-  return a.length === b.length && b.every((id) => known.has(id));
-};
-
 /**
- * Runs one script on every device of the chosen groups (#3429).
+ * Runs one script on the chosen device groups (#3429).
  *
- * There is deliberately no `/device-groups/bulk` endpoint: this composes the
- * two canonical, access-checked routes. `GET /device-groups/:id/devices` per
- * group returns the members the caller may see; ONE `POST /scripts/:id/execute`
- * carries the de-duplicated devices, and the server checks every one again.
+ * The run names the groups (`target: { type: "groups" }`), and so does the
+ * preview that gives the question its number: one resolution on the server.
+ * The question also says what is left out: a group that is no target, devices
+ * waiting for admission, devices at sites the person has no access to.
  *
- * The groups are read when Run script is pressed, so the question can name the
- * number of devices, and again when it is confirmed. If the devices are no
- * longer the same, nothing is sent and the question comes back with the new
- * number. If any group cannot be read, nothing runs: executing on the readable
- * subset would silently skip a group the person explicitly chose.
+ * The run carries the number the person confirmed and the preview's digest.
+ * When the groups stand for other devices by then, the server runs nothing and
+ * answers the present number (409 GROUP_TARGET_CHANGED); the question comes
+ * back with it and waits for a new press.
  */
 export function useGroupScriptRun({
+  selectedGroupIds,
   organizationName,
   onRan,
-  onNotKnown,
+  onStale,
 }: {
+  /** The groups ticked on the page. */
+  selectedGroupIds: ReadonlySet<string>;
   /** The name of an organization, where the page has it. */
   organizationName: (orgId: string) => string | undefined;
   /** The run was queued on at least one device. */
   onRan: (groupIds: string[]) => void;
-  /** No answer came: the page reads its groups again. */
-  onNotKnown: () => void;
+  /** No answer came, or a group is gone: the page reads its groups again. */
+  onStale: () => void;
 }): {
   start: (groups: ScriptRunGroup[]) => Promise<void>;
-  /** The groups are being read before the script dialog opens. */
+  /** The number of devices is being read before the script dialog opens. */
   starting: boolean;
   dialogs: ReactNode;
 } {
@@ -90,6 +87,8 @@ export function useGroupScriptRun({
   const [sending, setSending] = useState(false);
   const [holding, setHolding] = useState(false);
   const [error, setError] = useState<string>();
+  /** The server refused this press: the same question takes no other. */
+  const [refused, setRefused] = useState(false);
   // Counts up whenever a run starts or is dropped, so an answer that arrives
   // for an earlier one changes nothing.
   const token = useRef(0);
@@ -101,6 +100,7 @@ export function useGroupScriptRun({
     setSending(false);
     setHolding(false);
     setError(undefined);
+    setRefused(false);
   }, []);
   useEffect(() => {
     if (!holding) return;
@@ -108,56 +108,69 @@ export function useGroupScriptRun({
     return () => clearTimeout(timer);
   }, [holding]);
   useScopeChange(close);
+  // The number is read for the ticked groups: a changed selection drops the
+  // read. The page may hand over a new set with the same groups.
+  const selectionKey = [...selectedGroupIds].sort().join(" ");
+  const latestStarting = useRef(starting);
+  latestStarting.current = starting;
+  useEffect(() => {
+    if (latestStarting.current) close();
+  }, [selectionKey, close]);
 
-  const readTargets = async (groups: ScriptRunGroup[]): Promise<Targets> => {
-    const memberLists = await Promise.all(
-      groups.map(async (group) => {
-        const response = await fetchWithAuth(`/device-groups/${group.id}/devices`).catch(() => null);
-        const body = await response?.json().catch(() => null);
-        // A 200 whose body is not the `{ data: [...] }` envelope is a failure,
-        // not an empty group.
-        if (!response?.ok || !Array.isArray(body?.data)) {
-          const detail = typeof body?.error === "string" ? `: ${body.error}` : "";
-          throw new Error(`${t("deviceGroupsPage.bulkScriptMembershipFailed", { group: group.name })}${detail}`);
-        }
-        return (body.data as Array<{ deviceId?: unknown; orgId?: unknown; osType?: unknown }>).filter(
-          (member): member is { deviceId: string; orgId?: string; osType?: OSType } => typeof member?.deviceId === "string",
-        );
-      }),
-    );
-    const members = memberLists.flat();
-    const deviceIds = [...new Set(members.map((member) => member.deviceId))];
-    if (deviceIds.length === 0) throw new Error(t("deviceGroupsPage.bulkScriptNoDevices"));
-    if (deviceIds.length > MAX_SCRIPT_TARGETS) {
-      throw new Error(t("deviceGroupsPage.bulkScriptTooManyDevices", { count: deviceIds.length, max: MAX_SCRIPT_TARGETS }));
+  const friendly = (code: string) =>
+    code === "MFA_REQUIRED"
+      ? t("devicesPage.toasts.mfaRequired")
+      : code === SCRIPT_RUN_GROUP_TARGET_CHANGED
+        ? t("deviceGroupsPage.scriptRun.changedNothingRan")
+        : undefined;
+
+  /** The reason of a refusal in plain words, with the names of the groups it is about. */
+  const describe = (err: unknown, groups: ScriptRunGroup[], fallback: string): string => {
+    const names = new Map(groups.map((group) => [group.id, group.name]));
+    const ids = err instanceof ActionError ? (err.body as { groupIds?: unknown } | null | undefined)?.groupIds : undefined;
+    const named = (Array.isArray(ids) ? ids : []).flatMap((id) => names.get(String(id)) ?? []);
+    if (err instanceof ActionError && err.code === "GROUP_NOT_FOUND" && named.length > 0) {
+      return t("deviceGroupsPage.scriptRun.groupsNotFound", { count: named.length, groups: named.join(", ") });
     }
-    const countByOrg: Record<string, number> = {};
-    for (const orgId of new Map(members.map((member) => [member.deviceId, member.orgId ?? ""])).values()) {
-      countByOrg[orgId] = (countByOrg[orgId] ?? 0) + 1;
-    }
-    return {
-      deviceIds,
-      countByOrg,
-      osTypes: [...new Set(members.map((member) => member.osType).filter((os): os is OSType => Boolean(os)))],
-      countByGroup: Object.fromEntries(
-        groups.map((group, index) => [group.id, new Set(memberLists[index].map((member) => member.deviceId)).size]),
-      ),
-    };
+    const reason = describeScriptExecuteError(err, t, names, fallback);
+    return err instanceof ActionError && err.code === "PARTNER_GROUP_TARGET_UNSUPPORTED" && named.length > 0
+      ? `${named.join(", ")}: ${reason}`
+      : reason;
   };
+
+  /** Why a run on this preview cannot start. */
+  const cannotRun = (preview: ScriptRunGroupPreview): string =>
+    preview.count === 0
+      ? t("deviceGroupsPage.bulkScriptNoDevices")
+      : t("deviceGroupsPage.bulkScriptTooManyDevices", { count: preview.count, max: preview.maxTargets });
 
   const start = async (groups: ScriptRunGroup[]) => {
     if (groups.length === 0 || starting) return;
+    if (groups.length > SCRIPT_RUN_MAX_GROUPS) {
+      showToast({ type: "error", message: t("scripts:scriptExecutionModal.groups.tooManyGroups", { max: SCRIPT_RUN_MAX_GROUPS }) });
+      return;
+    }
     const mine = ++token.current;
     const scopeKey = orgScopeKey(getOrgScope());
+    const errorFallback = t("deviceGroupsPage.scriptRun.readFailed");
     setStarting(true);
     try {
-      const targets = await readTargets(groups);
+      const preview = await readScriptRunGroupPreview(groups.map((group) => group.id), { errorFallback, friendly });
       if (token.current !== mine) return;
       setError(undefined);
-      setRun({ stage: "pick", groups, scopeKey, targets });
+      setRefused(false);
+      if (canRunPreview(preview)) {
+        setRun({ stage: "pick", groups, scopeKey, preview });
+        return;
+      }
+      const leftOut = preview.outsideSites > 0 || preview.groups.some((group) => group.refused || group.execution.source !== "members");
+      if (preview.count === 0 && leftOut) setRun({ stage: "none", groups, scopeKey, preview });
+      else showToast({ type: "error", message: cannotRun(preview) });
     } catch (err) {
-      if (token.current !== mine) return;
-      showToast({ type: "error", message: err instanceof Error ? err.message : t("deviceGroupsPage.failedToRunScriptOnGroups") });
+      // A 401 is the auth redirect's.
+      if (token.current !== mine || (err instanceof ActionError && err.status === 401)) return;
+      showToast({ type: "error", message: describe(err, groups, errorFallback) });
+      if (err instanceof ActionError && err.code === "GROUP_NOT_FOUND") onStale();
     } finally {
       if (token.current === mine) setStarting(false);
     }
@@ -174,67 +187,67 @@ export function useGroupScriptRun({
       : {};
 
   const send = async (asked: Extract<Run, { stage: "confirm" }>) => {
+    const { choice, groups, preview } = asked;
+    const errorFallback = t("deviceGroupsPage.failedToRunScriptOnGroups");
+    if (orgScopeKey(getOrgScope()) !== asked.scopeKey) {
+      close();
+      showToast({ type: "error", message: errorFallback });
+      return;
+    }
     const mine = token.current;
-    const { choice, groups } = asked;
     setSending(true);
     setError(undefined);
     let unknown = false;
+    let present: ScriptRunGroupPreview | null = null;
     try {
-      const targets = await readTargets(groups);
-      if (token.current !== mine) return;
-      if (orgScopeKey(getOrgScope()) !== asked.scopeKey) {
-        setError(t("deviceGroupsPage.failedToRunScriptOnGroups"));
-        return;
-      }
-      if (!sameDevices(asked.targets.deviceIds, targets.deviceIds)) {
-        setHolding(true);
-        setRun({ ...asked, targets, changed: true });
-        return;
-      }
-
       const result = await runAction<ScriptAdmissionResult>({
-        // The same body as the device list sends (`executeScript`).
         request: () =>
           fetchWithAuth(`/scripts/${choice.script.id}/execute`, {
             method: "POST",
             body: JSON.stringify({
-              deviceIds: asked.targets.deviceIds,
+              target: { type: "groups", groupIds: groups.map((group) => group.id) },
+              confirmedCount: preview.count,
+              previewDigest: preview.previewDigest,
               ...(choice.parameters ? { parameters: choice.parameters } : {}),
               runAs: choice.runAs,
             }),
           }),
-        errorFallback: t("deviceGroupsPage.failedToRunScriptOnGroups"),
-        friendly: (code) => (code === "MFA_REQUIRED" ? t("devicesPage.toasts.mfaRequired") : undefined),
+        errorFallback,
+        friendly,
         parseSuccess: (data) => {
           const answer = data as ScriptAdmissionResult | null;
           if (!Array.isArray(answer?.targets)) throw new Error("no targets in the answer");
           return answer;
         },
-        // A server error can come after the script was queued, and a success
-        // without the list of targets does not say what was.
-        suppressErrorToast: (status, code, body) =>
-          (unknown = status >= 500 || isUnknownOutcome(status, code, body) || (status >= 200 && status < 300 && !code)),
+        suppressErrorToast: (status, code, body) => {
+          // A server error can come after the script was queued, and a success
+          // without the list of targets does not say what was.
+          unknown = status >= 500 || isUnknownOutcome(status, code, body) || (status >= 200 && status < 300 && !code);
+          if (code === SCRIPT_RUN_GROUP_TARGET_CHANGED) present = parseScriptRunGroupPreview((body as { preview?: unknown }).preview);
+          // These are said in the dialog, below.
+          return unknown || code === SCRIPT_RUN_GROUP_TARGET_CHANGED || GROUP_REFUSALS.has(code ?? "");
+        },
       });
 
       const admitted = result.targets.filter((target) => target.admission === "admitted");
-      const refused = result.targets.filter((target) => target.admission !== "admitted");
-      const reasons = admissionReasonsSummary(t, refused);
+      const notAdmitted = result.targets.filter((target) => target.admission !== "admitted");
+      const reasons = admissionReasonsSummary(t, notAdmitted);
       if (admitted.length === 0) {
-        const message = refused.length > 0
-          ? t("deviceGroupsPage.bulkScriptNoneQueued", { reasons })
-          : t("deviceGroupsPage.failedToRunScriptOnGroups");
-        if (token.current === mine) setError(message);
-        else showToast({ type: "error", message });
+        const message = notAdmitted.length > 0 ? t("deviceGroupsPage.bulkScriptNoneQueued", { reasons }) : errorFallback;
+        if (token.current === mine) {
+          setError(message);
+          setRefused(true);
+        } else showToast({ type: "error", message });
         return;
       }
       showToast({
-        ...(refused.length > 0
+        ...(notAdmitted.length > 0
           ? {
               type: "warning" as const,
               message: t("deviceGroupsPage.bulkScriptPartiallyQueued", {
                 admitted: admitted.length,
                 total: result.targets.length,
-                refused: refused.length,
+                refused: notAdmitted.length,
                 reasons,
               }),
             }
@@ -256,32 +269,47 @@ export function useGroupScriptRun({
         });
         if (token.current !== mine) return;
         close();
-        onNotKnown();
+        onStale();
         return;
       }
-      // A 401 is the auth redirect's. runAction already toasted the others; the
-      // reason also stays beside the button.
-      if (token.current !== mine || (err instanceof ActionError && err.status === 401)) return;
-      setError(err instanceof Error ? err.message : t("deviceGroupsPage.failedToRunScriptOnGroups"));
+      // A 401 is the auth redirect's.
+      if (err instanceof ActionError && err.status === 401) return;
+      const code = err instanceof ActionError ? err.code : undefined;
+      const message = describe(err, groups, errorFallback);
+      if (token.current !== mine) {
+        // The dialog is gone. runAction has said the others already.
+        if (code === SCRIPT_RUN_GROUP_TARGET_CHANGED || GROUP_REFUSALS.has(code ?? "")) showToast({ type: "error", message });
+        return;
+      }
+      if (present) {
+        setHolding(true);
+        setRun({ ...asked, preview: present, changed: true });
+        return;
+      }
+      setError(message);
+      // A press the server asked to wait with can be made again.
+      setRefused(!(err instanceof ActionError && err.status === 429));
+      if (code === "GROUP_NOT_FOUND") onStale();
     } finally {
       if (token.current === mine) setSending(false);
     }
   };
 
-  const osTypes = useMemo(() => (run && run.targets.osTypes.length > 0 ? run.targets.osTypes : undefined), [run]);
-  const overlap = run
-    ? Object.values(run.targets.countByGroup).reduce((sum, count) => sum + count, 0) > run.targets.deviceIds.length
-    : false;
+  const osTypes = useMemo(() => {
+    const known = run?.preview.osTypes.filter(isOSType) ?? [];
+    return known.length > 0 ? known : undefined;
+  }, [run]);
 
-  const orgCounts = Object.entries(run?.targets.countByOrg ?? {});
+  const orgCounts = run?.preview.organizations ?? [];
   const namedOrgs = orgCounts
-    .flatMap(([orgId, count]) => {
+    .flatMap(({ orgId, count }) => {
       const name = organizationName(orgId);
       return name ? [{ orgId, name, count }] : [];
     })
     .sort((a, b) => a.name.localeCompare(b.name));
   const unnamedOrgs = orgCounts.length - namedOrgs.length;
-  const unnamedDevices = (run?.targets.deviceIds.length ?? 0) - namedOrgs.reduce((sum, org) => sum + org.count, 0);
+  const unnamedDevices = (run?.preview.count ?? 0) - namedOrgs.reduce((sum, org) => sum + org.count, 0);
+  const runnable = run !== null && canRunPreview(run.preview);
 
   const dialogs = run && (
     <>
@@ -293,22 +321,45 @@ export function useGroupScriptRun({
         onSelect={(script, runAs, parameters) =>
           setRun((current) => current && { ...current, stage: "confirm", choice: { script, runAs, parameters }, changed: false })
         }
-        deviceHostname={`${t("deviceGroupsPage.deviceCount", { count: run.targets.deviceIds.length })} · ${t("deviceGroupsPage.groupsSelected", { count: run.groups.length })}`}
+        deviceHostname={`${t("deviceGroupsPage.deviceCount", { count: run.preview.count })} · ${t("deviceGroupsPage.groupsSelected", { count: run.groups.length })}`}
         deviceOs={osTypes}
       />
+      {run.stage === "none" && (
+        <Dialog open onClose={close} title={t("deviceGroupsPage.runScript")} maxWidth="md" className="p-6">
+          <div data-testid="group-script-none">
+            <h3 className="text-base font-semibold text-foreground">{t("deviceGroupsPage.runScript")}</h3>
+            <p className="mb-4 mt-1 text-sm text-muted-foreground">{cannotRun(run.preview)}</p>
+            <GroupScriptRunTargets groups={run.groups} preview={run.preview} />
+          </div>
+          <div className="mt-6 flex justify-end">
+            <button
+              type="button"
+              data-testid="group-script-none-close"
+              onClick={close}
+              className="rounded-md border px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-muted"
+            >
+              {t("common:actions.close")}
+            </button>
+          </div>
+        </Dialog>
+      )}
       {run.stage === "confirm" && (
         <ConfirmDialog
           open
           variant="warning"
           title={t("devicesPage.confirmScriptRun")}
-          message={t("deviceGroupsPage.scriptRun.question", {
-            script: run.choice.script.name,
-            count: run.targets.deviceIds.length,
-            context: runContextLabel(run.choice.runAs),
-          })}
+          message={
+            runnable
+              ? t("deviceGroupsPage.scriptRun.question", {
+                  script: run.choice.script.name,
+                  count: run.preview.count,
+                  context: runContextLabel(run.choice.runAs),
+                })
+              : cannotRun(run.preview)
+          }
           confirmLabel={t("common:actions.run")}
           isLoading={sending}
-          confirmDisabled={holding}
+          confirmDisabled={holding || refused || !runnable}
           onClose={() => {
             if (!sending) close();
           }}
@@ -320,47 +371,38 @@ export function useGroupScriptRun({
           <div role="status" data-testid="group-script-status">
             {run.changed && (
               <p data-testid="group-script-changed" className="mb-3 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm">
-                {t("deviceGroupsPage.scriptRun.changed", { count: run.targets.deviceIds.length })}
+                {runnable
+                  ? t("deviceGroupsPage.scriptRun.changed", { count: run.preview.count })
+                  : t("deviceGroupsPage.scriptRun.changedNothingRan")}
               </p>
             )}
           </div>
-          <ul className="max-h-60 divide-y overflow-y-auto rounded-md border text-sm">
-            {run.groups.map((group) => (
-              <li key={group.id} data-testid={`group-script-group-${group.id}`} className="flex items-baseline justify-between gap-3 px-3 py-2">
-                <span className="min-w-0 break-words">
-                  {group.name}
-                  {group.owner && <span className="block text-xs text-muted-foreground">{group.owner}</span>}
-                </span>
-                <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
-                  {t("deviceGroupsPage.deviceCount", { count: run.targets.countByGroup[group.id] ?? 0 })}
-                </span>
-              </li>
-            ))}
-          </ul>
-          {overlap && <p className="mt-2 text-xs text-muted-foreground">{t("deviceGroupsPage.scriptRun.countedOnce")}</p>}
-          <div data-testid="group-script-orgs" className="mt-3 text-sm">
-            <p className="text-xs text-muted-foreground">
-              {t("deviceGroupsPage.scriptRun.organizations", { count: orgCounts.length })}
-            </p>
-            <ul className="mt-1 max-h-40 divide-y overflow-y-auto rounded-md border">
-              {namedOrgs.map((org) => (
-                <li key={org.orgId} className="flex items-baseline justify-between gap-3 px-3 py-2">
-                  <span className="min-w-0 break-words">{org.name}</span>
-                  <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
-                    {t("deviceGroupsPage.deviceCount", { count: org.count })}
-                  </span>
-                </li>
-              ))}
-              {unnamedOrgs > 0 && (
-                <li className="flex items-baseline justify-between gap-3 px-3 py-2">
-                  <span className="min-w-0 break-words">{t("deviceGroupsPage.scriptRun.unnamedOrganizations", { count: unnamedOrgs })}</span>
-                  <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
-                    {t("deviceGroupsPage.deviceCount", { count: unnamedDevices })}
-                  </span>
-                </li>
-              )}
-            </ul>
-          </div>
+          <GroupScriptRunTargets groups={run.groups} preview={run.preview} />
+          {orgCounts.length > 0 && (
+            <div data-testid="group-script-orgs" className="mt-3 text-sm">
+              <p className="text-xs text-muted-foreground">
+                {t("deviceGroupsPage.scriptRun.organizations", { count: orgCounts.length })}
+              </p>
+              <ul className="mt-1 max-h-40 divide-y overflow-y-auto rounded-md border">
+                {namedOrgs.map((org) => (
+                  <li key={org.orgId} className="flex items-baseline justify-between gap-3 px-3 py-2">
+                    <span className="min-w-0 break-words">{org.name}</span>
+                    <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
+                      {t("deviceGroupsPage.deviceCount", { count: org.count })}
+                    </span>
+                  </li>
+                ))}
+                {unnamedOrgs > 0 && (
+                  <li className="flex items-baseline justify-between gap-3 px-3 py-2">
+                    <span className="min-w-0 break-words">{t("deviceGroupsPage.scriptRun.unnamedOrganizations", { count: unnamedOrgs })}</span>
+                    <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
+                      {t("deviceGroupsPage.deviceCount", { count: unnamedDevices })}
+                    </span>
+                  </li>
+                )}
+              </ul>
+            </div>
+          )}
           {error && (
             <div role="alert" className="mt-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">
               {error}

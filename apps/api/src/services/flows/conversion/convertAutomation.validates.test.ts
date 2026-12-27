@@ -62,7 +62,7 @@ const alert = { type: 'create_alert', alertSeverity: 'high', alertMessage: 'Disk
 
 const CASES: Array<[string, ReturnType<typeof row>]> = [
   ['schedule + script on a group', row()],
-  ['event + script on the triggering device', row({ trigger: { type: 'event', eventType: 'alert.triggered', filter: { severity: 'critical' } } })],
+  ['event + script on the triggering device', row({ conditions: null, trigger: { type: 'event', eventType: 'alert.triggered', filter: { severity: 'critical' } } })],
   ['script then notice under stop', row({ actions: [script, notify], onFailure: 'stop', conditions: [] })],
   ['script, script under continue', row({ actions: [script, script], onFailure: 'continue' })],
   ['notify onFailure with two channels', row({ actions: [script, alert], onFailure: 'notify', notificationTargets: { channelIds: [CHANNEL, CHANNEL_PD] } })],

@@ -300,17 +300,23 @@ export default function ScriptTestRunner({
   }, [parameters]);
 
   // #4888 — session targeting is only offered where the API will accept it:
-  // one device, `runAs: 'user'`, and an ON-DEMAND helper (an always-on helper
-  // owns whichever session it was started in). Anything else and the picker
-  // stays hidden and `targetSessionId` stays null, rather than rendering a
-  // control whose value the server would reject.
+  // one device, a run as the user (chosen here or saved with the script), and an
+  // ON-DEMAND helper (an always-on helper owns whichever session it was started
+  // in). Anything else and the picker stays hidden and `targetSessionId` stays
+  // null, rather than rendering a control whose value the server would reject.
   const pinnedDevice = compatibleDevices.find(d => d.id === selectedDeviceId);
   const showSessionTarget =
-    runAs === 'user' && !!selectedDeviceId && pinnedDevice?.helperLifecycleMode === 'on-demand';
+    (runAs ?? scriptRunAs) === 'user' && !!selectedDeviceId && pinnedDevice?.helperLifecycleMode === 'on-demand';
   // Listing a device's live sessions needs devices.execute or remote.access on
   // the API; without either the picker offers "any active session" alone.
   const { can } = usePermissions();
   const canListLiveSessions = can('devices', 'execute') || can('remote', 'access');
+
+  // A session belongs to its device: the same number is another person's on the next one.
+  useEffect(() => {
+    setTargetSessionId(null);
+    setLiveSessions([]);
+  }, [selectedDeviceId]);
 
   useEffect(() => {
     if (!showSessionTarget || !selectedDeviceId || !canListLiveSessions) {
@@ -435,7 +441,10 @@ export default function ScriptTestRunner({
         // control cannot express). Sending 'system' there would be a
         // silent downgrade.
         ...(runAs ? { runAs } : {}),
-        ...(showSessionTarget && targetSessionId != null ? { targetSessionId } : {}),
+        // The API takes a session only with the identity named beside it.
+        ...(showSessionTarget && liveSessions.some((session) => session.sessionId === targetSessionId)
+          ? { runAs: 'user', targetSessionId }
+          : {}),
       }, { errorFallback: t('testRunner.errors.execute') });
 
       const target = data.targets.find(candidate => candidate.requestedDeviceId === selectedDeviceId);

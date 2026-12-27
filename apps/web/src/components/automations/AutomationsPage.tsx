@@ -9,6 +9,7 @@ export { toDeviceCommandResults } from './automationRunData';
 import { fetchWithAuth, handleSessionExpired, useAuthStore } from '../../stores/auth';
 import { runAction, handleActionError, ActionError } from '@/lib/runAction';
 import { showToast } from '../shared/Toast';
+import { refusedJobFilterMessage } from '../filters/refusedTargetFilter';
 import { navigateTo } from '@/lib/navigation';
 import { usePermissions } from '@/lib/permissions';
 import { useHashState } from '@/lib/useHashState';
@@ -386,7 +387,7 @@ export default function AutomationsPage() {
           ? t('automationsPage.toast.enabled', { name: automation.name })
           : t('automationsPage.toast.disabled', { name: automation.name }),
         onUnauthorized: handleSessionExpired,
-        friendly: conversionErrorMessage,
+        friendly: (code, _message, body) => refusedJobFilterMessage(code, body) ?? conversionErrorMessage(code),
       });
       setAutomations(prev =>
         prev.map(a => (a.id === automation.id ? { ...a, enabled } : a))
@@ -420,13 +421,16 @@ export default function AutomationsPage() {
 
     setSubmitting(true);
     try {
-      await runAction({
+      await runAction<{ disabledFlows?: { id: string }[] }>({
         request: () =>
           fetchWithAuth(`/automations/${selectedAutomation.id}`, {
             method: 'DELETE'
           }),
         errorFallback: t('automationsPage.errors.delete'),
-        successMessage: t('automationsPage.toast.deleted', { name: selectedAutomation.name }),
+        // A job that was moved back from Flows takes its flow off with it.
+        successMessage: ({ disabledFlows }) => disabledFlows?.length
+          ? t('automationsPage.toast.deletedWithFlow', { name: selectedAutomation.name, count: disabledFlows.length })
+          : t('automationsPage.toast.deleted', { name: selectedAutomation.name }),
         onUnauthorized: handleSessionExpired,
         friendly: conversionErrorMessage,
       });

@@ -283,7 +283,9 @@ export type FlowIssueCode =
   | 'webhook_org_resolver_required' | 'webhook_org_resolver_not_allowed' | 'flow_step_not_supported'
   | 'http_origin_not_literal' | 'http_origin_not_allowed' | 'http_method_not_literal' | 'http_header_not_allowed'
   | 'secret_in_document' | 'ai_tool_not_tier1' | 'ai_output_schema_invalid' | 'notify_channel_not_literal'
-  | 'notify_channel_not_owned' | 'channel_type_not_supported';
+  | 'notify_channel_not_owned' | 'channel_type_not_supported'
+  // A step's target filter matches on fields the device reports about itself; `fields` names them.
+  | 'target_filter_refused';
 
 /** Where a flow step's tool comes from. Defined here (not flowRuns.ts) so flows.ts never imports flowRuns.ts. */
 export type FlowToolSource = 'core' | 'tenant' | 'builtin';
@@ -309,6 +311,8 @@ export interface FlowIssue {
   message: string;
   stepId?: string;
   pointer?: string;
+  /** `target_filter_refused` only: the filter fields that cannot be used. */
+  fields?: string[];
 }
 
 /**

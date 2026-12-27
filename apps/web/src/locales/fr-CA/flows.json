@@ -602,6 +602,14 @@
         "title": "Condition de cible inconnue",
         "line": "Un type de condition que l'exécuteur de tâches ignore; un flux ne peut pas la copier en toute sécurité."
       },
+      "target_filter_refused": {
+        "title": "Filtre sur des informations signalées par l'appareil",
+        "line": "Le filtre utilise le nom d'hôte, les étiquettes, les logiciels ou une autre information qu'un appareil signale sur lui-même. Aucune exécution ne l'utilise. Modifiez d'abord le filtre ou choisissez un groupe d'appareils."
+      },
+      "event_target_not_carried": {
+        "title": "Tâche d'événement limitée à certains appareils",
+        "line": "Un flux lancé par un événement s'exécute sur l'appareil de l'événement. Le déplacement ne peut pas le limiter aux appareils de cette tâche; la tâche reste donc telle quelle tant que sa cible n'est pas tous les appareils."
+      },
       "targets_over_cap": {
         "title": "Trop d'appareils",
         "line": "Cette tâche cible plus de 400 appareils; une étape de flux en exécute au plus 500."

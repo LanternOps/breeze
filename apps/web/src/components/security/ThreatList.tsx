@@ -32,7 +32,7 @@ import { claimThreatRequests, releaseThreatRequests, threatRequestKey, useThreat
 import { SEVERITY_CHIP } from "../shared/chipTones";
 
 type ThreatSeverity = "low" | "medium" | "high" | "critical";
-type ThreatStatus = "active" | "quarantined" | "removed";
+type ThreatStatus = "active" | "quarantined" | "removed" | "restored";
 type Threat = {
   id: string;
   deviceId: string;
@@ -56,6 +56,7 @@ const statusBadge: Record<ThreatStatus, string> = {
   active: "bg-destructive/15 text-destructive-ink border-destructive/30",
   quarantined: "bg-warning/15 text-warning-ink border-warning/40",
   removed: "bg-success/15 text-success-ink border-success/40",
+  restored: "bg-muted text-muted-foreground border-border",
 };
 function formatDetectedAt(value: string, timezone?: string): string {
   const date = new Date(value);
@@ -380,6 +381,7 @@ export default function ThreatList({
                 {t("securityThreatList.quarantined")}
               </option>
               <option value="removed">{t("securityThreatList.removed")}</option>
+              <option value="restored">{threatStatusLabel("restored", t)}</option>
             </select>
             <select
               value={filters.device}

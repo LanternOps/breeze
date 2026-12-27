@@ -24,7 +24,7 @@
  * this file and there is no import cycle.
  */
 import { randomUUID } from 'node:crypto';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import {
   ASSESSMENT_AUTONOMY_REASON_MAX,
   WISP_PROPOSAL_REFUSAL_CODES,
@@ -411,10 +411,10 @@ export async function recordRefusedProposal(input: RecordRefusedProposalInput): 
           wispEffectKey: identity.ok ? identity.effectKey : null,
         })
         // The arbiter is action_intents_wisp_proposal_uq; its predicate must
-        // match the index exactly for Postgres to infer it.
+        // match the index exactly, as literal SQL, for Postgres to infer it.
         .onConflictDoNothing({
           target: [actionIntents.orgId, actionIntents.requestingAgentRunId, actionIntents.idempotencyKey],
-          where: eq(actionIntents.triggerKind, 'wisp_assessment'),
+          where: sql`${actionIntents.triggerKind} = 'wisp_assessment'`,
         })
         .returning({ id: actionIntents.id });
       if (inserted) return { id: inserted.id, replayed: false, ...ids };

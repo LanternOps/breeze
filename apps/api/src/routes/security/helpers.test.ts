@@ -1,5 +1,23 @@
 import { describe, it, expect } from 'vitest';
-import { deriveEncryptionMethod, normalizeEncryption, parseEncryptionVolumes, parsePasswordPolicySummary } from './helpers';
+import { threatStatusEnum } from '../../db/schema';
+import {
+  deriveEncryptionMethod, mapThreatFilterToDb, mapThreatStatus, normalizeEncryption, parseEncryptionVolumes, parsePasswordPolicySummary,
+} from './helpers';
+import { THREAT_STATUSES } from './schemas';
+
+describe('the status of a threat', () => {
+  // A restore stores `allowed`: the file is back on the device.
+  it('a restored file is restored, not removed', () => {
+    expect(mapThreatStatus('allowed')).toBe('restored');
+    expect(mapThreatStatus('removed')).toBe('removed');
+  });
+
+  it('each stored status is found by the filter for the status it is shown as, and by no other', () => {
+    for (const stored of threatStatusEnum.enumValues) {
+      expect(THREAT_STATUSES.filter((shown) => mapThreatFilterToDb(shown).includes(stored))).toEqual([mapThreatStatus(stored)]);
+    }
+  });
+});
 
 describe('normalizeEncryption', () => {
   // Regression for #1831: 'encrypted' is a substring of 'unencrypted', so an

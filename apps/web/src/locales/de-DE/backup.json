@@ -1317,7 +1317,10 @@
     "executeErrorInvalidStepConfig": "Start nicht möglich: Eine Wiederherstellungsgruppe hat eine ungültige Schrittkonfiguration. Bearbeiten Sie die Gruppe und korrigieren Sie ihre Einstellungen.",
     "executeErrorResourceNotFound": "Start nicht möglich: Ein von diesem Plan referenzierter Snapshot existiert nicht mehr. Bearbeiten Sie die betroffene Gruppe und wählen Sie einen aktuellen Snapshot.",
     "executeErrorBackupWriteRequired": "Start nicht möglich: Dieser Plan enthält eine Bare-Metal-Neuaufbau-Gruppe, die die Schreibberechtigung für Sicherungen erfordert.",
-    "executeErrorStepTypeUnavailable": "Start nicht möglich: Dieser Plan enthält eine Gruppe, deren Schritttyp auf diesem Server nicht verfügbar ist. Ändern Sie den Schritttyp dieser Gruppe und starten Sie den Plan erneut."
+    "executeErrorStepTypeUnavailable": "Start nicht möglich: Dieser Plan enthält eine Gruppe, deren Schritttyp auf diesem Server nicht verfügbar ist. Ändern Sie den Schritttyp dieser Gruppe und starten Sie den Plan erneut.",
+    "rehearsalBlocked": "Dieser Plan kann nicht geprobt werden: Eine Probe führt nur Schritte des Typs Bare-Metal-Neuaufbau aus, und zwar auf einem Rebuild-Host.",
+    "rehearsalBlockedGroups": "Gruppen, die nicht geprobt werden können: {{groups}}.",
+    "rehearsalBlockedNext": "Testen Sie diese Wiederherstellungen separat oder verschieben Sie diese Gruppen in einen eigenen Plan."
   },
   "dRExecutionView": {
     "executionDetails": "Ausführungsdetails",
@@ -1395,6 +1398,7 @@
     "chooseAStepTypeForEachGroup": "Wählen Sie für jede Wiederherstellungsgruppe einen Schritttyp.",
     "rebuildWaitTimeoutOutOfRange": "Das Wartezeitlimit für den Bare-Metal-Neuaufbau muss eine ganze Zahl zwischen {{min}} und {{max}} Minuten sein.",
     "rebuildOutputDirMustBeAbsolute": "Das Ausgabeverzeichnis für den Bare-Metal-Neuaufbau muss ein absoluter Pfad sein (beginnend mit \"/\" oder mit einem Windows-Laufwerk wie C:\\) und darf höchstens {{max}} Zeichen lang sein.",
+    "rebuildHostNotShown": "Der Rebuild-Host von „{{group}}“ wird Ihnen nicht angezeigt. Wählen Sie einen Rebuild-Host, bevor Sie Ausgabeverzeichnis oder Wartezeitlimit ändern.",
     "partialSaveFailure": "Ein Teil dieses Plans wurde vor dem Fehler gespeichert, daher können Plan und Liste jetzt voneinander abweichen. Beheben Sie das Problem und speichern Sie erneut. Server meldet: {{message}}"
   },
   "dRPlanGroupCard": {
@@ -1423,6 +1427,7 @@
     },
     "rebuildHost": "Rebuild-Host",
     "rebuildHostHint": "Muss dasselbe Betriebssystem wie die geprobten Geräte ausführen; Breeze lehnt ein nicht passendes Paar beim Start ab. Beim Failover wird stattdessen auf jedem Gerät das Wiederherstellungsmedium gestartet.",
+    "rebuildHostWithheld": "Ein Rebuild-Host ist festgelegt, wird Ihnen aber nicht angezeigt. Er bleibt unverändert, solange Sie keinen anderen wählen.",
     "rebuildHostOs": "Betriebssystem des Hosts",
     "rebuildHostOsLinux": "Linux-Hosts",
     "rebuildHostOsWindows": "Windows-Hosts",

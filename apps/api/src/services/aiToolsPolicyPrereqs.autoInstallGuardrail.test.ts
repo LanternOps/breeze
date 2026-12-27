@@ -30,6 +30,8 @@ vi.mock('../jobs/peripheralJobs', () => ({
   schedulePeripheralPolicyDevices: vi.fn(async () => undefined),
 }));
 vi.mock('./softwarePolicyService', () => ({ recordSoftwarePolicyAudit: recordPolicyAuditMock }));
+// The person has the right that automatic uninstall needs (softwarePolicyAuthorization.test.ts).
+vi.mock('./softwarePolicyAuthorization', () => ({ aiCallerArmRemovalRefusal: vi.fn(async () => null) }));
 vi.mock('./auditEvents', () => ({
   writeAuditEvent: writeAuditEventMock,
   requestLikeFromSnapshot: vi.fn(() => ({ req: { header: () => undefined } })),
@@ -110,6 +112,7 @@ describe('manage_software_policies create — autoInstall refusal (contract-A D4
       action: 'create',
       name: 'Armed for uninstall',
       mode: 'allowlist',
+      rules: { software: [{ name: 'Example Notes' }] },
       enforceMode: true,
       remediationOptions: { autoUninstall: true },
     }, makeOrgAuth()));

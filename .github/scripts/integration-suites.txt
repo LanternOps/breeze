@@ -91,6 +91,7 @@ suite ai sources apps/api/src/services/patchEligibility.ts
 suite ai sources apps/api/src/services/patchJobFinalizer.ts
 suite ai sources apps/api/src/services/reportGenerationService.ts
 suite ai sources apps/api/src/services/reportScope.ts
+suite ai sources apps/api/src/services/scriptBuilderService.ts
 suite ai sources apps/api/src/services/scriptProposals/policy.ts
 suite ai sources apps/api/src/services/softwareDependencyIdentity.ts
 suite ai sources apps/api/src/services/ticketChecklistService.ts
@@ -146,9 +147,14 @@ suite automation sources apps/api/src/services/flows/conversion/convertAutomatio
 suite automation sources apps/api/src/services/flows/conversion/revert.ts
 suite automation sources apps/api/src/services/flows/conversion/service.ts
 suite automation sources apps/api/src/services/flows/conversion/switch.ts
+suite automation sources apps/api/src/services/flows/disable.ts
 suite automation sources apps/api/src/services/flows/eventTrigger.ts
 suite automation sources apps/api/src/services/flows/runService.ts
 suite automation sources apps/api/src/services/flows/builtins/fleetTargets.ts
+suite automation sources apps/api/src/services/flows/builtins/resolveTargets.ts
+suite automation sources apps/api/src/services/flows/builtins/types.ts
+suite automation sources apps/api/src/services/flows/service.ts
+suite automation sources apps/api/src/services/flows/versions.ts
 suite automation sources apps/api/src/services/orgMerge.ts
 suite automation sources apps/api/src/services/scriptDispatch.ts
 suite automation sources apps/api/src/services/scriptRunTargets.ts
@@ -223,6 +229,7 @@ suite device sources apps/api/src/services/aiAgents/alertVerdictSubscriber.ts
 suite device sources apps/api/src/services/aiAgents/runService.ts
 suite device sources apps/api/src/services/aiAgents/skipVisibility.ts
 suite device sources apps/api/src/services/aiTools.ts
+suite device sources apps/api/src/services/aiToolsFleet.ts
 suite device sources apps/api/src/jobs/partnerGroupEvaluationJobs.ts
 suite device sources apps/api/src/services/partnerGroupEvaluation.ts
 suite device sources apps/api/src/services/alertService.ts
@@ -249,6 +256,7 @@ suite flow sources apps/api/src/services/aiModels/resolveModel.ts
 suite flow sources apps/api/src/services/aiTools.ts
 suite flow sources apps/api/src/services/automationRuntime.ts
 suite flow sources apps/api/src/services/automationRuntimePartnerGroups.ts
+suite flow sources apps/api/src/services/automationTargetShape.ts
 suite flow sources apps/api/src/services/orgMerge.ts
 suite flow sources apps/api/src/services/orgMergeCustomExecutors.ts
 suite flow sources apps/api/src/services/orgMergeExecutors.ts
@@ -509,6 +517,7 @@ suite software sources apps/api/src/services/deviceHierarchy.ts
 suite software sources apps/api/src/services/deviceLifecycle.ts
 suite software sources apps/api/src/services/devicePolicySet.ts
 suite software sources apps/api/src/services/deviceOrgMove/moveDeviceOrgInTransaction.ts
+suite software sources apps/api/src/services/deviceOwnershipEpoch.ts
 suite software sources apps/api/src/services/orgMerge.ts
 suite software sources apps/api/src/routes/reports.ts
 suite software sources apps/api/src/services/aiToolsExportDatasets.ts

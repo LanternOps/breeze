@@ -602,6 +602,14 @@
         "title": "Unbekannte Zielbedingung",
         "line": "Ein Bedingungstyp, den der Auftragsläufer ignoriert; ein Ablauf kann ihn nicht sicher übernehmen."
       },
+      "target_filter_refused": {
+        "title": "Filter auf Angaben des Geräts",
+        "line": "Der Filter nutzt den Hostnamen, Tags, Software oder eine andere Angabe, die ein Gerät über sich selbst meldet. Keine Ausführung verwendet ihn. Ändern Sie zuerst den Filter oder wählen Sie eine Gerätegruppe."
+      },
+      "event_target_not_carried": {
+        "title": "Ereignis-Auftrag nur für bestimmte Geräte",
+        "line": "Ein Ablauf, den ein Ereignis startet, läuft auf dem Gerät des Ereignisses. Beim Verschieben lässt er sich nicht auf die Geräte dieses Auftrags beschränken; der Auftrag bleibt daher unverändert, bis sein Ziel alle Geräte umfasst."
+      },
       "targets_over_cap": {
         "title": "Zu viele Geräte",
         "line": "Dieser Auftrag zielt auf mehr als 400 Geräte; ein Ablaufschritt führt höchstens 500 aus."

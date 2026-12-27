@@ -531,8 +531,11 @@ metrics_collectors:
 hardware:
   tool_dirs: []
   # Extra directories, searched after PATH and platform well-known directories.
-  # Windows example: tool_dirs: ['D:\tools']
+  # Windows example: tool_dirs: ['C:\Program Files\VendorTools']
   # Linux example: tool_dirs: ['/opt/vendor-tools']
+  # Windows: the tool, its folder and the folders above must be changeable only by
+  # administrators. Program Files is; a folder made directly on a drive usually is not.
+  # A tool that does not qualify is skipped, and the device's Hardware tab says why.
   # Install vendor tools yourself; Breeze does not download or bundle them.
   # Restart the agent after editing this local file. Discovery is cached for 1 hour.
   # This setting is agent-local, not delivered by configuration policy.

@@ -2,7 +2,10 @@ import '@/lib/i18n';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', () => ({
+  fetchWithAuth: vi.fn(),
+  useAuthStore: (select: (state: unknown) => unknown) => select({ user: { permissions: [{ resource: '*', action: '*' }] } }),
+}));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 
 const { getJwtClaimsMock, orgState, formValues } = vi.hoisted(() => ({
@@ -138,5 +141,17 @@ describe('AutomationEditPage create — save answer warnings (#13871)', () => {
 
     await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/jobs'));
     expect(screen.queryByTestId('automation-save-warnings')).toBeNull();
+  });
+});
+
+describe('AutomationEditPage create: a filter no run uses is refused', () => {
+  it('says which fields cannot be used and stays on the form', async () => {
+    fetchMock.mockImplementation((_url: string, init?: RequestInit) => Promise.resolve(init?.method === 'POST'
+      ? new Response(JSON.stringify({ error: 'server text (tags)', code: 'TARGET_FILTER_REFUSED', fields: ['tags'] }), { status: 400, headers: { 'Content-Type': 'application/json' } })
+      : json({ data: [] })));
+    formValues.current = { ...baseValues };
+    await submit();
+    expect(await screen.findByText(/^This filter cannot be used as a target: .*\(Tags\).*device group/)).toBeInTheDocument();
+    expect(navigateTo).not.toHaveBeenCalled();
   });
 });

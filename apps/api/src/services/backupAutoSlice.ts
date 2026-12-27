@@ -187,8 +187,12 @@ export async function nextSkippedRetry(job: Pick<SeedJob, 'deviceId' | 'configId
       const schedule = policy.settings?.schedule as import('../routes/backup/types').BackupPolicySchedule | undefined;
       if (schedule?.frequency && schedule.time) {
         const {getNextRun} = await import('../routes/backup/helpers');
-        const next = getNextRun(schedule, policy.resolvedTimezone);
-        if (next) return new Date(next);
+        try {
+          const next = getNextRun(schedule, policy.resolvedTimezone);
+          if (next) return new Date(next);
+        } catch {
+          // Date arithmetic on a stored value of another type: one day. The scheduler names such a schedule.
+        }
       }
     }
   }

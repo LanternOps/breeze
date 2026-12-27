@@ -6,6 +6,7 @@ describe('TriggerSummary', () => {
   it.each([
     ['0 9 * * 1-5', 'Schedule: Weekdays at 9:00 AM (Europe/Berlin)'],
     ['30 2 * * *', 'Schedule: daily 02:30 (Europe/Berlin)'],
+    ['30 2 ? * Mon', 'Schedule: Weekly on Monday at 02:30 (Europe/Berlin)'],
     // Not one of the patterns the helper knows: shown as it is.
     ['0 9 1-7 * 2', 'Schedule: 0 9 1-7 * 2 (Europe/Berlin)'],
   ])('a schedule %s reads "%s"', (cron, text) => {

@@ -29,6 +29,7 @@
 import type { Context, Hono } from 'hono';
 import { z } from 'zod';
 import { MONITOR_BULK_MAX } from '@breeze/shared';
+import { ConfigPolicyCodeAuthoringError } from '../services/configPolicyCodeAuthoring';
 import type { BulkItemsResult, MonitorBulkCode } from '@breeze/shared/types';
 import { BulkItemRefusal, runBulkItems } from '../lib/bulkOps';
 import { formatZodError } from '../lib/validation';
@@ -72,6 +73,8 @@ async function readJsonBody(c: Context): Promise<unknown> {
 function refusalFor(error: unknown): BulkItemRefusal<MonitorBulkCode> | null {
   if (error instanceof MonitorNotFoundError) return new BulkItemRefusal('NOT_FOUND');
   if (error instanceof MonitorOwnershipError) return new BulkItemRefusal('OWNERSHIP_FORBIDDEN');
+  // Its responses run a script, a command or an install the caller may not run.
+  if (error instanceof ConfigPolicyCodeAuthoringError) return new BulkItemRefusal('OWNERSHIP_FORBIDDEN');
   if (error instanceof MonitorHasDependentsError) return new BulkItemRefusal('MONITOR_HAS_DEPENDENTS');
   if (error instanceof MonitorValidationError) return new BulkItemRefusal('VALIDATION_FAILED');
   return null;

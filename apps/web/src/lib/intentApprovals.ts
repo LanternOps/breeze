@@ -266,6 +266,11 @@ export function isApproverScopeRequired(err: unknown): boolean {
   return errorToken(err) === 'approver_scope_required';
 }
 
+/** A 403 answered when an organization's own approver decides an action that is the partner's (its invoice, its contract). */
+export function isPartnerApproverRequired(err: unknown): boolean {
+  return errorToken(err) === 'partner_approver_required';
+}
+
 /** Bare machine tokens the decide route emits in `error` (no `code`), mapped to
  *  translated copy. Without this the user is shown the literal token. Keys are
  *  spelled out as literals so the i18n key-usage scanner can see them. */
@@ -274,6 +279,7 @@ export function decideErrorCopy(token: string): string | undefined {
   if (token === 'not_sole_approver') return i18n.t('ai:aiApprovalDialog.notSoleApprover');
   if (token === 'site_ceiling') return i18n.t('ai:aiApprovalDialog.siteCeiling');
   if (token === 'approver_scope_required') return i18n.t('ai:aiApprovalDialog.approverScopeRequired');
+  if (token === 'partner_approver_required') return i18n.t('ai:aiApprovalDialog.partnerApproverRequired');
   // runAction hands `friendly` the body `code` when present, so the MFA
   // refusal (prose `error`, machine `code`) arrives as its code.
   if (token === 'MFA_REQUIRED') return i18n.t('ai:aiApprovalDialog.mfaRequired');

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import RegistryEditor, { type RegistryValue } from './RegistryEditor';
 import { ActionError } from '@/lib/runAction';
 import { UnverifiedOperationError } from './fileOperations';
+import { useAuthStore } from '@/stores/auth';
 
 const listed = <T,>(items: T[], truncated = false) => ({ items, truncated });
 
@@ -129,7 +130,7 @@ describe('RegistryEditor 64-bit numbers', () => {
     ['a type the editor does not know', { name: 'V', type: 'REG_TYPE_0' as RegistryValue['type'], data: '[]', exact: false }],
   ])('does not offer to edit %s, and says why', async (_label, value) => {
     await setup([value]);
-    const edit = screen.getByRole('button', { name: /could not be read exactly/ });
+    const edit = screen.getByRole('button', { name: 'Edit', description: /could not be read exactly/ });
     expect(edit).toHaveAttribute('aria-disabled', 'true');
     fireEvent.click(edit);
     fireEvent.doubleClick(screen.getByText('V'));
@@ -388,7 +389,7 @@ describe('RegistryEditor changes', () => {
     setup({ onGetValues: vi.fn().mockResolvedValue(listed([list])) });
     fireEvent.doubleClick(await screen.findByText('Pending'));
     expect(screen.queryByText('Edit Value') !== null).toBe(offered);
-    if (!offered) expect(screen.getByRole('button', { name: /did not confirm that it can read every entry/ })).toHaveAttribute('aria-disabled', 'true');
+    if (!offered) expect(screen.getByRole('button', { name: 'Edit', description: /did not confirm that it can read every entry/ })).toHaveAttribute('aria-disabled', 'true');
   });
 
   it.each([
@@ -419,5 +420,83 @@ describe('RegistryEditor changes', () => {
     expect(await screen.findByTestId('registry-values-truncated')).toHaveTextContent('1');
     expand();
     expect(await screen.findByTestId('registry-keys-truncated')).toHaveTextContent('1');
+  });
+});
+
+describe('RegistryEditor and the permission to run scripts', () => {
+  const REASON = /needs the permission to run scripts \(scripts\.execute\)/;
+  const signedInWith = (...grants: Array<[string, string]>) => useAuthStore.setState({
+    user: { permissions: grants.map(([resource, action]) => ({ resource, action })) } as never,
+  });
+
+  afterEach(() => {
+    useAuthStore.setState({ user: null });
+  });
+
+  /** Opens key A, which holds one value. */
+  const setup = async () => {
+    const writes = { onSetValue: vi.fn(), onDeleteValue: vi.fn(), onCreateKey: vi.fn(), onDeleteKey: vi.fn() };
+    render(
+      <RegistryEditor
+        deviceId="d"
+        initialPath={'HKLM\\A'}
+        onGetKeys={vi.fn().mockResolvedValue(listed([]))}
+        onGetValues={vi.fn().mockResolvedValue(listed([{ name: 'Theme', type: 'REG_SZ', data: 'dark', exact: true }]))}
+        {...writes}
+      />,
+    );
+    await screen.findByText('Theme');
+    return writes;
+  };
+  const WRITE_CONTROLS = ['registry-new-value', 'registry-new-key', 'registry-delete-key', 'registry-edit-value', 'registry-delete-value'];
+
+  // The buttons that show only an icon are named by what they do, not by the reason.
+  const NAMES = ['Value', 'Key', 'Delete Key', 'Edit', 'Delete'];
+
+  it('shows keys and values and says why nothing can be changed without it', async () => {
+    signedInWith(['devices', 'read'], ['devices', 'execute']);
+    const writes = await setup();
+
+    expect(screen.getByText('dark')).toBeInTheDocument();
+    expect(screen.getByTestId('registry-read-only')).toHaveTextContent(REASON);
+    for (const id of WRITE_CONTROLS) {
+      const control = screen.getByTestId(id);
+      expect(control).toHaveAttribute('aria-disabled', 'true');
+      expect(control).toHaveAttribute('title', expect.stringMatching(REASON));
+      expect(control).toHaveAccessibleDescription(REASON);
+      fireEvent.click(control);
+    }
+    expect(WRITE_CONTROLS.map((id) => screen.getByTestId(id)).map((el) => el.getAttribute('aria-label') ?? el.textContent))
+      .toEqual(NAMES);
+    fireEvent.doubleClick(screen.getByText('Theme'));
+
+    for (const dialog of ['Edit Value', 'New Value', 'New Key', 'Delete Key', 'Delete Value']) {
+      expect(screen.queryByRole('heading', { name: dialog })).not.toBeInTheDocument();
+    }
+    for (const write of Object.values(writes)) expect(write).not.toHaveBeenCalled();
+  });
+
+  it('does not say that the registry can be viewed without devices:execute, which reading it needs', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    signedInWith(['devices', 'read']);
+    render(<RegistryEditor deviceId="d" initialPath={'HKLM\\A'} onGetValues={vi.fn().mockRejectedValue(new Error('Permission denied'))} />);
+
+    expect(await screen.findByText(/Permission denied/)).toBeInTheDocument();
+    expect(screen.queryByTestId('registry-read-only')).not.toBeInTheDocument();
+    expect(screen.getByTestId('registry-new-key')).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it.each<[string, () => void]>([
+    ['with it', () => signedInWith(['devices', 'execute'], ['scripts', 'execute'])],
+    ['with every permission', () => signedInWith(['*', '*'])],
+    ['while the permissions are not known', () => useAuthStore.setState({ user: null })],
+  ])('offers every change %s', async (_label, signIn) => {
+    signIn();
+    await setup();
+
+    expect(screen.queryByTestId('registry-read-only')).not.toBeInTheDocument();
+    for (const id of WRITE_CONTROLS) expect(screen.getByTestId(id)).not.toHaveAttribute('aria-disabled');
+    fireEvent.click(screen.getByTestId('registry-edit-value'));
+    expect(screen.getByRole('heading', { name: 'Edit Value' })).toBeInTheDocument();
   });
 });

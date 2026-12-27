@@ -408,7 +408,7 @@ By default `tools/list` returns every tool the connection can call. A client wit
 | Tool | Tier | Description |
 |---|---|---|
 | `execute_command` | 3 | Execute system commands (list processes, manage services, file operations, event log queries) on a device. |
-| `run_script` | 3 | Execute a script by ID on up to 10 devices. |
+| `run_script` | 3 | Execute a script by ID on up to 10 devices. A `runAs` other than the script's saved one also needs `scripts:write`. |
 | `manage_services` | 3 | List, start, stop, or restart system services on a device. List is Tier 2; start/stop/restart are Tier 3. |
 
 Since v0.117.0 an organization-scoped API key can also see and run its partner's **partner-wide** scripts (those created for "All organizations") through `list_scripts`, `get_script_details` and `run_script`. This is read access only; the key gains no new write access, and it never sees another partner's scripts.

@@ -45,6 +45,7 @@ import { deliverDeferredDispatch } from './scriptDeferredDelivery';
 import { approvalMethodForRelease, assertProposalRunnable, consumeProposalForUnattendedMcpRun, lockMcpUnattendedLane, lockMcpUnattendedProposalCeiling, mcpUnattendedProposalRefusal, type McpUnattendedRefusal, proposalDispatchSnapshot, transitionProposal } from './scriptProposals';
 import { aiScriptAuthoringEnabled } from '../config/env';
 import { executeScriptSchema, AI_RUN_CONTEXT_JSON_SCHEMA_PROPERTIES } from './scriptRunRequest';
+import { callerMayChooseRunAs, choosesAnotherRunAs, RUN_AS_CHOICE_CODE, RUN_AS_CHOICE_MESSAGE } from './scriptRunAsAuthority';
 import { loadTenantVariableScope } from './tenantVariableResolution';
 import { captureException } from './sentry';
 import { scriptNeedsVariableScope } from './sourcedParameters';
@@ -623,6 +624,14 @@ const runScriptHandler: AiTool['handler'] = async (input, auth, context) => {
 
   if (!script || !script.content) {
     return JSON.stringify({ error: 'Script not found or has no content' });
+  }
+
+  // Asked again on the row that runs: `checkToolPermission` read it earlier,
+  // and does not judge sessions that carry no role of their own.
+  if (!isUnattendedAgentDispatch
+    && choosesAnotherRunAs(runContext.data.runAs, script.runAs)
+    && !(await callerMayChooseRunAs(auth))) {
+    return JSON.stringify({ error: RUN_AS_CHOICE_MESSAGE, code: RUN_AS_CHOICE_CODE });
   }
 
   // Optional content pin. Hashed from THIS row, the one whose content is

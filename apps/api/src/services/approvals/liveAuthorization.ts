@@ -7,6 +7,8 @@
  */
 import type { ActionIntent } from '../../db/schema/actionIntents';
 import { isAgentIntentDecideAuthorized } from '../actionIntents/intentApprovers';
+import { isPartnerAxisApprover, isPartnerStaffApprover } from '../actionIntents/partnerAxisApprover';
+import { partnerStaffOrgIds, statedAudience, type ApproverAudience } from '../actionIntents/partnerWideEffect';
 import { canAccessOrg, userCanDecideApprovals } from '../permissions';
 import { getDeciderPermissionsForOrg } from './deciderPermissions';
 
@@ -37,6 +39,9 @@ export type LiveAuthzIntent = Pick<
   | 'scopeTicketId'
 >;
 
+/** `partner`: the caller must also be who the partner needs here, with access to these organizations or to all. */
+export type OrgDecideAuthorizer = (orgId: string, partner?: { audience: ApproverAudience; orgIds: readonly string[] }) => Promise<boolean>;
+
 /**
  * "Does `userId` STILL hold `approvals:decide` + access for `orgId`?", memoised
  * per org for the lifetime of one request. A caller can have several pending
@@ -48,16 +53,18 @@ export type LiveAuthzIntent = Pick<
  * the same rule the decide core applies, so the list never offers a row the
  * decide would refuse for lack of authority.
  */
-export function makeOrgDecideAuthorizer(
-  userId: string,
-): (orgId: string) => Promise<boolean> {
+export function makeOrgDecideAuthorizer(userId: string): OrgDecideAuthorizer {
   const cache = new Map<string, Promise<boolean>>();
-  return (orgId: string) => {
-    let resolved = cache.get(orgId);
+  return (orgId, partner) => {
+    const key = [orgId, ...(partner ? [partner.audience, ...partner.orgIds] : [])].join(' ');
+    let resolved = cache.get(key);
     if (!resolved) {
       resolved = getDeciderPermissionsForOrg(userId, orgId)
-        .then((perms) => !!perms && canAccessOrg(perms, orgId) && userCanDecideApprovals(perms));
-      cache.set(orgId, resolved);
+        .then((perms) => !!perms && canAccessOrg(perms, orgId) && userCanDecideApprovals(perms))
+        .then((may) => may && (!partner || (partner.audience === 'full_partner'
+          ? isPartnerAxisApprover(userId, orgId)
+          : isPartnerStaffApprover(userId, partner.orgIds))));
+      cache.set(key, resolved);
     }
     return resolved;
   };
@@ -109,7 +116,7 @@ export function makeAgentDecideAuthorizer(
 export async function isIntentRowLiveAuthorized(
   intent: LiveAuthzIntent | null,
   userId: string,
-  orgDecideAuthorizer: (orgId: string) => Promise<boolean>,
+  orgDecideAuthorizer: OrgDecideAuthorizer,
   agentDecideAuthorizer: (intent: LiveAuthzIntent) => Promise<boolean>,
 ): Promise<boolean> {
   if (!intent || intent.status !== 'pending_approval') return false;
@@ -132,7 +139,7 @@ export async function isIntentRowLiveAuthorized(
 export async function isIntentRowVisibleToUser(
   intent: LiveAuthzIntent | null,
   userId: string,
-  orgDecideAuthorizer: (orgId: string) => Promise<boolean>,
+  orgDecideAuthorizer: OrgDecideAuthorizer,
   agentDecideAuthorizer: (intent: LiveAuthzIntent) => Promise<boolean>,
 ): Promise<boolean> {
   if (!intent) return false;
@@ -149,9 +156,22 @@ export async function isIntentRowVisibleToUser(
   // decideApprovalRequest.ts), four_eyes → org approvals:decide. Left on the
   // human rule it matched `requestedByUserId (NULL) === userId` for nobody.
   if (intent.requestingAgentRunId != null || intent.requestingFlowRunId != null) {
-    if (intent.approvalScope !== 'supervised') return orgDecideAuthorizer(intent.orgId);
+    if (intent.approvalScope !== 'supervised') return mayBeSecondPerson(intent, orgDecideAuthorizer);
     return agentDecideAuthorizer(intent);
   }
   if (intent.approvalScope === 'supervised') return intent.requestedByUserId === userId;
-  return orgDecideAuthorizer(intent.orgId);
+  return mayBeSecondPerson(intent, orgDecideAuthorizer);
+}
+
+/**
+ * A four-eyes row: `approvals:decide` for the org, and for an action only the partner decides, the
+ * place at the partner that decide asks for: every organization when the action reaches all of them,
+ * otherwise the ones it concerns. A row an organization's user got from an earlier version shows nothing.
+ * (A partner-owned row of a tool whose rows may be either's is still refused at decide.)
+ */
+function mayBeSecondPerson(intent: LiveAuthzIntent, orgDecideAuthorizer: OrgDecideAuthorizer): Promise<boolean> {
+  const audience = statedAudience(intent.actionName, intent.arguments);
+  return audience
+    ? orgDecideAuthorizer(intent.orgId, { audience, orgIds: partnerStaffOrgIds(intent) })
+    : orgDecideAuthorizer(intent.orgId);
 }
