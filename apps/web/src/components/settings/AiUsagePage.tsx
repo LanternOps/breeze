@@ -4,6 +4,7 @@ import { useState, type ReactNode } from 'react';
 import { Bot, Coins, DollarSign, Flag, MessageSquare, Zap } from 'lucide-react';
 import { fetchWithAuth } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
+import { EntityLink } from '../shared/EntityLink';
 import { LoadingState, OrgRequiredState, ReadRegion, readBody, useRead } from '../shared/states';
 import AiUsageBreakdown from './aiModels/AiUsageBreakdown';
 import BuyCreditsLink from '../ai/BuyCreditsLink';
@@ -108,10 +109,14 @@ const SOURCE_LABEL_KEYS = {
   default: 'aiUsagePage.sourceDefault',
 } as const;
 
+/** The page asks for one conversation more, to know whether older ones are left out. */
+const SESSIONS_SHOWN = 50;
+
 export default function AiUsagePage() {
   const { t } = useTranslation('settings');
   const [showFlaggedOnly, setShowFlaggedOnly] = useState(false);
   const { currentOrgId } = useOrgStore();
+  const orgName = useOrgStore((s) => s.organizations?.find((org) => org.id === currentOrgId)?.name);
 
   // Each part has its own read, so that a failure is said where the figures or
   // rows would stand. `scope` keeps the answers of two organizations apart.
@@ -121,7 +126,7 @@ export default function AiUsagePage() {
   const sessionsRead = useRead<{ data?: SessionRow[]; organizationRequired?: boolean }>(
     `sessions:${scope}:${showFlaggedOnly}`,
     async (_key, signal) =>
-      readBody(await fetchWithAuth(`/ai/admin/sessions?limit=50${showFlaggedOnly ? '&flagged=true' : ''}`, { signal })),
+      readBody(await fetchWithAuth(`/ai/admin/sessions?limit=${SESSIONS_SHOWN + 1}${showFlaggedOnly ? '&flagged=true' : ''}`, { signal })),
   );
   // Absent on All organizations: there is no org to merge the budget for.
   const settingsRead = useRead<EffectiveSettings>(
@@ -186,6 +191,11 @@ export default function AiUsagePage() {
       <div>
         <h1 className="text-xl font-semibold tracking-tight">{t('aiUsagePage.aIUsageBudget')}</h1>
         <p className="text-muted-foreground">{t('aiUsagePage.monitorAIAssistantUsage')}</p>
+        {currentOrgId && orgName && (
+          <p className="mt-1 text-sm" data-testid="ai-usage-organization">
+            {t('common:labels.organization')}: <EntityLink kind="org" id={currentOrgId} name={orgName} />
+          </p>
+        )}
         {usage?.billedTo === 'partner_key' && (
           <p className="mt-1 text-sm text-muted-foreground" data-testid="ai-usage-billed-to-note">
             {usage.catalogEndpointName
@@ -365,7 +375,7 @@ export default function AiUsagePage() {
                       </tr>
                     </thead>
                     <tbody>
-                      {rows.map((s) => (
+                      {rows.slice(0, SESSIONS_SHOWN).map((s) => (
                         <tr key={s.id} className={`border-b last:border-0 hover:bg-muted/20 ${s.flaggedAt ? 'border-l-2 border-l-amber-500' : ''}`}>
                           <td className="px-4 py-2.5 truncate max-w-[200px]" data-testid={`ai-usage-session-title-${s.id}`}>
                             {s.title || (s.transcriptPurgedAt ? t('ai:transcriptRetention.removedLabel') : t('aiUsagePage.untitled'))}
@@ -399,6 +409,11 @@ export default function AiUsagePage() {
                       ))}
                     </tbody>
                   </table>
+                  {rows.length > SESSIONS_SHOWN && (
+                    <p className="border-t px-4 py-3 text-sm text-muted-foreground" data-testid="ai-usage-sessions-truncated">
+                      {t('aiUsagePage.sessionsTruncated', { count: SESSIONS_SHOWN })}
+                    </p>
+                  )}
                 </div>
             )
           }

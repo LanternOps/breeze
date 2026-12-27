@@ -23,6 +23,7 @@ import { useOrgScope } from '@/hooks/useOrgScope';
 import { ActionError, runAction } from '@/lib/runAction';
 import { showToast } from '../shared/Toast';
 import { ErrorState, StateRegion } from '../shared/states';
+import { EntityLink } from '../shared/EntityLink';
 import { mintStepUpGrant, StepUpMintError, type StepUpReauth } from '../../lib/mfaStepUp';
 import { stepUpErrorMessage } from '../../lib/stepUpErrorMessage';
 import StepUpPrompt, { type ReauthTier } from './StepUpPrompt';
@@ -753,6 +754,11 @@ export default function ScriptAuthoringPage() {
       <div className="rounded-lg border bg-card p-6 space-y-4" data-testid="script-authoring-org-card">
         <div>
           <h2 className="text-lg font-semibold">{t('scriptAuthoringPage.orgCard.title')}</h2>
+          {orgScope.org && (
+            <p className="text-sm" data-testid="script-authoring-org-name">
+              <EntityLink kind="org" id={orgScope.org.id} name={orgScope.org.name} />
+            </p>
+          )}
           <p className="text-sm text-muted-foreground">{t('scriptAuthoringPage.orgCard.description')}</p>
         </div>
 

@@ -60,6 +60,7 @@ export function ToolSourceForm({
 
   const { isPartnerScope, defaultOwnerScope } = useDefaultOwnerScope();
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
+  const currentOrgName = useOrgStore((s) => s.organizations?.find((org) => org.id === s.currentOrgId)?.name);
   // TWO flags, not one: partner scope alone is not permission to author
   // partner-wide state (same gate as the other partner-wide surfaces).
   const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide) !== false;
@@ -77,7 +78,9 @@ export function ToolSourceForm({
   const [rateLimit, setRateLimit] = useState(String(source?.rateLimitPerMinute ?? 120));
   const [authKind, setAuthKind] = useState<AuthKind>(source?.authKind ?? 'none');
   const [auth, setAuth] = useState<Record<string, string>>({});
-  const [ownerScope, setOwnerScope] = useState<OwnerScope>(defaultOwnerScope);
+  const [chosenScope, setOwnerScope] = useState<OwnerScope>(defaultOwnerScope);
+  // With all organizations in view there is no "this organization" to own it.
+  const ownerScope: OwnerScope = showOwnerScope && !currentOrgId ? 'partner' : chosenScope;
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -376,16 +379,20 @@ export function ToolSourceForm({
             />
             {t('form.allOrganizations')}
           </label>
-          <label className="flex items-center gap-2 text-sm">
-            <input
-              type="radio"
-              name={`${uid}-scope`}
-              data-testid="tool-source-scope-organization"
-              checked={ownerScope === 'organization'}
-              onChange={() => setOwnerScope('organization')}
-            />
-            {t('form.thisOrganizationOnly')}
-          </label>
+          {currentOrgId && (
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="radio"
+                name={`${uid}-scope`}
+                data-testid="tool-source-scope-organization"
+                checked={ownerScope === 'organization'}
+                onChange={() => setOwnerScope('organization')}
+              />
+              {currentOrgName
+                ? t('form.thisOrganizationOnlyNamed', { name: currentOrgName })
+                : t('form.thisOrganizationOnly')}
+            </label>
+          )}
           {ownerScope === 'partner' && (
             <p
               data-testid="tool-source-partner-warning"

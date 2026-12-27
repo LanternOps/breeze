@@ -2905,7 +2905,8 @@
     "usageLoadFailed": "Impossibile caricare l'utilizzo dell'IA",
     "sessionsLoadFailed": "Impossibile caricare le sessioni IA",
     "selectOrgForSessions": "Le sessioni sono elencate per una sola organizzazione alla volta. I dati qui sopra le comprendono tutte.",
-    "noFlaggedSessions": "Nessuna sessione IA segnalata"
+    "noFlaggedSessions": "Nessuna sessione IA segnalata",
+    "sessionsTruncated": "Sono elencate solo le {{count}} conversazioni più recenti."
   },
   "aiAgentsPage": {
     "schedules": {
@@ -3112,7 +3113,8 @@
       "confirmDisable": "Conferma disattivazione",
       "reenable": "Riattiva",
       "runs": "Esecuzioni",
-      "runNow": "Esegui ora"
+      "runNow": "Esegui ora",
+      "openRun": "Apri esecuzione"
     },
     "toasts": {
       "saved": "Agente salvato",
@@ -5557,6 +5559,10 @@
       "discardNewTitle": "Eliminare questo nuovo agente?",
       "discardNewMessage": "L'agente non è ancora stato creato. Uscendo perderai tutto ciò che hai inserito.",
       "leaveConfirm": "Questo agente contiene modifiche non salvate. Uscire dalla pagina e annullarle?"
+    },
+    "linkedAgent": {
+      "disabled": "L’agente “{{name}}” indicato dal link è disattivato. Puoi riattivarlo qui sotto.",
+      "gone": "L’agente indicato dal link non esiste più oppure non puoi vederlo."
     }
   },
   "apiKeyForm": {

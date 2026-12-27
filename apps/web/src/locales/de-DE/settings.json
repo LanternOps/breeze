@@ -2905,7 +2905,8 @@
     "usageLoadFailed": "Die KI-Nutzung konnte nicht geladen werden",
     "sessionsLoadFailed": "Die KI-Sitzungen konnten nicht geladen werden",
     "selectOrgForSessions": "Sitzungen werden jeweils für eine Organisation aufgelistet. Die Zahlen oben umfassen alle.",
-    "noFlaggedSessions": "Keine markierten KI-Sitzungen"
+    "noFlaggedSessions": "Keine markierten KI-Sitzungen",
+    "sessionsTruncated": "Nur die {{count}} neuesten Unterhaltungen werden aufgeführt."
   },
   "aiAgentsPage": {
     "schedules": {
@@ -3112,7 +3113,8 @@
       "confirmDisable": "Deaktivierung bestätigen",
       "reenable": "Wieder aktivieren",
       "runs": "Ausführungen",
-      "runNow": "Jetzt ausführen"
+      "runNow": "Jetzt ausführen",
+      "openRun": "Lauf öffnen"
     },
     "toasts": {
       "saved": "Agent gespeichert",
@@ -5557,6 +5559,10 @@
       "discardNewTitle": "Diesen neuen Agenten verwerfen?",
       "discardNewMessage": "Der Agent wurde noch nicht erstellt. Beim Verlassen gehen alle Eingaben verloren.",
       "leaveConfirm": "Dieser Agent enthält nicht gespeicherte Änderungen. Seite verlassen und Änderungen verwerfen?"
+    },
+    "linkedAgent": {
+      "disabled": "Der verlinkte Agent „{{name}}“ ist deaktiviert. Sie können ihn unten wieder aktivieren.",
+      "gone": "Der verlinkte Agent existiert nicht mehr oder ist für Sie nicht sichtbar."
     }
   },
   "apiKeyForm": {

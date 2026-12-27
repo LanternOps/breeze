@@ -2905,7 +2905,8 @@
     "usageLoadFailed": "Yapay zekâ kullanımı yüklenemedi",
     "sessionsLoadFailed": "Yapay zekâ oturumları yüklenemedi",
     "selectOrgForSessions": "Oturumlar her seferinde tek bir kuruluş için listelenir. Yukarıdaki rakamlar tüm kuruluşları kapsar.",
-    "noFlaggedSessions": "İşaretlenmiş yapay zekâ oturumu yok"
+    "noFlaggedSessions": "İşaretlenmiş yapay zekâ oturumu yok",
+    "sessionsTruncated": "Yalnızca en yeni {{count}} konuşma listelenir."
   },
   "aiAgentsPage": {
     "schedules": {
@@ -3112,7 +3113,8 @@
       "confirmDisable": "Devre dışı bırakmayı onayla",
       "reenable": "Yeniden etkinleştir",
       "runs": "Çalıştırmalar",
-      "runNow": "Şimdi çalıştır"
+      "runNow": "Şimdi çalıştır",
+      "openRun": "Çalıştırmayı aç"
     },
     "toasts": {
       "saved": "Aracı kaydedildi",
@@ -5557,6 +5559,10 @@
       "discardNewTitle": "Bu yeni aracı atılsın mı?",
       "discardNewMessage": "Aracı henüz oluşturulmadı. Çıkmak, girdiğiniz her şeyi atar.",
       "leaveConfirm": "Bu aracıda kaydedilmemiş değişiklikler var. Bu sayfadan çıkılsın ve değişiklikler atılsın mı?"
+    },
+    "linkedAgent": {
+      "disabled": "Bağlantıdaki “{{name}}” aracısı devre dışı. Aşağıdan yeniden etkinleştirebilirsiniz.",
+      "gone": "Bağlantıdaki aracı artık yok veya onu göremiyorsunuz."
     }
   },
   "apiKeyForm": {

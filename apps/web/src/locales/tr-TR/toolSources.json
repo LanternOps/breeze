@@ -57,7 +57,8 @@
       "scope": "Kapsam",
       "keepExisting": "Kayıtlı kimlik bilgisini korumak için boş bırakın.",
       "required": "Seçilen kimlik doğrulama yöntemi için kimlik bilgilerini girin."
-    }
+    },
+    "thisOrganizationOnlyNamed": "Yalnızca bu kuruluş ({{name}})"
   },
   "detail": {
     "back": "Araç kaynaklarına dön",
@@ -90,7 +91,10 @@
       "active": "Etkin",
       "error": "Hata",
       "disabled": "Devre dışı"
-    }
+    },
+    "refreshFailed": "Bu araç kaynağı yeniden okunamadı. Gördükleriniz güncel olmayabilir.",
+    "stillDiscovering": "Keşif bir dakikadan uzun sürüyor ve arka planda devam ediyor.",
+    "checkAgain": "Yeniden kontrol et"
   },
   "tools": {
     "heading": "Keşfedilen araçlar",

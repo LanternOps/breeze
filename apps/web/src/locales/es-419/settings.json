@@ -2905,7 +2905,8 @@
     "usageLoadFailed": "No se pudo cargar el uso de la IA",
     "sessionsLoadFailed": "No se pudieron cargar las sesiones de IA",
     "selectOrgForSessions": "Las sesiones se muestran para una organización a la vez. Las cifras de arriba abarcan todas.",
-    "noFlaggedSessions": "No hay sesiones de IA marcadas"
+    "noFlaggedSessions": "No hay sesiones de IA marcadas",
+    "sessionsTruncated": "Solo se muestran las {{count}} conversaciones más recientes."
   },
   "aiAgentsPage": {
     "schedules": {
@@ -3112,7 +3113,8 @@
       "confirmDisable": "Confirmar deshabilitación",
       "reenable": "Volver a habilitar",
       "runs": "Ejecuciones",
-      "runNow": "Ejecutar ahora"
+      "runNow": "Ejecutar ahora",
+      "openRun": "Abrir ejecución"
     },
     "toasts": {
       "saved": "Agente guardado",
@@ -5557,6 +5559,10 @@
       "discardNewTitle": "¿Descartar este agente nuevo?",
       "discardNewMessage": "El agente aún no se ha creado. Si sale, se descarta todo lo que ingresó.",
       "leaveConfirm": "Este agente tiene cambios sin guardar. ¿Salir de esta página y descartarlos?"
+    },
+    "linkedAgent": {
+      "disabled": "El agente enlazado «{{name}}» está deshabilitado. Puede volver a habilitarlo más abajo.",
+      "gone": "El agente enlazado ya no existe o usted no puede verlo."
     }
   },
   "apiKeyForm": {
