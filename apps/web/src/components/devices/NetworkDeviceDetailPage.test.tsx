@@ -769,6 +769,77 @@ describe('NetworkDeviceDetailPage', () => {
     expect(await screen.findByTestId('network-settings-panel-monitoring')).toBeInTheDocument();
   });
 
+  // F2: what was saved in the dialog is what the page behind it shows.
+  it.each(['overview', 'monitoring'])('reads the monitoring again after a change in the settings dialog (%s)', async (tab) => {
+    window.location.hash = `#${tab}/settings/monitoring`;
+    fetchWithAuthMock.mockResolvedValue(makeJsonResponse({ data: baseAsset }));
+    let active = true;
+    const snmpDevice = () => ({
+      id: 'snmp-1', templateId: 'template-1', pollingInterval: 300, port: 161, snmpVersion: 'v2c',
+      isActive: active, lastPolled: null, lastStatus: null,
+    });
+    const ports = () => ({
+      baseOid: '1.3.6.1.2.1.2.2.1.8', name: 'ifOperStatus', mode: 'walk', cadence: 'fast', error: null,
+      state: active ? 'collecting' : 'stale', observedAt: baseCollection.lastPolledAt,
+      instances: ['1', active ? '1' : '2'].map((value, i) => ({ oid: `1.${i}`, instance: String(i), value, valueType: 'integer', observedAt: baseCollection.lastPolledAt })),
+    });
+    monitoringFetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (init?.method === 'PATCH') { active = false; return Promise.resolve(makeJsonResponse({ success: true })); }
+      if (url === `/monitoring/assets/${ASSET_ID}`) {
+        return Promise.resolve(makeJsonResponse({ collection: { ...baseCollection, oids: [ports()] }, snmpDevice: snmpDevice() }));
+      }
+      return monitoringResponse(url);
+    });
+    const row = tab === 'overview' ? 'network-detail-health-row-1.3.6.1.2.1.2.2.1.8' : 'network-detail-oid-row-1.3.6.1.2.1.2.2.1.8';
+    try {
+      render(<NetworkDeviceDetailPage assetId={ASSET_ID} />);
+      await waitFor(() => expect(screen.getByTestId('network-detail-stat-type')).toHaveTextContent('2 / 2'));
+      expect(await screen.findByTestId(row)).toHaveTextContent('Collecting');
+
+      fireEvent.click(await screen.findByTestId('network-settings-snmp-pause'));
+
+      await waitFor(() => expect(screen.getByTestId('network-detail-stat-type')).toHaveTextContent('1 / 2'));
+      await waitFor(() => expect(screen.getByTestId(row)).toHaveTextContent('Stale'));
+    } finally {
+      monitoringFetchMock.mockImplementation(monitoringResponse);
+    }
+  });
+
+  it.each([
+    ['a save that changes monitoring', 'monitoring', 1],
+    ['a save that does not', 'identity', 0],
+  ])('reads the monitoring again after %s (%s): %i time', async (_name, section, times) => {
+    window.location.hash = `#monitoring/settings/${section}`;
+    fetchWithAuthMock.mockImplementation((url: string) => Promise.resolve(
+      makeJsonResponse(url === `/discovery/assets/${ASSET_ID}` ? { data: baseAsset } : { data: [] })));
+    monitoringFetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (init?.method) return Promise.resolve(makeJsonResponse({ success: true }));
+      return url === `/monitoring/assets/${ASSET_ID}`
+        ? Promise.resolve(makeJsonResponse({ collection: baseCollection, snmpDevice: {
+          id: 'snmp-1', templateId: 'template-1', pollingInterval: 300, port: 161, snmpVersion: 'v2c', isActive: true, lastPolled: null, lastStatus: null } }))
+        : monitoringResponse(url);
+    });
+    // Only the page reads the thresholds; the dialog reads its own form.
+    const reads = () => monitoringFetchMock.mock.calls.filter(([url]) => url === `/monitoring/assets/${ASSET_ID}/thresholds`).length;
+    try {
+      render(<NetworkDeviceDetailPage assetId={ASSET_ID} />);
+      await screen.findByTestId('network-detail-oids');
+      const save = section === 'monitoring' ? await screen.findByTestId('network-settings-snmp-pause') : null;
+      const before = reads();
+      if (save) fireEvent.click(save);
+      else {
+        fireEvent.change(screen.getByTestId('network-settings-identity-type'), { target: { value: 'router' } });
+        fireEvent.click(screen.getByTestId('network-settings-identity-save'));
+      }
+      const assetReads = () => fetchWithAuthMock.mock.calls.filter(([url, init]) => url === `/discovery/assets/${ASSET_ID}` && !(init as RequestInit | undefined)?.method).length;
+      await waitFor(() => expect(assetReads()).toBeGreaterThan(1));
+      await screen.findByTestId('network-detail-oids');
+      expect(reads() - before).toBe(times);
+    } finally {
+      monitoringFetchMock.mockImplementation(monitoringResponse);
+    }
+  });
+
   it('closing the modal rewrites the hash back to the bare tab', async () => {
     window.location.hash = '#monitoring/settings/link';
     fetchWithAuthMock.mockResolvedValue(makeJsonResponse({ data: baseAsset }));

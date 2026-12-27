@@ -6,6 +6,7 @@ import DiscoveryPage from './DiscoveryPage';
 import { fetchWithAuth } from '../../stores/auth';
 import { navigateTo } from '../../lib/navigation';
 import { showToast } from '../shared/Toast';
+import HashLink from '../shared/HashLink';
 import { applyOrgSwitch } from '../../lib/orgSwitch';
 
 vi.mock('../../stores/auth', () => ({
@@ -113,9 +114,7 @@ vi.mock('./DiscoveryProfileForm', () => ({
 }));
 
 vi.mock('./DiscoveryJobList', () => ({
-  default: ({ profileFilter }: { profileFilter: string | null }) => (
-    <div data-testid="jobs-filter">{profileFilter}</div>
-  )
+  default: () => <div data-testid="jobs-filter">{window.location.hash}</div>
 }));
 
 vi.mock('./DiscoveredAssetList', () => ({
@@ -146,13 +145,11 @@ vi.mock('./NetworkChangesPanel', () => ({
 }));
 
 vi.mock('./NetworkBaselinesPanel', () => ({
-  default: ({ onViewChanges, currentSiteId }: { onViewChanges: (baselineId: string) => void; currentSiteId?: string | null }) => (
+  default: ({ currentSiteId }: { currentSiteId?: string | null }) => (
     <div>
       Baselines tab
       <span data-testid="baselines-site">{currentSiteId ?? 'none'}</span>
-      <button type="button" onClick={() => onViewChanges('baseline-1')}>
-        View changes for baseline
-      </button>
+      <HashLink hash="changes&changes.baseline=baseline-1">View changes for baseline</HashLink>
     </div>
   )
 }));
@@ -423,9 +420,9 @@ describe('DiscoveryPage', () => {
     render(<DiscoveryPage />);
     await screen.findByText('Baselines tab');
 
-    fireEvent.click(screen.getByRole('button', { name: 'View changes for baseline' }));
+    fireEvent.click(screen.getByRole('link', { name: 'View changes for baseline' }));
 
-    expect(window.location.hash).toBe('#changes');
+    expect(window.location.hash).toBe('#changes&changes.baseline=baseline-1');
     expect(await screen.findByText('Changes tab')).toBeInTheDocument();
   });
 
@@ -483,7 +480,7 @@ describe('DiscoveryPage', () => {
         type: 'success'
       });
     });
-    expect(await screen.findByTestId('jobs-filter')).toHaveTextContent('profile-1');
+    expect(await screen.findByTestId('jobs-filter')).toHaveTextContent('#jobs&jobs.profile=profile-1');
   });
 
   it('surfaces an error toast and inline message, clears the spinner, and stays on the profiles tab when the scan fails', async () => {
@@ -760,6 +757,18 @@ describe('DiscoveryPage — a site in the hash (#14519)', () => {
     await screen.findByText(`Changes tab site:${SITE}`);
     fireEvent.click(screen.getByTestId('mock-changes-site'));
     expect(window.location.hash).toBe(`#changes/site/${SITE_2}`);
+  });
+
+  it('another site and no site keep the filters of the tab', async () => {
+    window.history.pushState({}, '', `/discovery#changes/site/${SITE}&changes.type=rogue_device`);
+    routeFetch(makeJsonResponse(siteBody));
+
+    render(<DiscoveryPage />);
+    await screen.findByText(`Changes tab site:${SITE}`);
+    fireEvent.click(screen.getByTestId('site-scope-chip-remove'));
+    expect(navigateToMock).toHaveBeenCalledWith('/discovery#changes&changes.type=rogue_device');
+    fireEvent.click(screen.getByTestId('mock-changes-site'));
+    expect(window.location.hash).toBe(`#changes/site/${SITE_2}&changes.type=rogue_device`);
   });
 
   describe('an unreadable site renders the chip state and no list', () => {

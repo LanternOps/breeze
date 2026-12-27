@@ -1,7 +1,6 @@
 import TopologyEntry from '../topology/TopologyEntry';
 import { usePageHistory } from '@/lib/usePageHistory';
 import MaturityBadge from '../shared/MaturityBadge';
-import type { FeatureKey } from '@breeze/shared';
 import { useCallback, useMemo, useState, useEffect } from 'react';
 import { Plus, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -32,9 +31,10 @@ import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { OrgRequiredState } from '../shared/OrgRequiredState';
 import { OrgLoadFailedState } from '../shared/OrgLoadFailedState';
 import { asList } from '@/lib/asList';
+import type { FeatureKey } from '@breeze/shared';
 import { useSiteFromHash, type SiteFromHashOptions } from '@/hooks/useSiteFromHash';
 import SiteScopeChip from '../shared/SiteScopeChip';
-import { DISCOVERY_TABS, formatDiscoveryHash, parseDiscoveryHash, type DiscoveryTab } from './discoveryHash';
+import { DISCOVERY_TABS, formatDiscoveryHash, parseDiscoveryHash, readDiscoveryFilters, type DiscoveryTab } from './discoveryHash';
 // Initializes the shared i18next singleton. Islands hydrate independently, so
 // an island that hydrates before whichever other island happens to pull i18n in
 // would otherwise render raw keys (and mismatch the SSR markup).
@@ -42,10 +42,14 @@ import '../../lib/i18n';
 import { useStableT } from '@/lib/i18n/useStableT';
 
 // The site key in `#<tab>/site/<id>` (network map, assets, changes), resolved
-// before any read and before the organization gate (#14519).
+// before any read and before the organization gate (#14519). Taking the site off
+// keeps the tab's filters; another organization does not have their profiles.
 const SITE_FROM_HASH: SiteFromHashOptions = {
   parse: (hash) => parseDiscoveryHash(hash).siteId,
-  withoutSite: (hash) => parseDiscoveryHash(hash).tab,
+  withoutSite: (hash) => {
+    const { tab } = parseDiscoveryHash(hash);
+    return formatDiscoveryHash({ tab, filters: readDiscoveryFilters(hash, tab) });
+  },
   keepAcrossOrgSwitch: (hash) => formatDiscoveryHash(parseDiscoveryHash(hash)),
 };
 
@@ -103,18 +107,25 @@ function scheduleToDisplay(schedule: ApiDiscoverySchedule | null | undefined, t:
     return { label: minutes ? t('discoveryPage.schedule.everyMinutes', { count: minutes }) : t('discoveryPage.schedule.interval'), status: 'active' };
   }
 
+  // The server runs a cron in the zone it was saved with, and in UTC without one. A zone
+  // that this browser does not know is still the zone of the scan: it is named as stored.
+  const zone = schedule.timezone || 'UTC';
+  const inZone = (label: string) => ({ label: `${label} (${zone})`, status: 'active' as const });
+
   const parsed = parseSimpleCron(schedule.cron);
   if (!parsed) {
-    return { label: schedule.cron ? t('discoveryPage.schedule.cronValue', { cron: schedule.cron }) : t('discoveryPage.schedule.cron'), status: 'active' };
+    return schedule.cron
+      ? inZone(t('discoveryPage.schedule.cronValue', { cron: schedule.cron }))
+      : { label: t('discoveryPage.schedule.cron'), status: 'active' };
   }
 
   switch (parsed.cadence) {
     case 'weekly':
-      return { label: t('discoveryPage.schedule.weekly', { day: t(/* i18n-dynamic */ `discoveryPage.days.${parsed.dayOfWeek.toLowerCase()}`), time: parsed.time }), status: 'active' };
+      return inZone(t('discoveryPage.schedule.weekly', { day: t(/* i18n-dynamic */ `discoveryPage.days.${parsed.dayOfWeek.toLowerCase()}`), time: parsed.time }));
     case 'monthly':
-      return { label: t('discoveryPage.schedule.monthly', { day: parsed.dayOfMonth, time: parsed.time }), status: 'active' };
+      return inZone(t('discoveryPage.schedule.monthly', { day: parsed.dayOfMonth, time: parsed.time }));
     default:
-      return { label: t('discoveryPage.schedule.daily', { time: parsed.time }), status: 'active' };
+      return inZone(t('discoveryPage.schedule.daily', { time: parsed.time }));
   }
 }
 
@@ -140,7 +151,8 @@ function mapProfileToDisplay(profile: ApiDiscoveryProfile, t: TFunction): Discov
     subnets: profile.subnets ?? [],
     methods: profile.methods ?? [],
     schedule: schedule.label,
-    status: schedule.status,
+    // Switched off, its schedule starts nothing.
+    status: profile.enabled === false ? 'paused' : schedule.status,
     lastRun: profile.lastRunAt ? formatRelativeTime(profile.lastRunAt, t) : undefined
   };
 }
@@ -208,15 +220,16 @@ export default function DiscoveryPage() {
     return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
   const [profiles, setProfiles] = useState<ApiDiscoveryProfile[]>([]);
+  const [profilesKnown, setProfilesKnown] = useState(false);
   const [profilesLoading, setProfilesLoading] = useState(true);
   const [profilesError, setProfilesError] = useState<string>();
+  const [profilesFailed, setProfilesFailed] = useState(false);
   const [profilesDenied, setProfilesDenied] = useState(false);
   const [profileFormError, setProfileFormError] = useState<string>();
   const [savingProfile, setSavingProfile] = useState(false);
   const [runningProfileId, setRunningProfileId] = useState<string | null>(null);
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
   const [editingProfile, setEditingProfile] = useState<ApiDiscoveryProfile | null>(null);
-  const [jobsProfileFilter, setJobsProfileFilter] = useState<string | null>(null);
   const [topologyAssetId, setTopologyAssetId] = useState<string | null>(null);
   const [topologyAsset, setTopologyAsset] = useState<AssetDetail | null>(null);
   const [topologyAssetLoading, setTopologyAssetLoading] = useState(false);
@@ -304,13 +317,16 @@ export default function DiscoveryPage() {
       setProfilesError(undefined);
       const response = await fetchWithAuth('/discovery/profiles');
       setProfilesDenied(response.status === 403);
+      setProfilesFailed(response.status === 403);
       if (response.status === 403) return;
       if (!response.ok) {
         throw new Error(stableT('discoveryPage.errors.fetchProfiles'));
       }
       const data = await response.json();
       setProfiles(asList(data, 'profiles'));
+      setProfilesKnown(true);
     } catch (err) {
+      setProfilesFailed(true);
       setProfilesError(err instanceof Error ? err.message : stableT('discoveryPage.errors.generic'));
     } finally {
       setProfilesLoading(false);
@@ -321,7 +337,16 @@ export default function DiscoveryPage() {
     fetchProfiles();
   }, [fetchProfiles]);
 
-  const displayProfiles = useMemo(() => profiles.map(profile => mapProfileToDisplay(profile, t)), [profiles, t]);
+  // `#profiles/site/<id>` lists one site's profiles.
+  const profilesSiteId = siteFromHash.siteId;
+  const displayProfiles = useMemo(
+    () => profiles
+      .filter(profile => !profilesSiteId || profile.siteId === profilesSiteId)
+      .map(profile => mapProfileToDisplay(profile, t)),
+    [profiles, profilesSiteId, t]
+  );
+  const profileNames = useMemo(() => Object.fromEntries(profiles.map(p => [p.id, p.name])), [profiles]);
+  const profileNamesState = profilesLoading ? 'loading' : profilesFailed ? 'failed' : 'known';
 
   const profileSubnets = useMemo(() => {
     const map: Record<string, string[]> = {};
@@ -523,8 +548,7 @@ export default function DiscoveryPage() {
       });
 
       // Switch to jobs tab filtered to this profile so user can see the queued scan
-      setJobsProfileFilter(profile.id);
-      navigateToTab('jobs');
+      navigateToTab('jobs', profile.id);
     } catch (err) {
       if (err instanceof ActionError) {
         if (err.status === 401) return;
@@ -554,33 +578,28 @@ export default function DiscoveryPage() {
     }
   };
 
-  const navigateToTab = useCallback((tab: DiscoveryTab) => {
-    if (typeof window !== 'undefined') window.location.hash = tab;
+  const navigateToTab = useCallback((tab: DiscoveryTab, profileId?: string) => {
+    if (typeof window !== 'undefined') {
+      window.location.hash = formatDiscoveryHash({ tab, filters: profileId ? { profile: profileId } : {} });
+    }
     setActiveTab(tab);
   }, []);
 
   const handleNavigateToJobs = useCallback((profileId: string) => {
-    setJobsProfileFilter(profileId);
-    navigateToTab('jobs');
+    navigateToTab('jobs', profileId);
   }, [navigateToTab]);
 
-  const handleNavigateToProfiles = useCallback(() => {
-    navigateToTab('profiles');
-  }, [navigateToTab]);
-
-  const handleNavigateToAssets = useCallback(() => {
-    navigateToTab('assets');
-  }, [navigateToTab]);
-
-  // Clear filters when manually clicking a tab
-  const handleTabClick = useCallback((tab: DiscoveryTab) => {
-    if (tab === 'jobs') setJobsProfileFilter(null);
-    navigateToTab(tab);
-  }, [navigateToTab]);
+  // A tab opens without filters: they stay with the address they were set in.
+  const handleTabClick = useCallback((tab: DiscoveryTab) => navigateToTab(tab), [navigateToTab]);
 
   // The changes dropdown writes its site into the hash (a new entry, so Back restores it).
-  const handleChangesSite = useCallback((siteId: string | null) => {
-    window.location.hash = formatDiscoveryHash({ tab: 'changes', siteId });
+  const handleChangesSite = useCallback((siteId: string | null, resetFilters = false) => {
+    window.location.hash = formatDiscoveryHash({
+      tab: 'changes',
+      siteId,
+      // A baseline is one site's: it goes with the site, in the same history entry.
+      filters: resetFilters ? {} : { ...readDiscoveryFilters(window.location.hash, 'changes'), baseline: undefined },
+    });
   }, []);
 
   const handleCloseProfileModal = useCallback(() => {
@@ -647,6 +666,7 @@ export default function DiscoveryPage() {
       {activeTab === 'profiles' && (
         <DiscoveryProfileList
           profiles={displayProfiles}
+          otherSites={profiles.length > displayProfiles.length}
           loading={profilesLoading}
           error={profilesError}
           denied={profilesDenied}
@@ -661,15 +681,16 @@ export default function DiscoveryPage() {
 
       {activeTab === 'jobs' && (
         <DiscoveryJobList
-          profileFilter={jobsProfileFilter}
-          profileSubnets={profileSubnets}
-          onClearFilter={() => setJobsProfileFilter(null)}
-          onViewProfile={handleNavigateToProfiles}
-          onViewAssets={handleNavigateToAssets}
+          profileSubnets={profilesKnown ? profileSubnets : undefined}
+          profilesLoading={profilesLoading}
+          profileNames={profileNames}
+          profileNamesState={profileNamesState}
         />
       )}
 
-      {activeTab === 'assets' && readsAllowed && <DiscoveredAssetList siteId={siteFromHash.siteId} />}
+      {activeTab === 'assets' && readsAllowed && (
+        <DiscoveredAssetList siteId={siteFromHash.siteId} profileNames={profileNames} profileNamesState={profileNamesState} />
+      )}
 
       {activeTab === 'topology' && (readsAllowed || keepViewWhileResolving) && (
         <>
@@ -708,15 +729,11 @@ export default function DiscoveryPage() {
       {activeTab === 'baselines' && readsAllowed && (
         // `#baselines/site/<id>` opens the tab on one site (#14522); the panel's
         // own site dropdown still lets a user pick one when creating a baseline.
-        // "View changes" hands off to the Changes tab, on the same site when one is set.
+        // "Changes" of a baseline opens the Changes tab on that baseline, on the same site when one is set.
         <NetworkBaselinesPanel
           currentOrgId={currentOrgId}
           currentSiteId={siteFromHash.siteId ?? null}
           siteOptions={siteOptions}
-          onViewChanges={() => {
-            if (siteFromHash.siteId) window.location.hash = formatDiscoveryHash({ tab: 'changes', siteId: siteFromHash.siteId });
-            else navigateToTab('changes');
-          }}
         />
       )}
         </>

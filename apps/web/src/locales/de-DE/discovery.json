@@ -78,7 +78,9 @@
     "errors": {
       "approve": "Das Asset konnte nicht genehmigt werden",
       "bulkApprove": "Die ausgewählten Assets konnten nicht genehmigt werden",
+      "bulkApproveUnknown": "Breeze hat keine eindeutige Antwort erhalten. Daher ist nicht bekannt, ob die ausgewählten Assets genehmigt wurden. Die Liste wird neu gelesen: Prüfen Sie sie, bevor Sie es erneut versuchen.",
       "bulkDismiss": "Ausgewählte Assets konnten nicht verworfen werden",
+      "bulkDismissUnknown": "Breeze hat keine eindeutige Antwort erhalten. Daher ist nicht bekannt, ob die ausgewählten Assets verworfen wurden. Die Liste wird neu gelesen: Prüfen Sie sie, bevor Sie es erneut versuchen.",
       "dismiss": "Asset konnte nicht verworfen werden",
       "fetch": "Die erkannten Assets konnten nicht abgerufen werden",
       "generic": "Es ist ein Fehler aufgetreten"
@@ -91,6 +93,20 @@
     },
     "loading": "Entdeckte Assets werden geladen...",
     "monitored": "Überwacht",
+    "neverSeen": "Keine Sichtung aufgezeichnet",
+    "tooManySelected": "Es können höchstens {{limit}} Assets auf einmal geändert werden. {{count}} sind ausgewählt.",
+    "toasts": {
+      "approved": "{{count}} Assets genehmigt",
+      "approved_one": "{{count}} Asset genehmigt",
+      "approved_other": "{{count}} Assets genehmigt",
+      "approvedSome": "{{changed}} von {{total}} Assets genehmigt. Die anderen wurden nicht geändert.",
+      "approvedUncounted": "Die ausgewählten Assets wurden genehmigt",
+      "dismissed": "{{count}} Assets verworfen",
+      "dismissed_one": "{{count}} Asset verworfen",
+      "dismissed_other": "{{count}} Assets verworfen",
+      "dismissedSome": "{{changed}} von {{total}} Assets verworfen. Die anderen wurden nicht geändert.",
+      "dismissedUncounted": "Die ausgewählten Assets wurden verworfen"
+    },
     "title": "Entdeckte Assets",
     "tryAgain": "Versuchen Sie es erneut",
     "agentInstalled": "Agent"
@@ -99,6 +115,7 @@
     "actions": {
       "assets": "Assets",
       "cancelJob": "Auftrag abbrechen",
+      "cancelScanOf": "Scan von {{name}} abbrechen",
       "clearAll": "Alle zurücksetzen",
       "clearFilter": "Filter zurücksetzen",
       "viewDiscoveredAssets": "Entdecken Sie entdeckte Assets"
@@ -113,11 +130,19 @@
       "scheduled": "Geplant",
       "started": "Begonnen"
     },
+    "confirmCancel": {
+      "title": "Diesen Scan abbrechen?",
+      "message": "Der Scan von „{{name}}“ wird als abgebrochen markiert, und noch nicht eingetroffene Ergebnisse werden nicht gespeichert. Ein Agent, der bereits scannt, führt den Scan eventuell noch zu Ende. Bereits gefundene Assets bleiben erhalten.",
+      "confirm": "Scan abbrechen",
+      "keep": "Weiter scannen"
+    },
     "description": "Verfolgen Sie laufende und geplante Scans.",
     "empty": "Noch keine Discovery-Jobs.",
     "emptyForProfile": "Für dieses Profil gibt es noch keine Jobs.",
+    "emptyFiltered": "Keine Jobs entsprechen den aktuellen Filtern.",
+    "subnetUnknown": "Die Profile konnten nicht geladen werden, daher sind die Jobs dieses Subnetzes nicht bekannt.",
     "errors": {
-      "cancel": "Auftrag konnte nicht abgebrochen werden",
+      "cancelNamed": "Der Scan von „{{name}}“ konnte nicht abgebrochen werden",
       "fetch": "Ermittlungsjobs konnten nicht abgerufen werden",
       "generic": "Es ist ein Fehler aufgetreten"
     },
@@ -126,6 +151,9 @@
       "subnet": "Subnetz"
     },
     "loading": "Erkennungsjobs werden geladen...",
+    "toasts": {
+      "cancelled": "Scan von „{{name}}“ abgebrochen"
+    },
     "status": {
       "scheduled": "Geplant",
       "running": "Wird ausgeführt",
@@ -136,7 +164,8 @@
     },
     "title": "Discovery-Jobs",
     "tryAgain": "Versuchen Sie es erneut",
-    "unknownProfile": "Unbekanntes Profil"
+    "unknownProfile": "Unbekanntes Profil",
+    "profileNameUnavailable": "Profilname nicht verfügbar"
   },
   "discoveryPage": {
     "actions": {
@@ -310,6 +339,7 @@
     "validation": {
       "invalidCidr": "„{{value}}“: kein gültiger CIDR-Bereich oder keine gültige IP-Adresse",
       "nameRequired": "Geben Sie einen Profilnamen ein.",
+      "timeRequired": "Geben Sie eine Startzeit ein.",
       "octet": "„{{value}}“: Oktettwert überschreitet 255",
       "prefix": "„{{value}}“: Die Präfixlänge muss 0–32 betragen",
       "subnetRequired": "Es ist mindestens ein Subnetz oder eine IP-Adresse erforderlich.",
@@ -376,6 +406,7 @@
       "runProfile": "Führen Sie {{name}} aus",
       "running": "Wird ausgeführt...",
       "runningProfile": "{{name}} wird ausgeführt",
+      "showAll": "Alle Profile anzeigen",
       "viewJobs": "Jobs ansehen"
     },
     "columns": {
@@ -388,10 +419,13 @@
     "configuredCount_one": "{{count}} Profil konfiguriert",
     "configuredCount_other": "{{count}} Profile konfiguriert",
     "empty": "Noch keine Discovery-Profile. Erstellen Sie Ihr erstes Profil, um mit dem Scannen zu beginnen.",
+    "emptySite": "Dieser Standort hat kein Discovery-Profil. Entfernen Sie den Standortfilter, um die Profile der anderen Standorte zu sehen.",
     "lastRun": "Letzter Lauf {{time}}",
     "loading": "Erkennungsprofile werden geladen...",
     "nextRun": "Weiter: {{time}}",
     "notRunYet": "Noch nicht ausgeführt",
+    "onlyProfile": "Nur das Profil {{name}} wird angezeigt.",
+    "profileNotListed": "Das geöffnete Profil ist nicht in dieser Liste. Es wurde möglicherweise gelöscht oder gehört zu einem anderen Standort.",
     "scheduleHint": "Zeitpläne werden automatisch oder nach Bedarf ausgeführt",
     "status": {
       "active": "Aktiv",
@@ -440,6 +474,7 @@
       "create": "Baseline konnte nicht erstellt werden",
       "delete": "Baseline konnte nicht gelöscht werden",
       "load": "Netzwerk-Baselines konnten nicht geladen werden",
+      "loadMore": "Die nächsten Baselines konnten nicht geladen werden",
       "run": "Der Basisscan konnte nicht ausgelöst werden",
       "save": "Baseline konnte nicht gespeichert werden",
       "update": "Die Baseline konnte nicht aktualisiert werden"
@@ -467,12 +502,14 @@
       "updated": "Grundeinstellungen aktualisiert."
     },
     "next": "Weiter: {{time}}",
+    "shownOf": "{{shown}} von {{total}} Baselines angezeigt",
+    "shownMore": "{{shown}} Baselines angezeigt, es gibt weitere",
     "options": {
       "selectSite": "Standort auswählen"
     },
     "paused": "Angehalten",
     "scheduleBlocked": "Wiederkehrender Scan pausiert: erneute Genehmigung erforderlich",
-    "permissionManage": "Mutationsaktionen werden nach einem Fehler bei der Berechtigungsprüfung deaktiviert. Benötigt `devices:write`.",
+    "permissionManage": "Der Server hat die letzte Änderung abgelehnt. Das Erstellen, Bearbeiten, Ausführen und Löschen von Baselines ist hier deshalb ausgeschaltet. Ihre Rolle darf möglicherweise keine Geräte ändern.",
     "placeholders": {
       "subnet": "192.168.1.0/24"
     },
@@ -496,6 +533,7 @@
       "linking": "Verlinkung..."
     },
     "alreadyAcknowledged": "Dieses Ereignis wurde bereits bestätigt.",
+    "alertRaised": "Ein Alarm wurde ausgelöst",
     "currentState": "Aktueller Stand",
     "errors": {
       "acknowledge": "Ereignis konnte nicht bestätigt werden",
@@ -505,24 +543,39 @@
     "eventDetailsTitle": "Ereignisdetails",
     "fields": {
       "acknowledgedAt": "Bestätigt bei",
-      "alertId": "Alarm-ID",
+      "alert": "Alarm",
       "assetType": "Asset-Typ",
       "linkedDevice": "Verknüpftes Gerät",
       "subnet": "Subnetz"
     },
     "linkManagedDeviceTitle": "Verwaltetes Gerät verknüpfen",
     "noNotes": "Keine Notizen aufgezeichnet.",
+    "noStates": "Über dieses Gerät wurde weder vor noch nach der Änderung etwas aufgezeichnet.",
     "notLinked": "Nicht verlinkt",
     "notesTitle": "Notizen",
     "options": {
       "selectDevice": "Gerät auswählen"
     },
-    "permissionAcknowledge": "Nach einem Fehler bei der Berechtigungsprüfung ausgeblendet. Benötigt `alerts:acknowledge`.",
-    "permissionLinkDevice": "Nach einem Fehler bei der Berechtigungsprüfung ausgeblendet. Benötigt `devices:write`.",
+    "openAlert": "Alarm öffnen",
     "placeholders": {
       "ackNotes": "Optionale Bestätigungsnotizen"
     },
     "previousState": "Vorheriger Zustand",
+    "stateColumns": {
+      "field": "Feld"
+    },
+    "stateFields": {
+      "approvalStatus": "Genehmigung",
+      "hostname": "Rechnername",
+      "ipAddress": "IP-Adresse",
+      "isOnline": "Vom Scan gesehen",
+      "lastSeen": "Zuletzt gesehen",
+      "macAddress": "MAC-Adresse",
+      "manufacturer": "Hersteller",
+      "openPorts": "Offene Ports"
+    },
+    "stateNotRecorded": "Nicht aufgezeichnet",
+    "statesTitle": "Was sich geändert hat",
     "status": {
       "acknowledged": "Anerkannt",
       "unacknowledged": "Unbestätigt"
@@ -532,12 +585,14 @@
   "networkChangesPanel": {
     "actions": {
       "ack": "Bestätigen",
+      "allBaselines": "Alle Änderungen anzeigen",
       "acknowledgeSelected": "Ausgewählte bestätigen",
       "acknowledging": "Anerkennung...",
       "details": "Details",
       "goToProfiles": "Gehen Sie zu Profile",
       "link": "Link",
       "resetFilters": "Filter zurücksetzen",
+      "clearFilters": "Filter löschen",
       "loadMore": "Mehr laden",
       "loadingMore": "Weitere werden geladen..."
     },
@@ -582,13 +637,15 @@
     },
     "noMac": "Keine MAC",
     "notLinked": "Nicht verlinkt",
+    "onlyBaseline": "Nur Änderungen der Baseline {{subnet}} werden angezeigt.",
+    "onlyOneBaseline": "Nur Änderungen einer einzelnen Baseline werden angezeigt.",
     "options": {
       "allProfiles": "Alle Profile",
       "allSites": "Alle Seiten",
       "allTypes": "Alle Arten"
     },
-    "permissionAcknowledge": "Bestätigen Sie, dass Aktionen nach einem Fehler bei der Berechtigungsprüfung deaktiviert wurden. Benötigt `alerts:acknowledge`.",
-    "permissionLink": "Geräteverknüpfung nach Fehler bei der Berechtigungsprüfung deaktiviert. Benötigt `devices:write`.",
+    "permissionAcknowledge": "Der Server hat die letzte Bestätigung abgelehnt. Das Bestätigen ist hier deshalb ausgeschaltet. Ihre Rolle darf möglicherweise keine Alarme bestätigen.",
+    "permissionLink": "Der Server hat die Verknüpfung des Geräts abgelehnt. Das Verknüpfen ist hier deshalb ausgeschaltet. Ihre Rolle darf möglicherweise keine Geräte ändern.",
     "placeholders": {
       "bulkNotes": "Optionale Massenbestätigungsnotizen"
     },

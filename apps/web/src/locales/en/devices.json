@@ -3797,6 +3797,7 @@
       "lowestSupply": "Lowest supply",
       "portsUp": "Ports up",
       "portsUpValue": "{{up}} / {{total}}",
+      "noReadingTime": "Time of this reading unknown",
       "reachability": "Reachability",
       "lastPoll": "Last poll"
     },
@@ -3874,6 +3875,9 @@
       "noTemplate": "SNMP is on, but no template is assigned — so nothing is being polled.",
       "pickTemplate": "Choose a template",
       "viewAllOids": "View all {{count}} OIDs",
+      "moreValues": "+{{count}} more values",
+      "moreValues_one": "+{{count}} more value",
+      "moreValues_other": "+{{count}} more values",
       "loadFailed": "The monitoring data could not be loaded"
     },
     "printer": {

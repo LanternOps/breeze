@@ -117,7 +117,15 @@ describe('DiscoveryPage: an edit sends only what was edited', () => {
 
   it('shows a stored time zone that is not in the list', async () => {
     await openEditor({ schedule: { type: 'cron', cron: '30 6 * * *', timezone: 'Asia/Tokyo' } });
-    expect(screen.getByLabelText('Timezone')).toHaveValue('Asia/Tokyo');
+    expect(screen.getByRole('button', { name: 'Timezone: Asia/Tokyo' })).toBeInTheDocument();
+  });
+
+  it('offers every time zone, and saves the one that was chosen', async () => {
+    await openEditor({ schedule: { type: 'cron', cron: '30 6 * * *', timezone: 'UTC' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Timezone: UTC' }));
+    fireEvent.change(screen.getByTestId('discovery-profile-timezone-search'), { target: { value: 'Berlin' } });
+    fireEvent.click(await screen.findByTestId('discovery-profile-timezone-option-Europe/Berlin'));
+    expect(await save()).toEqual({ schedule: { type: 'cron', cron: '30 06 * * *', timezone: 'Europe/Berlin' } });
   });
 
   it('a manual profile gets a schedule only when one is chosen', async () => {
