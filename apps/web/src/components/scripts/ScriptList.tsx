@@ -4,6 +4,7 @@ import type { TFunction } from 'i18next';
 import { cn } from '@/lib/utils';
 import type { ScriptLanguage, OSType, ScriptRunAs, ScriptOrigin } from '@breeze/shared';
 import { formatDate } from '../../lib/dateTimeFormat';
+import { usePermissions } from '../../lib/permissions';
 import { ScopeBadge } from '../shared/ScopeBadge';
 import { ObjectList } from '../shared/list';
 import type { ListColumn, ListSource } from '../shared/list/types';
@@ -141,6 +142,10 @@ export default function ScriptList({
 
   const supports = useMemo(() => scriptFilterSupports(t), [t]);
   const source: ListSource<Script, unknown> = { kind: 'static', rows: scripts, matches: matchesScriptList, supports };
+
+  // Bulk Change category and Delete: without either, the rows take no ticks.
+  const { can } = usePermissions();
+  const mayBulk = can('scripts', 'write') || can('scripts', 'delete');
 
   const { actions, element } = useScriptListActions({
     scripts,
@@ -317,6 +322,7 @@ export default function ScriptList({
         getRowId={(s) => s.id}
         getRowLabel={(s) => s.name}
         isSelectable={isSelectable}
+        rowSelection={mayBulk}
         actions={actions}
         legacyFilterKeys={SCRIPT_LEGACY_KEYS}
         toolbar={(state) => (
