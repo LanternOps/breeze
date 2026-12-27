@@ -136,3 +136,41 @@ Review run: in-session reviewer subagent. Four findings and a test gap, all fixe
 ### Known limit
 
 What another admin decides is seen after the next decision here, or when the review is opened again; the window does not read by itself in between. A decision on a row that changed since the last read still replaces the other one.
+
+## Round 3
+
+Commit `92a87381af` on `fix/settings-connections-say-more`. `origin/main` had not moved.
+
+| Point | What changed | Red first | Test |
+|---|---|---|---|
+| 1 | Both columns below the webhook list may now shrink (`min-w-0`), so the history table scrolls in its own box. Before, a column grew to its content and took the page with it. A long endpoint address did the same; it now breaks over lines. | yes, in the unit test and measured in a browser | `WebhooksPage.outcomes`: "lets both columns shrink, so that the table scrolls in its own box" |
+| 2 | Issue key of a disabled principal says "This service principal is disabled. It has to be enabled first.", in the same tooltip as the expired one, in all 8 locales. A principal that is disabled and expired reads as disabled, like its status. | yes | `PartnerServicePrincipalsPage.keys`: "says that a disabled principal is disabled" (not expired, also expired) |
+
+Both points held in the code.
+
+Measured in Chromium on the real page with mocked answers, a long organization name and a long address (content width / visible width of the page's scroll area):
+
+| Window | Before | After |
+|---|---|---|
+| 1280 px | 2244 / 1024 | 1024 / 1024 |
+| 1024 px | 2244 / 768 | 768 / 768 |
+| 390 px | 1022 / 390 | 390 / 390 |
+
+### Checks, all on the last code
+
+- `vitest run src/components/webhooks src/components/integrations`: 68 files, 1082 passed
+- `vitest run src/components/settings/PartnerServicePrincipals src/lib/i18n src/locales`: 56 files, 1062 passed
+- `pnpm pre-pr` (complete; includes type check and lint for the web): 57 passed, 0 failed, 0 skipped
+
+The whole settings suite and the API contract tests were not run again; their last results are in "Round 2".
+
+### Not verified
+
+- The width against a real server, in other browsers, in the dark theme and in the other languages. The unit test pins the classes; no automated test measures the width.
+- The new tooltip in a browser, and its translations by a native speaker.
+- CI on the last push: not waited for.
+
+### Seen, not changed
+
+- At 1024 px the two columns stay side by side, so the box of the history is only about 150 px wide and needs much scrolling. Putting the columns below each other up to a wider window would help.
+- Rotate on a key of a disabled principal is still on for the owner, and the server refuses it with its reason. This round asked for Issue key only; the same tooltip would fit.
