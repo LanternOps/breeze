@@ -31,8 +31,8 @@ import { hasPermission } from '@/lib/permissions';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { providerLabel } from './operatorTaskLabels';
 
-/** Where `TempPasswordSection` lives: the AI activity feed's approvals. */
-export const ACTIVITY_FEED_HREF = '/ai-risk';
+/** Where `TempPasswordSection` lives: the approvals tab of the AI activity feed, which has no address per entry. */
+export const ACTIVITY_FEED_HREF = '/ai-risk#approvals';
 
 interface Viewer { id: string | null; canOpenFeed: boolean }
 

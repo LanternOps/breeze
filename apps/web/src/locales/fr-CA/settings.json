@@ -14,7 +14,9 @@
       },
       "showCost": "Afficher le coût",
       "hideCost": "Masquer le coût",
-      "notStarted": "Non démarré"
+      "notStarted": "Non démarré",
+      "refreshFailed": "La liste n’a pas pu être mise à jour. Elle montre les exécutions telles qu’elles étaient le {{time}}.",
+      "agentsFailed": "Les agents n’ont pas pu être lus, ce filtre est donc incomplet."
     },
     "detail": {
       "notFoundDescription": "Cette exécution a peut-être été supprimée, ou le lien est désuet.",
@@ -101,7 +103,8 @@
         "evidence": "Les données nécessaires n'ont pas pu être lues.",
         "unexpected": "Elle s'est terminée par une erreur inattendue.",
         "other": "Code d'erreur : {{code}}"
-      }
+      },
+      "refreshFailed": "L’exécution n’a pas pu être mise à jour. Cette page la montre telle qu’elle était le {{time}}."
     },
     "headerLinks": {
       "fixMemoryReport": "Mémoire des correctifs",
@@ -2903,7 +2906,13 @@
     "usageLoadFailed": "Impossible de charger l’utilisation de l’IA",
     "sessionsLoadFailed": "Impossible de charger les sessions d’IA",
     "selectOrgForSessions": "Les sessions sont affichées pour une organisation à la fois. Les chiffres ci-dessus les couvrent toutes.",
-    "noFlaggedSessions": "Aucune session d’IA signalée"
+    "noFlaggedSessions": "Aucune session d’IA signalée",
+    "sessionsTruncated": "Seules les {{count}} conversations les plus récentes sont affichées.",
+    "sessionStatus": {
+      "active": "En cours",
+      "closed": "Fermée",
+      "expired": "Expirée"
+    }
   },
   "aiAgentsPage": {
     "schedules": {
@@ -3110,7 +3119,8 @@
       "confirmDisable": "Confirmer la désactivation",
       "reenable": "Réactiver",
       "runs": "Exécutions",
-      "runNow": "Exécuter maintenant"
+      "runNow": "Exécuter maintenant",
+      "openRun": "Ouvrir l’exécution"
     },
     "toasts": {
       "saved": "Agent enregistré",
@@ -3558,7 +3568,14 @@
           "attachedToTicket": "Joint au billet comme note interne",
           "attachFailed": "Impossible de joindre le fichier à ce billet",
           "attachedButCommentFailed": "Le fichier a été joint, mais la note n'a pas pu être ajoutée au billet",
-          "downloadExpired": "Ce fichier a expiré et n'est plus disponible au téléchargement."
+          "downloadExpired": "Ce fichier a expiré et n'est plus disponible au téléchargement.",
+          "kinds": {
+            "input_capture": "Entrée",
+            "step_script": "Script de l’étape",
+            "step_stdout": "Sortie de l’étape",
+            "output": "Sortie",
+            "report": "Rapport"
+          }
         },
         "workspace": {
           "title": "Ce qui s’est exécuté dans le bac à sable",
@@ -3571,7 +3588,14 @@
           "exitCode": "sortie",
           "timedOut": "délai dépassé",
           "noExitCode": "aucun code de sortie",
-          "artifactExpired": "expiré"
+          "artifactExpired": "expiré",
+          "statuses": {
+            "creating": "Démarrage",
+            "ready": "Prêt",
+            "destroying": "Suppression en cours",
+            "destroyed": "Supprimé",
+            "destroy_failed": "Échec de la suppression"
+          }
         },
         "progress": {
           "title": "Progression"
@@ -3846,7 +3870,8 @@
         "agentFallback": "Agent du service d’assistance",
         "omittedSiteRestricted": "Masqué, car votre accès est limité à certains sites.",
         "empty": "Aucun brouillon d’IA ni approbation de billet pour cette période.",
-        "truncated": "Affichage des 100 lignes les plus actives."
+        "truncated": "Affichage des 100 lignes les plus actives.",
+        "unknownOrganization": "Organisation inconnue"
       }
     },
     "wispTrust": {
@@ -5555,6 +5580,10 @@
       "discardNewTitle": "Abandonner ce nouvel agent?",
       "discardNewMessage": "L’agent n’a pas encore été créé. Quitter abandonne tout ce que vous avez saisi.",
       "leaveConfirm": "Cet agent contient des modifications non enregistrées. Quitter cette page et les abandonner?"
+    },
+    "linkedAgent": {
+      "disabled": "L’agent « {{name}} » visé par le lien est désactivé. Vous pouvez le réactiver ci-dessous.",
+      "gone": "L’agent visé par le lien n’existe plus, ou vous ne pouvez pas le voir."
     }
   },
   "apiKeyForm": {

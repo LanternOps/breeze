@@ -111,7 +111,8 @@
     },
     "errors": {
       "load": "No se pudo cargar la tarea."
-    }
+    },
+    "refreshFailed": "No se pudo actualizar la tarea. Esta página la muestra tal como estaba el {{time}}."
   },
   "operatorTaskFeed": {
     "loading": "Cargando tareas de IA…",
@@ -171,7 +172,8 @@
     "empty": "Aún no hay tareas de IA.",
     "emptyHint": "Las tareas que inicie desde la Biblioteca, un ticket, un contacto o una alerta aparecen aquí.",
     "loadMore": "Cargar más",
-    "loadMoreFailed": "No se pudieron cargar más tareas."
+    "loadMoreFailed": "No se pudieron cargar más tareas.",
+    "refreshFailed": "No se pudieron actualizar las tareas. La lista las muestra tal como estaban el {{time}}."
   },
   "recipeLibrary": {
     "loading": "Cargando recetas...",
