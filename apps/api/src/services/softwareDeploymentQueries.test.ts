@@ -151,7 +151,7 @@ describe('the counts of a policy window deployment', () => {
 
 describe('getSoftwareDeploymentSummary', () => {
   const summary = (rows: Array<{ mix: Mix; dispatched: boolean; scheduleType: string }>) => {
-    selectQueue.push(rows.flatMap(({ mix, dispatched, scheduleType }, i) => {
+    selectQueue.push(rows.flatMap(({ mix, dispatched, scheduleType }, i): unknown[] => {
       const base = {
         deploymentId: `dep-${i}`,
         scheduleType,
