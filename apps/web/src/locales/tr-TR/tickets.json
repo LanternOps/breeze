@@ -1107,6 +1107,7 @@
   "ticketRecord": {
     "object": "bilet",
     "heading": "Bilet {{number}}",
+    "message": "Bilet {{number}}: {{message}}",
     "errorTitle": "Bilet okunamadı",
     "notFoundDetail": "Silinmiş olabilir veya erişiminiz olmayabilir.",
     "backToQueue": "Sıraya geri dön",

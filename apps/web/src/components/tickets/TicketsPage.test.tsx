@@ -1880,9 +1880,9 @@ describe('TicketsPage — merged tickets (#8972)', () => {
     await waitFor(() => expect(lastWorkbenchProps()?.ticketId).toBe('tk-healthy'));
     const before = ticketFetchUrls().length;
 
-    const onMerged = (lastWorkbenchProps() as WorkbenchProps & { onMerged?: (id: string, n: string | null) => void }).onMerged;
+    const onMerged = (lastWorkbenchProps() as WorkbenchProps & { onMerged?: (id: string, n: string | null, source: string) => void }).onMerged;
     expect(onMerged).toBeTypeOf('function');
-    act(() => onMerged!('tk-risk', 'T-2026-0002'));
+    act(() => onMerged!('tk-risk', 'T-2026-0002', 'tk-healthy'));
 
     await waitFor(() => expect(window.location.hash).toBe('#T-2026-0002'));
     await waitFor(() => expect(lastWorkbenchProps()?.ticketId).toBe('tk-risk'));
@@ -1895,8 +1895,8 @@ describe('TicketsPage — merged tickets (#8972)', () => {
     render(<TicketsPage />);
     await screen.findByTestId('ticket-row-tk-healthy');
     await waitFor(() => expect(lastWorkbenchProps()?.ticketId).toBe('tk-healthy'));
-    const onMerged = (lastWorkbenchProps() as WorkbenchProps & { onMerged?: (id: string, n: string | null) => void }).onMerged;
-    act(() => onMerged!('tk-risk', null));
+    const onMerged = (lastWorkbenchProps() as WorkbenchProps & { onMerged?: (id: string, n: string | null, source: string) => void }).onMerged;
+    act(() => onMerged!('tk-risk', null, 'tk-healthy'));
     await waitFor(() => expect(window.location.hash).toBe('#tk-risk'));
   });
 });

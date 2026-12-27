@@ -118,6 +118,7 @@ export function ticketHeader(ticket: TicketDetail, {
       id: TICKET_FOCUS_SUBJECT_ID,
       muted: closed,
       clamp: true,
+      compact: true,
       edit: canEdit && (
         <button
           type="button"

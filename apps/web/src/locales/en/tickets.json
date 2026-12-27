@@ -1107,6 +1107,7 @@
   "ticketRecord": {
     "object": "ticket",
     "heading": "Ticket {{number}}",
+    "message": "Ticket {{number}}: {{message}}",
     "errorTitle": "The ticket could not be read",
     "notFoundDetail": "It may have been deleted, or you may not have access to it.",
     "backToQueue": "Back to queue",

@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
-import { runAction, handleActionError, ActionError } from '../../lib/runAction';
+import { handleActionError, ActionError } from '../../lib/runAction';
+import { useTicketAction } from './ticketActionContext';
 import { approvalFriendly, formatApprovalAsk, type ApprovalRequest, type DecisionMethod } from '../../lib/ticketApproval';
 import { Dialog } from '../shared/Dialog';
 
@@ -39,6 +40,7 @@ interface Props {
  */
 export default function RecordApprovalDialog({ open, request, onClose, onRecorded }: Props) {
   const { t } = useTranslation('tickets');
+  const runAction = useTicketAction();
   const [decision, setDecision] = useState<Decision>('approved');
   const [method, setMethod] = useState<DecisionMethod>('verbal');
   const [reference, setReference] = useState('');

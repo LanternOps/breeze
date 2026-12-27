@@ -1107,6 +1107,7 @@
   "ticketRecord": {
     "object": "chamado",
     "heading": "Chamado {{number}}",
+    "message": "Chamado {{number}}: {{message}}",
     "errorTitle": "Não foi possível ler o chamado",
     "notFoundDetail": "Ele pode ter sido excluído ou você pode não ter acesso a ele.",
     "backToQueue": "Voltar à fila",
