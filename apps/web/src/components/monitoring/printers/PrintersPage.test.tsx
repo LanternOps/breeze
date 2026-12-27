@@ -10,6 +10,7 @@ import { fetchWithAuth } from '@/stores/auth';
 import { downloadBlob } from '@/lib/downloadBlob';
 import { navigateTo } from '@/lib/navigation';
 import { showToast } from '@/components/shared/Toast';
+import { giveTabsRoom } from '@/testUtils/tabWidths';
 import { row, supply, usageRow } from './printerTestFixtures';
 
 vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ can: () => true }) }));
@@ -29,6 +30,8 @@ vi.mock('@/hooks/useOrgScope', () => ({
     ? { ready: true, status: 'resolved', scope: 'all', orgId: null, org: null, error: null }
     : { ready: true, status: 'resolved', scope: 'org', orgId: scopeState.orgId, org: null, error: null }),
 }));
+
+giveTabsRoom();
 
 const fetchMock = vi.mocked(fetchWithAuth);
 const downloadMock = vi.mocked(downloadBlob);
@@ -474,6 +477,119 @@ describe('PrintersPage — truncated export', () => {
     await userEvent.click(screen.getByTestId('printers-export-csv'));
     expect(downloadMock.mock.calls[0]![1]).toBe(`printers-usage-${USAGE.range.from}-to-${USAGE.range.to}.csv`);
     expect(toastMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('PrintersPage — a printer that stopped reporting', () => {
+  const stopped = withRow({ state: 'not_reporting', stateReason: 'failing', lastPolledAt: '2026-11-28T10:00:00Z',
+    supplies: [supply({ percent: 8, runsOutInDays: 5 })] });
+  const cell = (r: HTMLElement, text: string) => within(r).getByText(text).closest('td')!;
+
+  it('dates its lowest level and its run-out estimate', async () => {
+    renderPage({ fleet: stopped });
+    const r = await desktop().findByTestId('printer-row-p-only');
+    expect(cell(r, 'Black Toner: 8 % left')).toHaveTextContent(/as of .*28/i);
+    expect(cell(r, '~5 days')).toHaveTextContent(/as of .*28/i);
+  });
+
+  it('leaves the values of a reporting printer undated', async () => {
+    renderPage({ fleet: withRow({ supplies: [supply({ percent: 8, runsOutInDays: 5 })] }) });
+    await desktop().findByText('~5 days');
+    expect(desktop().queryByText(/as of/i)).toBeNull();
+  });
+});
+
+describe('PrintersPage — records it names', () => {
+  it('links the organization and the site of a printer', async () => {
+    renderPage({ scope: 'all' });
+    const r = await desktop().findByTestId('printer-row-p-crit');
+    expect(within(r).getByRole('link', { name: 'Birch' })).toHaveAttribute('href', '/organizations/org-1');
+    expect(within(r).getByRole('link', { name: 'Warehouse' })).toHaveAttribute('href', `/settings/sites/${SITE_WH}`);
+  });
+
+  it('links the organization and the site in the usage report', async () => {
+    window.location.hash = '#usage';
+    renderPage({ scope: 'all', usage: { ...USAGE, orgs: [{ ...USAGE.orgs[0]!, printers: [usageRow({ assetId: 'p-ok' })] }] } });
+    const org = await desktop().findByTestId('printers-usage-org-org-1');
+    expect(within(org).getByRole('link', { name: 'Acme' })).toHaveAttribute('href', '/organizations/org-1');
+    expect(within(org).getByRole('link', { name: 'HQ' })).toHaveAttribute('href', `/settings/sites/${SITE_HQ}`);
+  });
+});
+
+describe('PrintersPage — a list that was cut', () => {
+  const cut = { ...FLEET, truncated: true };
+
+  it('says that the figures count only the printers that were loaded', async () => {
+    renderPage({ fleet: cut, scope: 'all' });
+    expect(await screen.findByTestId('printers-truncated')).toHaveTextContent(/figures above count only these/i);
+  });
+
+  it('names what can still be narrowed: an organization, then a site, then nothing', async () => {
+    window.location.hash = '#usage';
+    renderPage({ fleet: cut, usage: { ...USAGE, truncated: true }, scope: 'all' });
+    expect(await screen.findByTestId('printers-usage-truncated')).toHaveTextContent('Pick an organization or a site');
+    expect(screen.getByTestId('printers-truncated')).toHaveTextContent('Pick an organization or a site');
+    cleanup();
+    renderPage({ fleet: { ...cut, supplyHistoryTruncated: true }, usage: { ...USAGE, truncated: true }, scope: 'org' });
+    await screen.findByTestId('printers-usage-truncated');
+    for (const id of ['printers-truncated', 'printers-usage-truncated', 'printers-estimates-missing']) {
+      expect(screen.getByTestId(id)).toHaveTextContent('Pick a site');
+      expect(screen.getByTestId(id)).not.toHaveTextContent(/organization/i);
+    }
+  });
+});
+
+describe('PrintersPage — the usage report under the filters', () => {
+  const usage: PrinterUsageResponse = { ...USAGE, orgs: [
+    { orgId: 'org-a', orgName: 'Acme', totalPages: 100, printerCount: 1, replacements: 0,
+      printers: [usageRow({ assetId: 'p-ok', name: 'Front Desk HP', serialNumber: 'AAA111', pages: 100 })] },
+    { orgId: 'org-b', orgName: 'Birch', totalPages: 70, printerCount: 3, replacements: 1,
+      printers: [
+        usageRow({ assetId: 'p-crit', name: 'Lab Xerox', serialNumber: 'BBB222', pages: 20 }),
+        usageRow({ assetId: 'p-low', name: 'Office Brother', serialNumber: 'CCC333', pages: 20, replaced: [{ label: 'Cyan', on: '2026-11-12' }] }),
+        usageRow({ assetId: 'p-notrep', name: 'Lexmark Office', serialNumber: 'DDD444', pages: 30 }),
+      ] },
+  ] };
+  const rows = () => desktop().queryAllByTestId(/^printer-usage-row-/).map((el) => el.dataset.testid);
+
+  it('a pressed card narrows the report, its totals and its export', async () => {
+    window.location.hash = '#usage';
+    renderPage({ usage });
+    await desktop().findByText('Lab Xerox');
+    await userEvent.click(screen.getByTestId('printers-card-low'));
+    expect(rows()).toEqual(['printer-usage-row-p-crit-BBB222', 'printer-usage-row-p-low-CCC333']);
+    expect(desktop().getByTestId('printers-usage-org-org-b')).toHaveTextContent('40 pages, 2 printers, 1 supply replaced');
+    await userEvent.click(screen.getByTestId('printers-export-csv'));
+    expect((await (downloadMock.mock.calls[0]![0] as Blob).text()).split('\n')).toHaveLength(3);
+  });
+
+  it('is searched by name and by serial number', async () => {
+    window.location.hash = '#usage';
+    renderPage({ usage });
+    await userEvent.type(await screen.findByTestId('printers-search'), 'ddd4');
+    await waitFor(() => expect(rows()).toEqual(['printer-usage-row-p-notrep-DDD444']));
+    await userEvent.selectOptions(screen.getByTestId('printers-filter-state'), 'not_monitored');
+    const none = screen.getByTestId('printers-usage-no-match');
+    await userEvent.click(within(none).getByRole('button', { name: 'Clear filters' }));
+    expect(rows()).toHaveLength(4);
+  });
+
+  it('says how many printers of the filter have no readings in the period', async () => {
+    window.location.hash = '#usage&state=monitored';
+    renderPage({ usage });
+    // Five monitored printers, four of them in the report.
+    expect(await screen.findByTestId('printers-usage-without-readings')).toHaveTextContent('1 printer has no readings in this period');
+  });
+});
+
+describe('PrintersPage — a usage report that is too large', () => {
+  it('says what to narrow, and offers no retry that cannot help', async () => {
+    window.location.hash = '#usage&period=custom&from=2025-01-01&to=2026-11-30';
+    renderPage({ usageStatus: 400 });
+    const box = await screen.findByTestId('printers-usage-error');
+    expect(box).toHaveTextContent('This report is too large');
+    expect(box).toHaveTextContent('366 days');
+    expect(within(box).queryByRole('button')).toBeNull();
   });
 });
 
