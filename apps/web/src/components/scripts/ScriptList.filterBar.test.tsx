@@ -120,10 +120,39 @@ describe('fields', () => {
     press('script-filter-chip-lastRunAt');
     const editor = screen.getByTestId('script-filter-chip-lastRunAt-editor');
     expect(editor).toHaveTextContent('Months take whole numbers only');
-    fireEvent.change(within(editor).getByRole('spinbutton'), { target: { value: '1.5' } });
+    fireEvent.change(within(editor).getByRole('spinbutton'), { target: { value: '2.5' } });
+    expect(editor.textContent!.split('Months take whole numbers only')).toHaveLength(2);
+    expect(screen.getByTestId('script-filter-chip-lastRunAt-apply')).toBeDisabled();
+    fireEvent.change(within(editor).getByRole('spinbutton'), { target: { value: '2' } });
     press('script-filter-chip-lastRunAt-apply');
+    expect(filterInUrl()).toEqual(and(is('lastRunAt', { amount: 2, unit: 'months' }, 'withinLast')));
+  });
+
+  it.each([
+    ['a click outside', () => fireEvent.mouseDown(document.body)],
+    ['a press on the chip', () => press('script-filter-chip-lastRunAt')],
+  ])('%s does not apply a part of a month either, for a field just added', (_name, leave) => {
+    render(<ScriptList scripts={ROWS} />);
+    press('script-filter-add');
+    press('script-filter-field-lastRunAt');
+    if (!screen.queryByTestId('script-filter-chip-lastRunAt-editor')) press('script-filter-chip-lastRunAt');
+    const before = filterInUrl();
+    const editor = within(screen.getByTestId('script-filter-chip-lastRunAt-editor'));
+    fireEvent.change(editor.getByDisplayValue(/^days$/i), { target: { value: 'months' } });
+    fireEvent.change(editor.getByRole('spinbutton'), { target: { value: '2.5' } });
+    expect(screen.getByTestId('script-filter-chip-lastRunAt-apply')).toBeDisabled();
+    leave();
+    expect(filterInUrl()).toEqual(before);
+    expect(screen.queryByTestId('script-state-unreadable')).toBeNull();
+  });
+
+  it('a link with a part of a month holds the list and gives the reason', () => {
+    open(filterLink(and(is('lastRunAt', { amount: 1.5, unit: 'months' }, 'withinLast'))));
+    render(<ScriptList scripts={ROWS} />);
     expect(screen.getByTestId('script-filter-reasons')).toHaveTextContent('Months take whole numbers only');
     expect(shown()).toEqual([]);
+    press('script-filter-chip-lastRunAt');
+    expect(screen.getByTestId('script-filter-chip-lastRunAt-apply')).toBeDisabled();
   });
 
   it.each(['category', 'osTypes', 'orgId', 'language', 'origin', 'lastRunAt'])('drawing the editor of %s changes nothing', (field) => {

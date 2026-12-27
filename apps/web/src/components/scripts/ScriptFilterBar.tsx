@@ -57,10 +57,15 @@ export default function ScriptFilterBar({ state, supports, scripts, categories, 
   }), [filter, categories, owners, organizations, t]);
   const quickFilters = useMemo(() => scriptQuickFilters(t), [t]);
 
+  // The rule for months goes when the editor gives it as the reason for a refusal.
+  const showsMonthRule = (value: unknown) => {
+    const { amount, unit } = (value ?? {}) as { amount?: unknown; unit?: unknown };
+    return unit === 'months' && Number.isInteger(amount);
+  };
   const footer = ({ operator, value }: FilterCondition) => (
     <>
       {operator === 'notWithinLast' && <p>{t('scriptFilters.includesNeverRun')}</p>}
-      {(value as { unit?: unknown } | null)?.unit === 'months' && <p>{t('scriptFilters.wholeMonths')}</p>}
+      {showsMonthRule(value) && <p>{t('scriptFilters.wholeMonths')}</p>}
     </>
   );
 

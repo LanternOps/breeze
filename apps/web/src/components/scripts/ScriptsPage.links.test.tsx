@@ -184,6 +184,41 @@ describe('the library link and what is open', () => {
   });
 });
 
+describe('a person who may not write scripts', () => {
+  const readOnly = () => useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: 'scripts', action: 'read' }], canManagePartnerWide: true } } as never);
+  beforeEach(() => {
+    answers['/scripts/system-library'] = () => json({ data: [script('built-in', { name: 'Built-in cleanup' })] });
+    signIn();
+  });
+
+  it('has neither of the two buttons that open the library', async () => {
+    readOnly();
+    render(<ScriptsPage />);
+    await screen.findByTestId('script-table-row-one');
+    expect(screen.queryByRole('button', { name: 'Import from Library' })).toBeNull();
+    expect(screen.queryByTestId('script-open-library')).toBeNull();
+  });
+
+  it('can look at the built-in scripts through an old link, without anything about importing', async () => {
+    readOnly();
+    open('#origin=system');
+    render(<ScriptsPage />);
+    const dialog = within(await screen.findByTestId('scripts-library-dialog'));
+    expect(await dialog.findByText('Built-in cleanup')).toBeInTheDocument();
+    expect(dialog.queryByTestId('scripts-library-import-built-in')).toBeNull();
+    expect(dialog.queryByTestId('scripts-library-target')).toBeNull();
+    expect(dialog.queryByText(/import/i)).toBeNull();
+  });
+
+  it('with the permission both buttons and Import are there', async () => {
+    render(<ScriptsPage />);
+    expect(await screen.findByRole('button', { name: 'Import from Library' })).toBeInTheDocument();
+    fireEvent.click(await screen.findByTestId('script-open-library'));
+    expect(await screen.findByTestId('scripts-library-import-built-in')).toBeInTheDocument();
+    expect(screen.getByTestId('scripts-library-target')).toBeInTheDocument();
+  });
+});
+
 describe('the organization', () => {
   it('is named once the real store has the names', async () => {
     signIn();

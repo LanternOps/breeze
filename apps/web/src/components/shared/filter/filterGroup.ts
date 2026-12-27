@@ -241,3 +241,20 @@ export function mayOffer(
   const before = refusals(supports, now).length;
   return before > 0 && after.unsupported.length <= before;
 }
+
+/**
+ * Why an edit may not be applied: the reasons `supports` gives against `next`, the filter it would
+ * make; none when it may. `index` is the edited entry's place: one refused there is refused also
+ * when it was before the edit.
+ */
+export function editRefusals(
+  supports: FilterSupports | undefined,
+  now: FilterConditionGroup | null,
+  next: FilterConditionGroup | null,
+  index?: number,
+): string[] {
+  const all = refusals(supports, next);
+  const own = index === undefined ? [] : all.filter((r) => r.path[0] === index);
+  const counted = own.length > 0 ? own : mayOffer(supports, now, next) ? [] : all;
+  return [...new Set(counted.map((r) => r.reason))];
+}

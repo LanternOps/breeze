@@ -447,7 +447,7 @@ export default function ScriptsPage() {
           onEdit={handleEdit}
           onDuplicate={(script) => void handleDuplicate(script)}
           onDelete={handleDelete}
-          onOpenLibrary={() => void handleOpenLibrary()}
+          onOpenLibrary={canWrite ? handleOpenLibrary : undefined}
           onQuestion={onBulkQuestion}
           onChanged={() => void fetchScripts({ silent: true })}
           organizations={organizations}
@@ -506,7 +506,7 @@ export default function ScriptsPage() {
             <div className="flex items-center justify-between border-b px-6 py-4">
               <div>
                 <h2 className="text-lg font-semibold">{t('scriptsPage.library.title')}</h2>
-                <p className="text-sm text-muted-foreground">{t('scriptsPage.library.description')}</p>
+                {canWrite && <p className="text-sm text-muted-foreground">{t('scriptsPage.library.description')}</p>}
               </div>
               <button
                 type="button"
@@ -518,7 +518,7 @@ export default function ScriptsPage() {
               </button>
             </div>
 
-            {isPartner && (
+            {canWrite && isPartner && (
               <div className="space-y-2 border-b px-6 py-3">
                 <label htmlFor="scripts-library-target" className="block text-sm font-medium">
                   {t('scriptsPage.library.target')}
@@ -621,7 +621,7 @@ export default function ScriptsPage() {
                             <Check className="h-4 w-4" />
                             {t('scriptsPage.library.imported')}
                           </span>
-                        ) : (
+                        ) : canWrite && (
                           <button
                             type="button"
                             data-testid={`scripts-library-import-${script.id}`}

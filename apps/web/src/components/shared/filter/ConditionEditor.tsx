@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useId, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { FilterCondition, FilterFieldDefinition, FilterOperator } from '@breeze/shared';
 import { valueShape } from '../../filters/ConditionRow';
@@ -15,6 +15,8 @@ export interface ConditionEditorProps {
   onApply(): void;
   /** Whether the condition can be applied as it is. */
   ready: boolean;
+  /** Why the list refuses the condition as it is, shown beside Apply. */
+  refused?: readonly string[];
   footer?: ReactNode;
   /** The page's own editor, in place of the operator and value inputs. */
   editor?: ReactNode;
@@ -23,8 +25,9 @@ export interface ConditionEditorProps {
 }
 
 /** The body of a chip's popover: operator, value, the page's footer and Apply. */
-export function ConditionEditor({ field, condition, onChange, onApply, ready, footer, editor, testId }: ConditionEditorProps) {
+export function ConditionEditor({ field, condition, onChange, onApply, ready, refused = [], footer, editor, testId }: ConditionEditorProps) {
   const { t } = useTranslation('common');
+  const reasonId = useId();
   const setOperator = (operator: FilterOperator) => {
     // A value of the same shape is kept (contains to starts with); any other, or one held with an operator
     // the field does not take, starts over.
@@ -50,11 +53,15 @@ export function ConditionEditor({ field, condition, onChange, onApply, ready, fo
         )}
       </div>
       <div className="mt-3 flex items-center justify-between gap-2">
-        <div className="min-w-0 text-xs text-muted-foreground">{footer}</div>
+        <div className="min-w-0 text-xs text-muted-foreground">
+          {refused.length > 0 && <p id={reasonId} className="text-warning-ink">{refused.join(' ')}</p>}
+          {footer}
+        </div>
         <button
           type="button"
           onClick={onApply}
           disabled={!ready}
+          aria-describedby={refused.length > 0 ? reasonId : undefined}
           data-testid={testId}
           className="inline-flex h-8 shrink-0 items-center rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50 max-sm:h-10"
         >

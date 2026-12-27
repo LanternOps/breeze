@@ -14,7 +14,7 @@ vi.mock('../shared/Toast', () => ({ showToast: toast }));
 vi.mock('@/lib/authScope', () => ({ useJwtClaims: () => ({ status: 'resolved', claims: { scope: state.scope, partnerId: 'partner-a', orgId: 'org-a' } }) }));
 vi.mock('../../stores/auth', () => ({ registerOrgIdProvider: vi.fn(),
   fetchWithAuth: vi.fn(),
-  useAuthStore: (selector: (s: unknown) => unknown) => selector({ user: { canManagePartnerWide: state.canManagePartnerWide } }),
+  useAuthStore: (selector: (s: unknown) => unknown) => selector({ user: { permissions: [{ resource: 'scripts', action: 'write' }], canManagePartnerWide: state.canManagePartnerWide } }),
 }));
 vi.mock('../../stores/orgStore', () => ({
   useOrgStore: Object.assign(() => state, {
