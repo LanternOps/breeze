@@ -631,6 +631,8 @@ describe('going back while another step is under way', () => {
     history.pushState(null, '', '/tickets');
     await openDetails();
     for (const key of keys) press(key);
+    await waitFor(board, { timeout: 3000 });
+    // A step too many would come later.
     await settled();
     board();
   });
