@@ -38,6 +38,8 @@ BUSY=                # the slot whose drain or shed this run has to cancel
 CHILD=               # the process of that drain or shed
 DOWN=                # the slot this run has stopped, or is replacing
 OLD=                 # its container before that
+ROLLING=             # some slots may be on the target release and others not
+BINARIES=            # the target image of binaries-init; empty without that service
 MOVED=               # this run has begun to move the binaries volume
 WHY=                 # why the socket counts could not be read
 
@@ -207,7 +209,7 @@ undrain_by_hand() { echo "cd $PWD && COMPOSE_FILE=$COMPOSE_FILE docker compose e
 cancel() {
   local try=0 done='' end
   # A drain call still on its way would land after the cancel: wait for its answer.
-  until ! kill -0 "$CHILD" 2>/dev/null || grep -q '^{' "$TMP/out" || [ "$try" -ge 10 ]; do sleep 1; try=$((try + 1)); done
+  until ! kill -0 "$CHILD" 2>/dev/null || grep -q '^{' "$TMP/out" || [ "$try" -ge 10 ]; do nap; try=$((try + 1)); done
   end=$(($(now) + 60))
   while :; do
     # A shedding process serves all the time: only the tool's answer shows the cancel.
@@ -310,7 +312,7 @@ roll_slot() {
       dc stop "$v" || stop "$s did not stop"
     fi
   fi
-  move_volume || stop "the volume of agent binaries did not move to the target release. $s was not replaced. Run roll again before any API process restarts"
+  move_volume || stop "the volume of agent binaries did not move to the target release. $s was not replaced"
   DOWN=$s
   start_new "$v" --force-recreate || stop "$s was not replaced"
   DOWN='' BUSY='' # a new process: nothing of it is drained
@@ -330,7 +332,6 @@ roll() {
   for s in worker web portal; do
     if grep -q "^$s " "$TMP/config"; then others+=("$s"); fi
   done
-  BINARIES=
   if grep -q '^binaries-init ' "$TMP/config"; then BINARIES=binaries-init; fi
   if [ -z "$NO_PULL" ]; then
     dc pull api ${BINARIES:+"$BINARIES"} ${others[@]+"${others[@]}"} || stop "the pull failed; nothing changed"
@@ -345,6 +346,7 @@ roll() {
   for s in $(grep -vxF -- "$ai" <<< "$SLOTS") "$ai"; do
     if dead "$s"; then order="$order $s"; else last="$last $s"; fi
   done
+  ROLLING=1
   for s in $order $last; do roll_slot "$s"; done
   # Nothing was replaced, and an earlier run had moved the volume: a rollback.
   move_volume || stop "the volume of agent binaries did not move to the target release. Run roll again before any API process restarts"
@@ -358,6 +360,7 @@ roll() {
   for s in ${others[@]+"${others[@]}"}; do
     [ "$(container "$s")" = "running $(target "$s")" ] || stop "$s does not run the target image"
   done
+  ROLLING=
   say "Done: every API process serves on the target image${others[*]+. Also on their target images: ${others[*]}}."
   if read_counts; then
     say "agent sockets now: $(tr '\n' ' ' < "$TMP/counts")"
@@ -430,7 +433,7 @@ rebalance() {
 # One run at a time in this directory. The file holds the process id of the run;
 # a file whose run is gone is stale and is taken over.
 lock() {
-  local pid try
+  local pid try a_run='bash.* (roll|rebalance)( |$)'
   for try in 1 2 3; do
     if (set -C; echo $$ > "$LOCKFILE") 2>/dev/null; then
       sleep 1 # two runs that found the same stale file: the later one has it
@@ -440,7 +443,7 @@ lock() {
     fi
     pid=$(cat "$LOCKFILE" 2>/dev/null)
     # The number can belong to another program by now.
-    if [ -n "$pid" ] && [[ $(ps -o command= -p "$pid" 2>/dev/null) =~ (multi-api-roll\.sh|bash\ -s).*\ (roll|rebalance) ]]; then break; fi
+    if [ -n "$pid" ] && [[ $(ps -o command= -p "$pid" 2>/dev/null) =~ $a_run ]]; then break; fi
     rm -f "$LOCKFILE" || stop "cannot remove $PWD/$LOCKFILE"
   done
   [ -e "$LOCKFILE" ] || stop "cannot write $PWD/$LOCKFILE"
@@ -461,6 +464,20 @@ restore() {
   fi
 }
 
+# A roll that ends early can leave API processes over the binaries of another release.
+# shellcheck disable=SC2317,SC2329  # runs from the trap
+note_volume() {
+  local s v where='is at'
+  [ -n "$BINARIES" ] || return
+  volume_moved || { [ -n "$MOVED" ] && where='was on its way to'; } || return
+  for s in $SLOTS; do
+    v=$(svc "$s")
+    [[ $(container "$v") = *" $(target "$v")" ]] && continue
+    say "NOTE: the volume of agent binaries $where the target release, and $s is not. Do not restart $s by hand, it may refuse to start. Run roll again: to go on, or with the previous images and version in .env to go back"
+    return
+  done
+}
+
 # shellcheck disable=SC2317,SC2329  # runs from the trap
 cleanup() {
   local rc=$?
@@ -473,6 +490,7 @@ cleanup() {
     # Its end, by the pipe it holds open: after a SIGHUP, bash returns from every `wait` at once.
     read -r _ < "$TMP/over"
   fi
+  [ -z "$ROLLING" ] || note_volume 2>/dev/null
   [ -z "$LOCKED" ] || rm -f "$LOCKFILE"
   [ -z "$TMP" ] || rm -rf "$TMP"
   exit "$rc"

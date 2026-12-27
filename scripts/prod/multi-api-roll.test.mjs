@@ -5,7 +5,7 @@
 // which image each slot runs, whether it serves, how many agent sockets it holds.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
@@ -147,6 +147,10 @@ if (verb === 'shed') {
   fs.writeFileSync(dir + '/clock', String(clock() + 300)); say(status(c)); process.exit(0);
 }
 if (s.holdLimit) { say(status(c)); say('the drain stopped: its closes were held 120 s (continuous limit, takers_overloaded); 0 closed, 9 not closed.'); process.exit(1); }
+if (s.slowDrain) { // the call is on its way for a while before the process hears it
+  setTimeout(() => { const n = load(); n.slots[svc].state = 'draining'; save(n); say(status(n.slots[svc])); forever(); }, 700);
+  return;
+}
 c.state = 'draining'; save(s); say(status(c));
 if (s.goesSilent) { forever(); return; }
 if (s.blocks) {
@@ -164,17 +168,21 @@ const FAKE_DATE = '#!/bin/sh\ncat "$FAKE_DIR/clock"\n';
  * and a hosted build: a new process over the old volume, or the reverse, does
  * not start. So every case also proves that the volume moves at the right time.
  */
-function lab(over = {}, env = 'BREEZE_API_SLOTS=api-1,api-2,api-3\n') {
-  const dir = mkdtempSync(path.join(tmpdir(), 'multi-api-roll-'));
+function lab0() {
   const slot = (cid, sockets) => ({ cid, image: 'sha256:old', config: 'c1', state: 'serving', sockets });
   const other = (cid) => ({ cid, image: 'sha256:old', state: 'running' });
-  const state = {
+  return {
     ref: 'breeze-api:9', binRef: 'breeze-bin:9', config: 'c1', volume: 'old',
     images: { 'breeze-api:8': 'sha256:old', 'breeze-bin:8': 'sha256:bin-old', 'breeze-api:9': 'sha256:new', 'breeze-bin:9': 'sha256:bin-new' },
     init: { cid: 'i1', image: 'sha256:bin-old', state: 'exited', code: 0 },
     others: { worker: other('o1'), web: other('o2'), portal: other('o3') },
-    slots: { api: slot('c1', 667), 'api-2': slot('c2', 667), 'api-3': slot('c3', 666) }, ...over,
+    slots: { api: slot('c1', 667), 'api-2': slot('c2', 667), 'api-3': slot('c3', 666) },
   };
+}
+
+function lab(over = {}, env = 'BREEZE_API_SLOTS=api-1,api-2,api-3\n') {
+  const dir = mkdtempSync(path.join(tmpdir(), 'multi-api-roll-'));
+  const state = { ...lab0(), ...over };
   writeFileSync(`${dir}/state.json`, JSON.stringify(state));
   writeFileSync(`${dir}/clock`, '1000');
   writeFileSync(`${dir}/calls`, '');
@@ -191,9 +199,10 @@ function lab(over = {}, env = 'BREEZE_API_SLOTS=api-1,api-2,api-3\n') {
     /** Every call that changes something, without the clock. */
     calls: () => readFileSync(`${dir}/calls`, 'utf8').split('\n').filter(Boolean).map((l) => l.replace(/^\d+ /, '')).filter((l) => !l.startsWith('sleep')),
     sleeps: (n) => readFileSync(`${dir}/calls`, 'utf8').split('\n').filter((l) => l.endsWith(` sleep ${n}`)).length,
-    start(...args) {
-      const child = spawn('bash', [SCRIPT, ...args], {
-        cwd: dir, detached: true, env: { FAKE_SPEED: over.speed ?? 1, MULTI_API_ROLL_SILENCE: over.silence ?? 60, PATH: `${dir}:${process.env.PATH}`, FAKE_DIR: dir, HOME: dir }, stdio: ['ignore', 'pipe', 'pipe'],
+    start(...args) { return this.startFile(SCRIPT, ...args); },
+    startFile(file, ...args) {
+      const child = spawn('bash', [file, ...args], {
+        cwd: dir, detached: true, stdio: [file === '-s' ? openSync(SCRIPT, 'r') : 'ignore', 'pipe', 'pipe'], env: { FAKE_SPEED: over.speed ?? 1, MULTI_API_ROLL_SILENCE: over.silence ?? 60, PATH: `${dir}:${process.env.PATH}`, FAKE_DIR: dir, HOME: dir },
       });
       children.push(child);
       const run = { child, out: '' };
@@ -411,6 +420,15 @@ for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
     assert.deepEqual(l.calls().filter((c) => c.startsWith('up')), []);
   });
 }
+
+withLab('an interrupt while the drain call is still on its way waits for it, then cancels', [{ slowDrain: true }], async (l) => {
+  const run = l.start('roll');
+  await until('the call', () => l.calls().includes('drain api-2'));
+  run.child.kill('SIGTERM');
+  await run.exit;
+  await new Promise((r) => { setTimeout(r, 1000); });
+  assert.equal(l.state().slots['api-2'].state, 'serving', run.out);
+});
 
 withLab('a session that goes away (closed output) cancels the drain', [{ blocks: true }], async (l) => {
   const run = l.start('roll');
@@ -689,6 +707,28 @@ withLab('a rollback with every slot on the old image still takes the volume back
   assert.deepEqual(l.calls().filter((c) => c.startsWith('drain')), []);
 });
 
+// Whoever restarts an old process now loses it, so a roll that ends here says so.
+const MOVED = /NOTE: the volume of agent binaries .* target release/;
+withLab('a roll that stops after the volume has moved says so', [{ upFails: 'slots' }], async (l) => {
+  const { out } = await l.run('roll');
+  assert.match(out, MOVED);
+  assert.match(out, /cancelled: api-2 serves again/);
+});
+
+withLab('a later run that stops at its first drain says so too', [{ holdLimit: true, volume: 'new' }], async (l) => {
+  const s = l.state();
+  s.slots['api-2'].image = 'sha256:new';
+  s.init.image = 'sha256:bin-new';
+  l.set(s);
+  assert.match((await l.run('roll')).out, MOVED);
+});
+
+withLab('no such note while the volume has not moved, nor after Done', [], async (l) => {
+  assert.doesNotMatch((await l.run('roll')).out, MOVED);
+  l.set({ ...lab0(), holdLimit: true });
+  assert.doesNotMatch((await l.run('roll')).out, MOVED);
+});
+
 for (const how of ['up', 'exit']) {
   withLab(`a failed refresh of the volume (${how}) stops and cancels the drain`, [{ initFails: how }], async (l) => {
     const { code, out } = await l.run('roll');
@@ -822,6 +862,27 @@ withLab('a second run is refused while the first one works, and the first one is
   first.child.kill('SIGTERM');
   await first.exit;
   assert.equal(l.calls().filter((c) => c.startsWith('drain')).length, 1);
+});
+
+withLab('a second run is refused while the first one runs from standard input', [{ blocks: true }], async (l) => {
+  const first = l.startFile('-s', '--', 'roll');
+  await until('the drain', () => l.state().slots['api-2'].state === 'draining');
+  const { code, out } = await l.run('roll');
+  assert.equal(code, 1, out);
+  assert.match(out, /STOP: another run/);
+  first.child.kill('SIGTERM');
+  await first.exit;
+});
+
+withLab('a second run is refused whatever the file of the first one is called', [{ blocks: true }], async (l) => {
+  writeFileSync(`${l.dir}/copy.sh`, readFileSync(SCRIPT));
+  const first = l.startFile(`${l.dir}/copy.sh`, 'roll', '--no-pull');
+  await until('the drain', () => l.state().slots['api-2'].state === 'draining');
+  const { code, out } = await l.run('roll');
+  assert.equal(code, 1, out);
+  assert.match(out, /STOP: another run/);
+  first.child.kill('SIGTERM');
+  await first.exit;
 });
 
 for (const [what, text] of [['of a run that is gone', '999999'], ['whose number another program has now', '1'], ['that is empty', '']]) {
