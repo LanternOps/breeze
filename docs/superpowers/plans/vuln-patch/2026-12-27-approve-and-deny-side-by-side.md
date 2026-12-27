@@ -137,31 +137,40 @@ export function dueForRemoval<V extends SoftwarePolicyViolation>(violations: rea
 
 ### Server features
 
+One contract for this feature and for the deployment windows. The windows plan has the same text.
+
 ```ts
-// services/serverFeatures.ts — new; shared with the deployment windows spec
-export const SERVER_FEATURES: readonly ServerFeature[];             // A1 leaves it empty of ours; A9 adds 'software_list_answers'
-export type ServerFeature = 'software_list_answers';                // the windows feature adds its own name and queues
+// apps/api/src/services/serverFeatures.ts
+export const SERVER_FEATURES: readonly ServerFeature[];              // what every process of this version can do
+export type ServerFeature = 'policy_window' | 'software_list_answers'; // each feature adds its own name in its own wave
 export const FEATURE_QUEUES: Record<ServerFeature, { atLeastOne: readonly string[]; ifAny: readonly string[] }>;
-/** The BullMQ worker `name`: `features:a,b`, without spaces; undefined with no feature. */
+/** BullMQ worker `name`: `features:a,b`, no spaces; undefined with no feature. */
 export function featureWorkerName(): string | undefined;
 export type FeatureSupport = { ok: true } | { ok: false; reason: 'old_process' | 'no_process' | 'no_worker' | 'unreadable' };
-export async function readFeatureSupport(feature: ServerFeature): Promise<FeatureSupport>;    // asks the processes now
-export async function noteFeatureSupport(now: Date): Promise<void>;                          // the scheduler, every minute
-/** Note true for 120 s or more, checked at most 180 s ago, and readFeatureSupport is ok now. Never throws. */
-export async function serverFeatureReady(feature: ServerFeature, now: Date): Promise<FeatureSupport | { ok: false; reason: 'too_soon' }>;
+/** Asks the running processes now. Never throws. */
+export function readFeatureSupport(feature: ServerFeature): Promise<FeatureSupport>;
+/** The software deployment scheduler's tick, once a minute, first, in its own try. Never throws. */
+export function noteFeatureSupport(): Promise<void>;
+/** The note has been true for 120 s or more, was checked at most 180 s ago, and readFeatureSupport is ok now. Never throws. */
+export function serverFeatureReady(feature: ServerFeature): Promise<FeatureSupport | { ok: false; reason: 'too_soon' }>;
 ```
 
-- API processes: `encodeInstanceRecord` adds `features: [...SERVER_FEATURES]`; `InstanceRecord` gets
-  `features: readonly string[]`, empty for an older record.
-- Job processes: the name is read from `rawname` of `Queue.getWorkers()`, after `:w:`. `name` in that answer is the
-  queue's. A client without `:w:` is an older process. The library's answer for a Redis without the command is one entry
-  without `rawname`: `unreadable`.
-- The note is one hash per feature, `server-feature:<name>` with `since` and `checkedAt`, and expires after 10 minutes. A
-  failed check deletes it. A check that finds the last one more than 180 seconds ago starts `since` again.
-- Every read has a deadline of 3 seconds and then answers `unreadable`: the BullMQ connection retries without end while
-  Redis is away, and a write holds locks while it asks.
-- Queues of `software_list_answers`: at least one of `software-compliance`, `software-remediation`, `action-intents`; if
-  any, `flow-runs`, `ai-agent`.
+- **Clock:** every time in the note and every comparison uses the Redis command `TIME`, so clocks of different machines do
+  not matter. No function takes a time.
+- **API processes:** the instance record gets `features: [...]`; an older record or a bare token reads as none. At least one
+  live record, and each one names the feature.
+- **Job processes:** the name is read from `rawname` of `Queue.getWorkers()`, after `:w:`. A client without a name is an
+  older process. A Redis that refuses `CLIENT LIST` is `unreadable`.
+- **Queues:** `policy_window`: at least one worker on `stale-command-reaper`. `software_list_answers`: at least one worker on
+  each of `software-compliance`, `software-remediation`, `action-intents`; if there are any, `flow-runs` and `ai-agent`.
+  All of these workers have `placement: 'global'` in `services/workerRegistry.ts`, so the same processes start them. Every
+  worker on a listed queue must name the feature. A source test holds that every queue in `FEATURE_QUEUES` has a worker
+  that passes `featureWorkerName()`, and that every name fits a Redis client name (`^[a-z][a-z0-9_]{0,40}$`).
+- **Note:** one Redis hash per feature, `server-feature:<name>`, with `since` and `checkedAt`, expiring after 10 minutes.
+  Deleted when a check fails. A gap of more than 180 s between two checks starts `since` again.
+- **Deadline:** every read ends after 3 seconds and is then `unreadable`.
+- With an empty `SERVER_FEATURES` nothing is read from Redis. Tests use an invented name, passed to inner functions that
+  take a plain string.
 
 ### Answers and questions of the inventory actions
 
@@ -204,10 +213,12 @@ the server stores the findings of that moment. Limits: 500 devices, 1,000 titles
 | # | Point | This plan |
 |---|---|---|
 | K1 | The status row of a device and a policy stays when the policy no longer decides the device | Two columns, `in_force_since` and `out_of_force_at` (A5). Null in the first means "in force since before the upgrade" and is not counted |
-| K2 | A list that goes out of force and back between two compliance passes | Seen only if a write of this feature or a switch-off caused it. Otherwise the wait runs on. A pass runs every 15 minutes |
+| K2 | A list that goes out of force and back between two compliance passes | Accepted, ruled 2026-12-27. It is seen only if a write of this feature or a switch-off caused it. Otherwise the wait runs on. A pass runs every 15 minutes |
 | K3 | A rule's `autoRemove` is turned on | `since` stays, because the rule matches the same. A changed name, vendor, version or catalog item is a new denial |
 | K4 | Vendors in the Remediate list | Today's preview has name and version only. The finding holds the vendor, so the list gets it |
 | K5 | Many devices, long lists | The caps under "Remediate". Above them the preview says so, and the person narrows the devices |
+| K6 | Who builds the check of the running servers | Ruled 2026-12-27: A1 of this plan, for both features |
+| K7 | `serverFeatureReady` for a feature that this version does not name | `old_process`, without a read from Redis: this process is itself too old |
 
 ## Releases and compatibility
 
@@ -233,15 +244,15 @@ A7 ships in one release with W2, and A9 with W3.
 
 | Wave | Release | Content | Needs | Size |
 |---|---|---|---|---|
-| A1 | N | Server features: one shared check of the running servers | — | M |
-| A2 | N | The three rule lists: schema, readers, saves, `since` | — | M |
+| A1 | N | One shared check of the running servers, for both features. Alone and first | — | M |
+| A2 | N | The three rule lists: schema, readers, saves, `since` | A1 | M |
 | A3 | N | What a list removes by itself counts `denied` | A2 | M |
 | A4 | N | Findings with their rule; the uninstall needs that rule | A2 | M |
 | A5 | N | Waiting time per title (migration) | A4 | M |
 | A6 | N | A Remediate order covers the titles the person saw (migration) | A4 | M |
 | A7 | N | Approve records and nothing else; "Remove" and the page status read all lists | A4 | M |
 | A8 | N | Two questions a Deny needs: who would lose devices, what does Breeze manage | A3, A6 | M |
-| A9 | N | Deny as one unit; names the feature | A1, A5, A7, A8 | L |
+| A9 | N | Deny as one unit; names the feature | A5, A7, A8 | L |
 | W1 | N | Policy page keeps the arrays; Remediate sends its titles | A8 | S |
 | W2 | N | What an Approve did | A7 | S |
 | W3 | N | The two questions, for one row, many rows, all matching and "keep removing" | A9, W2 | M |
@@ -251,13 +262,12 @@ A7 ships in one release with W2, and A9 with W3.
 | W5 | N+1 | Words, documentation, release notes, end to end | A11, W3, W4 | M |
 
 ```text
-Release N    A1 ─────────────────────────────────┐
-             A2 ─┬─► A3 ─────────────────┐       │
-                 └─► A4 ─┬─► A5 ─────────┼───────┤
-                         ├─► A6 ───────► A8 ───► A9 ──► W3
-                         │               └─► W1  ▲      ▲
-                         └─► A7 ─────────────────┘      │
-                             └─► W2 ────────────────────┘
+Release N    A1 ─► A2 ─┬─► A3 ─────────────────┐
+                       └─► A4 ─┬─► A5 ─────────┼───────┐
+                               ├─► A6 ───────► A8 ───► A9 ──► W3
+                               │               └─► W1  ▲      ▲
+                               └─► A7 ─────────────────┘      │
+                                   └─► W2 ────────────────────┘
 ── tag N ──────────────────────────────────────────────
 Release N+1  A10 ─┬─► A11 ──────┐
                   └─► W4 ───────┴─► W5
@@ -267,7 +277,6 @@ Release N+1  A10 ─┬─► A11 ──────┐
 
 | Together | Why |
 |---|---|
-| A1, A2 | `serverFeatures.ts`, `instanceRegistry.ts` and one option per worker, against rule files and saves |
 | A3, A4 | `softwarePolicyRemovalArming.ts`, `softwarePolicyAuthorization.ts` and the saves, against `softwarePolicyService.ts` and the delivery check |
 | A7, and one of A3, A5 or A6 | the default list writer, inventory reads and `softwareRemoval/refusals.ts`, against the workers |
 | W1, W2 | `PolicyForm.tsx`, `ComplianceDashboard.tsx`, `RemediateConfirmDialog.tsx` against `titles/` |
@@ -277,7 +286,7 @@ Release N+1  A10 ─┬─► A11 ──────┐
 |---|---|
 | A2, A3 | `routes/softwarePolicies.ts`, `aiToolsCompliance.ts`, `aiToolsPolicyPrereqs.ts` |
 | A2, A4 | `softwarePolicyService.ts` (`normalizeSoftwarePolicyRules`) |
-| A1, A4 or A5 or A6 | the worker constructors, if A1 is still open: one line each |
+| A1, any other wave | it runs alone: it changes six workers, the scheduler and the instance registry |
 | A5, A6 | `softwareRemediationWorker.ts` (`processRemediateDevice`), `db/schema/softwarePolicies.ts` |
 | A3, A5 | the three saves (A5 marks a policy that is switched off) |
 | A3, A6 | `routes/softwarePolicies.ts` |
@@ -348,38 +357,45 @@ pnpm pre-pr                                                                     
 
 ## A1 — One shared check of the running servers
 
-The deployment windows feature needs the same check. **Whichever feature ships first builds this wave.** If
-`services/serverFeatures.ts` is already there, this wave only adds the five queues of `software_list_answers` and their
-worker names.
+This wave runs alone and first, in release N. It builds the module for both features, **names no feature** and registers the
+queues of both. The deployment windows plan builds nothing of it and only adds `policy_window` to `SERVER_FEATURES` in its
+own wave.
 
 **Files.** Create `services/serverFeatures.ts` and its test, `__tests__/integration/serverFeatures.integration.test.ts`.
 Change `services/instanceRegistry.ts` (`InstanceRecord`, `encodeInstanceRecord`, `parseInstanceRecord`),
 `jobs/softwareDeploymentScheduler.ts` (`createWorker`'s processor), and the worker options in
-`jobs/softwareComplianceWorker.ts`, `jobs/softwareRemediationWorker.ts`, `jobs/intentReleaseWorker.ts`,
-`jobs/flowRunner.ts`, `jobs/aiAgentRunner.ts`, and in `jobs/intentOutboxPublisher.ts` the shared queue name.
+`jobs/staleCommandReaper.ts` (`createWorker` only), `jobs/softwareComplianceWorker.ts`,
+`jobs/softwareRemediationWorker.ts`, `jobs/intentReleaseWorker.ts`, `jobs/flowRunner.ts`, `jobs/aiAgentRunner.ts`.
+`action-intents` stands in two files today: make it one constant and use it in `jobs/intentOutboxPublisher.ts` too.
 
-1. **Record.** Red, `instanceRegistry.test.ts`: `a record names the features of this build`; `an older record and a bare
+`instanceRegistry.ts` imports only Redis, configuration and metrics, and the list of features must not change that. Put
+`SERVER_FEATURES` and the type where both files can import them without a cycle, and export them from `serverFeatures.ts`.
+
+1. **Record.** Red, `instanceRegistry.test.ts`: `a record names the features of this version`; `an older record and a bare
    token have none`; `a features value that is no list of texts reads as none`; `the relay permit script still reads the
    record`.
-2. **Worker name.** Red, `serverFeatures.test.ts`: `has no spaces and only known characters`; `reads the features from
-   rawname, not from name`; `a client without a name part has none`; `an entry without rawname is unreadable`.
-   Red, a source test: `every queue of FEATURE_QUEUES has a worker that passes featureWorkerName()`.
-3. **Direct read.** Red: one test per `reason`; `one old API process beside two new ones is old_process`; `one unnamed
-   worker beside a named one is old_process`; `a queue of ifAny without workers is fine`; `a Redis error is unreadable and
-   does not throw`; `a Redis that does not answer is unreadable after the deadline`. The names of the queues are constants that the workers and this module share; do not write one twice
-   (`action-intents` stands in two files today).
-4. **Note.** Red: `keeps since while the check stays true`; `a gap in the checks starts since again`; `deletes the note when it fails`; `is not ready before 120
-   seconds`; `is not ready when the note is older than 180 seconds`; `is not ready when the note is good and the direct
-   read is not`. The tick calls `noteFeatureSupport` first, before it claims deployments, in its own catch: `a failed note does not stop due deployments`.
-   A feature that stays refused logs its reason at most once an hour, without names of machines.
-5. **Real Redis.** Red, `serverFeatures.integration.test.ts`: real workers with and without the name on one queue, and
-   `a worker that is closing and still runs a job is not listed` (inferred from BullMQ 5.81; this is why the note must be
-   two minutes old: longer than the 90 seconds a stopping container gets).
+2. **Worker name.** Red, `serverFeatures.test.ts`: `features:a,b without spaces, undefined with no feature`; `reads the
+   features from rawname, not from name`; `a client without a name part is an older process`; `an entry without rawname is
+   unreadable` (what BullMQ gives when Redis refuses `CLIENT LIST`). Red, the source test: `every queue in FEATURE_QUEUES
+   has a worker that passes featureWorkerName()`; `every feature name fits a Redis client name`; `every one of these
+   workers is global`.
+3. **Direct read.** Red, with an invented name: one test per `reason`; `one old API process beside two new ones is
+   old_process`; `one unnamed worker beside a named one is old_process`; `one of the atLeastOne queues without a worker is
+   no_worker`; `a queue of ifAny without workers is fine`; `a Redis error is unreadable and does not throw`; `a Redis that
+   does not answer is unreadable after 3 seconds`; `with an empty SERVER_FEATURES nothing is read from Redis`.
+4. **Note.** Red: `keeps since while the check stays true`; `a gap of more than 180 seconds starts since again`; `a failed
+   check deletes the note`; `is too_soon before 120 seconds`, `with a checkedAt older than 180 seconds`, `and without a
+   note`; `is not ready when the note is good and the direct read is not`; `a process with a wrong clock gives the same
+   answer`. The tick calls `noteFeatureSupport` first, before it reads due deployments, in its own try: `a failed note does
+   not stop due deployments`. A feature that stays refused logs its reason at most once an hour, without names of machines.
+5. **Real Redis.** Red, `serverFeatures.integration.test.ts`: real workers with and without the name on one queue; the note
+   with the time of Redis; and `a worker that is closing and still runs a job is not listed` (read in BullMQ 5.81; this is
+   why the note must be two minutes old: longer than the 90 seconds a stopping container gets).
 
-**May not touch.** What the scheduler claims; the relay; the owner key's lifetime.
+**May not touch.** What the scheduler claims; what the reaper does; the relay; the owner key's lifetime.
 
-**Done when** a test-only feature is ready on a stack and not ready with one old process, and nothing else asks.
-**Release note:** none.
+**Done when** an invented feature is ready on a stack and not ready with one old process, `SERVER_FEATURES` is empty, and
+nothing else asks. **Release note:** none.
 
 ## A2 — Three rule lists that every reader and every save knows
 
@@ -699,13 +715,14 @@ API. **Done when** no 409 of the contract reaches a person as a plain error. **B
 
 ```ts
 /** null = go on. Call it before the lock, and again inside the transaction before the first write. */
+// It asks serverFeatureReady('software_list_answers') and takes no time.
 export async function listAnswersNotReady(): Promise<{ status: 409; body: { error: string; code: 'SOFTWARE_LIST_ANSWERS_NOT_READY' } } | null>;
 ```
 
 1. **The table of §4.1.** Red, `softwareInventoryDefaultLists.test.ts`: every cell; `every active default list gets the
    answer`; `Clear takes it off both arrays`; `Approve without any list creates a Default Blocklist with only approved,
    assigned to nothing`; `Deny where only the allowlist decides goes to denied`.
-2. **Not ready.** Red, one test per reason of `FeatureSupport`: `Approve, Deny, bulk, all matching, a policy save and both
+2. **Not ready.** Red, one test per reason, `too_soon` too: `Approve, Deny, bulk, all matching, a policy save and both
    tools store nothing`; `Clear, an Approve that needs no array, and a save that leaves the arrays alone do not ask`;
    `the text names no machine`. An Approve that both takes a title off and fills an array is refused whole.
 3. **Side by side.** Red, `softwareSideBySide.integration.test.ts`: the ruling itself: five titles approved, three denied, in

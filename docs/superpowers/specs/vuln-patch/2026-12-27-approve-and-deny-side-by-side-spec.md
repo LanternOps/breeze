@@ -264,7 +264,7 @@ A rule without a vendor matches the name from **every** vendor. An exact "no ven
 
 ### 4.6 Time, and orders a person gave
 
-- **A denial starts its own waiting time.** Deny, and a policy save that adds or changes a denial, stamps the rule with `since`. Only the server sets it: a value from a client is ignored, and a rule that is saved unchanged keeps its own. The time before an automatic uninstall runs from the latest of three: `since`, the finding, and the moment the list came into force on the device. For that, the compliance status of a device and a policy keeps when the list came into force and when it went out of force. An older finding on the same title does not shorten it, and neither does an Approve or a Clear that takes a newer denial away.
+- **A denial starts its own waiting time.** Deny, and a policy save that adds or changes a denial, stamps the rule with `since`. Only the server sets it: a value from a client is ignored, and a rule that is saved unchanged keeps its own. The time before an automatic uninstall runs from the latest of three: `since`, the finding, and the moment the list came into force on the device. For that, the compliance status of a device and a policy keeps when the list came into force and when it went out of force. An older finding on the same title does not shorten it, and neither does an Approve or a Clear that takes a newer denial away. Accepted (ruled 2026-12-27): a list that another change takes out of force and back between two compliance passes does not start the time again.
 - **Each title waits for itself.** Only the titles whose own waiting time is over are queued, not every title on the device.
 - Rules stored before the upgrade have no `since`. Their time runs from the later of the other two.
 - **Remediate covers the titles the person saw.** The confirmed list of titles (name, vendor, version) is stored with the order for each device, on its authorization record (`software_remediation_requests`). The preview therefore gives the full list for each device, also where the page shows a summary. The worker removes only titles that are on that list, are still findings, and are not allowed by the deciding list at that moment. A title denied later is not part of the order. If the policy no longer decides the device, the order ends without a removal. A request without a title list, as an old page sends it, covers the findings stored at that moment.
@@ -322,16 +322,18 @@ There are two releases, and not one, for the way back: a step back from release 
 
 Nobody turns anything on. Before a write fills an array, the server asks the running servers. The assistant's tools run inside the API and job processes, so these are all the readers and writers.
 
-**One mechanism for this and for the deployment windows** (`2026-12-27-deployment-policy-windows-spec.md`, "The first deployment of the new kind waits for the last old server"). It is one module, `services/serverFeatures.ts`, with one list of feature names: `policy_window` there, `software_list_answers` here. The feature that ships first builds it. The other adds its name and its queues, and builds nothing.
+**One mechanism for this and for the deployment windows** (`2026-12-27-deployment-policy-windows-spec.md`, "The first deployment of the new kind waits for the last old server"). It is one module, `services/serverFeatures.ts`, with one list of feature names: `policy_window` there, `software_list_answers` here. This feature builds it, alone and first, for both (wave A1). The windows feature only adds its name. The plan holds the exact contract.
 
-1. **API processes** name their features in their record in the instance registry (`services/instanceRegistry.ts`). A process of an older version has a record without them.
-2. **Processes that run jobs** carry the features in the name of their BullMQ workers (the `name` option). The queue lists its connected workers with their names (`getWorkers`). An older process is in that list without the name.
-3. **The scheduler checks every minute** (`jobs/softwareDeploymentScheduler.ts`), for each feature: at least one API process is live and all of them name the feature, and the workers of the feature's queues all have the name. It notes in Redis since when this has been true without a break, and when it last looked. A gap of more than three minutes between two checks is a break.
-4. **A write that fills an array** needs a note that has been true for at least two minutes and is fresh. It then asks the same question once more itself. Two minutes is longer than the record of a dead process lives, and longer than a stopping worker may take for its last job.
+1. **API processes** name their features in their record in the instance registry (`services/instanceRegistry.ts`). An older record reads as none. At least one record must be live, and each one must name the feature.
+2. **Processes that run jobs** carry the features in the name of their BullMQ workers (the `name` option). The queue lists its connected workers with their names (`getWorkers`, field `rawname`). An older process is in that list without the name.
+3. **The scheduler checks every minute** (`jobs/softwareDeploymentScheduler.ts`), before its other work, for each feature: the API processes as in 1, and every worker on the feature's queues has the name. It notes in Redis since when this has been true, and when it last looked. A failed check deletes the note. A gap of more than 180 seconds between two checks starts the time again.
+4. **A write that fills an array** needs a note that has been true for at least 120 seconds and was checked at most 180 seconds ago. It then asks the same question once more itself. 120 seconds is longer than the record of a dead process lives, and longer than a stopping worker may take for its last job.
+
+Every time comes from the clock of Redis (`TIME`), so the clocks of different machines do not matter. Every read ends after 3 seconds and then counts as unreadable.
 
 Release 1 names the feature, in its last API wave, when every reader, every save and every check handles the arrays. So a mix of release 1 and release 2 servers may fill them.
 
-**The queues.** The workers that find, remove, and write policies:
+**The queues of this feature.** The workers that find, remove, and write policies (the windows feature asks `stale-command-reaper`):
 
 | Queue | What its worker does with the rules | Asked |
 |---|---|---|
@@ -345,7 +347,7 @@ Every process that runs jobs starts the first three. So an older one is always s
 
 **Unknown, unreadable or older: refused.** If a record or a name lacks the feature, if there is no worker, if Redis cannot be read or cannot list its clients, or if the note is missing, too young or old, the write answers 409 `SOFTWARE_LIST_ANSWERS_NOT_READY` and stores nothing: "Some servers are still being updated. Try again in a few minutes." That holds for Approve, Deny, "keep removing", a policy save that adds an entry to an array, and the assistant's tools. In bulk the whole request is refused. Taking a title off, and a save that leaves the arrays as they are, never ask.
 
-With one server the answer is yes a few minutes after its start. A Redis that does not answer within a few seconds counts as unreadable.
+With one server the answer is yes a few minutes after its start.
 
 **What the check cannot see:**
 
@@ -401,7 +403,7 @@ The plan has the tasks, files and tests. The order inside release 1 matters: rea
 
 | Wave | Release | Content | Migration | Permissions touched |
 |---|---|---|---|---|
-| A1 | 1 | The shared check of the running servers | no | no |
+| A1 | 1 | The shared check of the running servers, for both features. Alone and first | no | no |
 | A2 | 1 | `approved`, `denied` and `since` in the rule schema; every reader and every policy save handles them | no | no |
 | A3 | 1 | The removal check of 4.4 | no | yes: when a write arms a removal |
 | A4 | 1 | Evaluator, matched rules kept per rule, the rule stored on the finding, delivery check | no | no |
