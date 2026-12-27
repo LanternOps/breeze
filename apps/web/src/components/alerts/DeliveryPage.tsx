@@ -54,7 +54,7 @@ export default function DeliveryPage() {
   return <div className="space-y-6">
     <AlertsTabStrip currentPath="/alerts/delivery" />
     <TabIntro>{t('deliveryPage.subtitle')}</TabIntro>
-    <StateRegion label={t('deliveryPage.sections.channels')} className="space-y-8">
+    <StateRegion label={t('deliveryPage.sections.channels')} className="space-y-6">
     {state(channels, 'channels')}
     {channels.status === 'success' && <>
       <ChannelsSection {...props} channels={channels.data} />

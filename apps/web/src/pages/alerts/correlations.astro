@@ -4,6 +4,7 @@ import AlertsTabStrip from '../../components/alerts/AlertsTabStrip';
 import CorrelatedAlertGroups from '../../components/alerts/CorrelatedAlertGroups';
 import { tServer } from '../../lib/i18n/server';
 import { TabIntro } from '../../components/shared/TabIntro';
+import MaturityBadge from '../../components/shared/MaturityBadge.astro';
 
 const currentPath = Astro.url.pathname;
 const locale = Astro.locals.locale;
@@ -13,7 +14,9 @@ const locale = Astro.locals.locale;
   {/* flex, not space-y: an island has no box, so a margin on it does nothing. */}
   <div class="flex flex-col gap-6">
     <AlertsTabStrip currentPath={currentPath} client:load />
-    <TabIntro>{tServer(locale, 'alertsCorrelationsPage.description')}</TabIntro>
+    <TabIntro>
+      <MaturityBadge feature="alert_correlations" class="mr-2" />{tServer(locale, 'alertsCorrelationsPage.description')}
+    </TabIntro>
     <CorrelatedAlertGroups client:load />
   </div>
 </DashboardLayout>

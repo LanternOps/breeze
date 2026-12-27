@@ -2,17 +2,19 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-// Source-reference assertion for the Beta placement with no render harness: the
-// `.astro` header. It proves the placement exists, not that it renders.
+// Source-reference assertions for Beta placements with no render harness: the
+// two `.astro` headers. They prove the placement exists, not that it renders.
 const read = (path: string) => readFileSync(resolve(__dirname, '../..', path), 'utf8');
 
 describe('Beta label placements without a render harness', () => {
   it.each([
     ['pages/settings/connected-apps.astro', 'mcp_oauth'],
+    // The title above the tabs is the area's, so the page's own label stands in its first row.
+    ['pages/alerts/correlations.astro', 'alert_correlations'],
   ])('%s heading carries %s through the Astro badge', (path, key) => {
     const source = read(path);
     expect(source).toMatch(/import MaturityBadge from '[./]+components\/shared\/MaturityBadge\.astro';/);
-    const heading = source.match(/<(h1|PageHeader)\b[\s\S]*?<\/\1>/)?.[0] ?? '';
+    const heading = source.match(/<(h1|PageHeader|TabIntro)\b[\s\S]*?<\/\1>/)?.[0] ?? '';
     expect(heading).toContain(`<MaturityBadge feature="${key}"`);
   });
 });
@@ -24,14 +26,6 @@ const badgeCount = (src: string, key: string) =>
   (src.match(new RegExp(`<MaturityBadge[^>]*feature=["']${key}["']`, 'g')) ?? []).length;
 
 describe('one Beta badge per feature on a screen', () => {
-  // The area's title above the tabs is "Alerts", so the page's label stands at its own heading.
-  it('correlations: the heading of the groups carries alert_correlations, the page adds none', () => {
-    const groups = component('alerts/CorrelatedAlertGroups.tsx');
-    expect(groups.match(/<h2\b[\s\S]*?<\/h2>/)?.[0]).toContain('<MaturityBadge feature="alert_correlations"');
-    expect(badgeCount(groups, 'alert_correlations')).toBe(1);
-    expect(read('pages/alerts/correlations.astro')).not.toContain('MaturityBadge');
-  });
-
   it('connected apps: the page heading carries mcp_oauth, the card does not', () => {
     expect(component('shared/McpUrlCard.tsx')).not.toContain('MaturityBadge');
     expect(badgeCount(read('pages/settings/connected-apps.astro'), 'mcp_oauth')).toBe(1);

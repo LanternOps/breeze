@@ -40,7 +40,6 @@ import { EmptyState } from '../shared/EmptyState';
 import { LoadErrorState } from '../shared/states/LoadErrorState';
 import { StateRegion } from '../shared/states/StateRegion';
 import { loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
-import MaturityBadge from '../shared/MaturityBadge';
 
 /** GET /alerts/correlations answers with at most this many groups, the most recent first. */
 const GROUP_LIMIT = 50;
@@ -456,10 +455,7 @@ export default function CorrelatedAlertGroups() {
       <div className="rounded-lg border bg-card shadow-xs">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b px-6 py-4">
           <div>
-            <h2 className="flex flex-wrap items-center gap-2 text-lg font-semibold">
-              {t('correlatedAlertGroups.correlatedAlertGroups')}
-              <MaturityBadge feature="alert_correlations" />
-            </h2>
+            <h2 className="text-lg font-semibold">{t('correlatedAlertGroups.correlatedAlertGroups')}</h2>
             <p className="text-sm text-muted-foreground">{t('correlatedAlertGroups.clusterAlertsByLikelyIncidentAndShared')}</p>
             {atLimit && (
               <p className="text-sm text-muted-foreground" data-testid="groups-limit-note">
