@@ -94,7 +94,7 @@ describe('resolveAutomationAssignmentForDevice through the shared member reader'
     const resolved = await resolveAutomationAssignmentForDevice('dev-1');
 
     expect(executionGroupsForDevice).toHaveBeenCalledWith('dev-1', { scope: 'group', candidateGroupIds: ['g-host'], executor: db });
-    expect(resolved).toEqual({ configPolicyId: 'p-org', automations: [{ id: 'a-org' }] });
+    expect(resolved).toEqual({ configPolicyId: 'p-org', deviceOrgId: 'org-1', automations: [{ id: 'a-org' }] });
     expect(auditRefusedExecutionGroups).toHaveBeenCalledWith(
       'org-1',
       'automation_schedule.execution_target_refused_agent_reported_fields',
