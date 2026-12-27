@@ -1,5 +1,5 @@
 ---
-tracking_issue: LanternOps/breeze#14914
+tracking_issue: LanternOps/breeze#15370
 ---
 
 # The Report Builder's Choices Reach the Report — Implementation Plan
@@ -31,7 +31,7 @@ first. A `path:line` with no label is verified. Nothing was run in a browser.
 |---|---|
 | Making a report | `dispatchReportGeneration` (generators `:1101-1166`) is the one path for Generate, the preview, the schedule worker and service deliverables. Order: type and system authority, owner scope, preflight, portal type, device groups, empty site scope, generator |
 | The five types | `device_inventory`, `software_inventory`, `alert_summary`, `compliance`, `performance`. They share the loose `legacyReportConfigSchema` (`services/reportConfigSchemas.ts:38`), so an unknown key is stored and ignored |
-| Checks on save | `parseStoredReportConfig` (`routes/reports/schemas.ts:144`), with `groupIdsIssue` (`:115`) as the pattern for "this type does not take this key". The assistant's `create` and `update` do not call it (`services/aiToolsFleet.ts:3715-3721`, `:3755-3761`) |
+| Checks on save | `parseStoredReportConfig` (`routes/reports/schemas.ts:144`), with `groupIdsIssue` (`:115`) as the pattern for "this type does not take this key". A4 makes it the one check for every writer |
 | Naming a scope | Device groups are named in the preview, PDF, email, CSV and Excel (`reportDeviceGroupLine`, `packages/shared/src/reportPdf/reportPdf.ts:246`; `reportDeviceGroupNotes`, `packages/shared/src/utils/reportRunCsv.ts:25`) |
 | Filter language | `FilterConditionGroup` (`packages/shared/src/types/filters.ts:123`), size limits (`validators/filterBounds.ts`), and `FilterBar` (`components/shared/filter/FilterBar.tsx`), which takes any field list and state |
 | Size limits | Software only (`packages/shared/src/reportLimits.ts`): refused above 300,000 rows, no PDF above 4,000 |
@@ -280,7 +280,7 @@ stored. `previewRows` is **never** passed on as `rowLimit`: that reads the first
 | K1 | The software source is the first wave | Done by #15011 | No wave |
 | K2 | No type has a row limit | Software has two | The ceiling counts before the filter (OD-P1); the PDF limit counts the filtered rows |
 | K3 | A CSV does not name the scope | CSV and Excel name the device groups | They name the filter too (A5, W3) |
-| K4 | The assistant checks a config in the last wave | It stores a config as sent | The check moves to release 1 (A4). Otherwise a `selection` could be stored before it is allowed |
+| K4 | The assistant's tool learns `selection` in the last wave | Two writers, one check planned late | One check for every writer in release 1 (A4), so that no `selection` is stored before it is allowed |
 | K5 | The builder mounts `FilterBuilder` | `FilterBar` exists and is the shared bar | W4 mounts `FilterBar` |
 
 ## Releases and compatibility
@@ -298,7 +298,7 @@ The merge of A7 waits until N is tagged.
 | New page (N+1), server N | A filter or a column choice in the preview or in Save is a 400 with words. Nothing is stored |
 | New page (N+1), server N−1 | That server would ignore `selection` without a word. So Save and Generate with a `selection` first need an answer to **this same config** that holds `rowCountBeforeFilter`, which every server from N on sends with a preview. If there is none yet, they ask for one with `previewRows: 1`. Without that number nothing is saved or generated, and the page says "This server cannot apply filters yet." |
 | Worker and API of different versions during an update | Both ship in one version. The builder stores no `selection` before N+1, so a worker of N−1 can meet one only after a rollback past N |
-| A `selection` that a script or the assistant stored before N | Possible, because the config is loose; it did nothing until then. Release N applies it if it is valid, and fails the run with `selection_invalid` if not. The release notes of N name the key as reserved |
+| A `selection` stored before N | It did nothing until then. Release N applies it if it is valid, and fails the run with `selection_invalid` if not. The release notes of N name the key as reserved |
 | "Use template" on a saved report, page N or older, server N+1 | The copy brings the period and the fixed filters, not `selection`. The new report holds every row, and its preview shows that. W5 brings the rest, in the same release as W4 |
 | Rollback | From N+1 to N at most. There runs stay right, and only editing a report with a `selection` is refused. The release notes of N+1 say so |
 
@@ -816,10 +816,10 @@ From `docs/testing/ui-coherence/dashboard-reports/`. "Stays" means that this pla
 | `/reports` | F1 to F5, F7, F9 | fixed on main by #15005, F7 partly ("Load more"; no runs per report) |
 | | F6 No reason for a missing action, F8 no search or sort, F10 browser window on Delete, F11 row of icons, F12 whole-page spinner, F13 tabs by hand | stay |
 
-## Open decisions
+## Decisions made after the spec
 
-**OD-P1. The software report's ceiling of 300,000 rows when it has a filter.** The rows are counted before one is
-read, so a filter that leaves 200 rows does not help a report that has 400,000.
+**OD-P1, ruled A on 2026-12-26. The software report's ceiling of 300,000 rows when it has a filter.** The rows are
+counted before one is read, so a filter that leaves 200 rows does not help a report that has 400,000.
 - A: refuse as today, before the filter. The message already says to narrow the report with a device group. No new code.
 - B: count after the filter. The rows must then be read in parts and filtered on the way, with its own limits and tests.
-- Now: A. **Recommend A**: the ceiling protects the API's memory, and the filter runs on rows that are already in memory.
+- **Ruled: A.** The ceiling protects the API's memory, and the filter runs on rows that are already in memory.
