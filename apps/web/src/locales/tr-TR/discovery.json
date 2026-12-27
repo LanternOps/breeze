@@ -344,7 +344,8 @@
       "prefix": "\"{{value}}\": önek uzunluğu 0–32 olmalıdır",
       "subnetRequired": "En az bir alt ağ veya IP adresi gerekli.",
       "subnetTooLarge": "\"{{value}}\": alt ağ çok büyük. Aracı, {{limit}} adresten büyük alt ağları (/16'dan büyük) atlar; daha küçük aralıklara bölün",
-      "communityRequired": "Topluluk adı olmadan bu ayarlar SNMP verisi toplamaz. Bir tane girin (birçok cihaz \"public\" kullanır) ya da SNMP yöntemini kapatın."
+      "communityRequired": "Topluluk adı olmadan bu ayarlar SNMP verisi toplamaz. Bir tane girin (birçok cihaz \"public\" kullanır) ya da SNMP yöntemini kapatın.",
+      "dayOfMonthRequired": "1 ile 28 arasında bir gün girin."
     },
     "actions": {
       "saveProfile": "Profili Kaydet"
@@ -594,7 +595,8 @@
       "resetFilters": "Filtreleri sıfırla",
       "clearFilters": "Filtreleri temizle",
       "loadMore": "Daha fazla yükle",
-      "loadingMore": "Daha fazlası yükleniyor..."
+      "loadingMore": "Daha fazlası yükleniyor...",
+      "showAcknowledged": "Onaylananları da göster"
     },
     "columns": {
       "detected": "Algılandı",
@@ -610,7 +612,8 @@
       "noProfilesDescription": "Ağ değişikliği etkinlikleri, keşif profilleri tarafından oluşturulur. Bir profil oluşturun ve yeni, değiştirilmiş veya kaybolan cihazları kaydetmek için Uyarı'yı ​​etkinleştirin.",
       "noProfilesTitle": "Değişiklikleri izlemeye başlamak için bir ağ keşif profili oluşturun.",
       "profileAlertingDisabled": "“{{profile}}” üzerindeki keşif taramaları, söz konusu profilde Uyarı etkinleştirilene kadar değişiklikleri kaydetmez.\nAğ değişikliklerini izlemeye başlamak için profil ayarlarında (Profiller sekmesi) ",
-      "enableAlertingSuffix": "."
+      "enableAlertingSuffix": ".",
+      "noneUnacknowledged": "Onaylanmamış değişiklik olayı yok."
     },
     "errors": {
       "acknowledgeEvent": "Etkinlik onaylanamadı",

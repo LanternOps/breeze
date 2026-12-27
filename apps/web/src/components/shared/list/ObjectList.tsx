@@ -77,6 +77,8 @@ export interface ObjectListProps<Row, Q = unknown> {
   hashPrefix?: string;
   /** Accessible name of the table. */
   label: string;
+  /** What the list holds, in the plural and translated ('scripts'), for "No scripts match". */
+  object: string;
   columns: ListColumn<Row>[];
   defaultColumns: string[];
   source: ListSource<Row, Q>;
@@ -221,6 +223,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     listId,
     hashPrefix,
     label,
+    object,
     columns,
     defaultColumns,
     source,
@@ -542,7 +545,10 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
   else if (data.error) view = { kind: 'error', message: data.error.message, retryable: data.error.kind !== 'invalid' };
   else if (!data.loaded) view = { kind: 'loading' };
   else if (pageRows.length === 0 && (data.total === 0 || (data.total === null && hash.page === 1))) {
-    view = userFiltered ? { kind: 'noMatch' } : { kind: 'empty' };
+    // Without a single row to filter it is not the filter that leaves none. Only a static source
+    // knows that: a server's page counts what matched.
+    const nothingAtAll = source.kind === 'static' && source.rows.length === 0;
+    view = userFiltered && !nothingAtAll ? { kind: 'noMatch' } : { kind: 'empty' };
   }
 
   // A permission denial is drawn alone (as the pages draw AccessDenied): no
@@ -681,6 +687,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
           <ListStates
             state={view}
             columnCount={shown.length + 1}
+            object={object}
             overrides={states}
             onRetry={data.retry}
             onClearFilters={userFiltered || held ? clearFilters : undefined}

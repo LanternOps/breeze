@@ -22,10 +22,10 @@ vi.mock('../../stores/auth', async (importOriginal) => ({
   fetchWithAuth: vi.fn(),
   useAuthStore: Object.assign(
     (selector?: (s: { user: { id: string; permissions: unknown[] } }) => unknown) => {
-      const s = { user: { id: 'user-1', permissions: [] } };
+      const s = { user: { id: 'user-1', permissions: [{ resource: 'tickets', action: 'write' }] } };
       return selector ? selector(s) : s;
     },
-    { getState: () => ({ user: { id: 'user-1', permissions: [] } }) },
+    { getState: () => ({ user: { id: 'user-1', permissions: [{ resource: 'tickets', action: 'write' }] } }) },
   ),
 }));
 

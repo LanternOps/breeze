@@ -25,6 +25,7 @@ export function CisListSearch({ list, scope, testId }: {
 export function CisListView<Row, F extends Record<string, readonly string[]>>({
   list,
   label,
+  object,
   loadingLabel,
   emptyText,
   head,
@@ -34,6 +35,8 @@ export function CisListView<Row, F extends Record<string, readonly string[]>>({
 }: {
   list: CisList<Row, F>;
   label: string;
+  /** What the rows are, in the plural (`NoMatchState`). */
+  object: string;
   loadingLabel: string;
   emptyText: string;
   /** The header cells. */
@@ -59,7 +62,7 @@ export function CisListView<Row, F extends Record<string, readonly string[]>>({
     content = <LoadingState layout="rows" columns={columnCount} label={loadingLabel} testId={`${testId}-loading`} />;
   } else if (rows.length === 0 && total === 0) {
     content = narrowed
-      ? <NoMatchState size="sm" onClearFilters={view.clear} testId={`${testId}-no-match`} />
+      ? <NoMatchState object={object} size="sm" onClearFilters={view.clear} testId={`${testId}-no-match`} />
       : <EmptyState size="sm" title={emptyText} testId={`${testId}-empty`} />;
   } else {
     content = (

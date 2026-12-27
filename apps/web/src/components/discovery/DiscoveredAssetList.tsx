@@ -5,6 +5,7 @@ import { CheckCircle2, Filter, Signal } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import AssetDetailModal, { reachabilityLine, type AssetDetail, type AssetReachability } from './AssetDetailModal';
 import AccessDenied from '../shared/AccessDenied';
+import { usePermissions } from '../../lib/permissions';
 import { fetchWithAuth } from '../../stores/auth';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { ResponsiveTable, DataCard, CardField, CardActions } from '../shared/ResponsiveTable';
@@ -295,6 +296,9 @@ export default function DiscoveredAssetList({ timezone, siteId, profileNames, pr
   const profileFilter = filters.profile ?? null;
   const subnetFilter = filters.subnet ?? null;
   const [selectedAssetIds, setSelectedAssetIds] = useState<Set<string>>(new Set());
+  // Approve and Dismiss are all that a selection is for.
+  const { can } = usePermissions();
+  const mayDecide = can('devices', 'write');
   const [bulkActing, setBulkActing] = useState<'approve' | 'dismiss' | null>(null);
 
   // Only the newest read answers: a row's change can end after the site changed.
@@ -661,7 +665,7 @@ export default function DiscoveredAssetList({ timezone, siteId, profileNames, pr
         )}
       </div>
 
-      <div className="mt-3 flex flex-wrap items-center gap-2">
+      {mayDecide && <div className="mt-3 flex flex-wrap items-center gap-2">
         <button
           type="button"
           onClick={toggleSelectAllVisible}
@@ -698,7 +702,7 @@ export default function DiscoveredAssetList({ timezone, siteId, profileNames, pr
             {t('discoveredAssetList.tooManySelected', { limit: BULK_LIMIT, count: selectedCount })}
           </p>
         )}
-      </div>
+      </div>}
 
       <ResponsiveTable
         className="mt-4"
@@ -706,7 +710,7 @@ export default function DiscoveredAssetList({ timezone, siteId, profileNames, pr
           <table className="min-w-full divide-y">
             <thead className="bg-muted/40">
               <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                <th className="px-4 py-3 w-10">
+                {mayDecide && <th className="px-4 py-3 w-10">
                   <input
                     type="checkbox"
                     aria-label={t('discoveredAssetList.actions.selectAllVisibleAssets')}
@@ -714,7 +718,7 @@ export default function DiscoveredAssetList({ timezone, siteId, profileNames, pr
                     onChange={toggleSelectAllVisible}
                     className="h-4 w-4 rounded border-muted-foreground/40"
                   />
-                </th>
+                </th>}
                 <th className="px-4 py-3">{t('discoveredAssetList.columns.host')}</th>
                 <th className="px-4 py-3">{t('common:labels.type')}</th>
                 <th className="px-4 py-3">{t('discoveredAssetList.columns.approval')}</th>
@@ -725,7 +729,7 @@ export default function DiscoveredAssetList({ timezone, siteId, profileNames, pr
             <tbody className="divide-y">
               {filteredAssets.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-4 py-6 text-center text-sm text-muted-foreground">
+                  <td colSpan={mayDecide ? 6 : 5} className="px-4 py-6 text-center text-sm text-muted-foreground">
                     {assets.length === 0 ? t('discoveredAssetList.empty') : t('discoveredAssetList.emptyFiltered')}
                   </td>
                 </tr>
@@ -736,7 +740,7 @@ export default function DiscoveredAssetList({ timezone, siteId, profileNames, pr
                     onClick={() => setSelectedAsset(toDetail(asset))}
                     className={`cursor-pointer transition ${asset.approvalStatus === 'pending' ? 'bg-warning/5 hover:bg-warning/10' : 'hover:bg-muted/40'}`}
                   >
-                    <td className="px-4 py-3 align-top">
+                    {mayDecide && <td className="px-4 py-3 align-top">
                       <input
                         type="checkbox"
                         aria-label={t('discoveredAssetList.actions.selectAsset', { asset: asset.hostname || asset.ip })}
@@ -745,7 +749,7 @@ export default function DiscoveredAssetList({ timezone, siteId, profileNames, pr
                         onChange={() => toggleAssetSelection(asset.id)}
                         className="mt-0.5 h-4 w-4 rounded border-muted-foreground/40"
                       />
-                    </td>
+                    </td>}
                     <td className="px-4 py-3">{renderHostInfo(asset)}</td>
                     <td className="px-4 py-3 align-top">{renderTypeBadge(asset)}</td>
                     <td className="px-4 py-3 align-top">{renderApprovalBadge(asset)}</td>
@@ -772,14 +776,14 @@ export default function DiscoveredAssetList({ timezone, siteId, profileNames, pr
                 className={asset.approvalStatus === 'pending' ? 'bg-warning/5' : undefined}
               >
                 <div className="flex items-start gap-3">
-                  <input
+                  {mayDecide && <input
                     type="checkbox"
                     aria-label={t('discoveredAssetList.actions.selectAsset', { asset: asset.hostname || asset.ip })}
                     checked={selectedAssetIds.has(asset.id)}
                     onClick={event => event.stopPropagation()}
                     onChange={() => toggleAssetSelection(asset.id)}
                     className="mt-1 h-4 w-4 shrink-0 rounded border-muted-foreground/40"
-                  />
+                  />}
                   <div className="min-w-0 flex-1">{renderHostInfo(asset)}</div>
                 </div>
                 <div className="mt-3 space-y-2 border-t pt-3">

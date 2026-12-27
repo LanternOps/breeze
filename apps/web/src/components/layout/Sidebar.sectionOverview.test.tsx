@@ -91,9 +91,11 @@ describe('Sidebar: a section overview entry is lit on its own page only (#14388)
     ['/monitoring', '/monitoring', 'fleet-management'],
     ['/monitoring/printers', '/monitoring/printers', 'fleet-management'],
     ['/backup/jobs', '/backup', 'backup'],
-    ['/tickets/123', '/tickets', 'service-desk'],
-    // More settings is the Settings catch-all (#6220): a settings page without an entry still lights it.
-    ['/settings/profile', '/settings', 'settings'],
+    ['/tickets/123', '/tickets', null],
+    // Settings is the catch-all (#6220): a settings page without an entry of its own lights it.
+    ['/settings/profile', '/settings', null],
+    ['/settings/ai-usage', '/settings', null],
+    ['/settings/users', '/settings', null],
   ])('%s lights %s', async (path, href, section) => {
     const container = await renderAt(path);
     expect(active(container)).toEqual([href]);

@@ -242,6 +242,25 @@ export function mayOffer(
   return before > 0 && after.unsupported.length <= before;
 }
 
+/** The condition at a refusal's path; undefined where the refusal is of a group. */
+function conditionAt(group: FilterConditionGroup, path: readonly number[]): FilterCondition | undefined {
+  const entry = path.reduce<FilterCondition | FilterConditionGroup | undefined>((at, i) => (at && isGroup(at) ? at.conditions[i] : undefined), group);
+  return entry && !isGroup(entry) ? entry : undefined;
+}
+
+/**
+ * Why the rows as they stand may not be applied. A refused condition that came with the filter does not
+ * hold back an edit beside it; one made here does, also when the filter was refused before.
+ */
+export function rowRefusals(supports: FilterSupports | undefined, now: FilterConditionGroup | null, next: FilterConditionGroup | null): string[] {
+  if (!next) return [];
+  const refused = (group: FilterConditionGroup) => refusals(supports, group)
+    .flatMap(({ path, reason }) => { const c = conditionAt(group, path); return c ? [{ key: JSON.stringify(c), reason }] : []; });
+  const before = new Set(now ? refused(now).map((r) => r.key) : []);
+  const made = refused(next).filter((r) => !before.has(r.key)).map((r) => r.reason);
+  return made.length > 0 ? [...new Set(made)] : editRefusals(supports, now, next);
+}
+
 /**
  * Why an edit may not be applied: the reasons `supports` gives against `next`, the filter it would
  * make; none when it may. `index` is the edited entry's place: one refused there is refused also

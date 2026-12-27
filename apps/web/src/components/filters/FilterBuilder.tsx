@@ -97,13 +97,13 @@ export function FilterBuilder({
   return (
     <div className={`space-y-4 ${className}`}>
       <div className="rounded-lg border bg-card p-4">
-        <div className="flex items-center justify-between mb-4">
-          <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+          <div className="flex min-w-0 max-w-full items-center gap-2">
             <span className="text-sm font-medium">{t('filters.match')}</span>
             <select
               value={value.operator}
               onChange={(e) => handleOperatorChange(e.target.value as 'AND' | 'OR')}
-              className="rounded-md border bg-background px-2 py-1.5 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+              className="min-w-0 rounded-md border bg-background px-2 py-1.5 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
             >
               <option value="AND">{t('filters.allConditions')}</option>
               <option value="OR">{t('filters.anyCondition')}</option>
@@ -131,13 +131,13 @@ export function FilterBuilder({
 
         <div className="space-y-2">
           {value.conditions.map((condition, index) => (
-            <div key={index} className="flex items-start gap-2">
+            <div key={index} className="flex items-start gap-2 max-sm:flex-col max-sm:items-stretch">
               {index > 0 && (
                 <div className="flex h-10 w-12 items-center justify-center text-xs font-medium text-muted-foreground">
                   {value.operator}
                 </div>
               )}
-              <div className={`flex-1 ${index === 0 ? 'ml-14' : ''}`}>
+              <div className={`min-w-0 flex-1 ${index === 0 ? 'ml-14 max-sm:ml-0' : ''}`}>
                 {isConditionGroup(condition) ? (
                   <ConditionGroup
                     value={condition}
