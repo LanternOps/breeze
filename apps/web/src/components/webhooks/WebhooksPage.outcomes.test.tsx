@@ -164,6 +164,22 @@ describe('WebhooksPage after an action', () => {
   });
 });
 
+describe('WebhooksPage beside a wide history', () => {
+  // jsdom has no layout. A grid column grows to its content unless it has
+  // min-w-0, and then the page scrolls sideways instead of the table.
+  it('lets both columns shrink, so that the table scrolls in its own box', async () => {
+    serve([hook({ partnerId: 'p-1', orgId: null, url: `https://hooks.example.com/${'x'.repeat(120)}` })]);
+    render(<WebhooksPage />);
+    const box = (await screen.findByText('HTTP 500')).closest<HTMLElement>('.overflow-x-auto')!;
+    expect(within(box).getByRole('columnheader', { name: 'Organization' })).toBeInTheDocument();
+    const grid = box.closest<HTMLElement>('.grid')!;
+    expect(grid.children).toHaveLength(2);
+    for (const column of grid.children) expect(column).toHaveClass('min-w-0');
+    // The list cuts the address; the details show all of it, on several lines.
+    expect(within(grid).getByText(/^https:\/\/hooks/)).toHaveClass('break-words');
+  });
+});
+
 describe('WebhooksPage with an empty history', () => {
   it('names the retention when the row still counts deliveries', async () => {
     serve([hook({ successCount: 12, failureCount: 1 })], []);

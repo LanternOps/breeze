@@ -241,6 +241,7 @@
     "unknownOwner": "Utente sconosciuto",
     "ownerOnlyTooltip": "Solo {{owner}} può emettere o ruotare le chiavi",
     "principalExpiredTooltip": "Questa entità servizio è scaduta. Serve prima una scadenza successiva.",
+    "principalDisabledTooltip": "Questa entità servizio è disabilitata. Bisogna prima riabilitarla.",
     "keyExpiredTooltip": "Una chiave scaduta non può essere ruotata.",
     "ownerOnlyScopeTooltip": "Solo {{owner}} può aggiungere ambiti",
     "ownerOnlyEditNotice": "Puoi rinominare, restringere o accorciare questo principal. Solo {{owner}} può aggiungere ambiti, estenderne la scadenza o allentare gli IP di origine.",
