@@ -2075,6 +2075,8 @@
         },
         "ticketFallback": "Ticket",
         "stopTimer": "Arrêter le minuteur",
+        "longTimer": "Entrée de temps enregistrée. Le minuteur a tourné pendant {{duration}}. Si vous avez arrêté de travailler plus tôt, corrigez la fin.",
+        "openEntry": "Ouvrir l’entrée",
         "descriptionPlaceholder": "Sur quoi avez-vous travaillé ?",
         "billable": "Facturable",
         "stopAndSave": "Arrêter et enregistrer"
@@ -2085,6 +2087,8 @@
           "approvedImmutable": "Les entrées approuvées ne peuvent être modifiées que par un administrateur.",
           "notOwnEntry": "Vous ne pouvez modifier que vos propres entrées de temps.",
           "entryBilled": "Cette entrée a été facturée et ne peut pas être supprimée. Annulez d’abord la facture.",
+          "entryBilledEdit": "Cette entrée a été facturée. Seule sa description peut encore être modifiée.",
+          "entryDrawnByBlock": "Cette entrée a été déduite d’un bloc d’heures prépayées. Seule sa description peut encore être modifiée.",
           "notOwnEntryDelete": "Vous ne pouvez supprimer que vos propres entrées de temps.",
           "entryDeleteLost": "L’entrée a changé pendant sa suppression. Rechargez et réessayez.",
           "entryNotFound": "Cette entrée n’existe plus."
@@ -2101,6 +2105,10 @@
           "bulkApproved": "{{count}} approuvé",
           "bulkUnapproved": "{{count}} non approuvé",
           "entryUpdated": "Entrée mise à jour",
+          "entryMoved": "Entrée mise à jour. Elle figure maintenant à la date du {{day}}, dans la semaine du {{week}}.",
+          "entryMovedNotKnown": "Aucune réponse n’est arrivée; on ignore donc si l’enregistrement a eu lieu. Si c’est le cas, l’entrée figure maintenant à la date du {{day}}, dans la semaine du {{week}}. Vérifiez-y avant de réessayer.",
+          "entryListed": "Entrée mise à jour. La feuille de temps la place au {{day}}.",
+          "approvalRemoved": "Son approbation a été retirée; elle doit donc être approuvée de nouveau.",
           "entryDeleted": "Entrée supprimée"
         },
         "skipped": {
@@ -2137,6 +2145,19 @@
         "nonBillable": "non facturable",
         "running": "En cours",
         "editEntry": "Modifier l’entrée {{entry}}",
+        "linkMissing": "L’entrée de ce lien ne se trouve pas dans cette semaine. Elle a peut-être été déplacée ou supprimée.",
+        "times": {
+          "start": "Début",
+          "end": "Fin",
+          "startDay": "Jour de début",
+          "startTime": "Heure de début",
+          "endDay": "Jour de fin",
+          "endTime": "Heure de fin",
+          "duration": "Durée : {{duration}}",
+          "missing": "Saisissez un jour et une heure.",
+          "skipped": "Cette heure n’existe pas ce jour-là, car les horloges sont avancées. Saisissez une autre heure.",
+          "endNotAfterStart": "La fin doit être postérieure au début."
+        },
         "total": "Total : {{duration}}",
         "billableTotal": "Facturable : {{duration}}",
         "billedVsWorked": "{{worked}} h travaillées · {{billed}} h facturées",
@@ -2425,15 +2446,6 @@
       "FindingsFeed": {
         "title": "Constats du parc",
         "description": "Des tendances communes à plusieurs appareils qui méritent une seule action",
-        "filters": {
-          "orgLabel": "Filtrer par organisation",
-          "kindLabel": "Filtrer par type de constat",
-          "severityLabel": "Filtrer par gravité",
-          "statusLabel": "Filtrer par statut",
-          "allOrgs": "Toutes les organisations",
-          "allKinds": "Tous les types de constat",
-          "allSeverities": "Toutes les gravités"
-        },
         "kinds": {
           "metricAnomalyPattern": "Anomalie de métrique",
           "logCorrelation": "Corrélation de journaux",
@@ -2452,7 +2464,6 @@
           "resolved": "Résolu"
         },
         "status": {
-          "active": "Ouverts et pris en charge",
           "dismissed": "Rejetés",
           "resolved": "Résolus"
         },
@@ -2463,8 +2474,6 @@
         "loadMore": "Charger plus",
         "empty": {
           "title": "Le parc est sain",
-          "noMatchesTitle": "Aucun constat correspondant",
-          "body": "Aucun constat ne correspond à ces filtres pour l'instant.",
           "orgTitle": "{{name}} n'a aucun constat",
           "orgTitleNameless": "Cette organisation n'a aucun constat",
           "bodyClean": "Aucun constat ouvert ou pris en compte pour le moment."
@@ -3531,6 +3540,37 @@
       "missing": "Impossible à lire :",
       "condition": "Une condition",
       "group": "Un groupe de conditions"
+    }
+  },
+  "fleetFindingFilters": {
+    "kind": "Type de constat",
+    "severity": "Gravité",
+    "object": "constats",
+    "organization": "Organisation",
+    "organizationNotKnown": "Organisation : nom inconnu",
+    "selectLoaded": "Sélectionner tous les constats chargés",
+    "newestOnly": "Seuls les {{formatted}} constats résolus les plus récents sont affichés.",
+    "refused": {
+      "nested": "Les conditions sur les constats ne peuvent être jointes que par ET, hors d’un groupe",
+      "twice": "La liste accepte une seule condition sur ce champ",
+      "notHere": "La liste des constats ne peut pas être filtrée par ceci",
+      "organization": "Une organisation est choisie en haut de la page. Choisissez-y Toutes les organisations pour filtrer par une autre",
+      "resolvedAlone": "Les constats résolus ne peuvent être listés que seuls, sans autre état"
+    },
+    "dismiss": {
+      "action": "Rejeter",
+      "title_one": "Rejeter {{formatted}} constat?",
+      "title_other": "Rejeter {{formatted}} constats?",
+      "message": "Les constats rejetés quittent la liste des constats ouverts et pris en charge. Chacun peut être rouvert plus tard.",
+      "note": "Note (facultative)",
+      "noteOnEach": "La note est enregistrée sur chaque constat rejeté.",
+      "noteOneOrganization": "Les constats sélectionnés appartiennent à plusieurs organisations. Une note peut être ajoutée pour les constats d’une seule organisation.",
+      "onlyActive": "Seuls les constats ouverts et pris en charge peuvent être rejetés",
+      "done_one": "{{formatted}} constat rejeté",
+      "done_other": "{{formatted}} constats rejetés",
+      "partial": "{{dismissed}} constats rejetés sur {{total}}",
+      "noAnswer": "aucune réponse reçue, on ne sait donc pas s’il a été rejeté",
+      "failed": "il n’a pas pu être rejeté"
     }
   },
   "recordPage": {

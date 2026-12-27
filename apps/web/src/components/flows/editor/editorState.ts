@@ -99,6 +99,24 @@ export function withSavedDocument(state: EditorState, sentText: string, savedDef
   return editorFromDocument(savedDefinition);
 }
 
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+export type FirstSaveAddition = 'eventLimit' | 'eventLimitAndRunNow' | 'runNow';
+
+/**
+ * What storing `next` over a flow stored as version 1 adds, or null (#13824).
+ * A version 2 flow has the event run limit when an event starts it, and Run
+ * now whatever its triggers; of the version 1 flows only a manual one has Run
+ * now. A document typed as version 1 is stored as version 1 and adds nothing.
+ */
+export function firstSaveAddition(stored: unknown, next: unknown): FirstSaveAddition | null {
+  if (!isRecord(stored) || stored.version !== 1 || !isRecord(next) || next.version !== 2) return null;
+  const eventLimit = Array.isArray(next.triggers) && next.triggers.some((tr) => isRecord(tr) && tr.kind === 'event');
+  const runNow = !(isRecord(stored.trigger) && stored.trigger.type === 'manual');
+  if (eventLimit) return runNow ? 'eventLimitAndRunNow' : 'eventLimit';
+  return runNow ? 'runNow' : null;
+}
+
 export function withText(state: EditorState, text: string): EditorState {
   return { ...state, text };
 }

@@ -247,6 +247,20 @@ describe('acceptQuote deposit snapshot', () => {
       expect(setMock.mock.calls[0]![0]).toMatchObject({ dueDate: '2026-10-07' });
     });
 
+    it.each([
+      ['America/New_York', '2027-01-01T03:00:00Z', '2026-12-31', '2027-01-30', 2026],
+      ['Pacific/Auckland', '2026-12-31T20:00:00Z', '2027-01-01', '2027-01-31', 2027],
+      ['Mars/Olympus', '2027-01-01T03:00:00Z', '2027-01-01', '2027-01-31', 2027],
+    ])("issues on the partner's own calendar day: %s at %s", async (timezone, at, issueDate, dueDate, year) => {
+      vi.setSystemTime(new Date(at));
+      queueAcceptHappyPath({}, {}, { timezone });
+      await acceptQuote(baseParams);
+      const setMock = (db as unknown as Chain).set;
+      expect(setMock.mock.calls[0]![0]).toMatchObject({ issueDate, dueDate, invoiceNumber: `INV-${year}-0001` });
+      const execute = (db as unknown as { execute: Chain['set'] }).execute;
+      expect(new PgDialect().sqlToQuery(execute.mock.calls[0]![0] as SQL).params[1]).toBe(year);
+    });
+
     it('joins the quote org onto the partner read (scoped to the same partner)', async () => {
       queueAcceptHappyPath({}, {}, { termsDays: 30, orgTermsDays: 5 });
       await acceptQuote(baseParams);

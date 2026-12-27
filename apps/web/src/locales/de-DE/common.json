@@ -2075,6 +2075,8 @@
         },
         "ticketFallback": "Ticket",
         "stopTimer": "Stoppen Sie den Timer",
+        "longTimer": "Zeiteintrag gespeichert. Der Timer lief {{duration}}. Falls Sie früher aufgehört haben, korrigieren Sie das Ende.",
+        "openEntry": "Eintrag öffnen",
         "descriptionPlaceholder": "Woran haben Sie gearbeitet?",
         "billable": "Abrechnungsfähig",
         "stopAndSave": "Stoppen und speichern"
@@ -2085,6 +2087,8 @@
           "approvedImmutable": "Genehmigte Einträge können nur von einem Administrator geändert werden.",
           "notOwnEntry": "Sie können nur Ihre eigenen Zeiteinträge bearbeiten.",
           "entryBilled": "Dieser Eintrag wurde bereits abgerechnet und kann nicht gelöscht werden. Stornieren Sie zuerst die Rechnung.",
+          "entryBilledEdit": "Dieser Eintrag wurde in Rechnung gestellt. Nur seine Beschreibung kann noch geändert werden.",
+          "entryDrawnByBlock": "Dieser Eintrag wurde von einem Kontingent vorausbezahlter Stunden abgezogen. Nur seine Beschreibung kann noch geändert werden.",
           "notOwnEntryDelete": "Sie können nur Ihre eigenen Zeiteinträge löschen.",
           "entryDeleteLost": "Der Eintrag wurde während des Löschens geändert. Neu laden und erneut versuchen.",
           "entryNotFound": "Dieser Eintrag existiert nicht mehr."
@@ -2101,6 +2105,10 @@
           "bulkApproved": "{{count}} genehmigt",
           "bulkUnapproved": "{{count}} nicht genehmigt",
           "entryUpdated": "Eintrag aktualisiert",
+          "entryMoved": "Eintrag aktualisiert. Er steht jetzt unter {{day}}, in der Woche vom {{week}}.",
+          "entryMovedNotKnown": "Es kam keine Antwort, daher ist nicht bekannt, ob dies gespeichert wurde. Falls ja, steht der Eintrag jetzt unter {{day}}, in der Woche vom {{week}}. Sehen Sie dort nach, bevor Sie es erneut versuchen.",
+          "entryListed": "Eintrag aktualisiert. Der Stundenzettel führt ihn unter {{day}}.",
+          "approvalRemoved": "Die Genehmigung wurde entfernt, daher muss er erneut genehmigt werden.",
           "entryDeleted": "Eintrag gelöscht"
         },
         "skipped": {
@@ -2137,6 +2145,19 @@
         "nonBillable": "Nicht abrechenbar",
         "running": "läuft",
         "editEntry": "Eintrag {{entry}} bearbeiten",
+        "linkMissing": "Der Eintrag dieses Links steht nicht in dieser Woche. Möglicherweise wurde er verschoben oder gelöscht.",
+        "times": {
+          "start": "Beginn",
+          "end": "Ende",
+          "startDay": "Tag des Beginns",
+          "startTime": "Uhrzeit des Beginns",
+          "endDay": "Tag des Endes",
+          "endTime": "Uhrzeit des Endes",
+          "duration": "Dauer: {{duration}}",
+          "missing": "Geben Sie einen Tag und eine Uhrzeit ein.",
+          "skipped": "Diese Uhrzeit gibt es an diesem Tag nicht, weil die Uhren vorgestellt werden. Geben Sie eine andere Uhrzeit ein.",
+          "endNotAfterStart": "Das Ende muss nach dem Beginn liegen."
+        },
         "total": "Gesamt: {{duration}}",
         "billableTotal": "Abrechnungsfähig: {{duration}}",
         "billedVsWorked": "{{worked}} Std. gearbeitet · {{billed}} Std. abgerechnet",
@@ -2425,15 +2446,6 @@
       "FindingsFeed": {
         "title": "Flotten-Befunde",
         "description": "Geräteübergreifende Muster, die eine einzige Maßnahme statt vieler verdienen",
-        "filters": {
-          "orgLabel": "Nach Organisation filtern",
-          "kindLabel": "Nach Befundtyp filtern",
-          "severityLabel": "Nach Schweregrad filtern",
-          "statusLabel": "Nach Status filtern",
-          "allOrgs": "Alle Organisationen",
-          "allKinds": "Alle Befundtypen",
-          "allSeverities": "Alle Schweregrade"
-        },
         "kinds": {
           "metricAnomalyPattern": "Metrik-Anomalie",
           "logCorrelation": "Log-Korrelation",
@@ -2452,7 +2464,6 @@
           "resolved": "Behoben"
         },
         "status": {
-          "active": "Offen und bestätigt",
           "dismissed": "Verworfen",
           "resolved": "Behoben"
         },
@@ -2463,8 +2474,6 @@
         "loadMore": "Weitere laden",
         "empty": {
           "title": "Die Flotte ist sauber",
-          "noMatchesTitle": "Keine passenden Befunde",
-          "body": "Derzeit passt kein Befund zu diesen Filtern.",
           "orgTitle": "{{name}} hat keine Befunde",
           "orgTitleNameless": "Diese Organisation hat keine Befunde",
           "bodyClean": "Derzeit keine offenen oder bestätigten Befunde."
@@ -3531,6 +3540,37 @@
       "missing": "Nicht lesbar:",
       "condition": "Eine Bedingung",
       "group": "Eine Gruppe von Bedingungen"
+    }
+  },
+  "fleetFindingFilters": {
+    "kind": "Befundtyp",
+    "severity": "Schweregrad",
+    "object": "Befunde",
+    "organization": "Organisation",
+    "organizationNotKnown": "Organisation: Name nicht bekannt",
+    "selectLoaded": "Alle geladenen Befunde auswählen",
+    "newestOnly": "Nur die neuesten {{formatted}} behobenen Befunde werden angezeigt.",
+    "refused": {
+      "nested": "Bedingungen für Befunde können nur mit UND und außerhalb einer Gruppe verknüpft werden",
+      "twice": "Die Liste akzeptiert nur eine Bedingung für dieses Feld",
+      "notHere": "Die Befundliste kann hiernach nicht gefiltert werden",
+      "organization": "Oben auf der Seite ist eine Organisation ausgewählt. Wählen Sie dort „Alle Organisationen“, um nach einer anderen zu filtern",
+      "resolvedAlone": "Behobene Befunde können nur allein aufgelistet werden, ohne einen weiteren Status"
+    },
+    "dismiss": {
+      "action": "Verwerfen",
+      "title_one": "{{formatted}} Befund verwerfen?",
+      "title_other": "{{formatted}} Befunde verwerfen?",
+      "message": "Verworfene Befunde verschwinden aus der Liste der offenen und bestätigten Befunde. Jeder kann später wieder geöffnet werden.",
+      "note": "Notiz (optional)",
+      "noteOnEach": "Die Notiz wird bei jedem verworfenen Befund gespeichert.",
+      "noteOneOrganization": "Die ausgewählten Befunde gehören zu mehreren Organisationen. Eine Notiz ist nur für Befunde einer einzigen Organisation möglich.",
+      "onlyActive": "Nur offene und bestätigte Befunde können verworfen werden",
+      "done_one": "{{formatted}} Befund verworfen",
+      "done_other": "{{formatted}} Befunde verworfen",
+      "partial": "{{dismissed}} von {{total}} Befunden verworfen",
+      "noAnswer": "keine Antwort erhalten, daher ist unklar, ob er verworfen wurde",
+      "failed": "konnte nicht verworfen werden"
     }
   },
   "recordPage": {

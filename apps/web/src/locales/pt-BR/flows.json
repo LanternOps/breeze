@@ -888,6 +888,11 @@
     "limits": "Cada execução alcança no máximo {{devices}} dispositivos e envia no máximo {{notices}} notificações. Um fluxo tem no máximo {{steps}} etapas.",
     "save": "Salvar",
     "saveAndEnable": "Salvar e ativar",
+    "firstSave": {
+      "eventLimit": "Salvar atualiza este fluxo antigo. Quando ele estiver ativado, os eventos iniciam no máximo {{runs}} execuções por minuto em cada organização.",
+      "eventLimitAndRunNow": "Salvar atualiza este fluxo antigo. Quando ele estiver ativado, os eventos iniciam no máximo {{runs}} execuções por minuto em cada organização, e \"Executar agora\" fica disponível.",
+      "runNow": "Salvar atualiza este fluxo antigo. Quando ele estiver ativado, \"Executar agora\" fica disponível."
+    },
     "shadow": {
       "title": "Redefinir a comparação?",
       "message": "Este fluxo foi movido de um job e ainda está sendo comparado com ele. Salvar uma alteração redefine as evidências da comparação, e a comparação recomeça."
