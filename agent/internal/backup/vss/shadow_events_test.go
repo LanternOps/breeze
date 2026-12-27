@@ -42,6 +42,12 @@ func TestShadowLossOf(t *testing.T) {
 			volsnapEvent("volsnap", "36", ours, "C:", "C:"),
 		}, ShadowLossBusy},
 		{"a computer name in an old code page", []string{strings.Replace(volsnapEvent("volsnap", "36", ours, "C:", "C:"), "PC01", "B\xdcRO", 1)}, ShadowLossLimit},
+		{"named values, as newer drivers write them", []string{strings.NewReplacer(
+			"<EventData><Data>", "<EventData><Data Name='DeviceName'>", "<Data>C:", "<Data Name='VolumeName'>C:",
+		).Replace(volsnapEvent("Volsnap", "33", ours, "C:", "C:"))}, ShadowLossLimit},
+		{"values of an own shape", []string{strings.NewReplacer(
+			"<EventData>", "<UserData><Info xmlns='urn:x'>", "</EventData>", "</Info></UserData>", "<Data>", "<Name>", "</Data>", "</Name>",
+		).Replace(volsnapEvent("Volsnap", "25", ours, "C:", "C:"))}, ShadowLossBusy},
 		{"none", nil, ShadowLossUnknown},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

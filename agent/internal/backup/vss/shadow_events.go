@@ -29,6 +29,19 @@ func volsnapQuery(since time.Time) []string {
 	}
 }
 
+type eventValue struct {
+	Text   string       `xml:",chardata"`
+	Values []eventValue `xml:",any"`
+}
+
+func (v eventValue) texts() []string {
+	texts := []string{v.Text}
+	for _, inner := range v.Values {
+		texts = append(texts, inner.texts()...)
+	}
+	return texts
+}
+
 // shadowLossOf finds the first event that explains the loss of the copy of
 // volume ("C:") with this root.
 func shadowLossOf(events []byte, volume, root string) (ShadowLoss, error) {
@@ -41,9 +54,10 @@ func shadowLossOf(events []byte, volume, root string) (ShadowLoss, error) {
 				}
 				EventID int
 			}
-			// The device the event is about, the copied volume, the volume that
-			// keeps the copies.
-			Data []string `xml:"EventData>Data"`
+			// The values are in one or the other, depending on the driver: the
+			// device the event is about, the copied volume, the volume that keeps
+			// the copies.
+			EventData, UserData eventValue
 		} `xml:"Event"`
 	}
 	// wevtutil may write a computer name in the code page of the console.
@@ -60,7 +74,7 @@ func shadowLossOf(events []byte, volume, root string) (ShadowLoss, error) {
 			continue
 		}
 		about, of := "", ""
-		for _, value := range e.Data {
+		for _, value := range append(e.EventData.texts(), e.UserData.texts()...) {
 			value = strings.TrimSuffix(strings.TrimSpace(value), `\`)
 			if about == "" && strings.Contains(value, "HarddiskVolumeShadowCopy") {
 				about = value
