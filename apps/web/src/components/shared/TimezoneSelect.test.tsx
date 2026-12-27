@@ -159,7 +159,7 @@ describe('TimezoneSelect', () => {
   // user's real zone, silently, in the component built to stop exactly that.
   it('Escape in the open list stays there: the dialog around it does not close', () => {
     const outer = vi.fn();
-    render(<div onKeyDown={outer}><TimezoneSelect value="UTC" onChange={vi.fn()} testId="tz" /></div>);
+    render(<div onKeyDown={outer}><TimezoneSelect label="Time zone" value="UTC" onChange={vi.fn()} testId="tz" /></div>);
     fireEvent.click(screen.getByTestId('tz-trigger'));
     fireEvent.keyDown(screen.getByTestId('tz-search'), { key: 'Escape' });
     expect(screen.queryByTestId('tz-search')).toBeNull();
