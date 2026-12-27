@@ -930,7 +930,7 @@ it('the migration changes no row and is repeatable', async () => {
   await system(() => db.update(accountingEntityMappings).set({ pendingOp: null, pendingSince: null, createCheckedAt: null, syncStatus: 'error', lastError: 'QuickBooks rejected the invoice sync' })
     .where(and(eq(accountingEntityMappings.breezeEntityType, 'invoice'), eq(accountingEntityMappings.breezeEntityId, older))));
   const before = [await mapping(older), await mapping(owed), await mapping(synced)];
-  for (let i = 0; i < 2; i++) await replayMigration('2027-03-02-100000-billing-work-recovery.sql');
+  for (let i = 0; i < 2; i++) await replayMigration('2027-03-02-130100-billing-work-recovery.sql');
   expect([await mapping(older), await mapping(owed), await mapping(synced)]).toEqual(before);
 });
 

@@ -139,7 +139,7 @@ export const contractBillingPeriods = pgTable('contract_billing_periods', {
   generatedAt: timestamp('generated_at').defaultNow().notNull(),
   // The invoice that Breeze issues and mails by itself (contracts.auto_issue),
   // remembered until that is done. Written and read by services/contractAutoIssue.ts
-  // only; migration 2027-03-02-100000 has the meaning of each state.
+  // only; migration 2027-03-02-130100 has the meaning of each state.
   autoIssueState: text('auto_issue_state').$type<'pending' | 'done' | 'left' | 'failed'>(),
   autoIssueOwedAt: timestamp('auto_issue_owed_at', { withTimezone: true }),
   autoIssueAttempts: integer('auto_issue_attempts').notNull().default(0),
