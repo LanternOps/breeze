@@ -355,6 +355,7 @@ func (c *seedCheckpoint) settle(f backupFile, out fileUploadOutcome) error {
 		defer run.finishDedicated()
 	}
 	if out.committed() {
+		c.lastStored = c.lastTries
 		return nil
 	}
 	// Ordinary workers mark a cancelled request as stopped. An independent
@@ -364,11 +365,21 @@ func (c *seedCheckpoint) settle(f backupFile, out fileUploadOutcome) error {
 	}
 	if reason := run.interrupted(); reason != "" && (out.stopped || run.work.Err() != nil) && out.writerStillActive == nil && out.sourceGone == nil && out.endRun == nil {
 		run.reason = reason
+		if run.dedicated && reason != "stop_requested" && run.now().Sub(run.dedicatedStart) >= run.dedicatedBudget {
+			before := c.outstandingCount
+			if err := c.exhaustedAllowance(f); err != nil {
+				return err
+			}
+			// A file that is given up is no work for the next slice. The end
+			// of the allowance keeps this one from closing the series.
+			if c.lastTries && c.outstandingCount > before {
+				return nil
+			}
+			c.deferFile(f)
+			return nil
+		}
 		c.deferFile(f)
 		if run.dedicated {
-			if reason != "stop_requested" && run.now().Sub(run.dedicatedStart) >= run.dedicatedBudget {
-				return c.exhaustedAllowance(f)
-			}
 			run.skipped = journalLookupKey(f)
 		}
 		if reason != "stop_requested" && run.skipped == "" {
@@ -593,8 +604,14 @@ func (c *seedCheckpoint) uploadHeld(ctx context.Context, planner providers.Uploa
 			planner.PrepareUploads([]providers.PlannedUpload{{LocalPath: d.file.sourcePath, Key: d.key}})
 		}
 		run.beginAlone()
+		c.lastStored = false
 		if err := c.runFlight(ctx, []fileDecision{d}, true, visit, flush); err != nil {
 			return err
+		}
+		if c.lastStored {
+			if err := c.crashes.forgetPutOff(journalLookupKey(d.file)); err != nil {
+				return err
+			}
 		}
 		c.held = c.held[1:]
 		if c.stop != nil {
@@ -602,6 +619,13 @@ func (c *seedCheckpoint) uploadHeld(ctx context.Context, planner providers.Uploa
 		}
 	}
 	return nil
+}
+
+// allStored reports that the last file of the series was stored and nothing is
+// left. Its upload may have used up the share of this slice, which would leave
+// the series open for files that changed in the meantime.
+func (c *seedCheckpoint) allStored() bool {
+	return c.lastStored && c.reconcile != nil && !c.reconcile.pending && len(c.held) == 0 && c.stop == nil && c.dispatch.reason == "" && c.dispatch.skipReason == ""
 }
 
 // pendHeld leaves what this slice did not try to the next one.

@@ -82,6 +82,7 @@ type seedCheckpoint struct {
 
 	held           []fileDecision // put off to the end of the slice, bounded
 	lastTries      bool           // the end is reached
+	lastStored     bool           // the latest last try succeeded
 	outstandingWhy string         // the reason of the latest outstanding file
 
 	// Full counts, independent of the bounded manifest samples.

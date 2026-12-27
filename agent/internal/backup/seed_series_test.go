@@ -41,6 +41,7 @@ type seriesServer struct {
 	restart                   func()
 	promoted                  map[int]string
 	baseCount                 int64
+	remaining                 int64 // work left after the last promoted part
 	writes                    map[string]int
 }
 
@@ -337,6 +338,7 @@ func (s *seriesServer) promote(t *testing.T, j *BackupJob) *Snapshot {
 	}
 	s.promoted[s.next.Ordinal] = id
 	s.baseCount = int64(len(wire.Files))
+	s.remaining = r.BytesRemaining
 	s.base, s.att = id, att
 	s.next.BaseSnapshotID = &id
 	s.next.BaseManifestSHA256 = &att.ManifestSHA256

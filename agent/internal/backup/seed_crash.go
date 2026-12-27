@@ -378,6 +378,17 @@ func (c *seedCrashes) putOff(path string) error {
 	return c.appendRecord(item)
 }
 
+// forgetPutOff lets a stored file start from zero. It may change and be
+// uploaded again before the series closes.
+func (c *seedCrashes) forgetPutOff(path string) error {
+	item, err := c.lookup(path)
+	if err != nil || !item.putOff() {
+		return err
+	}
+	item.Path, item.Crashes = []byte(path), 0
+	return c.appendRecord(item)
+}
+
 func (c *seedCrashes) appendRecord(item outstandingRecord) error {
 	bucket := seedBucket(item.Path)
 	item.Previous = c.heads[bucket]

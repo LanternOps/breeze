@@ -278,12 +278,16 @@ func TestSeedPutOffLargeFile(t *testing.T) {
 			if closed == nil {
 				t.Fatalf("part %d: %+v", part, j.SeedResult)
 			}
-			if stored := slices.Contains(partNames(closed), "large"); stored != (part > 0) {
-				t.Fatalf("part %d: stored %v, %+v", part, stored, j.SeedResult)
+			// Nothing is left after it, so a part that took longer than its
+			// share still closes the series. Files that change every day
+			// would keep it open for ever.
+			done := part == 1
+			if stored := slices.Contains(partNames(closed), "large"); stored != done || (closed.CoverageKind == selectionComplete) != done {
+				t.Fatalf("part %d: %s, stored %v, %+v", part, closed.CoverageKind, stored, j.SeedResult)
 			}
-			if closed.CoverageKind == selectionComplete {
-				if len(closed.Files) != 4+part+1 {
-					t.Fatalf("finished backup holds %v", partNames(closed))
+			if done {
+				if j.SeedResult.StopReason != "inventory_exhausted" || j.SeedResult.BytesRemaining != 0 || len(closed.Files) != 6 {
+					t.Fatalf("%+v with %v", j.SeedResult, partNames(closed))
 				}
 				return
 			}
@@ -328,6 +332,61 @@ func TestSeedPutOffRemaining(t *testing.T) {
 	if part.CoverageKind != checkpointKind || j.SeedResult.BytesRemaining != 7 || !slices.Contains(partNames(part), "b") || slices.Contains(partNames(part), "a-put-off") {
 		t.Fatalf("%s with %v, remaining %d", part.CoverageKind, partNames(part), j.SeedResult.BytesRemaining)
 	}
+}
+
+// The server counts closing parts in which the work left does not shrink and
+// stops the series after three. A file that is given up is no work any more.
+func TestSeedPutOffTooLargeLeavesNoWork(t *testing.T) {
+	defer setUploadTimeoutFloorForTest(24 * time.Hour)()
+	synctest.Test(t, func(t *testing.T) {
+		s := newSeriesServer(t, 3)
+		s.slice(t, 100, "", "inventory_exhausted")
+		s.next.SliceKind = "reconcile"
+		large := settledFile(t, s.root, "large", strings.Repeat("l", 4096))
+		s.changeCrashes(t, func(c *seedCrashes) error { return c.putOff(large) })
+		// The first part measures the rate. Three whole windows follow.
+		left, without := int64(-1), 0
+		for range 6 {
+			part := s.slice(t, 100, "timed", "")
+			if part.CoverageKind == selectionComplete {
+				if o := part.Coverage.Outstanding; len(o) != 1 || o[0].Reason != "too_large_for_session" {
+					t.Fatalf("outstanding %+v", o)
+				}
+				return
+			}
+			if left >= 0 && s.remaining >= left {
+				without++
+			} else {
+				without = 0
+			}
+			if left = s.remaining; without == 3 {
+				t.Fatalf("the server stops the series with %d bytes left", left)
+			}
+			time.Sleep(24 * time.Hour)
+		}
+		t.Fatal("the series does not end")
+	})
+}
+
+// A stored file starts from zero. It may change and be uploaded again before
+// the series closes, and one more forced stop is then the first one.
+func TestSeedPutOffForgottenOnceStored(t *testing.T) {
+	s := newSeriesServer(t, 3)
+	s.slice(t, 100, "", "inventory_exhausted")
+	s.next.SliceKind = "reconcile"
+	name := settledFile(t, s.root, "a", "late")
+	s.changeCrashes(t, func(c *seedCrashes) error { return c.putOff(name) })
+	// The closing part stores it, but its result is lost.
+	if _, err := s.run(t, 100, ""); err != nil {
+		t.Fatal(err)
+	}
+	s.changeCrashes(t, func(c *seedCrashes) error {
+		item, err := c.lookup(name)
+		if item.putOff() || item.Reason != "" {
+			t.Errorf("record %+v", item)
+		}
+		return err
+	})
 }
 
 // Several files at once stay within the memory and retry limits.
