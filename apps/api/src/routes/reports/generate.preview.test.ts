@@ -7,12 +7,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 
 const ORG_A = '11111111-1111-4111-8111-111111111111';
+const ORG_B = '22222222-2222-4222-8222-222222222222';
 const PARTNER_ID = '33333333-3333-4333-8333-333333333333';
 const USER_ID = '44444444-4444-4444-8444-444444444444';
 
 const state = vi.hoisted(() => ({
   auth: null as unknown,
   orgAuthority: null as unknown,
+  partnerAuthority: null as unknown,
   /** `resource:action` pairs the caller holds. */
   granted: new Set<string>(),
 }));
@@ -41,14 +43,26 @@ vi.mock('../../services/auditEvents', () => ({ writeRouteAudit: vi.fn() }));
 
 vi.mock('../../services/siteScope', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../services/siteScope')>();
-  return { ...actual, resolveRequestReportAuthority: vi.fn(async () => state.orgAuthority) };
+  return {
+    ...actual,
+    resolveRequestReportAuthority: vi.fn(async () => state.orgAuthority),
+    resolveRequestPartnerReportAuthority: vi.fn(async () => state.partnerAuthority),
+  };
+});
+
+vi.mock('../../services/reportScope', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/reportScope')>();
+  return {
+    ...actual,
+    reportScopeFromAuthority: vi.fn(async () => ({ kind: 'partner', partnerId: PARTNER_ID, orgIds: [ORG_A, ORG_B] })),
+  };
 });
 
 import { generateRoutes } from './generate';
 import { generateReport } from '../../services/reportGenerationService';
 import { ReportTooManyRowsError } from '../../services/reportErrors';
 import { writeRouteAudit } from '../../services/auditEvents';
-import { siteScopeFingerprint } from '../../services/siteScope';
+import { partnerWideScope, siteScopeFingerprint } from '../../services/siteScope';
 
 const NOW = '2026-12-27T10:00:00.000Z';
 
@@ -70,6 +84,10 @@ function wholeReport() {
     summary: { total: 7, bySeverity: { critical: 3, low: 4 } },
     generatedAt: '2026-12-27T09:59:59.000Z',
   };
+}
+
+function lastAudit() {
+  return JSON.stringify(vi.mocked(writeRouteAudit).mock.lastCall?.[1]);
 }
 
 beforeEach(() => {
@@ -121,6 +139,12 @@ describe('POST /reports/generate with previewRows (#15373)', () => {
     expect((await res.json()).data).toEqual({ rows: [], rowCount: 0, rowCountBeforeFilter: 0 });
   });
 
+  it('answers a report that has no rows with an empty list, and keeps its summary', async () => {
+    vi.mocked(generateReport).mockResolvedValue({ summary: { devices: 3 } });
+    const res = await post({ type: 'executive_summary', previewRows: 5 });
+    expect((await res.json()).data).toEqual({ rows: [], rowCount: 0, rowCountBeforeFilter: 0, summary: { devices: 3 } });
+  });
+
   it('without previewRows the answer is unchanged', async () => {
     const res = await post({ type: 'alert_summary', format: 'pdf' });
     expect(res.status).toBe(200);
@@ -133,19 +157,17 @@ describe('POST /reports/generate with previewRows (#15373)', () => {
       + '{"title":"Alert 7","severity":"low"}],"rowCount":7,'
       + '"summary":{"total":7,"bySeverity":{"critical":3,"low":4}},"generatedAt":"2026-12-27T09:59:59.000Z"}}',
     );
-    expect(vi.mocked(writeRouteAudit).mock.lastCall?.[1]).toEqual({
-      orgId: ORG_A,
-      action: 'report.generate.adhoc',
-      resourceType: 'report',
-      details: { type: 'alert_summary', format: 'pdf' },
-    });
+    expect(lastAudit()).toBe(
+      `{"orgId":"${ORG_A}","action":"report.generate.adhoc","resourceType":"report",`
+      + '"details":{"type":"alert_summary","format":"pdf"}}',
+    );
   });
 
   it('never passes a rowLimit', async () => {
     await post({ type: 'software_inventory', previewRows: 5 });
     await post({ type: 'software_inventory' });
     const [preview, whole] = vi.mocked(generateReport).mock.calls;
-    expect(preview?.[4]).toEqual({ origin: 'on_demand' });
+    expect(preview?.[4]).toStrictEqual({ origin: 'on_demand' });
     // Type, scope, config and options: the preview makes the same report.
     expect(preview).toEqual(whole);
   });
@@ -172,11 +194,42 @@ describe('POST /reports/generate with previewRows (#15373)', () => {
 
   it('the audit record says preview: true', async () => {
     await post({ type: 'alert_summary', previewRows: 5 });
-    expect(vi.mocked(writeRouteAudit).mock.lastCall?.[1]).toEqual({
+    expect(vi.mocked(writeRouteAudit).mock.lastCall?.[1]).toStrictEqual({
       orgId: ORG_A,
       action: 'report.generate.adhoc',
       resourceType: 'report',
       details: { type: 'alert_summary', format: 'csv', preview: true },
     });
+  });
+
+  it('a partner-wide preview has the same answer and keeps the partner in its audit record', async () => {
+    const scope = partnerWideScope(PARTNER_ID);
+    state.partnerAuthority = {
+      ok: true,
+      authority: { principalKind: 'user', scope, principalUserId: USER_ID, capturedAt: new Date(), fingerprint: siteScopeFingerprint(scope) },
+    };
+    state.auth = {
+      user: { id: USER_ID, email: 'tech@example.com' },
+      scope: 'partner',
+      orgId: null,
+      partnerId: PARTNER_ID,
+      partnerOrgAccess: 'all',
+      accessibleOrgIds: [ORG_A, ORG_B],
+      canAccessOrg: () => true,
+    };
+    const body = { type: 'ar_aging', ownerScope: 'partner' };
+    const details = `"type":"ar_aging","format":"csv","ownerScope":"partner","partnerId":"${PARTNER_ID}"`;
+    const audit = (extra: string) =>
+      `{"orgId":null,"action":"report.generate.adhoc","resourceType":"report","details":{${details}${extra}}}`;
+
+    const whole = await post(body);
+    expect((await whole.json()).data).toStrictEqual(wholeReport());
+    expect(lastAudit()).toBe(audit(''));
+
+    const preview = await post({ ...body, previewRows: 2 });
+    expect((await preview.json()).data).toEqual({
+      ...wholeReport(), rows: wholeReport().rows.slice(0, 2), rowCountBeforeFilter: 7,
+    });
+    expect(lastAudit()).toBe(audit(',"preview":true'));
   });
 });

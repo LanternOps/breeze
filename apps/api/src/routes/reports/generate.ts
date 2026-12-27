@@ -35,9 +35,10 @@ import { ensureOrgAccess, REPORT_TENANT_INACTIVE } from './helpers';
 import { generateReportSchema } from './schemas';
 
 /**
- * The first rows of a finished report and its counts (#15373). Everything else,
- * the summary included, still describes the whole report. The two counts are
- * equal as long as nothing filters the finished rows.
+ * The first rows of a finished report and its counts (#15373). Only `rows` is
+ * cut: the summary still describes the whole report, and the types that keep
+ * their table inside it send that table whole. The two counts are equal as long
+ * as nothing filters the finished rows.
  */
 function reportPreview(report: ReportResult, previewRows: number) {
   const rowCount = report.rowCount ?? report.rows?.length ?? 0;
