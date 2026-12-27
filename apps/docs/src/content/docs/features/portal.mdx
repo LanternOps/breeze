@@ -21,11 +21,11 @@ You can configure a per-organization custom domain in branding (`customDomain`, 
 
 ### Portal invite email
 
-Inviting a customer from **Settings → Organizations → [organization] → Customer Portal** sends a laid-out email with a **Set your password** button. Partners edit that mail under **Settings → Partner → Email templates** (Portal invite) -- subject, heading, button label, and HTML body. Merge variables: `{{requester_name}}` (the inviter), `{{partner_name}}`, `{{org_name}}`, and `{{invite_url}}`. The button always uses the server invite link; partners cannot point it somewhere else. The invite expires in 7 days. This does not change the email card's accent bar or pull colors from the Branding tab.
+Inviting a customer from **Organizations → [organization] → Settings → Customer Portal** sends a laid-out email with a **Set your password** button. Partners edit that mail under **Settings → Partner → Email templates** (Portal invite) -- subject, heading, button label, and HTML body. Merge variables: `{{requester_name}}` (the inviter), `{{partner_name}}`, `{{org_name}}`, and `{{invite_url}}`. The button always uses the server invite link; partners cannot point it somewhere else. The invite expires in 7 days. This does not change the email card's accent bar or pull colors from the Branding tab.
 
 ### Give contacts portal access
 
-You can give a contact a portal login straight from the organization's **Contacts** tab (**Settings → Organizations → [organization] → Contacts**), instead of typing the address again on the Customer Portal tab. This is available to partner users only. The **Portal** column shows each contact as **No access**, **Requested**, **Invited**, **Active**, or **Disabled**. **Requested** means the contact has no login with browser access and their email has a pending access request (see [Access requests](#access-requests)); approve or deny it on the Customer Portal tab.
+You can give a contact a portal login straight from the organization's **Contacts** tab (**Organizations → [organization] → Contacts**), instead of typing the address again on the Customer Portal tab. This is available to partner users only. The **Portal** column shows each contact as **No access**, **Requested**, **Invited**, **Active**, or **Disabled**. **Requested** means the contact has no login with browser access and their email has a pending access request (see [Access requests](#access-requests)); approve or deny it on the Customer Portal tab.
 
 - **One contact:** use **Give portal access** in the row actions. For a contact who was invited but has not set a password yet, the action is **Resend invite**.
 - **Several contacts:** tick the row checkboxes and choose **Give portal access (N)**. A single request covers up to 100 contacts.
@@ -58,7 +58,7 @@ If the login was created but the invite email did not go out (`emailSent: false`
 Each organization has a sign-in policy. It decides how the organization's people sign in to the portal, and how new people get browser access. You set it at two levels:
 
 - **Partner default:** **Settings → Partner → Customer portal**. It applies to every customer organization. Changing it needs full partner access; partner users limited to selected organizations see the tab read-only.
-- **Organization override:** **Settings → Organizations → [organization] → Customer Portal → Sign-in & registration**. A field left on **Inherit** follows the partner default. The field always shows the value it inherits and where that value comes from (**Partner default** or **Breeze default**).
+- **Organization override:** **Organizations → [organization] → Settings → Customer Portal → Sign-in & registration**. A field left on **Inherit** follows the partner default. The field always shows the value it inherits and where that value comes from (**Partner default** or **Breeze default**).
 
 A saved change applies from the next portal request. Nothing is cached.
 
@@ -154,7 +154,7 @@ To change them:
 
 <Steps>
 
-1. Go to **Settings → Organizations** and open the organization.
+1. Go to **Organizations**, open the organization, and select **Settings**.
 
 2. Open the **Customer Portal** tab (under **Portal & Branding**).
 

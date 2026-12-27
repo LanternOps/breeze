@@ -93,7 +93,8 @@ describe('InvoicesPage', () => {
 
     const row = screen.getByTestId('invoices-row-inv-1');
     expect(within(row).getByText('INV-0001')).toBeInTheDocument();
-    expect(within(row).getByText('Acme Corp')).toBeInTheDocument();
+    expect(within(row).getByRole('link', { name: 'Acme Corp' })).toHaveAttribute('href', '/organizations/org-1');
+    expect(screen.getByTestId('invoices-heading')).toHaveTextContent('Invoices');
     // Total + balance both render $100.00 in this row.
     expect(within(row).getAllByText('$100.00')).toHaveLength(2);
     // Overdue badge label + restrained overdue cue (red dot indicator + due tone),

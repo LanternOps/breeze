@@ -396,7 +396,9 @@
         "bulkFailed": "Falha na ação em massa {{verb}}. Tente novamente.",
         "bulkPartial": "{{succeeded}} {{verb}}, {{skipped}} ignorados{{failedText}}",
         "failedSuffix": ", {{failed}} falharam",
-        "bulkSuccess": "{{succeeded}} {{verb}}"
+        "bulkSuccess": "{{succeeded}} {{verb}}",
+        "cancelledVerb": "cancelados",
+        "deletedVerb": "excluídos"
       },
       "cancelConfirm": {
         "title": "Cancelar contratos",
@@ -749,7 +751,6 @@
       "columns": {
         "contract": "Contrato"
       },
-      "viewContract": "Ver contrato",
       "notLinked": "Sem vínculo",
       "rowSubtitle": "Aceito com o orçamento {{quoteNumber}} por {{signer}} em {{date}}",
       "rowSubtitleNoQuote": "Assinado por {{signer}} em {{date}}",
@@ -769,7 +770,8 @@
         "closed": "Recusados / anulados / expirados"
       },
       "downloadOriginal": "Original",
-      "certifiedUnavailable": "Não foi possível gerar a cópia certificada deste acordo; o arquivo original foi baixado no lugar."
+      "certifiedUnavailable": "Não foi possível gerar a cópia certificada deste acordo; o arquivo original foi baixado no lugar.",
+      "linked": "Vinculado a um contrato"
     },
     "templateEditor": {
       "usage": "Usado em {{quotes}} orçamentos · {{signed}} acordos assinados",
@@ -1667,7 +1669,10 @@
             "success": "Pedido registrado",
             "title": "Marcar itens como pedidos",
             "tracking": "Número de rastreio",
-            "vendor": "Fornecedor"
+            "vendor": "Fornecedor",
+            "qtyWrong": "Informe uma quantidade maior que 0 para {{items}}.",
+            "leftOut_one": "{{count}} linha selecionada ficou de fora porque já está pedida.",
+            "leftOut_other": "{{count}} linhas selecionadas ficaram de fora porque já estão pedidas."
           },
           "markOrdered": "Marcar como pedido",
           "receive": "Marcar como recebido",
@@ -1680,6 +1685,11 @@
             "ordered": "Pedido",
             "partiallyReceived": "Recebido em parte",
             "received": "Recebido"
+          },
+          "cancelConfirm": {
+            "title": "Cancelar esta linha do pedido?",
+            "message": "O pedido de {{qty}} × {{item}} será marcado como cancelado. Depois, a linha poderá ser pedida novamente.",
+            "keep": "Manter linha"
           }
         },
         "itemCount_one": "{{count}} item",
@@ -1822,7 +1832,8 @@
       "syncedMinutesAgo": "sincronizado há {{count}}min",
       "syncedUnknown": "horário de sincronização desconhecido",
       "toBeDiscontinued": "Será descontinuado",
-      "warehouses": "Depósitos: {{list}}"
+      "warehouses": "Depósitos: {{list}}",
+      "limitReached": "Mostrando os primeiros {{shown}} produtos. Refine a busca para encontrar outros."
     },
     "document": {
       "deviceSet": {
@@ -1843,7 +1854,8 @@
         "loadError": "Não foi possível carregar a visão do cliente desta proposta.",
         "retry": "Tentar novamente",
         "signatureInert": "Seu cliente assina aqui"
-      }
+      },
+      "downloadError": "Não foi possível baixar o PDF da cotação."
     },
     "page": {
       "accessDenied": "Você não tem permissão para visualizar cotações.",
@@ -1855,7 +1867,8 @@
         "partial": "{{succeeded}} {{verb}}, {{skipped}} ignoradas{{failedText}}",
         "send": "Enviar",
         "sentVerb": "enviadas",
-        "success": "{{succeeded}} {{verb}}"
+        "success": "{{succeeded}} {{verb}}",
+        "failedSuffix": ", {{failed}} falharam"
       },
       "bulkDelete": {
         "message_one": "Excluir o orçamento selecionado? Apenas RASCUNHOS são excluídos; isso não pode ser desfeito.",
@@ -2487,7 +2500,8 @@
     "stale": {
       "done": "A alteração foi feita, mas não foi possível ler esta fatura novamente. O que você vê aqui pode estar desatualizado.",
       "unknown": "Não foi possível ler esta fatura novamente. O que você vê aqui pode estar desatualizado."
-    }
+    },
+    "fromContract": "Do contrato {{name}}"
   },
   "invoicesPage": {
     "accessDenied": "Você não tem permissão para visualizar faturas.",
@@ -2506,7 +2520,8 @@
       "providerQueued": "{{enqueued}} na fila para o {{provider}}",
       "providerQueuedPartial": "{{enqueued}} na fila para o {{provider}}, {{skipped}} ignoradas",
       "providerQueuedFailed": "{{enqueued}} na fila para o {{provider}}, {{skipped}} ignoradas, {{failed}} não enfileiradas",
-      "providerFailed": "Falha ao enfileirar o envio ao {{provider}}. Tente novamente."
+      "providerFailed": "Falha ao enfileirar o envio ao {{provider}}. Tente novamente.",
+      "failedSuffix": ", {{failed}} falharam"
     },
     "bulkDelete": {
       "message": "Excluir {{count}} fatura(s) selecionada(s)? Somente faturas em RASCUNHO serão excluídas; esta ação não pode ser desfeita.",
@@ -2960,18 +2975,18 @@
     "turnOff": "Desativar",
     "cancel": "Cancelar",
     "processingWarning": "Os pagamentos automáticos futuros serão interrompidos. Um pagamento bancário já em processamento não pode ser cancelado.",
-    "unasked_one": "{{count}} cliente ainda não solicitado",
-    "unasked_other": "{{count}} clientes ainda não solicitados",
+    "unasked_one": "{{count}} organização ainda não solicitada",
+    "unasked_other": "{{count}} organizações ainda não solicitadas",
     "sendNow": "Enviar agora",
     "dismiss": "Dispensar",
     "select": "Selecionar",
-    "client": "Cliente",
+    "client": "Organização",
     "statusLabel": "Situação",
     "method": "Forma de pagamento",
     "selectClient": "Selecionar {{name}}",
-    "empty": "Nenhum cliente encontrado.",
-    "requestedCount_one": "Solicitação enviada a {{count}} cliente.",
-    "requestedCount_other": "Solicitações enviadas a {{count}} clientes.",
+    "empty": "Nenhuma organização encontrada.",
+    "requestedCount_one": "Solicitação enviada a {{count}} organização.",
+    "requestedCount_other": "Solicitações enviadas a {{count}} organizações.",
     "chargeDate": "Cobrança por volta de {{date}}",
     "excludeInvoice": "Excluir esta fatura dos pagamentos automáticos",
     "excludeRefusedProcessing": "O pagamento desta fatura já está em processamento e não pode ser interrompido. Você pode excluir a fatura quando o pagamento for concluído ou falhar.",
@@ -3095,7 +3110,7 @@
     },
     "needsAttention": {
       "method_unusable": "Não é possível cobrar a forma de pagamento salva.",
-      "stripe_account_changed": "A conta Stripe conectada mudou depois da adesão deste cliente.",
+      "stripe_account_changed": "A conta Stripe conectada mudou depois da adesão desta organização.",
       "key_missing_permissions": "A chave do Stripe não tem permissões necessárias para pagamentos automáticos.",
       "verification_failed": "A verificação da conta bancária falhou."
     },
@@ -3144,7 +3159,7 @@
     },
     "notEnabled": {
       "title": "Os pagamentos automáticos não estão ativados para sua conta",
-      "hint": "Os pagamentos automáticos ainda não foram ativados. Peça ao administrador do Breeze para ativá-los e depois volte para solicitar a adesão dos seus clientes."
+      "hint": "Os pagamentos automáticos ainda não foram ativados. Peça ao administrador do Breeze para ativá-los e depois volte para solicitar a adesão das suas organizações."
     },
     "invalidOffsetDays": "Insira um número inteiro de dias de 0 a 60 ou deixe em branco para herdar.",
     "invalidCapAmount": "Insira um valor maior que zero, com no máximo duas casas decimais.",
@@ -3156,9 +3171,10 @@
     "listStale": "Não foi possível ler a lista novamente. Os status abaixo podem estar desatualizados.",
     "sendNowConfirm": {
       "title": "Enviar as solicitações agora?",
-      "message_one": "{{count}} cliente receberá um e-mail que solicita o pagamento automático:",
-      "message_other": "{{count}} clientes receberão um e-mail que solicita o pagamento automático:"
-    }
+      "message_one": "{{count}} organização receberá um e-mail que solicita o pagamento automático:",
+      "message_other": "{{count}} organizações receberão um e-mail que solicita o pagamento automático:"
+    },
+    "selectFirst": "Selecione pelo menos uma organização."
   },
   "reminders": {
     "title": "Lembretes de pagamento",

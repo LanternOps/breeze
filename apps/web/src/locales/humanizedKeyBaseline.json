@@ -597,7 +597,6 @@
   "backup.vaultDashboard.vaultPath",
   "billing.agreements.signedPage.notLinked",
   "billing.agreements.signedPage.unlinkedOnly",
-  "billing.agreements.signedPage.viewContract",
   "billing.agreements.templateEditor.usageUnavailable",
   "billing.contracts.contractDetail.actions.deleteDraft",
   "billing.contracts.contractDetail.actions.generateInvoiceNow",
