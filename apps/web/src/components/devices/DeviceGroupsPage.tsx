@@ -34,7 +34,7 @@ import {
   type DeviceGroupRule,
 } from "./deviceGroupMatching";
 import { useTranslation } from "react-i18next";
-import { MAX_DASHBOARD_GROUPS } from "@breeze/shared";
+import { isPolicyHandoverRefusal, MAX_DASHBOARD_GROUPS } from "@breeze/shared";
 import { useDashboardGroups, type DashboardGroupsState } from "../../lib/dashboardGroups";
 import "../../lib/i18n";
 import { useHashState } from "../../lib/useHashState";
@@ -446,10 +446,11 @@ export default function DeviceGroupsPage() {
 
   const { can } = usePermissions();
   const scriptRun = useGroupScriptRun({
+    selectedGroupIds,
     organizationName: (orgId) => fleet.organizations.find((org) => org.id === orgId)?.name,
     onRan: (groupIds) =>
       setSelectedGroupIds((prev) => new Set([...prev].filter((id) => !groupIds.includes(id)))),
-    onNotKnown: () => void reloadGroupsQuietly(),
+    onStale: () => void reloadGroupsQuietly(),
   });
 
   /** Whose group it is, for the view of all organizations. */
@@ -516,8 +517,11 @@ export default function DeviceGroupsPage() {
           ? t("deviceGroupsPage.reassign.done", { name: selectedGroup.name, target: target.name, count: reassigned })
           : t("deviceGroupsPage.groupDeleted", { name: selectedGroup.name }),
         suppressErrorToast: (status, code, body) => (unknown = isUnknownOutcome(status, code, body)),
-        // A 409 names the contracts and quotes that block the delete.
-        friendly: (_code, _message, body) => {
+        // A 409 names the contracts and quotes that block the delete. The delete
+        // also removes the policy assignments on the group, with their rights.
+        friendly: (code, message, body) => {
+          if (isPolicyHandoverRefusal(code)) return t("deviceGroupsPage.deleteHandsOver", { reason: message });
+          if (code === "GROUP_HAS_OTHER_ASSIGNMENTS") return t("deviceGroupsPage.deleteOtherAssignments");
           const blocked = body as
             {
               contractCount?: number;
@@ -777,7 +781,12 @@ export default function DeviceGroupsPage() {
                   void scriptRun.start(
                     groups
                       .filter((group) => selectedGroupIds.has(group.id))
-                      .map((group) => ({ id: group.id, name: group.name, owner: ownerName(group) })),
+                      .map((group) => ({
+                        id: group.id,
+                        name: group.name,
+                        owner: ownerName(group),
+                        partnerWide: group.ownerScope === "partner",
+                      })),
                   )
                 }
                 disabled={scriptRun.starting}

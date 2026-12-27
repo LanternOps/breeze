@@ -1192,7 +1192,19 @@ describe('W03 approval descriptions say what changes, where (#6757)', () => {
   });
 
   it('execute_dr_plan names the plan and the execution type', () => {
-    expect(desc('execute_dr_plan', { planId: SNAP, executionType: 'failover' })).toMatch(/failover.*DR plan 11111111/i);
+    for (const executionType of ['failover', 'failback']) {
+      const d = desc('execute_dr_plan', { planId: SNAP, executionType });
+      expect(d).toMatch(new RegExp(`${executionType}.*DR plan 11111111`, 'i'));
+      expect(d).toContain("every group's restore runs on its devices");
+    }
+  });
+
+  it('execute_dr_plan says what a rehearsal does', () => {
+    const d = desc('execute_dr_plan', { planId: SNAP, executionType: 'rehearsal' });
+    expect(d).toMatch(/rehearsal.*DR plan 11111111/i);
+    expect(d).toContain('disk image on the rebuild host');
+    expect(d).toContain("nothing is restored onto the plan's devices");
+    expect(d).not.toContain('runs on its devices');
   });
 
   it('Hyper-V actions name the action and the VM', () => {

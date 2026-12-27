@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import { useChannelTypeLabel } from '../../automations/channelTypeLabel';
+import { RunContextPermissionHint, useMayChooseRunContext } from '../../common/RunContext';
 import InlineEntityPicker from '../../configurationPolicies/featureTabs/InlineEntityPicker';
 import '@/lib/i18n';
 import { ALERT_SEVERITIES, deviceCountsSuffix, type FlowFormAction } from '@breeze/shared';
@@ -54,6 +55,7 @@ export function ActionsSection({
 }) {
   const { t } = useTranslation('flows');
   const { t: ts } = useTranslation('scripts');
+  const mayChooseRunAs = useMayChooseRunContext();
   const channelTypeLabel = useChannelTypeLabel();
 
   const replace = (i: number, next: FlowFormAction) => onChange(actions.map((a, j) => (j === i ? next : a)));
@@ -106,23 +108,27 @@ export function ActionsSection({
                       onChange={(scriptId) => replace(i, { ...action, scriptId })}
                     />
                   </div>
-                  <label className="space-y-1 text-sm">
+                  <div className="space-y-1">
+                  <label className="block space-y-1 text-sm">
                     <span className="font-medium">{ts('automationForm.fields.runAs')}</span>
                     <select
                       className={field}
                       value={action.runAs ?? ''}
                       disabled={readOnly}
                       data-testid={`flow-form-action-${i}-runas`}
+                      aria-describedby={mayChooseRunAs ? undefined : `flow-form-action-${i}-runas-hint`}
                       onChange={(e) => {
                         const { runAs: _drop, ...rest } = action;
                         replace(i, e.target.value === 'system' || e.target.value === 'user' ? { ...rest, runAs: e.target.value } : rest);
                       }}
                     >
                       <option value="">{t('flowEditor.form.actions.runAsDefault')}</option>
-                      <option value="system">{t('flowEditor.form.actions.runAsSystem')}</option>
-                      <option value="user">{t('flowEditor.form.actions.runAsUser')}</option>
+                      <option value="system" disabled={!mayChooseRunAs && action.runAs !== 'system'}>{t('flowEditor.form.actions.runAsSystem')}</option>
+                      <option value="user" disabled={!mayChooseRunAs && action.runAs !== 'user'}>{t('flowEditor.form.actions.runAsUser')}</option>
                     </select>
                   </label>
+                  <RunContextPermissionHint id={`flow-form-action-${i}-runas-hint`} />
+                  </div>
                   <label className="space-y-1 text-sm">
                     <span className="font-medium">{ts('automationForm.fields.whenOffline')}</span>
                     <select className={field} value={action.whenOffline} disabled={readOnly} data-testid={`flow-form-action-${i}-offline`} onChange={(e) => replace(i, { ...action, whenOffline: e.target.value === 'skip' ? 'skip' : 'queue' })}>

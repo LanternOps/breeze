@@ -535,6 +535,14 @@ const ALLOWED_TAG_NAMES = new Set([
   'flow_id',
   'flow_run_id',
   'flow_site',
+  // A stored schedule that cannot be evaluated (`schedule_not_evaluable`): the
+  // row cannot be found without them, because `scrubEvent` deletes the message.
+  // `schedule_kind` and `schedule_fault` are the closed unions of
+  // services/unevaluableScheduleReport.ts; `schedule_row_id` is that row's local
+  // UUID (the `schedule_id` precedent). None carries stored text.
+  'schedule_kind',
+  'schedule_row_id',
+  'schedule_fault',
 ]);
 // Isolation diagnostics carry only local UUIDs and closed server labels. Keep the generic
 // names unavailable to unrelated callers, and never admit report paths or agent prose.

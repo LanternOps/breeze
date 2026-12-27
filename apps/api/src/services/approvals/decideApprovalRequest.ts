@@ -39,9 +39,11 @@ import {
   isOrgWideGovernanceIntent,
 } from '../actionIntents/intentApprovers';
 import {
-  APPROVER_SCOPE_REQUIRED,
-  APPROVER_SCOPE_REQUIRED_MESSAGE,
+  approverRefusal,
+  isPartnerSideAction,
   mayHavePartnerWideEffect,
+  partnerStaffOrgIds,
+  type ApproverAudience,
 } from '../actionIntents/partnerWideEffect';
 import { isSoleOperatorSelfApprovalForbidden } from '../actionIntents/selfApprovalPolicy';
 import { buildAuthContextForIntent } from '../actionIntents/actorContext';
@@ -1217,15 +1219,16 @@ export async function decideApprovalRequest(
           };
         }
 
-        // Approver scope on a partner-wide intent, the decide-time twin of the fan-out:
+        // Who the second person must be, the decide-time twin of the fan-out:
         // a queued row is a durable capability, so an org-only admin holding one is
         // refused here. Approve-only, like every check in this block. A registered
         // action loads the reads; every other intent pays one Map lookup.
-        let requirePartnerAxis = false;
-        if (mayHavePartnerWideEffect(linkedIntent.actionName, linkedIntent.arguments)) {
-          const { intentRequiresPartnerAxisApprover, isPartnerAxisApprover } = await import('../actionIntents/partnerAxisApprover');
-          requirePartnerAxis = await intentRequiresPartnerAxisApprover(linkedIntent);
-          if (requirePartnerAxis && !(await isPartnerAxisApprover(userId, linkedIntent.orgId, input.auth))) {
+        let approverAudience: ApproverAudience | null = null;
+        if (mayHavePartnerWideEffect(linkedIntent.actionName, linkedIntent.arguments) || isPartnerSideAction(linkedIntent.actionName, linkedIntent.arguments)) {
+          const { resolveApproverAudience, isApproverInAudience } = await import('../actionIntents/partnerAxisApprover');
+          approverAudience = await resolveApproverAudience(linkedIntent);
+          if (approverAudience && !(await isApproverInAudience(approverAudience, userId, linkedIntent, input.auth))) {
+            const refusal = approverRefusal(approverAudience);
             recordActionIntentEvent({
               orgId: linkedIntent.orgId,
               intentId: linkedIntent.id,
@@ -1234,11 +1237,11 @@ export async function decideApprovalRequest(
               source: linkedIntent.source,
               outcome: 'approver_unauthorized',
               actorId: userId,
-              details: { approvalId: existing.id, errorCode: APPROVER_SCOPE_REQUIRED },
+              details: { approvalId: existing.id, errorCode: refusal.error },
             });
             return {
               httpStatus: 403,
-              body: { error: APPROVER_SCOPE_REQUIRED, message: APPROVER_SCOPE_REQUIRED_MESSAGE },
+              body: refusal,
             };
           }
         }
@@ -1368,7 +1371,8 @@ export async function decideApprovalRequest(
             resolveIntentApprovers(linkedIntent!.orgId, {
               requireOrgWideGovernance: orgWideGovernance,
               alsoRequire,
-              ...(requirePartnerAxis ? { requirePartnerAxis } : {}),
+              ...(approverAudience === 'full_partner' ? { requirePartnerAxis: true } : {}),
+              ...(approverAudience === 'partner_staff' ? { requirePartnerStaff: partnerStaffOrgIds(linkedIntent!) } : {}),
             }),
           );
           const othersEligible = eligibleNow.filter((candidate) => candidate !== userId);

@@ -35,6 +35,10 @@ export * from './fixMemory';
 // target was removed. Leaf module, no imports.
 export * from './approvalDecideRefusals';
 
+// The refusal codes of a change that hands devices to another configuration
+// policy. Leaf module, no imports.
+export * from './policyHandoverRefusals';
+
 // Shared AI connection kind lists for registry and gateway dispatch.
 export * from './aiConnectionKinds';
 

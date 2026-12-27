@@ -14,7 +14,9 @@ import type { FilterFieldDefinition } from '@breeze/shared';
 
 import { alertFilterFields } from '../alerts/alertFilterCatalog';
 import { backupJobFilterFields } from '../backup/backupJobFilterCatalog';
+import { monitorFilterFields } from '../monitoring/monitorFilterCatalog';
 import { encryptionFilterFields } from '../security/EncryptionPage';
+import { fleetFindingFilterFields } from '../fleet/findingFilterCatalog';
 import { firewallFilterFields } from '../security/FirewallPage';
 import { passwordPolicyFilterFields } from '../security/PasswordPolicyPage';
 import { antivirusFilterFields } from '../security/antivirusDeviceList';
@@ -22,8 +24,10 @@ import { NOT_REPORTED_CONDITION } from '../security/securityDeviceList';
 import { onedriveFilterFields } from '../onedrive/onedriveDeviceList';
 import { vendorUpdatesFilterFields } from '../patches/vendorUpdatesList';
 import { patchFilterFields } from '../patches/patchDeviceList';
+import { patchListFilterFields } from '../patches/patchListFilterCatalog';
 import { postureFilterFields } from './fleetPostureList';
 import { softwareRemovalFilterFields } from '../software/removal/removalColumn';
+import { softwareTitleFilterFields } from '../software/titles/titleFilterCatalog';
 import { ticketFilterFields } from '../tickets/ticketFilterCatalog';
 import { DeviceFilterToolbar, type DeviceFilterToolbarProps } from './DeviceFilterToolbar';
 import { summarizeCondition } from './FilterValueEditor';
@@ -48,16 +52,20 @@ type Factory = (t: never) => FilterFieldDefinition[];
 const FACTORIES: Record<string, { factory: Factory; ns: string }> = {
   alertFilterFields: { factory: alertFilterFields, ns: 'alerts' },
   backupJobFilterFields: { factory: backupJobFilterFields, ns: 'backup' },
+  monitorFilterFields: { factory: monitorFilterFields, ns: 'monitoring' },
   encryptionFilterFields: { factory: encryptionFilterFields, ns: 'security' },
   ticketFilterFields: { factory: ticketFilterFields, ns: 'tickets' },
+  fleetFindingFilterFields: { factory: fleetFindingFilterFields, ns: 'common' },
   firewallFilterFields: { factory: firewallFilterFields, ns: 'security' },
   passwordPolicyFilterFields: { factory: passwordPolicyFilterFields, ns: 'security' },
   antivirusFilterFields: { factory: antivirusFilterFields, ns: 'security' },
   onedriveFilterFields: { factory: onedriveFilterFields, ns: 'common' },
   vendorUpdatesFilterFields: { factory: vendorUpdatesFilterFields, ns: 'patches' },
   patchFilterFields: { factory: patchFilterFields, ns: 'patches' },
+  patchListFilterFields: { factory: patchListFilterFields, ns: 'patches' },
   postureFilterFields: { factory: postureFilterFields, ns: 'devices' },
   softwareRemovalFilterFields: { factory: softwareRemovalFilterFields, ns: 'policies' },
+  softwareTitleFilterFields: { factory: softwareTitleFilterFields, ns: 'policies' },
 };
 
 /** Hooks that give a filter bar its fields, as a preset's does; each is checked by its own test below. */

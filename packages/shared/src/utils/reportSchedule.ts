@@ -41,7 +41,9 @@ export function wallClockIn(instant: Date, timeZone: string): WallClock {
       hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
       weekday: 'short',
     }).formatToParts(instant);
-  } catch {
+  } catch (err) {
+    // Not the zone: the instant itself is no date.
+    if (timeZone === 'UTC') throw err;
     // Bad/unknown zone string in stored settings — fall back to UTC.
     return wallClockIn(instant, 'UTC');
   }
@@ -67,13 +69,39 @@ function shiftDays(y: number, m: number, d: number, days: number): { y: number; 
 
 const daysInMonth = (y: number, m: number): number => new Date(Date.UTC(y, m, 0)).getUTCDate();
 
-function parseTime(time: string | undefined): { hh: number; mm: number } {
-  const match = /^(\d{1,2}):(\d{2})$/.exec(time ?? '');
+// A schedule is read from a stored JSON document, so any value can have any
+// type. One that cannot be read as what its field holds is the field's default,
+// like a text that names no time or day.
+
+function storedNumber(value: unknown): number {
+  try {
+    return Number(value);
+  } catch {
+    return Number.NaN; // an object with no primitive form
+  }
+}
+
+function parseTime(time: unknown): { hh: number; mm: number } {
+  let match: RegExpExecArray | null = null;
+  try {
+    match = /^(\d{1,2}):(\d{2})$/.exec(String(time ?? ''));
+  } catch {
+    // An object with no text form.
+  }
   const hh = match ? Number(match[1]) : 9;
   const mm = match ? Number(match[2]) : 0;
   if (!match || hh > 23 || mm > 59) return { hh: 9, mm: 0 };
   return { hh, mm };
 }
+
+/** Weekday index of a stored `day` (0 = sunday); monday when it names none. */
+function weekdayIndexOf(day: unknown): number {
+  const name = typeof day === 'string' ? day.toLowerCase() : 'monday';
+  return Object.hasOwn(DAY_INDEX, name) ? DAY_INDEX[name]! : 1;
+}
+
+/** Day-of-month of a stored `date`, clamped to 1..31; the 1st when it is no number. */
+const dayOfMonthOf = (date: unknown): number => Math.max(1, Math.min(31, storedNumber(date) || 1));
 
 /**
  * The most recent scheduled occurrence at or before `now`, as a wall-clock key
@@ -88,7 +116,7 @@ export function lastOccurrenceKey(
 ): number {
   const nowWc = wallClockIn(now, timeZone);
   const nowKey = keyOf(nowWc.y, nowWc.m, nowWc.d, nowWc.hh, nowWc.mm);
-  const { hh, mm } = parseTime(cfg.time);
+  const { hh, mm } = parseTime(cfg?.time);
 
   if (cadence === 'daily') {
     let day = { y: nowWc.y, m: nowWc.m, d: nowWc.d };
@@ -97,7 +125,7 @@ export function lastOccurrenceKey(
   }
 
   if (cadence === 'weekly') {
-    const target = DAY_INDEX[(cfg.day ?? 'monday').toLowerCase()] ?? 1;
+    const target = weekdayIndexOf(cfg?.day);
     const delta = (nowWc.weekday - target + 7) % 7;
     let day = shiftDays(nowWc.y, nowWc.m, nowWc.d, -delta);
     if (keyOf(day.y, day.m, day.d, hh, mm) > nowKey) day = shiftDays(day.y, day.m, day.d, -7);
@@ -105,7 +133,7 @@ export function lastOccurrenceKey(
   }
 
   // monthly
-  const wanted = Math.max(1, Math.min(31, Number(cfg.date) || 1));
+  const wanted = dayOfMonthOf(cfg?.date);
   let y = nowWc.y;
   let m = nowWc.m;
   let d = Math.min(wanted, daysInMonth(y, m));
@@ -129,14 +157,14 @@ const DAY_NAMES = Object.keys(DAY_INDEX);
  * normalization never changes `lastOccurrenceKey`.
  */
 export function normalizeScheduleConfig(cadence: ScheduleCadence, cfg: ScheduleConfig): ScheduleConfig {
-  const { hh, mm } = parseTime(cfg.time);
+  const { hh, mm } = parseTime(cfg?.time);
   const time = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
   if (cadence === 'daily') return { time };
   if (cadence === 'weekly') {
-    const index = DAY_INDEX[(cfg.day ?? 'monday').toLowerCase()] ?? 1;
+    const index = weekdayIndexOf(cfg?.day);
     return { time, day: DAY_NAMES[index] };
   }
-  return { time, date: String(Math.max(1, Math.min(31, Number(cfg.date) || 1))) };
+  return { time, date: String(dayOfMonthOf(cfg?.date)) };
 }
 
 /** Due when the report has never run, or last ran before the latest occurrence. */
@@ -164,7 +192,7 @@ export function nextOccurrence(
 ): { y: number; m: number; d: number; hh: number; mm: number } {
   const nowWc = wallClockIn(now, timeZone);
   const nowKey = keyOf(nowWc.y, nowWc.m, nowWc.d, nowWc.hh, nowWc.mm);
-  const { hh, mm } = parseTime(cfg.time);
+  const { hh, mm } = parseTime(cfg?.time);
 
   if (cadence === 'daily') {
     let day = { y: nowWc.y, m: nowWc.m, d: nowWc.d };
@@ -173,7 +201,7 @@ export function nextOccurrence(
   }
 
   if (cadence === 'weekly') {
-    const target = DAY_INDEX[(cfg.day ?? 'monday').toLowerCase()] ?? 1;
+    const target = weekdayIndexOf(cfg?.day);
     const delta = (target - nowWc.weekday + 7) % 7;
     let day = shiftDays(nowWc.y, nowWc.m, nowWc.d, delta);
     if (keyOf(day.y, day.m, day.d, hh, mm) <= nowKey) day = shiftDays(day.y, day.m, day.d, 7);
@@ -181,7 +209,7 @@ export function nextOccurrence(
   }
 
   // monthly
-  const wanted = Math.max(1, Math.min(31, Number(cfg.date) || 1));
+  const wanted = dayOfMonthOf(cfg?.date);
   let y = nowWc.y;
   let m = nowWc.m;
   let d = Math.min(wanted, daysInMonth(y, m));

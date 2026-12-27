@@ -80,7 +80,7 @@ async function validateAgainstFlow(auth: AuthContext, flowId: string, document: 
   const owner = await ownerForFlowRow(row);
   if (!owner) return { ok: false, error: 'flow_not_found' };
   const callerReach = restrictedReferenceReach(auth);
-  const checked = await validateFlowDocument(document, callerReach ? { owner, callerReach } : { owner });
+  const checked = await validateFlowDocument(document, { owner, storedDefinition: row.definition, ...(callerReach ? { callerReach } : {}) });
   const validation = hasScriptOwnershipRefusal(checked)
     ? allowGeneratedScriptPlaceholders(checked, await shadowPlaceholderAllowance(db, flowId))
     : checked;

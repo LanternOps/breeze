@@ -269,6 +269,7 @@ vi.mock('./workerObservability', () => ({
 const captureExceptionMock = vi.fn();
 vi.mock('../services/sentry', () => ({
   captureException: (...args: unknown[]) => captureExceptionMock(...(args as [])),
+  captureMessage: vi.fn(),
 }));
 
 import {
@@ -712,6 +713,42 @@ describe('findDueReports', () => {
     selectMock.mockReturnValueOnce(selectChain([{ count: 0 }]));
 
     expect(await findDueReports(now)).toEqual([]);
+  });
+
+  describe('a stored schedule that is not of the shape the builder writes', () => {
+    const NOW = new Date('2026-07-01T15:00:00Z'); // a Wednesday
+    const row = (id: string, over: Record<string, unknown> = {}) => ({
+      id, schedule: 'weekly', lastGeneratedAt: null, createdAt: new Date('2026-06-01T12:00:00Z'),
+      config: { schedule: { time: '09:00', day: 'monday' } }, orgSettings: {}, partnerTimezone: 'UTC', partnerSettings: {}, ...over,
+    });
+    const scan = (rows: unknown[]) => {
+      selectMock.mockReturnValueOnce(selectChain(rows)).mockReturnValueOnce(selectChain([{ count: 0 }]));
+      return findDueReports(NOW);
+    };
+
+    it.each([
+      [{ time: '09:00', day: 1 }], [{ time: 900, day: 'monday' }], [{ time: null, day: null }], [{ time: '09:00', day: ['monday'] }],
+      [[]], ['weekly'], [null],
+    ])('%j is due at the defaults: monday, 09:00', async (schedule) => {
+      expect(await scan([row('report-a', { config: { schedule } })])).toEqual([
+        { id: 'report-a', occurrenceKey: 202606290900, lastGeneratedAt: null },
+      ]);
+    });
+
+    it('a report that cannot be evaluated is skipped and named once a day', async () => {
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      // Every schedule value has a default, so this takes a date JavaScript cannot hold.
+      const rows = [row('report-a'), row('report-b', { createdAt: new Date(Number.NaN) }), row('report-c')];
+      try {
+        expect((await scan(rows)).map((due) => due.id)).toEqual(['report-a', 'report-c']);
+        await scan(rows);
+        expect(error.mock.calls).toEqual([[
+          '[Schedules] report report-b: the stored schedule cannot be evaluated (malformed_schedule); it does not run until it is corrected',
+        ]]);
+      } finally {
+        error.mockRestore();
+      }
+    });
   });
 
   it('observes legacy/null schedules skipped by the complete-scope polling gate', async () => {

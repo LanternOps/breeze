@@ -148,6 +148,34 @@ describe('validateBuiltinStep', () => {
       expect(await codesFor('resolve_targets', { deviceIds: [DEVICE] })).toEqual([]);
     });
 
+    describe('a target filter on fields the device reports about itself', () => {
+      const byFields = (...fields: string[]) => ({ type: 'filter', filter: { operator: 'AND', conditions: fields.map((field) => ({ field, operator: 'contains', value: 'x' })) } });
+      const issuesFor = (tool: string, input: Record<string, unknown>, storedTargets?: unknown[], owner: typeof ORG_OWNER | typeof PARTNER_OWNER = ORG_OWNER) =>
+        validateBuiltinStep(step(tool, input), 0, { owner, catalog: catalog(), ...(storedTargets ? { storedTargets } : {}) });
+
+      it.each([
+        ['resolve_targets', {}, ORG_OWNER],
+        ['run_script_on_targets', { scriptId: SCRIPT }, ORG_OWNER],
+        ['resolve_targets', {}, PARTNER_OWNER],
+      ])('%s: refused, with the fields and what to use instead', async (tool, rest, owner) => {
+        const issues = await issuesFor(tool, { ...rest, target: byFields('osType', 'hostname', 'software.installed') }, undefined, owner);
+        expect(issues).toEqual([{
+          code: 'target_filter_refused', severity: 'error', stepId: 's1', pointer: '/steps/0/input/target', fields: ['hostname', 'software.installed'],
+          message: expect.stringMatching(/\(hostname, software\.installed\).*device group/),
+        }]);
+      });
+
+      it('one the flow already holds is a warning; a changed one is an error', async () => {
+        const target = byFields('hostname');
+        expect(await issuesFor('resolve_targets', { target }, [{ type: 'all' }, byFields('hostname')])).toEqual([expect.objectContaining({ code: 'target_filter_refused', severity: 'warning' })]);
+        expect(await issuesFor('resolve_targets', { target }, [byFields('tags')])).toEqual([expect.objectContaining({ code: 'target_filter_refused', severity: 'error' })]);
+      });
+
+      it('a filter on other fields passes', async () => {
+        expect(await issuesFor('resolve_targets', { target: byFields('osType', 'siteId') })).toEqual([]);
+      });
+    });
+
     it('resolve_targets naming a literal device the owner does not own is device_not_owned', async () => {
       vi.mocked(findOwnedDeviceIds).mockResolvedValue(new Set());
       expect(await codesFor('resolve_targets', { deviceIds: [DEVICE] })).toEqual(['device_not_owned']);

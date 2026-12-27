@@ -15,6 +15,7 @@ import type { AiAgentMode, AiAgentProtectedResources, RiskTier } from '@breeze/s
 import { changesOrgBillingContact } from '@breeze/shared';
 import { getToolTier } from './aiTools';
 import { getUserPermissions, hasPermission } from './permissions';
+import { callerMayChooseRunAs, choosesAnotherRunAs, RUN_AS_CHOICE_MESSAGE, savedRunAs } from './scriptRunAsAuthority';
 import { rateLimiter } from './rate-limit';
 import { TOOL_RATE_LIMITS, resolveToolRateLimitMultiplier, scaleToolRateLimit, type ToolRateLimitScope } from './aiToolRateLimits';
 export { listEffectiveToolRateLimits, type EffectiveToolRateLimit } from './aiToolRateLimits';
@@ -3250,6 +3251,15 @@ export const TOOL_ACTION_EXTRA_PERMISSIONS: Record<
     rename: [{ resource: 'scripts', action: 'execute' }],
     mkdir: [{ resource: 'scripts', action: 'execute' }],
   },
+  registry_operations: {
+    // set_value/create_key/delete_key change the device's registry with the
+    // agent's own privileges: the same grant as script execution. Mirrors
+    // requireScriptsExecute on PUT /system-tools/devices/:id/registry/value and
+    // POST/DELETE …/registry/key (registry.ts).
+    set_value: [{ resource: 'scripts', action: 'execute' }],
+    create_key: [{ resource: 'scripts', action: 'execute' }],
+    delete_key: [{ resource: 'scripts', action: 'execute' }],
+  },
 };
 
 // Per-tool rate limits live in services/aiToolRateLimits.ts (a leaf module, so
@@ -4462,7 +4472,25 @@ export async function checkToolPermission(
   // One getUserPermissions resolution covers the base requirement and every
   // extra permission; denials keep the same first-failure ordering as the
   // old per-requirement loop.
-  return checkRoleRequirements(auth, resolution.requirements);
+  return await checkRoleRequirements(auth, resolution.requirements)
+    ?? await runAsChoiceDenial(toolName, input, auth);
+}
+
+/**
+ * Running a saved script as another identity than its own needs
+ * `scripts:write` on top (scriptRunAsAuthority.ts). It depends on the script's
+ * row, so it is not one of the input-conditional requirements above. A
+ * proposal names no script: it runs only as it was reviewed.
+ */
+async function runAsChoiceDenial(
+  toolName: string,
+  input: Record<string, unknown>,
+  auth: AuthContext,
+): Promise<string | null> {
+  if (toolName !== 'run_script' && toolName !== 'execute_script_on_device') return null;
+  if (input.runAs === undefined || input.runAs === null || input.scriptId === undefined) return null;
+  if (await callerMayChooseRunAs(auth)) return null;
+  return choosesAnotherRunAs(input.runAs, await savedRunAs(input.scriptId)) ? RUN_AS_CHOICE_MESSAGE : null;
 }
 
 /** Check a tool against an already-fresh permission resolution. */
@@ -5390,7 +5418,9 @@ export function buildApprovalDescription(
       break;
     }
     case 'execute_dr_plan':
-      parts.push(`Run a ${w03Cap(nonEmptyText(input.executionType) ?? 'DR')} of DR plan ${w03Id(input.planId)} (every group's restore runs on its devices)`);
+      parts.push(`Run a ${w03Cap(nonEmptyText(input.executionType) ?? 'DR')} of DR plan ${w03Id(input.planId)} (${input.executionType === 'rehearsal'
+        ? "rebuilds each device's latest snapshot into a disk image on the rebuild host; nothing is restored onto the plan's devices"
+        : "every group's restore runs on its devices"})`);
       break;
     case 'manage_hyperv_vm': {
       const verb = HYPERV_VM_VERBS[action ?? ''];

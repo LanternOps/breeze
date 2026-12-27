@@ -288,7 +288,7 @@ describe('Policies tab: which policies are listed', () => {
     fireEvent.click(await screen.findByTestId('policy-switch-on-pol-off'));
     fireEvent.click(await screen.findByTestId('confirm-switch-on-policy'));
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
-      type: 'error', message: 'Multi-factor authentication is required',
+      type: 'error', message: 'Multi-factor authentication is required. Sign out and sign in again with your second factor.',
     })));
     expect(showToast).not.toHaveBeenCalledWith(expect.objectContaining({ message: 'MFA required' }));
     expect(showToast).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));

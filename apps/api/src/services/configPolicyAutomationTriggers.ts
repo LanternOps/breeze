@@ -3,10 +3,12 @@ import {
   MAX_TRIGGERS,
   QUIET_PERIOD_MINUTES,
   isJobTriggerLimitIssue,
+  isValidIanaTimezone,
   jobTriggerInputListSchema,
   quietPeriodMinutesSchema,
 } from '@breeze/shared';
 import { AutomationValidationError } from './automationValidationError';
+import { INVALID_TIME_ZONE_MESSAGE } from './scheduleTimeZone';
 
 /**
  * The trigger list of a config-policy automation item (#13837, contract C9).
@@ -76,6 +78,7 @@ export interface StoredTriggerRow {
 /** A live item as the save reads it before the rewrite. */
 export interface LiveItemTriggers {
   itemKey: string;
+  enabled?: boolean;
   legacy: LegacyTriggerColumns;
   triggers: ConfigPolicyTrigger[];
   quietPeriodMinutes: number;
@@ -255,6 +258,19 @@ function checkAuthoredList(value: unknown, maxTriggers: number, label: string): 
   throw invalid(`Automation ${label} has an invalid trigger${path}: ${issue.message}.`);
 }
 
+/**
+ * Refuses a schedule whose time zone is unknown, unless the live item already
+ * has that same schedule: an edit of anything else on such an item is saved.
+ * `turnsOn`: the save switches the item on, so every schedule is checked.
+ */
+function checkTimeZones(shapes: readonly TriggerShape[], live: LiveItemTriggers | undefined, turnsOn: boolean, fromList: boolean, label: string): void {
+  shapes.forEach((shape, index) => {
+    if (shape.kind !== 'schedule' || isValidIanaTimezone(shape.timezone)) return;
+    if (!turnsOn && live?.triggers.some((trigger) => sameShape(shapeOf(trigger), shape))) return;
+    throw invalid(`Automation ${label} has an invalid trigger (${fromList ? `triggers.${index}.` : ''}timezone): ${INVALID_TIME_ZONE_MESSAGE}.`);
+  });
+}
+
 function checkQuietPeriod(item: Record<string, unknown>, label: string): void {
   if (item.quietPeriodMinutes === undefined) return;
   if (!quietPeriodMinutesSchema.safeParse(item.quietPeriodMinutes).success) {
@@ -372,6 +388,8 @@ export function resolveItemTriggers(
   }
 
   const shapes: Array<TriggerShape & { id?: string }> = source === 'legacy' ? fromLegacy : sent;
+  // An absent `enabled` is saved as on.
+  checkTimeZones(shapes, live, live?.enabled === false && item.enabled !== false, source !== 'legacy', label);
   const liveTriggers = live?.triggers ?? [];
   const ownKeys = new Set(liveTriggers.map((trigger) => trigger.id.toLowerCase()));
   const used = new Set<string>();

@@ -19,6 +19,7 @@ import { captureException } from '../services/sentry';
 import { isReusableState } from '../services/bullmqUtils';
 import { jobSchedule } from './scheduleRegistry';
 import { attachWorkerObservability } from './workerObservability';
+import { scanScheduleDue } from './scanScheduleDue';
 import { notParkedDeviceCondition } from '../services/unassignedPool/selectorPredicate';
 import { resolveCisScheduleDispatch } from '../services/cisBaselineScheduleAuthority';
 import { resolveLegacyPrincipalExecuteAuthorityInCurrentSystemContext } from '../services/sensitiveDataPolicyAuthority';
@@ -137,8 +138,7 @@ async function processScheduleScans(): Promise<{ enqueued: number; reapprovalReq
     .where(
       and(
         eq(cisBaselines.isActive, true),
-        sql`COALESCE((${cisBaselines.scanSchedule}->>'enabled')::boolean, true) = true`,
-        sql`COALESCE((${cisBaselines.scanSchedule}->>'nextScanAt')::timestamptz, now()) <= ${now.toISOString()}::timestamptz`
+        scanScheduleDue(cisBaselines.scanSchedule, { enabledByDefault: true, now })
       )
     );
 

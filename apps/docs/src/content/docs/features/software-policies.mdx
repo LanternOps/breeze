@@ -305,6 +305,27 @@ The response includes device details (hostname, status, OS type) alongside viola
 | `cooldownMinutes` | integer | -- | Minimum minutes between remediation attempts on the same device (max 129,600 / 90 days) |
 | `maintenanceWindowOnly` | boolean | -- | Only remediate during maintenance windows (not yet implemented) |
 
+A policy uninstalls software by itself when it is active, has `enforceMode` on, and either:
+
+- is a **blocklist** with `autoUninstall` on (everything on the list), or with **Uninstall when found** on one of its rules (that software); or
+- is an **allowlist** with `autoUninstall` on that does not allow unknown software (everything that is not on the list).
+
+A change that makes a policy uninstall more software by itself needs the `devices:execute` permission, and MFA when your MFA policy requires it, in addition to `devices:write`:
+
+| Change | Blocklist | Allowlist |
+|--------|-----------|-----------|
+| The policy starts to uninstall by itself: a new policy, activation, enforcement, or either option turned on | Needed | Needed |
+| The mode changes to the other list and the policy still uninstalls by itself | Needed | Needed |
+| The grace period gets shorter | Needed | Needed |
+| A rule is added, or changed in the name, vendor, versions or catalog item it matches | Needed, also when the new match is narrower | Not needed for a rule that is added or matches more |
+| A rule is removed, or matches less than before | Not needed for a removed rule | Needed |
+| **Allow unknown** is turned off | -- | Needed |
+| The policy is linked to a configuration policy, or that policy is assigned, activated or copied so that it reaches more devices | Needed | Needed |
+
+Without the permission the request is refused with `403` and the code `ARM_REMOVE_EXECUTE_DENIED`, without MFA with `MFA_REQUIRED`, and nothing is saved. A save that leaves these settings as they were, a longer grace period, and turning an option, enforcement or the policy off need only `devices:write`. An AI agent that runs on its own cannot make such a change.
+
+An allowlist can have `enforceMode` and `autoUninstall` on together only when it has at least one software rule or allows unknown software. A request that would leave it otherwise, or that activates such a policy, returns `400` with the code `SOFTWARE_ALLOWLIST_WOULD_BE_EMPTY` and the `field` `remediationOptions.autoUninstall`, and nothing is saved. This holds for the policy editor, the API, the AI assistant, and **Deny** and **Clear status** on the Software Inventory page. A policy that is stored that way can still be renamed, described, deactivated, given a software rule, or have either option turned off.
+
 ### Remediation Flow
 
 <Steps>
@@ -482,6 +503,13 @@ All policy operations are recorded in two audit systems:
 | `GET` | `/software-policies/:id` | Get policy by ID |
 | `PATCH` | `/software-policies/:id` | Update policy fields. Does not accept `ownerScope` — ownership is immutable. Editing a partner-wide policy requires full partner org access |
 | `DELETE` | `/software-policies/:id` | Soft-delete policy and clear compliance records. Deleting a partner-wide policy requires full partner org access |
+
+When an update sends `rules`, each part is handled on its own:
+
+- `software` or `executable` left out keeps the stored list. A supplied list replaces it, and an empty list clears it.
+- `allowUnknown` left out keeps its stored value, except beside new `software` rules, where it means `false`.
+- `rules` must include at least one of the three, and the resulting policy needs at least one rule. Otherwise the request returns `400`.
+- An allowlist with automatic uninstall on keeps something it permits. See [Remediation Options](#remediation-options).
 
 ### Compliance and Violations
 

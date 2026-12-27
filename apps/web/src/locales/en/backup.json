@@ -1315,7 +1315,10 @@
     "executeErrorInvalidStepConfig": "Cannot start: a recovery group has an invalid step configuration. Edit the group and correct its settings.",
     "executeErrorResourceNotFound": "Cannot start: a snapshot this plan references no longer exists. Edit the affected group and choose a current snapshot.",
     "executeErrorBackupWriteRequired": "Cannot start: this plan contains a bare-metal rebuild group, which needs the backup write permission.",
-    "executeErrorStepTypeUnavailable": "Cannot start: this plan has a group whose step type is not available on this server. Change that group's step type, then start the plan again."
+    "executeErrorStepTypeUnavailable": "Cannot start: this plan has a group whose step type is not available on this server. Change that group's step type, then start the plan again.",
+    "rehearsalBlocked": "This plan cannot be rehearsed: a rehearsal runs only bare-metal rebuild steps, onto a rebuild host.",
+    "rehearsalBlockedGroups": "Groups that cannot be rehearsed: {{groups}}.",
+    "rehearsalBlockedNext": "Test those restores separately, or move those groups to a plan of their own."
   },
   "dRExecutionView": {
     "executionDetails": "Execution details",
@@ -1393,6 +1396,7 @@
     "chooseAStepTypeForEachGroup": "Choose a step type for each recovery group.",
     "rebuildWaitTimeoutOutOfRange": "Bare-metal rebuild wait timeout must be a whole number between {{min}} and {{max}} minutes.",
     "rebuildOutputDirMustBeAbsolute": "Bare-metal rebuild output directory must be an absolute path (starting with \"/\", or a Windows drive such as C:\\) and at most {{max}} characters.",
+    "rebuildHostNotShown": "The rebuild host of \"{{group}}\" is not shown to you. Choose a rebuild host before you change its output directory or wait timeout.",
     "partialSaveFailure": "Part of this plan was saved before the error, so the plan and the list may now disagree. Fix the problem and save again. Server said: {{message}}"
   },
   "dRPlanGroupCard": {
@@ -1421,6 +1425,7 @@
     },
     "rebuildHost": "Rebuild host",
     "rebuildHostHint": "Must run the same operating system as the devices being rehearsed; Breeze refuses a mismatched pair at dispatch. Failover boots recovery media on each device instead.",
+    "rebuildHostWithheld": "A rebuild host is set, but it is not shown to you. It stays as it is unless you choose another one.",
     "rebuildHostOs": "Host operating system",
     "rebuildHostOsLinux": "Linux hosts",
     "rebuildHostOsWindows": "Windows hosts",

@@ -22,7 +22,12 @@ vi.mock('../services/invoiceService', () => ({ issueInvoice: issueInvoiceMock })
 vi.mock('../services/invoicePdf', () => ({ sendInvoiceEmail: sendInvoiceEmailMock }));
 vi.mock('../services/sentry', () => ({ captureException: captureExceptionMock }));
 vi.mock('../services/redis', () => ({ getBullMQConnection: () => ({}) }));
-vi.mock('bullmq', () => ({ Queue: class {}, Worker: class {}, Job: class {} }));
+const { queueMock } = vi.hoisted(() => ({ queueMock: {
+  add: vi.fn(), getRepeatableJobs: vi.fn(), removeRepeatableByKey: vi.fn(),
+} }));
+vi.mock('bullmq', () => ({ Queue: class { constructor() { return queueMock; } }, Worker: class {}, Job: class {} }));
+
+vi.mock('../services/partnerCalendarDay', () => ({ partnersBehindUtcDay: vi.fn().mockResolvedValue([]) }));
 
 // The due-contract select resolves to whatever `dueRows` holds.
 const { dueRows } = vi.hoisted(() => ({ dueRows: [] as Array<{ id: string; orgId?: string }> }));
@@ -41,9 +46,11 @@ import { SQL } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import type { Mock } from 'vitest';
 import { db } from '../db';
-import { runBillingSweepJob, runContractBillingSweep } from './contractWorker';
+import { runBillingSweepJob, runContractBillingSweep, runHeldBackBillingJob, scheduleContractJobs } from './contractWorker';
 import { runContractRenewalSweep } from '../services/contractRenewal';
 import { runHourBlockCloseOutSweep } from '../services/contractHourBlockClose';
+import { runHourBlockAlertSweep } from '../services/contractHourBlockAlerts';
+import { partnersBehindUtcDay } from '../services/partnerCalendarDay';
 
 const ACTOR = { userId: null, partnerId: 'p1', accessibleOrgIds: ['org1'] } as const;
 
@@ -447,5 +454,73 @@ describe('renewal_pending deferrals are counted and never silent (#9243)', () =>
     } finally {
       error.mockRestore();
     }
+  });
+});
+
+describe('the two daily runs and the billing day of the partner', () => {
+  const dialect = new PgDialect();
+  const FIRST = new Date('2027-01-01T05:08:00Z');
+  const SECOND = new Date('2027-01-01T12:13:00Z');
+  /** Chicago's day has not begun at the first run and has at the second. */
+  const chicagoBehind = () => (partnersBehindUtcDay as Mock).mockImplementation(async (at: Date) => (at < new Date('2027-01-01T06:00:00Z') ? ['p-chicago'] : []));
+  /** The due select's where; `back` = 1 is the where built just before it (its subquery). */
+  const dueWhere = (back = 0) => {
+    const calls = (db as unknown as { where: Mock }).where.mock.calls;
+    return dialect.sqlToQuery(calls[calls.length - 1 - back]![0] as SQL);
+  };
+
+  beforeEach(() => { dueRows.length = 0; vi.clearAllMocks(); (partnersBehindUtcDay as Mock).mockResolvedValue([]); });
+
+  it('the first run leaves out partners still on the day before, unless the contract was due earlier', async () => {
+    chicagoBehind();
+    await runContractBillingSweep(FIRST);
+    const { sql, params } = dueWhere();
+    expect(sql).toMatch(/\("contracts"\."next_billing_at" < \$\d+ or "contracts"\."partner_id" not in \(\$\d+\)\)/);
+    expect(params).toContain('p-chicago');
+  });
+
+  it('the second run takes only what is due today for the partners held back, and had no period today', async () => {
+    chicagoBehind();
+    await runContractBillingSweep(SECOND, { heldBackOnly: true });
+    const { sql, params } = dueWhere();
+    expect(sql).toMatch(/"contracts"\."next_billing_at" = \$\d+/);
+    expect(sql).toMatch(/"contracts"\."partner_id" in \(\$\d+\)/);
+    expect(sql).toContain('not exists');
+    expect(params).toContain('p-chicago');
+    const billedToday = dueWhere(1);
+    expect(billedToday.sql).toContain('"contract_billing_periods"."generated_at"');
+    expect(billedToday.params).toContain('2027-01-01T00:00:00Z');
+  });
+
+  it('the second run reads no contract when nobody was held back, or the day has still not begun', async () => {
+    dueRows.push({ id: 'c1', orgId: 'org1' });
+    await runContractBillingSweep(SECOND, { heldBackOnly: true });
+    (partnersBehindUtcDay as Mock).mockResolvedValue(['p-chicago']);
+    await runContractBillingSweep(SECOND, { heldBackOnly: true });
+    expect(generateDueInvoiceMock).not.toHaveBeenCalled();
+  });
+
+  it('the second job renews before it bills, with one asOf, and leaves the close-out and the alerts to the first', async () => {
+    chicagoBehind();
+    dueRows.push({ id: 'c1', orgId: 'org1' });
+    generateDueInvoiceMock.mockResolvedValue({
+      generated: true, invoiceId: 'inv1', autoIssue: false, actor: ACTOR, priceBookGaps: [], uncoveredDevices: null,
+      overages: [], hourBlockCloses: [], hourBlockCloseTruncated: false,
+    });
+    expect(await runHeldBackBillingJob(SECOND)).toEqual({ billed: 1, failed: 0, deferred: 0 });
+    expect(runContractRenewalSweep).toHaveBeenCalledWith(SECOND);
+    expect(generateDueInvoiceMock).toHaveBeenCalledWith('c1', SECOND);
+    expect((runContractRenewalSweep as Mock).mock.invocationCallOrder[0]!).toBeLessThan(generateDueInvoiceMock.mock.invocationCallOrder[0]!);
+    expect(runHourBlockCloseOutSweep).not.toHaveBeenCalled();
+    expect(runHourBlockAlertSweep).not.toHaveBeenCalled();
+  });
+
+  it('schedules both runs, the second after 12:00 UTC when the day has begun in every zone', async () => {
+    queueMock.getRepeatableJobs.mockResolvedValue([{ key: 'old' }]);
+    await scheduleContractJobs();
+    expect(queueMock.removeRepeatableByKey).toHaveBeenCalledWith('old');
+    expect(queueMock.add.mock.calls.map(([name, , opts]) => [name, opts.repeat.pattern])).toEqual([
+      ['billing-sweep', '8 5 * * *'], ['billing-held-back', '13 12 * * *'],
+    ]);
   });
 });

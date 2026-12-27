@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { Hono } from 'hono';
 import type { WSContext } from 'hono/ws';
 import { and, eq, inArray } from 'drizzle-orm';
@@ -1102,7 +1103,7 @@ function createTunnelWsHandlers(
 
           const b64 = Buffer.from(buf).toString('base64');
           const sent = sendCommandToAgent(conn.agentId, {
-            id: `tun-data-${Date.now()}`,
+            id: `tun-data-${randomUUID()}`,
             type: 'tunnel_data',
             payload: { tunnelId, data: b64 },
           });
@@ -1142,7 +1143,7 @@ function createTunnelWsHandlers(
             return;
           }
           const sent = sendCommandToAgent(conn.agentId, {
-            id: `tun-data-${Date.now()}`,
+            id: `tun-data-${randomUUID()}`,
             type: 'tunnel_data',
             payload: { tunnelId, data: validated.data },
           });
