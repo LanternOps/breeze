@@ -6,9 +6,11 @@ import { i18n } from '@/lib/i18n';
 
 import BaselineDetailPage from './BaselineDetailPage';
 import { fetchWithAuth } from '../../stores/auth';
+import { useOrgStore } from '../../stores/orgStore';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
-vi.mock('./BaselineOverviewTab', () => ({ default: ({ onUpdated }: { onUpdated(): void }) => <div data-testid="baseline-overview-tab" onClick={onUpdated} /> }));
+vi.mock('../../stores/auth', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../stores/auth')>()), fetchWithAuth: vi.fn() }));
+vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
+vi.mock('./BaselineOverviewTab', () => ({ default: () => <div data-testid="baseline-overview-tab" /> }));
 vi.mock('./BaselineComplianceTab', () => ({ default: () => <div data-testid="baseline-compliance-tab" /> }));
 vi.mock('./BaselineApplyTab', () => ({ default: () => <div data-testid="baseline-apply-tab" /> }));
 
@@ -56,7 +58,7 @@ describe('BaselineDetailPage tabs (#7148)', () => {
 describe('BaselineDetailPage reads that fail', () => {
   const baseline = { id: 'bl-1', name: 'CIS Level 1', isActive: true, osType: 'windows', profile: 'workstation' };
   const status = (code: number) => ({ ok: false, status: code, json: async () => ({}) }) as unknown as Response;
-  beforeEach(() => { fetchMock.mockReset(); });
+  beforeEach(() => { fetchMock.mockReset(); window.location.hash = ''; });
 
   it.each([
     ['a network error', () => Promise.reject(new TypeError('Failed to fetch'))],
@@ -65,18 +67,17 @@ describe('BaselineDetailPage reads that fail', () => {
   ])('%s is a fault with a Retry that reads again', async (_name, fault) => {
     fetchMock.mockImplementation(fault);
     renderPage();
-    expect(await screen.findByTestId('baseline-failed')).toBeInTheDocument();
+    expect(await screen.findByTestId('baseline-error')).toBeInTheDocument();
     expect(screen.queryByTestId('baseline-not-found')).toBeNull();
     fetchMock.mockResolvedValue(json({ data: [baseline] }));
-    await userEvent.click(screen.getByTestId('baseline-failed-retry'));
+    await userEvent.click(screen.getByTestId('baseline-error-action'));
     expect(await screen.findByTestId('baseline-overview-tab')).toBeInTheDocument();
   });
 
-  it('no access says so, without Retry', async () => {
+  it('no access says so', async () => {
     fetchMock.mockResolvedValue(status(403));
     renderPage();
-    expect(await screen.findByTestId('baseline-failed')).toHaveTextContent('Access denied');
-    expect(screen.queryByRole('button')).toBeNull();
+    expect(await screen.findByTestId('baseline-forbidden')).toHaveTextContent(/access/i);
   });
 
   it.each([
@@ -93,10 +94,32 @@ describe('BaselineDetailPage reads that fail', () => {
   it('keeps the baseline under a notice when reading it again after a change fails', async () => {
     fetchMock.mockResolvedValue(json({ data: [baseline] }));
     renderPage();
-    const changed = await screen.findByTestId('baseline-overview-tab');
-    fetchMock.mockResolvedValue(status(500));
-    await userEvent.click(changed);
-    expect(await screen.findByTestId('baseline-stale')).toBeInTheDocument();
+    await screen.findByTestId('baseline-overview-tab');
+    fetchMock.mockImplementation(async (_url, init) => ((init as RequestInit | undefined)?.method === 'POST' ? json({}) : status(500)));
+    await userEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Update' }));
+    expect(await screen.findByTestId('baseline-refresh-failed')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'CIS Level 1' })).toBeInTheDocument();
+  });
+
+  it('names its organization, system and profile, and is read whatever organization the header shows', async () => {
+    useOrgStore.setState({ currentOrgId: 'org-1', organizations: [{ id: 'org-2', name: 'Contoso' }] } as never);
+    fetchMock.mockResolvedValue(json({ data: [{ ...baseline, orgId: 'org-2', profile: 'cis_l1' }] }));
+    renderPage();
+    const header = await screen.findByTestId('baseline-header');
+    expect(header).toHaveTextContent('Windows');
+    expect(header).toHaveTextContent('CIS Level 1');
+    expect(header).not.toHaveTextContent('cis_l1');
+    expect(screen.getByTestId('baseline-scope-badge')).toHaveTextContent('Contoso');
+    expect(fetchMock).toHaveBeenCalledWith('/audit-baselines', expect.objectContaining({ skipOrgIdInjection: true }));
+  });
+
+  it('opens the tab its address names, and offers no Edit to a reader', async () => {
+    window.location.hash = '#apply';
+    fetchMock.mockResolvedValue(json({ data: [baseline], canManage: false }));
+    renderPage();
+    expect(await screen.findByTestId('baseline-apply-tab')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
+    window.location.hash = '';
   });
 });

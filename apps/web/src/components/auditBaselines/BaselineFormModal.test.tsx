@@ -5,8 +5,10 @@ import BaselineFormModal, { type Baseline } from './BaselineFormModal';
 import { fetchWithAuth } from '../../stores/auth';
 
 vi.mock('../../stores/auth', () => ({
+  registerOrgIdProvider: vi.fn(),
   fetchWithAuth: vi.fn()
 }));
+vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
 const orgStoreState: {
   currentOrgId: string | null;
@@ -90,16 +92,43 @@ describe('BaselineFormModal org scoping', () => {
     expect(submittedBody()).toMatchObject({ id: 'baseline-1', orgId: 'org-other' });
   });
 
-  // With no org in context and nothing to inherit, don't invent one — the API
-  // auto-resolves a single-org partner.
-  it('omits orgId when creating with no org in context', async () => {
+  // The API needs an organization for a new baseline: the form asks before it is filled in.
+  it('asks for the organization of a new baseline with all organizations in view', async () => {
     orgStoreState.currentOrgId = null;
+    orgStoreState.allOrgs = true;
+    orgStoreState.organizations = [{ id: 'org-1', name: 'Acme' }, { id: 'org-2', name: 'Contoso' }];
     render(<BaselineFormModal baseline={null} onClose={vi.fn()} onSaved={vi.fn()} />);
 
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'New Baseline' } });
     fireEvent.click(screen.getByRole('button', { name: 'Create' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Choose the organization this baseline is for.');
+    expect(fetchWithAuthMock).not.toHaveBeenCalled();
 
+    fireEvent.change(screen.getByLabelText('Organization'), { target: { value: 'org-2' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }));
     await waitFor(() => expect(fetchWithAuthMock).toHaveBeenCalledTimes(1));
-    expect(submittedBody()).not.toHaveProperty('orgId');
+    expect(submittedBody()).toMatchObject({ orgId: 'org-2', name: 'New Baseline' });
+  });
+
+  it('drops the stored settings with the system they were for, and keeps what was typed', () => {
+    const settings = { 'auditpol:Logon': 'Success' };
+    render(<BaselineFormModal baseline={{ ...existing, settings }} onClose={vi.fn()} onSaved={vi.fn()} />);
+    const field = screen.getByLabelText('Settings (JSON)') as HTMLTextAreaElement;
+    expect(field.value).toContain('auditpol:Logon');
+    fireEvent.change(screen.getByLabelText('OS Type'), { target: { value: 'linux' } });
+    expect(field.value).toBe('');
+    fireEvent.change(screen.getByLabelText('OS Type'), { target: { value: 'windows' } });
+    expect(field.value).toContain('auditpol:Logon');
+    fireEvent.change(field, { target: { value: '{"mine":1}' } });
+    fireEvent.change(screen.getByLabelText('Profile'), { target: { value: 'cis_l2' } });
+    expect(field.value).toBe('{"mine":1}');
+  });
+
+  it('says which active baseline goes off when this one is saved as active', () => {
+    const other = { ...existing, id: 'b-2', orgId: 'org-other', name: 'Old one' };
+    render(<BaselineFormModal baseline={{ ...existing, isActive: false }} baselines={[other]} onClose={vi.fn()} onSaved={vi.fn()} />);
+    expect(screen.queryByTestId('audit-baseline-switches-off')).toBeNull();
+    fireEvent.click(screen.getByLabelText('Active'));
+    expect(screen.getByTestId('audit-baseline-switches-off')).toHaveTextContent('This switches off Old one:');
   });
 });

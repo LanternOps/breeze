@@ -1,24 +1,20 @@
-import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
-import { Pencil } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { formatDateTime } from '@/lib/dateTimeFormat';
-import BaselineFormModal, { type Baseline } from './BaselineFormModal';
+import type { Baseline } from './BaselineFormModal';
 
 type Props = {
   baseline: Baseline;
   /** False when the API says the caller may not change baselines. */
   canManage: boolean;
-  onUpdated: () => void;
 };
 
 const osLabelKey: Record<string, string> = { windows: 'windows', macos: 'macos', linux: 'linux' };
 const profileLabelKey: Record<string, string> = { cis_l1: 'cisL1', cis_l2: 'cisL2', custom: 'custom' };
 
-export default function BaselineOverviewTab({ baseline, canManage, onUpdated }: Props) {
+export default function BaselineOverviewTab({ baseline, canManage }: Props) {
   const { t } = useTranslation(['security', 'flows']);
-  const [editing, setEditing] = useState(false);
 
   const settings = baseline.settings && typeof baseline.settings === 'object'
     ? Object.entries(baseline.settings as Record<string, unknown>)
@@ -28,16 +24,7 @@ export default function BaselineOverviewTab({ baseline, canManage, onUpdated }: 
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <h3 className="text-sm font-semibold">{t('auditBaselinesBaselineOverviewTab.title')}</h3>
-        {canManage ? (
-          <button
-            type="button"
-            onClick={() => setEditing(true)}
-            className="inline-flex items-center gap-2 rounded-md border px-3 py-1.5 text-sm font-medium text-muted-foreground transition hover:bg-muted hover:text-foreground"
-          >
-            <Pencil className="h-3.5 w-3.5" />
-            {t('auditBaselinesBaselineOverviewTab.actions.edit')}
-          </button>
-        ) : (
+        {!canManage && (
           <p className="text-sm text-muted-foreground" data-testid="audit-baseline-read-only">
             {t('flows:bulk.codes.DELEGATION_SCOPE_RESTRICTED')}
           </p>
@@ -111,17 +98,6 @@ export default function BaselineOverviewTab({ baseline, canManage, onUpdated }: 
             ))}
           </div>
         </div>
-      )}
-
-      {editing && (
-        <BaselineFormModal
-          baseline={baseline}
-          onClose={() => setEditing(false)}
-          onSaved={() => {
-            setEditing(false);
-            onUpdated();
-          }}
-        />
       )}
     </div>
   );

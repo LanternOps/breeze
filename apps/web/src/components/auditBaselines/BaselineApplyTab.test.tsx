@@ -98,6 +98,30 @@ describe('BaselineApplyTab device options', () => {
     expect(screen.getByRole('link', { name: 'other-host' })).toHaveAttribute('href', '/devices/device-2');
   });
 
+  it('the Approval step opens the requests made before; Preview is no button until there is one', async () => {
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input, init) =>
+      String(input).startsWith('/audit-baselines/apply-requests?')
+        ? response({ data: [{
+          id: 'approval-1', orgId: 'org-9', baselineId: 'baseline-1', requestedBy: 'user-2', approvedBy: null, status: 'consumed',
+          requestPayload: { deviceIds: ['device-1'] }, expiresAt: '2099-01-01T00:00:00.000Z', approvedAt: null, consumedAt: null,
+          createdAt: '2026-08-24T00:00:00.000Z', updatedAt: '2026-08-24T00:00:00.000Z',
+        }] })
+        : base(input, init));
+    render(<BaselineApplyTab baseline={{
+      id: 'baseline-1', orgId: 'org-9', name: 'Windows baseline', osType: 'windows',
+      profile: 'cis_l1', settings: {}, isActive: true, createdBy: null,
+      createdAt: '2026-08-24T00:00:00.000Z', updatedAt: '2026-08-24T00:00:00.000Z',
+    }} />);
+    await screen.findByText('zzz-baseline-device');
+    expect(screen.queryByRole('button', { name: '2. Preview' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '3. Approval' }));
+    expect(await screen.findByTestId('apply-request-requester-approval-1')).toBeInTheDocument();
+    // The requests and devices of the baseline's own organization, not of the one in the header (org-1).
+    const read = fetchMock.mock.calls.map(([input]) => String(input)).filter((url) => /apply-requests\?|devices\/options\?/.test(url));
+    expect(read.every((url) => url.includes('orgId=org-9'))).toBe(true);
+  });
+
   it('says apply is Windows only on a non-Windows baseline, disables Preview and sends nothing', async () => {
     render(<BaselineApplyTab baseline={{
       id: 'baseline-1', orgId: 'org-1', name: 'Linux baseline', osType: 'linux',

@@ -2328,7 +2328,7 @@
     }
   },
   "auditBaselinesAuditBaselinesPage": {
-    "title": "Linhas de base de auditoria",
+    "title": "Linhas de Base de Conformidade",
     "description": "Defina linhas de base de conformidade, avalie desvios de dispositivos e remedie com fluxos que exigem aprovação.",
     "tabs": {
       "dashboard": "Painel",
@@ -2344,6 +2344,8 @@
     "messages": {
       "invalidJson": "JSON inválido nas configurações",
       "saveFailed": "Falha ao salvar linha de base",
+      "saved": "Linha de base “{{name}}” salva.",
+      "chooseOrg": "Escolha a organização para a qual é esta linha de base.",
       "genericError": "Ocorreu um erro"
     },
     "fields": {
@@ -2379,12 +2381,19 @@
   "auditBaselinesBaselineList": {
     "messages": {
       "fetchFailed": "Falha ao buscar linhas de base",
-      "toggleFailed": "Falha ao alternar linha de base"
+      "toggleFailed": "Falha ao alternar linha de base",
+      "activated": "“{{name}}” está ativa agora.",
+      "deactivated": "“{{name}}” não está mais ativa."
     },
     "loading": "Carregando linhas de base...",
     "actions": {
       "newBaseline": "Nova linha de base",
       "edit": "Editar"
+    },
+    "activate": {
+      "title": "Tornar “{{name}}” a linha de base ativa?",
+      "message": "Isso desativa {{others}}: uma organização tem uma linha de base ativa por sistema operacional.",
+      "confirm": "Ativar"
     },
     "baselineCount": "{{count}} linhas de base",
     "baselineCount_one": "{{count}} linha de base",
@@ -2422,12 +2431,7 @@
     "messages": {
       "fetchFailed": "Falha ao buscar linha de base"
     },
-    "loading": "Carregando linha de base...",
-    "backToAuditBaselines": "Voltar para Linhas de base de auditoria",
-    "breadcrumbs": {
-      "auditBaselines": "Linhas de base de auditoria",
-      "baseline": "Linha de base"
-    },
+    "backToAuditBaselines": "Voltar para Linhas de Base de Conformidade",
     "status": {
       "active": "Ativa",
       "inactive": "Inativa"
@@ -2500,7 +2504,8 @@
       "action": "Criar ou aplicar uma linha de base"
     },
     "cards": {
-      "devicesEvaluated": "Dispositivos avaliados",
+      "results": "Resultados",
+      "resultsHint": "Um por dispositivo e linha de base",
       "compliant": "Conforme",
       "nonCompliant": "Não conforme",
       "averageScore": "Pontuação média"
@@ -2533,6 +2538,7 @@
       "fetchDevicesFailed": "Falha ao buscar dispositivos",
       "dryRunFailed": "Falha na simulação",
       "createApprovalFailed": "Falha ao criar solicitação de aprovação",
+      "requested": "Aprovação solicitada.",
       "processDecisionFailed": "Falha ao processar decisão",
       "applyFailed": "Falha ao aplicar baseline",
       "genericError": "Ocorreu um erro",

@@ -2328,7 +2328,7 @@
     }
   },
   "auditBaselinesAuditBaselinesPage": {
-    "title": "Audit Baselines",
+    "title": "Compliance Baselines",
     "description": "Define compliance baselines, evaluate device drift, and remediate with approval-gated workflows.",
     "tabs": {
       "dashboard": "Dashboard",
@@ -2344,6 +2344,8 @@
     "messages": {
       "invalidJson": "Invalid JSON in settings",
       "saveFailed": "Failed to save baseline",
+      "saved": "Baseline “{{name}}” saved.",
+      "chooseOrg": "Choose the organization this baseline is for.",
       "genericError": "An error occurred"
     },
     "fields": {
@@ -2379,12 +2381,19 @@
   "auditBaselinesBaselineList": {
     "messages": {
       "fetchFailed": "Failed to fetch baselines",
-      "toggleFailed": "Failed to toggle baseline"
+      "toggleFailed": "Failed to toggle baseline",
+      "activated": "“{{name}}” is active now.",
+      "deactivated": "“{{name}}” is not active any more."
     },
     "loading": "Loading baselines...",
     "actions": {
       "newBaseline": "New Baseline",
       "edit": "Edit"
+    },
+    "activate": {
+      "title": "Make “{{name}}” the active baseline?",
+      "message": "This switches off {{others}}: an organization has one active baseline for each operating system.",
+      "confirm": "Activate"
     },
     "baselineCount": "{{count}} baselines",
     "baselineCount_one": "{{count}} baseline",
@@ -2422,12 +2431,7 @@
     "messages": {
       "fetchFailed": "Failed to fetch baseline"
     },
-    "loading": "Loading baseline...",
-    "backToAuditBaselines": "Back to Audit Baselines",
-    "breadcrumbs": {
-      "auditBaselines": "Audit Baselines",
-      "baseline": "Baseline"
-    },
+    "backToAuditBaselines": "Back to Compliance Baselines",
     "status": {
       "active": "Active",
       "inactive": "Inactive"
@@ -2500,7 +2504,8 @@
       "action": "Create or apply a baseline"
     },
     "cards": {
-      "devicesEvaluated": "Devices Evaluated",
+      "results": "Results",
+      "resultsHint": "One for each device and baseline",
       "compliant": "Compliant",
       "nonCompliant": "Non-Compliant",
       "averageScore": "Average Score"
@@ -2533,6 +2538,7 @@
       "fetchDevicesFailed": "Failed to fetch devices",
       "dryRunFailed": "Dry run failed",
       "createApprovalFailed": "Failed to create approval request",
+      "requested": "Approval requested.",
       "processDecisionFailed": "Failed to process decision",
       "applyFailed": "Failed to apply baseline",
       "genericError": "An error occurred",

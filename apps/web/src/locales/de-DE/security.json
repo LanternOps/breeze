@@ -2328,7 +2328,7 @@
     }
   },
   "auditBaselinesAuditBaselinesPage": {
-    "title": "Audit-Baselines",
+    "title": "Compliance-Baselines",
     "description": "Definieren Sie Compliance-Baselines, bewerten Sie Geräteabweichungen und beheben Sie mit genehmigungsgesteuerten Workflows Abhilfe.",
     "tabs": {
       "dashboard": "Dashboard",
@@ -2344,6 +2344,8 @@
     "messages": {
       "invalidJson": "Ungültiger JSON in den Einstellungen",
       "saveFailed": "Baseline konnte nicht gespeichert werden",
+      "saved": "Baseline „{{name}}“ gespeichert.",
+      "chooseOrg": "Wählen Sie die Organisation, für die diese Baseline gilt.",
       "genericError": "Es ist ein Fehler aufgetreten"
     },
     "fields": {
@@ -2379,12 +2381,19 @@
   "auditBaselinesBaselineList": {
     "messages": {
       "fetchFailed": "Baselines konnten nicht abgerufen werden",
-      "toggleFailed": "Baseline konnte nicht umgeschaltet werden"
+      "toggleFailed": "Baseline konnte nicht umgeschaltet werden",
+      "activated": "„{{name}}“ ist jetzt aktiv.",
+      "deactivated": "„{{name}}“ ist nicht mehr aktiv."
     },
     "loading": "Baselines werden geladen...",
     "actions": {
       "newBaseline": "Neue Baseline",
       "edit": "Bearbeiten"
+    },
+    "activate": {
+      "title": "„{{name}}“ zur aktiven Baseline machen?",
+      "message": "Dadurch wird {{others}} ausgeschaltet: Eine Organisation hat pro Betriebssystem eine aktive Baseline.",
+      "confirm": "Aktivieren"
     },
     "baselineCount": "{{count}} Baselines",
     "baselineCount_one": "{{count}} Baseline",
@@ -2422,12 +2431,7 @@
     "messages": {
       "fetchFailed": "Die Baseline konnte nicht abgerufen werden"
     },
-    "loading": "Baseline wird geladen...",
-    "backToAuditBaselines": "Zurück zu Audit-Baselines",
-    "breadcrumbs": {
-      "auditBaselines": "Audit-Baselines",
-      "baseline": "Baseline"
-    },
+    "backToAuditBaselines": "Zurück zu Compliance-Baselines",
     "status": {
       "active": "Aktiv",
       "inactive": "Inaktiv"
@@ -2500,7 +2504,8 @@
       "action": "Baseline erstellen oder anwenden"
     },
     "cards": {
-      "devicesEvaluated": "Bewertete Geräte",
+      "results": "Ergebnisse",
+      "resultsHint": "Eines je Gerät und Baseline",
       "compliant": "Konform",
       "nonCompliant": "Nicht konform",
       "averageScore": "Durchschnittliche Punktzahl"
@@ -2533,6 +2538,7 @@
       "fetchDevicesFailed": "Geräte konnten nicht abgerufen werden",
       "dryRunFailed": "Der Trockenlauf ist fehlgeschlagen",
       "createApprovalFailed": "Die Genehmigungsanfrage konnte nicht erstellt werden",
+      "requested": "Genehmigung angefordert.",
       "processDecisionFailed": "Die Entscheidung konnte nicht verarbeitet werden",
       "applyFailed": "Die Baseline konnte nicht angewendet werden",
       "genericError": "Es ist ein Fehler aufgetreten",

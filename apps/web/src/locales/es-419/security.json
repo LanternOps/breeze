@@ -2328,7 +2328,7 @@
     }
   },
   "auditBaselinesAuditBaselinesPage": {
-    "title": "Líneas base de auditoría",
+    "title": "Líneas base de cumplimiento",
     "description": "Defina líneas de base de cumplimiento, evalúe la desviación de dispositivos y corrija con flujos de trabajo controlados por aprobación.",
     "tabs": {
       "dashboard": "Panel",
@@ -2344,6 +2344,8 @@
     "messages": {
       "invalidJson": "JSON no válido en la configuración",
       "saveFailed": "No se pudo guardar la línea base",
+      "saved": "Se guardó la línea base “{{name}}”.",
+      "chooseOrg": "Elija la organización para la que es esta línea base.",
       "genericError": "Se produjo un error"
     },
     "fields": {
@@ -2379,12 +2381,19 @@
   "auditBaselinesBaselineList": {
     "messages": {
       "fetchFailed": "No se pudieron recuperar las líneas de base",
-      "toggleFailed": "No se pudo alternar la línea base"
+      "toggleFailed": "No se pudo alternar la línea base",
+      "activated": "“{{name}}” está activa ahora.",
+      "deactivated": "“{{name}}” ya no está activa."
     },
     "loading": "Cargando líneas base...",
     "actions": {
       "newBaseline": "Nueva línea de base",
       "edit": "Editar"
+    },
+    "activate": {
+      "title": "¿Hacer que “{{name}}” sea la línea base activa?",
+      "message": "Esto desactiva {{others}}: una organización tiene una línea base activa por sistema operativo.",
+      "confirm": "Activar"
     },
     "baselineCount": "líneas base {{count}}",
     "baselineCount_one": "línea base {{count}}",
@@ -2422,12 +2431,7 @@
     "messages": {
       "fetchFailed": "No se pudo recuperar la línea de base"
     },
-    "loading": "Cargando línea base...",
-    "backToAuditBaselines": "Volver a las líneas base de auditoría",
-    "breadcrumbs": {
-      "auditBaselines": "Líneas base de auditoría",
-      "baseline": "Base"
-    },
+    "backToAuditBaselines": "Volver a las líneas base de cumplimiento",
     "status": {
       "active": "Activo",
       "inactive": "Inactivo"
@@ -2500,7 +2504,8 @@
       "action": "Crear o aplicar una línea de base"
     },
     "cards": {
-      "devicesEvaluated": "Dispositivos evaluados",
+      "results": "Resultados",
+      "resultsHint": "Uno por dispositivo y línea base",
       "compliant": "Conforme",
       "nonCompliant": "No conforme",
       "averageScore": "Puntuación promedio"
@@ -2533,6 +2538,7 @@
       "fetchDevicesFailed": "No se pudieron recuperar los dispositivos",
       "dryRunFailed": "Error en el ensayo",
       "createApprovalFailed": "No se pudo crear la solicitud de aprobación",
+      "requested": "Aprobación solicitada.",
       "processDecisionFailed": "No se pudo procesar la decisión",
       "applyFailed": "No se pudo aplicar la línea de base",
       "genericError": "Se produjo un error",
