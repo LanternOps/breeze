@@ -398,20 +398,24 @@ describe('an unfinished backup that is too old to continue', () => {
       return id;
     }
     /** The next run of that selection, sent to the device; the helper has begun it unless said otherwise. */
-    async function next(t: WriteTenant, over: { targets?: unknown; seed?: number; begun?: boolean } = {}) {
-      const { targets = TARGETS, begun = true } = over;
+    async function next(t: WriteTenant, over: { targets?: unknown; seed?: number; at?: 'sent' | 'queued' | 'begun' } = {}) {
+      const { targets = TARGETS, at = 'begun' } = over;
       const job = await seedBackupJob(t.orgId, t.configId, t.deviceId, 'running');
       await dbExec(sql`UPDATE backup_jobs SET backup_mode = 'file', seed_ordinal = ${over.seed ?? null},
         mode_targets = ${targets === null ? null : JSON.stringify(targets)}::jsonb WHERE id = ${job}`);
       await mintFor(t, job);
-      if (begun) await begin(job);
+      // The worker stamps started_at when it sends the job; a job that waits in line on the device has none.
+      if (at === 'begun') await begin(job);
+      else await dbExec(sql`UPDATE backup_jobs SET started_at = ${at === 'sent' ? new Date().toISOString() : null}::timestamptz,
+        last_keepalive_at = ${at === 'queued' ? new Date().toISOString() : null}::timestamptz WHERE id = ${job}`);
       return (await view(t, job)).startedOver;
     }
 
     runDb('marks the next run of the same selection, once the helper has begun it', async () => {
       const t = await seedWriteTenant();
       await past(t);
-      expect(await next(t, { begun: false })).toBe(false);
+      expect(await next(t, { at: 'sent' })).toBe(false);
+      expect(await next(t, { at: 'queued' })).toBe(false);
       expect(await next(t)).toBe(true);
     });
 

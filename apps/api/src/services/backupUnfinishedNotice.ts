@@ -25,7 +25,7 @@ const HOUR_MS = 60 * 60 * 1000;
 
 // ── The run that started over ───────────────────────────────────────────────
 
-const markedColumn = sql<boolean>`coalesce(${backupJobs.seedResult}->'startedOver' = 'true'::jsonb, false)`;
+const markedColumn = () => sql<boolean>`coalesce(${backupJobs.seedResult}->'startedOver' = 'true'::jsonb, false)`;
 
 /** seed_result of a job whose earlier unfinished backup was too old to continue. */
 export function markStartedOver() {
@@ -34,7 +34,7 @@ export function markStartedOver() {
 
 /** A seed_result that replaces the stored one, but keeps that mark. */
 export function keepStartedOver(result: Record<string, unknown>) {
-  return sql`CASE WHEN ${markedColumn} THEN '{"startedOver":true}'::jsonb ELSE '{}'::jsonb END
+  return sql`CASE WHEN ${markedColumn()} THEN '{"startedOver":true}'::jsonb ELSE '{}'::jsonb END
     || ${JSON.stringify(result)}::jsonb`;
 }
 
@@ -44,7 +44,7 @@ export function keepStartedOver(result: Record<string, unknown>) {
  * dispatch, and a queued job has none.
  */
 export function startedOverColumn() {
-  return sql<boolean>`(${markedColumn} AND ${backupJobs.startedAt} IS NOT NULL AND ${backupJobs.lastKeepaliveAt} IS NOT NULL)`;
+  return sql<boolean>`(${markedColumn()} AND ${backupJobs.startedAt} IS NOT NULL AND ${backupJobs.lastKeepaliveAt} IS NOT NULL)`;
 }
 
 /**
@@ -52,7 +52,7 @@ export function startedOverColumn() {
  * helper decides before that whether it continues the earlier backup or begins
  * its own, so a run that ended sooner changed nothing for the backup before it.
  */
-const otherReachedFiles = sql`(other.last_progress_at IS NOT NULL
+const otherReachedFiles = () => sql`(other.last_progress_at IS NOT NULL
   OR other.status NOT IN ('pending', 'running', 'failed', 'cancelled'))`;
 
 /** Clocks of the server and the database may differ. */
@@ -75,7 +75,7 @@ export async function earlierBackupTooOld(jobId: string, now: Date): Promise<boo
         SELECT * FROM backup_jobs other
          WHERE other.device_id = own.device_id AND other.org_id = own.org_id AND other.config_id = own.config_id
            AND other.backup_mode = own.backup_mode AND other.mode_targets = own.mode_targets
-           AND other.created_at < own.created_at AND ${otherReachedFiles}
+           AND other.created_at < own.created_at AND ${otherReachedFiles()}
          ORDER BY other.created_at DESC LIMIT 1
       ) earlier ON true
      WHERE own.id = ${jobId} AND own.backup_mode = 'file'
@@ -211,7 +211,7 @@ export async function loadFinishForecasts(jobs: ForecastJob[], now: Date = new D
           AND other.config_id = ${backupJobs.configId}
           AND other.backup_mode IS NOT DISTINCT FROM ${backupJobs.backupMode}
           AND other.created_at > ${backupJobs.createdAt}
-          AND ${otherReachedFiles})`,
+          AND ${otherReachedFiles()})`,
     ));
   if (unfinished.length === 0) return forecasts;
 
