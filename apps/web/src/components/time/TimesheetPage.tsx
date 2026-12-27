@@ -76,6 +76,9 @@ interface TsEntry extends BillingOutcomeStamp {
   userName: string;
 }
 
+/** The answer to an edit. `approvalReset`: the entry was approved, and no longer is. */
+type SavedEntry = Partial<TsEntry> & { approvalReset?: true };
+
 /** #4628 §3.5 — one line naming the worked time whenever a minimum or the
  *  card's rounding moved the billed quantity. Returns null when they agree.
  *  The rounding itself is the shared labour rule (#9561, `laborHours`); only
@@ -642,20 +645,25 @@ export default function TimesheetPage() {
           body: JSON.stringify(body),
         }),
         errorFallback: t('longTail.time.TimesheetPage.errors.saveEntryFailed'),
-        successMessage: (answer: { data?: Partial<TsEntry> }) => {
+        successMessage: (answer: { data?: SavedEntry }) => {
+          // Any edit takes an approval away, also one this page has not read yet.
+          const approval = answer.data?.approvalReset ? t('longTail.time.TimesheetPage.toasts.approvalRemoved') : null;
+          const withApproval = (sentence: string) => (approval ? `${sentence} ${approval}` : sentence);
           const start = answer.data?.startedAt ?? newTimes.startedAt ?? entry.startedAt;
           const day = timesheetDayOf(start);
           const entryWeek = timesheetWeekOf(day);
           if (newTimes.startedAt && entryWeek !== viewRef.current.week) {
-            return t('longTail.time.TimesheetPage.toasts.entryMoved', { day: dayLabel(day), week: weekName(entryWeek) });
+            return withApproval(t('longTail.time.TimesheetPage.toasts.entryMoved', { day: dayLabel(day), week: weekName(entryWeek) }));
           }
           // In the week on screen, but not under the day that was typed.
-          return newTimes.startedAt && day !== localDayOf(new Date(start))
-            ? t('longTail.time.TimesheetPage.toasts.entryListed', { day: dayLabel(day) })
-            : t('longTail.time.TimesheetPage.toasts.entryUpdated');
+          if (newTimes.startedAt && day !== localDayOf(new Date(start))) {
+            return withApproval(t('longTail.time.TimesheetPage.toasts.entryListed', { day: dayLabel(day) }));
+          }
+          const updated = t('longTail.time.TimesheetPage.toasts.entryUpdated');
+          return approval ? withApproval(`${updated}.`) : updated;
         },
         friendly,
-        parseSuccess: (data) => requireApiAnswer(data) as { data?: Partial<TsEntry> },
+        parseSuccess: (data) => requireApiAnswer(data) as { data?: SavedEntry },
         suppressErrorToast: (status, code, answer) => {
           if (outcome.suppressErrorToast(status, code, answer)) return true;
           refusedInForm = saidInForm(status, answer);

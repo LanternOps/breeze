@@ -2105,6 +2105,7 @@
           "entryMoved": "Entrée mise à jour. Elle figure maintenant à la date du {{day}}, dans la semaine du {{week}}.",
           "entryMovedNotKnown": "Aucune réponse n’est arrivée ; on ignore donc si l’enregistrement a eu lieu. Si c’est le cas, l’entrée figure maintenant à la date du {{day}}, dans la semaine du {{week}}. Vérifiez-y avant de réessayer.",
           "entryListed": "Entrée mise à jour. La feuille de temps la place au {{day}}.",
+          "approvalRemoved": "Son approbation a été retirée ; elle doit donc être approuvée de nouveau.",
           "entryDeleted": "Entrée supprimée"
         },
         "skipped": {

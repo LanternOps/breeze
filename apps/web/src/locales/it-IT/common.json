@@ -2105,6 +2105,7 @@
           "entryMoved": "Voce aggiornata. Ora si trova sotto {{day}}, nella settimana del {{week}}.",
           "entryMovedNotKnown": "Non è arrivata alcuna risposta, quindi non si sa se il salvataggio sia avvenuto. In tal caso, la voce si trova ora sotto {{day}}, nella settimana del {{week}}. Controlla lì prima di riprovare.",
           "entryListed": "Voce aggiornata. La scheda attività la riporta sotto {{day}}.",
+          "approvalRemoved": "La sua approvazione è stata rimossa, quindi deve essere approvata di nuovo.",
           "entryDeleted": "Voce eliminata"
         },
         "skipped": {

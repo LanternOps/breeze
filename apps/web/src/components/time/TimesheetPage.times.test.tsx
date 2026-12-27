@@ -435,6 +435,43 @@ describe('refusals', () => {
   });
 });
 
+describe('after the save of an entry that was approved meanwhile, by a person who may change it', () => {
+  // The page has not read the approval; the server took the change and says that it removed it.
+  beforeEach(() => {
+    const plain = answer;
+    answer = async (body) => {
+      const { data } = await (await plain(body)).json();
+      return res({ data: { ...data, isApproved: false, approvalReset: true } });
+    };
+  });
+  const REMOVED = 'Its approval was removed, so it has to be approved again.';
+
+  it('says that the approval was removed', async () => {
+    await open();
+    type('end-time', '10:31');
+    save();
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith({ type: 'success', message: `Entry updated. ${REMOVED}` }));
+    expect(showToast).toHaveBeenCalledTimes(1);
+  });
+
+  it('also when only the description was changed', async () => {
+    await open();
+    type('description', 'other');
+    save();
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith({ type: 'success', message: `Entry updated. ${REMOVED}` }));
+  });
+
+  it('also when the entry went to another week, after the place it went to', async () => {
+    await open();
+    type('start-day', '2026-06-03');
+    type('end-day', '2026-06-03');
+    save();
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith({
+      type: 'success', message: `Entry updated. It is now under Wed, Jun 3, in the week of June 1, 2026. ${REMOVED}`,
+    }));
+  });
+});
+
 describe('after the save', () => {
   it('a new day of the same week: the entry stands there, with the usual message', async () => {
     await open();

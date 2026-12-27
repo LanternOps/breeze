@@ -2105,6 +2105,7 @@
           "entryMoved": "Entrada atualizada. Agora ela está em {{day}}, na semana de {{week}}.",
           "entryMovedNotKnown": "Nenhuma resposta chegou, então não se sabe se isso foi salvo. Se foi, a entrada agora está em {{day}}, na semana de {{week}}. Verifique ali antes de tentar novamente.",
           "entryListed": "Entrada atualizada. A folha de ponto a mostra em {{day}}.",
+          "approvalRemoved": "A aprovação foi removida, então ela precisa ser aprovada novamente.",
           "entryDeleted": "Entrada excluída"
         },
         "skipped": {

@@ -2105,6 +2105,7 @@
           "entryMoved": "Eintrag aktualisiert. Er steht jetzt unter {{day}}, in der Woche vom {{week}}.",
           "entryMovedNotKnown": "Es kam keine Antwort, daher ist nicht bekannt, ob dies gespeichert wurde. Falls ja, steht der Eintrag jetzt unter {{day}}, in der Woche vom {{week}}. Sehen Sie dort nach, bevor Sie es erneut versuchen.",
           "entryListed": "Eintrag aktualisiert. Der Stundenzettel führt ihn unter {{day}}.",
+          "approvalRemoved": "Die Genehmigung wurde entfernt, daher muss er erneut genehmigt werden.",
           "entryDeleted": "Eintrag gelöscht"
         },
         "skipped": {
