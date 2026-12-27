@@ -1,90 +1,65 @@
-# Handoff: wave A1 (#15431), one shared check of the running servers
+# Handoff: wave A1 (#15431), round 2
 
-- **PR:** #15471, https://github.com/LanternOps/breeze/pull/15471, to `main`, `Closes #15431`. Not merged, issue not closed.
-- **Branch:** `feature/15430-software-approve-and-deny/wave-15431`, tip `ce31284b5e`.
-- **State:** complete. CI had just been queued when this was written; no CI result was seen.
+- **PR:** #15471, https://github.com/LanternOps/breeze/pull/15471. Not merged. `main` had not moved, so nothing was merged into the branch.
+- **Branch:** `feature/15430-software-approve-and-deny/wave-15431`. The round 1 report is in this branch's history.
 
-## What a check costs
+## Changes
 
-Measured on real Redis with an invented feature, five queues, two API processes, two workers per queue. Calls counted with
-`INFO commandstats`.
-
-| | Redis calls |
+| Point | Done |
 |---|---|
-| The tick with an empty `SERVER_FEATURES` (today) | **0** |
-| One direct check (`readFeatureSupport`) | **8**: 5 `CLIENT LIST` (one per queue), 2 `SMEMBERS`, 1 `MGET` |
-| The first check of a process | the same, plus 5 `INFO` (BullMQ asks for the version once per queue handle; handles are kept) |
-| One tick per feature (check and note) | **9**: the 8 plus 1 script |
-| `serverFeatureReady` | **9**: the 8 plus 1 script |
+| 1 | The test expects both queues to be asked and the write script to run, after clearing the earlier calls |
+| 2 | Integration case: `a note that could not be deleted does not keep its old since` |
+| 3 | An entry whose `db` differs from our connection's is ignored; without a readable `db` it counts. Unit cases for both directions and for unreadable numbers, one integration case with real workers on another number |
+| 4 | Both plans send the editor to `services/serverFeatureNames.ts`, also 2b "Files" and task 7. The two tests are named in the contract |
+| 5 | `FEATURE_QUEUES.policy_window` requires `stale-command-reaper` and `software-deployment-scheduler` (the name in the code). The scheduler's worker therefore passes `featureWorkerName()` |
+| 6, 7, 8 | Written in the contract, in "What the server check does not cover", and in A10 |
 
-A listing that finds an expired API process also prunes it (1 `SREM`, 1 `HDEL`), as every caller of `listLiveInstances` does.
-By the contract's queues, `policy_window` needs 4 calls (one queue) and `software_list_answers` 8.
+Beyond the list:
+- The contract got one sentence on the database number (point 3), so that it still describes the code.
+- `featureWorkerName()` with the empty list is now asserted in the test for the empty list, so exactly two tests change with the first feature.
+- The A1 section of the approve-and-deny plan names the scheduler's worker options.
 
-- One check: about 1 ms (median of 200, 95th percentile 2 ms). With 400 more Redis clients connected: about 13 ms
-  (95th percentile 19 ms). `CLIENT LIST` returns every client each time, so the cost follows clients times queues.
-- With the server paused (`CLIENT PAUSE`): `unreadable` after 3.0 seconds.
-- A tick waits at most about 6 seconds: 3 for the check and 3 for the note. Features are checked at the same time.
+A script compared the contract in both plans, ignoring line breaks: identical.
 
 ## Checks
 
 | Check | Result |
 |---|---|
-| Unit: `serverFeatures`, `instanceRegistry`, `agentCommandRelay*`, `workerRegistry*`, `softwareDeploymentScheduler*`, `intentOutboxPublisher`, `agentRouting`, `apiProcessDrain*`, `remoteTicketOwner`, `clusterWaiters` | 46 files, 848 passed |
-| Unit: all six workers, `processLocalState` | 24 files, 907 passed |
-| After the review fixes and after the last merge of `main`: `serverFeatures`, `instanceRegistry`, `softwareDeploymentScheduler`, `processLocalState` | 5 files, 129 passed |
-| Integration: `serverFeatures`, `agentCommandRelayPermit`, `agentCommandRelayWithdraw`, `softwareDeploymentSchedulerSelection` | 4 files, 60 passed |
-| Integration `serverFeatures` after the review fixes | 15 passed |
-| Contract tests (`vitest run contract`), before the review fixes and again with them on merged `main` | 290 files, 9,585 passed, 3 skipped, both times |
-| `pnpm pre-pr` | 57 passed (ESLint and 56 Node contract files), **1 failed: the API typecheck was killed for lack of memory** |
-| `tsc` over the 18 changed files and everything they import | no errors |
+| Unit: `serverFeatures`, `instanceRegistry`, `softwareDeploymentScheduler`, `processLocalState`, `agentCommandRelay*` | 12 files, 387 passed |
+| Unit: `workerEntrypointClosure`, `workerRegistry*`, `serverFeatures` | 22 files, 414 passed |
+| Integration: `serverFeatures`, `agentCommandRelayPermit`, `softwareDeploymentSchedulerSelection` | 3 files, 46 passed |
+| `pnpm test:docs-automation` | 6 passed |
+| `pnpm pre-pr` | 57 passed, **1 failed: the full API typecheck was killed for lack of memory, as in round 1** |
+| Scoped `tsc`: the changed files and everything they import | no errors |
 
-After the contract and `pre-pr` runs, one more commit of `main` was merged (documentation and its index only).
-
-The integration runs print "something prevents Vite server from exiting". `agentCommandRelayPermit` alone prints it too.
+There are no unit files named `agentCommandRelayPermit`; its tests are the integration file. No integration files exist for
+`instanceRegistry` and `processLocalState`.
 
 ## Seen red
 
-- Against a stub, before the implementation: 44 unit tests and 16 integration tests failed.
-- 18 deliberate breakages, each failed at least one test. Module: deadline, `no_worker`, workers ignored, API processes
-  ignored, optional queues ignored, entry without `rawname`, failed handle kept, log limiter, message in the log, owed
-  restart, direct read ignored, unreadable note, no delete. Scripts: `since` always new, gap ignored, age ignored,
-  `checkedAt` ignored, no expiry.
-
-## Review
-
-Review run: in-session reviewer subagent. Nothing blocking. Fixed: the worker name with a feature was not tested; the source
-test skipped workers whose queue name it cannot read; reads waiting for a silent Redis could pile up. Kept: see decision 2.
-
-## Refused calls
-
-None. One difference: the `@strix-security review` comment was stored with the "Generated by Claude Code" footer added, so
-its body is not only that line. If the review did not start, post the line again by hand.
+- Before the code: the two unit cases and the integration case for the database number, and the two unit tests that expect
+  the second queue.
+- `noteFeatureSupport` as an empty function: `a feature of this version is asked on its own queues` fails, no queue asked.
+- `noteFeatureSupport` that reads and does not write: the same test fails, the script ran 0 times.
+- The script without `ARGV[3] == '1'`: the new integration case fails on real Redis, the old `since` stays.
+- An unreadable `db` treated as another number: 18 unit tests fail.
 
 ## Not verified
 
-- The full API typecheck, the whole API unit suite and the whole web suite: left to CI.
-- An upgrade with two real versions side by side. An older process was stood in for by an unnamed worker, a record without
-  the feature and a bare token.
-- The integration suites were not run again after `main` was merged.
-- A Redis cluster, and a hosted Redis that refuses `CLIENT LIST` (only its answer was imitated).
+- The full API typecheck, the whole API unit suite and the whole web suite: left to CI. No CI result was looked at.
+- All contract tests, the unit tests of the six other workers and `agentCommandRelayWithdraw` ran in round 1 only.
+- Two real environments on one Redis. The test uses workers on a second number.
 
 ## Decisions for the owner
 
-1. **A reaper without its BullMQ worker is not seen.** When the start of `staleCommandReaper` fails, the process closes its
-   worker and reaps on a timer. An older process with `BREEZE_ROLE=worker` in that state is in neither list, so
-   `policy_window` could become ready beside it. The plan's "What the server check does not cover" names only API processes.
-   Suggestion: add this case there and in the windows plan before `policy_window` is named. No change made here.
-2. **A note that cannot be deleted.** The process that tried starts the note again at its next good check. If another process
-   runs that next check, it keeps the old note. It needs a failed delete just when an older process appears. Kept as best effort.
-3. **Where the list is.** `SERVER_FEATURES`, the type and `FEATURE_QUEUES` are in `services/serverFeatureNames.ts` and are
-   exported again by `services/serverFeatures.ts`. The windows plan says "`SERVER_FEATURES` in `services/serverFeatures.ts`":
-   its wave edits the new file. The first feature also changes two tests that expect the empty list (`serverFeatures.test.ts`,
-   `agentCommandRelayPermit.integration.test.ts`).
-4. **Which reason is given.** `serverFeatureReady` reads the note and the processes at the same time and prefers the reason
-   of the direct read, so an old process is `old_process` and not `too_soon`.
-5. **A named worker writes its name on its jobs.** BullMQ stores the worker's `name` as `processedBy` on each job it takes.
-   This starts with the first feature, not now.
+1. **The specs still hold the old text.** `docs/superpowers/specs/vuln-patch/2026-12-27-deployment-policy-windows-spec.md` has a
+   copy of the contract (one queue for `policy_window`, `services/serverFeatures.ts` for the list), and the approve-and-deny
+   spec names the old queue. The task was about the plans, so they were not changed.
+2. **Windows plan, wave 3b task 2** describes its integration test with an unnamed worker on `stale-command-reaper` only. It
+   stays right, but the accepted case now needs a named worker on the scheduler's queue too. Not changed.
+3. **"What the server check does not cover" stands only in the approve-and-deny plan.** The windows plan has no such section;
+   the two new cases hold for `policy_window` as well.
 
 ## Release note
 
-None. Nothing changes for a user in this wave.
+None.
