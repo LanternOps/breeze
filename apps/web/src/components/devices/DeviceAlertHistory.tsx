@@ -12,6 +12,7 @@ import AlertActionDialogs from "../alerts/AlertActionDialogs";
 import { severityConfig, type AlertSeverity } from "../alerts/alertConfig";
 import AlertSuppressedUntil from "../alerts/AlertSuppressedUntil";
 import ResolveButton from "../alerts/ResolveButton";
+import { useTabFilters } from "./useTabFilters";
 
 type AlertItem = {
   id?: string;
@@ -34,6 +35,16 @@ type DeviceAlertHistoryProps = {
   /** Told after an action on an alert: the number on the tab may be another now. */
   onChanged?: () => void;
 };
+
+/** The statuses the route can be asked for. */
+const STATUSES = ["active", "acknowledged", "resolved", "dismissed"] as const;
+const PAGE = 50;
+
+/** The first or the last moment of a day as the reader's clock has it; undefined for no day. */
+function dayBound(day: string, edge: "start" | "end"): string | undefined {
+  const at = new Date(`${day}T${edge === "start" ? "00:00:00" : "23:59:59.999"}`);
+  return Number.isNaN(at.getTime()) ? undefined : at.toISOString();
+}
 
 type ActionableItem = { id: string; title: string; status: string };
 
@@ -64,12 +75,17 @@ export default function DeviceAlertHistory({
   const [siteTimezone, setSiteTimezone] = useState<string | undefined>(
     timezone,
   );
+  const [filters, setFilters] = useTabFilters("alerts", { alertStatus: "", alertFrom: "", alertTo: "" });
+  const status = STATUSES.find((s) => s === filters.alertStatus) ?? "";
+  // A day is asked for once it is whole and applied; until then it is only typed.
   const [startDateInput, setStartDateInput] = useState("");
   const [endDateInput, setEndDateInput] = useState("");
-  const [appliedRange, setAppliedRange] = useState({
-    startDate: "",
-    endDate: "",
-  });
+  useEffect(() => {
+    setStartDateInput(filters.alertFrom);
+    setEndDateInput(filters.alertTo);
+  }, [filters.alertFrom, filters.alertTo]);
+  const [size, setSize] = useState(PAGE);
+  const [more, setMore] = useState(false);
 
   // Use provided timezone, fetched siteTimezone, or browser default
   const effectiveTimezone =
@@ -81,19 +97,18 @@ export default function DeviceAlertHistory({
   // would bring the old rows back. It also ends the spinner of the read it replaces.
   const newestRead = useRef(0);
   const fetchAlerts = useCallback(
-    async (
-      range?: { startDate: string; endDate: string },
-      opts?: { silent?: boolean },
-    ) => {
+    async (opts?: { silent?: boolean }) => {
       const read = ++newestRead.current;
       if (!opts?.silent) setLoading(true);
       if (!opts?.silent) setError(undefined);
       try {
-        const params = new URLSearchParams();
-        const startDate = range?.startDate ?? appliedRange.startDate;
-        const endDate = range?.endDate ?? appliedRange.endDate;
-        if (startDate) params.set("startDate", startDate);
-        if (endDate) params.set("endDate", endDate);
+        // One more than is shown tells whether there are older ones.
+        const params = new URLSearchParams({ limit: String(size + 1) });
+        if (status) params.set("status", status);
+        const start = dayBound(filters.alertFrom, "start");
+        const end = dayBound(filters.alertTo, "end");
+        if (start) params.set("startDate", start);
+        if (end) params.set("endDate", end);
         const response = await fetchWithAuth(
           `/devices/${deviceId}/alerts?${params}`,
         );
@@ -101,7 +116,9 @@ export default function DeviceAlertHistory({
         const json = await response.json();
         if (read !== newestRead.current) return;
         const payload = json?.data ?? json;
-        setAlerts(Array.isArray(payload) ? payload : []);
+        const rows: AlertItem[] = Array.isArray(payload) ? payload : [];
+        setAlerts(rows.slice(0, size));
+        setMore(rows.length > size);
         if (json?.timezone || json?.siteTimezone) {
           setSiteTimezone(json.timezone ?? json.siteTimezone);
         }
@@ -122,7 +139,7 @@ export default function DeviceAlertHistory({
         if (read === newestRead.current) setLoading(false);
       }
     },
-    [appliedRange.endDate, appliedRange.startDate, deviceId],
+    [filters.alertFrom, filters.alertTo, status, size, deviceId],
   );
 
   useEffect(() => {
@@ -137,7 +154,7 @@ export default function DeviceAlertHistory({
     // Silent refetch: no full-tab spinner, the row updates in place.
     refresh: () => {
       onChanged?.();
-      return fetchAlerts(undefined, { silent: true });
+      return fetchAlerts({ silent: true });
     },
     patchAlert,
   });
@@ -147,46 +164,14 @@ export default function DeviceAlertHistory({
     return alerts.slice(0, limit);
   }, [alerts, limit]);
 
-  const handleApply = () => {
-    const range = { startDate: startDateInput, endDate: endDateInput };
-    setAppliedRange(range);
-    fetchAlerts(range);
-  };
+  const handleApply = () => setFilters({ alertFrom: startDateInput, alertTo: endDateInput });
 
   const handleClear = () => {
     setStartDateInput("");
     setEndDateInput("");
-    setAppliedRange({ startDate: "", endDate: "" });
-    fetchAlerts({ startDate: "", endDate: "" });
+    setFilters({ alertStatus: "", alertFrom: "", alertTo: "" });
   };
-
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center rounded-lg border bg-card py-12 shadow-xs">
-        <div className="text-center">
-          <div className="mx-auto h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
-          <p className="mt-3 text-sm text-muted-foreground">
-            {t("deviceAlertHistory.loadingAlertHistory")}
-          </p>
-        </div>
-      </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
-        <p className="text-sm text-destructive">{error}</p>
-        <button
-          type="button"
-          onClick={() => fetchAlerts()}
-          className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
-        >
-          {t("deviceAlertHistory.retry")}{" "}
-        </button>
-      </div>
-    );
-  }
+  const filtered = Boolean(status || filters.alertFrom || filters.alertTo);
 
   return (
     <div className="rounded-lg border bg-card p-6 shadow-xs">
@@ -201,10 +186,23 @@ export default function DeviceAlertHistory({
             controls, right-aligned. */}
         {showFilters && (
           <div className="flex flex-wrap items-center gap-2 text-sm sm:justify-end">
+            <select
+              aria-label={t("deviceAlertHistory.statusFilter")}
+              data-testid="device-alert-status-filter"
+              value={status}
+              onChange={(event) => setFilters({ alertStatus: event.target.value })}
+              className="h-9 max-w-full rounded-md border bg-background px-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+            >
+              <option value="">{t("deviceAlertHistory.anyStatus")}</option>
+              {STATUSES.map((value) => (
+                <option key={value} value={value}>{ta(/* i18n-dynamic */ `alertDetails.status.${value}`)}</option>
+              ))}
+            </select>
             <div className="relative">
               <Calendar className="pointer-events-none absolute left-2 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
               <input
                 type="date"
+                aria-label={t("deviceAlertHistory.from")}
                 value={startDateInput}
                 onChange={(event) => setStartDateInput(event.target.value)}
                 className="h-9 rounded-md border bg-background pl-8 pr-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
@@ -217,6 +215,7 @@ export default function DeviceAlertHistory({
               <Calendar className="pointer-events-none absolute left-2 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
               <input
                 type="date"
+                aria-label={t("deviceAlertHistory.to")}
                 value={endDateInput}
                 onChange={(event) => setEndDateInput(event.target.value)}
                 className="h-9 rounded-md border bg-background pl-8 pr-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
@@ -242,9 +241,29 @@ export default function DeviceAlertHistory({
       {/* #9030: one border — rows are a divided list inside the tab card, not
           bordered cards nested in it. */}
       <div className="mt-4 divide-y border-t">
-        {visibleAlerts.length === 0 ? (
+        {loading ? (
+          <div role="status" className="py-12 text-center">
+            <div className="mx-auto h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
+            <p className="mt-3 text-sm text-muted-foreground">
+              {t("deviceAlertHistory.loadingAlertHistory")}
+            </p>
+          </div>
+        ) : error ? (
+          <div className="py-6 text-center">
+            <p className="text-sm text-destructive">{error}</p>
+            <button
+              type="button"
+              onClick={() => void fetchAlerts()}
+              className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
+            >
+              {t("deviceAlertHistory.retry")}
+            </button>
+          </div>
+        ) : visibleAlerts.length === 0 ? (
           <p className="pt-4 text-sm text-muted-foreground">
-            {t("deviceAlertHistory.noAlertsReportedForThisDevice")}
+            {filtered
+              ? t("deviceAlertHistory.noneMatch")
+              : t("deviceAlertHistory.noAlertsReportedForThisDevice")}
           </p>
         ) : (
           visibleAlerts.map((alert, index) => {
@@ -395,6 +414,18 @@ export default function DeviceAlertHistory({
           })
         )}
       </div>
+      {!limit && !loading && !error && more && (
+        <div className="mt-3 flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
+          <span>{t("deviceAlertHistory.newestShown", { count: alerts.length })}</span>
+          <button
+            type="button"
+            onClick={() => setSize((shown) => shown + PAGE)}
+            className="rounded-md border px-3 py-1.5 text-sm font-medium text-foreground hover:bg-muted"
+          >
+            {t("deviceAlertHistory.showMore")}
+          </button>
+        </div>
+      )}
       {limit && alerts.length > limit && (
         <HashLink
           hash="alerts"

@@ -74,6 +74,21 @@ describe('DeviceScriptHistory per-script latest-result view (#7413)', () => {
     expect(screen.queryByTestId('device-script-history-row-inv-old')).toBeNull();
   });
 
+  it('links a script to its record, and names one that was deleted as text', async () => {
+    mockHistory([{ ...rows[0]!, scriptIsSystem: false }, { ...rows[1]!, scriptIsSystem: null }]);
+    await renderTab();
+    expect(screen.getByRole('link', { name: 'Collect Inventory' })).toHaveAttribute('href', '/scripts/script-inv');
+    expect(screen.queryByRole('link', { name: 'Onboarding' })).toBeNull();
+    fireEvent.click(screen.getByTestId('device-scripts-view-all'));
+    expect(screen.getByRole('link', { name: 'Collect Inventory' })).toHaveAttribute('href', '/scripts/script-inv');
+  });
+
+  it('says that older runs are left out when the server sent all it sends', async () => {
+    mockHistory(Array.from({ length: 50 }, (_, i) => ({ ...rows[0]!, id: `run-${i}` })));
+    await renderTab();
+    expect(screen.getByText('The newest 50 script runs are shown; older runs are not listed here.')).toBeInTheDocument();
+  });
+
   it('expands a script into its full run history and opens a run from it', async () => {
     await renderTab();
 

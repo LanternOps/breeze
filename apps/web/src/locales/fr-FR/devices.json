@@ -594,10 +594,16 @@
     }
   },
   "deviceAlertHistory": {
+    "anyStatus": "Tous les statuts sauf ignorées",
     "failedToFetchAlertHistory": "Impossible de récupérer l’historique des alertes",
+    "from": "Du",
     "loadingAlertHistory": "Historique d’alertes de chargement...",
+    "newestShown": "Les {{count}} alertes les plus récentes sont affichées. Il y en a d’autres.",
+    "noneMatch": "Aucune alerte de cet appareil ne correspond au filtre.",
     "retry": "Réessayer",
     "alertHistory": "Historique des alertes",
+    "showMore": "Afficher plus",
+    "statusFilter": "Statut",
     "to": "à",
     "apply": "Appliquer",
     "clear": "Effacer",
@@ -1983,10 +1989,21 @@
     "linkAsMultiBoot": "Liaison en tant que multi-boot",
     "toGroupThemWhenOnlyOne": "pour les regrouper. Lorsqu’un seul profil est en ligne, les profils associés qui doivent être hors ligne apparaissent sous celui-ci dans la liste des appareils. Chaque appareil reste un terminal entièrement géré avec son propre inventaire et son historique.",
     "profiles": "Profils",
+    "guests_one": "{{count}} invité",
+    "guests_other": "{{count}} invités",
     "unlinkThisDevice": "Déconnectez cet appareil",
     "removeLink": "Supprimer le lien",
     "vmHostTitle": "Hôte de VM + invités",
     "multibootTitle": "Profils de démarrage liés",
+    "confirmUnlink": {
+      "title": "Dissocier cet appareil ?",
+      "host_one": "Cet appareil est l’hôte : tout le groupe est supprimé et {{count}} autre appareil est aussi dissocié. Tous les appareils restent gérés.",
+      "host_other": "Cet appareil est l’hôte : tout le groupe est supprimé et {{count}} autres appareils sont aussi dissociés. Tous les appareils restent gérés.",
+      "last": "Il ne reste qu’un autre appareil dans ce groupe : tout le groupe est supprimé. Les deux appareils restent gérés.",
+      "message_one": "Cet appareil quitte le groupe ; {{count}} autre appareil reste lié. Vous pourrez le lier de nouveau plus tard.",
+      "message_other": "Cet appareil quitte le groupe ; {{count}} autres appareils restent liés. Vous pourrez le lier de nouveau plus tard.",
+      "confirm": "Dissocier"
+    },
     "profile": "Profil",
     "role": "Rôle",
     "roleHost": "Hôte",
@@ -2287,6 +2304,8 @@
     "confirm": {
       "install": "Installer",
       "title": "Installer les correctifs en attente",
+      "titleOne": "Installer ce correctif ?",
+      "messageOne": "Installer {{name}} sur cet appareil ? L’appareil peut redémarrer.",
       "message_one": "Mettre en file d’attente l’installation de {{count}} correctif sur cet appareil ? Un redémarrage peut être nécessaire.",
       "message_other": "Mettre en file d’attente l’installation de {{count}} correctifs sur cet appareil ? Un redémarrage peut être nécessaire."
     },
@@ -2519,6 +2538,7 @@
       "policy_override": "Outrelèvement de politique"
     },
     "recentEvents": "Événements des dernières 24 heures",
+    "newestShown": "Les {{shown}} événements les plus récents sur {{count}} sont affichés.",
     "summary": {
       "activePolicies": "Politiques actives",
       "blocked24h": "Bloqué (24h)",
@@ -2702,6 +2722,8 @@
       "runAs": "Contexte d’exécution",
       "startedAt": "Démarré le"
     },
+    "newestShown": "Les {{count}} exécutions de scripts les plus récentes sont affichées ; les plus anciennes ne figurent pas ici.",
+    "runsOf": "Exécutions de {{name}}",
     "noOutput": "Aucune sortie",
     "output": "Production",
     "queuedExpires": "Expire {{when}}",
@@ -2862,6 +2884,12 @@
       "reopen": "Réouverture"
     },
     "available": "Disponible",
+    "confirm": {
+      "title": "Installer le correctif ?",
+      "one": "Le correctif de {{cve}} est installé sur cet appareil. L’appareil peut redémarrer.",
+      "group_one": "Le correctif pour {{count}} constat dans {{name}} est installé sur cet appareil. L’appareil peut redémarrer.",
+      "group_other": "Les correctifs pour {{count}} constats dans {{name}} sont installés sur cet appareil. L’appareil peut redémarrer."
+    },
     "emptyAll": "Aucune vulnérabilité détectée sur cet appareil.",
     "emptyOpen": "Aucune vulnérabilité ouverte détectée sur cet appareil.",
     "emptyStatus": "Aucune vulnérabilité {{status}} sur cet appareil.",
@@ -2876,13 +2904,14 @@
     "hideFindings": "Masquer les constats",
     "knownExploited": "Exploités connus",
     "modal": {
-      "acceptTitle": "Accepter le titre",
+      "acceptTitle": "Accepter le risque de {{cve}}",
       "acceptedUntil": "Accepté jusqu’à",
-      "mitigateTitle": "Atténuer le titre",
+      "mitigateTitle": "Marquer {{cve}} comme atténuée",
       "mitigationNote": "Note d’atténuation",
       "reason": "Raison"
     },
     "noPatchAvailable": "Aucun patch disponible",
+    "noneShown": "Aucune vulnérabilité ne correspond au nombre choisi.",
     "patch": "Correctif",
     "patchAvailable": "Patch disponible",
     "severity": {
@@ -2892,6 +2921,7 @@
       "medium": "Moyenne",
       "unknown": "Inconnu"
     },
+    "showAll": "Tout afficher",
     "showFindings": "Afficher les constats",
     "stats": {
       "accepted": "Accepté",
@@ -2910,7 +2940,7 @@
       "patched": "Patché",
       "unknown": "Inconnu"
     },
-    "statusLabel": "Étiquette de statut",
+    "statusLabel": "Statut",
     "table": {
       "actions": "Actions",
       "cve": "CVE",
@@ -6300,6 +6330,7 @@
       "removeFailed": "Impossible de supprimer le lien",
       "vmHostHint": "Pour un hôte de virtualisation et ses machines virtuelles, choisissez plutôt « {{action}} » : les invités s’affichent sous la ligne du serveur hôte dans la liste des appareils et restent des postes entièrement gérés."
     },
+    "waitsWhileOffline": "L’appareil est hors ligne : l’opération attend qu’il se manifeste à nouveau.",
     "alertReported": "Alerte signalée",
     "onedrive": {
       "signedIn": "Connecté",

@@ -594,10 +594,16 @@
     }
   },
   "deviceAlertHistory": {
+    "anyStatus": "Every status except dismissed",
     "failedToFetchAlertHistory": "Failed to fetch alert history",
+    "from": "From",
     "loadingAlertHistory": "Loading alert history...",
+    "newestShown": "The newest {{count}} alerts are shown. There are more.",
+    "noneMatch": "No alert of this device matches the filter.",
     "retry": "Retry",
     "alertHistory": "Alert History",
+    "showMore": "Show more",
+    "statusFilter": "Status",
     "to": "to",
     "apply": "Apply",
     "clear": "Clear",
@@ -1983,10 +1989,21 @@
     "linkAsMultiBoot": "Link as multi-boot",
     "toGroupThemWhenOnlyOne": "to group them. When only one profile is online, the expected-offline siblings tuck beneath it in the device list as small strips — every device stays a fully managed endpoint with its own inventory and history.",
     "profiles": "profiles",
+    "guests_one": "{{count}} guest",
+    "guests_other": "{{count}} guests",
     "unlinkThisDevice": "Unlink this device",
     "removeLink": "Remove link",
     "vmHostTitle": "VM host + guests",
     "multibootTitle": "Linked boot profiles",
+    "confirmUnlink": {
+      "title": "Unlink this device?",
+      "host_one": "This device is the host: the whole group is removed and {{count}} other device is unlinked too. Every device stays managed.",
+      "host_other": "This device is the host: the whole group is removed and {{count}} other devices are unlinked too. Every device stays managed.",
+      "last": "Only one other device is in this group: the whole group is removed. Both devices stay managed.",
+      "message_one": "This device leaves the group; {{count}} other device stays linked. You can link it again later.",
+      "message_other": "This device leaves the group; {{count}} other devices stay linked. You can link it again later.",
+      "confirm": "Unlink"
+    },
     "confirmDissolve": {
       "title": "Remove this link?",
       "message": "This ungroups all {{count}} linked devices. Each stays a fully managed endpoint with its own inventory and history — only the grouping is removed. You can re-link them later from the device list.",
@@ -2287,6 +2304,8 @@
     "confirm": {
       "install": "Install",
       "title": "Install pending patches",
+      "titleOne": "Install this patch?",
+      "messageOne": "Install {{name}} on this device? The device may restart.",
       "message_one": "Queue installation of {{count}} patch on this device? This may require a reboot.",
       "message_other": "Queue installation of {{count}} patches on this device? This may require a reboot."
     },
@@ -2519,6 +2538,7 @@
       "policy_override": "Policy Override"
     },
     "recentEvents": "Events, last 24 hours",
+    "newestShown": "The newest {{shown}} of {{count}} events are shown.",
     "summary": {
       "activePolicies": "Active Policies",
       "blocked24h": "Blocked (24h)",
@@ -2702,6 +2722,8 @@
       "runAs": "Run context",
       "startedAt": "Started At"
     },
+    "newestShown": "The newest {{count}} script runs are shown; older runs are not listed here.",
+    "runsOf": "Runs of {{name}}",
     "noOutput": "No output",
     "output": "Output",
     "queuedExpires": "Expires {{when}}",
@@ -2862,6 +2884,12 @@
       "reopen": "Reopen"
     },
     "available": "Available",
+    "confirm": {
+      "title": "Install the fix?",
+      "one": "The patch that fixes {{cve}} is installed on this device. The device may restart.",
+      "group_one": "The patch for {{count}} finding in {{name}} is installed on this device. The device may restart.",
+      "group_other": "The patches for {{count}} findings in {{name}} are installed on this device. The device may restart."
+    },
     "emptyAll": "No vulnerabilities detected on this device.",
     "emptyOpen": "No open vulnerabilities detected on this device.",
     "emptyStatus": "No {{status}} vulnerabilities on this device.",
@@ -2876,13 +2904,14 @@
     "hideFindings": "Hide Findings",
     "knownExploited": "Known Exploited",
     "modal": {
-      "acceptTitle": "Accept Title",
+      "acceptTitle": "Accept the risk of {{cve}}",
       "acceptedUntil": "Accepted Until",
-      "mitigateTitle": "Mitigate Title",
+      "mitigateTitle": "Mark {{cve}} as mitigated",
       "mitigationNote": "Mitigation Note",
       "reason": "Reason"
     },
     "noPatchAvailable": "No patch available",
+    "noneShown": "No vulnerability matches the chosen number.",
     "patch": "Patch",
     "patchAvailable": "Patch available",
     "severity": {
@@ -2892,6 +2921,7 @@
       "medium": "Medium",
       "unknown": "Unknown"
     },
+    "showAll": "Show all",
     "showFindings": "Show Findings",
     "stats": {
       "accepted": "Accepted",
@@ -2910,7 +2940,7 @@
       "patched": "Patched",
       "unknown": "Unknown"
     },
-    "statusLabel": "Status Label",
+    "statusLabel": "Status",
     "table": {
       "actions": "Actions",
       "cve": "CVE",
@@ -6300,6 +6330,7 @@
       "removeFailed": "Could not remove the link",
       "vmHostHint": "For a virtualization host and its guest VMs, choose \"{{action}}\" instead: the guests nest under the host server's row in the device list and stay fully managed endpoints."
     },
+    "waitsWhileOffline": "The device is offline: this waits until it reports again.",
     "alertReported": "Alert reported",
     "onedrive": {
       "signedIn": "Signed in",

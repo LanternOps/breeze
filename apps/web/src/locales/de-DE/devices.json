@@ -594,10 +594,16 @@
     }
   },
   "deviceAlertHistory": {
+    "anyStatus": "Jeder Status außer verworfen",
     "failedToFetchAlertHistory": "Der Alarmverlauf konnte nicht abgerufen werden",
+    "from": "Von",
     "loadingAlertHistory": "Benachrichtigungsverlauf wird geladen...",
+    "newestShown": "Die neuesten {{count}} Warnungen werden angezeigt. Es gibt weitere.",
+    "noneMatch": "Keine Warnung dieses Geräts entspricht dem Filter.",
     "retry": "Versuchen Sie es noch einmal",
     "alertHistory": "Alarmverlauf",
+    "showMore": "Mehr anzeigen",
+    "statusFilter": "Status",
     "to": "zu",
     "apply": "Anwenden",
     "clear": "Verlauf leeren",
@@ -1983,10 +1989,21 @@
     "linkAsMultiBoot": "Link als Multiboot",
     "toGroupThemWhenOnlyOne": "um sie zu gruppieren. Wenn nur ein Profil online ist, werden die erwarteten Offline-Geschwister als kleine Streifen darunter in der Geräteliste angezeigt – jedes Gerät bleibt ein vollständig verwalteter Endpunkt mit seinem eigenen Inventar und Verlauf.",
     "profiles": "Profile",
+    "guests_one": "{{count}} Gast",
+    "guests_other": "{{count}} Gäste",
     "unlinkThisDevice": "Heben Sie die Verknüpfung dieses Geräts auf",
     "removeLink": "Link entfernen",
     "vmHostTitle": "VM-Host + Gäste",
     "multibootTitle": "Verknüpfte Boot-Profile",
+    "confirmUnlink": {
+      "title": "Verknüpfung dieses Geräts aufheben?",
+      "host_one": "Dieses Gerät ist der Host: Die ganze Gruppe wird entfernt, und die Verknüpfung von {{count}} weiteren Gerät wird ebenfalls aufgehoben. Alle Geräte werden weiter verwaltet.",
+      "host_other": "Dieses Gerät ist der Host: Die ganze Gruppe wird entfernt, und die Verknüpfung von {{count}} weiteren Geräten wird ebenfalls aufgehoben. Alle Geräte werden weiter verwaltet.",
+      "last": "In dieser Gruppe ist nur noch ein weiteres Gerät: Die ganze Gruppe wird entfernt. Beide Geräte werden weiter verwaltet.",
+      "message_one": "Dieses Gerät verlässt die Gruppe; {{count}} weiteres Gerät bleibt verknüpft. Sie können es später wieder verknüpfen.",
+      "message_other": "Dieses Gerät verlässt die Gruppe; {{count}} weitere Geräte bleiben verknüpft. Sie können es später wieder verknüpfen.",
+      "confirm": "Verknüpfung aufheben"
+    },
     "profile": "Profil",
     "role": "Rolle",
     "roleHost": "Hostsystem",
@@ -2287,6 +2304,8 @@
     "confirm": {
       "install": "Installieren",
       "title": "Ausstehende Patches installieren",
+      "titleOne": "Diesen Patch installieren?",
+      "messageOne": "{{name}} auf diesem Gerät installieren? Das Gerät wird möglicherweise neu gestartet.",
       "message_one": "Installation von {{count}} Patch auf diesem Gerät einreihen? Möglicherweise ist ein Neustart erforderlich.",
       "message_other": "Installation von {{count}} Patches auf diesem Gerät einreihen? Möglicherweise ist ein Neustart erforderlich."
     },
@@ -2519,6 +2538,7 @@
       "policy_override": "Richtlinienüberschreibung"
     },
     "recentEvents": "Ereignisse der letzten 24 Stunden",
+    "newestShown": "Die neuesten {{shown}} von {{count}} Ereignissen werden angezeigt.",
     "summary": {
       "activePolicies": "Aktive Richtlinien",
       "blocked24h": "Gesperrt (24h)",
@@ -2702,6 +2722,8 @@
       "runAs": "Ausführungskontext",
       "startedAt": "Begonnen um"
     },
+    "newestShown": "Die neuesten {{count}} Skriptausführungen werden angezeigt; ältere sind hier nicht aufgeführt.",
+    "runsOf": "Ausführungen von {{name}}",
     "noOutput": "Keine Ausgabe",
     "output": "Ausgabe",
     "queuedExpires": "Läuft {{when}} ab",
@@ -2862,6 +2884,12 @@
       "reopen": "Wieder öffnen"
     },
     "available": "Verfügbar",
+    "confirm": {
+      "title": "Korrektur installieren?",
+      "one": "Der Patch, der {{cve}} behebt, wird auf diesem Gerät installiert. Das Gerät wird möglicherweise neu gestartet.",
+      "group_one": "Der Patch für {{count}} Befund in {{name}} wird auf diesem Gerät installiert. Das Gerät wird möglicherweise neu gestartet.",
+      "group_other": "Die Patches für {{count}} Befunde in {{name}} werden auf diesem Gerät installiert. Das Gerät wird möglicherweise neu gestartet."
+    },
     "emptyAll": "Auf diesem Gerät wurden keine Schwachstellen festgestellt.",
     "emptyOpen": "Auf diesem Gerät wurden keine offenen Schwachstellen erkannt.",
     "emptyStatus": "Keine {{status}}-Schwachstellen auf diesem Gerät.",
@@ -2876,13 +2904,14 @@
     "hideFindings": "Befunde ausblenden",
     "knownExploited": "Bekanntermaßen ausgenutzt",
     "modal": {
-      "acceptTitle": "Titel akzeptieren",
+      "acceptTitle": "Risiko von {{cve}} akzeptieren",
       "acceptedUntil": "Akzeptiert bis",
-      "mitigateTitle": "Titel mildern",
+      "mitigateTitle": "{{cve}} als gemindert markieren",
       "mitigationNote": "Schadensbegrenzungshinweis",
       "reason": "Grund"
     },
     "noPatchAvailable": "Kein Patch verfügbar",
+    "noneShown": "Keine Schwachstelle passt zur gewählten Zahl.",
     "patch": "Patch",
     "patchAvailable": "Patch verfügbar",
     "severity": {
@@ -2892,6 +2921,7 @@
       "medium": "Mittel",
       "unknown": "Unbekannt"
     },
+    "showAll": "Alle anzeigen",
     "showFindings": "Befunde anzeigen",
     "stats": {
       "accepted": "Akzeptiert",
@@ -2910,7 +2940,7 @@
       "patched": "Gepatcht",
       "unknown": "Unbekannt"
     },
-    "statusLabel": "Statusetikett",
+    "statusLabel": "Status",
     "table": {
       "actions": "Aktionen",
       "cve": "CVE",
@@ -6300,6 +6330,7 @@
       "removeFailed": "Die Verknüpfung konnte nicht entfernt werden",
       "vmHostHint": "Für einen Virtualisierungshost und seine Gast-VMs wählen Sie stattdessen „{{action}}“: Die Gäste stehen in der Geräteliste unter der Zeile des Hostservers und bleiben vollständig verwaltete Endpunkte."
     },
+    "waitsWhileOffline": "Das Gerät ist offline: Der Vorgang wartet, bis es sich wieder meldet.",
     "alertReported": "Alarm gemeldet",
     "onedrive": {
       "signedIn": "Angemeldet",

@@ -1,0 +1,56 @@
+import '../../lib/i18n';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import DeviceAlertHistory from './DeviceAlertHistory';
+import { fetchWithAuth } from '../../stores/auth';
+
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
+  fetchWithAuth: vi.fn(),
+}));
+
+const fetchMock = vi.mocked(fetchWithAuth);
+let stored: { id: string; title: string; severity: string; status: string; createdAt: string }[];
+const lastQuery = () => new URLSearchParams(String(fetchMock.mock.lastCall![0]).split('?')[1]);
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  window.location.hash = '';
+  stored = Array.from({ length: 70 }, (_, i) => ({
+    id: `a${i}`, title: `Alert ${i}`, severity: 'high', status: i === 0 ? 'active' : 'resolved', createdAt: '2026-02-09T09:00:00.000Z',
+  }));
+  fetchMock.mockImplementation(async (url) => {
+    const query = new URLSearchParams(String(url).split('?')[1]);
+    const status = query.get('status');
+    return Response.json({ data: stored.filter((a) => !status || a.status === status).slice(0, Number(query.get('limit') ?? 50)) });
+  });
+});
+
+describe('the Alerts tab of a device', () => {
+  it('says that older alerts are left out, and shows them on request', async () => {
+    render(<DeviceAlertHistory deviceId="d1" />);
+    expect(await screen.findByText('The newest 50 alerts are shown. There are more.')).toBeInTheDocument();
+    expect(screen.getAllByTestId(/^device-alert-row-/)).toHaveLength(50);
+    fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
+    await waitFor(() => expect(screen.getAllByTestId(/^device-alert-row-/)).toHaveLength(70));
+    expect(screen.queryByText(/There are more/)).toBeNull();
+  });
+
+  it('shows the alerts of one status and keeps the choice in the address', async () => {
+    render(<DeviceAlertHistory deviceId="d1" />);
+    await screen.findByText('Alert 1');
+    fireEvent.change(screen.getByLabelText('Status'), { target: { value: 'active' } });
+    await waitFor(() => expect(screen.getAllByTestId(/^device-alert-row-/)).toHaveLength(1));
+    expect(window.location.hash).toBe('#alerts&alertStatus=active');
+  });
+
+  it('opens with the filter of its address, with the whole last day in it', async () => {
+    window.location.hash = '#alerts&alertStatus=acknowledged&alertFrom=2026-02-01&alertTo=2026-02-03';
+    render(<DeviceAlertHistory deviceId="d1" />);
+    expect(await screen.findByText('No alert of this device matches the filter.')).toBeInTheDocument();
+    expect(lastQuery().get('status')).toBe('acknowledged');
+    expect(lastQuery().get('startDate')).toBe(new Date('2026-02-01T00:00:00').toISOString());
+    expect(lastQuery().get('endDate')).toBe(new Date('2026-02-03T23:59:59.999').toISOString());
+    expect(screen.getByLabelText('From')).toHaveValue('2026-02-01');
+  });
+});

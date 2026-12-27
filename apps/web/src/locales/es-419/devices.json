@@ -594,10 +594,16 @@
     }
   },
   "deviceAlertHistory": {
+    "anyStatus": "Todos los estados excepto descartadas",
     "failedToFetchAlertHistory": "No se pudo recuperar el historial de alertas",
+    "from": "Desde",
     "loadingAlertHistory": "Cargando historial de alertas...",
+    "newestShown": "Se muestran las {{count}} alertas más recientes. Hay más.",
+    "noneMatch": "Ninguna alerta de este dispositivo coincide con el filtro.",
     "retry": "Reintentar",
     "alertHistory": "Historial de alertas",
+    "showMore": "Mostrar más",
+    "statusFilter": "Estado",
     "to": "a",
     "apply": "Aplicar",
     "clear": "Limpiar",
@@ -1983,10 +1989,21 @@
     "linkAsMultiBoot": "Enlace como arranque múltiple",
     "toGroupThemWhenOnlyOne": "para agruparlos. Cuando solo hay un perfil en línea, los hermanos que se esperan fuera de línea se ubican debajo de él en la lista de dispositivos como pequeñas franjas: cada dispositivo sigue siendo un punto final completamente administrado con su propio inventario e historial.",
     "profiles": "perfiles",
+    "guests_one": "{{count}} invitado",
+    "guests_other": "{{count}} invitados",
     "unlinkThisDevice": "Desvincular este dispositivo",
     "removeLink": "Quitar enlace",
     "vmHostTitle": "Host de VM + invitados",
     "multibootTitle": "Perfiles de arranque vinculados",
+    "confirmUnlink": {
+      "title": "¿Desvincular este dispositivo?",
+      "host_one": "Este dispositivo es el host: se quita todo el grupo y también se desvincula {{count}} dispositivo más. Todos siguen administrados.",
+      "host_other": "Este dispositivo es el host: se quita todo el grupo y también se desvinculan otros {{count}} dispositivos. Todos siguen administrados.",
+      "last": "Solo queda otro dispositivo en este grupo: se quita todo el grupo. Ambos dispositivos siguen administrados.",
+      "message_one": "Este dispositivo sale del grupo; {{count}} dispositivo más sigue vinculado. Puedes volver a vincularlo más adelante.",
+      "message_other": "Este dispositivo sale del grupo; otros {{count}} dispositivos siguen vinculados. Puedes volver a vincularlo más adelante.",
+      "confirm": "Desvincular"
+    },
     "profile": "Perfil",
     "role": "Rol",
     "roleHost": "Anfitrión",
@@ -2287,6 +2304,8 @@
     "confirm": {
       "install": "Instalar",
       "title": "Aplicar parches pendientes",
+      "titleOne": "¿Instalar este parche?",
+      "messageOne": "¿Instalar {{name}} en este dispositivo? Es posible que el dispositivo se reinicie.",
       "message_one": "¿Poner en cola la instalación de {{count}} parche en este dispositivo? Es posible que sea necesario reiniciar.",
       "message_other": "¿Poner en cola la instalación de {{count}} parches en este dispositivo? Es posible que sea necesario reiniciar."
     },
@@ -2519,6 +2538,7 @@
       "policy_override": "Anulación de política"
     },
     "recentEvents": "Eventos de las últimas 24 horas",
+    "newestShown": "Se muestran los {{shown}} eventos más recientes de {{count}}.",
     "summary": {
       "activePolicies": "Políticas activas",
       "blocked24h": "Bloqueado (24h)",
@@ -2702,6 +2722,8 @@
       "runAs": "Contexto de ejecución",
       "startedAt": "Comenzó en"
     },
+    "newestShown": "Se muestran las {{count}} ejecuciones de scripts más recientes; las anteriores no aparecen aquí.",
+    "runsOf": "Ejecuciones de {{name}}",
     "noOutput": "Sin salida",
     "output": "Salida",
     "queuedExpires": "Vence {{when}}",
@@ -2862,6 +2884,12 @@
       "reopen": "Reabrir"
     },
     "available": "Disponible",
+    "confirm": {
+      "title": "¿Instalar la corrección?",
+      "one": "Se instala en este dispositivo el parche que corrige {{cve}}. Es posible que el dispositivo se reinicie.",
+      "group_one": "Se instala en este dispositivo el parche para {{count}} hallazgo en {{name}}. Es posible que el dispositivo se reinicie.",
+      "group_other": "Se instalan en este dispositivo los parches para {{count}} hallazgos en {{name}}. Es posible que el dispositivo se reinicie."
+    },
     "emptyAll": "No se detectaron vulnerabilidades en este dispositivo.",
     "emptyOpen": "No se detectaron vulnerabilidades abiertas en este dispositivo.",
     "emptyStatus": "No hay vulnerabilidades {{status}} en este dispositivo.",
@@ -2876,13 +2904,14 @@
     "hideFindings": "Ocultar resultados",
     "knownExploited": "Conocido Explotado",
     "modal": {
-      "acceptTitle": "Aceptar Título",
+      "acceptTitle": "Aceptar el riesgo de {{cve}}",
       "acceptedUntil": "Aceptado hasta",
-      "mitigateTitle": "Mitigar título",
+      "mitigateTitle": "Marcar {{cve}} como mitigada",
       "mitigationNote": "Nota de mitigación",
       "reason": "Razón"
     },
     "noPatchAvailable": "No hay parche disponible",
+    "noneShown": "Ninguna vulnerabilidad coincide con el número elegido.",
     "patch": "Parche",
     "patchAvailable": "Parche disponible",
     "severity": {
@@ -2892,6 +2921,7 @@
       "medium": "Medio",
       "unknown": "Desconocido"
     },
+    "showAll": "Mostrar todas",
     "showFindings": "Mostrar hallazgos",
     "stats": {
       "accepted": "Aceptado",
@@ -2910,7 +2940,7 @@
       "patched": "Parcheado",
       "unknown": "Desconocido"
     },
-    "statusLabel": "Etiqueta de estado",
+    "statusLabel": "Estado",
     "table": {
       "actions": "Acciones",
       "cve": "CVE",
@@ -6300,6 +6330,7 @@
       "removeFailed": "No se pudo eliminar el vínculo",
       "vmHostHint": "Para un host de virtualización y sus máquinas virtuales, elija \"{{action}}\": los invitados aparecen bajo la fila del servidor host en la lista de dispositivos y siguen siendo equipos totalmente administrados."
     },
+    "waitsWhileOffline": "El dispositivo está sin conexión: esto espera hasta que vuelva a comunicarse.",
     "alertReported": "Alerta notificada",
     "onedrive": {
       "signedIn": "Sesión iniciada",

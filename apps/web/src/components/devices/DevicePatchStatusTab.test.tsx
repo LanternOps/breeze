@@ -1421,6 +1421,7 @@ describe('DevicePatchStatusTab', () => {
     async function clickRowInstall() {
       const button = await screen.findByRole('button', { name: 'Install Cumulative Update (KB5050001)' });
       fireEvent.click(button);
+      fireEvent.click(await screen.findByTestId('confirm-install-patches'));
       await screen.findByText(/Installing patches/i);
       return button;
     }
@@ -1624,10 +1625,23 @@ describe('DevicePatchStatusTab held versions (#14134)', () => {
     expect(screen.getByTestId('device-patch-b-approval').textContent).toMatch(/^Held until /);
   });
 
+  it('asks before it installs one patch, and says which patch and what may happen', async () => {
+    mockInstall([makeJsonResponse({ commandId: 'c1', commandStatus: 'queued', patchCount: 1 })]);
+    render(<DevicePatchStatusTab deviceId={deviceId} osType="windows" offline />);
+    fireEvent.click(await screen.findByLabelText('Install Zoom Workplace'));
+    const question = await screen.findByRole('dialog');
+    expect(question).toHaveTextContent('Install Zoom Workplace on this device? The device may restart.');
+    expect(question).toHaveTextContent('The device is offline');
+    expect(installBodies()).toEqual([]);
+    fireEvent.click(screen.getByTestId('confirm-install-patches'));
+    await waitFor(() => expect(installBodies()).toEqual([{ patchIds: ['zoom-1'] }]));
+  });
+
   it('sends no confirmHeld on the first request, then asks before installing a held version', async () => {
     mockInstall([makeJsonResponse(heldBody(), false, 409), makeJsonResponse({ commandId: 'c1', commandStatus: 'queued', patchCount: 1 })]);
     render(<DevicePatchStatusTab deviceId={deviceId} osType="windows" />);
     fireEvent.click(await screen.findByLabelText('Install Zoom Workplace'));
+    fireEvent.click(await screen.findByTestId('confirm-install-patches'));
 
     const dialog = await screen.findByTestId('held-install-dialog');
     expect(dialog.textContent).toContain('Zoom Workplace 6.4.1.1234 is held');
@@ -1639,6 +1653,7 @@ describe('DevicePatchStatusTab held versions (#14134)', () => {
     mockInstall([makeJsonResponse(heldBody(), false, 409), makeJsonResponse({ commandId: 'c1', commandStatus: 'queued', patchCount: 1 })]);
     render(<DevicePatchStatusTab deviceId={deviceId} osType="windows" />);
     fireEvent.click(await screen.findByLabelText('Install Zoom Workplace'));
+    fireEvent.click(await screen.findByTestId('confirm-install-patches'));
     fireEvent.click(await screen.findByTestId('held-install-confirm'));
 
     await waitFor(() => expect(installBodies()).toHaveLength(2));
@@ -1650,6 +1665,7 @@ describe('DevicePatchStatusTab held versions (#14134)', () => {
     mockInstall([makeJsonResponse(heldBody(), false, 409)]);
     render(<DevicePatchStatusTab deviceId={deviceId} osType="windows" />);
     fireEvent.click(await screen.findByLabelText('Install Zoom Workplace'));
+    fireEvent.click(await screen.findByTestId('confirm-install-patches'));
     await screen.findByTestId('held-install-dialog');
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByTestId('held-install-dialog')).toBeNull());
@@ -1673,6 +1689,7 @@ describe('DevicePatchStatusTab held versions (#14134)', () => {
     ]);
     render(<DevicePatchStatusTab deviceId={deviceId} osType="windows" />);
     fireEvent.click(await screen.findByLabelText('Install Zoom Workplace'));
+    fireEvent.click(await screen.findByTestId('confirm-install-patches'));
     const notice = await screen.findByTestId('held-install-agent-too-old');
     expect(notice.textContent).toMatch(/update the agent/i);
     expect(screen.queryByTestId('held-install-dialog')).toBeNull();
@@ -1684,6 +1701,7 @@ describe('DevicePatchStatusTab held versions (#14134)', () => {
     mockInstall([makeJsonResponse({ error: 'A version of a package in this install is held', code: 'held_version', held: [] }, false, 409)]);
     render(<DevicePatchStatusTab deviceId={deviceId} osType="windows" />);
     fireEvent.click(await screen.findByLabelText('Install Zoom Workplace'));
+    fireEvent.click(await screen.findByTestId('confirm-install-patches'));
     await screen.findByText('A version of a package in this install is held');
     expect(screen.queryByTestId('held-install-dialog')).toBeNull();
     expect(installBodies()).toHaveLength(1);
@@ -1701,6 +1719,7 @@ describe('DevicePatchStatusTab held versions (#14134)', () => {
       typeof url === 'string' && url.includes('/patches/install') ? (answers.shift() as Response) : makeJsonResponse(patchData));
     render(<DevicePatchStatusTab deviceId={deviceId} osType="windows" />);
     fireEvent.click(await screen.findByLabelText('Install Zoom Workplace'));
+    fireEvent.click(await screen.findByTestId('confirm-install-patches'));
     const dialog = await screen.findByTestId('held-install-dialog');
     expect(dialog.querySelectorAll('li')).toHaveLength(1);
     expect(dialog.textContent).not.toContain('Other.Pkg');
@@ -1713,6 +1732,7 @@ describe('DevicePatchStatusTab held versions (#14134)', () => {
     ]);
     render(<DevicePatchStatusTab deviceId={deviceId} osType="windows" />);
     fireEvent.click(await screen.findByLabelText('Install Zoom Workplace'));
+    fireEvent.click(await screen.findByTestId('confirm-install-patches'));
     fireEvent.click(await screen.findByTestId('held-install-confirm'));
     await screen.findByTestId('held-install-agent-too-old');
     expect(screen.queryByTestId('held-install-dialog')).toBeNull();

@@ -594,10 +594,16 @@
     }
   },
   "deviceAlertHistory": {
+    "anyStatus": "Kapatılanlar dışında tüm durumlar",
     "failedToFetchAlertHistory": "Uyarı geçmişi getirilemedi",
+    "from": "Başlangıç",
     "loadingAlertHistory": "Uyarı geçmişi yükleniyor...",
+    "newestShown": "En yeni {{count}} uyarı gösteriliyor. Daha fazlası var.",
+    "noneMatch": "Bu cihazın hiçbir uyarısı filtreyle eşleşmiyor.",
     "retry": "Tekrar dene",
     "alertHistory": "Uyarı Geçmişi",
+    "showMore": "Daha fazla göster",
+    "statusFilter": "Durum",
     "to": "'ye",
     "apply": "Uygula",
     "clear": "Temizle",
@@ -1983,10 +1989,21 @@
     "linkAsMultiBoot": "Çoklu önyükleme olarak bağlantı",
     "toGroupThemWhenOnlyOne": "gruplamak için. Yalnızca tek bir profil çevrimiçi olduğunda, beklenen çevrimdışı kardeşler, cihaz listesinde küçük şeritler halinde bu profilin altına yerleştirilir; her cihaz, kendi envanteri ve geçmişiyle tam olarak yönetilen bir uç nokta olarak kalır.",
     "profiles": "profilleri",
+    "guests_one": "{{count}} konuk",
+    "guests_other": "{{count}} konuk",
     "unlinkThisDevice": "Bu cihazın bağlantısını kaldır",
     "removeLink": "Bağlantıyı kaldır",
     "vmHostTitle": "VM ana bilgisayarı + konuklar",
     "multibootTitle": "Bağlı önyükleme profilleri",
+    "confirmUnlink": {
+      "title": "Bu cihazın bağlantısı kaldırılsın mı?",
+      "host_one": "Bu cihaz ana makinedir: tüm grup kaldırılır ve {{count}} diğer cihazın bağlantısı da kesilir. Tüm cihazlar yönetilmeye devam eder.",
+      "host_other": "Bu cihaz ana makinedir: tüm grup kaldırılır ve {{count}} diğer cihazın bağlantısı da kesilir. Tüm cihazlar yönetilmeye devam eder.",
+      "last": "Bu grupta yalnızca bir cihaz daha var: tüm grup kaldırılır. Her iki cihaz da yönetilmeye devam eder.",
+      "message_one": "Bu cihaz gruptan çıkar; {{count}} diğer cihaz bağlı kalır. Daha sonra yeniden bağlayabilirsiniz.",
+      "message_other": "Bu cihaz gruptan çıkar; {{count}} diğer cihaz bağlı kalır. Daha sonra yeniden bağlayabilirsiniz.",
+      "confirm": "Bağlantıyı kaldır"
+    },
     "confirmDissolve": {
       "title": "Bu bağlantı kaldırılsın mı?",
       "message": "Bu, tüm {{count}} bağlantılı cihazların grubunu çözer. Her biri kendi envanterine ve geçmişine sahip, tam olarak yönetilen bir uç nokta olarak kalır; yalnızca gruplandırma kaldırılır. Bunları daha sonra cihaz listesinden yeniden bağlayabilirsiniz.",
@@ -2287,6 +2304,8 @@
     "confirm": {
       "install": "Yükle",
       "title": "Bekleyen yamaları yükleyin",
+      "titleOne": "Bu yama yüklensin mi?",
+      "messageOne": "{{name}} bu cihaza yüklensin mi? Cihaz yeniden başlayabilir.",
       "message_one": "{{count}} yamanın bu cihaza yüklenmesi kuyruğa alınsın mı? Yeniden başlatma gerekebilir.",
       "message_other": "{{count}} yamanın bu cihaza yüklenmesi kuyruğa alınsın mı? Yeniden başlatma gerekebilir."
     },
@@ -2519,6 +2538,7 @@
       "policy_override": "Politikayı Geçersiz Kılma"
     },
     "recentEvents": "Son 24 saatin olayları",
+    "newestShown": "{{count}} olaydan en yeni {{shown}} tanesi gösteriliyor.",
     "summary": {
       "activePolicies": "Aktif Politikalar",
       "blocked24h": "Engellendi (24 saat)",
@@ -2702,6 +2722,8 @@
       "runAs": "Çalıştırma Bağlamı",
       "startedAt": "Başlangıç Tarihi"
     },
+    "newestShown": "En yeni {{count}} betik çalıştırması gösteriliyor; daha eskileri burada listelenmez.",
+    "runsOf": "{{name}} çalıştırmaları",
     "noOutput": "Çıkış yok",
     "output": "Çıkış",
     "queuedExpires": "Sona erme: {{when}}",
@@ -2862,6 +2884,12 @@
       "reopen": "Yeniden aç"
     },
     "available": "Mevcut",
+    "confirm": {
+      "title": "Düzeltme yüklensin mi?",
+      "one": "{{cve}} sorununu gideren yama bu cihaza yüklenir. Cihaz yeniden başlayabilir.",
+      "group_one": "{{name}} içindeki {{count}} bulgunun yaması bu cihaza yüklenir. Cihaz yeniden başlayabilir.",
+      "group_other": "{{name}} içindeki {{count}} bulgunun yamaları bu cihaza yüklenir. Cihaz yeniden başlayabilir."
+    },
     "emptyAll": "Bu cihazda herhangi bir güvenlik açığı tespit edilmedi.",
     "emptyOpen": "Bu cihazda açık güvenlik açığı tespit edilmedi.",
     "emptyStatus": "Bu cihazda {{status}} güvenlik açığı yok.",
@@ -2876,13 +2904,14 @@
     "hideFindings": "Bulguları Gizle",
     "knownExploited": "Bilinen İstismar Edildi",
     "modal": {
-      "acceptTitle": "Başlığı Kabul Et",
+      "acceptTitle": "{{cve}} riskini kabul et",
       "acceptedUntil": "Kabul edildi",
-      "mitigateTitle": "Başlığı Azalt",
+      "mitigateTitle": "{{cve}} azaltıldı olarak işaretle",
       "mitigationNote": "Azaltma Notu",
       "reason": "Sebep"
     },
     "noPatchAvailable": "Yama mevcut değil",
+    "noneShown": "Seçilen sayıyla eşleşen güvenlik açığı yok.",
     "patch": "Yama",
     "patchAvailable": "Yama mevcut",
     "severity": {
@@ -2892,6 +2921,7 @@
       "medium": "Orta",
       "unknown": "Bilinmiyor"
     },
+    "showAll": "Tümünü göster",
     "showFindings": "Bulguları Göster",
     "stats": {
       "accepted": "Kabul edildi",
@@ -2910,7 +2940,7 @@
       "patched": "Yamalı",
       "unknown": "Bilinmiyor"
     },
-    "statusLabel": "Durum Etiketi",
+    "statusLabel": "Durum",
     "table": {
       "actions": "Eylemler",
       "cve": "CVE",
@@ -6300,6 +6330,7 @@
       "removeFailed": "Bağlantı kaldırılamadı",
       "vmHostHint": "Bir sanallaştırma ana bilgisayarı ve konuk VM’leri için bunun yerine \"{{action}}\" seçeneğini kullanın: konuklar cihaz listesinde ana sunucunun satırının altında görünür ve tam yönetilen uç noktalar olarak kalır."
     },
+    "waitsWhileOffline": "Cihaz çevrimdışı: işlem, cihaz yeniden bildirim gönderene kadar bekler.",
     "alertReported": "Uyarı bildirildi",
     "onedrive": {
       "signedIn": "Oturum açık",

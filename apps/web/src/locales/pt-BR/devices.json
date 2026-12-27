@@ -594,10 +594,16 @@
     }
   },
   "deviceAlertHistory": {
+    "anyStatus": "Todos os status, exceto dispensados",
     "failedToFetchAlertHistory": "Falha ao buscar o histórico de alertas",
+    "from": "De",
     "loadingAlertHistory": "Carregando histórico de alertas...",
+    "newestShown": "São exibidos os {{count}} alertas mais recentes. Há mais.",
+    "noneMatch": "Nenhum alerta deste dispositivo corresponde ao filtro.",
     "retry": "Tentar novamente",
     "alertHistory": "Histórico de alertas",
+    "showMore": "Mostrar mais",
+    "statusFilter": "Status",
     "to": "a",
     "apply": "Aplicar",
     "clear": "Limpar",
@@ -1983,10 +1989,21 @@
     "linkAsMultiBoot": "Vincular como multi-boot",
     "toGroupThemWhenOnlyOne": "para agrupá-los. Quando apenas um perfil está online, os perfis relacionados que deveriam estar offline ficam recolhidos sob ele na lista de dispositivos, em faixas estreitas — cada dispositivo continua sendo um endpoint totalmente gerenciado, com inventário e histórico próprios.",
     "profiles": "perfis",
+    "guests_one": "{{count}} convidado",
+    "guests_other": "{{count}} convidados",
     "unlinkThisDevice": "Desvincular este dispositivo",
     "removeLink": "Remover vínculo",
     "vmHostTitle": "Host de VM + convidados",
     "multibootTitle": "Perfis de inicialização vinculados",
+    "confirmUnlink": {
+      "title": "Desvincular este dispositivo?",
+      "host_one": "Este dispositivo é o host: o grupo inteiro é removido e mais {{count}} dispositivo também é desvinculado. Todos continuam gerenciados.",
+      "host_other": "Este dispositivo é o host: o grupo inteiro é removido e outros {{count}} dispositivos também são desvinculados. Todos continuam gerenciados.",
+      "last": "Só há mais um dispositivo neste grupo: o grupo inteiro é removido. Os dois dispositivos continuam gerenciados.",
+      "message_one": "Este dispositivo sai do grupo; mais {{count}} dispositivo continua vinculado. Você pode vinculá-lo novamente mais tarde.",
+      "message_other": "Este dispositivo sai do grupo; outros {{count}} dispositivos continuam vinculados. Você pode vinculá-lo novamente mais tarde.",
+      "confirm": "Desvincular"
+    },
     "confirmDissolve": {
       "title": "Remover este vínculo?",
       "message": "Isso desagrupa todos os {{count}} dispositivos vinculados. Cada um continua sendo um endpoint totalmente gerenciado, com inventário e histórico próprios — apenas o agrupamento é removido. Você pode vinculá-los novamente mais tarde na lista de dispositivos.",
@@ -2287,6 +2304,8 @@
     "confirm": {
       "install": "Instalar",
       "title": "Instalar patches pendentes",
+      "titleOne": "Instalar este patch?",
+      "messageOne": "Instalar {{name}} neste dispositivo? O dispositivo pode reiniciar.",
       "message_one": "Colocar na fila a instalação de {{count}} patch neste dispositivo? Pode ser necessário reiniciar.",
       "message_other": "Colocar na fila a instalação de {{count}} patches neste dispositivo? Pode ser necessário reiniciar."
     },
@@ -2519,6 +2538,7 @@
       "policy_override": "Substituição de política"
     },
     "recentEvents": "Eventos das últimas 24 horas",
+    "newestShown": "São exibidos os {{shown}} eventos mais recentes de {{count}}.",
     "summary": {
       "activePolicies": "Políticas ativas",
       "blocked24h": "Bloqueados (24h)",
@@ -2702,6 +2722,8 @@
       "runAs": "Contexto de execução",
       "startedAt": "Iniciado em"
     },
+    "newestShown": "São exibidas as {{count}} execuções de scripts mais recentes; as anteriores não aparecem aqui.",
+    "runsOf": "Execuções de {{name}}",
     "noOutput": "Sem saída",
     "output": "Saída",
     "queuedExpires": "Expira {{when}}",
@@ -2862,6 +2884,12 @@
       "reopen": "Reabrir"
     },
     "available": "Disponível",
+    "confirm": {
+      "title": "Instalar a correção?",
+      "one": "O patch que corrige {{cve}} será instalado neste dispositivo. O dispositivo pode reiniciar.",
+      "group_one": "O patch para {{count}} ocorrência em {{name}} será instalado neste dispositivo. O dispositivo pode reiniciar.",
+      "group_other": "Os patches para {{count}} ocorrências em {{name}} serão instalados neste dispositivo. O dispositivo pode reiniciar."
+    },
     "emptyAll": "Nenhuma vulnerabilidade detectada neste dispositivo.",
     "emptyOpen": "Nenhuma vulnerabilidade aberta detectada neste dispositivo.",
     "emptyStatus": "Nenhuma vulnerabilidade com status {{status}} neste dispositivo.",
@@ -2876,13 +2904,14 @@
     "hideFindings": "Ocultar ocorrências",
     "knownExploited": "Exploração conhecida",
     "modal": {
-      "acceptTitle": "Aceitar risco",
+      "acceptTitle": "Aceitar o risco de {{cve}}",
       "acceptedUntil": "Aceito até",
-      "mitigateTitle": "Mitigar vulnerabilidade",
+      "mitigateTitle": "Marcar {{cve}} como mitigada",
       "mitigationNote": "Observação sobre a mitigação",
       "reason": "Motivo"
     },
     "noPatchAvailable": "Nenhum patch disponível",
+    "noneShown": "Nenhuma vulnerabilidade corresponde ao número escolhido.",
     "patch": "Patch",
     "patchAvailable": "Patch disponível",
     "severity": {
@@ -2892,6 +2921,7 @@
       "medium": "Média",
       "unknown": "Desconhecida"
     },
+    "showAll": "Mostrar todas",
     "showFindings": "Mostrar ocorrências",
     "stats": {
       "accepted": "Aceitas",
@@ -6300,6 +6330,7 @@
       "removeFailed": "Não foi possível remover o vínculo",
       "vmHostHint": "Para um host de virtualização e suas VMs convidadas, escolha \"{{action}}\": os convidados ficam sob a linha do servidor host na lista de dispositivos e continuam sendo endpoints totalmente gerenciados."
     },
+    "waitsWhileOffline": "O dispositivo está offline: a operação aguarda até ele se comunicar novamente.",
     "alertReported": "Alerta informado",
     "onedrive": {
       "signedIn": "Conectado",
