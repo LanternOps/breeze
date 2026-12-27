@@ -74,4 +74,47 @@ Seen red on main's sources: 54 tests for `/discovery` and 11 for the network ass
 - A job without a profile links nowhere.
 - "Last seen" of an asset is empty when the server sent no time. It no longer falls back to the time the record was changed.
 - "Add a check" is shown only to a person who may create monitors.
-- A save in any section of the settings dialog reads the monitoring again, not only a save under Monitoring.
+- A save in any section of the settings dialog reads the monitoring again, not only a save under Monitoring. (Replaced in round 2, point 8.)
+
+## Round 2
+
+Head of the PR: `eec5d3d2f6`. Two commits were added. `main` had not moved, so nothing was merged in. Every point held in the code.
+
+| Point | What changed | Red first | Test |
+|---|---|---|---|
+| 1 | After no answer or a 5xx, a warning says that the outcome is not known, and the list is read again. The ticks stay | yes | `DiscoveredAssetList.truth.test.tsx`: after a 504 / a lost connection it says that the outcome is not known |
+| 2 | The list names the stored zone; UTC only when none is stored | yes | `DiscoveryPage.profiles.test.tsx`: names a zone this browser does not know as it is stored |
+| 3 | Only the years 1970 to 9999 are a start time; anything else is no filter | yes, also in an eastern time zone, where it threw | `NetworkChangesPanel.filters.test.tsx`: takes no start time outside the years of the field |
+| 4 | Own-key test for status and type, and in the change dialog | yes | `DiscoveredAssetList.truth.test.tsx`: ignores a status / type that is no choice |
+| 5 | "Loading…" while the profiles are read, "Profile name not available" after a failure, on Assets, Jobs and Network changes | yes | "a profile without a name" in `DiscoveredAssetList.truth.test.tsx` and `DiscoveryJobList.test.tsx`; `DiscoveryPage.profiles.test.tsx`: says that the name of a profile is loading; `NetworkChangesPanel.filters.test.tsx`: is not called unknown |
+| 6 | Yes or No | yes | `NetworkChangeDetailModal.test.tsx`: says whether the scan saw it |
+| 7 | The typed text goes when the filter is another than this field set | yes | `NetworkChangesPanel.filters.test.tsx`: a newer start time from the address |
+| 8 | The Monitoring tab uses the page's read, so a save reads once. Only a save under Monitoring and a move to another site read again | yes (2 reads instead of 1, and 2 instead of 0) | `NetworkDeviceDetailPage.test.tsx`: reads the monitoring again after a save that changes monitoring / that does not |
+| 9 | The read after an action, and the emptied baseline form, use what is set now | yes | `NetworkBaselinesPanel.truth.test.tsx`: after an action it reads the site that is set now; `NetworkChangesPanel.filters.test.tsx`: after an action it reads with the filters that are set now |
+| 10 | An answer older than the one shown is dropped | yes | `DiscoveryJobList.test.tsx`: a poll that began before the cancel |
+| 11 | Above 200 the limit and the number ticked are shown, and both buttons are off | yes | `DiscoveredAssetList.truth.test.tsx`: says the limit before the request |
+| 12 | Five tests, no change of behaviour | no: the behaviour was right. Each was seen red with that behaviour broken on purpose | sends only the ticked rows that are shown; an answer from before a delete; an answer for the old site; reads all again when the total moved; Back brings the filter back (real history entries) |
+
+### Results
+
+| Check | Result |
+|---|---|
+| `src/components/devices`, `src/components/discovery` | 428 files, 6894 passed |
+| `src/components/shared`, `src/components/discovery`, after the last code change | 127 files, 1874 passed |
+| `src/lib/__tests__`, `src/lib/i18n`, `src/locales`, after the last code change | 106 files, 1854 passed, 1 todo |
+| API contract tests | 287 files, 9511 passed, 3 skipped |
+| `pnpm pre-pr`, after the last code change | 57 passed, 0 failed, 0 skipped |
+
+The first run of `src/lib/i18n` had one failure: the key check could not tell the namespace of two texts. The second commit fixes that. It changes one file of `components/discovery`, so `src/components/devices` was not run again after it.
+
+### Not verified
+
+- Nothing was seen in a browser, and no Playwright spec was run.
+- CI had no failure but had not finished when this was written.
+- The new translations were not read by a native speaker.
+
+### To know
+
+- The settings dialog still reads its own form again after a save. "Once" in point 8 is about the page.
+- A click on the Monitoring tab reads the monitoring again, as before. Back and Forward to that tab do not; they show the page's last read with its age.
+- The site move counts as a save that changes monitoring because the server changes the checks of the asset with it.
