@@ -1,0 +1,24 @@
+# Breeze RMM - metrics of every API process (#15338). OPT-IN, BETA.
+#
+# Only together with deploy/docker-compose.multi-api.yml AND the monitoring stack:
+#
+#   COMPOSE_FILE=docker-compose.yml:deploy/docker-compose.multi-api.yml:docker-compose.monitoring.yml:deploy/docker-compose.multi-api.monitoring.yml
+#
+# monitoring/prometheus.yml scrapes `api`, which is slot 1. This file hands its
+# `breeze-api` job the slots in BREEZE_API_SLOTS (separated by commas), so each
+# process is one target with its own `instance`. Take prometheus.yml from the
+# same release: an older one does not read the list.
+#
+# A figure about the fleet, not about one process, is the same on every slot:
+# use max() over the instances for it, not sum().
+
+services:
+  prometheus:
+    configs:
+      - source: api_slots
+        target: /etc/prometheus/targets/api-slots.yml
+
+configs:
+  api_slots:
+    content: |
+      - targets: [${BREEZE_API_SLOTS:-api-1,api-2}]
