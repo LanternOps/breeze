@@ -115,10 +115,10 @@ This restarts the database, the API and the proxy, so every user and every agent
      A command with its own `-f` options does not read `COMPOSE_FILE`. With `docker compose -f docker-compose.yml up -d`, the `api` container also runs the scheduled jobs again, while the `worker` and `api-2` from before keep running beside it.
    </Aside>
 
-3. **Get the files.** Two files belong to this shape: `deploy/docker-compose.multi-api.yml` and `docker/render-caddy-api-slots.sh`. They must be from the release that you run.
+3. **Get the files.** Two files belong to this shape: `deploy/docker-compose.multi-api.yml` and `docker/render-caddy-api-slots.sh`. They must be from the release that you run. So must `docker/Caddyfile.prod`, because the proxy is set up from it: compare yours with the one of the release first, and merge the changes.
 
    - A clone of the repository has them.
-   - For an install made with `guided-setup.sh`, the script fetches them. This starts nothing:
+   - For an install made with `guided-setup.sh`, the script fetches the two files, but not `docker/Caddyfile.prod`. This starts nothing:
 
      ```bash
      curl -fsSLO https://raw.githubusercontent.com/lanternops/breeze/main/scripts/guided-setup.sh
@@ -177,7 +177,7 @@ If you already have `COMPOSE_PROFILES`, add to it: `COMPOSE_PROFILES=turn,api-3`
 
 **Later changes in `.env`:** where another page tells you to recreate `api`, run `docker compose up -d` without a name, so that every API container and the worker get the new value. This restarts all of them together. To restart them one after the other, use [the script for updates](/deploy/upgrades/#one-container-at-a-time); it also applies changed settings.
 
-**If the list is missing or wrong**, `guided-setup.sh` stops and changes nothing, and the boot service does not start Breeze. The message says what to set.
+**If `COMPOSE_FILE` is missing or cannot be used**, `guided-setup.sh` stops and changes nothing, and the boot service does not start Breeze. The message says what to set.
 
 ### Settings
 
@@ -307,7 +307,7 @@ If a container crashes, its agents get no notice. In our lab, at 2,000 agents an
 
 With two, the container that was left was overloaded. During those 5 minutes, 95 % of the heartbeats took up to 2 seconds in one run and up to 15 seconds in another. In the 10 minutes after the crash, 6 to 8 % of all agent requests did not get through, even when tried again: background requests such as inventory and status uploads. With three containers, all requests got through.
 
-A command that is sent to one of these devices in the seconds after a crash is delivered when the device reports again. In rare cases it waits for its timeout instead. On v0.134.0 it waits for its timeout.
+A queued command, for example a script, that is sent to one of these devices in the seconds after a crash is delivered when the device reports again. In rare cases it waits for its timeout instead. On v0.134.0 it waits for its timeout.
 
 ### The others must carry the whole fleet
 
@@ -329,13 +329,18 @@ So choose the number of containers for the time when one of them is missing. For
 
 ## Monitoring several API containers
 
-- Each API container has its own metrics. With the [monitoring stack](/monitoring/stack/), name four files in `.env`, and then run `docker compose up -d`:
+- Each API container has its own metrics. To add the [monitoring stack](/monitoring/stack/), name its file in `.env` too, and run `docker compose up -d`:
 
   ```bash
-  COMPOSE_FILE=docker-compose.yml:deploy/docker-compose.multi-api.yml:docker-compose.monitoring.yml:deploy/docker-compose.multi-api.monitoring.yml
+  COMPOSE_FILE=docker-compose.yml:deploy/docker-compose.multi-api.yml:docker-compose.monitoring.yml
   ```
 
-  The last file makes Prometheus read every API container. It came after v0.134.0, and it needs `monitoring/prometheus.yml` from the same release. On v0.134.0, leave it out: Prometheus then reads the first slot only.
+  With these three files, Prometheus reads the first slot only. v0.134.0 can do no more than that.
+- **On a later release**, a fourth file makes Prometheus read every API container:
+
+  1. Add `:deploy/docker-compose.multi-api.monitoring.yml` to the end of the line.
+  2. Get that file, and `monitoring/prometheus.yml`, from the release that you run. For an install made with `guided-setup.sh`, `bash guided-setup.sh --upgrade <the version that you run> --no-up` fetches the first one. `monitoring/prometheus.yml` you replace yourself.
+  3. Run `docker compose up -d`, and `docker compose restart prometheus`.
 - Set `BREEZE_CADDY_IP` before you add the monitoring stack; see [Before you start](#before-you-start).
 - Some figures are about the whole fleet, for example `breeze_active_devices`. Every API container reports the same number. In your own queries, use `max` for them and not `sum`.
 - Do not read the metrics through the proxy: each request can reach another container.

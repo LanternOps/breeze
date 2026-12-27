@@ -56,7 +56,7 @@ If you run [several API containers](/deploy/scaling/#several-api-containers), do
    The script:
    - downloads the target release's signed image inventory and verifies it against `RELEASE_ARTIFACT_MANIFEST_PUBLIC_KEYS`, the same fail-closed check as a fresh install;
    - backs up `.env`, then rewrites `BREEZE_VERSION` and the four `BREEZE_*_IMAGE_REF` digests together. If verification fails, `.env` is left unchanged and nothing is pulled;
-   - prints links to the target release's `docker-compose.yml` and `.env.example`. It never edits your `docker-compose.yml`, so complete step 2 for the target release. With several API containers it does replace the two files of that shape, and keeps a backup;
+   - prints links to the target release's `docker-compose.yml` and `.env.example`. It never edits your `docker-compose.yml`, so complete step 2 for the target release. With several API containers it does replace the files that belong to that shape, and keeps a backup;
    - pulls the verified images, runs `docker compose up -d` with the files that `COMPOSE_FILE` in `.env` names (`docker-compose.yml` alone if it is not set), and waits for the API to report healthy.
 
    Add `-y` to run it without prompts, for example from a script. Add `--no-up` to update `.env` only and restart later. The script refuses a target older than your current `BREEZE_VERSION`. Migrations are forward-only, so restore the matching database backup before you pass `--allow-downgrade`. Targets older than 0.112.0 are always refused, because release signatures do not cover those images; `--allow-unverified-release` does not apply to `--upgrade`. It also re-pins the digests when `BREEZE_VERSION` already names the target, which repairs an install where only `BREEZE_VERSION` was edited.
@@ -124,7 +124,7 @@ curl -fsSLO https://raw.githubusercontent.com/lanternops/breeze/main/scripts/pro
 
 One container at a time means that the old and the new version run side by side for that time, and that the new one changes the database while the old one still works with it. That is why the notes decide.
 
-**Tag-form images:** `guided-setup.sh --upgrade` would change them to digests. To keep tags, copy `deploy/docker-compose.multi-api.yml` and `docker/render-caddy-api-slots.sh` from the target release yourself, and set `BREEZE_VERSION` in `.env`. Then run `docker compose pull && docker compose up -d` for all at once, or go to step 2 below for one at a time.
+**Tag-form images:** `guided-setup.sh --upgrade` would change them to digests. To keep tags, copy `deploy/docker-compose.multi-api.yml`, `docker/render-caddy-api-slots.sh` and, if `COMPOSE_FILE` names it, `deploy/docker-compose.multi-api.monitoring.yml` from the target release yourself, and set `BREEZE_VERSION` in `.env`. Then run `docker compose pull && docker compose up -d` for all at once, or go to step 2 below for one at a time.
 
 ### All at once
 
@@ -178,7 +178,8 @@ If you must update another container too, name it, for example `docker compose u
 
 | The script says | What to do |
 |---|---|
-| `the other processes still shed load` or `the drain of … did not finish` | The other containers could not take the agents, and this container was not replaced. Choose a quieter time, add an API container, or replace it without a drain. |
+| `the other processes still shed load` | The other containers could not take the agents, and this container was not replaced. Choose a quieter time, add an API container, or replace it without a drain. |
+| `the drain of … did not finish` | This container was not replaced. The lines above say why. If its connections could not move, do the same as in the first row. If `BREEZE_API_DRAIN_TOKEN is not set in this container`, the container was started without the token: replace it without a drain. |
 | `… is not serving. If an earlier run left it drained:` | Run the command that it prints. |
 | `… did not serve within 10 minutes` | Look at `docker compose logs` of that container. If the migrations are still running, wait until they are done, and run the script again. |
 
@@ -189,6 +190,10 @@ If you must update another container too, name it, for example `docker compose u
 If you cannot use the script, do this for each container, and take the one with the AI sessions last. That is `api`, unless `BREEZE_AI_SLOT` names another.
 
 ```bash
+# Once, before the first container:
+docker compose up -d --no-deps binaries-init
+
+# For each container:
 docker compose exec -T api-2 node dist/scripts/api-drain.cjs drain --wait \
   && docker compose up -d --no-deps --force-recreate api-2
 docker compose exec -T api-2 wget -qO- http://127.0.0.1:3001/health/serving
@@ -197,7 +202,7 @@ docker compose exec -T api-2 wget -qO- http://127.0.0.1:3001/health/serving
 - Go on only when the last command answers `{"status":"ok"}`. Repeat it until it does.
 - If the first command says `survivors_overloaded`, nothing has changed. This is normal just after you replaced a container. Wait 30 seconds and try again, up to 5 times.
 - Never leave a container empty. If you stop halfway, `node dist/scripts/api-drain.cjs status` in that container must say `"state":"idle"`. If not, `cancel` instead of `status` puts it back.
-- When all are done, update the rest: `docker compose up -d --no-deps binaries-init worker web portal`.
+- When all are done, update the rest: `docker compose up -d --no-deps worker web portal`.
 
 ## Redis 7 to 8
 
