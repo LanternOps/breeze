@@ -27,10 +27,16 @@
       "owner": "Owner"
     },
     "allOrgs": "All orgs",
-    "policiesCount_one": "{{count}} policy",
-    "policiesCount_other": "{{count}} policies",
+    "policiesCount_one": "{{count}} configuration policy",
+    "policiesCount_other": "{{count}} configuration policies",
+    "openPolicies": "{{policies}}: {{name}}",
+    "policiesTitle": "Configuration policies with “{{name}}”",
+    "policiesHidden": "Not listed because you cannot open them: {{total}}",
     "notDeployed": "Not deployed",
     "toggleEnabled": "Enabled: {{name}}",
+    "switchedOn": "Monitor {{name}} enabled",
+    "switchedOff": "Monitor {{name}} disabled",
+    "deleted": "Monitor {{name}} deleted",
     "errors": {
       "fetch": "Failed to load monitors",
       "delete": "Failed to delete monitor",
@@ -48,21 +54,21 @@
       "disableTitle_one": "Disable this monitor?",
       "disableTitle_other": "Disable {{formatted}} monitors?",
       "disableMessage": "A disabled monitor raises no alerts until it is enabled again.",
-      "attached_one": "{{formatted}} of them is attached to policies: its alerts stop on the devices of those policies.",
-      "attached_other": "{{formatted}} of them are attached to policies: their alerts stop on the devices of those policies.",
+      "attached_one": "{{formatted}} of them is attached to configuration policies: its alerts stop on the devices of those policies.",
+      "attached_other": "{{formatted}} of them are attached to configuration policies: their alerts stop on the devices of those policies.",
       "disableTitle": "Disable {{formatted}} monitors?",
-      "attached": "{{formatted}} of them are attached to policies: their alerts stop on the devices of those policies."
+      "attached": "{{formatted}} of them are attached to configuration policies: their alerts stop on the devices of those policies."
     },
     "builtIn": "Built-in",
     "builtInHint": "Provisioned by Breeze. Edit thresholds, disable it, or delete it — it will not come back.",
     "recommended": {
       "title": "Recommended",
-      "description": "Attach the built-in monitors to a policy."
+      "description": "Attach the built-in monitors to a configuration policy."
     },
-    "attachedOne_one": "It is attached to {{formatted}} policy: its alerts stop on the devices of that policy.",
-    "attachedOne_other": "It is attached to {{formatted}} policies: its alerts stop on the devices of those policies.",
+    "attachedOne_one": "It is attached to {{formatted}} configuration policy: its alerts stop on the devices of that policy.",
+    "attachedOne_other": "It is attached to {{formatted}} configuration policies: its alerts stop on the devices of those policies.",
     "readOnly": "You do not have permission to change monitors.",
-    "attachedOne": "It is attached to {{formatted}} policies: its alerts stop on the devices of those policies."
+    "attachedOne": "It is attached to {{formatted}} configuration policies: its alerts stop on the devices of those policies."
   },
   "monitorFilters": {
     "searchScope": "Search monitors by name, kind, severity, deployment or owner",
@@ -446,17 +452,18 @@
     "noMonitorsForOrganizationGroup": "No monitor can watch this group. An organization group takes only that organization's monitors and partner-wide monitors, and there are none.",
     "partnerWideMonitorsHidden": "Partner-wide monitors are not listed: deploying one takes full partner access.",
     "existingPolicy": "Attach to an existing configuration policy",
-    "newPolicy": "Create a policy for",
+    "newPolicy": "Create a configuration policy for",
     "levels": {
       "organization": "this organization",
       "site": "a site",
       "device_group": "a device group"
     },
     "selectPolicy": "Configuration policy",
-    "attachToPolicy": "Attach to policy…",
+    "attachToPolicy": "Attach to configuration policy…",
     "selectTarget": "Target",
     "noOrgSelected": "Select an organization to deploy to.",
-    "policyName": "Policy name",
+    "policyName": "Name of the configuration policy",
+    "defaultName": "Monitors — {{target}}",
     "attach": "Attach",
     "attached": "Monitor attached",
     "cancel": "Cancel",
@@ -506,6 +513,13 @@
       "target": "Target",
       "owner": "Owner",
       "active": "Active"
+    },
+    "targets": {
+      "all": "All devices",
+      "org": "Organization",
+      "site": "Site",
+      "group": "Device group",
+      "device": "Device"
     },
     "convert": "Convert to monitor",
     "converted": "Converted",
@@ -601,12 +615,12 @@
     "banner": {
       "rowsCount_one": "{{count}} legacy rule",
       "rowsCount_other": "{{count}} legacy rules",
-      "policiesCount_one": "{{count}} policy",
-      "policiesCount_other": "{{count}} policies",
+      "policiesCount_one": "{{count}} configuration policy",
+      "policiesCount_other": "{{count}} configuration policies",
       "text": "{{rows}} across {{policies}} have not been converted to monitors.",
       "review": "Review",
       "convertEverything": "Convert everything…",
-      "confirmTitle": "Convert every legacy rule, watch and alert-triggered automation across all your policies?",
+      "confirmTitle": "Convert every legacy rule, watch and alert-triggered automation across all your configuration policies?",
       "confirmBody": "{{rows}} in {{policies}} across the whole partner. Converted rows retire in place. Unconvertible rows remain for review or manual retirement now; a future release converts leftovers and retires those it cannot convert.",
       "confirmRun": "Convert everything",
       "convertedAll": "Converted {{rows}} across {{policies}}; {{unconvertible}} could not be converted.",

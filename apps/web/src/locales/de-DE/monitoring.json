@@ -27,10 +27,16 @@
       "owner": "Verantwortlich"
     },
     "allOrgs": "Alle Orgs",
-    "policiesCount_one": "{{count}} Richtlinie",
-    "policiesCount_other": "{{count}} Richtlinien",
+    "policiesCount_one": "{{count}} Konfigurationsrichtlinie",
+    "policiesCount_other": "{{count}} Konfigurationsrichtlinien",
+    "openPolicies": "{{policies}}: {{name}}",
+    "policiesTitle": "Konfigurationsrichtlinien mit „{{name}}“",
+    "policiesHidden": "Nicht aufgeführt, weil Sie sie nicht öffnen können: {{total}}",
     "notDeployed": "Nicht bereitgestellt",
     "toggleEnabled": "Aktiviert: {{name}}",
+    "switchedOn": "Monitor {{name}} aktiviert",
+    "switchedOff": "Monitor {{name}} deaktiviert",
+    "deleted": "Monitor {{name}} gelöscht",
     "errors": {
       "fetch": "Monitore konnten nicht geladen werden",
       "delete": "Monitor konnte nicht gelöscht werden",
@@ -48,21 +54,21 @@
       "disableTitle_one": "Diesen Monitor deaktivieren?",
       "disableTitle_other": "{{formatted}} Monitore deaktivieren?",
       "disableMessage": "Ein deaktivierter Monitor löst keine Alarme aus, bis er wieder aktiviert wird.",
-      "attached_one": "{{formatted}} davon ist an Richtlinien angehängt: Seine Alarme enden auf den Geräten dieser Richtlinien.",
-      "attached_other": "{{formatted}} davon sind an Richtlinien angehängt: Ihre Alarme enden auf den Geräten dieser Richtlinien.",
+      "attached_one": "{{formatted}} davon ist an Konfigurationsrichtlinien angehängt: Seine Alarme enden auf den Geräten dieser Richtlinien.",
+      "attached_other": "{{formatted}} davon sind an Konfigurationsrichtlinien angehängt: Ihre Alarme enden auf den Geräten dieser Richtlinien.",
       "disableTitle": "{{formatted}} Monitore deaktivieren?",
-      "attached": "{{formatted}} davon sind an Richtlinien angehängt: Ihre Alarme enden auf den Geräten dieser Richtlinien."
+      "attached": "{{formatted}} davon sind an Konfigurationsrichtlinien angehängt: Ihre Alarme enden auf den Geräten dieser Richtlinien."
     },
     "builtIn": "Integriert",
     "builtInHint": "Von Breeze bereitgestellt. Schwellenwerte bearbeiten, deaktivieren oder löschen – er kommt nicht zurück.",
     "recommended": {
       "title": "Empfohlen",
-      "description": "Integrierte Monitore einer Richtlinie zuordnen."
+      "description": "Integrierte Monitore an eine Konfigurationsrichtlinie anhängen."
     },
-    "attachedOne_one": "Er ist an {{formatted}} Richtlinie angehängt: Seine Alarme enden auf den Geräten dieser Richtlinie.",
-    "attachedOne_other": "Er ist an {{formatted}} Richtlinien angehängt: Seine Alarme enden auf den Geräten dieser Richtlinien.",
+    "attachedOne_one": "Er ist an {{formatted}} Konfigurationsrichtlinie angehängt: Seine Alarme enden auf den Geräten dieser Richtlinie.",
+    "attachedOne_other": "Er ist an {{formatted}} Konfigurationsrichtlinien angehängt: Seine Alarme enden auf den Geräten dieser Richtlinien.",
     "readOnly": "Sie haben keine Berechtigung, Monitore zu ändern.",
-    "attachedOne": "Er ist an {{formatted}} Richtlinien angehängt: Seine Alarme enden auf den Geräten dieser Richtlinien."
+    "attachedOne": "Er ist an {{formatted}} Konfigurationsrichtlinien angehängt: Seine Alarme enden auf den Geräten dieser Richtlinien."
   },
   "monitorFilters": {
     "searchScope": "Monitore nach Name, Art, Schweregrad, Bereitstellung oder Verantwortlichen durchsuchen",
@@ -446,17 +452,18 @@
     "noMonitorsForOrganizationGroup": "Kein Monitor kann diese Gruppe überwachen. Eine Organisationsgruppe nimmt nur Monitore dieser Organisation und partnerweite Monitore an, und es gibt keine.",
     "partnerWideMonitorsHidden": "Partnerweite Monitore werden nicht aufgeführt: Für ihre Bereitstellung ist vollständiger Partnerzugriff erforderlich.",
     "existingPolicy": "An eine vorhandene Konfigurationsrichtlinie anhängen",
-    "newPolicy": "Richtlinie erstellen für",
+    "newPolicy": "Konfigurationsrichtlinie erstellen für",
     "levels": {
       "organization": "diese Organisation",
       "site": "einen Standort",
       "device_group": "eine Gerätegruppe"
     },
     "selectPolicy": "Konfigurationsrichtlinie",
-    "attachToPolicy": "Richtlinie zuweisen…",
+    "attachToPolicy": "An Konfigurationsrichtlinie anhängen…",
     "selectTarget": "Ziel",
     "noOrgSelected": "Wählen Sie eine Organisation aus, für die bereitgestellt werden soll.",
-    "policyName": "Richtlinienname",
+    "policyName": "Name der Konfigurationsrichtlinie",
+    "defaultName": "Monitore – {{target}}",
     "attach": "Anhängen",
     "attached": "Monitor angehängt",
     "cancel": "Abbrechen",
@@ -506,6 +513,13 @@
       "target": "Ziel",
       "owner": "Verantwortlich",
       "active": "Aktiv"
+    },
+    "targets": {
+      "all": "Alle Geräte",
+      "org": "Organisation",
+      "site": "Standort",
+      "group": "Gerätegruppe",
+      "device": "Gerät"
     },
     "convert": "In Monitor umwandeln",
     "converted": "Umgewandelt",
@@ -601,12 +615,12 @@
     "banner": {
       "rowsCount_one": "{{count}} Altregel",
       "rowsCount_other": "{{count}} Altregeln",
-      "policiesCount_one": "{{count}} Richtlinie",
-      "policiesCount_other": "{{count}} Richtlinien",
+      "policiesCount_one": "{{count}} Konfigurationsrichtlinie",
+      "policiesCount_other": "{{count}} Konfigurationsrichtlinien",
       "text": "{{rows}} in {{policies}} wurden noch nicht in Monitore konvertiert.",
       "review": "Prüfen",
       "convertEverything": "Alles konvertieren…",
-      "confirmTitle": "Alle Altregeln, Überwachungen und alarmausgelösten Automatisierungen in allen Ihren Richtlinien konvertieren?",
+      "confirmTitle": "Alle Altregeln, Überwachungen und alarmausgelösten Automatisierungen in allen Ihren Konfigurationsrichtlinien konvertieren?",
       "confirmBody": "{{rows}} in {{policies}} des gesamten Partners. Konvertierte Zeilen werden stillgelegt. Nicht konvertierbare Zeilen bleiben jetzt zur Prüfung oder manuellen Stilllegung; eine künftige Version konvertiert Reste und legt nicht konvertierbare still.",
       "confirmRun": "Alles konvertieren",
       "convertedAll": "{{rows}} in {{policies}} konvertiert; {{unconvertible}} nicht konvertierbar.",

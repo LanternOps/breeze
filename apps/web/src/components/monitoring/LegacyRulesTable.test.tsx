@@ -1,10 +1,13 @@
 import '@/lib/i18n';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
+vi.mock('../../stores/orgStore', () => ({
+  useOrgStore: (selector: (s: unknown) => unknown) => selector({ organizations: [{ id: 'org-1', name: 'Contoso' }] }),
+}));
 
 import { fetchWithAuth } from '../../stores/auth';
 import LegacyRulesTable from './LegacyRulesTable';
@@ -31,6 +34,16 @@ describe('LegacyRulesTable (#7206)', () => {
     render(<LegacyRulesTable />);
     await screen.findByTestId('legacy-rules-row-rule-1');
     expect(fetchWithAuth).toHaveBeenCalledWith('/alerts/rules?limit=100&needsConversion=true&page=1');
+  });
+
+  it.each([
+    ['all', 'All devices'], ['org', 'Organization'], ['site', 'Site'], ['group', 'Device group'], ['device', 'Device'], ['later', 'later'],
+  ])('says whose rule it is and what target "%s" means', async (targetType, label) => {
+    vi.mocked(fetchWithAuth).mockResolvedValue(json({ data: [rule({ targetType })] }));
+    render(<LegacyRulesTable />);
+    const cells = within(await screen.findByTestId('legacy-rules-row-rule-1')).getAllByRole('cell');
+    expect(cells[2]).toHaveTextContent(new RegExp(`^${label}$`));
+    expect(cells[3]).toHaveTextContent('Contoso');
   });
 
   it('never offers Convert on a built-in system anchor rule or a monitor-managed rule', async () => {

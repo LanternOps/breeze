@@ -27,10 +27,16 @@
       "owner": "Responsável"
     },
     "allOrgs": "Todas as orgs",
-    "policiesCount_one": "{{count}} política",
-    "policiesCount_other": "{{count}} políticas",
+    "policiesCount_one": "{{count}} política de configuração",
+    "policiesCount_other": "{{count}} políticas de configuração",
+    "openPolicies": "{{policies}}: {{name}}",
+    "policiesTitle": "Políticas de configuração com “{{name}}”",
+    "policiesHidden": "Não listadas porque você não pode abri-las: {{total}}",
     "notDeployed": "Não implantado",
     "toggleEnabled": "Ativado: {{name}}",
+    "switchedOn": "Monitor {{name}} ativado",
+    "switchedOff": "Monitor {{name}} desativado",
+    "deleted": "Monitor {{name}} excluído",
     "errors": {
       "fetch": "Falha ao carregar os monitores",
       "delete": "Falha ao excluir o monitor",
@@ -48,21 +54,21 @@
       "disableTitle_one": "Desativar este monitor?",
       "disableTitle_other": "Desativar {{formatted}} monitores?",
       "disableMessage": "Um monitor desativado não gera alertas até ser ativado de novo.",
-      "attached_one": "{{formatted}} deles está anexado a políticas: os alertas dele param nos dispositivos dessas políticas.",
-      "attached_other": "{{formatted}} deles estão anexados a políticas: os alertas deles param nos dispositivos dessas políticas.",
+      "attached_one": "{{formatted}} deles está anexado a políticas de configuração: os alertas dele param nos dispositivos dessas políticas.",
+      "attached_other": "{{formatted}} deles estão anexados a políticas de configuração: os alertas deles param nos dispositivos dessas políticas.",
       "disableTitle": "Desativar {{formatted}} monitores?",
-      "attached": "{{formatted}} deles estão anexados a políticas: os alertas deles param nos dispositivos dessas políticas."
+      "attached": "{{formatted}} deles estão anexados a políticas de configuração: os alertas deles param nos dispositivos dessas políticas."
     },
     "builtIn": "Integrado",
     "builtInHint": "Provisionado pelo Breeze. Edite os limites, desative ou exclua — ele não voltará.",
     "recommended": {
       "title": "Recomendados",
-      "description": "Anexe os monitores integrados a uma política."
+      "description": "Anexe os monitores integrados a uma política de configuração."
     },
-    "attachedOne_one": "Está anexado a {{formatted}} política: os alertas dele param nos dispositivos dessa política.",
-    "attachedOne_other": "Está anexado a {{formatted}} políticas: os alertas dele param nos dispositivos dessas políticas.",
+    "attachedOne_one": "Está anexado a {{formatted}} política de configuração: os alertas dele param nos dispositivos dessa política.",
+    "attachedOne_other": "Está anexado a {{formatted}} políticas de configuração: os alertas dele param nos dispositivos dessas políticas.",
     "readOnly": "Você não tem permissão para alterar monitores.",
-    "attachedOne": "Está anexado a {{formatted}} políticas: os alertas dele param nos dispositivos dessas políticas."
+    "attachedOne": "Está anexado a {{formatted}} políticas de configuração: os alertas dele param nos dispositivos dessas políticas."
   },
   "monitorFilters": {
     "searchScope": "Pesquisar monitores por nome, tipo, gravidade, implantação ou responsável",
@@ -446,17 +452,18 @@
     "noMonitorsForOrganizationGroup": "Nenhum monitor pode vigiar este grupo. Um grupo da organização aceita apenas monitores dessa organização e monitores de todo o parceiro, e não há nenhum.",
     "partnerWideMonitorsHidden": "Os monitores de todo o parceiro não são listados: implantá-los exige acesso total ao parceiro.",
     "existingPolicy": "Anexar a uma política de configuração existente",
-    "newPolicy": "Criar uma política para",
+    "newPolicy": "Criar uma política de configuração para",
     "levels": {
       "organization": "esta organização",
       "site": "um site",
       "device_group": "um grupo de dispositivos"
     },
     "selectPolicy": "Política de configuração",
-    "attachToPolicy": "Anexar a uma política…",
+    "attachToPolicy": "Anexar a uma política de configuração…",
     "selectTarget": "Destino",
     "noOrgSelected": "Selecione uma organização para implantar.",
-    "policyName": "Nome da política",
+    "policyName": "Nome da política de configuração",
+    "defaultName": "Monitores – {{target}}",
     "attach": "Anexar",
     "attached": "Monitor anexado",
     "cancel": "Cancelar",
@@ -506,6 +513,13 @@
       "target": "Destino",
       "owner": "Responsável",
       "active": "Ativo"
+    },
+    "targets": {
+      "all": "Todos os dispositivos",
+      "org": "Organização",
+      "site": "Site",
+      "group": "Grupo de dispositivos",
+      "device": "Dispositivo"
     },
     "convert": "Converter em monitor",
     "converted": "Convertida",
@@ -601,12 +615,12 @@
     "banner": {
       "rowsCount_one": "{{count}} regra legada",
       "rowsCount_other": "{{count}} regras legadas",
-      "policiesCount_one": "{{count}} política",
-      "policiesCount_other": "{{count}} políticas",
+      "policiesCount_one": "{{count}} política de configuração",
+      "policiesCount_other": "{{count}} políticas de configuração",
       "text": "{{rows}} em {{policies}} ainda não foram convertidas em monitores.",
       "review": "Revisar",
       "convertEverything": "Converter tudo…",
-      "confirmTitle": "Converter todas as regras legadas, monitoramentos e automações acionadas por alerta em todas as suas políticas?",
+      "confirmTitle": "Converter todas as regras legadas, monitoramentos e automações acionadas por alerta em todas as suas políticas de configuração?",
       "confirmBody": "{{rows}} em {{policies}} de todo o parceiro. Linhas convertidas são aposentadas no lugar. As demais ficam agora para revisão ou aposentadoria manual; uma versão futura converte as restantes e aposenta as não convertíveis.",
       "confirmRun": "Converter tudo",
       "convertedAll": "{{rows}} convertidas em {{policies}}; {{unconvertible}} não puderam ser convertidas.",

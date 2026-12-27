@@ -27,10 +27,16 @@
       "owner": "Sorumlu"
     },
     "allOrgs": "Tüm kuruluşlar",
-    "policiesCount_one": "{{count}} politika",
-    "policiesCount_other": "{{count}} politika",
+    "policiesCount_one": "{{count}} yapılandırma politikası",
+    "policiesCount_other": "{{count}} yapılandırma politikası",
+    "openPolicies": "{{policies}}: {{name}}",
+    "policiesTitle": "“{{name}}” içeren yapılandırma politikaları",
+    "policiesHidden": "Açamadığınız için listelenmeyenler: {{total}}",
     "notDeployed": "Dağıtılmadı",
     "toggleEnabled": "Etkin: {{name}}",
+    "switchedOn": "{{name}} monitörü etkinleştirildi",
+    "switchedOff": "{{name}} monitörü devre dışı bırakıldı",
+    "deleted": "{{name}} monitörü silindi",
     "errors": {
       "fetch": "Monitörler yüklenemedi",
       "delete": "Monitör silinemedi",
@@ -48,21 +54,21 @@
       "disableTitle_one": "Bu monitör devre dışı bırakılsın mı?",
       "disableTitle_other": "{{formatted}} monitör devre dışı bırakılsın mı?",
       "disableMessage": "Devre dışı bırakılan bir monitör yeniden etkinleştirilene kadar uyarı oluşturmaz.",
-      "attached_one": "Bunlardan {{formatted}} tanesi politikalara bağlı: uyarıları bu politikaların cihazlarında durur.",
-      "attached_other": "Bunlardan {{formatted}} tanesi politikalara bağlı: uyarıları bu politikaların cihazlarında durur.",
+      "attached_one": "Bunlardan {{formatted}} tanesi yapılandırma politikalarına bağlı: uyarıları bu politikaların cihazlarında durur.",
+      "attached_other": "Bunlardan {{formatted}} tanesi yapılandırma politikalarına bağlı: uyarıları bu politikaların cihazlarında durur.",
       "disableTitle": "{{formatted}} monitör devre dışı bırakılsın mı?",
-      "attached": "Bunlardan {{formatted}} tanesi politikalara bağlı: uyarıları bu politikaların cihazlarında durur."
+      "attached": "Bunlardan {{formatted}} tanesi yapılandırma politikalarına bağlı: uyarıları bu politikaların cihazlarında durur."
     },
     "builtIn": "Yerleşik",
     "builtInHint": "Breeze tarafından sağlandı. Eşikleri düzenleyin, devre dışı bırakın veya silin; geri gelmez.",
     "recommended": {
       "title": "Önerilenler",
-      "description": "Yerleşik monitörleri bir ilkeye ekleyin."
+      "description": "Yerleşik monitörleri bir yapılandırma politikasına ekleyin."
     },
-    "attachedOne_one": "{{formatted}} politikaya bağlı: uyarıları bu politikanın cihazlarında durur.",
-    "attachedOne_other": "{{formatted}} politikaya bağlı: uyarıları bu politikaların cihazlarında durur.",
+    "attachedOne_one": "{{formatted}} yapılandırma politikasına bağlı: uyarıları bu politikanın cihazlarında durur.",
+    "attachedOne_other": "{{formatted}} yapılandırma politikasına bağlı: uyarıları bu politikaların cihazlarında durur.",
     "readOnly": "Monitörleri değiştirme izniniz yok.",
-    "attachedOne": "{{formatted}} politikaya bağlı: uyarıları bu politikaların cihazlarında durur."
+    "attachedOne": "{{formatted}} yapılandırma politikasına bağlı: uyarıları bu politikaların cihazlarında durur."
   },
   "monitorFilters": {
     "searchScope": "Monitörleri ada, türe, öneme, dağıtıma veya sorumluya göre ara",
@@ -446,17 +452,18 @@
     "noMonitorsForOrganizationGroup": "Bu grubu hiçbir monitör izleyemez. Bir kuruluş grubu yalnızca o kuruluşun monitörlerini ve iş ortağı genelindeki monitörleri kabul eder ve hiç yok.",
     "partnerWideMonitorsHidden": "İş ortağı genelindeki monitörler listelenmez: Birini dağıtmak için tam iş ortağı erişimi gerekir.",
     "existingPolicy": "Mevcut bir yapılandırma politikasına ekle",
-    "newPolicy": "Şunun için bir politika oluştur:",
+    "newPolicy": "Şunun için bir yapılandırma politikası oluştur:",
     "levels": {
       "organization": "bu kuruluş",
       "site": "bir site",
       "device_group": "bir cihaz grubu"
     },
     "selectPolicy": "Yapılandırma politikası",
-    "attachToPolicy": "Politikaya ekle…",
+    "attachToPolicy": "Yapılandırma politikasına ekle…",
     "selectTarget": "Hedef",
     "noOrgSelected": "Dağıtılacak bir kuruluş seçin.",
-    "policyName": "Politika adı",
+    "policyName": "Yapılandırma politikasının adı",
+    "defaultName": "Monitörler – {{target}}",
     "attach": "Ekle",
     "attached": "Monitör eklendi",
     "cancel": "İptal",
@@ -506,6 +513,13 @@
       "target": "Hedef",
       "owner": "Sorumlu",
       "active": "Aktif"
+    },
+    "targets": {
+      "all": "Tüm cihazlar",
+      "org": "Kuruluş",
+      "site": "Konum",
+      "group": "Cihaz grubu",
+      "device": "Cihaz"
     },
     "convert": "Monitöre dönüştür",
     "converted": "Dönüştürüldü",
@@ -601,12 +615,12 @@
     "banner": {
       "rowsCount_one": "{{count}} eski kural",
       "rowsCount_other": "{{count}} eski kural",
-      "policiesCount_one": "{{count}} ilke",
-      "policiesCount_other": "{{count}} ilke",
+      "policiesCount_one": "{{count}} yapılandırma politikası",
+      "policiesCount_other": "{{count}} yapılandırma politikası",
       "text": "{{policies}}deki {{rows}} henüz monitöre dönüştürülmedi.",
       "review": "İncele",
       "convertEverything": "Tümünü dönüştür…",
-      "confirmTitle": "Tüm ilkelerinizdeki her eski kural, izleme ve uyarıyla tetiklenen otomasyon dönüştürülsün mü?",
+      "confirmTitle": "Tüm yapılandırma politikalarınızdaki her eski kural, izleme ve uyarıyla tetiklenen otomasyon dönüştürülsün mü?",
       "confirmBody": "İş ortağının tümünde {{policies}}de {{rows}}. Dönüştürülen satırlar yerinde emekliye ayrılır. Diğerleri şimdi inceleme veya elle emekliye ayırma için kalır; gelecekteki bir sürüm kalanları dönüştürür ve dönüştürülemeyenleri emekliye ayırır.",
       "confirmRun": "Tümünü dönüştür",
       "convertedAll": "{{policies}}de {{rows}} dönüştürüldü; {{unconvertible}} dönüştürülemedi.",

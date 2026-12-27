@@ -27,10 +27,16 @@
       "owner": "Responsable"
     },
     "allOrgs": "Todas las orgs",
-    "policiesCount_one": "{{count}} política",
-    "policiesCount_other": "{{count}} políticas",
+    "policiesCount_one": "{{count}} política de configuración",
+    "policiesCount_other": "{{count}} políticas de configuración",
+    "openPolicies": "{{policies}}: {{name}}",
+    "policiesTitle": "Políticas de configuración con “{{name}}”",
+    "policiesHidden": "No aparecen porque no puede abrirlas: {{total}}",
     "notDeployed": "No desplegado",
     "toggleEnabled": "Habilitado: {{name}}",
+    "switchedOn": "Monitor {{name}} habilitado",
+    "switchedOff": "Monitor {{name}} deshabilitado",
+    "deleted": "Monitor {{name}} eliminado",
     "errors": {
       "fetch": "No se pudieron cargar los monitores",
       "delete": "No se pudo eliminar el monitor",
@@ -48,21 +54,21 @@
       "disableTitle_one": "¿Deshabilitar este monitor?",
       "disableTitle_other": "¿Deshabilitar {{formatted}} monitores?",
       "disableMessage": "Un monitor deshabilitado no genera alertas hasta que se vuelva a habilitar.",
-      "attached_one": "{{formatted}} de ellos está adjunto a políticas: sus alertas se detienen en los dispositivos de esas políticas.",
-      "attached_other": "{{formatted}} de ellos están adjuntos a políticas: sus alertas se detienen en los dispositivos de esas políticas.",
+      "attached_one": "{{formatted}} de ellos está adjunto a políticas de configuración: sus alertas se detienen en los dispositivos de esas políticas.",
+      "attached_other": "{{formatted}} de ellos están adjuntos a políticas de configuración: sus alertas se detienen en los dispositivos de esas políticas.",
       "disableTitle": "¿Deshabilitar {{formatted}} monitores?",
-      "attached": "{{formatted}} de ellos están adjuntos a políticas: sus alertas se detienen en los dispositivos de esas políticas."
+      "attached": "{{formatted}} de ellos están adjuntos a políticas de configuración: sus alertas se detienen en los dispositivos de esas políticas."
     },
     "builtIn": "Integrado",
     "builtInHint": "Aprovisionado por Breeze. Edita los umbrales, desactívalo o elimínalo; no volverá a aparecer.",
     "recommended": {
       "title": "Recomendados",
-      "description": "Adjunte los monitores integrados a una política."
+      "description": "Adjunte los monitores integrados a una política de configuración."
     },
-    "attachedOne_one": "Está adjunto a {{formatted}} política: sus alertas se detienen en los dispositivos de esa política.",
-    "attachedOne_other": "Está adjunto a {{formatted}} políticas: sus alertas se detienen en los dispositivos de esas políticas.",
+    "attachedOne_one": "Está adjunto a {{formatted}} política de configuración: sus alertas se detienen en los dispositivos de esa política.",
+    "attachedOne_other": "Está adjunto a {{formatted}} políticas de configuración: sus alertas se detienen en los dispositivos de esas políticas.",
     "readOnly": "No tiene permiso para cambiar monitores.",
-    "attachedOne": "Está adjunto a {{formatted}} políticas: sus alertas se detienen en los dispositivos de esas políticas."
+    "attachedOne": "Está adjunto a {{formatted}} políticas de configuración: sus alertas se detienen en los dispositivos de esas políticas."
   },
   "monitorFilters": {
     "searchScope": "Buscar monitores por nombre, tipo, severidad, despliegue o responsable",
@@ -446,17 +452,18 @@
     "noMonitorsForOrganizationGroup": "Ningún monitor puede vigilar este grupo. Un grupo de organización solo acepta monitores de esa organización y monitores de todo el socio, y no hay ninguno.",
     "partnerWideMonitorsHidden": "Los monitores de todo el socio no se muestran: implementarlos requiere acceso completo al socio.",
     "existingPolicy": "Adjuntar a una política de configuración existente",
-    "newPolicy": "Crear una política para",
+    "newPolicy": "Crear una política de configuración para",
     "levels": {
       "organization": "esta organización",
       "site": "un sitio",
       "device_group": "un grupo de dispositivos"
     },
     "selectPolicy": "Política de configuración",
-    "attachToPolicy": "Adjuntar a una política…",
+    "attachToPolicy": "Adjuntar a una política de configuración…",
     "selectTarget": "Destino",
     "noOrgSelected": "Selecciona una organización para desplegar.",
-    "policyName": "Nombre de la política",
+    "policyName": "Nombre de la política de configuración",
+    "defaultName": "Monitores: {{target}}",
     "attach": "Adjuntar",
     "attached": "Monitor adjuntado",
     "cancel": "Cancelar",
@@ -506,6 +513,13 @@
       "target": "Objetivo",
       "owner": "Responsable",
       "active": "Activo"
+    },
+    "targets": {
+      "all": "Todos los dispositivos",
+      "org": "Organización",
+      "site": "Sitio",
+      "group": "Grupo de dispositivos",
+      "device": "Dispositivo"
     },
     "convert": "Convertir en monitor",
     "converted": "Convertida",
@@ -601,12 +615,12 @@
     "banner": {
       "rowsCount_one": "{{count}} regla heredada",
       "rowsCount_other": "{{count}} reglas heredadas",
-      "policiesCount_one": "{{count}} política",
-      "policiesCount_other": "{{count}} políticas",
+      "policiesCount_one": "{{count}} política de configuración",
+      "policiesCount_other": "{{count}} políticas de configuración",
       "text": "{{rows}} en {{policies}} aún no se convirtieron en monitores.",
       "review": "Revisar",
       "convertEverything": "Convertir todo…",
-      "confirmTitle": "¿Convertir todas las reglas heredadas, vigilancias y automatizaciones activadas por alertas de todas sus políticas?",
+      "confirmTitle": "¿Convertir todas las reglas heredadas, vigilancias y automatizaciones activadas por alertas de todas sus políticas de configuración?",
       "confirmBody": "{{rows}} en {{policies}} de todo el partner. Las filas convertidas se retiran en su lugar. Las demás quedan ahora para revisión o retiro manual; una versión futura convierte las restantes y retira las que no puede convertir.",
       "confirmRun": "Convertir todo",
       "convertedAll": "Se convirtieron {{rows}} en {{policies}}; {{unconvertible}} no se pudieron convertir.",

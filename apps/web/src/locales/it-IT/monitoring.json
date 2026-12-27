@@ -27,10 +27,16 @@
       "owner": "Responsabile"
     },
     "allOrgs": "Tutte le org",
-    "policiesCount_one": "{{count}} criterio",
-    "policiesCount_other": "{{count}} criteri",
+    "policiesCount_one": "{{count}} criterio di configurazione",
+    "policiesCount_other": "{{count}} criteri di configurazione",
+    "openPolicies": "{{policies}}: {{name}}",
+    "policiesTitle": "Criteri di configurazione con “{{name}}”",
+    "policiesHidden": "Non elencati perché non puoi aprirli: {{total}}",
     "notDeployed": "Non distribuito",
     "toggleEnabled": "Abilitato: {{name}}",
+    "switchedOn": "Monitor {{name}} abilitato",
+    "switchedOff": "Monitor {{name}} disabilitato",
+    "deleted": "Monitor {{name}} eliminato",
     "errors": {
       "fetch": "Impossibile caricare i monitor",
       "delete": "Impossibile eliminare il monitor",
@@ -48,21 +54,21 @@
       "disableTitle_one": "Disattivare questo monitor?",
       "disableTitle_other": "Disattivare {{formatted}} monitor?",
       "disableMessage": "Un monitor disattivato non genera avvisi finché non viene riattivato.",
-      "attached_one": "{{formatted}} di questi è associato a criteri: i suoi avvisi si interrompono sui dispositivi di quei criteri.",
-      "attached_other": "{{formatted}} di questi sono associati a criteri: i loro avvisi si interrompono sui dispositivi di quei criteri.",
+      "attached_one": "{{formatted}} di questi è associato a criteri di configurazione: i suoi avvisi si interrompono sui dispositivi di quei criteri.",
+      "attached_other": "{{formatted}} di questi sono associati a criteri di configurazione: i loro avvisi si interrompono sui dispositivi di quei criteri.",
       "disableTitle": "Disattivare {{formatted}} monitor?",
-      "attached": "{{formatted}} di questi sono associati a criteri: i loro avvisi si interrompono sui dispositivi di quei criteri."
+      "attached": "{{formatted}} di questi sono associati a criteri di configurazione: i loro avvisi si interrompono sui dispositivi di quei criteri."
     },
     "builtIn": "Integrato",
     "builtInHint": "Fornito da Breeze. Modifica le soglie, disattivalo o eliminalo: non tornerà.",
     "recommended": {
       "title": "Consigliati",
-      "description": "Associa i monitor integrati a una policy."
+      "description": "Collega i monitor integrati a un criterio di configurazione."
     },
-    "attachedOne_one": "È associato a {{formatted}} criterio: i suoi avvisi si interrompono sui dispositivi di quel criterio.",
-    "attachedOne_other": "È associato a {{formatted}} criteri: i suoi avvisi si interrompono sui dispositivi di quei criteri.",
+    "attachedOne_one": "È associato a {{formatted}} criterio di configurazione: i suoi avvisi si interrompono sui dispositivi di quel criterio.",
+    "attachedOne_other": "È associato a {{formatted}} criteri di configurazione: i suoi avvisi si interrompono sui dispositivi di quei criteri.",
     "readOnly": "Non hai l’autorizzazione per modificare i monitor.",
-    "attachedOne": "È associato a {{formatted}} criteri: i suoi avvisi si interrompono sui dispositivi di quei criteri."
+    "attachedOne": "È associato a {{formatted}} criteri di configurazione: i suoi avvisi si interrompono sui dispositivi di quei criteri."
   },
   "monitorFilters": {
     "searchScope": "Cerca monitor per nome, tipo, gravità, distribuzione o responsabile",
@@ -446,17 +452,18 @@
     "noMonitorsForOrganizationGroup": "Nessun monitor può controllare questo gruppo. Un gruppo dell’organizzazione accetta solo i monitor di quell’organizzazione e i monitor a livello di partner, e non ce ne sono.",
     "partnerWideMonitorsHidden": "I monitor a livello di partner non sono elencati: per distribuirli serve l’accesso completo al partner.",
     "existingPolicy": "Collega a un criterio di configurazione esistente",
-    "newPolicy": "Crea un criterio per",
+    "newPolicy": "Crea un criterio di configurazione per",
     "levels": {
       "organization": "questa organizzazione",
       "site": "un sito",
       "device_group": "un gruppo di dispositivi"
     },
     "selectPolicy": "Criterio di configurazione",
-    "attachToPolicy": "Collega a un criterio…",
+    "attachToPolicy": "Collega a un criterio di configurazione…",
     "selectTarget": "Destinazione",
     "noOrgSelected": "Seleziona un'organizzazione per la distribuzione.",
-    "policyName": "Nome del criterio",
+    "policyName": "Nome del criterio di configurazione",
+    "defaultName": "Monitor – {{target}}",
     "attach": "Collega",
     "attached": "Monitor collegato",
     "cancel": "Annulla",
@@ -506,6 +513,13 @@
       "target": "Destinazione",
       "owner": "Responsabile",
       "active": "Attivo"
+    },
+    "targets": {
+      "all": "Tutti i dispositivi",
+      "org": "Organizzazione",
+      "site": "Sito",
+      "group": "Gruppo di dispositivi",
+      "device": "Dispositivo"
     },
     "convert": "Converti in monitor",
     "converted": "Convertita",
@@ -601,12 +615,12 @@
     "banner": {
       "rowsCount_one": "{{count}} regola legacy",
       "rowsCount_other": "{{count}} regole legacy",
-      "policiesCount_one": "{{count}} policy",
-      "policiesCount_other": "{{count}} policy",
+      "policiesCount_one": "{{count}} criterio di configurazione",
+      "policiesCount_other": "{{count}} criteri di configurazione",
       "text": "{{rows}} in {{policies}} non sono ancora state convertite in monitor.",
       "review": "Esamina",
       "convertEverything": "Converti tutto…",
-      "confirmTitle": "Convertire tutte le regole legacy, i controlli e le automazioni attivate da avvisi in tutte le policy?",
+      "confirmTitle": "Convertire tutte le regole legacy, i controlli e le automazioni attivate da avvisi in tutti i criteri di configurazione?",
       "confirmBody": "{{rows}} in {{policies}} dell’intero partner. Le righe convertite vengono ritirate sul posto. Le altre restano ora da esaminare o ritirare manualmente; una versione futura converte le rimanenti e ritira quelle non convertibili.",
       "confirmRun": "Converti tutto",
       "convertedAll": "Convertite {{rows}} in {{policies}}; {{unconvertible}} non convertibili.",

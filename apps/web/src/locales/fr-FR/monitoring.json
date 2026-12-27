@@ -27,10 +27,16 @@
       "owner": "Responsable"
     },
     "allOrgs": "Toutes les orgs",
-    "policiesCount_one": "{{count}} politique",
-    "policiesCount_other": "{{count}} politiques",
+    "policiesCount_one": "{{count}} politique de configuration",
+    "policiesCount_other": "{{count}} politiques de configuration",
+    "openPolicies": "{{policies}} : {{name}}",
+    "policiesTitle": "Politiques de configuration avec « {{name}} »",
+    "policiesHidden": "Non affichées, car vous ne pouvez pas les ouvrir : {{total}}",
     "notDeployed": "Non déployé",
     "toggleEnabled": "Activé : {{name}}",
+    "switchedOn": "Moniteur {{name}} activé",
+    "switchedOff": "Moniteur {{name}} désactivé",
+    "deleted": "Moniteur {{name}} supprimé",
     "errors": {
       "fetch": "Impossible de charger les moniteurs",
       "delete": "Impossible de supprimer le moniteur",
@@ -48,21 +54,21 @@
       "disableTitle_one": "Désactiver ce moniteur ?",
       "disableTitle_other": "Désactiver {{formatted}} moniteurs ?",
       "disableMessage": "Un moniteur désactivé ne déclenche aucune alerte tant qu'il n'est pas réactivé.",
-      "attached_one": "{{formatted}} d'entre eux est rattaché à des politiques : ses alertes s'arrêtent sur les appareils de ces politiques.",
-      "attached_other": "{{formatted}} d'entre eux sont rattachés à des politiques : leurs alertes s'arrêtent sur les appareils de ces politiques.",
+      "attached_one": "{{formatted}} d'entre eux est rattaché à des politiques de configuration : ses alertes s'arrêtent sur les appareils de ces politiques.",
+      "attached_other": "{{formatted}} d'entre eux sont rattachés à des politiques de configuration : leurs alertes s'arrêtent sur les appareils de ces politiques.",
       "disableTitle": "Désactiver {{formatted}} moniteurs ?",
-      "attached": "{{formatted}} d'entre eux sont rattachés à des politiques : leurs alertes s'arrêtent sur les appareils de ces politiques."
+      "attached": "{{formatted}} d'entre eux sont rattachés à des politiques de configuration : leurs alertes s'arrêtent sur les appareils de ces politiques."
     },
     "builtIn": "Intégré",
     "builtInHint": "Fourni par Breeze. Modifiez les seuils, désactivez-le ou supprimez-le – il ne reviendra pas.",
     "recommended": {
       "title": "Recommandés",
-      "description": "Rattachez les moniteurs intégrés à une politique."
+      "description": "Joignez les moniteurs intégrés à une politique de configuration."
     },
-    "attachedOne_one": "Il est rattaché à {{formatted}} politique : ses alertes s'arrêtent sur les appareils de cette politique.",
-    "attachedOne_other": "Il est rattaché à {{formatted}} politiques : ses alertes s'arrêtent sur les appareils de ces politiques.",
+    "attachedOne_one": "Il est rattaché à {{formatted}} politique de configuration : ses alertes s'arrêtent sur les appareils de cette politique.",
+    "attachedOne_other": "Il est rattaché à {{formatted}} politiques de configuration : ses alertes s'arrêtent sur les appareils de ces politiques.",
     "readOnly": "Vous n’avez pas l’autorisation de modifier les moniteurs.",
-    "attachedOne": "Il est rattaché à {{formatted}} politiques : ses alertes s'arrêtent sur les appareils de ces politiques."
+    "attachedOne": "Il est rattaché à {{formatted}} politiques de configuration : ses alertes s'arrêtent sur les appareils de ces politiques."
   },
   "monitorFilters": {
     "searchScope": "Rechercher des moniteurs par nom, type, gravité, déploiement ou responsable",
@@ -446,17 +452,18 @@
     "noMonitorsForOrganizationGroup": "Aucun moniteur ne peut surveiller ce groupe. Un groupe d’organisation n’accepte que les moniteurs de cette organisation et les moniteurs à l’échelle du partenaire, et il n’y en a aucun.",
     "partnerWideMonitorsHidden": "Les moniteurs à l’échelle du partenaire ne sont pas listés : leur déploiement exige un accès complet au partenaire.",
     "existingPolicy": "Joindre à une politique de configuration existante",
-    "newPolicy": "Créer une politique pour",
+    "newPolicy": "Créer une politique de configuration pour",
     "levels": {
       "organization": "cette organisation",
       "site": "un site",
       "device_group": "un groupe de dispositifs"
     },
     "selectPolicy": "Politique de configuration",
-    "attachToPolicy": "Attacher à une politique…",
+    "attachToPolicy": "Joindre à une politique de configuration…",
     "selectTarget": "Cible",
     "noOrgSelected": "Sélectionnez une organisation pour le déploiement.",
-    "policyName": "Nom de la politique",
+    "policyName": "Nom de la politique de configuration",
+    "defaultName": "Moniteurs – {{target}}",
     "attach": "Joindre",
     "attached": "Moniteur joint",
     "cancel": "Annuler",
@@ -506,6 +513,13 @@
       "target": "Cible",
       "owner": "Responsable",
       "active": "Actif"
+    },
+    "targets": {
+      "all": "Tous les appareils",
+      "org": "Organisation",
+      "site": "Site",
+      "group": "Groupe d’appareils",
+      "device": "Appareil"
     },
     "convert": "Convertir en moniteur",
     "converted": "Convertie",
@@ -601,12 +615,12 @@
     "banner": {
       "rowsCount_one": "{{count}} règle héritée",
       "rowsCount_other": "{{count}} règles héritées",
-      "policiesCount_one": "{{count}} politique",
-      "policiesCount_other": "{{count}} politiques",
+      "policiesCount_one": "{{count}} politique de configuration",
+      "policiesCount_other": "{{count}} politiques de configuration",
       "text": "{{rows}} dans {{policies}} n'ont pas encore été converties en moniteurs.",
       "review": "Examiner",
       "convertEverything": "Tout convertir…",
-      "confirmTitle": "Convertir toutes les règles héritées, surveillances et automatisations déclenchées par alerte de toutes vos politiques ?",
+      "confirmTitle": "Convertir toutes les règles héritées, surveillances et automatisations déclenchées par alerte de toutes vos politiques de configuration ?",
       "confirmBody": "{{rows}} dans {{policies}} de tout le partenaire. Les lignes converties sont retirées sur place. Les autres restent maintenant à examiner ou retirer manuellement; une future version convertit les restantes et retire celles non convertibles.",
       "confirmRun": "Tout convertir",
       "convertedAll": "{{rows}} converties dans {{policies}} ; {{unconvertible}} n'ont pas pu l'être.",

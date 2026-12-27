@@ -1,4 +1,4 @@
-import { i18n } from '@/lib/i18n';
+import { i18n, loadLocale } from '@/lib/i18n';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import DeployMonitorDialog from './DeployMonitorDialog';
@@ -70,6 +70,26 @@ describe('DeployMonitorDialog (#5289)', () => {
     const call = fetchMock.mock.calls.find(([, init]) => (init as RequestInit)?.method === 'POST');
     const body = JSON.parse((call![1] as RequestInit).body as string);
     expect(body.createPolicyFor).toEqual({ level: 'site', targetId: 'site-1', name: 'Monitors — HQ' });
+  });
+
+  it('keeps the name that was typed when another target is chosen, and suggests one in the language of the page', async () => {
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+    try {
+      render(<DeployMonitorDialog monitorId="m1" open onClose={vi.fn()} onDeployed={vi.fn()} />);
+      fireEvent.click(await screen.findByTestId('deploy-monitor-mode-new'));
+      fireEvent.change(screen.getByTestId('deploy-monitor-level-select'), { target: { value: 'site' } });
+      await screen.findByRole('option', { name: 'HQ' });
+      fireEvent.change(screen.getByTestId('deploy-monitor-target-select'), { target: { value: 'site-1' } });
+      expect(screen.getByTestId('deploy-monitor-policy-name')).toHaveValue('Monitore – HQ');
+      fireEvent.change(screen.getByTestId('deploy-monitor-policy-name'), { target: { value: 'Zentrale' } });
+      fireEvent.change(screen.getByTestId('deploy-monitor-level-select'), { target: { value: 'device_group' } });
+      await screen.findByRole('option', { name: 'Workstations' });
+      fireEvent.change(screen.getByTestId('deploy-monitor-target-select'), { target: { value: 'group-1' } });
+      expect(screen.getByTestId('deploy-monitor-policy-name')).toHaveValue('Zentrale');
+    } finally {
+      await i18n.changeLanguage('en');
+    }
   });
 
   it('sends the monitor org id as targetId at organization level for an org-owned monitor', async () => {

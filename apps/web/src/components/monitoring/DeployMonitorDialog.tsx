@@ -40,6 +40,8 @@ export interface DeployMonitorDialogProps {
    * group ("Monitor this group"): it then asks which monitor first.
    */
   monitorId?: string;
+  /** Its name, for a page that does not show it already. */
+  monitorName?: string;
   /**
    * The monitor's own `orgId`, or `null`/`undefined` for a partner-wide
    * monitor. Used as the `createPolicyFor.targetId` when deploying at
@@ -67,7 +69,7 @@ export interface DeployMonitorDialogProps {
   onDeployed: () => void;
 }
 
-export default function DeployMonitorDialog({ monitorId, orgId, preselectedGroupId, preselectedGroupOwner, open, onClose, onDeployed }: DeployMonitorDialogProps) {
+export default function DeployMonitorDialog({ monitorId, monitorName, orgId, preselectedGroupId, preselectedGroupOwner, open, onClose, onDeployed }: DeployMonitorDialogProps) {
   const { t } = useTranslation('monitoring');
   // Without a monitor (opened from a group) the user picks one; its org then
   // stands where the `orgId` prop would.
@@ -94,6 +96,8 @@ export default function DeployMonitorDialog({ monitorId, orgId, preselectedGroup
   const [level, setLevel] = useState<TargetLevel>(preselectedGroupId ? 'device_group' : 'organization');
   const [targetId, setTargetId] = useState(preselectedGroupId ?? '');
   const [policyName, setPolicyName] = useState('');
+  // A name that somebody typed is not replaced by a suggestion.
+  const [nameTyped, setNameTyped] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string>();
 
@@ -136,15 +140,15 @@ export default function DeployMonitorDialog({ monitorId, orgId, preselectedGroup
   }, [open, preselectedGroupId]);
 
   useEffect(() => {
-    if (mode !== 'new') return;
+    if (mode !== 'new' || nameTyped) return;
     const targetName =
       level === 'organization'
         ? undefined
         : level === 'site'
           ? sites.find((s) => s.id === targetId)?.name
           : groups.find((g) => g.id === targetId)?.name;
-    if (targetName) setPolicyName(`Monitors — ${targetName}`);
-  }, [mode, level, targetId, sites, groups]);
+    if (targetName) setPolicyName(t('deploy.defaultName', { target: targetName }));
+  }, [mode, level, targetId, sites, groups, nameTyped, t]);
 
   const handleSubmit = async () => {
     setSubmitting(true);
@@ -208,6 +212,7 @@ export default function DeployMonitorDialog({ monitorId, orgId, preselectedGroup
         <h2 id="deploy-monitor-dialog-title" className="text-sm font-semibold">
           {t('deploy.title')}
         </h2>
+        {monitorName && <p className="text-sm">{monitorName}</p>}
         {!monitorId && (
           <div className="space-y-2">
             <label htmlFor="deploy-monitor-monitor-select" className="text-sm font-medium">{t('deploy.monitor')}</label>
@@ -351,8 +356,12 @@ export default function DeployMonitorDialog({ monitorId, orgId, preselectedGroup
                 data-testid="deploy-monitor-policy-name"
                 className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                 placeholder={t('deploy.policyName')}
+                aria-label={t('deploy.policyName')}
                 value={policyName}
-                onChange={(e) => setPolicyName(e.target.value)}
+                onChange={(e) => {
+                  setPolicyName(e.target.value);
+                  setNameTyped(e.target.value !== '');
+                }}
               />
             </div>
           )}
@@ -369,7 +378,7 @@ export default function DeployMonitorDialog({ monitorId, orgId, preselectedGroup
             data-testid="deploy-monitor-submit"
             disabled={submitting || !canSubmit}
             onClick={() => void handleSubmit()}
-            className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+            className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60"
           >
             {t('deploy.attach')}
           </button>
