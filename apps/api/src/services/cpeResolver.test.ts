@@ -178,6 +178,27 @@ describe('resolve - Layer A', () => {
     });
   });
 
+  // #15316: MSRC lists the mobile apps as microsoft:edge. Desktop Edge is
+  // microsoft:edge_chromium, a CPE that the Extended Stable product shares.
+  it('resolves desktop Edge to the desktop product, whatever the catalog order', () => {
+    const edge = (id: string, normalizedName: string, cpe: string): CatalogProduct => ({
+      id,
+      normalizedName,
+      normalizedVendor: 'microsoft',
+      cpe: `cpe:2.3:a:microsoft:${cpe}`,
+    });
+    const products = [
+      edge('p-edge', 'Microsoft Edge (Chromium-based)', 'edge_chromium:*:*:*:*:*:*:*:*'),
+      edge('p-edge-extended', 'Microsoft Edge (Chromium-based) Extended Stable', 'edge_chromium:*:*:*:*:extended_stable:*:*:*'),
+      edge('p-edge-ios', 'Microsoft Edge for iOS', 'edge:*:*:*:*:*:iphone_os:*:*'),
+      edge('p-edge-android', 'Microsoft Edge for Android', 'edge:-:*:*:*:*:android:*:*'),
+    ];
+    for (const catalog of [products, [...products].reverse()]) {
+      expect(resolve('Microsoft Edge', 'Microsoft Corporation', buildCatalogIndex(catalog), curated))
+        .toMatchObject({ productId: 'p-edge', confidence: 'exact', matchedVia: 'catalog_exact' });
+    }
+  });
+
   it('does not trust curated entries when the supplied vendor disagrees', () => {
     const zoomCatalog: CatalogProduct[] = [
       {
