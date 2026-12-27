@@ -970,7 +970,8 @@ it('commits other partner sources when network capability is missing', async () 
   const preview = await previewPartnerConversion('p', partnerAuth);
   // The whole partner preview is rolled back: no write in it is judged on the caller's rights.
   const staged = vi.mocked(createMonitorDefinition).mock.calls.map((call) => call[2]);
-  expect(staged).toHaveLength(2);
+  // Two template previews (the plan hash, then the plan) and the staged conversion itself.
+  expect(staged).toHaveLength(3);
   for (const options of staged) expect(options).toMatchObject({ rolledBackTrial: true });
   m.transaction.mockImplementationOnce(async fn => h.tx.transaction(fn));
   expect(await convertPartnerLegacy('p', preview.previewHash, partnerAuth)).toMatchObject({
