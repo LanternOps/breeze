@@ -14,7 +14,9 @@
       },
       "showCost": "Show cost",
       "hideCost": "Hide cost",
-      "notStarted": "Not started"
+      "notStarted": "Not started",
+      "refreshFailed": "The list could not be updated. It shows the runs as of {{time}}.",
+      "agentsFailed": "The agents could not be read, so this filter is not complete."
     },
     "detail": {
       "notFoundDescription": "This run may have been deleted, or the link may be out of date.",
@@ -101,7 +103,8 @@
         "evidence": "The data it needed could not be read.",
         "unexpected": "It ended with an unexpected error.",
         "other": "Error code: {{code}}"
-      }
+      },
+      "refreshFailed": "The run could not be updated. This page shows it as of {{time}}."
     },
     "headerLinks": {
       "fixMemoryReport": "Fix memory",
@@ -2903,7 +2906,13 @@
     "usageLoadFailed": "The AI usage could not be loaded",
     "sessionsLoadFailed": "The AI sessions could not be loaded",
     "selectOrgForSessions": "Sessions are listed for one organization at a time. The figures above cover all of them.",
-    "noFlaggedSessions": "No flagged AI sessions"
+    "noFlaggedSessions": "No flagged AI sessions",
+    "sessionsTruncated": "Only the {{count}} newest conversations are listed.",
+    "sessionStatus": {
+      "active": "Active",
+      "closed": "Closed",
+      "expired": "Expired"
+    }
   },
   "aiAgentsPage": {
     "schedules": {
@@ -3110,7 +3119,8 @@
       "confirmDisable": "Confirm disable",
       "reenable": "Re-enable",
       "runs": "Runs",
-      "runNow": "Run now"
+      "runNow": "Run now",
+      "openRun": "Open run"
     },
     "toasts": {
       "saved": "Agent saved",
@@ -3558,7 +3568,14 @@
           "attachedToTicket": "Attached to the ticket as an internal note",
           "attachFailed": "Could not attach the file to that ticket",
           "attachedButCommentFailed": "The file was attached, but the ticket note could not be added",
-          "downloadExpired": "This file has expired and is no longer available to download."
+          "downloadExpired": "This file has expired and is no longer available to download.",
+          "kinds": {
+            "input_capture": "Input",
+            "step_script": "Step script",
+            "step_stdout": "Step output",
+            "output": "Output",
+            "report": "Report"
+          }
         },
         "workspace": {
           "title": "What ran in the workspace",
@@ -3571,7 +3588,14 @@
           "exitCode": "exit",
           "timedOut": "timed out",
           "noExitCode": "no exit code",
-          "artifactExpired": "expired"
+          "artifactExpired": "expired",
+          "statuses": {
+            "creating": "Starting",
+            "ready": "Ready",
+            "destroying": "Being removed",
+            "destroyed": "Removed",
+            "destroy_failed": "Could not be removed"
+          }
         },
         "progress": {
           "title": "Progress"
@@ -3846,7 +3870,8 @@
         "agentFallback": "Helpdesk agent",
         "omittedSiteRestricted": "Hidden because your access is limited to some sites.",
         "empty": "No AI drafts or ticket approvals in this period.",
-        "truncated": "Showing the 100 busiest rows."
+        "truncated": "Showing the 100 busiest rows.",
+        "unknownOrganization": "Unknown organization"
       }
     },
     "wispTrust": {
@@ -5555,6 +5580,10 @@
       "discardNewTitle": "Discard this new agent?",
       "discardNewMessage": "The agent has not been created yet. Leaving discards everything you entered.",
       "leaveConfirm": "This agent has unsaved changes. Leave this page and discard them?"
+    },
+    "linkedAgent": {
+      "disabled": "The linked agent “{{name}}” is disabled. You can re-enable it below.",
+      "gone": "The linked agent no longer exists, or you cannot see it."
     }
   },
   "apiKeyForm": {

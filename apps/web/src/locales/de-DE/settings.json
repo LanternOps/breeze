@@ -14,7 +14,9 @@
       },
       "showCost": "Kosten anzeigen",
       "hideCost": "Kosten ausblenden",
-      "notStarted": "Nicht gestartet"
+      "notStarted": "Nicht gestartet",
+      "refreshFailed": "Die Liste konnte nicht aktualisiert werden. Sie zeigt die Läufe mit Stand {{time}}.",
+      "agentsFailed": "Die Agenten konnten nicht gelesen werden, daher ist dieser Filter unvollständig."
     },
     "detail": {
       "notFoundDescription": "Dieser Lauf wurde möglicherweise gelöscht, oder der Link ist veraltet.",
@@ -101,7 +103,8 @@
         "evidence": "Die benötigten Daten konnten nicht gelesen werden.",
         "unexpected": "Er endete mit einem unerwarteten Fehler.",
         "other": "Fehlercode: {{code}}"
-      }
+      },
+      "refreshFailed": "Der Lauf konnte nicht aktualisiert werden. Diese Seite zeigt ihn mit Stand {{time}}."
     },
     "headerLinks": {
       "fixMemoryReport": "Fix-Gedächtnis",
@@ -2903,7 +2906,13 @@
     "usageLoadFailed": "Die KI-Nutzung konnte nicht geladen werden",
     "sessionsLoadFailed": "Die KI-Sitzungen konnten nicht geladen werden",
     "selectOrgForSessions": "Sitzungen werden jeweils für eine Organisation aufgelistet. Die Zahlen oben umfassen alle.",
-    "noFlaggedSessions": "Keine markierten KI-Sitzungen"
+    "noFlaggedSessions": "Keine markierten KI-Sitzungen",
+    "sessionsTruncated": "Nur die {{count}} neuesten Unterhaltungen werden aufgeführt.",
+    "sessionStatus": {
+      "active": "Aktiv",
+      "closed": "Geschlossen",
+      "expired": "Abgelaufen"
+    }
   },
   "aiAgentsPage": {
     "schedules": {
@@ -3110,7 +3119,8 @@
       "confirmDisable": "Deaktivierung bestätigen",
       "reenable": "Wieder aktivieren",
       "runs": "Ausführungen",
-      "runNow": "Jetzt ausführen"
+      "runNow": "Jetzt ausführen",
+      "openRun": "Lauf öffnen"
     },
     "toasts": {
       "saved": "Agent gespeichert",
@@ -3558,7 +3568,14 @@
           "attachedToTicket": "Als interne Notiz an das Ticket angehängt",
           "attachFailed": "Die Datei konnte nicht an dieses Ticket angehängt werden",
           "attachedButCommentFailed": "Die Datei wurde angehängt, aber die Notiz konnte nicht zum Ticket hinzugefügt werden",
-          "downloadExpired": "Diese Datei ist abgelaufen und kann nicht mehr heruntergeladen werden."
+          "downloadExpired": "Diese Datei ist abgelaufen und kann nicht mehr heruntergeladen werden.",
+          "kinds": {
+            "input_capture": "Eingabe",
+            "step_script": "Schrittskript",
+            "step_stdout": "Schrittausgabe",
+            "output": "Ausgabe",
+            "report": "Bericht"
+          }
         },
         "workspace": {
           "title": "Was in der Sandbox ausgeführt wurde",
@@ -3571,7 +3588,14 @@
           "exitCode": "Exit",
           "timedOut": "Zeitüberschreitung",
           "noExitCode": "kein Exit-Code",
-          "artifactExpired": "abgelaufen"
+          "artifactExpired": "abgelaufen",
+          "statuses": {
+            "creating": "Wird gestartet",
+            "ready": "Bereit",
+            "destroying": "Wird entfernt",
+            "destroyed": "Entfernt",
+            "destroy_failed": "Konnte nicht entfernt werden"
+          }
         },
         "progress": {
           "title": "Fortschritt"
@@ -3846,7 +3870,8 @@
         "agentFallback": "Helpdesk-Agent",
         "omittedSiteRestricted": "Ausgeblendet, da Ihr Zugriff auf bestimmte Standorte beschränkt ist.",
         "empty": "Keine KI-Entwürfe oder Ticket-Freigaben in diesem Zeitraum.",
-        "truncated": "Die 100 aktivsten Zeilen werden angezeigt."
+        "truncated": "Die 100 aktivsten Zeilen werden angezeigt.",
+        "unknownOrganization": "Unbekannte Organisation"
       }
     },
     "wispTrust": {
@@ -5555,6 +5580,10 @@
       "discardNewTitle": "Diesen neuen Agenten verwerfen?",
       "discardNewMessage": "Der Agent wurde noch nicht erstellt. Beim Verlassen gehen alle Eingaben verloren.",
       "leaveConfirm": "Dieser Agent enthält nicht gespeicherte Änderungen. Seite verlassen und Änderungen verwerfen?"
+    },
+    "linkedAgent": {
+      "disabled": "Der verlinkte Agent „{{name}}“ ist deaktiviert. Sie können ihn unten wieder aktivieren.",
+      "gone": "Der verlinkte Agent existiert nicht mehr oder ist für Sie nicht sichtbar."
     }
   },
   "apiKeyForm": {

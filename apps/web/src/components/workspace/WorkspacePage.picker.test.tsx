@@ -112,7 +112,7 @@ beforeEach(() => {
     const h = routes.get(String(url));
     return h ? h() : json({}, 404);
   });
-  routes.set('/ai/sessions?status=active', () => json({ data: [listRow(S), listRow(P)] }));
+  routes.set('/ai/sessions?status=active&limit=21', () => json({ data: [listRow(S), listRow(P)] }));
   for (const id of [S, P]) {
     routes.set(`/ai/sessions/${id}`, () => session(id));
     routes.set(`/ai/sessions/${id}/stream`, idleStream);
