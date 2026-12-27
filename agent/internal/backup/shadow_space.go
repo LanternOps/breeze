@@ -190,8 +190,7 @@ func (w *shadowSpaceWatch) report(job *BackupJob, runErr error) {
 	close(w.stop)
 	w.done.Wait()
 
-	var lost *shadowSpaceLostError
-	errors.As(runErr, &lost)
+	lost, _ := errors.AsType[*shadowSpaceLostError](runErr)
 	for i, volume := range slices.Sorted(maps.Keys(w.drives)) {
 		if i == maxShadowSpaceDrives {
 			break
@@ -247,7 +246,7 @@ func shadowSpaceWarning(s vss.ShadowStorage) string {
 	text := fmt.Sprintf("Shadow copies of %s used up to %s of the %s that Windows allows%s, and a backup stops if that space runs out, so ",
 		s.Volume, windowsSize(s.HighestUsedBytes), windowsSize(s.LimitBytes), onOtherDrive(s))
 	if command := shadowLimitCommand(s); command != "" {
-		return text + "allow more by running this as administrator on the device: " + command
+		return text + "allow more by running this in Command Prompt as administrator on the device: " + command
 	}
 	return text + fmt.Sprintf("free up space on %s and then raise the limit with vssadmin resize shadowstorage", s.StorageVolume)
 }
@@ -280,7 +279,7 @@ func (e *shadowSpaceLostError) Error() string {
 	text := fmt.Sprintf("The VSS shadow copy of %s was lost during the backup, most likely because the space that Windows allows for shadow copies ran out (%s of %s used%s).%s",
 		s.Volume, windowsSize(s.UsedBytes), windowsSize(s.LimitBytes), onOtherDrive(s), e.progress)
 	if command := shadowLimitCommand(s); command != "" {
-		return text + " To allow more space, run this as administrator on the device: " + command
+		return text + " To allow more space, run this in Command Prompt as administrator on the device: " + command
 	}
 	return text + fmt.Sprintf(" Free up space on %s and then raise the limit with vssadmin resize shadowstorage", s.StorageVolume)
 }

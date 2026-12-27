@@ -349,7 +349,7 @@ export function sanitizeVssMetadata(
   delete out.writers;
   delete out.exposedPaths;
   delete out.shadowStorage;
-  result = finish(['VSS writer and shadow-path detail was dropped: the reported metadata exceeded the size limit']);
+  result = finish(['VSS writer, shadow-path and shadow copy space detail was dropped: the reported metadata exceeded the size limit']);
   if (jsonByteLength(result) <= MAX_VSS_METADATA_BYTES) return result;
 
   // Pathological — only reachable if the caps above were somehow not enough.

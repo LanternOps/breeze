@@ -97,8 +97,7 @@ func sourceGoneError(cause error, snapshotID string, uploaded, failed, total int
 		"resumable", resumable,
 		"error", cause.Error(),
 	)
-	var space *shadowSpaceLostError
-	if errors.As(cause, &space) {
+	if space, ok := errors.AsType[*shadowSpaceLostError](cause); ok {
 		return space.stopped(uploaded, failed, total)
 	}
 	return fmt.Errorf("%w (aborted after %d of %d files uploaded, %d failed)", cause, uploaded, total, failed)

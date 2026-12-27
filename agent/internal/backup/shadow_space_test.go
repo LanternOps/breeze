@@ -51,9 +51,9 @@ func TestSuggestedShadowLimit(t *testing.T) {
 const (
 	advice30 = "vssadmin resize shadowstorage /For=C: /On=C: /MaxSize=30GB"
 	near810  = "Shadow copies of C: used up to 8.1 GB of the 9.3 GB that Windows allows, and a backup stops if that space runs out, " +
-		"so allow more by running this as administrator on the device: " + advice30
+		"so allow more by running this in Command Prompt as administrator on the device: " + advice30
 	lost910 = "The VSS shadow copy of C: was lost during the backup, most likely because the space that Windows allows for shadow copies ran out " +
-		"(9.1 GB of 9.3 GB used). The backup stopped after 1 of 2 files. To allow more space, run this as administrator on the device: " + advice30
+		"(9.1 GB of 9.3 GB used). The backup stopped after 1 of 2 files. To allow more space, run this in Command Prompt as administrator on the device: " + advice30
 )
 
 func TestShadowSpaceTexts(t *testing.T) {
@@ -64,7 +64,7 @@ func TestShadowSpaceTexts(t *testing.T) {
 	}
 	near.StorageVolume = "D:"
 	want := "Shadow copies of C: used up to 8.1 GB of the 9.3 GB that Windows allows on D:, and a backup stops if that space runs out, " +
-		"so allow more by running this as administrator on the device: vssadmin resize shadowstorage /For=C: /On=D: /MaxSize=30GB"
+		"so allow more by running this in Command Prompt as administrator on the device: vssadmin resize shadowstorage /For=C: /On=D: /MaxSize=30GB"
 	if got := shadowSpaceWarning(near); got != want {
 		t.Errorf("got  %s\nwant %s", got, want)
 	}
@@ -212,6 +212,20 @@ func TestShadowSpaceThatCannotBeRead(t *testing.T) {
 			})
 		})
 	}
+	// It says how things were at some other time.
+	t.Run("a late answer", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			w, _ := watchOver(t, func() (map[string]vss.ShadowStorage, error) {
+				time.Sleep(30 * time.Second)
+				return map[string]vss.ShadowStorage{"C:": shadowSpaceOf("C:", "C:", gbytes(929), gbytes(929))}, nil
+			})
+			w.poke()
+			time.Sleep(40 * time.Second)
+			if job := reported(w, nil); job.Warning != "" || job.VSSMetadata.ShadowStorage != nil {
+				t.Errorf("%q, %+v", job.Warning, job.VSSMetadata.ShadowStorage)
+			}
+		})
+	})
 	t.Run("no answer", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			var reads atomic.Int32
@@ -433,10 +447,18 @@ func TestBackupReportsShadowSpace(t *testing.T) {
 				})
 				m.SetProgressFn(func(RunProgress) {})
 				var stream *streamRun
+				delivered := ""
 				if streaming {
-					stream = &streamRun{}
+					// The server gets what the job holds at this moment.
+					stream = &streamRun{consume: func(job *BackupJob, _ error, _ ResultFileIndex) {
+						delivered = job.Warning
+						checkRecordedSpace(t, job, gbytes(200), gbytes(810))
+					}}
 				}
 				job, err := m.runWithPass(t.Context(), nil, stream)
+				if streaming && strings.Count(delivered, near810) != 1 {
+					t.Errorf("delivered with the warning %q", delivered)
+				}
 				if kind == "stopped" {
 					if !errors.Is(err, errBackupStopped) {
 						t.Fatal(err)

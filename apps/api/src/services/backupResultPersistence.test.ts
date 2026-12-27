@@ -3087,16 +3087,18 @@ describe('sanitizeVssMetadata (#3027)', () => {
         Array.from({ length: 24 }, (_, i) => [`V${i}:\\`, 'y'.repeat(1024)]),
       ),
       unprotectedVolumes: ['D:\\'],
+      shadowStorage: [{ volume: 'C:', storageVolume: 'C:', usedBytes: 1, highestUsedBytes: 1 }],
       warnings: Array.from({ length: 24 }, () => 'z'.repeat(1024)),
     } as any) as Record<string, unknown>;
 
     expect(sanitized.writers).toBeUndefined();
     expect(sanitized.exposedPaths).toBeUndefined();
+    expect(sanitized.shadowStorage).toBeUndefined();
     // The field that actually says "this snapshot is incomplete" survives.
     expect(sanitized.unprotectedVolumes).toEqual(['D:\\']);
     expect(sanitized.shadowCopyId).toBe('set-1');
     expect(sanitized.warnings).toEqual(expect.arrayContaining([
-      expect.stringContaining('exceeded the size limit'),
+      expect.stringMatching(/shadow copy space .*exceeded the size limit/),
     ]));
   });
 
