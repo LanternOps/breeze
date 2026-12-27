@@ -56,7 +56,7 @@ const drawn = () =>
   [...document.querySelectorAll<Control>('form :is(button, input, select, textarea, a[href], [role="button"], [role="switch"])')]
     .filter((control) => !LEAVES_OR_SAVES.includes(control.dataset.testid ?? '') && !control.closest('[data-testid^="report-recipient-contact-"]'));
 const nameOf = (control: Control) =>
-  control.dataset.testid || control.id || control.textContent?.trim() || control.getAttribute('placeholder') || '(no name)';
+  control.dataset.testid || control.id || control.textContent?.trim() || control.getAttribute('placeholder') || '';
 /** The chosen one of several: it is used once another one is chosen. */
 const isChosen = (control: Control) => control.getAttribute('aria-pressed') === 'true';
 
@@ -101,16 +101,29 @@ async function save(): Promise<string> {
   return sent().at(-1)!;
 }
 
-/** Uses every control, the ones that another control brings included, and names those that changed nothing. */
+/** Every key of a config that Save writes for a new report; a report's generator, its schedule or its delivery reads each. */
+const READ_KEYS = ['dateRange', 'emailRecipients', 'filters', 'schedule'];
+
+/** Uses every control, the ones that another control brings included, and names
+ *  those that changed nothing and those that could not be used (always pressed). */
 async function walk(skip: (name: string) => boolean = () => false) {
   const used = new Set<string>();
   const changedNothing: string[] = [];
   let last = await save();
   for (;;) {
-    const open = drawn().filter((control) => !used.has(nameOf(control)) && !isChosen(control) && !skip(nameOf(control)));
+    const controls = drawn().filter((control) => !skip(nameOf(control)));
+    const names = controls.map(nameOf);
+    // A control is known by its name, so two of one name would hide one of them.
+    expect(names).not.toContain('');
+    expect(names).toHaveLength(new Set(names).size);
+    const open = controls.filter((control) => !used.has(nameOf(control)) && !isChosen(control));
     // Fields before buttons: a button can take the fields of another choice away.
     const next = open.find((control) => control.tagName !== 'BUTTON') ?? open[0];
-    if (!next) return { used: [...used].sort(), changedNothing };
+    if (!next) {
+      const notUsed = names.filter((name) => !used.has(name));
+      const kinds = new Set([...used].map((name) => name.replace(/person-\d+@example\.test$/, '*')));
+      return { used: [...kinds].sort(), problems: { changedNothing, notUsed }, last };
+    }
     const name = nameOf(next);
     used.add(name);
     for (const use of usesOf(next)) {
@@ -125,7 +138,7 @@ async function walk(skip: (name: string) => boolean = () => false) {
 }
 
 const DELIVERY = [
-  '(no name)', 'Add recipient', 'Daily', 'Monthly', 'Weekly', 'name@company.com', 'report-builder-run-time',
+  'Add recipient', 'Daily', 'Monthly', 'Weekly', 'name@company.com', 'report-builder-run-time', 'report-recipient-remove-*',
   'report-format-csv', 'report-format-excel', 'report-format-pdf', 'report-schedule-day-of-month', 'report-schedule-day-of-week',
 ];
 const ofType = (type: BuilderReportType) =>
@@ -137,15 +150,17 @@ describe('every control of the builder changes the body of the save', () => {
   it.each(BUILDER_REPORT_TYPES)('a new report: %s', async (type) => {
     render(<ReportBuilder mode="create" defaultValues={{ name: 'R', type }} onSubmit={vi.fn()} onCancel={vi.fn()} />);
     // The tiles bring other controls: they have a walk of their own.
-    const { used, changedNothing } = await walk((name) => name.startsWith('report-type-'));
-    expect(changedNothing).toEqual([]);
+    const { used, problems, last } = await walk((name) => name.startsWith('report-type-'));
+    expect(problems).toEqual({ changedNothing: [], notUsed: [] });
     expect(used).toEqual([...DELIVERY, ...ofType(type), 'report-builder-name'].sort());
+    const { config } = JSON.parse(last) as { config: object };
+    expect(Object.keys(config).filter((key) => !READ_KEYS.includes(key))).toEqual([]);
   }, 30_000);
 
   it('the report type', async () => {
     render(<ReportBuilder mode="create" defaultValues={{ name: 'R' }} onSubmit={vi.fn()} />);
-    const { used, changedNothing } = await walk((name) => !name.startsWith('report-type-'));
-    expect(changedNothing).toEqual([]);
+    const { used, problems } = await walk((name) => !name.startsWith('report-type-'));
+    expect(problems).toEqual({ changedNothing: [], notUsed: [] });
     expect(used).toEqual(BUILDER_REPORT_TYPES.map((type) => `report-type-${type}`).sort());
   });
 
@@ -157,16 +172,17 @@ describe('every control of the builder changes the body of the save', () => {
         defaultValues={{ name: 'R', type }} onSubmit={vi.fn()} onCancel={vi.fn()}
       />,
     );
-    const { used, changedNothing } = await walk();
-    expect(changedNothing).toEqual([]);
-    expect(used).toContain('report-unapplied-rules-remove');
-    expect(used).toEqual(expect.arrayContaining([...ofType(type), 'report-builder-name', 'report-format-csv']));
+    const { used, problems } = await walk();
+    expect(problems).toEqual({ changedNothing: [], notUsed: [] });
+    expect(used).toEqual([...DELIVERY, ...ofType(type), 'report-builder-name', 'report-recipient-convert-*', 'report-unapplied-rules-remove']
+      // Converting an address takes its row away; the walk of a new report removes one.
+      .filter((name) => name !== 'report-recipient-remove-*').sort());
   }, 30_000);
 
   it.each(BUILDER_REPORT_TYPES)('the ad hoc page, whose Generate sends the body: %s', async (type) => {
     render(<ReportBuilder mode="adhoc" defaultValues={{ type }} onSubmit={vi.fn()} onPreview={vi.fn()} />);
-    const { used, changedNothing } = await walk((name) => name.startsWith('report-type-'));
-    expect(changedNothing).toEqual([]);
+    const { used, problems } = await walk((name) => name.startsWith('report-type-'));
+    expect(problems).toEqual({ changedNothing: [], notUsed: [] });
     expect(used).toEqual(ofType(type));
   });
 });

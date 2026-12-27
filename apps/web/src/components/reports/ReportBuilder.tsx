@@ -52,7 +52,7 @@ import {
 import { ReportDateRangeField, dateRangeIssue } from './ReportDateRangeField';
 import { FixedFiltersLine } from './FixedFiltersLine';
 import { ReportLivePreview } from './ReportLivePreview';
-import { rowsKey, type GenerateReportRequest } from './previewRequest';
+import { refusalReason, rowsKey, type GenerateReportRequest } from './previewRequest';
 import { UnappliedRulesNotice, ruleFieldSection } from './UnappliedRulesNotice';
 
 type ContactOption = {
@@ -664,6 +664,8 @@ export default function ReportBuilder({
               body: JSON.stringify(request)
             }),
           errorFallback: t('reports.reportBuilder.errors.generateReport'),
+          // Some refusals hold a code in `error` and their words in `message`.
+          friendly: (_code, _message, body) => refusalReason(409, body) ?? undefined,
           onUnauthorized: () => {
             void navigateTo('/login', { replace: true });
           }
@@ -1074,7 +1076,12 @@ export default function ReportBuilder({
                                 {t('reports.reportBuilder.recipients.convert')}
                               </button>
                             )}
-                            <button type="button" onClick={() => removeEmailRecipient(email)}>
+                            <button
+                              type="button"
+                              data-testid={`report-recipient-remove-${email}`}
+                              aria-label={`${t('common:actions.remove')}: ${email}`}
+                              onClick={() => removeEmailRecipient(email)}
+                            >
                               <X className="h-3 w-3 text-muted-foreground" />
                             </button>
                           </div>

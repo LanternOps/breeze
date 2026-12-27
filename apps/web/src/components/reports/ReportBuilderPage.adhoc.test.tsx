@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
+import { showToast } from '../shared/Toast';
 import ReportBuilderPage from './ReportBuilderPage';
 import ReportBuilder from './ReportBuilder';
 import { fetchWithAuth } from '../../stores/auth';
@@ -326,6 +327,15 @@ describe('Export and the reason of a refusal', () => {
     await waitFor(() => expect(exportReport).toHaveBeenCalledTimes(1));
     expect(vi.mocked(exportReport).mock.calls[0]![0]).toHaveLength(3);
     expect(bodies()).toHaveLength(1);
+  });
+
+  it('Generate shows why the server refuses, not its code', async () => {
+    fetchMock.mockImplementation(async (url) => (url === '/reports/generate'
+      ? json({ error: 'report_group_unavailable', message: 'A device group of this report is gone.' }, false, 409) : json({ data: [] })));
+    render(<ReportBuilderPage />);
+    fireEvent.click(await screen.findByTestId('report-builder-submit'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: 'A device group of this report is gone.' })));
+    expect(JSON.stringify(vi.mocked(showToast).mock.calls)).not.toContain('report_group_unavailable');
   });
 
   it('a report that is refused for its size is refused in the preview too, with the same words', async () => {
