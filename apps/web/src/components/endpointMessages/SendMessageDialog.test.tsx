@@ -168,6 +168,15 @@ describe('SendMessageDialog', () => {
     expect(previewBody).toBe('Line one\nLine two');
   });
 
+  it('keeps what the page has in the address while it is open, and gives it back on close', () => {
+    window.history.replaceState(null, '', '/devices/compare#ids=a,b&metric=ram');
+    const { unmount } = render(<SendMessageDialog open onClose={() => {}} targets={{ deviceIds: ['d1'] }} />);
+    expect(window.location.hash).toBe('#ids=a,b&metric=ram&send-message=compose');
+    unmount();
+    expect(window.location.hash).toBe('#ids=a,b&metric=ram');
+    window.history.replaceState(null, '', '/devices/compare');
+  });
+
   it('requires the confirm step above 100 devices and sends confirmedCount', async () => {
     sendMock.mockResolvedValue(json(okResponse(101)));
     const ds = devices(101);

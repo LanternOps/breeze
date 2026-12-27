@@ -136,7 +136,7 @@ Ticking several devices and choosing **Reboot**, **Reboot in safe mode**, **Shut
 
 For **Reboot** and **Reboot in safe mode**, the dialog also shows a **Don't suspend BitLocker this time** box when a selected device runs Windows, or when the operating system of some selected devices is not known. See [Suspending BitLocker before a restart](/features/patch-management/#suspending-bitlocker-before-a-restart).
 
-**Lock** locks the signed-in user's session on Windows and Linux devices running agent 0.134.0 or later. Other selected devices are skipped, and the confirmation and the result say how many and why: macOS is not supported, other operating systems are not supported, and older agents need an update. When you select every device matching a filter, the count and the per-action limit cover only the devices that can be locked. A lock for an offline device waits at most 15 minutes for it to reconnect; after that it expires and never runs.
+**Lock** locks the signed-in user's session on Windows and Linux devices running agent 0.134.0 or later. Other selected devices are skipped, and the confirmation and the result say how many and why: macOS is not supported, other operating systems are not supported, and older agents need an update. When you select every device matching a filter, the count and the per-action limit cover only the devices that can be locked. A lock for an offline device waits at most 15 minutes for it to reconnect; after that it expires and never runs. For one device, **Lock** is also in the row menu, on the grid card and in the device page's actions menu.
 
 ### Moving devices to another site
 
@@ -149,7 +149,7 @@ Pick the target site and confirm with MFA. Each device is moved on its own, so o
 
 ### Adding devices to a static group
 
-Select devices and choose **Add to group** or **Remove from group** from the bulk actions bar (v0.126.0). The dialog offers only the selection's organization's **static** groups; a group tied to a site is offered only when every selected device is at that site. Dynamic groups and partner-owned groups can't be changed this way. The selection must be agent devices from one organization, up to 500 at a time; otherwise the actions are disabled with the reason shown. The whole selection is sent at once, and the result reports what happened to each device. Changing group membership needs `devices:write`.
+Select devices and choose **Add to group** or **Remove from group** from the bulk actions bar (v0.126.0). For one device, **Add to group** is also in the row menu, on the grid card and in the device page's actions menu. The dialog offers only the selection's organization's **static** groups; a group tied to a site is offered only when every selected device is at that site. Dynamic groups and partner-owned groups can't be changed this way. The selection must be agent devices from one organization, up to 500 at a time; otherwise the actions are disabled with the reason shown. The whole selection is sent at once, and the result reports what happened to each device. Changing group membership needs `devices:write`.
 
 ### Rebooting a device that is not online
 
@@ -209,7 +209,7 @@ Serial numbers are not required to be unique — the same manufacturer's serial 
 
 ### Editing, linking, and deleting
 
-Select a manual asset's row to reopen the same modal for editing. From there you can also **link** the record to an agent device or a discovered network asset once one shows up for that physical machine — for example, after IT installs the agent on a spare laptop that had been tracked manually. Linking is reversible (**Unlink** restores the manual record to the list) and never merges data destructively: the manual record's inventory fields (serial, asset tag, location, assigned contact, notes) stay attached and surface alongside the linked device or asset. A linked manual asset drops out of the Manual segment — the fleet is never double-counted — until you unlink it.
+Select a manual asset's row to reopen the same modal for editing. From there you can also **link** the record to any agent device or discovered network asset of its organization (search for it by name) once one shows up for that physical machine — for example, after IT installs the agent on a spare laptop that had been tracked manually. Linking is reversible (**Unlink** restores the manual record to the list) and never merges data destructively: the manual record's inventory fields (serial, asset tag, location, assigned contact, notes) stay attached and surface alongside the linked device or asset. A linked manual asset drops out of the Manual segment — the fleet is never double-counted — until you unlink it.
 
 **Delete** permanently removes a manual asset record (no agent to uninstall, so there's no separate "remove" step). It's available from the row actions and, for a manual-only selection, from the bulk actions menu.
 
@@ -225,7 +225,7 @@ Removing a device takes it out of the active fleet and stops monitoring it, with
 
 ### Removing a device
 
-From a device's **Actions** menu (or the bulk actions bar after selecting several active devices) choose **Remove**. The confirm dialog asks one question: what should happen to the Breeze agent still sitting on the machine.
+From a device's **Actions** menu (or the bulk actions bar after selecting several active devices) choose **Remove**. For one device the dialog names it, and you have a few seconds to undo the removal. The confirm dialog asks one question: what should happen to the Breeze agent still sitting on the machine.
 
 - **Uninstall the Breeze agent** (the default) -- queues a durable uninstall command. An online device collects it within moments; an offline one runs it the next time it checks in, up to a self-hosted drain window (a few days by default) after which the command is cancelled as expired rather than running late.
 - **Leave the agent installed** -- the machine keeps running the agent, but it can no longer be managed until the device is restored.
@@ -252,7 +252,7 @@ On Windows, from the release after v0.127.0, the agent reports the uninstall onl
 A removed device's **Actions** menu offers two choices in place of Remove:
 
 - **Restore** -- returns the device to the active fleet and cancels any still-pending agent uninstall. A restored device counts toward the partner's device limit again, so Restore is refused with **Device limit reached** when the partner is already at its limit, the same as enrolling a new device. Quick Support devices and devices waiting in the holding area never count, so restoring one of those is not limited.
-- **Delete permanently** -- deletes the device record and every record that references it (open tickets are kept but detached from the device). This cannot be undone.
+- **Delete permanently** -- deletes the device record and every record that references it (open tickets are kept but detached from the device). For one device the dialog names it, and you have a few seconds to undo before the deletion starts; for several you type how many. A finished deletion cannot be undone.
 
 From v0.118.0, **Delete permanently** (and the automatic purge below) is refused while the device has a backup snapshot under legal hold or inside its immutability window. From v0.122.1, a legal hold set on the device's backup policy or on a configuration policy's backup settings blocks it too. Release the hold, or wait for the window to end, then try again.
 

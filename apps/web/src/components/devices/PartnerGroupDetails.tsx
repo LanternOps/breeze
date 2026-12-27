@@ -40,7 +40,7 @@ export function partnerGroupMembersHashPrefix(groupId: string): string {
  * actions of the Devices page. The table below is
  * unreachable now and goes in W3b (#13852).
  */
-export function PartnerGroupMembers({ groupId }: { groupId: string }) {
+export function PartnerGroupMembers({ groupId, onDevicesChanged }: { groupId: string; onDevicesChanged?: () => void }) {
   const { t } = useTranslation('devices');
   const [expanded, setExpanded] = useState(false);
   const preview = useDeviceListPreview();
@@ -55,7 +55,7 @@ export function PartnerGroupMembers({ groupId }: { groupId: string }) {
         {!preview.settled ? (
           <p role="status" className="text-sm text-muted-foreground">{t('partnerGroups.loading')}</p>
         ) : preview.available ? (
-          <PartnerGroupMemberList groupId={groupId} />
+          <PartnerGroupMemberList groupId={groupId} onDevicesChanged={onDevicesChanged} />
         ) : (
           <LegacyPartnerGroupMembers groupId={groupId} />
         )}
@@ -64,12 +64,13 @@ export function PartnerGroupMembers({ groupId }: { groupId: string }) {
   );
 }
 
-function PartnerGroupMemberList({ groupId }: { groupId: string }) {
+function PartnerGroupMemberList({ groupId, onDevicesChanged }: { groupId: string; onDevicesChanged?: () => void }) {
   const { t } = useTranslation('devices');
   const scopeGroupIds = useMemo(() => [groupId], [groupId]);
   return (
     <HostedDeviceList
       context={ALL_ORGANIZATIONS}
+      onDevicesChanged={onDevicesChanged}
       list={{
         listId: PARTNER_GROUP_MEMBERS_LIST_ID,
         hashPrefix: partnerGroupMembersHashPrefix(groupId),

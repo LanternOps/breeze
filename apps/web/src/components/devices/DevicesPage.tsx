@@ -2025,7 +2025,9 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
   // Deploy software opens the Software page, which works in the switcher's
   // organization: a pinned list offers it only when that is the list's own,
   // or all organizations (#14310).
-  const deployLeavesListOrg = pinnedOrgId !== null && switcherOrgId !== null && switcherOrgId !== pinnedOrgId;
+  // A hosted list of every organization holds other customers' devices while the switcher names one.
+  const deployLeavesListOrg = switcherOrgId !== null
+    && (hosted?.context.scope === 'all' || (pinnedOrgId !== null && switcherOrgId !== pinnedOrgId));
   const listV2Handlers: Partial<Record<DeviceActionId, DeviceRowsHandler>> = Object.fromEntries(
     DEVICE_STANDARD_BULK_ACTION_IDS
       .filter((id) => id !== 'compare' || compareAvailable)
@@ -2034,7 +2036,8 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
         id,
         (rows: DeviceRow[]) =>
           // One device is asked about by name, with Undo and "Delete anyway", as on its card (#14905).
-          rows.length === 1 && ASKED_BY_NAME.has(id)
+          // A shutdown that waits for its device keeps the bulk question: it says what is queued.
+          rows.length === 1 && ASKED_BY_NAME.has(id) && (id !== 'shutdown' || rows[0].status === 'online')
             ? handleDeviceAction(id, deviceRowToLegacyDevice(rows[0]))
             : handleBulkAction(gatingActionId(id), rows.map(deviceRowToLegacyDevice)),
       ]),

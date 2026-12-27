@@ -188,7 +188,11 @@ describe('UnassignedDevicesPage on the shared list: states', () => {
     const { unmount } = render(<UnassignedDevicesPage />);
     await waitFor(() => expect(tableRow('d1')).not.toBeNull());
     expect(within(tableRow('d1')!).getByRole('link', { name: 'Spring rollout' })).toHaveAttribute('href', '#deploy-keys&key=Spring%20rollout');
+    // Claimed by the link: the router would change the address without telling the page.
+    expect(fireEvent.click(within(tableRow('d1')!).getByRole('link', { name: 'Spring rollout' }))).toBe(false);
+    expect(await screen.findByTestId('deploy-keys-panel-stub')).toBeInTheDocument();
     unmount();
+    window.history.replaceState(null, '', '/devices/unassigned');
     fetchMock.mockImplementation(async () => json({ devices: [row('d1', 'LAPTOP-1')], access: { fullAdmin: false, technicianAccess: true } }));
     render(<UnassignedDevicesPage />);
     await waitFor(() => expect(tableRow('d1')).not.toBeNull());

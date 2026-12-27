@@ -4,6 +4,7 @@ import { Inbox, RefreshCw } from 'lucide-react';
 import { formatDateTime } from '../../lib/dateTimeFormat';
 import { EmptyState } from '../shared/EmptyState';
 import { ENTITY_LINK_CLASS } from '../shared/EntityLink';
+import HashLink from '../shared/HashLink';
 import { ObjectList, type ListColumn, type ListLoadError, type ObjectAction } from '../shared/list';
 import { formatDeviceSummaryOs } from './osDisplay';
 import type { ParkedDeviceRow } from './UnassignedDevicesPage';
@@ -55,7 +56,7 @@ export function UnassignedDevicesList({ devices, loading, loadError, onRefresh, 
       { id: 'os', label: t('unassignedDevices.columns.os'), cell: (d) => formatDeviceSummaryOs(d.osType, d.osVersion), sortKey: 'os', exportValue: (d) => formatDeviceSummaryOs(d.osType, d.osVersion), card: 'subtitle' },
       { id: 'serial', label: t('unassignedDevices.columns.serial'), cell: (d) => text(d.serialNumber), sortKey: 'serial', exportValue: (d) => d.serialNumber },
       { id: 'mac', label: t('unassignedDevices.columns.mac'), cell: (d) => text(d.primaryMacAddress), sortKey: 'mac', exportValue: (d) => d.primaryMacAddress },
-      { id: 'deployKey', label: t('unassignedDevices.columns.deployKey'), cell: (d) => (d.deployKeyName && deployKeysHref ? <a href={deployKeysHref(d.deployKeyName)} className={ENTITY_LINK_CLASS}>{d.deployKeyName}</a> : text(d.deployKeyName)), sortKey: 'deployKey', exportValue: (d) => d.deployKeyName },
+      { id: 'deployKey', label: t('unassignedDevices.columns.deployKey'), cell: (d) => (d.deployKeyName && deployKeysHref ? <HashLink hash={deployKeysHref(d.deployKeyName)} className={ENTITY_LINK_CLASS}>{d.deployKeyName}</HashLink> : text(d.deployKeyName)), sortKey: 'deployKey', exportValue: (d) => d.deployKeyName },
       { id: 'parkedAt', label: t('unassignedDevices.columns.parkedAt'), cell: (d) => formatDateTime(d.parkedAt, { fallback: never }), sortKey: 'parkedAt', exportValue: (d) => timeOf(d.parkedAt) },
       { id: 'lastSeen', label: t('unassignedDevices.columns.lastSeen'), cell: (d) => formatDateTime(d.lastSeenAt, { fallback: never }), sortKey: 'lastSeen', exportValue: (d) => timeOf(d.lastSeenAt) },
     ];
@@ -126,9 +127,9 @@ export function UnassignedDevicesList({ devices, loading, loadError, onRefresh, 
             title={t('unassignedDevices.empty')}
             description={deployKeysHref ? t('unassignedDevices.emptyNext') : t('unassignedDevices.emptyNextTechnician')}
             action={deployKeysHref && (
-              <a href={deployKeysHref()} className="rounded-md border px-3 py-2 text-sm font-medium hover:bg-muted" data-testid="parked-devices-empty-keys">
+              <HashLink hash={deployKeysHref()} className="rounded-md border px-3 py-2 text-sm font-medium hover:bg-muted" data-testid="parked-devices-empty-keys">
                 {t('unassignedDevices.openDeployKeys')}
-              </a>
+              </HashLink>
             )}
             testId="parked-devices-empty"
           />

@@ -41,6 +41,7 @@ let serve: (url: string, init?: RequestInit) => Response | Promise<Response> | u
 beforeEach(() => {
   vi.clearAllMocks();
   serve = () => undefined;
+  window.history.replaceState(null, '', '/devices/groups');
   groups = [staticGroup('g1', 'Servers', ['d1', 'd2']), staticGroup('g2', 'Spares', [])];
   useAuthStore.setState({ user: { permissions: [{ resource: '*', action: '*' }] } as never });
   useOrgStore.setState({
@@ -96,6 +97,20 @@ describe('members of a static group', () => {
     expect(servers.getByRole('link', { name: '2 devices' })).toHaveAttribute('href', deviceGroupDevicesHref('g1'));
     expect(servers.getByText(/^Policy:/)).toHaveTextContent('Policy: Baseline');
     expect((await card('g2')).getByText('No policy')).toBeInTheDocument();
+  });
+
+  it('an address that opens a group still does when the first read fails', async () => {
+    window.history.replaceState(null, '', '/devices/groups#edit=g1');
+    let failed = false;
+    serve = (url) => {
+      if (failed || !url.startsWith('/device-groups?')) return undefined;
+      failed = true;
+      return json({ error: 'down' }, 500);
+    };
+    render(<DeviceGroupsPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+    expect(await screen.findByDisplayValue('Servers')).toBeInTheDocument();
+    expect(window.location.hash).toBe('#edit=g1');
   });
 
   it('links every device to its page, by its display name', async () => {

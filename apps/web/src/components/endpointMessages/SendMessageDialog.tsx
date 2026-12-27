@@ -60,7 +60,9 @@ const FRIENDLY_CODES = new Set(['feature_disabled', 'rate_limited', 'cap_exceede
 function writeStepHash(step: Step | null, restore: string) {
   if (typeof window === 'undefined') return;
   try {
-    const hash = step ? `#${HASH_KEY}=${step}` : restore;
+    // After what the page keeps there (its tab, a comparison's devices): a reload must find it again.
+    const own = `${HASH_KEY}=${step}`;
+    const hash = !step ? restore : restore.length > 1 ? `${restore}&${own}` : `#${own}`;
     window.history.replaceState(window.history.state, '', `${window.location.pathname}${window.location.search}${hash}`);
   } catch {
     // history unavailable (sandboxed frame): the in-memory step still works.
@@ -102,7 +104,9 @@ export default function SendMessageDialog({ open, onClose, targets, devices }: S
 
   useEffect(() => {
     if (!open) return;
-    restoreHashRef.current = /^#send-message=/.test(window.location.hash) ? '' : window.location.hash;
+    // Without a step that a reload left behind.
+    const kept = window.location.hash.replace(/^#/, '').split('&').filter((part) => part && !part.startsWith(`${HASH_KEY}=`));
+    restoreHashRef.current = kept.length > 0 ? `#${kept.join('&')}` : '';
     messageIdRef.current = null;
     setTitle('');
     setBody('');

@@ -46,11 +46,12 @@ describe('the Alerts tab of a device', () => {
 
   it('opens with the filter of its address, with the whole last day in it', async () => {
     window.location.hash = '#alerts&alertStatus=acknowledged&alertFrom=2026-02-01&alertTo=2026-02-03';
-    render(<DeviceAlertHistory deviceId="d1" />);
+    // The rows are written in the site's time, so its days are the filter's days.
+    render(<DeviceAlertHistory deviceId="d1" timezone="America/New_York" />);
     expect(await screen.findByText('No alert of this device matches the filter.')).toBeInTheDocument();
     expect(lastQuery().get('status')).toBe('acknowledged');
-    expect(lastQuery().get('startDate')).toBe(new Date('2026-02-01T00:00:00').toISOString());
-    expect(lastQuery().get('endDate')).toBe(new Date('2026-02-03T23:59:59.999').toISOString());
+    expect(lastQuery().get('startDate')).toBe('2026-02-01T05:00:00.000Z');
+    expect(lastQuery().get('endDate')).toBe('2026-02-04T04:59:59.999Z');
     expect(screen.getByLabelText('From')).toHaveValue('2026-02-01');
   });
 });

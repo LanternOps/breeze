@@ -51,6 +51,7 @@ import { PageHeader } from "../shared/PageHeader";
 import { GroupExecutionNotice } from "../filters/GroupExecutionNotice";
 import { useGroupExecutionVerdicts } from "@/lib/groupExecutionVerdicts";
 import { usePermissions } from "@/lib/permissions";
+import { useOrgStore } from "@/stores/orgStore";
 import { useScopeChange } from "@/hooks/useScopeChange";
 
 type OSType = "windows" | "macos" | "linux";
@@ -270,6 +271,7 @@ export default function DeviceGroupsPage() {
   const [sites, setSites] = useState<Site[]>([]);
   const [policies, setPolicies] = useState<Policy[]>([]);
   const [loading, setLoading] = useState(true);
+  const currentOrgId = useOrgStore((s) => s.currentOrgId);
   const [error, setError] = useState<string>();
   const [modalMode, setModalMode] = useState<ModalMode>("closed");
   const [selectedGroup, setSelectedGroup] = useState<DeviceGroup | null>(null);
@@ -454,14 +456,15 @@ export default function DeviceGroupsPage() {
   // not among them, or that this person may not edit, opens nothing.
   const editFromHash = useRef(true);
   useEffect(() => {
-    if (loading || !editFromHash.current) return;
+    // After a failed read the groups are not known yet: the link waits for the next one.
+    if (loading || error || !editFromHash.current) return;
     editFromHash.current = false;
     const id = new URLSearchParams(window.location.hash.slice(1)).get(EDIT_HASH_KEY);
     if (!id) return;
     const group = groups.find((g) => g.id === id);
     if (group && (group.ownerScope !== "partner" || canWritePartnerGroups)) handleOpenEdit(group);
     else setDialogHash(null);
-  }, [loading, groups]);
+  }, [loading, error, groups]);
 
   const handleCloseModal = () => {
     // Drop the dialog from the address so a reload doesn't reopen it.
@@ -937,6 +940,11 @@ export default function DeviceGroupsPage() {
                         <div className="mt-3 flex flex-wrap gap-2 text-xs text-muted-foreground">
                           {reviewSummary ? (
                             <GroupReviewCounts groupId={group.id} execution={group.execution} />
+                          ) : isPartner && currentOrgId ? (
+                            // Counted over every customer; the Devices page would show one. "Show members" lists them all.
+                            <span data-testid={`group-device-count-${group.id}`}>
+                              {t("deviceGroupsPage.deviceCount", { count: deviceCount })}
+                            </span>
                           ) : (
                             <a
                               href={deviceGroupDevicesHref(group.id)}
@@ -1104,7 +1112,7 @@ export default function DeviceGroupsPage() {
                       />
                     </div>
                   )}
-                  {isPartner && <PartnerGroupMembers groupId={group.id} />}
+                  {isPartner && <PartnerGroupMembers groupId={group.id} onDevicesChanged={() => void reloadGroupsQuietly()} />}
                 </div>
               );
             })}

@@ -1914,6 +1914,14 @@ describe('preview port: "Don\'t suspend BitLocker this time" on the bulk confirm
     expect(box()).not.toBeNull();
   });
 
+  it('one ticked device that is not online: the question says that the shutdown is queued', async () => {
+    const away = alpha({ status: 'offline' });
+    await mount([away]);
+    await bulk('shutdown', [away]);
+    await screen.findByTestId('confirm-bulk-command');
+    expect(screen.getByRole('dialog')).toHaveTextContent(/queued/i);
+  });
+
   it('Shutdown and Lock get no box', async () => {
     await mount(fleet());
     await bulk('shutdown', [alpha(), beta()]);

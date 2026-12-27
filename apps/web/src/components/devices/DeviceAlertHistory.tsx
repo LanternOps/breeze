@@ -40,10 +40,24 @@ type DeviceAlertHistoryProps = {
 const STATUSES = ["active", "acknowledged", "resolved", "dismissed"] as const;
 const PAGE = 50;
 
-/** The first or the last moment of a day as the reader's clock has it; undefined for no day. */
-function dayBound(day: string, edge: "start" | "end"): string | undefined {
-  const at = new Date(`${day}T${edge === "start" ? "00:00:00" : "23:59:59.999"}`);
-  return Number.isNaN(at.getTime()) ? undefined : at.toISOString();
+/** How far the clock of a zone is ahead of UTC at a moment, in ms. */
+function zoneOffset(at: number, timeZone: string): number {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric",
+    hour: "numeric", minute: "numeric", second: "numeric",
+  }).formatToParts(at);
+  const part = (type: string) => Number(parts.find((p) => p.type === type)?.value);
+  const wall = Date.UTC(part("year"), part("month") - 1, part("day"), part("hour"), part("minute"), part("second"));
+  return wall - Math.floor(at / 1000) * 1000;
+}
+
+/** The first or the last moment of a day in the zone the rows are written in; undefined for no day. */
+function dayBound(day: string, edge: "start" | "end", timeZone: string): string | undefined {
+  const wall = Date.parse(`${day}T${edge === "start" ? "00:00:00.000" : "23:59:59.999"}Z`);
+  if (Number.isNaN(wall)) return undefined;
+  // Twice: the first answer may lie on the other side of a clock change.
+  const guess = wall - zoneOffset(wall, timeZone);
+  return new Date(wall - zoneOffset(guess, timeZone)).toISOString();
 }
 
 type ActionableItem = { id: string; title: string; status: string };
@@ -86,12 +100,17 @@ export default function DeviceAlertHistory({
   }, [filters.alertFrom, filters.alertTo]);
   const [size, setSize] = useState(PAGE);
   const [more, setMore] = useState(false);
+  // "Show more" is being read: the rows stay on the page.
+  const [growing, setGrowing] = useState(false);
 
   // Use provided timezone, fetched siteTimezone, or browser default
   const effectiveTimezone =
     timezone ??
     siteTimezone ??
     Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+  const start = dayBound(filters.alertFrom, "start", effectiveTimezone);
+  const end = dayBound(filters.alertTo, "end", effectiveTimezone);
 
   // Only the newest read may draw: one that left before a later action or range
   // would bring the old rows back. It also ends the spinner of the read it replaces.
@@ -105,8 +124,6 @@ export default function DeviceAlertHistory({
         // One more than is shown tells whether there are older ones.
         const params = new URLSearchParams({ limit: String(size + 1) });
         if (status) params.set("status", status);
-        const start = dayBound(filters.alertFrom, "start");
-        const end = dayBound(filters.alertTo, "end");
         if (start) params.set("startDate", start);
         if (end) params.set("endDate", end);
         const response = await fetchWithAuth(
@@ -136,10 +153,13 @@ export default function DeviceAlertHistory({
             : t("deviceAlertHistory.failedToFetchAlertHistory"),
         );
       } finally {
-        if (read === newestRead.current) setLoading(false);
+        if (read === newestRead.current) {
+          setLoading(false);
+          setGrowing(false);
+        }
       }
     },
-    [filters.alertFrom, filters.alertTo, status, size, deviceId],
+    [start, end, status, size, deviceId],
   );
 
   useEffect(() => {
@@ -241,7 +261,7 @@ export default function DeviceAlertHistory({
       {/* #9030: one border — rows are a divided list inside the tab card, not
           bordered cards nested in it. */}
       <div className="mt-4 divide-y border-t">
-        {loading ? (
+        {loading && !growing ? (
           <div role="status" className="py-12 text-center">
             <div className="mx-auto h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
             <p className="mt-3 text-sm text-muted-foreground">
@@ -414,12 +434,13 @@ export default function DeviceAlertHistory({
           })
         )}
       </div>
-      {!limit && !loading && !error && more && (
+      {!limit && (!loading || growing) && !error && more && (
         <div className="mt-3 flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
           <span>{t("deviceAlertHistory.newestShown", { count: alerts.length })}</span>
           <button
             type="button"
-            onClick={() => setSize((shown) => shown + PAGE)}
+            disabled={growing}
+            onClick={() => { setGrowing(true); setSize((shown) => shown + PAGE); }}
             className="rounded-md border px-3 py-1.5 text-sm font-medium text-foreground hover:bg-muted"
           >
             {t("deviceAlertHistory.showMore")}

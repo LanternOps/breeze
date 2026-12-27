@@ -819,7 +819,7 @@ function DeviceCompareContent({ timezone }: DeviceCompareProps) {
                           name={name}
                           testId={`compare-device-actions-${id}`}
                           // Taken out of the fleet from here: there is nothing left to compare.
-                          onRead={(device) => { if (!device) setSelectedIds((prev) => prev.filter((other) => other !== id)); }}
+                          onRead={(device) => { if (!device || device.status === 'decommissioned') setSelectedIds((prev) => prev.filter((other) => other !== id)); }}
                         />
                       </div>
                       <button
