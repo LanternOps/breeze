@@ -1,8 +1,11 @@
 /**
  * Inbound Email Worker
  *
- * Consumes the `inbound-email` BullMQ queue and processes each normalized
- * inbound email through processInboundEmail, which:
+ * Consumes the `inbound-email` BullMQ queue. A job names one stored message
+ * (services/inboundEmail/intake.ts): the worker claims the row, processes the
+ * message and deletes the row in the transaction that writes the outcome. A job
+ * that is lost or fails is found again by the regular pass. Each message goes
+ * through processInboundEmail, which:
  *   1. Resolves partner by recipient address
  *   2. Deduplicates by provider message id
  *   3. Finds or creates the ticket (with reopen logic)
@@ -20,13 +23,18 @@ import { Worker, type Job } from 'bullmq';
 import * as dbModule from '../db';
 import { getBullMQConnection } from '../services/redis';
 import { captureException } from '../services/sentry';
+import { carriesQueryValues, safeErrorMessage } from '../services/aiModels/safeDbError';
 import {
   INBOUND_EMAIL_QUEUE,
-  type InboundEmailJobData,
+  isStoredInboundEmailJob,
+  unwrapInboundEmailJob,
   type InboundEmailQueueJob,
   type MailboxGenerationContext,
 } from '../services/inboundEmailQueue';
 import { processInboundEmail, InboundEmailProcessingRecorded } from '../services/inboundEmail/inboundEmailService';
+import { claimIntake, releaseIntake } from '../services/inboundEmail/intake';
+import { finishStoredEmail, wakeNextInThread } from '../services/inboundEmail/intakeRun';
+import type { NormalizedInboundEmail } from '../services/inboundEmail/types';
 import {
   discardUnpersistedAttachments,
   prepareM365Attachments,
@@ -38,12 +46,16 @@ import { attachWorkerObservability } from './workerObservability';
 
 let worker: Worker<InboundEmailQueueJob> | null = null;
 
-function unwrapJob(data: InboundEmailQueueJob): InboundEmailJobData {
-  return 'email' in data ? data : { email: data };
-}
+/** The attempt from which a Microsoft 365 file that cannot be fetched becomes a
+ *  note on the ticket instead of holding the whole message back. */
+const ATTACHMENT_FETCH_ATTEMPTS = 3;
 
 export async function handleInboundEmail(job: Job<InboundEmailQueueJob>): Promise<void> {
-  const { email, mailboxGeneration } = unwrapJob(job.data);
+  if (isStoredInboundEmailJob(job.data)) return handleStoredEmail(job.data.intakeId);
+
+  // A job queued before mail was stored. It holds the only copy of the message; if
+  // it fails for good, the regular pass stores it (adoptOldFailedJobs).
+  const { email, mailboxGeneration } = unwrapInboundEmailJob(job.data);
   // DB work runs inside runOutsideDbContext → withSystemDbAccessContext to avoid
   // idle-in-transaction pool poison (#1105). Flood protection is the global
   // per-second queue limiter configured on the Worker below (INBOUND_QUEUE_MAX_PER_SEC);
@@ -63,7 +75,44 @@ export async function handleInboundEmail(job: Job<InboundEmailQueueJob>): Promis
       throw err;
     }
   };
+  try {
+    await ingest(email, mailboxGeneration, (job.attemptsMade ?? 0) + 1 >= (job.opts?.attempts ?? 1), run);
+  } catch (err) {
+    throw withoutMail(err);
+  }
+}
 
+/** What a failed job may say. The queue keeps the text of a failure and the log
+ *  prints it, and a database error's own text holds the statement's values, here the mail. */
+function withoutMail(err: unknown): unknown {
+  return carriesQueryValues(err) ? new Error(safeErrorMessage(err)) : err;
+}
+
+/**
+ * One stored message, from claim to outcome. A failed attempt gives the claim back
+ * and rethrows: the queue retries within seconds, and after that the regular pass
+ * does. If this process stops halfway, the claim ends by itself.
+ */
+async function handleStoredEmail(intakeId: string): Promise<void> {
+  const outcome = await claimIntake(intakeId);
+  if (outcome.kind !== 'claimed') return;
+  const { claim } = outcome;
+  try {
+    await ingest(claim.email, claim.generation, claim.attempt >= ATTACHMENT_FETCH_ATTEMPTS, () => finishStoredEmail(claim));
+  } catch (err) {
+    await releaseIntake(claim, err);
+    throw withoutMail(err);
+  }
+  await wakeNextInThread(claim);
+}
+
+/** `run` is the database part; what must happen outside its transaction is here. */
+async function ingest(
+  email: NormalizedInboundEmail,
+  mailboxGeneration: MailboxGenerationContext | undefined,
+  finalAttachmentAttempt: boolean,
+  run: () => Promise<void>,
+): Promise<void> {
   if (email.provider === 'gmail') {
     await run();
     // Opt-in per mailbox (ticket_mailbox_connections.gmail_handled_label):
@@ -84,7 +133,7 @@ export async function handleInboundEmail(job: Job<InboundEmailQueueJob>): Promis
 
   await prepareM365Attachments(email, {
     tenantId: mailboxGeneration.tenantId,
-    finalAttempt: (job.attemptsMade ?? 0) + 1 >= (job.opts?.attempts ?? 1),
+    finalAttempt: finalAttachmentAttempt,
   });
   try {
     return await run();
@@ -167,8 +216,9 @@ export function initializeInboundEmailWorker(): Promise<void> {
   });
 
   worker.on('failed', (job, error) => {
-    const msgId = job ? unwrapJob(job.data).email.providerMessageId : undefined;
+    const msgId = job && !isStoredInboundEmailJob(job.data) ? unwrapInboundEmailJob(job.data).email.providerMessageId : undefined;
     const attempts = job?.attemptsMade;
+    // The id of a stored message's job names its row in ticket_email_intake.
     console.error(`[InboundEmail] Job ${job?.id} failed (providerMessageId=${msgId}, attempts=${attempts}):`, error);
     if (job && job.attemptsMade >= (job.opts.attempts ?? 1)) {
       captureException(error instanceof Error ? error : new Error(String(error)));

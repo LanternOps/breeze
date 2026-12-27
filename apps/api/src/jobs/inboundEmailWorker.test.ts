@@ -41,9 +41,23 @@ vi.mock('../services/inboundEmail/inboundEmailService', () => ({
   processInboundEmail: processInboundEmailMock,
   InboundEmailProcessingRecorded: InboundEmailProcessingRecordedMock
 }));
-vi.mock('../services/inboundEmailQueue', () => ({
-  INBOUND_EMAIL_QUEUE: 'inbound-email'
+vi.mock('../services/inboundEmailQueue', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../services/inboundEmailQueue')>();
+  return {
+    INBOUND_EMAIL_QUEUE: actual.INBOUND_EMAIL_QUEUE,
+    isStoredInboundEmailJob: actual.isStoredInboundEmailJob,
+    unwrapInboundEmailJob: actual.unwrapInboundEmailJob,
+  };
+});
+// The rows themselves are proven on real Postgres (ticketEmailIntake.integration.test.ts).
+const { claimMock, releaseMock, finishMock, wakeMock } = vi.hoisted(() => ({
+  claimMock: vi.fn(),
+  releaseMock: vi.fn(async (..._a: unknown[]) => {}),
+  finishMock: vi.fn(async (..._a: unknown[]) => {}),
+  wakeMock: vi.fn(async (..._a: unknown[]) => {}),
 }));
+vi.mock('../services/inboundEmail/intake', () => ({ claimIntake: claimMock, releaseIntake: releaseMock }));
+vi.mock('../services/inboundEmail/intakeRun', () => ({ finishStoredEmail: finishMock, wakeNextInThread: wakeMock }));
 const { prepareMock, discardMock } = vi.hoisted(() => ({
   prepareMock: vi.fn().mockResolvedValue(undefined),
   discardMock: vi.fn().mockResolvedValue(undefined),
@@ -138,6 +152,15 @@ describe('inboundEmailWorker', () => {
     const email = makeEmail({ providerMessageId: 'mg-xyz-999' });
     await expect(workerModule.handleInboundEmail({ data: { email } } as any)).resolves.toBeUndefined();
     expect(processInboundEmailMock).toHaveBeenCalledWith(email, undefined);
+  });
+
+  it('an older job fails without the mail in the text as well', async () => {
+    processInboundEmailMock.mockRejectedValue(Object.assign(new Error('Failed query: insert ...\nparams: Printer broken'), {
+      query: 'insert ...', params: ['Printer broken'], cause: { code: '08006', message: 'connection failure' },
+    }));
+    const thrown = await workerModule.handleInboundEmail({ data: { email: makeEmail() } } as any).then(() => null, (e: Error) => e);
+    expect(thrown?.message).toContain('08006');
+    expect(thrown?.message).not.toContain('Printer broken');
   });
 
   it('gmail: enqueues mark-handled AFTER the pipeline, outside any DB context, and never calls Gmail inline', async () => {
@@ -302,6 +325,83 @@ describe('inboundEmailWorker', () => {
       await workerModule.handleInboundEmail({ data: { email: makeEmail() } } as any);
       expect(prepareMock).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe('a stored message (#15358)', () => {
+  const m365Generation = { provider: 'm365', connectionId: 'c-1', partnerId: 'p-1', tenantId: 't-1', consentAttemptId: 'a-1' };
+  const claimOf = (over: Record<string, unknown> = {}) => ({
+    id: 'row-1', token: 'tok', attempt: 1, partnerId: 'p-1', threadKeys: [], email: makeEmail(), generation: undefined, ...over,
+  });
+  const run = () => workerModule.handleInboundEmail({ data: { intakeId: 'row-1' } } as any);
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    claimMock.mockImplementation(async () => ({ kind: 'claimed', claim: claimOf() }));
+    finishMock.mockImplementation(async () => {});
+    enqueueMarkMock.mockImplementation(async () => 'queued');
+    wantedMock.mockImplementation(async () => true);
+  });
+
+  it('is claimed, finished, and lets the next message of its conversation go', async () => {
+    await run();
+    expect(claimMock).toHaveBeenCalledWith('row-1');
+    expect(finishMock).toHaveBeenCalledWith(expect.objectContaining({ id: 'row-1', token: 'tok' }));
+    expect(wakeMock).toHaveBeenCalledTimes(1);
+    expect(releaseMock).not.toHaveBeenCalled();
+  });
+
+  it.each(['gone', 'held', 'spent', 'waiting'])('does nothing when it is %s', async (kind) => {
+    claimMock.mockResolvedValueOnce({ kind });
+    await expect(run()).resolves.toBeUndefined();
+    expect(finishMock).not.toHaveBeenCalled();
+    expect(wakeMock).not.toHaveBeenCalled();
+  });
+
+  it('gives the claim back and rethrows when an attempt fails, and wakes nobody', async () => {
+    const fault = new Error('connection closed');
+    finishMock.mockRejectedValueOnce(fault);
+    await expect(run()).rejects.toBe(fault);
+    expect(releaseMock).toHaveBeenCalledWith(expect.objectContaining({ id: 'row-1' }), fault);
+    expect(wakeMock).not.toHaveBeenCalled();
+  });
+
+  it('fails without the mail in the text when a database error carries the statement', async () => {
+    const fault = Object.assign(new Error('Failed query: insert ...\nparams: Printer broken'), {
+      query: 'insert ...', params: ['Printer broken'], cause: { code: '08006', message: 'connection failure' },
+    });
+    finishMock.mockRejectedValueOnce(fault);
+    const thrown = await run().then(() => null, (e: Error) => e);
+    expect(thrown?.message).toContain('08006');
+    expect(thrown?.message).not.toContain('Printer broken');
+    expect(releaseMock).toHaveBeenCalledWith(expect.anything(), fault);
+  });
+
+  it.each([[1, false], [2, false], [3, true], [7, true]])('attempt %i of a Microsoft 365 message: finalAttempt %s for its files', async (attempt, finalAttempt) => {
+    const email = { ...makeEmail(), provider: 'm365' as const, hasAttachments: true };
+    claimMock.mockResolvedValueOnce({ kind: 'claimed', claim: claimOf({ attempt, email, generation: m365Generation }) });
+    await run();
+    expect(prepareMock).toHaveBeenCalledWith(email, { tenantId: 't-1', finalAttempt });
+    expect(prepareMock.mock.invocationCallOrder[0]!).toBeLessThan(finishMock.mock.invocationCallOrder[0]!);
+    expect(discardMock).toHaveBeenCalledWith(email);
+  });
+
+  it('files that cannot be fetched yet give the claim back too', async () => {
+    const email = { ...makeEmail(), provider: 'm365' as const, hasAttachments: true };
+    claimMock.mockResolvedValueOnce({ kind: 'claimed', claim: claimOf({ email, generation: m365Generation }) });
+    prepareMock.mockRejectedValueOnce(new Error('Graph 503'));
+    await expect(run()).rejects.toThrow('Graph 503');
+    expect(finishMock).not.toHaveBeenCalled();
+    expect(releaseMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('a Gmail message is marked after it is finished', async () => {
+    const generation = { ...m365Generation, provider: 'gmail', tenantId: null };
+    const email = { ...makeEmail({ providerMessageId: 'gmail:sub:m1' }), provider: 'gmail' as const };
+    claimMock.mockResolvedValueOnce({ kind: 'claimed', claim: claimOf({ email, generation }) });
+    await run();
+    expect(enqueueMarkMock).toHaveBeenCalledWith('gmail:sub:m1', generation);
+    expect(enqueueMarkMock.mock.invocationCallOrder[0]!).toBeGreaterThan(finishMock.mock.invocationCallOrder[0]!);
   });
 });
 

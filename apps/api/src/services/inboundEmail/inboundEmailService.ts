@@ -41,6 +41,7 @@ function isPolledProvider(p: string): p is PolledMailboxProvider {
 }
 import { stripTicketTokens, findTicketInPartner, findClosedTicketInPartner, type MatchedTicket, type SenderResolver } from './threadMatcher';
 import { claimMessageLink, findLinkByMessageId, normalizeMessageId } from '../ticketEmailLinks';
+import { isTransientInboundFailure } from './transientFailure';
 import { isSubmitterReply } from './submitterReply';
 import { ownOutboundReason, ticketCreationLoopReason } from './loopPrevention';
 import { loopFactsOf } from './loopFacts';
@@ -199,6 +200,13 @@ export interface ProcessInboundEmailDependencies {
   afterMailboxGenerationLock?: () => Promise<void>;
   /** Test-only observation point after a subject-token matcher pins the ticket. */
   afterTicketMatchLock?: (ticketId: string) => Promise<void>;
+  /**
+   * Set by the intake pass for mail that waited too long (./intakeRun.ts). Every
+   * check and all routing run as usual, so the message is dropped or quarantined
+   * exactly as it would have been. Where a ticket or a comment would be written, it
+   * is recorded as `failed` with this reason instead.
+   */
+  tooLateReason?: string;
 }
 
 export async function processInboundEmail(
@@ -243,7 +251,12 @@ export async function processInboundEmail(
         !isPolledProvider(n.provider)
         || n.provider !== generation.provider
         || !await lockActiveMailboxGeneration(generation)
-      ) return;
+      ) {
+        console.info('[InboundEmail] message dropped: its mailbox was disconnected or connected again', {
+          connectionId: generation.connectionId, providerMessageId: n.providerMessageId,
+        });
+        return;
+      }
       await dependencies.afterMailboxGenerationLock?.();
       partnerId = generation.partnerId;
     } else {
@@ -482,6 +495,15 @@ export async function processInboundEmail(
       return;
     }
 
+    // Everything below that writes a ticket or a comment goes through these two.
+    const refuseIfTooLate = () => {
+      if (dependencies.tooLateReason) throw new InboundEmailTooLateError(dependencies.tooLateReason);
+    };
+    const createTicketFromEmail = async (...args: Parameters<typeof createFromEmail>) => {
+      refuseIfTooLate();
+      return createFromEmail(...args);
+    };
+
     // Resolve sender identity lazily so token binding and unmatched fallthrough
     // reuse the same partner-scoped lookups.
     const senderResolver = createSenderResolver(n.from, partnerId);
@@ -496,6 +518,7 @@ export async function processInboundEmail(
         throw new Error(`cross-partner match: ticket ${matched.id} (partner ${matched.partnerId}) for resolved partner ${partnerId}`);
       }
 
+      refuseIfTooLate();
       // Append a public inbound comment, then reopen if resolved.
       const commentId = await appendInboundComment(matched, n, partnerId, senderResolver);
       await persistInboundAttachments(n, { ticketId: matched.id, orgId: matched.orgId, commentId });
@@ -543,7 +566,7 @@ export async function processInboundEmail(
       await dependencies.afterTicketMatchLock?.(closedOriginal.id);
       // No requester and NO acknowledgement: a reply to a closed ticket spawns a
       // linked ticket, it is not a fresh submission (spec §5).
-      const t = await createFromEmail(n, partnerId, closedOriginal.orgId, closedOriginal.emailThreadKey, closedOriginal.internalNumber, null, false, policy.defaultAssigneeUserId, closedOriginal.id);
+      const t = await createTicketFromEmail(n, partnerId, closedOriginal.orgId, closedOriginal.emailThreadKey, closedOriginal.internalNumber, null, false, policy.defaultAssigneeUserId, closedOriginal.id);
       await logCreated(n, partnerId, t);
       return;
     }
@@ -583,7 +606,7 @@ export async function processInboundEmail(
       if (staffAccess) {
         const fwdOrg = await resolveOrgBySenderDomain(forwardedFrom, partnerId);
         if (fwdOrg && await staffCanReachOrg(staffAccess, fwdOrg.orgId, partnerId)) {
-          const t = await createFromEmail(n, partnerId, fwdOrg.orgId, null, null, null, false, policy.defaultAssigneeUserId);
+          const t = await createTicketFromEmail(n, partnerId, fwdOrg.orgId, null, null, null, false, policy.defaultAssigneeUserId);
           await logCreated(n, partnerId, t, `staff-forward: filed by original sender domain ${fwdDomain}`);
           return;
         }
@@ -597,7 +620,7 @@ export async function processInboundEmail(
     if (sender) {
       // A portal LOGIN. createTicket derives the person from its contact_id —
       // the inbound path must not resolve a second candidate by address.
-      const t = await createFromEmail(n, partnerId, sender.orgId, null, null, { kind: 'portal', portalUserId: sender.id, hasContact: Boolean(sender.contactId) }, true, policy.defaultAssigneeUserId);
+      const t = await createTicketFromEmail(n, partnerId, sender.orgId, null, null, { kind: 'portal', portalUserId: sender.id, hasContact: Boolean(sender.contactId) }, true, policy.defaultAssigneeUserId);
       // A login with no contact_id yields a ticket attributed to nobody. Not an
       // error (the ticket is right, the login's data is incomplete) — a note,
       // so the gap is visible instead of only showing up as a customer who
@@ -635,7 +658,7 @@ export async function processInboundEmail(
           requesterNote = unlinkedRequesterNote(resolved.reason, n.from);
         }
       }
-      const t = await createFromEmail(n, partnerId, domainMatch.orgId, null, null, requester, autoresponse, policy.defaultAssigneeUserId);
+      const t = await createTicketFromEmail(n, partnerId, domainMatch.orgId, null, null, requester, autoresponse, policy.defaultAssigneeUserId);
       await logCreated(n, partnerId, t, requesterNote);
       return;
     }
@@ -658,7 +681,7 @@ export async function processInboundEmail(
     if (policy.unknownSenderMode === 'triage' && policy.defaultTriageOrgId) {
       // Unknown sender: no requester and no acknowledgement (we would be
       // replying to an address the partner never vetted).
-      const t = await createFromEmail(n, partnerId, policy.defaultTriageOrgId, null, null, null, false, policy.defaultAssigneeUserId);
+      const t = await createTicketFromEmail(n, partnerId, policy.defaultTriageOrgId, null, null, null, false, policy.defaultAssigneeUserId);
       await logCreated(n, partnerId, t);
       return;
     }
@@ -671,6 +694,9 @@ export async function processInboundEmail(
     // transaction rolls back and BullMQ retries — the re-run matches through
     // merged_into_ticket_id and lands the reply on the survivor.
     if (err instanceof TicketMergedError) throw err;
+    // The database was away or busy: that says nothing about this message, and a
+    // `failed` row is final. Roll back and let the message be tried again.
+    if (isTransientInboundFailure(err)) throw err;
     // (9) Any guard/error after partner resolution -> failed, logged under the
     // RESOLVED partner. Never a cross-tenant write.
     //
@@ -679,7 +705,7 @@ export async function processInboundEmail(
     // survives the rollback. Then RETURN (swallow) so the outer tx rolls back its partial
     // writes and BullMQ does NOT retry — the durable `failed` row is the terminal record
     // surfaced by the review queue.
-    captureException(err instanceof Error ? err : new Error(String(err)));
+    if (!(err instanceof InboundEmailTooLateError)) captureException(err instanceof Error ? err : new Error(String(err)));
     // A failure BEFORE the partner was resolved (e.g. a transient error inside
     // recipient resolution) has no review queue to land in: every queue is
     // partner-scoped, so a partner_id NULL `failed` row is invisible to operators.
@@ -706,6 +732,9 @@ export async function processInboundEmail(
     throw new InboundEmailProcessingRecorded(err);
   }
 }
+
+/** The message waited too long to become a ticket or a comment. Its text is what the review queue shows. */
+class InboundEmailTooLateError extends Error {}
 
 /**
  * Thrown by processInboundEmail AFTER a terminal `failed` row has been durably
