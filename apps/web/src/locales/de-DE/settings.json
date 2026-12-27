@@ -7358,7 +7358,9 @@
       "externalId": "Externe ID",
       "externalSystem": "Externes System",
       "timezone": "Zeitzone",
-      "organizationRequired": "Ordnen Sie die Organisationsspalte zu, um fortzufahren."
+      "organizationRequired": "Ordnen Sie die Organisationsspalte zu, um fortzufahren.",
+      "leftOut_one": "{{count}} Zeile ohne Organisationsnamen wird ausgelassen.",
+      "leftOut_other": "{{count}} Zeilen ohne Organisationsnamen werden ausgelassen."
     },
     "mode": {
       "label": "Bestehende Organisationen",
@@ -7577,6 +7579,8 @@
       "remove": "Richtlinienzuweisung entfernen",
       "allOrgPolicies": "Alle Richtlinien für {{organization}}",
       "removeConfirmMessage": "„{{policy}}“ gilt nicht mehr für die Geräte dieses Standorts, sofern es nicht auch auf einer anderen Ebene zugewiesen ist.",
+      "assignedToast": "„{{policy}}“ ist diesem Standort zugewiesen.",
+      "removedToast": "„{{policy}}“ ist diesem Standort nicht mehr zugewiesen.",
       "appliedTitle": "Gilt hier ebenfalls",
       "appliedHelp": "Bei den meisten Funktionen gilt die nächstgelegene Ebene. Öffnen Sie ein Gerät, um zu sehen, was darauf wirksam ist, einschließlich der Richtlinien, die nur diesem Gerät zugewiesen sind.",
       "appliedEmpty": "Hier gelten keine weiteren Konfigurationsrichtlinien.",
@@ -7688,6 +7692,11 @@
     "title": "Standorte",
     "count": "{{filtered}} von {{total}} Standorte",
     "searchPlaceholder": "Standorte suchen",
+    "removedDevices_one": "{{count}} entferntes",
+    "removedDevices_other": "{{count}} entfernte",
+    "viewRemovedDevicesAt": "entfernte Geräte an {{name}} anzeigen",
+    "deleteBlockedByRemoved_one": "{{count}} entferntes Gerät gehört noch zu diesem Standort. Löschen Sie es zuerst endgültig.",
+    "deleteBlockedByRemoved_other": "{{count}} entfernte Geräte gehören noch zu diesem Standort. Löschen Sie sie zuerst endgültig.",
     "actions": {
       "add": "Standort hinzufügen",
       "open": "Öffnen",

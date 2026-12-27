@@ -2070,6 +2070,77 @@ describe('portal ticketType is read-only (#8596)', () => {
   });
 });
 
+// ── The resolution note of a resolved request ────────────────────────────────
+describe('GET /tickets/:id — resolution note', () => {
+  const NOTE = 'Replaced the fuser.\n<script>alert(1)</script>';
+  const ROW = {
+    ...TICKET_ROW, ticketType: 'incident', statusName: 'Resolved', status: 'resolved',
+    resolutionNote: NOTE, resolutionNotePortalVisible: true,
+  };
+
+  beforeEach(() => { vi.clearAllMocks(); });
+
+  async function detail(row: Record<string, unknown>) {
+    let call = 0;
+    dbSelectMock.mockImplementation((projection: Record<string, unknown>) => {
+      call++;
+      const projected = Object.fromEntries(Object.keys(projection).map((k) => [k, row[k]]));
+      if (call === 1) {
+        return { from: vi.fn(() => ({ leftJoin: vi.fn(() => ({ where: vi.fn(() => ({ limit: vi.fn(() => Promise.resolve([projected])) })) })) })) };
+      }
+      return { from: vi.fn(() => ({ innerJoin: vi.fn().mockReturnThis(), where: vi.fn(() => ({ orderBy: vi.fn(() => Promise.resolve([])) })) })) };
+    });
+    const res = await buildApp().request(`/tickets/${TICKET_ID}`, { headers: { Authorization: 'Bearer portal-token' } });
+    expect(res.status).toBe(200);
+    return await res.json() as { ticket: Record<string, unknown> };
+  }
+
+  it.each(['resolved', 'closed'])('returns a visible note, unchanged, on a %s ticket', async (status) => {
+    expect((await detail({ ...ROW, status })).ticket.resolutionNote).toBe(NOTE);
+  });
+
+  it.each([
+    ['a note not marked for the portal', { resolutionNotePortalVisible: false }],
+    ['a blank note', { resolutionNote: ' \n ' }],
+    ['no note', { resolutionNote: null }],
+    ['a new ticket', { status: 'new' }],
+    ['a reopened ticket', { status: 'open' }],
+    ['a pending ticket', { status: 'pending' }],
+    ['a ticket on hold', { status: 'on_hold' }],
+  ])('returns no note for %s', async (_label, over) => {
+    const body = await detail({ ...ROW, ...over });
+    expect(body.ticket.resolutionNote).toBeNull();
+    expect(JSON.stringify(body)).not.toContain('fuser');
+  });
+
+  it('answers with exactly these keys', async () => {
+    const body = await detail(ROW);
+    expect(Object.keys(body)).toEqual(['ticket']);
+    expect(Object.keys(body.ticket).sort()).toEqual([
+      'comments', 'createdAt', 'description', 'id', 'priority', 'resolutionNote', 'sla', 'startedBy',
+      'status', 'statusName', 'subject', 'ticketNumber', 'ticketType', 'updatedAt',
+    ]);
+  });
+
+  it('GET /tickets neither selects nor returns the note', async () => {
+    dbSelectMock.mockImplementation(() => ({
+      from: vi.fn(() => ({
+        where: vi.fn(() => Promise.resolve([{ count: 1 }])),
+        leftJoin: vi.fn(() => ({ where: vi.fn(() => ({ orderBy: vi.fn(() => ({ limit: vi.fn(() => ({ offset: vi.fn(() => Promise.resolve([ROW])) })) })) })) })),
+      })),
+    }));
+    const res = await buildApp().request('/tickets', { headers: { Authorization: 'Bearer portal-token' } });
+    expect(res.status).toBe(200);
+    for (const [projection] of dbSelectMock.mock.calls) {
+      expect(Object.keys(projection as object).filter((k) => /resolutionNote/i.test(k))).toEqual([]);
+    }
+    const body = await res.json() as { data: Array<Record<string, unknown>> };
+    expect(Object.keys(body.data[0]!).sort()).toEqual([
+      'createdAt', 'id', 'priority', 'sla', 'status', 'statusName', 'subject', 'ticketNumber', 'ticketType', 'updatedAt',
+    ]);
+  });
+});
+
 // ── Merged tombstone names the survivor by its customer number (#10072, #12865)
 // The survivor is named by the same number every other portal surface shows:
 // the T-number (`customerTicketNumber`). The survivor select's mock returns

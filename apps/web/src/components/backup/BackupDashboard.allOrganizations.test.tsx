@@ -1,6 +1,8 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import BackupDashboard from './BackupDashboard';
+import { encodeListFilter } from '../shared/list/listFilterCodec';
+import { parseListHash } from '../shared/list/useListHashState';
 import { fetchWithAuth } from '../../stores/auth';
 import { orgSwitchKeptHash } from '../../lib/orgSwitch';
 import { useFeaturesStore } from '../../stores/featuresStore';
@@ -78,6 +80,24 @@ describe('backup tabs with all organizations in view', () => {
   it('keeps nothing between two organizations: the hash can name a snapshot of the first', () => {
     state.scope = ONE;
     window.location.hash = '#restore?snapshot=snap-1';
+    render(<BackupDashboard />);
+    expect(orgSwitchKeptHash()).toBeNull();
+  });
+
+  it('keeps the status filter of the job list between two organizations, and nothing that belongs to the first', () => {
+    const failed = { field: 'status', operator: 'equals' as const, value: 'failed' };
+    const filter = encodeListFilter({ operator: 'AND', conditions: [failed, { field: 'config', operator: 'equals', value: 'Nightly' }] });
+    state.scope = ONE;
+    window.location.hash = `#overview&job=job-1&q=server&filters=${filter}`;
+    render(<BackupDashboard />);
+    const kept = orgSwitchKeptHash()!;
+    expect(kept).toMatch(/^filters=[\w-]+$/);
+    expect(parseListHash(kept).filter?.conditions).toEqual([failed]);
+  });
+
+  it.each(['mssql&class=failed', 'overview&job=job-1', 'overview&config=Nightly'])('keeps nothing of #%s between two organizations', (hash) => {
+    state.scope = ONE;
+    window.location.hash = hash;
     render(<BackupDashboard />);
     expect(orgSwitchKeptHash()).toBeNull();
   });

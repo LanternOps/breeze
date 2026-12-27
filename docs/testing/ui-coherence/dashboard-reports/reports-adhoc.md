@@ -43,14 +43,14 @@ The builder form is marked once, on [`/reports/builder`](reports-builder.md). Th
 - Evidence: the preview is skipped for this page (`components/reports/ReportBuilder.tsx:1065`), and its panel is still drawn (`:2667-2682`, `:2720-2724`), under the words "Updates as you configure the report." (`locales/en/reports.json:914-916`), verified in code.
 - Cost: A. Size: S.
 - Belongs to: this area.
-- Fix: leave the panel out here, or load it. Filed: . Fixed: .
+- Fix: leave the panel out here, or load it. Filed: . Fixed: #15013.
 
 ### F2. For a partner with several organizations Preview always fails, also when one organization is chosen.
 - Rule: 10. Mark: Partial.
 - Evidence: the preview puts no organization in its request (`components/reports/ReportBuilderPage.tsx:34-44`); the header's choice goes only into the address (`stores/auth.ts:1700-1705`), and the server reads it from the request itself and refuses a partner with several (`apps/api/src/routes/reports/generate.ts:120-135`); Generate does send it (`components/reports/ReportBuilder.tsx:1691-1700`). Try again repeats the same request (`components/reports/ReportBuilderPage.tsx:119-122`), verified in code.
 - Cost: A. Size: S.
 - Belongs to: this area.
-- Fix: send the chosen organization with the preview. Filed: . Fixed: .
+- Fix: send the chosen organization with the preview. Filed: . Fixed: #15013.
 
 ### F3. The Chart view of a result is empty, with no word why.
 - Rule: 15. Mark: Partial.
@@ -64,7 +64,7 @@ The builder form is marked once, on [`/reports/builder`](reports-builder.md). Th
 - Evidence: `components/reports/ReportBuilder.tsx:1976-2002` is drawn in every mode; the request of this page keeps nothing (`:1688-1706`), verified in code.
 - Cost: B. Size: S.
 - Belongs to: this area.
-- Fix: leave it out here; see `/reports/builder` F2. Filed: . Fixed: .
+- Fix: leave it out here; see `/reports/builder` F2. Filed: . Fixed: #15013.
 
 ### F5. The result cannot be searched, sorted or filtered.
 - Rule: 6. Mark: Partial.

@@ -280,6 +280,12 @@ describe('changeTicketStatus in import mode', () => {
     expectNoSideEffects();
   });
 
+  it('an imported note is never made visible in the portal', async () => {
+    state.selectQueue.push([storedTicket({ status: 'open' })], [storedTicket({ status: 'open' })]); // pre-read, then the re-read under the ticket lock
+    await changeTicketStatus(TICKET, { status: 'resolved' }, { resolutionNote: 'Note from the old desk' }, actor, at(LATER));
+    expect(state.updates[0]!.set).toMatchObject({ resolutionNote: 'Note from the old desk', resolutionNotePortalVisible: false });
+  });
+
   it('a live resolve still needs its note', async () => {
     state.selectQueue.push([storedTicket({ status: 'open' })]);
     await expect(changeTicketStatus(TICKET, { status: 'resolved' }, {}, { kind: 'user', userId: AGENT })).rejects.toThrow(/resolution note/);

@@ -76,7 +76,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   window.localStorage.clear();
   history.pushState(null, '', '/tickets');
-  auth.permissions = [{ resource: 'tickets', action: 'manage' }];
+  auth.permissions = [{ resource: 'tickets', action: 'write' }, { resource: 'tickets', action: 'manage' }];
   auth.scope = 'partner';
   list = () => json({ data: [ticket(1), ticket(2)], pagination: { total: 2 } });
   probe = () => json({ pagination: { total: 0 } });
@@ -405,6 +405,20 @@ describe('the keys act on a row that is on screen', () => {
     expect(hash()).toBe(at);
     expect(screen.queryByTestId('tickets-focus')).toBeNull();
   };
+
+  it.each([
+    ['who may only read', [{ resource: 'tickets', action: 'read' }]],
+    ['whose permissions are still loading', undefined],
+  ])('`a` assigns nothing for a person %s', async (_name, permissions) => {
+    auth.permissions = permissions;
+    open('/tickets');
+    await board();
+    press('j');
+    press('a');
+    await tick(20);
+    expect(assigned()).toEqual([]);
+    expect(showToast).not.toHaveBeenCalled();
+  });
 
   it('nothing when the read of a filter failed', async () => {
     await activeRow();

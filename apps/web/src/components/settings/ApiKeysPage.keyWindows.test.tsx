@@ -62,7 +62,7 @@ let writeText: ReturnType<typeof vi.fn>;
 beforeEach(() => {
   fetchMock.mockReset();
   vi.mocked(showToast).mockReset();
-  auth.user.permissions = [{ resource: 'users', action: 'read' }];
+  auth.user.permissions = [{ resource: 'users', action: 'read' }, { resource: 'organizations', action: 'write' }];
   writeText = vi.fn().mockResolvedValue(undefined);
   Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
 });
@@ -147,7 +147,7 @@ describe('who created a key', () => {
   });
 
   it('asks for no name when the person may not read users', async () => {
-    auth.user.permissions = [];
+    auth.user.permissions = [{ resource: 'organizations', action: 'write' }];
     await renderPage('u2');
     open();
     expect(screen.getByTestId('api-key-creator')).toHaveTextContent('Another user (name not available)');

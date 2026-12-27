@@ -2,13 +2,14 @@
 // UTC is where parsing them as UTC midnight renders the previous day (#5573 smoke).
 process.env.TZ = 'America/Denver';
 
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@/lib/i18n';
 import OrgKeyDatesCard from './OrgKeyDatesCard';
 import type { OrgFetch } from './orgRecordFetch';
 import type { KeyDate } from '@/lib/api/orgKeyDates';
+import { useAuthStore } from '@/stores/auth';
 
 const ambientFetch = vi.fn();
 vi.mock('@/stores/auth', async (importOriginal) => {
@@ -18,6 +19,8 @@ vi.mock('@/stores/auth', async (importOriginal) => {
 
 const showToast = vi.fn();
 vi.mock('@/components/shared/Toast', () => ({ showToast: (...args: unknown[]) => showToast(...args) }));
+
+const grant = (action: string) => ({ resource: 'contracts', action });
 
 const ORG_ID = 'org-record-1';
 const BASE = `/orgs/${ORG_ID}/key-dates`;
@@ -84,9 +87,32 @@ function fetchFor(initial: KeyDate[]): { orgFetch: OrgFetch; calls: () => Call[]
   return { orgFetch: fn as unknown as OrgFetch, calls: () => fn.mock.calls as unknown as Call[] };
 }
 
+beforeEach(() => {
+  useAuthStore.setState({ user: { permissions: [grant('read'), grant('write')] } as never });
+});
+
 afterEach(() => {
   ambientFetch.mockClear();
   showToast.mockClear();
+});
+
+// POST, PATCH and DELETE /orgs/:orgId/key-dates require contracts.write.
+describe('OrgKeyDatesCard follows contracts:write', () => {
+  it.each([
+    ['contracts:read and contracts:write', [grant('read'), grant('write')], true],
+    ['contracts:read alone', [grant('read')], false],
+    ['another write permission', [grant('read'), { resource: 'organizations', action: 'write' }], false],
+    ['permissions still loading', undefined, false],
+  ] as const)('%s', async (_name, permissions, offered) => {
+    useAuthStore.setState({ user: { permissions } as never });
+    const { orgFetch } = fetchFor([keyDate(), CONTRACT_END]);
+    render(<OrgKeyDatesCard orgId={ORG_ID} orgFetch={orgFetch} />);
+    expect((await screen.findByTestId('key-date-row-kd-1')).textContent).toContain('Cyber insurance renewal');
+    expect(screen.getByTestId('key-date-row-contract:c-1').textContent).toContain('Gold support');
+    for (const id of ['key-date-add', 'key-date-edit-kd-1', 'key-date-delete-kd-1']) {
+      expect(screen.queryByTestId(id) !== null, id).toBe(offered);
+    }
+  });
 });
 
 describe('OrgKeyDatesCard', () => {

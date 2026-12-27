@@ -94,7 +94,7 @@ export type Patch = {
 type PatchListProps = {
   patches: Patch[];
   onReview?: (patch: Patch) => void;
-  /** Deploy on one approved row, or once for all ticked approved rows. */
+  /** Deploy on one approved row, or once for all ticked approved rows. Left out for a viewer who may not install. */
   onDeploy?: (patches: Patch[]) => void;
   onView?: (patch: Patch) => void;
   /** Unapprove/decline a single already-approved row (#5585) — opens the
@@ -598,15 +598,17 @@ export default function PatchList({
     <div className="flex items-center justify-end gap-2">
       {patch.approvalStatus === 'approved' ? (
         <>
-          <button
-            type="button"
-            onClick={() => onDeploy?.([patch])}
-            data-testid={`patch-row-${patch.id}-deploy`}
-            className="inline-flex h-8 items-center gap-1 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground hover:opacity-90"
-          >
-            <Download className="h-3.5 w-3.5" />
-            {t('patchList.actions.deploy')}
-          </button>
+          {onDeploy && (
+            <button
+              type="button"
+              onClick={() => onDeploy([patch])}
+              data-testid={`patch-row-${patch.id}-deploy`}
+              className="inline-flex h-8 items-center gap-1 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground hover:opacity-90"
+            >
+              <Download className="h-3.5 w-3.5" />
+              {t('patchList.actions.deploy')}
+            </button>
+          )}
           {onUnapprove && (
             <button
               type="button"

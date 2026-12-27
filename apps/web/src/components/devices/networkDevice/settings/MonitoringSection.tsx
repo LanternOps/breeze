@@ -62,7 +62,8 @@ const collectionStates = new Set(['ok', 'failing', 'no_template', 'no_agent', 'a
 export function MonitoringSection({ asset, assetId, onSaved, onAnnounce }: {
   asset: DiscoveredAsset;
   assetId: string;
-  onSaved: () => void | boolean | Promise<void | boolean>;
+  /** `monitoring`: the save changed what is monitored, or by what. */
+  onSaved: (change?: { monitoring: boolean }) => void | boolean | Promise<void | boolean>;
   onAnnounce: (message: string) => void;
 }) {
   const { t } = useTranslation('devices');
@@ -148,7 +149,7 @@ export function MonitoringSection({ asset, assetId, onSaved, onAnnounce }: {
   const hasStoredCommunity = Boolean(snmp?.community);
 
   const notifySaved = async () => {
-    if (await onSaved() === false) {
+    if (await onSaved({ monitoring: true }) === false) {
       showToast({ type: 'error', message: t('networkDeviceDetailPage.settings.refreshFailed') });
     }
   };

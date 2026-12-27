@@ -8,7 +8,7 @@ import { ConditionEditor } from './ConditionEditor';
 import { conditionIsReady } from './conditionIsReady';
 import { conditionText } from './conditionText';
 import { fieldAt, fieldForNew, type FieldLookup } from './fieldLookup';
-import { isAnyOf, isGroup, refusals, removeAt, replaceAt } from './filterGroup';
+import { editRefusals, isAnyOf, isGroup, refusals, removeAt, replaceAt, withCondition } from './filterGroup';
 import type { PartId } from './partId';
 import type { ConditionEditorSlot, FilterSupports, PresetChip } from './types';
 
@@ -151,6 +151,7 @@ export function ActiveChips(props: ActiveChipsProps) {
                   field={lookup.get(entry.field)}
                   label={labelFor?.(entry)}
                   editorField={(field, condition) => fieldAt(field, condition, filter, [index], supports)}
+                  refusedWhy={(condition) => editRefusals(supports, filter, replaceAt(filter, [index], condition), index)}
                   valueFooter={valueFooter}
                   onDone={(next, byKeyboard) => {
                     if (!next) return;
@@ -172,6 +173,7 @@ export function ActiveChips(props: ActiveChipsProps) {
             condition={draft}
             field={lookup.get(draft.field)}
             editorField={(field, condition) => fieldForNew(lookup, field, condition, filter, supports)}
+            refusedWhy={(condition) => editRefusals(supports, filter, withCondition(filter, condition, lookup.holdsOne))}
             valueFooter={valueFooter}
             startOpen
             reason={null}
@@ -286,6 +288,8 @@ interface ConditionChipProps extends SharedChipProps {
   field: FilterFieldDefinition | undefined;
   label?: string;
   editorField(field: FilterFieldDefinition, condition: FilterCondition): FilterFieldDefinition;
+  /** Why the list would refuse the condition as edited; empty when it takes it. */
+  refusedWhy(condition: FilterCondition): string[];
   valueFooter?(field: FilterFieldDefinition, condition: FilterCondition): ReactNode;
   conditionEditor?: ConditionEditorSlot;
   startOpen?: boolean;
@@ -293,7 +297,7 @@ interface ConditionChipProps extends SharedChipProps {
   onDone(next: FilterCondition | null, byKeyboard: boolean): void;
 }
 
-function ConditionChip({ index, filterKey, condition, field, label, reason, reasonId, editorField, valueFooter, startOpen = false, conditionEditor, onRemove, onDone, part, idOf }: ConditionChipProps) {
+function ConditionChip({ index, filterKey, condition, field, label, reason, reasonId, editorField, refusedWhy, valueFooter, startOpen = false, conditionEditor, onRemove, onDone, part, idOf }: ConditionChipProps) {
   const { t } = useTranslation('common');
   const [open, setOpen] = useState(startOpen);
   const [openedOn, setOpenedOn] = useState(filterKey);
@@ -302,6 +306,11 @@ function ConditionChip({ index, filterKey, condition, field, label, reason, reas
   const [alignRight, setAlignRight] = useState(false);
   const ref = useRef<HTMLSpanElement>(null);
   const editorRef = useRef<HTMLDivElement>(null);
+
+  // One without a value yet is not refused, it is not ready.
+  const ready = conditionIsReady(edited, field);
+  const refused = open && ready ? refusedWhy(edited) : [];
+  const mayApply = ready && refused.length === 0;
 
   const start = () => {
     setEdited(condition);
@@ -312,12 +321,12 @@ function ConditionChip({ index, filterKey, condition, field, label, reason, reas
     (how: 'apply' | 'outside' | 'cancel') => {
       setOpen(false);
       const changed = startOpen || JSON.stringify(edited) !== JSON.stringify(condition);
-      const next = how !== 'cancel' && changed && conditionIsReady(edited, field) ? edited : null;
+      const next = how !== 'cancel' && changed && mayApply ? edited : null;
       // A click outside has chosen its own focus. Before `onDone`, which moves it on when this chip goes.
       if (how !== 'outside') ref.current?.querySelector<HTMLElement>('[data-chip]')?.focus();
       onDone(next, how !== 'outside');
     },
-    [startOpen, edited, condition, field, onDone],
+    [startOpen, edited, condition, mayApply, onDone],
   );
   useClickOutside(open, ref, () => close('outside'));
 
@@ -393,7 +402,8 @@ function ConditionChip({ index, filterKey, condition, field, label, reason, reas
             onChange={setEdited}
             onApply={() => close('apply')}
             // On a field just added, Apply without a value takes it away again.
-            ready={startOpen || conditionIsReady(edited, field)}
+            ready={mayApply || (startOpen && !ready)}
+            refused={refused}
             footer={valueFooter?.(editing, edited)}
             editor={conditionEditor?.(editing, edited, setEdited)}
             testId={idOf(`${part}-apply`)}

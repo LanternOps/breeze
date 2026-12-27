@@ -31,6 +31,6 @@ export const SEVERAL_VALUE_FIELDS: ReadonlySet<string> = new Set([
 /**
  * Whether a row has at most one value for `field`. A field under another key
  * follows its base key. A custom field holds one value (no type takes a list),
- * and so does a page's own field.
+ * and so does a page's own field, unless its definition says `severalValues`.
  */
-export const holdsOneValue = (field: FilterFieldDefinition): boolean => !SEVERAL_VALUE_FIELDS.has(fieldBaseKey(field));
+export const holdsOneValue = (field: FilterFieldDefinition): boolean => !field.severalValues && !SEVERAL_VALUE_FIELDS.has(fieldBaseKey(field));

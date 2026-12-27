@@ -126,7 +126,17 @@ function StatusPills({ org }: { org: OrgRecordOrg }) {
   );
 }
 
-/** Which organization the header works in, since when they are a customer, who to call and where the bill goes. */
+/** A contact has no page of its own: the name opens the list of contacts. A contact may have no name. */
+function ContactName({ name }: { name: string }) {
+  if (!name) return null;
+  return (
+    <HashLink hash="contacts" className="font-medium text-primary hover:underline">
+      {name}
+    </HashLink>
+  );
+}
+
+/** Which organization the header works in, when it was added, who to call and where the bill goes. */
 function OrgLines({
   org,
   summary,
@@ -160,10 +170,10 @@ function OrgLines({
       <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
         {org.createdAt && <span>{t('orgRecord.header.created', { date: formatDate(org.createdAt) })}</span>}
         {typeof siteCount === 'number' && (
-          <span className="inline-flex items-center gap-1">
+          <HashLink hash="sites" className="inline-flex items-center gap-1 text-primary hover:underline">
             <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
             {t('orgRecord.header.sites', { count: siteCount })}
-          </span>
+          </HashLink>
         )}
       </div>
 
@@ -173,7 +183,7 @@ function OrgLines({
           className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm"
         >
           <span className="text-muted-foreground">{t('orgRecord.header.primaryContact')}:</span>
-          <span className="font-medium">{primary.name}</span>
+          <ContactName name={primary.name} />
           {primary.email && (
             <a className="inline-flex items-center gap-1 text-primary hover:underline" href={`mailto:${primary.email}`}>
               <Mail className="h-3.5 w-3.5" aria-hidden="true" />
@@ -196,7 +206,7 @@ function OrgLines({
           <span className="text-muted-foreground">{t('orgRecord.header.noOrgPrimaryContact')}</span>
           <span>
             {t('orgRecord.header.sitePrimaryContact', { siteName: sitePrimary.siteName })}{' '}
-            <span className="font-medium">{sitePrimary.name}</span>
+            <ContactName name={sitePrimary.name} />
           </span>
           {sitePrimary.email && (
             <a className="inline-flex items-center gap-1 text-primary hover:underline" href={`mailto:${sitePrimary.email}`}>

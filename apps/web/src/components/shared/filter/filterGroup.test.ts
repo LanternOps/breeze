@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { FilterCondition } from '@breeze/shared';
-import { holds, mergeChoices, toggleQuickFilter, withCondition } from './filterGroup';
+import { dropOrphans, holds, mergeChoices, toggleQuickFilter, withCondition } from './filterGroup';
 import { CLOSED, OPEN, PRINTER, and } from './testHost';
 import type { QuickFilter } from './types';
 
@@ -71,6 +71,27 @@ describe('a field on which a row can hold several values', () => {
     const on = toggleQuickFilter(and(A, OPEN, B), inC, [inA, inC], severalOf);
     expect(on).toEqual(and(A, OPEN, B, C));
     expect(toggleQuickFilter(on, inA, [inA, inC], severalOf)).toEqual(and(OPEN, B, C));
+  });
+
+  it('"any of" with one value is that value: a chip is on beside it, and a click takes it out', () => {
+    const inB: QuickFilter = { id: 'b', label: 'B', condition: { field: 'team', operator: 'equals', value: 'b' } };
+    expect(holds(and(B), inB.condition, severalOf)).toBe(true);
+    expect(holds(and(inB.condition), B, severalOf)).toBe(true);
+    expect(withCondition(and(A, B), inB.condition, severalOf)).toEqual(and(A, B));
+    expect(toggleQuickFilter(and(A, B), inB, [inA, inB], severalOf)).toEqual(and(A));
+    expect(holds(and({ ...B, value: ['b', 'c'] }), inB.condition, severalOf)).toBe(false);
+  });
+
+  it('a required condition stays while a chip that is on holds it in the other form', () => {
+    const listed: QuickFilter = { id: 'listed', label: 'Listed', condition: OPEN, requires: [B] };
+    const single: QuickFilter = { id: 'single', label: 'Single', condition: PRINTER, requires: [{ field: 'team', operator: 'equals', value: 'b' }] };
+    const before = and(OPEN, PRINTER, B);
+    expect(dropOrphans(before, and(PRINTER, B), [listed, single], severalOf)).toEqual(and(PRINTER, B));
+  });
+
+  it('a second choice of the same value on a field with one value still joins the first', () => {
+    const one = { field: 'stage', operator: 'in', value: ['open'] } as FilterCondition;
+    expect(mergeChoices(and(one), and(one, OPEN), anyChoice)).toEqual(and(OPEN));
   });
 
   it('is on for exactly its own condition', () => {

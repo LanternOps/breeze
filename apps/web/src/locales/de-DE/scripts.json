@@ -1086,6 +1086,16 @@
       "docsLink": "Dokumentation zu benutzerdefinierten Feldern"
     }
   },
+  "scriptFilters": {
+    "category": "Skriptdetails",
+    "search": "Skripte durchsuchen",
+    "builtIn": "Integrierte Skripte",
+    "unknownOrganization": "Unbekannte Organisation",
+    "includesNeverRun": "Einschließlich Skripten, die noch nie ausgeführt wurden",
+    "orNever": "{{condition}}, oder nie",
+    "wholeMonths": "Bei Monaten sind nur ganze Zahlen möglich",
+    "notHere": "Die Skriptliste kann hiernach nicht gefiltert werden"
+  },
   "scriptList": {
     "never": "Niemals",
     "relativeTime": {
@@ -1094,11 +1104,9 @@
       "hoursAgo": "Vor {{count}}h",
       "daysAgo": "Vor {{count}}d"
     },
-    "searchPlaceholder": "Skripte suchen...",
     "filters": {
       "allCategories": "Alle Kategorien",
-      "allLanguages": "Alle Sprachen",
-      "allOs": "Alle Betriebssysteme"
+      "allLanguages": "Alle Sprachen"
     },
     "languages": {
       "powershell": "PowerShell",
@@ -1117,7 +1125,6 @@
       "os": "Betriebssystem",
       "lastRun": "Letzter Lauf"
     },
-    "empty": "Keine Skripte gefunden. Versuchen Sie, Ihre Suche oder Filter anzupassen.",
     "actions": {
       "duplicateTitle": "Skript duplizieren"
     },
@@ -1389,8 +1396,7 @@
     "provenanceTitle": "Nachweis",
     "reviewSummary": "Zusammenfassung der Prüfung",
     "approvedBy": "Freigegeben von",
-    "evidenceErased": "Prüfnachweis gelöscht",
-    "allOrigins": "Alle Herkünfte"
+    "evidenceErased": "Prüfnachweis gelöscht"
   },
   "scriptProposalDetail": {
     "loading": "Wird geladen …",

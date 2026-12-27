@@ -142,7 +142,9 @@ See [Observability Stack](/monitoring/stack/) for the full list of available met
 
 ## Using Health Checks with Load Balancers
 
-Configure your load balancer to probe the health endpoints so unhealthy instances are automatically removed from rotation.
+Configure your load balancer to probe the health endpoints, so that it stops sending requests to an API that is not ready.
+
+The examples have one API container. Several API containers do not work behind your own load balancer alone; use the shipped proxy as described in [Scaling](/deploy/scaling/#several-api-containers).
 
 <Tabs>
   <TabItem label="AWS ALB">
@@ -160,8 +162,7 @@ Target group health check:
   <TabItem label="Nginx">
 ```nginx
 upstream breeze_api {
-    server api1:3001;
-    server api2:3001;
+    server api:3001;
 }
 
 server {
@@ -180,8 +181,7 @@ server {
 backend breeze_api
     option httpchk GET /health/ready
     http-check expect status 200
-    server api1 api1:3001 check inter 30s fall 3 rise 2
-    server api2 api2:3001 check inter 30s fall 3 rise 2
+    server api api:3001 check inter 30s fall 3 rise 2
 ```
   </TabItem>
 </Tabs>

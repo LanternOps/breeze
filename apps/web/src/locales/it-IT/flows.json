@@ -16,6 +16,12 @@
     "trigger": "Trigger",
     "updated": "Aggiornato"
   },
+  "flowFilters": {
+    "refused": {
+      "oneStatus": "L’elenco dei flussi accetta un solo stato alla volta",
+      "notHere": "L’elenco dei flussi non può essere filtrato in base a questo"
+    }
+  },
   "bulk": {
     "tableLabel": "Flussi",
     "open": "Apri",
@@ -400,6 +406,7 @@
   "disable": {
     "title_one": "Disattiva flusso",
     "title_other": "Disattiva {{count}} flussi",
+    "titleNamed": "Disattiva \"{{name}}\"",
     "message_one": "La disattivazione interrompe le nuove esecuzioni e annulla quelle in corso. Potrai riattivare il flusso in seguito.",
     "message_other": "La disattivazione interrompe le nuove esecuzioni di questi flussi e annulla quelle in corso. Potrai riattivare i flussi in seguito.",
     "leftOut_one": "{{count}} dei flussi selezionati viene escluso perché non è abilitato.",
