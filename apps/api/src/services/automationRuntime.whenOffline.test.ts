@@ -327,8 +327,10 @@ describe('an offline device under whenOffline (#15407)', () => {
     expect(result.log.level).toBe('error');
   });
 
-  it.each(ACTIONS)('$type with Skip keeps every other refusal a failure', async ({ run }) => {
-    dispatchMock.mockResolvedValue({ ok: false, code: 'insert_failed', error: 'Could not record the command' });
+  it.each(ACTIONS.flatMap((action) => [
+    'insert_failed', 'maintenance_check_failed', 'device_decommissioned', 'device_pending_assignment',
+  ].map((code) => ({ ...action, code }))))('$type with Skip keeps a $code refusal a failure', async ({ run, code }) => {
+    dispatchMock.mockResolvedValue({ ok: false, code, error: 'Could not record the command' });
 
     const result = await run({ whenOffline: 'skip' });
 

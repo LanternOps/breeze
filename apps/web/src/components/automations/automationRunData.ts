@@ -40,6 +40,16 @@ export function toRunHistoryRun(raw: unknown, automation: { id: string; name: st
       .filter((value): value is string => Boolean(value))
     : [];
 
+  const devicesTotal = Number(run.devicesTargeted ?? 0);
+  const devicesSuccess = Number(run.devicesSucceeded ?? 0);
+  const devicesFailed = Number(run.devicesFailed ?? 0);
+  const devicesCancelled = Number(run.devicesCancelled ?? 0);
+  // The API stores no skipped count. Once a run finished on its own, every
+  // targeted device in no other count was skipped (#15407).
+  const devicesSkipped = status === 'success' || status === 'partial' || status === 'failed'
+    ? Math.max(0, devicesTotal - devicesSuccess - devicesFailed - devicesCancelled)
+    : 0;
+
   return {
     id: asString(run.id) ?? '',
     automationId: automation.id,
@@ -48,11 +58,11 @@ export function toRunHistoryRun(raw: unknown, automation: { id: string; name: st
     startedAt: asString(run.startedAt) ?? new Date().toISOString(),
     completedAt: asString(run.completedAt),
     status,
-    devicesTotal: Number(run.devicesTargeted ?? 0),
-    devicesSuccess: Number(run.devicesSucceeded ?? 0),
-    devicesFailed: Number(run.devicesFailed ?? 0),
-    devicesSkipped: 0,
-    devicesCancelled: Number(run.devicesCancelled ?? 0),
+    devicesTotal,
+    devicesSuccess,
+    devicesFailed,
+    devicesSkipped,
+    devicesCancelled,
     skipReason: asString(run.skipReason),
     triggerKind: isRunTriggerKind(run.triggerKind) ? run.triggerKind : null,
     triggerKey: asString(run.triggerKey) ?? null,

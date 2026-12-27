@@ -52,8 +52,8 @@ export const automationActionSchema = z.discriminatedUnion('type', [
     // #5128 W4 — what to do when the target device is offline at dispatch
     // time. 'queue' (the default) persists the command with a delivery
     // deadline and the agent claims it on its next successful heartbeat;
-    // 'skip' reproduces the pre-#5128 behaviour of failing the step with
-    // `device_offline`. Defaulted rather than optional so a stored action
+    // 'skip' leaves the device out: the step is recorded as skipped, not
+    // failed (#15407). Defaulted rather than optional so a stored action
     // authored before this field existed reads as 'queue'.
     whenOffline: z.enum(['queue', 'skip']).default('queue'),
   }),

@@ -93,7 +93,7 @@ An event Job runs only when the device of the event is in the Job's [device targ
    - **Continue** -- if an action cannot be started on a device, the remaining actions still run on that device.
    - **Stop & Notify** -- if an action cannot be started on a device, the remaining actions do not run on that device, and the selected channel is told. At least one channel is required.
 
-   Only an action that cannot be started or sent counts as failed; one skipped for a maintenance window, an unsupported system or an already current version does not, and what an action does on the device afterwards stops nothing and notifies nobody.
+   Only an action that cannot be started or sent counts as failed; one skipped for an offline device set to Skip, a maintenance window, an unsupported system or an already current version does not, and what an action does on the device afterwards stops nothing and notifies nobody.
 
 8. **Save.** Click **Create Automation** to save and enable the automation.
 
@@ -484,7 +484,7 @@ Executes a script from the Breeze script library on each target device.
 | `scriptId` | Yes | UUID of the script in the library |
 | `parameters` | No | Key-value pairs passed to the script at runtime |
 | `runAs` | No | Execution context: `system` or `user`. Without it the script runs as saved. Naming one needs [`scripts:write`](/features/scripts/#who-can-choose-the-run-as-context). A stored `elevated` is kept |
-| `whenOffline` | No | What to do when a target device is offline: `queue` (default) delivers the run automatically on the device's next successful heartbeat, up to a 7-day deadline; `skip` fails that device immediately instead of waiting. |
+| `whenOffline` | No | What to do when a target device is offline: `queue` (default) delivers the run automatically on the device's next successful heartbeat, up to a 7-day deadline; `skip` leaves that device out: the action is recorded as skipped, not failed. |
 
 In the automation editor this appears as the **Run as** selector, with a **Script default** option that leaves the choice to the script itself. There is no target-session picker here, unlike a run started from a single device: an automation fans out across many machines, so naming one signed-in session would mean nothing.
 
@@ -545,7 +545,7 @@ Runs a raw shell command on each target device.
 |-------|----------|-------------|
 | `command` | Yes | The shell command to execute |
 | `shell` | No | Shell to use: `bash`, `powershell`, or `cmd`. Defaults based on device OS |
-| `whenOffline` | No | What to do when a target device is offline: `queue` (default) delivers the command automatically on the device's next successful heartbeat, up to a 7-day deadline; `skip` fails that device immediately instead of waiting. |
+| `whenOffline` | No | What to do when a target device is offline: `queue` (default) delivers the command automatically on the device's next successful heartbeat, up to a 7-day deadline; `skip` leaves that device out: the action is recorded as skipped, not failed. |
 
 ### deploy_software
 

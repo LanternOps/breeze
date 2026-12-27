@@ -32,6 +32,8 @@
  *    "Automation <name> action <n> failed on <hostname>: <reason>", the reason
  *    being the device's own dispatch error (#10705). Same recipients, title,
  *    device and count — the message body differs.
+ * A third is pinned in its own cases (#15407): an offline device under
+ * `whenOffline: skip` is skipped by legacy but failed by the flow step.
  *
  * Mocked: the BullMQ producers (adds are recorded and `execute-run` jobs are
  * drained by calling the runtime), the automation.started publish, the
