@@ -109,7 +109,10 @@ func TestRebootAndShutdownAreRefusedDuringASection(t *testing.T) {
 }
 
 func TestForceRebootWaitsForSection(t *testing.T) {
-	g := useTestGuard(t, flashguard.WithWaitTiming(5*time.Millisecond, time.Minute))
+	// The waiting reboot takes the lock for each look at the section. On a slow
+	// machine one look outlasts the 50 ms of the other tests, and release would
+	// give up.
+	g := useTestGuard(t, flashguard.WithWaitTiming(5*time.Millisecond, time.Minute), flashguard.WithLockWait(30*time.Second))
 	release, err := g.Enter("bios", "cmd-1", time.Hour)
 	if err != nil {
 		t.Fatalf("Enter: %v", err)
@@ -117,7 +120,10 @@ func TestForceRebootWaitsForSection(t *testing.T) {
 	calls := recordShutdowns(t, nil)
 
 	results := make(chan CommandResult, 1)
-	go func() { results <- ForceReboot(nil) }()
+	ended := make(chan struct{})
+	go func() { defer close(ended); results <- ForceReboot(nil) }()
+	// After a failure too: a reboot that still waits would use the next test's command.
+	t.Cleanup(func() { _ = release(); <-ended })
 
 	select {
 	case result := <-results:
@@ -136,7 +142,7 @@ func TestForceRebootWaitsForSection(t *testing.T) {
 		if result.Status != "completed" {
 			t.Fatalf("result = %+v", result)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("force reboot did not proceed after the section ended")
 	}
 	if got := calls(); len(got) != 1 {
