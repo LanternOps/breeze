@@ -783,22 +783,76 @@ describe('preview port: bulk agent commands gated on removed only (#2465) and co
     await waitFor(() => expect(sendBulkCommand).toHaveBeenCalledWith([DEV_1], 'reboot'));
   });
 
-  it('bulk toast reports how many of the sent commands were queued for offline devices', async () => {
+  it('bulk toast names the sent and the waiting devices apart, each once', async () => {
     vi.mocked(sendBulkCommand).mockResolvedValue({ commands: [{}, {}, {}], failed: [], skipped: [], queuedOffline: [DEV_2, DEV_3] } as never);
     await mount(fleet());
     await bulk('reboot', fleet());
     fireEvent.click(await screen.findByTestId('confirm-bulk-command'));
-    await waitFor(() => expect(messages().some((m) => /2 queued for offline devices/i.test(m))).toBe(true));
+    await waitFor(() => expect(toasts()).toEqual([{
+      type: 'success',
+      message: 'Reboot sent to 1 device. Reboot queued for 2 devices. It runs on each when that device checks in.',
+    }]));
   });
 
-  it('bulk toast omits the queued-offline clause when nothing was queued', async () => {
+  describe('what the bulk toast says of devices that wait', () => {
+    const failure = (deviceId: string) => ({ deviceId, code: 'INSERT_FAILED', message: 'x' });
+    /** Runs the action on the rows, with the server's answer, and gives the toast. */
+    const toastOf = async (action: string, rows: DeviceSummary[], waiting: string[], failed: string[] = []) => {
+      vi.mocked(sendBulkCommand).mockResolvedValue({
+        commands: Array.from({ length: rows.length - failed.length }, () => ({})), failed: failed.map(failure), skipped: [], queuedOffline: waiting,
+      } as never);
+      await mount(rows);
+      await bulk(action, rows);
+      fireEvent.click(await screen.findByTestId('confirm-bulk-command'));
+      await waitFor(() => expect(toasts()).toHaveLength(1));
+      return toasts()[0];
+    };
+    const away = { status: 'offline' } as const;
+    const quarantined = { status: 'quarantined' } as Partial<DeviceSummary>;
+
+    it('one device that waits: queued, not sent', async () => {
+      expect(await toastOf('reboot', [beta(away)], [DEV_2]))
+        .toEqual({ type: 'success', message: 'Reboot queued for 1 device. It runs when the device checks in.' });
+    });
+
+    it('one quarantined device: it waits for the approval, and is not called offline', async () => {
+      const toast = await toastOf('reboot', [beta(quarantined)], [DEV_2]);
+      expect(toast).toEqual({ type: 'success', message: 'Reboot queued for 1 quarantined device. It runs only after somebody approves the device.' });
+    });
+
+    it('a device online, one offline and one quarantined: each in its own sentence', async () => {
+      expect((await toastOf('reboot', [alpha(), beta(away), gamma(quarantined)], [DEV_2, DEV_3])).message).toBe(
+        'Reboot sent to 1 device. Reboot queued for 1 device. It runs when the device checks in. '
+        + 'Reboot queued for 1 quarantined device. It runs only after somebody approves the device.',
+      );
+    });
+
+    it('says the same of another command that waits', async () => {
+      expect((await toastOf('shutdown', [alpha(), beta(away)], [DEV_2])).message)
+        .toBe('Shut down sent to 1 device. Shut down queued for 1 device. It runs when the device checks in.');
+    });
+
+    it('names failures beside waiting devices, without "sent to 0 devices"', async () => {
+      const toast = await toastOf('reboot', [beta(away), gamma(away)], [DEV_2], [DEV_3]);
+      expect(toast.type).toBe('error');
+      expect(toast.message).toMatch(/^Reboot queued for 1 device\. It runs when the device checks in\. 1 failed: /);
+    });
+
+    it('counts only the devices it was sent to now when others failed or wait', async () => {
+      const toast = await toastOf('reboot', [alpha(), beta(away), gamma(away)], [DEV_2], [DEV_3]);
+      expect(toast.type).toBe('error');
+      expect(toast.message).toMatch(/^Reboot sent to 1 device; 1 failed: .*\. Reboot queued for 1 device\. It runs when the device checks in\.$/);
+    });
+  });
+
+  it('bulk toast omits the queued clause when nothing was queued', async () => {
     vi.mocked(sendBulkCommand).mockResolvedValue({ commands: [{}, {}, {}], failed: [], skipped: [], queuedOffline: [] } as never);
     await mount(fleet());
     await bulk('reboot', fleet());
     fireEvent.click(await screen.findByTestId('confirm-bulk-command'));
     await waitFor(() => expect(sendBulkCommand).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(messages().some((m) => /Reboot/.test(m))).toBe(true));
-    expect(messages().some((m) => /queued for offline devices/i.test(m))).toBe(false);
+    expect(messages().some((m) => /queued/i.test(m))).toBe(false);
   });
 
   it.each(['maintenance', 'updating', 'quarantined', 'pending'])('keeps a %s device in the batch: its command queues like any other', async (status) => {
@@ -1635,9 +1689,9 @@ describe('preview port: bulk Lock skips devices whose agent cannot lock (#14375)
 
     fireEvent.click(screen.getByTestId('confirm-bulk-command'));
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
-      type: 'success', message: expect.stringMatching(/1 waiting up to 15 minutes for offline devices, then expiring/),
+      type: 'success', message: 'Lock sent to 1 device. Lock queued for 1 device. It expires if the device does not check in within 15 minutes.',
     })));
-    expect(messages().some((m) => /queued for offline devices/.test(m))).toBe(false);
+    expect(messages().some((m) => /It runs when/.test(m))).toBe(false);
   });
 
   it('refuses outright, sending nothing, when no selected device can be locked', async () => {

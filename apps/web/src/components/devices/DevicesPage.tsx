@@ -1556,40 +1556,41 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
                 hostname: deviceLabelWithHostname(selectedDevices[0].displayName, selectedDevices[0].hostname),
               })
               : t('devicesPage.toasts.rebootAlreadyWaitingFor', { count: skippedCount });
-          const withWaiting = (sentence: string) => (alreadyWaiting ? `${sentence}. ${alreadyWaiting}` : sentence);
           const skippedTail = (skippedCount > 0 && !alreadyWaiting ? t('devicesPage.toasts.alreadyPendingTail', { count: skippedCount }) : '')
             + (lockSkippedCount > 0
               ? t('devicesPage.toasts.lockUnsupportedTail', { count: lockSkippedCount, reasons: lockSkipReasons(lockSkips, t) })
               : '');
-          const queuedTail = queuedCount === 0
-            ? ''
-            : action === 'lock'
-              // #14375: an offline lock waits a few minutes, then expires.
-              ? t('devicesPage.toasts.lockQueuedOfflineTail', { count: queuedCount, minutes: LOCK_OFFLINE_WAIT_MINUTES })
-              : t('devicesPage.toasts.queuedOfflineTail', { count: queuedCount });
-
-          if (failedCount === 0 && successCount === 0 && alreadyWaiting) {
-            showToast({ type: 'warning', message: alreadyWaiting });
-          } else if (failedCount === 0) {
-            showToast({
-              // Nothing sent because every device was skipped is not a success.
-              type: successCount === 0 && lockSkippedCount > 0 ? 'warning' : 'success',
-              message: withWaiting(t('devicesPage.toasts.bulkCommandSent', { action: bulkLabel, count: successCount, queuedTail, skippedTail })),
-            });
-          } else {
-            const failureSummary = summarizeBulkCommandFailures(result.failed ?? []);
-            showToast({
-              type: 'error',
-              message: withWaiting(t('devicesPage.toasts.bulkCommandPartialFailed', {
-                action: bulkLabel,
-                count: successCount,
-                queuedTail,
-                skippedTail,
-                failed: failedCount,
-                failureSummary,
-              })),
-            });
-          }
+          // Each device is counted in one sentence: sent now, waiting for a check-in, or waiting for its approval.
+          const sentCount = successCount - queuedCount;
+          const saysSent = sentCount > 0 || (queuedCount === 0 && !alreadyWaiting);
+          const queuedIds = new Set(result.queuedOffline);
+          const approvalCount = action === 'lock' ? 0
+            : selectedDevices.filter(d => queuedIds.has(d.id) && timingOf(d) === 'waits-for-approval').length;
+          const checkInCount = queuedCount - approvalCount;
+          const queuedSentence = (count: number, key: string) => count === 0 ? [] : [t(/* i18n-dynamic */ `devicesPage.toasts.${key}`, {
+            action: bulkLabel,
+            count,
+            minutes: LOCK_OFFLINE_WAIT_MINUTES,
+            // What was skipped is said once, in the first sentence.
+            skippedTail: saysSent || (key === 'bulkCommandNeedsApproval' && checkInCount > 0) ? '' : skippedTail,
+          })];
+          const failed = { failed: failedCount, failureSummary: summarizeBulkCommandFailures(result.failed ?? []) };
+          const sentences = [
+            ...(saysSent ? [t(/* i18n-dynamic */ `devicesPage.toasts.${failedCount > 0 ? 'bulkCommandPartialFailed' : 'bulkCommandSent'}`, {
+              action: bulkLabel, count: sentCount, skippedTail, ...failed,
+            })] : []),
+            // #14375: an offline lock waits a few minutes, then expires.
+            ...queuedSentence(checkInCount, action === 'lock' ? 'bulkLockQueued' : 'bulkCommandQueued'),
+            ...queuedSentence(approvalCount, 'bulkCommandNeedsApproval'),
+            ...(alreadyWaiting ? [alreadyWaiting] : []),
+            ...(failedCount > 0 && !saysSent ? [t('devicesPage.toasts.bulkCommandFailed', { count: failedCount, failureSummary: failed.failureSummary })] : []),
+          ];
+          showToast({
+            // Nothing sent because every device was skipped is not a success.
+            type: failedCount > 0 ? 'error' : successCount === 0 && (lockSkippedCount > 0 || alreadyWaiting) ? 'warning' : 'success',
+            // The sentence of the sent devices has no full stop of its own.
+            message: sentences.map((sentence, index) => (index < sentences.length - 1 ? sentence.replace(/\.?$/, '.') : sentence)).join(' '),
+          });
           break;
         }
 
