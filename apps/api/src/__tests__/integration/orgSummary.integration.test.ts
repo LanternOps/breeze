@@ -152,7 +152,7 @@ describe('GET /orgs/organizations/:id/summary', () => {
           partnerId: client.env.partner.id,
           orgId: organization.id,
           currencyCode: 'USD',
-          status: 'sent',
+          status: 'overdue',
           dueDate: '2020-01-01',
           total: '100.00',
           amountPaid: '0.00',

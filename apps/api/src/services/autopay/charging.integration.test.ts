@@ -1443,6 +1443,47 @@ it.each([
  expect(await attempts(f.invoice.id)).toHaveLength(1);
  expect(provider.create).toHaveBeenCalledOnce();
 });
+const moveZone=(f:Awaited<ReturnType<typeof fixture>>,timezone:string)=>withSystemDbAccessContext(()=>
+ db.update(partners).set({timezone}).where(eq(partners.id,f.partner.id)));
+const dayAfter=(day:string,days:number)=>new Date(Date.parse(`${day}T00:00:00Z`)+days*86_400_000).toISOString().slice(0,10);
+it('a late charge is not held back by the evening rule',async()=>{
+ const f=await fixture();await moveZone(f,'America/Los_Angeles');
+ // The runs of the announced day were missed: it is 17:26 or 18:26 on that day there, and already the next day in UTC.
+ expect(await runAutopayCollection(new Date(`${dayAfter(f.schedule.collectOn!,1)}T01:26:00Z`))).toMatchObject({attempted:1});
+ expect(provider.create).toHaveBeenCalledOnce();
+});
+it('a due retry is not held back by the evening rule',async()=>{
+ const f=await fixture();await moveZone(f,'America/Los_Angeles');
+ const today=f.schedule.collectOn!;const firstAt=new Date(`${dayAfter(today,-3)}T00:00:00Z`);
+ await withSystemDbAccessContext(async()=>{
+  await db.insert(invoiceCollectionAttempts).values({orgId:f.org.id,invoiceId:f.invoice.id,scheduleId:f.schedule.id,paymentMethodId:f.method.id,
+   attemptNo:1,principalAmount:'100.00',feeAmount:'0.00',currency:'USD',idempotencyKey:`retry-${randomUUID()}`,state:'failed',
+   failureClass:'soft',failureCode:'card_declined',initiatedBy:'scheduler',createdAt:firstAt,updatedAt:firstAt});
+  await db.update(invoiceAutopaySchedules).set({state:'retry_scheduled',stateReason:'soft',attemptCount:1,
+   collectOn:dayAfter(today,-3),nextAttemptAt:new Date(`${today}T00:00:00Z`)}).where(eq(invoiceAutopaySchedules.id,f.schedule.id));
+ });
+ expect(await runAutopayCollection(new Date(`${today}T01:26:00Z`))).toMatchObject({attempted:1});
+ expect(await attempts(f.invoice.id)).toHaveLength(2);
+ expect(provider.create).toHaveBeenCalledOnce();
+});
+it('a time zone changed between the notice and the charge: charged once, not early',async()=>{
+ const west=await fixture();const day=west.schedule.collectOn!;
+ await moveZone(west,'America/Los_Angeles'); // was UTC when the notice went out
+ expect(await runAutopayCollection(new Date(`${day}T01:26:00Z`))).toMatchObject({attempted:0});
+ expect(await runAutopayCollection(new Date(`${day}T08:26:00Z`))).toMatchObject({attempted:1});
+ await moveZone(west,'Pacific/Auckland');
+ await runAutopayCollection(new Date(`${dayAfter(day,1)}T01:26:00Z`));
+ expect(await attempts(west.invoice.id)).toHaveLength(1);
+ expect(provider.create).toHaveBeenCalledOnce();
+});
+it('a time zone moved ahead of UTC after the notice does not bring the charge forward',async()=>{
+ const east=await fixture();const day=east.schedule.collectOn!;
+ await moveZone(east,'Pacific/Auckland');
+ expect(await runAutopayCollection(new Date(`${dayAfter(day,-1)}T20:26:00Z`))).toMatchObject({attempted:0}); // already the day there
+ expect(await runAutopayCollection(new Date(`${day}T00:26:00Z`))).toMatchObject({attempted:1});
+ await runAutopayCollection(new Date(`${day}T08:26:00Z`));
+ expect(await attempts(east.invoice.id)).toHaveLength(1);
+});
 it('requires a fresh notice when terms changed during a charging deferral',async()=>{
  const f=await fixture();const now=new Date();
  await withSystemDbAccessContext(()=>db.update(partners).set({autopayEnabled:false}).where(eq(partners.id,f.partner.id)));
