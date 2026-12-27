@@ -12,7 +12,7 @@ One private note for the orchestrator: none.
 | `/organizations/[id]` | F5 | fixed | `OrgRecordHeader`: "names the day the record was added for a … organization, not since when it is a customer" |
 | `/organizations/[id]` | F6 | fixed | `OrgOverviewTab`: "shows one outstanding amount for each currency, never their sum", "says that the amount could not be loaded after …, not the sum and not zero" |
 | `/organizations/[id]` | F10 | fixed | `OrgServiceTab`: "tells the form how many contracts there are…"; `DeliverableForm`: "says that the choice is cut, and where to file it under another contract" |
-| `/organizations/[id]` | F16 | primary contact and Recent activity fixed; Activity tab outside a search **left** | `OrgRecordHeader`: "the name of the primary contact and the number of sites open their tabs"; `OrgOverviewTab`: "links the person and the resource", "names them without a link when the person may not open them", "gives the person of … no link: it can be a customer of the portal…" |
+| `/organizations/[id]` | F16 | primary contact and Recent activity fixed; Activity tab outside a search **left** | `OrgRecordHeader`: "the name of the primary contact and the number of sites open their tabs"; `OrgOverviewTab`: "links the person and the resource", "names them without a link when the person may not open them", "gives the customer of … no link…", "links the staff member of …" |
 | `/organizations/[id]` | F18 | fixed | same `OrgRecordHeader` test as F16 |
 | `/organizations` | F7 | fixed | `OrganizationsBoardPage.rowMenu`: "a merge refreshes the header switcher…", "when the merged organization was selected, the selection goes to the one it was merged into…", "an import refreshes the header switcher along with the list"; `…unchecked`: "moves the selection to the surviving organization once the merged one has left the list" |
 | `/organizations` | F15 | fixed | `AccountBoardTable`: "the numbers of devices, sites and open tickets open their tab of the organization, not the row", "a number is plain text for a person whose record has no such tab" |
@@ -46,9 +46,9 @@ Review run: in-session reviewer subagent (one round). No high finding.
 
 - Fixed: five integrations were links for a member whose access is limited to some organizations and whom the target refuses; a customer of the portal in Recent activity was linked to the users page; an e-mail or phone link asked about unsaved changes although the page stays.
 - Fixed in another way: Microsoft 365 and DNS filter lost the organization in a new tab, so they are text (see Left).
-- Not changed: the edit form and the move dialog of deliverables also stop at 100 contracts without saying so (F10 is about a new deliverable); the merge from the organization record (see decisions).
+- Not changed: the edit form and the move dialog of deliverables also stop at 100 contracts without saying so (F10 is about a new deliverable); the merge from the organization record (changed in round 2).
 
-## Checks
+## Checks (round 1; the ones of the present head are under Round 2)
 
 | Check | Result |
 |---|---|
@@ -72,10 +72,67 @@ Refused calls: none
 
 ## Decisions for the owner
 
-1. **Merge from the organization record.** It still selects "All organizations" when the merged organization was selected; a test and a comment in the code say that this is on purpose. The list now selects the surviving organization, as the brief asks. Should the record do the same?
+1. **Merge from the organization record:** decided in round 2, it selects the surviving organization.
 2. **"Customer since" is now "Added on"** for every type of organization. Breeze has no other date to show.
 3. **Outstanding invoices** use the same totals as the Invoices tab (issued, not void, balance above zero).
 4. **`?orgId=` links of `/alerts`** keep their hash through the switch. This needed a change in the shared hook; `/alerts` is its only user.
-5. **`mailto:` and `tel:` links never ask about unsaved changes**, on every page with the shared guard.
+5. **`mailto:` and `tel:` links never ask about unsaved changes**, on every page with the shared guard. Since round 2 the browser does not ask either.
 6. **A site with removed devices:** Delete is off in the menu. When only other devices are left, the dialog explains it as before.
 7. The new-deliverable form also offers cancelled and expired contracts, which the server refuses. It was so before and is not in the findings.
+
+# Round 2
+
+All eight points hold in the code and are done.
+
+| # | What changed | Red first |
+|---|---|---|
+| 1 | `useUnsavedGuard.test.ts`: the `mailto:` case is out of `cases`. The rule is next to the clicks that never arm the flag: "a mail or phone link never arms the flag either: only the beforeunload of its own click passes". | yes, for the browser's question |
+| 2 | `unsavedWork.ts`: a click on a `mailto:` or `tel:` link lets exactly the next `beforeunload` pass, for 500 ms at most. `leaving` is not touched. Another click or a navigation of the router ends it at once. `unsavedWork.test.ts` checks both questions: none after the click, asked at the next `beforeunload`, asked after the short time, and a link or another navigation right after the click is asked about. | "neither the page nor the browser asks…": yes, for both schemes. The others were green, they hold the limits |
+| 3 | `OrgOverviewTab.tsx`: a person whose entry names `portal_user` in its details gets no link. The server writes that under two keys, `principal` (portal) and `principalType` (AI for Office); both are read. The rule for `portal.` actions stays. Staff who download a contract document have their link back. | yes, both directions |
+| 4 | `SitesPage.tsx`: the link to the organization also needs `organizations:read`. | yes |
+| 5 | `OrganizationRecordPage.tsx`: a merge selects the surviving organization, with the message "Switched to …" of the list; all organizations when the survivor is not known. Comment and test corrected. The same when the dialog is closed without a result. | yes; "survivor not known" was green, it was the old behaviour |
+| 6 | List of organizations: the selection still moves as soon as the merged organization leaves the list. When the merge then failed, or the server has no record of it any more, and the organization is back, the notice adds "<name> is in the organization list again. Your selection moved to <survivor> while the merge ran." The second sentence only if the page moved it. The selection is not moved back. Two new strings in all 8 locales. | yes (3 tests) |
+| 7 | Every "Try again" on the overview (critical alerts, their mismatch, recent activity) reads the outstanding amount again too. An amount that is there stays until the new one arrives. | yes (4 tests) |
+| 8 | `SitesPage.test.tsx`: without `devices:read` the number of removed devices is there without a link. New `OrganizationsBoardPage.merge.test.tsx`: all organizations when the survivor is not known, after a finished merge and after one without a result. | no, the behaviour was there. With the code taken out all three go red |
+
+## What Chromium does with a mail or phone link
+
+Tried in headless Chromium 159 with a page of a few lines: a click on a `mailto:` or `tel:` link raises `beforeunload` at once, inside the click (0 to 1 ms), and no `pagehide`; the page stays. When a listener stops the event, the browser shows its dialog, at every click.
+
+Then with the real guard module, before and after this round:
+
+| Steps on a page with unsaved work | Head of round 1 | Now |
+|---|---|---|
+| mail link; phone link | browser's dialog | none |
+| mail link twice | two dialogs | none |
+| mail or phone link, then a link to another page | browser's dialog, then our question | our question |
+| mail link, then a reload | two dialogs | one, for the reload |
+| link to another page | our question | our question |
+
+## Tests that use the guard
+
+A search for `unsavedWork` and `useUnsavedGuard` in the tests finds seven files: `useUnsavedGuard`, `unsavedWork`, `navigation`, `orgSwitch`, `aiConversationHandoff.flows`, `ScriptForm`, `Header`. All were run and are green.
+
+## Checks of round 2
+
+`origin/main` had not moved.
+
+| Check | Result |
+|---|---|
+| `npx vitest run` in `apps/web` on the folders of round 1, `components/settings` complete, and the seven files above | 772 files, 12500 passed, 1 todo |
+| `npx vitest run contract` in `apps/api` | 287 files, 9511 passed, 3 skipped |
+| `pnpm pre-pr`, after the last code change | 57 passed, 0 failed, 0 skipped |
+
+Left to CI: the full web suite, the full API unit suite, the integration suites, E2E. Refused calls in round 2: none.
+
+## Not verified in round 2
+
+- Firefox and Safari with a mail or phone link. If one raises the event later than 500 ms after the click, its question appears.
+- Headless Chromium has no program for such links. Whether a system dialog that asks which program to open changes anything was not seen.
+- The pages themselves were not opened in a browser, only the guard module.
+- The new translations were not read by a native speaker.
+
+## Notes
+
+- When only the outstanding amount fails and both lists below load, the overview has no "Try again" to press; a reload of the page reads it. Adding a button was not asked for.
+- The notice about a merge that goes on exists on the list of organizations only. Whoever closes the dialog on the organization record gets the selection moved with its message, and no later word about a merge that fails. It was so before.
