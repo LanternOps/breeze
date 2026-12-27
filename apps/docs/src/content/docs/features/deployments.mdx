@@ -7,7 +7,7 @@ import { Steps, Aside } from '@astrojs/starlight/components';
 
 Use a **software deployment** to install a package on many devices at once. You choose a package version and the target devices, and Breeze installs it immediately, at a set time, or in the next maintenance window. Breeze records the result for each device.
 
-You create software deployments with the [software deployment wizard](#software-deployment-wizard-ui). The **Deployments** tab of **Fleet Management → Software** lists them and shows their progress.
+You create software deployments with the [software deployment wizard](#software-deployment-wizard-ui). The **Deployments** tab of **Fleet → Software** lists them and shows their progress.
 
 <Aside type="caution" title="The generic /deployments API cannot start a deployment">
   Breeze also has a separate API at `/deployments`. It stores deployment records, but it cannot send work to devices, so starting a deployment there is not available. See [Generic Deployments API](#generic-deployments-api). Software deployments use `/software/deployments` and are not affected.
@@ -29,7 +29,7 @@ The only screen that creates deployments is the software deployment wizard. It c
 
 <Steps>
 
-1. Open **Fleet Management → Software** in the sidebar.
+1. Open **Fleet → Software** in the sidebar.
 
 2. Click **Deploy** on a software package to deploy it, or **Bulk Deploy** to start from a device selection and pick the package afterward.
 

@@ -396,7 +396,9 @@
         "bulkFailed": "Toplu {{verb}} başarısız oldu. Tekrar dene.",
         "bulkPartial": "{{succeeded}} {{verb}}, {{skipped}} atlandı{{failedText}}",
         "failedSuffix": ", {{failed}} başarısız oldu",
-        "bulkSuccess": "{{succeeded}} {{verb}}"
+        "bulkSuccess": "{{succeeded}} {{verb}}",
+        "cancelledVerb": "iptal edildi",
+        "deletedVerb": "silindi"
       },
       "cancelConfirm": {
         "title": "Sözleşmeleri iptal et",
@@ -749,7 +751,6 @@
       "columns": {
         "contract": "Sözleşme"
       },
-      "viewContract": "Sözleşmeyi görüntüle",
       "notLinked": "Bağlanmamış",
       "rowSubtitle": "{{date}} tarihinde {{signer}} tarafından {{quoteNumber}} numaralı fiyat teklifiyle kabul edildi",
       "rowSubtitleNoQuote": "{{date}} tarihinde {{signer}} tarafından imzalandı",
@@ -769,7 +770,8 @@
         "closed": "Reddedilen / iptal edilen / süresi dolan"
       },
       "downloadOriginal": "Orijinal",
-      "certifiedUnavailable": "Bu sözleşme için onaylı kopya oluşturulamadı; bunun yerine özgün dosya indirildi."
+      "certifiedUnavailable": "Bu sözleşme için onaylı kopya oluşturulamadı; bunun yerine özgün dosya indirildi.",
+      "linked": "Bir sözleşmeye bağlı"
     },
     "templateEditor": {
       "usage": "{{quotes}} fiyat teklifinde · {{signed}} imzalı anlaşmada kullanılıyor",
@@ -1667,7 +1669,10 @@
             "success": "Sipariş kaydedildi",
             "title": "Sipariş edilen ürünleri işaretleyin",
             "tracking": "Takip numarası",
-            "vendor": "Satıcı"
+            "vendor": "Satıcı",
+            "qtyWrong": "{{items}} için 0'dan büyük bir miktar girin.",
+            "leftOut_one": "Seçilen {{count}} satır zaten siparişte olduğu için dışarıda bırakıldı.",
+            "leftOut_other": "Seçilen {{count}} satır zaten siparişte olduğu için dışarıda bırakıldı."
           },
           "markOrdered": "İşaretleme emri verildi",
           "receive": "İşaret alındı",
@@ -1680,6 +1685,11 @@
             "ordered": "Sipariş verildi",
             "partiallyReceived": "Kısmen alındı",
             "received": "Alındı"
+          },
+          "cancelConfirm": {
+            "title": "Bu sipariş satırı iptal edilsin mi?",
+            "message": "{{qty}} × {{item}} siparişi iptal edildi olarak işaretlenecek. Satır daha sonra yeniden sipariş edilebilir.",
+            "keep": "Satırı koru"
           }
         },
         "itemCount_one": "{{count}} öğe",
@@ -1822,7 +1832,8 @@
       "syncedMinutesAgo": "{{count}} dakika önce senkronize edildi",
       "syncedUnknown": "senkronizasyon zamanı bilinmiyor",
       "toBeDiscontinued": "Üretimi durdurulacak",
-      "warehouses": "Depolar: {{list}}"
+      "warehouses": "Depolar: {{list}}",
+      "limitReached": "İlk {{shown}} ürün gösteriliyor. Diğerlerini bulmak için aramayı daraltın."
     },
     "document": {
       "deviceSet": {
@@ -1843,7 +1854,8 @@
         "loadError": "Bu teklifin müşteri görünümü yüklenemedi.",
         "retry": "Yeniden dene",
         "signatureInert": "Müşteriniz burada imzalar"
-      }
+      },
+      "downloadError": "Teklif PDF'si indirilemedi."
     },
     "page": {
       "accessDenied": "Alıntıları görüntüleme izniniz yok.",
@@ -1855,7 +1867,8 @@
         "partial": "{{succeeded}} {{verb}}, {{skipped}} atlandı{{failedText}}",
         "send": "Gönder",
         "sentVerb": "gönderildi",
-        "success": "{{succeeded}} {{verb}}"
+        "success": "{{succeeded}} {{verb}}",
+        "failedSuffix": ", {{failed}} başarısız oldu"
       },
       "bulkDelete": {
         "message_one": "Seçilen alıntı silinsin mi? Yalnızca TASLAK teklifleri silinir; bu geri alınamaz.",
@@ -2487,7 +2500,8 @@
     "stale": {
       "done": "Değişikliğiniz yapıldı, ancak bu fatura yeniden okunamadı. Burada gördükleriniz eski olabilir.",
       "unknown": "Bu fatura yeniden okunamadı. Burada gördükleriniz eski olabilir."
-    }
+    },
+    "fromContract": "{{name}} sözleşmesinden"
   },
   "invoicesPage": {
     "accessDenied": "Faturaları görüntüleme izniniz yok.",
@@ -2506,7 +2520,8 @@
       "providerQueued": "{{enqueued}} kayıt {{provider}} kuyruğunda",
       "providerQueuedPartial": "{{enqueued}} kayıt {{provider}} kuyruğunda, {{skipped}} atlandı",
       "providerQueuedFailed": "{{enqueued}} kayıt {{provider}} kuyruğunda, {{skipped}} atlandı, {{failed}} kuyruğa alınamadı",
-      "providerFailed": "{{provider}} gönderimi kuyruğa alınamadı. Yeniden deneyin."
+      "providerFailed": "{{provider}} gönderimi kuyruğa alınamadı. Yeniden deneyin.",
+      "failedSuffix": ", {{failed}} başarısız oldu"
     },
     "bulkDelete": {
       "message": "Seçilen {{count}} fatura(lar) silinsin mi? Yalnızca TASLAK faturalar silinecektir; bu geri alınamaz.",
@@ -2960,18 +2975,18 @@
     "turnOff": "Kapat",
     "cancel": "İptal",
     "processingWarning": "Gelecekteki otomatik ödemeler durdurulacaktır. İşlenmekte olan bir banka ödemesi geri çağrılamaz.",
-    "unasked_one": "Henüz istek gönderilmemiş {{count}} müşteri",
-    "unasked_other": "Henüz istek gönderilmemiş {{count}} müşteri",
+    "unasked_one": "Henüz istek gönderilmemiş {{count}} kuruluş",
+    "unasked_other": "Henüz istek gönderilmemiş {{count}} kuruluş",
     "sendNow": "Şimdi gönder",
     "dismiss": "Gizle",
     "select": "Seç",
-    "client": "Müşteri",
+    "client": "Kuruluş",
     "statusLabel": "Durum",
     "method": "Ödeme yöntemi",
     "selectClient": "{{name}} seç",
-    "empty": "Müşteri bulunamadı.",
-    "requestedCount_one": "{{count}} müşteriye istek gönderildi.",
-    "requestedCount_other": "{{count}} müşteriye istek gönderildi.",
+    "empty": "Kuruluş bulunamadı.",
+    "requestedCount_one": "{{count}} kuruluşa istek gönderildi.",
+    "requestedCount_other": "{{count}} kuruluşa istek gönderildi.",
     "chargeDate": "{{date}} tarihinde veya yakınında tahsil edilir",
     "excludeInvoice": "Bu faturayı otomatik ödemelerden hariç tut",
     "excludeRefusedProcessing": "Bu faturanın ödemesi zaten işleniyor ve durdurulamaz. Ödeme tamamlandığında veya başarısız olduğunda faturayı hariç tutabilirsiniz.",
@@ -3095,7 +3110,7 @@
     },
     "needsAttention": {
       "method_unusable": "Kayıtlı ödeme yönteminden tahsilat yapılamıyor.",
-      "stripe_account_changed": "Bu müşteri kaydolduktan sonra bağlı Stripe hesabı değişti.",
+      "stripe_account_changed": "Bu kuruluş kaydolduktan sonra bağlı Stripe hesabı değişti.",
       "key_missing_permissions": "Stripe anahtarında otomatik ödemelerin ihtiyaç duyduğu izinler eksik.",
       "verification_failed": "Banka hesabı doğrulaması başarısız oldu."
     },
@@ -3144,7 +3159,7 @@
     },
     "notEnabled": {
       "title": "Hesabınız için otomatik ödemeler etkin değil",
-      "hint": "Otomatik ödemeler henüz açılmadı. Breeze yöneticinizden etkinleştirmesini isteyin, ardından müşterilerinizden kayıt talep etmek için geri dönün."
+      "hint": "Otomatik ödemeler henüz açılmadı. Breeze yöneticinizden etkinleştirmesini isteyin, ardından kuruluşlarınızdan kayıt talep etmek için geri dönün."
     },
     "invalidOffsetDays": "0 ile 60 arasında tam bir gün sayısı girin veya devralmak için boş bırakın.",
     "invalidCapAmount": "Sıfırdan büyük ve en fazla iki ondalık basamaklı bir tutar girin.",
@@ -3156,9 +3171,10 @@
     "listStale": "Liste yeniden okunamadı. Aşağıdaki durumlar eski olabilir.",
     "sendNowConfirm": {
       "title": "İstekler şimdi gönderilsin mi?",
-      "message_one": "{{count}} müşteri, otomatik ödeme isteyen bir e-posta alacak:",
-      "message_other": "{{count}} müşteri, otomatik ödeme isteyen bir e-posta alacak:"
-    }
+      "message_one": "{{count}} kuruluş, otomatik ödeme isteyen bir e-posta alacak:",
+      "message_other": "{{count}} kuruluş, otomatik ödeme isteyen bir e-posta alacak:"
+    },
+    "selectFirst": "En az bir kuruluş seçin."
   },
   "reminders": {
     "title": "Ödeme hatırlatmaları",
