@@ -152,9 +152,9 @@ export default function DiscoveryProfileList({
       >
         <List className="h-4 w-4" />
       </button>
-      <button
+      {onRun && <button
         type="button"
-        onClick={() => onRun?.(profile)}
+        onClick={() => onRun(profile)}
         disabled={runningProfileId === profile.id}
         aria-label={runLabel}
         aria-busy={runningProfileId === profile.id}
@@ -166,23 +166,23 @@ export default function DiscoveryProfileList({
         ) : (
           <Play className="h-4 w-4" />
         )}
-      </button>
-      <button
+      </button>}
+      {onEdit && <button
         type="button"
-        onClick={() => onEdit?.(profile)}
+        onClick={() => onEdit(profile)}
         className="flex h-8 w-8 items-center justify-center rounded-md border hover:bg-muted"
         title={t('discoveryProfileList.actions.editProfile')}
       >
         <Pencil className="h-4 w-4" />
-      </button>
-      <button
+      </button>}
+      {onDelete && <button
         type="button"
-        onClick={() => onDelete?.(profile)}
+        onClick={() => onDelete(profile)}
         className="flex h-8 w-8 items-center justify-center rounded-md border border-destructive/30 text-destructive hover:bg-destructive/10"
         title={t('discoveryProfileList.actions.deleteProfile')}
       >
         <Trash2 className="h-4 w-4" />
-      </button>
+      </button>}
     </div>
     );
   };

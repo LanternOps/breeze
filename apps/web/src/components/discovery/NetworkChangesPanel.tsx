@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle2, Info, Link2, RefreshCw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { usePermissions } from '@/lib/permissions';
 import { fetchWithAuth } from '../../stores/auth';
 import { DeviceCell } from '../shared/list';
 import { useListFocus } from '../shared/list/useListFocus';
@@ -117,8 +118,13 @@ export default function NetworkChangesPanel({
   const [selectedEventIds, setSelectedEventIds] = useState<Set<string>>(new Set());
   const [bulkNotes, setBulkNotes] = useState('');
   const [bulkWorking, setBulkWorking] = useState(false);
-  const [canAcknowledge, setCanAcknowledge] = useState(true);
-  const [canLinkDevice, setCanLinkDevice] = useState(true);
+  const { can } = usePermissions();
+  // Without the permission nothing is offered. Refused all the same: the panel says so.
+  const mayAcknowledge = can('alerts', 'acknowledge');
+  const [ackRefused, setAckRefused] = useState(false);
+  const canAcknowledge = mayAcknowledge && !ackRefused;
+  const [linkRefused, setLinkRefused] = useState(false);
+  const canLinkDevice = can('devices', 'write') && !linkRefused;
   const [detailEventId, setDetailEventId] = useState<string | null>(null);
   const linkedDeviceIds = useMemo(
     () => [...new Set(changes.map((change) => change.linkedDeviceId).filter((id): id is string => !!id))],
@@ -375,7 +381,7 @@ export default function NetworkChangesPanel({
 
     if (!response.ok) {
       if (response.status === 403) {
-        setCanAcknowledge(false);
+        setAckRefused(true);
       }
       throw new Error(await extractError(response, t('networkChangesPanel.errors.acknowledgeEvent')));
     }
@@ -395,7 +401,7 @@ export default function NetworkChangesPanel({
 
     if (!response.ok) {
       if (response.status === 403) {
-        setCanLinkDevice(false);
+        setLinkRefused(true);
       }
       throw new Error(await extractError(response, t('networkChangesPanel.errors.linkDevice')));
     }
@@ -424,7 +430,7 @@ export default function NetworkChangesPanel({
             body: JSON.stringify({ eventIds, ...(trimmedNotes ? { notes: trimmedNotes } : {}) })
           });
           if (!response.ok) {
-            if (response.status === 403) setCanAcknowledge(false);
+            if (response.status === 403) setAckRefused(true);
             throw new Error(await extractError(response, t('networkChangesPanel.errors.acknowledgeSelected')));
           }
           const payload = await response.json().catch(() => null);
@@ -761,12 +767,12 @@ export default function NetworkChangesPanel({
           </div>
         )}
 
-        {!canAcknowledge && (
+        {ackRefused && (
           <div className="mt-4 rounded-md border border-yellow-500/40 bg-yellow-500/10 px-3 py-2 text-sm text-yellow-800">
             {t('networkChangesPanel.permissionAcknowledge')}
           </div>
         )}
-        {!canLinkDevice && (
+        {linkRefused && (
           <div className="mt-4 rounded-md border border-yellow-500/40 bg-yellow-500/10 px-3 py-2 text-sm text-yellow-800">
             {t('networkChangesPanel.permissionLink')}
           </div>
@@ -809,7 +815,7 @@ export default function NetworkChangesPanel({
 
         {!failed && (
         <>
-        <div className="mt-4 flex flex-col gap-2 rounded-md border bg-muted/20 p-3 lg:flex-row lg:items-center">
+        {mayAcknowledge && <div className="mt-4 flex flex-col gap-2 rounded-md border bg-muted/20 p-3 lg:flex-row lg:items-center">
           <div className="text-sm">
             {t('networkChangesPanel.selectedUnacknowledged', { count: selectedUnacknowledgedIds.length })}
           </div>
@@ -829,7 +835,7 @@ export default function NetworkChangesPanel({
             <CheckCircle2 className="h-4 w-4" />
             {bulkWorking ? t('networkChangesPanel.actions.acknowledging') : t('networkChangesPanel.actions.acknowledgeSelected')}
           </button>
-        </div>
+        </div>}
 
         <ResponsiveTable
           className="mt-6"
@@ -837,14 +843,14 @@ export default function NetworkChangesPanel({
             <table className="min-w-full divide-y">
               <thead className="bg-muted/40">
                 <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                  <th className="px-4 py-3">
+                  {mayAcknowledge && <th className="px-4 py-3">
                     <input
                       type="checkbox"
                       checked={allSelectableSelected}
                       onChange={toggleSelectAll}
                       className="h-4 w-4 rounded border"
                     />
-                  </th>
+                  </th>}
                   <th className="px-4 py-3">{t('networkChangesPanel.columns.event')}</th>
                   <th className="px-4 py-3">{t('networkChangesPanel.fields.profile')}</th>
                   <th className="px-4 py-3">{t('networkChangesPanel.columns.detected')}</th>
@@ -856,13 +862,13 @@ export default function NetworkChangesPanel({
               <tbody className="divide-y">
                 {emptyStateResolving ? (
                   <tr>
-                    <td colSpan={7} className="px-4 py-6 text-center text-sm text-muted-foreground">
+                    <td colSpan={mayAcknowledge ? 7 : 6} className="px-4 py-6 text-center text-sm text-muted-foreground">
                       {t('networkChangesPanel.loading')}
                     </td>
                   </tr>
                 ) : changes.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="px-4 py-6 text-center">
+                    <td colSpan={mayAcknowledge ? 7 : 6} className="px-4 py-6 text-center">
                       {renderEmptyState()}
                     </td>
                   </tr>
@@ -872,7 +878,7 @@ export default function NetworkChangesPanel({
 
                     return (
                       <tr key={change.id} data-focus-row={change.id} className="transition hover:bg-muted/40">
-                        <td className="px-4 py-3">{renderSelectCheckbox(change)}</td>
+                        {mayAcknowledge && <td className="px-4 py-3">{renderSelectCheckbox(change)}</td>}
                         <td className="px-4 py-3">{renderEventInfo(change)}</td>
                         <td className="px-4 py-3 text-sm">{profileName}</td>
                         <td className="px-4 py-3 text-sm">{formatDateTime(change.detectedAt, timezone)}</td>
@@ -902,7 +908,7 @@ export default function NetworkChangesPanel({
                 return (
                   <DataCard key={change.id} rowId={change.id}>
                     <div className="flex items-start gap-3">
-                      <div className="mt-0.5 shrink-0">{renderSelectCheckbox(change)}</div>
+                      {mayAcknowledge && <div className="mt-0.5 shrink-0">{renderSelectCheckbox(change)}</div>}
                       <div className="min-w-0 flex-1">{renderEventInfo(change)}</div>
                     </div>
                     <div className="mt-3 space-y-2 border-t pt-3">

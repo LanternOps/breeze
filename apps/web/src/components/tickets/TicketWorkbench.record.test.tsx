@@ -11,6 +11,8 @@ import { jsonResponse as json, makeTicketDetail as makeTicket, resizeViewport, s
 
 vi.mock('@/stores/aiStore', () => ({ useAiStore: (select: (s: unknown) => unknown) => select({ setPageContext: () => {} }) }));
 type Perm = { resource: string; action: string };
+/** What a technician may do; a case with fewer or more sets its own. */
+const TECHNICIAN: Perm[] = [{ resource: 'tickets', action: 'write' }, { resource: 'organizations', action: 'write' }, { resource: 'time_entries', action: 'write' }];
 const authState = vi.hoisted(() => ({ permissions: [] as Perm[] }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
@@ -48,7 +50,7 @@ const selectOrg = (id: string | null) => useOrgStore.setState({
 const originalMatchMedia = window.matchMedia;
 beforeEach(() => {
   vi.clearAllMocks();
-  authState.permissions = [];
+  authState.permissions = [...TECHNICIAN];
   selectOrg(null);
   runLogoutHooks();
   setViewport(true);
@@ -172,13 +174,16 @@ describe('the header', () => {
   });
 
   it.each([
-    ['no grant', [], {}, ['move-org']],
-    ['tickets:write', ['write'], {}, ['move-org', 'merge']],
-    ['tickets:manage', ['manage'], {}, ['move-org', 'delete']],
-    ['both', ['write', 'manage'], {}, ['move-org', 'merge', 'delete']],
-    ['both, on a merged ticket', ['write', 'manage'], { mergedIntoTicketId: 'tk-9' }, []],
+    ['no grant', [], {}, []],
+    ['tickets:write', ['write'], {}, ['merge']],
+    ['tickets:manage', ['manage'], {}, ['delete']],
+    ['both', ['write', 'manage'], {}, ['merge', 'delete']],
+    // The move re-homes the ticket between organizations: its route asks for both.
+    ['both and organizations:write', ['write', 'manage', 'org'], {}, ['move-org', 'merge', 'delete']],
+    ['all of it, on a merged ticket', ['write', 'manage', 'org'], { mergedIntoTicketId: 'tk-9' }, []],
   ] as const)('Move, Merge and Delete with %s', async (_name, actions, over, offered) => {
-    grant(...actions);
+    grant(...actions.filter((action) => action !== 'org'));
+    if ((actions as readonly string[]).includes('org')) authState.permissions.push({ resource: 'organizations', action: 'write' });
     await open(over);
     const more = screen.queryByTestId('ticket-workbench-more');
     if (more) fireEvent.click(more);

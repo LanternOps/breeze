@@ -941,7 +941,7 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
       if (inFocus) { if (nextOffer) openFocus(nextOffer.ticket); return; }
       if (activeTicket) openFocus(activeTicket);
     },
-    onAssignMe: () => void assignMe(inFocus ? focused : activeTicket),
+    onAssignMe: () => { if (can('tickets', 'write')) void assignMe(inFocus ? focused : activeTicket); },
     onFocusReply: () => (inFocus ? focusTicketId && requestCompose('reply') : actFromBoard('reply')),
     onFocusInternal: () => (inFocus ? focusTicketId && requestCompose('internal') : actFromBoard('internal')),
     onResolve: () => (inFocus ? (focusTicketId && setResolveToken((n) => n + 1)) : actFromBoard('resolve')),

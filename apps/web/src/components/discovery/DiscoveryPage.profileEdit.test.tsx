@@ -7,6 +7,7 @@ import '@/lib/i18n';
 
 // The page with its real form: what an edit sends, for a profile made through
 // the API (several communities, a schedule the form has no fields for).
+vi.mock('../../lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 
 const orgStoreState = {
