@@ -16,6 +16,7 @@ import '@/lib/i18n';
 import { formatDate, formatDateTime } from '@/lib/dateTimeFormat';
 import { useJwtClaims } from '@/lib/authScope';
 import { usePermissions } from '@/lib/permissions';
+import { claimSamePageHashClick } from '@/lib/samePageHashClick';
 import { destinationTarget } from '../layout/orgSwitcherDestinations';
 import { useDiscardGuard } from './useDiscardGuard';
 import { useStableT } from '@/lib/i18n/useStableT';
@@ -1124,6 +1125,7 @@ export default function EnrollmentKeyManager() {
                     {t('enrollmentKeys.noSitesForOrg')}{' '}
                     <a
                       href={isOrgSession ? '/settings/sites' : destinationTarget('sites', formOrgId)}
+                      onClick={(event) => claimSamePageHashClick(event)}
                       className="font-medium underline hover:no-underline"
                     >
                       {t('enrollmentKeys.createASite')}
