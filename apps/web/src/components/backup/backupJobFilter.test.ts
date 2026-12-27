@@ -47,6 +47,17 @@ describe('which jobs the filter leaves', () => {
   });
 });
 
+describe('a condition with a value that is none', () => {
+  it.each(['status', 'config'].flatMap((field) => ['equals', 'in'].flatMap((operator) =>
+    [undefined, null, 7, true, {}, 'running', 'Nightly and more', []].map((value) => [field, operator, value] as const),
+  )))('%s %s %j never throws', (field, operator, value) => {
+    const entry = { field, operator, value } as Entry;
+    expect(() => shown(and(entry))).not.toThrow();
+    if (operator === 'in') expect(shown(and(entry))).toEqual([]);
+    if (operator === 'in' || typeof value !== 'string') expect(backupJobFilterSupports('no')(and(entry)).ok).toBe(false);
+  });
+});
+
 describe('what the list accepts', () => {
   const supports = backupJobFilterSupports('not here');
   it.each(JOB_STATUSES)('the status %s', (value) => {
@@ -135,9 +146,10 @@ describe('what stays when the organization changes', () => {
   it('keeps an old link by the same rule', () => {
     expect(kept('#class=failed&config=Nightly')).toEqual(and(status('failed')));
   });
-  it('drops an "any of" that names a configuration whole, and keeps one of statuses', () => {
+  it('drops an "any of" that names a configuration whole, and keeps one of statuses in its simple form', () => {
     expect(kept(`#${link(or(status('failed'), config('Nightly')))}`)).toBeNull();
-    expect(kept(`#${link(or(status('failed'), status('partial')))}`)).toEqual(and(or(status('failed'), status('partial'))));
+    expect(kept(`#${link(or(status('failed'), status('partial')))}`)).toEqual(or(status('failed'), status('partial')));
+    expect(kept(`#${link(and(or(status('failed'), status('partial')), config('Nightly')))}`)).toEqual(or(status('failed'), status('partial')));
   });
   it.each(['', '#overview', '#overview&job=a', '#config=Nightly', '#restore?snapshot=s1', '#profiles'])('keeps nothing of "%s"', (hash) => {
     expect(jobListAcrossOrgSwitch(hash)).toBeNull();

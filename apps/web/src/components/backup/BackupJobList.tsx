@@ -26,10 +26,12 @@ import { DeviceCell, ObjectList, type ListColumn } from '../shared/list';
 import { Drawer } from '../shared/Drawer';
 import { markHistoryEntry, replaceUrl, URL_CHANGE_EVENT } from '../../lib/replaceUrl';
 import { writeHashKeys } from '../../lib/hashParams';
-import { parseListHash } from '../shared/list/useListHashState';
+import { EmptyState } from '../shared/EmptyState';
+import { LoadErrorState } from '../shared/states/LoadErrorState';
 import { loadErrorFromStatus, type LoadError } from '../shared/states/loadError';
+import { useHashState } from '../../lib/useHashState';
 import BackupJobFilterBar from './BackupJobFilterBar';
-import { BACKUP_JOBS_HASH, BACKUP_JOBS_LEGACY_KEYS, backupJobFilterSupports, jobOfHash, keepListOnJobLink, matchesBackupJob } from './backupJobFilter';
+import { BACKUP_JOBS_LEGACY_KEYS, backupJobFilterSupports, jobOfHash, keepListOnJobLink, matchesBackupJob } from './backupJobFilter';
 import { jobStatusLabels, type JobStatus } from './backupJobFilterCatalog';
 import { useBackupJobActions } from './backupJobListActions';
 
@@ -329,11 +331,12 @@ export default function BackupJobList({ readAgain }: { readAgain?: number }) {
     try {
       setLoading(true);
       setLoadError((prev) => (prev?.kind === 'forbidden' ? prev : null));
-      setDetailsError(undefined);
       const response = await fetchWithAuth('/backup/jobs');
       if (!response.ok) {
-        const refused = loadErrorFromStatus(response.status);
-        if (refused) failure = { ...refused, message: refused.kind === 'forbidden' ? undefined : LIST_FAILED };
+        const read = loadErrorFromStatus(response.status, await response.json().catch(() => null));
+        // The filter runs here and is not part of the request, so the advice of the
+        // time-out state, to narrow the filter, would not help: a plain failure.
+        if (read) failure = { ...read, kind: read.kind === 'timeout' ? 'error' : read.kind, message: read.kind === 'forbidden' ? undefined : read.message ?? LIST_FAILED };
         throw new Error(LIST_FAILED);
       }
       const payload = await response.json();
@@ -381,6 +384,7 @@ export default function BackupJobList({ readAgain }: { readAgain?: number }) {
       }
 
       setLoadError(null);
+      setDetailsError(undefined);
       setSpeeds(nextSpeeds);
       setJobs(nextJobs);
       if (linked) setLookedFor(linked);
@@ -440,7 +444,10 @@ export default function BackupJobList({ readAgain }: { readAgain?: number }) {
     recentlyCancelledRef.current.delete(jobId);
   }, []);
 
+  // Only the newest request for details speaks for the page: an older one neither ends the wait nor reports a failure.
   const detailsAskedRef = useRef(0);
+  const jobDetailsRef = useRef(jobDetails);
+  jobDetailsRef.current = jobDetails;
   const openDetails = useCallback(async (jobId: string) => {
     writeOwnHashKeys({ job: [jobId] });
     if (jobDetails[jobId]) return;
@@ -460,12 +467,12 @@ export default function BackupJobList({ readAgain }: { readAgain?: number }) {
         [jobId]: payload,
       }));
     } catch (err) {
-      // Another job was opened meanwhile, or this one again: this failure says nothing about it.
-      if (mine !== detailsAskedRef.current || jobOfHash(window.location.hash) !== jobId) return;
+      // The panel was closed or shows another job, or an earlier request brought these details.
+      if (mine !== detailsAskedRef.current || jobOfHash(window.location.hash) !== jobId || jobDetailsRef.current[jobId]) return;
       writeOwnHashKeys({ job: null });
       setDetailsError(err instanceof Error ? err.message : 'Failed to fetch backup job details');
     } finally {
-      setLoadingDetailsId((current) => (current === jobId ? null : current));
+      if (mine === detailsAskedRef.current) setLoadingDetailsId(null);
     }
   }, [jobDetails]);
 
@@ -485,9 +492,9 @@ export default function BackupJobList({ readAgain }: { readAgain?: number }) {
   }, [linkedJobMissing, linkedJob, fetchJobs]);
 
   const forbidden = loadError?.kind === 'forbidden';
-  const { actions, element: actionsElement } = useBackupJobActions({
-    rows: jobs,
-    isShown: (job) => !forbidden && matchesBackupJob(job, parseListHash(window.location.hash, BACKUP_JOBS_HASH)),
+  const { actions, question } = useBackupJobActions<BackupJob>({
+    rows: forbidden ? [] : jobs,
+    isShown: matchesBackupJob,
     onBulkStopped: () => setBulkStops((n) => n + 1),
     onStopped,
     onStopFailed,
@@ -721,7 +728,7 @@ export default function BackupJobList({ readAgain }: { readAgain?: number }) {
 
   // With rows on screen a failed read is a line above them; a refusal hides them.
   const listError = forbidden || jobs.length === 0 ? loadError : null;
-  const bannerError = detailsError ?? (listError ? undefined : loadError?.message);
+  const banners = [listError ? undefined : loadError?.message, detailsError].filter((message) => message !== undefined);
 
   return (
     <div className="space-y-5">
@@ -730,11 +737,11 @@ export default function BackupJobList({ readAgain }: { readAgain?: number }) {
         <p className="text-sm text-muted-foreground">{t('backupJobList.trackJobExecutionStatusAndTroubleshootErrors')}</p>
       </div>
 
-      {bannerError && !forbidden && (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">
-          {bannerError}
+      {banners.map((message, index) => (
+        <div key={index} className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">
+          {message}
         </div>
-      )}
+      ))}
 
       {linkedJobNotFound && (
         <div
@@ -753,6 +760,8 @@ export default function BackupJobList({ readAgain }: { readAgain?: number }) {
         </div>
       )}
 
+      {/* Before the list: hash states are read in the order they were mounted. */}
+      <KeepListOnJobLink />
       <ObjectList<BackupJob, unknown>
         listId="backup-jobs"
         label={t('backupJobList.backupJobs')}
@@ -776,10 +785,30 @@ export default function BackupJobList({ readAgain }: { readAgain?: number }) {
         bulkEmptyHint={t('backupJobList.notStoppable')}
         legacyFilterKeys={BACKUP_JOBS_LEGACY_KEYS}
         selectionKey={String(bulkStops)}
-        toolbar={(api) => <BackupJobFilterBar state={api} supports={supports} configs={availableConfigs} />}
+        toolbar={(api) => (
+          <>
+            <BackupJobFilterBar state={api} supports={supports} configs={availableConfigs} />
+            {/* The list says only that it is held then, not that the read behind it failed. */}
+            {api.held && listError && (
+              <div className="order-last w-full">
+                <LoadErrorState
+                  error={listError}
+                  onRetry={() => void fetchJobs()}
+                  title={t('common:list.states.errorTitle')}
+                  size="sm"
+                  testId="backup-jobs-held-error"
+                />
+              </div>
+            )}
+            {question(api)}
+          </>
+        )}
+        // Without any job it is not the filter that leaves none.
+        states={jobs.length === 0
+          ? { noMatch: <EmptyState title={t('common:list.states.emptyTitle')} testId="backup-jobs-state-empty" /> }
+          : undefined}
         testId="backup-jobs"
       />
-      {actionsElement}
 
       <Drawer
         open={!!openJob}
@@ -910,31 +939,45 @@ const SHOWN_MARK = 'backupJobListShown';
 const wasShown = (): boolean => (window.history.state as Record<string, unknown> | null)?.[SHOWN_MARK] === true;
 
 /**
- * The job the address names. The rest of the hash is the list's own. A link to
- * a job over the open list keeps what the list shows. `replaceUrl` announces
- * its rewrites with URL_CHANGE_EVENT, not `hashchange`.
+ * A link to a job over the open list keeps what the list shows. The list reads
+ * the hash through `useHashState`, whose readers all run in one listener, in the
+ * order they were mounted. This one is mounted before the list, so the list
+ * finds its filter already back in the hash. A listener of its own could not
+ * promise that: Chromium runs those of `window` in the order they were added,
+ * capture or not.
  */
+function KeepListOnJobLink(): null {
+  const shown = useRef<string | null>(null);
+  useHashState(null, () => {
+    if (shown.current !== null && !wasShown()) {
+      const next = keepListOnJobLink(window.location.hash, shown.current);
+      if (next !== window.location.hash) replaceUrl(`${window.location.pathname}${window.location.search}${next}`);
+    }
+    shown.current = window.location.hash;
+    if (!wasShown()) markHistoryEntry({ [SHOWN_MARK]: true });
+    return null;
+  });
+  // What the list writes itself is what it shows.
+  useEffect(() => {
+    const note = () => {
+      shown.current = window.location.hash;
+    };
+    note();
+    window.addEventListener(URL_CHANGE_EVENT, note);
+    return () => window.removeEventListener(URL_CHANGE_EVENT, note);
+  }, []);
+  return null;
+}
+
+/** The job the address names. `replaceUrl` announces its rewrites with URL_CHANGE_EVENT, not `hashchange`. */
 function useLinkedJob(): string | null {
   const [job, setJob] = useState<string | null>(null);
   useEffect(() => {
-    let shown = window.location.hash;
-    const apply = () => {
-      shown = window.location.hash;
-      if (!wasShown()) markHistoryEntry({ [SHOWN_MARK]: true });
-      setJob(jobOfHash(shown));
-    };
-    // In the capture phase, so that the list reads the hash with its filter still in it.
-    const keepList = () => {
-      if (wasShown()) return;
-      const next = keepListOnJobLink(window.location.hash, shown);
-      if (next !== window.location.hash) replaceUrl(`${window.location.pathname}${window.location.search}${next}`);
-    };
+    const apply = () => setJob(jobOfHash(window.location.hash));
     apply();
-    window.addEventListener('hashchange', keepList, true);
     window.addEventListener('hashchange', apply);
     window.addEventListener(URL_CHANGE_EVENT, apply);
     return () => {
-      window.removeEventListener('hashchange', keepList, true);
       window.removeEventListener('hashchange', apply);
       window.removeEventListener(URL_CHANGE_EVENT, apply);
     };

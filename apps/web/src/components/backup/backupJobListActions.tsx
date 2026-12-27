@@ -9,9 +9,8 @@ import { formatNumber } from '../../lib/i18n/format';
 import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { bulkResultMessage } from '../shared/list/bulkResultToast';
+import type { ListToolbarApi } from '../shared/list/ObjectList';
 import type { ObjectAction } from '../shared/list/types';
-import { useListSetChange } from '../shared/list/useListSetChange';
-import { BACKUP_JOBS_HASH } from './backupJobFilter';
 
 const UNAUTHORIZED = () => void navigateTo(loginPathWithNext(), { replace: true });
 
@@ -19,6 +18,9 @@ const UNAUTHORIZED = () => void navigateTo(loginPathWithNext(), { replace: true 
 export function isStoppable(status: string): boolean {
   return status === 'running' || status === 'queued';
 }
+
+/** What the list shows now. */
+export type ShownList = Pick<ListToolbarApi, 'filter' | 'unreadableFilter' | 'search' | 'cls' | 'groupIds' | 'held'>;
 
 export interface BackupJobActionRow {
   id: string;
@@ -29,7 +31,7 @@ export interface BackupJobActionRow {
 export interface BackupJobActionOptions<Row extends BackupJobActionRow> {
   rows: Row[];
   /** Whether the list, as it is filtered now, shows the job. */
-  isShown(row: Row): boolean;
+  isShown(row: Row, list: ShownList): boolean;
   /** A stop was accepted for these jobs (the row shows Cancelled until the next poll agrees). */
   onStopped(ids: string[]): void;
   /** A stop failed for a job `onBeginStop` was called for. */
@@ -49,16 +51,13 @@ export interface BackupJobActionOptions<Row extends BackupJobActionRow> {
  */
 export function useBackupJobActions<Row extends BackupJobActionRow>(opts: BackupJobActionOptions<Row>): {
   actions: ObjectAction<Row, unknown>[];
-  element: ReactNode;
+  /** The question before a stop, to draw in the list's toolbar with the list's own state. */
+  question(list: ShownList): ReactNode;
 } {
   const { t } = useTranslation('backup');
   const { rows, isShown, onStopped, onStopFailed, onBeginStop, onBulkStopped, onViewDetails } = opts;
   const [pending, setPending] = useState<{ ids: string[]; bulk: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
-  // The question names jobs of the list as it was: with another filter or search it goes away.
-  useListSetChange(() => {
-    if (!busy) setPending(null);
-  }, BACKUP_JOBS_HASH);
 
   // One toast for a row Stop and for the bulk bar: how many stopped, then what
   // was not. A stop that was recorded but never reached the agent is a warning
@@ -181,32 +180,73 @@ export function useBackupJobActions<Row extends BackupJobActionRow>(opts: Backup
     [onViewDetails, rows, t],
   );
 
-  // A job that ended or left the list while the question was open is not stopped with it.
-  const listed = pending?.ids.filter((id) => rows.some((r) => r.id === id && isStoppable(r.status) && isShown(r))) ?? [];
-  const asked = pending && !busy ? (listed.length > 0 ? { ...pending, ids: listed } : null) : pending;
-  const fewer = (asked?.ids.length ?? 0) < (pending?.ids.length ?? 0);
+  // A list that is refused has no rows: its question does not come back with them.
+  const gone = pending !== null && !busy && rows.length === 0;
+  useEffect(() => {
+    if (gone) setPending(null);
+  }, [gone]);
+
+  const question = (list: ShownList) =>
+    pending && !gone ? (
+      <StopQuestion
+        list={list}
+        ids={pending.ids}
+        rows={rows}
+        isShown={isShown}
+        busy={busy}
+        onChange={(ids) => setPending((prev) => (prev && ids.length > 0 ? { ...prev, ids } : null))}
+        onConfirm={(ids) => void stop({ ...pending, ids })}
+      />
+    ) : null;
+
+  return { actions, question };
+}
+
+interface StopQuestionProps<Row extends BackupJobActionRow> {
+  list: ShownList;
+  ids: string[];
+  rows: Row[];
+  isShown(row: Row, list: ShownList): boolean;
+  busy: boolean;
+  /** The jobs the question is still about; none closes it. */
+  onChange(ids: string[]): void;
+  onConfirm(ids: string[]): void;
+}
+
+/**
+ * Asks before a stop. The list draws it, so both read one state: with another
+ * filter or search the question goes away, and a job that ended or left the
+ * list while it was open is not stopped with the rest.
+ */
+function StopQuestion<Row extends BackupJobActionRow>({ list, ids, rows, isShown, busy, onChange, onConfirm }: StopQuestionProps<Row>) {
+  const { t } = useTranslation('backup');
+  const setKey = JSON.stringify([list.filter, list.unreadableFilter ?? null, list.search, list.cls, list.groupIds]);
+  const [askedOf] = useState(setKey);
+  const sameList = askedOf === setKey && !list.held;
+  const listed = sameList ? ids.filter((id) => rows.some((r) => r.id === id && isStoppable(r.status) && isShown(r, list))) : [];
+  const asked = busy ? ids : listed;
+  const fewer = asked.length < ids.length;
   // For good: a later read that shows the job again does not ask again.
   useEffect(() => {
-    if (fewer) setPending(asked);
+    if (fewer) onChange(asked);
   });
+  if (asked.length === 0) return null;
 
-  const only = asked?.ids.length === 1 ? rows.find((r) => r.id === asked.ids[0]) : undefined;
-  const element = asked ? (
+  const only = asked.length === 1 ? rows.find((r) => r.id === asked[0]) : undefined;
+  return (
     <ConfirmDialog
       open
-      onClose={() => (busy ? undefined : setPending(null))}
-      onConfirm={() => void stop(asked)}
-      title={t('backupJobList.stopTitle', { count: asked.ids.length })}
+      onClose={() => (busy ? undefined : onChange([]))}
+      onConfirm={() => onConfirm(asked)}
+      title={t('backupJobList.stopTitle', { count: asked.length })}
       message={only
         ? t('backupJobList.stopOneMessage', { device: only.deviceName })
-        : t('backupJobList.stopManyMessage', { count: asked.ids.length })}
+        : t('backupJobList.stopManyMessage', { count: asked.length })}
       confirmLabel={t('backupJobList.stop')}
       variant="destructive"
       isLoading={busy}
       confirmTestId="backup-jobs-stop-confirm"
       dialogTestId="backup-jobs-stop-dialog"
     />
-  ) : null;
-
-  return { actions, element };
+  );
 }

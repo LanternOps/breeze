@@ -53,10 +53,11 @@ function meets(job: FilteredJob, entry: Entry): boolean {
     return entry.operator === 'OR' ? entry.conditions.some((c) => meets(job, c)) : entry.conditions.every((c) => meets(job, c));
   }
   const own = entry.field === 'status' ? job.status : job.configName;
-  return entry.operator === 'in' ? (entry.value as unknown[]).includes(own) : own === entry.value;
+  // A link can hold `in` without a list: `supports` holds the list then, but the rows are still asked.
+  return entry.operator === 'in' ? Array.isArray(entry.value) && (entry.value as unknown[]).includes(own) : own === entry.value;
 }
 
-/** Whether the job is in the list, for a filter that `backupJobFilterSupports` takes. */
+/** Whether the job is in the list, for any filter a link can hold; one that `backupJobFilterSupports` refuses is not shown. */
 export function matchesBackupJob(job: FilteredJob, { filter, search }: Pick<ListQueryState, 'filter' | 'search'>): boolean {
   const query = search.trim().toLowerCase();
   const found = query === '' || [job.deviceName, job.deviceHostname ?? '', job.configName].some((text) => text.toLowerCase().includes(query));
@@ -111,6 +112,9 @@ export function jobListAcrossOrgSwitch(hash: string): string | null {
   const { filter, unreadableFilter } = parseListHash(hash, BACKUP_JOBS_HASH);
   // An "any of" that names a configuration cannot lose it: the rest alone would say something else.
   const entries: Entry[] = filter === null ? [] : isAnyOf(filter) ? [filter] : filter.conditions;
-  const kept = unreadableFilter ?? encodeListFilter({ operator: 'AND', conditions: entries.filter((entry) => !namesConfig(entry)) });
+  const rest = entries.filter((entry) => !namesConfig(entry));
+  const only = rest.length === 1 ? rest[0]! : null;
+  // One group that is left is the filter itself: inside another one it could be edited in Advanced only.
+  const kept = unreadableFilter ?? encodeListFilter(only && isGroup(only) ? only : { operator: 'AND', conditions: rest });
   return writeHashKeys('', { filters: kept ? [kept] : null }, []).replace(/^#/, '') || null;
 }
