@@ -337,15 +337,15 @@ describe('loadAccountReadiness', () => {
     expect(result.get(ORG_B)?.tickets).toEqual({ open: 0, awaitingCustomer: 0, slaBreached: 0 });
   });
 
-  it('invoices: outstanding statuses due before today', async () => {
+  it('invoices: the overdue status, as the invoice list counts them', async () => {
     setupDb(new Map([[invoices, [{ orgId: ORG_A, count: '2' }]]]));
     const result = await loadAccountReadiness({ orgIds: [ORG_A, ORG_B], partnerId: PARTNER_ID, sections: { ...NO_SECTIONS, invoices: true } });
 
     const where = compiledWhere(invoices);
     expect(where.sql).toContain('"invoices"."org_id" in (');
-    expect(where.sql).toContain('"invoices"."status" in (');
-    expect(where.sql).toContain('"invoices"."due_date" < CURRENT_DATE');
-    expect(where.params).toEqual([ORG_A, ORG_B, 'sent', 'partially_paid', 'overdue']);
+    expect(where.sql).toContain('"invoices"."status" = ');
+    expect(where.sql).not.toContain('CURRENT_DATE');
+    expect(where.params).toEqual([ORG_A, ORG_B, 'overdue']);
     expect(result.get(ORG_A)?.overdueInvoices).toBe(2);
     expect(result.get(ORG_B)?.overdueInvoices).toBe(0);
   });

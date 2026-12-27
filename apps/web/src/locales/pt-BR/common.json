@@ -1328,7 +1328,8 @@
           "username": "Usuário ou e-mail"
         },
         "help": {
-          "defaultQueue": "Opcional. Usado ao criar tickets a partir de alertas do Breeze."
+          "defaultQueue": "Opcional. Usado ao criar tickets a partir de alertas do Breeze.",
+          "providerFixed": "O provedor de uma conexão salva não pode ser alterado. Adicione uma nova conexão para outro provedor."
         },
         "keepExisting": "(deixe em branco para manter o existente)",
         "placeholders": {
@@ -1363,6 +1364,7 @@
           "credentials": "Credenciais"
         },
         "testDirtyHint": "Salve primeiro — o teste verifica as credenciais armazenadas, não suas edições não salvas.",
+        "testAfterSave": "Você pode testar a conexão em Editar depois de salvá-la.",
         "validation": {
           "nameRequired": "Nome da conexão é obrigatório",
           "validUrl": "Deve ser uma URL válida"
@@ -1444,13 +1446,18 @@
           "editTitle": "Editar conexão PSA"
         },
         "subtitle": "Teste conexões PSA e importe empresas como organizações.",
+        "success": {
+          "created": "Conexão \"{{name}}\" adicionada",
+          "updated": "Conexão \"{{name}}\" salva",
+          "paused": "Conexão \"{{name}}\" pausada",
+          "resumed": "Conexão \"{{name}}\" retomada",
+          "deleted": "Conexão \"{{name}}\" excluída"
+        },
         "test": {
           "failedMessage": "Não foi possível conectar ao provedor PSA.",
           "failedTitle": "Conexão falhou",
           "successMessage": "As credenciais PSA são válidas.",
           "successTitle": "Conexão bem-sucedida",
-          "testing": "Testando {{name}}",
-          "title": "Resultado do teste de conexão",
           "verifyHelp": "Verifique o endereço do servidor, as credenciais e as permissões de API desta conexão.",
           "ticketsNotResumed": "As credenciais funcionam, mas os tickets de alerta continuam pausados. Teste a conexão novamente para retomá-los."
         },
@@ -1475,6 +1482,9 @@
         "ticketCount": "{{filtered}} de {{total}} tickets",
         "title": "Tickets de alertas",
         "unlinked": "Não vinculado",
+        "notCreated": "Não criado",
+        "notCreatedYet": "Ainda não criado",
+        "noTicketNumber": "Sem número de ticket",
         "loadFailed": "Não foi possível carregar os tickets de alerta"
       },
       "PsaAlertTicketingActivity": {
@@ -1486,6 +1496,7 @@
         "actionFailed": "Não foi possível atualizar a atividade dos tickets.",
         "actionSucceeded": "Atividade dos tickets atualizada.",
         "help": "Reprocessar tenta novamente as criações com falha e os alertas sem empresa vinculada. Marcar como tratado interrompe o processamento sem alterar o ticket do PSA.",
+        "helpListedOnly": "Os tickets rejeitados e os vínculos de empresa ambíguos são listados, mas não podem ser reprocessados nem marcados como tratados aqui.",
         "empty": "Nenhum ticket precisa de atenção.",
         "viewAlert": "Ver alerta",
         "createAnyway": "Criar mesmo assim",
@@ -1523,6 +1534,7 @@
       "WebhookDeliveryHistory": {
         "deliveryAttempts": "{{count}} tentativas de entrega",
         "empty": "Ainda não há tentativas de entrega.",
+        "emptyAfterRetention": "Nenhuma tentativa de entrega para mostrar. As tentativas concluídas são excluídas depois de um tempo (90 dias por padrão), portanto as contagens da lista podem incluir tentativas que não são mais mantidas.",
         "headers": {
           "action": "Ação",
           "event": "Evento",
@@ -1530,9 +1542,15 @@
           "timestamp": "Carimbo de data/hora"
         },
         "retrying": "Tentando novamente...",
+        "attempts_one": "{{count}} tentativa",
+        "attempts_other": "{{count}} tentativas",
+        "nextTry": "Próxima tentativa: {{time}}",
+        "organizationNotListed": "Organização fora da sua lista",
+        "organizationNameUnavailable": "Nome da organização não disponível",
         "status": {
           "failed": "Falhou",
           "pending": "Pendente",
+          "waiting": "Aguardando nova tentativa",
           "success": "Sucesso"
         },
         "title": "Histórico de entrega"
@@ -1749,7 +1767,8 @@
           "noPayloadTemplate": "Ainda não há modelo de payload salvo.",
           "payloadPreview": "Prévia do modelo de payload",
           "testEvent": "Evento de teste",
-          "testEventHelp": "Envia um payload de exemplo do evento selecionado para este endpoint.",
+          "testEventHelp": "Envia a mesma mensagem de teste fixa para todos os eventos, com o nome do evento selecionado. Os dados dela contêm apenas message, timestamp e webhookId, não os dados de um evento real.",
+          "inactiveNote": "Este webhook está desativado. Ative-o para enviar um teste ou repetir uma entrega.",
           "title": "Detalhes do webhook"
         },
         "emptySelection": "Selecione um webhook para ver histórico de entrega e ferramentas de teste.",
@@ -2075,6 +2094,8 @@
         },
         "ticketFallback": "chamado",
         "stopTimer": "Parar cronômetro",
+        "longTimer": "Entrada de tempo salva. O cronômetro ficou ligado por {{duration}}. Se você parou de trabalhar antes, corrija o fim.",
+        "openEntry": "Abrir a entrada",
         "descriptionPlaceholder": "Em que você trabalhou?",
         "billable": "Faturável",
         "stopAndSave": "Parar e salvar"
@@ -2085,6 +2106,8 @@
           "approvedImmutable": "Entradas aprovadas só podem ser alteradas por um administrador.",
           "notOwnEntry": "Você só pode editar suas próprias entradas de tempo.",
           "entryBilled": "Esta entrada já foi faturada e não pode ser excluída. Anule a fatura primeiro.",
+          "entryBilledEdit": "Esta entrada já foi faturada. Só a descrição ainda pode ser alterada.",
+          "entryDrawnByBlock": "Esta entrada foi descontada de um bloco de horas pré-pagas. Só a descrição ainda pode ser alterada.",
           "notOwnEntryDelete": "Você só pode excluir suas próprias entradas de tempo.",
           "entryDeleteLost": "A entrada mudou enquanto era excluída. Recarregue e tente novamente.",
           "entryNotFound": "Esta entrada não existe mais."
@@ -2101,6 +2124,10 @@
           "bulkApproved": "{{count}} aprovadas",
           "bulkUnapproved": "{{count}} desaprovadas",
           "entryUpdated": "Entrada atualizada",
+          "entryMoved": "Entrada atualizada. Agora ela está em {{day}}, na semana de {{week}}.",
+          "entryMovedNotKnown": "Nenhuma resposta chegou, então não se sabe se isso foi salvo. Se foi, a entrada agora está em {{day}}, na semana de {{week}}. Verifique ali antes de tentar novamente.",
+          "entryListed": "Entrada atualizada. A folha de ponto a mostra em {{day}}.",
+          "approvalRemoved": "A aprovação foi removida, então ela precisa ser aprovada novamente.",
           "entryDeleted": "Entrada excluída"
         },
         "skipped": {
@@ -2137,6 +2164,19 @@
         "nonBillable": "não faturável",
         "running": "em execução",
         "editEntry": "Editar entrada {{entry}}",
+        "linkMissing": "A entrada deste link não está nesta semana. Ela pode ter sido movida ou excluída.",
+        "times": {
+          "start": "Início",
+          "end": "Fim",
+          "startDay": "Dia de início",
+          "startTime": "Hora de início",
+          "endDay": "Dia do fim",
+          "endTime": "Hora do fim",
+          "duration": "Duração: {{duration}}",
+          "missing": "Informe um dia e um horário.",
+          "skipped": "Este horário não existe nesse dia, porque os relógios são adiantados. Informe outro horário.",
+          "endNotAfterStart": "O fim deve ser posterior ao início."
+        },
         "total": "Total: {{duration}}",
         "billableTotal": "Faturável: {{duration}}",
         "billedVsWorked": "{{worked}} h trabalhadas · {{billed}} h faturadas",
@@ -2425,15 +2465,6 @@
       "FindingsFeed": {
         "title": "Descobertas da frota",
         "description": "Padrões entre dispositivos que valem uma ação em vez de várias",
-        "filters": {
-          "orgLabel": "Filtrar por organização",
-          "kindLabel": "Filtrar por tipo de descoberta",
-          "severityLabel": "Filtrar por gravidade",
-          "statusLabel": "Filtrar por situação",
-          "allOrgs": "Todas as organizações",
-          "allKinds": "Todos os tipos de descoberta",
-          "allSeverities": "Todas as gravidades"
-        },
         "kinds": {
           "metricAnomalyPattern": "Anomalia de métrica",
           "logCorrelation": "Correlação de logs",
@@ -2452,7 +2483,6 @@
           "resolved": "Resolvido"
         },
         "status": {
-          "active": "Abertos e reconhecidos",
           "dismissed": "Descartados",
           "resolved": "Resolvidos"
         },
@@ -2463,8 +2493,6 @@
         "loadMore": "Carregar mais",
         "empty": {
           "title": "A frota está limpa",
-          "noMatchesTitle": "Nenhuma descoberta correspondente",
-          "body": "Nenhuma descoberta corresponde a estes filtros no momento.",
           "orgTitle": "{{name}} não tem achados",
           "orgTitleNameless": "Esta organização não tem achados",
           "bodyClean": "Nenhum achado aberto ou reconhecido no momento."
@@ -3532,6 +3560,37 @@
       "missing": "Não foi possível ler:",
       "condition": "Uma condição",
       "group": "Um grupo de condições"
+    }
+  },
+  "fleetFindingFilters": {
+    "kind": "Tipo de descoberta",
+    "severity": "Gravidade",
+    "object": "descobertas",
+    "organization": "Organização",
+    "organizationNotKnown": "Organização: nome desconhecido",
+    "selectLoaded": "Selecionar todas as descobertas carregadas",
+    "newestOnly": "Somente as {{formatted}} descobertas resolvidas mais recentes são mostradas.",
+    "refused": {
+      "nested": "As condições sobre as descobertas só podem ser unidas com E, fora de um grupo",
+      "twice": "A lista aceita uma única condição neste campo",
+      "notHere": "A lista de descobertas não pode ser filtrada por isto",
+      "organization": "Há uma organização escolhida no topo da página. Escolha lá Todas as organizações para filtrar por outra",
+      "resolvedAlone": "As descobertas resolvidas só podem ser listadas sozinhas, sem outro status"
+    },
+    "dismiss": {
+      "action": "Descartar",
+      "title_one": "Descartar {{formatted}} descoberta?",
+      "title_other": "Descartar {{formatted}} descobertas?",
+      "message": "As descobertas descartadas saem da lista das abertas e reconhecidas. Cada uma pode ser reaberta depois.",
+      "note": "Observação (opcional)",
+      "noteOnEach": "A observação é salva em cada descoberta descartada.",
+      "noteOneOrganization": "As descobertas selecionadas pertencem a várias organizações. É possível adicionar uma observação para as descobertas de uma única organização.",
+      "onlyActive": "Só é possível descartar descobertas abertas e reconhecidas",
+      "done_one": "{{formatted}} descoberta descartada",
+      "done_other": "{{formatted}} descobertas descartadas",
+      "partial": "{{dismissed}} de {{total}} descobertas descartadas",
+      "noAnswer": "não houve resposta, então não se sabe se foi descartada",
+      "failed": "não foi possível descartar"
     }
   },
   "recordPage": {

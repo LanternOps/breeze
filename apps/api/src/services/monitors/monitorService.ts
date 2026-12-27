@@ -529,6 +529,13 @@ export type CreateMonitorOptions = CompileOptions & {
   heldDeliveryChannelIds?: readonly string[];
   /** The actions the definition's source already held: an identity named there was chosen there. */
   heldActions?: readonly unknown[];
+  /**
+   * The caller always rolls this write back: a conversion preview creates the
+   * monitors only to compare behaviour. Nothing is kept, so the saver's own
+   * right to run the actions is judged when the conversion is made, on the
+   * sources that it keeps. Never set it on a write that can commit.
+   */
+  rolledBackTrial?: boolean;
 };
 
 export async function createMonitorDefinition(
@@ -557,7 +564,9 @@ export async function createMonitorDefinition(
     if (error instanceof NetworkCheckAssetError) throw new MonitorValidationError(error.message);
     throw error;
   }
-  await assertMonitorCodeAuthority(executor, auth, { kind: input.kind, ...shape }, false, options.heldActions ?? []);
+  if (!options.rolledBackTrial) {
+    await assertMonitorCodeAuthority(executor, auth, { kind: input.kind, ...shape }, false, options.heldActions ?? []);
+  }
 
   return createValidatedMonitorInTx(input, auth, owner, shape, options, executor);
 }

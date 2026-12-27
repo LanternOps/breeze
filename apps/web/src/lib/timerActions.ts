@@ -3,6 +3,11 @@ import { fetchWithAuth } from '../stores/auth';
 import { runAction } from './runAction';
 import { watchOutcome } from './billingWrite';
 import { requireApiAnswer } from './unknownOutcome';
+import { i18n } from './i18n';
+import { navigateTo } from './navigation';
+import { formatMinutes } from './timeFormat';
+import { showToast } from '../components/shared/Toast';
+import { timesheetDayOf, timesheetWeekOf } from '../components/time/timeEntryDay';
 
 export const TIMER_CHANGED_EVENT = 'breeze:timer-changed';
 export const BILLING_CHANGED_EVENT = 'breeze:billing-changed';
@@ -71,15 +76,42 @@ export async function startTimerAction(
   broadcastTimerChanged();
 }
 
+/** A timer that ran for longer than this was probably forgotten. */
+const LONG_TIMER_MS = 8 * 60 * 60_000;
+
+interface StoppedEntry { id?: string; startedAt?: string; endedAt?: string }
+
+/** The message for a timer that ran long, with a link to its entry. False for any other. */
+function saidLongTimer({ id, startedAt, endedAt }: StoppedEntry): boolean {
+  if (!id || !startedAt || !endedAt) return false;
+  const ran = Date.parse(endedAt) - Date.parse(startedAt);
+  if (!(ran > LONG_TIMER_MS)) return false;
+  const week = timesheetWeekOf(timesheetDayOf(startedAt));
+  showToast({
+    type: 'warning',
+    message: i18n.t('common:longTail.time.TimerWidget.longTimer', { duration: formatMinutes(Math.floor(ran / 60_000)) }),
+    // Until it is dismissed: the person may have to think about when they stopped working.
+    duration: 0,
+    action: {
+      label: i18n.t('common:longTail.time.TimerWidget.openEntry'),
+      onClick: () => void navigateTo(`/timesheet#week=${week}&entry=${encodeURIComponent(id)}`),
+    },
+  });
+  return true;
+}
+
 /**
+ * The stop request takes no end time. After a long run the message links to the
+ * entry on the timesheet, where its end can be corrected.
  * @throws {ActionError} Failures are already toasted by runAction — callers should swallow
  * ActionError (return early on 401) and only toast non-ActionError.
  */
 export async function stopTimerAction(input: { description?: string; isBillable?: boolean } = {}): Promise<void> {
-  await runAction({
+  await runAction<{ data?: StoppedEntry | null } | null>({
     request: () => fetchWithAuth('/time-entries/stop', { method: 'POST', body: JSON.stringify(input) }),
     errorFallback: 'Failed to stop timer',
-    successMessage: 'Time entry saved',
+    // Empty: `saidLongTimer` has said it already.
+    successMessage: (body) => (saidLongTimer(body?.data ?? {}) ? '' : 'Time entry saved'),
     friendly,
   });
   broadcastTimerChanged();

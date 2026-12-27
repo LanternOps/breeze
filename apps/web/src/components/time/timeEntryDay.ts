@@ -47,6 +47,21 @@ export function longestEntryOf(day: string): number {
 }
 
 /**
+ * The instant of a day (`YYYY-MM-DD`) and a time (`HH:MM`) on the person's
+ * clock. Where a clock change makes the time come twice, it is the first; where
+ * it skips the time, the instant is a later time of that day, so a caller that
+ * must not move it compares with `localDayOf` and `clockTimeOf`.
+ */
+export function instantAt(day: string, clock: string): Date {
+  const [y, m, d] = day.split('-').map(Number);
+  const [hours, mins] = clock.split(':').map(Number);
+  const at = new Date(y, m - 1, d, hours, mins);
+  // `new Date(26, …)` is 1926.
+  if (y < 100) at.setFullYear(y, m - 1, d);
+  return at;
+}
+
+/**
  * Start and end of an entry of `minutes` logged for `day`.
  *
  * Today: it ends now. An earlier day: it starts at noon, or at the first moment
@@ -59,14 +74,10 @@ export function longestEntryOf(day: string): number {
 export function entrySpan(day: string, minutes: number, now: Date = new Date(), startTime?: string | null): { start: Date; end: Date } {
   const length = minutes * MINUTE;
   if (day === localDayOf(now)) return { start: new Date(now.getTime() - length), end: now };
-  const [y, m, d] = day.split('-').map(Number);
   const from = (start: number) => ({ start: new Date(start), end: new Date(start + length) });
-  if (startTime) {
-    const [hours, mins] = startTime.split(':').map(Number);
-    return from(new Date(y, m - 1, d, hours, mins).getTime());
-  }
+  if (startTime) return from(instantAt(day, startTime).getTime());
   const { first, last } = sharedPart(day);
-  const noon = new Date(y, m - 1, d, 12).getTime();
+  const noon = instantAt(day, '12:00').getTime();
   const latest = last - length;
   return from(Math.max(first, noon <= latest ? noon : Math.floor(latest / QUARTER) * QUARTER));
 }

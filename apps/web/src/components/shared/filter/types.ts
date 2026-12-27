@@ -74,6 +74,8 @@ export interface PresetChip {
   label: string;
   /** Removes the page's filter: the chip then has a remove button in place of the lock. */
   onRemove?(): void;
+  /** The page's `clearFilters` ends this filter too, so the bar offers Clear for it alone. */
+  clearedWithFilters?: boolean;
   testId?: string;
 }
 
