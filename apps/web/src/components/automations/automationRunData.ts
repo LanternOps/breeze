@@ -44,9 +44,10 @@ export function toRunHistoryRun(raw: unknown, automation: { id: string; name: st
   const devicesSuccess = Number(run.devicesSucceeded ?? 0);
   const devicesFailed = Number(run.devicesFailed ?? 0);
   const devicesCancelled = Number(run.devicesCancelled ?? 0);
-  // The API stores no skipped count. Once a run finished on its own, every
-  // targeted device in no other count was skipped (#15407).
-  const devicesSkipped = status === 'success' || status === 'partial' || status === 'failed'
+  // The API stores no skipped count. In a completed or partial run every targeted
+  // device in no other count was skipped (#15407). A failed run says nothing about
+  // the rest: it may have been closed before its devices were counted or started.
+  const devicesSkipped = status === 'success' || status === 'partial'
     ? Math.max(0, devicesTotal - devicesSuccess - devicesFailed - devicesCancelled)
     : 0;
 
