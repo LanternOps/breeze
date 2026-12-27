@@ -1,4 +1,5 @@
 import { useState, useCallback, useMemo, useEffect, useRef, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import {
   MessageSquare,
@@ -84,10 +85,7 @@ import { useHoldingAreaTriage } from '../../lib/holdingAreaAccess';
 import { hasPermission } from '../../lib/permissions';
 import { useAutopayEnabled } from '../../lib/autopayVisibility';
 import { isNavGateVisible, type NavGateContext } from '../../lib/navGates';
-import { MAX_NAV_PINS, resolveNavPins, toggleNavPin } from '../../lib/navPins';
-import { saveUserPreferences } from '../../lib/userPreferences';
-import { ActionError } from '../../lib/runAction';
-import { showToast } from '../shared/Toast';
+import { MAX_NAV_PINS } from '../../lib/navPins';
 import { WEB_VERSION } from '../../lib/version';
 import { semverCompare, type BetaFeatureKey, type FeatureKey } from '@breeze/shared';
 import MaturityBadge from '../shared/MaturityBadge';
@@ -96,6 +94,7 @@ import { getJwtClaims } from '../../lib/authScope';
 import { REOPEN_EVENT } from '../whatsNew/WhatsNewSplash';
 import BrandHeader from './BrandHeader';
 import RailSectionFlyout from './RailSectionFlyout';
+import { useNavPins } from './useNavPins';
 import { tabbableNodes } from '../shared/tabbable';
 import { ENABLE_EDR_INTEGRATIONS } from '../../lib/featureFlags';
 import { useExtensionNavigation } from '../extensions/useExtensionNavigation';
@@ -602,6 +601,8 @@ const pathAliases: Record<string, string> = {
   // that write them, so the roster entry stays lit (and the AI section open).
   '/ai-agents/fix-memory': '/settings/ai-agents',
   '/ai-agents/fleet-design': '/settings/ai-agents',
+  // The Integrations page is opened from its card on Settings.
+  '/integrations': '/settings',
 };
 
 // Exact alias first, then the alias of the nearest aliased ancestor path
@@ -1101,32 +1102,26 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
     : sectionForPath(resolvedPath);
 
   // --- Pinned pages ---------------------------------------------------------
-  // Read from the account's preferences, which the persisted auth store has
-  // before the server render can know them: the defaults until mounted (#7498).
-  const userId = useAuthStore((s) => s.user?.id);
-  const savedPins = useAuthStore((s) => s.user?.preferences?.navPins);
-  // The list the user just made, shown while (and after) it is saved.
-  const [editedPins, setEditedPins] = useState<string[] | null>(null);
-  useEffect(() => { setEditedPins(null); }, [userId]);
+  const { list: pins, untouched: pinsUntouched, setPinned } = useNavPins(hydrated);
   const pinnableItems = useMemo(
     () => new Map([...navSections, ...(extensionsSection ? [extensionsSection] : [])]
       .flatMap((section) => section.items)
       .map((item) => [item.href, item] as const)),
     [extensionsSection],
   );
-  const pins = editedPins ?? resolveNavPins(hydrated ? savedPins : undefined, new Set(pinnableItems.keys()));
   const activeIsPinned = activeHref !== null && pins.includes(activeHref);
-  const togglePin = async (href: string) => {
-    const next = toggleNavPin(pins, href);
-    setEditedPins(next);
+  const togglePin = (href: string) => {
     if (href === activeHref && !activeIsPinned) setHeldOpen(activeSectionId);
-    try {
-      await saveUserPreferences({ navPins: next }, t('layout.sidebar.pinSaveFailed'));
-    } catch (err) {
-      setEditedPins(null);
-      if (err instanceof ActionError) return; // runAction has shown it, or the sign-in redirect handles a 401
-      showToast({ type: 'error', message: t('layout.sidebar.pinSaveFailed') });
-    }
+    setPinned(href, !pins.includes(href));
+  };
+  // The row goes away with its button: the focus moves to the pin that takes
+  // its place, or to the group, and never back to the top of the page.
+  const unpinRow = (button: HTMLElement, href: string) => {
+    const group = button.closest<HTMLElement>('[role="group"]');
+    const place = group ? Array.from(group.querySelectorAll('button')).indexOf(button as HTMLButtonElement) : -1;
+    flushSync(() => togglePin(href));
+    const left = group?.querySelectorAll('button') ?? [];
+    (left[Math.min(place, left.length - 1)] ?? group)?.focus();
   };
 
   // --- Expanded sections state (with auto-expand for active page) ----------
@@ -1154,20 +1149,21 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
     });
   }, [autoOpenSectionId]);
 
-  // Collapse every section except the one holding the active page, which stays
-  // open so the user never loses sight of where they are. Writes an explicit
-  // flag for every section so auto-expand can't silently re-open a sibling.
+  // Collapse every section except the one that shows the active page, so the
+  // user never loses sight of where they are; a pinned page is in view without
+  // its section. Writes an explicit flag for every section so auto-expand can't
+  // silently re-open a sibling.
   const collapseAllExceptActive = useCallback(() => {
     const next: Record<string, boolean> = {};
     for (const section of navSections) {
-      next[section.id] = section.id === activeSectionId;
+      next[section.id] = section.id === autoOpenSectionId;
     }
     if (extensionsSection) {
-      next[extensionsSection.id] = extensionsSection.id === activeSectionId;
+      next[extensionsSection.id] = extensionsSection.id === autoOpenSectionId;
     }
     setExpandedSections(next);
     saveExpandedSections(next);
-  }, [activeSectionId, extensionsSection]);
+  }, [autoOpenSectionId, extensionsSection]);
 
   // --- Sidebar mode cycling ------------------------------------------------
   // Reads refs (not state) so the one-time window listener below never goes
@@ -1231,6 +1227,13 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
     return true;
   };
 
+  // The user's pins, in the order they were added, without those there is
+  // nothing to show for: no permission, a module that is off, an extension that
+  // is not loaded. Only what the user can see (and unpin) counts for the limit.
+  const isPinVisible = (item: NavItem): boolean =>
+    isNavItemVisible(item) && !(serviceManagementMode !== 'native' && moduleSectionHrefs.has(item.href));
+  const pinnedItems = pins.map((href) => pinnableItems.get(href)).filter((item): item is NavItem => !!item && isPinVisible(item));
+
   const renderNavItem = (item: NavItem, surface: NavSurface = 'sidebar', placement: NavPlacement = 'main') => {
     if (!isNavItemVisible(item)) return null;
     const isActive = item.href === activeHref;
@@ -1258,7 +1261,7 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
     // accessible name carry it.
     const railLabel = item.previewTag ? `${label} (${t('nav.previewTag')})` : label;
     const isPinned = pins.includes(item.href);
-    const pinsFull = !isPinned && pins.length >= MAX_NAV_PINS;
+    const pinsFull = !isPinned && pinnedItems.length >= MAX_NAV_PINS;
     const canPin = labels && surface !== 'flyout' && (placement === 'section' || placement === 'pinned');
     const pinLabel = pinsFull
       ? t('layout.sidebar.pinsFull', { count: MAX_NAV_PINS })
@@ -1378,7 +1381,7 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
         {link}
         <button
           type="button"
-          onClick={() => void togglePin(item.href)}
+          onClick={(event) => (placement === 'pinned' ? unpinRow(event.currentTarget, item.href) : togglePin(item.href))}
           disabled={pinsFull}
           aria-label={pinLabel}
           title={pinLabel}
@@ -1451,24 +1454,18 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
     );
   };
 
-  // The user's pins, in the order they were added. A pin the user has no
-  // permission for is not drawn; with none left the group is not drawn either.
   const renderPinned = (surface: 'sidebar' | 'mobile') => {
-    const isPinVisible = (item: NavItem) =>
-      isNavItemVisible(item) && !(serviceManagementMode !== 'native' && moduleSectionHrefs.has(item.href));
-    const items = pins.map((href) => pinnableItems.get(href)).filter((item): item is NavItem => !!item && isPinVisible(item));
     const labels = surface === 'mobile' || showLabels;
     // Until the user's first pin or unpin, and whenever the list is empty, one
     // line says how the group is filled. Not for a user with no page to pin.
-    const untouched = editedPins === null && (!hydrated || !Array.isArray(savedPins));
-    const showHint = labels && (untouched || items.length === 0) && [...pinnableItems.values()].some(isPinVisible);
-    if (items.length === 0 && !showHint) return null;
+    const showHint = labels && (pinsUntouched || pinnedItems.length === 0) && [...pinnableItems.values()].some(isPinVisible);
+    if (pinnedItems.length === 0 && !showHint) return null;
     return (
-      <div data-testid="sidebar-pinned" role="group" aria-label={t('layout.sidebar.pinned')} className="space-y-px">
+      <div data-testid="sidebar-pinned" role="group" tabIndex={-1} aria-label={t('layout.sidebar.pinned')} className="space-y-px focus:outline-none">
         {labels
           ? <div aria-hidden="true" className="px-3 pb-1 pt-4 text-xs font-semibold text-muted-foreground">{t('layout.sidebar.pinned')}</div>
           : <div className="my-2 border-t" />}
-        {items.map((item) => renderNavItem(item, surface, 'pinned'))}
+        {pinnedItems.map((item) => renderNavItem(item, surface, 'pinned'))}
         {showHint && <p className="text-pretty px-3 pt-1 text-xs text-muted-foreground">{t('layout.sidebar.pinHint')}</p>}
       </div>
     );
@@ -1657,7 +1654,10 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
         className={cn('flex h-16 shrink-0 items-center gap-2 border-b', showLabels ? 'justify-between px-4' : 'justify-center px-2')}
       >
         {/* The rail is too narrow for a readable logo: it keeps the toggle only. */}
-        {showLabels && <BrandHeader logoUrl={brandLogoUrl} name={brandName} pending={brandPending} />}
+        {/* Hidden, not removed, so its size is known when the menu opens again. */}
+        <div className={cn('min-w-0 flex-1', showLabels ? 'flex' : 'hidden')}>
+          <BrandHeader logoUrl={brandLogoUrl} name={brandName} pending={brandPending} />
+        </div>
         <div className="flex shrink-0 items-center">
           {/* Collapse every section except the active one. Only meaningful when
               section labels (and thus expandable groups) are shown. */}

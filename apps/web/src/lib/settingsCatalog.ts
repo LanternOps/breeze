@@ -34,8 +34,9 @@ import type { NavGate } from './navGates';
  * the /settings index page, which the one Settings entry of the sidebar opens:
  * it shows everything except `sidebarOnly` hubs, and a hub page (/settings/ai)
  * shows one group. Gates live here once and are evaluated by `isNavGateVisible`,
- * the predicate the sidebar uses, so the two surfaces can never disagree (settings rule 8: every screen is in the nav,
- * at one URL). Navigation only — no setting changes home.
+ * the predicate the sidebar uses, so the two surfaces can never disagree
+ * (settings rule 8: every screen is in the nav, at one URL). Navigation only —
+ * no setting changes home.
  *
  * `labelKey` is resolved with `t()` against the `common` namespace by default;
  * entries that have no `nav.*` label use an explicit `pages:` key.
@@ -61,9 +62,8 @@ export interface SettingsCatalogEntry extends NavGate {
   icon: LucideIcon;
   group: SettingsGroup;
   /**
-   * A group hub (e.g. Settings → AI), not a settings screen: shown only in the
-   * sidebar Settings group, never as a card on /settings or a hub, and never as
-   * a palette search hit.
+   * A group hub (e.g. Settings → AI), not a settings screen: never a card on
+   * /settings or a hub, and never a palette search hit.
    */
   sidebarOnly?: boolean;
 }
@@ -108,10 +108,9 @@ export const SETTINGS_CATALOG: SettingsCatalogEntry[] = [
   { id: 'flow-limits', name: 'Flow limits', labelKey: card('flowLimits', 'title'), descriptionKey: card('flowLimits', 'description'), href: '/settings/flow-limits', icon: Workflow, group: 'data', requiresFlows: true, requiredPermission: { resource: 'automations', action: 'read' } },
 
   // AI
-  // W04 (#10135): the Settings → AI hub (/settings/ai renders this group). The
-  // sidebar links it; its cards are the entries below. No permission of its
-  // own: the sidebar shows the link while any of those cards passes its gates
-  // (Sidebar isNavItemVisible), so every role that could open one reaches it.
+  // W04 (#10135): the Settings → AI hub (/settings/ai renders this group). Its
+  // cards are the entries below, which /settings shows too, so the menu does
+  // not link the hub itself: it is for links that point at AI settings.
   { id: 'ai', name: 'AI', labelKey: 'nav.sectionAi', href: '/settings/ai', icon: BrainCircuit, group: 'ai', sidebarOnly: true },
   { id: 'ai-agents', name: 'AI Agents', labelKey: 'nav.aiAgents', href: '/settings/ai-agents', icon: Bot, group: 'ai', requiredPermission: { resource: 'ai_agents', action: 'read' } },
   { id: 'ai-usage', name: 'AI Usage', labelKey: 'nav.aiUsage', href: '/settings/ai-usage', icon: BrainCircuit, group: 'ai', partnerScopeOnly: true, requiredPermission: { resource: 'ai_sessions', action: 'use' } },
