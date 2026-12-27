@@ -167,11 +167,6 @@
     "saveAsGroup": "Gerätebedingungen als Gruppe speichern",
     "saveAsGroupTitle": "Speichert die Gerätebedingungen dieses Filters als Gerätegruppe",
     "sitesFailed": "Standorte konnten nicht geladen werden",
-    "devicePicker": {
-      "search": "Geräte suchen",
-      "none": "Keine passenden Geräte",
-      "failed": "Geräte konnten nicht geladen werden"
-    },
     "refused": {
       "nested": "Bedingungen für die Warnung können nur mit UND und außerhalb einer Gruppe verknüpft werden",
       "twice": "Die Liste akzeptiert nur eine Bedingung für dieses Feld",

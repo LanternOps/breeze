@@ -271,7 +271,7 @@ export default function UpdateRingList({
       {rings.length === 0 ? (
         <div className="mt-6"><EmptyState title={t('updateRingList.empty')} variant="plain" testId="update-rings-empty" /></div>
       ) : filteredRings.length === 0 ? (
-        <div className="mt-6"><NoMatchState onClearFilters={() => setQuery('')} variant="plain" testId="update-rings-no-match" /></div>
+        <div className="mt-6"><NoMatchState object={t('common:stateParts.objects.updateRings')} onClearFilters={() => setQuery('')} variant="plain" testId="update-rings-no-match" /></div>
       ) : (
       <div className="mt-6 overflow-x-auto rounded-md border">
         <table className="min-w-full divide-y">

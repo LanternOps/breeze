@@ -79,7 +79,7 @@ afterEach(() => {
 });
 
 describe('Sidebar — Service Management module gate (#5075 W04)', () => {
-  it('shows Service Desk and Billing when the partner runs native', async () => {
+  it('shows Tickets and Service & Billing when the partner runs native', async () => {
     mockPartner('native');
     const { container } = render(<Sidebar currentPath="/" />);
 
@@ -150,7 +150,7 @@ describe('Sidebar — Service Management module gate (#5075 W04)', () => {
 });
 
 describe('Sidebar — Organizations placement (#5075 W04)', () => {
-  it('renders Organizations exactly once, above Devices, and not under Settings', async () => {
+  it('renders Organizations exactly once, among the daily pages', async () => {
     mockPartner('native');
     const { container } = render(<Sidebar currentPath="/" />);
 
@@ -162,10 +162,10 @@ describe('Sidebar — Organizations placement (#5075 W04)', () => {
     const links = container.querySelectorAll(ORGANIZATIONS);
     expect(links).toHaveLength(1);
 
-    // Top-level, right after Dashboard: it precedes Devices in document order.
+    // A daily page, right after Devices & Assets.
     const devices = container.querySelector('a[href="/devices"]');
     expect(devices).not.toBeNull();
-    expect(links[0].compareDocumentPosition(devices!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(devices!.compareDocumentPosition(links[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('keeps Organizations visible when the Service Management module is off', async () => {

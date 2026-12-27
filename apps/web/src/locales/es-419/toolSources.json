@@ -57,7 +57,8 @@
       "scope": "Ámbito",
       "keepExisting": "Déjelo en blanco para conservar la credencial almacenada.",
       "required": "Ingresa las credenciales del método de autenticación seleccionado."
-    }
+    },
+    "thisOrganizationOnlyNamed": "Solo esta organización ({{name}})"
   },
   "detail": {
     "back": "Volver a las fuentes de herramientas",
@@ -90,7 +91,10 @@
       "active": "Activa",
       "error": "Error",
       "disabled": "Deshabilitada"
-    }
+    },
+    "refreshFailed": "No se pudo volver a leer esta fuente de herramientas. Lo que ve puede estar desactualizado.",
+    "stillDiscovering": "El descubrimiento está tardando más de un minuto y continúa en segundo plano.",
+    "checkAgain": "Comprobar de nuevo"
   },
   "tools": {
     "heading": "Herramientas descubiertas",

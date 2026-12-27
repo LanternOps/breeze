@@ -527,6 +527,7 @@ export default function SessionHistory({ onViewDetails, onExport, exporting = fa
         <LoadingState layout="rows" columns={8} testId="session-history-loading" />
       ) : sessions.length === 0 && isFiltered ? (
         <NoMatchState
+          object={t('common:stateParts.objects.sessions')}
           testId="session-history-no-match"
           onClearFilters={() => {
             setSearchText('');

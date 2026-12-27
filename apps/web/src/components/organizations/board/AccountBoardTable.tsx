@@ -112,7 +112,8 @@ export function AccountBoardTable({
         event.preventDefault();
         onOpenRecord(row.org);
       }}
-      className="block max-w-xs truncate text-sm font-medium hover:underline"
+      // In the table a long name leaves the other columns their room at 1024 px.
+      className={`block truncate text-sm font-medium hover:underline ${surface === 'table' ? 'max-w-36 xl:max-w-xs' : 'max-w-xs'}`}
     >
       {row.org.name}
     </a>
@@ -244,10 +245,10 @@ export function AccountBoardTable({
             onSort={() => onSortChange('name')}
             testId="org-board-sort-name"
           />
-          {showSetup && <th className="px-3 py-3 font-medium">{t('orgBoard.columns.setup')}</th>}
-          {showAccount && <th className="px-3 py-3 font-medium">{t('orgBoard.columns.account')}</th>}
+          {showSetup && <th className="px-2 py-3 xl:px-3 font-medium">{t('orgBoard.columns.setup')}</th>}
+          {showAccount && <th className="px-2 py-3 xl:px-3 font-medium">{t('orgBoard.columns.account')}</th>}
           {showIntegrations && (
-            <th className="px-3 py-3 font-medium" data-testid="org-board-col-integrations">
+            <th className="px-2 py-3 xl:px-3 font-medium" data-testid="org-board-col-integrations">
               {t('orgBoard.columns.integrations')}
             </th>
           )}
@@ -292,28 +293,28 @@ export function AccountBoardTable({
               } ${isDropTarget ? 'border-t-2 border-t-primary' : ''} ${highlighted ? 'bg-primary/5 ring-1 ring-inset ring-primary/40' : ''}`}
             >
               {manualOrder && <td className="px-2 py-3">{renderHandle(row)}</td>}
-              <td className="px-3 py-3">
+              <td className="px-2 py-3 xl:px-3">
                 <div className="min-w-0">
                   {renderName(row, index, 'table')}
                   {renderMeta(row)}
                 </div>
               </td>
               {showSetup && (
-                <td className="px-3 py-3">
+                <td className="px-2 py-3 xl:px-3">
                   <ReadinessChips row={row} section="setup" />
                 </td>
               )}
               {showAccount && (
-                <td className="px-3 py-3">
+                <td className="px-2 py-3 xl:px-3">
                   <ReadinessChips row={row} section="account" />
                 </td>
               )}
               {showIntegrations && (
-                <td className="px-3 py-3">
+                <td className="px-2 py-3 xl:px-3">
                   <IntegrationBadges row={row} psaProvider={psaProvider} tabIndex={rowTabIndex(org)} />
                 </td>
               )}
-              {showTickets && <td className="px-3 py-3">{renderTickets(row)}</td>}
+              {showTickets && <td className="px-2 py-3 xl:px-3">{renderTickets(row)}</td>}
               <td className="px-2 py-3 text-right">{renderMenu(row, 'table')}</td>
             </tr>
           );

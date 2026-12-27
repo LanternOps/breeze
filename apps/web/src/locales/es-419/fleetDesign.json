@@ -62,7 +62,12 @@
         "invalidRecipients": "No se pudo establecer tu cuenta como destinatario del diseñador. Agrega uno en Configuración → Agentes de IA."
       }
     },
-    "evidenceTruncated": "Se acortó la evidencia: este diseño no vio toda la flota."
+    "evidenceTruncated": "Se acortó la evidencia: este diseño no vio toda la flota.",
+    "sitesLoadError": "No se pudieron cargar las sedes.",
+    "runFailed": "La ejecución terminó sin un diseño de flota.",
+    "openRun": "Abrir la ejecución",
+    "openDesign": "Abrir este diseño",
+    "newestOnly": "Solo se muestran los {{count}} diseños más recientes."
   },
   "sections": {
     "found": "Qué se encontró",
@@ -133,7 +138,9 @@
     "rollback": "Revertir lo aplicado",
     "rollbackDone": "Se revirtieron {{count}} elemento(s).",
     "rollbackRefused": "Algunos elementos no se pudieron revertir:",
-    "close": "Cerrar"
+    "close": "Cerrar",
+    "rollbackConfirmTitle": "¿Revertir este diseño?",
+    "rollbackConfirmBody": "Se deshacen los grupos de dispositivos, las políticas y los roles que estableció este diseño. Lo que cambió desde entonces queda como está y los scripts creados permanecen en la biblioteca."
   },
   "errors": {
     "genericPreview": "No se pudo obtener la vista previa de este diseño de flota.",
@@ -160,6 +167,12 @@
       "item": "Elemento",
       "scope": "Función / política",
       "detail": "Detalle"
+    },
+    "kinds": {
+      "watch": "Vigilancia",
+      "rule": "Regla",
+      "assignment": "Asignación",
+      "group_member": "Miembro del grupo"
     }
   },
   "evidence": {

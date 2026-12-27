@@ -167,6 +167,25 @@ describe('ScriptList on the shared list', () => {
   });
 });
 
+it('a long organization name leaves the name of the script whole', async () => {
+  window.history.replaceState(null, '', '/scripts');
+  const script: Script = {
+    id: 'long', name: 'Restart the print spooler', language: 'bash', category: 'Other', osTypes: ['linux'], orgId: 'o-1', partnerId: null, isSystem: false,
+    createdAt: '2026-02-09T10:00:00.000Z', updatedAt: '2026-02-09T10:00:00.000Z',
+  };
+  const org = 'The Very Long Name Of An Organization With Several Branches Ltd';
+  render(<ScriptList scripts={[script]} organizations={[{ id: 'o-1', name: org }]} />);
+  const table = within(await screen.findByTestId('script-table'));
+  const name = table.getByTestId('script-name-long');
+  // jsdom has no layout: the badge goes to a line of its own, and is what is cut there.
+  expect(name.parentElement).toHaveClass('flex-wrap');
+  expect(name).toHaveClass('max-w-full');
+  const badge = table.getByTestId('scope-badge');
+  expect(badge).toHaveClass('max-w-full');
+  expect(badge).toHaveAttribute('title', org);
+  expect(within(badge).getByText(org)).toHaveClass('truncate');
+});
+
 describe('ScriptList: the keyboard focus', () => {
   it('goes to the search after Clear filters', async () => {
     const user = userEvent.setup();

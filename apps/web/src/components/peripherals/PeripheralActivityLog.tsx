@@ -191,7 +191,7 @@ export default function PeripheralActivityLog({
           <div className="space-y-4">
         {events.length === 0 ? (
           filters.some(Boolean) ? (
-            <NoMatchState onClearFilters={clearFilters} testId="peripheral-activity-no-match" />
+            <NoMatchState object={t('common:stateParts.objects.events')} onClearFilters={clearFilters} testId="peripheral-activity-no-match" />
           ) : (
             <EmptyState title={t("peripheralActivityLog.empty")} testId="peripheral-activity-none" />
           )

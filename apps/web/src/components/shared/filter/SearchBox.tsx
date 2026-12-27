@@ -32,7 +32,8 @@ export function SearchBox({ value, onChange, scope, wait = true, testId }: { val
   };
 
   return (
-    <div className="flex shrink-0 items-center gap-2 max-sm:min-h-10 sm:w-44 xl:w-56">
+    // From its base width it takes free space of the bar, up to a limit, so a longer hint is read whole.
+    <div className="flex shrink-0 items-center gap-2 max-sm:min-h-10 sm:w-44 sm:max-w-96 sm:grow xl:w-56">
       <Search className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
       <input
         type="text"

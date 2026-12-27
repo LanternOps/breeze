@@ -344,7 +344,8 @@
       "prefix": "« {{value}} » : longueur de préfixe doit être de 0 à 32",
       "subnetRequired": "Au moins une adresse sous-réseau ou IP est requise.",
       "subnetTooLarge": "\"{{value}}\" : le sous-réseau est trop grand. L’agent ignore les sous-réseaux de plus de {{limit}} adresses (plus grands qu’un /16); divisez-le en plages plus petites",
-      "communityRequired": "Sans communauté, ces paramètres ne collectent aucune donnée SNMP. Saisissez-en une (de nombreux appareils utilisent « public ») ou désactivez la méthode SNMP."
+      "communityRequired": "Sans communauté, ces paramètres ne collectent aucune donnée SNMP. Saisissez-en une (de nombreux appareils utilisent « public ») ou désactivez la méthode SNMP.",
+      "dayOfMonthRequired": "Entrez un jour de 1 à 28."
     },
     "actions": {
       "saveProfile": "Enregistrer le profil"
@@ -594,7 +595,8 @@
       "resetFilters": "Réinitialisation des filtres",
       "clearFilters": "Effacer les filtres",
       "loadMore": "Charger plus",
-      "loadingMore": "Chargement de la suite..."
+      "loadingMore": "Chargement de la suite...",
+      "showAcknowledged": "Afficher aussi les événements reconnus"
     },
     "columns": {
       "detected": "Détecté",
@@ -610,7 +612,8 @@
       "noProfilesDescription": "Les événements de changement de réseau sont créés par les profils de découverte. Créez un profil et activez Alerting pour enregistrer les appareils nouveaux, modifiés ou disparus.",
       "noProfilesTitle": "Configurez un profil de découverte réseau pour commencer à suivre les changements.",
       "profileAlertingDisabled": "Les scans de découverte sur « {{profile}} » n’enregistreront pas les modifications tant que l’alerte n’est pas activée sur ce profil.",
-      "enableAlertingSuffix": "dans les paramètres du profil (onglet Profils) pour commencer à suivre les changements réseau."
+      "enableAlertingSuffix": "dans les paramètres du profil (onglet Profils) pour commencer à suivre les changements réseau.",
+      "noneUnacknowledged": "Aucun événement de changement non reconnu."
     },
     "errors": {
       "acknowledgeEvent": "Impossible d’accuser réception de l’événement",
