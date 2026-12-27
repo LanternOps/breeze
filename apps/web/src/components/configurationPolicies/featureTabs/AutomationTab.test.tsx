@@ -315,7 +315,7 @@ describe('AutomationTab — what a failed step does', () => {
     const meaning = screen.getByTestId('automation-failed-step-meaning');
     expect(meaning).toHaveTextContent(/only a step that cannot be started or sent counts as failed/i);
     expect(meaning).toHaveTextContent(/skipped for a maintenance window, an unsupported system or an already current version does not/i);
-    // Only the listed skips are not failures: no general word about skipping.
+    // This tab offers no offline option, so only these skips are named: no general word about skipping.
     expect(meaning).not.toHaveTextContent(/a skipped step/i);
     expect(meaning).toHaveTextContent(/afterwards stops nothing and notifies nobody/i);
   });

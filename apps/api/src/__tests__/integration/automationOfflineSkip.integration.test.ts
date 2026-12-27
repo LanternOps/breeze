@@ -34,6 +34,8 @@ import {
   notificationChannelConfigs,
   notificationChannels,
   scripts,
+  softwareCatalog,
+  softwareVersions,
 } from '../../db/schema';
 import {
   type AutomationAction,
@@ -50,9 +52,10 @@ import { getTestDb } from './setup';
 const { sendWebhookNotificationMock, maintenance, stall } = vi.hoisted(() => ({
   sendWebhookNotificationMock: vi.fn(),
   maintenance: { active: false },
-  // When armed, the first attempt hangs on its first ledger write after the
-  // dispatch transaction committed: a stalled worker.
-  stall: { arm: null as null | { reached: () => void; released: Promise<void> } },
+  // When armed, the first attempt hangs on a ledger write made after a dispatch
+  // transaction committed (one per action; `skipWrites` lets some through): a
+  // stalled worker.
+  stall: { arm: null as null | { reached: () => void; released: Promise<void>; skipWrites?: number } },
 }));
 vi.mock('../../services/eventBus', () => ({ publishEvent: vi.fn().mockResolvedValue('event-id') }));
 vi.mock('../../services/notificationSenders', async (importOriginal) => ({
@@ -74,7 +77,9 @@ vi.mock('../../services/automationActionResults', async (importOriginal) => {
     ...actual,
     recordAutomationActionDispatch: async (...args: Parameters<typeof actual.recordAutomationActionDispatch>) => {
       const held = stall.arm;
-      if (held) {
+      if (held?.skipWrites) {
+        held.skipWrites -= 1;
+      } else if (held) {
         stall.arm = null;
         held.reached();
         await held.released;
@@ -93,7 +98,13 @@ type OnFailure = 'stop' | 'continue' | 'notify';
 type FirstAction = 'run_script' | 'execute_command';
 type Lane = 'standalone' | 'configuration policy';
 
-async function fixture(lane: Lane, first: FirstAction, onFailure: OnFailure) {
+async function fixture(
+  lane: Lane,
+  first: FirstAction,
+  onFailure: OnFailure,
+  /** A notification first, then the skipped action, then a software deployment. */
+  deployLast = false,
+) {
   const adminDb = getTestDb();
   const partner = await createPartner();
   const org = await createOrganization({ partnerId: partner.id });
@@ -130,10 +141,28 @@ async function fixture(lane: Lane, first: FirstAction, onFailure: OnFailure) {
     config: { url: 'https://hooks.example.invalid/automation', method: 'POST' },
   });
 
-  const actions = [
-    first === 'run_script'
-      ? { type: 'run_script', scriptId: script!.id, whenOffline: 'skip' }
-      : { type: 'execute_command', command: 'synthetic-skip-first', whenOffline: 'skip' },
+  const [catalogItem] = await adminDb.insert(softwareCatalog).values({
+    orgId: org.id, name: `offline-skip-${randomUUID()}`, vendor: 'synthetic',
+  }).returning({ id: softwareCatalog.id });
+  await adminDb.insert(softwareVersions).values({
+    catalogId: catalogItem!.id,
+    version: '1.0.0',
+    isLatest: true,
+    fileType: 'deb',
+    supportedOs: ['linux'],
+    downloadUrl: 'https://downloads.example.invalid/synthetic.deb',
+    checksum: 'a'.repeat(64),
+  });
+
+  const skipped = first === 'run_script'
+    ? { type: 'run_script', scriptId: script!.id, whenOffline: 'skip' }
+    : { type: 'execute_command', command: 'synthetic-skip-first', whenOffline: 'skip' };
+  const actions = deployLast ? [
+    { type: 'send_notification', notificationChannelId: channel!.id },
+    skipped,
+    { type: 'deploy_software', catalogId: catalogItem!.id },
+  ] : [
+    skipped,
     // Would queue for the offline device if it were dispatched.
     { type: 'execute_command', command: 'synthetic-skip-later', whenOffline: 'queue' },
     { type: 'send_notification', notificationChannelId: channel!.id },
@@ -295,6 +324,44 @@ describe.each(['standalone', 'configuration policy'] as const)('an offline devic
       expect(resumed).toMatchObject({ status: 'completed', devicesFailed: 0 });
       expect(await f.state()).toEqual(LEFT_OUT);
       expect(sendWebhookNotificationMock).not.toHaveBeenCalled();
+    }, 60_000);
+
+    runDb(`${first} after a notification: a software deployment that follows is not started, also by a replay with the device online`, async () => {
+      const f = await fixture(lane, first, 'stop', true);
+      // The notification counts as the device's own success, as for every skip beside one.
+      const expected = {
+        actions: [['succeeded', expect.any(String)], ['skipped', OFFLINE], ['skipped', LATER]],
+        notified: false,
+        device: { status: 'success', error: null },
+        run: { status: 'completed', succeeded: 1, failed: 0 },
+        commands: 0,
+      };
+      let release!: () => void;
+      const released = new Promise<void>((resolve) => { release = resolve; });
+      const reached = new Promise<void>((resolve) => { stall.arm = { reached: resolve, released, skipWrites: 1 }; });
+
+      // Stalled after the skip committed: the replay goes through the deployment's batch claim.
+      const stalled = f.execute();
+      await reached;
+      await f.setOnline();
+      expect(await f.execute()).toMatchObject({ status: 'completed', devicesFailed: 0 });
+      expect(await f.state()).toEqual(expected);
+      release();
+      expect(await stalled).toMatchObject({ status: 'completed', devicesFailed: 0 });
+
+      expect(await f.state()).toEqual(expected);
+      expect(sendWebhookNotificationMock).toHaveBeenCalledTimes(1);
+    }, 60_000);
+
+    runDb(`${first} with continue: a software deployment that follows is dispatched`, async () => {
+      const f = await fixture(lane, first, 'continue', true);
+
+      await f.execute();
+
+      const state = await f.state();
+      expect(state.actions.slice(0, 2).map(([status]) => status)).toEqual(['succeeded', 'skipped']);
+      expect(state.actions[2]![1]).not.toBe(LATER);
+      expect(state.commands).toBe(1);
     }, 60_000);
 
     runDb(`${first}: concurrent attempts reach the same result`, async () => {
