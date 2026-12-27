@@ -1,10 +1,50 @@
 # Handoff: Reboot on the device page waits for an offline device
 
-**PR:** #15331, https://github.com/LanternOps/breeze/pull/15331 (open, base `main`, head `feat/device-page-offline-reboot` at `0a27d223de`). Not merged, issue not closed.
+**PR:** #15331, https://github.com/LanternOps/breeze/pull/15331 (open, base `main`, head `feat/device-page-offline-reboot` at `feeb926f43` after round 2). Not merged, issue not closed.
 
 ## Release note line
 
-- **Reboot** on the device page can now be used while the device is not online, as in the device list. It is queued and runs when the device checks in again; the confirmation says so and names where you can cancel it until then (**Queued actions** on the **Overview** tab). **Shut down** and **Reboot in safe mode** still need an online device.
+- **Reboot** on the device page can now be used while the device is not online, as in the device list. It is queued and runs when the device checks in again; the confirmation says so and names where you can cancel it until then (**Queued actions** on the **Overview** tab). **Shut down** and **Reboot in safe mode** still need an online device. While a reboot is already waiting for a device, a second one from the device page, the ticket and incident menus or the device list is refused, and the message says where to cancel the waiting one.
+
+## Round 2
+
+Head read by the review: `0a27d223de`. Head now: `feeb926f43`.
+
+| Point | What changed | Red first |
+|---|---|---|
+| 1. Second reboot | `commands.ts`: single route 409 `ALREADY_PENDING` with `commandId`, bulk route `skipped` with the same code. Only a `pending` reboot counts that has not passed its deadline and that was not queued under another organization (the claim never hands that one over). Other power commands do no lookup. The self-limiting comment is corrected. Web: device page, ticket and incident menus, grid card, row menu and bulk say that one is already waiting and where to cancel it; the bulk message counts these apart from failures, and is a warning when nothing was sent. Docs: `devices.mdx`, `commands.mdx`, `api.mdx`. | Yes: unit tests, the integration test on a real Postgres (red with the old route file), web tests. The ticket menu test was written together with the change and was not seen red. |
+| 2. Expiry | One sentence without a number in the page, row, card, bulk and all-matching questions, 8 locales. | Yes |
+| 3. Maintenance | A connected device in maintenance is no longer in "online now"; the question says that it gets the reboot at its next check-in. | Yes |
+| 4. Quarantined | Own question and own hint: only after somebody approves the device. The bulk question says how many. | Yes |
+| 5. Queued actions | The read of running commands ignores an older answer, also a failed one. | Yes |
+| 6. Tests | All added. Force reboot on the open device page, and the older failed read, passed at once: the behaviour was there, the tests pin it. | Those two: no |
+
+**CI red on `1e45405ee9`, Test API shard 1/8 (`devices.endpoints.test.ts`): it was the test's mock, not the route.** The test queues one database answer per device. The new lookup for device 1 took the answer meant for device 2 and read it as a waiting reboot, and each later answer moved up one place. The mock now answers the lookup with no row; no assertion was changed. The integration test shows on a real Postgres that the bulk route queues a device on which no reboot waits. The shard passed in CI on the new head.
+
+**Review:** in-session reviewer subagent, one round. Fixed from it: an updating device that connects again no longer changes the question to "now"; "of them" in the quarantine sentence; a device that the list never loaded was named by its id; the docs name the two endpoints instead of claiming it for every path.
+
+**Results**
+
+| Check | Result |
+|---|---|
+| Web suites as in round 1, plus `src/services` | 520 files, 8615 passed, 1 todo |
+| `npx eslint src`, `npx astro check` (apps/web) | exit 0; 0 errors, 0 warnings, 483 hints |
+| `npx vitest run src/__tests__/devices.endpoints.test.ts src/routes/devices` (apps/api) | 105 files, 2357 passed |
+| `deviceCommandOfflineQueue.integration.test.ts`, real Postgres | 31 passed |
+| `npx vitest run contract` (apps/api) | 287 files, 9511 passed, 3 skipped |
+| `pnpm pre-pr`, after the last code change | **59 passed, 1 failed.** The type check of `@breeze/api` ran out of memory, in every attempt. The three changed API test files were type checked on their own without errors, and **Type Check** passed in CI on this head. |
+
+The web, contract and integration runs were made before the last commit, which changes only `devices.endpoints.test.ts`. The integration run was also before a later change to a comment in `commands.ts`.
+
+**Not verified, and known limits**
+
+- Nothing seen in a browser, no real device, no native speaker for the translations.
+- Two reboot requests at the same moment can both pass the lookup, as with `refresh_inventory`. A lock or a unique index would close it.
+- Other ways to queue a reboot (mobile quick action, fleet remediation, fix memory) do not go through these two routes and are unchanged.
+- The mobile app shows the server's sentence, without the place to cancel.
+- The maintenance question does not repeat the expiry sentence: the device is connected and the next check-in is close.
+- Queued actions: a list read that began before a cancel can show the cancelled row again until the next read. This was there before and was left.
+- One private note for the orchestrator: `apps/api/src/routes/devices/commands.ts`.
 
 ## Answers the brief asks for
 
@@ -19,7 +59,7 @@
 
 Review run: in-session reviewer subagent, one round. Fixed: maintenance devices called "not online" in the list after five minutes; removed devices counted as online in an open bulk question; overlapping reads in Queued actions; one missing test. The summary is a comment on the PR.
 
-## Checks
+## Checks (round 1)
 
 | Check | Result |
 |---|---|
@@ -55,8 +95,8 @@ None.
 1. **Tickets and incidents:** their device menu is the same component, so Reboot waits there too, with the same question.
 2. **Force reboot** stays online-only, like Shut down and safe mode.
 3. **"All matching" selection:** the server does not say how many of the devices are online, so the confirmation has a general sentence without a number.
-4. **Expiry:** a waiting reboot expires (24 hours by default). The confirmation does not say so; the toast and Queued actions show the date. Should the confirmation name it?
+4. **Expiry:** decided in round 2; the confirmations say it without a number.
 5. **Row menu and grid card** keep the label "Reboot", as for Run script; only the confirmation says that it waits.
 6. **Pinned and hosted device lists** have no event stream, so an open question there follows new reads of the rows only.
-7. **First moments of maintenance:** the bulk question can count a device as online while the server answers "queued". The toast says so.
+7. **Maintenance:** decided in round 2; the question no longer says "now".
 8. **Fix picker of the fleet pages** (`fleet/FixPickerModal.tsx`): the reviewer noted that its restart text says "immediately" for all devices. Outside this brief, not touched.
