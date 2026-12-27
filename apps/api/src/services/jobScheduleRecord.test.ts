@@ -118,7 +118,8 @@ describe('recordSchedules', () => {
     add.mockRestore();
     const [kept] = schedules.all();
     expect(kept).toMatchObject({ key: null, registered: false });
-    await schedules.finishStart(redis as never, true);
+    // Also when its worker caught the error, so that nothing says the start failed.
+    await schedules.finishStart(redis as never, false);
     expect(pipelined).toEqual([]);
 
     await kept!.register(false);
