@@ -361,6 +361,7 @@ describe('the windows and the keyboard', () => {
     await user.keyboard('{Escape}');
     expect(screen.queryByTestId('settings-discard-dialog')).toBeNull();
     expect(screen.getByLabelText(field)).toHaveValue('Nightly');
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
     release();
     await waitFor(() => expect(screen.queryByLabelText(field)).toBeNull());
   });
