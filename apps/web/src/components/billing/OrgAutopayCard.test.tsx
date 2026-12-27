@@ -14,6 +14,7 @@ it('requires an override when billing contact is absent and sends it only for th
         status: 'not_requested', enrollment: null, method: null, stripeReadiness:{ready:true,missing:[]} }));
   render(<OrgAutopayCard orgId="11111111-1111-4111-8111-111111111111" />);
   expect(await screen.findByTestId('autopay-request')).toBeDisabled();
+  expect(screen.getByTestId('autopay-request')).toHaveAccessibleDescription('No billing contact email is available. Add an email or enter a recipient.');
   fireEvent.change(screen.getByTestId('autopay-recipient'), { target: { value: 'billing@example.com' } });
   fireEvent.click(screen.getByTestId('autopay-request'));
   await waitFor(() => expect(vi.mocked(fetchWithAuth).mock.calls.some(([, i]) => i?.method === 'POST')).toBe(true));
@@ -29,6 +30,7 @@ it('disables enrollment and names missing Stripe permissions even with a valid r
   }));
   render(<OrgAutopayCard orgId="11111111-1111-4111-8111-111111111111"/>);
   expect(await screen.findByTestId('autopay-request')).toBeDisabled();
+  expect(screen.getByTestId('autopay-request')).toHaveAccessibleDescription(/setup_intents_write/);
   expect(screen.getByTestId('autopay-stripe-not-ready')).toHaveTextContent('setup_intents_write');
   expect(screen.getByTestId('autopay-stripe-not-ready')).toHaveTextContent('mandates_read');
 });

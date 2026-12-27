@@ -76,6 +76,7 @@ export const NAV_KEYWORDS: Record<string, readonly string[]> = {
   '/tickets': ['helpdesk', 'help desk', 'service desk', 'support', 'issues', 'cases', 'psa', 'sla'],
   '/timesheet': ['time tracking', 'hours', 'time entries', 'billable'],
   '/billing/quotes': ['proposals', 'estimates'],
+  '/billing/autopay': ['automatic payment', 'automatic payments', 'direct debit', 'ach', 'card on file'],
   '/billing/invoices': ['billing', 'payments', 'bills', 'invoicing'],
   '/contracts': ['agreements', 'recurring', 'mrr'],
   '/agreements/templates': ['contracts', 'terms', 'signed', 'documents'],
@@ -87,6 +88,22 @@ export const NAV_KEYWORDS: Record<string, readonly string[]> = {
   '/audit': ['audit log', 'activity', 'history', 'who did what', 'changes'],
   '/logs': ['event logs', 'logs', 'syslog', 'windows events', 'event viewer'],
 };
+
+/**
+ * Views with an address of their own inside a nav page (a tab, a report). The
+ * sidebar has no entry for them; `parent` is the entry whose gate decides who
+ * may see one.
+ */
+const NAV_VIEWS: readonly { parent: string; href: string; name: string; labelKey: string; keywords: readonly string[] }[] = [
+  {
+    parent: '/agreements/templates', href: '/agreements/signed',
+    name: 'Signed agreements', labelKey: 'billing:agreements.tabs.signed', keywords: ['signature', 'awaiting signature'],
+  },
+  {
+    parent: '/contracts', href: '/contracts#tab=currency-mismatches',
+    name: 'Currency mismatches', labelKey: 'billing:contracts.currencyMismatches.title', keywords: ['currency report'],
+  },
+];
 
 /** English-only extra terms for Partner Settings sections, keyed by URL hash. */
 export const PARTNER_SETTINGS_KEYWORDS: Record<string, readonly string[]> = {
@@ -131,7 +148,7 @@ const matches = (needle: string, ...parts: Array<string | undefined | readonly s
 
 /**
  * Sidebar pages for the palette. `ctx` is the palette's partial gate context:
- * flags it does not know (autopay, pre-assignment) leave
+ * flags it does not know (pre-assignment) leave
  * their pages hidden rather than offering a link the sidebar would not show.
  */
 export function searchNavPages(
@@ -169,6 +186,13 @@ export function searchNavPages(
         const target = jobsTab ? item.href : href;
         seen.add(item.href);
         hits.push({ id: target, title, description: sectionLabel ?? '', href: target });
+      }
+      for (const view of NAV_VIEWS) {
+        if (view.parent !== item.href) continue;
+        const viewTitle = translate(view.labelKey, view.name);
+        if (matches(needle, viewTitle, view.name, view.keywords)) {
+          hits.push({ id: view.href, title: viewTitle, description: title, href: view.href });
+        }
       }
     }
   };

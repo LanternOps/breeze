@@ -68,6 +68,8 @@ export default function DistributorLookup({ blockId, busy, currencyCode, default
   const [prices, setPrices] = useState<Record<string, string>>({});
   const [searching, setSearching] = useState(false);
   const [searched, setSearched] = useState(false);
+  /** The search holds more products than the page shows. */
+  const [limited, setLimited] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Monotonic request id — a slow earlier response must never overwrite the
   // results of a later keystroke (the nightly search fires on every debounce).
@@ -87,8 +89,9 @@ export default function DistributorLookup({ blockId, busy, currencyCode, default
   const prefillRef = useRef(prefillFor);
   prefillRef.current = prefillFor;
 
-  const applyResults = useCallback((next: Result[]) => {
+  const applyResults = useCallback((next: Result[], more = false) => {
     setResults(next);
+    setLimited(more);
     setPrices(prefillRef.current(next));
   }, []);
 
@@ -127,7 +130,8 @@ export default function DistributorLookup({ blockId, busy, currencyCode, default
     setError(null);
     try {
       const res = mode === 'nightly'
-        ? await tdSynnexSftpProducts({ q, inStockOnly: stockOnly, limit: NIGHTLY_LIMIT })
+        ? // One more than is shown: only that tells "exactly the limit" from "cut off".
+          await tdSynnexSftpProducts({ q, inStockOnly: stockOnly, limit: NIGHTLY_LIMIT + 1 })
         : await ecExpressLookup(q);
       if (id !== requestId.current) return;
       if (!res.ok) {
@@ -147,9 +151,14 @@ export default function DistributorLookup({ blockId, busy, currencyCode, default
         return;
       }
       const rows = body.data ?? [];
-      applyResults(mode === 'nightly'
-        ? (rows as SftpProduct[]).map((row) => ({ product: nightlyToEcProduct(row), nightly: row }))
-        : (rows as EcProduct[]).map((product) => ({ product, nightly: null })));
+      if (mode === 'nightly') {
+        applyResults(
+          (rows as SftpProduct[]).slice(0, NIGHTLY_LIMIT).map((row) => ({ product: nightlyToEcProduct(row), nightly: row })),
+          rows.length > NIGHTLY_LIMIT,
+        );
+      } else {
+        applyResults((rows as EcProduct[]).map((product) => ({ product, nightly: null })));
+      }
     } catch {
       if (id !== requestId.current) return;
       setError(stableT('quotes.distributorLookup.lookupFailed'));
@@ -269,6 +278,12 @@ export default function DistributorLookup({ blockId, busy, currencyCode, default
       {!error && !searching && searched && results.length === 0 && (
         <p className="text-xs text-muted-foreground" data-testid={`quote-distributor-empty-${blockId}`}>
           {t('quotes.distributorLookup.noResults')}
+        </p>
+      )}
+
+      {limited && results.length > 0 && (
+        <p role="status" className="text-xs text-muted-foreground" data-testid={`quote-distributor-limit-${blockId}`}>
+          {t('quotes.distributorLookup.limitReached', { shown: results.length })}
         </p>
       )}
 
