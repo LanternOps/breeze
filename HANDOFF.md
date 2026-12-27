@@ -85,3 +85,48 @@ One in-session reviewer subagent read the whole diff. Six findings:
 ## Refused calls
 
 None. One difference: the `@strix-security review` comment was posted with that text alone, but GitHub shows an attribution footer under it that was added on the way. If Strix does not start, post the line again by hand.
+
+## Round 2
+
+Head before: `1e912a6234`. `main` had not moved. All six points held in the code and are fixed.
+
+| Point | What changed | Red first |
+|---|---|---|
+| 1. The approval question comes back | `PatchApprovalModal` resets the question whenever a review opens or closes, and draws it only over an open review. It names the patch and the ring (without a ring: all organizations, as before). | Yes: Back, then Review and Unapprove of another patch; the names |
+| 2. Search under a ring | `GET /update-rings/:id/patches` also selects `packageId` (same `identity` as the version) and `cveIds`. Nothing else in the file. | Route test: yes. Web test with the route's row shape: no, the web part already worked; shown to fail by mutation |
+| 3. Keys written into another page's address | `usePatchListLinks` remembers the path at mount. Two more writers did the same and are fixed too: the page followed the other page's hash to its Compliance tab, whose list wrote its sort and page size there, and the Compliance list rewrote another page's `status=`. | Yes: 10 of the 24 combinations in `PatchesPage.leave.test.tsx` (real lists, page still mounted), and the hook's own test |
+| 4. Late answer to a review | An answer counts only for the opening it was sent from: it does not close, mark or unlock a later review. A failure is a toast that names the patch. After any change of the list, also ring A, B, A, the rows are read again. | Yes |
+| 5. Bulk run that fails after a ring change | The error names the ring of the run, or "all rings". An old error goes with a change of the view. Added: when the tab was left meanwhile, the failure is a toast; before, nothing was shown. | Yes |
+| 6. Tests | See below | No, the behaviour was already there; each was shown to fail by mutation |
+
+Point 6, in `PatchesPage.ringChange.test.tsx`, with the mutation that made each fail:
+
+- a row pruned by its new status is not ticked when it comes back (pruning off)
+- every request of a run names the ring of its question, over two batches (ring read from the address)
+- a single review answered after a ring change: the rows are read again (check off)
+- `held=` with a status filter (filter ignored for held)
+- the bulk buttons are there and off while the list is read (loading ignored)
+
+### Results
+
+| Command | Result |
+|---|---|
+| `npx vitest run src/components/patches` | 47 files, 943 passed |
+| `npx vitest run src/components/shared` | 98 files, 1456 passed |
+| `npx vitest run src/lib/__tests__ src/lib/i18n src/locales` | 106 files, 1852 passed, 1 todo |
+| `npx vitest run src/components/dashboard src/components/devices/list src/components/devices/pageFilterFieldLabels` | 54 files, 1229 passed |
+| `cd apps/api && npx vitest run src/routes/updateRings` | 7 files, 119 passed |
+| `cd apps/api && npx vitest run contract` | 287 files, 9511 passed, 3 skipped |
+| `pnpm pre-pr`, after the last code change | 59 passed, 1 not completed: the API type check ran out of memory and was killed. ESLint and the web type check passed |
+| CI on `8fe3b9c7fc` | all jobs that ran passed (73), among them "Type Check" with the same API command, the full API and web suites and the integration suites |
+
+### Review of round 2
+
+One in-session reviewer subagent. It found the two further writers of point 3 and the silent bulk failure after leaving the tab; all fixed as above. It found no fault in the other points or the translations.
+
+### Not verified in round 2
+
+- Nothing was seen in a browser. Back and Forward were tested in jsdom, without the site's router.
+- The changed statement of the ring route was checked as text, not run on PostgreSQL here; the integration suites that call the route passed in CI, but none of them asserts the two new fields.
+- Playwright specs, the full web suite and the full API unit suite were not run here; the last two passed in CI.
+- The Vendor updates tab also rewrites its links on `hashchange`, but only when the hash names that tab. Left as it is.
