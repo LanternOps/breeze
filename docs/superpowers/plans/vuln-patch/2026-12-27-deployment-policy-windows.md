@@ -222,8 +222,9 @@ These are in the spec too, as of the commit of this plan.
 
 **Release N** holds 1a to 1b-4, 1c and 2a: storage that nothing fills, the lock order and the deadline check. These
 touch every install, so they run for one release before anything depends on them. **Release N+1** holds 1b-5 to 5,
-the whole feature. **Release N+2 or later** holds 6. A wave can slip to a later release. Two rules never bend:
-**1b-2 and 1b-3 ship in the same release**, and **6 is never in the same release as 1b-5**.
+the whole feature. **Release N+2 or later** holds 6. A wave can slip to a later release. Three rules never bend:
+**1b-2 and 1b-3 ship in the same release**, **4a and 4b ship in the same release**, so that the page can show what
+the wizard makes, and **6 is never in the same release as 1b-5**.
 
 | Case | What happens |
 |---|---|
