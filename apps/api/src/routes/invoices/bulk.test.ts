@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 vi.mock('../../services/invoiceService', () => ({
   deleteDraftInvoice: vi.fn(), issueInvoice: vi.fn(), voidInvoice: vi.fn(),
 }));
+vi.mock('../../services/invoiceStaffSend', () => ({ sendInsteadOfPass: vi.fn() }));
 vi.mock('../../services/billingEnabled', () => ({ assertBillingEnabledForPartner: vi.fn() }));
 vi.mock('../../services/billingEvidence', () => ({
   listInvoiceLineDevices: vi.fn(),

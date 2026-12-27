@@ -1523,6 +1523,7 @@
         "noEmailService": "Teklif Gönderildi olarak işaretlendi ancak e-posta teslim edilmedi — e-posta bu sunucuda yapılandırılmadı.",
         "pdfRenderFailed": "Teklif Gönderildi olarak işaretlendi, ancak PDF oluşturulamadığı için e-posta teslim edilmedi. Ekteki sözleşme dosyalarını kontrol edin ve yeniden gönderin.",
         "sendFailed": "Teklif Gönderildi olarak işaretlendi, ancak e-posta teslim edilemedi. Adresi kontrol edin ve yeniden gönderin.",
+        "sendUnconfirmed": "Teklif Gönderildi olarak işaretlendi, ancak Breeze e-postanın gönderildiğini doğrulayamadı. Müşteriye ulaşıp ulaşmadığını sorun veya yeniden gönderin.",
         "shareLinkHint": "Bağlantıyı kopyalayıp kendiniz göndermek için bu teklifte \"{{action}}\" seçeneğini kullanın."
       },
       "sendError": "Teklif gönderilemedi.",
@@ -2438,7 +2439,35 @@
       "pushed": "Fatura {{provider}} hizmetine gönderildi.",
       "pushFailed": "Fatura {{provider}} hizmetine gönderilemedi.",
       "voidedHint": "Bu fatura iptal edildi — {{provider}} hizmetine gönderilecek bir şey yok.",
-      "remoteDeletedHint": "Bu fatura {{provider}} tarafında silindi. Yeniden göndermek bir kopya oluşturur — önce {{provider}} tarafında çözün."
+      "remoteDeletedHint": "Bu fatura {{provider}} tarafında silindi. Yeniden göndermek bir kopya oluşturur — önce {{provider}} tarafında çözün.",
+      "question": {
+        "title": "Bu fatura {{provider}} içinde zaten var mı?",
+        "differs": "{{provider}} içinde bu müşteri için {{number}} numaralı bir fatura var, ancak tutarı veya para birimi aynı değil.",
+        "several": "{{provider}} içinde bu müşteri için birden fazla {{number}} numaralı fatura var.",
+        "takenByCustomer": "{{provider}} içindeki {{number}} numaralı fatura başka bir müşteriye ait. Bu fatura orada başka bir numarayla bulunuyor olabilir.",
+        "takenByInvoice": "{{provider}} içindeki {{number}} numaralı fatura başka bir fatura. Bu fatura orada başka bir numarayla bulunuyor olabilir.",
+        "otherNumber": "{{provider}} içinde {{number}} numaralı fatura yok, ancak bu müşteri için aynı tarih ve tutarda bir fatura var.",
+        "absent": "Breeze bu faturayı {{provider}} içinde bulamadı. Önceki bir gönderim hiç onaylanmadı, bu nedenle fatura yine de orada olabilir.",
+        "nothingSent": "Hiçbir şey gönderilmedi.",
+        "inBreeze": "Breeze içindeki bu fatura",
+        "remoteId": "Kimlik {{id}}",
+        "roleSameCustomer": "Aynı müşteri.",
+        "roleOtherCurrency": "Aynı müşteri, farklı para birimi.",
+        "roleOtherCustomer": "Başka bir müşteriye ait.",
+        "roleOtherInvoice": "Breeze içindeki başka bir faturaya ait.",
+        "link": "Bu faturayı bağla",
+        "linkHint": "Bağlama işlemi {{provider}} içinde hiçbir şeyi değiştirmez. Bundan sonra bu faturanın değişiklikleri ve ödemeleri bağlanan faturaya gider.",
+        "create": "Yeni bir tane oluştur",
+        "createHint": "Yalnızca {{provider}} içinde baktıysanız ve bu fatura orada yoksa yeni bir tane oluşturun.",
+        "noCreateHint": "Breeze bu müşteri için ikinci bir {{number}} numaralı fatura oluşturmaz. {{provider}} içindeki fatura farklı bir faturaysa numarasını orada değiştirin, sonra yeniden arayın.",
+        "later": "Daha sonra karar ver",
+        "decide": "Karşılaştır ve karar ver",
+        "linked": "Fatura {{provider}} içinde bağlandı.",
+        "stale": "Buna zaten karar verildi veya {{provider}} içindeki fatura değişti. Hiçbir şey gönderilmedi. Henüz eşitlenmediyse yeniden arayın.",
+        "ownOtherCustomer": "{{provider}} içinde bu fatura var, ancak orada başka bir müşteriye ait.",
+        "fixCustomerHint": "Müşteriyi {{provider}} içinde düzeltin veya bu kuruluşu Breeze içinde o müşteriye bağlayın. Ardından yeniden arayın.",
+        "lookAgain": "Yeniden ara"
+      }
     }
   },
   "invoiceDocument": {

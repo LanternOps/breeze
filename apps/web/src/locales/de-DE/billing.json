@@ -1523,6 +1523,7 @@
         "noEmailService": "Vorschlag als Gesendet markiert, aber es wurde keine E-Mail zugestellt — E-Mail ist auf diesem Server nicht konfiguriert.",
         "pdfRenderFailed": "Vorschlag als Gesendet markiert, aber das PDF konnte nicht erstellt werden, daher wurde keine E-Mail zugestellt. Prüfen Sie die angehängten Vertragsdateien und senden Sie erneut.",
         "sendFailed": "Vorschlag als Gesendet markiert, aber die E-Mail konnte nicht zugestellt werden. Prüfen Sie die Adresse und senden Sie dann erneut.",
+        "sendUnconfirmed": "Vorschlag als Gesendet markiert, aber Breeze konnte nicht bestätigen, dass die E-Mail verschickt wurde. Fragen Sie den Kunden, ob sie angekommen ist, oder senden Sie erneut.",
         "shareLinkHint": "Verwenden Sie „{{action}}“ bei diesem Vorschlag, um den Link zu kopieren und selbst zu versenden."
       },
       "sendError": "Der Vorschlag konnte nicht gesendet werden.",
@@ -2438,7 +2439,35 @@
       "pushed": "Rechnung an {{provider}} übertragen.",
       "pushFailed": "Die Rechnung konnte nicht an {{provider}} übertragen werden.",
       "voidedHint": "Diese Rechnung ist storniert — es gibt nichts an {{provider}} zu übertragen.",
-      "remoteDeletedHint": "Diese Rechnung wurde in {{provider}} gelöscht. Ein erneutes Übertragen würde ein Duplikat erzeugen — lösen Sie dies zuerst in {{provider}}."
+      "remoteDeletedHint": "Diese Rechnung wurde in {{provider}} gelöscht. Ein erneutes Übertragen würde ein Duplikat erzeugen — lösen Sie dies zuerst in {{provider}}.",
+      "question": {
+        "title": "Ist diese Rechnung bereits in {{provider}}?",
+        "differs": "{{provider}} enthält eine Rechnung {{number}} für diesen Kunden, aber Betrag oder Währung stimmen nicht überein.",
+        "several": "{{provider}} enthält mehr als eine Rechnung {{number}} für diesen Kunden.",
+        "takenByCustomer": "Die Rechnung {{number}} in {{provider}} gehört zu einem anderen Kunden. Diese Rechnung kann dort unter einer anderen Nummer stehen.",
+        "takenByInvoice": "Die Rechnung {{number}} in {{provider}} ist eine andere Rechnung. Diese Rechnung kann dort unter einer anderen Nummer stehen.",
+        "otherNumber": "{{provider}} enthält keine Rechnung {{number}}, aber eine für diesen Kunden mit demselben Datum und Betrag.",
+        "absent": "Breeze konnte diese Rechnung in {{provider}} nicht finden. Eine frühere Übertragung wurde nie bestätigt, sie kann also trotzdem dort sein.",
+        "nothingSent": "Es wurde nichts übertragen.",
+        "inBreeze": "Diese Rechnung in Breeze",
+        "remoteId": "Kennung {{id}}",
+        "roleSameCustomer": "Derselbe Kunde.",
+        "roleOtherCurrency": "Derselbe Kunde, andere Währung.",
+        "roleOtherCustomer": "Gehört zu einem anderen Kunden.",
+        "roleOtherInvoice": "Gehört zu einer anderen Rechnung in Breeze.",
+        "link": "Diese Rechnung verknüpfen",
+        "linkHint": "Das Verknüpfen ändert nichts in {{provider}}. Danach gehen Änderungen und Zahlungen dieser Rechnung an die verknüpfte.",
+        "create": "Neue Rechnung anlegen",
+        "createHint": "Legen Sie nur dann eine neue an, wenn Sie in {{provider}} nachgesehen haben und diese Rechnung dort nicht vorhanden ist.",
+        "noCreateHint": "Breeze legt für diesen Kunden keine zweite Rechnung {{number}} an. Wenn die Rechnung in {{provider}} eine andere ist, ändern Sie dort ihre Nummer und suchen Sie dann erneut.",
+        "later": "Später entscheiden",
+        "decide": "Vergleichen und entscheiden",
+        "linked": "Rechnung in {{provider}} verknüpft.",
+        "stale": "Das wurde bereits entschieden, oder die Rechnung in {{provider}} hat sich geändert. Es wurde nichts übertragen. Wenn sie noch nicht synchronisiert ist, suchen Sie erneut.",
+        "ownOtherCustomer": "{{provider}} enthält diese Rechnung, sie gehört dort aber zu einem anderen Kunden.",
+        "fixCustomerHint": "Korrigieren Sie den Kunden in {{provider}}, oder verknüpfen Sie diese Organisation in Breeze mit jenem Kunden. Suchen Sie dann erneut.",
+        "lookAgain": "Erneut suchen"
+      }
     }
   },
   "invoiceDocument": {

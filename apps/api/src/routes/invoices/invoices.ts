@@ -1,3 +1,4 @@
+import { canManagePartnerWidePolicies } from '../../services/partnerWideAccess';
 import { Hono } from 'hono';
 import { heldSendHttpResponse, isEmailSendHeldError } from '../../services/emailDomains/heldSend';
 import { zValidator } from '../../lib/validation';
@@ -47,7 +48,7 @@ export function invoiceActorFrom(c: { get: (k: string) => unknown }): InvoiceAct
   // These routes require partner/system scope, where allowedSiteIds is undefined
   // (unrestricted) — threading it is a no-op today but keeps the actor honest if an
   // org/site-scoped token is ever admitted here.
-  return { userId: auth.user.id, partnerId: auth.partnerId ?? null, accessibleOrgIds: auth.accessibleOrgIds, allowedSiteIds: auth.allowedSiteIds };
+  return { userId: auth.user.id, partnerId: auth.partnerId ?? null, accessibleOrgIds: auth.accessibleOrgIds, allowedSiteIds: auth.allowedSiteIds, partnerWide: canManagePartnerWidePolicies(auth) };
 }
 /** The contract and the quote behind an invoice are named only to a caller who may open them. */
 function sourceReaderFrom(c: { get: (k: string) => unknown }): InvoiceSourceReader {

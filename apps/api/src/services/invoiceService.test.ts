@@ -147,6 +147,12 @@ vi.mock('./accounting/accountingConnectionService', async (importOriginal) => ({
   resolveActiveConnectionFor: vi.fn().mockResolvedValue({ id: 'c1', provider: 'quickbooks' }),
 }));
 
+// #15344: what an issue or void owes the accounting system. The writes run on
+// real Postgres in accountingInvoiceOutbox.integration.test.ts.
+vi.mock('./accounting/accountingInvoiceOutbox', () => ({
+  oweInvoicePush: vi.fn(async () => {}), oweInvoiceVoid: vi.fn(async () => {}),
+}));
+
 // The Phase D2 payment push/delete REQUEST helpers recordPayment/voidPayment
 // call inside their own transaction. Mocked so these tests assert the
 // DELEGATION (transaction handle, arguments, ordering against the enqueue),
@@ -176,6 +182,7 @@ import {
 import { requestPaymentPush, requestPaymentDelete, fanOutOwedPayments } from './accounting/accountingPaymentPush';
 import { requestInvoiceSessionRevocation } from './stripeSessionRevocation';
 import { resolveActiveConnectionFor } from './accounting/accountingConnectionService';
+import { oweInvoicePush, oweInvoiceVoid } from './accounting/accountingInvoiceOutbox';
 const resolveActiveConnectionForMock = vi.mocked(resolveActiveConnectionFor);
 
 const requestPaymentPushMock = vi.mocked(requestPaymentPush);
@@ -1209,6 +1216,20 @@ describe('issueInvoice document_locale stamp', () => {
     queueIssuePath(draft(), { id: 'p1', invoiceNumberPrefix: 'INV', invoiceTermsDays: 30, settings: {} });
     await svc.issueInvoice('inv1', actor);
     expect(enqueueAccountingInvoicePushMock).toHaveBeenCalledWith('inv1', 'p1', 'c1');
+  });
+
+  it('owes the accounting push before the job is queued, and a write that fails fails the issue (#15344)', async () => {
+    queueIssuePath(draft(), { id: 'p1', invoiceNumberPrefix: 'INV', invoiceTermsDays: 30, settings: {} });
+    vi.mocked(oweInvoicePush).mockClear();
+    await svc.issueInvoice('inv1', actor);
+    expect(oweInvoicePush).toHaveBeenCalledWith(expect.anything(), 'inv1', 'p1');
+    expect(vi.mocked(oweInvoicePush).mock.invocationCallOrder[0]!).toBeLessThan(enqueueAccountingInvoicePushMock.mock.invocationCallOrder.at(-1)!);
+
+    enqueueAccountingInvoicePushMock.mockClear();
+    vi.mocked(oweInvoicePush).mockRejectedValueOnce(new Error('mapping insert failed'));
+    queueIssuePath(draft(), { id: 'p1', invoiceNumberPrefix: 'INV', invoiceTermsDays: 30, settings: {} });
+    await expect(svc.issueInvoice('inv1', actor)).rejects.toThrow('mapping insert failed');
+    expect(enqueueAccountingInvoicePushMock).not.toHaveBeenCalled();
   });
 
   it('does not enqueue an auto-push when the partner has no invoice-push-capable connection (Xero W01 producer gate)', async () => {
@@ -2309,8 +2330,27 @@ describe('getInvoice — accountingSync (QuickBooks Phase C, Task 5)', () => {
       lastError: null,
       remoteDocNumber: '1042',
       remoteDeleted: false,
+      question: null,
     });
   });
+
+  // #15344: a question can name the invoice of another customer. Only people who
+  // see the whole partner get its money; the others see that there is one.
+  it.each([[true, '9.00', '2026-11-02'], [false, null, null], [undefined, null, null]] as const)(
+    'a question shows the invoice of another customer in full only with access to the whole partner (%s)', async (partnerWide, total, date) => {
+      queueResult([{ id: 'i1', status: 'sent', orgId: 'org1', partnerId: 'p1', currencyCode: 'USD' }]);
+      queueResult([]);
+      queueResult([]);
+      queueResult([]);
+      const ours = { remoteId: '310', number: '1043', total: '107.01', currency: 'USD', date: '2026-12-27', role: 'candidate', canLink: true };
+      const theirs = { remoteId: '7', number: 'INV-1', total: '9.00', currency: 'USD', date: '2026-11-02', role: 'other_customer', canLink: false };
+      queueResult([{
+        provider: 'quickbooks', syncStatus: 'error', lastSyncedAt: null, lastError: 'text', remoteDocNumber: null, remoteEntityId: null,
+        pushQuestion: { id: 'q', askedAt: '2026-12-27T10:00:00Z', kind: 'taken', number: 'INV-1', canCreate: true, found: [theirs, ours] },
+      }]);
+      const out = await svc.getInvoice('i1', { ...partnerActor, ...(partnerWide === undefined ? {} : { partnerWide }) });
+      expect(out.accountingSync?.question?.found).toEqual([{ ...theirs, total, date }, ours]);
+    });
 
   // #4544: markInvoiceDeletedRemotely (accountingPaymentPull.ts) writes this
   // exact lastError; getInvoiceAccountingSync must surface it as a typed
@@ -3343,6 +3383,14 @@ describe('voidInvoice refuses an invoice with applied payments (#5180)', () => {
     await svc.voidInvoice('i1', 'duplicate', {}, actor);
     expect(resolveActiveConnectionForMock).toHaveBeenCalledWith('p1', 'invoicePush');
     expect(enqueueAccountingInvoiceVoidMock).toHaveBeenCalledWith('i1', 'p1', 'c1');
+  });
+
+  it('owes the accounting void before the job is queued (#15344)', async () => {
+    queueUnpaidVoid();
+    vi.mocked(oweInvoiceVoid).mockClear();
+    await svc.voidInvoice('i1', 'duplicate', {}, actor);
+    expect(oweInvoiceVoid).toHaveBeenCalledWith(expect.anything(), 'i1', 'p1');
+    expect(vi.mocked(oweInvoiceVoid).mock.invocationCallOrder[0]!).toBeLessThan(enqueueAccountingInvoiceVoidMock.mock.invocationCallOrder.at(-1)!);
   });
 
   it('does not enqueue an accounting void when the partner has no invoice-push-capable connection', async () => {

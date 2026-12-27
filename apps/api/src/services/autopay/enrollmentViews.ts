@@ -1,4 +1,4 @@
-import type { RenderedNotice } from './types';
+import { NOTICE_DELIVERY_FAILED_REASON, type RenderedNotice } from './types';
 import type {AutopayListRow} from '@breeze/shared';
 import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
@@ -50,8 +50,8 @@ export async function listAutopayEnrollments(actor: InvoiceActor, orgId?: string
       .orderBy(asc(invoiceAutopaySchedules.id));
     const attentionByOrg = new Map<string, NonNullable<AutopayListRow['awaitingNotice']>>();
     for (const row of waiting) {
-      if (row.reason !== 'no_billing_contact' && !['pending','failed','handler_failed'].includes(row.status ?? '')) continue;
-      const reason = row.reason ?? (row.status === 'failed' || row.status === 'handler_failed' ? 'delivery_failed' : null);
+      if (row.reason !== 'no_billing_contact' && row.reason !== NOTICE_DELIVERY_FAILED_REASON && !['pending','failed','handler_failed'].includes(row.status ?? '')) continue;
+      const reason = row.reason ?? (row.status === 'failed' || row.status === 'handler_failed' ? NOTICE_DELIVERY_FAILED_REASON : null);
       const stamp = (row.rendered as RenderedNotice | null)?.frozen?.enqueuedAt;
       const age = typeof stamp === 'string' ? Date.parse(stamp) : NaN;
       if (row.reason !== 'no_billing_contact' && (!Number.isFinite(age) || Date.now() - age < 24 * 3_600_000)) continue;
