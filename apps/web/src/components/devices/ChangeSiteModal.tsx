@@ -194,7 +194,7 @@ function SingleChangeSiteDialog(props: SingleChangeSiteProps) {
   return (
     <Dialog
       open={isOpen}
-      onClose={onClose}
+      onClose={saving ? () => {} : onClose}
       title={t("changeSiteModal.changeSite")}
       className="p-6"
       maxWidth="md"
@@ -405,7 +405,7 @@ function BulkChangeSiteDialog(props: BulkChangeSiteProps) {
   return (
     <Dialog
       open={isOpen}
-      onClose={onClose}
+      onClose={saving ? () => {} : onClose}
       title={t("changeSiteModal.changeSite")}
       className="p-6"
       maxWidth="md"

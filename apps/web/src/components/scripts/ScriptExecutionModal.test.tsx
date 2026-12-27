@@ -234,7 +234,8 @@ describe('ScriptExecutionModal device option paging', () => {
 describe('ScriptExecutionModal admission truth', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.useFakeTimers({ shouldAdvanceTime: true });
+    // Not `setImmediate`: jsdom queues one of its own when the focus moves, and it would count as a timer here.
+    vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
   });
 
   afterEach(() => {

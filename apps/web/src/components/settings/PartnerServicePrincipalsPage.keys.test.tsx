@@ -4,6 +4,7 @@
  * the real runAction, so a sentence that names nothing shows up here.
  */
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({ fetchWithAuth: vi.fn(), showToast: vi.fn() }));
@@ -293,5 +294,105 @@ describe('a new key that could not be copied', () => {
     fireEvent.click(screen.getByTestId('copy-key'));
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
     expect(screen.getByTestId('copy-key')).toHaveTextContent('Copied');
+  });
+});
+
+describe('the windows and the keyboard', () => {
+  const press = async (user: ReturnType<typeof userEvent.setup>, button: HTMLElement) => {
+    button.focus();
+    await user.keyboard('{Enter}');
+  };
+  const inside = (dialog: HTMLElement) => expect(dialog).toContainElement(document.activeElement as HTMLElement);
+
+  it.each([
+    ['create', 'Create service principal', () => screen.getByTestId('create-principal')],
+    ['edit', 'Edit', () => screen.getByRole('button', { name: 'Edit' })],
+    ['issue key', 'Issue key', () => screen.getByTestId('issue-key-p1')],
+  ])('%s: takes the focus, keeps Tab inside, and gives the focus back on Escape', async (_case, name, opener) => {
+    const user = userEvent.setup();
+    await renderPage();
+    const button = opener();
+    await press(user, button);
+    const dialog = screen.getByRole('dialog', { name });
+    await waitFor(() => inside(dialog));
+    await user.tab({ shift: true });
+    inside(dialog);
+    await user.tab();
+    inside(dialog);
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(button).toHaveFocus();
+  });
+
+  it.each([
+    ['a principal', () => screen.getByTestId('create-principal'), 'Name'],
+    ['a key', () => screen.getByTestId('issue-key-p1'), 'Key name'],
+  ])('asks before Escape throws away what was typed for %s', async (_case, opener, field) => {
+    const user = userEvent.setup();
+    await renderPage();
+    await press(user, opener());
+    await waitFor(() => expect(screen.getByLabelText(field)).toHaveFocus());
+    await user.keyboard('Nightly{Escape}');
+    await waitFor(() => expect(screen.getByTestId('settings-discard-dialog').closest('[role="dialog"]')).toContainElement(document.activeElement as HTMLElement));
+    await user.keyboard('{Escape}');
+    expect(screen.queryByTestId('settings-discard-dialog')).toBeNull();
+    expect(screen.getByLabelText(field)).toHaveValue('Nightly');
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByTestId('settings-discard-confirm'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it.each([
+    ['a principal', 'create-principal', 'Name', 'save-principal'],
+    ['a key', 'issue-key-p1', 'Key name', 'confirm-issue-key'],
+  ])('stays open on Escape while %s is being saved', async (_case, opener, field, save) => {
+    const user = userEvent.setup();
+    await renderPage();
+    const base = mocks.fetchWithAuth.getMockImplementation()!;
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    mocks.fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (init?.method === 'POST') await held;
+      return base(url, init);
+    });
+    await press(user, screen.getByTestId(opener));
+    await waitFor(() => expect(screen.getByLabelText(field)).toHaveFocus());
+    await user.keyboard('Nightly');
+    await press(user, screen.getByTestId(save));
+    await user.keyboard('{Escape}');
+    expect(screen.queryByTestId('settings-discard-dialog')).toBeNull();
+    expect(screen.getByLabelText(field)).toHaveValue('Nightly');
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    release();
+    await waitFor(() => expect(screen.queryByLabelText(field)).toBeNull());
+  });
+
+  it('sends a principal once, also on a double press of Save', async () => {
+    await renderPage();
+    fireEvent.click(screen.getByTestId('create-principal'));
+    type('Name', 'Sync');
+    fireEvent.click(screen.getByTestId('save-principal'));
+    fireEvent.click(screen.getByTestId('save-principal'));
+    await waitFor(() => expect(screen.queryByTestId('principal-dialog')).toBeNull());
+    expect(posted()).toHaveLength(1);
+  });
+
+  it('holds the one-time key until Done, then gives the focus back to the button that asked for it', async () => {
+    const user = userEvent.setup();
+    await renderPage();
+    await press(user, screen.getByTestId('issue-key-p1'));
+    await waitFor(() => expect(screen.getByLabelText('Key name')).toHaveFocus());
+    await user.keyboard('Nightly');
+    await press(user, screen.getByTestId('confirm-issue-key'));
+    const shown = await screen.findByText(ONE_TIME);
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toContainElement(shown);
+    await screen.findByTestId('issue-key-p1');
+    await waitFor(() => inside(dialog));
+    await user.keyboard('{Escape}');
+    expect(shown).toBeInTheDocument();
+    await press(user, screen.getByTestId('close-key-reveal'));
+    expect(screen.queryByText(ONE_TIME)).toBeNull();
+    await waitFor(() => expect(screen.getByTestId('issue-key-p1')).toHaveFocus());
   });
 });
