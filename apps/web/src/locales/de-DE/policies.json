@@ -17,8 +17,11 @@
       "receivedAnInvalidResponseFromTheServer": "Vom Server wurde eine ungültige Antwort erhalten.",
       "breezeDefaults": "Breeze-Standardeinstellungen",
       "howDevicesBehaveOutOfTheBox": "Wie sich Geräte sofort verhalten, wenn keine Konfigurationsrichtlinie zugewiesen ist. Diese sind schreibgeschützt. Erstellen Sie eine Richtlinie, um sie zu überschreiben.",
+      "searchFeatures": "Funktionen suchen",
+      "features": "Funktionen",
       "createOverridePolicy": "Erstellen Sie eine Außerkraftsetzungsrichtlinie",
       "activeDefault": "Aktiver Standard",
+      "offByDefault": "Standardmäßig aus",
       "notEnforced": "Nicht durchgesetzt"
     },
     "complianceStatusTab": {

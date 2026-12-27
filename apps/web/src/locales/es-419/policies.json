@@ -17,8 +17,11 @@
       "receivedAnInvalidResponseFromTheServer": "Recibí una respuesta no válida del servidor.",
       "breezeDefaults": "Breeze Valores predeterminados",
       "howDevicesBehaveOutOfTheBox": "Cómo se comportan los dispositivos desde el primer momento sin una política de configuración asignada. Estos son de solo lectura: cree una política para anular cualquiera de ellos.",
+      "searchFeatures": "Buscar funciones",
+      "features": "funciones",
       "createOverridePolicy": "Crear política de anulación",
       "activeDefault": "Valor predeterminado activo",
+      "offByDefault": "Desactivado de forma predeterminada",
       "notEnforced": "No aplicado"
     },
     "complianceStatusTab": {

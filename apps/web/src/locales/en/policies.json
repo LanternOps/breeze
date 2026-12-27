@@ -17,8 +17,11 @@
       "receivedAnInvalidResponseFromTheServer": "Received an invalid response from the server.",
       "breezeDefaults": "Breeze Defaults",
       "howDevicesBehaveOutOfTheBox": "How devices behave out of the box with no configuration policy assigned. These are read-only — create a policy to override any of them.",
+      "searchFeatures": "Search features",
+      "features": "features",
       "createOverridePolicy": "Create override policy",
       "activeDefault": "Active default",
+      "offByDefault": "Off by default",
       "notEnforced": "Not enforced"
     },
     "complianceStatusTab": {

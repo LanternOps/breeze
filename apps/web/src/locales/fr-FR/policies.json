@@ -17,8 +17,11 @@
       "receivedAnInvalidResponseFromTheServer": "J’ai reçu une réponse invalide du serveur.",
       "breezeDefaults": "Valeurs par défaut Breeze",
       "howDevicesBehaveOutOfTheBox": "Comment les appareils se comportent dès la sortie sans aucune politique de configuration assignée. Ce sont des applications en lecture seule — créez une politique pour passer outre n’importe laquelle d’entre elles.",
+      "searchFeatures": "Rechercher des fonctionnalités",
+      "features": "fonctionnalités",
       "createOverridePolicy": "Créer une politique de dérogation",
       "activeDefault": "Défaut actif",
+      "offByDefault": "Désactivé par défaut",
       "notEnforced": "Non appliqué"
     },
     "complianceStatusTab": {

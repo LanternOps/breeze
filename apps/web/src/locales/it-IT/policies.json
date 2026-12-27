@@ -17,8 +17,11 @@
       "receivedAnInvalidResponseFromTheServer": "Ricevuta una risposta non valida dal server.",
       "breezeDefaults": "Valori predefiniti Breeze",
       "howDevicesBehaveOutOfTheBox": "Come si comportano i dispositivi appena pronti all'uso senza un criterio di configurazione assegnato. Questi valori sono di sola lettura: crea un criterio per sovrascriverli.",
+      "searchFeatures": "Cerca funzionalità",
+      "features": "funzionalità",
       "createOverridePolicy": "Crea criterio di override",
       "activeDefault": "Predefinito attivo",
+      "offByDefault": "Disattivato per impostazione predefinita",
       "notEnforced": "Non applicato"
     },
     "complianceStatusTab": {

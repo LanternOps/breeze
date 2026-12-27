@@ -17,8 +17,11 @@
       "receivedAnInvalidResponseFromTheServer": "Sunucudan geçersiz bir yanıt alındı.",
       "breezeDefaults": "Breeze Varsayılanlar",
       "howDevicesBehaveOutOfTheBox": "Cihazların herhangi bir yapılandırma ilkesi atanmadan kutudan çıktığı haliyle nasıl davrandığı. Bunlar salt okunurdur; herhangi birini geçersiz kılmak için bir politika oluşturun.",
+      "searchFeatures": "Özellik ara",
+      "features": "özellikler",
       "createOverridePolicy": "Geçersiz kılma politikası oluştur",
       "activeDefault": "Etkin varsayılan",
+      "offByDefault": "Varsayılan olarak kapalı",
       "notEnforced": "Zorunlu değil"
     },
     "complianceStatusTab": {
