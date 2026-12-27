@@ -206,6 +206,34 @@ describe('runDeviceListQuery', () => {
     expect(error).toMatchObject({ status: 503, errorCode: 'LIST_QUERY_TIMEOUT' });
   });
 
+  describe('names the read that went over the budget', () => {
+    const groupId = '22222222-2222-4222-8222-222222222222';
+    const netId = '44444444-4444-4444-8444-444444444444';
+    const auth = partnerAuth(1);
+    const withGroup = { ...baseQuery, scope: { groupIds: [groupId] } } as DeviceListQueryInput;
+    const all = { ...baseQuery, class: 'all' } as DeviceListQueryInput;
+    it.each([
+      ['references', withGroup, 0],
+      ['page', baseQuery, 0],
+      ['page', all, 0],
+      ['reachability', all, 1],
+      ['counts', baseQuery, 1],
+    ] as Array<[string, DeviceListQueryInput, number]>)('%s, cancelled or never started', async (read, query, before) => {
+      helper.unionRows.push({ cls: 'network', row: { id: netId, org_id: 'o', hostname: 'printer', is_online: true, source: 'scan', last_seen_at: null } });
+      helper.behaviour.push(...Array.from({ length: before }, () => 'ok' as const), 'timeout');
+      expect(await runDeviceListQuery(auth, undefined, query).catch((e) => e)).toMatchObject({ errorCode: 'LIST_QUERY_TIMEOUT', read });
+
+      // The deadline is spent once `before` reads have run.
+      helper.behaviour.length = 0;
+      helper.calls.length = 0;
+      const clock = () => (helper.calls.length < before ? 0 : started ? DEVICE_LIST_REQUEST_DEADLINE_MS : 0);
+      let started = false;
+      const late = runDeviceListQuery(auth, undefined, query, { clock: () => { const now = clock(); started = true; return now; } });
+      expect(await late.catch((e) => e)).toMatchObject({ errorCode: 'LIST_QUERY_TIMEOUT', read });
+      expect(helper.calls).toHaveLength(before);
+    });
+  });
+
   it('gives the second statement only the remaining deadline', async () => {
     await runDeviceListQuery(partnerAuth(1), undefined, baseQuery, { clock: clockOf(0, 0, 1200, 1200) });
     expect(helper.calls.map((c) => c.timeoutMs)).toEqual([500, 300]);

@@ -17,11 +17,28 @@
  * feature: it is an API other features call.
  */
 import { Hono } from 'hono';
-import { deviceListQuerySchema, ERROR_CODES } from '@breeze/shared';
+import { deviceListQuerySchema, ERROR_CODES, type DeviceListQueryInput } from '@breeze/shared';
 import { authMiddleware, requirePermission, requireScope, type AuthContext } from '../../middleware/auth';
 import { PERMISSIONS, type UserPermissions } from '../../services/permissions';
 import { DeviceListQueryError } from '../../services/deviceListQuery/errors';
 import { runDeviceListQuery } from '../../services/deviceListQuery/run';
+
+/**
+ * One line per LIST_QUERY_TIMEOUT: which read went over its budget, for which
+ * kind of list. It holds names only, never a filter value, the search text, an
+ * id or a projection's args; a `custom.<key>` sort key is a name the customer
+ * chose, so it is logged as `custom`.
+ */
+function warnListTimeout(query: DeviceListQueryInput, error: DeviceListQueryError, elapsedMs: number): void {
+  const sortKey = query.sort?.key ?? null;
+  console.warn(JSON.stringify({
+    event: 'device_list_query_timeout',
+    read: error.read ?? null,
+    projections: (query.include ?? []).map((projection) => projection.name),
+    sortKey: sortKey?.startsWith('custom.') ? 'custom' : sortKey,
+    elapsedMs,
+  }));
+}
 
 export const deviceQueryRoutes = new Hono();
 
@@ -50,10 +67,14 @@ deviceQueryRoutes.post(
 
     const auth = c.get('auth') as AuthContext;
     const permissions = c.get('permissions') as UserPermissions | undefined;
+    const startedAt = performance.now();
     try {
       return c.json(await runDeviceListQuery(auth, permissions, parsed.data));
     } catch (error) {
       if (!(error instanceof DeviceListQueryError)) throw error;
+      if (error.errorCode === ERROR_CODES.LIST_QUERY_TIMEOUT) {
+        warnListTimeout(parsed.data, error, Math.round(performance.now() - startedAt));
+      }
       return c.json({
         error: error.message,
         code: error.errorCode,

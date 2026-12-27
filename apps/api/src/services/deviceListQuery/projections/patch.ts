@@ -89,13 +89,22 @@ const staleImageCount = (): SQL =>
 function lateral(args: DeviceListPatchProjectionArgs): SQL {
   const device = listedDevice();
   const count = (predicate: SQL) => sql`count(*) FILTER (WHERE ${predicate})::int`;
+  // Only a patch still outstanding on the device can count as failed, so only
+  // attempts at those are read. An array, read once: `failedInstallAttemptPatchesSql`
+  // needs a test on the attempt, not a side to join from.
+  const isOutstandingPatch = (patchId: SQL): SQL =>
+    sql`${patchId} = ANY (ARRAY(SELECT dp.patch_id ${patchRows({}, device, false)} AND ${outstanding()}))`;
   // The patches whose latest install attempt on this device failed, in one
   // pass over the device's attempts (the rule the `failed` filter uses,
   // `failedInstallAttemptPatchesSql`), joined to its rows: not one attempt
-  // lookup per outstanding row (#14489). Only outstanding rows count it. The approval is read only
-  // for outstanding rows whose attempt did not fail. OFFSET 0 keeps the
-  // planner from copying each flag into every expression that reads it.
-  const flagged = sql`SELECT dp.patch_id, dp.status, dp.installed_at, dp.last_checked_at,
+  // lookup per outstanding row (#14489). MATERIALIZED, so that the pass runs
+  // once per device whatever join the planner picks: as a plain join side it
+  // was run again for every patch row under a nested loop, which the planner
+  // picks when it expects one patch row per device (#15466). The approval is
+  // read only for outstanding rows whose attempt did not fail. OFFSET 0 keeps
+  // the planner from copying each flag into every expression that reads it.
+  const flagged = sql`WITH failed_attempts AS MATERIALIZED ${failedInstallAttemptPatchesSql(device.id, device.orgId, isOutstandingPatch)}
+  SELECT dp.patch_id, dp.status, dp.installed_at, dp.last_checked_at,
          ${outstanding()} AS outstanding,
          (CASE WHEN ${outstanding()} THEN ${severity()}::text END) AS severity,
          (CASE WHEN ${outstanding()} THEN ${osSource()} ELSE false END) AS os,
@@ -103,7 +112,7 @@ function lateral(args: DeviceListPatchProjectionArgs): SQL {
          (${outstanding()} AND failed_attempt.patch_id IS NOT NULL) AS failed
     FROM ${devicePatches} dp
     JOIN ${patches} p ON p.id = dp.patch_id
-    LEFT JOIN ${failedInstallAttemptPatchesSql(device.id, device.orgId, () => sql`true`)} failed_attempt ON failed_attempt.patch_id = dp.patch_id
+    LEFT JOIN failed_attempts failed_attempt ON failed_attempt.patch_id = dp.patch_id
    WHERE ${rowScope(args, device)}
   OFFSET 0`;
   const rows = sql`SELECT f.*,
