@@ -2446,15 +2446,6 @@
       "FindingsFeed": {
         "title": "Hallazgos de la flota",
         "description": "Patrones entre dispositivos que ameritan una sola acción en lugar de muchas",
-        "filters": {
-          "orgLabel": "Filtrar por organización",
-          "kindLabel": "Filtrar por tipo de hallazgo",
-          "severityLabel": "Filtrar por severidad",
-          "statusLabel": "Filtrar por estado",
-          "allOrgs": "Todas las organizaciones",
-          "allKinds": "Todos los tipos de hallazgo",
-          "allSeverities": "Todas las severidades"
-        },
         "kinds": {
           "metricAnomalyPattern": "Anomalía de métrica",
           "logCorrelation": "Correlación de registros",
@@ -2473,7 +2464,6 @@
           "resolved": "Resuelto"
         },
         "status": {
-          "active": "Abiertos y reconocidos",
           "dismissed": "Descartados",
           "resolved": "Resueltos"
         },
@@ -2484,8 +2474,6 @@
         "loadMore": "Cargar más",
         "empty": {
           "title": "La flota está limpia",
-          "noMatchesTitle": "No hay hallazgos coincidentes",
-          "body": "Ningún hallazgo coincide con estos filtros en este momento.",
           "orgTitle": "{{name}} no tiene hallazgos",
           "orgTitleNameless": "Esta organización no tiene hallazgos",
           "bodyClean": "Por ahora no hay hallazgos abiertos ni reconocidos."
@@ -3552,6 +3540,37 @@
       "missing": "No se pudo leer:",
       "condition": "Una condición",
       "group": "Un grupo de condiciones"
+    }
+  },
+  "fleetFindingFilters": {
+    "kind": "Tipo de hallazgo",
+    "severity": "Severidad",
+    "object": "hallazgos",
+    "organization": "Organización",
+    "organizationNotKnown": "Organización: nombre desconocido",
+    "selectLoaded": "Seleccionar todos los hallazgos cargados",
+    "newestOnly": "Solo se muestran los {{formatted}} hallazgos resueltos más recientes.",
+    "refused": {
+      "nested": "Las condiciones sobre los hallazgos solo se pueden unir con Y, fuera de un grupo",
+      "twice": "La lista admite una sola condición en este campo",
+      "notHere": "La lista de hallazgos no se puede filtrar por esto",
+      "organization": "Hay una organización elegida en la parte superior de la página. Elija allí Todas las organizaciones para filtrar por otra",
+      "resolvedAlone": "Los hallazgos resueltos solo se pueden listar por separado, sin otro estado"
+    },
+    "dismiss": {
+      "action": "Descartar",
+      "title_one": "¿Descartar {{formatted}} hallazgo?",
+      "title_other": "¿Descartar {{formatted}} hallazgos?",
+      "message": "Los hallazgos descartados salen de la lista de abiertos y reconocidos. Cada uno se puede reabrir más tarde.",
+      "note": "Nota (opcional)",
+      "noteOnEach": "La nota se guarda en cada hallazgo que se descarta.",
+      "noteOneOrganization": "Los hallazgos seleccionados pertenecen a varias organizaciones. Se puede agregar una nota para los hallazgos de una sola organización.",
+      "onlyActive": "Solo se pueden descartar los hallazgos abiertos y reconocidos",
+      "done_one": "{{formatted}} hallazgo descartado",
+      "done_other": "{{formatted}} hallazgos descartados",
+      "partial": "{{dismissed}} de {{total}} hallazgos descartados",
+      "noAnswer": "no hubo respuesta, así que no se sabe si se descartó",
+      "failed": "no se pudo descartar"
     }
   },
   "recordPage": {

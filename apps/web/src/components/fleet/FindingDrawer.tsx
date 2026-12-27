@@ -131,6 +131,8 @@ export default function FindingDrawer({
         const updated = notes === undefined
           ? await patchFinding(findingId, action)
           : await patchFinding(findingId, action, notes);
+        // The list hears of it also when this drawer was closed meanwhile.
+        onStatusChange?.(updated);
         if (!mounted.current) return;
         // Merge onto the loaded detail so members/runs survive the transition;
         // never onto another finding's, opened while the request ran.
@@ -139,7 +141,6 @@ export default function FindingDrawer({
         );
         setShowDismiss(false);
         setDismissNotes('');
-        onStatusChange?.(updated);
       } catch (err) {
         // runAction already toasted anything but a 401 / non-ActionError; this
         // keeps the failure from being swallowed and leaves the finding in its

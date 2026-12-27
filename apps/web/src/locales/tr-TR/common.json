@@ -2446,15 +2446,6 @@
       "FindingsFeed": {
         "title": "Filo Bulguları",
         "description": "Cihazlar arası kalıplar birçok eylem yerine tek bir eyleme değer",
-        "filters": {
-          "orgLabel": "Kuruluşa göre filtrele",
-          "kindLabel": "Türü bularak filtreleyin",
-          "severityLabel": "Önem derecesine göre filtrele",
-          "statusLabel": "Duruma göre filtrele",
-          "allOrgs": "Tüm kuruluşlar",
-          "allKinds": "Tüm bulma türleri",
-          "allSeverities": "Tüm önem dereceleri"
-        },
         "kinds": {
           "metricAnomalyPattern": "Metrik anormallik",
           "logCorrelation": "Günlük korelasyonu",
@@ -2467,14 +2458,13 @@
           "info": "Bilgilendirici"
         },
         "statuses": {
-          "open": "Aç",
+          "open": "Açık",
           "acknowledged": "Onaylandı",
-          "dismissed": "Görevden alındı",
+          "dismissed": "Reddedildi",
           "resolved": "Çözüldü"
         },
         "status": {
-          "active": "Açık ve onaylandı",
-          "dismissed": "Görevden alındı",
+          "dismissed": "Reddedildi",
           "resolved": "Çözüldü"
         },
         "deviceCount": "{{count}} cihazlar",
@@ -2484,8 +2474,6 @@
         "loadMore": "Daha fazlasını yükle",
         "empty": {
           "title": "Filo temiz",
-          "noMatchesTitle": "Eşleşen bulgu yok",
-          "body": "Şu anda bu filtrelerle eşleşen bulgu yok.",
           "orgTitle": "{{name}} için bulgu yok",
           "orgTitleNameless": "Bu kuruluşun bulgusu yok",
           "bodyClean": "Şu anda açık veya onaylanmış bulgu yok."
@@ -2507,7 +2495,7 @@
           "body": "Bu bulgu, temel sinyali temizlendiğinden çözüldü. Desen tekrarlanırsa yeni bir bulgu olarak yeniden ortaya çıkacaktır.",
           "reason": "Çözüm nedeni: {{reason}}"
         },
-        "dismissNotesHeading": "İşten çıkarılma notu",
+        "dismissNotesHeading": "Reddetme notu",
         "evidenceHeading": "Kanıt",
         "membersHeading": "Etkilenen cihazlar",
         "membersEmpty": "Bu bulgu için hiçbir üye cihaz kaydedilmemiştir.",
@@ -2529,7 +2517,7 @@
         "dismiss": {
           "notesLabel": "Bunu neden reddediyorsunuz? (gerekli)",
           "notesPlaceholder": "Bilinen hatalı pozitif, başka yerde takip edilen, kabul edilen risk…",
-          "confirm": "Bulmayı reddet"
+          "confirm": "Bulguyu reddet"
         },
         "actions": {
           "remediate": "{{count}} cihazlarda düzeltme yapın",
@@ -2537,7 +2525,7 @@
           "remediate_other": "{{count}} cihazlarda düzeltme yapın",
           "remediateDisabledReason": "Bu bulguda düzeltilecek cihaz kalmadı.",
           "acknowledge": "Teşekkür ederim",
-          "dismiss": "Kapat",
+          "dismiss": "Reddet",
           "reopen": "Yeniden aç"
         },
         "errors": {
@@ -3552,6 +3540,37 @@
       "missing": "Okunamadı:",
       "condition": "Bir koşul",
       "group": "Bir koşul grubu"
+    }
+  },
+  "fleetFindingFilters": {
+    "kind": "Bulgu türü",
+    "severity": "Önem derecesi",
+    "object": "bulgu",
+    "organization": "Kuruluş",
+    "organizationNotKnown": "Kuruluş: ad bilinmiyor",
+    "selectLoaded": "Yüklenen tüm bulguları seç",
+    "newestOnly": "Yalnızca en yeni {{formatted}} çözülen bulgu gösteriliyor.",
+    "refused": {
+      "nested": "Bulgularla ilgili koşullar yalnızca VE ile ve bir grubun dışında birleştirilebilir",
+      "twice": "Liste bu alanda tek bir koşul kabul eder",
+      "notHere": "Bulgu listesi buna göre filtrelenemez",
+      "organization": "Sayfanın üst kısmında bir kuruluş seçili. Başka birine göre filtrelemek için orada “Tüm kuruluşlar” seçeneğini seçin",
+      "resolvedAlone": "Çözülen bulgular yalnızca tek başına, başka bir durum olmadan listelenebilir"
+    },
+    "dismiss": {
+      "action": "Reddet",
+      "title_one": "{{formatted}} bulgu reddedilsin mi?",
+      "title_other": "{{formatted}} bulgu reddedilsin mi?",
+      "message": "Reddedilen bulgular, açık ve onaylanmış bulgular listesinden çıkar. Her biri daha sonra yeniden açılabilir.",
+      "note": "Not (isteğe bağlı)",
+      "noteOnEach": "Not, reddedilen her bulguya kaydedilir.",
+      "noteOneOrganization": "Seçilen bulgular birden fazla kuruluşa ait. Yalnızca tek bir kuruluşun bulguları için not eklenebilir.",
+      "onlyActive": "Yalnızca açık ve onaylanmış bulgular reddedilebilir",
+      "done_one": "{{formatted}} bulgu reddedildi",
+      "done_other": "{{formatted}} bulgu reddedildi",
+      "partial": "{{total}} bulgudan {{dismissed}} tanesi reddedildi",
+      "noAnswer": "yanıt gelmedi, bu yüzden reddedilip reddedilmediği bilinmiyor",
+      "failed": "reddedilemedi"
     }
   },
   "recordPage": {
