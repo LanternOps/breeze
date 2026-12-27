@@ -635,7 +635,8 @@
       "runsAllOrganizations": "Runs of all organizations, not only of the one selected at the top.",
       "oneReport": {
         "note": "Only the runs of one report.",
-        "showAll": "Show all runs"
+        "showAll": "Show all runs",
+        "notShown": "The run you opened is not among the runs shown."
       }
     },
     "reportBuilder": {

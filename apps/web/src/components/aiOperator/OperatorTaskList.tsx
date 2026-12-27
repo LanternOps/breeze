@@ -33,7 +33,8 @@ async function fetchPage(cursor: string | null): Promise<Page> {
   return { data: body.data as AiOperatorTaskListItemDto[], nextCursor: typeof body.nextCursor === 'string' ? body.nextCursor : null };
 }
 
-export default function OperatorTaskList() {
+/** `active`: false while the list is mounted behind another tab of the page, where it is not kept up to date. */
+export default function OperatorTaskList({ active = true }: { active?: boolean }) {
   const { t } = useTranslation('aiOperator');
   const [tasks, setTasks] = useState<AiOperatorTaskListItemDto[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
@@ -47,6 +48,7 @@ export default function OperatorTaskList() {
   const seq = useRef(0);
   const pages = useRef(1);
   const loadingMore = useRef(false);
+  const refreshing = useRef(false);
 
   const loadFirst = useCallback(async () => {
     const mine = ++seq.current;
@@ -92,7 +94,9 @@ export default function OperatorTaskList() {
 
   /** The pages shown, read again. The rows stay as they are when a read fails. */
   const refresh = useCallback(async () => {
-    if (loadingMore.current) return;
+    // One at a time: a slow update would otherwise be dropped at every tick.
+    if (loadingMore.current || refreshing.current) return;
+    refreshing.current = true;
     const mine = ++seq.current;
     try {
       const rows = new Map<string, AiOperatorTaskListItemDto>();
@@ -111,6 +115,8 @@ export default function OperatorTaskList() {
       if (mine !== seq.current) return;
       console.error('[operator-task-list] update failed', err);
       setRefreshFailed(true);
+    } finally {
+      refreshing.current = false;
     }
   }, []);
 
@@ -121,12 +127,12 @@ export default function OperatorTaskList() {
 
   const unfinished = status === 'ready' && tasks.some((task) => isTaskUnfinished(task.state));
   useEffect(() => {
-    if (!unfinished) return undefined;
+    if (!unfinished || !active) return undefined;
     const interval = setInterval(() => {
       if (document.visibilityState === 'visible') void refresh();
     }, TASK_REFRESH_MS);
     return () => clearInterval(interval);
-  }, [unfinished, refresh]);
+  }, [unfinished, active, refresh]);
 
   if (status === 'loading') {
     return <p data-testid="operator-task-list-loading" className="text-sm text-muted-foreground">{t('taskList.loading')}</p>;

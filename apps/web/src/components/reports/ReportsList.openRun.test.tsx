@@ -46,6 +46,13 @@ describe('ReportsList opened at one run', () => {
     expect(window.location.hash).toBe('');
   });
 
+  it('says so when the run is not among the runs read so far', async () => {
+    window.history.pushState({}, '', `/reports#run/${REPORT}/${OTHER_RUN}`);
+    render(<ReportsList />);
+    await screen.findByTestId(`report-run-row-${RUN}`);
+    expect(screen.getByTestId('reports-runs-one-report')).toHaveTextContent('The run you opened is not among the runs shown.');
+  });
+
   it('opens on the saved reports without such a link', async () => {
     window.history.pushState({}, '', '/reports');
     render(<ReportsList />);

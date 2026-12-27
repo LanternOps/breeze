@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
+import type { SQL } from 'drizzle-orm';
+import { PgDialect } from 'drizzle-orm/pg-core';
 import { PERMISSIONS } from '../services/permissions';
 // Resolves through the vi.mock('../services/fleetDesign/preview', ...) factory
 // below, which spreads `...actual` — so this is the REAL class, same identity
@@ -149,11 +151,11 @@ const REPORT_RUN_ID = '77777777-7777-4777-8777-777777777777';
 const REPORT_ID = '88888888-8888-4888-8888-888888888888';
 
 /** Same minimal chainable `db.select(...)` stand-in as routes/aiAgents.test.ts. */
-function selectChain<T>(rows: T) {
+function selectChain<T>(rows: T, onWhere?: (predicate: unknown) => void) {
   const chain = {
     from: () => chain,
     innerJoin: () => chain,
-    where: () => chain,
+    where: (predicate: unknown) => { onWhere?.(predicate); return chain; },
     orderBy: () => chain,
     limit: () => chain,
     then: (resolve: (v: T) => unknown, reject?: (e: unknown) => unknown) =>
@@ -513,6 +515,7 @@ describe('GET /ai/fleet-design/:reportRunId', () => {
   });
 
   describe('deviceNames', () => {
+    let devicesWhere: unknown;
     const withDevices = () => {
       const summary = fleetDesignSummary() as { fleetDesign: { outcome: { sections: Record<string, unknown> } } };
       summary.fleetDesign.outcome.sections.unsure = { roleCorrections: [{ deviceId: 'd3' }], unreachableDevices: ['d4', 'd5'] };
@@ -520,7 +523,7 @@ describe('GET /ai/fleet-design/:reportRunId', () => {
       selectMock.mockReturnValueOnce(selectChain([
         { id: 'd3', hostname: 'FILE-01', displayName: 'File server', siteId: SITE_ID },
         { id: 'd4', hostname: 'KIOSK-02', displayName: null, siteId: 'another-site' },
-      ]));
+      ], (predicate) => { devicesWhere = predicate; }));
     };
     const read = async (permissions: Array<{ resource: string; action: string }>, authOverrides = {}) => {
       const app = new Hono();
@@ -533,6 +536,10 @@ describe('GET /ai/fleet-design/:reportRunId', () => {
     it('names the devices of the design for a reader of devices', async () => {
       withDevices();
       expect(await read(DEVICES_READ)).toEqual({ d3: 'File server', d4: 'KIOSK-02' });
+      // The ids come from the design: only devices of its own organization are read.
+      const query = new PgDialect().sqlToQuery(devicesWhere as SQL);
+      expect(query.sql).toContain('"org_id" = ');
+      expect(query.params).toEqual(expect.arrayContaining([ORG_ID, 'd3', 'd4', 'd5']));
     });
 
     it('sends none without devices:read, and does not look them up', async () => {

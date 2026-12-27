@@ -13,7 +13,7 @@ import { isChatSessionType } from '@/stores/aiSessionOpen';
 export const SEARCH_DEBOUNCE_MS = 300;
 export const MIN_SEARCH_CHARS = 2;
 const SEARCH_LIMIT = 20;
-/** How many conversations `GET /ai/sessions` answers with when no limit is asked for. */
+/** How many conversations are listed. One more is asked for, to know whether there are older ones. */
 export const LIST_LIMIT = 20;
 
 export type ConversationSurface = 'panel' | 'workspace';
@@ -143,14 +143,16 @@ export function useAiConversationSource({ surface }: { surface: ConversationSurf
     let alive = true;
     (async () => {
       try {
-        const res = await fetchWithAuth('/ai/sessions?status=active');
+        const res = await fetchWithAuth(`/ai/sessions?status=active&limit=${LIST_LIMIT + 1}`);
         if (!alive) return;
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
         if (!alive) return;
-        setList(rowsOf(data));
         // Counted as sent: rows this surface drops below still took a place.
-        setListFull((data as { data: unknown[] }).data.length >= LIST_LIMIT);
+        const sent = (data as { data?: unknown } | null)?.data;
+        const cut = Array.isArray(sent) && sent.length > LIST_LIMIT;
+        setList(rowsOf(cut ? { data: sent.slice(0, LIST_LIMIT) } : data));
+        setListFull(cut);
       } catch (err) {
         if (!alive) return;
         console.error('[AI] Failed to load conversations:', err);

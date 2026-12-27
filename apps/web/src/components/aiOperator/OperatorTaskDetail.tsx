@@ -176,6 +176,7 @@ export default function OperatorTaskDetail({ taskId }: OperatorTaskDetailProps) 
   // `load()`/`requestIdRef`/`mountedRef`.
   const requestIdRef = useRef(0);
   const mountedRef = useRef(true);
+  const updatingRef = useRef<string | null>(null);
   useEffect(() => {
     mountedRef.current = true;
     return () => {
@@ -185,6 +186,9 @@ export default function OperatorTaskDetail({ taskId }: OperatorTaskDetailProps) 
 
   /** `silent`: an update of the shown task, which stays on screen when it fails. */
   const load = useCallback(async (id: string, silent = false) => {
+    // One at a time: a slow update would otherwise be dropped at every tick.
+    if (silent && updatingRef.current === id) return;
+    updatingRef.current = silent ? id : null;
     requestIdRef.current += 1;
     const requestId = requestIdRef.current;
     const fail = () => (silent ? setRefreshFailed(true) : setError(true));
@@ -198,6 +202,7 @@ export default function OperatorTaskDetail({ taskId }: OperatorTaskDetailProps) 
       if (!mountedRef.current || requestId !== requestIdRef.current) return;
       if (response.status === 404) {
         setNotFound(true);
+        setTask(null);
         return;
       }
       if (!response.ok) {
@@ -218,6 +223,7 @@ export default function OperatorTaskDetail({ taskId }: OperatorTaskDetailProps) 
       console.error('[operator-task-detail] load failed', id, err);
       fail();
     } finally {
+      if (requestId === requestIdRef.current) updatingRef.current = null;
       if (mountedRef.current && requestId === requestIdRef.current) setLoading(false);
     }
   }, []);

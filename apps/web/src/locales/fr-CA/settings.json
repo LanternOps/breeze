@@ -103,7 +103,8 @@
         "evidence": "Les données nécessaires n'ont pas pu être lues.",
         "unexpected": "Elle s'est terminée par une erreur inattendue.",
         "other": "Code d'erreur : {{code}}"
-      }
+      },
+      "refreshFailed": "L’exécution n’a pas pu être mise à jour. Cette page la montre telle qu’elle était le {{time}}."
     },
     "headerLinks": {
       "fixMemoryReport": "Mémoire des correctifs",
@@ -3869,7 +3870,8 @@
         "agentFallback": "Agent du service d’assistance",
         "omittedSiteRestricted": "Masqué, car votre accès est limité à certains sites.",
         "empty": "Aucun brouillon d’IA ni approbation de billet pour cette période.",
-        "truncated": "Affichage des 100 lignes les plus actives."
+        "truncated": "Affichage des 100 lignes les plus actives.",
+        "unknownOrganization": "Organisation inconnue"
       }
     },
     "wispTrust": {

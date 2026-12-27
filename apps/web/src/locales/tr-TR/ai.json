@@ -186,7 +186,7 @@
       "wispHint": "Kalıcı asistanınız. Wisp uzun işleri uzmanlara devreder ve sonucu bildirir."
     },
     "listTruncated": "Burada yalnızca en yeni {{count}} konuşmanız okunur. Daha eskileri için arama yapın.",
-    "searchTruncated": "Eşleşen başka konuşmalar da var. Aramayı daraltmak için daha fazla yazın."
+    "searchTruncated": "Başka eşleşmeler olabilir. Aramayı daraltmak için daha fazla yazın."
   },
   "aiConversationMove": {
     "openInAssistant": "Breeze AI'da aç",

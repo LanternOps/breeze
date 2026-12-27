@@ -451,14 +451,28 @@ describe('OperatorTaskDetail live updates', () => {
     fetchMock.mockResolvedValueOnce(json({ data: buildTask({ state: 'running' }) }));
     render(<OperatorTaskDetail taskId="task-1" />);
     await settle();
-    fetchMock.mockReturnValueOnce(new Promise(() => {}) as never);
+    let answer!: (res: Response) => void;
+    fetchMock.mockReturnValueOnce(new Promise<Response>((resolve) => { answer = resolve; }));
+    await tick();
+    // A slow update is left to finish: the next tick does not start another.
     await tick();
     expect(screen.getByTestId('operator-task-state')).toHaveTextContent('Running');
-    fetchMock.mockResolvedValueOnce(json({ data: buildTask({ state: 'completed' }) }));
-    await tick();
+    answer(json({ data: buildTask({ state: 'completed' }) }));
+    await settle();
     expect(screen.getByTestId('operator-task-state')).toHaveTextContent('Completed');
     await tick();
-    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('says that the task is gone and stops reading', async () => {
+    fetchMock.mockResolvedValueOnce(json({ data: buildTask({ state: 'running' }) }));
+    render(<OperatorTaskDetail taskId="task-1" />);
+    await settle();
+    fetchMock.mockResolvedValueOnce(json({}, false, 404));
+    await tick();
+    expect(screen.getByTestId('operator-task-not-found')).toBeInTheDocument();
+    await tick();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it('does not read while the browser tab is hidden', async () => {

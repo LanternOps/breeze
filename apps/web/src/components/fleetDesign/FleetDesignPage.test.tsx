@@ -536,6 +536,17 @@ describe('FleetDesignPage', () => {
     await waitFor(() => expect(rollbackMock).toHaveBeenCalledWith('run-1'));
   });
 
+  it('reads the list again after a rollback, for its Applied column', async () => {
+    listAppliedMock.mockResolvedValue([{ itemRef: 'functions:shared_workstation', status: 'applied' }]);
+    rollbackMock.mockResolvedValue({ ok: true, status: 200, json: async () => ({ rolledBack: [], refused: [] }) });
+    window.location.hash = '#run-1';
+    render(<FleetDesignPage />);
+    fireEvent.click(await screen.findByTestId('fleet-design-header-rollback'));
+    const reads = listDesignsMock.mock.calls.length;
+    fireEvent.click(await screen.findByTestId('fleet-design-rollback-confirm'));
+    await waitFor(() => expect(listDesignsMock.mock.calls.length).toBe(reads + 1));
+  });
+
   it('says that the sites could not be read and reads them again', async () => {
     fetchAllSitesMock.mockRejectedValueOnce(new Error('down')).mockResolvedValue([{ id: 's1', name: 'Head office' }]);
     render(<FleetDesignPage />);

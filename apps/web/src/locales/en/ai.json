@@ -186,7 +186,7 @@
       "wispHint": "Your standing assistant. Wisp hands longer jobs to specialists and reports back."
     },
     "listTruncated": "Only your {{count}} newest conversations are read here. Search to find older ones.",
-    "searchTruncated": "More conversations match. Type more to narrow the search."
+    "searchTruncated": "There may be more matches. Type more to narrow the search."
   },
   "aiConversationMove": {
     "openInAssistant": "Open in Breeze AI",

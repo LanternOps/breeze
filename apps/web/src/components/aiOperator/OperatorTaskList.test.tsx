@@ -114,6 +114,28 @@ describe('OperatorTaskList live updates', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
+  it('lets a slow update finish instead of starting over at every tick', async () => {
+    fetchMock.mockResolvedValueOnce(json({ data: [item('t1', { state: 'running' })], nextCursor: null }));
+    render(<OperatorTaskList />);
+    await settle();
+    let answer!: (res: Response) => void;
+    fetchMock.mockReturnValueOnce(new Promise<Response>((resolve) => { answer = resolve; }));
+    await tick();
+    await tick();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    answer(json({ data: [item('t1', { state: 'completed', waitReason: null })], nextCursor: null }));
+    await settle();
+    expect(screen.getByTestId('operator-task-list-item-t1')).toHaveTextContent('Completed');
+  });
+
+  it('does not read while it is behind another tab of the page', async () => {
+    fetchMock.mockResolvedValueOnce(json({ data: [item('t1', { state: 'running' })], nextCursor: null }));
+    render(<OperatorTaskList active={false} />);
+    await settle();
+    await tick();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it('does not read while the browser tab is hidden', async () => {
     fetchMock.mockResolvedValueOnce(json({ data: [item('t1', { state: 'running' })], nextCursor: null }));
     render(<OperatorTaskList />);

@@ -635,7 +635,8 @@
       "runsAllOrganizations": "Ejecuciones de todas las organizaciones, no solo de la seleccionada en la parte superior.",
       "oneReport": {
         "note": "Solo las ejecuciones de un informe.",
-        "showAll": "Mostrar todas las ejecuciones"
+        "showAll": "Mostrar todas las ejecuciones",
+        "notShown": "La ejecución que abrió no está entre las que se muestran."
       }
     },
     "reportBuilder": {

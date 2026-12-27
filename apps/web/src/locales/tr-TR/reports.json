@@ -635,7 +635,8 @@
       "runsAllOrganizations": "Yalnızca üstte seçilen kuruluşun değil, tüm kuruluşların çalıştırmaları.",
       "oneReport": {
         "note": "Yalnızca bir raporun çalıştırmaları.",
-        "showAll": "Tüm çalıştırmaları göster"
+        "showAll": "Tüm çalıştırmaları göster",
+        "notShown": "Açtığınız çalıştırma gösterilenler arasında değil."
       }
     },
     "reportBuilder": {

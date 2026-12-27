@@ -103,7 +103,8 @@
         "evidence": "The data it needed could not be read.",
         "unexpected": "It ended with an unexpected error.",
         "other": "Error code: {{code}}"
-      }
+      },
+      "refreshFailed": "The run could not be updated. This page shows it as of {{time}}."
     },
     "headerLinks": {
       "fixMemoryReport": "Fix memory",
@@ -3869,7 +3870,8 @@
         "agentFallback": "Helpdesk agent",
         "omittedSiteRestricted": "Hidden because your access is limited to some sites.",
         "empty": "No AI drafts or ticket approvals in this period.",
-        "truncated": "Showing the 100 busiest rows."
+        "truncated": "Showing the 100 busiest rows.",
+        "unknownOrganization": "Unknown organization"
       }
     },
     "wispTrust": {

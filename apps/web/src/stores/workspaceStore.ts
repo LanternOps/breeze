@@ -676,7 +676,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
             if (outcome.kind === 'not_found') {
               settleReady('not_found');
               updateTab(tabId, {
-                sessionId: null, messages: [], isLoading: false, isStreaming: false, joinedMidResponse: false,
+                lostSession: 'gone', sessionId: null, messages: [], isLoading: false, isStreaming: false, joinedMidResponse: false,
                 pendingApproval: null, pendingPlan: null, activePlan: null, wisp: undefined,
               });
               // The next conversation in this tab is a new session: find out
@@ -960,7 +960,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
               if (stale()) return;
               sessionId = data.id;
               // A session created without a grant is a plain chat for good.
-              updateTab(tabId, { sessionId, isLoading: false, ...(wisp ? {} : { wisp: { kind: 'plain' } }) });
+              updateTab(tabId, { sessionId, lostSession: undefined, isLoading: false, ...(wisp ? {} : { wisp: { kind: 'plain' } }) });
 
               const latestTab = getTab(tabId);
               if (latestTab?.isTitleCustom && latestTab.title !== titleAtCreation) {

@@ -186,7 +186,7 @@
       "wispHint": "Il tuo assistente permanente. Wisp affida i lavori più lunghi agli specialisti e ti aggiorna."
     },
     "listTruncated": "Qui vengono lette solo le {{count}} conversazioni più recenti. Usa la ricerca per trovare quelle precedenti.",
-    "searchTruncated": "Altre conversazioni corrispondono. Digita altro testo per restringere la ricerca."
+    "searchTruncated": "Potrebbero esserci altri risultati. Digita altro testo per restringere la ricerca."
   },
   "aiConversationMove": {
     "openInAssistant": "Apri in Breeze AI",

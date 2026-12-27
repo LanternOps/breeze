@@ -193,7 +193,7 @@ describe('what a row and the list say', () => {
 
   it('says that a search left matches out', () => {
     renderList({ rows: [row('a')], truncated: true, query: 'pa' });
-    expect(screen.getByTestId('ai-conversation-truncated')).toHaveTextContent('More conversations match. Type more to narrow the search.');
+    expect(screen.getByTestId('ai-conversation-truncated')).toHaveTextContent('There may be more matches. Type more to narrow the search.');
   });
 
   it('says nothing about an end that was not reached', () => {

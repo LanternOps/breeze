@@ -56,7 +56,7 @@ export default function OperatorWorkspace() {
         ariaLabel={t('workspace.tabs.label')}
         testIdPrefix={TAB_PREFIX}
       />
-      {panel('tasks', <OperatorTaskList />)}
+      {panel('tasks', <OperatorTaskList active={tab === 'tasks'} />)}
       {panel('library', (
         <RecipeLibrary
           orgId={orgId}

@@ -6523,6 +6523,15 @@ describe('the record a run started from', () => {
       const { name, categoryWhere } = await read({}, [TICKETS_READ]);
       expect(name).toBe('Hardware');
       expect(sqlParams(categoryWhere)).toEqual(expect.arrayContaining([CATEGORY_ID, PARTNER_ID]));
+      // A user of the organization sees only the categories in use.
+      expect(sqlParams(categoryWhere)).toContain(true);
+    });
+
+    it('is named for a partner user also when the category is retired', async () => {
+      const { name, categoryWhere } = await read({ scope: 'partner', partnerId: PARTNER_ID, partnerOrgAccess: 'all' }, [TICKETS_READ]);
+      expect(name).toBe('Hardware');
+      expect(sqlParams(categoryWhere)).toEqual(expect.arrayContaining([CATEGORY_ID, PARTNER_ID]));
+      expect(sqlParams(categoryWhere)).not.toContain(true);
     });
 
     it('is not named without the permission to read tickets', async () => {

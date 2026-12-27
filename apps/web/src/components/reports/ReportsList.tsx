@@ -1059,6 +1059,7 @@ export default function ReportsList({ onEdit, onGenerate, onDelete, timezone }: 
           {openedRun && (
             <p className="text-sm text-muted-foreground" data-testid="reports-runs-one-report">
               {t('reports.reportsList.oneReport.note')}{' '}
+              {runsState === 'ready' && !runs.rows.some((run) => run.id === openedRun.runId) && `${t('reports.reportsList.oneReport.notShown')} `}
               <button
                 type="button"
                 data-testid="reports-runs-show-all"

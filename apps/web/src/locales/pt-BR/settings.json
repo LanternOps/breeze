@@ -103,7 +103,8 @@
         "evidence": "Não foi possível ler os dados de que ela precisava.",
         "unexpected": "Ela terminou com um erro inesperado.",
         "other": "Código de erro: {{code}}"
-      }
+      },
+      "refreshFailed": "Não foi possível atualizar a execução. Esta página a mostra como estava em {{time}}."
     },
     "headerLinks": {
       "fixMemoryReport": "Memória de correções",
@@ -3869,7 +3870,8 @@
         "agentFallback": "Agente de helpdesk",
         "omittedSiteRestricted": "Oculto porque seu acesso é limitado a alguns sites.",
         "empty": "Nenhum rascunho de IA ou aprovação de ticket neste período.",
-        "truncated": "Mostrando as 100 linhas mais ativas."
+        "truncated": "Mostrando as 100 linhas mais ativas.",
+        "unknownOrganization": "Organização desconhecida"
       }
     },
     "wispTrust": {

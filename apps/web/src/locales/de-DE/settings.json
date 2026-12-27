@@ -103,7 +103,8 @@
         "evidence": "Die benötigten Daten konnten nicht gelesen werden.",
         "unexpected": "Er endete mit einem unerwarteten Fehler.",
         "other": "Fehlercode: {{code}}"
-      }
+      },
+      "refreshFailed": "Der Lauf konnte nicht aktualisiert werden. Diese Seite zeigt ihn mit Stand {{time}}."
     },
     "headerLinks": {
       "fixMemoryReport": "Fix-Gedächtnis",
@@ -3869,7 +3870,8 @@
         "agentFallback": "Helpdesk-Agent",
         "omittedSiteRestricted": "Ausgeblendet, da Ihr Zugriff auf bestimmte Standorte beschränkt ist.",
         "empty": "Keine KI-Entwürfe oder Ticket-Freigaben in diesem Zeitraum.",
-        "truncated": "Die 100 aktivsten Zeilen werden angezeigt."
+        "truncated": "Die 100 aktivsten Zeilen werden angezeigt.",
+        "unknownOrganization": "Unbekannte Organisation"
       }
     },
     "wispTrust": {

@@ -103,7 +103,8 @@
         "evidence": "İhtiyaç duyduğu veriler okunamadı.",
         "unexpected": "Beklenmeyen bir hatayla sona erdi.",
         "other": "Hata kodu: {{code}}"
-      }
+      },
+      "refreshFailed": "Çalıştırma güncellenemedi. Bu sayfa {{time}} itibarıyla durumunu gösteriyor."
     },
     "headerLinks": {
       "fixMemoryReport": "Düzeltme belleği",
@@ -3869,7 +3870,8 @@
         "agentFallback": "Yardım masası aracısı",
         "omittedSiteRestricted": "Erişiminiz yalnızca bazı sitelerle sınırlı olduğu için gizlendi.",
         "empty": "Bu dönemde yapay zekâ taslağı veya talep onayı yok.",
-        "truncated": "En yoğun 100 satır gösteriliyor."
+        "truncated": "En yoğun 100 satır gösteriliyor.",
+        "unknownOrganization": "Bilinmeyen kuruluş"
       }
     },
     "wispTrust": {

@@ -43,11 +43,11 @@ function agentLabel(row: { agentName: string | null }, t: T): string {
 }
 
 /** The rows carry the id; the name is in the list of organizations the page already holds. */
-function OrgCell({ orgId }: { orgId: string }) {
+function OrgCell({ orgId, t }: { orgId: string; t: T }) {
   const name = useOrgStore((s) => s.organizations.find((org) => org.id === orgId)?.name);
   return (
     <td className={CELL}>
-      {name ? <EntityLink kind="org" id={orgId} name={name} tone="muted" /> : orgId}
+      {name ? <EntityLink kind="org" id={orgId} name={name} tone="muted" /> : t('aiAgentsPage.impact.helpdesk.unknownOrganization')}
     </td>
   );
 }
@@ -78,7 +78,7 @@ function DraftOutcomeTable({ rows, t }: { rows: AiAgentDraftOutcomeRow[]; t: T }
                 data-testid="ai-impact-helpdesk-draft-row"
                 className="border-b last:border-b-0"
               >
-                <OrgCell orgId={row.orgId} />
+                <OrgCell orgId={row.orgId} t={t} />
                 <td className={CELL}>{agentLabel(row, t)}</td>
                 <td className={CELL}>{t(/* i18n-dynamic */ `tickets:ticketWorkbench.aiDraft.replyClass.${row.replyClass}`)}</td>
                 <td className={NUM}>{orDash(row.acceptanceRate, (n) => formatPercent(n))}</td>
@@ -117,7 +117,7 @@ function ApprovalTable({ rows, t }: { rows: AiAgentApprovalMeasureRow[]; t: T })
                 data-testid="ai-impact-helpdesk-approval-row"
                 className="border-b last:border-b-0"
               >
-                <OrgCell orgId={row.orgId} />
+                <OrgCell orgId={row.orgId} t={t} />
                 <td className={CELL}>
                   {agentLabel(row, t)}
                   <span className="ml-1 text-xs text-muted-foreground">{row.profile}</span>

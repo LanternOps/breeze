@@ -386,7 +386,16 @@ describe('per-tab ownership (#5684 class)', () => {
     on('/ai/sessions/sa/stream', () => json({}, 404));
     await useWorkspaceStore.getState().restoreWorkspace();
     await flush();
-    expect(tabOf('a')).toMatchObject({ sessionId: null, messages: [], isStreaming: false });
+    expect(tabOf('a')).toMatchObject({ sessionId: null, messages: [], isStreaming: false, lostSession: 'gone' });
+  });
+
+  it('a new conversation in the tab forgets what became of the former one', async () => {
+    useWorkspaceStore.setState({ tabs: [tab({ id: 'a', sessionId: null, lostSession: 'closed', wisp: { kind: 'plain' } })], activeTabId: 'a' });
+    on('/ai/sessions', () => json({ id: 'sb' }));
+    await useWorkspaceStore.getState().sendMessage('a', 'hello');
+    await flush();
+    expect(tabOf('a')).toMatchObject({ sessionId: 'sb' });
+    expect(tabOf('a')!.lostSession).toBeUndefined();
   });
 });
 

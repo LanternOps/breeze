@@ -133,6 +133,6 @@ describe('ImpactHelpdeskBand', () => {
     mockHelpdesk(dto({ draftOutcomes: [draftRow({ orgId: 'org-9' })], approvals: [] }));
     render(<ImpactHelpdeskBand window={30} />);
     const row = await screen.findByTestId('ai-impact-helpdesk-draft-row');
-    expect(row.querySelector('td')!.textContent).toBe('org-9');
+    expect(row.querySelector('td')!.textContent).toBe('Unknown organization');
   });
 });

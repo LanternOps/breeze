@@ -1183,6 +1183,24 @@ describe('RunDetailPage live polling', () => {
     expect(screen.queryByTestId('run-live-indicator')).not.toBeInTheDocument();
   });
 
+  it('says how old the run is when an update fails, until one works again', async () => {
+    vi.setSystemTime(new Date('2026-10-20T12:00:00.000Z'));
+    mockEndpoints({ detail: { ...RUN_DETAIL, status: 'running' as const } });
+    render(<RunDetailPage runId="run-1" />);
+    const settle = () => act(async () => { for (let i = 0; i < 10; i += 1) await Promise.resolve(); });
+    await settle();
+    expect(screen.queryByTestId('run-detail-refresh-failed')).not.toBeInTheDocument();
+    fetchMock.mockImplementation(() => Promise.reject(new Error('offline')));
+    await act(async () => { vi.advanceTimersByTime(5_000); });
+    await settle();
+    expect(screen.getByTestId('run-detail-refresh-failed')).toHaveTextContent('2026');
+    expect(screen.getByTestId('run-detail-header')).toHaveTextContent('Running');
+    mockEndpoints({ detail: { ...RUN_DETAIL, status: 'running' as const } });
+    await act(async () => { vi.advanceTimersByTime(5_000); });
+    await settle();
+    expect(screen.queryByTestId('run-detail-refresh-failed')).not.toBeInTheDocument();
+  });
+
   it('never flips the page back to the full-page loading state while polling', async () => {
     mockEndpoints({ detail: { ...RUN_DETAIL, status: 'running' as const } });
     render(<RunDetailPage runId="run-1" />);

@@ -406,6 +406,8 @@ export default function FleetDesignPage() {
         successMessage: (d) => t("result.rollbackDone", { count: d.rolledBack.length }),
         parseSuccess: (d) => d as FleetDesignRollbackResult,
       });
+      // The Applied column of the list counts what is left of the design.
+      if (selectedOrgRef.current === selectedOrgId) void loadList();
       if (!isStillOpen(selectedRunId)) return;
       setRollbackResult(data);
       void loadDetail(selectedRunId);
