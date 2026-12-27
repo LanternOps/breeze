@@ -238,6 +238,18 @@ monitor that lists IDs. The agent still collects only the events its collection
 policy allows (for example, the Security log keeps a fixed set of audit IDs), so an
 ID that is not collected cannot raise an alert.
 
+From the Windows System log the agent collects Error and Critical events, startup
+and shutdown events, and two more that Windows logs only as Information:
+
+| Event ID | Source | Meaning |
+|---|---|---|
+| `104` | `Microsoft-Windows-Eventlog` | An event log was cleared. Clearing the Security log is event `1102` in that log. |
+| `7045` | `Service Control Manager` | A service or driver was installed. |
+
+Breeze stores these two at Warning level. Installing ordinary software can also
+install a service, so narrow a monitor for `7045` with the message field where you
+can. They need an agent released after this change; older agents do not send them.
+
 ### Clears when
 
 By default an alert clears when its trigger stops matching. For an event-log

@@ -21,7 +21,7 @@ func windowsEventStreams(categories, appProviders []string) []winEventStream {
 	return []winEventStream{
 		{"security", "Security", securityEventSelection(), categoryEnabled(categories, "security")},
 		{"system-errors", "System", "(Level=1 or Level=2)", systemLogQueryEnabled(categories)},
-		{"system-power", "System", powerEventSelection(), categoryEnabled(categories, "system")},
+		{"system-power", "System", systemEventSelection(), categoryEnabled(categories, "system")},
 		{"application-errors", "Application", "(Level=1 or Level=2)", categoryEnabled(categories, "application")},
 		{"application-providers", "Application", applicationProviderSelection(appProviders), categoryEnabled(categories, "application")},
 	}
@@ -73,6 +73,12 @@ func winEventRecordFor(key string, e winEvent, categories []string) winEventReco
 		entry.Category = category
 	case "system-power":
 		entry.Category = "system"
+		if eventType := windowsSystemAuditEventType(e.ProviderName, e.Id); eventType != "" {
+			// As the curated Security events: Windows logs them as Information.
+			entry.Level = "warning"
+			entry.Details["eventType"] = eventType
+			break
+		}
 		entry.Level = mapPowerEventLevel(e.Id)
 		entry.Details["eventType"] = mapPowerEventType(e.Id)
 	}

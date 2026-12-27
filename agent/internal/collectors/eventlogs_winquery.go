@@ -73,10 +73,14 @@ func securityEventSelection() string {
 	return "(" + strings.Join(parts, " or ") + ")"
 }
 
-func powerEventSelection() string {
-	parts := make([]string, 0, len(windowsPowerEventIDs))
+// systemEventSelection selects the power events and the system audit events.
+func systemEventSelection() string {
+	parts := make([]string, 0, len(windowsPowerEventIDs)+len(windowsSystemAuditEvents))
 	for _, id := range windowsPowerEventIDs {
 		parts = append(parts, fmt.Sprintf("EventID=%d", id))
+	}
+	for _, e := range windowsSystemAuditEvents {
+		parts = append(parts, fmt.Sprintf("(EventID=%d and Provider[@Name='%s'])", e.id, e.provider))
 	}
 	return "(" + strings.Join(parts, " or ") + ")"
 }

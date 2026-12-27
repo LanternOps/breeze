@@ -53,6 +53,31 @@ func systemLogQueryEnabled(categories []string) bool {
 // 6009 OS info at boot.
 var windowsPowerEventIDs = []int{41, 1074, 6005, 6006, 6008, 6009}
 
+// windowsSystemAuditEvent is a System-log event that Windows logs at the
+// Information level although technicians want to know about it (#15186).
+type windowsSystemAuditEvent struct {
+	id        int
+	provider  string // Other providers reuse the ID for unrelated events.
+	eventType string
+}
+
+// windowsSystemAuditEvents are collected by the system-power stream too: one
+// more stream would cost one more PowerShell process in every pass.
+var windowsSystemAuditEvents = []windowsSystemAuditEvent{
+	{104, "Microsoft-Windows-Eventlog", "log_cleared"},     // A log other than Security was cleared; Security logs 1102.
+	{7045, "Service Control Manager", "service_installed"}, // A service or driver was installed.
+}
+
+// windowsSystemAuditEventType returns "" for any other event.
+func windowsSystemAuditEventType(provider string, eventID int) string {
+	for _, e := range windowsSystemAuditEvents {
+		if e.id == eventID && strings.EqualFold(e.provider, provider) {
+			return e.eventType
+		}
+	}
+	return ""
+}
+
 func isWindowsPowerEventID(eventID int) bool {
 	for _, id := range windowsPowerEventIDs {
 		if id == eventID {
