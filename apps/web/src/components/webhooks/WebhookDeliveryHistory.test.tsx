@@ -1,6 +1,8 @@
 import '@/lib/i18n';
 import { render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
+import { useOrgStore, type Organization } from '../../stores/orgStore';
+import { formatDateTime } from '@/lib/dateTimeFormat';
 import WebhookDeliveryHistory, { normalizeDelivery } from './WebhookDeliveryHistory';
 
 // The API (GET /webhooks/:id/deliveries) returns status ∈ pending|delivered|failed|retrying,
@@ -91,5 +93,58 @@ describe('WebhookDeliveryHistory failure reason', () => {
     );
     expect(screen.getByText('HTTP 500')).toBeTruthy();
     expect(screen.getByText('Moved to the retired Redis dead-letter queue')).toBeTruthy();
+  });
+});
+
+describe('WebhookDeliveryHistory waiting for another try', () => {
+  const nextAttemptAt = '2026-10-02T12:30:00.000Z';
+
+  it('shows the number of tries and the time of the next one', () => {
+    render(<WebhookDeliveryHistory deliveries={[normalizeDelivery({ ...apiRow('scheduled'), attempt: 2, nextAttemptAt })]} />);
+    expect(screen.getByText('Waiting to try again')).toBeTruthy();
+    expect(screen.queryByText('Pending')).toBeNull();
+    expect(screen.getByText('Tried 2 times')).toBeTruthy();
+    expect(screen.getByText(`Next try: ${formatDateTime(nextAttemptAt)}`)).toBeTruthy();
+  });
+
+  it('shows no next try for a delivery being sent: that time is only a lease', () => {
+    render(<WebhookDeliveryHistory deliveries={[normalizeDelivery({ ...apiRow('retrying'), attempt: 1, nextAttemptAt })]} />);
+    expect(screen.getByText('Pending')).toBeTruthy();
+    expect(screen.getByText('Tried 1 time')).toBeTruthy();
+    expect(screen.queryByText(/Next try/)).toBeNull();
+  });
+
+  it('shows no count before the first try and none on a finished delivery', () => {
+    render(<WebhookDeliveryHistory deliveries={[
+      normalizeDelivery({ ...apiRow('pending'), attempt: 0 }),
+      normalizeDelivery({ ...apiRow('delivered'), attempt: 3 }),
+    ]} />);
+    expect(screen.queryByText(/Tried/)).toBeNull();
+  });
+});
+
+describe('WebhookDeliveryHistory organization of a partner-wide webhook', () => {
+  afterEach(() => useOrgStore.setState({ organizations: [], organizationsLoaded: false }));
+  const delivery = normalizeDelivery({ ...apiRow('delivered'), orgId: 'org-event' });
+
+  it('links the name of the organization', () => {
+    useOrgStore.setState({ organizations: [{ id: 'org-event', name: 'Contoso' } as Organization], organizationsLoaded: true });
+    render(<WebhookDeliveryHistory showOrganization deliveries={[delivery]} />);
+    expect(screen.getByRole('link', { name: 'Contoso' })).toHaveAttribute('href', '/organizations/org-event');
+  });
+
+  it('does not say "not in your list" of a list that was not read', () => {
+    useOrgStore.setState({ organizations: [], organizationsLoaded: false });
+    render(<WebhookDeliveryHistory showOrganization deliveries={[delivery]} />);
+    expect(screen.getByText('Organization name not available')).toBeInTheDocument();
+    expect(screen.queryByText(/not in your list|org-event/)).toBeNull();
+  });
+
+  it('never shows the raw id of an organization that is not in the list', () => {
+    useOrgStore.setState({ organizations: [], organizationsLoaded: true });
+    render(<WebhookDeliveryHistory showOrganization deliveries={[delivery]} />);
+    expect(screen.queryByText('org-event')).toBeNull();
+    expect(screen.queryByRole('link')).toBeNull();
+    expect(screen.getByText('Organization not in your list')).toBeTruthy();
   });
 });

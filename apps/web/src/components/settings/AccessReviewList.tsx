@@ -48,21 +48,31 @@ function formatDueDate(dateString: string): string {
   return formatLocaleDate(dateString, { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' });
 }
 
+/**
+ * Calendar days from today, in the time zone of the person, to a due date: 0 on
+ * the day itself, negative once it is past, null when it is not a date. The due
+ * date is a day without a time, stored as UTC midnight.
+ */
+export function calendarDaysUntil(dueDate: string): number | null {
+  const due = new Date(dueDate);
+  if (Number.isNaN(due.getTime())) return null;
+  const now = new Date();
+  const dueDay = Date.UTC(due.getUTCFullYear(), due.getUTCMonth(), due.getUTCDate());
+  const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  return (dueDay - today) / dayMs;
+}
+
 function getDueStatus(dueDate?: string): { label: string; isOverdue: boolean } {
   if (!dueDate) {
     return { label: i18n.t('settings:accessReviewList.noDeadline'), isOverdue: false };
   }
-  const due = new Date(dueDate);
-  if (Number.isNaN(due.getTime())) {
+  const remainingDays = calendarDaysUntil(dueDate);
+  if (remainingDays === null) {
     return { label: i18n.t('settings:accessReviewList.noDeadline'), isOverdue: false };
   }
-  const now = new Date();
-  const diffMs = due.getTime() - now.getTime();
-  if (diffMs < 0) {
-    const overdueDays = Math.ceil(Math.abs(diffMs) / dayMs);
-    return { label: i18n.t('settings:accessReviewList.daysOverdue', { count: overdueDays }), isOverdue: true };
+  if (remainingDays < 0) {
+    return { label: i18n.t('settings:accessReviewList.daysOverdue', { count: -remainingDays }), isOverdue: true };
   }
-  const remainingDays = Math.ceil(diffMs / dayMs);
   if (remainingDays === 0) {
     return { label: i18n.t('settings:accessReviewList.dueToday'), isOverdue: false };
   }
@@ -192,11 +202,11 @@ export default function AccessReviewList({
                 >
                   <div>
                     <span>{review.dueDate ? formatDueDate(review.dueDate) : '-'}</span>
-                    {review.dueDate && (
+                    {review.dueDate && review.status !== 'completed' && (
                       <p
                         className={cn(
                           'text-xs',
-                          review.status !== 'completed' && getDueStatus(review.dueDate).isOverdue
+                          getDueStatus(review.dueDate).isOverdue
                             ? 'text-destructive'
                             : 'text-muted-foreground'
                         )}

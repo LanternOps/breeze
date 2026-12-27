@@ -26,10 +26,9 @@ import { IntegrationPanelHeader } from '../integrations/IntegrationPanelHeader';
 import '../../lib/i18n';
 import { useStableT } from '@/lib/i18n/useStableT';
 
-type ModalMode = 'closed' | 'add' | 'edit' | 'delete' | 'test' | 'import';
+type ModalMode = 'closed' | 'add' | 'edit' | 'delete' | 'import';
 
 const FORM_TITLE_ID = 'psa-connection-form-dialog-title';
-const TEST_TITLE_ID = 'psa-connection-test-dialog-title';
 
 export interface PsaConnectionsPageProps {
   /** Rendered as a panel inside the Integrations page, which owns the page h1:
@@ -91,7 +90,8 @@ const CREDENTIAL_FIELDS = [
 // Empty credential fields are omitted: on PATCH the server merges provided keys
 // over the stored blob, so omitting an untouched secret keeps it. Ticket sync
 // is not implemented (#9655), so no sync settings are sent (#9947).
-function toConnectionPayload(values: PsaConnectionFormValues) {
+// The server merges settings too, so a queue that was cleared is sent as empty.
+function toConnectionPayload(values: PsaConnectionFormValues, storedQueue?: string) {
   const credentials: Record<string, string> = {};
   for (const field of CREDENTIAL_FIELDS) {
     const value = values[field];
@@ -104,9 +104,73 @@ function toConnectionPayload(values: PsaConnectionFormValues) {
     name: values.name,
     credentials,
     settings: {
-      ...(values.defaultQueue && values.defaultQueue.trim() !== '' ? { defaultQueue: values.defaultQueue } : {})
+      ...(values.defaultQueue && values.defaultQueue.trim() !== '' 
+        ? { defaultQueue: values.defaultQueue }
+        : storedQueue ? { defaultQueue: '' } : {})
     }
   };
+}
+
+/** The outcome of a connection test, inside the form it was started from. */
+function ConnectionTestResult({ result }: { result: TestResult }) {
+  const { t } = useTranslation('common');
+  return (
+    <div role="status" data-testid="psa-test-result">
+      {result.success ? (
+        <div className="flex items-start gap-3 rounded-md border border-green-200 bg-green-50 p-4 dark:border-green-800 dark:bg-green-950">
+          <svg
+            className="h-6 w-6 shrink-0 text-green-600 dark:text-green-400"
+            fill="none"
+            viewBox="0 0 24 24"
+            stroke="currentColor"
+          >
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeWidth={2}
+              d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"
+            />
+          </svg>
+          <div>
+            <h3 className="font-medium text-green-800 dark:text-green-200">{t('longTail.psa.PsaConnectionsPage.test.successTitle')}</h3>
+            <p className="text-sm text-green-700 dark:text-green-300">
+              {result.message || t('longTail.psa.PsaConnectionsPage.test.successMessage')}
+            </p>
+            {result.warning && (
+              <p className="mt-2 text-sm font-medium text-warning-ink" role="alert" data-testid="psa-test-warning">
+                {t('longTail.psa.PsaConnectionsPage.test.ticketsNotResumed')}
+              </p>
+            )}
+          </div>
+        </div>
+      ) : (
+        <div className="flex items-start gap-3 rounded-md border border-destructive/40 bg-destructive/10 p-4">
+          <svg
+            className="h-6 w-6 shrink-0 text-destructive"
+            fill="none"
+            viewBox="0 0 24 24"
+            stroke="currentColor"
+          >
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeWidth={2}
+              d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
+            />
+          </svg>
+          <div>
+            <h3 className="font-medium text-destructive">{t('longTail.psa.PsaConnectionsPage.test.failedTitle')}</h3>
+            <p className="mt-1 text-sm text-destructive/90">
+              {result.error || t('longTail.psa.PsaConnectionsPage.test.failedMessage')}
+            </p>
+            <p className="mt-2 text-sm text-muted-foreground">
+              {t('longTail.psa.PsaConnectionsPage.test.verifyHelp')}
+            </p>
+          </div>
+        </div>
+      )}
+    </div>
+  );
 }
 
 export default function PsaConnectionsPage({ embedded = false }: PsaConnectionsPageProps = {}) {
@@ -213,8 +277,14 @@ export default function PsaConnectionsPage({ embedded = false }: PsaConnectionsP
   // not change the target of a form that was opened since.
   const openSeq = useRef(0);
 
+  const nextOpenSeq = () => {
+    // A test that still runs belongs to the form before.
+    setTestingConnection(false);
+    return ++openSeq.current;
+  };
+
   const handleAdd = () => {
-    openSeq.current++;
+    nextOpenSeq();
     setEditLoadError(null);
     setSelectedConnection(null);
     setSelectedConnectionDetails(null);
@@ -222,7 +292,7 @@ export default function PsaConnectionsPage({ embedded = false }: PsaConnectionsP
   };
 
   const handleEdit = async (connection: PsaConnection) => {
-    const seq = ++openSeq.current;
+    const seq = nextOpenSeq();
     const result = await fetchConnectionDetails(connection.id);
     if (seq !== openSeq.current) return;
     if (!('details' in result)) {
@@ -244,7 +314,10 @@ export default function PsaConnectionsPage({ embedded = false }: PsaConnectionsP
           method: 'POST',
           body: JSON.stringify({ status: newStatus })
         }),
-        errorFallback: t('longTail.psa.PsaConnectionsPage.errors.updateStatus')
+        errorFallback: t('longTail.psa.PsaConnectionsPage.errors.updateStatus'),
+        successMessage: newStatus === 'active'
+          ? t('longTail.psa.PsaConnectionsPage.success.resumed', { name: connection.name })
+          : t('longTail.psa.PsaConnectionsPage.success.paused', { name: connection.name })
       });
       await fetchConnections();
     } catch (err) {
@@ -256,19 +329,19 @@ export default function PsaConnectionsPage({ embedded = false }: PsaConnectionsP
   };
 
   const handleDelete = (connection: PsaConnection) => {
-    openSeq.current++;
+    nextOpenSeq();
     setSelectedConnection(connection);
     setModalMode('delete');
   };
 
   const handleImportCompanies = (connection: PsaConnection) => {
-    openSeq.current++;
+    nextOpenSeq();
     setSelectedConnection(connection);
     setModalMode('import');
   };
 
   const handleCloseModal = () => {
-    openSeq.current++;
+    nextOpenSeq();
     setModalMode('closed');
     setSelectedConnection(null);
     setSelectedConnectionDetails(null);
@@ -278,36 +351,37 @@ export default function PsaConnectionsPage({ embedded = false }: PsaConnectionsP
   const handleTestConnection = async () => {
     if (!selectedConnection) return;
 
+    // A late answer must not land in a form that was opened since.
+    const seq = openSeq.current;
     setTestingConnection(true);
     setTestResult(null);
 
     try {
       // The route answers HTTP 200 with {success:false} on a rejected
-      // credential, which runAction treats as a failure (and toasts). The
-      // result modal still opens in both branches — it carries the provider's
-      // own message, which the toast alone would truncate the context of.
+      // credential, which runAction treats as a failure (and toasts). The edit
+      // form shows the result in both branches: it carries the provider's own
+      // message, and what was typed in the form stays.
       const data = await runAction<TestResult>({
         request: () => fetchWithAuth(`/psa/connections/${selectedConnection.id}/test`, {
           method: 'POST'
         }),
         errorFallback: t('longTail.psa.PsaConnectionsPage.errors.testFailed')
       });
-      setTestResult(data);
-      setModalMode('test');
+      if (seq === openSeq.current) setTestResult(data);
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
       if (!(err instanceof ActionError)) {
         showToast({ type: 'error', message: t('longTail.psa.PsaConnectionsPage.errors.testFailed') });
       }
       const body = err instanceof ActionError ? (err.body as TestResult | undefined) : undefined;
+      if (seq !== openSeq.current) return;
       setTestResult({
         success: false,
         error: body?.error
           ?? (err instanceof Error ? err.message : t('longTail.psa.PsaConnectionsPage.errors.testFailed'))
       });
-      setModalMode('test');
     } finally {
-      setTestingConnection(false);
+      if (seq === openSeq.current) setTestingConnection(false);
     }
   };
 
@@ -319,7 +393,10 @@ export default function PsaConnectionsPage({ embedded = false }: PsaConnectionsP
         : '/psa/connections';
       const method = modalMode === 'edit' ? 'PATCH' : 'POST';
 
-      const base = toConnectionPayload(values);
+      const base = toConnectionPayload(
+        values,
+        modalMode === 'edit' ? selectedConnectionDetails?.settings?.defaultQueue : undefined
+      );
       // ownerScope is create-only (epic #2135) — the PATCH schema rejects it,
       // and re-homing a connection is deliberately not a supported operation.
       // Only sent when the selector was actually shown, so an org-scope user's
@@ -340,7 +417,10 @@ export default function PsaConnectionsPage({ embedded = false }: PsaConnectionsP
 
       await runAction({
         request: () => fetchWithAuth(url, { method, body: JSON.stringify(payload) }),
-        errorFallback: t('longTail.psa.PsaConnectionsPage.errors.saveConnection')
+        errorFallback: t('longTail.psa.PsaConnectionsPage.errors.saveConnection'),
+        successMessage: modalMode === 'edit'
+          ? t('longTail.psa.PsaConnectionsPage.success.updated', { name: values.name })
+          : t('longTail.psa.PsaConnectionsPage.success.created', { name: values.name })
       });
 
       await fetchConnections();
@@ -365,7 +445,8 @@ export default function PsaConnectionsPage({ embedded = false }: PsaConnectionsP
         request: () => fetchWithAuth(`/psa/connections/${selectedConnection.id}`, {
           method: 'DELETE'
         }),
-        errorFallback: t('longTail.psa.PsaConnectionsPage.errors.deleteConnection')
+        errorFallback: t('longTail.psa.PsaConnectionsPage.errors.deleteConnection'),
+        successMessage: t('longTail.psa.PsaConnectionsPage.success.deleted', { name: selectedConnection.name })
       });
 
       await fetchConnections();
@@ -549,6 +630,7 @@ export default function PsaConnectionsPage({ embedded = false }: PsaConnectionsP
             submitLabel={modalMode === 'add' ? t('longTail.psa.PsaConnectionsPage.actions.createConnection') : t('longTail.psa.PsaConnectionsPage.actions.saveChanges')}
             loading={submitting}
             testingConnection={testingConnection}
+            testResult={testResult && <ConnectionTestResult result={testResult} />}
             isEditing={modalMode === 'edit'}
             credentialFields={selectedConnectionDetails?.credentialFields}
           />
@@ -582,88 +664,6 @@ export default function PsaConnectionsPage({ embedded = false }: PsaConnectionsP
             {t('longTail.psa.PsaConnectionsPage.delete.irreversible')}
           </p>
         </ConfirmDialog>
-      )}
-
-      {modalMode === 'test' && selectedConnection && (
-        <Dialog
-          open
-          onClose={handleCloseModal}
-          title={t('longTail.psa.PsaConnectionsPage.test.title')}
-          labelledBy={TEST_TITLE_ID}
-          maxWidth="lg"
-          className="p-6"
-        >
-          <h2 id={TEST_TITLE_ID} className="text-lg font-semibold">{t('longTail.psa.PsaConnectionsPage.test.title')}</h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {t('longTail.psa.PsaConnectionsPage.test.testing', { name: selectedConnection.name })}
-          </p>
-
-          <div className="mt-6">
-            {testResult?.success ? (
-              <div className="flex items-start gap-3 rounded-md border border-green-200 bg-green-50 p-4 dark:border-green-800 dark:bg-green-950">
-                <svg
-                  className="h-6 w-6 shrink-0 text-green-600 dark:text-green-400"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"
-                  />
-                </svg>
-                <div>
-                  <h3 className="font-medium text-green-800 dark:text-green-200">{t('longTail.psa.PsaConnectionsPage.test.successTitle')}</h3>
-                  <p className="text-sm text-green-700 dark:text-green-300">
-                    {testResult.message || t('longTail.psa.PsaConnectionsPage.test.successMessage')}
-                  </p>
-                  {testResult.warning && (
-                    <p className="mt-2 text-sm font-medium text-warning-ink" role="alert" data-testid="psa-test-warning">
-                      {t('longTail.psa.PsaConnectionsPage.test.ticketsNotResumed')}
-                    </p>
-                  )}
-                </div>
-              </div>
-            ) : (
-              <div className="flex items-start gap-3 rounded-md border border-destructive/40 bg-destructive/10 p-4">
-                <svg
-                  className="h-6 w-6 shrink-0 text-destructive"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
-                  />
-                </svg>
-                <div>
-                  <h3 className="font-medium text-destructive">{t('longTail.psa.PsaConnectionsPage.test.failedTitle')}</h3>
-                  <p className="mt-1 text-sm text-destructive/90">
-                    {testResult?.error || t('longTail.psa.PsaConnectionsPage.test.failedMessage')}
-                  </p>
-                  <p className="mt-2 text-sm text-muted-foreground">
-                    {t('longTail.psa.PsaConnectionsPage.test.verifyHelp')}
-                  </p>
-                </div>
-              </div>
-            )}
-          </div>
-
-          <div className="mt-6 flex justify-end">
-            <button
-              type="button"
-              onClick={handleCloseModal}
-              className="h-10 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90"
-            >
-              {t('common:actions.close')}
-            </button>
-          </div>
-        </Dialog>
       )}
     </div>
   );
