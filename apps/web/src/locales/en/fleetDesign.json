@@ -62,7 +62,12 @@
         "invalidRecipients": "Your account could not be set as the designer's recipient. Add one under Settings → AI Agents."
       }
     },
-    "evidenceTruncated": "The evidence was cut short — this design did not see the whole fleet."
+    "evidenceTruncated": "The evidence was cut short — this design did not see the whole fleet.",
+    "sitesLoadError": "The sites could not be loaded.",
+    "runFailed": "The Fleet Design run ended without a design.",
+    "openRun": "Open the run",
+    "openDesign": "Open this design",
+    "newestOnly": "Only the newest {{count}} designs are shown."
   },
   "sections": {
     "found": "What was found",
@@ -133,7 +138,9 @@
     "rollback": "Roll back what was applied",
     "rollbackDone": "Rolled back {{count}} item(s).",
     "rollbackRefused": "Some items could not be rolled back:",
-    "close": "Close"
+    "close": "Close",
+    "rollbackConfirmTitle": "Roll back this design?",
+    "rollbackConfirmBody": "The device groups, policies and roles this design set are undone. Anything changed since then stays as it is, and created scripts stay in the library."
   },
   "errors": {
     "genericPreview": "Failed to preview this Fleet Design.",
@@ -160,6 +167,12 @@
       "item": "Item",
       "scope": "Function / policy",
       "detail": "Detail"
+    },
+    "kinds": {
+      "watch": "Watch",
+      "rule": "Rule",
+      "assignment": "Assignment",
+      "group_member": "Group member"
     }
   },
   "evidence": {

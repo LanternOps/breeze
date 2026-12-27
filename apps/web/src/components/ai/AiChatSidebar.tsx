@@ -735,7 +735,7 @@ function AiChatHistory({
   onSwitch: (sessionId: string) => Promise<void>;
 }) {
   const { t } = useTranslation("ai");
-  const { items, query, setQuery, isLoading, isSearching, error } = useAiConversationSource({ surface: "panel" });
+  const { items, query, setQuery, isLoading, isSearching, error, truncated } = useAiConversationSource({ surface: "panel" });
   const { continueInPanel, replaceDialog } = useContinueInPanel();
 
   const pick = useCallback(
@@ -772,6 +772,7 @@ function AiChatHistory({
         isLoading={isLoading}
         isSearching={isSearching}
         error={error}
+        truncated={truncated}
       />
       {replaceDialog}
     </>

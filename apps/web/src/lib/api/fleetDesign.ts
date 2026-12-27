@@ -18,6 +18,8 @@ export interface FleetDesignListItem {
   watchCount: number;
   ruleCount: number;
   evidenceTruncated: boolean;
+  /** Items of this design that are applied now. */
+  appliedCount: number;
 }
 
 /** `report_runs.result.summary.fleetDesign` (partial fields — see the shared type's docstring). */
@@ -32,6 +34,8 @@ export interface FleetDesignDetail {
   summary: FleetDesignSummary;
   markdown: string;
   downloadPath: string;
+  /** Names of the devices the design singles out, for those the reader may see. */
+  deviceNames?: Record<string, string>;
 }
 
 const base = (reportRunId: string) => `/ai/fleet-design/${encodeURIComponent(reportRunId)}`;
@@ -41,10 +45,10 @@ async function parseJson<T>(res: Response): Promise<T> {
   return (await res.json()) as T;
 }
 
-export async function listDesigns(orgId: string): Promise<FleetDesignListItem[]> {
+export async function listDesigns(orgId: string): Promise<{ items: FleetDesignListItem[]; truncated: boolean }> {
   const res = await fetchWithAuth(`/ai/fleet-design?orgId=${encodeURIComponent(orgId)}`);
-  const body = await parseJson<{ items: FleetDesignListItem[] }>(res);
-  return body.items;
+  const body = await parseJson<{ items: FleetDesignListItem[]; truncated?: boolean }>(res);
+  return { items: body.items, truncated: body.truncated === true };
 }
 
 export async function getDesign(reportRunId: string): Promise<FleetDesignDetail> {
