@@ -94,6 +94,7 @@ import { getJwtClaims } from '../../lib/authScope';
 import { REOPEN_EVENT } from '../whatsNew/WhatsNewSplash';
 import BrandHeader from './BrandHeader';
 import RailSectionFlyout from './RailSectionFlyout';
+import { useNavCounts } from './useNavCounts';
 import { useNavPins } from './useNavPins';
 import { tabbableNodes } from '../shared/tabbable';
 import { ENABLE_EDR_INTEGRATIONS } from '../../lib/featureFlags';
@@ -181,7 +182,7 @@ type NavItem = {
   labelKey?: string;
   href: string;
   icon: React.ComponentType<{ className?: string }>;
-  badgeKind?: 'deletion-requests' | 'approvals';
+  badgeKind?: 'deletion-requests' | 'approvals' | 'alerts' | 'tickets';
   // Stable e2e/test hook for entries that share a pathname.
   testId?: string;
   /**
@@ -270,9 +271,9 @@ type NavHeading = { label: string; labelKey: string };
 // Dashboard is ungated — it's the always-available landing page.
 export const topLevelNav: NavItem[] = [
   { name: 'Dashboard', labelKey: 'nav.dashboard', href: '/', icon: LayoutDashboard },
-  { name: 'Alerts', labelKey: 'nav.alerts', href: '/alerts', icon: Bell, requiredPermission: { resource: 'alerts', action: 'read' } },
+  { name: 'Alerts', labelKey: 'nav.alerts', href: '/alerts', icon: Bell, badgeKind: 'alerts', requiredPermission: { resource: 'alerts', action: 'read' } },
   // The whole queue. Ticket types (#7900) are a filter on the page, not entries here.
-  { name: 'Tickets', labelKey: 'nav.tickets', href: '/tickets', icon: Ticket, testId: 'nav-tickets-all', requiresModule: 'service_management', requiredPermission: { resource: 'tickets', action: 'read' } },
+  { name: 'Tickets', labelKey: 'nav.tickets', href: '/tickets', icon: Ticket, badgeKind: 'tickets', testId: 'nav-tickets-all', requiresModule: 'service_management', requiredPermission: { resource: 'tickets', action: 'read' } },
   { name: 'Action approvals', labelKey: 'nav.approvals', href: '/approvals', icon: ShieldCheck, badgeKind: 'approvals' },
   // Unified list: agent devices + manual assets + network assets (#4622, #5228),
   // hence the label.
@@ -1227,6 +1228,23 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
     return true;
   };
 
+  const { counts, failed: countsFailed } = useNavCounts(
+    topLevelNav.some((item) => (item.badgeKind === 'alerts' || item.badgeKind === 'tickets') && isNavItemVisible(item)),
+    currentPath,
+  );
+  /** The number beside a page, what it counts, and whether it could not be read. */
+  const badgeOf = (kind: NavItem['badgeKind']): { count?: number; label?: string; unknown?: string | false } => {
+    const badge = (count: number | undefined, label: (value: { count: number; shown: string }) => string, unknown?: string | false) =>
+      ({ count, label: count === undefined ? undefined : label({ count, shown: count > 99 ? '99+' : String(count) }), unknown });
+    switch (kind) {
+      case 'deletion-requests': return badge(deletionRequestsCount ?? undefined, ({ count }) => `${count} pending`);
+      case 'approvals': return badge(pendingApprovalsCount ?? undefined, ({ count }) => t('nav.pendingApprovals', { count }), approvalsCountFailed && t('layout.sidebar.approvalsUnknown'));
+      case 'alerts': return badge(counts.alerts, (value) => t('nav.activeAlerts', value), countsFailed && t('layout.sidebar.alertsUnknown'));
+      case 'tickets': return badge(counts.tickets, (value) => t('nav.myOpenTickets', value), countsFailed && t('layout.sidebar.ticketsUnknown'));
+      default: return {};
+    }
+  };
+
   // The user's pins, in the order they were added, without those there is
   // nothing to show for: no permission, a module that is off, an extension that
   // is not loaded. Only what the user can see (and unpin) counts for the limit.
@@ -1241,17 +1259,10 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
     const isFilled = isActive && !(placement === 'section' && activeIsPinned);
     const linkHref = navItemHref(item, flowsEnabled);
     const labels = surface === 'sidebar' ? showLabels : true;
-    const badgeCount =
-      item.badgeKind === 'deletion-requests'
-        ? deletionRequestsCount
-        : item.badgeKind === 'approvals'
-          ? pendingApprovalsCount
-          : undefined;
-    const showBadge = typeof badgeCount === 'number' && badgeCount > 0;
-    const countFailed = item.badgeKind === 'approvals' && approvalsCountFailed ? t('layout.sidebar.approvalsUnknown') : null;
-    const badgeLabel = item.badgeKind === 'approvals'
-      ? t('nav.pendingApprovals', { count: badgeCount })
-      : `${badgeCount} pending`;
+    const { count: badgeCount, label: badgeLabel, unknown: countFailed } = badgeOf(item.badgeKind);
+    const showBadge = badgeCount !== undefined && badgeCount > 0;
+    // Work that is there anyway, not a decision someone waits for: no color, no dot.
+    const isQuietBadge = item.badgeKind === 'alerts' || item.badgeKind === 'tickets';
     const label = item.labelKey ? t(/* i18n-dynamic */ item.labelKey, { defaultValue: item.name }) : item.name;
     // #10135 (Review Focus 1): Wisp is never hidden and never plain chat — when
     // the server has it off the entry stays, locked, with the reason. The link
@@ -1260,6 +1271,7 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
     // #12310: the icon rail has no room for the Preview tag, so its tooltip and
     // accessible name carry it.
     const railLabel = item.previewTag ? `${label} (${t('nav.previewTag')})` : label;
+    const railTitle = isQuietBadge && showBadge ? `${railLabel}: ${badgeLabel}` : railLabel;
     const isPinned = pins.includes(item.href);
     const pinsFull = !isPinned && pinnedItems.length >= MAX_NAV_PINS;
     const canPin = labels && surface !== 'flyout' && (placement === 'section' || placement === 'pinned');
@@ -1275,7 +1287,7 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
         key={item.name}
         href={linkHref}
         aria-current={isActive ? 'page' : undefined}
-        title={lockedReason ?? (labels ? undefined : railLabel)}
+        title={lockedReason ?? (labels ? undefined : railTitle)}
         // A name that does not fit is given in full; one that fits needs no tooltip.
         onMouseEnter={labels && !lockedReason ? (event) => {
           const text = event.currentTarget.querySelector('[data-nav-label]');
@@ -1342,12 +1354,16 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
         {labels && showBadge && (
           <span
             className={cn(
-              'inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-xs font-semibold tabular-nums',
-              isFilled ? 'bg-primary-foreground/20 text-primary-foreground' : 'bg-warning/15 text-warning-ink',
+              'inline-flex h-5 min-w-5 items-center justify-center text-xs tabular-nums',
+              isQuietBadge ? 'font-medium' : 'rounded-full px-1.5 font-semibold',
+              isQuietBadge
+                ? (isFilled ? 'text-primary-foreground' : 'text-muted-foreground')
+                : (isFilled ? 'bg-primary-foreground/20 text-primary-foreground' : 'bg-warning/15 text-warning-ink'),
             )}
             aria-label={badgeLabel}
+            title={isQuietBadge ? badgeLabel : undefined}
           >
-            {badgeCount! > 99 ? '99+' : badgeCount}
+            {badgeCount > 99 ? '99+' : badgeCount}
           </span>
         )}
         {countFailed && (
@@ -1365,7 +1381,8 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
           </span>
         )}
         {/* The rail has no room for the number; a dot says something waits. */}
-        {!labels && showBadge && (
+        {!labels && showBadge && isQuietBadge && <span className="sr-only">{badgeLabel}</span>}
+        {!labels && showBadge && !isQuietBadge && (
           <span
             data-testid={`nav-rail-badge-${item.badgeKind}`}
             className="absolute right-2 top-1 h-2.5 w-2.5 rounded-full border-2 border-card bg-warning-strong"

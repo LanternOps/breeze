@@ -21,6 +21,12 @@
     "pendingApprovals": "{{count}} approbations en attente",
     "pendingApprovals_one": "{{count}} approbation en attente",
     "pendingApprovals_other": "{{count}} approbations en attente",
+    "activeAlerts": "{{shown}} alertes actives",
+    "activeAlerts_one": "{{shown}} alerte active",
+    "activeAlerts_other": "{{shown}} alertes actives",
+    "myOpenTickets": "{{shown}} tickets ouverts qui vous sont attribués",
+    "myOpenTickets_one": "{{shown}} ticket ouvert qui vous est attribué",
+    "myOpenTickets_other": "{{shown}} tickets ouverts qui vous sont attribués",
     "tickets": "Tickets",
     "incidents": "Réponse de sécurité",
     "remoteAccess": "Accès à distance",
@@ -972,7 +978,9 @@
       "pinSaveFailed": "Impossible d’enregistrer vos pages épinglées",
       "containsCurrentPage": "Contient la page actuelle",
       "pinHint": "Pointez sur une page ci-dessous pour l’épingler.",
-      "approvalsUnknown": "Impossible de vérifier les approbations"
+      "approvalsUnknown": "Impossible de vérifier les approbations",
+      "alertsUnknown": "Impossible de vérifier les alertes",
+      "ticketsUnknown": "Impossible de vérifier les tickets"
     },
     "orgRequired": {
       "title": "Sélectionnez une organisation",

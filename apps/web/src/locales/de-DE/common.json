@@ -21,6 +21,12 @@
     "pendingApprovals": "{{count}} ausstehende Genehmigungen",
     "pendingApprovals_one": "{{count}} ausstehende Genehmigung",
     "pendingApprovals_other": "{{count}} ausstehende Genehmigungen",
+    "activeAlerts": "{{shown}} aktive Warnungen",
+    "activeAlerts_one": "{{shown}} aktive Warnung",
+    "activeAlerts_other": "{{shown}} aktive Warnungen",
+    "myOpenTickets": "{{shown}} offene Tickets, die Ihnen zugewiesen sind",
+    "myOpenTickets_one": "{{shown}} offenes Ticket, das Ihnen zugewiesen ist",
+    "myOpenTickets_other": "{{shown}} offene Tickets, die Ihnen zugewiesen sind",
     "tickets": "Tickets",
     "incidents": "Sicherheitsreaktion",
     "remoteAccess": "Fernzugriff",
@@ -972,7 +978,9 @@
       "pinSaveFailed": "Die angehefteten Seiten konnten nicht gespeichert werden",
       "containsCurrentPage": "Enthält die aktuelle Seite",
       "pinHint": "Zeigen Sie unten auf eine Seite, um sie anzuheften.",
-      "approvalsUnknown": "Genehmigungen konnten nicht geprüft werden"
+      "approvalsUnknown": "Genehmigungen konnten nicht geprüft werden",
+      "alertsUnknown": "Warnungen konnten nicht geprüft werden",
+      "ticketsUnknown": "Tickets konnten nicht geprüft werden"
     },
     "orgRequired": {
       "title": "Organisation auswählen",
