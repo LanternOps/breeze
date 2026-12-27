@@ -394,6 +394,61 @@ describe('a schedule whose entry alone was lost', () => {
     expect(await ready()).toBe(true);
   });
 
+  it.each([
+    ['far away', { every: 60 * MINUTE_MS }],
+    ['near', { every: 20_000 }],
+  ])('comes back when its next run (%s) is in no list any more, although its data is left', async (_when, repeat) => {
+    const { queue, started, check } = await startProcess();
+    await queue.upsertJobScheduler('sweep', repeat, { name: 'sweep', data: {}, opts: { removeOnComplete: true } });
+    const worker = new Worker(queueName, async () => undefined, { connection: redis });
+    await vi.waitFor(async () => expect(await queue.getDelayedCount()).toBe(1));
+    await worker.close();
+    await started();
+    for (const lost of ['the next run only', 'its entry too']) {
+      if (lost === 'its entry too') await loseEntry('sweep', { keepNextRun: true });
+      await redis.del(queue.toKey('delayed'), queue.toKey('wait'));
+      await check();
+      expect((await schedulesInRedis()).names).toEqual(['sweep']);
+      expect((await schedulesInRedis()).runs).toEqual(['sweep']);
+    }
+  });
+
+  it('gets its real next run back while an earlier run waits for a retry', async () => {
+    const { queue, started, check } = await startProcess();
+    await queue.upsertJobScheduler('nightly', NIGHTLY, { name: 'nightly', data: {} });
+    // Last night's run failed and waits an hour for its second attempt.
+    const [next] = await queue.getJobs(['delayed']);
+    const earlier = `repeat:nightly:${Date.now() - MINUTE_MS}`;
+    await redis.copy(queue.toKey(next!.id!), queue.toKey(earlier));
+    await redis.zadd(queue.toKey('delayed'), (Date.now() + 60 * MINUTE_MS) * 0x1000, earlier);
+    await started();
+    const before = await schedulesInRedis();
+    await loseEntry('nightly', { keepNextRun: true });
+    await check();
+    const after = await schedulesInRedis();
+    expect(after.next).toEqual(before.next);
+    expect(after.runs).toEqual(['nightly', 'nightly']);
+  });
+
+  it('is registered on a later attempt when only its entry could be put back', async () => {
+    const process = await startProcess();
+    await process.queue.upsertJobScheduler('nightly', NIGHTLY, { name: 'nightly', data: {}, opts: { removeOnComplete: true } });
+    await process.started();
+    const before = await schedulesInRedis();
+    await loseEntry('nightly', { keepNextRun: true });
+    process.fault.failing = true;
+    for (let attempt = 0; attempt < 3; attempt += 1) await process.check();
+    expect(await missingGauge()).toBe(1);
+    expect(await process.ready()).toBe(false);
+
+    process.fault.failing = false;
+    await process.check();
+    expect(await schedulesInRedis()).toEqual(before);
+    expect(await missingGauge()).toBe(0);
+    expect(await process.ready()).toBe(true);
+    expect(lines(consoleWarn)).toContainEqual(expect.stringContaining('registered 1 of 1 again'));
+  });
+
   it('is not called registered when only its entry could be put back, and its next run still takes place', async () => {
     const { queue, fault, started, check } = await startProcess();
     await queue.upsertJobScheduler('nightly', NIGHTLY, { name: 'nightly', data: { source: 'boot' } });

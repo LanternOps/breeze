@@ -7,6 +7,7 @@ import { recordSchedules } from './jobScheduleRecord';
  * `__tests__/integration/jobSchedulerLoss.integration.test.ts`.
  */
 const FAULT = { hit(): void {} };
+const FAILING_IDS = new Set<string>();
 
 function setup() {
   const calls: string[] = [];
@@ -26,6 +27,7 @@ function setup() {
       return opts?.repeat ? { repeatJobKey: `key-of-${name}` } : {};
     }
     async upsertJobScheduler(id: string) {
+      if (FAILING_IDS.has(id)) throw new Error('connection lost');
       calls.push(`upsert ${id}`);
       return { repeatJobKey: id };
     }
@@ -142,6 +144,18 @@ describe('recordSchedules', () => {
       await expect(schedules.all()[0]!.register(false)).rejects.toThrow();
     }
     vi.mocked(FAULT.hit).mockRestore();
+  });
+
+  it('never marks as gone what it still tries to register under the same id', async () => {
+    const { pipelined, queue, redis, schedules } = setup();
+    await queue.removeJobScheduler('sweep');
+    FAILING_IDS.add('sweep');
+    await expect(queue.upsertJobScheduler('sweep', { every: 1000 })).rejects.toThrow();
+    for (let failures = 1; failures < 5; failures += 1) await expect(schedules.all()[0]!.register(false)).rejects.toThrow();
+    await schedules.finishStart(redis as never, false);
+    expect(pipelined).toEqual([]);
+    expect(schedules.isRemovedHere(schedules.all()[0]!)).toBe(true);
+    FAILING_IDS.clear();
   });
 
   it('forgets a schedule for which BullMQ found no run', async () => {

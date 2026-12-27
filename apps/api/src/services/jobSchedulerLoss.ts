@@ -57,6 +57,7 @@ const FORGET_REMOVED_MS = 24 * 60 * 60_000;
 const NEXT_RUN_MARGIN_MS = 60_000;
 /** A check that takes longer is reported: Redis does not answer. */
 const SLOW_CHECK_MS = 3 * 60_000;
+const UNDER_WAY_STATES = new Set<string>(['delayed', 'prioritized', 'waiting', 'waiting-children', 'active']);
 /** BullMQ's ErrorCode SchedulerJobIdCollision and SchedulerJobSlotsBusy. */
 const NEXT_RUN_EXISTS_CODES = new Set<unknown>([-10, -11]);
 /** A waiting run this close is not replaced any more. */
@@ -94,6 +95,8 @@ interface Memory {
   replaced: boolean;
   /** Its next run, as last read. */
   nextRunAt?: string;
+  /** Its entry was put back, and BullMQ has not taken the registration yet. */
+  unfinished?: boolean;
   missingSince?: number;
   /** Failed attempts in a row, each while Redis answered. */
   attempts: number;
@@ -186,6 +189,10 @@ export function createJobSchedulerLossDetector(options: {
   const watched = (schedule: RecordedSchedule): boolean =>
     schedules.has(schedule) && !schedule.registering && !schedule.queue.closing;
 
+  /** Whether a run is in one of the queue's lists. Its data alone can be left over, and never runs. */
+  const isUnderWay = async ({ queue, key }: RecordedSchedule, runAt: string): Promise<boolean> =>
+    UNDER_WAY_STATES.has(await queue.getJobState(`repeat:${key}:${runAt}`));
+
   const findMissing = async (candidates: RecordedSchedule[]): Promise<RecordedSchedule[]> => {
     const keyed = candidates.filter(({ key }) => key !== null);
     const entries = redis.pipeline();
@@ -196,8 +203,8 @@ export function createJobSchedulerLossDetector(options: {
     const found = await replies(entries);
 
     const present: RecordedSchedule[] = [];
-    const withNextRun: Array<{ schedule: RecordedSchedule; isFarAway: boolean }> = [];
     const nextRuns = redis.pipeline();
+    const withNextRun: Array<{ schedule: RecordedSchedule; nextRunAt: string }> = [];
     keyed.forEach((schedule, index) => {
       const nextRunAt = found[index * 2] as string | null;
       const { queue, key, definition } = schedule;
@@ -207,20 +214,24 @@ export function createJobSchedulerLossDetector(options: {
       const memory = memoryOf(schedule);
       memory.replaced = definition !== null && definition !== scheduleDefinition(stored);
       memory.nextRunAt = nextRunAt;
+      // With another time, another process has registered it since.
+      if (memory.unfinished && !memory.replaced) return;
       // An entry from before BullMQ 5 names its jobs differently.
       if (definition === null && key!.includes(':')) return void present.push(schedule);
       const nextRun = `repeat:${key}:${nextRunAt}`;
       nextRuns.hmget(queue.toKey(nextRun), 'timestamp', 'finishedOn');
       nextRuns.zscore(queue.toKey('delayed'), nextRun);
-      withNextRun.push({ schedule, isFarAway: Number(nextRunAt) > Date.now() + NEXT_RUN_MARGIN_MS });
+      withNextRun.push({ schedule, nextRunAt });
     });
     const jobs = await replies(nextRuns);
-    withNextRun.forEach(({ schedule, isFarAway }, index) => {
+    for (const [index, { schedule, nextRunAt }] of withNextRun.entries()) {
       const [addedAt, finishedAt] = jobs[index * 2] as Array<string | null>;
-      const delayedUntil = jobs[index * 2 + 1];
       // BullMQ moves the entry on when it starts a run, so a finished one is not the next.
-      if (addedAt !== null && finishedAt === null && (!isFarAway || delayedUntil !== null)) present.push(schedule);
-    });
+      if (addedAt === null || finishedAt !== null) continue;
+      const waitsForItsTime = jobs[index * 2 + 1] !== null;
+      const isFarAway = Number(nextRunAt) > Date.now() + NEXT_RUN_MARGIN_MS;
+      if (waitsForItsTime || (!isFarAway && (await isUnderWay(schedule, nextRunAt)))) present.push(schedule);
+    }
 
     for (const schedule of present) {
       const { replaced, nextRunAt } = memoryOf(schedule);
@@ -271,7 +282,8 @@ export function createJobSchedulerLossDetector(options: {
     if (definition === null) return 'ready';
     const [pattern, every, tz] = JSON.parse(definition) as string[];
     const prefix = `repeat:${key}:`;
-    let waiting: string | undefined;
+    // The latest: an earlier run that waits for a retry looks the same.
+    let waitingUntil: number | undefined;
     let cursor = '0';
     do {
       const [next, page] = await redis.zscan(
@@ -279,20 +291,25 @@ export function createJobSchedulerLossDetector(options: {
       );
       cursor = next;
       // Members and scores alternate.
-      waiting = page.find((member, index) => index % 2 === 0 && /^\d+$/.test(member.slice(prefix.length)));
-    } while (!waiting && cursor !== '0');
+      for (let index = 0; index < page.length; index += 2) {
+        const runAt = page[index]!.slice(prefix.length);
+        if (/^\d+$/.test(runAt)) waitingUntil = Math.max(waitingUntil ?? 0, Number(runAt));
+      }
+    } while (cursor !== '0');
 
-    const nextRunAt = waiting?.slice(prefix.length) ?? memoryOf(schedule).nextRunAt;
-    if (nextRunAt === undefined) return 'ready';
-    const [name, data, finishedOn] = await redis.hmget(queue.toKey(`${prefix}${nextRunAt}`), 'name', 'data', 'finishedOn');
-    if (!name || finishedOn) return 'ready';
-    if (!waiting || Number(nextRunAt) <= Date.now() + NEXT_RUN_IMMINENT_MS) return every ? 'next run exists' : 'ready';
-    // Its pattern was accepted before, so this run is really its own.
-    if (!schedule.registered && !NEXT_RUN_EXISTS_CODES.has(codeOf(memoryOf(schedule).error))) return 'ready';
+    if (waitingUntil === undefined || waitingUntil <= Date.now() + NEXT_RUN_IMMINENT_MS) {
+      const runAt = waitingUntil?.toString() ?? memoryOf(schedule).nextRunAt;
+      return every && runAt !== undefined && (await isUnderWay(schedule, runAt)) ? 'next run exists' : 'ready';
+    }
+    // A pattern that BullMQ never accepted from this process belongs to another version.
+    const accepted = every || schedule.registered || NEXT_RUN_EXISTS_CODES.has(codeOf(memoryOf(schedule).error));
+    const [name, data] = await redis.hmget(queue.toKey(`${prefix}${waitingUntil}`), 'name', 'data');
+    if (!accepted || !name) return 'ready';
 
     const description = Object.entries({ name, data, ic: '1', pattern, every, tz }).filter(([, value]) => value);
+    memoryOf(schedule).unfinished = true;
     await replies(redis.multi()
-      .zadd(queue.toKey('repeat'), 'NX', nextRunAt, key!)
+      .zadd(queue.toKey('repeat'), 'NX', waitingUntil, key!)
       .hset(queue.toKey(`repeat:${key}`), Object.fromEntries(description)));
     return 'ready';
   };
@@ -302,7 +319,6 @@ export function createJobSchedulerLossDetector(options: {
     const tried: RecordedSchedule[] = [];
     /** Not registered, for the reason that its next run exists. That is no failure. */
     const waiting = new Set<RecordedSchedule>();
-    const failed = new Set<RecordedSchedule>();
     for (const { schedule, mark } of own) {
       if (stopped) break;
       // After a flush this loop takes a while, and a process that starts may
@@ -310,17 +326,17 @@ export function createJobSchedulerLossDetector(options: {
       if (!watched(schedule) || (await readMarks([schedule]))[0] !== mark) continue;
       tried.push(schedule);
       try {
-        if ((await prepare(schedule)) === 'ready') await schedule.register(mark !== null);
-        else waiting.add(schedule);
+        if ((await prepare(schedule)) === 'ready') {
+          await schedule.register(mark !== null);
+          memoryOf(schedule).unfinished = false;
+        } else waiting.add(schedule);
       } catch (error) {
         memoryOf(schedule).error = error;
-        (NEXT_RUN_EXISTS_CODES.has(codeOf(error)) ? waiting : failed).add(schedule);
+        if (NEXT_RUN_EXISTS_CODES.has(codeOf(error))) waiting.add(schedule);
       }
     }
     const left = tried.filter(watched);
-    const missing = new Set(await findMissing(left));
-    // An entry that was put back is there, but its registration is still to come.
-    const still = left.filter((schedule) => missing.has(schedule) || failed.has(schedule));
+    const still = await findMissing(left);
     for (const schedule of still) if (!waiting.has(schedule)) memoryOf(schedule).attempts += 1;
     return { restored: left.filter((schedule) => !still.includes(schedule)), still };
   };

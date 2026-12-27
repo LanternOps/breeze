@@ -203,11 +203,15 @@ export function recordSchedules(QueueClass: { prototype: Queue } = Queue): Sched
     async finishStart(redis, failed): Promise<void> {
       starting = false;
       if (removedInStart.size === 0) return;
-      const entries = [...schedules.values()];
-      const settled = new Set(entries.filter((entry) => entry.registered || entry.rejections >= HOPELESS_REJECTIONS).map(({ queue }) => queue.name));
-      const pending = new Set(entries.filter((entry) => !entry.registered && entry.rejections < HOPELESS_REJECTIONS).map(({ queue }) => queue.name));
+      const settled = new Set<string>();
+      const pending = new Set<string>();
+      const stillTried = new Set<string>();
+      for (const { queue, key, registered, rejections } of schedules.values()) {
+        (registered || rejections >= HOPELESS_REJECTIONS ? settled : pending).add(queue.name);
+        if (!registered && key !== null) stillTried.add(removalMarkKey(queue.name, key));
+      }
       const gone = [...removedInStart]
-        .filter(([, queue]) => !pending.has(queue.name) && (!failed || settled.has(queue.name)))
+        .filter(([markKey, queue]) => !stillTried.has(markKey) && !pending.has(queue.name) && (!failed || settled.has(queue.name)))
         .map(([markKey]) => markKey);
       if (gone.length === 0) return;
       // XX: another process that registered it meanwhile deleted the mark, and has the last word.
