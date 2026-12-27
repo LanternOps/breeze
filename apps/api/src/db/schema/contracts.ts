@@ -147,6 +147,8 @@ export const contractBillingPeriods = pgTable('contract_billing_periods', {
   // invoices.updated_at as billing left the draft. Compare in SQL only: a JS Date loses the microseconds.
   autoIssueDraftUpdatedAt: timestamp('auto_issue_draft_updated_at'),
   autoIssuedAt: timestamp('auto_issued_at', { withTimezone: true }),
+  // Mails handed to the mail server whose end nobody knows. Two at most.
+  autoIssueUnconfirmedMails: integer('auto_issue_unconfirmed_mails').notNull().default(0),
   autoIssueLastError: text('auto_issue_last_error')
 }, (t) => [
   check('contract_billing_periods_auto_issue_state_chk',

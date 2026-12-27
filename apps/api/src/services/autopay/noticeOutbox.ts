@@ -1,7 +1,7 @@
 import { validatePaymentActionNotice, validateReceiptNotice } from './paymentNoticeValidation';
 import { validateReminder } from './reminderValidation';
 import { LIFECYCLE_NOTICE_KINDS, validateLifecycleNotice } from './lifecycleNoticeValidation';
-import { and, asc, eq, inArray, isNull, lte, or, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, isNull, lte, notExists, or, sql, type SQLWrapper } from 'drizzle-orm';
 import type { BillingNoticeKind } from '@breeze/shared';
 import { db, assertOutsideHeldDbContext, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
 import { billingNoticeOutbox, invoiceAutopaySchedules, invoices, organizations, partners } from '../../db/schema';
@@ -60,8 +60,9 @@ const ACK_PENDING = 'Delivery acknowledgement pending';
 const UNCONFIRMED = 'Delivery could not be confirmed';
 /**
  * How long after its lease ended a notice may still be taken over from a worker
- * that stopped while sending it. Past this age it is not mailed any more: it
- * becomes `failed`, and a payment that waits for it is left to staff.
+ * that stopped while sending it. Past this age it is not mailed any more: a
+ * payment that waits for it goes on hold for staff, and any other notice becomes
+ * `failed`.
  */
 export const STOPPED_NOTICE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const oldStoppedNotice = (now: Date) => sql`(${billingNoticeOutbox.status} = 'sending' AND ${billingNoticeOutbox.sentAt} IS NULL
@@ -93,32 +94,43 @@ function reportFailure(row: Row, phase: string, _error: unknown): void {
   captureException(new Error(`Billing notice ${phase} failed`), undefined, tags);
 }
 
+/** An automatic payment that waits for this notice. */
+const waitsForNotice = (noticeId: SQLWrapper | string) => and(
+  eq(invoiceAutopaySchedules.noticeOutboxId, noticeId), eq(invoiceAutopaySchedules.state, 'awaiting_notice'));
+
 /**
- * Close one notice whose worker stopped more than STOPPED_NOTICE_MAX_AGE_MS
- * ago. The row and the schedule change together: a schedule that waits for a
- * `failed` notice is otherwise planned again with a new one (scheduler.ts), and
- * this old payment must not start by itself.
+ * Settle one notice whose worker stopped more than STOPPED_NOTICE_MAX_AGE_MS
+ * ago. This old payment must not start by itself, so a payment that waits for
+ * the notice goes on hold and staff are told.
+ *
+ * The notice of a payment on hold stays as it is, `sending` with its marker, on
+ * purpose. The orphan pass (scheduler.ts) plans a payment again when its notice
+ * is neither pending nor sending, and an API version from before the hold does
+ * not know the reason: with a `failed` notice it would mail and charge this
+ * payment. No version sends a row with the marker after this age. The row is
+ * closed once the payment no longer waits for it.
  */
-async function closeOldStoppedNotice(id: string, now: Date): Promise<boolean> {
+async function settleOldStoppedNotice(id: string, now: Date): Promise<boolean> {
   try {
     const row = await scope(() => db.transaction(async tx => {
       const [current] = await tx.select().from(billingNoticeOutbox).where(eq(billingNoticeOutbox.id, id)).limit(1).for('update');
       if (!current || !stoppedTooLongAgo(current, now)) return null;
-      await tx.update(billingNoticeOutbox).set({ status: 'failed', lastError: UNCONFIRMED }).where(eq(billingNoticeOutbox.id, id));
-      if (current.kind !== 'invoice_autopay' || !current.invoiceId) return current;
-      const [invoice] = await tx.select({ id: invoices.id, partnerId: invoices.partnerId }).from(invoices)
-        .where(and(eq(invoices.id, current.invoiceId), eq(invoices.orgId, current.orgId))).limit(1).for('update');
-      if (!invoice) return current;
-      const [held] = await tx.update(invoiceAutopaySchedules).set({ stateReason: NOTICE_DELIVERY_FAILED_REASON }).where(and(
-        eq(invoiceAutopaySchedules.invoiceId, invoice.id), eq(invoiceAutopaySchedules.noticeOutboxId, id),
-        eq(invoiceAutopaySchedules.state, 'awaiting_notice'), isNull(invoiceAutopaySchedules.stateReason),
-      )).returning({ id: invoiceAutopaySchedules.id });
-      if (held) {
-        await enqueueAutopayStaffNotifications(tx as Tx, { orgId: current.orgId, partnerId: invoice.partnerId, invoiceId: invoice.id,
-          event: 'autopay.needs_attention', dedupeKey: `autopay:${held.id}:notice_unconfirmed:${id}`,
-          message: 'Breeze could not confirm that the automatic payment notice was delivered, so this payment is on hold. '
-            + 'To send a new notice, exclude the invoice from automatic payment and then include it again.' });
+      const [invoice] = current.invoiceId ? await tx.select({ id: invoices.id, partnerId: invoices.partnerId }).from(invoices)
+        .where(and(eq(invoices.id, current.invoiceId), eq(invoices.orgId, current.orgId))).limit(1).for('update') : [];
+      const [waiting] = invoice ? await tx.select({ id: invoiceAutopaySchedules.id, reason: invoiceAutopaySchedules.stateReason })
+        .from(invoiceAutopaySchedules).where(and(eq(invoiceAutopaySchedules.invoiceId, invoice.id), waitsForNotice(id))).limit(1).for('update') : [];
+      if (!invoice || !waiting) {
+        // Staff started the payment again with a new notice, or it is over: nobody misses this one.
+        const superseded = current.kind === 'invoice_autopay';
+        await tx.update(billingNoticeOutbox).set({ status: superseded ? 'cancelled' : 'failed', lastError: UNCONFIRMED }).where(eq(billingNoticeOutbox.id, id));
+        return superseded ? null : current;
       }
+      if (waiting.reason) return null; // on hold, or staff are changing it
+      await tx.update(invoiceAutopaySchedules).set({ stateReason: NOTICE_DELIVERY_FAILED_REASON }).where(eq(invoiceAutopaySchedules.id, waiting.id));
+      await enqueueAutopayStaffNotifications(tx as Tx, { orgId: current.orgId, partnerId: invoice.partnerId, invoiceId: invoice.id,
+        event: 'autopay.needs_attention', dedupeKey: `autopay:${waiting.id}:notice_unconfirmed:${id}`,
+        message: 'Breeze could not confirm that the automatic payment notice was delivered, so this payment is on hold. '
+          + 'To send a new notice, exclude the invoice from automatic payment and then include it again.' });
       return current;
     }));
     if (!row) return false;
@@ -134,12 +146,16 @@ async function closeOldStoppedNotice(id: string, now: Date): Promise<boolean> {
   }
 }
 
-async function closeOldStoppedNotices(now: Date): Promise<number> {
-  const old = await scope(() => db.select({ id: billingNoticeOutbox.id }).from(billingNoticeOutbox)
-    .where(oldStoppedNotice(now)).orderBy(asc(billingNoticeOutbox.nextAttemptAt), asc(billingNoticeOutbox.id)).limit(50));
-  let closed = 0;
-  for (const { id } of old) if (await closeOldStoppedNotice(id, now)) closed++;
-  return closed;
+async function settleOldStoppedNotices(now: Date): Promise<number> {
+  const old = await scope(() => db.select({ id: billingNoticeOutbox.id }).from(billingNoticeOutbox).where(and(
+    oldStoppedNotice(now),
+    // Already on hold: nothing to do until staff decide.
+    notExists(db.select({ one: sql`1` }).from(invoiceAutopaySchedules)
+      .where(and(waitsForNotice(billingNoticeOutbox.id), isNotNull(invoiceAutopaySchedules.stateReason)))),
+  )).orderBy(asc(billingNoticeOutbox.nextAttemptAt), asc(billingNoticeOutbox.id)).limit(50));
+  let settled = 0;
+  for (const { id } of old) if (await settleOldStoppedNotice(id, now)) settled++;
+  return settled;
 }
 
 export async function dispatchPendingBillingNotices(now = new Date()): Promise<{ sent: number; failed: number }> {
@@ -149,7 +165,7 @@ export async function dispatchPendingBillingNotices(now = new Date()): Promise<{
     const claimed = await scope(() => db.transaction(async tx => {
       const due = await tx.select().from(billingNoticeOutbox).where(and(
         inArray(billingNoticeOutbox.status, ['pending', 'sending']),
-        // Closed below, after the sends, so that they never take a place here.
+        // Settled below, after the sends, so that they never take a place here.
         sql`NOT ${oldStoppedNotice(now)}`,
         or(isNull(billingNoticeOutbox.nextAttemptAt), lte(billingNoticeOutbox.nextAttemptAt, now)),
       )).orderBy(asc(billingNoticeOutbox.nextAttemptAt), asc(billingNoticeOutbox.id)).limit(50).for('update', { skipLocked: true });
@@ -285,7 +301,7 @@ export async function dispatchPendingBillingNotices(now = new Date()): Promise<{
         counts.failed++;
       }
     }
-    counts.failed += await closeOldStoppedNotices(now);
+    counts.failed += await settleOldStoppedNotices(now);
     return counts;
   });
 }

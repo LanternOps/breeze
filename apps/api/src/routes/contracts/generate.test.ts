@@ -11,6 +11,7 @@ vi.mock('../../db', () => ({
 vi.mock('../../middleware/auth', () => ({
   requireScope: () => async (_c: any, next: any) => next(),
   requirePermission: () => async (_c: any, next: any) => next(),
+  withAuthDbAccessContext: (_auth: any, fn: any) => fn(),
 }));
 vi.mock('./contracts', () => ({
   contractActorFrom: vi.fn(() => ({ userId: 'u1', partnerId: 'p1', accessibleOrgIds: null })),

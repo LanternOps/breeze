@@ -15,7 +15,7 @@
 --    auto_issue_state: NULL = nothing owed (auto-issue off, or billed before this
 --    column existed); 'pending' = owed; 'done'; 'left' = staff changed, issued,
 --    voided or deleted the invoice themselves, so Breeze leaves it to them;
---    'failed' = given up, staff were told.
+--    'failed' = stopped before it was finished, staff were told.
 ALTER TABLE contract_billing_periods ADD COLUMN IF NOT EXISTS auto_issue_state text;
 ALTER TABLE contract_billing_periods ADD COLUMN IF NOT EXISTS auto_issue_owed_at timestamptz;
 ALTER TABLE contract_billing_periods ADD COLUMN IF NOT EXISTS auto_issue_attempts integer NOT NULL DEFAULT 0;
@@ -27,6 +27,9 @@ ALTER TABLE contract_billing_periods ADD COLUMN IF NOT EXISTS auto_issue_next_at
 ALTER TABLE contract_billing_periods ADD COLUMN IF NOT EXISTS auto_issue_draft_updated_at timestamp;
 -- Set in the transaction that issues the invoice: Breeze issued it, not a person.
 ALTER TABLE contract_billing_periods ADD COLUMN IF NOT EXISTS auto_issued_at timestamptz;
+-- Mails that were handed to the mail server and never confirmed. Raised before a
+-- mail leaves, lowered when the server refused it. Two at most, then staff decide.
+ALTER TABLE contract_billing_periods ADD COLUMN IF NOT EXISTS auto_issue_unconfirmed_mails integer NOT NULL DEFAULT 0;
 ALTER TABLE contract_billing_periods ADD COLUMN IF NOT EXISTS auto_issue_last_error text;
 
 ALTER TABLE contract_billing_periods DROP CONSTRAINT IF EXISTS contract_billing_periods_auto_issue_state_chk;

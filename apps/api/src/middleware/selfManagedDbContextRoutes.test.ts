@@ -28,6 +28,7 @@ describe('isSelfManagedDbContextRoute', () => {
     ['POST', '/api/v1/ticket-imports/sources/abc-123/source-users/resolve'],
     ['POST', '/api/v1/devices/abc-123/filesystem/cleanup-execute/'],
     ['post', '/api/v1/devices/abc-123/filesystem/cleanup-execute'],
+    ['POST', '/api/v1/contracts/abc-123/generate'],
     ['POST', '/api/v1/invoices/abc-123/pay-link'],
     ['POST', '/api/v1/invoices/abc-123/pay-link/'], // optional trailing slash
     ['post', '/api/v1/invoices/abc-123/pay-link'], // method is case-insensitive

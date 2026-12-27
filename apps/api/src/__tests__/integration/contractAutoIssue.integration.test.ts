@@ -7,13 +7,14 @@
 import './setup';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { eq, sql } from 'drizzle-orm';
-import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
+import { db, hasDbAccessContext, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
 import {
   billingNoticeOutbox, contractBillingPeriods, contractLines, contracts, invoiceAutopaySchedules, invoiceLines, invoices,
   orgAutopayConsents, orgAutopayEnrollments, orgPaymentMethods, organizations, partners, stripeConnectAccounts, userNotifications,
 } from '../../db/schema';
 import { createOrganization, createPartner, createUser } from './db-utils';
 import { encryptSecret } from '../../services/secretCrypto';
+import { EmailSendHeldError, EmailTransportError } from '../../services/email';
 
 const h = vi.hoisted(() => ({
   sendEmail: vi.fn(async (_mail: Record<string, unknown>) => {}),
@@ -43,6 +44,27 @@ vi.mock('../../services/invoiceService', async (importOriginal) => {
     },
   };
 });
+// The production split of middleware/auth.ts: a self-managed route gets no request transaction, every other one does.
+const signedIn = vi.hoisted(() => ({ as: null as null | { partnerId: string; orgId: string; userId: string } }));
+vi.mock('../../middleware/auth', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../middleware/auth')>();
+  const { withDbAccessContext } = await import('../../db');
+  const { isSelfManagedDbContextRoute } = await import('../../middleware/selfManagedDbContextRoutes');
+  return {
+    ...actual,
+    authMiddleware: (c: any, next: any) => {
+      const s = signedIn.as!;
+      const auth = { scope: 'partner' as const, partnerId: s.partnerId, orgId: null, accessibleOrgIds: [s.orgId], user: { id: s.userId } };
+      c.set('auth', { ...auth, canAccessOrg: (id: string) => id === s.orgId });
+      if (isSelfManagedDbContextRoute(c.req.method, c.req.path)) return next();
+      return withDbAccessContext(actual.buildDbAccessContext({ ...auth, userId: s.userId }), () => next());
+    },
+    requirePermission: () => (_c: any, next: any) => next(),
+  };
+});
+import { Hono } from 'hono';
+import { contractRoutes } from '../../routes/contracts';
+import { getTestDb } from './setup';
 import { runContractBillingSweep } from '../../jobs/contractWorker';
 import { drainContractAutoIssues, generateDueInvoiceAndOweIssue } from '../../services/contractAutoIssue';
 import { deleteDraftInvoice, issueInvoice, updateInvoice, voidInvoice } from '../../services/invoiceService';
@@ -82,11 +104,19 @@ async function state(f: Fixture) {
 }
 /** Bill the contract with a first try that does not finish. */
 async function billAndStop(f: Fixture, stop: 'before' | 'after' | 'mail') {
-  if (stop === 'mail') h.sendEmail.mockRejectedValueOnce(new Error('mail provider down'));
+  if (stop === 'mail') h.sendEmail.mockRejectedValueOnce(refusal());
   else h.stop = stop;
   try { expect(await runContractBillingSweep(DUE)).toMatchObject({ billed: 1, failed: 0 }); } finally { h.stop = null; }
 }
 const later = (ms: number) => new Date(Date.now() + ms);
+/** The mail server said no: nothing was sent. */
+const refusal = () => new EmailTransportError('451 try later', { transport: 'smtp', smtpResponseCode: 451 });
+/** No answer: the mail may have gone out. */
+const noAnswer = () => new EmailTransportError('Timeout', { transport: 'smtp' });
+/** Passes at the time of each next try, for `ms`. */
+async function drainFor(ms: number) {
+  for (let at = 10 * MINUTE; at <= ms; at += 30 * MINUTE) await drainContractAutoIssues(later(at));
+}
 
 beforeEach(() => {
   h.stop = null; h.issueCalls = 0; h.beforeIssue = null;
@@ -115,6 +145,33 @@ describe('the first try works', () => {
     expect(s.invoice.status).toBe('draft');
     expect(s.period.autoIssueState).toBeNull();
     expect(h.sendEmail).not.toHaveBeenCalled();
+  });
+});
+
+describe('billed by hand (POST /contracts/:id/generate)', () => {
+  const generate = async (f: Fixture, as: Fixture = f) => {
+    signedIn.as = { partnerId: as.partner.id, orgId: as.org.id, userId: as.staff.id };
+    const app = new Hono().route('/api/v1/contracts', contractRoutes);
+    return app.request(`/api/v1/contracts/${f.contract.id}/generate`, { method: 'POST' });
+  };
+  it('issues and mails with no transaction open, and says so', async () => {
+    const f = await fixture();
+    let open: number | null = null;
+    h.sendEmail.mockImplementation(async () => {
+      const [row] = await getTestDb().execute(sql`SELECT count(*)::int AS n FROM pg_stat_activity
+        WHERE datname = current_database() AND state LIKE 'idle in transaction%'`) as unknown as Array<{ n: number }>;
+      open = row!.n;
+    });
+    const res = await generate(f);
+    expect(res.status).toBe(200);
+    expect((await res.json() as { data: unknown }).data).toMatchObject({ generated: true, emailSent: true });
+    expect(open).toBe(0);
+    expect((await state(f)).invoice).toMatchObject({ status: 'sent', sentAt: expect.any(Date) });
+  });
+  it('another partner cannot bill the contract', async () => {
+    const f = await fixture();
+    expect((await generate(f, await fixture())).status).toBe(404);
+    expect((await state(f)).invoices).toHaveLength(0);
   });
 });
 
@@ -191,7 +248,7 @@ describe('a later pass finishes it', () => {
   it('a mail failure is reported once, however often it repeats', async () => {
     const f = await fixture();
     await billAndStop(f, 'mail');
-    h.sendEmail.mockRejectedValue(new Error('mail provider down'));
+    h.sendEmail.mockRejectedValue(refusal());
     await drainContractAutoIssues(later(10 * MINUTE));
     await drainContractAutoIssues(later(HOUR));
     expect((await state(f)).period).toMatchObject({ autoIssueState: 'pending', autoIssueLastError: 'The email failed' });
@@ -234,6 +291,217 @@ describe('a later pass finishes it', () => {
       now = next;
     }
     expect(waits).toEqual([10, 20, 40, 80, 160, 320, 360, 360, 360]);
+  });
+});
+
+describe('a mail that may have arrived', () => {
+  it('no answer from the mail server: one more mail, then staff are told', async () => {
+    const f = await fixture();
+    h.sendEmail.mockImplementation(async () => { throw noAnswer(); });
+    await runContractBillingSweep(DUE);
+    expect(h.sendEmail).toHaveBeenCalledTimes(1);
+    expect((await state(f)).told).toHaveLength(0);
+    await drainFor(24 * HOUR);
+    expect(h.sendEmail).toHaveBeenCalledTimes(2);
+    const s = await state(f);
+    expect(s.invoice).toMatchObject({ status: 'sent', sentAt: null });
+    expect(s.period.autoIssueState).toBe('failed');
+    expect(s.told).toHaveLength(1);
+    expect(s.told[0]!.message).toContain('could not confirm');
+    expect(s.numbersUsed).toBe(1);
+  });
+
+  it('a process that stops while it sends, every time: two mails at most, and no transaction is open', async () => {
+    const f = await fixture();
+    const seen: Array<{ inContext: boolean; unconfirmed: number }> = [];
+    h.sendEmail.mockImplementation(async () => {
+      const inContext = hasDbAccessContext();
+      const [p] = await system(() => db.select().from(contractBillingPeriods).where(eq(contractBillingPeriods.contractId, f.contract.id)));
+      seen.push({ inContext, unconfirmed: p!.autoIssueUnconfirmedMails });
+      await new Promise(() => {}); // the process is gone
+    });
+    const reached = (mails: number) => vi.waitFor(() => expect(seen).toHaveLength(mails), 10_000);
+    void runContractBillingSweep(DUE);
+    await reached(1);
+    // The lease still holds.
+    await drainContractAutoIssues(later(10 * MINUTE));
+    expect(seen).toHaveLength(1);
+    void drainContractAutoIssues(later(20 * MINUTE));
+    await reached(2);
+    await drainFor(24 * HOUR);
+    // Counted and committed before each mail left.
+    expect(seen).toEqual([{ inContext: false, unconfirmed: 1 }, { inContext: false, unconfirmed: 2 }]);
+    const s = await state(f);
+    expect(s.period.autoIssueState).toBe('failed');
+    expect(s.told).toHaveLength(1);
+    expect(s.told[0]!.message).toContain('may have received it');
+  });
+
+  it('refusals are repeated for as long as the invoice is owed, and do not use up the one repeat', async () => {
+    const f = await fixture();
+    h.sendEmail.mockImplementation(async () => { throw refusal(); });
+    await runContractBillingSweep(DUE);
+    await drainFor(24 * HOUR);
+    const tries = h.sendEmail.mock.calls.length;
+    expect(tries).toBeGreaterThan(5);
+    expect((await state(f)).period).toMatchObject({ autoIssueState: 'pending', autoIssueUnconfirmedMails: 0 });
+    h.sendEmail.mockImplementationOnce(async () => { throw noAnswer(); });
+    await drainContractAutoIssues(later(31 * HOUR));
+    h.sendEmail.mockImplementation(async () => {});
+    await drainContractAutoIssues(later(38 * HOUR));
+    await drainContractAutoIssues(later(60 * HOUR));
+    const s = await state(f);
+    expect(h.sendEmail).toHaveBeenCalledTimes(tries + 2);
+    expect(s.period.autoIssueState).toBe('done');
+    expect(s.invoice.sentAt).toBeInstanceOf(Date);
+    expect(s.told).toHaveLength(0);
+  });
+
+  it('a held mail waits for its own time and does not count', async () => {
+    const f = await fixture();
+    const retryAt = later(5 * HOUR);
+    h.sendEmail.mockImplementationOnce(async () => {
+      throw new EmailSendHeldError({ reason: 'domain_suspended', partnerId: f.partner.id, purpose: 'invoice.sent', retryAt });
+    });
+    await runContractBillingSweep(DUE);
+    expect((await state(f)).period).toMatchObject({ autoIssueUnconfirmedMails: 0, autoIssueNextAttemptAt: retryAt });
+    await drainContractAutoIssues(later(4 * HOUR));
+    expect(h.sendEmail).toHaveBeenCalledTimes(1);
+    await drainContractAutoIssues(later(5 * HOUR + MINUTE));
+    expect(h.sendEmail).toHaveBeenCalledTimes(2);
+    expect((await state(f)).period.autoIssueState).toBe('done');
+  });
+
+  it('a pass stops at the first failure of the mail server, and goes on with the others in the next one', async () => {
+    const all = [await fixture(), await fixture(), await fixture()];
+    h.stop = 'after';
+    await runContractBillingSweep(DUE);
+    h.stop = null;
+    h.sendEmail.mockClear();
+    h.sendEmail.mockImplementation(async () => { throw refusal(); });
+    expect(await drainContractAutoIssues(later(10 * MINUTE))).toEqual({ done: 0, retry: 1, failed: 0 });
+    expect(h.sendEmail).toHaveBeenCalledTimes(1);
+    h.sendEmail.mockImplementation(async () => {});
+    expect(await drainContractAutoIssues(later(11 * MINUTE))).toEqual({ done: 2, retry: 0, failed: 0 });
+    await drainContractAutoIssues(later(HOUR));
+    for (const f of all) expect((await state(f)).invoice.sentAt).toBeInstanceOf(Date);
+  });
+});
+
+describe('the contract was stopped in the meantime', () => {
+  const setStatus = (f: Fixture, status: 'paused' | 'cancelled' | 'expired') => runOutsideDbContext(() => system(() =>
+    db.update(contracts).set({ status, nextBillingAt: null }).where(eq(contracts.id, f.contract.id))));
+  it.each(['paused', 'cancelled'] as const)('%s before the pass: the draft waits, and staff are told', async (status) => {
+    const f = await fixture();
+    await billAndStop(f, 'before');
+    h.issueCalls = 0; captureException.mockClear();
+    await setStatus(f, status);
+    await drainFor(4 * HOUR);
+    const s = await state(f);
+    expect(h.issueCalls).toBe(0);
+    expect(h.sendEmail).not.toHaveBeenCalled();
+    expect(s.invoice.status).toBe('draft');
+    expect(s.told).toHaveLength(1);
+    expect(s.told[0]).toMatchObject({ link: `/billing/invoices/${s.invoice.id}` });
+    expect(s.told[0]!.message).toContain(`the contract is ${status}`);
+    expect(captureException).not.toHaveBeenCalled();
+  });
+  it('cancelled while the pass is on its way: read again under the draft lock', async () => {
+    const f = await fixture();
+    await billAndStop(f, 'before');
+    h.beforeIssue = async () => { h.beforeIssue = null; await setStatus(f, 'cancelled'); };
+    await drainContractAutoIssues(later(10 * MINUTE));
+    const s = await state(f);
+    expect(s.invoice).toMatchObject({ status: 'draft', invoiceNumber: null });
+    expect(s.numbersUsed).toBe(0);
+    expect(h.sendEmail).not.toHaveBeenCalled();
+    expect(s.told).toHaveLength(1);
+  });
+  it('cancelled after the issue, before the mail: not mailed, and staff are told', async () => {
+    const f = await fixture();
+    await billAndStop(f, 'mail');
+    h.sendEmail.mockClear();
+    await setStatus(f, 'cancelled');
+    await drainFor(4 * HOUR);
+    const s = await state(f);
+    expect(h.sendEmail).not.toHaveBeenCalled();
+    expect(s.invoice).toMatchObject({ status: 'sent', sentAt: null });
+    expect(s.told).toHaveLength(1);
+  });
+  it('expired is not stopped: the last invoice of a term is issued and mailed', async () => {
+    const f = await fixture();
+    await billAndStop(f, 'before');
+    await setStatus(f, 'expired');
+    await drainContractAutoIssues(later(10 * MINUTE));
+    expect((await state(f)).invoice).toMatchObject({ status: 'sent', sentAt: expect.any(Date) });
+    expect(h.sendEmail).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('billing is switched off, or the organization is archived', () => {
+  const billing = (f: Fixture, billingEnabled: boolean) => runOutsideDbContext(() => system(() =>
+    db.update(partners).set({ billingEnabled }).where(eq(partners.id, f.partner.id))));
+  const orgStatus = (f: Fixture, status: 'active' | 'archived' | 'suspended' | 'churned') => runOutsideDbContext(() => system(() =>
+    db.update(organizations).set({ status }).where(eq(organizations.id, f.org.id))));
+  it.each(['billing', 'organization'] as const)('%s off for a while: issued and mailed when it is back', async (what) => {
+    const f = await fixture();
+    await billAndStop(f, 'before');
+    captureException.mockClear();
+    const set = (on: boolean) => what === 'billing' ? billing(f, on) : orgStatus(f, on ? 'active' : 'archived');
+    await set(false);
+    await drainFor(4 * HOUR);
+    expect((await state(f)).invoice.status).toBe('draft');
+    expect((await state(f)).told).toHaveLength(0);
+    await set(true);
+    await drainContractAutoIssues(later(5 * HOUR));
+    const s = await state(f);
+    expect(s.invoice).toMatchObject({ status: 'sent', sentAt: expect.any(Date) });
+    expect(s.period.autoIssueState).toBe('done');
+    expect(s.told).toHaveLength(0);
+    expect(h.sendEmail).toHaveBeenCalledTimes(1);
+    expect(captureException).not.toHaveBeenCalled();
+  });
+  it('switched off while the pass is on its way: the same', async () => {
+    const f = await fixture();
+    await billAndStop(f, 'before');
+    captureException.mockClear();
+    h.beforeIssue = async () => { h.beforeIssue = null; await billing(f, false); };
+    await drainContractAutoIssues(later(10 * MINUTE));
+    expect(await state(f)).toMatchObject({ invoice: { status: 'draft' }, period: { autoIssueState: 'pending' } });
+    await billing(f, true);
+    await drainContractAutoIssues(later(20 * MINUTE));
+    expect((await state(f)).invoice.status).toBe('sent');
+    expect(captureException).not.toHaveBeenCalled();
+  });
+  it('still off after three days: staff are told, and nothing is issued', async () => {
+    const f = await fixture();
+    await billAndStop(f, 'before');
+    await billing(f, false);
+    await drainContractAutoIssues(later(72 * HOUR + MINUTE));
+    await billing(f, true);
+    await drainContractAutoIssues(later(80 * HOUR));
+    const s = await state(f);
+    expect(s.invoice.status).toBe('draft');
+    expect(s.told).toHaveLength(1);
+    expect(s.told[0]!.message).toContain('billing is switched off');
+  });
+  it('waiting invoices do not take the places of others', async () => {
+    const waiting = [];
+    for (let i = 0; i < 6; i++) waiting.push(await fixture());
+    const ready = await fixture();
+    h.stop = 'before'; await runContractBillingSweep(DUE); h.stop = null;
+    for (const f of waiting) await billing(f, false);
+    await system(() => db.update(contractBillingPeriods).set({ autoIssueNextAttemptAt: later(9 * MINUTE) })
+      .where(eq(contractBillingPeriods.contractId, ready.contract.id)));
+    await drainContractAutoIssues(later(10 * MINUTE));
+    expect((await state(ready)).invoice.status).toBe('sent');
+  });
+  it.each(['suspended', 'churned'] as const)('a %s organization is billed by the daily run, so a later pass finishes its invoice too', async (status) => {
+    const f = await fixture();
+    await orgStatus(f, status);
+    await billAndStop(f, 'before');
+    await drainContractAutoIssues(later(10 * MINUTE));
+    expect((await state(f)).invoice).toMatchObject({ status: 'sent', sentAt: expect.any(Date) });
   });
 });
 
@@ -295,26 +563,17 @@ describe('staff acted in the meantime', () => {
     expect(s.invoices).toHaveLength(0);
     expect(s.period.autoIssueState).toBe('left');
   });
-  it('automatic issue that was switched off stops it', async () => {
+  it('automatic issue that was switched off stops it, and staff are told that a draft waits', async () => {
     const off = await fixture();
     await billAndStop(off, 'before');
     await system(() => db.update(contracts).set({ autoIssue: false }).where(eq(contracts.id, off.contract.id)));
-    expect((await settled(off)).invoice.status).toBe('draft');
-
-  });
-  it.each(['before the pass', 'during the pass'] as const)('billing switched off %s leaves the draft, and is not an error', async (when) => {
-    const f = await fixture();
-    await billAndStop(f, 'before');
-    captureException.mockClear();
-    const switchOff = () => runOutsideDbContext(() => system(() => db.update(partners).set({ billingEnabled: false }).where(eq(partners.id, f.partner.id))));
-    if (when === 'before the pass') await switchOff();
-    else h.beforeIssue = async () => { h.beforeIssue = null; await switchOff(); };
-    await drainContractAutoIssues(later(10 * MINUTE));
-    const s = await state(f);
+    h.issueCalls = 0;
+    await drainFor(4 * HOUR);
+    const s = await state(off);
+    expect(h.issueCalls).toBe(0);
     expect(s.invoice.status).toBe('draft');
-    expect(s.period).toMatchObject({ autoIssueState: 'left', autoIssueLastError: 'Billing is switched off' });
-    expect(s.told).toHaveLength(0);
-    expect(captureException).not.toHaveBeenCalled();
+    expect(s.told).toHaveLength(1);
+    expect(s.told[0]!.message).toContain('automatic issue was switched off');
   });
 });
 

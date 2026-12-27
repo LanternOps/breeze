@@ -394,7 +394,7 @@ export const CORE_TENANT_EXPORT_POLICY: TenantExportPolicyRegistry = {
     // exported). Do NOT "fix" this by promoting either column to `included`.
     excludedOpen: ["uncovered_by_role","overages"],
   }),
-  "contract_billing_periods": tablePolicy("org_id", {"included":["id","contract_id","org_id","period_start","period_end","invoice_id","generated_at","auto_issue_state","auto_issue_owed_at","auto_issue_attempts","auto_issue_next_attempt_at","auto_issue_draft_updated_at","auto_issued_at","auto_issue_last_error"],"reviewedIncluded":[],"excludedSensitive":[],"excludedOpen":[]}),
+  "contract_billing_periods": tablePolicy("org_id", {"included":["id","contract_id","org_id","period_start","period_end","invoice_id","generated_at","auto_issue_state","auto_issue_owed_at","auto_issue_attempts","auto_issue_next_attempt_at","auto_issue_draft_updated_at","auto_issued_at","auto_issue_unconfirmed_mails","auto_issue_last_error"],"reviewedIncluded":[],"excludedSensitive":[],"excludedOpen":[]}),
   // contract_documents (#8865 W1b): evidence-snapshot columns join `included`
   // (as on quote_acceptances); content_sha256 / content_hash_version are
   // reviewedIncluded (as quote_acceptances.hash_version). template_name_snapshot

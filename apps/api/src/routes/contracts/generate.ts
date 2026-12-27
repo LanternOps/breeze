@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { zValidator } from '../../lib/validation';
 import { z } from 'zod';
-import { requireScope, requirePermission } from '../../middleware/auth';
+import { requireScope, requirePermission, withAuthDbAccessContext } from '../../middleware/auth';
 import { PERMISSIONS } from '../../services/permissions';
 import { getContract } from '../../services/contractService';
 import { generateDueInvoiceAndOweIssue, settleContractAutoIssue } from '../../services/contractAutoIssue';
@@ -16,8 +16,10 @@ const idParam = z.object({ id: z.string().guid() });
 contractGenerateRoutes.post('/:id/generate', scopes, managePerm, zValidator('param', idParam), async (c) => {
   try {
     const id = c.req.valid('param').id;
+    // This route opts out of the request transaction (selfManagedDbContextRoutes.ts),
+    // so that no connection is held while the invoice is mailed.
     // Authorize: verify the caller can see this contract (404/403 gate).
-    await getContract(id, contractActorFrom(c));
+    await withAuthDbAccessContext(c.get('auth'), () => getContract(id, contractActorFrom(c)));
     // Execute generation under system scope (generateDueInvoice runs its own
     // DB writes that must bypass per-request RLS context). This is one
     // all-or-nothing transaction containing only fast DB writes.
