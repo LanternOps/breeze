@@ -293,6 +293,16 @@ describe('queueEventTriggers — the event run limit of a policy automation coun
     expect(recordConfigPolicyAutomationRun).not.toHaveBeenCalled();
   });
 
+  it('an event covered by the quiet period takes no slot', async () => {
+    vi.mocked(claimAutomationDevices).mockResolvedValueOnce({
+      allowed: [], held: [], covered: [{ deviceId: 'dev-1', runId: 'run-0' }], release,
+    });
+    await queueEventTriggers(event());
+
+    expect(takeAutomationEventRunSlot).not.toHaveBeenCalled();
+    expect(vi.mocked(countTriggerOutcome).mock.calls).toEqual([[expect.any(String), 'covered']]);
+  });
+
   it('a delivery that already holds the device takes no second slot', async () => {
     claimOnce(['dev-1']);
     await queueEventTriggers(event());
