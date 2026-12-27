@@ -6,7 +6,7 @@ description: Roll out scripts, patches, and configuration updates to your fleet 
 import { Steps, Aside, Tabs, TabItem } from '@astrojs/starlight/components';
 
 <Aside type="caution" title="Rollout controls are API-only">
-  There is no screen for the generic deployment workflow described on this page (staggered batches, failure thresholds, retry settings and the lifecycle states). It is available through the `/deployments` API. The screens that do create deployments are the software deployment wizard (**Fleet Management → Software**, then **Deploy** or **Bulk Deploy**) and the Software **Deployments** tab, which lists and tracks them. Those screens use the separate `/software/deployments` API and do not offer a rollout mode, batch settings, failure thresholds or retry settings. See [Creating a Deployment](#creating-a-deployment).
+  There is no screen for the generic deployment workflow described on this page (staggered batches, failure thresholds, retry settings and the lifecycle states). It is available through the `/deployments` API. The screens that do create deployments are the software deployment wizard (**Fleet → Software**, then **Deploy** or **Bulk Deploy**) and the Software **Deployments** tab, which lists and tracks them. Those screens use the separate `/software/deployments` API and do not offer a rollout mode, batch settings, failure thresholds or retry settings. See [Creating a Deployment](#creating-a-deployment).
 </Aside>
 
 Deployments are the mechanism for rolling out a change — a script execution, patch installation, or configuration update — to a large set of devices in a controlled, auditable way. Rather than dispatching commands ad-hoc to individual devices, a deployment tracks every target device through its full lifecycle, captures per-device results, and surfaces aggregate progress in real time.
@@ -136,7 +136,7 @@ The only screen that creates deployments is the software deployment wizard. It c
 
 <Steps>
 
-1. Open **Fleet Management → Software** in the sidebar.
+1. Open **Fleet → Software** in the sidebar.
 
 2. Click **Deploy** on a software package to deploy it, or **Bulk Deploy** to start from a device selection and pick the package afterward.
 

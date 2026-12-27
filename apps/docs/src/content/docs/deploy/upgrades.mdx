@@ -3547,7 +3547,7 @@ By default (`AGENT_AUTO_PROMOTE=true`), syncing a new agent release immediately 
 
 ### Pinning Agent and Watchdog Versions
 
-Instead of always tracking the latest promoted release, you can pin the fleet — or a single customer — to a specific version. **Settings → Partner Defaults** and **Settings → Org Defaults** each expose an **Update version targets** card with independent **Agent target** and **Watchdog target** selectors. Each selector offers every registered version. At the partner level it also offers **Latest promoted**, which tracks the globally promoted release. This is the default behavior.
+Instead of always tracking the latest promoted release, you can pin the fleet — or a single customer — to a specific version. **Settings → Partner → Defaults** and **Organizations → (organization) → Settings → General** each expose an **Update version targets** card with independent **Agent target** and **Watchdog target** selectors. Each selector offers every registered version. At the partner level it also offers **Latest promoted**, which tracks the globally promoted release. This is the default behavior.
 
 Pin precedence is **inherit-with-override**. This is deliberately different from the lock model used by the update policy and maintenance window below:
 
@@ -3574,7 +3574,7 @@ In addition to the per-device auto-update toggle and the partner-level controlle
 
 ### Setting a maintenance window
 
-Agent update maintenance windows are set in **Settings → Org Defaults** (and optionally in **Settings → Partner Defaults** to apply fleet-wide). The window configuration includes:
+Agent update maintenance windows are set in **Organizations → (organization) → Settings → General** (and optionally in **Settings → Partner → Defaults** to apply fleet-wide). The window configuration includes:
 
 | Field | Description |
 |-------|-------------|
