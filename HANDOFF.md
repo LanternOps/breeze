@@ -130,3 +130,29 @@ One in-session reviewer subagent. It found the two further writers of point 3 an
 - The changed statement of the ring route was checked as text, not run on PostgreSQL here; the integration suites that call the route passed in CI, but none of them asserts the two new fields.
 - Playwright specs, the full web suite and the full API unit suite were not run here; the last two passed in CI.
 - The Vendor updates tab also rewrites its links on `hashchange`, but only when the hash names that tab. Left as it is.
+
+## Round 3
+
+Commit `ebdd320f4e` on the same branch and pull request. `main` had not moved.
+
+### What changed
+
+- With a link that has only `held=`, **Clear filters** now stands in the bar beside the "Held indefinitely" chip. It ends the condition together with the others. The link is then `#patches&ring=<ring>`: the ring stays, because it is the choice of the list and not a filter. Focus goes to Add filter, as for the other conditions.
+- Cause: the shared `FilterBar` counted conditions, an unreadable filter and the search for Clear, but not a page's preset chip.
+- The preset chip has a new optional field, `clearedWithFilters`, which `PatchList` sets. It is opt-in because Clear does not end the preset chips of other pages (for example "missing patch" on the Compliance tab); those pages behave as before.
+
+### Checks
+
+| Check | Result |
+|---|---|
+| New tests, before the change | both red, because `…-clear` was not in the bar: one in `PatchesPage.filterBar.test.tsx` (list, link, chip, focus), one in `FilterBar.test.tsx` (offered only when the page clears the preset too) |
+| `npx vitest run src/components/patches src/components/shared src/components/devices/DeviceFilterToolbar src/components/devices/list src/components/tickets src/components/alerts` | 308 files, 5523 passed |
+| `pnpm pre-pr`, after the last code change | 59 passed, 1 not completed: the API type check ran out of memory and was killed. ESLint and the web type check passed. No API file changed in this round |
+| CI on `ebdd320f4e`, when this was written | 77 jobs passed, none failed, among them "Type Check" with the same API command; "Test API (shard 4/8)" and the non-blocking "Portal Dev E2E" were still running |
+
+### Not verified in round 3
+
+- Not seen in a browser; the tests run in jsdom.
+- On a narrow screen focus goes to the Filters button, by the same code as for the other conditions; not tested for this chip.
+- The two CI jobs named above had not ended.
+- No review round and no new Strix request, as this round asked for no further review.
