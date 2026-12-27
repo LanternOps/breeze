@@ -344,7 +344,8 @@
       "prefix": "\"{{value}}\": la longitud del prefijo debe ser de 0 a 32",
       "subnetRequired": "Se requiere al menos una subred o dirección IP.",
       "subnetTooLarge": "\"{{value}}\": la subred es demasiado grande. El agente omite las subredes de más de {{limit}} direcciones (mayores que un /16); divídala en rangos más pequeños",
-      "communityRequired": "Sin una comunidad, esta configuración no recopila datos SNMP. Escriba una (muchos dispositivos usan «public») o desactive el método SNMP."
+      "communityRequired": "Sin una comunidad, esta configuración no recopila datos SNMP. Escriba una (muchos dispositivos usan «public») o desactive el método SNMP.",
+      "dayOfMonthRequired": "Introduzca un día del 1 al 28."
     },
     "actions": {
       "saveProfile": "Guardar perfil"
@@ -594,7 +595,8 @@
       "resetFilters": "Restablecer filtros",
       "clearFilters": "Limpiar filtros",
       "loadMore": "Cargar más",
-      "loadingMore": "Cargando más..."
+      "loadingMore": "Cargando más...",
+      "showAcknowledged": "Mostrar también los reconocidos"
     },
     "columns": {
       "detected": "Detectado",
@@ -610,7 +612,8 @@
       "noProfilesDescription": "Los eventos de cambio de red son creados por perfiles de descubrimiento. Cree un perfil y habilite Alertas para registrar dispositivos nuevos, modificados o desaparecidos.",
       "noProfilesTitle": "Configure un perfil de descubrimiento de red para comenzar a rastrear los cambios.",
       "profileAlertingDisabled": "Los análisis de descubrimiento en \"{{profile}}\" no registrarán cambios hasta que se habiliten las alertas en ese perfil.",
-      "enableAlertingSuffix": "en la configuración del perfil (pestaña Perfiles) para comenzar a rastrear los cambios de red."
+      "enableAlertingSuffix": "en la configuración del perfil (pestaña Perfiles) para comenzar a rastrear los cambios de red.",
+      "noneUnacknowledged": "No hay eventos de cambio sin reconocer."
     },
     "errors": {
       "acknowledgeEvent": "No se pudo reconocer el evento",

@@ -28462,7 +28462,7 @@
       {
         "heading": "Environment Variables",
         "anchor": "environment-variables",
-        "text": "Set before running backup scripts:\n\n```bash\n# Required for --db\nexport DATABASE_URL=\"postgresql://breeze:password@localhost:5432/breeze\"\n\n# Required for --config\nexport BACKUP_ENCRYPTION_KEY=\"a-strong-passphrase-at-least-32-chars\"\n\n# Required for --storage\nexport S3_ENDPOINT=\"http://localhost:9000\"\nexport S3_BUCKET=\"breeze\"\nexport S3_ACCESS_KEY=\"minioadmin\"\nexport S3_SECRET_KEY=\"minioadmin\"\n\n# Optional\nexport BACKUP_DIR=\"/var/backups/breeze\"       # default: /var/backups/breeze\nexport BACKUP_RETENTION_DAYS=\"30\"             # default: 30\n```\n\n  Store `BACKUP_ENCRYPTION_KEY` separately from your backups. Without it, config backups cannot be decrypted."
+        "text": "Set before running backup scripts:\n\n```bash\n# Required for --db\nexport DATABASE_URL=\"postgresql://breeze:password@localhost:5432/breeze\"\n\n# Required for --config\nexport BACKUP_ENCRYPTION_KEY=\"a-strong-passphrase-at-least-32-chars\"\n\n# Required for --storage\nexport S3_ENDPOINT=\"http://localhost:9000\"\nexport S3_BUCKET=\"breeze\"\nexport S3_ACCESS_KEY=\"<your-access-key>\"\nexport S3_SECRET_KEY=\"<your-secret-key>\"\n\n# Optional\nexport BACKUP_DIR=\"/var/backups/breeze\"       # default: /var/backups/breeze\nexport BACKUP_RETENTION_DAYS=\"30\"             # default: 30\n```\n\n  Do not run the object store with its default credentials (such as `minioadmin`): anyone can guess them. Create your own access key pair and use it here.\n\n  Store `BACKUP_ENCRYPTION_KEY` separately from your backups. Without it, config backups cannot be decrypted."
       },
       {
         "heading": "Manual Backup",

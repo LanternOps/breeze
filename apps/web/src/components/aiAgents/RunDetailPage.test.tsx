@@ -602,7 +602,8 @@ describe('RunDetailPage narrative', () => {
     render(<RunDetailPage runId="run-1" />);
 
     await waitFor(() => expect(screen.getByTestId('ai-agent-run-narrative')).toBeInTheDocument());
-    expect(screen.getByTestId('ai-agent-run-narrative-report-link')).toHaveAttribute('href', '/reports');
+    // The run of the report this agent run wrote, not the list of all reports.
+    expect(screen.getByTestId('ai-agent-run-narrative-report-link')).toHaveAttribute('href', '/reports#run/rep-1/rr-1');
 
     // The download route answers JSON and authenticates from the Authorization
     // header only, so an <a href> to it is dead in a browser. It must be a
@@ -966,6 +967,15 @@ describe('RunDetailPage ticket triage proposal', () => {
     expect(priorityRow).not.toHaveTextContent('82');
   });
 
+  it('names the suggested category when the answer carries its name', async () => {
+    mockEndpoints({ detail: { ...RUN_DETAIL, ticketProposal: { ...TICKET_PROPOSAL, categoryName: 'Hardware' } } });
+    render(<RunDetailPage runId="run-1" />);
+    const categoryRow = await screen.findByTestId('ai-agent-run-triage-field-categoryId');
+    expect(categoryRow).toHaveTextContent('Hardware');
+    expect(categoryRow).not.toHaveTextContent('not available');
+    expect(categoryRow).toHaveTextContent('82');
+  });
+
   it('renders the proposed device identifiers, notes, and both drafts', async () => {
     mockEndpoints({ detail: { ...RUN_DETAIL, ticketProposal: TICKET_PROPOSAL, intents: [TICKET_INTENT] } });
     render(<RunDetailPage runId="run-1" />);
@@ -1171,6 +1181,24 @@ describe('RunDetailPage live polling', () => {
 
     expect(screen.getByTestId('run-detail-header')).toHaveTextContent('Completed');
     expect(screen.queryByTestId('run-live-indicator')).not.toBeInTheDocument();
+  });
+
+  it('says how old the run is when an update fails, until one works again', async () => {
+    vi.setSystemTime(new Date('2026-10-20T12:00:00.000Z'));
+    mockEndpoints({ detail: { ...RUN_DETAIL, status: 'running' as const } });
+    render(<RunDetailPage runId="run-1" />);
+    const settle = () => act(async () => { for (let i = 0; i < 10; i += 1) await Promise.resolve(); });
+    await settle();
+    expect(screen.queryByTestId('run-detail-refresh-failed')).not.toBeInTheDocument();
+    fetchMock.mockImplementation(() => Promise.reject(new Error('offline')));
+    await act(async () => { vi.advanceTimersByTime(5_000); });
+    await settle();
+    expect(screen.getByTestId('run-detail-refresh-failed')).toHaveTextContent('2026');
+    expect(screen.getByTestId('run-detail-header')).toHaveTextContent('Running');
+    mockEndpoints({ detail: { ...RUN_DETAIL, status: 'running' as const } });
+    await act(async () => { vi.advanceTimersByTime(5_000); });
+    await settle();
+    expect(screen.queryByTestId('run-detail-refresh-failed')).not.toBeInTheDocument();
   });
 
   it('never flips the page back to the full-page loading state while polling', async () => {
@@ -2266,6 +2294,7 @@ describe('RunDetailPage — patch plan', () => {
     expect(screen.getByTestId('ai-agent-run-patch-summary')).toHaveTextContent('Two servers are behind');
 
     const first = screen.getByTestId('ai-agent-run-patch-item-0');
+    expect(within(first).getByRole('link', { name: PATCH.items[0].deviceHostname! })).toHaveAttribute('href', `/devices/${PATCH.items[0].deviceId}`);
     expect(first).toHaveTextContent('Install three critical updates');
     expect(first).toHaveTextContent('WKS-01');
     expect(first).toHaveTextContent('KB5000001');
@@ -3022,5 +3051,26 @@ describe('a file of the run', () => {
     await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/tickets?'))).toBe(true));
     const search = String(fetchMock.mock.calls.find(([url]) => String(url).startsWith('/tickets?'))![0]);
     expect(new URL(search, 'http://x').searchParams.get('orgId')).toBe('org-7');
+  });
+});
+
+describe('RunDetailPage records', () => {
+  it('links the ticket that started the run, and its device', async () => {
+    mockEndpoints({ detail: {
+      ...RUN_DETAIL, triggerKind: 'ticket',
+      triggerRecord: { kind: 'ticket', id: 'ti-1', number: 'T-1042', title: 'Printer is offline' },
+    } });
+    render(<RunDetailPage runId="run-1" />);
+    const meta = await screen.findByTestId('run-detail-meta');
+    expect(within(meta).getByRole('link', { name: 'T-1042 Printer is offline' })).toHaveAttribute('href', '/tickets/ti-1');
+    expect(within(meta).getByRole('link', { name: 'WKS-01' })).toHaveAttribute('href', '/devices/d1');
+  });
+
+  it('shows the kind alone when the record is not named', async () => {
+    mockEndpoints({ detail: { ...RUN_DETAIL, triggerRecord: null } });
+    render(<RunDetailPage runId="run-1" />);
+    const meta = await screen.findByTestId('run-detail-meta');
+    expect(meta).toHaveTextContent('Alert');
+    expect(within(meta).getAllByRole('link')).toHaveLength(1);
   });
 });

@@ -111,7 +111,8 @@
     },
     "errors": {
       "load": "Le chargement de la tâche a échoué."
-    }
+    },
+    "refreshFailed": "La tâche n’a pas pu être mise à jour. Cette page la montre telle qu’elle était le {{time}}."
   },
   "operatorTaskFeed": {
     "loading": "Chargement des tâches IA…",
@@ -171,7 +172,8 @@
     "empty": "Aucune tâche IA pour l'instant.",
     "emptyHint": "Les tâches que vous lancez depuis la Bibliothèque, un billet, un contact ou une alerte apparaissent ici.",
     "loadMore": "Charger plus",
-    "loadMoreFailed": "Échec du chargement de tâches supplémentaires."
+    "loadMoreFailed": "Échec du chargement de tâches supplémentaires.",
+    "refreshFailed": "Les tâches n’ont pas pu être mises à jour. La liste les montre telles qu’elles étaient le {{time}}."
   },
   "recipeLibrary": {
     "loading": "Chargement des recettes...",

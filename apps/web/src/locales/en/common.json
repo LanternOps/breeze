@@ -73,7 +73,6 @@
     "aiAgents": "AI Agents",
     "customFields": "Custom Fields",
     "variables": "Variables",
-    "moreSettings": "More settings",
     "users": "Users",
     "roles": "Roles",
     "sso": "SSO",
@@ -85,15 +84,15 @@
     "connectedAppsAdmin": "Connected Apps",
     "sectionSecurity": "Security",
     "sectionBackup": "Backup",
-    "sectionReporting": "Reporting",
+    "sectionReporting": "Reports",
     "sectionSettings": "Settings",
     "sectionExtensions": "Extensions",
     "llmProviderCatalog": "LLM Provider Catalog",
     "aiKillSwitch": "AI Kill Switch",
     "wisp": "Wisp",
     "sectionAi": "AI",
-    "sectionFleetManagement": "Fleet Management",
-    "sectionBilling": "Billing",
+    "sectionFleetManagement": "Fleet",
+    "sectionBilling": "Service & Billing",
     "sectionAdministration": "Administration",
     "software": "Software",
     "softwareInventory": "Software Inventory",
@@ -101,7 +100,6 @@
     "securityOverview": "Overview",
     "aiRisk": "AI governance",
     "deviceBackup": "Device Backup",
-    "sectionServiceDesk": "Service Desk",
     "serviceManagement": "Service Management",
     "ticketing": "Ticketing",
     "deliverableTemplates": "Deliverable Templates",
@@ -113,10 +111,6 @@
     "aiModels": "AI Models",
     "autopay": "Autopay",
     "payments": "Payments",
-    "ticketsIncidents": "Incidents",
-    "ticketsServiceRequests": "Service Requests",
-    "ticketsProblems": "Problems",
-    "ticketsChanges": "Change Requests",
     "endpointMessages": "Messages",
     "securityDetectionRules": "Detection Rules",
     "planAndFeatures": "Plan & features",
@@ -129,7 +123,13 @@
     "impact": "Impact",
     "aiKnowledgeSources": "Knowledge sources",
     "wispLockedServer": "Wisp runs on Breeze Cloud. It is not available on this server.",
-    "patchAdvisories": "Patch Advisories"
+    "patchAdvisories": "Patch Advisories",
+    "headingManage": "Manage",
+    "headingRun": "Run",
+    "headingRespond": "Respond",
+    "headingProtect": "Protect",
+    "headingComply": "Comply",
+    "headingRecords": "Records"
   },
   "documentTitles": {
     "dashboard": "Dashboard",
@@ -964,7 +964,15 @@
       "closeMenu": "Close menu",
       "recent": "Recent",
       "hideRecent": "Hide recent",
-      "showRecent": "Show recent"
+      "showRecent": "Show recent",
+      "pinned": "Pinned",
+      "pinPage": "Pin {{page}}",
+      "unpinPage": "Unpin {{page}}",
+      "pinsFull": "You can pin up to {{count}} pages. Unpin one first.",
+      "pinSaveFailed": "Could not save your pinned pages",
+      "containsCurrentPage": "Contains the current page",
+      "pinHint": "Point to a page below to pin it.",
+      "approvalsUnknown": "Could not check for approvals"
     },
     "orgRequired": {
       "title": "Select an organization",
@@ -2905,7 +2913,7 @@
         "steps": {
           "navigate": {
             "title": "Navigate your tools",
-            "description": "Your most-used tools are always visible. Expand sections like Security or Operations to find more."
+            "description": "Your daily pages are always at the top. Pin the other pages you use often, or open an area like Fleet or Security to find more."
           },
           "search": {
             "title": "Search anything",
@@ -3357,14 +3365,18 @@
       "retire": "Retire steps",
       "success": "Steps retired.",
       "failed": "Could not retire the steps.",
-      "empty": "No reviewed steps yet. Save steps from a suggestion to see them here."
+      "empty": "No reviewed steps yet. Save steps from a suggestion to see them here.",
+      "newestOnly": "Only the newest {{count}} reviewed steps are shown.",
+      "confirmTitle": "Retire these steps?",
+      "confirmBody": "Retired steps are no longer suggested and leave this list."
     },
     "empty": "No fixes remembered yet. Fixes appear here after they are run and their outcome is observed.",
     "loadMore": "Load more",
     "never": "Never",
     "retry": "Try again",
     "errors": {
-      "loadFailed": "Could not load fix memory."
+      "loadFailed": "Could not load fix memory.",
+      "loadMoreFailed": "Could not load more fixes. The ones above are still shown."
     }
   },
   "islandError": {
@@ -3507,7 +3519,6 @@
       "refreshFailed": "This could not be refreshed. What is shown may be out of date."
     },
     "noMatch": {
-      "title": "No results match",
       "titleFor": "No {{object}} match",
       "description": "Try removing a filter or changing the search.",
       "clearFilters": "Clear filters"
@@ -3522,6 +3533,35 @@
       "notApplicable": "Not applicable",
       "unknown": "Unknown",
       "none": "None"
+    },
+    "objects": {
+      "sites": "sites",
+      "catalogItems": "catalog items",
+      "configurationPolicies": "configuration policies",
+      "peripheralPolicies": "peripheral policies",
+      "events": "events",
+      "checks": "check results",
+      "sessions": "sessions",
+      "tickets": "tickets",
+      "deployments": "deployments",
+      "packages": "packages",
+      "threats": "threats",
+      "incidents": "incidents",
+      "devices": "devices",
+      "recommendations": "recommendations",
+      "updateRings": "update rings",
+      "installs": "installs",
+      "baselines": "baselines",
+      "remediations": "remediations",
+      "elevationRequests": "elevation requests",
+      "findings": "findings",
+      "scripts": "scripts",
+      "backupJobs": "backup jobs",
+      "monitors": "monitors",
+      "flows": "flows",
+      "applications": "applications",
+      "alerts": "alerts",
+      "deviceGroups": "device groups"
     }
   },
   "filterBar": {
@@ -3559,7 +3599,8 @@
       "missing": "Could not be read:",
       "condition": "A condition",
       "group": "A group of conditions"
-    }
+    },
+    "heldBack": "Not applied yet:"
   },
   "fleetFindingFilters": {
     "kind": "Finding type",
@@ -3608,5 +3649,11 @@
   },
   "stepUp": {
     "codeWrong": "This code is wrong. Each code works once, so wait for the next one in your authenticator app and try again."
+  },
+  "deviceConditionPicker": {
+    "search": "Search devices",
+    "none": "No devices match",
+    "failed": "Devices could not be loaded",
+    "label": "Device"
   }
 }

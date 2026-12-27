@@ -134,12 +134,13 @@ export default function OrganizationsBoardPage() {
   // scope). `useJwtClaims()` so this stays reactive to the token landing after
   // cold load (#4013's lesson).
   const jwt = useJwtClaims();
-  const canMergeOrgs = jwt.status === 'resolved' && jwt.claims.scope === 'partner';
   const { can } = usePermissions();
-  const canAddOrg = can('organizations', 'write');
+  // Add, archive, restore and merge all ask for organizations:write.
+  const mayWriteOrgs = can('organizations', 'write');
+  const canMergeOrgs = mayWriteOrgs && jwt.status === 'resolved' && jwt.claims.scope === 'partner';
   // The import creates organizations and their sites, for the whole partner.
   const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide) === true;
-  const canImportOrgs = canAddOrg && can('sites', 'write') && canManagePartnerWide;
+  const canImportOrgs = mayWriteOrgs && can('sites', 'write') && canManagePartnerWide;
   const workspaceOrgId = useOrgStore((s) => s.currentOrgId);
   const storeMode = useOrgStore((s) => s.serviceManagementMode);
 
@@ -566,15 +567,18 @@ export default function OrganizationsBoardPage() {
       const org = row.org;
       const recordHref = `/organizations/${org.id}`;
       if (org.archived === true) {
-        return [
+        const archivedItems: ActionMenuItem[] = [
           { id: 'open', label: t('orgBoard.actions.openRecord'), href: recordHref, testId: 'org-board-menu-open-record' },
-          {
+        ];
+        if (mayWriteOrgs) {
+          archivedItems.push({
             id: 'restore',
             label: restoringOrgId === org.id ? t('orgBoard.actions.restoring') : t('orgBoard.actions.restore'),
             onSelect: () => void handleRestore(org),
             testId: 'org-board-menu-restore',
-          },
-        ];
+          });
+        }
+        return archivedItems;
       }
       const items: ActionMenuItem[] = [{ id: 'open', label: t('orgBoard.actions.openRecord'), href: recordHref, testId: 'org-board-menu-open-record' }];
       const primary = row.readiness?.account.primaryContact ?? null;
@@ -595,14 +599,14 @@ export default function OrganizationsBoardPage() {
       }
       items.push({ id: 'work', label: t('orgBoard.actions.workHere'), separatorBefore: true, onSelect: () => handleWorkHere(org), testId: 'org-board-menu-work-here' });
       items.push({ id: 'settings', label: t('orgBoard.actions.settings'), onSelect: () => void navigateTo(`/settings/organizations/${org.id}`), testId: 'org-board-menu-settings' });
-      items.push({ id: 'archive', label: t('orgBoard.actions.archive'), separatorBefore: true, onSelect: () => handleArchive(org), testId: 'org-board-menu-archive' });
+      if (mayWriteOrgs) items.push({ id: 'archive', label: t('orgBoard.actions.archive'), separatorBefore: true, onSelect: () => handleArchive(org), testId: 'org-board-menu-archive' });
       if (canMergeOrgs) {
         items.push({ id: 'merge', label: t('orgBoard.actions.merge'), tone: 'destructive', onSelect: () => handleMerge(org), testId: 'org-board-menu-merge' });
       }
       return items;
     },
-    // Deps are intentionally narrow: handlers are stable closures over state setters; restoringOrgId/mode/can/canMergeOrgs are the inputs that change
-    [t, restoringOrgId, mode, can, canMergeOrgs],
+    // Deps are intentionally narrow: handlers are stable closures over state setters; restoringOrgId/mode/can/mayWriteOrgs/canMergeOrgs are the inputs that change
+    [t, restoringOrgId, mode, can, mayWriteOrgs, canMergeOrgs],
   );
 
   // ---- Render ----
@@ -702,7 +706,7 @@ export default function OrganizationsBoardPage() {
           <div className="max-w-lg">
             <h2 className="mb-2 text-lg font-semibold">{t('orgBoard.empty.title')}</h2>
             <p className="mb-6 text-sm text-muted-foreground">{t('orgBoard.empty.description')}</p>
-            {canAddOrg && <button type="button" onClick={() => setModalMode('add')} className={PRIMARY_BUTTON}>
+            {mayWriteOrgs && <button type="button" onClick={() => setModalMode('add')} className={PRIMARY_BUTTON}>
               {t('orgBoard.actions.addOrganization')}
             </button>}
           </div>
@@ -771,7 +775,7 @@ export default function OrganizationsBoardPage() {
           {canImportOrgs && <button type="button" data-testid="bulk-org-import-toggle" onClick={() => setShowBulkImport((v) => !v)} className={SECONDARY_BUTTON}>
             {tSettings('bulkOrgImport.title')}
           </button>}
-          {canAddOrg && <button type="button" data-testid="org-board-add" onClick={() => setModalMode('add')} className={PRIMARY_BUTTON}>
+          {mayWriteOrgs && <button type="button" data-testid="org-board-add" onClick={() => setModalMode('add')} className={PRIMARY_BUTTON}>
             {t('orgBoard.actions.addOrganization')}
           </button>}
         </div>

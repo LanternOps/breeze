@@ -4,7 +4,6 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DeviceOption, FilterCondition, FilterConditionGroup } from '@breeze/shared';
 import { useTranslation } from 'react-i18next';
-import { AlertDevicePicker } from './AlertDevicePicker';
 import { AlertFilterBar } from './AlertFilterBar';
 import { alertFilterSupports } from './alertFilterQuery';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
@@ -65,7 +64,7 @@ describe('AlertFilterBar', () => {
     expect(chip).toHaveTextContent('web-01');
     expect(chip).not.toHaveTextContent(DEVICE);
     fireEvent.click(chip);
-    expect(await screen.findByTestId(`alert-device-picker-option-${DEVICE}`)).toBeChecked();
+    expect(await screen.findByTestId(`device-condition-picker-option-${DEVICE}`)).toBeChecked();
     expect(setFilter).not.toHaveBeenCalled();
   });
 
@@ -106,7 +105,7 @@ describe('AlertFilterBar', () => {
   it('offers only the devices of the organization and the site in view', async () => {
     render(<Host conditions={[{ field: 'deviceId', operator: 'equals', value: DEVICE }]} siteId="site-7" />);
     fireEvent.click(screen.getByTestId('alert-filter-chip-deviceId'));
-    await screen.findByTestId(`alert-device-picker-option-${DEVICE}`);
+    await screen.findByTestId(`device-condition-picker-option-${DEVICE}`);
     const asked = fetchMock.mock.calls.map(([u]) => String(u)).filter((u) => u.startsWith('/devices/options')).map((u) => new URLSearchParams(u.split('?')[1]));
     expect(asked.length).toBeGreaterThan(0);
     for (const params of asked) {
@@ -119,26 +118,5 @@ describe('AlertFilterBar', () => {
     render(<Host conditions={[]} />);
     fireEvent.click(screen.getByTestId('alert-filter-add'));
     expect(await screen.findByTestId('alert-filter-field-device.custom.rack_no')).toHaveTextContent('Rack number');
-  });
-});
-
-describe('AlertDevicePicker', () => {
-  it('changes nothing until a device is chosen, and then hands on its id', async () => {
-    const onChange = vi.fn();
-    render(<AlertDevicePicker value="" onChange={onChange} />);
-    const second = await screen.findByTestId(`alert-device-picker-option-${OTHER}`);
-    fireEvent.change(screen.getByTestId('alert-device-picker-search'), { target: { value: 'web' } });
-    expect(onChange).not.toHaveBeenCalled();
-    fireEvent.click(second);
-    expect(onChange).toHaveBeenCalledExactlyOnceWith(OTHER);
-  });
-
-  it('says that the devices could not be read, and tries again', async () => {
-    fetchMock.mockResolvedValue({ ok: false, status: 500, json: async () => ({}) } as unknown as Response);
-    render(<AlertDevicePicker value="" onChange={vi.fn()} />);
-    const retry = await screen.findByRole('button', { name: 'Retry' });
-    const before = fetchMock.mock.calls.length;
-    fireEvent.click(retry);
-    await waitFor(() => expect(fetchMock.mock.calls.length).toBeGreaterThan(before));
   });
 });

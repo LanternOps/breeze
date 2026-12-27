@@ -632,7 +632,12 @@
       "shownOfTotal": "{{total}} kayıttan {{shown}} tanesi gösteriliyor.",
       "loadMore": "Daha fazla yükle",
       "filterOnShown": "Filtre yalnızca gösterilen raporlarda arama yapar.",
-      "runsAllOrganizations": "Yalnızca üstte seçilen kuruluşun değil, tüm kuruluşların çalıştırmaları."
+      "runsAllOrganizations": "Yalnızca üstte seçilen kuruluşun değil, tüm kuruluşların çalıştırmaları.",
+      "oneReport": {
+        "note": "Yalnızca bir raporun çalıştırmaları.",
+        "showAll": "Tüm çalıştırmaları göster",
+        "notShown": "Açtığınız çalıştırma gösterilenler arasında değil."
+      }
     },
     "reportBuilder": {
       "actions": {

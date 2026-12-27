@@ -373,6 +373,18 @@ describe('the due date of an access review', () => {
     expect(screen.getAllByText(label)).toHaveLength(2);
   });
 
+  it.each([
+    ['America/Los_Angeles', 'Dec 19, 2019'],
+    ['Pacific/Auckland', 'Dec 20, 2019'],
+  ])('the day a review was completed is the day in %s; its due date stays a calendar day', async (tz, day) => {
+    process.env.TZ = tz;
+    review = { ...review, status: 'completed', dueDate: '2020-01-01T00:00:00.000Z', completedAt: '2019-12-20T04:00:00Z' };
+    render(<AccessReviewPage />);
+    const history = (await screen.findByRole('columnheader', { name: 'Completed' })).closest('table')!;
+    expect(await within(history).findByText(day)).toBeInTheDocument();
+    expect(within(history).getByText('Jan 1, 2020')).toBeInTheDocument();
+  });
+
   it('says nothing about being late once the review is finished', async () => {
     const done: AccessReview = {
       id: 'r', name: 'Q1', status: 'completed', dueDate: '2020-01-01T00:00:00.000Z',

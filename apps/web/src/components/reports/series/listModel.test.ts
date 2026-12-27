@@ -7,7 +7,9 @@ import {
   DEFAULT_REPORTS_LIST_VIEW,
   filterListEntries,
   formatReportsListHash,
+  parseReportRunHash,
   parseReportsListHash,
+  reportRunHref,
   seriesCoveredOrgCount,
   summarizeSeriesDelivery,
   targetsAfterExclude,
@@ -45,6 +47,22 @@ describe('hash grammar', () => {
     expect(parseReportsListHash('')).toBeUndefined();
     expect(parseReportsListHash('runs')).toBeUndefined();
     expect(parseReportsListHash('series/not-a-uuid')).toBeUndefined();
+  });
+});
+
+describe('the link to one run of a report', () => {
+  const RID = '7f1c1b1e-3b8a-4c52-9a47-0c1d2e3f4a5b';
+  it('round-trips, and is no list view', () => {
+    const href = reportRunHref(SID, RID);
+    expect(href).toBe(`/reports#run/${SID}/${RID}`);
+    const hash = href.split('#')[1]!;
+    expect(parseReportRunHash(hash)).toEqual({ reportId: SID, runId: RID });
+    expect(parseReportsListHash(hash)).toBeUndefined();
+  });
+  it('ignores hashes it does not own', () => {
+    for (const hash of ['', 'run', `run/${SID}`, `run/${SID}/x`, `series/${SID}`]) {
+      expect(parseReportRunHash(hash)).toBeUndefined();
+    }
   });
 });
 

@@ -76,6 +76,8 @@ export interface NavGateContext {
   toolSourcesEnabled: boolean;
   /** Only consulted for `requiresFlows` entries; unknown ⇒ hidden. */
   flowsEnabled?: boolean;
+  /** Only consulted by the header search for the AI tasks page; unknown ⇒ hidden. */
+  aiOperatorTasksEnabled?: boolean;
   /** Only consulted for `requiresPreAssignment` entries; unknown ⇒ hidden. */
   preAssignmentEnabled?: boolean;
   aiForOfficeEnabled: boolean;

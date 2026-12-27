@@ -142,7 +142,7 @@ export default function ComplianceStatusTab({ policyId, timezone }: ComplianceSt
         />
       );
     } else if (status && answer.totals?.total !== 0) {
-      content = <NoMatchState onClearFilters={view.clear} testId="compliance-status-no-match" />;
+      content = <NoMatchState object={t('common:stateParts.objects.checks')} onClearFilters={view.clear} testId="compliance-status-no-match" />;
     } else if (answer.coverage) {
       // The policy can have results on devices this person, or the selected organization, does not have.
       content = (
