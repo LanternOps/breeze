@@ -63,7 +63,7 @@ beforeEach(() => {
   post = () => json({ updated: 3, skipped: 1 });
   tickets = () => json({ data: [] });
   listReads = 0;
-  useOrgStore.setState({
+  useOrgStore.setState({ serviceManagementMode: 'native',
     currentOrgId: null, allOrgs: true, organizationsLoaded: true, error: null,
     organizations: [{ id: 'org-a', name: 'Acme' }, { id: 'org-b', name: 'Globex' }] as never,
   });

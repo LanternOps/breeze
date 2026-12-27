@@ -149,3 +149,30 @@ it('a changed channel form is not thrown away by Escape without asking', async (
   fireEvent.click(screen.getByTestId('channel-discard-confirm'));
   await waitFor(() => expect(screen.queryByTestId('channel-drawer')).toBeNull());
 });
+
+it('a channel opened from a rule adds no step to the history, so Back cannot throw its form away', async () => {
+  render(<DeliveryPage />);
+  const steps = window.history.length;
+  fireEvent.click(within(await screen.findByTestId('routing-row-r-1')).getByRole('link', { name: 'Ops mail' }));
+  expect(await screen.findByTestId('channel-drawer')).toBeInTheDocument();
+  expect(window.location.hash).toContain('channel=ch-1');
+  expect(window.history.length).toBe(steps);
+});
+
+it.each([
+  ['sms', { phoneNumbers: ['+15555550100'] }],
+  ['webhook', { url: 'https://example.com/hook' }],
+  ['pagerduty', { integrationKey: 'x'.repeat(32) }],
+  ['slack', { webhookUrl: 'https://example.com/slack' }],
+])('a %s channel whose change was taken back closes without a question', async (type, config) => {
+  rails.channels = () => json({ data: [channel('ch-9', 'Plain', type, { config })], inherited: [] });
+  setHash('#channel=ch-9');
+  render(<DeliveryPage />);
+  const drawer = await screen.findByTestId('channel-drawer');
+  const name = within(drawer).getByDisplayValue('Plain');
+  fireEvent.change(name, { target: { value: 'Plain 2' } });
+  fireEvent.change(name, { target: { value: 'Plain' } });
+  await act(async () => {});
+  fireEvent.click(within(drawer).getByTestId('channel-drawer-close'));
+  await waitFor(() => expect(screen.queryByTestId('channel-drawer')).toBeNull());
+});

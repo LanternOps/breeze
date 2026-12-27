@@ -54,16 +54,18 @@ const linkedGroupId = () => parseHashGrammar(window.location.hash, []).params.gr
 const writeGroupToHash = (id: string | null) =>
   replaceUrl(window.location.pathname + window.location.search + writeHashKeys(window.location.hash, { group: id ? [id] : null }, []));
 
-/** A linked group that is older than the ones the list returns. Null: it is gone or may not be read. */
-async function readLinkedGroup(id: string): Promise<AlertGroup | null> {
+/** A linked group that is older than the ones the list returns. `gone`: it does not exist or may not be read. */
+async function readLinkedGroup(id: string): Promise<AlertGroup | 'gone' | 'failed'> {
   try {
     const response = await fetchWithAuth(`/alerts/correlations/${encodeURIComponent(id)}`);
+    if ([400, 403, 404].includes(response.status)) return 'gone';
     if (!response.ok) throw new Error(`alert group: ${response.status}`);
     const group = (await response.json())?.group as AlertGroup | undefined;
-    return group?.rootCause && Array.isArray(group.alerts) ? group : null;
+    if (!group?.rootCause || !Array.isArray(group.alerts)) throw new Error('alert group: malformed answer');
+    return group;
   } catch (err) {
     console.error('[alerts] reading the linked group failed', err);
-    return null;
+    return 'failed';
   }
 }
 
@@ -113,10 +115,14 @@ export default function CorrelatedAlertGroups() {
   const [groups, setGroups] = useState<AlertGroup[]>([]);
   // Shown above the list and not counted in the tiles, which speak of the most recent groups.
   const [linkedGroup, setLinkedGroup] = useState<AlertGroup | null>(null);
+  const shownLinkedGroup = useRef<AlertGroup | null>(null);
+  shownLinkedGroup.current = linkedGroup;
   const [linkFailed, setLinkFailed] = useState(false);
   const { can } = usePermissions();
   const canResolve = can('alerts', 'write');
   const canAcknowledge = can('alerts', 'acknowledge');
+  const serviceManagementMode = useOrgStore((state) => state.serviceManagementMode);
+  const canCreateTicket = serviceManagementMode === 'native' && can('tickets', 'write');
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set());
   const [rcaByGroup, setRcaByGroup] = useState<Record<string, RcaResult | undefined>>({});
   const [ticket, setTicket] = useState<GroupTicket | null>(null);
@@ -183,17 +189,21 @@ export default function CorrelatedAlertGroups() {
       if (!Array.isArray(nextGroups)) throw new Error('alert groups: malformed answer');
       if (read !== newestRead.current) return;
       const wanted = linkedGroupId();
-      const listed = !wanted || nextGroups.some((group) => group.id === wanted);
-      const linked = listed ? null : await readLinkedGroup(wanted);
+      const inList = (id: string) => nextGroups.some((group) => group.id === id);
+      // The address moves on (a jump to evidence, another group opened): the linked group on screen stays.
+      const older = [wanted, shownLinkedGroup.current?.id].find((id) => id && !inList(id));
+      const answer = older ? await readLinkedGroup(older) : null;
       if (read !== newestRead.current) return;
+      const kept = answer === 'failed' && shownLinkedGroup.current?.id === older ? shownLinkedGroup.current : null;
+      const linked = typeof answer === 'string' ? kept : answer;
       setGroups(nextGroups);
       setLinkedGroup(linked);
-      setLinkFailed(!listed && !linked);
+      setLinkFailed(answer !== null && !linked);
       setError(null);
-      setRefreshFailed(false);
+      setRefreshFailed(kept !== null);
       setExpandedGroups((previous) => {
-        const stillValid = new Set([...previous].filter((id) => id === linked?.id || nextGroups.some((group) => group.id === id)));
-        if (!background && wanted && (listed || linked)) stillValid.add(wanted);
+        const stillValid = new Set([...previous].filter((id) => id === linked?.id || inList(id)));
+        if (!background && wanted && (wanted === linked?.id || inList(wanted))) stillValid.add(wanted);
         // The first group starts open; a refresh never opens or closes one.
         if (!background && stillValid.size === 0 && nextGroups[0]) stillValid.add(nextGroups[0].id);
         return stillValid;
@@ -213,6 +223,7 @@ export default function CorrelatedAlertGroups() {
     if (!mlFlags.loaded) return;
     if (alertCorrelationDisabled) {
       setGroups([]);
+      setLinkedGroup(null);
       setExpandedGroups(new Set());
       setError(null);
       setIsLoading(false);
@@ -808,15 +819,17 @@ export default function CorrelatedAlertGroups() {
                                 deviceId={!nonDeviceOwner ? groupRca.scope.deviceIds[0] : undefined}
                               />
 
-                              <button
-                                type="button"
-                                onClick={() => void requestTicket(group, groupRca)}
-                                disabled={runningKeys.has(`ticket:${group.id}`)}
-                                className="inline-flex h-9 items-center gap-2 rounded-md border px-3 text-sm font-medium hover:bg-muted"
-                              >
-                                <FileText className="h-4 w-4" />
-                                {t('correlatedAlertGroups.createTicketFromRca')}
-                              </button>
+                              {canCreateTicket && (
+                                <button
+                                  type="button"
+                                  onClick={() => void requestTicket(group, groupRca)}
+                                  disabled={runningKeys.has(`ticket:${group.id}`)}
+                                  className="inline-flex h-9 items-center gap-2 rounded-md border px-3 text-sm font-medium hover:bg-muted"
+                                >
+                                  <FileText className="h-4 w-4" />
+                                  {t('correlatedAlertGroups.createTicketFromRca')}
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 onClick={() => void sendRcaFeedback(group, 'rca.edited')}

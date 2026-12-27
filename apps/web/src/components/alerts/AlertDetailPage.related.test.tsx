@@ -55,6 +55,12 @@ describe('AlertDetailPage: what the list also shows', () => {
     expect(card).toHaveTextContent('Resolved');
   });
 
+  it('names the device of a related alert whose title still holds the placeholder', async () => {
+    related = () => json({ relatedAlerts: [{ id: 'a-3', title: 'Low disk on {{deviceName}}', severity: 'high', status: 'active', triggeredAt: '2026-08-24T16:02:00Z', context: { deviceName: 'db-02' } }] });
+    await open();
+    expect(await screen.findByRole('link', { name: 'Low disk on db-02' })).toBeInTheDocument();
+  });
+
   it('says that the related alerts could not be read', async () => {
     related = () => json({}, 500);
     await open();

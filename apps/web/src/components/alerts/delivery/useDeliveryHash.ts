@@ -33,7 +33,10 @@ export function deliveryRecordLink(key: DeliveryHashKey, id: string) {
     onClick: (event: MouseEvent<HTMLAnchorElement>) => {
       if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       event.preventDefault();
-      window.location.hash = writeHashKeys(window.location.hash, { [key]: [id] }, DELIVERY_HASH_TABS);
+      // No step in the history: Back would close a form that somebody typed into, without asking.
+      const hash = writeHashKeys(window.location.hash, { [key]: [id] }, DELIVERY_HASH_TABS);
+      replaceUrl(`${window.location.pathname}${window.location.search}${hash}`);
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
     },
   };
 }

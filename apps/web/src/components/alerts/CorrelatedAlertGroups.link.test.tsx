@@ -32,6 +32,8 @@ const makeGroup = (id: string, alerts: ReturnType<typeof member>[]) => ({
   firstSeenAt: '2026-06-18T12:00:00.000Z', lastSeenAt: '2026-06-18T12:10:00.000Z',
 });
 
+const RCA = { groupId: 'g1', scope: { orgId: 'org-a', deviceIds: [], alertIds: [], windowStart: '', windowEnd: '' }, rootCauseCandidates: [], timeline: [], gaps: [] };
+
 let groups: ReturnType<typeof makeGroup>[];
 let one: () => Response | Promise<Response>;
 const posts = () => fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST');
@@ -42,9 +44,10 @@ beforeEach(() => {
   window.history.replaceState(null, '', '/alerts/correlations');
   groups = [makeGroup('g1', [member('a1'), member('a2')]), makeGroup('g2', [member('b1'), member('b2')])];
   one = () => json({ group: makeGroup('g9', [member('z1'), member('z2')]) });
-  useOrgStore.setState({ currentOrgId: 'org-a', allOrgs: false, organizationsLoaded: true, error: null, organizations: [{ id: 'org-a', name: 'Acme' }] as never });
+  useOrgStore.setState({ currentOrgId: 'org-a', allOrgs: false, organizationsLoaded: true, error: null, organizations: [{ id: 'org-a', name: 'Acme' }] as never, serviceManagementMode: 'native' });
   fetchMock.mockImplementation((input, init) => {
     const url = String(input);
+    if (url.endsWith('/explain')) return Promise.resolve(json({ rca: RCA }));
     if (init?.method === 'POST') return Promise.resolve(json({ updated: 2 }));
     if (url === '/alerts/correlations') return Promise.resolve(json({ groups }));
     if (url.startsWith('/alerts/correlations/')) return Promise.resolve(one());
@@ -76,6 +79,26 @@ describe('a link to a group', () => {
     render(<CorrelatedAlertGroups />);
     expect(await screen.findByTestId('group-link-failed')).toBeInTheDocument();
     expect(screen.getAllByText('Alert a1').length).toBeGreaterThan(0);
+  });
+
+  it('keeps an older group on screen when the address moves on, and when it cannot be read again', async () => {
+    window.history.replaceState(null, '', '/alerts/correlations#group=g9');
+    render(<CorrelatedAlertGroups />);
+    await section('Alert z1');
+    // A jump to a piece of evidence replaces the hash.
+    window.history.replaceState(null, '', '/alerts/correlations#evidence-1');
+    const oneReads = () => fetchMock.mock.calls.filter(([url]) => url === '/alerts/correlations/g9').length;
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(oneReads()).toBe(2));
+    expect(toggle(await section('Alert z1'))).toHaveAttribute('aria-expanded', 'true');
+    one = () => json({ error: 'Boom' }, 500);
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(await screen.findByTestId('groups-refresh-failed')).toBeInTheDocument();
+    expect(toggle(await section('Alert z1'))).toHaveAttribute('aria-expanded', 'true');
+    one = () => json({ error: 'Correlation group not found' }, 404);
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(await screen.findByTestId('group-link-failed')).toBeInTheDocument();
+    expect(screen.queryByText('Alert z1')).toBeNull();
   });
 
   it('is in the address once a group is opened, and gone when it is closed', async () => {
@@ -128,5 +151,24 @@ describe('the alerts of a group', () => {
     const g1 = await section('Alert a1');
     expect(screen.queryByTestId('group-alert-menu-a1')).toBeNull();
     expect(within(g1).queryByRole('button', { name: /Acknowledge group/ })).toBeNull();
+  });
+});
+
+describe('a ticket from the analysis', () => {
+  const explain = async () => {
+    render(<CorrelatedAlertGroups />);
+    fireEvent.click(within(await section('Alert a1')).getAllByRole('button', { name: 'Explain group' })[0]!);
+    await screen.findByRole('button', { name: 'Mark edited' });
+  };
+
+  it('is offered to a person who may create one', async () => {
+    await explain();
+    expect(screen.getByRole('button', { name: 'Create ticket from RCA' })).toBeInTheDocument();
+  });
+
+  it('is not offered without the permission for tickets', async () => {
+    h.denied = new Set(['tickets:write']);
+    await explain();
+    expect(screen.queryByRole('button', { name: 'Create ticket from RCA' })).toBeNull();
   });
 });

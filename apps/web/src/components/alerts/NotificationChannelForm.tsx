@@ -221,7 +221,8 @@ export default function NotificationChannelForm({
       pushoverSound: '',
       templateTriggered: '',
       templateResolved: '',
-      ...defaultValues
+      // A field the channel does not have keeps the default above: `undefined` would count as a change.
+      ...Object.fromEntries(Object.entries(defaultValues ?? {}).filter(([, value]) => value != null))
     }
   });
 

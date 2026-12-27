@@ -130,6 +130,13 @@ export default function DeployMonitorDialog({ monitorId, monitorName, orgId, pre
       .catch(() => setMonitorsError(t('deploy.errors.loadMonitors')));
   }, [open, monitorId, t]);
 
+  // The dialog stays mounted while it is closed: a typed name belongs to the opening it was typed in.
+  useEffect(() => {
+    if (open) return;
+    setPolicyName('');
+    setNameTyped(false);
+  }, [open]);
+
   // Each open from a group starts on that group.
   useEffect(() => {
     if (!open || !preselectedGroupId) return;
@@ -140,7 +147,7 @@ export default function DeployMonitorDialog({ monitorId, monitorName, orgId, pre
   }, [open, preselectedGroupId]);
 
   useEffect(() => {
-    if (mode !== 'new' || nameTyped) return;
+    if (!open || mode !== 'new' || nameTyped) return;
     const targetName =
       level === 'organization'
         ? undefined
@@ -148,7 +155,7 @@ export default function DeployMonitorDialog({ monitorId, monitorName, orgId, pre
           ? sites.find((s) => s.id === targetId)?.name
           : groups.find((g) => g.id === targetId)?.name;
     if (targetName) setPolicyName(t('deploy.defaultName', { target: targetName }));
-  }, [mode, level, targetId, sites, groups, nameTyped, t]);
+  }, [open, mode, level, targetId, sites, groups, nameTyped, t]);
 
   const handleSubmit = async () => {
     setSubmitting(true);
@@ -360,7 +367,7 @@ export default function DeployMonitorDialog({ monitorId, monitorName, orgId, pre
                 value={policyName}
                 onChange={(e) => {
                   setPolicyName(e.target.value);
-                  setNameTyped(e.target.value !== '');
+                  setNameTyped(true);
                 }}
               />
             </div>

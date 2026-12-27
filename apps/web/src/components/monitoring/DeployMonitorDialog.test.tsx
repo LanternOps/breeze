@@ -72,6 +72,30 @@ describe('DeployMonitorDialog (#5289)', () => {
     expect(body.createPolicyFor).toEqual({ level: 'site', targetId: 'site-1', name: 'Monitors — HQ' });
   });
 
+  it('lets the suggested name be cleared, and suggests again when it is opened again', async () => {
+    const dialog = (open: boolean) => <DeployMonitorDialog monitorId="m1" open={open} onClose={vi.fn()} onDeployed={vi.fn()} />;
+    const { rerender } = render(dialog(true));
+    fireEvent.click(await screen.findByTestId('deploy-monitor-mode-new'));
+    const chooseSite = async () => {
+      fireEvent.change(screen.getByTestId('deploy-monitor-level-select'), { target: { value: 'site' } });
+      await screen.findByRole('option', { name: 'HQ' });
+      fireEvent.change(screen.getByTestId('deploy-monitor-target-select'), { target: { value: 'site-1' } });
+    };
+    await chooseSite();
+    const name = () => screen.getByTestId('deploy-monitor-policy-name');
+    expect(name()).toHaveValue('Monitors — HQ');
+    fireEvent.change(name(), { target: { value: 'M' } });
+    fireEvent.change(name(), { target: { value: '' } });
+    expect(name()).toHaveValue('');
+    fireEvent.change(name(), { target: { value: 'Berlin' } });
+    rerender(dialog(false));
+    rerender(dialog(true));
+    await screen.findByTestId('deploy-monitor-mode-new');
+    fireEvent.click(screen.getByTestId('deploy-monitor-mode-new'));
+    await chooseSite();
+    expect(name()).toHaveValue('Monitors — HQ');
+  });
+
   it('keeps the name that was typed when another target is chosen, and suggests one in the language of the page', async () => {
     await loadLocale('de-DE');
     await i18n.changeLanguage('de-DE');

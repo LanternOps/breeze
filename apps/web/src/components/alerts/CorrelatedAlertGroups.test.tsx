@@ -278,7 +278,7 @@ describe('CorrelatedAlertGroups', () => {
     localStorageStub.clear();
     // useMlFeatureFlags only fetches when an org is active; seed one so the
     // flag-driven (enabled/disabled) branches resolve under test.
-    useOrgStore.setState({ currentOrgId: 'org-1' });
+    useOrgStore.setState({ serviceManagementMode: 'native', currentOrgId: 'org-1' });
   });
 
   it('renders grouped alert summary and expanded members', async () => {
@@ -655,7 +655,7 @@ it.each([
   ['backup_workload', 'Microsoft 365 mail backup · Customer', '/backup'],
 ] as const)('links a %s correlation to its subject and omits device remediation', async (ownerKind, subjectName, href) => {
   vi.clearAllMocks();
-  useOrgStore.setState({ currentOrgId: 'org-1' });
+  useOrgStore.setState({ serviceManagementMode: 'native', currentOrgId: 'org-1' });
   const subject = { ownerKind, topologySiteId: ownerKind === 'topology_site' ? 'site-1' : null, subjectName, deviceId: ownerKind === 'topology_site' ? 'origin-1' : null };
   mockGroupsResponse({ group: {
     ...groupPayload,
