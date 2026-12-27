@@ -356,7 +356,7 @@ describe('a script run that does not go out leaves no pending execution, command
     const fleet = await windowsFleet(2);
     const work = await prepare(fleet);
     await setPartnerTrust(fleet.t, 'probation');
-    await work().catch(() => undefined);
+    expect(await runWatched(() => work().catch(() => undefined))).toEqual([]);
     await expectNoRunRows(fleet.ids);
     // The run got as far as the trust check, and its denial is on record.
     await until('the denial is audited', async () => (await getTestDb().select().from(auditLogs).where(and(
@@ -375,7 +375,7 @@ describe('a script run that does not go out leaves no pending execution, command
     await getTestDb().execute(sql`
       CREATE TRIGGER zz_test_refuse_command BEFORE INSERT ON device_commands
       FOR EACH ROW EXECUTE FUNCTION test_refuse_command()`);
-    await work().catch(() => undefined);
+    expect(await runWatched(() => work().catch(() => undefined))).toEqual([]);
     await expectNoRunRows(fleet.ids);
     const [refused] = await getTestDb().execute<{ is_called: boolean }>(sql`SELECT is_called FROM test_refused_commands`);
     expect(refused?.is_called).toBe(true);
