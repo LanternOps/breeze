@@ -29,7 +29,6 @@
     "allOrgs": "Tüm kuruluşlar",
     "policiesCount_one": "{{count}} yapılandırma politikası",
     "policiesCount_other": "{{count}} yapılandırma politikası",
-    "openPolicies": "{{policies}}: {{name}}",
     "policiesTitle": "“{{name}}” içeren yapılandırma politikaları",
     "policiesHidden": "Açamadığınız için listelenmeyenler: {{total}}",
     "notDeployed": "Dağıtılmadı",
@@ -520,7 +519,6 @@
     "targets": {
       "all": "Tüm cihazlar",
       "org": "Kuruluş",
-      "site": "Konum",
       "group": "Cihaz grubu",
       "device": "Cihaz"
     },

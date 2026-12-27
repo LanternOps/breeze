@@ -89,7 +89,9 @@ export default function MonitorDevicesTable({ monitorId }: MonitorDevicesTablePr
                   <tr key={row.deviceId} data-testid={`monitor-devices-row-${row.deviceId}`}>
                     <td className="py-1"><EntityLink kind="device" id={row.deviceId} name={row.deviceName} /></td>
                     <td className="py-1">{row.enabled ? '✓' : '—'}</td>
-                    <td className="py-1"><EntityLink kind="policy" id={row.sourcePolicyId ?? null} name={row.sourcePolicyName} /></td>
+                    <td className="py-1">{row.sourcePolicyId && row.sourcePolicyName
+                      ? <EntityLink kind="policy" id={row.sourcePolicyId} name={row.sourcePolicyName} />
+                      : row.sourcePolicyName ?? '—'}</td>
                   </tr>
                 ))}
               </tbody>

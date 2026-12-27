@@ -15,7 +15,7 @@ const EDITOR = [{ resource: 'alerts', action: 'write' }, { resource: 'devices', 
 vi.mock('../../stores/auth', () => {
   const state = () => ({ user: { permissions: auth.permissions, canManagePartnerWide: auth.canManagePartnerWide } });
   const useAuthStore = Object.assign((sel: (s: ReturnType<typeof state>) => unknown) => sel(state()), { getState: state });
-  return { fetchWithAuth: vi.fn(), useAuthStore };
+  return { fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn(), useAuthStore };
 });
 vi.mock('../../hooks/useMlFeatureFlags', () => ({ useMlFeatureFlags: () => ({ isDisabled: () => false }) }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));

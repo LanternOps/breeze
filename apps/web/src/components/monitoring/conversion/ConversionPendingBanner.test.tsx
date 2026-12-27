@@ -13,7 +13,7 @@ const { fetchWithAuth, showToast, fetchPendingCounts, claims, canManagePartnerWi
   viewer: { id: 'viewer-1' },
 }));
 vi.mock('../../../stores/auth', () => ({
-  fetchWithAuth,
+  fetchWithAuth, registerOrgIdProvider: vi.fn(),
   useAuthStore: (sel: (s: { user: { id: string; canManagePartnerWide: boolean } }) => unknown) => sel({ user: { id: viewer.id, canManagePartnerWide: canManagePartnerWide.value } }),
 }));
 vi.mock('@/lib/authScope', () => ({ useJwtClaims: () => ({ status: 'resolved', claims }) }));

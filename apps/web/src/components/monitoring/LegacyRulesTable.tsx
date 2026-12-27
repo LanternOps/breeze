@@ -47,7 +47,7 @@ const TARGETS = ['all', 'org', 'site', 'group', 'device'];
 export default function LegacyRulesTable({ onConverted }: { onConverted?: () => void }) {
   const { t } = useTranslation(['monitoring', 'common']);
   const organizations = useOrgStore((s) => s.organizations);
-  const targetLabel = (type: string) => (TARGETS.includes(type) ? t(/* i18n-dynamic */ `monitoring:legacy.targets.${type}`) : type);
+  const targetLabel = (type: string) => type === 'site' ? t('common:labels.site') : (TARGETS.includes(type) ? t(/* i18n-dynamic */ `monitoring:legacy.targets.${type}`) : type);
   const { data: rows, status, truncated, reload } = useListLoad(loadRules);
   const [converting, setConverting] = useState<string | null>(null);
   const [rowErrors, setRowErrors] = useState<Record<string, string>>({});

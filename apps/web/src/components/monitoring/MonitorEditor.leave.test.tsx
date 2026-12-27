@@ -7,7 +7,7 @@ import { navigateTo } from '@/lib/navigation';
 
 const user = vi.hoisted(() => ({ permissions: [] as Array<{ resource: string; action: string }> }));
 vi.mock('../../stores/auth', () => ({
-  fetchWithAuth: vi.fn(),
+  fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn(),
   useAuthStore: (selector: (s: unknown) => unknown) => selector({ user }),
 }));
 vi.mock('../../stores/orgStore', () => ({

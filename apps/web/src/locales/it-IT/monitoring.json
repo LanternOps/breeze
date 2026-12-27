@@ -29,7 +29,6 @@
     "allOrgs": "Tutte le org",
     "policiesCount_one": "{{count}} criterio di configurazione",
     "policiesCount_other": "{{count}} criteri di configurazione",
-    "openPolicies": "{{policies}}: {{name}}",
     "policiesTitle": "Criteri di configurazione con “{{name}}”",
     "policiesHidden": "Non elencati perché non puoi aprirli: {{total}}",
     "notDeployed": "Non distribuito",
@@ -520,7 +519,6 @@
     "targets": {
       "all": "Tutti i dispositivi",
       "org": "Organizzazione",
-      "site": "Sito",
       "group": "Gruppo di dispositivi",
       "device": "Dispositivo"
     },

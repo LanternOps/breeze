@@ -7,7 +7,7 @@ import { fetchWithAuth } from '../../stores/auth';
 // `canManagePartnerWide` as /users/me reports it (the server's canManagePartnerWidePolicies).
 const authState = vi.hoisted(() => ({ user: { canManagePartnerWide: true as boolean | undefined } }));
 vi.mock('../../stores/auth', () => ({
-  fetchWithAuth: vi.fn(),
+  fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn(),
   useAuthStore: (selector: (s: typeof authState) => unknown) => selector(authState),
 }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));

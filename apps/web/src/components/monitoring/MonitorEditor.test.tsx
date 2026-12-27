@@ -11,7 +11,7 @@ const authUser: { canManagePartnerWide?: boolean; permissions: Array<{ resource:
   permissions: [{ resource: 'alerts', action: 'write' }],
 };
 vi.mock('../../stores/auth', () => ({
-  fetchWithAuth: vi.fn(),
+  fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn(),
   useAuthStore: (selector: (s: unknown) => unknown) => selector({ user: authUser }),
 }));
 vi.mock('../../stores/orgStore', () => ({

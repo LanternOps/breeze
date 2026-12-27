@@ -197,9 +197,9 @@ export default function MonitorsListPage() {
       const leaves = matches(row, state) && !matches({ ...row, enabled: !row.enabled }, state);
       showToast({
         type: 'success',
-        message: row.enabled
-          ? t(leaves ? 'monitoring:monitorFilters.leftDisabled' : 'monitoring:list.switchedOff', { name: row.name })
-          : t(leaves ? 'monitoring:monitorFilters.leftEnabled' : 'monitoring:list.switchedOn', { name: row.name }),
+        message: leaves
+          ? row.enabled ? t('monitoring:monitorFilters.leftDisabled', { name: row.name }) : t('monitoring:monitorFilters.leftEnabled', { name: row.name })
+          : row.enabled ? t('monitoring:list.switchedOff', { name: row.name }) : t('monitoring:list.switchedOn', { name: row.name }),
       });
       void fetchMonitors();
     } catch (err) {
@@ -218,7 +218,7 @@ export default function MonitorsListPage() {
       type="button"
       onClick={() => setPoliciesOf(row)}
       aria-haspopup="dialog"
-      aria-label={t('monitoring:list.openPolicies', { policies: deployedToLabel(row), name: row.name })}
+      aria-label={`${deployedToLabel(row)}: ${row.name}`}
       data-testid={`monitors-list-policies-${row.id}`}
       className={`${ENTITY_LINK_CLASS} text-left`}
     >

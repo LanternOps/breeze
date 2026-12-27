@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import EscalationPolicyDrawer from './EscalationPolicyDrawer';
 import type { EditableEscalationPolicy } from './deliveryActions';
 
-vi.mock('../../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 import { fetchWithAuth } from '../../../stores/auth';
 const validStep = { delayMinutes: 5, channelIds: ['ch'], userIds: [] };
 function mount(steps: unknown = [validStep]) {
