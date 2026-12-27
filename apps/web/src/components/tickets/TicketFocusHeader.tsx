@@ -1,4 +1,5 @@
 import { useRef, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { Pencil } from 'lucide-react';
@@ -16,6 +17,7 @@ const SELECT = 'h-8 min-w-0 rounded-md border bg-background px-2 py-1 text-xs fo
 /** The subject heading's id: the queue host moves keyboard focus here when it
  *  opens a ticket or steps to another (the board row that had it is hidden). */
 export const TICKET_FOCUS_SUBJECT_ID = 'ticket-focus-subject';
+const SUBJECT_EDIT_ID = 'ticket-focus-subject-edit';
 
 const assigneeName = (ticket: TicketDetail, assignees: UserOption[] | null, t: TFunction): string =>
   ticket.assignedTo
@@ -37,6 +39,12 @@ function TicketSubjectField({ subject, onDone }: { subject: string; onDone: (nex
     const next = raw.trim();
     finish(next && next !== subject ? next : undefined);
   };
+  // A key takes the field away with focus in it: focus goes back to the button
+  // that opened it. After a blur it is where the person put it.
+  const byKey = (done: () => void) => {
+    flushSync(done);
+    document.getElementById(SUBJECT_EDIT_ID)?.focus();
+  };
   return (
     <input
       type="text"
@@ -50,12 +58,13 @@ function TicketSubjectField({ subject, onDone }: { subject: string; onDone: (nex
       onKeyDown={(e) => {
         if (e.key === 'Enter') {
           e.preventDefault();
-          commit(e.currentTarget.value);
+          const { value } = e.currentTarget;
+          byKey(() => commit(value));
         } else if (e.key === 'Escape') {
           e.preventDefault();
           // The page's Esc means "back to the queue"; here it only cancels the edit.
           e.stopPropagation();
-          finish();
+          byKey(() => finish());
         }
       }}
     />
@@ -121,6 +130,7 @@ export function ticketHeader(ticket: TicketDetail, {
       compact: true,
       edit: canEdit && (
         <button
+          id={SUBJECT_EDIT_ID}
           type="button"
           onClick={() => setEditingSubject(true)}
           className="shrink-0 rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"

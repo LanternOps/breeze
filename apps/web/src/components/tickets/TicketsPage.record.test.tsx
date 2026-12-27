@@ -370,8 +370,8 @@ describe('one first-level heading', () => {
     window.location.hash = '#T-9';
     render(<TicketsPage />);
     expect(headings()).toEqual(['Ticket T-9']);
-    await screen.findByTestId('tickets-deeplink-absent');
-    expect(headings()).toEqual(['Ticket T-9']);
+    await screen.findByTestId('tickets-deeplink-not-found');
+    expect(headings()).toEqual(['Ticket']);
   });
 
   it('a ticket the person may not open says so, inside the queue', async () => {
@@ -687,4 +687,183 @@ it('a ticket resolved while it was closed and opened again says so once', async 
   // The offer of the next ticket says it, as when the ticket had stayed open.
   expect(await screen.findByTestId('ticket-next-offer')).toBeInTheDocument();
   expect(vi.mocked(showToast)).not.toHaveBeenCalled();
+});
+
+describe('keyboard focus after the control that had it is gone', () => {
+  const openA = async () => {
+    render(<TicketsPage />);
+    fireEvent.click(await screen.findByTestId('ticket-row-tk-1'));
+    await subject('Printer');
+  };
+  /** As the browser does: what is chosen in a menu has focus. */
+  const choose = async (testId: string) => {
+    screen.getByTestId('ticket-workbench-more').focus();
+    fireEvent.click(screen.getByTestId('ticket-workbench-more'));
+    fireEvent.click(await screen.findByTestId(testId));
+  };
+  const remove = async () => {
+    await choose('ticket-delete-button');
+    const confirm = await screen.findByTestId('ticket-delete-confirm');
+    confirm.focus();
+    fireEvent.click(confirm);
+    await waitFor(() => expect(writes).toHaveLength(1));
+  };
+  /** The list as the server has it from now on. */
+  const listNow = (rows: typeof TICKETS) => {
+    const usual = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input, init) => (String(input).startsWith('/tickets?') ? json({ data: rows }) : usual(input, init)));
+  };
+  const reconciled = async (before: number) => {
+    await waitFor(() => expect(listUrls().length).toBeGreaterThan(before));
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+  };
+
+  it.each(['Escape', 'Enter'])('%s in the subject field: the button that opened it', async (key) => {
+    await openA();
+    const button = screen.getByTestId('ticket-workbench-subject-edit-btn');
+    button.focus();
+    fireEvent.click(button);
+    const field = screen.getByTestId('ticket-workbench-subject-edit');
+    expect(field).toHaveFocus();
+    fireEvent.keyDown(field, { key });
+    expect(screen.getByTestId('ticket-workbench-subject-edit-btn')).toHaveFocus();
+    expect(writes).toHaveLength(0);
+    expect(screen.getByTestId('tickets-focus')).toBeInTheDocument();
+  });
+
+  it('leaving the subject field for another control stays there', async () => {
+    await openA();
+    fireEvent.click(screen.getByTestId('ticket-workbench-subject-edit-btn'));
+    act(() => screen.getByTestId('ticket-workbench-more').focus());
+    expect(screen.queryByTestId('ticket-workbench-subject-edit')).toBeNull();
+    expect(screen.getByTestId('ticket-workbench-more')).toHaveFocus();
+  });
+
+  it('a merge: the heading of the ticket shown then', async () => {
+    await openA();
+    await choose('ticket-merge-open');
+    const merge = await screen.findByTestId('merge-now');
+    merge.focus();
+    fireEvent.click(merge);
+    await waitFor(() => expect(writes).toHaveLength(1));
+    await writes[0]!(json({ success: true }));
+    await subject('VPN');
+    await waitFor(() => expect(screen.getByTestId('ticket-workbench-subject')).toHaveFocus());
+  });
+
+  it.each([
+    ['from the conversation', false],
+    ['from Details', true],
+  ])('a delete, %s: the next row, also once the list is read again', async (_from, details) => {
+    await openA();
+    if (details) fireEvent.click(detailsTab());
+    await remove();
+    listNow(TICKETS.slice(1));
+    const before = listUrls().length;
+    await writes[0]!(json({ success: true }));
+    await waitFor(() => expect(screen.queryByTestId('tickets-focus')).toBeNull());
+    await waitFor(() => expect(screen.getByTestId('ticket-row-tk-2')).toHaveFocus());
+    expect(screen.queryByTestId('ticket-row-tk-1')).toBeNull();
+    await reconciled(before);
+    expect(screen.getByTestId('ticket-row-tk-2')).toHaveFocus();
+  });
+
+  it('a delete of the last row: the one that is last now', async () => {
+    render(<TicketsPage />);
+    fireEvent.click(await screen.findByTestId(`ticket-row-${UUID}`));
+    await subject('Laptop');
+    await remove();
+    listNow(TICKETS.slice(0, 2));
+    await writes[0]!(json({ success: true }));
+    await waitFor(() => expect(screen.getByTestId('ticket-row-tk-2')).toHaveFocus());
+  });
+
+  it('a delete of the only ticket: the heading of the queue', async () => {
+    listNow(TICKETS.slice(0, 1));
+    await openA();
+    await remove();
+    listNow([]);
+    const before = listUrls().length;
+    await writes[0]!(json({ success: true }));
+    await waitFor(() => expect(screen.getByTestId('tickets-heading')).toHaveFocus());
+    await reconciled(before);
+    expect(screen.getByTestId('tickets-heading')).toHaveFocus();
+  });
+
+  it('a delete that is refused leaves the queue as it is: Esc goes back to the row', async () => {
+    await openA();
+    await remove();
+    await writes[0]!(json({ error: 'no' }, 409));
+    history.back();
+    await waitFor(() => expect(screen.getByTestId('ticket-row-tk-1')).toHaveFocus());
+  });
+});
+
+describe('a link by number that the list does not answer shows what a link by id shows', () => {
+  const answerSearch = (answer: (url: URL) => Response) => {
+    const usual = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = new URL(String(input), 'http://x');
+      return url.pathname === '/tickets' && url.searchParams.has('search') ? answer(url) : usual(input, init);
+    });
+  };
+  const wayBack = (testId: string) => expect(screen.getByTestId(testId)).toHaveAttribute('href', '/tickets');
+
+  it('one that does not exist, or that the server does not name', async () => {
+    refuse = { [UUID]: 404 };
+    window.location.hash = `#${UUID}`;
+    const byId = render(<TicketsPage />);
+    const known = await screen.findByTestId('ticket-workbench-not-found');
+    const words = known.textContent!;
+    byId.unmount();
+    answerSearch(() => json({ data: [] }));
+    window.location.hash = '#T-9';
+    render(<TicketsPage />);
+    const state = await screen.findByTestId('tickets-deeplink-not-found');
+    // The same words; only the number, which the link itself holds, is added.
+    expect(state.textContent).toBe(words.replace('It may have', 'Ticket T-9: It may have'));
+    wayBack('tickets-deeplink-not-found-home');
+    expect(within(state).getByRole('link')).toHaveTextContent('Back to queue');
+  });
+
+  it('one that may not be opened: a refused look-up is no access', async () => {
+    answerSearch(() => json({ error: 'secret reason' }, 403));
+    window.location.hash = '#T-9';
+    render(<TicketsPage />);
+    expect(await screen.findByTestId('tickets-deeplink-forbidden')).toHaveTextContent('Access denied');
+    wayBack('tickets-deeplink-forbidden-action');
+    expect(screen.getByTestId('tickets-focus')).not.toHaveTextContent('secret reason');
+  });
+
+  it('the same when the list is refused too', async () => {
+    const usual = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input, init) => (String(input).startsWith('/tickets?') ? json({ error: 'no' }, 403) : usual(input, init)));
+    window.location.hash = '#T-9';
+    render(<TicketsPage />);
+    await screen.findByTestId('tickets-deeplink-forbidden');
+    wayBack('tickets-deeplink-forbidden-action');
+  });
+
+  it('Retry after a refusal looks the number up again', async () => {
+    answerSearch(() => json({ error: 'no' }, 403));
+    window.location.hash = '#T-9';
+    render(<TicketsPage />);
+    await screen.findByTestId('tickets-deeplink-forbidden');
+    answerSearch(() => json({ data: [] }));
+    fireEvent.click(screen.getByTestId('tickets-deeplink-forbidden-retry'));
+    await screen.findByTestId('tickets-deeplink-not-found');
+  });
+
+  it('a merged one opens and says where it went', async () => {
+    const merged = makeTicketDetail({ id: 'tk-m', internalNumber: 'T-9', subject: 'Printer again', status: 'closed', mergedIntoTicketId: 'tk-2', mergedAt: '2026-06-01T11:00:00Z' });
+    const usual = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input, init) => (String(input) === '/tickets/tk-m' ? json({ data: merged }) : usual(input, init)));
+    // The server leaves merged tickets out unless it is asked for them.
+    answerSearch((url) => json({ data: url.searchParams.get('showMerged') === 'true' ? [merged] : [] }));
+    window.location.hash = '#T-9';
+    render(<TicketsPage />);
+    await subject('Printer again');
+    expect(screen.getByTestId('ticket-merged-banner')).toBeInTheDocument();
+    expect(screen.getByTestId('ticket-merged-banner-link')).toHaveAttribute('href', '/tickets/tk-2');
+  });
 });
