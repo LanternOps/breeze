@@ -690,7 +690,10 @@ export async function bootWorker(): Promise<void> {
   // when the flag is off. Imported lazily like the db module that installs it.
   (await import('./db/autoPrepare')).startAutoPrepareCounting();
 
+  // Assigned in step 9. A lost schedule ends the process only minutes after the start.
+  let endProcess: (() => void) | null = null;
   await startRegisteredWorkers('worker', {
+    endProcess: () => endProcess?.(),
     onResult: (name, ok, error) => {
       workerStatus[name] = ok;
       if (!ok) {
@@ -741,11 +744,11 @@ export async function bootWorker(): Promise<void> {
 
   // Step 9: signal handlers → phased shutdown.
   let shutdownStarted = false;
-  const shutdownRuntime = async (signal: NodeJS.Signals): Promise<void> => {
+  const shutdownRuntime = async (reason: string, exitCode = 0): Promise<void> => {
     if (shutdownStarted) return;
     shutdownStarted = true;
     shuttingDown = true;
-    console.log(`[worker][shutdown] Received ${signal}, shutting down gracefully...`);
+    console.log(`[worker][shutdown] ${reason}, shutting down gracefully...`);
 
     // Both samplers are already unref'd, so stopping them is tidiness rather
     // than a requirement — but it keeps a winding-down process from emitting
@@ -824,8 +827,10 @@ export async function bootWorker(): Promise<void> {
     } else {
       console.log(`[worker][shutdown] Complete${timedOutSuffix}`);
     }
-    process.exit(failedShutdown ? 1 : 0);
+    process.exit(failedShutdown ? 1 : exitCode);
   };
+  // Not 0: a supervisor that restarts only on failure must start it again too.
+  endProcess = () => void shutdownRuntime('Recurring jobs could not be registered again', 1);
 
   const onSignal = (signal: NodeJS.Signals) => {
     // Second signal while a graceful shutdown is running: force-exit now,
@@ -834,7 +839,7 @@ export async function bootWorker(): Promise<void> {
       console.error(`[worker][shutdown] Second ${signal} — forcing exit`);
       process.exit(130);
     });
-    void shutdownRuntime(signal);
+    void shutdownRuntime(`Received ${signal}`);
   };
   process.once('SIGINT', () => onSignal('SIGINT'));
   process.once('SIGTERM', () => onSignal('SIGTERM'));

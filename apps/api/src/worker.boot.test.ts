@@ -755,6 +755,20 @@ describe('worker.ts boot (#4086 Task 6)', () => {
     expect(exitCalls).toEqual([0]);
   });
 
+  it('ends itself through the same phases when recurring jobs cannot be registered again, with a failure code', async () => {
+    const worker = await importFreshWorker();
+    await waitFor(() => worker._getWorkerInitPhaseForTest() === 'started');
+
+    const hooks = mocks.startRegisteredWorkers.mock.calls[0]![1] as { endProcess: () => void };
+    hooks.endProcess();
+    await waitFor(() => exitCalls.length > 0);
+
+    expect(mocks.shutdownPhaseCalls).toHaveLength(1);
+    expect(mocks.shutdownPhaseCalls[0]).toEqual(expect.arrayContaining(['drain', 'workers', 'redis', 'db']));
+    // Not 0, so that a supervisor that restarts only on failure starts it again.
+    expect(exitCalls).toEqual([1]);
+  });
+
   it('a second SIGTERM during shutdown force-exits with 130', async () => {
     let resolveShutdown!: (report: { failures: unknown[]; timedOutPhases: string[] }) => void;
     mocks.runShutdownPhases.mockImplementation((phases: Array<{ name: string }>) => {

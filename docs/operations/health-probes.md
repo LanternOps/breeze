@@ -215,6 +215,39 @@ While the database is read-only, each log source writes one line per minute
 for SQLSTATE 25006, with a count of what it suppressed, instead of a stack per
 failed write.
 
+## Recurring jobs
+
+BullMQ keeps the schedule of every recurring job in Redis only, and a worker
+registers it once, at its start. Each API and worker process therefore looks up
+the schedules it registered itself every 30 s (`services/jobSchedulerLoss.ts`,
+#13592) and registers a missing one again by repeating the worker's own call.
+After a `FLUSHALL`, or a Redis that came back empty, all of them are back within
+40 s of Redis answering. A cron run whose time passed meanwhile is not made up.
+
+It does not touch a schedule that a process removed on purpose, and leaves one
+that a starting process is replacing to that process for 10 minutes. A schedule
+that a person deletes in Redis comes back: use the job's switch instead.
+
+Where to look:
+
+- **Log**, `[jobSchedulerLoss]`: one line per loss with the names of the jobs.
+  With `[CRITICAL]` when a schedule is still missing after three attempts, once,
+  and another line when all are back.
+- **`/ready`** (`/health/ready` on the worker): 503 with `workers-pending` and one
+  more `unavailable` in `consumerSummary` from that third attempt until all are
+  back.
+- **`/metrics`**: `breeze_job_schedules_registered`, `breeze_job_schedules_missing`
+  and `breeze_job_schedules_restored_total`, per process. The alert
+  `BreezeRecurringJobsMissing` fires after 15 minutes.
+
+After ten failed attempts, about 5 minutes, a `worker`-role process shuts down
+the normal way with exit code 1, and `restart: unless-stopped` starts it again
+with new connections. It does so only if Redis accepts the write that counts it:
+once, again after 30 minutes, again after 2 hours, then not before a day has
+passed, and never two processes within 10 minutes. The `api` and `all` roles
+never do this, because they also serve the console and the agents. Docker does
+not restart a container for a failed health check.
+
 The maximum supported readiness failure and recovery visibility threshold is
 10 seconds. `READINESS_CACHE_TTL_MS` defaults to 4,000 ms and
 `READINESS_PROBE_TIMEOUT_MS` defaults to 3,000 ms. The API constrains the probe
