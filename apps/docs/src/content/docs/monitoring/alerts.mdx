@@ -31,6 +31,17 @@ The file `monitoring/rules/breeze-rules.yml` ships with these rules:
 | `High4xxRate` | warning | 4xx rate > 20% for 10 minutes |
 | `DbPoolPermitsHeldByAbandonedTransactions` | warning | Abandoned pool permits (transactions abandoned at their database session-setup deadline or after the pool-acquire budget expired; see `[db-pool-acquire]` and `[db-wedged-backend]` logs) continuously present for 3 minutes (API or worker) |
 
+### API Drain Alerts
+
+These two are for installs with [several API containers](/deploy/scaling/#several-api-containers). They came after v0.134.0, and need Prometheus to [read every API container](/deploy/scaling/#monitoring-several-api-containers). With one API container they never fire.
+
+| Alert | Severity | Condition |
+|---|---|---|
+| `BreezeApiProcessLeftDrained` | warning | An API container has been emptied for more than 15 minutes and gets no traffic. An update that stopped halfway can leave this. If no update is running, put it back: `docker compose exec -T api-2 node dist/scripts/api-drain.cjs cancel`, with the name of that container. |
+| `BreezeApiDrainStoppedAtHoldLimit` | warning | A drain, or the spreading of agents after an update, stopped early because the other API containers stayed overloaded. After a drain that stopped, the container serves again on its old image. Choose a quieter time, add an API container, or [replace it without a drain](/deploy/upgrades/#one-container-at-a-time). |
+
+An API container that has stopped exports nothing, so `APIServiceDown` reports that one.
+
 ### Infrastructure Alerts
 
 | Alert | Severity | Condition |
