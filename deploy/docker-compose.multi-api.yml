@@ -37,6 +37,13 @@
 # you set TRUSTED_PROXY_CIDRS in .env, it must hold the proxy's own address:
 # change it together with BREEZE_CADDY_IP and BREEZE_DOCKER_SUBNET.
 #
+# The proxy's address: a new container gets the lowest free one. With more than
+# eight other containers on the network (four slots, or the monitoring stack),
+# one of them can take the proxy's 172.31.0.10 while the proxy is being replaced,
+# and the proxy then does not start ("Address already in use"). Before you run
+# that many, set BREEZE_CADDY_IP in .env to a high address of the subnet, for
+# example 172.31.0.250.
+#
 # Limit: the proxy must be on a network the API containers are attached to.
 # A proxy on none of them (an external load balancer, a routed overlay) cannot
 # run with slots today, and there is no override: the only way out is
