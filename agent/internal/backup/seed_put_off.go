@@ -51,10 +51,9 @@ func (c *seedCheckpoint) uploadHeld(ctx context.Context, planner providers.Uploa
 	}
 	c.lastTries = true
 	defer func() { c.lastTries = false }()
-	// Each gets its turn, however long the others have been waiting.
-	slices.SortStableFunc(c.held, func(a, b heldUpload) int {
-		return cmp.Or(cmp.Compare(a.tries.Windows, b.tries.Windows), cmp.Compare(a.tries.LongestWindow, b.tries.LongestWindow))
-	})
+	// A small file does not wait behind one that never fits or that takes the
+	// helper down.
+	slices.SortStableFunc(c.held, func(a, b heldUpload) int { return cmp.Compare(a.file.size, b.file.size) })
 	// All others are stored, so the first one left may go first next time.
 	leave := func(d heldUpload) {
 		if run.skipped == "" {
@@ -99,6 +98,20 @@ func (c *seedCheckpoint) uploadHeld(ctx context.Context, planner providers.Uploa
 // the series open for files that changed in the meantime.
 func (c *seedCheckpoint) allStored() bool {
 	return c.lastStored && c.reconcile != nil && !c.reconcile.pending && len(c.held) == 0 && c.stop == nil && c.dispatch.reason == "" && c.dispatch.skipReason == ""
+}
+
+// unvisited counts an upload that a closing part did not reach. One that was
+// given up is not work for the next part.
+func (c *seedCheckpoint) unvisited(file backupFile) error {
+	reason, _, err := c.uploadVerdict(journalLookupKey(file))
+	if err != nil {
+		return err
+	}
+	if reason != "" {
+		return c.outstanding(file, reason)
+	}
+	c.pending(file)
+	return nil
 }
 
 // pendHeld leaves what this slice did not try to the next one.
@@ -195,30 +208,29 @@ func (c *seedCheckpoint) keepMoving(ctx context.Context, decisions *decisionSpoo
 	left, before := c.crashes.progress.before(c.coverage.Ordinal)
 	shrank := func() bool { return left < 0 || r.remaining < left }
 	if !shrank() && before+1 >= partsWithoutProgress && !c.autoSlice() {
-		var waiting []heldUpload
+		var waiting []backupFile
 		if err := decisions.each(ctx, func(_ uint64, d fileDecision) error {
 			if d.kind != slotUpload || len(waiting) == maxHeldUploads {
 				return nil
 			}
 			tries, err := c.crashes.lookup(journalLookupKey(d.file))
 			if err == nil && tries.putOff() && tries.LongestWindow > 0 {
-				waiting = append(waiting, heldUpload{fileDecision{file: d.file}, tries})
+				waiting = append(waiting, d.file)
 			}
 			return err
 		}); err != nil {
 			return err
 		}
-		slices.SortStableFunc(waiting, func(a, b heldUpload) int {
-			return cmp.Or(cmp.Compare(b.tries.Windows, a.tries.Windows), cmp.Compare(b.tries.LongestWindow, a.tries.LongestWindow))
-		})
-		for _, d := range waiting {
+		// The largest is the least likely to fit another time.
+		slices.SortStableFunc(waiting, func(a, b backupFile) int { return cmp.Compare(b.size, a.size) })
+		for _, file := range waiting {
 			if shrank() {
 				break
 			}
-			if err := c.outstanding(d.file, "too_large_for_session"); err != nil {
+			if err := c.outstanding(file, "too_large_for_session"); err != nil {
 				return err
 			}
-			r.remaining -= max(0, d.file.size)
+			r.remaining -= max(0, file.size)
 		}
 	}
 	stuck := before + 1

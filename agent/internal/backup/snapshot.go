@@ -3704,8 +3704,10 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 							// but references require no more transfer bytes.
 							seed.budgetDeferred++
 						}
-					} else if seed.reconcile == nil || d.kind == slotUpload {
+					} else if seed.reconcile == nil {
 						seed.pending(d.file)
+					} else if d.kind == slotUpload {
+						return seed.unvisited(d.file)
 					}
 				}
 				return nil

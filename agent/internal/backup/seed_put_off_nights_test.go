@@ -27,6 +27,7 @@ type nights struct {
 	night, kills int
 	uploads      [][]string // per night, in the order they started
 	storedOn     int
+	left         []int64  // work left after each night
 	atKill       []string // names in the store when the process ended
 }
 
@@ -101,15 +102,17 @@ func (n *nights) runNight(t *testing.T) (*Snapshot, *BackupJob) {
 				return n.upload(ctx, name)
 			}
 			select {
-			case <-time.After(after):
+			case <-time.After(after + time.Second/2): // never just as a window closes
 			case <-ctx.Done():
 				return ctx.Err()
 			}
 			killed = true
 			n.atKill = nil
+			n.store.mu.Lock() // the lease is written beside the uploads
 			for key := range n.store.files {
 				n.atKill = append(n.atKill, strings.TrimSuffix(filepath.Base(key), ".gz"))
 			}
+			n.store.mu.Unlock()
 			if err := capture(); err != nil {
 				t.Error(err)
 			}
@@ -137,8 +140,9 @@ func (n *nights) runNight(t *testing.T) (*Snapshot, *BackupJob) {
 		if n.storedOn == 0 && slices.Contains(partNames(part), n.large) {
 			n.storedOn = n.night
 		}
+		n.left = append(n.left, n.remaining)
 		if part.CoverageKind != selectionComplete && n.withoutLess >= 3 {
-			t.Fatalf("night %d: the server stops the series with %d bytes left. Uploads: %v", n.night, n.remaining, n.uploads)
+			t.Fatalf("night %d: the server stops the series with %d bytes left. Windows %v, churn %v, left %v. Uploads: %v", n.night, n.remaining, n.windows, n.churn, n.left, n.uploads)
 		}
 		return part, j
 	}
@@ -342,6 +346,19 @@ func TestSeedProgressKeepsLongestWindow(t *testing.T) {
 	})
 }
 
+// A file that was given up is no work that is left, also if the part ends
+// before the walk reaches it again.
+func TestSeedPutOffGivenUpBehindPending(t *testing.T) {
+	eachPlace(t, "", func(t *testing.T, large string) {
+		n := newNights(t, large, 100*time.Minute, minutes(90, 50, 50, 90), minutes(40))
+		n.kill = func(name string) (time.Duration, bool) { return 85 * time.Minute, name == large }
+		closed, _ := n.finish(t)
+		if o := closed.Coverage.Outstanding; n.kills != 1 || len(o) != 1 || o[0].Reason != "set_aside_after_crashes" || n.left[3] >= n.left[2] {
+			t.Fatalf("%d crashes, left %v, outstanding %+v. Uploads: %v", n.kills, n.left, o, n.uploads)
+		}
+	})
+}
+
 // The last try starts even if the time looks too short, so a file that takes
 // the helper down does it there, behind everything else.
 func TestSeedPutOffCrashBehindOthers(t *testing.T) {
@@ -356,6 +373,20 @@ func TestSeedPutOffCrashBehindOthers(t *testing.T) {
 			if !slices.Contains(n.atKill, fmt.Sprintf("m-%d", i)) {
 				t.Errorf("m-%d was not stored before the third crash. Uploads: %v", i, n.uploads)
 			}
+		}
+	})
+}
+
+// Forced stops can put a small file off as well. It does not wait behind one
+// that takes the helper down.
+func TestSeedPutOffSmallFilesFirst(t *testing.T) {
+	eachPlace(t, "", func(t *testing.T, large string) {
+		n := newNights(t, large, time.Hour, minutes(90), minutes(40))
+		small := settledFile(t, n.root, "m-small", "small")
+		n.changeCrashes(t, func(c *seedCrashes) error { return c.putOff(small) })
+		n.kill = func(name string) (time.Duration, bool) { return 0, name == large }
+		if closed, _ := n.finish(t); n.kills != 1 || !slices.Contains(n.atKill, "m-small") {
+			t.Fatalf("%d crashes, outstanding %+v. Uploads: %v", n.kills, closed.Coverage.Outstanding, n.uploads)
 		}
 	})
 }
@@ -414,6 +445,11 @@ func nightsTrial(t *testing.T, rng *rand.Rand) string {
 	takes := 10 + rng.Intn(190)
 	large := []string{"a-large", "z-large"}[rng.Intn(2)]
 	n := newNights(t, large, minutes(takes)[0], minutes(windows...), minutes(churn...))
+	if rng.Intn(3) == 0 {
+		// A second one that fits every window is always stored.
+		second := settledFile(t, n.root, "b-second", strings.Repeat("s", 60+rng.Intn(min(takes, shortest)*48)))
+		n.changeCrashes(t, func(c *seedCrashes) error { return c.putOff(second) })
+	}
 	mode, crashAfter := rng.Intn(4), time.Duration(rng.Intn(takes))*time.Minute
 	stops, stopped := rng.Intn(3), 0
 	crashes := 0
@@ -424,7 +460,7 @@ func nightsTrial(t *testing.T, rng *rand.Rand) string {
 			return 0, true
 		case name == large && mode == 1:
 			return crashAfter, true
-		case name != large && stops > 0 && rng.Intn(15) == 0:
+		case strings.HasPrefix(name, "m-") && stops > 0 && rng.Intn(15) == 0:
 			stops--
 			stopped++
 			return time.Second, true
