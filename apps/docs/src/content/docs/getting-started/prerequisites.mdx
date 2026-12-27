@@ -48,11 +48,11 @@ We ran these sizes in our lab, with simulated agents. They are measurements, not
 
 **How to read it:**
 
-- **API containers:** one is the default. How to run a worker or more API containers is in [Scaling](/deploy/scaling/). Several API containers are Beta.
+- **API containers:** one is the default. How to run a worker or more API containers is in [Scaling](/deploy/scaling/). Several API containers are Beta, and not in a release yet.
 - **Prepared statements** means [`DB_AUTO_PREPARE=on`](/deploy/environment/#database-1). It is off by default.
 - **Heartbeat p95:** 95 % of the agents' heartbeats were answered within this time. At 500 and 1,000 agents, sign-in and the device list also took less than half a second for 95 % of the requests.
 - **PostgreSQL connections open** is the highest number we saw. The number to allow is higher; see [Connection budget](/deploy/scaling/#connection-budget).
-- **Runs differ.** Earlier runs of two API containers with prepared statements at 2,000 agents gave 260, 304 and 336 ms.
+- **Runs differ.** Earlier runs of two API containers with prepared statements at 2,000 agents gave 260, 304 and 336 ms, and one with three gave 175 ms. Those runs lasted 20 minutes.
 - In the runs with 2,000 agents that worked, the API turned away 2 to 7 % of the requests: inventory and status uploads. The agents try again later or send the next one. At 1,000 agents this was rare, except for about 30 seconds in the run with three API containers.
 
 **Memory:**

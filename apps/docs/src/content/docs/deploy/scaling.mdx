@@ -70,15 +70,16 @@ A **slot** is the fixed name of one API container. Each device is connected to o
 
 ### Limits
 
+- **Not high availability.** This shape survives the crash of one API container, and it lets you update the API containers one after the other while the rest keep serving. The server, PostgreSQL, Redis, Caddy and the worker are still one each. If one of them fails, Breeze is affected.
 - **One host.** All API containers run on the same host and the same Docker network, behind the shipped Caddy container. You can put your own proxy in front of that Caddy, but not in its place. An install without the bundled Caddy cannot use this shape, and several hosts are not supported.
 - **The bundled database.** The file is made for the root `docker-compose.yml`. It does not work with `deploy/docker-compose.prod.yml`.
-- **AI sessions stay on one API container**, by default the first slot. While it is down, AI requests fail and everything else works.
+- **AI sessions stay on one API container**, by default the first slot. While it is down, AI requests fail.
+- **The customer portal depends on `api`.** The portal server calls `api`, the first slot, directly and not through the proxy. While `api` is down, some portal pages fail, also if the other API containers are serving.
 - **At most four API containers.** The shipped file has no more.
 
 Some things are kept by each API container for itself:
 
 - **OneDrive group membership.** Each container remembers a user's groups for up to 30 minutes, so two containers can disagree for that long after a change.
-- **General request limits while Redis is down.** Normally all containers count together in Redis. A container without a connection to Redis counts for itself.
 - **Limits per customer that protect one process**, such as [`TENANT_TOOL_MAX_IN_FLIGHT_PER_ORG`](/deploy/environment/). With two containers, a customer can reach twice the number.
 
 ### Before you start
@@ -190,8 +191,6 @@ An API container checks its settings when it starts. If one is wrong, the contai
 
 If `caddy` does not start and its log says `render-caddy-api-slots:`, the text after that names the setting or the file that is wrong.
 
-The start check does not replace your own check: `TRUSTED_PROXY_CIDRS` must be exactly the address of the bundled Caddy.
-
 ### Turn it off
 
 The database, the API and the proxy restart here too, and all agents move to the one API container that is left.
@@ -229,19 +228,26 @@ The database, the API and the proxy restart here too, and all agents move to the
    docker compose exec -T api printenv BREEZE_ROLE
    ```
 
-5. If you changed the [boot service](#commands-and-tools-that-leave-the-second-file-out) for this shape, change it back.
+5. If you changed the [boot service](#commands-and-tools-that-leave-the-second-file-out) for this shape, take `deploy/docker-compose.multi-api.yml` out of its script again.
 
 </Steps>
 
-The volume `api_shared` stays. Nothing reads it without the second file.
+The volume `api_shared` stays. It can hold device screenshots and AI conversation files, and without the second file nothing reads it or cleans it up. When you are sure that you will not turn this shape on again, delete it:
+
+```bash
+docker compose rm -f worker
+docker volume rm breeze_api_shared
+```
+
+The first command removes the stopped worker container, which still uses the volume. `breeze` is the project name; if `COMPOSE_PROJECT_NAME` in `.env` is different, use that.
 
 ### Commands and tools that leave the second file out
 
 A command with its own `-f` options, and these tools, do not read `COMPOSE_FILE`:
 
 - **The monitoring stack.** Its pages show `docker compose -f docker-compose.yml -f docker-compose.monitoring.yml up -d`. Add `docker-compose.monitoring.yml` to `COMPOSE_FILE` instead, and run `docker compose up -d`.
-- **`guided-setup.sh --upgrade`** restarts Breeze at the end. Always add `--no-up`, and follow [Upgrading several API containers](/deploy/upgrades/#upgrading-several-api-containers).
-- **The boot service `breeze-rmm`**, if you let `guided-setup.sh` install it, starts Breeze after a reboot. Add the second file to `/usr/local/lib/breeze-rmm/breeze-compose-boot.sh`, directly after the first one, with your own path:
+- **`guided-setup.sh`** starts Breeze from `docker-compose.yml` alone, with `--upgrade` and also when you run it again to change the setup. Always add `--no-up`, and do not use the start commands that it prints. For an upgrade, follow [Upgrading several API containers](/deploy/upgrades/#upgrading-several-api-containers).
+- **The boot service `breeze-rmm`**, if you let `guided-setup.sh` install it, stops Breeze when the server shuts down and starts it after a reboot. Its script, `/usr/local/lib/breeze-rmm/breeze-compose-boot.sh`, must name **every** file from `COMPOSE_FILE`, in the same order. At shutdown it removes the containers of files that it does not name, and at the start it does not bring them back. With the monitoring stack it looks like this; use your own path:
 
   ```bash
   compose=(
@@ -251,7 +257,11 @@ A command with its own `-f` options, and these tools, do not read `COMPOSE_FILE`
     /opt/breeze/docker-compose.yml
     -f
     /opt/breeze/deploy/docker-compose.multi-api.yml
+    -f
+    /opt/breeze/docker-compose.monitoring.yml
   ```
+
+  Leave the lines after that as they are. If you install the boot service again with `guided-setup.sh`, it writes a new script, and you must make this change again.
 
 ## Connection budget
 
@@ -302,7 +312,11 @@ What people notice:
 | **Customer portal** | Some pages fail while `api` itself restarts, about 15 seconds. | The same. |
 | **Commands that are already on a device** | Continue. | Continue. |
 
-If a container crashes, its agents get no notice. In our lab, at 2,000 agents and with `DB_AUTO_PREPARE=on`, all of them were back after about 40 seconds with three API containers, and after about 8 minutes with two. Without that setting, on an earlier build, it took about 3 and 9 minutes. No heartbeat was lost. A command that is sent in the seconds after a crash can go unanswered until its timeout.
+If a container crashes, its agents get no notice. In our lab, at 2,000 agents and with `DB_AUTO_PREPARE=on`, all of them were back after about 40 seconds with three API containers, and after about 8 minutes with two. Without that setting, on an earlier build, it took about 3 and 9 minutes. The crashed container stayed down for 5 minutes in these runs; normally Docker starts it again at once. No heartbeat was lost.
+
+With two, the container that was left was overloaded. During those 5 minutes, 95 % of the heartbeats took up to 2 seconds in one run and up to 15 seconds in another. In the 10 minutes after the crash, 6 to 8 % of all agent requests did not get through, even when tried again: background requests such as inventory and status uploads. With three containers, all requests got through.
+
+A command that is sent in the seconds after a crash can go unanswered until its timeout.
 
 ### The others must carry the whole fleet
 

@@ -49,6 +49,10 @@ If you run [several API containers](/deploy/scaling/#several-api-containers), do
    bash guided-setup.sh --upgrade 0.118.2   # omit the version to use the latest release
    ```
 
+   <Aside type="caution" title="With several API containers, add --no-up">
+     If you run [several API containers](/deploy/scaling/#several-api-containers), always add `--no-up` to this command, also where the version-specific notes below show it without, and go on with [Upgrading several API containers](#upgrading-several-api-containers): without it, the script restarts Breeze from `docker-compose.yml` alone.
+   </Aside>
+
    The script:
    - downloads the target release's signed image inventory and verifies it against `RELEASE_ARTIFACT_MANIFEST_PUBLIC_KEYS`, the same fail-closed check as a fresh install;
    - backs up `.env`, then rewrites `BREEZE_VERSION` and the four `BREEZE_*_IMAGE_REF` digests together. If verification fails, `.env` is left unchanged and nothing is pulled;
@@ -164,7 +168,7 @@ Take the containers in this order: first those without AI sessions, last the one
      && docker compose up -d --no-deps --force-recreate api-2
    ```
 
-   The first part takes about 5 minutes, longer while the other containers are busy. If it does not succeed, see [If the drain stops or is refused](#if-the-drain-stops-or-is-refused).
+   The first part takes about 5 minutes. With [`BREEZE_ADMISSION_MODE=enforce`](/deploy/environment/#agent-admission-control) it takes longer while the other containers are overloaded, and stops if that lasts. In the default mode, `observe`, it does not wait or stop for an overload, so watch `breeze_admission_level` of the other containers yourself. If it does not succeed, see [If the drain stops or is refused](#if-the-drain-stops-or-is-refused).
 
 3. **Wait until the new container is serving.** Repeat this until it answers `{"status":"ok"}`. The first container that you replace also runs the database migrations, so it can take longer.
 
