@@ -8,25 +8,38 @@
  *
  * A table is a candidate when it has all three:
  *   - a device: `device_id`, or a uuid column ending in `device_id` / `device_uuid`;
- *   - a state: `status`, `state`, or a column ending in `_status`;
+ *   - a state: `status`, `state` or `outcome`, or a column ending in one of them;
  *   - a link: a column that is or ends in `command_id` / `execution_id`, or a
- *     link to a parent run, job, batch, sweep, deployment or request, by column
- *     name (`run_id`, `job_id`, ...) or by foreign key.
+ *     link to a parent run, job, batch, sweep, deployment, request, operation,
+ *     action, task, campaign, rollout or bulk, by column name (`run_id`,
+ *     `bulk_id`, ...) or by foreign key.
  * The candidates must equal REVIEWED_LEDGERS (helpers/deviceRunLedger.ts) in
  * both directions.
  *
- * What it cannot see:
- *   - results kept inside a JSON column: disaster recovery keeps the result of
- *     each device in `dr_executions.results`, so it is not found at all;
- *   - a table that lacks one of the three under these names. Known ones that do
- *     track an operation on devices: `backup_jobs` and `sensitive_data_scans`
- *     link to no command or parent, and `ai_operator_task_targets` links to a
- *     task, which is not one of the parent words;
+ * What it cannot see. The tables named here are the known ones that track an
+ * operation on devices and are not found:
+ *   - no link to a command or a parent: `backup_jobs`, `sensitive_data_scans`,
+ *     `playbook_executions` (names only the playbook), `recovery_tokens`,
+ *     `device_reattach_intents`, `tunnel_sessions`, `support_sessions`;
+ *   - no link, because the row holds the latest state of something else:
+ *     `software_compliance_status` (uninstall and install remediation),
+ *     `local_vaults` (last sync), `peripheral_policy_device_states` (policy
+ *     delivery; its log `peripheral_policy_delivery_events` is found);
+ *   - no state: `device_filesystem_scan_state` (progress of a disk scan);
+ *   - columns of `devices` itself: it has no link, and it holds when an agent
+ *     edition migration was sent to the device;
+ *   - the device under another name: `caller_verifications`
+ *     (`workstation_device_ref`) and `discovery_jobs` (the text `agent_id` of
+ *     the device that scans, and no link either);
+ *   - devices or their results inside a JSON or array column: `dr_executions`
+ *     keeps the result of each device in `results`;
  *   - tables of extensions (`ee/`), which are not in `db/schema`.
+ * A new table with one of these shapes is not found either.
  *
  * Tables that exist only in SQL are covered by
  * integration/deviceRunLedger.integration.test.ts, with the same detector and list.
  */
+import { existsSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { foreignKey, pgTable, primaryKey, text, timestamp, uuid, varchar } from 'drizzle-orm/pg-core';
 import * as schema from '../db/schema';
@@ -97,12 +110,36 @@ describe('the detector finds', () => {
   it.each([
     'command_id', 'device_command_id', 'execution_id', 'script_execution_id',
     'run_id', 'job_id', 'batch_id', 'sweep_id', 'deployment_id', 'request_id', 'patch_job_id',
+    'operation_id', 'action_id', 'task_id', 'campaign_id', 'rollout_id', 'bulk_id', 'vendor_action_id',
   ])('a table without foreign keys, linked by %s', (link) => {
     const table = pgTable('synthetic_no_keys', {
       target: uuid('target_device_id').notNull(), link: uuid(link), status: text('status').notNull(),
     });
     expect(describeDrizzleTable(table).references).toEqual([]);
     expect(isDeviceRunLedger(describeDrizzleTable(table))).toBe(true);
+  });
+
+  it.each([
+    'status', 'state', 'outcome', 'install_status', 'takeover_state', 'last_outcome',
+  ])('a table whose state is %s', (state) => {
+    const table = pgTable('synthetic_state', {
+      deviceId: uuid('device_id').notNull(), runId: uuid('run_id').notNull(), state: text(state),
+    });
+    expect(isDeviceRunLedger(describeDrizzleTable(table))).toBe(true);
+  });
+
+  it('the devices of a bulk operation, linked by operation_id', () => {
+    const table = pgTable('bulk_operation_devices', {
+      operationId: uuid('operation_id').notNull(), deviceId: uuid('device_id').notNull(), status: text('status').notNull(),
+    });
+    expect(findDeviceRunLedgers([describeDrizzleTable(table)])).toEqual(['bulk_operation_devices']);
+  });
+
+  it('a table with bulk_id and outcome', () => {
+    const table = pgTable('synthetic_bulk_attempts', {
+      bulkId: uuid('bulk_id'), deviceId: uuid('device_id').notNull(), outcome: text('outcome').notNull(),
+    });
+    expect(findDeviceRunLedgers([describeDrizzleTable(table)])).toEqual(['synthetic_bulk_attempts']);
   });
 });
 
@@ -113,7 +150,10 @@ describe('the detector follows a foreign key', () => {
     references: [parent],
   });
 
-  it.each(['x_runs', 'x_jobs', 'x_batches', 'x_sweeps', 'x_deployments', 'x_requests'])('to %s', (parent) => {
+  it.each([
+    'x_runs', 'x_jobs', 'x_batches', 'x_sweeps', 'x_deployments', 'x_requests',
+    'x_operations', 'x_actions', 'x_tasks', 'x_campaigns', 'x_rollouts', 'x_bulks', 'operations',
+  ])('to %s', (parent) => {
     expect(isDeviceRunLedger(linkedTo('synthetic_child', parent))).toBe(true);
   });
 
@@ -154,11 +194,20 @@ describe('the detector does not find', () => {
 
   it('a table that has only two of the three', () => {
     const device = { name: 'device_id', type: 'uuid' };
-    const state = { name: 'status', type: 'text' };
-    const link = { name: 'run_id', type: 'uuid' };
-    for (const columns of [[device, state], [device, link], [state, link]]) {
-      expect(isDeviceRunLedger({ name: 'synthetic_pair', columns, references: [] })).toBe(false);
+    for (const state of [{ name: 'status', type: 'text' }, { name: 'outcome', type: 'text' }]) {
+      for (const link of [{ name: 'run_id', type: 'uuid' }, { name: 'operation_id', type: 'uuid' }]) {
+        for (const columns of [[device, state], [device, link], [state, link]]) {
+          expect(isDeviceRunLedger({ name: 'synthetic_pair', columns, references: [] })).toBe(false);
+        }
+      }
     }
+  });
+
+  it('a column that only contains one of the words', () => {
+    const table = pgTable('synthetic_near_miss', {
+      deviceId: uuid('device_id').notNull(), status: text('status').notNull(), transactionId: uuid('transaction_id'),
+    });
+    expect(isDeviceRunLedger(describeDrizzleTable(table))).toBe(false);
   });
 });
 
@@ -169,7 +218,14 @@ describe('the comparison names the table and what to do', () => {
   it.each(sources)('for a table nobody reviewed (%s)', (source) => {
     const [problem, ...rest] = ledgerProblems(['new_table', 'known'], { known: entry }, source);
     expect(rest).toEqual([]);
-    expect(problem).toMatch(/^new_table: not reviewed\..*Reuse an existing run feature, or add "new_table".*sqlOnly/s);
+    expect(problem).toMatch(/^new_table: not reviewed\..*Reuse an existing run feature\..*If none fits, add "new_table".*sqlOnly/s);
+  });
+
+  it('with run features to look at first, in files that exist', () => {
+    const [problem] = ledgerProblems(['new_table'], {}, 'drizzle');
+    const files = problem!.match(/apps\/api\/src\/services\/[\w/]+\.ts/g) ?? [];
+    expect(files).toHaveLength(2);
+    for (const file of files) expect(existsSync(new URL(`../../../../${file}`, import.meta.url)), file).toBe(true);
   });
 
   it.each(sources)('for a stale entry (%s)', (source) => {

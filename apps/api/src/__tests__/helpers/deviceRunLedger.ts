@@ -17,12 +17,12 @@ export interface TableDescription {
 }
 
 const DEVICE_SUFFIX = /device_(?:id|uuid)$/;
-const STATE = /^(?:status|state)$|_status$/;
+const STATE = /(?:^|_)(?:status|state|outcome)$/;
 const COMMAND_LINK = /(?:^|_)(?:command|execution)_id$/;
-const PARENT_LINK = /(?:^|_)(?:run|job|batch|sweep|deployment|request)_id$/;
-const PARENT_TABLE = /(?:^|_)(?:runs?|jobs?|batch(?:es)?|sweeps?|deployments?|requests?)$/;
+const PARENT_LINK = /(?:^|_)(?:run|job|batch|sweep|deployment|request|operation|action|task|campaign|rollout|bulk)_id$/;
+const PARENT_TABLE = /(?:^|_)(?:(?:run|job|sweep|deployment|request|operation|action|task|campaign|rollout|bulk)s?|batch(?:es)?)$/;
 
-/** True when the table has a device, a state, and a link to a command or a parent run. */
+/** True when the table has a device, a state, and a link to a command or a parent operation. */
 export function isDeviceRunLedger(table: TableDescription): boolean {
   const device = table.columns.some(
     ({ name, type }) => name === 'device_id' || (type === 'uuid' && DEVICE_SUFFIX.test(name)),
@@ -85,6 +85,10 @@ export const REVIEWED_LEDGERS: Record<string, ReviewedLedger> = {
     class: 'one device',
     reason: 'One run of an AI agent; its row names at most one device, and an analysis run keeps the devices it may read in a JSON column.',
   },
+  ai_operator_task_targets: {
+    class: 'separate',
+    reason: 'One target of an AI operator task, which can be a ticket or a contact as well as a device, and one task can hold targets of more than one kind.',
+  },
   ai_operator_tasks: {
     class: 'one device',
     reason: 'One AI operator task; its row names at most one device, and the targets of a task are rows of ai_operator_task_targets.',
@@ -145,13 +149,25 @@ export const REVIEWED_LEDGERS: Record<string, ReviewedLedger> = {
     class: 'one device',
     reason: 'One isolation episode of one device, and a unique index allows one unresolved episode for each device.',
   },
+  device_oem_update_status: {
+    class: 'one device',
+    reason: 'One row for each device with its last vendor update run and whether Breeze has taken over vendor updates; past runs stay in device_commands.',
+  },
   device_restore_point_attempts: {
     class: 'one device',
     reason: 'One restore point requested before one risky action on one device; the links name that action.',
   },
+  device_wake_attempts: {
+    class: 'separate',
+    reason: 'One attempt to wake one device, alone or in a bulk request; the command goes to another device as relay, and after the send the attempt stays open until the target is online or a deadline passes.',
+  },
   discovered_assets: {
     class: 'one device',
     reason: 'One network asset found by discovery, synced from UniFi or added by hand; the device link and the last job are facts about the asset.',
+  },
+  edr_actions: {
+    class: 'separate',
+    reason: "One action on one endpoint or detection, sent to the EDR vendor's API and not to the Breeze agent; a request for several endpoints sends each on its own, and no row names the request.",
   },
   elevation_requests: {
     class: 'one device',
@@ -163,7 +179,7 @@ export const REVIEWED_LEDGERS: Record<string, ReviewedLedger> = {
   },
   endpoint_message_deliveries: {
     class: 'separate',
-    reason: 'One row for each device of a message, whose states continue after the command: displayed, acknowledged, dismissed or retracted by the sender.',
+    reason: 'One row for each device of a message, whose states continue after the command: displayed, acknowledged, dismissed or retracted.',
   },
   fix_outcomes: {
     class: 'one device',
@@ -173,6 +189,18 @@ export const REVIEWED_LEDGERS: Record<string, ReviewedLedger> = {
     class: 'may share later',
     reason: 'One request runs a script or a command on many devices, with one row for each device and one command for each device that is not skipped.',
   },
+  monitor_episodes: {
+    class: 'one device',
+    reason: 'One period in which one monitor was in breach on one device; the run and outcome columns say how the automatic response to it went.',
+  },
+  pam_actuations: {
+    class: 'one device',
+    reason: 'One elevation of one program on one device and its cleanup, with at most one row for each revision of the elevation request.',
+  },
+  patch_install_outcomes: {
+    class: 'one device',
+    reason: 'History of what one command did to one package on one device, written when the result arrives; it starts and stops nothing.',
+  },
   patch_job_results: {
     class: 'separate',
     reason: 'A result for each patch and not for each device: a device has a row for each patch, and can also have a summary row without a patch.',
@@ -180,6 +208,10 @@ export const REVIEWED_LEDGERS: Record<string, ReviewedLedger> = {
   patch_rollbacks: {
     class: 'may share later',
     reason: 'One request sends a rollback command for one patch to many devices and writes one row for each device whose command was queued.',
+  },
+  peripheral_policy_delivery_events: {
+    class: 'one device',
+    reason: 'Log of one policy command to one device, with one event when it is requested and one when its result is accepted.',
   },
   remediation_suggestions: {
     class: 'one device',
@@ -192,6 +224,10 @@ export const REVIEWED_LEDGERS: Record<string, ReviewedLedger> = {
   restore_jobs: {
     class: 'one device',
     reason: 'One restore of one snapshot to one device.',
+  },
+  s1_actions: {
+    class: 'separate',
+    reason: "One row for each SentinelOne agent or threat in a request, which goes to the vendor's API in one call and not to the Breeze agent.",
   },
   script_executions: {
     class: 'separate',
@@ -207,8 +243,12 @@ export const REVIEWED_LEDGERS: Record<string, ReviewedLedger> = {
   },
 };
 
-const RULE = 'A table with a device, a state and a link to a command or a parent run tracks an operation on devices. '
+const RULE = 'A table with a device, a state and a link to a command or a parent run usually tracks an operation on devices. '
   + 'Several features already have their own, and each has its own status words, timeout and stop.';
+const REUSE = 'Reuse an existing run feature. Look first at fleet remediation (createRemediationRun in '
+  + 'apps/api/src/services/fleetFindings/dispatch.ts), which runs a script, a service restart or a reboot on the devices of a '
+  + 'fleet finding, and at software removal (createRemovalRuns in apps/api/src/services/softwareRemoval/run.ts), which '
+  + 'uninstalls one title from many devices.';
 const LIST = 'REVIEWED_LEDGERS in apps/api/src/__tests__/helpers/deviceRunLedger.ts';
 
 /**
@@ -221,7 +261,7 @@ export function ledgerProblems(
   source: 'drizzle' | 'database',
 ): string[] {
   const unreviewed = found.filter((name) => !Object.hasOwn(reviewed, name)).map((name) =>
-    `${name}: not reviewed. ${RULE} Reuse an existing run feature, or add "${name}" to ${LIST} `
+    `${name}: not reviewed. ${RULE} ${REUSE} If none fits, add "${name}" to ${LIST} `
     + 'with a class and a one-sentence reason that a reviewer accepts '
     + '(and `sqlOnly: true` if only the database test finds the table).');
   const missing = Object.entries(reviewed).filter(([name]) => !found.includes(name));
