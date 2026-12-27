@@ -91,9 +91,11 @@ This section is the recommended design (design A). Section 7 compares it with th
 
 ### 2.1 What is stored
 
-**On the deployment: a new value, no new column.** `software_deployments.schedule_type` is free text. The new value
-is `policy_window`. `maintenance_window_id` stays empty. The value is new on purpose: code that knows
-`maintenance` keeps its meaning, and an API instance that does not know the new value leaves the deployment alone.
+**On the deployment: a new value, no new column.** `software_deployments.schedule_type` is a text column of 30
+characters without a fixed list. The new value is `policy_window`. `maintenance_window_id` stays empty. The value is
+new on purpose: `maintenance`, and the older spelling `maintenance_window`, keep their meaning. The scheduler of an
+API version without this work leaves such a deployment alone; its reaper does not, which decides the order of the
+waves (section 9).
 
 `software_deployments.dispatched_at` keeps its meaning "this deployment has started": the first start sets it.
 
@@ -102,10 +104,10 @@ is `policy_window`. `maintenance_window_id` stays empty. The value is new on pur
 | Column | Meaning |
 |---|---|
 | `window_next_check_at` | the scheduler looks at this row at this time. **A row waits when it is `pending` and this is set.** |
-| `window_opens_at` | the opening found at the last check; empty when the device has no window. For display, and for the next check. |
+| `window_opens_at` | the opening found at the last check; empty when the device has no window. Later than `window_wait_until` means "opens too late". For display, and for the next check. |
 | `window_closes_at` | the end of that window |
 | `window_wait_until` | when the device stops waiting (section 4) |
-| `dispatched_at` | when an install was last sent to this device; empty when none was |
+| `dispatched_at` | when an install was last queued for this device since the deployment was created or the device was retried; empty when none was. A retry empties it. |
 
 One partial index: `(window_next_check_at) WHERE status = 'pending' AND window_next_check_at IS NOT NULL`. It holds
 the waiting rows only.
@@ -123,26 +125,32 @@ A second step in the same job, after the step for scheduled deployments and old 
    their deployment. This is a range of the partial index.
 2. **End** the rows whose `window_wait_until` has passed.
 3. **Read the windows** of the other devices in one batch. A new function beside `checkDeviceMaintenanceWindows`
-   gives the open or next window of each device. It uses the same policy read and the same projection, so it cannot
-   answer differently from the rest of Breeze.
-4. **Not open:** one update writes the window and the next check. The next check is the earliest of: the opening,
-   now plus 15 minutes, and `window_wait_until`.
-5. **Open, with at least 5 minutes left:** start the device (section 2.3).
+   reads the policies once and gives two answers per device. Whether the window is **open now** comes from
+   `isInMaintenanceWindow`, the check that the rest of Breeze uses. The **next opening** comes from the projection,
+   asked for a year ahead, so that "opens too late" and "no window" can be told apart. The end of an open window is
+   the earlier of the two ends they give.
+4. **Open, with at least 15 minutes left:** start the device (section 2.3).
+5. **Else:** one update writes the window and the next check. The next check is the earliest of: the next opening
+   that lies **after now**, 10 to 15 minutes from now (spread evenly), and `window_wait_until`. A window with less
+   than 15 minutes left counts as over, and the opening after it is used. So a next check is never in the past.
 
 The step repeats until no row is due, at most four times in one minute. The rest follows a minute later, oldest
 first.
 
-**Why every 15 minutes, and not only at the opening.** The policy that applies to a device can change in many ways:
-the settings, an assignment, a group, the site, a policy that is switched off. Asking again finds them all without a
-hook in each place. A new or changed window is used within 15 minutes. The shortest window is one hour, so none is
-missed for this reason.
+A new or retried row has its first check in the next minute.
+
+**Why every 15 minutes at most, and not only at the opening.** The policy that applies to a device can change in
+many ways: the settings, an assignment, a group, the site, a policy that is switched off. Asking again finds them
+all without a hook in each place. A new or changed window is used within 15 minutes. The shortest window is one
+hour, so none is missed for this reason.
 
 **Cost.**
 
 | Situation | Work |
 |---|---|
 | Nothing waits | one read of an empty index per minute |
-| 10,000 devices wait | about 670 rows per minute: two batches. The first check of each row is spread over 15 minutes, so they do not all come at once. |
+| 10,000 devices wait | about 800 rows per minute: two batches. The spread of the later checks keeps them from coming all at once. |
+| A deployment for 10,000 devices is created | its first checks take about 5 minutes |
 | 10,000 windows open at the same minute | at most 2,000 starts per minute, so the last device starts about 5 minutes after the first |
 
 500 rows and four rounds are first values. Wave 2 measures them.
@@ -175,20 +183,30 @@ Several API instances can do this at the same time. The second one waits for the
 queues nothing. If the transaction fails, the claim and the commands are gone together and the rows wait again. The
 reads of section 2.2 decide only which rows to try; step 3 alone decides who starts them.
 
-**The package changed while devices waited.** All devices that still wait end with today's message. Devices that
-already started are not touched. So one deployment never installs two different things.
+**The package changed while devices waited.** The devices claimed in step 3 and all devices that still wait end with
+today's message. Installs that are already on their way are not touched, so this needs a narrower update than
+`failAllPendingResults`. One deployment never installs two different things.
+
+**Breeze refuses the start** (the device is not trusted, the tenant is not active, the agent is too old, a variable
+has no value): the row ends with today's reason. It does not wait again, because the next window would not help.
 
 ### 2.4 The install must arrive inside the window
 
 The command gets `deliver_by` = five minutes before the window closes, or `window_wait_until` if that is earlier.
-After that time it is not handed over, whichever way the agent connects.
+After that time it is not handed over, whichever way the agent connects. A start needs 15 minutes, so an offline
+device has at least 10 minutes to appear. The fan-out and the dispatch function take the deadline as a parameter;
+the other schedules keep the standard delivery time.
 
 - **Delivered in time:** the install runs to its end, also when the window closes meanwhile. Breeze does not stop an
   installer half-way.
 - **Never delivered:** the row does not end. It goes back to waiting: a next check, the attempt number plus one, no
   command. This is one new branch where the reaper ends a row whose command was never delivered. It applies to
-  `policy_window` deployments whose `window_wait_until` lies ahead. The new attempt number makes sure that nothing
-  from the earlier attempt can close the row.
+  `policy_window` deployments whose `window_wait_until` lies ahead.
+- **Refused at delivery** (the command carries `deliveryRefusal`): the row ends with that reason, as today. Another
+  window would bring the same refusal.
+- **A late success.** In rare cases a command reaches the agent although the sending was reported as failed. If the
+  agent then reports success for the attempt just before, while the device waits, the row is completed. The device
+  does not get the software a second time. A late failure of that attempt is ignored; the next window tries again.
 
 A window that was open at the start counts until its end as read then. A policy change in between does not call back
 a command that is already queued.
@@ -200,21 +218,26 @@ does what it does today: every pending row becomes cancelled, waiting ones inclu
 delivered are cancelled. Installs that already arrived run on. Afterwards the scheduler finds no waiting row.
 
 **Retry** takes the failed devices, as today. They go **back to waiting**: a new 35 days, the attempt number plus
-one, a first check in the next minute. A device whose window is open starts at once, so a retry never installs
-outside a window. For `policy_window` deployments, retry is possible as soon as a device has failed, also when no
-device has started yet. A device that is still waiting is skipped.
+one, an empty `dispatched_at`, a first check in the next minute. A device whose window is open starts at once, so
+a retry never installs outside a window. For `policy_window` deployments, retry is possible as soon as a device
+has failed, also when no device has started yet. A device that is still waiting is skipped.
 
-**Finished** means that no device waits and none is on its way. The status of a deployment is computed twice, in JS
-and in SQL (`services/softwareDeploymentQueries.ts`), and a test compares the two. Both get the same first rule:
+**Finished** means that every row has ended. The status of a deployment is computed twice, in JS and in SQL
+(`services/softwareDeploymentQueries.ts`), and a test compares the two. For `policy_window` deployments both get
+this rule; the other schedules keep theirs:
 
-| Rows | Status |
+| Rows of the deployment | Status |
 |---|---|
-| some wait, none has started or ended | pending |
-| some wait, any other row has started or ended | in progress, also when a device has already failed |
-| none waits | today's rule |
+| all pending, and the deployment has not started | pending |
+| any row pending, in every other case | in progress, also when a device has already failed |
+| all ended: all completed, or all cancelled | completed, or cancelled |
+| all ended: some completed, others failed or cancelled | completed with errors |
+| all ended: none completed, some failed | failed |
 
-The counts get one more number, `waiting`. In the summary, a deployment with no start counts as scheduled, one with a
-start as active, as today.
+The counts get one more number, `waiting`. It is a part of `pending`, not a number beside it. In the summary, a
+`policy_window` deployment counts by this status: pending as scheduled, in progress as active, and a finished one as
+completed or failed, also when no device ever started. The computation for a request over several organizations
+(`services/fleetDeploymentRequests.ts`) follows the same rule.
 
 **The install timeout** counts from the row's own `dispatched_at` when it has one, else from the deployment's. The
 reaper leaves waiting rows out in its SQL.
@@ -228,23 +251,25 @@ reaper leaves waiting rows out in its SQL.
 | Case | Wanted result |
 |---|---|
 | **No window reaches the device** | It is not started. It waits and shows **No maintenance window**. If a policy gives it a window within 35 days, it starts in that window; else it ends with the reason. (D1) |
-| **The window is open now** | It starts within a minute after the deployment is created, if at least 5 minutes are left; else it waits for the next window. |
+| **The window is open now** | It starts within a minute or two after the deployment is created (a very large deployment takes a few minutes), if at least 15 minutes are left; else it waits for the next window. |
 | **The window closes while the install is queued** | The command is not delivered any more. The device goes back to waiting. |
 | **The window closes while the install runs** | The install runs to its end and its result counts. |
-| **The device is offline for the whole window** | Back to waiting; it gets the next window, again and again until the 35 days are over. Its row says that it was offline in its last window. |
+| **The device is offline for the whole window** | Back to waiting; it gets the next window, again and again until the 35 days are over. Its row says that the install did not reach it in its last window. |
 | **The device comes online in the middle of its window** | It gets the install then, if at least 5 minutes are left. |
 | **The policy changes while the device waits** | The new times count from the next check. The page shows them after that check. |
 | **The policy, or its assignment, is removed** | Another policy that applies takes over; else the device waits as "No maintenance window". |
 | **The policy changes after the start** | Nothing changes for this install (section 2.4). |
 | **The device moves to another site** | Its targets are fixed, so it stays in the deployment. The window of the new site's policy counts from the next check. |
-| **The device moves to another organization** | It leaves the deployment. The move ends its waiting row in the same transaction: "The device moved to another organization. The software was not installed." The start checks the organization again under a lock. |
-| **The device is deleted** | Its row goes with it, as today. A device that is decommissioned while it waits ends with today's reason at the start. |
-| **Clocks go forward and the start time does not exist** | The window opens at the moment the clock jumps. This is the rule of the projection today. |
-| **Clocks go back and the start time comes twice** | The window opens the first time. The device starts once, because a started row does not wait. |
+| **The device moves to another organization** | It leaves the deployment. The move ends its waiting row in the same transaction as **cancelled**, as it does today for a queued install, with the text "The device moved to another organization. The software was not installed." The start checks the organization again under a lock. |
+| **The device is deleted** | Its row goes with it, as today. |
+| **The device is decommissioned** | The decommission ends its waiting row in the same transaction as cancelled, as it does today for a queued install. |
+| **The start or the delivery is refused** | The row ends with the reason (sections 2.3 and 2.4). |
+| **Clocks go forward over the start time** | The window opens when the clock jumps and closes at its usual wall-clock time, so it is shorter that day. A one-hour window that lies in the skipped hour does not open that day. With less than 15 minutes, the device waits for the next window. |
+| **Clocks go back during the window** | The window is open whenever `isInMaintenanceWindow` says so. The hour that comes twice can open it twice. The device starts once, because a started row does not wait; only an install that never reached the device can start again. |
 | **A window "once" that is over** | It is no window. The device waits as "No maintenance window". |
 | **A window "once", or the next opening, later than 35 days from now** | The review counts it as "opens too late". The device waits, because the policy can change; else it ends with that reason. |
 | **Two policies with a window reach the device** | One applies, as everywhere in Breeze. Windows are not added together. |
-| **The window suppresses patching** | It does not open for deployments. The device counts as one without a window, and the reason is shown. (D3) |
+| **The window suppresses patching** | It opens for deployments like any other. The review says how many of the windows do this. (D3) |
 | **A deployment over several organizations** | One request makes one deployment per organization, as today. Each device follows its own window, so the request needs no window that all organizations share. The review shows the counts per organization. |
 | **Windows and macOS devices in one package-manager deployment** | Two deployments, as today, each with its own waiting devices. |
 | **Two deployments of the same software wait for the same device** | Both start in the window, as two scheduled ones do today. The agent's own detection of an installed version decides what happens. |
@@ -255,19 +280,18 @@ reaper leaves waiting rows out in its SQL.
 ## 4. How long a device waits
 
 **35 days** from the creation of the deployment, or from a retry (D2). A monthly window opens at most 31 days after
-the last one, so every daily, weekly and monthly window opens at least once in that time. The projection looks 30
-days ahead by default; this feature asks for 35.
+the last one, so every daily, weekly and monthly window opens at least once in that time. The one exception is a
+short monthly window that falls into the hour skipped by daylight saving time.
 
-Then the row ends as `failed`, with one of these messages:
+Then the row ends as `failed`, with one of these messages. The first line that fits is used:
 
 | What happened | Message |
 |---|---|
-| An install was sent at least once | "This device was offline in its maintenance windows for 35 days. The software was not installed." |
-| No window applied at the end | "No maintenance window reached this device in 35 days. The software was not installed." with a link to Configuration Policies |
+| An install was queued at least once (`dispatched_at` is set) | "The install did not reach this device in its maintenance windows in 35 days. The device was offline or could not take the command. The software was not installed." |
+| The device has no window at the last check | "No maintenance window reached this device in 35 days. The software was not installed." with a link to Configuration Policies |
 | The next window opens after the end | "The next maintenance window of this device opens after the 35 days of this deployment. The software was not installed." |
-| The window suppresses patching | "The maintenance window of this device suppresses patching. The software was not installed." |
 
-The last check decides between them, from top to bottom. The deployment ends with its last device: "Completed with
+The deployment ends with its last device: "Completed with
 errors" when other devices succeeded, "Failed" when none did. **Retry** starts a new 35 days for the devices that
 ended this way.
 
@@ -277,10 +301,10 @@ ended this way.
 
 ### 5.1 The wizard
 
-**The choice.** The step has three choices: **Now**, **At a set time**, **In each device's maintenance window**. The
-third has no list to pick from. One line below it: "Each device installs when its own maintenance window opens.
-Windows are set in Configuration Policies." The last two words are a link. The choice is always available, also
-for several organizations.
+**The choice.** The step keeps **Deploy immediately** and **Schedule for later**. The third choice, today
+**Maintenance window**, becomes **In each device's maintenance window**. It has no list to pick from. One line
+below it: "Each device installs when its own maintenance window opens. Windows are set in Configuration Policies."
+The last two words are a link. The choice is always available, also for several organizations.
 
 **The review.** Before the start, the review step reads the windows of the chosen devices:
 
@@ -288,9 +312,10 @@ for several organizations.
 > 2 windows are open now: these devices start at once.
 > Next opening: Sunday 4 January, 02:00 (time zone of the window). Last first opening: Saturday 31 January, 22:00.
 > The 3 devices without a window wait up to 35 days for one.
+> 5 of the windows suppress patching. This deployment installs in them anyway.
 
-- Each number opens its devices in the shared device list, with the reason for a device without a window: none, the
-  window opens too late, or it suppresses patching (`docs/agents/ui-coherence.md`, rule 5; `DeviceListView`).
+- Each number opens its devices in the shared device list, with the reason for a device without a window: none, or
+  the window opens too late (`docs/agents/ui-coherence.md`, rule 5; `DeviceListView`).
 - Times are shown in the time zone of the window, with the zone. If the viewer's zone differs, the viewer's time
   stands next to it.
 - With several organizations: one line per organization with the same counts.
@@ -303,18 +328,18 @@ for several organizations.
 
 | Place | Text |
 |---|---|
-| Deployment list | "Waiting for maintenance windows · 12 of 15 to start", then "In progress · 4 of 15 to start" |
-| Deployment page, tiles | one more tile **To start**, which opens those devices |
+| Deployment list | "Starts in maintenance windows · 12 of 15 to start", then "In progress · 4 of 15 to start" |
+| Deployment page, tiles | one more tile **To start**, which opens those devices; the results read gets a filter for waiting rows |
 | Device row, window known | **Starts in its maintenance window** with the opening time |
 | Device row, no window | **No maintenance window**, with the date the wait ends and a link to Configuration Policies |
-| Device row, back from a missed window | the same, plus "was offline in the last window" |
+| Device row, back from a missed window | the same, plus "The install did not reach the device in the last window" |
 
 The glossary of `docs/agents/ui-coherence.md` has "Waiting for a maintenance window" for the opposite case: an
 uninstall that is held until a window **ends**. So the device state here has its own words and its own glossary row:
 "**Starts in its maintenance window**: a device of a deployment whose window has not opened yet".
 
 The page asks for news every 5 seconds only while an install is on its way. While devices only wait, it asks once a
-minute.
+minute, and the text about the refresh says so.
 
 **Cancel** says how many devices have not started: "12 devices have not started and will not install. 2 installs are
 running and will finish."
@@ -337,13 +362,14 @@ The new texts are added in every language Breeze ships.
 
 ### 5.4 The assistant's tool
 
-`manage_software_deployments` gets the same schedule type and a read action `preview_windows`. It is the same service
-function as the API, so the numbers agree. Before it proposes a deployment, the assistant states the counts and the
-next opening, and names the devices without a window. The approval shows the schedule in words ("in each device's
-maintenance window, for up to 35 days") and the counts as of the proposal. The approval still pins the package and
-the devices, not the window times: a policy can change after it, and section 2.2 then follows the policy. The tool
-says "maintenance window of the device's Configuration Policy" and points to `manage_policy_feature_link` when a
-device has none.
+`manage_software_deployments` gets the same schedule type and a read action `preview_windows`. It is the same
+service function as the API, so the numbers agree. Before it proposes a deployment, the assistant states the
+counts and the next opening, and names the devices without a window. The approval shows the schedule in words ("in
+each device's maintenance window, for up to 35 days") and the counts as of the proposal. The approval still pins
+the package and the devices, not the window times: a policy can change after it, and section 2.2 then follows the
+policy. `preview_windows` is registered as a read in the tool's schema, permission, verb and coverage lists. The
+tool says "maintenance window of the device's Configuration Policy" and points to `manage_policy_feature_link`
+when a device has none.
 
 ---
 
@@ -351,13 +377,13 @@ device has none.
 
 | Thing | What becomes of it |
 |---|---|
-| Stored deployments that name an old window | They keep working, unchanged: the same scheduler step, the whole deployment at once. They are not converted, because an old window and a policy window can lie at different times. |
+| Stored deployments that name an old window (`maintenance` and `maintenance_window`) | They keep working, unchanged: the same scheduler step, the whole deployment at once. They are not converted, because an old window and a policy window can lie at different times. |
 | `software_deployments.maintenance_window_id` | Stays, for those deployments and their history. New deployments of the wizard and the assistant leave it empty. No column is dropped in this work. |
 | `scheduleType: 'maintenance'` in the API | Stays accepted with a window id, marked deprecated. Outside callers can depend on it. |
 | The wizard | Offers policy windows only. `MaintenanceWindowPicker.tsx` and `useDeploymentWindows.ts` are deleted. |
 | The assistant's tool | Its description offers `policy_window` only. A call with `maintenance` and a window id is still accepted. |
 | `/maintenance/windows` routes | Not changed here. Old windows also suppress alerts and other work, so their end is a question of its own. |
-| Product docs | `software-inventory.mdx` and `maintenance-windows.mdx` describe the new choice, and the old field as deprecated. |
+| Product docs | `software-inventory.mdx`, `maintenance-windows.mdx`, `ai.mdx` and `mcp-server.mdx` describe the new choice, and the old field as deprecated. |
 
 A deployment never mixes both kinds, and `policy_window` does not look at old windows, also when the device has no
 policy window. Otherwise a window that no page shows would start an install.
@@ -366,11 +392,12 @@ policy window. Otherwise a window that no page shows would start an install.
 
 ## 7. Two designs
 
-**A. Each device's row waits, and the scheduler starts it (section 2).** The command is created when the window opens.
+**A. Each device's row waits, and the scheduler starts it (section 2).** The command is created when the window
+opens.
 
 **B. All commands are created at once and held until the window opens.** `services/commandClaimEligibility.ts` can
-already hold a type of command when an agent asks for its work. A hold for `software_install` would ask at each claim
-whether the device's window is open.
+already hold a type of command when an agent asks for its work. A hold for `software_install` would ask at each
+claim whether the device's window is open.
 
 | | A | B |
 |---|---|---|
@@ -414,15 +441,16 @@ it leaves a device waiting instead of installing at the wrong time.
 ### D3. Does a window that suppresses patching open for deployments?
 
 The Maintenance tab has a switch **Suppress patching**, off by default. With it on, patches are not installed during
-the window.
+the window. The settings example that the assistant follows has it on, so windows that the assistant made often have
+it.
 
 | Option | For | Against |
 |---|---|---|
-| **a. No (recommended)** | The switch says "no installs now"; a deployment respects that. | A team that holds patches in the window to do other work gets no deployments there. |
-| b. Yes, every window opens for deployments | The simplest rule: a window is a window. | Software is installed in a time in which the same policy keeps patches away. |
+| **a. Yes, every window opens (recommended)** | A window is a window, as in the ruling; the person chose this time for the install and reads the note in the review. | Software is installed in a time in which the same policy keeps patches away. |
+| b. No, such a window does not count | "No patches now" is read as "no installs now". | Many devices that have a window would show as having none, and their owners would have to change the policy first. |
 
-**Recommendation: a.** Such a device is shown with this reason in the review, so nobody has to guess. The other
-switches (alerts, automations, scripts) play no part.
+**Recommendation: a.** The switch is about patches that Breeze installs by itself. A deployment is a person's choice
+of this window. The other switches (alerts, automations, scripts) play no part either way.
 
 ---
 
@@ -432,15 +460,15 @@ Sizes: S is up to about 300 changed lines with tests, M up to about 800, L more.
 
 | Wave | Content | Size | Migration | Permissions or tenancy |
 |---|---|---|---|---|
-| **1. Storage and readers** | The columns and the index. Status in JS and SQL, counts, reaper, cancel and the organization move know a waiting row. Nothing creates one yet. | M | yes: columns; the index in a file of its own, built without blocking writes | tenancy: the organization move ends waiting rows |
+| **1. Storage and readers** | The columns and the index. Status in JS and SQL (deployments and requests), counts, summary, filters, reaper, cancel, organization move and decommission know a waiting row. Nothing creates one yet. | M | yes: columns; the index in a file of its own, built without blocking writes | tenancy: the organization move ends waiting rows |
 | **2. Scheduler** | The batch read of the open or next window; the step of section 2.2; start, deadline, return to waiting, end of the wait. | L | no | tenancy: a background job with system access; it checks each device's organization at the start |
 | **3. API and assistant** | `policy_window`, the preview, retry, the tool, the approval text, the API docs. | M | no | permissions: the new preview route and tool action; the existing gates for create, cancel and retry |
 | **4. Web** | The wizard, the list, the deployment page, the texts, the glossary row, product docs. The old picker goes. | M | no | no |
 | **5. Several organizations** | `policy_window` for deployment requests, counts per organization in the preview and the wizard. | S | no | tenancy: one request over several organizations |
 
-**Order.** Wave 1 must be on every running instance before wave 3 lets anyone create such a deployment: an instance
-without wave 1 does not know a waiting row. Waves 1 and 2 change nothing that a person sees. Until wave 5, the wizard
-offers the new choice for one organization only.
+**Order.** Wave 1 must be on every running instance before wave 3 lets anyone create such a deployment: an
+instance without wave 1 does not know a waiting row, and its reaper would end it. Waves 1 and 2 change nothing
+that a person sees. Until wave 5, the wizard offers the new choice for one organization only.
 
 **Tests that decide.**
 
@@ -448,7 +476,9 @@ offers the new choice for one organization only.
 - A cancel and a start at the same time: each device is either cancelled without a command, or its command is
   cancelled or already delivered.
 - The status in JS and in SQL agree for every mix of waiting, sent, failed and completed rows.
-- The batch window read agrees with the one-device resolver, also around both clock changes.
+- "Open now" in the batch read agrees with the one-device check, also around both clock changes, east and west of
+  UTC. The next check is always later than now.
+- A command that was refused at delivery ends its row; one that was only never delivered does not.
 - An offline device gets no command after its window, waits again, and starts in the next one with a new attempt
   number.
 - A device that moves to another organization while it waits gets no command.
