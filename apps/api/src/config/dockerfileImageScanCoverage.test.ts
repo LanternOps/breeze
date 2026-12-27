@@ -31,7 +31,7 @@ import { describe, expect, it } from 'vitest';
  *  - **scanned** — the `dockerfile:` values of `security.yml`'s
  *    `trivy-image-scan` matrix.
  *
- * …and asserts published ⊆ scanned, modulo the one recorded exemption below.
+ * …and asserts published ⊆ scanned, modulo any exemption recorded below.
  * Add a new published image and this test fails until it is scanned; retarget a
  * publish step at a different Dockerfile and it fails until the scan follows.
  *
@@ -66,8 +66,8 @@ import { describe, expect, it } from 'vitest';
  *     the eight new per-image contexts.
  *  3. **That the scanned build and the published build are the same bytes.**
  *     CI builds the Dockerfile at PR time; `release.yml` builds it again at tag
- *     time. Only the three M365 executors scan the exact published manifest
- *     before promoting its tag. The snapshot below records, per publishing job,
+ *     time. Only the binaries image and the three M365 executors scan the exact
+ *     published manifest before promoting its tag. The snapshot below records, per publishing job,
  *     whether it has a trivy-action step at all — a weaker fact than
  *     "scans the pushed digest", and labelled as the weaker fact deliberately
  *     (see the comment there). It keeps the gap visible; it does not measure it.
@@ -90,16 +90,7 @@ const SCAN_JOB_ID = 'trivy-image-scan';
  * recorded. Keep this at zero entries wherever possible — every entry is a
  * shipped image with no image-level vulnerability gate.
  */
-const SCAN_EXEMPT: Record<string, string> = {
-  'docker/Dockerfile.binaries':
-    'release.yml builds it from `context: staging/` — a release-time artifact ' +
-    'directory assembled by earlier jobs that does not exist in a plain repo ' +
-    'checkout, so the CI job cannot reproduce the image. Its base is the ' +
-    'floating `alpine:3.24` tag (re-pulls upstream fixes on every rebuild ' +
-    'rather than freezing a package set behind a digest pin) and its payload is ' +
-    'this repo’s own release binaries, which the Trivy filesystem scan ' +
-    'already covers.',
-};
+const SCAN_EXEMPT: Record<string, string> = {};
 
 type Step = {
   uses?: string;
@@ -516,8 +507,9 @@ describe('Trivy image scan covers the images we publish', () => {
       // image, not via a build-push-action publish step this guard can see.
       // Executes model-authored code, so it is scanned anyway.
       'docker/ai-workspace/Dockerfile': 'not published, scanned anyway',
-      // See SCAN_EXEMPT: staging/ build context cannot be reproduced in CI.
-      'docker/Dockerfile.binaries': 'published, scan-exempt',
+      // CI scans it with empty payload directories (the release artifacts do
+      // not exist in a checkout); release.yml scans the exact pushed digest.
+      'docker/Dockerfile.binaries': 'published + scanned',
       // Hot-reload dev images: floating base tag, never published.
       'docker/Dockerfile.api.dev': 'not published, not scanned',
       'docker/Dockerfile.portal.dev': 'not published, not scanned',
@@ -603,7 +595,7 @@ describe('Trivy image scan covers the images we publish', () => {
     }
 
     expect(coverage).toEqual({
-      '.github/workflows/release.yml:build-binaries-image': 'NO trivy-action step',
+      '.github/workflows/release.yml:build-binaries-image': 'has a trivy-action step',
       '.github/workflows/release.yml:build-docker-api': 'NO trivy-action step',
       '.github/workflows/release.yml:build-docker-m365-communications-executor':
         'has a trivy-action step',
@@ -614,6 +606,29 @@ describe('Trivy image scan covers the images we publish', () => {
       '.github/workflows/release.yml:build-docker-portal': 'NO trivy-action step',
       '.github/workflows/release.yml:build-docker-web': 'NO trivy-action step',
     });
+  });
+
+  it('release scans the exact binaries digest before recording it, from an uncached build', () => {
+    const steps = readWorkflow(`${WORKFLOW_DIR}/release.yml`).jobs?.['build-binaries-image']?.steps ?? [];
+    const build = steps.findIndex((step) => step.uses?.startsWith(BUILD_PUSH_ACTION));
+    const scan = steps.findIndex((step) => step.uses?.startsWith(TRIVY_ACTION));
+    const record = steps.findIndex((step) => step.run?.includes('release-image-manifest.mjs record'));
+
+    expect(build).toBeGreaterThanOrEqual(0);
+    expect(scan, 'the scan must follow the build').toBeGreaterThan(build);
+    expect(record, 'the digest must be recorded only after the scan passes').toBeGreaterThan(scan);
+
+    const inputs = steps[scan]?.with ?? {};
+    expect(inputs['image-ref']).toBe('${{ env.IMAGE_BASE }}/binaries@${{ steps.push-image.outputs.digest }}');
+    expect(inputs.severity).toBe('HIGH,CRITICAL');
+    expect(String(inputs['exit-code'])).toBe('1');
+
+    // A restored layer cache would replay an old `apk upgrade` result for as
+    // long as the base image is unchanged, so the packages would not be current.
+    const buildInputs = steps[build]?.with ?? {};
+    expect(buildInputs['no-cache']).toBe(true);
+    expect(buildInputs['cache-from']).toBeUndefined();
+    expect(buildInputs['cache-to']).toBeUndefined();
   });
 
   it('local preflight builds the published api/web images, not the compose proxies', () => {

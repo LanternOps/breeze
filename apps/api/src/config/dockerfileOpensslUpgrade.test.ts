@@ -46,9 +46,11 @@ import { describe, expect, it } from 'vitest';
  * than hand-listed: an image is in scope when its final stage's inheritance
  * chain bottoms out at a digest-pinned `node:*-alpine` base. That is exactly the
  * set that both ships to users and freezes its package set. The `.dev` images
- * use a floating tag (they re-pull fixes on every rebuild and are never shipped)
- * and `docker/Dockerfile.binaries` is a non-node `alpine:*` packaging image, so
- * both fall out of scope on the base ref, with no allowlist to rot.
+ * use a floating tag and are never shipped, so they fall out of scope on the base
+ * ref. `docker/Dockerfile.binaries` ships on a floating `alpine:*` tag and is in
+ * scope by name: a floating tag is not a substitute for the upgrade, because the
+ * published base image can stay unchanged for weeks after the Alpine repository
+ * has the fixed packages.
  *
  * Because that classification is derived, a companion test snapshots it — if a
  * new image appears, or a base ref changes shape, the snapshot fails and forces
@@ -244,8 +246,11 @@ const IN_SCOPE = DOCKERFILES.filter((f) =>
   PINNED_NODE_ALPINE_RE.test(effectiveBaseRef(STAGES.get(f)!)),
 );
 
-/** Every digest-pinned shipping Node/Alpine image must carry the repair. */
-const COVERED = IN_SCOPE;
+/** Ships on a plain Alpine base, so the pinned-Node rule above does not find it. */
+const BINARIES_DOCKERFILE = 'docker/Dockerfile.binaries';
+
+/** Every shipping Alpine image must carry the repair. */
+const COVERED = [...IN_SCOPE, BINARIES_DOCKERFILE];
 
 describe('Dockerfile OpenSSL upgrade coverage', () => {
   it('finds the repo Dockerfiles', () => {
@@ -262,9 +267,9 @@ describe('Dockerfile OpenSSL upgrade coverage', () => {
 
     expect(
       upgraded,
-      `${dockerfile} pins its base by digest but never runs ` +
+      `${dockerfile} ships an Alpine base but never runs ` +
         '`apk upgrade --no-cache libcrypto3 libssl3 busybox busybox-binsh ssl_client` in the stage it ships from. ' +
-        'The pinned digest freezes the vulnerable package version, so Trivy will ' +
+        'The base image can carry a vulnerable package version, so Trivy will ' +
         'flag the image (#4246, #14472). Add the upgrade to the ' +
         'final stage — matching docker/Dockerfile.api — not to a build stage, ' +
         'which is discarded.',
@@ -458,7 +463,7 @@ describe('Dockerfile OpenSSL upgrade coverage', () => {
     const classification = Object.fromEntries(
       DOCKERFILES.map((f) => [
         f,
-        IN_SCOPE.includes(f) ? 'covered' : effectiveBaseRef(STAGES.get(f)!),
+        COVERED.includes(f) ? 'covered' : effectiveBaseRef(STAGES.get(f)!),
       ]),
     );
 
@@ -472,8 +477,7 @@ describe('Dockerfile OpenSSL upgrade coverage', () => {
       'docker/Dockerfile.api': 'covered',
       // Floating tag: re-pulls upstream fixes on every rebuild, never shipped.
       'docker/Dockerfile.api.dev': 'node:24-alpine',
-      // Packaging-only image, non-node base, not a runtime for our code.
-      'docker/Dockerfile.binaries': 'alpine:3.24',
+      'docker/Dockerfile.binaries': 'covered',
       'docker/Dockerfile.portal.dev': 'node:24-alpine',
       'docker/Dockerfile.web': 'covered',
       'docker/Dockerfile.web.dev': 'node:24-alpine',

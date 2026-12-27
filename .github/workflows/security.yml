@@ -375,6 +375,12 @@ jobs:
             dockerfile: apps/m365-graph-actions-executor/Dockerfile
           - image: m365-communications-executor
             dockerfile: apps/m365-communications-executor/Dockerfile
+          # The release artifacts this image carries do not exist in a checkout,
+          # so CI builds it with empty payload directories and scans its OS
+          # packages. release.yml scans the exact pushed digest, payload included.
+          - image: binaries
+            dockerfile: docker/Dockerfile.binaries
+            context: .ci-binaries-context
           # --- Never published, but built from source by CI and by users ---
           # ci.yml's smoke test builds these via docker-compose.override.yml.ci,
           # and self-hosters build them via docker-compose.override.yml.local-build,
@@ -411,6 +417,12 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+
+      - name: Create empty binaries payload
+        if: matrix.image == 'binaries'
+        run: |
+          mkdir -p .ci-binaries-context/agent .ci-binaries-context/viewer .ci-binaries-context/helper
+          echo ci > .ci-binaries-context/VERSION
 
       - name: Build image
         env:
