@@ -80,7 +80,7 @@ const mocks = vi.hoisted(() => {
     declareExpectedConsumers: vi.fn<(input: DeclareExpectedConsumersInput) => void>(),
     consumersForInitializer: vi.fn((_name: string): readonly string[] => []),
     startRegisteredWorkers: vi.fn(
-      async (_role: string, hooks: { onResult: (n: string, ok: boolean, e?: unknown) => void }) => {
+      async (_role: string, hooks: { onResult: (n: string, ok: boolean, e?: unknown) => void; endProcess?: () => void }) => {
         hooks.onResult('fakeGlobalWorker', true);
       },
     ),
@@ -759,8 +759,7 @@ describe('worker.ts boot (#4086 Task 6)', () => {
     const worker = await importFreshWorker();
     await waitFor(() => worker._getWorkerInitPhaseForTest() === 'started');
 
-    const hooks = mocks.startRegisteredWorkers.mock.calls[0]![1] as { endProcess: () => void };
-    hooks.endProcess();
+    mocks.startRegisteredWorkers.mock.calls[0]![1].endProcess!();
     await waitFor(() => exitCalls.length > 0);
 
     expect(mocks.shutdownPhaseCalls).toHaveLength(1);

@@ -75,7 +75,7 @@ export function scheduleDefinition(repeat: RepeatOptions | Array<string | null>)
  * comes from a static import, like the one in every job file: in the CommonJS
  * bundle an `import('bullmq')` would be BullMQ's other build, with another class.
  */
-export function recordSchedules(QueueClass: typeof Queue = Queue): ScheduleRecord {
+export function recordSchedules(QueueClass: { prototype: Queue } = Queue): ScheduleRecord {
   const prototype = QueueClass.prototype as unknown as Record<(typeof METHODS)[number], Method>;
   const missing = METHODS.filter((name) => typeof prototype[name] !== 'function');
   if (missing.length > 0) throw new Error(`BullMQ Queue has no ${missing.join(', ')}`);
