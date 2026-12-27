@@ -13,6 +13,7 @@ import {
   Shield,
   X
 } from 'lucide-react';
+import { unappliedReportRules } from '@breeze/shared';
 import { cn } from '@/lib/utils';
 import type { ReportFormat, ReportSchedule, ReportType } from './ReportsList';
 import { fetchWithAuth } from '../../stores/auth';
@@ -52,8 +53,7 @@ import { ReportDateRangeField, dateRangeIssue } from './ReportDateRangeField';
 import { FixedFiltersLine } from './FixedFiltersLine';
 import { ReportLivePreview } from './ReportLivePreview';
 import { rowsKey, type GenerateReportRequest } from './previewRequest';
-import { UnappliedRulesNotice } from './UnappliedRulesNotice';
-import { ruleFieldSection, unappliedRulesOf } from './unappliedRules';
+import { UnappliedRulesNotice, ruleFieldSection } from './UnappliedRulesNotice';
 
 type ContactOption = {
   id: string;
@@ -285,7 +285,7 @@ export default function ReportBuilder({
   const showPeriod = builderType !== null && reportTypeHasPeriod(builderType);
   const periodIssue = showPeriod && periodEdit ? dateRangeIssue(periodEdit.dateRange) : null;
   // Rules the old builder stored and no report ever applied (spec §3.6).
-  const unappliedRules = useMemo(() => (builderType ? unappliedRulesOf(baseConfig) : []), [builderType, baseConfig]);
+  const unappliedRules = useMemo(() => (builderType ? unappliedReportRules(builderType, baseConfig) : []), [builderType, baseConfig]);
   const [rulesRemoved, setRulesRemoved] = useState(false);
   const [userPickedOrg, setUserPickedOrg] = useState<string | null>(null);
 

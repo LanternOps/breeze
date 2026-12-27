@@ -359,10 +359,31 @@ describe('rules that were never applied', () => {
     expect(notice).toHaveTextContent("This report's filter was never applied");
     expect(notice).toHaveTextContent('The preview used to show filtered rows, but the report has always contained every row. These rules were saved with it:');
     expect(within(notice).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
-      'Severity is critical', 'or Device contains srv', 'Severity is high',
+      'Severity is critical', 'or Device contains srv', 'and Severity is high',
     ]);
     expect(notice).toHaveTextContent('A filter that works will come in a later version.');
     expect(notice).not.toHaveTextContent('every organization in the series');
+  });
+
+  it('are the ones that `unappliedReportRules` names, for every caller the same', async () => {
+    // Read as the old preview did: both places of a severity are one list, and the data source of another tile says nothing.
+    renderStored({ legacyFilters: { severity: ['critical', 'high'] }, dataSource: { severity: 'low', platform: 'windows' } });
+    const items = within(await screen.findByTestId('report-unapplied-rules')).getAllByRole('listitem');
+    expect(items.map((li) => li.textContent)).toEqual(['Severity is critical, high, low']);
+  });
+
+  it('show a number, and an operator that nobody knows any more as "is"', async () => {
+    renderStored({ filterConditions: [
+      { id: 'a', logic: 'and', field: 'severity', operator: 'gt', value: 90 }, { id: 'b', logic: 'and', field: 'device', operator: 'sounds_like', value: 'srv' },
+    ] });
+    const items = within(await screen.findByTestId('report-unapplied-rules')).getAllByRole('listitem');
+    expect(items.map((li) => li.textContent)).toEqual(['Severity is greater than 90', 'and Device is srv']);
+  });
+
+  it('are not shown for a report that has a filter that works', async () => {
+    renderStored({ ...stored, selection: { version: 1, filter: { operator: 'AND', conditions: [{ field: 'severity', operator: 'equals', value: 'critical' }] } } });
+    await screen.findByTestId('report-builder-submit');
+    expect(screen.queryByTestId('report-unapplied-rules')).toBeNull();
   });
 
   it('stay on the report when it is saved without a decision', async () => {

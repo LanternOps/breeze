@@ -1,6 +1,24 @@
 import { useTranslation } from 'react-i18next';
 import { AlertTriangle } from 'lucide-react';
-import type { UnappliedRule } from './unappliedRules';
+import type { UnappliedRule } from '@breeze/shared';
+
+/** The old builder's operators; a text of its own for each. */
+const OPERATORS: ReadonlySet<string> = new Set(['is', 'is_not', 'contains', 'gt', 'lt']);
+
+/** The section of `reportBuilder.fields` that names a stored rule's fields. */
+const FIELD_SECTIONS: Record<string, string> = {
+  device_inventory: 'devices',
+  alert_summary: 'alerts',
+  software_inventory: 'patches',
+  compliance: 'compliance',
+  performance: 'activity',
+};
+
+/** The old builder kept its own type beside the rules; it names the fields when present. */
+export function ruleFieldSection(type: string, config: Record<string, unknown> | undefined): string {
+  const stored = config?.builderType;
+  return typeof stored === 'string' && Object.values(FIELD_SECTIONS).includes(stored) ? stored : (FIELD_SECTIONS[type] ?? 'devices');
+}
 
 /**
  * Says that a stored report's filter never worked and shows its rules as text.
@@ -23,15 +41,20 @@ export function UnappliedRulesNotice({
   const { t } = useTranslation('reports');
   if (rules.length === 0) return null;
 
+  const fieldName = (field: string): string => {
+    if (field === 'platform') return t('reports.reportBuilder.unappliedRules.platform');
+    // Two places outside the rules held a severity, for any type.
+    if (field === 'severity') return t('reports.reportBuilder.fields.alerts.severity');
+    return t(/* i18n-dynamic */ `reports.reportBuilder.fields.${fieldSection}.${field}`, { defaultValue: field });
+  };
   const describe = (rule: UnappliedRule): string => {
-    const text = t(/* i18n-dynamic */ `reports.reportBuilder.unappliedRules.operators.${rule.operator}`, {
-      field: rule.field === 'platform'
-        ? t('reports.reportBuilder.unappliedRules.platform')
-        : t(/* i18n-dynamic */ `reports.reportBuilder.fields.${fieldSection}.${rule.field}`, { defaultValue: rule.field }),
+    const operator = OPERATORS.has(rule.operator) ? rule.operator : 'is';
+    const text = t(/* i18n-dynamic */ `reports.reportBuilder.unappliedRules.operators.${operator}`, {
+      field: fieldName(rule.field),
       value: rule.value,
     });
-    if (!rule.logic) return text;
-    return rule.logic === 'or'
+    if (!rule.join) return text;
+    return rule.join === 'or'
       ? t('reports.reportBuilder.unappliedRules.or', { rule: text })
       : t('reports.reportBuilder.unappliedRules.and', { rule: text });
   };

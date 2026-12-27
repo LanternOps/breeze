@@ -115,6 +115,8 @@ async function walk(skip: (name: string) => boolean = () => false) {
     used.add(name);
     for (const use of usesOf(next)) {
       use();
+      // Converting an address waits for the server.
+      await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
       const body = await save();
       if (body === last) changedNothing.push(name);
       last = body;
