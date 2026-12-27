@@ -227,10 +227,12 @@ export default function DiscoveryProfileForm({
   const [subnetsText, setSubnetsText] = useState((initialValues?.subnets ?? []).join('\n'));
   const [subnetErrors, setSubnetErrors] = useState<string[]>([]);
   const [nameError, setNameError] = useState(false);
+  const [timeError, setTimeError] = useState(false);
   // From v1 or v2c to v3, the stored communities go unless the person keeps them.
   const [keepsCommunities, setKeepsCommunities] = useState(false);
   const [secretErrors, setSecretErrors] = useState<Partial<Record<SecretField, string>>>({});
   const nameInput = useRef<HTMLInputElement>(null);
+  const timeInput = useRef<HTMLInputElement>(null);
   // Site-move offer (edit mode). `movableAssetCount` is undefined until the
   // loader has been asked, null when it failed (checkbox still shown, no count).
   const [moveAssets, setMoveAssets] = useState(false);
@@ -294,6 +296,7 @@ export default function DiscoveryProfileForm({
 
   useEffect(() => {
     setSubnetErrors([]);
+    setTimeError(false);
     setSecretErrors({});
     setKeepsCommunities(false);
     setMoveAssets(false);
@@ -349,6 +352,13 @@ export default function DiscoveryProfileForm({
     const errors = validateSubnets(subnets.filter(subnet => !knownSubnets.includes(subnet)), stored?.deepScan ?? false, t);
     if (errors.length > 0) {
       setSubnetErrors(errors);
+      return;
+    }
+
+    // The field is empty also while its time is typed only in part.
+    if (['daily', 'weekly', 'monthly'].includes(formValues.schedule.cadence) && !formValues.schedule.time) {
+      setTimeError(true);
+      timeInput.current?.focus();
       return;
     }
 
@@ -453,6 +463,7 @@ export default function DiscoveryProfileForm({
               value={formValues.schedule.cadence}
               onChange={event => {
                 const cadence = event.target.value as DiscoverySchedule['cadence'];
+                setTimeError(false);
                 setFormValues(prev => ({
                   ...prev,
                   schedule: {
@@ -625,16 +636,23 @@ export default function DiscoveryProfileForm({
                 <label className="text-sm font-medium" htmlFor={`${uid}-time`}>{t('discoveryProfileForm.fields.time')}</label>
                 <input
                   id={`${uid}-time`}
+                  ref={timeInput}
                   type="time"
                   value={formValues.schedule.time}
-                  onChange={event =>
+                  onChange={event => {
+                    setTimeError(false);
                     setFormValues(prev => ({
                       ...prev,
                       schedule: { ...prev.schedule, time: event.target.value }
-                    }))
-                  }
-                  className="mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+                    }));
+                  }}
+                  aria-invalid={timeError}
+                  aria-describedby={timeError ? `${uid}-time-error` : undefined}
+                  className={`mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring ${timeError ? 'border-destructive' : ''}`}
                 />
+                {timeError && (
+                  <p id={`${uid}-time-error`} className="mt-1 text-xs text-destructive">{t('discoveryProfileForm.validation.timeRequired')}</p>
+                )}
               </div>
               <div>
                 <label className="text-sm font-medium" htmlFor={`${uid}-timezone`}>{t('discoveryProfileForm.fields.timezone')}</label>

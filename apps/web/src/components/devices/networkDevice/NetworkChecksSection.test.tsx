@@ -22,6 +22,13 @@ describe('NetworkChecksSection', () => {
     render(<NetworkChecksSection assetId="asset 1" checks={[check]} timezone="UTC" />);
     expect(screen.getByTestId('network-detail-check-ping').textContent).toMatch(/Online · 12\.0\s?ms · 4 min/);
   });
+  it.each([
+    ['icmp_ping', 'ICMP ping'], ['tcp_port', 'TCP port'], ['http_check', 'HTTP check'], ['dns_check', 'DNS check'],
+  ])('names the check %s in words', (monitorType, label) => {
+    render(<NetworkChecksSection assetId="asset 1" checks={[{ ...check, monitorType }]} timezone="UTC" />);
+    expect(screen.getByTestId('network-detail-check-ping')).toHaveTextContent(`${label} · 192.0.2.1`);
+    expect(screen.queryByText(new RegExp(monitorType))).toBeNull();
+  });
   it('shows paused and the last error', () => {
     render(<NetworkChecksSection assetId="asset 1" checks={[{ ...check, isActive: false, lastError: 'Timed out' }]} timezone="UTC" />);
     expect(screen.getByTestId('network-detail-check-ping')).toHaveTextContent('Paused');

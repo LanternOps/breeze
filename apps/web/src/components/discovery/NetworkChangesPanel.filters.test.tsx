@@ -1,5 +1,5 @@
 import '@/lib/i18n';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import NetworkChangesPanel from './NetworkChangesPanel';
@@ -109,6 +109,56 @@ describe('NetworkChangesPanel: filters live in the address', () => {
     await show();
     expect(reads()[0]).toMatchObject({ profileId: 'p-9' });
     await waitFor(() => expect(screen.getByLabelText('Profile')).toHaveDisplayValue('Unknown profile'));
+  });
+});
+
+describe('NetworkChangesPanel: no change matches the filters', () => {
+  const quiet = { id: 'p-1', name: 'HQ sweep', alertSettings: { enabled: false } };
+  const answerProfiles = (profiles: unknown[]) => fetchMock.mockImplementation(async (url) => (String(url).startsWith('/discovery/profiles')
+    ? res({ data: profiles }) : res({ data: [], pagination: { total: 0 } })));
+  const desktop = () => within(screen.getByTestId('responsive-table-desktop'));
+
+  it.each([
+    ['Since', `changes.since=${encodeURIComponent('2026-12-01T08:30:00.000Z')}`],
+    ['Profile', 'changes.profile=p-1'],
+    ['Event type', 'changes.type=rogue_device'],
+    ['Acknowledged', 'changes.ack=true'],
+    ['all states', 'changes.ack=all'],
+    ['Baseline', `changes.baseline=${BASELINE}`],
+  ])('%s: says that none match, and clears the filter', async (_name, filter) => {
+    answerProfiles([quiet]);
+    window.history.replaceState(null, '', `/discovery#changes&${filter}`);
+    render(<NetworkChangesPanel currentOrgId="org-1" siteOptions={SITES} />);
+    expect(await desktop().findByText('No change events match the selected filters.')).toBeInTheDocument();
+    expect(desktop().queryByText('No change events recorded yet.')).not.toBeInTheDocument();
+    fireEvent.click(desktop().getByRole('button', { name: 'Clear filters' }));
+    expect(await desktop().findByText('No change events recorded yet.')).toBeInTheDocument();
+    expect(window.location.hash).toBe('#changes');
+    expect(reads().at(-1)).toEqual({ orgId: 'org-1', acknowledged: 'false', limit: expect.any(String) });
+    expect(desktop().queryByRole('button', { name: 'Clear filters' })).not.toBeInTheDocument();
+  });
+
+  it('Site: says that none match, and hands the clearing to the page', async () => {
+    answerProfiles([quiet]);
+    const onSiteChange = vi.fn();
+    render(<NetworkChangesPanel currentOrgId="org-1" siteOptions={SITES} siteId="s-1" onSiteChange={onSiteChange} />);
+    fireEvent.click(await desktop().findByRole('button', { name: 'Clear filters' }));
+    expect(onSiteChange).toHaveBeenCalledWith(null, true);
+  });
+
+  it('without any profile, a filter is still named as the reason', async () => {
+    answerProfiles([]);
+    window.history.replaceState(null, '', '/discovery#changes&changes.type=rogue_device');
+    render(<NetworkChangesPanel currentOrgId="org-1" siteOptions={SITES} />);
+    fireEvent.click(await desktop().findByRole('button', { name: 'Clear filters' }));
+    expect(await desktop().findByTestId('changes-no-profiles-hint')).toBeInTheDocument();
+  });
+
+  it('a filtered profile that records nothing is still named', async () => {
+    answerProfiles([quiet]);
+    window.history.replaceState(null, '', '/discovery#changes&changes.profile=p-1');
+    render(<NetworkChangesPanel currentOrgId="org-1" siteOptions={SITES} />);
+    expect(await desktop().findByText(/“HQ sweep”/)).toBeInTheDocument();
   });
 });
 

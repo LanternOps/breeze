@@ -339,6 +339,7 @@
     "validation": {
       "invalidCidr": "\"{{value}}\": no es un rango CIDR ni una dirección IP válidos",
       "nameRequired": "Ingrese un nombre de perfil.",
+      "timeRequired": "Ingrese una hora de inicio.",
       "octet": "\"{{value}}\": el valor del octeto supera 255",
       "prefix": "\"{{value}}\": la longitud del prefijo debe ser de 0 a 32",
       "subnetRequired": "Se requiere al menos una subred o dirección IP.",
@@ -591,6 +592,7 @@
       "goToProfiles": "Ir a perfiles",
       "link": "Enlace",
       "resetFilters": "Restablecer filtros",
+      "clearFilters": "Limpiar filtros",
       "loadMore": "Cargar más",
       "loadingMore": "Cargando más..."
     },

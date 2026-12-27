@@ -532,8 +532,27 @@ export default function NetworkChangesPanel({
     return <DeviceCell device={{ id, name: deviceById.get(id)?.label ?? id, hostname: deviceById.get(id)?.hostname }} showOrg={false} />;
   };
 
+  const resetFilters = () => {
+    setSinceDraft(null);
+    setOwnSite('all');
+    if (onSiteChange && siteId) onSiteChange(null, true);
+    else setFilters({ profile: undefined, type: undefined, ack: undefined, since: undefined, baseline: undefined });
+  };
+  const isFiltered = siteFilter !== 'all' || profileFilter !== 'all' || eventType !== 'all'
+    || acknowledged !== 'false' || since !== '' || baselineFilter !== null;
   const genericEmptyState = (
-    <span className="text-sm text-muted-foreground">{t('networkChangesPanel.empty.filtered')}</span>
+    <div className="space-y-3 text-sm text-muted-foreground">
+      <p>{t('networkChangesPanel.empty.filtered')}</p>
+      {isFiltered && (
+        <button
+          type="button"
+          onClick={resetFilters}
+          className="inline-flex items-center rounded-md border px-3 py-1.5 text-xs font-medium text-foreground hover:bg-muted"
+        >
+          {t('networkChangesPanel.actions.clearFilters')}
+        </button>
+      )}
+    </div>
   );
 
   // Don't render the *terminal* empty state until BOTH fetches have settled.
@@ -559,7 +578,7 @@ export default function NetworkChangesPanel({
   // profiles fetch errored — fall through to the generic message rather than
   // the setup CTA.
   const renderEmptyState = () =>
-    !profilesLoaded || baselineFilter ? genericEmptyState : profiles.length === 0 ? (
+    profilesLoaded && profiles.length === 0 && !isFiltered ? (
       <div className="mx-auto max-w-xl space-y-3 text-sm text-muted-foreground" data-testid="changes-no-profiles-hint">
         <div className="space-y-1">
           <p className="font-medium text-foreground">{t('networkChangesPanel.empty.noProfilesTitle')}</p>
@@ -578,9 +597,11 @@ export default function NetworkChangesPanel({
           {t('networkChangesPanel.actions.goToProfiles')}
         </button>
       </div>
-    ) : alertingPrerequisite ? (
-      <div className="mx-auto max-w-xl space-y-1 text-sm text-muted-foreground" data-testid="changes-alerting-hint">
-        <p className="font-medium text-foreground">{t('networkChangesPanel.empty.noEventsTitle')}</p>
+    ) : profilesLoaded && alertingPrerequisite ? (
+      <div className="mx-auto max-w-xl space-y-3 text-sm text-muted-foreground" data-testid="changes-alerting-hint">
+        {isFiltered ? genericEmptyState : (
+          <p className="font-medium text-foreground">{t('networkChangesPanel.empty.noEventsTitle')}</p>
+        )}
         <p>
           {alertingPrerequisite.state === 'profile-disabled'
             ? t('networkChangesPanel.empty.profileAlertingDisabled', { profile: alertingPrerequisite.profileName })
@@ -708,12 +729,7 @@ export default function NetworkChangesPanel({
         <div className="mt-3 flex items-center gap-2 text-xs text-muted-foreground">
           <button
             type="button"
-            onClick={() => {
-              setSinceDraft(null);
-              setOwnSite('all');
-              if (onSiteChange && siteId) onSiteChange(null, true);
-              else setFilters({ profile: undefined, type: undefined, ack: undefined, since: undefined, baseline: undefined });
-            }}
+            onClick={resetFilters}
             className="rounded-md border px-2 py-1 hover:bg-muted"
           >
             {t('networkChangesPanel.actions.resetFilters')}

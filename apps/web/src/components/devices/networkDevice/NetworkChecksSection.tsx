@@ -88,8 +88,9 @@ export function NetworkChecksSection({
                         {check.name}
                       </a>
                     ) : check.name}
-                    <span className="ml-1 font-mono text-xs font-normal text-muted-foreground">
-                      {check.monitorType} · {check.target}
+                    <span className="ml-1 text-xs font-normal text-muted-foreground">
+                      {t(/* i18n-dynamic */ `monitoring:checkTypes.${check.monitorType}`, { defaultValue: check.monitorType })}
+                      {' · '}<span className="font-mono">{check.target}</span>
                     </span>
                   </span>
                   <span

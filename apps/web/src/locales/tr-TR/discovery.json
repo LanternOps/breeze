@@ -339,6 +339,7 @@
     "validation": {
       "invalidCidr": "\"{{value}}\": geçerli bir CIDR aralığı veya IP adresi değil",
       "nameRequired": "Bir profil adı girin.",
+      "timeRequired": "Bir başlangıç saati girin.",
       "octet": "\"{{value}}\": sekizli değeri 255'i aşıyor",
       "prefix": "\"{{value}}\": önek uzunluğu 0–32 olmalıdır",
       "subnetRequired": "En az bir alt ağ veya IP adresi gerekli.",
@@ -591,6 +592,7 @@
       "goToProfiles": "Profillere Git",
       "link": "Bağlantı",
       "resetFilters": "Filtreleri sıfırla",
+      "clearFilters": "Filtreleri temizle",
       "loadMore": "Daha fazla yükle",
       "loadingMore": "Daha fazlası yükleniyor..."
     },
