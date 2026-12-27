@@ -266,9 +266,9 @@ const shards = (template, count, conclusion = 'success') =>
 const TEST_WEB = 'Test Web (shard ${{ matrix.shard }}/4)';
 const rollup = (job, jobs, event = 'merge_group', ci = realCi) => gate.rollup(job, api(...jobs), ci, { event });
 
-test('jobInstances: all five matrices in ci.yml parse, by name and count derived from the file', () => {
+test('jobInstances: all six matrices in ci.yml parse, by name and count derived from the file', () => {
   const matrixJobs = Object.entries(gate.workflowJobsOf(realCi)).filter(([, job]) => /^      matrix:$/m.test(job.body)).map(([id]) => id);
-  assert.deepEqual(matrixJobs.sort(), ['build-agent', 'build-smoke-images', 'integration-test', 'test-api', 'test-web']);
+  assert.deepEqual(matrixJobs.sort(), ['build-agent', 'build-smoke-images', 'integration-test', 'test-agent-race', 'test-api', 'test-web']);
   // Counts come from the file: an inline list's length, or one per include entry.
   const matrixBlock = id => gate.workflowJobsOf(realCi)[id].body.split(/^      matrix:$/m)[1];
   const count = id => {
