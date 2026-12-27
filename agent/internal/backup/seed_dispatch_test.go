@@ -169,7 +169,7 @@ func TestSliceCrashResumeAndSample(t *testing.T) {
 	}
 	defer func() { _ = dir.Close() }()
 	file := backupFile{sourcePath: createTempFile(t, t.TempDir(), "crash", "data"), snapshotPath: "path_0/crash", size: 4}
-	for i := range 3 {
+	for i := range 4 {
 		c, err := openSeedCrashes(dir)
 		if err != nil {
 			t.Fatal(err)
@@ -177,7 +177,15 @@ func TestSliceCrashResumeAndSample(t *testing.T) {
 		d := &seedDispatch{seedAdmission: newSeedAdmission(&SeedBlock{}, nil, time.Now), work: t.Context()}
 		cp := &seedCheckpoint{dispatch: d, crashes: c}
 		ok, err := cp.selectFile(fileDecision{file: file, kind: slotUpload})
-		if err != nil || ok != (i < 2) {
+		if i == 2 {
+			// Put off, neither lost nor given up. Its last try comes at the end.
+			if err != nil || ok || len(cp.held) != 1 || cp.outstandingCount != 0 {
+				t.Fatalf("not held: %v, %+v, %v", ok, cp.held, err)
+			}
+			cp.lastTries = true
+			ok, err = cp.selectFile(cp.held[0])
+		}
+		if err != nil || ok != (i < 3) {
 			t.Fatalf("attempt %d admitted %v: %v", i, ok, err)
 		}
 		if ok {
@@ -185,7 +193,7 @@ func TestSliceCrashResumeAndSample(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if i == 2 {
+		if i == 3 {
 			for j := range coverageSampleLimit + 1 {
 				f := backupFile{sourcePath: fmt.Sprintf("bad-%d-\xff", j)}
 				if admitted, err := cp.selectFile(fileDecision{file: f}); err != nil || admitted {
