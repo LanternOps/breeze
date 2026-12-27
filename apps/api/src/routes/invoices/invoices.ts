@@ -3,7 +3,7 @@ import { heldSendHttpResponse, isEmailSendHeldError } from '../../services/email
 import { zValidator } from '../../lib/validation';
 import { z } from 'zod';
 import { requireScope, requirePermission, type AuthContext } from '../../middleware/auth';
-import { PERMISSIONS } from '../../services/permissions';
+import { PERMISSIONS, hasPermission, type UserPermissions } from '../../services/permissions';
 import {
   createManualInvoiceSchema, updateInvoiceSchema, manualLineSchema, catalogLineSchema,
   bundleLineSchema, updateLineSchema, listInvoicesQuerySchema, billingListTotalsQuerySchema, changeCurrencySchema
@@ -13,6 +13,8 @@ import {
   updateLine, removeLine, deleteDraftInvoice, updateInvoice, updateIssuedDueDate,
   changeInvoiceCurrency, refreshDraftTimeLines, getOwnedInvoiceOr404, requireInvoiceAccess
 } from '../../services/invoiceService';
+import { readInvoiceSource, type InvoiceSourceReader } from '../../services/invoiceSource';
+import { contractAccessConditions } from '../../services/contractListQuery';
 import { countInvoices, getInvoiceTotals } from '../../services/invoiceListQuery';
 import { assembleCustomerInvoiceDocument } from '../../services/customerDocument';
 import { writeRouteAudit } from '../../services/auditEvents';
@@ -46,6 +48,17 @@ export function invoiceActorFrom(c: { get: (k: string) => unknown }): InvoiceAct
   // (unrestricted) — threading it is a no-op today but keeps the actor honest if an
   // org/site-scoped token is ever admitted here.
   return { userId: auth.user.id, partnerId: auth.partnerId ?? null, accessibleOrgIds: auth.accessibleOrgIds, allowedSiteIds: auth.allowedSiteIds };
+}
+/** The contract and the quote behind an invoice are named only to a caller who may open them. */
+function sourceReaderFrom(c: { get: (k: string) => unknown }): InvoiceSourceReader {
+  const perms = c.get('permissions') as UserPermissions | undefined;
+  const may = (p: { resource: string; action: string }) => !!perms && hasPermission(perms, p.resource, p.action);
+  const actor = invoiceActorFrom(c);
+  return {
+    contractReadable: may(PERMISSIONS.CONTRACTS_READ) ? contractAccessConditions({}, actor) : undefined,
+    canReadQuotes: may(PERMISSIONS.QUOTES_READ),
+    allowedSiteIds: actor.allowedSiteIds,
+  };
 }
 export function handleServiceError(
   c: { json: (b: unknown, s: number, h?: Record<string, string>) => Response },
@@ -96,7 +109,8 @@ invoiceCrudRoutes.get('/:id', scopes, readPerm, zValidator('param', idParam), as
     // (#6227): the invoice's issue-time snapshot, or the partner's live values
     // for a draft — the same answer the public customer view gives.
     const branding = await resolveInvoiceBranding(detail.invoice);
-    return c.json({ data: { ...detail, branding } });
+    const source = await readInvoiceSource(detail.invoice, sourceReaderFrom(c));
+    return c.json({ data: { ...detail, branding, source } });
   } catch (err) { return handleServiceError(c, err); }
 });
 // GET /:id/customer-view — the staff Preview's read of the CUSTOMER document

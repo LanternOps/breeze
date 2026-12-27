@@ -2467,7 +2467,8 @@
     "stale": {
       "done": "Your change went through, but this invoice could not be read again. What you see here may be old.",
       "unknown": "This invoice could not be read again. What you see here may be old."
-    }
+    },
+    "fromContract": "From contract {{name}}"
   },
   "invoicesPage": {
     "accessDenied": "You don't have permission to view invoices.",

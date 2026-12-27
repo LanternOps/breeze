@@ -2467,7 +2467,8 @@
     "stale": {
       "done": "El cambio se realizó, pero no se pudo volver a leer esta factura. Es posible que lo que ve aquí esté desactualizado.",
       "unknown": "No se pudo volver a leer esta factura. Es posible que lo que ve aquí esté desactualizado."
-    }
+    },
+    "fromContract": "Del contrato {{name}}"
   },
   "invoicesPage": {
     "accessDenied": "No tiene permiso para ver facturas.",

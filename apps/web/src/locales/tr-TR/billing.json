@@ -2467,7 +2467,8 @@
     "stale": {
       "done": "Değişikliğiniz yapıldı, ancak bu fatura yeniden okunamadı. Burada gördükleriniz eski olabilir.",
       "unknown": "Bu fatura yeniden okunamadı. Burada gördükleriniz eski olabilir."
-    }
+    },
+    "fromContract": "{{name}} sözleşmesinden"
   },
   "invoicesPage": {
     "accessDenied": "Faturaları görüntüleme izniniz yok.",

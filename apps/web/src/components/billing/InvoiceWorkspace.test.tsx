@@ -97,6 +97,26 @@ describe('InvoiceWorkspace', () => {
     window.location.hash = '';
   });
 
+  it.each(['draft', 'sent'])('says which contract and quote a %s invoice came from, with links', async (status) => {
+    fetchMock.mockImplementation(async (input: string) => {
+      if (input === '/invoices/inv-1') {
+        return json({ data: { ...invoice({ status, invoiceNumber: status === 'draft' ? null : 'INV-1' }), source: { contracts: [{ id: 'c-1', name: 'Managed IT' }], quote: { id: 'q-1', quoteNumber: 'Q-0007' } } } });
+      }
+      return json({ data: [] });
+    });
+    render(<InvoiceWorkspace id="inv-1" />);
+    const source = await screen.findByTestId('invoice-workspace-source');
+    expect(within(source).getByRole('link', { name: 'From contract Managed IT' })).toHaveAttribute('href', '/contracts/c-1');
+    expect(within(source).getByRole('link', { name: 'From quote Q-0007' })).toHaveAttribute('href', '/billing/quotes/q-1');
+  });
+
+  it('says nothing of a source for an invoice that has none', async () => {
+    fetchMock.mockImplementation(async (input: string) => json({ data: input === '/invoices/inv-1' ? { ...invoice({}), source: { contracts: [], quote: null } } : [] }));
+    render(<InvoiceWorkspace id="inv-1" />);
+    await screen.findByTestId('invoice-workspace-title');
+    expect(screen.queryByTestId('invoice-workspace-source')).not.toBeInTheDocument();
+  });
+
   it('renders a draft as the editor with a "Draft invoice" header', async () => {
     fetchMock.mockImplementation(async (input: string) => {
       if (input.startsWith('/catalog')) return json({ data: [] });

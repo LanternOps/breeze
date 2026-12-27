@@ -2467,7 +2467,8 @@
     "stale": {
       "done": "A alteração foi feita, mas não foi possível ler esta fatura novamente. O que você vê aqui pode estar desatualizado.",
       "unknown": "Não foi possível ler esta fatura novamente. O que você vê aqui pode estar desatualizado."
-    }
+    },
+    "fromContract": "Do contrato {{name}}"
   },
   "invoicesPage": {
     "accessDenied": "Você não tem permissão para visualizar faturas.",

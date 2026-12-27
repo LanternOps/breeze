@@ -2467,7 +2467,8 @@
     "stale": {
       "done": "Votre modification a été effectuée, mais cette facture n'a pas pu être relue. Les informations affichées sont peut-être obsolètes.",
       "unknown": "Cette facture n'a pas pu être relue. Les informations affichées sont peut-être obsolètes."
-    }
+    },
+    "fromContract": "Du contrat {{name}}"
   },
   "invoicesPage": {
     "accessDenied": "Vous n'avez pas l'autorisation de consulter les factures.",

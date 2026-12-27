@@ -2467,7 +2467,8 @@
     "stale": {
       "done": "Ihre Änderung wurde ausgeführt, aber diese Rechnung konnte nicht erneut gelesen werden. Die Angaben hier sind möglicherweise veraltet.",
       "unknown": "Diese Rechnung konnte nicht erneut gelesen werden. Die Angaben hier sind möglicherweise veraltet."
-    }
+    },
+    "fromContract": "Aus Vertrag {{name}}"
   },
   "invoicesPage": {
     "accessDenied": "Sie sind nicht berechtigt, Rechnungen anzuzeigen.",

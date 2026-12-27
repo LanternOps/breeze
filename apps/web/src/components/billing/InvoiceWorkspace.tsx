@@ -212,6 +212,10 @@ export default function InvoiceWorkspace({ id }: Props) {
     />
   );
 
+  const showCustomer = !isDraft && !!detail.invoice.billToName;
+  const { source } = detail;
+  const hasSource = !!source && (source.contracts.length > 0 || !!source.quote?.quoteNumber);
+
   return (
     <DocumentWorkspace
       idPrefix="invoice"
@@ -220,10 +224,24 @@ export default function InvoiceWorkspace({ id }: Props) {
       title={detail.invoice.invoiceNumber ?? t('invoiceWorkspace.draftTitle')}
       statusPill={statusPill}
       // A draft names its customer in the editor; an issued invoice names it here.
-      metaSlot={!isDraft && detail.invoice.billToName ? (
-        <p className="text-sm text-muted-foreground" data-testid="invoice-workspace-customer">
-          <EntityLink kind="org" id={detail.invoice.orgId} name={detail.invoice.billToName} tone="muted" />
-        </p>
+      metaSlot={showCustomer || hasSource ? (
+        <>
+          {showCustomer && (
+            <p className="text-sm text-muted-foreground" data-testid="invoice-workspace-customer">
+              <EntityLink kind="org" id={detail.invoice.orgId} name={detail.invoice.billToName!} tone="muted" />
+            </p>
+          )}
+          {hasSource && (
+            <p className="flex flex-wrap gap-x-3 text-sm text-muted-foreground" data-testid="invoice-workspace-source">
+              {source?.contracts.map((c) => (
+                <EntityLink key={c.id} kind="contract" id={c.id} name={t('invoiceWorkspace.fromContract', { name: c.name })} tone="muted" />
+              ))}
+              {source?.quote?.quoteNumber && (
+                <EntityLink kind="quote" id={source.quote.id} name={t('agreements.contractPill.fromQuote', { number: source.quote.quoteNumber })} tone="muted" />
+              )}
+            </p>
+          )}
+        </>
       ) : undefined}
       // Primary actions live in the header so Issue / Issue & Send (the
       // money-moment) and Download are reachable from any tab, not buried inside

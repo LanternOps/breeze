@@ -2467,7 +2467,8 @@
     "stale": {
       "done": "La modifica è stata eseguita, ma non è stato possibile rileggere questa fattura. I dati mostrati potrebbero non essere aggiornati.",
       "unknown": "Non è stato possibile rileggere questa fattura. I dati mostrati potrebbero non essere aggiornati."
-    }
+    },
+    "fromContract": "Dal contratto {{name}}"
   },
   "invoicesPage": {
     "accessDenied": "Non hai l'autorizzazione per visualizzare le fatture.",

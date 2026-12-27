@@ -232,6 +232,8 @@ export interface InvoiceDetail {
   autopay: InvoiceAutopayView | null;
   invoice: InvoiceSummary;
   lines: InvoiceLine[];
+  /** The records behind the invoice that this reader may open. Absent on older API responses. */
+  source?: { contracts: { id: string; name: string }[]; quote: { id: string; quoteNumber: string | null } | null };
   branding?: InvoiceBranding;
   /** Whether the partner has an active Stripe Connect account (gates "Send
    *  payment link"). Absent on older API responses → treated as not connected. */
