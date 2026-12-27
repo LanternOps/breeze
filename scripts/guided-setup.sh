@@ -1170,7 +1170,9 @@ put_files_back() {
     cp "${RUN_BACKUPS[i + 1]}" "${RUN_BACKUPS[i]}" || continue
     [[ "${names} " == *" ${RUN_BACKUPS[i]##*/} "* ]] || names+=" ${RUN_BACKUPS[i]##*/}"
   done
-  if [[ -n "${ENV_FILE_BEFORE}" ]] && printf '%s' "${ENV_FILE_BEFORE%x}" > "${ENV_FILE}"; then
+  # There is no other copy of this one: write it whole, then move it in place.
+  if [[ -n "${ENV_FILE_BEFORE}" ]] && (umask 077 && printf '%s' "${ENV_FILE_BEFORE%x}" > "${ENV_FILE}.tmp.before") \
+    && mv "${ENV_FILE}.tmp.before" "${ENV_FILE}"; then
     names+=" ${ENV_FILE##*/}"
   fi
   printf '%s' "${names}"
