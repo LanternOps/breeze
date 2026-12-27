@@ -14,7 +14,6 @@ export function RunTrigger({ label, record }: { label: string; record?: AiAgentR
         kind={record.kind}
         id={record.id}
         name={record.number ? `${record.number} ${record.title}` : record.title}
-        className="max-w-xs"
       />
     </span>
   );

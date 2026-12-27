@@ -416,7 +416,7 @@ describe('OperatorTaskDetail records', () => {
   beforeEach(() => { fetchMock.mockReset(); });
   afterEach(() => { viewerPermissions = []; });
   const TICKET = {
-    id: 'tg-1', targetKind: 'ticket' as const, deviceId: null, ticketId: 'ti-1', contactId: null, label: 'x',
+    id: 'tg-1', targetKind: 'ticket' as const, deviceId: null, ticketId: 'ti-1', contactId: null, label: 'T-1042 New printer',
     ordinal: 1, state: 'active' as const, detachedAt: null, detachedReason: null, accounts: [],
   };
 
@@ -427,7 +427,7 @@ describe('OperatorTaskDetail records', () => {
     const target = await screen.findByTestId('operator-task-target');
     expect(within(target).getByRole('link', { name: 'WKS-01' })).toHaveAttribute('href', '/devices/device-1');
     expect(screen.getByRole('link', { name: 'Handled by Ops Agent' })).toHaveAttribute('href', '/settings/ai-agents#agent=agent-1');
-    expect(within(screen.getByTestId('operator-task-ticket')).getByRole('link')).toHaveAttribute('href', '/tickets/ti-1');
+    expect(within(screen.getByTestId('operator-task-ticket')).getByRole('link', { name: 'T-1042 New printer' })).toHaveAttribute('href', '/tickets/ti-1');
   });
 
   it('offers no ticket link to a viewer who may not read tickets', async () => {

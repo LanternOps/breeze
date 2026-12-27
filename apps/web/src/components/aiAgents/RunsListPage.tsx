@@ -919,7 +919,7 @@ export default function RunsListPage() {
                 aria-label={t('aiAgentsPage.runs.filters.agent')}
                 value={agentFilter}
                 onChange={(event) => changeFilters(event.target.value, statusFilter)}
-                className="rounded-md border bg-background px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-primary/20"
+                className="max-w-full rounded-md border bg-background px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-primary/20"
               >
                 <option value="">{t('aiAgentsPage.runs.filters.allAgents')}</option>
                 {agents.map((agent) => (
@@ -1139,7 +1139,7 @@ export default function RunsListPage() {
                             />
                           )}
                         </td>
-                        <td className="px-4 py-3 text-muted-foreground">
+                        <td className="min-w-32 max-w-48 px-4 py-3 text-muted-foreground" title={run.triggerRecord?.title}>
                           <RunTrigger label={triggerLabel(t, run.triggerKind)} record={run.triggerRecord} />
                         </td>
                         <td className="px-4 py-3">

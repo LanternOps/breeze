@@ -1340,7 +1340,12 @@ describe('RunsListPage trigger', () => {
     ] });
     render(<RunsListPage />);
     const row = await screen.findByTestId('runs-list-row-run-1');
-    expect(within(row).getByRole('link', { name: 'Disk almost full' })).toHaveAttribute('href', '/alerts/al-1');
+    const link = within(row).getByRole('link', { name: 'Disk almost full' });
+    expect(link).toHaveAttribute('href', '/alerts/al-1');
+    // A long title is cut, so that it leaves room for the other columns.
+    expect(link.closest('td')).toHaveClass('max-w-48');
+    expect(link.closest('td')).toHaveAttribute('title', 'Disk almost full');
+    expect(screen.getByTestId('runs-list-filter-agent')).toHaveClass('max-w-full');
     const card = screen.getByTestId('runs-list-card-run-2');
     expect(within(card).getByRole('link', { name: 'T-1042 Printer is offline' })).toHaveAttribute('href', '/tickets/ti-1');
     expect(card).toHaveTextContent('Ticket');

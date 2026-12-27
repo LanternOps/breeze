@@ -281,9 +281,9 @@ export default function OperatorTaskDetail({ taskId }: OperatorTaskDetailProps) 
   const target = task.target.deviceId
     ? <EntityLink kind="device" id={task.target.deviceId} name={task.target.label ?? task.target.deviceId} />
     : contactTarget?.label ?? t('operatorTaskDetail.target.none');
-  const ticketId = can('tickets', 'read')
-    ? task.targets.find((x) => x.targetKind === 'ticket' && x.ticketId && !x.detachedAt)?.ticketId
-    : null;
+  const ticket = can('tickets', 'read')
+    ? task.targets.find((x) => x.targetKind === 'ticket' && x.ticketId && !x.detachedAt)
+    : undefined;
   const panelLabel = (p: Panel) => (p === 'steps'
     ? t('taskPanels.tabs.steps')
     : p === 'plan' ? t('taskPanels.tabs.plan')
@@ -324,11 +324,11 @@ export default function OperatorTaskDetail({ taskId }: OperatorTaskDetailProps) 
           <dt className="text-xs uppercase text-muted-foreground">{t('operatorTaskDetail.origin.label')}</dt>
           <dd>{originKindLabel(t, task.originKind)}</dd>
         </div>
-        {ticketId && (
+        {ticket?.ticketId && (
           <div>
             <dt className="text-xs uppercase text-muted-foreground">{t('operatorTaskDetail.origin.ticket')}</dt>
             <dd data-testid="operator-task-ticket">
-              <EntityLink kind="ticket" id={ticketId} name={t('taskPanels.steps.openTicket')} />
+              <EntityLink kind="ticket" id={ticket.ticketId} name={ticket.label || t('taskPanels.steps.openTicket')} />
             </dd>
           </div>
         )}
