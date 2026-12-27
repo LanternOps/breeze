@@ -40,7 +40,7 @@ const { store, fakeRedis, redisHooks } = vi.hoisted(() => {
     del: vi.fn(async (key: string) => (store.delete(key) ? 1 : 0)),
     // The two relay claim scripts (agentCommandRelay.ts CLAIM_LUA and
     // RELEASE_CLAIM_LUA), implemented with their Redis semantics.
-    eval: vi.fn(async (script: string, _numKeys: number, key: string) => {
+    eval: vi.fn(async (script: string, _numKeys: number, key: string, second?: string) => {
       if (script.includes("existing == 'sent'")) {
         if (redisHooks.claimThrows) throw redisHooks.claimThrows;
         const existing = store.get(key);
@@ -60,6 +60,18 @@ const { store, fakeRedis, redisHooks } = vi.hoisted(() => {
           return 1;
         }
         return 0;
+      }
+      // The relay permit (#15336, agentCommandRelayPermit.ts): opened only for
+      // an owner whose record has it, withdrawn only while nobody took it.
+      if (script.includes('owner.relayPermit')) {
+        if (!store.get(second!)?.includes('"relayPermit":true')) return null;
+        store.set(key, 'open');
+        return 'run-1';
+      }
+      if (script.includes("'withdrawn'")) {
+        if (store.get(key) !== 'open' || store.has(second!)) return 0;
+        store.set(key, 'withdrawn');
+        return 1;
       }
       throw new Error(`commandDeliveryBaseline: unexpected Redis script: ${script.slice(0, 60)}`);
     }),
@@ -482,10 +494,22 @@ const DISPATCH_ROWS: DispatchRow[] = [
     localWrite: false, presenceRead: true, enqueued: true,
   },
   {
-    row: 'enqueued, no ack before the transport deadline → indeterminate',
+    row: 'enqueued to an owner of a build without permits, no ack before the transport deadline → indeterminate',
     arrange: () => remoteAgent('ack-none'),
     advanceMs: RELAY_TRANSPORT_DEADLINE_MS,
     outcome: { status: 'indeterminate' },
+    localWrite: false, presenceRead: true, enqueued: true,
+  },
+  {
+    // #15336: such an owner writes nothing without the permit the caller took back.
+    row: 'enqueued to an owner that takes permits, no ack, permit still open → expired, before the transport deadline',
+    arrange: () => {
+      const r = remoteAgent('ack-none-permit');
+      store.set(`agent-relay-shard:${OTHER}`, JSON.stringify({ v: 1, relayPermit: true }));
+      return r;
+    },
+    advanceMs: RELAY_TRANSPORT_DEADLINE_MS,
+    outcome: { status: 'expired' },
     localWrite: false, presenceRead: true, enqueued: true,
   },
   {
@@ -494,6 +518,7 @@ const DISPATCH_ROWS: DispatchRow[] = [
       const r = remoteAgent('post-enqueue-throw');
       vi.mocked(getRedis)
         .mockImplementationOnce(() => fakeRedis as never) // isRelayShardLive
+        .mockImplementationOnce(() => fakeRedis as never) // openRelayPermit
         .mockImplementationOnce(() => { throw new Error('redis client gone'); }); // awaitRelayAck
       return r;
     },

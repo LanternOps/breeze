@@ -354,6 +354,7 @@ jobs:
 
       - name: Guard guided setup behavior
         run: |
+          bash scripts/check-guided-setup-compose-files.sh
           bash scripts/check-guided-setup-compose-rewrites.sh
           bash scripts/check-guided-setup-default-project.sh
           bash scripts/check-selfhost-db-urls.sh

@@ -44,6 +44,23 @@ const ORG_SPECIFIC_FILTER_KEYS = ['siteIds', 'deviceIds', 'groupIds', 'deviceGro
  *  (`site` is the builder's field id; the others cover stored/legacy shapes). */
 const ORG_SPECIFIC_CONDITION_FIELDS: ReadonlySet<string> = new Set(['site', 'siteId', 'device', 'deviceId', 'group', 'groupId']);
 
+/**
+ * The first condition of a report's own filter, at any depth, on a field that
+ * names a site, device or group. Reads the stored shape without trusting it,
+ * and without recursion, because nothing has bounded its depth here.
+ */
+function orgSpecificSelectionField(selection: unknown): string | null {
+  const pending: unknown[] = [(selection as { filter?: unknown } | null | undefined)?.filter];
+  while (pending.length > 0) {
+    const node = pending.pop();
+    if (!node || typeof node !== 'object') continue;
+    const { field, conditions } = node as { field?: unknown; conditions?: unknown };
+    if (typeof field === 'string' && ORG_SPECIFIC_CONDITION_FIELDS.has(field)) return field;
+    if (Array.isArray(conditions)) for (const condition of conditions) pending.push(condition);
+  }
+  return null;
+}
+
 function orgSpecific(key: string): ReportSeriesError {
   return new ReportSeriesError('series_config_org_specific', 400, { key });
 }
@@ -116,4 +133,6 @@ export function assertSeriesConfigOrgAgnostic(config: unknown, opts: SeriesConfi
       if (typeof field === 'string' && ORG_SPECIFIC_CONDITION_FIELDS.has(field)) throw orgSpecific(`filterConditions.${field}`);
     }
   }
+  const selected = orgSpecificSelectionField(record.selection);
+  if (selected !== null) throw orgSpecific(`selection.filter.${selected}`);
 }
