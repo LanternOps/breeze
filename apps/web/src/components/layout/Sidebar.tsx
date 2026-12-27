@@ -111,6 +111,8 @@ type SidebarMode = 'open' | 'hover' | 'collapsed';
 type NavSurface = 'sidebar' | 'mobile' | 'flyout';
 /** What the link is there: a daily page or Settings, a page in an area, or the user's pin. */
 type NavPlacement = 'main' | 'section' | 'pinned';
+/** An 18px icon in a 20px column, in scale with 13px text. */
+const ROW_ICON = 'mx-px h-[18px] w-[18px]';
 
 // ---------------------------------------------------------------------------
 // Path tracking (reactive across Astro View Transitions)
@@ -1280,7 +1282,7 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
         onClick={surface === 'mobile' ? () => closeMobileMenu() : undefined}
         data-nav-row={placement === 'section' ? 'page' : 'main'}
         className={cn(
-          'relative flex min-w-0 flex-1 items-center gap-3 rounded-md text-sm transition-colors',
+          'relative flex min-w-0 flex-1 items-center gap-3 rounded-md text-[13px]/5 transition-colors',
           // Inside the row: an open area clips an outline drawn outside it.
           'focus-visible:-outline-offset-2',
           placement === 'section' ? 'py-[5px]' : 'py-2',
@@ -1300,10 +1302,10 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
             ? 'bg-primary text-primary-foreground focus-visible:outline-primary-foreground'
             : isActive
               ? 'bg-muted text-foreground'
-              : 'text-foreground/80 hover:bg-muted hover:text-foreground'
+              : 'text-foreground hover:bg-muted'
         )}
       >
-        {placement !== 'section' && <item.icon className={cn('h-5 w-5 shrink-0', !isFilled && 'text-muted-foreground')} aria-hidden="true" />}
+        {placement !== 'section' && <item.icon className={cn('shrink-0', labels ? ROW_ICON : 'h-5 w-5', !isFilled && 'text-muted-foreground')} aria-hidden="true" />}
         {/* The icon rail still names every link: the tooltip (`title`) is not
             reliably announced, and is absent on touch. */}
         {labels ? <span data-nav-label="" className="truncate flex-1">{label}</span> : <span className="sr-only">{railLabel}</span>}
@@ -1434,9 +1436,9 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
                     title={entry.label}
                     onClick={forMobileOverlay ? () => closeMobileMenu() : undefined}
                     data-nav-row="recent"
-                    className="flex items-center gap-3 rounded-md px-3 py-1 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:-outline-offset-2"
+                    className="flex items-center gap-3 rounded-md px-3 py-1 text-[13px]/5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:-outline-offset-2"
                   >
-                    {/* Same column as the 20px menu icons, so the names line up. */}
+                    {/* Same 20px column as the menu icons, so the names line up. */}
                     <Icon className="mx-[3px] h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                     <span className="truncate">{entry.label}</span>
                   </a>
@@ -1491,28 +1493,37 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
   // --- A section's links, grouped under their headings ----------------------
   const renderSectionItems = (section: NavSection, surface: NavSurface) =>
     groupByHeading(section.items.filter(isNavItemVisible)).map((run, index) => {
+      // Each group hangs on its own line, under the area's icon. The line stops
+      // at a heading, which stands out at the edge like Pinned and Recent.
+      const pages = (
+        <div
+          data-nav-line=""
+          className={cn(
+            'space-y-px',
+            surface !== 'flyout' && 'relative before:absolute before:inset-y-0.5 before:left-[22px] before:w-px before:bg-border',
+          )}
+        >
+          {run.items.map((item) => renderNavItem(item, surface, 'section'))}
+        </div>
+      );
       if (!run.heading) {
-        return (
-          // Clear of the group above, so these do not read as part of it.
-          <div key={`run:${index}`} className={cn('space-y-px', index > 0 && 'pt-3')}>
-            {run.items.map((item) => renderNavItem(item, surface, 'section'))}
-          </div>
-        );
+        // Clear of the group above, so these do not read as part of it.
+        return <div key={`run:${index}`} className={cn(index > 0 && 'pt-4')}>{pages}</div>;
       }
       const heading = section.headings?.[run.heading];
       const headingId = `nav-heading-${section.id}-${run.heading}${surface === 'sidebar' ? '' : `-${surface}`}`;
       return (
-        <div key={`heading:${run.heading}`} role="group" aria-labelledby={headingId} className="space-y-px">
+        <div key={`heading:${run.heading}`} role="group" aria-labelledby={headingId}>
           <div
             id={headingId}
             data-testid={`nav-heading-${run.heading}`}
-            className={cn('px-3 pb-0.5 text-xs font-semibold text-muted-foreground', index > 0 ? 'pt-3' : 'pt-1.5', surface !== 'flyout' && 'pl-11')}
+            className={cn('px-3 pb-1 text-xs font-semibold text-muted-foreground', index > 0 ? 'pt-3.5' : 'pt-2')}
           >
             {heading
               ? t(/* i18n-dynamic */ heading.labelKey, { defaultValue: heading.label })
               : run.heading}
           </div>
-          {run.items.map((item) => renderNavItem(item, surface, 'section'))}
+          {pages}
         </div>
       );
     });
@@ -1555,9 +1566,9 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
             data-nav-row="main"
             // The strongest text at rest, open or shut: a row that opens an area
             // must not look like a row that opens a page.
-            className="flex w-full cursor-pointer items-center gap-3 rounded-md px-3 py-2 text-left text-sm font-semibold text-foreground transition-colors hover:bg-muted focus-visible:-outline-offset-2"
+            className="flex w-full cursor-pointer items-center gap-3 rounded-md px-3 py-2 text-left text-[13px]/5 font-semibold text-foreground transition-colors hover:bg-muted focus-visible:-outline-offset-2"
           >
-            <section.icon className={cn('h-5 w-5 shrink-0', !expanded && 'text-muted-foreground')} aria-hidden="true" />
+            <section.icon className={cn('shrink-0', ROW_ICON, !expanded && 'text-muted-foreground')} aria-hidden="true" />
             <span className="min-w-0 flex-1 truncate">{sectionLabel}</span>
             {section.feature && (
               <span className="contents text-muted-foreground"><MaturityBadge feature={section.feature} variant="nav" /></span>
@@ -1586,10 +1597,8 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
             aria-hidden={!expanded}
             inert={!expanded || undefined}
           >
-            {/* The line drops from the area's icon and ends with its last page. */}
-            <div className="relative before:absolute before:bottom-1 before:left-[22px] before:top-0 before:w-px before:bg-border">
-              {renderSectionItems(section, surface)}
-            </div>
+            {/* The space is inside the clipped box: padding on the box itself would show while shut. */}
+            <div><div className="pb-2">{renderSectionItems(section, surface)}</div></div>
           </div>
         )}
         {/* In collapsed mode, show nothing for children */}

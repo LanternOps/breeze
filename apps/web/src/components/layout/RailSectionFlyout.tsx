@@ -146,7 +146,7 @@ export default function RailSectionFlyout({ sectionId, label, icon: Icon, active
             if ((event.target as HTMLElement).closest('a[href]')) setOpen(false);
           }}
         >
-          <div className="px-3 pb-1.5 pt-1 text-sm font-semibold text-foreground">
+          <div className="px-3 pb-1.5 pt-1 text-[13px]/5 font-semibold text-foreground">
             {label}
           </div>
           <div className="space-y-0.5">{renderLinks()}</div>

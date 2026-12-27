@@ -209,7 +209,7 @@ components:
     padding: "2px 6px"
   nav-item:
     backgroundColor: "transparent"
-    textColor: "hsl(224 28% 14% / 0.8)"
+    textColor: "{colors.foreground}"
     typography: "{typography.body-strong}"
     rounded: "{rounded.md}"
     padding: "8px 12px"
@@ -347,7 +347,7 @@ Technicians can swap the brand face for the OS font (`<html data-font="system">`
 - **Title** (600, 1.125rem, line-height 1.556): card and section titles. `font-semibold text-lg` is the most common heading recipe (474 identical class strings).
 - **Title-sm** (600, 1rem, line-height 1.5): dialog, drawer, confirm, and empty-state titles.
 - **Body** (400, 0.875rem, line-height 1.43): table cells, form fields, descriptions, toasts. It is the console's prevailing size (`text-sm`, about 10,900 uses). Descriptions under page titles cap at `max-w-prose`.
-- **Body-strong** (500, 0.875rem): buttons, nav items, tabs, field labels. Medium is the default emphasis (`font-medium` about 6,500 uses, against `font-semibold` 2,100 and `font-bold` 125).
+- **Body-strong** (500, 0.875rem): buttons, tabs, field labels. Medium is the default emphasis (`font-medium` about 6,500 uses, against `font-semibold` 2,100 and `font-bold` 125).
 - **Label** (500, 0.75rem, line-height 1.333): metadata, helper text, chips, timestamps (`text-xs`, about 7,200 uses).
 - **Label-caps** (600, 0.75rem, 0.025em tracking, uppercase): older hand-drawn table headers (`text-xs font-semibold uppercase tracking-wide text-muted-foreground`, 232 class strings). It is not the table-header style: table headers are sentence case (see Tables).
 - **Figure** (700, 1.5rem, tabular figures): KPI and stat-tile numbers.
@@ -466,7 +466,7 @@ There is no shared Button, Input, Card, or Badge component; those primitives are
 - **Switch:** a 24×44px fully round track with a hairline border.
 
 ### Navigation
-- **Sidebar** (`layout/Sidebar.tsx`, signature): `bg-card` with a hairline right edge and a brand header: a wide partner logo takes the row in place of the name (32px high), a square one sits at 28px beside it, and the rail shows neither. In dark mode a partner logo keeps a white plate, since logos are made for white paper. It has three levels, and each is told apart by more than size: **area headers** (Fleet, Security) are 14px semibold in full ink, open or shut; **daily and pinned pages** are 14px medium at 80% ink with a 20px muted icon; **pages inside an area** are 14px regular at 80% ink, with no icon, hung on a hairline that drops from the area's icon. **Group headings** (Pinned, Recent, Respond) are 12px semibold, muted, sentence case, never uppercase, with more space above than below. Recent entries are regular and muted. Rows are 36px, 30px inside an area and 28px in Recent, with a 6px radius. **The active item is a filled slate-blue pill** (`bg-primary text-primary-foreground`, `aria-current="page"`); hover washes `muted`. Beta is plain 12px muted text here, not a boxed tag (`MaturityBadge variant="nav"`). The collapsed rail centres icons and keeps `sr-only` labels.
+- **Sidebar** (`layout/Sidebar.tsx`, signature): `bg-card` with a hairline right edge and a brand header: a wide partner logo takes the row in place of the name (32px high), a square one sits at 28px beside it, and the rail shows neither. In dark mode a partner logo keeps a white plate, since logos are made for white paper. Every row is 13px on a 20px line, one step below body, so more names fit and the rows breathe; this size is for the menu only. Three levels share it, and each is told apart by weight and place: **area headers** (Fleet, Security) are semibold, open or shut; **daily and pinned pages** are medium with an 18px muted icon; **pages inside an area** are regular, with no icon, hung on a hairline under the area's icon. All three are full ink. **Group headings** (Pinned, Recent, Respond) are 12px semibold, muted, sentence case, never uppercase, with more space above than below. They stand at the outer edge, and the hairline stops at them, so each group hangs on its own line. Recent entries are regular and muted. Rows are 36px, 30px inside an area and 28px in Recent, with a 6px radius. **The active item is a filled slate-blue pill** (`bg-primary text-primary-foreground`, `aria-current="page"`); hover washes `muted`. Beta is plain 12px muted text here, not a boxed tag (`MaturityBadge variant="nav"`). The collapsed rail centres icons and keeps `sr-only` labels.
 - **Header** (`layout/Header.tsx`): the `bg-card` band described in Layout, holding the org switcher and the user menu among other controls.
 - **Tabs** (`shared/OverflowTabs.tsx`): underline tabs on a hairline base. Each tab is 14px medium with `12px 4px` padding and a 2px bottom rule; active is a primary rule with primary text, inactive is muted with a muted-foreground rule on hover. Tabs that do not fit collapse into a "More" menu, and keyboard focus draws an inset ring.
 - **Page header** (`shared/PageHeader.tsx`): an optional 36px `muted` icon tile (8px radius), a Headline title, a muted description capped at `max-w-prose`, and actions right-aligned. It stacks below `md`.

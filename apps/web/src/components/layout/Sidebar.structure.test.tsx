@@ -223,7 +223,20 @@ describe('type roles', () => {
     }
     const page = screen.getByRole('link', { name: 'CIS Benchmarks' });
     expect(cls(page)).toMatch(/\bfont-normal\b/);
-    expect(cls(page)).toMatch(/\btext-foreground\/80\b/);
+    expect(cls(page)).toMatch(/(^|\s)text-foreground(\s|$)/);
+  });
+
+  it('breaks the line at every heading: each group of pages hangs on its own', () => {
+    render(<Sidebar currentPath="/dns-security" />);
+    const security = screen.getByTestId('nav-section-security');
+    const lines = security.querySelectorAll('[data-nav-line]');
+    // Overview, Respond, Protect, Comply.
+    expect(lines).toHaveLength(4);
+    for (const line of lines) expect(line.querySelector('[data-testid^="nav-heading-"]')).toBeNull();
+    // The heading stands at the outer edge, level with Pinned and Recent, not over the page names.
+    const heading = cls(screen.getByTestId('nav-heading-respond'));
+    expect(heading).not.toMatch(/\bpl-11\b/);
+    expect(cls(screen.getByRole('link', { name: 'CIS Benchmarks' }))).toMatch(/\bpl-11\b/);
   });
 
   it('makes an area header the strongest text at rest, open or shut, so it never reads as a page', () => {
@@ -234,6 +247,8 @@ describe('type roles', () => {
       expect(header).toMatch(/(^|\s)text-foreground(\s|$)/);
     }
     expect(cls(screen.getByRole('link', { name: 'Alerts' }))).toMatch(/\bfont-medium\b/);
+    // One size for every row: the levels differ by weight, tone and place.
+    for (const row of document.querySelectorAll('[data-nav-row]')) expect(cls(row)).toContain('text-[13px]');
   });
 
   it('keeps the approvals count readable on the open page', async () => {
