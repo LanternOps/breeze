@@ -1521,6 +1521,7 @@
         "noEmailService": "Proposition marquée comme Envoyée, mais aucun courriel n'a été remis — le service de courriel n'est pas configuré sur ce serveur.",
         "pdfRenderFailed": "Proposition marquée comme Envoyée, mais le PDF n'a pas pu être généré, aucun courriel n'a donc été remis. Vérifiez les fichiers de contrat joints, puis renvoyez-la.",
         "sendFailed": "Proposition marquée comme Envoyée, mais le courriel n'a pas pu être remis. Vérifiez l'adresse, puis renvoyez.",
+        "sendUnconfirmed": "Proposition marquée comme Envoyée, mais Breeze n'a pas pu confirmer l'envoi du courriel. Demandez au client s'il l'a reçu, ou renvoyez.",
         "shareLinkHint": "Utilisez « {{action}} » sur cette proposition pour copier le lien et l’envoyer vous-même."
       },
       "sendError": "Impossible d'envoyer la proposition.",

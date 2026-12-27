@@ -1521,6 +1521,7 @@
         "noEmailService": "Proposal marked Sent, but no email was delivered — email is not configured on this server.",
         "pdfRenderFailed": "Proposal marked Sent, but the PDF could not be generated, so no email was delivered. Check the attached contract files, then resend.",
         "sendFailed": "Proposal marked Sent, but the email could not be delivered. Check the address, then resend.",
+        "sendUnconfirmed": "Proposal marked Sent, but Breeze could not confirm that the email went out. Ask the customer if it arrived, or resend.",
         "shareLinkHint": "Use \"{{action}}\" on this proposal to copy the link and send it yourself."
       },
       "sendError": "Could not send the proposal.",

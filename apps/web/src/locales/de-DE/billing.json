@@ -1521,6 +1521,7 @@
         "noEmailService": "Vorschlag als Gesendet markiert, aber es wurde keine E-Mail zugestellt — E-Mail ist auf diesem Server nicht konfiguriert.",
         "pdfRenderFailed": "Vorschlag als Gesendet markiert, aber das PDF konnte nicht erstellt werden, daher wurde keine E-Mail zugestellt. Prüfen Sie die angehängten Vertragsdateien und senden Sie erneut.",
         "sendFailed": "Vorschlag als Gesendet markiert, aber die E-Mail konnte nicht zugestellt werden. Prüfen Sie die Adresse und senden Sie dann erneut.",
+        "sendUnconfirmed": "Vorschlag als Gesendet markiert, aber Breeze konnte nicht bestätigen, dass die E-Mail verschickt wurde. Fragen Sie den Kunden, ob sie angekommen ist, oder senden Sie erneut.",
         "shareLinkHint": "Verwenden Sie „{{action}}“ bei diesem Vorschlag, um den Link zu kopieren und selbst zu versenden."
       },
       "sendError": "Der Vorschlag konnte nicht gesendet werden.",

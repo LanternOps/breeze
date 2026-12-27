@@ -6,6 +6,7 @@ import { quotes } from '../db/schema/quotes';
 import { getBullMQConnection } from '../services/redis';
 import { captureException } from '../services/sentry';
 import { writeAuditEvent, requestLikeFromSnapshot } from '../services/auditEvents';
+import { failOverdueScheduledSends, failUnconfirmedSends } from '../services/quoteSendRecovery';
 import { attachWorkerObservability } from './workerObservability';
 
 /**
@@ -14,6 +15,8 @@ import { attachWorkerObservability } from './workerObservability';
  * the portal+public read paths (see quoteExpiry.ts) so the lifecycle converges:
  * the guard blocks accept the instant a quote expires; the sweep makes the status
  * column reflect that for lists/filters and the `quotes_expiry_idx` partial index.
+ *
+ * The same tick marks sends that never finished: see services/quoteSendRecovery.ts.
  *
  * Runs every 15 minutes. Expiry is date-granular, so a tighter cadence buys little;
  * the read-time guard already covers the sub-sweep window. Stays inside
@@ -117,16 +120,46 @@ export async function expireQuotes(): Promise<number> {
   return rows.length;
 }
 
+/**
+ * One tick: expired quotes, then sends that never finished (#15344). Each part
+ * has its own transaction and all of them run; the first error is thrown at the
+ * end, so the job is still reported as failed.
+ */
+export async function runQuoteReaperPass(
+  now: Date = new Date(),
+): Promise<{ reaped: number; overdueSchedules: number; unconfirmedSends: number }> {
+  const errors: unknown[] = [];
+  const part = async <T>(fn: () => Promise<T>, empty: T): Promise<T> => {
+    try { return await runWithSystemDbAccess(fn); } catch (err) { errors.push(err); return empty; }
+  };
+  const reaped = await part(expireQuotes, 0);
+  const overdue = await part(() => failOverdueScheduledSends(now), []);
+  const unconfirmed = await part(() => failUnconfirmedSends(now), []);
+  if (overdue.length > 0) {
+    console.warn('[QuoteExpiryReaper] scheduled send never ran; marked as failed', `quoteIds=${overdue.join(',')}`);
+  }
+  if (unconfirmed.length > 0) {
+    console.warn('[QuoteExpiryReaper] email step of a sent quote never ended; marked as unconfirmed', `quoteIds=${unconfirmed.join(',')}`);
+  }
+  if (overdue.length > 0 || unconfirmed.length > 0) {
+    captureException(new Error(
+      `quote sends that never finished: scheduled=${overdue.length} unconfirmed=${unconfirmed.length}`,
+    ));
+  }
+  if (errors.length > 0) throw errors[0];
+  return { reaped, overdueSchedules: overdue.length, unconfirmedSends: unconfirmed.length };
+}
+
 function createWorker(): Worker<ReaperJobData> {
   return new Worker<ReaperJobData>(
     QUEUE_NAME,
     async (_job: Job<ReaperJobData>) => {
       try {
-        const reaped = await runWithSystemDbAccess(expireQuotes);
-        if (reaped > 0) {
-          console.log(`[QuoteExpiryReaper] Expired ${reaped} quote(s)`);
+        const result = await runQuoteReaperPass();
+        if (result.reaped > 0) {
+          console.log(`[QuoteExpiryReaper] Expired ${result.reaped} quote(s)`);
         }
-        return { reaped };
+        return result;
       } catch (err) {
         console.error('[QuoteExpiryReaper] Run failed:', err);
         captureException(err instanceof Error ? err : new Error(String(err)));

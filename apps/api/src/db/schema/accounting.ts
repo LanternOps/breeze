@@ -128,7 +128,10 @@ export const accountingEntityMappings = pgTable('accounting_entity_mappings', {
   // once QuickBooks confirms (or gives up loudly after
   // PAYMENT_DELETE_UNRESOLVED_GRACE_MS), so retaining it is safe for erasure
   // and bounded in time. Both sweeps log the count they left behind.
-  pendingOp: text('pending_op').$type<'push' | 'delete'>(),
+  //
+  // An `invoice` row owes 'push' (from the issue transaction) or 'void' (from
+  // the void transaction); see services/accounting/accountingInvoiceOutbox.ts.
+  pendingOp: text('pending_op').$type<'push' | 'delete' | 'void'>(),
   // When the CURRENT `pending_op` started being owed. Written by every writer
   // that begins a new debt, left alone by the ones that merely keep an existing
   // one. It is what the delete worker's PAYMENT_DELETE_UNRESOLVED_GRACE_MS is
@@ -170,8 +173,11 @@ export const accountingEntityMappings = pgTable('accounting_entity_mappings', {
   // Worker lease. A claim is a compare-and-set on (pending_op IS NOT NULL AND
   // (claimed_at IS NULL OR claimed_at < now() - 10 min)).
   claimedAt: timestamp('claimed_at', { withTimezone: true }),
-  // Consecutive failed attempts at `pending_op`, incremented by every error
-  // stamp and reset to 0 when the invoice fan-out re-owns the row. The unit is
+  // INVOICE rows count started attempts instead: 0 on an owed push means that
+  // nothing was ever sent, so the invoice cannot be in the books yet.
+  //
+  // PAYMENT rows: consecutive failed attempts at `pending_op`, incremented by every
+  // error stamp and reset to 0 when the invoice fan-out re-owns the row. The unit is
   // an ATTEMPT, not a sweep: BullMQ retries a retryable failure five times per
   // enqueue, so five attempts is roughly one 15-minute sweep. A `push` row that
   // reaches PAYMENT_PUSH_MAX_ATTEMPTS (100, ~5 h) gives up — `pending_op`
@@ -222,7 +228,7 @@ export const accountingEntityMappings = pgTable('accounting_entity_mappings', {
   ),
   pendingOpCheck: check(
     'accounting_entity_mappings_pending_op_chk',
-    sql`${table.pendingOp} IS NULL OR ${table.pendingOp} IN ('push', 'delete')`,
+    sql`${table.pendingOp} IS NULL OR ${table.pendingOp} IN ('push', 'delete', 'void')`,
   ),
   terminalReasonCheck: check(
     'accounting_entity_mappings_terminal_reason_chk',

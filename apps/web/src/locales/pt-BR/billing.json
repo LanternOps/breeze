@@ -1521,6 +1521,7 @@
         "noEmailService": "Proposta marcada como Enviada, mas nenhum e-mail foi entregue — o e-mail não está configurado neste servidor.",
         "pdfRenderFailed": "Proposta marcada como Enviada, mas o PDF não pôde ser gerado, portanto nenhum e-mail foi entregue. Verifique os arquivos de contrato anexados e envie novamente.",
         "sendFailed": "Proposta marcada como Enviada, mas o e-mail não pôde ser entregue. Verifique o endereço e envie novamente.",
+        "sendUnconfirmed": "Proposta marcada como Enviada, mas o Breeze não conseguiu confirmar o envio do e-mail. Pergunte ao cliente se ele chegou ou envie novamente.",
         "shareLinkHint": "Use \"{{action}}\" nesta proposta para copiar o link e enviá-lo você mesmo."
       },
       "sendError": "Não foi possível enviar a proposta.",
