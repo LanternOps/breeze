@@ -114,3 +114,38 @@ PR head is now `69927075f5`. `origin/main` had not moved. All points held in the
 
 - Do not rely on the capture phase of `hashchange`: read `newURL` of the event.
 - `describe` of the bar can add to the usual chip text with `conditionText`.
+
+## Round 3
+
+Commit `06d4017fd8` on `feature/14884-shared-ui-parts/wave-14890`, now the head of PR #15327. `origin/main` had not moved.
+
+| Point | What changed | Red first |
+|---|---|---|
+| 1. Built-in scripts and the write permission | The button beside the filters is shown under the check the header's button uses (`canWrite`). An old `origin=system` link opens the library for everybody. Without the permission the window has no Import button, no "Import into" and no "Import scripts into your organization"; the scripts, search and category stay | yes: `ScriptsPage.links.test.tsx`, "a person who may not write scripts" |
+| 2. Apply for a refused value | In the bar's chip editor (`ActiveChips.tsx`, `ConditionEditor.tsx`) Apply is off while the list's `supports` refuses the value, and the reason stands beside it. A click outside or on the chip does not apply it either. It holds for a chip and for a field just added, on every list with the shared bar | yes: `ActiveChips.test.tsx`, and with 2.5 months in `ScriptList.filterBar.test.tsx` |
+
+A link with a part of a month still holds the list and gives the reason; a test holds that. A chip that came refused from a link has Apply off until its value is one the list takes.
+
+`ScriptsPage.library.test.tsx` now signs in a person with the write permission, because its tests open the library with the button.
+
+### Checks
+
+| Check | Result |
+|---|---|
+| `components/scripts` | 39 files, 745 passed |
+| `components/shared`, `components/filters` | 114 files, 1784 passed |
+| `components/devices` | 399 files, 6467 passed |
+| `components/alerts`, `components/tickets`, `lib/__tests__`, `locales`, `lib/i18n` | 232 files, 4089 passed |
+| ESLint, scripts and shared filter | clean |
+| `pnpm pre-pr` | 59 passed, 1 failed: `typecheck @breeze/api` was killed for lack of memory. **No result; left to CI.** The type checks of web and shared passed |
+
+The API contract tests were not run again: only web files changed since round 2. No review round and no new scan request, as this round asked for none.
+
+### Not verified
+
+- Neither point was looked at in a browser this round.
+- The page against a running API.
+
+### For the owner
+
+The rows of **Advanced** have no Apply: a complete row reaches the list at once. A part of a month typed there still holds the list, with the reason in the bar and the text about a link in the list. This round was about Apply, so that is unchanged.
