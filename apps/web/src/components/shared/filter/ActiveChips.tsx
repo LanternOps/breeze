@@ -95,7 +95,12 @@ export function ActiveChips(props: ActiveChipsProps) {
             {presetChip.label}
             <button
               type="button"
-              onClick={presetChip.onRemove}
+              onClick={(event) => {
+                presetChip.onRemove?.();
+                // The button goes away with its chip. A page that has put the focus somewhere itself keeps it there.
+                const { activeElement } = document;
+                if (activeElement === event.currentTarget || activeElement === document.body) focusFallback();
+              }}
               aria-label={t('filterBar.remove', { filter: presetChip.label })}
               className={REMOVE}
             >

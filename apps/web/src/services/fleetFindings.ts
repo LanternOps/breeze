@@ -217,7 +217,8 @@ function buildQuery(filters: FleetFindingFilters): string {
 }
 
 /** Reads throw on failure so callers render an explicit error state — never an
- *  empty list that reads as "the fleet is clean". */
+ *  empty list that reads as "the fleet is clean". The error carries the status
+ *  and the body, so a refusal does not read as a failure that can pass. */
 async function readJson<T>(path: string, fallback: string): Promise<T> {
   // runaction-exempt: read-only helper — always a GET.
   const res = await fetchWithAuth(path);
@@ -228,7 +229,7 @@ async function readJson<T>(path: string, fallback: string): Promise<T> {
     } catch {
       body = null;
     }
-    throw new Error(extractApiError(body, fallback));
+    throw new ActionError(extractApiError(body, fallback), res.status, undefined, body);
   }
   return (await res.json()) as T;
 }
@@ -239,8 +240,8 @@ export async function listFindings(
   // The list follows the organization switcher (#13852): with no explicit
   // `orgId`, fetchWithAuth adds the switcher's organization when one is picked,
   // and adds nothing on "All organizations", where the API answers for every
-  // organization the caller may see. An explicit `orgId` (the page's own
-  // dropdown, offered only on "All organizations") is sent as given.
+  // organization the caller may see. An explicit `orgId` (the list's own
+  // filter, offered only on "All organizations") is sent as given.
   return readJson<FleetFindingListResult>(
     `/fleet/findings${buildQuery(filters)}`,
     'Failed to load fleet findings'
@@ -316,7 +317,9 @@ export async function getRun(runId: string): Promise<FleetRemediationRunDetail> 
 export async function patchFinding(
   id: string,
   action: FleetFindingLifecycleAction,
-  notes?: string
+  notes?: string,
+  /** One of several: the caller says how all of them went, so this one shows no message. */
+  batch?: { errorFallback: string }
 ): Promise<FleetFinding> {
   return runAction<FleetFinding>({
     request: () =>
@@ -325,8 +328,9 @@ export async function patchFinding(
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(notes ? { action, notes } : { action }),
       }),
-    errorFallback: LIFECYCLE_FAILURE[action],
-    successMessage: LIFECYCLE_SUCCESS[action],
+    errorFallback: batch?.errorFallback ?? LIFECYCLE_FAILURE[action],
+    successMessage: batch ? undefined : LIFECYCLE_SUCCESS[action],
+    suppressErrorToast: batch ? () => true : undefined,
     onUnauthorized: () => {
       window.location.href = '/login';
     },
