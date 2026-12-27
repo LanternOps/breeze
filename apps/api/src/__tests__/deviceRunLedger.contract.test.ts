@@ -18,8 +18,10 @@
  * What it cannot see:
  *   - results kept inside a JSON column: disaster recovery keeps the result of
  *     each device in `dr_executions.results`, so it is not found at all;
- *   - a table that lacks one of the three under these names, such as
- *     `backup_jobs`, which is itself the job and links to no command or parent;
+ *   - a table that lacks one of the three under these names. Known ones that do
+ *     track an operation on devices: `backup_jobs` and `sensitive_data_scans`
+ *     link to no command or parent, and `ai_operator_task_targets` links to a
+ *     task, which is not one of the parent words;
  *   - tables of extensions (`ee/`), which are not in `db/schema`.
  *
  * Tables that exist only in SQL are covered by
@@ -35,14 +37,12 @@ import {
 
 const tables = describeDrizzleSchema(schema);
 const found = findDeviceRunLedgers(tables);
-/** SQL-only tables are the database test's to find. */
-const reviewedInDrizzle = Object.fromEntries(Object.entries(REVIEWED_LEDGERS).filter(([, entry]) => !entry.sqlOnly));
 
 const parents = pgTable('synthetic_campaign_runs', { id: uuid('id').primaryKey() });
 
 describe('device run ledgers in the Drizzle schema', () => {
   it('are exactly the reviewed ones', () => {
-    const problems = ledgerProblems(found, reviewedInDrizzle);
+    const problems = ledgerProblems(found, REVIEWED_LEDGERS, 'drizzle');
     if (problems.length > 0) expect.fail(problems.join('\n\n'));
   });
 
@@ -106,6 +106,23 @@ describe('the detector finds', () => {
   });
 });
 
+describe('the detector follows a foreign key', () => {
+  const linkedTo = (name: string, parent: string): TableDescription => ({
+    name,
+    columns: [{ name: 'origin', type: 'uuid' }, { name: 'device_id', type: 'uuid' }, { name: 'state', type: 'text' }],
+    references: [parent],
+  });
+
+  it.each(['x_runs', 'x_jobs', 'x_batches', 'x_sweeps', 'x_deployments', 'x_requests'])('to %s', (parent) => {
+    expect(isDeviceRunLedger(linkedTo('synthetic_child', parent))).toBe(true);
+  });
+
+  it('but not to a table of another kind, nor to itself', () => {
+    expect(isDeviceRunLedger(linkedTo('synthetic_child', 'organizations'))).toBe(false);
+    expect(isDeviceRunLedger(linkedTo('synthetic_jobs', 'synthetic_jobs'))).toBe(false);
+  });
+});
+
 describe('the detector does not find', () => {
   it('group membership', () => {
     const groups = pgTable('synthetic_groups', { id: uuid('id').primaryKey() });
@@ -128,6 +145,13 @@ describe('the detector does not find', () => {
     expect(isDeviceRunLedger(describeDrizzleTable(table))).toBe(false);
   });
 
+  it('a text column that ends in device_id, which names something other than a device row', () => {
+    const table = pgTable('synthetic_vendor_link', {
+      vendorDeviceId: text('vendor_device_id').notNull(), jobId: uuid('job_id'), status: text('status').notNull(),
+    });
+    expect(isDeviceRunLedger(describeDrizzleTable(table))).toBe(false);
+  });
+
   it('a table that has only two of the three', () => {
     const device = { name: 'device_id', type: 'uuid' };
     const state = { name: 'status', type: 'text' };
@@ -140,20 +164,29 @@ describe('the detector does not find', () => {
 
 describe('the comparison names the table and what to do', () => {
   const entry = { class: 'one device', reason: 'A synthetic entry.' } as const;
+  const sources = ['drizzle', 'database'] as const;
 
-  it('for a table nobody reviewed', () => {
-    const [problem, ...rest] = ledgerProblems(['new_table', 'known'], { known: entry });
+  it.each(sources)('for a table nobody reviewed (%s)', (source) => {
+    const [problem, ...rest] = ledgerProblems(['new_table', 'known'], { known: entry }, source);
     expect(rest).toEqual([]);
-    expect(problem).toMatch(/^new_table: not reviewed\..*Reuse an existing run feature, or add "new_table"/s);
+    expect(problem).toMatch(/^new_table: not reviewed\..*Reuse an existing run feature, or add "new_table".*sqlOnly/s);
   });
 
-  it('for a stale entry', () => {
-    const [problem, ...rest] = ledgerProblems(['known'], { known: entry, gone: entry });
+  it.each(sources)('for a stale entry (%s)', (source) => {
+    const [problem, ...rest] = ledgerProblems(['known'], { known: entry, gone: entry }, source);
     expect(rest).toEqual([]);
     expect(problem).toMatch(/^gone: stale entry\..*Remove "gone"/s);
   });
 
-  it('and says nothing when both agree', () => {
-    expect(ledgerProblems(['known'], { known: entry })).toEqual([]);
+  it.each(sources)('and says nothing when both agree (%s)', (source) => {
+    expect(ledgerProblems(['known'], { known: entry }, source)).toEqual([]);
+  });
+
+  it('for a table that exists only in SQL', () => {
+    const reviewed = { sql_table: { ...entry, sqlOnly: true } } as const;
+    expect(ledgerProblems([], reviewed, 'drizzle')).toEqual([]);
+    expect(ledgerProblems(['sql_table'], reviewed, 'database')).toEqual([]);
+    expect(ledgerProblems([], reviewed, 'database')).toEqual([expect.stringMatching(/^sql_table: stale entry\./)]);
+    expect(ledgerProblems(['sql_table'], reviewed, 'drizzle')).toEqual([expect.stringMatching(/^sql_table: marked `sqlOnly`/)]);
   });
 });

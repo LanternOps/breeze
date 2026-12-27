@@ -54,7 +54,7 @@ Aim for files under ~500 lines, by judgment, not as a hard rule. Declarative fil
 Every device list mounts `DeviceListView` (`apps/web/src/components/devices/list/DeviceListView.tsx`); never draw device rows by hand. `no-new-device-tables.test.ts` enforces it.
 
 ### Operations on several devices
-A feature that runs an operation on several devices reuses an existing run feature, or states in the PR why it needs its own tables. `deviceRunLedger.contract.test.ts` enforces it.
+A feature that runs an operation on several devices reuses an existing run feature, or states in the PR why it needs its own tables. `deviceRunLedger.contract.test.ts` enforces it for new tables; its header says what it cannot see.
 
 ### URL State in Components
 Use `window.location.hash` for transient UI state (selected tab, selected list item) — see `DeviceDetails.tsx`, `OrganizationsPage.tsx`. Not query params.

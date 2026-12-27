@@ -39,7 +39,7 @@ describe('device run ledgers in the migrated database', () => {
   it('are exactly the reviewed ones', async () => {
     const found = findDeviceRunLedgers(await describeDatabase(getTestDb()));
     expect(found).toEqual(expect.arrayContaining(['fleet_remediation_run_targets', 'software_removal_run_targets']));
-    const problems = ledgerProblems(found, REVIEWED_LEDGERS);
+    const problems = ledgerProblems(found, REVIEWED_LEDGERS, 'database');
     if (problems.length > 0) expect.fail(problems.join('\n\n'));
   });
 

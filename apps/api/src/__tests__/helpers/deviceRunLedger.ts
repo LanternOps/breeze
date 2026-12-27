@@ -64,14 +64,14 @@ export interface ReviewedLedger {
   class: (typeof LEDGER_CLASSES)[number];
   /** One sentence, checked against the table and its writer. */
   reason: string;
-  /** The table exists only in a migration, so only the database test can see it. */
+  /** Only the database shows that the table matches: it, or its foreign key, exists only in a migration. */
   sqlOnly?: true;
 }
 
 export const REVIEWED_LEDGERS: Record<string, ReviewedLedger> = {
   action_intents: {
     class: 'one device',
-    reason: 'One proposed action that waits for approval; its scope names at most one device.',
+    reason: 'One proposed action and its decision; its scope names at most one device, and an action on several names them in its arguments.',
   },
   agent_rollback_directives: {
     class: 'one device',
@@ -83,11 +83,11 @@ export const REVIEWED_LEDGERS: Record<string, ReviewedLedger> = {
   },
   ai_agent_runs: {
     class: 'one device',
-    reason: 'One run of an AI agent, about at most one device.',
+    reason: 'One run of an AI agent; its row names at most one device, and an analysis run keeps the devices it may read in a JSON column.',
   },
   ai_operator_tasks: {
     class: 'one device',
-    reason: 'One AI operator task whose row names at most one device.',
+    reason: 'One AI operator task; its row names at most one device, and the targets of a task are rows of ai_operator_task_targets.',
   },
   approval_requests: {
     class: 'one device',
@@ -151,7 +151,7 @@ export const REVIEWED_LEDGERS: Record<string, ReviewedLedger> = {
   },
   discovered_assets: {
     class: 'one device',
-    reason: 'One network asset found by discovery or added by hand; the device link and the last job are facts about the asset.',
+    reason: 'One network asset found by discovery, synced from UniFi or added by hand; the device link and the last job are facts about the asset.',
   },
   elevation_requests: {
     class: 'one device',
@@ -175,7 +175,7 @@ export const REVIEWED_LEDGERS: Record<string, ReviewedLedger> = {
   },
   patch_job_results: {
     class: 'separate',
-    reason: 'A result for each patch and not for each device: a device has one row for every approved patch, or one summary row without a patch.',
+    reason: 'A result for each patch and not for each device: a device has a row for each patch, and can also have a summary row without a patch.',
   },
   patch_rollbacks: {
     class: 'may share later',
@@ -183,7 +183,7 @@ export const REVIEWED_LEDGERS: Record<string, ReviewedLedger> = {
   },
   remediation_suggestions: {
     class: 'one device',
-    reason: 'One suggested fix for one alert or anomaly; both writers name a single device.',
+    reason: 'One suggested fix for one alert, anomaly, correlation group or root cause analysis; both writers name a single device.',
   },
   remote_sessions: {
     class: 'one device',
@@ -195,7 +195,7 @@ export const REVIEWED_LEDGERS: Record<string, ReviewedLedger> = {
   },
   script_executions: {
     class: 'separate',
-    reason: 'One script run on one device, with no parent batch on the row, because automations, monitors and approved proposals write the same rows.',
+    reason: 'One row for each device of a script run, but automations, monitors and approved proposals write the same rows, and no row names its batch.',
   },
   security_scans: {
     class: 'separate',
@@ -203,7 +203,7 @@ export const REVIEWED_LEDGERS: Record<string, ReviewedLedger> = {
   },
   software_removal_run_targets: {
     class: 'may share later',
-    reason: 'One request removes a title from many devices, with one row for each device and one command for each device that is not skipped.',
+    reason: 'One request removes a title from many devices, with one row for each device and one command for each installed version.',
   },
 };
 
@@ -211,13 +211,25 @@ const RULE = 'A table with a device, a state and a link to a command or a parent
   + 'Several features already have their own, and each has its own status words, timeout and stop.';
 const LIST = 'REVIEWED_LEDGERS in apps/api/src/__tests__/helpers/deviceRunLedger.ts';
 
-/** One message per difference between the tables found and the reviewed list; empty when they agree. */
-export function ledgerProblems(found: readonly string[], reviewed: Record<string, ReviewedLedger>): string[] {
+/**
+ * One message per difference between the tables found and the reviewed list;
+ * empty when they agree. The Drizzle schema cannot show a `sqlOnly` table.
+ */
+export function ledgerProblems(
+  found: readonly string[],
+  reviewed: Record<string, ReviewedLedger>,
+  source: 'drizzle' | 'database',
+): string[] {
   const unreviewed = found.filter((name) => !Object.hasOwn(reviewed, name)).map((name) =>
     `${name}: not reviewed. ${RULE} Reuse an existing run feature, or add "${name}" to ${LIST} `
-    + 'with a class and a one-sentence reason that a reviewer accepts.');
-  const stale = Object.keys(reviewed).filter((name) => !found.includes(name)).map((name) =>
-    `${name}: stale entry. No such table matches the rule any more. Remove "${name}" from ${LIST}, `
-    + 'or, if the table still tracks an operation on devices under other column names, extend the detector.');
-  return [...unreviewed, ...stale];
+    + 'with a class and a one-sentence reason that a reviewer accepts '
+    + '(and `sqlOnly: true` if only the database test finds the table).');
+  const missing = Object.entries(reviewed).filter(([name]) => !found.includes(name));
+  const stale = missing.filter(([, entry]) => source === 'database' || !entry.sqlOnly).map(([name]) =>
+    `${name}: stale entry. No such table matches the rule in the ${source === 'drizzle' ? 'Drizzle schema' : 'database'}. `
+    + `Remove "${name}" from ${LIST}. If the table still tracks an operation on devices under other column names, `
+    + 'extend the detector; if only the database test finds it, set `sqlOnly: true`.');
+  const notSqlOnly = source === 'database' ? [] : found.filter((name) => reviewed[name]?.sqlOnly).map((name) =>
+    `${name}: marked \`sqlOnly\`, but the Drizzle schema shows it too. Remove \`sqlOnly\` from its entry in ${LIST}.`);
+  return [...unreviewed, ...stale, ...notSqlOnly];
 }
