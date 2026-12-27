@@ -2,7 +2,8 @@
  * Contract Worker
  *
  * BullMQ worker for the daily billing sweep: finds active contracts whose
- * next_billing_at is <= today, calls generateDueInvoice for each, and counts
+ * next_billing_at is <= today, calls generateDueInvoice for each (through
+ * contractAutoIssue.ts, which also issues and mails what the contract asks for), and counts
  * billed vs. failed. One contract failure never aborts the rest.
  *
  * Mirrors invoiceWorker.ts (queue, repeatable cron, init/shutdown, error
@@ -17,14 +18,12 @@ import { getBullMQConnection } from '../services/redis';
 import { captureException } from '../services/sentry';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import { contracts } from '../db/schema';
-import { generateDueInvoice } from '../services/contractService';
+import { generateDueInvoiceAndOweIssue, settleContractAutoIssue } from '../services/contractAutoIssue';
 import { runHourBlockCloseOutSweep } from '../services/contractHourBlockClose';
 import { runHourBlockAlertSweep } from '../services/contractHourBlockAlerts';
 import { buildAutomationEligibleOrgPredicate } from '../services/tenantStatus';
 import { billingEnabledOrgPredicate, isBillingDisabledError } from '../services/billingEnabled';
 import { runContractRenewalSweep } from '../services/contractRenewal';
-import { issueInvoice } from '../services/invoiceService';
-import { sendInvoiceEmail } from '../services/invoicePdf';
 import { jobSchedule } from './scheduleRegistry';
 import { attachWorkerObservability } from './workerObservability';
 
@@ -78,7 +77,7 @@ export async function runContractBillingSweep(asOf: Date = new Date()): Promise<
     let res;
     try {
       res = await runOutsideDbContext(() =>
-        withSystemDbAccessContext(() => generateDueInvoice(row.id, asOf))
+        withSystemDbAccessContext(() => generateDueInvoiceAndOweIssue(row.id, asOf))
       );
       if (res.generated) billed++;
       // #9243: the renewal sweep ran just before this and did not renew an
@@ -148,27 +147,11 @@ export async function runContractBillingSweep(asOf: Date = new Date()): Promise<
       continue;
     }
 
-    // Post-commit, best-effort auto-issue + email. The billing transaction has
-    // already committed (invoice drafted + period claimed + pointer advanced), so a
-    // failure here must NOT abort the sweep or count as a billing failure — the
-    // invoice is at worst left as a correctly-claimed draft, never re-billed.
-    // issueInvoice begins with a read (getOwnedInvoiceOr404) that requires an ambient
-    // db context — without one it connects as breeze_app with no GUC and the RLS
-    // policy returns false, making the invoice invisible. Wrap in a fresh system
-    // context (outside the already-committed billing txn) so reads resolve correctly.
-    if (res.generated && res.autoIssue && res.invoiceId && res.actor) {
-      try {
-        await runOutsideDbContext(() => withSystemDbAccessContext(async () => {
-          await issueInvoice(res.invoiceId!, res.actor!);
-          await sendInvoiceEmail(res.invoiceId!, res.actor!);
-        }));
-      } catch (err) {
-        // Billing switched off between the commit and the issue: the draft stays a draft.
-        if (isBillingDisabledError(err)) continue;
-        console.error('[ContractWorker] post-commit issue/send failed', `contractId=${row.id}`, `invoiceId=${res.invoiceId}`, err instanceof Error ? err.message : err);
-        captureException(err instanceof Error ? err : new Error(String(err)));
-      }
-    }
+    // After the billing commit: issue and mail. The period remembers that this is
+    // owed, so a failure here (or a process that stops here) is finished by a
+    // later pass (drainContractAutoIssues), never by billing the period again. It
+    // does not throw, and it is not a billing failure.
+    if (res.autoIssuePeriodId) await settleContractAutoIssue(res.autoIssuePeriodId, { first: true });
   }
 
   return { billed, failed, deferred };

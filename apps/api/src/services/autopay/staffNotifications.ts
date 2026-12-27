@@ -10,7 +10,9 @@ export interface AutopayStaffNotice {
   orgId: string; partnerId: string; invoiceId?: string; partnerOnly?: boolean;
   event: 'autopay.enrolled' | 'autopay.method_updated' | 'autopay.terms_accepted' | 'autopay.verification_failed'
     | 'autopay.stopped' | 'autopay.needs_attention' | 'autopay.skipped'
-    | 'payment.failed_final' | 'payment.ach_returned' | 'payment.unapplied' | 'payment.disputed';
+    | 'payment.failed_final' | 'payment.ach_returned' | 'payment.unapplied' | 'payment.disputed'
+    // The invoice of an auto-issue contract that Breeze could not finish (services/contractAutoIssue.ts).
+    | 'invoice.auto_issue_failed' | 'invoice.auto_send_failed';
   dedupeKey: string; message: string;
 }
 const TITLE_MAX = 255;
@@ -21,6 +23,8 @@ function eventTitle(event: AutopayStaffNotice['event']): string {
     : event === 'autopay.verification_failed' ? 'Bank verification failed'
     : event === 'autopay.skipped' ? 'Automatic payment skipped'
     : event === 'autopay.stopped' ? 'Automatic payments stopped'
+    : event === 'invoice.auto_issue_failed' ? 'Contract invoice not issued'
+    : event === 'invoice.auto_send_failed' ? 'Contract invoice issued, but the email was not sent'
     : event === 'payment.disputed' ? 'Payment disputed' : 'Payment needs attention';
 }
 /** Staff must see which client a notice is about (D-13). Bounded to the title column. */
@@ -51,7 +55,7 @@ export async function enqueueAutopayStaffNotifications(db: Tx, input: AutopaySta
     .where(and(eq(partnerUsers.partnerId,input.partnerId),eq(users.status,'active'),or(
       eq(partnerUsers.orgAccess,'all'),
       and(eq(partnerUsers.orgAccess,'selected'),sql`${input.orgId} = ANY(${partnerUsers.orgIds})`))));
-  const urgent = input.event === 'autopay.needs_attention' || input.event.startsWith('payment.');
+  const urgent = input.event === 'autopay.needs_attention' || input.event.startsWith('payment.') || input.event.startsWith('invoice.');
   const ids = [...new Set([...local,...partnerStaff].map((row) => row.userId))];
   if (!ids.length) return;
   const name = await orgName(db, input.orgId);

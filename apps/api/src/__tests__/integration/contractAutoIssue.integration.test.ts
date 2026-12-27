@@ -1,0 +1,373 @@
+/**
+ * #15344: the invoice of an auto-issue contract is issued and mailed on a later
+ * pass when the first try does not get that far. Real Postgres and the real
+ * billing, issue, PDF and send code; the mail transport is a mock, and the
+ * first try is stopped where a test asks for it.
+ */
+import './setup';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { eq, sql } from 'drizzle-orm';
+import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
+import {
+  billingNoticeOutbox, contractBillingPeriods, contractLines, contracts, invoiceAutopaySchedules, invoiceLines, invoices,
+  orgAutopayConsents, orgAutopayEnrollments, orgPaymentMethods, organizations, partners, stripeConnectAccounts, userNotifications,
+} from '../../db/schema';
+import { createOrganization, createPartner, createUser } from './db-utils';
+import { encryptSecret } from '../../services/secretCrypto';
+
+const h = vi.hoisted(() => ({
+  sendEmail: vi.fn(async (_mail: Record<string, unknown>) => {}),
+  /** 'before': the server stops before the issue. 'after': it stops right after the issue committed. */
+  stop: null as null | 'before' | 'after',
+  issueCalls: 0,
+  /** Runs right before the real issue: somebody else is faster. */
+  beforeIssue: null as null | (() => Promise<unknown>),
+}));
+vi.mock('../../services/email', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../../services/email')>(),
+  getEmailService: () => ({ sendEmail: h.sendEmail }),
+}));
+vi.mock('../../services/invoiceService', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/invoiceService')>();
+  return {
+    ...actual,
+    issueInvoice: async (...args: Parameters<typeof actual.issueInvoice>) => {
+      h.issueCalls++;
+      if (h.stop === 'before') throw new Error('stopped before the issue');
+      await h.beforeIssue?.();
+      const issued = await actual.issueInvoice(...args);
+      if (h.stop === 'after') throw new Error('stopped after the issue');
+      return issued;
+    },
+  };
+});
+import { runContractBillingSweep } from '../../jobs/contractWorker';
+import { drainContractAutoIssues } from '../../services/contractAutoIssue';
+import { deleteDraftInvoice, issueInvoice, updateInvoice, voidInvoice } from '../../services/invoiceService';
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const DUE = new Date('2026-07-01T06:00:00Z');
+const system = <T>(fn: () => Promise<T>) => withSystemDbAccessContext(fn);
+
+async function fixture(opts: { autoIssue?: boolean } = {}) {
+  return system(async () => {
+    const partner = await createPartner();
+    const org = await createOrganization({ partnerId: partner.id });
+    await db.update(organizations).set({ billingContact: { email: 'billing@example.test' } }).where(eq(organizations.id, org.id));
+    const staff = await createUser({ partnerId: partner.id, withMembership: true });
+    const [contract] = await db.insert(contracts).values({
+      partnerId: partner.id, orgId: org.id, name: 'Managed services', status: 'active', billingTiming: 'advance', intervalMonths: 1,
+      startDate: '2026-07-01', nextBillingAt: '2026-07-01', autoIssue: opts.autoIssue ?? true, currencyCode: 'USD', createdBy: staff.id,
+    }).returning();
+    await db.insert(contractLines).values({
+      contractId: contract!.id, orgId: org.id, lineType: 'flat', description: 'Monthly fee', unitPrice: '300.00', taxable: false,
+    });
+    return { partner, org, staff, contract: contract!, actor: { userId: staff.id, partnerId: partner.id, accessibleOrgIds: [org.id] } };
+  });
+}
+type Fixture = Awaited<ReturnType<typeof fixture>>;
+
+async function state(f: Fixture) {
+  return system(async () => {
+    const [period] = await db.select().from(contractBillingPeriods).where(eq(contractBillingPeriods.contractId, f.contract.id));
+    const all = await db.select().from(invoices).where(eq(invoices.orgId, f.org.id));
+    const told = await db.select().from(userNotifications).where(eq(userNotifications.userId, f.staff.id));
+    const [sequence] = await db.execute<{ counter: number }>(
+      sql`SELECT counter FROM partner_invoice_sequences WHERE partner_id = ${f.partner.id}`) as unknown as Array<{ counter: number }>;
+    return { period: period!, invoices: all, invoice: all[0]!, told, numbersUsed: Number(sequence?.counter ?? 0) };
+  });
+}
+/** Bill the contract with a first try that does not finish. */
+async function billAndStop(f: Fixture, stop: 'before' | 'after' | 'mail') {
+  if (stop === 'mail') h.sendEmail.mockRejectedValueOnce(new Error('mail provider down'));
+  else h.stop = stop;
+  try { expect(await runContractBillingSweep(DUE)).toMatchObject({ billed: 1, failed: 0 }); } finally { h.stop = null; }
+}
+const later = (ms: number) => new Date(Date.now() + ms);
+
+beforeEach(() => {
+  h.stop = null; h.issueCalls = 0; h.beforeIssue = null;
+  h.sendEmail.mockReset(); h.sendEmail.mockImplementation(async () => {});
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+});
+
+describe('the first try works', () => {
+  it('issues, mails, and leaves nothing to do', async () => {
+    const f = await fixture();
+    await runContractBillingSweep(DUE);
+    await drainContractAutoIssues(later(HOUR));
+    const s = await state(f);
+    expect(s.invoice).toMatchObject({ status: 'sent' });
+    expect(s.invoice.sentAt).toBeInstanceOf(Date);
+    expect(s.period).toMatchObject({ autoIssueState: 'done', autoIssueLastError: null });
+    expect(h.sendEmail).toHaveBeenCalledTimes(1);
+    expect(h.issueCalls).toBe(1);
+  });
+  it('a contract without automatic issue owes nothing', async () => {
+    const f = await fixture({ autoIssue: false });
+    await runContractBillingSweep(DUE);
+    await drainContractAutoIssues(later(HOUR));
+    const s = await state(f);
+    expect(s.invoice.status).toBe('draft');
+    expect(s.period.autoIssueState).toBeNull();
+    expect(h.sendEmail).not.toHaveBeenCalled();
+  });
+});
+
+describe('a later pass finishes it', () => {
+  it('the worker stopped before the issue: issued and mailed once', async () => {
+    const f = await fixture();
+    await billAndStop(f, 'before');
+    expect((await state(f)).invoice).toMatchObject({ status: 'draft', invoiceNumber: null });
+
+    // Too early: the backoff has not ended.
+    await drainContractAutoIssues();
+    expect((await state(f)).invoice.status).toBe('draft');
+
+    await drainContractAutoIssues(later(10 * MINUTE));
+    await drainContractAutoIssues(later(HOUR));
+    const s = await state(f);
+    expect(s.invoice.status).toBe('sent');
+    expect(s.invoice.invoiceNumber).toBeTruthy();
+    expect(s.invoice.sentAt).toBeInstanceOf(Date);
+    expect(s.period.autoIssueState).toBe('done');
+    expect(s.invoices).toHaveLength(1);
+    expect(s.numbersUsed).toBe(1);
+    expect(h.sendEmail).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['after', 'mail'] as const)('the invoice was issued but not mailed (%s): mailed, not issued again', async (stop) => {
+    const f = await fixture();
+    await billAndStop(f, stop);
+    const first = await state(f);
+    expect(first.invoice).toMatchObject({ status: 'sent', sentAt: null });
+    expect(first.period.autoIssuedAt).toBeInstanceOf(Date);
+    h.issueCalls = 0; h.sendEmail.mockClear();
+
+    await drainContractAutoIssues(later(10 * MINUTE));
+    await drainContractAutoIssues(later(HOUR));
+    const s = await state(f);
+    expect(h.issueCalls).toBe(0);
+    expect(s.invoice).toMatchObject({
+      invoiceNumber: first.invoice.invoiceNumber, issueDate: first.invoice.issueDate, dueDate: first.invoice.dueDate, status: 'sent',
+    });
+    expect(s.invoice.sentAt).toBeInstanceOf(Date);
+    expect(s.numbersUsed).toBe(1);
+    expect(h.sendEmail).toHaveBeenCalledTimes(1);
+  });
+
+  it('two passes at once issue once and mail once', async () => {
+    const f = await fixture();
+    await billAndStop(f, 'before');
+    h.issueCalls = 0;
+    await Promise.all([drainContractAutoIssues(later(10 * MINUTE)), drainContractAutoIssues(later(10 * MINUTE))]);
+    const s = await state(f);
+    expect(h.issueCalls).toBe(1);
+    expect(s.numbersUsed).toBe(1);
+    expect(h.sendEmail).toHaveBeenCalledTimes(1);
+  });
+
+  it('a pass that stopped with the row in hand is replaced after its lease', async () => {
+    const f = await fixture();
+    await billAndStop(f, 'before');
+    // Claimed, then nothing: the process is gone.
+    await system(() => db.update(contractBillingPeriods).set({ autoIssueAttempts: 2, autoIssueNextAttemptAt: later(15 * MINUTE) })
+      .where(eq(contractBillingPeriods.contractId, f.contract.id)));
+    await drainContractAutoIssues(later(14 * MINUTE));
+    expect((await state(f)).invoice.status).toBe('draft');
+    await drainContractAutoIssues(later(16 * MINUTE));
+    expect((await state(f)).invoice.status).toBe('sent');
+  });
+
+  it('waits longer after each failure', async () => {
+    const f = await fixture();
+    await billAndStop(f, 'before');
+    h.stop = 'before';
+    const waits: number[] = [];
+    let now = later(10 * MINUTE);
+    for (let i = 0; i < 9; i++) {
+      await drainContractAutoIssues(now);
+      const next = (await state(f)).period.autoIssueNextAttemptAt!;
+      waits.push(Math.round((next.getTime() - now.getTime()) / MINUTE));
+      now = next;
+    }
+    expect(waits).toEqual([10, 20, 40, 80, 160, 320, 360, 360, 360]);
+  });
+});
+
+describe('staff acted in the meantime', () => {
+  const settled = async (f: Fixture) => {
+    h.issueCalls = 0; h.sendEmail.mockClear();
+    await drainContractAutoIssues(later(10 * MINUTE));
+    await drainContractAutoIssues(later(HOUR));
+    expect(h.issueCalls).toBe(0);
+    expect(h.sendEmail).not.toHaveBeenCalled();
+    const s = await state(f);
+    expect(s.told).toHaveLength(0);
+    return s;
+  };
+  it('an edited draft stays a draft', async () => {
+    const f = await fixture();
+    await billAndStop(f, 'before');
+    const { invoice } = await state(f);
+    await system(() => updateInvoice(invoice.id, { notes: 'Check with the customer first' }, f.actor));
+    const s = await settled(f);
+    expect(s.invoice.status).toBe('draft');
+    expect(s.period.autoIssueState).toBe('left');
+  });
+  it('an edit that lands while the pass is already on its way still wins', async () => {
+    const f = await fixture();
+    await billAndStop(f, 'before');
+    const { invoice } = await state(f);
+    h.beforeIssue = async () => {
+      h.beforeIssue = null;
+      await runOutsideDbContext(() => system(() => updateInvoice(invoice.id, { notes: 'Just now' }, f.actor)));
+    };
+    await drainContractAutoIssues(later(10 * MINUTE));
+    const s = await state(f);
+    expect(s.invoice).toMatchObject({ status: 'draft', notes: 'Just now', invoiceNumber: null });
+    expect(s.period.autoIssueState).toBe('left');
+    expect(s.numbersUsed).toBe(0);
+    expect(h.sendEmail).not.toHaveBeenCalled();
+  });
+  it('an invoice that staff issued by hand is not mailed', async () => {
+    const f = await fixture();
+    await billAndStop(f, 'before');
+    const { invoice } = await state(f);
+    await system(() => issueInvoice(invoice.id, f.actor));
+    const s = await settled(f);
+    expect(s.invoice).toMatchObject({ status: 'sent', sentAt: null });
+    expect(s.period).toMatchObject({ autoIssueState: 'left', autoIssuedAt: null });
+  });
+  it('a voided invoice and a deleted draft are left alone', async () => {
+    const voided = await fixture();
+    await billAndStop(voided, 'mail');
+    const wrong = (await state(voided)).invoice.id;
+    await system(() => voidInvoice(wrong, 'Wrong month', {}, voided.actor));
+    expect((await settled(voided)).invoice.status).toBe('void');
+
+    const deleted = await fixture();
+    await billAndStop(deleted, 'before');
+    await system(async () => deleteDraftInvoice((await db.select().from(invoices).where(eq(invoices.orgId, deleted.org.id)))[0]!.id, deleted.actor));
+    const s = await settled(deleted);
+    expect(s.invoices).toHaveLength(0);
+    expect(s.period.autoIssueState).toBe('left');
+  });
+  it('automatic issue that was switched off, or billing that was switched off, stops it', async () => {
+    const off = await fixture();
+    await billAndStop(off, 'before');
+    await system(() => db.update(contracts).set({ autoIssue: false }).where(eq(contracts.id, off.contract.id)));
+    expect((await settled(off)).invoice.status).toBe('draft');
+
+    const billingOff = await fixture();
+    await billAndStop(billingOff, 'before');
+    await system(() => db.update(partners).set({ billingEnabled: false }).where(eq(partners.id, billingOff.partner.id)));
+    await drainContractAutoIssues(later(10 * MINUTE));
+    const s = await state(billingOff);
+    expect(s.invoice.status).toBe('draft');
+    expect(s.period.autoIssueState).toBe('left');
+    expect(s.told).toHaveLength(0);
+  });
+});
+
+describe('Breeze gives up and tells staff', () => {
+  it('after three days: nothing is issued or mailed', async () => {
+    const f = await fixture();
+    await billAndStop(f, 'before');
+    h.issueCalls = 0;
+    await drainContractAutoIssues(later(72 * HOUR + MINUTE));
+    await drainContractAutoIssues(later(80 * HOUR));
+    const s = await state(f);
+    expect(h.issueCalls).toBe(0);
+    expect(h.sendEmail).not.toHaveBeenCalled();
+    expect(s.invoice.status).toBe('draft');
+    expect(s.period.autoIssueState).toBe('failed');
+    expect(s.told).toHaveLength(1);
+    expect(s.told[0]).toMatchObject({ type: 'billing', priority: 'high', link: `/billing/invoices/${s.invoice.id}` });
+    expect(s.told[0]!.message).toContain('Managed services');
+  });
+  it('at once when the invoice cannot be issued as it is', async () => {
+    const f = await fixture();
+    await billAndStop(f, 'before');
+    // A background change, so the draft still counts as untouched by staff.
+    await system(() => db.update(invoiceLines).set({ customerVisible: false }).where(eq(invoiceLines.orgId, f.org.id)));
+    await drainContractAutoIssues(later(10 * MINUTE));
+    const s = await state(f);
+    expect(s.period).toMatchObject({ autoIssueState: 'failed', autoIssueLastError: 'Invoice has no customer-visible lines' });
+    expect(s.told).toHaveLength(1);
+    expect(s.told[0]!.message).toContain('Invoice has no customer-visible lines');
+  });
+  it('an email that never goes out: the invoice stays issued', async () => {
+    const f = await fixture();
+    await billAndStop(f, 'mail');
+    await drainContractAutoIssues(later(73 * HOUR));
+    const s = await state(f);
+    expect(s.invoice).toMatchObject({ status: 'sent', sentAt: null });
+    expect(s.period.autoIssueState).toBe('failed');
+    expect(s.told).toHaveLength(1);
+    expect(s.told[0]!.title).toContain('email');
+  });
+});
+
+it('a draft from before this change carries no mark and is never touched', async () => {
+  const f = await fixture();
+  await billAndStop(f, 'before');
+  await system(() => db.update(contractBillingPeriods).set({
+    autoIssueState: null, autoIssueOwedAt: null, autoIssueNextAttemptAt: null, autoIssueDraftUpdatedAt: null, autoIssueAttempts: 0,
+  }).where(eq(contractBillingPeriods.contractId, f.contract.id)));
+  h.issueCalls = 0;
+  await drainContractAutoIssues(later(10 * MINUTE));
+  await drainContractAutoIssues(later(100 * HOUR));
+  expect(h.issueCalls).toBe(0);
+  expect((await state(f)).invoice.status).toBe('draft');
+  expect(h.sendEmail).not.toHaveBeenCalled();
+});
+
+it('automatic payment starts as if the first try had worked', async () => {
+  const enroll = (f: Fixture) => system(async () => {
+    await db.update(partners).set({ autopayEnabled: true }).where(eq(partners.id, f.partner.id));
+    await db.update(organizations).set({ billingAddressCountry: 'US', billingAddressRegion: 'NY' }).where(eq(organizations.id, f.org.id));
+    const accountId = `acct_${f.org.id.slice(0, 8)}`;
+    const [connection] = await db.insert(stripeConnectAccounts).values({
+      partnerId: f.partner.id, stripeAccountId: accountId, status: 'connected', accountCountry: 'US', defaultCurrency: 'USD', keyLast4: 'only',
+      apiKey: encryptSecret(['sk', 'test', 'fixture_only'].join('_')), autopayMissingPermissions: [], autopayCapabilitiesCheckedAt: new Date(),
+    }).returning();
+    const [enrollment] = await db.insert(orgAutopayEnrollments).values({
+      orgId: f.org.id, partnerId: f.partner.id, status: 'active', generation: 1, stripeConnectionId: connection!.id, stripeAccountId: accountId,
+      stripeCustomerId: 'cus_test', effectiveFrom: new Date('2020-01-01T00:00Z'), requestedAt: new Date(),
+    }).returning();
+    const [method] = await db.insert(orgPaymentMethods).values({
+      orgId: f.org.id, enrollmentId: enrollment!.id, stripePaymentMethodId: `pm_${f.org.id}`, stripeSetupIntentId: `seti_${f.org.id}`, type: 'card',
+      cardBrand: 'visa', cardLast4: '4242', cardFunding: 'credit', status: 'active', isAutopayMethod: true,
+    }).returning();
+    await db.insert(orgAutopayConsents).values({
+      orgId: f.org.id, enrollmentId: enrollment!.id, generation: 1, paymentMethodId: method!.id, consentTextVersion: '2026-10-01.v1',
+      consentTextHash: 'a'.repeat(64), source: 'setup_page', contactEmail: 'billing@example.test',
+      scheduleTerms: { offsetDays: 0, rule: 'later', cap: { enabled: false } },
+      feeTerms: { methodType: 'card', cardFeeBps: 0, achFeeAmount: '0.00', feeAttested: true, currency: 'USD' },
+    });
+  });
+  const plan = (f: Fixture) => system(async () => {
+    const [schedule] = await db.select().from(invoiceAutopaySchedules).where(eq(invoiceAutopaySchedules.orgId, f.org.id));
+    const notices = await db.select().from(billingNoticeOutbox).where(eq(billingNoticeOutbox.orgId, f.org.id));
+    return { schedule, notices };
+  });
+  const direct = await fixture(); await enroll(direct);
+  await runContractBillingSweep(DUE);
+  const retried = await fixture(); await enroll(retried);
+  await billAndStop(retried, 'before');
+  expect((await plan(retried)).schedule).toBeUndefined();
+  await drainContractAutoIssues(later(10 * MINUTE));
+
+  const [a, b] = [await plan(direct), await plan(retried)];
+  for (const p of [a, b]) {
+    expect(p.schedule).toMatchObject({ eligible: true, state: 'awaiting_notice', attemptCount: 0 });
+    expect(p.notices).toHaveLength(1);
+    expect(p.notices[0]).toMatchObject({ kind: 'invoice_autopay', status: 'pending' });
+  }
+  expect(b.schedule!.collectOn).toBe(a.schedule!.collectOn);
+  // The notice carries the invoice to the client; no second, ordinary invoice email.
+  expect(h.sendEmail).not.toHaveBeenCalled();
+  expect((await state(retried)).period.autoIssueState).toBe('done');
+});

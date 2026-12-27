@@ -4,13 +4,15 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 // price-book gap generateDueInvoice reports — one structured warning per gap —
 // so "billed at the contract snapshot" is never silent. Service + queue layers
 // are mocked; only the sweep's wiring is under test.
-const { generateDueInvoiceMock, issueInvoiceMock, sendInvoiceEmailMock, captureExceptionMock } = vi.hoisted(() => ({
+const { generateDueInvoiceMock, settleMock, captureExceptionMock } = vi.hoisted(() => ({
   generateDueInvoiceMock: vi.fn(),
-  issueInvoiceMock: vi.fn(),
-  sendInvoiceEmailMock: vi.fn(),
+  settleMock: vi.fn(),
   captureExceptionMock: vi.fn(),
 }));
-vi.mock('../services/contractService', () => ({ generateDueInvoice: generateDueInvoiceMock }));
+// contractAutoIssue has its own suite on real Postgres (contractAutoIssue.integration.test.ts).
+vi.mock('../services/contractAutoIssue', () => ({
+  generateDueInvoiceAndOweIssue: generateDueInvoiceMock, settleContractAutoIssue: settleMock,
+}));
 vi.mock('../services/contractRenewal', () => ({ runContractRenewalSweep: vi.fn() }));
 vi.mock('../services/contractHourBlockClose', () => ({
   runHourBlockCloseOutSweep: vi.fn().mockResolvedValue({ contracts: 0, closes: 0, errors: 0 }),
@@ -18,8 +20,6 @@ vi.mock('../services/contractHourBlockClose', () => ({
 vi.mock('../services/contractHourBlockAlerts', () => ({
   runHourBlockAlertSweep: vi.fn().mockResolvedValue({ lines: 0, crossed: 0, notified: 0, skippedBacklog: 0, errors: 0 }),
 }));
-vi.mock('../services/invoiceService', () => ({ issueInvoice: issueInvoiceMock }));
-vi.mock('../services/invoicePdf', () => ({ sendInvoiceEmail: sendInvoiceEmailMock }));
 vi.mock('../services/sentry', () => ({ captureException: captureExceptionMock }));
 vi.mock('../services/redis', () => ({ getBullMQConnection: () => ({}) }));
 vi.mock('bullmq', () => ({ Queue: class {}, Worker: class {}, Job: class {} }));
@@ -251,37 +251,38 @@ describe('runContractBillingSweep price-book gap logging (#3775)', () => {
 });
 
 /**
- * Settings consolidation W06 (#6229): contract auto-issue computes NO due date of
- * its own — it delegates to issueInvoice, which resolves the org payment-terms
- * override (resolveInvoiceTermsDays). Pinning the delegation means a future
- * "fast path" that stamps status/dueDate directly fails here.
+ * #15344: the sweep hands an owed issue on after the billing commit. It never
+ * issues or mails by itself, so the first try and every later one are the same
+ * code, which delegates to issueInvoice (#6229: that is where the due date and
+ * the payment terms are resolved).
  */
-describe('runContractBillingSweep auto-issue delegates to issueInvoice (#6229)', () => {
-  beforeEach(() => { vi.clearAllMocks(); dueRows.length = 0; });
-
-  it('issues the generated draft through issueInvoice with the generation actor', async () => {
-    dueRows.push({ id: 'c1' });
-    generateDueInvoiceMock.mockResolvedValue({
-      generated: true, invoiceId: 'inv1', autoIssue: true, actor: ACTOR,
-      priceBookGaps: [], uncoveredDevices: null, overages: [], hourBlockCloses: [], hourBlockCloseTruncated: false,
-    });
-    issueInvoiceMock.mockResolvedValue({ id: 'inv1', status: 'sent' });
-    await runContractBillingSweep(new Date('2026-07-01T06:00:00Z'));
-    expect(issueInvoiceMock).toHaveBeenCalledTimes(1);
-    expect(issueInvoiceMock).toHaveBeenCalledWith('inv1', ACTOR);
-    expect(sendInvoiceEmailMock).toHaveBeenCalledTimes(1);
-    expect(sendInvoiceEmailMock).toHaveBeenCalledWith('inv1', ACTOR);
-    expect(issueInvoiceMock.mock.invocationCallOrder[0]).toBeLessThan(sendInvoiceEmailMock.mock.invocationCallOrder[0]!);
+describe('runContractBillingSweep auto-issue', () => {
+  beforeEach(() => { vi.clearAllMocks(); dueRows.length = 0; settleMock.mockResolvedValue('done'); });
+  const generated = (extra: Record<string, unknown>) => ({
+    generated: true, invoiceId: 'inv1', actor: ACTOR,
+    priceBookGaps: [], uncoveredDevices: null, overages: [], hourBlockCloses: [], hourBlockCloseTruncated: false, ...extra,
   });
 
-  it('does not issue when the contract is not auto-issue', async () => {
+  it('makes the first try right after billing', async () => {
     dueRows.push({ id: 'c1' });
-    generateDueInvoiceMock.mockResolvedValue({
-      generated: true, invoiceId: 'inv1', autoIssue: false, actor: ACTOR,
-      priceBookGaps: [], uncoveredDevices: null, overages: [], hourBlockCloses: [], hourBlockCloseTruncated: false,
-    });
+    generateDueInvoiceMock.mockResolvedValue(generated({ autoIssue: true, autoIssuePeriodId: 'period-1' }));
     await runContractBillingSweep(new Date('2026-07-01T06:00:00Z'));
-    expect(issueInvoiceMock).not.toHaveBeenCalled();
+    expect(settleMock).toHaveBeenCalledTimes(1);
+    expect(settleMock).toHaveBeenCalledWith('period-1', { first: true });
+  });
+
+  it('does nothing more when the contract is not auto-issue', async () => {
+    dueRows.push({ id: 'c1' });
+    generateDueInvoiceMock.mockResolvedValue(generated({ autoIssue: false }));
+    await runContractBillingSweep(new Date('2026-07-01T06:00:00Z'));
+    expect(settleMock).not.toHaveBeenCalled();
+  });
+
+  it('a first try that did not finish is not a billing failure, and the next contract is billed', async () => {
+    dueRows.push({ id: 'c1' }, { id: 'c2' });
+    settleMock.mockResolvedValue('retry');
+    generateDueInvoiceMock.mockResolvedValue(generated({ autoIssue: true, autoIssuePeriodId: 'period-1' }));
+    expect(await runContractBillingSweep(new Date('2026-07-01T06:00:00Z'))).toEqual({ billed: 2, failed: 0, deferred: 0 });
   });
 });
 
@@ -343,25 +344,6 @@ describe('runContractBillingSweep billing-disabled gate (BRZ-8807)', () => {
     try {
       const res = await runContractBillingSweep(new Date('2026-08-26T06:00:00Z'));
       expect(res.failed).toBe(1);
-      expect(captureExceptionMock).toHaveBeenCalledTimes(1);
-    } finally { err.mockRestore(); }
-  });
-
-  it('BILLING_DISABLED from the post-commit issue is not reported; another error is', async () => {
-    dueRows.push({ id: 'c1', orgId: 'org1' });
-    generateDueInvoiceMock.mockResolvedValue({
-      generated: true, invoiceId: 'inv1', autoIssue: true, actor: ACTOR,
-      priceBookGaps: [], uncoveredDevices: null, overages: [], hourBlockCloses: [], hourBlockCloseTruncated: false,
-    });
-    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
-    try {
-      issueInvoiceMock.mockRejectedValueOnce(disabled());
-      const res = await runContractBillingSweep(new Date('2026-08-26T06:00:00Z'));
-      expect(res).toEqual({ billed: 1, failed: 0, deferred: 0 });
-      expect(captureExceptionMock).not.toHaveBeenCalled();
-
-      issueInvoiceMock.mockRejectedValueOnce(new Error('smtp down'));
-      await runContractBillingSweep(new Date('2026-08-26T06:00:00Z'));
       expect(captureExceptionMock).toHaveBeenCalledTimes(1);
     } finally { err.mockRestore(); }
   });

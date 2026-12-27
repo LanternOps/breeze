@@ -1,12 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-vi.mock('../../services/contractService', () => ({
-  getContract: vi.fn(),
-  generateDueInvoice: vi.fn(),
+vi.mock('../../services/contractService', () => ({ getContract: vi.fn() }));
+vi.mock('../../services/contractAutoIssue', () => ({
+  generateDueInvoiceAndOweIssue: vi.fn(), settleContractAutoIssue: vi.fn(),
 }));
-vi.mock('../../services/invoiceService', () => ({ issueInvoice: vi.fn() }));
-vi.mock('../../services/invoicePdf', () => ({ sendInvoiceEmail: vi.fn() }));
-vi.mock('../../services/sentry', () => ({ captureException: vi.fn() }));
 vi.mock('../../db', () => ({
   runOutsideDbContext: vi.fn((fn: () => unknown) => fn()),
   withSystemDbAccessContext: vi.fn((fn: () => unknown) => fn()),
@@ -21,9 +18,8 @@ vi.mock('./contracts', () => ({
 }));
 
 import { contractGenerateRoutes } from './generate';
-import { generateDueInvoice, getContract } from '../../services/contractService';
-import { issueInvoice } from '../../services/invoiceService';
-import { sendInvoiceEmail } from '../../services/invoicePdf';
+import { getContract } from '../../services/contractService';
+import { generateDueInvoiceAndOweIssue, settleContractAutoIssue } from '../../services/contractAutoIssue';
 
 const ID = '11111111-1111-1111-1111-111111111111';
 const actor = { userId: 'u1', partnerId: 'p1', accessibleOrgIds: ['o1'] };
@@ -36,7 +32,7 @@ describe('POST /contracts/:id/generate response', () => {
   beforeEach(() => { vi.clearAllMocks(); (getContract as any).mockResolvedValue({ id: ID }); });
 
   it('does not leak the internal actor object', async () => {
-    (generateDueInvoice as any).mockResolvedValue({ generated: true, invoiceId: 'inv-1', autoIssue: false, actor });
+    (generateDueInvoiceAndOweIssue as any).mockResolvedValue({ generated: true, invoiceId: 'inv-1', autoIssue: false, actor });
     const res = await generate();
     const body = await res.json();
     expect(res.status).toBe(200);
@@ -45,13 +41,26 @@ describe('POST /contracts/:id/generate response', () => {
     expect(JSON.stringify(body)).not.toContain('accessibleOrgIds');
   });
 
-  it('still uses the actor for auto-issue + email, but strips it from the response', async () => {
-    (generateDueInvoice as any).mockResolvedValue({ generated: true, invoiceId: 'inv-1', autoIssue: true, actor });
+  it.each([
+    ['done', true], ['retry', false], ['failed', false], ['left', false],
+  ] as const)('makes the first try at issue and mail after the commit: %s reads emailSent=%s', async (outcome, emailSent) => {
+    (generateDueInvoiceAndOweIssue as any).mockResolvedValue({
+      generated: true, invoiceId: 'inv-1', autoIssue: true, actor, autoIssuePeriodId: 'period-1',
+    });
+    (settleContractAutoIssue as any).mockResolvedValue(outcome);
     const res = await generate();
     const body = await res.json();
-    expect(issueInvoice).toHaveBeenCalledWith('inv-1', actor);
-    expect(sendInvoiceEmail).toHaveBeenCalledWith('inv-1', actor);
-    expect(body.data).toMatchObject({ emailSent: true });
+    expect(res.status).toBe(200);
+    expect(settleContractAutoIssue).toHaveBeenCalledWith('period-1', { first: true });
+    expect(body.data).toMatchObject({ generated: true, invoiceId: 'inv-1', emailSent });
     expect(body.data).not.toHaveProperty('actor');
+    expect(body.data).not.toHaveProperty('autoIssuePeriodId');
+  });
+
+  it('says nothing about an email when the contract does not issue automatically', async () => {
+    (generateDueInvoiceAndOweIssue as any).mockResolvedValue({ generated: true, invoiceId: 'inv-1', autoIssue: false, actor });
+    const body = await (await generate()).json();
+    expect(settleContractAutoIssue).not.toHaveBeenCalled();
+    expect(body.data).not.toHaveProperty('emailSent');
   });
 });

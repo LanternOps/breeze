@@ -1653,6 +1653,11 @@ export interface IssueInvoiceOptions {
    *  write of your own beforehand: issue locks the row on its own connection,
    *  so a caller whose open transaction already wrote it would wait for itself. */
   deviceAppendix?: boolean;
+  /** Runs inside the issue transaction, right after the draft is locked and
+   *  checked. What it writes commits or rolls back with the issue, and an error
+   *  from it refuses the issue. Automatic contract issue marks its own issue
+   *  here (services/contractAutoIssue.ts). */
+  underDraftLock?: () => Promise<void>;
 }
 
 export async function issueInvoice(invoiceId: string, actor: InvoiceActor, opts: IssueInvoiceOptions = {}) {
@@ -1689,6 +1694,7 @@ export async function issueInvoice(invoiceId: string, actor: InvoiceActor, opts:
     assertAppendixChoosable(inv, opts.deviceAppendix);
     assertDraft(inv); // a concurrent issue that won the lock leaves 'sent' → NOT_A_DRAFT
     requireInvoiceAccess(actor, inv);
+    await opts.underDraftLock?.();
 
     // 2. Lock the lines. ONLY these locked rows feed source-id collection AND
     //    totals — a pre-tx snapshot would let a line added/removed mid-flight
