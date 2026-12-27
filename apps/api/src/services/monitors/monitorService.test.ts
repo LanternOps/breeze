@@ -1482,6 +1482,14 @@ describe('monitor responses that run code follow the automation rule', () => {
     expect(permsMock).not.toHaveBeenCalled();
   });
 
+  it('create: a conversion preview, which is always rolled back, is not judged', async () => {
+    withPerms(['alerts', 'write']);
+    await expect(
+      createMonitorDefinition(input({ responses: responses({ type: 'run_script', scriptId: SCRIPT_ID }) }), mfaAuth(), { rolledBackTrial: true }),
+    ).rejects.toThrow('transaction should not be reached in these cases');
+    expect(permsMock).not.toHaveBeenCalled();
+  });
+
   it('update: a rename that keeps a run_script response needs scripts:execute', async () => {
     withPerms(['alerts', 'write']);
     mockExisting(existingRow({ responses: [{ type: 'run_script', scriptId: SCRIPT_ID }] }));
