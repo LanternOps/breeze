@@ -27,12 +27,11 @@ import { fetchAllSites } from '@/lib/fetchAllSites';
 import { useOrgStore } from '../../stores/orgStore';
 import { orgScopeKey as orgScopeKeyOf, useOrgScope, type OrgScopeState } from '@/hooks/useOrgScope';
 import { OrgLoadFailedState } from '../shared/OrgLoadFailedState';
-import { sendDeviceCommand, sendBulkCommand, exitMaintenanceMode, decommissionDevice, bulkDecommissionDevices, requestWakeCommand, requestBulkWakeCommand, type WakeResponse, type BulkWakeSummary, summarizeBulkWakeFailures, summarizeBulkCommandFailures, watchWakeOutcome, wakeFriendlyErrorMessage, linkDevicesMultiboot, linkDevicesVmHost, bulkRestoreDevices, startBulkPurge, fetchPurgeRun, PURGE_POLL_INTERVAL_MS } from '../../services/deviceActions';
+import { rebootAlreadyWaiting, sendDeviceCommand, sendBulkCommand, exitMaintenanceMode, decommissionDevice, bulkDecommissionDevices, requestWakeCommand, requestBulkWakeCommand, type WakeResponse, type BulkWakeSummary, summarizeBulkWakeFailures, summarizeBulkCommandFailures, watchWakeOutcome, wakeFriendlyErrorMessage, linkDevicesMultiboot, linkDevicesVmHost, bulkRestoreDevices, startBulkPurge, fetchPurgeRun, PURGE_POLL_INTERVAL_MS } from '../../services/deviceActions';
 import type { BulkMaintenanceResponse, RestartBitLockerOptions } from '../../services/deviceActions';
 import RestartBitLockerChoiceBox from './RestartBitLockerChoiceBox';
-import { connectionStatus } from './deviceConnection';
-import { rebootWaits } from './rebootQuestion';
-import { useLatestDeviceStatus } from './useLatestDeviceStatus';
+import { REBOOT_QUESTION } from './rebootQuestion';
+import { useRebootTimings } from './useRebootTimings';
 import { deviceLabelWithHostname } from '@/lib/deviceDisplayLabel';
 import { isRestartAction, isWindowsOs, restartBitLockerAnswer, restartBitLockerOptions, restartReachesWindows } from './restartBitLockerChoice';
 import MaintenanceModeDialog from './MaintenanceModeDialog';
@@ -544,7 +543,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
     && isRestartAction(pendingDeviceAction.action)
     && isWindowsOs(pendingDeviceAction.device.os);
   // An open question follows the status of its devices (#14905).
-  const { noteRows, noteEvent, withLatest } = useLatestDeviceStatus(
+  const { noteRows, noteEvent, timingOf } = useRebootTimings(
     pendingBulkCommand?.devices ?? (pendingDeviceAction ? [pendingDeviceAction.device] : []),
   );
   // #3987: bulk Remove asks the agent question ONCE for the whole selection,
@@ -1069,6 +1068,13 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
           showToast({ type: 'error', message: t('devicesPage.toasts.unknownAction', { action }) });
       }
     } catch (err) {
+      if (rebootAlreadyWaiting(action, err)) {
+        showToast({
+          type: 'warning',
+          message: t('devicesPage.toasts.rebootAlreadyWaiting', { hostname: deviceLabelWithHostname(device.displayName, device.hostname) }),
+        });
+        return;
+      }
       showToast({ type: 'error', message: err instanceof Error ? err.message : t('devicesPage.toasts.actionFailed', { action, hostname: device.hostname }) });
     } finally {
       setActionInProgress(false);
@@ -1542,7 +1548,16 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
           const bulkLabel = action === 'reboot_safe_mode'
             ? t('devicesPage.actions.rebootSafeMode')
             : t(/* i18n-dynamic */ `devicesPage.actions.${action}`, { defaultValue: action.charAt(0).toUpperCase() + action.slice(1) });
-          const skippedTail = (skippedCount > 0 ? t('devicesPage.toasts.alreadyPendingTail', { count: skippedCount }) : '')
+          // #14905: a device on which a reboot already waits gets a sentence of its own, with the place to cancel it.
+          const alreadyWaiting = action !== 'reboot' || skippedCount === 0 ? ''
+            // A device the list never loaded has its id for a name (handleListV2Matching).
+            : deviceCount === 1 && selectedDevices[0].hostname !== selectedDevices[0].id
+              ? t('devicesPage.toasts.rebootAlreadyWaiting', {
+                hostname: deviceLabelWithHostname(selectedDevices[0].displayName, selectedDevices[0].hostname),
+              })
+              : t('devicesPage.toasts.rebootAlreadyWaitingFor', { count: skippedCount });
+          const withWaiting = (sentence: string) => (alreadyWaiting ? `${sentence}. ${alreadyWaiting}` : sentence);
+          const skippedTail = (skippedCount > 0 && !alreadyWaiting ? t('devicesPage.toasts.alreadyPendingTail', { count: skippedCount }) : '')
             + (lockSkippedCount > 0
               ? t('devicesPage.toasts.lockUnsupportedTail', { count: lockSkippedCount, reasons: lockSkipReasons(lockSkips, t) })
               : '');
@@ -1553,24 +1568,26 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
               ? t('devicesPage.toasts.lockQueuedOfflineTail', { count: queuedCount, minutes: LOCK_OFFLINE_WAIT_MINUTES })
               : t('devicesPage.toasts.queuedOfflineTail', { count: queuedCount });
 
-          if (failedCount === 0) {
+          if (failedCount === 0 && successCount === 0 && alreadyWaiting) {
+            showToast({ type: 'warning', message: alreadyWaiting });
+          } else if (failedCount === 0) {
             showToast({
               // Nothing sent because every device was skipped is not a success.
               type: successCount === 0 && lockSkippedCount > 0 ? 'warning' : 'success',
-              message: t('devicesPage.toasts.bulkCommandSent', { action: bulkLabel, count: successCount, queuedTail, skippedTail }),
+              message: withWaiting(t('devicesPage.toasts.bulkCommandSent', { action: bulkLabel, count: successCount, queuedTail, skippedTail })),
             });
           } else {
             const failureSummary = summarizeBulkCommandFailures(result.failed ?? []);
             showToast({
               type: 'error',
-              message: t('devicesPage.toasts.bulkCommandPartialFailed', {
+              message: withWaiting(t('devicesPage.toasts.bulkCommandPartialFailed', {
                 action: bulkLabel,
                 count: successCount,
                 queuedTail,
                 skippedTail,
                 failed: failedCount,
                 failureSummary,
-              }),
+              })),
             });
           }
           break;
@@ -2463,8 +2480,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
       {scriptRun.dialogs}
 
       {pendingBulkCommand && (() => {
-        const { action } = pendingBulkCommand;
-        const targets = action === 'reboot' ? pendingBulkCommand.devices.map(withLatest) : pendingBulkCommand.devices;
+        const { action, devices: targets } = pendingBulkCommand;
         const orgIds = [...new Set(targets.map(d => d.orgId).filter(Boolean))];
         const orgNames = orgIds.length > 0
           ? orgIds.map(id => orgStoreOrgs.find(o => o.id === id)?.name ?? id)
@@ -2473,10 +2489,15 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
           ? t('devicesPage.confirmBulkCommand.scopeSingle', { org: orgNames[0] })
           : t('devicesPage.confirmBulkCommand.scopeMulti', { count: orgNames.length, orgs: orgNames.join(', ') });
         const verb = t(/* i18n-dynamic */ `devicesPage.confirmBulkCommand.verbs.${action === 'maintenance-off' ? 'maintenanceOff' : action}`);
-        const waiting = action === 'reboot' ? targets.filter(rebootWaits).length : 0;
-        const online = targets.filter(d => (action === 'reboot' ? connectionStatus(d) : d.status) === 'online').length;
-        // One device that waits is asked about as on its own page (#14905).
-        const oneWaits = waiting === 1 && targets.length === 1;
+        // #14905: when each reboot runs. The server hands over at once only what is `now`.
+        const timings = action === 'reboot' ? targets.map(timingOf) : [];
+        const runs = (...asked: typeof timings) => timings.filter(timing => asked.includes(timing)).length;
+        const quarantined = runs('waits-for-approval');
+        const waiting = runs('waits') + quarantined;
+        const atNextCheckIn = runs('next-check-in');
+        const online = action === 'reboot' ? runs('now') : targets.filter(d => d.status === 'online').length;
+        // One device whose reboot does not run at once is asked about as on its own page.
+        const oneQuestion = targets.length === 1 && waiting + atNextCheckIn === 1 ? `deviceActions.confirm.${REBOOT_QUESTION[timings[0]]}` : null;
         const split = QUEUEING_BULK_COMMANDS.has(action);
         // #13204: a restart that reaches a Windows device, or one whose OS is not known.
         const bitLockerBoxVisible = isRestartAction(action) && restartReachesWindows(targets.map(d => d.os));
@@ -2489,14 +2510,14 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
               setPendingBulkCommand(null);
               void runBulkAction(p.action, p.devices, restartBitLockerAnswer(bitLockerBoxVisible, p.skipBitLockerSuspend));
             }}
-            title={oneWaits
-              ? t('deviceActions.confirm.rebootQueued.title')
+            title={oneQuestion
+              ? t(/* i18n-dynamic */ `${oneQuestion}.title`)
               : t('devicesPage.confirmBulkCommand.title', { action: verb, count: targets.length })}
             variant="warning"
-            confirmLabel={oneWaits ? t('deviceActions.confirm.rebootQueued.confirm') : verb}
+            confirmLabel={oneQuestion ? t(/* i18n-dynamic */ `${oneQuestion}.confirm`) : verb}
             confirmTestId="confirm-bulk-command"
-            message={oneWaits
-              ? t('deviceActions.confirm.rebootQueued.message', {
+            message={oneQuestion
+              ? t(/* i18n-dynamic */ `${oneQuestion}.message`, {
                 hostname: deviceLabelWithHostname(targets[0].displayName, targets[0].hostname),
               })
               : split && action === 'lock'
@@ -2515,9 +2536,11 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
                   count: targets.length,
                   scope,
                   online,
-                  queued: action === 'reboot' ? waiting : targets.length - online,
+                  queued: action === 'reboot' ? waiting + atNextCheckIn : targets.length - online,
                 }),
                 ...(waiting > 0 ? [t('devicesPage.confirmBulkCommand.rebootQueued', { count: waiting })] : []),
+                ...(quarantined > 0 ? [t('devicesPage.confirmBulkCommand.rebootQuarantined', { count: quarantined })] : []),
+                ...(atNextCheckIn > 0 ? [t('devicesPage.confirmBulkCommand.rebootNextCheckIn', { count: atNextCheckIn })] : []),
               ].join(' ')
               : t('devicesPage.confirmBulkCommand.message', {
                 action: verb,
@@ -2591,10 +2614,10 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
 
       {pendingDeviceAction && pendingDeviceAction.action !== 'decommission' && (() => {
         // #14905: a reboot asks the question of the device's status now, with the text of its own page.
-        const device = withLatest(pendingDeviceAction.device);
-        const waits = pendingDeviceAction.action === 'reboot' && rebootWaits(device);
-        const confirmKey = waits ? 'rebootQueued' : confirmKeyFor(pendingDeviceAction.action);
-        const hostname = waits ? deviceLabelWithHostname(device.displayName, device.hostname) : device.hostname;
+        const { action, device } = pendingDeviceAction;
+        const confirmKey = action === 'reboot' ? REBOOT_QUESTION[timingOf(device)] : confirmKeyFor(action);
+        const hostname = action === 'reboot' && confirmKey !== 'reboot'
+          ? deviceLabelWithHostname(device.displayName, device.hostname) : device.hostname;
         return (
         <ConfirmDialog
           open={true}

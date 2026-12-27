@@ -435,7 +435,17 @@
       },
       "rebootQueued": {
         "title": "Reiniciar cuando esté en línea",
-        "message": "{{hostname}} no está en línea. El reinicio queda en cola y se ejecuta cuando el dispositivo se vuelva a conectar. Hasta entonces, puede cancelarlo en Acciones en cola, en la pestaña Descripción general del dispositivo.",
+        "message": "{{hostname}} no está en línea. El reinicio queda en cola y se ejecuta cuando el dispositivo se vuelva a conectar. Hasta entonces, puede cancelarlo en Acciones en cola, en la pestaña Descripción general del dispositivo. Si el dispositivo tarda demasiado en volver, el reinicio no se ejecuta.",
+        "confirm": "Reiniciar cuando esté en línea"
+      },
+      "rebootNextCheckIn": {
+        "title": "Reiniciar dispositivo",
+        "message": "¿Está seguro de que desea reiniciar {{hostname}}? Esto desconectará temporalmente el dispositivo y cualquier sesión activa. El dispositivo está en mantenimiento: el reinicio queda en cola y se ejecuta la próxima vez que se conecte.",
+        "confirm": "Reiniciar"
+      },
+      "rebootQuarantined": {
+        "title": "Reiniciar cuando esté en línea",
+        "message": "{{hostname}} está en cuarentena. El reinicio queda en cola y se ejecuta solo después de que alguien apruebe el dispositivo y este se vuelva a conectar. Hasta entonces, puede cancelarlo en Acciones en cola, en la pestaña Descripción general del dispositivo. Si eso tarda demasiado, el reinicio no se ejecuta.",
         "confirm": "Reiniciar cuando esté en línea"
       },
       "rebootSafeMode": {
@@ -529,6 +539,7 @@
     "runScriptQueuedHint": "{{reason}}. El script queda en cola y se ejecuta la próxima vez que el dispositivo se conecte.",
     "rebootQueuedLabel": "Reiniciar cuando esté en línea",
     "rebootQueuedHint": "{{reason}}. El reinicio queda en cola y se ejecuta la próxima vez que el dispositivo se conecte.",
+    "rebootQuarantinedHint": "{{reason}}. El reinicio queda en cola y se ejecuta solo después de que alguien apruebe el dispositivo y este se vuelva a conectar.",
     "remoteTools": "Herramientas remotas",
     "reRunAgentInventoryCollectorsSo": "Recopilar inventario ahora",
     "refresh": "Actualizar",
@@ -3001,6 +3012,9 @@
       "agentOnlyAction": "Esta acción se aplica únicamente a los dispositivos del agente. Los dispositivos de red no tienen agente y se omitieron.",
       "agentOnlyActionManual": "Esta acción se aplica únicamente a los dispositivos del agente. Los activos manuales no tienen agente.",
       "alreadyPendingTail": ", {{count}} ya pendientes",
+      "rebootAlreadyWaiting": "Ya hay un reinicio en espera para {{hostname}}. Puede cancelarlo en Acciones en cola, en la pestaña Descripción general del dispositivo.",
+      "rebootAlreadyWaitingFor_one": "Ya hay un reinicio en espera para {{count}} dispositivo; puede cancelarlo en Acciones en cola, en la pestaña Descripción general del dispositivo.",
+      "rebootAlreadyWaitingFor_other": "Ya hay un reinicio en espera para {{count}} dispositivos; puede cancelar cada uno en Acciones en cola, en la pestaña Descripción general de ese dispositivo.",
       "lockSkipped": "Bloquear omite {{count}} de los dispositivos seleccionados: {{reasons}}.",
       "lockNoneSupported": "Bloquear no puede ejecutarse en ninguno de los dispositivos seleccionados: {{reasons}}.",
       "lockReasonMacos": "no compatible con macOS ({{count}})",
@@ -3144,8 +3158,12 @@
       "message_other": "Se enviará {{action}} a {{count}} dispositivos {{scope}}.",
       "messageSplit_one": "Se enviará {{action}} a {{count}} dispositivo {{scope}}: {{online}} en línea ahora · {{queued}} en cola para el próximo check-in.",
       "messageSplit_other": "Se enviará {{action}} a {{count}} dispositivos {{scope}}: {{online}} en línea ahora · {{queued}} en cola para el próximo check-in.",
-      "rebootQueued_one": "{{count}} dispositivo no está en línea. Su reinicio queda en cola y se ejecuta cuando el dispositivo se vuelva a conectar. Hasta entonces, puede cancelarlo en Acciones en cola, en la pestaña Descripción general del dispositivo.",
-      "rebootQueued_other": "{{count}} dispositivos no están en línea. El reinicio de cada uno queda en cola y se ejecuta cuando ese dispositivo se vuelva a conectar. Hasta entonces, puede cancelarlo en Acciones en cola, en la pestaña Descripción general del dispositivo.",
+      "rebootQueued_one": "{{count}} dispositivo no está en línea. Su reinicio queda en cola y se ejecuta cuando el dispositivo se vuelva a conectar. Hasta entonces, puede cancelarlo en Acciones en cola, en la pestaña Descripción general del dispositivo. Si un dispositivo tarda demasiado en volver, su reinicio no se ejecuta.",
+      "rebootQueued_other": "{{count}} dispositivos no están en línea. El reinicio de cada uno queda en cola y se ejecuta cuando ese dispositivo se vuelva a conectar. Hasta entonces, puede cancelarlo en Acciones en cola, en la pestaña Descripción general del dispositivo. Si un dispositivo tarda demasiado en volver, su reinicio no se ejecuta.",
+      "rebootQuarantined_one": "{{count}} dispositivo está en cuarentena: su reinicio se ejecuta solo después de que alguien apruebe el dispositivo.",
+      "rebootQuarantined_other": "{{count}} dispositivos están en cuarentena: el reinicio de cada uno se ejecuta solo después de que alguien apruebe el dispositivo.",
+      "rebootNextCheckIn_one": "{{count}} dispositivo está en mantenimiento y recibe el reinicio la próxima vez que se conecte.",
+      "rebootNextCheckIn_other": "{{count}} dispositivos están en mantenimiento y reciben el reinicio la próxima vez que se conecten.",
       "messageSplitLock_one": "Se enviará {{action}} a {{count}} dispositivo {{scope}}: {{online}} en línea ahora · {{queued}} sin conexión. Un dispositivo sin conexión solo se bloquea si se reconecta en {{minutes}} minutos; después, el bloqueo vence y nunca se ejecuta.",
       "messageSplitLock_other": "Se enviará {{action}} a {{count}} dispositivos {{scope}}: {{online}} en línea ahora · {{queued}} sin conexión. Un dispositivo sin conexión solo se bloquea si se reconecta en {{minutes}} minutos; después, el bloqueo vence y nunca se ejecuta."
     },
@@ -5843,7 +5861,7 @@
       "title": "{{action}}: todos los dispositivos coincidentes",
       "included": "Incluidos: {{formatted}}",
       "lockOfflineExpiry": "Un dispositivo sin conexión solo se bloquea si se reconecta en {{minutes}} minutos; después, el bloqueo vence y nunca se ejecuta.",
-      "rebootOffline": "Si un dispositivo no está en línea, su reinicio queda en cola y se ejecuta cuando el dispositivo se vuelva a conectar. Hasta entonces, puede cancelarlo en Acciones en cola, en la pestaña Descripción general del dispositivo.",
+      "rebootOffline": "Si un dispositivo no está en línea, su reinicio queda en cola y se ejecuta cuando el dispositivo se vuelva a conectar. Hasta entonces, puede cancelarlo en Acciones en cola, en la pestaña Descripción general del dispositivo. Si un dispositivo tarda demasiado en volver, su reinicio no se ejecuta. En un dispositivo en cuarentena se ejecuta solo después de que alguien apruebe el dispositivo.",
       "skippedHeading": "Omitidos:",
       "skipped": {
         "excluded": "Desmarcados: {{formatted}}",

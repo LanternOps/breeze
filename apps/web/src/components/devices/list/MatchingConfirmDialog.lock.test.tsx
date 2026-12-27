@@ -57,7 +57,7 @@ describe('MatchingConfirmDialog: devices Lock skips (#14375)', () => {
     if (!says) expect(sentence).toBeNull();
     else {
       expect(sentence).toHaveTextContent('If a device is not online, its reboot is queued and runs when the device checks in again. '
-        + "Until then, you can cancel it under Queued actions on the device's Overview tab.");
+        + "Until then, you can cancel it under Queued actions on the device's Overview tab. If a device stays away too long, its reboot does not run. On a quarantined device it runs only after somebody approves the device.");
     }
   });
 });

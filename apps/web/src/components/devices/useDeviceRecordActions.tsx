@@ -22,6 +22,7 @@ import { announceCommandQueued } from "./commandQueuedEvent";
 import { fetchWithAuth } from "../../stores/auth";
 import { RecordOrgProvider } from "@/hooks/useRecordOrg";
 import {
+  rebootAlreadyWaiting,
   sendDeviceCommand,
   executeScript,
   exitMaintenanceMode,
@@ -559,6 +560,12 @@ export function useDeviceRecordActions({
       }
       if (isShown(device)) onActed?.();
     } catch (err) {
+      if (rebootAlreadyWaiting(action, err)) {
+        showToast({ type: "warning", message: t("devicesPage.toasts.rebootAlreadyWaiting", { hostname: named(device) }) });
+        // The one that waits may be newer than what the page shows.
+        announceCommandQueued(device.id);
+        return;
+      }
       showToast({
         type: "error",
         message:

@@ -29,7 +29,7 @@ import {
 import { DEVICE_RECORD_ONLY_ACTION_IDS, type DeviceRecordFacts } from "./list/deviceRecordActions";
 import { deviceMenuItems, POWER_IDS } from "./deviceRecordMenu";
 import { MenuSlot } from "./MenuSlot";
-import { rebootQuestionKey } from "./rebootQuestion";
+import { REBOOT_QUESTION, rebootTiming } from "./rebootQuestion";
 import { ENABLE_ENDPOINT_MESSAGING } from "@/lib/featureFlags";
 import { DelegateToOperatorButton } from "../aiOperator/DelegateToOperatorButton";
 import { isInMaintenance } from "../../lib/maintenanceResource";
@@ -233,7 +233,7 @@ function getModalConfig(
   const hostname = deviceLabelWithHostname(device.displayName, device.hostname);
   switch (type) {
     case "reboot": {
-      const question = rebootQuestionKey(device);
+      const question = REBOOT_QUESTION[rebootTiming(device)];
       return {
         title: t(/* i18n-dynamic */ `deviceActions.confirm.${question}.title`),
         message: t(/* i18n-dynamic */ `deviceActions.confirm.${question}.message`, { hostname }),

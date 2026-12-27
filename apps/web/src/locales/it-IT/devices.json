@@ -435,7 +435,17 @@
       },
       "rebootQueued": {
         "title": "Riavvia quando online",
-        "message": "{{hostname}} non è online. Il riavvio viene messo in coda ed eseguito quando il dispositivo si ricollega. Fino ad allora puoi annullarlo in Azioni in coda, nella scheda Panoramica del dispositivo.",
+        "message": "{{hostname}} non è online. Il riavvio viene messo in coda ed eseguito quando il dispositivo si ricollega. Fino ad allora puoi annullarlo in Azioni in coda, nella scheda Panoramica del dispositivo. Se il dispositivo resta assente troppo a lungo, il riavvio non viene eseguito.",
+        "confirm": "Riavvia quando online"
+      },
+      "rebootNextCheckIn": {
+        "title": "Riavvia dispositivo",
+        "message": "Vuoi davvero riavviare {{hostname}}? Il dispositivo e tutte le sessioni attive verranno disconnessi temporaneamente. Il dispositivo è in manutenzione: il riavvio viene messo in coda ed eseguito al suo prossimo contatto.",
+        "confirm": "Riavvia"
+      },
+      "rebootQuarantined": {
+        "title": "Riavvia quando online",
+        "message": "{{hostname}} è in quarantena. Il riavvio viene messo in coda ed eseguito solo dopo che qualcuno ha approvato il dispositivo e questo si è ricollegato. Fino ad allora puoi annullarlo in Azioni in coda, nella scheda Panoramica del dispositivo. Se passa troppo tempo, il riavvio non viene eseguito.",
         "confirm": "Riavvia quando online"
       },
       "rebootSafeMode": {
@@ -529,6 +539,7 @@
     "runScriptQueuedHint": "{{reason}}. Lo script è in coda e verrà eseguito al prossimo contatto del dispositivo.",
     "rebootQueuedLabel": "Riavvia quando online",
     "rebootQueuedHint": "{{reason}}. Il riavvio è in coda e verrà eseguito al prossimo contatto del dispositivo.",
+    "rebootQuarantinedHint": "{{reason}}. Il riavvio viene messo in coda ed eseguito solo dopo che qualcuno ha approvato il dispositivo e questo si è ricollegato.",
     "remoteTools": "Strumenti remoti",
     "reRunAgentInventoryCollectorsSo": "Raccogli subito l’inventario",
     "refresh": "Aggiorna",
@@ -3006,6 +3017,9 @@
       "agentOnlyAction": "Questa azione si applica solo ai dispositivi con agente. I dispositivi di rete non hanno un agente e sono stati ignorati.",
       "agentOnlyActionManual": "Questa azione si applica solo ai dispositivi con agente. Le risorse manuali non hanno un agente.",
       "alreadyPendingTail": ", {{count}} già in sospeso",
+      "rebootAlreadyWaiting": "Un riavvio è già in attesa per {{hostname}}. Puoi annullarlo in Azioni in coda, nella scheda Panoramica del dispositivo.",
+      "rebootAlreadyWaitingFor_one": "Un riavvio è già in attesa per {{count}} dispositivo; puoi annullarlo in Azioni in coda, nella scheda Panoramica del dispositivo.",
+      "rebootAlreadyWaitingFor_other": "Un riavvio è già in attesa per {{count}} dispositivi; puoi annullare ciascuno in Azioni in coda, nella scheda Panoramica del rispettivo dispositivo.",
       "lockSkipped": "Blocca ignora {{count}} dei dispositivi selezionati: {{reasons}}.",
       "lockNoneSupported": "Blocca non può essere eseguito su nessuno dei dispositivi selezionati: {{reasons}}.",
       "lockReasonMacos": "non supportato su macOS ({{count}})",
@@ -3144,8 +3158,12 @@
       "message_other": "{{action}} verrà inviato a {{count}} dispositivi {{scope}}.",
       "messageSplit_one": "{{action}} verrà inviato a {{count}} dispositivo {{scope}}: {{online}} online ora · {{queued}} in coda fino al prossimo check-in.",
       "messageSplit_other": "{{action}} verrà inviato a {{count}} dispositivi {{scope}}: {{online}} online ora · {{queued}} in coda fino al prossimo check-in.",
-      "rebootQueued_one": "{{count}} dispositivo non è online. Il suo riavvio viene messo in coda ed eseguito quando il dispositivo si ricollega. Fino ad allora puoi annullarlo in Azioni in coda, nella scheda Panoramica del dispositivo.",
-      "rebootQueued_other": "{{count}} dispositivi non sono online. Il riavvio di ciascuno viene messo in coda ed eseguito quando quel dispositivo si ricollega. Fino ad allora puoi annullarlo in Azioni in coda, nella scheda Panoramica del dispositivo.",
+      "rebootQueued_one": "{{count}} dispositivo non è online. Il suo riavvio viene messo in coda ed eseguito quando il dispositivo si ricollega. Fino ad allora puoi annullarlo in Azioni in coda, nella scheda Panoramica del dispositivo. Se un dispositivo resta assente troppo a lungo, il suo riavvio non viene eseguito.",
+      "rebootQueued_other": "{{count}} dispositivi non sono online. Il riavvio di ciascuno viene messo in coda ed eseguito quando quel dispositivo si ricollega. Fino ad allora puoi annullarlo in Azioni in coda, nella scheda Panoramica del dispositivo. Se un dispositivo resta assente troppo a lungo, il suo riavvio non viene eseguito.",
+      "rebootQuarantined_one": "{{count}} dispositivo è in quarantena: il suo riavvio viene eseguito solo dopo che qualcuno ha approvato il dispositivo.",
+      "rebootQuarantined_other": "{{count}} dispositivi sono in quarantena: il riavvio di ciascuno viene eseguito solo dopo che qualcuno ha approvato il dispositivo.",
+      "rebootNextCheckIn_one": "{{count}} dispositivo è in manutenzione e riceve il riavvio al suo prossimo contatto.",
+      "rebootNextCheckIn_other": "{{count}} dispositivi sono in manutenzione e ricevono il riavvio al loro prossimo contatto.",
       "messageSplitLock_one": "{{action}} verrà inviato a {{count}} dispositivo {{scope}}: {{online}} online ora · {{queued}} offline. Un dispositivo offline viene bloccato solo se si riconnette entro {{minutes}} minuti; dopo, il blocco scade e non viene mai eseguito.",
       "messageSplitLock_other": "{{action}} verrà inviato a {{count}} dispositivi {{scope}}: {{online}} online ora · {{queued}} offline. Un dispositivo offline viene bloccato solo se si riconnette entro {{minutes}} minuti; dopo, il blocco scade e non viene mai eseguito."
     },
@@ -5843,7 +5861,7 @@
       "title": "{{action}}: tutti i dispositivi corrispondenti",
       "included": "Inclusi: {{formatted}}",
       "lockOfflineExpiry": "Un dispositivo offline viene bloccato solo se si riconnette entro {{minutes}} minuti; dopo, il blocco scade e non viene mai eseguito.",
-      "rebootOffline": "Se un dispositivo non è online, il suo riavvio viene messo in coda ed eseguito quando il dispositivo si ricollega. Fino ad allora puoi annullarlo in Azioni in coda, nella scheda Panoramica del dispositivo.",
+      "rebootOffline": "Se un dispositivo non è online, il suo riavvio viene messo in coda ed eseguito quando il dispositivo si ricollega. Fino ad allora puoi annullarlo in Azioni in coda, nella scheda Panoramica del dispositivo. Se un dispositivo resta assente troppo a lungo, il suo riavvio non viene eseguito. Su un dispositivo in quarantena viene eseguito solo dopo che qualcuno ha approvato il dispositivo.",
       "skippedHeading": "Saltati:",
       "skipped": {
         "excluded": "Deselezionati: {{formatted}}",

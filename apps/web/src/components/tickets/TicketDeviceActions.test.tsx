@@ -241,6 +241,21 @@ describe('the device as it is now', () => {
     expect(calls('POST')).toEqual([]);
   });
 
+  it('says that a reboot is already waiting and where to cancel it', async () => {
+    answers['POST /devices/dev-1/commands'] = () => Response.json(
+      { error: 'A reboot is already waiting for this device', code: 'ALREADY_PENDING', commandId: 'c1' }, { status: 409 },
+    );
+    answers['GET /devices/dev-1'] = () => ({ ...DEVICE, status: 'offline' });
+    await show();
+    pick(await openMenu(), 'reboot');
+    const confirm = () => within(screen.getByRole('dialog')).getByRole('button', { name: 'Reboot when online' });
+    await waitFor(() => expect(confirm()).not.toHaveAttribute('aria-disabled', 'true'));
+    fireEvent.click(confirm());
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith({
+      type: 'warning', message: expect.stringMatching(/^A reboot is already waiting for .*Queued actions on the device's Overview tab\.$/),
+    }));
+  });
+
   it('asks the question as before when the state allows it', async () => {
     answers['POST /devices/dev-1/commands'] = () => ({ data: { id: 'c1' }, delivery: 'delivered' });
     await show();
