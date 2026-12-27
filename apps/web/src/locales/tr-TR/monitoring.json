@@ -30,7 +30,7 @@
     "policiesCount_one": "{{count}} yapılandırma politikası",
     "policiesCount_other": "{{count}} yapılandırma politikası",
     "policiesTitle": "“{{name}}” içeren yapılandırma politikaları",
-    "policiesHidden": "Açamadığınız için listelenmeyenler: {{total}}",
+    "policiesHidden": "Burada listelenmeyen: {{total}}",
     "notDeployed": "Dağıtılmadı",
     "toggleEnabled": "Etkin: {{name}}",
     "switchedOn": "{{name}} monitörü etkinleştirildi",
@@ -461,6 +461,7 @@
     "attachToPolicy": "Yapılandırma politikasına ekle…",
     "selectTarget": "Hedef",
     "noOrgSelected": "Dağıtılacak bir kuruluş seçin.",
+    "unknownOrganization": "Bilinmeyen kuruluş",
     "policyName": "Yapılandırma politikasının adı",
     "defaultName": "Monitörler – {{target}}",
     "attach": "Ekle",
@@ -476,6 +477,7 @@
       "attach": "Monitör eklenemedi",
       "detach": "Monitör kaldırılamadı",
       "linkedFeature": "Bu ilkenin monitörleri paylaşılan bir özellik ilkesinden geliyor. O ilkeyi düzenleyin veya başka bir ilke seçin.",
+      "notAttachable": "Bu monitör o yapılandırma politikasına eklenemez. Tüm kuruluşlara yönelik bir politika yalnızca tüm kuruluşlara yönelik monitörleri, bir kuruluşun politikası ise başka bir kuruluşun monitörünü kabul etmez.",
       "loadMonitors": "Monitörler yüklenemedi.",
       "loadPolicies": "Yapılandırma politikaları yüklenemedi."
     },
@@ -561,6 +563,7 @@
       "source": "Kaynak politika"
     },
     "empty": "Bu monitör tarafından henüz kapsanan bir cihaz yok.",
+    "openPolicy": "Politikayı aç",
     "errors": {
       "fetch": "Cihazlar yüklenemedi"
     }

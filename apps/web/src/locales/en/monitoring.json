@@ -30,7 +30,7 @@
     "policiesCount_one": "{{count}} configuration policy",
     "policiesCount_other": "{{count}} configuration policies",
     "policiesTitle": "Configuration policies with “{{name}}”",
-    "policiesHidden": "Not listed because you cannot open them: {{total}}",
+    "policiesHidden": "Not listed here: {{total}}",
     "notDeployed": "Not deployed",
     "toggleEnabled": "Enabled: {{name}}",
     "switchedOn": "Monitor {{name}} enabled",
@@ -461,6 +461,7 @@
     "attachToPolicy": "Attach to configuration policy…",
     "selectTarget": "Target",
     "noOrgSelected": "Select an organization to deploy to.",
+    "unknownOrganization": "Unknown organization",
     "policyName": "Name of the configuration policy",
     "defaultName": "Monitors — {{target}}",
     "attach": "Attach",
@@ -476,6 +477,7 @@
       "attach": "Failed to attach monitor",
       "detach": "Failed to detach monitor",
       "linkedFeature": "This policy's monitors come from a shared feature policy. Edit that policy or choose another one.",
+      "notAttachable": "This monitor cannot be attached to that configuration policy. A policy for all organizations takes only monitors for all organizations, and the policy of one organization takes no monitor of another.",
       "loadMonitors": "Couldn't load monitors.",
       "loadPolicies": "Couldn't load configuration policies."
     },
@@ -561,6 +563,7 @@
       "source": "Source policy"
     },
     "empty": "No devices are covered by this monitor yet.",
+    "openPolicy": "Open policy",
     "errors": {
       "fetch": "Failed to load devices"
     }

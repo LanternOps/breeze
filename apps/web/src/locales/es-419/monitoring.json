@@ -30,7 +30,7 @@
     "policiesCount_one": "{{count}} política de configuración",
     "policiesCount_other": "{{count}} políticas de configuración",
     "policiesTitle": "Políticas de configuración con “{{name}}”",
-    "policiesHidden": "No aparecen porque no puede abrirlas: {{total}}",
+    "policiesHidden": "No figuran aquí: {{total}}",
     "notDeployed": "No desplegado",
     "toggleEnabled": "Habilitado: {{name}}",
     "switchedOn": "Monitor {{name}} habilitado",
@@ -461,6 +461,7 @@
     "attachToPolicy": "Adjuntar a una política de configuración…",
     "selectTarget": "Destino",
     "noOrgSelected": "Selecciona una organización para desplegar.",
+    "unknownOrganization": "Organización desconocida",
     "policyName": "Nombre de la política de configuración",
     "defaultName": "Monitores: {{target}}",
     "attach": "Adjuntar",
@@ -476,6 +477,7 @@
       "attach": "No se pudo adjuntar el monitor",
       "detach": "No se pudo separar el monitor",
       "linkedFeature": "Los monitores de esta política provienen de una política de función compartida. Edite esa política o elija otra.",
+      "notAttachable": "Este monitor no se puede adjuntar a esa política de configuración. Una política para todas las organizaciones solo admite monitores para todas las organizaciones, y la de una organización no admite monitores de otra.",
       "loadMonitors": "No se pudieron cargar los monitores.",
       "loadPolicies": "No se pudieron cargar las políticas de configuración."
     },
@@ -561,6 +563,7 @@
       "source": "Política de origen"
     },
     "empty": "Todavía no hay dispositivos cubiertos por este monitor.",
+    "openPolicy": "Abrir política",
     "errors": {
       "fetch": "No se pudieron cargar los dispositivos"
     }

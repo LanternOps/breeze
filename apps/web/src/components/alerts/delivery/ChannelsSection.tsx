@@ -8,7 +8,20 @@ import { fetchChannelRoutingImpact, runChannelDelete, runChannelSave, runChannel
 import { formSecretValue } from '../../../lib/redactedSecret';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
 import { Drawer } from '../../shared/Drawer';
-import { useDeliveryHashKey, useNamedRecord } from './useDeliveryHash';
+import { DiscardQuestion, LinkFailed } from './RecordFormParts';
+import { useRecordForm } from './useDeliveryHash';
+
+/** PagerDuty takes the key under either name, and uses `routingKey` when both are there. */
+function pagerDutyKeyInUse(config: Record<string, unknown>): 'routingKey' | 'integrationKey' {
+  return formSecretValue(config.routingKey).trim() ? 'routingKey' : 'integrationKey';
+}
+
+/** The API also takes one address as text, and the addresses under `to`. */
+function storedRecipients(config: Record<string, unknown>): string[] {
+  const stored = config.recipients || config.to;
+  const list = (Array.isArray(stored) ? stored : [stored]).filter((value): value is string => typeof value === 'string');
+  return list.length > 0 ? list : [''];
+}
 
 export default function ChannelsSection({ channels, currentOrgId, isPartnerScope, defaultOwnerScope, onChanged, onUnauthorized }: {
   channels: NotificationChannel[];
@@ -22,8 +35,8 @@ export default function ChannelsSection({ channels, currentOrgId, isPartnerScope
   const [creating, setCreating] = useState(false);
   const [deleting, setDeleting] = useState<NotificationChannel | null>(null);
   // The channel whose form is open is in the address, so a link can open it.
-  const [openId, setOpenId] = useDeliveryHashKey('channel');
-  const editing = useNamedRecord(openId, useCallback((id: string) => channels.find(channel => channel.id === id), [channels]));
+  const form = useRecordForm('channel', id => channels.find(channel => channel.id === id));
+  const editing = form.record;
   const formOpen = creating || editing !== null;
   const [dirty, setDirty] = useState(false);
   const [askingDiscard, setAskingDiscard] = useState(false);
@@ -40,7 +53,7 @@ export default function ChannelsSection({ channels, currentOrgId, isPartnerScope
 
   const handleEdit = (channel: NotificationChannel) => {
     setError(undefined);
-    setOpenId(channel.id);
+    form.open(channel.id);
   };
 
   const handleDelete = (channel: NotificationChannel) => {
@@ -64,9 +77,14 @@ export default function ChannelsSection({ channels, currentOrgId, isPartnerScope
   const closeForm = () => {
     setAskingDiscard(false);
     setCreating(false);
-    setOpenId('');
     setDirty(false);
+    form.close();
   };
+  const { setUnsaved } = form;
+  const handleDirtyChange = useCallback((value: boolean) => {
+    setDirty(value);
+    setUnsaved(value && !creating);
+  }, [creating, setUnsaved]);
   const requestClose = () => { if (dirty) setAskingDiscard(true); else closeForm(); };
 
   const transformFormToPayload = (values: NotificationChannelFormValues) => {
@@ -97,7 +115,8 @@ export default function ChannelsSection({ channels, currentOrgId, isPartnerScope
         break;
       case 'pagerduty':
         config = {
-          integrationKey: values.pagerdutyIntegrationKey,
+          // The name under which the channel holds the key it uses; the other one stays as it is stored.
+          [creating || !editing ? 'integrationKey' : pagerDutyKeyInUse(editing.config)]: values.pagerdutyIntegrationKey,
           severity: values.pagerdutySeverity
         };
         break;
@@ -116,7 +135,9 @@ export default function ChannelsSection({ channels, currentOrgId, isPartnerScope
           authType: values.webhookAuthType,
           authUsername: values.webhookAuthUsername,
           authPassword: values.webhookAuthPassword,
-          authToken: values.webhookAuthToken
+          authToken: values.webhookAuthToken,
+          // The form has no fields for an API key: it keeps the one that is stored.
+          ...(values.webhookAuthType === 'api_key' ? { apiKeyHeader: editing?.config.apiKeyHeader } : {})
         };
         break;
       case 'sms':
@@ -187,9 +208,7 @@ export default function ChannelsSection({ channels, currentOrgId, isPartnerScope
 
     switch (channel.type) {
       case 'email':
-        base.emailRecipients = Array.isArray(config.recipients)
-          ? (config.recipients as string[]).map(v => ({ value: v }))
-          : [{ value: '' }];
+        base.emailRecipients = storedRecipients(config).map(value => ({ value }));
         break;
       case 'slack':
         base.slackWebhookUrl = formSecretValue(config.webhookUrl);
@@ -199,7 +218,7 @@ export default function ChannelsSection({ channels, currentOrgId, isPartnerScope
         base.teamsWebhookUrl = formSecretValue(config.webhookUrl);
         break;
       case 'pagerduty':
-        base.pagerdutyIntegrationKey = formSecretValue(config.integrationKey);
+        base.pagerdutyIntegrationKey = formSecretValue(config[pagerDutyKeyInUse(config)]);
         base.pagerdutySeverity = config.severity as 'critical' | 'error' | 'warning' | 'info';
         break;
       case 'webhook':
@@ -220,7 +239,7 @@ export default function ChannelsSection({ channels, currentOrgId, isPartnerScope
                 value: formSecretValue(value),
               }))
             : [];
-        base.webhookAuthType = config.authType as 'none' | 'basic' | 'bearer';
+        base.webhookAuthType = config.authType as NotificationChannelFormValues['webhookAuthType'];
         base.webhookAuthUsername = config.authUsername as string;
         base.webhookAuthPassword = formSecretValue(config.authPassword);
         base.webhookAuthToken = formSecretValue(config.authToken);
@@ -312,6 +331,7 @@ export default function ChannelsSection({ channels, currentOrgId, isPartnerScope
       {error && !formOpen && !deleting && (
         <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</div>
       )}
+      {form.missing && !creating && <LinkFailed testId="channel-link-failed" message={t('deliveryPage.channelLinkFailed')} />}
       <NotificationChannelList channels={channels} onEdit={handleEdit} onDelete={handleDelete} onTest={handleTest} onCreate={handleCreate} />
       <Drawer
         open={formOpen} onClose={requestClose} closeDisabled={submitting} width="max-w-3xl" dataTestId="channel-drawer"
@@ -321,7 +341,7 @@ export default function ChannelsSection({ channels, currentOrgId, isPartnerScope
           key={creating ? 'new' : editing?.id}
           onSubmit={handleSubmit}
           onCancel={requestClose}
-          onDirtyChange={setDirty}
+          onDirtyChange={handleDirtyChange}
           defaultValues={!creating && editing ? transformChannelToForm(editing) : undefined}
           submitLabel={creating ? t('notificationChannelsPage.createChannel') : t('common:actions.save')}
           loading={submitting}
@@ -347,10 +367,10 @@ export default function ChannelsSection({ channels, currentOrgId, isPartnerScope
           </>}
         />
       </Drawer>
-      <ConfirmDialog
-        open={askingDiscard} onClose={() => setAskingDiscard(false)} onConfirm={closeForm} variant="warning"
-        dialogTestId="channel-discard-dialog" confirmTestId="channel-discard-confirm"
-        title={t('deliveryPage.discardTitle')} message={t('deliveryPage.discardMessage')} confirmLabel={t('deliveryPage.discardConfirm')}
+      <DiscardQuestion
+        title={t('deliveryPage.discardTitle')} testId="channel-discard" unsaved={formOpen && dirty}
+        open={askingDiscard || form.left} onDiscard={closeForm}
+        onStay={() => { setAskingDiscard(false); if (form.left) form.stay(); }}
       />
       <ConfirmDialog
         open={deleting !== null} onClose={() => setDeleting(null)} onConfirm={() => void handleConfirmDelete()}

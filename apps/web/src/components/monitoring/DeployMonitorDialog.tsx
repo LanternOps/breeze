@@ -11,7 +11,7 @@ import { useListLoad, type ListLoadResult } from './useListLoad';
 import ListLoadNotice from './ListLoadNotice';
 import { StateRegion } from '../shared/states/StateRegion';
 
-type ConfigPolicy = { id: string; name: string };
+type ConfigPolicy = { id: string; name: string; orgId?: string | null };
 type Site = { id: string; name: string };
 type Group = { id: string; name: string; ownerScope?: 'organization' | 'partner' };
 type MonitorOption = { id: string; name: string; orgId: string | null };
@@ -82,6 +82,10 @@ export default function DeployMonitorDialog({ monitorId, monitorName, orgId, pre
   // Org-owned monitor: deploy to its own org. Partner-wide monitor (orgId
   // null): fall back to whichever org is currently selected in the app chrome.
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
+  const organizations = useOrgStore((s) => s.organizations);
+  const policyOwner = (policy: ConfigPolicy) => policy.orgId
+    ? organizations.find((org) => org.id === policy.orgId)?.name ?? t('deploy.unknownOrganization')
+    : t('common:layout.org.allOrganizations');
   // The server's canManagePartnerWidePolicies, as /users/me reports it. Unknown
   // (not read yet) offers the monitor and leaves the refusal to the server.
   const canDeployPartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide) !== false;
@@ -178,6 +182,7 @@ export default function DeployMonitorDialog({ monitorId, monitorName, orgId, pre
             body: JSON.stringify(body),
           }),
         errorFallback: t('deploy.errors.attach'),
+        friendly: (code) => (code === 'MONITOR_NOT_ATTACHABLE' ? t('deploy.errors.notAttachable') : undefined),
         successMessage: t('deploy.attached'),
         onUnauthorized: UNAUTHORIZED,
       });
@@ -272,7 +277,7 @@ export default function DeployMonitorDialog({ monitorId, monitorName, orgId, pre
               <option value="">{t('deploy.selectPolicy')}</option>
               {policies.data.map((policy) => (
                 <option key={policy.id} value={policy.id}>
-                  {policy.name}
+                  {policy.name} ({policyOwner(policy)})
                 </option>
               ))}
             </select>

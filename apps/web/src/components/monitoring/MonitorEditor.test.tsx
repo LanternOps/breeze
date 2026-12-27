@@ -466,6 +466,8 @@ describe('MonitorEditor (#5289)', () => {
         expect.objectContaining({ method: 'DELETE' }),
       ),
     );
+    // The list of devices below is read again.
+    await waitFor(() => expect(fetchMock.mock.calls.filter(([url]) => url === '/monitor-definitions/m1/devices')).toHaveLength(2));
     // Regression: a detach that succeeded at the API gave zero feedback in the UI.
     await waitFor(() => expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' })));
   });

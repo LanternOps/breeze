@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Plus, Trash2 } from 'lucide-react';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
@@ -6,7 +6,8 @@ import { ScopeBadge } from '../../shared/ScopeBadge';
 import { EmptyState } from '../../shared/EmptyState';
 import { ActionError } from '../../../lib/runAction';
 import type { ChannelChoice } from './useDeliveryResource';
-import { useDeliveryHashKey, useNamedRecord } from './useDeliveryHash';
+import { DiscardQuestion, LinkFailed } from './RecordFormParts';
+import { useRecordForm } from './useDeliveryHash';
 import EscalationPolicyDrawer, { type EscalationDrawerValues } from './EscalationPolicyDrawer';
 import { runEscalationPolicyDelete, runEscalationPolicySave, canEditEscalationPolicy, isPartnerRail, type EditableEscalationPolicy, type EscalationPolicy } from './deliveryActions';
 
@@ -19,10 +20,13 @@ export default function EscalationPoliciesSection({ policies, channels, currentO
   const [creating, setCreating] = useState(false);
   const canEdit = (p: EscalationPolicy): p is EditableEscalationPolicy => canEditEscalationPolicy(p, { currentOrgId, isPartnerScope });
   // The policy whose form is open is in the address, so a link can open it.
-  const [openId, setOpenId] = useDeliveryHashKey('escalation');
-  const editing = useNamedRecord(openId, id => policies.filter(canEdit).find(p => p.id === id));
+  const form = useRecordForm('escalation', id => policies.filter(canEdit).find(p => p.id === id));
+  const editing = form.record;
   const drawer = { open: creating || editing !== null, policy: creating ? null : editing };
-  const closeDrawer = () => { setCreating(false); setOpenId(''); };
+  const [dirty, setDirty] = useState(false);
+  const closeDrawer = () => { setCreating(false); setDirty(false); form.close(); };
+  const { setUnsaved } = form;
+  const handleDirtyChange = useCallback((value: boolean) => { setDirty(value); setUnsaved(value && !creating); }, [creating, setUnsaved]);
   const [deleting, setDeleting] = useState<EditableEscalationPolicy | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
@@ -50,6 +54,7 @@ export default function EscalationPoliciesSection({ policies, channels, currentO
         </button>
       </div>
       {error && <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</div>}
+      {form.missing && !creating && <LinkFailed testId="escalation-link-failed" message={t('deliveryPage.escalation.linkFailed')} />}
       {policies.length === 0 ? (
         <EmptyState
           size="sm"
@@ -78,7 +83,7 @@ export default function EscalationPoliciesSection({ policies, channels, currentO
               </div>
               {canEdit(p) && (
                 <div className="flex items-center gap-1">
-                  <button type="button" onClick={() => setOpenId(p.id)} data-testid="escalation-row-edit" className="rounded-md px-2 py-1 text-xs font-medium hover:bg-muted">{t('common:actions.edit')}</button>
+                  <button type="button" onClick={() => form.open(p.id)} data-testid="escalation-row-edit" className="rounded-md px-2 py-1 text-xs font-medium hover:bg-muted">{t('common:actions.edit')}</button>
                   <button type="button" onClick={() => setDeleting(p)} data-testid="escalation-row-delete" aria-label={t('common:actions.delete')} className="rounded-md p-1 text-destructive hover:bg-muted"><Trash2 className="h-3.5 w-3.5" /></button>
                 </div>
               )}
@@ -87,8 +92,12 @@ export default function EscalationPoliciesSection({ policies, channels, currentO
         </ul>
       )}
       {drawer.open && (
-        <EscalationPolicyDrawer key={drawer.policy?.id ?? 'new'} open policy={drawer.policy} channels={channels} orgId={drawer.policy?.orgId ?? currentOrgId} ownerScope={drawer.policy ? (drawer.policy.orgId === null ? 'partner' : 'organization') : defaultOwnerScope} showOwnerScope={isPartnerScope} saving={saving} onSave={save} onCancel={closeDrawer} />
+        <EscalationPolicyDrawer key={drawer.policy?.id ?? 'new'} open policy={drawer.policy} channels={channels} orgId={drawer.policy?.orgId ?? currentOrgId} ownerScope={drawer.policy ? (drawer.policy.orgId === null ? 'partner' : 'organization') : defaultOwnerScope} showOwnerScope={isPartnerScope} saving={saving} onSave={save} onCancel={closeDrawer} onDirtyChange={handleDirtyChange} />
       )}
+      <DiscardQuestion
+        title={t('deliveryPage.escalation.discardTitle')} testId="escalation-discard" unsaved={drawer.open && dirty}
+        open={form.left} onStay={form.stay} onDiscard={closeDrawer}
+      />
       <ConfirmDialog
         open={deleting !== null} onClose={() => setDeleting(null)} isLoading={saving} variant="destructive"
         title={t('common:actions.delete')} message={t('deliveryPage.escalation.deleteConfirm', { name: deleting?.name ?? '' })}

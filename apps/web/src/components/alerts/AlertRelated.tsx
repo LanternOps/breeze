@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next';
 import { fillDevicePlaceholders } from '@breeze/shared';
 import { cn } from '@/lib/utils';
 import '../../lib/i18n';
+import { useMlFeatureFlags } from '../../hooks/useMlFeatureFlags';
 import { fetchWithAuth } from '../../stores/auth';
 import { EntityLink } from '../shared/EntityLink';
 import ReadFailed from '../shared/ReadFailed';
@@ -23,14 +24,19 @@ async function loadRelated(url: string, signal: AbortSignal): Promise<RelatedAle
   return body.relatedAlerts as RelatedAlert[];
 }
 
-/** The alerts that were grouped with this one. Nothing when it stands alone. */
-export default function AlertRelated({ alertId }: { alertId: string }) {
+/**
+ * The alerts that were paired with this one. The answer holds the direct pairs only, so the
+ * group in the list can have more members. Nothing when there are none, or while correlation is off.
+ */
+export default function AlertRelated({ alertId, orgId }: { alertId: string; orgId: string }) {
   const { t } = useTranslation('alerts');
-  const { data, error, reload } = useRead(`/alerts/${alertId}/correlations`, loadRelated);
+  const flags = useMlFeatureFlags(orgId);
+  const on = flags.loaded && !flags.isDisabled('ml.alert_correlation.enabled');
+  const { data, error, reload } = useRead(on ? `/alerts/${alertId}/correlations` : null, loadRelated);
   if (!error && !data?.length) return null;
   return (
     <section data-testid="alert-related" aria-labelledby="alert-related-heading" className="rounded-lg border bg-card p-6 shadow-xs">
-      <h3 id="alert-related-heading" className="mb-3 text-sm font-semibold text-muted-foreground">{t('alertDetailPage.relatedAlerts')}</h3>
+      <h3 id="alert-related-heading" className="mb-3 text-sm font-semibold text-muted-foreground">{t('alertDetailPage.directlyRelatedAlerts')}</h3>
       {error?.kind === 'forbidden' ? (
         <p className="text-sm text-muted-foreground">{t('common:shared.accessDenied.message')}</p>
       ) : error ? (

@@ -30,7 +30,7 @@
     "policiesCount_one": "{{count}} politique de configuration",
     "policiesCount_other": "{{count}} politiques de configuration",
     "policiesTitle": "Politiques de configuration avec « {{name}} »",
-    "policiesHidden": "Non affichées, car vous ne pouvez pas les ouvrir : {{total}}",
+    "policiesHidden": "Non répertoriées ici : {{total}}",
     "notDeployed": "Non déployé",
     "toggleEnabled": "Activé : {{name}}",
     "switchedOn": "Moniteur {{name}} activé",
@@ -461,6 +461,7 @@
     "attachToPolicy": "Joindre à une politique de configuration…",
     "selectTarget": "Cible",
     "noOrgSelected": "Sélectionnez une organisation pour le déploiement.",
+    "unknownOrganization": "Organisation inconnue",
     "policyName": "Nom de la politique de configuration",
     "defaultName": "Moniteurs – {{target}}",
     "attach": "Joindre",
@@ -476,6 +477,7 @@
       "attach": "Impossible de joindre le moniteur",
       "detach": "Impossible de détacher le moniteur",
       "linkedFeature": "Les moniteurs de cette politique proviennent d'une politique de fonctionnalité partagée. Modifiez cette politique ou choisissez-en une autre.",
+      "notAttachable": "Ce moniteur ne peut pas être joint à cette politique de configuration. Une politique pour toutes les organisations n'accepte que des moniteurs pour toutes les organisations, et celle d'une organisation n'accepte aucun moniteur d'une autre.",
       "loadMonitors": "Impossible de charger les moniteurs.",
       "loadPolicies": "Impossible de charger les politiques de configuration."
     },
@@ -561,6 +563,7 @@
       "source": "Politique source"
     },
     "empty": "Aucun appareil n’est encore couvert par ce moniteur.",
+    "openPolicy": "Ouvrir la politique",
     "errors": {
       "fetch": "Impossible de charger les appareils"
     }

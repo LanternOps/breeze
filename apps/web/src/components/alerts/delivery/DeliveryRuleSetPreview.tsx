@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { MONITOR_KINDS, monitorKindSchema, monitorSeveritySchema, type MonitorKind } from '@breeze/shared';
+import { replaceUrl } from '@/lib/replaceUrl';
 import { useHashState } from '@/lib/useHashState';
 import { fetchAllSites } from '@/lib/fetchAllSites';
 import DeliveryPreview from './DeliveryPreview';
@@ -36,7 +37,8 @@ export default function DeliveryRuleSetPreview({ orgId, refreshToken, channels }
     const next = `preview/${severity}/${kind}/${site}`;
     setHash(next);
     const others = window.location.hash.replace(/^#/, '').split('&').filter(part => part.includes('='));
-    window.location.hash = [next, ...others].join('&');
+    // No step in the history: Back would move the address under a form that is opened later.
+    replaceUrl(`${window.location.pathname}${window.location.search}#${[next, ...others].join('&')}`);
   };
   return <section className="space-y-3" data-testid="delivery-rule-set-preview">
     <h2 className="text-lg font-semibold">{t('editor.deliveryPreview.testRules')}</h2>

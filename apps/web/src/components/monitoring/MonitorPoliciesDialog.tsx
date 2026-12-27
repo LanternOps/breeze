@@ -24,7 +24,7 @@ export default function MonitorPoliciesDialog({ monitor, onClose }: {
     return { data: attachments, truncated: false };
   }, [monitor.id]);
   const policies = useListLoad(load);
-  // The count is of all attachments; the answer names only what this person may open.
+  // The count can be higher: it is as old as the list, and the answer names only what this person may open.
   const hidden = policies.status === 'success' ? (monitor.attachmentCount ?? 0) - policies.data.length : 0;
   const title = t('monitoring:list.policiesTitle', { name: monitor.name });
 

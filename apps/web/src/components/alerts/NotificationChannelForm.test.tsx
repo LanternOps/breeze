@@ -138,3 +138,19 @@ describe('NotificationChannelForm — address and key', () => {
     await vi.waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
   });
 });
+
+describe('NotificationChannelForm: how a webhook signs in', () => {
+  it.each([
+    ['bearer', {}, ['Enter the token.']],
+    ['basic', {}, ['Enter the user name.', 'Enter the password.']],
+    ['basic', { webhookAuthUsername: 'ops' }, ['Enter the password.']],
+    ['basic', { webhookAuthPassword: 'secret' }, ['Enter the user name.']],
+  ] as const)('%s with %o names what is missing and does not submit', async (webhookAuthType, given, messages) => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+    render(<NotificationChannelForm onSubmit={onSubmit} submitLabel="Save" defaultValues={{ type: 'webhook', webhookUrl: 'https://example.com/hook', webhookAuthType, ...given }} />);
+    await fillNameAndSubmit(user);
+    for (const message of messages) expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+});

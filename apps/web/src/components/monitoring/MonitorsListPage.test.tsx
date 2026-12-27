@@ -144,7 +144,9 @@ describe('MonitorsListPage (#5289)', () => {
     fireEvent.click(within(row).getByRole('button', { name: '2 configuration policies: Disk usage' }));
     const dialog = await screen.findByTestId('monitor-policies-dialog');
     expect(await within(dialog).findByRole('link', { name: 'Servers' })).toHaveAttribute('href', '/configuration-policies/cp-1#monitors');
-    expect(dialog).toHaveTextContent('Not listed because you cannot open them: 1');
+    expect(dialog).toHaveTextContent('Not listed here: 1');
+    // The policy may also have been detached since the list was read.
+    expect(dialog).not.toHaveTextContent('because');
     // Zero opens nothing.
     expect(within(screen.getByTestId('monitors-list-table-row-m-partner')).queryByRole('button', { name: /Not deployed/ })).toBeNull();
   });
@@ -152,7 +154,7 @@ describe('MonitorsListPage (#5289)', () => {
   it('attaches one monitor to a configuration policy from its row', async () => {
     fetchMock.mockImplementation(async (input: string, init?: RequestInit) => {
       if (init?.method === 'POST') return json({}, true, 201);
-      if (input.startsWith('/configuration-policies')) return json({ data: [{ id: 'cp-1', name: 'Servers' }] });
+      if (input.startsWith('/configuration-policies')) return json({ data: [{ id: 'cp-1', name: 'Servers', orgId: null, partnerId: 'p-1' }] });
       return json({ data: input.startsWith('/monitor-definitions') ? rows : [] });
     });
     render(<MonitorsListPage />);
@@ -160,7 +162,7 @@ describe('MonitorsListPage (#5289)', () => {
     fireEvent.click(screen.getByTestId('monitors-list-action-attach-m-org'));
     const dialog = await screen.findByTestId('deploy-monitor-dialog');
     expect(dialog).toHaveTextContent('Disk usage');
-    await within(dialog).findByRole('option', { name: 'Servers' });
+    await within(dialog).findByRole('option', { name: 'Servers (All organizations)' });
     fireEvent.change(screen.getByTestId('deploy-monitor-existing-select'), { target: { value: 'cp-1' } });
     const reads = () => fetchMock.mock.calls.filter(([url, init]) => isList(url) && !init).length;
     const before = reads();

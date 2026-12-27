@@ -4,7 +4,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import AlertsPage from './AlertsPage';
 import { parseAlertsHash } from './alertsHash';
-import { fetchWithAuth } from '../../stores/auth';
+import { alertsListAddress } from '@/lib/alertsListAddress';
+import { fetchWithAuth, useAuthStore } from '../../stores/auth';
+import { showToast } from '../shared/Toast';
 
 const h = vi.hoisted(() => ({ mode: 'native', denied: new Set<string>() }));
 vi.mock('../../stores/auth', async (importOriginal) => ({
@@ -149,4 +151,30 @@ describe('AlertsPage: an opened alert', () => {
     fireEvent.click(await rowEl(2));
     expect(await screen.findByRole('dialog', { name: 'Alert 2' })).toBeInTheDocument();
   });
+});
+
+it.each(['resolved', 'dismissed'])('Resolve on one selected alert that is already %s asks for no note and reports it as skipped', async (status) => {
+  rows = [make(1, { status }), make(2)];
+  fetchMock.mockImplementation(async (input, init) => {
+    const url = String(input);
+    if (url === '/alerts/bulk') return json({ updated: 0, skipped: 1 });
+    if (init?.method === 'POST') return json({ error: 'Alert is already finished' }, 400);
+    if (url.startsWith('/alerts?')) return json({ data: rows, pagination: { total: rows.length } });
+    return json({ data: [], page: { total: 1 }, total: 0, openBySeverity: {} });
+  });
+  render(<AlertsPage />);
+  await select(1);
+  expect(screen.queryByTestId('alert-resolve-confirm')).toBeNull();
+  fireEvent.click(await screen.findByTestId('bulk-confirm'));
+  await waitFor(() => expect(vi.mocked(showToast)).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('1 skipped') })));
+  expect(posts().map(([url]) => url)).toEqual(['/alerts/bulk']);
+});
+
+it('the way back to the list keeps the search and leaves out the alert that was open', async () => {
+  useAuthStore.setState({ user: { id: 'user-a' } as never });
+  window.history.replaceState(null, '', `/alerts#${make(1).id}&q=disk`);
+  render(<AlertsPage />);
+  await rowEl(1);
+  await waitFor(() => expect(alertsListAddress('org-1')).toBe('/alerts#q=disk'));
+  useAuthStore.setState({ user: null });
 });

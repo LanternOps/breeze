@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Plus, Trash2 } from 'lucide-react';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
@@ -6,7 +6,8 @@ import { ENTITY_LINK_CLASS, EntityLink } from '../../shared/EntityLink';
 import { ScopeBadge } from '../../shared/ScopeBadge';
 import { ActionError } from '../../../lib/runAction';
 import { fetchAllSites } from '@/lib/fetchAllSites';
-import { deliveryRecordLink, useDeliveryHashKey, useNamedRecord } from './useDeliveryHash';
+import { DiscardQuestion, LinkFailed } from './RecordFormParts';
+import { deliveryRecordLink, useRecordForm } from './useDeliveryHash';
 import type { ChannelChoice } from './useDeliveryResource';
 import RoutingRuleDrawer, { type RoutingDrawerValues } from './RoutingRuleDrawer';
 import {
@@ -34,10 +35,15 @@ export default function RoutingSection({ rules, channels, policies, currentOrgId
   const canEditRow = (rule: RoutingRule): rule is EditableRoutingRule => isEditableRoutingRule(rule)
     && (rule.orgId !== null || (isPartnerScope && currentOrgId === null));
   // The rule whose form is open is in the address, so a link can open it.
-  const [openId, setOpenId] = useDeliveryHashKey('rule');
-  const editing = useNamedRecord(openId, (id) => rules.filter(canEditRow).find((r) => r.id === id && !r.isDefault));
+  const form = useRecordForm('rule', (id) => rules.filter(canEditRow).find((r) => r.id === id && !r.isDefault));
+  const editing = form.record;
   const drawer: DrawerState = localDrawer.kind === 'closed' && editing ? { kind: 'rule', rule: editing } : localDrawer;
-  const closeDrawer = () => { setDrawer({ kind: 'closed' }); setOpenId(''); };
+  const [dirty, setDirty] = useState(false);
+  const closeDrawer = () => { setDrawer({ kind: 'closed' }); setDirty(false); form.close(); };
+  // Only the form that the address opened can lose its record to the address.
+  const inAddress = localDrawer.kind === 'closed';
+  const { setUnsaved } = form;
+  const handleDirtyChange = useCallback((value: boolean) => { setDirty(value); setUnsaved(value && inAddress); }, [inAddress, setUnsaved]);
   const siteNames = useSiteNames(currentOrgId, rules.some((r) => (r.conditions.siteIds?.length ?? 0) > 0));
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState<EditableRoutingRule | null>(null);
@@ -115,6 +121,7 @@ export default function RoutingSection({ rules, channels, policies, currentOrgId
         </button>
       </div>
       {error && <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</div>}
+      {form.missing && inAddress && <LinkFailed testId="routing-link-failed" message={t('deliveryPage.routing.linkFailed')} />}
       <ol className="space-y-2">
         {ordered.map((rule) => (
           <li key={rule.id} data-testid={`routing-row-${rule.id}`} className="flex items-center gap-3 rounded-md border bg-muted/20 px-4 py-3">
@@ -140,7 +147,7 @@ export default function RoutingSection({ rules, channels, policies, currentOrgId
             </div>
             {canEditRow(rule) && (
               <div className="flex items-center gap-1">
-                <button type="button" onClick={() => setOpenId(rule.id)} className="rounded-md px-2 py-1 text-xs font-medium hover:bg-muted" data-testid="routing-row-edit">{t('common:actions.edit')}</button>
+                <button type="button" onClick={() => form.open(rule.id)} className="rounded-md px-2 py-1 text-xs font-medium hover:bg-muted" data-testid="routing-row-edit">{t('common:actions.edit')}</button>
                 <button type="button" onClick={() => setDeleting(rule)} className="rounded-md p-1 text-destructive hover:bg-muted" data-testid="routing-row-delete" aria-label={t('common:actions.delete')}><Trash2 className="h-3.5 w-3.5" /></button>
               </div>
             )}
@@ -191,9 +198,13 @@ export default function RoutingSection({ rules, channels, policies, currentOrgId
           showOwnerScope={isPartnerScope}
           orgId={currentOrgId}
           channels={channels} policies={policies} saving={saving}
-          onSave={saveFromDrawer} onCancel={closeDrawer}
+          onSave={saveFromDrawer} onCancel={closeDrawer} onDirtyChange={handleDirtyChange}
         />
       )}
+      <DiscardQuestion
+        title={t('deliveryPage.routing.discardTitle')} testId="routing-discard" unsaved={drawer.kind !== 'closed' && dirty}
+        open={form.left} onStay={form.stay} onDiscard={closeDrawer}
+      />
       <ConfirmDialog
         confirmTestId="routing-delete-confirm" dialogTestId="routing-delete-dialog"
         open={deleting !== null} onClose={() => setDeleting(null)} isLoading={saving} variant="destructive"

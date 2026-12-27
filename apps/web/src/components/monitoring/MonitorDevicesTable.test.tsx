@@ -13,13 +13,13 @@ const json = (payload: unknown, ok = true, status = ok ? 200 : 500): Response =>
 describe('MonitorDevicesTable (#5289)', () => {
   it('renders resolved devices once expanded', async () => {
     fetchMock.mockResolvedValue(
-      json({ data: [{ deviceId: 'd1', deviceName: 'HOST-1', enabled: true, sourcePolicyName: 'Site Policy', sourcePolicyId: 'cp1' }] }),
+      json({ data: [{ deviceId: 'd1', deviceName: 'HOST-1', enabled: true, overrides: null, sourcePolicyId: 'cp1' }] }),
     );
     render(<MonitorDevicesTable monitorId="m1" />);
     fireEvent.click(screen.getByTestId('monitor-devices-toggle'));
     await waitFor(() => expect(screen.getByTestId('monitor-devices-row-d1')).toBeInTheDocument());
     expect(screen.getByRole('link', { name: 'HOST-1' })).toHaveAttribute('href', '/devices/d1');
-    expect(screen.getByRole('link', { name: 'Site Policy' })).toHaveAttribute('href', '/configuration-policies/cp1');
+    expect(screen.getByRole('link', { name: 'Open policy' })).toHaveAttribute('href', '/configuration-policies/cp1');
   });
 
   it('shows the empty state when no devices resolve', async () => {

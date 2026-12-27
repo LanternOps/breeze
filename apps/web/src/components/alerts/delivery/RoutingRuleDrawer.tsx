@@ -17,7 +17,7 @@ export type RoutingDrawerValues = {
   channelIds: string[]; escalationPolicyId: string | null; enabled: boolean; ownerScope: 'organization' | 'partner';
 };
 
-export default function RoutingRuleDrawer({ open, mode, rule, initialChannelIds, initialEscalationPolicyId, ownerScope, showOwnerScope, orgId, channels, policies, saving, onSave, onCancel }: {
+export default function RoutingRuleDrawer({ open, mode, rule, initialChannelIds, initialEscalationPolicyId, ownerScope, showOwnerScope, orgId, channels, policies, saving, onSave, onCancel, onDirtyChange }: {
   open: boolean;
   /** 'default' edits only channels + escalation of the Everything else row. */
   mode: 'rule' | 'default';
@@ -32,6 +32,8 @@ export default function RoutingRuleDrawer({ open, mode, rule, initialChannelIds,
   saving: boolean;
   onSave: (values: RoutingDrawerValues) => void;
   onCancel: () => void;
+  /** Says whether something was changed that is not saved. */
+  onDirtyChange: (dirty: boolean) => void;
 }) {
   const { t } = useTranslation('alerts');
   const [values, setValues] = useState<RoutingDrawerValues>(() => ({
@@ -40,6 +42,9 @@ export default function RoutingRuleDrawer({ open, mode, rule, initialChannelIds,
     channelIds: rule?.channelIds ?? initialChannelIds ?? [], escalationPolicyId: rule?.escalationPolicyId ?? initialEscalationPolicyId ?? null,
     enabled: rule?.enabled ?? true, ownerScope,
   }));
+  const [initial] = useState(values);
+  const dirty = JSON.stringify(values) !== JSON.stringify(initial);
+  useEffect(() => onDirtyChange(dirty), [dirty, onDirtyChange]);
   const [sites, setSites] = useState<Array<{ id: string; name: string }>>([]);
   const [sitesError, setSitesError] = useState<LoadError | null>(null);
   const [sitesAttempt, setSitesAttempt] = useState(0);

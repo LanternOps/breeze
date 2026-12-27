@@ -818,6 +818,8 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
         onUnauthorized: UNAUTHORIZED,
       });
       setAttachments((prev) => prev.filter((a) => a.id !== attachmentId));
+      // The list of devices below is of what is left.
+      setAttachmentsVersion((version) => version + 1);
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
       handleActionError(err, t('monitoring:deploy.errors.detach'));

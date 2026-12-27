@@ -11,7 +11,7 @@ function mount(steps: unknown = [validStep]) {
   const onSave = vi.fn();
   render(<EscalationPolicyDrawer open policy={{ id: 'ep', name: 'On-call', orgId: 'org', partnerId: null, steps } as EditableEscalationPolicy}
     channels={[{ id: 'ch', name: 'Email', type: 'email', enabled: true }]} orgId="org" ownerScope="organization" showOwnerScope={false}
-    saving={false} onSave={onSave} onCancel={() => {}} />);
+    saving={false} onSave={onSave} onCancel={() => {}} onDirtyChange={() => {}} />);
   return onSave;
 }
 beforeEach(() => {

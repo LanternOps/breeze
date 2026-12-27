@@ -1,5 +1,5 @@
 import '@/lib/i18n';
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../lib/permissions', () => ({
@@ -14,11 +14,12 @@ vi.mock('../../stores/auth', () => ({
 }));
 
 import AlertDetailPage from './AlertDetailPage';
-import { rememberAlertsList } from './alertsListAddress';
+import { rememberAlertsList, setAlertsListOwner } from '@/lib/alertsListAddress';
 
 const json = (body: unknown, status = 200) => ({ ok: status < 400, status, json: async () => body });
 let alert: Record<string, unknown>;
 let related: () => unknown;
+let correlation: boolean;
 
 beforeEach(() => {
   window.sessionStorage.clear();
@@ -28,9 +29,12 @@ beforeEach(() => {
     notifications: [{ id: 'n1', status: 'failed', channelName: 'Ops mail', channelType: 'email', errorMessage: 'Mailbox full', createdAt: '2026-08-24T16:01:00Z' }],
   };
   related = () => json({ relatedAlerts: [{ id: 'a-2', title: 'Disk full', severity: 'high', status: 'resolved', triggeredAt: '2026-08-24T16:02:00Z' }] });
+  correlation = true;
+  setAlertsListOwner('user-a');
   fetchWithAuth.mockReset();
   fetchWithAuth.mockImplementation(async (url: string) => {
     if (url === '/alerts/a-1/correlations') return related();
+    if (url === '/config/ml-feature-flags') return json({ mlFeatureFlags: { 'ml.alert_correlation.enabled': { enabled: correlation } } });
     return json(url === '/alerts/a-1' ? alert : { data: [] });
   });
 });
@@ -53,6 +57,17 @@ describe('AlertDetailPage: what the list also shows', () => {
     const card = await screen.findByTestId('alert-related');
     expect(within(card).getByRole('link', { name: 'Disk full' })).toHaveAttribute('href', '/alerts/a-2');
     expect(card).toHaveTextContent('Resolved');
+    // Only the direct pairs: the group in the list can hold more.
+    expect(within(card).getByRole('heading')).toHaveTextContent('Paired directly with this alert');
+  });
+
+  it('leaves them out, and does not read them, when correlation is off for the organization of the alert', async () => {
+    correlation = false;
+    await open();
+    await waitFor(() => expect(fetchWithAuth.mock.calls.some(([url]) => url === '/config/ml-feature-flags')).toBe(true));
+    await act(async () => {});
+    expect(screen.queryByTestId('alert-related')).toBeNull();
+    expect(fetchWithAuth.mock.calls.some(([url]) => url === '/alerts/a-1/correlations')).toBe(false);
   });
 
   it('names the device of a related alert whose title still holds the placeholder', async () => {
@@ -82,8 +97,15 @@ describe('AlertDetailPage: what the list also shows', () => {
   });
 
   it('leads back to the list with the filter the person came from', async () => {
-    rememberAlertsList(null, '#severity=critical&5d4c3b2a-1111-4222-8333-444455556661');
+    rememberAlertsList(null, '#severity=critical');
     await open();
     expect(screen.getByRole('link', { name: 'Alerts' })).toHaveAttribute('href', '/alerts#severity=critical');
+  });
+
+  it('leads another person on the same tab to the plain list', async () => {
+    rememberAlertsList(null, '#q=secret');
+    setAlertsListOwner('user-b');
+    await open();
+    expect(screen.getByRole('link', { name: 'Alerts' })).toHaveAttribute('href', '/alerts');
   });
 });

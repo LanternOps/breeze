@@ -27,7 +27,7 @@ const createNotificationChannelSchema = (t: TFunction<'alerts'>) => z.object({
   webhookUrl: z.string().optional(),
   webhookMethod: z.enum(['POST', 'PUT', 'PATCH']).optional(),
   webhookHeaders: z.array(z.object({ key: z.string(), value: z.string() })).optional(),
-  webhookAuthType: z.enum(['none', 'basic', 'bearer']).optional(),
+  webhookAuthType: z.enum(['none', 'basic', 'bearer', 'api_key']).optional(),
   webhookAuthUsername: z.string().optional(),
   webhookAuthPassword: z.string().optional(),
   webhookAuthToken: z.string().optional(),
@@ -52,6 +52,20 @@ const createNotificationChannelSchema = (t: TFunction<'alerts'>) => z.object({
   } as const)[data.type as 'slack' | 'teams' | 'webhook' | 'pagerduty'];
   if (required && !data[required[0]]?.trim()) {
     ctx.addIssue({ code: z.ZodIssueCode.custom, path: [required[0]], message: required[1] });
+  }
+
+  if (data.type === 'webhook') {
+    const signIn = data.webhookAuthType === 'bearer'
+      ? [['webhookAuthToken', t('notificationChannelForm.validation.tokenRequired')]] as const
+      : data.webhookAuthType === 'basic'
+        ? [
+          ['webhookAuthUsername', t('notificationChannelForm.validation.usernameRequired')],
+          ['webhookAuthPassword', t('notificationChannelForm.validation.passwordRequired')],
+        ] as const
+        : [];
+    for (const [field, message] of signIn) {
+      if (!data[field]?.trim()) ctx.addIssue({ code: z.ZodIssueCode.custom, path: [field], message });
+    }
   }
 
   if (data.type === 'pushover') {
@@ -680,6 +694,8 @@ export default function NotificationChannelForm({
                 <option value="none">{t('notificationChannelForm.noAuthentication')}</option>
                 <option value="basic">{t('notificationChannelForm.basicAuth')}</option>
                 <option value="bearer">{t('notificationChannelForm.bearerToken')}</option>
+                {/* Set through the API: the form keeps it and has no fields for it. */}
+                {defaultValues?.webhookAuthType === 'api_key' && <option value="api_key">{t('notificationChannelForm.apiKey')}</option>}
               </select>
             </div>
 
@@ -693,7 +709,9 @@ export default function NotificationChannelForm({
                     id="webhook-username"
                     className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                     {...register('webhookAuthUsername')}
+                    {...invalid('webhook-username', errors.webhookAuthUsername)}
                   />
+                  <FieldFault id="webhook-username" error={errors.webhookAuthUsername} />
                 </div>
                 <div className="space-y-2">
                   <label htmlFor="webhook-password" className="text-sm font-medium">
@@ -704,7 +722,9 @@ export default function NotificationChannelForm({
                     type="password"
                     className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                     {...register('webhookAuthPassword')}
+                    {...invalid('webhook-password', errors.webhookAuthPassword)}
                   />
+                  <FieldFault id="webhook-password" error={errors.webhookAuthPassword} />
                 </div>
               </div>
             )}
@@ -719,7 +739,9 @@ export default function NotificationChannelForm({
                   type="password"
                   className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                   {...register('webhookAuthToken')}
+                  {...invalid('webhook-token', errors.webhookAuthToken)}
                 />
+                <FieldFault id="webhook-token" error={errors.webhookAuthToken} />
               </div>
             )}
           </div>

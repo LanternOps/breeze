@@ -26,7 +26,7 @@ import AlertActionDialogs from './AlertActionDialogs';
 import AlertNotificationHistory, { normalizeNotifications, type NotificationHistory } from './AlertNotificationHistory';
 import AlertPlace from './AlertPlace';
 import AlertRelated from './AlertRelated';
-import { alertsListAddress } from './alertsListAddress';
+import { alertsListAddress } from '@/lib/alertsListAddress';
 import AlertSuppressedUntil from './AlertSuppressedUntil';
 import ResolveButton from './ResolveButton';
 import { useAlertActions } from './useAlertActions';
@@ -703,7 +703,7 @@ export default function AlertDetailPage({ alertId }: AlertDetailPageProps) {
         headingClassName="mb-3 text-sm font-semibold text-muted-foreground"
       />
 
-      <AlertRelated key={alert.id} alertId={alert.id} />
+      <AlertRelated key={alert.id} alertId={alert.id} orgId={alert.orgId} />
 
       {/* Context Data */}
       {alert.contextData && Object.keys(alert.contextData).length > 0 && (

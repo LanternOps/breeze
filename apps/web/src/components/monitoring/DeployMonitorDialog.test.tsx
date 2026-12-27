@@ -13,7 +13,7 @@ vi.mock('../../stores/auth', () => ({
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('../../stores/orgStore', () => ({
-  useOrgStore: (selector: (s: { currentOrgId: string | null }) => unknown) => selector({ currentOrgId: 'org-store-1' }),
+  useOrgStore: (selector: (s: Record<string, unknown>) => unknown) => selector({ currentOrgId: 'org-store-1', organizations: [{ id: 'org-a', name: 'Acme' }, { id: 'org-b', name: 'Globex' }] }),
 }));
 
 const fetchMock = vi.mocked(fetchWithAuth);
@@ -49,6 +49,34 @@ describe('DeployMonitorDialog (#5289)', () => {
     const call = fetchMock.mock.calls.find(([, init]) => (init as RequestInit)?.method === 'POST');
     const body = JSON.parse((call![1] as RequestInit).body as string);
     expect(body).toEqual({ configPolicyId: 'cp1' });
+  });
+
+  it('names the owner of each policy, so that two with the same name can be told apart', async () => {
+    fetchMock.mockImplementation(async (input: string) => json({ data: input.startsWith('/configuration-policies') ? [
+      { id: 'cp1', name: 'Servers', orgId: 'org-a', partnerId: null },
+      { id: 'cp2', name: 'Servers', orgId: 'org-b', partnerId: null },
+      { id: 'cp3', name: 'Servers', orgId: null, partnerId: 'p-1' },
+      { id: 'cp4', name: 'Servers', orgId: 'org-x', partnerId: null },
+    ] : [] }));
+    render(<DeployMonitorDialog monitorId="m1" open onClose={vi.fn()} onDeployed={vi.fn()} />);
+    const select = await screen.findByTestId('deploy-monitor-existing-select');
+    await waitFor(() => expect([...select.querySelectorAll('option')].slice(1).map((option) => option.textContent)).toEqual([
+      'Servers (Acme)', 'Servers (Globex)', 'Servers (All organizations)', 'Servers (Unknown organization)',
+    ]));
+  });
+
+  it('says in words why a policy refuses the monitor', async () => {
+    fetchMock.mockImplementation(async (input: string, init?: RequestInit) => {
+      if (init?.method === 'POST') return json({ error: 'MONITOR_NOT_ATTACHABLE' }, false, 400);
+      return json({ data: input.startsWith('/configuration-policies') ? [{ id: 'cp3', name: 'Servers', orgId: null, partnerId: 'p-1' }] : [] });
+    });
+    render(<DeployMonitorDialog monitorId="m1" orgId="org-a" open onClose={vi.fn()} onDeployed={vi.fn()} />);
+    await screen.findByRole('option', { name: /Servers/ });
+    fireEvent.change(screen.getByTestId('deploy-monitor-existing-select'), { target: { value: 'cp3' } });
+    fireEvent.click(screen.getByTestId('deploy-monitor-submit'));
+    const dialog = screen.getByTestId('deploy-monitor-dialog');
+    await waitFor(() => expect(dialog).toHaveTextContent('This monitor cannot be attached to that configuration policy.'));
+    expect(dialog).not.toHaveTextContent('MONITOR_NOT_ATTACHABLE');
   });
 
   it('posts { createPolicyFor } for the create-new-policy path', async () => {

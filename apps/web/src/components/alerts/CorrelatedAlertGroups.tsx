@@ -170,6 +170,8 @@ export default function CorrelatedAlertGroups() {
   // `background` re-reads groups that are already shown: they stay on screen,
   // the open ones stay open, and a failure is said above them.
   const newestRead = useRef(0);
+  // Until the groups were read once there is nothing on screen that a failed read could leave there.
+  const groupsRead = useRef(false);
   const fetchGroups = useCallback(async ({ background = false }: { background?: boolean } = {}) => {
     const read = ++newestRead.current;
     if (!background) {
@@ -196,6 +198,7 @@ export default function CorrelatedAlertGroups() {
       if (read !== newestRead.current) return;
       const kept = answer === 'failed' && shownLinkedGroup.current?.id === older ? shownLinkedGroup.current : null;
       const linked = typeof answer === 'string' ? kept : answer;
+      groupsRead.current = true;
       setGroups(nextGroups);
       setLinkedGroup(linked);
       setLinkFailed(answer !== null && !linked);
@@ -222,6 +225,7 @@ export default function CorrelatedAlertGroups() {
   useEffect(() => {
     if (!mlFlags.loaded) return;
     if (alertCorrelationDisabled) {
+      groupsRead.current = false;
       setGroups([]);
       setLinkedGroup(null);
       setExpandedGroups(new Set());
@@ -238,14 +242,15 @@ export default function CorrelatedAlertGroups() {
   useEffect(() => {
     const followLink = () => {
       const wanted = linkedGroupId();
-      if (!wanted) return;
+      // Before the flags are known, and while correlation is off, there is no list to open it in.
+      if (!wanted || !mlFlags.loaded || alertCorrelationDisabled) return;
       setLinkFailed(false);
       setExpandedGroups((previous) => new Set(previous).add(wanted));
-      if (!shownIds.current.has(wanted)) void fetchGroups({ background: true });
+      if (!shownIds.current.has(wanted)) void fetchGroups({ background: groupsRead.current });
     };
     window.addEventListener('hashchange', followLink);
     return () => window.removeEventListener('hashchange', followLink);
-  }, [fetchGroups]);
+  }, [alertCorrelationDisabled, fetchGroups, mlFlags.loaded]);
 
   const actions = useAlertActions<AlertItem>({
     refresh: () => fetchGroups({ background: true }),

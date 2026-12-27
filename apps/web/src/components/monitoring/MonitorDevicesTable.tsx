@@ -8,7 +8,6 @@ type DeviceRow = {
   deviceName: string;
   enabled: boolean;
   overrides?: Record<string, unknown> | null;
-  sourcePolicyName?: string | null;
   sourcePolicyId?: string | null;
 };
 
@@ -89,9 +88,9 @@ export default function MonitorDevicesTable({ monitorId }: MonitorDevicesTablePr
                   <tr key={row.deviceId} data-testid={`monitor-devices-row-${row.deviceId}`}>
                     <td className="py-1"><EntityLink kind="device" id={row.deviceId} name={row.deviceName} /></td>
                     <td className="py-1">{row.enabled ? '✓' : '—'}</td>
-                    <td className="py-1">{row.sourcePolicyId && row.sourcePolicyName
-                      ? <EntityLink kind="policy" id={row.sourcePolicyId} name={row.sourcePolicyName} />
-                      : row.sourcePolicyName ?? '—'}</td>
+                    <td className="py-1">{row.sourcePolicyId
+                      ? <EntityLink kind="policy" id={row.sourcePolicyId} name={t('devices.openPolicy')} />
+                      : '—'}</td>
                   </tr>
                 ))}
               </tbody>

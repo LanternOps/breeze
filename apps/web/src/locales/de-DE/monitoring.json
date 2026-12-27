@@ -30,7 +30,7 @@
     "policiesCount_one": "{{count}} Konfigurationsrichtlinie",
     "policiesCount_other": "{{count}} Konfigurationsrichtlinien",
     "policiesTitle": "Konfigurationsrichtlinien mit „{{name}}“",
-    "policiesHidden": "Nicht aufgeführt, weil Sie sie nicht öffnen können: {{total}}",
+    "policiesHidden": "Hier nicht aufgeführt: {{total}}",
     "notDeployed": "Nicht bereitgestellt",
     "toggleEnabled": "Aktiviert: {{name}}",
     "switchedOn": "Monitor {{name}} aktiviert",
@@ -461,6 +461,7 @@
     "attachToPolicy": "An Konfigurationsrichtlinie anhängen…",
     "selectTarget": "Ziel",
     "noOrgSelected": "Wählen Sie eine Organisation aus, für die bereitgestellt werden soll.",
+    "unknownOrganization": "Unbekannte Organisation",
     "policyName": "Name der Konfigurationsrichtlinie",
     "defaultName": "Monitore – {{target}}",
     "attach": "Anhängen",
@@ -476,6 +477,7 @@
       "attach": "Monitor konnte nicht angehängt werden",
       "detach": "Monitor konnte nicht gelöst werden",
       "linkedFeature": "Die Monitore dieser Richtlinie stammen aus einer gemeinsamen Funktionsrichtlinie. Bearbeiten Sie diese oder wählen Sie eine andere Richtlinie.",
+      "notAttachable": "Dieser Monitor kann nicht an diese Konfigurationsrichtlinie angehängt werden. Eine Richtlinie für alle Organisationen nimmt nur Monitore für alle Organisationen auf, und die Richtlinie einer Organisation keinen Monitor einer anderen.",
       "loadMonitors": "Monitore konnten nicht geladen werden.",
       "loadPolicies": "Konfigurationsrichtlinien konnten nicht geladen werden."
     },
@@ -561,6 +563,7 @@
       "source": "Quellrichtlinie"
     },
     "empty": "Diesem Monitor sind noch keine Geräte zugeordnet.",
+    "openPolicy": "Richtlinie öffnen",
     "errors": {
       "fetch": "Geräte konnten nicht geladen werden"
     }

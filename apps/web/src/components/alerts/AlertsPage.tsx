@@ -9,7 +9,7 @@ import { alertConditionsOf, alertFilterParams, alertFilterSupports, devicePartOf
 import AlertDetails, { type LinkedAlertTicket } from './AlertDetails';
 import { normalizeNotifications, type NotificationHistory } from './AlertNotificationHistory';
 import CreateTicketFromAlertDialog from './CreateTicketFromAlertDialog';
-import { rememberAlertsList } from './alertsListAddress';
+import { rememberAlertsList } from '@/lib/alertsListAddress';
 import BulkActionDialog from './BulkActionDialog';
 import { PageHeader } from '../shared/PageHeader';
 import AlertActionDialogs from './AlertActionDialogs';
@@ -680,7 +680,7 @@ export default function AlertsPage() {
   }, [scopeKey]);
 
   useEffect(() => {
-    if (hashReady && scopeSettled) rememberAlertsList(currentOrgId, window.location.hash);
+    if (hashReady && scopeSettled) rememberAlertsList(currentOrgId, withoutAlertId(window.location.hash));
   });
 
   const bulkInFlight = useRef(false);
@@ -745,8 +745,9 @@ export default function AlertsPage() {
 
   const handleBulkAction = async (action: string, selectedAlerts: Alert[]) => {
     if (actionsBlocked || selectedAlerts.length === 0 || selectedAlerts.some(a => !alerts.some(row => row.id === a.id))) return;
-    // One alert: the question of its row, which also takes a note.
-    if (action === 'resolve' && selectedAlerts.length === 1) {
+    // One alert: the question of its row, which also takes a note. One that is already
+    // finished goes the way of several, whose answer says that it was skipped.
+    if (action === 'resolve' && selectedAlerts.length === 1 && !['resolved', 'dismissed'].includes(selectedAlerts[0]!.status)) {
       actions.requestResolve(selectedAlerts[0]!);
     } else if (action !== 'acknowledge' || selectedAlerts.length >= CONFIRM_BULK_FROM) {
       // Suppress always asks for how long.

@@ -14,7 +14,7 @@ function renderDrawer() {
   const onSave = vi.fn();
   render(<RoutingRuleDrawer open mode="rule" rule={null} ownerScope="organization" showOwnerScope={false}
     orgId="org-1" channels={[{ id: 'ch-1', name: 'NOC', type: 'email', enabled: true }]} policies={[]} saving={false}
-    onSave={onSave} onCancel={() => {}} />);
+    onSave={onSave} onCancel={() => {}} onDirtyChange={() => {}} />);
   return { onSave };
 }
 

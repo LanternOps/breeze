@@ -119,6 +119,42 @@ describe('a link to a group', () => {
   });
 });
 
+describe('a link to a group followed while the page is still loading', () => {
+  const follow = async (list: () => Response) => {
+    let first!: (res: Response) => void;
+    let reads = 0;
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((input, init) => {
+      if (String(input) !== '/alerts/correlations') return answer(input, init);
+      reads += 1;
+      return reads === 1 ? new Promise<Response>((resolve) => { first = resolve; }) : Promise.resolve().then(list);
+    });
+    render(<CorrelatedAlertGroups />);
+    await waitFor(() => expect(reads).toBe(1));
+    await act(async () => {
+      window.history.replaceState(null, '', '/alerts/correlations#group=g9');
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    await act(async () => first(json({ groups })));
+  };
+
+  it('opens that group and only that one', async () => {
+    await follow(() => json({ groups }));
+    expect(toggle(await section('Alert z1'))).toHaveAttribute('aria-expanded', 'true');
+    expect(toggle(await section('Alert a1'))).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('says that the read failed, never that there are no groups, and Retry opens the group', async () => {
+    let failing = true;
+    await follow(() => (failing ? json({}, 500) : json({ groups })));
+    expect(await screen.findByTestId('alert-groups-error')).toBeInTheDocument();
+    expect(screen.queryByTestId('alert-groups-empty')).toBeNull();
+    failing = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(toggle(await section('Alert z1'))).toHaveAttribute('aria-expanded', 'true');
+  });
+});
+
 describe('the alerts of a group', () => {
   const openMenu = async (id: string) => {
     fireEvent.click(await screen.findByTestId(`group-alert-menu-${id}`));

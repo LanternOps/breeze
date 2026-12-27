@@ -30,7 +30,7 @@
     "policiesCount_one": "{{count}} criterio di configurazione",
     "policiesCount_other": "{{count}} criteri di configurazione",
     "policiesTitle": "Criteri di configurazione con “{{name}}”",
-    "policiesHidden": "Non elencati perché non puoi aprirli: {{total}}",
+    "policiesHidden": "Non elencati qui: {{total}}",
     "notDeployed": "Non distribuito",
     "toggleEnabled": "Abilitato: {{name}}",
     "switchedOn": "Monitor {{name}} abilitato",
@@ -461,6 +461,7 @@
     "attachToPolicy": "Collega a un criterio di configurazione…",
     "selectTarget": "Destinazione",
     "noOrgSelected": "Seleziona un'organizzazione per la distribuzione.",
+    "unknownOrganization": "Organizzazione sconosciuta",
     "policyName": "Nome del criterio di configurazione",
     "defaultName": "Monitor – {{target}}",
     "attach": "Collega",
@@ -476,6 +477,7 @@
       "attach": "Impossibile collegare il monitor",
       "detach": "Impossibile scollegare il monitor",
       "linkedFeature": "I monitor di questa policy provengono da una policy di funzionalità condivisa. Modifica quella policy o scegline un'altra.",
+      "notAttachable": "Questo monitor non può essere collegato a quel criterio di configurazione. Un criterio per tutte le organizzazioni accetta solo monitor per tutte le organizzazioni, e quello di un’organizzazione non accetta monitor di un’altra.",
       "loadMonitors": "Impossibile caricare i monitor.",
       "loadPolicies": "Impossibile caricare i criteri di configurazione."
     },
@@ -561,6 +563,7 @@
       "source": "Criterio di origine"
     },
     "empty": "Nessun dispositivo è ancora coperto da questo monitor.",
+    "openPolicy": "Apri criterio",
     "errors": {
       "fetch": "Impossibile caricare i dispositivi"
     }

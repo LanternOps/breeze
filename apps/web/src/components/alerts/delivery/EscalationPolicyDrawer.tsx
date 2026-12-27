@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import ReadFailed from '../../shared/ReadFailed';
 import { StateRegion } from '../../shared/states/StateRegion';
 import { useDeliveryResource } from './useDeliveryResource';
@@ -47,10 +47,12 @@ function normalizeSteps(raw: unknown): { steps: Step[]; repaired: boolean } {
   return { steps, repaired };
 }
 
-export default function EscalationPolicyDrawer({ open, policy, channels, orgId, ownerScope, showOwnerScope, saving, onSave, onCancel }: {
+export default function EscalationPolicyDrawer({ open, policy, channels, orgId, ownerScope, showOwnerScope, saving, onSave, onCancel, onDirtyChange }: {
   open: boolean; policy: EditableEscalationPolicy | null; channels: ChannelChoice[]; orgId: string | null;
   ownerScope: 'organization' | 'partner'; showOwnerScope: boolean; saving: boolean;
   onSave: (values: EscalationDrawerValues) => void; onCancel: () => void;
+  /** Says whether something was changed that is not saved. */
+  onDirtyChange: (dirty: boolean) => void;
 }) {
   const { t } = useTranslation('alerts');
   const validationId = useId();
@@ -63,6 +65,8 @@ export default function EscalationPolicyDrawer({ open, policy, channels, orgId, 
     steps: initial.steps,
     ownerScope,
   }));
+  const dirty = JSON.stringify(values) !== JSON.stringify({ name: policy?.name ?? '', steps: initial.steps, ownerScope });
+  useEffect(() => onDirtyChange(dirty), [dirty, onDirtyChange]);
   const targetQuery = new URLSearchParams({ rail: 'users', ownerScope: values.ownerScope });
   if (orgId && values.ownerScope !== 'partner') targetQuery.set('orgId', orgId);
   const users = useDeliveryResource<{ id: string; name: string }>(`/alerts/delivery/rails?${targetQuery}`);
