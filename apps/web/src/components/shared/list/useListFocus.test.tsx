@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Dialog } from '../Dialog';
 import { useListFocus } from './useListFocus';
 
@@ -136,5 +136,71 @@ describe('useListFocus', () => {
     expect(yes).toHaveFocus();
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.getByRole('link', { name: 'c' })).toHaveFocus());
+  });
+
+  it('follows the control above the rows through a loading state', async () => {
+    let show!: (what: 'list' | 'loading') => void;
+    function Page() {
+      const root = useRef<HTMLDivElement>(null);
+      const [what, setWhat] = useState('list');
+      show = setWhat;
+      useListFocus(root, 'Things');
+      return (
+        <div ref={root}>
+          {what === 'list' ? <><h2>Things</h2><button type="button" onClick={() => setWhat('loading')}>Create</button></> : <p>Loading</p>}
+        </div>
+      );
+    }
+    render(<Page />);
+    await press(screen.getByRole('button', { name: 'Create' }));
+    await waitFor(() => expect(screen.getByRole('group', { name: 'Things' })).toHaveFocus());
+    show('list');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Create' })).toHaveFocus());
+  });
+
+  it('a key pressed on the heading ends the wait for the rows', async () => {
+    render(<List onAct={() => setRows([])} />);
+    await press(act('b'));
+    await waitFor(() => expect(screen.getByRole('heading')).toHaveFocus());
+    await user.keyboard('{ArrowDown}');
+    setRows(['a', 'b', 'c']);
+    await settle();
+    expect(screen.getByRole('heading')).toHaveFocus();
+  });
+
+  it('never takes the same button of another item for the one that went', async () => {
+    let remove!: () => void;
+    function Page() {
+      const root = useRef<HTMLDivElement>(null);
+      const [items, setItems] = useState(['a', 'b', 'c']);
+      remove = () => setItems(['b', 'c']);
+      useListFocus(root, 'Things');
+      return <div ref={root}><h2>Things</h2>{items.map((id) => <button key={id} type="button" data-item={id} onClick={remove}>View</button>)}</div>;
+    }
+    render(<Page />);
+    await press(screen.getAllByRole('button')[0]!);
+    await waitFor(() => expect(screen.getByRole('heading')).toHaveFocus());
+  });
+
+  it.each([
+    ['scrolls to its new place after a key', 'keyboard', undefined],
+    ['does not scroll after a press, when the person may have moved on', 'pointer', { preventScroll: true }],
+  ])('%s', async (_case, how, options) => {
+    render(<List />);
+    const more = screen.getByRole('button', { name: 'Load more' });
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus');
+    try {
+      if (how === 'pointer') await user.click(more);
+      else {
+        await user.tab({ shift: true });
+        expect(more).toHaveFocus();
+        await user.keyboard('{Enter}');
+      }
+      const row = await screen.findByRole('link', { name: 'd' });
+      await waitFor(() => expect(row).toHaveFocus());
+      expect(focus.mock.lastCall).toEqual([options ?? { preventScroll: false }]);
+    } finally {
+      focus.mockRestore();
+    }
   });
 });

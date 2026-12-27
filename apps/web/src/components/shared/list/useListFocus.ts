@@ -44,10 +44,7 @@ function placeOf(root: Element, control: Element): Place {
 }
 
 /** False when it cannot take focus: disabled, or in the layout that is not shown at this width. */
-function take(el: HTMLElement): boolean {
-  el.focus();
-  return document.activeElement === el;
-}
+type Take = (el: HTMLElement) => boolean;
 
 const controlsOf = (root: Element): HTMLElement[] =>
   [...root.querySelectorAll<HTMLElement>(CONTROL)].filter((el) => !el.matches(':disabled'));
@@ -60,11 +57,17 @@ const again = (controls: HTMLElement[], { tag, name }: Place): HTMLElement[] =>
 const naming = (controls: HTMLElement[]): HTMLElement[] =>
   controls.filter((el) => el.matches('[data-focus-first]') || (el.closest('[data-name-cell]') && !el.closest('[data-row-lead]')));
 
-function takeRow(els: HTMLElement[] | undefined, was?: Place): boolean {
+function takeRow(take: Take, els: HTMLElement[] | undefined, was?: Place): boolean {
   return (els ?? []).some((el) => {
     const controls = controlsOf(el);
     return [...(was ? again(controls, was) : []), ...naming(controls), ...controls].some(take);
   });
+}
+
+/** The control outside the rows, drawn again. Two of one name can be of two things, so neither is it. */
+function takeAgain(take: Take, root: Element, was: Place): boolean {
+  const same = again(controlsOf(root).filter((el) => !el.closest(ROW)), was);
+  return same.length === 1 && take(same[0]!);
 }
 
 const headingOf = (root: Element): HTMLElement | undefined =>
@@ -80,7 +83,8 @@ const headingOf = (root: Element): HTMLElement | undefined =>
  *     ("Load more") that is the first new row;
  *  3. for a control above the rows, or a list without any: the first heading
  *     inside `root`, else its search field, else `root` itself.
- * While the rows are being read, focus waits on the heading or on `root`.
+ * While the list is being read, focus waits on the heading or on `root`, until
+ * a key or a press shows that the person went on from there.
  *
  * `root` stays mounted around the whole list. Its rows carry `data-focus-row`
  * with their id, and what opens a row `data-focus-first` unless it is in the
@@ -94,6 +98,12 @@ export function useListFocus(root: RefObject<HTMLElement | null>, label: string)
     let last: Place | null = null;
     /** Holds the focus until the rows are there. */
     let standIn: HTMLElement | null = null;
+    /** The person works with keys: focus that moves is to be seen. After a press they may have scrolled on. */
+    let byKeyboard = true;
+    const take: Take = (el) => {
+      el.focus({ preventScroll: !byKeyboard });
+      return document.activeElement === el;
+    };
     let timer: ReturnType<typeof setTimeout> | undefined;
 
     const forget = () => {
@@ -118,20 +128,14 @@ export function useListFocus(root: RefObject<HTMLElement | null>, label: string)
     };
     const land = (el: HTMLElement, was: Place) => {
       const rows = rowsOf(el);
-      if (was.row !== null || was.index > 0) {
-        if (rows.size === 0) {
-          const target = headingOf(el) ?? el;
-          standIn = target;
-          if (document.activeElement !== target) lend(target);
-          return;
-        }
-        if (was.row !== null && takeRow(rows.get(was.row), was)) return;
-        if (was.row === null && again(controlsOf(el), was).some(take)) return;
-        if (takeRow([...rows.values()][Math.min(was.index, rows.size - 1)])) return;
-      } else if (again(controlsOf(el), was).some(take)) return;
+      const inRows = was.row !== null || was.index > 0;
+      if (was.row !== null ? takeRow(take, rows.get(was.row), was) : takeAgain(take, el, was)) return;
+      if (inRows && takeRow(take, [...rows.values()][Math.min(was.index, rows.size - 1)])) return;
       const heading = headingOf(el);
-      if (heading) lend(heading);
-      else if (![...el.querySelectorAll<HTMLElement>(SEARCH)].some(take)) lend(el);
+      // Not the search for a control of the rows: they can still be on their way.
+      if (!heading && !inRows && [...el.querySelectorAll<HTMLElement>(SEARCH)].some(take)) return;
+      standIn = heading ?? el;
+      if (document.activeElement !== standIn) lend(standIn);
     };
 
     const check = () => {
@@ -154,15 +158,23 @@ export function useListFocus(root: RefObject<HTMLElement | null>, label: string)
     // A press on nothing drops the focus on purpose. A press on a control counts
     // as using it: not every browser focuses a pressed button.
     const onPointerDown = ({ target }: PointerEvent) => {
+      byKeyboard = false;
       const control = target instanceof Element ? target.closest(CONTROL) : null;
       if (control) note(control);
       else if (!(target instanceof Element && target.closest(OVERLAY))) forget();
     };
+    const onKeyDown = () => {
+      byKeyboard = true;
+      // Whoever goes on from the heading is not taken away from it.
+      if (standIn) forget();
+    };
     document.addEventListener('focusin', onFocusIn);
+    document.addEventListener('keydown', onKeyDown, true);
     document.addEventListener('pointerdown', onPointerDown, true);
     return () => {
       forget();
       document.removeEventListener('focusin', onFocusIn);
+      document.removeEventListener('keydown', onKeyDown, true);
       document.removeEventListener('pointerdown', onPointerDown, true);
     };
   }, [root]);
