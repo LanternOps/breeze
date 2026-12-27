@@ -13,7 +13,7 @@ import { resolveBillingPaymentSettings } from './billingPaymentSettings';
 import { renderBillingNotice } from './renderBillingNotice';
 import { enqueueBillingNotice } from './noticeOutbox';
 import { billingJobDay } from '../partnerCalendarDay';
-import { jobSchedule } from '../../jobs/scheduleRegistry';
+import { dailySlotOn } from '../../jobs/scheduleRegistry';
 import { REMINDER_COVERING_SCHEDULES, STALE_REMINDER_REASON } from './reminderValidation';
 
 const DAY_MS = 86_400_000;
@@ -64,9 +64,7 @@ export function reminderDueToday(input: ReminderCadence & { lastSentSeq: number 
 /** The sweep's moment: its scheduled time that UTC day, however late the job runs.
  * A late run would otherwise see a later partner day than the runs around it and lose a step. */
 function sweepMoment(now: Date): Date {
-  const [minute, hour] = jobSchedule('invoice-reminder-sweep').split(' ').map(Number);
-  const slot = new Date(now);
-  slot.setUTCHours(hour!, minute!, 0, 0);
+  const slot = dailySlotOn('invoice-reminder-sweep', now);
   return slot < now ? slot : now;
 }
 
