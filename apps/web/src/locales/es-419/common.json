@@ -1328,7 +1328,8 @@
           "username": "Nombre de usuario o correo electrónico"
         },
         "help": {
-          "defaultQueue": "Opcional. Se utiliza al crear tickets a partir de alertas Breeze."
+          "defaultQueue": "Opcional. Se utiliza al crear tickets a partir de alertas Breeze.",
+          "providerFixed": "El proveedor de una conexión guardada no se puede cambiar. Agregue una conexión nueva para otro proveedor."
         },
         "keepExisting": "(déjelo en blanco para seguir existiendo)",
         "placeholders": {
@@ -1363,6 +1364,7 @@
           "credentials": "Credenciales"
         },
         "testDirtyHint": "Guarde primero: la prueba verifica las credenciales almacenadas, no sus ediciones sin guardar.",
+        "testAfterSave": "Puede probar la conexión desde Editar una vez guardada.",
         "validation": {
           "nameRequired": "El nombre de la conexión es obligatorio.",
           "validUrl": "Debe ser un URL válido."
@@ -1444,13 +1446,18 @@
           "editTitle": "Editar conexión PSA"
         },
         "subtitle": "Pruebe las conexiones PSA e importe empresas como organizaciones.",
+        "success": {
+          "created": "Se agregó la conexión \"{{name}}\"",
+          "updated": "Se guardó la conexión \"{{name}}\"",
+          "paused": "Se pausó la conexión \"{{name}}\"",
+          "resumed": "Se reanudó la conexión \"{{name}}\"",
+          "deleted": "Se eliminó la conexión \"{{name}}\""
+        },
         "test": {
           "failedMessage": "No se puede conectar con el proveedor PSA.",
           "failedTitle": "La conexión falló",
           "successMessage": "Las credenciales PSA son válidas.",
           "successTitle": "Conexión exitosa",
-          "testing": "Probando {{name}}",
-          "title": "Resultado de la prueba de conexión",
           "verifyHelp": "Verifique la dirección del servidor, las credenciales y los permisos API de esta conexión.",
           "ticketsNotResumed": "Las credenciales funcionan, pero los tickets de alerta siguen en pausa. Vuelve a probar la conexión para reanudarlos."
         },
@@ -1475,6 +1482,9 @@
         "ticketCount": "{{filtered}} de entradas {{total}}",
         "title": "Tickets de alertas",
         "unlinked": "Desvinculado",
+        "notCreated": "No creado",
+        "notCreatedYet": "Aún no creado",
+        "noTicketNumber": "Sin número de ticket",
         "loadFailed": "No se pudieron cargar los tickets de alerta"
       },
       "PsaAlertTicketingActivity": {
@@ -1486,6 +1496,7 @@
         "actionFailed": "No se pudo actualizar la actividad de tickets.",
         "actionSucceeded": "Actividad de tickets actualizada.",
         "help": "Reintentar vuelve a procesar las creaciones fallidas y las alertas sin empresa vinculada. Marcar como atendido detiene el procesamiento sin cambiar el ticket del PSA.",
+        "helpListedOnly": "Los tickets rechazados y los vínculos de empresa ambiguos se muestran, pero aquí no se pueden reintentar ni marcar como atendidos.",
         "empty": "Ningún ticket requiere atención.",
         "viewAlert": "Ver alerta",
         "createAnyway": "Crear de todos modos",
@@ -1523,6 +1534,7 @@
       "WebhookDeliveryHistory": {
         "deliveryAttempts": "{{count}} intentos de entrega",
         "empty": "Aún no hay intentos de entrega.",
+        "emptyAfterRetention": "No hay intentos de entrega para mostrar. Los intentos finalizados se eliminan después de un tiempo (90 días de forma predeterminada), por lo que los recuentos de la lista pueden incluir intentos que ya no se conservan.",
         "headers": {
           "action": "Acción",
           "event": "Evento",
@@ -1530,9 +1542,15 @@
           "timestamp": "Marca de tiempo"
         },
         "retrying": "Reintentando...",
+        "attempts_one": "{{count}} intento",
+        "attempts_other": "{{count}} intentos",
+        "nextTry": "Próximo intento: {{time}}",
+        "organizationNotListed": "Organización que no está en su lista",
+        "organizationNameUnavailable": "Nombre de la organización no disponible",
         "status": {
           "failed": "Fallido",
           "pending": "Pendiente",
+          "waiting": "En espera de otro intento",
           "success": "Éxito"
         },
         "title": "Historial de entrega"
@@ -1749,7 +1767,8 @@
           "noPayloadTemplate": "Aún no se ha guardado ninguna plantilla de carga útil.",
           "payloadPreview": "Vista previa de la plantilla de carga útil",
           "testEvent": "Evento de prueba",
-          "testEventHelp": "Envía una carga útil de ejemplo del evento seleccionado a este endpoint.",
+          "testEventHelp": "Envía el mismo mensaje de prueba fijo para todos los eventos, con el nombre del evento seleccionado. Sus datos solo contienen message, timestamp y webhookId, no los datos de un evento real.",
+          "inactiveNote": "Este webhook está desactivado. Actívelo para enviar una prueba o reintentar una entrega.",
           "title": "Detalles del webhook"
         },
         "emptySelection": "Seleccione un webhook para ver el historial de entrega y las herramientas de prueba.",
