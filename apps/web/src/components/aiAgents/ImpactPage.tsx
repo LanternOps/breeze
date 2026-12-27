@@ -660,7 +660,6 @@ export default function ImpactPage() {
       </div>
 
       {!loading && !error && dto && (
-        <>
           <ImpactEstimateBand
             dto={dto}
             chartRows={chartRows}
@@ -668,7 +667,11 @@ export default function ImpactPage() {
             hasChartOutcome={hasChartOutcome}
             weights={weights}
           />
+      )}
 
+      {/* These read for themselves, so they stay when the main report fails. */}
+      {!loading && (error || dto) && (
+        <>
           {/* W04 (#5761) — the MEASURED band fetches its own data, so a slow
               measured query never blocks the estimate band above it. */}
           <ImpactMeasuredBand window={windowDays} />

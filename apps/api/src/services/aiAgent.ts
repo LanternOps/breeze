@@ -1527,7 +1527,8 @@ export async function searchSessions(
   auth: AuthContext,
   query: string,
   options: { limit?: number }
-): Promise<AiSessionSearchResult[]> {
+): Promise<{ results: AiSessionSearchResult[]; truncated: boolean }> {
+  const limit = options.limit ?? 20;
   // #9427: chat conversations only (see listSessions); applied to both queries.
   const conditions: SQL[] = [eq(aiSessions.userId, auth.user.id), inArray(aiSessions.type, [...CHAT_SESSION_TYPES])];
   const orgCondition = auth.orgCondition(aiSessions.orgId);
@@ -1557,7 +1558,8 @@ export async function searchSessions(
       sql`${aiSessions.title} ILIKE ${searchPattern}`
     ))
     .orderBy(desc(aiSessions.lastActivityAt))
-    .limit(options.limit ?? 20);
+    // One more than is used, to know whether matches are left out.
+    .limit(limit + 1);
 
   // Then: search message content
   const messageMatches = await db
@@ -1579,13 +1581,13 @@ export async function searchSessions(
       sql`${aiMessages.role} IN ('user', 'assistant')`
     ))
     .orderBy(desc(aiMessages.createdAt))
-    .limit(options.limit ?? 20);
+    .limit(limit + 1);
 
   // Merge and deduplicate by session ID
   const seen = new Set<string>();
   const results: AiSessionSearchResult[] = [];
 
-  for (const t of titleMatches) {
+  for (const t of titleMatches.slice(0, limit)) {
     if (!seen.has(t.id)) {
       seen.add(t.id);
       results.push({
@@ -1595,7 +1597,7 @@ export async function searchSessions(
     }
   }
 
-  for (const m of messageMatches) {
+  for (const m of messageMatches.slice(0, limit)) {
     if (!seen.has(m.sessionId)) {
       seen.add(m.sessionId);
       // Truncate matched content for display
@@ -1618,7 +1620,10 @@ export async function searchSessions(
     }
   }
 
-  return results.slice(0, options.limit ?? 20);
+  return {
+    results: results.slice(0, limit),
+    truncated: titleMatches.length > limit || messageMatches.length > limit || results.length > limit,
+  };
 }
 
 // ============================================

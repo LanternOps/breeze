@@ -13,6 +13,9 @@ import { PageHeader } from '../shared/PageHeader';
 import type { AiAgentRunListItemDto, AiAgentRunStatus } from '@breeze/shared';
 import { AI_AGENT_RUN_STATUSES } from '@breeze/shared';
 import { useStableT } from '@/lib/i18n/useStableT';
+import { parseHashGrammar, writeHashKeys } from '../../lib/hashParams';
+import ReadFailed from '../shared/ReadFailed';
+import { RunTrigger } from './RunTrigger';
 import { replaceUrl } from '../../lib/replaceUrl';
 import { isStoppableRunStatus, useStopRun } from './StopRunControl';
 
@@ -43,6 +46,24 @@ function parseAgentIdFromLocation(): string | undefined {
   } catch {
     return undefined;
   }
+}
+
+function parseStatusFromLocation(): AiAgentRunStatus | '' {
+  if (typeof window === 'undefined') return '';
+  const [status] = parseHashGrammar(window.location.hash, []).params.status ?? [];
+  return AI_AGENT_RUN_STATUSES.find((known) => known === status) ?? '';
+}
+
+/** Puts the filters into the address. The legacy `?agentId=` goes: it would come back on a reload. */
+function writeFiltersToLocation(agentId: string, status: string): void {
+  const search = new URLSearchParams(window.location.search);
+  search.delete('agentId');
+  const query = search.toString();
+  const hash = writeHashKeys(window.location.hash, {
+    agent: agentId ? [agentId] : null,
+    status: status ? [status] : null,
+  }, []);
+  replaceUrl(`${window.location.pathname}${query ? `?${query}` : ''}${hash}`);
 }
 
 /** Cost is per-run spend, not every viewer wants it on screen by default — a
@@ -471,6 +492,8 @@ function RunCard({
 
       {/* Muted meta line: started / duration (/ cost when toggled on). */}
       <div className="mt-2 flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
+        <RunTrigger label={triggerLabel(t, run.triggerKind)} record={run.triggerRecord} />
+        <span aria-hidden="true">·</span>
         <StartedCell startedAt={run.startedAt} />
         <span aria-hidden="true">·</span>
         <span>{formatRunDuration(run.startedAt, run.finishedAt)}</span>
@@ -528,9 +551,19 @@ export default function RunsListPage() {
   const [statusFilter, setStatusFilter] = useState<AiAgentRunStatus | ''>('');
   const hasActiveFilter = Boolean(agentFilter || statusFilter);
 
-  const clearFilters = useCallback(() => {
-    setAgentFilter('');
-    setStatusFilter('');
+  const changeFilters = useCallback((agentId: string, status: AiAgentRunStatus | '') => {
+    setAgentFilter(agentId);
+    setStatusFilter(status);
+    writeFiltersToLocation(agentId, status);
+  }, []);
+  const clearFilters = useCallback(() => changeFilters('', ''), [changeFilters]);
+
+  // When the shown runs were last read, and whether a live update failed since.
+  const [readAt, setReadAt] = useState<string | null>(null);
+  const [refreshFailed, setRefreshFailed] = useState(false);
+  const markRead = useCallback(() => {
+    setReadAt(new Date().toISOString());
+    setRefreshFailed(false);
   }, []);
 
   const [showCost, setShowCost] = useState(false);
@@ -574,6 +607,7 @@ export default function RunsListPage() {
     setShowCost(readShowCost());
     const applyDeepLink = () => {
       setAgentFilter(parseAgentIdFromLocation() ?? '');
+      setStatusFilter(parseStatusFromLocation());
       setDeepLinkResolved(true);
     };
     applyDeepLink();
@@ -612,28 +646,30 @@ export default function RunsListPage() {
   // `agentFilter` is never dropped just because we couldn't confirm it
   // against an incomplete (empty) options list.
   const [agentsLoaded, setAgentsLoaded] = useState(false);
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const response = await fetchWithAuth('/ai/agents');
-        if (!response.ok) return;
-        const body = (await response.json()) as { data?: unknown };
-        if (cancelled || !Array.isArray(body.data)) return;
-        setAgents(
-          (body.data as Array<{ id: string; name: string }>).map((a) => ({ id: a.id, name: a.name })),
-        );
-        setAgentKinds(new Set((body.data as Array<{ kind?: string }>).map((a) => a.kind ?? '')));
-        setAgentsLoaded(true);
-      } catch {
-        // The agent filter is a convenience; a failed load just leaves it at
-        // "All agents" — the runs list itself still loads independently.
+  const [agentsFailed, setAgentsFailed] = useState(false);
+  const loadAgents = useCallback(async () => {
+    try {
+      const response = await fetchWithAuth('/ai/agents');
+      const body = response.ok ? ((await response.json()) as { data?: unknown }) : null;
+      if (!mountedRef.current) return;
+      if (!Array.isArray(body?.data)) {
+        setAgentsFailed(true);
+        return;
       }
-    })();
-    return () => {
-      cancelled = true;
-    };
+      setAgents(
+        (body.data as Array<{ id: string; name: string }>).map((a) => ({ id: a.id, name: a.name })),
+      );
+      setAgentKinds(new Set((body.data as Array<{ kind?: string }>).map((a) => a.kind ?? '')));
+      setAgentsLoaded(true);
+      setAgentsFailed(false);
+    } catch {
+      // The runs list itself still loads; the filter says it is incomplete.
+      if (mountedRef.current) setAgentsFailed(true);
+    }
   }, []);
+  useEffect(() => {
+    void loadAgents();
+  }, [loadAgents]);
 
   // Review finding #3: a deep-linked `#agent=<id>` whose id matches nothing
   // in the loaded agents list (a stale link, a deleted/renamed agent, or a
@@ -642,15 +678,12 @@ export default function RunsListPage() {
   // while `agentFilter` state still holds the unmatched id, so every request
   // keeps sending an `agentId` the UI no longer visibly reflects. Once the
   // agents list has genuinely loaded, drop a filter that matches nothing and
-  // clear the hash so the URL doesn't keep re-asserting it.
+  // take it out of the hash so the URL doesn't keep re-asserting it.
   useEffect(() => {
     if (!agentsLoaded || !agentFilter) return;
     if (agents.some((agent) => agent.id === agentFilter)) return;
-    setAgentFilter('');
-    if (window.location.hash) {
-      replaceUrl(window.location.pathname + window.location.search);
-    }
-  }, [agentsLoaded, agents, agentFilter]);
+    changeFilters('', statusFilter);
+  }, [agentsLoaded, agents, agentFilter, statusFilter, changeFilters]);
 
   const fetchPage = useCallback(
     async (cursor: string | null, append: boolean) => {
@@ -704,6 +737,8 @@ export default function RunsListPage() {
         const page = body.data;
         setRuns((prev) => (append ? [...prev, ...page.filter((run) => !prev.some((known) => known.id === run.id))] : page));
         setNextCursor(body.nextCursor ?? null);
+        // More rows further down say nothing about how old the first ones are.
+        if (!append) markRead();
       } catch (err) {
         if (requestId !== requestIdRef.current) return;
         const message = append
@@ -722,7 +757,7 @@ export default function RunsListPage() {
         }
       }
     },
-    [agentFilter, statusFilter, currentOrgId, stableT],
+    [agentFilter, statusFilter, currentOrgId, stableT, markRead],
   );
 
   useEffect(() => {
@@ -752,8 +787,7 @@ export default function RunsListPage() {
    * detected as stale via the id check and discarded. `mountedRef` guards
    * against setting state after unmount.
    *
-   * Best-effort — a failed poll just tries again next tick, without
-   * disturbing whatever is already on screen.
+   * A failed poll keeps what is on screen, says so, and tries again next tick.
    */
   const pollListSilently = useCallback(async () => {
     if (appendingRef.current) return;
@@ -765,10 +799,17 @@ export default function RunsListPage() {
       if (statusFilter) params.set('status', statusFilter);
       const response = await fetchWithAuth(`/ai/agents/runs?${params.toString()}`);
       if (!mountedRef.current || requestId !== requestIdRef.current) return;
-      if (!response.ok) return;
+      if (!response.ok) {
+        setRefreshFailed(true);
+        return;
+      }
       const body = (await response.json()) as Partial<RunsResponse>;
       if (!mountedRef.current || requestId !== requestIdRef.current) return;
-      if (!Array.isArray(body.data) || appendingRef.current) return;
+      if (!Array.isArray(body.data)) {
+        setRefreshFailed(true);
+        return;
+      }
+      if (appendingRef.current) return;
       const page = body.data;
       const onPage = new Set(page.map((run) => run.id));
       const shown = runsRef.current;
@@ -777,6 +818,7 @@ export default function RunsListPage() {
         extendedRef.current = false;
         setRuns(page);
         setNextCursor(body.nextCursor ?? null);
+        markRead();
         return;
       }
       const elsewhere = shown.filter((run) => isLiveRunStatus(run.status) && !onPage.has(run.id)).map((run) => run.id);
@@ -790,10 +832,13 @@ export default function RunsListPage() {
         [...prev.filter((run) => !fresh.has(run.id) && !gone.has(run.id)), ...fresh.values()]
           .sort((a, b) => b.queuedAt.localeCompare(a.queuedAt) || b.id.localeCompare(a.id)),
       );
+      // The live rows further down were not read again: part of the list is old.
+      if (reread) markRead();
+      else setRefreshFailed(true);
     } catch {
-      // Best-effort background refresh; keep showing the last good data.
+      if (mountedRef.current && requestId === requestIdRef.current) setRefreshFailed(true);
     }
-  }, [agentFilter, statusFilter]);
+  }, [agentFilter, statusFilter, markRead]);
 
   // #12951 — Stop. Take the status the server reported for that row at once
   // (a row past page 1 is not refreshed by the poll), then re-read page 1.
@@ -873,8 +918,8 @@ export default function RunsListPage() {
                 data-testid="runs-list-filter-agent"
                 aria-label={t('aiAgentsPage.runs.filters.agent')}
                 value={agentFilter}
-                onChange={(event) => setAgentFilter(event.target.value)}
-                className="rounded-md border bg-background px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-primary/20"
+                onChange={(event) => changeFilters(event.target.value, statusFilter)}
+                className="max-w-full rounded-md border bg-background px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-primary/20"
               >
                 <option value="">{t('aiAgentsPage.runs.filters.allAgents')}</option>
                 {agents.map((agent) => (
@@ -882,13 +927,27 @@ export default function RunsListPage() {
                     {agent.name}
                   </option>
                 ))}
+                {/* The filter in force stays readable when the agents are not. */}
+                {agentsFailed && agentFilter && !agents.some((agent) => agent.id === agentFilter) && (
+                  <option value={agentFilter}>
+                    {runs.find((run) => run.agentId === agentFilter)?.agentName ?? t('aiAgentsPage.runs.noAgent')}
+                  </option>
+                )}
               </select>
+              {agentsFailed && (
+                <ReadFailed
+                  message={t('aiAgentsRuns.list.agentsFailed')}
+                  onRetry={loadAgents}
+                  testId="runs-list-agents-failed"
+                  retryTestId="runs-list-agents-retry"
+                />
+              )}
 
               <select
                 data-testid="runs-list-filter-status"
                 aria-label={t('aiAgentsPage.runs.filters.status')}
                 value={statusFilter}
-                onChange={(event) => setStatusFilter(event.target.value as AiAgentRunStatus | '')}
+                onChange={(event) => changeFilters(agentFilter, event.target.value as AiAgentRunStatus | '')}
                 className="rounded-md border bg-background px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-primary/20"
               >
                 <option value="">{t('aiAgentsPage.runs.filters.allStatuses')}</option>
@@ -953,6 +1012,16 @@ export default function RunsListPage() {
             {t('aiAgentsPage.runs.retry')}
           </button>
         </div>
+      )}
+
+      {!loading && !error && refreshFailed && readAt && (
+        <ReadFailed
+          variant="warning"
+          message={t('aiAgentsRuns.list.refreshFailed', { time: formatDateTime(readAt) })}
+          onRetry={pollListSilently}
+          testId="runs-list-refresh-failed"
+          retryTestId="runs-list-refresh-retry"
+        />
       )}
 
       {!loading && !error && runs.length === 0 && (
@@ -1070,7 +1139,9 @@ export default function RunsListPage() {
                             />
                           )}
                         </td>
-                        <td className="px-4 py-3 text-muted-foreground">{triggerLabel(t, run.triggerKind)}</td>
+                        <td className="min-w-32 max-w-48 px-4 py-3 text-muted-foreground" title={run.triggerRecord?.title}>
+                          <RunTrigger label={triggerLabel(t, run.triggerKind)} record={run.triggerRecord} />
+                        </td>
                         <td className="px-4 py-3">
                           <div className="flex flex-wrap items-center gap-1.5">
                             <VerdictBadge run={run} t={t} idPrefix="runs-list" />
