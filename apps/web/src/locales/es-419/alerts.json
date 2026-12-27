@@ -48,6 +48,8 @@
     "openDeviceAnomalies": "Anomalías del dispositivo abierto",
     "linkedTickets": "Entradas vinculadas",
     "linkedTicketsFailedToLoad": "Los tickets vinculados no se pudieron cargar.",
+    "relatedAlerts": "Alertas relacionadas",
+    "relatedAlertsFailed": "No se pudieron cargar las alertas relacionadas.",
     "deviceInformation": "Información del dispositivo",
     "device": "Dispositivo",
     "alertRule": "Regla de alerta",
@@ -96,7 +98,6 @@
     "refreshFailed": "No se pudo actualizar esta alerta. Es posible que lo que ve esté desactualizado."
   },
   "alertDetails": {
-    "closePanel": "Cerrar panel",
     "openAlertPage": "Abrir la página de la alerta",
     "mlAnomalyEvidence": "ML Evidencia de anomalía",
     "metric": "Métrico",
@@ -129,7 +130,6 @@
     "markAsSeenStopsEscalationButKeeps": "Marcar como visto: detiene la escalada pero mantiene la alerta activa",
     "acknowledge": "Reconocer",
     "resolve": "Resolver",
-    "alertDetailsLabel": "Detalles de la alerta: {{title}}",
     "unknownMetric": "Métrica desconocida",
     "severity": {
       "critical": "Crítico",

@@ -48,6 +48,8 @@
     "openDeviceAnomalies": "Offene Geräteanomalien",
     "linkedTickets": "Verknüpfte Tickets",
     "linkedTicketsFailedToLoad": "Verknüpfte Tickets konnten nicht geladen werden.",
+    "relatedAlerts": "Zugehörige Warnungen",
+    "relatedAlertsFailed": "Die zugehörigen Warnungen konnten nicht geladen werden.",
     "deviceInformation": "Geräteinformationen",
     "device": "Gerät",
     "alertRule": "Alarmregel",
@@ -96,7 +98,6 @@
     "refreshFailed": "Diese Warnung konnte nicht aktualisiert werden. Die Anzeige ist möglicherweise veraltet."
   },
   "alertDetails": {
-    "closePanel": "Panel schließen",
     "openAlertPage": "Alarmseite öffnen",
     "mlAnomalyEvidence": "Hinweise auf ML-Anomalie",
     "metric": "Metrisch",
@@ -129,7 +130,6 @@
     "markAsSeenStopsEscalationButKeeps": "Als gesehen markieren – stoppt die Eskalation, hält die Warnung jedoch aktiv",
     "acknowledge": "Bestätigen",
     "resolve": "Lösen",
-    "alertDetailsLabel": "Alarmdetails: {{title}}",
     "unknownMetric": "Unbekannte Metrik",
     "severity": {
       "critical": "Kritisch",

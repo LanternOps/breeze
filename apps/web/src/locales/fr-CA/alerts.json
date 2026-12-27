@@ -48,6 +48,8 @@
     "openDeviceAnomalies": "Anomalies d’appareils ouverts",
     "linkedTickets": "Tickets liés",
     "linkedTicketsFailedToLoad": "Les tickets liés n’ont pas pu se charger.",
+    "relatedAlerts": "Alertes associées",
+    "relatedAlertsFailed": "Impossible de charger les alertes associées.",
     "deviceInformation": "Informations sur l’appareil",
     "device": "Dispositif",
     "alertRule": "Règle d’alerte",
@@ -96,7 +98,6 @@
     "refreshFailed": "Impossible d’actualiser cette alerte. Les renseignements affichés ne sont peut-être plus à jour."
   },
   "alertDetails": {
-    "closePanel": "Panneau fermé",
     "openAlertPage": "Ouvrir la page de l’alerte",
     "mlAnomalyEvidence": "Preuves d’anomalies ML",
     "metric": "Métrique",
@@ -129,7 +130,6 @@
     "markAsSeenStopsEscalationButKeeps": "Marquer comme vu — arrête l’escalade mais reste en alerte active",
     "acknowledge": "Accuser réception",
     "resolve": "Résoudre",
-    "alertDetailsLabel": "Détails d’alerte : {{title}}",
     "unknownMetric": "Indicateur inconnu",
     "severity": {
       "critical": "Critique",

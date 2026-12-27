@@ -48,6 +48,8 @@
     "openDeviceAnomalies": "Açık cihaz anormallikleri",
     "linkedTickets": "Bağlantılı Biletler",
     "linkedTicketsFailedToLoad": "Bağlantılı biletler yüklenemedi.",
+    "relatedAlerts": "İlgili uyarılar",
+    "relatedAlertsFailed": "İlgili uyarılar yüklenemedi.",
     "deviceInformation": "Cihaz Bilgileri",
     "device": "Cihaz",
     "alertRule": "Uyarı Kuralı",
@@ -96,7 +98,6 @@
     "refreshFailed": "Bu uyarı yenilenemedi. Gördüğünüz bilgiler güncel olmayabilir."
   },
   "alertDetails": {
-    "closePanel": "Paneli kapat",
     "openAlertPage": "Uyarı sayfasını aç",
     "mlAnomalyEvidence": "ML Anomali Kanıtı",
     "metric": "Metrik",
@@ -129,7 +130,6 @@
     "markAsSeenStopsEscalationButKeeps": "Görüldüğü gibi işaretle — yükseltmeyi durdurur ancak uyarıyı etkin tutar",
     "acknowledge": "Teşekkür ederim",
     "resolve": "Çöz",
-    "alertDetailsLabel": "Uyarı ayrıntıları: {{title}}",
     "unknownMetric": "Bilinmeyen Metrik",
     "severity": {
       "critical": "Kritik",

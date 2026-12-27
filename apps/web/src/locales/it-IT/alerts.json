@@ -48,6 +48,8 @@
     "openDeviceAnomalies": "Apri anomalie dispositivo",
     "linkedTickets": "Ticket collegati",
     "linkedTicketsFailedToLoad": "Impossibile caricare i ticket collegati.",
+    "relatedAlerts": "Avvisi correlati",
+    "relatedAlertsFailed": "Impossibile caricare gli avvisi correlati.",
     "deviceInformation": "Informazioni dispositivo",
     "device": "Dispositivo",
     "alertRule": "Regola avviso",
@@ -96,7 +98,6 @@
     "refreshFailed": "Impossibile aggiornare questo avviso. I dati visualizzati potrebbero non essere aggiornati."
   },
   "alertDetails": {
-    "closePanel": "Chiudi pannello",
     "openAlertPage": "Apri la pagina dell'avviso",
     "mlAnomalyEvidence": "Evidenza anomalia ML",
     "metric": "Metrica",
@@ -129,7 +130,6 @@
     "markAsSeenStopsEscalationButKeeps": "Segna come visto - interrompe l'escalation ma mantiene l'avviso attivo",
     "acknowledge": "Conferma",
     "resolve": "Risolvi",
-    "alertDetailsLabel": "Dettagli avviso: {{title}}",
     "unknownMetric": "Metrica sconosciuta",
     "severity": {
       "critical": "Critica",

@@ -1,0 +1,76 @@
+import '@/lib/i18n';
+import { render, screen, within } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('../../lib/permissions', () => ({
+  usePermissions: () => ({ permissions: [], can: () => true }),
+  hasPermission: () => true,
+}));
+vi.mock('../remediation/RemediationSuggestionsPanel', () => ({ default: () => null }));
+const fetchWithAuth = vi.fn();
+vi.mock('../../stores/auth', () => ({
+  fetchWithAuth: (...args: unknown[]) => fetchWithAuth(...args),
+  registerOrgIdProvider: vi.fn(),
+}));
+
+import AlertDetailPage from './AlertDetailPage';
+import { rememberAlertsList } from './alertsListAddress';
+
+const json = (body: unknown, status = 200) => ({ ok: status < 400, status, json: async () => body });
+let alert: Record<string, unknown>;
+let related: () => unknown;
+
+beforeEach(() => {
+  window.sessionStorage.clear();
+  alert = {
+    id: 'a-1', title: 'CPU high', message: 'm', severity: 'critical', status: 'active',
+    deviceId: 'd-1', deviceName: 'web-01', orgId: 'org-1', triggeredAt: '2026-08-24T16:00:00Z',
+    notifications: [{ id: 'n1', status: 'failed', channelName: 'Ops mail', channelType: 'email', errorMessage: 'Mailbox full', createdAt: '2026-08-24T16:01:00Z' }],
+  };
+  related = () => json({ relatedAlerts: [{ id: 'a-2', title: 'Disk full', severity: 'high', status: 'resolved', triggeredAt: '2026-08-24T16:02:00Z' }] });
+  fetchWithAuth.mockReset();
+  fetchWithAuth.mockImplementation(async (url: string) => {
+    if (url === '/alerts/a-1/correlations') return related();
+    return json(url === '/alerts/a-1' ? alert : { data: [] });
+  });
+});
+
+const open = async () => {
+  render(<AlertDetailPage alertId="a-1" />);
+  await screen.findByRole('heading', { name: 'CPU high' });
+};
+
+describe('AlertDetailPage: what the list also shows', () => {
+  it('lists who was told, and why it failed', async () => {
+    await open();
+    const history = screen.getByTestId('alert-notification-history');
+    expect(history).toHaveTextContent('Ops mail');
+    expect(history).toHaveTextContent('Mailbox full');
+  });
+
+  it('lists the related alerts as links', async () => {
+    await open();
+    const card = await screen.findByTestId('alert-related');
+    expect(within(card).getByRole('link', { name: 'Disk full' })).toHaveAttribute('href', '/alerts/a-2');
+    expect(card).toHaveTextContent('Resolved');
+  });
+
+  it('says that the related alerts could not be read', async () => {
+    related = () => json({}, 500);
+    await open();
+    expect(await screen.findByTestId('alert-related-failed')).toBeInTheDocument();
+  });
+
+  it('names the monitor in its link and leaves out the rule that the monitor made', async () => {
+    alert = { ...alert, monitorId: 'm-1', rule: { id: 'r-1', name: 'CPU over 90%' } };
+    await open();
+    expect(within(screen.getByTestId('alert-details-monitor')).getByRole('link', { name: 'CPU over 90%' })).toHaveAttribute('href', '/alerts/monitors/m-1');
+    expect(screen.queryByText('Alert Rule')).toBeNull();
+  });
+
+  it('leads back to the list with the filter the person came from', async () => {
+    rememberAlertsList(null, '#severity=critical&5d4c3b2a-1111-4222-8333-444455556661');
+    await open();
+    expect(screen.getByRole('link', { name: 'Alerts' })).toHaveAttribute('href', '/alerts#severity=critical');
+  });
+});
