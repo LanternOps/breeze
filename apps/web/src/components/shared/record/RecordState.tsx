@@ -83,7 +83,7 @@ export function RecordState({ id, object, home, copy, notFoundDetail, status, on
   if (!failure || (failure.kind === 'notFound' && detail === undefined)) {
     return headed(
       <div data-testid={`${testId}-loading`} aria-busy="true">
-        <LoadingState layout="record" testId={`${testId}-skeleton`} />
+        <LoadingState layout="record" framed testId={`${testId}-skeleton`} />
       </div>,
     );
   }

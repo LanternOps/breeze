@@ -221,10 +221,47 @@ describe('RecordHeader: identity and scope', () => {
     draw({ actions: [action('Edit', { primary: true })] });
     const header = screen.getByTestId('rec-header');
     expect(header).toHaveClass('flex', 'flex-wrap');
-    expect(header.className).not.toMatch(/\b(sm|md|lg|xl):/);
+    expect(header.className).not.toMatch(/\b(sm|md|lg|xl):(?!p-)/);
     expect(header.firstElementChild).toHaveClass('min-w-0', 'flex-[1_1_20rem]');
     expect(screen.getByTestId('rec-actions')).toHaveClass('flex-wrap', 'max-w-full');
     expect(screen.getByTestId('rec-actions').className).not.toContain('shrink-0');
     expect(header.lastElementChild).toBe(screen.getByTestId('rec-actions'));
+  });
+
+  it('gives everything below the title the whole width, under the actions and not beside them', () => {
+    useOrgStore.setState({ currentOrgId: 'org-2' });
+    draw({
+      identity: [{ label: 'Agent', value: '1.2.3' }],
+      facts: [<span key="f">Warranty expired</span>],
+      actions: [action('Edit', { primary: true })],
+    });
+    const header = screen.getByTestId('rec-header');
+    const [title, actions, details] = Array.from(header.children);
+    expect(header.children).toHaveLength(3);
+    expect(title).toContainElement(screen.getByRole('heading', { level: 1 }));
+    expect(actions).toBe(screen.getByTestId('rec-actions'));
+    expect(details).toHaveClass('basis-full', 'min-w-0');
+    for (const part of ['rec-identity', 'rec-scope-line', 'rec-facts']) expect(details).toContainElement(screen.getByTestId(part));
+  });
+
+  it('leaves no empty row when a record has nothing below its title', () => {
+    draw({ facts: [], identity: [] });
+    expect(screen.getByTestId('rec-header').children).toHaveLength(1);
+  });
+
+  it('spaces the breadcrumbs once: their own margin does not add to the gap', () => {
+    draw({});
+    expect(screen.getByTestId('rec-header').parentElement).toHaveClass('gap-4', '[&>nav]:mb-0');
+  });
+
+  it('is a card, but not inside a pane that has its own frame', () => {
+    const card = ['rounded-lg', 'border', 'bg-card', 'shadow-xs'];
+    const page = draw({});
+    expect(screen.getByTestId('rec-header')).toHaveClass(...card);
+    page.unmount();
+    render(
+      <RecordHeader kind="ticket" id="t" record={{}} spec={{ title: 'Printer', scope: { orgId: ORG }, actions: [] }} can={() => true} framed={false} testId="rec" />,
+    );
+    for (const name of card) expect(screen.getByTestId('rec-header')).not.toHaveClass(name);
   });
 });

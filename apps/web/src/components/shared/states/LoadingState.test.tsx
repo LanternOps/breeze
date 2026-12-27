@@ -52,3 +52,15 @@ describe('LoadingState', () => {
     expect(screen.getByRole('status', { name: 'Loading alerts' })).toBeInTheDocument();
   });
 });
+
+it('a record that loads has the card its header will have, so the page does not jump', () => {
+  vi.useFakeTimers();
+  try {
+    render(<><LoadingState layout="record" framed testId="rec-loading" /><LoadingState layout="record" testId="plain" /></>);
+    act(() => void vi.advanceTimersByTime(1000));
+    expect(screen.getByTestId('rec-loading-header')).toHaveClass('rounded-lg', 'border', 'bg-card', 'p-4', 'shadow-xs', 'md:p-6');
+    expect(screen.getByTestId('plain-header')).not.toHaveClass('border');
+  } finally {
+    vi.useRealTimers();
+  }
+});
