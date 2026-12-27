@@ -16,12 +16,12 @@
 import './setup';
 
 import { randomUUID } from 'node:crypto';
-import { eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import postgres from 'postgres';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db, withSystemDbAccessContext } from '../../db';
 import {
-  automationRuns, automations, configPolicyAssignments, configPolicyFeatureLinks, configurationPolicies,
+  auditLogs, automationRuns, automations, configPolicyAssignments, configPolicyFeatureLinks, configurationPolicies,
   deviceCommands, deviceRestorePointAttempts, monitorDefinitions, partners, scriptExecutions, scripts,
 } from '../../db/schema';
 import { processScriptMonitorTick } from '../../jobs/monitorScriptWorker';
@@ -33,7 +33,7 @@ import { PERMISSIONS } from '../../services/permissions';
 import { executeScriptOnDevices } from '../../services/scriptExecution';
 import { dispatchScriptToDevices } from '../../services/scriptFleetDispatch';
 import { alertDevice, alertMonitor, alertPolicy, alertTenant, orgOwned, type AlertTenant } from './alertEvaluationFixtures';
-import { assignUserToOrganization, createRole, createUser, grantRolePermissions } from './db-utils';
+import { assignUserToOrganization, assignUserToPartner, createRole, createUser, grantRolePermissions } from './db-utils';
 import { seedEnabledFlowRun } from './helpers/flowSeed';
 import { setOnline } from './policyWinnerFleet';
 import { getTestDb } from './setup';
@@ -104,6 +104,7 @@ afterEach(async () => {
   await getTestDb().execute(sql`DROP FUNCTION IF EXISTS test_script_run_gate()`);
   await getTestDb().execute(sql`DROP TRIGGER IF EXISTS zz_test_refuse_command ON device_commands`);
   await getTestDb().execute(sql`DROP FUNCTION IF EXISTS test_refuse_command()`);
+  await getTestDb().execute(sql`DROP SEQUENCE IF EXISTS test_refused_commands`);
   vi.unstubAllEnvs();
   await side.end({ timeout: 5 });
   vi.restoreAllMocks();
@@ -198,19 +199,33 @@ async function operator(t: AlertTenant): Promise<string> {
   return user.id;
 }
 
-async function manualRun({ t, ids, script }: Fleet): Promise<() => Promise<unknown>> {
-  const userId = await operator(t);
+async function partnerOperator(t: AlertTenant): Promise<string> {
+  const user = await createUser({ partnerId: t.partnerId, orgId: null, email: `op-${randomUUID()}@example.test` });
+  await withSystemDbAccessContext(async () => {
+    const role = await createRole({ scope: 'partner', partnerId: t.partnerId });
+    await grantRolePermissions(role.id, [PERMISSIONS.SCRIPTS_EXECUTE]);
+    await assignUserToPartner(user.id, t.partnerId, role.id);
+  });
+  return user.id;
+}
+
+async function manualRunAs(scope: 'organization' | 'partner', { t, ids, script }: Fleet): Promise<() => Promise<unknown>> {
+  const userId = await (scope === 'partner' ? partnerOperator(t) : operator(t));
+  const orgId = scope === 'partner' ? null : t.orgId;
   const { orgCondition, canAccessOrg } = buildOrgAccessClosures([t.orgId]);
   const auth = {
     principal: { kind: 'user_session' },
     user: { id: userId, email: `${userId}@example.test`, name: 'Operator', isPlatformAdmin: false },
-    token: { sub: userId, email: `${userId}@example.test`, roleId: null, orgId: t.orgId, partnerId: t.partnerId, scope: 'organization', type: 'access', mfa: true },
-    partnerId: t.partnerId, orgId: t.orgId, scope: 'organization', accessibleOrgIds: [t.orgId], orgCondition, canAccessOrg,
+    token: { sub: userId, email: `${userId}@example.test`, roleId: null, orgId, partnerId: t.partnerId, scope, type: 'access', mfa: true },
+    partnerId: t.partnerId, orgId, scope, accessibleOrgIds: [t.orgId], orgCondition, canAccessOrg,
   } as unknown as AuthContext;
   return () => executeScriptOnDevices({
     scriptId: script.id, deviceIds: ids, auth, runInDbContext: (fn) => withAuthDbAccessContext(auth, fn),
   });
 }
+
+const manualRun = (fleet: Fleet) => manualRunAs('organization', fleet);
+const partnerManualRun = (fleet: Fleet) => manualRunAs('partner', fleet);
 
 async function automationRun({ t, ids, script }: Fleet): Promise<() => Promise<unknown>> {
   const [automation] = await getTestDb().insert(automations).values({
@@ -255,6 +270,7 @@ async function flowRun({ t, ids, script }: Fleet): Promise<() => Promise<unknown
 
 const CALLERS = [
   ['a manual run', manualRun],
+  ['a manual run by a partner-level person', partnerManualRun],
   ['an automation', automationRun],
   ['a script monitor tick', monitorTick],
   ['a flow run', flowRun],
@@ -342,18 +358,26 @@ describe('a script run that does not go out leaves no pending execution, command
     await setPartnerTrust(fleet.t, 'probation');
     await work().catch(() => undefined);
     await expectNoRunRows(fleet.ids);
+    // The run got as far as the trust check, and its denial is on record.
+    await until('the denial is audited', async () => (await getTestDb().select().from(auditLogs).where(and(
+      eq(auditLogs.action, 'partner.trust.capability_denied'), eq(auditLogs.resourceId, fleet.t.partnerId), eq(auditLogs.result, 'denied'),
+    ))).length > 0);
   }, 60_000);
 
   runDb.each(CALLERS)('%s whose command insert fails', async (_name, prepare) => {
     const fleet = await windowsFleet(2);
     const work = await prepare(fleet);
+    // A sequence keeps its value when the failed insert rolls back.
+    await getTestDb().execute(sql`CREATE SEQUENCE test_refused_commands`);
     await getTestDb().execute(sql`
-      CREATE FUNCTION test_refuse_command() RETURNS trigger LANGUAGE plpgsql AS $$
-      BEGIN RAISE EXCEPTION 'test: no command'; END $$`);
+      CREATE FUNCTION test_refuse_command() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS $$
+      BEGIN PERFORM nextval('test_refused_commands'); RAISE EXCEPTION 'test: no command'; END $$`);
     await getTestDb().execute(sql`
       CREATE TRIGGER zz_test_refuse_command BEFORE INSERT ON device_commands
       FOR EACH ROW EXECUTE FUNCTION test_refuse_command()`);
     await work().catch(() => undefined);
     await expectNoRunRows(fleet.ids);
+    const [refused] = await getTestDb().execute<{ is_called: boolean }>(sql`SELECT is_called FROM test_refused_commands`);
+    expect(refused?.is_called).toBe(true);
   }, 60_000);
 });

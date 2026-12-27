@@ -68,7 +68,7 @@ describe('prepareScriptDispatches', () => {
     vi.mocked(resolveRestorePointRequest).mockRejectedValueOnce(failure);
     const prepared = await prepareScriptDispatches(run, [device('d1'), device('d2')]);
     expect(() => preparedFactsFor(prepared.get('d1')!, device('d1'))).toThrow(failure);
-    expect(preparedFactsFor(prepared.get('d2')!, device('d2')).restorePoint).toBe(BLOCK);
+    expect(preparedFactsFor(prepared.get('d2')!, device('d2'))?.restorePoint).toBe(BLOCK);
   });
 
   it.each([{ id: 'other' }, { orgId: 'org-b' }, { siteId: 'site-2' }, { osType: 'linux' as const }])(
@@ -76,4 +76,14 @@ describe('prepareScriptDispatches', () => {
       const prepared = await prepareScriptDispatches(run, [device('d1')]);
       expect(() => preparedFactsFor(prepared.get('d1')!, { ...device('d1'), ...changed })).toThrow(StaleScriptPreparationError);
     });
+
+  it.each([undefined, { scope: 'system' }])('lets dispatch read for itself in %o', (held) => {
+    vi.mocked(getCurrentDbAccessContext).mockReturnValue(held as never);
+    expect(preparedFactsFor(undefined, device('d1'))).toBeNull();
+  });
+
+  it.each(['organization', 'partner'])('refuses an unprepared dispatch in a held %s context', (scope) => {
+    vi.mocked(getCurrentDbAccessContext).mockReturnValue({ scope } as never);
+    expect(() => preparedFactsFor(undefined, device('d1'))).toThrow(/needs a preparation/);
+  });
 });

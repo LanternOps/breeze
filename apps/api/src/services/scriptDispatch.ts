@@ -390,7 +390,7 @@ export async function dispatchScriptToDevice(input: DispatchScriptInput): Promis
   }
   // #15416 — what a tenant-scoped caller read before its transaction. Without
   // it, each read below joins the caller's system context.
-  const facts = input.preparation ? preparedFactsFor(input.preparation, device) : null;
+  const facts = preparedFactsFor(input.preparation, device);
   const tenantAccepts = facts?.tenantAccepts
     ?? await deviceTenantAcceptsCommand({ deviceId: device.id, commandType: 'script' });
   if (!tenantAccepts) {
@@ -780,7 +780,8 @@ export async function dispatchScriptToDevice(input: DispatchScriptInput): Promis
       scriptExecutionId: executionId,
     });
     stage = 'queueCommand';
-    command = await queueCommand(device.id, 'script', payload, safeCreatedBy ?? undefined, {
+    // In a savepoint: after a failed insert the discards below still work.
+    command = await withDbTransactionIfHeld(() => queueCommand(device.id, 'script', payload, safeCreatedBy ?? undefined, {
       commandId: reservedCommandId,
       // #5128: the DELIVERY deadline. Before this, a script queued for an
       // offline laptop was reaped after ~10 min by its own 300 s EXECUTION
@@ -803,7 +804,7 @@ export async function dispatchScriptToDevice(input: DispatchScriptInput): Promis
       ...(input.aiOrigin
         ? { aiOrigin: input.aiOrigin, suppressAiCommandAudit: Boolean(executionId) }
         : {}),
-    });
+    }));
   } catch (err) {
     await discardPendingExecution(`${stage} threw`);
     await discardRecordedRestorePointRequest(restorePoint);

@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import type { RestorePointRequestBlock } from '@breeze/shared';
-import { db } from '../db';
+import { db, getCurrentDbAccessContext } from '../db';
 import { users } from '../db/schema';
 import { resolveRestorePointRequest } from './restorePointRequest';
 import type { DispatchScriptInput } from './scriptDispatch';
@@ -53,7 +53,18 @@ export class StaleScriptPreparationError extends Error {
   }
 }
 
-export function preparedFactsFor(preparation: ScriptDispatchPreparation, device: PreparedDevice): ScriptDispatchFacts {
+/**
+ * The facts dispatch must use, or null when it may read them itself: only in a
+ * system context, or with none held.
+ */
+export function preparedFactsFor(preparation: ScriptDispatchPreparation | undefined, device: PreparedDevice): ScriptDispatchFacts | null {
+  if (!preparation) {
+    const held = getCurrentDbAccessContext()?.scope;
+    if (held && held !== 'system') {
+      throw new Error(`a script dispatch in a held ${held} context needs a preparation (prepareScriptDispatches)`);
+    }
+    return null;
+  }
   if (!preparation.ok) throw preparation.error;
   const { device: read } = preparation.facts;
   if (read.id !== device.id || read.orgId !== device.orgId || read.siteId !== device.siteId || read.osType !== device.osType) {

@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { db, withSystemDbAccessContext } from '../db';
+import { db, runAfterDbContextExit, withSystemDbAccessContext } from '../db';
 import type { PartnerTrustState } from '../db/schema/orgs';
 import { createDeviceExecuteBatchGate, type DeviceExecuteTrustSnapshot } from './partnerTrust.commands';
 
@@ -27,6 +27,20 @@ export async function readOrgTrustSnapshot(tx: Pick<Tx, 'transaction'>, orgId: s
   });
 }
 
+let lastDenialAudit: Promise<unknown> = Promise.resolve();
+
+/**
+ * After the transaction, and one at a time: a run over many devices denies each
+ * of them, and each audit takes a pooled connection of its own.
+ */
+function auditDenialInTurn(label: string, work: () => unknown): void {
+  runAfterDbContextExit(label, () => {
+    const audit = lastDenialAudit.then(work);
+    lastDenialAudit = audit.catch(() => undefined);
+    return audit;
+  });
+}
+
 /**
  * `assertDeviceExecuteAllowed` for a caller that holds a transaction: the same
  * verdict, read on that transaction, with the denial audit written after it has
@@ -40,5 +54,6 @@ export function assertDeviceExecuteAllowedOnHeldTransaction(
   return createDeviceExecuteBatchGate(
     device.id,
     () => withSystemDbAccessContext(() => readOrgTrustSnapshot(db, device.orgId)),
+    auditDenialInTurn,
   )(commandType, userId);
 }
