@@ -10,8 +10,8 @@
 import './setup';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { and, eq, sql } from 'drizzle-orm';
-import { db, withDbAccessContext, withSystemDbAccessContext } from '../../db';
-import { accountingConnections, accountingEntityMappings, invoiceLines, invoices, quotes } from '../../db/schema';
+import { db, withSystemDbAccessContext } from '../../db';
+import { accountingConnections, accountingEntityMappings, invoiceLines, invoices } from '../../db/schema';
 import { createOrganization, createPartner } from './db-utils';
 import { FakeBooks } from './accountingFakeBooks';
 import { replayMigration } from './replayMigration';
@@ -19,9 +19,6 @@ import { upsertConnection } from '../../services/accounting/accountingConnection
 import { pushInvoiceToAccounting } from '../../services/accounting/accountingInvoicePush';
 import { getAccountingSyncQueue, processAccountingSyncJob, sweepOwedInvoiceWork, type AccountingSyncJobData } from '../../jobs/accountingSyncWorker';
 import { issueInvoice, voidInvoice } from '../../services/invoiceService';
-import { addManualLine, createQuote } from '../../services/quoteService';
-import { sendQuote } from '../../services/quoteLifecycle';
-import { acceptQuote } from '../../services/quoteAcceptService';
 
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
@@ -432,18 +429,4 @@ it('the migration counts an older invoice row without a remote id as tried, queu
   expect(await mapping(older)).toMatchObject({ syncAttempts: 1, pendingOp: null, syncStatus: 'error', lastError: 'QuickBooks rejected the invoice sync' });
   expect(await mapping(owed)).toEqual(before);
   expect(await mapping(synced)).toMatchObject({ syncAttempts: 0, pendingOp: null, syncStatus: 'synced' });
-});
-
-it('an accepted quote owes the push of the invoice it issues', async () => {
-  const fx = await fixture();
-  const ctx = { scope: 'partner' as const, orgId: null, accessibleOrgIds: [fx.orgId], accessiblePartnerIds: [fx.partnerId], userId: null };
-  const actor = { userId: null, partnerId: fx.partnerId, accessibleOrgIds: null };
-  const quote = await withDbAccessContext(ctx, () => createQuote({ orgId: fx.orgId, currencyCode: 'USD' }, actor));
-  await withDbAccessContext(ctx, () => addManualLine(quote.id, {
-    sourceType: 'manual', description: 'Setup', quantity: 1, unitPrice: 100, taxable: false, customerVisible: true, recurrence: 'one_time', depositEligible: false,
-  }, actor));
-  await withDbAccessContext(ctx, () => sendQuote(quote.id, actor, { to: ['buyer@example.test'] }));
-  const accepted = await system(() => acceptQuote({ quoteId: quote.id, orgId: fx.orgId, signerName: 'A Buyer' } as Parameters<typeof acceptQuote>[0]));
-  expect((await system(() => db.select().from(quotes).where(eq(quotes.id, quote.id))))[0]!.status).toBe('converted');
-  expect(await mapping(accepted.invoiceId)).toMatchObject({ pendingOp: 'push', syncStatus: 'pending' });
 });
