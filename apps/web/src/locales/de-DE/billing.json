@@ -2931,18 +2931,18 @@
     "turnOff": "Ausschalten",
     "cancel": "Abbrechen",
     "processingWarning": "Künftige automatische Zahlungen werden gestoppt. Eine bereits verarbeitete Bankzahlung kann nicht zurückgerufen werden.",
-    "unasked_one": "{{count}} Kunde noch nicht angefragt",
-    "unasked_other": "{{count}} Kunden noch nicht angefragt",
+    "unasked_one": "{{count}} Organisation noch nicht angefragt",
+    "unasked_other": "{{count}} Organisationen noch nicht angefragt",
     "sendNow": "Jetzt senden",
     "dismiss": "Ausblenden",
     "select": "Auswählen",
-    "client": "Kunde",
+    "client": "Organisation",
     "statusLabel": "Zustand",
     "method": "Zahlungsmethode",
     "selectClient": "{{name}} auswählen",
-    "empty": "Keine Kunden gefunden.",
-    "requestedCount_one": "Anfrage an {{count}} Kunden gesendet.",
-    "requestedCount_other": "Anfragen an {{count}} Kunden gesendet.",
+    "empty": "Keine Organisationen gefunden.",
+    "requestedCount_one": "Anfrage an {{count}} Organisation gesendet.",
+    "requestedCount_other": "Anfragen an {{count}} Organisationen gesendet.",
     "chargeDate": "Abbuchung am oder um den {{date}}",
     "excludeInvoice": "Diese Rechnung von automatischen Zahlungen ausschließen",
     "excludeRefusedProcessing": "Die Zahlung für diese Rechnung wird bereits verarbeitet und kann nicht gestoppt werden. Sie können die Rechnung ausschließen, sobald die Zahlung abgeschlossen oder fehlgeschlagen ist.",
@@ -3066,7 +3066,7 @@
     },
     "needsAttention": {
       "method_unusable": "Die gespeicherte Zahlungsmethode kann nicht belastet werden.",
-      "stripe_account_changed": "Das verbundene Stripe-Konto hat sich nach der Anmeldung dieses Kunden geändert.",
+      "stripe_account_changed": "Das verbundene Stripe-Konto hat sich nach der Anmeldung dieser Organisation geändert.",
       "key_missing_permissions": "Dem Stripe-Schlüssel fehlen Berechtigungen, die automatische Zahlungen benötigen.",
       "verification_failed": "Die Verifizierung des Bankkontos ist fehlgeschlagen."
     },
@@ -3115,7 +3115,7 @@
     },
     "notEnabled": {
       "title": "Automatische Zahlungen sind für Ihr Konto nicht aktiviert",
-      "hint": "Automatische Zahlungen wurden noch nicht aktiviert. Bitten Sie Ihre Breeze-Administration, sie zu aktivieren, und kehren Sie dann zurück, um die Anmeldung bei Ihren Kunden anzufordern."
+      "hint": "Automatische Zahlungen wurden noch nicht aktiviert. Bitten Sie Ihre Breeze-Administration, sie zu aktivieren, und kehren Sie dann zurück, um die Anmeldung bei Ihren Organisationen anzufordern."
     },
     "invalidOffsetDays": "Geben Sie eine ganze Zahl von 0 bis 60 Tagen ein oder lassen Sie das Feld leer, um den Wert zu übernehmen.",
     "invalidCapAmount": "Geben Sie einen Betrag über null mit höchstens zwei Dezimalstellen ein.",
@@ -3127,9 +3127,10 @@
     "listStale": "Die Liste konnte nicht erneut gelesen werden. Die folgenden Status sind möglicherweise veraltet.",
     "sendNowConfirm": {
       "title": "Anfragen jetzt senden?",
-      "message_one": "{{count}} Kunde erhält eine E-Mail mit der Bitte um automatische Zahlung:",
-      "message_other": "{{count}} Kunden erhalten eine E-Mail mit der Bitte um automatische Zahlung:"
-    }
+      "message_one": "{{count}} Organisation erhält eine E-Mail mit der Bitte um automatische Zahlung:",
+      "message_other": "{{count}} Organisationen erhalten eine E-Mail mit der Bitte um automatische Zahlung:"
+    },
+    "selectFirst": "Wählen Sie mindestens eine Organisation aus."
   },
   "reminders": {
     "title": "Zahlungserinnerungen",

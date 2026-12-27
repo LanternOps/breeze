@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useTranslation } from 'react-i18next';
+import { useKnownAutopayEnabled } from '../../lib/autopayVisibility';
 import { navigateTo } from '@/lib/navigation';
 import { seedRouterHistoryState } from '@/lib/replaceUrl';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
@@ -385,6 +386,8 @@ export default function CommandPalette() {
   // entry (the nav's own default), and the sidebar loads /config anyway.
   const toolSourcesEnabled = useFeaturesStore((s) => s.features.toolSources);
   const flowsEnabled = useFeaturesStore((s) => s.features.flows);
+  // The sidebar's answer: known once it asked, never asked for here.
+  const autopayEnabled = useKnownAutopayEnabled();
   // Hidden features the server previews; a store read like the flags above.
   const previewFeatures = usePreviewFeatures();
   const { wispEnabled, aiForOfficeEnabled } = usePartnerAiFlags(open);
@@ -649,7 +652,8 @@ export default function CommandPalette() {
     serviceManagementMode,
     canManagePartnerWide,
     previewFeatures,
-  }), [isPlatformAdmin, permissions, canManagePartnerWide, scope, toolSourcesEnabled, flowsEnabled, aiForOfficeEnabled, wispEnabled, serviceManagementMode, previewFeatures]);
+    autopayEnabled,
+  }), [autopayEnabled, isPlatformAdmin, permissions, canManagePartnerWide, scope, toolSourcesEnabled, flowsEnabled, aiForOfficeEnabled, wispEnabled, serviceManagementMode, previewFeatures]);
 
   // Pages and settings results are built client-side from the sidebar nav, the
   // settings catalogue (#8365) and the Partner Settings sections (#12210,

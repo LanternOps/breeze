@@ -2931,18 +2931,18 @@
     "turnOff": "Turn off",
     "cancel": "Cancel",
     "processingWarning": "Future automatic payments will stop. A bank payment already processing cannot be recalled.",
-    "unasked_one": "{{count}} client not yet asked",
-    "unasked_other": "{{count}} clients not yet asked",
+    "unasked_one": "{{count}} organization not yet asked",
+    "unasked_other": "{{count}} organizations not yet asked",
     "sendNow": "Send now",
     "dismiss": "Dismiss",
     "select": "Select",
-    "client": "Client",
+    "client": "Organization",
     "statusLabel": "Status",
     "method": "Payment method",
     "selectClient": "Select {{name}}",
-    "empty": "No clients found.",
-    "requestedCount_one": "Request sent to {{count}} client.",
-    "requestedCount_other": "Requests sent to {{count}} clients.",
+    "empty": "No organizations found.",
+    "requestedCount_one": "Request sent to {{count}} organization.",
+    "requestedCount_other": "Requests sent to {{count}} organizations.",
     "chargeDate": "Charge on or around {{date}}",
     "excludeInvoice": "Exclude this invoice from automatic payments",
     "excludeRefusedProcessing": "This invoice's payment is already processing and can't be stopped. You can exclude the invoice once the payment completes or fails.",
@@ -3066,7 +3066,7 @@
     },
     "needsAttention": {
       "method_unusable": "The saved payment method can't be charged.",
-      "stripe_account_changed": "The connected Stripe account changed after this client enrolled.",
+      "stripe_account_changed": "The connected Stripe account changed after this organization enrolled.",
       "key_missing_permissions": "The Stripe key is missing permissions that automatic payments need.",
       "verification_failed": "Bank account verification failed."
     },
@@ -3115,7 +3115,7 @@
     },
     "notEnabled": {
       "title": "Automatic payments aren't enabled for your account",
-      "hint": "Automatic payments haven't been turned on yet. Ask your Breeze administrator to enable them, then come back to request enrollment from your clients."
+      "hint": "Automatic payments haven't been turned on yet. Ask your Breeze administrator to enable them, then come back to request enrollment from your organizations."
     },
     "invalidOffsetDays": "Enter a whole number of days from 0 to 60, or leave blank to inherit.",
     "invalidCapAmount": "Enter an amount above zero, with at most two decimals.",
@@ -3127,9 +3127,10 @@
     "listStale": "The list could not be read again. The statuses below may be old.",
     "sendNowConfirm": {
       "title": "Send the requests now?",
-      "message_one": "{{count}} client gets an email that asks for automatic payment:",
-      "message_other": "{{count}} clients get an email that asks for automatic payment:"
-    }
+      "message_one": "{{count}} organization gets an email that asks for automatic payment:",
+      "message_other": "{{count}} organizations get an email that asks for automatic payment:"
+    },
+    "selectFirst": "Select at least one organization."
   },
   "reminders": {
     "title": "Payment reminders",

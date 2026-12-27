@@ -55,6 +55,13 @@ describe('searchNavPages: views of a page that have an address of their own', ()
   });
 });
 
+describe('searchNavPages: autopay', () => {
+  it.each(['autopay', 'automatic payment', 'direct debit'])('finds the page for "%s" once autopay is known to be on', (query) => {
+    expect(hrefs(query, ctx({ autopayEnabled: true }))).toContain('/billing/autopay');
+    expect(hrefs(query)).not.toContain('/billing/autopay');
+  });
+});
+
 describe('searchNavPages (#12210)', () => {
   it('finds every top-level nav item by its own name', () => {
     for (const item of topLevelNav.filter((i) => !i.requiresAutopay && !i.requiresPreAssignment)) {

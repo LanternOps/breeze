@@ -5,6 +5,7 @@ import { db,runOutsideDbContext,withSystemDbAccessContext } from '../../db';
 import { authMiddleware,requirePermission } from '../../middleware/auth';
 import { autopayRequestRecipientResourceDigest } from '../../services/mfaStepUpGrant';
 import { requireBillingStepUp } from '../billingStepUp';
+import { hasPermission, type UserPermissions } from '../../services/permissions';
 import { zValidator } from '../../lib/validation';
 import { invoiceActorFrom } from '../invoices/invoices';
 import { autopayErrorHandler } from './errors';
@@ -20,8 +21,13 @@ autopayRoutes.onError(autopayErrorHandler);
 const orgParam=z.object({orgId:z.string().uuid()});
 const allowed=(actor:ReturnType<typeof invoiceActorFrom>,ids:string[])=>actor.userId!==null&&actor.partnerId!==null&&
   ids.every(id=>actor.accessibleOrgIds===null||actor.accessibleOrgIds.includes(id));
+/** The invoice of the last charge is named only to a caller who may open invoices. */
+const reader=(c:{get:(k:string)=>unknown})=>{
+  const perms=c.get('permissions') as UserPermissions|undefined;
+  return {canReadInvoices:!!perms&&hasPermission(perms,PERMISSIONS.INVOICES_READ.resource,PERMISSIONS.INVOICES_READ.action)};
+};
 autopayRoutes.get('/billing/autopay',async c=>{
-  const data=await listAutopayEnrollments(invoiceActorFrom(c));
+  const data=await listAutopayEnrollments(invoiceActorFrom(c),undefined,reader(c));
   return c.json({data,notRequestedCount:data.filter(row=>row.status==='not_requested').length});
 });
 autopayRoutes.post('/billing/autopay/requests',zValidator('json',z.object({
@@ -44,7 +50,7 @@ autopayRoutes.post('/billing/autopay/requests',zValidator('json',z.object({
 autopayRoutes.get('/orgs/:orgId/autopay',zValidator('param',orgParam),async c=>{
   const actor=invoiceActorFrom(c),{orgId}=c.req.valid('param');
   if(!allowed(actor,[orgId]))return c.json({error:'Organization not found'},404);
-  const [data]=await listAutopayEnrollments(actor,orgId);
+  const [data]=await listAutopayEnrollments(actor,orgId,reader(c));
   return data?c.json(data):c.json({error:'Organization not found'},404);
 });
 autopayRoutes.patch('/orgs/:orgId/autopay',zValidator('param',orgParam),

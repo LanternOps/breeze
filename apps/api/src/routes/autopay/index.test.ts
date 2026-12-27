@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 const h = vi.hoisted(() => ({ request: vi.fn(), pause: vi.fn(), resume: vi.fn(), off: vi.fn(), list: vi.fn(),
-  consume: vi.fn(), mfa: true, principal: 'user_session' }));
+  consume: vi.fn(), mfa: true, principal: 'user_session',
+  grants: [] as { resource: string; action: string }[] }));
 vi.mock('../../services/mfaStepUpGrant', async importOriginal => ({
   ...(await importOriginal<typeof import('../../services/mfaStepUpGrant')>()), consumeStepUpGrant: h.consume,
 }));
@@ -14,6 +15,7 @@ vi.mock('../../middleware/auth', () => ({
     if (!c.req.header('authorization')) return c.json({ error: 'Unauthorized' },401);
     c.set('auth',{ user:{ id:'11111111-1111-4111-8111-111111111111' },principal:{kind:h.principal},token:{mfa:h.mfa,sid:'sid-r'},
       partnerId:'22222222-2222-4222-8222-222222222222',accessibleOrgIds:['33333333-3333-4333-8333-333333333333'] });
+    c.set('permissions',{permissions:h.grants});
     return next();
   },
   requirePermission: () => async (c: any,next: any) => c.req.header('x-deny') ? c.json({error:'Forbidden'},403) : next(),
@@ -44,6 +46,13 @@ describe('MSP autopay routes',()=>{
   it('counts clients with no enrollment',async()=>{
     const res=await app.request('/billing/autopay',{headers});
     expect(await res.json()).toMatchObject({notRequestedCount:1,data:[{status:'not_requested'}]});
+  });
+  it.each([[[{resource:'invoices',action:'read'}],true],[[],false]])('asks for the invoice of the last charge with grants %j = %s',async(grants,canReadInvoices)=>{
+    h.grants=grants;
+    await app.request('/billing/autopay',{headers});
+    expect(h.list).toHaveBeenLastCalledWith(expect.anything(),undefined,{canReadInvoices});
+    await app.request(`/orgs/${orgId}/autopay`,{headers});
+    expect(h.list).toHaveBeenLastCalledWith(expect.anything(),orgId,{canReadInvoices});
   });
   it.each(['pause','resume','turn_off'])('dispatches %s',async(action)=>{
     const res=await app.request(`/orgs/${orgId}/autopay`,{method:'PATCH',headers,body:JSON.stringify({action})});

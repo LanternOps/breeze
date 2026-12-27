@@ -2931,18 +2931,18 @@
     "turnOff": "Kapat",
     "cancel": "İptal",
     "processingWarning": "Gelecekteki otomatik ödemeler durdurulacaktır. İşlenmekte olan bir banka ödemesi geri çağrılamaz.",
-    "unasked_one": "Henüz istek gönderilmemiş {{count}} müşteri",
-    "unasked_other": "Henüz istek gönderilmemiş {{count}} müşteri",
+    "unasked_one": "Henüz istek gönderilmemiş {{count}} kuruluş",
+    "unasked_other": "Henüz istek gönderilmemiş {{count}} kuruluş",
     "sendNow": "Şimdi gönder",
     "dismiss": "Gizle",
     "select": "Seç",
-    "client": "Müşteri",
+    "client": "Kuruluş",
     "statusLabel": "Durum",
     "method": "Ödeme yöntemi",
     "selectClient": "{{name}} seç",
-    "empty": "Müşteri bulunamadı.",
-    "requestedCount_one": "{{count}} müşteriye istek gönderildi.",
-    "requestedCount_other": "{{count}} müşteriye istek gönderildi.",
+    "empty": "Kuruluş bulunamadı.",
+    "requestedCount_one": "{{count}} kuruluşa istek gönderildi.",
+    "requestedCount_other": "{{count}} kuruluşa istek gönderildi.",
     "chargeDate": "{{date}} tarihinde veya yakınında tahsil edilir",
     "excludeInvoice": "Bu faturayı otomatik ödemelerden hariç tut",
     "excludeRefusedProcessing": "Bu faturanın ödemesi zaten işleniyor ve durdurulamaz. Ödeme tamamlandığında veya başarısız olduğunda faturayı hariç tutabilirsiniz.",
@@ -3066,7 +3066,7 @@
     },
     "needsAttention": {
       "method_unusable": "Kayıtlı ödeme yönteminden tahsilat yapılamıyor.",
-      "stripe_account_changed": "Bu müşteri kaydolduktan sonra bağlı Stripe hesabı değişti.",
+      "stripe_account_changed": "Bu kuruluş kaydolduktan sonra bağlı Stripe hesabı değişti.",
       "key_missing_permissions": "Stripe anahtarında otomatik ödemelerin ihtiyaç duyduğu izinler eksik.",
       "verification_failed": "Banka hesabı doğrulaması başarısız oldu."
     },
@@ -3115,7 +3115,7 @@
     },
     "notEnabled": {
       "title": "Hesabınız için otomatik ödemeler etkin değil",
-      "hint": "Otomatik ödemeler henüz açılmadı. Breeze yöneticinizden etkinleştirmesini isteyin, ardından müşterilerinizden kayıt talep etmek için geri dönün."
+      "hint": "Otomatik ödemeler henüz açılmadı. Breeze yöneticinizden etkinleştirmesini isteyin, ardından kuruluşlarınızdan kayıt talep etmek için geri dönün."
     },
     "invalidOffsetDays": "0 ile 60 arasında tam bir gün sayısı girin veya devralmak için boş bırakın.",
     "invalidCapAmount": "Sıfırdan büyük ve en fazla iki ondalık basamaklı bir tutar girin.",
@@ -3127,9 +3127,10 @@
     "listStale": "Liste yeniden okunamadı. Aşağıdaki durumlar eski olabilir.",
     "sendNowConfirm": {
       "title": "İstekler şimdi gönderilsin mi?",
-      "message_one": "{{count}} müşteri, otomatik ödeme isteyen bir e-posta alacak:",
-      "message_other": "{{count}} müşteri, otomatik ödeme isteyen bir e-posta alacak:"
-    }
+      "message_one": "{{count}} kuruluş, otomatik ödeme isteyen bir e-posta alacak:",
+      "message_other": "{{count}} kuruluş, otomatik ödeme isteyen bir e-posta alacak:"
+    },
+    "selectFirst": "En az bir kuruluş seçin."
   },
   "reminders": {
     "title": "Ödeme hatırlatmaları",

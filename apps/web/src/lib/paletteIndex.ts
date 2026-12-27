@@ -71,6 +71,7 @@ export const NAV_KEYWORDS: Record<string, readonly string[]> = {
   '/tickets': ['helpdesk', 'help desk', 'service desk', 'support', 'issues', 'cases', 'psa', 'sla'],
   '/timesheet': ['time tracking', 'hours', 'time entries', 'billable'],
   '/billing/quotes': ['proposals', 'estimates'],
+  '/billing/autopay': ['automatic payment', 'automatic payments', 'direct debit', 'ach', 'card on file'],
   '/billing/invoices': ['billing', 'payments', 'bills', 'invoicing'],
   '/contracts': ['agreements', 'recurring', 'mrr'],
   '/agreements/templates': ['contracts', 'terms', 'signed', 'documents'],
@@ -134,7 +135,7 @@ const matches = (needle: string, ...parts: Array<string | undefined | readonly s
 
 /**
  * Sidebar pages for the palette. `ctx` is the palette's partial gate context:
- * flags it does not know (autopay, pre-assignment, AI operator tasks) leave
+ * flags it does not know (pre-assignment, AI operator tasks) leave
  * their pages hidden rather than offering a link the sidebar would not show.
  */
 export function searchNavPages(

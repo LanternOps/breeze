@@ -2931,18 +2931,18 @@
     "turnOff": "Disattiva",
     "cancel": "Annulla",
     "processingWarning": "I pagamenti automatici futuri verranno interrotti. Un pagamento bancario già in elaborazione non può essere richiamato.",
-    "unasked_one": "{{count}} cliente non ancora contattato",
-    "unasked_other": "{{count}} clienti non ancora contattati",
+    "unasked_one": "{{count}} organizzazione non ancora contattata",
+    "unasked_other": "{{count}} organizzazioni non ancora contattate",
     "sendNow": "Invia ora",
     "dismiss": "Nascondi",
     "select": "Seleziona",
-    "client": "Cliente",
+    "client": "Organizzazione",
     "statusLabel": "Stato",
     "method": "Metodo di pagamento",
     "selectClient": "Seleziona {{name}}",
-    "empty": "Nessun cliente trovato.",
-    "requestedCount_one": "Richiesta inviata a {{count}} cliente.",
-    "requestedCount_other": "Richieste inviate a {{count}} clienti.",
+    "empty": "Nessuna organizzazione trovata.",
+    "requestedCount_one": "Richiesta inviata a {{count}} organizzazione.",
+    "requestedCount_other": "Richieste inviate a {{count}} organizzazioni.",
     "chargeDate": "Addebito intorno al {{date}}",
     "excludeInvoice": "Escludi questa fattura dai pagamenti automatici",
     "excludeRefusedProcessing": "Il pagamento di questa fattura è già in elaborazione e non può essere interrotto. Puoi escludere la fattura quando il pagamento sarà completato o non riuscito.",
@@ -3066,7 +3066,7 @@
     },
     "needsAttention": {
       "method_unusable": "Non è possibile addebitare il metodo di pagamento salvato.",
-      "stripe_account_changed": "L’account Stripe collegato è cambiato dopo l’adesione di questo cliente.",
+      "stripe_account_changed": "L’account Stripe collegato è cambiato dopo l’adesione di questa organizzazione.",
       "key_missing_permissions": "Alla chiave Stripe mancano autorizzazioni necessarie per i pagamenti automatici.",
       "verification_failed": "La verifica del conto bancario non è riuscita."
     },
@@ -3115,7 +3115,7 @@
     },
     "notEnabled": {
       "title": "I pagamenti automatici non sono abilitati per il tuo account",
-      "hint": "I pagamenti automatici non sono ancora stati attivati. Chiedi al tuo amministratore Breeze di abilitarli, poi torna qui per richiedere l'adesione ai tuoi clienti."
+      "hint": "I pagamenti automatici non sono ancora stati attivati. Chiedi al tuo amministratore Breeze di abilitarli, poi torna qui per richiedere l'adesione alle tue organizzazioni."
     },
     "invalidOffsetDays": "Inserisci un numero intero di giorni da 0 a 60 oppure lascia vuoto per ereditare.",
     "invalidCapAmount": "Inserisci un importo maggiore di zero, con al massimo due decimali.",
@@ -3127,9 +3127,10 @@
     "listStale": "Non è stato possibile rileggere l'elenco. Gli stati qui sotto potrebbero non essere aggiornati.",
     "sendNowConfirm": {
       "title": "Inviare ora le richieste?",
-      "message_one": "{{count}} cliente riceverà un'e-mail con la richiesta di pagamento automatico:",
-      "message_other": "{{count}} clienti riceveranno un'e-mail con la richiesta di pagamento automatico:"
-    }
+      "message_one": "{{count}} organizzazione riceverà un'e-mail con la richiesta di pagamento automatico:",
+      "message_other": "{{count}} organizzazioni riceveranno un'e-mail con la richiesta di pagamento automatico:"
+    },
+    "selectFirst": "Seleziona almeno un'organizzazione."
   },
   "reminders": {
     "title": "Promemoria di pagamento",
