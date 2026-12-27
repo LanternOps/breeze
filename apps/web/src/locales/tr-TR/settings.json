@@ -6349,6 +6349,7 @@
   },
   "rolesPage": {
     "loadingRoles": "Roller yükleniyor...",
+    "accessDenied": "Rolleri yönetme izniniz yok.",
     "tryAgain": "Tekrar deneyin",
     "roles": "Roller",
     "manageUserRolesAndPermissionsSystemRolesCannotBeModified": "Kullanıcı rollerini ve izinlerini yönetin. Sistem rolleri değiştirilemez.",
@@ -6364,6 +6365,8 @@
     "failedToCreateRole": "Rol oluşturulamadı",
     "failedToUpdateRole": "Rol güncellenemedi",
     "failedToCloneRole": "Rol kopyalanamadı",
+    "cannotCloneWildcard": "\"{{name}}\" kopyalanamaz: her şeye izin verir, özel bir rol ise izinleri tek tek listeler. Bunun yerine yeni bir rol oluşturun.",
+    "cannotCloneNotHeld": "\"{{name}}\" rolünü kopyalayamazsınız: sizde olmayan izinler içeriyor ({{permissions}}).",
     "roleClonedButApplyingTheEditedPermissionsFailedEditTheNe": "Rol kopyalandı, ancak düzenlenen izinlerin uygulanması başarısız oldu. Yeniden denemek için yeni rolü düzenleyin.",
     "failedToDeleteRole": "Rol silinemedi",
     "anErrorOccurred": "Bir hata oluştu",

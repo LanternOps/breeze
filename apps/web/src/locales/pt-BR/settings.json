@@ -6349,6 +6349,7 @@
   },
   "rolesPage": {
     "loadingRoles": "Carregando funções...",
+    "accessDenied": "Você não tem permissão para gerenciar funções.",
     "tryAgain": "Tente novamente",
     "roles": "Funções",
     "manageUserRolesAndPermissionsSystemRolesCannotBeModified": "Gerenciar funções e permissões de usuário. As funções do sistema não podem ser modificadas.",
@@ -6364,6 +6365,8 @@
     "failedToCreateRole": "Falha ao criar função",
     "failedToUpdateRole": "Falha ao atualizar a função",
     "failedToCloneRole": "Falha ao clonar função",
+    "cannotCloneWildcard": "\"{{name}}\" não pode ser clonada: ela concede tudo, e uma função personalizada lista cada permissão. Crie uma nova função.",
+    "cannotCloneNotHeld": "Você não pode clonar \"{{name}}\": ela tem permissões que você não tem ({{permissions}}).",
     "roleClonedButApplyingTheEditedPermissionsFailedEditTheNe": "Função clonada, mas falha na aplicação das permissões editadas. Edite a nova função para tentar novamente.",
     "failedToDeleteRole": "Falha ao excluir função",
     "anErrorOccurred": "Ocorreu um erro",

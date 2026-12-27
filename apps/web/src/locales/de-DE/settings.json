@@ -6349,6 +6349,7 @@
   },
   "rolesPage": {
     "loadingRoles": "Rollen werden geladen...",
+    "accessDenied": "Sie haben keine Berechtigung, Rollen zu verwalten.",
     "tryAgain": "Versuchen Sie es erneut",
     "roles": "Rollen",
     "manageUserRolesAndPermissionsSystemRolesCannotBeModified": "Verwalten Sie Benutzerrollen und Berechtigungen. Systemrollen können nicht geändert werden.",
@@ -6364,6 +6365,8 @@
     "failedToCreateRole": "Rolle konnte nicht erstellt werden",
     "failedToUpdateRole": "Die Rolle konnte nicht aktualisiert werden",
     "failedToCloneRole": "Die Rolle konnte nicht geklont werden",
+    "cannotCloneWildcard": "„{{name}}“ kann nicht geklont werden: Die Rolle gewährt alles, eine benutzerdefinierte Rolle führt jede Berechtigung einzeln auf. Erstellen Sie stattdessen eine neue Rolle.",
+    "cannotCloneNotHeld": "Sie können „{{name}}“ nicht klonen: Die Rolle hat Berechtigungen, die Sie nicht haben ({{permissions}}).",
     "roleClonedButApplyingTheEditedPermissionsFailedEditTheNe": "Die Rolle wurde geklont, aber das Anwenden der bearbeiteten Berechtigungen ist fehlgeschlagen. Bearbeiten Sie die neue Rolle, um es erneut zu versuchen.",
     "failedToDeleteRole": "Die Rolle konnte nicht gelöscht werden",
     "anErrorOccurred": "Es ist ein Fehler aufgetreten",

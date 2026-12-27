@@ -6339,6 +6339,7 @@
   },
   "rolesPage": {
     "loadingRoles": "Caricamento ruoli...",
+    "accessDenied": "Non hai l'autorizzazione per gestire i ruoli.",
     "tryAgain": "Riprova",
     "roles": "Ruoli",
     "manageUserRolesAndPermissionsSystemRolesCannotBeModified": "Gestisci ruoli e autorizzazioni degli utenti. I ruoli di sistema non possono essere modificati.",
@@ -6354,6 +6355,8 @@
     "failedToCreateRole": "Impossibile creare il ruolo",
     "failedToUpdateRole": "Impossibile aggiornare il ruolo",
     "failedToCloneRole": "Impossibile clonare il ruolo",
+    "cannotCloneWildcard": "\"{{name}}\" non può essere clonato: concede tutto, mentre un ruolo personalizzato elenca ogni autorizzazione. Crea invece un nuovo ruolo.",
+    "cannotCloneNotHeld": "Non puoi clonare \"{{name}}\": ha autorizzazioni che non possiedi ({{permissions}}).",
     "roleClonedButApplyingTheEditedPermissionsFailedEditTheNe": "Ruolo clonato, ma l'applicazione delle autorizzazioni modificate non è riuscita. Modifica il nuovo ruolo per riprovare.",
     "failedToDeleteRole": "Impossibile eliminare il ruolo",
     "anErrorOccurred": "Si è verificato un errore",

@@ -6349,6 +6349,7 @@
   },
   "rolesPage": {
     "loadingRoles": "Loading roles...",
+    "accessDenied": "You don't have permission to manage roles.",
     "tryAgain": "Try again",
     "roles": "Roles",
     "manageUserRolesAndPermissionsSystemRolesCannotBeModified": "Manage user roles and permissions. System roles cannot be modified.",
@@ -6364,6 +6365,8 @@
     "failedToCreateRole": "Failed to create role",
     "failedToUpdateRole": "Failed to update role",
     "failedToCloneRole": "Failed to clone role",
+    "cannotCloneWildcard": "\"{{name}}\" cannot be cloned: it grants everything, and a custom role lists each permission. Create a new role instead.",
+    "cannotCloneNotHeld": "You cannot clone \"{{name}}\": it has permissions that you do not have ({{permissions}}).",
     "roleClonedButApplyingTheEditedPermissionsFailedEditTheNe": "Role cloned, but applying the edited permissions failed. Edit the new role to retry.",
     "failedToDeleteRole": "Failed to delete role",
     "anErrorOccurred": "An error occurred",

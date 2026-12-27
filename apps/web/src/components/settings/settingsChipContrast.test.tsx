@@ -155,9 +155,9 @@ describe('chips of the users, roles and API keys pages clear 4.5:1 in both theme
     expectReadable(screen.getByTestId('role-mfa-required-badge'));
   });
 
-  it.each(['active', 'invited', 'suspended'])('status in the users window of a role: %s', (status) => {
+  it.each([['active', 'Active'], ['invited', 'Invited'], ['disabled', 'Disabled']])('status in the users window of a role: %s', (status, label) => {
     render(<RoleUsersModal isOpen role={role} users={[{ ...user, status }]} onClose={() => {}} />);
-    expectReadable(chip(status));
+    expectReadable(chip(label));
   });
 
   it.each<[ApiKeyStatus, string]>([

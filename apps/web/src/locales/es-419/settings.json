@@ -6349,6 +6349,7 @@
   },
   "rolesPage": {
     "loadingRoles": "Cargando roles...",
+    "accessDenied": "No tiene permiso para administrar roles.",
     "tryAgain": "Intentar otra vez",
     "roles": "Roles",
     "manageUserRolesAndPermissionsSystemRolesCannotBeModified": "Administrar roles y permisos de usuarios. Los roles del sistema no se pueden modificar.",
@@ -6364,6 +6365,8 @@
     "failedToCreateRole": "No se pudo crear el rol",
     "failedToUpdateRole": "No se pudo actualizar el rol",
     "failedToCloneRole": "No se pudo clonar el rol",
+    "cannotCloneWildcard": "\"{{name}}\" no se puede clonar: concede todo, y un rol personalizado enumera cada permiso. Cree un rol nuevo.",
+    "cannotCloneNotHeld": "No puede clonar \"{{name}}\": tiene permisos que usted no tiene ({{permissions}}).",
     "roleClonedButApplyingTheEditedPermissionsFailedEditTheNe": "Rol clonado, pero no se pudieron aplicar los permisos editados. Edite el nuevo rol para volver a intentarlo.",
     "failedToDeleteRole": "No se pudo eliminar el rol",
     "anErrorOccurred": "Se produjo un error",
