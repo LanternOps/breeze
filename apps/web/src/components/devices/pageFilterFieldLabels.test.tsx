@@ -21,12 +21,14 @@ import { flowFilterFields } from '../flows/flowFilterCatalog';
 import { firewallFilterFields } from '../security/FirewallPage';
 import { passwordPolicyFilterFields } from '../security/PasswordPolicyPage';
 import { antivirusFilterFields } from '../security/antivirusDeviceList';
+import { threatFilterFields } from '../security/threatFilterCatalog';
 import { NOT_REPORTED_CONDITION } from '../security/securityDeviceList';
 import { onedriveFilterFields } from '../onedrive/onedriveDeviceList';
 import { vendorUpdatesFilterFields } from '../patches/vendorUpdatesList';
 import { patchFilterFields } from '../patches/patchDeviceList';
 import { patchListFilterFields } from '../patches/patchListFilterCatalog';
 import { postureFilterFields } from './fleetPostureList';
+import { scriptFilterFields } from '../scripts/scriptFilterCatalog';
 import { softwareRemovalFilterFields } from '../software/removal/removalColumn';
 import { softwareTitleFilterFields } from '../software/titles/titleFilterCatalog';
 import { ticketFilterFields } from '../tickets/ticketFilterCatalog';
@@ -61,11 +63,13 @@ const FACTORIES: Record<string, { factory: Factory; ns: string }> = {
   firewallFilterFields: { factory: firewallFilterFields, ns: 'security' },
   passwordPolicyFilterFields: { factory: passwordPolicyFilterFields, ns: 'security' },
   antivirusFilterFields: { factory: antivirusFilterFields, ns: 'security' },
+  threatFilterFields: { factory: threatFilterFields, ns: 'security' },
   onedriveFilterFields: { factory: onedriveFilterFields, ns: 'common' },
   vendorUpdatesFilterFields: { factory: vendorUpdatesFilterFields, ns: 'patches' },
   patchFilterFields: { factory: patchFilterFields, ns: 'patches' },
   patchListFilterFields: { factory: patchListFilterFields, ns: 'patches' },
   postureFilterFields: { factory: postureFilterFields, ns: 'devices' },
+  scriptFilterFields: { factory: scriptFilterFields, ns: 'scripts' },
   softwareRemovalFilterFields: { factory: softwareRemovalFilterFields, ns: 'policies' },
   softwareTitleFilterFields: { factory: softwareTitleFilterFields, ns: 'policies' },
 };

@@ -41,7 +41,7 @@ describe('ReportBuilder — ai_org_narrative is not authorable', () => {
 
     // The type tiles are rendered eagerly; wait for one known tile so the
     // assertion below can't pass against an unmounted tree.
-    expect(await screen.findByRole('button', { name: /devices/i })).toBeInTheDocument();
+    expect(await screen.findByTestId('report-type-device_inventory')).toBeInTheDocument();
     expect(screen.queryByText('Weekly AI Operations Narrative')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /narrative/i })).not.toBeInTheDocument();
   });

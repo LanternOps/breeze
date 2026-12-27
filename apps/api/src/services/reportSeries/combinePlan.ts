@@ -4,7 +4,7 @@
  * how the internal CC is resolved (spec §3.8). `combine.ts` supplies the rows
  * and performs the writes; nothing here touches the database.
  */
-import type { ReportType } from '@breeze/shared';
+import { unappliedReportRules, type ReportType } from '@breeze/shared';
 import {
   canonicalize,
   combineGroupKey,
@@ -63,7 +63,8 @@ export type CombineExclusion =
   | 'incomplete_execution_scope'
   | 'type_unsupported'
   | 'config_invalid'
-  | 'config_org_specific';
+  | 'config_org_specific'
+  | 'filter_not_applied';
 
 export interface KeyedCombineRow {
   row: EligibleCombineRow;
@@ -105,6 +106,9 @@ function hasCompleteExecutionScope(row: CombineSourceRow): boolean {
  *    a restricted row would silently start covering every site.
  *  - incomplete_execution_scope: see hasCompleteExecutionScope. Such a row
  *    stays standalone, exactly as it is today.
+ *  - filter_not_applied: the report holds a rule of the old builder that no run
+ *    ever applied. The key ignores such rules, so combining would drop this
+ *    one without a word; a person decides about it first.
  */
 export function keyCombineRow(
   row: CombineSourceRow,
@@ -135,6 +139,7 @@ export function keyCombineRow(
   } catch {
     return { ok: false, reason: 'config_org_specific' };
   }
+  if (unappliedReportRules(row.type, row.config).length > 0) return { ok: false, reason: 'filter_not_applied' };
   const eligible = row as EligibleCombineRow;
   return {
     ok: true,

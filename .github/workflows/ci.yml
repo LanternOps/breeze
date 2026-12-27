@@ -354,6 +354,7 @@ jobs:
 
       - name: Guard guided setup behavior
         run: |
+          bash scripts/check-guided-setup-compose-files.sh
           bash scripts/check-guided-setup-compose-rewrites.sh
           bash scripts/check-guided-setup-default-project.sh
           bash scripts/check-selfhost-db-urls.sh
@@ -445,6 +446,12 @@ jobs:
       # Caddyfile (#11647); keep it able to parse the current repo file.
       - name: Test Caddy route parity checker
         run: node --test --test-timeout=300000 scripts/prod/caddy-route-parity.test.mjs
+        timeout-minutes: 10
+
+      # Operators run this script against production to roll the API processes
+      # of a multi-API stack (#14774). The test runs it against a fake docker.
+      - name: Test multi-API roll script
+        run: node --test --test-timeout=300000 scripts/prod/multi-api-roll.test.mjs
         timeout-minutes: 10
 
       - name: Test mobile native CI contract

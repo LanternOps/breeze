@@ -12,7 +12,13 @@
  * no db module enters this graph.
  */
 import { createHash } from 'node:crypto';
-import { normalizeScheduleConfig, type ReportType, type ScheduleConfig } from '@breeze/shared';
+import {
+  isReportSelectionType,
+  normalizeScheduleConfig,
+  parseReportSelection,
+  type ReportType,
+  type ScheduleConfig,
+} from '@breeze/shared';
 import { reportTypeDef } from '../reportRegistry';
 
 export type CombineCadence = 'daily' | 'weekly' | 'monthly';
@@ -21,7 +27,7 @@ export type CombineFormat = 'csv' | 'pdf' | 'excel';
 /** Bump whenever the normalization changes meaning: a dialog opened against the
  *  old key then gets 409 combine_group_changed instead of combining a
  *  different set of rows than it showed. */
-export const COMBINE_KEY_VERSION = 1;
+export const COMBINE_KEY_VERSION = 2;
 
 /**
  * Config keys that are NOT part of the key:
@@ -40,9 +46,29 @@ export const COMBINE_IGNORED_CONFIG_KEYS: ReadonlySet<string> = new Set([
   'type',
 ]);
 
-/** Arrays whose order IS output order (the builder's column order). Every other
+/**
+ * Keys that the old report builder stored and no report of the five types with
+ * a `selection` reads. They leave the KEY of those types, otherwise a report
+ * saved by the old builder never matches one saved by the new. Per type, and
+ * not in COMBINE_IGNORED_CONFIG_KEYS: other types may read them (`groupBy`),
+ * and the series keeps them in its config. A report with a rule among them
+ * that `unappliedReportRules` reads is not offered at all, so that a person
+ * decides about the rule first (combinePlan.ts, `filter_not_applied`).
+ */
+const DEAD_BUILDER_KEYS: ReadonlySet<string> = new Set([
+  'filterConditions',
+  'columns',
+  'groupBy',
+  'aggregation',
+  'chartType',
+  'dataSource',
+  'exportFormats',
+  'legacyFilters',
+]);
+
+/** Arrays whose order IS output order (the report's column order). Every other
  *  array of primitives is a set (os types, severities, statuses, countries). */
-const ORDERED_ARRAY_PATHS: ReadonlySet<string> = new Set(['columns']);
+const ORDERED_ARRAY_PATHS: ReadonlySet<string> = new Set(['columns', 'selection.columns']);
 
 /** Arrays whose object elements carry a client-generated React key `id`
  *  (ReportBuilder's `buildFilterId()`): two identical filters saved separately
@@ -104,8 +130,10 @@ export interface NormalizedCombineConfig {
 /**
  * Parse `config` with its TYPE's own schema (defaults applied, so an explicit
  * default equals an omitted one), drop the ignored keys, replace `schedule`
- * with its canonical cadence form, canonicalize. `null` when the stored config
- * no longer passes its type's schema — such a row is not combinable.
+ * with its canonical cadence form, canonicalize. A `selection` is compared as
+ * it runs (parseReportSelection), not as it was typed. `null` when the stored
+ * config no longer passes its type's schema, or holds a `selection` its type
+ * cannot read: its runs fail, so such a row is not combinable.
  */
 export function normalizeCombineConfig(
   type: ReportType,
@@ -119,7 +147,14 @@ export function normalizeCombineConfig(
 
   const keyed: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(withDefaults)) {
-    if (!COMBINE_IGNORED_CONFIG_KEYS.has(key) && key !== 'schedule') keyed[key] = value;
+    if (COMBINE_IGNORED_CONFIG_KEYS.has(key) || key === 'schedule') continue;
+    if (DEAD_BUILDER_KEYS.has(key) && isReportSelectionType(type)) continue;
+    keyed[key] = value;
+  }
+  if (withDefaults.selection !== undefined) {
+    const read = parseReportSelection(type, withDefaults.selection);
+    if (!read.ok) return null;
+    keyed.selection = read.selection;
   }
   const rawSchedule = withDefaults.schedule;
   keyed.schedule = normalizeScheduleConfig(

@@ -453,26 +453,44 @@ describe('a claim in the old form, `<runId>` alone (#13838)', () => {
 });
 
 describe('takeAutomationEventRunSlot (#13838, C10)', () => {
-  it(`allows ${AUTOMATION_EVENT_RUNS_PER_MINUTE} event-started runs per policy item and minute, then refuses`, async () => {
+  const ORG_A = 'e0000000-0000-4000-8000-00000000000a';
+  const ORG_B = 'e0000000-0000-4000-8000-00000000000b';
+
+  it(`allows ${AUTOMATION_EVENT_RUNS_PER_MINUTE} event-started runs per policy item, organization and minute, then refuses`, async () => {
     const now = new Date('2027-01-01T06:10:30Z');
     const results: boolean[] = [];
     for (let i = 0; i < AUTOMATION_EVENT_RUNS_PER_MINUTE + 1; i++) {
-      results.push(await takeAutomationEventRunSlot(POLICY, ITEM, now));
+      results.push(await takeAutomationEventRunSlot(POLICY, ITEM, ORG_A, now));
     }
     expect(results.filter(Boolean)).toHaveLength(AUTOMATION_EVENT_RUNS_PER_MINUTE);
     expect(results.at(-1)).toBe(false);
-    const key = `automation-event-rate:${POLICY}:${ITEM}:${Math.floor(now.getTime() / 60_000)}`;
+    const key = `automation-event-rate:${POLICY}:${ITEM}:${ORG_A}:${Math.floor(now.getTime() / 60_000)}`;
     expect(h.store.get(key)).toBe(String(AUTOMATION_EVENT_RUNS_PER_MINUTE + 1));
     expect(h.ttlSeconds.get(key)).toBe(120);
     // The next minute starts again.
-    expect(await takeAutomationEventRunSlot(POLICY, ITEM, new Date('2027-01-01T06:11:00Z'))).toBe(true);
+    expect(await takeAutomationEventRunSlot(POLICY, ITEM, ORG_A, new Date('2027-01-01T06:11:00Z'))).toBe(true);
+  });
+
+  it('counts each organization of a policy item on its own', async () => {
+    const now = new Date('2027-01-01T06:10:30Z');
+    for (let i = 0; i < AUTOMATION_EVENT_RUNS_PER_MINUTE; i++) await takeAutomationEventRunSlot(POLICY, ITEM, ORG_A, now);
+    expect(await takeAutomationEventRunSlot(POLICY, ITEM, ORG_A, now)).toBe(false);
+    expect(await takeAutomationEventRunSlot(POLICY, ITEM, ORG_B, now)).toBe(true);
+  });
+
+  it('counts one organization\'s items and policies on their own', async () => {
+    const now = new Date('2027-01-01T06:10:30Z');
+    for (let i = 0; i < AUTOMATION_EVENT_RUNS_PER_MINUTE; i++) await takeAutomationEventRunSlot(POLICY, ITEM, ORG_A, now);
+    expect(await takeAutomationEventRunSlot(POLICY, ITEM, ORG_A, now)).toBe(false);
+    expect(await takeAutomationEventRunSlot(POLICY, 'b0000000-0000-4000-8000-0000000000ff', ORG_A, now)).toBe(true);
+    expect(await takeAutomationEventRunSlot('c0000000-0000-4000-8000-0000000000ff', ITEM, ORG_A, now)).toBe(true);
   });
 
   it('without Redis, or when Redis fails, the limit lets the event run (a flood guard, not a correctness check)', async () => {
     h.redis = null;
-    expect(await takeAutomationEventRunSlot(POLICY, ITEM)).toBe(true);
+    expect(await takeAutomationEventRunSlot(POLICY, ITEM, ORG_A)).toBe(true);
     h.redis = { pipeline: () => ({ incr() { return this; }, expire() { return this; }, exec: async () => { throw new Error('down'); } }) };
-    expect(await takeAutomationEventRunSlot(POLICY, ITEM)).toBe(true);
+    expect(await takeAutomationEventRunSlot(POLICY, ITEM, ORG_A)).toBe(true);
   });
 });
 

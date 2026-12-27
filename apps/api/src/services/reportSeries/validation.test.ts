@@ -13,6 +13,17 @@ function codeOf(fn: () => void): string | null {
   }
 }
 
+/** The body of the org-specific refusal; null when `fn` does not refuse. */
+function refusedKey(fn: () => void): unknown {
+  try {
+    fn();
+    return null;
+  } catch (err) {
+    expect((err as ReportSeriesError).code).toBe('series_config_org_specific');
+    return (err as ReportSeriesError).body;
+  }
+}
+
 describe('assertSeriesTypeSupported', () => {
   it('admits exactly the org-executable, user-authored, non-business types', () => {
     const supported = REPORT_TYPES.filter((type) => codeOf(() => assertSeriesTypeSupported(type)) === null);
@@ -98,6 +109,42 @@ describe('assertSeriesConfigOrgAgnostic', () => {
     [{ legacyFilters: {} , filterConditions: [{ id: 'f1', logic: 'and', field: 'severity', operator: 'is', value: 'critical' }] }],
   ])('admits an org-agnostic config %j', (config) => {
     expect(() => assertSeriesConfigOrgAgnostic(config)).not.toThrow();
+  });
+
+  // No row field of a report holds such an id today; this guards a later one.
+  describe("a report's own filter", () => {
+    const condition = (field: string) => ({ field, operator: 'equals', value: 'x' });
+    const nested = (depth: number, inner: unknown): unknown =>
+      depth === 0 ? inner : { operator: 'OR', conditions: [condition('hostname'), nested(depth - 1, inner)] };
+
+    it.each(['site', 'siteId', 'device', 'deviceId', 'group', 'groupId'])(
+      'refuses a condition on a site, device or group at any depth of selection.filter: %s',
+      (field) => {
+        for (const depth of [1, 2, 5]) {
+          const config = { selection: { version: 1, filter: nested(depth, condition(field)) } };
+          expect(refusedKey(() => assertSeriesConfigOrgAgnostic(config)), `depth ${depth}`).toEqual({ key: `selection.filter.${field}` });
+        }
+      },
+    );
+
+    it('accepts a hostname and a title, and deviceId as a column', () => {
+      const filter = { operator: 'AND', conditions: [condition('hostname'), { operator: 'OR', conditions: [condition('title')] }] };
+      expect(() => assertSeriesConfigOrgAgnostic({ selection: { version: 1, filter, columns: ['deviceId', 'hostname'] } })).not.toThrow();
+    });
+
+    it('a partner-wide group does not make a condition on a group acceptable', () => {
+      const config = { selection: { version: 1, filter: nested(1, { field: 'groupId', operator: 'equals', value: 'g' }) } };
+      expect(refusedKey(() => assertSeriesConfigOrgAgnostic(config, { partnerGroupIds: new Set(['g']) }))).toEqual({ key: 'selection.filter.groupId' });
+    });
+
+    it('does not fail on a damaged or very deep selection', () => {
+      for (const selection of [null, 'x', [], {}, { filter: null }, { filter: 'x' }, { filter: { conditions: 'x' } }, { filter: { conditions: [null, 7, ['x']] } }]) {
+        expect(() => assertSeriesConfigOrgAgnostic({ selection })).not.toThrow();
+      }
+      let deep: unknown = condition('siteId');
+      for (let i = 0; i < 50_000; i += 1) deep = { operator: 'AND', conditions: [deep] };
+      expect(refusedKey(() => assertSeriesConfigOrgAgnostic({ selection: { filter: deep } }))).toEqual({ key: 'selection.filter.siteId' });
+    });
   });
 
   it('refuses a non-object config', () => {
