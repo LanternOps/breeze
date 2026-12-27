@@ -80,6 +80,10 @@ type seedCheckpoint struct {
 	committed    int
 	stop         error
 
+	held           []fileDecision // put off to the end of the slice, bounded
+	lastTries      bool           // the end is reached
+	outstandingWhy string         // the reason of the latest outstanding file
+
 	// Full counts, independent of the bounded manifest samples.
 	budgetDeferred                 int
 	inventoried, inventoryBytes    int64

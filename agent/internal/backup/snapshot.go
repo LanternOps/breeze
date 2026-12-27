@@ -3527,7 +3527,7 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 	if slice != nil {
 		decisions.recoveryContext = slice.work
 	}
-	err = decisions.emit(ctx, func(d fileDecision) error {
+	visit := func(d fileDecision) error {
 		file := d.file
 		charge := max(file.size, 0)
 		for auto && slice.dedicated && head < next || next-head >= window || uploadsInFlight >= workers || runEnding || d.kind == slotUpload && stagedBytes > 0 && charge > uploadStagedBytesBudget-stagedBytes {
@@ -3571,7 +3571,7 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 					failedSources = append(failedSources, seedReportPath(journalLookupKey(file)))
 				}
 				if len(errs) < maxUploadFailureDetails {
-					errs = append(errs, fmt.Errorf("outstanding seed file %q", journalLookupKey(file)))
+					errs = append(errs, seed.outstandingError(file))
 				}
 			}
 			if !ok {
@@ -3618,9 +3618,13 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 		}
 		next++
 		return nil
-	})
+	}
+	err = decisions.emit(ctx, visit)
 	if err == nil {
 		err = flush()
+	}
+	if err == nil && slice != nil && !auto {
+		err = seed.uploadHeld(ctx, decisions.planner, visit, flush)
 	}
 	if slice != nil && decisions.recoverer != nil && err != nil {
 		if seedBudgetStop(err) {
@@ -3674,6 +3678,7 @@ func createStreamingSnapshot(ctx context.Context, workspace *fileSpool, pass str
 	}
 	if seed != nil && err == nil {
 		drainUploads()
+		seed.pendHeld()
 		// Retire the last file window before metadata lookahead can
 		// charge any of its keys against the publish reserve.
 		if !auto && decisions.planner != nil {

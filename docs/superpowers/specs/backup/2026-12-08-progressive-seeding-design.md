@@ -331,8 +331,10 @@ records the view and shows it.
   never existed.
 - **Unreadable.** Recorded with a reason and retried only by reconciliation. It does not
   block a checkpoint or the close. Opening files with backup intent is a separate change.
-- **In flight at two abnormal slice ends in a row.** Set aside for this series with a
-  reason, and reported. One bad file must not stop every slice at the same place.
+- **In flight at two abnormal slice ends in a row.** Put off until the series has nothing
+  else to upload, then tried once more, alone. A switched-off machine must not cost a
+  healthy file. A third abnormal end sets it aside for this series with a reason, and it
+  is reported. One bad file must not stop every slice at the same place.
 
 ## 3. Schema and protocol
 

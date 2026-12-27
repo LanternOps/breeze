@@ -210,6 +210,7 @@ func (c *seedCheckpoint) outstanding(file backupFile, reason string) error {
 		return err
 	}
 	c.outstandingCount++
+	c.outstandingWhy = reason
 	if len(c.coverage.Outstanding) < coverageSampleLimit {
 		c.coverage.Outstanding = append(c.coverage.Outstanding, SeedOutstanding{Path: seedReportPath(key), Reason: reason})
 	}
@@ -242,15 +243,26 @@ func (d *seedDispatch) canLookAhead() bool {
 	return false
 }
 
-func (c *seedCheckpoint) uploadReason(key string) (string, error) {
-	reason, err := c.crashes.reason(key)
+// uploadVerdict is why a file is not uploaded in this series, or whether it
+// was put off.
+func (c *seedCheckpoint) uploadVerdict(key string) (reason string, putOff bool, err error) {
+	item, err := c.crashes.lookup(key)
 	// A storage-side permission error or missing directory must never retire
 	// source files for the remainder of a series.
 	// Retry unreadable files against the fresh view at reconciliation.
-	if c.reconcile != nil && reason == "unreadable" {
-		return "", err
+	if c.reconcile != nil && item.Reason == "unreadable" {
+		item.Reason = ""
 	}
-	return reason, err
+	return item.Reason, item.Reason == "" && item.putOff(), err
+}
+
+func (c *seedCheckpoint) outstandingError(file backupFile) error {
+	why := map[string]string{
+		"set_aside_after_crashes": "the backup was interrupted repeatedly while this file was being uploaded",
+		"too_large_for_session":   "it is too large to upload in one session",
+		"unreadable":              "it could not be read or uploaded",
+	}[c.outstandingWhy]
+	return fmt.Errorf("%s was left out: %s", seedReportPath(journalLookupKey(file)), why)
 }
 
 func (c *seedCheckpoint) selectFile(d fileDecision) (bool, error) {
@@ -289,12 +301,20 @@ func (c *seedCheckpoint) selectFile(d fileDecision) (bool, error) {
 		}
 		return true, nil
 	}
-	reason, err := c.uploadReason(key)
+	reason, putOff, err := c.uploadVerdict(key)
 	if err != nil {
 		return false, err
 	}
 	if reason != "" {
 		return false, c.outstanding(f, reason)
+	}
+	if putOff && !c.lastTries {
+		if len(c.held) == maxHeldUploads {
+			c.pending(f)
+			return false, nil
+		}
+		c.held = append(c.held, d)
+		return false, nil
 	}
 	if key == run.skipped && key == run.deferred {
 		if run.admitted {
@@ -490,11 +510,11 @@ func (c *seedCheckpoint) nextSeedPlan(batch []fileDecision, planner providers.Up
 	for _, d := range batch {
 		if d.kind == slotUpload {
 			key := journalLookupKey(d.file)
-			reason, err := c.uploadReason(key)
+			reason, putOff, err := c.uploadVerdict(key)
 			if err != nil {
 				return 0, nil, err
 			}
-			if reason != "" || !utf8.ValidString(key) || !utf8.ValidString(d.file.snapshotPath) {
+			if reason != "" || putOff || !utf8.ValidString(key) || !utf8.ValidString(d.file.snapshotPath) {
 				if n == 0 {
 					n++
 				}
@@ -545,6 +565,51 @@ func (c *seedCheckpoint) nextSeedPlan(batch []fileDecision, planner providers.Up
 		return windowEnd, plan[:window], nil
 	}
 	return n, plan, nil
+}
+
+// Held decisions stay in memory with their claimed object keys. Files beyond
+// this wait for another slice, after these have been stored or given up.
+const maxHeldUploads = 64
+
+// uploadHeld gives every file that was put off its last try, one at a time,
+// once nothing else is left to upload. Earlier slices of a first backup leave
+// that to the closing part, unless there is nothing else to publish at all.
+// Otherwise no part would ever follow.
+func (c *seedCheckpoint) uploadHeld(ctx context.Context, planner providers.UploadPlanner, visit func(fileDecision) error, flush func() error) error {
+	run := c.dispatch
+	if len(c.held) == 0 || c.stop != nil || run.reason != "" || run.skipReason != "" ||
+		c.reconcile == nil && (c.committed > 0 || c.coverage.Ordinal > 1) {
+		return nil
+	}
+	c.lastTries = true
+	defer func() { c.lastTries = false }()
+	for len(c.held) > 0 {
+		if p, ok := planner.(interface{ SeedPlanLimit() int }); ok && p.SeedPlanLimit() == 0 {
+			run.reason = run.check()
+			return errSliceEnd
+		}
+		d := c.held[0]
+		if planner != nil {
+			planner.PrepareUploads([]providers.PlannedUpload{{LocalPath: d.file.sourcePath, Key: d.key}})
+		}
+		run.beginAlone()
+		if err := c.runFlight(ctx, []fileDecision{d}, true, visit, flush); err != nil {
+			return err
+		}
+		c.held = c.held[1:]
+		if c.stop != nil {
+			return c.stop
+		}
+	}
+	return nil
+}
+
+// pendHeld leaves what this slice did not try to the next one.
+func (c *seedCheckpoint) pendHeld() {
+	for _, d := range c.held {
+		c.pending(d.file)
+	}
+	c.held = nil
 }
 
 // Keep a single coordinator for settlement, pending positions and the

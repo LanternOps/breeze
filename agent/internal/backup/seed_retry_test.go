@@ -226,7 +226,7 @@ func TestSeedRetryCrashOverridesUnreadable(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = root.Close() }()
-	for i := range 3 {
+	for i := range 4 {
 		crashes, err := openSeedCrashes(root)
 		if err != nil {
 			t.Fatal(err)
@@ -234,14 +234,15 @@ func TestSeedRetryCrashOverridesUnreadable(t *testing.T) {
 		if i == 0 {
 			err = crashes.record("file", "unreadable")
 		}
-		if i < 2 && err == nil {
+		if i < 3 && err == nil {
 			err = crashes.begin("file")
 		}
 		reason, readErr := crashes.reason("file")
 		if closeErr := crashes.close(); closeErr != nil || err != nil || readErr != nil {
 			t.Fatal(closeErr, err, readErr)
 		}
-		if i == 2 && reason != "set_aside_after_crashes" {
+		// Put off after two crashes, with its earlier verdict, then given up.
+		if want := []string{"unreadable", "unreadable", "unreadable", "set_aside_after_crashes"}[i]; reason != want {
 			t.Fatalf("retry would keep crashing: reason %q", reason)
 		}
 	}

@@ -19,6 +19,11 @@ import (
 // survives until the next slice was in flight at an abnormal end. Consume the
 // marker on open so an intervening clean slice (even an empty one) breaks the
 // streak. Keep paths as bytes, including names JSON strings cannot represent.
+//
+// A crash says nothing about its cause: the machine may have been switched off.
+// So a file gets three tries. After the first abnormal end it goes alone, and
+// after the second it is put off until the series has nothing else to upload.
+// Only a third one, again alone, sets it aside for the rest of the series.
 type seedCrashes struct {
 	dir       *os.Root
 	previous  map[string]bool
@@ -30,9 +35,14 @@ type seedCrashes struct {
 	heads     [1 << 16]int64
 }
 
+// Final marks the last try. Repeated alone cannot tell it from the second
+// one when the process ends between the record of that one and the removal of
+// its marker. A helper that does not know Final gives the file up here, which
+// it always does after two.
 type seedFlight struct {
 	Path     []byte
 	Repeated bool
+	Final    bool `json:",omitempty"`
 }
 
 func openSeedCrashes(dir *os.Root) (*seedCrashes, error) {
@@ -176,15 +186,21 @@ func (c *seedCrashes) restore(replay *journalSpool) error {
 		if committed[string(item.Path)] {
 			continue
 		}
-		if item.Repeated {
-			if err := c.record(string(item.Path), "set_aside_after_crashes"); err != nil {
-				return err
-			}
-			if err := c.log.Sync(); err != nil {
-				return err
-			}
-		} else {
+		if !item.Repeated {
 			c.previous[string(item.Path)] = true
+			continue
+		}
+		var err error
+		if item.Final {
+			err = c.record(string(item.Path), "set_aside_after_crashes")
+		} else {
+			err = c.putOff(string(item.Path))
+		}
+		if err != nil {
+			return err
+		}
+		if err := c.log.Sync(); err != nil {
+			return err
 		}
 	}
 	return c.end()
@@ -200,11 +216,16 @@ func (c *seedCrashes) begin(paths ...string) error {
 	}
 	batch := make([]seedFlight, len(paths))
 	for i, path := range paths {
-		repeated := c.suspect(path)
+		item, err := c.lookup(path)
+		if err != nil {
+			return err
+		}
+		final := item.putOff()
+		repeated := final || c.suspect(path)
 		if repeated && len(paths) != 1 {
 			return errors.New("seed crash suspect requires isolated upload")
 		}
-		batch[i] = seedFlight{[]byte(path), repeated}
+		batch[i] = seedFlight{[]byte(path), repeated, final}
 	}
 	return c.replace("flight", batch)
 }
@@ -264,10 +285,17 @@ type outstandingRecord struct {
 	Windows       int           `json:",omitempty"`
 	WindowOrdinal int           `json:",omitempty"`
 	LongestWindow time.Duration `json:",omitempty"`
+	Crashes       int           `json:",omitempty"` // consecutive abnormal ends, once they put the file off
+}
+
+const crashesBeforeLastTry = 2
+
+func (r outstandingRecord) putOff() bool {
+	return r.Crashes >= crashesBeforeLastTry && (r.Reason == "" || r.Reason == "unreadable")
 }
 
 func (r outstandingRecord) valid() bool {
-	if len(r.Path) == 0 || r.Failures < 0 || r.Failures > 2 || r.Windows < 0 || r.Windows > 2 {
+	if len(r.Path) == 0 || r.Crashes < 0 || r.Crashes > crashesBeforeLastTry || r.Failures < 0 || r.Failures > 2 || r.Windows < 0 || r.Windows > 2 {
 		return false
 	}
 	if r.Windows > 0 && r.LongestWindow <= 0 {
@@ -325,13 +353,29 @@ func (c *seedCrashes) lookup(path string) (outstandingRecord, error) {
 }
 
 func (c *seedCrashes) record(path, reason string) error {
-	// Reconciliation retries unreadable files. A retry that crashes twice
+	// Reconciliation retries unreadable files. A retry that keeps crashing
 	// or exhausts its allowance must replace that retryable verdict.
-	prior, err := c.reason(path)
-	if err != nil || prior != "" && (prior != "unreadable" || prior == reason) {
+	prior, err := c.lookup(path)
+	if err != nil || prior.Reason != "" && (prior.Reason != "unreadable" || prior.Reason == reason) {
 		return err
 	}
-	return c.appendRecord(outstandingRecord{Path: []byte(path), Reason: reason})
+	return c.appendRecord(outstandingRecord{Path: []byte(path), Reason: reason, Crashes: prior.Crashes})
+}
+
+// putOff keeps a file for the end of the series. Repeating it changes nothing.
+func (c *seedCrashes) putOff(path string) error {
+	item, err := c.lookup(path)
+	if err != nil || item.Reason != "" && item.Reason != "unreadable" || item.putOff() {
+		return err
+	}
+	item.Path, item.Crashes = []byte(path), crashesBeforeLastTry
+	if item.Reason == "" && item.Failures == 0 && item.Windows == 0 {
+		// A helper before this rule takes a record without a reason or a
+		// count for damage and forgets all others. No slice has an ordinal
+		// below one, so this failure adds to none. It tries the file again.
+		item.Ordinal, item.Failures = -1, 1
+	}
+	return c.appendRecord(item)
 }
 
 func (c *seedCrashes) appendRecord(item outstandingRecord) error {

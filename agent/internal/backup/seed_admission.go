@@ -22,6 +22,7 @@ type seedAdmission struct {
 	mu                  sync.Mutex
 	started             time.Time
 	admitted, dedicated bool
+	shared              bool // other files took a part of this session
 
 	priorRate, transferred, largeRate float64
 	deferred, skipped, skipReason     string
@@ -252,7 +253,7 @@ func (a *seedAdmission) decide(size int64, check, deferred bool) string {
 	if dedicated {
 		a.dedicatedStart = now
 		a.dedicatedBudget = session.Sub(now)
-		a.fullSession = a.window.IsZero() || !a.window.Before(session)
+		a.fullSession = !a.shared && (a.window.IsZero() || !a.window.Before(session))
 		if !a.window.IsZero() {
 			a.dedicatedBudget = min(a.dedicatedBudget, a.window.Sub(now))
 		}
@@ -279,6 +280,16 @@ func (a *seedAdmission) decide(size int64, check, deferred bool) string {
 		a.dedicated = dedicated
 	}
 	return ""
+}
+
+// beginAlone is for a file at the end of a slice, with nothing else in flight
+// and nothing after it. It may take the rest of the session, like the first
+// file of a slice. What is left then proves nothing about a full session.
+func (a *seedAdmission) beginAlone() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.shared = a.shared || a.admitted
+	a.admitted = false
 }
 
 func (a *seedAdmission) finishDedicated() {
