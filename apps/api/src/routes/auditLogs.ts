@@ -9,7 +9,7 @@ import { auditLogs as auditLogsTable, users, devices } from '../db/schema';
 import { authMiddleware, requireMfa, requirePermission } from '../middleware/auth';
 import { writeRouteAudit } from '../services/auditEvents';
 import { AUDIT_CORRECTION_ACTION, correctsOf, loadCorrections, type AuditCorrection } from '../services/auditCorrections';
-import { auditLogReadCondition, auditPartnerRowCondition, auditPartnerScopeId, type AuditReadAuth } from '../services/auditReadScope';
+import { auditLogReadCondition, auditPartnerReadCondition, auditPartnerScopeId, type AuditReadAuth } from '../services/auditReadScope';
 import { canAccessSite, PERMISSIONS, type UserPermissions } from '../services/permissions';
 import { csvRow } from '../services/spreadsheetExport';
 import { redactPersistedToolInput } from '../services/aiToolOutput';
@@ -457,31 +457,6 @@ function notCorrectionOf(actions: string[]): SQL {
   return sql`NOT (${auditLogsTable.action} = ${AUDIT_CORRECTION_ACTION} AND coalesce(${auditLogsTable.details}->>'correctsAction', '') IN (${list}))`;
 }
 
-/**
- * `auditPartnerRowCondition` reads the action of a row. A correction has an
- * action of its own, so for a partner entry the same rule is applied to the
- * action it corrects: whoever gets the entry gets its correction, nobody else.
- */
-function partnerCorrectionCondition(auth: AuditReadAuth): SQL | undefined {
-  const rowCondition = auditPartnerScopeId(auth) ? auditPartnerRowCondition(auth) : undefined;
-  if (!rowCondition) return undefined;
-  let applied = false;
-  const onCorrectedAction = new SQL(rowCondition.queryChunks.map((chunk) => {
-    if (chunk !== auditLogsTable.action) return chunk;
-    applied = true;
-    return sql`${auditLogsTable.details}->>'correctsAction'`;
-  }));
-  // Fails closed if that rule ever stops reading the action directly.
-  return sql`(${auditLogsTable.action} <> ${AUDIT_CORRECTION_ACTION} OR ${auditLogsTable.orgId} IS NOT NULL OR ${applied ? onCorrectedAction : sql`false`})`;
-}
-
-/** Every read of this file: `auditLogReadCondition`, with corrections as visible as what they correct. */
-function readCondition(auth: AuditReadAuth): SQL | undefined {
-  const base = auditLogReadCondition(auth);
-  const corrections = partnerCorrectionCondition(auth);
-  return base && corrections ? and(base, corrections) : base;
-}
-
 function buildSearchCondition(q: string): SQL {
   const term = `%${escapeIlike(q)}%`;
   return or(
@@ -503,7 +478,7 @@ function resolveListOrgScope(
   orgId: string | undefined
 ): { denied: true } | { denied: false; orgCond: SQL | undefined } {
   if (orgId && !auth.canAccessOrg(orgId)) return { denied: true };
-  return { denied: false, orgCond: orgId ? eq(auditLogsTable.orgId, orgId) : readCondition(auth) };
+  return { denied: false, orgCond: orgId ? eq(auditLogsTable.orgId, orgId) : auditLogReadCondition(auth) };
 }
 
 /** Filter conditions plus the optional free-text `q` (search endpoint / export). */
@@ -574,7 +549,7 @@ async function queryLatestPerOrg(
   // partner-scoped rows (org_id NULL, partner_id = this) via their own partial
   // index (audit_logs_partner_scope_idx, #7696).
   partnerId: string | null = null,
-  /** `auditPartnerRowCondition` for that caller. */
+  /** `auditPartnerReadCondition` for that caller. */
   partnerRowCondition?: SQL
 ): Promise<DbRow[]> {
   const orgIdsSql = sql.join(orgIds.map((id) => sql`${id}::uuid`), sql`, `);
@@ -887,8 +862,7 @@ function paginatedListHandler(
     const [total, rows] = await Promise.all([
       skipCount ? Promise.resolve(-1) : countRows(where),
       canUseFastPath
-        ? queryLatestPerOrg(fastPathOrgIds as string[], limit, excludeActions, fastPathPartnerId,
-          and(auditPartnerRowCondition(auth), partnerCorrectionCondition(auth)))
+        ? queryLatestPerOrg(fastPathOrgIds as string[], limit, excludeActions, fastPathPartnerId, auditPartnerReadCondition(auth))
         : queryRows(where, limit, offset)
     ]);
 
@@ -933,7 +907,7 @@ auditLogRoutes.get(
     const auth = c.get('auth');
     const { id } = c.req.valid('param');
 
-    const orgCond = readCondition(auth);
+    const orgCond = auditLogReadCondition(auth);
     const conditions: SQL[] = [eq(auditLogsTable.id, id)];
     if (orgCond) conditions.push(orgCond);
 
@@ -1018,7 +992,7 @@ auditLogRoutes.post(
     const auth = c.get('auth');
     const body = c.req.valid('json');
 
-    const orgCond = readCondition(auth);
+    const orgCond = auditLogReadCondition(auth);
     const where = buildFilterConditions(orgCond, {
       ...(body.filters ?? {}),
       from: body.dateRange?.from,
@@ -1146,7 +1120,7 @@ auditLogRoutes.get(
   async (c) => {
     const auth = c.get('auth');
     const query = c.req.valid('query');
-    const orgCond = readCondition(auth);
+    const orgCond = auditLogReadCondition(auth);
     const rows = await fetchAllForReports(orgCond, query);
 
     const actionsPerUser = summarizeUsers(rows);
@@ -1170,7 +1144,7 @@ auditLogRoutes.get(
   async (c) => {
     const auth = c.get('auth');
     const query = c.req.valid('query');
-    const orgCond = readCondition(auth);
+    const orgCond = auditLogReadCondition(auth);
     const allRows = await fetchAllForReports(orgCond, query);
 
     const securityRows = allRows.filter((r) => securityActions.has(r.log.action));
@@ -1198,7 +1172,7 @@ auditLogRoutes.get(
   async (c) => {
     const auth = c.get('auth');
     const query = c.req.valid('query');
-    const orgCond = readCondition(auth);
+    const orgCond = auditLogReadCondition(auth);
     const allRows = await fetchAllForReports(orgCond, query);
 
     const complianceRows = allRows.filter((r) =>
@@ -1228,7 +1202,7 @@ auditLogRoutes.get(
   async (c) => {
     const auth = c.get('auth');
     const query = c.req.valid('query');
-    const orgCond = readCondition(auth);
+    const orgCond = auditLogReadCondition(auth);
     const rows = await fetchAllForReports(orgCond, query);
 
     const byCategory = summarizeCategories(rows);

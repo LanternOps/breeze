@@ -68,7 +68,7 @@ vi.mock('../middleware/auth', () => ({
 }));
 
 import { auditLogRoutes } from './auditLogs';
-import { auditPartnerRowCondition } from '../services/auditReadScope';
+import { auditPartnerReadCondition } from '../services/auditReadScope';
 
 const app = new Hono().route('/audit-logs', auditLogRoutes);
 const render = (where: unknown) => new PgDialect().sqlToQuery(sql`${where as SQL}`);
@@ -208,20 +208,20 @@ describe('which corrections are left out', () => {
     expect(render(state.rowWheres[0]).params).not.toContain('audit.entry.corrected');
   });
 
-  it('gives a partner caller the correction of a partner entry exactly when they get the entry', async () => {
+  it('reads every path, the fast one too, with the shared rule for partner entries', async () => {
     const partner = {
       ...state.auth, scope: 'partner', partnerId: PARTNER, orgId: null, partnerOrgAccess: 'selected', principal: { kind: 'user_session' },
     };
     state.auth = partner;
-    const pattern = render(auditPartnerRowCondition(partner as never)!).params[0];
+    const shared = render(auditPartnerReadCondition(partner as never)!);
+    const text = (query: { sql: string }) => query.sql.replace(/\$\d+/g, '$');
     await app.request('/audit-logs');
     await app.request('/audit-logs/logs?limit=5&skipCount=true');
     await app.request(`/audit-logs/logs/${FIRST}`);
     await app.request('/audit-logs/export');
     expect(state.rowWheres).toHaveLength(3);
     for (const query of [...state.rowWheres, state.executed[0]].map(render)) {
-      expect(query.sql).toMatch(/"audit_logs"\."details"->>'correctsAction' !~ \$\d+ OR "audit_logs"\."actor_id"::text = \$\d+/);
-      expect(query.params.filter((param) => param === pattern)).toHaveLength(2); // the entry, and what a correction corrects
+      expect(text(query).split(text(shared))).toHaveLength(2); // the shared rule, once
     }
     state.auth = { ...partner, partnerOrgAccess: 'all' };
     state.rowWheres = [];
