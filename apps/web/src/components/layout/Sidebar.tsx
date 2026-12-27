@@ -1106,6 +1106,7 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
   const togglePin = async (href: string) => {
     const next = toggleNavPin(pins, href);
     setEditedPins(next);
+    if (href === activeHref && !activeIsPinned) setHeldOpen(activeSectionId);
     try {
       await saveUserPreferences({ navPins: next }, t('layout.sidebar.pinSaveFailed'));
     } catch (err) {
@@ -1116,8 +1117,12 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
   };
 
   // --- Expanded sections state (with auto-expand for active page) ----------
-  // A pinned page is already in view with its own highlight: its area stays shut.
-  const autoOpenSectionId = activeIsPinned ? null : activeSectionId;
+  // A pinned page is already in view with its own highlight: its area stays
+  // shut on the next visit. Pinning the page itself must not shut the area
+  // under the pointer, so the area is held open until the user moves on.
+  const [heldOpen, setHeldOpen] = useState<string | null>(null);
+  useEffect(() => { setHeldOpen(null); }, [resolvedPath]);
+  const autoOpenSectionId = activeIsPinned && heldOpen !== activeSectionId ? null : activeSectionId;
   // Start empty to match server render; hydrate from localStorage in effect
   const [expandedSections, setExpandedSections] = useState<Record<string, boolean>>({});
 
@@ -1254,10 +1259,24 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
         href={linkHref}
         aria-current={isActive ? 'page' : undefined}
         title={lockedReason ?? (labels ? undefined : railLabel)}
+        // A name that does not fit is given in full; one that fits needs no tooltip.
+        onMouseEnter={labels && !lockedReason ? (event) => {
+          const text = event.currentTarget.querySelector('[data-nav-label]');
+          if (text && text.scrollWidth > text.clientWidth) event.currentTarget.title = label;
+          else event.currentTarget.removeAttribute('title');
+        } : undefined}
         onClick={surface === 'mobile' ? () => closeMobileMenu() : undefined}
+        data-nav-row={placement === 'section' ? 'page' : 'main'}
         className={cn(
-          'relative flex min-w-0 flex-1 items-center gap-3 rounded-md text-sm font-medium transition-colors',
-          placement === 'section' ? 'py-1.5' : 'py-2',
+          'relative flex min-w-0 flex-1 items-center gap-3 rounded-md text-sm transition-colors',
+          // Inside the row: an open area clips an outline drawn outside it.
+          'focus-visible:-outline-offset-2',
+          placement === 'section' ? 'py-[5px]' : 'py-2',
+          // Three weights of text carry the menu: areas 600, daily pages 500,
+          // the pages inside an area 400.
+          placement !== 'section' || isActive ? 'font-medium' : 'font-normal',
+          // Without hover the pin is always drawn, so it gets room of its own.
+          canPin && '[@media(hover:none)]:pr-10',
           // Icon rail: no horizontal padding, center the icon in the full row so
           // the highlight box and icon share the rail's centre line regardless
           // of the available width.
@@ -1266,16 +1285,16 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
           // pages carry an icon.
           placement === 'section' && surface !== 'flyout' && 'pl-11',
           isFilled
-            ? 'bg-primary text-primary-foreground'
+            ? 'bg-primary text-primary-foreground focus-visible:outline-primary-foreground'
             : isActive
               ? 'bg-muted text-foreground'
-              : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+              : 'text-foreground/80 hover:bg-muted hover:text-foreground'
         )}
       >
-        {placement !== 'section' && <item.icon className="h-5 w-5 shrink-0" aria-hidden="true" />}
+        {placement !== 'section' && <item.icon className={cn('h-5 w-5 shrink-0', !isFilled && 'text-muted-foreground')} aria-hidden="true" />}
         {/* The icon rail still names every link: the tooltip (`title`) is not
             reliably announced, and is absent on touch. */}
-        {labels ? <span className="truncate flex-1">{label}</span> : <span className="sr-only">{railLabel}</span>}
+        {labels ? <span data-nav-label="" className="truncate flex-1">{label}</span> : <span className="sr-only">{railLabel}</span>}
         {/* #12310: `currentColor` keeps the tag legible on the active (primary) row too. */}
         {item.previewTag && labels && (
           <span
@@ -1291,10 +1310,24 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
             <span className="sr-only">{lockedReason}</span>
           </>
         )}
-        {item.feature && <MaturityBadge feature={item.feature} variant="tag" iconRail={!labels} />}
+        {item.feature && (
+          <span
+            className={cn(
+              'contents',
+              !isFilled && 'text-muted-foreground',
+              // The pin takes this place while it shows; the name keeps "(Beta)".
+              canPin && 'group-hover/nav:[&_[aria-hidden]]:opacity-0 group-has-[button:focus-visible]/nav:[&_[aria-hidden]]:opacity-0',
+            )}
+          >
+            <MaturityBadge feature={item.feature} variant="nav" iconRail={!labels} />
+          </span>
+        )}
         {labels && showBadge && (
           <span
-            className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-amber-500/20 px-1.5 chart-legend-xs font-semibold text-amber-800 dark:bg-amber-500/30 dark:text-amber-200"
+            className={cn(
+              'inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-xs font-semibold tabular-nums',
+              isFilled ? 'bg-primary-foreground/20 text-primary-foreground' : 'bg-warning/15 text-warning-ink',
+            )}
             aria-label={badgeLabel}
           >
             {badgeCount! > 99 ? '99+' : badgeCount}
@@ -1322,7 +1355,7 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
           aria-label={pinLabel}
           title={pinLabel}
           className={cn(
-            'absolute right-1 top-1/2 -translate-y-1/2 rounded-sm bg-card p-1 text-muted-foreground shadow-xs transition-opacity hover:text-foreground disabled:cursor-not-allowed',
+            'absolute right-px top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md bg-muted text-muted-foreground transition-opacity hover:text-foreground focus-visible:-outline-offset-2 disabled:cursor-not-allowed',
             // Shown on hover and keyboard focus; always where there is no hover.
             'opacity-0 focus-visible:opacity-100 group-hover/nav:opacity-100 [@media(hover:none)]:opacity-100',
           )}
@@ -1351,18 +1384,21 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
           aria-expanded={recentExpanded}
           aria-label={toggleLabel}
           title={toggleLabel}
-          className="mt-3 flex w-full cursor-pointer items-center justify-between px-3 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+          className="group/recent flex w-full cursor-pointer items-center justify-between px-3 pb-1 pt-4 text-xs font-semibold text-muted-foreground transition-colors hover:text-foreground focus-visible:-outline-offset-2"
         >
           <span>{t('layout.sidebar.recent')}</span>
           <ChevronDown
             className={cn(
-              'h-3.5 w-3.5 transition-transform duration-200',
-              recentExpanded ? 'rotate-0' : '-rotate-90'
+              'h-3.5 w-3.5 transition-[transform,opacity] duration-200',
+              // Quiet while open, like the Pinned heading above it.
+              recentExpanded
+                ? 'rotate-0 opacity-0 group-hover/recent:opacity-100 group-focus-visible/recent:opacity-100 [@media(hover:none)]:opacity-100'
+                : '-rotate-90'
             )}
           />
         </button>
         {recentExpanded && (
-          <ul data-testid="sidebar-recent" aria-label={t('layout.sidebar.recent')} className="mt-0.5 space-y-0.5">
+          <ul data-testid="sidebar-recent" aria-label={t('layout.sidebar.recent')} className="space-y-px">
             {recentEntries.map((entry) => {
               const Icon = RECENT_ENTRY_ICONS[entry.kind];
               return (
@@ -1371,10 +1407,11 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
                     href={entry.href}
                     title={entry.label}
                     onClick={forMobileOverlay ? () => closeMobileMenu() : undefined}
-                    className="flex items-center gap-3 rounded-md py-1.5 pl-3 pr-3 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                    data-nav-row="recent"
+                    className="flex items-center gap-3 rounded-md px-3 py-1 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:-outline-offset-2"
                   >
                     {/* Same column as the 20px menu icons, so the names line up. */}
-                    <Icon className="mx-[3px] h-3.5 w-3.5 shrink-0 opacity-70" aria-hidden="true" />
+                    <Icon className="mx-[3px] h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                     <span className="truncate">{entry.label}</span>
                   </a>
                 </li>
@@ -1395,9 +1432,9 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
     if (items.length === 0) return null;
     const labels = surface === 'mobile' || showLabels;
     return (
-      <div data-testid="sidebar-pinned" role="group" aria-label={t('layout.sidebar.pinned')}>
+      <div data-testid="sidebar-pinned" role="group" aria-label={t('layout.sidebar.pinned')} className="space-y-px">
         {labels
-          ? <div aria-hidden="true" className="px-3 pb-1 pt-3 text-xs font-medium text-muted-foreground">{t('layout.sidebar.pinned')}</div>
+          ? <div aria-hidden="true" className="px-3 pb-1 pt-4 text-xs font-semibold text-muted-foreground">{t('layout.sidebar.pinned')}</div>
           : <div className="my-2 border-t" />}
         {items.map((item) => renderNavItem(item, surface, 'pinned'))}
       </div>
@@ -1426,7 +1463,7 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
       if (!run.heading) {
         return (
           // Clear of the group above, so these do not read as part of it.
-          <div key={`run:${index}`} className={cn(index > 0 && 'pt-2')}>
+          <div key={`run:${index}`} className={cn('space-y-px', index > 0 && 'pt-3')}>
             {run.items.map((item) => renderNavItem(item, surface, 'section'))}
           </div>
         );
@@ -1434,11 +1471,11 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
       const heading = section.headings?.[run.heading];
       const headingId = `nav-heading-${section.id}-${run.heading}${surface === 'sidebar' ? '' : `-${surface}`}`;
       return (
-        <div key={`heading:${run.heading}`} role="group" aria-labelledby={headingId}>
+        <div key={`heading:${run.heading}`} role="group" aria-labelledby={headingId} className="space-y-px">
           <div
             id={headingId}
             data-testid={`nav-heading-${run.heading}`}
-            className={cn('px-3 pb-1 pt-2 text-xs font-medium text-muted-foreground', surface !== 'flyout' && 'pl-11')}
+            className={cn('px-3 pb-0.5 text-xs font-semibold text-muted-foreground', index > 0 ? 'pt-3' : 'pt-1.5', surface !== 'flyout' && 'pl-11')}
           >
             {heading
               ? t(/* i18n-dynamic */ heading.labelKey, { defaultValue: heading.label })
@@ -1484,14 +1521,16 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
             data-testid={`nav-section-toggle-${section.id}`}
             aria-expanded={expanded}
             onClick={() => toggleSection(section.id)}
-            className={cn(
-              'flex w-full cursor-pointer items-center gap-3 rounded-md px-3 py-2 text-left text-sm font-medium transition-colors hover:bg-muted hover:text-foreground',
-              expanded || holdsOpenPage ? 'text-foreground' : 'text-muted-foreground',
-            )}
+            data-nav-row="main"
+            // The strongest text at rest, open or shut: a row that opens an area
+            // must not look like a row that opens a page.
+            className="flex w-full cursor-pointer items-center gap-3 rounded-md px-3 py-2 text-left text-sm font-semibold text-foreground transition-colors hover:bg-muted focus-visible:-outline-offset-2"
           >
-            <section.icon className="h-5 w-5 shrink-0" aria-hidden="true" />
+            <section.icon className={cn('h-5 w-5 shrink-0', !expanded && 'text-muted-foreground')} aria-hidden="true" />
             <span className="min-w-0 flex-1 truncate">{sectionLabel}</span>
-            {section.feature && <MaturityBadge feature={section.feature} variant="tag" />}
+            {section.feature && (
+              <span className="contents text-muted-foreground"><MaturityBadge feature={section.feature} variant="nav" /></span>
+            )}
             {/* A shut area still says that the open page is inside it. */}
             {holdsOpenPage && (
               <span data-testid={`nav-section-here-${section.id}`} className="h-2 w-2 shrink-0 rounded-full bg-primary">
@@ -1500,7 +1539,7 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
             )}
             <ChevronDown
               className={cn(
-                'h-3.5 w-3.5 transition-transform duration-200',
+                'h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform duration-200',
                 expanded ? 'rotate-0' : '-rotate-90'
               )}
             />
@@ -1516,7 +1555,10 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
             aria-hidden={!expanded}
             inert={!expanded || undefined}
           >
-            <div>{renderSectionItems(section, surface)}</div>
+            {/* The line drops from the area's icon and ends with its last page. */}
+            <div className="relative before:absolute before:bottom-1 before:left-[22px] before:top-0 before:w-px before:bg-border">
+              {renderSectionItems(section, surface)}
+            </div>
           </div>
         )}
         {/* In collapsed mode, show nothing for children */}
@@ -1570,9 +1612,9 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
     >
       {sectionAnimCss}
 
-      <div className="flex h-16 items-center justify-between border-b px-4">
+      <div data-nav-brand="" className="flex h-16 shrink-0 items-center justify-between gap-2 border-b px-4">
         <BrandHeader logoUrl={brandLogoUrl} name={brandName} showLabel={showLabels} />
-        <div className="flex items-center gap-1">
+        <div className="flex shrink-0 items-center gap-1">
           {/* Collapse every section except the active one. Only meaningful when
               section labels (and thus expandable groups) are shown. */}
           {showLabels && (
@@ -1609,6 +1651,7 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
           app frame below the window (#14038). */}
       <nav
         ref={navScrollRef}
+        aria-label={t('layout.header.menu')}
         data-tour="sidebar-nav"
         className="sidebar-nav relative flex-1 min-h-0 space-y-px overflow-y-auto p-2"
         style={{ scrollbarGutter: showLabels ? 'stable' : 'auto' }}
@@ -1665,9 +1708,9 @@ export default function Sidebar({ currentPath: initialPath = '/' }: SidebarProps
       >
         {sectionAnimCss}
 
-        <div className="flex h-16 items-center justify-between border-b px-4">
+        <div data-nav-brand="" className="flex h-16 shrink-0 items-center justify-between gap-2 border-b px-4">
           <BrandHeader logoUrl={brandLogoUrl} name={brandName} showLabel />
-          <div className="flex items-center gap-1">
+          <div className="flex shrink-0 items-center gap-1">
             <button
               type="button"
               onClick={collapseAllExceptActive}
@@ -1735,7 +1778,7 @@ export function VersionSpan({
   if (cmp < 0) {
     return (
       <span
-        className="text-red-500/80"
+        className="font-medium text-warning-ink"
         title={`${component} ${version} — update available (latest ${latest})`}
       >
         {version}
@@ -1743,10 +1786,7 @@ export function VersionSpan({
     );
   }
   return (
-    <span
-      className="text-green-500/70"
-      title={`${component} ${version} — up to date`}
-    >
+    <span title={`${component} ${version} — up to date`}>
       {version}
     </span>
   );

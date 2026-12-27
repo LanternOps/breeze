@@ -33,7 +33,7 @@ export default function BrandHeader({ logoUrl, name, showLabel }: BrandHeaderPro
   const label = name?.trim() || 'Breeze';
 
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex min-w-0 items-center gap-2">
       <div className="flex u-h-px-22 w-[22px] shrink-0 items-center justify-center overflow-hidden rounded-[6px] bg-primary/15">
         {safeLogoUrl ? (
           <img src={safeLogoUrl} alt={t('layout.logoAlt', { brand: label })} className="h-full w-full object-contain" />
@@ -42,7 +42,7 @@ export default function BrandHeader({ logoUrl, name, showLabel }: BrandHeaderPro
         )}
       </div>
       {showLabel && (
-        <span className="text-lg font-bold tracking-tight text-foreground truncate">{label}</span>
+        <span title={label} className="min-w-0 truncate text-base font-semibold tracking-[-0.01em] text-foreground">{label}</span>
       )}
     </div>
   );

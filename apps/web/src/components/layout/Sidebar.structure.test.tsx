@@ -200,3 +200,81 @@ describe('Recent', () => {
     expect(follows(group, screen.getByTestId('nav-section-fleet-management'))).toBe(true);
   });
 });
+
+// The menu once had one text style for everything: headings, links and areas
+// were the same weight and colour, so a heading read as a small link.
+describe('type roles', () => {
+  const cls = (el: Element | null | undefined) => (el as HTMLElement).className;
+
+  it('sets group headings apart from the links under them by weight and by tone', () => {
+    const s = useRecentsStore.getState();
+    s.hydrate('u1');
+    s.recordDevice({ id: 'd1', name: 'dev1' });
+    render(<Sidebar currentPath="/dns-security" />);
+    const headings = [
+      screen.getByText('Pinned'),
+      screen.getByTestId('sidebar-recent-toggle'),
+      screen.getByTestId('nav-heading-respond'),
+    ];
+    for (const heading of headings) {
+      expect(cls(heading)).toMatch(/\btext-xs\b/);
+      expect(cls(heading)).toMatch(/\bfont-semibold\b/);
+      expect(cls(heading)).toMatch(/\btext-muted-foreground\b/);
+    }
+    const page = screen.getByRole('link', { name: 'CIS Benchmarks' });
+    expect(cls(page)).toMatch(/\bfont-normal\b/);
+    expect(cls(page)).toMatch(/\btext-foreground\/80\b/);
+  });
+
+  it('makes an area header the strongest text at rest, open or shut, so it never reads as a page', () => {
+    render(<Sidebar currentPath="/dns-security" />);
+    for (const id of ['security', 'backup']) {
+      const header = cls(screen.getByTestId(`nav-section-toggle-${id}`));
+      expect(header).toMatch(/\bfont-semibold\b/);
+      expect(header).toMatch(/(^|\s)text-foreground(\s|$)/);
+    }
+    expect(cls(screen.getByRole('link', { name: 'Alerts' }))).toMatch(/\bfont-medium\b/);
+  });
+
+  it('keeps the approvals count readable on the open page', async () => {
+    h.fetchWithAuth.mockImplementation(async (url: string) =>
+      (url === '/approvals/pending/count'
+        ? { ok: true, status: 200, json: async () => ({ count: 3 }) }
+        : { ok: false, status: 404, json: async () => ({}) }) as Response);
+    const view = render(<Sidebar currentPath="/approvals" />);
+    expect(cls(await screen.findByLabelText('3 pending approvals'))).toMatch(/\btext-primary-foreground\b/);
+    view.unmount();
+    render(<Sidebar currentPath="/" />);
+    expect(cls(await screen.findByLabelText('3 pending approvals'))).toMatch(/\btext-warning-ink\b/);
+  });
+
+  it('gives a cut-off name its full text as a tooltip, and a name that fits none', () => {
+    render(<Sidebar currentPath="/" />);
+    const link = screen.getByRole('link', { name: 'Devices & Assets' });
+    const label = link.querySelector('[data-nav-label]')!;
+    fireEvent.mouseEnter(link);
+    expect(link).not.toHaveAttribute('title');
+    Object.defineProperty(label, 'scrollWidth', { value: 200, configurable: true });
+    Object.defineProperty(label, 'clientWidth', { value: 120, configurable: true });
+    fireEvent.mouseEnter(link);
+    expect(link).toHaveAttribute('title', 'Devices & Assets');
+  });
+});
+
+describe('pinning the open page', () => {
+  it('leaves its area open under the pointer', async () => {
+    render(<Sidebar currentPath="/vulnerabilities" />);
+    const toggle = screen.getByTestId('nav-section-toggle-security');
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.click(screen.getByRole('button', { name: 'Pin Vulnerabilities' }));
+    await waitFor(() => expect(h.save).toHaveBeenCalled());
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('does not write that choice down: the next visit follows the pin', () => {
+    const view = render(<Sidebar currentPath="/vulnerabilities" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Pin Vulnerabilities' }));
+    expect(localStorage.getItem('sidebar-sections')).toBeNull();
+    view.unmount();
+  });
+});
