@@ -267,7 +267,7 @@ Bulk **Delete permanently** and the automatic purge below never delete anyway. T
 Selecting several removed devices at once in the device list (see [Showing removed devices](#showing-removed-devices)) adds bulk equivalents. They act on the removed devices in the selection only: **Restore** applies immediately, while **Delete permanently** asks you to type the device count to confirm, then runs as a background job (up to 500 devices per run) with a progress indicator -- deleting a large batch touches too many records to finish inside a single request.
 
 <Aside type="tip">
-  To purge removed devices automatically after a retention window instead of deleting them by hand, add the **Device Lifecycle** feature to a configuration policy (**Fleet Management → Config Policies**). It defaults to off; turning it on and setting a number of days (1-3650) permanently deletes any device still removed after that many days, on a daily schedule. See [Configuration Policies](/features/configuration-policies/).
+  To purge removed devices automatically after a retention window instead of deleting them by hand, add the **Device Lifecycle** feature to a configuration policy (**Fleet → Config Policies**). It defaults to off; turning it on and setting a number of days (1-3650) permanently deletes any device still removed after that many days, on a daily schedule. See [Configuration Policies](/features/configuration-policies/).
 </Aside>
 
 ---

@@ -127,6 +127,11 @@ vi.mock('../db/schema', async (importOriginal) => {
   };
 });
 
+// Opens its own system contexts, so the cycle does not wrap it: one call here stands for its pass.
+vi.mock('../services/patchSettledInstalls', () => ({
+  closeSettledPatchInstalls: () => withSystemMock(async () => 0),
+}));
+
 vi.mock('../services/redis', () => ({
   getRedisConnection: vi.fn(() => ({})),
   getBullMQConnection: vi.fn(() => ({ host: 'localhost', port: 6379 })),
