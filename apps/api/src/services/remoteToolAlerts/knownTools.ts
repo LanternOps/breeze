@@ -45,6 +45,7 @@ export const KNOWN_REMOTE_TOOLS: Readonly<Record<string, RemoteToolCategory>> = 
   DWService: 'remoteAccess',
   Supremo: 'remoteAccess',
   'Ammyy Admin': 'remoteAccess',
+  'NetSupport Manager': 'remoteAccess',
   'Chrome Remote Desktop': 'remoteAccess',
 };
 

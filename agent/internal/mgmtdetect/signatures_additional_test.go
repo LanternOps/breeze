@@ -37,13 +37,15 @@ func TestAdditionalRMMAndRemoteAccessSignatures(t *testing.T) {
 		{
 			name:     "MeshCentral",
 			category: CategoryRemoteAccess,
-			os:       []string{"windows", "darwin"},
+			os:       []string{"windows", "darwin", "linux"},
 			probes: []Check{
 				{Type: CheckServiceRunning, Value: "Mesh Agent", OS: "windows"},
 				{Type: CheckProcessRunning, Value: "MeshAgent.exe", OS: "windows"},
 				{Type: CheckProcessRunning, Value: "meshagent", OS: "darwin"},
 				{Type: CheckFileExists, Value: `C:\Program Files\Mesh Agent\MeshAgent.exe`, OS: "windows"},
 				{Type: CheckFileExists, Value: "/usr/local/mesh_services/meshagent/meshagent", OS: "darwin"},
+				{Type: CheckProcessRunning, Value: "meshagent", OS: "linux"},
+				{Type: CheckFileExists, Value: "/usr/local/mesh_services/meshagent/meshagent", OS: "linux"},
 			},
 		},
 		{
@@ -60,13 +62,16 @@ func TestAdditionalRMMAndRemoteAccessSignatures(t *testing.T) {
 		{
 			name:     "RealVNC",
 			category: CategoryRemoteAccess,
-			os:       []string{"windows", "darwin"},
+			os:       []string{"windows", "darwin", "linux"},
 			probes: []Check{
 				{Type: CheckServiceRunning, Value: "vncserver", OS: "windows"},
 				{Type: CheckProcessRunning, Value: "vncserver.exe", OS: "windows"},
 				{Type: CheckProcessRunning, Value: "vncserver", OS: "darwin"},
 				{Type: CheckFileExists, Value: `C:\Program Files\RealVNC\VNC Server\vncserver.exe`, OS: "windows"},
 				{Type: CheckFileExists, Value: "/Library/vnc/vncserver", OS: "darwin"},
+				{Type: CheckProcessRunning, Value: "vncserver-x11-core", OS: "linux"},
+				{Type: CheckProcessRunning, Value: "vncserver-x11-serviced", OS: "linux"},
+				{Type: CheckFileExists, Value: "/usr/bin/vncserver-x11-serviced", OS: "linux"},
 			},
 		},
 		{
@@ -83,7 +88,7 @@ func TestAdditionalRMMAndRemoteAccessSignatures(t *testing.T) {
 		{
 			name:     "Splashtop",
 			category: CategoryRemoteAccess,
-			os:       []string{"windows", "darwin"},
+			os:       []string{"windows", "darwin", "linux"},
 			probes: []Check{
 				{Type: CheckServiceRunning, Value: "SplashtopRemoteService", OS: "windows"},
 				{Type: CheckProcessRunning, Value: "SRService.exe", OS: "windows"},
@@ -92,6 +97,9 @@ func TestAdditionalRMMAndRemoteAccessSignatures(t *testing.T) {
 				{Type: CheckFileExists, Value: `C:\Program Files (x86)\Splashtop\Splashtop Remote\Server\SRService.exe`, OS: "windows"},
 				{Type: CheckFileExists, Value: `C:\Program Files\Splashtop\Splashtop Remote\Server\SRService.exe`, OS: "windows"},
 				{Type: CheckFileExists, Value: "/Applications/Splashtop Streamer.app", OS: "darwin"},
+				{Type: CheckProcessRunning, Value: "SRFeature", OS: "linux"},
+				{Type: CheckProcessRunning, Value: "SRStreamer", OS: "linux"},
+				{Type: CheckFileExists, Value: "/opt/splashtop-streamer/SRStreamer", OS: "linux"},
 			},
 		},
 	}

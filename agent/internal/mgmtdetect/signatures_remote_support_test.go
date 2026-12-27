@@ -1,6 +1,9 @@
 package mgmtdetect
 
-import "testing"
+import (
+	"reflect"
+	"testing"
+)
 
 type signatureProbeCase struct {
 	name     string
@@ -88,11 +91,12 @@ func TestRemoteSupportToolSignatures(t *testing.T) {
 		{
 			name:     "DWService",
 			category: CategoryRemoteAccess,
-			os:       []string{"windows"},
+			os:       []string{"windows", "linux"},
 			probes: []Check{
 				{Type: CheckServiceRunning, Value: "DWAgent", OS: "windows"},
 				{Type: CheckProcessRunning, Value: "dwagent.exe", OS: "windows"},
 				{Type: CheckFileExists, Value: `C:\Program Files\DWAgent`, OS: "windows"},
+				{Type: CheckFileExists, Value: "/usr/share/dwagent/native/dwagsvc", OS: "linux"},
 			},
 		},
 		{
@@ -117,9 +121,21 @@ func TestRemoteSupportToolSignatures(t *testing.T) {
 			},
 		},
 		{
+			name:     "NetSupport Manager",
+			category: CategoryRemoteAccess,
+			os:       []string{"windows", "linux"},
+			probes: []Check{
+				{Type: CheckServiceRunning, Value: "Client32", OS: "windows"},
+				{Type: CheckProcessRunning, Value: "client32.exe", OS: "windows"},
+				{Type: CheckFileExists, Value: `C:\Program Files (x86)\NetSupport\NetSupport Manager\client32.exe`, OS: "windows"},
+				{Type: CheckFileExists, Value: `C:\Program Files\NetSupport\NetSupport Manager\client32.exe`, OS: "windows"},
+				{Type: CheckFileExists, Value: "/usr/nsm", OS: "linux"},
+			},
+		},
+		{
 			name:     "Chrome Remote Desktop",
 			category: CategoryRemoteAccess,
-			os:       []string{"windows", "darwin"},
+			os:       []string{"windows", "darwin", "linux"},
 			probes: []Check{
 				{Type: CheckServiceRunning, Value: "chromoting", OS: "windows"},
 				{Type: CheckProcessRunning, Value: "remoting_host.exe", OS: "windows"},
@@ -127,6 +143,8 @@ func TestRemoteSupportToolSignatures(t *testing.T) {
 				{Type: CheckFileExists, Value: `C:\Program Files (x86)\Google\Chrome Remote Desktop`, OS: "windows"},
 				{Type: CheckFileExists, Value: "/Library/PrivilegedHelperTools/ChromeRemoteDesktopHost.app", OS: "darwin"},
 				{Type: CheckLaunchDaemon, Value: "org.chromium.chromoting", OS: "darwin"},
+				{Type: CheckProcessRunning, Value: "chrome-remote-desktop-host", OS: "linux"},
+				{Type: CheckFileExists, Value: "/opt/google/chrome-remote-desktop/chrome-remote-desktop-host", OS: "linux"},
 			},
 		},
 	})
@@ -147,5 +165,43 @@ func TestQuickAssistIsNotASignature(t *testing.T) {
 				t.Fatalf("signature %q probes QuickAssist.exe; see the test comment", sig.Name)
 			}
 		}
+	}
+}
+
+// TestLinuxRemoteToolSignatures locks the Linux probes (#14407). The names come
+// from the vendors' own packages and installers, not from guesses.
+func TestLinuxRemoteToolSignatures(t *testing.T) {
+	process := func(v string) Check { return Check{Type: CheckProcessRunning, Value: v, OS: "linux"} }
+	file := func(v string) Check { return Check{Type: CheckFileExists, Value: v, OS: "linux"} }
+	want := map[string][]Check{
+		"Pulseway":              {process("pulsewayd"), file("/usr/sbin/pulsewayd")},
+		"Level":                 {file("/opt/level/bin/level"), file("/etc/systemd/system/Level.service")},
+		"Tactical RMM":          {process("tacticalagent"), file("/usr/local/bin/tacticalagent")},
+		"TeamViewer":            {process("teamviewerd"), process("TeamViewer"), file("/opt/teamviewer/tv_bin/teamviewerd")},
+		"AnyDesk":               {process("anydesk"), file("/usr/bin/anydesk")},
+		"Splashtop":             {process("SRFeature"), process("SRStreamer"), file("/opt/splashtop-streamer/SRStreamer")},
+		"RustDesk":              {process("rustdesk"), file("/usr/share/rustdesk/rustdesk")},
+		"MeshCentral":           {process("meshagent"), file("/usr/local/mesh_services/meshagent/meshagent")},
+		"RealVNC":               {process("vncserver-x11-core"), process("vncserver-x11-serviced"), file("/usr/bin/vncserver-x11-serviced")},
+		"DWService":             {file("/usr/share/dwagent/native/dwagsvc")},
+		"NetSupport Manager":    {file("/usr/nsm")},
+		"Chrome Remote Desktop": {process("chrome-remote-desktop-host"), file("/opt/google/chrome-remote-desktop/chrome-remote-desktop-host")},
+	}
+	got := map[string][]Check{}
+	for _, sig := range AllSignatures() {
+		if !sig.MatchesOS("linux") {
+			continue
+		}
+		for _, c := range sig.Checks {
+			switch {
+			case c.OS == "":
+				t.Errorf("%s: probe %q has no OS, so it would run on Linux too", sig.Name, c.Value)
+			case c.OS == "linux":
+				got[sig.Name] = append(got[sig.Name], c)
+			}
+		}
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("Linux probes = %v, want %v", got, want)
 	}
 }
