@@ -102,6 +102,8 @@ export interface DeviceExecutionGroups {
 export type DeviceGroupJudgeScope = 'device' | 'group';
 
 const key = (id: string) => id.toLowerCase();
+/** An id no device has. */
+const NO_DEVICE_ID = '00000000-0000-0000-0000-000000000000';
 
 /** A group whose rules changed while it was being read: refused for this call, and reported (never "not found"). */
 function changedWhileRead(id: string): RefusedExecutionGroup {
@@ -397,7 +399,8 @@ export async function executionGroupsForDevices(
     // Fills the batch's reads for the groups of all the devices, one statement
     // per level of references, so the number of statements does not follow the
     // number of groups. The answer is not used: each device is judged below.
-    await judgeExecutionTargetGroups(batchGroupIds, { members: { scope: 'device', deviceId: ids[0]!, batch, scan: batchScan } });
+    // Asked for no device, so that no device's own rows end the walk early.
+    await judgeExecutionTargetGroups(batchGroupIds, { members: { scope: 'device', deviceId: NO_DEVICE_ID, batch, scan: batchScan } });
   }
   for (const id of ids) {
     const isDevice = (row: DeviceGroupRow) => key(row.deviceId) === key(id);

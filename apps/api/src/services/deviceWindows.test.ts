@@ -174,16 +174,39 @@ describe('the end of the open part', () => {
     });
   });
 
-  it.each([24, 72])('a daily window of %i hours stays open and has a later end and opening across the change back', (durationHours) => {
-    const s = settings({ durationHours });
-    for (let now = at('2027-11-07T03:00:00Z').getTime(); now < at('2027-11-07T09:00:00Z').getTime(); now += STEP) {
-      const window = deviceWindowOf(s, new Date(now));
-      expect(window!.open!.opensAt.getTime()).toBeLessThanOrEqual(now);
-      expect(window!.open!.closesAt.getTime()).toBeGreaterThan(now);
-      expect(window!.next!.opensAt.getTime()).toBeGreaterThan(now);
-      expect(window!.next!.opensAt.getTime()).toBeLessThanOrEqual(now + 26 * HOUR);
-      for (let t = now; t < window!.open!.closesAt.getTime(); t += HOUR) expect(isOpen(s, t)).toBe(true);
+  // Always open, so the end and the next opening come from the occurrences: each starts when the wall clock
+  // first reaches its time, and does not start again when that time comes a second time.
+  it.each([
+    ['back', '01:30', '2027-11-07', ['2027-11-06T05:30:00Z', '2027-11-07T05:30:00Z', '2027-11-08T06:30:00Z', '2027-11-09T06:30:00Z', '2027-11-10T06:30:00Z', '2027-11-11T06:30:00Z']],
+    ['forward', '02:30', '2027-03-14', ['2027-03-13T07:30:00Z', '2027-03-14T07:00:00Z', '2027-03-15T06:30:00Z', '2027-03-16T06:30:00Z', '2027-03-17T06:30:00Z', '2027-03-18T06:30:00Z']],
+  ] as const)('daily windows of 24 and 72 hours across the change %s', (_name, windowStart, day, starts) => {
+    for (const days of [1, 3]) {
+      const s = settings({ windowStart, durationHours: days * 24 });
+      for (let now = at(`${day}T03:00:00Z`).getTime(); now < at(`${day}T09:00:00Z`).getTime(); now += STEP) {
+        const current = starts.findLastIndex((start) => at(start).getTime() <= now);
+        expect(deviceWindowOf(s, new Date(now)), `${days} d at ${new Date(now).toISOString()}`).toMatchObject({
+          open: { opensAt: at(starts[current]!), closesAt: at(starts[current + days]!) },
+          next: { opensAt: at(starts[current + 1]!), closesAt: at(starts[current + 1 + days]!) },
+        });
+      }
     }
+  });
+
+  it('a very long stored duration costs no more questions than a short one', () => {
+    const now = at('2027-11-07T05:45:00Z');
+    const questions = (durationHours: number) => {
+      const before = vi.mocked(Intl.DateTimeFormat).mock.calls.length;
+      const window = deviceWindowOf(settings({ durationHours }), now);
+      return { window, count: vi.mocked(Intl.DateTimeFormat).mock.calls.length - before };
+    };
+    const short = questions(72);
+    const long = questions(2_000_000);
+    expect(long.window?.open?.closesAt.getTime()).toBeGreaterThan(now.getTime() + 1_999_999 * HOUR);
+    expect(long.count).toBeLessThan(2 * short.count);
+  });
+
+  it.each([0, -5])('a duration of %i hours is no window', (durationHours) => {
+    expect(deviceWindowOf(settings({ durationHours }), at('2027-06-10T05:30:00Z'))).toBeNull();
   });
 
   it('a window whose start hour is skipped opens at the jump', () => {

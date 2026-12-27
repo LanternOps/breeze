@@ -43,7 +43,7 @@ const MAX_OFFSET_MS = 15 * HOUR_MS;
 const OCCURRENCES_AHEAD = 3;
 
 /** The clock changes of one zone, each UTC day read once. */
-function clockOf(timezone: string) {
+function momentsIn(timezone: string): (wall: number) => number[] {
   const offsets = new Map<number, number>();
   const offsetAt = (ms: number): number => {
     const known = offsets.get(ms);
@@ -72,27 +72,24 @@ function clockOf(timezone: string) {
     return change;
   };
 
-  return {
-    /**
-     * Every instant at which the wall clock can reach, repeat or jump over
-     * `startWall` or `endWall`: each reading of the two, and the clock
-     * changes around them.
-     */
-    momentsOf(startWall: number, endWall: number): number[] {
-      const changes: number[] = [];
-      const known = new Set<number>();
-      for (let day = Math.floor((startWall - MAX_OFFSET_MS) / DAY_MS) * DAY_MS; day <= endWall + MAX_OFFSET_MS; day += DAY_MS) {
-        known.add(offsetAt(day)).add(offsetAt(day + DAY_MS));
-        const change = changeIn(day);
-        if (change !== null) changes.push(change);
-      }
-      const readings = [startWall, endWall].flatMap((wall) => [...known]
-        // The evaluator compares whole seconds.
-        .map((offset) => ({ offset, instant: Math.ceil((wall - offset) / SECOND_MS) * SECOND_MS }))
-        .filter(({ offset, instant }) => offsetAt(instant) === offset)
-        .map(({ instant }) => instant));
-      return [...changes, ...readings];
-    },
+  /**
+   * The instants at which the wall clock can reach, repeat or jump over
+   * `wall`: its readings, and the clock changes around them.
+   */
+  return (wall: number): number[] => {
+    const changes: number[] = [];
+    const known = new Set<number>();
+    for (let day = Math.floor((wall - MAX_OFFSET_MS) / DAY_MS) * DAY_MS; day <= wall + MAX_OFFSET_MS; day += DAY_MS) {
+      known.add(offsetAt(day)).add(offsetAt(day + DAY_MS));
+      const change = changeIn(day);
+      if (change !== null) changes.push(change);
+    }
+    const readings = [...known]
+      // The evaluator compares whole seconds.
+      .map((offset) => ({ offset, instant: Math.ceil((wall - offset) / SECOND_MS) * SECOND_MS }))
+      .filter(({ offset, instant }) => offsetAt(instant) === offset)
+      .map(({ instant }) => instant);
+    return [...changes, ...readings];
   };
 }
 
@@ -101,6 +98,7 @@ function clockOf(timezone: string) {
  * describe no window, or a "once" window that will not open any more.
  */
 export function deviceWindowOf(stored: MaintenanceSettings, now: Date): DeviceWindow | null {
+  if (!(stored.durationHours > 0)) return null;
   // The evaluator reads a zone it does not know as UTC and an unreadable
   // recurring start as midnight, with a warning each time. Same answers here,
   // without a warning per question.
@@ -129,14 +127,30 @@ export function deviceWindowOf(stored: MaintenanceSettings, now: Date): DeviceWi
     start = next.getTime();
     occurrences.add(start);
   }
-  const clock = clockOf(timezone);
-  const moments = [...new Set([...occurrences].flatMap((start) => clock.momentsOf(start, start + durationMs)))].sort((a, b) => a - b);
+  // A clock change in the middle of a long occurrence changes nothing, so only its two ends are searched.
+  const momentsAround = momentsIn(timezone);
+  const moments = [...new Set([...occurrences].flatMap((start) => [start, start + durationMs]).flatMap(momentsAround))].sort((a, b) => a - b);
 
-  /** A closed window opens, or a later occurrence takes over from one that is still open. */
-  const opensAt = (ms: number): boolean => isOpen(ms) && (!isOpen(ms - 1) || occurrenceAt(ms)! > occurrenceAt(ms - 1)!);
+  // The latest occurrence that has begun, at each moment. When clocks go back
+  // the wall clock can stand before its start again; it does not begin twice.
+  const begunAt = new Map<number, number>();
+  let latest = -Infinity;
+  for (const ms of moments) {
+    latest = Math.max(latest, occurrenceAt(ms) ?? -Infinity);
+    begunAt.set(ms, latest);
+  }
+  const occurrenceBegunBy = (ms: number): number => begunAt.get(moments.findLast((moment) => moment <= ms)!)!;
+
+  /** A closed window opens, or a later occurrence begins while an earlier one is still open. */
+  const opensAt = (ms: number): boolean => {
+    if (!isOpen(ms)) return false;
+    if (!isOpen(ms - 1)) return true;
+    const before = moments.findLast((moment) => moment < ms);
+    return before !== undefined && begunAt.get(ms)! > begunAt.get(before)!;
+  };
   /** From an open moment: the first one at which the window is closed, at the latest the end of the occurrence. */
   const partFrom = (openMoment: number, opened: number) => {
-    const occurrenceEnd = occurrenceAt(openMoment)! + durationMs;
+    const occurrenceEnd = occurrenceBegunBy(openMoment) + durationMs;
     const closesAt = moments.find((ms) => ms > openMoment && (!isOpen(ms) || wallAt(ms).getTime() >= occurrenceEnd));
     if (closesAt === undefined) throw new Error(`maintenance window ${stored.id} has no end after ${new Date(openMoment).toISOString()}`);
     return { opensAt: new Date(opened), closesAt: new Date(closesAt) };

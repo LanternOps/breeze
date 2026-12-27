@@ -125,7 +125,9 @@ describe('statements', () => {
       expect(ids.map((id) => nextAt(result.get(id)))).toEqual(ids.map((_, i) => `01:${String(i).padStart(2, '0')}`));
       return statements.length;
     };
-    expect(await read(12)).toBe(await read(2));
+    // The five of a batch, and one for the groups that the rules name.
+    expect(await read(2)).toBe(6);
+    expect(await read(12)).toBe(6);
   });
 
   runDb('no devices: no statement', async () => {
@@ -183,6 +185,47 @@ describe('whose window', () => {
     const partner = await readIn({ scope: 'partner', orgId: null, accessibleOrgIds: [a.orgId, b.orgId], accessiblePartnerIds: [a.partnerId] });
     expect([...partner.keys()].sort()).toEqual([ids.own, ids.sibling].sort());
     expect([...partner.values()].map(nextAt)).toEqual(['01:00', '01:00']);
+  });
+
+  runDb('gives each device of a batch what it gets alone, whatever its groups\' rules name', async () => {
+    const t = await alertTenant();
+    const pg = getTestDb();
+    const [unexplained, named, refused, outside, admitted, proposed] = [
+      await alertDevice(t), await alertDevice(t), await alertDevice(t), await alertDevice(t), await alertDevice(t, 'pos-a'), await alertDevice(t, 'pos-p'),
+    ];
+    const addRow = (groupId: string, deviceId: string) => pg.insert(deviceGroupMemberships).values({ deviceId, groupId, orgId: t.orgId, addedBy: 'dynamic_rule' });
+    // Holds one member that no person added: refused for that device only.
+    const mixed = await staticGroup(t, [named]);
+    await addRow(mixed, unexplained);
+    // The same behind an exclusion refuses the group for everyone.
+    const mixedOutside = await staticGroup(t, []);
+    await addRow(mixedOutside, unexplained);
+    const cleanOutside = await staticGroup(t, [proposed]);
+    const naming = async (operator: 'equals' | 'notEquals', groupId: string, members: string[], windowStart: string) => {
+      const [group] = await pg.insert(deviceGroups).values({
+        orgId: t.orgId, name: `Names ${randomUUID().slice(0, 8)}`, type: 'dynamic',
+        filterConditions: { operator: 'AND', conditions: [{ field: 'groupId', operator, value: groupId }] } as never, filterFieldsUsed: ['groupId'],
+      }).returning({ id: deviceGroups.id });
+      for (const deviceId of members) await addRow(group!.id, deviceId);
+      await alertPolicy(orgOwned(t), { maintenance: daily(windowStart), assignments: [{ level: 'device_group', targetId: group!.id }] });
+    };
+    await naming('equals', mixed, [unexplained, named], '01:00');
+    await naming('notEquals', mixedOutside, [refused], '02:00');
+    await naming('notEquals', cleanOutside, [outside], '03:00');
+    await alertPolicy(orgOwned(t), {
+      maintenance: daily('04:00'),
+      assignments: [{ level: 'device_group', targetId: await reviewedGroup(t, { members: [admitted, proposed], admitted: [admitted] }) }],
+    });
+    const ids = [unexplained, named, refused, outside, admitted, proposed];
+
+    const { batch, alone } = await asSystem(async () => {
+      const one = new Map<string, DeviceWindow | null>();
+      for (const id of ids) one.set(id, (await readDeviceWindows([id], NOW)).get(id)!);
+      return { batch: await readDeviceWindows(ids, NOW), alone: one };
+    });
+
+    expect(ids.map((id) => batch.get(id))).toEqual(ids.map((id) => alone.get(id)));
+    expect(ids.map((id) => nextAt(batch.get(id)))).toEqual([undefined, '01:00', undefined, '03:00', '04:00', undefined]);
   });
 
   runDb('is open for exactly the devices that the one-device check calls open', async () => {
