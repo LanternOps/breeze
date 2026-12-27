@@ -108,6 +108,11 @@ function formatDate(dateString?: string | null): string {
   return formatLocaleDate(date, { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' });
 }
 
+/** A moment, in the day of the person who reads it; a due date is a calendar day and goes through `formatDate`. */
+function formatMomentDay(at: string): string {
+  return formatLocaleDate(at, { year: 'numeric', month: 'short', day: 'numeric', fallback: '-' });
+}
+
 function formatRelativeDate(dateString?: string | null): string {
   if (!dateString) return i18n.t('settings:accessReviewPage.never');
   const date = new Date(dateString);
@@ -764,7 +769,7 @@ export default function AccessReviewPage() {
                     </div>
                   </td>
                   <td className="px-4 py-3 text-muted-foreground">
-                    {review.completedAt ? formatDate(review.completedAt) : '-'}
+                    {review.completedAt ? formatMomentDay(review.completedAt) : '-'}
                   </td>
                   <td className="px-4 py-3 text-muted-foreground">
                     {review.reviewerName || t('accessReviewPage.unassigned')}
