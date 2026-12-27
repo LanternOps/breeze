@@ -3,21 +3,42 @@
 package vss
 
 import (
+	"context"
 	"fmt"
+	"time"
 
 	"github.com/yusufpapurcu/wmi"
 	"golang.org/x/sys/windows"
+
+	"github.com/breeze-rmm/agent/internal/backup/hosttool"
+	"github.com/breeze-rmm/agent/internal/procspawn"
 )
 
 // ReadShadowStorage asks WMI. It does not touch the session's COM thread, so it
 // can run while the provider holds a shadow copy.
-func (p *WindowsProvider) ReadShadowStorage(volumes []string) (map[string]ShadowStorage, error) {
-	var rows []shadowStorageRow
+func (p *WindowsProvider) ReadShadowStorage(shadows map[string]string) (map[string]ShadowStorage, error) {
 	client := &wmi.Client{NonePtrZero: true}
+	var rows []shadowStorageRow
 	if err := client.Query("SELECT Volume, DiffVolume, MaxSpace, UsedSpace FROM Win32_ShadowStorage", &rows); err != nil {
 		return nil, fmt.Errorf("query Win32_ShadowStorage: %w", err)
 	}
-	return shadowStorageOf(volumes, rows, volumeNames{id: volumeID, name: driveOfVolume, free: freeOnVolume}), nil
+	var copies []shadowCopyRow
+	err := client.Query("SELECT VolumeName, DeviceObject, InstallDate FROM Win32_ShadowCopy", &copies)
+	if err != nil {
+		copies, err = nil, fmt.Errorf("query Win32_ShadowCopy: %w", err)
+	}
+	return shadowStorageOf(shadows, rows, copies, volumeNames{id: volumeID, name: driveOfVolume, free: freeOnVolume}), err
+}
+
+// ShadowCopyLoss reads the System log with wevtutil.
+func (p *WindowsProvider) ShadowCopyLoss(ctx context.Context, volume, root string, since time.Time) (ShadowLoss, error) {
+	cmd := procspawn.CommandContext(ctx, hosttool.SystemTool("wevtutil.exe"), volsnapQuery(since)...)
+	cmd.WaitDelay = time.Second
+	events, err := cmd.Output()
+	if err != nil {
+		return ShadowLossUnknown, fmt.Errorf("wevtutil: %w", err)
+	}
+	return shadowLossOf(events, volume, root)
 }
 
 // volumeID is the id of the volume behind a drive: `\\?\Volume{…}\` for "C:".

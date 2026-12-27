@@ -3,6 +3,7 @@ package backup
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path"
@@ -53,7 +54,11 @@ const (
 	near810  = "Shadow copies of C: used up to 8.1 GB of the 9.3 GB that Windows allows, and a backup stops if that space runs out, " +
 		"so allow more by running this in Command Prompt as administrator on the device: " + advice30
 	lost910 = "The VSS shadow copy of C: was lost during the backup, most likely because the space that Windows allows for shadow copies ran out " +
-		"(9.1 GB of 9.3 GB used). The backup stopped after 1 of 2 files. To allow more space, run this in Command Prompt as administrator on the device: " + advice30
+		"(9.1 GB of 9.3 GB used at the last check). The backup stopped after 1 of 2 files. To allow more space, run this in Command Prompt as administrator on the device: " + advice30
+	limit300 = "The VSS shadow copy of C: was lost during the backup because the space that Windows allows for shadow copies ran out " +
+		"(3.0 GB of 9.3 GB used at the last check). The backup stopped after 1 of 2 files. To allow more space, run this in Command Prompt as administrator on the device: " + advice30
+	busy = "The VSS shadow copy of C: was lost during the backup because C: was too busy for Windows to make room for the copy in time. " +
+		"The backup stopped after 1 of 2 files. Plan the backup for a time when C: is less busy"
 )
 
 func TestShadowSpaceTexts(t *testing.T) {
@@ -84,9 +89,9 @@ func TestShadowSpaceTexts(t *testing.T) {
 		uploaded, failed, total int
 		want                    string
 	}{
-		{0, 0, 0, " used on D:). To allow more space, "},
-		{3, 0, 9, " used on D:). The backup stopped after 3 of 9 files. To allow more space, "},
-		{3, 2, 9, " used on D:). The backup stopped after 3 of 9 files (2 failed). To allow more space, "},
+		{0, 0, 0, " used on D: at the last check). To allow more space, "},
+		{3, 0, 9, " used on D: at the last check). The backup stopped after 3 of 9 files. To allow more space, "},
+		{3, 2, 9, " used on D: at the last check). The backup stopped after 3 of 9 files (2 failed). To allow more space, "},
 	} {
 		err := sourceGoneError(lost, "id", tc.uploaded, tc.failed, tc.total, true)
 		if !errors.Is(err, errSourceSnapshotGone) || !strings.Contains(err.Error(), tc.want) || !strings.HasSuffix(err.Error(), "/On=D: /MaxSize=30GB") {
@@ -97,14 +102,37 @@ func TestShadowSpaceTexts(t *testing.T) {
 	if err := sourceGoneError(lost, "id", 0, 0, 0, true); !strings.HasSuffix(err.Error(), " Free up space on D: and then raise the limit with vssadmin resize shadowstorage") {
 		t.Error(err)
 	}
+	lost.loss = vss.ShadowLossBusy
+	want = "The VSS shadow copy of C: was lost during the backup because D: was too busy for Windows to make room for the copy in time. Plan the backup for a time when D: is less busy"
+	if err := sourceGoneError(lost, "id", 0, 0, 0, true); err.Error() != want {
+		t.Errorf("got  %s\nwant %s", err, want)
+	}
+	// Windows named the limit, but its size could not be read.
+	lost.loss, lost.storage = vss.ShadowLossLimit, vss.ShadowStorage{Volume: "C:", StorageVolume: "C:", FreeBytes: -1}
+	want = "The VSS shadow copy of C: was lost during the backup because the space that Windows allows for shadow copies ran out. " +
+		"Raise the limit with vssadmin resize shadowstorage"
+	if err := sourceGoneError(lost, "id", 0, 0, 0, true); err.Error() != want {
+		t.Errorf("got  %s\nwant %s", err, want)
+	}
 }
 
 // watchOver is a watch over C: whose shadow copy is a folder that exists.
 func watchOver(t *testing.T, read func() (map[string]vss.ShadowStorage, error)) (*shadowSpaceWatch, string) {
 	t.Helper()
+	w, root, _ := watchProvider(t, read)
+	return w, root
+}
+
+func watchProvider(t *testing.T, read func() (map[string]vss.ShadowStorage, error)) (*shadowSpaceWatch, string, *fakeVSSProvider) {
+	t.Helper()
 	root := t.TempDir()
-	provider := &fakeVSSProvider{storage: func([]string) (map[string]vss.ShadowStorage, error) { return read() }}
-	return newShadowSpaceWatch(provider, &vss.VSSSession{ShadowPaths: map[string]string{"C:": root}}), root
+	provider := &fakeVSSProvider{storage: func(shadows map[string]string) (map[string]vss.ShadowStorage, error) {
+		if len(shadows) != 1 || shadows["C:"] != root {
+			t.Errorf("asked about %v", shadows)
+		}
+		return read()
+	}}
+	return newShadowSpaceWatch(provider, &vss.VSSSession{ShadowPaths: map[string]string{"C:": root}, CreatedAt: time.Now()}), root, provider
 }
 
 func reported(w *shadowSpaceWatch, runErr error) *BackupJob {
@@ -139,26 +167,38 @@ func TestShadowSpaceIsReadAboutOnceAMinute(t *testing.T) {
 }
 
 func TestShadowSpaceWarning(t *testing.T) {
-	type reading struct{ limit, used int64 }
-	field := func(used int64) reading { return reading{gbytes(929), used} }
+	type reading struct {
+		limit, used int64
+		older       int
+	}
+	field := func(used int64, older int) reading { return reading{gbytes(929), used, older} }
 	for _, tc := range []struct {
 		name     string
 		readings []reading
 		warn     string
 	}{
-		{"close to the limit for a while", []reading{field(gbytes(100)), field(gbytes(810)), field(gbytes(200))}, near810},
-		{"a small limit, little used", []reading{{testGB, testGB / 5}, {testGB, testGB / 2}, {testGB, testGB / 4}}, ""},
-		{"just under 80 %", []reading{{100 * testGB, 79 * testGB}}, ""},
-		{"no limit", []reading{{0, 500 * testGB}}, ""},
-		{"somebody raised the limit during the backup", []reading{field(gbytes(900)), {30 * testGB, gbytes(910)}}, ""},
+		{"close to the limit for a while", []reading{field(gbytes(100), 0), field(gbytes(810), 0), field(gbytes(200), 0)}, near810},
+		{"a small limit, little used", []reading{{testGB, testGB / 5, 0}, {testGB, testGB / 2, 0}, {testGB, testGB / 4, 0}}, ""},
+		{"just under 80 %", []reading{{100 * testGB, 79 * testGB, 0}}, ""},
+		{"no limit", []reading{{0, 500 * testGB, 0}}, ""},
+		{"somebody raised the limit during the backup", []reading{field(gbytes(900), 0), {30 * testGB, gbytes(910), 0}}, ""},
+		// Windows deletes older copies first.
+		{"older copies are left", []reading{field(gbytes(900), 2), field(gbytes(920), 1)}, ""},
+		{"unknown whether older copies are left", []reading{field(gbytes(900), -1)}, ""},
+		{"close before the older copies went, not after", []reading{field(gbytes(910), 1), field(gbytes(300), 0)}, ""},
+		{"close before and after the older copies went", []reading{field(gbytes(910), 1), field(gbytes(810), 0), field(gbytes(300), 0)}, near810},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				var reads int
+				answer := func(r reading) vss.ShadowStorage {
+					s := shadowSpaceOf("C:", "C:", r.limit, r.used)
+					s.OlderCopies = r.older
+					return s
+				}
 				w, _ := watchOver(t, func() (map[string]vss.ShadowStorage, error) {
-					r := tc.readings[reads]
 					reads++
-					return map[string]vss.ShadowStorage{"C:": shadowSpaceOf("C:", "C:", r.limit, r.used)}, nil
+					return map[string]vss.ShadowStorage{"C:": answer(tc.readings[reads-1])}, nil
 				})
 				var last reading
 				var highest int64
@@ -172,10 +212,122 @@ func TestShadowSpaceWarning(t *testing.T) {
 				if job.Warning != tc.warn {
 					t.Errorf("got  %q\nwant %q", job.Warning, tc.warn)
 				}
-				want := shadowSpaceOf("C:", "C:", last.limit, last.used)
+				want := answer(last)
 				want.HighestUsedBytes = highest
 				if got := job.VSSMetadata.ShadowStorage; len(got) != 1 || got[0] != want {
 					t.Errorf("recorded %+v, want %+v", got, want)
+				}
+			})
+		})
+	}
+}
+
+// Numbers that come with an error are shown all the same.
+func TestShadowSpaceNextToAnError(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := shadowSpaceOf("C:", "C:", gbytes(929), gbytes(900))
+		s.OlderCopies = -1
+		w, _ := watchOver(t, func() (map[string]vss.ShadowStorage, error) {
+			return map[string]vss.ShadowStorage{"C:": s}, errors.New("the copies could not be listed")
+		})
+		w.poke()
+		synctest.Wait()
+		if job := reported(w, nil); job.Warning != "" || len(job.VSSMetadata.ShadowStorage) != 1 {
+			t.Errorf("%q, %+v", job.Warning, job.VSSMetadata.ShadowStorage)
+		}
+	})
+}
+
+// What Windows wrote down decides. Without it the last reading does.
+func TestShadowSpaceLossIsLookedUp(t *testing.T) {
+	const plain = "gone"
+	for _, tc := range []struct {
+		name  string
+		used  int64 // -1 when nothing could be read
+		older int
+		loss  func(n int) (vss.ShadowLoss, error) // the n-th question
+		want  string
+		asked int
+		took  time.Duration
+	}{
+		{"the limit, although little was used", gbytes(300), 0, func(int) (vss.ShadowLoss, error) { return vss.ShadowLossLimit, nil },
+			"because the space that Windows allows", 1, 0},
+		{"the limit, nothing else known", -1, 0, func(int) (vss.ShadowLoss, error) { return vss.ShadowLossLimit, nil },
+			"because the space that Windows allows", 1, 0},
+		{"busy, although nearly full", gbytes(910), 0, func(int) (vss.ShadowLoss, error) { return vss.ShadowLossBusy, nil },
+			"because C: was too busy", 1, 0},
+		{"written a moment later", gbytes(300), 0, func(n int) (vss.ShadowLoss, error) { return vss.ShadowLoss(n - 1), nil },
+			"because the space that Windows allows", 2, shadowLossRetry},
+		{"nothing written, nearly full", gbytes(910), 0, func(int) (vss.ShadowLoss, error) { return vss.ShadowLossUnknown, nil },
+			"most likely because", 2, shadowLossRetry},
+		{"nothing written, nearly full, unknown whether older copies were left", gbytes(910), -1, func(int) (vss.ShadowLoss, error) { return vss.ShadowLossUnknown, nil },
+			"most likely because", 2, shadowLossRetry},
+		{"nothing written, older copies were left", gbytes(910), 1, func(int) (vss.ShadowLoss, error) { return vss.ShadowLossUnknown, nil },
+			plain, 2, shadowLossRetry},
+		{"nothing written, little used", gbytes(300), 0, func(int) (vss.ShadowLoss, error) { return vss.ShadowLossUnknown, nil },
+			plain, 2, shadowLossRetry},
+		{"the log cannot be read", gbytes(910), 0, func(int) (vss.ShadowLoss, error) { return 0, errors.New("no access") },
+			"most likely because", 1, 0},
+		{"the log is slow", gbytes(300), 0, func(int) (vss.ShadowLoss, error) {
+			time.Sleep(shadowLossTimeout)
+			return vss.ShadowLossUnknown, nil
+		}, plain, 1, shadowLossTimeout},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				w, root, provider := watchProvider(t, func() (map[string]vss.ShadowStorage, error) {
+					if tc.used < 0 {
+						return nil, errors.New("WMI is broken")
+					}
+					s := shadowSpaceOf("C:", "C:", gbytes(929), tc.used)
+					s.OlderCopies = tc.older
+					return map[string]vss.ShadowStorage{"C:": s}, nil
+				})
+				asked, start := 0, time.Now()
+				provider.loss = func(volume, copyOf string, since time.Time) (vss.ShadowLoss, error) {
+					asked++
+					if volume != "C:" || copyOf != root {
+						t.Errorf("asked about %s of %s", copyOf, volume)
+					}
+					// From shortly before the copy was last seen, or was made.
+					wantSince := start
+					if tc.used >= 0 {
+						wantSince = start.Add(2*time.Minute - shadowLossSlack)
+					}
+					if !since.Equal(wantSince) {
+						t.Errorf("asked since %s, want %s", since.Sub(start), wantSince.Sub(start))
+					}
+					return tc.loss(asked)
+				}
+				for range 3 { // seen at 0, 1 and 2 minutes
+					w.poke()
+					synctest.Wait()
+					time.Sleep(time.Minute)
+				}
+				if err := os.Remove(root); err != nil {
+					t.Fatal(err)
+				}
+				w.poke()
+				synctest.Wait()
+
+				live := w.explain(func(string) error { return fmt.Errorf("%w: %s", errSourceSnapshotGone, plain) })
+				before := time.Now()
+				err := live(root)
+				if took := time.Since(before); took != tc.took {
+					t.Errorf("took %s, want %s", took, tc.took)
+				}
+				// Several uploads can notice the loss. Windows is asked for one.
+				if again := live(root); again.Error() != err.Error() || time.Since(before) != tc.took {
+					t.Errorf("then said %v after %s", again, time.Since(before))
+				}
+				if !errors.Is(err, errSourceSnapshotGone) || !strings.Contains(err.Error(), tc.want) || asked != tc.asked {
+					t.Errorf("asked %d times: %v", asked, err)
+				}
+				if strings.Contains(tc.want, "most likely") != strings.Contains(err.Error(), "most likely") {
+					t.Error(err)
+				}
+				if job := reported(w, err); tc.want != plain && job.Warning != "" {
+					t.Errorf("also warned %q", job.Warning)
 				}
 			})
 		})
@@ -345,13 +497,17 @@ type storageAnswers struct {
 	reads atomic.Int32
 }
 
-func (a *storageAnswers) read(volumes []string) (map[string]vss.ShadowStorage, error) {
+func (a *storageAnswers) read(shadows map[string]string) (map[string]vss.ShadowStorage, error) {
 	n := int(a.reads.Add(1))
 	used := a.used[min(n, len(a.used))-1]
 	if a.gone.Load() {
 		used = 0
 	}
-	return map[string]vss.ShadowStorage{volumes[0]: shadowSpaceOf("C:", "C:", gbytes(929), used)}, nil
+	found := map[string]vss.ShadowStorage{}
+	for volume := range shadows {
+		found[volume] = shadowSpaceOf("C:", "C:", gbytes(929), used)
+	}
+	return found, nil
 }
 
 // wait returns when n more readings have begun, so all before them are done.
@@ -372,6 +528,9 @@ func fastShadowSpaceReadings(t *testing.T) {
 	old := shadowSpaceInterval
 	shadowSpaceInterval = 0
 	t.Cleanup(func() { shadowSpaceInterval = old })
+	oldRetry := shadowLossRetry
+	shadowLossRetry = 0
+	t.Cleanup(func() { shadowLossRetry = oldRetry })
 	t.Cleanup(setShadowRootConfirmDelayForTest(0))
 	t.Cleanup(setUploadRetryDelayForTest(0))
 }
@@ -498,10 +657,13 @@ func TestBackupSaysWhyTheShadowCopyWasLost(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		used int64
+		loss vss.ShadowLoss
 		want string // empty is the text without a cause
 	}{
-		{"the space ran out", gbytes(910), lost910},
-		{"something else", gbytes(300), ""},
+		{"the space ran out", gbytes(910), vss.ShadowLossUnknown, lost910},
+		{"Windows says it ran out", gbytes(300), vss.ShadowLossLimit, limit300},
+		{"Windows says the drive was busy", gbytes(910), vss.ShadowLossBusy, busy},
+		{"something else", gbytes(300), vss.ShadowLossUnknown, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			bothPasses(t, func(t *testing.T, streaming bool) {
@@ -527,7 +689,7 @@ func TestBackupSaysWhyTheShadowCopyWasLost(t *testing.T) {
 				t.Cleanup(func() { _ = os.RemoveAll(shadowRoot + ".gone") })
 				m := NewBackupManager(BackupConfig{
 					Provider: store, Paths: []string{srcDir}, StagingDir: t.TempDir(), VSSEnabled: true,
-					VSSProvider: &fakeVSSProvider{storage: answers.read, session: &vss.VSSSession{
+					VSSProvider: &fakeVSSProvider{storage: answers.read, loss: func(string, string, time.Time) (vss.ShadowLoss, error) { return tc.loss, nil }, session: &vss.VSSSession{
 						ID: "set", ShadowPaths: map[string]string{volume: shadowRoot}, CreatedAt: time.Now().UTC(),
 					}},
 				})

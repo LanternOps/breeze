@@ -251,32 +251,6 @@ func callBounded[T any](ctx context.Context, timeout time.Duration, fn func() (T
 	}
 }
 
-// parseWMIDateTime parses the CIM DATETIME form yyyymmddHHMMSS.mmmmmmsUUU,
-// where sUUU is the offset from UTC in minutes. A malformed value yields the
-// zero time; classify then omits the age, which is advisory copy and never a
-// decision input.
-func parseWMIDateTime(s string) time.Time {
-	if len(s) != 25 || s[14] != '.' || (s[21] != '+' && s[21] != '-') {
-		return time.Time{}
-	}
-	base, err := time.Parse("20060102150405", s[:14])
-	if err != nil {
-		return time.Time{}
-	}
-	micros, err := strconv.Atoi(s[15:21])
-	if err != nil {
-		return time.Time{}
-	}
-	offset, err := strconv.Atoi(s[22:25])
-	if err != nil {
-		return time.Time{}
-	}
-	if s[21] == '-' {
-		offset = -offset
-	}
-	return base.Add(time.Duration(micros)*time.Microsecond - time.Duration(offset)*time.Minute).UTC()
-}
-
 const (
 	wbemInvalidClass     = 0x80041010
 	wbemInvalidNamespace = 0x8004100E

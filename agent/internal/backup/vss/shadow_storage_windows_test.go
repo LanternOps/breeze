@@ -41,12 +41,26 @@ func TestLive_ReadShadowStorage(t *testing.T) {
 		}
 	}()
 	start := time.Now()
-	found, err := p.(ShadowStorageReader).ReadShadowStorage([]string{drive})
+	found, err := p.(ShadowStorageReader).ReadShadowStorage(session.ShadowPaths)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Logf("%+v in %s, compare with: vssadmin list shadowstorage /For=%s", found, time.Since(start), drive)
-	if s := found[drive]; s.Volume != drive || s.StorageVolume == "" || s.UsedBytes <= 0 || s.FreeBytes < 0 {
+	// OlderCopies is -1 when the copy of this session is not listed.
+	if s := found[drive]; s.Volume != drive || s.StorageVolume == "" || s.UsedBytes <= 0 || s.FreeBytes < 0 || s.OlderCopies < 0 {
 		t.Errorf("%+v", s)
 	}
+}
+
+// Reading the System log needs no shadow copy and no elevation.
+func TestShadowCopyLossReadsTheSystemLog(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	p := NewProvider(DefaultConfig()).(ShadowStorageReader)
+	start := time.Now()
+	loss, err := p.ShadowCopyLoss(ctx, systemVolume(t), `\\?\GLOBALROOT\Device\HarddiskVolumeShadowCopy0`, time.Now().Add(-30*24*time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("%d in %s", loss, time.Since(start))
 }

@@ -1,6 +1,7 @@
 package backup
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"maps"
@@ -14,15 +15,25 @@ import (
 
 // Windows gives the shadow copies of a drive limited space (often 2 to 10 % of
 // it) and deletes them when it is used up. On a busy drive a long backup then
-// loses its source. This file watches that space during a run, says so when it
-// was the likely cause, and warns when it came close.
+// loses its source. This file watches that space during a run, says why a copy
+// was lost, and warns when it came close.
 
 var (
 	// shadowSpaceInterval is a little under a minute, so that every second tick
 	// of the 30 s progress keepalive finds a reading due.
 	shadowSpaceInterval = 55 * time.Second
 	shadowSpaceTimeout  = 10 * time.Second
+
+	// shadowLossTimeout bounds the look into the event log at the end of a run
+	// that lost its copy. Windows may write the event a moment after the loss,
+	// so an empty answer is asked for once more after shadowLossRetry.
+	shadowLossTimeout = 5 * time.Second
+	shadowLossRetry   = 1500 * time.Millisecond
 )
+
+// shadowLossSlack is how long before the last sight of a copy an event can still
+// be about its loss.
+const shadowLossSlack = 5 * time.Second
 
 // maxShadowSpaceDrives bounds what a run reports. The server keeps as many.
 const maxShadowSpaceDrives = 24
@@ -50,7 +61,20 @@ type shadowSpaceWatch struct {
 	busy   bool
 	ended  bool
 	due    time.Time
-	drives map[string]vss.ShadowStorage // the latest answer while the copy existed
+	drives map[string]shadowDrive
+	seen   map[string]time.Time // when a copy last existed for certain
+
+	lossMu sync.Mutex // held while Windows is asked, so that it is asked once
+	losses map[string]vss.ShadowLoss
+}
+
+// shadowDrive is the latest reading while the copy existed.
+type shadowDrive struct {
+	vss.ShadowStorage
+	// atRisk is the highest use while the copy of this run was the oldest one.
+	// Windows deletes the oldest copy first, so before that a full storage only
+	// costs an older copy, which is normal on a PC that has some.
+	atRisk int64
 }
 
 func newShadowSpaceWatch(provider vss.Provider, session *vss.VSSSession) *shadowSpaceWatch {
@@ -58,10 +82,19 @@ func newShadowSpaceWatch(provider vss.Provider, session *vss.VSSSession) *shadow
 	if !ok || len(session.ShadowPaths) == 0 {
 		return nil
 	}
-	return &shadowSpaceWatch{
+	w := &shadowSpaceWatch{
 		reader: reader, shadows: session.ShadowPaths, roots: map[string]string{},
-		stop: make(chan struct{}), drives: map[string]vss.ShadowStorage{},
+		stop: make(chan struct{}), drives: map[string]shadowDrive{},
+		seen: map[string]time.Time{}, losses: map[string]vss.ShadowLoss{},
 	}
+	made := session.CreatedAt
+	if made.IsZero() {
+		made = time.Now()
+	}
+	for volume := range w.shadows {
+		w.seen[volume] = made
+	}
+	return w
 }
 
 // poke starts a reading when one is due and never waits for it.
@@ -88,17 +121,26 @@ func (w *shadowSpaceWatch) read() {
 	found, err := w.ask()
 	if err != nil {
 		log.Debug("could not read the shadow copy space", "error", err.Error())
-		return
 	}
 	for volume, now := range found {
+		at := time.Now()
+		gone, seen := w.look(volume)
 		// Windows frees the space with the copy. An answer from after that
 		// would hide how full it was.
-		if !w.copyExists(volume) {
+		if gone {
 			continue
 		}
 		w.mu.Lock()
-		now.HighestUsedBytes = max(now.UsedBytes, w.drives[volume].HighestUsedBytes)
-		w.drives[volume] = now
+		before := w.drives[volume]
+		now.HighestUsedBytes = max(now.UsedBytes, before.HighestUsedBytes)
+		drive := shadowDrive{ShadowStorage: now, atRisk: before.atRisk}
+		if now.OlderCopies == 0 {
+			drive.atRisk = max(drive.atRisk, now.UsedBytes)
+		}
+		w.drives[volume] = drive
+		if seen {
+			w.seen[volume] = at.Add(-shadowLossSlack)
+		}
 		w.mu.Unlock()
 	}
 }
@@ -115,7 +157,6 @@ func (w *shadowSpaceWatch) ask() (map[string]vss.ShadowStorage, error) {
 		err   error
 	}
 	answers := make(chan answer, 1)
-	volumes := slices.Sorted(maps.Keys(w.shadows))
 	go func() {
 		defer func() { <-shadowSpaceReading }()
 		var a answer
@@ -125,7 +166,7 @@ func (w *shadowSpaceWatch) ask() (map[string]vss.ShadowStorage, error) {
 			}
 			answers <- a
 		}()
-		a.found, a.err = w.reader.ReadShadowStorage(volumes)
+		a.found, a.err = w.reader.ReadShadowStorage(w.shadows)
 	}()
 	timeout := time.NewTimer(shadowSpaceTimeout)
 	defer timeout.Stop()
@@ -139,22 +180,24 @@ func (w *shadowSpaceWatch) ask() (map[string]vss.ShadowStorage, error) {
 	}
 }
 
-// copyExists says no only for a root that was seen before and is gone now.
-func (w *shadowSpaceWatch) copyExists(volume string) bool {
-	root, seen := w.roots[volume]
-	if !seen {
-		if found, err := resolveStatablePath(w.shadows[volume]); err == nil {
+// look says whether the copy of a volume exists. Neither gone nor seen is a root
+// that os.Stat never accepted.
+func (w *shadowSpaceWatch) look(volume string) (gone, seen bool) {
+	root, known := w.roots[volume]
+	if !known {
+		found, err := resolveStatablePath(w.shadows[volume])
+		if err == nil {
 			w.roots[volume] = found
 		}
-		return true
+		return false, err == nil
 	}
-	gone, _ := shadowRootMissing(root)
-	return !gone
+	gone, inconclusive := shadowRootMissing(root)
+	return gone, !gone && inconclusive == nil
 }
 
-// explain wraps the probe for a lost shadow copy. When the space was nearly used
-// up the last time the copy was seen, the loss is reported with that as its
-// likely cause.
+// explain wraps the probe for a lost shadow copy and gives the loss its cause:
+// the one Windows wrote down or, when it wrote none, a limit that was nearly
+// reached.
 func (w *shadowSpaceWatch) explain(live sourceLivenessFn) sourceLivenessFn {
 	if w == nil || live == nil {
 		return live
@@ -164,22 +207,68 @@ func (w *shadowSpaceWatch) explain(live sourceLivenessFn) sourceLivenessFn {
 		if err == nil {
 			return nil
 		}
-		volume, _ := shadowVolumeOf(sourcePath, w.shadows)
-		w.mu.Lock()
-		s, known := w.drives[volume]
-		w.mu.Unlock()
-		if !known || !nearShadowLimit(s.UsedBytes, s.LimitBytes) {
+		volume, ok := shadowVolumeOf(sourcePath, w.shadows)
+		if !ok {
 			return err
 		}
-		log.Warn("the shadow copy was lost while its space was nearly used up",
-			"volume", s.Volume, "storageVolume", s.StorageVolume, "limitBytes", s.LimitBytes, "usedBytes", s.UsedBytes, "error", err.Error())
-		return &shadowSpaceLostError{cause: err, storage: s}
+		loss := w.lossOf(volume)
+		w.mu.Lock()
+		drive, known := w.drives[volume]
+		w.mu.Unlock()
+		likely := drive.OlderCopies <= 0 && nearShadowLimit(drive.UsedBytes, drive.LimitBytes)
+		if loss == vss.ShadowLossUnknown && !likely {
+			return err
+		}
+		s := drive.ShadowStorage
+		if !known {
+			s = vss.ShadowStorage{Volume: volume, StorageVolume: volume, FreeBytes: -1}
+		}
+		log.Warn("Windows had no room for the shadow copy", "volume", s.Volume, "storageVolume", s.StorageVolume,
+			"limitBytes", s.LimitBytes, "usedBytes", s.UsedBytes, "olderCopies", s.OlderCopies, "eventFound", loss != vss.ShadowLossUnknown, "error", err.Error())
+		return &shadowSpaceLostError{cause: err, storage: s, loss: loss}
 	}
 }
 
+// lossOf is what Windows wrote down about the loss of the copy of a volume since
+// it was last seen.
+func (w *shadowSpaceWatch) lossOf(volume string) vss.ShadowLoss {
+	w.lossMu.Lock()
+	defer w.lossMu.Unlock()
+	if loss, asked := w.losses[volume]; asked {
+		return loss
+	}
+	w.mu.Lock()
+	since := w.seen[volume]
+	w.mu.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), shadowLossTimeout)
+	defer cancel()
+	var loss vss.ShadowLoss
+	for try := range 2 {
+		if try > 0 {
+			select {
+			case <-time.After(shadowLossRetry):
+			case <-ctx.Done():
+			}
+		}
+		if ctx.Err() != nil {
+			break
+		}
+		var err error
+		if loss, err = w.reader.ShadowCopyLoss(ctx, volume, w.shadows[volume], since); err != nil {
+			log.Debug("could not look up why the shadow copy was lost", "volume", volume, "error", err.Error())
+			break
+		}
+		if loss != vss.ShadowLossUnknown {
+			break
+		}
+	}
+	w.losses[volume] = loss
+	return loss
+}
+
 // report ends the watch and puts what it saw on the job: the numbers of every
-// drive, and a warning for one that came close to its limit unless runErr
-// already names it.
+// drive, and a warning for one that came close to its limit while the copy of
+// this run was next to go, unless runErr already names it.
 func (w *shadowSpaceWatch) report(job *BackupJob, runErr error) {
 	if w == nil {
 		return
@@ -195,13 +284,14 @@ func (w *shadowSpaceWatch) report(job *BackupJob, runErr error) {
 		if i == maxShadowSpaceDrives {
 			break
 		}
-		s := w.drives[volume]
+		s, atRisk := w.drives[volume].ShadowStorage, w.drives[volume].atRisk
 		if job.VSSMetadata != nil {
 			job.VSSMetadata.ShadowStorage = append(job.VSSMetadata.ShadowStorage, s)
 		}
-		if lost != nil && lost.storage.Volume == s.Volume || !nearShadowLimit(s.HighestUsedBytes, s.LimitBytes) {
+		if lost != nil && lost.storage.Volume == s.Volume || !nearShadowLimit(atRisk, s.LimitBytes) {
 			continue
 		}
+		s.HighestUsedBytes = atRisk
 		warning := shadowSpaceWarning(s)
 		appendWarning(job, warning)
 		log.Warn("the space for shadow copies was nearly used up", "jobId", job.ID,
@@ -264,11 +354,12 @@ func windowsSize(n int64) string {
 	return strings.Replace(formatByteSize(n), "iB", "B", 1)
 }
 
-// shadowSpaceLostError is a lost shadow copy whose space had nearly run out.
+// shadowSpaceLostError is a shadow copy that was lost for lack of room.
 type shadowSpaceLostError struct {
 	cause    error // is errSourceSnapshotGone
 	storage  vss.ShadowStorage
-	progress string // how far the run came, a sentence with a space before it
+	loss     vss.ShadowLoss // unknown when only the numbers point to the limit
+	progress string         // how far the run came, a sentence with a space before it
 }
 
 func (e *shadowSpaceLostError) Unwrap() error { return e.cause }
@@ -276,8 +367,20 @@ func (e *shadowSpaceLostError) Unwrap() error { return e.cause }
 // Error keeps the command at the end, where it is easy to copy.
 func (e *shadowSpaceLostError) Error() string {
 	s := e.storage
-	text := fmt.Sprintf("The VSS shadow copy of %s was lost during the backup, most likely because the space that Windows allows for shadow copies ran out (%s of %s used%s).%s",
-		s.Volume, windowsSize(s.UsedBytes), windowsSize(s.LimitBytes), onOtherDrive(s), e.progress)
+	text := fmt.Sprintf("The VSS shadow copy of %s was lost during the backup", s.Volume)
+	if e.loss == vss.ShadowLossBusy {
+		// A higher limit does not make the drive faster.
+		return text + fmt.Sprintf(" because %s was too busy for Windows to make room for the copy in time.%s Plan the backup for a time when %s is less busy",
+			s.StorageVolume, e.progress, s.StorageVolume)
+	}
+	if e.loss == vss.ShadowLossUnknown {
+		text += ", most likely"
+	}
+	text += " because the space that Windows allows for shadow copies ran out"
+	if s.LimitBytes == 0 {
+		return text + "." + e.progress + " Raise the limit with vssadmin resize shadowstorage"
+	}
+	text += fmt.Sprintf(" (%s of %s used%s at the last check).%s", windowsSize(s.UsedBytes), windowsSize(s.LimitBytes), onOtherDrive(s), e.progress)
 	if command := shadowLimitCommand(s); command != "" {
 		return text + " To allow more space, run this in Command Prompt as administrator on the device: " + command
 	}
@@ -293,5 +396,5 @@ func (e *shadowSpaceLostError) stopped(uploaded, failed, total int) error {
 	if failed > 0 {
 		progress += fmt.Sprintf(" (%d failed)", failed)
 	}
-	return &shadowSpaceLostError{cause: e.cause, storage: e.storage, progress: progress + "."}
+	return &shadowSpaceLostError{cause: e.cause, storage: e.storage, loss: e.loss, progress: progress + "."}
 }

@@ -1,10 +1,12 @@
 package vss
 
 import (
+	"context"
 	"encoding/json"
 	"math"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Windows keeps shadow copies in a "shadow storage" with a limit per drive and
@@ -23,6 +25,9 @@ type ShadowStorage struct {
 	HighestUsedBytes int64  `json:"highestUsedBytes"` // over a whole run
 
 	FreeBytes int64 `json:"-"` // free on StorageVolume, -1 when unknown
+	// OlderCopies counts the shadow copies of Volume made before the one a
+	// backup reads from, -1 when unknown. Windows deletes the oldest first.
+	OlderCopies int `json:"-"`
 }
 
 // ShadowStorageList goes to the server as text that holds the list. Servers up
@@ -39,17 +44,37 @@ func (l ShadowStorageList) MarshalJSON() ([]byte, error) {
 }
 
 // ShadowStorageReader is a Provider that can say how much space the shadow
-// copies of volumes have and use. The answer is keyed by the names asked for. A
-// volume Windows says nothing useful about is missing from it. The call can hang
-// for as long as Windows does, so no backup may wait for it.
+// copies of volumes have and use, and why one was lost.
 type ShadowStorageReader interface {
-	ReadShadowStorage(volumes []string) (map[string]ShadowStorage, error)
+	// ReadShadowStorage takes the volumes with the roots of their copies
+	// (VSSSession.ShadowPaths) and answers by volume. A volume Windows says
+	// nothing useful about is missing, also next to an error. The call can hang
+	// for as long as Windows does, so no backup may wait for it.
+	ReadShadowStorage(shadows map[string]string) (map[string]ShadowStorage, error)
+
+	// ShadowCopyLoss looks up what Windows wrote down about the loss of the copy
+	// with this root since a time. It returns when ctx ends.
+	ShadowCopyLoss(ctx context.Context, volume, root string, since time.Time) (ShadowLoss, error)
 }
+
+// ShadowLoss is why Windows deleted a shadow copy.
+type ShadowLoss int
+
+const (
+	ShadowLossUnknown ShadowLoss = iota
+	ShadowLossLimit              // the limit for the space was reached
+	ShadowLossBusy               // the drive was too busy to make room in time
+)
 
 // shadowStorageRow is one Win32_ShadowStorage. The field names are those of the
 // class. WMI hands its 64-bit numbers out as text.
 type shadowStorageRow struct {
 	Volume, DiffVolume, MaxSpace, UsedSpace string
+}
+
+// shadowCopyRow is one Win32_ShadowCopy.
+type shadowCopyRow struct {
+	VolumeName, DeviceObject, InstallDate string
 }
 
 // volumeNames is what Windows knows about volumes: the id behind a drive
@@ -60,9 +85,9 @@ type volumeNames struct {
 	free func(id string) (int64, error)
 }
 
-func shadowStorageOf(volumes []string, rows []shadowStorageRow, names volumeNames) map[string]ShadowStorage {
+func shadowStorageOf(shadows map[string]string, rows []shadowStorageRow, copies []shadowCopyRow, names volumeNames) map[string]ShadowStorage {
 	found := map[string]ShadowStorage{}
-	for _, volume := range volumes {
+	for volume, root := range shadows {
 		id, err := names.id(volume)
 		if err != nil {
 			continue
@@ -78,11 +103,43 @@ func shadowStorageOf(volumes []string, rows []shadowStorageRow, names volumeName
 			if storage.Volume = names.name(id); storage.Volume == "" {
 				storage.Volume = volume
 			}
+			storage.OlderCopies = olderCopies(copies, id, root)
 			found[volume] = storage
 			break
 		}
 	}
 	return found
+}
+
+// olderCopies counts the copies of a volume made before the one with this root,
+// -1 when that cannot be told.
+func olderCopies(copies []shadowCopyRow, volumeID, root string) int {
+	var ours time.Time
+	var others []time.Time
+	for _, c := range copies {
+		if !strings.EqualFold(c.VolumeName, volumeID) {
+			continue
+		}
+		made := ParseWMIDateTime(c.InstallDate)
+		if made.IsZero() {
+			return -1
+		}
+		if strings.EqualFold(c.DeviceObject, root) {
+			ours = made
+		} else {
+			others = append(others, made)
+		}
+	}
+	if ours.IsZero() {
+		return -1
+	}
+	n := 0
+	for _, made := range others {
+		if made.Before(ours) {
+			n++
+		}
+	}
+	return n
 }
 
 func (row shadowStorageRow) storage(names volumeNames) (ShadowStorage, bool) {
@@ -132,4 +189,29 @@ func volumeIDOfRef(ref string) string {
 		return ""
 	}
 	return strings.ReplaceAll(id, `\\`, `\`)
+}
+
+// ParseWMIDateTime parses the CIM DATETIME form yyyymmddHHMMSS.mmmmmmsUUU,
+// where sUUU is the offset from UTC in minutes. A malformed value yields the
+// zero time.
+func ParseWMIDateTime(s string) time.Time {
+	if len(s) != 25 || s[14] != '.' || (s[21] != '+' && s[21] != '-') {
+		return time.Time{}
+	}
+	base, err := time.Parse("20060102150405", s[:14])
+	if err != nil {
+		return time.Time{}
+	}
+	micros, err := strconv.Atoi(s[15:21])
+	if err != nil {
+		return time.Time{}
+	}
+	offset, err := strconv.Atoi(s[22:25])
+	if err != nil {
+		return time.Time{}
+	}
+	if s[21] == '-' {
+		offset = -offset
+	}
+	return base.Add(time.Duration(micros)*time.Microsecond - time.Duration(offset)*time.Minute).UTC()
 }
