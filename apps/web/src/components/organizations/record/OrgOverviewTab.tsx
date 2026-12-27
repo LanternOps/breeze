@@ -558,22 +558,34 @@ export default function OrgOverviewTab({
             </h2>
             <div className="grid grid-cols-1 gap-1 rounded-lg border bg-card p-1 sm:grid-cols-2 2xl:grid-cols-4">
               {visibleAccount.map((stat) => (
-                <StatContainer
-                  key={stat.key}
-                  target={resolveTarget(stat.target)}
-                  testId={`org-overview-stat-${stat.key}`}
-                  className="block rounded-md px-3 py-2"
-                >
-                  <span className="block text-xs text-muted-foreground">{stat.label}</span>
-                  <span className="block text-sm font-semibold tabular-nums">{stat.value}</span>
-                  {stat.sub && (
-                    <span
-                      className={`block text-xs ${stat.subTone ? TONE_CLASS[stat.subTone] : 'text-muted-foreground'}`}
+                <div key={stat.key} className="flex flex-col">
+                  <StatContainer
+                    target={resolveTarget(stat.target)}
+                    testId={`org-overview-stat-${stat.key}`}
+                    className="block grow rounded-md px-3 py-2"
+                  >
+                    <span className="block text-xs text-muted-foreground">{stat.label}</span>
+                    <span className="block text-sm font-semibold tabular-nums">{stat.value}</span>
+                    {stat.sub && (
+                      <span
+                        className={`block text-xs ${stat.subTone ? TONE_CLASS[stat.subTone] : 'text-muted-foreground'}`}
+                      >
+                        {stat.sub}
+                      </span>
+                    )}
+                  </StatContainer>
+                  {/* Beside the link, not in it. */}
+                  {stat.key === 'invoices' && outstanding === 'failed' && (
+                    <button
+                      type="button"
+                      data-testid="org-overview-invoices-retry"
+                      onClick={() => void loadOutstanding()}
+                      className="self-start px-3 pb-2 text-xs text-primary hover:underline"
                     >
-                      {stat.sub}
-                    </span>
+                      {t('orgRecord.actions.retry')}
+                    </button>
                   )}
-                </StatContainer>
+                </div>
               ))}
             </div>
           </section>

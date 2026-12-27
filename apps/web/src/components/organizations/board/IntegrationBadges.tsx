@@ -121,12 +121,15 @@ export default function IntegrationBadges({
         const text = badge.state === 'not_linked' ? t('orgBoard.integrations.notLinked', { system }) : system;
         const page = INTEGRATION_PAGES[badge.system];
         const opens = page && can(page.permission.resource, page.permission.action) && (!page.partnerWide || canManagePartnerWide) ? page : undefined;
+        // A muted badge has its cause at the connector: the line above the table says it once.
+        const shownReason = badge.muted ? null : reasonText;
         const pill = {
           'data-testid': testId,
           'aria-label': ariaLabel,
           title,
           className: [
-            'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs leading-none',
+            'inline-flex gap-1 border px-2 py-0.5 text-xs',
+            shownReason ? 'items-start rounded-xl leading-tight' : 'items-center rounded-full leading-none',
             badge.state === 'not_linked' ? 'border-dashed text-muted-foreground' : 'border-border text-foreground',
             badge.muted ? 'opacity-60' : '',
             opens ? 'transition hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring' : '',
@@ -134,10 +137,16 @@ export default function IntegrationBadges({
         };
         const content = (
           <>
-            <span data-dot aria-hidden="true" className={`inline-block h-2 w-2 shrink-0 rounded-full ${DOT_CLASS[badge.state]}`} />
-            {text}
-            {/* A muted badge has its cause at the connector: the line above the table says it once. */}
-            {reasonText && !badge.muted && <span className="text-muted-foreground">{` · ${reasonText}`}</span>}
+            <span data-dot aria-hidden="true" className={`inline-block h-2 w-2 shrink-0 rounded-full ${shownReason ? 'mt-1' : ''} ${DOT_CLASS[badge.state]}`} />
+            {shownReason ? (
+              // One run of text, and a break anywhere: otherwise the longest word of the reason widens the table.
+              <span>
+                {text}
+                <span className="[overflow-wrap:anywhere] text-muted-foreground">{` · ${shownReason}`}</span>
+              </span>
+            ) : (
+              text
+            )}
           </>
         );
         return opens ? (

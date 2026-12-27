@@ -105,6 +105,19 @@ describe('IntegrationBadges', () => {
     expect(pill('xero').textContent).toBe('Xero');
   });
 
+  // jsdom has no layout. In a browser the longest word of a reason made the column, and so the table, wider.
+  it('lets the reason wrap anywhere, in one run of text with the name, so that it does not make the column wider', () => {
+    render(<IntegrationBadges row={row([badge({ system: 'm365', state: 'pending', reason: 'consent_pending' }), badge({ system: 'xero' })])} />);
+    const reason = screen.getByText(/Waiting for Microsoft consent/);
+    expect(reason).toHaveClass('[overflow-wrap:anywhere]');
+    expect(reason.parentElement).toHaveTextContent(/^Microsoft 365 · Waiting for Microsoft consent$/);
+    expect(reason.parentElement!.parentElement).toBe(pill('m365'));
+    expect(pill('m365')).toHaveAttribute('title', 'Waiting for Microsoft consent');
+    // More than one line in a pill with round ends would not look like one; a badge without a reason stays as it was.
+    expect(pill('m365')).not.toHaveClass('rounded-full');
+    expect(pill('xero')).toHaveClass('rounded-full');
+  });
+
   it.each([
     ['quickbooks', '/integrations#quickbooks'],
     ['xero', '/integrations#xero'],

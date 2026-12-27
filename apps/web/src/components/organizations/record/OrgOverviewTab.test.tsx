@@ -290,6 +290,31 @@ describe('OrgOverviewTab — account row (#9020)', () => {
     await waitFor(() => expect(stat.textContent).toContain('$75.00'));
   });
 
+  it('Try again stands at the amount itself when only that read failed, outside the link, and reads only the amount', async () => {
+    let broken = true;
+    const answer = () => (broken ? json({}, 500) : invoiceTotals([{ currencyCode: 'USD', amount: '75.00' }]));
+    const orgFetch = fetchFor({ invoiceTotals: answer });
+    renderTab(invoicesSummary('75.00'), orgFetch);
+    const retry = await screen.findByTestId('org-overview-invoices-retry');
+    expect(retry).toHaveTextContent('Try again');
+    expect(retry.closest('a')).toBeNull();
+    const stat = () => screen.getByTestId('org-overview-stat-invoices');
+    expect(stat()).toHaveAttribute('href', '#billing');
+
+    vi.mocked(orgFetch).mockClear();
+    fireEvent.click(retry);
+    await waitFor(() => expect(orgFetch).toHaveBeenCalled());
+    // Still failed: the button is there for another press.
+    expect(await screen.findByTestId('org-overview-invoices-retry')).toBeInTheDocument();
+    expect(stat().textContent).toContain("Couldn't load the amount");
+
+    broken = false;
+    fireEvent.click(screen.getByTestId('org-overview-invoices-retry'));
+    await waitFor(() => expect(stat().textContent).toContain('$75.00'));
+    expect(screen.queryByTestId('org-overview-invoices-retry')).toBeNull();
+    expect(vi.mocked(orgFetch).mock.calls.map(([path]) => path)).toEqual(['/invoices/totals', '/invoices/totals']);
+  });
+
   it('Retry keeps an amount that is there while it is read again, and asks for none without the section', async () => {
     let reads = 0;
     const second = new Promise<Response>(() => undefined);
@@ -790,6 +815,21 @@ describe('OrgOverviewTab — recent activity names what it links', () => {
     granted.add('users:read');
     const section = await feed(entry({ action, details }));
     expect(section.getByRole('link', { name: 'Dana Reed' })).toHaveAttribute('href', `/settings/users#${USER_ID}`);
+  });
+
+  it('names an organization that the entry says was merged into this one, without a link to a page that is gone', async () => {
+    granted.add('organizations:read');
+    try {
+      const section = await feed(entry({
+        action: 'org.merge.requested',
+        resource: { type: 'organization', id: DEVICE_ID, name: 'Merged Away Ltd' },
+        details: { survivorId: ORG_ID, survivorName: 'Acme Dental' },
+      }));
+      expect(section.getByText('Merged Away Ltd')).toBeTruthy();
+      expect(section.queryByRole('link', { name: 'Merged Away Ltd' })).toBeNull();
+    } finally {
+      granted.delete('organizations:read');
+    }
   });
 
   it('gives an agent no link to a user, and draws nothing for a resource without a name', async () => {
