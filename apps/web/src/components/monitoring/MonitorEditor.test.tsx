@@ -15,7 +15,7 @@ vi.mock('../../stores/auth', () => ({
   useAuthStore: (selector: (s: unknown) => unknown) => selector({ user: authUser }),
 }));
 vi.mock('../../stores/orgStore', () => ({
-  useOrgStore: (selector: (s: { currentOrgId: string | null }) => unknown) => selector({ currentOrgId: 'org-1' }),
+  useOrgStore: (selector: (s: unknown) => unknown) => selector({ currentOrgId: 'org-1', organizations: [{ id: 'org-1', name: 'Contoso' }] }),
 }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
@@ -76,11 +76,11 @@ const MONITOR_M1_FIXTURE = {
 };
 
 describe('MonitorEditor back link (#7158 a11y)', () => {
-  it('gives the icon-only back-to-monitors link an accessible name', async () => {
+  it('leads back to the monitors from the breadcrumb', async () => {
     fetchMock.mockImplementation(async (input: string) => defaultFetchImpl(input));
     render(<MonitorEditor />);
 
-    expect(await screen.findByRole('link', { name: 'Back to Monitors' })).toHaveAttribute(
+    expect(await screen.findByRole('link', { name: 'Monitors' })).toHaveAttribute(
       'href',
       '/alerts/monitors',
     );
@@ -172,7 +172,7 @@ describe('MonitorEditor (#5289)', () => {
 
   it.each([
     { orgId: null, partnerId: 'partner-1', label: 'Partner-wide' },
-    { orgId: 'org-1', partnerId: null, label: 'Organization' },
+    { orgId: 'org-1', partnerId: null, label: 'Contoso' },
   ])('shows the saved monitor owner in the detail header ($label)', async ({ orgId, partnerId, label }) => {
     fetchMock.mockImplementation(async (input: string) => {
       if (input === '/monitor-definitions/m1') return json({ data: { ...MONITOR_M1_FIXTURE, orgId, partnerId } });
@@ -181,6 +181,21 @@ describe('MonitorEditor (#5289)', () => {
     render(<MonitorEditor monitorId="m1" />);
     await waitFor(() => expect(screen.getByTestId('monitor-editor-name')).toHaveValue('Disk full'));
     expect(screen.getByTestId('scope-badge')).toHaveTextContent(label);
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Disk full');
+    // The kind cannot be changed, and the form says why.
+    expect(screen.getByLabelText('Kind')).toHaveAccessibleDescription(/kind is set when a monitor is created/i);
+  });
+
+  it('"Test on a device" opens the test also while Activity is open', async () => {
+    fetchMock.mockImplementation(async (input: string) => input === '/monitor-definitions/m1'
+      ? json({ data: MONITOR_M1_FIXTURE }) : defaultFetchImpl(input));
+    window.location.hash = '#activity';
+    try {
+      render(<MonitorEditor monitorId="m1" />);
+      fireEvent.click(await screen.findByTestId('monitor-editor-test-open'));
+      expect(await screen.findByTestId('monitor-editor-test-panel')).toBeInTheDocument();
+      expect(screen.getByRole('tab', { name: 'Settings' })).toHaveAttribute('aria-selected', 'true');
+    } finally { window.history.replaceState(null, '', '/'); }
   });
 
   const escalationPolicies = [
@@ -437,7 +452,14 @@ describe('MonitorEditor (#5289)', () => {
     expect(screen.getByTestId('monitor-editor-deployed-card')).toBeInTheDocument();
     expect(screen.getByText('Site Policy')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByTestId('monitor-editor-detach-a1'));
+    fireEvent.click(screen.getByRole('button', { name: 'Detach from Site Policy' }));
+    // Asked first, naming the monitor, the policy and what stops.
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(false);
+    const question = screen.getByTestId('monitor-editor-detach-dialog');
+    expect(question).toHaveTextContent('Disk full');
+    expect(question).toHaveTextContent('Site Policy');
+    expect(question).toHaveTextContent('its alerts stop');
+    fireEvent.click(screen.getByTestId('monitor-editor-detach-confirm'));
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(
         '/monitor-definitions/m1/attachments/a1',
@@ -484,6 +506,7 @@ describe('MonitorEditor (#5289)', () => {
     await waitFor(() => expect(screen.getByTestId('monitor-editor-name')).toHaveValue('Disk full'));
 
     fireEvent.click(screen.getByTestId('monitor-editor-detach-a1'));
+    fireEvent.click(screen.getByTestId('monitor-editor-detach-confirm'));
 
     await waitFor(() => expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
     // The row must stay listed — a failed detach is not a detach.
@@ -526,6 +549,7 @@ describe('MonitorEditor (#5289)', () => {
     await waitFor(() => expect(screen.getByTestId('monitor-editor-name')).toHaveValue('Disk full'));
 
     fireEvent.click(screen.getByTestId('monitor-editor-detach-a1'));
+    fireEvent.click(screen.getByTestId('monitor-editor-detach-confirm'));
 
     await waitFor(() => expect(screen.getByText('Policy not found')).toBeInTheDocument());
     // The row must stay listed — a failed detach is not a detach.

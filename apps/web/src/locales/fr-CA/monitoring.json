@@ -154,6 +154,7 @@
       "settings": "Paramètres",
       "activity": "Activité"
     },
+    "kindFixed": "Le type est défini à la création du moniteur. Pour surveiller autre chose, créez un nouveau moniteur.",
     "fields": {
       "match": "Correspondance",
       "name": "Nom",
@@ -189,8 +190,7 @@
       "create": "Créer un moniteur",
       "test": "Tester sur un appareil",
       "deploy": "Déployer vers…",
-      "delete": "Supprimer",
-      "backToMonitors": "Retour aux moniteurs"
+      "delete": "Supprimer"
     },
     "errors": {
       "load": "Impossible de charger le moniteur",
@@ -207,7 +207,7 @@
     "deleted": "Moniteur supprimé",
     "detached": "Moniteur détaché",
     "loading": "Chargement du moniteur…",
-    "noAttachments": "Pas encore déployé dans une politique.",
+    "noAttachments": "Pas encore joint à une politique de configuration.",
     "testResult": {
       "triggered": "Condition remplie sur {{device}}",
       "notTriggered": "Condition non remplie sur {{device}}"
@@ -468,6 +468,9 @@
     "attached": "Moniteur joint",
     "cancel": "Annuler",
     "detachConfirm": "Détacher de {{policy}}?",
+    "detach": "Détacher",
+    "detachFrom": "Détacher de {{policy}}",
+    "detachMessage": "Le moniteur « {{name}} » ne surveille plus les appareils qui le reçoivent de « {{policy}} » : ses alertes s’y arrêtent, sauf si une autre politique de configuration le joint encore.",
     "errors": {
       "loadGroups": "Impossible de charger les groupes d’appareils.",
       "loadSites": "Impossible de charger les sites.",
@@ -598,6 +601,8 @@
       "title": "Épisodes",
       "empty": "Aucun épisode sur cet appareil pour l’instant.",
       "loadFailed": "Impossible de charger les épisodes de cet appareil.",
+      "openAlert": "Ouvrir l’alerte",
+      "noAlert": "Aucune alerte",
       "endReason": {
         "recovered": "Rétabli",
         "monitorDetached": "Moniteur détaché"

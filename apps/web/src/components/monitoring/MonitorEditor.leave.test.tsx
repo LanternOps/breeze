@@ -79,7 +79,7 @@ describe('leaving the monitor editor', () => {
     await screen.findByTestId('monitor-editor-name');
     rename('Renamed');
     fireEvent.click(screen.getByTestId('monitor-editor-delete'));
-    expect(screen.getByText(/It is attached to 1 policy/)).toBeInTheDocument();
+    expect(screen.getByText(/It is attached to 1 configuration policy/)).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('monitor-editor-delete-confirm'));
     await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/alerts/monitors'));
     expect(confirm).not.toHaveBeenCalled();

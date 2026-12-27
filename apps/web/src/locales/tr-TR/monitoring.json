@@ -154,6 +154,7 @@
       "settings": "Ayarlar",
       "activity": "Etkinlik"
     },
+    "kindFixed": "Tür, monitör oluşturulurken belirlenir. Başka bir şeyi izlemek için yeni bir monitör oluşturun.",
     "fields": {
       "match": "Eşleşme",
       "name": "Ad",
@@ -189,8 +190,7 @@
       "create": "Monitör oluştur",
       "test": "Bir cihazda test et",
       "deploy": "Şuraya dağıt…",
-      "delete": "Sil",
-      "backToMonitors": "Monitörlere Dön"
+      "delete": "Sil"
     },
     "errors": {
       "load": "Monitör yüklenemedi",
@@ -207,7 +207,7 @@
     "deleted": "Monitör silindi",
     "detached": "Monitör kaldırıldı",
     "loading": "Monitör yükleniyor…",
-    "noAttachments": "Henüz herhangi bir politikaya dağıtılmadı.",
+    "noAttachments": "Henüz hiçbir yapılandırma politikasına eklenmedi.",
     "testResult": {
       "triggered": "{{device}} üzerinde koşul karşılandı",
       "notTriggered": "{{device}} üzerinde koşul karşılanmadı"
@@ -468,6 +468,9 @@
     "attached": "Monitör eklendi",
     "cancel": "İptal",
     "detachConfirm": "{{policy}} politikasından kaldırılsın mı?",
+    "detach": "Kaldır",
+    "detachFrom": "{{policy}} politikasından kaldır",
+    "detachMessage": "“{{name}}” monitörü, onu “{{policy}}” üzerinden alan cihazları artık izlemez: başka bir yapılandırma politikası onu hâlâ eklemiyorsa uyarıları orada durur.",
     "errors": {
       "loadGroups": "Cihaz grupları yüklenemedi.",
       "loadSites": "Konumlar yüklenemedi.",
@@ -598,6 +601,8 @@
       "title": "Olaylar",
       "empty": "Bu cihazda henüz olay yok.",
       "loadFailed": "Bu cihazın olayları yüklenemedi.",
+      "openAlert": "Uyarıyı aç",
+      "noAlert": "Uyarı yok",
       "endReason": {
         "recovered": "Düzeldi",
         "monitorDetached": "İzleyici ayrıldı"

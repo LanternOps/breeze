@@ -154,6 +154,7 @@
       "settings": "Configuración",
       "activity": "Actividad"
     },
+    "kindFixed": "El tipo se define al crear el monitor. Para vigilar otra cosa, cree un monitor nuevo.",
     "fields": {
       "match": "Coincidencia",
       "name": "Nombre",
@@ -189,8 +190,7 @@
       "create": "Crear monitor",
       "test": "Probar en un dispositivo",
       "deploy": "Desplegar en…",
-      "delete": "Eliminar",
-      "backToMonitors": "Volver a monitores"
+      "delete": "Eliminar"
     },
     "errors": {
       "load": "No se pudo cargar el monitor",
@@ -207,7 +207,7 @@
     "deleted": "Monitor eliminado",
     "detached": "Monitor separado",
     "loading": "Cargando monitor…",
-    "noAttachments": "Aún no está desplegado en ninguna política.",
+    "noAttachments": "Aún no está adjunto a ninguna política de configuración.",
     "testResult": {
       "triggered": "Condición cumplida en {{device}}",
       "notTriggered": "Condición no cumplida en {{device}}"
@@ -468,6 +468,9 @@
     "attached": "Monitor adjuntado",
     "cancel": "Cancelar",
     "detachConfirm": "¿Separar de {{policy}}?",
+    "detach": "Separar",
+    "detachFrom": "Separar de {{policy}}",
+    "detachMessage": "El monitor “{{name}}” deja de vigilar los dispositivos que lo reciben de “{{policy}}”: allí se detienen sus alertas, salvo que otra política de configuración todavía lo adjunte.",
     "errors": {
       "loadGroups": "No se pudieron cargar los grupos de dispositivos.",
       "loadSites": "No se pudieron cargar los sitios.",
@@ -598,6 +601,8 @@
       "title": "Episodios",
       "empty": "Aún no hay episodios en este dispositivo.",
       "loadFailed": "No se pudieron cargar los episodios de este dispositivo.",
+      "openAlert": "Abrir la alerta",
+      "noAlert": "Sin alerta",
       "endReason": {
         "recovered": "Recuperado",
         "monitorDetached": "Monitor desvinculado"

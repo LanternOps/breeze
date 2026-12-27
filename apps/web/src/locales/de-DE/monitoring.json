@@ -154,6 +154,7 @@
       "settings": "Einstellungen",
       "activity": "Aktivität"
     },
+    "kindFixed": "Die Art wird beim Erstellen eines Monitors festgelegt. Um etwas anderes zu überwachen, erstellen Sie einen neuen Monitor.",
     "fields": {
       "match": "Bedingung",
       "name": "Name",
@@ -189,8 +190,7 @@
       "create": "Monitor erstellen",
       "test": "Auf einem Gerät testen",
       "deploy": "Bereitstellen für…",
-      "delete": "Löschen",
-      "backToMonitors": "Zurück zu Monitoren"
+      "delete": "Löschen"
     },
     "errors": {
       "load": "Monitor konnte nicht geladen werden",
@@ -207,7 +207,7 @@
     "deleted": "Monitor gelöscht",
     "detached": "Monitor gelöst",
     "loading": "Monitor wird geladen…",
-    "noAttachments": "Noch nicht für eine Richtlinie bereitgestellt.",
+    "noAttachments": "Noch keiner Konfigurationsrichtlinie zugewiesen.",
     "testResult": {
       "triggered": "Bedingung erfüllt auf {{device}}",
       "notTriggered": "Bedingung nicht erfüllt auf {{device}}"
@@ -468,6 +468,9 @@
     "attached": "Monitor angehängt",
     "cancel": "Abbrechen",
     "detachConfirm": "Von {{policy}} lösen?",
+    "detach": "Lösen",
+    "detachFrom": "Von {{policy}} lösen",
+    "detachMessage": "Der Monitor „{{name}}“ überwacht die Geräte nicht mehr, die ihn über „{{policy}}“ erhalten: Seine Alarme enden dort, sofern ihn keine andere Konfigurationsrichtlinie mehr zuweist.",
     "errors": {
       "loadGroups": "Gerätegruppen konnten nicht geladen werden.",
       "loadSites": "Standorte konnten nicht geladen werden.",
@@ -598,6 +601,8 @@
       "title": "Episoden",
       "empty": "Noch keine Episoden auf diesem Gerät.",
       "loadFailed": "Die Episoden dieses Geräts konnten nicht geladen werden.",
+      "openAlert": "Alarm öffnen",
+      "noAlert": "Kein Alarm",
       "endReason": {
         "recovered": "Erholt",
         "monitorDetached": "Monitor getrennt"

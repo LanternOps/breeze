@@ -154,6 +154,7 @@
       "settings": "Impostazioni",
       "activity": "Attività"
     },
+    "kindFixed": "Il tipo viene impostato alla creazione del monitor. Per controllare altro, crea un nuovo monitor.",
     "fields": {
       "match": "Corrispondenza",
       "name": "Nome",
@@ -189,8 +190,7 @@
       "create": "Crea monitor",
       "test": "Prova su un dispositivo",
       "deploy": "Distribuisci a…",
-      "delete": "Elimina",
-      "backToMonitors": "Torna ai monitor"
+      "delete": "Elimina"
     },
     "errors": {
       "load": "Impossibile caricare il monitor",
@@ -207,7 +207,7 @@
     "deleted": "Monitor eliminato",
     "detached": "Monitor scollegato",
     "loading": "Caricamento monitor…",
-    "noAttachments": "Non ancora distribuito in nessun criterio.",
+    "noAttachments": "Non ancora collegato a nessun criterio di configurazione.",
     "testResult": {
       "triggered": "Condizione soddisfatta su {{device}}",
       "notTriggered": "Condizione non soddisfatta su {{device}}"
@@ -468,6 +468,9 @@
     "attached": "Monitor collegato",
     "cancel": "Annulla",
     "detachConfirm": "Scollegare da {{policy}}?",
+    "detach": "Scollega",
+    "detachFrom": "Scollega da {{policy}}",
+    "detachMessage": "Il monitor “{{name}}” non controlla più i dispositivi che lo ricevono da “{{policy}}”: lì i suoi avvisi si interrompono, a meno che un altro criterio di configurazione lo colleghi ancora.",
     "errors": {
       "loadGroups": "Impossibile caricare i gruppi di dispositivi.",
       "loadSites": "Impossibile caricare i siti.",
@@ -598,6 +601,8 @@
       "title": "Episodi",
       "empty": "Ancora nessun episodio su questo dispositivo.",
       "loadFailed": "Impossibile caricare gli episodi di questo dispositivo.",
+      "openAlert": "Apri l’avviso",
+      "noAlert": "Nessun avviso",
       "endReason": {
         "recovered": "Ripristinato",
         "monitorDetached": "Monitor scollegato"

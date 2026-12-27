@@ -123,6 +123,8 @@ describe('MonitorActivityTab (#5290)', () => {
       'monitor-activity-episode-ep-new',
       'monitor-activity-episode-ep-old',
     ]);
+    const alerts = screen.getAllByRole('link', { name: 'Open the alert' });
+    expect(alerts[0]).toHaveAttribute('href', `/alerts/${EPISODES.find((ep) => ep.id === 'ep-new')!.alertId}`);
   });
 
   it('shows the empty state when the monitor has never evaluated', async () => {

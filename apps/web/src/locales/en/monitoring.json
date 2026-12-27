@@ -154,6 +154,7 @@
       "settings": "Settings",
       "activity": "Activity"
     },
+    "kindFixed": "The kind is set when a monitor is created. To watch something else, create a new monitor.",
     "fields": {
       "match": "Match",
       "name": "Name",
@@ -189,8 +190,7 @@
       "create": "Create monitor",
       "test": "Test on a device",
       "deploy": "Deploy to…",
-      "delete": "Delete",
-      "backToMonitors": "Back to Monitors"
+      "delete": "Delete"
     },
     "errors": {
       "load": "Failed to load monitor",
@@ -207,7 +207,7 @@
     "deleted": "Monitor deleted",
     "detached": "Monitor detached",
     "loading": "Loading monitor…",
-    "noAttachments": "Not deployed to any policy yet.",
+    "noAttachments": "Not deployed to any configuration policy yet.",
     "testResult": {
       "triggered": "Condition met on {{device}}",
       "notTriggered": "Condition not met on {{device}}"
@@ -468,6 +468,9 @@
     "attached": "Monitor attached",
     "cancel": "Cancel",
     "detachConfirm": "Detach from {{policy}}?",
+    "detach": "Detach",
+    "detachFrom": "Detach from {{policy}}",
+    "detachMessage": "The monitor “{{name}}” no longer watches the devices that get it from “{{policy}}”: its alerts stop there, unless another configuration policy still attaches it.",
     "errors": {
       "loadGroups": "Couldn't load device groups.",
       "loadSites": "Couldn't load sites.",
@@ -598,6 +601,8 @@
       "title": "Episodes",
       "empty": "No episodes on this device yet.",
       "loadFailed": "The episodes of this device could not be loaded.",
+      "openAlert": "Open the alert",
+      "noAlert": "No alert",
       "endReason": {
         "recovered": "Recovered",
         "monitorDetached": "Monitor detached"
