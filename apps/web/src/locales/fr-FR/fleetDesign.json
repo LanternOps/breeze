@@ -62,7 +62,12 @@
         "invalidRecipients": "Votre compte n'a pas pu être défini comme destinataire du designer. Ajoutez-en un dans Paramètres → Agents IA."
       }
     },
-    "evidenceTruncated": "Les preuves ont été tronquées — cette conception n'a pas vu l'ensemble du parc."
+    "evidenceTruncated": "Les preuves ont été tronquées — cette conception n'a pas vu l'ensemble du parc.",
+    "sitesLoadError": "Impossible de charger les sites.",
+    "runFailed": "L’exécution s’est terminée sans conception de flotte.",
+    "openRun": "Ouvrir l’exécution",
+    "openDesign": "Ouvrir cette conception",
+    "newestOnly": "Seules les {{count}} conceptions les plus récentes sont affichées."
   },
   "sections": {
     "found": "Ce qui a été trouvé",
@@ -133,7 +138,9 @@
     "rollback": "Annuler ce qui a été appliqué",
     "rollbackDone": "{{count}} élément(s) annulé(s).",
     "rollbackRefused": "Certains éléments n'ont pas pu être annulés :",
-    "close": "Fermer"
+    "close": "Fermer",
+    "rollbackConfirmTitle": "Annuler cette conception ?",
+    "rollbackConfirmBody": "Les groupes d’appareils, stratégies et rôles définis par cette conception sont annulés. Ce qui a changé depuis reste tel quel, et les scripts créés restent dans la bibliothèque."
   },
   "errors": {
     "genericPreview": "Échec de l'aperçu de cette conception de flotte.",

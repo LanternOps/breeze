@@ -62,7 +62,12 @@
         "invalidRecipients": "Non è stato possibile impostare il tuo account come destinatario del designer. Aggiungine uno in Impostazioni → Agenti IA."
       }
     },
-    "evidenceTruncated": "Le evidenze sono state troncate — questa progettazione non ha visto l'intera flotta."
+    "evidenceTruncated": "Le evidenze sono state troncate — questa progettazione non ha visto l'intera flotta.",
+    "sitesLoadError": "Impossibile caricare le sedi.",
+    "runFailed": "L’esecuzione è terminata senza una progettazione flotta.",
+    "openRun": "Apri l’esecuzione",
+    "openDesign": "Apri questa progettazione",
+    "newestOnly": "Sono mostrate solo le {{count}} progettazioni più recenti."
   },
   "sections": {
     "found": "Cosa è stato trovato",
@@ -133,7 +138,9 @@
     "rollback": "Ripristina quanto applicato",
     "rollbackDone": "{{count}} elemento/i ripristinato/i.",
     "rollbackRefused": "Alcuni elementi non è stato possibile ripristinarli:",
-    "close": "Chiudi"
+    "close": "Chiudi",
+    "rollbackConfirmTitle": "Ripristinare questa progettazione?",
+    "rollbackConfirmBody": "I gruppi di dispositivi, i criteri e i ruoli impostati da questa progettazione vengono annullati. Ciò che è cambiato da allora resta com’è e gli script creati restano nella libreria."
   },
   "errors": {
     "genericPreview": "Anteprima di questa progettazione flotta non riuscita.",

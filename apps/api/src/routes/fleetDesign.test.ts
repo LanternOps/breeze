@@ -444,7 +444,7 @@ describe('GET /ai/fleet-design', () => {
     const rows = [
       { reportRunId: REPORT_RUN_ID, reportId: REPORT_ID, orgId: ORG_ID, summary: { summary: fleetDesignSummary() } },
     ];
-    selectMock.mockReturnValueOnce(selectChain(rows));
+    selectMock.mockReturnValueOnce(selectChain(rows.map((r) => ({ ...r, appliedCount: 2 }))));
     const app = buildApp();
 
     const res = await app.request(`/ai/fleet-design?orgId=${ORG_ID}`);
@@ -460,7 +460,18 @@ describe('GET /ai/fleet-design', () => {
       watchCount: 1,
       ruleCount: 0,
       evidenceTruncated: false,
+      appliedCount: 2,
     }]);
+    expect(body.truncated).toBe(false);
+  });
+
+  it('says when there are more designs than the list holds', async () => {
+    selectMock.mockReturnValueOnce(selectChain(Array.from({ length: 101 }, () => (
+      { reportRunId: REPORT_RUN_ID, reportId: REPORT_ID, orgId: ORG_ID, summary: null, appliedCount: 0 }
+    ))));
+    const body = await (await buildApp().request(`/ai/fleet-design?orgId=${ORG_ID}`)).json();
+    expect(body.items).toHaveLength(100);
+    expect(body.truncated).toBe(true);
   });
 
   it('returns an empty list for ?orgId= outside the caller\'s access', async () => {
@@ -468,7 +479,7 @@ describe('GET /ai/fleet-design', () => {
     const res = await app.request(`/ai/fleet-design?orgId=${OTHER_ORG_ID}`);
 
     expect(res.status).toBe(200);
-    await expect(res.json()).resolves.toEqual({ items: [] });
+    await expect(res.json()).resolves.toEqual({ items: [], truncated: false });
     expect(selectMock).not.toHaveBeenCalled();
   });
 });
@@ -499,6 +510,42 @@ describe('GET /ai/fleet-design/:reportRunId', () => {
     expect(body.reportRunId).toBe(REPORT_RUN_ID);
     expect(body.markdown).toBe('## What was found\n');
     expect(body.downloadPath).toBe(`/api/reports/runs/${REPORT_RUN_ID}/download`);
+  });
+
+  describe('deviceNames', () => {
+    const withDevices = () => {
+      const summary = fleetDesignSummary() as { fleetDesign: { outcome: { sections: Record<string, unknown> } } };
+      summary.fleetDesign.outcome.sections.unsure = { roleCorrections: [{ deviceId: 'd3' }], unreachableDevices: ['d4', 'd5'] };
+      loadFleetDesignReportMock.mockResolvedValue({ reportRunId: REPORT_RUN_ID, reportId: REPORT_ID, orgId: ORG_ID, summary, generatedAt: null });
+      selectMock.mockReturnValueOnce(selectChain([
+        { id: 'd3', hostname: 'FILE-01', displayName: 'File server', siteId: SITE_ID },
+        { id: 'd4', hostname: 'KIOSK-02', displayName: null, siteId: 'another-site' },
+      ]));
+    };
+    const read = async (permissions: Array<{ resource: string; action: string }>, authOverrides = {}) => {
+      const app = new Hono();
+      app.use('*', async (c, next) => { c.set('permissions', { permissions } as never); await next(); });
+      app.route('/', buildApp(authOverrides));
+      return (await (await app.request(`/ai/fleet-design/${REPORT_RUN_ID}`)).json()).deviceNames;
+    };
+    const DEVICES_READ = [{ resource: 'devices', action: 'read' }];
+
+    it('names the devices of the design for a reader of devices', async () => {
+      withDevices();
+      expect(await read(DEVICES_READ)).toEqual({ d3: 'File server', d4: 'KIOSK-02' });
+    });
+
+    it('sends none without devices:read, and does not look them up', async () => {
+      withDevices();
+      expect(await read([])).toEqual({});
+      expect(selectMock).not.toHaveBeenCalled();
+      selectMock.mockReset();
+    });
+
+    it('leaves out a device of a site the reader may not see', async () => {
+      withDevices();
+      expect(await read(DEVICES_READ, { canAccessSite: (id: string) => id === SITE_ID })).toEqual({ d3: 'File server' });
+    });
   });
 });
 

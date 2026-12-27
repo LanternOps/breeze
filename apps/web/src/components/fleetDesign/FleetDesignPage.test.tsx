@@ -36,12 +36,17 @@ const rollbackMock = vi.fn();
 const fileAsDocumentMock = vi.fn();
 const getDesignerSetupMock = vi.fn();
 const enableDesignerMock = vi.fn();
+const fetchAllSitesMock = vi.fn();
+vi.mock('@/lib/fetchAllSites', () => ({ fetchAllSites: (...args: unknown[]) => fetchAllSitesMock(...args) }));
 const drawerHarness = vi.hoisted(() => ({ onApplied: () => {} }));
 
 vi.mock('@/lib/api/fleetDesign', () => ({
   getDesignerSetup: (...args: unknown[]) => getDesignerSetupMock(...args),
   enableDesigner: (...args: unknown[]) => enableDesignerMock(...args),
-  listDesigns: (...args: unknown[]) => listDesignsMock(...args),
+  listDesigns: async (...args: unknown[]) => {
+    const read = await listDesignsMock(...args);
+    return Array.isArray(read) ? { items: read, truncated: false } : read;
+  },
   getDesign: (...args: unknown[]) => getDesignMock(...args),
   listApplied: (...args: unknown[]) => listAppliedMock(...args),
   startDesignRun: (...args: unknown[]) => startDesignRunMock(...args),
@@ -113,6 +118,7 @@ const LIST_ITEM = {
   orgId: 'org-1',
   generatedAt: '2026-09-01T00:00:00.000Z',
   runId: 'agent-run-1',
+  appliedCount: 0,
   functionCount: 1,
   watchCount: 1,
   ruleCount: 1,
@@ -137,6 +143,7 @@ describe('FleetDesignPage', () => {
     listAppliedMock.mockResolvedValue([]);
     getDesignerSetupMock.mockResolvedValue({ status: 'ready', agentId: 'agent-1', canEnable: false });
     canWriteAgentsMock.mockReturnValue(true);
+    fetchAllSitesMock.mockResolvedValue([]);
   });
 
   // #6214: the page bootstraps its own designer agent instead of dead-ending
@@ -244,7 +251,7 @@ describe('FleetDesignPage', () => {
     for (const key of ['found', 'functions', 'monitoring', 'retired', 'automation', 'legacy', 'baseline', 'unsure']) {
       expect(screen.getByTestId(`fleet-design-section-${key}`)).toBeInTheDocument();
     }
-    expect(window.location.hash).toBe('#run-1');
+    expect(window.location.hash).toBe('#run-1&orgId=org-1');
   });
 
   it('renders the drift banner and table when the design carries drift (W05)', async () => {
@@ -438,6 +445,7 @@ describe('FleetDesignPage', () => {
       rollbackMock.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }));
       render(<FleetDesignPage />);
       fireEvent.click(await screen.findByTestId('fleet-design-header-rollback'));
+      fireEvent.click(await screen.findByTestId('fleet-design-rollback-confirm'));
       return () => act(async () => answer({ ok: true, status: 200, json: async () => REFUSED }));
     }
 
@@ -485,5 +493,101 @@ describe('FleetDesignPage', () => {
     render(<FleetDesignPage />);
     expect(await screen.findByTestId('fleet-design-section-found')).toBeInTheDocument();
     expect(screen.queryAllByTestId('fleet-design-evidence-truncated')).toHaveLength(evidenceTruncated ? 1 : 0);
+  });
+
+  it('shows how much of every design was applied, not only of the open one', async () => {
+    listDesignsMock.mockResolvedValue([{ ...LIST_ITEM, appliedCount: 4 }, { ...LIST_ITEM, reportRunId: 'run-2', appliedCount: 0 }]);
+    render(<FleetDesignPage />);
+    expect(await screen.findByTestId('fleet-design-applied-run-1')).toHaveTextContent('4');
+    expect(screen.getByTestId('fleet-design-applied-run-2')).toHaveTextContent('0');
+  });
+
+  it('says when the list ends at the newest designs, and only then', async () => {
+    listDesignsMock.mockResolvedValue({ items: [LIST_ITEM], truncated: true });
+    const { unmount } = render(<FleetDesignPage />);
+    expect(await screen.findByTestId('fleet-design-list-truncated')).toHaveTextContent('newest');
+    unmount();
+    listDesignsMock.mockResolvedValue({ items: [LIST_ITEM], truncated: false });
+    render(<FleetDesignPage />);
+    await screen.findByTestId('fleet-design-list-row-run-1');
+    expect(screen.queryByTestId('fleet-design-list-truncated')).toBeNull();
+  });
+
+  it('says that a started run failed and links to it', async () => {
+    startDesignRunMock.mockResolvedValue({ ok: true, status: 202, json: async () => ({ runId: 'agent-run-9' }) });
+    vi.mocked(fetchWithAuth).mockResolvedValue({ ok: true, json: async () => ({ data: { status: 'failed' } }) } as Response);
+    render(<FleetDesignPage />);
+    await screen.findByTestId('fleet-design-list-row-run-1');
+    fireEvent.click(screen.getByTestId('fleet-design-start-button'));
+    const failed = await screen.findByTestId('fleet-design-run-failed');
+    expect(failed.querySelector('a')).toHaveAttribute('href', '/ai-agents/runs/agent-run-9');
+    expect(screen.queryByTestId('fleet-design-running-row')).toBeNull();
+  });
+
+  it('asks before it rolls back', async () => {
+    listAppliedMock.mockResolvedValue([{ itemRef: 'functions:shared_workstation', status: 'applied' }]);
+    rollbackMock.mockResolvedValue({ ok: true, status: 200, json: async () => ({ rolledBack: [], refused: [] }) });
+    window.location.hash = '#run-1';
+    render(<FleetDesignPage />);
+    fireEvent.click(await screen.findByTestId('fleet-design-header-rollback'));
+    const confirm = await screen.findByTestId('fleet-design-rollback-confirm');
+    expect(rollbackMock).not.toHaveBeenCalled();
+    fireEvent.click(confirm);
+    await waitFor(() => expect(rollbackMock).toHaveBeenCalledWith('run-1'));
+  });
+
+  it('says that the sites could not be read and reads them again', async () => {
+    fetchAllSitesMock.mockRejectedValueOnce(new Error('down')).mockResolvedValue([{ id: 's1', name: 'Head office' }]);
+    render(<FleetDesignPage />);
+    fireEvent.click(await screen.findByTestId('fleet-design-sites-retry'));
+    expect(await screen.findByTestId('fleet-design-site-select')).toHaveTextContent('Head office');
+    expect(screen.queryByTestId('fleet-design-sites-error')).toBeNull();
+  });
+
+  it('never offers the sites of the previous organization', async () => {
+    fetchAllSitesMock.mockImplementation((path: string) =>
+      path.includes('org-1') ? Promise.resolve([{ id: 's1', name: 'Head office' }]) : new Promise(() => {}));
+    startDesignRunMock.mockReturnValue(new Promise(() => {}));
+    render(<FleetDesignPage />);
+    fireEvent.change(await screen.findByTestId('fleet-design-site-select'), { target: { value: 's1' } });
+    fireEvent.change(screen.getByTestId('fleet-design-org-select'), { target: { value: 'org-2' } });
+    expect(screen.queryByTestId('fleet-design-site-select')).toBeNull();
+    fireEvent.click(screen.getByTestId('fleet-design-start-button'));
+    expect(startDesignRunMock).toHaveBeenCalledWith('org-2', undefined);
+  });
+
+  it('turns the buttons of the open design off while another one loads', async () => {
+    listDesignsMock.mockResolvedValue([LIST_ITEM, { ...LIST_ITEM, reportRunId: 'run-3' }]);
+    window.location.hash = '#run-1';
+    render(<FleetDesignPage />);
+    expect(await screen.findByTestId('fleet-design-review-apply')).toBeEnabled();
+    getDesignMock.mockReturnValue(new Promise(() => {}));
+    fireEvent.click(await screen.findByTestId('fleet-design-list-row-run-3'));
+    for (const id of ['fleet-design-review-apply', 'fleet-design-download', 'fleet-design-file-document']) {
+      expect(screen.getByTestId(id)).toBeDisabled();
+    }
+  });
+
+  it('opens a linked design under its own organization', async () => {
+    getDesignMock.mockResolvedValue({ ...DETAIL, reportRunId: 'run-2', orgId: 'org-2' });
+    window.location.hash = '#run-2'; // a link made before links named the organization
+    render(<FleetDesignPage />);
+    await waitFor(() => expect(screen.getByTestId('fleet-design-org-select')).toHaveValue('org-2'));
+    expect(await screen.findByTestId('fleet-design-viewer')).toBeInTheDocument();
+    expect(listDesignsMock).toHaveBeenLastCalledWith('org-2');
+  });
+
+  it('follows the organization in the link also when the design cannot be read', async () => {
+    getDesignMock.mockRejectedValue(new Error('down'));
+    window.location.hash = '#run-2&orgId=org-2';
+    render(<FleetDesignPage />);
+    await waitFor(() => expect(screen.getByTestId('fleet-design-org-select')).toHaveValue('org-2'));
+    expect(getDesignMock).toHaveBeenCalledWith('run-2');
+  });
+
+  it('opens a row through a real link', async () => {
+    render(<FleetDesignPage />);
+    const row = await screen.findByTestId('fleet-design-list-row-run-1');
+    expect(row.querySelector('a')).toHaveAttribute('href', '#run-1&orgId=org-1');
   });
 });

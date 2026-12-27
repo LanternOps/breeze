@@ -170,6 +170,8 @@ describe('ApplyDrawer', () => {
 
     await waitFor(() => expect(screen.getByTestId('fleet-design-apply-drawer-rollback')).toBeTruthy());
     fireEvent.click(screen.getByTestId('fleet-design-apply-drawer-rollback'));
+    expect(rollbackMock).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByTestId('fleet-design-apply-drawer-rollback-confirm'));
 
     await waitFor(() => expect(rollbackMock).toHaveBeenCalledWith('run-1'));
     await waitFor(() => expect(screen.getByTestId('fleet-design-apply-drawer-rollback-result')).toBeTruthy());

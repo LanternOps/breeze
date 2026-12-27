@@ -7,6 +7,7 @@ import type {
   FleetDesignApproval,
   FleetDesignRollbackResult,
 } from "@breeze/shared";
+import { ConfirmDialog } from "../shared/ConfirmDialog";
 import { Drawer } from "../shared/Drawer";
 import { ActionError, runAction } from "@/lib/runAction";
 import { apply, previewApply, rollback } from "@/lib/api/fleetDesign";
@@ -52,6 +53,7 @@ export default function ApplyDrawer({ open, onClose, reportRunId, approvalBase, 
   const [applying, setApplying] = useState(false);
   const [result, setResult] = useState<FleetDesignApplyResult | null>(null);
   const [rollingBack, setRollingBack] = useState(false);
+  const [confirmRollback, setConfirmRollback] = useState(false);
   const [rollbackResult, setRollbackResult] = useState<FleetDesignRollbackResult | null>(null);
   // Set when either the preview or the apply request comes back 403
   // `{ error: 'scripts_write_required' }` (W04 #5654) — the caller's
@@ -173,6 +175,7 @@ export default function ApplyDrawer({ open, onClose, reportRunId, approvalBase, 
       // Already toasted.
     } finally {
       setRollingBack(false);
+      setConfirmRollback(false);
     }
   };
 
@@ -210,7 +213,7 @@ export default function ApplyDrawer({ open, onClose, reportRunId, approvalBase, 
                 {result.rollbackAvailable && !rollbackResult && (
                   <button
                     type="button"
-                    onClick={() => void handleRollback()}
+                    onClick={() => setConfirmRollback(true)}
                     disabled={rollingBack}
                     data-testid="fleet-design-apply-drawer-rollback"
                     className="mt-2 inline-flex items-center rounded-md border px-3 py-1.5 text-xs font-medium hover:bg-muted disabled:opacity-50"
@@ -388,6 +391,16 @@ export default function ApplyDrawer({ open, onClose, reportRunId, approvalBase, 
           </button>
         </div>
       )}
+      <ConfirmDialog
+        open={confirmRollback}
+        onClose={() => setConfirmRollback(false)}
+        onConfirm={() => void handleRollback()}
+        title={t("result.rollbackConfirmTitle")}
+        message={t("result.rollbackConfirmBody")}
+        confirmLabel={t("result.rollback")}
+        confirmTestId="fleet-design-apply-drawer-rollback-confirm"
+        isLoading={rollingBack}
+      />
     </Drawer>
   );
 }
