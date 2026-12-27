@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AiOperatorTaskListItemDto } from '@breeze/shared';
 
@@ -69,5 +69,113 @@ describe('OperatorTaskList', () => {
     fetchMock.mockResolvedValueOnce(json({ data: 'nope' }));
     render(<OperatorTaskList />);
     await waitFor(() => expect(screen.getByTestId('operator-task-list-error')).toBeInTheDocument());
+  });
+});
+
+describe('OperatorTaskList rows', () => {
+  it('names and links the device and the agent, and says what the task waits for', async () => {
+    fetchMock.mockResolvedValueOnce(json({ data: [
+      item('t1', { target: { deviceId: 'd1', label: 'WKS-042', detachedAt: null, detachedReason: null } }),
+      item('t2', { state: 'completed', waitReason: null, target: { deviceId: null, label: 'Dana Example', detachedAt: null, detachedReason: null } }),
+    ], nextCursor: null }));
+    render(<OperatorTaskList />);
+    const first = await screen.findByTestId('operator-task-list-item-t1');
+    expect(within(first).getByRole('link', { name: 'WKS-042' })).toHaveAttribute('href', '/devices/d1');
+    expect(within(first).getByRole('link', { name: 'Helpdesk' })).toHaveAttribute('href', '/settings/ai-agents#agent=a');
+    expect(first).toHaveTextContent('Waiting on: Approval');
+    // Links beside each other, never one inside the other.
+    expect(first.querySelector('a a')).toBeNull();
+
+    const second = screen.getByTestId('operator-task-list-item-t2');
+    expect(second).toHaveTextContent('Dana Example');
+    expect(within(second).queryByRole('link', { name: 'Dana Example' })).not.toBeInTheDocument();
+    expect(second).not.toHaveTextContent('Waiting on');
+  });
+});
+
+describe('OperatorTaskList live updates', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => {
+    vi.useRealTimers();
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+  });
+  const settle = () => act(async () => { for (let i = 0; i < 20; i += 1) await Promise.resolve(); });
+  const tick = async () => { await act(async () => { vi.advanceTimersByTime(10_000); }); await settle(); };
+
+  it('reads the list again while a task is not finished, and stops once all are', async () => {
+    fetchMock.mockResolvedValueOnce(json({ data: [item('t1', { state: 'running' })], nextCursor: null }));
+    render(<OperatorTaskList />);
+    await settle();
+    expect(screen.getByTestId('operator-task-list-item-t1')).toHaveTextContent('Running');
+    fetchMock.mockResolvedValueOnce(json({ data: [item('t1', { state: 'completed', waitReason: null })], nextCursor: null }));
+    await tick();
+    expect(screen.getByTestId('operator-task-list-item-t1')).toHaveTextContent('Completed');
+    await tick();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('lets a slow update finish instead of starting over at every tick', async () => {
+    fetchMock.mockResolvedValueOnce(json({ data: [item('t1', { state: 'running' })], nextCursor: null }));
+    render(<OperatorTaskList />);
+    await settle();
+    let answer!: (res: Response) => void;
+    fetchMock.mockReturnValueOnce(new Promise<Response>((resolve) => { answer = resolve; }));
+    await tick();
+    await tick();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    answer(json({ data: [item('t1', { state: 'completed', waitReason: null })], nextCursor: null }));
+    await settle();
+    expect(screen.getByTestId('operator-task-list-item-t1')).toHaveTextContent('Completed');
+  });
+
+  it('does not read while it is behind another tab of the page', async () => {
+    fetchMock.mockResolvedValueOnce(json({ data: [item('t1', { state: 'running' })], nextCursor: null }));
+    render(<OperatorTaskList active={false} />);
+    await settle();
+    await tick();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not read while the browser tab is hidden', async () => {
+    fetchMock.mockResolvedValueOnce(json({ data: [item('t1', { state: 'running' })], nextCursor: null }));
+    render(<OperatorTaskList />);
+    await settle();
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+    await tick();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the rows and says how old they are when an update fails, until one works again', async () => {
+    vi.setSystemTime(new Date('2026-10-20T12:00:00.000Z'));
+    fetchMock.mockResolvedValueOnce(json({ data: [item('t1', { state: 'running' })], nextCursor: null }));
+    render(<OperatorTaskList />);
+    await settle();
+    fetchMock.mockResolvedValueOnce(json({ error: 'x' }, 500));
+    await tick();
+    expect(screen.getByTestId('operator-task-list-item-t1')).toBeInTheDocument();
+    const note = screen.getByTestId('operator-task-list-refresh-failed');
+    expect(note).toHaveTextContent('could not be updated');
+    expect(note).toHaveTextContent('2026');
+    fetchMock.mockResolvedValueOnce(json({ data: [item('t1', { state: 'running' })], nextCursor: null }));
+    fireEvent.click(screen.getByTestId('operator-task-list-refresh-retry'));
+    await settle();
+    expect(screen.queryByTestId('operator-task-list-refresh-failed')).not.toBeInTheDocument();
+  });
+
+  it('keeps the pages that were loaded', async () => {
+    fetchMock
+      .mockResolvedValueOnce(json({ data: [item('t1', { state: 'running' })], nextCursor: 'CUR1' }))
+      .mockResolvedValueOnce(json({ data: [item('t2')], nextCursor: 'CUR2' }));
+    render(<OperatorTaskList />);
+    await settle();
+    fireEvent.click(screen.getByTestId('operator-task-list-more'));
+    await settle();
+    fetchMock
+      .mockResolvedValueOnce(json({ data: [item('t0', { state: 'running' })], nextCursor: 'CURA' }))
+      .mockResolvedValueOnce(json({ data: [item('t1'), item('t2')], nextCursor: 'CURB' }));
+    await tick();
+    expect(['t0', 't1', 't2'].map((id) => screen.queryByTestId(`operator-task-list-item-${id}`) !== null)).toEqual([true, true, true]);
+    expect(String(fetchMock.mock.calls[3]![0])).toContain('cursor=CURA');
+    expect(screen.getByTestId('operator-task-list-more')).toBeInTheDocument();
   });
 });
