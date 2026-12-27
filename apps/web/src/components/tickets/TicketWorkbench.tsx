@@ -172,6 +172,12 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
   // the write gate for the controls that were tickets:write-gated already.
   const merged = Boolean(ticket?.mergedIntoTicketId);
   const canEdit = canWrite && !merged;
+  const canWriteOrg = can('organizations', 'write');
+  const canMove = canEdit && canWriteOrg;
+  const currentUserId = useAuthStore((s) => s.user?.id);
+  // Read by the page's shortcuts, which open nothing the viewer could not send.
+  const canWriteRef = useRef(canWrite);
+  canWriteRef.current = canWrite;
   // The device's live state, read once for the Details panel and, below
   // 1024px, the endpoint line under the header.
   const canReadDevice = can('devices', 'read');
@@ -431,7 +437,7 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
   // old press (a previous ticket's `e`), never a new request.
   const mountResolveToken = useRef(resolveRequestToken);
   useEffect(() => {
-    if (resolveRequestToken && resolveRequestToken !== mountResolveToken.current) openResolveForm();
+    if (resolveRequestToken && resolveRequestToken !== mountResolveToken.current && canWriteRef.current) openResolveForm();
   }, [resolveRequestToken, openResolveForm]);
 
   // However the form opened (`e`, or Resolved in the status select), the note
@@ -455,7 +461,7 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
   const composeMode = composeRequest?.mode;
   useEffect(() => {
     if (!composeToken || !composeMode || composeToken === mountComposeToken.current) return;
-    if (formOpenRef.current) return;
+    if (formOpenRef.current || !canWriteRef.current) return;
     setFocusTab('conversation');
     setComposerFocus({ mode: composeMode, token: composeToken });
   }, [composeToken, composeMode, setFocusTab]);
@@ -897,6 +903,7 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
             merged,
             canEdit,
             canManage,
+            canMove,
             // The queue of all organizations opens tickets of each: only another one chosen is worth a word.
             otherOrgSelected: selectedOrg.scope === 'org' && selectedOrg.orgId !== ticket.orgId,
             editingSubject,
@@ -913,6 +920,7 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
                 config={config}
                 assignees={assignees}
                 merged={merged}
+                canWrite={canWrite}
                 statusValue={statusValue}
                 statusColor={headerStatusColor}
                 onStatusChange={onStatusChange}
@@ -970,6 +978,8 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
               focusCommentId={wide || focusTab === 'conversation' ? anchor : null}
               ticket={ticket}
               merged={merged}
+              canWrite={canWrite}
+              currentUserId={currentUserId}
               onSaveDescription={(description) => handleFieldSave({ description })}
               onEditComment={handleEditComment}
               onDeleteComment={handleDeleteComment}
@@ -981,6 +991,7 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
             zoneRef={composerZoneRef}
             ticket={ticket}
             merged={merged}
+            canWrite={canWrite}
             config={config}
             categories={categories}
             ai={ai}
@@ -1025,6 +1036,8 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
             ticket={ticket}
             merged={merged}
             canEdit={canEdit}
+            canWrite={canWrite}
+            canWriteOrg={canWriteOrg}
             mergedInto={mergedInto}
             categories={categories}
             currencyCode={orgs.find((o) => o.id === ticket.orgId)?.currencyCode}
@@ -1051,7 +1064,7 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
       </div>
 
       <TicketMoveOrgDialog
-        open={moveOrgOpen && !merged}
+        open={moveOrgOpen && canMove}
         onClose={() => setMoveOrgOpen(false)}
         ticketId={ticket.id}
         currentOrgId={ticket.orgId}

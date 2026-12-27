@@ -73,7 +73,7 @@ function Host({ links }: { links: TicketDetail['alertLinks'] }) {
       <TicketEndpointLine deviceId="dev-1" deviceHostname="ws-01" endpoint={endpoint} canRemote onOpenDetails={noop} />
       <TicketSituationColumn
         ticket={{ id: 't1', deviceId: 'dev-1', deviceHostname: 'ws-01', orgId: 'org-1', assignedTo: null, alertLinks } as unknown as TicketDetail}
-        merged={false} canEdit mergedInto={null as never} categories={[]} callerRevision={0} onCallerChanged={noop} onFieldSave={noop}
+        merged={false} canEdit canWrite canWriteOrg mergedInto={null as never} categories={[]} callerRevision={0} onCallerChanged={noop} onFieldSave={noop}
         onTypeChange={noop} onCategoryChange={noop} onChecklistCounts={noop} canSavePartnerWideChecklist={false} endpoint={endpoint}
         onConfirmDevice={noop} onContactConfirmed={noop}
         onAlertLinksChange={(next) => { onAlertsChanged(next); if (next) setAlertLinks(next); }}
