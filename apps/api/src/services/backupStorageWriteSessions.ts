@@ -64,7 +64,7 @@ import {
   reserveNewSnapshotId,
   type SnapshotIdReservation,
 } from './backupSnapshotIdReservations';
-import { markStartedOver } from './backupUnfinishedNotice';
+import { earlierBackupTooOld, markStartedOver } from './backupUnfinishedNotice';
 import { conditionalWriteProbeDue, readConditionalWrites, scheduleConditionalWriteProbe } from './backupStorageCapabilityProbe';
 import {
   MAX_PARTS,
@@ -604,6 +604,7 @@ export async function mintBackupWriteSession(
     const existing = await findReservedForJob(input.jobId);
     let snapshotId: string;
     let generationOfReservation: number;
+    let startsOver = false;
     if (existing) {
       // The redelivered session writes under the root recorded at the first
       // mint, never the destination's current one. One this server cannot
@@ -661,6 +662,8 @@ export async function mintBackupWriteSession(
         keyRoot,
       }, { now, random: deps.random });
       generationOfReservation = 1;
+      // The helper asks for an earlier backup only while it has a record of it.
+      startsOver = await earlierBackupTooOld(input.jobId, now);
     }
     const [g] = await db
       .select({ g: max(backupStorageSessions.generation) })
@@ -693,7 +696,9 @@ export async function mintBackupWriteSession(
       reservationGeneration: generationOfReservation,
       conditionalWrites,
     });
-    await db.update(backupJobs).set({ snapshotId, updatedAt: now }).where(eq(backupJobs.id, input.jobId));
+    await db.update(backupJobs)
+      .set({ snapshotId, updatedAt: now, ...(startsOver ? { seedResult: markStartedOver() } : {}) })
+      .where(eq(backupJobs.id, input.jobId));
     return { snapshotId, sessionId };
   });
   if ('refused' in minted) {

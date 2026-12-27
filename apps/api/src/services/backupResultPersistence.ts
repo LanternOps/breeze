@@ -1472,14 +1472,10 @@ async function applyBackupCommandResult(params: {
         AND ${backupJobs.seedOrdinal} = ${scalars.seedOrdinal} AND ${backupJobs.seedBaseEpoch} = ${scalars.seedBaseEpoch}
         THEN ${JSON.stringify({...scalars, emptySlice: true})}::jsonb ELSE ${JSON.stringify(scalars)}::jsonb END`
         : sql`${JSON.stringify(scalars)}::jsonb`;
-      // An ordinary job keeps the warning assigned above, not the stored value.
-      const ordinary = warning && terminalStatus === 'completed'
-        ? keepStartedOver({ warning })
-        : clearBackupWriterPhase();
       updateData.seedResult = sql`CASE WHEN ${backupJobs.seedOrdinal} IS NOT NULL THEN
         ${stored} || CASE WHEN ${backupJobs.seedResult}->'dispatch'->'autoSlice' = 'true'::jsonb
           THEN jsonb_build_object('dispatch', ${backupJobs.seedResult}->'dispatch') ELSE '{}'::jsonb END
-        ELSE ${ordinary} END`;
+        ELSE ${clearBackupWriterPhase()} END`;
     }
     const [row] = await db
       .update(backupJobs)

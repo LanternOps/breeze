@@ -44,9 +44,10 @@
   },
   "unfinishedBackup": {
     "startedOverLabel": "Ricominciato dall’inizio",
-    "startedOver": "Il backup precedente, non completato, ha più di 4,5 giorni e non può più essere continuato. Questo backup ricomincia dall’inizio. Cosa aiuta: una finestra di backup più lunga o nessuna, meno dati da salvare, una connessione più veloce o meno riavvii.",
+    "startedOver": "Il backup precedente, non completato, aveva più di 4,5 giorni e non è stato possibile continuarlo. Questo backup è ricominciato dall’inizio.",
+    "startedOverHelp": "Cosa aiuta: avviare prima l’esecuzione successiva (una pianificazione più frequente o “{{button}}”), salvare meno dati, usare una connessione più veloce, riavviare meno spesso il dispositivo.",
     "willNotFinishLabel": "Tempo insufficiente per finire",
-    "willNotFinish": "Alla velocità attuale questo backup richiede ancora circa {{need}}, ma deve finire entro {{left}}."
+    "willNotFinish": "Alla velocità attuale questo backup richiede ancora circa {{need}}, ma l’ultima esecuzione che può continuarlo deve iniziare entro {{left}} e può durare al massimo 24 ore."
   },
   "seedJobs": {
     "checkpointed": "Punto di controllo caricato",

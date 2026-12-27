@@ -707,7 +707,7 @@ export default function BackupJobList({ readAgain, onFirstRead }: { readAgain?: 
       cell: (job) =>
         job.failureCategory || job.errorSummary !== '-' || hasUnfinishedNotice(job) ? (
           <div className="flex flex-wrap items-center gap-1.5">
-            <UnfinishedBackupNotice job={job} short />
+            <UnfinishedBackupNotice job={job} variant="label" />
             <BackupFailureCategoryBadge category={job.failureCategory} cause={job.failureCause} skipped={job.skipped} />
             {job.errorSummary !== '-' && (
               <span

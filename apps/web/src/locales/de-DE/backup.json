@@ -44,9 +44,10 @@
   },
   "unfinishedBackup": {
     "startedOverLabel": "Von vorn begonnen",
-    "startedOver": "Die frühere, nicht abgeschlossene Sicherung ist älter als 4,5 Tage und kann nicht mehr fortgesetzt werden. Diese Sicherung beginnt von vorn. Was hilft: ein längeres oder gar kein Sicherungszeitfenster, weniger zu sichernde Daten, eine schnellere Verbindung oder weniger Neustarts.",
+    "startedOver": "Die frühere, nicht abgeschlossene Sicherung war älter als 4,5 Tage und konnte nicht fortgesetzt werden. Diese Sicherung hat wieder von vorn begonnen.",
+    "startedOverHelp": "Was hilft: die nächste Ausführung früher starten (häufigerer Zeitplan oder „{{button}}“), weniger Daten sichern, eine schnellere Verbindung nutzen, das Gerät seltener neu starten.",
     "willNotFinishLabel": "Die Zeit reicht nicht aus",
-    "willNotFinish": "Bei der jetzigen Geschwindigkeit braucht diese Sicherung noch etwa {{need}}, es bleiben aber nur {{left}}."
+    "willNotFinish": "Bei der jetzigen Geschwindigkeit braucht diese Sicherung noch etwa {{need}}. Die letzte Ausführung, die sie fortsetzen kann, muss innerhalb dieser Zeit beginnen: {{left}}. Sie kann höchstens 24 Stunden dauern."
   },
   "seedJobs": {
     "checkpointed": "Prüfpunkt hochgeladen",

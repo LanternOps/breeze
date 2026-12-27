@@ -821,7 +821,7 @@ describe('backup jobs routes', () => {
       const hour = 60 * 60 * 1000;
       const ago = (hours: number) => new Date(Date.now() - hours * hour);
       const run = {
-        snapshotId: 'snapshot-1', startedAt: ago(32.4), completedAt: ago(0), lastProgressAt: ago(0),
+        snapshotId: 'snapshot-1', createdAt: ago(32.4), startedAt: ago(32.4), completedAt: ago(0), lastProgressAt: ago(0),
         totalSize: 1200, totalFiles: 120, fileCount: 20, transferredSize: 200, bytesProcessed: 200,
       };
       selectMock.mockReturnValueOnce(makeSelectChain([row({ ...run, status: 'failed' })]));

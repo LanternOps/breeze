@@ -1612,7 +1612,7 @@ describe('backup dashboard routes', () => {
     it('says on the last job how long an interrupted backup still needs and has', async () => {
       const ago = (hours: number) => new Date(Date.now() - hours * 60 * 60 * 1000);
       const run = {
-        snapshotId: 'snapshot-1', startedAt: ago(32.4), completedAt: ago(0), lastProgressAt: ago(0),
+        snapshotId: 'snapshot-1', createdAt: ago(32.4), startedAt: ago(32.4), completedAt: ago(0), lastProgressAt: ago(0),
         totalSize: 1200, totalFiles: 120, fileCount: 20, transferredSize: 200, bytesProcessed: 200,
       };
       resolveBackupConfigForDeviceMock.mockResolvedValueOnce(null);

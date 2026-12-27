@@ -44,9 +44,10 @@
   },
   "unfinishedBackup": {
     "startedOverLabel": "Started again from the beginning",
-    "startedOver": "The earlier unfinished backup is more than 4.5 days old and can no longer be continued. This backup starts from the beginning. What helps: a longer backup window or none, less data to back up, a faster connection, or fewer restarts.",
+    "startedOver": "The earlier unfinished backup was more than 4.5 days old and could not be continued. This backup started again from the beginning.",
+    "startedOverHelp": "What helps: start the next run sooner (a more frequent schedule or “{{button}}”), back up less data, use a faster connection, restart the device less often.",
     "willNotFinishLabel": "Not enough time to finish",
-    "willNotFinish": "At the present speed this backup needs about {{need}} more, but it must finish within {{left}}."
+    "willNotFinish": "At the present speed this backup needs about {{need}} more, but the last run that can continue it must start within {{left}} and can take 24 hours at most."
   },
   "seedJobs": {
     "checkpointed": "Checkpoint uploaded",

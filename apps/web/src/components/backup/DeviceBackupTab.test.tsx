@@ -534,9 +534,12 @@ describe('DeviceBackupTab', () => {
 
       const row = await historyRow();
       expect(within(row).getByTestId('unfinished-backup-label').textContent).toBe('Not enough time to finish');
-      expect(screen.getByTestId('unfinished-backup-notice').textContent).toBe(
-        'At the present speed this backup needs about 7 days more, but it must finish within 3 days.',
-      );
+      const text = /needs about 7 days more, but the last run that can continue it must start within 3 days/;
+      expect(screen.getByTestId('unfinished-backup-notice').textContent).toMatch(text);
+      // The row opens it itself: a table has no hover on a phone or with the keyboard.
+      expect(within(row).getByText(text)).not.toBeVisible();
+      fireEvent.click(within(row).getByTestId('unfinished-backup-label'));
+      expect(within(row).getByText(text)).toBeVisible();
     });
 
     it('leaves the words about a running job to its own card', async () => {

@@ -44,9 +44,10 @@
   },
   "unfinishedBackup": {
     "startedOverLabel": "Baştan başladı",
-    "startedOver": "Önceki tamamlanmamış yedekleme 4,5 günden eski ve artık sürdürülemez. Bu yedekleme baştan başlıyor. Yardımcı olanlar: daha uzun bir yedekleme aralığı veya hiç aralık olmaması, yedeklenecek daha az veri, daha hızlı bir bağlantı veya daha az yeniden başlatma.",
+    "startedOver": "Önceki tamamlanmamış yedekleme 4,5 günden eskiydi ve sürdürülemedi. Bu yedekleme yeniden baştan başladı.",
+    "startedOverHelp": "Yardımcı olanlar: sonraki çalıştırmayı daha erken başlatmak (daha sık bir zamanlama veya “{{button}}”), daha az veri yedeklemek, daha hızlı bir bağlantı kullanmak, cihazı daha seyrek yeniden başlatmak.",
     "willNotFinishLabel": "Bitirmek için süre yetersiz",
-    "willNotFinish": "Şu anki hızla bu yedekleme yaklaşık {{need}} daha sürer, ancak {{left}} içinde bitmesi gerekir."
+    "willNotFinish": "Şu anki hızla bu yedekleme yaklaşık {{need}} daha sürer, ancak onu sürdürebilecek son çalıştırmanın {{left}} içinde başlaması gerekir ve en fazla 24 saat sürebilir."
   },
   "seedJobs": {
     "checkpointed": "Denetim noktası yüklendi",

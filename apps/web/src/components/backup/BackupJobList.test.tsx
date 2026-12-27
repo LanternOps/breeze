@@ -1718,9 +1718,9 @@ describe('BackupJobList', () => {
   });
 
   it.each([
-    ['a running job', { status: 'running', completedAt: null, startedOver: true }, 'Started again from the beginning', /What helps: a longer backup window or none/],
+    ['a running job', { status: 'running', completedAt: null, startedOver: true }, 'Started again from the beginning', /What helps: start the next run sooner/],
     ['a failed job', { status: 'failed', errorLog: 'backup stopped', finishForecast: { needHours: 174, leftHours: 76 } },
-      'Not enough time to finish', /needs about 7 days more, but it must finish within 3 days/],
+      'Not enough time to finish', /needs about 7 days more, but the last run that can continue it must start within 3 days/],
   ])('says in the row and in the details of %s that the backup cannot finish in time', async (_label, fields, label, text) => {
     const job = runningJob(fields);
     fetchMock.mockImplementation(async (input) => makeJsonResponse(String(input) === '/backup/jobs' ? { data: [job, runningJob({ id: 'job-2', deviceName: 'Other' })] } : job));

@@ -9,7 +9,7 @@ const at = (hours: number) => new Date(issuedAt.getTime() + hours * HOUR);
 /** A run from `from` to `to` (hours after the first one began) that ended with this much uploaded in all. */
 function run(from: number, to: number, doneGb: number, over: Partial<UnfinishedRun> = {}): UnfinishedRun {
   return {
-    startedAt: at(from), completedAt: at(to), lastProgressAt: at(to),
+    createdAt: at(from), startedAt: at(from), completedAt: at(to), lastProgressAt: at(to),
     totalSize: 1800 * GB, bytesProcessed: doneGb * GB, transferredSize: null,
     totalFiles: 4_000_000, fileCount: Math.round((4_000_000 * doneGb) / 1800), ...over,
   };
@@ -42,11 +42,21 @@ describe('forecastBackupFinish', () => {
     expect(forecast([...nightly, checked], 50)).toEqual({ needHours: 271, leftHours: 58 });
   });
 
+  // The device works off its backups one after another.
+  it('does not count the time a run waited in line as time it worked', () => {
+    // Ten hours of waiting, then a day of work for a tenth of the backup.
+    expect(forecast([run(10, 34, 180, { createdAt: at(0) })], 34)).toEqual({ needHours: 216, leftHours: 74 });
+    // The second night waited 14 hours in line: the pause before it was 16 hours, not 30.
+    expect(forecast([run(0, 8, 140), run(38, 46, 280, { createdAt: at(24) })], 46)).toEqual({ needHours: 174, leftHours: 62 });
+  });
+
   it.each([
     ['the rest fits', [run(0, 8, 700), run(24, 32, 1400)], 32],
     // 28 h of time left, and a run that begins in it may go on for 24 h more: 45 h of work can still fit.
     ['the last run can still finish it', [run(0, 80, 1152)], 80],
     ['the first run was short', [run(0, 8, 20)], 8],
+    ['the first run was short, after a long wait in line', [run(10, 13, 90, { createdAt: at(0) })], 13],
+    ['a later run was short, after a long wait in line', [run(0, 5, 10), run(20, 23, 20, { createdAt: at(6) })], 23],
     ['the time is over', nightly, 109],
     ['less than an hour is left', nightly, 107.5],
     ['nothing was uploaded', [run(0, 14, 0)], 14],
@@ -69,6 +79,9 @@ describe('withoutDiscardNote', () => {
     [`${note}; 2 files changed while they were read`, '2 files changed while they were read'],
     [`backup stopped; ${note}`, 'backup stopped'],
     [`a; ${note}; b`, 'a; b'],
+    [`${note} || bounded: 3 more warnings`, 'bounded: 3 more warnings'],
+    [`a; ${note} || bounded: 3 more warnings`, 'a || bounded: 3 more warnings'],
+    [`${note}\nBackup stalled`, 'Backup stalled'],
     [note.replace('different job', 'different snapshot'), null],
   ])('drops the agent\'s own line about the earlier run from a run that says it in words', (text, rest) => {
     expect(withoutDiscardNote({ startedOver: true, errorLog: text, warning: text })).toMatchObject({ errorLog: rest, warning: rest });

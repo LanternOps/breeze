@@ -959,7 +959,7 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
                       <td className="py-2">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <BackupFailureCategoryBadge category={job.failureCategory} cause={job.failureCause} skipped={jobSkipped} />
-                          <UnfinishedBackupNotice job={job} short />
+                          <UnfinishedBackupNotice job={job} variant="disclosure" />
                           {errorCount > 0 ? (
                             <span
                               data-testid="backup-job-error-count"

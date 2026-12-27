@@ -44,9 +44,10 @@
   },
   "unfinishedBackup": {
     "startedOverLabel": "Recommencée depuis le début",
-    "startedOver": "La sauvegarde précédente, inachevée, date de plus de 4,5 jours et ne peut plus être poursuivie. Cette sauvegarde repart du début. Ce qui aide : une période de sauvegarde plus longue ou aucune, moins de données à sauvegarder, une connexion plus rapide ou moins de redémarrages.",
+    "startedOver": "La sauvegarde précédente, inachevée, datait de plus de 4,5 jours et n’a pas pu être poursuivie. Cette sauvegarde est repartie du début.",
+    "startedOverHelp": "Ce qui aide : lancer plus tôt l’exécution suivante (planification plus fréquente ou « {{button}} »), sauvegarder moins de données, utiliser une connexion plus rapide, redémarrer moins souvent l’appareil.",
     "willNotFinishLabel": "Pas assez de temps pour terminer",
-    "willNotFinish": "À la vitesse actuelle, cette sauvegarde a encore besoin d’environ {{need}}, mais elle doit se terminer en moins de {{left}}."
+    "willNotFinish": "À la vitesse actuelle, cette sauvegarde a encore besoin d’environ {{need}}, mais la dernière exécution qui peut la poursuivre doit démarrer d’ici {{left}} et peut durer 24 heures au maximum."
   },
   "seedJobs": {
     "checkpointed": "Point de contrôle envoyé",
