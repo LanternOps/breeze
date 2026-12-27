@@ -299,6 +299,8 @@ RELEASE_IMAGE_VERIFIER_FILE="${WORK_DIR}/scripts/release/verify-release-images.s
 # (#11870); see place_release_manifest_pair_in_binaries_volume.
 RELEASE_MANIFEST_PAIR_DIR="${WORK_DIR}/release-manifest"
 COMPOSE_FILES=("${COMPOSE_FILE}")
+# Each file this run has backed up, followed by its backup.
+RUN_BACKUPS=()
 # Several API containers on one host: the override, and the script it mounts into
 # the proxy. Names in the release and, by default, paths under WORK_DIR.
 MULTI_API_OVERRIDE="deploy/docker-compose.multi-api.yml"
@@ -672,6 +674,7 @@ backup_file() {
   if ! chmod 600 "${backup}"; then
     fail "Failed to secure permissions on backup ${backup}; it may contain secrets. Remove it manually."
   fi
+  RUN_BACKUPS+=("${file}" "${backup}")
   log "Backed up ${file} to ${backup}"
 }
 
@@ -863,8 +866,10 @@ BOOT_HELPER_FUNCTIONS=(
   compose_files_problem
   unlisted_override_note
   resolve_install_compose_files
+  list_is_readable
   use_base_file_alone
   refuse_compose_files
+  postgres_data
   listed_services
   start_extra_services
   compose_command_for_display
@@ -927,7 +932,7 @@ find_api_slots() {
 # nothing. Compose takes the folder of the FIRST file as the project folder: from
 # another folder it would start with new, empty data folders.
 compose_files_problem() {
-  local file args=() has_base="false" hint=""
+  local file has_base="false" hint=""
 
   for file in "$@"; do
     [[ "${file}" != "${COMPOSE_FILE}" ]] || has_base="true"
@@ -950,16 +955,21 @@ compose_files_problem() {
     printf '%s' "it lists ${file}, which does not exist${hint}"
     return 0
   done
+}
 
-  # With several API containers a list that does not render is an error where it
-  # is used; here it decides whether docker-compose.yml goes on alone.
-  if [[ -z "${API_SLOTS_EVIDENCE}" && $# -gt 1 && -f "${ENV_FILE}" ]] && docker compose version >/dev/null 2>&1; then
-    for file in "$@"; do
-      args+=(-f "${file}")
-    done
-    docker compose "${args[@]}" --env-file "${ENV_FILE}" config --quiet >&2 \
-      || printf '%s' "docker compose cannot read its files together (reason above)"
-  fi
+# Whether Compose can read the list. When it cannot read docker-compose.yml alone
+# either, the list is not at fault. Ask only with the files and the .env that
+# Breeze starts with: setup may still have to write them, and a list left out too
+# early comes back at the next boot, with its own volumes and ports.
+list_is_readable() {
+  local file args=()
+
+  (( ${#COMPOSE_FILES[@]} > 1 )) || return 0
+  for file in "${COMPOSE_FILES[@]}"; do
+    args+=(-f "${file}")
+  done
+  docker compose "${args[@]}" --env-file "${ENV_FILE}" config --quiet >&2 \
+    || ! docker compose -f "${COMPOSE_FILE}" --env-file "${ENV_FILE}" config --quiet >/dev/null 2>&1
 }
 
 # Prints a sentence about docker-compose.override.yml when it exists and is not in
@@ -1023,6 +1033,8 @@ use_base_file_alone() {
   local source="COMPOSE_FILE is set in ${ENV_FILE}."
 
   COMPOSE_FILES=("${COMPOSE_FILE}")
+  # shellcheck disable=SC2034 # the boot helper reads it
+  COMPOSE_FILE_PROBLEM="$1"
   [[ -z "${CALLER_COMPOSE_FILE}" ]] || source="COMPOSE_FILE is set in this shell, which goes before ${ENV_FILE}: unset or correct it there."
   warn "COMPOSE_FILE is not used: $1. Going on with ${COMPOSE_FILE} alone. ${source}$(unlisted_override_note)"
 }
@@ -1072,7 +1084,7 @@ listed_services() {
 # Breeze's containers. Best effort: never fails. `pull` as $1 pulls their images
 # first; other arguments are options for `up`.
 start_extra_services() {
-  local service services failed=""
+  local service services states failed=""
 
   services="$(listed_services extra)" || warn "Could not list the services of the other Compose files, so they were not started."
   [[ -n "${services}" ]] || return 0
@@ -1084,44 +1096,92 @@ start_extra_services() {
   for service in ${services}; do
     compose up -d --no-deps "$@" "${service}" || failed+=" ${service}"
   done
+  # One look, after the time a container needs to stop on a bad setting.
+  sleep 3
+  for service in ${services}; do
+    # shellcheck disable=SC2046 # one word per container
+    states="$(docker inspect -f '{{.State.Status}}:{{.State.ExitCode}}' $(compose ps -aq "${service}") 2>/dev/null)" || true
+    [[ " ${failed} " == *" ${service} "* ]] || ! grep -qvE '^(running:.*|exited:0)?$' <<< "${states}" || failed+=" ${service}"
+  done
   [[ -z "${failed}" ]] \
-    || warn "Not started (reason above):${failed}. Breeze runs without them. To try again: $(compose_command_for_display) up -d${failed}"
+    || warn "Not running:${failed}. Breeze runs without them. See the reason above or in: $(compose_command_for_display) logs${failed}. To try again: $(compose_command_for_display) up -d${failed}"
 }
 
-# For an install with COMPOSE_FILE: stops when Compose would start Postgres on
-# another volume or folder than breeze-postgres has now.
+# Prints the volume or the folder in which Compose would keep the Postgres data;
+# nothing when postgres has none. Fails when Compose cannot read the files. Older
+# versions print the JSON in one line, newer ones in many: grep makes it one
+# string or bracket per line.
+postgres_data() {
+  compose config --format json 2>/dev/null | LC_ALL=C grep -oE '"([^"\\]|\\.)*"( *:)?|[][{}]' | awk '
+    { word = $0; sub(/^"/, "", word); sub(/"[ :]*$/, "", word) }
+    $0 == "{" || $0 == "[" { depth++; next }
+    $0 == "}" || $0 == "]" {
+      if (depth == 5) {
+        sub(/\/+$/, "", mount["target"])
+        if (at == "services/postgres/volumes" && mount["target"] == "/var/lib/postgresql/data") data = mount["source"]
+        mount["target"] = mount["source"] = ""
+      }
+      depth--
+      next
+    }
+    /:$/ { key[depth] = word; at = key[1] "/" key[2] "/" key[3]; next }
+    depth == 5 { mount[key[5]] = word }
+    depth == 3 && key[1] == "volumes" && key[3] == "name" { name[key[2]] = word }
+    END {
+      if (data in name) data = name[data]
+      gsub(/\\u0026/, "\\&", data); gsub(/\\u003c/, "<", data); gsub(/\\u003e/, ">", data)
+      gsub(/\\"/, "\"", data); gsub(/\\\\/, "\\", data)
+      gsub(/\$\$/, "$", data)
+      print data
+    }'
+}
+
+# For an install with COMPOSE_FILE, before anything starts: stops when Compose
+# would start Postgres on another volume or folder than breeze-postgres has now.
 check_postgres_data() {
-  local now next
+  local now next restored
 
   now="$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/var/lib/postgresql/data"}}{{or .Name .Source}}{{end}}{{end}}' breeze-postgres 2>/dev/null)" || return 0
-  next="$(compose config 2>/dev/null | awk '
-    /^[^ ]/ { section = $1 }
-    /^  [^ ]/ { entry = section $1 }
-    /^ +(source|target|name): / { value = $0; sub(/^ +[a-z]+: /, "", value) }
-    entry == "services:postgres:" && /^ +source: / { source = value }
-    entry == "services:postgres:" && value == "/var/lib/postgresql/data" { data = source }
-    entry == "volumes:" data ":" && /^    name: / { data = value }
-    END { print data }')" || return 0
-  # A folder can have two paths. One that is not on this host is Docker Desktop's.
-  [[ -z "${now}" || -z "${next}" || "${now}" == "${next}" || "${now}" -ef "${next}" ]] \
-    || [[ "${now}" == /* && "${next}" == /* && ! -e "${now}" ]] \
-    || fail "Compose would now keep the Postgres data in ${next}, but breeze-postgres has it in ${now}: Breeze would start with another database. Nothing was started. Check the volume of postgres in the files of COMPOSE_FILE, and POSTGRES_DATA_VOLUME in .env. If the data is in the new place already, remove the old container (docker rm -f breeze-postgres keeps its data) and run this again."
+  next="$(postgres_data)" || next="unknown"
+  # A folder can have two paths. Docker Desktop puts its own folder before it.
+  [[ "${now}" != "${next}" && ! "${now}" -ef "${next}" ]] || return 0
+  [[ "${next}" != /* || "${now}" != /*"${next}" || -e "${now}" ]] || return 0
+  if [[ -z "${now}" || -z "${next}" || "${next}" == "unknown" || ( "${now}" == /* && "${next}" == /* && ! -e "${now}" ) ]]; then
+    warn "Could not tell whether Postgres keeps its data where it is (breeze-postgres: ${now:-no volume at /var/lib/postgresql/data}, the Compose files: ${next:-no volume there}). Compare them before Breeze starts."
+    return 0
+  fi
+  restored="$(put_files_back)"
+  fail "Compose would now keep the Postgres data in ${next}, but breeze-postgres has it in ${now}: Breeze would start with another database. Nothing was started.${restored:+ Put back as before this run:${restored}.}
+Keep the container breeze-postgres until you know which of the two has your data; normally that is ${now}. Then correct the volume of postgres in the files of COMPOSE_FILE, POSTGRES_DATA_VOLUME in .env, or the storage mode chosen here, and run this again.
+If you moved the data to ${next} yourself: start only postgres there (docker compose up -d postgres), check that your data is in it, and run this again."
+}
+
+# Puts the files back that this run has replaced, from its backups, and prints
+# their names. A reboot would start the new ones.
+put_files_back() {
+  local i names=""
+
+  for (( i = ${#RUN_BACKUPS[@]} - 2; i >= 0; i -= 2 )); do
+    cp "${RUN_BACKUPS[i + 1]}" "${RUN_BACKUPS[i]}" || continue
+    [[ "${names} " == *" ${RUN_BACKUPS[i]##*/} "* ]] || names+=" ${RUN_BACKUPS[i]##*/}"
+  done
+  printf '%s' "${names}"
 }
 
 # The script's own entry to resolve_install_compose_files.
 use_install_compose_files() {
-  local file
+  local file in_env=""
 
   resolve_install_compose_files
-  [[ -z "$(install_setting COMPOSE_FILE)" ]] || check_postgres_data
   (( ${#COMPOSE_FILES[@]} > 1 )) || return 0
 
   log "Compose files of this install (COMPOSE_FILE):"
   for file in "${COMPOSE_FILES[@]}"; do
     log "  ${file}"
   done
-  if [[ -n "${CALLER_COMPOSE_FILE}" ]] && ! grep -q '^[[:space:]]*COMPOSE_FILE=' "${ENV_FILE}" 2>/dev/null; then
-    warn "COMPOSE_FILE is set in this shell only. Put it in ${ENV_FILE}, so that every docker compose command and the boot service use the same files."
+  [[ ! -f "${ENV_FILE}" ]] || in_env="$(env_file_value "${ENV_FILE}" COMPOSE_FILE)" || fail "Failed to read COMPOSE_FILE from ${ENV_FILE}."
+  if [[ -n "${CALLER_COMPOSE_FILE}" && "${CALLER_COMPOSE_FILE}" != "${in_env}" ]]; then
+    warn "COMPOSE_FILE of this shell is not in ${ENV_FILE}${in_env:+, which has another one}. Put it there, so that every docker compose command and the boot service use the same files."
   fi
   if [[ -f "${SYSTEMD_HELPER_FILE}" ]] && ! grep -q 'resolve_install_compose_files' "${SYSTEMD_HELPER_FILE}"; then
     warn "${SYSTEMD_HELPER_FILE} is from an earlier setup and does not read COMPOSE_FILE. Update it before the next reboot: rerun this script with --install-systemd."
@@ -1216,34 +1276,40 @@ check_multi_api_proxy_file() {
     || fail "BREEZE_AI_SLOT is ${ai_slot}, which is not one of BREEZE_API_SLOTS (${slots}). The proxy does not start with that."
 }
 
-# Reads the whole list, staged files included, with the .env in $1, before the
-# staged files (and, with --upgrade, that .env) replace the installed ones. With
-# several API containers a failure is an error, also of the image pull that $2 =
-# `pull` asks for; with one, docker-compose.yml goes on alone.
+# For an install with COMPOSE_FILE: the one place that judges the list by its
+# contents. Reads it, staged files included, with the .env in $1, before the staged
+# files (and, with --upgrade, that .env) replace the installed ones. With several
+# API containers a failure is an error, also of the image pull that $2 = `pull`
+# asks for; with one, docker-compose.yml goes on alone. Then looks where Postgres
+# would keep its data with exactly these files.
 check_staged_compose_files() {
   local file problem="" files=() installed=("${COMPOSE_FILES[@]}") real_env="${ENV_FILE}"
   local release="${SELECTED_BREEZE_VERSION:-$(get_env_value BREEZE_VERSION)}"
 
-  (( ${#COMPOSE_FILES[@]} > 1 )) || return 0
+  [[ -n "$(install_setting COMPOSE_FILE)" ]] || return 0
   docker compose version >/dev/null 2>&1 || return 0
   for file in "${COMPOSE_FILES[@]}"; do
     files+=("$(staged_multi_api_file "deploy/${file##*/}" "${file}")")
   done
   COMPOSE_FILES=("${files[@]}")
   ENV_FILE="$1"
-  if ! compose config --quiet; then
-    problem="its files do not render for Breeze ${release} (reason above)"
-  elif [[ "${2:-}" == "pull" ]] && lists_multi_api_override && ! compose pull; then
-    problem="an image of its files cannot be pulled (reason above)"
+  if lists_multi_api_override; then
+    compose config --quiet || problem="its files do not render for Breeze ${release} (reason above)"
+  elif ! list_is_readable; then
+    ENV_FILE="${real_env}"
+    use_base_file_alone "its files do not render for Breeze ${release} (reason above)"
+    ENV_FILE="$1"
+    installed=("${COMPOSE_FILE}")
+  fi
+  if [[ -z "${problem}" ]]; then
+    check_postgres_data
+    [[ "${2:-}" != "pull" ]] || ! lists_multi_api_override || compose pull \
+      || problem="an image of its files cannot be pulled (reason above)"
   fi
   ENV_FILE="${real_env}"
   COMPOSE_FILES=("${installed[@]}")
-  [[ -n "${problem}" ]] || return 0
-  if lists_multi_api_override; then
-    fail "COMPOSE_FILE cannot be used: ${problem}. Nothing was started. Correct that (a listed file may be older than the release), then run this again."
-  fi
-  use_base_file_alone "${problem}"
-  check_postgres_data
+  [[ -z "${problem}" ]] \
+    || fail "COMPOSE_FILE cannot be used: ${problem}. Nothing was started. Correct that (a listed file may be older than the release), then run this again."
 }
 
 # Puts the staged files in place, with a backup of each file that differs.
@@ -1273,7 +1339,7 @@ install_staged_multi_api_files() {
 # privileged install so CI (--render-systemd-unit) can exercise the exact text
 # self-hosters get.
 render_boot_helper() {
-  local file files=("${COMPOSE_FILE}") default_files=""
+  local file files=("${COMPOSE_FILE}") default_files="" list_data=""
 
   # .env is read at boot. A list that only this shell has must be written down:
   # systemd starts the helper without this shell's environment.
@@ -1281,6 +1347,10 @@ render_boot_helper() {
   for file in "${files[@]}"; do
     default_files+="  $(bash_source_quote "${file}")"$'\n'
   done
+  if (( ${#COMPOSE_FILES[@]} > 1 )); then
+    list_data="$(postgres_data)" || list_data=""
+    [[ "${list_data}" != "$(COMPOSE_FILES=("${COMPOSE_FILE}"); postgres_data)" ]] || list_data=""
+  fi
 
   cat <<EOF
 #!/usr/bin/env bash
@@ -1295,6 +1365,9 @@ COMPOSE_FILE=$(bash_source_quote "${COMPOSE_FILE}")
 # The Compose files, unless COMPOSE_FILE in .env (or the environment) names some.
 COMPOSE_FILES=(
 ${default_files})
+COMPOSE_FILE_PROBLEM=""
+# Where the list puts the Postgres data, if docker-compose.yml alone puts it elsewhere.
+LIST_POSTGRES_DATA=$(bash_source_quote "${list_data}")
 
 warn() {
   printf '[warn] %s\n' "\$*" >&2
@@ -1311,6 +1384,8 @@ set_compose_command() {
   local file
 
   resolve_install_compose_files
+  [[ -n "\${API_SLOTS_EVIDENCE}" ]] || list_is_readable \\
+    || use_base_file_alone "docker compose cannot read its files together (reason above)"
   compose=(docker compose)
   for file in "\${COMPOSE_FILES[@]}"; do
     compose+=(-f "\${file}")
@@ -1381,6 +1456,8 @@ case "\${1:-up}" in
     wait_for_docker
     set_compose_command
     "\${compose[@]}" config --quiet
+    [[ -z "\${COMPOSE_FILE_PROBLEM}" || -z "\${LIST_POSTGRES_DATA}" || "\$(postgres_data)" == "\${LIST_POSTGRES_DATA}" ]] \\
+      || fail "Not started: \${COMPOSE_FILE} alone keeps the Postgres data in \$(postgres_data), not in \${LIST_POSTGRES_DATA} as with COMPOSE_FILE, so Breeze would start with another database. Correct COMPOSE_FILE (warning above), then start this service again."
 
     start postgres redis
     start --force-recreate binaries-init

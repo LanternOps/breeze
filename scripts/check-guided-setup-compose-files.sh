@@ -52,9 +52,12 @@ SCRAPE_OVERRIDE="deploy/docker-compose.multi-api.monitoring.yml"
 # services. STUB_CONFIG_SERVICES: what `config --services` lists. STUB_UNHEALTHY:
 # a service that never becomes healthy. STUB_EXTRA_SERVICES: what
 # docker-compose.monitoring.yml adds to that list, first; STUB_OFF: a service it
-# switches off. STUB_RENDERED: what `config` prints with that file, _BASE: without. STUB_PG_DATA: where the
-# breeze-postgres container keeps its data. STUB_FAIL: a pattern (glob) of calls
-# that fail.
+# switches off. STUB_NEEDS: variables without which `config` fails, `NAME@TEXT` only
+# with a file that has TEXT in its name. STUB_RENDERED: what `config --format json`
+# prints with docker-compose.monitoring.yml, _BASE: without; else Postgres is where
+# docker-compose.yml puts it. STUB_PG_DATA: where the breeze-postgres container
+# keeps its data (unset: there is none). STUB_STATE: "SERVICE=STATE" of a container
+# that is not running. STUB_FAIL: a pattern (glob) of calls that fail.
 STUB_BIN="${TMP_DIR}/stub-bin"
 STUB_LOG="${TMP_DIR}/docker.log"
 export STUB_LOG
@@ -68,6 +71,23 @@ if [[ -n "${STUB_FAIL:-}" && " $* " == *${STUB_FAIL}* ]]; then
   echo "stub docker: injected failure" >&2
   exit 1
 fi
+files=() env_file="" previous=""
+for arg in "$@"; do
+  case "${previous}" in
+    -f) files+=("${arg}") ;;
+    --env-file) env_file="${arg}" ;;
+  esac
+  previous="${arg}"
+done
+if [[ " $* " == *" config "* ]]; then
+  for file in "${files[@]}"; do
+    [[ -f "${file}" ]] || { echo "stub docker: open ${file}: no such file" >&2; exit 1; }
+  done
+  for need in ${STUB_NEEDS:-}; do
+    [[ "${need}" != *@* || "${files[*]}" == *"${need#*@}"* ]] || continue
+    grep -Eq "^${need%@*}=['\"]?[^'\"]" "${env_file}" || { echo "stub docker: required variable ${need%@*} is missing a value" >&2; exit 1; }
+  done
+fi
 case "$1" in
   ps)
     [[ " $* " == *" label=com.docker.compose.project=${STUB_PROJECT:-none} "* ]] || exit 0
@@ -76,7 +96,18 @@ case "$1" in
       if [[ -n "${STUB_PODMAN:-}" ]]; then echo "map[com.docker.compose.service:${service} x:y]"; else echo "a=b,com.docker.compose.service=${service},c=d"; fi
     done
     ;;
-  inspect) if [[ "$*" == *.Mounts* ]]; then echo "${STUB_PG_DATA:-}"; exit 0; fi
+  inspect)
+    if [[ "$*" == *.Mounts* ]]; then
+      [[ -n "${STUB_PG_DATA+set}" ]] || exit 1
+      echo "${STUB_PG_DATA}"
+      exit 0
+    fi
+    if [[ "$*" == *State.ExitCode* ]]; then
+      for id in "${@:4}"; do
+        if [[ "${STUB_STATE:-}" == "${id#id-of-}="* ]]; then echo "${STUB_STATE#*=}"; else echo "running:0"; fi
+      done
+      exit 0
+    fi
     if [[ -n "${STUB_UNHEALTHY:-}" && "$*" == *"id-of-${STUB_UNHEALTHY}" ]]; then echo starting; else echo healthy; fi ;;
   compose)
     if [[ " $* " == *" config --services "* ]]; then
@@ -85,15 +116,19 @@ case "$1" in
       [[ "$*" != *"--profile *"* ]] || services+="coturn "
       # shellcheck disable=SC2086 # a word list
       printf '%s\n' ${services}
-    elif [[ "${*: -1}" == config ]]; then
-      if [[ "$*" == *docker-compose.monitoring.yml* ]]; then printf '%s' "${STUB_RENDERED:-}"; else printf '%s' "${STUB_RENDERED_BASE:-}"; fi
-    elif [[ " $* " == *" ps -q "* ]]; then
+    elif [[ "$*" == *"config --format json" ]]; then
+      place=postgres_data
+      if grep -q -- '- ./data/postgres:' "${files[0]}"; then place="${files[0]%/*}/data/postgres"; fi
+      default="{\"services\":{\"postgres\":{\"volumes\":[{\"source\":\"${place}\",\"target\":\"/var/lib/postgresql/data\"}]}},\"volumes\":{\"postgres_data\":{\"name\":\"breeze_postgres_data\"}}}"
+      if [[ "$*" == *docker-compose.monitoring.yml* ]]; then echo "${STUB_RENDERED:-${default}}"; else echo "${STUB_RENDERED_BASE:-${default}}"; fi
+    elif [[ " $* " == *" ps -q "* || " $* " == *" ps -aq "* ]]; then
       echo "id-of-${*: -1}"
     fi
     ;;
 esac
 STUB
-chmod +x "${STUB_BIN}/docker"
+printf '#!/bin/sh\n' > "${STUB_BIN}/sleep"
+chmod +x "${STUB_BIN}/docker" "${STUB_BIN}/sleep"
 export PATH="${STUB_BIN}:${PATH}"
 
 # --- fixtures ---------------------------------------------------------------
@@ -119,6 +154,11 @@ mkdir -p "${RELEASE}/deploy" "${RELEASE}/docker"
 cp "${REPO_ROOT}/${OVERRIDE}" "${RELEASE}/${OVERRIDE}"
 cp "${REPO_ROOT}/${RENDERER}" "${RELEASE}/${RENDERER}"
 cp "${REPO_ROOT}/${SCRAPE_OVERRIDE}" "${RELEASE}/${SCRAPE_OVERRIDE}"
+cp "${REPO_ROOT}/docker-compose.yml" "${RELEASE}/docker-compose.yml"
+# A short one: setup compares every key after each write, and the real file has hundreds.
+printf 'BREEZE_VERSION=\nCOMPOSE_PROJECT_NAME=breeze\n# COMPOSE_FILE=docker-compose.yml:other.yml\n' > "${RELEASE}/.env.example"
+mkdir -p "${RELEASE}/scripts/release"
+printf 'exit 0\n' > "${RELEASE}/scripts/release/verify-release-images.sh"
 
 # Everything under DIR, names and contents.
 snapshot() {
@@ -291,7 +331,11 @@ source "${SETUP:?}"
 check_prerequisites() { :; }
 configure_release_manifest_trust_root() { :; }
 configure_release_image_refs() { :; }
-configure_signed_release_image_refs() { echo "SIGNATURE STEP"; [[ -z "${STUB_BAD_SIGNATURE:-}" ]] || fail "bad signature"; }
+configure_signed_release_image_refs() {
+  echo "SIGNATURE STEP"
+  [[ -z "${STUB_BAD_SIGNATURE:-}" ]] || fail "bad signature"
+  [[ -z "${STUB_SIGNED_REF:-}" ]] || set_env_value "${STUB_SIGNED_REF}" signed
+}
 commit_release_manifest_pair() { :; }
 systemd_available() { return 1; }
 sleep() { :; }
@@ -410,8 +454,14 @@ try "a usable list" "done" "${own_start}${extra_start}" "Breeze upgraded to 0.13
 if grep -q '^\[warn\]' <<< "${output}"; then fail "a usable list needs no warning:\n${output}"; fi
 try "an extra image cannot be pulled" "done" "${own_start}${extra_start}" "Breeze upgraded to 0.135.0" STUB_FAIL=" pull --ignore"
 try "an extra container does not start" "done" "${own_start}${extra_start}" \
-  "[warn] Not started (reason above): grafana. Breeze runs without them. To try again: docker ${args} up -d grafana" STUB_FAIL="--no-deps grafana"
+  "[warn] Not running: grafana. Breeze runs without them. See the reason above or in: docker ${args} logs grafana. To try again: docker ${args} up -d grafana" STUB_FAIL="--no-deps grafana"
 grep -q 'Breeze upgraded to 0.135.0' <<< "${output}" || fail "an extra container that does not start must not stop --upgrade:\n${output}"
+# One that starts and then stops is named as well; one that did its work is fine.
+for state in exited:1 restarting:1 dead:137; do
+  try "an extra container is ${state} after its start" "done" "${own_start}${extra_start}" "[warn] Not running: loki. " STUB_STATE="loki=${state}"
+done
+try "an extra container that ends well" "done" "${own_start}${extra_start}" "Breeze upgraded to 0.135.0" STUB_STATE="loki=exited:0"
+if grep -q '^\[warn\]' <<< "${output}"; then fail "an extra container that ends well needs no warning:\n${output}"; fi
 # Breeze's own services failing is a failed run, as with docker-compose.yml alone.
 # The list stays: without it Breeze could lose a port or a volume.
 try "Breeze's images cannot be pulled" fails "${args} pull ${OWN}" "docker compose pull failed" STUB_FAIL=" pull postgres"
@@ -422,29 +472,79 @@ try "caddy switched off" "done" "${own_start// caddy/}${extra_start}" "" STUB_OF
 try "coturn switched on" "done" "${own_start//postgres redis/coturn postgres redis}" "" STUB_EXTRA_SERVICES=coturn
 
 # Postgres on another volume or folder than now would come up empty: found before
-# anything changes. The same place, by whatever path, is fine.
+# anything changes. The same place, by whatever path, is fine. $1 is JSON text.
+# Older Compose versions print one line, newer ones many.
 rendered() {
-  printf '%s\n' services: '  api:' '    volumes:' '      - type: volume' '        source: api_data' '        target: /data' \
-    '  postgres:' '    volumes:' "      - type: x" "        source: $1" '        target: /var/lib/postgresql/data' '  web:' '    image: x' \
-    volumes: '  api_data:' '    name: breeze_api_data' '  postgres_data:' '    name: breeze_postgres_data'
+  if [[ "${2:-}" == "lines" ]]; then
+    printf '%s\n' '{' '  "services": {' '    "postgres": {' '      "volumes": [' '        {' '          "type": "x",' "          \"source\": \"$1\"," \
+      '          "target": "/var/lib/postgresql/data",' '          "volume": {}' '        }' '      ]' '    }' '  },' \
+      '  "volumes": {' '    "num": {' '      "name": "2024"' '    },' '    "postgres_data": {' '      "name": "breeze_postgres_data"' '    }' '  }' '}'
+  else
+    printf '%s%s%s\n' '{"services":{"api":{"volumes":[{"type":"volume","source":"api_data","target":"/data","volume":{}}]},"postgres":{"environment":{"X":"a\n \"source\": \"x\"}","source":"s","target":"/var/lib/postgresql/data"},"volumes":[{"type":"bind","source":"/etc/x","target":"/x"},{"type":"x","source":"' \
+      "$1" '","target":"/var/lib/postgresql/data/","bind":{"create_host_path":true}},{"type":"bind","source":"/etc/y","target":"/y"}]}},"volumes":{"api_data":{"name":"breeze_api_data"},"num":{"name":"2024"},"postgres_data":{"name":"breeze_postgres_data"}}}'
+  fi
 }
+long="/srv/a long folder name with spaces/and another long part of the path/that goes on beyond eighty columns/pg"
 mkdir -p "${usable}/data/postgres" "${TMP_DIR}/other${usable}/data/postgres"
 ln -s "${usable}/data" "${TMP_DIR}/data-link"
 before="$(snapshot "${usable}")"
-for entry in "postgres_data|other_postgres_data" "postgres_data|x_breeze_postgres_data" "${TMP_DIR}/pg|breeze_postgres_data" "postgres_data|/srv/pg" "${usable}/data/postgres|${TMP_DIR}/other${usable}/data/postgres"; do
-  try "the database moves (${entry})" fails "" "breeze-postgres has it in ${entry#*|}" STUB_RENDERED="$(rendered "${entry%|*}")" STUB_PG_DATA="${entry#*|}"
+for entry in "postgres_data|other_postgres_data|breeze_postgres_data" "${TMP_DIR}/pg|breeze_postgres_data|${TMP_DIR}/pg"; do
+  IFS='|' read -r text now next <<< "${entry}"
+  try "the database moves (${entry})" fails "" "keep the Postgres data in ${next}, but breeze-postgres has it in ${now}:" STUB_RENDERED="$(rendered "${text}")" STUB_PG_DATA="${now}"
   [[ "$(snapshot "${usable}")" == "${before}" ]] || fail "the database moves (${entry}): files changed"
 done
-# docker-compose.yml alone moves it when the list stops being usable, now or with
-# the .env of the new release.
-for step in "docker-compose.monitoring.yml*config --quiet" ".env.upgrade.*config --quiet"; do
-  try "the database moves without the list (${step})" fails "" "breeze-postgres has it in custom_pg" \
-    STUB_FAIL="${step}" STUB_RENDERED="$(rendered custom_pg)" STUB_RENDERED_BASE="$(rendered postgres_data)" STUB_PG_DATA=custom_pg
-  [[ "$(snapshot "${usable}")" == "${before}" ]] || fail "the database moves without the list: files changed"
+# Nobody may lose the old place before they know where the data is.
+if grep -q 'docker rm\|remove the old container' <<< "${output}"; then fail "the message must not suggest removing breeze-postgres:\n${output}"; fi
+grep -q 'Keep the container breeze-postgres' <<< "${output}" || fail "the message must say to keep breeze-postgres:\n${output}"
+# docker-compose.yml alone moves it when the list stops being usable with the .env
+# of the new release, or cannot be used at all.
+try "the database moves without the list" fails "" "breeze-postgres has it in custom_pg" \
+  STUB_FAIL="docker-compose.monitoring.yml*config --quiet" STUB_RENDERED="$(rendered custom_pg)" STUB_PG_DATA=custom_pg
+[[ "$(snapshot "${usable}")" == "${before}" ]] || fail "the database moves without the list: files changed"
+for list in docker-compose.yml:gone.yml docker-compose.yml; do
+  dir="$(new_install "moves-${list##*:}" "COMPOSE_FILE=${list}")"
+  before="$(snapshot "${dir}")"
+  if output="$(STUB_PG_DATA=custom_pg upgrade "${dir}")"; then fail "COMPOSE_FILE=${list}: the database moves, --upgrade must stop:\n${output}"; fi
+  [[ -z "$(changes)" && "$(snapshot "${dir}")" == "${before}" ]] || fail "COMPOSE_FILE=${list}: the database moves, but something changed:\n$(changes)"
 done
-for entry in "postgres_data|breeze_postgres_data" "${usable}/data/postgres|${TMP_DIR}/data-link/postgres" "${usable}/data/postgres|/host_mnt${usable}/data/postgres" "postgres_data|"; do
-  try "the database stays (${entry})" "done" "${own_start}${extra_start}" "" STUB_RENDERED="$(rendered "${entry%|*}")" STUB_PG_DATA="${entry#*|}"
+try "the database stays" "done" "${own_start}${extra_start}" "" STUB_RENDERED="$(rendered postgres_data)" STUB_PG_DATA=breeze_postgres_data
+if grep -q '^\[warn\]' <<< "${output}"; then fail "the database stays: no warning is due:\n${output}"; fi
+# Every way Compose writes the place, in both layouts:
+# "<JSON text>|<where it is now>|<the new place the message names, nothing, or ? for a warning>"
+places() {
+  (
+    set -- --work-dir "${usable}" -y
+    export BREEZE_GUIDED_SETUP_LIBRARY_ONLY=true
+    # shellcheck source=/dev/null
+    source "${SETUP}"
+    trap - EXIT
+    resolve_install_compose_files
+    # shellcheck disable=SC2016 # folder names with a dollar sign
+    for entry in "postgres_data|breeze_postgres_data|" "${usable}/data/postgres|${TMP_DIR}/data-link/postgres|" "${usable}/data/postgres|/host_mnt${usable}/data/postgres|" \
+      "${long}|${long}|" '/srv/pg$$x|/srv/pg$x|' '/srv/pg #1|/srv/pg #1|' 'num|2024|' '/srv/p\"g\\x\u0026\u003cy\u003e: {[,]}|/srv/p"g\x&<y>: {[,]}|' \
+      "postgres_data|x_breeze_postgres_data|breeze_postgres_data" "postgres_data|/srv/pg|breeze_postgres_data" 'num|breeze_postgres_data|2024' '/srv/pg$$x|breeze_postgres_data|/srv/pg$x' "/srv/pg|/not-on-this-host/pg|?" \
+      "${usable}/data/postgres|${TMP_DIR}/other${usable}/data/postgres|${usable}/data/postgres"; do
+      IFS='|' read -r text now next <<< "${entry}"
+      for form in one lines; do
+        actual="$(export STUB_RENDERED STUB_PG_DATA="${now}"; STUB_RENDERED="$(rendered "${text}" "${form}")"; check_postgres_data 2>&1)" || true
+        case "${next}" in
+          "") [[ -z "${actual}" ]] ;;
+          "?") [[ "${actual}" == *"Could not tell"* ]] ;;
+          *) [[ "${actual}" == *"keep the Postgres data in ${next}, but breeze-postgres has it in ${now}:"* ]] ;;
+        esac || printf '%s (%s): %s\n' "${entry}" "${form}" "${actual:-no message}"
+      done
+    done
+  )
+}
+output="$(places)" || fail "reading the place of the database failed:\n${output}"
+[[ -z "${output}" ]] || fail "the place of the database is read wrongly:\n${output}"
+# A place that cannot be compared is said, in one line, and stops nothing.
+for entry in "config --format json|breeze_postgres_data" "nothing fails|"; do
+  try "the database cannot be compared (${entry})" "done" "${own_start}${extra_start}" "[warn] Could not tell whether Postgres keeps its data" STUB_FAIL="${entry%|*}" STUB_PG_DATA="${entry#*|}"
+  [[ "$(grep -c '^\[warn\]' <<< "${output}")" == 1 ]] || fail "the database cannot be compared (${entry}): one warning is due:\n${output}"
 done
+try "no Postgres container" "done" "${own_start}${extra_start}" "" STUB_FAIL="config --format json"
+if grep -q '^\[warn\]' <<< "${output}"; then fail "no Postgres container: no warning is due:\n${output}"; fi
 echo "  OK  one API container: a list that cannot be used is left out, one that can is used to the end"
 
 # --- 4. --upgrade -----------------------------------------------------------
@@ -479,6 +579,9 @@ printf '# old scrape override\n' > "${multi}/${SCRAPE_OVERRIDE}"
   # A start that fails is never repeated with docker-compose.yml alone.
   if output="$(STUB_FAIL="up -d" upgrade "${multi}")"; then fail "--upgrade must fail when the containers do not start:\n${output}"; fi
   if [[ -n "$(calls | grep '^compose -f' | grep -vF -- "${OVERRIDE##*/}")" ]]; then fail "--upgrade went on without the override:\n$(calls)"; fi
+  # The database is compared before the images are pulled.
+  if output="$(STUB_PG_DATA=/srv/pg upgrade "${multi}")"; then fail "--upgrade must stop when the database moves:\n${output}"; fi
+  [[ -z "$(calls | grep -E ' (pull|up|run)( |$)')" ]] || fail "--upgrade pulled or started before it compared the database:\n$(calls)"
   # A boot helper from before the list starts docker-compose.yml only.
   printf '#!/usr/bin/env bash\n' > "${TMP_DIR}/old-helper.sh"
   output="$(BREEZE_SETUP_SYSTEMD_HELPER_FILE="${TMP_DIR}/old-helper.sh" upgrade "${multi}")" || fail "--upgrade failed:\n${output}"
@@ -566,11 +669,10 @@ echo "  OK  --upgrade brings the override of the target release and checks it be
 plain="$(new_install plain-multi "COMPOSE_FILE=docker-compose.yml:${OVERRIDE}" \
   "BREEZE_BOOTSTRAP_ADMIN_EMAIL=admin@example.test" "BREEZE_BOOTSTRAP_ADMIN_PASSWORD=a-long-enough-bootstrap-secret-1")"
 cp "${REPO_ROOT}/docker-compose.yml" "${plain}/"
-# A short one: setup compares every key after each write, and the real file has hundreds.
-printf 'BREEZE_VERSION=\nCOMPOSE_PROJECT_NAME=breeze\n# COMPOSE_FILE=docker-compose.yml:other.yml\n' > "${plain}/.env.example"
+cp "${RELEASE}/.env.example" "${plain}/"
 # shellcheck disable=SC2120 # extra arguments are optional
 plain_run() {
-  BREEZE_SETUP_VERSION=0.135.0 BREEZE_SETUP_SECRET_MODE=auto BREEZE_SETUP_STORAGE_MODE=docker \
+  BREEZE_SETUP_VERSION=0.135.0 BREEZE_SETUP_SECRET_MODE=auto BREEZE_SETUP_STORAGE_MODE="${STUB_STORAGE:-docker}" \
     harness --work-dir "${PLAIN_DIR:-${plain}}" -y "${@---no-up}"
 }
 output="$(plain_run)" || fail "a plain run with the override failed:\n${output}"
@@ -657,6 +759,66 @@ ${args} pull --ignore-pull-failures grafana
 ${args} up -d --no-deps grafana" ]] || fail "a plain run with a usable list: unexpected calls:\n$(changes)"
 ) || exit 1
 
+# Setup judges the list by the files and the .env it ends with, not by those it
+# finds. A run and the next boot then use the same files. A list that is dropped
+# on one side only moves Postgres to another volume, or closes a port.
+# same_files LABEL DIR RUN...: RUN and a boot after it must start the whole list.
+same_files() {
+  local label="$1" dir="$2" output args
+  shift 2
+  args="$(with_files "${dir}" docker-compose.yml docker-compose.monitoring.yml)"
+  output="$("$@")" || fail "${label}: the run failed:\n${output}"
+  if grep -q 'COMPOSE_FILE is not used' <<< "${output}"; then fail "${label}: a good list was dropped:\n${output}"; fi
+  [[ "$(changes | grep -c ' up ')" -gt 1 && -z "$(changes | grep -vF -- "${args} ")" ]] || fail "${label}: the run must start the whole list:\n$(changes)"
+  render_helper "${dir}"
+  output="$(helper up)" || fail "${label}: the boot failed:\n${output}"
+  [[ "$(changes | grep -c ' up ')" -gt 1 && -z "$(changes | grep -vF -- "${args} ")" ]] || fail "${label}: the boot must start the same files as the run:\n$(changes)"
+}
+(
+  export STUB_EXTRA_SERVICES="grafana" BREEZE_SETUP_INSTALL_SYSTEMD=false
+  list=docker-compose.yml:docker-compose.monitoring.yml
+  dir="$(plain_install same-no-base "${list}")"
+  rm -f "${dir}/docker-compose.yml"
+  PLAIN_DIR="${dir}" same_files "docker-compose.yml is not there yet" "${dir}" plain_run -y
+  dir="$(plain_install same-blank "${list}")"
+  printf 'JWT_SECRET=\n' >> "${dir}/.env"
+  STUB_NEEDS=JWT_SECRET PLAIN_DIR="${dir}" same_files "a generated secret is blank" "${dir}" plain_run --no-download
+  dir="$(plain_install same-extra-blank "${list}")"
+  printf 'GRAFANA_ADMIN_PASSWORD=\n' >> "${dir}/.env"
+  STUB_NEEDS=GRAFANA_ADMIN_PASSWORD@monitoring PLAIN_DIR="${dir}" same_files "a generated secret of another file is blank" "${dir}" plain_run --no-download
+  dir="$(new_install same-refs "COMPOSE_FILE=${list}")"
+  STUB_NEEDS=BREEZE_API_IMAGE_REF STUB_SIGNED_REF=BREEZE_API_IMAGE_REF same_files "--upgrade fills the image references" "${dir}" upgrade "${dir}"
+  # Files that never render are the list's fault only if docker-compose.yml does.
+  dir="$(new_install same-never "COMPOSE_FILE=${list}")"
+  if output="$(STUB_NEEDS=NEVER_SET upgrade "${dir}")"; then fail "--upgrade cannot start files that do not render:\n${output}"; fi
+  if grep -q 'COMPOSE_FILE is not used' <<< "${output}"; then fail "docker-compose.yml alone does not render either; the list must stay:\n${output}"; fi
+) || exit 1
+
+# The database is compared with the files setup ends with. Local storage in the
+# old docker-compose.yml, a named volume in the new one: stop, and put the files
+# back, because a reboot would start them.
+local_install() {
+  local dir
+  dir="$(plain_install "$1" "$2")"
+  { echo '# Generated by scripts/guided-setup.sh for local storage mode.'; sed 's|- ${POSTGRES_DATA_VOLUME:-postgres_data}:|- ./data/postgres:|' "${REPO_ROOT}/docker-compose.yml"; } > "${dir}/docker-compose.yml"
+  mkdir -p "${dir}/data/postgres"
+  printf '%s' "${dir}"
+}
+for list in docker-compose.yml docker-compose.yml:docker-compose.monitoring.yml; do
+  dir="$(local_install "local-${#list}" "${list}")"
+  before="$(snapshot "${dir}")"
+  if output="$(STUB_PG_DATA="${dir}/data/postgres" PLAIN_DIR="${dir}" plain_run --download)"; then fail "COMPOSE_FILE=${list}: --download moves the database, the run must stop:\n${output}"; fi
+  grep -qF "keep the Postgres data in breeze_postgres_data, but breeze-postgres has it in ${dir}/data/postgres:" <<< "${output}" || fail "unexpected message:\n${output}"
+  [[ -z "$(changes)" ]] || fail "COMPOSE_FILE=${list}: the run started something before it stopped:\n$(changes)"
+  # Backups and an empty key file are new; nothing that Compose starts from may differ.
+  [[ "$(snapshot "${dir}" | grep -v '\.bak\.\|/\.empty-jwk')" == "${before}" ]] || fail "COMPOSE_FILE=${list}: a reboot would start the new files:\n$(diff <(echo "${before}") <(snapshot "${dir}"))"
+done
+# The reverse: a fresh docker-compose.yml, and setup writes local storage into it.
+dir="$(plain_install local-again docker-compose.yml)"
+mkdir -p "${dir}/data/postgres"
+output="$(STUB_PG_DATA="${dir}/data/postgres" BREEZE_SETUP_INSTALL_SYSTEMD=false PLAIN_DIR="${dir}" STUB_STORAGE=local plain_run --no-download)" || fail "setup puts the database where it is, the run must go on:\n${output}"
+if grep -q 'Postgres data in\|Could not tell' <<< "${output}"; then fail "setup puts the database where it is:\n${output}"; fi
+
 # An empty download is found before .env changes.
 dir="$(plain_install plain-empty "docker-compose.yml:${OVERRIDE}")"
 mv "${RELEASE}/${RENDERER}" "${RELEASE}/${RENDERER}.away"
@@ -736,6 +898,24 @@ done
 dir="$(new_install boot-render "COMPOSE_FILE=docker-compose.yml:docker-compose.monitoring.yml")"
 render_helper "${dir}"
 STUB_FAIL="docker-compose.monitoring.yml*config --quiet" expect_base_boot "boot, files that do not render together" "${dir}"
+# But never on another database than the list has: at boot there is no container
+# left to compare with, so the helper knows where the list puts Postgres.
+dir="$(new_install boot-moves "COMPOSE_FILE=docker-compose.yml:docker-compose.monitoring.yml")"
+STUB_RENDERED="$(rendered /srv/pg)" render_helper "${dir}"
+rm -f "${dir}/docker-compose.monitoring.yml"
+if output="$(helper up)"; then fail "a boot without the list must not start another database:\n${output}"; fi
+[[ -z "$(changes)" ]] || fail "a boot without the list started something:\n$(changes)"
+grep -q 'breeze_postgres_data.*/srv/pg' <<< "${output}" || fail "the helper must name both places:\n${output}"
+: > "${STUB_LOG}"
+output="$(helper down)" || fail "a shutdown without the list must still stop Breeze:\n${output}"
+grep -q ' down --timeout 60' "${STUB_LOG}" || fail "a shutdown without the list must still stop Breeze:\n$(calls)"
+STUB_RENDERED_BASE="$(rendered /srv/pg)" expect_base_boot "boot, docker-compose.yml has the database in the same place" "${dir}"
+# A list that leaves Postgres where docker-compose.yml has it changes nothing here,
+# also after POSTGRES_DATA_VOLUME has changed.
+dir="$(new_install boot-alt "COMPOSE_FILE=docker-compose.yml:docker-compose.monitoring.yml")"
+render_helper "${dir}"
+rm -f "${dir}/docker-compose.monitoring.yml"
+STUB_RENDERED_BASE="$(rendered postgres_data_alt)" expect_base_boot "boot, another data volume since the setup run" "${dir}"
 # A usable list at boot: Breeze's own services in the order and with the rules of
 # docker-compose.yml alone, then the rest, which can fail nothing.
 extra="$(new_install boot-extra "COMPOSE_FILE=docker-compose.yml:docker-compose.monitoring.yml")"
@@ -759,7 +939,7 @@ ${up_extra} loki"
   output="$(boot)" || fail "helper up with a usable list failed:\n${output}"
   [[ -z "${output}" && "$(changes)" == "${own_boot}${extra_boot}" ]] || fail "helper up with a usable list: unexpected output or calls:\n${output}\n$(changes)"
   output="$(STUB_FAIL="never grafana" boot)" || fail "helper up must not fail for grafana:\n${output}"
-  grep -q '^\[warn\] Not started.*: grafana\. .*up -d grafana$' <<< "${output}" || fail "helper up must name what did not start and what to try:\n${output}"
+  grep -q '^\[warn\] Not running: grafana\. .*up -d grafana$' <<< "${output}" || fail "helper up must name what did not start and what to try:\n${output}"
   [[ "$(changes)" == "${own_boot}${extra_boot}" ]] || fail "helper up must go on after grafana failed:\n$(changes)"
   for step in "never postgres redis" "--force-recreate binaries-init" "--force-recreate api web" "--force-recreate caddy" "never portal"; do
     if output="$(STUB_FAIL="${step}" boot)"; then fail "helper up must fail when '${step}' fails:\n${output}"; fi
