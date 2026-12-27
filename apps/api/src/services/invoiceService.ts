@@ -926,7 +926,7 @@ export interface InvoiceAccountingSync {
  * which the schema's uniqueness constraints make impossible anyway, but the
  * join keeps the read self-contained).
  */
-async function getInvoiceAccountingSync(invoiceId: string, partnerId: string): Promise<InvoiceAccountingSync | null> {
+async function getInvoiceAccountingSync(invoiceId: string, partnerId: string, partnerWide: boolean): Promise<InvoiceAccountingSync | null> {
   const rows = await db
     .select({
       provider: accountingConnections.provider,
@@ -958,8 +958,14 @@ async function getInvoiceAccountingSync(invoiceId: string, partnerId: string): P
     remoteDocNumber: row.remoteDocNumber,
     remoteDeleted: isInvoiceRemoteDeletedMarker(row.lastError),
     // An API version without questions can finish the push and leave one behind.
-    question: row.remoteEntityId ? null : row.pushQuestion ?? null,
+    question: row.remoteEntityId || !row.pushQuestion ? null : visibleQuestion(row.pushQuestion, partnerWide),
   };
+}
+
+/** The money of another customer is for people who see every organization of the partner. The others learn only that the number is taken. */
+function visibleQuestion(question: AccountingPushQuestion, partnerWide: boolean): AccountingPushQuestion {
+  if (partnerWide) return question;
+  return { ...question, found: question.found.map((f) => (f.role === 'candidate' ? f : { ...f, total: null, date: null })) };
 }
 
 export async function getInvoice(invoiceId: string, actor: InvoiceActor) {
@@ -999,7 +1005,7 @@ export async function getInvoice(invoiceId: string, actor: InvoiceActor) {
   // Best-effort, same fail-closed rationale as the Stripe lookup above: a
   // lookup failure (e.g. no accounting connection row) must never fail the
   // whole invoice detail load.
-  const accountingSync = await getInvoiceAccountingSync(invoiceId, inv.partnerId).catch(() => null);
+  const accountingSync = await getInvoiceAccountingSync(invoiceId, inv.partnerId, actor.partnerWide === true).catch(() => null);
   // Draft BILL TO fallback (sweep paper cut #16): a draft has no bill-to
   // snapshot yet (billToName/billToAddress/billToTaxId are stamped only at
   // issue — issueInvoice below), so the detail card would otherwise show "No

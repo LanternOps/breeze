@@ -23,6 +23,8 @@ export interface InvoiceActor {
    * which denies a restricted caller for a null/undefined siteId).
    */
   allowedSiteIds?: string[];
+  /** Access to every organization of the partner (`canManagePartnerWidePolicies`). Absent = no. */
+  partnerWide?: boolean;
   /**
    * The person behind a billing-settings write, for the scheduled-report
    * recipient rule on a billing contact it creates (contacts/compat.ts).
