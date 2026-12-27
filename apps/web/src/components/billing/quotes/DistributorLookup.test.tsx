@@ -43,6 +43,32 @@ beforeEach(() => {
   tdSynnexSftpProducts.mockResolvedValue(ok([]));
 });
 
+describe('DistributorLookup — the limit of the nightly search', () => {
+  const rows = (n: number) => Array.from({ length: n }, (_, i) => nightlyRow({ synnexSku: `NF${i}` }));
+  const search = async () => {
+    render(<DistributorLookup blockId="b1" busy={false} currencyCode="USD" defaultMarkupPct={null} onImportAdd={vi.fn()} />);
+    selectNightly();
+    fireEvent.change(screen.getByTestId('quote-distributor-search-b1'), { target: { value: 'dock' } });
+    await screen.findByTestId('quote-distributor-result-NF0', {}, { timeout: 3000 });
+  };
+
+  it('says that there are more products than it shows', async () => {
+    tdSynnexSftpProducts.mockResolvedValue(ok(rows(26)));
+    await search();
+    expect(screen.getAllByTestId(/^quote-distributor-result-/)).toHaveLength(25);
+    expect(screen.getByTestId('quote-distributor-limit-b1')).toHaveTextContent('Showing the first 25 products.');
+    // One more than it shows, or it could never know.
+    expect(tdSynnexSftpProducts).toHaveBeenLastCalledWith(expect.objectContaining({ limit: 26 }));
+  });
+
+  it('says nothing when the whole answer is shown', async () => {
+    tdSynnexSftpProducts.mockResolvedValue(ok(rows(25)));
+    await search();
+    expect(screen.getAllByTestId(/^quote-distributor-result-/)).toHaveLength(25);
+    expect(screen.queryByTestId('quote-distributor-limit-b1')).not.toBeInTheDocument();
+  });
+});
+
 describe('DistributorLookup — EC Express (exact lookup)', () => {
   it('searches and lists results with a prefilled price', async () => {
     ecExpressLookup.mockResolvedValue(ok([product]));

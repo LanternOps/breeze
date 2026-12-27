@@ -996,7 +996,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, autopay
     <div className="space-y-6" data-testid="contract-editor">
       <div className="grid gap-6 lg:grid-cols-[1fr_320px]">
         {/* ── header form + lines ─────────────────────────────────────── */}
-        <div className="space-y-6">
+        <div className="min-w-0 space-y-6">
           <RelatedContractsNotice
             related={detail?.relatedContracts}
             adopt={contract && canWrite && (contract.status === 'draft' || contract.status === 'active')
