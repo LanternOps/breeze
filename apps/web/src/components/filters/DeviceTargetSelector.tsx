@@ -395,7 +395,7 @@ export function DeviceTargetSelector({
   return (
     <div className={`rounded-lg border bg-card ${className}`}>
       {/* Mode tabs */}
-      <div className="flex border-b">
+      <div className="flex flex-wrap border-b">
         {modes.map(mode => {
           const Icon = MODE_ICONS[mode];
           const isActive = mode === activeMode;
