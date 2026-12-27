@@ -2075,6 +2075,8 @@
         },
         "ticketFallback": "ticket",
         "stopTimer": "Arresta il timer",
+        "longTimer": "Voce di tempo salvata. Il timer è rimasto attivo per {{duration}}. Se hai smesso di lavorare prima, correggi la fine.",
+        "openEntry": "Apri la voce",
         "descriptionPlaceholder": "Su cosa hai lavorato?",
         "billable": "Fatturabile",
         "stopAndSave": "Arresta e salva"
@@ -2085,6 +2087,8 @@
           "approvedImmutable": "Le voci approvate possono essere modificate solo da un amministratore.",
           "notOwnEntry": "Puoi modificare solo i tuoi orari.",
           "entryBilled": "Questa voce è già stata fatturata e non può essere eliminata. Annulla prima la fattura.",
+          "entryBilledEdit": "Questa voce è stata fatturata. Si può ancora modificare solo la descrizione.",
+          "entryDrawnByBlock": "Questa voce è stata scalata da un blocco di ore prepagate. Si può ancora modificare solo la descrizione.",
           "notOwnEntryDelete": "Puoi eliminare solo le tue voci di tempo.",
           "entryDeleteLost": "La voce è cambiata durante l’eliminazione. Ricarica e riprova.",
           "entryNotFound": "Questa voce non esiste più."
@@ -2101,6 +2105,10 @@
           "bulkApproved": "{{count}} approvato",
           "bulkUnapproved": "{{count}} non approvato",
           "entryUpdated": "Voce aggiornata",
+          "entryMoved": "Voce aggiornata. Ora si trova sotto {{day}}, nella settimana del {{week}}.",
+          "entryMovedNotKnown": "Non è arrivata alcuna risposta, quindi non si sa se il salvataggio sia avvenuto. In tal caso, la voce si trova ora sotto {{day}}, nella settimana del {{week}}. Controlla lì prima di riprovare.",
+          "entryListed": "Voce aggiornata. La scheda attività la riporta sotto {{day}}.",
+          "approvalRemoved": "La sua approvazione è stata rimossa, quindi deve essere approvata di nuovo.",
           "entryDeleted": "Voce eliminata"
         },
         "skipped": {
@@ -2137,6 +2145,19 @@
         "nonBillable": "non fatturabile",
         "running": "in esecuzione",
         "editEntry": "Modifica voce {{entry}}",
+        "linkMissing": "La voce di questo link non è in questa settimana. Potrebbe essere stata spostata o eliminata.",
+        "times": {
+          "start": "Inizio",
+          "end": "Fine",
+          "startDay": "Giorno di inizio",
+          "startTime": "Ora di inizio",
+          "endDay": "Giorno di fine",
+          "endTime": "Ora di fine",
+          "duration": "Durata: {{duration}}",
+          "missing": "Inserisci un giorno e un orario.",
+          "skipped": "Questo orario non esiste in quel giorno, perché l’orologio viene spostato in avanti. Inserisci un altro orario.",
+          "endNotAfterStart": "La fine deve essere successiva all’inizio."
+        },
         "total": "Totale: {{duration}}",
         "billableTotal": "Fatturabile: {{duration}}",
         "billedVsWorked": "{{worked}} h lavorate · {{billed}} h fatturate",

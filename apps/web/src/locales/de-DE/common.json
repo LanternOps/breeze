@@ -2075,6 +2075,8 @@
         },
         "ticketFallback": "Ticket",
         "stopTimer": "Stoppen Sie den Timer",
+        "longTimer": "Zeiteintrag gespeichert. Der Timer lief {{duration}}. Falls Sie früher aufgehört haben, korrigieren Sie das Ende.",
+        "openEntry": "Eintrag öffnen",
         "descriptionPlaceholder": "Woran haben Sie gearbeitet?",
         "billable": "Abrechnungsfähig",
         "stopAndSave": "Stoppen und speichern"
@@ -2085,6 +2087,8 @@
           "approvedImmutable": "Genehmigte Einträge können nur von einem Administrator geändert werden.",
           "notOwnEntry": "Sie können nur Ihre eigenen Zeiteinträge bearbeiten.",
           "entryBilled": "Dieser Eintrag wurde bereits abgerechnet und kann nicht gelöscht werden. Stornieren Sie zuerst die Rechnung.",
+          "entryBilledEdit": "Dieser Eintrag wurde in Rechnung gestellt. Nur seine Beschreibung kann noch geändert werden.",
+          "entryDrawnByBlock": "Dieser Eintrag wurde von einem Kontingent vorausbezahlter Stunden abgezogen. Nur seine Beschreibung kann noch geändert werden.",
           "notOwnEntryDelete": "Sie können nur Ihre eigenen Zeiteinträge löschen.",
           "entryDeleteLost": "Der Eintrag wurde während des Löschens geändert. Neu laden und erneut versuchen.",
           "entryNotFound": "Dieser Eintrag existiert nicht mehr."
@@ -2101,6 +2105,10 @@
           "bulkApproved": "{{count}} genehmigt",
           "bulkUnapproved": "{{count}} nicht genehmigt",
           "entryUpdated": "Eintrag aktualisiert",
+          "entryMoved": "Eintrag aktualisiert. Er steht jetzt unter {{day}}, in der Woche vom {{week}}.",
+          "entryMovedNotKnown": "Es kam keine Antwort, daher ist nicht bekannt, ob dies gespeichert wurde. Falls ja, steht der Eintrag jetzt unter {{day}}, in der Woche vom {{week}}. Sehen Sie dort nach, bevor Sie es erneut versuchen.",
+          "entryListed": "Eintrag aktualisiert. Der Stundenzettel führt ihn unter {{day}}.",
+          "approvalRemoved": "Die Genehmigung wurde entfernt, daher muss er erneut genehmigt werden.",
           "entryDeleted": "Eintrag gelöscht"
         },
         "skipped": {
@@ -2137,6 +2145,19 @@
         "nonBillable": "Nicht abrechenbar",
         "running": "läuft",
         "editEntry": "Eintrag {{entry}} bearbeiten",
+        "linkMissing": "Der Eintrag dieses Links steht nicht in dieser Woche. Möglicherweise wurde er verschoben oder gelöscht.",
+        "times": {
+          "start": "Beginn",
+          "end": "Ende",
+          "startDay": "Tag des Beginns",
+          "startTime": "Uhrzeit des Beginns",
+          "endDay": "Tag des Endes",
+          "endTime": "Uhrzeit des Endes",
+          "duration": "Dauer: {{duration}}",
+          "missing": "Geben Sie einen Tag und eine Uhrzeit ein.",
+          "skipped": "Diese Uhrzeit gibt es an diesem Tag nicht, weil die Uhren vorgestellt werden. Geben Sie eine andere Uhrzeit ein.",
+          "endNotAfterStart": "Das Ende muss nach dem Beginn liegen."
+        },
         "total": "Gesamt: {{duration}}",
         "billableTotal": "Abrechnungsfähig: {{duration}}",
         "billedVsWorked": "{{worked}} Std. gearbeitet · {{billed}} Std. abgerechnet",

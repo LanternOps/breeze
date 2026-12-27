@@ -2075,6 +2075,8 @@
         },
         "ticketFallback": "chamado",
         "stopTimer": "Parar cronômetro",
+        "longTimer": "Entrada de tempo salva. O cronômetro ficou ligado por {{duration}}. Se você parou de trabalhar antes, corrija o fim.",
+        "openEntry": "Abrir a entrada",
         "descriptionPlaceholder": "Em que você trabalhou?",
         "billable": "Faturável",
         "stopAndSave": "Parar e salvar"
@@ -2085,6 +2087,8 @@
           "approvedImmutable": "Entradas aprovadas só podem ser alteradas por um administrador.",
           "notOwnEntry": "Você só pode editar suas próprias entradas de tempo.",
           "entryBilled": "Esta entrada já foi faturada e não pode ser excluída. Anule a fatura primeiro.",
+          "entryBilledEdit": "Esta entrada já foi faturada. Só a descrição ainda pode ser alterada.",
+          "entryDrawnByBlock": "Esta entrada foi descontada de um bloco de horas pré-pagas. Só a descrição ainda pode ser alterada.",
           "notOwnEntryDelete": "Você só pode excluir suas próprias entradas de tempo.",
           "entryDeleteLost": "A entrada mudou enquanto era excluída. Recarregue e tente novamente.",
           "entryNotFound": "Esta entrada não existe mais."
@@ -2101,6 +2105,10 @@
           "bulkApproved": "{{count}} aprovadas",
           "bulkUnapproved": "{{count}} desaprovadas",
           "entryUpdated": "Entrada atualizada",
+          "entryMoved": "Entrada atualizada. Agora ela está em {{day}}, na semana de {{week}}.",
+          "entryMovedNotKnown": "Nenhuma resposta chegou, então não se sabe se isso foi salvo. Se foi, a entrada agora está em {{day}}, na semana de {{week}}. Verifique ali antes de tentar novamente.",
+          "entryListed": "Entrada atualizada. A folha de ponto a mostra em {{day}}.",
+          "approvalRemoved": "A aprovação foi removida, então ela precisa ser aprovada novamente.",
           "entryDeleted": "Entrada excluída"
         },
         "skipped": {
@@ -2137,6 +2145,19 @@
         "nonBillable": "não faturável",
         "running": "em execução",
         "editEntry": "Editar entrada {{entry}}",
+        "linkMissing": "A entrada deste link não está nesta semana. Ela pode ter sido movida ou excluída.",
+        "times": {
+          "start": "Início",
+          "end": "Fim",
+          "startDay": "Dia de início",
+          "startTime": "Hora de início",
+          "endDay": "Dia do fim",
+          "endTime": "Hora do fim",
+          "duration": "Duração: {{duration}}",
+          "missing": "Informe um dia e um horário.",
+          "skipped": "Este horário não existe nesse dia, porque os relógios são adiantados. Informe outro horário.",
+          "endNotAfterStart": "O fim deve ser posterior ao início."
+        },
         "total": "Total: {{duration}}",
         "billableTotal": "Faturável: {{duration}}",
         "billedVsWorked": "{{worked}} h trabalhadas · {{billed}} h faturadas",

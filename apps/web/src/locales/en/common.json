@@ -2075,6 +2075,8 @@
         },
         "ticketFallback": "ticket",
         "stopTimer": "Stop timer",
+        "longTimer": "Time entry saved. The timer ran for {{duration}}. If you stopped working earlier, correct the end.",
+        "openEntry": "Open the entry",
         "descriptionPlaceholder": "What did you work on?",
         "billable": "Billable",
         "stopAndSave": "Stop & save"
@@ -2085,6 +2087,8 @@
           "approvedImmutable": "Approved entries can only be changed by an admin.",
           "notOwnEntry": "You can only edit your own time entries.",
           "entryBilled": "This entry has been invoiced and can't be deleted. Void the invoice first.",
+          "entryBilledEdit": "This entry has been invoiced. Only its description can still be changed.",
+          "entryDrawnByBlock": "This entry was taken from a block of prepaid hours. Only its description can still be changed.",
           "notOwnEntryDelete": "You can only delete your own time entries.",
           "entryDeleteLost": "The entry changed while it was being deleted. Reload and try again.",
           "entryNotFound": "This entry no longer exists."
@@ -2101,6 +2105,10 @@
           "bulkApproved": "{{count}} approved",
           "bulkUnapproved": "{{count}} unapproved",
           "entryUpdated": "Entry updated",
+          "entryMoved": "Entry updated. It is now under {{day}}, in the week of {{week}}.",
+          "entryMovedNotKnown": "No answer came back, so it is not known whether this was saved. If it was, the entry is now under {{day}}, in the week of {{week}}. Look there before you try again.",
+          "entryListed": "Entry updated. The timesheet lists it under {{day}}.",
+          "approvalRemoved": "Its approval was removed, so it has to be approved again.",
           "entryDeleted": "Entry deleted"
         },
         "skipped": {
@@ -2137,6 +2145,19 @@
         "nonBillable": "non-billable",
         "running": "running",
         "editEntry": "Edit entry {{entry}}",
+        "linkMissing": "The entry of this link is not in this week. It may have been moved or deleted.",
+        "times": {
+          "start": "Start",
+          "end": "End",
+          "startDay": "Start day",
+          "startTime": "Start time",
+          "endDay": "End day",
+          "endTime": "End time",
+          "duration": "Duration: {{duration}}",
+          "missing": "Enter a day and a time.",
+          "skipped": "This time does not exist on that day, because the clocks go forward. Enter another time.",
+          "endNotAfterStart": "The end must be after the start."
+        },
         "total": "Total: {{duration}}",
         "billableTotal": "Billable: {{duration}}",
         "billedVsWorked": "{{worked}} h worked · {{billed}} h billed",

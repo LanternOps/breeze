@@ -2075,6 +2075,8 @@
         },
         "ticketFallback": "bilet",
         "stopTimer": "Zamanlayıcıyı durdur",
+        "longTimer": "Zaman girişi kaydedildi. Zamanlayıcı {{duration}} çalıştı. Çalışmayı daha önce bıraktıysanız bitişi düzeltin.",
+        "openEntry": "Girişi aç",
         "descriptionPlaceholder": "Ne üzerinde çalıştınız?",
         "billable": "Faturalandırılabilir",
         "stopAndSave": "Durdur ve kaydet"
@@ -2085,6 +2087,8 @@
           "approvedImmutable": "Onaylanan girişler yalnızca yönetici tarafından değiştirilebilir.",
           "notOwnEntry": "Yalnızca kendi zaman girişlerinizi düzenleyebilirsiniz.",
           "entryBilled": "Bu giriş faturalandırıldığı için silinemez. Önce faturayı iptal et.",
+          "entryBilledEdit": "Bu giriş faturalandırıldı. Artık yalnızca açıklaması değiştirilebilir.",
+          "entryDrawnByBlock": "Bu giriş, ön ödemeli bir saat bloğundan düşüldü. Artık yalnızca açıklaması değiştirilebilir.",
           "notOwnEntryDelete": "Yalnızca kendi zaman girişlerini silebilirsin.",
           "entryDeleteLost": "Giriş silinirken değişti. Yeniden yükleyip tekrar dene.",
           "entryNotFound": "Bu giriş artık mevcut değil."
@@ -2101,6 +2105,10 @@
           "bulkApproved": "{{count}} onaylandı",
           "bulkUnapproved": "{{count}} onaylanmadı",
           "entryUpdated": "Giriş güncellendi",
+          "entryMoved": "Giriş güncellendi. Artık {{week}} haftasında, {{day}} altında yer alıyor.",
+          "entryMovedNotKnown": "Yanıt gelmedi, bu yüzden kaydedilip kaydedilmediği bilinmiyor. Kaydedildiyse giriş artık {{week}} haftasında, {{day}} altında yer alıyor. Yeniden denemeden önce oraya bakın.",
+          "entryListed": "Giriş güncellendi. Zaman çizelgesi onu {{day}} altında listeler.",
+          "approvalRemoved": "Onayı kaldırıldı, bu nedenle yeniden onaylanması gerekiyor.",
           "entryDeleted": "Giriş silindi"
         },
         "skipped": {
@@ -2137,6 +2145,19 @@
         "nonBillable": "faturalandırılamaz",
         "running": "çalışıyor",
         "editEntry": "Girişi düzenle: {{entry}}",
+        "linkMissing": "Bu bağlantının girişi bu haftada yok. Taşınmış veya silinmiş olabilir.",
+        "times": {
+          "start": "Başlangıç",
+          "end": "Bitiş",
+          "startDay": "Başlangıç günü",
+          "startTime": "Başlangıç saati",
+          "endDay": "Bitiş günü",
+          "endTime": "Bitiş saati",
+          "duration": "Süre: {{duration}}",
+          "missing": "Bir gün ve saat girin.",
+          "skipped": "Saatler ileri alındığı için bu saat o gün yoktur. Başka bir saat girin.",
+          "endNotAfterStart": "Bitiş, başlangıçtan sonra olmalıdır."
+        },
         "total": "Toplam: {{duration}}",
         "billableTotal": "Faturalandırılabilir: {{duration}}",
         "billedVsWorked": "{{worked}} sa çalışıldı · {{billed}} sa faturalandı",
