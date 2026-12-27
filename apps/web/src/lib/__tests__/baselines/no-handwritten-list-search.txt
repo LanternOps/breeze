@@ -37,8 +37,6 @@ components/scripts/ScriptList.tsx
 components/security/AdminAuditPage.tsx
 components/security/HuntressIncidentList.tsx
 components/security/S1ThreatList.tsx
-components/security/ThreatList.tsx
-components/security/VulnerabilitiesPage.tsx
 components/sensitiveData/FindingsTab.tsx
 components/settings/AccessReviewList.tsx
 components/settings/ApiKeyList.tsx

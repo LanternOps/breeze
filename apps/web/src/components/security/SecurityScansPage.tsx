@@ -1,38 +1,44 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect } from "react";
 import { ArrowLeft } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
 import { navigateTo } from "@/lib/navigation";
+import { keepHashAcrossOrgSwitch } from "@/lib/orgSwitch";
 import { replaceUrl } from "@/lib/replaceUrl";
 import { useHashState } from "@/lib/useHashState";
 import { usePageHistory } from "@/lib/usePageHistory";
 import SecurityPageHeader from "./SecurityPageHeader";
 import SecurityScanManager from "./SecurityScanManager";
-import ThreatList, { ALL_THREATS, type ThreatFilters } from "./ThreatList";
+import ThreatList from "./ThreatList";
 import ThreatDetail from "./ThreatDetail";
 import SweepsPanel from "./sweeps/SweepsPanel";
 import {
   DEFAULT_SCANS_HASH_STATE,
-  encodeScansHash,
   parseScansHash,
+  scansHashAcrossOrgSwitch,
   type ScansHashState,
   type ScansTab,
   type ScansView,
+  writeScansHash,
 } from "./scansHash";
+import { useThreatsTabLinks } from "./useThreatsTabLinks";
 
 export default function SecurityScansPage() {
   usePageHistory();
+  useThreatsTabLinks();
   const { t } = useTranslation("security");
   const [{ tab, group, threat, from, page, view }, setHashState] = useHashState<ScansHashState>(
     DEFAULT_SCANS_HASH_STATE,
     parseScansHash,
   );
-  // Kept here while a threat is open, so that Back shows the list as it was.
-  const [threatFilters, setThreatFilters] = useState<ThreatFilters>(ALL_THREATS);
+  useEffect(() => keepHashAcrossOrgSwitch(() => scansHashAcrossOrgSwitch(window.location.hash)), []);
 
+  // Over the address as it is: the threat list keeps its filter there, also while a threat or another tab is open.
   const writeState = useCallback(
-    (next: ScansHashState) => {
-      window.location.hash = encodeScansHash(next);
+    (next: ScansHashState, options?: { replace?: boolean }) => {
+      const hash = writeScansHash(window.location.hash, next);
+      if (options?.replace) replaceUrl(window.location.pathname + window.location.search + hash);
+      else window.location.hash = hash;
       setHashState(next);
     },
     [setHashState],
@@ -44,13 +50,8 @@ export default function SecurityScansPage() {
   );
 
   const changeView = useCallback(
-    (view: ScansView, options?: { replace?: boolean }) => {
-      const next: ScansHashState = { tab: "scans", group: null, view };
-      if (!options?.replace) return writeState(next);
-      replaceUrl(window.location.pathname + window.location.search + encodeScansHash(next));
-      setHashState(next);
-    },
-    [writeState, setHashState],
+    (view: ScansView, options?: { replace?: boolean }) => writeState({ tab: "scans", group: null, view }, options),
+    [writeState],
   );
 
   const selectGroup = useCallback(
@@ -64,7 +65,7 @@ export default function SecurityScansPage() {
   );
 
   const goToThreatsPage = useCallback(
-    (next: number) => writeState({ tab: "threats", group: null, page: next }),
+    (next: number, options?: { replace?: boolean }) => writeState({ tab: "threats", group: null, page: next }, options),
     [writeState],
   );
 
@@ -130,8 +131,6 @@ export default function SecurityScansPage() {
         <div data-testid="security-threat-list">
           <ThreatList
             onSelectThreat={selectThreat}
-            filters={threatFilters}
-            onFiltersChange={setThreatFilters}
             page={page ?? 1}
             onPageChange={goToThreatsPage}
           />
