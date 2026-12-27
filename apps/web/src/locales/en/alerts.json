@@ -167,11 +167,6 @@
     "saveAsGroup": "Save device conditions as group",
     "saveAsGroupTitle": "Saves the device conditions of this filter as a device group",
     "sitesFailed": "Sites could not be loaded",
-    "devicePicker": {
-      "search": "Search devices",
-      "none": "No devices match",
-      "failed": "Devices could not be loaded"
-    },
     "refused": {
       "nested": "Conditions on the alert can only be joined with AND, outside a group",
       "twice": "The list takes one condition on this field",

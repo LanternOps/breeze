@@ -5,8 +5,8 @@ import { STATE_BUTTON } from './stateButton';
 
 export interface NoMatchStateProps extends Pick<EmptyStateProps, 'size' | 'variant'> {
   onClearFilters?(): void;
-  /** What the list holds, in the plural and already translated ("scripts"). */
-  object?: string;
+  /** What the list holds, in the plural and already translated ("scripts"): the title names it. `common:stateParts.objects` has the usual ones. */
+  object: string;
   testId?: string;
   /** Defaults to `<testId>-clear-filters`. */
   clearTestId?: string;
@@ -24,7 +24,7 @@ export function NoMatchState({
   const { t } = useTranslation('common');
   return (
     <EmptyState
-      title={object ? t('stateParts.noMatch.titleFor', { object }) : t('stateParts.noMatch.title')}
+      title={t('stateParts.noMatch.titleFor', { object })}
       description={t('stateParts.noMatch.description')}
       size={size}
       variant={variant}

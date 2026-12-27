@@ -110,6 +110,12 @@ function nextOpenAfter(list: TicketSummary[], id: string): TicketSummary | null 
   return (idx >= 0 ? list.slice(idx + 1).find(isNext) : undefined) ?? list.find(isNext) ?? null;
 }
 
+/** Whether the address names this ticket, by its number or its id. A link typed by hand can be in any case. */
+function isNamedBy(ticket: TicketSummary, key: string): boolean {
+  const wanted = key.toLowerCase();
+  return ticket.internalNumber?.toLowerCase() === wanted || ticket.id.toLowerCase() === wanted;
+}
+
 /** Escape inside a dialog or menu belongs to it, never to "back to the queue". */
 const OVERLAY = '[aria-modal="true"],[role="dialog"],[role="alertdialog"],[role="menu"]';
 function isEditable(el: Element | null): boolean {
@@ -146,6 +152,8 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
   // re-enforces). UX-only: hides controls the caller can't use. Partner/Org Admin.
   const { permissions, can } = usePermissions();
   const canManage = can('tickets', 'manage');
+  // New ticket and every bulk action: without it the rows take no ticks.
+  const mayWrite = can('tickets', 'write');
   // #8313: the import wizard is for partner-scope, partner-wide admins only.
   const canImport = useTicketImportAccess() === 'allowed';
 
@@ -534,9 +542,9 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
   }, [viewQuery]);
 
   const heldMatchesFocus = heldTicket !== null && focusKey !== null
-    && (heldTicket.internalNumber === focusKey || heldTicket.id === focusKey);
+    && isNamedBy(heldTicket, focusKey);
   const focusedInList = useMemo(
-    () => (focusKey === null ? null : tickets.find((t) => t.internalNumber === focusKey || t.id === focusKey) ?? null),
+    () => (focusKey === null ? null : tickets.find((t) => isNamedBy(t, focusKey)) ?? null),
     [tickets, focusKey]
   );
   // Fall back to the held ticket when the list no longer contains it.
@@ -614,7 +622,7 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
           const res = await fetchWithAuth(`/tickets?${params}`);
           if (res.ok) {
             const rows = ((await res.json()) as { data?: TicketSummary[] }).data;
-            if (Array.isArray(rows)) found = rows.find((r) => r.internalNumber?.toLowerCase() === key.toLowerCase()) ?? null;
+            if (Array.isArray(rows)) found = rows.find((r) => isNamedBy(r, key)) ?? null;
             else answered = false;
           } else {
             answered = false;
@@ -941,12 +949,12 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
       if (inFocus) { if (nextOffer) openFocus(nextOffer.ticket); return; }
       if (activeTicket) openFocus(activeTicket);
     },
-    onAssignMe: () => { if (can('tickets', 'write')) void assignMe(inFocus ? focused : activeTicket); },
+    onAssignMe: () => { if (mayWrite) void assignMe(inFocus ? focused : activeTicket); },
     onFocusReply: () => (inFocus ? focusTicketId && requestCompose('reply') : actFromBoard('reply')),
     onFocusInternal: () => (inFocus ? focusTicketId && requestCompose('internal') : actFromBoard('internal')),
     onResolve: () => (inFocus ? (focusTicketId && setResolveToken((n) => n + 1)) : actFromBoard('resolve')),
     // Bulk selection lives on the board of the live queue tabs only.
-    onToggleBulk: inFocus || !liveTab ? undefined : toggleActiveBulk,
+    onToggleBulk: inFocus || !liveTab || !mayWrite ? undefined : toggleActiveBulk,
     onEscape,
   });
 
@@ -1026,13 +1034,13 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
                 <Upload className="h-4 w-4" aria-hidden="true" /> {t('ticketsPage.importTickets')}
               </a>
             )}
-            <a
+            {mayWrite && <a
               href="/tickets/new"
               className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-white hover:bg-primary/90"
               data-testid="tickets-create-button"
             >
               <Plus className="h-4 w-4" aria-hidden="true" /> {t('ticketsPage.createTicket')}
-            </a>
+            </a>}
           </div>
         </div>
 
@@ -1123,7 +1131,7 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
             testId="tickets-empty"
             action={(
               <>
-                <a href="/tickets/new" className="inline-flex items-center rounded-md bg-primary px-3 text-sm font-medium text-white hover:bg-primary/90" data-testid="tickets-empty-create">{t('ticketsPage.createTicket')}</a>
+                {mayWrite && <a href="/tickets/new" className="inline-flex items-center rounded-md bg-primary px-3 text-sm font-medium text-white hover:bg-primary/90" data-testid="tickets-empty-create">{t('ticketsPage.createTicket')}</a>}
                 <button type="button" onClick={() => setTab('closed')} className="ml-2 rounded-md border px-3 text-sm hover:bg-muted" data-testid="tickets-empty-closed">{t('ticketsPage.empty.viewClosed')}</button>
               </>
             )}
@@ -1135,7 +1143,7 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
           // On a phone the filter bar takes most of the height: the page scrolls instead of the list getting none.
           <div className="flex min-h-0 max-sm:min-h-80 flex-1 flex-col overflow-hidden rounded-lg border">
             <div className="flex items-center gap-2 border-b px-3 py-1.5">
-              <button
+              {mayWrite && <button
                 type="button"
                 onClick={selectShown}
                 disabled={!canSelect}
@@ -1144,7 +1152,7 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
                 className="text-xs text-muted-foreground hover:text-foreground hover:underline disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {t('ticketsPage.selectAll', { count: tickets.length })}
-              </button>
+              </button>}
               {/* The queue's single keys are otherwise undiscoverable: this
                   opens the global `?` card, which lists them. */}
               <button
@@ -1176,12 +1184,12 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
                   onClearFilters={filter || search ? bar.clearFilters : undefined}
                   onClearUnreadReplies={unreadOnly ? () => bar.setFilter(withCondition(filter, UNREAD, holdsOne, false)) : undefined}
                   bulkSelectedIds={bulkSelectedIds}
-                  onToggleSelect={toggleBulkSelect}
+                  onToggleSelect={mayWrite ? toggleBulkSelect : undefined}
                   selectionOff={selectionOff}
                   hostHandlesArrowKeys
                 />
               </div>
-              {bulkSelectedIds.size > 0 && (
+              {mayWrite && bulkSelectedIds.size > 0 && (
                 <TicketBulkBar
                   count={bulkSelectedIds.size}
                   // Not known while the rows are another page's.

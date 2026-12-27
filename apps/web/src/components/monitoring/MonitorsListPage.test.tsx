@@ -82,6 +82,13 @@ describe('MonitorsListPage (#5289)', () => {
     expect(screen.getByTestId('monitors-list-table-row-m-partner')).toBeInTheDocument();
   });
 
+  it('a long owner does not push the Enabled switch under the menu column', async () => {
+    render(<MonitorsListPage />);
+    const row = within(await screen.findByTestId('monitors-list-table-row-m-org'));
+    // jsdom has no layout: the owner's width is limited, and its badges may go on two lines.
+    expect(row.getByTestId('scope-badge').parentElement).toHaveClass('max-w-40', 'flex-wrap', 'xl:max-w-72');
+  });
+
   it('mounts the lifecycle defaults card at the #lifecycle anchor, above the views', async () => {
     render(<MonitorsListPage />);
     await screen.findByTestId('monitors-list-table-row-m-org');

@@ -1,4 +1,4 @@
-import { navSections, topLevelNav } from '../components/layout/Sidebar';
+import { navSections, footerNav, topLevelNav } from '../components/layout/Sidebar';
 import { ALL_TABS } from '../components/settings/partnerSettings/tabRegistry';
 import { SETTINGS_CATALOG } from './settingsCatalog';
 import { isNavGateVisible, navItemHref, type NavGateContext } from './navGates';
@@ -150,9 +150,6 @@ export function searchNavPages(
     sectionGate: { requiresModule?: 'service_management' } | undefined,
   ) => {
     for (const item of items) {
-      // Settings hubs are covered by the settings catalogue; ticket-type
-      // filters depend on org config the palette does not load.
-      if (item.hubGroup || item.ticketType) continue;
       if (item.requiresAiOperatorTasks && ctx.aiOperatorTasksEnabled !== true) continue;
       if (item.lockedWhenWispOff && ctx.wispEnabled !== true) continue;
       if (sectionGate && !isNavGateVisible(sectionGate, ctx)) continue;
@@ -177,6 +174,7 @@ export function searchNavPages(
   };
 
   consider(topLevelNav, undefined, undefined);
+  consider(footerNav, undefined, undefined);
   for (const section of navSections) {
     const label = translate(section.labelKey ?? '', section.label);
     // A section name ("Security", "Backup") lists the section's pages.
@@ -190,12 +188,12 @@ export function searchNavPages(
  * Whether the sidebar shows this user the nav entry for `href`: the entry's own
  * gate and its section's. Lets the palette hide a kind of record together with
  * its page (tickets, #12752) without a second copy of the gate. Entries gated by
- * something `NavGateContext` does not carry (`requiresAiOperatorTasks`, settings
- * hubs) are not judged here.
+ * something `NavGateContext` does not carry (`requiresAiOperatorTasks`) are not
+ * judged here.
  */
 export function isNavEntryVisible(href: string, ctx: NavGateContext): boolean {
   const shows = (items: typeof topLevelNav) => items.some((item) => item.href === href && isNavGateVisible(item, ctx));
-  return shows(topLevelNav) || navSections.some((section) => isNavGateVisible(section, ctx) && shows(section.items));
+  return shows(topLevelNav) || shows(footerNav) || navSections.some((section) => isNavGateVisible(section, ctx) && shows(section.items));
 }
 
 const PARTNER_ENTRY = SETTINGS_CATALOG.find((e) => e.id === 'partner')!;

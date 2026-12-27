@@ -220,7 +220,7 @@ export default function PamRequestsTab({ liveTick }: { liveTick: number }) {
       )}
 
       {requests.length === 0 && (flowType || (status && status !== 'pending')) ? (
-        <NoMatchState onClearFilters={clearFilters} testId="pam-requests-no-match" />
+        <NoMatchState object={t('common:stateParts.objects.elevationRequests')} onClearFilters={clearFilters} testId="pam-requests-no-match" />
       ) : requests.length === 0 ? (
         <EmptyState
           icon={Inbox}
