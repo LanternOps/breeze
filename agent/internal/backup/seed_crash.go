@@ -290,7 +290,7 @@ type outstandingRecord struct {
 	Crashes       int           `json:",omitempty"` // consecutive abnormal ends, once they put the file off
 	Size          int64         `json:",omitempty"` // of the file in the longest window
 	Stops         int           `json:",omitempty"` // tries that a clean stop ended
-	FirstTry      int           `json:",omitempty"` // the closing part with the first try that did not finish
+	Turns         int           `json:",omitempty"` // closing parts that ended without the file although it had its turn
 	Skipped       int           `json:",omitempty"` // the last closing part that had too little time left for it
 	Late          bool          `json:",omitempty"` // it was skipped in two parts in a row
 }
@@ -317,14 +317,13 @@ func (r outstandingRecord) inert() outstandingRecord {
 
 // at is the record for a file that has another size now. An upload takes in
 // proportion to the size: a time that was too short for more bytes says less
-// about fewer of them. Slow nights raise this estimate and none lowers it, so
-// a file cannot win new tries by changing its size every night.
+// about fewer of them. It says nothing new about more of them. The time may
+// have been a slow night, and a larger file gets the same chance after it.
 func (r outstandingRecord) at(size int64) outstandingRecord {
-	if r.Size > 0 {
-		const far = 1000 * time.Hour // longer than any session, without an overflow
-		r.LongestWindow = time.Duration(min(float64(far), float64(r.LongestWindow)*float64(size)/float64(r.Size)))
+	if size < r.Size {
+		r.LongestWindow = time.Duration(float64(r.LongestWindow) * float64(size) / float64(r.Size))
+		r.Size = size
 	}
-	r.Size = size
 	return r
 }
 
@@ -423,11 +422,11 @@ func (c *seedCrashes) putOff(path string) error {
 	return c.appendRecord(item.inert())
 }
 
-// forgetPutOff lets a stored file start from zero. It may change and be
-// uploaded again before the series closes.
-func (c *seedCrashes) forgetPutOff(path string) error {
+// forget lets a stored file start from zero. It may change and be uploaded
+// again before the series closes.
+func (c *seedCrashes) forget(path string) error {
 	item, err := c.lookup(path)
-	if err != nil || !item.putOff() {
+	if err != nil || !item.putOff() && (!item.open() || item.LongestWindow == 0) {
 		return err
 	}
 	return c.appendRecord(outstandingRecord{Path: []byte(path), Reason: item.Reason}.inert())

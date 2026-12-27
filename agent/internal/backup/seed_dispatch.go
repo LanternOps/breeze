@@ -263,9 +263,6 @@ func (c *seedCheckpoint) uploadVerdict(key string) (reason string, putOff bool, 
 	if c.reconcile != nil && item.Reason == "unreadable" {
 		item.Reason = ""
 	}
-	if c.reconcile != nil && item.putOff() && item.FirstTry > 0 && c.coverage.Ordinal-item.FirstTry >= maxWaitingParts {
-		item.Reason = item.givenUp()
-	}
 	return item.Reason, item.Reason == "" && item.putOff(), err
 }
 
@@ -372,6 +369,9 @@ func (c *seedCheckpoint) settle(f backupFile, out fileUploadOutcome) error {
 	leads := c.lead != "" && journalLookupKey(f) == c.lead
 	if out.committed() {
 		c.lastStored = c.lastTries || leads
+		if !c.lastStored {
+			return c.crashes.forget(journalLookupKey(f))
+		}
 		return nil
 	}
 	// Ordinary workers mark a cancelled request as stopped. An independent
@@ -477,16 +477,15 @@ func (c *seedCheckpoint) exhaustedAllowance(f backupFile, stopped bool) error {
 	if stopped {
 		prior.Stops++
 	}
-	if prior.Windows >= 3 {
+	prior.Path = []byte(key)
+	prior = c.hadTurn(prior)
+	if prior.Windows >= 3 || prior.Turns >= maxTurns {
 		run.skipped = ""
 		return c.outstanding(f, prior.givenUp())
 	}
-	if c.reconcile != nil && prior.FirstTry == 0 {
-		prior.FirstTry = c.coverage.Ordinal
+	if had > prior.LongestWindow || prior.Size == 0 {
+		prior.LongestWindow, prior.Size = max(prior.LongestWindow, had), f.size
 	}
-	prior.Path = []byte(key)
-	prior.WindowOrdinal = c.coverage.Ordinal
-	prior.LongestWindow = max(prior.LongestWindow, had)
 	return c.crashes.appendRecord(prior)
 }
 
@@ -648,7 +647,7 @@ func (c *seedCheckpoint) runFlight(ctx context.Context, part []fileDecision, mar
 	if err == nil && len(keys) == 1 && (c.lastTries || keys[0] == c.lead) {
 		c.lead = ""
 		if c.lastStored {
-			return c.crashes.forgetPutOff(keys[0])
+			return c.crashes.forget(keys[0])
 		}
 	}
 	return err

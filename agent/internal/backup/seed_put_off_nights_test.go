@@ -29,6 +29,7 @@ type nights struct {
 	stop func(name string) (after time.Duration, yes bool)
 	// before runs at the start of a night.
 	before func(night int)
+	slow   []int // the nights in which every upload takes twice as long
 
 	night, kills int
 	uploads      [][]string // per night, in the order they started
@@ -68,8 +69,12 @@ func (n *nights) upload(ctx context.Context, name string) error {
 	if err != nil {
 		return err
 	}
+	takes := time.Duration(info.Size()) * time.Second
+	if slices.Contains(n.slow, n.night) {
+		takes *= 2
+	}
 	select {
-	case <-time.After(time.Duration(info.Size()) * time.Second):
+	case <-time.After(takes):
 		return nil
 	case <-ctx.Done():
 		return ctx.Err()
@@ -430,6 +435,14 @@ func TestSeedPutOffChangesEveryNight(t *testing.T) {
 		{"up and down", []int{90, 50, 50, 50, 50, 50, 50, 50}, []int{40}, func(night int) time.Duration {
 			return 100*time.Minute - time.Duration(night%2)*time.Minute
 		}},
+		// After the first night no part is long enough to try it again. It
+		// never becomes smaller than it was then.
+		{"up and down, one long window", []int{90, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50}, []int{40}, func(night int) time.Duration {
+			if night == 1 {
+				return 100 * time.Minute
+			}
+			return 102*time.Minute - time.Duration(night%2)*time.Minute
+		}},
 		{"far up and down", []int{30}, []int{10}, func(night int) time.Duration {
 			return []time.Duration{40, 120}[night%2] * time.Minute
 		}},
@@ -446,9 +459,12 @@ func TestSeedPutOffChangesEveryNight(t *testing.T) {
 		eachPlace(t, tc.name, func(t *testing.T, large string) {
 			n := newNights(t, large, 100*time.Minute, minutes(tc.windows...), minutes(tc.churn...))
 			n.before = func(night int) { n.resize(t, tc.takes(night)) }
-			closed, _ := n.finish(t)
+			closed, job := n.finish(t)
 			if o := closed.Coverage.Outstanding; len(o) != 1 || o[0].Reason != "too_large_for_session" || n.night > 12 {
 				t.Fatalf("night %d, outstanding %+v. Uploads: %v", n.night, o, n.uploads)
+			}
+			if !strings.Contains(job.Warning, "was left out: it takes longer to upload than one run allows") {
+				t.Errorf("warning %q", job.Warning)
 			}
 		})
 	}
@@ -487,13 +503,13 @@ func TestSeedPutOffStoppedEveryNight(t *testing.T) {
 
 func TestSeedPutOffTimeForSize(t *testing.T) {
 	r := outstandingRecord{LongestWindow: time.Hour, Size: 1000}
-	for size, want := range map[int64]time.Duration{0: 0, 100: 6 * time.Minute, 1000: time.Hour, 2000: 2 * time.Hour, 1 << 60: 1000 * time.Hour} {
-		if got := r.at(size); got.LongestWindow != want || got.Size != size {
+	for size, want := range map[int64]time.Duration{0: 0, 100: 6 * time.Minute, 1000: time.Hour, 2000: time.Hour, 1 << 60: time.Hour} {
+		if got := r.at(size); got.LongestWindow != want || got.Size != min(size, r.Size) {
 			t.Errorf("%d bytes: %+v, want %v", size, got, want)
 		}
 	}
 	// Records of earlier versions have no size.
-	if got := (outstandingRecord{LongestWindow: time.Hour}).at(5); got.LongestWindow != time.Hour || got.Size != 5 {
+	if got := (outstandingRecord{LongestWindow: time.Hour}).at(5); got.LongestWindow != time.Hour {
 		t.Errorf("without a size: %+v", got)
 	}
 }
@@ -528,6 +544,149 @@ func TestSeedPutOffStoppedOnce(t *testing.T) {
 			}
 			closed, _ := n.finish(t)
 			if !stopped || len(closed.Coverage.Outstanding) != 0 || n.storedOn == 0 || n.storedOn > 3 {
+				t.Fatalf("stored on night %d, left out %+v. Uploads: %v", n.storedOn, closed.Coverage.Outstanding, n.uploads)
+			}
+		})
+	}
+}
+
+// fewer is what other files need every night: more than a window of 90 minutes
+// holds, but always a little less, so the server sees progress.
+func fewer(before, nights, after int) (churn []int) {
+	for i := range nights {
+		churn = append(churn, 112-2*i)
+	}
+	return append(append([]int{before}, churn...), after, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+}
+
+// Two interruptions are never enough to leave a file out, also not one that
+// once ran out of time, was stored, and changed much later.
+func TestSeedPutOffLongAfterCutOff(t *testing.T) {
+	for _, nights := range []int{3, 12} {
+		eachTurn(t, fmt.Sprintf("%d nights later", nights), func(t *testing.T, later bool) {
+			n := newTurns(t, later, map[string]time.Duration{"a-large": time.Hour}, minutes(90), minutes(fewer(40, nights, 10)...))
+			// The first cut only shows how slow the upload is.
+			n.large, n.slow = "a-large", []int{1, 2}
+			changes := nights + 2
+			n.before = func(night int) {
+				if night == changes {
+					n.resize(t, 61*time.Minute)
+				}
+			}
+			n.kill = func(name string) (time.Duration, bool) {
+				return time.Minute, name == n.large && n.night >= changes && n.kills < 2
+			}
+			closed, _ := n.finish(t)
+			if n.kills != 2 || n.storedOn == 0 || n.storedOn >= changes || len(closed.Coverage.Outstanding) != 0 {
+				t.Fatalf("%d interruptions, first stored on night %d, left out %+v. Uploads: %v", n.kills, n.storedOn, closed.Coverage.Outstanding, n.uploads)
+			}
+		})
+	}
+}
+
+// Once it is stored, the windows it had failed in say nothing any more. Longer
+// ones were seen, but none is needed.
+func TestSeedPutOffForgetsSlowNights(t *testing.T) {
+	eachTurn(t, "", func(t *testing.T, later bool) {
+		n := newTurns(t, later, map[string]time.Duration{"a-large": 85 * time.Minute}, minutes(130, 90, 90, 90, 90, 90, 90, 90, 90, 90), minutes(40, 40, 40, 38, 36, 0, 0, 0, 0, 0))
+		n.large, n.slow = "a-large", []int{1, 2}
+		n.before = func(night int) {
+			if night == 4 {
+				n.resize(t, 85*time.Minute+time.Second)
+			}
+		}
+		n.kill = func(name string) (time.Duration, bool) {
+			return time.Second, name == n.large && n.night >= 4 && n.kills < 2
+		}
+		closed, _ := n.finish(t)
+		if n.kills != 2 || n.storedOn != 3 || len(closed.Coverage.Outstanding) != 0 {
+			t.Fatalf("%d interruptions, first stored on night %d, left out %+v. Uploads: %v", n.kills, n.storedOn, closed.Coverage.Outstanding, n.uploads)
+		}
+	})
+}
+
+// To wait while other files fill the windows costs a file none of its tries.
+func TestSeedPutOffWaitsForOthers(t *testing.T) {
+	for _, lost := range []string{"a clean stop", "a slow night", "a clean stop, one more later"} {
+		for _, nights := range []int{3, 12} {
+			eachPlace(t, fmt.Sprintf("%s, then %d full nights", lost, nights), func(t *testing.T, large string) {
+				churn := append([]int{40}, fewer(10, nights, 10)...)
+				n := newNights(t, large, time.Hour, minutes(90), minutes(churn...))
+				again := lost == "a clean stop, one more later"
+				if lost == "a slow night" {
+					n.slow = []int{2}
+				} else {
+					n.stop = func(name string) (time.Duration, bool) {
+						if name == large && n.night > 2 && again {
+							again = false
+							return 5 * time.Second, true
+						}
+						return 5 * time.Minute, name == large && n.night == 2
+					}
+				}
+				closed, _ := n.finish(t)
+				if len(n.uploads) < 2 || len(n.uploads[1]) == 0 || n.uploads[1][0] != large {
+					t.Fatalf("it had no window on night 2. Uploads: %v", n.uploads)
+				}
+				if again || len(closed.Coverage.Outstanding) != 0 {
+					t.Fatalf("left out %+v on night %d. Uploads: %v", closed.Coverage.Outstanding, n.night, n.uploads)
+				}
+			})
+		}
+	}
+}
+
+// A part in which the others leave too little time is no turn if the whole
+// part would have been long enough.
+func TestSeedPutOffTooLittleLeft(t *testing.T) {
+	eachPlace(t, "", func(t *testing.T, large string) {
+		n := newNights(t, large, time.Hour, minutes(90), minutes(40, 10, 45, 10))
+		n.stop = func(name string) (time.Duration, bool) { return 48 * time.Minute, name == large && n.night == 2 }
+		turns := map[int]int{}
+		n.before = func(night int) {
+			if night > 1 {
+				n.changeCrashes(t, func(c *seedCrashes) error {
+					item, err := c.lookup(filepath.Join(n.root, large))
+					turns[night-1] = item.Turns
+					return err
+				})
+			}
+		}
+		n.finish(t)
+		// Tried in what was left, stopped in front, not tried, stored in front.
+		if turns[1] != 1 || turns[2] != 2 || turns[3] != 2 || n.storedOn != 4 {
+			t.Fatalf("turns %v, stored on night %d. Uploads: %v", turns, n.storedOn, n.uploads)
+		}
+	})
+}
+
+// A part that runs again is one turn, and only files that were put off count
+// them.
+func TestSeedPutOffTurns(t *testing.T) {
+	c := &seedCheckpoint{reconcile: &seedReconcile{}}
+	late, healthy := outstandingRecord{Late: true}, outstandingRecord{}
+	for _, ordinal := range []int{4, 4, 7} {
+		c.coverage.Ordinal = ordinal
+		late, healthy = c.hadTurn(late), c.hadTurn(healthy)
+	}
+	if late.Turns != 2 || healthy.Turns != 0 {
+		t.Errorf("%d and %d turns", late.Turns, healthy.Turns)
+	}
+}
+
+// One slow night does not decide about a file that has grown a little since.
+func TestSeedPutOffGrowsAfterSlowNight(t *testing.T) {
+	for _, percent := range []int{100, 107, 150} {
+		eachPlace(t, fmt.Sprintf("to %d percent", percent), func(t *testing.T, large string) {
+			n := newNights(t, large, 50*time.Minute, minutes(90), nil)
+			n.slow = []int{1}
+			n.before = func(night int) {
+				if night == 2 {
+					n.resize(t, 50*time.Minute*time.Duration(percent)/100)
+				}
+			}
+			closed, _ := n.finish(t)
+			if len(n.uploads[0]) == 0 || n.storedOn != 2 || len(closed.Coverage.Outstanding) != 0 {
 				t.Fatalf("stored on night %d, left out %+v. Uploads: %v", n.storedOn, closed.Coverage.Outstanding, n.uploads)
 			}
 		})
@@ -718,7 +877,9 @@ func nightsTrial(t *testing.T, rng *rand.Rand) string {
 	default:
 		t.Errorf("reason %s. %s", outcome, about)
 	}
-	if n.night > 16 {
+	// A turn costs one night for the file and at most one for the others. A
+	// second file that fits needs two.
+	if n.night > 2*maxTurns+2 {
 		t.Errorf("open for %d nights. %s", n.night, about)
 	}
 	if mode == 0 {

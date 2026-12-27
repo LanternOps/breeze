@@ -338,10 +338,12 @@ records the view and shows it.
   ends that try, the file goes first in the next closing part that is longer than any it
   has failed in. Cut off there, it lets the other files go first in the part after that. It is
   given up as too large after three whole windows, or in the part in which the server
-  would otherwise stop the series for making no progress. The time it failed in is scaled
-  to the size it has now, so a file that became smaller is tried again. A clean stop during
-  the try counts as a window only if the file had about as long as ever before. Ten closing
-  parts after its first try a file is given up in any case.
+  would otherwise stop the series for making no progress. If the file became smaller, the
+  time it failed in is scaled down, so it is tried again. A clean stop during the try counts
+  as a window only if the file had about as long as ever before. After ten turns a file is
+  given up in any case. A turn is a closing part in which it was tried, or which was too
+  short for it as a whole. A part that other files filled is none. Once a file is stored,
+  all of this starts from zero.
 - **Never reached in time.** Other files change every day and come first in the walk, so a
   large file finds too little time left in two closing parts in a row. It is put off in the
   same way, from then on by the rule above, but this is no interruption: three abnormal

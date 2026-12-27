@@ -21,10 +21,11 @@ import (
 // files change every night, come first in the walk and leave too little time.
 // Skipped in two parts in a row it waits in the same way. That is no crash.
 
-// maxWaitingParts bounds how long a file that had a try can keep a series open.
-// The server counts only parts without progress in a row, and other files that
-// come and go, or a file that changes its own size, look like progress.
-const maxWaitingParts = 10
+// maxTurns bounds how long a file that was put off can keep a series open. The
+// server counts only parts without progress in a row, and other files that come
+// and go, or a file that changes its own size, look like progress. A part in
+// which others left the file no time is not one of its turns.
+const maxTurns = 10
 
 // Held decisions stay in memory with their claimed object keys. Files beyond
 // this wait for another slice, after these have been stored or given up.
@@ -69,6 +70,33 @@ func (c *seedCheckpoint) missedTurn(file backupFile) (late bool, err error) {
 	return item.Late, c.crashes.appendRecord(item.inert())
 }
 
+// hadTurn counts the part for a file that was put off, once if the part runs
+// again: the file was tried, or the whole part was too short for it.
+func (c *seedCheckpoint) hadTurn(r outstandingRecord) outstandingRecord {
+	if c.reconcile != nil && r.putOff() && r.WindowOrdinal != c.coverage.Ordinal {
+		r.Turns++
+	}
+	r.WindowOrdinal = c.coverage.Ordinal
+	return r
+}
+
+// wholeTooShort is for a file that not even the whole part is long enough for.
+// That must end as well, although it is not tried.
+func (c *seedCheckpoint) wholeTooShort(d heldUpload) (givenUp bool, err error) {
+	if c.whole == 0 || d.tries.worthTrying(c.whole, c.longest) {
+		return false, nil
+	}
+	key := journalLookupKey(d.file)
+	item, err := c.crashes.lookup(key)
+	if err != nil {
+		return false, err
+	}
+	if item = c.hadTurn(item); item.Turns >= maxTurns {
+		return true, c.crashes.record(key, item.givenUp())
+	}
+	return false, c.crashes.appendRecord(item)
+}
+
 // uploadHeld gives every file that was put off its last try, one at a time,
 // once nothing else is left to upload. Earlier slices of a first backup leave
 // that to the closing part, unless there is nothing else to publish at all.
@@ -93,6 +121,16 @@ func (c *seedCheckpoint) uploadHeld(ctx context.Context, planner providers.Uploa
 	for len(c.held) > 0 {
 		d := c.held[0]
 		if !d.tries.worthTrying(run.available(), c.longest) {
+			if givenUp, err := c.wholeTooShort(d); err != nil {
+				return err
+			} else if givenUp {
+				// Names it in the job, like any file that was given up.
+				if err := visit(d.fileDecision); err != nil {
+					return err
+				}
+				c.held = c.held[1:]
+				continue
+			}
 			leave(d)
 			run.skipReason = "slice_time"
 			c.pending(d.file)
