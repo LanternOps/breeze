@@ -35,7 +35,6 @@ import {
   FEATURE_CHECK_DEADLINE_MS,
   FEATURE_QUEUES,
   featureNoteReady,
-  featureWorkerName,
   noteFeature,
   noteFeatureSupport,
   readFeatureSupport,
@@ -65,7 +64,7 @@ beforeEach(() => {
   state.getWorkers.mockImplementation(async (queue: string) => workers[queue]);
   state.getRedis.mockImplementation(() => state.redis);
   // A new connection for each test: the module keeps its queues per connection.
-  const connection = {};
+  const connection = { options: { db: 2 } };
   state.getBullMQConnection.mockImplementation(() => connection);
   state.redis.eval.mockImplementation(async () => 1);
   state.redis.del.mockImplementation(async () => 1);
@@ -80,7 +79,6 @@ describe('worker name', () => {
   it('is features:a,b without spaces, undefined with no feature', () => {
     expect(workerNameFor(['a', 'b'])).toBe('features:a,b');
     expect(workerNameFor([])).toBeUndefined();
-    expect(featureWorkerName()).toBeUndefined();
   });
 
   it('is the list of this version', async () => {
@@ -145,6 +143,23 @@ describe('direct read', () => {
     expect(await check()).toEqual({ ok: false, reason: 'no_worker' });
   });
 
+  it('an old worker of another database number does not count', async () => {
+    workers['q-one'] = [{ ...NAMED, db: '2' }, { ...UNNAMED, db: '3' }];
+    expect(await check()).toEqual({ ok: true });
+    workers['q-one'] = [{ ...NAMED, db: '2' }, { ...UNNAMED, db: '2' }];
+    expect(await check()).toEqual({ ok: false, reason: 'old_process' });
+  });
+
+  it('a named worker of another database number does not hide no_worker', async () => {
+    workers['q-one'] = [{ ...NAMED, db: '3' }];
+    expect(await check()).toEqual({ ok: false, reason: 'no_worker' });
+  });
+
+  it.each([undefined, '', 'x'])('an entry whose db is %j counts', async (db) => {
+    workers['q-one'] = [{ ...NAMED, db: '2' }, { ...UNNAMED, db }];
+    expect(await check()).toEqual({ ok: false, reason: 'old_process' });
+  });
+
   it('a queue of ifAny without workers is fine', async () => {
     workers['q-maybe'] = [];
     expect(await check()).toEqual({ ok: true });
@@ -206,6 +221,7 @@ describe('direct read', () => {
   it('with an empty SERVER_FEATURES nothing is read from Redis', async () => {
     const actual = await vi.importActual<typeof import('./serverFeatureNames')>('./serverFeatureNames');
     expect(actual.SERVER_FEATURES).toEqual([]);
+    expect(actual.featureWorkerName()).toBeUndefined();
     await noteFeatureSupport();
     expect(await readFeatureSupport('policy_window')).toEqual({ ok: false, reason: 'old_process' });
     expect(await serverFeatureReady('software_list_answers')).toEqual({ ok: false, reason: 'old_process' });
@@ -218,9 +234,17 @@ describe('direct read', () => {
     state.getWorkers.mockResolvedValue([worker('features:policy_window')]);
     expect(await readFeatureSupport('policy_window')).toEqual({ ok: true });
     expect(await serverFeatureReady('policy_window')).toEqual({ ok: true });
+    const queues = new Set(['stale-command-reaper', 'software-deployment-scheduler']);
+    expect(new Set(state.getWorkers.mock.calls.flat())).toEqual(queues);
+    expect(state.redis.eval.mock.calls.map((call) => call[2])).toEqual(['server-feature:policy_window']);
+
+    // The tick's function asks the processes itself and writes the note.
+    state.getWorkers.mockClear();
+    state.redis.eval.mockClear();
     await noteFeatureSupport();
-    expect(new Set(state.getWorkers.mock.calls.flat())).toEqual(new Set(['stale-command-reaper']));
-    expect(state.redis.eval.mock.calls.every((call) => call[2] === 'server-feature:policy_window')).toBe(true);
+    expect(new Set(state.getWorkers.mock.calls.flat())).toEqual(queues);
+    expect(state.redis.eval).toHaveBeenCalledTimes(1);
+    expect(state.redis.eval.mock.calls[0]).toEqual([expect.stringContaining("'HSET'"), 1, 'server-feature:policy_window', '180000', '600000', '0']);
   });
 });
 
@@ -361,7 +385,7 @@ describe('source', () => {
 
   it('the queues are those of the contract', () => {
     expect(FEATURE_QUEUES).toEqual({
-      policy_window: { atLeastOne: ['stale-command-reaper'], ifAny: [] },
+      policy_window: { atLeastOne: ['stale-command-reaper', 'software-deployment-scheduler'], ifAny: [] },
       software_list_answers: {
         atLeastOne: ['software-compliance', 'software-remediation', 'action-intents'],
         ifAny: ['flow-runs', 'ai-agent'],

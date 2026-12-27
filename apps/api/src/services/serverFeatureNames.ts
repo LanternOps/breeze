@@ -22,7 +22,9 @@ export interface FeatureQueues {
 
 /** The queues whose workers do a feature's work. A test holds that every worker on them passes {@link featureWorkerName}. */
 export const FEATURE_QUEUES: Record<ServerFeature, FeatureQueues> = {
-  policy_window: { atLeastOne: ['stale-command-reaper'], ifAny: [] },
+  // The scheduler's queue too: a process whose reaper could not start closes that
+  // worker and reaps on a timer, so the reaper's queue alone does not show it.
+  policy_window: { atLeastOne: ['stale-command-reaper', 'software-deployment-scheduler'], ifAny: [] },
   software_list_answers: {
     atLeastOne: ['software-compliance', 'software-remediation', 'action-intents'],
     ifAny: ['flow-runs', 'ai-agent'],

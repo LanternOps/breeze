@@ -92,6 +92,17 @@ interface QueueHandle {
   pending: Promise<WorkerList> | null;
 }
 
+/**
+ * Redis lists the clients of all its database numbers, but the instance records
+ * belong to one: leave out a worker that is certainly on another number than
+ * `connection`, which another environment uses. In doubt it counts.
+ */
+function onDatabaseOf(connection: object, client: Record<string, string | undefined>): boolean {
+  const own = (connection as { options?: { db?: unknown } }).options?.db;
+  if (typeof own !== 'number' || !/^\d+$/.test(client.db ?? '')) return true;
+  return Number(client.db) === own;
+}
+
 async function listWorkers(name: string): Promise<WorkerList> {
   const connection = getBullMQConnection();
   let byName = handles.get(connection);
@@ -106,7 +117,7 @@ async function listWorkers(name: string): Promise<WorkerList> {
   const { queue } = handle;
   const pending = handle.pending ??= queue.getWorkers();
   try {
-    return await pending;
+    return (await pending).filter((client) => onDatabaseOf(connection, client));
   } catch (err) {
     // A handle whose first contact failed stays failed: open a new one next time.
     if (byName.get(name) === handle) {

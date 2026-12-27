@@ -15,7 +15,7 @@ import { Queue, Worker, type WorkerOptions } from 'bullmq';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { encodeInstanceRecord, instanceOwnerKey, registerInstance } from '../../services/instanceRegistry';
-import { closeRedis, getBullMQConnection, getRedis } from '../../services/redis';
+import { closeRedis, getBullMQConnection, getRedis, getRedisConnection } from '../../services/redis';
 import { checkFeatureSupport, featureNoteReady, noteFeature, workerNameFor } from '../../services/serverFeatures';
 
 const FEATURE = 'invented_feature';
@@ -82,6 +82,24 @@ describe('who runs now', () => {
   });
 
   it('a queue that must have a worker and has none is no_worker', async () => {
+    await workers[1]!.close();
+    await settles({ ok: false, reason: 'no_worker' });
+  });
+
+  it('a worker on another database number of the same Redis is not one of ours', async () => {
+    const own = getRedisConnection().options;
+    const other = { connection: { ...own, db: (own.db ?? 0) + 1 } };
+    const listed = async (queue: string) => ((await redis().client('LIST')) as string).split('\n')
+      .filter((line) => line.includes(` db=${other.connection.db} `) && line.includes(Buffer.from(queue).toString('base64'))).length;
+
+    // An old one does not keep the answer at old_process.
+    await startWorker(ONE, undefined, async () => {}, other);
+    await vi.waitFor(async () => expect(await listed(ONE)).toBe(1), { timeout: 5_000, interval: 50 });
+    expect(await check()).toEqual({ ok: true });
+
+    // A named one does not stand in for a missing one.
+    await startWorker(TWO, NAME, async () => {}, other);
+    await vi.waitFor(async () => expect(await listed(TWO)).toBe(1), { timeout: 5_000, interval: 50 });
     await workers[1]!.close();
     await settles({ ok: false, reason: 'no_worker' });
   });
@@ -176,6 +194,25 @@ describe('the note', () => {
     await startApiProcess(ownRecord());
     await note();
     expect(await redis().exists(NOTE)).toBe(0);
+    warn.mockRestore();
+  });
+
+  it('a note that could not be deleted does not keep its old since', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    await note();
+    await age(130_000, 'since');
+    const old = await startApiProcess(ownRecord());
+    const del = vi.spyOn(redis(), 'del').mockRejectedValueOnce(new Error('down'));
+    await note();
+    expect(del).toHaveBeenCalledWith(NOTE);
+    del.mockRestore();
+    expect(await redis().exists(NOTE)).toBe(1);
+
+    await redis().del(instanceOwnerKey(old));
+    await note();
+    const { since, checkedAt } = await times();
+    expect(since).toBe(checkedAt);
+    expect(await ready()).toEqual({ ok: false, reason: 'too_soon' });
     warn.mockRestore();
   });
 

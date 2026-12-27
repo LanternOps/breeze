@@ -12,6 +12,7 @@ import {
 } from '../db/schema';
 import { getBullMQConnection } from '../services/redis';
 import { captureException } from '../services/sentry';
+import { featureWorkerName } from '../services/serverFeatureNames';
 import { noteFeatureSupport } from '../services/serverFeatures';
 import {
   buildAndDispatchSoftwareInstalls,
@@ -473,6 +474,7 @@ function createWorker(): Worker<SchedulerJobData> {
     async (_job: Job<SchedulerJobData>) => runSoftwareDeploymentSchedulerTick(),
     {
       connection: getBullMQConnection(),
+      name: featureWorkerName(),
       concurrency: 1,
     },
   );
