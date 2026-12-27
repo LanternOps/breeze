@@ -8,6 +8,7 @@ import { usePermissions } from '../../lib/permissions';
 import { ScopeBadge } from '../shared/ScopeBadge';
 import { ObjectList } from '../shared/list';
 import type { ListColumn, ListSource } from '../shared/list/types';
+import type { LoadError } from '../shared/states';
 import ScriptFilterBar from './ScriptFilterBar';
 import { matchesScriptList, SCRIPT_LEGACY_KEYS, scriptFilterSupports } from './scriptFilterQuery';
 import { useScriptListActions } from './scriptListActions';
@@ -65,6 +66,10 @@ type ScriptListProps = {
   onQuestion?: (open: boolean) => void;
   timezone?: string;
   organizations?: Organization[];
+  /** The page is reading the scripts, or could not: the list says so under its filter bar. */
+  loading?: boolean;
+  error?: LoadError | null;
+  onRetry?: () => void;
 };
 
 const languageConfig: Record<ScriptLanguage, { label: string; color: string; icon: string }> = {
@@ -129,6 +134,9 @@ export default function ScriptList({
   onQuestion,
   timezone,
   organizations = [],
+  loading,
+  error,
+  onRetry,
 }: ScriptListProps) {
   // `scripts` stays the default namespace, so every `t('scriptList.…')` call is
   // unaffected; `common` is added for the shared labels.
@@ -141,7 +149,7 @@ export default function ScriptList({
   }, [scripts, categories]);
 
   const supports = useMemo(() => scriptFilterSupports(t), [t]);
-  const source: ListSource<Script, unknown> = { kind: 'static', rows: scripts, matches: matchesScriptList, supports };
+  const source: ListSource<Script, unknown> = { kind: 'static', rows: scripts, matches: matchesScriptList, supports, loading, error, onRetry };
 
   // Bulk Change category and Delete: without either, the rows take no ticks.
   const { can } = usePermissions();
@@ -169,11 +177,11 @@ export default function ScriptList({
         exportValue: (s) => s.name,
         cell: (s) => (
           <div className="min-w-0 max-w-[280px]">
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
               <button
                 type="button"
                 onClick={() => onEdit?.(s)}
-                className="truncate text-left text-sm font-medium hover:underline"
+                className="max-w-full truncate text-left text-sm font-medium hover:underline"
                 title={s.name}
                 data-testid={`script-name-${s.id}`}
               >
