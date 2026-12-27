@@ -1,6 +1,6 @@
 ---
 title: Cloud Tenant Integrations — Google Workspace & Microsoft 365
-description: Connect Google Workspace and Microsoft 365 (Entra) tenants on the Integrations → Cloud tenants tab so Breeze and its AI assistant can administer users and groups.
+description: Connect Google Workspace and Microsoft 365 (Entra) tenants on the Settings → Integrations → Cloud tenants tab so Breeze and its AI assistant can administer users and groups.
 ---
 
 import { Steps, Aside, Tabs, TabItem } from '@astrojs/starlight/components';
@@ -12,7 +12,7 @@ import BetaNote from '../../../components/BetaNote.astro';
 
 The **Cloud tenants** tab of the Breeze Integrations page (formerly **Identity**) is where you connect a customer's Google Workspace or Microsoft 365 tenant to Breeze. It has two sub-tabs — **Google Workspace** and **Microsoft 365**. Microsoft 365 offers two connection methods: **consent-based** (Read access, plus optional Admin actions) uses customer-administrator consent without asking you for a reusable secret, while **Legacy direct** accepts a tenant-specific app client secret for existing read and action workflows.
 
-Open it at **Integrations → Cloud tenants** (`/integrations#cloud-tenants`; the old `/integrations#identity` link still works). The two sub-tabs deep-link to `/integrations#google` (Google Workspace) and `/integrations#m365` (Microsoft 365).
+Open it at **Settings → Integrations → Cloud tenants** (`/integrations#cloud-tenants`; the old `/integrations#identity` link still works). The two sub-tabs deep-link to `/integrations#google` (Google Workspace) and `/integrations#m365` (Microsoft 365).
 
 <Aside type="note" title="This page is about *connecting* a tenant">
   This page documents the connection step only — the credential fields and the connect/verify/disconnect flow. For what you can *do* once a tenant is connected (viewing identity posture, the full list of read and mutating AI actions, guided offboarding, and the approval gate), see the [Identity Console](/features/identity-console/). This page and the Identity Console describe the same two connectors from two angles: setup here, day-to-day use there.
@@ -44,7 +44,7 @@ Google Workspace lives on the sub-tab at `/integrations#google`. Breeze authenti
 ### Connect
 
 <Steps>
-1. Set your scope to the customer organization, then open **Integrations → Cloud tenants → Google Workspace**.
+1. Set your scope to the customer organization, then open **Settings → Integrations → Cloud tenants → Google Workspace**.
 2. In the **Google Cloud Console**, open **IAM & Admin → Service Accounts** and create (or pick) a service account.
 3. On that service account, open the **Keys** tab and choose **Add key → Create new key → JSON**. The JSON downloads once — that file is what you paste into Breeze. Note the service account's numeric **Client ID** (its unique ID); you will need it in the next step.
 4. Enable the APIs the identity tools use: **Admin SDK**, **Gmail**, **Calendar**, and **Enterprise License Manager**.
@@ -195,7 +195,7 @@ Legacy direct uses a customer-specific **Entra app registration** and the client
 #### Connect legacy direct
 
 <Steps>
-1. Set your scope to the customer organization, then open **Integrations → Cloud tenants → Microsoft 365**.
+1. Set your scope to the customer organization, then open **Settings → Integrations → Cloud tenants → Microsoft 365**.
 2. In the **Microsoft Entra admin center** (entra.microsoft.com) or the Azure portal, open **Microsoft Entra ID → App registrations** and pick an existing app or click **New registration**. Give it a name and choose "Accounts in this organizational directory only."
    After you click **Register**, find the app under **All applications**. The **Owned applications** list can lag by several minutes; if the app is not there yet, wait. Do not register a second time, or you will end up with duplicate registrations.
 3. On the app's **Overview** page, copy the **Directory (tenant) ID** and the **Application (client) ID** into the Breeze fields.
