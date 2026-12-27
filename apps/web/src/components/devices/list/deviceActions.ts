@@ -431,7 +431,13 @@ function bulkSpecs(t: DeviceTranslation): Record<DeviceStandardBulkActionId, Spe
       surfaces: rowAndBulk,
       visibleFor: isAgent,
     },
-    'deploy-software': { label: t('devices:deviceListV2.actions.deploySoftware'), surfaces: rowAndBulk, visibleFor: isActiveAgent },
+    'deploy-software': {
+      label: t('devices:deviceListV2.actions.deploySoftware'),
+      surfaces: rowAndBulk,
+      visibleFor: isActiveAgent,
+      // The record page shows it on a removed device too, with the reason that disables it (#15233).
+      recordVisibleFor: isAgent,
+    },
     // The row menu shows the one maintenance item that changes the device's state.
     // Maintenance and a site move are database writes, not agent commands, so
     // their status gate is only the API's refusal of a removed device (#4936, #9796).
