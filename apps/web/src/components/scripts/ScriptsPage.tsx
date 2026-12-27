@@ -17,6 +17,7 @@ import { useOrgStore } from '../../stores/orgStore';
 import { showToast } from '../shared/Toast';
 import { PageHeader } from '../shared/PageHeader';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { Dialog } from '../shared/Dialog';
 import ReadFailed from '../shared/ReadFailed';
 import { LoadErrorState, loadErrorFromStatus, loadErrorFromThrown, LoadingState, readBody, ReadRegion, StateRegion, useRead, type LoadError } from '../shared/states';
 import { cn } from '@/lib/utils';
@@ -450,16 +451,17 @@ export default function ScriptsPage() {
 
       {/* Import from Library Modal */}
       {modalMode === 'import-library' && (
-        <div data-testid="scripts-library-dialog" className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 px-4 py-8">
-          <div className="w-full max-w-2xl max-h-[80vh] overflow-hidden rounded-lg border bg-card shadow-lg flex flex-col">
+        <Dialog open onClose={handleCloseModal} title={t('scriptsPage.library.title')} labelledBy="scripts-library-title" maxWidth="2xl">
+          <div data-testid="scripts-library-dialog" className="flex max-h-[80vh] flex-col overflow-hidden rounded-lg">
             <div className="flex items-center justify-between border-b px-6 py-4">
               <div>
-                <h2 className="text-lg font-semibold">{t('scriptsPage.library.title')}</h2>
+                <h2 id="scripts-library-title" className="text-lg font-semibold">{t('scriptsPage.library.title')}</h2>
                 <p className="text-sm text-muted-foreground">{t('scriptsPage.library.description')}</p>
               </div>
               <button
                 type="button"
                 onClick={handleCloseModal}
+                aria-label={t('common:actions.close')}
                 data-testid="scripts-library-close"
                 className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted"
               >
@@ -607,7 +609,7 @@ export default function ScriptsPage() {
               </button>
             </div>
           </div>
-        </div>
+        </Dialog>
       )}
     </div>
   );
