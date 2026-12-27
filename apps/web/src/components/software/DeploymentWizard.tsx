@@ -1351,7 +1351,7 @@ export default function DeploymentWizard({
               ) : (serverPage && !serverPage.data) || (packagePage.settling && filteredSoftware.length === 0) ? (
                 <LoadingState layout="rows" columns={2} rows={4} testId="deployment-package-page-loading" />
               ) : filteredSoftware.length === 0 && query.trim() && !onlyOrgPackagesHere ? (
-                <NoMatchState size="sm" onClearFilters={() => setQuery("")} testId="deployment-package-no-match" />
+                <NoMatchState object={i18n.t('common:stateParts.objects.packages')} size="sm" onClearFilters={() => setQuery("")} testId="deployment-package-no-match" />
               ) : filteredSoftware.length === 0 ? (
                 <p className="py-8 text-center text-sm text-muted-foreground">
                   {onlyOrgPackagesHere

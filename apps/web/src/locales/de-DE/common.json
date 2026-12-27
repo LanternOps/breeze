@@ -3511,7 +3511,6 @@
       "refreshFailed": "Der Inhalt konnte nicht aktualisiert werden. Die angezeigten Daten sind möglicherweise veraltet."
     },
     "noMatch": {
-      "title": "Keine passenden Ergebnisse",
       "titleFor": "Keine Treffer: {{object}}",
       "description": "Entfernen Sie einen Filter oder ändern Sie die Suche.",
       "clearFilters": "Filter zurücksetzen"
@@ -3526,6 +3525,35 @@
       "notApplicable": "Nicht zutreffend",
       "unknown": "Unbekannt",
       "none": "Keine"
+    },
+    "objects": {
+      "sites": "Standorte",
+      "catalogItems": "Katalogartikel",
+      "configurationPolicies": "Konfigurationsrichtlinien",
+      "peripheralPolicies": "Peripherierichtlinien",
+      "events": "Ereignisse",
+      "checks": "Prüfergebnisse",
+      "sessions": "Sitzungen",
+      "tickets": "Tickets",
+      "deployments": "Bereitstellungen",
+      "packages": "Pakete",
+      "threats": "Bedrohungen",
+      "incidents": "Vorfälle",
+      "devices": "Geräte",
+      "recommendations": "Empfehlungen",
+      "updateRings": "Update-Ringe",
+      "installs": "Installationen",
+      "baselines": "Baselines",
+      "remediations": "Abhilfemaßnahmen",
+      "elevationRequests": "Rechteanfragen",
+      "findings": "Befunde",
+      "scripts": "Skripte",
+      "backupJobs": "Backup-Jobs",
+      "monitors": "Monitore",
+      "flows": "Abläufe",
+      "applications": "Anwendungen",
+      "alerts": "Warnungen",
+      "deviceGroups": "Gerätegruppen"
     }
   },
   "filterBar": {
@@ -3563,7 +3591,8 @@
       "missing": "Nicht lesbar:",
       "condition": "Eine Bedingung",
       "group": "Eine Gruppe von Bedingungen"
-    }
+    },
+    "heldBack": "Noch nicht angewendet:"
   },
   "fleetFindingFilters": {
     "kind": "Befundtyp",
@@ -3612,5 +3641,11 @@
   },
   "stepUp": {
     "codeWrong": "Dieser Code ist falsch. Jeder Code gilt nur einmal. Warten Sie auf den nächsten in Ihrer Authenticator-App und versuchen Sie es erneut."
+  },
+  "deviceConditionPicker": {
+    "search": "Geräte suchen",
+    "none": "Keine passenden Geräte",
+    "failed": "Geräte konnten nicht geladen werden",
+    "label": "Gerät"
   }
 }

@@ -3511,7 +3511,6 @@
       "refreshFailed": "Impossible d'actualiser ce contenu. Les données affichées peuvent être obsolètes."
     },
     "noMatch": {
-      "title": "Aucun résultat ne correspond",
       "titleFor": "Aucune correspondance : {{object}}",
       "description": "Essayez de retirer un filtre ou de modifier la recherche.",
       "clearFilters": "Effacer les filtres"
@@ -3526,6 +3525,35 @@
       "notApplicable": "Sans objet",
       "unknown": "Inconnu",
       "none": "Aucun"
+    },
+    "objects": {
+      "sites": "sites",
+      "catalogItems": "articles du catalogue",
+      "configurationPolicies": "politiques de configuration",
+      "peripheralPolicies": "politiques de périphériques",
+      "events": "événements",
+      "checks": "résultats de vérification",
+      "sessions": "sessions",
+      "tickets": "tickets",
+      "deployments": "déploiements",
+      "packages": "paquets",
+      "threats": "menaces",
+      "incidents": "incidents",
+      "devices": "appareils",
+      "recommendations": "recommandations",
+      "updateRings": "anneaux de mise à jour",
+      "installs": "installations",
+      "baselines": "références",
+      "remediations": "corrections",
+      "elevationRequests": "demandes d’élévation",
+      "findings": "constats",
+      "scripts": "scripts",
+      "backupJobs": "tâches de sauvegarde",
+      "monitors": "moniteurs",
+      "flows": "flux",
+      "applications": "logiciels",
+      "alerts": "alertes",
+      "deviceGroups": "groupes d’appareils"
     }
   },
   "filterBar": {
@@ -3563,7 +3591,8 @@
       "missing": "Impossible à lire :",
       "condition": "Une condition",
       "group": "Un groupe de conditions"
-    }
+    },
+    "heldBack": "Pas encore appliqué :"
   },
   "fleetFindingFilters": {
     "kind": "Type de constat",
@@ -3612,5 +3641,11 @@
   },
   "stepUp": {
     "codeWrong": "Ce code est incorrect. Chaque code ne sert qu’une fois : attendez le suivant dans votre application d’authentification et réessayez."
+  },
+  "deviceConditionPicker": {
+    "search": "Rechercher des appareils",
+    "none": "Aucun appareil ne correspond",
+    "failed": "Impossible de charger les appareils",
+    "label": "Dispositif"
   }
 }

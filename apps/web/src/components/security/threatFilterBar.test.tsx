@@ -175,7 +175,7 @@ describe.each(MOUNTS)('$name: the filter bar', (mount) => {
       expect(inAddress(mount).conditions).toEqual([]);
       expect(asked()).toHaveLength(1);
       addField('deviceId');
-      fireEvent.click(await screen.findByTestId(`alert-device-picker-option-${DEVICE}`));
+      fireEvent.click(await screen.findByTestId(`device-condition-picker-option-${DEVICE}`));
       fireEvent.click(bar('chip-deviceId-apply'));
       await settle();
       expect(asked().at(-1)!.startsWith(`${LIST}/${DEVICE}?`)).toBe(true);
@@ -187,7 +187,7 @@ describe.each(MOUNTS)('$name: the filter bar', (mount) => {
       await open(and(is('deviceId', DEVICE)));
       const [before, count] = [window.location.hash, asked().length];
       fireEvent.click(bar('chip-deviceId'));
-      await screen.findByTestId(`alert-device-picker-option-${OTHER}`);
+      await screen.findByTestId(`device-condition-picker-option-${OTHER}`);
       await settle();
       expect(window.location.hash).toBe(before);
       expect(asked()).toHaveLength(count);

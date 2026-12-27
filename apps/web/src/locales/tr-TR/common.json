@@ -3511,7 +3511,6 @@
       "refreshFailed": "Bu içerik yenilenemedi. Gösterilen bilgiler güncel olmayabilir."
     },
     "noMatch": {
-      "title": "Eşleşen sonuç yok",
       "titleFor": "Eşleşme yok: {{object}}",
       "description": "Bir filtreyi kaldırmayı veya aramayı değiştirmeyi deneyin.",
       "clearFilters": "Filtreleri temizle"
@@ -3526,6 +3525,35 @@
       "notApplicable": "Uygulanamaz",
       "unknown": "Bilinmiyor",
       "none": "Yok"
+    },
+    "objects": {
+      "sites": "siteler",
+      "catalogItems": "katalog öğeleri",
+      "configurationPolicies": "yapılandırma politikaları",
+      "peripheralPolicies": "çevre birimi politikaları",
+      "events": "etkinlikler",
+      "checks": "denetim sonuçları",
+      "sessions": "oturumlar",
+      "tickets": "biletler",
+      "deployments": "dağıtımlar",
+      "packages": "paketler",
+      "threats": "tehditler",
+      "incidents": "olaylar",
+      "devices": "cihazlar",
+      "recommendations": "öneriler",
+      "updateRings": "güncelleme halkaları",
+      "installs": "yüklemeler",
+      "baselines": "temel çizgiler",
+      "remediations": "düzeltmeler",
+      "elevationRequests": "yükseltme istekleri",
+      "findings": "bulgular",
+      "scripts": "komut dosyaları",
+      "backupJobs": "yedekleme işleri",
+      "monitors": "monitörler",
+      "flows": "akışlar",
+      "applications": "uygulamalar",
+      "alerts": "uyarılar",
+      "deviceGroups": "cihaz grupları"
     }
   },
   "filterBar": {
@@ -3563,7 +3591,8 @@
       "missing": "Okunamadı:",
       "condition": "Bir koşul",
       "group": "Bir koşul grubu"
-    }
+    },
+    "heldBack": "Henüz uygulanmadı:"
   },
   "fleetFindingFilters": {
     "kind": "Bulgu türü",
@@ -3612,5 +3641,11 @@
   },
   "stepUp": {
     "codeWrong": "Bu kod yanlış. Her kod yalnızca bir kez geçerlidir; kimlik doğrulama uygulamanızdaki sonraki kodu bekleyip yeniden deneyin."
+  },
+  "deviceConditionPicker": {
+    "search": "Cihaz ara",
+    "none": "Eşleşen cihaz yok",
+    "failed": "Cihazlar yüklenemedi",
+    "label": "Cihaz"
   }
 }

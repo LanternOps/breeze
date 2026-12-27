@@ -520,7 +520,7 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
       />
 
       {activeWebhook ? (
-        <div className="grid gap-6 lg:grid-cols-[1.1fr_0.9fr]">
+        <div className="grid gap-6 2xl:grid-cols-[1.1fr_0.9fr]" data-testid="webhook-details-and-history">
           {/* min-w-0: a column does not grow to its content, so a wide table scrolls in its own box. */}
           <div className="min-w-0 rounded-lg border bg-card p-6 shadow-xs">
             <div className="flex flex-wrap items-start justify-between gap-3">
