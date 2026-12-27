@@ -1152,6 +1152,44 @@ describe('issueInvoice document_locale stamp', () => {
     });
   });
 
+  // The issue day is the partner's own calendar day at the moment of issue; due
+  // date, number and counter year all follow from that one day.
+  describe("issue day in the partner's time zone", () => {
+    afterEach(() => { vi.useRealTimers(); });
+
+    /** The year bound into the partner_invoice_sequences upsert. */
+    function counterYear(): unknown {
+      const query = new PgDialect().sqlToQuery((db as unknown as { execute: Mock }).execute.mock.calls[0]![0] as SQL);
+      expect(query.sql).toContain('partner_invoice_sequences');
+      return query.params[1];
+    }
+
+    it.each([
+      // zone, moment, terms, issue day, due day, year
+      ['America/Los_Angeles', '2026-12-16T03:00:00Z', 30, '2026-12-15', '2027-01-14', 2026],
+      ['Australia/Sydney', '2026-12-14T21:00:00Z', 30, '2026-12-15', '2027-01-14', 2026],
+      ['America/New_York', '2027-01-01T03:00:00Z', 30, '2026-12-31', '2027-01-30', 2026],
+      ['Pacific/Auckland', '2026-12-31T20:00:00Z', 30, '2027-01-01', '2027-01-31', 2027],
+      ['America/New_York', '2027-01-01T05:00:00Z', 0, '2027-01-01', '2027-01-01', 2027],
+      ['Pacific/Auckland', '2026-12-31T10:00:00Z', 0, '2026-12-31', '2026-12-31', 2026],
+      // Terms that cross a change of summer time, in both directions.
+      ['America/Los_Angeles', '2026-03-02T06:00:00Z', 30, '2026-03-01', '2026-03-31', 2026],
+      ['America/Los_Angeles', '2026-10-11T06:30:00Z', 30, '2026-10-10', '2026-11-09', 2026],
+      ['America/Los_Angeles', '2026-03-08T07:30:00Z', 0, '2026-03-07', '2026-03-07', 2026],
+      ['Europe/Berlin', '2026-10-24T22:30:00Z', 30, '2026-10-25', '2026-11-24', 2026],
+      ['Mars/Olympus', '2027-01-01T03:00:00Z', 30, '2027-01-01', '2027-01-31', 2027],
+      [null, '2027-01-01T03:00:00Z', 30, '2027-01-01', '2027-01-31', 2027],
+    ])('%s at %s, terms %i', async (timezone, at, terms, issueDay, dueDay, year) => {
+      vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date(at));
+      queueIssuePath(draft(), { id: 'p1', timezone, invoiceNumberPrefix: 'INV', invoiceTermsDays: terms, settings: {} });
+      await svc.issueInvoice('inv1', actor);
+      expect(issueSet()).toMatchObject({
+        issueDate: issueDay, dueDate: dueDay, invoiceNumber: `INV-${year}-0001`, updatedAt: new Date(at),
+      });
+      expect(counterYear()).toBe(year);
+    });
+  });
+
   it('stamps documentLocale from the partner language when the draft has none', async () => {
     queueIssuePath(draft(), { id: 'p1', invoiceNumberPrefix: 'INV', invoiceTermsDays: 30, settings: { language: 'fr-CA' } });
     await svc.issueInvoice('inv1', actor);
@@ -2618,6 +2656,25 @@ describe('runOverdueSweep tenant scope', () => {
     expect(params).not.toContain('merging');
   });
 
+  it('holds back invoices due yesterday (UTC) for partners whose own day has not turned yet', async () => {
+    queueResult([
+      { id: 'p-la', timezone: 'America/Los_Angeles', settings: {} },
+      { id: 'p-utc', timezone: 'UTC', settings: {} },
+      { id: 'p-syd', timezone: 'Australia/Sydney', settings: {} },
+      { id: 'p-bad', timezone: 'Mars/Olympus', settings: {} },
+    ]);
+    queueResult([]);
+
+    await svc.runOverdueSweep(new Date('2026-08-26T06:08:00Z'));
+
+    const { sql, params } = dialect.sqlToQuery((db as unknown as { where: Mock }).where.mock.calls[0]![0] as SQL);
+    expect(sql).toMatch(/"due_date" < \$\d+ or "invoices"."partner_id" not in \(\$\d+\)/);
+    expect(params).toEqual(expect.arrayContaining(['2026-08-26', '2026-08-25', 'p-la']));
+    expect(params).not.toContain('p-utc');
+    expect(params).not.toContain('p-syd');
+    expect(params).not.toContain('p-bad');
+  });
+
   it('still carries the pre-existing due/balance predicates alongside it', async () => {
     queueResult([]);
 
@@ -3159,6 +3216,24 @@ describe('recomputeInvoiceStatus paid_at lifecycle (#4542)', () => {
     await svc.recomputeInvoiceStatus('i1');
 
     expect(lastPatch()).toMatchObject({ status: 'paid', amountPaid: '100.00', balance: '0.00', paidAt: expect.any(Date) });
+  });
+
+  it.each([
+    ['America/Los_Angeles', '2026-12-15', '2026-12-16T03:00:00Z', 'partially_paid'], // still the due day there
+    ['America/Los_Angeles', '2026-12-15', '2026-12-16T09:00:00Z', 'overdue'],
+    ['America/Los_Angeles', '2026-12-14', '2026-12-16T03:00:00Z', 'overdue'],
+    ['UTC', '2026-12-15', '2026-12-16T03:00:00Z', 'overdue'],
+    ['Mars/Olympus', '2026-12-15', '2026-12-16T03:00:00Z', 'overdue'],
+  ])('a part payment is judged past due on the partner day: %s, due %s, at %s', async (timezone, dueDate, at, status) => {
+    vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date(at));
+    try {
+      queueResult([issued({ dueDate })]);
+      queueResult([{ amount: '40.00' }]);
+      if (dueDate === '2026-12-15') queueResult([{ timezone, settings: {} }]); // the only day the zone can change the answer
+      queueResult([]);
+      await svc.recomputeInvoiceStatus('i1');
+    } finally { vi.useRealTimers(); }
+    expect(lastPatch()).toMatchObject({ status });
   });
 
   it('CLEARS paid_at when a reversal drops the invoice out of paid', async () => {
