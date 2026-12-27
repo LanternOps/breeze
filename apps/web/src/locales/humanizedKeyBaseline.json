@@ -2787,7 +2787,6 @@
   "scripts.executionHistory.filters.allTime",
   "scripts.executionHistory.filters.lastHour",
   "scripts.executionHistory.headers.exitCode",
-  "scripts.provenance.allOrigins",
   "scripts.provenance.approvedBy",
   "scripts.provenance.editedSinceReview",
   "scripts.provenance.notReviewed",

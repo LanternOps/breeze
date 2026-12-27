@@ -2509,7 +2509,7 @@ export async function queueEventTriggers(event: BreezeEvent<Record<string, unkno
     const resolved = deviceId ? await resolveAutomationsForDeviceWithPolicy(deviceId) : null;
 
     if (deviceId && resolved) {
-      const { configPolicyId: cpAssignedPolicyId, automations: cpAutomations } = resolved;
+      const { configPolicyId: cpAssignedPolicyId, deviceOrgId, automations: cpAutomations } = resolved;
 
       let alertReach: AlertRuleGroupReach | undefined;
       // #13838 (C10) — every trigger of the item: the item's event trigger
@@ -2576,9 +2576,11 @@ export async function queueEventTriggers(event: BreezeEvent<Record<string, unkno
           continue;
         }
 
-        // #13838 (C10) — the quiet period, then the event rate limit. A
-        // covered or dropped event is a counter of its trigger, not a run
-        // row, so a flapping device does not flood run history.
+        // #13838 (C10) — the quiet period, then the event rate limit,
+        // counted in the organization the device is in now (the event names
+        // the one it was in when it was published). A covered or dropped
+        // event is a counter of its trigger, not a run row, so a flapping
+        // device does not flood run history.
         const runId = configPolicyRunIdFor(cpAssignedPolicyId, occurrence);
         const claim = await claimAutomationDevices({
           configPolicyId: cpAssignedPolicyId,
@@ -2595,7 +2597,7 @@ export async function queueEventTriggers(event: BreezeEvent<Record<string, unkno
         // A delivery that already holds the device's claim (an earlier one of
         // this event stopped between its claim and its run row) was counted
         // against the limit then; a refusal now would also strand that claim.
-        if (claim.held.length === 0 && !await takeAutomationEventRunSlot(cpAssignedPolicyId, cpAutomation.itemKey)) {
+        if (claim.held.length === 0 && !await takeAutomationEventRunSlot(cpAssignedPolicyId, cpAutomation.itemKey, deviceOrgId)) {
           await claim.release();
           await countTriggerOutcome(eventTrigger.id, 'dropped');
           continue;
