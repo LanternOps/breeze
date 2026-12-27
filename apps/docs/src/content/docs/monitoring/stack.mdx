@@ -29,6 +29,7 @@ TRUSTED_PROXY_CIDRS=172.31.0.250/32
 - **`COMPOSE_FILE`** names the files that every `docker compose` command, `guided-setup.sh` and the boot service use. Without it, the boot service removes the monitoring containers when the server shuts down, and does not start them again. If you use `docker-compose.override.yml`, add it to the list: Compose stops reading it by itself.
 - **`BREEZE_CADDY_IP`** moves the bundled Caddy to an address that no other container gets. The monitoring stack brings the number of containers above the limit described in [Environment Variables](/deploy/environment/#docker-deployment). `TRUSTED_PROXY_CIDRS` must name the same address; if it lists others too, change only Caddy's. If you changed `BREEZE_DOCKER_SUBNET`, choose an address in your own network. If your own proxy runs in place of the bundled Caddy, leave both settings as they are.
 - **The boot service** must come from a current copy of `guided-setup.sh`. If you installed it earlier, [fetch the script](/deploy/upgrades/#docker-compose-upgrade) and run `bash guided-setup.sh --install-systemd` once.
+- **A monitoring container that does not run** does not stop an upgrade with `guided-setup.sh` if you have one API container, and it does not stop Breeze after a reboot. You get the warning `Not running: …` with the names, the command for their logs and the command for another try. After a reboot it is in `journalctl -u breeze-rmm`. The script looks only once, a few seconds after the start, so also check `docker compose ps`.
 
 ## Components
 

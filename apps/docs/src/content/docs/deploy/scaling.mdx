@@ -177,7 +177,7 @@ If you already have `COMPOSE_PROFILES`, add to it: `COMPOSE_PROFILES=turn,api-3`
 
 **Later changes in `.env`:** where another page tells you to recreate `api`, run `docker compose up -d` without a name, so that every API container and the worker get the new value. This restarts all of them together. To restart them one after the other, use [the script for updates](/deploy/upgrades/#one-container-at-a-time); it also applies changed settings.
 
-**If `COMPOSE_FILE` is missing or cannot be used**, `guided-setup.sh` stops and changes nothing, and the boot service does not start Breeze. The message says what to set.
+**If `COMPOSE_FILE` is missing or cannot be used**, `guided-setup.sh` stops and starts nothing, and the boot service does not start Breeze. The message says what is wrong. Always put the list in `.env`: without it, the script may have to find `api-2` among the containers, and it cannot see them when Docker is not running. The script also stops [if the database would change its place](/deploy/environment/#how-guided-setupsh-uses-compose_file).
 
 ### Settings
 
@@ -336,6 +336,7 @@ So choose the number of containers for the time when one of them is missing. For
   ```
 
   With these three files, Prometheus reads the first slot only. v0.134.0 can do no more than that.
+- `guided-setup.sh --upgrade` pulls the monitoring images together with those of Breeze. If one of them cannot be pulled, it stops and nothing has changed. With one API container it would go on.
 - **On a later release**, a fourth file makes Prometheus read every API container:
 
   1. Add `:deploy/docker-compose.multi-api.monitoring.yml` to the end of the line.
