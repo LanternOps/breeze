@@ -523,7 +523,7 @@ places() {
     # shellcheck disable=SC2016 # folder names with a dollar sign
     for entry in "postgres_data|breeze_postgres_data|" "${usable}/data/postgres|${TMP_DIR}/data-link/postgres|" "${usable}/data/postgres|/host_mnt${usable}/data/postgres|" \
       "${long}|${long}|" '/srv/pg$$x|/srv/pg$x|' '/srv/pg #1|/srv/pg #1|' 'num|2024|' '/srv/p\"g\\x\u0026\u003cy\u003e: {[,]}|/srv/p"g\x&<y>: {[,]}|' \
-      "postgres_data|x_breeze_postgres_data|breeze_postgres_data" "postgres_data|/srv/pg|breeze_postgres_data" 'num|breeze_postgres_data|2024' '/srv/pg$$x|breeze_postgres_data|/srv/pg$x' "/srv/pg|/not-on-this-host/pg|?" '/etc/x","target":"/x"},{"type":"volume","volume":"|breeze_postgres_data|?' \
+      "postgres_data|x_breeze_postgres_data|breeze_postgres_data" "postgres_data|/srv/pg|breeze_postgres_data" 'num|breeze_postgres_data|2024' '/srv/pg$$x|breeze_postgres_data|/srv/pg$x' "/srv/pg|/not-on-this-host/pg|?" "/srv/pg|/not-on-this-host/srv/pg|?" '/etc/x","target":"/x"},{"type":"volume","volume":"|breeze_postgres_data|?' \
       "${usable}/data/postgres|${TMP_DIR}/other${usable}/data/postgres|${usable}/data/postgres"; do
       IFS='|' read -r text now next <<< "${entry}"
       for form in one lines; do
@@ -822,6 +822,19 @@ before="$(snapshot "${dir}")"
 if output="$(STUB_PG_DATA=breeze_postgres_data STUB_STORAGE=local PLAIN_DIR="${dir}" plain_run --download)"; then fail "local storage moves the database, the run must stop:\n${output}"; fi
 grep -q 'Put back as before this run:.* docker-compose.yml' <<< "${output}" || fail "the message must name what was put back:\n${output}"
 [[ "$(snapshot "${dir}" | grep '/docker-compose.yml \|/\.env ')" == "$(grep '/docker-compose.yml \|/\.env ' <<< "${before}")" ]] || fail "local storage: a reboot would start the new files:\n$(snapshot "${dir}")"
+# .env goes back as well when its owner wanted no backup file of it.
+(
+  set -- --work-dir "${dir}"
+  export BREEZE_GUIDED_SETUP_LIBRARY_ONLY=true
+  # shellcheck source=/dev/null
+  source "${SETUP}"
+  trap - EXIT
+  ask_yes_no() { return 1; }
+  before="$(snapshot "${dir}")"
+  prepare_env_file > /dev/null
+  printf 'POSTGRES_DATA_VOLUME=other\n' >> "${ENV_FILE}"
+  [[ "$(put_files_back)" == " .env" && "$(snapshot "${dir}")" == "${before}" ]] || fail ".env must go back without a backup file:\n$(snapshot "${dir}")"
+) || exit 1
 # The reverse: a fresh docker-compose.yml, and setup writes local storage into it.
 dir="$(plain_install local-again docker-compose.yml)"
 mkdir -p "${dir}/data/postgres"
@@ -862,6 +875,7 @@ render_helper "${boot}"
     if output="$(STUB_FAIL="${OVERRIDE} * config --quiet" helper "${action}")" && [[ "${action}" == "up" ]]; then fail "helper up must fail when the files do not render:\n${output}"; fi
     if [[ -n "$(calls | grep '^compose' | grep -vF -- "${args} ")" ]]; then fail "helper ${action} went on without the override:\n$(calls)"; fi
   done
+  grep -qxF -- "${args} down --timeout 60 --remove-orphans" <<< "$(calls)" || fail "helper down must stop Breeze when the files do not render:\n$(calls)"
   # The worker runs every scheduled job: a start that lacks it has failed.
   # It is never repeated with docker-compose.yml alone: that runs the jobs twice.
   for step in "never worker" "--force-recreate api web"; do
@@ -941,6 +955,20 @@ grep -q 'breeze_postgres_data.*/srv/pg' <<< "${output}" || fail "the helper must
 output="$(helper down)" || fail "a shutdown without the list must still stop Breeze:\n${output}"
 grep -q ' down --timeout 60' "${STUB_LOG}" || fail "a shutdown without the list must still stop Breeze:\n$(calls)"
 STUB_RENDERED_BASE="$(rendered /srv/pg)" expect_base_boot "boot, docker-compose.yml has the database in the same place" "${dir}"
+# A list that switches the bundled Postgres off has its database elsewhere.
+dir="$(new_install boot-no-postgres "COMPOSE_FILE=docker-compose.yml:docker-compose.monitoring.yml")"
+STUB_RENDERED='{"services":{"api":{}}}' render_helper "${dir}"
+rm -f "${dir}/docker-compose.monitoring.yml"
+if output="$(helper up)"; then fail "a boot without the list must not start a Postgres that the list switches off:\n${output}"; fi
+[[ -z "$(changes)" ]] || fail "a boot without the list started something:\n$(changes)"
+# With no bundled Postgres in docker-compose.yml either, there is nothing to start wrongly.
+printf 'services: {}\n' > "${dir}/docker-compose.monitoring.yml"
+(
+  export STUB_RENDERED='{"services":{"api":{}}}' STUB_RENDERED_BASE='{"services":{"api":{}}}'
+  render_helper "${dir}"
+  rm -f "${dir}/docker-compose.monitoring.yml"
+  expect_base_boot "boot, no Postgres in any file" "${dir}"
+) || exit 1
 # A list that leaves Postgres where docker-compose.yml has it changes nothing here,
 # also after POSTGRES_DATA_VOLUME has changed.
 dir="$(new_install boot-alt "COMPOSE_FILE=docker-compose.yml:docker-compose.monitoring.yml")"

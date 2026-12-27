@@ -301,6 +301,9 @@ RELEASE_MANIFEST_PAIR_DIR="${WORK_DIR}/release-manifest"
 COMPOSE_FILES=("${COMPOSE_FILE}")
 # Each file this run has backed up, followed by its backup.
 RUN_BACKUPS=()
+# .env as this run found it, and an x that keeps its last line ends, when its owner
+# wanted no backup file.
+ENV_FILE_BEFORE=""
 # Several API containers on one host: the override, and the script it mounts into
 # the proxy. Names in the release and, by default, paths under WORK_DIR.
 MULTI_API_OVERRIDE="deploy/docker-compose.multi-api.yml"
@@ -780,6 +783,8 @@ prepare_env_file() {
     log "Using existing ${ENV_FILE}."
     if ask_yes_no "Back up ${ENV_FILE} before updating it?" "yes"; then
       backup_file "${ENV_FILE}"
+    else
+      ENV_FILE_BEFORE="$(cat "${ENV_FILE}" && printf x)" || fail "Failed to read ${ENV_FILE}."
     fi
   else
     cp "${ENV_EXAMPLE_FILE}" "${ENV_FILE}"
@@ -1143,9 +1148,9 @@ check_postgres_data() {
 
   now="$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/var/lib/postgresql/data"}}{{or .Name .Source}}{{end}}{{end}}' breeze-postgres 2>/dev/null)" || return 0
   next="$(postgres_data)" || next="unknown"
-  # A folder can have two paths. Docker Desktop puts its own folder before it.
+  # A folder can have two paths. Docker Desktop puts /host_mnt before it.
   [[ "${now}" != "${next}" && ! "${now}" -ef "${next}" ]] || return 0
-  [[ "${next}" != /* || "${now}" != /*"${next}" || -e "${now}" ]] || return 0
+  [[ "${now}" != "/host_mnt${next}" || -e "${now}" ]] || return 0
   if [[ -z "${now}" || -z "${next}" || "${next}" == "unknown" || ( "${now}" == /* && "${next}" == /* && ! -e "${now}" ) ]]; then
     warn "Could not tell whether Postgres keeps its data where it is (breeze-postgres: ${now:-no volume at /var/lib/postgresql/data}, the Compose files: ${next:-no volume there}). Compare them before Breeze starts."
     return 0
@@ -1165,6 +1170,9 @@ put_files_back() {
     cp "${RUN_BACKUPS[i + 1]}" "${RUN_BACKUPS[i]}" || continue
     [[ "${names} " == *" ${RUN_BACKUPS[i]##*/} "* ]] || names+=" ${RUN_BACKUPS[i]##*/}"
   done
+  if [[ -n "${ENV_FILE_BEFORE}" ]] && printf '%s' "${ENV_FILE_BEFORE%x}" > "${ENV_FILE}"; then
+    names+=" ${ENV_FILE##*/}"
+  fi
   printf '%s' "${names}"
 }
 
@@ -1348,8 +1356,11 @@ render_boot_helper() {
     default_files+="  $(bash_source_quote "${file}")"$'\n'
   done
   if (( ${#COMPOSE_FILES[@]} > 1 )); then
-    list_data="$(postgres_data)" || list_data=""
-    [[ "${list_data}" != "$(COMPOSE_FILES=("${COMPOSE_FILE}"); postgres_data)" ]] || list_data=""
+    if list_data="$(postgres_data)" && [[ "${list_data}" != "$(COMPOSE_FILES=("${COMPOSE_FILE}"); postgres_data)" ]]; then
+      list_data="${list_data:-no volume}"
+    else
+      list_data=""
+    fi
   fi
 
   cat <<EOF
@@ -1366,7 +1377,8 @@ COMPOSE_FILE=$(bash_source_quote "${COMPOSE_FILE}")
 COMPOSE_FILES=(
 ${default_files})
 COMPOSE_FILE_PROBLEM=""
-# Where the list puts the Postgres data, if docker-compose.yml alone puts it elsewhere.
+# Where the list puts the Postgres data ("no volume" if nowhere), if docker-compose.yml
+# alone puts it elsewhere.
 LIST_POSTGRES_DATA=$(bash_source_quote "${list_data}")
 
 warn() {
@@ -1457,7 +1469,7 @@ case "\${1:-up}" in
     set_compose_command
     "\${compose[@]}" config --quiet
     [[ -z "\${COMPOSE_FILE_PROBLEM}" || -z "\${LIST_POSTGRES_DATA}" || "\$(postgres_data)" == "\${LIST_POSTGRES_DATA}" ]] \\
-      || fail "Not started: \${COMPOSE_FILE} alone keeps the Postgres data in \$(postgres_data), not in \${LIST_POSTGRES_DATA} as with COMPOSE_FILE, so Breeze would start with another database. Correct COMPOSE_FILE (warning above), then start this service again."
+      || fail "Not started: \${COMPOSE_FILE} alone keeps the Postgres data in \$(postgres_data). With COMPOSE_FILE that is \${LIST_POSTGRES_DATA}, so Breeze would start with another database. Correct COMPOSE_FILE (warning above), then start this service again."
 
     start postgres redis
     start --force-recreate binaries-init
