@@ -23,6 +23,7 @@ import { orgAcceptsWorkOnHeldTransaction } from '../../services/heldTenantStatus
 import { readAgentTenantStateForDevice } from '../../services/tenantStatus';
 import { deviceTenantAcceptsCommand } from '../../services/tenantWorkEligibility';
 import { createOrganization, createPartner, createSite } from './db-utils';
+import { getTestDb } from './setup';
 import { insertDevice } from './unassignedPoolFixtures';
 
 type OrgStatus = 'active' | 'suspended' | 'trial' | 'churned' | 'offboarding';
@@ -123,6 +124,20 @@ describe('device-keyed tenant status read (real Postgres)', () => {
     const { orgId } = await deviceIn({});
     await expect(asOtherOrg(() => orgAcceptsWorkOnHeldTransaction(orgId))).resolves.toBe(false);
     await expect(withSystemDbAccessContext(() => orgAcceptsWorkOnHeldTransaction(randomUUID()))).resolves.toBe(false);
+  });
+
+  it('pins the resolver in the catalog: SECURITY DEFINER, fixed search_path, EXECUTE only for breeze_app', async () => {
+    const rows = await getTestDb().execute(sql`
+      SELECT p.prosecdef, p.proconfig, has_function_privilege('breeze_app', p.oid, 'EXECUTE') AS app_exec,
+             EXISTS (
+               SELECT 1 FROM aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a
+                WHERE a.grantee = 0 AND a.privilege_type = 'EXECUTE'
+             ) AS public_exec
+        FROM pg_proc p
+       WHERE p.pronamespace = 'public'::regnamespace AND p.proname = 'breeze_org_tenant_status'`);
+    expect(Array.from(rows)).toEqual([
+      { prosecdef: true, proconfig: ['search_path=pg_catalog, public'], app_exec: true, public_exec: false },
+    ]);
   });
 
   it('answers not found for a device id with no row', async () => {
