@@ -30,6 +30,7 @@ import { getOrMintInvoiceLink, buildPublicInvoiceUrl } from './invoiceLinkToken'
 import { getEmailService, buildInvoiceTemplate, type SendEmailParams } from './email';
 import { NOTICE_DELIVERY_FAILED_REASON } from './autopay/types';
 import { isEmailSendHeldError } from './emailDomains/heldSend';
+import { emailWasRefused, EmailNotDeliveredError } from './emailSendOutcome';
 import { partnerEmailCustomFromSettings } from './emailTemplates/renderPartnerEmail';
 import { emitInvoiceEvent } from './invoiceEvents';
 import { portalBase } from './portalUrl';
@@ -657,6 +658,8 @@ export interface SendInvoiceResult {
   reason?: SendInvoiceEmailReason;
   /** Addresses the envelope actually went to (empty when nothing was sent). */
   recipients: string[];
+  /** With `send_failed`: the mail server said no, so nothing can have arrived. */
+  refused?: boolean;
 }
 
 /**
@@ -724,7 +727,7 @@ async function deliverInvoiceEmail(
   invoice: InvoiceRow,
   opts: SendInvoiceEmailOptions,
   { swallowThrow }: { swallowThrow: boolean },
-): Promise<{ emailed: boolean; reason?: SendInvoiceEmailReason; recipients: string[] }> {
+): Promise<{ emailed: boolean; reason?: SendInvoiceEmailReason; recipients: string[]; refused?: boolean }> {
   const built = await buildInvoiceEmail(invoice, opts, { swallowThrow });
   if (!built.message) return { emailed: false, reason: built.reason, recipients: [] };
   try {
@@ -733,9 +736,10 @@ async function deliverInvoiceEmail(
     // A held send (#12249) definitely did not go out: rethrow it even on the
     // re-send path, so the route answers with a 4xx and a retry time instead
     // of the ambiguous send_failed.
-    if (!swallowThrow || isEmailSendHeldError(err)) throw err;
+    if (isEmailSendHeldError(err)) throw err;
+    if (!swallowThrow) throw new EmailNotDeliveredError(err);
     console.error(`[invoicePdf] re-send email failed for invoice ${invoice.id}:`, err);
-    return { emailed: false, reason: 'send_failed', recipients: built.recipients };
+    return { emailed: false, reason: 'send_failed', recipients: built.recipients, refused: emailWasRefused(err) };
   }
   return { emailed: true, recipients: built.recipients };
 }
@@ -926,6 +930,9 @@ export async function sendInvoiceEmail(
   if (invoice.status === 'paid') {
     throw new InvoiceServiceError('This invoice is already paid — use re-send to email a copy', 409, 'INVALID_STATE');
   }
+  if (invoice.status !== 'draft' && invoice.sentAt) {
+    throw new InvoiceServiceError('This invoice was already emailed — use re-send to email it again', 409, 'ALREADY_EMAILED');
+  }
 
   if (invoice.status === 'draft') {
     await issueInvoice(invoiceId, actor, issueOpts);
@@ -1062,6 +1069,6 @@ export async function resendInvoiceEmail(
     throw new InvoiceServiceError('This invoice has no invoice number and cannot be re-sent', 409, 'INVALID_STATE');
   }
 
-  const { emailed, reason, recipients } = await deliverInvoiceEmail(invoice, opts, { swallowThrow: true });
-  return { invoice, emailed, reason, recipients };
+  const { emailed, reason, recipients, refused } = await deliverInvoiceEmail(invoice, opts, { swallowThrow: true });
+  return { invoice, emailed, reason, recipients, ...(refused === undefined ? {} : { refused }) };
 }

@@ -64,6 +64,8 @@ vi.mock('../../middleware/auth', async (importOriginal) => {
 });
 import { Hono } from 'hono';
 import { contractRoutes } from '../../routes/contracts';
+import { invoiceRoutes } from '../../routes/invoices';
+import { setInvoiceAutopayExcluded } from '../../services/autopay/invoiceControls';
 import { getTestDb } from './setup';
 import { runContractBillingSweep } from '../../jobs/contractWorker';
 import { drainContractAutoIssues, generateDueInvoiceAndOweIssue } from '../../services/contractAutoIssue';
@@ -172,6 +174,103 @@ describe('billed by hand (POST /contracts/:id/generate)', () => {
     const f = await fixture();
     expect((await generate(f, await fixture())).status).toBe(404);
     expect((await state(f)).invoices).toHaveLength(0);
+  });
+});
+
+describe('staff email the invoice while Breeze still owes it', () => {
+  const post = async (f: Fixture, what: 'send' | 'resend') => {
+    signedIn.as = { partnerId: f.partner.id, orgId: f.org.id, userId: f.staff.id };
+    const { invoice } = await state(f);
+    const res = await new Hono().route('/api/v1/invoices', invoiceRoutes).request(`/api/v1/invoices/${invoice.id}/${what}`, { method: 'POST' });
+    return { status: res.status, body: await res.json() as { code?: string; error?: string; data?: { emailed: boolean } } };
+  };
+  it('one mail: the pass leaves the invoice to them from then on', async () => {
+    const f = await fixture();
+    await billAndStop(f, 'mail');
+    h.sendEmail.mockClear();
+    expect(await post(f, 'send')).toMatchObject({ status: 200, body: { data: { emailed: true } } });
+    await drainFor(4 * HOUR);
+    expect(h.sendEmail).toHaveBeenCalledTimes(1);
+    expect((await state(f)).period).toMatchObject({ autoIssueState: 'left' });
+    expect((await state(f)).told).toHaveLength(0);
+  });
+  it('while the mail of the pass is on its way they are told to wait, and nothing is sent twice', async () => {
+    const f = await fixture();
+    await billAndStop(f, 'mail');
+    h.sendEmail.mockClear();
+    let release!: () => void;
+    h.sendEmail.mockImplementationOnce(() => new Promise<void>((resolve) => { release = resolve; }));
+    const pass = drainContractAutoIssues(later(10 * MINUTE));
+    await vi.waitFor(() => expect(h.sendEmail).toHaveBeenCalledTimes(1), 10_000);
+    for (const what of ['send', 'resend'] as const) expect(await post(f, what)).toMatchObject({ status: 409, body: { code: 'EMAIL_IN_PROGRESS' } });
+    release(); await pass;
+    // It arrived: "send" says so, and "re-send" is the way to a second copy.
+    expect(await post(f, 'send')).toMatchObject({ status: 409, body: { code: 'ALREADY_EMAILED' } });
+    expect(h.sendEmail).toHaveBeenCalledTimes(1);
+    expect(await post(f, 'resend')).toMatchObject({ status: 200, body: { data: { emailed: true } } });
+    expect(h.sendEmail).toHaveBeenCalledTimes(2);
+  });
+  it('their mail is refused: they are told, and Breeze goes on trying', async () => {
+    const f = await fixture();
+    await billAndStop(f, 'mail');
+    h.sendEmail.mockClear();
+    h.sendEmail.mockRejectedValueOnce(refusal());
+    const res = await post(f, 'send');
+    expect(res).toMatchObject({ status: 409, body: { code: 'EMAIL_REFUSED_RETRYING' } });
+    expect(res.body.error).toContain('goes on trying to email it to the billing contact');
+    expect((await state(f)).invoice.sentAt).toBeNull();
+    expect((await state(f)).period).toMatchObject({ autoIssueState: 'pending' });
+    await drainContractAutoIssues(later(30 * MINUTE));
+    expect(h.sendEmail).toHaveBeenCalledTimes(2);
+    expect((await state(f)).invoice.sentAt).toBeInstanceOf(Date);
+  });
+  it.each(['send', 'resend'] as const)('their %s of an invoice that they issued themselves is refused: Breeze goes on trying all the same', async (what) => {
+    const f = await fixture();
+    await billAndStop(f, 'before');
+    const { invoice } = await state(f);
+    await system(() => db.update(invoices).set({ notes: 'Edited by staff', updatedAt: new Date() }).where(eq(invoices.id, invoice.id)));
+    if (what === 'resend') await system(() => issueInvoice(invoice.id, f.actor));
+    h.sendEmail.mockRejectedValueOnce(refusal());
+    const res = await post(f, what);
+    if (what === 'send') expect(res).toMatchObject({ status: 409, body: { code: 'EMAIL_REFUSED_RETRYING' } });
+    else expect(res).toMatchObject({ status: 200, body: { data: { emailed: false, reason: 'send_failed', refused: true } } });
+    await drainContractAutoIssues(later(30 * MINUTE));
+    expect((await state(f)).invoice).toMatchObject({ status: 'sent', sentAt: expect.any(Date), notes: 'Edited by staff' });
+    expect(h.sendEmail).toHaveBeenCalledTimes(2);
+  });
+  it('somebody of another partner cannot reach the hand-over', async () => {
+    const f = await fixture();
+    await billAndStop(f, 'mail');
+    const other = await fixture();
+    const before = (await state(f)).period;
+    signedIn.as = { partnerId: other.partner.id, orgId: other.org.id, userId: other.staff.id };
+    const app = new Hono().route('/api/v1/invoices', invoiceRoutes);
+    for (const what of ['send', 'resend']) {
+      expect((await app.request(`/api/v1/invoices/${(await state(f)).invoice.id}/${what}`, { method: 'POST' })).status).toBe(404);
+    }
+    expect((await state(f)).period).toEqual(before);
+  });
+  it('their mail may have arrived: they are told that, and Breeze does not send another one', async () => {
+    const f = await fixture();
+    await billAndStop(f, 'mail');
+    h.sendEmail.mockClear();
+    h.sendEmail.mockRejectedValueOnce(noAnswer());
+    const res = await post(f, 'send');
+    expect(res).toMatchObject({ status: 500, body: { code: 'EMAIL_UNCONFIRMED' } });
+    expect(res.body.error).toContain('may have received it');
+    await drainFor(4 * HOUR);
+    expect(h.sendEmail).toHaveBeenCalledTimes(1);
+  });
+  it('a send that fails before the mail gives the draft back to the pass', async () => {
+    const f = await fixture();
+    await billAndStop(f, 'before');
+    const visible = (customerVisible: boolean) => system(() => db.update(invoiceLines).set({ customerVisible }).where(eq(invoiceLines.orgId, f.org.id)));
+    await visible(false);
+    expect(await post(f, 'send')).toMatchObject({ status: 409, body: { code: 'NO_VISIBLE_LINES' } });
+    await visible(true);
+    expect((await state(f)).period).toMatchObject({ autoIssueState: 'pending' });
+    await drainContractAutoIssues(later(30 * MINUTE));
+    expect((await state(f)).invoice).toMatchObject({ status: 'sent', sentAt: expect.any(Date) });
   });
 });
 
@@ -552,6 +651,17 @@ describe('staff acted in the meantime', () => {
     expect(s.numbersUsed).toBe(0);
     expect(h.sendEmail).not.toHaveBeenCalled();
   });
+  it('excluding the draft from automatic payment, or including it again, is not an edit: it is still issued and mailed', async () => {
+    const f = await fixture();
+    await billAndStop(f, 'before');
+    const { invoice } = await state(f);
+    await system(() => setInvoiceAutopayExcluded(db, invoice.id, true, f.actor));
+    await system(() => setInvoiceAutopayExcluded(db, invoice.id, false, f.actor));
+    await system(() => setInvoiceAutopayExcluded(db, invoice.id, true, f.actor));
+    await drainContractAutoIssues(later(10 * MINUTE));
+    expect((await state(f)).invoice).toMatchObject({ status: 'sent', sentAt: expect.any(Date), autopayExcluded: true });
+    expect(h.sendEmail).toHaveBeenCalledTimes(1);
+  });
   it('an invoice that staff issued by hand is not mailed', async () => {
     const f = await fixture();
     await billAndStop(f, 'before');
@@ -626,6 +736,32 @@ describe('Breeze gives up and tells staff', () => {
     expect(s.told).toHaveLength(1);
     expect(s.told[0]!.title).toContain('email');
   });
+});
+
+it.each([
+  ['still on the old day', '2027-01-01T05:40:00Z', { issueDate: '2026-12-31', dueDate: '2027-01-14' }, 2026],
+  ['on the next day, in the next year', '2027-01-01T06:20:00Z', { issueDate: '2027-01-01', dueDate: '2027-01-15' }, 2027],
+] as const)('a partner behind UTC, first try at 23:08 on New Year\'s Eve; the pass comes %s: dates and number are from its own day', async (_name, at, dates, year) => {
+  const f = await fixture();
+  await system(async () => {
+    await db.update(partners).set({ timezone: 'America/Chicago', invoiceTermsDays: 14 }).where(eq(partners.id, f.partner.id));
+    await db.update(contracts).set({ startDate: '2026-12-31', nextBillingAt: '2026-12-31' }).where(eq(contracts.id, f.contract.id));
+  });
+  // Only Date is faked: the timers of the database driver stay real.
+  vi.useFakeTimers({ toFake: ['Date'] });
+  try {
+    vi.setSystemTime(new Date('2027-01-01T05:08:00Z'));
+    h.stop = 'before';
+    await runContractBillingSweep(new Date());
+    h.stop = null;
+    vi.setSystemTime(new Date(at));
+    await drainContractAutoIssues(new Date());
+    const s = await state(f);
+    expect(s.invoice).toMatchObject({ status: 'sent', ...dates });
+    expect(s.invoice.invoiceNumber).toContain(`-${year}-`);
+    const used = await system(() => db.execute(sql`SELECT year, counter FROM partner_invoice_sequences WHERE partner_id = ${f.partner.id}`));
+    expect(used.map((r) => [Number(r.year), Number(r.counter)])).toEqual([[year, 1]]);
+  } finally { vi.useRealTimers(); h.stop = null; }
 });
 
 it('no billing contact: issued, and the period says why nothing was emailed', async () => {

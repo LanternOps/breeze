@@ -114,5 +114,10 @@
   "USER_MOVE_OWNS_SERVICE_PRINCIPALS": "Esta pessoa é dona de service principals ativos. Desative-os antes de mover esta pessoa.",
   "USER_MOVE_NOT_ACTIVE": "Só uma conta ativa pode ser movida.",
   "USER_MOVE_NO_SIGN_IN": "Esta pessoa não tem senha e a organização não tem um provedor de SSO ativo, então ela não conseguiria entrar depois da mudança.",
-  "USER_MOVE_OUTRANKED": "Você não pode mover alguém com um papel acima do seu."
+  "USER_MOVE_OUTRANKED": "Você não pode mover alguém com um papel acima do seu.",
+  "ALREADY_EMAILED": "Esta fatura já foi enviada por e-mail. Use o reenvio para enviá-la novamente.",
+  "EMAIL_IN_PROGRESS": "O Breeze está enviando esta fatura por e-mail agora. Nada foi enviado de novo. Verifique novamente em um minuto.",
+  "EMAIL_REFUSED": "O servidor de e-mail recusou a mensagem. Nada foi enviado.",
+  "EMAIL_REFUSED_RETRYING": "O servidor de e-mail recusou a mensagem. Nada foi enviado. O Breeze continua tentando enviá-la ao contato de cobrança.",
+  "EMAIL_UNCONFIRMED": "O servidor de e-mail não confirmou a mensagem. O cliente pode tê-la recebido, então verifique antes de enviá-la novamente."
 }

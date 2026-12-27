@@ -24,6 +24,21 @@ export function emailWasRefused(err: unknown): boolean {
   return stoppedBeforeTheMessage(err);
 }
 
+/**
+ * The email itself failed, as opposed to anything before it. A transport can throw
+ * any error (a plain one for a Mailgun timeout), so whoever calls it says so, and
+ * nobody has to guess from the error afterwards. A held send keeps its own error.
+ */
+export class EmailNotDeliveredError extends Error {
+  /** True: nothing can have arrived. False: nobody knows. */
+  readonly refused: boolean;
+  constructor(cause: unknown) {
+    super(cause instanceof Error ? cause.message : String(cause), { cause });
+    this.name = 'EmailNotDeliveredError';
+    this.refused = emailWasRefused(cause);
+  }
+}
+
 /** nodemailer: which wait ran out. SOCKET_TIMEOUT is not here, because it can come after the message. */
 const SETUP_TIMEOUTS = new Set(['CONNECT_TIMEOUT', 'GREETING_TIMEOUT', 'UPGRADE_TIMEOUT']);
 /** nodemailer: name lookup, TLS setup, sign-in, and an address it refuses to use. */

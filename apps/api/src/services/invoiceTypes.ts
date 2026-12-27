@@ -41,6 +41,11 @@ export type InvoiceServiceErrorCode =
    *  accepts only the exact payoff against it. */
   | 'BALANCE_NOT_REPRESENTABLE'
   | 'PARTNER_UNRESOLVABLE'
+  // #15344: emails of an invoice, by staff and by the pass that finishes contract
+  // invoices. Already emailed: use re-send. In progress: the pass is sending it
+  // right now. Refused: the mail server said no, nothing was sent. Unconfirmed:
+  // no answer from the mail server, so it may have arrived.
+  | 'ALREADY_EMAILED' | 'EMAIL_IN_PROGRESS' | 'EMAIL_REFUSED' | 'EMAIL_REFUSED_RETRYING' | 'EMAIL_UNCONFIRMED'
   // Partner billing master switch is off (services/billingEnabled.ts).
   | 'BILLING_DISABLED'
   | 'ORG_DENIED'

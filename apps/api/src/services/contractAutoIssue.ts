@@ -261,6 +261,9 @@ interface Try { outcome: AutoIssueOutcome; /** The mail server failed, so the ne
 const ISSUE_FAILED = 'The issue failed';
 const MAIL_FAILED = 'The email failed';
 const MAIL_UNCONFIRMED = 'The mail server did not confirm the email';
+/** While the mail of a try is on its way: staff must not send another one beside it. */
+const MAIL_LEAVING = 'The email is being sent';
+const MAILED_BY_STAFF = 'Staff emailed the invoice';
 
 /**
  * One try at what is still missing. Never throws: the outcome is on the row, and
@@ -332,7 +335,7 @@ async function mail(c: Claim, row: OwedInvoice, now: Date): Promise<Try> {
     const current = await read(c.periodId);
     if (!current || stopReason(current) || nothingMissing(current)) return { current, unconfirmed: null };
     const [counted] = await db.update(contractBillingPeriods).set({
-      autoIssueUnconfirmedMails: sql`${contractBillingPeriods.autoIssueUnconfirmedMails} + 1`,
+      autoIssueUnconfirmedMails: sql`${contractBillingPeriods.autoIssueUnconfirmedMails} + 1`, autoIssueLastError: MAIL_LEAVING,
       autoIssueNextAttemptAt: new Date(Math.max(now.getTime(), Date.now()) + LEASE_MS),
     }).where(owns(c)).returning({ unconfirmed: contractBillingPeriods.autoIssueUnconfirmedMails });
     return { current, unconfirmed: counted?.unconfirmed ?? null };
@@ -376,6 +379,45 @@ async function stopUnconfirmed(c: Claim, row: OwedInvoice): Promise<Try> {
       + 'The client may have received it. Check with the client before you send it again.',
   });
   return { outcome: 'failed' };
+}
+
+/**
+ * Staff are about to email this invoice themselves. In a short transaction of its
+ * own, so that from here on either they send it or the pass does, never both.
+ *   null       nothing is owed for it
+ *   'leaving'  the pass is sending it right now
+ *   an id      theirs from here on; `returnMailToPass` gives it back
+ */
+export async function takeMailFromPass(invoiceId: string, now: Date = new Date()): Promise<{ periodId: string } | 'leaving' | null> {
+  return await inSystem(async () => {
+    const [period] = await db.select({
+      id: contractBillingPeriods.id, note: contractBillingPeriods.autoIssueLastError, leaseEnds: contractBillingPeriods.autoIssueNextAttemptAt,
+    }).from(contractBillingPeriods)
+      .where(and(eq(contractBillingPeriods.invoiceId, invoiceId), eq(contractBillingPeriods.autoIssueState, 'pending'))).limit(1).for('update');
+    if (!period) return null;
+    if (period.note === MAIL_LEAVING && period.leaseEnds && period.leaseEnds > now) return 'leaving';
+    await db.update(contractBillingPeriods).set({ autoIssueState: 'left', autoIssueNextAttemptAt: null, autoIssueLastError: MAILED_BY_STAFF })
+      .where(eq(contractBillingPeriods.id, period.id)).returning({ id: contractBillingPeriods.id });
+    return { periodId: period.id };
+  });
+}
+
+/**
+ * Their email certainly did not go out, so the invoice is not left without one:
+ * the pass goes on where it was. If they issued it as well, they asked for it to
+ * be emailed, so for the pass it counts as issued, not as one to leave alone.
+ */
+export async function returnMailToPass(periodId: string, now: Date = new Date()): Promise<void> {
+  await inSystem(() => db.update(contractBillingPeriods)
+    .set({
+      autoIssueState: 'pending', autoIssueNextAttemptAt: new Date(now.getTime() + backoffMs(1)), autoIssueLastError: null,
+      autoIssuedAt: sql`CASE WHEN ${invoices.status} = 'draft' THEN ${contractBillingPeriods.autoIssuedAt} ELSE COALESCE(${contractBillingPeriods.autoIssuedAt}, now()) END`,
+    })
+    .from(invoices)
+    .where(and(
+      eq(contractBillingPeriods.id, periodId), eq(invoices.id, contractBillingPeriods.invoiceId),
+      eq(contractBillingPeriods.autoIssueState, 'left'), eq(contractBillingPeriods.autoIssueLastError, MAILED_BY_STAFF),
+    )).returning({ id: contractBillingPeriods.id }));
 }
 
 /** The mail step is over: `sent_at` on the invoice and the end of the period, together. Tried more than once,
