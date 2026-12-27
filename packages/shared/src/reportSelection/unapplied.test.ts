@@ -11,6 +11,11 @@ describe('unappliedReportRules', () => {
       .toEqual([{ join: null, field: 'hostname', operator: 'contains', value: 'srv' }]);
   });
 
+  it('a rule whose value was stored as a number', () => {
+    expect(unappliedReportRules('performance', { filterConditions: [{ field: 'cpu', operator: 'gt', value: 90 }] }))
+      .toEqual([{ join: null, field: 'cpu', operator: 'gt', value: '90' }]);
+  });
+
   it('a severity in legacyFilters that filters does not hold', () => {
     expect(unappliedReportRules('alert_summary', { legacyFilters: { severity: ['critical', 'high'] } }))
       .toEqual([{ join: null, field: 'severity', operator: 'is', value: 'critical, high' }]);

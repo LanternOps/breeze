@@ -21,6 +21,7 @@ import { flowFilterFields } from '../flows/flowFilterCatalog';
 import { firewallFilterFields } from '../security/FirewallPage';
 import { passwordPolicyFilterFields } from '../security/PasswordPolicyPage';
 import { antivirusFilterFields } from '../security/antivirusDeviceList';
+import { threatFilterFields } from '../security/threatFilterCatalog';
 import { NOT_REPORTED_CONDITION } from '../security/securityDeviceList';
 import { onedriveFilterFields } from '../onedrive/onedriveDeviceList';
 import { vendorUpdatesFilterFields } from '../patches/vendorUpdatesList';
@@ -62,6 +63,7 @@ const FACTORIES: Record<string, { factory: Factory; ns: string }> = {
   firewallFilterFields: { factory: firewallFilterFields, ns: 'security' },
   passwordPolicyFilterFields: { factory: passwordPolicyFilterFields, ns: 'security' },
   antivirusFilterFields: { factory: antivirusFilterFields, ns: 'security' },
+  threatFilterFields: { factory: threatFilterFields, ns: 'security' },
   onedriveFilterFields: { factory: onedriveFilterFields, ns: 'common' },
   vendorUpdatesFilterFields: { factory: vendorUpdatesFilterFields, ns: 'patches' },
   patchFilterFields: { factory: patchFilterFields, ns: 'patches' },

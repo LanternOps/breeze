@@ -850,6 +850,16 @@
     "stateAll": "Tutte le scansioni",
     "stateEnded": "Terminate"
   },
+  "threatFilters": {
+    "search": "Cerca minacce",
+    "deviceIs": "Il dispositivo è {{name}}",
+    "refused": {
+      "nested": "Le condizioni sulle minacce possono essere unite solo con E, fuori da un gruppo",
+      "twice": "L’elenco accetta una sola condizione per questo campo",
+      "notHere": "Gli elenchi delle minacce non possono essere filtrati in base a questo",
+      "days": "Il primo giorno è successivo all’ultimo"
+    }
+  },
   "threatActionDialog": {
     "kill": {
       "label": "Termina",
@@ -960,10 +970,6 @@
   },
   "securityThreatList": {
     "active": "Attiva",
-    "all": "tutto",
-    "allDevices": "Tutti i dispositivi",
-    "allSeverities": "Tutte le gravità",
-    "allStatuses": "Tutti gli stati",
     "clearSelection": "Cancella selezione",
     "critical": "Critico",
     "detected": "Rilevata",
@@ -977,7 +983,6 @@
     "refresh": "Aggiorna",
     "removeSelected": "Rimuovi selezionate",
     "removed": "Rimossa",
-    "searchByThreatName": "Cerca per nome minaccia",
     "selectedCount": "{{count}} selezionati",
     "severity": "Gravità",
     "status": "Stato",
@@ -1080,20 +1085,14 @@
   },
   "securityVulnerabilitiesPage": {
     "active": "Attiva",
-    "allCategories": "Tutte le categorie",
-    "allSeverities": "Tutte le gravità",
-    "allStatuses": "Tutti gli stati",
     "category": "Categoria",
     "clear": "Azzera",
     "critical": "Critico",
     "detected": "Rilevata",
     "detectedThreatsAcrossAllDevices": "Minacce rilevate su tutti i dispositivi",
     "device": "Dispositivo",
-    "high": "Alto",
     "loadFailed": "Impossibile caricare le minacce",
-    "low": "Basso",
     "malware": "Malware",
-    "medium": "Medio",
     "next": "Avanti",
     "noThreatsFound": "Nessuna minaccia trovata.",
     "pageOfTotal": "Pagina {{page}} di {{totalPages}} ({{total}} totali)",
@@ -1102,8 +1101,6 @@
     "quarantined": "In quarantena",
     "ransomware": "Ransomware",
     "refreshFailed": "Impossibile aggiornare le minacce. L'elenco mostra l'ultima risposta.",
-    "removed": "Rimossa",
-    "searchThreats": "Cerca minacce...",
     "selectAllThreats": "Seleziona tutte le minacce",
     "selectThreat": "Seleziona minaccia {{name}}",
     "selectedCount": "{{count}} selezionati",
@@ -1114,9 +1111,6 @@
     "total": "Totale",
     "trojan": "Trojan",
     "vulnerabilities": "Minacce",
-    "severityFilterLabel": "Gravità",
-    "statusFilterLabel": "Stato della minaccia",
-    "categoryFilterLabel": "Categoria",
     "quarantineSent": "Quarantena inviata, non ancora confermata dal dispositivo",
     "removalSent": "Rimozione inviata, non ancora confermata dal dispositivo",
     "quarantineSentCount_one": "Quarantena inviata per {{count}} minaccia. È in attesa del dispositivo.",
