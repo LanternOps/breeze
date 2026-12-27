@@ -12,7 +12,7 @@ vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   handleSessionExpired: vi.fn(),
-  useAuthStore: (sel: (s: { user: { id: string } | null }) => unknown) => sel({ user: { id: 'me', permissions: [{ resource: '*', action: '*' }] } }),
+  useAuthStore: (sel: (s: { user: { id: string; permissions: object[] } | null }) => unknown) => sel({ user: { id: 'me', permissions: [{ resource: '*', action: '*' }] } }),
 }));
 const ORG_A = { id: 'org-a-uuid', name: 'Acme Dental' };
 const ORG_B = { id: 'org-b-uuid', name: 'Brightside Law' };

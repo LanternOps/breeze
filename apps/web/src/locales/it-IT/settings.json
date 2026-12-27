@@ -8335,6 +8335,8 @@
     "title": "Variabili",
     "description": "Definisci un valore una sola volta — un token di sito di un fornitore, l'URL di un repository interno — e richiamalo dagli script invece di scriverlo per ogni cliente.",
     "loading": "Caricamento delle variabili…",
+    "valueUnreadable": "Il valore salvato non è leggibile. Inseriscilo di nuovo.",
+    "replacedByOwn": "Non usato per {{organization}}, che ha un proprio valore.",
     "actions": {
       "add": "Nuova variabile",
       "save": "Salva",
@@ -8359,13 +8361,14 @@
       "scopeLegend": "Si applica a",
       "allOrgs": "Tutte le organizzazioni",
       "allOrgsHint": "Disponibile per ogni cliente che gestisci.",
-      "thisOrg": "Questa organizzazione"
+      "thisOrg": "Questa organizzazione",
+      "oneOrg": "Una sola organizzazione"
     },
     "issues": {
       "key": "Inserisci una chiave composta da lettere minuscole, cifre e trattini bassi, che inizi con una lettera.",
       "value": "Inserisci un valore.",
       "unsecret": "Inserisci un nuovo valore per non trattare più questa variabile come segreta.",
-      "org": "Seleziona un'organizzazione prima di creare una variabile con ambito organizzazione."
+      "org": "Scegli l'organizzazione a cui è destinata la variabile."
     },
     "empty": {
       "title": "Ancora nessuna variabile",
@@ -8386,6 +8389,7 @@
     },
     "toasts": {
       "saved": "Variabile salvata",
+      "savedForOrg": "Variabile salvata per {{organization}}. Seleziona quell'organizzazione per vederla nell'elenco.",
       "saveFailed": "Impossibile salvare la variabile",
       "deleted": "Variabile eliminata",
       "deleteFailed": "Impossibile eliminare la variabile"

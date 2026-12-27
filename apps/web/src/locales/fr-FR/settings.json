@@ -8335,6 +8335,8 @@
     "title": "Variables",
     "description": "Définissez une valeur une seule fois — jeton de site d'un fournisseur, URL d'un dépôt interne — et référencez-la dans vos scripts au lieu de la coder en dur pour chaque client.",
     "loading": "Chargement des variables…",
+    "valueUnreadable": "La valeur enregistrée est illisible. Saisissez-la à nouveau.",
+    "replacedByOwn": "Non utilisée pour {{organization}}, qui a sa propre valeur.",
     "actions": {
       "add": "Nouvelle variable",
       "save": "Enregistrer",
@@ -8359,13 +8361,14 @@
       "scopeLegend": "S'applique à",
       "allOrgs": "Toutes les organisations",
       "allOrgsHint": "Disponible pour tous les clients que vous gérez.",
-      "thisOrg": "Cette organisation"
+      "thisOrg": "Cette organisation",
+      "oneOrg": "Une seule organisation"
     },
     "issues": {
       "key": "Saisissez une clé composée de minuscules, de chiffres et de tirets bas, commençant par une lettre.",
       "value": "Saisissez une valeur.",
       "unsecret": "Saisissez une nouvelle valeur pour cesser de traiter cette variable comme un secret.",
-      "org": "Sélectionnez une organisation avant de créer une variable au périmètre d'une organisation."
+      "org": "Choisissez l’organisation à laquelle la variable est destinée."
     },
     "empty": {
       "title": "Aucune variable pour l'instant",
@@ -8386,6 +8389,7 @@
     },
     "toasts": {
       "saved": "Variable enregistrée",
+      "savedForOrg": "Variable enregistrée pour {{organization}}. Sélectionnez cette organisation pour la voir dans la liste.",
       "saveFailed": "Impossible d'enregistrer la variable",
       "deleted": "Variable supprimée",
       "deleteFailed": "Impossible de supprimer la variable"

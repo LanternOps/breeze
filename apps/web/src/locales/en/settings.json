@@ -8330,6 +8330,8 @@
     "title": "Variables",
     "description": "Define a value once — a vendor site token, an internal repo URL — and reference it from scripts instead of hardcoding it per customer.",
     "loading": "Loading variables…",
+    "valueUnreadable": "The stored value cannot be read. Enter it again.",
+    "replacedByOwn": "Not used for {{organization}}, which has its own value.",
     "actions": {
       "add": "New variable",
       "save": "Save",
@@ -8354,13 +8356,14 @@
       "scopeLegend": "Applies to",
       "allOrgs": "All organizations",
       "allOrgsHint": "Available to every customer you manage.",
-      "thisOrg": "This organization"
+      "thisOrg": "This organization",
+      "oneOrg": "One organization"
     },
     "issues": {
       "key": "Enter a key of lowercase letters, digits and underscores, starting with a letter.",
       "value": "Enter a value.",
       "unsecret": "Enter a replacement value to stop treating this variable as a secret.",
-      "org": "Select an organization before creating an organization-scoped variable."
+      "org": "Choose the organization the variable is for."
     },
     "empty": {
       "title": "No variables yet",
@@ -8381,6 +8384,7 @@
     },
     "toasts": {
       "saved": "Variable saved",
+      "savedForOrg": "Variable saved for {{organization}}. Select that organization to see it in the list.",
       "saveFailed": "Could not save the variable",
       "deleted": "Variable deleted",
       "deleteFailed": "Could not delete the variable"

@@ -8335,6 +8335,8 @@
     "title": "Değişkenler",
     "description": "Bir satıcı site belirteci, dahili bir depo URL'si gibi bir değeri bir kez tanımlayın ve bunu müşteri başına sabit kodlamak yerine komut dosyalarından referans alın.",
     "loading": "Değişkenler yükleniyor…",
+    "valueUnreadable": "Kayıtlı değer okunamıyor. Yeniden girin.",
+    "replacedByOwn": "{{organization}} için kullanılmaz; kendi değeri var.",
     "actions": {
       "add": "Yeni değişken",
       "save": "Kaydet",
@@ -8359,13 +8361,14 @@
       "scopeLegend": "Şunlar için geçerlidir:",
       "allOrgs": "Tüm kuruluşlar",
       "allOrgsHint": "Yönettiğiniz her müşteriye açıktır.",
-      "thisOrg": "Bu kuruluş"
+      "thisOrg": "Bu kuruluş",
+      "oneOrg": "Tek bir kuruluş"
     },
     "issues": {
       "key": "Bir harfle başlayan, küçük harflerden, rakamlardan ve alt çizgilerden oluşan bir anahtar girin.",
       "value": "Bir değer girin.",
       "unsecret": "Bu değişkenin gizli dizi olarak değerlendirilmesini durdurmak için bir değiştirme değeri girin.",
-      "org": "Kuruluş kapsamındaki bir değişken oluşturmadan önce bir kuruluş seçin."
+      "org": "Değişkenin hangi kuruluş için olduğunu seçin."
     },
     "empty": {
       "title": "Henüz değişken yok",
@@ -8386,6 +8389,7 @@
     },
     "toasts": {
       "saved": "Değişken kaydedildi",
+      "savedForOrg": "Değişken {{organization}} için kaydedildi. Listede görmek için o kuruluşu seçin.",
       "saveFailed": "Değişken kaydedilemedi",
       "deleted": "Değişken silindi",
       "deleteFailed": "Değişken silinemedi"

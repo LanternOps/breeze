@@ -8335,6 +8335,8 @@
     "title": "Variablen",
     "description": "Definieren Sie einen Wert einmal – ein Anbieter-Site-Token, eine interne Repository-URL – und verweisen Sie in Skripten darauf, statt ihn pro Kunde fest einzutragen.",
     "loading": "Variablen werden geladen …",
+    "valueUnreadable": "Der gespeicherte Wert kann nicht gelesen werden. Geben Sie ihn erneut ein.",
+    "replacedByOwn": "Gilt nicht für {{organization}}: Dort ist ein eigener Wert festgelegt.",
     "actions": {
       "add": "Neue Variable",
       "save": "Speichern",
@@ -8359,13 +8361,14 @@
       "scopeLegend": "Gilt für",
       "allOrgs": "Alle Organisationen",
       "allOrgsHint": "Für jeden von Ihnen betreuten Kunden verfügbar.",
-      "thisOrg": "Diese Organisation"
+      "thisOrg": "Diese Organisation",
+      "oneOrg": "Eine Organisation"
     },
     "issues": {
       "key": "Geben Sie einen Schlüssel aus Kleinbuchstaben, Ziffern und Unterstrichen ein, der mit einem Buchstaben beginnt.",
       "value": "Geben Sie einen Wert ein.",
       "unsecret": "Geben Sie einen Ersatzwert ein, um diese Variable nicht mehr als geheim zu behandeln.",
-      "org": "Wählen Sie eine Organisation aus, bevor Sie eine organisationsbezogene Variable anlegen."
+      "org": "Wählen Sie die Organisation, für die die Variable gilt."
     },
     "empty": {
       "title": "Noch keine Variablen",
@@ -8386,6 +8389,7 @@
     },
     "toasts": {
       "saved": "Variable gespeichert",
+      "savedForOrg": "Variable für {{organization}} gespeichert. Wählen Sie diese Organisation aus, um sie in der Liste zu sehen.",
       "saveFailed": "Variable konnte nicht gespeichert werden",
       "deleted": "Variable gelöscht",
       "deleteFailed": "Variable konnte nicht gelöscht werden"
