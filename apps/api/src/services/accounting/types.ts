@@ -319,6 +319,8 @@ export interface AccountingInvoicePushHooks {
     expired: boolean;
     /** Nobody asked for this push, so "nothing found" after that time is a question as well. */
     automatic: boolean;
+    /** A question about this invoice is open. Whatever the books show now, only an answer goes on to create. */
+    asked: boolean;
   };
   /** A person answered this question with "create a new one". Any other question is asked again. */
   createDespite?: AccountingPushQuestionFacts;

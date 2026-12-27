@@ -1156,7 +1156,7 @@ export class QuickbooksProvider implements AccountingProvider {
     };
     const look = (w: WantedInvoice) => this.lookForInvoice(conn, w, invoice.txnDate, hooks.linkedElsewhere ?? (async () => new Set<string>()), {
       // Within a day the repeated create gets the first answer again, so no hint is needed.
-      alsoWhenNothingHasTheNumber: hooks.earlierCreate?.expired === true || hooks.createDespite !== undefined,
+      alsoWhenNothingHasTheNumber: hooks.earlierCreate !== undefined && (hooks.earlierCreate.expired || hooks.earlierCreate.asked),
     });
     if (want && (hooks.earlierCreate || hooks.createDespite)) {
       const landed = settleLook('quickbooks', await look(want), want, hooks);

@@ -2446,11 +2446,14 @@
         "linkHint": "Das Verknüpfen ändert nichts in {{provider}}. Danach gehen Änderungen und Zahlungen dieser Rechnung an die verknüpfte.",
         "create": "Neue Rechnung anlegen",
         "createHint": "Legen Sie nur dann eine neue an, wenn Sie in {{provider}} nachgesehen haben und diese Rechnung dort nicht vorhanden ist.",
-        "noCreateHint": "Breeze legt für diesen Kunden keine zweite Rechnung {{number}} an. Wenn die Rechnung in {{provider}} eine andere ist, ändern Sie dort ihre Nummer und übertragen Sie dann erneut.",
+        "noCreateHint": "Breeze legt für diesen Kunden keine zweite Rechnung {{number}} an. Wenn die Rechnung in {{provider}} eine andere ist, ändern Sie dort ihre Nummer und suchen Sie dann erneut.",
         "later": "Später entscheiden",
         "decide": "Vergleichen und entscheiden",
         "linked": "Rechnung in {{provider}} verknüpft.",
-        "stale": "Das wurde bereits entschieden, oder die Rechnung in {{provider}} hat sich geändert. Es wurde nichts übertragen. Übertragen Sie die Rechnung erneut, um noch einmal danach zu suchen."
+        "stale": "Das wurde bereits entschieden, oder die Rechnung in {{provider}} hat sich geändert. Es wurde nichts übertragen. Wenn sie noch nicht synchronisiert ist, suchen Sie erneut.",
+        "ownOtherCustomer": "{{provider}} enthält diese Rechnung, sie gehört dort aber zu einem anderen Kunden.",
+        "fixCustomerHint": "Korrigieren Sie den Kunden in {{provider}}, oder verknüpfen Sie diese Organisation in Breeze mit jenem Kunden. Suchen Sie dann erneut.",
+        "lookAgain": "Erneut suchen"
       }
     }
   },

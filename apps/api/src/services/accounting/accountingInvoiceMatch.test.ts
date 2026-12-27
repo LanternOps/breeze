@@ -82,7 +82,7 @@ const asked = (fn: () => unknown) => {
   try { fn(); } catch (err) { if (err instanceof InvoicePushQuestion) return err.facts.kind; throw err; }
   return null;
 };
-const EARLIER: AccountingInvoicePushHooks = { earlierCreate: { expired: false, automatic: false } };
+const EARLIER: AccountingInvoicePushHooks = { earlierCreate: { expired: false, automatic: false, asked: false } };
 const answer = (l: BookLook<BookInvoice>, whenAbsent = false): AccountingInvoicePushHooks => ({ ...EARLIER, createDespite: pushQuestionOf(l, want, whenAbsent)! });
 
 describe('settleLook: before a create that may be a repeat', () => {
@@ -92,9 +92,15 @@ describe('settleLook: before a create that may be a repeat', () => {
     expect(settle(look({ kind: 'none' }))).toBeNull();
   });
   it('too old to repeat and nothing there: asks only when nobody asked for the push', () => {
-    const old = (automatic: boolean) => ({ earlierCreate: { expired: true, automatic } });
+    const old = (automatic: boolean) => ({ earlierCreate: { expired: true, automatic, asked: false } });
     expect(asked(() => settle(look({ kind: 'none' }), old(true)))).toBe('absent');
     expect(settle(look({ kind: 'none' }), old(false))).toBeNull();
+  });
+  it('with an open question nothing is created without its answer', () => {
+    const open = { earlierCreate: { expired: false, automatic: false, asked: true } };
+    expect(asked(() => settle(look({ kind: 'none' }), open))).toBe('absent');
+    expect(settle(look({ kind: 'ours', invoice: book() }), open)).toEqual(book());
+    expect(settle(look({ kind: 'none' }), { ...open, createDespite: pushQuestionOf(look({ kind: 'none' }), want, true)! })).toBeNull();
   });
   it.each([
     ['taken', look({ kind: 'taken', invoices: [stranger] })], ['other_number', look({ kind: 'none' }, [alike])],

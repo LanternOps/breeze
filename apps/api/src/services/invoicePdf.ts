@@ -30,7 +30,7 @@ import { getOrMintInvoiceLink, buildPublicInvoiceUrl } from './invoiceLinkToken'
 import { getEmailService, buildInvoiceTemplate, type SendEmailParams } from './email';
 import { NOTICE_DELIVERY_FAILED_REASON } from './autopay/types';
 import { isEmailSendHeldError } from './emailDomains/heldSend';
-import { emailWasRefused, EmailNotDeliveredError } from './emailSendOutcome';
+import { emailWasRefused, EmailNotDeliveredError, EmailSentNotRecordedError } from './emailSendOutcome';
 import { partnerEmailCustomFromSettings } from './emailTemplates/renderPartnerEmail';
 import { emitInvoiceEvent } from './invoiceEvents';
 import { portalBase } from './portalUrl';
@@ -955,21 +955,26 @@ export async function sendInvoiceEmail(
   //      not configured or no recipient is known).
   const { emailed, reason, recipients } = await deliverInvoiceEmail(invoice, opts, { swallowThrow: false });
 
-  // 5. Stamp sent_at for ordinary delivery. Autopay returns above and its
-  //    notice-sent handler stamps delivery. issueInvoice leaves it null so a
-  //    plain Issue reads "Issued". sent_at means "send attempted",
-  //    so it's stamped even when no email service / billing contact exists
-  //    (see the emailed:false case + invoicePdf.integration.test). A RE-SEND
-  //    deliberately does NOT re-stamp it — see resendInvoiceEmail.
-  await db.update(invoices).set({ sentAt: new Date(), updatedAt: new Date() }).where(eq(invoices.id, invoiceId));
+  let updated: InvoiceRow | undefined;
+  try {
+    // 5. Stamp sent_at for ordinary delivery. Autopay returns above and its
+    //    notice-sent handler stamps delivery. issueInvoice leaves it null so a
+    //    plain Issue reads "Issued". sent_at means "send attempted",
+    //    so it's stamped even when no email service / billing contact exists
+    //    (see the emailed:false case + invoicePdf.integration.test). A RE-SEND
+    //    deliberately does NOT re-stamp it — see resendInvoiceEmail.
+    await db.update(invoices).set({ sentAt: new Date(), updatedAt: new Date() }).where(eq(invoices.id, invoiceId));
 
-  // 6. Emit the invoice.sent lifecycle event (spec §16). The send action has
-  //    completed (issuance done + sent_at stamped) whether or not an email
-  //    service was configured — emit after the DB write so a failed send never
-  //    claims "sent". Fire-and-forget (a Redis outage must not fail the send).
-  await emitInvoiceEvent({ type: 'invoice.sent', invoiceId, orgId: invoice.orgId, partnerId: invoice.partnerId, actorUserId: actor.userId });
+    // 6. Emit the invoice.sent lifecycle event (spec §16). The send action has
+    //    completed (issuance done + sent_at stamped) whether or not an email
+    //    service was configured — emit after the DB write so a failed send never
+    //    claims "sent". Fire-and-forget (a Redis outage must not fail the send).
+    await emitInvoiceEvent({ type: 'invoice.sent', invoiceId, orgId: invoice.orgId, partnerId: invoice.partnerId, actorUserId: actor.userId });
 
-  const [updated] = await db.select().from(invoices).where(eq(invoices.id, invoiceId)).limit(1);
+    [updated] = await db.select().from(invoices).where(eq(invoices.id, invoiceId)).limit(1);
+  } catch (err) {
+    throw emailed ? new EmailSentNotRecordedError(err) : err;
+  }
   return { invoice: updated!, emailed, reason, recipients };
 }
 

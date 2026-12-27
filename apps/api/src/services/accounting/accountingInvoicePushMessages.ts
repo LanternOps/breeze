@@ -15,6 +15,11 @@ const numberTaken = (label: string, q: AccountingPushQuestionFacts) => (q.found.
 const mayBeThere = (q: AccountingPushQuestionFacts) => (q.found.some((f) => f.role === 'candidate')
   ? `This invoice may be there under another number (${foundList(q)}).` : 'This invoice may be there under another number.');
 
+/** Xero: the invoice carries this invoice's own reference, but another contact. */
+const onAnotherCustomer = (q: AccountingPushQuestionFacts) => q.kind === 'differs' && !q.found.some((f) => f.role === 'candidate');
+const ownInvoiceElsewhere = (label: string, q: AccountingPushQuestionFacts) =>
+  `${label} has this invoice (${q.found.map(one).join('; ')}), but it belongs to another customer there.`;
+
 export const invoicePushMessages = {
   notPushable: (label: string) =>
     `Invoice must be issued and not void before it can be pushed to ${label}`,
@@ -39,7 +44,8 @@ export const invoicePushMessages = {
   question: (label: string, q: AccountingPushQuestionFacts) => {
     const end = `Nothing was sent. Open the invoice in Breeze to choose what to do.`;
     switch (q.kind) {
-      case 'differs': return `${label} has an invoice ${q.number} for this customer, but its amount or its currency is not the same (${foundList(q)}). ${end}`;
+      case 'differs': if (onAnotherCustomer(q)) return `${ownInvoiceElsewhere(label, q)} Correct the customer there, or link this organization to that customer in Breeze, then look for the invoice again.`;
+        return `${label} has an invoice ${q.number} for this customer, but its amount or its currency is not the same (${foundList(q)}). ${end}`;
       case 'several': return `${label} has more than one invoice ${q.number} for this customer (${foundList(q)}). ${end}`;
       case 'taken': return `${numberTaken(label, q)} ${mayBeThere(q)} ${end}`;
       case 'other_number': return `${mayBeThere(q)} ${end}`;
@@ -47,12 +53,12 @@ export const invoicePushMessages = {
     }
   },
   questionStale: (label: string) =>
-    `This question was answered already, or the invoice in ${label} changed since. Nothing was sent. Push the invoice again to look for it once more.`,
+    `This question was answered already, or the invoice in ${label} changed since. Nothing was sent. If it is not synced yet, look for it again.`,
   linkRefused: (label: string, why: 'gone' | 'other_customer' | 'other_invoice' | 'changed') =>
     `Breeze did not link the invoice: in ${label} it ${({
       gone: 'was voided or deleted', other_customer: 'belongs to another customer now', other_invoice: 'is linked to another Breeze invoice',
       changed: 'has another number, amount or currency now',
-    } as const)[why]}. Push the invoice again to look for it once more.`,
+    } as const)[why]}. Look for the invoice again.`,
   linkUnread: (label: string, fault: string) =>
     `Breeze could not read the invoice in ${label}${fault}, so it did not link it. Try again.`,
   notVisible: (label: string) =>

@@ -703,7 +703,7 @@ describe('voidXeroInvoice — bounded outcomes', () => {
 // #15344: a create whose outcome nobody recorded, when the Reference no longer finds it.
 describe('an invoice whose earlier create may have landed', () => {
   const edited = (over: Record<string, unknown> = {}) => remote({ Reference: 'PO 4711', InvoiceNumber: invoice().docNumber, ...over });
-  const push = (hooks: AccountingInvoicePushHooks = {}) => pushXeroInvoice(ctx, SETTINGS, invoice(), [], { earlierCreate: { expired: false, automatic: false }, ...hooks });
+  const push = (hooks: AccountingInvoicePushHooks = {}) => pushXeroInvoice(ctx, SETTINGS, invoice(), [], { earlierCreate: { expired: false, automatic: false, asked: false }, ...hooks });
   const hint = (): RemoteInvoiceHint => ({
     docNumber: invoice().docNumber, customerId: invoice().customerRef.id, currencyCode: invoice().currencyCode, subtotal: invoice().subtotal, txnDate: null,
     linkedElsewhere: async () => new Set<string>(),

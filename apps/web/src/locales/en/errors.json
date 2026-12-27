@@ -119,5 +119,6 @@
   "EMAIL_IN_PROGRESS": "Breeze is emailing this invoice right now. Nothing was sent again. Look again in a minute.",
   "EMAIL_REFUSED": "The mail server refused the email. Nothing was sent.",
   "EMAIL_REFUSED_RETRYING": "The mail server refused the email. Nothing was sent. Breeze goes on trying to email it to the billing contact.",
-  "EMAIL_UNCONFIRMED": "The mail server did not confirm the email. The client may have received it, so check before you send it again."
+  "EMAIL_UNCONFIRMED": "The mail server did not confirm the email. The client may have received it, so check before you send it again.",
+  "EMAIL_NOT_RECORDED": "The email was sent, but Breeze could not record that. Do not send it again."
 }

@@ -2197,7 +2197,7 @@ describe('an invoice whose earlier create may have landed', () => {
   });
   type Earlier = NonNullable<AccountingInvoicePushHooks['earlierCreate']>;
   const push = (over: Partial<Earlier> = {}, hooks: AccountingInvoicePushHooks = {}) =>
-    quickbooksProvider.pushInvoice(conn(), payload(), [], { ...hooks, earlierCreate: { expired: false, automatic: false, ...over } });
+    quickbooksProvider.pushInvoice(conn(), payload(), [], { ...hooks, earlierCreate: { expired: false, automatic: false, asked: false, ...over } });
   const hint = (over: Partial<RemoteInvoiceHint> = {}): RemoteInvoiceHint => ({
     docNumber: payload().docNumber, customerId: payload().customerRef.id, currencyCode: 'USD', subtotal: payload().subtotal, txnDate: payload().txnDate,
     linkedElsewhere: async () => new Set<string>(), ...over,

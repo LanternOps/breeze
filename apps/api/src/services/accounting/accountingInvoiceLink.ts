@@ -112,15 +112,18 @@ export async function linkInvoiceToRemote(
     taxVarianceCents: variance.taxVarianceCents, totalVarianceCents: variance.totalVarianceCents,
   };
 
-  /** The question is over, because what it named is not there any more. The next push looks again. */
+  /**
+   * What the question named is not there any more. It stays open, so that nothing
+   * is created without an answer; the next look replaces it with what is there now.
+   */
   async function refuse(why: Changed): Promise<never> {
     const message = invoicePushMessages.linkRefused(label, why);
-    await runInDbContext(() => db.update(accountingEntityMappings).set({ ...touchInvoiceRow(), pushQuestion: null, syncStatus: 'error', lastError: message })
+    await runInDbContext(() => db.update(accountingEntityMappings).set({ ...touchInvoiceRow(), syncStatus: 'error', lastError: message })
       .where(and(
         eq(accountingEntityMappings.id, mappingId), eq(accountingEntityMappings.partnerId, partnerId),
         sql`${accountingEntityMappings.pushQuestion}->>'id' = ${question.id}`,
       )).returning({ id: accountingEntityMappings.id }));
-    throw new AccountingInvoicePushError('question_stale', 409, message);
+    throw new AccountingInvoicePushError('question_stale', 409, message, { question });
   }
 }
 

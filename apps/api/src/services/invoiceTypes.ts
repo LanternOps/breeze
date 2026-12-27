@@ -46,6 +46,8 @@ export type InvoiceServiceErrorCode =
   // right now. Refused: the mail server said no, nothing was sent. Unconfirmed:
   // no answer from the mail server, so it may have arrived.
   | 'ALREADY_EMAILED' | 'EMAIL_IN_PROGRESS' | 'EMAIL_REFUSED' | 'EMAIL_REFUSED_RETRYING' | 'EMAIL_UNCONFIRMED'
+  // Sent, but Breeze could not write that down.
+  | 'EMAIL_NOT_RECORDED'
   // Partner billing master switch is off (services/billingEnabled.ts).
   | 'BILLING_DISABLED'
   | 'ORG_DENIED'

@@ -151,7 +151,8 @@ export function settleLook<T extends BookInvoice>(
 ): T | null {
   if (look.match.kind === 'ours') return look.match.invoice;
   if (look.match.kind === 'voided') throw voidedInBooks(provider);
-  const facts = pushQuestionOf(look, want, hooks.earlierCreate?.expired === true && hooks.earlierCreate.automatic);
+  const earlier = hooks.earlierCreate;
+  const facts = pushQuestionOf(look, want, earlier !== undefined && (earlier.asked || (earlier.expired && earlier.automatic)));
   if (facts && !answered(facts, hooks)) throw new InvoicePushQuestion(provider, facts);
   return null;
 }

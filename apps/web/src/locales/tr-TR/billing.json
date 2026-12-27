@@ -2446,11 +2446,14 @@
         "linkHint": "Bağlama işlemi {{provider}} içinde hiçbir şeyi değiştirmez. Bundan sonra bu faturanın değişiklikleri ve ödemeleri bağlanan faturaya gider.",
         "create": "Yeni bir tane oluştur",
         "createHint": "Yalnızca {{provider}} içinde baktıysanız ve bu fatura orada yoksa yeni bir tane oluşturun.",
-        "noCreateHint": "Breeze bu müşteri için ikinci bir {{number}} numaralı fatura oluşturmaz. {{provider}} içindeki fatura farklı bir faturaysa numarasını orada değiştirin, sonra yeniden gönderin.",
+        "noCreateHint": "Breeze bu müşteri için ikinci bir {{number}} numaralı fatura oluşturmaz. {{provider}} içindeki fatura farklı bir faturaysa numarasını orada değiştirin, sonra yeniden arayın.",
         "later": "Daha sonra karar ver",
         "decide": "Karşılaştır ve karar ver",
         "linked": "Fatura {{provider}} içinde bağlandı.",
-        "stale": "Buna zaten karar verildi veya {{provider}} içindeki fatura değişti. Hiçbir şey gönderilmedi. Faturayı bir kez daha aramak için yeniden gönderin."
+        "stale": "Buna zaten karar verildi veya {{provider}} içindeki fatura değişti. Hiçbir şey gönderilmedi. Henüz eşitlenmediyse yeniden arayın.",
+        "ownOtherCustomer": "{{provider}} içinde bu fatura var, ancak orada başka bir müşteriye ait.",
+        "fixCustomerHint": "Müşteriyi {{provider}} içinde düzeltin veya bu kuruluşu Breeze içinde o müşteriye bağlayın. Ardından yeniden arayın.",
+        "lookAgain": "Yeniden ara"
       }
     }
   },

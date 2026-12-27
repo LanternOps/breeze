@@ -8,13 +8,17 @@ import { formatDate, formatMoney } from './invoiceTypes';
 /** The invoice in Breeze, to compare with what was found. */
 export interface AccountingQuestionInvoice { number: string | null; total: string | null; currency: string | null; date: string | null }
 
+/** It carries this invoice's own reference (Xero), but another customer. */
+const ownOnAnotherCustomer = (question: AccountingPushQuestion) => question.kind === 'differs' && !question.found.some((f) => f.role === 'candidate');
+
 /** What Breeze cannot decide about an invoice in the accounting system, as one sentence. */
 export function useAccountingQuestionText(question: AccountingPushQuestion | null | undefined, provider: string): string {
   const { t } = useTranslation('billing');
   if (!question) return '';
   const values = { provider, number: question.number };
   switch (question.kind) {
-    case 'differs': return t('invoiceDetail.accountingSync.question.differs', values);
+    case 'differs': return ownOnAnotherCustomer(question)
+      ? t('invoiceDetail.accountingSync.question.ownOtherCustomer', values) : t('invoiceDetail.accountingSync.question.differs', values);
     case 'several': return t('invoiceDetail.accountingSync.question.several', values);
     case 'taken': return question.found.some((f) => f.role === 'other_customer')
       ? t('invoiceDetail.accountingSync.question.takenByCustomer', values) : t('invoiceDetail.accountingSync.question.takenByInvoice', values);
@@ -33,9 +37,11 @@ interface Props {
   question: AccountingPushQuestion | null;
   provider: string;
   invoice: AccountingQuestionInvoice;
-  /** The answer that is being sent. */
-  busy: AccountingPushAnswer | null;
+  /** The answer that is being sent, or a new look. */
+  busy: AccountingPushAnswer | 'look' | null;
   onAnswer: (answer: AccountingPushAnswer) => void;
+  /** Look into the books again, without an answer: staff may have corrected something there. */
+  onLookAgain: () => void;
   onClose: () => void;
 }
 
@@ -44,10 +50,11 @@ interface Props {
  * accounting system already (#15344). It shows what was found next to the invoice
  * in Breeze. An answer names the question, so an old dialog cannot answer a new one.
  */
-export default function AccountingPushQuestionDialog({ question, provider, invoice, busy, onAnswer, onClose }: Props) {
+export default function AccountingPushQuestionDialog({ question, provider, invoice, busy, onAnswer, onLookAgain, onClose }: Props) {
   const { t } = useTranslation('billing');
   const text = useAccountingQuestionText(question, provider);
   const title = t('invoiceDetail.accountingSync.question.title', { provider });
+  const answering = busy === 'look' ? null : busy;
   const canLink = question?.found.some((f) => f.canLink) ?? false;
   return (
     <Dialog open={question !== null} onClose={onClose} title={title} maxWidth="xl" className="p-6">
@@ -81,7 +88,7 @@ export default function AccountingPushQuestionDialog({ question, provider, invoi
                     onClick={() => onAnswer({ questionId: question.id, choice: 'link', remoteId: found.remoteId })}
                     className={`${button} ${PRIMARY}`}
                   >
-                    {busy?.choice === 'link' && busy.remoteId === found.remoteId && <Loader2 className="h-4 w-4 animate-spin" />}
+                    {answering?.choice === 'link' && answering.remoteId === found.remoteId && <Loader2 className="h-4 w-4 animate-spin" />}
                     {t('invoiceDetail.accountingSync.question.link')}
                   </button>
                 )}
@@ -92,7 +99,13 @@ export default function AccountingPushQuestionDialog({ question, provider, invoi
           <ul className="space-y-1 text-sm text-muted-foreground">
             {canLink && <li>{t('invoiceDetail.accountingSync.question.linkHint', { provider })}</li>}
             {question.canCreate && <li>{t('invoiceDetail.accountingSync.question.createHint', { provider })}</li>}
-            {!question.canCreate && <li data-testid="accounting-question-no-create">{t('invoiceDetail.accountingSync.question.noCreateHint', { provider, number: question.number })}</li>}
+            {!question.canCreate && (
+              <li data-testid="accounting-question-no-create">
+                {ownOnAnotherCustomer(question)
+                  ? t('invoiceDetail.accountingSync.question.fixCustomerHint', { provider })
+                  : t('invoiceDetail.accountingSync.question.noCreateHint', { provider, number: question.number })}
+              </li>
+            )}
           </ul>
 
           <div className="flex flex-wrap justify-end gap-3">
@@ -102,6 +115,16 @@ export default function AccountingPushQuestionDialog({ question, provider, invoi
             >
               {t('invoiceDetail.accountingSync.question.later')}
             </button>
+            <button
+              type="button"
+              data-testid="accounting-question-look-again"
+              disabled={busy !== null}
+              onClick={onLookAgain}
+              className={`${button} ${SECONDARY}`}
+            >
+              {busy === 'look' && <Loader2 className="h-4 w-4 animate-spin" />}
+              {t('invoiceDetail.accountingSync.question.lookAgain')}
+            </button>
             {question.canCreate && (
               <button
                 type="button"
@@ -110,7 +133,7 @@ export default function AccountingPushQuestionDialog({ question, provider, invoi
                 onClick={() => onAnswer({ questionId: question.id, choice: 'create' })}
                 className={`${button} ${canLink ? SECONDARY : PRIMARY}`}
               >
-                {busy?.choice === 'create' && <Loader2 className="h-4 w-4 animate-spin" />}
+                {answering?.choice === 'create' && <Loader2 className="h-4 w-4 animate-spin" />}
                 {t('invoiceDetail.accountingSync.question.create')}
               </button>
             )}

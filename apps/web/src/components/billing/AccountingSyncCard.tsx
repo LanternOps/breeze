@@ -254,8 +254,9 @@ export default function AccountingSyncCard({ provider, invoiceId, sync, invoiceS
           ? t('invoiceDetail.accountingSync.question.linked', { provider: providerName })
           : t('invoiceDetail.accountingSync.pushed', { provider: providerName }),
         friendly: (code) => (code === 'question_stale' ? t('invoiceDetail.accountingSync.question.stale', { provider: providerName }) : undefined),
-        // The question itself is the message: the dialog opens with it.
-        suppressErrorToast: (_status, _code, body) => questionOf(body) !== null,
+        // The question itself is the message: the dialog opens with it. A refused
+        // answer says so as well.
+        suppressErrorToast: (_status, _code, body) => questionOf(body) !== null && (body as { error?: unknown }).error !== 'question_stale',
         onUnauthorized: UNAUTHORIZED,
       });
       setDeciding(false);
@@ -272,6 +273,9 @@ export default function AccountingSyncCard({ provider, invoiceId, sync, invoiceS
         const asked = questionOf(err.body);
         setRefused(asked);
         setDeciding(asked !== null);
+        onChanged();
+      } else if (answer) {
+        // The answer may have left, and then the question is over.
         onChanged();
       }
     } finally {
@@ -368,7 +372,8 @@ export default function AccountingSyncCard({ provider, invoiceId, sync, invoiceS
         question={deciding ? question : null}
         provider={providerName}
         invoice={invoice ?? { number: question?.number ?? null, total: null, currency: null, date: null }}
-        busy={answering}
+        busy={answering ?? (pushing ? 'look' : null)}
+        onLookAgain={() => void push()}
         onAnswer={(answer) => void push(answer)}
         onClose={() => setDeciding(false)}
       />

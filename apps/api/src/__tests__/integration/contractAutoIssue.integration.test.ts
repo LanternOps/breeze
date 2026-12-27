@@ -261,6 +261,36 @@ describe('staff email the invoice while Breeze still owes it', () => {
     await drainFor(4 * HOUR);
     expect(h.sendEmail).toHaveBeenCalledTimes(1);
   });
+  it.each(['send', 'resend'] as const)('their mail went out, and something after it failed (%s): no second mail', async (what) => {
+    const f = await fixture();
+    await billAndStop(f, 'mail');
+    h.sendEmail.mockClear();
+    // Every write to an invoice, and every read of one, fails once the mail is out.
+    const admin = getTestDb();
+    h.sendEmail.mockImplementationOnce(async () => {
+      if (what === 'send') await admin.execute(sql.raw(`CREATE OR REPLACE FUNCTION test_no_write() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'no write'; END $$;
+        CREATE TRIGGER test_no_write BEFORE UPDATE ON invoices FOR EACH ROW EXECUTE FUNCTION test_no_write();`));
+    });
+    try {
+      const res = await post(f, what).catch(() => ({ status: 500 }));
+      expect(res.status).toBe(what === 'send' ? 500 : 200);
+    } finally { await admin.execute(sql.raw('DROP TRIGGER IF EXISTS test_no_write ON invoices; DROP FUNCTION IF EXISTS test_no_write();')); }
+    expect((await state(f)).period).toMatchObject({ autoIssueState: 'left' });
+    await drainFor(4 * HOUR);
+    expect(h.sendEmail).toHaveBeenCalledTimes(1);
+  });
+  it('their re-send had nobody to go to: the pass still owes the email', async () => {
+    const f = await fixture();
+    await billAndStop(f, 'mail');
+    h.sendEmail.mockClear();
+    const [org] = await system(() => db.select().from(organizations).where(eq(organizations.id, f.org.id)));
+    await system(() => db.update(organizations).set({ billingContact: null }).where(eq(organizations.id, f.org.id)));
+    expect(await post(f, 'resend')).toMatchObject({ status: 200, body: { data: { emailed: false, reason: 'no_billing_contact' } } });
+    expect((await state(f)).period).toMatchObject({ autoIssueState: 'pending' });
+    await system(() => db.update(organizations).set({ billingContact: org!.billingContact }).where(eq(organizations.id, f.org.id)));
+    await drainContractAutoIssues(later(30 * MINUTE));
+    expect(h.sendEmail).toHaveBeenCalledTimes(1);
+  });
   it('a send that fails before the mail gives the draft back to the pass', async () => {
     const f = await fixture();
     await billAndStop(f, 'before');

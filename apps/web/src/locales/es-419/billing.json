@@ -2446,11 +2446,14 @@
         "linkHint": "Vincular no cambia nada en {{provider}}. Desde ese momento, los cambios y pagos de esta factura van a la vinculada.",
         "create": "Crear una nueva",
         "createHint": "Crea una nueva solo si buscaste en {{provider}} y esta factura no está allí.",
-        "noCreateHint": "Breeze no crea una segunda factura {{number}} para este cliente. Si la factura en {{provider}} es otra, cambia su número allí y envía la factura de nuevo.",
+        "noCreateHint": "Breeze no crea una segunda factura {{number}} para este cliente. Si la factura en {{provider}} es otra, cambia su número allí y busca de nuevo.",
         "later": "Decidir más tarde",
         "decide": "Comparar y decidir",
         "linked": "Factura vinculada en {{provider}}.",
-        "stale": "Esto ya se decidió, o la factura en {{provider}} cambió. No se envió nada. Envía la factura de nuevo para volver a buscarla."
+        "stale": "Esto ya se decidió, o la factura en {{provider}} cambió. No se envió nada. Si aún no está sincronizada, busca de nuevo.",
+        "ownOtherCustomer": "{{provider}} tiene esta factura, pero allí pertenece a otro cliente.",
+        "fixCustomerHint": "Corrige el cliente en {{provider}}, o vincula esta organización con ese cliente en Breeze. Luego busca de nuevo.",
+        "lookAgain": "Buscar de nuevo"
       }
     }
   },

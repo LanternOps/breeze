@@ -119,5 +119,6 @@
   "EMAIL_IN_PROGRESS": "Breeze bu faturayı şu anda e-postayla gönderiyor. Hiçbir şey tekrar gönderilmedi. Bir dakika sonra yeniden bakın.",
   "EMAIL_REFUSED": "E-posta sunucusu e-postayı reddetti. Hiçbir şey gönderilmedi.",
   "EMAIL_REFUSED_RETRYING": "E-posta sunucusu e-postayı reddetti. Hiçbir şey gönderilmedi. Breeze, faturayı fatura ilgili kişisine göndermeyi denemeye devam ediyor.",
-  "EMAIL_UNCONFIRMED": "E-posta sunucusu e-postayı onaylamadı. Müşteri e-postayı almış olabilir, bu nedenle yeniden göndermeden önce kontrol edin."
+  "EMAIL_UNCONFIRMED": "E-posta sunucusu e-postayı onaylamadı. Müşteri e-postayı almış olabilir, bu nedenle yeniden göndermeden önce kontrol edin.",
+  "EMAIL_NOT_RECORDED": "E-posta gönderildi, ancak Breeze bunu kaydedemedi. Yeniden göndermeyin."
 }

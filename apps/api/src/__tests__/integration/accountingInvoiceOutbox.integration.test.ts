@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { and, eq, sql } from 'drizzle-orm';
 import { db, withSystemDbAccessContext } from '../../db';
 import { accountingConnections, accountingEntityMappings, invoiceLines, invoices } from '../../db/schema';
+import { getTestDb } from './setup';
 import { createOrganization, createPartner } from './db-utils';
 import { FakeBooks, type FakeInvoice } from './accountingFakeBooks';
 import { replayMigration } from './replayMigration';
@@ -591,6 +592,59 @@ describe('our number belongs to another customer, and ours went in without it (Q
   });
 });
 
+describe('an open question', () => {
+  it.each<Provider>(['quickbooks', 'xero'])('is not answered by a push without an answer, when the books show nothing (%s)', async (provider) => {
+    const fx = await fixture(provider);
+    const id = await issue(fx);
+    await unclearPush(id);
+    await age(id, 21 * HOUR);
+    await nextPass('push', id);
+    const asked = await question(id);
+    // A push of many invoices, the AI tool, a page from before the question, or "look again".
+    await expect(pushByHand(fx, id)).rejects.toMatchObject({ code: 'outcome_unknown', status: 409, question: { id: asked.id, kind: 'absent' } });
+    expect(books.creates).toBe(0);
+  });
+  it.each<Provider>(['quickbooks', 'xero'])('is asked again when somebody freed the number meanwhile, with or without an answer (%s)', async (provider) => {
+    const fx = await fixture(provider);
+    const id = await issue(fx);
+    await unclearPush(id);
+    const stranger = books.enter({ number: await numberOf(id), customer: 'somebody-else', total: 7 });
+    await pushByHand(fx, id).catch(() => {});
+    const asked = await question(id);
+    stranger.number = 'other-1';
+    await expect(createAnyway(fx, id, asked.id)).rejects.toMatchObject({ question: { kind: 'absent' } });
+    await expect(pushByHand(fx, id)).rejects.toMatchObject({ question: { kind: 'absent' } });
+    expect(books.creates).toBe(0);
+    await createAnyway(fx, id, (await question(id)).id);
+    expect(books.creates).toBe(1);
+  });
+  it.each<Provider>(['quickbooks', 'xero'])('is over when our number was another invoice of the customer, nothing of ours ever left, and staff renumbered it (%s)', async (provider) => {
+    const fx = await fixture(provider);
+    const id = await issue(fx);
+    const other = books.enter({ number: await numberOf(id), total: 640 });
+    await runJob('push', id);
+    expect(await question(id)).toMatchObject({ kind: 'differs', canCreate: false });
+    other.number = 'other-1';
+    await pushByHand(fx, id);
+    expect(await mapping(id)).toMatchObject({ syncStatus: 'synced', pushQuestion: null });
+    expect(books.live()).toHaveLength(2);
+  });
+  it('Xero: our own invoice on another contact is named as that, and is linked once the contact is right', async () => {
+    const fx = await fixture('xero');
+    const id = await issue(fx);
+    await stopAfterCreate(id);
+    books.invoices[0]!.customer = 'somebody-else';
+    await age(id, HOUR);
+    await nextPass('push', id);
+    expect(await question(id)).toMatchObject({ kind: 'differs', canCreate: false, found: [{ role: 'other_customer', canLink: false }] });
+    expect((await mapping(id))!.lastError).toMatch(/Xero has this invoice \(.*\), but it belongs to another customer there\. Correct the customer/);
+    books.invoices[0]!.customer = 'cust-1';
+    await pushByHand(fx, id);
+    expect(await mapping(id)).toMatchObject({ syncStatus: 'synced', remoteEntityId: books.invoices[0]!.id, pushQuestion: null });
+    expect(books).toMatchObject({ creates: 1, updates: 0 });
+  });
+});
+
 describe('an answer', () => {
   /** An open question after 21 hours: nothing found, "create a new one" is possible. */
   const openQuestion = async (provider: Provider = 'quickbooks') => {
@@ -625,6 +679,31 @@ describe('an answer', () => {
     expect(books.creates).toBe(1);
     expect(await mapping(id)).toMatchObject({ syncStatus: 'synced', pushQuestion: null });
   });
+  it('"create" at the moment when somebody else links it does not write to the linked invoice', async () => {
+    const { fx, id, asked } = await openQuestion();
+    const linked = books.enter({ number: '1043', total: 100 });
+    // The link has its row lock and commits while "create" waits for the row.
+    let commit!: () => void;
+    const held = new Promise<void>((resolve) => { commit = resolve; });
+    let locked!: () => void;
+    const isLocked = new Promise<void>((resolve) => { locked = resolve; });
+    const link = system(async () => {
+      await db.update(accountingEntityMappings).set({ remoteEntityId: linked.id, remoteSyncToken: '0', syncStatus: 'synced', linkStatus: 'confirmed', pushQuestion: null })
+        .where(and(eq(accountingEntityMappings.breezeEntityType, 'invoice'), eq(accountingEntityMappings.breezeEntityId, id)));
+      locked();
+      await held;
+    });
+    await isLocked;
+    const create = createAnyway(fx, id, asked.id).then(() => 'created', (e: { code?: string }) => e.code);
+    await vi.waitFor(async () => {
+      const waiting = await getTestDb().execute(sql`SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query ILIKE '%accounting_entity_mappings%'`);
+      expect(waiting.length).toBeGreaterThan(0);
+    }, 10_000);
+    commit(); await link;
+    expect(await create).toBe('question_stale');
+    expect(books).toMatchObject({ creates: 0, updates: 0 });
+    expect(await mapping(id)).toMatchObject({ syncStatus: 'synced', remoteEntityId: linked.id });
+  });
   it.each(['throttled', 'down', 'refused'] as const)('is not used up by a call that did nothing (%s)', async (mode) => {
     const { fx, id, asked } = await openQuestion();
     books.mode = mode;
@@ -646,7 +725,10 @@ describe('an answer', () => {
     const asked = await question(id);
     change(found);
     await expect(linkTo(fx, id, asked.id, found.id)).rejects.toMatchObject({ code: 'question_stale', status: 409 });
-    expect(await mapping(id)).toMatchObject({ remoteEntityId: null, syncStatus: 'error', pushQuestion: null });
+    // The question stays open: only a new look replaces it, and nothing is created without an answer.
+    expect(await mapping(id)).toMatchObject({ remoteEntityId: null, syncStatus: 'error', pushQuestion: { id: asked.id } });
+    await expect(pushByHand(fx, id)).rejects.toMatchObject({ status: 409 });
+    expect(books.creates).toBe(0);
   });
   it.each(['throttled', 'down'] as const)('to link is not used up by a call that got no answer (%s)', async (mode) => {
     const fx = await fixture();

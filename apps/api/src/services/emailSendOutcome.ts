@@ -39,6 +39,14 @@ export class EmailNotDeliveredError extends Error {
   }
 }
 
+/** The email went out, and something that Breeze does after it failed. It must not be sent again because of that. */
+export class EmailSentNotRecordedError extends Error {
+  constructor(cause: unknown) {
+    super(`The email was sent, but not recorded: ${cause instanceof Error ? cause.message : String(cause)}`, { cause });
+    this.name = 'EmailSentNotRecordedError';
+  }
+}
+
 /** nodemailer: which wait ran out. SOCKET_TIMEOUT is not here, because it can come after the message. */
 const SETUP_TIMEOUTS = new Set(['CONNECT_TIMEOUT', 'GREETING_TIMEOUT', 'UPGRADE_TIMEOUT']);
 /** nodemailer: name lookup, TLS setup, sign-in, and an address it refuses to use. */

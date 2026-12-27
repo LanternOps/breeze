@@ -119,5 +119,6 @@
   "EMAIL_IN_PROGRESS": "Breeze está enviando esta factura por correo en este momento. No se envió nada de nuevo. Vuelve a mirar en un minuto.",
   "EMAIL_REFUSED": "El servidor de correo rechazó el mensaje. No se envió nada.",
   "EMAIL_REFUSED_RETRYING": "El servidor de correo rechazó el mensaje. No se envió nada. Breeze sigue intentando enviarla al contacto de facturación.",
-  "EMAIL_UNCONFIRMED": "El servidor de correo no confirmó el mensaje. Es posible que el cliente lo haya recibido, así que verifícalo antes de enviarlo otra vez."
+  "EMAIL_UNCONFIRMED": "El servidor de correo no confirmó el mensaje. Es posible que el cliente lo haya recibido, así que verifícalo antes de enviarlo otra vez.",
+  "EMAIL_NOT_RECORDED": "El correo se envió, pero Breeze no pudo registrarlo. No lo envíes de nuevo."
 }

@@ -538,6 +538,8 @@ async function upsertInvoiceMappingPending(params: {
   partnerId: string;
   invoiceId: string;
   label: string;
+  /** This push answers that question: the claim holds only while it is still the open one. */
+  answers: AccountingPushQuestion | null;
 }): Promise<MappingRow> {
   try {
     if (params.existing) {
@@ -562,6 +564,7 @@ async function upsertInvoiceMappingPending(params: {
             isNull(accountingEntityMappings.lastError),
             notInArray(accountingEntityMappings.lastError, [...INVOICE_REMOTE_DELETED_MARKERS]),
           ),
+          params.answers ? sql`${accountingEntityMappings.pushQuestion}->>'id' = ${params.answers.id}` : undefined,
         ))
         .returning();
       const row = (rows as MappingRow[])[0];
@@ -582,6 +585,8 @@ async function upsertInvoiceMappingPending(params: {
         if (isInvoiceRemoteDeletedMarker(recheck[0]?.lastError)) {
           throw new AccountingInvoicePushError('remote_deleted', 409, invoicePushMessages.remoteDeleted(params.label));
         }
+        // Somebody else answered first, for example by linking the invoice.
+        if (params.answers) throw new AccountingInvoicePushError('question_stale', 409, invoicePushMessages.questionStale(params.label));
         throw new Error(`invoice mapping pending-update matched no row (id=${params.existing.id})`);
       }
       return row;
@@ -1047,6 +1052,7 @@ export async function pushInvoiceToAccounting(
       partnerId,
       invoiceId: inv.id,
       label: prep.label,
+      answers: answered,
     });
     return {
       mappingRow: claimed,
@@ -1108,7 +1114,7 @@ export async function pushInvoiceToAccounting(
   const hooks: AccountingInvoicePushHooks = {
     beforeRetry, beforeCreate, createRefused,
     linkedElsewhere: (ids) => runInDbContext(() => remoteIdsOfOtherInvoices(ids, inv.id, partnerId, conn.id)),
-    ...(unclearSince ? { earlierCreate: { expired: Date.now() - unclearSince.getTime() > INVOICE_REPEAT_MAX_AGE_MS, automatic: opts.automatic === true } } : {}),
+    ...(unclearSince ? { earlierCreate: { expired: Date.now() - unclearSince.getTime() > INVOICE_REPEAT_MAX_AGE_MS, automatic: opts.automatic === true, asked: open !== null } } : {}),
     ...(answers ? { createDespite: answers } : {}),
   };
 

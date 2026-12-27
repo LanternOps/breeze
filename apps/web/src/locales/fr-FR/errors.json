@@ -119,5 +119,6 @@
   "EMAIL_IN_PROGRESS": "Breeze envoie cette facture par e-mail en ce moment. Rien n'a été envoyé de nouveau. Regardez de nouveau dans une minute.",
   "EMAIL_REFUSED": "Le serveur de messagerie a refusé l'e-mail. Rien n'a été envoyé.",
   "EMAIL_REFUSED_RETRYING": "Le serveur de messagerie a refusé l'e-mail. Rien n'a été envoyé. Breeze continue d'essayer de l'envoyer au contact de facturation.",
-  "EMAIL_UNCONFIRMED": "Le serveur de messagerie n'a pas confirmé l'e-mail. Le client l'a peut-être reçu. Vérifiez avant de l'envoyer de nouveau."
+  "EMAIL_UNCONFIRMED": "Le serveur de messagerie n'a pas confirmé l'e-mail. Le client l'a peut-être reçu. Vérifiez avant de l'envoyer de nouveau.",
+  "EMAIL_NOT_RECORDED": "L'e-mail a été envoyé, mais Breeze n'a pas pu l'enregistrer. Ne l'envoyez pas de nouveau."
 }

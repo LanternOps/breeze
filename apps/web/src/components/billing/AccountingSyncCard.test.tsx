@@ -790,11 +790,44 @@ describe('an invoice that may be in the accounting system already', () => {
 
   it('an outage keeps the dialog and the answer', async () => {
     fetchMock.mockResolvedValueOnce(json({ error: 'provider_error', message: 'QuickBooks is down' }, false, 502));
-    render(card(withQuestion()));
+    const onChanged = vi.fn();
+    const view = render(card(withQuestion(), onChanged));
     fireEvent.click(screen.getByTestId('invoice-accounting-sync-decide'));
     fireEvent.click(screen.getByTestId('accounting-question-create'));
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
     await waitFor(() => expect(screen.getByTestId('accounting-question-create')).toBeEnabled());
+    // The answer may have left before the outage: the invoice is read again.
+    expect(onChanged).toHaveBeenCalledTimes(1);
+    view.rerender(card(sync({ syncStatus: 'error', lastError: 'QuickBooks is down', question: null }), onChanged));
+    expect(screen.queryByTestId('accounting-question-dialog')).not.toBeInTheDocument();
+  });
+
+  it('"look again" pushes without an answer, so staff can go on after a correction in the books', async () => {
+    const onChanged = vi.fn();
+    render(card(withQuestion(question({ kind: 'differs', canCreate: false })), onChanged));
+    fireEvent.click(screen.getByTestId('invoice-accounting-sync-decide'));
+    expect(screen.getByTestId('accounting-question-no-create')).toHaveTextContent('change its number there, then look again');
+    fireEvent.click(screen.getByTestId('accounting-question-look-again'));
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
+    expect((fetchMock.mock.calls[0]![1] as RequestInit).body).toBeUndefined();
+  });
+
+  it('an answer that the server refuses says so, and the question stays open', async () => {
+    fetchMock.mockResolvedValueOnce(json({ error: 'question_stale', message: 'x', question: question() }, false, 409));
+    render(card(withQuestion()));
+    fireEvent.click(screen.getByTestId('invoice-accounting-sync-decide'));
+    fireEvent.click(screen.getByTestId('accounting-question-link-310'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: expect.stringContaining('look again') })));
+    expect(screen.getByTestId('accounting-question-look-again')).toBeEnabled();
+  });
+
+  it('our own invoice on another customer is named as that', () => {
+    render(card(withQuestion(question({ kind: 'differs', canCreate: false, found: [
+      { remoteId: '310', number: 'INV-2026-0007', total: '107.00', currency: 'USD', date: null, role: 'other_customer', canLink: false },
+    ] }))));
+    expect(screen.getByTestId('invoice-accounting-sync-question')).toHaveTextContent('QuickBooks has this invoice, but it belongs to another customer there.');
+    fireEvent.click(screen.getByTestId('invoice-accounting-sync-decide'));
+    expect(screen.getByTestId('accounting-question-no-create')).toHaveTextContent('Correct the customer in QuickBooks');
   });
 
   it('the invoice of another customer cannot be linked, and is named as that', () => {

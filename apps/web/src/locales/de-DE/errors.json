@@ -119,5 +119,6 @@
   "EMAIL_IN_PROGRESS": "Breeze sendet diese Rechnung gerade per E-Mail. Es wurde nichts erneut gesendet. Sehen Sie in einer Minute noch einmal nach.",
   "EMAIL_REFUSED": "Der Mailserver hat die E-Mail abgelehnt. Es wurde nichts gesendet.",
   "EMAIL_REFUSED_RETRYING": "Der Mailserver hat die E-Mail abgelehnt. Es wurde nichts gesendet. Breeze versucht weiter, sie an den Rechnungskontakt zu senden.",
-  "EMAIL_UNCONFIRMED": "Der Mailserver hat die E-Mail nicht bestätigt. Der Kunde hat sie möglicherweise erhalten. Prüfen Sie das, bevor Sie sie erneut senden."
+  "EMAIL_UNCONFIRMED": "Der Mailserver hat die E-Mail nicht bestätigt. Der Kunde hat sie möglicherweise erhalten. Prüfen Sie das, bevor Sie sie erneut senden.",
+  "EMAIL_NOT_RECORDED": "Die E-Mail wurde gesendet, aber Breeze konnte das nicht festhalten. Senden Sie sie nicht erneut."
 }
