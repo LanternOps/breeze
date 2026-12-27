@@ -8,7 +8,7 @@ import BaselineFormModal, { type Baseline } from './BaselineFormModal';
 import BaselineOverviewTab from './BaselineOverviewTab';
 import BaselineComplianceTab from './BaselineComplianceTab';
 import BaselineApplyTab from './BaselineApplyTab';
-import { loadBaselines } from './baselineShared';
+import { loadBaselines, useBaselineLimit } from './baselineShared';
 
 const osLabelKey: Record<string, string> = { windows: 'windows', macos: 'macos', linux: 'linux' };
 const profileLabelKey: Record<string, string> = { cis_l1: 'cisL1', cis_l2: 'cisL2', custom: 'custom' };
@@ -29,6 +29,7 @@ async function loadBaseline(id: string, signal: AbortSignal): Promise<BaselineRe
 export default function BaselineDetailPage({ baselineId = '' }: { baselineId?: string }) {
   const { t } = useTranslation(['security', 'common']);
   const source = useRecordSource(baselineId, loadBaseline);
+  const limit = useBaselineLimit(source.record?.canManage ?? true);
   const [editing, setEditing] = useState(false);
   const word = (part: 'os' | 'profiles', keys: Record<string, string>, code: string) =>
     keys[code] ? t(/* i18n-dynamic */ `auditBaselinesBaselineOverviewTab.${part}.${keys[code]}`) : code;
@@ -49,15 +50,15 @@ export default function BaselineDetailPage({ baselineId = '' }: { baselineId?: s
           { label: t('auditBaselinesAuditBaselinesPage.title'), href: '/audit-baselines' },
           { label: baseline.name },
         ]}
-        header={({ baseline, canManage }) => ({
+        header={({ baseline }) => ({
           title: baseline.name,
           status: {
-            label: t(baseline.isActive ? 'auditBaselinesBaselineDetailPage.status.active' : 'auditBaselinesBaselineDetailPage.status.inactive'),
+            label: baseline.isActive ? t('auditBaselinesBaselineDetailPage.status.active') : t('auditBaselinesBaselineDetailPage.status.inactive'),
             role: baseline.isActive ? 'success' : 'neutral',
           },
           scope: { orgId: baseline.orgId },
           facts: [word('os', osLabelKey, baseline.osType), word('profiles', profileLabelKey, baseline.profile)],
-          actions: canManage
+          actions: limit === null
             ? [{
                 id: 'edit',
                 label: t('auditBaselinesBaselineOverviewTab.actions.edit'),
@@ -73,7 +74,7 @@ export default function BaselineDetailPage({ baselineId = '' }: { baselineId?: s
             id: 'overview',
             label: t('auditBaselinesBaselineDetailPage.tabs.overview'),
             icon: <Eye className="h-4 w-4" />,
-            render: ({ baseline, canManage }) => <BaselineOverviewTab baseline={baseline} canManage={canManage} />,
+            render: ({ baseline }) => <BaselineOverviewTab baseline={baseline} limit={limit} />,
           },
           {
             id: 'compliance',

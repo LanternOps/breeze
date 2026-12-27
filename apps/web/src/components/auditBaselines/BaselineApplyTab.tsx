@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import {
@@ -12,6 +12,7 @@ import {
 import { cn } from '@/lib/utils';
 import { extractApiError } from '@/lib/apiError';
 import { ActionError, runAction } from '@/lib/runAction';
+import { usePermissions } from '@/lib/permissions';
 import { showToast } from '../shared/Toast';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { fetchWithAuth } from '../../stores/auth';
@@ -110,6 +111,9 @@ export default function BaselineApplyTab({ baseline, mode }: Props) {
   });
 
   const applyUnsupported = !!baseline && baseline.osType !== 'windows';
+  // An unknown permission list is left to the server.
+  const { permissions, can } = usePermissions();
+  const mayApply = permissions === undefined || can('devices', 'write');
 
   // The requests of one organization and baseline; why they could not be read is
   // no error of the apply step, which `error` holds.
@@ -124,6 +128,17 @@ export default function BaselineApplyTab({ baseline, mode }: Props) {
   });
   const fetchApprovals = approvalsRead.reload;
   const approvals = approvalsRead.data ?? NO_APPROVALS;
+  // The baseline was edited meanwhile: the dry run is of its old settings, and a request may no longer match.
+  const seen = useRef(baseline);
+  useEffect(() => {
+    const before = seen.current;
+    seen.current = baseline;
+    if (!before || !baseline || before.updatedAt === baseline.updatedAt) return;
+    if (before.osType !== baseline.osType) setSelectedDeviceIds(new Set());
+    setDryRunResult(null);
+    setStep((step) => (step === 'preview' ? 'select' : step));
+    fetchApprovals();
+  }, [baseline, fetchApprovals]);
   const deviceNames = useRequestDeviceNames(
     [...new Set(approvals.filter(isOpen).flatMap((approval) => approval.requestPayload?.deviceIds ?? []))],
     orgId ?? undefined,
@@ -299,6 +314,8 @@ export default function BaselineApplyTab({ baseline, mode }: Props) {
         </div>
       )}
 
+      {!mayApply && <p className="text-sm text-muted-foreground" data-testid="baseline-apply-no-permission">{t('auditBaselinesBaselineApplyTab.noPermission')}</p>}
+
       {/* Step indicator */}
       <div className="flex items-center gap-2 text-sm">
         {(['select', 'preview', 'requested'] as const).map((s, i) => (
@@ -354,7 +371,7 @@ export default function BaselineApplyTab({ baseline, mode }: Props) {
                 <button
                   type="button"
                   onClick={handleDryRun}
-                  disabled={applyUnsupported || selectedDeviceIds.size === 0 || submitting || !deviceOptions.canSubmit}
+                  disabled={applyUnsupported || !mayApply || selectedDeviceIds.size === 0 || submitting || !deviceOptions.canSubmit}
                   aria-describedby={applyUnsupported ? 'baseline-apply-windows-only' : undefined}
                   className={cn(
                     'inline-flex h-10 items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90',
@@ -623,7 +640,7 @@ export default function BaselineApplyTab({ baseline, mode }: Props) {
                   </td>
                   <td className="sticky right-0 bg-card px-4 py-3">
                     <div className="flex items-center justify-end gap-1">
-                      {approval.status === 'pending' && !isExpired && (
+                      {mayApply && approval.status === 'pending' && !isExpired && (
                         <>
                           {!baselineMismatch && (
                           <button
@@ -651,7 +668,7 @@ export default function BaselineApplyTab({ baseline, mode }: Props) {
                           </button>
                         </>
                       )}
-                      {approval.status === 'approved' && !approval.consumedAt && !baselineMismatch && (
+                      {mayApply && approval.status === 'approved' && !approval.consumedAt && !baselineMismatch && (
                         <button
                           type="button"
                           onClick={() => setExecuting(approval)}

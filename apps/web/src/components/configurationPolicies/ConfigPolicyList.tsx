@@ -99,6 +99,8 @@ type ConfigPolicyListProps = {
   onCopy?: (policy: ConfigPolicy) => void;
   /** Offers Activate, Deactivate, Archive and Restore on a row, and hears of each change. Omitted = none of them. */
   onStatusChanged?: () => void;
+  /** False for a row this person may only read: no Edit, Delete or status action on it. */
+  canChange?: (policy: ConfigPolicy) => boolean;
   /** False: the user may not create a policy, so the empty list does not offer it. */
   canCreate?: boolean;
 };
@@ -237,6 +239,7 @@ export default function ConfigPolicyList({
   onDelete,
   onCopy,
   onStatusChanged,
+  canChange = () => true,
   canCreate = true,
 }: ConfigPolicyListProps) {
   useTranslation("policies");
@@ -607,7 +610,7 @@ export default function ConfigPolicyList({
                   {/* Stays in sight when the table is wider than the window. */}
                   <td className="sticky right-0 bg-card px-4 py-3">
                     <div className="flex items-center justify-end gap-2">
-                      {onEdit && (
+                      {onEdit && canChange(policy) && (
                         <button
                           type="button"
                           onClick={() => onEdit(policy)}
@@ -631,7 +634,7 @@ export default function ConfigPolicyList({
                           <Copy className="h-4 w-4" aria-hidden="true" />
                         </button>
                       )}
-                      {onDelete && (
+                      {onDelete && canChange(policy) && (
                         <button
                           type="button"
                           onClick={() => onDelete(policy)}
@@ -643,7 +646,7 @@ export default function ConfigPolicyList({
                           <Trash2 className="h-4 w-4" aria-hidden="true" />
                         </button>
                       )}
-                      {onStatusChanged && (
+                      {onStatusChanged && canChange(policy) && (
                         <PolicyRowStateMenu
                           policy={policy}
                           reach={reachById[policy.id] ?? null}

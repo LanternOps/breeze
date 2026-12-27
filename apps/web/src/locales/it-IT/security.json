@@ -2383,7 +2383,8 @@
       "fetchFailed": "Impossibile recuperare le baseline",
       "toggleFailed": "Impossibile attivare/disattivare la baseline",
       "activated": "“{{name}}” è ora attiva.",
-      "deactivated": "“{{name}}” non è più attiva."
+      "deactivated": "“{{name}}” non è più attiva.",
+      "noPermission": "Non si dispone dell’autorizzazione per modificare le baseline."
     },
     "loading": "Caricamento baseline...",
     "actions": {
@@ -2560,6 +2561,7 @@
       "status": "Stato"
     },
     "windowsOnlyNotice": "L'applicazione è disponibile solo per le baseline Windows, quindi l'anteprima delle modifiche è disattivata per questa baseline.",
+    "noPermission": "Non si dispone dell’autorizzazione per applicare una baseline ai dispositivi.",
     "selectedDevices": "{{selected}} di {{total}} dispositivi selezionati",
     "actions": {
       "previewChanges": "Anteprima modifiche",

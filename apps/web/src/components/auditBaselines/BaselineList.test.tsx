@@ -7,10 +7,12 @@ import type { Baseline } from './BaselineFormModal';
 import { fetchWithAuth } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
 
+const authState = vi.hoisted(() => ({ user: null as null | { permissions: { resource: string; action: string }[] } }));
 vi.mock('../../stores/auth', () => ({
   registerOrgIdProvider: vi.fn(),
   fetchWithAuth: vi.fn(),
-  handleSessionExpired: vi.fn()
+  handleSessionExpired: vi.fn(),
+  useAuthStore: (selector: (s: unknown) => unknown) => selector({ user: authState.user, tokens: null })
 }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
@@ -155,6 +157,16 @@ describe('BaselineList for a caller limited to some sites', () => {
     expect(screen.getAllByRole('button')).toEqual([screen.getByRole('button', { name: 'Active' })]);
     expect(screen.getByRole('button', { name: 'Active' })).toBeDisabled();
     expect(screen.queryByTitle('Edit')).toBeNull();
+  });
+
+  it('says so, and offers no change, to a caller without the permission', async () => {
+    authState.user = { permissions: [{ resource: 'audit', action: 'read' }] };
+    fetchWithAuthMock.mockResolvedValue(jsonResponse({ data: [existing], canManage: true }));
+    render(<BaselineList />);
+    expect(await screen.findByTestId('audit-baselines-read-only')).toHaveTextContent('You do not have permission to change baselines.');
+    expect(screen.getByRole('button', { name: 'Active' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'New Baseline' })).toBeNull();
+    authState.user = null;
   });
 
   it('does not suggest creating one when there are none', async () => {

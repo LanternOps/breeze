@@ -2383,7 +2383,8 @@
       "fetchFailed": "Falha ao buscar linhas de base",
       "toggleFailed": "Falha ao alternar linha de base",
       "activated": "“{{name}}” está ativa agora.",
-      "deactivated": "“{{name}}” não está mais ativa."
+      "deactivated": "“{{name}}” não está mais ativa.",
+      "noPermission": "Você não tem permissão para alterar linhas de base."
     },
     "loading": "Carregando linhas de base...",
     "actions": {
@@ -2560,6 +2561,7 @@
       "status": "Status"
     },
     "windowsOnlyNotice": "A aplicação está disponível apenas para baselines do Windows, por isso a pré-visualização das alterações está desativada para esta baseline.",
+    "noPermission": "Você não tem permissão para aplicar uma linha de base a dispositivos.",
     "selectedDevices": "{{selected}} de {{total}} dispositivos selecionados",
     "actions": {
       "previewChanges": "Pré-visualizar alterações",

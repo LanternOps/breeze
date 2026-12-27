@@ -6,15 +6,15 @@ import type { Baseline } from './BaselineFormModal';
 
 type Props = {
   baseline: Baseline;
-  /** False when the API says the caller may not change baselines. */
-  canManage: boolean;
+  /** Why the caller cannot change baselines, or null. */
+  limit: string | null;
 };
 
 const osLabelKey: Record<string, string> = { windows: 'windows', macos: 'macos', linux: 'linux' };
 const profileLabelKey: Record<string, string> = { cis_l1: 'cisL1', cis_l2: 'cisL2', custom: 'custom' };
 
-export default function BaselineOverviewTab({ baseline, canManage }: Props) {
-  const { t } = useTranslation(['security', 'flows']);
+export default function BaselineOverviewTab({ baseline, limit }: Props) {
+  const { t } = useTranslation('security');
 
   const settings = baseline.settings && typeof baseline.settings === 'object'
     ? Object.entries(baseline.settings as Record<string, unknown>)
@@ -24,9 +24,9 @@ export default function BaselineOverviewTab({ baseline, canManage }: Props) {
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <h3 className="text-sm font-semibold">{t('auditBaselinesBaselineOverviewTab.title')}</h3>
-        {!canManage && (
+        {limit && (
           <p className="text-sm text-muted-foreground" data-testid="audit-baseline-read-only">
-            {t('flows:bulk.codes.DELEGATION_SCOPE_RESTRICTED')}
+            {limit}
           </p>
         )}
       </div>

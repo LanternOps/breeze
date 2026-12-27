@@ -73,10 +73,12 @@ export default function BaselineFormModal({ baseline, baselines = [], onClose, o
       return;
     }
 
+    // Left out, the API keeps the stored settings, or takes the template of a new
+    // system or profile. An emptied field is an empty object: the template again.
     let settings: Record<string, unknown> | undefined;
-    if (settingsJson.trim()) {
+    if (typedSettings !== null || (storedFit && profile !== baseline.profile)) {
       try {
-        settings = JSON.parse(settingsJson);
+        settings = JSON.parse(settingsJson.trim() || '{}');
       } catch {
         setError(t('auditBaselinesBaselineFormModal.messages.invalidJson'));
         return;
@@ -85,14 +87,12 @@ export default function BaselineFormModal({ baseline, baselines = [], onClose, o
 
     setSubmitting(true);
     try {
-      const body: Record<string, unknown> = {
-        name,
-        osType,
-        profile,
-        isActive,
-        orgId,
-      };
+      const body: Record<string, unknown> = { orgId };
       if (baseline?.id) body.id = baseline.id;
+      // Only what was changed: someone else may have saved the rest since this page read it.
+      for (const [key, value] of Object.entries({ name, osType, profile, isActive })) {
+        if (!baseline || baseline[key as keyof Baseline] !== value) body[key] = value;
+      }
       if (settings) body.settings = settings;
 
       await runAction({

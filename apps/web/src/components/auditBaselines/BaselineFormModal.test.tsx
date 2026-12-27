@@ -131,4 +131,16 @@ describe('BaselineFormModal org scoping', () => {
     fireEvent.click(screen.getByLabelText('Active'));
     expect(screen.getByTestId('audit-baseline-switches-off')).toHaveTextContent('This switches off Old one:');
   });
+
+  it.each([
+    ['only the name when only that was changed', 'Name', 'Renamed', { name: 'Renamed' }],
+    ['empty settings for the template when the field was emptied', 'Settings (JSON)', '', { settings: {} }],
+    ['the stored settings along with a change to custom', 'Profile', 'custom', { profile: 'custom', settings: { a: 'b' } }],
+  ])('an update sends %s', async (_name, label, value, changed) => {
+    render(<BaselineFormModal baseline={{ ...existing, settings: { a: 'b' } }} onClose={vi.fn()} onSaved={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    fireEvent.click(screen.getByRole('button', { name: 'Update' }));
+    await waitFor(() => expect(fetchWithAuthMock).toHaveBeenCalledTimes(1));
+    expect(submittedBody()).toEqual({ id: 'baseline-1', orgId: 'org-other', ...changed });
+  });
 });

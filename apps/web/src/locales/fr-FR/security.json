@@ -2383,7 +2383,8 @@
       "fetchFailed": "Impossible de récupérer les lignes de base",
       "toggleFailed": "Impossible de basculer la ligne de base",
       "activated": "« {{name}} » est maintenant active.",
-      "deactivated": "« {{name}} » n’est plus active."
+      "deactivated": "« {{name}} » n’est plus active.",
+      "noPermission": "Vous n’avez pas l’autorisation de modifier les références."
     },
     "loading": "Chargement des lignes de base...",
     "actions": {
@@ -2560,6 +2561,7 @@
       "status": "Statut"
     },
     "windowsOnlyNotice": "L'application n'est disponible que pour les références Windows ; l'aperçu des modifications est donc désactivé pour cette référence.",
+    "noPermission": "Vous n’avez pas l’autorisation d’appliquer une référence aux appareils.",
     "selectedDevices": "{{selected}} de {{total}} dispositifs sélectionnés",
     "actions": {
       "previewChanges": "Aperçu des modifications",

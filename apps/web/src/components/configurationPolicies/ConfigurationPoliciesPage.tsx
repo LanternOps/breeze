@@ -23,6 +23,7 @@ import { navigateTo } from "@/lib/navigation";
 import HashLink from "../shared/HashLink";
 import { PageHeader } from "../shared/PageHeader";
 import DeletePolicyDialog from "./page/DeletePolicyDialog";
+import { resolveViewerAccess } from "./page/viewerAccess";
 import { LoadErrorState, loadErrorFromThrown, readBody, type LoadError } from "../shared/states";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
@@ -195,6 +196,19 @@ export default function ConfigurationPoliciesPage() {
   useEffect(() => {
     if (hydrated) void fetchPolicies();
   }, [hydrated, fetchPolicies]);
+  // For what ends later than it began (a status change, a delete): the filters
+  // of now, not those of the moment it was clicked.
+  const fetchRef = useRef(fetchPolicies);
+  fetchRef.current = fetchPolicies;
+  const rereadList = useCallback(() => fetchRef.current(), []);
+
+  // The rows this person may change, as the policy's own page decides it. Copy
+  // makes a policy of their own, so it needs no more than canWrite.
+  const canChange = useCallback(
+    (policy: ConfigPolicy) =>
+      resolveViewerAccess({ access: undefined, policyOrgId: policy.orgId, claims: jwtClaims, permissions, canManagePartnerWide }).canEdit,
+    [jwtClaims, permissions, canManagePartnerWide],
+  );
 
   const handleFiltersChange = useCallback(
     (patch: Partial<ListViewFilters>) => {
@@ -215,7 +229,7 @@ export default function ConfigurationPoliciesPage() {
       id: "total",
       status: "all" as const,
       label: i18n.t("policies:configurationPolicies.configurationPoliciesPage.totalPolicies"),
-      count: orgFilterForbidden || (!totalCountQuery && totalUnknown) ? "\u2014" : totalCountQuery ? formatCount(allStatusCount) : total,
+      count: orgFilterForbidden ? "\u2014" : formatCount(totalCountQuery ? allStatusCount : loading ? undefined : totalUnknown ? null : total),
     },
     { id: "active", status: "active" as const, label: i18n.t("common:states.active"), count: formatCount(activeCount) },
     { id: "inactive", status: "inactive" as const, label: i18n.t("common:states.inactive"), count: formatCount(inactiveCount) },
@@ -319,7 +333,8 @@ export default function ConfigurationPoliciesPage() {
         }
         onEdit={canWrite ? handleEdit : undefined}
         onDelete={canWrite ? setToDelete : undefined}
-        onStatusChanged={canWrite ? () => void fetchPolicies() : undefined}
+        onStatusChanged={canWrite ? () => void rereadList() : undefined}
+        canChange={canChange}
         canCreate={canWrite}
         onCopy={canWrite ? setCopySource : undefined}
       />
@@ -346,7 +361,7 @@ export default function ConfigurationPoliciesPage() {
           onClose={() => setToDelete(null)}
           onDeleted={() => {
             setToDelete(null);
-            return fetchPolicies();
+            return rereadList();
           }}
         />
       )}

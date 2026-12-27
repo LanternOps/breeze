@@ -16,6 +16,11 @@ const authState = vi.hoisted(() => ({ user: null as null | { permissions: { reso
 
 // The page reads the signed-in user's permissions for Copy (#12309); no user
 // here, so the server would decide.
+const viewer = vi.hoisted(() => ({ claims: { scope: 'partner', orgId: null, partnerId: 'partner-1' } as Record<string, unknown> }));
+vi.mock('@/lib/authScope', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/authScope')>()),
+  useJwtClaims: () => ({ status: 'resolved', claims: viewer.claims }),
+}));
 vi.mock('../../stores/auth', () => ({
   registerOrgIdProvider: vi.fn(),
   fetchWithAuth: fetchWithAuthMock,
@@ -385,6 +390,27 @@ describe('ConfigurationPoliciesPage server paging and filters (W03d C4)', () => 
     expect(screen.getByTestId('config-policies-inactive-count')).toHaveTextContent('40');
   });
 
+  it('a status change that ends after the filter changed reads the list of the new filter', async () => {
+    const user = userEvent.setup();
+    routeFetch(() => page(rows(1), 1));
+    const base = fetchWithAuthMock.getMockImplementation()!;
+    let finish = () => {};
+    fetchWithAuthMock.mockImplementation((url: string, init?: { method?: string }) =>
+      init?.method === 'PATCH'
+        ? new Promise((resolve) => { finish = () => resolve(respond({ body: {} })); })
+        : base(url, init));
+    render(<ConfigurationPoliciesPage />);
+    await user.click(await screen.findByTestId('config-policy-row-more'));
+    await user.click(await screen.findByTestId('config-policy-row-deactivate'));
+    await user.click(await screen.findByTestId('config-policy-deactivate-confirm'));
+    await user.click(screen.getByTestId('config-policies-inactive-card'));
+    await waitFor(() => expect(mainCalls().at(-1)!.get('status')).toBe('inactive'));
+    const before = mainCalls().length;
+    finish();
+    await waitFor(() => expect(mainCalls().length).toBeGreaterThan(before));
+    expect(mainCalls().at(-1)!.get('status')).toBe('inactive');
+  });
+
   it('a card opens the list its number counts, and keeps the other filters', async () => {
     const user = userEvent.setup();
     window.location.hash = '#q=lap';
@@ -589,6 +615,23 @@ describe('ConfigurationPoliciesPage never sends the switcher org as orgId (revie
 });
 
 describe('ConfigurationPoliciesPage for a user who may not write policies', () => {
+  it('offers an organization user no change to a policy of the MSP, and every change to their own', async () => {
+    authState.user = { permissions: [{ resource: 'devices', action: 'write' }] };
+    viewer.claims = { scope: 'organization', orgId: ORG_A, partnerId: null };
+    list([
+      { id: 'p-1', name: 'From the MSP', status: 'active', orgId: null, partnerId: 'x', updatedAt: '2026-01-01T00:00:00Z' },
+      { id: 'p-2', name: 'Own', status: 'active', orgId: ORG_A, partnerId: null, updatedAt: '2026-01-01T00:00:00Z' },
+    ]);
+    render(<ConfigurationPoliciesPage />);
+    const [msp, own] = await screen.findAllByTestId('config-policy-row');
+    for (const id of ['config-policy-edit-button', 'config-policy-delete-button', 'config-policy-row-more']) {
+      expect(within(msp!).queryByTestId(id), id).toBeNull();
+      expect(within(own!).getByTestId(id), id).toBeInTheDocument();
+    }
+    viewer.claims = { scope: 'partner', orgId: null, partnerId: 'partner-1' };
+    authState.user = null;
+  });
+
   it('offers no Edit and no Delete in a row; the name still opens the policy', async () => {
     authState.user = { permissions: [{ resource: 'devices', action: 'read' }] };
     list([{ id: 'p-1', name: 'Baseline', status: 'active', orgId: null, partnerId: 'x', updatedAt: '2026-01-01T00:00:00Z' }]);

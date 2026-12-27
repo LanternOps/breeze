@@ -2383,7 +2383,8 @@
       "fetchFailed": "Baselines konnten nicht abgerufen werden",
       "toggleFailed": "Baseline konnte nicht umgeschaltet werden",
       "activated": "„{{name}}“ ist jetzt aktiv.",
-      "deactivated": "„{{name}}“ ist nicht mehr aktiv."
+      "deactivated": "„{{name}}“ ist nicht mehr aktiv.",
+      "noPermission": "Sie sind nicht berechtigt, Baselines zu ändern."
     },
     "loading": "Baselines werden geladen...",
     "actions": {
@@ -2560,6 +2561,7 @@
       "status": "Status"
     },
     "windowsOnlyNotice": "Das Anwenden ist nur für Windows-Baselines verfügbar, daher ist „Änderungen anzeigen“ für diese Baseline deaktiviert.",
+    "noPermission": "Sie sind nicht berechtigt, eine Baseline auf Geräte anzuwenden.",
     "selectedDevices": "{{selected}} von {{total}} Geräten ausgewählt",
     "actions": {
       "previewChanges": "Vorschau der Änderungen",

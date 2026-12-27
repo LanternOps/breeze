@@ -86,6 +86,7 @@ vi.mock('./appliesTo/AppliesToPanel', () => ({ default: () => <div data-testid="
 import ConfigPolicyDetailPage from './ConfigPolicyDetailPage';
 import { fetchWithAuth } from '../../stores/auth';
 import * as navigation from '../../lib/navigation';
+import { confirmLeave } from '../../lib/unsavedWork';
 import * as Toast from '../shared/Toast';
 import { i18n, loadLocale } from '../../lib/i18n';
 
@@ -978,7 +979,13 @@ describe('ConfigPolicyDetailPage — state actions and reach (#12470)', () => {
   });
 
   it('Delete asks with the number of devices, then leads back to the policies', async () => {
-    const navigate = vi.spyOn(navigation, 'navigateTo').mockResolvedValue('soft');
+    let heldBack: boolean | undefined;
+    vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const navigate = vi.spyOn(navigation, 'navigateTo').mockImplementation(async () => {
+      // What the real one asks first: nothing may hold the user on the page.
+      heldBack = !confirmLeave();
+      return 'soft';
+    });
     withReach('active', { direct: 5, throughChildren: 0, organizations: 1 });
     const base = fetchMock.getMockImplementation()!;
     const deletes: string[] = [];
@@ -998,6 +1005,7 @@ describe('ConfigPolicyDetailPage — state actions and reach (#12470)', () => {
     expect(deletes).toEqual([]);
     fireEvent.click(screen.getByTestId('config-policy-delete-confirm'));
     await waitFor(() => expect(navigate).toHaveBeenCalledWith('/configuration-policies', { replace: true }));
+    expect(heldBack).toBe(false);
     expect(deletes).toEqual(['/configuration-policies/pol-1']);
     navigate.mockRestore();
   });

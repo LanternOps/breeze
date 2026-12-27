@@ -2383,7 +2383,8 @@
       "fetchFailed": "No se pudieron recuperar las líneas de base",
       "toggleFailed": "No se pudo alternar la línea base",
       "activated": "“{{name}}” está activa ahora.",
-      "deactivated": "“{{name}}” ya no está activa."
+      "deactivated": "“{{name}}” ya no está activa.",
+      "noPermission": "No tiene permiso para cambiar las líneas base."
     },
     "loading": "Cargando líneas base...",
     "actions": {
@@ -2560,6 +2561,7 @@
       "status": "Estado"
     },
     "windowsOnlyNotice": "Aplicar solo está disponible para líneas base de Windows, por lo que Vista previa de cambios está desactivada para esta línea base.",
+    "noPermission": "No tiene permiso para aplicar una línea base a los dispositivos.",
     "selectedDevices": "{{selected}} de dispositivos {{total}} seleccionados",
     "actions": {
       "previewChanges": "Vista previa de cambios",

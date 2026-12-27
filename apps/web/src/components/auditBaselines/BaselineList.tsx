@@ -12,7 +12,7 @@ import { EmptyState, LoadErrorState, LoadingState, StateRegion, useRead } from '
 import { useOrgStore } from '../../stores/orgStore';
 import { formatDate } from '@/lib/dateTimeFormat';
 import BaselineFormModal, { type Baseline } from './BaselineFormModal';
-import { loadBaselines, switchedOffBy } from './baselineShared';
+import { loadBaselines, switchedOffBy, useBaselineLimit } from './baselineShared';
 import { CHIP_TONE } from '../shared/chipTones';
 
 const osLabelKey: Record<string, string> = { windows: 'windows', macos: 'macos', linux: 'linux' };
@@ -30,9 +30,11 @@ export default function BaselineList() {
   // A baseline whose activation switches another one off, while the user is asked.
   const [activating, setActivating] = useState<{ baseline: Baseline; others: string } | null>(null);
   const [modalBaseline, setModalBaseline] = useState<Baseline | null | undefined>(undefined);
-  const read = useRead(`/audit-baselines?${new URLSearchParams(currentOrgId ? { orgId: currentOrgId } : {})}`, loadBaselines, {
+  const read = useRead(`/audit-baselines?${new URLSearchParams(currentOrgId ? { orgId: currentOrgId } : {})}`, (url, signal) => loadBaselines(url, { signal }), {
     keepOnFailure: (data) => data.baselines.length > 0,
   });
+
+  const limit = useBaselineLimit(read.data?.canManage ?? true);
 
   const handleToggleActive = async (baseline: Baseline) => {
     // Only the new value: the route keeps every field an update leaves out, and
@@ -55,7 +57,9 @@ export default function BaselineList() {
             body: JSON.stringify(body),
           }),
         errorFallback: t('auditBaselinesBaselineList.messages.toggleFailed'),
-        successMessage: t(baseline.isActive ? 'auditBaselinesBaselineList.messages.deactivated' : 'auditBaselinesBaselineList.messages.activated', { name: baseline.name }),
+        successMessage: baseline.isActive
+          ? t('auditBaselinesBaselineList.messages.deactivated', { name: baseline.name })
+          : t('auditBaselinesBaselineList.messages.activated', { name: baseline.name }),
         onUnauthorized: handleSessionExpired,
       });
       read.reload();
@@ -86,8 +90,8 @@ export default function BaselineList() {
       </StateRegion>
     );
   }
-  // `canManage` is false when the API says the caller may not change baselines.
-  const { baselines, canManage } = read.data;
+  const { baselines } = read.data;
+  const canManage = limit === null;
 
   const newButton = (
     <button
@@ -120,7 +124,7 @@ export default function BaselineList() {
           baselines.length > 0 && newButton
         ) : (
           <p className="text-sm text-muted-foreground" data-testid="audit-baselines-read-only">
-            {t('flows:bulk.codes.DELEGATION_SCOPE_RESTRICTED')}
+            {limit}
           </p>
         )}
       </div>

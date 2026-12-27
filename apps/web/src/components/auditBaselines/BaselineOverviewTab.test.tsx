@@ -19,12 +19,12 @@ const baseline: Baseline = {
 
 describe('BaselineOverviewTab', () => {
   it('says nothing of a limit to a caller who may change baselines', () => {
-    render(<BaselineOverviewTab baseline={baseline} canManage />);
+    render(<BaselineOverviewTab baseline={baseline} limit={null} />);
     expect(screen.queryByTestId('audit-baseline-read-only')).toBeNull();
   });
 
   it('says why there is no Edit for a caller limited to some sites', () => {
-    render(<BaselineOverviewTab baseline={baseline} canManage={false} />);
+    render(<BaselineOverviewTab baseline={baseline} limit="Your access is limited to some sites" />);
     expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
     expect(screen.getByTestId('audit-baseline-read-only')).toHaveTextContent('Your access is limited to some sites');
   });

@@ -2383,7 +2383,8 @@
       "fetchFailed": "Failed to fetch baselines",
       "toggleFailed": "Failed to toggle baseline",
       "activated": "“{{name}}” is active now.",
-      "deactivated": "“{{name}}” is not active any more."
+      "deactivated": "“{{name}}” is not active any more.",
+      "noPermission": "You do not have permission to change baselines."
     },
     "loading": "Loading baselines...",
     "actions": {
@@ -2560,6 +2561,7 @@
       "status": "Status"
     },
     "windowsOnlyNotice": "Apply is only available for Windows baselines, so Preview Changes is turned off for this baseline.",
+    "noPermission": "You do not have permission to apply a baseline to devices.",
     "selectedDevices": "{{selected}} of {{total}} devices selected",
     "actions": {
       "previewChanges": "Preview Changes",

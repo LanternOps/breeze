@@ -2383,7 +2383,8 @@
       "fetchFailed": "Taban çizgileri getirilemedi",
       "toggleFailed": "Taban çizgisi değiştirilemedi",
       "activated": "“{{name}}” artık etkin.",
-      "deactivated": "“{{name}}” artık etkin değil."
+      "deactivated": "“{{name}}” artık etkin değil.",
+      "noPermission": "Taban çizgilerini değiştirme izniniz yok."
     },
     "loading": "Taban çizgileri yükleniyor...",
     "actions": {
@@ -2560,6 +2561,7 @@
       "status": "Durum"
     },
     "windowsOnlyNotice": "Uygulama yalnızca Windows temel çizgileri için kullanılabilir; bu nedenle bu temel çizgi için Değişiklikleri Önizle devre dışıdır.",
+    "noPermission": "Cihazlara taban çizgisi uygulama izniniz yok.",
     "selectedDevices": "{{selected}} / {{total}} cihaz seçildi",
     "actions": {
       "previewChanges": "Değişiklikleri Önizle",
