@@ -30,6 +30,7 @@ import { UnreadableFilterState } from '../shared/filter/UnreadableFilterState';
 import AccessDenied from '../shared/AccessDenied';
 import { EmptyState } from '../shared/EmptyState';
 import { ErrorState } from '../shared/states/ErrorState';
+import { RecordState } from '../shared/record';
 import { LoadErrorState } from '../shared/states/LoadErrorState';
 import { StateRegion } from '../shared/states/StateRegion';
 import { loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
@@ -587,8 +588,8 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
   // A held filter reads no list the ticket could be in, nor is there one after a failed read.
   const lookupReady = filterHeld || (!loading && (listIsCurrent || error !== undefined));
   // null = nothing to look up; 'missing' = lookup finished, caller cannot see it;
-  // 'failed' = no answer about the ticket.
-  const [absentLookup, setAbsentLookup] = useState<{ key: string; status: 'pending' | 'missing' | 'failed' } | null>(null);
+  // 'refused' = no access to tickets; 'failed' = no answer about the ticket.
+  const [absentLookup, setAbsentLookup] = useState<{ key: string; status: 'pending' | 'missing' | 'refused' | 'failed' } | null>(null);
   useEffect(() => {
     if (!lookupReady || !focusAbsent || focusKey === null) return;
     const key = focusKey;
@@ -597,22 +598,29 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
     void (async () => {
       let found: TicketSummary | null = null;
       let answered = true;
+      let refused = false;
       try {
         if (isUuid(key)) {
           const res = await fetchWithAuth(`/tickets/${key}`);
           if (res.ok) found = ((await res.json()) as { data?: TicketSummary }).data ?? null;
         } else {
           // No by-number endpoint: the list search matches internalNumber; the
-          // exact match is picked client-side. Status-agnostic (no statusGroup).
+          // exact match is picked client-side, from as many as the server gives:
+          // other tickets can name the number in their subject. Status-agnostic
+          // (no statusGroup), and a merged ticket opens as it does by its id.
           // Under a site, only a ticket on the site's devices (#14528).
-          const params = new URLSearchParams({ search: key, limit: '5' });
+          const params = new URLSearchParams({ search: key, showMerged: 'true', limit: '100' });
           if (siteFilter) params.set('siteId', siteFilter);
           const res = await fetchWithAuth(`/tickets?${params}`);
           if (res.ok) {
             const rows = ((await res.json()) as { data?: TicketSummary[] }).data;
             if (Array.isArray(rows)) found = rows.find((r) => r.internalNumber?.toLowerCase() === key.toLowerCase()) ?? null;
             else answered = false;
-          } else answered = false;
+          } else {
+            answered = false;
+            // Under a site the refusal is the site's: the list says that.
+            refused = res.status === 403 && !siteFilter;
+          }
         }
       } catch {
         answered = false;
@@ -622,13 +630,22 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
         setHeldTicket(found);
         setAbsentLookup(null);
       } else {
-        setAbsentLookup({ key, status: answered ? 'missing' : 'failed' });
+        setAbsentLookup({ key, status: answered ? 'missing' : refused ? 'refused' : 'failed' });
       }
     })();
     return () => { cancelled = true; };
   }, [lookupReady, focusAbsent, focusKey, siteFilter, lookupAttempt]);
   const lookupEnded = focusAbsent && !focusTicketId && absentLookup?.key === focusKey ? absentLookup.status : null;
-  const absentNotice = lookupEnded === 'missing' ? focusKey : null;
+  // The states of a link by id (`TicketWorkbench`), and no more than those say:
+  // a number that is not found can also be one the person may not open.
+  const absentState: LoadError | null = lookupEnded === 'missing' ? { kind: 'notFound', retryable: false }
+    : lookupEnded === 'refused' ? { kind: 'forbidden', retryable: false }
+      : null;
+  const lookUpAgain = () => {
+    setAbsentLookup(null);
+    if (error) void fetchTickets(); // the look-up follows the list
+    else setLookupAttempt((n) => n + 1);
+  };
   // When the list failed too, its error with Retry stands for both, and its Retry looks the ticket up again.
   const lookupFailed = lookupEnded === 'failed' && !error && lookupReady ? focusKey : null;
 
@@ -679,20 +696,36 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
   }, [focusTicketId, closeTicket, backToBoard]);
 
   // Back on the board (Esc, the back button, browser Back): put the scroll
-  // offset and the keyboard focus back on the row the tech left from.
+  // offset and the keyboard focus back on the row the tech left from. After a
+  // delete that row goes, and focus to the one that takes its place.
+  const deletedInFocus = useRef<string | null>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
   const wasInFocus = useRef(inFocus);
   useIsomorphicLayoutEffect(() => {
     const left = wasInFocus.current && !inFocus;
     wasInFocus.current = inFocus;
     if (!left) return;
     if (scrollRef.current) scrollRef.current.scrollTop = savedScroll.current;
-    const row = activeId ? document.getElementById(queueOptionId(activeId)) : null;
-    if (!row) return;
+    const deleted = deletedInFocus.current;
+    deletedInFocus.current = null;
+    let rowId = activeId;
+    if (deleted) {
+      const place = tickets.findIndex((tk) => tk.id === deleted);
+      const rest = tickets.filter((tk) => tk.id !== deleted);
+      rowId = rest[Math.min(place >= 0 ? place : Math.max(lastFocusIndex.current, 0), rest.length - 1)]?.id ?? null;
+      setTickets(rest);
+      setActiveId(rowId);
+    }
+    const row = rowId ? document.getElementById(queueOptionId(rowId)) : null;
+    if (!row) {
+      if (deleted) headingRef.current?.focus({ preventScroll: true });
+      return;
+    }
     row.focus({ preventScroll: true });
     // After many j/k in focus the active row can sit outside the restored
     // offset; bring it just into view (no jump when it already is). Absent in jsdom.
     row.scrollIntoView?.({ block: 'nearest' });
-  }, [inFocus, activeId]);
+  }, [inFocus, activeId, tickets]);
 
   // #8972: after a merge the source is a closed tombstone; follow the survivor
   // (by number when the dialog knew it, else by id).
@@ -701,13 +734,19 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
   const latestBack = useRef(backToTriage);
   latestBack.current = backToTriage;
   const onWorkbenchMerged = useCallback((survivorId: string, survivorNumber: string | null, sourceId: string) => {
-    if (openTicketId.current === sourceId) writeHash({ selection: survivorNumber ?? survivorId });
+    if (openTicketId.current === sourceId) {
+      // The dialog took keyboard focus with it: the survivor's heading gets it.
+      pendingIntent.current = { id: survivorId, kind: 'heading' };
+      writeHash({ selection: survivorNumber ?? survivorId });
+    }
     scheduleReconcile();
   }, [writeHash, scheduleReconcile]);
 
   const onWorkbenchDeleted = useCallback((id: string) => {
     setHeldTicket((prev) => (prev?.id === id ? null : prev));
-    if (openTicketId.current === id) latestBack.current();
+    if (openTicketId.current !== id) return;
+    deletedInFocus.current = id;
+    latestBack.current();
   }, []);
 
   // The board's rows as they are on screen. An error, a held list or another
@@ -974,7 +1013,7 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
         <div className="mb-3 flex items-center justify-between gap-3">
           {/* Under a site the queue holds only tickets with a device there, so
               the heading names the devices, not "all of this site's tickets". */}
-          <Heading className="text-xl font-semibold" data-testid="tickets-heading">
+          <Heading ref={headingRef} tabIndex={-1} className="text-xl font-semibold focus:outline-none" data-testid="tickets-heading">
             {siteNamed ? t('ticketsPage.siteDevicesTitle') : t('ticketsPage.title')}
           </Heading>
           <div className="flex items-center gap-2">
@@ -1238,10 +1277,23 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
               />
             ) : (
               <div className="flex h-full items-center justify-center text-sm text-muted-foreground" data-testid="tickets-no-selection">
-                <h1 className="sr-only" data-stand-in-heading="">{t('ticketRecord.heading', { number: focusKey })}</h1>
+                {!absentState && <h1 className="sr-only" data-stand-in-heading="">{t('ticketRecord.heading', { number: focusKey })}</h1>}
                 <StateRegion label={t('ticketsPage.title')} className="flex w-full justify-center p-4">
-                {absentNotice ? (
-                  <p role="status" data-testid="tickets-deeplink-absent">{t('ticketsPage.ticketNotInView', { number: absentNotice })}</p>
+                {absentState && focusKey ? (
+                  <div className="w-full">
+                    <RecordState
+                      id={focusKey}
+                      object={t('ticketRecord.object')}
+                      home={{ href: '/tickets', label: t('ticketRecord.backToQueue') }}
+                      // Under a site only its tickets were looked through.
+                      notFoundDetail={async (number) => (siteFilter
+                        ? stableT('ticketsPage.ticketNotInView', { number })
+                        : stableT('ticketRecord.message', { number, message: stableT('ticketRecord.notFoundDetail') }))}
+                      status={absentState}
+                      onRetry={lookUpAgain}
+                      testId="tickets-deeplink"
+                    />
+                  </div>
                 ) : lookupFailed ? (
                   <ErrorState
                     title={t('ticketsPage.ticketNotLoaded', { number: lookupFailed })}

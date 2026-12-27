@@ -410,7 +410,7 @@ describe('TicketsPage', () => {
 
     await screen.findByTestId('ticket-row-tk-healthy');
 
-    expect(await screen.findByTestId('tickets-deeplink-absent')).toHaveTextContent('T-2026-0099');
+    expect(await screen.findByTestId('tickets-deeplink-not-found')).toHaveTextContent('T-2026-0099');
     expect(screen.getByTestId('ticket-row-tk-healthy')).toHaveAttribute('aria-selected', 'false');
     expect(screen.queryByTestId('ticket-workbench-mock')).toBeNull();
     expect(window.location.hash).toBe('#T-2026-0099');
@@ -425,7 +425,7 @@ describe('TicketsPage', () => {
     await waitFor(() => {
       expect(screen.getByTestId('ticket-workbench-mock')).toHaveTextContent('tk-closed');
     });
-    expect(screen.queryByTestId('tickets-deeplink-absent')).toBeNull();
+    expect(screen.queryByTestId('tickets-deeplink-not-found')).toBeNull();
     expect(screen.getByTestId('ticket-row-tk-healthy')).toHaveAttribute('aria-selected', 'false');
   });
 
@@ -600,7 +600,7 @@ describe('TicketsPage', () => {
       await waitFor(() => expect(screen.getByTestId('ticket-workbench-mock')).toHaveTextContent('tk-healthy'));
       expect(screen.getByTestId('tickets-filter-held')).toBeInTheDocument();
       // The only read is the look-up of the ticket by its number.
-      expect(ticketFetchUrls()).toEqual(['/tickets?search=T-2026-0001&limit=5']);
+      expect(ticketFetchUrls()).toEqual(['/tickets?search=T-2026-0001&showMerged=true&limit=100']);
       fireEvent.click(screen.getByTestId('tickets-filter-held-clear'));
       await screen.findByTestId('ticket-row-tk-healthy');
       expect(window.location.hash).toBe('#T-2026-0001');
@@ -1390,7 +1390,7 @@ describe('TicketsPage', () => {
       // the page looks it up and, outside this view, says so.
       window.location.hash = '#T-2026-0001';
       window.dispatchEvent(new HashChangeEvent('hashchange'));
-      expect(await screen.findByTestId('tickets-deeplink-absent')).toHaveTextContent('T-2026-0001');
+      expect(await screen.findByTestId('tickets-deeplink-not-found')).toHaveTextContent('T-2026-0001');
       expect(screen.queryByTestId('ticket-workbench-mock')).toBeNull();
     });
 
@@ -1846,7 +1846,7 @@ describe('TicketsPage — merged tickets (#8972)', () => {
     render(<TicketsPage />);
     await screen.findByTestId('ticket-row-tk-healthy');
     expect(screen.queryByTestId('tickets-focus')).toBeNull();
-    expect(screen.queryByTestId('tickets-deeplink-absent')).toBeNull();
+    expect(screen.queryByTestId('tickets-deeplink-not-found')).toBeNull();
     fireEvent.click(screen.getByTestId('ticket-row-tk-healthy'));
     await waitFor(() => expect(window.location.hash).toBe('#T-2026-0001&merged=1'));
   });
