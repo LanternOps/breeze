@@ -2066,7 +2066,7 @@ export const TOOL_PERMISSIONS: Record<string, { resource: string; action: string
     restore: { resource: 'devices', action: 'execute' },
     vulnerabilities: { resource: 'devices', action: 'read' },
   },
-  // #6268: mirrors routes/security/sweeps.ts (reads devices:read, create/cancel
+  // #6268: mirrors routes/security/sweeps.ts (reads devices:read, preview/create/cancel
   // devices:execute) and routes/security/yaraIocImport.ts (devices:write).
   ioc_hunt: {
     list_rule_sets: { resource: 'devices', action: 'read' },

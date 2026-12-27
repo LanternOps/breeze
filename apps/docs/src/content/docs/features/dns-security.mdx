@@ -322,6 +322,8 @@ Content-Type: application/json
 
 At least one domain must be provided in `add` or `remove`. Domains are normalized to lowercase with trailing dots stripped. Duplicate domains are silently ignored. The response includes the updated domain count and lists of successfully added and removed domains.
 
+Changing policy domains needs the `organizations:write` permission, through the API and through the AI assistant or MCP (`manage_dns_policy`).
+
 <Aside>
   Domain changes trigger an automatic sync job to push the updates to the DNS provider. If the sync cannot be scheduled (e.g., BullMQ is unavailable), the domains are still saved locally and a `warning` field is returned in the response.
 </Aside>

@@ -1366,7 +1366,7 @@ const MFA_GATE_REVIEWED_EXCEPTIONS: ReadonlyArray<{ key: string; reason: string 
   },
   {
     key: 'detect_log_correlations',
-    reason: 'OWNER DECISION: read-only log search whose route requires MFA; gating it would remove it from MCP, so only the permission was aligned.',
+    reason: 'OWNER DECISION: read-only log search whose route requires MFA; gating it would remove it from MCP. Reviewed 2026-12-27: stays available over MCP.',
   },
   {
     key: 'manage_notification_channels.test',
