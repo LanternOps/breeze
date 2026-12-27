@@ -56,6 +56,7 @@
     "contract": "Contrato",
     "noContract": "Sem vínculo com contrato",
     "contractsUnavailable": "Não foi possível carregar os contratos desta organização. Recarregue a página antes de salvar.",
+    "contractsCut": "Mostrando {{shown}} de {{total}} contratos. Para outro, adicione a entrega na página desse contrato.",
     "cadence": "Frequência",
     "anchorDueDate": "Primeira data de vencimento",
     "effectiveFrom": "Vigente a partir de",

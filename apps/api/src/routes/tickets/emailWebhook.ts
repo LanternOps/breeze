@@ -8,16 +8,16 @@
  * It is mounted OUTSIDE the sessionAuth middleware chain — see index.ts mount point.
  *
  * Flow:
- *   rate-limit (per source IP) → provider.verify (HMAC) → provider.parse → enqueue → 202
+ *   rate-limit (per source IP) → provider.verify (HMAC) → provider.parse → store in Postgres → queue → 202
  *
  * Error semantics chosen for provider retry behaviour:
  *   429 — rate-limit failure: provider SHOULD retry. This also covers a Redis
  *         outage, because rateLimiter fails CLOSED (a failed limiter check returns
- *         not-allowed -> 429), so a Redis-down request never reaches the enqueue path.
+ *         not-allowed -> 429), so a Redis-down request never reaches the store.
  *   401 — bad HMAC: provider should NOT retry (signature is permanent)
  *   400 — parse error: provider should NOT retry (payload is malformed)
- *   503 — enqueue failure (queue add rejected): provider SHOULD retry
- *   202 — accepted for async processing
+ *   503 — the message could not be stored: provider SHOULD retry
+ *   202 — stored; processed in the background, and found again if its queue job is lost
  */
 
 import { Hono } from 'hono';
@@ -26,7 +26,8 @@ import { getRedis } from '../../services/redis';
 import { rateLimiter } from '../../services/rate-limit';
 import { getTrustedClientIp, rateLimitIpKey } from '../../services/clientIp';
 import { MailgunInboundProvider } from '../../services/inboundEmail/mailgun';
-import { enqueueInboundEmail } from '../../services/inboundEmailQueue';
+import { acceptInboundEmail } from '../../services/inboundEmail/intake';
+import { captureException } from '../../services/sentry';
 
 export const emailWebhookRoutes = new Hono<{ Bindings: HttpBindings }>();
 
@@ -63,13 +64,14 @@ emailWebhookRoutes.post('/email-inbound', async (c) => {
     }, 400);
   }
 
-  // 4. Enqueue for async processing — return 503 if the queue add is rejected so the
-  //    provider retries the webhook delivery (at-least-once semantics). Note: a full
-  //    Redis outage surfaces earlier as a 429 from the fail-closed rate limiter above.
+  // 4. Store it, then answer. A 202 ends the provider's retries, so it is only given
+  //    once the message is in Postgres; without that the answer is 503 and the
+  //    provider delivers it again.
   try {
-    await enqueueInboundEmail(parsed);
+    await acceptInboundEmail(parsed);
   } catch (err) {
-    console.error('[EmailWebhook] Failed to enqueue inbound email:', err instanceof Error ? err.message : err);
+    console.error('[EmailWebhook] Failed to store inbound email:', err instanceof Error ? err.message : err);
+    captureException(err);
     return c.json({ error: 'Service Unavailable' }, 503);
   }
 

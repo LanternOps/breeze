@@ -3,7 +3,8 @@ import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import { fetchWithAuth } from '../../stores/auth';
-import { runAction, ActionError } from '../../lib/runAction';
+import { ActionError } from '../../lib/runAction';
+import { useTicketAction } from './ticketActionContext';
 import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authScope';
 import { usePermissions } from '../../lib/permissions';
@@ -90,6 +91,7 @@ interface Props {
 
 export default function MergeTicketDialog({ open, source, onClose, onMerged }: Props) {
   const { t } = useTranslation('tickets');
+  const runAction = useTicketAction();
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [candidates, setCandidates] = useState<Candidate[]>([]);

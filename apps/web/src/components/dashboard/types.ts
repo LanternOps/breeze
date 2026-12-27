@@ -116,13 +116,15 @@ export interface OfflineDevice {
 export interface AuditLogEntry {
   id: string;
   userName?: string;
-  user?: { id: string; name: string; email: string };
+  /** `role` is the kind of actor: `user`, `agent`, `api_key`, `system`. */
+  user?: { id: string; name: string; email: string; role?: string };
   action: string;
   resourceType?: string;
   targetType?: string;
   target?: string;
   targetName?: string;
   resource?: { type?: string; id?: string; name?: string };
+  details?: Record<string, unknown>;
   timestamp: string;
   createdAt?: string;
 }

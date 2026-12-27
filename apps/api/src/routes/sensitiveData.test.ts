@@ -147,11 +147,11 @@ function mockDeviceLookup(rows: any[]) {
 }
 
 function mockInsertReturning(rows: any[]) {
-  vi.mocked(db.insert).mockReturnValueOnce({
-    values: vi.fn().mockReturnValue({
-      returning: vi.fn().mockResolvedValue(rows)
-    })
-  } as any);
+  const values = vi.fn().mockReturnValue({
+    returning: vi.fn().mockResolvedValue(rows)
+  });
+  vi.mocked(db.insert).mockReturnValueOnce({ values } as any);
+  return values;
 }
 
 // db.select().from().where() — used by the remediate findings lookup
@@ -193,13 +193,13 @@ function mockUpdateSetWhere() {
 
 // db.update().set().where().returning() — policy update
 function mockUpdateSetWhereReturning(rows: any[]) {
-  vi.mocked(db.update).mockReturnValueOnce({
-    set: vi.fn().mockReturnValue({
-      where: vi.fn().mockReturnValue({
-        returning: vi.fn().mockResolvedValue(rows)
-      })
+  const set = vi.fn().mockReturnValue({
+    where: vi.fn().mockReturnValue({
+      returning: vi.fn().mockResolvedValue(rows)
     })
-  } as any);
+  });
+  vi.mocked(db.update).mockReturnValueOnce({ set } as any);
+  return set;
 }
 
 // db.delete().where() — policy delete
@@ -1016,6 +1016,114 @@ describe('sensitive data routes', () => {
         })
       })
     );
+  });
+
+  describe('the time zone of a policy schedule is checked when it is saved', () => {
+    const UNKNOWN_ZONE = 'Not/A_Zone';
+    const schedule = (over: Record<string, unknown> = {}) => ({ enabled: false, type: 'cron', cron: '0 2 * * *', timezone: 'UTC', ...over });
+    const request = (method: string, path: string, body: unknown) => app.request(path, {
+      method,
+      headers: { Authorization: 'Bearer token', 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const create = (over: Record<string, unknown>) => request('POST', '/sensitive-data/policies', {
+      name: 'Nightly', detectionClasses: ['credential'], schedule: schedule(over),
+    });
+    const expectZoneRefusal = async (res: Response) => {
+      expect(res.status).toBe(400);
+      expect(((await res.json()) as { issues: unknown }).issues).toEqual([
+        expect.objectContaining({ path: ['schedule', 'timezone'], message: 'Invalid IANA timezone' }),
+      ]);
+    };
+    const stored = (over: Record<string, unknown> = {}) => ({
+      id: policyId, orgId, partnerId: null, name: 'Nightly', scope: {}, detectionClasses: ['credential'], isActive: true,
+      schedule: { ...schedule(over), lastRunAt: '2026-12-01T02:00:00.000Z' },
+      createdAt: new Date(), updatedAt: new Date(),
+    });
+
+    it('a new policy with an unknown time zone is refused on the field', async () => {
+      await expectZoneRefusal(await create({ timezone: UNKNOWN_ZONE }));
+      expect(db.insert).not.toHaveBeenCalled();
+    });
+
+    it.each(['US/Mountain', '', undefined])('a new policy with time zone %j is saved', async (timezone) => {
+      mockInsertReturning([stored()]);
+      expect((await create({ timezone })).status).toBe(201);
+    });
+
+    it('an update that sets an unknown time zone is refused on the field', async () => {
+      mockSelectFromWhereLimit([stored()]);
+      await expectZoneRefusal(await request('PUT', `/sensitive-data/policies/${policyId}`, { schedule: schedule({ timezone: UNKNOWN_ZONE }) }));
+      expect(db.update).not.toHaveBeenCalled();
+    });
+
+    it('an update that leaves the stored schedule as it is is saved, one that changes it is refused', async () => {
+      const put = (over: Record<string, unknown>) => {
+        mockSelectFromWhereLimit([stored({ timezone: UNKNOWN_ZONE })]);
+        mockUpdateSetWhereReturning([stored({ timezone: UNKNOWN_ZONE })]);
+        return request('PUT', `/sensitive-data/policies/${policyId}`, { name: 'Renamed', schedule: schedule({ timezone: UNKNOWN_ZONE, ...over }) });
+      };
+      expect((await put({})).status).toBe(200);
+      expect(db.update).toHaveBeenCalledTimes(1);
+      await expectZoneRefusal(await put({ cron: '0 3 * * *' }));
+      expect(db.update).toHaveBeenCalledTimes(1);
+    });
+
+    const MANUAL = { type: 'manual', cron: undefined };
+    const INTERVAL = { type: 'interval', intervalMinutes: 60, cron: undefined };
+
+    it.each([MANUAL, INTERVAL])('a $type schedule does not run by the zone, so any is saved with it', async (over) => {
+      mockInsertReturning([stored()]);
+      expect((await create({ timezone: UNKNOWN_ZONE, ...over })).status).toBe(201);
+      // Moved off the cron schedule it was stored with, as the form sends it.
+      vi.mocked(db.update).mockReset();
+      mockSelectFromWhereLimit([stored({ timezone: UNKNOWN_ZONE })]);
+      const set = mockUpdateSetWhereReturning([stored()]);
+      const body = { schedule: schedule({ timezone: UNKNOWN_ZONE, ...over }) };
+      expect((await request('PUT', `/sensitive-data/policies/${policyId}`, body)).status).toBe(200);
+      expect(set).toHaveBeenCalledWith(expect.objectContaining({ schedule: expect.objectContaining({ type: over.type, timezone: UNKNOWN_ZONE }) }));
+    });
+
+    it.each([MANUAL, INTERVAL])('switching a $type schedule back to cron with the stored zone is refused on the field', async (over) => {
+      mockSelectFromWhereLimit([stored({ timezone: UNKNOWN_ZONE, ...over })]);
+      await expectZoneRefusal(await request('PUT', `/sensitive-data/policies/${policyId}`, { schedule: schedule({ timezone: UNKNOWN_ZONE }) }));
+      expect(db.update).not.toHaveBeenCalled();
+    });
+
+    it('spaces around the time zone are removed before the check and the save', async () => {
+      const values = mockInsertReturning([stored()]);
+      expect((await create({ timezone: '  America/Denver ' })).status).toBe(201);
+      expect(values).toHaveBeenCalledWith(expect.objectContaining({ schedule: expect.objectContaining({ timezone: 'America/Denver' }) }));
+      await expectZoneRefusal(await create({ timezone: ' Not/A_Zone ' }));
+      // Sent back with a stored one that has them.
+      mockSelectFromWhereLimit([stored({ timezone: ' Not/A_Zone ' })]);
+      mockUpdateSetWhereReturning([stored()]);
+      expect((await request('PUT', `/sensitive-data/policies/${policyId}`, { schedule: schedule({ timezone: 'Not/A_Zone' }) })).status).toBe(200);
+    });
+
+    it('turning on a policy whose stored time zone is unknown is refused on the field', async () => {
+      const put = (row: Record<string, unknown>, body: Record<string, unknown>) => {
+        vi.mocked(db.select).mockReset();
+        vi.mocked(db.update).mockReset();
+        mockSelectFromWhereLimit([row]);
+        mockUpdateSetWhereReturning([row]);
+        return app.request(`/sensitive-data/policies/${policyId}`, {
+          method: 'PUT',
+          headers: { Authorization: 'Bearer token', 'Content-Type': 'application/json', 'x-can-execute': 'true' },
+          body: JSON.stringify(body),
+        });
+      };
+      const off = { ...stored({ timezone: UNKNOWN_ZONE, enabled: true }), isActive: false };
+      await expectZoneRefusal(await put(off, { isActive: true }));
+      await expectZoneRefusal(await put(stored({ timezone: UNKNOWN_ZONE }), { schedule: schedule({ timezone: UNKNOWN_ZONE, enabled: true }) }));
+      expect(db.update).not.toHaveBeenCalled();
+      // The zone does not decide when these run, or the scan reads it as a known one.
+      for (const over of [{ type: 'interval', intervalMinutes: 60 }, { timezone: ' UTC ' }, { timezone: 5 }, { timezone: '' }]) {
+        expect((await put({ ...stored({ timezone: UNKNOWN_ZONE, enabled: true, ...over }), isActive: false }, { isActive: true })).status).toBe(200);
+      }
+      // On already.
+      expect((await put(stored({ timezone: UNKNOWN_ZONE, enabled: true }), { name: 'Renamed', isActive: true })).status).toBe(200);
+    });
   });
 
   it('audits policy deletion', async () => {

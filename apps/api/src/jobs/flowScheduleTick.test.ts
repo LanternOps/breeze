@@ -44,7 +44,7 @@ vi.mock('../config/env', async (importOriginal) => ({
 vi.mock('../services/flows/runService', () => ({ createFlowRun: vi.fn() }));
 vi.mock('./aiAgentSweepScheduler', () => ({ loadPartnerOrgIds: vi.fn() }));
 vi.mock('../services/flows/flowTriggerMetrics', () => ({ recordFlowScheduleAdmissionRefused: vi.fn(), recordFlowChainDepthRefused: vi.fn() }));
-vi.mock('../services/sentry', () => ({ captureException: vi.fn() }));
+vi.mock('../services/sentry', () => ({ captureException: vi.fn(), captureMessage: vi.fn() }));
 const { cronDue } = vi.hoisted(() => ({ cronDue: { calls: 0 } }));
 vi.mock('../services/cronDue', async (importOriginal) => {
   const real = await importOriginal<typeof import('../services/cronDue')>();
@@ -68,7 +68,7 @@ import { flowsEnabled } from '../config/env';
 import { createFlowRun } from '../services/flows/runService';
 import { loadPartnerOrgIds } from './aiAgentSweepScheduler';
 import { recordFlowScheduleAdmissionRefused } from '../services/flows/flowTriggerMetrics';
-import { captureException } from '../services/sentry';
+import { captureException, captureMessage } from '../services/sentry';
 import { processFlowScheduleTick, __testOnly } from './flowScheduleTick';
 
 const ORG_A = '11111111-1111-4111-8111-aaaaaaaaaaaa';
@@ -102,6 +102,7 @@ beforeEach(() => {
   vi.mocked(loadPartnerOrgIds).mockReset().mockResolvedValue({ orgIds: [ORG_A, ORG_B, ORG_C], capped: 0 });
   vi.mocked(recordFlowScheduleAdmissionRefused).mockReset();
   vi.mocked(captureException).mockReset();
+  vi.mocked(captureMessage).mockReset();
   vi.mocked(claimOccurrence).mockReset().mockResolvedValue({ ok: true });
   vi.mocked(newestParentScheduleClaim).mockReset().mockResolvedValue(null);
   __testOnly.resetOccurrenceCache();
@@ -285,22 +286,28 @@ describe('processFlowScheduleTick', () => {
     err.mockRestore();
   });
 
-  it('a flow whose schedule cannot be evaluated is logged at error with its ids and captured once', async () => {
+  it('a flow whose schedule cannot be evaluated is logged and reported with its id, once a day', async () => {
     const err = vi.spyOn(console, 'error').mockImplementation(() => {});
     const BAD = '33333333-3333-4333-8333-0000000000b1';
     const broken = flow({ id: BAD, trigger: { type: 'schedule', cron: '0 * * * *', timezone: 'Not/A_Zone' } });
     selects.push([broken]);
     expect(await processFlowScheduleTick(new Date('2026-10-25T10:00:20Z'))).toEqual({ fired: 0, skipped: 1 });
-    const line = err.mock.calls.map((c) => c.join(' ')).join('\n');
-    expect(line).toContain(BAD);
-    expect(line).toContain(ORG_A);
-    expect(captureException).toHaveBeenCalledTimes(1);
-    expect(vi.mocked(captureException).mock.calls[0]![2]).toMatchObject({ flow_id: BAD, org_id: ORG_A, flow_site: 'schedule_tick.cron_unevaluable' });
-    expect(vi.mocked(captureException).mock.calls[0]![3]).toEqual({ fingerprint: ['flow', 'schedule_tick.cron_unevaluable'] });
-    // The next tick logs again but does not re-capture the same broken schedule.
+    const lines = () => err.mock.calls.map((c) => JSON.stringify(c));
+    expect(lines()).toHaveLength(1);
+    expect(lines()[0]).toContain(`flow ${BAD}`);
+    expect(captureMessage).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(captureMessage).mock.calls[0]![1].tags).toEqual({
+      schedule_kind: 'flow', schedule_row_id: BAD, schedule_fault: 'unknown_time_zone',
+    });
+    expect(captureException).not.toHaveBeenCalled();
+    // The stored text is in neither.
+    expect(JSON.stringify(vi.mocked(captureMessage).mock.calls)).not.toContain('Not/A_Zone');
+    expect(lines()[0]).not.toContain('Not/A_Zone');
+    // The next tick does not repeat them.
     selects.push([broken]);
     await processFlowScheduleTick(new Date('2026-10-25T10:01:20Z'));
-    expect(captureException).toHaveBeenCalledTimes(1);
+    expect(lines()).toHaveLength(1);
+    expect(captureMessage).toHaveBeenCalledTimes(1);
     err.mockRestore();
   });
 
@@ -727,7 +734,7 @@ describe('processFlowScheduleTick — document v2 (#13824)', () => {
     selects.push([v2({ triggers: [{ ...triggers[0], timezone: 'Not/AZone' }, triggers[2]] })], LIVE);
     expect(await processFlowScheduleTick(NOW)).toEqual({ fired: 1, skipped: 1 });
     expect(runKeys()).toEqual([`${ORG_A}|schedule:${T_DAILY}:${DAILY_KEY}`]);
-    expect(captureException).toHaveBeenCalledTimes(1);
+    expect(captureMessage).toHaveBeenCalledTimes(1);
   });
 
   it('a converted flow keys a v2 occurrence by the claim key, so two schedules on one minute are one occurrence', async () => {

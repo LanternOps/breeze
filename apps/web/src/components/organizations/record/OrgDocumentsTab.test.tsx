@@ -7,6 +7,7 @@ vi.mock('@/components/shared/Toast', () => ({ showToast }));
 // The record's own fetcher must be the ONLY door out of this tab.
 const fetchWithAuth = vi.hoisted(() => vi.fn());
 vi.mock('@/stores/auth', () => ({ fetchWithAuth }));
+vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
 
 // The tab and its question each listen.
 const scopeListeners = vi.hoisted(() => new Set<() => void>());

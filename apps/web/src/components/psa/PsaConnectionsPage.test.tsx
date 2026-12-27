@@ -7,6 +7,7 @@ import { fetchWithAuth } from '../../stores/auth';
 // `useAuthStore` is a zustand selector hook; the page reads only
 // `user.canManagePartnerWide` from it (epic #2135 ownerScope gate).
 const authUser: { canManagePartnerWide?: boolean } = {};
+vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   registerOrgIdProvider: vi.fn(),

@@ -617,3 +617,19 @@ describe('MoveDeviceOrgDialog (device move-org step-up D5)', () => {
     ];
   });
 });
+
+it('stays open on Escape while its request is under way', async () => {
+  vi.clearAllMocks();
+  fetchMock.mockImplementation(async (path: string) => ({
+    ok: true,
+    json: async () => (path.startsWith('/orgs/sites') ? { data: [{ id: 's2', name: 'Site Two', orgId: 'o2' }] } : {}),
+  }));
+  moveMock.mockReturnValue(new Promise(() => {}));
+  const onClose = vi.fn();
+  renderDialog({ onClose });
+  await chooseTarget();
+  await userEvent.click(screen.getByTestId('move-org-submit'));
+  expect(moveMock).toHaveBeenCalled();
+  await userEvent.keyboard('{Escape}');
+  expect(onClose).not.toHaveBeenCalled();
+});

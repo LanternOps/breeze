@@ -976,6 +976,11 @@ func (j *snapshotJournal) Record(f SnapshotFile) error {
 	if j == nil {
 		return nil
 	}
+	return j.recordUpload(f, f)
+}
+
+// recordUpload appends line for the uploaded file f, see Record.
+func (j *snapshotJournal) recordUpload(f SnapshotFile, line any) error {
 	if j.file == nil {
 		return errors.New("backup journal is closed")
 	}
@@ -985,7 +990,7 @@ func (j *snapshotJournal) Record(f SnapshotFile) error {
 		// see contentlessEntry's doc comment (snapshot.go).
 		return nil
 	}
-	if err := j.appendLine(f); err != nil {
+	if err := j.appendLine(line); err != nil {
 		return err
 	}
 	if j.appendOnly {

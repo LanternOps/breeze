@@ -489,6 +489,7 @@
     "notExact": "Not read exactly",
     "notExactReason": "This value could not be read exactly, so it cannot be edited here. Saving it would change it.",
     "lineBreaksReason": "This value holds line breaks or empty lines that this dialog cannot keep, so it cannot be edited here. Saving it would change it.",
+    "readOnlyReason": "You can view the registry but not change it: changes run with the Breeze agent's rights, so making them needs the permission to run scripts (scripts.execute). Ask an administrator for it.",
     "keysTruncated_one": "The device listed only {{count}} key. There are more.",
     "keysTruncated_other": "The device listed only the first {{count}} keys. There are more.",
     "valuesTruncated_one": "The device listed only {{count}} value. This key holds more.",

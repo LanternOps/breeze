@@ -1,6 +1,7 @@
 import AccessDenied from '../shared/AccessDenied';
 import { Loader2, Play, Pencil, Trash2, List } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { useDiscoveryFilters } from './useDiscoveryFilters';
 import { ResponsiveTable, DataCard, CardField, CardActions } from '../shared/ResponsiveTable';
 
 export type DiscoveryProfileStatus = 'active' | 'paused' | 'draft' | 'error';
@@ -18,6 +19,8 @@ export type DiscoveryProfile = {
 
 type DiscoveryProfileListProps = {
   profiles: DiscoveryProfile[];
+  /** Profiles of other sites are left out: an empty list does not mean there are none. */
+  otherSites?: boolean;
   loading?: boolean;
   error?: string;
   /** The role may not read the profiles: said in place of the list, without a retry. */
@@ -38,7 +41,8 @@ const statusConfig: Record<DiscoveryProfileStatus, { color: string }> = {
 };
 
 export default function DiscoveryProfileList({
-  profiles,
+  profiles: allProfiles,
+  otherSites = false,
   loading = false,
   error,
   denied = false,
@@ -50,6 +54,9 @@ export default function DiscoveryProfileList({
   onViewJobs
 }: DiscoveryProfileListProps) {
   const { t } = useTranslation('discovery');
+  // A job or a network device opens this list on its own profile (`#profiles&profiles.profile=<id>`).
+  const [filters, setFilters] = useDiscoveryFilters('profiles');
+  const profiles = filters.profile ? allProfiles.filter(profile => profile.id === filters.profile) : allProfiles;
 
   if (loading) {
     return (
@@ -64,7 +71,7 @@ export default function DiscoveryProfileList({
 
   if (denied) return <AccessDenied testId="discovery-profiles-denied" />;
 
-  if (error && profiles.length === 0) {
+  if (error && allProfiles.length === 0) {
     return (
       <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
         <p className="text-sm text-destructive">{error}</p>
@@ -80,6 +87,10 @@ export default function DiscoveryProfileList({
       </div>
     );
   }
+
+  const emptyText = allProfiles.length > 0
+    ? t('discoveryProfileList.profileNotListed')
+    : otherSites ? t('discoveryProfileList.emptySite') : t('discoveryProfileList.empty');
 
   // Row pieces shared by the desktop table and the mobile cards.
   const renderSubnets = (profile: DiscoveryProfile) => (
@@ -141,9 +152,9 @@ export default function DiscoveryProfileList({
       >
         <List className="h-4 w-4" />
       </button>
-      <button
+      {onRun && <button
         type="button"
-        onClick={() => onRun?.(profile)}
+        onClick={() => onRun(profile)}
         disabled={runningProfileId === profile.id}
         aria-label={runLabel}
         aria-busy={runningProfileId === profile.id}
@@ -155,23 +166,23 @@ export default function DiscoveryProfileList({
         ) : (
           <Play className="h-4 w-4" />
         )}
-      </button>
-      <button
+      </button>}
+      {onEdit && <button
         type="button"
-        onClick={() => onEdit?.(profile)}
+        onClick={() => onEdit(profile)}
         className="flex h-8 w-8 items-center justify-center rounded-md border hover:bg-muted"
         title={t('discoveryProfileList.actions.editProfile')}
       >
         <Pencil className="h-4 w-4" />
-      </button>
-      <button
+      </button>}
+      {onDelete && <button
         type="button"
-        onClick={() => onDelete?.(profile)}
+        onClick={() => onDelete(profile)}
         className="flex h-8 w-8 items-center justify-center rounded-md border border-destructive/30 text-destructive hover:bg-destructive/10"
         title={t('discoveryProfileList.actions.deleteProfile')}
       >
         <Trash2 className="h-4 w-4" />
-      </button>
+      </button>}
     </div>
     );
   };
@@ -182,7 +193,7 @@ export default function DiscoveryProfileList({
         <div>
           <h2 className="text-lg font-semibold">{t('discoveryProfileList.title')}</h2>
           <p className="text-sm text-muted-foreground">
-            {t('discoveryProfileList.configuredCount', { count: profiles.length })}
+            {t('discoveryProfileList.configuredCount', { count: allProfiles.length })}
           </p>
         </div>
         <div className="text-xs text-muted-foreground">
@@ -190,9 +201,29 @@ export default function DiscoveryProfileList({
         </div>
       </div>
 
-      {error && profiles.length > 0 && (
+      {error && allProfiles.length > 0 && (
         <div className="mt-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
           {error}
+        </div>
+      )}
+
+      {filters.profile && (
+        <div
+          className="mt-4 flex items-center gap-2 rounded-md border border-primary/30 bg-primary/5 px-3 py-2 text-sm"
+          data-testid="discovery-profiles-filter"
+        >
+          <span>
+            {profiles.length > 0
+              ? t('discoveryProfileList.onlyProfile', { name: profiles[0].name })
+              : t('discoveryProfileList.profileNotListed')}
+          </span>
+          <button
+            type="button"
+            onClick={() => setFilters({ profile: undefined })}
+            className="ml-auto rounded-md px-2 py-0.5 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
+          >
+            {t('discoveryProfileList.actions.showAll')}
+          </button>
         </div>
       )}
 
@@ -214,7 +245,7 @@ export default function DiscoveryProfileList({
               {profiles.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="px-4 py-6 text-center text-sm text-muted-foreground">
-                    {t('discoveryProfileList.empty')}
+                    {emptyText}
                   </td>
                 </tr>
               ) : (
@@ -241,7 +272,7 @@ export default function DiscoveryProfileList({
           profiles.length === 0 ? (
             <DataCard>
               <p className="py-2 text-center text-sm text-muted-foreground">
-                {t('discoveryProfileList.empty')}
+                {emptyText}
               </p>
             </DataCard>
           ) : (

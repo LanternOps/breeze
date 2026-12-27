@@ -62,6 +62,53 @@ describe('the queue hash', () => {
   });
 });
 
+describe('the tab of the open ticket', () => {
+  it('reads and writes tab=details, and nothing for the conversation', () => {
+    const q = { ...DEFAULT_QUEUE_HASH, selection: 'T-1', ticketTab: 'details' as const };
+    expect(parseQueueHash('T-1&tab=details')).toEqual(q);
+    expect(parseQueueHash('tab=details&T-1')).toEqual(q);
+    expect(hashFor(q)).toBe('#T-1&tab=details');
+    expect(hashFor({ selection: 'T-1' })).toBe('#T-1');
+  });
+
+  it.each(['tab=details', 'tab=conversation', 'tab=', 'tab=T-2', 'tab=T-2&tab=details'])('%s is never read as a ticket number', (tab) => {
+    expect(parseQueueHash(tab).selection).toBeNull();
+    expect(parseQueueHash(`T-1&${tab}`).selection).toBe('T-1');
+  });
+
+  it('a tab nobody knows is the conversation, and the next write drops it', () => {
+    for (const tab of ['tab=conversation', 'tab=', 'tab=Details', 'tab=notes']) {
+      expect(parseQueueHash(`T-1&${tab}&sort=due`)).toEqual({ ...DEFAULT_QUEUE_HASH, selection: 'T-1', sort: 'due' });
+      expect(hashFor(parseQueueHash(`T-1&${tab}&sort=due`))).toBe('#T-1&sort=due');
+    }
+  });
+
+  it('a link to a comment opens the conversation, whatever tab= says', () => {
+    for (const hash of ['T-1&tab=details&comment=c1', 'T-1&comment=c1&tab=details']) {
+      expect(parseQueueHash(hash)).toEqual({ ...DEFAULT_QUEUE_HASH, selection: 'T-1', comment: 'c1' });
+    }
+  });
+
+  it('belongs to an open ticket: the board has none, nor has another organization', () => {
+    expect(hashFor({ selection: null, ticketTab: 'details', sort: 'due' })).toBe('#sort=due');
+    expect(hashAcrossOrgSwitch('#T-1&tab=details&sort=due')).toBe('sort=due');
+  });
+
+  // Every form a link to the queue has: the same view with the tab as without.
+  it.each([
+    'T-1', 'T-1&queue=mine', 'T-1&sort=due', 'T-1&site=', 'T-1&site=not-a-uuid', 'T-1&q=vpn', 'T-1&merged=1', 'T-1&x=1',
+    `T-1&${filters(is('priority', 'high'))}`, 'T-1&filters=garbage', 'T-1&type=problem', 'T-1&imported=1', 'T-1&wantsPerson=1',
+    'T-1&unreadReplies=1', 'T-1&waitingForTechnician=1', 'T-1&type=banana',
+    '33333333-3333-4333-8333-333333333333&sort=due',
+  ])('%s opens the same view with tab=details', (hash) => {
+    const plain = parseQueueHash(hash);
+    const tabbed = parseQueueHash(`${hash}&tab=details`);
+    expect(tabbed).toEqual({ ...plain, ticketTab: 'details' });
+    expect(parseQueueHash(hashFor(tabbed).slice(1))).toEqual(tabbed);
+    expect(canonicalQueueHash(hashFor(tabbed))).toBe(hashFor(tabbed));
+  });
+});
+
 describe('links from before the filter bar', () => {
   it.each(['incident', 'service_request', 'problem', 'change'] as const)('translates type=%s', (type) => {
     expect(parseQueueHash(`type=${type}`)).toEqual({ ...DEFAULT_QUEUE_HASH, filter: all(is('type', type)) });

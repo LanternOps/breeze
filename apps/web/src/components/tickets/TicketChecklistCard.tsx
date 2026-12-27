@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
 import { useIsOrganizationScope } from '../../lib/partnerOnlyFeatures';
 import { handleActionError } from '../../lib/runAction';
+import { useTicketMessageText } from './ticketActionContext';
 import { runClientAction } from '../../lib/runClientAction';
 import { watchOutcome } from '../../lib/billingWrite';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
@@ -53,6 +54,7 @@ const FRIENDLY: Record<string, string> = {
 
 export default function TicketChecklistCard({ ticketId, mode = 'full', onCountsChange, canSavePartnerWide = false, readOnly = false }: Props) {
   const { t } = useTranslation('checklists');
+  const messageText = useTicketMessageText();
   const [items, setItems] = useState<ChecklistItem[]>([]);
   // Checklists are partner-only on the API; an organization-scope token would
   // only collect 403s (#13578), so the card makes no request and renders nothing.
@@ -190,7 +192,7 @@ export default function TicketChecklistCard({ ticketId, mode = 'full', onCountsC
       const detail = newDetail.trim();
       const created = await runClientAction(
         () => addChecklistItem(fetchWithAuth, ticketId, { label, ...(detail ? { detail } : {}) }),
-        { errorFallback: t('errors.saveFailed') },
+        { toastText: messageText(), errorFallback: t('errors.saveFailed') },
       );
       setItems((prev) => [...prev, created]);
       setNewLabel('');
@@ -208,7 +210,7 @@ export default function TicketChecklistCard({ ticketId, mode = 'full', onCountsC
     try {
       const next = await runClientAction(
         () => patchChecklistItem(fetchWithAuth, item.id, { done: !item.done }),
-        { errorFallback: t('errors.saveFailed'), friendly },
+        { toastText: messageText(), errorFallback: t('errors.saveFailed'), friendly },
       );
       setItems((prev) => prev.map((i) => (i.id === next.id ? next : i)));
     } catch (err) {
@@ -239,7 +241,7 @@ export default function TicketChecklistCard({ ticketId, mode = 'full', onCountsC
       const detail = editDetail.trim();
       const next = await runClientAction(
         () => patchChecklistItem(fetchWithAuth, editingId, { label, detail: detail ? detail : null }),
-        { errorFallback: t('errors.saveFailed'), friendly },
+        { toastText: messageText(), errorFallback: t('errors.saveFailed'), friendly },
       );
       setItems((prev) => prev.map((i) => (i.id === next.id ? next : i)));
       cancelEdit();
@@ -253,9 +255,10 @@ export default function TicketChecklistCard({ ticketId, mode = 'full', onCountsC
   const remove = async (id: string) => {
     if (busy) return;
     setBusy(true);
-    const outcome = watchOutcome();
+    const outcome = watchOutcome(messageText());
     try {
       await runClientAction(() => deleteChecklistItem(fetchWithAuth, id), {
+        toastText: messageText(),
         errorFallback: t('errors.saveFailed'),
         friendly,
         suppressErrorToast: outcome.suppressErrorToast,
@@ -283,7 +286,7 @@ export default function TicketChecklistCard({ ticketId, mode = 'full', onCountsC
     try {
       const summary = await runClientAction(
         () => reorderChecklist(fetchWithAuth, ticketId, reordered.map((i) => i.id)),
-        { errorFallback: t('errors.reorderFailed') },
+        { toastText: messageText(), errorFallback: t('errors.reorderFailed') },
       );
       setItems(summary.items);
     } catch (err) {
@@ -309,7 +312,7 @@ export default function TicketChecklistCard({ ticketId, mode = 'full', onCountsC
             templateId: pickedTemplateId,
             mode: applyMode,
           }),
-        { errorFallback: t('templates.errors.applyFailed'), friendly: applyFriendly },
+        { toastText: messageText(), errorFallback: t('templates.errors.applyFailed'), friendly: applyFriendly },
       );
       // Refresh from the returned summary rather than re-fetching.
       setItems(summary.items);
@@ -340,6 +343,7 @@ export default function TicketChecklistCard({ ticketId, mode = 'full', onCountsC
             ownerScope: savePartnerWide ? 'partner' : 'organization',
           }),
         {
+          toastText: messageText(),
           errorFallback: t('templates.errors.saveAsFailed'),
           friendly: saveFriendly,
           successMessage: (r) => {

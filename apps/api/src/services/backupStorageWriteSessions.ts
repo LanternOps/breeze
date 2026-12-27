@@ -95,8 +95,10 @@ import {
   HeadBucket,
   STORAGE_HEAD_CONCURRENCY,
   STORAGE_SESSION_CALL_BURST,
+  STORAGE_SESSION_CALLS_PER_MINUTE,
   STORAGE_SESSION_MAX_BATCH,
   STORAGE_SESSION_OBJECT_BURST,
+  STORAGE_SESSION_OBJECT_MAX_RATE,
   storageSessionControlRate,
 } from './backupStorageSessionBudget';
 import { drizzleBrokeredReadStore } from './backupStorageSessionStore';
@@ -119,14 +121,27 @@ import { BACKUP_WRITE_GATED_COMMAND_TYPES, MIN_BACKUP_WRITE_PROTOCOL_VERSION } f
 
 export const STORAGE_WRITE_CAPABILITIES = ['resolve_batch', 'renew', 'put', 'multipart', 'list', 'delete', 'resume', 'digest_put', 'head'] as const;
 export const STORAGE_WRITE_PART_SIZE_BYTES = 64 * 1024 * 1024;
-/** Lifetime ceilings of one write session (calls, and presigned URLs issued). */
-export const STORAGE_WRITE_SESSION_MAX_CALLS = 200_000;
-export const STORAGE_WRITE_SESSION_MAX_OBJECTS = 2_000_000;
+/**
+ * What one seed slice may spend (calls, and presigned URLs issued). The helper
+ * ends the slice before that, and has the same numbers built in.
+ */
+export const STORAGE_WRITE_SLICE_MAX_CALLS = 200_000;
+export const STORAGE_WRITE_SLICE_MAX_OBJECTS = 2_000_000;
 /**
  * Absolute session deadline: the longest a backup job may run before the
  * stale-job reaper fails it (its absolute timeout, 24 h).
  */
 export const STORAGE_WRITE_SESSION_DEADLINE_MS = 24 * 60 * 60 * 1000;
+/**
+ * Lifetime ceilings of one write session. An ordinary backup cannot plan for
+ * them and fails when it meets one, so the rate limit and the deadline must
+ * always end the session first: they are what the highest rate allows until
+ * the deadline (backupStorageSessionBudget.ts sizes read sessions the same way).
+ */
+export const STORAGE_WRITE_SESSION_MAX_CALLS =
+  STORAGE_SESSION_CALL_BURST + STORAGE_SESSION_CALLS_PER_MINUTE * (STORAGE_WRITE_SESSION_DEADLINE_MS / 60_000);
+export const STORAGE_WRITE_SESSION_MAX_OBJECTS =
+  STORAGE_SESSION_OBJECT_BURST + STORAGE_SESSION_OBJECT_MAX_RATE * (STORAGE_WRITE_SESSION_DEADLINE_MS / 1000);
 export const STORAGE_WRITE_LIST_MAX_KEYS = 1000;
 export const STORAGE_WRITE_DELETE_MAX_KEYS = 1000;
 /** The helper's publish lease object; the only key deletable after sealing. */
@@ -289,7 +304,7 @@ export function buildWriteEnvelope(input: {
     snapshotId: input.snapshotId,
     capabilities: [...STORAGE_WRITE_CAPABILITIES, ...(input.manifestSegments ? ['manifest_segments_v1'] : [])],
     ...(input.seedSlice ? {
-      limits: { maxCalls: STORAGE_WRITE_SESSION_MAX_CALLS, maxResolvedObjects: STORAGE_WRITE_SESSION_MAX_OBJECTS },
+      limits: { maxCalls: STORAGE_WRITE_SLICE_MAX_CALLS, maxResolvedObjects: STORAGE_WRITE_SLICE_MAX_OBJECTS },
     } : {}),
     maxBatch: STORAGE_SESSION_MAX_BATCH,
     partSizeBytes: STORAGE_WRITE_PART_SIZE_BYTES,

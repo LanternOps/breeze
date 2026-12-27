@@ -1,8 +1,13 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
 
 import PatchList, { type Patch } from './PatchList';
+import { encodeListFilter } from '../shared/list/useListHashState';
+
+// The list keeps its filter, sort and page in the address.
+beforeEach(() => window.history.replaceState({}, '', '/patches#patches'));
+const linkWith = (field: string, value: string) => window.history.replaceState({}, '', `/patches#patches&patches.filters=${encodeListFilter({ operator: 'AND', conditions: [{ field, operator: 'equals', value }] })}`);
 
 function makePatch(overrides: Partial<Patch> = {}): Patch {
   return {
@@ -71,7 +76,8 @@ describe('PatchList decisions', () => {
     fireEvent.click(desktop().getByTestId('patch-row-by-ring-review'));
     expect(onReview).toHaveBeenCalledWith(patch);
 
-    fireEvent.change(screen.getByLabelText('Approval status'), { target: { value: 'pending' } });
+    linkWith('status', 'pending');
+    fireEvent(window, new HashChangeEvent('hashchange'));
     expect(renderedTitles()).toEqual(['Waits']);
   });
 
@@ -155,21 +161,14 @@ describe('PatchList name column keeps a readable width (#14316)', () => {
   });
 });
 
-describe('PatchList filter selects accessible name (#7156)', () => {
-  it('gives the severity and status filter selects a real accessible name', () => {
+describe('PatchList filter bar', () => {
+  it('offers each field by its name, and names the search by what it looks in', () => {
     render(<PatchList patches={[]} />);
-
-    expect(screen.getByRole('combobox', { name: 'Severity' })).toBeInTheDocument();
-    expect(screen.getByRole('combobox', { name: 'Approval status' })).toBeInTheDocument();
-  });
-
-  it('gives the source and os "more filters" selects a real accessible name once expanded', () => {
-    render(<PatchList patches={[]} />);
-
-    fireEvent.click(screen.getByRole('button', { name: /more filters/i }));
-
-    expect(screen.getByRole('combobox', { name: 'Source' })).toBeInTheDocument();
-    expect(screen.getByRole('combobox', { name: 'Operating system' })).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Search by name, package ID, KB or CVE' })).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('patches-filter-bar-add'));
+    for (const [field, label] of [['severity', 'Severity'], ['status', 'Approval status'], ['os', 'Operating system'], ['source', 'Source']]) {
+      expect(screen.getByTestId(`patches-filter-bar-field-${field}`)).toHaveTextContent(label!);
+    }
   });
 });
 
@@ -236,11 +235,11 @@ describe('PatchList severity (#3758)', () => {
   });
 
   it('offers "Unrated" as a severity filter option', () => {
-    render(<PatchList patches={[]} />);
+    linkWith('severity', 'unrated');
+    render(<PatchList patches={[makePatch({ title: 'Rated' }), makePatch({ id: 'u', title: 'Not rated', severity: 'unrated' })]} />);
 
-    const filter = screen.getByDisplayValue(/all severities/i) as HTMLSelectElement;
-    const optionLabels = Array.from(filter.options).map(o => o.textContent);
-    expect(optionLabels).toContain('Unrated');
+    expect(screen.getByTestId('patches-filter-bar-chip-severity')).toHaveTextContent('Severity is Unrated');
+    expect(renderedTitles()).toEqual(['Not rated']);
   });
 });
 
@@ -451,13 +450,8 @@ describe('PatchList select-all across pages (#3157)', () => {
         })
       ),
     ];
+    linkWith('severity', 'critical');
     render(<PatchList patches={patches} onBulkApprove={async () => {}} />);
-
-    // The severity <select> owns the "All severities" option.
-    const severitySelect = screen
-      .getByRole('option', { name: 'All Severities' })
-      .closest('select') as HTMLSelectElement;
-    fireEvent.change(severitySelect, { target: { value: 'critical' } });
     fireEvent.click(selectAllHeader());
     fireEvent.click(screen.getByTestId('patch-select-all-matching'));
 
@@ -473,7 +467,7 @@ describe('PatchList unapprove (#5585)', () => {
     const patch = makePatch({ id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', approvalStatus: 'approved' });
     const onUnapprove = vi.fn();
 
-    render(<PatchList patches={[patch]} onUnapprove={onUnapprove} />);
+    render(<PatchList patches={[patch]} onDeploy={vi.fn()} onUnapprove={onUnapprove} />);
 
     const desktop = within(screen.getByTestId('responsive-table-desktop'));
     const button = desktop.getByTestId(`patch-row-${patch.id}-unapprove`);

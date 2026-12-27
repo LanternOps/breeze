@@ -85,6 +85,7 @@
     "policyRefused": "La politique d'approbation de votre organisation exige une vérification renforcée pour approuver cette action. Elle est toujours en attente : approuvez-la sur la page Approbations.",
     "openInApprovals": "Ouvrir dans Approbations",
     "codeRejected": "Ce code n'a pas été accepté. Chaque code ne fonctionne qu'une seule fois : attendez le prochain code de votre application d'authentification, puis réessayez.",
+    "partnerApproverRequired": "Cette action relève du partenaire : elle doit donc être approuvée par une personne du partenaire, et non par l'organisation concernée.",
     "approverScopeRequired": "Cette approbation concerne toutes les organisations du partenaire : elle nécessite donc un approbateur au niveau du partenaire ayant accès à toutes les organisations.",
     "noApproverDevice": "Approuver votre propre demande nécessite Touch ID / Windows Hello.",
     "freshFactorRequired": "Cette vérification exige une nouvelle confirmation par clé d'accès (Touch ID, Windows Hello ou une clé matérielle) pour cette approbation. Réessayez.",

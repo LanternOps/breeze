@@ -185,10 +185,10 @@ export const INTENT_ROW_PARTNER_WIDE: Readonly<Record<string, string>> = {
   'manage_ticket_checklist_templates:create': 'Tier 3 only when partner-owned',
 };
 
-export const DEVICE_TARGETED = 'names a device through `deviceArgs`: MCP resolves the device org, and chat is a separate decision from this row registry';
+export const DEVICE_TARGETED = 'names a device through `deviceArgs`: the device picks the org, over MCP (`mcpExecutionOrg.ts`) and in chat (`intentDeviceTarget.ts`)';
 
 /**
- * Tier-3 id-taking actions that stay where they file today, each with its reason. Keyed like
+ * Tier-3 id-taking actions that no ROW places, each with its reason. Keyed like
  * `INTENT_ROW_PARTNER_WIDE`, except that a device-targeted tool may be keyed whole.
  */
 export const INTENT_ROW_LEFT: Readonly<Record<string, string>> = {
@@ -269,13 +269,21 @@ export type IntentRowOwner = { orgId: string | null; partnerId: string | null };
 
 const NO_OWNER: IntentRowOwner = { orgId: null, partnerId: null };
 
+const rowEntryFor = (toolName: string, input: Record<string, unknown>): IntentRowEntry | undefined =>
+  INTENT_ROW_TARGET[toolName]?.find((candidate) => candidate.actions === 'all' || candidate.actions.includes(input.action as string));
+
+/** The argument that names the row of this call, or null when no row places it. */
+export function intentRowArgument(toolName: string, input: Record<string, unknown>): string | null {
+  return rowEntryFor(toolName, input)?.arg ?? null;
+}
+
 /**
  * The owner of the row this call names, or null when it names none (no entry, or no id, and
  * the handler answers). A row that does not exist, and an id that could not be one, have no
  * owner. Throws when the read fails, and the caller decides.
  */
 export async function resolveIntentRowTarget(toolName: string, input: Record<string, unknown>): Promise<IntentRowOwner | null> {
-  const entry = INTENT_ROW_TARGET[toolName]?.find((candidate) => candidate.actions === 'all' || candidate.actions.includes(input.action as string));
+  const entry = rowEntryFor(toolName, input);
   if (!entry) return null;
   const raw = entry.firstOfArray && Array.isArray(input[entry.arg]) ? (input[entry.arg] as unknown[])[0] : input[entry.arg];
   if (typeof raw !== 'string' || raw.length === 0) return null;

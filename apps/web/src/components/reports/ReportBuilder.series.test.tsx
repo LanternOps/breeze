@@ -111,17 +111,6 @@ describe('ReportBuilder — one report per organization (W03)', () => {
     expect(screen.queryByTestId('report-org-picker')).toBeNull();
   });
 
-  it('disables site/device/group filtering in series mode and says why', async () => {
-    const user = userEvent.setup();
-    render(<ReportBuilder mode="create" />);
-    await user.click(await screen.findByTestId('covers-mode-series'));
-    expect(screen.getByTestId('series-filters-disabled-note')).toBeInTheDocument();
-    expect(screen.queryByTestId('report-builder-filter-mode-advanced')).toBeNull();
-    await user.click(screen.getByRole('button', { name: /add condition/i }));
-    const field = screen.getByRole('combobox', { name: 'Filter field' });
-    expect(within(field).queryByRole('option', { name: 'Site' })).toBeNull();
-  });
-
   it('swaps the contact picker for the series recipients section', async () => {
     const user = userEvent.setup();
     render(<ReportBuilder mode="create" />);

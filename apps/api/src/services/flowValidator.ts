@@ -35,6 +35,7 @@ import {
   flowDocumentV2InputSchema,
   flowTriggersOf,
   isFlowBuiltin,
+  isValidIanaTimezone,
   templateLeafKinds,
   type FlowDocument,
   type FlowIssue,
@@ -100,9 +101,23 @@ export interface FlowValidationContext {
    * also be inside it. Absent for enable, read-back and run-time checks.
    */
   callerReach?: ReferenceCallerReach;
+  /**
+   * The definition the flow holds now, when an existing draft is saved or
+   * validated: a target filter that no run uses is then a warning if the flow
+   * already holds it, so the rest of the draft stays editable. Absent for a
+   * new flow, enable and read-back, where it is an error.
+   */
+  storedDefinition?: unknown;
 }
 
 export type FlowDocumentValidation = FlowValidationResult & { document?: FlowDocument };
+
+/** The `target` of every step in a stored definition, which may be any JSON. */
+function stepTargetsOf(definition: unknown): unknown[] {
+  const steps = (definition as { steps?: unknown } | null)?.steps;
+  if (!Array.isArray(steps)) return [];
+  return steps.map((step) => (step as { input?: { target?: unknown } } | null)?.input?.target).filter((target) => target !== undefined);
+}
 
 type StepTier = 1 | 2 | 3 | null;
 
@@ -211,15 +226,6 @@ function result(issues: FlowIssue[], steps: FlowStepSummary[], document?: FlowDo
   };
 }
 
-function isValidTimeZone(tz: string): boolean {
-  try {
-    new Intl.DateTimeFormat('en-US', { timeZone: tz });
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 const KNOWN_EVENTS: ReadonlySet<string> = new Set(Object.values(EVENT_TYPES) as string[]);
 
 /**
@@ -269,7 +275,7 @@ function triggerIssues(document: FlowDocument, owner: ToolOwnerRef): FlowIssue[]
         break;
       }
       case 'schedule':
-        if (!isValidTimeZone(trigger.timezone)) {
+        if (!isValidIanaTimezone(trigger.timezone)) {
           issues.push(issue('schema', `Unknown time zone '${trigger.timezone}'.`, { pointer: `${base}/timezone` }));
         }
         break;
@@ -349,6 +355,7 @@ export async function validateFlowDocument(doc: unknown, ctx: FlowValidationCont
         ...(fleetGroupChecks ? { fleetGroupChecks } : {}),
         ...(ctx.scriptReadExecutor ? { scriptReadExecutor: ctx.scriptReadExecutor } : {}),
         ...(ctx.callerReach ? { callerReach: ctx.callerReach } : {}),
+        ...(ctx.storedDefinition ? { storedTargets: stepTargetsOf(ctx.storedDefinition) } : {}),
       }));
       tier = builtinStepTier(step, catalog);
     } else if (entry.source === 'tenant') {

@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   work: vi.fn(), dispatch: vi.fn().mockResolvedValue({ sent: 1, failed: 0 }),
   orphan:vi.fn(), expiry: vi.fn(), register: vi.fn(), collection: vi.fn(), controls: vi.fn(),
   drain: vi.fn().mockResolvedValue(undefined), observe: vi.fn(),
+  contractInvoices: vi.fn().mockResolvedValue({ done: 0, retry: 0, failed: 0 }),
 }));
 vi.mock('bullmq', () => ({
   Queue: class { add = mocks.add; close = mocks.close; },
@@ -19,6 +20,7 @@ vi.mock('../services/autopay/cardExpiryCheck', () => ({ checkExpiringAutopayCard
 vi.mock('../services/redis', () => ({ getBullMQConnection: () => ({}) }));
 vi.mock('../services/autopay/noticeOutbox', () => ({ dispatchPendingBillingNotices: mocks.dispatch }));
 vi.mock('../services/autopay/merge', () => ({ drainAutopayMethodDetaches: mocks.drain }));
+vi.mock('../services/contractAutoIssue', () => ({ drainContractAutoIssues: mocks.contractInvoices }));
 vi.mock('./workerObservability', () => ({ attachWorkerObservability: mocks.observe }));
 import { initializeAutopayWorkers, shutdownAutopayWorkers, processNoticeDispatch, processAutopayJob } from './autopayWorker';
 import { jobSchedule } from './scheduleRegistry';
@@ -94,6 +96,15 @@ describe('autopay worker registration', () => {
 
 it('retains dispatch counts when detach drain fails', async () => {
   mocks.drain.mockRejectedValueOnce(new Error('detach database down'));
+  await expect(processNoticeDispatch()).resolves.toEqual({ sent: 1, failed: 0 });
+});
+it('finishes contract invoices in the same tick, and neither part stops the other (#15344)', async () => {
+  await processNoticeDispatch();
+  expect(mocks.contractInvoices).toHaveBeenCalledOnce();
+  mocks.dispatch.mockRejectedValueOnce(new Error('dispatch database down'));
+  await expect(processNoticeDispatch()).rejects.toThrow('dispatch database down');
+  expect(mocks.contractInvoices).toHaveBeenCalledTimes(2);
+  mocks.contractInvoices.mockRejectedValueOnce(new Error('contract database down'));
   await expect(processNoticeDispatch()).resolves.toEqual({ sent: 1, failed: 0 });
 });
 it('still drains when dispatch fails and surfaces failed counts', async () => {

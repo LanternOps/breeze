@@ -3,8 +3,10 @@ import { GripVertical } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { ActionMenu, type ActionMenuItem } from '@/components/shared/ActionMenu';
+import { EntityLink } from '@/components/shared/EntityLink';
 import { DataCard, ResponsiveTable } from '@/components/shared/ResponsiveTable';
 import { SortableTh } from '@/components/shared/SortableTh';
+import { usePermissions } from '@/lib/permissions';
 import { FALLBACK_STATUS_CLASS, statusColors, statusLabelKeys } from '@/lib/orgStatus';
 import {
   purgeCountdownDays,
@@ -29,7 +31,7 @@ export interface AccountBoardTableProps {
   columns: BoardColumn[];
   sort: BoardSort;
   onSortChange: (sort: BoardSort) => void;
-  /** Roving tabindex: the one row whose name link, handle and menu trigger are in the Tab order. */
+  /** Roving tabindex: the one row whose name link, numbers, badges, handle and menu trigger are in the Tab order. */
   activeRowId: string | null;
   onRowKeyDown: (event: KeyboardEvent<HTMLAnchorElement>, index: number) => void;
   registerRowRef: (orgId: string, el: HTMLAnchorElement | null) => void;
@@ -68,6 +70,7 @@ export function AccountBoardTable({
 }: AccountBoardTableProps) {
   const { t } = useTranslation('organizations');
   const { t: tSettings } = useTranslation('settings');
+  const { can } = usePermissions();
   const showSetup = !archivedView && columns.includes('setup');
   const showAccount = !archivedView && columns.includes('account');
   const showIntegrations = !archivedView && columns.includes('integrations');
@@ -115,6 +118,14 @@ export function AccountBoardTable({
     </a>
   );
 
+  /** A number of the row as a link to its tab of the record; text when this person's record has no such tab. */
+  const renderCount = (org: Organization, tab: 'devices' | 'sites' | 'tickets', text: string, className?: string) =>
+    tab === 'sites' || can(tab, 'read') ? (
+      <EntityLink kind="org" id={org.id} hash={tab} name={text} tone="muted" tabIndex={rowTabIndex(org)} className={className} />
+    ) : (
+      <span className={className}>{text}</span>
+    );
+
   const renderMeta = (row: BoardRow) => {
     const org = row.org;
     const sites = row.readiness?.setup.sites;
@@ -145,8 +156,8 @@ export function AccountBoardTable({
                 {t('orgBoard.meta.workspace')}
               </span>
             )}
-            {shouldShowDeviceCount(org.deviceCount) && <span>{t('orgBoard.meta.devices', { count: org.deviceCount })}</span>}
-            {typeof sites === 'number' && <span>{t('orgBoard.meta.sites', { count: sites })}</span>}
+            {shouldShowDeviceCount(org.deviceCount) && renderCount(org, 'devices', t('orgBoard.meta.devices', { count: org.deviceCount }))}
+            {typeof sites === 'number' && renderCount(org, 'sites', t('orgBoard.meta.sites', { count: sites }))}
           </>
         )}
       </span>
@@ -160,9 +171,12 @@ export function AccountBoardTable({
     if (!tickets) return <span className="text-muted-foreground">—</span>;
     return (
       <span className="block" data-testid={`org-board-tickets-${row.org.id}`}>
-        <span className={`text-sm tabular-nums ${tickets.open === 0 ? 'text-muted-foreground' : 'font-medium'}`}>
-          {t('orgBoard.tickets.open', { count: tickets.open })}
-        </span>
+        {renderCount(
+          row.org,
+          'tickets',
+          t('orgBoard.tickets.open', { count: tickets.open }),
+          `text-sm tabular-nums ${tickets.open === 0 ? 'text-muted-foreground' : 'font-medium text-foreground'}`,
+        )}
         {(tickets.awaitingCustomer > 0 || tickets.slaBreached > 0) && (
           <span className="mt-0.5 flex flex-wrap gap-x-2 text-xs">
             {tickets.awaitingCustomer > 0 && (
@@ -296,7 +310,7 @@ export function AccountBoardTable({
               )}
               {showIntegrations && (
                 <td className="px-3 py-3">
-                  <IntegrationBadges row={row} psaProvider={psaProvider} />
+                  <IntegrationBadges row={row} psaProvider={psaProvider} tabIndex={rowTabIndex(org)} />
                 </td>
               )}
               {showTickets && <td className="px-3 py-3">{renderTickets(row)}</td>}
@@ -340,7 +354,7 @@ export function AccountBoardTable({
             <div className="mt-3">
               <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t('orgBoard.columns.integrations')}</p>
               <div className="mt-1">
-                <IntegrationBadges row={row} psaProvider={psaProvider} testIdPrefix="org-board-card-badge" />
+                <IntegrationBadges row={row} psaProvider={psaProvider} tabIndex={rowTabIndex(org)} testIdPrefix="org-board-card-badge" />
               </div>
             </div>
           )}

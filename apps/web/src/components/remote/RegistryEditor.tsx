@@ -26,6 +26,7 @@ import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { ActionError } from '@/lib/runAction';
+import { usePermissions } from '@/lib/permissions';
 import { UnverifiedOperationError } from './fileOperations';
 import { formatRegistryNumber, parseRegistryNumber, registryNumberBits } from './registryNumbers';
 
@@ -748,6 +749,15 @@ export default function RegistryEditor({
 }: RegistryEditorProps) {
   const { t } = useTranslation('remote');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
+  // The API holds every registry change to `scripts:execute`, as it does running a
+  // script. Null while the permissions are not known: the API decides then.
+  const { permissions, can } = usePermissions();
+  const readOnlyReason = permissions !== undefined && !can('scripts', 'execute')
+    ? t('registryEditor.readOnlyReason') : null;
+  // Not `disabled`, which would hide the reason from the keyboard. A button that
+  // shows only an icon also needs an `aria-label`: its title may be the reason.
+  const writeControl = (title: string, blocked: string | null = readOnlyReason) =>
+    ({ title: blocked ?? title, 'aria-disabled': blocked !== null || undefined });
   // State
   const [currentHive, setCurrentHive] = useState<string>('HKEY_LOCAL_MACHINE');
   const [currentPath, setCurrentPath] = useState<string>('');
@@ -996,6 +1006,7 @@ export default function RegistryEditor({
 
   // Value operations
   const handleEditValue = (value: RegistryValue) => {
+    if (readOnlyReason) return;
     if (!wasReadExactly(value) || !fitsTheDialog(value)) return;
     setEditingValue(value);
     setIsNewValue(false);
@@ -1003,6 +1014,7 @@ export default function RegistryEditor({
   };
 
   const handleNewValue = () => {
+    if (readOnlyReason) return;
     setEditingValue(null);
     setIsNewValue(true);
     setShowValueEditor(true);
@@ -1155,17 +1167,19 @@ export default function RegistryEditor({
               <button
                 type="button"
                 onClick={handleNewValue}
-                className="flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-md hover:bg-muted"
-                title={t('registryEditor.newValue')}
+                data-testid="registry-new-value"
+                className="flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-md hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+                {...writeControl(t('registryEditor.newValue'))}
               >
                 <Plus className="h-4 w-4" />
                 {t('registryEditor.value')}
               </button>
               <button
                 type="button"
-                onClick={() => setShowCreateKey(true)}
-                className="flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-md hover:bg-muted"
-                title={t('registryEditor.newKey')}
+                onClick={() => !readOnlyReason && setShowCreateKey(true)}
+                data-testid="registry-new-key"
+                className="flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-md hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+                {...writeControl(t('registryEditor.newKey'))}
               >
                 <Plus className="h-4 w-4" />
                 {t('registryEditor.key')}
@@ -1173,15 +1187,24 @@ export default function RegistryEditor({
               {currentPath && (
                 <button
                   type="button"
-                  onClick={() => setDeleteTarget({ type: 'key', name: currentPath.split('\\').pop() || '' })}
-                  className="flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium text-red-600 rounded-md hover:bg-red-50 dark:hover:bg-red-900/20"
-                  title={t('registryEditor.deleteKey')}
+                  onClick={() => !readOnlyReason && setDeleteTarget({ type: 'key', name: currentPath.split('\\').pop() || '' })}
+                  data-testid="registry-delete-key"
+                  className="flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium text-red-600 rounded-md hover:bg-red-50 dark:hover:bg-red-900/20 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+                  aria-label={t('registryEditor.deleteKey')}
+                  {...writeControl(t('registryEditor.deleteKey'))}
                 >
                   <Trash2 className="h-4 w-4" />
                 </button>
               )}
             </div>
           </div>
+
+          {/* Reading needs devices:execute: without it the errors say what is wrong. */}
+          {readOnlyReason && can('devices', 'execute') && (
+            <p data-testid="registry-read-only" className="border-b bg-muted/40 px-4 py-2 text-sm text-muted-foreground">
+              {readOnlyReason}
+            </p>
+          )}
 
           {[actionError, keysError].map((message, index) => message && (
             <div
@@ -1273,8 +1296,8 @@ export default function RegistryEditor({
                     const exact = wasReadExactly(value);
                     const notExactReason = value.type === 'REG_MULTI_SZ'
                       ? t('registryEditor.listNotExactReason') : t('registryEditor.notExactReason');
-                    const reason = !exact ? notExactReason
-                      : fitsTheDialog(value) ? null : t('registryEditor.lineBreaksReason');
+                    const reason = readOnlyReason ?? (!exact ? notExactReason
+                      : fitsTheDialog(value) ? null : t('registryEditor.lineBreaksReason'));
                     const TypeIcon = typeConfig.icon;
 
                     return (
@@ -1314,19 +1337,21 @@ export default function RegistryEditor({
                             <button
                               type="button"
                               onClick={() => handleEditValue(value)}
-                              // Not `disabled`, which would hide the reason from the keyboard.
-                              aria-disabled={reason !== null || undefined}
+                              data-testid="registry-edit-value"
                               className="flex h-7 w-7 items-center justify-center rounded-md hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
-                              title={reason ?? t('common:actions.edit')}
+                              aria-label={t('common:actions.edit')}
+                              {...writeControl(t('common:actions.edit'), reason)}
                             >
                               <Edit3 className="h-3.5 w-3.5" />
                             </button>
                             {value.name !== '(Default)' && (
                               <button
                                 type="button"
-                                onClick={() => setDeleteTarget({ type: 'value', name: value.name, value })}
-                                className="flex h-7 w-7 items-center justify-center rounded-md hover:bg-muted text-red-500"
-                                title={t('common:actions.delete')}
+                                onClick={() => !readOnlyReason && setDeleteTarget({ type: 'value', name: value.name, value })}
+                                data-testid="registry-delete-value"
+                                className="flex h-7 w-7 items-center justify-center rounded-md hover:bg-muted text-red-500 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+                                aria-label={t('common:actions.delete')}
+                                {...writeControl(t('common:actions.delete'))}
                               >
                                 <Trash2 className="h-3.5 w-3.5" />
                               </button>

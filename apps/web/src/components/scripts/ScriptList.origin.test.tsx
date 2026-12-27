@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import '@/lib/i18n';
 
 import ScriptList, { type Script } from './ScriptList';
@@ -28,6 +28,9 @@ const humanScript: Script = {
 };
 
 describe('ScriptList origin column (Task 22)', () => {
+  // The filter is in the address, which the tests of a file share.
+  beforeEach(() => window.history.replaceState(null, '', '/scripts'));
+
   it('renders an Origin column header', () => {
     render(<ScriptList scripts={[aiScript, humanScript]} />);
     expect(within(screen.getByTestId('script-table')).getByRole('columnheader', { name: 'Origin' })).toBeInTheDocument();
@@ -41,7 +44,7 @@ describe('ScriptList origin column (Task 22)', () => {
 
   it('filters by origin', () => {
     render(<ScriptList scripts={[aiScript, humanScript]} />);
-    fireEvent.change(screen.getByTestId('script-origin-filter'), { target: { value: 'ai_proposal' } });
+    fireEvent.click(screen.getByTestId('script-filter-quick-ai-proposal'));
     expect(screen.getByTestId(`script-table-row-${aiScript.id}`)).toBeInTheDocument();
     expect(screen.queryByTestId(`script-table-row-${humanScript.id}`)).not.toBeInTheDocument();
   });
@@ -56,9 +59,9 @@ describe('ScriptList origin column (Task 22)', () => {
     expect(within(screen.getByTestId('script-table')).getByTestId('script-badge-edited-since-review-s3')).toBeInTheDocument();
   });
 
-  it('shows the empty message in place of rows when there is nothing to list', async () => {
+  it('says that there is nothing yet when there is nothing to list', async () => {
     render(<ScriptList scripts={[]} />);
-    expect(await screen.findByTestId('script-no-match')).toHaveTextContent('No scripts found');
+    expect(await screen.findByTestId('script-state-empty')).toBeInTheDocument();
   });
 
   it('shows a neutral "Not reviewed" badge for an AI-proposal script with no originProposalId', () => {

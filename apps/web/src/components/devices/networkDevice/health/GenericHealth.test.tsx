@@ -55,6 +55,21 @@ describe('GenericHealth', () => {
     expect(screen.getByTestId('network-detail-health-row-1.3.6.1.2.1.1.5.0').textContent).toContain('core-sw-01');
   });
 
+  it('says that a walked OID has more values than the one shown, and opens them (F5)', async () => {
+    const onViewMonitoring = vi.fn();
+    const rows = ['10', '20', '30'].map((value, i) => ({ oid: `1.2.3.${i}`, instance: String(i), value, valueType: 'integer', observedAt: AT }));
+    renderCard({ ...base, oids: [
+      oid({ baseOid: '1.2.3', name: 'ifSpeed', mode: 'walk', instances: rows }),
+      oid({ baseOid: '1.2.4', name: 'pair', mode: 'walk', instances: rows.slice(0, 2) }),
+      oid({ baseOid: '1.2.5', name: 'single' }),
+    ] }, { onViewMonitoring });
+    expect(screen.getByTestId('network-detail-health-more-1.2.3')).toHaveTextContent('+2 more values');
+    expect(screen.getByTestId('network-detail-health-more-1.2.4')).toHaveTextContent('+1 more value');
+    expect(screen.queryByTestId('network-detail-health-more-1.2.5')).toBeNull();
+    await userEvent.click(screen.getByTestId('network-detail-health-more-1.2.3'));
+    expect(onViewMonitoring).toHaveBeenCalledOnce();
+  });
+
   it('caps the table and offers the full list on the Monitoring tab', async () => {
     const many: Collection = {
       ...base,

@@ -32,6 +32,7 @@ import {
   type SensitiveDataPolicyOwner,
 } from '../services/sensitiveDataPolicyAuthority';
 import { writeRouteAudit } from '../services/auditEvents';
+import { refusesScheduleTimeZone, scheduleTimeZoneErrorBody, withTrimmedTimeZone } from '../services/scheduleTimeZone';
 import { captureException } from '../services/sentry';
 import {
   recordSensitiveDataRemediationDecision,
@@ -108,7 +109,8 @@ const policyScheduleSchema = z.object({
   type: z.enum(['manual', 'interval', 'cron']).default('manual'),
   intervalMinutes: z.number().int().min(5).max(7 * 24 * 60).optional(),
   cron: z.string().max(120).optional(),
-  timezone: z.string().max(64).optional(),
+  // The scan ignores spaces around it.
+  timezone: z.string().trim().max(64).optional(),
   deviceIds: z.array(z.string().guid()).max(1000).optional(),
 }).strict();
 
@@ -132,6 +134,27 @@ const updatePolicySchema = z.object({
   schedule: policyScheduleSchema.optional(),
   isActive: z.boolean().optional(),
 });
+
+/** The fields of a policy schedule that decide when it runs. */
+const SCHEDULE_KEYS = ['type', 'intervalMinutes', 'cron', 'timezone'] as const;
+
+/**
+ * The refusal for a cron schedule with an unknown time zone, read as the scan
+ * reads it: trimmed, and an empty one or one that is no text means the default,
+ * UTC. The other types do not run by the zone; it is checked when they become cron.
+ * `turnsOn`: the save switches on a policy that runs by this schedule's zone.
+ */
+function scheduleTimeZoneRefusal(next: unknown, stored?: unknown, turnsOn = false) {
+  const schedule = withTrimmedTimeZone(next);
+  if (!isObject(schedule) || schedule.type !== 'cron' || typeof schedule.timezone !== 'string' || schedule.timezone === '') return null;
+  if (!refusesScheduleTimeZone(SCHEDULE_KEYS, schedule, stored, turnsOn)) return null;
+  return scheduleTimeZoneErrorBody('Invalid policy schedule', ['schedule', 'timezone']);
+}
+
+/** Whether the policy runs, at times its schedule's zone decides. */
+function runsByTimeZone(schedule: unknown, isActive: boolean): boolean {
+  return isActiveRecurringPolicy(schedule, isActive) && (schedule as { type?: unknown }).type === 'cron';
+}
 
 function isActiveRecurringPolicy(schedule: unknown, isActive: boolean): boolean {
   if (!isActive || !isObject(schedule)) return false;
@@ -1186,6 +1209,9 @@ sensitiveDataRoutes.post(
       owner = { orgId, partnerId: null };
     }
 
+    const timeZoneRefusal = scheduleTimeZoneRefusal(payload.schedule);
+    if (timeZoneRefusal) return c.json(timeZoneRefusal, 400);
+
     const recurring = isActiveRecurringPolicy(payload.schedule, payload.isActive ?? true);
     let authority: SensitiveDataAuthorityValues | typeof EMPTY_SENSITIVE_DATA_AUTHORITY = EMPTY_SENSITIVE_DATA_AUTHORITY;
     if (recurring) {
@@ -1270,6 +1296,10 @@ sensitiveDataRoutes.put(
     if (!siteRestrictedCallerMayWritePolicy(existing, c.get('permissions') as UserPermissions | undefined, auth.user.id)) {
       return c.json({ error: SITE_RESTRICTED_POLICY_WRITE_MESSAGE }, 403);
     }
+    const turnsOn = runsByTimeZone(payload.schedule ?? existing.schedule, payload.isActive ?? existing.isActive)
+      && !runsByTimeZone(existing.schedule, existing.isActive);
+    const timeZoneRefusal = scheduleTimeZoneRefusal(payload.schedule ?? (turnsOn ? existing.schedule : undefined), existing.schedule, turnsOn);
+    if (timeZoneRefusal) return c.json(timeZoneRefusal, 400);
 
     const owner: SensitiveDataPolicyOwner = existing.orgId
       ? { orgId: existing.orgId, partnerId: null }

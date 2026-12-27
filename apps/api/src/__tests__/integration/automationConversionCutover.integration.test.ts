@@ -180,7 +180,8 @@ async function job(t: Tenant, values: Partial<typeof automations.$inferInsert>) 
     orgId: t.orgId,
     name: `Cutover ${randomUUID().slice(0, 6)}`,
     trigger: { type: 'event', eventType: EVENT_TYPE },
-    conditions: { type: 'devices', deviceIds: [t.deviceId] },
+    // Every device: an event Job with a narrower target does not move (`event_target_not_carried`).
+    conditions: { type: 'all' },
     actions: [{ type: 'execute_command', command: 'Write-Output cutover', shell: 'powershell', whenOffline: 'queue' }],
     onFailure: 'stop',
     ...values,

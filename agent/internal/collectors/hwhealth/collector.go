@@ -37,6 +37,7 @@ type Collector struct {
 	sources          []Source
 	detect           map[Kind]*detection
 	breakers         map[Kind]*breaker
+	refused          map[Kind]string
 	state            diskState
 	cache            map[string]smartCacheEntry
 	budget           time.Duration
@@ -52,6 +53,7 @@ func New(opts Options) *Collector {
 		config:   Config{true, 10 * time.Minute, time.Hour},
 		detect:   map[Kind]*detection{},
 		breakers: map[Kind]*breaker{},
+		refused:  map[Kind]string{},
 		cache:    map[string]smartCacheEntry{},
 		budget:   4 * time.Minute,
 	}
@@ -85,6 +87,18 @@ func New(opts Options) *Collector {
 		c.breakers[s.Name()] = &breaker{}
 	}
 	return c
+}
+
+// logRefusal logs a tool that is not used, once per change of reason. Only Run
+// calls it, under c.flight.
+func (c *Collector) logRefusal(k Kind, reason string) {
+	if c.refused[k] == reason {
+		return
+	}
+	c.refused[k] = reason
+	if reason != "" {
+		slog.Warn("hardware tool not used", "source", string(k), "reason", reason)
+	}
 }
 
 func (c *Collector) ApplyConfig(cfg Config) {
@@ -155,7 +169,9 @@ func (c *Collector) Run(parent context.Context, tiers []Tier) (*Snapshot, error)
 				continue
 			}
 			available[s.Name()] = c.detect[s.Name()].get(now, func() Availability { return s.Detect(ctx) })
-			anyAvailable = anyAvailable || available[s.Name()].Available
+			a := available[s.Name()]
+			anyAvailable = anyAvailable || a.Available || a.Refused != ""
+			c.logRefusal(s.Name(), a.Refused)
 		}
 	}
 	// Broadcom precedence (storcli > perccli > MegaCli; any of them supersedes omreport)
@@ -201,6 +217,25 @@ func (c *Collector) Run(parent context.Context, tiers []Tier) (*Snapshot, error)
 			continue
 		}
 		if isBMCSource(k) && (!requested[TierRAID] || !bmcDue) {
+			continue
+		}
+		if winner, ok := superseded[k]; ok && a.Refused != "" {
+			// Another tool reads the same controller, so nothing goes
+			// unmonitored; still say why this one is not used.
+			report.Status = "superseded"
+			report.Warnings = []string{"superseded by " + string(winner), a.Refused}
+			snapshot.Sources = append(snapshot.Sources, report)
+			continue
+		}
+		if a.Refused != "" && (!isBMCSource(k) || !bmcAnswered) {
+			// Reported as a failure rather than as "not installed": the tool is
+			// there, and what it would have monitored is not being monitored.
+			if requested[s.Tier()] {
+				ranTiers[s.Tier()] = true
+				report.Status = "failed"
+				report.Error = a.Refused
+				snapshot.Sources = append(snapshot.Sources, report)
+			}
 			continue
 		}
 		if !a.Available {

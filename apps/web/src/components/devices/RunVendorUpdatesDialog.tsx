@@ -170,7 +170,7 @@ export default function RunVendorUpdatesDialog({ open, device, lane, onClose, on
   );
 
   return (
-    <Dialog open={open} onClose={onClose} title={t('runVendorUpdatesDialog.title')} maxWidth="lg" className="p-6">
+    <Dialog open={open} onClose={submitting ? () => {} : onClose} title={t('runVendorUpdatesDialog.title')} maxWidth="lg" className="p-6">
       <div data-testid="run-vendor-updates-dialog">
         <div className="flex gap-4">
           <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary/10">

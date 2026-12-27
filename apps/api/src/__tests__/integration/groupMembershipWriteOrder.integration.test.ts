@@ -37,6 +37,9 @@ import { createDevice, createSite, setupTestEnvironment, type TestEnvironment } 
 import { getTestDb } from './setup';
 import { backendPid, fixture, gate, members, waitForBlock, waitForStart } from './partnerDeviceGroupEvaluation.helpers';
 
+/** Nobody's authority: these groups hand no device to a policy that needs any. */
+const NO_AUTHORITY = { codeAuthority: { scriptsExecute: false, canAccessOrg: () => false } };
+
 const runDb = it.runIf(!!process.env.DATABASE_URL);
 afterEach(() => vi.restoreAllMocks());
 afterAll(async () => { await shutdownDeviceGroupJobs(); await closeRedis(); });
@@ -374,7 +377,7 @@ describe('deleting an org-owned group racing a device evaluation', () => {
       del = withSystemDbAccessContext(async () => {
         deletePid = await backendPid();
         started.release();
-        return deleteDeviceGroup(groupId, { orgId: f.a.orgId });
+        return deleteDeviceGroup(groupId, { orgId: f.a.orgId }, NO_AUTHORITY);
       });
       await waitForStart(started.promise, del);
       await waitForBlock(deletePid, perDeviceGate.pid());

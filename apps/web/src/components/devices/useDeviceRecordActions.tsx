@@ -18,9 +18,11 @@ import { isInMaintenance } from "../../lib/maintenanceResource";
 import type { Device } from "./deviceTypes";
 import type { DeviceActionOptions } from "./DeviceActions";
 import { restartBitLockerOptions } from "./restartBitLockerChoice";
+import { announceCommandQueued } from "./commandQueuedEvent";
 import { fetchWithAuth } from "../../stores/auth";
 import { RecordOrgProvider } from "@/hooks/useRecordOrg";
 import {
+  rebootAlreadyWaiting,
   sendDeviceCommand,
   executeScript,
   exitMaintenanceMode,
@@ -302,6 +304,7 @@ export function useDeviceRecordActions({
                 ? t("devicesPage.toasts.runsWhenOnline", { date: formatDateTime(result.deliverBy) })
                 : t("devicesPage.toasts.runsWhenOnlineNoExpiry"),
           });
+          if (result.delivery === "queued_offline") announceCommandQueued(device.id);
           break;
         }
 
@@ -557,6 +560,12 @@ export function useDeviceRecordActions({
       }
       if (isShown(device)) onActed?.();
     } catch (err) {
+      if (rebootAlreadyWaiting(action, err)) {
+        showToast({ type: "warning", message: t("devicesPage.toasts.rebootAlreadyWaiting", { hostname: named(device) }) });
+        // The one that waits may be newer than what the page shows.
+        announceCommandQueued(device.id);
+        return;
+      }
       showToast({
         type: "error",
         message:

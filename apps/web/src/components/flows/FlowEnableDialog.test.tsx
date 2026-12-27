@@ -182,7 +182,7 @@ describe('FlowEnableDialog', () => {
     setup();
     await user.click(screen.getByTestId('flow-enable-confirm'));
     const el = await screen.findByTestId('flow-enable-error-MFA_REQUIRED');
-    expect(el.textContent).toBe('Multi-factor authentication is required');
+    expect(el.textContent).toBe('Multi-factor authentication is required. Sign out and sign in again with your second factor.');
   });
 
   it('renders a localized message for flow_not_found', async () => {

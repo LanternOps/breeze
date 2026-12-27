@@ -224,6 +224,7 @@
     "required": "Gerekli"
   },
   "runContext": {
+    "needsScriptWrite": "Bir betiği kayıtlı olandan farklı bir kimlikle çalıştırmak için betikleri düzenleme izniniz olmalıdır.",
     "label": "Farklı Çalıştır",
     "scriptDefault": "Komut dosyası varsayılanı",
     "scriptDefaultNamed": "Komut dosyası varsayılanı ({{context}})",
@@ -234,6 +235,7 @@
     "userInSession": "Oturum açmış kullanıcı (oturum {{session}})",
     "sessionLabel": "Hedef oturum",
     "sessionAny": "Herhangi bir etkin oturum",
+    "sessionForUserScripts": "Oturum, oturum açmış kullanıcı olarak çalışmak üzere kaydedilmiş betikler için geçerlidir.",
     "effectiveLabel": "Çalıştırma bağlamı"
   },
   "shared": {
@@ -566,6 +568,7 @@
         "refusedGroup": "Bu filtre çalıştırıldığında hiçbir cihaza ulaşmaz: bir çalıştırmanın hedefi olamayacak bir cihaz grubu kullanıyor.",
         "runReaches": "Şimdi başlatılan bir çalıştırma şuna ulaşır:"
       },
+      "refusedFilter": "Bu filtre hedef olarak kullanılamaz: bir cihazın kendisi hakkında bildirdiği bilgilere dayanır ({{fields}}), bu nedenle bir cihaz hedef olup olmadığına kendi başına karar verebilir. Bunun yerine site veya işletim sistemi gibi başka alanlar kullanın ya da bir cihaz grubu seçin.",
       "groupsLoading": "Cihaz grupları yükleniyor…",
       "groupsFailed": "Cihaz grupları yüklenemedi",
       "ownerChange": {
@@ -1333,7 +1336,8 @@
           "username": "Kullanıcı adı veya e-posta"
         },
         "help": {
-          "defaultQueue": "İsteğe bağlı. Breeze uyarılarından bilet oluştururken kullanılır."
+          "defaultQueue": "İsteğe bağlı. Breeze uyarılarından bilet oluştururken kullanılır.",
+          "providerFixed": "Kaydedilmiş bir bağlantının sağlayıcısı değiştirilemez. Başka bir sağlayıcı için yeni bir bağlantı ekleyin."
         },
         "keepExisting": "(mevcut tutmak için boş bırakın)",
         "placeholders": {
@@ -1368,6 +1372,7 @@
           "credentials": "Kimlik Bilgileri"
         },
         "testDirtyHint": "Önce kaydet — Test, kaydedilmemiş düzenlemelerinizi değil, depolanan kimlik bilgilerini kontrol eder.",
+        "testAfterSave": "Bağlantıyı kaydettikten sonra Düzenle bölümünden test edebilirsiniz.",
         "validation": {
           "nameRequired": "Bağlantı adı gerekli",
           "validUrl": "Geçerli bir URL olmalıdır"
@@ -1449,13 +1454,18 @@
           "editTitle": "PSA Bağlantısını Düzenle"
         },
         "subtitle": "PSA bağlantılarını test edin ve şirketleri kuruluş olarak içe aktarın.",
+        "success": {
+          "created": "\"{{name}}\" bağlantısı eklendi",
+          "updated": "\"{{name}}\" bağlantısı kaydedildi",
+          "paused": "\"{{name}}\" bağlantısı duraklatıldı",
+          "resumed": "\"{{name}}\" bağlantısı sürdürüldü",
+          "deleted": "\"{{name}}\" bağlantısı silindi"
+        },
         "test": {
           "failedMessage": "PSA sağlayıcısına bağlanılamıyor.",
           "failedTitle": "Bağlantı başarısız oldu",
           "successMessage": "PSA kimlik bilgileri geçerlidir.",
           "successTitle": "Bağlantı başarılı",
-          "testing": "Test ediliyor {{name}}",
-          "title": "Bağlantı Testi Sonucu",
           "verifyHelp": "Bu bağlantının sunucu adresini, kimlik bilgilerini ve API izinlerini kontrol edin.",
           "ticketsNotResumed": "Kimlik bilgileri çalışıyor, ancak uyarı biletleri hâlâ duraklatılmış durumda. Sürdürmek için bağlantıyı yeniden test edin."
         },
@@ -1480,6 +1490,9 @@
         "ticketCount": "{{filtered}} / {{total}} bilet",
         "title": "Uyarı biletleri",
         "unlinked": "Bağlantı kaldırıldı",
+        "notCreated": "Oluşturulmadı",
+        "notCreatedYet": "Henüz oluşturulmadı",
+        "noTicketNumber": "Bilet numarası yok",
         "loadFailed": "Uyarı biletleri yüklenemedi"
       },
       "PsaAlertTicketingActivity": {
@@ -1491,6 +1504,7 @@
         "actionFailed": "Bilet etkinliği güncellenemedi.",
         "actionSucceeded": "Bilet etkinliği güncellendi.",
         "help": "Yeniden dene, başarısız oluşturma işlemlerini ve şirket bağlantısı olmayan uyarıları tekrar işler. İşlendi olarak işaretle, PSA biletini değiştirmeden işlemeyi durdurur.",
+        "helpListedOnly": "Reddedilen biletler ve belirsiz şirket bağlantıları listelenir ancak burada yeniden denenemez veya işlendi olarak işaretlenemez.",
         "empty": "İlgilenilmesi gereken bilet yok.",
         "viewAlert": "Uyarıyı görüntüle",
         "createAnyway": "Yine de oluştur",
@@ -1528,6 +1542,7 @@
       "WebhookDeliveryHistory": {
         "deliveryAttempts": "{{count}} teslimat denemeleri",
         "empty": "Henüz teslimat girişimi yok.",
+        "emptyAfterRetention": "Gösterilecek teslimat denemesi yok. Tamamlanan denemeler bir süre sonra silinir (varsayılan olarak 90 gün); bu nedenle listedeki sayılar artık saklanmayan denemeleri içerebilir.",
         "headers": {
           "action": "Eylem",
           "event": "Etkinlik",
@@ -1535,9 +1550,15 @@
           "timestamp": "Zaman Damgası"
         },
         "retrying": "Yeniden deneniyor...",
+        "attempts_one": "{{count}} kez denendi",
+        "attempts_other": "{{count}} kez denendi",
+        "nextTry": "Sonraki deneme: {{time}}",
+        "organizationNotListed": "Kuruluş listenizde yok",
+        "organizationNameUnavailable": "Kuruluş adı kullanılamıyor",
         "status": {
           "failed": "Başarısız",
           "pending": "Beklemede",
+          "waiting": "Yeniden denenmeyi bekliyor",
           "success": "Başarılı"
         },
         "title": "Teslimat Geçmişi"
@@ -1754,7 +1775,8 @@
           "noPayloadTemplate": "Henüz kayıtlı yük şablonu yok.",
           "payloadPreview": "Yük şablonu önizlemesi",
           "testEvent": "Test etkinliği",
-          "testEventHelp": "Seçilen etkinlik için bu uç noktaya örnek bir yük gönderir.",
+          "testEventHelp": "Her etkinlik için, seçilen etkinliğin adıyla aynı sabit test mesajını gönderir. Verileri yalnızca message, timestamp ve webhookId alanlarını içerir; gerçek bir etkinliğin verilerini içermez.",
+          "inactiveNote": "Bu web kancası devre dışı. Test göndermek veya bir teslimatı yeniden denemek için etkinleştirin.",
           "title": "Web kancası ayrıntıları"
         },
         "emptySelection": "Teslimat geçmişini ve test araçlarını görüntülemek için bir web kancası seçin.",
@@ -2080,6 +2102,8 @@
         },
         "ticketFallback": "bilet",
         "stopTimer": "Zamanlayıcıyı durdur",
+        "longTimer": "Zaman girişi kaydedildi. Zamanlayıcı {{duration}} çalıştı. Çalışmayı daha önce bıraktıysanız bitişi düzeltin.",
+        "openEntry": "Girişi aç",
         "descriptionPlaceholder": "Ne üzerinde çalıştınız?",
         "billable": "Faturalandırılabilir",
         "stopAndSave": "Durdur ve kaydet"
@@ -2090,6 +2114,8 @@
           "approvedImmutable": "Onaylanan girişler yalnızca yönetici tarafından değiştirilebilir.",
           "notOwnEntry": "Yalnızca kendi zaman girişlerinizi düzenleyebilirsiniz.",
           "entryBilled": "Bu giriş faturalandırıldığı için silinemez. Önce faturayı iptal et.",
+          "entryBilledEdit": "Bu giriş faturalandırıldı. Artık yalnızca açıklaması değiştirilebilir.",
+          "entryDrawnByBlock": "Bu giriş, ön ödemeli bir saat bloğundan düşüldü. Artık yalnızca açıklaması değiştirilebilir.",
           "notOwnEntryDelete": "Yalnızca kendi zaman girişlerini silebilirsin.",
           "entryDeleteLost": "Giriş silinirken değişti. Yeniden yükleyip tekrar dene.",
           "entryNotFound": "Bu giriş artık mevcut değil."
@@ -2106,6 +2132,10 @@
           "bulkApproved": "{{count}} onaylandı",
           "bulkUnapproved": "{{count}} onaylanmadı",
           "entryUpdated": "Giriş güncellendi",
+          "entryMoved": "Giriş güncellendi. Artık {{week}} haftasında, {{day}} altında yer alıyor.",
+          "entryMovedNotKnown": "Yanıt gelmedi, bu yüzden kaydedilip kaydedilmediği bilinmiyor. Kaydedildiyse giriş artık {{week}} haftasında, {{day}} altında yer alıyor. Yeniden denemeden önce oraya bakın.",
+          "entryListed": "Giriş güncellendi. Zaman çizelgesi onu {{day}} altında listeler.",
+          "approvalRemoved": "Onayı kaldırıldı, bu nedenle yeniden onaylanması gerekiyor.",
           "entryDeleted": "Giriş silindi"
         },
         "skipped": {
@@ -2142,6 +2172,19 @@
         "nonBillable": "faturalandırılamaz",
         "running": "çalışıyor",
         "editEntry": "Girişi düzenle: {{entry}}",
+        "linkMissing": "Bu bağlantının girişi bu haftada yok. Taşınmış veya silinmiş olabilir.",
+        "times": {
+          "start": "Başlangıç",
+          "end": "Bitiş",
+          "startDay": "Başlangıç günü",
+          "startTime": "Başlangıç saati",
+          "endDay": "Bitiş günü",
+          "endTime": "Bitiş saati",
+          "duration": "Süre: {{duration}}",
+          "missing": "Bir gün ve saat girin.",
+          "skipped": "Saatler ileri alındığı için bu saat o gün yoktur. Başka bir saat girin.",
+          "endNotAfterStart": "Bitiş, başlangıçtan sonra olmalıdır."
+        },
         "total": "Toplam: {{duration}}",
         "billableTotal": "Faturalandırılabilir: {{duration}}",
         "billedVsWorked": "{{worked}} sa çalışıldı · {{billed}} sa faturalandı",
@@ -2430,15 +2473,6 @@
       "FindingsFeed": {
         "title": "Filo Bulguları",
         "description": "Cihazlar arası kalıplar birçok eylem yerine tek bir eyleme değer",
-        "filters": {
-          "orgLabel": "Kuruluşa göre filtrele",
-          "kindLabel": "Türü bularak filtreleyin",
-          "severityLabel": "Önem derecesine göre filtrele",
-          "statusLabel": "Duruma göre filtrele",
-          "allOrgs": "Tüm kuruluşlar",
-          "allKinds": "Tüm bulma türleri",
-          "allSeverities": "Tüm önem dereceleri"
-        },
         "kinds": {
           "metricAnomalyPattern": "Metrik anormallik",
           "logCorrelation": "Günlük korelasyonu",
@@ -2451,14 +2485,13 @@
           "info": "Bilgilendirici"
         },
         "statuses": {
-          "open": "Aç",
+          "open": "Açık",
           "acknowledged": "Onaylandı",
-          "dismissed": "Görevden alındı",
+          "dismissed": "Reddedildi",
           "resolved": "Çözüldü"
         },
         "status": {
-          "active": "Açık ve onaylandı",
-          "dismissed": "Görevden alındı",
+          "dismissed": "Reddedildi",
           "resolved": "Çözüldü"
         },
         "deviceCount": "{{count}} cihazlar",
@@ -2468,8 +2501,6 @@
         "loadMore": "Daha fazlasını yükle",
         "empty": {
           "title": "Filo temiz",
-          "noMatchesTitle": "Eşleşen bulgu yok",
-          "body": "Şu anda bu filtrelerle eşleşen bulgu yok.",
           "orgTitle": "{{name}} için bulgu yok",
           "orgTitleNameless": "Bu kuruluşun bulgusu yok",
           "bodyClean": "Şu anda açık veya onaylanmış bulgu yok."
@@ -2491,7 +2522,7 @@
           "body": "Bu bulgu, temel sinyali temizlendiğinden çözüldü. Desen tekrarlanırsa yeni bir bulgu olarak yeniden ortaya çıkacaktır.",
           "reason": "Çözüm nedeni: {{reason}}"
         },
-        "dismissNotesHeading": "İşten çıkarılma notu",
+        "dismissNotesHeading": "Reddetme notu",
         "evidenceHeading": "Kanıt",
         "membersHeading": "Etkilenen cihazlar",
         "membersEmpty": "Bu bulgu için hiçbir üye cihaz kaydedilmemiştir.",
@@ -2513,7 +2544,7 @@
         "dismiss": {
           "notesLabel": "Bunu neden reddediyorsunuz? (gerekli)",
           "notesPlaceholder": "Bilinen hatalı pozitif, başka yerde takip edilen, kabul edilen risk…",
-          "confirm": "Bulmayı reddet"
+          "confirm": "Bulguyu reddet"
         },
         "actions": {
           "remediate": "{{count}} cihazlarda düzeltme yapın",
@@ -2521,7 +2552,7 @@
           "remediate_other": "{{count}} cihazlarda düzeltme yapın",
           "remediateDisabledReason": "Bu bulguda düzeltilecek cihaz kalmadı.",
           "acknowledge": "Teşekkür ederim",
-          "dismiss": "Kapat",
+          "dismiss": "Reddet",
           "reopen": "Yeniden aç"
         },
         "errors": {
@@ -3536,6 +3567,37 @@
       "missing": "Okunamadı:",
       "condition": "Bir koşul",
       "group": "Bir koşul grubu"
+    }
+  },
+  "fleetFindingFilters": {
+    "kind": "Bulgu türü",
+    "severity": "Önem derecesi",
+    "object": "bulgu",
+    "organization": "Kuruluş",
+    "organizationNotKnown": "Kuruluş: ad bilinmiyor",
+    "selectLoaded": "Yüklenen tüm bulguları seç",
+    "newestOnly": "Yalnızca en yeni {{formatted}} çözülen bulgu gösteriliyor.",
+    "refused": {
+      "nested": "Bulgularla ilgili koşullar yalnızca VE ile ve bir grubun dışında birleştirilebilir",
+      "twice": "Liste bu alanda tek bir koşul kabul eder",
+      "notHere": "Bulgu listesi buna göre filtrelenemez",
+      "organization": "Sayfanın üst kısmında bir kuruluş seçili. Başka birine göre filtrelemek için orada “Tüm kuruluşlar” seçeneğini seçin",
+      "resolvedAlone": "Çözülen bulgular yalnızca tek başına, başka bir durum olmadan listelenebilir"
+    },
+    "dismiss": {
+      "action": "Reddet",
+      "title_one": "{{formatted}} bulgu reddedilsin mi?",
+      "title_other": "{{formatted}} bulgu reddedilsin mi?",
+      "message": "Reddedilen bulgular, açık ve onaylanmış bulgular listesinden çıkar. Her biri daha sonra yeniden açılabilir.",
+      "note": "Not (isteğe bağlı)",
+      "noteOnEach": "Not, reddedilen her bulguya kaydedilir.",
+      "noteOneOrganization": "Seçilen bulgular birden fazla kuruluşa ait. Yalnızca tek bir kuruluşun bulguları için not eklenebilir.",
+      "onlyActive": "Yalnızca açık ve onaylanmış bulgular reddedilebilir",
+      "done_one": "{{formatted}} bulgu reddedildi",
+      "done_other": "{{formatted}} bulgu reddedildi",
+      "partial": "{{total}} bulgudan {{dismissed}} tanesi reddedildi",
+      "noAnswer": "yanıt gelmedi, bu yüzden reddedilip reddedilmediği bilinmiyor",
+      "failed": "reddedilemedi"
     }
   },
   "recordPage": {

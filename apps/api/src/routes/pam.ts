@@ -56,9 +56,11 @@ import {
   cleanupPamRuleActuations,
   PAM_ACTIVE_ELEVATION_STATUSES,
   pamRuleInsertValues,
+  pamRuleTimeZoneRefusal,
   pamRuleUpdateSet,
   tierDriftResponse,
 } from '../services/pamPolicyAdmin';
+import { scheduleTimeZoneErrorBody } from '../services/scheduleTimeZone';
 import {
   createRuleSchema,
   createSignerGroupSchema,
@@ -1147,6 +1149,9 @@ pamRoutes.post('/rules', requirePamManagePolicy, requireMfa(), zValidator('json'
     return c.json({ error: 'Site access denied' }, 403);
   }
 
+  const timeZoneRefusal = pamRuleTimeZoneRefusal(payload);
+  if (timeZoneRefusal) return c.json(scheduleTimeZoneErrorBody('Invalid rule', timeZoneRefusal.path), 400);
+
   const tierDrift = tierDriftResponse(payload);
   if (tierDrift) {
     return c.json(tierDrift, 400);
@@ -1393,6 +1398,8 @@ pamRoutes.patch('/rules/:id', requirePamManagePolicy, requireMfa(), zValidator('
   if (shapeError) {
     return c.json({ error: shapeError }, 400);
   }
+  const timeZoneRefusal = pamRuleTimeZoneRefusal(payload, existing);
+  if (timeZoneRefusal) return c.json(scheduleTimeZoneErrorBody('Invalid rule', timeZoneRefusal.path), 400);
 
   // Validate the MERGED tier selector: a PATCH that only moves matchRiskTier
   // must be checked against the rule's STORED matchToolName (and vice versa).

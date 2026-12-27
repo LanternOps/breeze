@@ -38,6 +38,7 @@ type recoveryLinks struct {
 	// one that stands at a real place may (carrier_owner.go).
 	makers             map[string][]maker
 	verdicts, followed map[string]bool
+	nested             int // calls of leadsHome within each other
 	places             linkPlaces
 	// seenParent is the folder look was asked for last, seenFolder where it
 	// is, and barrier why nothing may be written there.
@@ -105,6 +106,9 @@ type recordedLink struct {
 	orig, dest, target string
 	mapped             bool
 	file               *manifestFile // of a symlink, nil for a junction
+	// early is how often putLinkAt put it. Links can take each other's places
+	// in turn without end, so from maxLinkHops on what stands there stays.
+	early int
 }
 
 // recoveryNameFold is a var for tests.

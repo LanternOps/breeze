@@ -1814,6 +1814,19 @@ describe('command queue service', () => {
         expect(releaseClaimedCommandDelivery).toHaveBeenCalledTimes(1);
       });
 
+      // #15336: an owner that does not answer. "Not reachable" at once would leave the row for a heartbeat after the caller was told no.
+      it('expired on an interactive command is released and polled: the heartbeat may still bring the answer', async () => {
+        setupOnlineDeviceMocks();
+        vi.mocked(isAgentConnected).mockReturnValue(true);
+        vi.mocked(dispatchCommandToAgent).mockResolvedValueOnce({ status: 'expired' });
+
+        const result = await executeCommand('dev-online', CommandTypes.FILE_LIST, { path: '/' });
+
+        expect(releaseClaimedCommandDelivery).toHaveBeenCalledTimes(1);
+        expect(result.error).not.toBe(DEVICE_UNREACHABLE_ERROR);
+        expect(result.status).toBe('completed');
+      });
+
       it('infrastructure_error releases once and does not retry', async () => {
         setupOnlineDeviceMocks();
         vi.mocked(isAgentConnected).mockReturnValue(true);

@@ -14,8 +14,8 @@ vi.mock('../../middleware/auth', async () => ({
   requirePermission: vi.fn(() => async (_c: any, next: any) => next()),
 }));
 
-const { postureMock, statusRowsMock, recommendationsMock, statusMapMock } = vi.hoisted(() => ({
-  postureMock: vi.fn(), statusRowsMock: vi.fn(), recommendationsMock: vi.fn(), statusMapMock: vi.fn(),
+const { postureMock, statusRowsMock, threatRowsMock, recommendationsMock, statusMapMock } = vi.hoisted(() => ({
+  postureMock: vi.fn(), statusRowsMock: vi.fn(), threatRowsMock: vi.fn(), recommendationsMock: vi.fn(), statusMapMock: vi.fn(),
 }));
 
 vi.mock('../../services/securityPosture', () => ({
@@ -31,7 +31,7 @@ vi.mock('./passwordPolicyShare', async () => ({
 vi.mock('./helpers', async () => ({
   ...(await vi.importActual<any>('./helpers')),
   listStatusRows: statusRowsMock,
-  listThreatRows: vi.fn(async () => []),
+  listThreatRows: threatRowsMock,
   buildBe9Recommendations: recommendationsMock,
   getRecommendationStatusMap: statusMapMock,
 }));
@@ -80,8 +80,18 @@ beforeEach(() => {
   vi.clearAllMocks();
   postureMock.mockResolvedValue([]);
   statusRowsMock.mockResolvedValue([]);
+  threatRowsMock.mockResolvedValue([]);
   recommendationsMock.mockResolvedValue({ recommendations: [] });
   statusMapMock.mockResolvedValue(new Map());
+});
+
+describe('GET /dashboard: threats by status', () => {
+  it('counts a restored threat as restored, not as removed', async () => {
+    threatRowsMock.mockResolvedValue(['active', 'quarantined', 'removed', 'restored', 'restored'].map((status) => ({ status })));
+    expect(await read('dashboard')).toMatchObject({
+      totalThreatsDetected: 5, activeThreats: 1, quarantinedThreats: 1, removedThreats: 1, restoredThreats: 2,
+    });
+  });
 });
 
 describe('GET /dashboard: nothing measured is null, not 0', () => {

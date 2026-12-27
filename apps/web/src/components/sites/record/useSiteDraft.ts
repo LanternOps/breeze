@@ -51,7 +51,9 @@ export interface SiteDraftState {
  */
 export function useSiteDraft(site: SiteRecordSite | null): SiteDraftState {
   const [draft, setDraft] = useState<SiteDraft>(() => draftFromSite(site ?? ({ name: '', timezone: 'UTC' } as SiteRecordSite)));
-  const [hasUnsavedChanges, setUnsaved] = useState(false);
+  // What is saved; a field put back to it is no unsaved change.
+  const [saved, setSaved] = useState(draft);
+  const hasUnsavedChanges = (Object.keys(draft) as (keyof SiteDraft)[]).some((key) => draft[key] !== saved[key]);
   const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
 
   // Re-seed per loaded site id only; a save re-seeds through markSaved. The
@@ -62,19 +64,20 @@ export function useSiteDraft(site: SiteRecordSite | null): SiteDraftState {
   useEffect(() => {
     const current = siteRef.current;
     if (!current) return;
-    setDraft(draftFromSite(current));
-    setUnsaved(false);
+    const loaded = draftFromSite(current);
+    setDraft(loaded);
+    setSaved(loaded);
     setLastSavedAt(null);
   }, [siteId]);
 
   const setField = useCallback<SiteDraftState['setField']>((key, value) => {
     setDraft((prev) => ({ ...prev, [key]: value }));
-    setUnsaved(true);
   }, []);
 
-  const markSaved = useCallback((saved: SiteRecordSite, savedAt: string) => {
-    setDraft(draftFromSite(saved));
-    setUnsaved(false);
+  const markSaved = useCallback((site: SiteRecordSite, savedAt: string) => {
+    const next = draftFromSite(site);
+    setDraft(next);
+    setSaved(next);
     setLastSavedAt(savedAt);
   }, []);
 

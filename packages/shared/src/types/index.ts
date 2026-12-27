@@ -13,6 +13,8 @@ export * from './scriptAdmission';
 export * from './softwareInventoryObservation';
 export * from './softwareRemoval';
 export * from './scriptProposals';
+export * from './scriptRunGroupPreview';
+export * from './accountingPushQuestion';
 export * from './backupHealth';
 export * from './backupActiveJob';
 export * from './mssqlBackupChains';

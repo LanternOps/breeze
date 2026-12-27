@@ -10,7 +10,9 @@
 import curatedJson from './__fixtures__/cpe-translations.json';
 import cpedictJson from './__fixtures__/cpe-dictionary.json';
 
-export const RESOLVER_VERSION = 1;
+// Raise this when a rule or a dictionary entry changes: cached matches from an older
+// version are resolved again.
+export const RESOLVER_VERSION = 2;
 
 // Tokens stripped from a raw registry DisplayName. Architecture, then version-ish
 // trailers. Order matters: strip arch/locale before trailing-number cleanup.

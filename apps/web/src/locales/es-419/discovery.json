@@ -78,7 +78,9 @@
     "errors": {
       "approve": "No se pudo aprobar el activo",
       "bulkApprove": "No se pudieron aprobar los activos seleccionados",
+      "bulkApproveUnknown": "Breeze no recibió una respuesta clara, por lo que no se sabe si los activos seleccionados se aprobaron. La lista se está leyendo de nuevo: revísela antes de volver a intentarlo.",
       "bulkDismiss": "No se pudieron descartar los activos seleccionados",
+      "bulkDismissUnknown": "Breeze no recibió una respuesta clara, por lo que no se sabe si los activos seleccionados se descartaron. La lista se está leyendo de nuevo: revísela antes de volver a intentarlo.",
       "dismiss": "No se pudo descartar el activo",
       "fetch": "No se pudieron recuperar los activos descubiertos",
       "generic": "Se produjo un error"
@@ -91,6 +93,20 @@
     },
     "loading": "Cargando activos descubiertos...",
     "monitored": "Monitoreado",
+    "neverSeen": "Sin avistamientos registrados",
+    "tooManySelected": "Se pueden cambiar como máximo {{limit}} activos a la vez. Hay {{count}} seleccionados.",
+    "toasts": {
+      "approved": "{{count}} activos aprobados",
+      "approved_one": "{{count}} activo aprobado",
+      "approved_other": "{{count}} activos aprobados",
+      "approvedSome": "{{changed}} de {{total}} activos aprobados. Los demás no se modificaron.",
+      "approvedUncounted": "Se aprobaron los activos seleccionados",
+      "dismissed": "{{count}} activos descartados",
+      "dismissed_one": "{{count}} activo descartado",
+      "dismissed_other": "{{count}} activos descartados",
+      "dismissedSome": "{{changed}} de {{total}} activos descartados. Los demás no se modificaron.",
+      "dismissedUncounted": "Se descartaron los activos seleccionados"
+    },
     "title": "Activos descubiertos",
     "tryAgain": "Intentar otra vez",
     "agentInstalled": "Agente"
@@ -99,6 +115,7 @@
     "actions": {
       "assets": "Activos",
       "cancelJob": "Cancelar trabajo",
+      "cancelScanOf": "Cancelar el análisis de {{name}}",
       "clearAll": "Borrar todo",
       "clearFilter": "Limpiar filtro",
       "viewDiscoveredAssets": "Ver activos descubiertos"
@@ -113,11 +130,19 @@
       "scheduled": "Programado",
       "started": "Iniciado"
     },
+    "confirmCancel": {
+      "title": "¿Cancelar este análisis?",
+      "message": "El análisis de «{{name}}» se marca como cancelado y los resultados que aún no han llegado no se guardan. Es posible que un agente que ya está analizando termine por su cuenta. Los activos ya encontrados se conservan.",
+      "confirm": "Cancelar análisis",
+      "keep": "Seguir analizando"
+    },
     "description": "Realice un seguimiento de los análisis en ejecución y programados.",
     "empty": "Aún no hay trabajos de descubrimiento.",
     "emptyForProfile": "Aún no hay trabajos para este perfil.",
+    "emptyFiltered": "Ningún trabajo coincide con los filtros actuales.",
+    "subnetUnknown": "No se pudieron cargar los perfiles, por lo que no se conocen los trabajos de esta subred.",
     "errors": {
-      "cancel": "No se pudo cancelar el trabajo",
+      "cancelNamed": "No se pudo cancelar el análisis de «{{name}}»",
       "fetch": "No se pudieron recuperar los trabajos de descubrimiento",
       "generic": "Se produjo un error"
     },
@@ -126,6 +151,9 @@
       "subnet": "Subred"
     },
     "loading": "Cargando trabajos de descubrimiento...",
+    "toasts": {
+      "cancelled": "Análisis de «{{name}}» cancelado"
+    },
     "status": {
       "scheduled": "Programado",
       "running": "En ejecución",
@@ -136,7 +164,8 @@
     },
     "title": "Trabajos de descubrimiento",
     "tryAgain": "Intentar otra vez",
-    "unknownProfile": "Perfil desconocido"
+    "unknownProfile": "Perfil desconocido",
+    "profileNameUnavailable": "Nombre del perfil no disponible"
   },
   "discoveryPage": {
     "actions": {
@@ -310,6 +339,7 @@
     "validation": {
       "invalidCidr": "\"{{value}}\": no es un rango CIDR ni una dirección IP válidos",
       "nameRequired": "Ingrese un nombre de perfil.",
+      "timeRequired": "Ingrese una hora de inicio.",
       "octet": "\"{{value}}\": el valor del octeto supera 255",
       "prefix": "\"{{value}}\": la longitud del prefijo debe ser de 0 a 32",
       "subnetRequired": "Se requiere al menos una subred o dirección IP.",
@@ -376,6 +406,7 @@
       "runProfile": "Ejecute {{name}}",
       "running": "En ejecución...",
       "runningProfile": "Ejecutando {{name}}",
+      "showAll": "Mostrar todos los perfiles",
       "viewJobs": "Ver trabajos"
     },
     "columns": {
@@ -388,10 +419,13 @@
     "configuredCount_one": "{{count}} perfil configurado",
     "configuredCount_other": "{{count}} perfiles configurados",
     "empty": "Aún no hay perfiles de descubrimiento. Cree su primer perfil para comenzar a escanear.",
+    "emptySite": "Este sitio no tiene ningún perfil de descubrimiento. Quite el filtro de sitio para ver los perfiles de los demás sitios.",
     "lastRun": "Última ejecución {{time}}",
     "loading": "Cargando perfiles de descubrimiento...",
     "nextRun": "Siguiente: {{time}}",
     "notRunYet": "Aún no se ha ejecutado",
+    "onlyProfile": "Solo se muestra el perfil {{name}}.",
+    "profileNotListed": "El perfil que abriste no está en esta lista. Puede que se haya eliminado o que pertenezca a otro sitio.",
     "scheduleHint": "Los horarios se ejecutan automáticamente o bajo demanda",
     "status": {
       "active": "Activo",
@@ -440,6 +474,7 @@
       "create": "No se pudo crear la línea base",
       "delete": "No se pudo eliminar la línea base",
       "load": "No se pudieron cargar las líneas base de la red",
+      "loadMore": "No se pudieron cargar las líneas base siguientes",
       "run": "No se pudo activar el análisis de referencia",
       "save": "No se pudo guardar la línea base",
       "update": "No se pudo actualizar la línea base"
@@ -467,12 +502,14 @@
       "updated": "Configuración de referencia actualizada."
     },
     "next": "Siguiente: {{time}}",
+    "shownOf": "Se muestran {{shown}} de {{total}} líneas base",
+    "shownMore": "Se muestran {{shown}} líneas base, hay más",
     "options": {
       "selectSite": "Seleccionar sitio"
     },
     "paused": "En pausa",
     "scheduleBlocked": "Escaneo recurrente en pausa: se requiere nueva aprobación",
-    "permissionManage": "Las acciones de mutación se desactivan después de un error en la verificación de permisos. Requiere `devices:write`.",
+    "permissionManage": "El servidor rechazó el último cambio, por lo que aquí no se pueden crear, editar, ejecutar ni eliminar líneas base. Es posible que tu rol no permita modificar dispositivos.",
     "placeholders": {
       "subnet": "192.168.1.0/24"
     },
@@ -496,6 +533,7 @@
       "linking": "Vinculando..."
     },
     "alreadyAcknowledged": "Este evento ya está reconocido.",
+    "alertRaised": "Se generó una alerta",
     "currentState": "Estado actual",
     "errors": {
       "acknowledge": "No se pudo reconocer el evento",
@@ -505,24 +543,39 @@
     "eventDetailsTitle": "Detalles del evento",
     "fields": {
       "acknowledgedAt": "Reconocido en",
-      "alertId": "Alerta ID",
+      "alert": "Alerta",
       "assetType": "Tipo de activo",
       "linkedDevice": "Dispositivo vinculado",
       "subnet": "Subred"
     },
     "linkManagedDeviceTitle": "Vincular dispositivo administrado",
     "noNotes": "No se registraron notas.",
+    "noStates": "No se registró nada sobre este dispositivo antes ni después del cambio.",
     "notLinked": "No vinculado",
     "notesTitle": "Notas",
     "options": {
       "selectDevice": "Seleccionar dispositivo"
     },
-    "permissionAcknowledge": "Oculto después de fallar la verificación de permisos. Requiere `alerts:acknowledge`.",
-    "permissionLinkDevice": "Oculto después de fallar la verificación de permisos. Requiere `devices:write`.",
+    "openAlert": "Abrir alerta",
     "placeholders": {
       "ackNotes": "Notas de reconocimiento opcionales"
     },
     "previousState": "Estado anterior",
+    "stateColumns": {
+      "field": "Campo"
+    },
+    "stateFields": {
+      "approvalStatus": "Aprobación",
+      "hostname": "Nombre de host",
+      "ipAddress": "Dirección IP",
+      "isOnline": "Visto por el análisis",
+      "lastSeen": "Visto por última vez",
+      "macAddress": "Dirección MAC",
+      "manufacturer": "Fabricante",
+      "openPorts": "Puertos abiertos"
+    },
+    "stateNotRecorded": "No registrado",
+    "statesTitle": "Qué cambió",
     "status": {
       "acknowledged": "Reconocido",
       "unacknowledged": "No reconocido"
@@ -532,12 +585,14 @@
   "networkChangesPanel": {
     "actions": {
       "ack": "Reconocer",
+      "allBaselines": "Mostrar todos los cambios",
       "acknowledgeSelected": "Confirmar seleccionado",
       "acknowledging": "Reconociendo...",
       "details": "Detalles",
       "goToProfiles": "Ir a perfiles",
       "link": "Enlace",
       "resetFilters": "Restablecer filtros",
+      "clearFilters": "Limpiar filtros",
       "loadMore": "Cargar más",
       "loadingMore": "Cargando más..."
     },
@@ -582,13 +637,15 @@
     },
     "noMac": "Sin MAC",
     "notLinked": "No vinculado",
+    "onlyBaseline": "Solo se muestran los cambios de la línea base {{subnet}}.",
+    "onlyOneBaseline": "Solo se muestran los cambios de una línea base.",
     "options": {
       "allProfiles": "Todos los perfiles",
       "allSites": "Todos los sitios",
       "allTypes": "Todos los tipos"
     },
-    "permissionAcknowledge": "Reconocer acciones deshabilitadas después de un error en la verificación de permisos. Requiere `alerts:acknowledge`.",
-    "permissionLink": "Vinculación de dispositivos deshabilitada después de una falla en la verificación de permisos. Requiere `devices:write`.",
+    "permissionAcknowledge": "El servidor rechazó el último reconocimiento, por lo que aquí no se pueden reconocer eventos. Es posible que tu rol no permita reconocer alertas.",
+    "permissionLink": "El servidor rechazó vincular el dispositivo, por lo que aquí no se pueden vincular dispositivos. Es posible que tu rol no permita modificar dispositivos.",
     "placeholders": {
       "bulkNotes": "Notas de reconocimiento masivo opcionales"
     },

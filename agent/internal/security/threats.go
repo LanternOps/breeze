@@ -30,6 +30,8 @@ type Threat struct {
 	// and be indistinguishable to the server. Set only when AutoQuarantine
 	// was on and QuarantineThreat returned an error for this threat.
 	QuarantineFailed bool `json:"quarantineFailed,omitempty"`
+	// QuarantineError says why, for the person who looks at the threat.
+	QuarantineError string `json:"quarantineError,omitempty"`
 
 	// #6263 W02 — rule-level detail for YARA hits (contract C3). Empty for
 	// legacy signature hits, which keep the W01 shape plus SHA256.
@@ -264,12 +266,20 @@ func (l legacyWorker) ScanFile(f *os.File, size int64, path string) ([]yarascan.
 // / spec D6) — this signature is kept exactly as callers (handlers_security.go)
 // expect.
 
-// RemoveThreat deletes the threat file from disk.
+// RemoveThreat deletes the threat file from disk, through its folder, held
+// open, as QuarantineThreat does.
 func RemoveThreat(threat Threat) error {
 	if threat.Path == "" {
 		return fmt.Errorf("threat path is empty")
 	}
-	if err := os.Remove(threat.Path); err != nil {
+	folder, f, info, err := openThreatFile("delete", threat.Path)
+	if err != nil {
+		return fmt.Errorf("failed to remove threat: %w", err)
+	}
+	defer folder.Close()
+	// Windows removes a file only after its last handle is closed.
+	_ = f.Close()
+	if err := folder.Remove(info); err != nil {
 		return fmt.Errorf("failed to remove threat: %w", err)
 	}
 	return nil
@@ -392,38 +402,6 @@ func readFileSample(r io.ReaderAt, maxReadBytes int64) ([]byte, error) {
 		maxReadBytes = 1024 * 1024
 	}
 	return io.ReadAll(io.NewSectionReader(r, 0, maxReadBytes))
-}
-
-func copyFile(src string, dest string) error {
-	in, err := os.Open(src)
-	if err != nil {
-		return err
-	}
-	defer func() {
-		if closeErr := in.Close(); closeErr != nil {
-			log.Warn("failed to close copyFile source", "path", src, "error", closeErr.Error())
-		}
-	}()
-
-	info, err := in.Stat()
-	if err != nil {
-		return err
-	}
-
-	out, err := os.OpenFile(dest, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, info.Mode())
-	if err != nil {
-		return err
-	}
-	defer func() {
-		if closeErr := out.Close(); closeErr != nil {
-			log.Warn("failed to close copyFile destination", "path", dest, "error", closeErr.Error())
-		}
-	}()
-
-	if _, err := io.Copy(out, in); err != nil {
-		return err
-	}
-	return out.Sync()
 }
 
 func defaultThreatScanOptions() threatScanOptions {

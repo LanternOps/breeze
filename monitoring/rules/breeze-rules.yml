@@ -881,3 +881,36 @@ groups:
         annotations:
           summary: "Agent command relay jobs are waiting in the shard queue"
           description: "p95 relay queue age is {{ $value | humanizeDuration }} over 5m. Relay jobs are waiting close to the 5s delivery deadline in a shard queue; past it they answer expired and the command waits for the agent's next heartbeat."
+
+  # Rolling deploy of several API processes (#14774). Each process exports its own
+  # drain state, so scrape every slot, not only `api`. An install with one API
+  # process has neither series, and neither rule can fire there.
+  - name: breeze-api-drain
+    interval: 1m
+    rules:
+      # A drained process is out of the proxy until it is restarted or cancelled,
+      # and says so nowhere else. 15m = the default drain window (5m), plus the
+      # longest its closes can be held in all (5m), plus 5m. max() joins the two
+      # states: a drain that goes from draining to drained must not start again.
+      # A drain given a longer --window-ms or --max-hold-ms can fire this.
+      - alert: BreezeApiProcessLeftDrained
+        expr: max by (job, instance) (breeze_api_drain_state{state=~"draining|drained"}) == 1
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "API process {{ $labels.instance }} has been drained for more than 15 minutes"
+          description: "{{ $labels.instance }} ({{ $labels.job }}) serves no traffic, and the other API processes carry its agents. A rolling deploy that stopped partway can leave this. If no deploy runs, undrain it: docker exec <container> node dist/scripts/api-drain.cjs cancel"
+
+      # The counter does not exist before its first stop, so increase() alone
+      # misses that one: the second half catches a series that is new.
+      - alert: BreezeApiDrainStoppedAtHoldLimit
+        expr: |
+          sum by (job, instance, mode) (increase(breeze_api_drain_hold_limit_total[15m])) > 0
+          or
+          sum by (job, instance, mode) (breeze_api_drain_hold_limit_total unless breeze_api_drain_hold_limit_total offset 15m) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "A {{ $labels.mode }} on API process {{ $labels.instance }} stopped short"
+          description: "The other API processes stayed overloaded, so {{ $labels.instance }} ({{ $labels.job }}) stopped closing agent sockets. A stopped drain serves again, on the image it had: the deploy did not go on. Add capacity, choose a quieter time, or roll without a drain."

@@ -26,6 +26,7 @@ const h = vi.hoisted(() => ({
   update: vi.fn(),
   verify: vi.fn(),
   listStatusRows: vi.fn(),
+  listThreatRows: vi.fn(async (): Promise<unknown[]> => []),
   buildRecs: vi.fn(),
   statusMap: vi.fn(),
   getPolicy: vi.fn(),
@@ -55,6 +56,7 @@ vi.mock('../routes/policyManagement/helpers', () => ({ getPolicyWithOrgCheck: h.
 vi.mock('../routes/security/helpers', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   listStatusRows: h.listStatusRows,
+  listThreatRows: h.listThreatRows,
   buildBe9Recommendations: h.buildRecs,
   getRecommendationStatusMap: h.statusMap,
 }));
@@ -161,6 +163,46 @@ describe('W11-D3: PAM rule changes never widen auto-approval (decision table)', 
   });
 });
 
+describe('manage_pam_rules: the time zone of a time window is checked when it is saved', () => {
+  const window = (timezone: string, start = '08:00') => ({ start, end: '18:00', timezone });
+  const stored = {
+    id: POLICY, orgId: ORG, siteId: null, name: 'office hours', matchToolName: 'manage_services', matchRiskTier: null,
+    verdict: 'require_approval', suspendedVerdict: null, enabled: true, priority: 100, timeWindow: window('Not/A_Zone'),
+    createdAt: new Date(0), updatedAt: new Date(0),
+  };
+  const refusal = { error: 'timeWindow.timezone: Invalid IANA timezone', code: 'VALIDATION_ERROR' };
+
+  it('create refuses an unknown time zone, nothing written', async () => {
+    const out = await run('manage_pam_rules', {
+      action: 'create_rule', name: 'office hours', verdict: 'require_approval', matchToolName: 'manage_services', timeWindow: window('Not/A_Zone'),
+    });
+    expect(out).toMatchObject(refusal);
+    expect(h.insert).not.toHaveBeenCalled();
+  });
+
+  it('update refuses a changed window with an unknown time zone and accepts the stored one', async () => {
+    const tx = { select: vi.fn(), update: vi.fn(() => chain([stored])) };
+    h.transaction.mockImplementation(async (fn: (tx: unknown) => unknown) => fn(tx));
+    const update = (timeWindow: unknown) => {
+      // The rule, then whether another rule of the organization auto-approves.
+      tx.select.mockReset().mockReturnValueOnce(chain([stored])).mockReturnValue(chain([]));
+      return run('manage_pam_rules', { action: 'update_rule', ruleId: POLICY, name: 'renamed', timeWindow });
+    };
+    expect(await update(window('Not/A_Zone', '09:00'))).toMatchObject(refusal);
+    expect(tx.update).not.toHaveBeenCalled();
+    expect(await update(window('Not/A_Zone'))).toMatchObject({ updated: true });
+    expect(await update(window('US/Mountain', '09:00'))).toMatchObject({ updated: true });
+  });
+
+  it('turning on a rule whose stored time zone is unknown is refused on the field', async () => {
+    const off = { ...stored, enabled: false };
+    const tx = { select: vi.fn().mockReturnValueOnce(chain([off])).mockReturnValue(chain([])), update: vi.fn(() => chain([off])) };
+    h.transaction.mockImplementation(async (fn: (tx: unknown) => unknown) => fn(tx));
+    expect(await run('manage_pam_rules', { action: 'update_rule', ruleId: POLICY, enabled: true })).toMatchObject(refusal);
+    expect(tx.update).not.toHaveBeenCalled();
+  });
+});
+
 describe('get_security_compliance', () => {
   it('firewall rows carry only what the agent reported (no synthesised profiles or rule counts)', async () => {
     h.listStatusRows.mockResolvedValue([statusRow(DEV), statusRow(DEV2, { firewallEnabled: null })]);
@@ -236,6 +278,13 @@ describe('get_security_compliance', () => {
     const out = await run('get_security_compliance', { view: 'dashboard' });
     expect(out.passwordPolicyCompliance).toBe(33);
     expect(out.passwordPolicy).toMatchObject({ compliant: 1, nonCompliant: 2, notReported: 1 });
+  });
+
+  it('the dashboard counts a restored threat as restored, not as removed', async () => {
+    h.listStatusRows.mockResolvedValue([]);
+    h.listThreatRows.mockResolvedValueOnce(['active', 'removed', 'restored', 'restored'].map((status) => ({ status })));
+    const out = await run('get_security_compliance', { view: 'dashboard' });
+    expect(out.threats).toEqual({ total: 4, active: 1, quarantined: 0, removed: 1, restored: 2 });
   });
 
   it('validates view-specific filters and deviceId', async () => {

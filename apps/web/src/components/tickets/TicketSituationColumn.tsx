@@ -18,6 +18,10 @@ interface Props {
   ticket: TicketDetail;
   merged: boolean;
   canEdit: boolean;
+  /** tickets:write, also on a merged ticket: without it a value is text, with it a merged ticket's field is only off. */
+  canWrite: boolean;
+  /** organizations:write: confirming the requester's contact, verifying the caller. */
+  canWriteOrg: boolean;
   mergedInto: MergedIntoState;
   categories: Array<{ id: string; name: string }>;
   currencyCode?: string;
@@ -49,7 +53,7 @@ interface Props {
  * the work still to do, then the record (Details) one click away.
  */
 export default function TicketSituationColumn({
-  ticket, merged, canEdit, mergedInto, categories, currencyCode, callerRevision, verificationHash, onCallerChanged,
+  ticket, merged, canEdit, canWrite, canWriteOrg, mergedInto, categories, currencyCode, callerRevision, verificationHash, onCallerChanged,
   onFieldSave, onTypeChange, onCategoryChange, onChecklistCounts, canSavePartnerWideChecklist, endpoint,
   onConfirmDevice, onContactConfirmed, onAlertLinksChange,
 }: Props) {
@@ -79,6 +83,8 @@ export default function TicketSituationColumn({
       <TicketRequesterBlock
         ticket={ticket}
         merged={merged}
+        canEdit={canEdit}
+        canWriteOrg={canWriteOrg}
         callerRevision={callerRevision}
         verificationHash={verificationHash}
         onCallerChanged={onCallerChanged}
@@ -93,7 +99,7 @@ export default function TicketSituationColumn({
           deviceHostname={ticket.deviceHostname}
           orgId={ticket.orgId}
           hasAssignee={!!ticket.assignedTo}
-          readOnly={merged}
+          readOnly={!canEdit}
           onLinkDevice={(deviceId) => onFieldSave({ deviceId })}
           onUnlinkDevice={() => onFieldSave({ deviceId: null })}
           linkTrust={ticket}
@@ -143,13 +149,14 @@ export default function TicketSituationColumn({
 
       {/* Work still to do: rendered only when the ticket has (or can take) a checklist. */}
       <div className="empty:hidden [&>*]:mt-0 [&>*]:border-t [&>*]:pt-3">
-        <TicketChecklistCard ticketId={ticket.id} onCountsChange={onChecklistCounts} canSavePartnerWide={canSavePartnerWideChecklist} readOnly={merged} />
+        <TicketChecklistCard ticketId={ticket.id} onCountsChange={onChecklistCounts} canSavePartnerWide={canSavePartnerWideChecklist} readOnly={!canEdit} />
       </div>
 
       <TicketDetailsSections
         ticket={ticket}
         merged={merged}
         canEdit={canEdit}
+        canWrite={canWrite}
         categories={categories}
         currencyCode={currencyCode}
         onTypeChange={onTypeChange}

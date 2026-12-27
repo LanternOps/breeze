@@ -21,6 +21,7 @@ import {
   isNotSoleApprover,
   isSiteCeiling,
   isApproverScopeRequired,
+  isPartnerApproverRequired,
   isSessionMfaRequired,
   isStepUpRequired,
   decisionCodeErrorKind,
@@ -116,6 +117,8 @@ type DecisionErrorKind =
   | 'siteCeiling'
   // A partner-wide intent needs a partner-level approver. Terminal for this viewer too.
   | 'approverScopeRequired'
+  // The action is the partner's own, so the organization cannot approve it. Terminal too.
+  | 'partnerApproverRequired'
   // The approve needs a second factor (403 MFA_REQUIRED). The card then takes
   // a code from the approver's authenticator app for its next approve.
   | 'mfaRequired'
@@ -279,6 +282,7 @@ function classifyDecideError(err: unknown): DecisionErrorKind | null {
   if (isNotSoleApprover(err)) return 'notSoleApprover';
   if (isSiteCeiling(err)) return 'siteCeiling';
   if (isApproverScopeRequired(err)) return 'approverScopeRequired';
+  if (isPartnerApproverRequired(err)) return 'partnerApproverRequired';
   if (isSiteAccessDenied(err)) return 'siteAccessDenied';
   if (isSelfApprovalForbidden(err)) return 'selfApprovalForbidden';
   if (isSessionMfaRequired(err)) return 'mfaRequired';
@@ -310,6 +314,7 @@ function rowErrorKind(result: BatchRowResult): DecisionErrorKind {
   if (token === 'not_sole_approver') return 'notSoleApprover';
   if (token === 'site_ceiling') return 'siteCeiling';
   if (token === 'approver_scope_required') return 'approverScopeRequired';
+  if (token === 'partner_approver_required') return 'partnerApproverRequired';
   if (token === 'site_access_denied') return 'siteAccessDenied';
   if (token === 'self_approval_forbidden') return 'selfApprovalForbidden';
   if (result.httpStatus === 403 && result.body?.code === 'MFA_REQUIRED') return 'mfaRequired';

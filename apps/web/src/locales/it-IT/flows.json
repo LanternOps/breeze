@@ -16,6 +16,12 @@
     "trigger": "Trigger",
     "updated": "Aggiornato"
   },
+  "flowFilters": {
+    "refused": {
+      "oneStatus": "L’elenco dei flussi accetta un solo stato alla volta",
+      "notHere": "L’elenco dei flussi non può essere filtrato in base a questo"
+    }
+  },
   "bulk": {
     "tableLabel": "Flussi",
     "open": "Apri",
@@ -400,6 +406,7 @@
   "disable": {
     "title_one": "Disattiva flusso",
     "title_other": "Disattiva {{count}} flussi",
+    "titleNamed": "Disattiva \"{{name}}\"",
     "message_one": "La disattivazione interrompe le nuove esecuzioni e annulla quelle in corso. Potrai riattivare il flusso in seguito.",
     "message_other": "La disattivazione interrompe le nuove esecuzioni di questi flussi e annulla quelle in corso. Potrai riattivare i flussi in seguito.",
     "leftOut_one": "{{count}} dei flussi selezionati viene escluso perché non è abilitato.",
@@ -601,6 +608,14 @@
       "condition_unknown_type": {
         "title": "Condizione di destinazione sconosciuta",
         "line": "Un tipo di condizione che l'esecutore delle attività ignora; un flusso non può copiarla in sicurezza."
+      },
+      "target_filter_refused": {
+        "title": "Filtro su dati segnalati dal dispositivo",
+        "line": "Il filtro usa il nome host, i tag, il software o un altro dato che un dispositivo segnala su sé stesso. Nessuna esecuzione lo usa. Prima modifica il filtro o scegli un gruppo di dispositivi."
+      },
+      "event_target_not_carried": {
+        "title": "Attività su evento limitata ad alcuni dispositivi",
+        "line": "Un flusso avviato da un evento viene eseguito sul dispositivo dell'evento. Lo spostamento non può limitarlo ai dispositivi di questa attività, quindi l'attività resta com'è finché la sua destinazione non è tutti i dispositivi."
       },
       "targets_over_cap": {
         "title": "Troppi dispositivi",
@@ -880,6 +895,11 @@
     "limits": "Ogni esecuzione raggiunge al massimo {{devices}} dispositivi e invia al massimo {{notices}} notifiche. Un flusso ha al massimo {{steps}} passaggi.",
     "save": "Salva",
     "saveAndEnable": "Salva e abilita",
+    "firstSave": {
+      "eventLimit": "Il salvataggio aggiorna questo flusso meno recente. Quando il flusso è abilitato, gli eventi avviano al massimo {{runs}} esecuzioni al minuto per ogni organizzazione.",
+      "eventLimitAndRunNow": "Il salvataggio aggiorna questo flusso meno recente. Quando il flusso è abilitato, gli eventi avviano al massimo {{runs}} esecuzioni al minuto per ogni organizzazione e \"Esegui ora\" diventa disponibile.",
+      "runNow": "Il salvataggio aggiorna questo flusso meno recente. Quando il flusso è abilitato, \"Esegui ora\" diventa disponibile."
+    },
     "shadow": {
       "title": "Reimpostare il confronto?",
       "message": "Questo flusso è stato spostato da un'attività ed è ancora confrontato con essa. Salvare una modifica reimposta le prove del confronto e il confronto riparte da capo."

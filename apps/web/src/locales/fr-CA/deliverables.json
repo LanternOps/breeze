@@ -56,6 +56,7 @@
     "contract": "Contrat",
     "noContract": "Non lié à un contrat",
     "contractsUnavailable": "Impossible de charger les contrats de cette organisation. Rechargez la page avant d'enregistrer.",
+    "contractsCut": "Affichage de {{shown}} contrats sur {{total}}. Pour un autre, ajoutez le livrable sur la page de ce contrat.",
     "cadence": "Fréquence",
     "anchorDueDate": "Première date d'échéance",
     "effectiveFrom": "En vigueur à compter du",

@@ -1,6 +1,10 @@
 import { createHmac, timingSafeEqual } from 'crypto';
 import { toMinorUnits } from '@breeze/shared';
 import { runOutsideDbContext } from '../../db';
+import {
+  bookToPushResult, matchByNumber, nothingToCompare, sameMoney, settleDuplicateNumber, settleForVoid, settleLook,
+  type BookInvoice, type BookLook, type WantedInvoice,
+} from './accountingInvoiceMatch';
 import { parseQboFault, qboErrorToProviderError, qboFaultOf } from './quickbooksFault';
 import { adoptFeeEntry, feeEntryDocumentNumber, feeEntryError, feeEntryMarker, findFeeEntry, validateFeeEntry } from './accountingFeeEntry';
 import { AccountingCompanyNotConfirmedError, AccountingProviderError } from './accountingProviderError';
@@ -27,11 +31,13 @@ import type {
   ConnectionTokens,
   InvoicePushResult,
   InvoiceVoidResult,
+  LinkedElsewhere,
   PaymentDeleteResult,
   RealmSettings,
   RemoteAddress,
   RemoteCustomer,
   RemoteIncomeAccount,
+  RemoteInvoiceHint,
   RemoteItem,
   RemoteRef,
 } from './types';
@@ -62,6 +68,16 @@ export const QBO_LINE_DESCRIPTION_MAX = 4000;
  * (sub-second) and well inside a user's patience for a redirect.
  */
 export const QBO_PREFERENCES_TIMEOUT_MS = 8_000;
+
+/**
+ * One QuickBooks request, body included. Without a limit a connection that
+ * accepts a request and then goes silent holds a call slot, and with it the
+ * partner's other pushes, until the operating system gives up. A push makes five
+ * requests at most, so it always ends inside its lease (INVOICE_CLAIM_LEASE_MS).
+ */
+export const QBO_REQUEST_TIMEOUT_MS = 30_000;
+/** Invoices one lookup reads. A full page means that Breeze did not see all of them. */
+const QBO_INVOICE_LOOKUP_MAX = 100;
 
 /** QBO's CDC lookback limit — a `changedSince` older than this is rejected/meaningless. */
 export const QBO_CDC_LOOKBACK_DAYS = 30;
@@ -211,6 +227,13 @@ interface QboRawInvoice {
   DocNumber?: string;
   TotalAmt?: number;
   TxnTaxDetail?: { TotalTax?: number };
+  CustomerRef?: { value?: string };
+  CurrencyRef?: { value?: string };
+  TxnDate?: string;
+  /** Companies outside the US: whether the amounts have the tax in them. */
+  GlobalTaxCalculation?: string;
+  Balance?: number;
+  PrivateNote?: string;
 }
 
 interface QboRawItem {
@@ -311,9 +334,32 @@ export function mapQboCdcPayment(raw: QboRawCdcPayment, conn: AccountingConnecti
   }));
 }
 
-function isDeletedOrVoidedInvoice(raw: QboRawCdcInvoice): boolean {
+function isDeletedOrVoidedInvoice(raw: Pick<QboRawCdcInvoice, 'status' | 'TotalAmt' | 'Balance' | 'PrivateNote'>): boolean {
   if (raw.status === 'Deleted') return true;
   return raw.TotalAmt === 0 && raw.Balance === 0 && typeof raw.PrivateNote === 'string' && raw.PrivateNote.includes('Voided');
+}
+
+/** A QuickBooks invoice in the neutral form of accountingInvoiceMatch.ts. A discount or shipping line that somebody added counts: it changes the money. */
+function describeQboInvoice(raw: QboRawInvoice, conn: Pick<AccountingConnection, 'homeCurrency'>): BookInvoice {
+  const total = raw.TotalAmt ?? null;
+  const taxTotal = raw.TxnTaxDetail?.TotalTax ?? null;
+  const net = total === null ? [] : [total - (taxTotal ?? 0)];
+  return {
+    id: raw.Id, number: raw.DocNumber ?? null, customerId: raw.CustomerRef?.value ?? null, currency: raw.CurrencyRef?.value ?? conn.homeCurrency ?? null,
+    total, taxTotal, date: raw.TxnDate ?? null, version: raw.SyncToken ?? null, gone: isDeletedOrVoidedInvoice(raw),
+    // A company that enters prices with tax reads the amounts Breeze sent as such prices, so they are its total.
+    beforeTax: total !== null && raw.GlobalTaxCalculation === 'TaxInclusive' ? [...net, total] : net,
+  };
+}
+
+function toQboInvoicePushResult(invoice: QboRawInvoice): InvoicePushResult {
+  return {
+    id: invoice.Id,
+    remoteVersion: invoice.SyncToken,
+    docNumber: invoice.DocNumber,
+    remoteTaxTotal: invoice.TxnTaxDetail?.TotalTax != null ? String(invoice.TxnTaxDetail.TotalTax) : null,
+    remoteTotal: invoice.TotalAmt != null ? String(invoice.TotalAmt) : null,
+  };
 }
 
 /**
@@ -350,6 +396,12 @@ function isQboObjectNotFound(err: unknown): boolean {
   // fixture, a future caller). The truncated body is all there is then.
   const body = qboFaultBody(err);
   return /"code"\s*:\s*"?610"?/.test(body) || /Object Not Found/i.test(body);
+}
+
+/** QuickBooks answered this request with a no. A 408 or no status at all says nothing about what it did. */
+function isQboClearRefusal(err: unknown): boolean {
+  const status = err && typeof err === 'object' ? (err as { status?: unknown }).status : undefined;
+  return typeof status === 'number' && status >= 400 && status < 500 && status !== 408;
 }
 
 /** QBO fault 5010 — the object exists but our SyncToken is behind. */
@@ -627,6 +679,29 @@ export class QuickbooksProvider implements AccountingProvider {
 
   async voidInvoice(conn: AccountingConnection, invoice: AccountingVoidInvoicePayload, mapping: AccountingEntityMapping): Promise<InvoiceVoidResult> {
     return this.boundary('QuickBooks invoice void', () => this.voidInvoiceRaw(conn, invoice, mapping));
+  }
+
+  /** The live invoice an unconfirmed push left behind, for a void (#15344). */
+  async findRemoteInvoice(conn: AccountingConnection, _invoiceId: string, hint: RemoteInvoiceHint): Promise<{ id: string; remoteVersion?: string } | null> {
+    return this.boundary('QuickBooks invoice lookup', async () => {
+      // The organization may have been mapped to another customer since, or to none now.
+      if (!hint.docNumber || !hint.customerId) throw nothingToCompare('quickbooks');
+      const want = { number: hint.docNumber, customerId: hint.customerId, currencyCode: hint.currencyCode, subtotal: hint.subtotal };
+      const found = settleForVoid('quickbooks', await this.lookForInvoice(conn, want, hint.txnDate, hint.linkedElsewhere, { alsoWhenNothingHasTheNumber: true }), want);
+      return found ? { id: found.id, ...(found.version ? { remoteVersion: found.version } : {}) } : null;
+    });
+  }
+
+  /** One invoice as it is in QuickBooks now, or null (#15344). */
+  async getRemoteInvoice(conn: AccountingConnection, remoteId: string): Promise<BookInvoice | null> {
+    return this.boundary('QuickBooks invoice read', async () => {
+      try {
+        return describeQboInvoice(await this.readLiveInvoice(conn, remoteId), conn);
+      } catch (err) {
+        if (isQboObjectNotFound(err)) return null;
+        throw err;
+      }
+    });
   }
 
   async postFeeEntry(conn:AccountingConnection,entry:AccountingFeeEntryPayload,hooks:import('./types').AccountingFeeEntryHooks={}):Promise<RemoteRef>{
@@ -1025,6 +1100,44 @@ export class QuickbooksProvider implements AccountingProvider {
     return token;
   }
 
+  private async queryInvoices(conn: AccountingConnection, where: string): Promise<QboRawInvoice[]> {
+    const query = `select * from Invoice where ${where} maxresults ${QBO_INVOICE_LOOKUP_MAX}`;
+    const parsed = await this.qboRequest<{ QueryResponse?: { Invoice?: QboRawInvoice[] } }>(
+      conn, `query?query=${encodeURIComponent(query)}&minorversion=${QBO_API_MINOR_VERSION}`, 'QuickBooks invoice lookup',
+    );
+    // An answer without this envelope is not "nothing found": a create would follow it.
+    if (!parsed.QueryResponse) throw new Error('QuickBooks invoice lookup returned an unexpected response');
+    return (parsed.QueryResponse.Invoice ?? []).filter((i) => i.Id);
+  }
+
+  /**
+   * What QuickBooks shows of an invoice that may be there already (#15344).
+   *
+   * QuickBooks keeps no Breeze id, so the number is the way in. But ours can be
+   * there under a number that Breeze never learned: when somebody else has our
+   * number, Breeze sends the invoice without one, and a company can let
+   * QuickBooks number everything. Then an invoice of this customer with our day
+   * and our money is a hint. It is no proof, so it only ever becomes a question.
+   */
+  private async lookForInvoice(
+    conn: AccountingConnection, want: WantedInvoice, txnDate: string | null, linkedElsewhere: LinkedElsewhere,
+    /** Our day is always read when somebody else has the number. */
+    readOurDay: { alsoWhenNothingHasTheNumber: boolean },
+  ): Promise<BookLook<BookInvoice>> {
+    const literal = (value: string) => `'${value.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
+    const describe = async (rows: QboRawInvoice[]) => {
+      const elsewhere = await linkedElsewhere(rows.map((r) => r.Id));
+      return rows.map((r) => ({ ...describeQboInvoice(r, conn), ofAnotherInvoice: elsewhere.has(r.Id) }));
+    };
+    const numbered = (await this.queryInvoices(conn, `DocNumber = ${literal(want.number)}`)).filter((i) => i.DocNumber === want.number);
+    const match = matchByNumber(await describe(numbered), want);
+    const readDay = match.kind === 'taken' || (match.kind === 'none' && readOurDay.alsoWhenNothingHasTheNumber);
+    if (!readDay || !want.customerId || !txnDate) return { match, alike: [] };
+    const ourDay = await this.queryInvoices(conn, `CustomerRef = ${literal(want.customerId)} and TxnDate = ${literal(txnDate)}`);
+    return { match, alike: (await describe(ourDay)).filter((i) => !i.gone && !i.ofAnotherInvoice && i.number !== want.number
+      && i.customerId === want.customerId && sameMoney(i, want)) };
+  }
+
   private async pushInvoiceRaw(
     conn: AccountingConnection,
     invoice: AccountingInvoicePayload,
@@ -1034,6 +1147,20 @@ export class QuickbooksProvider implements AccountingProvider {
     const mapping = invoice.mapping;
     if (mapping && !mapping.remoteSyncToken) {
       throw new Error('QuickBooks Invoice update requires the current SyncToken');
+    }
+
+    // An earlier create may have landed. `requestid` answers a repeat for 24
+    // hours only; after that the same create makes a second invoice, so look first.
+    const want: WantedInvoice | null = mapping || !invoice.docNumber ? null : {
+      number: invoice.docNumber, customerId: invoice.customerRef.id, currencyCode: invoice.currencyCode, subtotal: invoice.subtotal,
+    };
+    const look = (w: WantedInvoice) => this.lookForInvoice(conn, w, invoice.txnDate, hooks.linkedElsewhere ?? (async () => new Set<string>()), {
+      // Within a day the repeated create gets the first answer again, so no hint is needed.
+      alsoWhenNothingHasTheNumber: hooks.earlierCreate !== undefined && (hooks.earlierCreate.expired || hooks.earlierCreate.asked),
+    });
+    if (want && (hooks.earlierCreate || hooks.createDespite)) {
+      const landed = settleLook('quickbooks', await look(want), want, hooks);
+      if (landed) return bookToPushResult(landed);
     }
 
     const lineMappingByLineId = new Map(lineMappings.map((m) => [m.invoiceLineId, m]));
@@ -1103,17 +1230,26 @@ export class QuickbooksProvider implements AccountingProvider {
       return includeRequestId ? `${base}&requestid=${encodeURIComponent(createRequestId)}` : base;
     };
 
-    // One full push attempt at a given SyncToken, including the
-    // DocNumber-duplicate fallback (which is about the document number, not the
-    // revision, so it lives inside the attempt rather than around it).
-    const attempt = async (syncToken: string | null): Promise<{ Invoice?: QboRawInvoice }> => {
+    const send = async (includeDocNumber: boolean, syncToken: string | null): Promise<{ Invoice?: QboRawInvoice }> => {
       try {
         return await this.qboRequest<{ Invoice?: QboRawInvoice }>(
           conn,
           invoicePath(!mapping),
           'QuickBooks invoice push',
-          { method: 'POST', body: JSON.stringify(buildBody(true, syncToken)) },
+          { method: 'POST', body: JSON.stringify(buildBody(includeDocNumber, syncToken)) },
+          mapping ? undefined : hooks.beforeCreate,
         );
+      } catch (err) {
+        if (!mapping && isQboClearRefusal(err)) hooks.createRefused?.();
+        throw err;
+      }
+    };
+    // One full push attempt at a given SyncToken, including the
+    // DocNumber-duplicate fallback (which is about the document number, not the
+    // revision, so it lives inside the attempt rather than around it).
+    const attempt = async (syncToken: string | null): Promise<{ Invoice?: QboRawInvoice } | { landed: BookInvoice }> => {
+      try {
+        return await send(true, syncToken);
       } catch (err) {
         const e = err as Error & { status?: number; body?: string };
         // A single retry WITHOUT DocNumber on a 400 Duplicate Document Number
@@ -1121,21 +1257,20 @@ export class QuickbooksProvider implements AccountingProvider {
         // attempt that actually succeeded but whose response was lost), so
         // retrying with the same number would loop forever — let QBO assign one.
         if (e.status === 400 && invoice.docNumber && typeof e.body === 'string' && /Duplicate Document Number/i.test(e.body)) {
+          // Whose number is it? Without ours, a create next to an invoice that
+          // has our number and our customer would be a second invoice (#15344).
+          const landed = want ? settleDuplicateNumber('quickbooks', await look(want), want, hooks) : null;
+          if (landed) return { landed };
           // A retry is a later write than the one the caller checked its
           // destination for: the caller rechecks it before this one goes out.
           await hooks.beforeRetry?.();
-          return await this.qboRequest<{ Invoice?: QboRawInvoice }>(
-            conn,
-            invoicePath(!mapping),
-            'QuickBooks invoice push',
-            { method: 'POST', body: JSON.stringify(buildBody(false, syncToken)) },
-          );
+          return await send(false, syncToken);
         }
         throw err;
       }
     };
 
-    let parsed: { Invoice?: QboRawInvoice };
+    let parsed: { Invoice?: QboRawInvoice } | { landed: BookInvoice };
     try {
       parsed = await attempt(mapping ? mapping.remoteSyncToken : null);
     } catch (err) {
@@ -1155,14 +1290,9 @@ export class QuickbooksProvider implements AccountingProvider {
       parsed = await attempt(freshSyncToken);
     }
 
+    if ('landed' in parsed) return bookToPushResult(parsed.landed);
     if (!parsed.Invoice?.Id) throw new Error('QuickBooks invoice response was missing an Id');
-    return {
-      id: parsed.Invoice.Id,
-      remoteVersion: parsed.Invoice.SyncToken,
-      docNumber: parsed.Invoice.DocNumber,
-      remoteTaxTotal: parsed.Invoice.TxnTaxDetail?.TotalTax != null ? String(parsed.Invoice.TxnTaxDetail.TotalTax) : null,
-      remoteTotal: parsed.Invoice.TotalAmt != null ? String(parsed.Invoice.TotalAmt) : null,
-    };
+    return toQboInvoicePushResult(parsed.Invoice);
   }
 
   /**
@@ -1176,13 +1306,17 @@ export class QuickbooksProvider implements AccountingProvider {
    * all — there a 404 is the honest answer and propagates as such.
    */
   private async readInvoiceSyncToken(conn: AccountingConnection, remoteInvoiceId: string): Promise<string> {
-    const parsed = await this.qboRequest<{ Invoice?: { SyncToken?: string } }>(
+    return (await this.readLiveInvoice(conn, remoteInvoiceId)).SyncToken;
+  }
+
+  private async readLiveInvoice(conn: AccountingConnection, remoteInvoiceId: string): Promise<QboRawInvoice & { SyncToken: string }> {
+    const parsed = await this.qboRequest<{ Invoice?: QboRawInvoice }>(
       conn,
       `invoice/${encodeURIComponent(remoteInvoiceId)}?minorversion=${QBO_API_MINOR_VERSION}`,
       'QuickBooks invoice read',
     );
     if (!parsed.Invoice?.SyncToken) throw new Error('QuickBooks invoice read returned no SyncToken');
-    return parsed.Invoice.SyncToken;
+    return { ...parsed.Invoice, SyncToken: parsed.Invoice.SyncToken };
   }
 
   /**
@@ -1213,6 +1347,10 @@ export class QuickbooksProvider implements AccountingProvider {
    * re-owned invoice mapping can legitimately carry none, and throwing left an
    * operator with no route to a QuickBooks void but doing it by hand; the live
    * revision is simply read first.
+   *
+   * An invoice that is no longer in QuickBooks (fault 610) is done: what the void
+   * was for holds. The read says so, because 610 can also name something else that
+   * the request touched.
    */
   private async voidInvoiceRaw(
     conn: AccountingConnection,
@@ -1229,14 +1367,29 @@ export class QuickbooksProvider implements AccountingProvider {
       return { remoteVersion: parsed.Invoice?.SyncToken ?? null };
     };
 
-    if (!mapping.remoteSyncToken) {
-      return await voidAt(await this.readInvoiceSyncToken(conn, mapping.remoteEntityId));
-    }
+    // At the live revision. An invoice that is void already is done: the answer
+    // of an earlier void was lost, or somebody voided it in QuickBooks (#15344).
+    const voidLive = async (): Promise<InvoiceVoidResult> => {
+      const live = await this.readLiveInvoice(conn, mapping.remoteEntityId).catch((err: unknown) => {
+        if (isQboObjectNotFound(err)) return null;
+        throw err;
+      });
+      if (!live) return { remoteVersion: null };
+      return isDeletedOrVoidedInvoice(live) ? { remoteVersion: live.SyncToken } : voidAt(live.SyncToken);
+    };
+    if (!mapping.remoteSyncToken) return await voidLive();
     try {
       return await voidAt(mapping.remoteSyncToken);
     } catch (err) {
-      if (!isQboStaleObject(err)) throw err;
-      return await voidAt(await this.readInvoiceSyncToken(conn, mapping.remoteEntityId));
+      if (isQboStaleObject(err) || isQboObjectNotFound(err)) return await voidLive();
+      // Any other refusal can also mean "void already". A payment on the
+      // invoice (#5180) cannot, and a throttle or an outage says nothing. This
+      // read is a second opinion only: if it fails, the refusal stands.
+      if ((err as { status?: number }).status === 400 && !qboFaultOf(err).paymentLinked) {
+        const live = await this.readLiveInvoice(conn, mapping.remoteEntityId).catch(() => null);
+        if (live && isDeletedOrVoidedInvoice(live)) return { remoteVersion: live.SyncToken };
+      }
+      throw err;
     }
   }
 
@@ -1601,6 +1754,7 @@ export class QuickbooksProvider implements AccountingProvider {
       const response = await runOutsideDbContext(() => fetch(
         `${qboApiBase(conn.environment)}/v3/company/${conn.realmId}/${path}`,
         {
+          signal: AbortSignal.timeout(QBO_REQUEST_TIMEOUT_MS),
           ...init,
           headers: {
             Authorization: `Bearer ${conn.accessToken}`,
@@ -1675,6 +1829,7 @@ export class QuickbooksProvider implements AccountingProvider {
           Accept: 'application/json',
         },
         body: body.toString(),
+        signal: AbortSignal.timeout(QBO_REQUEST_TIMEOUT_MS),
       })
     );
 

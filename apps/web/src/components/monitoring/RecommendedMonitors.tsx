@@ -4,6 +4,7 @@ import { Sparkles } from 'lucide-react';
 import { fetchWithAuth } from '../../stores/auth';
 import { ActionError, runAction } from '@/lib/runAction';
 import { showToast } from '../shared/Toast';
+import { formatNumber } from '../../lib/i18n/format';
 import '../../lib/i18n';
 
 /**
@@ -36,11 +37,14 @@ type MonitorsLink = {
 
 const PAGE_SIZE = 100;
 
-export default function RecommendedMonitors({
+export default function RecommendedMonitors<Row extends Recommendation>({
   rows,
+  isShown,
   onAttached,
 }: {
-  rows: Recommendation[];
+  rows: Row[];
+  /** Whether the list below shows the row under its filter. The strip attaches the others too, and says so. */
+  isShown?: (row: Row) => boolean;
   onAttached: () => void;
 }) {
   const { t } = useTranslation(['monitoring', 'common']);
@@ -49,6 +53,7 @@ export default function RecommendedMonitors({
   const candidates = rows.filter(
     (row) => row.builtinKey && row.partnerId && !row.orgId && row.attachmentCount === 0,
   );
+  const hidden = isShown ? candidates.filter((row) => !isShown(row)).length : 0;
   const [open, setOpen] = useState(false);
   const [policies, setPolicies] = useState<Policy[]>([]);
   const [policyId, setPolicyId] = useState('');
@@ -140,6 +145,17 @@ export default function RecommendedMonitors({
             {t('monitoring:list.recommended.title')}
           </h2>
           <p className="text-sm text-muted-foreground">{t('monitoring:list.recommended.description')}</p>
+          {hidden > 0 && (
+            <p className="text-sm text-muted-foreground" data-testid="recommended-hidden">
+              {hidden === candidates.length
+                ? t('monitoring:monitorFilters.attachesHidden', { count: hidden, formatted: formatNumber(hidden) })
+                : t('monitoring:monitorFilters.attachesSomeHidden', {
+                    count: hidden,
+                    formatted: formatNumber(hidden),
+                    total: formatNumber(candidates.length),
+                  })}
+            </p>
+          )}
         </div>
         <button
           type="button"

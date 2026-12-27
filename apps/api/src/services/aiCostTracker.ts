@@ -9,7 +9,7 @@
 import { db, getCurrentDbAccessContext, runOutsideDbContext, withSystemDbAccessContext, withDbTransactionIfHeld } from '../db';
 import { aiSessions, aiCostUsage, aiBudgets, organizations } from '../db/schema';
 import { aiAgentRuns } from '../db/schema/aiAgents';
-import { eq, and, sql, desc, isNotNull, isNull, inArray } from 'drizzle-orm';
+import { eq, and, sql, desc, isNotNull, isNull, inArray, type SQL } from 'drizzle-orm';
 import { AI_BUDGET_DEFAULTS } from '@breeze/shared';
 import { getRedis } from './redis';
 import { rateLimiter } from './rate-limit';
@@ -827,10 +827,16 @@ export async function getSessionHistory(
   options: { limit?: number; offset?: number; flagged?: boolean },
   /** Topology M4-D2: the CALLER's pinned-site visibility, applied before LIMIT/OFFSET. Absent = no pinned session is shown. */
   topologyVisibility: TopologySessionVisibility = { kind: 'none' },
+  /** Whether the caller may read a session's free text (`aiSessionContentAccess.ts`). */
+  contentVisible: SQL<boolean> = sql<boolean>`true`,
+  /** The caller, who keeps the reason they wrote themselves. */
+  readerId: string | null = null,
 ): Promise<Array<{
   id: string;
   userId: string | null;
+  /** Null when the session has none, or when `contentWithheld`. */
   title: string | null;
+  contentWithheld: boolean;
   model: string;
   turnCount: number;
   totalCostCents: number;
@@ -856,14 +862,16 @@ export async function getSessionHistory(
     .select({
       id: aiSessions.id,
       userId: aiSessions.userId,
-      title: aiSessions.title,
+      title: sql<string | null>`CASE WHEN ${contentVisible} THEN ${aiSessions.title} END`,
+      contentWithheld: sql<boolean>`NOT ${contentVisible}`,
       model: aiSessions.model,
       turnCount: aiSessions.turnCount,
       totalCostCents: aiSessions.totalCostCents,
       status: aiSessions.status,
       flaggedAt: aiSessions.flaggedAt,
       flaggedBy: aiSessions.flaggedBy,
-      flagReason: aiSessions.flagReason,
+      // An automatic flag (no `flagged_by`) quotes the error of the tool that failed.
+      flagReason: sql<string | null>`CASE WHEN ${contentVisible} OR ${aiSessions.flaggedBy} = ${readerId} THEN ${aiSessions.flagReason} END`,
       createdAt: aiSessions.createdAt,
       transcriptPurgedAt: aiSessions.transcriptPurgedAt,
     })

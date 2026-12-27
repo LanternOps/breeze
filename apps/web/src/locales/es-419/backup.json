@@ -129,10 +129,6 @@
     "tryAgain": "Intentar otra vez",
     "backupJobs": "Trabajos de copia de seguridad",
     "trackJobExecutionStatusAndTroubleshootErrors": "Realice un seguimiento del estado de ejecución del trabajo y solucione errores.",
-    "searchDevice": "Buscar dispositivo",
-    "searchDevice2": "Buscar dispositivo...",
-    "filterByStatus": "Filtrar por estado",
-    "allStatus": "Todo el estado",
     "running": "En ejecución",
     "failed": "Fallido",
     "completed": "Terminado",
@@ -140,8 +136,6 @@
     "partial": "Parcial",
     "queued": "En cola",
     "cancelled": "Cancelado",
-    "filterByConfig": "Filtrar por configuración",
-    "allConfigs": "Todas las configuraciones",
     "device": "Dispositivo",
     "config": "configuración",
     "type": "Tipo",
@@ -151,7 +145,6 @@
     "size": "Tamaño",
     "errors": "Errores",
     "actions": "Acciones",
-    "noBackupJobsMatchYourFilters": "Ningún trabajo de respaldo coincide con sus filtros.",
     "cancel": "Cancelar",
     "stop": "Detener",
     "failedToCancelJob": "No se pudo cancelar el trabajo",
@@ -209,6 +202,11 @@
     "stoppedOf": "{{stopped}} de {{total}} detenidos",
     "alreadyStopped": "Ya se habían detenido",
     "linkedJobNotFound": "No se encontró el trabajo de copia de seguridad de este enlace. Es posible que se haya eliminado o que pertenezca a otra organización."
+  },
+  "backupJobFilters": {
+    "category": "Trabajo de copia de seguridad",
+    "search": "Buscar por dispositivo o configuración",
+    "notHere": "La lista de trabajos de copia de seguridad no se puede filtrar por esto"
   },
   "backupOverviewContent": {
     "noProviderTimelineAvailableYet": "Aún no hay un cronograma del proveedor disponible.",
@@ -1317,7 +1315,10 @@
     "executeErrorInvalidStepConfig": "No se puede iniciar: un grupo de recuperación tiene una configuración de paso no válida. Edite el grupo y corrija sus ajustes.",
     "executeErrorResourceNotFound": "No se puede iniciar: una instantánea a la que hace referencia este plan ya no existe. Edite el grupo afectado y elija una instantánea actual.",
     "executeErrorBackupWriteRequired": "No se puede iniciar: este plan contiene un grupo de reconstrucción bare-metal, que requiere el permiso de escritura de respaldos.",
-    "executeErrorStepTypeUnavailable": "No se puede iniciar: este plan tiene un grupo cuyo tipo de paso no está disponible en este servidor. Cambia el tipo de paso de ese grupo y vuelve a iniciar el plan."
+    "executeErrorStepTypeUnavailable": "No se puede iniciar: este plan tiene un grupo cuyo tipo de paso no está disponible en este servidor. Cambia el tipo de paso de ese grupo y vuelve a iniciar el plan.",
+    "rehearsalBlocked": "Este plan no se puede ensayar: un ensayo solo ejecuta pasos de reconstrucción bare-metal, en un host de reconstrucción.",
+    "rehearsalBlockedGroups": "Grupos que no se pueden ensayar: {{groups}}.",
+    "rehearsalBlockedNext": "Pruebe esas restauraciones por separado o mueva esos grupos a un plan aparte."
   },
   "dRExecutionView": {
     "executionDetails": "Detalles de ejecución",
@@ -1395,6 +1396,7 @@
     "chooseAStepTypeForEachGroup": "Elija un tipo de paso para cada grupo de recuperación.",
     "rebuildWaitTimeoutOutOfRange": "El tiempo de espera de la reconstrucción bare-metal debe ser un número entero entre {{min}} y {{max}} minutos.",
     "rebuildOutputDirMustBeAbsolute": "El directorio de salida de la reconstrucción bare-metal debe ser una ruta absoluta (que empiece con \"/\" o con una unidad de Windows como C:\\) y tener como máximo {{max}} caracteres.",
+    "rebuildHostNotShown": "El host de reconstrucción de \"{{group}}\" no se le muestra. Elija un host de reconstrucción antes de cambiar el directorio de salida o el tiempo de espera.",
     "partialSaveFailure": "Parte de este plan se guardó antes del error, por lo que el plan y la lista pueden no coincidir. Corrija el problema y guarde de nuevo. El servidor indicó: {{message}}"
   },
   "dRPlanGroupCard": {
@@ -1423,6 +1425,7 @@
     },
     "rebuildHost": "Host de reconstrucción",
     "rebuildHostHint": "Debe ejecutar el mismo sistema operativo que los dispositivos ensayados; Breeze rechaza un par incompatible al iniciar. En una conmutación por error, cada dispositivo arranca con el medio de recuperación.",
+    "rebuildHostWithheld": "Hay un host de reconstrucción definido, pero no se le muestra. No cambia a menos que elija otro.",
     "rebuildHostOs": "Sistema operativo del host",
     "rebuildHostOsLinux": "Hosts Linux",
     "rebuildHostOsWindows": "Hosts Windows",

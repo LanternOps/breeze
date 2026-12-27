@@ -33,6 +33,13 @@ const LIST: Record<string, unknown> = {
   '/policies': { data: [], pagination: { page: 1, limit: 50, total: 0 } },
   '/configuration-policies': { data: [{ id: 'p1', name: 'Baseline' }], pagination: { page: 1, limit: 100, total: 1 } },
   '/scripts': { data: [{ id: 'script-1', name: 'Restart service' }], pagination: { page: 1, limit: 50, total: 1 } },
+  '/scripts/group-target/preview': {
+    data: {
+      count: 1, previewDigest: 'a'.repeat(64), maxTargets: 500, outsideSites: 0, osTypes: ['linux'],
+      organizations: [{ orgId: 'org-1', count: 1 }],
+      groups: [{ groupId: 'group-1', count: 1, refused: false, execution: { source: 'members', memberCount: 1 } }],
+    },
+  },
 };
 
 beforeEach(() => {
