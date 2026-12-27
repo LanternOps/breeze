@@ -302,6 +302,25 @@ describe('TicketsPage', () => {
     });
   });
 
+  it('lists a resolved ticket with an unread reply in the open tab, by its status, and keeps it over a live update', async () => {
+    window.location.hash = '#queue=open&unreadReplies=1';
+    const resolved: TicketSummary = { ...healthy, status: 'resolved', unreadReplies: 1 };
+    mockListApi([resolved, { ...atRisk, unreadReplies: 1 }]);
+    render(<TicketsPage />);
+    expect(await screen.findByTestId('ticket-status-chip-tk-healthy')).toHaveTextContent('Resolved');
+    expect(screen.getByTestId('ticket-row-unread-tk-healthy')).toHaveTextContent('1');
+    expect(ticketFetchUrls().at(-1)).toContain('statusGroup=open&unreadReplies=true');
+
+    act(() => announceTicketRepliesArrived({ 'tk-healthy': 1 }));
+    expect(screen.getByTestId('ticket-row-unread-tk-healthy')).toHaveTextContent('2');
+    // The reconcile brings the server's count, and the row stays.
+    await waitFor(() => expect(screen.getByTestId('ticket-row-unread-tk-healthy')).toHaveTextContent('1'));
+    expect(screen.getByTestId('ticket-status-chip-tk-healthy')).toHaveTextContent('Resolved');
+    act(() => useTicketSessionStore.setState({ repliesRead: { ticketId: healthy.id, at: Date.now() } }));
+    expect(screen.getByTestId('ticket-status-chip-tk-healthy')).toHaveTextContent('Resolved');
+    expect(screen.queryByTestId('ticket-row-unread-tk-healthy')).toBeNull();
+  });
+
   it('shows "Import tickets" only to a partner-scope, partner-wide admin (#8313)', async () => {
     mockListApi([healthy]);
     authState.canManagePartnerWide = true;

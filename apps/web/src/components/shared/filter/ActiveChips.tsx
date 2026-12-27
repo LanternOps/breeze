@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type MutableRefObject, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertTriangle, Lock, X } from 'lucide-react';
 import type { FilterCondition, FilterConditionGroup, FilterFieldDefinition } from '@breeze/shared';
@@ -36,6 +36,8 @@ export interface ActiveChipsProps {
   onDraftDone(condition: FilterCondition | null): void;
   /** Absent: a nested group cannot be opened here, only removed. */
   onOpenAdvanced?(): void;
+  /** Where focus goes once the row is drawn again: a chip that took a removed one's place, or a condition's own. */
+  focusNext: MutableRefObject<number | FilterCondition | null>;
   /** Focus goes here when no chip is left to take it. */
   focusFallback(): void;
   onClear?(): void;
@@ -45,6 +47,12 @@ export interface ActiveChipsProps {
 const CHIP = 'inline-flex items-center gap-1 rounded-full border pl-2.5 text-xs max-sm:min-h-10';
 const CHIP_BUTTON = 'min-w-0 truncate py-1 text-left hover:underline max-sm:min-h-10';
 const REMOVE = 'inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full hover:bg-muted hover:text-destructive max-sm:h-10 max-sm:w-10';
+
+/** The condition itself, else the last one on its field: its choices can have been merged into it. */
+function placeOfCondition(conditions: FilterConditionGroup['conditions'], target: FilterCondition): number {
+  const same = conditions.findIndex((c) => JSON.stringify(c) === JSON.stringify(target));
+  return same >= 0 ? same : conditions.findLastIndex((c) => !isGroup(c) && c.field === target.field);
+}
 
 /**
  * The bar's active row: the page's locked preset, the filter's top-level
@@ -57,9 +65,7 @@ export function ActiveChips(props: ActiveChipsProps) {
   const { t } = useTranslation('common');
   const rowRef = useRef<HTMLDivElement>(null);
   const reasonId = useId();
-  // Where focus goes once the row is drawn again: a chip that took a removed one's place, or a condition's own.
-  const focusNext = useRef<number | FilterCondition | null>(null);
-  const { focusFallback } = props;
+  const { focusFallback, focusNext } = props;
 
   useEffect(() => {
     const target = focusNext.current;
@@ -69,7 +75,7 @@ export function ActiveChips(props: ActiveChipsProps) {
     const index =
       typeof target === 'number'
         ? Math.min(target, conditions.length - 1)
-        : conditions.findIndex((c) => !isGroup(c) && c.field === target.field);
+        : placeOfCondition(conditions, target);
     const chip = index < 0 ? null : rowRef.current?.querySelector<HTMLElement>(`[data-chip="${index}"]`);
     if (chip) chip.focus();
     else focusFallback();

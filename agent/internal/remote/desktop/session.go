@@ -588,6 +588,9 @@ func (m *SessionManager) CaptureScreenshot(displayIndex int) (*image.RGBA, int, 
 // hands back its current frame directly; Capture() there reports an unchanged
 // screen as no frame once the loop has taken it. Other capturers are retried a
 // few times, since the repaint needs a moment to produce a DXGI frame.
+//
+// Like CaptureOneShot, it returns RGBA: DXGI and X11 capture BGRA for the
+// streaming encoder, while the screenshot callers JPEG-encode Pix as RGBA.
 func captureFrameForScreenshot(cap ScreenCapturer) (*image.RGBA, error) {
 	if lp, ok := cap.(LatestFrameProvider); ok {
 		img, err := lp.CaptureLatest()
@@ -605,7 +608,7 @@ func captureFrameForScreenshot(cap ScreenCapturer) (*image.RGBA, error) {
 			return nil, err
 		}
 		if img != nil {
-			return img, nil
+			return normalizeOneShotFrame(cap, img), nil
 		}
 		time.Sleep(30 * time.Millisecond)
 	}

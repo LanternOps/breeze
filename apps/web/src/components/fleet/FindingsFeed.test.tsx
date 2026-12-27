@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { listFindingsMock, getFindingMock, patchFindingMock } = vi.hoisted(() => ({
@@ -962,5 +963,46 @@ describe('FindingsFeed follows the organization switcher (#13852)', () => {
     await act(async () => { pending.resolve(detail()); await pending.promise; });
 
     await waitFor(() => expect(screen.queryByTestId('finding-drawer')).toBeNull());
+  });
+});
+
+describe('FindingsFeed: the keyboard focus', () => {
+  const press = async (user: ReturnType<typeof userEvent.setup>, el: HTMLElement) => {
+    el.focus();
+    await user.keyboard('{Enter}');
+  };
+
+  it('goes to the first new finding when Load more brought the last page', async () => {
+    const user = userEvent.setup();
+    const page = (from: number, n: number) => Array.from({ length: n }, (_, i) => finding({ id: `f-${from + i}`, title: `Finding ${from + i}` }));
+    listFindingsMock
+      .mockResolvedValueOnce({ findings: page(0, 50), total: 53 })
+      .mockResolvedValueOnce({ findings: page(50, 3), total: 53 });
+    render(<FindingsFeed />);
+    await press(user, await screen.findByTestId('findings-load-more'));
+    await waitFor(() => expect(screen.queryByTestId('findings-load-more')).toBeNull());
+    await waitFor(() => expect(screen.getByTestId('finding-row-f-50')).toHaveFocus());
+  });
+
+  it.each([
+    ['the next finding', [finding({ id: FINDING_B, title: 'Low disk space' })], () => screen.getByTestId(`finding-row-${FINDING_B}`)],
+    ['the heading when none is left', [], () => screen.getByRole('heading', { level: 2 })],
+  ])('goes to %s when the one that was open has left the list', async (_case, left, target) => {
+    const user = userEvent.setup();
+    patchFindingMock.mockImplementation(async (id: string) => finding({ id, status: 'dismissed', dismissedAt: '2026-08-08T00:00:00.000Z' }));
+    listFindingsMock
+      .mockResolvedValueOnce({ findings: [finding(), ...left], total: 1 + left.length })
+      .mockResolvedValue({ findings: left, total: left.length });
+    render(<FindingsFeed />);
+    await press(user, await screen.findByTestId(`finding-row-${FINDING_A}`));
+    await press(user, await screen.findByTestId('finding-dismiss'));
+    await user.click(screen.getByTestId('finding-dismiss-notes'));
+    await user.keyboard('Not relevant');
+    await press(user, screen.getByTestId('finding-dismiss-confirm'));
+    await waitFor(() => expect(screen.queryByTestId(`finding-row-${FINDING_A}`)).toBeNull());
+    expect(screen.getByTestId('finding-drawer')).toContainElement(document.activeElement as HTMLElement);
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByTestId('finding-drawer')).toBeNull());
+    await waitFor(() => expect(target()).toHaveFocus());
   });
 });

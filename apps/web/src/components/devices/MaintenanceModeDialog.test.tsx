@@ -260,3 +260,15 @@ describe('MaintenanceModeDialog (RMM-QA-176 D10)', () => {
     await waitFor(() => expect(onCompleted).toHaveBeenCalledWith(result));
   });
 });
+
+it('stays open on Escape while its request is under way', async () => {
+  fetchMock.mockResolvedValue({ ok: true, json: async () => ({}) });
+  enterMock.mockReturnValue(new Promise(() => {}));
+  const onClose = vi.fn();
+  renderDialog({ onClose });
+  await userEvent.type(screen.getByTestId('maintenance-reason'), 'patching');
+  await userEvent.click(screen.getByTestId('maintenance-submit'));
+  expect(enterMock).toHaveBeenCalled();
+  await userEvent.keyboard('{Escape}');
+  expect(onClose).not.toHaveBeenCalled();
+});
