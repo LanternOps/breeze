@@ -34,6 +34,21 @@ import {
 import { ensureOrgAccess, REPORT_TENANT_INACTIVE } from './helpers';
 import { generateReportSchema } from './schemas';
 
+/**
+ * The first rows of a finished report and its counts (#15373). Everything else,
+ * the summary included, still describes the whole report. The two counts are
+ * equal as long as nothing filters the finished rows.
+ */
+function reportPreview(report: ReportResult, previewRows: number) {
+  const rowCount = report.rowCount ?? report.rows?.length ?? 0;
+  return {
+    ...report,
+    rows: report.rows?.slice(0, previewRows) ?? [],
+    rowCount,
+    rowCountBeforeFilter: rowCount,
+  };
+}
+
 export const generateRoutes = new Hono();
 
 generateRoutes.use('*', authMiddleware);
@@ -201,16 +216,19 @@ generateRoutes.post(
       orgId: auditOrgId,
       action: 'report.generate.adhoc',
       resourceType: 'report',
-      details: scope.kind === 'partner'
-        ? { type: data.type, format: data.format, ownerScope: 'partner', partnerId: scope.partnerId }
-        : { type: data.type, format: data.format }
+      details: {
+        type: data.type,
+        format: data.format,
+        ...(scope.kind === 'partner' ? { ownerScope: 'partner', partnerId: scope.partnerId } : {}),
+        ...(data.previewRows === undefined ? {} : { preview: true }),
+      },
     });
 
     return c.json({
       type: data.type,
       format: data.format,
       generatedAt: new Date().toISOString(),
-      data: reportData
+      data: data.previewRows === undefined ? reportData : reportPreview(reportData, data.previewRows)
     });
   }
 );
