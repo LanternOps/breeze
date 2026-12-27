@@ -12,7 +12,7 @@ func TestSeedRootJunction(t *testing.T) {
 	eachSeries(t, func(t *testing.T, auto bool) {
 		t.Run("instead of file", func(t *testing.T) {
 			name := settledFile(t, t.TempDir(), "selected", "one file")
-			s := kindSeries(t, name, auto, false)
+			s := kindSeries(t, name, false)
 			s.startKind(t, auto)
 			target := t.TempDir()
 			settledFile(t, target, "inner", "not followed")
@@ -24,7 +24,7 @@ func TestSeedRootJunction(t *testing.T) {
 		t.Run("instead of folder", func(t *testing.T) {
 			name := filepath.Join(t.TempDir(), "selected")
 			child := newFolder(t, name, "child", "data")
-			s := kindSeries(t, name, auto, false)
+			s := kindSeries(t, name, false)
 			s.startKind(t, auto)
 			mustKind(t, os.RemoveAll(name))
 			makeJunction(t, name, t.TempDir())

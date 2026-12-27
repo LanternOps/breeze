@@ -118,7 +118,7 @@ func TestAutoSliceJournalTakeover(t *testing.T) {
 					wantKind, reads = checkpointKind, 0
 				}
 			}
-			retry := &streamRun{budget: 1024, resumePlain: true}
+			retry := &streamRun{budget: 1024}
 			job, err := next.runWithPass(t.Context(), nil, retry)
 			if err != nil || job.Snapshot == nil || job.Snapshot.ID != brokeredJournalID || job.Snapshot.CoverageKind != wantKind {
 				t.Fatalf("resume want %q, got %+v, %v", wantKind, job.Snapshot, err)

@@ -132,7 +132,7 @@ func TestSeedBothKindsKept(t *testing.T) {
 		for _, mode := range []string{"", "adopt"} {
 			for _, kind := range []string{"file", "link"} {
 				t.Run(kind+"/mode="+mode, func(t *testing.T) {
-					s := kindSeries(t, "", auto, true)
+					s := kindSeries(t, "", true)
 					outer := filepath.Join(t.TempDir(), "outer")
 					item := filepath.Join(outer, "item")
 					child := newFolder(t, filepath.Join(item, "sub"), "child", "old")
@@ -172,7 +172,7 @@ func TestSeedBothKindsKept(t *testing.T) {
 func TestSeedBothKindsRestore(t *testing.T) {
 	for _, newer := range []string{"file", "content"} {
 		t.Run(newer, func(t *testing.T) {
-			s := kindSeries(t, "", false, true)
+			s := kindSeries(t, "", true)
 			outer := filepath.Join(t.TempDir(), "outer")
 			item := filepath.Join(outer, "item")
 			child := filepath.Join(item, "child")
@@ -225,7 +225,7 @@ func TestSeedBothKindsRestore(t *testing.T) {
 // settles the old file of its name. Its old content stays.
 func TestSeedBothKindsFolderSeen(t *testing.T) {
 	eachSeries(t, func(t *testing.T, auto bool) {
-		s := kindSeries(t, "", auto, true)
+		s := kindSeries(t, "", true)
 		outer := filepath.Join(t.TempDir(), "outer")
 		item := filepath.Join(outer, "item")
 		child := newFolder(t, filepath.Join(item, "sub"), "child", "old")
@@ -251,7 +251,7 @@ func TestSeedRootFileBelowUnreadableFile(t *testing.T) {
 	eachSeries(t, func(t *testing.T, auto bool) {
 		for _, mode := range []string{"cannot be read", "cloud file"} {
 			t.Run(mode, func(t *testing.T) {
-				s := kindSeries(t, "", auto, true)
+				s := kindSeries(t, "", true)
 				outer := filepath.Join(s.root, "outer")
 				file := newFolder(t, outer, "selected", "data")
 				s.extraRoots = []string{file}
@@ -329,7 +329,7 @@ func TestSeedBothKindsExcludedJunction(t *testing.T) {
 // The file was a folder for a while and is back. The part still holds it
 // under its first upload, although it is the newest thing any run saw.
 func TestSeedBothKindsFileIsBack(t *testing.T) {
-	s := kindSeries(t, "", false, true)
+	s := kindSeries(t, "", true)
 	outer := filepath.Join(t.TempDir(), "outer")
 	item := filepath.Join(outer, "item")
 	newFolder(t, outer, "item", "first")
@@ -358,7 +358,7 @@ func TestSeedBothKindsNoContent(t *testing.T) {
 	eachSeries(t, func(t *testing.T, auto bool) {
 		for _, mode := range []string{"excluded", "empty folder", "folder of excluded files"} {
 			t.Run(mode, func(t *testing.T) {
-				s := kindSeries(t, "", auto, true)
+				s := kindSeries(t, "", true)
 				outer := filepath.Join(t.TempDir(), "outer")
 				item := filepath.Join(outer, "item")
 				sub := filepath.Join(item, "sub")
@@ -395,7 +395,7 @@ func TestSeedBothKindsNoContent(t *testing.T) {
 // read. The last version stays, the content of the former folder does not.
 func TestSeedBothKindsUnreadableVersion(t *testing.T) {
 	for _, held := range []bool{true, false} {
-		s := kindSeries(t, "", false, true)
+		s := kindSeries(t, "", true)
 		outer := filepath.Join(t.TempDir(), "outer")
 		inner := filepath.Join(outer, "inner")
 		item := filepath.Join(inner, "item")
@@ -431,7 +431,7 @@ func TestSeedBothKindsTwoGapsAbove(t *testing.T) {
 	eachSeries(t, func(t *testing.T, auto bool) {
 		for _, newer := range []string{"file", "content", "link"} {
 			t.Run(newer, func(t *testing.T) {
-				s := kindSeries(t, "", auto, true)
+				s := kindSeries(t, "", true)
 				a := filepath.Join(t.TempDir(), "a")
 				b := filepath.Join(a, "b")
 				c := filepath.Join(b, "c")
@@ -469,7 +469,7 @@ func TestSeedBothKindsListingBreaksOff(t *testing.T) {
 	eachSeries(t, func(t *testing.T, auto bool) {
 		for _, newer := range []string{"file", "content", "content, item breaks off"} {
 			t.Run(newer, func(t *testing.T) {
-				s := kindSeries(t, "", auto, true)
+				s := kindSeries(t, "", true)
 				outer := filepath.Join(t.TempDir(), "outer")
 				dir := filepath.Join(outer, "dir")
 				item := filepath.Join(dir, "item")
@@ -508,7 +508,7 @@ func TestSeedBothKindsListingBreaksOff(t *testing.T) {
 // has the link and those files, so that is nothing to report.
 func TestSeedBothKindsBehindLink(t *testing.T) {
 	eachSeries(t, func(t *testing.T, auto bool) {
-		s := kindSeries(t, "", auto, true)
+		s := kindSeries(t, "", true)
 		outer, target := filepath.Join(t.TempDir(), "outer"), t.TempDir()
 		child := newFolder(t, filepath.Join(target, "sub"), "child", "data")
 		newFolder(t, outer, "other", "data")
@@ -532,7 +532,7 @@ func TestSeedBothKindsBehindLink(t *testing.T) {
 
 // The result names a few of the items and counts the others.
 func TestSeedBothKindsSample(t *testing.T) {
-	s := kindSeries(t, "", false, true)
+	s := kindSeries(t, "", true)
 	outer := filepath.Join(t.TempDir(), "outer")
 	s.extraRoots = []string{outer, filepath.Dir(outer)} // each entry is held twice
 	var items []string
@@ -557,7 +557,7 @@ func TestSeedBothKindsSample(t *testing.T) {
 
 // A junction in place of the folder is kept in a list of its own.
 func TestSeedBothKindsJunction(t *testing.T) {
-	s := kindSeries(t, "", false, true)
+	s := kindSeries(t, "", true)
 	outer := filepath.Join(t.TempDir(), "outer")
 	inner := filepath.Join(outer, "inner")
 	item := filepath.Join(inner, "item")
@@ -657,7 +657,7 @@ func TestSeedRootOnlyFoldersReplaced(t *testing.T) {
 		for _, fresh := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/fresh=%t", tc.name, fresh), func(t *testing.T) {
 				eachSeries(t, func(t *testing.T, auto bool) {
-					s := kindSeries(t, "", auto, true)
+					s := kindSeries(t, "", true)
 					outer := filepath.Join(s.root, "outer")
 					inner := filepath.Join(outer, "inner")
 					empty, private := filepath.Join(inner, "empty"), filepath.Join(inner, "private")

@@ -1961,7 +1961,6 @@ func (m *BackupManager) runPassAttempt(runCtx context.Context, excludes []string
 		snapshot, snapErr = createSnapshotWithProgress(runCtx, uploadProvider, files, progressFn, journal, prevSnapshot, sourceLiveness, snapshotOpts...)
 	} else {
 		pass := streamPass{seed: stream.seed, provider: uploadProvider, journal: journal, budget: stream.budget}
-		pass.resumePlain = stream.autoSliceEnabled()
 		// A direct caller can inspect an unspilled snapshot. Preserve the
 		// original path bytes here: JSON round-tripping replaces invalid UTF-8.
 		var directFiles []SnapshotFile
@@ -3045,7 +3044,7 @@ func (m *BackupManager) walkWithPermissions(ctx context.Context, paths []string,
 					continue
 				}
 			}
-			if !directoryLink && (!volumeGap || rec.autoSliceEnabled()) {
+			if !directoryLink {
 				// A changed volume already has an error and a protected gap.
 				empty[idx] = volumeGap
 			}

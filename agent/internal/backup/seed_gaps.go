@@ -325,19 +325,15 @@ func (r *streamRun) checkEmptyRoots(ctx context.Context, empty map[int]bool) err
 		delete(empty, i)
 		root := cleanBackupRoot(r.seed.roots[i])
 		if !r.seed.autoSlice() {
-			if r.autoSliceEnabled() {
-				// Keep one example for a lost result, independent of the
-				// proportion of other files backed up successfully.
-				if r.seed.reconcile.emptyRoot == "" {
-					r.seed.reconcile.emptyRoot = root
-				}
-				if alreadyReported {
-					return nil
-				}
-				r.recordScan(errors.New(emptyRootWarning(root)))
-			} else {
-				r.recordScan(fmt.Errorf("empty listing for previously populated backup root %s", root))
+			// Keep one example for a lost result, independent of the
+			// proportion of other files backed up successfully.
+			if r.seed.reconcile.emptyRoot == "" {
+				r.seed.reconcile.emptyRoot = root
 			}
+			if alreadyReported {
+				return nil
+			}
+			r.recordScan(errors.New(emptyRootWarning(root)))
 		}
 		return r.seed.unknownPath(root)
 	})

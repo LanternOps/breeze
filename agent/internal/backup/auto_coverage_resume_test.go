@@ -89,7 +89,7 @@ func TestAutoSliceResumeBudget(t *testing.T) {
 			seedBrokeredJournal(t, s.stage, journalIdentity(p, m.config.Paths), brokeredJournalID, priorJob, s.base, entry)
 			// No object allowance remains, even for a read-back that would match.
 			p.remaining.Store(0)
-			j, err := m.runWithPass(t.Context(), nil, &streamRun{budget: 1024, resumePlain: true})
+			j, err := m.runWithPass(t.Context(), nil, &streamRun{budget: 1024})
 			if err != nil || j.Snapshot == nil || j.Snapshot.ID != brokeredJournalID ||
 				j.Snapshot.CoverageKind != checkpointKind || j.SeedResult.StopReason != "objects" || j.SeedResult.BytesRemaining != 3 ||
 				p.storedDigests != 0 || p.puts.Load() != 0 {

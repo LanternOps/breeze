@@ -2,6 +2,9 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -23,13 +26,9 @@ func autoSlicePayload(t *testing.T) backupRunPayload {
 
 func TestAutoSliceUnsupported(t *testing.T) {
 	p := autoSlicePayload(t)
-	for _, version := range []int{0, 1} {
-		if _, err := p.seedConfigFor(version, false); err == nil {
-			t.Errorf("accepted disabled block at seed version %d", version)
-		}
-		want := backup.SeedAutoSliceEnabled && version == 1
-		if _, err := p.seedConfig(version); (err == nil) != want {
-			t.Errorf("built-in gate at version %d: want accepted %v, got %v", version, want, err)
+	for _, version := range []int{0, 2} {
+		if _, err := p.seedConfig(version); !errors.Is(err, errAutoSliceUnsupported) {
+			t.Errorf("seed version %d: %v", version, err)
 		}
 	}
 	if _, err := managerFromBackupRunPayload(json.RawMessage(`{"seed":` + string(p.Seed) + `}`)); err == nil {
@@ -38,10 +37,8 @@ func TestAutoSliceUnsupported(t *testing.T) {
 	// This would otherwise be a valid legacy seed opening.
 	legacy := strings.NewReplacer("reconcile", "seed", "28800", "3600")
 	p.Seed = json.RawMessage(legacy.Replace(string(p.Seed)))
-	for _, enabled := range []bool{false, true} {
-		if _, err := p.seedConfigFor(1, enabled); err == nil {
-			t.Errorf("accepted automatic seed opening with gate %v", enabled)
-		}
+	if _, err := p.seedConfig(1); err == nil {
+		t.Error("accepted automatic seed opening")
 	}
 	p.SystemImage = true
 	if _, err := p.seedConfig(1); err == nil {
@@ -96,7 +93,7 @@ func TestAutoSliceDispatch(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p.Seed = json.RawMessage(strings.Replace(block, tc.from, tc.to, 1))
-			cfg, err := p.seedConfigFor(1, true)
+			cfg, err := p.seedConfig(1)
 			if (err == nil) != tc.valid || tc.valid && (cfg == nil || cfg.Block == nil || !cfg.Block.AutoSlice) {
 				t.Fatalf("cfg %+v, err %v", cfg, err)
 			}
@@ -104,14 +101,56 @@ func TestAutoSliceDispatch(t *testing.T) {
 	}
 }
 
-func TestAutoSliceProtocolInfo(t *testing.T) {
-	for _, tc := range []struct {
-		version            int
-		enabled, advertise bool
-	}{
-		{0, true, false}, {1, false, false}, {1, true, true},
+// The commands of a server that knows nothing of later backups in parts: an
+// ordinary run has no block, and a part of a first backup has no autoSlice.
+func TestPayloadsOfAnOlderServer(t *testing.T) {
+	sha := strings.Repeat("a", 64)
+	part := func(series, kind string, ordinal, seconds int, base string) string {
+		id, digest := "null", "null"
+		if base != "" {
+			id, digest = strconv.Quote(base), strconv.Quote(sha)
+		}
+		return fmt.Sprintf(`,"seed":{"protocolVersion":1,"seriesId":%s,"baseEpoch":%d,"ordinal":%d,"sliceKind":%q,"baseSnapshotId":%s,"baseManifestSha256":%s,"layoutFingerprint":%q,"filterFingerprint":%q,"sliceMaxSeconds":%d,"windowClosesAt":null,"stopPublishSeconds":900,"reserveSeconds":7200,"lowWaterFraction":0.1}`,
+			series, ordinal-1, ordinal, kind, id, digest, sha, sha, seconds)
+	}
+	const series = `"10101010-1234-4567-8abc-123456789abc"`
+	for _, tc := range []struct{ name, base, seed, kind string }{
+		{"ordinary", "base", "", ""},
+		{"ordinary full", "", "", ""},
+		{"explicit null", "base", `,"seed":null`, ""},
+		{"first slice", "", part(series, "seed", 1, 3600, ""), "seed"},
+		{"next slice", "base", part(series, "seed", 2, 28800, "base"), "seed"},
+		{"closing slice", "base", part(series, "reconcile", 3, 28800, "base"), "reconcile"},
 	} {
-		data, err := json.Marshal(protocolInfoFor(tc.version, tc.enabled))
+		t.Run(tc.name, func(t *testing.T) {
+			p, err := decodeBackupRunPayload([]byte(`{"configId":"cfg","baseSnapshotId":"` + tc.base + `"` + tc.seed + `}`))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.base != "" {
+				p.BaseAttestation = &backup.BaseAttestation{ManifestSHA256: sha}
+			}
+			cfg, err := p.seedConfig(1)
+			if err != nil || cfg == nil || (cfg.Block == nil) != (tc.kind == "") {
+				t.Fatalf("cfg %+v, err %v", cfg, err)
+			}
+			if cfg.Block != nil && (cfg.Block.AutoSlice || cfg.Block.SliceKind != tc.kind) {
+				t.Fatalf("block %+v", cfg.Block)
+			}
+		})
+	}
+}
+
+func TestAutoSliceProtocolInfo(t *testing.T) {
+	// A server of v0.133.0 ignores the added field. It must still find the
+	// seed protocol it knows, so the version itself stays 1.
+	for _, tc := range []struct {
+		version   int
+		advertise bool
+	}{
+		{0, false}, {1, true},
+	} {
+		data, err := json.Marshal(protocolInfoFor(tc.version))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -121,7 +160,7 @@ func TestAutoSliceProtocolInfo(t *testing.T) {
 		}
 		value, present := fields["backupSeedAutoSlice"]
 		if present != tc.advertise || present && (string(value) != "true" || string(fields["backupSeedProtocolVersion"]) != "1") {
-			t.Errorf("version %d, enabled %v, got %s", tc.version, tc.enabled, data)
+			t.Errorf("version %d, got %s", tc.version, data)
 		}
 	}
 }

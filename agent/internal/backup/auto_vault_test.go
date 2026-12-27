@@ -7,7 +7,6 @@ import (
 
 func TestAutoSliceVault(t *testing.T) {
 	s := newSeriesServer(t, 1)
-	s.autoEnabled = true
 	series := s.next.SeriesID
 	autoTrial(t, s)
 	original := s.base
@@ -48,7 +47,6 @@ func TestAutoSliceVault(t *testing.T) {
 
 func TestAutoSliceVaultFirstBackup(t *testing.T) {
 	s := newSeriesServer(t, 3)
-	s.autoEnabled = true
 	vm, vault := newVaultTestManager(t, s.store, 1)
 	for range 2 {
 		cp := s.slice(t, 1, "", "objects")

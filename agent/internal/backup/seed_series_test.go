@@ -26,13 +26,13 @@ type seriesServer struct {
 	readDir                   func(*os.File, int) ([]os.DirEntry, error)
 	root, stage, base         string
 	defaultState              bool
-	autoEnabled               bool
 	overlap                   bool // selected folders overlap, so names repeat
 	behindLink                bool // a selected item lies behind a link, which ordinary backups hold too
 	extraRoots                []string
 	excludes                  []string
 	vss                       *fakeVSSProvider // nil reads the live volume
 	progress                  ProgressFn
+	onUpload                  func(name string) error // before each file upload
 	store                     *mockProvider
 	att                       *BaseAttestation
 	next                      SeedBlock
@@ -71,6 +71,7 @@ type seriesWriter struct {
 	timed        bool
 	deadline     bool
 	pace         time.Duration
+	onUpload     func(name string) error
 }
 
 type seriesReceiptKey struct{}
@@ -100,6 +101,11 @@ func (p *seriesWriter) SeedAdmissionError() error {
 
 func (p *seriesWriter) UploadWithDigest(ctx context.Context, local, key string) (providers.UploadDigest, error) {
 	if strings.Contains(key, "/files/") {
+		if p.onUpload != nil {
+			if err := p.onUpload(strings.TrimSuffix(path.Base(key), ".gz")); err != nil {
+				return providers.UploadDigest{}, err
+			}
+		}
 		if p.deadline && path.Base(key) == "f001.gz" {
 			return providers.UploadDigest{}, context.DeadlineExceeded
 		}
@@ -150,6 +156,7 @@ func (s *seriesServer) run(t *testing.T, limit int32, mode string) (*BackupJob, 
 	issuer.backing = s.store
 	p := &seriesWriter{checkpointSession: &checkpointSession{digestIssuer: &digestIssuer{fakeIssuer: issuer, t: t, identity: "series-store", single: "A"}}, until: time.Now().Add(24 * time.Hour)}
 	p.remaining.Store(limit)
+	p.onUpload = s.onUpload
 	b := s.next
 	ctx := t.Context()
 	switch mode {
@@ -235,7 +242,10 @@ func (s *seriesServer) run(t *testing.T, limit int32, mode string) (*BackupJob, 
 	if mode == "ordinary" {
 		m.config.Seed.Block = nil
 	}
-	job, err := m.runWithPass(ctx, s.excludes, &streamRun{resumePlain: s.autoEnabled, result: streamResult{limits: s.limits}, budget: 1024, seedNow: s.seedNow, mountStat: s.mountStat, nameStat: s.nameStat, readDir: s.readDir})
+	if mode == "ordinary without config" {
+		m.config.Seed = nil // a server from before backups in parts
+	}
+	job, err := m.runWithPass(ctx, s.excludes, &streamRun{result: streamResult{limits: s.limits}, budget: 1024, seedNow: s.seedNow, mountStat: s.mountStat, nameStat: s.nameStat, readDir: s.readDir})
 	if mode == "missing" && b.Ordinal > 1 && p.DigestsEnabled() {
 		t.Fatal("missing base reached destination preparation")
 	}

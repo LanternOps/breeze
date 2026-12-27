@@ -268,7 +268,7 @@ func TestLinkedRootInParts(t *testing.T) {
 		outside := t.TempDir()
 		settledFile(t, outside, "f", "data")
 		link := linkTo(t, outside, t.TempDir(), "docs")
-		s := kindSeries(t, link, auto, false)
+		s := kindSeries(t, link, false)
 		want := "1" + linkedRootNote + leads(t, link)
 		var part *BackupJob
 		if auto {

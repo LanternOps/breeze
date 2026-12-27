@@ -316,7 +316,7 @@ func (w *fuzzWorld) run(o fuzzOpts) (*BackupJob, *Snapshot, *fuzzProvider, error
 	}
 	defer setUploadConcurrencyForTest(o.workers)()
 	ctx := WithSeedStop(t.Context(), func(f func()) func() { p.mu.Lock(); p.request = f; p.mu.Unlock(); return func() {} })
-	run := &streamRun{budget: o.budget, resumePlain: true}
+	run := &streamRun{budget: o.budget}
 	if o.observe || o.fault != nil {
 		p.shadows = &trialShadows{fakeVSSProvider: fakeVSSProvider{session: &vss.VSSSession{ID: "shadow", ShadowPaths: map[string]string{}}}}
 		m.config.VSSEnabled, m.config.VSSProvider = true, p.shadows

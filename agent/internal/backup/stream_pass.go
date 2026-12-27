@@ -21,7 +21,6 @@ import (
 // synchronous resume traversal can write evidence. The lookahead traversal
 // reads the same ordered inputs but never touches the current visit.
 type streamPass struct {
-	resumePlain  bool
 	checked      func()
 	seed         *seedCheckpoint
 	dir          *extsort.Dir
@@ -434,7 +433,7 @@ func (p streamPass) join(ctx context.Context, walk *walkSink, base *baseSpool) (
 	if p.journal != nil && p.journal.replay != nil {
 		s.verifier = newResumeVerifier(p.journal, p.provider, p.id)
 		s.verifier.sourceLiveness = p.sourceLiveness
-		s.verifier.resumePlain = p.resumePlain && p.seed != nil && p.seed.reconcile != nil
+		s.verifier.resumePlain = p.seed != nil && p.seed.reconcile != nil
 		err := w.resume(ctx, p, s)
 		s.verifier.summarizeUnreadable()
 		if err != nil {
@@ -534,7 +533,6 @@ func WithResultConsumer(ctx context.Context, consume func(*BackupJob, error, Res
 
 // streamRun owns resources through command serialization.
 type streamRun struct {
-	resumePlain  bool                              // exercise cross-mode journal replay before rollout
 	seedNow      func() time.Time                  // synthetic dispatch clock for series tests
 	mountStat    func(string) (os.FileInfo, error) // synthetic device IDs for series tests
 	nameStat     func(string) (os.FileInfo, error) // synthetic folder lookups for series tests
@@ -561,12 +559,6 @@ type streamRun struct {
 	takenOverID   string     // reservation continued from a different job in this run
 	priorAttempt  *BackupJob // only the job identity, start and transfer total carry over
 	retryOrdinary bool       // discard this trial before delivering any result
-}
-
-// Tests exercise the rollout behavior on continuations too, where the
-// dispatch block no longer carries AutoSlice.
-func (r *streamRun) autoSliceEnabled() bool {
-	return SeedAutoSliceEnabled || r.resumePlain
 }
 
 func (r *streamRun) spill() {
@@ -635,7 +627,7 @@ func (r *streamRun) prepare(ctx context.Context, m *BackupManager, root *os.Root
 				opts.ordinaryOrder = block.AutoSlice
 				if block.AutoSlice {
 					opts.auto = m.autoSelection(ctx)
-				} else if block.SliceKind == "reconcile" && r.autoSliceEnabled() {
+				} else if block.SliceKind == "reconcile" {
 					opts.auto = m.selectionNames(ctx)
 				}
 				if opts.auto != nil && r.nameStat != nil {

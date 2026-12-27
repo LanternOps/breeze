@@ -23,7 +23,8 @@ func TestPrintProtocolInfoReportsAllProtocols(t *testing.T) {
 	if err := json.Unmarshal(buf.Bytes(), &fields); err != nil {
 		t.Fatalf("invalid protocol output %q: %v", buf.String(), err)
 	}
-	wantAuto := backup.SeedAutoSliceEnabled && backupSeedProtocolVersion == 1
+	// Every helper that can save parts can do so for a later backup too.
+	wantAuto := backupSeedProtocolVersion == 1
 	if raw, present := fields["backupSeedAutoSlice"]; present != wantAuto || present && string(raw) != "true" {
 		t.Fatalf("unexpected auto slice capability in %s", buf.String())
 	}

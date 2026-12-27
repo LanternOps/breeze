@@ -28,10 +28,6 @@ func (p backupRunPayload) rejectAutoSlice() error {
 }
 
 func (p backupRunPayload) seedConfig(version int) (*backup.SeedConfig, error) {
-	return p.seedConfigFor(version, backup.SeedAutoSliceEnabled)
-}
-
-func (p backupRunPayload) seedConfigFor(version int, autoEnabled bool) (*backup.SeedConfig, error) {
 	hasSeed := len(p.Seed) != 0 && string(p.Seed) != "null"
 	// Ordinary jobs check for stale state even after a helper downgrade.
 	// Ignore explicit seed blocks on unsupported helpers.
@@ -64,9 +60,6 @@ func (p backupRunPayload) seedConfigFor(version int, autoEnabled bool) (*backup.
 		}
 	}
 	if b.AutoSlice || fields["autoSlice"] != nil {
-		if !autoEnabled {
-			return nil, errAutoSliceUnsupported
-		}
 		if string(fields["autoSlice"]) != "true" || !b.AutoSlice || b.SeriesID != nil || b.Ordinal != 1 || b.SliceKind != "reconcile" {
 			return nil, invalid
 		}

@@ -333,7 +333,7 @@ func TestAutoNameContinuation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := &streamRun{workspace: dir, budget: 64, resumePlain: true}
+	r := &streamRun{workspace: dir, budget: 64}
 	defer closeDecisionTest(t, dir)
 	if err := r.prepare(t.Context(), m, nil); err != nil {
 		t.Fatal(err)

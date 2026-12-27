@@ -21,10 +21,9 @@ type SeedConfig struct {
 	Block    *SeedBlock
 }
 
-// SeedAutoSliceEnabled gates dispatch and the helper capability together.
-const SeedAutoSliceEnabled = false
-
 type SeedBlock struct {
+	// AutoSlice asks for the first part of a later backup, one that has a
+	// complete backup before it. Only the server decides when.
 	AutoSlice          bool       `json:"autoSlice,omitempty"`
 	ProtocolVersion    int        `json:"protocolVersion"`
 	SeriesID           *string    `json:"seriesId"`
