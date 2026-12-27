@@ -278,6 +278,7 @@ Each route requires the listed scope on the principal.
 | `GET` | `/partner-api/configuration-assignments` | `configuration:read` | Export policy assignments |
 | `GET` | `/partner-api/scripts` | `scripts:read` | Export scripts |
 | `GET` | `/partner-api/automations` | `configuration:read` | Export automations |
+| `GET` | `/partner-api/flows` | `configuration:read` | Export [flows](/features/flows/) (from v0.134.0): each flow's `draft` and its `live` publication, or `live: null` when it has none. A partner-wide flow is returned once for each accessible organization, with `sourceScope: "partner"`. The webhook secret is never included |
 | `GET` | `/partner-api/backup-configurations` | `backup-configuration:read` | Export backup configuration |
 | `GET` | `/partner-api/custom-fields` | `custom-fields:read` | Export custom field definitions |
 | `GET` | `/partner-api/custom-field-values` | `custom-fields:read` | Export custom field values |

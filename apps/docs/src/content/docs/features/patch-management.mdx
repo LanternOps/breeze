@@ -285,6 +285,24 @@ The response contains two arrays:
 
 Partial success is possible. Patches that could not be approved (e.g., already in a terminal state for this org) are returned in `failed` with a reason. Successfully approved patches are returned in `approved`.
 
+### Holding a version
+
+From v0.134.0 you can stop a version of a winget package that causes trouble, for all your customers at once. **Fleet → Patches → Held versions** lists what is held, why, and until when.
+
+1. Open **Fleet → Patches → Held versions** and choose **Hold a version**.
+2. Enter the winget package ID, such as `Zoom.Zoom`, the version, and a note if you like.
+3. Choose **Hold version**.
+
+The hold applies to every organization under your partner account, in patch jobs, installs on a device and software updates, until somebody chooses **Release** in the list. A patch job names each version it leaves out.
+
+<Aside type="caution" title="A hold stops the whole package">
+  In v0.134.0, agents refuse every version of the package while one version of it is held, also a newer one. Release the hold when a good version is out.
+</Aside>
+
+To install a held version on one device all the same, install it from the device's **Patches** tab and choose **Install anyway**.
+
+Everyone who can read devices sees the list. Holding and releasing need the permission to run actions on devices (`devices:execute`), access to all organizations, and a session signed in with two-factor authentication.
+
 ---
 
 ## Deploying Patches
