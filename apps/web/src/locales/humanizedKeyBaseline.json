@@ -403,7 +403,6 @@
   "backup.backupJobList.errorLog",
   "backup.backupJobList.tryAgain",
   "backup.backupOverviewContent.attentionNeeded",
-  "backup.backupOverviewContent.backupOverview",
   "backup.backupOverviewContent.devicesNeedingBackup",
   "backup.backupOverviewContent.lastBackup",
   "backup.backupOverviewContent.providerUsageHistoryChart",

@@ -247,21 +247,18 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-xl font-semibold text-foreground">{t('backupOverviewContent.backupOverview')}</h2>
-          <p className="text-sm text-muted-foreground">
-            {t('backupOverviewContent.monitorProtectionCoverageStorageTrendsAndRecentActivity')} </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={handleRunAllClick}
-            disabled={runAllLoading}
-            className="inline-flex items-center gap-2 rounded-md border bg-card px-4 py-2 text-sm font-medium shadow-xs hover:bg-accent disabled:opacity-50"
-          >
-            {runAllLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <PlayCircle className="h-4 w-4" />}
-            {t('backupOverviewContent.runAllBackups')} </button>
-        </div>
+        <p className="text-sm text-muted-foreground">
+          {t('backupOverviewContent.monitorProtectionCoverageStorageTrendsAndRecentActivity')}
+        </p>
+        <button
+          type="button"
+          onClick={handleRunAllClick}
+          disabled={runAllLoading}
+          className="inline-flex items-center gap-2 rounded-md border bg-card px-4 py-2 text-sm font-medium shadow-xs hover:bg-accent disabled:opacity-50"
+        >
+          {runAllLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <PlayCircle className="h-4 w-4" />}
+          {t('backupOverviewContent.runAllBackups')}
+        </button>
       </div>
 
       {runAllResult && <BackupRunResult outcome={runAllResult} testId="backup-run-all-result" />}

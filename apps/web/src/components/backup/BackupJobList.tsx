@@ -743,7 +743,7 @@ export default function BackupJobList({ readAgain, onFirstRead }: { readAgain?: 
   return (
     <div className="space-y-5">
       <div>
-        <h2 className="text-xl font-semibold text-foreground">{t('backupJobList.backupJobs')}</h2>
+        <h2 className="text-lg font-semibold text-foreground">{t('backupJobList.backupJobs')}</h2>
         <p className="text-sm text-muted-foreground">{t('backupJobList.trackJobExecutionStatusAndTroubleshootErrors')}</p>
       </div>
 
