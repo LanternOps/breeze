@@ -1,10 +1,11 @@
 import { scrollWithinNearest } from '@/lib/scrollWithin';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { Loader2, Pencil, PlusCircle, Trash2, Layers } from 'lucide-react';
+import { Eye, Loader2, Pencil, PlusCircle, Trash2, Layers } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import { navigateTo } from '@/lib/navigation';
+import { usePermissions } from '@/lib/permissions';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { showToast } from '../shared/Toast';
 import { LoadErrorState, LoadingState, MissingValue, StateRegion, loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states';
@@ -96,6 +97,8 @@ export default function SNMPTemplateList({
 }: Props = {}) {
   const { t } = useTranslation('common');
   const { currentOrgId } = useOrgStore();
+  const { can } = usePermissions();
+  const mayWrite = can('devices', 'write');
   // Null until a read of the templates answered.
   const [templates, setTemplates] = useState<TemplateRow[] | null>(null);
   const [loadError, setLoadError] = useState<LoadError | null>(null);
@@ -224,10 +227,12 @@ export default function SNMPTemplateList({
         onClick={() => handleSelectTemplate(template.id)}
         className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs"
       >
-        <Pencil className="h-3 w-3" />
-        {t('common:actions.edit')}
+        {/* A built-in template cannot be changed: it opens to be read. */}
+        {mayWrite && template.source === 'custom'
+          ? <><Pencil className="h-3 w-3" /> {t('common:actions.edit')}</>
+          : <><Eye className="h-3 w-3" /> {t('common:actions.view')}</>}
       </button>
-      {template.source === 'custom' && (
+      {mayWrite && template.source === 'custom' && (
         <button
           type="button"
           disabled={deletingId === template.id || template.usageCount === null}
@@ -256,14 +261,16 @@ export default function SNMPTemplateList({
             <p className="text-sm text-muted-foreground">{t('longTail.snmp.SNMPTemplateList.templatesAvailable', { count: sortedTemplates.length })}</p>
           )}
         </div>
-        <button
-          type="button"
-          onClick={handleCreateTemplate}
-          className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground shadow-xs"
-        >
-          <PlusCircle className="h-4 w-4" />
-          {t('longTail.snmp.SNMPTemplateList.addTemplate')}
-        </button>
+        {mayWrite && (
+          <button
+            type="button"
+            onClick={handleCreateTemplate}
+            className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground shadow-xs"
+          >
+            <PlusCircle className="h-4 w-4" />
+            {t('longTail.snmp.SNMPTemplateList.addTemplate')}
+          </button>
+        )}
       </div>
 
       {error && (

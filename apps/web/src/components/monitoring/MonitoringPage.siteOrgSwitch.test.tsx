@@ -13,6 +13,7 @@ vi.mock('@/stores/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/stores/auth')>()),
   fetchWithAuth: vi.fn(),
 }));
+vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ can: () => true }) }));
 vi.mock('./MonitoringAssetsDashboard', () => ({ default: () => <div data-testid="assets-tab" /> }));
 vi.mock('../monitors/NetworkMonitorList', () => ({ default: () => null }));
 

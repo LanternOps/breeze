@@ -1101,16 +1101,14 @@
         "recentResults": {
           "response": "Risposta",
           "time": "Ora",
-          "title": "Risultati recenti"
+          "title_one": "Ultimo risultato",
+          "title_other": "Ultimi {{count}} risultati",
+          "title_many": "Ultimi {{count}} risultati"
         },
         "status": {
           "degraded": "Degradato"
         },
         "time": {
-          "daysAgo": "{{count}}d fa",
-          "hoursAgo": "{{count}}h fa",
-          "justNow": "Proprio adesso",
-          "minutesAgo": "{{count}}m fa",
           "never": "Mai"
         },
         "types": {
@@ -1164,7 +1162,8 @@
           "response": "Risposta",
           "target": "Obiettivo",
           "monitor": "Monitor",
-          "openMonitor": "Apri monitor"
+          "openMonitor": "Apri monitor",
+          "asset": "Risorsa di rete"
         },
         "loading": "Caricamento monitor...",
         "messages": {
@@ -1174,10 +1173,6 @@
           "degraded": "Degradato"
         },
         "time": {
-          "daysAgo": "{{count}}d fa",
-          "hoursAgo": "{{count}}h fa",
-          "justNow": "Proprio adesso",
-          "minutesAgo": "{{count}}m fa",
           "never": "Mai"
         },
         "types": {
@@ -1187,6 +1182,7 @@
           "tcpPort": "TCP Porta"
         },
         "notConverted": "Non convertito",
+        "openAsset": "Apri la risorsa di rete",
         "regionLabel": "Risultati dei controlli di rete"
       },
       "NetworkCheckConversionBanner": {
@@ -2220,7 +2216,8 @@
           "deviceType": "Switch core",
           "description": "Switch ad alto rendimento con uplink multipli",
           "oidName": "Tempo di attività del sistema",
-          "oidDescription": "Cosa misura questo OID."
+          "oidDescription": "Cosa misura questo OID.",
+          "oidSearch": "Ad esempio 1.3.6.1.2.1.1.3.0 o sysUpTime"
         },
         "oidList": "Elenco OID",
         "oidListDescription": "Configura gli OID che alimentano metriche e soglie.",
@@ -2242,10 +2239,24 @@
         "searchByOidOrName": "Cerca per OID o per nome",
         "loadingOidBrowser": "Caricamento del browser OID...",
         "noMatchingOids": "Nessun OID corrispondente trovato.",
+        "oidBrowserMore": "Sono mostrati {{shown}} OID su {{count}}. Restringi la ricerca per trovare gli altri.",
         "noDescriptionProvided": "Nessuna descrizione fornita.",
         "validatingOids": "Convalida OID in corso...",
         "saving": "Salvataggio...",
-        "saveTemplate": "Salva modello"
+        "saveTemplate": "Salva modello",
+        "saved": "Modello «{{name}}» salvato",
+        "builtInReadOnly": "I modelli predefiniti non possono essere modificati. Crea una copia per adattarla.",
+        "readOnly": "Puoi leggere i modelli SNMP, ma non modificarli.",
+        "makeCopy": "Crea una copia",
+        "copyName": "{{name}} (copia)",
+        "unsaved": {
+          "title": "Eliminare le modifiche non salvate?",
+          "message": "Le modifiche a «{{name}}» non sono salvate. Aprendo un altro modello vanno perse.",
+          "messageNew": "Il nuovo modello non è salvato. Aprendone un altro va perso.",
+          "discard": "Elimina le modifiche",
+          "keep": "Continua a modificare",
+          "leave": "Le modifiche al modello SNMP non sono salvate. Uscire dalla pagina?"
+        }
       },
       "SNMPTemplateList": {
         "errors": {
@@ -2285,13 +2296,6 @@
           "maintenance": "Manutenzione",
           "unknown": "Sconosciuto"
         },
-        "relative": {
-          "never": "Mai",
-          "justNow": "Proprio adesso",
-          "minutesAgo": "{{count}}m fa",
-          "hoursAgo": "{{count}}h fa",
-          "daysAgo": "{{count}}d fa"
-        },
         "errors": {
           "fetchAssets": "Impossibile recuperare le risorse di monitoraggio",
           "loadDetails": "Impossibile caricare i dettagli del monitoraggio",
@@ -2315,10 +2319,13 @@
         "summary": {
           "configured": "Configurato",
           "snmpWarnings": "Avvisi SNMP",
-          "shown": "Visualizzati"
+          "shown": "In questo elenco"
         },
         "assets": "Risorse",
         "assetsDescription": "Visualizzazione unificata del polling SNMP e dei controlli di rete per risorsa rilevata.",
+        "search": "Cerca per nome o indirizzo IP",
+        "allTypes": "Tutti i tipi",
+        "allStates": "Tutti gli stati",
         "table": {
           "asset": "Risorsa",
           "overall": "Stato complessivo",
@@ -2397,6 +2404,7 @@
           "collecting": "Raccolta in corso",
           "partial": "Parziale",
           "no_template": "Nessun modello",
+          "no_agent": "Nessun agente nella sede",
           "failing": "Non riuscita",
           "paused": "In pausa",
           "never_polled": "Mai interrogato",
@@ -3543,6 +3551,7 @@
       "threats": "minacce",
       "incidents": "incidenti",
       "devices": "dispositivi",
+      "networkAssets": "risorse di rete",
       "recommendations": "raccomandazioni",
       "updateRings": "anelli di aggiornamento",
       "installs": "installazioni",

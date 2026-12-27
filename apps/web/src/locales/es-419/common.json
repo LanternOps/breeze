@@ -1101,16 +1101,14 @@
         "recentResults": {
           "response": "Respuesta",
           "time": "Tiempo",
-          "title": "Resultados recientes"
+          "title_one": "Último resultado",
+          "title_other": "Últimos {{count}} resultados",
+          "title_many": "Últimos {{count}} de resultados"
         },
         "status": {
           "degraded": "Degradado"
         },
         "time": {
-          "daysAgo": "hace {{count}}d",
-          "hoursAgo": "hace {{count}}h",
-          "justNow": "En este momento",
-          "minutesAgo": "hace {{count}}m",
           "never": "Nunca"
         },
         "types": {
@@ -1164,7 +1162,8 @@
           "response": "Respuesta",
           "target": "Objetivo",
           "monitor": "Monitor",
-          "openMonitor": "Abrir monitor"
+          "openMonitor": "Abrir monitor",
+          "asset": "Activo de red"
         },
         "loading": "Cargando monitores...",
         "messages": {
@@ -1174,10 +1173,6 @@
           "degraded": "Degradado"
         },
         "time": {
-          "daysAgo": "hace {{count}}d",
-          "hoursAgo": "hace {{count}}h",
-          "justNow": "En este momento",
-          "minutesAgo": "hace {{count}}m",
           "never": "Nunca"
         },
         "types": {
@@ -1187,6 +1182,7 @@
           "tcpPort": "Puerto TCP"
         },
         "notConverted": "Sin convertir",
+        "openAsset": "Abrir el activo de red",
         "regionLabel": "Resultados de las comprobaciones de red"
       },
       "NetworkCheckConversionBanner": {
@@ -2220,7 +2216,8 @@
           "deviceType": "Conmutador central",
           "description": "Conmutadores de alto rendimiento con múltiples enlaces ascendentes",
           "oidName": "Tiempo de actividad del sistema",
-          "oidDescription": "Lo que mide este OID"
+          "oidDescription": "Lo que mide este OID",
+          "oidSearch": "Por ejemplo, 1.3.6.1.2.1.1.3.0 o sysUpTime"
         },
         "oidList": "lista OID",
         "oidListDescription": "Configure los OID que potencian las métricas y los umbrales.",
@@ -2242,10 +2239,24 @@
         "searchByOidOrName": "Buscar por OID o nombre",
         "loadingOidBrowser": "Cargando navegador OID...",
         "noMatchingOids": "No se encontraron OID coincidentes.",
+        "oidBrowserMore": "Se muestran {{shown}} de {{count}} OID. Limita la búsqueda para encontrar los demás.",
         "noDescriptionProvided": "No se proporciona descripción.",
         "validatingOids": "Validando OID...",
         "saving": "Guardando...",
-        "saveTemplate": "Guardar plantilla"
+        "saveTemplate": "Guardar plantilla",
+        "saved": "Plantilla «{{name}}» guardada",
+        "builtInReadOnly": "Las plantillas integradas no se pueden cambiar. Haz una copia para modificarla.",
+        "readOnly": "Puedes ver las plantillas SNMP, pero no cambiarlas.",
+        "makeCopy": "Hacer una copia",
+        "copyName": "{{name}} (copia)",
+        "unsaved": {
+          "title": "¿Descartar los cambios sin guardar?",
+          "message": "Los cambios en «{{name}}» no están guardados. Si abres otra plantilla, se descartan.",
+          "messageNew": "La plantilla nueva no está guardada. Si abres otra, se descarta.",
+          "discard": "Descartar cambios",
+          "keep": "Seguir editando",
+          "leave": "Los cambios en la plantilla SNMP no están guardados. ¿Salir de la página?"
+        }
       },
       "SNMPTemplateList": {
         "errors": {
@@ -2285,13 +2296,6 @@
           "maintenance": "Mantenimiento",
           "unknown": "Desconocido"
         },
-        "relative": {
-          "never": "Nunca",
-          "justNow": "En este momento",
-          "minutesAgo": "hace {{count}}m",
-          "hoursAgo": "hace {{count}}h",
-          "daysAgo": "hace {{count}}d"
-        },
         "errors": {
           "fetchAssets": "No se pudieron recuperar los activos de monitoreo",
           "loadDetails": "No se pudieron cargar los detalles de monitoreo",
@@ -2315,10 +2319,13 @@
         "summary": {
           "configured": "Configurado",
           "snmpWarnings": "SNMP Advertencias",
-          "shown": "Mostrado"
+          "shown": "En esta lista"
         },
         "assets": "Activos",
         "assetsDescription": "Vista unificada de sondeos SNMP y comprobaciones de red por activo descubierto.",
+        "search": "Buscar por nombre o dirección IP",
+        "allTypes": "Todos los tipos",
+        "allStates": "Todos los estados",
         "table": {
           "asset": "Activo",
           "overall": "En general",
@@ -2397,6 +2404,7 @@
           "collecting": "Recopilando",
           "partial": "Parcial",
           "no_template": "Sin plantilla",
+          "no_agent": "Sin agente en el sitio",
           "failing": "Con fallas",
           "paused": "En pausa",
           "never_polled": "Nunca consultado",
@@ -3543,6 +3551,7 @@
       "threats": "amenazas",
       "incidents": "incidentes",
       "devices": "dispositivos",
+      "networkAssets": "activos de red",
       "recommendations": "recomendaciones",
       "updateRings": "anillos de actualización",
       "installs": "instalaciones",

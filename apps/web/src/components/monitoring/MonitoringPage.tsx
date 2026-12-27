@@ -1,17 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { usePageHistory } from '@/lib/usePageHistory';
 import { useTranslation } from 'react-i18next';
-import { Plus } from 'lucide-react';
+import { Activity, FileText, Network, Plus } from 'lucide-react';
 import { useHashState } from '@/lib/useHashState';
 import { navigateTo } from '@/lib/navigation';
 import { useSiteFromHash, type SiteFromHashOptions } from '@/hooks/useSiteFromHash';
 import { useOrgStore } from '@/stores/orgStore';
+import { replaceUrl } from '@/lib/replaceUrl';
+import { OverflowTabs, overflowPanelId, overflowTabId } from '../shared/OverflowTabs';
+import { PageHeader } from '../shared/PageHeader';
 import SiteScopeChip from '../shared/SiteScopeChip';
 import {
   MONITORING_TABS,
   monitoringWithoutSite,
   parseMonitoringHash,
   parseMonitoringSite,
+  writeMonitoringFilters,
   writeMonitoringHash,
   type MonitoringTab,
   type MonitoringView,
@@ -25,6 +29,9 @@ import AddNetworkAssetModal from '../devices/AddNetworkAssetModal';
 // an island that hydrates before whichever other island happens to pull i18n in
 // would otherwise render raw keys (and mismatch the SSR markup).
 import '../../lib/i18n';
+
+const TAB_PREFIX = 'monitoring-tab-';
+const TAB_ICONS: Record<MonitoringTab, typeof Network> = { assets: Network, templates: FileText, results: Activity };
 
 const parseTab = (hash: string): MonitoringTab => parseMonitoringHash(hash).tab;
 
@@ -48,6 +55,8 @@ export default function MonitoringPage() {
   const [activeTab, setActiveTab] = useHashState<MonitoringTab>('assets', parseTab);
   const currentOrgId = useOrgStore((state) => state.currentOrgId);
   const [selectedTemplateId, setSelectedTemplateId] = useState<string | undefined>(undefined);
+  // A template with unsaved changes stays mounted, hidden, while another tab is open.
+  const [templateDirty, setTemplateDirty] = useState(false);
   const [templateRefreshToken, setTemplateRefreshToken] = useState(0);
   const [initialAssetId, setInitialAssetId] = useState<string | null>(null);
   // A just-added asset is unmonitored, so the default list would hide it:
@@ -82,7 +91,6 @@ export default function MonitoringPage() {
     results: t('longTail.monitoring.MonitoringPage.tabs.results'),
     templates: t('longTail.monitoring.MonitoringPage.tabs.templates')
   };
-  const tabButtons = MONITORING_TABS.map((id) => ({ id, label: tabLabels[id] }));
 
   const navigateToTab = useCallback((tab: MonitoringTab) => {
     openView(tab);
@@ -90,59 +98,59 @@ export default function MonitoringPage() {
     setActiveTab(tab);
   }, [setActiveTab]);
 
+  const panel = (id: MonitoringTab) => ({ role: 'tabpanel', id: overflowPanelId(id, TAB_PREFIX), 'aria-labelledby': overflowTabId(id, TAB_PREFIX) });
+
   return (
     <div className="space-y-6">
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight">{t('longTail.monitoring.MonitoringPage.title')}</h1>
-          <p className="text-muted-foreground">
-            {t('longTail.monitoring.MonitoringPage.description')}
-          </p>
-        </div>
-        {/* Second entry point for the manual-network-asset modal (#5213 W02),
-            alongside the Devices page one. Assets-tab only — Results and
-            Templates aren't asset-creation surfaces. */}
-        {activeTab === 'assets' && (
-          <button
-            type="button"
-            data-testid="monitoring-page-add-network-asset"
-            onClick={() => {
-              openView('add-network-asset');
-              setShowAddNetworkAsset(true);
-            }}
-            className="flex shrink-0 items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:opacity-90"
-          >
-            <Plus className="h-4 w-4" />
-            {t('devices:devicesPage.addMenu.addNetworkAsset')}
-          </button>
+      <PageHeader
+        icon={<Network className="h-5 w-5" />}
+        title={t('longTail.monitoring.MonitoringPage.title')}
+        description={t('longTail.monitoring.MonitoringPage.description')}
+        actions={(
+          <>
+            {/* Second entry point for the manual-network-asset modal (#5213 W02),
+                alongside the Devices page one. Assets-tab only — Results and
+                Templates aren't asset-creation surfaces. */}
+            {activeTab === 'assets' && (
+              <button
+                type="button"
+                data-testid="monitoring-page-add-network-asset"
+                onClick={() => {
+                  openView('add-network-asset');
+                  setShowAddNetworkAsset(true);
+                }}
+                className="flex shrink-0 items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:bg-primary/90"
+              >
+                <Plus className="h-4 w-4" />
+                {t('devices:devicesPage.addMenu.addNetworkAsset')}
+              </button>
+            )}
+            {activeTab === 'results' && (
+              <button
+                type="button"
+                data-testid="monitoring-page-new-check"
+                onClick={() => void navigateTo(`/alerts/monitors/new#kind=network_check${initialAssetId ? `&assetId=${encodeURIComponent(initialAssetId)}` : ''}`)}
+                className="flex shrink-0 items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:bg-primary/90"
+              >
+                <Plus className="h-4 w-4" />
+                {t('longTail.monitoring.MonitoringPage.newCheck')}
+              </button>
+            )}
+          </>
         )}
-        {activeTab === 'results' && (
-          <button
-            type="button"
-            data-testid="monitoring-page-new-check"
-            onClick={() => void navigateTo(`/alerts/monitors/new#kind=network_check${initialAssetId ? `&assetId=${encodeURIComponent(initialAssetId)}` : ''}`)}
-            className="flex shrink-0 items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:opacity-90"
-          >
-            <Plus className="h-4 w-4" />
-            {t('longTail.monitoring.MonitoringPage.newCheck')}
-          </button>
-        )}
-      </div>
+      />
 
-      <div className="flex flex-wrap gap-2">
-        {tabButtons.map(tab => (
-          <button
-            key={tab.id}
-            type="button"
-            onClick={() => navigateToTab(tab.id)}
-            className={`rounded-full border px-4 py-2 text-sm font-medium transition ${
-              activeTab === tab.id ? 'bg-muted text-foreground' : 'text-muted-foreground hover:text-foreground'
-            }`}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
+      <OverflowTabs
+        tabs={MONITORING_TABS.map((id) => {
+          const Icon = TAB_ICONS[id];
+          return { id, label: tabLabels[id], icon: <Icon className="h-4 w-4" /> };
+        })}
+        activeTab={activeTab}
+        onTabChange={(id) => navigateToTab(id as MonitoringTab)}
+        testIdPrefix={TAB_PREFIX}
+        ariaLabel={t('longTail.monitoring.MonitoringPage.title')}
+        mobileMode="scroll"
+      />
 
       {/* Templates are never filtered by site: there the chip shows only while the site is unsettled. */}
       {(activeTab !== 'templates' || !canRead) && (
@@ -150,37 +158,44 @@ export default function MonitoringPage() {
       )}
 
       {activeTab === 'assets' && canRead && (
-        <MonitoringAssetsDashboard
-          key={createdAssetId ?? 'initial'}
-          showAllInitially={createdAssetId !== null}
-          initialAssetId={initialAssetId}
-          siteId={siteId}
-          onClearSite={removeSite}
-          onOpenChecks={() => navigateToTab('results')}
-        />
+        <div {...panel('assets')}>
+          <MonitoringAssetsDashboard
+            key={createdAssetId ?? 'initial'}
+            initialAssetId={initialAssetId}
+            siteId={siteId}
+            onClearSite={removeSite}
+            onOpenChecks={() => navigateToTab('results')}
+          />
+        </div>
       )}
 
       {activeTab === 'results' && canRead && (
-        <NetworkMonitorList assetId={initialAssetId} siteId={siteId} onClearSite={removeSite} />
+        <div {...panel('results')}>
+          <NetworkMonitorList assetId={initialAssetId} siteId={siteId} onClearSite={removeSite} />
+        </div>
       )}
 
-      {activeTab === 'templates' && orgSettled && (
-        // Keyed: both read on mount, and the editor's form belongs to one organization.
-        <div key={currentOrgId ?? 'none'} className="grid gap-6 xl:grid-cols-[2fr_1fr]">
-          <SNMPTemplateList
-            selectedTemplateId={selectedTemplateId}
-            refreshToken={templateRefreshToken}
-            onSelectTemplate={setSelectedTemplateId}
-            onCreateTemplate={() => setSelectedTemplateId('')}
-          />
-          <SNMPTemplateEditor
-            selectedTemplateId={selectedTemplateId}
-            refreshToken={templateRefreshToken}
-            onTemplateSaved={(templateId) => {
-              setSelectedTemplateId(templateId);
-              setTemplateRefreshToken((value) => value + 1);
-            }}
-          />
+      {(activeTab === 'templates' || templateDirty) && orgSettled && (
+        <div {...panel('templates')} hidden={activeTab !== 'templates'}>
+          {/* Keyed: both read on mount, and the editor's form belongs to one organization. */}
+          <div key={currentOrgId ?? 'none'} className="grid gap-6 xl:grid-cols-[2fr_1fr]">
+            <SNMPTemplateList
+              selectedTemplateId={selectedTemplateId}
+              refreshToken={templateRefreshToken}
+              onSelectTemplate={setSelectedTemplateId}
+              onCreateTemplate={() => setSelectedTemplateId('')}
+            />
+            <SNMPTemplateEditor
+              selectedTemplateId={selectedTemplateId}
+              refreshToken={templateRefreshToken}
+              onSelectTemplate={setSelectedTemplateId}
+              onDirtyChange={setTemplateDirty}
+              onTemplateSaved={(templateId) => {
+                setSelectedTemplateId(templateId);
+                setTemplateRefreshToken((value) => value + 1);
+              }}
+            />
+          </div>
         </div>
       )}
 
@@ -189,7 +204,11 @@ export default function MonitoringPage() {
         key={`${currentOrgId ?? ''}:${siteId ?? ''}`}
         isOpen={showAddNetworkAsset && orgSettled}
         defaultSiteId={siteId}
-        onCreated={setCreatedAssetId}
+        onCreated={(id) => {
+          const { pathname, search, hash } = window.location;
+          replaceUrl(`${pathname}${search}${writeMonitoringFilters(hash, { all: '1', state: '', type: '', q: '' })}`);
+          setCreatedAssetId(id);
+        }}
         onClose={() => {
           openView('assets');
           setShowAddNetworkAsset(false);

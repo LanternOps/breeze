@@ -1101,16 +1101,14 @@
         "recentResults": {
           "response": "Yanıt",
           "time": "Zaman",
-          "title": "Son Sonuçlar"
+          "title_one": "Son sonuç",
+          "title_other": "Son {{count}} sonuç",
+          "title_many": "Son {{count}} sonuç"
         },
         "status": {
           "degraded": "Bozulmuş"
         },
         "time": {
-          "daysAgo": "{{count}}d önce",
-          "hoursAgo": "{{count}}h önce",
-          "justNow": "Az önce",
-          "minutesAgo": "{{count}}m önce",
           "never": "Hiçbir zaman"
         },
         "types": {
@@ -1164,7 +1162,8 @@
           "response": "Yanıt",
           "target": "Hedef",
           "monitor": "Monitör",
-          "openMonitor": "Monitörü aç"
+          "openMonitor": "Monitörü aç",
+          "asset": "Ağ varlığı"
         },
         "loading": "Monitörler yükleniyor...",
         "messages": {
@@ -1174,10 +1173,6 @@
           "degraded": "Bozulmuş"
         },
         "time": {
-          "daysAgo": "{{count}}d önce",
-          "hoursAgo": "{{count}}h önce",
-          "justNow": "Az önce",
-          "minutesAgo": "{{count}}m önce",
           "never": "Hiçbir zaman"
         },
         "types": {
@@ -1187,6 +1182,7 @@
           "tcpPort": "TCP Bağlantı Noktası"
         },
         "notConverted": "Dönüştürülmedi",
+        "openAsset": "Ağ varlığını aç",
         "regionLabel": "Ağ denetimi sonuçları"
       },
       "NetworkCheckConversionBanner": {
@@ -2220,7 +2216,8 @@
           "deviceType": "Çekirdek Anahtarı",
           "description": "Çoklu yukarı bağlantılara sahip yüksek verimli anahtarlar",
           "oidName": "Sistem Çalışma Süresi",
-          "oidDescription": "Bu OID neyi ölçer?"
+          "oidDescription": "Bu OID neyi ölçer?",
+          "oidSearch": "Örneğin 1.3.6.1.2.1.1.3.0 veya sysUpTime"
         },
         "oidList": "OID listesi",
         "oidListDescription": "Ölçümleri ve eşikleri destekleyen OID'leri yapılandırın.",
@@ -2242,10 +2239,24 @@
         "searchByOidOrName": "OID'ye veya isme göre arayın",
         "loadingOidBrowser": "OID tarayıcısı yükleniyor...",
         "noMatchingOids": "Eşleşen OID bulunamadı.",
+        "oidBrowserMore": "{{count}} OID’den {{shown}} tanesi gösteriliyor. Diğerlerini bulmak için aramayı daraltın.",
         "noDescriptionProvided": "Açıklama sağlanmadı.",
         "validatingOids": "OID'ler doğrulanıyor...",
         "saving": "Kaydediliyor...",
-        "saveTemplate": "Şablonu kaydet"
+        "saveTemplate": "Şablonu kaydet",
+        "saved": "“{{name}}” şablonu kaydedildi",
+        "builtInReadOnly": "Yerleşik şablonlar değiştirilemez. Değiştirmek için bir kopyasını oluşturun.",
+        "readOnly": "SNMP şablonlarını okuyabilir, ancak değiştiremezsiniz.",
+        "makeCopy": "Kopya oluştur",
+        "copyName": "{{name}} (kopya)",
+        "unsaved": {
+          "title": "Kaydedilmemiş değişiklikler silinsin mi?",
+          "message": "“{{name}}” üzerindeki değişiklikler kaydedilmedi. Başka bir şablon açarsanız silinir.",
+          "messageNew": "Yeni şablon kaydedilmedi. Başka bir şablon açarsanız silinir.",
+          "discard": "Değişiklikleri sil",
+          "keep": "Düzenlemeye devam et",
+          "leave": "SNMP şablonundaki değişiklikler kaydedilmedi. Sayfadan ayrılınsın mı?"
+        }
       },
       "SNMPTemplateList": {
         "errors": {
@@ -2285,13 +2296,6 @@
           "maintenance": "Bakım",
           "unknown": "Bilinmiyor"
         },
-        "relative": {
-          "never": "Hiçbir zaman",
-          "justNow": "Az önce",
-          "minutesAgo": "{{count}}m önce",
-          "hoursAgo": "{{count}}h önce",
-          "daysAgo": "{{count}}d önce"
-        },
         "errors": {
           "fetchAssets": "İzleme varlıkları getirilemedi",
           "loadDetails": "İzleme ayrıntıları yüklenemedi",
@@ -2315,10 +2319,13 @@
         "summary": {
           "configured": "Yapılandırıldı",
           "snmpWarnings": "SNMP Uyarılar",
-          "shown": "Gösterildi"
+          "shown": "Bu listede"
         },
         "assets": "Varlıklar",
         "assetsDescription": "SNMP yoklamasının ve keşfedilen varlık başına ağ kontrollerinin birleşik görünümü.",
+        "search": "Ad veya IP adresi ara",
+        "allTypes": "Tüm türler",
+        "allStates": "Tüm durumlar",
         "table": {
           "asset": "Varlık",
           "overall": "Genel",
@@ -2397,6 +2404,7 @@
           "collecting": "Veri toplanıyor",
           "partial": "Kısmi",
           "no_template": "Şablon yok",
+          "no_agent": "Konumda aracı yok",
           "failing": "Başarısız",
           "paused": "Duraklatıldı",
           "never_polled": "Hiç sorgulanmadı",
@@ -3543,6 +3551,7 @@
       "threats": "tehditler",
       "incidents": "olaylar",
       "devices": "cihazlar",
+      "networkAssets": "ağ varlıkları",
       "recommendations": "öneriler",
       "updateRings": "güncelleme halkaları",
       "installs": "yüklemeler",

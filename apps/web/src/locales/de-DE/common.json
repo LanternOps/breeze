@@ -1101,16 +1101,14 @@
         "recentResults": {
           "response": "Antwort",
           "time": "Zeit",
-          "title": "Letzte Ergebnisse"
+          "title_one": "Letztes Ergebnis",
+          "title_other": "Letzte {{count}} Ergebnisse",
+          "title_many": "Letzte {{count}} Ergebnisse"
         },
         "status": {
           "degraded": "Beeinträchtigt"
         },
         "time": {
-          "daysAgo": "vor {{count}} T.",
-          "hoursAgo": "vor {{count}} Std.",
-          "justNow": "Gerade eben",
-          "minutesAgo": "vor {{count}} Min.",
           "never": "Nie"
         },
         "types": {
@@ -1164,7 +1162,8 @@
           "response": "Antwort",
           "target": "Ziel",
           "monitor": "Monitor",
-          "openMonitor": "Monitor öffnen"
+          "openMonitor": "Monitor öffnen",
+          "asset": "Netzwerk-Asset"
         },
         "loading": "Monitore werden geladen...",
         "messages": {
@@ -1174,10 +1173,6 @@
           "degraded": "Beeinträchtigt"
         },
         "time": {
-          "daysAgo": "vor {{count}} T.",
-          "hoursAgo": "vor {{count}} Std.",
-          "justNow": "Gerade eben",
-          "minutesAgo": "vor {{count}} Min.",
           "never": "Nie"
         },
         "types": {
@@ -1187,6 +1182,7 @@
           "tcpPort": "TCP-Port"
         },
         "notConverted": "Nicht konvertiert",
+        "openAsset": "Netzwerk-Asset öffnen",
         "regionLabel": "Ergebnisse der Netzwerkprüfungen"
       },
       "NetworkCheckConversionBanner": {
@@ -2220,7 +2216,8 @@
           "deviceType": "Core-Switch",
           "description": "Switches mit hohem Durchsatz und mehreren Uplinks",
           "oidName": "Systemverfügbarkeit",
-          "oidDescription": "Was dieser OID misst"
+          "oidDescription": "Was dieser OID misst",
+          "oidSearch": "Zum Beispiel 1.3.6.1.2.1.1.3.0 oder sysUpTime"
         },
         "oidList": "OID-Liste",
         "oidListDescription": "Konfigurieren Sie die OIDs, die Metriken und Schwellenwerte unterstützen.",
@@ -2242,10 +2239,24 @@
         "searchByOidOrName": "Nach OID oder Namen suchen",
         "loadingOidBrowser": "OID-Browser wird geladen...",
         "noMatchingOids": "Keine passenden OIDs gefunden.",
+        "oidBrowserMore": "{{shown}} von {{count}} OIDs werden angezeigt. Grenzen Sie die Suche ein, um die anderen zu finden.",
         "noDescriptionProvided": "Keine Beschreibung angegeben.",
         "validatingOids": "OIDs werden validiert...",
         "saving": "Speichern...",
-        "saveTemplate": "Vorlage speichern"
+        "saveTemplate": "Vorlage speichern",
+        "saved": "Vorlage „{{name}}“ gespeichert",
+        "builtInReadOnly": "Integrierte Vorlagen können nicht geändert werden. Erstellen Sie eine Kopie, um sie anzupassen.",
+        "readOnly": "Sie können SNMP-Vorlagen lesen, aber nicht ändern.",
+        "makeCopy": "Kopie erstellen",
+        "copyName": "{{name}} (Kopie)",
+        "unsaved": {
+          "title": "Nicht gespeicherte Änderungen verwerfen?",
+          "message": "Die Änderungen an „{{name}}“ sind nicht gespeichert. Wenn Sie eine andere Vorlage öffnen, werden sie verworfen.",
+          "messageNew": "Die neue Vorlage ist nicht gespeichert. Wenn Sie eine andere öffnen, wird sie verworfen.",
+          "discard": "Änderungen verwerfen",
+          "keep": "Weiter bearbeiten",
+          "leave": "Die Änderungen an der SNMP-Vorlage sind nicht gespeichert. Seite verlassen?"
+        }
       },
       "SNMPTemplateList": {
         "errors": {
@@ -2285,13 +2296,6 @@
           "maintenance": "Wartung",
           "unknown": "Unbekannt"
         },
-        "relative": {
-          "never": "Niemals",
-          "justNow": "Gerade eben",
-          "minutesAgo": "Vor {{count}}m",
-          "hoursAgo": "Vor {{count}}h",
-          "daysAgo": "Vor {{count}}d"
-        },
         "errors": {
           "fetchAssets": "Überwachungs-Assets konnten nicht abgerufen werden",
           "loadDetails": "Überwachungsdetails konnten nicht geladen werden",
@@ -2315,10 +2319,13 @@
         "summary": {
           "configured": "Konfiguriert",
           "snmpWarnings": "SNMP Warnungen",
-          "shown": "Angezeigt"
+          "shown": "In dieser Liste"
         },
         "assets": "Assets",
         "assetsDescription": "Einheitliche Ansicht von SNMP-Abfragen und Netzwerkprüfungen pro erkanntem Asset.",
+        "search": "Name oder IP-Adresse suchen",
+        "allTypes": "Alle Typen",
+        "allStates": "Alle Status",
         "table": {
           "asset": "Asset",
           "overall": "Insgesamt",
@@ -2397,6 +2404,7 @@
           "collecting": "Daten werden erfasst",
           "partial": "Teilweise",
           "no_template": "Keine Vorlage",
+          "no_agent": "Kein Agent am Standort",
           "failing": "Fehlgeschlagen",
           "paused": "Pausiert",
           "never_polled": "Noch nie abgefragt",
@@ -3543,6 +3551,7 @@
       "threats": "Bedrohungen",
       "incidents": "Vorfälle",
       "devices": "Geräte",
+      "networkAssets": "Netzwerk-Assets",
       "recommendations": "Empfehlungen",
       "updateRings": "Update-Ringe",
       "installs": "Installationen",
