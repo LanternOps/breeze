@@ -9,14 +9,15 @@ import { showToast } from '../components/shared/Toast';
  * `saidNotKnown()` says that the result is not known and answers true. The
  * caller then reads the entries again and does not repeat the request. The
  * default message speaks of time and parts; pass another for anything else.
+ * `toastText`: see `runAction`.
  */
-export function watchOutcome() {
+export function watchOutcome(toastText: (message: string) => string = (message) => message) {
   let unknown = false;
   return {
     suppressErrorToast: (status: number, code: string | undefined, body?: unknown): boolean =>
       (unknown = isUnknownOutcome(status, code, body)),
     saidNotKnown: (message?: string): boolean => {
-      if (unknown) showToast({ type: 'warning', message: message ?? i18n.t('tickets:ticketTimeBilling.toast.notKnown') });
+      if (unknown) showToast({ type: 'warning', message: toastText(message ?? i18n.t('tickets:ticketTimeBilling.toast.notKnown')) });
       return unknown;
     },
   };
