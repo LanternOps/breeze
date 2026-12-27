@@ -107,6 +107,54 @@ describe('what a principal and its keys show', () => {
   });
 });
 
+describe('an expired principal or key', () => {
+  const off = (id: string, reason: RegExp) => {
+    expect(screen.getByTestId(id)).toBeDisabled();
+    expect(screen.getByTestId(id).closest('[title]')).toHaveAttribute('title', expect.stringMatching(reason));
+  };
+
+  it('offers neither Issue nor Rotate on an expired principal, says why, and still offers Revoke', async () => {
+    await renderPage(principal({ expiresAt: PAST }));
+    off('issue-key-p1', /service principal has expired/i);
+    off('rotate-key-k1', /service principal has expired/i);
+    expect(screen.getByTestId('revoke-key-k1')).toBeEnabled();
+  });
+
+  it('does not offer Rotate on an expired key, says why, and still offers Revoke and Issue', async () => {
+    await renderPage(principal({ keys: [key({ expiresAt: PAST }), key({ id: 'k2', name: 'Fresh', expiresAt: FUTURE })] }));
+    off('rotate-key-k1', /expired key cannot be rotated/i);
+    expect(screen.getByTestId('revoke-key-k1')).toBeEnabled();
+    expect(screen.getByTestId('rotate-key-k2')).toBeEnabled();
+    expect(screen.getByTestId('issue-key-p1')).toBeEnabled();
+  });
+});
+
+describe('two one-time keys', () => {
+  it('cannot be asked for at the same time, and none while one is on screen', async () => {
+    await renderPage(principal({ keys: [key(), key({ id: 'k2', name: 'Fresh' })] }));
+    const base = mocks.fetchWithAuth.getMockImplementation()!;
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    mocks.fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (init?.method === 'POST') await held;
+      return base(url, init);
+    });
+    const allOff = () => {
+      for (const id of ['issue-key-p1', 'rotate-key-k1', 'rotate-key-k2']) expect(screen.getByTestId(id)).toBeDisabled();
+    };
+    fireEvent.click(screen.getByTestId('rotate-key-k1'));
+    fireEvent.click(screen.getByTestId('confirm-principal-action'));
+    allOff();
+    release();
+    await screen.findByText(ONE_TIME);
+    await screen.findByTestId('issue-key-p1');
+    allOff();
+    fireEvent.click(screen.getByTestId('close-key-reveal'));
+    expect(screen.getByTestId('issue-key-p1')).toBeEnabled();
+    expect(screen.getByTestId('rotate-key-k2')).toBeEnabled();
+  });
+});
+
 describe('a form that cannot be sent', () => {
   it('says that Save needs a name and a scope', async () => {
     await renderPage();

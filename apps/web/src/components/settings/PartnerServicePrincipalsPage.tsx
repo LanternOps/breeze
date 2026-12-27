@@ -146,6 +146,8 @@ export default function PartnerServicePrincipalsPage() {
     | null
   >(null);
   const [newKey, setNewKey] = useState<string | null>(null);
+  // One one-time key at a time: a second would replace the first on screen.
+  const keyBusy = issuing || rotatingKeyId !== null || newKey !== null;
   const [copied, setCopied] = useState(false);
   const [copyFailed, setCopyFailed] = useState(false);
   const copyKey = async () => {
@@ -195,6 +197,16 @@ export default function PartnerServicePrincipalsPage() {
   // from offering actions that can only come back 403.
   const isOwner = (principal: Principal) => Boolean(currentUserId) && principal.owner?.id === currentUserId;
   const ownerName = (principal: Principal) => principal.owner?.name ?? t('partnerServicePrincipals.unknownOwner');
+
+  // Why Issue or Rotate is off, or undefined. Expiry comes first: it stops the owner too.
+  const issueBlocked = (principal: Principal) => {
+    if (isPast(principal.expiresAt)) return t('partnerServicePrincipals.principalExpiredTooltip');
+    return isOwner(principal) ? undefined : t('partnerServicePrincipals.ownerOnlyTooltip', { owner: ownerName(principal) });
+  };
+  const rotateBlocked = (principal: Principal, key: PrincipalKey) =>
+    isPast(key.expiresAt) && !isPast(principal.expiresAt)
+      ? t('partnerServicePrincipals.keyExpiredTooltip')
+      : issueBlocked(principal);
 
   const closeReveal = () => { setNewKey(null); setCopied(false); setCopyFailed(false); };
   const openIssue = (principal: Principal) => {
@@ -268,7 +280,7 @@ export default function PartnerServicePrincipalsPage() {
   const issueKey = async () => {
     // A refusal answers fast, so without the in-flight guard a double-click
     // sent two requests and toasted the same refusal twice (#8368).
-    if (!issueTarget || !keyName.trim() || issuing) return;
+    if (!issueTarget || !keyName.trim() || keyBusy) return;
     // A half-typed date or number reads as '' in its input; only `validity`
     // tells it from a field left empty, which asks for no expiry or the default.
     const rateLimit = Number(keyRateLimit);
@@ -307,7 +319,7 @@ export default function PartnerServicePrincipalsPage() {
 
   const rotateKey = async (principal: Principal, key: PrincipalKey) => {
     // A second rotate of the same key would hit an already-rotated key.
-    if (rotatingKeyId) return;
+    if (keyBusy) return;
     setRotatingKeyId(key.id);
     try {
       const rotated = await runAction<{ key: string }>({
@@ -408,7 +420,7 @@ export default function PartnerServicePrincipalsPage() {
           <button className="rounded border px-3 py-1.5 text-sm" onClick={() => openEdit(principal)}>{t('partnerServicePrincipals.edit')}</button>
           {principal.status === 'active' && <button data-testid={`disable-principal-${principal.id}`} className="rounded border px-3 py-1.5 text-sm" onClick={() => setQuestion({ action: 'disable', principal })}>{t('partnerServicePrincipals.disable')}</button>}
           {principal.status === 'disabled' && <span title={isOwner(principal) ? undefined : t('partnerServicePrincipals.ownerOnlyEnableTooltip', { owner: ownerName(principal) })}><button data-testid={`enable-principal-${principal.id}`} disabled={!isOwner(principal)} className="rounded border px-3 py-1.5 text-sm disabled:cursor-not-allowed disabled:opacity-50" onClick={() => void setPrincipalStatus(principal, 'active')}>{t('partnerServicePrincipals.enable')}</button></span>}
-          <span title={isOwner(principal) ? undefined : t('partnerServicePrincipals.ownerOnlyTooltip', { owner: ownerName(principal) })}><button data-testid={`issue-key-${principal.id}`} disabled={principal.status !== 'active' || !isOwner(principal)} className="rounded border px-3 py-1.5 text-sm disabled:cursor-not-allowed disabled:opacity-50" onClick={() => openIssue(principal)}>{t('partnerServicePrincipals.issueKey')}</button></span>
+          <span title={issueBlocked(principal)}><button data-testid={`issue-key-${principal.id}`} disabled={principal.status !== 'active' || issueBlocked(principal) !== undefined || keyBusy} className="rounded border px-3 py-1.5 text-sm disabled:cursor-not-allowed disabled:opacity-50" onClick={() => openIssue(principal)}>{t('partnerServicePrincipals.issueKey')}</button></span>
         </div>
       </div>
       <div className="mt-4 overflow-x-auto"><table className="w-full text-sm"><thead><tr className="border-b text-left"><th className="py-2">{t('partnerServicePrincipals.keyName')}</th><th>{t('partnerServicePrincipals.prefix')}</th><th>{t('partnerServicePrincipals.status')}</th><th>{t('partnerServicePrincipals.expiry')}</th><th>{t('partnerServicePrincipals.lastUsed')}</th><th>{t('partnerServicePrincipals.rateLimit')}</th><th className="text-right">{t('partnerServicePrincipals.actions')}</th></tr></thead><tbody>
@@ -416,7 +428,7 @@ export default function PartnerServicePrincipalsPage() {
           <td>{key.expiresAt ? dateTime(key.expiresAt) : t('partnerServicePrincipals.neverExpires')}</td>
           <td>{key.lastUsedAt ? dateTime(key.lastUsedAt) : t('partnerServicePrincipals.neverUsed')}</td>
           <td>{t('partnerServicePrincipals.perHour', { limit: formatNumber(key.rateLimit) })}</td>
-          <td className="space-x-2 text-right">{key.status === 'active' && <><span title={isOwner(principal) ? undefined : t('partnerServicePrincipals.ownerOnlyTooltip', { owner: ownerName(principal) })}><button data-testid={`rotate-key-${key.id}`} disabled={!isOwner(principal) || rotatingKeyId === key.id} className="underline disabled:cursor-not-allowed disabled:no-underline disabled:opacity-50" onClick={() => setQuestion({ action: 'rotate', principal, key })}>{t('partnerServicePrincipals.rotate')}</button></span><button data-testid={`revoke-key-${key.id}`} className="underline" onClick={() => setQuestion({ action: 'revoke', principal, key })}>{t('partnerServicePrincipals.revoke')}</button></>}</td></tr>)}
+          <td className="space-x-2 text-right">{key.status === 'active' && <><span title={rotateBlocked(principal, key)}><button data-testid={`rotate-key-${key.id}`} disabled={rotateBlocked(principal, key) !== undefined || keyBusy} className="underline disabled:cursor-not-allowed disabled:no-underline disabled:opacity-50" onClick={() => setQuestion({ action: 'rotate', principal, key })}>{t('partnerServicePrincipals.rotate')}</button></span><button data-testid={`revoke-key-${key.id}`} className="underline" onClick={() => setQuestion({ action: 'revoke', principal, key })}>{t('partnerServicePrincipals.revoke')}</button></>}</td></tr>)}
       </tbody></table></div>
     </section>)}
 
@@ -444,7 +456,7 @@ export default function PartnerServicePrincipalsPage() {
     {issueTarget && <div className="fixed inset-0 z-50 grid place-items-center bg-background/80 p-4"><div className="w-full max-w-md space-y-4 rounded-lg border bg-card p-6 shadow-lg"><h2 className="font-semibold">{t('partnerServicePrincipals.issueKey')}</h2><label className="block text-sm">{t('partnerServicePrincipals.keyName')}<input aria-label={t('partnerServicePrincipals.keyName')} className="mt-1 w-full rounded border bg-background p-2" value={keyName} onChange={(event) => setKeyName(event.target.value)} /></label>
       <div><label className="block text-sm">{t('partnerServicePrincipals.keyExpiresAt')}<input ref={keyExpiresAtRef} type="datetime-local" aria-invalid={keyErrors.expiresAt} aria-describedby={keyErrors.expiresAt ? 'issue-key-expiry-error' : undefined} className="mt-1 w-full rounded border bg-background p-2" value={keyExpiresAt} onChange={(event) => setKeyExpiresAt(event.target.value)} /></label>{keyErrors.expiresAt && <p id="issue-key-expiry-error" role="alert" className="mt-1 text-xs text-destructive">{t('partnerServicePrincipals.keyExpiryInvalid')}</p>}</div>
       <div><label className="block text-sm">{t('partnerServicePrincipals.keyRateLimit')}<input ref={keyRateLimitRef} type="number" min={RATE_LIMIT_MIN} max={RATE_LIMIT_MAX} step={1} aria-invalid={keyErrors.rateLimit} aria-describedby={keyErrors.rateLimit ? 'issue-key-rate-error' : undefined} className="mt-1 w-full rounded border bg-background p-2" value={keyRateLimit} onChange={(event) => setKeyRateLimit(event.target.value)} /></label>{keyErrors.rateLimit && <p id="issue-key-rate-error" role="alert" className="mt-1 text-xs text-destructive">{t('partnerServicePrincipals.keyRateLimitInvalid', { min: formatNumber(RATE_LIMIT_MIN), max: formatNumber(RATE_LIMIT_MAX) })}</p>}</div>
-      <MissingFieldsHint id="issue-key-missing-fields" fields={keyName.trim() ? [] : [t('partnerServicePrincipals.keyName')]} /><div className="flex justify-end gap-2"><button className="rounded border px-3 py-2" onClick={() => setIssueTarget(null)}>{t('partnerServicePrincipals.cancel')}</button><button data-testid="confirm-issue-key" aria-describedby={keyName.trim() ? undefined : 'issue-key-missing-fields'} disabled={issuing || !keyName.trim()} className="rounded bg-primary px-3 py-2 text-primary-foreground disabled:opacity-50" onClick={() => void issueKey()}>{t('partnerServicePrincipals.issue')}</button></div></div></div>}
+      <MissingFieldsHint id="issue-key-missing-fields" fields={keyName.trim() ? [] : [t('partnerServicePrincipals.keyName')]} /><div className="flex justify-end gap-2"><button className="rounded border px-3 py-2" onClick={() => setIssueTarget(null)}>{t('partnerServicePrincipals.cancel')}</button><button data-testid="confirm-issue-key" aria-describedby={keyName.trim() ? undefined : 'issue-key-missing-fields'} disabled={keyBusy || !keyName.trim()} className="rounded bg-primary px-3 py-2 text-primary-foreground disabled:opacity-50" onClick={() => void issueKey()}>{t('partnerServicePrincipals.issue')}</button></div></div></div>}
 
     <ConfirmDialog
       open={question !== null}

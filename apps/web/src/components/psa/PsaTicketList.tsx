@@ -61,6 +61,8 @@ const createStateClass = (state: string | null | undefined): string => {
  * our own row id. States whose outcome is open do not claim "not created".
  */
 const missingTicketKey = ({ createState, createAnywayUsed }: PsaTicket): string => {
+  // A request before "Create anyway" may have made a ticket, whatever happened since.
+  if (createAnywayUsed) return 'noTicketNumber';
   switch (createState) {
     case 'failed':
     case 'rejected':
@@ -69,7 +71,7 @@ const missingTicketKey = ({ createState, createAnywayUsed }: PsaTicket): string 
     case 'skipped_resolved_before_create':
       return 'notCreated';
     case 'never_attempted':
-      return createAnywayUsed ? 'noTicketNumber' : 'notCreatedYet';
+      return 'notCreatedYet';
     default:
       return 'noTicketNumber';
   }

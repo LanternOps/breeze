@@ -112,10 +112,10 @@ describe('PsaTicketList with the ledger shape GET /psa/tickets returns', () => {
     expect(screen.queryByText(/6f1c2b1a/)).toBeNull();
   });
 
-  it('does not claim "not created yet" once a person chose to create it anyway', () => {
-    render(<PsaTicketList tickets={[row({ externalTicketNumber: null, externalTicketUrl: null, raw: null, createState: 'never_attempted', createAnywayUsed: true })]} />);
+  it.each(['never_attempted', 'failed', 'rejected'])('does not claim "not created" for %s once a person chose to create it anyway', (createState) => {
+    render(<PsaTicketList tickets={[row({ externalTicketNumber: null, externalTicketUrl: null, raw: null, createState, createAnywayUsed: true })]} />);
     expect(screen.getByText('No ticket number')).toBeInTheDocument();
-    expect(screen.queryByText('Not created yet')).toBeNull();
+    expect(screen.queryByText(/^Not created/)).toBeNull();
   });
 
   it('links to the alert when alertId is set and says unlinked when it is not', () => {

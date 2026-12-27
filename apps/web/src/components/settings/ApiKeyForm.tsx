@@ -68,19 +68,19 @@ type CreatedKeyModalProps = {
   onClose: () => void;
 };
 
-export function CreatedKeyModal({ isOpen, apiKey, rotatedName, onClose }: CreatedKeyModalProps) {
+/** Mounted only while open, so that nothing about a key outlives its window. */
+export function CreatedKeyModal({ isOpen, ...window }: CreatedKeyModalProps) {
+  return isOpen ? <CreatedKeyWindow {...window} /> : null;
+}
+
+function CreatedKeyWindow({ apiKey, rotatedName, onClose }: Omit<CreatedKeyModalProps, 'isOpen'>) {
   const [copied, setCopied] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [copyFailed, setCopyFailed] = useState(false);
   const keyRef = useRef<HTMLInputElement>(null);
-  // This window stays mounted between keys.
-  const close = () => {
-    setCopyFailed(false);
-    onClose();
-  };
   const { requestClose, discardDialog } = useDiscardGuard({
     dirty: copiedKey !== apiKey,
-    onClose: close,
+    onClose,
     question: {
       title: i18n.t('settings:apiKeyForm.closeWithoutCopying'),
       message: i18n.t('settings:apiKeyForm.thisKeyWillOnlyBeShownOncePleaseCopyAndStoreItSecurely'),
@@ -102,8 +102,6 @@ export function CreatedKeyModal({ isOpen, apiKey, rotatedName, onClose }: Create
       keyRef.current?.select();
     }
   };
-
-  if (!isOpen) return null;
 
   const title = rotatedName ? i18n.t('settings:apiKeyForm.aPIKeyRotated') : i18n.t('settings:apiKeyForm.aPIKeyCreated');
 
@@ -207,7 +205,7 @@ export function CreatedKeyModal({ isOpen, apiKey, rotatedName, onClose }: Create
         <div className="mt-6 flex justify-end">
           <button
             type="button"
-            onClick={close}
+            onClick={onClose}
             className="inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90"
           >
             {i18n.t('settings:apiKeyForm.done')}</button>

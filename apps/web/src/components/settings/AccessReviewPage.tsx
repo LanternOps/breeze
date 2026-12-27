@@ -188,8 +188,11 @@ export default function AccessReviewPage() {
   const [selectedItemIds, setSelectedItemIds] = useState<string[]>([]);
   const [itemNotes, setItemNotes] = useState<Record<string, string>>({});
   const [bulkReason, setBulkReason] = useState('');
-  const openReviewIdRef = useRef<string>(undefined);
-  openReviewIdRef.current = selectedReview?.id;
+  const openReviewRef = useRef<AccessReviewDetail | null>(null);
+  openReviewRef.current = selectedReview;
+  // The newest read of details wins, and closing a window ends the ones before.
+  const detailRequestRef = useRef(0);
+  const openingReviewIdRef = useRef<string>(undefined);
   const [expandedItemIds, setExpandedItemIds] = useState<string[]>([]);
   const [notifying, setNotifying] = useState(false);
   const [reporting, setReporting] = useState(false);
@@ -197,8 +200,11 @@ export default function AccessReviewPage() {
   // A quiet read keeps the page, and an open review, on screen.
   const fetchReviews = useCallback(async ({ quiet = false }: { quiet?: boolean } = {}) => {
     try {
-      if (!quiet) setLoading(true);
-      setError(undefined);
+      // A quiet read follows something else, whose message stays.
+      if (!quiet) {
+        setLoading(true);
+        setError(undefined);
+      }
       setLoadError(null);
       const response = await fetchWithAuth('/access-reviews');
       if (!response.ok) throw loadErrorFromStatus(response.status, await response.json().catch(() => null));
@@ -239,6 +245,8 @@ export default function AccessReviewPage() {
   }, []);
 
   const fetchReviewDetail = useCallback(async (reviewId: string) => {
+    const request = ++detailRequestRef.current;
+    openingReviewIdRef.current = reviewId;
     try {
       setError(undefined);
       const response = await fetchWithAuth(`/access-reviews/${reviewId}`);
@@ -246,6 +254,7 @@ export default function AccessReviewPage() {
         throw new Error(t('accessReviewPage.failedToFetchReviewDetails'));
       }
       const result = await response.json();
+      if (request !== detailRequestRef.current) return;
       setSelectedReview(result);
       setModalMode('review');
       setItemNotes(
@@ -257,9 +266,56 @@ export default function AccessReviewPage() {
       setBulkReason('');
       setDecisionFilter('all');
     } catch (err) {
+      if (request !== detailRequestRef.current) return;
       setError(err instanceof Error ? err.message : t('accessReviewPage.anErrorOccurred'));
+    } finally {
+      if (request === detailRequestRef.current) openingReviewIdRef.current = undefined;
     }
   }, []);
+
+  /**
+   * Read the open review again without touching what the person set up in it:
+   * other admins decide too. False when the rows could not be read.
+   */
+  const refreshOpenReview = useCallback(async (reviewId: string): Promise<boolean> => {
+    // Opened again while the decision was being saved: that read may be older than it.
+    if (openingReviewIdRef.current === reviewId) {
+      await fetchReviewDetail(reviewId);
+      return true;
+    }
+    if (openReviewRef.current?.id !== reviewId) return true;
+    const request = ++detailRequestRef.current;
+    let fresh: AccessReviewDetail;
+    try {
+      const response = await fetchWithAuth(`/access-reviews/${reviewId}`);
+      if (!response.ok) return false;
+      fresh = await response.json();
+      if (!Array.isArray(fresh.items)) return false;
+    } catch {
+      return false;
+    }
+    const shown = openReviewRef.current;
+    if (request !== detailRequestRef.current || shown?.id !== reviewId) return true;
+
+    // The server sends the rows in no fixed order; the ones on screen keep theirs.
+    const place = new Map(shown.items.map((item, index) => [item.id, index]));
+    const items = [...fresh.items].sort(
+      (a, b) => (place.get(a.id) ?? shown.items.length) - (place.get(b.id) ?? shown.items.length)
+    );
+    setSelectedReview({ ...fresh, items });
+    // A reason that was typed stays. One that was not follows the server, or the
+    // next decision would put the old one back.
+    const before = new Map(shown.items.map((item) => [item.id, item.notes ?? '']));
+    setItemNotes((prev) => ({
+      ...prev,
+      ...Object.fromEntries(
+        items
+          .filter((item) => (prev[item.id] ?? '') === (before.get(item.id) ?? ''))
+          .map((item) => [item.id, item.notes ?? ''])
+      )
+    }));
+    return true;
+  }, [fetchReviewDetail]);
 
   useEffect(() => {
     fetchReviews();
@@ -267,6 +323,8 @@ export default function AccessReviewPage() {
   }, [fetchReviews, fetchReviewers]);
 
   const handleCreateNew = () => {
+    detailRequestRef.current++;
+    openingReviewIdRef.current = undefined;
     setModalMode('create');
   };
 
@@ -275,6 +333,9 @@ export default function AccessReviewPage() {
   };
 
   const handleCloseModal = () => {
+    detailRequestRef.current++;
+    openingReviewIdRef.current = undefined;
+    setError(undefined);
     setModalMode('closed');
     setSelectedReview(null);
     setSelectedItemIds([]);
@@ -406,9 +467,23 @@ export default function AccessReviewPage() {
           }
         : open
     );
-    // Decided: it must not be part of the next decision for the selection,
-    // where a filter may be hiding it.
+    // Decided: the next decision for the selection is not about this person.
     setSelectedItemIds((prev) => prev.filter((id) => id !== itemId));
+  };
+
+  /** The reason goes into the window of its review, or into a toast once that is closed. */
+  const showDecisionError = (review: AccessReviewDetail, err: unknown) => {
+    const reason = err instanceof Error ? err.message : t('accessReviewPage.anErrorOccurred');
+    if (openReviewRef.current?.id === review.id) setError(reason);
+    else showToast({ type: 'error', message: t('accessReviewPage.failedToUpdateDecision'), detail: `${review.name}: ${reason}` });
+  };
+
+  /** After a decision, saved or refused: the rows, then the list with the status. */
+  const readAfterDecision = async (review: AccessReviewDetail, refusal?: { reason: unknown }) => {
+    const read = await refreshOpenReview(review.id);
+    await fetchReviews({ quiet: true });
+    if (refusal) showDecisionError(review, refusal.reason);
+    else if (!read && openReviewRef.current?.id === review.id) setError(t('accessReviewPage.savedButNotReadAgain'));
   };
 
   const handleUpdateDecision = async (
@@ -417,11 +492,14 @@ export default function AccessReviewPage() {
     notes?: string
   ) => {
     if (!selectedReview) return;
+    const review = selectedReview;
 
     setSubmitting(true);
+    setError(undefined);
+    let refusal: { reason: unknown } | undefined;
     try {
       const response = await fetchWithAuth(
-        `/access-reviews/${selectedReview.id}/items/${itemId}`,
+        `/access-reviews/${review.id}/items/${itemId}`,
         {
           method: 'PATCH',
           body: JSON.stringify({ decision, notes })
@@ -432,63 +510,54 @@ export default function AccessReviewPage() {
         throw new Error(await decisionErrorMessage(response, t('accessReviewPage.failedToUpdateDecision')));
       }
 
-      applyDecision(selectedReview.id, itemId, await response.json());
-      await fetchReviews({ quiet: true });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t('accessReviewPage.anErrorOccurred'));
-    } finally {
-      setSubmitting(false);
+      applyDecision(review.id, itemId, await response.json());
+    } catch (reason) {
+      refusal = { reason };
     }
+    await readAfterDecision(review, refusal);
+    setSubmitting(false);
   };
 
   const handleBulkDecision = async (decision: AccessReviewDecision) => {
-    if (!selectedReview || selectedItemIds.length === 0) return;
+    if (!selectedReview || shownSelectedIds.length === 0) return;
 
     // Never send the viewer's own item when another admin must decide it — the
     // server would refuse it and fail the whole batch.
-    const decidableIds = selectedItemIds.filter((itemId) => {
+    const decidableIds = shownSelectedIds.filter((itemId) => {
       const item = selectedReview.items.find((i) => i.id === itemId);
       return !item || !isOwnItemBlocked(selectedReview, item);
     });
     if (decidableIds.length === 0) return;
 
-    const reviewId = selectedReview.id;
+    const review = selectedReview;
     setSubmitting(true);
-    try {
-      // Every answer is waited for: the ones that were saved show as saved, and
-      // the refused ones stay selected with their reason.
-      const outcomes = await Promise.allSettled(
-        decidableIds.map(async (itemId) => {
-          const notes = bulkReason || itemNotes[itemId];
-          const response = await fetchWithAuth(
-            `/access-reviews/${reviewId}/items/${itemId}`,
-            {
-              method: 'PATCH',
-              body: JSON.stringify({ decision, notes })
-            }
-          );
-
-          if (!response.ok) {
-            throw new Error(await decisionErrorMessage(response, t('accessReviewPage.failedToUpdateDecision')));
+    setError(undefined);
+    // Every answer is waited for: the ones that were saved show as saved, and
+    // the refused ones stay selected with their reason.
+    const outcomes = await Promise.allSettled(
+      decidableIds.map(async (itemId) => {
+        const notes = bulkReason || itemNotes[itemId];
+        const response = await fetchWithAuth(
+          `/access-reviews/${review.id}/items/${itemId}`,
+          {
+            method: 'PATCH',
+            body: JSON.stringify({ decision, notes })
           }
-          const saved: Partial<AccessReviewItem> = await response.json();
-          applyDecision(reviewId, itemId, saved);
-          setItemNotes((prev) => ({ ...prev, [itemId]: saved.notes ?? '' }));
-        })
-      );
+        );
 
-      const refused = outcomes.find((outcome) => outcome.status === 'rejected');
-      if (!refused && openReviewIdRef.current === reviewId) {
-        setSelectedItemIds([]);
-        setBulkReason('');
-      }
-      await fetchReviews({ quiet: true });
-      if (refused) throw refused.reason;
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t('accessReviewPage.anErrorOccurred'));
-    } finally {
-      setSubmitting(false);
-    }
+        if (!response.ok) {
+          throw new Error(await decisionErrorMessage(response, t('accessReviewPage.failedToUpdateDecision')));
+        }
+        const saved: Partial<AccessReviewItem> = await response.json();
+        applyDecision(review.id, itemId, saved);
+        setItemNotes((prev) => ({ ...prev, [itemId]: saved.notes ?? '' }));
+      })
+    );
+
+    const refused = outcomes.find((outcome) => outcome.status === 'rejected');
+    if (!refused && openReviewRef.current?.id === review.id) setBulkReason('');
+    await readAfterDecision(review, refused);
+    setSubmitting(false);
   };
 
   const handleGenerateReport = useCallback(
@@ -544,6 +613,7 @@ export default function AccessReviewPage() {
       : t('accessReviewPage.completeConfirm');
 
     if (!confirm(confirmMessage)) return;
+    const reviewId = selectedReview.id;
 
     setSubmitting(true);
     try {
@@ -553,8 +623,9 @@ export default function AccessReviewPage() {
         successMessage: t('accessReviewPage.reviewCompleted')
       });
 
-      await fetchReviews();
-      handleCloseModal();
+      await fetchReviews({ quiet: true });
+      // Another review may be open, or opening, by now.
+      if (openReviewRef.current?.id === reviewId) handleCloseModal();
     } catch (err) {
       // The reason is in a toast, above the window, which stays open.
       handleActionError(err, t('accessReviewPage.failedToCompleteReview'));
@@ -574,6 +645,8 @@ export default function AccessReviewPage() {
     [filteredItems, selectedReview]
   );
   const selectedItemSet = useMemo(() => new Set(selectedItemIds), [selectedItemIds]);
+  // Only what is on screen is decided on: a filter may hide people who are ticked.
+  const shownSelectedIds = filteredItems.filter((item) => selectedItemSet.has(item.id)).map((item) => item.id);
   const allSelected =
     selectableItems.length > 0 && selectableItems.every((item) => selectedItemSet.has(item.id));
 
@@ -641,7 +714,7 @@ export default function AccessReviewPage() {
 
       {loadFailure}
 
-      {error && (
+      {error && modalMode !== 'review' && (
         <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
           {error}
         </div>
@@ -799,6 +872,15 @@ export default function AccessReviewPage() {
               </button>
             </div>
 
+            {/* Sticky: the row it is about can be far down a long list. */}
+            {error && (
+              <div className="sticky top-2 z-10 mt-4 rounded-md bg-card">
+                <p role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+                  {error}
+                </p>
+              </div>
+            )}
+
             <div className="mt-6 rounded-lg border bg-muted/30 p-4">
               <div className="flex flex-wrap items-center justify-between gap-4">
                 <div className="space-y-2">
@@ -877,14 +959,14 @@ export default function AccessReviewPage() {
                   <button
                     type="button"
                     onClick={() => handleBulkDecision('approved')}
-                    disabled={submitting || selectedItemIds.length === 0}
+                    disabled={submitting || shownSelectedIds.length === 0}
                     className="inline-flex h-10 items-center justify-center rounded-md bg-emerald-600 px-4 text-sm font-medium text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
                   >
                     {t('accessReviewPage.approveSelected')}</button>
                   <button
                     type="button"
                     onClick={() => handleBulkDecision('revoked')}
-                    disabled={submitting || selectedItemIds.length === 0}
+                    disabled={submitting || shownSelectedIds.length === 0}
                     className="inline-flex h-10 items-center justify-center rounded-md bg-destructive px-4 text-sm font-medium text-destructive-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
                   >
                     {t('accessReviewPage.revokeSelected')}</button>
@@ -897,7 +979,7 @@ export default function AccessReviewPage() {
                     {t('accessReviewPage.clear')}</button>
                 </div>
                 <p className="mt-2 text-xs text-muted-foreground">
-                  {selectedItemIds.length} {t('accessReviewPage.selected')}</p>
+                  {shownSelectedIds.length} {t('accessReviewPage.selected')}</p>
               </div>
             )}
 

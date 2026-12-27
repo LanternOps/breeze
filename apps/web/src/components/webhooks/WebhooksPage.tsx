@@ -93,6 +93,9 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
   // The newest request wins. A quiet one, after an action, keeps the list on
   // screen with its search and status filter.
   const listRequestRef = useRef(0);
+  // Read when a request starts: the filter may change while an action runs.
+  const ownerScopeRef = useRef(ownerScope);
+  ownerScopeRef.current = ownerScope;
   const activeWebhookIdRef = useRef<string | null>(null);
   activeWebhookIdRef.current = activeWebhookId;
 
@@ -101,7 +104,8 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
     try {
       if (!quiet) setLoading(true);
       setError(undefined);
-      const url = ownerScope === 'all' ? '/webhooks' : `/webhooks?ownerScope=${ownerScope}`;
+      const owner = ownerScopeRef.current;
+      const url = owner === 'all' ? '/webhooks' : `/webhooks?ownerScope=${owner}`;
       const response = await fetchWithAuth(url);
       if (!response.ok) {
         throw new Error(stableT('longTail.webhooks.WebhooksPage.errors.fetchWebhooks'));
@@ -115,7 +119,7 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
     } finally {
       if (request === listRequestRef.current) setLoading(false);
     }
-  }, [stableT, ownerScope]);
+  }, [stableT]);
 
   const fetchDeliveries = useCallback(async (webhookId: string) => {
     // The history on screen belongs to the open webhook: an answer for another
@@ -144,7 +148,7 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
 
   useEffect(() => {
     fetchWebhooks();
-  }, [fetchWebhooks]);
+  }, [fetchWebhooks, ownerScope]);
 
   useEffect(() => {
     if (!webhooks.length) {
