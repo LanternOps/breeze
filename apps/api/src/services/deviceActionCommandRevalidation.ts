@@ -53,9 +53,8 @@ export const DEVICE_ACTION_REVALIDATED_TYPES: readonly string[] = [
   // verify_packages has no requester and is left alone.
   'repair_package',
   'verify_packages',
-  // #15470: a CIS fix waits for its device for days. Its requester (the CIS
-  // routes and the assistant's tool, all on devices:execute) is checked here;
-  // its approver is checked when jobs/cisJobs.ts dispatches it.
+  // #15470: a CIS fix waits for its device for days. It is requested on
+  // devices:execute by the CIS routes and the assistant's tool.
   'apply_cis_remediation',
 ];
 
