@@ -289,7 +289,7 @@ A policy generated from the security agents setting (`managedByLinkId`) installs
 
 **Why separate arrays, and not a mark on each rule in `software`.** A server without this change ignores an array it does not know. It would read a marked rule in `software` as a normal one, so an approved title on a blocklist would count as denied, and could be uninstalled.
 
-- **Cost:** large. No new table, and two new columns (the titles of a Remediate order, and the time a list came into force on a device), and a place for the mark of release 2 (section 5). Touches the evaluator, the arming checks, the write path, the removal worker, the page and the editor. The question, the waiting time and the managed software rule are needed by every design in which Deny works beside approvals.
+- **Cost:** large. No new table, and two new columns (the titles of a Remediate order, and the time a list came into force on a device) and a place for the mark of release 2 (section 5). Touches the evaluator, the arming checks, the write path, the removal worker, the page and the editor. The question, the waiting time and the managed software rule are needed by every design in which Deny works beside approvals.
 - **Risk:** an evaluator that forgets `denied` finds too little, never too much. A permission or cancel check that forgets it could let an uninstall through, so those checks are named above and each has its own test. A test also lists every reader of `rules.software` and fails on a new one that ignores the arrays.
 - **Limit:** a strict allowlist stays strict. In an organization that already has one, unnamed titles stay findings, as today.
 
@@ -313,8 +313,9 @@ Approvals move out of the policies into a table of their own. Only Deny stays a 
 
 ## 5. Upgrade, rollback and mixed versions
 
-**Upgrade: no stored list changes its effect by itself.** There is no data migration. Rules without the new arrays are judged exactly as before.
+**Upgrade: no stored list changes its findings by itself.** Three small schema changes come with it (section 7), and no stored data is rewritten. Rules without the new arrays give the same findings as before. Automatic removal can only wait longer than before, because each title waits for itself (4.6).
 
+- For a list already in force at the upgrade, the time it came into force is unknown and is not counted.
 - An organization with a strict Default Allowlist keeps it, and unnamed titles stay findings. The policy page says so and points to the existing "Allow unknown software" switch. Nobody's switch is changed.
 - A default list that is stored but decides nothing stays that way. Its titles are not copied into the other list. To make them count, a person denies them again. The release notes say so.
 - Existing approvals keep working where they are.
