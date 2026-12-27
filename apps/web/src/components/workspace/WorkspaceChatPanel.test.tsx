@@ -388,3 +388,23 @@ describe('a restored tab whose conversation was not read', () => {
     expect(inputHarness.props!.disabled).toBe(true);
   });
 });
+
+describe('a restored tab whose conversation is over', () => {
+  it('says that it was closed', () => {
+    render(<WorkspaceChatPanel tab={baseTab({ sessionId: null, lostSession: 'closed' }) as any} />);
+    expect(screen.getByTestId('workspace-lost-session')).toHaveTextContent('The conversation in this tab has been closed. Your next message starts a new one.');
+  });
+  it('says that it is no longer there', () => {
+    render(<WorkspaceChatPanel tab={baseTab({ sessionId: null, lostSession: 'gone' }) as any} />);
+    expect(screen.getByTestId('workspace-lost-session')).toHaveTextContent('This conversation is no longer available.');
+  });
+  it('says nothing once the tab has a conversation again', () => {
+    render(<WorkspaceChatPanel tab={baseTab({ lostSession: 'closed' }) as any} />);
+    expect(screen.queryByTestId('workspace-lost-session')).toBeNull();
+  });
+});
+
+it('passes the device id to the chips', () => {
+  render(<WorkspaceChatPanel tab={baseTab({ deviceId: 'd1', deviceLabel: 'host-01' }) as any} />);
+  expect(JSON.parse(screen.getByTestId('chips').dataset.props!)).toMatchObject({ deviceId: 'd1', deviceLabel: 'host-01' });
+});

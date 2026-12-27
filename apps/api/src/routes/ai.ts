@@ -70,7 +70,8 @@ import { db, runAfterDbContextCommit, withDbTransaction } from '../db';
 import { aiSessions, aiMessages, aiToolExecutions, auditLogs, organizations, devices, actionIntents, scriptProposals, scriptExecutions, aiScriptLaneState } from '../db/schema';
 import { eq, and, or, isNull, desc, gte, inArray, lte, count, sql as drizzleSql, type SQL } from 'drizzle-orm';
 import { REVEAL_WINDOW_DAYS } from '../services/actionIntents/resultSecrets';
-import { PERMISSIONS } from '../services/permissions';
+import { PERMISSIONS, type UserPermissions } from '../services/permissions';
+import { withDeviceNames } from './aiSessionDevices';
 import {
   createAiSessionSchema as sharedCreateAiSessionSchema,
   sendAiMessageSchema,
@@ -316,7 +317,7 @@ aiRoutes.get(
       limit: (query.limit ? parseInt(query.limit, 10) : 20) || 20
     });
 
-    return c.json({ data: sessions });
+    return c.json({ data: await withDeviceNames(auth, c.get('permissions') as UserPermissions | undefined, sessions) });
   }
 );
 
@@ -348,8 +349,11 @@ aiRoutes.get(
     }
 
     const limit = Math.min(parseInt(c.req.query('limit') ?? '20', 10) || 20, 50);
-    const results = await searchSessions(auth, query, { limit });
-    return c.json({ data: results });
+    const { results, truncated } = await searchSessions(auth, query, { limit });
+    return c.json({
+      data: await withDeviceNames(auth, c.get('permissions') as UserPermissions | undefined, results),
+      truncated,
+    });
   }
 );
 

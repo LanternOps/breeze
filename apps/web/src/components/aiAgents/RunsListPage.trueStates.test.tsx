@@ -49,6 +49,7 @@ const loadMore = async () => {
 describe('RunsListPage: the list keeps up with the server', () => {
   beforeEach(() => {
     vi.useFakeTimers();
+    window.history.pushState({}, '', '/'); // the filters live in the address
     fetchMock.mockReset();
     fetchMock.mockImplementation(async (url) => serve(String(url)));
     server = Array.from({ length: 60 }, (_, i) => run(i + 1));
