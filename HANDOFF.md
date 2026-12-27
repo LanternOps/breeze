@@ -8,6 +8,49 @@
 
 A ticket you may not open now says so.
 
+## Round 3
+
+Commit: `5838e893c7`. Both points held in the code. 13 tests failed before the change, each for the missing behaviour.
+
+**1. Keyboard focus**
+
+| After | Focus goes to | What changed |
+|---|---|---|
+| Esc in the subject field | the button that opened it | `TicketFocusHeader.tsx`. Enter lost focus in the same way and is fixed with it. Leaving the field with the mouse or Tab changes nothing |
+| A merge | the subject of the ticket shown then, once it is loaded | `TicketsPage.tsx`, `onWorkbenchMerged` |
+| A delete | the row that takes the place of the deleted one; after the last row, the one that is last now; the queue's heading when no row is left | `TicketsPage.tsx`. The deleted row goes at once and no longer waits for the next read of the list |
+
+**2. Link by number**
+
+| The ticket | Shows now |
+|---|---|
+| Does not exist, or the server does not name it | "This ticket was not found", with the same sentence as by id and "Back to queue". The number in it is the one from the link |
+| May not be opened (the look-up is refused) | "Access denied", "Back to queue" and Retry, as by id; nothing of the server's reason |
+| Merged | the merged ticket with its banner and the link to the ticket it went into, as by id |
+
+- A person without access is told the same for a missing and for an inaccessible ticket.
+- The look-up now asks for merged tickets too, and for 100 matches in place of 5: other tickets can name the number in their subject, and "not found" must not be said because of them.
+- Under a site the look-up covers only that site's tickets. There the sentence stays "Ticket ... is not in this view", now with the way back.
+- No new text: the sentences exist in all 8 locales.
+- The test id `tickets-deeplink-absent` is gone; the states have `tickets-deeplink-not-found` and `tickets-deeplink-forbidden`. No Playwright spec used the old one.
+
+### Checks
+
+| Check | Result |
+|---|---|
+| Web suites named in the brief, in two shards | 263 files, 4957 passed, 1 todo |
+| `eslint src` (web) | clean |
+| `astro check` (types) | 0 errors, 0 warnings |
+| `pnpm pre-pr`, complete, after the last code change | 57 passed, 0 failed, 0 skipped |
+
+Chromium at 1366 px, mocked API, real dialogs: Esc and Enter in the subject, a merge, a delete of the first and of the only ticket, a number that does not exist and its way back, a merged ticket by number.
+
+### Not verified
+
+- A real API, Firefox and Safari, a screen reader, the Playwright specs. "Access denied" by number was seen in tests only.
+- The API contract tests were not run again: this round changes nothing in the API.
+- If the row that has focus after a delete goes too at the next read of the list (another person deleted it), focus falls to the page body, as for any row of the queue.
+
 ## Round 2
 
 The review of `43cb33f9cc`: all nine points held in the code and are fixed.
