@@ -49,15 +49,16 @@ describe('a device in maintenance that is connected', () => {
     expect(screen.queryByRole('menuitem', { name: /^end maintenance$/i })).toBeNull();
   });
 
-  it('gives the real reason when the device is not connected', () => {
+  it('gives the real reason when the device is not connected', async () => {
     render(<DeviceActions device={base({ lastSeen: '2020-01-01T00:00:00.000Z' })} onAction={vi.fn()} />);
-    const power = screen.getByRole('button', { name: /^power$/i });
-    expect(power).toHaveAttribute('aria-disabled', 'true');
-    expect(power).toHaveAccessibleDescription(/offline/i);
+    await userEvent.click(screen.getByRole('button', { name: /^power$/i }));
+    expect(item(/^shut down/i)).toHaveAttribute('aria-disabled', 'true');
+    expect(item(/^shut down/i)).toHaveTextContent(/offline/i);
   });
 
-  it('keeps the reason of a quarantined device', () => {
+  it('keeps the reason of a quarantined device', async () => {
     render(<DeviceActions device={base({ status: 'quarantined' })} onAction={vi.fn()} />);
-    expect(screen.getByRole('button', { name: /^power$/i })).toHaveAccessibleDescription(/quarantine/i);
+    await userEvent.click(screen.getByRole('button', { name: /^power$/i }));
+    expect(item(/^shut down/i)).toHaveTextContent(/quarantine/i);
   });
 });

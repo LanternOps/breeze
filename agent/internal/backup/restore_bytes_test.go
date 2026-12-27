@@ -34,19 +34,16 @@ func TestRestoreSlowPasses(t *testing.T) {
 	target := t.TempDir()
 	stage := filepath.Join(t.TempDir(), "stage")
 	file := SnapshotFile{BackupPath: "object", SourcePath: "source", Size: int64(len(data)), Checksum: integrity.DigestBytes(data)}
-	const idle = 200 * time.Millisecond
-	const delay = 20 * time.Millisecond
-	durations := map[string]time.Duration{}
+	// On a disk that reads slowly a pass takes longer than the server waits for
+	// a sign of life, so each pass has to report small steps and not only its
+	// end. Counting bytes instead of time keeps a busy machine out of it.
+	const step = 64 * 1024
 	totals := map[string]int64{}
-	last := time.Now()
 	ctx := context.WithValue(context.Background(), restoreByteProgress{}, func(phase string, n int64) {
-		// Pace each read, simulating a disk slower than the idle window per pass.
-		time.Sleep(delay)
-		durations[phase] += delay
-		if elapsed := time.Since(last); elapsed > idle {
-			t.Errorf("%s idle %v", phase, elapsed)
+		// Installing is a rename, there is nothing to report before its end.
+		if n > step && phase != "installing" {
+			t.Errorf("%s reported %d bytes at once", phase, n)
 		}
-		last = time.Now()
 		totals[phase] += n
 	})
 	if _, _, err := downloadAndCheckStaged(ctx, p, file, stage, nil); err != nil {
@@ -59,18 +56,14 @@ func TestRestoreSlowPasses(t *testing.T) {
 		t.Fatal(c.result)
 	}
 	for _, phase := range []string{"downloading", "checking", "installing"} {
-		if phase != "installing" && durations[phase] <= idle {
-			t.Errorf("%s finished within one idle window", phase)
-		}
 		if totals[phase] != file.Size {
 			t.Errorf("%s reported %d of %d", phase, totals[phase], file.Size)
 		}
 	}
-	durations["checking"] = 0
 	c.integrity = &integrity.Expectation{Mode: integrity.ModeAttested}
 	c.finish(ctx, 1, &contentSlot{file: file, relativeTarget: "source", resumed: true})
-	if totals["checking"] != file.Size*2 || durations["checking"] <= idle {
-		t.Error("resume hash progress missing")
+	if totals["checking"] != file.Size*2 {
+		t.Errorf("checking a resumed file reported %d of %d", totals["checking"]-file.Size, file.Size)
 	}
 }
 

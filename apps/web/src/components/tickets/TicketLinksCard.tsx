@@ -4,7 +4,8 @@ import { useTranslation } from 'react-i18next';
 import { Link2, Plus, X } from 'lucide-react';
 import { ticketLinkLabel, type TicketLinkLabel, type TicketLinkType } from '@breeze/shared';
 import { fetchWithAuth } from '../../stores/auth';
-import { runAction, handleActionError, ActionError } from '../../lib/runAction';
+import { handleActionError, ActionError } from '../../lib/runAction';
+import { useTicketAction } from './ticketActionContext';
 import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authScope';
 import { cn } from '@/lib/utils';
@@ -92,6 +93,7 @@ const SEARCH_RESULT_LIMIT = 10;
 
 export default function TicketLinksCard({ ticketId, orgId, ticketType, canWrite, embedded = false, onCountChange }: Props) {
   const { t } = useTranslation('tickets');
+  const runAction = useTicketAction();
   const [links, setLinks] = useState<TicketLinkRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);

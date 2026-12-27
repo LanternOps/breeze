@@ -104,7 +104,7 @@ let sent: Sent[] = [];
 
 function serve(state: StateId, os: 'windows' | 'macos' = 'windows') {
   const answers: Record<string, unknown> = {
-    'commands': { command: { id: 'c1', delivery: 'live' } },
+    'commands': state === 'offline' ? { id: 'c1', delivery: 'queued_offline', deliverBy: null } : { command: { id: 'c1', delivery: 'live' } },
     'restore': { success: true },
     'maintenance': { success: true },
     'homebrew-bootstrap': { success: true },
@@ -237,12 +237,11 @@ function expectedOffer(state: StateId, os: 'windows' | 'macos'): Map<string, str
     if (reason === undefined) continue;
     const missing = row.permissions.some((p) => h.denied.has(p));
     if (missing && row.withoutPermission === undefined) continue;
-    if (row.power && !h.phone && !STATE_IS_ONLINE.has(state)) continue;
+    if (row.power && !h.phone && state === 'decommissioned') continue;
     expected.set(row.label, missing ? row.withoutPermission! : reason);
   }
   return expected;
 }
-const STATE_IS_ONLINE = new Set<StateId>(['online', 'isolated', 'maintenance']);
 
 async function expectTable(state: StateId, os: 'windows' | 'macos' = 'windows') {
   const found = await offered();
@@ -382,6 +381,11 @@ const RUNS: Run[] = [
     label: 'Reboot',
     asks: ['Reboot Device', 'Are you sure you want to reboot alpha-01? This will temporarily disconnect the device and any active sessions.'],
     answer: press('Reboot'), sends: command('reboot'), says: { type: 'success', message: 'Reboot: command sent to alpha-01' },
+  },
+  {
+    label: 'Reboot when online', state: 'offline',
+    asks: ['Reboot when online', 'alpha-01 is not online. The reboot is queued and runs when the device checks in again.'],
+    answer: press('Reboot when online'), sends: command('reboot'), says: { type: 'success', message: 'Runs when the device is online' },
   },
   {
     label: 'Reboot in safe mode',

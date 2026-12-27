@@ -11,6 +11,8 @@ import { isTicketType } from './ticketType';
 // query, but rendered as a restore-only list (no focus). tickets:manage-gated.
 export type Tab = 'mine' | 'unassigned' | 'open' | 'breaching' | 'closed' | 'review' | 'archived';
 export type LiveTab = Exclude<Tab, 'review' | 'archived'>;
+/** The tabs of an open ticket, below 1024px. */
+export type TicketTab = 'conversation' | 'details';
 export type TicketSort = 'triage' | 'newest' | 'oldest' | 'updated' | 'due';
 
 export const SORT_OPTIONS: Array<{ value: TicketSort; labelKey: string }> = [
@@ -56,10 +58,13 @@ export type FlagField = (typeof FLAG_FIELDS)[number];
 export const flagCondition = (field: FlagField): FilterCondition => ({ field, operator: 'equals', value: true });
 
 // Hash layout (hash-based UI state per CLAUDE.md):
-// `#<focus>&site=<id>&queue=<tab>&sort=<sort>&filters=<group>&q=<search>&merged=1&comment=<id>`.
+// `#<focus>&tab=details&site=<id>&queue=<tab>&sort=<sort>&filters=<group>&q=<search>&merged=1&comment=<id>`.
 // The bare segment is the focused ticket key (internal number or id): with it
 // the page shows that ticket in focus, without it the triage board. Only a
 // segment without `=` is one; a `key=value` nobody here knows is kept as it is.
+// `tab=details` is the open ticket's Details tab, which exists below 1024px
+// only: a wide screen shows both and leaves the key alone. Without it, and
+// under a `comment=`, which is in the conversation, the conversation is shown.
 // `queue=` is the queue tab: without it the page opens the tab it always did.
 // `filters=` and `q=` are the shared filter bar's (`listFilterCodec.ts`). A
 // value that cannot be read is kept too: it holds the list.
@@ -90,6 +95,8 @@ const translate = (hash: string): string => translateLegacyFilterKeys(hash, { le
 // time while a state-to-hash writer could clobber the half-applied URL.
 export type QueueHash = {
   selection: string | null;
+  /** The open ticket's tab; absent for the conversation. */
+  ticketTab?: 'details';
   /** The queue tab; absent when the hash names none. */
   queue?: Tab;
   sort: TicketSort;
@@ -126,6 +133,7 @@ export function parseQueueHash(hash: string): QueueHash {
     const value = part.slice(eq + 1);
     if (eq === -1) q.selection = part;
     else switch (part.slice(0, eq)) {
+      case 'tab': q.ticketTab = value === 'details' ? value : undefined; break;
       case 'site': q.siteId = value; break;
       case 'queue': q.queue = isTab(value) ? value : undefined; break;
       case 'sort': if (isTicketSort(value)) q.sort = value; break;
@@ -142,13 +150,15 @@ export function parseQueueHash(hash: string): QueueHash {
     }
   }
   if (other.length > 0) q.other = other;
+  if (q.comment) delete q.ticketTab;
   return q;
 }
 
 export function hashFor(q: Partial<QueueHash> & { selection: string | null }): string {
-  const { selection, siteId, queue, sort, filter, unreadableFilter, search, showMerged, comment, other = [] } = { ...DEFAULT_QUEUE_HASH, ...q };
+  const { selection, ticketTab, siteId, queue, sort, filter, unreadableFilter, search, showMerged, comment, other = [] } = { ...DEFAULT_QUEUE_HASH, ...q };
   const parts: string[] = [];
   if (selection) parts.push(selection);
+  if (selection && ticketTab) parts.push(`tab=${ticketTab}`);
   // Written even when empty: a key the URL carried is never dropped by a rewrite.
   if (siteId !== undefined) parts.push(`site=${siteId}`);
   if (queue) parts.push(`queue=${queue}`);

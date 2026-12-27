@@ -27,9 +27,12 @@ import { fetchAllSites } from '@/lib/fetchAllSites';
 import { useOrgStore } from '../../stores/orgStore';
 import { orgScopeKey as orgScopeKeyOf, useOrgScope, type OrgScopeState } from '@/hooks/useOrgScope';
 import { OrgLoadFailedState } from '../shared/OrgLoadFailedState';
-import { sendDeviceCommand, sendBulkCommand, exitMaintenanceMode, decommissionDevice, bulkDecommissionDevices, requestWakeCommand, requestBulkWakeCommand, type WakeResponse, type BulkWakeSummary, summarizeBulkWakeFailures, summarizeBulkCommandFailures, watchWakeOutcome, wakeFriendlyErrorMessage, linkDevicesMultiboot, linkDevicesVmHost, bulkRestoreDevices, startBulkPurge, fetchPurgeRun, PURGE_POLL_INTERVAL_MS } from '../../services/deviceActions';
+import { rebootAlreadyWaiting, sendDeviceCommand, sendBulkCommand, exitMaintenanceMode, decommissionDevice, bulkDecommissionDevices, requestWakeCommand, requestBulkWakeCommand, type WakeResponse, type BulkWakeSummary, summarizeBulkWakeFailures, summarizeBulkCommandFailures, watchWakeOutcome, wakeFriendlyErrorMessage, linkDevicesMultiboot, linkDevicesVmHost, bulkRestoreDevices, startBulkPurge, fetchPurgeRun, PURGE_POLL_INTERVAL_MS } from '../../services/deviceActions';
 import type { BulkMaintenanceResponse, RestartBitLockerOptions } from '../../services/deviceActions';
 import RestartBitLockerChoiceBox from './RestartBitLockerChoiceBox';
+import { REBOOT_QUESTION } from './rebootQuestion';
+import { useRebootTimings } from './useRebootTimings';
+import { deviceLabelWithHostname } from '@/lib/deviceDisplayLabel';
 import { isRestartAction, isWindowsOs, restartBitLockerAnswer, restartBitLockerOptions, restartReachesWindows } from './restartBitLockerChoice';
 import MaintenanceModeDialog from './MaintenanceModeDialog';
 import { isInMaintenance } from '../../lib/maintenanceResource';
@@ -539,6 +542,10 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
   const singleRestartBitLockerBoxVisible = pendingDeviceAction !== null
     && isRestartAction(pendingDeviceAction.action)
     && isWindowsOs(pendingDeviceAction.device.os);
+  // An open question follows the status of its devices (#14905).
+  const { noteRows, noteEvent, timingOf } = useRebootTimings(
+    pendingBulkCommand?.devices ?? (pendingDeviceAction ? [pendingDeviceAction.device] : []),
+  );
   // #3987: bulk Remove asks the agent question ONCE for the whole selection,
   // then runBulkRemove runs the per-device DELETE loop with that one answer.
   const [pendingBulkRemove, setPendingBulkRemove] = useState<Device[] | null>(null);
@@ -700,8 +707,9 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
   );
 
   const handleDeviceEvent = useCallback((event: { type: string; payload: Record<string, unknown> }) => {
+    noteEvent(event);
     for (const listener of listV2LiveListeners.current) listener(event);
-  }, []);
+  }, [noteEvent]);
 
   // The stream follows the switcher's organization, so a pinned list (#14310) does not open it;
   // a hosted list's page reads again on its own refresh and after an action, as before.
@@ -1060,6 +1068,13 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
           showToast({ type: 'error', message: t('devicesPage.toasts.unknownAction', { action }) });
       }
     } catch (err) {
+      if (rebootAlreadyWaiting(action, err)) {
+        showToast({
+          type: 'warning',
+          message: t('devicesPage.toasts.rebootAlreadyWaiting', { hostname: deviceLabelWithHostname(device.displayName, device.hostname) }),
+        });
+        return;
+      }
       showToast({ type: 'error', message: err instanceof Error ? err.message : t('devicesPage.toasts.actionFailed', { action, hostname: device.hostname }) });
     } finally {
       setActionInProgress(false);
@@ -1533,37 +1548,49 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
           const bulkLabel = action === 'reboot_safe_mode'
             ? t('devicesPage.actions.rebootSafeMode')
             : t(/* i18n-dynamic */ `devicesPage.actions.${action}`, { defaultValue: action.charAt(0).toUpperCase() + action.slice(1) });
-          const skippedTail = (skippedCount > 0 ? t('devicesPage.toasts.alreadyPendingTail', { count: skippedCount }) : '')
+          // #14905: a device on which a reboot already waits gets a sentence of its own, with the place to cancel it.
+          const alreadyWaiting = action !== 'reboot' || skippedCount === 0 ? ''
+            // A device the list never loaded has its id for a name (handleListV2Matching).
+            : deviceCount === 1 && selectedDevices[0].hostname !== selectedDevices[0].id
+              ? t('devicesPage.toasts.rebootAlreadyWaiting', {
+                hostname: deviceLabelWithHostname(selectedDevices[0].displayName, selectedDevices[0].hostname),
+              })
+              : t('devicesPage.toasts.rebootAlreadyWaitingFor', { count: skippedCount });
+          const skippedTail = (skippedCount > 0 && !alreadyWaiting ? t('devicesPage.toasts.alreadyPendingTail', { count: skippedCount }) : '')
             + (lockSkippedCount > 0
               ? t('devicesPage.toasts.lockUnsupportedTail', { count: lockSkippedCount, reasons: lockSkipReasons(lockSkips, t) })
               : '');
-          const queuedTail = queuedCount === 0
-            ? ''
-            : action === 'lock'
-              // #14375: an offline lock waits a few minutes, then expires.
-              ? t('devicesPage.toasts.lockQueuedOfflineTail', { count: queuedCount, minutes: LOCK_OFFLINE_WAIT_MINUTES })
-              : t('devicesPage.toasts.queuedOfflineTail', { count: queuedCount });
-
-          if (failedCount === 0) {
-            showToast({
-              // Nothing sent because every device was skipped is not a success.
-              type: successCount === 0 && lockSkippedCount > 0 ? 'warning' : 'success',
-              message: t('devicesPage.toasts.bulkCommandSent', { action: bulkLabel, count: successCount, queuedTail, skippedTail }),
-            });
-          } else {
-            const failureSummary = summarizeBulkCommandFailures(result.failed ?? []);
-            showToast({
-              type: 'error',
-              message: t('devicesPage.toasts.bulkCommandPartialFailed', {
-                action: bulkLabel,
-                count: successCount,
-                queuedTail,
-                skippedTail,
-                failed: failedCount,
-                failureSummary,
-              }),
-            });
-          }
+          // Each device is counted in one sentence: sent now, waiting for a check-in, or waiting for its approval.
+          const sentCount = successCount - queuedCount;
+          const saysSent = sentCount > 0 || (queuedCount === 0 && !alreadyWaiting);
+          const queuedIds = new Set(result.queuedOffline);
+          const approvalCount = action === 'lock' ? 0
+            : selectedDevices.filter(d => queuedIds.has(d.id) && timingOf(d) === 'waits-for-approval').length;
+          const checkInCount = queuedCount - approvalCount;
+          const queuedSentence = (count: number, key: string) => count === 0 ? [] : [t(/* i18n-dynamic */ `devicesPage.toasts.${key}`, {
+            action: bulkLabel,
+            count,
+            minutes: LOCK_OFFLINE_WAIT_MINUTES,
+            // What was skipped is said once, in the first sentence.
+            skippedTail: saysSent || (key === 'bulkCommandNeedsApproval' && checkInCount > 0) ? '' : skippedTail,
+          })];
+          const failed = { failed: failedCount, failureSummary: summarizeBulkCommandFailures(result.failed ?? []) };
+          const sentences = [
+            ...(saysSent ? [t(/* i18n-dynamic */ `devicesPage.toasts.${failedCount > 0 ? 'bulkCommandPartialFailed' : 'bulkCommandSent'}`, {
+              action: bulkLabel, count: sentCount, skippedTail, ...failed,
+            })] : []),
+            // #14375: an offline lock waits a few minutes, then expires.
+            ...queuedSentence(checkInCount, action === 'lock' ? 'bulkLockQueued' : 'bulkCommandQueued'),
+            ...queuedSentence(approvalCount, 'bulkCommandNeedsApproval'),
+            ...(alreadyWaiting ? [alreadyWaiting] : []),
+            ...(failedCount > 0 && !saysSent ? [t('devicesPage.toasts.bulkCommandFailed', { count: failedCount, failureSummary: failed.failureSummary })] : []),
+          ];
+          showToast({
+            // Nothing sent because every device was skipped is not a success.
+            type: failedCount > 0 ? 'error' : successCount === 0 && (lockSkippedCount > 0 || alreadyWaiting) ? 'warning' : 'success',
+            // The sentence of the sent devices has no full stop of its own.
+            message: sentences.map((sentence, index) => (index < sentences.length - 1 ? sentence.replace(/\.?$/, '.') : sentence)).join(' '),
+          });
           break;
         }
 
@@ -2035,9 +2062,10 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
   const hostRowsLoaded = hosted?.list.onRowsLoaded;
   const handleListV2RowsLoaded = useCallback((rows: DeviceRow[]) => {
     const loaded = new Map(rows.map((row) => [row.id, deviceRowToLegacyDevice(row)]));
+    noteRows(loaded.values());
     setDevices((prev) => [...prev.filter((d) => !loaded.has(d.id)), ...loaded.values()]);
     hostRowsLoaded?.(rows);
-  }, [hostRowsLoaded]);
+  }, [hostRowsLoaded, noteRows]);
   const hostAccessDenied = hosted?.list.onAccessDenied;
   const handleListV2AccessDenied = useCallback((denied: boolean) => {
     setListV2Denied(denied);
@@ -2462,7 +2490,15 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
           ? t('devicesPage.confirmBulkCommand.scopeSingle', { org: orgNames[0] })
           : t('devicesPage.confirmBulkCommand.scopeMulti', { count: orgNames.length, orgs: orgNames.join(', ') });
         const verb = t(/* i18n-dynamic */ `devicesPage.confirmBulkCommand.verbs.${action === 'maintenance-off' ? 'maintenanceOff' : action}`);
-        const online = targets.filter(d => d.status === 'online').length;
+        // #14905: when each reboot runs. The server hands over at once only what is `now`.
+        const timings = action === 'reboot' ? targets.map(timingOf) : [];
+        const runs = (...asked: typeof timings) => timings.filter(timing => asked.includes(timing)).length;
+        const quarantined = runs('waits-for-approval');
+        const waiting = runs('waits') + quarantined;
+        const atNextCheckIn = runs('next-check-in');
+        const online = action === 'reboot' ? runs('now') : targets.filter(d => d.status === 'online').length;
+        // One device whose reboot does not run at once is asked about as on its own page.
+        const oneQuestion = targets.length === 1 && waiting + atNextCheckIn === 1 ? `deviceActions.confirm.${REBOOT_QUESTION[timings[0]]}` : null;
         const split = QUEUEING_BULK_COMMANDS.has(action);
         // #13204: a restart that reaches a Windows device, or one whose OS is not known.
         const bitLockerBoxVisible = isRestartAction(action) && restartReachesWindows(targets.map(d => d.os));
@@ -2475,11 +2511,17 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
               setPendingBulkCommand(null);
               void runBulkAction(p.action, p.devices, restartBitLockerAnswer(bitLockerBoxVisible, p.skipBitLockerSuspend));
             }}
-            title={t('devicesPage.confirmBulkCommand.title', { action: verb, count: targets.length })}
+            title={oneQuestion
+              ? t(/* i18n-dynamic */ `${oneQuestion}.title`)
+              : t('devicesPage.confirmBulkCommand.title', { action: verb, count: targets.length })}
             variant="warning"
-            confirmLabel={verb}
+            confirmLabel={oneQuestion ? t(/* i18n-dynamic */ `${oneQuestion}.confirm`) : verb}
             confirmTestId="confirm-bulk-command"
-            message={split && action === 'lock'
+            message={oneQuestion
+              ? t(/* i18n-dynamic */ `${oneQuestion}.message`, {
+                hostname: deviceLabelWithHostname(targets[0].displayName, targets[0].hostname),
+              })
+              : split && action === 'lock'
               ? t('devicesPage.confirmBulkCommand.messageSplitLock', {
                 action: verb,
                 count: targets.length,
@@ -2489,13 +2531,18 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
                 minutes: LOCK_OFFLINE_WAIT_MINUTES,
               })
               : split
-              ? t('devicesPage.confirmBulkCommand.messageSplit', {
-                action: verb,
-                count: targets.length,
-                scope,
-                online,
-                queued: targets.length - online,
-              })
+              ? [
+                t('devicesPage.confirmBulkCommand.messageSplit', {
+                  action: verb,
+                  count: targets.length,
+                  scope,
+                  online,
+                  queued: action === 'reboot' ? waiting + atNextCheckIn : targets.length - online,
+                }),
+                ...(waiting > 0 ? [t('devicesPage.confirmBulkCommand.rebootQueued', { count: waiting })] : []),
+                ...(quarantined > 0 ? [t('devicesPage.confirmBulkCommand.rebootQuarantined', { count: quarantined })] : []),
+                ...(atNextCheckIn > 0 ? [t('devicesPage.confirmBulkCommand.rebootNextCheckIn', { count: atNextCheckIn })] : []),
+              ].join(' ')
               : t('devicesPage.confirmBulkCommand.message', {
                 action: verb,
                 count: targets.length,
@@ -2566,7 +2613,13 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
         />
       )}
 
-      {pendingDeviceAction && pendingDeviceAction.action !== 'decommission' && (
+      {pendingDeviceAction && pendingDeviceAction.action !== 'decommission' && (() => {
+        // #14905: a reboot asks the question of the device's status now, with the text of its own page.
+        const { action, device } = pendingDeviceAction;
+        const confirmKey = action === 'reboot' ? REBOOT_QUESTION[timingOf(device)] : confirmKeyFor(action);
+        const hostname = action === 'reboot' && confirmKey !== 'reboot'
+          ? deviceLabelWithHostname(device.displayName, device.hostname) : device.hostname;
+        return (
         <ConfirmDialog
           open={true}
           onClose={() => setPendingDeviceAction(null)}
@@ -2583,13 +2636,9 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
           // {{hostname}} permanently?" — because that is the last thing the
           // operator reads before an irreversible delete. A no-op for the
           // existing keys, whose titles carry no placeholder.
-          title={t(/* i18n-dynamic */ `deviceActions.confirm.${confirmKeyFor(pendingDeviceAction.action)}.title`, {
-            hostname: pendingDeviceAction.device.hostname,
-          })}
-          message={t(/* i18n-dynamic */ `deviceActions.confirm.${confirmKeyFor(pendingDeviceAction.action)}.message`, {
-            hostname: pendingDeviceAction.device.hostname,
-          })}
-          confirmLabel={t(/* i18n-dynamic */ `deviceActions.confirm.${confirmKeyFor(pendingDeviceAction.action)}.confirm`)}
+          title={t(/* i18n-dynamic */ `deviceActions.confirm.${confirmKey}.title`, { hostname })}
+          message={t(/* i18n-dynamic */ `deviceActions.confirm.${confirmKey}.message`, { hostname })}
+          confirmLabel={t(/* i18n-dynamic */ `deviceActions.confirm.${confirmKey}.confirm`)}
           variant={DESTRUCTIVE_CONFIRM_ACTIONS.has(pendingDeviceAction.action) ? 'destructive' : 'warning'}
           confirmTestId="confirm-device-action"
         >
@@ -2601,7 +2650,8 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
             />
           ) : null}
         </ConfirmDialog>
-      )}
+        );
+      })()}
 
       {pendingBulkRemove && (
         <RemoveDeviceDialog

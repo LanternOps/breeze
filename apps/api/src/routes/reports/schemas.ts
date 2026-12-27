@@ -247,6 +247,10 @@ const generateReportFields = {
   type: reportTypeSchema.refine(notInternalReportType, INTERNAL_REPORT_TYPE_MESSAGE),
   config: unparsedConfigSchema,
   format: z.enum(['csv', 'pdf', 'excel']).default('csv'),
+  /** #15373: answer with this many first rows and the counts of the whole
+   *  report. The report is still made in full: never pass it on as `rowLimit`,
+   *  which skips the row ceiling that a run has. */
+  previewRows: z.number().int().min(1).max(50).optional(),
 };
 
 /**

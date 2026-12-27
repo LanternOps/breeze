@@ -32,6 +32,7 @@ type seriesServer struct {
 	extraRoots                []string
 	excludes                  []string
 	vss                       *fakeVSSProvider // nil reads the live volume
+	progress                  ProgressFn
 	store                     *mockProvider
 	att                       *BaseAttestation
 	next                      SeedBlock
@@ -226,6 +227,7 @@ func (s *seriesServer) run(t *testing.T, limit int32, mode string) (*BackupJob, 
 	if s.vss != nil {
 		m.config.VSSEnabled, m.config.VSSProvider = true, s.vss
 	}
+	m.SetProgressFn(s.progress)
 	base := s.base
 	m.config.BaseSnapshotID = &base
 	m.config.BaseAttestation = s.att

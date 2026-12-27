@@ -8,20 +8,22 @@ import { MetricHistoryCharts } from './MetricHistoryCharts';
 import { OidTable } from './OidTable';
 import { PollConfigSummary } from './PollConfigSummary';
 import { ThresholdAlertsSection } from './ThresholdAlertsSection';
-import { useAssetMonitoring } from './useAssetMonitoring';
+import type { useAssetMonitoring } from './useAssetMonitoring';
 
 export function MonitoringTab({
   assetId,
+  monitoring,
   timezone,
   onOpenMonitoringSettings,
 }: {
   assetId: string;
+  /** The page's own read: the health card and this tab show the same answer. */
+  monitoring: ReturnType<typeof useAssetMonitoring>;
   timezone: string;
   onOpenMonitoringSettings: () => void;
 }) {
   const { t } = useTranslation('devices');
-  const { collection, snmpDevice, templateName, checks, thresholds, checksError, thresholdsError, templateError, loading, error, reload } =
-    useAssetMonitoring(assetId);
+  const { collection, snmpDevice, templateName, checks, thresholds, checksError, thresholdsError, templateError, loading, error, reload } = monitoring;
 
   if (loading) {
     return (
@@ -67,7 +69,7 @@ export function MonitoringTab({
       />
       <OidTable collection={collection} timezone={timezone} />
       <MetricHistoryCharts assetId={assetId} collection={collection} timezone={timezone} />
-      <NetworkChecksSection checks={checks} timezone={timezone} onAddCheck={onOpenMonitoringSettings} checksError={checksError} onRetry={() => void reload()} />
+      <NetworkChecksSection assetId={assetId} checks={checks} timezone={timezone} checksError={checksError} onRetry={() => void reload()} />
       <ThresholdAlertsSection thresholds={thresholds} collection={collection} thresholdsError={thresholdsError} onRetry={() => void reload()} />
     </div>
   );

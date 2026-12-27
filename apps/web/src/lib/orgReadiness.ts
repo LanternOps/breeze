@@ -1,3 +1,4 @@
+import type { PermissionAction, PermissionResource } from '@breeze/shared';
 import type { Organization } from '@/components/settings/organizationTypes';
 import type { ServiceManagementMode } from '@/stores/orgStore';
 import { isArchiveLifecycleOrg } from '@/lib/archiveLifecycle';
@@ -463,6 +464,30 @@ export const CONNECTOR_SETTINGS_HREF: Record<ConnectorSystem, string> = {
   huntress: '/integrations#huntress',
   sentinelone: '/integrations#sentinelone',
   edr: '/integrations#edr',
+};
+
+/** The page where an integration is set up, and what opens it. */
+export interface IntegrationPage {
+  href: string;
+  permission: { resource: PermissionResource; action: PermissionAction };
+  /** The page also asks for a member who manages every organization of the partner. */
+  partnerWide?: true;
+}
+
+/**
+ * Where a badge leads. Microsoft 365 and DNS filter have no entry: their pages
+ * show the header's organization and an address cannot name another one, so a
+ * new tab would open them for another customer. An `external` row is an
+ * identity of another system, which has no page.
+ */
+export const INTEGRATION_PAGES: Partial<Record<IntegrationSystem, IntegrationPage>> = {
+  quickbooks: { href: CONNECTOR_SETTINGS_HREF.quickbooks, permission: { resource: 'accounting', action: 'read' }, partnerWide: true },
+  xero: { href: CONNECTOR_SETTINGS_HREF.xero, permission: { resource: 'accounting', action: 'read' }, partnerWide: true },
+  psa: { href: CONNECTOR_SETTINGS_HREF.psa, permission: { resource: 'organizations', action: 'read' } },
+  pax8: { href: CONNECTOR_SETTINGS_HREF.pax8, permission: { resource: 'billing', action: 'manage' }, partnerWide: true },
+  huntress: { href: CONNECTOR_SETTINGS_HREF.huntress, permission: { resource: 'organizations', action: 'read' }, partnerWide: true },
+  sentinelone: { href: CONNECTOR_SETTINGS_HREF.sentinelone, permission: { resource: 'devices', action: 'read' }, partnerWide: true },
+  edr: { href: CONNECTOR_SETTINGS_HREF.edr, permission: { resource: 'organizations', action: 'read' } },
 };
 
 /** Connectors that imply a per-org mapping (a dashed "not linked" is meaningful). M365 / DNS / external have no partner connector. */

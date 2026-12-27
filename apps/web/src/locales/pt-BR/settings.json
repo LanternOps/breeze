@@ -7421,7 +7421,9 @@
       "externalId": "ID externo",
       "externalSystem": "Sistema externo",
       "timezone": "Fuso horário",
-      "organizationRequired": "Mapeie a coluna de organização para continuar."
+      "organizationRequired": "Mapeie a coluna de organização para continuar.",
+      "leftOut_one": "{{count}} linha sem nome da organização fica de fora.",
+      "leftOut_other": "{{count}} linhas sem nome da organização ficam de fora."
     },
     "mode": {
       "label": "Organizações existentes",
@@ -7640,6 +7642,8 @@
       "remove": "Remover a atribuição de política",
       "allOrgPolicies": "Todas as políticas de {{organization}}",
       "removeConfirmMessage": "“{{policy}}” deixa de se aplicar aos dispositivos deste site, a menos que também esteja atribuída em outro nível.",
+      "assignedToast": "“{{policy}}” está atribuída a este site.",
+      "removedToast": "“{{policy}}” não está mais atribuída a este site.",
       "appliedTitle": "Também se aplicam aqui",
       "appliedHelp": "Na maioria dos recursos, prevalece o nível mais próximo. Abra um dispositivo para ver o que está em vigor nele, incluindo as políticas atribuídas somente a esse dispositivo.",
       "appliedEmpty": "Nenhuma outra política de configuração se aplica aqui.",
@@ -7751,6 +7755,11 @@
     "title": "Sites",
     "count": "{{filtered}} de sites {{total}}",
     "searchPlaceholder": "Pesquisar sites",
+    "removedDevices_one": "{{count}} removido",
+    "removedDevices_other": "{{count}} removidos",
+    "viewRemovedDevicesAt": "ver os dispositivos removidos em {{name}}",
+    "deleteBlockedByRemoved_one": "{{count}} dispositivo removido ainda pertence a este site. Exclua-o permanentemente primeiro.",
+    "deleteBlockedByRemoved_other": "{{count}} dispositivos removidos ainda pertencem a este site. Exclua-os permanentemente primeiro.",
     "actions": {
       "add": "Adicionar site",
       "open": "Abrir",

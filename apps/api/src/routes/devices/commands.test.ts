@@ -223,6 +223,11 @@ import { applyAutomationActionTerminal } from '../../services/automationActionRe
 import { MARK_FAILED_MIN_AGE_MS } from './commands';
 import { TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE } from '../../services/tenantWorkEligibility';
 
+/** The answer of `db.select().from().where().limit()`, with the condition it was asked with. */
+function pendingRows(rows: Array<{ id: string }>, seen?: (where: unknown) => void) {
+  return { from: () => ({ where: (where: unknown) => { seen?.(where); return { limit: async () => rows }; } }) };
+}
+
 describe('device commands routes', () => {
   let app: Hono;
 
@@ -240,6 +245,8 @@ describe('device commands routes', () => {
     // decide a route's outcome so every case starts from an empty queue.
     vi.mocked(getDeviceWithOrgCheck).mockReset();
     vi.mocked(db.transaction).mockReset();
+    // The look for a reboot that is already waiting; no row unless a case says so.
+    vi.mocked(db.select).mockReset().mockImplementation(() => pendingRows([]) as never);
     // Same hazard on the two grant mocks: a bulk case that denies BEFORE the
     // consume (the missing-grant and shadowed-route paths) leaves its
     // `mockResolvedValueOnce(false)` queued, and the next test to actually
@@ -882,6 +889,28 @@ describe('device commands routes', () => {
         { deviceId: deviceA, code: 'ALREADY_PENDING', commandId: 'cmd-existing-a' },
       ]);
       // #5128: the dispatch seam was only reached once (for B), not twice.
+      expect(dispatchDeviceCommandMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('bulk reboot skips a device on which one is already waiting, with its command (#14905)', async () => {
+      const deviceA = '11111111-1111-1111-1111-111111111111';
+      const deviceB = '22222222-2222-2222-2222-222222222222';
+      vi.mocked(getDeviceWithOrgCheck)
+        .mockResolvedValueOnce({ id: deviceA, orgId: 'org-123', hostname: 'a', status: 'offline' } as never)
+        .mockResolvedValueOnce({ id: deviceB, orgId: 'org-123', hostname: 'b', status: 'online' } as never);
+      vi.mocked(db.select)
+        .mockReturnValueOnce(pendingRows([{ id: 'cmd-waiting' }]) as never)
+        .mockReturnValueOnce(pendingRows([]) as never);
+      const res = await app.request('/devices/bulk/commands', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ deviceIds: [deviceA, deviceB], type: 'reboot' }),
+      });
+      expect(res.status).toBe(201);
+      const body = await res.json();
+      expect(body.commands.map((command: { deviceId: string }) => command.deviceId)).toEqual([deviceB]);
+      expect(body.failed).toEqual([]);
+      expect(body.skipped).toEqual([{ deviceId: deviceA, code: 'ALREADY_PENDING', commandId: 'cmd-waiting' }]);
       expect(dispatchDeviceCommandMock).toHaveBeenCalledTimes(1);
     });
 
@@ -1919,36 +1948,53 @@ describe('device commands routes', () => {
       expect(db.insert).not.toHaveBeenCalled();
     });
 
-    it('does NOT apply dedup pre-check for non-refresh commands (reboot still inserts directly)', async () => {
-      vi.mocked(getDeviceWithOrgCheck).mockResolvedValueOnce({
-        id: 'device-a',
-        orgId: 'org-123',
-        hostname: 'host-a',
-        status: 'online'
-      } as never);
-
-      vi.mocked(db.insert).mockReturnValueOnce({
-        values: vi.fn().mockReturnValue({
-          returning: vi.fn().mockResolvedValue([{
-            id: 'cmd-reboot',
-            deviceId: 'device-a',
-            type: 'reboot',
-            status: 'pending',
-            createdAt: new Date()
-          }])
-        })
-      } as never);
-
-      const res = await app.request('/devices/device-a/commands', {
+    describe('a reboot while one is already waiting (#14905)', () => {
+      const send = (type: string) => app.request('/devices/device-a/commands', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
-        body: JSON.stringify({ type: 'reboot' })
+        body: JSON.stringify({ type }),
+      });
+      beforeEach(() => {
+        vi.mocked(getDeviceWithOrgCheck).mockResolvedValue({ id: 'device-a', orgId: 'org-123', hostname: 'host-a', status: 'offline' } as never);
       });
 
-      expect(res.status).toBe(201);
-      // Reboot/shutdown are self-limiting (device goes away), so the dedup
-      // check is intentionally scoped to refresh_inventory only.
-      expect(db.select).not.toHaveBeenCalled();
+      it('answers 409 with the id of the waiting one, and queues nothing', async () => {
+        vi.mocked(db.select).mockReturnValueOnce(pendingRows([{ id: 'cmd-waiting' }]) as never);
+        const res = await send('reboot');
+        expect(res.status).toBe(409);
+        expect(await res.json()).toEqual({
+          error: 'A reboot is already waiting for this device',
+          code: 'ALREADY_PENDING',
+          commandId: 'cmd-waiting',
+        });
+        expect(dispatchDeviceCommandMock).not.toHaveBeenCalled();
+        expect(writeRouteAudit).not.toHaveBeenCalled();
+      });
+
+      it('queues when none waits', async () => {
+        expect((await send('reboot')).status).toBe(201);
+        expect(dispatchDeviceCommandMock).toHaveBeenCalledTimes(1);
+      });
+
+      it('looks only at pending reboots of the device that can still be delivered', async () => {
+        const conditions: unknown[] = [];
+        vi.mocked(db.select).mockImplementation(() => pendingRows([], (where) => conditions.push(where)) as never);
+        const before = Date.now();
+        await send('reboot');
+        expect(conditions).toHaveLength(1);
+        const { sql, params } = new PgDialect().sqlToQuery(conditions[0] as never);
+        expect(sql).toContain('"device_commands"."status" = ');
+        expect(sql).toContain('("device_commands"."deliver_by" is null or "device_commands"."deliver_by" > ');
+        expect(params.slice(0, 3)).toEqual(['device-a', 'reboot', 'pending']);
+        expect(params).toContain('org-123');
+        const deadline = params.map((param) => Date.parse(String(param))).find((at) => at >= before - 1000);
+        expect(deadline).toBeLessThanOrEqual(Date.now());
+      });
+
+      it.each(['shutdown', 'reboot_safe_mode'])('does not look for %s', async (type) => {
+        expect((await send(type)).status).toBe(201);
+        expect(db.select).not.toHaveBeenCalled();
+      });
     });
 
     it('rejects an unknown command type with 400', async () => {

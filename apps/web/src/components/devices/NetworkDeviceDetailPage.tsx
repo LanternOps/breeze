@@ -61,9 +61,10 @@ export default function NetworkDeviceDetailPage({ assetId }: NetworkDeviceDetail
     fetchDevices,
   } = useNetworkAsset(assetId);
 
+  const monitoring = useAssetMonitoring(assetId);
   const {
     collection, snmpDevice, loaded: monitoringLoaded, loadError: monitoringError, reload: reloadMonitoring,
-  } = useAssetMonitoring(assetId);
+  } = monitoring;
   usePageItemName(asset ? asset.label || asset.hostname || asset.ip : undefined);
   const probeState = useAssetProbe({
     assetId,
@@ -88,7 +89,11 @@ export default function NetworkDeviceDetailPage({ assetId }: NetworkDeviceDetail
     setSettingsSection(section);
   }, [setActiveTab, setSettingsSection]);
 
-  const switchTab = useCallback((tab: Tab) => goTo(tab, null), [goTo]);
+  const switchTab = useCallback((tab: Tab) => {
+    // The tab opens on what is collected now, not on what was when the page opened.
+    if (tab === 'monitoring' && activeTab !== 'monitoring') void reloadMonitoring();
+    goTo(tab, null);
+  }, [goTo, activeTab, reloadMonitoring]);
   const openSettings = useCallback((section: SettingsSection) => goTo(activeTab, section), [goTo, activeTab]);
   const closeSettings = useCallback(() => goTo(activeTab, null), [goTo, activeTab]);
 
@@ -276,6 +281,7 @@ export default function NetworkDeviceDetailPage({ assetId }: NetworkDeviceDetail
         asset={asset}
         reachability={extras.reachability ?? null}
         collection={collection}
+        timezone={timezone}
         onViewPorts={handleViewPorts}
       />
 
@@ -406,6 +412,7 @@ export default function NetworkDeviceDetailPage({ assetId }: NetworkDeviceDetail
         >
           <MonitoringTab
             assetId={asset.id}
+            monitoring={monitoring}
             timezone={timezone}
             onOpenMonitoringSettings={() => openSettings('monitoring')}
           />
@@ -433,7 +440,11 @@ export default function NetworkDeviceDetailPage({ assetId }: NetworkDeviceDetail
         onClose={closeSettings}
         // `background: true`: a save must not flip `loading` and swap the whole
         // page for the skeleton under an open modal.
-        onSaved={() => fetchAsset({ background: true })}
+        onSaved={(change) => {
+          // The health card, the top figures and the Monitoring tab show what was just saved.
+          if (change?.monitoring) void reloadMonitoring();
+          return fetchAsset({ background: true });
+        }}
         onAnnounce={announce}
       />
     </div>
