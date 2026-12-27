@@ -93,6 +93,8 @@ function momentsIn(timezone: string): (wall: number) => number[] {
   };
 }
 
+const zoneOf = (stored: MaintenanceSettings): string => (stored.timezone && isValidTimeZone(stored.timezone) ? stored.timezone : 'UTC');
+
 /**
  * Pure: the window that maintenance settings give at `now`. Null when they
  * describe no window, or a "once" window that will not open any more.
@@ -102,7 +104,7 @@ export function deviceWindowOf(stored: MaintenanceSettings, now: Date): DeviceWi
   // The evaluator reads a zone it does not know as UTC and an unreadable
   // recurring start as midnight, with a warning each time. Same answers here,
   // without a warning per question.
-  const timezone = stored.timezone && isValidTimeZone(stored.timezone) ? stored.timezone : 'UTC';
+  const timezone = zoneOf(stored);
   const startIsUnreadable = stored.recurrence !== 'once' && parseRecurringWindowAnchor(stored.windowStart) === 'invalid';
   const settings: MaintenanceSettings = { ...stored, timezone, ...(startIsUnreadable ? { windowStart: null } : {}) };
   const durationMs = settings.durationHours * HOUR_MS;
@@ -152,14 +154,14 @@ export function deviceWindowOf(stored: MaintenanceSettings, now: Date): DeviceWi
   const partFrom = (openMoment: number, opened: number) => {
     const occurrenceEnd = occurrenceBegunBy(openMoment) + durationMs;
     const closesAt = moments.find((ms) => ms > openMoment && (!isOpen(ms) || wallAt(ms).getTime() >= occurrenceEnd));
-    if (closesAt === undefined) throw new Error(`maintenance window ${stored.id} has no end after ${new Date(openMoment).toISOString()}`);
+    if (closesAt === undefined) throw new Error(`maintenance window ${stored.id} has no end`);
     return { opensAt: new Date(opened), closesAt: new Date(closesAt) };
   };
 
   let open: DeviceWindow['open'] = null;
   if (isOpen(nowMs)) {
     const opened = moments.filter((ms) => ms <= nowMs && opensAt(ms)).at(-1);
-    if (opened === undefined) throw new Error(`maintenance window ${stored.id} is open at ${now.toISOString()} without an opening`);
+    if (opened === undefined) throw new Error(`maintenance window ${stored.id} is open without an opening`);
     open = partFrom(nowMs, opened);
   }
   const opening = moments.find((ms) => ms > nowMs && opensAt(ms));
@@ -177,18 +179,39 @@ const settingsKey = (s: MaintenanceSettings): string => JSON.stringify([
   s.recurrence, s.windowStart, s.dayOfWeek, s.dayOfMonth, s.durationHours, s.timezone, s.suppressPatching,
 ]);
 
-/** Null: no policy gives the device a window, or its "once" window is over. A device that is not visible is absent. */
+/** An answer of its own for each device: a caller may change the one it got. */
+function copyOf(window: DeviceWindow | null): DeviceWindow | null {
+  const part = (of: DeviceWindow['open']) => of && { opensAt: new Date(of.opensAt), closesAt: new Date(of.closesAt) };
+  return window && { ...window, open: part(window.open), next: part(window.next) };
+}
+
+/**
+ * Null: no policy gives the device a window, or its "once" window is over. A device that is not visible is absent.
+ * `open` and `next` both null: a window whose next opening is out of reach, or settings that cannot be calculated.
+ */
 export async function readDeviceWindows(deviceIds: readonly string[], now: Date): Promise<Map<string, DeviceWindow | null>> {
   const computed = new Map<string, DeviceWindow | null>();
   const out = new Map<string, DeviceWindow | null>();
+  const failed: Array<{ settingsId: string; error: string }> = [];
   for (const [deviceId, settings] of await resolveMaintenanceSettingsForDevices(deviceIds)) {
     if (!settings) {
       out.set(deviceId, null);
       continue;
     }
     const key = settingsKey(settings);
-    if (!computed.has(key)) computed.set(key, deviceWindowOf(settings, now));
-    out.set(deviceId, computed.get(key)!);
+    if (!computed.has(key)) {
+      try {
+        computed.set(key, deviceWindowOf(settings, now));
+      } catch (err) {
+        // Its devices have a policy, so not null: a window that never opens.
+        failed.push({ settingsId: settings.id, error: err instanceof Error ? err.message : 'unknown error' });
+        computed.set(key, { open: null, next: null, timezone: zoneOf(settings), suppressPatching: settings.suppressPatching });
+      }
+    }
+    out.set(deviceId, copyOf(computed.get(key)!));
+  }
+  if (failed.length > 0) {
+    console.error(`[DeviceWindows] ${failed.length} maintenance settings could not be calculated and count as never open`, failed.slice(0, 10));
   }
   return out;
 }

@@ -324,6 +324,54 @@ describe('readDeviceWindows', () => {
     expect(windows.get('b')).not.toEqual(windows.get('a'));
   });
 
+  // Stored before durations had a limit: open by the evaluator's answer, with a start no search can find.
+  const unanswerable = (over: Partial<Settings> = {}) =>
+    settings({ id: 'bad-row', recurrence: 'once', windowStart: '0026-06-01T00:00:00', durationHours: 20_000_000, suppressPatching: true, ...over });
+
+  it('one set of settings that cannot be calculated is never open, and the other devices keep their answers', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      resolveMaintenanceSettingsForDevices.mockResolvedValue(new Map([
+        ['bad', unanswerable()], ['good', settings()], ['none', null], ['bad-too', unanswerable()], ['other-bad', unanswerable({ id: 'bad-row-2', durationHours: 20_000_001 })],
+      ]));
+      const windows = await readDeviceWindows(['bad', 'good', 'none', 'bad-too', 'other-bad'], now);
+
+      const neverOpen = { open: null, next: null, timezone: 'America/New_York', suppressPatching: true };
+      expect(['bad', 'bad-too', 'other-bad'].map((id) => windows.get(id))).toEqual([neverOpen, neverOpen, neverOpen]);
+      expect(windows.get('good')).toEqual(deviceWindowOf(settings(), now));
+      expect(windows.get('good')).not.toBeNull();
+      expect(windows.get('none')).toBeNull();
+      // Once per call, with the ids of the settings rows and no device.
+      expect(log).toHaveBeenCalledTimes(1);
+      const line = JSON.stringify(log.mock.calls[0]);
+      expect(line).toContain('bad-row');
+      expect(line).toContain('bad-row-2');
+      expect(line).not.toMatch(/bad-too|other-bad|0026/);
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it('an error of the read still rejects the call', async () => {
+    resolveMaintenanceSettingsForDevices.mockRejectedValue(new Error('read failed'));
+    await expect(readDeviceWindows(['a'], now)).rejects.toThrow('read failed');
+  });
+
+  it('a change to one answer does not reach another device with the same settings', async () => {
+    const open = settings({ timezone: 'UTC', windowStart: '11:30' });
+    resolveMaintenanceSettingsForDevices.mockResolvedValue(new Map([['a', open], ['b', open]]));
+    const windows = await readDeviceWindows(['a', 'b'], now);
+    const [a, want] = [windows.get('a')!, deviceWindowOf(open, now)];
+    for (const part of [a.open!, a.next!]) {
+      part.opensAt.setTime(0);
+      part.closesAt.setTime(0);
+    }
+    a.suppressPatching = true;
+    a.open!.closesAt = new Date(1);
+    a.next = null;
+    expect(windows.get('b')).toEqual(want);
+  });
+
   it('no policy is null, a device that is not visible is absent', async () => {
     resolveMaintenanceSettingsForDevices.mockResolvedValue(new Map([['none', null], ['has', settings()]]));
     const windows = await readDeviceWindows(['none', 'has', 'hidden'], now);
