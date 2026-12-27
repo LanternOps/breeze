@@ -1078,11 +1078,11 @@ export function DeviceListView(props: DeviceListViewProps) {
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4" data-testid={`${testId}-grid`}>
         {rows.map((row) => {
           const parts = linkGroups.gridParts(row.id);
-          if (parts === undefined) return gridCard(row);
+          if (parts === undefined) return <div key={row.rowId} className="contents" data-focus-row={row.rowId}>{gridCard(row)}</div>;
           // A VM host carries its guests' toggle; a grouped device follows its
           // group's lead, with a small caption naming it (#14460, #14464, #14506).
           return (
-            <div key={row.rowId} className="space-y-1">
+            <div key={row.rowId} className="space-y-1" data-focus-row={row.rowId}>
               {parts.above}
               {gridCard(row)}
               {parts.below}

@@ -1,5 +1,6 @@
 import '@/lib/i18n';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import NetworkChangesPanel from './NetworkChangesPanel';
@@ -221,5 +222,18 @@ describe('NetworkChangesPanel: the changes of one baseline', () => {
     fireEvent.blur(since);
     expect(since.value).toBe('2026-01-05T10:00');
     expect(decodeURIComponent(window.location.hash)).toContain(`changes.since=${new Date('2026-01-05T10:00').toISOString()}`);
+  });
+});
+
+describe('NetworkChangesPanel: the keyboard focus', () => {
+  it('goes to the heading after Clear filters', async () => {
+    const user = userEvent.setup();
+    window.history.replaceState(null, '', '/discovery#changes&changes.type=rogue_device');
+    await show();
+    const clear = await within(screen.getByTestId('responsive-table-desktop')).findByRole('button', { name: 'Clear filters' });
+    clear.focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(clear).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('heading', { level: 2 })).toHaveFocus());
   });
 });

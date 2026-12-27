@@ -185,3 +185,16 @@ it('a long organization name leaves the name of the script whole', async () => {
   expect(badge).toHaveAttribute('title', org);
   expect(within(badge).getByText(org)).toHaveClass('truncate');
 });
+
+describe('ScriptList: the keyboard focus', () => {
+  it('goes to the search after Clear filters', async () => {
+    const user = userEvent.setup();
+    render(<ScriptList scripts={[script(1)]} />);
+    await user.click(await screen.findByTestId('script-search'));
+    await user.keyboard('zzz');
+    (await screen.findByTestId('script-state-clear-filters')).focus();
+    await user.keyboard('{Enter}');
+    expect(await screen.findByTestId('script-table-row-script-1')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId('script-search')).toHaveFocus());
+  });
+});

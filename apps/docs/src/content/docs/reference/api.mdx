@@ -1373,7 +1373,7 @@ Core ticket CRUD follows the standard REST pattern under `/tickets`. The endpoin
 | `GET` | `/tickets?deleted=only` | List soft-deleted tickets (the Archived queue). Requires `tickets:manage`. |
 | `GET` | `/tickets?ticketType=incident,problem` | Filter the list by ticket type (`incident`, `service_request`, `problem`, `change`; one to four, comma-separated). Combines with the other list filters. Create and `PATCH` accept `ticketType`; an invalid value returns `400`. |
 | `GET` | `/tickets?wantsPerson=true` | Only tickets whose Breeze Assist request asked for a person; `false` lists every other ticket, tickets with no request included. Combines with the other list filters. |
-| `GET` | `/tickets?unreadReplies=true` | Tickets with unread reply notifications for the caller. Each list row carries the count in `unreadReplies`. |
+| `GET` | `/tickets?unreadReplies=true` | Tickets with unread reply notifications for the caller. Each list row carries the count in `unreadReplies`. With `statusGroup=open` the list also holds resolved and closed tickets with unread replies. |
 | `GET` | `/tickets?waitingForTechnician=true` | Tickets in `new`, `open`, `pending` or `on_hold` whose latest public comment is from a requester or participant. Ignores deleted and system comments. Both reply filters accept `false` for the inverse and combine with other filters. |
 | `POST` | `/tickets/:id/reply-notifications/read` | Mark the caller's reply notifications for this ticket as read. Returns `{ marked }`. |
 | `GET` / `PATCH` | `/users/me/ticket-push-preferences` | Read `settings.repliesEnabled` (default `true`) or send `{ "repliesEnabled": false }` to disable phone pushes for replies. |

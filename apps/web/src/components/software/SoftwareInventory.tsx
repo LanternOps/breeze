@@ -11,6 +11,7 @@ import {
 import SiteScopeChip from "../shared/SiteScopeChip";
 import { EmptyState } from "../shared/EmptyState";
 import { ObjectList } from "../shared/list";
+import { useListFocus } from "../shared/list/useListFocus";
 import {
   useSiteFromHash,
   type SiteFromHashOptions,
@@ -113,6 +114,9 @@ export default function SoftwareInventory({
   // A change reloads the list by mounting it again: its page, sort and search
   // are in the hash, so it comes back on the same view with fresh rows.
   const [reloadKey, setReloadKey] = useState(0);
+  // Here and not in the list alone, which goes with its key.
+  const focusRoot = useRef<HTMLDivElement>(null);
+  useListFocus(focusRoot, t("software.softwareInventory.tableLabel"));
   const refresh = useCallback(() => setReloadKey((n) => n + 1), []);
 
   // A removal under way changes the rows too (fewer devices): read in place, so ticks and scroll stay.
@@ -200,9 +204,9 @@ export default function SoftwareInventory({
       onRetry={siteFromHash.retry}
     />
   );
-  if (!canRead) return <div className="space-y-6">{chip}</div>;
+  if (!canRead) return <div ref={focusRoot} className="space-y-6">{chip}</div>;
   return (
-    <div className="space-y-6">
+    <div ref={focusRoot} className="space-y-6">
       {chip}
       {/* The status line under each title counts the site in view (#14786). */}
       <TitleRemovalSiteContext.Provider value={siteId ?? null}>

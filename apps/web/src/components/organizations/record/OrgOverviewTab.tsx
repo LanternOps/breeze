@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useState, type MouseEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { FileText, Network, Package, Radar } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { resolveAlertTitle } from '@breeze/shared';
@@ -14,6 +14,7 @@ import { EntityLink } from '@/components/shared/EntityLink';
 import { encodeAlertsHash, type AlertsLink } from '@/components/alerts/alertsHash';
 import AlertSubjectChip, { isDeviceAlert } from '@/components/alerts/AlertSubjectChip';
 import HashLink from '@/components/shared/HashLink';
+import { useListFocus } from '@/components/shared/list/useListFocus';
 import RecordJumpOffs, { type JumpOff } from '@/components/shared/RecordJumpOffs';
 import { navigateTo } from '@/lib/navigation';
 import { applyOrgSwitch } from '@/lib/orgSwitch';
@@ -290,6 +291,8 @@ export default function OrgOverviewTab({
     void loadFeeds();
   }, [loadFeeds, orgId, archived]);
 
+  const accountRef = useRef<HTMLElement>(null);
+  useListFocus(accountRef, t('orgRecord.overview.account.title'));
   const showsInvoices = !archived && mode === 'native' && summary?.invoices !== undefined;
   const loadOutstanding = useCallback(async () => {
     if (!showsInvoices) return;
@@ -549,6 +552,7 @@ export default function OrgOverviewTab({
       <div data-testid="org-overview-account-tier" className="grid items-start gap-4 lg:grid-cols-3">
         {visibleAccount.length > 0 && (
           <section
+            ref={accountRef}
             data-testid="org-overview-account"
             aria-labelledby={accountHeadingId}
             className="space-y-2 lg:col-span-2"
