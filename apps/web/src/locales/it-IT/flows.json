@@ -1063,6 +1063,7 @@
       "quietPeriod": "Inserisci un periodo di quiete da 0 a 1440 minuti.",
       "triggers": "Un flusso può avere fino a 5 trigger: al massimo 3 pianificazioni, un webhook e un trigger per evento."
     },
-    "enableOpenFailed": "La bozza è stata salvata, ma non è stato possibile aprire la finestra di abilitazione. Apri il flusso per abilitarlo."
+    "enableOpenFailed": "La bozza è stata salvata, ma non è stato possibile aprire la finestra di abilitazione. Apri il flusso per abilitarlo.",
+    "nothingChanged": "Non è cambiato nulla, quindi non c’era nulla da salvare."
   }
 }

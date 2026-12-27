@@ -1063,6 +1063,7 @@
       "quietPeriod": "Ingresa un período de espera de 0 a 1440 minutos.",
       "triggers": "Un flujo puede tener hasta 5 desencadenadores: como máximo 3 cronogramas, un webhook y un desencadenador por evento."
     },
-    "enableOpenFailed": "El borrador se guardó, pero no se pudo abrir el diálogo de habilitación. Abre el flujo para habilitarlo."
+    "enableOpenFailed": "El borrador se guardó, pero no se pudo abrir el diálogo de habilitación. Abre el flujo para habilitarlo.",
+    "nothingChanged": "No ha cambiado nada, así que no había nada que guardar."
   }
 }

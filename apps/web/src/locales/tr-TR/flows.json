@@ -1063,6 +1063,7 @@
       "quietPeriod": "0 ile 1440 arasında dakika olarak bir bekleme süresi girin.",
       "triggers": "Bir akışta en fazla 5 tetikleyici olabilir: en çok 3 zamanlama, bir webhook ve olay başına bir tetikleyici."
     },
-    "enableOpenFailed": "Taslak kaydedildi, ancak etkinleştirme penceresi açılamadı. Etkinleştirmek için akışı açın."
+    "enableOpenFailed": "Taslak kaydedildi, ancak etkinleştirme penceresi açılamadı. Etkinleştirmek için akışı açın.",
+    "nothingChanged": "Hiçbir şey değişmedi, bu yüzden kaydedilecek bir şey yoktu."
   }
 }

@@ -128,6 +128,18 @@ describe('FlowEditorPage: what the first save of a version 1 flow adds (#13824)'
     expect(notice()).toBeEmptyDOMElement();
   });
 
+  it.each(['draft', 'disabled'])('Save on an unchanged flow (%s) says that nothing changed, not that it was saved', async (status) => {
+    await open(v1('event'), { status });
+    click('flow-editor-save');
+    expect(await screen.findByTestId('flow-editor-unchanged')).toHaveTextContent('Nothing changed, so there was nothing to save.');
+    expect(screen.queryByTestId('flow-editor-saved')).toBeNull();
+    expect(api.updateFlowDraft).not.toHaveBeenCalled();
+    click('rename');
+    click('flow-editor-save');
+    expect(await screen.findByTestId('flow-editor-saved')).toBeInTheDocument();
+    expect(screen.queryByTestId('flow-editor-unchanged')).toBeNull();
+  });
+
   it('is a status region that was there before its text, so a screen reader reads it', async () => {
     await open(v1('event'));
     const region = notice();

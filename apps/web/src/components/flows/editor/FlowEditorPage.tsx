@@ -226,6 +226,8 @@ function FlowEditor({ flowId: initialFlowId }: { flowId?: string }) {
   const [leaveTo, setLeaveTo] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<SaveError | null>(null);
   const [savedNotice, setSavedNotice] = useState(false);
+  // Save on a document as it is stored sends nothing, and says so.
+  const [nothingToSave, setNothingToSave] = useState(false);
   // Why Save refused the target's filter (#14360); cleared on the next edit.
   const [targetFilterMessage, setTargetFilterMessage] = useState<string | null>(null);
   // Save was held because the triggers list marks a trigger or the quiet period invalid; cleared on the next edit.
@@ -370,12 +372,13 @@ function FlowEditor({ flowId: initialFlowId }: { flowId?: string }) {
     : [];
 
   /** Save the document as it is (form-compiled or typed). Returns the saved flow, or null on failure. */
-  const persist = async (): Promise<{ flow: FlowDetailDto; created: boolean } | null> => {
+  const persist = async (): Promise<{ flow: FlowDetailDto; created: boolean; unchanged?: true } | null> => {
     if (!parsed.ok) return null;
     if (isNew && createdIdRef.current !== null) return null;
     const document = parsed.value as Record<string, unknown>;
     const sentText = editor.text;
-    if (!isNew && flow && !dirty) return { flow, created: false };
+    setNothingToSave(false);
+    if (!isNew && flow && !dirty) return { flow, created: false, unchanged: true };
     setSaving(true);
     setSaveError(null);
     setSavedNotice(false);
@@ -423,6 +426,11 @@ function FlowEditor({ flowId: initialFlowId }: { flowId?: string }) {
     }
     setBusy(false);
     if (!result) return;
+    if (result.unchanged) {
+      setSavedNotice(false);
+      setNothingToSave(true);
+      return;
+    }
     setSavedNotice(true);
     setSavedThisSession(true);
   };
@@ -747,6 +755,9 @@ function FlowEditor({ flowId: initialFlowId }: { flowId?: string }) {
         </div>
       )}
 
+      {nothingToSave && !dirty && (
+        <p role="status" className="text-sm text-muted-foreground" data-testid="flow-editor-unchanged">{t('flowEditor.nothingChanged')}</p>
+      )}
       {savedNotice && !showWebhookNext && (
         <p role="status" className="text-sm text-muted-foreground" data-testid="flow-editor-saved">{flow?.status === 'draft' ? t('toast.draftSaved') : t('toast.saved')}</p>
       )}
