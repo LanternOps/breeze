@@ -18,6 +18,7 @@ import type {
   InvoicePushResult,
   InvoiceVoidResult,
   PaymentDeleteResult,
+  RemoteInvoiceHint,
   ProviderSettingsOptions,
   ProviderTenantSelection,
   RateLimitSpec,
@@ -186,9 +187,9 @@ describe('invoice push preflight (Xero W04)', () => {
       | undefined
     >();
   });
-  it('declares an optional lookup of a pushed invoice by its Breeze id (refinement 22)', () => {
+  it('declares an optional lookup of a pushed invoice by its Breeze id, or by number, customer and total (refinement 22, #15344)', () => {
     expectTypeOf<AccountingProvider['findRemoteInvoice']>().toEqualTypeOf<
-      ((conn: AccountingConnection, invoiceId: string) => Promise<{ id: string; remoteVersion?: string } | null>) | undefined
+      ((conn: AccountingConnection, invoiceId: string, hint: RemoteInvoiceHint) => Promise<{ id: string; remoteVersion?: string } | null>) | undefined
     >();
   });
   it('a refusal carries a reason and an operator message', () => {

@@ -184,7 +184,7 @@ interface MappingRow {
   id: string; integrationId: string; partnerId: string; breezeEntityType: string; breezeEntityId: string;
   remoteEntityType: string; remoteEntityId: string | null; remoteSyncToken: string | null;
   remoteCurrencyCode: string | null; remoteDocNumber: string | null;
-  linkStatus: string; syncStatus: string; lastError: string | null;
+  linkStatus: string; syncStatus: string; lastError: string | null; syncAttempts?: number;
 }
 
 function conditionContainsValue(obj: unknown, value: string, seen = new Set<unknown>()): boolean {

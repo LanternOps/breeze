@@ -14,6 +14,7 @@ import { db, withDbAccessContext, withSystemDbAccessContext } from '../../db';
 import { accountingConnections, accountingEntityMappings, invoiceLines, invoices, quotes } from '../../db/schema';
 import { createOrganization, createPartner } from './db-utils';
 import { FakeBooks } from './accountingFakeBooks';
+import { replayMigration } from './replayMigration';
 import { upsertConnection } from '../../services/accounting/accountingConnectionService';
 import { pushInvoiceToAccounting } from '../../services/accounting/accountingInvoicePush';
 import { getAccountingSyncQueue, processAccountingSyncJob, sweepOwedInvoiceWork, type AccountingSyncJobData } from '../../jobs/accountingSyncWorker';
@@ -418,6 +419,19 @@ describe('when Breeze stops', () => {
       expect(await mapping(id)).toMatchObject({ pendingOp: null, syncStatus });
     }
   });
+});
+
+it('the migration counts an older invoice row without a remote id as tried, queues nothing, and is repeatable', async () => {
+  const fx = await fixture();
+  const [older, owed, synced] = [await issue(fx), await issue(fx), await issue(fx)];
+  await runJob('push', synced);
+  const before = await mapping(owed);
+  await system(() => db.update(accountingEntityMappings).set({ pendingOp: null, pendingSince: null, syncStatus: 'error', lastError: 'QuickBooks rejected the invoice sync' })
+    .where(and(eq(accountingEntityMappings.breezeEntityType, 'invoice'), eq(accountingEntityMappings.breezeEntityId, older))));
+  for (let i = 0; i < 2; i++) await replayMigration('2027-03-02-100000-billing-work-recovery.sql');
+  expect(await mapping(older)).toMatchObject({ syncAttempts: 1, pendingOp: null, syncStatus: 'error', lastError: 'QuickBooks rejected the invoice sync' });
+  expect(await mapping(owed)).toEqual(before);
+  expect(await mapping(synced)).toMatchObject({ syncAttempts: 0, pendingOp: null, syncStatus: 'synced' });
 });
 
 it('an accepted quote owes the push of the invoice it issues', async () => {
