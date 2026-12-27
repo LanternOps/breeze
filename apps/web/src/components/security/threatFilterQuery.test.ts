@@ -78,6 +78,11 @@ describe('the detected date is a day of the person', () => {
     expect(days('greaterThanOrEquals', from)).toEqual([start, undefined]);
     expect(days('lessThanOrEquals', to)).toEqual([undefined, end]);
   });
+
+  it('takes the last day a date can name', () => {
+    process.env.TZ = 'UTC';
+    expect(days('lessThanOrEquals', '9999-12-31')).toEqual([undefined, '9999-12-31T23:59:59.999Z']);
+  });
 });
 
 describe('threatFilterSupports: anything else is refused, with the reason at its place', () => {

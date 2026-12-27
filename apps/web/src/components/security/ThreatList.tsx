@@ -462,7 +462,8 @@ export default function ThreatList({
       </ReadRegion>
       )}
       </StateRegion>
-      {known && (
+      {/* It leads back from a page that could not be read, but not from a refusal. */}
+      {known && read.error?.kind !== "forbidden" && (
         <div className="mt-4">
           <ThreatsPager
             page={page}

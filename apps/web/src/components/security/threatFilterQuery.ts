@@ -76,9 +76,11 @@ const startOfDay = (day: string): Date => new Date(`${day}T00:00:00`);
 
 /** The last moment of a day: just before the next one begins, wherever a clock change puts that. */
 function endOfDay(day: string): Date {
-  const next = new Date(`${day}T00:00:00Z`);
-  next.setUTCDate(next.getUTCDate() + 1);
-  return new Date(startOfDay(next.toISOString().slice(0, 10)).getTime() - 1);
+  const [year, month, date] = day.split('-').map(Number) as [number, number, number];
+  const next = new Date(2000, 0, 1);
+  // Not the constructor: it reads the year 26 as 1926.
+  next.setFullYear(year, month - 1, date + 1);
+  return new Date(next.getTime() - 1);
 }
 
 export interface ThreatListQuery {

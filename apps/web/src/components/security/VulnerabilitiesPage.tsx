@@ -210,6 +210,14 @@ export default function VulnerabilitiesPage() {
         if (failure === null) return;
         setError(failure);
         failedRef.current = asked;
+        if (failure.kind === "forbidden") {
+          // Nothing that was read before may come back while another list, or this one, is read.
+          shownRef.current = { listKey: "", page: 1 };
+          setShownListKey(null);
+          setThreats(NO_THREATS);
+          setLoading(false);
+          return;
+        }
         // The pager still leads back from a page that could not be read.
         if (shownRef.current.listKey === listKey) setPagination((known) => ({ ...known, page }));
         // Rows may stay after a failed refresh, but only of this list and page.

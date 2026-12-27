@@ -202,6 +202,17 @@ describe.each(MOUNTS)('$name: the filter bar', (mount) => {
       expect(lastParams()).toEqual({ search: 'emotet' });
     });
 
+    it.each([
+      ['cannot be read', refuse],
+      ['do not hold it', (() => answer({ data: [], page: { hasMore: false, nextCursor: null, total: 0 } })) as Handler],
+    ])('a link with a device and a search is read also when the devices %s', async (_name, handler) => {
+      routes['/devices/options'] = handler;
+      await open(and(is('deviceId', DEVICE)), 'emotet');
+      expect(asked()).toHaveLength(1);
+      expect(lastParams()).toEqual({ search: 'emotet' });
+      expect(screen.getAllByText('Emotet').length).toBeGreaterThan(0);
+    });
+
     it('is named by its threats, and searched for, when the devices cannot be read', async () => {
       routes['/devices/options'] = refuse;
       await open(and(is('deviceId', DEVICE)));
@@ -287,6 +298,32 @@ describe.each(MOUNTS)('$name: the filter bar', (mount) => {
     fireEvent.blur(box);
     expect((await screen.findAllByText('Trickbot')).length).toBeGreaterThan(0);
     expect(screen.queryByTestId(denied)).toBeNull();
+  });
+
+  it('a refusal of a later page takes the pager with it', async () => {
+    routes[LIST] = rows(['Emotet'], 3);
+    await open();
+    expect(screen.getByTestId(`${id}-pager`)).toBeInTheDocument();
+    routes[LIST] = refuse;
+    fireEvent.click(screen.getByTestId(`${id}-pager-next`));
+    expect(await screen.findByTestId(denied)).toBeInTheDocument();
+    expect(screen.queryByTestId(`${id}-pager`)).toBeNull();
+    expect(screen.queryByText(/135|7 total|match your filters/)).toBeNull();
+  });
+
+  it('what was refused does not come back while its filter is read again', async () => {
+    await open();
+    routes[LIST] = refuse;
+    fireEvent.click(screen.getByRole('button', { name: /refresh/i }));
+    await screen.findByTestId(denied);
+    routes[LIST] = () => new Promise<Response>(() => {});
+    quick('high');
+    await settle();
+    quick('high');
+    await settle();
+    expect(screen.queryByText('Emotet')).toBeNull();
+    expect(screen.queryByTestId(denied)).toBeNull();
+    expect(await screen.findByTestId(`${id}-loading`)).toBeInTheDocument();
   });
 
   it('offers Clear for a search alone', async () => {
