@@ -1585,7 +1585,6 @@
   "discovery.assetDetailModal.fields.assetType",
   "discovery.assetDetailModal.fields.displayName",
   "discovery.assetDetailModal.openPorts",
-  "discovery.assetDetailModal.peek.openDevicePage",
   "discovery.assetDetailModal.peek.state.notResponding",
   "discovery.assetDetailModal.snmpFields.systemName",
   "discovery.assetTypes.accessPoint",

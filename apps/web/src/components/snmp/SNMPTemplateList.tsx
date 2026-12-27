@@ -26,6 +26,7 @@ type Props = {
   selectedTemplateId?: string;
   onSelectTemplate?: (templateId: string) => void;
   onCreateTemplate?: () => void;
+  onTemplateDeleted?: (templateId: string) => void;
   refreshToken?: number;
 };
 
@@ -93,6 +94,7 @@ export default function SNMPTemplateList({
   selectedTemplateId,
   onSelectTemplate,
   onCreateTemplate,
+  onTemplateDeleted,
   refreshToken = 0
 }: Props = {}) {
   const { t } = useTranslation('common');
@@ -187,15 +189,13 @@ export default function SNMPTemplateList({
       }
       await fetchTemplates();
       showToast({ message: t('longTail.snmp.SNMPTemplateList.toasts.templateDeleted', { name: deleteTarget.name }), type: 'success' });
-      if (selectedTemplateId === deleteTarget.id) {
-        onCreateTemplate?.();
-      }
+      onTemplateDeleted?.(deleteTarget.id);
     } catch (err) {
       setError(err instanceof Error ? err.message : t('longTail.snmp.SNMPTemplateList.errors.deleteTemplate'));
     } finally {
       setDeletingId(null);
     }
-  }, [deleteTarget, fetchTemplates, onCreateTemplate, selectedTemplateId, t]);
+  }, [deleteTarget, fetchTemplates, onTemplateDeleted, t]);
 
   const sortedTemplates = useMemo(
     () => [...(templates ?? [])].sort((a, b) => a.name.localeCompare(b.name)),

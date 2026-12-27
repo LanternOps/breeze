@@ -184,6 +184,7 @@ export default function MonitoringPage() {
               refreshToken={templateRefreshToken}
               onSelectTemplate={setSelectedTemplateId}
               onCreateTemplate={() => setSelectedTemplateId('')}
+              onTemplateDeleted={() => setTemplateRefreshToken((value) => value + 1)}
             />
             <SNMPTemplateEditor
               selectedTemplateId={selectedTemplateId}

@@ -31,7 +31,7 @@ export function useOneDriveTileFilter(quickFilters: readonly QuickFilter[]) {
   const active = only === null ? null : TILES.find((tile) => JSON.stringify(conditionOf(tile)) === only) ?? null;
 
   const show = (tile: FilterTile | null) => {
-    const { sort, pageSize, cls } = parseListHash(window.location.hash);
+    const { sort, pageSize } = parseListHash(window.location.hash);
     const condition = tile ? conditionOf(tile) : undefined;
     // A new history entry, so Back returns to the list as it was.
     window.location.hash = writeListHash(window.location.hash, {
@@ -41,7 +41,8 @@ export function useOneDriveTileFilter(quickFilters: readonly QuickFilter[]) {
       sort,
       page: 1,
       pageSize,
-      cls,
+      // Every tile counts the page's own class of devices.
+      cls: null,
     });
   };
 

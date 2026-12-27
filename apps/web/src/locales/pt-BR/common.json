@@ -2256,6 +2256,7 @@
         "builtInReadOnly": "Os modelos integrados não podem ser alterados. Faça uma cópia para alterá-lo.",
         "readOnly": "Você pode ver os modelos SNMP, mas não alterá-los.",
         "makeCopy": "Fazer uma cópia",
+        "needsOrg": "Um modelo pertence a uma organização. Escolha uma organização no cabeçalho para criar um.",
         "copyName": "{{name}} (cópia)",
         "unsaved": {
           "title": "Descartar as alterações não salvas?",
@@ -3560,6 +3561,7 @@
       "incidents": "incidentes",
       "devices": "dispositivos",
       "networkAssets": "ativos de rede",
+      "networkChecks": "verificações de rede",
       "recommendations": "recomendações",
       "updateRings": "anéis de atualização",
       "installs": "instalações",

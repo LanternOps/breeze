@@ -2256,6 +2256,7 @@
         "builtInReadOnly": "Yerleşik şablonlar değiştirilemez. Değiştirmek için bir kopyasını oluşturun.",
         "readOnly": "SNMP şablonlarını okuyabilir, ancak değiştiremezsiniz.",
         "makeCopy": "Kopya oluştur",
+        "needsOrg": "Bir şablon tek bir kuruluşa aittir. Oluşturmak için üst bölümden bir kuruluş seçin.",
         "copyName": "{{name}} (kopya)",
         "unsaved": {
           "title": "Kaydedilmemiş değişiklikler silinsin mi?",
@@ -3560,6 +3561,7 @@
       "incidents": "olaylar",
       "devices": "cihazlar",
       "networkAssets": "ağ varlıkları",
+      "networkChecks": "ağ kontrolleri",
       "recommendations": "öneriler",
       "updateRings": "güncelleme halkaları",
       "installs": "yüklemeler",

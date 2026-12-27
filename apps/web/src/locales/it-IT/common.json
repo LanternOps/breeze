@@ -2256,6 +2256,7 @@
         "builtInReadOnly": "I modelli predefiniti non possono essere modificati. Crea una copia per adattarla.",
         "readOnly": "Puoi leggere i modelli SNMP, ma non modificarli.",
         "makeCopy": "Crea una copia",
+        "needsOrg": "Un modello appartiene a un'organizzazione. Scegli un'organizzazione nell'intestazione per crearne uno.",
         "copyName": "{{name}} (copia)",
         "unsaved": {
           "title": "Eliminare le modifiche non salvate?",
@@ -3560,6 +3561,7 @@
       "incidents": "incidenti",
       "devices": "dispositivi",
       "networkAssets": "risorse di rete",
+      "networkChecks": "controlli di rete",
       "recommendations": "raccomandazioni",
       "updateRings": "anelli di aggiornamento",
       "installs": "installazioni",

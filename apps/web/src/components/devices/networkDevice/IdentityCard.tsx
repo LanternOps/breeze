@@ -117,7 +117,7 @@ export function IdentityCard({
             </dd>
           </div>
         )}
-        <Field label={t('networkDeviceDetailPage.fields.site')} value={extras.siteName ? <EntityLink kind="site" id={extras.siteId} name={extras.siteName} /> : unknown} />
+        <Field label={t('networkDeviceDetailPage.fields.site')} value={extras.siteName ? <EntityLink kind="site" id={extras.siteId ?? ''} name={extras.siteName} /> : unknown} />
 
         <div className="col-span-2" data-testid="network-detail-linked">
           <dt className="text-xs text-muted-foreground">{t('networkDeviceDetailPage.fields.linkedDevice')}</dt>

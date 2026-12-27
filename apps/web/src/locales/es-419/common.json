@@ -2256,6 +2256,7 @@
         "builtInReadOnly": "Las plantillas integradas no se pueden cambiar. Haz una copia para modificarla.",
         "readOnly": "Puedes ver las plantillas SNMP, pero no cambiarlas.",
         "makeCopy": "Hacer una copia",
+        "needsOrg": "Una plantilla pertenece a una organización. Elige una organización en el encabezado para crear una.",
         "copyName": "{{name}} (copia)",
         "unsaved": {
           "title": "¿Descartar los cambios sin guardar?",
@@ -3560,6 +3561,7 @@
       "incidents": "incidentes",
       "devices": "dispositivos",
       "networkAssets": "activos de red",
+      "networkChecks": "comprobaciones de red",
       "recommendations": "recomendaciones",
       "updateRings": "anillos de actualización",
       "installs": "instalaciones",

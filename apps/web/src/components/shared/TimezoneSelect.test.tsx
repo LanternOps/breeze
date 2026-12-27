@@ -157,6 +157,15 @@ describe('TimezoneSelect', () => {
   // the open effect then cleared, firing the reset on the same commit and
   // clobbering the seeded index back to 0 — so Enter committed UTC over the
   // user's real zone, silently, in the component built to stop exactly that.
+  it('Escape in the open list stays there: the dialog around it does not close', () => {
+    const outer = vi.fn();
+    render(<div onKeyDown={outer}><TimezoneSelect value="UTC" onChange={vi.fn()} testId="tz" /></div>);
+    fireEvent.click(screen.getByTestId('tz-trigger'));
+    fireEvent.keyDown(screen.getByTestId('tz-search'), { key: 'Escape' });
+    expect(screen.queryByTestId('tz-search')).toBeNull();
+    expect(outer).not.toHaveBeenCalled();
+  });
+
   it('Escape out of a search, reopen, Enter — re-commits the current zone, never UTC', () => {
     const onChange = setup('Europe/Paris');
 

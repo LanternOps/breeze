@@ -124,7 +124,8 @@ describe('SNMPTemplateList', () => {
       return makeJsonResponse({}, false, 404);
     });
 
-    render(<SNMPTemplateList />);
+    const onTemplateDeleted = vi.fn();
+    render(<SNMPTemplateList onTemplateDeleted={onTemplateDeleted} />);
     await screen.findAllByText('Edge Custom');
 
     // Open the confirm dialog via the row's Delete button (rendered in both the
@@ -144,6 +145,7 @@ describe('SNMPTemplateList', () => {
     await waitFor(() => {
       expect(screen.queryAllByText('Edge Custom')).toHaveLength(0);
     });
+    expect(onTemplateDeleted).toHaveBeenCalledWith('tpl-2');
   });
 });
 

@@ -22,7 +22,7 @@ import { navigateTo } from '@/lib/navigation';
 import { ActionError, runAction } from '../../lib/runAction';
 import MonitorDetailModal from './MonitorDetailModal';
 import { showToast } from '../shared/Toast';
-import { LoadErrorState, MissingValue, StateRegion, loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states';
+import { LoadErrorState, MissingValue, NoMatchState, StateRegion, loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states';
 import { EmptyState } from '../shared/EmptyState';
 import { EntityLink } from '../shared/EntityLink';
 import { FilterSelect } from '../shared/FilterSelect';
@@ -311,6 +311,18 @@ export default function NetworkMonitorList({ assetId, siteId, onClearSite }: Net
                     />
                   </td>
                 </tr>
+            ) : monitors.length === 0 && (filterType || filterStatus) ? (
+              <tr>
+                <td colSpan={10}>
+                  <NoMatchState
+                    object={t('stateParts.objects.networkChecks')}
+                    size="sm"
+                    variant="plain"
+                    testId="network-monitors-no-match"
+                    onClearFilters={() => setFilters({ checkType: '', checkStatus: '' })}
+                  />
+                </td>
+              </tr>
             ) : monitors.length === 0 ? (
               <tr>
                 <td colSpan={10} className="px-4 py-6 text-center text-sm text-muted-foreground">

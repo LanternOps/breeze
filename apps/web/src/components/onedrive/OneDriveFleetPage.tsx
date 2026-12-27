@@ -23,6 +23,7 @@ import {
   onedriveTilesRequest,
   type OneDriveTileKey,
 } from './onedriveDeviceList';
+import { usePageHistory } from '../../lib/usePageHistory';
 import { useOneDriveTileFilter } from './useOneDriveTileFilter';
 
 type Stats = Record<OneDriveTileKey, number>;
@@ -74,6 +75,7 @@ function OneDriveEmpty() {
  * tiles.
  */
 export function OneDriveFleetPage() {
+  usePageHistory();
   const { t } = useTranslation('common');
   // Neither the tiles nor the list read, and no row can be ticked, until the
   // switcher resolves: an absent organization must not read as every one (#14441).

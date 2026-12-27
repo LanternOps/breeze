@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import SNMPTemplateEditor from './SNMPTemplateEditor';
 import { fetchWithAuth } from '../../stores/auth';
+import { useOrgStore } from '../../stores/orgStore';
 import { showToast } from '../shared/Toast';
 
 vi.mock('../../stores/auth', () => ({
@@ -163,6 +164,7 @@ describe('SNMPTemplateEditor — what may be changed, and what is lost', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     grants.write = true;
+    useOrgStore.setState({ currentOrgId: 'org-1' });
     browse.data = { total: 1, results: [oid] };
     fetchWithAuthMock.mockImplementation(async (input, init) => {
       const url = String(input);
@@ -187,6 +189,8 @@ describe('SNMPTemplateEditor — what may be changed, and what is lost', () => {
     await waitFor(() => expect(saves()).toHaveLength(1));
     expect(saves()[0]![0]).toBe('/snmp/templates');
     expect(saves()[0]![1]!.method).toBe('POST');
+    // The route takes the organization of a new template from the body alone.
+    expect(JSON.parse(String(saves()[0]![1]!.body))).toMatchObject({ orgId: 'org-1', name: 'Generic Printer (copy)' });
   });
 
   it('offers no change to a user who may only read', async () => {
@@ -244,6 +248,60 @@ describe('SNMPTemplateEditor — what may be changed, and what is lost', () => {
     fireEvent.change(nameBox(), { target: { value: 'Half typed' } });
     await act(async () => rerender(<SNMPTemplateEditor selectedTemplateId="tpl-1" refreshToken={1} />));
     expect(nameBox()).toHaveValue('Half typed');
+  });
+
+  it('does not send a new template that belongs to no organization, and says why', async () => {
+    useOrgStore.setState({ currentOrgId: null });
+    render(<SNMPTemplateEditor selectedTemplateId="" />);
+    expect(await screen.findByTestId('snmp-template-needs-org')).toHaveTextContent('Choose an organization');
+    expect(screen.getByRole('button', { name: 'Save template' })).toBeDisabled();
+  });
+
+  it('takes no change while it saves', async () => {
+    const read = fetchWithAuthMock.getMockImplementation()!;
+    let answer: () => void = () => {};
+    fetchWithAuthMock.mockImplementation((input, init) => (init?.method === 'PATCH'
+      ? new Promise((resolve) => { answer = () => resolve(read(input, init)); })
+      : read(input, init)));
+    const { rerender } = render(<SNMPTemplateEditor selectedTemplateId="tpl-1" />);
+    await waitFor(() => expect(nameBox()).toHaveValue('Edge Custom'));
+    await screen.findByText('sysUpTime', { selector: 'p' });
+    fireEvent.change(nameBox(), { target: { value: 'Edge 2' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save template' }));
+    await waitFor(() => expect(saves()).toHaveLength(1));
+    expect(nameBox()).toBeDisabled();
+    expect(screen.getByRole('combobox', { name: 'Select template...' })).toBeDisabled();
+    for (const name of ['New Template', 'Add']) expect(screen.getByRole('button', { name })).toBeDisabled();
+    // A choice in the list beside it waits for the answer.
+    rerender(<SNMPTemplateEditor selectedTemplateId="tpl-2" />);
+    expect(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Discard changes' })).toHaveAttribute('aria-disabled', 'true');
+    await act(async () => answer());
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(nameBox()).toHaveValue('Edge 2');
+  });
+
+  it('reads the templates again when it does not know the chosen one', async () => {
+    const read = fetchWithAuthMock.getMockImplementation()!;
+    fetchWithAuthMock.mockImplementation(async (input, init) => (String(input) === '/snmp/templates' ? makeJsonResponse({}, false) : read(input, init)));
+    const { rerender } = render(<SNMPTemplateEditor />);
+    expect(await screen.findByRole('button', { name: 'Retry' })).toBeInTheDocument();
+    fetchWithAuthMock.mockImplementation(read);
+    rerender(<SNMPTemplateEditor selectedTemplateId="tpl-2" />);
+    await waitFor(() => expect(nameBox()).toHaveValue('Lab Custom'));
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+  });
+
+  it('typed changes to a template that was deleted are saved as a new one', async () => {
+    const read = fetchWithAuthMock.getMockImplementation()!;
+    const { rerender } = render(<SNMPTemplateEditor selectedTemplateId="tpl-1" refreshToken={0} />);
+    await waitFor(() => expect(nameBox()).toHaveValue('Edge Custom'));
+    fireEvent.change(nameBox(), { target: { value: 'Half typed' } });
+    fetchWithAuthMock.mockImplementation(async (input, init) => (String(input) === '/snmp/templates' && !init?.method ? makeJsonResponse({ data: [OTHER] }) : read(input, init)));
+    await act(async () => rerender(<SNMPTemplateEditor selectedTemplateId="tpl-1" refreshToken={1} />));
+    expect(nameBox()).toHaveValue('Half typed');
+    fireEvent.click(screen.getByRole('button', { name: 'Save template' }));
+    await waitFor(() => expect(saves()).toHaveLength(1));
+    expect(saves()[0]![1]!.method).toBe('POST');
   });
 
   it('says when the OID browser holds more than it shows', async () => {

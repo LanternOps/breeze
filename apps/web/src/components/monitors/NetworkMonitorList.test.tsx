@@ -117,6 +117,15 @@ describe('NetworkMonitorList — filters in the address', () => {
     await screen.findByText('Gateway');
   });
 
+  it('says that a filter hides the checks, not that there are none', async () => {
+    window.history.replaceState(null, '', '/monitoring#results&checkStatus=offline');
+    vi.mocked(fetchWithAuth).mockImplementation(async () => json({ data: [] }));
+    render(<NetworkMonitorList />);
+    fireEvent.click(await screen.findByTestId('network-monitors-no-match-clear-filters'));
+    expect(window.location.hash).toBe('#results');
+    expect(await screen.findByText(/No network checks yet/)).toBeInTheDocument();
+  });
+
   it('says a polling interval whole', async () => {
     answer();
     render(<NetworkMonitorList />);

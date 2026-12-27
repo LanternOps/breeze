@@ -356,7 +356,7 @@ describe('OneDriveFleetPage on the shared device list', () => {
   ])('the %s tile lists exactly the devices it counts, and a second click lists all again', async (tile, name, condition) => {
     const server = serve();
     // A search and another filter would leave fewer rows than the tile counts.
-    window.history.replaceState(null, '', '/onedrive#q=host&sort=hostname.desc');
+    window.history.replaceState(null, '', '/onedrive#q=host&class=network&sort=hostname.desc');
     render(<OneDriveFleetPage />);
     await table();
     const button = tileButton(tile);
@@ -366,6 +366,7 @@ describe('OneDriveFleetPage on the shared device list', () => {
     fireEvent.click(button);
     await waitFor(() => expect(lastQuery(server).filter?.conditions).toEqual([REPORTED_PRESET, condition]));
     expect(lastQuery(server).search).toBeUndefined();
+    expect(window.location.hash).not.toContain('class=');
     // How the list is sorted stays the user's.
     expect(lastQuery(server).sort).toEqual({ key: 'hostname', dir: 'desc' });
     expect(button).toHaveAttribute('aria-pressed', 'true');

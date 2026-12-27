@@ -6,6 +6,7 @@ import { asList } from '@/lib/asList';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { usePermissions } from '@/lib/permissions';
 import { handleActionError, runAction } from '@/lib/runAction';
+import { useOrgStore } from '../../stores/orgStore';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { useUnsavedGuard } from '../settings/partnerSettings/useUnsavedGuard';
 
@@ -170,6 +171,9 @@ export default function SNMPTemplateEditor({ selectedTemplateId, refreshToken = 
   const [opened, setOpened] = useState<Template>(EMPTY_TEMPLATE);
   const { can } = usePermissions();
   const mayWrite = can('devices', 'write');
+  const currentOrgId = useOrgStore((state) => state.currentOrgId);
+  // A template belongs to one organization, which the route takes from the body.
+  const needsOrg = mayWrite && templateId === '' && !currentOrgId;
   const readOnly = !mayWrite || opened.builtIn;
   const dirty = !readOnly && formOf({ name, vendor, deviceType, description, oids }) !== formOf(opened);
   const dirtyRef = useRef(dirty);
@@ -217,10 +221,17 @@ export default function SNMPTemplateEditor({ selectedTemplateId, refreshToken = 
   const selected = useRef(selectedTemplateId);
   selected.current = selectedTemplateId;
   const readSeq = useRef(0);
+  const readEnded = useRef(false);
+  const [readFailed, setReadFailed] = useState(false);
+  const openId = useRef(templateId);
+  openId.current = templateId;
+  const select = useRef(onSelectTemplate);
+  select.current = onSelectTemplate;
   const fetchTemplates = useCallback(async () => {
     const seq = ++readSeq.current;
     try {
       setError(undefined);
+      setReadFailed(false);
 
       const response = await fetchWithAuth('/snmp/templates');
 
@@ -237,18 +248,34 @@ export default function SNMPTemplateEditor({ selectedTemplateId, refreshToken = 
 
       setTemplates(normalizedTemplates);
 
+      const chosen = selected.current ? normalizedTemplates.find((template) => template.id === selected.current) : undefined;
       // A read never replaces what the user is typing.
-      if (dirtyRef.current) return;
+      if (dirtyRef.current) {
+        if (openId.current && !normalizedTemplates.some((template) => template.id === openId.current)) {
+          // Its template was deleted: what was typed becomes a new one.
+          setOpened(EMPTY_TEMPLATE);
+          setTemplateId('');
+          select.current?.('');
+        } else if (chosen && chosen.id !== openId.current) {
+          setAsked(chosen.id);
+        }
+        return;
+      }
       if (selected.current === '' || normalizedTemplates.length === 0) {
         applyTemplate(EMPTY_TEMPLATE);
         return;
       }
-      applyTemplate(normalizedTemplates.find((template) => template.id === selected.current) ?? normalizedTemplates[0]);
+      applyTemplate(chosen ?? normalizedTemplates[0]);
+      if (selected.current && !chosen) select.current?.(normalizedTemplates[0].id);
     } catch (err) {
       if (seq !== readSeq.current) return;
+      setReadFailed(true);
       setError(err instanceof Error ? err.message : stableT('longTail.snmp.SNMPTemplateEditor.errors.loadTemplates'));
     } finally {
-      if (seq === readSeq.current) setLoading(false);
+      if (seq === readSeq.current) {
+        readEnded.current = true;
+        setLoading(false);
+      }
     }
   }, [applyTemplate, stableT]);
 
@@ -259,12 +286,11 @@ export default function SNMPTemplateEditor({ selectedTemplateId, refreshToken = 
   // The owner chose another template.
   const templatesRef = useRef(templates);
   templatesRef.current = templates;
-  const openId = useRef(templateId);
-  openId.current = templateId;
   useEffect(() => {
     if (selectedTemplateId === undefined || selectedTemplateId === openId.current) return;
-    openTemplate(selectedTemplateId, templatesRef.current);
-  }, [selectedTemplateId, openTemplate]);
+    // One that this read did not bring: read again. The first read is still to come, and opens it itself.
+    if (!openTemplate(selectedTemplateId, templatesRef.current) && readEnded.current) void fetchTemplates();
+  }, [selectedTemplateId, openTemplate, fetchTemplates]);
 
   const discardAndOpen = () => {
     const template = asked === '' ? EMPTY_TEMPLATE : templates.find((entry) => entry.id === asked);
@@ -451,7 +477,7 @@ export default function SNMPTemplateEditor({ selectedTemplateId, refreshToken = 
         savedTemplate = await runAction({
           request: () => (templateId
             ? fetchWithAuth(`/snmp/templates/${templateId}`, { method: 'PATCH', body: JSON.stringify(templatePayload) })
-            : fetchWithAuth('/snmp/templates', { method: 'POST', body: JSON.stringify(templatePayload) })),
+            : fetchWithAuth('/snmp/templates', { method: 'POST', body: JSON.stringify({ ...templatePayload, orgId: currentOrgId ?? undefined }) })),
           errorFallback: saveError,
           successMessage: t('longTail.snmp.SNMPTemplateEditor.saved', { name: templatePayload.name }),
           parseSuccess: (body) => normalizeTemplate(asRecord(asRecord(body)?.data) ?? asRecord(body) ?? {})
@@ -509,6 +535,7 @@ export default function SNMPTemplateEditor({ selectedTemplateId, refreshToken = 
               <select
                 value={templateId}
                 onChange={e => choose(e.target.value)}
+                disabled={saving}
                 aria-label={t('longTail.snmp.SNMPTemplateEditor.selectTemplate')}
                 className="h-10 min-w-0 max-w-full rounded-md border bg-background px-3 text-sm"
               >
@@ -524,6 +551,7 @@ export default function SNMPTemplateEditor({ selectedTemplateId, refreshToken = 
               <button
                 type="button"
                 onClick={() => choose('')}
+                disabled={saving}
                 className="inline-flex items-center gap-2 rounded-md border px-3 py-2 text-sm hover:bg-muted"
               >
                 <PlusCircle className="h-4 w-4" />
@@ -537,7 +565,18 @@ export default function SNMPTemplateEditor({ selectedTemplateId, refreshToken = 
       {error && (
         <div className="rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
           {error}
+          {readFailed && (
+            <button type="button" onClick={() => void fetchTemplates()} className="ml-3 underline underline-offset-2">
+              {t('common:actions.retry')}
+            </button>
+          )}
         </div>
+      )}
+
+      {needsOrg && (
+        <p className="rounded-lg border bg-muted/30 px-4 py-3 text-sm" data-testid="snmp-template-needs-org">
+          {t('longTail.snmp.SNMPTemplateEditor.needsOrg')}
+        </p>
       )}
 
       {readOnly && (
@@ -552,7 +591,7 @@ export default function SNMPTemplateEditor({ selectedTemplateId, refreshToken = 
         </div>
       )}
 
-      {/* While it saves, nothing typed could reach the server any more. */}
+      {/* While it saves, nothing typed could reach the server any more: every control waits. */}
       <fieldset disabled={readOnly || saving} className="min-w-0 space-y-6">
       <div className="rounded-lg border bg-card p-6 shadow-xs">
         <h3 className="text-lg font-semibold">{t('longTail.snmp.SNMPTemplateEditor.templateDetails')}</h3>
@@ -787,6 +826,7 @@ export default function SNMPTemplateEditor({ selectedTemplateId, refreshToken = 
                       <button
                         type="button"
                         onClick={() => addOidFromBrowser(result)}
+                        disabled={saving}
                         className="inline-flex items-center gap-1 rounded-md bg-primary px-2 py-1 text-xs font-medium text-primary-foreground"
                       >
                         <PlusCircle className="h-3 w-3" />
@@ -815,7 +855,7 @@ export default function SNMPTemplateEditor({ selectedTemplateId, refreshToken = 
           <button
             type="button"
             onClick={handleSave}
-            disabled={saving || validating}
+            disabled={needsOrg || saving || validating}
             className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
           >
             {saving || validating ? (
@@ -839,6 +879,7 @@ export default function SNMPTemplateEditor({ selectedTemplateId, refreshToken = 
         confirmLabel={t('longTail.snmp.SNMPTemplateEditor.unsaved.discard')}
         cancelLabel={t('longTail.snmp.SNMPTemplateEditor.unsaved.keep')}
         variant="warning"
+        confirmDisabled={saving}
       />
     </div>
   );

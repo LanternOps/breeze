@@ -2256,6 +2256,7 @@
         "builtInReadOnly": "Built-in templates cannot be changed. Make a copy to change it.",
         "readOnly": "You can read SNMP templates, but not change them.",
         "makeCopy": "Make a copy",
+        "needsOrg": "A template belongs to one organization. Choose an organization in the header to create one.",
         "copyName": "{{name}} (copy)",
         "unsaved": {
           "title": "Discard unsaved changes?",
@@ -3560,6 +3561,7 @@
       "incidents": "incidents",
       "devices": "devices",
       "networkAssets": "network assets",
+      "networkChecks": "network checks",
       "recommendations": "recommendations",
       "updateRings": "update rings",
       "installs": "installs",
