@@ -296,6 +296,18 @@ describe('cap, log lines, counters, shutdown', () => {
     expect((await counter('breeze_audit_corrections_over_cap_total'))[0]!.value - overBefore).toBe(4);
   });
 
+  it('reports entries over the cap when nothing else needs a correction', async () => {
+    const { started } = await transaction('committed', async () => {
+      for (let i = 0; i < MAX_REMEMBERED_ENTRIES; i += 1) await createAuditLogAsync(base);
+      await runInSavepointFrame(async () => {
+        await createAuditLogAsync(base);
+        throw new Error('rolled back');
+      }).catch(() => undefined);
+    });
+    expect(started).toBe(false);
+    expect(error.mock.calls.map((call: unknown[]) => call[1])).toEqual([{ notCorrected: 1, byTenant: { [`org:${ORG}`]: 1 } }]);
+  });
+
   it('says nothing about entries over the cap when the request commits', async () => {
     const { started } = await transaction('committed', async () => {
       for (let i = 0; i < MAX_REMEMBERED_ENTRIES + 1; i += 1) await createAuditLogAsync(base);

@@ -134,7 +134,11 @@ export function rememberForCorrection(
     entries = { remembered: [], overCap: new Map() };
     entriesByScope.set(scope, entries);
     const list = entries;
-    scope.onEnd = (how) => endOfTransaction(list, how, store);
+    scope.onEnd = (how) => {
+      // Work that outlives the request can keep the scope alive; the list must not stay with it.
+      entriesByScope.delete(scope);
+      return endOfTransaction(list, how, store);
+    };
   }
   const rolledBackBefore = countRolledBackFrames(frame);
 
@@ -213,6 +217,8 @@ function endOfTransaction(
     const end = outcomeOf(record, how);
     if (end) toCorrect.push(Object.assign(record, { end }));
   }
+  // Also when nothing else needs a correction: these entries get none.
+  reportOverCap(entries.overCap, how);
   if (toCorrect.length === 0) return undefined;
 
   // Before any write: if the process stops here, this line is what remains.
@@ -224,7 +230,6 @@ function endOfTransaction(
     entries: toCorrect.length,
     ids: toCorrect.slice(0, LOGGED_IDS).map(({ entry }) => entry.id),
   });
-  reportOverCap(entries.overCap, how);
 
   return () => {
     const task = writeCorrections(toCorrect, store).finally(() => running.delete(task));

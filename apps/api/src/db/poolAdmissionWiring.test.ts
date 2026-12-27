@@ -172,6 +172,27 @@ describe('#8143 pool admission wiring', () => {
     expect(task).toHaveBeenCalledTimes(1);
   });
 
+  it('names the number of audit entries an abandoned transaction still holds (#14783)', async () => {
+    process.env.DB_POOL_MAX = '4';
+    let statements = 0;
+    transactionImpl.mockImplementationOnce(runCallback({
+      execute: vi.fn(() => (++statements === 2 ? new Promise(() => {}) : Promise.resolve([]))),
+    }));
+    const db = await import('./index');
+    const { currentFrame } = await import('./transactionScope');
+    const caller = db.withSystemDbAccessContext(async () => {
+      currentFrame()!.scope.remembered = 3;
+      await db.withResolvedDbAccessContext(
+        async () => ({ context: { ...db.SYSTEM_DB_ACCESS_CONTEXT, scope: 'organization', orgId: null, accessibleOrgIds: [] }, value: 1 }),
+        async () => 'inner',
+      );
+    });
+    const assertion = expect(caller).rejects.toBeInstanceOf(db.DbAccessContextPrologueTimeoutError);
+    await vi.advanceTimersByTimeAsync(15_000);
+    await assertion;
+    expect(vi.mocked(console.warn).mock.calls.flat().join(' ')).toContain('was abandoned with 3 audit entr(ies)');
+  });
+
   it('a nested escalation is admitted from the reserve while two parents hold the top-level permits', async () => {
     process.env.DB_POOL_MAX = '3';
     process.env.DB_POOL_ACQUIRE_TIMEOUT_MS = '1000';

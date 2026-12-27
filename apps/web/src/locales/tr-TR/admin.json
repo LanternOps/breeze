@@ -1481,7 +1481,7 @@
       }
     },
     "correction": {
-      "notSaved": "İstek kaydedilmedi",
+      "notSaved": "İsteğin değişiklikleri kaydedilmedi",
       "unknown": "İsteğin sonucu bilinmiyor",
       "notSavedSentence": "Bunu kaydeden istek, veritabanı değişikliklerini kaydetmedi.",
       "partNotSavedSentence": "İsteğin bunu kaydeden bölümü, veritabanı değişikliklerini kaydetmedi.",

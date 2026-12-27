@@ -292,6 +292,17 @@ describe('transaction scope (#14783)', () => {
     expect(seen).toEqual([{ depth: 0, context: false, frame: undefined }]);
   });
 
+  it('reports an archived-organization read that lost its COMMIT answer as unknown', async () => {
+    const { db, scope } = await load();
+    driver.commitError = plain('ECONNRESET');
+    const onEnd = vi.fn(() => undefined);
+    await expect(db.withArchivedOrgReadContext(['22222222-2222-4222-8222-222222222222'], async () => {
+      scope.currentFrame()!.scope.onEnd = onEnd;
+    })).rejects.toThrow('socket error');
+    await settle();
+    expect(onEnd.mock.calls).toEqual([['unknown']]);
+  });
+
   it('reports not_saved when the work threw, because COMMIT was never sent', async () => {
     const { db, scope } = await load();
     const onEnd = vi.fn(() => undefined);

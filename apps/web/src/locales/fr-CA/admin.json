@@ -1481,7 +1481,7 @@
       }
     },
     "correction": {
-      "notSaved": "Requête non enregistrée",
+      "notSaved": "Requête non sauvegardée",
       "unknown": "Issue de la requête inconnue",
       "notSavedSentence": "La requête à l’origine de cette entrée n’a pas enregistré ses modifications dans la base de données.",
       "partNotSavedSentence": "La partie de la requête à l’origine de cette entrée n’a pas enregistré ses modifications dans la base de données.",
