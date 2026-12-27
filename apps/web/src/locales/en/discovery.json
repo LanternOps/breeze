@@ -344,7 +344,8 @@
       "prefix": "\"{{value}}\": prefix length must be 0–32",
       "subnetRequired": "At least one subnet or IP address is required.",
       "subnetTooLarge": "\"{{value}}\": subnet is too large. The agent skips subnets over {{limit}} addresses (larger than a /16); split it into smaller ranges",
-      "communityRequired": "Without a community, these settings collect no SNMP data. Enter one (many devices use \"public\"), or switch the SNMP method off."
+      "communityRequired": "Without a community, these settings collect no SNMP data. Enter one (many devices use \"public\"), or switch the SNMP method off.",
+      "dayOfMonthRequired": "Enter a day from 1 to 28."
     },
     "actions": {
       "saveProfile": "Save Profile"
@@ -594,7 +595,8 @@
       "resetFilters": "Reset filters",
       "clearFilters": "Clear filters",
       "loadMore": "Load more",
-      "loadingMore": "Loading more..."
+      "loadingMore": "Loading more...",
+      "showAcknowledged": "Show acknowledged too"
     },
     "columns": {
       "detected": "Detected",
@@ -610,7 +612,8 @@
       "noProfilesDescription": "Network change events are created by discovery profiles. Create a profile and enable Alerting to record new, changed, or disappeared devices.",
       "noProfilesTitle": "Set up a network discovery profile to start tracking changes.",
       "profileAlertingDisabled": "Discovery scans on “{{profile}}” won’t record changes until Alerting is enabled on that profile.",
-      "enableAlertingSuffix": "in the profile’s settings (Profiles tab) to start tracking network changes."
+      "enableAlertingSuffix": "in the profile’s settings (Profiles tab) to start tracking network changes.",
+      "noneUnacknowledged": "No unacknowledged change events."
     },
     "errors": {
       "acknowledgeEvent": "Failed to acknowledge event",

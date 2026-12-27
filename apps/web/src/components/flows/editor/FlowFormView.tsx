@@ -85,8 +85,8 @@ export function FlowFormView({ values, onChange, partnerWide, issues, readOnly =
 
   return (
     <div className="space-y-6 rounded-lg border bg-card p-4">
-    <fieldset className="space-y-6" disabled={readOnly} data-testid="flow-form-fieldset">
-      <div className="grid gap-4 md:grid-cols-2" data-testid="flow-editor-form">
+    <fieldset className="min-w-0 space-y-6" disabled={readOnly} data-testid="flow-form-fieldset">
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2" data-testid="flow-editor-form">
         <label className="space-y-1 text-sm">
           <span className="font-medium">{t('flowEditor.form.name')}</span>
           <input

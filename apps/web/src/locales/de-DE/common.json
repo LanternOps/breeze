@@ -72,7 +72,6 @@
     "toolSources": "Tool-Quellen",
     "aiAgents": "KI-Agenten",
     "customFields": "Benutzerdefinierte Felder",
-    "moreSettings": "Weitere Einstellungen",
     "users": "Benutzer",
     "roles": "Rollen",
     "sso": "SSO",
@@ -92,8 +91,8 @@
     "aiKillSwitch": "KI-Notausschalter",
     "wisp": "Wisp",
     "sectionAi": "KI",
-    "sectionFleetManagement": "Flottenverwaltung",
-    "sectionBilling": "Abrechnung",
+    "sectionFleetManagement": "Flotte",
+    "sectionBilling": "Service & Abrechnung",
     "sectionAdministration": "Administration",
     "software": "Software",
     "softwareInventory": "Software-Inventar",
@@ -101,7 +100,6 @@
     "securityOverview": "Übersicht",
     "aiRisk": "KI-Governance",
     "deviceBackup": "Gerätesicherung",
-    "sectionServiceDesk": "Service-Desk",
     "serviceManagement": "Service-Management",
     "ticketing": "Ticketing",
     "deliverableTemplates": "Liefervorlagen",
@@ -113,10 +111,6 @@
     "aiModels": "KI-Modelle",
     "autopay": "Autopay",
     "payments": "Zahlungen",
-    "ticketsIncidents": "Störungen",
-    "ticketsServiceRequests": "Serviceanfragen",
-    "ticketsProblems": "Probleme",
-    "ticketsChanges": "Änderungsanfragen",
     "endpointMessages": "Nachrichten",
     "securityDetectionRules": "Erkennungsregeln",
     "planAndFeatures": "Tarif & Funktionen",
@@ -129,7 +123,13 @@
     "impact": "Wirkung",
     "aiKnowledgeSources": "Wissensquellen",
     "wispLockedServer": "Wisp läuft in der Breeze Cloud. Auf diesem Server ist es nicht verfügbar.",
-    "patchAdvisories": "Patch-Hinweise"
+    "patchAdvisories": "Patch-Hinweise",
+    "headingManage": "Verwalten",
+    "headingRun": "Ausführen",
+    "headingRespond": "Reagieren",
+    "headingProtect": "Schützen",
+    "headingComply": "Compliance",
+    "headingRecords": "Protokolle"
   },
   "documentTitles": {
     "dashboard": "Dashboard",
@@ -964,7 +964,15 @@
       "closeMenu": "Menü schließen",
       "recent": "Zuletzt",
       "hideRecent": "Zuletzt geöffnete ausblenden",
-      "showRecent": "Zuletzt geöffnete anzeigen"
+      "showRecent": "Zuletzt geöffnete anzeigen",
+      "pinned": "Angeheftet",
+      "pinPage": "{{page}} anheften",
+      "unpinPage": "{{page}} lösen",
+      "pinsFull": "Sie können bis zu {{count}} Seiten anheften. Lösen Sie zuerst eine.",
+      "pinSaveFailed": "Die angehefteten Seiten konnten nicht gespeichert werden",
+      "containsCurrentPage": "Enthält die aktuelle Seite",
+      "pinHint": "Zeigen Sie unten auf eine Seite, um sie anzuheften.",
+      "approvalsUnknown": "Genehmigungen konnten nicht geprüft werden"
     },
     "orgRequired": {
       "title": "Organisation auswählen",
@@ -2905,7 +2913,7 @@
         "steps": {
           "navigate": {
             "title": "Navigieren Sie durch Ihre Tools",
-            "description": "Ihre am häufigsten verwendeten Werkzeuge sind immer sichtbar. Erweitern Sie Abschnitte wie „Sicherheit“ oder „Betrieb“, um mehr zu finden."
+            "description": "Ihre täglichen Seiten stehen immer oben. Heften Sie weitere häufig genutzte Seiten an oder öffnen Sie einen Bereich wie Flotte oder Sicherheit, um mehr zu finden."
           },
           "search": {
             "title": "Alles durchsuchen",
@@ -3511,7 +3519,6 @@
       "refreshFailed": "Der Inhalt konnte nicht aktualisiert werden. Die angezeigten Daten sind möglicherweise veraltet."
     },
     "noMatch": {
-      "title": "Keine passenden Ergebnisse",
       "titleFor": "Keine Treffer: {{object}}",
       "description": "Entfernen Sie einen Filter oder ändern Sie die Suche.",
       "clearFilters": "Filter zurücksetzen"
@@ -3526,6 +3533,35 @@
       "notApplicable": "Nicht zutreffend",
       "unknown": "Unbekannt",
       "none": "Keine"
+    },
+    "objects": {
+      "sites": "Standorte",
+      "catalogItems": "Katalogartikel",
+      "configurationPolicies": "Konfigurationsrichtlinien",
+      "peripheralPolicies": "Peripherierichtlinien",
+      "events": "Ereignisse",
+      "checks": "Prüfergebnisse",
+      "sessions": "Sitzungen",
+      "tickets": "Tickets",
+      "deployments": "Bereitstellungen",
+      "packages": "Pakete",
+      "threats": "Bedrohungen",
+      "incidents": "Vorfälle",
+      "devices": "Geräte",
+      "recommendations": "Empfehlungen",
+      "updateRings": "Update-Ringe",
+      "installs": "Installationen",
+      "baselines": "Baselines",
+      "remediations": "Abhilfemaßnahmen",
+      "elevationRequests": "Rechteanfragen",
+      "findings": "Befunde",
+      "scripts": "Skripte",
+      "backupJobs": "Backup-Jobs",
+      "monitors": "Monitore",
+      "flows": "Abläufe",
+      "applications": "Anwendungen",
+      "alerts": "Warnungen",
+      "deviceGroups": "Gerätegruppen"
     }
   },
   "filterBar": {
@@ -3563,7 +3599,8 @@
       "missing": "Nicht lesbar:",
       "condition": "Eine Bedingung",
       "group": "Eine Gruppe von Bedingungen"
-    }
+    },
+    "heldBack": "Noch nicht angewendet:"
   },
   "fleetFindingFilters": {
     "kind": "Befundtyp",
@@ -3612,5 +3649,11 @@
   },
   "stepUp": {
     "codeWrong": "Dieser Code ist falsch. Jeder Code gilt nur einmal. Warten Sie auf den nächsten in Ihrer Authenticator-App und versuchen Sie es erneut."
+  },
+  "deviceConditionPicker": {
+    "search": "Geräte suchen",
+    "none": "Keine passenden Geräte",
+    "failed": "Geräte konnten nicht geladen werden",
+    "label": "Gerät"
   }
 }

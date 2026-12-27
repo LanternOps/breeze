@@ -217,6 +217,7 @@ export default function SoftwareInventory({
         refreshToken={refreshToken}
         listId="software-titles"
         label={t("software.softwareInventory.tableLabel")}
+        object={t('common:stateParts.objects.applications')}
         columns={columns}
         defaultColumns={SOFTWARE_TITLE_DEFAULT_COLUMNS}
         source={source}

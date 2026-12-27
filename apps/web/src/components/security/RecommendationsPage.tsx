@@ -355,7 +355,7 @@ export default function RecommendationsPage() {
             testId="recommendations-not-measured"
           />
         ) : recs.length === 0 && filtered ? (
-          <NoMatchState onClearFilters={clearFilters} testId="recommendations-no-match" />
+          <NoMatchState object={t('common:stateParts.objects.recommendations')} onClearFilters={clearFilters} testId="recommendations-no-match" />
         ) : recs.length === 0 ? (
           <EmptyState
             title={t("securityRecommendationsPage.nothingToFixTitle")}

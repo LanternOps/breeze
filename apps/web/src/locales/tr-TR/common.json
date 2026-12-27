@@ -73,7 +73,6 @@
     "aiAgents": "Yapay Zeka Aracıları",
     "customFields": "Özel Alanlar",
     "variables": "Değişkenler",
-    "moreSettings": "Diğer ayarlar",
     "users": "Kullanıcılar",
     "roles": "Roller",
     "sso": "TOA",
@@ -85,15 +84,15 @@
     "connectedAppsAdmin": "Bağlı Uygulamalar",
     "sectionSecurity": "Güvenlik",
     "sectionBackup": "Yedekleme",
-    "sectionReporting": "Raporlama",
+    "sectionReporting": "Raporlar",
     "sectionSettings": "Ayarlar",
     "sectionExtensions": "Uzantılar",
     "llmProviderCatalog": "LLM Sağlayıcı Kataloğu",
     "aiKillSwitch": "Yapay Zeka Acil Durdurma Anahtarı",
     "wisp": "Wisp",
     "sectionAi": "Yapay Zeka",
-    "sectionFleetManagement": "Filo Yönetimi",
-    "sectionBilling": "Faturalama",
+    "sectionFleetManagement": "Filo",
+    "sectionBilling": "Servis ve Faturalama",
     "sectionAdministration": "Yönetim",
     "software": "Yazılım",
     "softwareInventory": "Yazılım Envanteri",
@@ -101,7 +100,6 @@
     "securityOverview": "Genel Bakış",
     "aiRisk": "Yapay Zeka Yönetişimi",
     "deviceBackup": "Cihaz Yedekleme",
-    "sectionServiceDesk": "Servis masası",
     "serviceManagement": "Servis yönetimi",
     "ticketing": "Bilet Sistemi",
     "deliverableTemplates": "Teslimat Şablonları",
@@ -113,10 +111,6 @@
     "aiModels": "Yapay zeka modelleri",
     "autopay": "Autopay",
     "payments": "Ödemeler",
-    "ticketsIncidents": "Olaylar",
-    "ticketsServiceRequests": "Hizmet talepleri",
-    "ticketsProblems": "Sorunlar",
-    "ticketsChanges": "Değişiklik Talepleri",
     "endpointMessages": "Mesajlar",
     "securityDetectionRules": "Tespit Kuralları",
     "planAndFeatures": "Plan ve özellikler",
@@ -129,7 +123,13 @@
     "impact": "Etki",
     "aiKnowledgeSources": "Bilgi kaynakları",
     "wispLockedServer": "Wisp, Breeze Cloud üzerinde çalışır. Bu sunucuda kullanılamaz.",
-    "patchAdvisories": "Yama bildirimleri"
+    "patchAdvisories": "Yama bildirimleri",
+    "headingManage": "Yönet",
+    "headingRun": "Çalıştır",
+    "headingRespond": "Müdahale",
+    "headingProtect": "Koruma",
+    "headingComply": "Uyumluluk",
+    "headingRecords": "Kayıtlar"
   },
   "documentTitles": {
     "dashboard": "Kontrol Paneli",
@@ -964,7 +964,15 @@
       "closeMenu": "Menüyü kapat",
       "recent": "Son açılanlar",
       "hideRecent": "Son açılanları gizle",
-      "showRecent": "Son açılanları göster"
+      "showRecent": "Son açılanları göster",
+      "pinned": "Sabitlenenler",
+      "pinPage": "{{page}} sayfasını sabitle",
+      "unpinPage": "{{page}} sabitlemesini kaldır",
+      "pinsFull": "En fazla {{count}} sayfa sabitleyebilirsiniz. Önce birinin sabitlemesini kaldırın.",
+      "pinSaveFailed": "Sabitlenen sayfalar kaydedilemedi",
+      "containsCurrentPage": "Geçerli sayfayı içerir",
+      "pinHint": "Sabitlemek için aşağıdaki bir sayfanın üzerine gelin.",
+      "approvalsUnknown": "Onaylar kontrol edilemedi"
     },
     "orgRequired": {
       "title": "Bir kuruluş seçin",
@@ -2905,7 +2913,7 @@
         "steps": {
           "navigate": {
             "title": "Araçlarınızda gezinin",
-            "description": "En çok kullandığınız araçlarınız her zaman görünür. Daha fazlasını bulmak için Güvenlik veya Operasyonlar gibi bölümleri genişletin."
+            "description": "Günlük sayfalarınız her zaman en üsttedir. Sık kullandığınız diğer sayfaları sabitleyin veya daha fazlası için Filo ya da Güvenlik gibi bir alanı açın."
           },
           "search": {
             "title": "İstediğiniz şeyi arayın",
@@ -3511,7 +3519,6 @@
       "refreshFailed": "Bu içerik yenilenemedi. Gösterilen bilgiler güncel olmayabilir."
     },
     "noMatch": {
-      "title": "Eşleşen sonuç yok",
       "titleFor": "Eşleşme yok: {{object}}",
       "description": "Bir filtreyi kaldırmayı veya aramayı değiştirmeyi deneyin.",
       "clearFilters": "Filtreleri temizle"
@@ -3526,6 +3533,35 @@
       "notApplicable": "Uygulanamaz",
       "unknown": "Bilinmiyor",
       "none": "Yok"
+    },
+    "objects": {
+      "sites": "siteler",
+      "catalogItems": "katalog öğeleri",
+      "configurationPolicies": "yapılandırma politikaları",
+      "peripheralPolicies": "çevre birimi politikaları",
+      "events": "etkinlikler",
+      "checks": "denetim sonuçları",
+      "sessions": "oturumlar",
+      "tickets": "biletler",
+      "deployments": "dağıtımlar",
+      "packages": "paketler",
+      "threats": "tehditler",
+      "incidents": "olaylar",
+      "devices": "cihazlar",
+      "recommendations": "öneriler",
+      "updateRings": "güncelleme halkaları",
+      "installs": "yüklemeler",
+      "baselines": "temel çizgiler",
+      "remediations": "düzeltmeler",
+      "elevationRequests": "yükseltme istekleri",
+      "findings": "bulgular",
+      "scripts": "komut dosyaları",
+      "backupJobs": "yedekleme işleri",
+      "monitors": "monitörler",
+      "flows": "akışlar",
+      "applications": "uygulamalar",
+      "alerts": "uyarılar",
+      "deviceGroups": "cihaz grupları"
     }
   },
   "filterBar": {
@@ -3563,7 +3599,8 @@
       "missing": "Okunamadı:",
       "condition": "Bir koşul",
       "group": "Bir koşul grubu"
-    }
+    },
+    "heldBack": "Henüz uygulanmadı:"
   },
   "fleetFindingFilters": {
     "kind": "Bulgu türü",
@@ -3612,5 +3649,11 @@
   },
   "stepUp": {
     "codeWrong": "Bu kod yanlış. Her kod yalnızca bir kez geçerlidir; kimlik doğrulama uygulamanızdaki sonraki kodu bekleyip yeniden deneyin."
+  },
+  "deviceConditionPicker": {
+    "search": "Cihaz ara",
+    "none": "Eşleşen cihaz yok",
+    "failed": "Cihazlar yüklenemedi",
+    "label": "Cihaz"
   }
 }

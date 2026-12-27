@@ -486,7 +486,7 @@ export default function VulnerabilitiesPage() {
         <LoadingState layout="rows" columns={7} testId="security-vulnerabilities-loading" />
       ) : threats.length === 0 ? (
         filtered ? (
-          <NoMatchState size="sm" onClearFilters={filterState.clearFilters} testId="security-vulnerabilities-no-match" />
+          <NoMatchState object={t('common:stateParts.objects.threats')} size="sm" onClearFilters={filterState.clearFilters} testId="security-vulnerabilities-no-match" />
         ) : (
           <EmptyState size="sm" title={t("securityVulnerabilitiesPage.noThreatsFound")} testId="security-vulnerabilities-none" />
         )

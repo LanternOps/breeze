@@ -206,7 +206,7 @@ describe('TicketsPage', () => {
     clearHash();
     capturedWorkbenchProps.length = 0;
     // Default: no manage grant → delete/archived controls hidden. Manage tests opt in.
-    authState.permissions = [];
+    authState.permissions = [{ resource: 'tickets', action: 'write' }];
     // Default to partner scope so existing tests behave as before.
     mockGetJwtClaims.mockReturnValue({ scope: 'partner', orgId: null, partnerId: 'p-1' });
     fetchConfigMock.mockResolvedValue(null);
@@ -446,6 +446,21 @@ describe('TicketsPage', () => {
     });
     expect(screen.queryByTestId('tickets-deeplink-not-found')).toBeNull();
     expect(screen.getByTestId('ticket-row-tk-healthy')).toHaveAttribute('aria-selected', 'false');
+  });
+
+  it.each([
+    ['not in the list', 't-2026-0044', (url: string) => url.includes('search=')],
+    ['in the list', 't-2026-0044', () => true],
+  ])('a number in lower case opens the ticket when it is %s', async (_name, key, answers) => {
+    window.location.hash = `#${key}`;
+    const wanted = makeTicket({ id: 'tk-44', internalNumber: 'T-2026-0044', subject: 'Lower case' });
+    mockListApi((url) => (answers(url) ? [wanted] : [healthy]));
+    render(<TicketsPage />);
+    await waitFor(() => expect(screen.getByTestId('ticket-workbench-mock')).toHaveTextContent('tk-44'));
+    // It stays: the held ticket is not let go again because the address spells it differently.
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+    expect(screen.getByTestId('ticket-workbench-mock')).toHaveTextContent('tk-44');
+    expect(screen.queryByTestId('tickets-focus-loading')).toBeNull();
   });
 
   it('picking a priority adds priority= to the fetch and re-renders from the result', async () => {
@@ -1562,7 +1577,7 @@ describe('TicketsPage', () => {
   });
 
   describe('soft-delete + archived (tickets:manage)', () => {
-    const grantManage = () => { authState.permissions = [{ resource: 'tickets', action: 'manage' }]; };
+    const grantManage = () => { authState.permissions = [{ resource: 'tickets', action: 'write' }, { resource: 'tickets', action: 'manage' }]; };
 
     it('hides the Archived tab and the bulk Delete button without tickets:manage', async () => {
       mockListApi([healthy, atRisk]);
@@ -1657,7 +1672,7 @@ describe('TicketsPage — merged tickets (#8972)', () => {
     vi.clearAllMocks();
     clearHash();
     capturedWorkbenchProps.length = 0;
-    authState.permissions = [];
+    authState.permissions = [{ resource: 'tickets', action: 'write' }];
     mockGetJwtClaims.mockReturnValue({ scope: 'partner', orgId: null, partnerId: 'p-1' });
     fetchConfigMock.mockResolvedValue(null);
     Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 1280 });

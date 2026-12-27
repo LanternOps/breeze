@@ -149,7 +149,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   workbenchProps.length = 0;
   workbenchMounts.count = 0;
-  authState.permissions = [];
+  authState.permissions = [{ resource: 'tickets', action: 'write' }];
   // A new entry, so no forward entries a previous test left behind (Back /
   // Forward below) can be reached from this one.
   history.pushState(null, '', '/tickets');

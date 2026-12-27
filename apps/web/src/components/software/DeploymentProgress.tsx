@@ -652,6 +652,7 @@ function DeploymentProgressView({
           <LoadingState layout="rows" columns={6} testId="deployment-results-loading" />
         ) : results.length === 0 && view.status !== ALL ? (
           <NoMatchState
+            object={t('common:stateParts.objects.devices')}
             onClearFilters={() => setView({ ...view, status: ALL, page: 1 })}
             testId="deployment-results-no-match"
           />
