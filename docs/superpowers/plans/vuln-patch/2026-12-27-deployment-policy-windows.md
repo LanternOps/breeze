@@ -86,8 +86,9 @@ with `clock_timestamp()`:
 Index `deployment_results_window_next_check_idx` on `(window_next_check_at)
 WHERE status = 'pending' AND window_next_check_at IS NOT NULL`.
 
-`software_deployments.dispatched_at` and `device_commands.executed_at` have no zone; `device_commands.deliver_by`
-has one. Compare the two kinds only with an explicit `AT TIME ZONE 'UTC'` in SQL, or in JS as instants.
+`device_commands.executed_at` has no zone; `software_deployments.dispatched_at` and `device_commands.deliver_by` are
+`timestamptz`. Compare the two kinds only with an explicit `AT TIME ZONE 'UTC'` on the one without a zone in SQL, or
+in JS as instants. On `software_deployments.dispatched_at` that conversion is wrong.
 
 ### The shared check of the running servers (wave A1 of another plan)
 
@@ -364,7 +365,7 @@ security stays as it is, by device. 1a runs the contract suites to prove it.
 
 | Wave | Proof |
 |---|---|
-| 1a | `deploymentsListCounts.integration.test.ts` gets waiting rows in two organizations and two sites: `waiting` counts only devices of the caller's organization, and a person limited to one site sees neither the deployment nor its counts when it holds a device of the other site, as today |
+| 1a | `softwareDeploymentPolicyWindowStatus.integration.test.ts` (`deploymentsListCounts.integration.test.ts` tests `/deployments`, another table) has waiting rows in two organizations and two sites: `waiting` counts only devices of the caller's organization, and a person limited to one site sees neither the deployment nor its counts when it holds a device of the other site, as today |
 | 1b-1, 1b-2 | `lockInstallRowOfCommand` finds the row by the device of the command, never by the payload alone: `a command whose payload names a deployment of another device locks nothing` |
 | 1b-3 | `a device that leaves its organization takes no waiting row with it`: after the move the old organization reads no row, the new one reads one cancelled row, and no command exists |
 | 1b-4, 1c | No new read. 1c writes only rows of the deployment it was called for, and with `scopeToDeviceIds` only those devices |
@@ -416,7 +417,8 @@ both without a guessed sleep:
 - **Both arrivals.** Two paths on the same row, once with the first one held at its first lock and once with the
   second. Both finish, neither raises `40P01`, and the end state is one of the two serial results.
 
-The helper `expectRowLockedBeforeCommand(path)` for the first shape is in the fixture file of 1a.
+The helper `expectRowLockedBeforeCommand({ resultId, commandIds }, path)` for the first shape is in the fixture file
+of 1a. `commandIds` holds every command that the path touches.
 
 ---
 
@@ -431,8 +433,9 @@ the fixture `policyWindowDeployment.fixtures.ts`. Change `db/schema/software.ts`
 
 1. **Migration.** File one: six `ADD COLUMN IF NOT EXISTS`, nothing else, no rewrite of the table. File two: `--
    @no-transaction` as in `2027-02-28-220000-alerts-open-critical-device-idx.sql`, with the same handling of an
-   invalid index left by a run that was stopped. No row is written, so no system scope. Red: `pnpm db:check-drift`
-   after the schema change and before the files.
+   invalid index left by a run that was stopped. No row is written, so no system scope. Red: the
+   integration file of this wave on a database without the columns. `pnpm db:check-drift` compares the files with the
+   migration ledger only, so it is not red after a schema change without a file.
 2. **The schedule word.** `POLICY_WINDOW_SCHEDULE_TYPE = 'policy_window'` and `isPolicyWindowScheduleType`. Red,
    `softwareDeploymentScheduleTypes.test.ts`: `policy_window is not a maintenance schedule type`, so that the old
    window step never takes it.
@@ -444,9 +447,10 @@ the fixture `policyWindowDeployment.fixtures.ts`. Change `db/schema/software.ts`
    in the same way as `softwareDeploymentListFilters.integration.test.ts`.
 4. **Counts and summary.** Red: `waiting is a part of pending`; `the summary counts a started policy window
    deployment as active and a finished one as completed or failed, also when no device ever started`. A request over
-   several organizations takes the same rule: `a request is in progress while one of its deployments waits`. A
-   request holds one schedule type, so its status needs no mix of the two rules; a test holds that all deployments
-   of a request share it.
+   several organizations takes the same rule: `a request is in progress while one of its deployments waits`. One
+   call gives all its deployments one schedule type, and a test holds that. Until wave 5 a repeated request id is
+   matched on package, type and sender only, so a second call can add another schedule type; wave 5 refuses that.
+   When one of the deployments is `policy_window`, that rule counts for the request.
 5. **The fixture.** `policyWindowDeployment.fixtures.ts`: a `policy_window` deployment with rows in every state
    (waiting; queued; handed over; sent once and queued again; ended), devices in two organizations and two sites,
    policies with windows, and `expectRowLockedBeforeCommand`.
@@ -969,7 +973,8 @@ devices still wait for their maintenance window, when it opens, and which have n
 locales. Docs: `software-inventory.mdx`.
 
 1. **API.** `policy_window` is accepted; `maintenance` stays refused with `FLEET_DEPLOYMENT_SCHEDULE_UNSUPPORTED`;
-   the preview returns `PolicyWindowCounts` per organization. `serverFeatureReady` is asked once, before the first
+   the preview returns `PolicyWindowCounts` per organization. A repeated request id with another schedule type is
+   refused, as one with another package, type or sender is today. `serverFeatureReady` is asked once, before the first
    organization. Red: each of these; `the second send of the same request makes no second deployment`; `an
    organization that is refused does not stop the others`; `the windows of all organizations are read in batches of
    500 devices, not one read per organization`.
