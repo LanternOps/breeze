@@ -31,6 +31,7 @@ import {
   configurationPolicies,
   deviceCommands,
   devices,
+  maintenanceWindows,
   notificationChannelConfigs,
   notificationChannels,
   scripts,
@@ -45,13 +46,11 @@ import {
   replaceAutomationResourceBindings,
   resolveAutomationReferencesForOwner,
 } from '../../services/automationRuntime';
-import { MAINTENANCE_SUPPRESSED_MESSAGE } from '../../services/scriptMaintenanceGate';
 import { createOrganization, createPartner, createSite } from './db-utils';
 import { getTestDb } from './setup';
 
-const { sendWebhookNotificationMock, maintenance, stall } = vi.hoisted(() => ({
+const { sendWebhookNotificationMock, stall } = vi.hoisted(() => ({
   sendWebhookNotificationMock: vi.fn(),
-  maintenance: { active: false },
   // When armed, the first attempt hangs on a ledger write made after a dispatch
   // transaction committed (one per action; `skipWrites` lets some through): a
   // stalled worker.
@@ -62,15 +61,6 @@ vi.mock('../../services/notificationSenders', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../services/notificationSenders')>()),
   sendWebhookNotification: sendWebhookNotificationMock,
 }));
-vi.mock('../../services/scriptMaintenanceGate', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../services/scriptMaintenanceGate')>();
-  return {
-    ...actual,
-    checkScriptMaintenanceSuppression: async (deviceId: string) => (maintenance.active
-      ? { suppressed: true, reason: 'window_active', message: actual.MAINTENANCE_SUPPRESSED_MESSAGE, windowEndsAt: null }
-      : actual.checkScriptMaintenanceSuppression(deviceId)),
-  };
-});
 vi.mock('../../services/automationActionResults', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../services/automationActionResults')>();
   return {
@@ -92,6 +82,7 @@ vi.mock('../../services/automationActionResults', async (importOriginal) => {
 const runDb = it.runIf(!!process.env.DATABASE_URL);
 
 const OFFLINE = 'Device is offline, cannot execute command';
+const MAINTENANCE = 'Device is in a maintenance window that suppresses script execution';
 const LATER = 'Skipped: the device was offline at an earlier action';
 
 type OnFailure = 'stop' | 'continue' | 'notify';
@@ -225,6 +216,15 @@ async function fixture(
     deviceId: device!.id,
     execute,
     setOnline: () => getTestDb().update(devices).set({ status: 'online' }).where(eq(devices.id, device!.id)),
+    openMaintenanceWindow: () => getTestDb().insert(maintenanceWindows).values({
+      orgId: org.id,
+      name: 'Synthetic window',
+      startTime: new Date(Date.now() - 3_600_000),
+      endTime: new Date(Date.now() + 3_600_000),
+      targetType: 'devices',
+      deviceIds: [device!.id],
+      suppressScripts: true,
+    }),
     /** Everything an operator can see of the run, for comparing attempts. */
     state: async () => {
       const id = await readRunId();
@@ -259,7 +259,6 @@ beforeEach(() => {
   sendWebhookNotificationMock.mockReset().mockResolvedValue({ success: true });
 });
 afterEach(() => {
-  maintenance.active = false;
   stall.arm = null;
 });
 
@@ -292,14 +291,14 @@ describe.each(['standalone', 'configuration policy'] as const)('an offline devic
     }, 60_000);
 
     runDb(`${first} in a maintenance window with stop: the later actions still go on`, async () => {
-      maintenance.active = true;
       const f = await fixture(lane, first, 'stop');
+      await f.openMaintenanceWindow();
 
       expect(await f.execute()).toMatchObject({ status: 'completed', devicesFailed: 0 });
 
       const state = await f.state();
       expect(state.actions.slice(0, 2)).toEqual([
-        ['skipped', MAINTENANCE_SUPPRESSED_MESSAGE], ['skipped', MAINTENANCE_SUPPRESSED_MESSAGE],
+        ['skipped', MAINTENANCE], ['skipped', MAINTENANCE],
       ]);
       expect(state.actions[2]![0]).toBe('succeeded');
       expect(sendWebhookNotificationMock).toHaveBeenCalledTimes(1);
