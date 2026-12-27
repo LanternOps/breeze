@@ -205,6 +205,21 @@ describe('a request over several organizations', () => {
     expect(await statusOf(await request([], []))).toBe('cancelled');
   });
 
+  runDb('a request of another schedule keeps its status beside a deployment without rows', async () => {
+    const immediate = async (org: WindowOrganization, requestId: string, status?: 'completed' | 'cancelled' | 'failed') => {
+      // The fixture's rows, under another schedule.
+      const { deploymentId } = await createPolicyWindowDeployment({ org, requestId, rows: status ? [status] : [], started: true });
+      await getTestDb().update(softwareDeployments).set({ scheduleType: 'immediate' }).where(eq(softwareDeployments.id, deploymentId));
+    };
+    for (const status of ['completed', 'cancelled', 'failed'] as const) {
+      const requestId = randomUUID();
+      await immediate(first, requestId, status);
+      await immediate(second, requestId);
+      const filtered = await fleet({ status });
+      expect(filtered.data.map((row) => [row.requestId, row.status, row.deviceCount]), status).toEqual([[requestId, status, 1]]);
+    }
+  });
+
   runDb('takes the policy window rule when one of its deployments has it', async () => {
     const requestId = randomUUID();
     await createPolicyWindowDeployment({ org: first, requestId, rows: ['waiting', 'failed'] });

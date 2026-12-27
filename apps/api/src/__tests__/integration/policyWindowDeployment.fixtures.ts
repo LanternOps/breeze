@@ -4,7 +4,7 @@
  * device rows in every state, and the lock-order check for the paths that
  * touch a row and its command.
  *
- * Rows are written over the superuser connection, as the product leaves them.
+ * Rows are written over the superuser connection.
  */
 import { randomUUID } from 'node:crypto';
 import { sql } from 'drizzle-orm';
@@ -93,7 +93,7 @@ export type PolicyWindowRowState =
   | 'queued'
   /** Its command is with the agent. */
   | 'handed_over'
-  /** Its command was sent once, given back and is queued again. */
+  /** Its command was sent once, given back and is queued again, with the note `result.sentOnce`. */
   | 'sent_once'
   | 'completed'
   | 'failed'
@@ -159,6 +159,8 @@ async function createPolicyWindowRow(
     windowWaitUntil: new Date(now + POLICY_WINDOW_WAIT_DAYS * DAY),
     dispatchedAt: command ? new Date(now - 3 * MINUTE) : null,
     ...(ended ? { completedAt: new Date(now - MINUTE) } : {}),
+    // The answer of an agent sets both times.
+    ...(command?.ended ? { startedAt: new Date(now - 2 * MINUTE) } : {}),
     ...(state === 'failed' ? { exitCode: 1, errorMessage: 'installer failed' } : {}),
     ...(state === 'completed' ? { exitCode: 0 } : {}),
   }).returning({ id: deploymentResults.id });
@@ -212,15 +214,16 @@ export async function expectRowLockedBeforeCommand(
   row: { resultId: string; commandId: string },
   path: () => Promise<unknown>,
 ): Promise<void> {
+  const stop = new AbortController();
   let running: Promise<unknown> | undefined;
+  let waiting: Promise<'waiting'> | undefined;
   try {
     await getTestDb().transaction(async (tx) => {
       const held = await tx.execute(sql`SELECT id FROM deployment_results WHERE id = ${row.resultId}::uuid FOR UPDATE`);
       if (held.length !== 1) throw new Error(`no deployment result ${row.resultId}`);
 
       running = path();
-      const waiting = waitForLockWaiter('the path').then(() => 'waiting' as const);
-      waiting.catch(() => undefined);
+      waiting = waitForLockWaiter('the path', stop.signal).then(() => 'waiting' as const);
       const ended = running.then(() => 'ended' as const);
       if (await Promise.race([waiting, ended]) === 'ended') {
         throw new Error('the path ended without waiting for the result row');
@@ -244,6 +247,9 @@ export async function expectRowLockedBeforeCommand(
     // The row is free again: let the path finish, then report what went wrong.
     await running?.catch(() => undefined);
     throw err;
+  } finally {
+    stop.abort();
+    await waiting?.catch(() => undefined);
   }
   await running;
 }
