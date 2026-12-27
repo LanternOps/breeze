@@ -5380,6 +5380,16 @@ compose_command_for_display() {
   printf '%s' "${cmd}"
 }
 
+# Recreates the containers that hold the one-time admin values: with several API
+# containers those are all of them and the worker, not only `api`.
+recreate_api_containers() {
+  if lists_multi_api_override; then
+    start_containers
+  else
+    compose up -d api
+  fi
+}
+
 # Starts the stack. With one API container, another file must not keep Breeze down:
 # first try Breeze's own services with the whole list, then docker-compose.yml alone.
 start_containers() {
@@ -5520,7 +5530,7 @@ scrub_bootstrap_env() {
 
   if [[ "${STACK_STARTED}" == "true" ]]; then
     if ask_yes_no "Recreate the API container now so bootstrap values are removed from its environment?" "yes"; then
-      if ! compose up -d api; then
+      if ! recreate_api_containers; then
         warn "Leaving backup at ${backup}; it may contain bootstrap admin credentials."
         fail "Failed to recreate the API container after bootstrap cleanup."
       fi

@@ -570,6 +570,28 @@ if output="$(plain_run)"; then fail "a plain run with an unusable proxy file mus
 grep -q 'Caddyfile.prod has no' <<< "${output}" || fail "unexpected message for an unusable proxy file:\n${output}"
 [[ "$(snapshot "${plain}")" == "${before}" ]] || fail "a plain run changed files before it checked the proxy file:\n$(diff <(echo "${before}") <(snapshot "${plain}"))"
 
+# The one-time admin values are in every API process and the worker: all of them
+# are recreated once the values are gone from .env, not only `api`.
+scrub() {
+  : > "${STUB_LOG}"
+  (
+    set -- --work-dir "$1" -y
+    export BREEZE_GUIDED_SETUP_LIBRARY_ONLY=true
+    # shellcheck source=/dev/null
+    source "${SETUP}"
+    trap - EXIT
+    resolve_install_compose_files
+    # shellcheck disable=SC2034
+    STACK_STARTED=true
+    scrub_bootstrap_env
+  ) 2>&1
+}
+output="$(scrub "${plain}")" || fail "removing the admin values failed:\n${output}"
+grep -qxF -- "$(with_files "${plain}" docker-compose.yml "${OVERRIDE}") up -d" <<< "$(calls)" || fail "every container must be recreated without the admin values; got:\n$(calls)"
+dir="$(new_install scrub-single "BREEZE_BOOTSTRAP_ADMIN_EMAIL=admin@example.test")"
+output="$(scrub "${dir}")" || fail "removing the admin values failed:\n${output}"
+grep -qxF -- "$(with_files "${dir}" docker-compose.yml) up -d api" <<< "$(calls)" || fail "one container: only api is recreated, as before; got:\n$(calls)"
+
 # Without the packaged Caddy nothing balances over the slots: say so before
 # docker-compose.yml is rewritten for an external proxy.
 before="$(snapshot "${plain}")"

@@ -597,8 +597,12 @@ test('guided setup places the manifest pair before the first docker compose up',
   const text = readFileSync(join(repoRoot, 'scripts/guided-setup.sh'), 'utf8');
   const body = text.slice(text.indexOf('start_stack() {'));
   const place = body.indexOf('place_release_manifest_pair_in_binaries_volume');
-  const up = body.indexOf('if ! compose up -d; then');
-  assert.ok(place !== -1 && up !== -1 && place < up, 'start_stack places the pair before compose up -d');
+  const up = body.indexOf('if ! start_containers; then');
+  assert.ok(place !== -1 && up !== -1 && place < up, 'start_stack places the pair before it starts the containers');
+  // start_containers is the only place that starts the whole stack.
+  const starts = [...text.matchAll(/^\s*compose up -d(?: && return 0)?$/gmu)].map((match) => match.index);
+  const [from, to] = [text.indexOf('\nstart_containers() {'), text.indexOf('\n}\n', text.indexOf('\nstart_containers() {'))];
+  assert.ok(starts.length > 0 && starts.every((index) => index > from && index < to), 'compose up -d runs only in start_containers');
 });
 
 function runFreshResolver(fixture, workDir) {
