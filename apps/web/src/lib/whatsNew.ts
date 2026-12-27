@@ -19,7 +19,7 @@ export interface WhatsNewEntry {
 export const WHATS_NEW_ENTRIES: WhatsNewEntry[] = [
   {
     version: '0.134.0',
-    date: '2026-12-28',
+    date: '2026-12-27',
     title: 'Remove software from many devices, a page for each site, and patches that wait when you defer them',
     highlights: [
       'In Software Inventory, choose Remove from devices to uninstall an application from up to 500 devices at once and follow the state of each. Offline devices follow when they check in, for up to 7 days. Keep removing uninstalls the application again whenever it is found.',
