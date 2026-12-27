@@ -291,9 +291,8 @@ Then the row ends as `failed`, with one of these messages. The first line that f
 | The device has no window at the last check | "No maintenance window reached this device in 35 days. The software was not installed." with a link to Configuration Policies |
 | The next window opens after the end | "The next maintenance window of this device opens after the 35 days of this deployment. The software was not installed." |
 
-The deployment ends with its last device: "Completed with
-errors" when other devices succeeded, "Failed" when none did. **Retry** starts a new 35 days for the devices that
-ended this way.
+The deployment ends with its last device: "Completed with errors" when other devices succeeded, "Failed" when none
+did. **Retry** starts a new 35 days for the devices that ended this way.
 
 ---
 
@@ -310,7 +309,7 @@ The last two words are a link. The choice is always available, also for several 
 
 > **12 devices have a window, 3 have none.**
 > 2 windows are open now: these devices start at once.
-> Next opening: Sunday 4 January, 02:00 (time zone of the window). Last first opening: Saturday 31 January, 22:00.
+> Next opening: Sunday 4 January, 02:00 (time zone of the window). The last device's window opens Saturday 31 January, 22:00.
 > The 3 devices without a window wait up to 35 days for one.
 > 5 of the windows suppress patching. This deployment installs in them anyway.
 
@@ -351,7 +350,7 @@ The new texts are added in every language Breeze ships.
 - `POST /software/deployments` accepts `scheduleType: 'policy_window'`. `maintenanceWindowId` and `scheduledAt` are
   refused with it. The answer holds the counts of the preview.
 - `POST /software/deployments/window-preview` takes the targets of a create request and returns, per organization:
-  devices, open now, with a window, without a window by reason, next opening, last first opening. It writes nothing.
+  devices, open now, with a window, without a window by reason, next opening, the opening of the last device. It writes nothing.
   A second, paged read returns the devices behind a count.
 - `POST /software/deployment-requests` (several organizations) accepts `policy_window`; its preview returns the same
   counts. `maintenance` stays refused there.
