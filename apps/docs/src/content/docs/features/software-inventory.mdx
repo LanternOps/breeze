@@ -571,6 +571,23 @@ Failed attempts are counted per device for the whole policy, not per application
 
 **Stop removing** is offered only when at least one chosen application is kept removed. **Clear status** ends Keep removing too, and asks first.
 
+### Removing an application from many devices
+
+From v0.134.0, **Remove from devices** uninstalls an application from one device, the ones you tick in the drawer, or every device that has it.
+
+1. In **Software Inventory**, choose **Remove from devices** on the application's row. To choose devices, open the application and tick them first.
+2. Check the window. It shows the number of devices for each organization, how many are offline, and which devices are left out, with the reason: for example a protected application, one that a software policy approves or installs, or a removal that is already under way.
+3. To have Breeze take the application off again whenever it comes back, tick **Keep removing it when it is found again** (see [Keep removing](#keep-removing)).
+4. Confirm. Breeze cannot undo an uninstall.
+
+One removal takes at most 500 devices. If more have the application, remove it again after this one. Offline devices are uninstalled when they next check in; the command waits up to 7 days by default, then the device reads **Expired**.
+
+Follow each device in the drawer's **Removal** column, from **Queued** or **Waiting for device** to **Removed**. A device that failed says why, for example that the application has no silent uninstaller. **Found again** means that the application came back after it was removed.
+
+**Stop removal** cancels the uninstalls that no device has picked up yet. A device that is already running the uninstall finishes it.
+
+A removal needs the permission to run actions on devices (`devices:execute`) and MFA. The Breeze agent and Breeze Assist cannot be removed this way.
+
 ### Removing an application and maintenance windows
 
 **Remove from devices** on a row, or on devices selected in the drawer, uninstalls the application from those devices. A removal a person starts is not held by a maintenance window. An automatic uninstall, which a software policy queues by itself (**Keep removing**, or the policy's automatic uninstall), is: while a maintenance window that suppresses automations is open on the device, the uninstall stays queued until the window ends.

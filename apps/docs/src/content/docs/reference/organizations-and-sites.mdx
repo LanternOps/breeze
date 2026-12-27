@@ -406,6 +406,21 @@ A **Site** represents a physical or logical location within an organisation -- f
 
 To move devices between sites, see [Moving devices to another site](/features/devices/#moving-devices-to-another-site).
 
+### The Site page
+
+From v0.134.0 every site has a page of its own. Open it from the Sites list, from the organisation record's **Sites** tab, or with search (Cmd/Ctrl+K).
+
+| Tab | Contents |
+|---|---|
+| **Overview** | The address, timezone and primary contact, and links to the site's lists. Counts are shown for devices, assigned policies, open alerts and network assets. |
+| **Devices** | The full device list of the site: agent devices, network devices and manual assets. |
+| **Configuration Policies** | What is assigned at the site and what reaches it from elsewhere. See [Policies on a site](#policies-on-a-site). |
+| **Details** | The site's own fields, to view or edit. |
+
+From **Overview** you open the site's open alerts, the tickets of its devices, its software, printers, network map, network assets, network monitoring, baselines and changes. Each list opens filtered to the site. The link to the organisation's tickets covers the whole organisation.
+
+Opening the page needs `sites:read`. The **Devices** and **Configuration Policies** tabs also need `devices:read`.
+
 ### Site Fields
 
 | Field | Type | Description |
