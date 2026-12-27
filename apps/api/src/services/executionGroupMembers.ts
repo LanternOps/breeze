@@ -364,7 +364,7 @@ export async function executionGroupsForDevice(deviceId: string, options: Device
  * {@link executionGroupsForDevice} for many devices: one read of their rows.
  * With `scope: 'group'` every group is judged once for all of them; with
  * `scope: 'device'` each device's groups are judged on its own rows, and
- * several devices share one read of each group (`DeviceRowsBatch`).
+ * several devices share one read of all their groups (`DeviceRowsBatch`).
  */
 export async function executionGroupsForDevices(
   deviceIds: readonly string[],
@@ -392,6 +392,13 @@ export async function executionGroupsForDevices(
   }
   const batch = ids.length > 1 ? createDeviceRowsBatch(ids) : undefined;
   const batchScan = scan ?? (batch ? createExecutionTargetScan() : undefined);
+  const batchGroupIds = unique([...rows.stored, ...rows.admitted].map((row) => row.groupId));
+  if (batch && batchGroupIds.length > 1) {
+    // Fills the batch's reads for the groups of all the devices, one statement
+    // per level of references, so the number of statements does not follow the
+    // number of groups. The answer is not used: each device is judged below.
+    await judgeExecutionTargetGroups(batchGroupIds, { members: { scope: 'device', deviceId: ids[0]!, batch, scan: batchScan } });
+  }
   for (const id of ids) {
     const isDevice = (row: DeviceGroupRow) => key(row.deviceId) === key(id);
     const own = { stored: rows.stored.filter(isDevice), admitted: rows.admitted.filter(isDevice) };
