@@ -83,6 +83,18 @@ describe('worker name', () => {
     expect(featureWorkerName()).toBeUndefined();
   });
 
+  it('is the list of this version', async () => {
+    const { SERVER_FEATURES, featureWorkerName: realName } = await vi.importActual<typeof import('./serverFeatureNames')>('./serverFeatureNames');
+    const list = SERVER_FEATURES as string[];
+    const before = [...list];
+    try {
+      list.splice(0, list.length, 'one_feature', 'two_feature');
+      expect(realName()).toBe('features:one_feature,two_feature');
+    } finally {
+      list.splice(0, list.length, ...before);
+    }
+  });
+
   it('reads the features from rawname, not from name', () => {
     expect(workerFeatures({ name: 'features:a', rawname: 'bull:cQ==:w:features:b,c' })).toEqual(['b', 'c']);
   });
@@ -157,6 +169,23 @@ describe('direct read', () => {
     expect(state.queuesClosed).toEqual(['q-one']);
     expect(await check()).toEqual({ ok: true });
     expect(state.queuesBuilt).toEqual(['q-one', 'q-two', 'q-maybe', 'q-one']);
+  });
+
+  it('reads of one queue that wait for Redis are asked once, and the next one asks again', async () => {
+    let answer!: (list: unknown[]) => void;
+    state.getWorkers.mockImplementation((queue: string) => (
+      queue === 'q-one' ? new Promise((resolve) => { answer = resolve; }) : Promise.resolve(workers[queue])
+    ));
+    const calls = () => state.getWorkers.mock.calls.filter(([queue]) => queue === 'q-one').length;
+    const both = Promise.all([check(), check()]);
+    await vi.waitFor(() => expect(answer).toBeDefined());
+    answer([NAMED]);
+    expect(await both).toEqual([{ ok: true }, { ok: true }]);
+    expect(calls()).toBe(1);
+    const next = check();
+    await vi.waitFor(() => expect(calls()).toBe(2));
+    answer([UNNAMED]);
+    expect(await next).toEqual({ ok: false, reason: 'old_process' });
   });
 
   it.each([
@@ -310,7 +339,7 @@ function workersInSource(): Array<{ file: string; queue: string | null; named: b
     if (!/new Worker\b/.test(readFileSync(file, 'utf8'))) continue;
     const source = parse(file);
     const visit = (node: ts.Node): void => {
-      if (ts.isNewExpression(node) && node.expression.getText(source) === 'Worker') {
+      if (ts.isNewExpression(node) && /(^|\.)Worker$/.test(node.expression.getText(source))) {
         const [queue, , options] = node.arguments ?? [];
         const text = queue && (ts.isStringLiteral(queue) ? queue.text : ts.isIdentifier(queue) ? textOf(file, queue.text) : null);
         const named = !!options && ts.isObjectLiteralExpression(options)
@@ -351,6 +380,14 @@ describe('source', () => {
       const entries = registry.filter((entry) => resolveRelativeSpec(REGISTRY_FILE, entry.spec) === file);
       expect(entries.map((entry) => entry.placement), relPath(file)).toEqual(['global']);
     }
+  });
+
+  // Their queue name is not a plain constant, so the two tests above cannot see it: say here that it is no feature queue.
+  it('every worker whose queue this test cannot read is known', () => {
+    expect([...new Set(inSource.filter((entry) => entry.queue === null).map((entry) => relPath(entry.file)))].sort()).toEqual([
+      'jobs/agentCommandRelayWorker.ts', // one queue per API process
+      'jobs/aiTranscriptSweeper.ts',
+    ]);
   });
 
   it('every feature name fits a Redis client name', () => {

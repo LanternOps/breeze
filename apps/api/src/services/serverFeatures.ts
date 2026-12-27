@@ -83,26 +83,39 @@ export function workerFeatures(client: Record<string, string | undefined>): stri
  * One queue handle per name on this process's BullMQ connection, for reading
  * only. Kept, because opening one asks Redis for its version.
  */
-const handles = new WeakMap<object, Map<string, Queue>>();
+const handles = new WeakMap<object, Map<string, QueueHandle>>();
 
-async function listWorkers(name: string): Promise<Array<Record<string, string | undefined>>> {
+type WorkerList = Array<Record<string, string | undefined>>;
+interface QueueHandle {
+  queue: Queue;
+  /** The read that waits for Redis: shared, so that callers do not pile up reads on a Redis that does not answer. */
+  pending: Promise<WorkerList> | null;
+}
+
+async function listWorkers(name: string): Promise<WorkerList> {
   const connection = getBullMQConnection();
   let byName = handles.get(connection);
   if (!byName) handles.set(connection, byName = new Map());
-  let queue = byName.get(name);
-  if (!queue) {
-    queue = new Queue(name, { connection, skipMetasUpdate: true });
+  let handle = byName.get(name);
+  if (!handle) {
+    handle = { queue: new Queue(name, { connection, skipMetasUpdate: true }), pending: null };
     // The shared connection logs its own errors; getWorkers rejects with ours.
-    queue.on('error', () => {});
-    byName.set(name, queue);
+    handle.queue.on('error', () => {});
+    byName.set(name, handle);
   }
+  const { queue } = handle;
+  const pending = handle.pending ??= queue.getWorkers();
   try {
-    return await queue.getWorkers();
+    return await pending;
   } catch (err) {
     // A handle whose first contact failed stays failed: open a new one next time.
-    if (byName.get(name) === queue) byName.delete(name);
-    void queue.close().catch(() => {});
+    if (byName.get(name) === handle) {
+      byName.delete(name);
+      void queue.close().catch(() => {});
+    }
     throw err;
+  } finally {
+    if (handle.pending === pending) handle.pending = null;
   }
 }
 
