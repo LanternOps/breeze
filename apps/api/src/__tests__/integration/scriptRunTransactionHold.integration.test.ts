@@ -22,7 +22,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db, withSystemDbAccessContext } from '../../db';
 import {
   automationRuns, automations, configPolicyAssignments, configPolicyFeatureLinks, configurationPolicies,
-  deviceCommands, deviceRestorePointAttempts, devices, monitorDefinitions, scriptExecutions, scripts,
+  deviceCommands, deviceRestorePointAttempts, monitorDefinitions, partners, scriptExecutions, scripts,
 } from '../../db/schema';
 import { processScriptMonitorTick } from '../../jobs/monitorScriptWorker';
 import { buildOrgAccessClosures, withAuthDbAccessContext, type AuthContext } from '../../middleware/auth';
@@ -102,6 +102,9 @@ beforeEach(async () => {
 afterEach(async () => {
   await getTestDb().execute(sql`DROP TRIGGER IF EXISTS zz_test_script_run_gate ON script_executions`);
   await getTestDb().execute(sql`DROP FUNCTION IF EXISTS test_script_run_gate()`);
+  await getTestDb().execute(sql`DROP TRIGGER IF EXISTS zz_test_refuse_command ON device_commands`);
+  await getTestDb().execute(sql`DROP FUNCTION IF EXISTS test_refuse_command()`);
+  vi.unstubAllEnvs();
   await side.end({ timeout: 5 });
   vi.restoreAllMocks();
 });
@@ -275,6 +278,21 @@ async function expectRunRows(ids: string[]) {
   }
 }
 
+/** Nothing of a run that did not go out is left behind. */
+async function expectNoRunRows(ids: string[]) {
+  const testDb = getTestDb();
+  const executions = await testDb.select().from(scriptExecutions).where(inArray(scriptExecutions.deviceId, ids));
+  expect(executions.filter((e) => e.status === 'pending')).toEqual([]);
+  expect(await testDb.select().from(deviceCommands).where(inArray(deviceCommands.deviceId, ids))).toEqual([]);
+  expect(await testDb.select().from(deviceRestorePointAttempts).where(inArray(deviceRestorePointAttempts.deviceId, ids))).toEqual([]);
+}
+
+async function setPartnerTrust(t: AlertTenant, trustState: 'trusted' | 'probation') {
+  vi.stubEnv('IS_HOSTED', 'true');
+  vi.stubEnv('PARTNER_TRUST_MODE', 'enforce');
+  await getTestDb().update(partners).set({ trustState }).where(eq(partners.id, t.partnerId));
+}
+
 async function runWatched(work: () => Promise<unknown>): Promise<HeldWait[]> {
   const watch = watchHeldWaits();
   try {
@@ -306,5 +324,36 @@ describe('a script run waits for no second connection while its transaction is o
     const work = await prepare(fleet);
     expect(await runWatched(() => withThirdSessionQueued((tx) => tx`LOCK TABLE organizations IN ACCESS EXCLUSIVE MODE`, work))).toEqual([]);
     await expectRunRows(fleet.ids);
+  }, 60_000);
+
+  runDb.each(CALLERS)('%s with partner trust enforced, while a schema change queues on organizations', async (_name, prepare) => {
+    const fleet = await windowsFleet(2);
+    const work = await prepare(fleet);
+    await setPartnerTrust(fleet.t, 'trusted');
+    expect(await runWatched(() => withThirdSessionQueued((tx) => tx`LOCK TABLE organizations IN ACCESS EXCLUSIVE MODE`, work))).toEqual([]);
+    await expectRunRows(fleet.ids);
+  }, 60_000);
+});
+
+describe('a script run that does not go out leaves no pending execution, command or restore-point row (#15416)', () => {
+  runDb.each(CALLERS)('%s refused by partner trust', async (_name, prepare) => {
+    const fleet = await windowsFleet(2);
+    const work = await prepare(fleet);
+    await setPartnerTrust(fleet.t, 'probation');
+    await work().catch(() => undefined);
+    await expectNoRunRows(fleet.ids);
+  }, 60_000);
+
+  runDb.each(CALLERS)('%s whose command insert fails', async (_name, prepare) => {
+    const fleet = await windowsFleet(2);
+    const work = await prepare(fleet);
+    await getTestDb().execute(sql`
+      CREATE FUNCTION test_refuse_command() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN RAISE EXCEPTION 'test: no command'; END $$`);
+    await getTestDb().execute(sql`
+      CREATE TRIGGER zz_test_refuse_command BEFORE INSERT ON device_commands
+      FOR EACH ROW EXECUTE FUNCTION test_refuse_command()`);
+    await work().catch(() => undefined);
+    await expectNoRunRows(fleet.ids);
   }, 60_000);
 });

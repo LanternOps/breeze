@@ -13,6 +13,7 @@ vi.mock('./unassignedPool/deliveryEligibility', async () => ({
 
 vi.mock('../db', () => ({
   db: { select: vi.fn(), insert: vi.fn(), update: vi.fn(), delete: vi.fn() },
+  getCurrentDbAccessContext: vi.fn(() => undefined),
   runOutsideDbContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
   withDbTransaction: vi.fn(async (fn: () => Promise<unknown>) => fn()),
@@ -85,8 +86,9 @@ vi.mock('./scriptMaintenanceGate', () => ({
 
 
 vi.mock('./restorePointRequest', () => ({
-  buildRestorePointRequest: vi.fn(),
-  discardRestorePointRequest: vi.fn(),
+  resolveRestorePointRequest: vi.fn(),
+  recordRestorePointRequest: vi.fn(),
+  discardRecordedRestorePointRequest: vi.fn(),
   restorePointPayloadField: (block: unknown) => (block ? { restorePoint: block } : {}),
 }));
 
@@ -94,7 +96,7 @@ import { db } from '../db';
 import { queueCommand } from './commandQueue';
 import { encryptSensitivePayloadFields } from './sensitiveCommandPayload';
 import { dispatchScriptToDevice } from './scriptDispatch';
-import { buildRestorePointRequest, discardRestorePointRequest } from './restorePointRequest';
+import { discardRecordedRestorePointRequest, recordRestorePointRequest, resolveRestorePointRequest } from './restorePointRequest';
 
 const savedScript = (o = {}) => ({
   id: 'script-1', orgId: 'org-a', partnerId: null, isSystem: false, name: 'Cleanup',
@@ -131,29 +133,34 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(db.insert).mockReturnValue(insertReturning([{ id: 'exec-1' }]) as any);
   vi.mocked(queueCommand).mockResolvedValue({ id: 'cmd-1', payload: {} } as any);
-  vi.mocked(buildRestorePointRequest).mockResolvedValue(null);
+  vi.mocked(resolveRestorePointRequest).mockResolvedValue(null);
 });
 
 describe('script restore-point stamping (#4756)', () => {
   it('resolves with the script trigger, the reserved command id and the execution id', async () => {
-    vi.mocked(buildRestorePointRequest).mockResolvedValueOnce(BLOCK);
+    vi.mocked(resolveRestorePointRequest).mockResolvedValueOnce(BLOCK);
     const r = await dispatchScriptToDevice({ device: device(), source: { kind: 'saved', script: savedScript() } });
     expect(r.ok).toBe(true);
-    expect(buildRestorePointRequest).toHaveBeenCalledWith(expect.objectContaining({
-      deviceId: 'device-1',
-      orgId: 'org-a',
-      osType: 'windows',
-      trigger: 'script',
-      label: 'run script Cleanup',
-      scriptExecutionId: 'exec-1',
-    }));
-    const call = vi.mocked(buildRestorePointRequest).mock.calls[0]![0];
+    expect(resolveRestorePointRequest).toHaveBeenCalledWith({
+      deviceId: 'device-1', osType: 'windows', trigger: 'script', label: 'run script Cleanup',
+    });
     const queueOpts = vi.mocked(queueCommand).mock.calls[0]![4] as { commandId: string };
-    expect(call.deviceCommandId).toBe(queueOpts.commandId);
+    expect(recordRestorePointRequest).toHaveBeenCalledWith(BLOCK, {
+      deviceId: 'device-1', orgId: 'org-a', trigger: 'script', scriptExecutionId: 'exec-1', deviceCommandId: queueOpts.commandId,
+    });
+  });
+
+  // #15416: the insert takes locks the decision could wait behind.
+  it('decides before the execution insert and records after it, before the command', async () => {
+    vi.mocked(resolveRestorePointRequest).mockResolvedValueOnce(BLOCK);
+    await dispatchScriptToDevice({ device: device(), source: { kind: 'saved', script: savedScript() } });
+    const order = [resolveRestorePointRequest, db.insert, recordRestorePointRequest, queueCommand]
+      .map((fn) => vi.mocked(fn as () => unknown).mock.invocationCallOrder[0]!);
+    expect(order).toEqual([...order].sort((x, y) => x - y));
   });
 
   it('stamps the block before encryption, so it reaches the queued payload', async () => {
-    vi.mocked(buildRestorePointRequest).mockResolvedValueOnce(BLOCK);
+    vi.mocked(resolveRestorePointRequest).mockResolvedValueOnce(BLOCK);
     await dispatchScriptToDevice({ device: device(), source: { kind: 'saved', script: savedScript() } });
     const encrypted = vi.mocked(encryptSensitivePayloadFields).mock.calls[0]![1] as Record<string, unknown>;
     expect(encrypted.restorePoint).toEqual(BLOCK);
@@ -167,33 +174,44 @@ describe('script restore-point stamping (#4756)', () => {
     expect('restorePoint' in queued).toBe(false);
   });
 
-  it('a resolution failure discards the pending execution row and rejects', async () => {
-    vi.mocked(buildRestorePointRequest).mockRejectedValueOnce(new Error('db down'));
-    mockDiscardDelete();
+  it('a resolution failure rejects before any row is written', async () => {
+    vi.mocked(resolveRestorePointRequest).mockRejectedValueOnce(new Error('db down'));
     await expect(
       dispatchScriptToDevice({ device: device(), source: { kind: 'saved', script: savedScript() } }),
     ).rejects.toThrow('db down');
+    expect(db.insert).not.toHaveBeenCalled();
+    expect(recordRestorePointRequest).not.toHaveBeenCalled();
+    expect(queueCommand).not.toHaveBeenCalled();
+  });
+
+  it('a failed ledger insert discards the pending execution row and queues nothing', async () => {
+    vi.mocked(resolveRestorePointRequest).mockResolvedValueOnce(BLOCK);
+    vi.mocked(recordRestorePointRequest).mockRejectedValueOnce(new Error('no ledger'));
+    mockDiscardDelete();
+    await expect(
+      dispatchScriptToDevice({ device: device(), source: { kind: 'saved', script: savedScript() } }),
+    ).rejects.toThrow('no ledger');
     expect(db.delete).toHaveBeenCalledTimes(1);
     expect(queueCommand).not.toHaveBeenCalled();
   });
 
   it('discards the requested ledger row when queueCommand throws', async () => {
-    vi.mocked(buildRestorePointRequest).mockResolvedValueOnce(BLOCK);
+    vi.mocked(resolveRestorePointRequest).mockResolvedValueOnce(BLOCK);
     vi.mocked(queueCommand).mockRejectedValueOnce(new Error('insert failed'));
     mockDiscardDelete();
     await expect(
       dispatchScriptToDevice({ device: device(), source: { kind: 'saved', script: savedScript() } }),
     ).rejects.toThrow('insert failed');
-    expect(discardRestorePointRequest).toHaveBeenCalledWith(BLOCK);
+    expect(discardRecordedRestorePointRequest).toHaveBeenCalledWith(BLOCK);
   });
 
   it('discards the requested ledger row when queueCommand returns no row', async () => {
-    vi.mocked(buildRestorePointRequest).mockResolvedValueOnce(BLOCK);
+    vi.mocked(resolveRestorePointRequest).mockResolvedValueOnce(BLOCK);
     vi.mocked(queueCommand).mockResolvedValueOnce(null as any);
     mockDiscardDelete();
     const r = await dispatchScriptToDevice({ device: device(), source: { kind: 'saved', script: savedScript() } });
     expect(r.ok).toBe(false);
-    expect(discardRestorePointRequest).toHaveBeenCalledWith(BLOCK);
+    expect(discardRecordedRestorePointRequest).toHaveBeenCalledWith(BLOCK);
   });
 });
 

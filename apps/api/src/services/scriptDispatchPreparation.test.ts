@@ -1,0 +1,79 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('../db', () => ({
+  db: { select: vi.fn() },
+  getCurrentDbAccessContext: vi.fn(),
+  runOutsideDbContext: vi.fn((fn: () => unknown) => fn()),
+  withDbTransactionIfHeld: vi.fn((fn: () => unknown) => fn()),
+  withSystemDbAccessContext: vi.fn((fn: () => unknown) => fn()),
+}));
+vi.mock('./restorePointRequest', () => ({ resolveRestorePointRequest: vi.fn() }));
+vi.mock('./scriptRequesterAuthority', () => ({ devicesOutsideRequesterScriptAuthority: vi.fn() }));
+vi.mock('./tenantWorkEligibility', () => ({ deviceTenantAcceptsCommand: vi.fn() }));
+
+import { db, getCurrentDbAccessContext, runOutsideDbContext, withDbTransactionIfHeld } from '../db';
+import { resolveRestorePointRequest } from './restorePointRequest';
+import { prepareScriptDispatches, preparedFactsFor, StaleScriptPreparationError } from './scriptDispatchPreparation';
+import { devicesOutsideRequesterScriptAuthority } from './scriptRequesterAuthority';
+import { readInSystemContext } from './systemReadContext';
+import { deviceTenantAcceptsCommand } from './tenantWorkEligibility';
+
+const device = (id: string) => ({ id, orgId: 'org-a', siteId: 'site-1', osType: 'windows' as const });
+const run = { source: { kind: 'saved', script: { name: 'Cleanup' } }, createdBy: 'user-1', triggeredBy: 'user-1' } as never;
+const BLOCK = { requestId: 'req-1', enabled: true } as never;
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.mocked(getCurrentDbAccessContext).mockReturnValue(undefined);
+  vi.mocked(db.select).mockReturnValue({ from: () => ({ where: () => ({ limit: async () => [{ id: 'user-1' }] }) }) } as never);
+  vi.mocked(deviceTenantAcceptsCommand).mockResolvedValue(true);
+  vi.mocked(devicesOutsideRequesterScriptAuthority).mockResolvedValue(new Set());
+  vi.mocked(resolveRestorePointRequest).mockResolvedValue(BLOCK);
+});
+
+describe('readInSystemContext', () => {
+  it('joins a held system context, in a savepoint', async () => {
+    vi.mocked(getCurrentDbAccessContext).mockReturnValue({ scope: 'system' } as never);
+    expect(await readInSystemContext(async () => 1)).toBe(1);
+    expect(withDbTransactionIfHeld).toHaveBeenCalledTimes(1);
+    expect(runOutsideDbContext).not.toHaveBeenCalled();
+  });
+
+  it.each([undefined, { scope: 'organization' }, { scope: 'partner' }])('opens its own system context from %o', async (held) => {
+    vi.mocked(getCurrentDbAccessContext).mockReturnValue(held as never);
+    expect(await readInSystemContext(async () => 1)).toBe(1);
+    expect(runOutsideDbContext).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('prepareScriptDispatches', () => {
+  it('reads every fact for a device', async () => {
+    const prepared = await prepareScriptDispatches(run, [device('d1')]);
+    expect(prepared.get('d1')).toEqual({ ok: true, facts: {
+      device: device('d1'), tenantAccepts: true, actor: { isRealUser: true, requesterOutsideAuthority: false }, restorePoint: BLOCK,
+    } });
+  });
+
+  it('stops at a refusal', async () => {
+    vi.mocked(deviceTenantAcceptsCommand).mockResolvedValueOnce(false);
+    vi.mocked(devicesOutsideRequesterScriptAuthority).mockResolvedValueOnce(new Set(['d2']));
+    const prepared = await prepareScriptDispatches(run, [device('d1'), device('d2')]);
+    expect(prepared.get('d1')).toMatchObject({ ok: true, facts: { tenantAccepts: false } });
+    expect(prepared.get('d2')).toMatchObject({ ok: true, facts: { actor: { requesterOutsideAuthority: true } } });
+    expect(resolveRestorePointRequest).not.toHaveBeenCalled();
+  });
+
+  it('keeps a failed read to its own device, and dispatch rethrows it', async () => {
+    const failure = new Error('db down');
+    vi.mocked(resolveRestorePointRequest).mockRejectedValueOnce(failure);
+    const prepared = await prepareScriptDispatches(run, [device('d1'), device('d2')]);
+    expect(() => preparedFactsFor(prepared.get('d1')!, device('d1'))).toThrow(failure);
+    expect(preparedFactsFor(prepared.get('d2')!, device('d2')).restorePoint).toBe(BLOCK);
+  });
+
+  it.each([{ id: 'other' }, { orgId: 'org-b' }, { siteId: 'site-2' }, { osType: 'linux' as const }])(
+    'refuses facts read for something else: %o', async (changed) => {
+      const prepared = await prepareScriptDispatches(run, [device('d1')]);
+      expect(() => preparedFactsFor(prepared.get('d1')!, { ...device('d1'), ...changed })).toThrow(StaleScriptPreparationError);
+    });
+});

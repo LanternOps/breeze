@@ -205,8 +205,8 @@ export async function aiQueueCommand(
   const aiOrigin = requireAiOrigin(auth, toolName);
   if (refuseRawNetworkIsolation(type, payload)) throw new RawNetworkIsolationCommandError(toolName);
   await assertAiRemoteToolsAllowed(deviceId, type);
-  const { bitlockerSuspend: _suspend, preread: _preread, ...forwarded } = options as typeof options & {
-    bitlockerSuspend?: unknown; preread?: unknown;
+  const { preread: _preread, bitlockerSuspend: _serverOnly, ...forwarded } = options as typeof options & {
+    preread?: unknown; bitlockerSuspend?: unknown;
   };
   return queueCommand(deviceId, type, payload, userId, { ...forwarded, aiOrigin });
 }
