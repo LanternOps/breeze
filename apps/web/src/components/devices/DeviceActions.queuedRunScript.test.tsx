@@ -9,10 +9,9 @@ import type { Device } from './deviceTypes';
 // decommissioned device, and a run queued against an offline device is
 // delivered when it next checks in. So the device page gates it the way the
 // list row menu and grid card do (isCommandQueueable), and says before the
-// click that it will wait. The power actions (reboot, safe mode, shutdown) and
-// Refresh deliberately stay online-only on this page: a reboot that fires hours
-// later is a separate product call. They are pinned here so changing that is a
-// conscious decision.
+// click that it will wait. Reboot follows the same rule
+// (DeviceActions.queuedReboot.test.tsx). Safe mode, shutdown and Refresh stay
+// online-only on this page, pinned here and there.
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
@@ -108,18 +107,6 @@ describe('header (md and up)', () => {
     expect(onAction).toHaveBeenCalledWith('run-script', onlineDevice);
   });
 
-  it('offline: the Power menu (reboot, safe mode, shutdown) stays disabled', async () => {
-    const onAction = vi.fn();
-    render(<DeviceActions device={offlineDevice} onAction={onAction} />);
-    const power = screen.getByRole('button', { name: /^power$/i });
-    expect(power).toHaveAttribute('aria-disabled', 'true');
-    expect(power).toHaveAttribute('title', 'Device is offline');
-    await userEvent.click(power);
-    expect(screen.queryByRole('menuitem', { name: /^reboot$/i })).toBeNull();
-    expect(screen.queryByRole('menuitem', { name: /shut ?down/i })).toBeNull();
-    expect(onAction).not.toHaveBeenCalled();
-  });
-
   it('offline: Refresh in the overflow menu stays disabled', async () => {
     const onAction = vi.fn();
     render(<DeviceActions device={offlineDevice} onAction={onAction} />);
@@ -145,7 +132,7 @@ describe('phone width', () => {
     window.matchMedia = originalMatchMedia;
   });
 
-  it('offline: More actions offers Run script when online; Reboot, Safe Mode, Shutdown and Refresh stay disabled', async () => {
+  it('offline: More actions offers Run script when online; Safe Mode, Shutdown and Refresh stay disabled', async () => {
     const onAction = vi.fn();
     render(<DeviceActions device={offlineDevice} onAction={onAction} />);
     await userEvent.click(screen.getByTestId('device-actions-menu'));
@@ -154,7 +141,7 @@ describe('phone width', () => {
     expect(runScript).toHaveAccessibleDescription(QUEUED_HINT);
     // An item's name is its label; a disabled one adds its reason below.
     const menuItem = (label: string) => screen.queryByRole('menuitem', { name: new RegExp(`^${label}\\s*Device is offline$`) });
-    for (const label of ['Reboot', 'Reboot in safe mode', 'Shut down', 'Refresh']) {
+    for (const label of ['Reboot in safe mode', 'Shut down', 'Refresh']) {
       const item = menuItem(label);
       expect(item, label).not.toBeNull();
       expect(item).toHaveAttribute('aria-disabled', 'true');

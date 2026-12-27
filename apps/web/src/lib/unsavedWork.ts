@@ -25,6 +25,8 @@ export interface UnsavedWork {
 
 // How long a confirmed Leave stays armed waiting for its navigation to start.
 const LEAVING_GRACE_MS = 1000;
+// How long the `beforeunload` of a mail or phone link may take to come. Chromium raises it inside the click.
+const OTHER_PROGRAM_GRACE_MS = 500;
 
 /** A history entry. `key` is the browser's name for it, and missing where it has no Navigation API. */
 type HistoryEntry = { href: string; state: unknown; key: string | null };
@@ -52,7 +54,7 @@ let returning: boolean | 1 | -1 = false;
 
 // Set once the person chose Leave, so the navigation that follows does not ask
 // again. It is only good for that one navigation: if none follows (another
-// handler cancels the click, or the link is mailto:/tel:), it is cleared after
+// handler cancels the click), it is cleared after
 // LEAVING_GRACE_MS so the next real attempt to leave still asks (#12750). So it
 // is when the navigation did start, but the page is still there after it.
 let leaving = false;
@@ -61,6 +63,16 @@ const setLeaving = (value: boolean) => {
   leaving = value;
   clearTimeout(leavingTimer);
   leavingTimer = value ? setTimeout(() => { leaving = false; }, LEAVING_GRACE_MS) : undefined;
+};
+
+// Set by a click on a mail or phone link. It opens another program and the page stays, but the browser
+// raises `beforeunload` for it. That one passes; a navigation is still asked about, unlike with `leaving`.
+let opensProgram = false;
+let opensProgramTimer: ReturnType<typeof setTimeout> | undefined;
+const setOpensProgram = (value: boolean) => {
+  opensProgram = value;
+  clearTimeout(opensProgramTimer);
+  opensProgramTimer = value ? setTimeout(() => { opensProgram = false; }, OTHER_PROGRAM_GRACE_MS) : undefined;
 };
 
 /** Learns the address of the page on screen; a page may rewrite it without an event, so each render calls it. */
@@ -136,9 +148,14 @@ function onPopState(): boolean {
 }
 
 function onClick(e: MouseEvent): void {
+  setOpensProgram(false);
   if (leaving || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
   const link = e.target instanceof Element ? e.target.closest('a') : null;
   if (!link?.href || link.hasAttribute('download') || (link.target && link.target !== '_self')) return;
+  if (link.protocol === 'mailto:' || link.protocol === 'tel:') {
+    setOpensProgram(true);
+    return;
+  }
   if (link.href.includes('#') && samePage(link.href, location.href)) return; // in-page anchor
   if (confirmLeave()) return;
   e.preventDefault();
@@ -147,6 +164,7 @@ function onClick(e: MouseEvent): void {
 
 /** Any other soft navigation, and the start of one that was confirmed. */
 function onAstroNavigation(e: Event): void {
+  setOpensProgram(false);
   // Held: the navigation did start, and a slow fetch that falls back to a full
   // page load must not raise a second, browser prompt.
   if (!confirmLeave({ hold: true })) e.preventDefault();
@@ -155,7 +173,8 @@ function onAstroNavigation(e: Event): void {
 }
 
 function onBeforeUnload(e: BeforeUnloadEvent): void {
-  if (!leaving && held.some((w) => w.dirty())) e.preventDefault();
+  if (!leaving && !opensProgram && held.some((w) => w.dirty())) e.preventDefault();
+  setOpensProgram(false);
   // A file that the browser downloads leaves the page here, and Back can restore it as it was.
   letLeaveExpire();
 }
@@ -188,6 +207,7 @@ function stopListening(): void {
   document.removeEventListener('astro:after-swap', pageIsGone);
   document.removeEventListener('click', onClick, true);
   setLeaving(false);
+  setOpensProgram(false);
   returning = false;
   page = null;
 }

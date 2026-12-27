@@ -13,7 +13,7 @@ vi.mock('../../stores/auth', () => ({
 }));
 vi.mock('../../lib/runAction', () => ({ runAction: vi.fn(), handleActionError: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
-vi.mock('@/lib/i18n', () => ({ default: {} }));
+vi.mock('@/lib/i18n', () => ({ default: {}, i18n: {}, getFallbackFormattingLocale: () => 'en-US' }));
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
     t: (key: string, options?: { owner?: string }) => (options?.owner ? `${key}[${options.owner}]` : key),
@@ -80,6 +80,7 @@ describe('PartnerServicePrincipalsPage scope presets (#8173)', () => {
   it('re-enables Save once the provisioning preset has an expiry and source CIDR', async () => {
     await openCreate();
     fireEvent.click(screen.getByTestId('scope-preset-provisioning'));
+    fireEvent.change(screen.getByText('partnerServicePrincipals.name').querySelector('input')!, { target: { value: 'Sync' } });
     fireEvent.change(screen.getByText('partnerServicePrincipals.sourceCidrs').querySelector('textarea')!, {
       target: { value: '203.0.113.0/24' },
     });

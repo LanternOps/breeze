@@ -77,7 +77,7 @@ export function RowActions<Row, Q>({ row, rowId, rowLabel, actions, permits, get
     const reason = reasonFor(action, row);
     return {
       id: action.id,
-      label: action.label,
+      label: action.rowLabel?.(row) ?? action.label,
       description: reason ?? undefined,
       disabled: reason !== null,
       tone: action.confirm === 'destructive' ? 'destructive' : 'default',
@@ -101,7 +101,7 @@ export function RowActions<Row, Q>({ row, rowId, rowLabel, actions, permits, get
           onClick={() => run(primary)}
           data-testid={`${testId}-inline-${primary.id}-${rowId}`}
         >
-          {primary.label}
+          {primary.rowLabel?.(row) ?? primary.label}
         </button>
       )}
       <ActionMenu

@@ -214,10 +214,22 @@ describe('the device as it is now', () => {
     expect(screen.getByTestId('ticket-endpoint-status')).toHaveTextContent('Offline');
   });
 
-  it.each([['shutdown', /shut ?down/i], ['reboot', /reboot/i]])('says in the question that %s is not possible any more', async (id, button) => {
+  it('turns the reboot question into the waiting one when the device is offline by now', async () => {
     await show();
     const give = held();
-    pick(await openMenu(), id);
+    pick(await openMenu(), 'reboot');
+    const dialog = await screen.findByRole('dialog');
+    await give({ ...DEVICE, status: 'offline' });
+    expect(within(dialog).queryByRole('alert')).toBeNull();
+    expect(dialog).toHaveTextContent('is not online. The reboot is queued and runs when the device checks in again.');
+    expect(within(dialog).getByRole('button', { name: 'Reboot when online' })).not.toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('says in the question that shut down is not possible any more', async () => {
+    const button = /shut ?down/i;
+    await show();
+    const give = held();
+    pick(await openMenu(), 'shutdown');
     const dialog = await screen.findByRole('dialog');
     const confirm = () => within(dialog).getByRole('button', { name: button });
     expect(confirm()).toHaveAttribute('aria-disabled', 'true');
@@ -227,6 +239,21 @@ describe('the device as it is now', () => {
     expect(confirm()).toHaveAttribute('aria-disabled', 'true');
     fireEvent.click(confirm());
     expect(calls('POST')).toEqual([]);
+  });
+
+  it('says that a reboot is already waiting and where to cancel it', async () => {
+    answers['POST /devices/dev-1/commands'] = () => Response.json(
+      { error: 'A reboot is already waiting for this device', code: 'ALREADY_PENDING', commandId: 'c1' }, { status: 409 },
+    );
+    answers['GET /devices/dev-1'] = () => ({ ...DEVICE, status: 'offline' });
+    await show();
+    pick(await openMenu(), 'reboot');
+    const confirm = () => within(screen.getByRole('dialog')).getByRole('button', { name: 'Reboot when online' });
+    await waitFor(() => expect(confirm()).not.toHaveAttribute('aria-disabled', 'true'));
+    fireEvent.click(confirm());
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith({
+      type: 'warning', message: expect.stringMatching(/^A reboot is already waiting for .*Queued actions on the device's Overview tab\.$/),
+    }));
   });
 
   it('asks the question as before when the state allows it', async () => {

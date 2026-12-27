@@ -115,7 +115,7 @@ export function FilterBar({
   };
 
   const activeCount = (filter?.conditions.length ?? 0) + (state.unreadable ? 1 : 0);
-  const clearable = activeCount > 0 || state.search !== '';
+  const clearable = activeCount > 0 || state.search !== '' || presetChip?.clearedWithFilters === true;
 
   // A dialog the page opens from here must not have the drawer over it.
   const closingDrawer = (run: () => void) => () => {

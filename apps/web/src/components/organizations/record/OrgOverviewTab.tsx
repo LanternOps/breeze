@@ -4,9 +4,12 @@ import { useTranslation } from 'react-i18next';
 import { resolveAlertTitle } from '@breeze/shared';
 import { formatDateOnly, utcDateOnly } from '@/lib/dateOnly';
 import { formatDateTime } from '@/lib/dateTimeFormat';
-import { formatCurrency, formatNumber } from '@/lib/i18n/format';
+import { formatNumber } from '@/lib/i18n/format';
 import { useAuditActionFormatter } from '@/lib/auditFormat';
 import type { AlertRow, AlertsFeedData, AuditLogEntry } from '@/components/dashboard/types';
+import { auditResourceLink } from '@/components/audit/auditResourceLink';
+import { amountsByCode, formatByCurrency } from '@/components/billing/shared/format';
+import { UserLink } from '@/components/remote/UserLink';
 import { EntityLink } from '@/components/shared/EntityLink';
 import { encodeAlertsHash, type AlertsLink } from '@/components/alerts/alertsHash';
 import AlertSubjectChip, { isDeviceAlert } from '@/components/alerts/AlertSubjectChip';
@@ -108,10 +111,26 @@ const CRITICAL_ALERTS = { status: ['active', 'acknowledged'], severity: ['critic
 const CRITICAL_ALERTS_PATH = `/alerts?status=${CRITICAL_ALERTS.status.join(',')}&severity=${CRITICAL_ALERTS.severity.join(',')}&limit=10`;
 /** Every device state but removed, in the order the strip shows them. */
 const DEVICE_STATES = ['online', 'offline', 'maintenance', 'quarantined', 'updating', 'pending'] as const;
+/** The figures of the Invoices tab: the summary has one sum over every currency, which is no amount. */
+const INVOICE_TOTALS_PATH = '/invoices/totals';
 const RECENT_ACTIVITY_PATH = '/audit-logs/logs?limit=20&skipCount=true';
 
 /** Feed timestamps: date plus minute-precision time (no seconds). */
 const FEED_TIME_FORMAT = { dateStyle: 'medium', timeStyle: 'short' } as const;
+
+interface OutstandingInvoices {
+  byCurrency: Array<{ code: string; amount: number }>;
+  fallbackCurrencyCode: string | null;
+}
+
+/** Throws for an answer without amounts, so that the feed reads as failed. */
+function outstandingFrom(body: Record<string, unknown>): OutstandingInvoices {
+  const data = body.data as { outstanding?: unknown; fallbackCurrencyCode?: unknown } | undefined;
+  if (!Array.isArray(data?.outstanding)) throw new Error('Malformed invoice totals');
+  const byCurrency = amountsByCode(data.outstanding);
+  if (byCurrency.some(({ amount }) => !Number.isFinite(amount))) throw new Error('Malformed invoice amount');
+  return { byCurrency, fallbackCurrencyCode: typeof data.fallbackCurrencyCode === 'string' ? data.fallbackCurrencyCode : null };
+}
 
 /** `null` = still loading; `'failed'` = we could not find out; otherwise rows. */
 type FeedState<T> = T | 'failed' | null;
@@ -186,6 +205,18 @@ function StatContainer({
 }
 
 /**
+ * Whether the actor has a row in Settings, Users. An agent or a key has an id
+ * without one, and so has a customer of the portal or of AI for Office, whom
+ * the log calls a user as well. The details name such a customer, under one of
+ * two keys; the `portal.` actions do not, and only a customer writes them.
+ */
+const isStaffAction = (row: AuditLogEntry): boolean =>
+  row.user?.role === 'user' &&
+  !row.action.startsWith('portal.') &&
+  row.details?.principal !== 'portal_user' &&
+  row.details?.principalType !== 'portal_user';
+
+/**
  * The record's landing tab, in two tiers.
  *
  * Tier 1, the fleet strip, answers "is this customer OK": devices online and
@@ -222,6 +253,8 @@ export default function OrgOverviewTab({
   const [alerts, setAlerts] = useState<FeedState<AlertsFeedData>>(null);
   const activityLatest = useLatest<AuditLogEntry[] | 'failed'>();
   const alertsLatest = useLatest<AlertsFeedData | 'failed'>();
+  const [outstanding, setOutstanding] = useState<FeedState<OutstandingInvoices>>(null);
+  const outstandingLatest = useLatest<OutstandingInvoices | 'failed'>();
 
   const loadFeeds = useCallback(async () => {
     // The two feeds are independent: one failing (a tech without audit:read
@@ -257,6 +290,24 @@ export default function OrgOverviewTab({
     void loadFeeds();
   }, [loadFeeds, orgId, archived]);
 
+  const showsInvoices = !archived && mode === 'native' && summary?.invoices !== undefined;
+  const loadOutstanding = useCallback(async () => {
+    if (!showsInvoices) return;
+    const result = await outstandingLatest.run(loadFeed(orgFetch(INVOICE_TOTALS_PATH), outstandingFrom, 'invoice totals'));
+    if (result !== undefined) setOutstanding(result);
+  }, [showsInvoices, orgFetch, outstandingLatest]);
+  useEffect(() => {
+    setOutstanding(null);
+    void loadOutstanding();
+  }, [loadOutstanding, orgId]);
+
+  /** Every Retry on the tab. An amount that is there stays until the new one is. */
+  const retry = () => {
+    setOutstanding((prev) => (prev === 'failed' ? null : prev));
+    void loadFeeds();
+    void loadOutstanding();
+  };
+
   /** A tab target survives only if this user can open that tab. */
   const resolveTarget = (target: StatTarget | null): StatTarget | null =>
     target && 'tab' in target && !tabs.includes(target.tab) ? null : target;
@@ -282,7 +333,7 @@ export default function OrgOverviewTab({
     [orgId, orgName, t],
   );
 
-  /** `/alerts?orgId=` switches the organization and drops the hash, so the click switches first and keeps the filter. */
+  /** The click switches first; in a new tab `/alerts?orgId=` switches by itself. Both keep the filter. */
   const criticalAlertsHash = encodeAlertsHash(CRITICAL_ALERTS);
   const openCriticalAlerts = (event: MouseEvent<HTMLAnchorElement>) => switchToOrgFirst(event, `/alerts${criticalAlertsHash}`);
 
@@ -393,18 +444,17 @@ export default function OrgOverviewTab({
     });
   }
   if (summary?.invoices) {
-    const outstanding = Number(summary.invoices.outstanding);
     const overdue = summary.invoices.overdueCount > 0;
     account.push({
       key: 'invoices',
       label: t('orgRecord.overview.account.invoices'),
       target: { tab: 'billing' },
-      // The API sends a decimal STRING so cents survive the wire; only the
-      // display crosses into float, and a malformed value degrades to the raw
-      // string rather than rendering "NaN".
-      value: Number.isFinite(outstanding)
-        ? formatCurrency(outstanding, summary.invoices.currencyCode ?? 'USD')
-        : summary.invoices.outstanding,
+      // One amount for each currency; never the summary's sum over all of them.
+      value: outstanding === null
+        ? '…'
+        : outstanding === 'failed'
+          ? t('orgRecord.overview.account.invoicesFailed')
+          : formatByCurrency(outstanding.byCurrency, outstanding.fallbackCurrencyCode ?? summary.invoices.currencyCode),
       sub: overdue
         ? t('orgRecord.overview.tiles.invoicesOverdue', { count: summary.invoices.overdueCount })
         : summary.invoices.nextDueAt
@@ -508,22 +558,34 @@ export default function OrgOverviewTab({
             </h2>
             <div className="grid grid-cols-1 gap-1 rounded-lg border bg-card p-1 sm:grid-cols-2 2xl:grid-cols-4">
               {visibleAccount.map((stat) => (
-                <StatContainer
-                  key={stat.key}
-                  target={resolveTarget(stat.target)}
-                  testId={`org-overview-stat-${stat.key}`}
-                  className="block rounded-md px-3 py-2"
-                >
-                  <span className="block text-xs text-muted-foreground">{stat.label}</span>
-                  <span className="block text-sm font-semibold tabular-nums">{stat.value}</span>
-                  {stat.sub && (
-                    <span
-                      className={`block text-xs ${stat.subTone ? TONE_CLASS[stat.subTone] : 'text-muted-foreground'}`}
+                <div key={stat.key} className="flex flex-col">
+                  <StatContainer
+                    target={resolveTarget(stat.target)}
+                    testId={`org-overview-stat-${stat.key}`}
+                    className="block grow rounded-md px-3 py-2"
+                  >
+                    <span className="block text-xs text-muted-foreground">{stat.label}</span>
+                    <span className="block text-sm font-semibold tabular-nums">{stat.value}</span>
+                    {stat.sub && (
+                      <span
+                        className={`block text-xs ${stat.subTone ? TONE_CLASS[stat.subTone] : 'text-muted-foreground'}`}
+                      >
+                        {stat.sub}
+                      </span>
+                    )}
+                  </StatContainer>
+                  {/* Beside the link, not in it. */}
+                  {stat.key === 'invoices' && outstanding === 'failed' && (
+                    <button
+                      type="button"
+                      data-testid="org-overview-invoices-retry"
+                      onClick={() => void loadOutstanding()}
+                      className="self-start px-3 pb-2 text-xs text-primary hover:underline"
                     >
-                      {stat.sub}
-                    </span>
+                      {t('orgRecord.actions.retry')}
+                    </button>
                   )}
-                </StatContainer>
+                </div>
               ))}
             </div>
           </section>
@@ -553,7 +615,7 @@ export default function OrgOverviewTab({
           ) : alerts === 'failed' ? (
             <div data-testid="org-overview-critical-alerts-failed" className="px-4 py-4 text-sm">
               <p className="text-muted-foreground">{t('orgRecord.overview.criticalAlerts.failed')}</p>
-              <button type="button" onClick={() => void loadFeeds()} className="mt-2 text-xs text-primary hover:underline">
+              <button type="button" onClick={retry} className="mt-2 text-xs text-primary hover:underline">
                 {t('orgRecord.actions.retry')}
               </button>
             </div>
@@ -566,7 +628,7 @@ export default function OrgOverviewTab({
                 type="button"
                 onClick={() => {
                   onReadSummaryAgain?.();
-                  void loadFeeds();
+                  retry();
                 }}
                 className="mt-2 text-xs text-primary hover:underline"
               >
@@ -644,7 +706,7 @@ export default function OrgOverviewTab({
           ) : activity === 'failed' ? (
             <div data-testid="org-overview-activity-failed" className="px-4 py-4 text-sm">
               <p className="text-muted-foreground">{t('orgRecord.overview.activity.failed')}</p>
-              <button type="button" onClick={() => void loadFeeds()} className="mt-2 text-xs text-primary hover:underline">
+              <button type="button" onClick={retry} className="mt-2 text-xs text-primary hover:underline">
                 {t('orgRecord.actions.retry')}
               </button>
             </div>
@@ -652,19 +714,39 @@ export default function OrgOverviewTab({
             <p className="px-4 py-4 text-sm text-muted-foreground">{t('orgRecord.overview.activity.empty')}</p>
           ) : (
             <ul className="max-h-80 divide-y overflow-y-auto">
-              {activity.map((row) => (
-                <li key={row.id} className="px-4 py-2 text-sm">
-                  <span className="font-medium">{formatAuditAction(row.action)}</span>
-                  <p className="mt-0.5 text-xs text-muted-foreground">
-                    {[
-                      row.userName ?? row.user?.name,
-                      formatDateTime(row.timestamp ?? row.createdAt ?? '', FEED_TIME_FORMAT),
-                    ]
-                      .filter(Boolean)
-                      .join(' · ')}
-                  </p>
-                </li>
-              ))}
+              {activity.map((row) => {
+                const actor = row.userName ?? row.user?.name;
+                const resourceName = row.resource?.name;
+                const resourceLink = auditResourceLink(
+                  {
+                    action: row.action,
+                    resourceType: row.resource?.type ?? '',
+                    resourceId: row.resource?.id,
+                    details: JSON.stringify(row.details ?? {}),
+                  },
+                  can,
+                );
+                return (
+                  <li key={row.id} className="px-4 py-2 text-sm">
+                    <span className="font-medium">{formatAuditAction(row.action)}</span>
+                    <p className="mt-0.5 text-xs text-muted-foreground">
+                      {actor && (
+                        <>
+                          <UserLink id={isStaffAction(row) ? row.user?.id ?? null : null} name={actor} />
+                          {' · '}
+                        </>
+                      )}
+                      {resourceName && (
+                        <>
+                          {resourceLink ? <EntityLink {...resourceLink} name={resourceName} tone="muted" /> : <span>{resourceName}</span>}
+                          {' · '}
+                        </>
+                      )}
+                      {formatDateTime(row.timestamp ?? row.createdAt ?? '', FEED_TIME_FORMAT)}
+                    </p>
+                  </li>
+                );
+              })}
             </ul>
           )}
         </section>

@@ -28,6 +28,7 @@
       "partnerLevel": "Les approbations des correctifs sont gérées au niveau du partenaire",
       "chooseDeferUntil": "Choisissez la date jusqu’à laquelle reporter le correctif",
       "updateFailed": "Impossible de mettre à jour l’approbation des correctifs",
+      "updateFailedFor": "Impossible de mettre à jour l’approbation de « {{patch}} ».",
       "deferUntilPast": "Choisissez un moment à venir. D'ici là, le correctif n'est pas installé."
     },
     "toast": {
@@ -45,9 +46,9 @@
     "confirm": {
       "title": "Confirmer l’approbation du correctif",
       "selectedRing": "(sans nom)",
-      "messageRingOne": "Approuver le correctif sur {{count}} appareil dans toutes les organisations de l’anneau {{ring}} ?",
-      "messageRingMany": "Approuver le correctif sur {{count}} appareils dans toutes les organisations de l’anneau {{ring}} ?",
-      "messagePartnerWide": "Approuver le correctif pour toutes les organisations de votre partenaire ?"
+      "messageRingOne": "Approuver « {{patch}} » sur {{count}} appareil dans toutes les organisations de l’anneau {{ring}} ?",
+      "messageRingMany": "Approuver « {{patch}} » sur {{count}} appareils dans toutes les organisations de l’anneau {{ring}} ?",
+      "messagePartnerWide": "Approuver « {{patch}} » pour toutes les organisations de votre partenaire ?"
     },
     "checkingAccess": "Vérification de votre accès..."
   },
@@ -269,7 +270,6 @@
   "patchList": {
     "title": "Correctifs",
     "summary": "{{shown}} de {{total}} patchs",
-    "searchPlaceholder": "Rechercher des correctifs...",
     "loading": "Chargement des correctifs...",
     "emptyTitle": "Aucun correctif pour le moment",
     "emptyDescription": "Les correctifs apparaissent ici dès qu’un appareil a été analysé à la recherche de mises à jour.",
@@ -280,6 +280,8 @@
     "errors": {
       "approvePatches": "Impossible d’approuver les correctifs",
       "declinePatches": "Impossible de refuser les correctifs",
+      "bulkInRing": "Dans l’anneau {{ring}} : {{message}}",
+      "bulkInAllRings": "Pour tous les anneaux : {{message}}",
       "loadFailed": "Impossible de charger les correctifs.",
       "staleList": "{{message}} La liste précédemment chargée est affichée ; elle peut être obsolète."
     },
@@ -302,18 +304,6 @@
       "approvedByRingHint": "Les règles de l'anneau approuvent ce correctif et la prochaine exécution planifiée l'installe. Personne n'a à décider.",
       "deferredUntil": "Reporté jusqu'au {{date}}",
       "deferredUndated": "Reporté jusqu'à ce que quelqu'un décide"
-    },
-    "filters": {
-      "allSeverities": "Tous les niveaux de gravité",
-      "allStatus": "Tous les statuts",
-      "moreFilters": "Plus de filtres",
-      "lessFilters": "Moins de filtres",
-      "allSources": "Toutes les sources",
-      "allOs": "Tous OS",
-      "severityLabel": "Gravité",
-      "statusLabel": "État d'approbation",
-      "sourceLabel": "Provenance",
-      "osLabel": "Système d'exploitation"
     },
     "actions": {
       "deploy": "Déployer",
@@ -392,6 +382,35 @@
       "deferredUntil_other": "{{count}} de ces correctifs sont reportés, au plus tard jusqu'au {{date}}. L'approbation met fin au report.",
       "deferredUndated_one": "{{count}} de ces correctifs est reporté sans date de fin. L'approbation met fin au report.",
       "deferredUndated_other": "{{count}} de ces correctifs sont reportés, dont au moins un sans date de fin. L'approbation met fin au report."
+    }
+  },
+  "patchFilters": {
+    "category": "Correctif",
+    "search": "Rechercher par nom, ID de paquet, KB ou CVE",
+    "fields": {
+      "severity": "Gravité",
+      "status": "État d'approbation",
+      "os": "Système d'exploitation",
+      "source": "Provenance"
+    },
+    "os": {
+      "windows": "Windows",
+      "macos": "macOS",
+      "linux": "Linux",
+      "unknown": "Inconnu"
+    },
+    "sources": {
+      "microsoft": "Microsoft",
+      "apple": "Apple",
+      "linux": "Linux",
+      "third_party": "Tiers",
+      "custom": "Personnalisée"
+    },
+    "held": "Retenus indéfiniment",
+    "refused": {
+      "field": "La liste des correctifs n’a pas ce filtre",
+      "operator": "Cette comparaison n’est pas disponible pour ce filtre",
+      "value": "Ce filtre ne connaît pas cette valeur"
     }
   },
   "patchesPage": {
@@ -494,8 +513,7 @@
       "dismiss": "Oublier les correctifs sélectionnés"
     },
     "heldNotice": {
-      "message": "Seuls les correctifs en attente que cet anneau retient indéfiniment sont affichés : ils n’ont pas de date de publication, donc le report ne se termine jamais. Approuvez-les manuellement pour les libérer.",
-      "showAll": "Afficher tous les correctifs"
+      "message": "Seuls les correctifs en attente que cet anneau retient indéfiniment sont affichés : ils n’ont pas de date de publication, donc le report ne se termine jamais. Approuvez-les manuellement pour les libérer."
     }
   },
   "patchJobsList": {
@@ -583,15 +601,6 @@
     "allRings": "Tous les anneaux",
     "ringOption": "{{name}} (Ordre {{order}}, +{{days}}d)",
     "unknownRing": "Anneau sélectionné (nom non chargé)"
-  },
-  "sourceFilterChips": {
-    "sources": {
-      "all": "Tous",
-      "microsoft": "Microsoft",
-      "apple": "Apple",
-      "linux": "Linux",
-      "thirdParty": "Tiers"
-    }
   },
   "updateRingForm": {
     "discardChanges": {

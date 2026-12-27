@@ -144,9 +144,13 @@ type RestoreResult struct {
 	// its storage session ended (Code storage_session_lost): neither
 	// restored nor failed. The resume state is kept, so running the same
 	// restore again picks them up.
-	FilesNotAttempted int      `json:"filesNotAttempted,omitempty"`
-	Warnings          []string `json:"warnings,omitempty"`
-	StagingDir        string   `json:"stagingDir,omitempty"`
+	FilesNotAttempted int `json:"filesNotAttempted,omitempty"`
+	// FilesClashed counts the failed entries whose place in the target holds
+	// another entry of the snapshot (restore_places.go). Restoring again to
+	// the same target cannot help them.
+	FilesClashed int      `json:"filesClashed,omitempty"`
+	Warnings     []string `json:"warnings,omitempty"`
+	StagingDir   string   `json:"stagingDir,omitempty"`
 	// RestoredTo is the absolute folder the files were written under, each
 	// keeping its full original path beneath it (#12736): the TargetPath as
 	// given (the volume root for an in-place restore), or, with no
@@ -563,6 +567,14 @@ func restoreFromSnapshot(ctx context.Context, provider providers.BackupProvider,
 		plans[entry.SDIndex] = plan
 		return plan
 	}
+	places, err := openRestorePlaces(scratch, targetBase)
+	if err != nil {
+		return result, err
+	}
+	defer func() {
+		result.FilesClashed = places.clashed
+		places.close()
+	}()
 	var blocked *restoreIndex
 	if secDescs.active() {
 		if err := dirs.replay(func(batch []SnapshotFile) error {
@@ -605,8 +617,10 @@ func restoreFromSnapshot(ctx context.Context, provider providers.BackupProvider,
 				if err := blocked.put(rel, reason); err != nil {
 					return err
 				}
+			} else {
+				places.claimRestricted(restoreSourcePath(entry))
 			}
-			return ctx.Err()
+			return errors.Join(ctx.Err(), places.failure())
 		}); err != nil {
 			if checkCancelled() {
 				return result, nil
@@ -664,8 +678,19 @@ func restoreFromSnapshot(ctx context.Context, provider providers.BackupProvider,
 		}
 	}
 	linkLeftOut := func(recorded string) (bool, error) {
+		sameName := false
+		if replacedLinks != nil && cfg.EveryLinkRequired {
+			volume, relative, _ := linkPlace(recorded)
+			var err error
+			if sameName, _, err = replacedLinks.Lookup(volume, relative); err != nil {
+				return false, err
+			}
+		}
 		left, err := replacedLinks.leftOut(recorded)
 		if left && cfg.EveryLinkRequired {
+			if !sameName {
+				places.clashed++ // content of another spelling
+			}
 			result.FilesFailed++
 			result.FailedFiles = append(result.FailedFiles, recorded)
 			result.Warnings = append(result.Warnings, fmt.Sprintf("could not recreate the link %s: the backup also holds content at or below its path, and that content is there now", recorded))
@@ -717,6 +742,13 @@ func restoreFromSnapshot(ctx context.Context, provider providers.BackupProvider,
 		callerCtx:      ctx,
 		integrity:      cfg.Integrity,
 		blockedBeneath: blockedBeneath,
+		places:         places,
+	}
+	if err := places.earlier(ctx, &contentFiles, resume, activity); err != nil {
+		if checkCancelled() {
+			return result, nil
+		}
+		return result, err
 	}
 	offset := int64(0)
 	if progressFn != nil {
@@ -745,7 +777,7 @@ func restoreFromSnapshot(ctx context.Context, provider providers.BackupProvider,
 		if activity != nil {
 			activity("processing_files", "Processing snapshot files")
 		}
-		return blockedErr
+		return errors.Join(blockedErr, places.failure())
 	}); err != nil {
 		if err == context.Canceled {
 			return result, nil
@@ -815,7 +847,18 @@ func restoreFromSnapshot(ctx context.Context, provider providers.BackupProvider,
 				switch entry.Kind {
 				case KindSymlink:
 					var linkWarnings []error
-					linkWarnings, entryErr = securefs.InstallSymlink(targetBase, relativeEntry, entry.LinkTarget, entryOwner(entry, applyOwnership))
+					at := &securefs.Placement{Check: places.check(placeEntry, displayPath, relativeEntry)}
+					linkWarnings, entryErr = securefs.InstallSymlinkAt(targetBase, relativeEntry, entry.LinkTarget, entryOwner(entry, applyOwnership), at)
+					record := linkRecord(displayPath, entry.LinkTarget)
+					if taken, ok := errors.AsType[*placeTakenError](entryErr); ok && taken.by.sameContent(record) {
+						entryErr = nil // the link that is there is the same
+					} else if entryErr == nil {
+						record.fresh = !at.Found
+						places.put(placeEntry, relativeEntry, at.Item.ID, record)
+					}
+					if entryErr == nil {
+						places.folders(filepath.Dir(displayPath), filepath.Dir(relativeEntry))
+					}
 					for _, warning := range linkWarnings {
 						result.Warnings = append(result.Warnings, fmt.Sprintf("recreated %s with reduced fidelity: %v", displayPath, warning))
 					}
@@ -847,8 +890,12 @@ func restoreFromSnapshot(ctx context.Context, provider providers.BackupProvider,
 							// so it strips only that bit.
 							mode &^= os.ModeSetuid
 						}
-						entryErr = securefs.InstallDir(targetBase, relativeEntry, mode, entry.ModeBits != 0, entryOwner(entry, applyOwnership), entry.ModTime)
-						if entryErr == nil {
+						at := &securefs.Placement{Check: places.check(placeMetadata, displayPath, relativeEntry)}
+						entryErr = securefs.InstallDirAt(targetBase, relativeEntry, mode, entry.ModeBits != 0, entryOwner(entry, applyOwnership), entry.ModTime, at)
+						if _, shared := errors.AsType[*placeTakenError](entryErr); shared {
+							entryErr = nil // one folder with another one, whose metadata it keeps
+						} else if entryErr == nil {
+							places.claimed(displayPath, relativeEntry, at.Item.ID)
 							// A Hidden or System folder must come back Hidden/System
 							// rather than plain (#5407, #6506). Deferred to a
 							// post-pass below, after every entry is in place.
@@ -870,8 +917,19 @@ func restoreFromSnapshot(ctx context.Context, provider providers.BackupProvider,
 				if entryErr != nil {
 					result.FilesFailed++
 					result.FailedFiles = append(result.FailedFiles, displayPath)
-					result.Warnings = append(result.Warnings, fmt.Sprintf("could not recreate %s: %v", displayPath, entryErr))
+					kind := securefs.ItemLink
+					if entry.Kind == KindDir {
+						kind = securefs.ItemDir
+					}
+					warning := places.explain(displayPath, relativeEntry, kind, entryErr)
+					if warning == "" {
+						warning = fmt.Sprintf("could not recreate %s: %v", displayPath, entryErr)
+					}
+					result.Warnings = append(result.Warnings, warning)
 					continue
+				}
+				if entry.Kind == KindDir {
+					places.folders(displayPath, relativeEntry)
 				}
 				if !skippedExistingPlaceholder && !applyOwnership && entry.Owner != nil {
 					warnOwnership()
@@ -879,7 +937,7 @@ func restoreFromSnapshot(ctx context.Context, provider providers.BackupProvider,
 				result.FilesRestored++
 			}
 
-			return blockedErr
+			return errors.Join(blockedErr, places.failure())
 		}); err != nil {
 			if checkCancelled() {
 				return result, nil
@@ -910,7 +968,7 @@ func restoreFromSnapshot(ctx context.Context, provider providers.BackupProvider,
 	allJunctions := junctions
 	junctions = kept
 	priorWarnings := len(result.Warnings)
-	junctionsSkipped := restoreJunctions(targetBase, junctions, cfg.JunctionTargetsAsCaptured, blockedBeneath, result)
+	junctionsSkipped := restoreJunctions(targetBase, junctions, cfg.JunctionTargetsAsCaptured, blockedBeneath, places, result)
 	// restoreJunctions puts its unsupported-junction summary last.
 	if junctionsSkipped > 0 && len(result.Warnings) > priorWarnings &&
 		strings.Contains(result.Warnings[len(result.Warnings)-1], " junction(s) not recreated:") {
@@ -920,6 +978,12 @@ func restoreFromSnapshot(ctx context.Context, provider providers.BackupProvider,
 		result.Warnings[0] = summary
 		warnings.protected++
 	}
+	if err := places.failure(); err != nil {
+		return result, err
+	}
+	merged := places.note()
+	result.Warnings = append(merged, result.Warnings...)
+	warnings.protected += len(merged)
 	if !cfg.EveryLinkRequired {
 		notes, err := replacedLinks.notes(targetBase, &links, allJunctions)
 		if err != nil {
@@ -1006,8 +1070,9 @@ func restoreFromSnapshot(ctx context.Context, provider providers.BackupProvider,
 		result.Status = "partial"
 	}
 
-	// 7. Clean up staging on success
-	if result.Status == "completed" {
+	// 7. Clean up staging on success, or if only names that clash are left:
+	// another run would skip the restored files and fail the others again.
+	if result.Status == "completed" || places.clashed > 0 && result.FilesFailed == places.clashed {
 		// Nothing left to resume. Release the journal handle first: an open
 		// handle would block removing the staging dir on Windows.
 		resume.discard()
@@ -1794,12 +1859,15 @@ type restoreIndex struct {
 	end   int64
 }
 
-func newRestoreIndex(dir string) (*restoreIndex, error) {
+func newRestoreIndex(dir string) (*restoreIndex, error) { return newRestoreIndexOf(dir, 1<<20) }
+
+// newRestoreIndexOf holds eight bytes for each head in memory.
+func newRestoreIndexOf(dir string, heads int) (*restoreIndex, error) {
 	f, err := os.CreateTemp(dir, "restore-index-*")
 	if err != nil {
 		return nil, extsort.WriteError(dir, 0, err)
 	}
-	return &restoreIndex{f: f, seed: maphash.MakeSeed(), heads: make([]int64, 1<<20)}, nil
+	return &restoreIndex{f: f, seed: maphash.MakeSeed(), heads: make([]int64, heads)}, nil
 }
 func (x *restoreIndex) close() { closeRestoreScratchFile(x.f) }
 func (x *restoreIndex) bucket(k string) uint64 {
