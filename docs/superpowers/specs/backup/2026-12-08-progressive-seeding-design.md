@@ -355,7 +355,9 @@ records the view and shows it.
   ordinary one, which no window ends. This is one turn: whatever comes of it, the next one
   may go in parts again. Only a job that ended before it started gives the turn back. The
   closing job keeps the number of such files and the job that has the turn. Unreadable
-  files and files that were set aside do not cause it.
+  files and files that were set aside do not cause it. If the ordinary backup ends partial
+  because of another file, it stores the large file in its own restore point but is no base,
+  so the next backup starts from the closing part again.
 
 ## 3. Schema and protocol
 

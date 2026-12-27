@@ -4747,7 +4747,8 @@ describe('backup command_result non-terminal guards (guard ordering integration)
       status: 'partial', seedSeriesId: null, seedOrdinal: 1, seedBaseEpoch: 0, seedCoverageKind: 'selection_complete',
       snapshot: { id: 'new', coverage: { seriesId: null, ordinal: 1, ...(outstanding === undefined ? {} : { outstanding }) } },
     })));
-    expect(backupCommandResultSchema.parse(queued).snapshot?.coverage).toEqual({ seriesId: null, ordinal: 1, tooLargeFiles });
+    const listedFiles = Array.isArray(outstanding) ? outstanding.length : undefined;
+    expect(backupCommandResultSchema.parse(queued).snapshot?.coverage).toEqual({ seriesId: null, ordinal: 1, tooLargeFiles, listedFiles });
     expect(JSON.stringify(queued)).not.toContain('"path"');
   });
 
