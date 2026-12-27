@@ -120,6 +120,17 @@ describe('an expired principal or key', () => {
     expect(screen.getByTestId('revoke-key-k1')).toBeEnabled();
   });
 
+  it.each([['not expired', null], ['also expired', PAST]])('says that a disabled principal is disabled, %s', async (_, expiresAt) => {
+    await renderPage(principal({ status: 'disabled', expiresAt }));
+    off('issue-key-p1', /service principal is disabled/i);
+  });
+
+  it('gives no reason on an active principal of the owner', async () => {
+    await renderPage(principal());
+    expect(screen.getByTestId('issue-key-p1')).toBeEnabled();
+    expect(screen.getByTestId('issue-key-p1').closest('[title]')).toBeNull();
+  });
+
   it('does not offer Rotate on an expired key, says why, and still offers Revoke and Issue', async () => {
     await renderPage(principal({ keys: [key({ expiresAt: PAST }), key({ id: 'k2', name: 'Fresh', expiresAt: FUTURE })] }));
     off('rotate-key-k1', /expired key cannot be rotated/i);

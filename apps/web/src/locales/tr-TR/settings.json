@@ -241,6 +241,7 @@
     "unknownOwner": "Bilinmeyen kullanıcı",
     "ownerOnlyTooltip": "Yalnızca {{owner}} anahtar verebilir veya döndürebilir",
     "principalExpiredTooltip": "Bu hizmet sorumlusunun süresi doldu. Önce daha ileri bir bitiş tarihi gerekir.",
+    "principalDisabledTooltip": "Bu hizmet sorumlusu devre dışı. Önce etkinleştirilmesi gerekir.",
     "keyExpiredTooltip": "Süresi dolmuş bir anahtar döndürülemez.",
     "ownerOnlyScopeTooltip": "Yalnızca {{owner}} kapsam ekleyebilir",
     "ownerOnlyEditNotice": "Bu sorumluyu yeniden adlandırabilir, daraltabilir veya süresini kısaltabilirsiniz. Yalnızca {{owner}} kapsam ekleyebilir, süresini uzatabilir veya kaynak IP'lerini genişletebilir.",

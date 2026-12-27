@@ -241,6 +241,7 @@
     "unknownOwner": "Usuário desconhecido",
     "ownerOnlyTooltip": "Somente {{owner}} pode emitir ou rotacionar chaves",
     "principalExpiredTooltip": "Esta entidade de serviço expirou. Primeiro ela precisa de uma data de expiração posterior.",
+    "principalDisabledTooltip": "Esta entidade de serviço está desabilitada. Primeiro é preciso habilitá-la.",
     "keyExpiredTooltip": "Uma chave expirada não pode ser rotacionada.",
     "ownerOnlyScopeTooltip": "Somente {{owner}} pode adicionar escopos",
     "ownerOnlyEditNotice": "Você pode renomear, restringir ou encurtar este principal. Somente {{owner}} pode adicionar escopos, estender a expiração ou ampliar os IPs de origem.",

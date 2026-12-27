@@ -521,7 +521,8 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
 
       {activeWebhook ? (
         <div className="grid gap-6 lg:grid-cols-[1.1fr_0.9fr]">
-          <div className="rounded-lg border bg-card p-6 shadow-xs">
+          {/* min-w-0: a column does not grow to its content, so a wide table scrolls in its own box. */}
+          <div className="min-w-0 rounded-lg border bg-card p-6 shadow-xs">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <h2 className="text-lg font-semibold">{t('longTail.webhooks.WebhooksPage.details.title')}</h2>
@@ -558,7 +559,7 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
               <div className="space-y-4">
                 <div>
                   <label className="text-sm font-medium">{t('longTail.webhooks.WebhooksPage.details.endpoint')}</label>
-                  <div className="mt-2 rounded-md border bg-muted/20 px-3 py-2 text-sm text-muted-foreground">
+                  <div className="mt-2 rounded-md border break-words bg-muted/20 px-3 py-2 text-sm text-muted-foreground">
                     {activeWebhook.url}
                   </div>
                 </div>
@@ -595,7 +596,7 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
             </div>
           </div>
 
-          <div>
+          <div className="min-w-0">
             {deliveriesLoading ? (
               <div className="flex items-center justify-center rounded-lg border bg-card p-6 shadow-xs">
                 <div className="text-center">
