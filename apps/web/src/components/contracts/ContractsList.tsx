@@ -35,6 +35,7 @@ import { useBulkSelection } from '../billing/bulk/useBulkSelection';
 import { BulkActionBar } from '../billing/bulk/BulkActionBar';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import AccessDenied from '../shared/AccessDenied';
+import { ActionMenu } from '../shared/ActionMenu';
 import { useStableT } from '@/lib/i18n/useStableT';
 import HashLink from '@/components/shared/HashLink';
 
@@ -292,6 +293,19 @@ export function ContractsList({ lockedOrgId }: Props = {}) {
           >
             {t('contracts.contractsList.newContract')}
           </a>
+        )}
+        {/* Inside an organization's record the host owns the hash that opens the report. */}
+        {!lockedOrgId && (
+          <ActionMenu
+            label={t('common:recordPage.moreActions')}
+            testId="contracts-menu"
+            items={[{
+              id: 'currency-mismatches',
+              label: t('contracts.currencyMismatches.title'),
+              testId: 'contracts-menu-currency-mismatches',
+              onSelect: () => { window.location.hash = 'tab=currency-mismatches'; },
+            }]}
+          />
         )}
       </div>
 

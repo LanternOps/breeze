@@ -3,6 +3,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { navigateTo } from '@/lib/navigation';
 import { useHashState } from '@/lib/useHashState';
+import { parseHashGrammar } from '@/lib/hashParams';
+import { writeHashFlag } from '@/lib/hashFlag';
 import '@/lib/i18n';
 import ContractEditor from './ContractEditor';
 import ContractDetail from './ContractDetail';
@@ -57,7 +59,17 @@ export default function ContractWorkspace({ contractId }: Props) {
   const [loading, setLoading] = useState(!isNew);
   const [error, setError] = useState<string>();
   // Active contracts are read-mostly; an explicit toggle reveals the editor.
-  const [editing, setEditing] = useState(false);
+  // `#edit=1`, so a reload, a link and Back keep it. An anchor of this page
+  // (`#signed-agreements`) is no change of state: the editor stays as it is.
+  const editingRef = useRef(false);
+  const [editing, setEditing] = useHashState(false, (hash) => (
+    hash === 'signed-agreements' ? editingRef.current : parseHashGrammar(hash, []).params.edit?.[0] === '1'
+  ));
+  editingRef.current = editing;
+  const toggleEditing = () => {
+    setEditing(!editing);
+    writeHashFlag('edit', !editing);
+  };
 
   // Mirrors `detail` for `load()` without making it a dependency: a background
   // refresh (editor autosave -> onChanged) must not change `load`'s identity and
@@ -210,7 +222,7 @@ export default function ContractWorkspace({ contractId }: Props) {
   // Drafts always edit; active contracts read-mostly with an Edit toggle.
   // A read-only viewer (no contracts:write) never sees the editor, even for a
   // draft — the server enforces it too, this just hides the write affordance.
-  const showEditor = canWrite && (contract.status === 'draft' || editing);
+  const showEditor = canWrite && (contract.status === 'draft' || (contract.status === 'active' && editing));
 
   return (
     <div className="space-y-4" data-testid="contract-workspace">
@@ -271,7 +283,7 @@ export default function ContractWorkspace({ contractId }: Props) {
         {contract.status === 'active' && canWrite && (
           <button
             type="button"
-            onClick={() => setEditing((v) => !v)}
+            onClick={toggleEditing}
             data-testid="contract-edit-toggle"
             className="rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted"
           >
