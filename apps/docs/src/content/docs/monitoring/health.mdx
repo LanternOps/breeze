@@ -131,7 +131,7 @@ Backup schedules, patch schedules, alert checks and all other recurring jobs are
 
 - **A run that was due while the job was missing is skipped.** A nightly job runs the next night. If the jobs were gone for longer than a minute, check whether last night's backups and patch runs took place.
 - **Other jobs that were waiting in Redis are not restored** by this check.
-- **If a job cannot be registered again**, `/health/ready` answers 503 with `"reason": "workers-pending"` until it can, and the log shows one line with `[CRITICAL] [jobSchedulerLoss]`. Check that Redis accepts writes. A separate `worker` container also stops itself, at most three times a day, so that Docker starts it again. The API container never does.
+- **If a job cannot be registered again**, `/health/ready` answers 503 with `"reason": "workers-pending"` until it can, and the log shows one line with `[CRITICAL] [jobSchedulerLoss]`. Check that Redis accepts writes. If Redis does accept writes, a separate `worker` container also stops itself, at most three times a day, so that Docker starts it again. The API container never does.
 
 To stop a recurring job, use its setting. If you delete it in Redis, it comes back.
 

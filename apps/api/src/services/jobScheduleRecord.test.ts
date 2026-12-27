@@ -1,6 +1,6 @@
 import { Queue } from 'bullmq';
 import { describe, expect, it, vi } from 'vitest';
-import { recordSchedules, REMOVED_SCHEDULES_KEY } from './jobScheduleRecord';
+import { recordSchedules } from './jobScheduleRecord';
 
 /**
  * The behaviour against real Redis is in
@@ -8,11 +8,12 @@ import { recordSchedules, REMOVED_SCHEDULES_KEY } from './jobScheduleRecord';
  */
 function setup() {
   const calls: string[] = [];
-  const redis = {
-    hset: vi.fn(async (_key: string, field: string, value: string) => void calls.push(`mark ${field} ${value}`)),
-    hdel: vi.fn(async (_key: string, field: string) => void calls.push(`clear ${field}`)),
-    expire: vi.fn(async () => 1),
-  };
+  const short = (key: string) => key.replace('breeze:job-schedulers:removed:', '');
+  const set = vi.fn(async (key: string, value: string, ..._options: unknown[]) => void calls.push(`mark ${short(key)} ${value}`));
+  const del = vi.fn(async (key: string) => void calls.push(`clear ${short(key)}`));
+  const pipelined: unknown[][] = [];
+  const pipeline = () => ({ set: (...args: unknown[]) => void pipelined.push(args), exec: async () => pipelined.map(() => [null, 'OK']) });
+  const redis = { set, del, pipeline };
   class FakeQueue {
     name = 'sweeps';
     client = Promise.resolve(redis);
@@ -34,7 +35,7 @@ function setup() {
     }
   }
   const schedules = recordSchedules(FakeQueue as unknown as typeof Queue);
-  return { calls, redis, schedules, queue: new FakeQueue() as unknown as Queue };
+  return { calls, pipelined, redis, schedules, queue: new FakeQueue() as unknown as Queue };
 }
 
 describe('recordSchedules', () => {
@@ -70,13 +71,17 @@ describe('recordSchedules', () => {
       { key: 'upserted', label: 'sweeps:upserted', definition: '["* * * * *","",""]' },
     ]);
     calls.length = 0;
-    for (const schedule of schedules.all()) await schedule.register();
+    for (const schedule of schedules.all()) await schedule.register(true);
     expect(calls.filter((call) => !call.startsWith('clear'))).toEqual(['add added', 'upsert upserted']);
     expect(schedules.all()).toHaveLength(2);
+
+    calls.length = 0;
+    await schedules.all()[0]!.register(false);
+    expect(calls).toEqual(['add added']);
   });
 
   it('marks a removal before it happens, and makes it final once the process has started', async () => {
-    const { calls, queue, redis, schedules } = setup();
+    const { calls, pipelined, queue, redis, schedules } = setup();
     await queue.add('kept', {}, { repeat: { every: 1000 } });
     await queue.removeRepeatableByKey('key-of-kept');
     await queue.removeRepeatableByKey('dropped');
@@ -85,19 +90,26 @@ describe('recordSchedules', () => {
 
     await queue.add('kept', {}, { repeat: { every: 1000 } });
     expect(calls.at(-1)).toBe('clear sweeps:key-of-kept');
-    redis.hset.mockClear();
-    await schedules.finishStart(redis as never);
-    expect(redis.hset.mock.calls).toEqual([[REMOVED_SCHEDULES_KEY, { 'sweeps:dropped': 'final' }]]);
+    await schedules.finishStart(redis as never, false);
+    // XX: only while nobody registered it again.
+    expect(pipelined).toEqual([['breeze:job-schedulers:removed:sweeps:dropped', 'final', 'EX', 86400, 'XX']]);
 
     await queue.removeJobScheduler('poll');
     expect(calls.slice(-2)).toEqual(['mark sweeps:poll final', 'remove poll']);
   });
 
+  it('leaves a removal undecided when a worker failed and its queue registered nothing', async () => {
+    const { pipelined, queue, redis, schedules } = setup();
+    await queue.removeRepeatableByKey('dropped');
+    await schedules.finishStart(redis as never, true);
+    expect(pipelined).toEqual([]);
+  });
+
   it('never fails the call because its own bookkeeping failed', async () => {
     const { queue, redis, schedules } = setup();
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    redis.hset.mockRejectedValue(new Error('gone'));
-    redis.hdel.mockRejectedValue(new Error('gone'));
+    redis.set.mockRejectedValue(new Error('gone'));
+    redis.del.mockRejectedValue(new Error('gone'));
     await expect(queue.add('added', {}, { repeat: { every: 1000 } })).resolves.toBeDefined();
     await expect(queue.removeRepeatableByKey('key-of-added')).resolves.toBe(true);
     expect(warn).toHaveBeenCalledTimes(2);

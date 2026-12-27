@@ -7,6 +7,8 @@ const h = vi.hoisted(() => ({
   opened: [] as string[],
   closed: [] as string[],
   failQueue: null as string | null,
+  /** Answers of `exists`, first the look before the cleanup. */
+  leftovers: [] as number[],
 }));
 
 vi.mock('bullmq', () => ({
@@ -15,9 +17,12 @@ vi.mock('bullmq', () => ({
     get client() {
       return h.failQueue === this.name
         ? Promise.reject(new Error('redis down'))
-        : Promise.resolve({ exists: async () => 0 });
+        : Promise.resolve({ exists: async () => h.leftovers.shift() ?? 0 });
     }
     toKey(type: string) { return `bull:${this.name}:${type}`; }
+    async getRepeatableJobs() { return []; }
+    async getJobCountByTypes() { return 7; }
+    async obliterate() { throw new Error('Cannot obliterate non-paused queue'); }
     async close() { h.closed.push(this.name); }
   },
 }));
@@ -31,6 +36,7 @@ beforeEach(() => {
   h.opened = [];
   h.closed = [];
   h.failQueue = null;
+  h.leftovers = [];
 });
 
 describe('retired BullMQ queues', () => {
@@ -67,6 +73,20 @@ describe('retired BullMQ queues', () => {
     expect(result).toContainEqual({ queue: 'invoice-events', repeatablesRemoved: 0, jobsRemoved: 0, error: 'redis down' });
     expect(result.filter(({ error }) => error)).toHaveLength(1);
     expect(h.closed).toEqual(NAMES);
+  });
+});
+
+describe('a cleanup step that fails', () => {
+  it('is fine when another process has emptied the queue meanwhile', async () => {
+    h.leftovers = [1, 0];
+    expect((await cleanupRetiredQueues())[0]).toEqual({ queue: NAMES[0], repeatablesRemoved: 0, jobsRemoved: 7 });
+  });
+
+  it('is reported when something is left', async () => {
+    h.leftovers = [1, 1];
+    expect((await cleanupRetiredQueues())[0]).toEqual({
+      queue: NAMES[0], repeatablesRemoved: 0, jobsRemoved: 0, error: 'Cannot obliterate non-paused queue',
+    });
   });
 });
 

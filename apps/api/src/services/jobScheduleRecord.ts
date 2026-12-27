@@ -22,10 +22,8 @@
 import { Queue } from 'bullmq';
 import type { Redis } from 'ioredis';
 
-/** Hash: `<queue>:<key>` to a {@link RemovalMark}. */
-export const REMOVED_SCHEDULES_KEY = 'breeze:job-schedulers:removed';
 /** A running process reads a new mark within a minute and remembers it. */
-const REMOVED_SCHEDULES_TTL_SECONDS = 24 * 60 * 60;
+const REMOVAL_MARK_TTL_SECONDS = 24 * 60 * 60;
 
 export type RemovalMark = 'starting' | 'final';
 
@@ -41,16 +39,20 @@ export interface RecordedSchedule {
   readonly definition: string | null;
   /** The call has not returned yet. */
   registering: boolean;
-  /** Makes the same call again. */
-  register(): Promise<void>;
+  /** Makes the same call again. `clearMark` ends a removal that another process did not finish. */
+  register(clearMark: boolean): Promise<void>;
 }
 
 export interface ScheduleRecord {
   all(): RecordedSchedule[];
   has(schedule: RecordedSchedule): boolean;
   forget(schedule: RecordedSchedule): void;
-  /** Startup is over: what it removed and did not register again is gone for good. */
-  finishStart(redis: Redis): Promise<void>;
+  /**
+   * Startup is over: what it removed and did not register again is gone for good.
+   * With `failed`, some worker did not get to register its jobs. A queue without
+   * any registration may be that worker's, so its removals stay undecided.
+   */
+  finishStart(redis: Redis, failed: boolean): Promise<void>;
 }
 
 type Method = (...args: unknown[]) => Promise<unknown>;
@@ -58,8 +60,9 @@ const METHODS = ['add', 'upsertJobScheduler', 'removeJobScheduler', 'removeRepea
 
 type RepeatOptions = { pattern?: string; every?: number; tz?: string };
 
-export function scheduleField(queueName: string, key: string): string {
-  return `${queueName}:${key}`;
+/** Redis key that holds the {@link RemovalMark} of a schedule. */
+export function removalMarkKey(queueName: string, key: string): string {
+  return `breeze:job-schedulers:removed:${queueName}:${key}`;
 }
 
 export function scheduleDefinition(repeat: RepeatOptions | Array<string | null>): string {
@@ -79,24 +82,20 @@ export function recordSchedules(QueueClass: typeof Queue = Queue): ScheduleRecor
   const original = Object.fromEntries(METHODS.map((name) => [name, prototype[name]])) as typeof prototype;
 
   const schedules = new Map<string, RecordedSchedule>();
-  /** Removed during startup and not registered again so far. */
-  const removedInStart = new Set<string>();
+  /** Mark keys of what startup removed and did not register again so far. */
+  const removedInStart = new Map<string, Queue>();
   let starting = true;
 
   /** Bookkeeping never fails the call it accompanies. */
   const mark = async (queue: Queue, key: string, removed: boolean): Promise<void> => {
-    const field = scheduleField(queue.name, key);
+    const markKey = removalMarkKey(queue.name, key);
     try {
       const redis = (await queue.client) as unknown as Redis;
-      if (removed) {
-        // Read here: finishStart() may have run while this waited for its connection.
-        await redis.hset(REMOVED_SCHEDULES_KEY, field, (starting ? 'starting' : 'final') satisfies RemovalMark);
-        await redis.expire(REMOVED_SCHEDULES_KEY, REMOVED_SCHEDULES_TTL_SECONDS);
-      } else {
-        await redis.hdel(REMOVED_SCHEDULES_KEY, field);
-      }
+      // `starting` is read here: finishStart() may have run while this waited for its connection.
+      if (removed) await redis.set(markKey, (starting ? 'starting' : 'final') satisfies RemovalMark, 'EX', REMOVAL_MARK_TTL_SECONDS);
+      else await redis.del(markKey);
     } catch (error) {
-      console.warn(`[jobScheduleRecord] Could not record that ${field} was ${removed ? 'removed' : 'registered'}:`, error);
+      console.warn(`[jobScheduleRecord] Could not record that ${queue.name}:${key} was ${removed ? 'removed' : 'registered'}:`, error);
     }
   };
 
@@ -105,15 +104,15 @@ export function recordSchedules(QueueClass: typeof Queue = Queue): ScheduleRecor
     const entry: RecordedSchedule = {
       ...schedule,
       registering: false,
-      register: async () => void (await run()),
+      register: async (clearMark) => void (await run(clearMark)),
     };
-    const run = async (): Promise<unknown> => {
+    const run = async (clearMark: boolean): Promise<unknown> => {
       entry.registering = true;
       try {
         const job = await call();
         entry.key ??= (job as { repeatJobKey?: string } | undefined)?.repeatJobKey ?? null;
-        if (entry.key !== null) {
-          removedInStart.delete(scheduleField(entry.queue.name, entry.key));
+        if (entry.key !== null && clearMark) {
+          removedInStart.delete(removalMarkKey(entry.queue.name, entry.key));
           await mark(entry.queue, entry.key, false);
         }
         return job;
@@ -122,14 +121,14 @@ export function recordSchedules(QueueClass: typeof Queue = Queue): ScheduleRecor
       }
     };
     schedules.set(entry.id, entry);
-    return run();
+    return run(true);
   };
 
   const remove = async (queue: Queue, key: string, call: () => Promise<unknown>): Promise<unknown> => {
     for (const schedule of schedules.values()) {
       if (schedule.queue.name === queue.name && schedule.key === key) schedules.delete(schedule.id);
     }
-    if (starting) removedInStart.add(scheduleField(queue.name, key));
+    if (starting) removedInStart.set(removalMarkKey(queue.name, key), queue);
     // Marked first, so no process finds the schedule gone without the reason.
     await mark(queue, key, true);
     return call();
@@ -174,13 +173,17 @@ export function recordSchedules(QueueClass: typeof Queue = Queue): ScheduleRecor
     forget: (schedule) => {
       if (schedules.get(schedule.id) === schedule) schedules.delete(schedule.id);
     },
-    async finishStart(redis): Promise<void> {
+    async finishStart(redis, failed): Promise<void> {
       starting = false;
-      const gone = [...removedInStart];
+      const registered = new Set([...schedules.values()].map(({ queue }) => queue.name));
+      const gone = [...removedInStart].filter(([, queue]) => !failed || registered.has(queue.name)).map(([markKey]) => markKey);
+      if (gone.length > 0) {
+        // XX: another process that registered it meanwhile deleted the mark, and has the last word.
+        const marks = redis.pipeline();
+        for (const markKey of gone) marks.set(markKey, 'final' satisfies RemovalMark, 'EX', REMOVAL_MARK_TTL_SECONDS, 'XX');
+        for (const [error] of (await marks.exec()) ?? []) if (error) throw error;
+      }
       removedInStart.clear();
-      if (gone.length === 0) return;
-      await redis.hset(REMOVED_SCHEDULES_KEY, Object.fromEntries(gone.map((field) => [field, 'final' satisfies RemovalMark])));
-      await redis.expire(REMOVED_SCHEDULES_KEY, REMOVED_SCHEDULES_TTL_SECONDS);
     },
   };
 }

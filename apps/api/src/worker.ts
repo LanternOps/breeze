@@ -690,10 +690,11 @@ export async function bootWorker(): Promise<void> {
   // when the flag is off. Imported lazily like the db module that installs it.
   (await import('./db/autoPrepare')).startAutoPrepareCounting();
 
-  // Assigned in step 9. A lost schedule ends the process only minutes after the start.
-  let endProcess: (() => void) | null = null;
+  // The orderly shutdown is assigned in step 9. The registry calls this minutes
+  // after the start at the earliest; a start that still hangs then has nothing to drain.
+  let endProcess = (): void => process.exit(1);
   await startRegisteredWorkers('worker', {
-    endProcess: () => endProcess?.(),
+    endProcess: () => endProcess(),
     onResult: (name, ok, error) => {
       workerStatus[name] = ok;
       if (!ok) {

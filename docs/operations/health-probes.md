@@ -240,13 +240,15 @@ Where to look:
   and `breeze_job_schedules_restored_total`, per process. The alert
   `BreezeRecurringJobsMissing` fires after 15 minutes.
 
-After ten failed attempts, about 5 minutes, a `worker`-role process shuts down
+After ten failed attempts, about 5 minutes, a `worker`-role process may shut down
 the normal way with exit code 1, and `restart: unless-stopped` starts it again
-with new connections. It does so only if Redis accepts the write that counts it:
-once, again after 30 minutes, again after 2 hours, then not before a day has
-passed, and never two processes within 10 minutes. The `api` and `all` roles
-never do this, because they also serve the console and the agents. Docker does
-not restart a container for a failed health check.
+with new connections. It does so only if a new connection to Redis can run a
+script that writes; otherwise a new process would fail the same way, and this one
+keeps trying. It ends once, again after 30 minutes, again after 2 hours, then not
+before a day has passed, and never two processes within 10 minutes. A line with
+`does not end itself` says why not. The `api` and `all` roles never do this,
+because they also serve the console and the agents. Docker does not restart a
+container for a failed health check.
 
 The maximum supported readiness failure and recovery visibility threshold is
 10 seconds. `READINESS_CACHE_TTL_MS` defaults to 4,000 ms and

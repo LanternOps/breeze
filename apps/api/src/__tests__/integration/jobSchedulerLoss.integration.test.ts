@@ -11,6 +11,7 @@ import './setup';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Queue, type JobSchedulerTemplateOptions, type RepeatOptions } from 'bullmq';
 import { Redis } from 'ioredis';
+import { metricsRegistry } from '../../services/metricsRegistry';
 import { registerScheduler, removeLegacyRepeatables } from '../../jobs/registerScheduler';
 import { recordSchedules } from '../../services/jobScheduleRecord';
 import { createJobSchedulerLossDetector } from '../../services/jobSchedulerLoss';
@@ -40,7 +41,10 @@ let queueName: string;
 const lines = (spy: ReturnType<typeof vi.spyOn>): string[] =>
   spy.mock.calls.map((call: unknown[]) => call.map(String).join(' ')).filter((line: string) => line.includes('[jobSchedulerLoss]'));
 
-async function startProcess(options: { leaveToOthersMs?: number; endProcess?: () => void; connection?: Redis } = {}) {
+const missingGauge = async (): Promise<number | undefined> =>
+  (await metricsRegistry.getSingleMetric('breeze_job_schedules_missing')!.get()).values[0]?.value;
+
+async function startProcess(options: { leaveToOthersMs?: number; confirmDelayMs?: number; endProcess?: () => void; connection?: Redis } = {}) {
   const connection = options.connection ?? redis;
   const fault = { failing: false };
   class FaultyQueue extends Queue {
@@ -53,7 +57,7 @@ async function startProcess(options: { leaveToOthersMs?: number; endProcess?: ()
   const schedules = recordSchedules(ProcessQueue);
   const registry = createWorkerReadinessRegistry();
   const detector = createJobSchedulerLossDetector({
-    redis: connection, registry, schedules, confirmDelayMs: 50,
+    redis: connection, registry, schedules, confirmDelayMs: options.confirmDelayMs ?? 50,
     leaveToOthersMs: options.leaveToOthersMs, endProcess: options.endProcess,
   });
   await detector.arm();
@@ -72,9 +76,9 @@ async function startProcess(options: { leaveToOthersMs?: number; endProcess?: ()
   return {
     queue,
     fault,
-    /** What `start()` does without the timer. */
-    async started() {
-      await schedules.finishStart(connection);
+    /** Ends the start, with the first check that comes 30 s later in a real process. */
+    async started(initFailed = false) {
+      detector.start(initFailed);
       await detector.check();
     },
     check: () => detector.check(),
@@ -193,6 +197,44 @@ describe('a schedule that Redis lost', () => {
     expect(lines(consoleWarn)).toHaveLength(1);
   });
 
+  it('runs again when its next run is one that has already finished', async () => {
+    const { queue, started, check } = await startProcess();
+    await queue.upsertJobScheduler('upserted', MINUTE, { name: 'upserted', data: {} });
+    await started();
+    const [job] = await queue.getJobs(['waiting', 'delayed']);
+    await redis.lrem(queue.toKey('wait'), 1, job!.id!);
+    await redis.hset(queue.toKey(job!.id!), 'finishedOn', Date.now());
+    await check();
+    expect((await schedulesInRedis()).runs).toEqual(['upserted']);
+    expect(lines(consoleWarn)).toHaveLength(1);
+  });
+
+  it('is found when Redis refuses the write that only serves the log', async () => {
+    const connection = redis.duplicate();
+    const process = await startProcess({ connection });
+    await process.queue.upsertJobScheduler('nightly', NIGHTLY, { name: 'nightly', data: {} });
+    await process.started();
+    vi.spyOn(connection, 'expire').mockRejectedValue(new Error('READONLY You can\'t write against a read only replica.'));
+    await loseEntry('nightly');
+    await process.check();
+    expect((await schedulesInRedis()).names).toEqual(['nightly']);
+    closers.push(() => connection.quit());
+  });
+
+  it('is not missed in an entry from before BullMQ 5, whose key and job ids look different', async () => {
+    const endProcess = vi.fn();
+    const { queue, started, check, ready } = await startProcess({ endProcess });
+    const oldKey = `sweep:::${NIGHTLY.tz}:${NIGHTLY.pattern}`;
+    await redis.zadd(queue.toKey('repeat'), Date.now() + 3 * MINUTE_MS, oldKey);
+    await queue.add('sweep', {}, { repeat: NIGHTLY });
+    expect(await redis.zrange(queue.toKey('repeat'), 0, -1)).toEqual([oldKey]);
+    await started();
+    for (let attempt = 0; attempt < 12; attempt += 1) await check();
+    expect(await ready()).toBe(true);
+    expect(lines(consoleWarn)).toEqual([]);
+    expect(endProcess).not.toHaveBeenCalled();
+  });
+
   it('does not make up a cron run whose time passed meanwhile', async () => {
     const { queue, started, check } = await startProcess();
     await queue.add('added', {}, { repeat: { pattern: '* * * * *', tz: 'UTC' } });
@@ -299,6 +341,74 @@ describe('a schedule that is meant to be gone', () => {
     expect((await schedulesInRedis()).definitions).toMatchObject([{ name: 'sweep', pattern: '45 4 * * *' }]);
   });
 
+  it('comes back after ten minutes when the process that gave it another time is gone', async () => {
+    const previous = await startProcess({ leaveToOthersMs: 300 });
+    await previous.queue.upsertJobScheduler('sweep', NIGHTLY, { name: 'sweep', data: {} });
+    await previous.started();
+    const next = await startProcess();
+    await next.queue.upsertJobScheduler('sweep', { pattern: '45 4 * * *' }, { name: 'sweep', data: {} });
+    await previous.check();
+    await redis.flushdb();
+    await previous.check();
+    expect((await schedulesInRedis()).names).toEqual([]);
+    expect(await missingGauge()).toBe(1);
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    await previous.check();
+    expect((await schedulesInRedis()).names).toEqual(['sweep']);
+    expect(await missingGauge()).toBe(0);
+  });
+
+  it('stays gone when a process that starts removes it while others are being registered again', async () => {
+    const running = await startProcess();
+    await running.queue.add('first', {}, { repeat: MINUTE });
+    await running.queue.add('sweep', {}, { repeat: NIGHTLY });
+    await running.started();
+    const { key } = (await running.queue.getRepeatableJobs()).find(({ name }) => name === 'sweep')!;
+    const starting = await startProcess();
+    await redis.flushdb();
+    // The mark lands between the decision about both and the turn of the second.
+    const mget = redis.mget.bind(redis) as (...args: unknown[]) => Promise<Array<string | null>>;
+    let reads = 0;
+    const spy = vi.spyOn(redis, 'mget').mockImplementation((async (...args: unknown[]) => {
+      reads += 1;
+      if (reads === 3) await starting.queue.removeRepeatableByKey(key);
+      return mget(...args);
+    }) as never);
+    await running.check();
+    spy.mockRestore();
+    await starting.started();
+    await running.check();
+    expect(reads).toBeGreaterThanOrEqual(3);
+    expect((await schedulesInRedis()).names).toEqual(['first']);
+  });
+
+  it('comes back when another process registered it while the one that removed it was still starting', async () => {
+    const without = await startProcess();
+    const withIt = await startProcess();
+    await without.queue.removeJobScheduler('sweep');
+    await withIt.queue.upsertJobScheduler('sweep', NIGHTLY, { name: 'sweep', data: {} });
+    await without.started();
+    await withIt.started();
+    await loseEntry('sweep');
+    await withIt.check();
+    expect((await schedulesInRedis()).names).toEqual(['sweep']);
+  });
+
+  it('comes back when the worker that was replacing it failed to start', async () => {
+    const running = await startProcess({ leaveToOthersMs: 300 });
+    await running.queue.add('sweep', {}, { repeat: NIGHTLY });
+    await running.started();
+    const failing = await startProcess();
+    for (const job of await failing.queue.getRepeatableJobs()) await failing.queue.removeRepeatableByKey(job.key);
+    await failing.started(true);
+
+    await running.check();
+    expect((await schedulesInRedis()).names).toEqual([]);
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    await running.check();
+    expect((await schedulesInRedis()).names).toEqual(['sweep']);
+  });
+
   it('comes back when it was removed once but registered again since, as after a rollback', async () => {
     const newer = await startProcess();
     await newer.started();
@@ -326,7 +436,7 @@ describe('a schedule that is meant to be gone', () => {
   });
 
   it('is left alone while a process that starts replaces it', async () => {
-    const running = await startProcess();
+    const running = await startProcess({ confirmDelayMs: 1_000 });
     await running.queue.add('sweep', {}, { repeat: NIGHTLY });
     await running.started();
     const starting = await startProcess();
@@ -373,12 +483,24 @@ describe('a schedule that cannot be registered again', () => {
     expect(lines(consoleError)).toHaveLength(1);
     expect(lines(consoleError)[0]).toContain(`${queueName}:nightly (write refused)`);
     expect(captureException).toHaveBeenCalledTimes(1);
+    expect(await missingGauge()).toBe(1);
 
     process.fault.failing = false;
     await process.check();
     expect(await process.ready()).toBe(true);
     expect((await schedulesInRedis()).names).toEqual(['nightly']);
     expect(lines(consoleWarn).at(-1)).toContain('ready');
+    expect(await missingGauge()).toBe(0);
+  });
+
+  it('names one that starts to fail while another one already does', async () => {
+    const process = await startProcess();
+    await register(process);
+    for (let attempt = 0; attempt < 3; attempt += 1) await process.check();
+    await expect(process.queue.upsertJobScheduler('hourly', NIGHTLY, { name: 'hourly', data: {} })).rejects.toThrow('write refused');
+    for (let attempt = 0; attempt < 4; attempt += 1) await process.check();
+    expect(lines(consoleError)).toHaveLength(2);
+    expect(lines(consoleError)[1]).toContain(`1 recurring job(s) do not run and could not be registered again: ${queueName}:hourly`);
   });
 
   it('counts attempts in a row only', async () => {
@@ -418,23 +540,40 @@ describe('a schedule that cannot be registered again', () => {
     await register(worker);
     const { hostname } = await import('node:os');
     await redis.hset(scheduleRestartKey(hostname()), { count: 3, lastAt: Date.now() - 23 * 60 * MINUTE_MS });
-    for (let attempt = 0; attempt < 12; attempt += 1) await worker.check();
+    for (let attempt = 0; attempt < 14; attempt += 1) await worker.check();
     expect(endProcess).not.toHaveBeenCalled();
     expect(await worker.ready()).toBe(false);
+    expect(lines(consoleWarn).filter((line) => line.includes('does not end itself'))).toEqual([
+      expect.stringContaining('it already did three times in a day'),
+    ]);
   });
 
-  it('does not count checks while Redis is away', async () => {
-    const connection = new Redis(REDIS_URL, { ...REDIS_CLIENT_BASE_OPTIONS, maxRetriesPerRequest: 0, enableOfflineQueue: false, retryStrategy: () => null });
-    await new Promise((resolve) => connection.once('ready', resolve));
+  it('does not count an attempt during which Redis went away, and reports the outage once', async () => {
+    const connection = redis.duplicate();
+    closers.push(() => connection.quit());
     const endProcess = vi.fn();
     const process = await startProcess({ connection, endProcess });
-    await process.queue.upsertJobScheduler('nightly', NIGHTLY, { name: 'nightly', data: {} });
-    await process.started();
-    connection.disconnect();
+    await register(process);
+    // The schedule is missing and the write fails, and then the read that would confirm it fails too.
+    const pipeline = connection.pipeline.bind(connection);
+    let reads = 0;
+    // Two reads that find it missing, twice two commands each, then the one after the attempt.
+    const away = vi.spyOn(connection, 'pipeline').mockImplementation(() => {
+      reads += 1;
+      if (reads % 5 !== 0) return pipeline();
+      return { zscore: () => undefined, hmget: () => undefined, exec: async () => { throw new Error('Connection is closed.'); } } as never;
+    });
     for (let attempt = 0; attempt < 12; attempt += 1) await process.check();
     expect(endProcess).not.toHaveBeenCalled();
     expect(await process.ready()).toBe(true);
-    expect(lines(consoleError).every((line) => line.includes('Check failed'))).toBe(true);
+    expect(lines(consoleError)).toHaveLength(1);
+    expect(lines(consoleError)[0]).toContain('Check failed');
+
+    away.mockRestore();
+    process.fault.failing = false;
+    await process.check();
+    expect((await schedulesInRedis()).names).toEqual(['nightly']);
+    expect(lines(consoleWarn).at(-1)).toContain('Checks work again');
   });
 });
 
@@ -451,36 +590,37 @@ it('a process without schedules stays ready after a flush, and logs it once', as
 
 describe('claimScheduleRestart', () => {
   const START = 1_800_000_000_000;
-  const claim = async (now: number, host = 'worker-a'): Promise<boolean> => {
-    const allowed = await claimScheduleRestart(redis, now, host);
+  const claim = async (now: number, host = 'worker-a') => {
+    const answer = await claimScheduleRestart(redis, now, host);
     // The turn ends by itself after ten minutes of real time.
     await redis.del('breeze:job-schedulers:restart-turn');
-    return allowed;
+    return answer;
   };
 
   it('allows three restarts a day per host, each after a longer wait', async () => {
-    expect(await claim(START)).toBe(true);
-    expect(await claim(START + 29 * MINUTE_MS)).toBe(false);
-    expect(await claim(START + 30 * MINUTE_MS)).toBe(true);
-    expect(await claim(START + 149 * MINUTE_MS)).toBe(false);
-    expect(await claim(START + 150 * MINUTE_MS)).toBe(true);
-    expect(await claim(START + 20 * 60 * MINUTE_MS)).toBe(false);
+    expect(await claim(START)).toBe('allowed');
+    expect(await claim(START + 29 * MINUTE_MS)).toBe('the last one was too recent');
+    expect(await claim(START + 30 * MINUTE_MS)).toBe('allowed');
+    expect(await claim(START + 149 * MINUTE_MS)).toBe('the last one was too recent');
+    expect(await claim(START + 150 * MINUTE_MS)).toBe('allowed');
+    expect(await claim(START + 20 * 60 * MINUTE_MS)).toBe('it already did three times in a day');
     expect(await redis.ttl(scheduleRestartKey('worker-a'))).toBeGreaterThan(23 * 60 * 60);
-    expect(await claim(START, 'worker-b')).toBe(true);
+    expect(await claim(START, 'worker-b')).toBe('allowed');
   });
 
   it('lets one process at a time end itself', async () => {
-    expect(await claimScheduleRestart(redis, START, 'worker-a')).toBe(true);
-    expect(await claimScheduleRestart(redis, START, 'worker-b')).toBe(false);
+    expect(await claimScheduleRestart(redis, START, 'worker-a')).toBe('allowed');
+    expect(await claimScheduleRestart(redis, START, 'worker-b')).toBe('another process just did');
     expect(await redis.exists(scheduleRestartKey('worker-b'))).toBe(0);
   });
 
-  it('refuses when Redis does not take the count', async () => {
-    const readOnly = {
-      hmget: async () => [null, null],
-      set: async () => { throw new Error('OOM command not allowed'); },
-    } as unknown as Redis;
-    expect(await claimScheduleRestart(readOnly, START, 'worker-a')).toBe(false);
+  it('refuses when a new connection could not register a schedule either', async () => {
+    await redis.call('ACL', 'SETUSER', 'no-scripts', 'on', '>pw', '~*', '&*', '+@all', '-eval', '-evalsha');
+    const restricted = redis.duplicate({ username: 'no-scripts', password: 'pw' });
+    expect(await claimScheduleRestart(restricted, START, 'worker-a')).toBe('Redis would refuse a new process too');
+    expect(await redis.exists(scheduleRestartKey('worker-a'))).toBe(0);
+    await restricted.quit();
+    await redis.call('ACL', 'DELUSER', 'no-scripts');
   });
 });
 

@@ -2530,9 +2530,16 @@ export async function startRegisteredWorkers(
     schedulerLossDetector = armJobSchedulerLossDetector(recordSchedules(), hooks.endProcess);
   } catch (error) {
     console.error('[workerRegistry] Job scheduler loss detection did not start:', error);
+    (await import('./sentry')).captureException(error);
   }
-  await runEntries(selectWorkers(role), hooks);
-  schedulerLossDetector?.start();
+  let failed = false;
+  await runEntries(selectWorkers(role), {
+    onResult: (name, ok, error) => {
+      failed ||= !ok;
+      hooks.onResult(name, ok, error);
+    },
+  });
+  schedulerLossDetector?.start(failed);
 }
 
 async function runRedisIndependentEntries(
