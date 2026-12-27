@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   fetchWithAuth: vi.fn(), runAction: vi.fn(), handleActionError: vi.fn(),
   currentUserId: '' as string,
 }));
+vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: mocks.fetchWithAuth,
   useAuthStore: (selector: (state: { user: { id: string } }) => unknown) => selector({ user: { id: mocks.currentUserId } }),

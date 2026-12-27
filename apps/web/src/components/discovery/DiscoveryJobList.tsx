@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle, Clock, AlertTriangle, PlayCircle, X, ArrowRight, CalendarClock, Filter } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { usePermissions } from '@/lib/permissions';
 import type { TFunction } from 'i18next';
 import AccessDenied from '../shared/AccessDenied';
 import { fetchWithAuth } from '../../stores/auth';
@@ -169,6 +170,8 @@ export default function DiscoveryJobList({ timezone, profileSubnets, profilesLoa
   const [error, setError] = useState<string>();
   const [denied, setDenied] = useState(false);
   const [pendingCancel, setPendingCancel] = useState<DiscoveryJob | null>(null);
+  const { can } = usePermissions();
+  const canCancel = can('devices', 'execute');
   const [cancelling, setCancelling] = useState(false);
   const [filters, setFilters] = useDiscoveryFilters('jobs');
   const profileFilter = filters.profile ?? null;
@@ -378,7 +381,7 @@ export default function DiscoveryJobList({ timezone, profileSubnets, profilesLoa
 
   const renderActions = (job: DiscoveryJob) => (
     <div className="flex items-center gap-1">
-      {(job.status === 'scheduled' || job.status === 'running') && (
+      {canCancel && (job.status === 'scheduled' || job.status === 'running') && (
         <button
           type="button"
           onClick={() => setPendingCancel(job)}

@@ -18,6 +18,8 @@ vi.mock('@/stores/auth', async (importOriginal) => {
   return { ...actual, fetchWithAuth: (...args: unknown[]) => ambientFetch(...args) };
 });
 
+vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
+
 // The deliverables components are owned by another task; stub them so this
 // suite pins only the tab's own wiring (props handed down, drawer on select).
 const tableProps = vi.fn();

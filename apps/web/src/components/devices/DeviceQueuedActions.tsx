@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { AlertTriangle, Clock } from "lucide-react";
 import { fetchWithAuth } from "@/stores/auth";
 import { runAction, ActionError } from "@/lib/runAction";
+import { usePermissions } from "@/lib/permissions";
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import { COMMAND_QUEUED_EVENT } from "./commandQueuedEvent";
 import "../../lib/i18n";
@@ -56,6 +57,8 @@ function humanizeCommandType(type: string): string {
 // in flight, so there's no empty-frame flash on every device page load.
 export default function DeviceQueuedActions({ deviceId }: DeviceQueuedActionsProps) {
   const { t } = useTranslation("devices");
+  // UX gate; cancel and mark-failed both require devices.execute.
+  const canExecute = usePermissions().can("devices", "execute");
   const [rows, setRows] = useState<QueuedCommand[]>([]);
   const [loaded, setLoaded] = useState(false);
   // A load FAILURE (non-401 HTTP error, thrown fetch, bad body) is not the
@@ -262,7 +265,7 @@ export default function DeviceQueuedActions({ deviceId }: DeviceQueuedActionsPro
                       command: humanizeCommandType(running.type),
                       minutes,
                     })}
-                    {!eligible && (
+                    {!eligible && canExecute && (
                       <>
                         {" "}
                         {t("queuedActions.powerHold.markFailedIn", {
@@ -271,7 +274,7 @@ export default function DeviceQueuedActions({ deviceId }: DeviceQueuedActionsPro
                       </>
                     )}
                   </p>
-                  {eligible && (
+                  {eligible && canExecute && (
                     <button
                       type="button"
                       data-testid="power-hold-mark-failed"
@@ -326,15 +329,17 @@ export default function DeviceQueuedActions({ deviceId }: DeviceQueuedActionsPro
                   )}
                 </p>
               </div>
-              <button
-                type="button"
-                data-testid="queued-action-cancel"
-                onClick={() => handleCancel(row.id)}
-                disabled={cancellingIds.has(row.id)}
-                className="shrink-0 rounded-md border px-2 py-1 text-xs font-medium text-muted-foreground transition hover:bg-muted hover:text-foreground disabled:opacity-50"
-              >
-                {t("queuedActions.cancel")}
-              </button>
+              {canExecute && (
+                <button
+                  type="button"
+                  data-testid="queued-action-cancel"
+                  onClick={() => handleCancel(row.id)}
+                  disabled={cancellingIds.has(row.id)}
+                  className="shrink-0 rounded-md border px-2 py-1 text-xs font-medium text-muted-foreground transition hover:bg-muted hover:text-foreground disabled:opacity-50"
+                >
+                  {t("queuedActions.cancel")}
+                </button>
+              )}
             </li>
           ))}
         </ul>
