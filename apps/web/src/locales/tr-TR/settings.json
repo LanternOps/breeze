@@ -14,7 +14,9 @@
       },
       "showCost": "Maliyeti göster",
       "hideCost": "Maliyeti gizle",
-      "notStarted": "Başlamadı"
+      "notStarted": "Başlamadı",
+      "refreshFailed": "Liste güncellenemedi. Çalıştırmaların {{time}} itibarıyla durumunu gösteriyor.",
+      "agentsFailed": "Aracılar okunamadı, bu nedenle bu filtre eksik."
     },
     "detail": {
       "notFoundDescription": "Bu çalıştırma silinmiş olabilir veya bağlantı güncel olmayabilir.",
@@ -101,7 +103,8 @@
         "evidence": "İhtiyaç duyduğu veriler okunamadı.",
         "unexpected": "Beklenmeyen bir hatayla sona erdi.",
         "other": "Hata kodu: {{code}}"
-      }
+      },
+      "refreshFailed": "Çalıştırma güncellenemedi. Bu sayfa {{time}} itibarıyla durumunu gösteriyor."
     },
     "headerLinks": {
       "fixMemoryReport": "Düzeltme belleği",
@@ -2903,7 +2906,13 @@
     "usageLoadFailed": "Yapay zekâ kullanımı yüklenemedi",
     "sessionsLoadFailed": "Yapay zekâ oturumları yüklenemedi",
     "selectOrgForSessions": "Oturumlar her seferinde tek bir kuruluş için listelenir. Yukarıdaki rakamlar tüm kuruluşları kapsar.",
-    "noFlaggedSessions": "İşaretlenmiş yapay zekâ oturumu yok"
+    "noFlaggedSessions": "İşaretlenmiş yapay zekâ oturumu yok",
+    "sessionsTruncated": "Yalnızca en yeni {{count}} konuşma listelenir.",
+    "sessionStatus": {
+      "active": "Etkin",
+      "closed": "Kapalı",
+      "expired": "Süresi doldu"
+    }
   },
   "aiAgentsPage": {
     "schedules": {
@@ -3110,7 +3119,8 @@
       "confirmDisable": "Devre dışı bırakmayı onayla",
       "reenable": "Yeniden etkinleştir",
       "runs": "Çalıştırmalar",
-      "runNow": "Şimdi çalıştır"
+      "runNow": "Şimdi çalıştır",
+      "openRun": "Çalıştırmayı aç"
     },
     "toasts": {
       "saved": "Aracı kaydedildi",
@@ -3558,7 +3568,14 @@
           "attachedToTicket": "Bilete dahili not olarak eklendi",
           "attachFailed": "Dosya bu bilete eklenemedi",
           "attachedButCommentFailed": "Dosya eklendi, ancak bilete not eklenemedi",
-          "downloadExpired": "Bu dosyanın süresi doldu ve artık indirilemiyor."
+          "downloadExpired": "Bu dosyanın süresi doldu ve artık indirilemiyor.",
+          "kinds": {
+            "input_capture": "Girdi",
+            "step_script": "Adım betiği",
+            "step_stdout": "Adım çıktısı",
+            "output": "Çıktı",
+            "report": "Rapor"
+          }
         },
         "workspace": {
           "title": "Korumalı alanda ne çalıştı",
@@ -3571,7 +3588,14 @@
           "exitCode": "çıkış",
           "timedOut": "zaman aşımı",
           "noExitCode": "çıkış kodu yok",
-          "artifactExpired": "süresi doldu"
+          "artifactExpired": "süresi doldu",
+          "statuses": {
+            "creating": "Başlatılıyor",
+            "ready": "Hazır",
+            "destroying": "Kaldırılıyor",
+            "destroyed": "Kaldırıldı",
+            "destroy_failed": "Kaldırılamadı"
+          }
         },
         "progress": {
           "title": "İlerleme"
@@ -3846,7 +3870,8 @@
         "agentFallback": "Yardım masası aracısı",
         "omittedSiteRestricted": "Erişiminiz yalnızca bazı sitelerle sınırlı olduğu için gizlendi.",
         "empty": "Bu dönemde yapay zekâ taslağı veya talep onayı yok.",
-        "truncated": "En yoğun 100 satır gösteriliyor."
+        "truncated": "En yoğun 100 satır gösteriliyor.",
+        "unknownOrganization": "Bilinmeyen kuruluş"
       }
     },
     "wispTrust": {
@@ -5555,6 +5580,10 @@
       "discardNewTitle": "Bu yeni aracı atılsın mı?",
       "discardNewMessage": "Aracı henüz oluşturulmadı. Çıkmak, girdiğiniz her şeyi atar.",
       "leaveConfirm": "Bu aracıda kaydedilmemiş değişiklikler var. Bu sayfadan çıkılsın ve değişiklikler atılsın mı?"
+    },
+    "linkedAgent": {
+      "disabled": "Bağlantıdaki “{{name}}” aracısı devre dışı. Aşağıdan yeniden etkinleştirebilirsiniz.",
+      "gone": "Bağlantıdaki aracı artık yok veya onu göremiyorsunuz."
     }
   },
   "apiKeyForm": {

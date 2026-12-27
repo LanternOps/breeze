@@ -38,7 +38,7 @@ export default function WorkspaceConversationPicker({ open, onClose, onPick }: W
 
 function PickerBody({ onPick }: { onPick: (row: ConversationRow) => void }) {
   const { t } = useTranslation('ai');
-  const { items, query, setQuery, isLoading, isSearching, error } = useAiConversationSource({ surface: 'workspace' });
+  const { items, query, setQuery, isLoading, isSearching, error, truncated } = useAiConversationSource({ surface: 'workspace' });
   const currentSessionId = useWorkspaceStore(
     (s) => s.tabs.find((tab) => tab.id === s.activeTabId)?.sessionId ?? null,
   );
@@ -57,6 +57,7 @@ function PickerBody({ onPick }: { onPick: (row: ConversationRow) => void }) {
         isLoading={isLoading}
         isSearching={isSearching}
         error={error}
+        truncated={truncated}
       />
     </div>
   );
