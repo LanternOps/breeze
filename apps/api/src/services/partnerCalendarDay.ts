@@ -28,6 +28,12 @@ export function billingJobDay(partner: PartnerZoneRow | null | undefined, now: D
   return partnerDay < utcDay ? partnerDay : utcDay;
 }
 
+/** The day an online payment is booked on: its UTC day, but never before the
+ *  invoice's issue day, which for a partner ahead of UTC can be the next one. */
+export function onlinePaymentDay(utcDay: string, issueDate: string | null | undefined): string {
+  return issueDate && issueDate > utcDay ? issueDate : utcDay;
+}
+
 /** Partners for whom it is still the day before the UTC day. Caller supplies the (system) DB scope. */
 export async function partnersBehindUtcDay(now: Date): Promise<string[]> {
   const utcDay = now.toISOString().slice(0, 10);

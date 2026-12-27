@@ -12,10 +12,13 @@ vi.mock('../../jobs/accountingSyncWorker', () => ({
 
 import { and, asc, eq } from 'drizzle-orm';
 import { db, withDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../../db';
-import { invoices, partnerInvoiceSequences, partners } from '../../db/schema';
+import { invoicePayments, invoices, invoiceStripePayments, partnerInvoiceSequences, partners } from '../../db/schema';
 import { acceptQuote } from '../../services/quoteAcceptService';
 import { addManualLine as addQuoteLine, createQuote } from '../../services/quoteService';
 import { sendQuote } from '../../services/quoteLifecycle';
+import { loadAccountReadiness } from '../../services/orgAccountReadiness';
+import { buildOrgSummary } from '../../services/orgSummary';
+import { recordStripePayment } from '../../services/stripeReconcile';
 import * as svc from '../../services/invoiceService';
 import { createOrganization, createPartner } from './db-utils';
 
@@ -113,5 +116,36 @@ describe.runIf(RUN)("invoice issue day in the partner's time zone", () => {
       await svc.runOverdueSweep(new Date('2026-12-16T06:08:00Z'));
       expect(await statusOf(invoice.id), zone).toBe('overdue');
     }
+  });
+
+  it('ahead of UTC: an online payment right after the issue is not dated before the invoice', async () => {
+    const f = await seed('Pacific/Auckland');
+    const invoice = await issueAt(f, '2026-12-31T20:00:00Z');
+    await withSystemDbAccessContext(() => db.insert(invoiceStripePayments).values({
+      orgId: f.orgId, invoiceId: invoice.id, stripeAccountId: 'acct_day', stripeObjectType: 'checkout_session',
+      stripeObjectId: 'cs_day', stripePaymentIntentId: 'pi_day', amount: '100.00', currency: invoice.currencyCode, status: 'pending' }));
+    at('2026-12-31T20:05:00Z');
+    await recordStripePayment({ stripeObjectId: 'cs_day', stripePaymentIntentId: 'pi_day', stripeAccountId: 'acct_day',
+      amount: '100.00', currency: invoice.currencyCode });
+    const [payment] = await withSystemDbAccessContext(() => db.select({ receivedAt: invoicePayments.receivedAt })
+      .from(invoicePayments).where(eq(invoicePayments.invoiceId, invoice.id)));
+    expect(invoice.issueDate).toBe('2027-01-01');
+    expect(payment!.receivedAt).toBe('2027-01-01');
+    expect(await statusOf(invoice.id)).toBe('paid');
+  });
+
+  it('the overview and the readiness chip count an invoice as overdue when its status says so, not by the UTC date', async () => {
+    const f = await seed('America/Los_Angeles', 0);
+    const invoice = await issueAt(f, '2026-12-16T03:00:00Z');
+    vi.useRealTimers(); // the database's own date is well past the due date
+    const counts = () => withSystemDbAccessContext(async () => [
+      (await buildOrgSummary(f.orgId, () => true))!.invoices!.overdueCount,
+      (await loadAccountReadiness({ orgIds: [f.orgId], partnerId: f.partnerId, sections: {
+        sites: false, devices: false, portalUsers: false, invoices: true, tickets: false } })).get(f.orgId)!.overdueInvoices,
+    ]);
+    expect(await statusOf(invoice.id)).toBe('sent');
+    expect(await counts()).toEqual([0, 0]);
+    await svc.runOverdueSweep(new Date('2026-12-17T06:08:00Z'));
+    expect(await counts()).toEqual([1, 1]);
   });
 });
