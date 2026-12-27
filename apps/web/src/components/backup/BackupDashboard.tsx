@@ -136,6 +136,8 @@ function BackupDashboardInner() {
   useEffect(() => {
     if (linkedList) setShowAllJobs(true);
   }, [linkedList]);
+  // Opened by its button instead, the list is where the person is already.
+  const openedByButton = useRef(false);
   const mayRead = useMayReadTab();
   const { permissions, can } = usePermissions();
   const mayReadOrg = !permissions || can('organizations', 'read');
@@ -144,6 +146,7 @@ function BackupDashboardInner() {
   const [nothingBackedUp, setNothingBackedUp] = useState(false);
   const changeShowAllJobs = (show: boolean) => {
     setShowAllJobs(show);
+    openedByButton.current = show;
     if (show) return;
     // The address keeps nothing of a list that is closed, so a reload does not open it again.
     setLinkedList(null);
@@ -452,6 +455,7 @@ function BackupDashboardInner() {
           nothingBackedUp={nothingBackedUp}
           showAllJobs={showAllJobs}
           setShowAllJobs={changeShowAllJobs}
+          bringJobsIntoView={linkedList !== null && !openedByButton.current}
           error={error}
           overdueTotal={overdueTotal}
           attentionTotal={attentionTotal}

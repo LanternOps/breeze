@@ -20,6 +20,8 @@ vi.mock('@/hooks/useOrgScope', () => ({
     ? { ready: true, status: 'resolved', scope: 'all', orgId: null, org: null, error: null }
     : { ready: true, status: 'resolved', scope: 'org', orgId: scopeState.orgId, org: null, error: null }),
 }));
+const scrollWithinNearest = vi.hoisted(() => vi.fn(() => true));
+vi.mock('@/lib/scrollWithin', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/lib/scrollWithin')>()), scrollWithinNearest }));
 vi.mock('./BackupHealthOverview', () => ({ default: () => <div data-testid="stub-health-overview" /> }));
 /** What the role of the signed-in person allows; undefined until it is known. */
 const person = vi.hoisted(() => ({ permissions: undefined as { resource: string; action: string }[] | undefined }));
@@ -488,6 +490,28 @@ describe('BackupDashboard usage history chart', () => {
       await waitFor(() => expect(rows()).toEqual(ids));
       if (open) expect(await screen.findByTestId('backup-job-details')).toHaveTextContent(open);
       else expect(screen.queryByTestId('backup-job-details')).toBeNull();
+    });
+
+    it('a link with a filter brings the list into view, once', async () => {
+      scrollWithinNearest.mockClear();
+      window.location.hash = 'class=failed';
+      render(<BackupDashboard />);
+      await waitFor(() => expect(rows()).toEqual(['job-7']));
+      expect(scrollWithinNearest).toHaveBeenCalledTimes(1);
+      expect(scrollWithinNearest).toHaveBeenCalledWith(screen.getByTestId('backup-jobs-card'), { block: 'start' });
+      // The filter changes in the address while the person is at the list: the page stays where it is.
+      act(() => { window.location.hash = 'class=completed'; window.dispatchEvent(new HashChangeEvent('hashchange')); });
+      await waitFor(() => expect(rows()).toEqual(['job-8']));
+      expect(scrollWithinNearest).toHaveBeenCalledTimes(1);
+    });
+
+    it('the button of the overview opens the list where the person is', async () => {
+      scrollWithinNearest.mockClear();
+      window.location.hash = '';
+      render(<BackupDashboard />);
+      fireEvent.click(await screen.findByText('View all'));
+      await waitFor(() => expect(rows()).toHaveLength(2));
+      expect(scrollWithinNearest).not.toHaveBeenCalled();
     });
 
     it('from another tab too', async () => {

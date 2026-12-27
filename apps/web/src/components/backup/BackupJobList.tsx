@@ -287,8 +287,8 @@ function mapJob(raw: BackupJobRaw, t: TFunction<'backup'>): BackupJob {
 
 const LIST_FAILED = 'Failed to fetch backup jobs';
 
-/** Another `readAgain` reads the list again. */
-export default function BackupJobList({ readAgain }: { readAgain?: number }) {
+/** Another `readAgain` reads the list again. `onFirstRead` is called once, when the first read has ended and the list has its height. */
+export default function BackupJobList({ readAgain, onFirstRead }: { readAgain?: number; onFirstRead?: () => void }) {
   const { t } = useTranslation('backup');
   // Labels live here rather than on the module-scope `statusConfig` so they
   // resolve against the active locale on every render instead of freezing
@@ -313,6 +313,13 @@ export default function BackupJobList({ readAgain }: { readAgain?: number }) {
   // the local terminal status until the server confirms a terminal status too.
   // Entries expire after ~2 poll intervals as a safety net.
   const recentlyCancelledRef = useRef<Map<string, number>>(new Map());
+
+  const firstReadToldRef = useRef(false);
+  useEffect(() => {
+    if (loading || firstReadToldRef.current) return;
+    firstReadToldRef.current = true;
+    onFirstRead?.();
+  }, [loading, onFirstRead]);
 
   const linkedJob = useLinkedJob();
   // The job that the link named when the list was asked for last, and once that list was here.

@@ -1,6 +1,6 @@
 import { BackupErrorDetail } from './BackupErrorDetail';
 import { phaseWithWait, translateSeedLog } from './backupJobProgress';
-import { useState, type RefObject } from 'react';
+import { useRef, useState, type RefObject } from 'react';
 import {
   AlertTriangle,
   Clock,
@@ -12,6 +12,7 @@ import {
 import { cn, widthPercentClass } from '@/lib/utils';
 import { formatNumber } from '@/lib/i18n/format';
 import { formatDate } from '@/lib/dateTimeFormat';
+import { scrollWithinNearest } from '@/lib/scrollWithin';
 import BackupHealthOverview from './BackupHealthOverview';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import BackupJobList from './BackupJobList';
@@ -182,6 +183,8 @@ export type BackupOverviewContentProps = {
   nothingBackedUp: boolean;
   showAllJobs: boolean;
   setShowAllJobs: (value: boolean) => void;
+  /** A link opened the full list, which is far down the page: it is brought into view. */
+  bringJobsIntoView: boolean;
   error?: string;
   runAllResult?: BackupRunOutcome;
   runAllLoading: boolean;
@@ -227,12 +230,13 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
   const { t } = useTranslation('backup');
   const {
     stats, recentJobs, overdueDevices, storageProviders, usageHistory,
-    usageHistoryError, attentionItems, overdueUnknown, attentionUnknown, nothingBackedUp, showAllJobs, setShowAllJobs, error,
+    usageHistoryError, attentionItems, overdueUnknown, attentionUnknown, nothingBackedUp, showAllJobs, setShowAllJobs, bringJobsIntoView, error,
     runAllResult, runAllLoading, runAllPreview, overdueRun, runAllDialogRef,
     handleRunAllClick, handleRunAllConfirm, handleRunAllCancel,
     resolveChangeType, resolveStatIcon, resolveJobStatus, resolveProviderPercent,
     fetchOverview, healthOrgId, readAgain, overdueTotal, attentionTotal
   } = props;
+  const jobsCard = useRef<HTMLDivElement>(null);
   const [showAllOverdue, setShowAllOverdue] = useState(false);
   const { question } = overdueRun;
   const runAllLeftOut = runAllPreview?.leftOut && runAllPreview.leftOut.length > 0 && (
@@ -345,6 +349,7 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
       <div className="grid gap-6 lg:grid-cols-3">
         {/* The full list has eight columns and takes the whole row. */}
         <div
+          ref={jobsCard}
           data-testid="backup-jobs-card"
           className={cn('min-w-0 rounded-lg border bg-card p-5 shadow-xs', showAllJobs ? 'lg:col-span-3' : 'lg:col-span-2')}
         >
@@ -362,7 +367,10 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
           </div>
           {showAllJobs ? (
             <div className="mt-4">
-              <BackupJobList readAgain={readAgain} />
+              <BackupJobList
+                readAgain={readAgain}
+                onFirstRead={() => { if (bringJobsIntoView && jobsCard.current) scrollWithinNearest(jobsCard.current, { block: 'start' }); }}
+              />
             </div>
           ) : (
           <div className="mt-4 space-y-3">
