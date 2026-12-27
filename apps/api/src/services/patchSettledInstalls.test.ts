@@ -4,6 +4,7 @@ vi.mock('../db', () => ({ db: {}, withDbTransaction: vi.fn() }));
 vi.mock('./patchJobFinalizer', () => ({ finalizePatchJobDevice: vi.fn() }));
 vi.mock('./sentry', () => ({ captureException: vi.fn() }));
 
+import { RESULT_PROCESSING_FAILED_MESSAGE } from './commandResultProcessingFailure';
 import { terminalOfSettledCommand } from './patchSettledInstalls';
 
 const answer = (status: 'completed' | 'failed', rest: Record<string, unknown> = {}) => ({
@@ -19,7 +20,10 @@ describe('terminalOfSettledCommand (#15406)', () => {
     ['a result the agent called completed and the server failed to record', 'failed',
       { status: 'result_processing_failed', agentStatus: 'completed', stdout: '{}' }, answer('completed', { stdout: '{}' })],
     ['a result the agent called failed and the server failed to record', 'failed',
-      { status: 'result_processing_failed', agentStatus: 'failed' }, answer('failed')],
+      { status: 'result_processing_failed', agentStatus: 'failed', stderr: 'disk full', error: RESULT_PROCESSING_FAILED_MESSAGE },
+      answer('failed', { stderr: 'disk full' })],
+    ['the same with the error the agent gave', 'failed',
+      { status: 'result_processing_failed', agentStatus: 'failed', error: 'boom' }, answer('failed', { error: 'boom' })],
     ['a run past its execution budget', 'failed', { status: 'timeout', clock: 'execution', error: 'late' }, { kind: 'timeout', message: 'late' }],
     ['a delivery deadline', 'failed', { status: 'timeout', clock: 'delivery', error: 'gone' }, { kind: 'expired', message: 'gone' }],
     ['a command the agent never received', 'failed', { status: 'not_received', error: 'lost' }, { kind: 'expired', message: 'lost' }],

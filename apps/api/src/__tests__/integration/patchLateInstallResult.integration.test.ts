@@ -115,6 +115,9 @@ const sweep = () => withSystemDbAccessContext(() => closeSettledPatchInstalls())
 const restarts = async (s: Seed) => (await getTestDb().select({ id: deviceCommands.id }).from(deviceCommands)
   .where(and(eq(deviceCommands.deviceId, s.late.id), eq(deviceCommands.type, 'schedule_reboot')))).length;
 
+const alertCount = async (s: Seed) =>
+  (await getTestDb().select({ id: alerts.id }).from(alerts).where(eq(alerts.orgId, s.orgId))).length;
+
 const commandStatus = async (id: string) =>
   (await getTestDb().select({ status: deviceCommands.status }).from(deviceCommands).where(eq(deviceCommands.id, id)))[0]!.status;
 
@@ -140,6 +143,9 @@ describe('the result of a late device closes its rows and the job (#15406)', () 
           devicesCompleted: ok ? 2 : 1, devicesFailed: ok ? 0 : 1,
         });
         expect(first.job.completedAt).not.toBeNull();
+        // What the periodic pass below must not do for history.
+        expect(await restarts(s)).toBe(ok ? 1 : 0);
+        expect(await alertCount(s)).toBe(ok ? 0 : 1);
 
         expect((await post(s.late, commandId, summary(j, !ok))).status).toBe(200);
         expect(await state(s, j.jobId)).toEqual(first);
@@ -185,7 +191,7 @@ describe('the periodic pass closes rows whose command is already final (#15406)'
     const after = await state(s, j.jobId);
     expect(after.row).toMatchObject({ status: 'failed', errorMessage: 'install failed' });
     expect(after.job).toMatchObject({ status: 'failed', devicesFailed: 1, devicesQueued: 0 });
-    expect(await getTestDb().select({ id: alerts.id }).from(alerts).where(eq(alerts.orgId, s.orgId))).toEqual([]);
+    expect(await alertCount(s)).toBe(0);
   });
 
   runDb('leaves a command that is still open, or only just final', async () => {
@@ -197,6 +203,32 @@ describe('the periodic pass closes rows whose command is already final (#15406)'
     expect(await sweep()).toBe(0);
     expect((await state(s, open.jobId)).row.status).toBe('queued');
     expect((await state(s, fresh.jobId)).row.status).toBe('queued');
+  });
+
+  runDb('the newest install of the job on the device decides', async () => {
+    const s = await seed();
+    const j = await waitingJob(s, ago(6 * DAY));
+    await installCommand(s.late.id, j, { status: 'cancelled', createdAt: ago(6 * DAY), completedAt: ago(5 * DAY), result: { status: 'cancelled' } });
+    const newer = await installCommand(s.late.id, j, { createdAt: ago(4 * DAY) });
+    expect(await sweep()).toBe(0);
+    await getTestDb().update(deviceCommands).set({ status: 'completed', completedAt: ago(DAY), result: summary(j, true) }).where(eq(deviceCommands.id, newer));
+    expect(await sweep()).toBe(1);
+    expect((await state(s, j.jobId)).row.status).toBe('completed');
+  });
+
+  runDb('an answer without rows warns only once the job\'s own task cannot be waiting for it', async () => {
+    const s = await seed();
+    const j = await waitingJob(s, ago(DAY));
+    await getTestDb().delete(patchJobResults).where(eq(patchJobResults.deviceId, s.late.id));
+    const warn = vi.spyOn(console, 'warn');
+    const missed = () => warn.mock.calls.filter(([text]) => String(text).includes('closed no patch result row'));
+    // Online device: no rows yet. The job's completion check has already cleared devices_pending.
+    const online = await installCommand(s.late.id, j, { createdAt: ago(20 * MINUTE) });
+    expect((await post(s.late, online, summary(j, true))).status).toBe(200);
+    expect(missed()).toEqual([]);
+    const old = await installCommand(s.late.id, j, { createdAt: ago(DAY) });
+    expect((await post(s.late, old, summary(j, true))).status).toBe(200);
+    expect(missed()).toEqual([[expect.any(String), expect.objectContaining({ commandId: old, reason: 'no_rows' })]]);
   });
 
   runDb('works in bounded batches, oldest first', async () => {
@@ -239,25 +271,21 @@ describe('the periodic pass closes rows whose command is already final (#15406)'
 });
 
 describe('a finalizer that fails leaves work the periodic pass can finish (#15406)', () => {
-  const later = () => new Date(Date.now() + 2 * 60 * MINUTE);
-  const sweepLater = () => withSystemDbAccessContext(() => closeSettledPatchInstalls({ now: later() }));
+  const sweepIn = (ms: number) =>
+    withSystemDbAccessContext(() => closeSettledPatchInstalls({ now: new Date(Date.now() + ms) }));
 
-  runDb('delivery expiry: one failing device does not undo the other commands of the pass', async () => {
+  runDb('delivery expiry: the command does not become final without its rows, and the next pass ends both', async () => {
     const s = await seed();
     const j = await waitingJob(s, ago(8 * DAY));
-    const broken = await installCommand(s.late.id, j, { status: 'pending', executedAt: null, createdAt: ago(8 * DAY), deliverBy: ago(DAY) });
-    const other = await waitingJob(s, ago(8 * DAY));
-    const healthy = await installCommand(s.late.id, other, { status: 'pending', executedAt: null, createdAt: ago(8 * DAY), deliverBy: ago(DAY) });
+    const commandId = await installCommand(s.late.id, j, { status: 'pending', executedAt: null, createdAt: ago(8 * DAY), deliverBy: ago(DAY) });
+    const reap = () => withSystemDbAccessContext(() => reapStaleDeviceCommands());
 
-    await failWritesOn('patch_job_results', { ops: 'UPDATE', when: `OLD.job_id = '${j.jobId}'` });
-    expect(await withSystemDbAccessContext(() => reapStaleDeviceCommands())).toBe(2);
-    expect(await commandStatus(broken)).toBe('failed');
-    expect(await commandStatus(healthy)).toBe('failed');
-    expect((await state(s, other.jobId)).job).toMatchObject({ status: 'failed', devicesQueued: 0 });
-    expect((await state(s, j.jobId)).row.status).toBe('queued');
+    await failWritesOn('patch_job_results', { ops: 'UPDATE' });
+    await expect(reap()).rejects.toThrow();
+    expect(await commandStatus(commandId)).toBe('pending');
 
     await clearStatementFaults();
-    expect(await sweepLater()).toBe(1);
+    expect(await reap()).toBe(1);
     const after = await state(s, j.jobId);
     expect(after.row.errorMessage).toMatch(/did not reconnect/);
     expect(after.job).toMatchObject({ status: 'failed', devicesQueued: 0, devicesFailed: 1 });
@@ -271,7 +299,9 @@ describe('a finalizer that fails leaves work the periodic pass can finish (#1540
     expect((await post(s.late, commandId, summary(j, true))).status).toBe(500);
     expect(await commandStatus(commandId)).toBe('failed');
     await clearStatementFaults();
-    expect(await sweepLater()).toBe(1);
+    // The agent keeps an unrecorded result for seven days and may send it again.
+    expect(await sweepIn(6 * DAY)).toBe(0);
+    expect(await sweepIn(8 * DAY)).toBe(1);
     // The agent installed it; only the server failed to record that.
     expect((await state(s, j.jobId)).job).toMatchObject({ status: 'completed', devicesCompleted: 2, devicesFailed: 0 });
   });
@@ -286,7 +316,7 @@ describe('a finalizer that fails leaves work the periodic pass can finish (#1540
     }));
     expect(await commandStatus(commandId)).toBe('cancelled');
     await clearStatementFaults();
-    expect(await sweepLater()).toBe(1);
+    expect(await sweepIn(2 * 60 * MINUTE)).toBe(1);
     const after = await state(s, j.jobId);
     expect(after.row).toMatchObject({ status: 'skipped', errorMessage: 'tenant_offboarding' });
     expect(after.job).toMatchObject({ status: 'completed', devicesQueued: 0 });

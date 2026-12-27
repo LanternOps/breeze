@@ -33,7 +33,7 @@ vi.mock('../db/schema', () => ({
     rebootRequired: 'patchJobResults.rebootRequired',
   },
   patches: { id: 'patches.id', externalId: 'patches.externalId' },
-  deviceCommands: { id: 'deviceCommands.id', deviceId: 'deviceCommands.deviceId', type: 'deviceCommands.type' },
+  deviceCommands: { id: 'deviceCommands.id', createdAt: 'deviceCommands.createdAt', deviceId: 'deviceCommands.deviceId', type: 'deviceCommands.type' },
 }));
 
 vi.mock('./patchRebootHandler', () => ({
@@ -574,7 +574,7 @@ describe('finalizePatchJobDevice deferred terminals', () => {
     // the same result.
     vi.mocked(db.select)
       .mockImplementationOnce(() => whereChain([]) as any)
-      .mockImplementationOnce(() => limitChain([{ status: 'running', devicesPending: 1 }]) as any);
+      .mockImplementationOnce(() => limitChain([{ taskOwns: true }]) as any);
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
     const result = await finalizePatchJobDevice({
@@ -608,8 +608,7 @@ describe('finalizePatchJobDevice deferred terminals', () => {
 
     it.each([
       ['already_closed', () => [whereChain(closedRows())]],
-      ['no_rows', () => [whereChain([]), limitChain([{ status: 'running', devicesPending: 0 }])]],
-      ['no_rows', () => [whereChain([]), limitChain([{ status: 'completed', devicesPending: 0 }])]],
+      ['no_rows', () => [whereChain([]), limitChain([{ taskOwns: false }])]],
       ['job_not_found', () => [whereChain([]), limitChain([])]],
       ['job_not_found', () => [whereChain(queuedRows()), limitChain([])]],
     ])('%s', async (reason, reads) => {
@@ -1193,7 +1192,7 @@ describe('deferred entry points', () => {
     // with nothing to close. Counting it would decrement devices_pending twice.
     vi.mocked(db.select)
       .mockImplementationOnce(() => whereChain([]) as any)
-      .mockImplementationOnce(() => limitChain([{ status: 'running', devicesPending: 1 }]) as any);
+      .mockImplementationOnce(() => limitChain([{ taskOwns: true }]) as any);
 
     await handleInstallPatchesResult({
       agentId: 'agent-1',

@@ -495,7 +495,7 @@ async function applyDeviceTransition(
   // owned by the running `pollForPatchCommandResult` task. See
   // `PatchFinalizeSource`.
   if (source.kind === 'deferred' && active.length === 0) {
-    return { applied: false, reboot: null, failureAlert: null, miss: await missOfRowlessDevice(executor, patchJobId) };
+    return { applied: false, reboot: null, failureAlert: null, miss: await missOfRowlessDevice(executor, input) };
   }
 
   // Which counter this device is leaving. A `queued` row was moved out of
@@ -614,15 +614,31 @@ async function applyDeviceTransition(
   };
 }
 
-/** A deferred door found no rows: does the job's own task still hold this device as pending? */
-async function missOfRowlessDevice(executor: PatchFinalizerExecutor, patchJobId: string): Promise<PatchFinalizeMiss> {
+/**
+ * How long the task of an online device can still be the one to record it: its
+ * 30-minute poll (`PATCH_POLL_WINDOW_MS`, jobs/patchJobExecutor.ts) and some slack.
+ */
+const JOB_TASK_OWNS_MS = 35 * 60_000;
+
+/**
+ * A deferred door found no rows. While the command is young that is an online
+ * device whose own task still polls; `devices_pending` cannot say so, because the
+ * job's completion check clears it while late starters are still polling.
+ */
+async function missOfRowlessDevice(
+  executor: PatchFinalizerExecutor,
+  { patchJobId, commandId }: FinalizePatchJobDeviceInput,
+): Promise<PatchFinalizeMiss> {
+  const taskOwnsSince = new Date(Date.now() - JOB_TASK_OWNS_MS).toISOString();
   const [job] = await executor
-    .select({ status: patchJobs.status, devicesPending: patchJobs.devicesPending })
+    .select({
+      taskOwns: sql<boolean>`EXISTS (SELECT 1 FROM ${deviceCommands} WHERE ${deviceCommands.id} = ${commandId} AND ${deviceCommands.createdAt} > ${taskOwnsSince}::timestamp)`,
+    })
     .from(patchJobs)
     .where(eq(patchJobs.id, patchJobId))
     .limit(1);
   if (!job) return 'job_not_found';
-  return job.status === 'running' && job.devicesPending > 0 ? 'job_task_owns' : 'no_rows';
+  return job.taskOwns ? 'job_task_owns' : 'no_rows';
 }
 
 /**

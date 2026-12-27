@@ -22,15 +22,19 @@ import { db, withDbTransaction } from '../db';
 import { deviceCommands } from '../db/schema';
 import { NOT_RECEIVED_RESULT_STATUS } from './commandReconcile';
 import { RESULT_PROCESSING_FAILED_RESULT_STATUS, SERVER_TIMEOUT_RESULT_STATUS } from './commandResultAcceptance';
+import { RESULT_PROCESSING_FAILED_MESSAGE } from './commandResultProcessingFailure';
 import { finalizePatchJobDevice, type PatchDeviceTerminal } from './patchJobFinalizer';
 import { captureException } from './sentry';
 
-/**
- * How long a command must have been final. The doors close the rows with the
- * command, so this only leaves time for the agent to send again a result whose
- * processing failed: that one is worth more, since it also decides the restart.
- */
+/** How long a command must have been final. The doors close the rows with the command, so this is only slack. */
 export const SETTLED_INSTALL_GRACE_MS = 60 * 60 * 1000;
+
+/**
+ * The same for a command whose result could not be processed: as long as the agent
+ * keeps an unacknowledged result (`resultOutboxMaxAge`, agent result_outbox.go).
+ * It may send it again until then, and that one also decides the restart.
+ */
+export const PARKED_INSTALL_GRACE_MS = 7 * 24 * 60 * 60 * 1000;
 
 /** Devices per pass. The reaper runs every two minutes, so a backlog clears without a long transaction. */
 export const SETTLED_INSTALL_BATCH = 200;
@@ -39,7 +43,7 @@ const FINAL_COMMAND_STATUSES = ['completed', 'failed', 'cancelled'] as const;
 
 type SettledCommand = { status: string; result: unknown };
 
-/** What the stored command says happened, in the terms its own door would have used. */
+/** What the stored command says happened. A cancel keeps the reason stored on the command. */
 export function terminalOfSettledCommand({ status, result }: SettledCommand): PatchDeviceTerminal {
   const stored = (result && typeof result === 'object' && !Array.isArray(result) ? result : {}) as Record<string, unknown>;
   const text = (key: string): string | null => (typeof stored[key] === 'string' ? stored[key] : null);
@@ -52,7 +56,8 @@ export function terminalOfSettledCommand({ status, result }: SettledCommand): Pa
     return { kind: 'expired', message: text('error') ?? 'The device never received the command' };
   }
   // The row of a result that could not be processed is `failed` whatever the agent said.
-  const completed = stored.status === RESULT_PROCESSING_FAILED_RESULT_STATUS
+  const parked = stored.status === RESULT_PROCESSING_FAILED_RESULT_STATUS;
+  const completed = parked
     ? stored.agentStatus === 'completed'
     : status === 'completed';
   return {
@@ -62,7 +67,8 @@ export function terminalOfSettledCommand({ status, result }: SettledCommand): Pa
       exitCode: typeof stored.exitCode === 'number' ? stored.exitCode : null,
       stdout: text('stdout'),
       stderr: text('stderr'),
-      error: text('error'),
+      // A parked row without an agent error holds the server's message there: not the install's.
+      error: parked && stored.error === RESULT_PROCESSING_FAILED_MESSAGE ? null : text('error'),
     },
   };
 }
@@ -70,7 +76,8 @@ export function terminalOfSettledCommand({ status, result }: SettledCommand): Pa
 type Candidate = { jobId: string; deviceId: string; commandId: string };
 
 /** Oldest first. The newest install of the job on the device decides, as in `findEarlierPatchInstall`. */
-async function findSettledInstalls(finalBefore: Date, limit: number): Promise<Candidate[]> {
+async function findSettledInstalls(now: Date, limit: number): Promise<Candidate[]> {
+  const before = (ageMs: number) => new Date(now.getTime() - ageMs).toISOString();
   const rows = await db.execute(sql`
     SELECT w.job_id AS "jobId", w.device_id AS "deviceId", c.id AS "commandId"
       FROM (
@@ -81,7 +88,7 @@ async function findSettledInstalls(finalBefore: Date, limit: number): Promise<Ca
          GROUP BY r.job_id, r.device_id
       ) w
       CROSS JOIN LATERAL (
-        SELECT dc.id, dc.status, COALESCE(dc.completed_at, dc.created_at) AS ended_at
+        SELECT dc.id, dc.status, dc.result->>'status' AS result_status, COALESCE(dc.completed_at, dc.created_at) AS ended_at
           FROM device_commands dc
          WHERE dc.device_id = w.device_id
            AND dc.type = 'install_patches'
@@ -90,7 +97,9 @@ async function findSettledInstalls(finalBefore: Date, limit: number): Promise<Ca
          LIMIT 1
       ) c
      WHERE c.status IN ('completed', 'failed', 'cancelled')
-       AND c.ended_at < ${finalBefore.toISOString()}::timestamp
+       AND c.ended_at < CASE WHEN c.result_status = ${RESULT_PROCESSING_FAILED_RESULT_STATUS}
+             THEN ${before(PARKED_INSTALL_GRACE_MS)}::timestamp
+             ELSE ${before(SETTLED_INSTALL_GRACE_MS)}::timestamp END
      ORDER BY w.since
      LIMIT ${limit}
   `);
@@ -104,7 +113,7 @@ async function findSettledInstalls(finalBefore: Date, limit: number): Promise<Ca
 export async function closeSettledPatchInstalls(
   { now = new Date(), limit = SETTLED_INSTALL_BATCH }: { now?: Date; limit?: number } = {},
 ): Promise<number> {
-  const candidates = await findSettledInstalls(new Date(now.getTime() - SETTLED_INSTALL_GRACE_MS), limit);
+  const candidates = await findSettledInstalls(now, limit);
   // Closing locks the job's row until this pass commits; one order for everyone who closes
   // several jobs in one transaction (`byPatchJob` in commandCancelPropagation.ts).
   candidates.sort((a, b) => (a.jobId < b.jobId ? -1 : a.jobId > b.jobId ? 1 : 0));

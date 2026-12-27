@@ -276,15 +276,14 @@ export async function propagateTimedOutDeviceCommand(params: {
       // module already reaches through `commandQueue`. A static edge would close
       // that into an import cycle.
       const { finalizePatchDeviceForCommand } = await import('../services/patchJobFinalizer');
-      // In a savepoint, so a failure here is this device's alone: caught without
-      // one, it would undo every command of this pass. The settled-install sweep
-      // below closes the rows later.
-      await withDbTransactionIfHeld(() => finalizePatchDeviceForCommand({
+      // Deliberately no savepoint: a failed statement here must take the command's
+      // status flip back with it, so the command is never final without its rows.
+      await finalizePatchDeviceForCommand({
         commandId,
         payload,
         terminal: { kind: params.kind ?? 'timeout', message: errorMsg },
         completedAt,
-      }));
+      });
     } catch (err) {
       console.error(`[StaleCommandReaper] Failed to finalize patch device for command ${commandId}:`, err);
       captureException(err instanceof Error ? err : new Error(String(err)));
