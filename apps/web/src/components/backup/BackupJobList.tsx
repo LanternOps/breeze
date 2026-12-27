@@ -3,10 +3,8 @@ import {
   AlertTriangle,
   CheckCircle2,
   Clock,
-  Filter,
   Loader2,
   Save,
-  Search,
   XCircle
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -26,19 +24,16 @@ import { checkPassBytes, derivePendingPhase, type JobPhaseFields, phaseWithWait,
 import { splitReparseSkipNotice, stripInlineIndexDropNote, type BackupFailureCategory, type BackupFailureCause, type BackupJobDataAccounting } from '@breeze/shared';
 import { DeviceCell, ObjectList, type ListColumn } from '../shared/list';
 import { Drawer } from '../shared/Drawer';
-import { replaceUrl, URL_CHANGE_EVENT } from '../../lib/replaceUrl';
-import { parseHashGrammar, writeHashKeys } from '../../lib/hashParams';
-import { parseListHash } from '../shared/list/useListHashState';
+import { markHistoryEntry, replaceUrl, URL_CHANGE_EVENT } from '../../lib/replaceUrl';
+import { writeHashKeys } from '../../lib/hashParams';
+import { EmptyState } from '../shared/EmptyState';
+import { LoadErrorState } from '../shared/states/LoadErrorState';
+import { loadErrorFromStatus, type LoadError } from '../shared/states/loadError';
+import { useHashState } from '../../lib/useHashState';
+import BackupJobFilterBar from './BackupJobFilterBar';
+import { BACKUP_JOBS_LEGACY_KEYS, backupJobFilterSupports, jobOfHash, keepListOnJobLink, matchesBackupJob } from './backupJobFilter';
+import { jobStatusLabels, type JobStatus } from './backupJobFilterCatalog';
 import { useBackupJobActions } from './backupJobListActions';
-
-// `partial` is a terminal outcome of its own: a restorable snapshot exists, but
-// a large share of the scanned data never made it. It is neither a success nor
-// a hard failure, so it renders amber — never green, never red.
-// `completed_with_errors` (#5396) is also its own outcome: a restorable
-// snapshot with SOME file failures, under the `partial` threshold. It renders
-// amber too, but is a distinct, more-successful outcome than `partial` and
-// must never be laundered into the green `completed` bucket.
-type JobStatus = 'checkpointed' | 'completed' | 'running' | 'failed' | 'queued' | 'cancelled' | 'partial' | 'completed_with_errors';
 
 type BackupJobRaw = JobPhaseFields & LaterPartFields & {
   autoRefusal?: string | null;
@@ -141,6 +136,13 @@ type BackupJobDetails = BackupJobRaw & {
   configName?: string | null;
 };
 
+// `partial` is a terminal outcome of its own: a restorable snapshot exists, but
+// a large share of the scanned data never made it. It is neither a success nor
+// a hard failure, so it renders amber — never green, never red.
+// `completed_with_errors` (#5396) is also its own outcome: a restorable
+// snapshot with SOME file failures, under the `partial` threshold. It renders
+// amber too, but is a distinct, more-successful outcome than `partial` and
+// must never be laundered into the green `completed` bucket.
 const statusConfig: Record<JobStatus, { icon: typeof CheckCircle2; className: string }> = {
   checkpointed: { icon: Save, className: 'text-primary-ink bg-primary/10' },
   completed: {
@@ -284,26 +286,21 @@ function mapJob(raw: BackupJobRaw, t: TFunction<'backup'>): BackupJob {
   };
 }
 
+const LIST_FAILED = 'Failed to fetch backup jobs';
+
 /** Another `readAgain` reads the list again. */
 export default function BackupJobList({ readAgain }: { readAgain?: number }) {
   const { t } = useTranslation('backup');
   // Labels live here rather than on the module-scope `statusConfig` so they
   // resolve against the active locale on every render instead of freezing
   // whatever language happened to be loaded at import time.
-  const statusLabels: Record<JobStatus, string> = {
-    checkpointed: t('seedJobs.checkpointed'),
-    completed: t('backupJobList.completed'),
-    running: t('backupJobList.running'),
-    failed: t('backupJobList.failed'),
-    partial: t('backupJobList.partial'),
-    completed_with_errors: t('backupJobList.completedWithErrors'),
-    queued: t('backupJobList.queued'),
-    cancelled: t('backupJobList.cancelled')
-  };
+  const statusLabels = jobStatusLabels(t);
+  const supports = useMemo(() => backupJobFilterSupports(t('backupJobFilters.notHere')), [t]);
   const [jobs, setJobs] = useState<BackupJob[]>([]);
   const [loading, setLoading] = useState(true);
-  const [denied, setDenied] = useState(false);
-  const [error, setError] = useState<string>();
+  // Why the last read of the list failed; a refusal stays until a read succeeds.
+  const [loadError, setLoadError] = useState<LoadError | null>(null);
+  const [detailsError, setDetailsError] = useState<string>();
   const [loadingDetailsId, setLoadingDetailsId] = useState<string | null>(null);
   const [jobDetails, setJobDetails] = useState<Record<string, BackupJobDetails>>({});
   // Transfer speed (bytes/sec) per running job, derived from consecutive poll
@@ -318,24 +315,36 @@ export default function BackupJobList({ readAgain }: { readAgain?: number }) {
   // Entries expire after ~2 poll intervals as a safety net.
   const recentlyCancelledRef = useRef<Map<string, number>>(new Map());
 
-  const view = useJobsHashView();
+  const linkedJob = useLinkedJob();
   // The job that the link named when the list was asked for last, and once that list was here.
   const askedForRef = useRef<string | null>(null);
   const [lookedFor, setLookedFor] = useState<string | null>(null);
 
+  // Reads are numbered: an answer older than the one on screen is dropped. A slow
+  // one still counts while a newer read is on its way, or slow polls would never show.
+  const readsRef = useRef({ asked: 0, shown: 0 });
+
   const fetchJobs = useCallback(async () => {
-    const linked = readJobsHashView().job;
+    const linked = jobOfHash(window.location.hash);
     askedForRef.current = linked;
+    const mine = ++readsRef.current.asked;
+    const isOld = () => mine < readsRef.current.shown;
+    let failure: LoadError = { kind: 'error', message: LIST_FAILED, retryable: true };
     try {
       setLoading(true);
-      setError(undefined);
+      setLoadError((prev) => (prev?.kind === 'forbidden' ? prev : null));
       const response = await fetchWithAuth('/backup/jobs');
-      setDenied(response.status === 403);
       if (!response.ok) {
-        throw new Error('Failed to fetch backup jobs');
+        const read = loadErrorFromStatus(response.status, await response.json().catch(() => null));
+        // The filter runs here and is not part of the request, so the advice of the
+        // time-out state, to narrow the filter, would not help: a plain failure.
+        if (read) failure = { ...read, kind: read.kind === 'timeout' ? 'error' : read.kind, message: read.kind === 'forbidden' ? undefined : read.message ?? LIST_FAILED };
+        throw new Error(LIST_FAILED);
       }
       const payload = await response.json();
-      if (!hasList(payload)) throw new Error('Failed to fetch backup jobs');
+      if (!hasList(payload)) throw new Error(LIST_FAILED);
+      if (isOld()) return;
+      readsRef.current.shown = mine;
       const data = asList(payload);
       const now = Date.now();
 
@@ -376,13 +385,18 @@ export default function BackupJobList({ readAgain }: { readAgain?: number }) {
         if (!seen.has(id)) samples.delete(id);
       }
 
+      setLoadError(null);
+      setDetailsError(undefined);
       setSpeeds(nextSpeeds);
       setJobs(nextJobs);
       if (linked) setLookedFor(linked);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'An error occurred');
+      if (isOld()) return;
+      console.error('[BackupJobList] fetchJobs:', err);
+      readsRef.current.shown = mine;
+      setLoadError((prev) => (prev?.kind === 'forbidden' ? prev : failure));
     } finally {
-      setLoading(false);
+      if (!isOld()) setLoading(false);
     }
   }, [t]);
 
@@ -432,12 +446,17 @@ export default function BackupJobList({ readAgain }: { readAgain?: number }) {
     recentlyCancelledRef.current.delete(jobId);
   }, []);
 
+  // Only the newest request for details speaks for the page: an older one neither ends the wait nor reports a failure.
+  const detailsAskedRef = useRef(0);
+  const jobDetailsRef = useRef(jobDetails);
+  jobDetailsRef.current = jobDetails;
   const openDetails = useCallback(async (jobId: string) => {
     writeOwnHashKeys({ job: [jobId] });
     if (jobDetails[jobId]) return;
+    const mine = ++detailsAskedRef.current;
     try {
       setLoadingDetailsId(jobId);
-      setError(undefined);
+      setDetailsError(undefined);
       const response = await fetchWithAuth(`/backup/jobs/${jobId}`);
       if (!response.ok) {
         const body = await response.json().catch(() => null);
@@ -450,30 +469,34 @@ export default function BackupJobList({ readAgain }: { readAgain?: number }) {
         [jobId]: payload,
       }));
     } catch (err) {
+      // The panel was closed or shows another job, or an earlier request brought these details.
+      if (mine !== detailsAskedRef.current || jobOfHash(window.location.hash) !== jobId || jobDetailsRef.current[jobId]) return;
       writeOwnHashKeys({ job: null });
-      setError(err instanceof Error ? err.message : 'Failed to fetch backup job details');
+      setDetailsError(err instanceof Error ? err.message : 'Failed to fetch backup job details');
     } finally {
-      setLoadingDetailsId((current) => (current === jobId ? null : current));
+      if (mine === detailsAskedRef.current) setLoadingDetailsId(null);
     }
   }, [jobDetails]);
 
   // A job linked from the hash loads its details when the page opens.
   useEffect(() => {
-    if (view.job && !jobDetails[view.job] && loadingDetailsId !== view.job && jobs.some((j) => j.id === view.job)) {
-      void openDetails(view.job);
+    if (linkedJob && !jobDetails[linkedJob] && loadingDetailsId !== linkedJob && jobs.some((j) => j.id === linkedJob)) {
+      void openDetails(linkedJob);
     }
-  }, [view.job, jobs, jobDetails, loadingDetailsId, openDetails]);
+  }, [linkedJob, jobs, jobDetails, loadingDetailsId, openDetails]);
 
   const [bulkStops, setBulkStops] = useState(0);
   // The link can name a job that is newer than the list on screen: read once more before it is called missing.
-  const linkedJobMissing = view.job !== null && !jobs.some((j) => j.id === view.job);
-  const linkedJobNotFound = linkedJobMissing && lookedFor === view.job;
+  const linkedJobMissing = linkedJob !== null && !jobs.some((j) => j.id === linkedJob);
+  const linkedJobNotFound = linkedJobMissing && lookedFor === linkedJob;
   useEffect(() => {
-    if (linkedJobMissing && askedForRef.current !== view.job) void fetchJobs();
-  }, [linkedJobMissing, view.job, fetchJobs]);
+    if (linkedJobMissing && askedForRef.current !== linkedJob) void fetchJobs();
+  }, [linkedJobMissing, linkedJob, fetchJobs]);
 
-  const { actions, element: actionsElement } = useBackupJobActions({
-    rows: jobs,
+  const forbidden = loadError?.kind === 'forbidden';
+  const { actions, question } = useBackupJobActions<BackupJob>({
+    rows: forbidden ? [] : jobs,
+    isShown: matchesBackupJob,
     onBulkStopped: () => setBulkStops((n) => n + 1),
     onStopped,
     onStopFailed,
@@ -483,24 +506,8 @@ export default function BackupJobList({ readAgain }: { readAgain?: number }) {
 
   const availableConfigs = useMemo(() => {
     const unique = new Set(jobs.map((job) => job.configName).filter((c) => c && c !== '--'));
-    // A linked config with no jobs now still shows as the active choice.
-    if (view.config) unique.add(view.config);
-    return Array.from(unique);
-  }, [jobs, view.config]);
-
-  const filteredJobs = useMemo(() => {
-    const normalizedQuery = view.search.trim().toLowerCase();
-    return jobs.filter((job) => {
-      const matchesQuery = normalizedQuery
-        ? job.deviceName.toLowerCase().includes(normalizedQuery) ||
-          (job.deviceHostname ?? '').toLowerCase().includes(normalizedQuery) ||
-          job.configName.toLowerCase().includes(normalizedQuery)
-        : true;
-      const matchesStatus = view.cls ? job.status === view.cls : true;
-      const matchesConfig = view.config ? job.configName === view.config : true;
-      return matchesQuery && matchesStatus && matchesConfig;
-    });
-  }, [jobs, view.cls, view.config, view.search]);
+    return Array.from(unique).sort((a, b) => a.localeCompare(b));
+  }, [jobs]);
 
   // What a row shows live: progress, speed, ETA, stall and writer-wait notes.
   const liveOf = (job: BackupJob) => {
@@ -720,8 +727,12 @@ export default function BackupJobList({ readAgain }: { readAgain?: number }) {
     },
   ];
 
-  const openJob = view.job ? jobs.find((j) => j.id === view.job) ?? null : null;
+  const openJob = linkedJob && !forbidden ? jobs.find((j) => j.id === linkedJob) ?? null : null;
   const details = openJob ? jobDetails[openJob.id] : undefined;
+
+  // With rows on screen a failed read is a line above them; a refusal hides them.
+  const listError = forbidden || jobs.length === 0 ? loadError : null;
+  const banners = [listError ? undefined : loadError?.message, detailsError].filter((message) => message !== undefined);
 
   return (
     <div className="space-y-5">
@@ -730,11 +741,11 @@ export default function BackupJobList({ readAgain }: { readAgain?: number }) {
         <p className="text-sm text-muted-foreground">{t('backupJobList.trackJobExecutionStatusAndTroubleshootErrors')}</p>
       </div>
 
-      {error && jobs.length > 0 && (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">
-          {error}
+      {banners.map((message, index) => (
+        <div key={index} className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">
+          {message}
         </div>
-      )}
+      ))}
 
       {linkedJobNotFound && (
         <div
@@ -753,89 +764,55 @@ export default function BackupJobList({ readAgain }: { readAgain?: number }) {
         </div>
       )}
 
+      {/* Before the list: hash states are read in the order they were mounted. */}
+      <KeepListOnJobLink />
       <ObjectList<BackupJob, unknown>
         listId="backup-jobs"
         label={t('backupJobList.backupJobs')}
         columns={columns}
         defaultColumns={['device', 'config', 'type', 'status', 'started', 'duration', 'size', 'errors']}
         // `GET /backup/jobs` has no paging, so every job is held here and the
-        // list sorts and pages them in the browser. The page filters them.
+        // list filters, sorts and pages them in the browser.
         source={{
           kind: 'static',
-          rows: filteredJobs,
+          rows: jobs,
+          matches: matchesBackupJob,
+          supports,
           // A poll refresh must not blank or dim the rows already drawn.
           loading: loading && jobs.length === 0,
-          error: denied ? { kind: 'forbidden', message: '' } : error && jobs.length === 0 ? { kind: 'network', message: error } : null,
+          error: listError,
           onRetry: () => void fetchJobs(),
         }}
         getRowId={(job) => job.id}
         getRowLabel={(job) => job.deviceName}
         actions={actions}
         bulkEmptyHint={t('backupJobList.notStoppable')}
-        narrowKey={JSON.stringify([view.config])}
+        legacyFilterKeys={BACKUP_JOBS_LEGACY_KEYS}
         selectionKey={String(bulkStops)}
         toolbar={(api) => (
-          <div className="grid w-full gap-3 md:grid-cols-3">
-            <div className="flex items-center gap-2 rounded-md border bg-background px-3 py-2 text-sm">
-              <Search className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
-              <label htmlFor="job-search" className="sr-only">{t('backupJobList.searchDevice')}</label>
-              <input
-                id="job-search"
-                data-testid="backup-job-search"
-                className="w-full bg-transparent text-sm outline-hidden"
-                placeholder={t('backupJobList.searchDevice2')}
-                value={api.search}
-                onChange={(event) => api.setSearch(event.target.value)}
-              />
-            </div>
-            <div className="flex items-center gap-2 rounded-md border bg-background px-3 py-2 text-sm">
-              <Filter className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
-              <label htmlFor="job-status-filter" className="sr-only">{t('backupJobList.filterByStatus')}</label>
-              <select
-                id="job-status-filter"
-                data-testid="backup-job-status-filter"
-                className="w-full appearance-none bg-transparent text-sm outline-hidden"
-                value={api.cls ?? 'all'}
-                onChange={(event) => api.setClass(event.target.value === 'all' ? null : event.target.value)}
-              >
-                <option value="all">{t('backupJobList.allStatus')}</option>
-                <option value="running">{t('backupJobList.running')}</option>
-                <option value="failed">{t('backupJobList.failed')}</option>
-                <option value="checkpointed" data-testid="backup-job-filter-checkpointed">{t('seedJobs.checkpointed')}</option>
-                <option value="completed">{t('backupJobList.completed')}</option>
-                <option value="completed_with_errors">{t('backupJobList.completedWithErrors')}</option>
-                <option value="partial">{t('backupJobList.partial')}</option>
-                <option value="queued">{t('backupJobList.queued')}</option>
-                <option value="cancelled">{t('backupJobList.cancelled')}</option>
-              </select>
-            </div>
-            <div className="rounded-md border bg-background px-3 py-2 text-sm">
-              <label htmlFor="job-config-filter" className="sr-only">{t('backupJobList.filterByConfig')}</label>
-              <select
-                id="job-config-filter"
-                data-testid="backup-job-config-filter"
-                className="w-full appearance-none bg-transparent text-sm outline-hidden"
-                value={view.config || 'all'}
-                onChange={(event) => writeOwnHashKeys({ config: event.target.value === 'all' ? null : [event.target.value], page: null })}
-              >
-                <option value="all">{t('backupJobList.allConfigs')}</option>
-                {availableConfigs.map((config) => (
-                  <option key={config} value={config}>
-                    {config}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
+          <>
+            <BackupJobFilterBar state={api} supports={supports} configs={availableConfigs} />
+            {/* The list says only that it is held then, not that the read behind it failed. */}
+            {api.held && listError && (
+              <div className="order-last w-full">
+                <LoadErrorState
+                  error={listError}
+                  onRetry={() => void fetchJobs()}
+                  title={t('common:list.states.errorTitle')}
+                  size="sm"
+                  testId="backup-jobs-held-error"
+                />
+              </div>
+            )}
+            {question(api)}
+          </>
         )}
-        states={{
-          empty: (
-            <p className="py-8 text-center text-sm text-muted-foreground">{t('backupJobList.noBackupJobsMatchYourFilters')}</p>
-          ),
-        }}
+        // Without any job it is not the filter that leaves none.
+        states={jobs.length === 0
+          ? { noMatch: <EmptyState title={t('common:list.states.emptyTitle')} testId="backup-jobs-state-empty" /> }
+          : undefined}
         testId="backup-jobs"
       />
-      {actionsElement}
 
       <Drawer
         open={!!openJob}
@@ -961,43 +938,46 @@ export default function BackupJobList({ readAgain }: { readAgain?: number }) {
   );
 }
 
-interface JobsHashView {
-  search: string;
-  cls: string | null;
-  config: string;
-  job: string | null;
-}
-
-const EMPTY_VIEW: JobsHashView = { search: '', cls: null, config: '', job: null };
-
-function readJobsHashView(): JobsHashView {
-  const hash = window.location.hash;
-  const list = parseListHash(hash);
-  const { params } = parseHashGrammar(hash, []);
-  return {
-    search: list.search,
-    cls: list.cls,
-    config: params['config']?.join(',') ?? '',
-    job: params['job']?.[0] ?? null,
-  };
-}
+/** On a history entry that this list has shown: Back to it opens the list as it was there. */
+const SHOWN_MARK = 'backupJobListShown';
+const wasShown = (): boolean => (window.history.state as Record<string, unknown> | null)?.[SHOWN_MARK] === true;
 
 /**
- * The page's own reading of the list's URL state (search and status are the
- * list's keys; `config` and the open `job` are this page's). `replaceUrl`
- * announces its rewrites with URL_CHANGE_EVENT, not `hashchange`.
+ * A link to a job over the open list keeps what the list shows. The list reads
+ * the hash through `useHashState`, whose readers all run in one listener, in the
+ * order they were mounted. This one is mounted before the list, so the list
+ * finds its filter already back in the hash. A listener of its own could not
+ * promise that: Chromium runs those of `window` in the order they were added,
+ * capture or not.
  */
-function useJobsHashView(): JobsHashView {
-  const [view, setView] = useState<JobsHashView>(EMPTY_VIEW);
+function KeepListOnJobLink(): null {
+  const shown = useRef<string | null>(null);
+  useHashState(null, () => {
+    if (shown.current !== null && !wasShown()) {
+      const next = keepListOnJobLink(window.location.hash, shown.current);
+      if (next !== window.location.hash) replaceUrl(`${window.location.pathname}${window.location.search}${next}`);
+    }
+    shown.current = window.location.hash;
+    if (!wasShown()) markHistoryEntry({ [SHOWN_MARK]: true });
+    return null;
+  });
+  // What the list writes itself is what it shows.
   useEffect(() => {
-    const apply = () => {
-      const next = readJobsHashView();
-      setView((prev) =>
-        prev.search === next.search && prev.cls === next.cls && prev.config === next.config && prev.job === next.job
-          ? prev
-          : next,
-      );
+    const note = () => {
+      shown.current = window.location.hash;
     };
+    note();
+    window.addEventListener(URL_CHANGE_EVENT, note);
+    return () => window.removeEventListener(URL_CHANGE_EVENT, note);
+  }, []);
+  return null;
+}
+
+/** The job the address names. `replaceUrl` announces its rewrites with URL_CHANGE_EVENT, not `hashchange`. */
+function useLinkedJob(): string | null {
+  const [job, setJob] = useState<string | null>(null);
+  useEffect(() => {
+    const apply = () => setJob(jobOfHash(window.location.hash));
     apply();
     window.addEventListener('hashchange', apply);
     window.addEventListener(URL_CHANGE_EVENT, apply);
@@ -1006,7 +986,7 @@ function useJobsHashView(): JobsHashView {
       window.removeEventListener(URL_CHANGE_EVENT, apply);
     };
   }, []);
-  return view;
+  return job;
 }
 
 /** Rewrites only this page's own hash keys (null removes one); the list's keys stay. */

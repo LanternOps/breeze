@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen as globalScreen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { parseListHash } from '../shared/list/useListHashState';
 import BackupJobList from './BackupJobList';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
@@ -158,7 +159,8 @@ describe('BackupJobList', () => {
       expect(listReads()).toBe(1);
       fireEvent.click(within(said).getByRole('button', { name: 'Close' }));
       expect(screen.queryByTestId('backup-linked-job-not-found')).toBeNull();
-      expect(window.location.hash).toMatch(/^#overview&config=Nightly/);
+      expect(window.location.hash).toMatch(/^#overview&filters=/);
+      expect(parseListHash(window.location.hash).filter?.conditions).toEqual([{ field: 'config', operator: 'equals', value: 'Nightly' }]);
       expect(window.location.hash).not.toContain('job=');
     });
 
@@ -176,13 +178,13 @@ describe('BackupJobList', () => {
     });
 
     it.each([
-      ['the read failed', () => makeJsonResponse({ error: 'x' }, false, 500)],
-      ['the answer had no list', () => makeJsonResponse({ data: null })],
-    ])('does not say so when %s', async (_name, answer) => {
+      ['the read failed', () => makeJsonResponse({ error: 'The store is away' }, false, 500), 'The store is away'],
+      ['the answer had no list', () => makeJsonResponse({ data: null }), 'Failed to fetch backup jobs'],
+    ])('does not say so when %s', async (_name, answer, said) => {
       window.location.hash = 'overview&job=gone';
       fetchMock.mockImplementation(async () => answer());
       render(<BackupJobList />);
-      expect(await screen.findByText('Failed to fetch backup jobs')).toBeTruthy();
+      expect(await screen.findByText(said)).toBeTruthy();
       expect(screen.queryByTestId('backup-linked-job-not-found')).toBeNull();
     });
 
@@ -248,7 +250,6 @@ describe('BackupJobList', () => {
     expect(within(row).getByText('Seeding was postponed for an update.')).toHaveAttribute('data-severity', 'neutral');
     expect(within(row).getByText('Checkpoint uploaded')).toBeTruthy();
     expect(within(row).queryByText('Stop')).toBeNull();
-    expect(screen.getByRole('option', { name: 'Checkpoint uploaded' })).toBeTruthy();
   });
 
   it('omits estimates for an identified seed upload', async () => {
