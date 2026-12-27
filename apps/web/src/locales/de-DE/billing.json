@@ -749,7 +749,6 @@
       "columns": {
         "contract": "Vertrag"
       },
-      "viewContract": "Vertrag ansehen",
       "notLinked": "Nicht zugeordnet",
       "rowSubtitle": "Mit Angebot {{quoteNumber}} angenommen von {{signer}} am {{date}}",
       "rowSubtitleNoQuote": "Unterzeichnet von {{signer}} am {{date}}",
@@ -769,7 +768,8 @@
         "closed": "Abgelehnt / annulliert / abgelaufen"
       },
       "downloadOriginal": "Originaldatei",
-      "certifiedUnavailable": "Die beglaubigte Kopie konnte für diese Vereinbarung nicht erstellt werden – stattdessen wurde die Originaldatei heruntergeladen."
+      "certifiedUnavailable": "Die beglaubigte Kopie konnte für diese Vereinbarung nicht erstellt werden – stattdessen wurde die Originaldatei heruntergeladen.",
+      "linked": "Einem Vertrag zugeordnet"
     },
     "templateEditor": {
       "usage": "Verwendet in {{quotes}} Angeboten · {{signed}} unterzeichneten Vereinbarungen",

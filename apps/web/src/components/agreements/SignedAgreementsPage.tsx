@@ -20,6 +20,7 @@ import { useStableT } from '@/lib/i18n/useStableT';
 import { usePermissions } from '../../lib/permissions';
 import { showToast } from '../shared/Toast';
 import { Dialog } from '../shared/Dialog';
+import { EntityLink } from '../shared/EntityLink';
 import RecordSignedAgreementDialog from './RecordSignedAgreementDialog';
 import SendAgreementDialog from './SendAgreementDialog';
 import AgreementRequestsTable from './AgreementRequestsTable';
@@ -123,7 +124,8 @@ export default function SignedAgreementsPage({
     (h) => (locked ? shownRef.current.unlinkedOnly : new URLSearchParams(h).get('unlinked') === '1' || undefined),
   );
   // `#status=pending|closed` (omitted for the default signed view), combined
-  // with `unlinked=1`, which only applies to the signed view. Embeds keep the
+  // with `unlinked=1`, which filters the signed view and stays in the address
+  // while another view is open, so that a reload does not lose it. Embeds keep the
   // chip state local for the same two-lists-fight-over-the-hash reason.
   const [status, setStatus] = useHashState<StatusView>(defaultStatus, (h) => {
     // The "under agreement" mark of the contract page names a signed one. Only a click
@@ -138,7 +140,7 @@ export default function SignedAgreementsPage({
     if (locked) return;
     const params = new URLSearchParams();
     if (nextStatus !== 'signed') params.set('status', nextStatus);
-    else if (nextUnlinked) params.set('unlinked', '1');
+    if (nextUnlinked) params.set('unlinked', '1');
     window.location.hash = params.toString();
   };
   const toggleUnlinked = () => {
@@ -429,10 +431,14 @@ export default function SignedAgreementsPage({
               {documents.map((doc) => (
                 <tr key={doc.id} data-testid="contract-document-row" className="border-t hover:bg-muted/20">
                   <td className="px-3 py-2">
-                    {t('contracts.contractDetail.documents.templateVersion', {
-                      name: doc.templateName,
-                      number: doc.templateVersionNumber,
-                    })}
+                    <EntityLink
+                      kind="agreementTemplate"
+                      id={doc.templateId}
+                      name={t('contracts.contractDetail.documents.templateVersion', {
+                        name: doc.templateName,
+                        number: doc.templateVersionNumber,
+                      })}
+                    />
                     {/* The no-quote variant exists because quoteId/quoteNumber are
                         left-joined and genuinely null for a deleted quote. */}
                     <div className="text-xs text-muted-foreground" data-testid="signed-agreement-subtitle">
@@ -453,7 +459,9 @@ export default function SignedAgreementsPage({
                     </div>
                   </td>
                   {!lockedOrgId && (
-                    <td className="px-3 py-2 text-muted-foreground">{orgNames[doc.orgId] ?? '—'}</td>
+                    <td className="px-3 py-2">
+                      <EntityLink kind="org" id={orgNames[doc.orgId] ? doc.orgId : ''} name={orgNames[doc.orgId] ?? '—'} tone="muted" />
+                    </td>
                   )}
                   {/* Evidence snapshot (#8865 W1b): NULL only on a legacy quote row
                       whose acceptance was deleted before the back-fill. */}
@@ -476,17 +484,11 @@ export default function SignedAgreementsPage({
                   </td>
                   {!lockedContractId && (
                     <td className="px-3 py-2">
-                      {/* A generic label, not the contract's name: the list projection
-                          carries contractId but no name, and joining `contracts` into
-                          a list endpoint is not worth it for one cell. */}
-                      {doc.contractId ? (
-                        <a
-                          href={`/contracts/${doc.contractId}`}
-                          data-testid="signed-agreement-contract-link"
-                          className="text-primary hover:underline"
-                        >
-                          {t('agreements.signedPage.viewContract')}
-                        </a>
+                      {/* The name is sent only to a reader who may open the contract. */}
+                      {doc.contractId && doc.contractName ? (
+                        <EntityLink kind="contract" id={doc.contractId} name={doc.contractName} testId="signed-agreement-contract-link" />
+                      ) : doc.contractId ? (
+                        <span className="text-muted-foreground">{t('agreements.signedPage.linked')}</span>
                       ) : (
                         <span className="text-muted-foreground">{t('agreements.signedPage.notLinked')}</span>
                       )}

@@ -749,7 +749,6 @@
       "columns": {
         "contract": "Contrato"
       },
-      "viewContract": "Ver contrato",
       "notLinked": "Sin vincular",
       "rowSubtitle": "Aceptado con la cotización {{quoteNumber}} por {{signer}} el {{date}}",
       "rowSubtitleNoQuote": "Firmado por {{signer}} el {{date}}",
@@ -769,7 +768,8 @@
         "closed": "Rechazados / anulados / vencidos"
       },
       "downloadOriginal": "Original",
-      "certifiedUnavailable": "No se pudo generar la copia certificada de este acuerdo; en su lugar se descargó el archivo original."
+      "certifiedUnavailable": "No se pudo generar la copia certificada de este acuerdo; en su lugar se descargó el archivo original.",
+      "linked": "Vinculado a un contrato"
     },
     "templateEditor": {
       "usage": "Usada en {{quotes}} cotizaciones · {{signed}} acuerdos firmados",

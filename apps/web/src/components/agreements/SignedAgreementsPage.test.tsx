@@ -301,11 +301,42 @@ describe('SignedAgreementsPage', () => {
     expect(within(rows[0]).getByTestId('contract-document-download-doc-1')).toHaveTextContent('Download PDF');
   });
 
-  it('links a linked row to its contract', async () => {
-    docsApi.listContractDocuments.mockResolvedValue(resp({ data: [{ ...UNATTACHED_DOC, contractId: 'ct-9' }] }));
+  it('names the contract and the template of a row, both as links', async () => {
+    docsApi.listContractDocuments.mockResolvedValue(resp({ data: [{ ...UNATTACHED_DOC, contractId: 'ct-9', contractName: 'Acme managed services' }] }));
     render(<SignedAgreementsPage />);
     const rows = await screen.findAllByTestId('contract-document-row');
-    expect(within(rows[0]).getByTestId('signed-agreement-contract-link')).toHaveAttribute('href', '/contracts/ct-9');
+    const contract = within(rows[0]).getByTestId('signed-agreement-contract-link');
+    expect(contract).toHaveAttribute('href', '/contracts/ct-9');
+    expect(contract).toHaveTextContent('Acme managed services');
+    const template = within(rows[0]).getByRole('link', { name: /MSA/ });
+    expect(template).toHaveAttribute('href', '/agreements/templates/t-1');
+  });
+
+  it('says that a row is linked, without a dead link, when the contract is not named to this reader', async () => {
+    docsApi.listContractDocuments.mockResolvedValue(resp({ data: [{ ...UNATTACHED_DOC, contractId: 'ct-9', contractName: null }] }));
+    render(<SignedAgreementsPage />);
+    const rows = await screen.findAllByTestId('contract-document-row');
+    expect(within(rows[0]).queryByTestId('signed-agreement-contract-link')).toBeNull();
+    expect(within(rows[0]).getByText('Linked to a contract')).toBeInTheDocument();
+  });
+
+  it('links the organization of a row', async () => {
+    render(<SignedAgreementsPage />);
+    const row = await screen.findByTestId('contract-document-row');
+    expect(await within(row).findByRole('link', { name: 'Acme' })).toHaveAttribute('href', '/organizations/org-1');
+  });
+
+  it('keeps "Unlinked only" in the address while another view is open, also after a reload', async () => {
+    const page = render(<SignedAgreementsPage />);
+    fireEvent.click(await screen.findByTestId('signed-agreements-unlinked-filter'));
+    fireEvent.click(screen.getByTestId('agreements-status-pending'));
+    expect(new URLSearchParams(window.location.hash.slice(1)).get('status')).toBe('pending');
+    expect(new URLSearchParams(window.location.hash.slice(1)).get('unlinked')).toBe('1');
+    page.unmount();
+    render(<SignedAgreementsPage />);
+    fireEvent.click(await screen.findByTestId('agreements-status-signed'));
+    expect(screen.getByTestId('signed-agreements-unlinked-filter')).toHaveAttribute('aria-pressed', 'true');
+    await waitFor(() => expect(docsApi.listContractDocuments).toHaveBeenLastCalledWith(expect.objectContaining({ linked: 'unlinked' })));
   });
 
   it('shows the unlinked-specific empty state only when the chip is on', async () => {

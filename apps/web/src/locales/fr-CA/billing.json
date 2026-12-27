@@ -749,7 +749,6 @@
       "columns": {
         "contract": "Contrat"
       },
-      "viewContract": "Voir le contrat",
       "notLinked": "Non liée",
       "rowSubtitle": "Acceptée avec le devis {{quoteNumber}} par {{signer}} le {{date}}",
       "rowSubtitleNoQuote": "Signée par {{signer}} le {{date}}",
@@ -769,7 +768,8 @@
         "closed": "Refusées / annulées / expirées"
       },
       "downloadOriginal": "Original",
-      "certifiedUnavailable": "La copie certifiée n’a pas pu être produite pour cette entente; le fichier original a été téléchargé à la place."
+      "certifiedUnavailable": "La copie certifiée n’a pas pu être produite pour cette entente; le fichier original a été téléchargé à la place.",
+      "linked": "Liée à un contrat"
     },
     "templateEditor": {
       "usage": "Utilisé sur {{quotes}} devis · {{signed}} ententes signées",

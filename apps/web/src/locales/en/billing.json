@@ -749,7 +749,6 @@
       "columns": {
         "contract": "Contract"
       },
-      "viewContract": "View contract",
       "notLinked": "Not linked",
       "rowSubtitle": "Accepted with quote {{quoteNumber}} by {{signer}} on {{date}}",
       "rowSubtitleNoQuote": "Signed by {{signer}} on {{date}}",
@@ -769,7 +768,8 @@
         "closed": "Declined / voided / expired"
       },
       "downloadOriginal": "Original",
-      "certifiedUnavailable": "The certified copy couldn’t be produced for this agreement — the original file was downloaded instead."
+      "certifiedUnavailable": "The certified copy couldn’t be produced for this agreement — the original file was downloaded instead.",
+      "linked": "Linked to a contract"
     },
     "templateEditor": {
       "usage": "Used on {{quotes}} quotes · {{signed}} signed agreements",

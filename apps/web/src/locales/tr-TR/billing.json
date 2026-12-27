@@ -749,7 +749,6 @@
       "columns": {
         "contract": "Sözleşme"
       },
-      "viewContract": "Sözleşmeyi görüntüle",
       "notLinked": "Bağlanmamış",
       "rowSubtitle": "{{date}} tarihinde {{signer}} tarafından {{quoteNumber}} numaralı fiyat teklifiyle kabul edildi",
       "rowSubtitleNoQuote": "{{date}} tarihinde {{signer}} tarafından imzalandı",
@@ -769,7 +768,8 @@
         "closed": "Reddedilen / iptal edilen / süresi dolan"
       },
       "downloadOriginal": "Orijinal",
-      "certifiedUnavailable": "Bu sözleşme için onaylı kopya oluşturulamadı; bunun yerine özgün dosya indirildi."
+      "certifiedUnavailable": "Bu sözleşme için onaylı kopya oluşturulamadı; bunun yerine özgün dosya indirildi.",
+      "linked": "Bir sözleşmeye bağlı"
     },
     "templateEditor": {
       "usage": "{{quotes}} fiyat teklifinde · {{signed}} imzalı anlaşmada kullanılıyor",

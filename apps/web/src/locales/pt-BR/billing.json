@@ -749,7 +749,6 @@
       "columns": {
         "contract": "Contrato"
       },
-      "viewContract": "Ver contrato",
       "notLinked": "Sem vínculo",
       "rowSubtitle": "Aceito com o orçamento {{quoteNumber}} por {{signer}} em {{date}}",
       "rowSubtitleNoQuote": "Assinado por {{signer}} em {{date}}",
@@ -769,7 +768,8 @@
         "closed": "Recusados / anulados / expirados"
       },
       "downloadOriginal": "Original",
-      "certifiedUnavailable": "Não foi possível gerar a cópia certificada deste acordo; o arquivo original foi baixado no lugar."
+      "certifiedUnavailable": "Não foi possível gerar a cópia certificada deste acordo; o arquivo original foi baixado no lugar.",
+      "linked": "Vinculado a um contrato"
     },
     "templateEditor": {
       "usage": "Usado em {{quotes}} orçamentos · {{signed}} acordos assinados",

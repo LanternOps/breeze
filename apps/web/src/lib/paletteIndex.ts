@@ -83,6 +83,22 @@ export const NAV_KEYWORDS: Record<string, readonly string[]> = {
   '/logs': ['event logs', 'logs', 'syslog', 'windows events', 'event viewer'],
 };
 
+/**
+ * Views with an address of their own inside a nav page (a tab, a report). The
+ * sidebar has no entry for them; `parent` is the entry whose gate decides who
+ * may see one.
+ */
+const NAV_VIEWS: readonly { parent: string; href: string; name: string; labelKey: string; keywords: readonly string[] }[] = [
+  {
+    parent: '/agreements/templates', href: '/agreements/signed',
+    name: 'Signed agreements', labelKey: 'billing:agreements.tabs.signed', keywords: ['signature', 'awaiting signature'],
+  },
+  {
+    parent: '/contracts', href: '/contracts#tab=currency-mismatches',
+    name: 'Currency mismatches', labelKey: 'billing:contracts.currencyMismatches.title', keywords: ['currency report'],
+  },
+];
+
 /** English-only extra terms for Partner Settings sections, keyed by URL hash. */
 export const PARTNER_SETTINGS_KEYWORDS: Record<string, readonly string[]> = {
   company: ['business', 'name', 'address', 'logo'],
@@ -158,6 +174,13 @@ export function searchNavPages(
         const target = jobsTab ? item.href : href;
         seen.add(item.href);
         hits.push({ id: target, title, description: sectionLabel ?? '', href: target });
+      }
+      for (const view of NAV_VIEWS) {
+        if (view.parent !== item.href) continue;
+        const viewTitle = translate(view.labelKey, view.name);
+        if (matches(needle, viewTitle, view.name, view.keywords)) {
+          hits.push({ id: view.href, title: viewTitle, description: title, href: view.href });
+        }
       }
     }
   };
