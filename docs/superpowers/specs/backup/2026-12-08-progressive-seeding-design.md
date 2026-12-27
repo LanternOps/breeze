@@ -342,6 +342,12 @@ records the view and shows it.
   to the size it has now, so a file that became smaller is tried again. A clean stop during
   the try counts as a window only if the file had about as long as ever before. Ten closing
   parts after its first try a file is given up in any case.
+- **Never reached in time.** Other files change every day and come first in the walk, so a
+  large file finds too little time left in two closing parts in a row. It is put off in the
+  same way, from then on by the rule above, but this is no interruption: three abnormal
+  ends still count from zero. A file is large if its bytes take a hundredth of the part or
+  more. A file that gets its turn by itself, but fits no window, is given up by the same
+  rule before the server stops the series.
 
 ## 3. Schema and protocol
 

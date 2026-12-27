@@ -222,7 +222,7 @@ func (c *seedCrashes) begin(paths ...string) error {
 		if err != nil {
 			return err
 		}
-		final := item.putOff()
+		final := item.Crashes >= crashesBeforeLastTry
 		repeated := final || c.suspect(path)
 		if repeated && len(paths) != 1 {
 			return errors.New("seed crash suspect requires isolated upload")
@@ -291,12 +291,28 @@ type outstandingRecord struct {
 	Size          int64         `json:",omitempty"` // of the file in the longest window
 	Stops         int           `json:",omitempty"` // tries that a clean stop ended
 	FirstTry      int           `json:",omitempty"` // the closing part with the first try that did not finish
+	Skipped       int           `json:",omitempty"` // the last closing part that had too little time left for it
+	Late          bool          `json:",omitempty"` // it was skipped in two parts in a row
 }
 
 const crashesBeforeLastTry = 2
 
+// putOff reports whether the file waits until everything else is stored, after
+// two crashes or because it never got a turn.
 func (r outstandingRecord) putOff() bool {
-	return r.Crashes >= crashesBeforeLastTry && (r.Reason == "" || r.Reason == "unreadable")
+	return (r.Crashes >= crashesBeforeLastTry || r.Late) && r.open()
+}
+
+func (r outstandingRecord) open() bool { return r.Reason == "" || r.Reason == "unreadable" }
+
+// inert gives a record without a reason or a count one that means nothing. A
+// helper before this rule takes it for damage otherwise and forgets all others.
+// No slice has an ordinal below one, so this failure adds to none.
+func (r outstandingRecord) inert() outstandingRecord {
+	if r.Reason == "" && r.Failures == 0 && r.Windows == 0 {
+		r.Ordinal, r.Failures = -1, 1
+	}
+	return r
 }
 
 // at is the record for a file that has another size now. An upload takes in
@@ -400,17 +416,11 @@ func (c *seedCrashes) record(path, reason string) error {
 // putOff keeps a file for the end of the series. Repeating it changes nothing.
 func (c *seedCrashes) putOff(path string) error {
 	item, err := c.lookup(path)
-	if err != nil || item.Reason != "" && item.Reason != "unreadable" || item.putOff() {
+	if err != nil || !item.open() || item.Crashes >= crashesBeforeLastTry {
 		return err
 	}
 	item.Path, item.Crashes = []byte(path), crashesBeforeLastTry
-	if item.Reason == "" && item.Failures == 0 && item.Windows == 0 {
-		// A helper before this rule takes a record without a reason or a
-		// count for damage and forgets all others. No slice has an ordinal
-		// below one, so this failure adds to none. It tries the file again.
-		item.Ordinal, item.Failures = -1, 1
-	}
-	return c.appendRecord(item)
+	return c.appendRecord(item.inert())
 }
 
 // forgetPutOff lets a stored file start from zero. It may change and be
@@ -420,8 +430,7 @@ func (c *seedCrashes) forgetPutOff(path string) error {
 	if err != nil || !item.putOff() {
 		return err
 	}
-	// An inert count, as in putOff.
-	return c.appendRecord(outstandingRecord{Path: []byte(path), Reason: item.Reason, Ordinal: -1, Failures: 1})
+	return c.appendRecord(outstandingRecord{Path: []byte(path), Reason: item.Reason}.inert())
 }
 
 func (c *seedCrashes) appendRecord(item outstandingRecord) error {

@@ -210,7 +210,7 @@ func (c *seedCheckpoint) outstanding(file backupFile, reason string) error {
 	if err != nil {
 		return err
 	}
-	if prior.putOff() {
+	if prior.LongestWindow > 0 {
 		if c.named == nil {
 			c.named = map[string]bool{}
 		}
@@ -339,6 +339,11 @@ func (c *seedCheckpoint) selectFile(d fileDecision) (bool, error) {
 		return false, c.outstanding(f, why)
 	case "":
 	case "slice_time", "session_time":
+		if late, err := c.missedTurn(f); err != nil {
+			return false, err
+		} else if late {
+			return false, c.hold(d)
+		}
 		if run.skipped == "" {
 			run.skipped, run.skipReason = key, why
 		}

@@ -136,18 +136,33 @@ func (a *seedAdmission) observe(size int64, elapsed time.Duration) {
 // each file as max(size / byteRate, per-file worker cost / concurrency).
 // Active seconds / committed files already includes that division.
 func (a *seedAdmission) cost(size int64) float64 {
-	var seconds float64
-	rate := a.rate()
-	if size > uploadStagedBytesBudget && a.largeRate > 0 {
-		rate = a.largeRate
-	}
-	if rate > 0 {
-		seconds = float64(max(size, 0)) / rate
-	}
+	seconds := a.transfer(size)
 	if a.files > 0 {
 		seconds = max(seconds, a.elapsed.Seconds()/float64(a.files))
 	}
 	return seconds
+}
+
+// transfer is the time for the bytes alone, 0 before a rate is known.
+func (a *seedAdmission) transfer(size int64) float64 {
+	rate := a.rate()
+	if size > uploadStagedBytesBudget && a.largeRate > 0 {
+		rate = a.largeRate
+	}
+	if rate <= 0 {
+		return 0
+	}
+	return float64(max(size, 0)) / rate
+}
+
+// tooShort reports whether the bytes alone, with those in flight, need all the
+// time that is left. An average time per file says nothing about a large one.
+func (a *seedAdmission) tooShort(size int64) bool {
+	need := a.transfer(size)
+	for _, n := range a.inFlight {
+		need += a.transfer(n)
+	}
+	return need >= a.deadline().Sub(a.now()).Seconds()
 }
 
 func (a *seedAdmission) launch(size int64) {

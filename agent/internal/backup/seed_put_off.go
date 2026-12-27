@@ -16,6 +16,10 @@ import (
 // file has shown that it needs more than the others left of the window. Then
 // it goes first in the next part that is longer than any it has failed in.
 // Cut off there, it stands back again, so other files wait for one part only.
+//
+// A large file that was never interrupted can miss its turn as well: other
+// files change every night, come first in the walk and leave too little time.
+// Skipped in two parts in a row it waits in the same way. That is no crash.
 
 // maxWaitingParts bounds how long a file that had a try can keep a series open.
 // The server counts only parts without progress in a row, and other files that
@@ -42,6 +46,27 @@ func (c *seedCheckpoint) hold(d fileDecision) error {
 	}
 	c.held = append(c.held, heldUpload{d, tries.at(d.file.size)})
 	return nil
+}
+
+// missedTurn notes that a closing part had too little time left for a large
+// file, one that takes a hundredth of the part or more. The file is late if it
+// was also skipped or cut off in the part before.
+func (c *seedCheckpoint) missedTurn(file backupFile) (late bool, err error) {
+	if c.whole == 0 || c.lastTries || c.skips == maxHeldUploads {
+		return false, nil
+	}
+	if takes := c.dispatch.transfer(file.size); takes == 0 || takes < c.whole.Seconds()/100 || !c.dispatch.tooShort(file.size) {
+		return false, nil
+	}
+	key, ordinal := journalLookupKey(file), c.coverage.Ordinal
+	item, err := c.crashes.lookup(key)
+	if err != nil || item.Skipped == ordinal || item.putOff() {
+		return false, err
+	}
+	c.skips++
+	item.Late = key == c.crashes.deferred || item.Skipped > 0 && item.Skipped == ordinal-1
+	item.Path, item.Skipped = []byte(key), ordinal
+	return item.Late, c.crashes.appendRecord(item.inert())
 }
 
 // uploadHeld gives every file that was put off its last try, one at a time,
@@ -135,7 +160,7 @@ func (c *seedCheckpoint) chooseLead(ctx context.Context, p streamPass, s *decisi
 	}
 	left, stuck := c.crashes.progress.before(c.coverage.Ordinal)
 	available := c.dispatch.available()
-	c.longest = max(available, c.crashes.progress.longest())
+	c.whole, c.longest = available, max(available, c.crashes.progress.longest())
 	key := c.crashes.deferred
 	if key == "" {
 		return nil
@@ -217,10 +242,10 @@ func (p *seedProgress) longest() time.Duration {
 	return p.Longest
 }
 
-// keepMoving runs when a closing part leaves work behind. A file that was put
-// off, had its try and is still waiting must not stop the whole series: a first
-// backup has no ordinary backups beside it. It is given up while that still
-// counts as progress.
+// keepMoving runs when a closing part leaves work behind. A file that had its
+// try, ran out of time and is still waiting must not stop the whole series: a
+// first backup has no ordinary backups beside it. It is given up while that
+// still counts as progress.
 func (c *seedCheckpoint) keepMoving(ctx context.Context, decisions *decisionSpool) error {
 	r := c.reconcile
 	if r == nil || c.coverage.InventoryComplete && c.stop == nil && !r.pending {
@@ -241,7 +266,7 @@ func (c *seedCheckpoint) keepMoving(ctx context.Context, decisions *decisionSpoo
 			key := journalLookupKey(d.file)
 			tries, err := c.crashes.lookup(key)
 			// One that is outstanding already is not part of the work left.
-			if err == nil && tries.putOff() && tries.LongestWindow > 0 && !c.named[key] {
+			if err == nil && tries.open() && tries.LongestWindow > 0 && !c.named[key] {
 				waiting = append(waiting, late{d.file, tries.givenUp()})
 			}
 			return err

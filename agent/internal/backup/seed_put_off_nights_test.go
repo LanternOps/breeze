@@ -20,6 +20,7 @@ import (
 // It fails where the server would stop the series for making no progress.
 type nights struct {
 	*seriesServer
+	series         *string // of a later backup, whose first part has none yet
 	large          string
 	windows, churn []time.Duration // per night, repeated. Churn is upload time of other files that change
 	// kill ends the process so long after the start of an upload.
@@ -153,6 +154,12 @@ func (n *nights) runNight(t *testing.T) (*Snapshot, *BackupJob) {
 		if err != nil {
 			t.Fatalf("night %d: %v", n.night, err)
 		}
+		if j.SeedResult.Fit {
+			// A later backup that needs no parts after all.
+			part := autoManifest(t, n.seriesServer, j, err)
+			part.CoverageKind, part.Coverage = selectionComplete, &SeedCoverage{}
+			return part, j
+		}
 		part := n.promote(t, j)
 		if part == nil {
 			t.Fatalf("night %d: rejected %+v", n.night, j.SeedResult)
@@ -161,6 +168,9 @@ func (n *nights) runNight(t *testing.T) (*Snapshot, *BackupJob) {
 			n.storedOn = n.night
 		}
 		n.left = append(n.left, n.remaining)
+		if n.next.AutoSlice {
+			n.next.AutoSlice, n.next.SeriesID = false, n.series
+		}
 		if part.CoverageKind != selectionComplete && n.withoutLess >= 3 {
 			t.Fatalf("night %d: the server stops the series with %d bytes left. Windows %v, churn %v, left %v. Uploads: %v", n.night, n.remaining, n.windows, n.churn, n.left, n.uploads)
 		}
@@ -208,7 +218,7 @@ func (n *nights) compare(t *testing.T, closed *Snapshot) {
 		if ok == left[e.Name()] || ok && string(n.store.files[f.BackupPath]) != string(content) {
 			t.Errorf("%s: in the backup %v, left out %v. Uploads: %v", e.Name(), ok, left[e.Name()], n.uploads)
 		}
-		if left[e.Name()] && e.Name() != n.large {
+		if left[e.Name()] && !strings.Contains(e.Name(), "large") {
 			t.Errorf("%s left out: %+v", e.Name(), closed.Coverage.Outstanding)
 		}
 	}
