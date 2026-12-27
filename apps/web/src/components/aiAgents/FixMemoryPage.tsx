@@ -11,7 +11,9 @@ import { formatPercent } from '@/lib/i18n/format';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { EmptyState } from '../shared/EmptyState';
+import { EntityLink } from '../shared/EntityLink';
 import { PageHeader } from '../shared/PageHeader';
+import ReadFailed from '../shared/ReadFailed';
 
 const TABS = ['fixes', 'steps'] as const;
 const PAGE_SIZE = 50;
@@ -26,6 +28,8 @@ interface FixMemoryRow {
   scope: FixScope;
   orgId: string | null;
   fixKind: string;
+  /** Sent only to a caller who may read scripts. */
+  scriptId?: string | null;
   label: string;
   osType: string | null;
   attempts: number;
@@ -79,10 +83,12 @@ export default function FixMemoryPage() {
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
+  const [moreError, setMoreError] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
   const loadSeq = useRef(0);
 
   const [steps, setSteps] = useState<ReviewedSteps[]>([]);
+  const [stepsTruncated, setStepsTruncated] = useState(false);
   const [stepsLoading, setStepsLoading] = useState(false);
   const [stepsError, setStepsError] = useState(false);
 
@@ -109,6 +115,7 @@ export default function FixMemoryPage() {
     const seq = ++loadSeq.current;
     setLoading(true);
     setLoadError(false);
+    setMoreError(false);
     try {
       const res = await fetchWithAuth(buildQuery(offset));
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -119,7 +126,9 @@ export default function FixMemoryPage() {
       setTotal(body.total ?? data.length);
     } catch {
       if (seq !== loadSeq.current) return;
-      setLoadError(true);
+      // A failed next page leaves the loaded rows on screen.
+      if (offset === 0) setLoadError(true);
+      else setMoreError(true);
     } finally {
       if (seq === loadSeq.current) setLoading(false);
     }
@@ -139,8 +148,10 @@ export default function FixMemoryPage() {
       try {
         const res = await fetchWithAuth('/fix-memory/instructions');
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const body = (await res.json()) as { data?: ReviewedSteps[] };
-        if (!cancelled) setSteps(body.data ?? []);
+        const body = (await res.json()) as { data?: ReviewedSteps[]; truncated?: boolean };
+        if (cancelled) return;
+        setSteps(body.data ?? []);
+        setStepsTruncated(body.truncated === true);
       } catch {
         if (!cancelled) setStepsError(true);
       } finally {
@@ -281,7 +292,7 @@ export default function FixMemoryPage() {
                     const tone = statusTone(r.status, r.stale);
                     return (
                       <tr key={r.id} data-testid={`fix-memory-row-${r.id}`}>
-                        <td className="px-3 py-2 font-medium">{r.label}</td>
+                        <td className="px-3 py-2 font-medium">{r.scriptId ? <EntityLink kind="script" id={r.scriptId} name={r.label} /> : r.label}</td>
                         <td className="px-3 py-2 tabular-nums">{`${r.verified}/${r.attempts}`}</td>
                         <td className="px-3 py-2 tabular-nums">{formatPercent(r.successRate, { maximumFractionDigits: 0 })}</td>
                         <td className="px-3 py-2">{scopeLabel(r.scope)}</td>
@@ -306,7 +317,16 @@ export default function FixMemoryPage() {
             </div>
           )}
 
-          {!loadError && rows.length < total && (
+          {!loadError && moreError && (
+            <ReadFailed
+              variant="warning"
+              message={t('fixMemoryPage.errors.loadMoreFailed')}
+              onRetry={() => fetchPage(rows.length)}
+              testId="fix-memory-more-error"
+              retryTestId="fix-memory-more-retry"
+            />
+          )}
+          {!loadError && !moreError && rows.length < total && (
             <button type="button" data-testid="fix-memory-load-more" disabled={loading} onClick={() => void fetchPage(rows.length)} className="h-9 rounded-md border px-3 text-sm hover:bg-muted disabled:opacity-50">
               {t('fixMemoryPage.loadMore')}
             </button>
@@ -324,6 +344,12 @@ export default function FixMemoryPage() {
           ) : steps.length === 0 && !stepsLoading ? (
             <EmptyState size="sm" headingLevel={2} testId="fix-steps-empty" icon={<BookCheck className="h-5 w-5" />} title={t('fixMemoryPage.steps.empty')} />
           ) : (
+            <>
+            {stepsTruncated && (
+              <p className="text-sm text-muted-foreground" data-testid="fix-steps-truncated">
+                {t('fixMemoryPage.steps.newestOnly', { count: steps.length })}
+              </p>
+            )}
             <ul className="space-y-2">
               {steps.map((s) => (
                 <li key={s.id} data-testid={`fix-steps-row-${s.id}`} className="rounded-lg border bg-card p-3">
@@ -346,6 +372,7 @@ export default function FixMemoryPage() {
                 </li>
               ))}
             </ul>
+            </>
           )}
         </div>
       )}
@@ -354,8 +381,8 @@ export default function FixMemoryPage() {
         open={retireTarget !== null}
         onClose={() => setRetireTarget(null)}
         onConfirm={() => void confirmRetire()}
-        title={t('fixMemoryPage.retire.confirmTitle')}
-        message={t('fixMemoryPage.retire.confirmBody')}
+        title={retireTarget?.kind === 'steps' ? t('fixMemoryPage.steps.confirmTitle') : t('fixMemoryPage.retire.confirmTitle')}
+        message={retireTarget?.kind === 'steps' ? t('fixMemoryPage.steps.confirmBody') : t('fixMemoryPage.retire.confirmBody')}
         confirmLabel={retireTarget?.kind === 'steps' ? t('fixMemoryPage.steps.retire') : t('fixMemoryPage.retire.confirm')}
         confirmTestId="fix-memory-retire-confirm"
         isLoading={retiring}

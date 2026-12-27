@@ -85,4 +85,54 @@ describe('FixMemoryPage', () => {
     fireEvent.click(await screen.findByTestId('fix-memory-retire-confirm'));
     await waitFor(() => expect(screen.queryByTestId('fix-steps-row-fi-1')).toBeNull());
   });
+
+  it('a failed Load more keeps the loaded rows and tries again from there', async () => {
+    let fail = true;
+    f.mockImplementation(async (url) => {
+      if (String(url).includes('offset=0')) return json({ data: [row], total: 2 });
+      if (fail) return json({ error: 'boom' }, false, 500);
+      return json({ data: [orgRow], total: 2 });
+    });
+    render(<FixMemoryPage />);
+    fireEvent.click(await screen.findByTestId('fix-memory-load-more'));
+    const retry = await screen.findByTestId('fix-memory-more-retry');
+    expect(screen.getByTestId('fix-memory-row-m-1')).toBeTruthy();
+    fail = false;
+    fireEvent.click(retry);
+    expect(await screen.findByTestId('fix-memory-row-m-2')).toBeTruthy();
+    expect(screen.getByTestId('fix-memory-row-m-1')).toBeTruthy();
+    expect(f).toHaveBeenLastCalledWith(expect.stringContaining('offset=1'));
+    expect(screen.queryByTestId('fix-memory-more-error')).toBeNull();
+  });
+
+  it('says when the reviewed steps stop at the newest ones, and only then', async () => {
+    window.location.hash = '#steps';
+    const steps = [{ id: 'fi-1', title: 'Clear print queue', steps: ['a'], osType: null, reviewedAt: '2026-11-01T00:00:00Z' }];
+    f.mockResolvedValue(json({ data: steps, truncated: true }));
+    const { unmount } = render(<FixMemoryPage />);
+    expect((await screen.findByTestId('fix-steps-truncated')).textContent).toContain('newest');
+    unmount();
+    f.mockResolvedValue(json({ data: steps, truncated: false }));
+    render(<FixMemoryPage />);
+    await screen.findByTestId('fix-steps-row-fi-1');
+    expect(screen.queryByTestId('fix-steps-truncated')).toBeNull();
+  });
+
+  it('asks about steps, not about a fix, when steps are retired', async () => {
+    window.location.hash = '#steps';
+    f.mockResolvedValue(json({ data: [{ id: 'fi-1', title: 'Clear print queue', steps: ['a'], osType: null, reviewedAt: '2026-11-01T00:00:00Z' }] }));
+    render(<FixMemoryPage />);
+    fireEvent.click(await screen.findByTestId('fix-steps-retire-fi-1'));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog.textContent).toContain('Retire these steps?');
+    expect(dialog.textContent).not.toMatch(/fix/i);
+  });
+
+  it('links a fix to its script when the script was sent, and leaves the rest as text', async () => {
+    f.mockResolvedValue(json({ data: [{ ...row, fixKind: 'script', label: 'Restart spooler', scriptId: 's-1' }, orgRow], total: 2 }));
+    render(<FixMemoryPage />);
+    const r = await screen.findByTestId('fix-memory-row-m-1');
+    expect(within(r).getByRole('link', { name: 'Restart spooler' }).getAttribute('href')).toBe('/scripts/s-1');
+    expect(within(screen.getByTestId('fix-memory-row-m-2')).queryByRole('link')).toBeNull();
+  });
 });
