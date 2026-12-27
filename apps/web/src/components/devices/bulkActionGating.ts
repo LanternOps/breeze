@@ -50,7 +50,7 @@ import type { DeviceStatus } from './deviceTypes';
  *
  * The single source of truth for that question — used by the DeviceList row menu,
  * the grid card (DeviceCard), the bulk bar (DevicesPage) AND the device page
- * action bar (DeviceActions, Run Script only — #13116). Keeping one named
+ * action bar (DeviceActions: Run Script #13116, Reboot #14905). Keeping one named
  * predicate is the point: the false "must be online" premise spread precisely
  * because the check was re-derived by hand in each new surface (DeviceActions →
  * row menu → bulk bar).
@@ -62,6 +62,11 @@ import type { DeviceStatus } from './deviceTypes';
  */
 export function isCommandQueueable(status: string): boolean {
   return status !== 'decommissioned';
+}
+
+/** Whether a queued command waits for the device's next check-in, which its label and question then say. */
+export function waitsForCheckIn(status: string): boolean {
+  return status !== 'online' && isCommandQueueable(status);
 }
 
 /**

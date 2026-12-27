@@ -20,7 +20,7 @@ export interface ActionRow {
   offer: Offer;
   /** The fixture device's OS; Windows when absent. */
   os?: 'macos';
-  /** On a wide screen it is in the Power menu, which opens only for an online device. */
+  /** On a wide screen it is in the Power menu, which does not open for a removed device. */
   power?: true;
 }
 
@@ -47,7 +47,8 @@ export const ACTION_TABLE: ActionRow[] = [
   },
   { label: 'Remote Tools', permissions: ['devices:execute'], offer: LIVE },
   // A wide screen lists Reboot in the Power menu, and in More when that menu does not open.
-  { label: 'Reboot', permissions: ['devices:execute'], offer: LIVE },
+  { label: 'Reboot', permissions: ['devices:execute'], offer: without(LIVE, 'offline', 'silent') },
+  { label: 'Reboot when online', permissions: ['devices:execute'], offer: { offline: null, silent: null } },
   { label: 'Force reboot now', permissions: ['devices:execute'], offer: STORED_ONLINE, power: true },
   { label: 'Reboot in safe mode', permissions: ['devices:execute'], offer: LIVE, power: true },
   { label: 'Shut down', permissions: ['devices:execute'], offer: LIVE, power: true },
