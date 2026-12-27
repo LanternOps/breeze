@@ -166,3 +166,16 @@ describe('ScriptList on the shared list', () => {
     expect(screen.queryByTestId('script-bulk-action-bulkDelete')).not.toBeInTheDocument();
   });
 });
+
+describe('ScriptList: the keyboard focus', () => {
+  it('goes to the search after Clear filters', async () => {
+    const user = userEvent.setup();
+    render(<ScriptList scripts={[script(1)]} />);
+    await user.click(await screen.findByTestId('script-search'));
+    await user.keyboard('zzz');
+    (await screen.findByTestId('script-clear-filters')).focus();
+    await user.keyboard('{Enter}');
+    expect(await screen.findByTestId('script-table-row-script-1')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId('script-search')).toHaveFocus());
+  });
+});

@@ -315,6 +315,22 @@ describe('OrgOverviewTab — account row (#9020)', () => {
     expect(vi.mocked(orgFetch).mock.calls.map(([path]) => path)).toEqual(['/invoices/totals', '/invoices/totals']);
   });
 
+  it('Try again leaves the focus on the section, or on the button when it fails again', async () => {
+    const user = userEvent.setup();
+    let broken = true;
+    renderTab(invoicesSummary('75.00'), fetchFor({
+      invoiceTotals: () => (broken ? json({}, 500) : invoiceTotals([{ currencyCode: 'USD', amount: '75.00' }])),
+    }));
+    (await screen.findByTestId('org-overview-invoices-retry')).focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(screen.getByTestId('org-overview-invoices-retry')).toHaveFocus());
+    broken = false;
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(screen.queryByTestId('org-overview-invoices-retry')).toBeNull());
+    const section = screen.getByTestId('org-overview-account');
+    await waitFor(() => expect(within(section).getByRole('heading', { level: 2 })).toHaveFocus());
+  });
+
   it('Retry keeps an amount that is there while it is read again, and asks for none without the section', async () => {
     let reads = 0;
     const second = new Promise<Response>(() => undefined);

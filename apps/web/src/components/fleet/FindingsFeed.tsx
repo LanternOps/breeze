@@ -28,6 +28,7 @@ import { UnreadableFilterState } from '../shared/filter/UnreadableFilterState';
 import { useListFilterHash } from '../shared/filter/useListFilterHash';
 import { BulkBar, gateBulkAction } from '../shared/list/BulkBar';
 import type { ObjectAction } from '../shared/list/types';
+import { useListFocus } from '../shared/list/useListFocus';
 import { useListSelection } from '../shared/list/useListSelection';
 import { LoadErrorState } from '../shared/states/LoadErrorState';
 import { LoadingState } from '../shared/states/LoadingState';
@@ -151,6 +152,9 @@ export default function FindingsFeed({ onRemediate }: FindingsFeedProps) {
   };
   const tickedRows = new Map(ticked.map((f) => [f.id, { row: f, facts: null }]));
 
+  const focusRoot = useRef<HTMLDivElement>(null);
+  useListFocus(focusRoot, t('longTail.fleet.FindingsFeed.title'));
+
   // The button that opened the question goes with the ticks: focus stays in this part of the page.
   const titleRef = useRef<HTMLHeadingElement>(null);
   const answered = useRef(false);
@@ -246,7 +250,7 @@ export default function FindingsFeed({ onRemediate }: FindingsFeedProps) {
         )}
         <ul className="divide-y">
           {findings.map((f) => (
-            <li key={f.id}>
+            <li key={f.id} data-focus-row={f.id}>
               <FindingRow
                 finding={f}
                 onSelect={selectFinding}
@@ -295,7 +299,7 @@ export default function FindingsFeed({ onRemediate }: FindingsFeedProps) {
   }
 
   return (
-    <div className="rounded-lg border bg-card shadow-xs" data-testid="findings-feed">
+    <div ref={focusRoot} className="rounded-lg border bg-card shadow-xs" data-testid="findings-feed">
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b p-4">
         <div>
@@ -398,6 +402,7 @@ function FindingRow({ finding, onSelect, box }: {
       <button
         type="button"
         onClick={() => onSelect(finding)}
+        data-focus-first=""
         data-testid={`finding-row-${finding.id}`}
         className="flex min-w-0 flex-1 items-start gap-3 p-4 text-left transition-colors hover:bg-muted/50"
       >

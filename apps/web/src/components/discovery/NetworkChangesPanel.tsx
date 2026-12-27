@@ -3,6 +3,7 @@ import { CheckCircle2, Info, Link2, RefreshCw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
 import { DeviceCell } from '../shared/list';
+import { useListFocus } from '../shared/list/useListFocus';
 import { deviceDisplayLabel } from '../../lib/deviceDisplayLabel';
 import NetworkChangeDetailModal from './NetworkChangeDetailModal';
 import { ResponsiveTable, DataCard, CardField, CardActions } from '../shared/ResponsiveTable';
@@ -612,9 +613,12 @@ export default function NetworkChangesPanel({
       </div>
     ) : genericEmptyState;
 
+  const focusRoot = useRef<HTMLDivElement>(null);
+  useListFocus(focusRoot, t('networkChangesPanel.title'));
+
   return (
     <div className="space-y-6">
-      <div className="rounded-lg border bg-card p-6 shadow-xs">
+      <div ref={focusRoot} className="rounded-lg border bg-card p-6 shadow-xs">
         <div className="flex flex-wrap items-center gap-3">
           <div>
             <h2 className="text-lg font-semibold">{t('networkChangesPanel.title')}</h2>
@@ -867,7 +871,7 @@ export default function NetworkChangesPanel({
                     const profileName = change.profileId ? (profileById.get(change.profileId)?.name ?? t('common:states.unknown')) : t('common:states.unknown');
 
                     return (
-                      <tr key={change.id} className="transition hover:bg-muted/40">
+                      <tr key={change.id} data-focus-row={change.id} className="transition hover:bg-muted/40">
                         <td className="px-4 py-3">{renderSelectCheckbox(change)}</td>
                         <td className="px-4 py-3">{renderEventInfo(change)}</td>
                         <td className="px-4 py-3 text-sm">{profileName}</td>
@@ -896,7 +900,7 @@ export default function NetworkChangesPanel({
                 const profileName = change.profileId ? (profileById.get(change.profileId)?.name ?? t('common:states.unknown')) : t('common:states.unknown');
 
                 return (
-                  <DataCard key={change.id}>
+                  <DataCard key={change.id} rowId={change.id}>
                     <div className="flex items-start gap-3">
                       <div className="mt-0.5 shrink-0">{renderSelectCheckbox(change)}</div>
                       <div className="min-w-0 flex-1">{renderEventInfo(change)}</div>

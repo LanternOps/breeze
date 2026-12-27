@@ -36,6 +36,7 @@ export function SearchBox({ value, onChange, scope, wait = true, testId }: { val
       <Search className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
       <input
         type="text"
+        data-list-search=""
         value={text}
         placeholder={scope}
         aria-label={scope}

@@ -25,6 +25,7 @@ import { EmptyState, LoadErrorState, LoadingState, NoMatchState, StateRegion, ty
 import { formatDateOnly } from '../../lib/dateOnly';
 import { UnreadableFilterState } from '../shared/filter/UnreadableFilterState';
 import type { FilterBarState } from '../shared/filter/types';
+import { useListFocus } from '../shared/list/useListFocus';
 import { useListHashState } from '../shared/list/useListHashState';
 import PatchFilterBar from './PatchFilterBar';
 import { isApprovedByRing, listedStatus, matchesPatchFilter, patchListFilterSupports, patchSearch } from './patchListFilterQuery';
@@ -636,6 +637,7 @@ export default function PatchList({
       <button
         type="button"
         onClick={() => onView?.(patch)}
+        data-focus-first=""
         data-testid={`patch-row-${patch.id}-details`}
         className="inline-flex h-8 items-center gap-1 rounded-md border px-3 text-xs font-medium text-muted-foreground hover:text-foreground"
       >
@@ -644,8 +646,11 @@ export default function PatchList({
     </div>
   );
 
+  const focusRoot = useRef<HTMLDivElement>(null);
+  useListFocus(focusRoot, t('patchList.title'));
+
   return (
-    <div className="rounded-lg border bg-card p-6 shadow-xs">
+    <div ref={focusRoot} className="rounded-lg border bg-card p-6 shadow-xs">
       <div className="flex flex-wrap items-start gap-4">
         <div>
           <h2 className="text-lg font-semibold">{t('patchList.title')}</h2>
@@ -869,7 +874,7 @@ export default function PatchList({
                   const isSelected = selectedIds.has(patch.id);
 
                   return (
-                    <tr key={patch.id} className={cn('text-sm', isSelected && 'bg-primary/5')}>
+                    <tr key={patch.id} data-focus-row={patch.id} className={cn('text-sm', isSelected && 'bg-primary/5')}>
                       <td className="w-10 px-4 py-3">
                         <button
                           type="button"
@@ -930,7 +935,7 @@ export default function PatchList({
             paginatedPatches.map(patch => {
                 const isSelected = selectedIds.has(patch.id);
                 return (
-                  <DataCard key={patch.id} className={isSelected ? 'bg-primary/5' : undefined}>
+                  <DataCard key={patch.id} rowId={patch.id} className={isSelected ? 'bg-primary/5' : undefined}>
                     <div className="flex items-start gap-3">
                       <button
                         type="button"
