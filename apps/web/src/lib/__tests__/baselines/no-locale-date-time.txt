@@ -29,7 +29,6 @@ components/settings/ApiKeyList.tsx
 components/settings/ApiKeysPage.tsx
 components/settings/ArchiveOrgModal.tsx
 components/settings/OrgPortalUsersEditor.tsx
-components/settings/ProfilePage.tsx
 components/settings/SsoProviderList.tsx
 components/settings/partnerSettings/PartnerSettingsStatus.tsx
 components/settings/portalAccess/EntraTenantPanel.tsx
