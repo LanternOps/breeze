@@ -416,6 +416,7 @@
     "moveDevice": "Mover dispositivo"
   },
   "deviceActions": {
+    "lockUnavailable": "No se puede bloquear: {{reasons}}",
     "moreActions": "Más acciones",
     "unavailable": {
       "offline": "El dispositivo está fuera de línea",
@@ -457,6 +458,12 @@
         "title": "Apagar dispositivo",
         "message": "¿Está seguro de que desea apagar {{hostname}}? El dispositivo se desconectará y será necesario volver a encenderlo manualmente.",
         "confirm": "Apagar"
+      },
+      "lock": {
+        "title": "Bloquear dispositivo",
+        "message": "¿Bloquear la pantalla de {{hostname}}? La persona que tiene la sesión iniciada debe volver a escribir su contraseña. No se cierra nada.",
+        "messageOffline": "{{hostname}} no está en línea. Solo se bloquea si vuelve a conectarse en {{minutes}} minutos; después, el bloqueo caduca y no se ejecuta nunca.",
+        "confirm": "Bloquear"
       },
       "exitMaintenance": {
         "title": "Finalizar mantenimiento",
@@ -3024,6 +3031,10 @@
       "title_other": "¿Eliminar definitivamente {{count}} dispositivos?"
     },
     "confirmRunAction": "Ejecute {{script}}",
+    "confirmRunOffline_one": "{{count}} dispositivo está sin conexión y lo ejecuta cuando vuelva a estar en línea.",
+    "confirmRunOffline_other": "{{count}} dispositivos están sin conexión y lo ejecutan cuando vuelvan a estar en línea.",
+    "confirmRunOfflineAtLeast_one": "Al menos {{count}} dispositivo está sin conexión. Los dispositivos sin conexión lo ejecutan cuando vuelvan a estar en línea.",
+    "confirmRunOfflineAtLeast_other": "Al menos {{count}} dispositivos están sin conexión. Los dispositivos sin conexión lo ejecutan cuando vuelvan a estar en línea.",
     "confirmRunOrgsUnknown": "¿{{action}}? Número de dispositivos: {{total}}. La lista no los mostró todos, por lo que pueden pertenecer a varias organizaciones.",
     "confirmScriptRun": "Confirmar ejecución del script",
     "emptyDescription": "Comience agregando su primer dispositivo. El instalador y la clave de inscripción se generan automáticamente.",
@@ -3236,7 +3247,11 @@
       "nothingToAdd": "Todos los dispositivos seleccionados ya están en este grupo de vinculación.",
       "tooMany": "Agrega como máximo {{max}} dispositivos a un grupo de vinculación a la vez.",
       "addFailed": "No se pudieron agregar los dispositivos al grupo de vinculación",
+      "linkFailed": "No se pudieron vincular los dispositivos",
+      "selectHostAndGuests": "Seleccione al menos dos dispositivos: un servidor host y sus VM invitadas.",
       "theHost": "el servidor host",
+      "guestsLinked_one": "Se vinculó {{count}} VM invitada a {{host}}.",
+      "guestsLinked_other": "Se vincularon {{count}} VM invitadas a {{host}}.",
       "guestsAdded_one": "Se agregó {{count}} VM invitada bajo {{host}}.",
       "guestsAdded_other": "Se agregaron {{count}} VM invitadas bajo {{host}}.",
       "profilesAdded_one": "Se agregó {{count}} perfil de arranque al grupo vinculado.",
@@ -4338,6 +4353,11 @@
     "linkSectionTitle": "Vincular a un dispositivo o activo de red existente",
     "linkDevicePlaceholder": "Selecciona un dispositivo…",
     "linkAssetPlaceholder": "Selecciona un activo de red…",
+    "linkSearchDevices": "Buscar dispositivos",
+    "linkSearchAssets": "Buscar activos de red",
+    "linkMoreMatches": "Se muestran {{shown}} de {{total}}. Busque para acotar la lista.",
+    "linkNoneFound": "No hay coincidencias en esta organización.",
+    "linkReadFailed": "No se pudo leer la lista.",
     "linkToDevice": "Vincular",
     "linkToAsset": "Vincular",
     "linkedTo": "Vinculado a {{name}}",

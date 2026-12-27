@@ -416,6 +416,7 @@
     "moveDevice": "Gerät verschieben"
   },
   "deviceActions": {
+    "lockUnavailable": "Kann nicht gesperrt werden: {{reasons}}",
     "moreActions": "Weitere Aktionen",
     "unavailable": {
       "offline": "Gerät ist offline",
@@ -457,6 +458,12 @@
         "title": "Gerät herunterfahren",
         "message": "Soll {{hostname}} wirklich heruntergefahren werden? Das Gerät geht offline und muss anschließend manuell wieder eingeschaltet werden.",
         "confirm": "Herunterfahren"
+      },
+      "lock": {
+        "title": "Gerät sperren",
+        "message": "Den Bildschirm von {{hostname}} sperren? Die angemeldete Person muss ihr Kennwort erneut eingeben. Es wird nichts geschlossen.",
+        "messageOffline": "{{hostname}} ist nicht online. Das Gerät wird nur gesperrt, wenn es innerhalb von {{minutes}} Minuten wieder verbunden ist; danach verfällt die Sperre und wird nie ausgeführt.",
+        "confirm": "Sperren"
       },
       "exitMaintenance": {
         "title": "Wartung beenden",
@@ -3025,6 +3032,10 @@
       "title_other": "{{count}} Geräte endgültig löschen?"
     },
     "confirmRunAction": "Führen Sie {{script}} aus",
+    "confirmRunOffline_one": "{{count}} Gerät ist offline und führt es aus, sobald es wieder online ist.",
+    "confirmRunOffline_other": "{{count}} Geräte sind offline und führen es aus, sobald sie wieder online sind.",
+    "confirmRunOfflineAtLeast_one": "Mindestens {{count}} Gerät ist offline. Geräte, die offline sind, führen es aus, sobald sie wieder online sind.",
+    "confirmRunOfflineAtLeast_other": "Mindestens {{count}} Geräte sind offline. Geräte, die offline sind, führen es aus, sobald sie wieder online sind.",
     "confirmRunOrgsUnknown": "{{action}}? Anzahl der Geräte: {{total}}. Die Liste hat nicht alle angezeigt, sie können daher zu mehreren Organisationen gehören.",
     "confirmScriptRun": "Bestätigen Sie die Ausführung des Skripts",
     "emptyDescription": "Beginnen Sie mit dem Hinzufügen Ihres ersten Geräts. Das Installationsprogramm und der Registrierungsschlüssel werden automatisch generiert.",
@@ -3236,7 +3247,11 @@
       "nothingToAdd": "Alle ausgewählten Geräte gehören bereits zu dieser Verknüpfungsgruppe.",
       "tooMany": "Fügen Sie einer Verknüpfungsgruppe höchstens {{max}} Geräte auf einmal hinzu.",
       "addFailed": "Die Geräte konnten der Verknüpfungsgruppe nicht hinzugefügt werden",
+      "linkFailed": "Die Geräte konnten nicht verknüpft werden",
+      "selectHostAndGuests": "Wählen Sie mindestens zwei Geräte aus: einen Hostserver und seine Gast-VMs.",
       "theHost": "den Host-Server",
+      "guestsLinked_one": "{{count}} Gast-VM mit {{host}} verknüpft.",
+      "guestsLinked_other": "{{count}} Gast-VMs mit {{host}} verknüpft.",
       "guestsAdded_one": "{{count}} Gast-VM unter {{host}} hinzugefügt.",
       "guestsAdded_other": "{{count}} Gast-VMs unter {{host}} hinzugefügt.",
       "profilesAdded_one": "{{count}} Boot-Profil zur verknüpften Gruppe hinzugefügt.",
@@ -4338,6 +4353,11 @@
     "linkSectionTitle": "Mit einem vorhandenen Gerät oder Netzwerk-Asset verknüpfen",
     "linkDevicePlaceholder": "Gerät auswählen…",
     "linkAssetPlaceholder": "Netzwerk-Asset auswählen…",
+    "linkSearchDevices": "Geräte suchen",
+    "linkSearchAssets": "Netzwerk-Assets suchen",
+    "linkMoreMatches": "Es werden {{shown}} von {{total}} angezeigt. Mit der Suche lässt sich die Liste eingrenzen.",
+    "linkNoneFound": "Kein Treffer in dieser Organisation.",
+    "linkReadFailed": "Die Liste konnte nicht gelesen werden.",
     "linkToDevice": "Verknüpfen",
     "linkToAsset": "Verknüpfen",
     "linkedTo": "Verknüpft mit {{name}}",

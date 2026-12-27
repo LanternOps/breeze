@@ -416,6 +416,7 @@
     "moveDevice": "Déplacer l’appareil"
   },
   "deviceActions": {
+    "lockUnavailable": "Verrouillage impossible : {{reasons}}",
     "moreActions": "Plus d'actions",
     "unavailable": {
       "offline": "L’appareil est hors ligne",
@@ -457,6 +458,12 @@
         "title": "Éteindre l’appareil",
         "message": "Voulez-vous vraiment éteindre {{hostname}} ? L’appareil sera hors ligne et devra être rallumé manuellement.",
         "confirm": "Éteindre"
+      },
+      "lock": {
+        "title": "Verrouiller l'appareil",
+        "message": "Verrouiller l'écran de {{hostname}}? La personne connectée devra saisir à nouveau son mot de passe. Rien n'est fermé.",
+        "messageOffline": "{{hostname}} n'est pas en ligne. L'appareil n'est verrouillé que s'il se reconnecte dans les {{minutes}} minutes; ensuite, le verrouillage expire et n'est jamais exécuté.",
+        "confirm": "Verrouiller"
       },
       "exitMaintenance": {
         "title": "Terminer la maintenance",
@@ -3024,6 +3031,10 @@
       "title_other": "Supprimer définitivement {{count}} appareils?"
     },
     "confirmRunAction": "Exécuter {{script}}",
+    "confirmRunOffline_one": "{{count}} appareil est hors ligne et l'exécutera à son retour en ligne.",
+    "confirmRunOffline_other": "{{count}} appareils sont hors ligne et l'exécuteront à leur retour en ligne.",
+    "confirmRunOfflineAtLeast_one": "Au moins {{count}} appareil est hors ligne. Les appareils hors ligne l'exécuteront à leur retour en ligne.",
+    "confirmRunOfflineAtLeast_other": "Au moins {{count}} appareils sont hors ligne. Les appareils hors ligne l'exécuteront à leur retour en ligne.",
     "confirmRunOrgsUnknown": "{{action}}? Nombre d’appareils : {{total}}. La liste ne les a pas tous affichés; ils peuvent donc appartenir à plusieurs organisations.",
     "confirmScriptRun": "Confirmer l’exécution du script",
     "emptyDescription": "Commencez par ajouter votre premier appareil. L’installateur et la clé d’inscription sont générés automatiquement.",
@@ -3236,7 +3247,11 @@
       "nothingToAdd": "Tous les appareils sélectionnés font déjà partie de ce groupe de liaison.",
       "tooMany": "Ajoutez au plus {{max}} appareils à la fois à un groupe de liaison.",
       "addFailed": "Impossible d’ajouter les appareils au groupe de liaison",
+      "linkFailed": "Impossible d'associer les appareils",
+      "selectHostAndGuests": "Sélectionnez au moins deux appareils : un serveur hôte et ses VM invitées.",
       "theHost": "le serveur hôte",
+      "guestsLinked_one": "{{count}} VM invitée associée à {{host}}.",
+      "guestsLinked_other": "{{count}} VM invitées associées à {{host}}.",
       "guestsAdded_one": "{{count}} VM invitée ajoutée sous {{host}}.",
       "guestsAdded_other": "{{count}} VM invitées ajoutées sous {{host}}.",
       "profilesAdded_one": "{{count}} profil de démarrage ajouté au groupe lié.",
@@ -4338,6 +4353,11 @@
     "linkSectionTitle": "Lier à un appareil ou un actif réseau existant",
     "linkDevicePlaceholder": "Sélectionnez un appareil…",
     "linkAssetPlaceholder": "Sélectionnez un actif réseau…",
+    "linkSearchDevices": "Rechercher des appareils",
+    "linkSearchAssets": "Rechercher des actifs réseau",
+    "linkMoreMatches": "{{shown}} sur {{total}} affichés. Lancez une recherche pour réduire la liste.",
+    "linkNoneFound": "Aucun résultat dans cette organisation.",
+    "linkReadFailed": "Impossible de lire la liste.",
     "linkToDevice": "Lier",
     "linkToAsset": "Lier",
     "linkedTo": "Lié à {{name}}",

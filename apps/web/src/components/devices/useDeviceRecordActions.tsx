@@ -14,6 +14,8 @@ import ScriptPickerModal, { type Script, type ScriptRunAsSelection } from "./Scr
 import { toastUnknownScriptOutcome } from "./scriptOutcomeToast";
 import MaintenanceModeDialog from "./MaintenanceModeDialog";
 import MoveDeviceOrgDialog from "./MoveDeviceOrgDialog";
+import SendMessageDialog from "../endpointMessages/SendMessageDialog";
+import BulkGroupMembershipDialog from "./BulkGroupMembershipDialog";
 import { isInMaintenance } from "../../lib/maintenanceResource";
 import type { Device } from "./deviceTypes";
 import type { DeviceActionOptions } from "./DeviceActions";
@@ -150,6 +152,9 @@ export function useDeviceRecordActions({
   const [scriptPickerOpen, setScriptPickerOpen] = useState(false);
   const [maintenanceDialogOpen, setMaintenanceDialogOpen] = useState(false);
   const [moveOrgDialogOpen, setMoveOrgDialogOpen] = useState(false);
+  const [messageOpen, setMessageOpen] = useState(false);
+  // Held as a list: the dialog reads its groups again when it is handed another one.
+  const [addToGroup, setAddToGroup] = useState<Device[] | null>(null);
   // A question still open when the page shows another device was about the one
   // before: it closes unanswered, before anything is drawn (#14902).
   const [askingFor, setAskingFor] = useState(deviceId);
@@ -162,6 +167,8 @@ export function useDeviceRecordActions({
     setScriptPickerOpen(false);
     setMaintenanceDialogOpen(false);
     setMoveOrgDialogOpen(false);
+    setMessageOpen(false);
+    setAddToGroup(null);
   }
 
   // Track every in-flight wake watcher so that navigating away aborts the
@@ -407,6 +414,14 @@ export function useDeviceRecordActions({
 
         case "change-site":
           setChangeSiteOpen(true);
+          return;
+
+        case "send-message":
+          setMessageOpen(true);
+          return;
+
+        case "add-to-group":
+          setAddToGroup([device]);
           return;
 
         case "move-org":
@@ -715,6 +730,25 @@ export function useDeviceRecordActions({
             // Refetch rather than trust the echoed row: the route disconnects
             // the agent after commit, so status and org fields settle server-side.
             void reload();
+          }}
+        />
+      )}
+      {messageOpen && (
+        <SendMessageDialog
+          open
+          onClose={() => setMessageOpen(false)}
+          targets={{ deviceIds: [device.id] }}
+          devices={[{ id: device.id, hostname: device.hostname, osType: device.os, agentVersion: device.agentVersion }]}
+        />
+      )}
+      {addToGroup && (
+        <BulkGroupMembershipDialog
+          mode="add"
+          devices={addToGroup}
+          onClose={() => setAddToGroup(null)}
+          onDone={() => {
+            void reload();
+            if (isShown(device)) onActed?.();
           }}
         />
       )}

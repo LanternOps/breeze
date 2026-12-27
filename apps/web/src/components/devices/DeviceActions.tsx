@@ -29,6 +29,7 @@ import {
 import { DEVICE_RECORD_ONLY_ACTION_IDS, type DeviceRecordFacts } from "./list/deviceRecordActions";
 import { deviceMenuItems, POWER_IDS } from "./deviceRecordMenu";
 import { MenuSlot } from "./MenuSlot";
+import { LOCK_OFFLINE_WAIT_MINUTES, lockSkipReasons, partitionLockTargets } from "./lockEligibility";
 import { REBOOT_QUESTION, rebootTiming } from "./rebootQuestion";
 import { ENABLE_ENDPOINT_MESSAGING } from "@/lib/featureFlags";
 import { DelegateToOperatorButton } from "../aiOperator/DelegateToOperatorButton";
@@ -128,7 +129,7 @@ const NEEDS_STORED_ONLINE: ReadonlySet<DeviceRegistryActionId> = new Set<DeviceR
 ]);
 /** Actions whose question is asked here and waits for the device's state itself. */
 const ASKS_HERE: ReadonlySet<DeviceRegistryActionId> = new Set<DeviceRegistryActionId>([
-  "reboot", "reboot-safe-mode", "shutdown", "maintenance-off", "decommission", "clear-sessions", "install-homebrew",
+  "reboot", "reboot-safe-mode", "shutdown", "lock", "maintenance-off", "decommission", "clear-sessions", "install-homebrew",
   "restart-agent", "force-reboot",
 ]);
 
@@ -206,6 +207,7 @@ type ModalType =
   | "reboot"
   | "reboot_safe_mode"
   | "shutdown"
+  | "lock"
   | "maintenance"
   | "decommission"
   | "clear-sessions"
@@ -255,6 +257,16 @@ function getModalConfig(
         confirmLabel: t("deviceActions.confirm.shutdown.confirm"),
         variant: "destructive",
       };
+    case "lock":
+      return {
+        title: t("deviceActions.confirm.lock.title"),
+        // An offline device is locked only if it comes back in time (#14375).
+        message: connectionStatus(device) === "online"
+          ? t("deviceActions.confirm.lock.message", { hostname })
+          : t("deviceActions.confirm.lock.messageOffline", { hostname, minutes: LOCK_OFFLINE_WAIT_MINUTES }),
+        confirmLabel: t("deviceActions.confirm.lock.confirm"),
+        variant: "warning",
+      };
     // RMM-QA-176 D10: only EXIT still confirms. Entry needs a reason, a
     // duration and possibly a step-up factor, none of which a yes/no confirm
     // can collect — `handleAction` routes it to the parent's
@@ -293,6 +305,12 @@ function getModalConfig(
         variant: "warning",
       };
   }
+}
+
+/** Why the agent cannot lock this device, by the rule the API applies (#14375). */
+function lockRefusal(device: Device, t: DeviceTranslation): string | undefined {
+  const { eligible, skipped } = partitionLockTargets([device]);
+  return eligible.length > 0 ? undefined : t("deviceActions.lockUnavailable", { reasons: lockSkipReasons(skipped, t) });
 }
 
 /** Whether this person may run any action of a device's menu but the ones left out; for a menu whose device is not read yet. */
@@ -388,6 +406,7 @@ function DeviceRecordActions({
     .filter(({ id }) => id !== "isolation" || isolationMenu.item)
     // Reboot waits for the device; the other power commands stay online-only (see the comment at the top).
     .map((entry) => (POWER_IDS.includes(entry.id) && entry.id !== "reboot" && !entry.disabledReason ? { ...entry, disabledReason: offlineTitle } : entry))
+    .map((entry) => (entry.id === "lock" && !entry.disabledReason ? { ...entry, disabledReason: lockRefusal(device, t) } : entry))
     .map((entry) => (NEEDS_STORED_ONLINE.has(entry.id) && !entry.disabledReason ? { ...entry, disabledReason: sessionTitle } : entry));
   const record = new Map(entries.map((entry) => [entry.id, entry]));
   const deviceName = deviceLabelWithHostname(device.displayName, device.hostname);
@@ -450,6 +469,7 @@ function DeviceRecordActions({
       action === "reboot" ||
       action === "reboot_safe_mode" ||
       action === "shutdown" ||
+      action === "lock" ||
       // Entry falls THROUGH to the parent (see getModalConfig); only exit
       // confirms here.
       (action === "maintenance" && isInMaintenance(device)) ||

@@ -416,6 +416,7 @@
     "moveDevice": "Mover dispositivo"
   },
   "deviceActions": {
+    "lockUnavailable": "Não é possível bloquear: {{reasons}}",
     "moreActions": "Mais ações",
     "unavailable": {
       "offline": "O dispositivo está offline",
@@ -457,6 +458,12 @@
         "title": "Desligar dispositivo",
         "message": "Tem certeza de que deseja desligar {{hostname}}? O dispositivo ficará offline e precisará ser ligado manualmente novamente.",
         "confirm": "Desligar"
+      },
+      "lock": {
+        "title": "Bloquear dispositivo",
+        "message": "Bloquear a tela de {{hostname}}? A pessoa conectada precisará digitar a senha novamente. Nada é fechado.",
+        "messageOffline": "{{hostname}} não está online. Ele só é bloqueado se voltar a se conectar em até {{minutes}} minutos; depois disso, o bloqueio expira e nunca é executado.",
+        "confirm": "Bloquear"
       },
       "exitMaintenance": {
         "title": "Encerrar manutenção",
@@ -3029,6 +3036,10 @@
       "message_other": "{{skipped}} de {{total}} dispositivos selecionados estão removidos e serão ignorados — eles não têm mais um agente gerenciado. Continuar com os {{count}} dispositivos restantes? Os que estiverem offline executarão isso na próxima conexão."
     },
     "confirmRunAction": "Executar {{script}}",
+    "confirmRunOffline_one": "{{count}} dispositivo está offline e o executa quando voltar a ficar online.",
+    "confirmRunOffline_other": "{{count}} dispositivos estão offline e o executam quando voltarem a ficar online.",
+    "confirmRunOfflineAtLeast_one": "Pelo menos {{count}} dispositivo está offline. Os dispositivos offline o executam quando voltarem a ficar online.",
+    "confirmRunOfflineAtLeast_other": "Pelo menos {{count}} dispositivos estão offline. Os dispositivos offline o executam quando voltarem a ficar online.",
     "confirmRunOrgsUnknown": "{{action}}? Número de dispositivos: {{total}}. A lista não mostrou todos, por isso podem pertencer a várias organizações.",
     "confirmScriptRun": "Confirmar execução do script",
     "emptyDescription": "Comece adicionando seu primeiro dispositivo. O instalador e a chave de registro são gerados automaticamente.",
@@ -3236,7 +3247,11 @@
       "nothingToAdd": "Todos os dispositivos selecionados já estão neste grupo de vínculo.",
       "tooMany": "Adicione no máximo {{max}} dispositivos a um grupo de vínculo por vez.",
       "addFailed": "Não foi possível adicionar os dispositivos ao grupo de vínculo",
+      "linkFailed": "Não foi possível vincular os dispositivos",
+      "selectHostAndGuests": "Selecione pelo menos dois dispositivos: um servidor host e suas VMs convidadas.",
       "theHost": "o servidor host",
+      "guestsLinked_one": "{{count}} VM convidada vinculada a {{host}}.",
+      "guestsLinked_other": "{{count}} VMs convidadas vinculadas a {{host}}.",
       "guestsAdded_one": "{{count}} VM convidada adicionada sob {{host}}.",
       "guestsAdded_other": "{{count}} VMs convidadas adicionadas sob {{host}}.",
       "profilesAdded_one": "{{count}} perfil de inicialização adicionado ao grupo vinculado.",
@@ -4338,6 +4353,11 @@
     "linkSectionTitle": "Vincular a um dispositivo ou ativo de rede existente",
     "linkDevicePlaceholder": "Selecione um dispositivo…",
     "linkAssetPlaceholder": "Selecione um ativo de rede…",
+    "linkSearchDevices": "Pesquisar dispositivos",
+    "linkSearchAssets": "Pesquisar ativos de rede",
+    "linkMoreMatches": "Mostrando {{shown}} de {{total}}. Pesquise para reduzir a lista.",
+    "linkNoneFound": "Nenhum resultado nesta organização.",
+    "linkReadFailed": "Não foi possível ler a lista.",
     "linkToDevice": "Vincular",
     "linkToAsset": "Vincular",
     "linkedTo": "Vinculado a {{name}}",

@@ -416,6 +416,7 @@
     "moveDevice": "Cihazı taşı"
   },
   "deviceActions": {
+    "lockUnavailable": "Kilitlenemiyor: {{reasons}}",
     "moreActions": "Diğer işlemler",
     "unavailable": {
       "offline": "Cihaz çevrimdışı",
@@ -457,6 +458,12 @@
         "title": "Cihazı kapat",
         "message": "{{hostname}}'yi kapatmak istediğinizden emin misiniz? Cihaz çevrimdışı olacak ve manuel olarak tekrar açılması gerekecektir.",
         "confirm": "Kapat"
+      },
+      "lock": {
+        "title": "Cihazı kilitle",
+        "message": "{{hostname}} ekranı kilitlensin mi? Oturum açmış kişinin parolasını yeniden girmesi gerekir. Hiçbir şey kapatılmaz.",
+        "messageOffline": "{{hostname}} çevrimiçi değil. Yalnızca {{minutes}} dakika içinde yeniden bağlanırsa kilitlenir; bundan sonra kilit komutunun süresi dolar ve hiç çalışmaz.",
+        "confirm": "Kilitle"
       },
       "exitMaintenance": {
         "title": "Bakım modunu bitir",
@@ -3029,6 +3036,10 @@
       "message_other": "Seçilen {{total}} cihazdan {{skipped}} tanesi çıkarıldı ve atlanacak — artık yönetilen bir aracıları yok. Kalan {{count}} cihazla devam edilsin mi? Çevrimdışı olanlar bir sonraki bağlantıda bunu çalıştıracaktır."
     },
     "confirmRunAction": "Çalıştır {{script}}",
+    "confirmRunOffline_one": "{{count}} cihaz çevrimdışı; yeniden çevrimiçi olduğunda çalıştırır.",
+    "confirmRunOffline_other": "{{count}} cihaz çevrimdışı; yeniden çevrimiçi olduklarında çalıştırırlar.",
+    "confirmRunOfflineAtLeast_one": "En az {{count}} cihaz çevrimdışı. Çevrimdışı cihazlar yeniden çevrimiçi olduklarında çalıştırır.",
+    "confirmRunOfflineAtLeast_other": "En az {{count}} cihaz çevrimdışı. Çevrimdışı cihazlar yeniden çevrimiçi olduklarında çalıştırır.",
     "confirmRunOrgsUnknown": "{{action}}? Cihaz sayısı: {{total}}. Liste hepsini göstermedi, bu nedenle birden fazla kuruluşa ait olabilirler.",
     "confirmScriptRun": "Komut dosyasının çalıştırılmasını onaylayın",
     "emptyDescription": "İlk cihazınızı ekleyerek başlayın. Yükleyici ve kayıt anahtarı otomatik olarak oluşturulur.",
@@ -3236,7 +3247,11 @@
       "nothingToAdd": "Seçilen tüm cihazlar zaten bu bağlantı grubunda.",
       "tooMany": "Bir bağlantı grubuna tek seferde en fazla {{max}} cihaz ekleyin.",
       "addFailed": "Cihazlar bağlantı grubuna eklenemedi",
+      "linkFailed": "Cihazlar bağlanamadı",
+      "selectHostAndGuests": "En az iki cihaz seçin: bir ana sunucu ve konuk sanal makineleri.",
       "theHost": "ana sunucu",
+      "guestsLinked_one": "{{count}} konuk sanal makine {{host}} altına bağlandı.",
+      "guestsLinked_other": "{{count}} konuk sanal makine {{host}} altına bağlandı.",
       "guestsAdded_one": "{{host}} altına {{count}} konuk VM eklendi.",
       "guestsAdded_other": "{{host}} altına {{count}} konuk VM eklendi.",
       "profilesAdded_one": "Bağlı gruba {{count}} önyükleme profili eklendi.",
@@ -4338,6 +4353,11 @@
     "linkSectionTitle": "Mevcut bir cihaza veya ağ varlığına bağla",
     "linkDevicePlaceholder": "Bir cihaz seçin…",
     "linkAssetPlaceholder": "Bir ağ varlığı seçin…",
+    "linkSearchDevices": "Cihazlarda ara",
+    "linkSearchAssets": "Ağ varlıklarında ara",
+    "linkMoreMatches": "{{total}} sonuçtan {{shown}} tanesi gösteriliyor. Listeyi daraltmak için arama yapın.",
+    "linkNoneFound": "Bu kuruluşta eşleşme yok.",
+    "linkReadFailed": "Liste okunamadı.",
     "linkToDevice": "Bağla",
     "linkToAsset": "Bağla",
     "linkedTo": "{{name}} ile bağlantılı",

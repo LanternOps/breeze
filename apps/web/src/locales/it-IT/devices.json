@@ -416,6 +416,7 @@
     "moveDevice": "Sposta dispositivo"
   },
   "deviceActions": {
+    "lockUnavailable": "Impossibile bloccare: {{reasons}}",
     "moreActions": "Altre azioni",
     "unavailable": {
       "offline": "Il dispositivo è offline",
@@ -457,6 +458,12 @@
         "title": "Arresta dispositivo",
         "message": "Vuoi davvero arrestare {{hostname}}? Il dispositivo andrà offline e dovrà essere riacceso manualmente.",
         "confirm": "Arresta"
+      },
+      "lock": {
+        "title": "Blocca dispositivo",
+        "message": "Bloccare lo schermo di {{hostname}}? La persona connessa dovrà inserire di nuovo la password. Non viene chiuso nulla.",
+        "messageOffline": "{{hostname}} non è online. Viene bloccato solo se si riconnette entro {{minutes}} minuti; dopo, il blocco scade e non viene mai eseguito.",
+        "confirm": "Blocca"
       },
       "exitMaintenance": {
         "title": "Termina manutenzione",
@@ -3029,6 +3036,10 @@
       "message_other": "{{skipped}} di {{total}} dispositivi selezionati sono rimossi e verranno ignorati — non hanno più un agente gestito. Continuare con i {{count}} dispositivi rimanenti? Quelli offline eseguiranno l'azione al prossimo check-in."
     },
     "confirmRunAction": "Eseguire {{script}}",
+    "confirmRunOffline_one": "{{count}} dispositivo è offline e lo esegue quando torna online.",
+    "confirmRunOffline_other": "{{count}} dispositivi sono offline e lo eseguono quando tornano online.",
+    "confirmRunOfflineAtLeast_one": "Almeno {{count}} dispositivo è offline. I dispositivi offline lo eseguono quando tornano online.",
+    "confirmRunOfflineAtLeast_other": "Almeno {{count}} dispositivi sono offline. I dispositivi offline lo eseguono quando tornano online.",
     "confirmRunOrgsUnknown": "{{action}}? Numero di dispositivi: {{total}}. L’elenco non li ha mostrati tutti, quindi possono appartenere a più organizzazioni.",
     "confirmScriptRun": "Conferma esecuzione script",
     "emptyDescription": "Inizia aggiungendo il primo dispositivo. Il programma di installazione e la chiave di registrazione vengono generati automaticamente.",
@@ -3236,7 +3247,11 @@
       "nothingToAdd": "Tutti i dispositivi selezionati fanno già parte di questo gruppo di collegamento.",
       "tooMany": "Aggiungi al massimo {{max}} dispositivi alla volta a un gruppo di collegamento.",
       "addFailed": "Impossibile aggiungere i dispositivi al gruppo di collegamento",
+      "linkFailed": "Impossibile collegare i dispositivi",
+      "selectHostAndGuests": "Seleziona almeno due dispositivi: un server host e le sue VM guest.",
       "theHost": "il server host",
+      "guestsLinked_one": "{{count}} VM guest collegata a {{host}}.",
+      "guestsLinked_other": "{{count}} VM guest collegate a {{host}}.",
       "guestsAdded_one": "{{count}} VM guest aggiunta sotto {{host}}.",
       "guestsAdded_other": "{{count}} VM guest aggiunte sotto {{host}}.",
       "profilesAdded_one": "{{count}} profilo di avvio aggiunto al gruppo collegato.",
@@ -4338,6 +4353,11 @@
     "linkSectionTitle": "Collega a un dispositivo o una risorsa di rete esistente",
     "linkDevicePlaceholder": "Seleziona un dispositivo…",
     "linkAssetPlaceholder": "Seleziona una risorsa di rete…",
+    "linkSearchDevices": "Cerca dispositivi",
+    "linkSearchAssets": "Cerca asset di rete",
+    "linkMoreMatches": "Mostrati {{shown}} di {{total}}. Cerca per restringere l'elenco.",
+    "linkNoneFound": "Nessun risultato in questa organizzazione.",
+    "linkReadFailed": "Impossibile leggere l'elenco.",
     "linkToDevice": "Collega",
     "linkToAsset": "Collega",
     "linkedTo": "Collegato a {{name}}",
