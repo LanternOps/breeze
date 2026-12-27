@@ -145,6 +145,57 @@ function boundVssStringArray(
   };
 }
 
+/** A drive ("C:") or, for a volume without a letter, its id of 49 characters. */
+const MAX_VOLUME_NAME_LENGTH = 128;
+
+const isByteCount = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
+
+/**
+ * The space Windows gives the shadow copies of each drive. The agent sends the
+ * list as text (ShadowStorageList, agent/internal/backup/vss/shadow_storage.go),
+ * because servers without this function named an unknown list in the warnings of
+ * every backup. An entry with an unusable number is dropped as a whole: without
+ * its `limitBytes` it would read as "no limit".
+ */
+function boundShadowStorage(value: unknown): { entries: Record<string, unknown>[]; notes: string[] } {
+  let list = value;
+  if (typeof value === 'string') {
+    try {
+      list = JSON.parse(value);
+    } catch {
+      list = undefined;
+    }
+  }
+  if (!Array.isArray(list)) {
+    return { entries: [], notes: ['shadow copy space detail was dropped: the agent did not report it as a list'] };
+  }
+  const usable = list.filter(
+    (entry): entry is Record<string, unknown> =>
+      Boolean(entry) && typeof entry === 'object' &&
+      typeof entry.volume === 'string' && entry.volume !== '' &&
+      typeof entry.storageVolume === 'string' && entry.storageVolume !== '' &&
+      isByteCount(entry.usedBytes) && isByteCount(entry.highestUsedBytes) &&
+      (entry.limitBytes === undefined || isByteCount(entry.limitBytes)),
+  );
+  const notes: string[] = [];
+  if (usable.length > MAX_VSS_ARRAY_ENTRIES) {
+    notes.push(`${usable.length - MAX_VSS_ARRAY_ENTRIES} additional shadow copy space entries were dropped`);
+  }
+  if (list.length > usable.length) {
+    notes.push(`${list.length - usable.length} shadow copy space entries were dropped: not usable`);
+  }
+  return {
+    entries: usable.slice(0, MAX_VSS_ARRAY_ENTRIES).map((entry) => ({
+      volume: (entry.volume as string).slice(0, MAX_VOLUME_NAME_LENGTH),
+      storageVolume: (entry.storageVolume as string).slice(0, MAX_VOLUME_NAME_LENGTH),
+      ...(entry.limitBytes === undefined ? {} : { limitBytes: entry.limitBytes }),
+      usedBytes: entry.usedBytes,
+      highestUsedBytes: entry.highestUsedBytes,
+    })),
+    notes,
+  };
+}
+
 /**
  * Normalize + bound + redact the agent's `vssMetadata` before it becomes a
  * jsonb column value. Returns `undefined` when there is nothing to persist, so
@@ -178,7 +229,7 @@ export function sanitizeVssMetadata(
   const out: Record<string, unknown> = {};
   const MODELED_KEYS = new Set([
     'shadowCopyId', 'creationTime', 'writers', 'exposedPaths',
-    'unprotectedVolumes', 'warnings', 'durationMs',
+    'unprotectedVolumes', 'warnings', 'durationMs', 'shadowStorage',
   ]);
 
   // Unmodeled scalars are kept; unmodeled containers are dropped — but NAMED,
@@ -259,6 +310,12 @@ export function sanitizeVssMetadata(
     }
   }
 
+  if (source.shadowStorage !== undefined && source.shadowStorage !== null) {
+    const storage = boundShadowStorage(source.shadowStorage);
+    if (storage.entries.length > 0) out.shadowStorage = storage.entries;
+    notes.push(...storage.notes);
+  }
+
   const warnings = boundVssStringArray(source.warnings);
   const warningEntries = warnings ? [...warnings.entries] : [];
   if (warnings) {
@@ -291,6 +348,7 @@ export function sanitizeVssMetadata(
   // incomplete"). Mirrors the agent's tier-2 bulk-field drop.
   delete out.writers;
   delete out.exposedPaths;
+  delete out.shadowStorage;
   result = finish(['VSS writer and shadow-path detail was dropped: the reported metadata exceeded the size limit']);
   if (jsonByteLength(result) <= MAX_VSS_METADATA_BYTES) return result;
 

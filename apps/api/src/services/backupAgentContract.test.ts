@@ -163,8 +163,13 @@ describe('backup Go<->TS contract — VSS metadata (#3027)', () => {
       'unprotectedVolumes',
       'warnings',
       'durationMs',
+      'shadowStorage',
     ]) {
       expect(src).toMatch(new RegExp(`json:"${tag}(,omitempty)?"`));
+    }
+    const storage = readRepoFile('agent/internal/backup/vss/shadow_storage.go');
+    for (const tag of ['volume', 'storageVolume', 'limitBytes', 'usedBytes', 'highestUsedBytes']) {
+      expect(storage).toMatch(new RegExp(`json:"${tag}(,omitempty)?"`));
     }
   });
 

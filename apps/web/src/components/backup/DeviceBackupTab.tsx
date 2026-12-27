@@ -70,6 +70,15 @@ type VssWriter = {
   state?: VssWriterState | null;
 };
 
+/** The space Windows gives the shadow copies of one drive. No `limitBytes` is no limit. */
+type ShadowStorage = {
+  volume: string;
+  storageVolume: string;
+  limitBytes?: number;
+  usedBytes: number;
+  highestUsedBytes: number;
+};
+
 type VssMetadata = {
   writers?: VssWriter[] | null;
   // Requested volumes that got NO shadow copy and were therefore read live —
@@ -77,6 +86,7 @@ type VssMetadata = {
   // value means the run is NOT a clean snapshot even when it reports success.
   unprotectedVolumes?: string[] | null;
   warnings?: string[] | null;
+  shadowStorage?: ShadowStorage[] | string | null;
 } | VssWriter[];
 
 type BackupJob = JobPhaseFields & LaterPartFields & {
@@ -256,6 +266,13 @@ function getVssStringList(
   if (!vssMetadata || Array.isArray(vssMetadata)) return [];
   const value = vssMetadata[key];
   return Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === 'string') : [];
+}
+
+function getShadowStorage(vssMetadata: VssMetadata | null | undefined): ShadowStorage[] {
+  if (!vssMetadata || Array.isArray(vssMetadata) || !Array.isArray(vssMetadata.shadowStorage)) return [];
+  // The server checks these entries. A row of an older one can hold anything.
+  return vssMetadata.shadowStorage.filter((entry) =>
+    typeof entry?.volume === 'string' && typeof entry.usedBytes === 'number' && typeof entry.highestUsedBytes === 'number');
 }
 
 function normalizeVssState(state: string | null | undefined): keyof typeof vssStateConfig {
@@ -658,6 +675,7 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
   const hasVssWarnings = latestVssWriters.some((writer) => normalizeVssState(writer.state) !== 'stable');
   const unprotectedVolumes = getVssStringList(status?.lastJob?.vssMetadata, 'unprotectedVolumes');
   const vssWarnings = getVssStringList(status?.lastJob?.vssMetadata, 'warnings');
+  const shadowStorage = getShadowStorage(status?.lastJob?.vssMetadata);
   // The run's diagnostic text. On a job that did NOT fail this is a degradation
   // note, not an error — and it is the only channel a total VSS failure has,
   // since that outcome produces no vssMetadata at all. This tab used to ignore
@@ -1102,6 +1120,27 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
                 </li>
               ))}
             </ul>
+          )}
+
+          {shadowStorage.length > 0 && (
+            <div className="mt-4 text-sm">
+              <p className="text-xs font-medium text-muted-foreground">{t('deviceBackupTab.shadowSpace')}</p>
+              <ul className="mt-1 space-y-1" data-testid="backup-vss-shadow-space">
+                {shadowStorage.map((space) => {
+                  const drive = space.storageVolume && space.storageVolume !== space.volume
+                    ? t('deviceBackupTab.shadowSpaceDrive', { drive: space.volume, storage: space.storageVolume })
+                    : space.volume;
+                  const sizes = { drive, used: formatBytes(space.usedBytes), highest: formatBytes(space.highestUsedBytes) };
+                  return (
+                    <li key={space.volume} className="break-words">
+                      {typeof space.limitBytes === 'number'
+                        ? t('deviceBackupTab.shadowSpaceLine', { ...sizes, limit: formatBytes(space.limitBytes) })
+                        : t('deviceBackupTab.shadowSpaceLineNoLimit', sizes)}
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
           )}
 
           {latestVssWriters.length > 0 ? (

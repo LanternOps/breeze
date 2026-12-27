@@ -68,6 +68,9 @@ const BINDING_CORPUS: Row[] = [
   ['running', null, null],
 ];
 
+const SHADOW_SPACE_WARNING =
+  'Shadow copies of C: used up to 8.1 GB of the 9.3 GB that Windows allows, and a backup stops if that space runs out, so allow more by running this as administrator on the device: vssadmin resize shadowstorage /For=C: /On=C: /MaxSize=30GB';
+
 // One row per distinct message the writers above can produce.
 const WRITER_CORPUS: Row[] = [
   // Reaper: exact current wording.
@@ -146,6 +149,12 @@ const WRITER_CORPUS: Row[] = [
   ['failed', '4 file(s) could not be read during collection: open /srv/a: permission denied', 'source_access'],
   ['failed', 'VSS shadow copy could not be created, so every path was read from the live volume, not a point-in-time copy', 'source_access'],
 
+  // The space Windows allows for shadow copies (agent/internal/backup/shadow_space.go): the lost copy, and the
+  // warning, which must not change what a failure of another kind is called.
+  ['failed', 'The VSS shadow copy of C: was lost during the backup, most likely because the space that Windows allows for shadow copies ran out (9.1 GB of 9.3 GB used). The backup stopped after 120 of 5000 files. To allow more space, run this as administrator on the device: vssadmin resize shadowstorage /For=C: /On=C: /MaxSize=30GB', 'source_access'],
+  ['failed', `backup stopped; ${SHADOW_SPACE_WARNING}`, 'cancelled'],
+  ['failed', `something nobody has seen before; ${SHADOW_SPACE_WARNING}`, 'unknown'],
+  ['completed', SHADOW_SPACE_WARNING, null],
   ['failed', 'backup stopped', 'cancelled'],
   ['failed', `backup stopped; ${REPARSE_FRAGMENT}`, 'cancelled'],
   // #13804: a run the agent's own stop ended (update, service stop, shutdown)

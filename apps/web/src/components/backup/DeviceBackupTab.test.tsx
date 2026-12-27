@@ -1054,6 +1054,39 @@ describe('DeviceBackupTab', () => {
       expect(warnings.textContent).toContain('0x80042308');
     });
 
+    it('shows the space for shadow copies in one line per drive', async () => {
+      const gb = 1024 ** 3;
+      mockStatusWithVss({
+        shadowCopyId: 'set-1',
+        writers: [{ name: 'SqlServerWriter', state: 'stable' }],
+        shadowStorage: [
+          { volume: 'C:', storageVolume: 'C:', limitBytes: 9.25 * gb, usedBytes: 2 * gb, highestUsedBytes: 8.5 * gb },
+          { volume: 'D:', storageVolume: 'E:', usedBytes: 0, highestUsedBytes: 3 * gb },
+        ],
+      });
+
+      render(<DeviceBackupTab deviceId="device-1" />);
+
+      const lines = within(await screen.findByTestId('backup-vss-shadow-space')).getAllByRole('listitem');
+      expect(lines.map((line) => line.textContent)).toEqual([
+        'C: limit 9.25 GB, last used 2.00 GB, highest 8.50 GB',
+        'D: (kept on E:) no limit, last used 0 B, highest 3.00 GB',
+      ]);
+    });
+
+    it.each([
+      ['an older agent', undefined],
+      ['an older server, which stored the text as it came', '[{"volume":"C:"}]'],
+      ['entries without numbers', [{ volume: 'C:' }, null, { usedBytes: 1, highestUsedBytes: 1 }]],
+    ])('shows no space for shadow copies from %s', async (_name, shadowStorage) => {
+      mockStatusWithVss({ shadowCopyId: 'set-1', writers: [{ name: 'SqlServerWriter', state: 'stable' }], shadowStorage });
+
+      render(<DeviceBackupTab deviceId="device-1" />);
+
+      expect(await screen.findByText('SqlServerWriter')).toBeTruthy();
+      expect(screen.queryByTestId('backup-vss-shadow-space')).toBeNull();
+    });
+
     it('hides the panel entirely when the run reported no VSS metadata (non-Windows / VSS off)', async () => {
       mockStatusWithVss(null);
 

@@ -2965,6 +2965,43 @@ describe('sanitizeVssMetadata (#3027)', () => {
     ]);
   });
 
+  describe('space for shadow copies', () => {
+    const drive = { volume: 'C:', storageVolume: 'D:', limitBytes: 9_975_099_392, usedBytes: 2_147_483_648, highestUsedBytes: 8_697_308_774 };
+    const noLimit = { volume: 'D:', storageVolume: 'D:', usedBytes: 5, highestUsedBytes: 7 };
+
+    it.each([
+      ['the text the agent sends', JSON.stringify([drive, noLimit])],
+      ['a plain list', [drive, noLimit]],
+    ])('keeps one entry per drive from %s', (_name, shadowStorage) => {
+      const sanitized = sanitizeVssMetadata({ shadowCopyId: 'set-1', shadowStorage });
+      expect(sanitized).toEqual({ shadowCopyId: 'set-1', shadowStorage: [drive, noLimit] });
+    });
+
+    it('keeps only what it knows, bounded', () => {
+      const many = Array.from({ length: 30 }, (_, i) => ({ ...noLimit, volume: `V${i}`, extra: { a: 1 } }));
+      const sanitized = sanitizeVssMetadata({ shadowStorage: JSON.stringify([{ ...noLimit, volume: 'x'.repeat(5000) }, ...many]) }) as any;
+      expect(sanitized.shadowStorage).toHaveLength(24);
+      expect(sanitized.shadowStorage[0].volume).toHaveLength(128);
+      expect(sanitized.shadowStorage[1]).toEqual({ ...noLimit, volume: 'V0' });
+      expect(sanitized.warnings).toEqual(['7 additional shadow copy space entries were dropped']);
+    });
+
+    // A limit that cannot be read must not turn into "no limit".
+    it.each([
+      ['no list', '{"volume":"C:"}'],
+      ['cut text', '[{"volume":"C:"'],
+      ['a number', 12],
+      ['a limit that is no number', JSON.stringify([{ ...drive, limitBytes: '9 GB' }])],
+      ['a negative amount', JSON.stringify([{ ...drive, usedBytes: -1 }])],
+      ['no drive', JSON.stringify([{ ...drive, volume: '' }, null, 'C:'])],
+    ])('leaves out %s and says so', (_name, shadowStorage) => {
+      const sanitized = sanitizeVssMetadata({ shadowCopyId: 'set-1', shadowStorage }) as any;
+      expect(sanitized.shadowStorage).toBeUndefined();
+      expect(sanitized.warnings).toHaveLength(1);
+      expect(sanitized.warnings[0]).toContain('shadow copy space');
+    });
+  });
+
   it('caps oversized arrays and NAMES what it dropped in warnings', () => {
     const sanitized = sanitizeVssMetadata({
       shadowCopyId: 'set-1',
