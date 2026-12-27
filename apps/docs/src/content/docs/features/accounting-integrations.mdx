@@ -91,6 +91,47 @@ page:
 | **Synced (tax variance)** | Pushed successfully, but QuickBooks computed a tax total or an invoice total more than 1¢ different from Breeze's. A tax difference usually means the QuickBooks customer or item has its own tax settings that override Breeze's line-level `TaxCodeRef`. The invoice is still synced; the variance is informational, so you can reconcile the difference in your books. |
 | **Error** | The push failed. The sync status carries the last error so you can see why before retrying. |
 
+**Automatic pushes are kept until they go through.** When QuickBooks does not
+answer, or the connection needs a new sign-in, Breeze tries the push again by
+itself: first after about 15 minutes, later every 6 hours, for up to 7 days.
+The same applies when you void an invoice that is in QuickBooks. After 7 days
+Breeze stops, and the invoice shows **Error**. A problem that only you can
+solve, such as an organization with no QuickBooks customer, shows **Error**
+right away; solve it, then push the invoice.
+
+If an earlier try may have reached QuickBooks, Breeze first looks for the
+invoice there. When the number, the customer, the currency and the amount before
+tax all match, Breeze links that invoice and leaves it as it is. If QuickBooks
+computed another tax, the invoice shows **Synced (tax variance)**.
+
+In every other case Breeze sends nothing and asks you. The accounting card on the
+invoice page shows what was found: number, total, currency, date and ID. Select
+**Compare and decide**, then choose one of these:
+
+- **Link this invoice** connects the invoice in Breeze to the one in QuickBooks.
+  It changes nothing in QuickBooks. You can link only an invoice of the same
+  customer that is not linked to another Breeze invoice.
+- **Create a new one** sends the invoice as a new one. Choose it only if you
+  looked in QuickBooks and the invoice is not there. Breeze does not offer it
+  while QuickBooks has an invoice with the same number for the same customer. If
+  that is a different invoice, change its number in QuickBooks, then select
+  **Look again**.
+
+Breeze checks QuickBooks again when you choose. If the invoice there changed in
+the meantime, nothing is sent. Select **Look again** to see what is there now.
+While the question is open, no other push creates the invoice either.
+
+If the number belongs to another customer in QuickBooks, the card says so. Your
+invoice may then be there under another number. Leave the other customer's
+invoice as it is.
+
+A void of an invoice whose push was never confirmed can take a little more than
+an hour, because a new invoice is not always visible in QuickBooks at once.
+
+If you disconnect QuickBooks, or connect another company, while Breeze still has
+to void an invoice there, that invoice stays open in QuickBooks. The audit log
+lists it under `accounting.connection.owed_deletes_discarded`.
+
 **Hidden lines.** A line with **Cust** unticked (hidden from the customer) is
 still sent to QuickBooks so the accounting copy shows every line, but it is
 sent at a price and amount of zero. Hidden lines are not part of the invoice

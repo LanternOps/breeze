@@ -789,6 +789,7 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
             sync={detail.accountingSync}
             invoiceStatus={invoice.status}
             invoiceTouchedAt={invoice.updatedAt}
+            invoice={{ number: invoice.invoiceNumber, total: invoice.total, currency, date: invoice.issueDate }}
             canPush={canPushInvoices}
             onChanged={onChanged}
           />
