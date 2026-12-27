@@ -399,6 +399,45 @@ describe('FilterBar: Advanced', () => {
   });
 });
 
+describe('FilterBar: a row in Advanced the page refuses', () => {
+  const short: FilterSupports = (group) => {
+    const unsupported = group.conditions.flatMap((c, i) => ('field' in c && String(c.value).length > 8 ? [{ path: [i], reason: 'Eight letters at most' }] : []));
+    return unsupported.length === 0 ? { ok: true } : { ok: false, unsupported };
+  };
+
+  it('stays with the person, who reads why, until its value is valid', async () => {
+    const seen = show({ supports: short, quickFilters: undefined }, { filter: and(PRINTER) });
+    await userEvent.click(get('advanced'));
+    const panel = within(get('advanced-panel'));
+    const input = panel.getByRole('textbox');
+    expect(query('advanced-panel-held')).toBeNull();
+    await userEvent.type(input, 's 2');
+    // The list keeps the last filter that could be sent.
+    expect(input).toHaveValue('printers 2');
+    expect(seen.filter).toEqual(and({ ...PRINTER, value: 'printers' }));
+    expect(get('advanced-panel-held')).toHaveTextContent('Not applied yet: Eight letters at most');
+    await userEvent.type(input, '{Backspace}{Backspace}');
+    expect(query('advanced-panel-held')).toBeNull();
+    expect(seen.filter).toEqual(and({ ...PRINTER, value: 'printers' }));
+  });
+
+  it('that came with a link can still be edited beside it', async () => {
+    const seen = show({ supports: short, quickFilters: undefined }, { filter: and({ ...PRINTER, value: 'a value from a link' }, IMPORTED) });
+    await userEvent.click(get('advanced'));
+    expect(query('advanced-panel-held')).toBeNull();
+    await userEvent.click(within(get('advanced-panel')).getAllByTitle('Remove condition')[1]!);
+    expect(seen.filter).toEqual(and({ ...PRINTER, value: 'a value from a link' }));
+  });
+});
+
+describe('FilterBar: the search box', () => {
+  it.each([undefined, []])('grows with the bar up to a limit, before the quick filters give way', (quickFilters) => {
+    show({ quickFilters });
+    // jsdom has no layout: the base width is kept, and the free space goes to the box first.
+    expect(get('search').parentElement).toHaveClass('sm:w-44', 'xl:w-56', 'sm:grow', 'sm:max-w-96', 'shrink-0');
+  });
+});
+
 describe('FilterBar: keyboard and announcements', () => {
   it('Escape closes the popover and returns focus', async () => {
     const outer = vi.fn();

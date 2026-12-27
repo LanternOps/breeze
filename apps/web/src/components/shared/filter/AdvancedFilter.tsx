@@ -9,7 +9,7 @@ import { operatorLabel } from '../../filters/OperatorSelector';
 import { readDamagedFilter, type DamagedPart } from '../list/listFilterCodec';
 import { conditionIsReady } from './conditionIsReady';
 import { fieldsAt, type FieldLookup } from './fieldLookup';
-import { isGroup, refusals } from './filterGroup';
+import { editRefusals, isGroup, refusals } from './filterGroup';
 import type { ConditionEditorSlot, FilterSupports } from './types';
 
 /** The group without its half-built rows; null when nothing is left. */
@@ -52,6 +52,7 @@ export interface AdvancedFilterProps {
 
 /** The whole filter as rows and groups. A half-built row stays here; only complete conditions reach the filter. */
 export function AdvancedFilter({ filter, filterKey, unreadableFilter, lookup, supports, normalize, onChange, conditionEditor, footer, stacked, testId }: AdvancedFilterProps) {
+  const { t } = useTranslation('common');
   const damaged = useMemo(() => (unreadableFilter === undefined ? null : readDamagedFilter(unreadableFilter)), [unreadableFilter]);
   const start = damaged ? damaged.rest : filter;
 
@@ -84,6 +85,13 @@ export function AdvancedFilter({ filter, filterKey, unreadableFilter, lookup, su
 
   // Not counted: a filter the list refuses, or one with a value that does not suit its field.
   const uncounted = damaged !== null || (filter !== null && (hasHalfBuilt(filter, lookup) || refusals(supports, filter).length > 0));
+  // Merged again without the rows still being built: those keep two choices on their field apart.
+  const applicable = (group: FilterConditionGroup) => {
+    const complete = completeOnly(group, lookup);
+    return complete && normalize(start, complete);
+  };
+  // Why the rows as they are may not reach the list; it keeps its filter until they may.
+  const held = editRefusals(supports, start, applicable(rows));
   const apply = (next: FilterConditionGroup | null) => {
     sent.current = JSON.stringify(next);
     own.current = true;
@@ -98,14 +106,9 @@ export function AdvancedFilter({ filter, filterKey, unreadableFilter, lookup, su
         onChange={(next) => {
           const shown = normalize(start, next) ?? next;
           setRows(shown);
-          // Merged again without the rows still being built: those keep two choices on their field apart.
-          const applicable = (group: FilterConditionGroup) => {
-            const complete = completeOnly(group, lookup);
-            return complete && normalize(start, complete);
-          };
           const complete = applicable(shown);
           const text = JSON.stringify(complete);
-          if (text === sent.current) return;
+          if (text === sent.current || editRefusals(supports, start, complete).length > 0) return;
           if (start) {
             // A filter that came with a condition without a value (from a link) is held whole. The rows wait
             // with it until every condition has a value: without the others the list would show more.
@@ -128,6 +131,9 @@ export function AdvancedFilter({ filter, filterKey, unreadableFilter, lookup, su
         conditionEditor={conditionEditor}
         stacked={stacked}
       />
+      <div role="status" className="text-xs text-warning-ink empty:hidden">
+        {held.length > 0 && <p data-testid={`${testId}-held`}>{t('filterBar.heldBack')} {held.join(' ')}</p>}
+      </div>
       {footer && <div className="text-xs text-muted-foreground">{footer(uncounted ? null : filter)}</div>}
     </div>
   );
