@@ -28,6 +28,7 @@
       "partnerLevel": "Yama onayları iş ortağı düzeyinde yönetilir",
       "chooseDeferUntil": "Yamanın ne zamana kadar erteleneceğini seçin",
       "updateFailed": "Yama onayı güncellenemedi",
+      "updateFailedFor": "“{{patch}}” yamasının onayı güncellenemedi.",
       "deferUntilPast": "Gelecekte bir zaman seçin. O zamana kadar yama yüklenmez."
     },
     "toast": {
@@ -45,9 +46,9 @@
     "confirm": {
       "title": "Yama onayını onaylayın",
       "selectedRing": "(adsız)",
-      "messageRingOne": "{{ring}} halkasındaki tüm kuruluşlarda {{count}} cihazda yama onaylansın mı?",
-      "messageRingMany": "{{ring}} halkasındaki tüm kuruluşlarda {{count}} cihazda yama onaylansın mı?",
-      "messagePartnerWide": "Yama, iş ortağınızın altındaki tüm kuruluşlar için onaylansın mı?"
+      "messageRingOne": "“{{patch}}”, {{ring}} halkasındaki tüm kuruluşlarda {{count}} cihazda onaylansın mı?",
+      "messageRingMany": "“{{patch}}”, {{ring}} halkasındaki tüm kuruluşlarda {{count}} cihazda onaylansın mı?",
+      "messagePartnerWide": "“{{patch}}”, iş ortağınızın altındaki tüm kuruluşlar için onaylansın mı?"
     },
     "checkingAccess": "Erişiminiz kontrol ediliyor..."
   },
@@ -269,7 +270,6 @@
   "patchList": {
     "title": "Yamalar",
     "summary": "{{shown}} / {{total}} yama",
-    "searchPlaceholder": "Yamaları ara...",
     "loading": "Yamalar yükleniyor...",
     "emptyTitle": "Henüz yama yok",
     "emptyDescription": "Bir cihaz güncellemeler için tarandığında yamalar burada görünür.",
@@ -280,6 +280,8 @@
     "errors": {
       "approvePatches": "Yamalar onaylanamadı",
       "declinePatches": "Yamalar reddedilemedi",
+      "bulkInRing": "{{ring}} halkasında: {{message}}",
+      "bulkInAllRings": "Tüm halkalar için: {{message}}",
       "loadFailed": "Yamalar yüklenemedi.",
       "staleList": "{{message}} Daha önce yüklenen, eski olabilecek liste gösteriliyor."
     },
@@ -302,18 +304,6 @@
       "approvedByRingHint": "Halkanın kendi kuralları bu yamayı onaylar ve bir sonraki zamanlanmış çalıştırma onu yükler. Kimsenin karar vermesi gerekmez.",
       "deferredUntil": "{{date}} tarihine kadar ertelendi",
       "deferredUndated": "Biri karar verene kadar ertelendi"
-    },
-    "filters": {
-      "allSeverities": "Tüm Önem Dereceleri",
-      "allStatus": "Tüm Durumlar",
-      "moreFilters": "Daha fazla filtre",
-      "lessFilters": "Daha az filtre",
-      "allSources": "Tüm Kaynaklar",
-      "allOs": "Tüm İşletim Sistemi",
-      "severityLabel": "Önem derecesi",
-      "statusLabel": "Onay durumu",
-      "sourceLabel": "Kaynak",
-      "osLabel": "İşletim sistemi"
     },
     "actions": {
       "deploy": "Dağıt",
@@ -392,6 +382,35 @@
       "deferredUntil_other": "Bu yamaların {{count}} tanesi en geç {{date}} tarihine kadar ertelendi. Onay, ertelemeyi sona erdirir.",
       "deferredUndated_one": "Bu yamaların {{count}} tanesi bitiş tarihi olmadan ertelendi. Onay, ertelemeyi sona erdirir.",
       "deferredUndated_other": "Bu yamaların {{count}} tanesi ertelendi; en az birinin bitiş tarihi yok. Onay, ertelemeyi sona erdirir."
+    }
+  },
+  "patchFilters": {
+    "category": "Yama",
+    "search": "Ad, paket kimliği, KB veya CVE ile ara",
+    "fields": {
+      "severity": "Önem derecesi",
+      "status": "Onay durumu",
+      "os": "İşletim sistemi",
+      "source": "Kaynak"
+    },
+    "os": {
+      "windows": "Windows",
+      "macos": "macOS",
+      "linux": "Linux",
+      "unknown": "Bilinmiyor"
+    },
+    "sources": {
+      "microsoft": "Microsoft",
+      "apple": "Apple",
+      "linux": "Linux",
+      "third_party": "Üçüncü taraf",
+      "custom": "Özel"
+    },
+    "held": "Süresiz bekletilenler",
+    "refused": {
+      "field": "Yama listesinde böyle bir filtre yok",
+      "operator": "Bu karşılaştırma bu filtre için kullanılamaz",
+      "value": "Bu filtre bu değeri tanımıyor"
     }
   },
   "patchesPage": {
@@ -494,8 +513,7 @@
       "dismiss": "Seçilen yamaları bırak"
     },
     "heldNotice": {
-      "message": "Yalnızca bu halkanın süresiz beklettiği bekleyen yamalar gösteriliyor: yayın tarihleri olmadığından erteleme süresi hiç bitmez. Serbest bırakmak için manuel olarak onaylayın.",
-      "showAll": "Tüm yamaları göster"
+      "message": "Yalnızca bu halkanın süresiz beklettiği bekleyen yamalar gösteriliyor: yayın tarihleri olmadığından erteleme süresi hiç bitmez. Serbest bırakmak için manuel olarak onaylayın."
     }
   },
   "patchJobsList": {
@@ -583,15 +601,6 @@
     "allRings": "Tüm Yüzükler",
     "ringOption": "{{name}} (Sipariş {{order}}, +{{days}}d)",
     "unknownRing": "Seçili halka (adı yüklenemedi)"
-  },
-  "sourceFilterChips": {
-    "sources": {
-      "all": "Hepsi",
-      "microsoft": "Microsoft",
-      "apple": "Apple",
-      "linux": "Linux",
-      "thirdParty": "Üçüncü taraf"
-    }
   },
   "updateRingForm": {
     "discardChanges": {

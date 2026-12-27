@@ -180,3 +180,17 @@ it('surfaces a refused attach without calling onAttached', async () => {
   await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
   expect(onAttached).not.toHaveBeenCalled();
 });
+
+it('says how many it attaches when the filter hides some of them, and attaches them all', () => {
+  const others = ['a', 'b'].map((id) => ({ ...monitor, id }));
+  const strip = (isShown?: (row: { id: string }) => boolean, rows = [monitor, ...others]) =>
+    <RecommendedMonitors rows={rows} isShown={isShown} onAttached={vi.fn()} />;
+  const view = render(strip((row) => row.id === 'a'));
+  expect(screen.getByTestId('recommended-hidden')).toHaveTextContent('Attaches 3 monitors, 2 of them hidden by the filter.');
+  view.rerender(strip(() => false, [monitor]));
+  expect(screen.getByTestId('recommended-hidden')).toHaveTextContent('Attaches 1 monitor, hidden by the filter.');
+  view.rerender(strip(() => true));
+  expect(screen.queryByTestId('recommended-hidden')).toBeNull();
+  view.rerender(strip());
+  expect(screen.queryByTestId('recommended-hidden')).toBeNull();
+});
