@@ -28,10 +28,54 @@ The **CPU / RAM / Disk Baseline** values are a real-world small-MSP data point, 
 
 Breeze does not publish arm64 server images — GHCR images are amd64 only. On Apple Silicon, use `docker-compose.override.yml.local-build` to build native arm64 images instead (see [Docker Deployment](/deploy/environment/#docker-deployment)).
 
-<Aside type="note" title="No per-agent sizing formula">
-There isn't yet enough controlled data to turn "N agents" into a hardware number. Validate your sizing against actual agent count, event volume, retention window, remote-control usage, and backup policy, and scale up if you see resource pressure.
+### Measured sizes
 
-Redis in particular ships with a `256mb` default `maxmemory` and a `noeviction` policy (see [`REDIS_MAXMEMORY`](/deploy/environment/#docker-deployment)) — job data queues rather than getting silently dropped, but a fleet outgrowing the default will need it raised, or writes start failing. If you have real-world sizing data for your fleet size, [open an issue](https://github.com/LanternOps/breeze/issues/new) — we'd like to build this table out with more data points.
+We ran these sizes in our lab, with simulated agents. They are measurements, not a formula and not a promise: a real fleet needs room on top. Do not calculate other sizes from them.
+
+| Agents | API containers (each run also had one worker) | Server | PostgreSQL connections open | Heartbeat p95 | Server CPU busy | Result |
+|---|---|---|---|---|---|---|
+| 500 | 1 | 4 vCPU / 8 GB | 50 | 120 ms | 23 % | Enough. |
+| 1,000 | 1 | 4 vCPU / 8 GB | 56 | 213 to 240 ms | 42 to 44 % | Enough. The API container was busy half of the time. |
+| 1,000 | 2 | 8 vCPU / 16 GB | 56 | 213 ms | 35 % | Enough. |
+| 1,000 | 3 | 8 vCPU / 16 GB | 68 | 213 ms | 36 % | Enough. No better than two. |
+| 2,000 | 1 | 4 vCPU / 8 GB | 60 | over 28 s | 89 % | **Not enough.** The API container had no time left. It refused requests, and heartbeats were lost. |
+| 2,000 | 1, prepared statements | 4 vCPU / 8 GB | 59 | 608 ms | 54 % | **At its limit.** No heartbeat was refused, but there was no room left. |
+| 2,000 | 2 | 8 vCPU / 16 GB | 59 | 551 to 596 ms | 62 to 64 % | Works, but slowly. PostgreSQL was the limit. |
+| 2,000 | 2, prepared statements | 8 vCPU / 16 GB | 59 | 245 ms | 36 % | Enough, but not for an [update with a drain](/deploy/scaling/#the-others-must-carry-the-whole-fleet). |
+| 2,000 | 3 | 8 vCPU / 16 GB | 72 | 596 ms | 68 % | Works, but slowly. PostgreSQL was the limit, so the third container did not help. |
+| 2,000 | 3, prepared statements | 8 vCPU / 16 GB | 70 | 143 ms | 40 % | Enough, also for an update with a drain. |
+| 5,000 or 10,000 | | | | | | Not measured. |
+
+**How to read it:**
+
+- **API containers:** one is the default. How to run a worker or more API containers is in [Scaling](/deploy/scaling/). Several API containers are Beta.
+- **Prepared statements** means [`DB_AUTO_PREPARE=on`](/deploy/environment/#database-1). It is off by default.
+- **Heartbeat p95:** 95 % of the agents' heartbeats were answered within this time. At 500 and 1,000 agents, sign-in and the device list also took less than half a second for 95 % of the requests.
+- **PostgreSQL connections open** is the highest number we saw. The number to allow is higher; see [Connection budget](/deploy/scaling/#connection-budget).
+- **Runs differ.** Earlier runs of two API containers with prepared statements at 2,000 agents gave 260, 304 and 336 ms.
+- In the runs with 2,000 agents that worked, the API still refused 2 to 7 % of the requests for the moment: inventory and status uploads. The agents try again later or send the next one. At 1,000 agents this was rare.
+
+**Memory:**
+
+- Plan **2 GB for each API container**. Most used 1 to 1.5 GB at 1,000 to 2,000 agents. After a restart some came close to 2 GB.
+- PostgreSQL used 2 to 5.5 GB on the 16 GB server, the worker up to 0.9 GB and Caddy up to 0.75 GB.
+- The 8 GB server ran out of memory at 2,000 agents in two cases: with three API containers, and with two API containers and prepared statements. The program that simulates the agents used about 0.3 GB of it.
+
+**What we ran:**
+
+- Builds of the `main` branch between 16 and 21 December 2026 (`fedf8cf905` for one API container, `8b9e591523` and `0af0ea0109` for the others), with the production image, PostgreSQL 16 and Redis 8 on the same server, on a real disk.
+- Each simulated agent held one WebSocket and sent a heartbeat every minute, process samples every 3 minutes, security status and sessions every 5 minutes, and inventory, posture and event logs every 15 minutes. That is about 2.3 requests a minute.
+- 30 commands a minute for the whole fleet. For 5 minutes of each run, one sign-in and one device list every second.
+- Each run lasted 20 minutes. The runs with 245 ms and 143 ms lasted 10 minutes.
+- [`BREEZE_ADMISSION_MODE=enforce`](/deploy/environment/#agent-admission-control). The default is `observe`, in which the API does not refuse these uploads.
+- On the 4 vCPU server, the program that simulates the agents ran on the same server and is part of the CPU figure (at most 0.25 cores). For the 8 vCPU server it ran on another machine. The two servers have different CPUs, so compare CPU figures only within one of them.
+
+**What this leaves out:** real agents, remote desktop and terminal sessions, file transfers, backups, patch downloads, network discovery and SNMP, large inventories, and months of history in the database. The dashboard, the customer portal and the monitoring stack did not run on these servers either, so add memory for them.
+
+<Aside type="note" title="Check Redis memory as you grow">
+Redis ships with a `256mb` default `maxmemory` and a `noeviction` policy (see [`REDIS_MAXMEMORY`](/deploy/environment/#docker-deployment)). Job data queues rather than getting silently dropped, but a fleet that outgrows the default needs it raised, or writes start failing.
+
+If you have real sizes for your fleet, [open an issue](https://github.com/LanternOps/breeze/issues/new). We would like to add them.
 </Aside>
 
 ## Required Software

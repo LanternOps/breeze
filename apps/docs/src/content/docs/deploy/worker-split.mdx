@@ -22,7 +22,8 @@ rollup can no longer make the dashboard feel slow.
 
 <Aside>
   This is entirely opt-in. If you do nothing, your deployment keeps running
-  exactly as before, with one container doing all the work.
+  exactly as before, with one container doing all the work. The signs that it is
+  time to split are in [Scaling](/deploy/scaling/#from-one-container-to-api-and-worker).
 </Aside>
 
 ## What moves and what stays
@@ -183,8 +184,8 @@ line across.
 
 <BetaNote feature="ha_scale_out" detail="Running more than one worker replica is Beta." />
 
-<Aside type="caution" title="Run one API container">
-  More than one `api` replica is not supported yet. The shipped Compose files and proxy configuration run a single API, and a remote desktop, terminal or tunnel session connects only when the device and the technician reach the same API process. To add capacity, give the host more CPU and memory, move background jobs to the `worker` service, and scale the workers.
+<Aside type="note" title="More than one API container">
+  This page is about one `api` container and a worker. Do not start more `api` containers with `--scale`: a remote desktop, terminal or tunnel session works only when the device and the technician reach the same API container, and the shipped `docker-compose.yml` and proxy do not arrange that. To run two to four API containers on one host (Beta, not in a release yet), use the second Compose file described in [Scaling](/deploy/scaling/#several-api-containers).
 </Aside>
 
 From v0.128.0 the shipped Compose files no longer give the worker the fixed
@@ -206,6 +207,7 @@ reports the version you just deployed.
 
 ## Related
 
+- [Scaling](/deploy/scaling/): when to use this shape, and what comes after it
 - [Production Deployment](/deploy/production/)
 - [Environment Variables](/deploy/environment/)
 - [Monitoring Stack](/monitoring/stack/)

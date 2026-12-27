@@ -10,6 +10,8 @@ import { Steps, Aside } from '@astrojs/starlight/components';
 
 ## Docker Compose Upgrade
 
+If you run [several API containers](/deploy/scaling/#several-api-containers), do steps 1 to 3 here and then go to [Upgrading several API containers](#upgrading-several-api-containers).
+
 <Steps>
 
 1. **Back up the database**
@@ -98,6 +100,141 @@ import { Steps, Aside } from '@astrojs/starlight/components';
 <Aside type="tip">
   The `binaries-init` container uses `pull_policy: always`, so `docker compose up -d` automatically pulls the latest binaries image and refreshes the volume — no manual steps needed.
 </Aside>
+
+## Upgrading several API containers
+
+This section is only for installs with [several API containers](/deploy/scaling/#several-api-containers) (Beta, not in a release yet). It takes the place of steps 4 and 5 above. Steps 1 to 3 stay the same: back up, compare the Compose files, and see how your images are pinned. Compare `deploy/docker-compose.multi-api.yml`, `docker/render-caddy-api-slots.sh` and `docker/Caddyfile.prod` with the target release too.
+
+Run every command in the directory that holds `docker-compose.yml`. The commands need the `COMPOSE_FILE` line in `.env`.
+
+### Choose the way
+
+| | All at once | One container at a time |
+|---|---|---|
+| **When** | The [version-specific notes](#version-specific-notes) tell you to stop every old API and worker in the same step, or not to run the new version beside an older one. Also when `.env` sets `BINARY_SOURCE=local`: the new agent files must be in place before the API containers start. | None of that applies. |
+| **Users and agents** | Lose the connection until the first new container is ready, as with one API container. | Keep working. [What people notice](/deploy/scaling/#replacing-one-container) |
+| **Time** | A few minutes. | In our lab, 18 minutes with two containers and 1,000 agents, and 33 minutes with three and 2,000. |
+
+One container at a time means that the old and the new version run side by side for that time, and that the new one changes the database while the old one still works with it. That is why the notes decide.
+
+### Prepare the new version
+
+- **Digest-pinned images:** update `.env` without a restart.
+
+  ```bash
+  bash guided-setup.sh --upgrade <version> --no-up
+  ```
+
+  At the end the script prints commands. Do not run its `pull` and `up -d`: they use `docker-compose.yml` alone and would go back to one API container. If it also prints commands with `binaries-init`, run those after the `pull` below.
+- **Tag-form images:** set `BREEZE_VERSION` in `.env`.
+
+Then fetch the images. Nothing restarts yet:
+
+```bash
+docker compose config --quiet && docker compose pull
+```
+
+### All at once
+
+```bash
+docker compose up -d
+```
+
+Compose stops all old API containers and the worker first. Then `api` starts and runs the database migrations, and the others follow when it is healthy. Go on with [Finish](#finish).
+
+### One container at a time
+
+This needs `BREEZE_API_DRAIN_TOKEN` in `.env`. The containers that stay must be able to [carry the whole fleet](/deploy/scaling/#the-others-must-carry-the-whole-fleet).
+
+Take the containers in this order: first those without AI sessions, last the one that serves them. That is `api`, unless `BREEZE_AI_SLOT` names another. So with three: `api-3`, `api-2`, `api`.
+
+<Steps>
+
+1. **Check that every API container is serving.** Each must answer `{"status":"ok"}`.
+
+   ```bash
+   docker compose exec -T api wget -qO- http://127.0.0.1:3001/health/serving
+   docker compose exec -T api-2 wget -qO- http://127.0.0.1:3001/health/serving
+   ```
+
+2. **Empty one container, then replace it.** The `&&` matters: the container is replaced only if it was emptied.
+
+   ```bash
+   docker compose exec -T api-2 node dist/scripts/api-drain.cjs drain --wait \
+     && docker compose up -d --no-deps --force-recreate api-2
+   ```
+
+   The first part takes about 5 minutes, longer while the other containers are busy. If it does not succeed, see [If the drain stops or is refused](#if-the-drain-stops-or-is-refused).
+
+3. **Wait until the new container is serving.** Repeat this until it answers `{"status":"ok"}`. The first container that you replace also runs the database migrations, so it can take longer.
+
+   ```bash
+   docker compose exec -T api-2 wget -qO- http://127.0.0.1:3001/health/serving
+   ```
+
+4. **Do steps 1 to 3 for the next container.** Leave out the containers that you have already replaced.
+
+5. **Update the rest:** the worker, the dashboard and the customer portal. The API containers are up to date by now, so they keep running.
+
+   ```bash
+   docker compose up -d
+   ```
+
+</Steps>
+
+**Never leave a container empty.** An emptied container gets no requests until it is replaced or put back. If your connection to the server breaks during a drain, or you stop halfway, look at each container:
+
+```bash
+docker compose exec -T api-2 node dist/scripts/api-drain.cjs status
+```
+
+`"state":"idle"` is normal. For any other state, either replace the container (the second command of step 2) or put it back:
+
+```bash
+docker compose exec -T api-2 node dist/scripts/api-drain.cjs cancel
+```
+
+#### If the drain stops or is refused
+
+| The command says | What happened | What to do |
+|---|---|---|
+| `survivors_overloaded` or `survivor_load_unknown` | Nothing changed. The other containers are busy. This is normal just after you replaced one. | Wait 30 seconds and try again, up to 5 times. |
+| `last_serving_process` or `serving_state_unknown` | Nothing changed. No other API container is known to be serving. | Do step 1, wait 15 seconds, and try again. |
+| `the drain stopped: its closes were held …` | The other containers could not take the agents. The container serves again, and nothing was replaced. | Choose a quieter time, add an API container, or replace it without a drain. |
+| `gave up waiting` | The container still has connections, and it stays out of the proxy. | Look at `docker compose logs`. Then try again, or put it back with `cancel`. |
+| `BREEZE_API_DRAIN_TOKEN is not set in this container` | Nothing changed. | Set it in `.env`. The containers get it when they are recreated, so do this upgrade all at once or without a drain. |
+
+**Without a drain:** use only the second command of step 2, one container at a time, and wait for step 3 in between. All devices of that container are then disconnected together and come back over a few minutes.
+
+### Finish
+
+1. **Check the versions.** Every Breeze container must have the new image:
+
+   ```bash
+   docker compose ps --all --format '{{.Service}} {{.Status}}'
+   docker compose images
+   ```
+
+2. **Recreate the proxy if its files changed.** Compose does not notice a new `docker/Caddyfile.prod` or `docker/render-caddy-api-slots.sh`. This closes every connection once:
+
+   ```bash
+   docker compose up -d --no-deps --force-recreate caddy
+   ```
+
+3. **Spread the agents again, if you like.** Agents stay where they are, so the container that you replaced last has almost none. Requests are spread evenly all the same. To even out the connections, wait until all agents are back and read `"sockets"` for each container:
+
+   ```bash
+   docker compose exec -T api node dist/scripts/api-drain.cjs status
+   docker compose exec -T api-2 node dist/scripts/api-drain.cjs status
+   ```
+
+   Take the lowest number. For each container above it, one after the other, let it hand over the difference. If `api` has 0 and `api-2` has 1000:
+
+   ```bash
+   docker compose exec -T api-2 node dist/scripts/api-drain.cjs shed 1000 --wait
+   ```
+
+   The proxy gives a share of them back to the same container, so they end up even.
 
 ## Redis 7 to 8
 
@@ -422,6 +559,12 @@ docker compose config --quiet
 ```
 
 Use the same `-f` options and profiles you normally deploy for validation, pull, and restart so your overrides are included. Validation checks the Compose configuration; it does not prove that a trusted proxy address matches the running proxy.
+
+### Unreleased: several API containers on one host (Beta)
+
+| Change | Required action |
+|---|---|
+| New optional file `deploy/docker-compose.multi-api.yml`, with `docker/render-caddy-api-slots.sh`. It runs two to four API containers and a worker on one host. | Nothing. Without the file, an install works as before. See [Scaling](/deploy/scaling/). |
 
 ### Unreleased: Promtail replaced by Grafana Alloy (monitoring overlay)
 

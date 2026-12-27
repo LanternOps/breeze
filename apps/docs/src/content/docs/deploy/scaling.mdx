@@ -1,0 +1,309 @@
+---
+title: Scaling
+description: How to choose the shape of a Breeze server, how to see that one API container is no longer enough, and how to run two to four of them on one host.
+sidebar:
+  order: 6
+  label: Scaling
+---
+
+import { Aside, Steps } from '@astrojs/starlight/components';
+import BetaNote from '../../../components/BetaNote.astro';
+
+This page answers three questions: which shape of server you need, how you can see that it is time for the next one, and how to turn it on. For CPU and memory, see the [measured sizes](/getting-started/prerequisites/#measured-sizes).
+
+## The three shapes
+
+Breeze supports three shapes. All of them run on one host.
+
+| Shape | What runs | Turn it on with |
+|---|---|---|
+| **One container** | `api` does everything: dashboard, agent connections and background jobs. | Nothing. This is the default. |
+| **API and worker** | `api` serves the dashboard and the agents. `worker` runs the scheduled jobs. | [Worker Split](/deploy/worker-split/) |
+| **Several API containers** (Beta) | Two to four API containers and one `worker`, behind the shipped Caddy proxy. | [The steps below](#several-api-containers) |
+
+## When to move to the next shape
+
+An API container does nearly all of its work on one CPU core. More cores help PostgreSQL and the other containers, but they do not make one API container faster.
+
+The metrics below are described in [Monitoring Stack](/monitoring/stack/).
+
+### From one container to API and worker
+
+Move the jobs out when they get in the way of the people who use the dashboard:
+
+- The `api` log says `[event-loop] Main thread blocked for up to …ms` again and again.
+- The `ApiEventLoopLagHigh` alert fires. It watches `breeze_nodejs_eventloop_lag_window_max_seconds`.
+- Pages are slow while scheduled jobs run, and fast in between.
+
+### From API and worker to several API containers
+
+Look at these together, during normal working hours:
+
+- `breeze_nodejs_eventloop_utilization` of the `api` container stays above 0.7. The value 1 means that the container has no time left.
+- `breeze_admission_level` of the `api` container is 2 or 3 for minutes. The `ApiAdmissionDegraded` alert watches it.
+- Heartbeats get slow: `breeze:heartbeat_latency_seconds:p95_instance` stays above 0.3 seconds.
+
+In our lab, one API container beside a worker carried 1,000 simulated agents. With 2,000 it was at its limit or beyond it: see the [measured sizes](/getting-started/prerequisites/#measured-sizes).
+
+**Check PostgreSQL first.** If the database is short of CPU, another API container does not help. In our lab, PostgreSQL alone used 2.6 to 2.8 CPU cores at 2,000 agents, and heartbeats were as slow with three API containers as with two. [`DB_AUTO_PREPARE=on`](/deploy/environment/#database-1) helped there: PostgreSQL then used less than one core. It costs PostgreSQL more memory.
+
+## Several API containers
+
+<BetaNote feature="ha_scale_out" detail="It is off unless you add the Compose file named below." />
+
+<Aside type="caution" title="Not in a release yet">
+  v0.133.0 and earlier do not contain this shape. It needs the first release that contains `deploy/docker-compose.multi-api.yml`, or a later one, for the server and for the Breeze Viewer.
+</Aside>
+
+`deploy/docker-compose.multi-api.yml` is a second Compose file on top of the shipped `docker-compose.yml`. It changes this:
+
+| Container | What it does here |
+|---|---|
+| `api` | The same container as before. It is now the slot `api-1`. |
+| `api-2` | A second API container with the same settings. `api-3` and `api-4` are in the file too, switched off. |
+| `worker` | Runs the scheduled jobs. It starts without the `worker-split` profile. |
+| `caddy` | Spreads requests over the API containers, and asks each one every 2 seconds whether it is serving. |
+| `postgres` | Allows 200 connections, not 100. |
+| `api-shared-init` | Runs for a moment and exits. It prepares the volume `api_shared`, where the API containers and the worker share files. |
+
+A **slot** is the fixed name of one API container. Each device is connected to one API container, and terminal, desktop and tunnel sessions with that device go to the same one. The proxy and the API containers read the same list of slots.
+
+### Limits
+
+- **One host.** All API containers run on the same host and the same Docker network, behind the shipped Caddy container. You can put your own proxy in front of that Caddy, but not in its place. An install without the bundled Caddy cannot use this shape, and several hosts are not supported.
+- **The bundled database.** The file is made for the root `docker-compose.yml`. It does not work with `deploy/docker-compose.prod.yml`.
+- **AI sessions stay on one API container**, by default the first slot. While it is down, AI requests fail and everything else works.
+- **At most four API containers.** The shipped file has no more.
+
+Each API container keeps three things for itself:
+
+- **OneDrive group membership.** Each container remembers a user's groups for up to 30 minutes, so two containers can disagree for that long after a change.
+- **General request limits while Redis is down.** Normally all containers count together in Redis. Without it, each one counts for itself.
+- **Limits per customer that protect one process**, such as [`TENANT_TOOL_MAX_IN_FLIGHT_PER_ORG`](/deploy/environment/). With two containers, a customer can reach twice the number.
+
+### Before you start
+
+- **Docker Compose 2.24.4 or later.** Check with `docker compose version`.
+- **Enough memory.** Plan 2 GB for each API container. In our lab, an 8 GB host ran out of memory with three API containers at 2,000 agents.
+- **`APP_ENCRYPTION_KEY_ID` is set in `.env`.** Without it the API containers and the worker do not start. `guided-setup.sh` sets it.
+- **The Breeze Viewer is updated and the dashboard is reloaded** on every technician's computer. An older viewer, or a dashboard page from before the upgrade, fails about half of its remote sessions here.
+- **`TRUSTED_PROXY_CIDRS` names the bundled Caddy.** The shipped `.env.example` sets it to `172.31.0.10/32`. That is right unless you changed `BREEZE_DOCKER_SUBNET` or `BREEZE_CADDY_IP`. If you did, the three must match.
+- **The files are there.** You need these from the tag of the release that you run, at the same paths beside your `docker-compose.yml`:
+  - `deploy/docker-compose.multi-api.yml`
+  - `docker/render-caddy-api-slots.sh`
+  - `docker/Caddyfile.prod`
+  - `scripts/check-db-connection-budget.mjs`. It is optional, checks the [connection budget](#connection-budget) and needs Node.js on the host.
+
+  A clone of the repository has them. Of these, `guided-setup.sh` downloads only `docker/Caddyfile.prod`.
+
+### Turn it on
+
+This restarts the database, the API and the proxy, so every user and every agent loses the connection for a short time. Choose a quiet moment. Run every command in the directory that holds `docker-compose.yml`.
+
+<Steps>
+
+1. **Upgrade first**, with one API container, and check that everything works.
+
+2. **Add the settings to `.env`:**
+
+   ```bash
+   COMPOSE_FILE=docker-compose.yml:deploy/docker-compose.multi-api.yml
+   BREEZE_API_SLOTS=api-1,api-2
+   BREEZE_API_DRAIN_TOKEN=replace-with-the-output-of-openssl-rand-hex-32
+   ```
+
+   Make the token with `openssl rand -hex 32`. `COMPOSE_FILE` makes every `docker compose` command in this directory use both files. If you use more files, such as `docker-compose.monitoring.yml`, add them to the list and keep `docker-compose.yml` first.
+
+   <Aside type="caution" title="Do not leave the second file out">
+     With `docker compose -f docker-compose.yml up -d`, the `api` container also runs the scheduled jobs again, while the `worker` and `api-2` from before keep running beside it. Two tools do this by themselves; see [Tools that use one file](#tools-that-use-one-file).
+   </Aside>
+
+3. **Check the result before you start it:**
+
+   ```bash
+   docker compose config --services
+   node scripts/check-db-connection-budget.mjs --enforce --env-file .env
+   ```
+
+   The list must contain `api`, `api-2` and `worker`. The second command must end with `PASS: the connection budget holds.`
+
+4. **Start it:**
+
+   ```bash
+   docker compose up -d
+   ```
+
+   `api` starts first and runs the database migrations. `api-2` waits until `api` is healthy.
+
+5. **Check that each API container is serving:**
+
+   ```bash
+   docker compose exec -T api wget -qO- http://127.0.0.1:3001/health/serving
+   docker compose exec -T api-2 wget -qO- http://127.0.0.1:3001/health/serving
+   ```
+
+   Each must answer `{"status":"ok"}`. This can take a minute after the start. Then open a terminal or a remote desktop on a few devices.
+
+</Steps>
+
+**Three or four API containers:** list the slots, switch on the profiles of the same name, and repeat steps 3 to 5.
+
+```bash
+BREEZE_API_SLOTS=api-1,api-2,api-3
+COMPOSE_PROFILES=api-3
+```
+
+If you already have `COMPOSE_PROFILES`, add to it: `COMPOSE_PROFILES=turn,api-3`. A change of the list restarts the API containers and the proxy.
+
+### Settings
+
+Set these in `.env`. Only the second Compose file reads them.
+
+| Variable | Default | What it does |
+|---|---|---|
+| `BREEZE_API_SLOTS` | `api-1,api-2` | The slots that the proxy sends requests to. List exactly the API containers that run. |
+| `BREEZE_AI_SLOT` | the first slot | The slot that serves the AI sessions. |
+| `BREEZE_API_DB_POOL_MAX` | `15` | Database connections of each API container for requests. Not below 10. The worker uses `DB_POOL_MAX`. |
+| `BREEZE_API_DRAIN_TOKEN` | empty | Secret for [emptying a container](#replacing-one-container) before you replace it, at least 32 characters. Empty switches this off. |
+| `POSTGRES_MAX_CONNECTIONS` | `200` with this file | If your `.env` already has a value, that value is used. See [Connection budget](#connection-budget). |
+
+### If a container does not start
+
+An API container checks its settings when it starts. If they cannot work, it stops and tries again, over and over. Look at `docker compose logs api api-2`.
+
+| The log says | What to do |
+|---|---|
+| `[proxy-trust] TRUSTED_PROXY_CIDRS … does not overlap any subnet`, or `… is missing or holds no usable address` | Set `TRUSTED_PROXY_CIDRS` to the address of the bundled Caddy as a `/32`, or remove the line so that it follows `BREEZE_CADDY_IP`. |
+| `BREEZE_API_SLOTS must include this process's own BREEZE_INSTANCE_SLOT` | A container runs that is not in the list. Add its slot to `BREEZE_API_SLOTS`, or switch its profile off. |
+| `BREEZE_AI_SLOT must be one of the slots in BREEZE_API_SLOTS` | Correct `BREEZE_AI_SLOT`, or leave it empty. |
+| `BREEZE_API_DRAIN_TOKEN must be at least 32 characters` | Make a new one with `openssl rand -hex 32`. |
+| `APP_ENCRYPTION_KEY_ID is required when BREEZE_ROLE is "api" or "worker"` | Set `APP_ENCRYPTION_KEY_ID`; see [Environment Variables](/deploy/environment/). |
+
+If `caddy` does not start and its log says `render-caddy-api-slots:`, the text after that names the setting or the file that is wrong.
+
+The start check compares networks, not single addresses. It does not find a wrong address inside the right network.
+
+### Turn it off
+
+The database, the API and the proxy restart here too, and all agents move to the one container that is left.
+
+<Steps>
+
+1. **Stop the containers that belong to this shape.** Name `api-3` and `api-4` too if you run them.
+
+   ```bash
+   docker compose stop worker api-2
+   ```
+
+2. **Remove the settings from `.env`:** delete the `COMPOSE_FILE` line, or take the second file out of it. Take `api-3` and `api-4` out of `COMPOSE_PROFILES`.
+
+3. **Go back to one container:**
+
+   ```bash
+   docker compose up -d --remove-orphans
+   ```
+
+</Steps>
+
+`api` now runs the scheduled jobs again, so the worker must stay stopped. If you want to keep a worker, set up the [Worker Split](/deploy/worker-split/) after this. The volume `api_shared` stays; nothing reads it without the second file.
+
+### Tools that use one file
+
+Two tools call Docker Compose with `docker-compose.yml` only, whatever `COMPOSE_FILE` says:
+
+- **`guided-setup.sh --upgrade`** restarts Breeze at the end. Always add `--no-up`, do not run the commands that it prints, and follow [Upgrading several API containers](/deploy/upgrades/#upgrading-several-api-containers).
+- **The boot service `breeze-rmm`**, if you let `guided-setup.sh` install it, starts Breeze after a reboot. Add the second file to `/usr/local/lib/breeze-rmm/breeze-compose-boot.sh`, directly after the first one, with your own path. Take it out again when you turn this shape off.
+
+  ```bash
+  compose=(
+    docker
+    compose
+    -f
+    /opt/breeze/docker-compose.yml
+    -f
+    /opt/breeze/deploy/docker-compose.multi-api.yml
+  ```
+
+## Connection budget
+
+Each API and worker process opens its own connections to PostgreSQL. If all of them together reach `max_connections`, PostgreSQL refuses the next one, whoever asks. The rule keeps 20 % free:
+
+1. For every API and worker process, take its pool size plus 4. (Plus 6 if `AUDIT_ADMIN_DATABASE_URL` is set.)
+2. Add them up.
+3. With two or more API containers, add the largest process once more. This is room for an update, when old connections can still be open while a new container starts.
+4. The result must be at most 80 % of `max_connections`.
+
+With several API containers, the pool size is 15 for each API container and 30 for the worker. A single API container has 30.
+
+| API containers | Each process | Sum | With room for an update | Needs `max_connections` of | Shipped value |
+|---|---|---|---|---|---|
+| 1, no worker | API 34 | 34 | 34 | 43 | 100 |
+| 1 and a worker | API 34, worker 34 | 68 | 68 | 85 | 100 |
+| 2 and a worker | API 19, worker 34 | 72 | 106 | 133 | 200 |
+| 3 and a worker | API 19, worker 34 | 91 | 125 | 157 | 200 |
+| 4 and a worker | API 19, worker 34 | 110 | 144 | 180 | 200 |
+
+The shipped script does this for your own files and settings:
+
+```bash
+node scripts/check-db-connection-budget.mjs --enforce --env-file .env
+```
+
+It ends with `PASS`, or with a line that says what to change. Without `--enforce` it only warns. For a database outside the stack, add `--max-connections N`.
+
+- The script also refuses a pool below 10 for an API container. That leaves too little for people who sign in while agents are busy.
+- While Breeze runs, `breeze_db_connection_budget_ratio` shows the real share. The `BreezeDbConnectionBudgetHigh` alert fires above 0.8.
+
+## Replacing one container
+
+With several API containers you can replace one while the others serve. The steps are in the [Upgrade Guide](/deploy/upgrades/#upgrading-several-api-containers). There are two ways:
+
+- **With a drain.** The container first leaves the proxy. Then it asks its agents, a few every second for about 5 minutes, to connect again, and they reach another container. After that you replace it.
+- **Without a drain.** You replace it at once. It closes all of its agent connections together and tells the agents to spread their return.
+
+What people notice:
+
+| | With a drain | Without a drain |
+|---|---|---|
+| **Dashboard** | Pages keep loading. | A request that is running at that moment can fail. Loading the page again works. |
+| **Devices** | Each is disconnected for about 5 seconds, and stays online in the dashboard. | All devices of that container are disconnected together. In our lab, at 2,000 agents, they were back after about 70 seconds with three API containers, and after 2 to 5 minutes with two. |
+| **Terminal and tunnel sessions** | End when their device moves. These devices move last. The dashboard starts a new session by itself. | End at once. The dashboard starts a new session by itself. |
+| **Remote desktop** | A WebRTC session continues. A session that runs through the server ends; start it again. | The same. |
+| **AI sessions** | Interrupted only when the container that serves them is replaced. | The same. |
+| **Customer portal** | Some pages fail while `api` itself restarts, about 15 seconds. | The same. |
+| **Commands that are already on a device** | Continue. | Continue. |
+
+If a container crashes, its agents get no notice. In our lab, at 2,000 agents, all of them were back after about 40 seconds with three API containers, and after about 8 minutes with two. No heartbeat was lost. A command that is sent in the seconds after a crash can go unanswered until its timeout.
+
+### The others must carry the whole fleet
+
+While one container is out, the others do its work. With two containers, that means one container for all agents.
+
+These figures are from our lab: an 8 vCPU / 16 GB host, `DB_AUTO_PREPARE=on`, and simulated agents. The times include spreading the agents evenly again at the end.
+
+| API containers | Agents | Update with a drain |
+|---|---|---|
+| 2 | 1,000 | Completed in 1,053 seconds. No heartbeat was lost. |
+| 2 | 2,000 | Did not complete. The other container was overloaded, so the drain stopped by itself and nothing was replaced. No heartbeat was lost. |
+| 3 | 2,000 | Completed in 1,955 seconds. No heartbeat was lost. Over the whole update, 95 % of the heartbeats took less than 276 ms. In 6 of 35 single minutes, more than 5 % took over 1 second. |
+
+So choose the number of containers for the time when one of them is missing. For 2,000 agents that was three, not two.
+
+<Aside type="note" title="The drain sees an overload only in enforce mode">
+  The lab ran with [`BREEZE_ADMISSION_MODE=enforce`](/deploy/environment/#agent-admission-control). In the default mode, `observe`, an API container never tells the others that it is overloaded, so a drain does not wait or stop for it. We have not measured a drain in that mode.
+</Aside>
+
+## Monitoring several API containers
+
+- Each API container has its own metrics. The shipped Prometheus configuration reads `api:3001` only, which is the first slot. Add `api-2:3001`, and the others that you run, to the targets of the `breeze-api` job in `monitoring/prometheus.yml`.
+- Do not read the metrics through the proxy: each request can reach another container.
+- `breeze_api_live_instances{role="api"}` is the number of API containers that are alive. `breeze_agent_ws_connections` is the number of agents on each.
+- `breeze_api_drain_state` shows a container that is being emptied, or that was left empty.
+- Read all logs together: `docker compose logs api api-2 worker`.
+
+## Related
+
+- [Prerequisites: measured sizes](/getting-started/prerequisites/#measured-sizes)
+- [Worker Split](/deploy/worker-split/)
+- [Upgrade Guide](/deploy/upgrades/)
+- [Environment Variables](/deploy/environment/)
