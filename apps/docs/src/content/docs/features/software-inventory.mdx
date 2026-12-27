@@ -14,7 +14,7 @@ Together, these systems let you answer questions like "which devices are running
 </Aside>
 
 <Aside type="tip">
-  Software packages can be uploaded with SHA-256 checksum verification and deployed silently to endpoints. In the sidebar, this is a single **Software** item (under Fleet Management) with **Inventory** and **Policies** tabs; `/software-inventory` and `/software-policies` are aliases that open the corresponding tab.
+  Software packages can be uploaded with SHA-256 checksum verification and deployed silently to endpoints. In the left menu, **Fleet** lists three pages: **Software** (the package catalog and deployments), **Software Inventory** and **Software Policies**. The last two (`/software-inventory` and `/software-policies`) open the corresponding tab of one page with **Inventory** and **Policies** tabs.
 </Aside>
 
 ---
@@ -137,7 +137,7 @@ Removes the catalog item and all of its associated versions. Returns `{ "success
 
 ## Install methods
 
-When you add a package under **Software Library → Add Package**, you choose where the installer comes from. Each version records its own method, so a single catalog item can cover Windows and macOS with whatever fits each platform.
+When you add a package under **Fleet → Software → Add Package**, you choose where the installer comes from. Each version records its own method, so a single catalog item can cover Windows and macOS with whatever fits each platform.
 
 | Source | Use it for |
 |---|---|
@@ -362,7 +362,7 @@ In the **Deployments** list, the name of a deployment is a link to its page. The
 
 A partner-wide device group holds devices from several organizations. A fleet deployment installs one package on that group's devices in a single request. Breeze creates one deployment in each organization that has devices in the group, joined by a shared request id, and reports a result for each organization.
 
-In the console, choose **All organizations** in the header, open **Software**, then **Deployments**, and start a deployment. The wizard offers fleet mode when you are a partner user with access to every organization and no site restriction. Pick a partner-owned package, pick one or more partner-wide groups, and review how many devices each organization contributes before you create the request.
+In the console, choose **All organizations** in the header, open **Fleet → Software**, then **Deployments**, and start a deployment. The wizard offers fleet mode when you are a partner user with access to every organization and no site restriction. Pick a partner-owned package, pick one or more partner-wide groups, and review how many devices each organization contributes before you create the request.
 
 The limits of a fleet deployment:
 
@@ -525,7 +525,7 @@ Results are sorted alphabetically by software name.
 
 ## Fleet Inventory: Approve, Deny, and Clear
 
-**Fleet Management → Software → Inventory** tab (`/software-inventory`) lists every distinct application seen anywhere in the fleet, aggregated across devices -- the console's fleet-wide view of the same `software_inventory` data described above, not a per-device list.
+**Fleet → Software Inventory** page (`/software-inventory`) lists every distinct application seen anywhere in the fleet, aggregated across devices -- the console's fleet-wide view of the same `software_inventory` data described above, not a per-device list.
 
 Each row shows the software's name and vendor, how many devices have it installed, up to three installed versions with a per-version device count, and a **Policy Status** badge (**Allowed**, **Blocked**, **Audit**, or **No policy** -- see [Software Policies](/features/software-policies/) for what a policy's mode and enforcement setting mean). Selecting the name or the device-count badge opens a drawer listing the individual devices.
 
