@@ -22,6 +22,7 @@ vi.mock('../../middleware/auth', () => ({
 // runBulkIsolated wraps each item in withDbAccessContext + runOutsideDbContext;
 // stub both as passthroughs so the loop logic runs without a real DB connection.
 vi.mock('../../db', () => ({
+  db: {}, // read when the module that names an invoice's source is loaded
   withDbAccessContext: (_ctx: any, fn: any) => fn(),
   runOutsideDbContext: (fn: any) => fn(),
 }));
