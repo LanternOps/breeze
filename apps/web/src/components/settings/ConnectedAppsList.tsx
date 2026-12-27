@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { fetchWithAuth } from '../../stores/auth';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { showToast } from '../shared/Toast';
+import { usePermissions } from '@/lib/permissions';
 import { runAction, ActionError } from '../../lib/runAction';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import type { McpPartnerClientToolListMode } from '@breeze/shared';
@@ -24,19 +25,17 @@ type Status =
   | { kind: 'error'; message: string }
   | { kind: 'ready'; apps: ConnectedApp[] };
 
-function formatDate(value: string | null | undefined): string {
-  if (!value) return 'Never';
-  return formatDateTime(value, { fallback: '—' });
-}
-
 export default function ConnectedAppsList() {
   const { t } = useTranslation('settings');
+  // Revoking asks for connected_apps:manage, reading for connected_apps:read.
+  const canRevoke = usePermissions().can('connected_apps', 'manage');
   const [status, setStatus] = useState<Status>({ kind: 'loading' });
   const [revoking, setRevoking] = useState<string | null>(null);
   const [revokeTarget, setRevokeTarget] = useState<ConnectedApp | null>(null);
 
   const load = useCallback(async () => {
-    setStatus({ kind: 'loading' });
+    // The list stays on screen while it is read again after a revoke.
+    setStatus((current) => (current.kind === 'ready' ? current : { kind: 'loading' }));
     try {
       const res = await fetchWithAuth('/settings/connected-apps');
       if (res.status === 401) {
@@ -126,8 +125,10 @@ export default function ConnectedAppsList() {
 
   if (status.kind === 'error') {
     return (
-      <div className="rounded-md border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+      <div role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive-ink">
         {status.message}
+        <button type="button" onClick={() => void load()} className="ml-2 font-medium underline" data-testid="connected-apps-retry">
+          {t('common:actions.retry')}</button>
       </div>
     );
   }
@@ -137,14 +138,14 @@ export default function ConnectedAppsList() {
       <div className="rounded-md border border-dashed bg-muted/30 p-8 text-center">
         <p className="text-sm font-medium">{t('connectedAppsList.noConnectedAppsYet')}</p>
         <p className="mt-1 text-sm text-muted-foreground">
-          {t('connectedAppsList.whenSomeoneAuthorizesAnMCPClientClaudeAiChatGPTCursorAga')}</p>
+          {t('connectedAppsList.emptyHint')}</p>
       </div>
     );
   }
 
   return (
     <>
-    <div className="overflow-hidden rounded-md border bg-card">
+    <div className="overflow-x-auto rounded-md border bg-card">
       <table className="w-full text-sm">
         <thead className="bg-muted/40 text-left text-xs uppercase tracking-wide text-muted-foreground">
           <tr>
@@ -175,17 +176,17 @@ export default function ConnectedAppsList() {
                     </span>
                   )}
                 </td>
-                <td className="px-4 py-3 text-muted-foreground">{formatDate(app.created_at)}</td>
-                <td className="px-4 py-3 text-muted-foreground">{formatDate(app.last_used_at)}</td>
+                <td className="px-4 py-3 text-muted-foreground">{formatDateTime(app.created_at)}</td>
+                <td className="px-4 py-3 text-muted-foreground">{app.last_used_at ? formatDateTime(app.last_used_at) : t('connectedAppsList.never')}</td>
                 <td className="px-4 py-3 text-right">
-                  <button
+                  {canRevoke && <button
                     type="button"
                     onClick={() => setRevokeTarget(app)}
                     disabled={isBusy}
-                    className="inline-flex h-8 items-center justify-center rounded-md border border-red-200 bg-transparent px-3 text-xs font-medium text-red-700 transition hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-60"
+                    className="inline-flex h-8 items-center justify-center rounded-md border border-destructive/40 bg-transparent px-3 text-xs font-medium text-destructive transition hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-60"
                   >
                     {isBusy ? t('connectedAppsList.revoking') : t('connectedAppsList.revoke')}
-                  </button>
+                  </button>}
                 </td>
               </tr>
             );

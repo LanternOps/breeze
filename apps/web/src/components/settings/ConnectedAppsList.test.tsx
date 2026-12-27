@@ -4,7 +4,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import ConnectedAppsList from './ConnectedAppsList';
 import { fetchWithAuth } from '../../stores/auth';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+const session = vi.hoisted(() => ({ canManage: true }));
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
+vi.mock('@/lib/permissions', () => ({
+  usePermissions: () => ({ can: (resource: string, action: string) => session.canManage && resource === 'connected_apps' && action === 'manage' }),
+}));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 import { showToast } from '../shared/Toast';
 const fetchMock = vi.mocked(fetchWithAuth);
@@ -50,6 +54,21 @@ describe('ConnectedAppsList', () => {
       value: { ...originalLocation, href: 'http://localhost/settings/connected-apps' },
     });
     vi.spyOn(window, 'confirm').mockReturnValue(true);
+  });
+
+  it('offers Revoke only with connected_apps:manage', async () => {
+    session.canManage = false;
+    fetchMock.mockResolvedValueOnce(jsonResponse({ clients: sampleApps }));
+    render(<ConnectedAppsList />);
+    await screen.findByText('Claude Desktop');
+    expect(screen.queryByRole('button', { name: 'Revoke' })).toBeNull();
+    session.canManage = true;
+  });
+
+  it('says partner, not tenant, when there is no app', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ clients: [] }));
+    render(<ConnectedAppsList />);
+    expect(await screen.findByText(/^When someone authorizes an MCP client .* to access your partner's data/)).toBeTruthy();
   });
 
   it('shows a "not enabled on this server" state on 404 (MCP OAuth disabled), not a bare request failure', async () => {
