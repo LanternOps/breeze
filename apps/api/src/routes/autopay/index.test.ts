@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 const h = vi.hoisted(() => ({ request: vi.fn(), pause: vi.fn(), resume: vi.fn(), off: vi.fn(), list: vi.fn(),
   consume: vi.fn(), mfa: true, principal: 'user_session',
-  grants: [] as { resource: string; action: string }[] }));
+  scope: 'partner', grants: [] as { resource: string; action: string }[] }));
 vi.mock('../../services/mfaStepUpGrant', async importOriginal => ({
   ...(await importOriginal<typeof import('../../services/mfaStepUpGrant')>()), consumeStepUpGrant: h.consume,
 }));
@@ -14,7 +14,7 @@ vi.mock('../../middleware/auth', () => ({
   authMiddleware: async (c: any, next: any) => {
     if (!c.req.header('authorization')) return c.json({ error: 'Unauthorized' },401);
     c.set('auth',{ user:{ id:'11111111-1111-4111-8111-111111111111' },principal:{kind:h.principal},token:{mfa:h.mfa,sid:'sid-r'},
-      partnerId:'22222222-2222-4222-8222-222222222222',accessibleOrgIds:['33333333-3333-4333-8333-333333333333'] });
+      scope:h.scope,partnerId:'22222222-2222-4222-8222-222222222222',accessibleOrgIds:['33333333-3333-4333-8333-333333333333'] });
     c.set('permissions',{permissions:h.grants});
     return next();
   },
@@ -46,6 +46,11 @@ describe('MSP autopay routes',()=>{
   it('counts clients with no enrollment',async()=>{
     const res=await app.request('/billing/autopay',{headers});
     expect(await res.json()).toMatchObject({notRequestedCount:1,data:[{status:'not_requested'}]});
+  });
+  it('names no invoice to a scope that has no invoice page',async()=>{
+    h.grants=[{resource:'invoices',action:'read'}]; h.scope='organization'; h.list.mockResolvedValue([]);
+    try { await app.request('/billing/autopay',{headers:{authorization:'x'}}); } finally { h.scope='partner'; }
+    expect(h.list).toHaveBeenLastCalledWith(expect.anything(),undefined,{canReadInvoices:false});
   });
   it.each([[[{resource:'invoices',action:'read'}],true],[[],false]])('asks for the invoice of the last charge with grants %j = %s',async(grants,canReadInvoices)=>{
     h.grants=grants;

@@ -185,7 +185,7 @@ describe('ContractsList bulk actions', () => {
     });
   });
 
-  it.each([['cancel', C1, 'abgesagt'], ['delete', C1, 'gelöscht']])('names the outcome of a bulk %s in the language of the page', async (action, id, verb) => {
+  it.each([['cancel', C1, 'gekündigt'], ['delete', C1, 'gelöscht']])('names the outcome of a bulk %s in the language of the page', async (action, id, verb) => {
     await loadLocale('de-DE');
     await i18n.changeLanguage('de-DE');
     try {

@@ -45,6 +45,7 @@ describe('Pax8ProductLookup', () => {
     fireEvent.click(screen.getByTestId('pax8-product-search-btn-b1'));
     await screen.findByTestId('pax8-product-result-p0');
     expect(screen.getAllByTestId(/^pax8-product-result-/)).toHaveLength(20);
+    expect(pax8Search).toHaveBeenLastCalledWith('micro', undefined, 21);
     // The product that is not shown costs no price lookup.
     expect(pax8Pricing).toHaveBeenCalledTimes(20);
     if (more) expect(screen.getByTestId('pax8-product-limit-b1')).toHaveTextContent('Showing the first 20 products.');

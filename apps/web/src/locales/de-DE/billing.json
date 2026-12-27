@@ -397,7 +397,7 @@
         "bulkPartial": "{{succeeded}} {{verb}}, {{skipped}} übersprungen{{failedText}}",
         "failedSuffix": ", {{failed}} fehlgeschlagen",
         "bulkSuccess": "{{succeeded}} {{verb}}",
-        "cancelledVerb": "abgesagt",
+        "cancelledVerb": "gekündigt",
         "deletedVerb": "gelöscht"
       },
       "cancelConfirm": {

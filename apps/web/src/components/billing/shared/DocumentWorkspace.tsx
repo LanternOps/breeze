@@ -147,7 +147,7 @@ export function DocumentWorkspace({
         {/* Tabs */}
         <div className="mt-1" data-testid={`${idPrefix}-workspace-tabs`}>
           <OverflowTabs
-            tabs={visibleTabs}
+            tabs={visibleTabs.map(({ id, label }) => ({ id, label, icon: null }))}
             activeTab={activeTab}
             onTabChange={onTabChange}
             testIdPrefix={tabIds}

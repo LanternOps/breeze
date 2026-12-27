@@ -21,10 +21,12 @@ autopayRoutes.onError(autopayErrorHandler);
 const orgParam=z.object({orgId:z.string().uuid()});
 const allowed=(actor:ReturnType<typeof invoiceActorFrom>,ids:string[])=>actor.userId!==null&&actor.partnerId!==null&&
   ids.every(id=>actor.accessibleOrgIds===null||actor.accessibleOrgIds.includes(id));
-/** The invoice of the last charge is named only to a caller who may open invoices. */
+/** The invoice of the last charge is named only to a caller who may open invoices,
+ *  so also of a scope that the invoice routes admit. */
 const reader=(c:{get:(k:string)=>unknown})=>{
   const perms=c.get('permissions') as UserPermissions|undefined;
-  return {canReadInvoices:!!perms&&hasPermission(perms,PERMISSIONS.INVOICES_READ.resource,PERMISSIONS.INVOICES_READ.action)};
+  const orgScope=(c.get('auth') as {scope?:string}).scope==='organization';
+  return {canReadInvoices:!orgScope&&!!perms&&hasPermission(perms,PERMISSIONS.INVOICES_READ.resource,PERMISSIONS.INVOICES_READ.action)};
 };
 autopayRoutes.get('/billing/autopay',async c=>{
   const data=await listAutopayEnrollments(invoiceActorFrom(c),undefined,reader(c));

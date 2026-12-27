@@ -57,6 +57,8 @@ describe('DistributorLookup — the limit of the nightly search', () => {
     await search();
     expect(screen.getAllByTestId(/^quote-distributor-result-/)).toHaveLength(25);
     expect(screen.getByTestId('quote-distributor-limit-b1')).toHaveTextContent('Showing the first 25 products.');
+    // One more than it shows, or it could never know.
+    expect(tdSynnexSftpProducts).toHaveBeenLastCalledWith(expect.objectContaining({ limit: 26 }));
   });
 
   it('says nothing when the whole answer is shown', async () => {
