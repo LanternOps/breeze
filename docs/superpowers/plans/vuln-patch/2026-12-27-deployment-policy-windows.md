@@ -13,7 +13,7 @@ window opens. A device that missed its window waits for the next one, for 35 day
 **Spec.** `docs/superpowers/specs/vuln-patch/2026-12-27-deployment-policy-windows-spec.md`, approved 2026-12-27 with
 option a on D1, D2 and D3. The rulings are final. "§" below means that spec.
 
-**Written against.** `main` at `29007a9cdecd`. API paths are relative to `apps/api/src/`, web paths to
+**Written against.** `main` at `380d885afe47`. API paths are relative to `apps/api/src/`, web paths to
 `apps/web/src/`, unless they start with `apps/`, `packages/`, `docs/`, `agent/` or `e2e-tests/`. "Integration test"
 means a file in `apps/api/src/__tests__/integration/`. Lines drift: find each symbol again before you edit.
 
@@ -36,7 +36,7 @@ one sub-issue per wave, and its number goes into a `tracking_issue:` line at the
 | Cancel and retry | `services/softwareDeploymentLifecycle.ts` |
 | Status | `computeSoftwareDeploymentAggregateStatus` (JS) and `softwareDeploymentAggregateStatusSql` (SQL) in `services/softwareDeploymentQueries.ts`; an integration test compares them |
 | Windows | `checkDeviceMaintenanceWindows` (`services/maintenanceWindowBatch.ts:107`), `projectNextConfigPolicyWindow` (`services/maintenanceWindowProjection.ts:121`), `isInMaintenanceWindow` (`services/featureConfigResolver.ts:3622`) |
-| Running servers | `listLiveInstances` (`services/instanceRegistry.ts:356`); the record already carries one feature field, `relayPermit` |
+| Running servers | Nothing asks them yet. Wave A1 of another plan builds the shared check before this plan needs it (see The contract) |
 | Lock helpers for tests | `helpers/lockWaiters.ts` (`waitForLockWaiter`), and `retryOnTransientLockError` (`utils/pgErrors.ts:78`) for code |
 
 ## Global constraints
@@ -89,36 +89,47 @@ WHERE status = 'pending' AND window_next_check_at IS NOT NULL`.
 `software_deployments.dispatched_at` and `device_commands.executed_at` have no zone; `device_commands.deliver_by`
 has one. Compare the two kinds only with an explicit `AT TIME ZONE 'UTC'` in SQL, or in JS as instants.
 
-### The shared check of the running servers (wave 1a)
+### The shared check of the running servers (wave A1 of another plan)
+
+**This plan builds nothing of it.** Wave A1 of
+`docs/superpowers/plans/vuln-patch/2026-12-27-approve-and-deny-side-by-side.md` (branch
+`spec/software-approve-and-deny`) builds it, alone and first, in release N. A1 names no feature and registers the
+queues of both features. Wave 2b adds the name `policy_window`; wave 3b asks. Both plans hold this one contract,
+word for word:
 
 ```ts
-// services/serverFeatures.ts
-/** What every process of this version can do. A feature adds its name here and nothing else. */
-export const SERVER_FEATURES = [] as const satisfies readonly string[];   // wave 2b adds 'policy_window'
-export type ServerFeature = (typeof SERVER_FEATURES)[number];
-
-export const SERVER_FEATURE_MIN_AGE_MS = 2 * 60_000;      // longer than a dead process's record lives
-export const SERVER_FEATURE_NOTE_FRESH_MS = 3 * 60_000;
-
-/** BullMQ worker name that carries the list: `features=policy_window,other`. */
-export function serverFeatureWorkerName(features?: readonly string[]): string;
-/** Called by the scheduler's tick, once a minute. Never throws. */
-export function noteServerFeatures(features?: readonly string[]): Promise<void>;
-/** True only when every live process has had the feature for two minutes. Never throws: unknown is false. */
-export function isServerFeatureReady(feature: ServerFeature): Promise<boolean>;
+// apps/api/src/services/serverFeatures.ts
+export const SERVER_FEATURES: readonly ServerFeature[];              // what every process of this version can do
+export type ServerFeature = 'policy_window' | 'software_list_answers'; // each feature adds its own name in its own wave
+export const FEATURE_QUEUES: Record<ServerFeature, { atLeastOne: readonly string[]; ifAny: readonly string[] }>;
+/** BullMQ worker `name`: `features:a,b`, no spaces; undefined with no feature. */
+export function featureWorkerName(): string | undefined;
+export type FeatureSupport = { ok: true } | { ok: false; reason: 'old_process' | 'no_process' | 'no_worker' | 'unreadable' };
+/** Asks the running processes now. Never throws. */
+export function readFeatureSupport(feature: ServerFeature): Promise<FeatureSupport>;
+/** The software deployment scheduler's tick, once a minute, first, in its own try. Never throws. */
+export function noteFeatureSupport(): Promise<void>;
+/** The note has been true for 120 s or more, was checked at most 180 s ago, and readFeatureSupport is ok now. Never throws. */
+export function serverFeatureReady(feature: ServerFeature): Promise<FeatureSupport | { ok: false; reason: 'too_soon' }>;
 ```
 
-| Rule | Detail |
-|---|---|
-| API processes | `encodeInstanceRecord` adds `features: [...]` beside `relayPermit`; `parseInstanceRecord` returns `features: string[]`, empty for an older record or a bare token. At least one live record, and each holds the feature |
-| Processes that run jobs | The worker of the queue `stale-command-reaper` gets `name: serverFeatureWorkerName()`. `queue.getWorkers()` gives `rawname`; the part after `:w:` is the list. At least one worker, and each names the feature. A worker without a name counts as "does not have it" |
-| The note | One Redis hash per feature with `since` and `checkedAt`, both from the Redis command `TIME`. Written only when the check is true; deleted when it is false. A gap over 3 minutes between two checks starts `since` again |
-| Ready | `now - since >= 2 min` and `now - checkedAt <= 3 min`, by Redis `TIME` |
-| Unknown | Redis cannot be read, `CLIENT LIST` is refused (BullMQ then answers one entry named `GCP does not support client list`), or the note is missing or damaged: **false** |
-
-The queue is the reaper's, not the scheduler's, because the reaper is what an older version would do wrong. Every
-process that runs jobs has both. Names in `SERVER_FEATURES` match `^[a-z][a-z0-9_]{0,40}$`; a test holds that,
-because Redis refuses a blank in a client name.
+- **Clock:** every time in the note and every comparison uses the Redis command `TIME`, so clocks of different
+  machines do not matter. No function takes a time.
+- **API processes:** the instance record gets `features: [...]`; an older record or a bare token reads as none. At
+  least one live record, and each one names the feature.
+- **Job processes:** the name is read from `rawname` of `Queue.getWorkers()`, after `:w:`. A client without a name
+  is an older process. A Redis that refuses `CLIENT LIST` is `unreadable`.
+- **Queues:** `policy_window`: at least one worker on `stale-command-reaper`. `software_list_answers`: at least one
+  worker on each of `software-compliance`, `software-remediation`, `action-intents`; if there are any, `flow-runs`
+  and `ai-agent`. All of these workers have `placement: 'global'` in `services/workerRegistry.ts`, so the same
+  processes start them. Every worker on a listed queue must name the feature. A source test holds that every queue
+  in `FEATURE_QUEUES` has a worker that passes `featureWorkerName()`, and that every name fits a Redis client name
+  (`^[a-z][a-z0-9_]{0,40}$`).
+- **Note:** one Redis hash per feature, `server-feature:<name>`, with `since` and `checkedAt`, expiring after 10
+  minutes. Deleted when a check fails. A gap of more than 180 s between two checks starts `since` again.
+- **Deadline:** every read ends after 3 seconds and is then `unreadable`.
+- With an empty `SERVER_FEATURES` nothing is read from Redis. Tests use an invented name, passed to inner functions
+  that take a plain string.
 
 ### The row of an install, locked first (wave 1b-1)
 
@@ -220,17 +231,18 @@ These are in the spec too, as of the commit of this plan.
 
 ## Releases and compatibility
 
-**Release N** holds 1a to 1b-4, 1c and 2a: storage that nothing fills, the lock order and the deadline check. These
-touch every install, so they run for one release before anything depends on them. **Release N+1** holds 1b-5 to 5,
-the whole feature. **Release N+2 or later** holds 6. A wave can slip to a later release. Three rules never bend:
-**1b-2 and 1b-3 ship in the same release**, **4a and 4b ship in the same release**, so that the page can show what
-the wizard makes, and **6 is never in the same release as 1b-5**.
+**Release N** holds 1a to 1b-4, 1c and 2a, and A1 of the other plan before them: storage that nothing fills, the
+lock order and the deadline check. These touch every install, so they run for one release before anything depends on
+them. **Release N+1** holds 1b-5 to 5, the whole feature. **Release N+2 or later** holds 6. A wave can slip to a
+later release. Four rules never bend: **2b is never in a release without A1**, **1b-2 and 1b-3 ship in the same
+release**, **4a and 4b ship in the same release**, so that the page can show what the wizard makes, and **6 is never
+in the same release as 1b-5**.
 
 | Case | What happens |
 |---|---|
 | Any server of N beside N−1 | Both read the same tables; the columns are empty. The two take row and command in different orders for the length of the update. When they meet, Postgres ends one transaction and nothing is half done: a claim keeps the command queued, the reaper finds the row in its next run, a person's action answers with an error and can be repeated. For an answer of the agent see wave 1b-2, task 1 |
-| A server of N+1 beside N or older | `policy_window` is refused with 409 until every process has the feature for two minutes. So no waiting row exists while an old reaper runs |
-| Old scheduler, new deployment | It leaves an unknown schedule type alone. It writes no note, so the note gets old and the create is refused |
+| A server of N+1 beside N or older | `policy_window` is refused with 409 until every process has named the feature for 120 seconds, and still does at the moment of the create. So no waiting row exists while an old reaper runs |
+| Old scheduler, new deployment | It leaves an unknown schedule type alone. It writes no note for `policy_window`, so there is none or it gets old, and the create is refused |
 | Old page, server N+1 | It offers the old windows and sends `maintenance`, which stays accepted. It shows a `policy_window` deployment that someone else made as pending, with its raw schedule word |
 | New page, server N or older | The preview is a 404 and the create a 400. The step says "This server cannot use maintenance windows of policies yet." and keeps the entries |
 | Agent without wave 6, server N+2 | It ignores `startWithinSeconds`. The promise of §2.4 holds as written |
@@ -243,7 +255,7 @@ the wizard makes, and **6 is never in the same release as 1b-5**.
 
 | Wave | Release | Content | Needs | Size |
 |---|---|---|---|---|
-| 1a | N | Columns, index, status, counts, the shared server check, the test fixture | — | M |
+| 1a | N | Columns, index, status, counts, the test fixture | — | M |
 | 1b-1 | N | Row before command, part 1: the paths that never wait (claim, reaper), and the shared lock function | 1a | S |
 | 1b-2 | N | Row before command, part 2: the paths that wait (answers, failed push, a person's action) | 1b-1 | M |
 | 1b-3 | N | Row before command, part 3: the paths of a device (move, delete, decommission, new agent) | 1b-2 | M |
@@ -253,7 +265,7 @@ the wizard makes, and **6 is never in the same release as 1b-5**.
 | 1b-5 | N+1 | Back to waiting; which answer counts | 1b-3, 1b-4 | M |
 | 1b-6 | N+1 | Every wait ends: clocks, sweep, last limit | 1b-5 | M |
 | 1b-7 | N+1 | Cancel and retry | 1b-5 | M |
-| 2b | N+1 | The scheduler's step and the start | 1b-6, 1b-7, 1c, 2a | M |
+| 2b | N+1 | The scheduler's step and the start | 1b-6, 1b-7, 1c, 2a, **A1 of the other plan merged** | M |
 | 3a | N+1 | The preview and the device projection | 2a | M |
 | 3b | N+1 | The create, the reads, the API docs | 2b, 3a | M |
 | 3c | N+1 | The assistant | 3b | S |
@@ -263,10 +275,12 @@ the wizard makes, and **6 is never in the same release as 1b-5**.
 | 6 | N+2 | The agent looks at the time before its first change | 1b-5 released, 2b | S |
 
 Sizes: S up to about 300 changed lines with tests, M up to about 800. The API waves are 1a to 3c, the web waves 4a
-and 4b. Wave 5 has one part of each, as two commits.
+and 4b. Wave 5 has one part of each, as two commits. A1 is not a wave of this plan: it is wave A1 of
+`docs/superpowers/plans/vuln-patch/2026-12-27-approve-and-deny-side-by-side.md`.
 
 ```text
-Release N     1a ─► 1b-1 ─► 1b-2 ─┬─► 1b-3
+Release N     A1 (other plan, alone and first) ─────────► needed by 2b
+              1a ─► 1b-1 ─► 1b-2 ─┬─► 1b-3
                                   └─► 1b-4 ─► 1c
               2a (any time)
 ── tag N ─────────────────────────────────────────────────────────
@@ -291,7 +305,7 @@ Release N+2   6
 
 | Must not run together | They meet in |
 |---|---|
-| 1a, 1b-1, 1b-4, 1b-5, 1b-6 | `jobs/staleCommandReaper.ts` |
+| A1 of the other plan, 1b-1, 1b-4, 1b-5, 1b-6 | `jobs/staleCommandReaper.ts`: A1 touches the options of the worker only |
 | 1b-1, 1b-2, 1b-4, 1b-7 | `services/commandDispatch.ts` |
 | 1b-2, 1b-5 | `services/commandCancelPropagation.ts` |
 | 1b-3, 1b-5 | `services/deviceInstallBoundary/handlers/commands.ts` |
@@ -299,7 +313,8 @@ Release N+2   6
 | 1b-2, 1b-4 | `routes/devices/commands.ts` |
 | 1b-1, 1b-5 | `services/commandClaimEligibility.ts` |
 | 1b-2, 1b-5 | `routes/agentWs.ts`, `routes/agents/commands.ts` |
-| 1a, 2b | `jobs/softwareDeploymentScheduler.ts`, `services/serverFeatures.ts` |
+| A1 of the other plan, 2b | `jobs/softwareDeploymentScheduler.ts`, `services/serverFeatures.ts` |
+| 2b, the wave of the other plan that names `software_list_answers` | `SERVER_FEATURES` in `services/serverFeatures.ts`: one line each, the second one rebases |
 | 1b-4, 1c, 3b | `services/softwareDeployment.ts` |
 | 1a, 3b | `services/softwareDeploymentQueries.ts` |
 | 3a, 3b | `routes/software.ts` |
@@ -375,9 +390,9 @@ pnpm pre-pr                                                                     
 - CI: API unit tests in **Test API**, web in **Test Web**, agent in **Test Agent**, integration suites only in
   **Integration Tests**. All block the PR.
 - The name of an integration file decides its suite in `.github/scripts/integration-suites.txt`: `software*` goes to
-  `software`, `device*` to `device`, and `serverFeatures` to `core`, which always runs. A file of a suite imports
-  directly only sources of its suite or sources that no suite owns. For any other one, the wave adds a `suite <name>
-  sources <file>` line; expect that in 1b-1 to 1b-3 and 3a. `integration-suites.test.mjs` says which.
+  `software` and `device*` to `device`. A file of a suite imports directly only sources of its suite or sources that
+  no suite owns. For any other one, the wave adds a `suite <name> sources <file>` line; expect that in 1b-1 to 1b-3
+  and 3a. `integration-suites.test.mjs` says which.
 
 ### How a lock test is written
 
@@ -395,15 +410,14 @@ The helper `expectRowLockedBeforeCommand(path)` for the first shape is in the fi
 
 ---
 
-## 1a — Storage, status and the server check
+## 1a — Storage and status
 
 **Files.** Create `apps/api/migrations/2027-03-02-140000-deployment-results-window.sql` and
 `2027-03-02-140100-deployment-results-window-next-check-idx.sql`; both names must sort after the newest file on
-`main`, so check again. Create `services/serverFeatures.ts` with `serverFeatures.test.ts`, integration tests
-`serverFeatures.integration.test.ts`, `softwareDeploymentPolicyWindowStatus.integration.test.ts`, and the fixture
-`policyWindowDeployment.fixtures.ts`. Change `db/schema/software.ts`, `services/softwareDeploymentScheduleTypes.ts`,
-`services/softwareDeploymentQueries.ts`, `services/fleetDeploymentRequests.ts`, `services/instanceRegistry.ts`,
-`jobs/staleCommandReaper.ts` (only `createWorker`), `jobs/softwareDeploymentScheduler.ts` (one call in the tick).
+`main`, so check again. Create the integration test `softwareDeploymentPolicyWindowStatus.integration.test.ts` and
+the fixture `policyWindowDeployment.fixtures.ts`. Change `db/schema/software.ts`,
+`services/softwareDeploymentScheduleTypes.ts`, `services/softwareDeploymentQueries.ts`,
+`services/fleetDeploymentRequests.ts`.
 
 1. **Migration.** File one: six `ADD COLUMN IF NOT EXISTS`, nothing else, no rewrite of the table. File two: `--
    @no-transaction` as in `2027-02-28-220000-alerts-open-critical-device-idx.sql`, with the same handling of an
@@ -423,25 +437,15 @@ The helper `expectRowLockedBeforeCommand(path)` for the first shape is in the fi
    several organizations takes the same rule: `a request is in progress while one of its deployments waits`. A
    request holds one schedule type, so its status needs no mix of the two rules; a test holds that all deployments
    of a request share it.
-5. **The server check.** The inner functions take the feature as a plain `string` and the list as an argument,
-   because the type of an empty list has no member. Red, `serverFeatures.test.ts` with an invented name
-   `probe_feature`: `an older record has no features`; `one API process without the feature makes it false`; `no API
-   process makes it false`; `a worker without a name makes it false`; `no worker makes it false`; `the answer of a
-   Redis without CLIENT LIST makes it false`; `not ready before two minutes, ready after`; `a note older than three
-   minutes is not ready`; `a gap between two checks starts the two minutes again`; `a Redis error is false and does
-   not throw`; `every name of SERVER_FEATURES fits a client name`. Red, `serverFeatures.integration.test.ts` on real
-   Redis: `a named and an unnamed BullMQ worker of one queue are told apart`; `the name of a closed worker is gone`.
-6. **The tick.** `noteServerFeatures()` runs at the start of `runSoftwareDeploymentSchedulerTick`, in its own `try`.
-   Red, `softwareDeploymentScheduler.test.ts`: `a failing note does not stop the tick`.
-7. **The fixture.** `policyWindowDeployment.fixtures.ts`: a `policy_window` deployment with rows in every state
+5. **The fixture.** `policyWindowDeployment.fixtures.ts`: a `policy_window` deployment with rows in every state
    (waiting; queued; handed over; sent once and queued again; ended), devices in two organizations and two sites,
    policies with windows, and `expectRowLockedBeforeCommand`.
 
-**May not touch.** The other steps of the scheduler, the reaper's domains, any route. `SERVER_FEATURES` stays empty.
+**May not touch.** The scheduler, the reaper, any route, `services/serverFeatures.ts`.
 
-**Run.** The migration, contract and queries commands, both new integration files, `softwareDeploymentListFilters`,
-`deploymentsListCounts`, `instanceRegistry` tests. **Done when** drift is clean, the migration runs twice without an
-error, no contract list changed, and with an empty list the check reads nothing from Redis. **Release note:** none.
+**Run.** The migration, contract and queries commands, the new integration file, `softwareDeploymentListFilters`,
+`deploymentsListCounts`. **Done when** drift is clean, the migration runs twice without an error, and no contract
+list changed. **Release note:** none.
 
 ## 1b-1 — Row before command: the paths that never wait
 
@@ -760,7 +764,8 @@ their tests changed. **Release note:** none.
 
 **Files.** Create `jobs/policyWindowStarts.ts` (the step), `services/policyWindowStart.ts` (one start transaction),
 tests, and `softwareDeploymentPolicyWindowStart.integration.test.ts`. Change `jobs/softwareDeploymentScheduler.ts`
-(one call after the existing step, in its own `try`), `services/serverFeatures.ts` (`policy_window`).
+(one call after the existing step, in its own `try`), `services/serverFeatures.ts` (only the
+name `policy_window`) and one case in its test.
 
 1. **The step** (§2.2). At most 500 rows, at most four rounds. Times go back to the guard as text, in microseconds.
    Red: `reads the oldest first`; `a row that was retried in between keeps its new check time`; `the next check is
@@ -787,7 +792,9 @@ tests, and `softwareDeploymentPolicyWindowStart.integration.test.ts`. Change `jo
    When that person is no longer active or lost the permission, the claim cancels the command, and the row ends as
    cancelled with a reason that the page can show. Red: `each later device ends as cancelled, and says why`; `no
    install runs`. A person with the permission deploys again; a retry does not take cancelled devices.
-7. **The feature name.** `SERVER_FEATURES` gets `policy_window` in the last commit of this wave.
+7. **The feature name.** `SERVER_FEATURES` gets `policy_window` in the last commit of this wave, and nothing else in
+   that file changes. Red, `serverFeatures.test.ts`: `this build names policy_window`. If A1 is not merged, this wave
+   stops before this step and does not build the check itself.
 8. **Measure.** 10,000 waiting rows, and 2,000 windows that open at the same minute, on the test stack. The PR says
    the number of statements and rows per run. If a run takes longer than its minute, lower the rows per round, not
    the rules.
@@ -844,10 +851,11 @@ contract. **Done when** counts and lists agree for a mixed fleet and a person wi
    scheduler starts installs only; `makes one waiting row per device with a first check now and the end in 35 days`;
    `queues no command`; `Windows and macOS give two deployments, both waiting`; `keeps the fingerprint of the
    package`. Automation and software policies cannot pass the type: a type test on their callers.
-2. **The check.** `isServerFeatureReady('policy_window')` before anything is written. Red: `409 SERVERS_UPDATING and
-   no row`; `an old maintenance create is not asked`. Integration on real Redis: refused with one old API record,
-   with one unnamed worker, for two minutes after the last one is gone, and with Redis away; accepted with one
-   process that is both, and with a separate worker.
+2. **The check.** `serverFeatureReady('policy_window')` before anything is written. Red: `409 SERVERS_UPDATING and
+   no row`, once for each reason (`old_process`, `no_process`, `no_worker`, `unreadable`, `too_soon`); `an old
+   maintenance create is not asked`. The reason goes to the log and not into the answer. The check itself has its
+   tests in A1; one integration test on real Redis goes through the create: refused with one unnamed worker on
+   `stale-command-reaper`, accepted when each worker and record names the feature and the note is old enough.
 3. **The reads.** The fields of the contract; `waiting=true`. Red: `a waiting device is not queued offline`; `missed
    window is true after a return and false after a retry`; each `windowReason`.
 4. **Cancel and retry through the routes.** Red: the new numbers are in the answer; the audit names waiting, queued
@@ -949,7 +957,7 @@ devices still wait for their maintenance window, when it opens, and which have n
 locales. Docs: `software-inventory.mdx`.
 
 1. **API.** `policy_window` is accepted; `maintenance` stays refused with `FLEET_DEPLOYMENT_SCHEDULE_UNSUPPORTED`;
-   the preview returns `PolicyWindowCounts` per organization. The server check runs once, before the first
+   the preview returns `PolicyWindowCounts` per organization. `serverFeatureReady` is asked once, before the first
    organization. Red: each of these; `the second send of the same request makes no second deployment`; `an
    organization that is refused does not stop the others`; `the windows of all organizations are read in batches of
    500 devices, not one read per organization`.
@@ -991,7 +999,13 @@ next window."
 
 ## Decisions made after the spec
 
-None is open. The defaults that this plan chose, each easy to change in its wave:
+None is open.
+
+**Decided by the owner (2026-12-27).** When the person who started a deployment is no longer active or lost the
+permission, each device that still waits is cancelled as its window opens, and the page says why (2b, task 6; 4b,
+task 2).
+
+The defaults that this plan chose, each easy to change in its wave:
 
 | Default | Why |
 |---|---|

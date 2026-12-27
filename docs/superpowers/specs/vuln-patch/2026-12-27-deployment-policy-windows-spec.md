@@ -11,7 +11,7 @@ related: "#13183 (one deployment request over several organizations), #5128 (del
 
 API paths are relative to `apps/api/src/`, web paths to `apps/web/src/`, unless they start with `apps/`,
 `docs/` or `packages/`. Facts about today were read in the code at `74630a2882` and checked again at
-`29007a9cdecd` (2026-12-27).
+`380d885afe47` (2026-12-27).
 
 **The owner's ruling (2026-12-26).** A software deployment that waits for a maintenance window accepts the
 windows of Configuration Policies. There is no second page for windows.
@@ -679,6 +679,11 @@ wait.
 **Ruled: a.** Yes, every window opens. The review says how many of the windows suppress patching. The other switches
 of the Maintenance tab (alerts, automations, scripts) play no part either.
 
+### D4. The person who started the deployment leaves while devices wait
+
+**Ruled.** When that person is no longer active or lost the permission, each device that still waits is cancelled as
+its window opens, and the page says why.
+
 ---
 
 ## 9. Waves
@@ -687,7 +692,7 @@ Sizes: S is up to about 300 changed lines with tests, M up to about 800.
 
 | Wave | Content | Size | Migration | Permissions or tenancy |
 |---|---|---|---|---|
-| **1a. Storage, status and the server check** | The columns and the index; status in JS and SQL (deployments and requests), counts, summary, filters; the shared check of the running servers (below). | M | yes: columns; the index in a file of its own, built without blocking writes | no new entry |
+| **1a. Storage and status** | The columns and the index; status in JS and SQL (deployments and requests), counts, summary, filters. | M | yes: columns; the index in a file of its own, built without blocking writes | no new entry |
 | **1b-1. Row before command: paths that never wait** | The shared function "locks the row first", in the claim and the reaper. The order changes, no outcome does. | S | no | no |
 | **1b-2. Row before command: paths that wait** | The two answers of the agent, the failed push, "mark as failed", `cancelDeviceCommands`. | M | no | no |
 | **1b-3. Row before command: paths of a device** | Organization move, deletion, decommission and a new install of the agent; move and decommission end waiting rows. | M | no | tenancy: the organization move ends waiting rows |
@@ -718,23 +723,50 @@ wave 5, the wizard offers the new choice for one organization only.
 **The first deployment of the new kind waits for the last old server.** A server without waves 1a to 2b does not
 know a waiting row, and its reaper would end it. That a release contains wave 3b says nothing about the other
 servers while they are being updated. So the create asks, and the answer comes from the running servers themselves.
-The check is a small shared service with a list of feature names (`services/serverFeatures.ts`), because other
-features need the same answer: such a feature adds its name to the list and nothing else.
+The check is a small shared service (`services/serverFeatures.ts`), because the feature for approved and denied
+software titles needs the same answer. Wave A1 of
+`docs/superpowers/plans/vuln-patch/2026-12-27-approve-and-deny-side-by-side.md` builds it, alone and first; this
+work builds nothing of it. Wave 2b adds the name `policy_window` to its list and needs A1 to be merged.
 
-1. **API processes** answer retries, cancels and results. Each keeps a record in the instance registry with a short
-   lifetime (`services/instanceRegistry.ts`). Wave 1a adds the list of features to the record, empty at first, and
-   wave 2b adds the feature `policy_window` to it. A process of an older version has a record without it.
-2. **Processes that run jobs** run the reaper and the scheduler. This can be a worker process or the API process
-   itself. From wave 1a on, their worker for the reaper's queue has a name that holds the same list (the `name`
-   option of a BullMQ worker). The queue can list its connected workers with their names (`getWorkers`). An old
-   process is in that list without the name or without the feature. So the processes are compared one by one, not by
-   number.
-3. The scheduler checks every minute: at least one API process is live and all of them name the feature, and at
-   least one worker is connected and all of them name it. It notes since when this has been true without a
-   break. Wave 3b creates a `policy_window` deployment only when that is at least two minutes ago, longer than a dead
-   process's record lives, and the note itself is fresh. Else, and also when Redis cannot be read or cannot list its
-   clients, the create answers 409 (section 5.3). The wizard shows that text and keeps the entries; the assistant's
-   tool returns it.
+This is the contract. It is the same in both plans:
+
+```ts
+// apps/api/src/services/serverFeatures.ts
+export const SERVER_FEATURES: readonly ServerFeature[];              // what every process of this version can do
+export type ServerFeature = 'policy_window' | 'software_list_answers'; // each feature adds its own name in its own wave
+export const FEATURE_QUEUES: Record<ServerFeature, { atLeastOne: readonly string[]; ifAny: readonly string[] }>;
+/** BullMQ worker `name`: `features:a,b`, no spaces; undefined with no feature. */
+export function featureWorkerName(): string | undefined;
+export type FeatureSupport = { ok: true } | { ok: false; reason: 'old_process' | 'no_process' | 'no_worker' | 'unreadable' };
+/** Asks the running processes now. Never throws. */
+export function readFeatureSupport(feature: ServerFeature): Promise<FeatureSupport>;
+/** The software deployment scheduler's tick, once a minute, first, in its own try. Never throws. */
+export function noteFeatureSupport(): Promise<void>;
+/** The note has been true for 120 s or more, was checked at most 180 s ago, and readFeatureSupport is ok now. Never throws. */
+export function serverFeatureReady(feature: ServerFeature): Promise<FeatureSupport | { ok: false; reason: 'too_soon' }>;
+```
+
+- **Clock:** every time in the note and every comparison uses the Redis command `TIME`, so clocks of different
+  machines do not matter. No function takes a time.
+- **API processes:** the instance record gets `features: [...]`; an older record or a bare token reads as none. At
+  least one live record, and each one names the feature.
+- **Job processes:** the name is read from `rawname` of `Queue.getWorkers()`, after `:w:`. A client without a name
+  is an older process. A Redis that refuses `CLIENT LIST` is `unreadable`.
+- **Queues:** `policy_window`: at least one worker on `stale-command-reaper`. `software_list_answers`: at least one
+  worker on each of `software-compliance`, `software-remediation`, `action-intents`; if there are any, `flow-runs`
+  and `ai-agent`. All of these workers have `placement: 'global'` in `services/workerRegistry.ts`, so the same
+  processes start them. Every worker on a listed queue must name the feature. A source test holds that every queue
+  in `FEATURE_QUEUES` has a worker that passes `featureWorkerName()`, and that every name fits a Redis client name
+  (`^[a-z][a-z0-9_]{0,40}$`).
+- **Note:** one Redis hash per feature, `server-feature:<name>`, with `since` and `checkedAt`, expiring after 10
+  minutes. Deleted when a check fails. A gap of more than 180 s between two checks starts `since` again.
+- **Deadline:** every read ends after 3 seconds and is then `unreadable`.
+- With an empty `SERVER_FEATURES` nothing is read from Redis. Tests use an invented name, passed to inner functions
+  that take a plain string.
+
+Wave 3b creates a `policy_window` deployment only when `serverFeatureReady('policy_window')` is ok. Else the create
+answers 409 (section 5.3), whatever the reason. The wizard shows that text and keeps the entries; the assistant's
+tool returns it.
 
 With one server this is true two to three minutes after its start. One process is not seen: one that started without
 Redis runs the reaper by a timer and has no record. The upgrade notes say to restart such a process first.
@@ -793,9 +825,8 @@ deployments first. If nobody does, their devices end as failed, and nothing star
 
 *Order of the waves, and rights*
 
-- The create is refused while one API process without the feature is live, while one worker without the name is
-  connected, for two minutes after the last one is gone, and while Redis cannot be read. It is accepted with one
-  server that is API and worker in one, and with separate workers.
+- The create is refused for every reason that `serverFeatureReady` gives, and writes no row. The tests of the check
+  itself belong to wave A1.
 - The preview counts only devices the caller may target.
 
 ## 10. Not part of this work
