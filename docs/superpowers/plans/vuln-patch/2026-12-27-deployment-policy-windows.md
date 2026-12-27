@@ -787,6 +787,18 @@ contract that expect the empty list.
    the earliest of opening, 10 to 15 minutes and the end of the wait, and never in the past`; `less than 15 minutes
    left counts as over`; `a read error moves the batch 5 minutes and sends nothing`; `an error of the old step does
    not stop the new one, nor the other way round`.
+   **No opening in reach.** `readDeviceWindows` answers `{ open: null, next: null }` for a device whose window opens
+   more than 366 days ahead, or whose settings cannot be calculated. It has a policy, so it is "opens too late", not
+   "none", and there is no date to store. The rule, the same in 3a: the opening counts as `window_wait_until` plus one
+   day. The guarded update writes `window_opens_at = window_wait_until + interval '1 day'` in SQL and leaves
+   `window_closes_at` empty. So "later than `window_wait_until`" (§2.1) stays the only test for "opens too late", and
+   an empty `window_opens_at` still means "no window", which only the answer `null` gives. An opening without an end
+   is a mark: it is never shown as a date and never used for the next check, which is then the earlier of 10 to 15
+   minutes and the end of the wait. Red: `no opening in reach is stored as too late, not as none`; `the mark is never
+   a next check`.
+   **Between batches the step gives way.** Each distinct window costs about 1 ms of computing in one go, so a batch of
+   500 rows can hold the process for about half a second. After each batch, and outside a transaction, the step awaits
+   `setImmediate` before the next one. Red: `other work runs between two batches`.
 2. **Ends.** `window_wait_until` passed: the text by the first line of §4 that fits. Decommissioned or in another
    organization: cancelled. Red: one test per text; `a device decommissioned by the offline detector is cancelled at
    its next check`.
@@ -836,6 +848,10 @@ runs from waiting to finished over two windows with a device that is offline in 
    Red: `with a window plus without a window is every device`; `open now is a part of with a window`; `an opening
    after 35 days is too late`; `counts the windows that suppress patching`; `no device has a window`; `writes
    nothing`.
+   **No opening in reach.** The rule of 2b, task 1, with `asOf` plus 35 days as the end of the wait: for `{ open:
+   null, next: null }` the opening counts as that end plus one day. So the device is in `opensTooLate` and has the
+   state `too_late`, never `none`; only the answer `null` is `none`. The mark is no date: `nextOpening` and
+   `lastDeviceOpening` leave it out. Red: `no opening in reach is too late, not none`.
 2. **The route.** `requireScope`, `requireSoftwareExecute`, `requireMfa()`, the organization as the create resolves
    it. Static route before `/deployments/:id`. Red: permission, MFA, scope, and a wrong target field, as for the
    create.
@@ -849,6 +865,11 @@ runs from waiting to finished over two windows with a device that is offline in 
    devices, and put the number of statements in the PR. Over the limit, the list answers with its own timeout; the
    dialog then offers **Retry** and the start stays possible (4a). If 10,000 devices do not fit, stop and amend this
    plan; do not raise the limits of the list.
+   **Measure before the list is built.** In 2a, 1,000 devices on 60 windows took 347 to 416 ms, so 10,000 would take
+   about 3.5 to 4 seconds against the 1.5 seconds of the list. So the first step of this task is to measure
+   `readDeviceWindows` with 10,000 devices. If it does not fit, the list reads the windows only for the rows it shows.
+   That serves the values of a row, not the filter `policyWindow.state`, which needs the state of every targeted
+   device: if the filter cannot be answered in time either, the wave stops and asks before it builds the list.
 
 **May not touch.** The create, `resolveSoftwareTargetDeviceIds`, other projections.
 
