@@ -236,7 +236,8 @@
       "sitesFailed": "Não foi possível carregar os locais.",
       "manage": "Gerenciar entrega",
       "draft": "A prévia usa os valores atuais do editor.",
-      "skipped": "Ignorado {{id}}: {{reason}}",
+      "skipped": "Ignorado {{name}}: {{reason}}",
+      "skippedUnknown": "Um canal que não está nesta lista foi ignorado: {{reason}}",
       "skipReasons": {
         "disabled": "desativado",
         "unavailable": "indisponível"

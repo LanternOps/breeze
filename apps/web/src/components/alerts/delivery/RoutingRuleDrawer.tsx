@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { MONITOR_KINDS } from '@breeze/shared';
 import { Drawer } from '../../shared/Drawer';
@@ -58,7 +58,11 @@ export default function RoutingRuleDrawer({ open, mode, rule, initialChannelIds,
   const toggle = (key: 'severities' | 'monitorKinds' | 'siteIds' | 'channelIds', id: string) =>
     setValues((v) => ({ ...v, [key]: v[key].includes(id) ? v[key].filter((x) => x !== id) : [...v[key], id] }));
   const compatiblePolicies = policies.filter((p) => values.ownerScope === 'partner' ? isPartnerRail(p) : true);
-  const canSave = mode === 'default' || (values.name.trim().length > 0 && values.channelIds.length > 0);
+  const missing = mode === 'default' ? [] : [
+    ...(values.name.trim() ? [] : [t('deliveryPage.nameMissing')]),
+    ...(values.channelIds.length > 0 ? [] : [t('deliveryPage.routing.channelMissing')]),
+  ];
+  const missingId = useId();
   const title = mode === 'default' ? t('deliveryPage.routing.editDefault') : rule ? t('deliveryPage.routing.editRule') : t('deliveryPage.routing.newRule');
 
   return (
@@ -150,9 +154,10 @@ export default function RoutingRuleDrawer({ open, mode, rule, initialChannelIds,
           </label>
         )}
       </div>
-      <div className="flex items-center justify-end gap-2 border-t px-5 py-4" data-testid="routing-rule-drawer-footer">
+      <div className="flex flex-wrap items-center justify-end gap-2 border-t px-5 py-4" data-testid="routing-rule-drawer-footer">
+        {missing.length > 0 && <p id={missingId} data-testid="routing-rule-missing" className="min-w-0 flex-1 text-sm text-muted-foreground">{missing.join(' ')}</p>}
         <button type="button" onClick={onCancel} data-testid="routing-rule-drawer-cancel" disabled={saving} className="h-9 rounded-md border px-4 text-sm font-medium text-muted-foreground hover:text-foreground">{t('common:actions.cancel')}</button>
-        <button type="button" onClick={() => onSave(values)} disabled={!canSave || saving} data-testid="routing-rule-drawer-save"
+        <button type="button" onClick={() => onSave(values)} disabled={missing.length > 0 || saving} aria-describedby={missing.length > 0 ? missingId : undefined} data-testid="routing-rule-drawer-save"
           className="h-9 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60">{t('common:actions.save')}</button>
       </div>
     </Drawer>

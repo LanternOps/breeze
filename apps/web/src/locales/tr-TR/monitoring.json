@@ -236,7 +236,8 @@
       "sitesFailed": "Siteler yüklenemedi.",
       "manage": "Teslimatı yönet",
       "draft": "Önizleme düzenleyicideki güncel değerleri kullanır.",
-      "skipped": "Atlandı {{id}}: {{reason}}",
+      "skipped": "Atlandı {{name}}: {{reason}}",
+      "skippedUnknown": "Bu listede olmayan bir kanal atlandı: {{reason}}",
       "skipReasons": {
         "disabled": "devre dışı",
         "unavailable": "kullanılamıyor"

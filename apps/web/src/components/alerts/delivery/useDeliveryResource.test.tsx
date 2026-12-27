@@ -12,7 +12,7 @@ it('errors are not successful empty lists; retry can produce a real empty list',
   const hook = renderHook(() => useDeliveryResource('/alerts/delivery/rails?rail=routing'));
   expect(hook.result.current.status).toBe('loading');
   await waitFor(() => expect(hook.result.current.status).toBe('error'));
-  act(() => hook.result.current.reload());
+  act(() => { void hook.result.current.reload(); });
   await waitFor(() => expect(hook.result.current.status).toBe('success'));
   expect(hook.result.current.data).toEqual([]);
 });
@@ -53,7 +53,7 @@ it('a read without an answer can be retried', async () => {
   fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValueOnce(response({ data: [{ id: 'a' }] }));
   const hook = renderHook(() => useDeliveryResource<{ id: string }>('routing'));
   await waitFor(() => expect(hook.result.current.error).toEqual({ kind: 'error', retryable: true }));
-  act(() => hook.result.current.reload());
+  act(() => { void hook.result.current.reload(); });
   await waitFor(() => expect(hook.result.current.data).toEqual([{ id: 'a' }]));
   expect(hook.result.current.error).toBeNull();
 });

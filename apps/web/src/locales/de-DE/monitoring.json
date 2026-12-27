@@ -236,7 +236,8 @@
       "sitesFailed": "Standorte konnten nicht geladen werden.",
       "manage": "Zustellung verwalten",
       "draft": "Die Vorschau verwendet die aktuellen Editorwerte.",
-      "skipped": "Übersprungen {{id}}: {{reason}}",
+      "skipped": "Übersprungen {{name}}: {{reason}}",
+      "skippedUnknown": "Einen Kanal übersprungen, der nicht in dieser Liste steht: {{reason}}",
       "skipReasons": {
         "disabled": "deaktiviert",
         "unavailable": "nicht verfügbar"

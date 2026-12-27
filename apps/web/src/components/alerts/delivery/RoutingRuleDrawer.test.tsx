@@ -69,3 +69,16 @@ describe('routing drawer layout', () => {
     expect(body.parentElement).toBe(footer.parentElement);
   });
 });
+
+it('says beside Save what the rule still needs', async () => {
+  renderDrawer();
+  const save = screen.getByTestId('routing-rule-drawer-save');
+  expect(save).toBeDisabled();
+  expect(save).toHaveAccessibleDescription('Enter a name. Choose at least one channel.');
+  fireEvent.change(screen.getByTestId('routing-rule-name'), { target: { value: 'NOC alerts' } });
+  expect(save).toHaveAccessibleDescription('Choose at least one channel.');
+  fireEvent.click(screen.getByTestId('routing-rule-channel-ch-1'));
+  expect(save).toBeEnabled();
+  expect(screen.queryByTestId('routing-rule-missing')).toBeNull();
+  await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+});

@@ -236,7 +236,8 @@
       "sitesFailed": "Impossible de charger les sites.",
       "manage": "Gérer la livraison",
       "draft": "L’aperçu utilise les valeurs actuelles de l’éditeur.",
-      "skipped": "Ignoré {{id}} : {{reason}}",
+      "skipped": "Ignoré {{name}} : {{reason}}",
+      "skippedUnknown": "Un canal absent de cette liste a été ignoré : {{reason}}",
       "skipReasons": {
         "disabled": "désactivé",
         "unavailable": "indisponible"

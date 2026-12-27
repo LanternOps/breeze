@@ -548,6 +548,11 @@
   "deliveryPage": {
     "loading": "Carregando configurações de entrega…",
     "loadFailed": "Não foi possível carregar as configurações de entrega.",
+    "refreshFailed": "Não foi possível reler as configurações de entrega. O que você vê pode estar desatualizado.",
+    "discardTitle": "Descartar suas alterações neste canal?",
+    "discardMessage": "O que você digitou não foi salvo.",
+    "discardConfirm": "Descartar alterações",
+    "nameMissing": "Insira um nome.",
     "title": "Entrega",
     "subtitle": "Quem é avisado e como.",
     "precedence": "A configuração de notificação do próprio monitor vence; caso contrário, a primeira linha correspondente de cima para baixo.",
@@ -587,7 +592,10 @@
       "usePartnerDefaultConfirm": "Esta organização voltará a usar a linha “Todo o resto” do parceiro.",
       "usePartnerDefaultInboxConfirm": "Não há padrão do parceiro. Alertas que não correspondam a nenhuma linha irão apenas para a caixa de entrada.",
       "customizeForOrgHint": "Ao personalizar, as alterações no padrão do parceiro deixam de ser seguidas. A configuração própria desta organização pode ser removida depois.",
-      "sitesLoadFailed": "Não foi possível carregar os sites. Tente novamente."
+      "sitesLoadFailed": "Não foi possível carregar os sites. Tente novamente.",
+      "siteNamesFailed": "{{total}} (não foi possível carregar os nomes)",
+      "sitesUnknown": "desconhecidos: {{total}}",
+      "channelMissing": "Escolha pelo menos um canal."
     },
     "escalation": {
       "occurrenceLimit": "Uma política pode enviar no máximo 50 notificações.",
@@ -616,7 +624,9 @@
       "delayRange": "Insira um número inteiro de 1 a 10080 minutos (7 dias).",
       "minutesRange": "Insira um número inteiro de 1 a 1440 minutos.",
       "timesRange": "Insira um número inteiro de 1 a 10 repetições.",
-      "targetRequired": "Selecione pelo menos um canal ou usuário por etapa."
+      "targetRequired": "Selecione pelo menos um canal ou usuário por etapa.",
+      "usersMissing": "A lista de usuários ainda não foi lida.",
+      "stepsInvalid": "Corrija as etapas com uma mensagem em vermelho: {{steps}}."
     }
   },
   "correlatedAlertGroups": {
@@ -908,6 +918,9 @@
     },
     "validation": {
       "channelNameRequired": "O nome do canal é obrigatório",
+      "webhookUrlRequired": "Insira a URL do webhook.",
+      "urlRequired": "Insira a URL.",
+      "integrationKeyRequired": "Insira a chave de integração.",
       "userKeyTooLong": "A chave do usuário deve ter no máximo 30 caracteres",
       "tokenTooLong": "O token deve ter no máximo 30 caracteres",
       "deviceNameTooLong": "O nome do dispositivo deve ter no máximo 25 caracteres",
@@ -935,7 +948,6 @@
     "noNotificationChannelsFoundTryAdjustingYour": "Nenhum canal de notificação encontrado. Tente ajustar a pesquisa ou os filtros.",
     "noChannelsYet": "Ainda não há canais de notificação. Crie um para enviar alertas por e-mail, Slack, Teams ou webhook.",
     "partnerWideChannelReceivesAlertsFromEvery": "Canal de todo o parceiro — recebe alertas de todas as organizações",
-    "allOrgs": "Todo o parceiro",
     "testing": "Testando...",
     "test": "Testar",
     "editChannel": "Editar canal",
@@ -986,7 +998,6 @@
     "newChannelsRequireRouting": "Novos canais não entregam alertas até serem selecionados em uma regra de roteamento ou na linha “Todo o restante”.",
     "addRoutingRule": "Adicionar regra de roteamento",
     "partnerWideRuleRoutesAlertsFromEvery": "Regra de todo o parceiro — encaminha alertas de todas as organizações",
-    "allOrgs": "Todo o parceiro",
     "disabled": "Desativado",
     "priority": "Prioridade:",
     "severities": "Gravidades:",
@@ -1000,7 +1011,6 @@
     "deleteNotificationChannel": "Excluir canal de notificação",
     "areYouSureYouWantToDelete": "Tem certeza de que deseja excluir",
     "thisActionCannotBeUndoneAnyAlert": "? Esta ação não pode ser desfeita. As regras de alerta que usam este canal deixarão de enviar notificações para ele.",
-    "cancel": "Cancelar",
     "partnerWideRule": "(regra de todo o parceiro)",
     "name": "Nome",
     "eGCriticalToPagerduty": "por exemplo, Crítico para PagerDuty",
@@ -1036,7 +1046,6 @@
     "deleteReducesRoutingRules_one": "Também removido de {{count}} regra de roteamento: {{names}}",
     "deleteReducesRoutingRules_other": "Também removido de {{count}} regras de roteamento: {{names}}",
     "deleteRoutingImpactFailed": "Não foi possível verificar quais regras de roteamento usam este canal. Excluí-lo pode deixar algumas regras sem canais.",
-    "deleting": "Excluindo",
     "editRoutingRule": "Editar regra de roteamento",
     "newRoutingRule": "Nova regra de roteamento",
     "saveRule": "Salvar regra",

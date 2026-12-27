@@ -548,6 +548,11 @@
   "deliveryPage": {
     "loading": "Zustellungseinstellungen werden geladen…",
     "loadFailed": "Zustellungseinstellungen konnten nicht geladen werden.",
+    "refreshFailed": "Die Zustellungseinstellungen konnten nicht erneut gelesen werden. Die Anzeige ist möglicherweise veraltet.",
+    "discardTitle": "Änderungen an diesem Kanal verwerfen?",
+    "discardMessage": "Ihre Eingaben wurden nicht gespeichert.",
+    "discardConfirm": "Änderungen verwerfen",
+    "nameMissing": "Geben Sie einen Namen ein.",
     "title": "Zustellung",
     "subtitle": "Wer benachrichtigt wird – und wie.",
     "precedence": "Die eigene Benachrichtigungseinstellung eines Monitors gewinnt; andernfalls die erste passende Zeile von oben.",
@@ -587,7 +592,10 @@
       "usePartnerDefaultConfirm": "Diese Organisation verwendet wieder die Zeile „Alles andere“ des Partners.",
       "usePartnerDefaultInboxConfirm": "Es gibt keinen Partnerstandard. Warnungen, die keiner Zeile entsprechen, erscheinen nur im Posteingang.",
       "customizeForOrgHint": "Nach der Anpassung werden Änderungen am Partnerstandard nicht mehr übernommen. Die Überschreibung dieser Organisation kann später entfernt werden.",
-      "sitesLoadFailed": "Standorte konnten nicht geladen werden. Versuchen Sie es erneut."
+      "sitesLoadFailed": "Standorte konnten nicht geladen werden. Versuchen Sie es erneut.",
+      "siteNamesFailed": "{{total}} (Namen konnten nicht geladen werden)",
+      "sitesUnknown": "unbekannt: {{total}}",
+      "channelMissing": "Wählen Sie mindestens einen Kanal aus."
     },
     "escalation": {
       "occurrenceLimit": "Eine Richtlinie darf höchstens 50 Benachrichtigungen senden.",
@@ -616,7 +624,9 @@
       "delayRange": "Geben Sie eine ganze Zahl von 1 bis 10080 Minuten (7 Tage) ein.",
       "minutesRange": "Geben Sie eine ganze Zahl von 1–1440 Minuten ein.",
       "timesRange": "Geben Sie eine ganze Zahl von 1–10 Wiederholungen ein.",
-      "targetRequired": "Wählen Sie pro Schritt mindestens einen Kanal oder Benutzer aus."
+      "targetRequired": "Wählen Sie pro Schritt mindestens einen Kanal oder Benutzer aus.",
+      "usersMissing": "Die Benutzerliste wurde noch nicht gelesen.",
+      "stepsInvalid": "Korrigieren Sie die Schritte mit roter Meldung: {{steps}}."
     }
   },
   "correlatedAlertGroups": {
@@ -908,6 +918,9 @@
     },
     "validation": {
       "channelNameRequired": "Der Kanalname ist erforderlich",
+      "webhookUrlRequired": "Geben Sie die Webhook-URL ein.",
+      "urlRequired": "Geben Sie die URL ein.",
+      "integrationKeyRequired": "Geben Sie den Integrationsschlüssel ein.",
       "userKeyTooLong": "Der Benutzerschlüssel darf maximal 30 Zeichen lang sein",
       "tokenTooLong": "Das Token darf maximal 30 Zeichen lang sein",
       "deviceNameTooLong": "Der Gerätename darf maximal 25 Zeichen lang sein",
@@ -935,7 +948,6 @@
     "noNotificationChannelsFoundTryAdjustingYour": "Keine Benachrichtigungskanäle gefunden. Versuchen Sie, Ihre Suche oder Filter anzupassen.",
     "noChannelsYet": "Noch keine Benachrichtigungskanäle. Erstellen Sie einen, um Benachrichtigungen per E-Mail, Slack, Teams oder Webhook zu senden.",
     "partnerWideChannelReceivesAlertsFromEvery": "Partnerweiter Kanal – empfängt Benachrichtigungen von jeder Organisation",
-    "allOrgs": "Partnerweit",
     "testing": "Testen...",
     "test": "Testen",
     "editChannel": "Kanal bearbeiten",
@@ -986,7 +998,6 @@
     "newChannelsRequireRouting": "Neue Kanäle stellen erst dann Warnungen zu, wenn sie in einer Routing-Regel oder in der Zeile „Alles andere“ ausgewählt werden.",
     "addRoutingRule": "Routing-Regel hinzufügen",
     "partnerWideRuleRoutesAlertsFromEvery": "Partnerweite Regel – leitet Warnungen von jeder Organisation weiter",
-    "allOrgs": "Partnerweit",
     "disabled": "Deaktiviert",
     "priority": "Priorität:",
     "severities": "Schweregrade:",
@@ -1000,7 +1011,6 @@
     "deleteNotificationChannel": "Benachrichtigungskanal löschen",
     "areYouSureYouWantToDelete": "Sind Sie sicher, dass Sie löschen möchten?",
     "thisActionCannotBeUndoneAnyAlert": "? Diese Aktion kann nicht rückgängig gemacht werden. Alle Alarmregeln, die diesen Kanal verwenden, senden keine Benachrichtigungen mehr an ihn.",
-    "cancel": "Abbrechen",
     "partnerWideRule": "(Partnerweite Regel)",
     "name": "Name",
     "eGCriticalToPagerduty": "z.B. Entscheidend für PagerDuty",
@@ -1036,7 +1046,6 @@
     "deleteReducesRoutingRules_one": "Außerdem aus {{count}} Weiterleitungsregel entfernt: {{names}}",
     "deleteReducesRoutingRules_other": "Außerdem aus {{count}} Weiterleitungsregeln entfernt: {{names}}",
     "deleteRoutingImpactFailed": "Es konnte nicht geprüft werden, welche Weiterleitungsregeln diesen Kanal nutzen. Das Löschen kann Regeln ohne Kanäle zurücklassen.",
-    "deleting": "Löschen",
     "editRoutingRule": "Routing-Regel bearbeiten",
     "newRoutingRule": "Neue Routing-Regel",
     "saveRule": "Regel speichern",

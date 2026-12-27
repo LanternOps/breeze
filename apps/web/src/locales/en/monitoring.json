@@ -236,7 +236,8 @@
       "sitesFailed": "Could not load sites.",
       "manage": "Manage delivery",
       "draft": "Preview uses the current editor values.",
-      "skipped": "Skipped {{id}}: {{reason}}",
+      "skipped": "Skipped {{name}}: {{reason}}",
+      "skippedUnknown": "Skipped a channel that is not in this list: {{reason}}",
       "skipReasons": {
         "disabled": "disabled",
         "unavailable": "unavailable"

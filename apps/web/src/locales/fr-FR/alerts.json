@@ -548,6 +548,11 @@
   "deliveryPage": {
     "loading": "Chargement des réglages de livraison…",
     "loadFailed": "Impossible de charger les réglages de livraison.",
+    "refreshFailed": "Impossible de relire les paramètres de livraison. L’affichage n’est peut-être plus à jour.",
+    "discardTitle": "Abandonner vos modifications de ce canal ?",
+    "discardMessage": "Ce que vous avez saisi n’est pas enregistré.",
+    "discardConfirm": "Abandonner les modifications",
+    "nameMissing": "Saisissez un nom.",
     "title": "Livraison",
     "subtitle": "Qui est prévenu, et comment.",
     "precedence": "Le réglage de notification propre au moniteur l'emporte ; sinon, la première ligne correspondante en partant du haut.",
@@ -587,7 +592,10 @@
       "usePartnerDefaultConfirm": "Cette organisation utilisera de nouveau la ligne « Tout le reste » du partenaire.",
       "usePartnerDefaultInboxConfirm": "Aucune configuration par défaut du partenaire. Les alertes ne correspondant à aucune ligne iront uniquement dans la boîte de réception.",
       "customizeForOrgHint": "La personnalisation cesse de suivre les modifications de la configuration par défaut du partenaire. La configuration propre à cette organisation pourra être supprimée ultérieurement.",
-      "sitesLoadFailed": "Impossible de charger les sites. Réessayez."
+      "sitesLoadFailed": "Impossible de charger les sites. Réessayez.",
+      "siteNamesFailed": "{{total}} (impossible de charger les noms)",
+      "sitesUnknown": "inconnus : {{total}}",
+      "channelMissing": "Choisissez au moins un canal."
     },
     "escalation": {
       "occurrenceLimit": "Une politique peut envoyer au maximum 50 notifications.",
@@ -616,7 +624,9 @@
       "delayRange": "Saisissez un nombre entier de 1 à 10080 minutes (7 jours).",
       "minutesRange": "Saisissez un nombre entier de 1 à 1440 minutes.",
       "timesRange": "Saisissez un nombre entier de 1 à 10 répétitions.",
-      "targetRequired": "Sélectionnez au moins un canal ou un utilisateur par étape."
+      "targetRequired": "Sélectionnez au moins un canal ou un utilisateur par étape.",
+      "usersMissing": "La liste des utilisateurs n’a pas encore été lue.",
+      "stepsInvalid": "Corrigez les étapes qui portent un message en rouge : {{steps}}."
     }
   },
   "correlatedAlertGroups": {
@@ -908,6 +918,9 @@
     },
     "validation": {
       "channelNameRequired": "Le nom de la chaîne est requis",
+      "webhookUrlRequired": "Saisissez l’URL du webhook.",
+      "urlRequired": "Saisissez l’URL.",
+      "integrationKeyRequired": "Saisissez la clé d’intégration.",
       "userKeyTooLong": "La clé utilisateur doit faire 30 caractères ou moins",
       "tokenTooLong": "Le jeton doit faire 30 caractères ou moins",
       "deviceNameTooLong": "Le nom de l’appareil doit avoir 25 caractères ou moins",
@@ -935,7 +948,6 @@
     "noNotificationChannelsFoundTryAdjustingYour": "Aucun canal de notification trouvé. Essayez d’ajuster votre recherche ou vos filtres.",
     "noChannelsYet": "Aucun canal de notification pour l’instant. Créez-en un pour envoyer des alertes par e-mail, Slack, Teams ou un webhook.",
     "partnerWideChannelReceivesAlertsFromEvery": "Canal à l’échelle des partenaires — reçoit des alertes de chaque organisation",
-    "allOrgs": "À l’échelle du partenaire",
     "testing": "Test...",
     "test": "Tester",
     "editChannel": "Modifier le canal",
@@ -986,7 +998,6 @@
     "newChannelsRequireRouting": "Les nouveaux canaux ne transmettent aucune alerte tant qu’ils ne sont pas sélectionnés dans une règle de routage ou dans la ligne « Tout le reste ».",
     "addRoutingRule": "Ajouter une règle de routage",
     "partnerWideRuleRoutesAlertsFromEvery": "Règle à l’échelle des partenaires — achemine les alertes de chaque organisation",
-    "allOrgs": "À l’échelle du partenaire",
     "disabled": "Désactivé",
     "priority": "Priorité :",
     "severities": "Gravité :",
@@ -1000,7 +1011,6 @@
     "deleteNotificationChannel": "Supprimer le canal de notification",
     "areYouSureYouWantToDelete": "Êtes-vous sûr de vouloir supprimer ?",
     "thisActionCannotBeUndoneAnyAlert": "? Cette action ne peut être annulée. Toute règle d’alerte utilisant ce canal ne lui enverra plus de notifications.",
-    "cancel": "Annuler",
     "partnerWideRule": "(règle de l’ensemble des partenaires)",
     "name": "Nom",
     "eGCriticalToPagerduty": "par exemple : Critique à PagerDuty",
@@ -1036,7 +1046,6 @@
     "deleteReducesRoutingRules_one": "Également retiré de {{count}} règle de routage : {{names}}",
     "deleteReducesRoutingRules_other": "Également retiré de {{count}} règles de routage : {{names}}",
     "deleteRoutingImpactFailed": "Impossible de vérifier quelles règles de routage utilisent ce canal. Le supprimer peut laisser certaines règles sans canal.",
-    "deleting": "Suppression",
     "editRoutingRule": "Modifier la règle de routage",
     "newRoutingRule": "Nouvelle règle de routage",
     "saveRule": "Enregistrer la règle",

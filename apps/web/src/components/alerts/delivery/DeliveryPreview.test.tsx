@@ -26,11 +26,11 @@ describe('DeliveryPreview', () => {
     fetchMock.mockResolvedValue(json({ ...answer, channelIds: [], skippedChannelIds: [
       { id: 'disabled-channel', reason: 'disabled' }, { id: 'foreign-channel', reason: 'unavailable' }, { id: 'gone-channel', reason: 'unavailable' },
     ] }));
-    render(<DeliveryPreview orgId="org-1" severity="high" />);
+    render(<DeliveryPreview orgId="org-1" severity="high" channels={[{ id: 'disabled-channel', name: 'Night mail' }]} />);
     const result = await screen.findByTestId('delivery-preview-result');
-    expect(result).toHaveTextContent('disabled-channel: disabled');
-    expect(result).toHaveTextContent('foreign-channel: unavailable');
-    expect(result).toHaveTextContent('gone-channel: unavailable');
+    expect(result).toHaveTextContent('Skipped Night mail: disabled');
+    expect(screen.getAllByText('Skipped a channel that is not in this list: unavailable')).toHaveLength(2);
+    expect(result).not.toHaveTextContent('foreign-channel');
     expect(result).toHaveTextContent('Escalates via On-call');
   });
   // #13382: with nothing matched the Everything else row still lands the alert in the inbox, as that row says.

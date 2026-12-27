@@ -236,7 +236,8 @@
       "sitesFailed": "Impossibile caricare le sedi.",
       "manage": "Gestisci la consegna",
       "draft": "L’anteprima usa i valori attuali dell’editor.",
-      "skipped": "Ignorato {{id}}: {{reason}}",
+      "skipped": "Ignorato {{name}}: {{reason}}",
+      "skippedUnknown": "Ignorato un canale non presente in questo elenco: {{reason}}",
       "skipReasons": {
         "disabled": "disabilitato",
         "unavailable": "non disponibile"

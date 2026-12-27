@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import '../../lib/i18n';
@@ -43,6 +43,17 @@ const createNotificationChannelSchema = (t: TFunction<'alerts'>) => z.object({
   templateTriggered: z.string().optional(),
   templateResolved: z.string().optional(),
 }).superRefine((data, ctx) => {
+  // The address or the key without which the server refuses the channel.
+  const required = ({
+    slack: ['slackWebhookUrl', t('notificationChannelForm.validation.webhookUrlRequired')],
+    teams: ['teamsWebhookUrl', t('notificationChannelForm.validation.webhookUrlRequired')],
+    webhook: ['webhookUrl', t('notificationChannelForm.validation.urlRequired')],
+    pagerduty: ['pagerdutyIntegrationKey', t('notificationChannelForm.validation.integrationKeyRequired')],
+  } as const)[data.type as 'slack' | 'teams' | 'webhook' | 'pagerduty'];
+  if (required && !data[required[0]]?.trim()) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: [required[0]], message: required[1] });
+  }
+
   if (data.type === 'pushover') {
     if (data.pushoverUser && data.pushoverUser.length > 30) {
       ctx.addIssue({
@@ -142,6 +153,10 @@ type NotificationChannelFormProps = {
   defaultValues?: Partial<NotificationChannelFormValues>;
   submitLabel?: string;
   loading?: boolean;
+  /** Shown above the fields, inside the part that scrolls. */
+  lead?: ReactNode;
+  /** Says whether something was typed that is not saved. */
+  onDirtyChange?: (dirty: boolean) => void;
 };
 
 const channelTypeOptions: { value: NotificationChannelType; icon: typeof Mail }[] = [
@@ -154,12 +169,20 @@ const channelTypeOptions: { value: NotificationChannelType; icon: typeof Mail }[
   { value: 'pushover', icon: Smartphone }
 ];
 
+type Fault = { message?: string } | undefined;
+const invalid = (id: string, error: Fault) => (error ? { 'aria-invalid': true, 'aria-describedby': `${id}-error` } : {});
+function FieldFault({ id, error }: { id: string; error: Fault }) {
+  return error?.message ? <p id={`${id}-error`} className="text-sm text-destructive">{error.message}</p> : null;
+}
+
 export default function NotificationChannelForm({
   onSubmit,
   onCancel,
   defaultValues,
   submitLabel,
-  loading
+  loading,
+  lead,
+  onDirtyChange
 }: NotificationChannelFormProps) {
   const { t } = useTranslation('alerts');
   const notificationChannelSchema = useMemo(() => createNotificationChannelSchema(t), [t]);
@@ -168,7 +191,7 @@ export default function NotificationChannelForm({
     handleSubmit,
     control,
     watch,
-    formState: { errors, isSubmitting }
+    formState: { errors, isSubmitting, isDirty }
   } = useForm<NotificationChannelFormValues>({
     resolver: zodResolver(notificationChannelSchema),
     defaultValues: {
@@ -229,6 +252,8 @@ export default function NotificationChannelForm({
     name: 'smsPhoneNumbers'
   });
 
+  useEffect(() => { onDirtyChange?.(isDirty); }, [isDirty, onDirtyChange]);
+
   const watchType = watch('type');
   const watchAuthType = watch('webhookAuthType');
 
@@ -239,8 +264,10 @@ export default function NotificationChannelForm({
       onSubmit={handleSubmit(async values => {
         await onSubmit?.(values);
       })}
-      className="space-y-6 rounded-lg border bg-card p-6 shadow-xs"
+      className="flex min-h-0 flex-1 flex-col"
     >
+      <div className="flex-1 space-y-6 overflow-y-auto px-5 py-4">
+      {lead}
       {/* Basic Information */}
       <div className="grid gap-6 md:grid-cols-2">
         <div className="space-y-2">
@@ -373,7 +400,9 @@ export default function NotificationChannelForm({
                 placeholder={t('notificationChannelForm.httpsHooksSlackComServices')}
                 className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                 {...register('slackWebhookUrl')}
+                {...invalid('slack-webhook', errors.slackWebhookUrl)}
               />
+              <FieldFault id="slack-webhook" error={errors.slackWebhookUrl} />
               <p className="text-xs text-muted-foreground">
                 {t('notificationChannelForm.createASlackIncomingWebhookAndPaste')}
               </p>
@@ -409,7 +438,9 @@ export default function NotificationChannelForm({
               placeholder={t('notificationChannelForm.httpsOutlookOfficeComWebhook')}
               className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
               {...register('teamsWebhookUrl')}
+              {...invalid('teams-webhook', errors.teamsWebhookUrl)}
             />
+            <FieldFault id="teams-webhook" error={errors.teamsWebhookUrl} />
             <p className="text-xs text-muted-foreground">
               {t('notificationChannelForm.createAnIncomingWebhookConnectorInYour')}
             </p>
@@ -432,7 +463,9 @@ export default function NotificationChannelForm({
                 placeholder={t('notificationChannelForm.enterYourPagerdutyIntegrationKey')}
                 className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                 {...register('pagerdutyIntegrationKey')}
+                {...invalid('pagerduty-key', errors.pagerdutyIntegrationKey)}
               />
+              <FieldFault id="pagerduty-key" error={errors.pagerdutyIntegrationKey} />
               <p className="text-xs text-muted-foreground">
                 {t('notificationChannelForm.findThisInYourPagerdutyServiceS')}
               </p>
@@ -574,7 +607,9 @@ export default function NotificationChannelForm({
                   placeholder={t('notificationChannelForm.httpsApiExampleComAlerts')}
                   className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                   {...register('webhookUrl')}
+                  {...invalid('webhook-url', errors.webhookUrl)}
                 />
+                <FieldFault id="webhook-url" error={errors.webhookUrl} />
               </div>
               <div className="space-y-2">
                 <label htmlFor="webhook-method" className="text-sm font-medium">
@@ -799,19 +834,20 @@ export default function NotificationChannelForm({
         </div>
       </div>
 
+      </div>
       {/* Form Actions */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:justify-end">
+      <div className="flex justify-end gap-2 border-t px-5 py-4">
         <button
           type="button"
           onClick={onCancel}
-          className="h-11 w-full rounded-md border bg-background text-sm font-medium text-foreground transition hover:bg-muted sm:w-auto sm:px-6"
+          className="h-9 rounded-md border px-4 text-sm font-medium text-foreground transition hover:bg-muted"
         >
           {t('notificationChannelForm.cancel')}
         </button>
         <button
           type="submit"
           disabled={isLoading}
-          className="flex h-11 w-full items-center justify-center rounded-md bg-primary text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto sm:px-6"
+          className="h-9 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60"
         >
           {isLoading ? t('common:states.saving') : (submitLabel ?? t('notificationChannelForm.saveChannel'))}
         </button>

@@ -548,6 +548,11 @@
   "deliveryPage": {
     "loading": "Loading delivery settings…",
     "loadFailed": "Could not load delivery settings.",
+    "refreshFailed": "The delivery settings could not be read again. What you see may be out of date.",
+    "discardTitle": "Discard your changes to this channel?",
+    "discardMessage": "What you entered has not been saved.",
+    "discardConfirm": "Discard changes",
+    "nameMissing": "Enter a name.",
     "title": "Delivery",
     "subtitle": "Who gets told, and how.",
     "precedence": "A monitor's own Notify setting wins; otherwise the first matching row from the top.",
@@ -587,7 +592,10 @@
       "usePartnerDefaultConfirm": "This organization will return to the partner's Everything else row.",
       "usePartnerDefaultInboxConfirm": "There is no partner default. Alerts that match no row will be inbox-only.",
       "customizeForOrgHint": "Customizing stops following changes to the partner's default. This organization's override can be removed later.",
-      "sitesLoadFailed": "Could not load sites. Try again."
+      "sitesLoadFailed": "Could not load sites. Try again.",
+      "siteNamesFailed": "{{total}} (names could not be loaded)",
+      "sitesUnknown": "unknown: {{total}}",
+      "channelMissing": "Choose at least one channel."
     },
     "escalation": {
       "occurrenceLimit": "A policy can send at most 50 notifications.",
@@ -616,7 +624,9 @@
       "delayRange": "Enter a whole number from 1–10080 minutes (7 days).",
       "minutesRange": "Enter a whole number from 1–1440 minutes.",
       "timesRange": "Enter a whole number from 1–10 times.",
-      "targetRequired": "Select at least one channel or user per step."
+      "targetRequired": "Select at least one channel or user per step.",
+      "usersMissing": "The list of users has not been read yet.",
+      "stepsInvalid": "Correct the steps with a message in red: {{steps}}."
     }
   },
   "correlatedAlertGroups": {
@@ -908,6 +918,9 @@
     },
     "validation": {
       "channelNameRequired": "Channel name is required",
+      "webhookUrlRequired": "Enter the webhook URL.",
+      "urlRequired": "Enter the URL.",
+      "integrationKeyRequired": "Enter the integration key.",
       "userKeyTooLong": "User key must be 30 characters or fewer",
       "tokenTooLong": "Token must be 30 characters or fewer",
       "deviceNameTooLong": "Device name must be 25 characters or fewer",
@@ -936,7 +949,6 @@
     "noNotificationChannelsFoundTryAdjustingYour": "No notification channels found. Try adjusting your search or filters.",
     "noChannelsYet": "No notification channels yet. Create one to start sending alerts to email, Slack, Teams or a webhook.",
     "partnerWideChannelReceivesAlertsFromEvery": "Partner-wide channel — receives alerts from every organization",
-    "allOrgs": "Partner-wide",
     "testing": "Testing...",
     "test": "Test",
     "editChannel": "Edit channel",
@@ -986,7 +998,6 @@
     "newChannelsRequireRouting": "New channels deliver no alerts until a routing row or the Everything else row selects them.",
     "addRoutingRule": "Add Routing Rule",
     "partnerWideRuleRoutesAlertsFromEvery": "Partner-wide rule — routes alerts from every organization",
-    "allOrgs": "Partner-wide",
     "disabled": "Disabled",
     "priority": "Priority:",
     "severities": "Severities:",
@@ -1000,7 +1011,6 @@
     "deleteNotificationChannel": "Delete Notification Channel",
     "areYouSureYouWantToDelete": "Are you sure you want to delete",
     "thisActionCannotBeUndoneAnyAlert": "? This action cannot be undone. Any alert rules using this channel will no longer send notifications to it.",
-    "cancel": "Cancel",
     "partnerWideRule": "(partner-wide rule)",
     "name": "Name",
     "eGCriticalToPagerduty": "e.g. Critical to PagerDuty",
@@ -1036,7 +1046,6 @@
     "deleteReducesRoutingRules_one": "Also removed from {{count}} routing rule: {{names}}",
     "deleteReducesRoutingRules_other": "Also removed from {{count}} routing rules: {{names}}",
     "deleteRoutingImpactFailed": "Could not check which routing rules use this channel. Deleting it may leave some rules with no channels.",
-    "deleting": "Deleting",
     "editRoutingRule": "Edit Routing Rule",
     "newRoutingRule": "New Routing Rule",
     "saveRule": "Save Rule",

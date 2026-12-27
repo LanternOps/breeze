@@ -548,6 +548,11 @@
   "deliveryPage": {
     "loading": "Caricamento delle impostazioni di consegna…",
     "loadFailed": "Impossibile caricare le impostazioni di consegna.",
+    "refreshFailed": "Impossibile rileggere le impostazioni di consegna. I dati visualizzati potrebbero non essere aggiornati.",
+    "discardTitle": "Eliminare le modifiche a questo canale?",
+    "discardMessage": "I dati inseriti non sono stati salvati.",
+    "discardConfirm": "Elimina modifiche",
+    "nameMissing": "Inserisci un nome.",
     "title": "Consegna",
     "subtitle": "Chi viene avvisato e come.",
     "precedence": "L'impostazione di notifica del monitor ha la precedenza; altrimenti vale la prima riga corrispondente dall'alto.",
@@ -587,7 +592,10 @@
       "usePartnerDefaultConfirm": "Questa organizzazione tornerà a usare la riga «Tutto il resto» del partner.",
       "usePartnerDefaultInboxConfirm": "Non esiste una configurazione predefinita del partner. Gli avvisi che non corrispondono ad alcuna riga saranno solo nella posta in arrivo.",
       "customizeForOrgHint": "La personalizzazione smette di seguire le modifiche alle impostazioni predefinite del partner. La configurazione specifica di questa organizzazione può essere rimossa in seguito.",
-      "sitesLoadFailed": "Impossibile caricare i siti. Riprova."
+      "sitesLoadFailed": "Impossibile caricare i siti. Riprova.",
+      "siteNamesFailed": "{{total}} (impossibile caricare i nomi)",
+      "sitesUnknown": "sconosciute: {{total}}",
+      "channelMissing": "Scegli almeno un canale."
     },
     "escalation": {
       "occurrenceLimit": "Una policy può inviare al massimo 50 notifiche.",
@@ -616,7 +624,9 @@
       "delayRange": "Inserisci un numero intero da 1 a 10080 minuti (7 giorni).",
       "minutesRange": "Inserisci un numero intero da 1 a 1440 minuti.",
       "timesRange": "Inserisci un numero intero da 1 a 10 ripetizioni.",
-      "targetRequired": "Seleziona almeno un canale o un utente per passaggio."
+      "targetRequired": "Seleziona almeno un canale o un utente per passaggio.",
+      "usersMissing": "L’elenco degli utenti non è ancora stato letto.",
+      "stepsInvalid": "Correggi i passaggi con un messaggio in rosso: {{steps}}."
     }
   },
   "correlatedAlertGroups": {
@@ -908,6 +918,9 @@
     },
     "validation": {
       "channelNameRequired": "Il nome del canale è obbligatorio",
+      "webhookUrlRequired": "Inserisci l’URL del webhook.",
+      "urlRequired": "Inserisci l’URL.",
+      "integrationKeyRequired": "Inserisci la chiave di integrazione.",
       "userKeyTooLong": "La chiave utente deve contenere al massimo 30 caratteri",
       "tokenTooLong": "Il token deve contenere al massimo 30 caratteri",
       "deviceNameTooLong": "Il nome dispositivo deve contenere al massimo 25 caratteri",
@@ -935,7 +948,6 @@
     "noNotificationChannelsFoundTryAdjustingYour": "Nessun canale di notifica trovato. Prova a modificare ricerca o filtri.",
     "noChannelsYet": "Nessun canale di notifica. Creane uno per inviare avvisi a email, Slack, Teams o un webhook.",
     "partnerWideChannelReceivesAlertsFromEvery": "Canale a livello di partner - riceve avvisi da ogni organizzazione",
-    "allOrgs": "A livello di partner",
     "testing": "Test in corso...",
     "test": "Test",
     "editChannel": "Modifica canale",
@@ -986,7 +998,6 @@
     "newChannelsRequireRouting": "I nuovi canali non inviano avvisi finché non vengono selezionati in una regola di instradamento o nella riga «Tutto il resto».",
     "addRoutingRule": "Aggiungi regola di instradamento",
     "partnerWideRuleRoutesAlertsFromEvery": "Regola a livello di partner - instrada gli avvisi da ogni organizzazione",
-    "allOrgs": "A livello di partner",
     "disabled": "Disabilitato",
     "priority": "Priorità:",
     "severities": "Gravità:",
@@ -1000,7 +1011,6 @@
     "deleteNotificationChannel": "Elimina canale di notifica",
     "areYouSureYouWantToDelete": "Vuoi davvero eliminare",
     "thisActionCannotBeUndoneAnyAlert": "? Questa azione non può essere annullata. Le regole avviso che usano questo canale non invieranno più notifiche a esso.",
-    "cancel": "Annulla",
     "partnerWideRule": "(regola a livello di partner)",
     "name": "Nome",
     "eGCriticalToPagerduty": "es. Critici a PagerDuty",
@@ -1036,7 +1046,6 @@
     "deleteReducesRoutingRules_one": "Rimosso anche da {{count}} regola di instradamento: {{names}}",
     "deleteReducesRoutingRules_other": "Rimosso anche da {{count}} regole di instradamento: {{names}}",
     "deleteRoutingImpactFailed": "Impossibile verificare quali regole di instradamento usano questo canale. Eliminarlo può lasciare alcune regole senza canali.",
-    "deleting": "Eliminazione",
     "editRoutingRule": "Modifica regola di instradamento",
     "newRoutingRule": "Nuova regola di instradamento",
     "saveRule": "Salva regola",

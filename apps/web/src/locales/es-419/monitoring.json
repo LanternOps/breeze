@@ -236,7 +236,8 @@
       "sitesFailed": "No se pudieron cargar los sitios.",
       "manage": "Administrar la entrega",
       "draft": "La vista previa usa los valores actuales del editor.",
-      "skipped": "Omitido {{id}}: {{reason}}",
+      "skipped": "Omitido {{name}}: {{reason}}",
+      "skippedUnknown": "Se omitió un canal que no está en esta lista: {{reason}}",
       "skipReasons": {
         "disabled": "deshabilitado",
         "unavailable": "no disponible"

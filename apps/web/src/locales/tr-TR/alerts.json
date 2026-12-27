@@ -548,6 +548,11 @@
   "deliveryPage": {
     "loading": "Teslimat ayarları yükleniyor…",
     "loadFailed": "Teslimat ayarları yüklenemedi.",
+    "refreshFailed": "Teslimat ayarları yeniden okunamadı. Gördükleriniz güncel olmayabilir.",
+    "discardTitle": "Bu kanaldaki değişiklikler silinsin mi?",
+    "discardMessage": "Girdikleriniz kaydedilmedi.",
+    "discardConfirm": "Değişiklikleri sil",
+    "nameMissing": "Bir ad girin.",
     "title": "Teslimat",
     "subtitle": "Kime, nasıl haber verilir.",
     "precedence": "Bir monitörün kendi bildirim ayarı önceliklidir; aksi halde yukarıdan itibaren eşleşen ilk satır uygulanır.",
@@ -587,7 +592,10 @@
       "usePartnerDefaultConfirm": "Bu kuruluş yeniden iş ortağının “Diğer her şey” satırını kullanacak.",
       "usePartnerDefaultInboxConfirm": "İş ortağı varsayılanı yok. Hiçbir satırla eşleşmeyen uyarılar yalnızca gelen kutusuna gidecek.",
       "customizeForOrgHint": "Özelleştirme, iş ortağının varsayılanındaki değişiklikleri izlemeyi durdurur. Bu kuruluşa özel ayar daha sonra kaldırılabilir.",
-      "sitesLoadFailed": "Siteler yüklenemedi. Tekrar deneyin."
+      "sitesLoadFailed": "Siteler yüklenemedi. Tekrar deneyin.",
+      "siteNamesFailed": "{{total}} (adlar yüklenemedi)",
+      "sitesUnknown": "bilinmeyen: {{total}}",
+      "channelMissing": "En az bir kanal seçin."
     },
     "escalation": {
       "occurrenceLimit": "Bir politika en fazla 50 bildirim gönderebilir.",
@@ -616,7 +624,9 @@
       "delayRange": "1 ile 10080 dakika (7 gün) arasında bir tam sayı girin.",
       "minutesRange": "1–1440 dakika arasında bir tam sayı girin.",
       "timesRange": "1–10 tekrar arasında bir tam sayı girin.",
-      "targetRequired": "Her adım için en az bir kanal veya kullanıcı seçin."
+      "targetRequired": "Her adım için en az bir kanal veya kullanıcı seçin.",
+      "usersMissing": "Kullanıcı listesi henüz okunmadı.",
+      "stepsInvalid": "Kırmızı iletili adımları düzeltin: {{steps}}."
     }
   },
   "correlatedAlertGroups": {
@@ -908,6 +918,9 @@
     },
     "validation": {
       "channelNameRequired": "Kanal adı gerekli",
+      "webhookUrlRequired": "Webhook URL’sini girin.",
+      "urlRequired": "URL’yi girin.",
+      "integrationKeyRequired": "Entegrasyon anahtarını girin.",
       "userKeyTooLong": "Kullanıcı anahtarı 30 karakter veya daha az olmalıdır",
       "tokenTooLong": "Jeton 30 karakter veya daha az olmalıdır",
       "deviceNameTooLong": "Cihaz adı 25 karakter veya daha az olmalıdır",
@@ -935,7 +948,6 @@
     "noNotificationChannelsFoundTryAdjustingYour": "Bildirim kanalı bulunamadı. Aramanızı veya filtrelerinizi ayarlamayı deneyin.",
     "noChannelsYet": "Henüz bildirim kanalı yok. E-posta, Slack, Teams veya bir webhook’a uyarı göndermek için bir tane oluşturun.",
     "partnerWideChannelReceivesAlertsFromEvery": "İş ortağı çapındaki kanal — her kuruluştan uyarı alır",
-    "allOrgs": "İş ortağı çapında",
     "testing": "Test ediliyor...",
     "test": "Testi",
     "editChannel": "Kanalı düzenle",
@@ -986,7 +998,6 @@
     "newChannelsRequireRouting": "Yeni kanallar, bir yönlendirme kuralında veya “Diğer tümü” satırında seçilene kadar uyarı iletmez.",
     "addRoutingRule": "Yönlendirme Kuralı Ekle",
     "partnerWideRuleRoutesAlertsFromEvery": "İş ortağı çapında kural — her kuruluştan gelen uyarıları yönlendirir",
-    "allOrgs": "İş ortağı çapında",
     "disabled": "Devre Dışı",
     "priority": "Öncelik:",
     "severities": "Önem Dereceleri:",
@@ -1000,7 +1011,6 @@
     "deleteNotificationChannel": "Bildirim Kanalını Sil",
     "areYouSureYouWantToDelete": "Silmek istediğinizden emin misiniz?",
     "thisActionCannotBeUndoneAnyAlert": "? Bu eylem geri alınamaz. Bu kanalı kullanan herhangi bir uyarı kuralı artık bu kanala bildirim göndermeyecektir.",
-    "cancel": "İptal",
     "partnerWideRule": "(iş ortağı çapında kural)",
     "name": "İsim",
     "eGCriticalToPagerduty": "ör. PagerDuty için kritik",
@@ -1036,7 +1046,6 @@
     "deleteReducesRoutingRules_one": "Ayrıca {{count}} yönlendirme kuralından kaldırılır: {{names}}",
     "deleteReducesRoutingRules_other": "Ayrıca {{count}} yönlendirme kuralından kaldırılır: {{names}}",
     "deleteRoutingImpactFailed": "Bu kanalı hangi yönlendirme kurallarının kullandığı kontrol edilemedi. Silmek bazı kuralları kanalsız bırakabilir.",
-    "deleting": "Siliniyor",
     "editRoutingRule": "Yönlendirme Kuralını Düzenle",
     "newRoutingRule": "Yeni Yönlendirme Kuralı",
     "saveRule": "Kuralı Kaydet",

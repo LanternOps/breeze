@@ -69,6 +69,15 @@ export default function EscalationPolicyDrawer({ open, policy, channels, orgId, 
   const setStep = (i: number, patch: Partial<Step>) => setValues((v) => ({ ...v, steps: v.steps.map((s, j) => (j === i ? { ...s, ...patch } : s)) }));
   const toggleChannel = (i: number, id: string) => setStep(i, { channelIds: values.steps[i]!.channelIds.includes(id) ? values.steps[i]!.channelIds.filter((c) => c !== id) : [...values.steps[i]!.channelIds, id] });
   const occurrenceLimitExceeded = values.steps.reduce((total, step) => total + 1 + (step.renotify?.maxTimes ?? 0), 0) > 50;
+  const stepsWithFaults = values.steps.flatMap((s, i) => invalidDelay(s.delayMinutes) || s.channelIds.length + s.userIds.length === 0
+    || (s.renotify && (invalidMinutes(s.renotify.everyMinutes) || invalidTimes(s.renotify.maxTimes))) ? [i + 1] : []);
+  // Every reason for which Save is off, beside Save: the message at the field may be out of sight.
+  const missing = [
+    ...(values.name.trim() ? [] : [t('deliveryPage.nameMissing')]),
+    ...(stepsWithFaults.length ? [t('deliveryPage.escalation.stepsInvalid', { steps: stepsWithFaults.join(', ') })] : []),
+    ...(users.status === 'success' ? [] : [t('deliveryPage.escalation.usersMissing')]),
+  ];
+  const reasonIds = [...(occurrenceLimitExceeded ? [`${validationId}-limit`] : []), ...(missing.length ? [`${validationId}-missing`] : [])].join(' ');
   const canSave = !occurrenceLimitExceeded && users.status === 'success' && values.name.trim().length > 0 && values.name.trim().length <= 255 && values.steps.length > 0 && values.steps.length <= 10
     && values.steps.every((s) => !invalidDelay(s.delayMinutes) && s.channelIds.length + s.userIds.length > 0 && s.channelIds.length <= 100 && s.userIds.length <= 100
       && (!s.renotify || (Number.isInteger(s.renotify.everyMinutes) && s.renotify.everyMinutes >= 1 && s.renotify.everyMinutes <= 1440
@@ -151,8 +160,9 @@ export default function EscalationPolicyDrawer({ open, policy, channels, orgId, 
       </div>
       <div className="flex flex-wrap items-center justify-end gap-2 border-t px-5 py-4" data-testid="escalation-policy-drawer-footer">
         {occurrenceLimitExceeded && <p role="alert" id={`${validationId}-limit`} data-testid="escalation-policy-limit-error" className="min-w-0 flex-1 text-sm text-destructive">{t('deliveryPage.escalation.occurrenceLimit')}</p>}
+        {missing.length > 0 && <p id={`${validationId}-missing`} data-testid="escalation-policy-missing" className="min-w-0 flex-1 text-sm text-muted-foreground">{missing.join(' ')}</p>}
         <button type="button" onClick={onCancel} data-testid="escalation-policy-drawer-cancel" disabled={saving} className="h-9 rounded-md border px-4 text-sm font-medium text-muted-foreground hover:text-foreground">{t('common:actions.cancel')}</button>
-        <button type="button" onClick={() => onSave(values)} disabled={!canSave || saving} aria-describedby={occurrenceLimitExceeded ? `${validationId}-limit` : undefined} data-testid="escalation-policy-drawer-save" className="h-9 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60">{t('common:actions.save')}</button>
+        <button type="button" onClick={() => onSave(values)} disabled={!canSave || saving} aria-describedby={reasonIds || undefined} data-testid="escalation-policy-drawer-save" className="h-9 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60">{t('common:actions.save')}</button>
       </div>
     </Drawer>
   );
