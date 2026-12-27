@@ -139,13 +139,13 @@ export function deviceWindowOf(stored: MaintenanceSettings, now: Date): DeviceWi
     latest = Math.max(latest, occurrenceAt(ms) ?? -Infinity);
     begunAt.set(ms, latest);
   }
-  const occurrenceBegunBy = (ms: number): number => begunAt.get(moments.findLast((moment) => moment <= ms)!)!;
+  const occurrenceBegunBy = (ms: number): number => begunAt.get(moments.filter((moment) => moment <= ms).at(-1)!)!;
 
   /** A closed window opens, or a later occurrence begins while an earlier one is still open. */
   const opensAt = (ms: number): boolean => {
     if (!isOpen(ms)) return false;
     if (!isOpen(ms - 1)) return true;
-    const before = moments.findLast((moment) => moment < ms);
+    const before = moments.filter((moment) => moment < ms).at(-1);
     return before !== undefined && begunAt.get(ms)! > begunAt.get(before)!;
   };
   /** From an open moment: the first one at which the window is closed, at the latest the end of the occurrence. */
@@ -158,7 +158,7 @@ export function deviceWindowOf(stored: MaintenanceSettings, now: Date): DeviceWi
 
   let open: DeviceWindow['open'] = null;
   if (isOpen(nowMs)) {
-    const opened = moments.findLast((ms) => ms <= nowMs && opensAt(ms));
+    const opened = moments.filter((ms) => ms <= nowMs && opensAt(ms)).at(-1);
     if (opened === undefined) throw new Error(`maintenance window ${stored.id} is open at ${now.toISOString()} without an opening`);
     open = partFrom(nowMs, opened);
   }

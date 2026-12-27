@@ -183,7 +183,7 @@ describe('the end of the open part', () => {
     for (const days of [1, 3]) {
       const s = settings({ windowStart, durationHours: days * 24 });
       for (let now = at(`${day}T03:00:00Z`).getTime(); now < at(`${day}T09:00:00Z`).getTime(); now += STEP) {
-        const current = starts.findLastIndex((start) => at(start).getTime() <= now);
+        const current = starts.filter((start) => at(start).getTime() <= now).length - 1;
         expect(deviceWindowOf(s, new Date(now)), `${days} d at ${new Date(now).toISOString()}`).toMatchObject({
           open: { opensAt: at(starts[current]!), closesAt: at(starts[current + days]!) },
           next: { opensAt: at(starts[current + 1]!), closesAt: at(starts[current + 1 + days]!) },
