@@ -137,14 +137,77 @@ describe('entries carry both directions', () => {
     expect(lookup.sql).toContain('"audit_logs"."id" in');
     expect(lookup.params).toEqual([CORRECTION, 'audit.entry.corrected']);
   });
+});
 
-  it('leaves the reports as they were', async () => {
-    const body = await (await app.request('/audit-logs/reports/user-activity')).json() as { recentActivity: Array<Record<string, unknown>> };
-    expect(body.recentActivity).toHaveLength(3);
-    for (const entry of body.recentActivity) {
-      expect(entry).not.toHaveProperty('correction');
-      expect(entry).not.toHaveProperty('corrects');
-    }
+describe('reports and stats count the corrected entries beside unchanged counts', () => {
+  const report = async (path: string) => await (await app.request(`/audit-logs${path}`)).json() as Record<string, any>;
+  const LOGIN = '7b2f0b0e-1111-4222-8333-444455556666';
+  const loginCorrection = `${LOGIN.slice(0, 14)}8${LOGIN.slice(15)}`;
+
+  beforeEach(() => {
+    // The query leaves the correcting entries out (next test), so the rows hold none.
+    state.rows = [
+      row(FIRST, 'device.create'), row(PLAIN, 'device.create'), row(LOGIN, 'user.login'),
+      row(crypto.randomUUID(), 'data.access', { actorId: 'other', actorEmail: 'other@example.test' }),
+    ];
+    state.corrections = [
+      { id: CORRECTION, details: { ...correctionDetails, correctsAction: 'device.create' } },
+      { id: loginCorrection, details: { ...correctionDetails, correctsEntryId: LOGIN, correctsAction: 'user.login', outcome: 'unknown' } },
+    ];
+  });
+
+  it.each(['/reports/user-activity', '/reports/security-events', '/reports/compliance', '/stats'])(
+    '%s does not read a correcting entry as an action', async (path) => {
+      await report(path);
+      const where = render(state.rowWheres[0]);
+      expect(where.sql).toMatch(/"audit_logs"\."action" <> \$\d+/);
+      expect(where.params).toContain('audit.entry.corrected');
+    });
+
+  it('user activity: per person and in total', async () => {
+    const body = await report('/reports/user-activity');
+    expect(body).toMatchObject({ totalUsers: 2, totalEvents: 4, corrected: 2 });
+    const perUser = body.actionsPerUser.map((user: any) => [user.userId, user.actionCount, user.corrected]);
+    expect(perUser).toEqual([['actor', 3, 2], ['other', 1, 0]]);
+    expect(body.topUsers).toEqual(body.actionsPerUser);
+    expect(body.recentActivity.map((entry: any) => [entry.id, entry.correction?.outcome ?? null, entry.corrects]).slice(0, 3))
+      .toEqual([[FIRST, 'not_saved', null], [PLAIN, null, null], [LOGIN, 'unknown', null]]);
+  });
+
+  it('security events: every named count and each action', async () => {
+    const body = await report('/reports/security-events');
+    expect(body).toMatchObject({
+      totalEvents: 1, corrected: 1, loginAttempts: 1, loginAttemptsCorrected: 1,
+      failedLogins: 0, failedLoginsCorrected: 0, permissionChanges: 0, permissionChangesCorrected: 0,
+      byAction: [{ action: 'user.login', count: 1, corrected: 1 }],
+    });
+    expect(body.recentEvents[0]).toMatchObject({ id: LOGIN, correction: { id: loginCorrection, outcome: 'unknown' }, corrects: null });
+  });
+
+  it('compliance: every named count and each action', async () => {
+    const body = await report('/reports/compliance');
+    expect(body).toMatchObject({
+      totalEvents: 3, corrected: 1, dataAccess: 1, dataAccessCorrected: 0,
+      dataChanges: 2, dataChangesCorrected: 1, exports: 0, exportsCorrected: 0,
+      byAction: [{ action: 'device.create', count: 2, corrected: 1 }, { action: 'data.access', count: 1, corrected: 0 }],
+    });
+    expect(body.recentEvents.map((entry: any) => entry.correction?.outcome ?? null)).toEqual(['not_saved', null, null]);
+  });
+
+  it('stats: per category and per person', async () => {
+    const body = await report('/stats');
+    expect(body).toMatchObject({
+      totalEvents: 4, corrected: 2,
+      byCategory: [
+        { category: 'device', count: 2, corrected: 1 },
+        { category: 'authentication', count: 1, corrected: 1 },
+        { category: 'compliance', count: 1, corrected: 0 },
+      ],
+    });
+    expect(body.byUser).toEqual([
+      { userId: 'actor', userName: 'Tech', actionCount: 3, corrected: 2 },
+      { userId: 'other', userName: 'Tech', actionCount: 1, corrected: 0 },
+    ]);
   });
 });
 

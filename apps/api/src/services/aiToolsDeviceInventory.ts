@@ -88,6 +88,8 @@ export function projectDeviceEvent(row: DeviceEventRow) {
     resource: row.resource,
     initiatedBy: row.initiatedBy,
     errorMessage: row.errorMessage,
+    correction: row.correction,
+    corrects: row.corrects,
   };
 }
 
