@@ -1,5 +1,4 @@
 {
-  "quarantine": "In Quarantäne verschieben",
   "notForSource": "Breeze kann das bei Funden von {{source}} nicht tun",
   "notForBreeze": "Das ist bei Funden aus Breeze-Scans nicht möglich",
   "openInVendor": "In {{source}} öffnen",

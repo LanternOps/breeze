@@ -1,5 +1,4 @@
 {
-  "quarantine": "Poner en cuarentena",
   "notForSource": "Breeze no puede hacer esto con los hallazgos de {{source}}",
   "notForBreeze": "Esto no es posible con los hallazgos de los análisis de Breeze",
   "openInVendor": "Abrir en {{source}}",

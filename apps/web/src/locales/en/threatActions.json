@@ -1,5 +1,4 @@
 {
-  "quarantine": "Quarantine",
   "notForSource": "Breeze cannot do this for {{source}} findings",
   "notForBreeze": "This cannot be done for findings of Breeze scans",
   "openInVendor": "Open in {{source}}",

@@ -145,7 +145,8 @@ export function useFindingActions(options: FindingActionsOptions): FindingAction
   /** Read from the store itself: it can have changed since the last render. */
   const heldReason = (action: SentAction, row: FindingRow): string | null => {
     const entry = sentEntries.get(row.key)?.find((each) => each.action === action && each.words.has(wordOf(row)));
-    return entry ? t(entry.unclear ? 'threatActions:held.unclear' : 'threatActions:held.sent') : null;
+    if (!entry) return null;
+    return entry.unclear ? t('threatActions:held.unclear') : t('threatActions:held.sent');
   };
 
   const verdictOf = (action: SentAction, given: FindingRow): true | { reason: string } => {
