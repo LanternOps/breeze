@@ -12,9 +12,18 @@ The unused placeholder text key `threatActions.quarantine` was removed. No paral
 
 ## Pull request
 
-#15749, https://github.com/LanternOps/breeze/pull/15749 (ready, head `a4a4a1bbcc`)
+#15749, https://github.com/LanternOps/breeze/pull/15749 (ready, head `bccc546de7`)
 
 It comes after #15726 (contract, texts, list switch) and #15736 (list groundwork, reading, old addresses), and holds the commits of #15646 because of `lib/edr.ts`. None of the three was on `main` at the last push.
+
+## Round 2: the four points
+
+1. **Question older than the finding:** done. At confirm each row is compared with every list and drawer that shows it (device, organization, action still possible). A changed one is not sent and is told with its own reason in 8 locales; one that no place shows is sent as it was read.
+2. **Finding and device held:** done, in `sendFindingAction`; the row menu knows both holds too. `threatRequests.ts` is unchanged.
+3. **Success of Breeze that says nothing:** done. Without `data.id` of the finding it is told as "may have been sent", held, and the rest of the batch goes on, as in the SentinelOne half.
+4. **Same names in two organizations:** done. "Show all" names the organization when the rows asked about belong to more than one, also when only one of them is told. The toast is unchanged.
+
+For other waves: `findingInFlightReason` in `sendFindingActions.ts` now takes `(row, isTaken)` and answers null when nothing holds the row. No other branch of the feature used it when I looked.
 
 ## What the plan asked for and where it stands
 
@@ -51,22 +60,19 @@ Review run: in-session reviewer subagent, one round: no critical finding, 1 high
 
 ## Checks
 
-On the last head, with `origin/main` merged in:
-- Web tests of the brief and the neighbours (i18n, `lib/__tests__`, `threats/`, dialog, Threats page parts, EDR, `lib/edr`): 95 files, 1798 passed, 1 todo.
-- Type check of `apps/web` (`astro check`): 0 errors, 0 warnings.
+On the last head, which holds `origin/main` and both branches it builds on:
+- Web tests of the brief and the neighbours: 95 files, 1814 passed, 1 todo.
+- `pnpm pre-pr`: 62 passed, 1 failed. The failure is the type check of `@breeze/api`: stopped for lack of memory, no result, left to CI. Lint of the web app, all contract scripts, and the type checks of web, shared and docs passed. The last merge (branch of #15726) came after this run and changed no file.
 
-Just before that merge:
-- `pnpm pre-pr`: 62 passed, 1 failed. The failure is the type check of `@breeze/api`: stopped for lack of memory, no result, left to CI. Lint of the web app, all contract scripts, and the type checks of web, shared and docs passed.
+API contract tests (`npx vitest run contract`): not run, because these waves change nothing they read. I did not wait for CI.
 
-API contract tests (`npx vitest run contract`): not run, because these waves change nothing they read. CI on the pull request had only started when this was written.
+Seen red before the code: W11 29 failing; W12 56; fixes after the first review 8; long names on a phone 2; round 2 15. The test "no place shows it any more" was green from the start, so I broke that rule on purpose and saw it fail.
 
-Seen red before the code: W11 29 failing; W12 56 failing; fixes after the review 8 failing; long names on a phone 2 failing. All for the missing behaviour. One guard test (`keyUsage`) failed on a computed text key; fixed.
-
-By hand with mocked answers, 1280 and 390 px: menu, bulk bar, question, result, "Show all". A double click sent each request once.
+By hand with mocked answers, 1280 and 390 px, before round 2: menu, bulk bar, question, result, "Show all". A double click sent each request once. Round 2 was not looked at in a browser.
 
 ## Refused calls
 
-None. The comment `@strix-security review` was posted, but the tool added its standard footer below that line, so it is not the whole body. If the review does not start, post the line again by hand.
+None. Both times the comment `@strix-security review` was posted, the tool added its standard footer below that line, so it is not the whole body. If the review does not start, post the line again by hand.
 
 ## Not verified
 
@@ -80,6 +86,10 @@ None. The comment `@strix-security review` was posted, but the tool added its st
 1. **When may a finding be sent again after the action failed on the device?** The stored state then does not change, so the same action stays held until the page is loaded again; the reason text says so. To free it by itself, `FindingRow` would need the time of the last failed action. I kept the plan's rule. Recommend adding that field.
 2. **After an unclear answer** the same action also needs a reload. I chose this over a possible second command to a machine.
 
+Both stay as chosen.
+
+3. **New: a list and a drawer that already disagreed when the question was asked** also count as changed, so the finding is not sent. The reason text then is not quite exact, but nothing goes to a device that a place on the page does not agree with, and the list is read again right after. I chose the safe side.
+
 ## What a person should look at once the switch-on wave mounts this
 
 1. Open the threat list and the row menu of one finding of each source: Breeze has Quarantine, Remove, Restore; SentinelOne has Quarantine, Kill, Roll back; Huntress has only "Open in Huntress". Blocked entries show a reason.
@@ -89,7 +99,9 @@ None. The comment `@strix-security review` was posted, but the tool added its st
 5. Send from the drawer and close it before the answer: the list still reads again and the message comes.
 6. Do 2 and 4 at 390 px with a very long threat name: the buttons of the question and of the message stay on the screen.
 7. Sign in without the right to run actions on devices: no action on row or bar.
-8. The old Threats page and EDR page: the question for one threat looks as before.
+8. With the question open, let the finding change (for example quarantine it in another window) and have the list read again, then confirm: it is not sent, and the message says that it changed.
+9. Fail one of two findings with the same name in two organizations: "Show all" names the organization.
+10. The old Threats page and EDR page: the question for one threat looks as before.
 
 ## Working note
 
