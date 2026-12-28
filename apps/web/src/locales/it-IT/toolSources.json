@@ -14,6 +14,8 @@
     "lastDiscovered": "Ultimo rilevamento",
     "never": "Mai",
     "toolCount": "{{enabled}} di {{total}} abilitati",
+    "actionsFor": "Altre azioni per {{name}}",
+    "deleteTitle": "Eliminare la fonte di strumenti “{{name}}”?",
     "loadFailed": "Impossibile caricare le fonti di strumenti."
   },
   "form": {
@@ -137,6 +139,7 @@
     "saved": "Fonte di strumenti salvata.",
     "deleted": "Fonte di strumenti eliminata.",
     "discoveryQueued": "Rilevamento messo in coda.",
+    "rediscoveryNotQueued": "Impossibile mettere in coda il rilevamento. Riprova.",
     "toolUpdated": "Strumento aggiornato.",
     "bulkUpdated": "{{count}} strumenti aggiornati.",
     "testSucceeded": "Chiamata di test riuscita.",

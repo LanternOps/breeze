@@ -14,6 +14,8 @@
     "lastDiscovered": "Último descubrimiento",
     "never": "Nunca",
     "toolCount": "{{enabled}} de {{total}} habilitadas",
+    "actionsFor": "Más acciones para {{name}}",
+    "deleteTitle": "¿Eliminar la fuente de herramientas “{{name}}”?",
     "loadFailed": "No se pudieron cargar las fuentes de herramientas."
   },
   "form": {
@@ -137,6 +139,7 @@
     "saved": "Fuente de herramientas guardada.",
     "deleted": "Fuente de herramientas eliminada.",
     "discoveryQueued": "Descubrimiento puesto en cola.",
+    "rediscoveryNotQueued": "No se pudo poner en cola el descubrimiento. Inténtalo de nuevo.",
     "toolUpdated": "Herramienta actualizada.",
     "bulkUpdated": "{{count}} herramientas actualizadas.",
     "testSucceeded": "La llamada de prueba se realizó correctamente.",

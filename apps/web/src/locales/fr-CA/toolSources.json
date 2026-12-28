@@ -14,6 +14,8 @@
     "lastDiscovered": "Dernière découverte",
     "never": "Jamais",
     "toolCount": "{{enabled}} sur {{total}} activés",
+    "actionsFor": "Autres actions pour {{name}}",
+    "deleteTitle": "Supprimer la source d’outils « {{name}} »?",
     "loadFailed": "Impossible de charger les sources d’outils."
   },
   "form": {
@@ -137,6 +139,7 @@
     "saved": "Source d’outils enregistrée.",
     "deleted": "Source d’outils supprimée.",
     "discoveryQueued": "Découverte mise en file d’attente.",
+    "rediscoveryNotQueued": "Impossible de mettre la découverte en file d’attente. Réessayez.",
     "toolUpdated": "Outil mis à jour.",
     "bulkUpdated": "{{count}} outils mis à jour.",
     "testSucceeded": "L’appel de test a réussi.",

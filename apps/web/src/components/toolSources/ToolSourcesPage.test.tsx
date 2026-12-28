@@ -7,21 +7,25 @@
  * source must land on its detail page — a freshly created source has a
  * discovery job queued and nothing to show in the list yet.
  */
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
+const showToast = vi.hoisted(() => vi.fn());
+vi.mock('../shared/Toast', () => ({ showToast }));
 const api = vi.hoisted(() => ({
   listToolSources: vi.fn(),
   createToolSource: vi.fn(),
   updateToolSource: vi.fn(),
+  deleteToolSource: vi.fn(),
+  discoverToolSource: vi.fn(),
 }));
+const viewer = vi.hoisted(() => ({ user: { canManagePartnerWide: true, permissions: [] as { resource: string; action: string }[] } }));
 vi.mock('./api', () => api);
 vi.mock('../../stores/auth', () => ({
+  registerOrgIdProvider: vi.fn(),
   fetchWithAuth: vi.fn(),
-  useAuthStore: (selector: (s: { user: { canManagePartnerWide: boolean } }) => unknown) =>
-    selector({ user: { canManagePartnerWide: true } }),
+  useAuthStore: (selector: (s: typeof viewer) => unknown) => selector(viewer),
 }));
 vi.mock('../../stores/orgStore', () => ({
   useOrgStore: (selector: (s: { currentOrgId: string | null }) => unknown) => selector({ currentOrgId: 'org-1' }),
@@ -59,6 +63,9 @@ function source(overrides: Record<string, unknown> = {}) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  viewer.user = { canManagePartnerWide: true, permissions: [{ resource: 'tool_sources', action: 'write' }] };
+  api.deleteToolSource.mockResolvedValue(undefined);
+  api.discoverToolSource.mockResolvedValue({});
   api.listToolSources.mockResolvedValue([source()]);
   api.createToolSource.mockResolvedValue(source({ id: 's-new' }));
 });
@@ -99,6 +106,85 @@ describe('ToolSourcesPage', () => {
     api.listToolSources.mockRejectedValue(new ActionError('HTTP 403', 403));
     render(<ToolSourcesPage />);
     expect(await screen.findByTestId('tool-sources-error')).toHaveTextContent('Access denied');
+  });
+
+  describe('the actions of a row', () => {
+    const openMenu = async (user: ReturnType<typeof userEvent.setup>, id = 's-1') => {
+      const row = await screen.findByTestId(`tool-source-row-${id}`);
+      await user.click(within(row).getByRole('button'));
+    };
+
+    it('re-discovers the source of the row and says so', async () => {
+      const user = userEvent.setup();
+      render(<ToolSourcesPage />);
+      await openMenu(user);
+      await user.click(screen.getByRole('menuitem', { name: /Re-discover tools/ }));
+      await waitFor(() => expect(api.discoverToolSource).toHaveBeenCalledTimes(1));
+      expect(api.discoverToolSource.mock.calls[0]![1]).toBe('s-1');
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message: 'Discovery queued.' })));
+    });
+
+    it('warns, and claims no success, when the discovery could not be queued', async () => {
+      api.discoverToolSource.mockResolvedValue({ warning: 'discovery_not_queued' });
+      const user = userEvent.setup();
+      render(<ToolSourcesPage />);
+      await openMenu(user);
+      await user.click(screen.getByRole('menuitem', { name: /Re-discover tools/ }));
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning', message: 'Discovery could not be queued. Try again.' })));
+      expect(showToast).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
+    });
+
+    it('edits the source here, and the row shows what was saved', async () => {
+      api.updateToolSource.mockResolvedValue(source({ name: 'Hudu EU', toolCount: 0, enabledToolCount: 0 }));
+      const user = userEvent.setup();
+      render(<ToolSourcesPage />);
+      await openMenu(user);
+      await user.click(screen.getByRole('menuitem', { name: 'Edit' }));
+      expect(screen.getByTestId('tool-source-name')).toHaveValue('Hudu');
+      await user.type(screen.getByTestId('tool-source-name'), ' EU');
+      await user.click(screen.getByTestId('tool-source-submit'));
+      await waitFor(() => expect(screen.getByTestId('tool-source-row-s-1')).toHaveTextContent('Hudu EU'));
+      expect(screen.getByTestId('tool-source-row-s-1')).toHaveTextContent('2 of 4 enabled');
+      expect(screen.queryByTestId('tool-source-name')).toBeNull();
+    });
+
+    it('asks before it deletes, naming the source, and then takes its row away', async () => {
+      api.listToolSources.mockResolvedValue([source(), source({ id: 's-2', name: 'Docs' })]);
+      const user = userEvent.setup();
+      render(<ToolSourcesPage />);
+      await openMenu(user);
+      await user.click(screen.getByRole('menuitem', { name: 'Delete' }));
+      const dialog = await screen.findByTestId('tool-source-delete-dialog');
+      expect(dialog).toHaveTextContent('Hudu');
+      expect(api.deleteToolSource).not.toHaveBeenCalled();
+      await user.click(screen.getByTestId('tool-source-delete-confirm'));
+      await waitFor(() => expect(screen.queryByTestId('tool-source-row-s-1')).toBeNull());
+      expect(api.deleteToolSource.mock.calls[0]![1]).toBe('s-1');
+      expect(screen.getByTestId('tool-source-row-s-2')).toBeInTheDocument();
+    });
+
+    it('keeps the row when the deletion is refused', async () => {
+      api.deleteToolSource.mockRejectedValue(new ActionError('HTTP 403', 403));
+      const user = userEvent.setup();
+      render(<ToolSourcesPage />);
+      await openMenu(user);
+      await user.click(screen.getByRole('menuitem', { name: 'Delete' }));
+      await user.click(await screen.findByTestId('tool-source-delete-confirm'));
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
+      expect(screen.getByTestId('tool-source-row-s-1')).toBeInTheDocument();
+    });
+
+    it('offers them only to someone who may change the source', async () => {
+      api.listToolSources.mockResolvedValue([source(), source({ id: 's-2', name: 'Docs', orgId: 'org-1', partnerId: null })]);
+      viewer.user = { ...viewer.user, canManagePartnerWide: false };
+      const { unmount } = render(<ToolSourcesPage />);
+      expect(within(await screen.findByTestId('tool-source-row-s-1')).queryByRole('button')).toBeNull();
+      expect(within(screen.getByTestId('tool-source-row-s-2')).getByRole('button')).toBeInTheDocument();
+      unmount();
+      viewer.user = { canManagePartnerWide: true, permissions: [{ resource: 'tool_sources', action: 'read' }] };
+      render(<ToolSourcesPage />);
+      expect(within(await screen.findByTestId('tool-source-row-s-2')).queryByRole('button')).toBeNull();
+    });
   });
 
   it('creating a source navigates to its detail page, where discovery becomes visible', async () => {

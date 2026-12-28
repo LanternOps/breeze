@@ -98,7 +98,7 @@ export default function ToolSourceDetail({ sourceId }: { sourceId: string }) {
         successMessage: (result) => result?.warning ? '' : t('toasts.discoveryQueued'),
       });
       if (result?.warning === 'discovery_not_queued') {
-        showToast({ type: 'warning', message: t('toasts.discoveryNotQueued') });
+        showToast({ type: 'warning', message: t('toasts.rediscoveryNotQueued') });
         return;
       }
     } catch (err) {
