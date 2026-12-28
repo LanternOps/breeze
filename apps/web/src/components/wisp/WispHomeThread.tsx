@@ -1,5 +1,5 @@
 import { scrollWithinNearest } from '@/lib/scrollWithin';
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type Dispatch, type SetStateAction } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Dispatch, type SetStateAction } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Flag, Plus } from 'lucide-react';
 import { isPinnedLink } from '@/lib/wispLinksApi';
@@ -57,6 +57,12 @@ async function bindWispSession(wisp: Wisp, shownHere: string | null, lastSession
 function boundTo(wisp: Wisp): boolean {
   const bound = useAiStore.getState();
   return bound.wisp?.threadId === wisp.threadId && bound.sessionId !== null;
+}
+
+/** The store holds a conversation, and it is not this thread's. */
+function heldByAnother(wisp: Wisp): boolean {
+  const { sessionId, wisp: bound } = useAiStore.getState();
+  return sessionId !== null && bound?.threadId !== wisp.threadId;
 }
 
 /**
@@ -132,6 +138,8 @@ export default function WispHomeThread({
   const { t } = useTranslation('ai');
   const active = wisp.status === 'active';
   const [binding, setBinding] = useState<Binding>('binding');
+  /** The server's reason when `binding` is 'failed', kept: other surfaces clear the store's error. */
+  const [openError, setOpenError] = useState<string | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const attempt = useRef(0);
   // Read at bind time only: a poll reporting a newer last session must not rebind a live thread.
@@ -158,11 +166,16 @@ export default function WispHomeThread({
   const rebind = (bind: () => Promise<boolean>, shown: 'binding' | 'reopening' = 'binding') => {
     const token = ++attempt.current;
     setBinding(shown);
+    setOpenError(null);
     void bind()
       .then((ok) => {
         if (token !== attempt.current) return;
+        // Another chat picked while this one opened: nothing failed, the store has moved on.
+        if (ok || heldByAnother(wisp)) { setBinding('live'); return; }
         // Read the refusal now: the shared store's error is cleared by other surfaces (Dismiss in the panel).
-        setBinding(ok ? 'live' : useAiStore.getState().errorCode === 'ai_not_configured' ? 'not_configured' : 'failed');
+        const refusal = useAiStore.getState();
+        setOpenError(refusal.error);
+        setBinding(refusal.errorCode === 'ai_not_configured' ? 'not_configured' : 'failed');
       })
       .catch((err: unknown) => {
         console.error('[WispHomeThread] opening the Wisp session failed', err);
@@ -180,12 +193,25 @@ export default function WispHomeThread({
 
   // The panel (or another tab of the store) moved the chat to another conversation: say so rather than show it here.
   const showingThisThread = storeThreadId === wisp.threadId;
+  // The store also drops the thread when the server refuses its next session.
+  // Then it holds nothing and the refusal's error: that is a failure, not the
+  // panel moving on. Judged once, as the thread goes: a later error belongs to
+  // whatever the panel shows by then.
+  const dropped = active && binding === 'live' && !showingThisThread;
+  const judgedDrop = useRef(false);
+  useLayoutEffect(() => {
+    if (dropped && !judgedDrop.current && storeSessionId === null && (error !== null || errorCode !== null)) {
+      setOpenError(error);
+      setBinding('failed');
+    }
+    judgedDrop.current = dropped;
+  }, [dropped, storeSessionId, error, errorCode]);
 
   // Live: everything but the store's session. Paused, no model provider, or a
   // conversation that cannot be opened here: the whole history, read-only.
   // Ended or still opening: nothing.
   const live = active && binding === 'live' && showingThisThread;
-  const notOpen = active && (binding === 'failed' || (binding === 'live' && !showingThisThread));
+  const notOpen = dropped || (active && binding === 'failed');
   const readOnly = wisp.status === 'paused' || notOpen || (active && (binding === 'not_configured' || binding === 'reopening'));
   const target = useMemo<TimelineTarget>(() => {
     if (readOnly) return { threadId: wisp.threadId, excludeSessionId: null };
@@ -433,7 +459,7 @@ export default function WispHomeThread({
         historyOnly(
           <div className="space-y-2 rounded-2xl border px-4 py-3 text-sm" data-testid="wisp-home-thread-failed">
             {binding === 'failed'
-              ? <p className="text-destructive">{t('wisp.home.threadOpenFailed')}</p>
+              ? <p className="text-destructive">{t('wisp.home.threadOpenFailed')}{openError && ` ${openError}`}</p>
               : <p className="text-muted-foreground">{t('wisp.home.threadMoved')}</p>}
             <button
               type="button"

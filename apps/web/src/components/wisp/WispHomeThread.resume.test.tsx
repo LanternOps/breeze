@@ -158,3 +158,59 @@ describe('Try again', () => {
     await waitFor(() => expect(bound()).toBe('s-new-1'));
   });
 });
+
+describe('why the conversation is not open here', () => {
+  const MOVED = 'The side panel has moved on from this conversation.';
+  const FAILED = 'Could not open the conversation.';
+  const start = async () => {
+    render(view(null));
+    await screen.findByTestId('composer');
+  };
+
+  it.each([
+    ['wisp_disabled', 'Wisp is off for this partner', 404],
+    ['grant_inactive', 'The Wisp grant is not active', 409],
+  ])('a refused next session (%s) says that it could not be opened and why, not that the panel moved on', async (code, error, status) => {
+    await start();
+    refuseCreate = () => json({ error, code }, status);
+    await act(async () => { await useAiStore.getState().createSession({ wispGrantId: 'g-1' }); });
+    const notice = await screen.findByTestId('wisp-home-thread-failed');
+    expect(notice).toHaveTextContent(FAILED);
+    expect(notice).toHaveTextContent(error);
+    expect(notice).not.toHaveTextContent(MOVED);
+    expect(screen.getByTestId('wisp-home-thread-retry')).toHaveTextContent('Try again');
+
+    // Dismissing the error in the panel does not turn it into "moved on".
+    act(() => useAiStore.getState().clearError());
+    expect(notice).toHaveTextContent(error);
+    expect(notice).not.toHaveTextContent(MOVED);
+  });
+
+  it('a first open that is refused says why', async () => {
+    refuseCreate = () => json({ error: 'The Wisp grant is not active', code: 'grant_inactive' }, 409);
+    render(view(null));
+    expect(await screen.findByTestId('wisp-home-thread-failed')).toHaveTextContent('The Wisp grant is not active');
+  });
+
+  it('another chat picked while the conversation opens is "moved on", not a failure', async () => {
+    let answer!: (r: Response) => void;
+    const held = new Promise<Response>((r) => { answer = r; });
+    refuseCreate = () => held as unknown as Response;
+    render(view(null));
+    await screen.findByTestId('wisp-home-thread-binding');
+    await pickInPanel('s-plain');
+    await act(async () => { answer(json({ id: 's-late', orgId: null })); });
+    const notice = await screen.findByTestId('wisp-home-thread-failed');
+    expect(notice).toHaveTextContent(MOVED);
+    expect(notice).not.toHaveTextContent(FAILED);
+  });
+
+  it('the panel leaving Wisp for its own empty tab is "moved on", also after an error in that tab', async () => {
+    await start();
+    await act(async () => { await useAiStore.getState().selectPanelTab('session'); });
+    expect(await screen.findByTestId('wisp-home-thread-failed')).toHaveTextContent(MOVED);
+    act(() => useAiStore.setState({ error: 'Failed to create session' }));
+    expect(screen.getByTestId('wisp-home-thread-failed')).toHaveTextContent(MOVED);
+    expect(screen.getByTestId('wisp-home-thread-failed')).not.toHaveTextContent('Failed to create session');
+  });
+});
