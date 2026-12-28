@@ -3,7 +3,8 @@ import "@/lib/i18n";
 import { useCallback, useMemo, useState } from "react";
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
 import { CircleDashed, ShieldCheck, ShieldOff, ShieldQuestion } from "lucide-react";
-import { cn, formatNumber } from "@/lib/utils";
+import { formatNumber } from "@/lib/utils";
+import { claimSamePageHashClick } from "../../lib/samePageHashClick";
 import { loadDeviceListCounts } from "../../lib/deviceList/deviceListClient";
 import AccessDenied from "../shared/AccessDenied";
 import ReadFailed from "../shared/ReadFailed";
@@ -21,19 +22,12 @@ import {
   antivirusQuickFilters,
   providerLabel,
 } from "./antivirusDeviceList";
-import { ANTIVIRUS_PROVIDERS } from "./antivirusProviders";
+import { ANTIVIRUS_PROVIDERS, ANTIVIRUS_PROVIDER_COLORS } from "./antivirusProviders";
+import { securityListHref } from "./securityListHref";
 import { SecurityDeviceList, SummaryTiles, useListAccessDenied, useSummaryRead } from "./securityDeviceList";
 import { percentOf, reportingDevices, useSecurityListContext, useSecurityTiles } from "./securityTiles";
 
 const LIST_TEST_ID = "antivirus-list";
-
-const PIE_COLORS = ["#22c55e", "#3b82f6", "#f59e0b", "#8b5cf6"];
-const PIE_DOT_CLASSES = [
-  "bg-green-500",
-  "bg-blue-500",
-  "bg-amber-500",
-  "bg-violet-500",
-];
 
 /** Devices per provider id, over the list's devices for the scope. */
 type ProviderCounts = Record<string, number>;
@@ -108,6 +102,8 @@ export default function AntivirusPage() {
   // Without the tiles every tile is an em dash, never a 0 (#2472). Coverage is
   // protected of the devices that sent a report: "Not reported" stands beside it.
   const stat = (value: number | undefined) => (tiles && value !== undefined ? formatNumber(value) : "—");
+  // A number that was read leads to its devices in the list below.
+  const listHref = (key: keyof typeof ANTIVIRUS_TILES) => (tiles ? securityListHref("/security/antivirus", ANTIVIRUS_TILES[key]) : undefined);
   const coveragePercent = tiles ? percentOf(tiles.protected, reportingDevices(tiles)) : 0;
   const providers = providerCounts
     ? ANTIVIRUS_PROVIDERS.filter((p) => (providerCounts[p.id] ?? 0) > 0).map((p) => ({ ...p, deviceCount: providerCounts[p.id]! }))
@@ -124,12 +120,14 @@ export default function AntivirusPage() {
           icon={ShieldCheck}
           label={t("securityAntivirusPage.totalDevices")}
           testId="antivirus-stat-total"
+          href={listHref("total")}
           value={stat(tiles?.total)}
         />
         <SecurityStatCard
           icon={ShieldCheck}
           label={t("securityAntivirusPage.protected")}
           testId="antivirus-stat-protected"
+          href={listHref("protected")}
           value={stat(tiles?.protected)}
           variant={tiles ? "success" : "default"}
         />
@@ -137,6 +135,7 @@ export default function AntivirusPage() {
           icon={ShieldOff}
           label={t("securityAntivirusPage.unprotected")}
           testId="antivirus-stat-unprotected"
+          href={listHref("unprotected")}
           value={stat(tiles?.unprotected)}
           variant={tiles ? "danger" : "default"}
         />
@@ -144,12 +143,14 @@ export default function AntivirusPage() {
           icon={ShieldQuestion}
           label={t("securityAntivirusPage.statusUnknown")}
           testId="antivirus-stat-unknown"
+          href={listHref("unknown")}
           value={stat(tiles?.unknown)}
         />
         <SecurityStatCard
           icon={CircleDashed}
           label={t("security:securityDeviceList.notReported")}
           testId="antivirus-stat-not-reported"
+          href={listHref("notReported")}
           value={stat(tiles?.notReported)}
         />
         <SecurityStatCard
@@ -184,8 +185,8 @@ export default function AntivirusPage() {
               <ResponsiveContainer width="100%" height="100%">
                 <PieChart>
                   <Pie data={pieData} dataKey="value" nameKey="name" cx="50%" cy="50%" outerRadius={52}>
-                    {pieData.map((_, i) => (
-                      <Cell key={i} fill={PIE_COLORS[i % PIE_COLORS.length]} />
+                    {providers.map((p) => (
+                      <Cell key={p.id} fill={ANTIVIRUS_PROVIDER_COLORS[p.id]} />
                     ))}
                   </Pie>
                   <Tooltip wrapperClassName="chart-tooltip" />
@@ -193,11 +194,19 @@ export default function AntivirusPage() {
               </ResponsiveContainer>
             </div>
             <ul className="grid min-w-0 flex-1 gap-x-6 gap-y-2 sm:grid-cols-2 xl:grid-cols-4">
-              {providers.map((p, i) => (
+              {providers.map((p) => (
                 <li key={p.id} className="flex min-w-0 items-center justify-between gap-2 text-sm" data-testid={`antivirus-provider-count-${p.id}`}>
                   <span className="flex min-w-0 items-center gap-2">
-                    <span className={cn("h-2.5 w-2.5 shrink-0 rounded-full", PIE_DOT_CLASSES[i % PIE_DOT_CLASSES.length])} />
-                    <span className="truncate">{providerLabel(t, p)}</span>
+                    <svg viewBox="0 0 10 10" className="h-2.5 w-2.5 shrink-0" aria-hidden="true">
+                      <circle cx="5" cy="5" r="5" fill={ANTIVIRUS_PROVIDER_COLORS[p.id]} />
+                    </svg>
+                    <a
+                      href={securityListHref("/security/antivirus", { field: "securityStatus.provider", operator: "equals", value: p.id })}
+                      onClick={(event) => claimSamePageHashClick(event)}
+                      className="truncate underline decoration-border underline-offset-4 hover:decoration-current"
+                    >
+                      {providerLabel(t, p)}
+                    </a>
                   </span>
                   <span className="font-medium tabular-nums">{formatNumber(p.deviceCount)}</span>
                 </li>
