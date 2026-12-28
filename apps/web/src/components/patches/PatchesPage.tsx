@@ -46,7 +46,7 @@ import { LoadErrorState, LoadingState, StateRegion, loadErrorFromStatus, loadErr
 import ReadFailed from '../shared/ReadFailed';
 import { keepHashAcrossOrgSwitch } from '../../lib/orgSwitch';
 import {
-  NEW_RING, openJobFromHash, orgAgnosticPatchesHash, parsePatchesHash, ringEditorFromHash,
+  NEW_RING, carriesRing, openJobFromHash, orgAgnosticPatchesHash, parsePatchesHash, ringEditorFromHash,
   withOpenJob, withOpenPatch, withPatchesTab, withRing, withRingEditor, type PatchesTab,
 } from './patchesHash';
 import { usePatchListLinks } from './usePatchListLinks';
@@ -210,9 +210,12 @@ export default function PatchesPage() {
   const [activeTab, setActiveTabState] = useState<TabKey>('compliance');
   // The ring lives in the hash (`&ring=`, or the held filter's `&held=`), so a
   // reload keeps it. Used only once the user is known to be let near the rings.
-  const [hashRingId, setHashRingId] = useHashState<string | null>(null, (hash) => parsePatchesHash(hash).ringId);
+  // The address of a tab that is not narrowed to a ring names none, and says nothing of the
+  // chosen one: a job or the ring editor is opened and left without a new read of the patches.
+  const hashRingRef = useRef<string | null>(null);
+  const [hashRingId, setHashRingId] = useHashState<string | null>(null, (hash) =>
+    carriesRing(parsePatchesHash(hash).tab) ? parsePatchesHash(hash).ringId : hashRingRef.current);
   const selectedRingId = canManageRings ? hashRingId : null;
-  const hashRingRef = useRef(hashRingId);
   hashRingRef.current = hashRingId;
   // `&job=<job id>`: a patch job, open over the Jobs or the Compliance tab.
   const [selectedJobId, setSelectedJobId] = useHashState<string | null>(null, openJobFromHash);
@@ -962,8 +965,6 @@ export default function PatchesPage() {
         successMessage: isEditing ? t('patchesPage.toast.ringSaved') : t('patchesPage.toast.ringCreated'),
         onUnauthorized: () => void navigateTo('/login', { replace: true }),
       });
-      await fetchRings();
-      return true;
     } catch (err) {
       // runAction already toasted (and 401 already redirected). The form stays open.
       if (!(err instanceof ActionError)) {
@@ -971,6 +972,9 @@ export default function PatchesPage() {
       }
       return false;
     }
+    // Not waited for: the ring is saved, whatever comes of this.
+    void fetchRings();
+    return true;
   };
 
   const executeRingDelete = async (ring: UpdateRingItem) => {
@@ -996,7 +1000,7 @@ export default function PatchesPage() {
 
   // In place of the editor's entry: Back must not open the form that was just saved.
   const closeSavedRing = () => {
-    writeHash(withRingEditor(null));
+    writeHash(withPatchesTab(window.location.hash, 'rings', null));
     setRingEditorTarget(null);
   };
 

@@ -79,7 +79,7 @@ export default function PatchJobsList({ onSelectJob }: PatchJobsListProps) {
     showPage(next);
     replaceUrl(`${window.location.pathname}${window.location.search}${withJobsPage(window.location.hash, next)}`);
   };
-  const showOrg = useOrgScope().scope === 'all';
+  const scope = useOrgScope();
   const organizations = useOrgStore((state) => state.organizations);
   const organizationsLoaded = useOrgStore((state) => state.organizationsLoaded);
   const read = useRead(`/patches/jobs?page=${page}&limit=${JOBS_PAGE_LIMIT}`, loadJobs);
@@ -111,7 +111,11 @@ export default function PatchJobsList({ onSelectJob }: PatchJobsListProps) {
 
   const renderDate = (value: string | null) => (value ? formatDateTime(value) : t('patchJobsList.notScheduled'));
 
-  const drawJobs = (jobs: PatchJobRow[]) => (
+  const drawJobs = (jobs: PatchJobRow[]) => {
+    // The list can hold jobs of other organizations than the selected one: then each is named.
+    const showOrg = scope.scope === 'all'
+      || (scope.scope === 'org' && jobs.some((job) => job.orgId !== null && job.orgId !== scope.orgId));
+    return (
       <ResponsiveTable
         table={
           <table className="w-full text-sm" data-testid="patch-jobs-table">
@@ -173,7 +177,8 @@ export default function PatchJobsList({ onSelectJob }: PatchJobsListProps) {
           </>
         }
       />
-  );
+    );
+  };
 
   return (
     <div className="space-y-4">

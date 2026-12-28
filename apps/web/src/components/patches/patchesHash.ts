@@ -99,6 +99,9 @@ function pickMissingPatch(hash: string): MissingPatch | null {
   return { id: UUID.test(id) ? id : null };
 }
 
+/** Whether the tab is narrowed to the ring its address names; an address without a tab is the compliance tab. */
+export const carriesRing = (tab: PatchesTab | null): boolean => tab === null || tab === 'patches' || tab === 'compliance';
+
 /** `hash` may carry the leading `#` or not (useHashState strips it). */
 export function parsePatchesHash(hash: string): PatchesHashState {
   const { tab, selection, params } = parseHashGrammar(hash, PATCHES_TABS);
@@ -106,7 +109,6 @@ export function parsePatchesHash(hash: string): PatchesHashState {
   const ring = params.ring?.[0];
   // The tab's own filter: on any other tab it means nothing.
   const heldRingId = tab === 'patches' && held && UUID.test(held) ? held : null;
-  const ringTab = tab === null || tab === 'patches' || tab === 'compliance';
   return {
     tab: tab as PatchesTab | null,
     selection,
@@ -114,7 +116,7 @@ export function parsePatchesHash(hash: string): PatchesHashState {
     vendorState: pickFrom(VENDOR_UPDATE_STATES, params.state),
     vendorLane: pickFrom(OEM_LANES, params.lane),
     heldRingId,
-    ringId: heldRingId ?? (ringTab && ring && UUID.test(ring) ? ring : null),
+    ringId: heldRingId ?? (carriesRing(tab as PatchesTab | null) && ring && UUID.test(ring) ? ring : null),
     // The compliance tab's own filter, which is also the tab of a hash that names none.
     missingPatch: tab === null || tab === 'compliance' ? pickMissingPatch(hash) : null,
   };
@@ -296,7 +298,7 @@ export function withOpenPatch(hash: string, patchId: string | null): string {
 export function withPatchesTab(hash: string, tab: PatchesTab, ringId: string | null): string {
   return joined([
     ...(tab === 'compliance' ? [] : [tab]),
-    ...(ringId && (tab === 'patches' || tab === 'compliance') ? [`ring=${encodeURIComponent(ringId)}`] : []),
+    ...(ringId && carriesRing(tab) ? [`ring=${encodeURIComponent(ringId)}`] : []),
     ...segmentsOf(hash).filter((segment) => isPatchListKey(segment) && !isPageKey(segment)),
   ]);
 }

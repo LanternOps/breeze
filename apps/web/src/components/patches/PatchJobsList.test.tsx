@@ -77,7 +77,19 @@ describe('PatchJobsList', () => {
     expect(within(screen.getByTestId('responsive-table-cards')).getByRole('link', { name: 'Acme Corp' })).toBeInTheDocument();
   });
 
-  it('has no organization column with one organization selected', async () => {
+  it('names the organizations as soon as a job is of another one than the selected', async () => {
+    useOrgStore.setState({ organizations: [{ id: 'org-1', name: 'Acme Corp' }, { id: 'org-2', name: 'Birch Ltd' }] } as never);
+    fetchMock.mockResolvedValue(makeJsonResponse({
+      data: [{ ...JOB_1, orgId: 'org-1' }, { ...JOB_2, orgId: 'org-2' }], pagination: { total: 2 },
+    }));
+    render(<PatchJobsList onSelectJob={vi.fn()} />);
+    const table = within(await screen.findByTestId('patch-jobs-table'));
+    expect(within(table.getByTestId('patch-job-row-job-1')).getByText('Acme Corp')).toBeInTheDocument();
+    expect(within(table.getByTestId('patch-job-row-job-2')).getByText('Birch Ltd')).toBeInTheDocument();
+    expect(within(screen.getByTestId('responsive-table-cards')).getByText('Birch Ltd')).toBeInTheDocument();
+  });
+
+  it('has no organization column while every job is of the selected organization', async () => {
     fetchMock.mockResolvedValue(makeJsonResponse({ data: [{ ...JOB_1, orgId: 'org-1' }], pagination: { total: 1 } }));
     render(<PatchJobsList onSelectJob={vi.fn()} />);
     await screen.findByTestId('patch-jobs-table');

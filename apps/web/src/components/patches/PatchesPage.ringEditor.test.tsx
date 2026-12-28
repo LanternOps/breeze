@@ -22,12 +22,14 @@ import PatchesPage from './PatchesPage';
 import RingEditor from './RingEditor';
 import { showToast } from '../shared/Toast';
 import { fetchWithAuth } from '../../stores/auth';
+import { applyOrgSwitch } from '../../lib/orgSwitch';
 import { useUiStore } from '../../stores/uiStore';
 
 vi.mock('./PatchComplianceDeviceList', () => ({ PatchComplianceDeviceList: () => null }));
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), useAuthStore: (sel: (s: unknown) => unknown) => sel({ user: { canManagePartnerWide: access.partnerWide } }) }));
+const orgStore = vi.hoisted(() => ({ selectOrganization: vi.fn(), recordRecentOrg: vi.fn() }));
 vi.mock('../../stores/orgStore', () => {
-  const read = () => ({ currentOrgId: null, organizations: [] });
+  const read = () => ({ currentOrgId: null, organizations: [], ...orgStore });
   return { useOrgStore: Object.assign(read, { getState: read }) };
 });
 vi.mock('../../lib/authScope', () => {
@@ -229,6 +231,43 @@ describe('PatchesPage ring editor and Back (#14905)', () => {
     expect(editor()).not.toBeInTheDocument();
     expect(await screen.findByTestId('ring-edit-ring-1')).toBeInTheDocument();
   });
+
+  it.each([
+    ['Back', () => { window.history.back(); }],
+    ['Cancel', () => { fireEvent.click(screen.getByRole('button', { name: /^cancel$/i })); }],
+    ['the link to the list', () => { fireEvent.click(screen.getByTestId('ring-editor-back')); }],
+  ])('does not open the discarded form again on the next Back: %s', async (_label, leave) => {
+    render(<PatchesPage />);
+    await go('#rings');
+    await go('#rings/new');
+    fireEvent.change(nameInput(), { target: { value: 'Pilot' } });
+    await waitFor(() => expect(useUiStore.getState().dirtyFormCount).toBe(1));
+    leave();
+    fireEvent.click(await screen.findByTestId('discard-ring-changes-confirm'));
+    await settle();
+    expect(window.location.hash).toBe('#rings');
+    expect(editor()).not.toBeInTheDocument();
+    window.history.back();
+    await settle();
+    expect(editor()).not.toBeInTheDocument();
+  });
+
+  it('stays with the input when Back leads to another page and the person stays', async () => {
+    const ask = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    window.history.replaceState({ index: 1 }, '', '/devices');
+    window.history.pushState({ index: 2 }, '', '/patches#rings/new');
+    render(<PatchesPage />);
+    fireEvent.change(await screen.findByPlaceholderText('e.g. Pilot, Broad'), { target: { value: 'Pilot' } });
+    await waitFor(() => expect(useUiStore.getState().dirtyFormCount).toBe(1));
+    window.history.back();
+    await settle();
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(window.location.pathname + window.location.hash).toBe('/patches#rings/new');
+    expect(nameInput().value).toBe('Pilot');
+    expect(discardDialog()).not.toBeInTheDocument();
+    expect(reread).not.toHaveBeenCalled();
+    ask.mockRestore();
+  });
 });
 
 describe('PatchesPage ring editor unsaved changes guard (#12305)', () => {
@@ -349,6 +388,77 @@ describe('PatchesPage ring editor unsaved changes guard (#12305)', () => {
     await act(async () => { answer(json({ data: RING })); });
     await waitFor(() => expect(screen.getByTestId('patch-tab-jobs')).toHaveAttribute('aria-current', 'page'));
     expect(window.location.hash).toBe('#jobs');
+  });
+
+  it('is saved as soon as the server says so, also while the rings are read again', async () => {
+    let reads = 0;
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url === '/update-rings' && init?.method === 'POST') return json({ data: RING });
+      if (url === '/update-rings') return ++reads > 1 ? new Promise<Response>(() => {}) : json({ data: [] });
+      if (url.startsWith('/patches')) return json({ data: [] });
+      return json({}, false, 404);
+    });
+    await openAndType();
+    fireEvent.click(screen.getByTestId('ring-form-submit'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' })));
+    await waitFor(() => expect(editor()).not.toBeInTheDocument());
+    expect(reads).toBe(2);
+    expect(useUiStore.getState().dirtyFormCount).toBe(0);
+    const reload = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(reload);
+    expect(reload.defaultPrevented).toBe(false);
+  });
+
+  it('keeps the search of the patches list when a ring is saved', async () => {
+    window.history.replaceState({}, '', '/patches#rings&patches.q=edge');
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input);
+      return url === '/update-rings' || url.startsWith('/patches') ? json({ data: [] }) : json({}, false, 404);
+    });
+    await openAndType();
+    fireEvent.click(screen.getByTestId('ring-form-submit'));
+    await waitFor(() => expect(editor()).not.toBeInTheDocument());
+    expect(window.location.hash).toBe('#rings&patches.q=edge');
+  });
+
+  it('keeps the search of the patches list when the input is discarded', async () => {
+    window.history.replaceState({}, '', '/patches#rings&patches.q=edge');
+    await openAndType();
+    fireEvent.click(screen.getByRole('button', { name: /^cancel$/i }));
+    fireEvent.click(await screen.findByTestId('discard-ring-changes-confirm'));
+    await waitFor(() => expect(editor()).not.toBeInTheDocument());
+    expect(window.location.hash).toBe('#rings&patches.q=edge');
+  });
+
+  it('asks before a reload with unsaved input, and opens the ring again after it', async () => {
+    serve(() => json({ data: [RING] }));
+    window.history.replaceState({}, '', '/patches#rings/ring-1');
+    const first = render(<PatchesPage />);
+    await waitFor(() => expect(nameInput().value).toBe('Pilot'));
+    const reload = () => {
+      const event = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    expect(reload()).toBe(false);
+    fireEvent.change(nameInput(), { target: { value: 'Pilot two' } });
+    await waitFor(() => expect(reload()).toBe(true));
+    first.unmount();
+    render(<PatchesPage />);
+    await waitFor(() => expect(nameInput().value).toBe('Pilot'));
+    expect(window.location.hash).toBe('#rings/ring-1');
+  });
+
+  it('asks before another organization is chosen, and stays with the input and the organization', async () => {
+    const ask = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    await openAndType();
+    await act(async () => { await applyOrgSwitch('org-2', 'Switched'); });
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(orgStore.selectOrganization).not.toHaveBeenCalled();
+    expect(nameInput().value).toBe('Pilot');
+    expect(window.location.hash).toBe('#rings/new');
+    ask.mockRestore();
   });
 });
 

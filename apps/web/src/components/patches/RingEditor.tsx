@@ -1,14 +1,15 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import { ArrowLeft } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { replaceUrl, seedRouterHistoryState } from '../../lib/replaceUrl';
+import { URL_CHANGE_EVENT, replaceUrl, seedRouterHistoryState } from '../../lib/replaceUrl';
+import { claimSamePageHistory } from '../../lib/samePageHistory';
 import { useUnsavedGuard } from '../settings/partnerSettings/useUnsavedGuard';
 import HashLink from '../shared/HashLink';
 import { PageHeader } from '../shared/PageHeader';
 import { AccessDenied, LoadErrorState, LoadingState, NotFoundState, StateRegion, type LoadError } from '../shared/states';
 import UpdateRingForm, { DiscardRingChangesDialog, type UpdateRingFormValues } from './UpdateRingForm';
 import type { RingHeldCount, UpdateRingItem } from './UpdateRingList';
-import { NEW_RING, ringEditorFromHash, withRingEditor } from './patchesHash';
+import { NEW_RING, adoptPatchListLink, ringEditorFromHash, withRingEditor } from './patchesHash';
 
 type Props = {
   /** The ring the address names, or `NEW_RING`. Mount with it as the `key`. */
@@ -27,14 +28,6 @@ type Props = {
   onSaved: () => void;
   previewHeld: (ringId: string, values: UpdateRingFormValues) => Promise<RingHeldCount>;
 };
-
-// Browsers call the listeners on window in the order they were added, some of them capture or
-// not. This one is added when the module loads, so it comes before those of the page, which
-// would close the editor before it could ask.
-let onAddressChange: ((event: HashChangeEvent) => void) | null = null;
-if (typeof window !== 'undefined') {
-  window.addEventListener('hashchange', (event) => onAddressChange?.(event), true);
-}
 
 /** What the form was opened with. It outlives a later read of the rings, so what was typed does too. */
 type Subject = { ring: UpdateRingItem | null; orders: number[] };
@@ -60,31 +53,57 @@ export default function RingEditor({ target, rings, loading, failure, onRetry, m
   const settled = useRef(false);
   /** The address that was asked for while there was unsaved input. */
   const [leavingTo, setLeavingTo] = useState<string | null>(null);
-  useUnsavedGuard(dirty && !settled.current, t('updateRingForm.discardChanges.message'));
 
   const latest = useRef({ dirty, target, leavingTo });
   latest.current = { dirty, target, leavingTo };
   useEffect(() => {
     const page = window.location.pathname;
-    const onHashChange = (event: HashChangeEvent) => {
-      const { hash, pathname } = window.location;
-      if (pathname !== page || settled.current || !latest.current.dirty) return;
-      if (ringEditorFromHash(hash) === latest.current.target) return;
-      event.stopImmediatePropagation();
-      replaceUrl(event.oldURL);
+    const isHere = () => window.location.pathname === page && ringEditorFromHash(window.location.hash) === latest.current.target;
+    let here = window.location.href;
+    const learnAddress = () => { if (isHere()) here = window.location.href; };
+    // `popstate` comes before `hashchange`, also for a link within the page. With the address put
+    // back here, every listener of `hashchange` reads the editor's own, in whatever order they run.
+    const release = claimSamePageHistory(() => {
+      if (window.location.pathname !== page || isHere() || settled.current || !latest.current.dirty) return false;
+      const { hash } = window.location;
+      replaceUrl(here);
       setLeavingTo(hash);
+      return true;
+    }, { first: true });
+    window.addEventListener('hashchange', learnAddress);
+    window.addEventListener(URL_CHANGE_EVENT, learnAddress);
+    return () => {
+      release();
+      window.removeEventListener('hashchange', learnAddress);
+      window.removeEventListener(URL_CHANGE_EVENT, learnAddress);
     };
-    onAddressChange = onHashChange;
-    return () => { if (onAddressChange === onHashChange) onAddressChange = null; };
   }, []);
+  // After the claim above: of two that go first the later one does, and the way back
+  // from another page, which this guard takes, must not be read as a step within this one.
+  useUnsavedGuard(dirty && !settled.current, t('updateRingForm.discardChanges.message'));
 
   const goTo = (hash: string) => {
     window.location.hash = hash;
     seedRouterHistoryState();
   };
-  const leave = (hash: string) => {
+  /** The editor's own ways out ask first, so that no second entry of it stays in the history. */
+  const close = () => {
+    if (dirty) setLeavingTo(withRingEditor(null));
+    else goTo(withRingEditor(null));
+  };
+  const closeByLink = (event: MouseEvent) => {
+    if (!dirty || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    close();
+  };
+  /** In place of the editor's entry: Back must not open what was discarded. */
+  const discard = (hash: string) => {
     settled.current = true;
-    goTo(hash);
+    const oldURL = window.location.href;
+    // The patches list keeps its search, as on every other way out.
+    const next = adoptPatchListLink(hash, window.location.hash);
+    replaceUrl(`${window.location.pathname}${window.location.search}${next}`);
+    window.dispatchEvent(new HashChangeEvent('hashchange', { oldURL, newURL: window.location.href }));
   };
 
   const save = async (values: UpdateRingFormValues) => {
@@ -118,6 +137,7 @@ export default function RingEditor({ target, rings, loading, failure, onRetry, m
     <div className="max-w-3xl space-y-6" data-testid="ring-editor">
       <HashLink
         hash={withRingEditor(null)}
+        onClick={closeByLink}
         data-testid="ring-editor-back"
         className="inline-flex min-h-6 items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
       >
@@ -129,7 +149,7 @@ export default function RingEditor({ target, rings, loading, failure, onRetry, m
         {subject ? (
           <UpdateRingForm
             onSubmit={save}
-            onCancel={() => goTo(withRingEditor(null))}
+            onCancel={close}
             onDirtyChange={setDirty}
             existingRingOrders={subject.orders}
             previewHeld={ring ? (values) => previewHeld(ring.id, values) : undefined}
@@ -168,7 +188,7 @@ export default function RingEditor({ target, rings, loading, failure, onRetry, m
       <DiscardRingChangesDialog
         open={leavingTo !== null}
         onClose={() => setLeavingTo(null)}
-        onConfirm={() => { if (leavingTo !== null) leave(leavingTo); }}
+        onConfirm={() => { if (leavingTo !== null) discard(leavingTo); }}
       />
     </div>
   );

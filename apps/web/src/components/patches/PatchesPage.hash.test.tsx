@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
 
@@ -332,10 +332,82 @@ describe('an open patch job in the address (#14905)', () => {
   });
 
   it.each([`#jobs&job=${JOB}`, `#job=${JOB}`])('the link %s opens the job, and Back to the list closes it', async (hash) => {
-    window.history.replaceState({}, '', `/patches${hash}`);
+    window.history.replaceState({ index: 1 }, '', '/patches#jobs');
+    window.history.pushState({ index: 2 }, '', `/patches${hash}`);
     render(<PatchesPage />);
     expect(await screen.findByRole('dialog', { name: 'Friday rollout' })).toBeInTheDocument();
-    window.location.hash = '#jobs';
+    window.history.back();
+    await waitFor(() => expect(window.location.hash).toBe('#jobs'));
     await waitFor(() => expect(screen.queryByTestId('patch-job-detail-drawer')).not.toBeInTheDocument());
+  });
+
+  it('Back closes a job that was opened from the list', async () => {
+    window.history.replaceState({ index: 1 }, '', '/patches#jobs&jobs.page=2');
+    render(<PatchesPage />);
+    fireEvent.click(await screen.findByTestId(`patch-job-row-${JOB}`));
+    await screen.findByTestId('patch-job-detail-drawer');
+    window.history.back();
+    await waitFor(() => expect(screen.queryByTestId('patch-job-detail-drawer')).not.toBeInTheDocument());
+    expect(window.location.hash).toBe('#jobs&jobs.page=2');
+  });
+});
+
+describe('the chosen ring on the way through a job or the ring editor (#14905)', () => {
+  const RING = '11111111-1111-4111-8111-111111111111';
+  const JOB = '33333333-3333-4333-8333-333333333333';
+  const settle = () => act(async () => { await new Promise((done) => setTimeout(done, 50)); });
+  const catalogReads = () => fetchMock.mock.calls.map(([url]) => String(url)).filter((url) => /^\/patches\?|\/patches\?limit/.test(url));
+  beforeEach(() => {
+    vi.clearAllMocks();
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === '/update-rings') return json({ data: [{ id: RING, name: 'Pilot', enabled: true, ringOrder: 1, deferralDays: 0, gracePeriodHours: 4 }] });
+      if (url === `/patches/jobs/${JOB}`) return json({ data: { id: JOB, name: 'Friday rollout', status: 'completed', results: [] } });
+      if (url.startsWith('/patches/jobs')) return json({ data: [{ id: JOB, name: 'Friday rollout', status: 'completed' }], pagination: { total: 1 } });
+      return json({ data: [] });
+    });
+    window.history.replaceState({ index: 1 }, '', `/patches#ring=${RING}`);
+  });
+
+  it.each([
+    ['a job that is opened and closed', async () => {
+      fireEvent.click(screen.getByTestId('patch-tab-jobs'));
+      fireEvent.click(await screen.findByTestId(`patch-job-row-${JOB}`));
+      await settle();
+      fireEvent.click(screen.getByRole('button', { name: /^close$/i }));
+    }],
+    ['a job that is left by Back', async () => {
+      fireEvent.click(screen.getByTestId('patch-tab-jobs'));
+      fireEvent.click(await screen.findByTestId(`patch-job-row-${JOB}`));
+      await settle();
+      window.history.back();
+    }],
+    ['the ring editor and Cancel', async () => {
+      fireEvent.click(screen.getByTestId('patch-tab-rings'));
+      fireEvent.click(await screen.findByTestId(`ring-edit-${RING}`));
+      await settle();
+      fireEvent.click(await screen.findByRole('button', { name: /^cancel$/i }));
+    }],
+  ])('is kept by %s, and the patches are not read again', async (_name, detour) => {
+    render(<PatchesPage />);
+    await screen.findByTestId('compliance-tab');
+    await settle();
+    const before = catalogReads();
+    expect(before.at(-1)).toContain(`/update-rings/${RING}/patches`);
+    await detour();
+    await settle();
+    fireEvent.click(await screen.findByTestId('patch-tab-compliance'));
+    await screen.findByTestId('compliance-tab');
+    expect(window.location.hash).toBe(`#ring=${RING}`);
+    expect(catalogReads()).toEqual(before);
+  });
+
+  it('is given up on the way to an address of the Compliance tab that names none', async () => {
+    render(<PatchesPage />);
+    await screen.findByTestId('compliance-tab');
+    await settle();
+    await act(async () => { window.location.hash = '#compliance'; });
+    await settle();
+    expect(catalogReads().at(-1)).toMatch(/^\/patches\?/);
   });
 });
