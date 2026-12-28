@@ -711,7 +711,6 @@
     "revoked": "Revocato",
     "never": "Mai",
     "errors": {
-      "network": "Errore di rete. Riprova.",
       "revoke": "Non è stato possibile revocare l’accesso. Riprova."
     },
     "approval": {
@@ -726,6 +725,7 @@
       "delivered_one": "Push consegnato a {{sent}} di {{count}} dispositivo registrato. L'approvazione scade tra 60 secondi.",
       "delivered_other": "Push consegnato a {{sent}} di {{count}} dispositivi registrati. L'approvazione scade tra 60 secondi.",
       "noDevices": "Non vediamo alcun dispositivo mobile Breeze registrato sul tuo account. Accedi all'app almeno una volta, quindi riprova.",
+      "notPushed": "Non è stato possibile inviare notifiche push ai tuoi dispositivi registrati. Apri l’app Breeze Mobile entro 60 secondi per vedere l’approvazione di test.",
       "tip": "Suggerimento: è sicuro condividere questa pagina con i revisori dell'App Store. Possono accedere con l'account di prova fornito, fare clic sul pulsante e verificare l'acquisizione dell'approvazione end-to-end.",
       "errors": {
         "send": "Non è stato possibile inviare l'approvazione di test. Riprova."
@@ -750,8 +750,9 @@
       "processesBy": "Elaborazione entro",
       "cancelling": "Annullamento…",
       "cancelRequest": "Annulla la richiesta di cancellazione",
+      "cancelled": "La tua richiesta di eliminazione è stata annullata.",
       "errors": {
-        "load": "Impossibile caricare lo stato del tuo account. Aggiorna.",
+        "load": "Impossibile caricare lo stato del tuo account.",
         "submit": "Non è stato possibile inviare la tua richiesta. Riprova.",
         "cancel": "Non è stato possibile annullare la tua richiesta. Riprova."
       }

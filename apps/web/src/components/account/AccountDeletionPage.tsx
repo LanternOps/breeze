@@ -1,12 +1,15 @@
-import { useEffect, useId, useMemo, useState } from 'react';
-import { AlertTriangle, ArrowLeft, CheckCircle2, Loader2, ShieldAlert } from 'lucide-react';
-import { fetchWithAuth, useAuthStore } from '../../stores/auth';
+import { useId, useState } from 'react';
+import { AlertTriangle, ArrowLeft, CheckCircle2, ShieldAlert } from 'lucide-react';
+import { fetchWithAuth, handleSessionExpired, useAuthStore } from '../../stores/auth';
+import { ActionError, mayHaveHappened, runAction } from '../../lib/runAction';
+import { formatDate } from '@/lib/dateTimeFormat';
+import { PageHeader } from '../shared/PageHeader';
+import { ReadRegion, readBody, useRead } from '../shared/states';
 import { useTranslation } from 'react-i18next';
 // Initializes the shared i18next singleton. Islands hydrate independently, so
 // an island that hydrates before whichever other island happens to pull i18n in
 // would otherwise render raw keys (and mismatch the SSR markup).
 import '../../lib/i18n';
-import { useStableT } from '@/lib/i18n/useStableT';
 
 interface PendingRequest {
   requestId: string;
@@ -16,158 +19,96 @@ interface PendingRequest {
   reason: string | null;
 }
 
-type SubmitState =
-  | { kind: 'idle' }
-  | { kind: 'submitting' }
-  | { kind: 'error'; message: string }
-  | { kind: 'success'; request: PendingRequest };
-
+const REQUEST_URL = '/auth/account-deletion-request';
 const REQUIRED_CONFIRMATION = 'DELETE';
 
-function formatDate(input: string): string {
-  try {
-    return new Date(input).toLocaleDateString(undefined, {
-      year: 'numeric',
-      month: 'long',
-      day: 'numeric',
-    });
-  } catch {
-    return input;
-  }
+const longDate = (input: string) => formatDate(input, { year: 'numeric', month: 'long', day: 'numeric' });
+
+/** What to say beside the form; null when the session ended, which the sign-in page takes over. */
+function failureText(err: unknown, fallback: string): string | null {
+  if (!(err instanceof ActionError)) return fallback;
+  return err.status === 401 ? null : err.message;
 }
 
 export default function AccountDeletionPage() {
   const { t } = useTranslation('common');
-  // Effects use the stable translator so a locale change does not re-run them
-  // (#3632); JSX keeps the plain `t` so rendered text still re-translates.
-  const stableT = useStableT(t);
   const user = useAuthStore((s) => s.user);
 
-  const [loadingExisting, setLoadingExisting] = useState(true);
-  const [pending, setPending] = useState<PendingRequest | null>(null);
-  const [pendingError, setPendingError] = useState<string | null>(null);
-  const [cancellingId, setCancellingId] = useState<string | null>(null);
+  const read = useRead<{ pending: PendingRequest | null }>(
+    REQUEST_URL,
+    async (url) => readBody(await fetchWithAuth(url)),
+    { keepOnFailure: () => true },
+  );
+  // The answer to a request or a cancellation counts until the status is read again.
+  const [changed, setChanged] = useState<{ since: Date | null; pending: PendingRequest | null } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const [password, setPassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
   const [reason, setReason] = useState('');
-  const [submitState, setSubmitState] = useState<SubmitState>({ kind: 'idle' });
 
   const passwordId = useId();
   const confirmId = useId();
   const reasonId = useId();
   const formErrId = useId();
 
-  useEffect(() => {
-    let cancelled = false;
-    fetchWithAuth('/auth/account-deletion-request')
-      .then(async (res) => {
-        if (cancelled) return;
-        if (!res.ok) {
-          if (res.status === 401) {
-            // Auth expired — AuthOverlay will handle the redirect.
-            return;
-          }
-          setPendingError(stableT('account.deletion.errors.load'));
-          return;
-        }
-        const data = (await res.json()) as { pending: PendingRequest | null };
-        setPending(data.pending);
-      })
-      .catch(() => {
-        if (cancelled) return;
-        setPendingError(stableT('account.deletion.errors.load'));
-      })
-      .finally(() => {
-        if (!cancelled) setLoadingExisting(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [stableT]);
-
-  const canSubmit = useMemo(() => {
-    if (submitState.kind === 'submitting') return false;
-    if (password.trim().length === 0) return false;
-    if (confirmation.trim().toUpperCase() !== REQUIRED_CONFIRMATION) return false;
-    return true;
-  }, [submitState, password, confirmation]);
+  const canSubmit = !busy && password.trim().length > 0
+    && confirmation.trim().toUpperCase() === REQUIRED_CONFIRMATION;
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!canSubmit) return;
-
-    setSubmitState({ kind: 'submitting' });
+    setBusy(true);
+    setError(null);
     try {
-      const res = await fetchWithAuth('/auth/account-deletion-request', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          password,
-          reason: reason.trim().length > 0 ? reason.trim() : undefined,
+      const pending = await runAction<PendingRequest>({
+        request: () => fetchWithAuth(REQUEST_URL, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ password, reason: reason.trim() || undefined }),
         }),
+        errorFallback: t('account.deletion.errors.submit'),
+        // Said beside the form.
+        suppressErrorToast: () => true,
+        onUnauthorized: handleSessionExpired,
       });
-
-      if (!res.ok) {
-        let message = t('account.deletion.errors.submit');
-        try {
-          const data = (await res.json()) as { error?: string };
-          if (data?.error) message = data.error;
-        } catch {
-          // Non-JSON body — keep generic message.
-        }
-        setSubmitState({ kind: 'error', message });
-        return;
-      }
-
-      const data = (await res.json()) as PendingRequest;
-      setSubmitState({ kind: 'success', request: data });
-      setPending(data);
+      setChanged({ since: read.loadedAt, pending });
       // Wipe sensitive form state immediately.
       setPassword('');
       setConfirmation('');
       setReason('');
     } catch (err) {
-      const message = err instanceof Error ? err.message : t('account.errors.network');
-      setSubmitState({ kind: 'error', message });
+      setError(failureText(err, t('account.deletion.errors.submit')));
+      if (mayHaveHappened(err)) read.reload();
+    } finally {
+      setBusy(false);
     }
   }
 
   async function handleCancel(requestId: string) {
-    setCancellingId(requestId);
-    setPendingError(null);
+    setBusy(true);
+    setError(null);
     try {
-      const res = await fetchWithAuth(`/auth/account-deletion-request/${requestId}`, {
-        method: 'PATCH',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ status: 'cancelled' }),
+      await runAction({
+        request: () => fetchWithAuth(`${REQUEST_URL}/${requestId}`, {
+          method: 'PATCH',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ status: 'cancelled' }),
+        }),
+        successMessage: t('account.deletion.cancelled'),
+        errorFallback: t('account.deletion.errors.cancel'),
+        suppressErrorToast: () => true,
+        onUnauthorized: handleSessionExpired,
       });
-      if (!res.ok) {
-        let message = t('account.deletion.errors.cancel');
-        try {
-          const data = (await res.json()) as { error?: string };
-          if (data?.error) message = data.error;
-        } catch {
-          // Ignore.
-        }
-        setPendingError(message);
-        return;
-      }
-      setPending(null);
-      setSubmitState({ kind: 'idle' });
+      setChanged({ since: read.loadedAt, pending: null });
     } catch (err) {
-      setPendingError(err instanceof Error ? err.message : t('account.errors.network'));
+      setError(failureText(err, t('account.deletion.errors.cancel')));
+      // Decided by somebody else meanwhile, or cancelled without an answer.
+      if (mayHaveHappened(err) || (err instanceof ActionError && (err.status === 404 || err.status === 409))) read.reload();
     } finally {
-      setCancellingId(null);
+      setBusy(false);
     }
-  }
-
-  if (loadingExisting) {
-    return (
-      <div className="flex min-h-[60vh] items-center justify-center">
-        <Loader2 className="h-6 w-6 animate-spin text-primary" />
-      </div>
-    );
   }
 
   return (
@@ -180,24 +121,19 @@ export default function AccountDeletionPage() {
           <ArrowLeft className="h-4 w-4" />
           {t('account.backToSettings')}
         </a>
-        <h1 className="text-2xl font-semibold tracking-tight">{t('account.deletion.title')}</h1>
-        <p className="text-sm text-muted-foreground">
-          {t('account.deletion.description')}
-        </p>
+        <PageHeader title={t('account.deletion.title')} description={t('account.deletion.description')} />
       </div>
 
-      {submitState.kind === 'success' || pending ? (
-        <PendingState
-          request={(submitState.kind === 'success' ? submitState.request : pending) as PendingRequest}
-          onCancel={handleCancel}
-          cancelling={cancellingId !== null}
-          error={pendingError}
-        />
+      <ReadRegion read={read} label={t('account.deletion.title')} errorTitle={t('account.deletion.errors.load')} layout="block" testId="account-deletion">
+        {(loaded) => {
+          const pending = changed && changed.since === read.loadedAt ? changed.pending : loaded.pending;
+          return pending ? (
+        <PendingState request={pending} onCancel={handleCancel} cancelling={busy} error={error} />
       ) : (
         <form
           onSubmit={handleSubmit}
           className="space-y-6 rounded-lg border bg-card p-6 shadow-xs"
-          aria-describedby={submitState.kind === 'error' ? formErrId : undefined}
+          aria-describedby={error ? formErrId : undefined}
         >
           <section className="space-y-2 rounded-md border bg-muted/40 p-4 text-sm">
             <p className="font-medium text-foreground">{t('account.signedInAs')}</p>
@@ -269,14 +205,14 @@ export default function AccountDeletionPage() {
             />
           </div>
 
-          {submitState.kind === 'error' && (
+          {error && (
             <div
               id={formErrId}
               role="alert"
               className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
             >
               <ShieldAlert className="mt-0.5 h-4 w-4 flex-none" aria-hidden />
-              <span>{submitState.message}</span>
+              <span>{error}</span>
             </div>
           )}
 
@@ -290,14 +226,16 @@ export default function AccountDeletionPage() {
             <button
               type="submit"
               disabled={!canSubmit}
-              aria-busy={submitState.kind === 'submitting' || undefined}
+              aria-busy={busy || undefined}
               className="inline-flex h-10 items-center justify-center rounded-md bg-destructive px-4 text-sm font-medium text-destructive-foreground transition hover:bg-destructive/90 disabled:cursor-not-allowed disabled:opacity-60"
             >
-              {submitState.kind === 'submitting' ? t('account.deletion.submitting') : t('account.deletion.submit')}
+              {busy ? t('account.deletion.submitting') : t('account.deletion.submit')}
             </button>
           </div>
         </form>
-      )}
+          );
+        }}
+      </ReadRegion>
     </div>
   );
 }
@@ -322,7 +260,7 @@ function PendingState({
           <h2 className="text-lg font-semibold">{t('account.deletion.received')}</h2>
           <p className="text-sm text-muted-foreground">
             {t('account.deletion.processedByPrefix')}{' '}
-            <strong className="text-foreground">{formatDate(request.processBy)}</strong>.
+            <strong className="text-foreground">{longDate(request.processBy)}</strong>.
           </p>
         </div>
       </div>
@@ -331,9 +269,9 @@ function PendingState({
         <dt className="text-muted-foreground">{t('account.deletion.reference')}</dt>
         <dd className="font-mono text-foreground">{request.requestId}</dd>
         <dt className="text-muted-foreground">{t('account.deletion.submitted')}</dt>
-        <dd className="text-foreground">{formatDate(request.requestedAt)}</dd>
+        <dd className="text-foreground">{longDate(request.requestedAt)}</dd>
         <dt className="text-muted-foreground">{t('account.deletion.processesBy')}</dt>
-        <dd className="text-foreground">{formatDate(request.processBy)}</dd>
+        <dd className="text-foreground">{longDate(request.processBy)}</dd>
       </dl>
 
       {error && (

@@ -221,6 +221,8 @@ const TARGET_GLOBS = [
   // Revoking a phone or an app of one's own account ends its access.
   'src/components/account/MobileDevicesPage.tsx',
   'src/components/account/MyConnectedAppsPage.tsx',
+  'src/components/account/AccountDeletionPage.tsx',
+  'src/components/account/TestApprovalPage.tsx',
   // AI agent policy rows: a bare fetchWithAuth POST here would silently ship
   // an unreported failure on the surface that governs autonomous agents.
   'src/components/settings/AiAgentsPage.tsx',

@@ -1,4 +1,3 @@
-components/account/AccountDeletionPage.tsx
 components/ai/AiConversationList.tsx
 components/analytics/ChartWidget.tsx
 components/automations/AutomationList.tsx

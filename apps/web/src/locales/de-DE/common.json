@@ -711,7 +711,6 @@
     "revoked": "Widerrufen",
     "never": "Nie",
     "errors": {
-      "network": "Netzwerkfehler. Bitte versuchen Sie es erneut.",
       "revoke": "Der Zugriff konnte nicht widerrufen werden. Bitte versuchen Sie es erneut."
     },
     "approval": {
@@ -726,6 +725,7 @@
       "delivered_one": "Push-Nachricht an {{sent}} von {{count}} registriertem Gerät zugestellt. Die Genehmigung läuft in 60 Sekunden ab.",
       "delivered_other": "Push-Nachricht an {{sent}} von {{count}} registrierten Geräten zugestellt. Die Genehmigung läuft in 60 Sekunden ab.",
       "noDevices": "Für Ihr Konto ist kein registriertes Breeze Mobile-Gerät vorhanden. Melden Sie sich mindestens einmal bei der App an und versuchen Sie es erneut.",
+      "notPushed": "An Ihre registrierten Geräte konnte keine Push-Nachricht gesendet werden. Öffnen Sie innerhalb von 60 Sekunden die App Breeze Mobile, um die Testgenehmigung zu sehen.",
       "tip": "Tipp: Diese Seite kann bedenkenlos mit Prüfern des App Store geteilt werden. Sie können sich mit dem bereitgestellten Testkonto anmelden, auf die Schaltfläche klicken und den vollständigen Genehmigungsablauf prüfen.",
       "errors": {
         "send": "Die Testgenehmigung konnte nicht gesendet werden. Bitte versuchen Sie es erneut."
@@ -750,8 +750,9 @@
       "processesBy": "Bearbeitung bis",
       "cancelling": "Wird storniert…",
       "cancelRequest": "Löschanfrage stornieren",
+      "cancelled": "Ihre Löschanfrage wurde storniert.",
       "errors": {
-        "load": "Ihr Kontostatus konnte nicht geladen werden. Bitte aktualisieren Sie die Seite.",
+        "load": "Ihr Kontostatus konnte nicht geladen werden.",
         "submit": "Ihre Anfrage konnte nicht eingereicht werden. Bitte versuchen Sie es erneut.",
         "cancel": "Ihre Anfrage konnte nicht storniert werden. Bitte versuchen Sie es erneut."
       }
