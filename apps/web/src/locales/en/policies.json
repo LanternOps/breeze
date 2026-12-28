@@ -187,6 +187,7 @@
       "breezeDefaults": "Breeze Defaults",
       "newPolicy": "New Policy",
       "totalPolicies": "Total Policies",
+      "siteLimited": "Your access is limited to some sites. Configuration policies reach beyond them, so you can view them but not change them.",
       "deletePolicy": "Delete Policy"
     },
     "featureTabs": {
@@ -867,6 +868,8 @@
         "shownOfAll": "Shows {{shown}} of {{total}}. Type to search all of them.",
         "shownOfMatches": "Shows {{shown}} of {{total}} matches.",
         "caseAfterFirst": "After the first {{shown}} of {{total}}, the search tells upper from lower case.",
+        "caseNotLoaded": "Beyond what is loaded, the search tells upper from lower case.",
+        "notAllLoaded": "Not all entries are loaded yet.",
         "listMoved": "The list changed while it was read. Some entries may be missing.",
         "showMore": "Show more"
       },

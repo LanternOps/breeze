@@ -81,7 +81,7 @@
     "allStatus": "Tutti gli stati",
     "createPolicy": "Crea criterio",
     "more": "Sono mostrati i primi {{shown}} criteri su {{total}}. Usa i filtri per trovare gli altri.",
-    "notListed": "Il criterio aperto non è in questo elenco. Forse un filtro lo nasconde oppure è stato rimosso.",
+    "viewOnly": "Sola visualizzazione. Il tuo ruolo può visualizzare questo criterio ma non modificarlo.",
     "partnerWideOnly": "“{{policy}}” vale per tutte le organizzazioni. Solo chi gestisce i criteri di tutte le organizzazioni può modificarlo.",
     "openFailed": "Impossibile aprire il criterio",
     "empty": "Nessun criterio per periferiche trovato. Creane uno per iniziare.",

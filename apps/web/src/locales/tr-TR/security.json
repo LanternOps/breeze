@@ -2760,6 +2760,7 @@
       "you": "Siz",
       "requesterLoading": "Ad yükleniyor...",
       "requesterUnnamed": "Başka bir kullanıcı (ad yok)",
+      "ownRequest": "Talebinizi başka birinin onaylaması gerekir.",
       "namesLoading": "Cihaz adları yükleniyor...",
       "unnamedDevices_one": "Adı gösterilemeyen {{count}} cihaz daha",
       "unnamedDevices_other": "Adı gösterilemeyen {{count}} cihaz daha"

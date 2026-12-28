@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
@@ -662,6 +662,7 @@ describe('ConfigurationPoliciesPage for a user who may not write policies', () =
     ]);
     render(<ConfigurationPoliciesPage />);
     const [msp, own] = await inTable.findAllByTestId(ROW);
+    await within(own!).findByTestId('config-policy-edit-button');
     for (const id of ['config-policy-edit-button', 'config-policy-delete-button', 'config-policy-row-more']) {
       expect(within(msp!).queryByTestId(id), id).toBeNull();
       expect(within(own!).getByTestId(id), id).toBeInTheDocument();
@@ -703,5 +704,126 @@ describe('ConfigurationPoliciesPage for a user who may not write policies', () =
     expect(await screen.findByTestId('config-policies-empty')).toBeInTheDocument();
     expect(newLinks()).toHaveLength(2);
     authState.user = null;
+  });
+});
+
+describe('ConfigurationPoliciesPage shows only the rows of the question it asked last', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.location.hash = '';
+  });
+  const orgs = [{ id: ORG_A, name: 'Org A' }, { id: ORG_B, name: 'Org B' }];
+
+  it('takes the rows of the former organization away while the new ones load', async () => {
+    orgState.value = { currentOrgId: ORG_A, organizations: orgs };
+    let answer: (r: RouteResult) => void = () => {};
+    routeFetch((q) => {
+      if (q.get('limit') === '1') return page([], 1);
+      return q.get('appliesToOrgId') === ORG_B ? new Promise<RouteResult>((resolve) => { answer = resolve; }) : page(rows(2, 'Of A'), 60);
+    });
+    const view = render(<ConfigurationPoliciesPage />);
+    await inTable.findByText('Of A 1');
+    orgState.value = { currentOrgId: ORG_B, organizations: orgs };
+    view.rerender(<ConfigurationPoliciesPage />);
+    expect(screen.queryByText('Of A 1')).toBeNull();
+    expect(screen.queryByTestId('config-policy-delete-button')).toBeNull();
+    expect(await screen.findByTestId('config-policies-loading')).toBeInTheDocument();
+    expect(screen.queryByTestId('config-policy-pager')).toBeNull();
+    answer(page(rows(1, 'Of B'), 1));
+    expect(await inTable.findByText('Of B 1')).toBeInTheDocument();
+  });
+
+  it('keeps the pager, and the focus on it, while another page of the same list loads', async () => {
+    const user = userEvent.setup();
+    orgState.value = { currentOrgId: null, organizations: [] };
+    let answer: (r: RouteResult) => void = () => {};
+    routeFetch((q) => (q.get('page') === '2' ? new Promise<RouteResult>((resolve) => { answer = resolve; }) : page(rows(25, 'First'), 60)));
+    render(<ConfigurationPoliciesPage />);
+    await inTable.findByText('First 1');
+    const next = screen.getByTestId('config-policy-pager-next');
+    await user.click(next);
+    expect(screen.queryByText('First 1')).toBeNull();
+    expect(screen.getByTestId('config-policy-pager-next')).toBe(next);
+    expect(next).toHaveFocus();
+    answer(page(rows(25, 'Second'), 60, 2));
+    expect(await inTable.findByText('Second 1')).toBeInTheDocument();
+  });
+
+  it('keeps the rows when the same list is read again', async () => {
+    const user = userEvent.setup();
+    orgState.value = { currentOrgId: null, organizations: [] };
+    routeFetch(() => page(rows(1), 1));
+    render(<ConfigurationPoliciesPage />);
+    await user.click(await inTable.findByTestId('config-policy-row-more'));
+    await user.click(await screen.findByTestId('config-policy-row-deactivate'));
+    routeFetch((q) => (q.has('page') ? new Promise<RouteResult>(() => {}) : page([], 0)));
+    const base = fetchWithAuthMock.getMockImplementation()!;
+    fetchWithAuthMock.mockImplementation((url: string, init?: { method?: string }) =>
+      init?.method === 'PATCH' ? Promise.resolve(respond({ body: {} })) : base(url, init));
+    const reads = mainCalls().length;
+    await user.click(await screen.findByTestId('config-policy-deactivate-confirm'));
+    await waitFor(() => expect(mainCalls().length).toBeGreaterThan(reads));
+    expect(inTable.getByText('Policy 1')).toBeInTheDocument();
+  });
+});
+
+describe('ConfigurationPoliciesPage for a person who is limited to some sites', () => {
+  const own = { ...POLICY, id: 'p-own', name: 'Own', orgId: ORG_A };
+  const msp = { ...POLICY, id: 'p-msp', name: 'From the MSP', orgId: null };
+  let access: unknown;
+  let detail: () => Promise<unknown>;
+  const detailReads = () => fetchWithAuthMock.mock.calls.map(([url]) => String(url)).filter((url) => /^\/configuration-policies\/p-/.test(url));
+  const CHANGES = ['config-policy-edit-button', 'config-policy-delete-button', 'config-policy-copy-button', 'config-policy-row-more'];
+  const newLinks = () => document.querySelectorAll('a[href="/configuration-policies/new"]');
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.location.hash = '';
+    orgState.value = { currentOrgId: ORG_A, organizations: [{ id: ORG_A, name: 'Org A' }] };
+    authState.user = { permissions: [{ resource: 'devices', action: 'write' }] };
+    viewer.claims = { scope: 'organization', orgId: ORG_A, partnerId: null };
+    access = { canEdit: false, reason: 'site_restricted' };
+    detail = async () => respond({ body: { ...own, access } });
+    routeFetch(() => page([msp, own], 2));
+    const base = fetchWithAuthMock.getMockImplementation()!;
+    fetchWithAuthMock.mockImplementation((url: string, init?: object) => (url === '/configuration-policies/p-own' ? detail() : base(url, init)));
+  });
+  afterEach(() => {
+    viewer.claims = { scope: 'partner', orgId: null, partnerId: 'partner-1' };
+    authState.user = null;
+  });
+
+  it('offers no change and no new policy, and says why', async () => {
+    render(<ConfigurationPoliciesPage />);
+    expect(await screen.findByTestId('config-policies-site-limited')).toHaveTextContent('configurationPoliciesPage.siteLimited');
+    expect(await inTable.findAllByTestId(ROW)).toHaveLength(2);
+    for (const id of CHANGES) expect(screen.queryByTestId(id), id).toBeNull();
+    expect(newLinks()).toHaveLength(0);
+    expect(detailReads()).toEqual(['/configuration-policies/p-own']);
+  });
+
+  it('offers nothing that may be refused before the answer is there', async () => {
+    let answer: (r: unknown) => void = () => {};
+    detail = () => new Promise((resolve) => { answer = resolve; });
+    render(<ConfigurationPoliciesPage />);
+    await inTable.findAllByTestId(ROW);
+    expect(screen.queryByTestId('config-policy-edit-button')).toBeNull();
+    answer(respond({ body: { ...own, access: { canEdit: true, reason: null } } }));
+    expect(await inTable.findByTestId('config-policy-edit-button')).toBeInTheDocument();
+    expect(screen.queryByTestId('config-policies-site-limited')).toBeNull();
+    expect(newLinks().length).toBeGreaterThan(0);
+  });
+
+  it('leaves it to the server when that cannot be read', async () => {
+    detail = async () => respond({ status: 500, body: {} });
+    render(<ConfigurationPoliciesPage />);
+    expect(await inTable.findByTestId('config-policy-edit-button')).toBeInTheDocument();
+  });
+
+  it('asks nothing for a person of the MSP, who has no such limit', async () => {
+    viewer.claims = { scope: 'partner', orgId: null, partnerId: 'partner-1' };
+    render(<ConfigurationPoliciesPage />);
+    expect((await inTable.findAllByTestId('config-policy-edit-button')).length).toBeGreaterThan(0);
+    expect(detailReads()).toEqual([]);
   });
 });

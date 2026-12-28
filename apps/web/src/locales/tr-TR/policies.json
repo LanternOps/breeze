@@ -186,6 +186,7 @@
       "breezeDefaults": "Breeze Varsayılanlar",
       "newPolicy": "Yeni Politika",
       "totalPolicies": "Toplam Politikalar",
+      "siteLimited": "Erişiminiz bazı sitelerle sınırlı. Yapılandırma politikaları bunların ötesine uzandığından onları görüntüleyebilir ancak değiştiremezsiniz.",
       "deletePolicy": "Politikayı Sil",
       "deleteBlockedByChildren": "Önce bundan devralan politikaları silin:"
     },
@@ -867,6 +868,8 @@
         "shownOfAll": "{{total}} öğeden {{shown}} tanesi gösteriliyor. Tümünde aramak için yazın.",
         "shownOfMatches": "{{total}} eşleşmeden {{shown}} tanesi gösteriliyor.",
         "caseAfterFirst": "Toplam {{total}} öğenin ilk {{shown}} tanesinden sonra arama büyük/küçük harfe duyarlıdır.",
+        "caseNotLoaded": "Henüz yüklenmeyen girdilerde arama büyük ve küçük harfi ayırt eder.",
+        "notAllLoaded": "Tüm girdiler henüz yüklenmedi.",
         "listMoved": "Liste okunurken değişti. Bazı öğeler eksik olabilir.",
         "showMore": "Daha fazla göster"
       },

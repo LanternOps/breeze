@@ -2760,6 +2760,7 @@
       "you": "Vous",
       "requesterLoading": "Chargement du nom...",
       "requesterUnnamed": "Autre utilisateur (nom non disponible)",
+      "ownRequest": "Une autre personne doit approuver votre demande.",
       "namesLoading": "Chargement des noms des appareils...",
       "unnamedDevices_one": "{{count}} autre appareil dont le nom ne peut pas être affiché",
       "unnamedDevices_other": "{{count}} autres appareils dont les noms ne peuvent pas être affichés"

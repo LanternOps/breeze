@@ -186,6 +186,7 @@
       "breezeDefaults": "Valeurs par défaut Breeze",
       "newPolicy": "Nouvelle politique",
       "totalPolicies": "Nombre total de stratégies",
+      "siteLimited": "Votre accès est limité à certains sites. Les stratégies de configuration s’étendent au-delà : vous pouvez les consulter, mais pas les modifier.",
       "deletePolicy": "Supprimer la politique",
       "deleteBlockedByChildren": "Supprimez d'abord les politiques qui héritent de celle-ci :"
     },
@@ -867,6 +868,8 @@
         "shownOfAll": "Affiche {{shown}} sur {{total}}. Saisissez du texte pour chercher parmi tous.",
         "shownOfMatches": "Affiche {{shown}} résultats sur {{total}}.",
         "caseAfterFirst": "Au-delà des {{shown}} premiers éléments sur {{total}}, la recherche distingue les majuscules des minuscules.",
+        "caseNotLoaded": "Pour les entrées pas encore chargées, la recherche distingue les majuscules des minuscules.",
+        "notAllLoaded": "Toutes les entrées ne sont pas encore chargées.",
         "listMoved": "La liste a changé pendant sa lecture. Il manque peut-être des éléments.",
         "showMore": "Afficher plus"
       },

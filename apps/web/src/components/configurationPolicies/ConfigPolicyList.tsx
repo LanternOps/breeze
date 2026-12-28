@@ -72,6 +72,8 @@ type ConfigPolicyListProps = {
   onClearFilters?: () => void;
   /** No rows are known yet: the list says that it loads, never that it is empty. */
   loading?: boolean;
+  /** While it loads: only another page of the same list, so its pager stays and waits. */
+  turningPage?: boolean;
   /** Why the rows could not be read, drawn in the place of the list. */
   failure?: ReactNode;
   /**
@@ -107,6 +109,7 @@ export default function ConfigPolicyList({
   onPageSizeChange,
   onClearFilters,
   loading = false,
+  turningPage = false,
   failure,
   filtersAtRest,
   onEdit,
@@ -431,7 +434,7 @@ export default function ConfigPolicyList({
       )}
       </StateRegion>
 
-      {!loading && !failure && total > LIST_PAGE_SIZE_CHOICES[0] && (
+      {(!loading || turningPage) && !failure && total > LIST_PAGE_SIZE_CHOICES[0] && (
         <div className="mt-4">
           <ListPager
             page={safePage}
@@ -441,6 +444,7 @@ export default function ConfigPolicyList({
             onPageChange={(next) => onPageChange?.(next)}
             onPageSizeChange={(size) => onPageSizeChange?.(size as PolicyListPageSize)}
             pageSizes={LIST_PAGE_SIZE_CHOICES}
+            busy={turningPage || undefined}
             testId="config-policy-pager"
           />
         </div>

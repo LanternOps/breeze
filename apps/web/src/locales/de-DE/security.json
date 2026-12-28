@@ -2760,6 +2760,7 @@
       "you": "Sie",
       "requesterLoading": "Name wird geladen...",
       "requesterUnnamed": "Anderer Benutzer (Name nicht verfügbar)",
+      "ownRequest": "Eine andere Person muss Ihre Anfrage genehmigen.",
       "namesLoading": "Gerätenamen werden geladen...",
       "unnamedDevices_one": "{{count}} weiteres Gerät, dessen Name nicht angezeigt werden kann",
       "unnamedDevices_other": "{{count}} weitere Geräte, deren Namen nicht angezeigt werden können"
