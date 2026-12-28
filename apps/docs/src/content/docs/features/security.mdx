@@ -477,7 +477,7 @@ The admin audit identifies three categories of risk in local administrator accou
 
 The page lists the devices with the number of their administrators, the device with the most first. It is the same list as **Devices**: sort it, filter it, and use the actions of a row or of the selected devices. **Administrators** in a row opens the names of that device's administrators, with their last login and their issues.
 
-To find accounts across devices, select **Total Admins**, **Default Accts**, **Passwords older than 180 days** or **Stale Accts** above the list. The panel lists the accounts with their devices, and you can search it by account or device name.
+To find accounts across devices, select **Total Admins**, **Default Accts**, **Passwords older than 180 days** or **Stale Accts** above the list. The panel lists the accounts with their devices. Search it by account or device name, or narrow it to an issue or an operating system; the address keeps what you chose. It reads the devices in steps and says how many it has read: select **Read more** for the next ones.
 
 A device that never sent a security report is **Not reported**. A device that sent a report without its administrators is **Unknown**. Neither is counted as a device without administrators or without issues. The API filter `issue=not_reported` returns the devices that never sent their administrator list.
 

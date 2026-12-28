@@ -39,6 +39,8 @@ interface Page {
   list: string;
   /** A status quick filter's label and its condition. */
   status: { label: string; condition: Record<string, unknown> };
+  /** The page has this one status chip; every other page has several. */
+  oneChip?: true;
 }
 
 const PAGES: Page[] = [
@@ -46,7 +48,7 @@ const PAGES: Page[] = [
   { name: 'Firewall', Component: FirewallPage, list: 'firewall-list', status: { label: 'Enabled', condition: { field: 'securityStatus.firewallEnabled', operator: 'equals', value: true } } },
   { name: 'Password policy', Component: PasswordPolicyPage, list: 'password-policy-list', status: { label: 'Compliant', condition: { field: 'securityStatus.passwordPolicyCompliant', operator: 'equals', value: true } } },
   { name: 'Antivirus', Component: AntivirusPage, list: 'antivirus-list', status: { label: 'Protected', condition: { field: 'securityStatus.antivirusStatus', operator: 'equals', value: 'protected' } } },
-  { name: 'Admin audit', Component: AdminAuditPage, list: 'admin-audit-list', status: { label: 'More than 2 administrators', condition: { field: 'securityStatus.adminAccounts', operator: 'greaterThan', value: 2 } } },
+  { name: 'Admin audit', Component: AdminAuditPage, list: 'admin-audit-list', status: { label: 'More than 2 administrators', condition: { field: 'securityStatus.adminAccounts', operator: 'greaterThan', value: 2 } }, oneChip: true },
 ];
 
 const rows = () => [1, 2, 3].map((n) => summary(n, { orgId: ORG_A, orgName: 'Alpha Org', projections: { securityStatus: securityStatusFixture() } }));
@@ -150,7 +152,7 @@ describe.each(PAGES)('$name page: Not reported is one status choice (#14436)', (
 });
 
 
-describe.each(PAGES)('$name page: chip sequences never leave a filter that matches nothing (#14446)', ({ Component, list, status }) => {
+describe.each(PAGES)('$name page: chip sequences never leave a filter that matches nothing (#14446)', ({ Component, list, status, oneChip }) => {
   const chips = () => within(screen.getByTestId('quick-add-chips'));
   const chip = (name: string) => chips().getByRole('button', { name });
   const statusChipNames = () =>
@@ -164,6 +166,8 @@ describe.each(PAGES)('$name page: chip sequences never leave a filter that match
     const last = () => server.queries[server.queries.length - 1]!;
     const names = statusChipNames();
     expect(names).toContain(status.label);
+    if (oneChip) expect(names).toHaveLength(1);
+    else expect(names.length).toBeGreaterThan(1);
     for (const name of names) fireEvent.click(chip(name));
     fireEvent.click(chip('Not reported'));
     await waitFor(() => expect(last().filter).toEqual({ operator: 'AND', conditions: [NOT_REPORTED] }));

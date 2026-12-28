@@ -214,7 +214,6 @@
     "administrators": "Administratoren",
     "allAccounts": "Alle Konten",
     "namesNotSent": "Name nicht gesendet",
-    "noAccountMatches": "Kein Administratorkonto auf dieser Seite passt",
     "noAdministrators": "Dieses Gerät hat keine Administratoren",
     "numberUnknown": "Anzahl der Administratoren unbekannt",
     "leftOut": "Der Audit umfasst dieses Gerät nicht. Geräte, die nicht mehr verwaltet werden, bleiben außen vor.",
@@ -234,13 +233,10 @@
     "linux": "Linux",
     "loadFailed": "Die Administratorkonten konnten nicht geladen werden",
     "macos": "macOS",
-    "next": "Als nächstes",
     "no": "Nein",
     "noDevicesFound": "Keine Geräte gefunden.",
     "none": "Keine",
-    "pageOf": "Seite {{page}} von {{totalPages}}",
     "passwordAge": "Passwortalter",
-    "previous": "Zurück",
     "privilegedAccountReviewAcrossAllDevices": "Überprüfung privilegierter Konten auf allen Geräten",
     "searchDevicesOrUsers": "Geräte oder Benutzer suchen...",
     "stale": "Abgestanden",
@@ -254,7 +250,16 @@
     "windows": "Windows",
     "withIssues": "Mit Problemen",
     "yes": "Ja",
-    "issueFilterLabel": "Problemfilter"
+    "issueFilterLabel": "Problemfilter",
+    "osFilterLabel": "Betriebssystem",
+    "allOs": "Alle Betriebssysteme",
+    "devicesRead": "{{read}} von {{total}} Geräten gelesen",
+    "readMore": "Weitere lesen",
+    "oldLinkNoIssues": "Die Geräteliste kann nicht nur die Geräte ohne Probleme zeigen.",
+    "oldLinkWithout": "Liste ohne diese Bedingung öffnen",
+    "oldLinkNames": "Dieser Link suchte „{{search}}“ auch in den Namen der Konten. Die Geräteliste sucht nur nach Geräten.",
+    "oldLinkAccounts": "Konten durchsuchen",
+    "noAccountMatches": "Kein Administratorkonto passt dazu"
   },
   "securityAntivirusPage": {
     "active": "Aktiv",
@@ -1135,8 +1140,10 @@
       "question": "Breeze hält fest, dass {{name}} die Sicherheitsschulung machen soll, und zeigt es hier bei den Nachweisen. {{name}} bekommt keine Nachricht; geben Sie selbst Bescheid.",
       "assigned": "Sicherheitsschulung für {{name}} zugewiesen. Breeze hat keine Nachricht gesendet.",
       "already": "{{name}} wurde diese Schulung vor Kurzem zugewiesen. Es wurde nichts Neues festgehalten.",
-      "failed": "Die Schulung konnte nicht zugewiesen werden"
+      "failed": "Die Schulung konnte nicht zugewiesen werden",
+      "refused": "{{name}} kann das Training nicht zugewiesen werden: Das Konto ist abgeschaltet oder gehört nicht mehr zu dieser Organisation."
     },
+    "otherOrganization": "Diese Person gehört zu {{organization}}, nicht zu {{chosen}}, das oben ausgewählt ist.",
     "userRisk": "Benutzerrisiko",
     "userRiskScoringIsDisabledForThis": "Die Benutzerrisikobewertung ist für diese Organisation deaktiviert.",
     "factors": {

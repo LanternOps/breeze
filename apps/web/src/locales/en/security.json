@@ -214,7 +214,6 @@
     "administrators": "Administrators",
     "allAccounts": "All accounts",
     "namesNotSent": "Name not sent",
-    "noAccountMatches": "No administrator account matches on this page",
     "noAdministrators": "This device has no administrators",
     "numberUnknown": "Number of admins unknown",
     "leftOut": "The audit does not cover this device. It leaves out devices that are no longer managed.",
@@ -234,13 +233,10 @@
     "linux": "Linux",
     "loadFailed": "The administrator accounts could not be loaded",
     "macos": "macOS",
-    "next": "Next",
     "no": "No",
     "noDevicesFound": "No devices found.",
     "none": "None",
-    "pageOf": "Page {{page}} of {{totalPages}}",
     "passwordAge": "Password Age",
-    "previous": "Previous",
     "privilegedAccountReviewAcrossAllDevices": "Privileged account review across all devices",
     "searchDevicesOrUsers": "Search devices or users...",
     "stale": "Stale",
@@ -254,7 +250,16 @@
     "windows": "Windows",
     "withIssues": "With Issues",
     "yes": "Yes",
-    "issueFilterLabel": "Issue filter"
+    "issueFilterLabel": "Issue filter",
+    "osFilterLabel": "Operating system",
+    "allOs": "All operating systems",
+    "devicesRead": "{{read}} of {{total}} devices read",
+    "readMore": "Read more",
+    "oldLinkNoIssues": "The device list cannot show only the devices without issues.",
+    "oldLinkWithout": "Open the list without that condition",
+    "oldLinkNames": "This link also searched the names of accounts for “{{search}}”. The device list searches devices only.",
+    "oldLinkAccounts": "Search the accounts",
+    "noAccountMatches": "No administrator account matches"
   },
   "securityAntivirusPage": {
     "active": "Active",
@@ -1135,8 +1140,10 @@
       "question": "Breeze records that {{name}} is to take the security training, and shows it with the evidence here. It sends {{name}} no message, so tell them yourself.",
       "assigned": "Security training assigned to {{name}}. Breeze sent no message.",
       "already": "{{name}} was assigned this training a short time ago. Nothing new was recorded.",
-      "failed": "Could not assign the training"
+      "failed": "Could not assign the training",
+      "refused": "{{name}} cannot be assigned the training: the account is switched off, or is not in this organization any more."
     },
+    "otherOrganization": "This person is in {{organization}}, not in {{chosen}}, which is chosen in the header.",
     "userRisk": "User Risk",
     "userRiskScoringIsDisabledForThis": "User risk scoring is disabled for this organization.",
     "factors": {

@@ -131,6 +131,20 @@ describe('Whose trend it is', () => {
     expect(await screen.findByTestId('line-compared')).toBeInTheDocument();
   });
 
+  it('drops the late answer of the comparison once one organization is chosen', async () => {
+    let late!: (value: unknown) => void;
+    serveOrg(() => new Promise((resolve) => { late = resolve; }));
+    window.history.replaceState(null, '', '/security/trends#30d&compare=org-b');
+    scope({ currentOrgId: null, allOrgs: true });
+    render(<TrendsPage />);
+    await screen.findByTestId('security-trends-current-score');
+    scope({ currentOrgId: 'org-a', allOrgs: false });
+    await act(async () => late(answer([{ timestamp: '2026-12-02', overall: 55 }])));
+    await screen.findByTestId('security-trends-current-score');
+    expect(screen.queryByTestId('line-compared')).toBeNull();
+    expect(points().some((point: object) => 'compared' in point)).toBe(false);
+  });
+
   it('says that the other organization has no measured device', async () => {
     serveOrg(() => answer([]));
     scope({ currentOrgId: null, allOrgs: true });

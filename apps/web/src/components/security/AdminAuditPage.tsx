@@ -13,14 +13,16 @@ import AccessDenied from "../shared/AccessDenied";
 import type { ListColumn } from "../shared/list/types";
 import { EMPTY_LIST_HASH_STATE, writeListHash } from "../shared/list/useListHashState";
 import { MissingValue } from "../shared/states";
-import AdminAccountsDrawer, { type AccountsChoice } from "./AdminAccountsDrawer";
+import { claimSamePageHashClick } from "../../lib/samePageHashClick";
+import { useListSetChange } from "../shared/list/useListSetChange";
+import AdminAccountsDrawer, { ACCOUNT_SYSTEMS, type AccountsChoice } from "./AdminAccountsDrawer";
 import AdminAuditDetailsDrawer from "./AdminAuditDetailsDrawer";
 import { ADMIN_ISSUES } from "./adminAccounts";
 import DeviceNotListedDrawer from "./DeviceNotListedDrawer";
 import SecurityPageHeader from "./SecurityPageHeader";
 import SecurityStatCard from "./SecurityStatCard";
 import { securityListHref } from "./securityListHref";
-import { useAddressKeys } from "./useAddressKeys";
+import { pageFrom, useAddressKeys } from "./useAddressKeys";
 import { useDeviceDetails } from "./useDeviceDetails";
 import {
   NotReported,
@@ -101,8 +103,9 @@ export function adminAuditColumns(t: T): ListColumn<DeviceRow>[] {
   ];
 }
 
-const ADDRESS_KEYS = ["issue"] as const;
-const KNOWN = { issue: ["all", ...ADMIN_ISSUES] };
+/** Of the accounts drawer: the issue it shows (it is open while there is one), its search, its operating system and how far it read. */
+const ADDRESS_KEYS = ["accounts", "accountq", "accountos", "accountpage"] as const;
+const KNOWN = { accounts: ["all", ...ADMIN_ISSUES], accountos: ACCOUNT_SYSTEMS };
 
 /** On the history entry that opening the accounts drawer added. */
 const OPENED_MARK = "adminAccountsOpened";
@@ -110,21 +113,34 @@ const OPENED_MARK = "adminAccountsOpened";
 const HELD_FILTER = "old:no_issues";
 const useIsomorphicLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
 
-/** The address with the filters of the page's former own list written as the shared list's; null when it has none. */
-function withoutFormerFilters(hash: string): string | null {
+/** What an old link asked for that the page cannot apply, and where to go instead. */
+type OldLinkNote = { kind: "names"; search: string; href: string } | { kind: "noIssues"; href: string };
+
+/**
+ * A link from the page's former own list (`issue`, `os`, `page`, with `q`) in the keys of today; null for any other.
+ * That list held one set of rows. The device list takes the operating system and the search for devices,
+ * and the accounts drawer an issue, with both of them.
+ */
+function adoptFormerLink(hash: string): { hash: string; note: OldLinkNote | null } | null {
   const { params } = parseHashGrammar(hash, []);
+  if (!params.os && !params.issue) return null;
+  const issue = params.issue?.[0];
+  const clean = writeHashKeys(hash, { os: null, page: null, issue: null }, []);
+  if (params.filters) return { hash: clean, note: null };
   const os = params.os?.[0];
-  const notReported = params.issue?.[0] === "not_reported";
-  if (params.filters) return null;
-  if (params.issue?.[0] === "no_issues") return writeHashKeys(hash, { os: null, page: null, issue: null, filters: [HELD_FILTER] }, []);
-  if (!os && !notReported) return null;
-  const conditions: FilterCondition[] = [
-    ...(os && ["windows", "macos", "linux"].includes(os) ? [{ field: "osType", operator: "equals", value: os } as const] : []),
-    ...(notReported ? [NOT_REPORTED_CONDITION] : []),
-  ];
-  const kept = writeHashKeys(hash, { os: null, page: null, ...(notReported ? { issue: null } : {}) }, []);
-  if (conditions.length === 0) return kept;
-  return writeListHash(kept, { ...EMPTY_LIST_HASH_STATE, search: params.q?.join(",") ?? "", filter: { operator: "AND", conditions } });
+  const knownOs = (ACCOUNT_SYSTEMS as readonly string[]).includes(os ?? "") ? [os!] : null;
+  const search = params.q?.join(",") ?? "";
+  const list = (conditions: FilterCondition[], q: string) =>
+    writeListHash(clean, { ...EMPTY_LIST_HASH_STATE, search: q, filter: conditions.length > 0 ? { operator: "AND", conditions } : null });
+  const system: FilterCondition[] = knownOs ? [{ field: "osType", operator: "equals", value: knownOs[0]! }] : [];
+  const accounts = (choice: string) =>
+    writeHashKeys(list(system, ""), { accounts: [choice], accountq: search ? [search] : null, accountos: knownOs, accountpage: null }, []);
+  if (issue === "no_issues") {
+    return { hash: writeHashKeys(clean, { filters: [HELD_FILTER] }, []), note: { kind: "noIssues", href: `${PATH}${list(system, search) || "#"}` } };
+  }
+  if (issue !== undefined && KNOWN.accounts.includes(issue)) return { hash: accounts(issue), note: null };
+  if (issue === "not_reported") return { hash: list([...system, NOT_REPORTED_CONDITION], search), note: null };
+  return { hash: list(system, search), note: search ? { kind: "names", search, href: `${PATH}${accounts("all")}` } : null };
 }
 
 export default function AdminAuditPage() {
@@ -145,15 +161,19 @@ export default function AdminAuditPage() {
     setListKey((key) => key + 1);
   }, [reload]);
 
-  // The accounts drawer is open while the address names an issue, or `all`.
-  const [{ issue }, setAddress] = useAddressKeys(ADDRESS_KEYS, KNOWN);
+  const [address, setAddress] = useAddressKeys(ADDRESS_KEYS, KNOWN);
   const steppingBack = useRef(false);
+  const [oldLink, setOldLink] = useState<(OldLinkNote & { at: string }) | null>(null);
+  // The remark is about the rows the link opened: it goes with them.
+  useListSetChange(() => setOldLink((note) => (note?.at === window.location.hash ? note : null)));
   // Before the list reads the address, and again for a link followed while the page is open.
   useIsomorphicLayoutEffect(() => {
     const adopt = () => {
       steppingBack.current = false;
-      const adopted = withoutFormerFilters(window.location.hash);
-      if (adopted !== null) window.location.replace(adopted || "#");
+      const adopted = adoptFormerLink(window.location.hash);
+      if (adopted === null) return;
+      window.location.replace(adopted.hash || "#");
+      setOldLink(adopted.note && { ...adopted.note, at: window.location.hash });
     };
     adopt();
     window.addEventListener("hashchange", adopt);
@@ -162,7 +182,7 @@ export default function AdminAuditPage() {
   // A step of its own in the history, beside the list's keys: Back closes the drawer.
   const openAccounts = (next: AccountsChoice) => {
     steppingBack.current = false;
-    window.location.hash = writeHashKeys(window.location.hash, { issue: [next] }, []);
+    window.location.hash = writeHashKeys(window.location.hash, { accounts: [next], accountq: null, accountos: null, accountpage: null }, []);
     markHistoryEntry({ [OPENED_MARK]: true });
   };
   // Closing takes that step back, so the next Back leaves the page; a second close does not step again.
@@ -173,7 +193,7 @@ export default function AdminAuditPage() {
       window.history.back();
       return;
     }
-    setAddress({ issue: "" });
+    setAddress({ accounts: "", accountq: "", accountos: "", accountpage: "" });
   };
 
   const details = useDeviceDetails(t("securityAdminAuditPage.administrators"));
@@ -261,6 +281,19 @@ export default function AdminAuditPage() {
         </div>
       </SummaryTiles>
 
+      {oldLink && (
+        <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border bg-muted/40 px-4 py-3 text-sm" data-testid="admin-audit-old-link">
+          <p>
+            {oldLink.kind === "names"
+              ? t("securityAdminAuditPage.oldLinkNames", { search: oldLink.search })
+              : t("securityAdminAuditPage.oldLinkNoIssues")}
+          </p>
+          <a href={oldLink.href} onClick={(event) => claimSamePageHashClick(event)} className="font-medium text-primary hover:underline">
+            {oldLink.kind === "names" ? t("securityAdminAuditPage.oldLinkAccounts") : t("securityAdminAuditPage.oldLinkWithout")}
+          </a>
+        </div>
+      )}
+
       <SecurityDeviceList
         listId={ADMIN_AUDIT_LIST_ID}
         label={t("securityAdminAuditPage.adminAccountAudit")}
@@ -282,12 +315,22 @@ export default function AdminAuditPage() {
       {details.notListed && details.openId && (
         <DeviceNotListedDrawer deviceId={details.openId} title={t("securityAdminAuditPage.administrators")} onClose={details.close} />
       )}
-      {issue && !details.openId && (
+      {address.accounts && !details.openId && (
         // Another organization's accounts are another list: nothing of the former one stays.
         <AdminAccountsDrawer
           key={currentOrgId ?? "all"}
-          issue={issue as AccountsChoice}
-          onIssue={(next) => setAddress({ issue: next })}
+          issue={address.accounts as AccountsChoice}
+          system={address.accountos}
+          search={address.accountq}
+          pages={pageFrom(address.accountpage)}
+          // Another question starts at its first devices.
+          onChoose={({ issue, system, search }) => setAddress({
+            ...(issue !== undefined && { accounts: issue }),
+            ...(system !== undefined && { accountos: system }),
+            ...(search !== undefined && { accountq: search }),
+            accountpage: "",
+          })}
+          onPages={(next) => setAddress({ accountpage: String(next) })}
           onClose={closeAccounts}
         />
       )}

@@ -214,7 +214,6 @@
     "administrators": "Yöneticiler",
     "allAccounts": "Tüm hesaplar",
     "namesNotSent": "Ad gönderilmedi",
-    "noAccountMatches": "Bu sayfada eşleşen yönetici hesabı yok",
     "noAdministrators": "Bu cihazda yönetici yok",
     "numberUnknown": "Yönetici sayısı bilinmiyor",
     "leftOut": "Denetim bu cihazı kapsamıyor. Artık yönetilmeyen cihazları dışarıda bırakır.",
@@ -234,13 +233,10 @@
     "linux": "Linux",
     "loadFailed": "Yönetici hesapları yüklenemedi",
     "macos": "macOS",
-    "next": "Sonraki",
     "no": "Hayır",
     "noDevicesFound": "Cihaz bulunamadı.",
     "none": "Hiçbiri",
-    "pageOf": "Sayfa {{page}} / {{totalPages}}",
     "passwordAge": "Şifre Yaşı",
-    "previous": "Önceki",
     "privilegedAccountReviewAcrossAllDevices": "Tüm cihazlarda ayrıcalıklı hesap incelemesi",
     "searchDevicesOrUsers": "Cihazları veya kullanıcıları arayın...",
     "stale": "Bayat",
@@ -254,7 +250,16 @@
     "windows": "Windows",
     "withIssues": "Sorunlu",
     "yes": "Evet",
-    "issueFilterLabel": "Sorun filtresi"
+    "issueFilterLabel": "Sorun filtresi",
+    "osFilterLabel": "İşletim sistemi",
+    "allOs": "Tüm işletim sistemleri",
+    "devicesRead": "{{total}} cihazdan {{read}} tanesi okundu",
+    "readMore": "Devamını oku",
+    "oldLinkNoIssues": "Cihaz listesi yalnızca sorunsuz cihazları gösteremez.",
+    "oldLinkWithout": "Listeyi bu koşul olmadan aç",
+    "oldLinkNames": "Bu bağlantı “{{search}}” ifadesini hesap adlarında da arıyordu. Cihaz listesi yalnızca cihazlarda arar.",
+    "oldLinkAccounts": "Hesaplarda ara",
+    "noAccountMatches": "Eşleşen yönetici hesabı yok"
   },
   "securityAntivirusPage": {
     "active": "Aktif",
@@ -1135,8 +1140,10 @@
       "question": "Breeze, {{name}} adlı kişinin güvenlik eğitimini alması gerektiğini kaydeder ve burada kanıtlarla birlikte gösterir. {{name}} adlı kişiye mesaj göndermez; haberi siz verin.",
       "assigned": "Güvenlik eğitimi {{name}} adlı kişiye atandı. Breeze mesaj göndermedi.",
       "already": "Bu eğitim {{name}} adlı kişiye kısa süre önce atanmıştı. Yeni bir kayıt yapılmadı.",
-      "failed": "Eğitim atanamadı"
+      "failed": "Eğitim atanamadı",
+      "refused": "{{name}} kişisine eğitim atanamıyor: hesap kapalı ya da artık bu kuruluşta değil."
     },
+    "otherOrganization": "Bu kişi {{organization}} kuruluşunda; üst bilgide seçili olan {{chosen}} kuruluşunda değil.",
     "userRisk": "Kullanıcı Riski",
     "userRiskScoringIsDisabledForThis": "Bu kuruluş için kullanıcı risk puanlaması devre dışı bırakıldı.",
     "factors": {
