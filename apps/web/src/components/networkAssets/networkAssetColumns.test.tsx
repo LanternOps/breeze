@@ -294,6 +294,8 @@ describe('the cells of a printer', () => {
     expect(show({}, 'runsOut')).not.toHaveTextContent(words);
     expect(show({ state: 'not_monitored' }, 'runsOut', missing)).not.toHaveTextContent(words);
     expect(show({ supplies: [supply({ percent: null })] }, 'runsOut', missing)).not.toHaveTextContent(words);
+    // Such a supply never gets a date, however many readings there are.
+    expect(show({ supplies: [supply({ percent: null })] }, 'runsOut')).toHaveTextContent(/Not reported$/);
     expect(show({ supplies: [supply({ runsOutInDays: 3 })] }, 'runsOut', missing)).toHaveTextContent('~3 days');
   });
 
@@ -370,11 +372,12 @@ describe('ordering printers in the browser', () => {
   });
 });
 
-function Printers({ rows, page = 'printers' }: { rows: NetworkAssetListRow[]; page?: NetworkAssetPage }) {
+function Printers({ rows, page = 'printers', order = DEFAULT_ASSET_COLUMNS[page] }: { rows: NetworkAssetListRow[]; page?: NetworkAssetPage; order?: string[] }) {
+  const allOrgs = useOrgStore((s) => s.allOrgs);
   return (
     <ObjectList
       listId={`network-assets.${page}`} label="Printers" object="printers" testId="assets"
-      columns={networkAssetColumns(t, page)} defaultColumns={DEFAULT_ASSET_COLUMNS[page]}
+      columns={networkAssetColumns(t, page, { allOrgs })} defaultColumns={order}
       source={{ kind: 'static', rows, whole: true }} getRowId={(r) => r.id}
     />
   );
@@ -421,11 +424,21 @@ describe('mounted in the shared list', () => {
     expect(within(card()).getAllByTestId('site-record-link')).toHaveLength(1);
   });
 
+  it('a phone card names the customer also when Site stands before Organization', () => {
+    scope(true);
+    render(<Printers rows={[asset()]} page="monitoring" order={['name', 'site', 'organization', 'type']} />);
+    expect(within(card()).getByTestId('org-record-link').closest('.sm\\:hidden')!.parentElement).toHaveTextContent(/^Contoso · HQ$/);
+    cleanup();
+    render(<Printers rows={[asset({ siteName: null })]} page="monitoring" order={['name', 'site', 'organization', 'type']} />);
+    expect(within(card()).getByTestId('org-record-link')).toBeInTheDocument();
+  });
+
   it('the table shows the site in its own column: the one beside the customer is for phones', () => {
     scope(true);
     render(<Printers rows={[asset()]} page="monitoring" />);
-    const inOrgCell = within(screen.getByRole('table')).getByTestId('org-record-link').parentElement!;
-    expect(within(inOrgCell).getByTestId('site-record-link').closest('.sm\\:hidden')).not.toBeNull();
+    const seen = (testId: string) => within(screen.getByRole('table')).getAllByTestId(testId).filter((el) => !el.closest('.sm\\:hidden'));
+    expect(seen('org-record-link')).toHaveLength(1);
+    expect(seen('site-record-link')).toHaveLength(1);
   });
 });
 

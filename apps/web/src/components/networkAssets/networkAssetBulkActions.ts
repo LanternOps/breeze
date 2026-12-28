@@ -19,8 +19,11 @@ export function networkAssetRowFacts(row: NetworkAssetListRow): RowFacts {
 
 export function networkAssetBulkActions({ t, onChanged, orgNameOf, confirm }: {
   t: TFunction;
-  /** The server changed assets, or may have: read list and numbers again. */
-  onChanged(): void;
+  /**
+   * Read list and numbers again. `done`: the server changed the ticked assets, so
+   * the page clears the ticks. `unknown`: no clear answer came, so they stay.
+   */
+  onChanged(outcome: 'done' | 'unknown'): void;
   orgNameOf(id: string): string;
   /** Asked before the assets of several customers are approved. */
   confirm(counts: OrgCount[]): Promise<boolean>;
@@ -65,12 +68,12 @@ export function networkAssetBulkActions({ t, onChanged, orgNameOf, confirm }: {
     } catch (err) {
       if (mayHaveHappened(err)) {
         showToast({ type: 'warning', message: approve ? t('networkAssets:actions.approveUnknown') : t('networkAssets:actions.dismissUnknown') });
-        onChanged();
+        onChanged('unknown');
       }
       // The bulk bar takes it from here: what was said is not said twice, and the ticks stay.
       throw err;
     }
-    onChanged();
+    onChanged('done');
   };
 
   const shared = {

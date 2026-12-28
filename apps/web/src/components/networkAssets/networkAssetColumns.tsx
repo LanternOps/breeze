@@ -70,28 +70,32 @@ const chip = (tone: keyof typeof CHIP_TONE, words: string) => (
   <span className={`inline-flex items-center whitespace-nowrap rounded-full border px-2 py-0.5 text-xs font-medium ${CHIP_TONE[tone]}`}>{words}</span>
 );
 
-const siteLink = (row: NetworkAssetListRow) =>
-  row.siteName ? <EntityLink kind="site" id={row.siteId} name={row.siteName} tone="muted" /> : null;
-
 const ORG_MARK = '\uE000';
 const SITE_MARK = '\uE001';
 
 /**
- * The organization. A card has one line below its title, so on a phone the site
- * stands beside the organization; in the table the site has its own column.
+ * The cell of Organization or of Site. A card has one line below its title, that
+ * of whichever of the two stands first, so on a phone each also shows the other;
+ * in the table each has its own column.
  */
-function orgCell(t: TFunction, row: NetworkAssetListRow): ReactNode {
+function orgSiteCell(t: TFunction, row: NetworkAssetListRow, own: 'organization' | 'site', allOrgs: boolean): ReactNode {
   const org = <EntityLink kind="org" id={row.orgId} name={row.orgName} tone="muted" />;
-  const site = siteLink(row);
-  if (!site) return org;
+  const site = row.siteName ? <EntityLink kind="site" id={row.siteId} name={row.siteName} tone="muted" /> : null;
+  const withOrg = own === 'organization' || allOrgs;
+  if (!site) {
+    if (own === 'organization') return org;
+    const missing = <MissingValue reason="notReported" />;
+    return withOrg ? <span><span className="sm:hidden">{org}</span><span className="hidden sm:inline">{missing}</span></span> : missing;
+  }
+  if (!withOrg) return site;
   const pieces = t('networkAssets:cells.orgAndSite', { organization: ORG_MARK, site: SITE_MARK }).split(new RegExp(`(${ORG_MARK}|${SITE_MARK})`));
+  const ownMark = own === 'organization' ? ORG_MARK : SITE_MARK;
   return (
     <span>
-      {pieces.filter(Boolean).map((piece) => (
-        piece === ORG_MARK
-          ? <Fragment key={piece}>{org}</Fragment>
-          : <span key={piece} className="sm:hidden">{piece === SITE_MARK ? site : piece}</span>
-      ))}
+      {pieces.filter(Boolean).map((piece) => {
+        const part = piece === ORG_MARK ? org : piece === SITE_MARK ? site : piece;
+        return piece === ownMark ? <Fragment key={piece}>{part}</Fragment> : <span key={piece} className="sm:hidden">{part}</span>;
+      })}
     </span>
   );
 }
@@ -157,7 +161,7 @@ function collectionCell(t: TFunction, state: SnmpCollectionState): ReactNode {
 }
 
 /** What every page shows. Printers sorts in the browser, so each has a value to sort by. */
-function commonColumns(t: TFunction): Record<'name' | 'organization' | 'site' | 'ip' | 'manufacturer' | 'model', AssetColumn> {
+function commonColumns(t: TFunction, allOrgs: boolean): Record<'name' | 'organization' | 'site' | 'ip' | 'manufacturer' | 'model', AssetColumn> {
   return {
     name: {
       id: 'name', label: t('networkAssets:columns.name'), sortKey: 'name', locked: true, card: 'title', exportValue: (row) => row.name,
@@ -170,11 +174,11 @@ function commonColumns(t: TFunction): Record<'name' | 'organization' | 'site' | 
     },
     organization: {
       id: 'organization', label: t('networkAssets:columns.organization'), sortKey: 'organization', card: 'subtitle',
-      available: (ctx) => ctx.scope === 'all', exportValue: (row) => row.orgName, cell: (row) => orgCell(t, row),
+      available: (ctx) => ctx.scope === 'all', exportValue: (row) => row.orgName, cell: (row) => orgSiteCell(t, row, 'organization', allOrgs),
     },
     site: {
       id: 'site', label: t('networkAssets:columns.site'), sortKey: 'site', card: 'subtitle',
-      exportValue: (row) => row.siteName, cell: (row) => siteLink(row) ?? <MissingValue reason="notReported" />,
+      exportValue: (row) => row.siteName, cell: (row) => orgSiteCell(t, row, 'site', allOrgs),
     },
     ip: {
       id: 'ip', label: t('networkAssets:columns.ip'), sortKey: 'ip',
@@ -191,8 +195,9 @@ function commonColumns(t: TFunction): Record<'name' | 'organization' | 'site' | 
   };
 }
 
-export function networkAssetColumns(t: TFunction, page: NetworkAssetPage, o: { supplyHistoryMissing?: boolean } = {}): AssetColumn[] {
-  const { name, organization, site, ip, manufacturer, model } = commonColumns(t);
+/** `allOrgs`: the list shows several customers, so a card names the customer also when Site stands before Organization. */
+export function networkAssetColumns(t: TFunction, page: NetworkAssetPage, o: { supplyHistoryMissing?: boolean; allOrgs?: boolean } = {}): AssetColumn[] {
+  const { name, organization, site, ip, manufacturer, model } = commonColumns(t, o.allOrgs === true);
   if (page === 'printers') {
     return [name, organization, site, ip, manufacturer, model, ...networkAssetPrinterColumns(t, o)];
   }

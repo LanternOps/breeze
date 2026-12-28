@@ -120,8 +120,9 @@ function runsOutCell(t: TFunction, printer: NetworkAssetPrinterFacts, historyMis
       </span>
     ));
   }
-  if (printer.state === 'not_monitored' || printer.supplies.length === 0) return <MissingValue reason="notReported" />;
-  if (historyMissing && printer.supplies.some((s) => s.percent !== null)) {
+  // Only a supply with a level can get a date, however many readings there are.
+  if (printer.state === 'not_monitored' || printer.supplies.every((s) => s.percent === null)) return <MissingValue reason="notReported" />;
+  if (historyMissing) {
     return <MissingValue reason="unknown" hint={t('networkAssets:cells.historyMissing')} />;
   }
   return <MissingValue reason="notReported" hint={t('monitoring:printers.runsOut.learning')} />;

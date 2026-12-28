@@ -75,7 +75,7 @@ describe.each([
     expect(fetchMock.mock.calls[0]![1]).toMatchObject({ skipOrgIdInjection: true });
     expect(confirm).not.toHaveBeenCalled();
     expect(toasts()).toEqual([['success', `2 assets ${done}`]]);
-    expect(onChanged).toHaveBeenCalledTimes(1);
+    expect(onChanged.mock.calls).toEqual([['done']]);
   });
 
   it('says how many the server changed: one, fewer than sent, or no number', async () => {
@@ -103,7 +103,8 @@ describe.each([
       fetchMock.mockImplementation(respond);
       await expect(action(id).run(targets('o1'))).rejects.toBeInstanceOf(ActionError);
       expect(toasts()).toEqual([['warning', expect.stringContaining(`not known whether the selected assets were ${done}`)]]);
-      expect(onChanged).toHaveBeenCalledTimes(1);
+      // Not 'done': the ticks stay, so that the same assets can be tried again.
+      expect(onChanged.mock.calls).toEqual([['unknown']]);
     },
   );
 
