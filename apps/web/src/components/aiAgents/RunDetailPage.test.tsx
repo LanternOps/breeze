@@ -3103,7 +3103,7 @@ describe('RunDetailPage names and times', () => {
 
 describe('RunDetailPage run again', () => {
   const TRIGGER_URL = '/ai/agents/a1/runs';
-  const FAILED = { ...RUN_DETAIL, status: 'failed' as const, errorCode: 'model_error' };
+  const FAILED = { ...RUN_DETAIL, status: 'failed' as const, profile: 'full' as const, errorCode: 'model_error' };
 
   function mockAgain(answer: Response, detail: Record<string, unknown> = FAILED) {
     fetchMock.mockImplementation((url: string) => {
@@ -3123,7 +3123,7 @@ describe('RunDetailPage run again', () => {
     const dialog = await screen.findByTestId('run-again-dialog');
     expect(dialog).toHaveTextContent('Triage');
     expect(dialog).toHaveTextContent('WKS-01');
-    expect(dialog).toHaveTextContent('does not carry over the alert');
+    expect(dialog).toHaveTextContent('does not carry over an alert, an anomaly or an AI task');
     expect(triggers()).toHaveLength(0);
 
     fireEvent.click(screen.getByTestId('run-again-confirm'));
@@ -3131,6 +3131,15 @@ describe('RunDetailPage run again', () => {
     expect(triggers()).toHaveLength(1);
     expect(triggers()[0]![1]).toMatchObject({ method: 'POST', body: JSON.stringify({ deviceId: 'd1' }) });
     expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
+  });
+
+  it('says the same of a manual run, which an AI task may have started, and reads well without a device name', async () => {
+    mockAgain(json({}), { ...FAILED, triggerKind: 'manual', deviceHostname: null });
+    render(<RunDetailPage runId="run-1" />);
+    fireEvent.click(await screen.findByTestId('run-again-button'));
+    const dialog = await screen.findByTestId('run-again-dialog');
+    expect(dialog).toHaveTextContent('AI task');
+    expect(dialog).toHaveTextContent('Triage starts a new run on the same device now');
   });
 
   it.each([
@@ -3157,6 +3166,7 @@ describe('RunDetailPage run again', () => {
     ['a research run', { ...FAILED, agentKind: 'research' }],
     ['a troubleshooting run', { ...FAILED, agentKind: 'troubleshoot' }],
     ['a run a ticket started', { ...FAILED, triggerKind: 'ticket' }],
+    ['a verdict on an alert, which only reads', { ...FAILED, profile: 'verdict' }],
     ['a scheduled run', { ...FAILED, triggerKind: 'schedule' }],
   ])('is not offered for %s', async (_name, detail) => {
     mockEndpoints({ detail });

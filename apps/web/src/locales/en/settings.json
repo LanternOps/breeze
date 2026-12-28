@@ -130,8 +130,8 @@
       "action": "Run again",
       "confirmTitle": "Run this agent again?",
       "confirmBody": "{{agent}} starts a new run on {{device}} now, with the agent's current settings, including what it may change by itself.",
-      "confirmBodyNoRecord": "The new run does not carry over the alert or anomaly that started this one.",
-      "sameDevice": "the same device",
+      "confirmBodyNoName": "{{agent}} starts a new run on the same device now, with the agent's current settings, including what it may change by itself.",
+      "confirmBodyAlone": "The new run does not carry over an alert, an anomaly or an AI task that started this one.",
       "started": "New run started.",
       "failed": "Could not start a new run.",
       "skipped": {

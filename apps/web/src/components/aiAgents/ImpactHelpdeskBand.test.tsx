@@ -5,7 +5,7 @@ import type { AiAgentApprovalMeasureRow, AiAgentDraftOutcomeRow, AiAgentImpactHe
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
 
 vi.mock('../../stores/orgStore', () => ({
-  useOrgStore: (selector: (s: unknown) => unknown) => selector({ organizations: [{ id: 'org-1', name: 'Northwind' }, { id: 'org-2', name: 'Contoso' }] }),
+  useOrgStore: (selector: (s: unknown) => unknown) => selector({ organizationsLoaded: true, organizations: [{ id: 'org-1', name: 'Northwind' }, { id: 'org-2', name: 'Contoso' }] }),
 }));
 
 const { fetchWithAuth } = await import('../../stores/auth');

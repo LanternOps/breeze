@@ -130,8 +130,8 @@
       "action": "Erneut ausführen",
       "confirmTitle": "Diesen Agenten erneut ausführen?",
       "confirmBody": "{{agent}} startet jetzt einen neuen Lauf auf {{device}}, mit den aktuellen Einstellungen des Agenten, auch dafür, was er selbst ändern darf.",
-      "confirmBodyNoRecord": "Der neue Lauf übernimmt nicht die Warnung oder Anomalie, die diesen Lauf ausgelöst hat.",
-      "sameDevice": "demselben Gerät",
+      "confirmBodyNoName": "{{agent}} startet jetzt einen neuen Lauf auf demselben Gerät, mit den aktuellen Einstellungen des Agenten, auch dafür, was er selbst ändern darf.",
+      "confirmBodyAlone": "Der neue Lauf übernimmt keine Warnung, Anomalie oder KI-Aufgabe, die diesen Lauf ausgelöst hat.",
       "started": "Neuer Lauf gestartet.",
       "failed": "Es konnte kein neuer Lauf gestartet werden.",
       "skipped": {

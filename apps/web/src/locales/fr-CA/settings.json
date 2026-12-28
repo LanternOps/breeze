@@ -130,8 +130,8 @@
       "action": "Exécuter de nouveau",
       "confirmTitle": "Exécuter de nouveau cet agent?",
       "confirmBody": "{{agent}} lance maintenant une nouvelle exécution sur {{device}}, avec les paramètres actuels de l'agent, y compris ce qu'il peut modifier de lui-même.",
-      "confirmBodyNoRecord": "La nouvelle exécution ne reprend pas l'alerte ou l'anomalie à l'origine de celle-ci.",
-      "sameDevice": "le même appareil",
+      "confirmBodyNoName": "{{agent}} lance maintenant une nouvelle exécution sur le même appareil, avec les paramètres actuels de l'agent, y compris ce qu'il peut modifier de lui-même.",
+      "confirmBodyAlone": "La nouvelle exécution ne reprend pas l'alerte, l'anomalie ou la tâche IA à l'origine de celle-ci.",
       "started": "Nouvelle exécution lancée.",
       "failed": "Impossible de lancer une nouvelle exécution.",
       "skipped": {

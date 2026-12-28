@@ -130,8 +130,8 @@
       "action": "Yeniden çalıştır",
       "confirmTitle": "Bu aracı yeniden çalıştırılsın mı?",
       "confirmBody": "{{agent}}, {{device}} üzerinde şimdi yeni bir çalıştırma başlatır; kendi başına neleri değiştirebileceği dahil aracının geçerli ayarları kullanılır.",
-      "confirmBodyNoRecord": "Yeni çalıştırma, bunu başlatan uyarıyı veya anormalliği devralmaz.",
-      "sameDevice": "aynı cihaz",
+      "confirmBodyNoName": "{{agent}}, aynı cihaz üzerinde şimdi yeni bir çalıştırma başlatır; kendi başına neleri değiştirebileceği dahil aracının geçerli ayarları kullanılır.",
+      "confirmBodyAlone": "Yeni çalıştırma, bunu başlatan bir uyarıyı, anormalliği veya yapay zekâ görevini devralmaz.",
       "started": "Yeni çalıştırma başlatıldı.",
       "failed": "Yeni bir çalıştırma başlatılamadı.",
       "skipped": {

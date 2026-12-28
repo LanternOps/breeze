@@ -5,7 +5,7 @@ import { getDeviceFunctionLabel } from "@/lib/deviceFunctions";
 type T = (key: string, options?: Record<string, unknown>) => string;
 
 /** What an item reference (`monitoring:file_server:rule:1`) stands for, by the names the design shows; a reference it does not hold stays as it is. */
-export function designItemName(ref: string, outcome?: FleetDesignOutcome, deviceNames: Record<string, string> = {}): string {
+export function designItemName(t: T, ref: string, outcome?: FleetDesignOutcome, deviceNames: Record<string, string> = {}): string {
   const [section = "", key = "", kind = "", index = ""] = splitRef(ref);
   const sections = outcome?.sections;
   switch (section) {
@@ -23,7 +23,7 @@ export function designItemName(ref: string, outcome?: FleetDesignOutcome, device
     case "retired":
       return sections?.retired[Number(key)]?.itemName ?? ref;
     case "roleCorrections":
-      return deviceNames[key] ?? ref;
+      return deviceNames[key] ?? t("items.unnamedDevice");
     default:
       return ref;
   }
@@ -80,7 +80,7 @@ export function DesignProblemList({
     <ul className={className}>
       {problems.map((p, i) => (
         <li key={`${p.itemRef}-${i}`}>
-          {designItemName(p.itemRef, outcome, deviceNames)}: {reasonText(t, p.reason)}
+          {designItemName(t, p.itemRef, outcome, deviceNames)}: {reasonText(t, p.reason)}
         </li>
       ))}
     </ul>

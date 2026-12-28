@@ -130,8 +130,8 @@
       "action": "Ejecutar de nuevo",
       "confirmTitle": "¿Ejecutar de nuevo este agente?",
       "confirmBody": "{{agent}} inicia ahora una nueva ejecución en {{device}} con la configuración actual del agente, incluido lo que puede cambiar por sí mismo.",
-      "confirmBodyNoRecord": "La nueva ejecución no conserva la alerta o la anomalía que inició esta.",
-      "sameDevice": "el mismo dispositivo",
+      "confirmBodyNoName": "{{agent}} inicia ahora una nueva ejecución en el mismo dispositivo con la configuración actual del agente, incluido lo que puede cambiar por sí mismo.",
+      "confirmBodyAlone": "La nueva ejecución no conserva la alerta, la anomalía ni la tarea de IA que haya iniciado esta.",
       "started": "Nueva ejecución iniciada.",
       "failed": "No se pudo iniciar una nueva ejecución.",
       "skipped": {

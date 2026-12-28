@@ -254,7 +254,7 @@ export function TicketProposalCard({
                 >
                   {/* bare-hash-anchor-exempt: neither page this card is on is /approvals, a real cross-page link */}
                   <a href={`/approvals#intent-${intentId}`} className="font-medium text-primary hover:underline">
-                    {intent?.actionName ?? intentId}
+                    {intent?.actionName ?? t('settings:aiAgentsPage.runs.detail.trace.viewApproval')}
                   </a>
                   <span className="text-xs text-muted-foreground">
                     {intent ? intentStatusLabel(t, intent.status) : t('settings:aiAgentsPage.runs.triage.intentUnknown')}

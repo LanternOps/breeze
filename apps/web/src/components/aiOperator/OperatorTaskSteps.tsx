@@ -37,6 +37,11 @@ export function stepKeyLabel(t: T, key: string, workflowKey: string | undefined)
     case 'resolve_accounts': return t('taskPanels.steps.stepKey.resolveAccounts');
     case 'provision_effects': return t('taskPanels.steps.stepKey.provisionEffects');
     case 'wait_start': return t('taskPanels.steps.stepKey.waitStart');
+    // service_recovery: named as the phases of the task are.
+    case 'investigate': return t('operatorTaskDetail.phase.investigate');
+    case 'execute': return t('operatorTaskDetail.phase.execute');
+    case 'observe': return t('taskPanels.steps.stepKey.observe');
+    case 'verify': return t('operatorTaskDetail.phase.verify');
     default: return key;
   }
 }

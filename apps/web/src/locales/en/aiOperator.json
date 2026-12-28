@@ -430,6 +430,7 @@
         "effects": "Approve and make the changes",
         "manualWork": "Checklist work",
         "verifyOutcome": "Verify the outcome",
+        "observe": "Observe",
         "document": "Write the record",
         "confirmDetails": "Confirm the new person's details",
         "createAccounts": "Approve and create the accounts",

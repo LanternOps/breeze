@@ -82,6 +82,7 @@
   "items": {
     "none": "Nada aqui.",
     "applied": "Aplicado",
+    "unnamedDevice": "Um dispositivo",
     "findingCount": "{{title}} — {{count}} dispositivos",
     "functionMeta": "{{count}} dispositivos · {{pct}}% de confiança",
     "roleCorrectionLabel": "{{from}} → {{to}}",

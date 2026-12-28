@@ -504,7 +504,7 @@ describe('OperatorTaskDetail live updates', () => {
 
 describe('OperatorTaskDetail organization', () => {
   it('names and links the organization of the task, and says so when the name is not known', async () => {
-    useOrgStore.setState({ organizations: [{ id: 'org-1', name: 'Acme' }] as never });
+    useOrgStore.setState({ organizations: [{ id: 'org-1', name: 'Acme' }] as never, organizationsLoaded: true });
     fetchMock.mockResolvedValueOnce(json({ data: buildTask() }));
     const { unmount } = render(<OperatorTaskDetail taskId="task-1" />);
     expect(await screen.findByRole('link', { name: 'Acme' })).toHaveAttribute('href', '/organizations/org-1');
@@ -513,5 +513,8 @@ describe('OperatorTaskDetail organization', () => {
     render(<OperatorTaskDetail taskId="task-1" />);
     expect(await screen.findByTestId('operator-task-org')).toHaveTextContent('Unknown organization');
     expect(screen.getByTestId('operator-task-org')).not.toHaveTextContent('org-9');
+    // The list of organizations is not read yet: nothing is known about the name.
+    act(() => useOrgStore.setState({ organizationsLoaded: false }));
+    expect(screen.getByTestId('operator-task-org')).toHaveTextContent('—');
   });
 });

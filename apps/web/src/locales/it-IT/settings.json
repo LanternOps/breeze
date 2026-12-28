@@ -130,8 +130,8 @@
       "action": "Esegui di nuovo",
       "confirmTitle": "Eseguire di nuovo questo agente?",
       "confirmBody": "{{agent}} avvia ora una nuova esecuzione su {{device}}, con le impostazioni attuali dell'agente, compreso ciò che può modificare da solo.",
-      "confirmBodyNoRecord": "La nuova esecuzione non riprende l'avviso o l'anomalia che ha avviato questa.",
-      "sameDevice": "lo stesso dispositivo",
+      "confirmBodyNoName": "{{agent}} avvia ora una nuova esecuzione sullo stesso dispositivo, con le impostazioni attuali dell'agente, compreso ciò che può modificare da solo.",
+      "confirmBodyAlone": "La nuova esecuzione non riprende l'avviso, l'anomalia o l'attività IA che ha avviato questa.",
       "started": "Nuova esecuzione avviata.",
       "failed": "Impossibile avviare una nuova esecuzione.",
       "skipped": {

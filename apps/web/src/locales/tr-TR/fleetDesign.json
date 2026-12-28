@@ -82,6 +82,7 @@
   "items": {
     "none": "Burada hiçbir şey yok.",
     "applied": "Uygulandı",
+    "unnamedDevice": "Bir cihaz",
     "findingCount": "{{title}} — {{count}} cihaz",
     "functionMeta": "{{count}} cihaz · %{{pct}} güven",
     "roleCorrectionLabel": "{{from}} → {{to}}",

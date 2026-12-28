@@ -211,6 +211,7 @@ describe('ApplyDrawer', () => {
         { itemRef: 'functions:custom:kiosk', reason: 'not_in_design' },
         { itemRef: 'roleCorrections:d9', reason: 'role_is_manual' },
         { itemRef: 'retired:7', reason: 'a_newer_reason' },
+        { itemRef: 'roleCorrections:gone', reason: 'device_missing' },
       ],
     }));
     const outcome = {
@@ -236,6 +237,8 @@ describe('ApplyDrawer', () => {
     expect(items[4]).toBe('LAB-02: its role was set by hand');
     // Unknown to this version: as sent, never hidden.
     expect(items[5]).toBe('retired:7: a_newer_reason');
+    // Its name is not sent: a device, never its id.
+    expect(items[6]).toBe('A device: the device no longer exists');
     expect(screen.getByTestId('fleet-design-apply-drawer')).toHaveTextContent('FILE-01: Workstation → Access Point');
   });
 

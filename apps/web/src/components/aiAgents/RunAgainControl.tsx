@@ -22,16 +22,18 @@ import { ConfirmDialog } from '../shared/ConfirmDialog';
 type TFn = (key: string, options?: Record<string, unknown>) => string;
 
 const UNAUTHORIZED = () => void navigateTo(loginPathWithNext(), { replace: true });
-const RECORD_TRIGGERS: ReadonlySet<string> = new Set(['alert', 'anomaly']);
+const DEVICE_TRIGGERS: ReadonlySet<string> = new Set(['manual', 'alert', 'anomaly']);
 /** Kinds with a start of their own: the route, or admission behind it, refuses them here. */
 const OTHER_START_KINDS: ReadonlySet<string> = new Set(['designer', 'research', 'troubleshoot']);
 
 export function canRunAgain(run: AiAgentRunDetailDto): boolean {
   return run.status === 'failed'
+    // A verdict only reads; the route starts the agent's full work.
+    && run.profile === 'full'
     && run.deviceId !== null
     && run.agentKind !== null
     && !OTHER_START_KINDS.has(run.agentKind)
-    && (run.triggerKind === 'manual' || RECORD_TRIGGERS.has(run.triggerKind));
+    && DEVICE_TRIGGERS.has(run.triggerKind);
 }
 
 /** Why the server did not start a run, for a person. */
@@ -59,6 +61,7 @@ export function RunAgainButton({ run }: { run: AiAgentRunDetailDto }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   if (!can('ai_agents', 'write') || !canRunAgain(run)) return null;
+  const agent = run.agentName ?? t('aiAgentsPage.runs.noAgent');
 
   const start = async () => {
     setBusy(true);
@@ -108,11 +111,11 @@ export function RunAgainButton({ run }: { run: AiAgentRunDetailDto }) {
         title={t('aiAgentsRuns.again.confirmTitle')}
         message={
           <>
-            {t('aiAgentsRuns.again.confirmBody', {
-              agent: run.agentName ?? t('aiAgentsPage.runs.noAgent'),
-              device: run.deviceHostname ?? t('aiAgentsRuns.again.sameDevice'),
-            })}
-            {RECORD_TRIGGERS.has(run.triggerKind) && <> {t('aiAgentsRuns.again.confirmBodyNoRecord')}</>}
+            {run.deviceHostname
+              ? t('aiAgentsRuns.again.confirmBody', { agent, device: run.deviceHostname })
+              : t('aiAgentsRuns.again.confirmBodyNoName', { agent })}{' '}
+            {/* Said of a manual run too: an AI task starts its runs as manual ones, and a run does not name its task. */}
+            {t('aiAgentsRuns.again.confirmBodyAlone')}
           </>
         }
         confirmLabel={t('aiAgentsRuns.again.action')}

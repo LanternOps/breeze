@@ -16,7 +16,10 @@ export function useOrgName(orgId: string | null | undefined): string | undefined
 export function OrgNameLink({ orgId, name, hideUnknown = false }: { orgId: string; name?: string | null; hideUnknown?: boolean }) {
   const { t } = useTranslation('settings');
   const known = useOrgName(orgId);
+  // Before the list is read, or when it cannot be, nothing is known about the name.
+  const listRead = useOrgStore((s) => s.organizationsLoaded);
   const shown = name || known;
   if (shown) return <EntityLink kind="org" id={orgId} name={shown} tone="muted" />;
-  return hideUnknown ? null : <span>{t('aiAgentsPage.impact.helpdesk.unknownOrganization')}</span>;
+  if (hideUnknown) return null;
+  return <span>{listRead ? t('aiAgentsPage.impact.helpdesk.unknownOrganization') : '—'}</span>;
 }
