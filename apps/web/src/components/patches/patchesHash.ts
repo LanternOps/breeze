@@ -1,6 +1,6 @@
 // Patches page hash grammar (spec 2026-10-18 §3.2.1):
 //
-//   #<tab>[/<selection>][&status=<compliance status>][&state=<vendor state>][&lane=<vendor>][&held=<ring id>][&ring=<ring id>][&patch=<patch id>]
+//   #<tab>[/<selection>][&status=<compliance status>][&state=<vendor state>][&lane=<vendor>][&held=<ring id>][&ring=<ring id>][&patch=<patch id>][&job=<job id>]
 //
 // Tabs: compliance (default, empty hash), patches (`#patches/<patchId>` opens
 // the details drawer), held-versions, rings, jobs, missing-apps, vendor-updates. `#compliance&status=failed` and
@@ -10,6 +10,8 @@
 // `#patches&held=<ring id>` lists the patches that ring holds with no end date (#13079).
 // `#compliance&patch=<patch id>` lists the devices missing that patch.
 // `ring` is the ring chosen for the patches and compliance tabs.
+// `#rings/<ring id>` and `#rings/new` open the ring editor in place of the tabs.
+// `job` is the patch job open over the tab, and `jobs.page` the page of the job list.
 // The patches list keeps its filter, search, sort, page and page size in `patches.filters`, `patches.q`,
 // `patches.sort`, `patches.page` and `patches.size`. `#patches&q=<text>` is the old form of its search:
 // `adoptPatchListLink` turns it into `patches.q`.
@@ -97,6 +99,9 @@ function pickMissingPatch(hash: string): MissingPatch | null {
   return { id: UUID.test(id) ? id : null };
 }
 
+/** Whether the tab is narrowed to the ring its address names; an address without a tab is the compliance tab. */
+export const carriesRing = (tab: PatchesTab | null): boolean => tab === null || tab === 'patches' || tab === 'compliance';
+
 /** `hash` may carry the leading `#` or not (useHashState strips it). */
 export function parsePatchesHash(hash: string): PatchesHashState {
   const { tab, selection, params } = parseHashGrammar(hash, PATCHES_TABS);
@@ -104,7 +109,6 @@ export function parsePatchesHash(hash: string): PatchesHashState {
   const ring = params.ring?.[0];
   // The tab's own filter: on any other tab it means nothing.
   const heldRingId = tab === 'patches' && held && UUID.test(held) ? held : null;
-  const ringTab = tab === null || tab === 'patches' || tab === 'compliance';
   return {
     tab: tab as PatchesTab | null,
     selection,
@@ -112,7 +116,7 @@ export function parsePatchesHash(hash: string): PatchesHashState {
     vendorState: pickFrom(VENDOR_UPDATE_STATES, params.state),
     vendorLane: pickFrom(OEM_LANES, params.lane),
     heldRingId,
-    ringId: heldRingId ?? (ringTab && ring && UUID.test(ring) ? ring : null),
+    ringId: heldRingId ?? (carriesRing(tab as PatchesTab | null) && ring && UUID.test(ring) ? ring : null),
     // The compliance tab's own filter, which is also the tab of a hash that names none.
     missingPatch: tab === null || tab === 'compliance' ? pickMissingPatch(hash) : null,
   };
@@ -294,7 +298,7 @@ export function withOpenPatch(hash: string, patchId: string | null): string {
 export function withPatchesTab(hash: string, tab: PatchesTab, ringId: string | null): string {
   return joined([
     ...(tab === 'compliance' ? [] : [tab]),
-    ...(ringId && (tab === 'patches' || tab === 'compliance') ? [`ring=${encodeURIComponent(ringId)}`] : []),
+    ...(ringId && carriesRing(tab) ? [`ring=${encodeURIComponent(ringId)}`] : []),
     ...segmentsOf(hash).filter((segment) => isPatchListKey(segment) && !isPageKey(segment)),
   ]);
 }
@@ -328,4 +332,43 @@ export function adoptPatchListLink(hash: string, before: string | null): string 
   const ring = from.tab === 'patches' && !segments.some(isRingKey) ? segmentsOf(before).filter(isRingKey) : [];
   const sameRows = from.tab === 'patches' && (ring.length > 0 || (from.ringId === to.ringId && from.heldRingId === to.heldRingId));
   return joined([...segments, ...ring, ...(sameRows ? view : withoutPage)]);
+}
+
+const isPlainId = (value: string): boolean => /^[\w-]+$/.test(value);
+
+/** The patch job open over the tab, on any tab; null when none is, or the value cannot be an id. */
+export function openJobFromHash(hash: string): string | null {
+  const id = parseHashGrammar(hash, PATCHES_TABS).params.job?.[0];
+  return id && isPlainId(id) ? id : null;
+}
+
+/** The address with a patch job open, or closed for null; every other key stays. */
+export function withOpenJob(hash: string, jobId: string | null): string {
+  return writeHashKeys(hash, { job: jobId ? [jobId] : null }, PATCHES_TABS);
+}
+
+const JOBS_PAGE_KEY = 'jobs.page';
+
+/** The page of the job list, from 1. */
+export function jobsPageFromHash(hash: string): number {
+  const page = Number(parseHashGrammar(hash, PATCHES_TABS).params[JOBS_PAGE_KEY]?.[0]);
+  return Number.isSafeInteger(page) && page > 0 ? page : 1;
+}
+
+export function withJobsPage(hash: string, page: number): string {
+  return writeHashKeys(hash, { [JOBS_PAGE_KEY]: page > 1 ? [String(page)] : null }, PATCHES_TABS);
+}
+
+/** The ring editor's subject in the address of a ring that does not exist yet. */
+export const NEW_RING = 'new';
+
+/** The ring whose editor is open (`NEW_RING` for one that is being made), or null. */
+export function ringEditorFromHash(hash: string): string | null {
+  const { tab, selection } = parseHashGrammar(hash, PATCHES_TABS);
+  return tab === 'rings' ? selection : null;
+}
+
+/** A link to the ring editor, or to the list of rings for null. */
+export function withRingEditor(ringId: string | null): string {
+  return ringId ? `#rings/${encodeURIComponent(ringId)}` : '#rings';
 }

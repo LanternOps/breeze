@@ -440,7 +440,6 @@
       "scanning": "Scanning...",
       "newRing": "New Ring",
       "scan": "Scan",
-      "close": "Close",
       "saving": "Saving...",
       "creating": "Creating...",
       "saveChanges": "Save Changes",
@@ -523,6 +522,7 @@
     "empty": "No patch jobs yet. Jobs created by policies, update rings, or Breeze AI will appear here.",
     "columns": {
       "name": "Job",
+      "organization": "Organization",
       "status": "Status",
       "devices": "Devices",
       "createdBy": "Created by",
@@ -540,6 +540,7 @@
     "devicesSummary": "{{completed}}/{{total}} completed",
     "devicesSummaryWithFailed": "{{completed}}/{{total}} completed, {{failed}} failed",
     "createdBySystem": "System",
+    "unknownOrganization": "Unknown organization",
     "notScheduled": "—",
     "actions": {
       "previousPage": "Previous",
@@ -737,7 +738,6 @@
       "deferral": "Deferral",
       "deadline": "Deadline",
       "devices": "Devices",
-      "compliance": "Compliance",
       "updated": "Updated",
       "actions": "Actions",
       "autoApprove": "Auto-approve",

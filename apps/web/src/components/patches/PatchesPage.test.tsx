@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import '@/lib/i18n';
+import { i18n, loadLocale } from '@/lib/i18n';
 
 // PatchList renders through ResponsiveTable — a desktop <table> and a mobile
 // card list are both in the DOM at once (the sm: breakpoint is CSS-only, invisible
@@ -1100,6 +1100,31 @@ describe('PatchesPage', () => {
       '/patches/scan',
       expect.anything()
     );
+  });
+
+  it.each([
+    ['the devices cannot be read', '/devices?limit=100&page=1', 'Geräte für den Scan konnten nicht geladen werden'],
+    ['the scan gets no answer', '/patches/scan', 'Patch-Scan fehlgeschlagen'],
+  ])('says in the language of the console, not in the words of the browser, that %s', async (_name, lost, message) => {
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === lost) throw new TypeError('Failed to fetch');
+      if (url === '/devices?limit=100&page=1') {
+        return makeJsonResponse({ data: [{ id: 'device-1' }], pagination: { page: 1, limit: 100, total: 1 } });
+      }
+      return makeJsonResponse({ data: [] });
+    });
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+    try {
+      render(<PatchesPage />);
+      await screen.findByTestId('patch-list-empty');
+      fireEvent.click(screen.getByTestId('patch-run-scan'));
+      if (lost === '/patches/scan') fireEvent.click(await screen.findByTestId('confirm-fleet-action'));
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith({ type: 'error', message }));
+    } finally {
+      await i18n.changeLanguage('en');
+    }
   });
 
   it('shows error toast and does NOT call scan POST when device list is empty', async () => {
