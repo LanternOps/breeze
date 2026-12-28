@@ -385,7 +385,7 @@ The detector collapses raw anomalies into a canonical incident. A background pub
   Set `triggers.anomalyEnabled` on the **organization-level** triage agent. Breeze never reads this value from the partner baseline. Setting it on the partner baseline does nothing and produces no error or warning, while an organization with no override row always resolves to off. This prevents a partner from opting every downstream organization into an unproven detector with one setting.
 </Aside>
 
-Anomaly-triggered runs are always forced into Shadow mode. They are bound to a device, so device pinning, site scope, and maintenance-window rules still apply normally. The maintenance-window rule reads [standalone maintenance windows](/features/maintenance-windows/#what-standalone-windows-do), not configuration policy windows.
+Anomaly-triggered runs are always forced into Shadow mode. They are bound to a device, so device pinning, site scope, and maintenance-window rules still apply normally. The maintenance-window rule counts [configuration policy windows and standalone windows](/features/maintenance-windows/#ai-agents).
 
 You can narrow admission with `triggers.anomalyTypes`, `triggers.metricNames`, `triggers.minAnomalyScore`, and the usual site and device-tag filters. An absent filter is unrestricted. These filters cannot opt the lane in; `triggers.anomalyEnabled` is still required.
 
