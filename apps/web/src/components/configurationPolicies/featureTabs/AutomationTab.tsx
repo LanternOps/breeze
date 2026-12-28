@@ -269,9 +269,13 @@ function loadItems(
   }
   // Legacy single-item format
   if ((raw as any).triggerType) {
-    return [normalizeItem({ ...(raw as StoredAutomationItem), name: "Automation 1" })];
+    return [normalizeItem({ ...(raw as StoredAutomationItem), name: automationNumber(1) })];
   }
   return [];
+}
+/** The name that a new automation starts with, in the language it was made in. */
+function automationNumber(number: number): string {
+  return i18n.t("policies:configurationPolicies.featureTabs.automationTab.newAutomationName", { number });
 }
 function triggerSummary(item: AutomationItem): string {
   if (item.triggers.length === 0) return "";
@@ -282,10 +286,10 @@ function triggerSummary(item: AutomationItem): string {
           trigger.timezone && trigger.timezone !== "UTC"
             ? ` (${trigger.timezone})`
             : "";
-        return (trigger.cron || "No schedule") + tz;
+        return (trigger.cron || i18n.t("policies:configurationPolicies.featureTabs.automationTab.noSchedule")) + tz;
       }
-      if (trigger.kind === "event") return trigger.eventType || "No event";
-      return "Webhook";
+      if (trigger.kind === "event") return trigger.eventType || i18n.t("policies:configurationPolicies.featureTabs.automationTab.noEvent");
+      return i18n.t("policies:configurationPolicies.featureTabs.automationTab.webhook");
     })
     .join(", ");
 }
@@ -406,7 +410,7 @@ export default function AutomationTab({
   const addItem = () => {
     const newItem: AutomationItem = {
       ...defaultItem,
-      name: `Automation ${items.length + 1}`,
+      name: automationNumber(items.length + 1),
       actions: [{ ...defaultItem.actions[0] }],
       triggers: defaultItem.triggers.map((trigger) => ({ ...trigger })),
     };
@@ -780,6 +784,7 @@ export default function AutomationTab({
                                   }
                                   endpoint="/scripts?limit=200"
                                   itemEndpoint="/scripts"
+                                  recordKind="script"
                                   serverSearch
                                   label={i18n.t(
                                     "policies:configurationPolicies.featureTabs.automationTab.script",
@@ -899,6 +904,7 @@ export default function AutomationTab({
                                     updateAction(index, ai, choicePatch(action, id))
                                   }
                                   endpoint="/alerts/channels?limit=200"
+                                  itemEndpoint="/alerts/channels"
                                   label={i18n.t(
                                     "policies:configurationPolicies.featureTabs.automationTab.notificationChannel",
                                   )}

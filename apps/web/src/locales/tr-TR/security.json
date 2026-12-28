@@ -2525,6 +2525,14 @@
       "noPermission": "Taban çizgilerini değiştirme izniniz yok."
     },
     "loading": "Taban çizgileri yükleniyor...",
+    "filters": {
+      "search": "Ad veya kuruluş ara",
+      "searchName": "Ad ara",
+      "os": "İşletim sistemi",
+      "allOs": "Tüm işletim sistemleri",
+      "state": "Durum",
+      "allStates": "Etkin ve etkin değil"
+    },
     "actions": {
       "newBaseline": "Yeni Temel",
       "edit": "Düzenle"
@@ -2535,6 +2543,8 @@
       "confirm": "Etkinleştir"
     },
     "baselineCount": "{{count}} taban çizgileri",
+    "shownOfTotal": "{{total}} taban çizgisinden {{shown}} tanesi",
+    "hiddenByFilter": "“{{name}}” listede yok: arama veya bir filtre onu dışarıda bırakıyor.",
     "baselineCount_one": "{{count}} temel çizgi",
     "baselineCount_other": "{{count}} taban çizgileri",
     "table": {
@@ -2732,6 +2742,12 @@
       "expires": "Süresi doluyor",
       "actions": "Eylemler",
       "requestedBy": "İsteyen"
+    },
+    "approvalFilters": {
+      "search": "Taban çizgisi, kuruluş veya kişi ara",
+      "searchOneOrg": "Taban çizgisi veya kişi ara",
+      "allStatuses": "Tüm durumlar",
+      "object": "onay istekleri"
     },
     "baselineState": {
       "changed": "Bu istek yapıldıktan sonra temel yapılandırma değişti. Geçerli ayarları uygulamak için yeni bir istek gönderin.",
