@@ -34,6 +34,10 @@ func (s *Session) startStreaming() {
 			_ = enc.ForceKeyframe()
 		}
 
+		// Read before the capture loop starts, which owns them. Not asked of the
+		// capturer: a capture that hangs in it would hold up this start.
+		w, h := s.captureW, s.captureH
+
 		s.wg.Add(1)
 		go func() {
 			defer s.wg.Done()
@@ -109,7 +113,6 @@ func (s *Session) startStreaming() {
 			}
 		}
 
-		w, h, _ := s.capturer.GetScreenBounds()
 		slog.Info("Desktop WebRTC session started",
 			"session", s.id,
 			"width", w,

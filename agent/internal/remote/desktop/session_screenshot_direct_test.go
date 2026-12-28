@@ -3,6 +3,8 @@ package desktop
 import (
 	"errors"
 	"image"
+	"os"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -182,5 +184,63 @@ func TestScreenshotBeforeLoop_StopDoesNotCloseTheCapturerUnderIt(t *testing.T) {
 	}
 	if !cap.closed.Load() || cap.closedInside.Load() {
 		t.Errorf("closed = %v, during a capture = %v", cap.closed.Load(), cap.closedInside.Load())
+	}
+}
+
+// StartSession probes the capturer after it has published the session. A
+// screenshot must not capture beside the probe: it waits for its turn.
+func TestScreenshotDuringTheStart_WaitsForTheProbe(t *testing.T) {
+	longScreenshotTimeout(t)
+	cap := newHeldFrameCapturer(false, false)
+	m, s := newLoopTestSession(t, cap, &stubEncoder{})
+	s.screenshots.hold()
+	out := captureAsync(m)
+	waitForShot(t, "the request to queue", func() bool { return pendingCount(s) == 1 })
+	time.Sleep(30 * time.Millisecond)
+	if n := cap.captures.Load(); n != 0 {
+		t.Fatalf("captures = %d beside the start's probe, want none", n)
+	}
+	s.allowScreenshots()
+	if o := outcomeWithin(t, 5*time.Second, out); o.err != nil || o.img == nil {
+		t.Fatalf("screenshot after the probe = (%v, %v), want a frame", o.img, o.err)
+	}
+}
+
+func TestScreenshotDuringTheStart_AFailedStartEndsIt(t *testing.T) {
+	longScreenshotTimeout(t)
+	cap := newHeldFrameCapturer(false, false)
+	m, s := newLoopTestSession(t, cap, &stubEncoder{})
+	s.screenshots.hold()
+	out := captureAsync(m)
+	waitForShot(t, "the request to queue", func() bool { return pendingCount(s) == 1 })
+	close(s.done)
+	if o := outcomeWithin(t, 2*time.Second, out); !errors.Is(o.err, errScreenshotSessionStopped) {
+		t.Fatalf("err = %v, want errScreenshotSessionStopped", o.err)
+	}
+}
+
+// StartSession needs a real peer and display, so its order is read here.
+func TestStartSession_HoldsScreenshotsWhileItUsesTheCapturer(t *testing.T) {
+	src, err := os.ReadFile("session_webrtc.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := string(src)
+	start = start[strings.Index(start, "func (m *SessionManager) StartSession("):]
+	hold := strings.Index(start, "session.screenshots.hold()")
+	published := strings.Index(start, "m.sessions[sessionID] = session")
+	allow := strings.Index(start, "session.allowScreenshots()")
+	if hold < 0 || hold > published {
+		t.Error("StartSession must hold screenshots before it publishes the session")
+	}
+	if allow < 0 || allow < strings.LastIndex(start, "capturer.(") || allow < strings.LastIndex(start, "probeCapture(") {
+		t.Error("StartSession must allow screenshots only after its last use of the capturer")
+	}
+	stream, err := os.ReadFile("session_stream.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(stream), "s.capturer.GetScreenBounds()") {
+		t.Error("startStreaming must not ask the capturer: a hung capture would hold up the start")
 	}
 }

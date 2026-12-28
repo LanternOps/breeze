@@ -30,8 +30,7 @@ import (
 // with a bound. Before the loop has started (the peer is still connecting) no
 // frame is held between two calls, so another goroutine of the session captures,
 // and the loop waits for it before its own first capture. The caller's wait has
-// the same bound. StartSession may be probing the capturer at that moment; the
-// capturer's own lock orders the two.
+// the same bound. While StartSession still probes the capturer, requests wait.
 
 // screenshotRequestTimeout bounds how long CaptureScreenshot waits for the
 // capture loop. Generous next to a normal answer (one or two loop iterations),
@@ -86,12 +85,14 @@ type screenshotResult struct {
 
 // screenshotQueue holds the requests that are yet to be answered. Its zero value
 // is ready to use. One goroutine at a time captures for it: the capture loop, or
-// before that has started a goroutine of its own (serveBeforeLoop). mu is never
+// before that has started a goroutine of its own (serveBeforeLoop). While
+// StartSession still uses the capturer itself (hold), requests wait. mu is never
 // held during a capture, so a driver call that hangs blocks neither the callers
 // nor the loop's start. A request is never left behind by a loop that has
 // exited.
 type screenshotQueue struct {
 	mu          sync.Mutex
+	held        bool
 	loopStarted bool
 	loopExited  bool
 	pending     []*screenshotRequest
@@ -108,11 +109,32 @@ func (q *screenshotQueue) submit(req *screenshotRequest) (serve bool, err error)
 		return false, errScreenshotSessionStopped
 	}
 	q.pending = append(q.pending, req)
-	if q.loopStarted || q.beforeLoop != nil {
-		return false, nil
+	return q.claimBeforeLoopLocked(), nil
+}
+
+// claimBeforeLoopLocked reports whether the caller must run serveBeforeLoop.
+func (q *screenshotQueue) claimBeforeLoopLocked() bool {
+	if q.held || q.loopStarted || q.loopExited || q.beforeLoop != nil || len(q.pending) == 0 {
+		return false
 	}
 	q.beforeLoop = make(chan struct{})
-	return true, nil
+	return true
+}
+
+// hold makes requests wait: StartSession is probing the capturer, and a second
+// capture beside the probe's could block it for good.
+func (q *screenshotQueue) hold() {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.held = true
+}
+
+// release ends hold. serve is as for submit.
+func (q *screenshotQueue) release() (serve bool) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.held = false
+	return q.claimBeforeLoopLocked()
 }
 
 // nextBeforeLoop returns the next request for serveBeforeLoop. nil ends it:
@@ -230,6 +252,14 @@ func (s *Session) requestScreenshot() screenshotResult {
 			"session", s.id, "timeout", screenshotRequestTimeout,
 			"loopRunning", s.screenshots.loopRunning(), "sinceLastVideoWrite", sinceVideo)
 		return screenshotResult{err: errScreenshotTimeout}
+	}
+}
+
+// allowScreenshots ends the hold StartSession placed on the queue. Called once
+// StartSession itself no longer uses the capturer.
+func (s *Session) allowScreenshots() {
+	if s.screenshots.release() {
+		s.startServingBeforeLoop()
 	}
 }
 
