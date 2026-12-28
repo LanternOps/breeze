@@ -3179,6 +3179,7 @@
       "bulkWakeAllBlockedByPolicy": "Uyandırma gönderilmedi: {{count}} cihaz Wake-on-LAN ilkesi tarafından engellendi",
       "bulkWakeLookupFailedSkipped": "{{count}} cihaz denetlenemedi, tekrar deneyin",
       "bulkWakeAllLookupFailed": "Uyandırma gönderilmedi: {{count}} cihaz denetlenemedi, tekrar deneyin",
+      "scriptDeliveryUnknownOne": "Betik {{hostname}} cihazına gönderilirken bağlantı koptu. Orada çalışıp çalışmadığı bilinmiyor ve yeniden gönderilmez",
       "scriptQueuedOneOffline": "\"{{script}}\" betiği {{hostname}} için kuyruğa alındı — cihaz, çalıştırmanın süresi dolmadan yeniden bağlanırsa çalışacak",
       "matchingOrgUnknown": "Eşleşen cihazların kuruluşu belirlenemedi. Bunun yerine sayfadaki cihazları işaretleyin.",
       "matchingBusy": "Başka bir işlem hâlâ sürüyor. Bittiğinde yeniden deneyin."

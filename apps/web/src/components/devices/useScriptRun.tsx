@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { formatNumber } from '@/lib/i18n/format';
 import { useTranslation } from 'react-i18next';
 import { usePermissions } from '@/lib/permissions';
 import { scopeConfirmMessage } from '@/lib/scopeConfirmMessage';
@@ -43,7 +44,7 @@ export function useScriptRun({ scopeKey, orgId, canAct = () => true, busy, setBu
   open: (devices: ScriptTarget[]) => void;
   dialogs: ReactNode;
 } {
-  const { t } = useTranslation('devices');
+  const { t } = useTranslation(['devices', 'scripts']);
   /** Where the runs just queued are listed, also those that wait for their device. */
   const openRuns = (scriptId: string) => ({
     label: t('devicesPage.toasts.openScriptRuns'),
@@ -127,6 +128,10 @@ export function useScriptRun({ scopeKey, orgId, canAct = () => true, busy, setBu
       } else if (devices.length === 1) {
         // #11553: an offline device only picks the script up on reconnect; say so.
         const queuedParams = { script: script.name, hostname: devices[0].hostname };
+        if (admitted[0]?.delivery === 'indeterminate') {
+          showToast({ type: 'warning', message: t('devicesPage.toasts.scriptDeliveryUnknownOne', queuedParams), action: openRuns(script.id) });
+          return;
+        }
         showToast({
           type: 'success',
           message: admitted[0]?.delivery === 'queued_offline'
@@ -136,11 +141,13 @@ export function useScriptRun({ scopeKey, orgId, canAct = () => true, busy, setBu
         });
       } else {
         const waiting = admitted.filter((target) => target.delivery === 'queued_offline').length;
+        const unknown = admitted.filter((target) => target.delivery === 'indeterminate').length;
         showToast({
-          type: 'success',
+          type: unknown > 0 ? 'warning' : 'success',
           message: [
             t('devicesPage.toasts.scriptQueuedMany', { script: script.name, count: admitted.length }),
             ...(waiting > 0 ? [t('devicesPage.confirmRunOffline', { count: waiting })] : []),
+            ...(unknown > 0 ? [t('scripts:scriptExecutionModal.toasts.deliveryUnknown', { count: unknown, formatted: formatNumber(unknown) })] : []),
           ].join('. '),
           action: openRuns(script.id),
         });

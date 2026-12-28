@@ -846,6 +846,8 @@
       "linux": "Linux"
     },
     "toasts": {
+      "deliveryUnknown_one": "{{formatted}} cihaza betiğin ulaşıp ulaşmadığı bilinmiyor ve yeniden gönderilmez",
+      "deliveryUnknown_other": "{{formatted}} cihaza betiğin ulaşıp ulaşmadığı bilinmiyor ve yeniden gönderilmez",
       "runsWhenOnline": "Cihaz çevrimiçi olduğunda çalışır",
       "someRunWhenOnline": "{{total}} cihazdan {{formatted}} tanesi çevrimiçi değil: betik orada, cihazlar çevrimiçi olunca çalışır",
       "someRunWhenOnline_one": "{{total}} cihazdan {{formatted}} tanesi çevrimiçi değil: betik orada, cihaz çevrimiçi olunca çalışır",

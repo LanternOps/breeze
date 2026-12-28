@@ -846,6 +846,8 @@
       "linux": "Linux"
     },
     "toasts": {
+      "deliveryUnknown_one": "Em {{formatted}} dispositivo não se sabe se o script chegou, e ele não é enviado de novo",
+      "deliveryUnknown_other": "Em {{formatted}} dispositivos não se sabe se o script chegou, e ele não é enviado de novo",
       "runsWhenOnline": "Executa quando o dispositivo estiver online",
       "someRunWhenOnline": "{{formatted}} de {{total}} dispositivos não estão online: o script será executado neles quando estiverem",
       "someRunWhenOnline_one": "{{formatted}} de {{total}} dispositivos não está online: o script será executado nele quando estiver",

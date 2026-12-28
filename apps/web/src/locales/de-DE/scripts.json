@@ -846,6 +846,8 @@
       "linux": "Linux"
     },
     "toasts": {
+      "deliveryUnknown_one": "Bei {{formatted}} Gerät ist nicht bekannt, ob das Skript angekommen ist, und es wird nicht erneut gesendet",
+      "deliveryUnknown_other": "Bei {{formatted}} Geräten ist nicht bekannt, ob das Skript angekommen ist, und es wird nicht erneut gesendet",
       "runsWhenOnline": "Wird ausgeführt, sobald das Gerät online ist",
       "someRunWhenOnline": "{{formatted}} von {{total}} Geräten sind nicht online: Dort läuft das Skript, sobald sie online sind",
       "someRunWhenOnline_one": "{{formatted}} von {{total}} Geräten ist nicht online: Dort läuft das Skript, sobald es online ist",

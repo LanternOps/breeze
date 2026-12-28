@@ -3174,6 +3174,7 @@
       "bulkWakeAllBlockedByPolicy": "Aucun réveil envoyé : {{count}} bloqués par la politique Wake-on-LAN",
       "bulkWakeLookupFailedSkipped": "{{count}} n'ont pas pu être vérifiés, réessayez",
       "bulkWakeAllLookupFailed": "Aucun réveil envoyé : {{count}} n'ont pas pu être vérifiés, réessayez",
+      "scriptDeliveryUnknownOne": "La connexion a été interrompue pendant l’envoi du script à {{hostname}}. On ne sait pas s’il s’y exécute, et il n’est pas renvoyé",
       "scriptQueuedOneOffline": "Script « {{script}} » mis en file pour {{hostname}} — s'exécutera si l'appareil se reconnecte avant l'expiration de l'exécution",
       "matchingOrgUnknown": "Impossible de déterminer l’organisation des appareils correspondants. Cochez plutôt les appareils de la page.",
       "matchingBusy": "Une autre action est encore en cours. Réessayez lorsqu’elle sera terminée."

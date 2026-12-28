@@ -3175,6 +3175,7 @@
       "bulkWakeAllBlockedByPolicy": "Kein Wake gesendet: {{count}} durch die Wake-on-LAN-Richtlinie blockiert",
       "bulkWakeLookupFailedSkipped": "{{count}} konnten nicht geprüft werden, bitte erneut versuchen",
       "bulkWakeAllLookupFailed": "Kein Wake gesendet: {{count}} konnten nicht geprüft werden, bitte erneut versuchen",
+      "scriptDeliveryUnknownOne": "Die Verbindung brach ab, während das Skript an {{hostname}} gesendet wurde. Es ist nicht bekannt, ob es dort läuft, und es wird nicht erneut gesendet",
       "scriptQueuedOneOffline": "Skript „{{script}}“ für {{hostname}} eingereiht – wird ausgeführt, wenn sich das Gerät wieder verbindet, bevor die Ausführung verfällt",
       "matchingOrgUnknown": "Die Organisation der passenden Geräte konnte nicht bestimmt werden. Markieren Sie stattdessen die Geräte auf der Seite.",
       "matchingBusy": "Eine andere Aktion läuft noch. Versuchen Sie es erneut, wenn sie abgeschlossen ist."

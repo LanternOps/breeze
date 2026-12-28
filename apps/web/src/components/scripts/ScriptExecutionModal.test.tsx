@@ -923,6 +923,18 @@ it('says for how many of the devices the run waits', async () => {
   })));
 });
 
+it('says that a send could not be confirmed, never that it runs later (#14831)', async () => {
+  vi.clearAllMocks();
+  renderModal([], vi.fn().mockResolvedValue({
+    ...admittedResult, targets: [{ ...admittedResult.targets[0]!, delivery: 'indeterminate' }],
+  } satisfies ScriptAdmissionResult));
+  await execute();
+  await waitFor(() => expect(showToastMock).toHaveBeenCalledWith({
+    type: 'warning', message: 'For 1 device it is not known whether the script arrived, and it is not sent again',
+  }));
+  expect(showToastMock).toHaveBeenCalledTimes(1);
+});
+
 describe('ScriptExecutionModal says what its list leaves out', () => {
   const isProbe = (url: string) => /[?&]limit=1(?:&|$)/.test(url);
   const answer = (total: number, ok = true) => ({

@@ -3179,6 +3179,7 @@
       "bulkWakeAllBlockedByPolicy": "Nenhum wake enviado: {{count}} bloqueados pela política de Wake-on-LAN",
       "bulkWakeLookupFailedSkipped": "{{count}} não puderam ser verificados, tente novamente",
       "bulkWakeAllLookupFailed": "Nenhum wake enviado: {{count}} não puderam ser verificados, tente novamente",
+      "scriptDeliveryUnknownOne": "A conexão foi interrompida enquanto o script era enviado para {{hostname}}. Não se sabe se ele é executado lá, e ele não é enviado de novo",
       "scriptQueuedOneOffline": "Script \"{{script}}\" na fila para {{hostname}} — será executado se o dispositivo se reconectar antes que a execução expire",
       "matchingOrgUnknown": "Não foi possível determinar a organização dos dispositivos correspondentes. Marque os dispositivos da página.",
       "matchingBusy": "Outra ação ainda está em andamento. Tente novamente quando ela terminar."

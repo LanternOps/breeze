@@ -414,9 +414,13 @@ export async function executeScriptOnDevices(input: ExecuteScriptOnDevicesInput)
       ...(batchId ? { batchId } : {}),
       // #5128 W2 — the dispatch core's own delivery attempt, not a device
       // status read: `delivered: false` covers every queued outcome
-      // ('no_agent' and the claim/decrypt/send-failed races alike), all of
-      // which land the row in `queued` awaiting the next heartbeat.
-      delivery: dispatch.delivered ? 'delivered' : 'queued_offline',
+      // ('no_agent' and the claim/decrypt/send-failed races alike), which
+      // land the row in `queued` awaiting the next heartbeat. Except one: a
+      // write that could not be confirmed keeps its claim, so no heartbeat
+      // sends it again and nobody may be told that it runs later (#14831).
+      delivery: dispatch.delivered
+        ? 'delivered'
+        : dispatch.deliveryOutcome === 'indeterminate' ? 'indeterminate' : 'queued_offline',
     };
   };
 

@@ -517,6 +517,10 @@ export default function ScriptExecutionModal({
             : t('scriptExecutionModal.toasts.runsWhenOnline'),
         });
       }
+      const unknown = result.targets.filter(target => target.delivery === 'indeterminate').length;
+      if (unknown > 0) {
+        showToast({ type: 'warning', message: t('scriptExecutionModal.toasts.deliveryUnknown', { count: unknown, formatted: formatNumber(unknown) }) });
+      }
       // Keep the modal open when the server attached notes (a refused group,
       // devices dropped for site access): a fully admitted run that silently
       // excluded something must not look like a clean one.
