@@ -254,6 +254,21 @@ describe('FleetDesignPage', () => {
     expect(window.location.hash).toBe('#run-1&orgId=org-1');
   });
 
+  it('opens the devices behind the number of a role, read in the organization of the design', async () => {
+    getDesignMock.mockResolvedValue({ ...DETAIL, orgId: 'org-2' });
+    vi.mocked(fetchWithAuth).mockImplementation(async (url) => (String(url).startsWith('/devices?')
+      ? { ok: true, json: async () => ({ data: [{ id: 'd1', hostname: 'WS-01', displayName: null }], pagination: { nextCursor: null } }) }
+      : { ok: false, json: async () => ({}) }) as unknown as Response);
+    window.location.hash = 'run-1';
+    render(<FleetDesignPage />);
+    const details = await screen.findByTestId<HTMLDetailsElement>('fleet-design-role-devices-shared_workstation');
+    details.open = true;
+    fireEvent(details, new Event('toggle'));
+    expect(await screen.findByRole('link', { name: 'WS-01' })).toHaveAttribute('href', '/devices/d1');
+    const asked = vi.mocked(fetchWithAuth).mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith('/devices?'));
+    expect(asked).toEqual([expect.stringContaining('orgId=org-2')]);
+  });
+
   it('renders the drift banner and table when the design carries drift (W05)', async () => {
     getDesignMock.mockResolvedValue({
       ...DETAIL,
