@@ -538,7 +538,8 @@
     "psa": "PSA",
     "viewNameDocumentation": "View {{name}} documentation",
     "backup": "Backup",
-    "edrProviders": "EDR providers"
+    "edrProviders": "EDR providers",
+    "cipp": "CIPP"
   },
   "backupProviders": {
     "title": "Backup providers",

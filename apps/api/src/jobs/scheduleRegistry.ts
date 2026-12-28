@@ -329,6 +329,8 @@ export const JOB_SCHEDULES = {
   // when a feed URL and key are configured. The ≡2 (mod 5) lane is full; :46 is free in every
   // hour and outside the ≡0 (mod 5) ticks.
   'patch-advisory-feed-sync': '46 * * * *',
+  // CIPP hourly sync (native, partner-scoped). :56 is free in every hour.
+  'cipp-sync': '56 * * * *',
   // Autopay collection: :26 is free in every hour; the mod-5 sub-daily lane is full.
   'autopay-collection-run': '26 * * * *',
   // Connection health W3 (#8847) — hourly daily-digest pass; each partner is due
