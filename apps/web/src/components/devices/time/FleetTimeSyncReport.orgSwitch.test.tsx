@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 
 const m = vi.hoisted(() => ({ fetch: vi.fn() }));
 vi.mock('../../../stores/auth', () => ({ fetchWithAuth: m.fetch, registerOrgIdProvider: vi.fn() }));
+vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
 vi.mock('../../../lib/fetchAllSites', () => ({ fetchAllSites: vi.fn(async () => []) }));
 
 import FleetTimeSyncReport from './FleetTimeSyncReport';

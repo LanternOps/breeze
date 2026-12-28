@@ -244,7 +244,7 @@ A ticket can carry a **Checklist** of steps to tick off as the work is done. Ste
 
 ### Checklist templates
 
-Reusable procedures live under **Settings → Ticketing → Templates**, in **Checklist templates**. A template is available to all organizations or to one, and has a name, a description, internal instructions and its steps; an inactive template stays linked where it is already used but stops appearing in pickers. On a ticket, **Apply template** either adds the template's steps to the existing checklist or replaces the unticked steps while keeping the completed ones.
+Reusable procedures live under **Settings → Ticketing → Templates**, in **Checklist templates**. A template is available to all organizations or to one, and has a name, a description, internal instructions and its steps; an inactive template stays linked where it is already used but stops appearing in pickers. On a ticket, **Apply template** either adds the template's steps to the existing checklist or replaces the unticked steps while keeping the completed ones. Steps can be renamed, moved and deleted in the template; checklists already on tickets keep the steps they have.
 
 Two shortcuts arrived in v0.124.0:
 
@@ -458,7 +458,7 @@ Instead of forwarding to your Breeze inbound address, you can connect a Microsof
 
 1. Enter the shared mailbox address and an optional display name, then click **Connect**. Breeze redirects you to Microsoft, where a **Global Administrator** grants one-time admin consent.
 2. Scope Breeze's access to **only** this mailbox. The card shows an exact **Application Access Policy** snippet (a `New-DistributionGroup` plus `New-ApplicationAccessPolicy` pair) to run in Exchange Online PowerShell as a tenant admin. Until you do this, the connection shows **Needs attention**, because the underlying mail permission is tenant-wide by default.
-3. Click **Re-test**. Once Breeze can read the mailbox, the status flips to **Connected**.
+3. Click **Re-test**. Once Breeze can read the mailbox, the status flips to **Connected**. If it can't, the message says why.
 
 </Steps>
 
@@ -550,7 +550,7 @@ Go to **Settings → Ticketing** to configure statuses, priority labels, and SLA
 
 Every ticket status maps to one of six core states: **New**, **Open**, **Pending**, **On Hold**, **Resolved**, and **Closed**. Within each core state you can create as many custom statuses as your workflow needs -- for example "Waiting on vendor" under Pending, or "Needs review" under Resolved. Custom statuses appear in the workbench status picker, grouped by their core state. Tickets that pre-date custom statuses show the core state label directly.
 
-Statuses are partner-wide and apply across all your customer organizations. Built-in statuses cannot be deleted. Custom statuses can be deactivated (they disappear from the picker but existing tickets keep their status). Use the up/down arrows on any row to reorder statuses, which sets the order they appear in the picker.
+Statuses are partner-wide and apply across all your customer organizations. Built-in statuses cannot be deleted. Custom statuses can be deactivated (they disappear from the picker but existing tickets keep their status). Use the up/down arrows on a row to reorder the statuses of the same group, which sets the order they appear in the picker.
 
 ### Priority labels and partner-wide SLA defaults
 

@@ -24,6 +24,7 @@ interface Props {
 export default function Pax8CatalogDrawer({ open, onClose, onImported }: Props) {
   const { t } = useTranslation('settings');
   const [busy, setBusy] = useState(false);
+  const [taxable, setTaxable] = useState(true);
   const panelRef = useRef<HTMLDivElement>(null);
   // The sell price typed in the lookup is posted as a bare `unitPrice`, which
   // the API stores as the PARTNER-currency price-book row — so the lookup's
@@ -31,6 +32,8 @@ export default function Pax8CatalogDrawer({ open, onClose, onImported }: Props) 
   // fallback: while it is unresolved the lookup is not rendered at all.
   const { currency: partnerCurrency, failed: partnerCurrencyFailed, retry: retryPartnerCurrency } = usePartnerCurrency(open, 'catalog');
   const { markupPct, failed: markupFailed } = usePartnerDefaultMarkup(open);
+
+  useEffect(() => { if (open) setTaxable(true); }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -65,6 +68,7 @@ export default function Pax8CatalogDrawer({ open, onClose, onImported }: Props) 
               description: product.shortDescription,
               unitPrice: sellPrice,
               costBasis: term.partnerBuyRate != null ? Number(term.partnerBuyRate) : null,
+              taxable,
             },
             // Web-enrich the raw vendor listing into a clean name + technical
             // description on import (best-effort; falls back to raw on failure).
@@ -98,7 +102,7 @@ export default function Pax8CatalogDrawer({ open, onClose, onImported }: Props) 
         setBusy(false);
       }
     })();
-  }, [onImported, onClose]);
+  }, [onImported, onClose, taxable]);
 
   if (!open || typeof document === 'undefined') return null;
 
@@ -142,6 +146,24 @@ export default function Pax8CatalogDrawer({ open, onClose, onImported }: Props) 
                 <p className="mb-3 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs" data-testid="pax8-catalog-markup-error">
                   {t('catalogDistributorDrawer.markupNotRead')}</p>
               )}
+              <label className="mb-3 flex items-start gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={taxable}
+                  onChange={(e) => setTaxable(e.target.checked)}
+                  disabled={busy}
+                  aria-labelledby="pax8-catalog-taxable-label"
+                  aria-describedby="pax8-catalog-taxable-hint"
+                  className="mt-0.5 h-4 w-4"
+                  data-testid="pax8-catalog-taxable"
+                />
+                <span>
+                  <span id="pax8-catalog-taxable-label" className="font-medium">{t('catalogItemEditorDrawer.taxable')}</span>
+                  <span id="pax8-catalog-taxable-hint" className="block text-xs text-muted-foreground">
+                    {t('pax8CatalogDrawer.taxableHint', { setting: t('billing:partnerBillingSettings.defaults.autoTaxHardware') })}
+                  </span>
+                </span>
+              </label>
               <Pax8ProductLookup blockId="pax8-catalog" busy={busy} currencyCode={partnerCurrency} defaultMarkupPct={markupPct} onImportAdd={importAdd} />
             </>
           )}

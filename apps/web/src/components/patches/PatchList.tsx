@@ -148,6 +148,9 @@ const approvalConfig: Record<PatchApprovalStatus, { labelKey: string; color: str
 
 const formatDate = formatDateOnly;
 
+/** What `normalizePatch` gives for an operating system that is not known; a value to filter and sort by, not a text to show. */
+const UNKNOWN_OS = 'Unknown';
+
 const SORT_KEYS = ['title', 'severity', 'source', 'os', 'releaseDate', 'approvalStatus'] as const;
 type SortKey = (typeof SORT_KEYS)[number];
 const isSortKey = (key: string): key is SortKey => (SORT_KEYS as readonly string[]).includes(key);
@@ -498,6 +501,7 @@ export default function PatchList({
 
   // A missing release date (every Linux patch, #7800) reads "Unknown" — never a
   // stand-in date the vendor did not publish.
+  const osLabel = (patch: Patch) => (patch.os === UNKNOWN_OS ? t('patchFilters.os.unknown') : patch.os);
   const renderReleaseDate = (patch: Patch) => (
     <span data-testid={`patch-row-${patch.id}-release`}>
       {patch.releaseDate ? formatDate(patch.releaseDate) : t('patchList.releaseUnknown')}
@@ -917,7 +921,7 @@ export default function PatchList({
                           >
                             {t(/* i18n-dynamic */ severityConfig[patch.severity].labelKey)}
                           </span>
-                          <span className="min-[1800px]:hidden">{sourceLabel(t, patch.source)} · {patch.os}</span>
+                          <span className="min-[1800px]:hidden">{sourceLabel(t, patch.source)} · {osLabel(patch)}</span>
                           {loadPatchDevices && (patch.outstandingDeviceCount ?? 0) > 0 && (
                             <span className="min-[1400px]:hidden">
                               {renderDevicesCell(patch, `patch-row-${patch.id}-devices-compact`)}
@@ -928,7 +932,7 @@ export default function PatchList({
                       </td>
                       <td className={cn('px-3 py-3', COLUMN_CLASS.severity)}>{renderSeverityBadge(patch)}</td>
                       <td className={cn('px-3 py-3 text-muted-foreground', COLUMN_CLASS.source)}>{sourceLabel(t, patch.source)}</td>
-                      <td className={cn('px-3 py-3 text-muted-foreground', COLUMN_CLASS.os)}>{patch.os}</td>
+                      <td className={cn('px-3 py-3 text-muted-foreground', COLUMN_CLASS.os)}>{osLabel(patch)}</td>
                       <td className={cn('px-3 py-3 text-muted-foreground', COLUMN_CLASS.releaseDate)}>{renderReleaseDate(patch)}</td>
                       <td className="px-3 py-3">{renderApprovalBadge(patch)}</td>
                       {loadPatchDevices && <td className={cn('px-3 py-3', WIDE_COLUMN)}>{renderDevicesCell(patch)}</td>}
@@ -969,7 +973,7 @@ export default function PatchList({
                         <span className="text-muted-foreground">{sourceLabel(t, patch.source)}</span>
                       </CardField>
                       <CardField label={t('patchList.table.os')}>
-                        <span className="text-muted-foreground">{patch.os}</span>
+                        <span className="text-muted-foreground">{osLabel(patch)}</span>
                       </CardField>
                       <CardField label={t('patchList.table.release')}>
                         <span className="text-muted-foreground">{renderReleaseDate(patch)}</span>

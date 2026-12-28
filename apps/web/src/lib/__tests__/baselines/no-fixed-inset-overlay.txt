@@ -20,8 +20,6 @@ components/devices/DeviceSoftwareInventory.tsx
 components/devices/RmmCustomFieldImport.tsx
 components/discovery/NetworkTopologyMap.tsx
 components/fleet/FleetOrchestrationPage.tsx
-components/integrations/BackupProvidersIntegration.tsx
-components/integrations/EdrProvidersIntegration.tsx
 components/layout/CommandPalette.tsx
 components/layout/Header.tsx
 components/layout/Sidebar.tsx
@@ -37,14 +35,11 @@ components/scripts/ScriptTagManager.tsx
 components/scripts/ScriptVersionHistory.tsx
 components/settings/ApproverDevicesSection.tsx
 components/settings/CatalogDistributorDrawer.tsx
-components/settings/CatalogItemEditorDrawer.tsx
 components/settings/CustomFieldsPage.tsx
-components/settings/DeliverableTemplatesPage.tsx
 components/settings/InstallerDownloadDialog.tsx
 components/settings/OfficeAddinBindingsPage.tsx
 components/settings/Pax8CatalogDrawer.tsx
 components/settings/SsoProvidersPage.tsx
-components/settings/TicketChecklistTemplatesPage.tsx
 components/software/ComplianceDashboard.tsx
 components/support/SupportModal.tsx
 components/topology/TopologyEntry.tsx
