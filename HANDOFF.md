@@ -1,89 +1,108 @@
-# Handoff: search finds devices by serial number and address
+# Handoff: search finds devices by serial number and address, and flows by name
 
-- **PR:** #15653, https://github.com/LanternOps/breeze/pull/15653
-- **State:** the API half of finding 1 is done. Its display and all of finding 2 are left, because each needs a file this brief excludes. **Merging the PR alone changes nothing a user sees.**
+- **PR:** #15653, https://github.com/LanternOps/breeze/pull/15653, open, not merged
+- **State:** both findings are done and visible in the palette. Not looked at in a browser.
 
 ## Findings
 
 | # | page | finding | result | note |
 |---|---|---|---|---|
-| 1 | `/devices/[id]` | F26: a device cannot be found by serial number or address in the global search | API fixed; the palette is left | On today's `main` the device query of `search.ts` matched hostname, display name and last user only. `GET /search?deviceFields=identifiers` now finds serial number, IP and MAC and says which matched. The palette must send the parameter and show `match`; it is `components/layout/CommandPalette.tsx`, which this brief says not to touch. |
-| 2 | `/flows/[id]` | F7: a flow cannot be found by its name in search | needs the API (and the palette) | On today's `main` search has no flows. `listFlows` in `apps/api/src/services/flows/service.ts` has no search by name, and that file is outside the allowed API files. No second version of the read was written, and paging through all flows on every keystroke was not taken. |
+| 1 | `/devices/[id]` | F26: a device cannot be found by serial number or address in the global search | fixed | API in round 1, palette in round 2 |
+| 2 | `/flows/[id]` | F7: a flow cannot be found by its name in search | fixed | `listFlows` searches the name, `GET /search?include=flows`, category Flows in the palette |
 
-None of the two was fixed already.
+## Round 2
 
-## What is left, and how (not written as code, not tested)
+| # | asked | result | where |
+|---|---|---|---|
+| 1 | `listFlows`: search on the name | done | `services/flows/service.ts`. `search`, escaped, any case, in the shared conditions. `preferOrgId` only ranks. Without a text the conditions, order and count are the ones of before. |
+| 2 | the kind `flows` in `search.ts` | done | `include=flows`. Same switch, scopes and permission as `routes/flows.ts`; calls `listFlows`. Order: preferred organization, exact, beginning, part, name, id. A partner-wide flow counts as preferred when it runs for that organization. |
+| 3 | the palette | done | The second line of a device starts with what matched. Flows only while the menu offers Flows. An API that does not know the parameters gives the results of today (tested). 8 locales. |
+| 4 | part of an address | done | `lib/paletteIdentifiers.ts`. Names first, then a second request; its devices are the last section, so no row moves. Numbers below. |
+| 5 | docs page | done | `reference/filters-and-search.mdx` |
 
-1. **`listFlows`:** a `search?: string` in `ListFlowsFilter`, added to its `conditions` as an escaped, case-insensitive match on `flows.name`, so that total and rows share it.
-2. **`search.ts`:** a kind `flows`, asked for with its own parameter so that existing callers keep their answer. Gate it as `routes/flows.ts` does: the flows switch (`flowsEnabled()`), the three scopes and `automations:read`. Call `listFlows` with the selected organization, the text and the category's limit. `listFlows` orders by last change, so preferred organization and relevance need a decision.
-3. **`CommandPalette.tsx`:**
-   - send `deviceFields=identifiers` with the search (both the first request and the retry without `preferOrgId`);
-   - keep `match` in `normalizeResults` and add it to the second line of a device, for example "Serial number: C02XK1ABJG5H";
-   - add the category `flows` (heading, icon, `/flows/<id>`), shown only while the nav offers Flows;
-   - new strings in all 8 locales beside `layout.search.sections`.
+When identifiers are asked for:
 
-## Decisions for the owner
+| Typed | Request |
+|---|---|
+| `pc`, `abc`, `10.`, `10.1` | by name only |
+| from four characters that can begin a serial number, whole IP, whole MAC | in the one normal request |
+| part of an IP from two dots, part of a MAC, IPv6, only hex digits from six on | after the names, in a second request |
 
-1. **May the palette be changed?** The brief asks to change how a result is shown and also not to touch `components/layout/**`. The results are drawn only there, so the ban was followed.
-2. **The new search is asked for with a parameter**, because existing callers must get the same answer. If the palette is the only caller that matters, it could be the default later.
-3. **A serial number shorter than four characters is not searched**, also when it is whole, so that short text costs nothing extra.
-4. **Shortest part of an address:** an IP needs a dot or colon and three characters; a MAC needs four digits with colons, otherwise six. So `2024`, `cafe` and `dc-01` stay names.
-5. **The public address the agent last called from is searched too**, as in the search box of the Devices list.
+The brief says `deviceFields=identifiers` in "both requests", the first one and the retry without the preferred organization: that is so for the second row of the table. For the third row it goes only in the request after the names.
 
-## The plan on a real database
+## Measured again
 
-10,000 devices in 11 organizations, 30,000 network interfaces, 10,000 hardware rows, as the unprivileged app role with a partner user. Median of 5 whole requests:
+10,000 devices in 10 organizations, 30,000 network interfaces, as the unprivileged app role with a partner user; median of 7 whole requests. "Before" is the request without the new parameters.
 
-| Typed | without the parameter | with it |
-|---|---|---|
-| `a` (short) | 53 ms | 48 ms |
-| `pc` (short) | 47 ms | 45 ms |
-| `host` (common, matches every device) | 57 ms | 77 ms |
-| whole serial number | 48 ms | 65 ms |
-| first 4 characters of a serial number | 46 ms | 60 ms |
-| whole IP address | 46 ms | 71 ms |
-| whole MAC address | 45 ms | 73 ms |
-| `10.1.2` (part of an IP) | 51 ms | 543 ms |
-| `10.` (part of an IP) | 51 ms | 619 ms |
+| Typed | before | first request, 300 flows | first request, 3,000 flows | second request |
+|---|---|---|---|---|
+| `a` | 66 ms | 76 ms | 103 ms | - |
+| `pc` | 57 ms | 76 ms | 112 ms | - |
+| `host` (matches every device) | 61 ms | 84 ms | 134 ms | - |
+| `nightly` (matches every flow) | 47 ms | 77 ms | 194 ms | - |
+| 4 characters of a serial number | 47 ms | 72 ms | 115 ms | - |
+| whole serial number | 57 ms | 86 ms | 143 ms | - |
+| whole IP | 45 ms | 72 ms | 127 ms | - |
+| whole MAC | 51 ms | 89 ms | 153 ms | - |
+| `10.1` | 50 ms | 58 ms | 100 ms | - |
+| `10.1.2` | 57 ms | 56 ms | 118 ms | 575 ms |
+| three groups of a MAC | 47 ms | 64 ms | 102 ms | 617 ms |
 
-- "Without the parameter" is the before: the statement by name is the one of `main`.
-- Text under three characters starts no second query. Common text of four characters or more costs about 20 ms more, only for a caller that sends the parameter.
-- The rows of `device_hardware` and `device_network` are read through the organization part of `device_hardware_org_serial_idx` and `device_network_org_mac_idx`, then compared. A quick comparison of the first characters runs before the exact one. No query per row.
-- **Part of an address is the slow case, about half a second here.** Part of a MAC reads the same interfaces and was not measured separately in the final version. Worth a decision before the palette sends the parameter for everybody.
-- No new index is named: none was found that would help the part of an address.
-- The measured version differs from the final one only in how the typed text is recognized as a MAC; the statement is the same.
+- Equal requests differ by 10 to 20 ms between runs.
+- The part of an address still takes over half a second. It no longer holds up the names.
+- With 3,000 flows, a request that asks for flows takes about 45 to 140 ms more, also for short text. Only a user whose menu offers Flows sends it.
+- No index is named: a part of a name in any case cannot use an ordinary one, and none was found for the part of an address.
+- Measured before the last fix. That fix changes no statement, only which of the rows already read are returned.
+
+## Pages to look at in a browser
+
+Open the palette with Ctrl/Cmd+K. Use a device whose serial number, IP and MAC are on its Hardware and Network tabs.
+
+| Type | What must appear |
+|---|---|
+| the whole serial number, then only its first four characters | the device; its second line begins "Serial number: …" |
+| its whole IP, e.g. `10.1.2.44` | the device, "IP address: 10.1.2.44 · …" |
+| its MAC with dashes, e.g. `00-1A-2B-3C-4D-5E` | the device, "MAC address: 00:1a:2b:3c:4d:5e · …" (as stored) |
+| `10.1` | results by name only, or "No results found" |
+| `10.1.2` | results by name at once, below them "Searching serial numbers and addresses…", then the section "Devices by address or serial number" at the end. Mark a row with the arrow keys meanwhile: the mark must stay |
+| `10.1.2`, then at once `pc` | only results for `pc` |
+| a word of a flow's name, with Flows on | the section Flows with the status ("Paused"); a click opens the flow |
+| the same with Flows switched off, or as a person without `automations:read` | no section Flows |
+
+Also at 390 px: a long serial number must not push the palette sideways. Once in German: "Seriennummer: …".
 
 ## Checks
 
 | Check | Result |
 |---|---|
-| `npx vitest run src/routes/search` | 2 files, 100 passed |
-| integration `src/__tests__/integration/search*` | 5 files, 45 passed |
-| `npx vitest run contract` (`apps/api`) | 291 files, 9,684 passed, 3 skipped (before the last merge of `main`) |
-| `pnpm pre-pr`, after the last code change | 60 checks passed, 1 failed: the `@breeze/api` typecheck ran out of memory in its second half (the test files) and is **left to CI**. Its first half, all source files, finished without an error, and the two new test files were typechecked by themselves without an error |
-| web: `components/shared`, `lib/__tests__`, `lib/i18n`, `locales`, `astro check` | not run: no file in `apps/web` changed |
-| Playwright | not run; no control changed, no spec adapted |
+| API unit: `src/routes/search`, `src/routes/flows`, `src/services/flows/service.test.ts`, `src/services/aiToolsFlows`, `automationPrincipal` | 9 files, 390 passed |
+| integration: `src/__tests__/integration/search*`, `flowsPartnerRls` | 7 files, 77 passed |
+| web: `components/layout`, `components/shared`, `lib/__tests__`, `lib/i18n`, `lib/palette*`, `locales`, `pageFilterFieldLabels.test.tsx` | 277 files, 4,432 passed |
+| `npx vitest run contract` (`apps/api`) | 291 files, 9,684 passed, 3 skipped |
+| `pnpm pre-pr`, after the last code change, before the last merge of `main` | 62 passed, 1 failed: the `@breeze/api` typecheck ran out of memory in its second half (all test files together), **left to CI**. Its source half finished without an error; the seven changed test files typecheck by themselves. `astro check` is among the passed |
+| after the last merge of `main` | API search, `listFlows` and docs tool: 5 files, 209 passed. Palette, `lib/palette*`, locales, `pageFilterFieldLabels`: 46 files, 1,143 passed. Integration and `pre-pr` not repeated |
+| Playwright | not run; no spec needed a change |
 
-**Seen red first:** 22 unit tests against an empty helper (reading the typed text, merge, 400, conditions of the second query) and 3 integration cases (serial/IP/MAC with the reason, order with site limit, several addresses on one device). The integration test for organization, site limit, order and limit was one of them. After the review, 8 more unit tests (MAC groupings, `dc-01`). Not seen red: "answers as before without the parameter", the `%` and `_` cases, the preferred organization case and the check of the child tables' organization condition. They passed when written.
+**Integration cases for flows:** another organization, another partner, a partner user limited to one organization, limited to one site and to no site, without `automations:read`, flows switched off, order, limit, preferred organization, wildcards. Reach is compared with `GET /flows` in the same test.
+
+**Seen red first:** 4 unit and 7 integration cases for flows; 7 changed and 16 new palette cases; after the review, the crowded-out device, the cleared text and the screen reader text. Not seen red: "without `automations:read`", which passed when written, and the cases for the second request's reach, a closed palette and a changed organization. The text rules were written together with their helper.
+
+**One expectation of round 1 changed:** with `limit=8`, a device found by its number that a name pushed out is now returned too (`searchDeviceIdentifiers.integration.test.ts`).
 
 ## Review
 
-One in-session reviewer subagent, on the diff before the last fix:
-
-- Medium, fixed: `001a-2b3c-4d5e`, `001a2b-3c4d5e`, `00.1a.2b…` and `001a 2b3c…` were not read as MAC addresses.
-- Low, fixed: the wildcard test could not fail; added `ABC_` and `ABC%`.
-- Low, fixed: no route test for the preferred organization with the parameter; the organization condition of the child tables was not asserted.
-- No finding in reach, old behaviour, null handling or merging.
+One in-session reviewer subagent. One medium finding, fixed (similar names could hide a device found by address), three low ones fixed, one low one left: an older API is asked a second time for a part of an address, for nothing.
 
 ## Not verified
 
-- Nothing in a browser. The full API and web suites and the other integration suites are left to CI.
-- `GET /search` has no paging and no total, so the integration test covers the limit instead.
-- A fleet larger than 10,000 devices was not measured.
+- Nothing in a browser, including the widths.
+- The full API and web suites, the other integration suites and the typecheck of all API test files are left to CI.
 
-## Pages to look at in a browser
+## Decisions for the owner
 
-None for this PR.
+1. **The generated docs index** `apps/api/src/data/docsIndex.json` was not rebuilt for the changed docs page: it is outside the allowed files. `scripts/build-docs-index.ts` does it.
+2. **Six hex digits without a separator** (`5cd012`) can begin a serial number or a MAC, so they take the second request.
+3. **A device found by address can come on top of `limit`**, at most one category share more.
 
 ## Refused calls
 
@@ -91,9 +110,10 @@ None.
 
 ## Release note
 
-`GET /search` can find devices by serial number, IP address and MAC address with `deviceFields=identifiers`, and says in `match` which one matched.
+The global search finds devices by serial number, IP address and MAC address and says which one matched, and finds flows by name.
 
 ## Private
 
 - one private note for the orchestrator: `apps/api/src/routes/search.ts` (the device query).
 - one private note for the orchestrator: `apps/api/src/routes/searchDeviceIdentifiers.ts` (the measurement).
+- one private note for the orchestrator: `apps/api/src/services/flows/service.ts` (the measurement).
