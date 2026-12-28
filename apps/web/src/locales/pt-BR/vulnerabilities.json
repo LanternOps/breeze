@@ -51,9 +51,9 @@
       "devices_other": "Dispositivos ({{count}} achados)"
     },
     "selection": {
-      "selectAll": "Selecionar todos",
-      "selectAllAria": "Selecionar todos os achados",
-      "deselectAllAria": "Desmarcar todos os achados",
+      "selectAll": "Selecionar todos os abertos",
+      "selectAllAria": "Selecionar todos os achados abertos",
+      "deselectAllAria": "Desmarcar todos os achados abertos",
       "selectFindingAria": "Selecionar achado em {{deviceName}}",
       "selected": "{{count}} selecionados",
       "selected_one": "{{count}} selecionado",
@@ -84,6 +84,43 @@
       "accepted": "aceito",
       "mitigated": "mitigado",
       "patched": "corrigido"
+    }
+  },
+  "outcome": {
+    "nothingScheduled": "Nada foi agendado",
+    "scheduled_one": "{{count}} instalação agendada para {{findings}}",
+    "scheduled_other": "{{count}} instalações agendadas para {{findings}}",
+    "findings_one": "{{count}} achado",
+    "findings_other": "{{count}} achados",
+    "withQueued": "{{text}} ({{count}} já na fila)",
+    "withSkipped": "{{text}}; {{count}} ignorados: {{reasons}}",
+    "installsWait": "Cada instalação aguarda na aba Patches do seu dispositivo.",
+    "openInstalls": "Abrir as instalações deste dispositivo",
+    "partialRemediate": "Interrompido após {{done}} de {{total}} achados. Pelo menos {{scheduled}} foram agendados, talvez também alguns do lote com falha. Tentar novamente não coloca na fila uma segunda instalação se já houver uma.",
+    "partialAccepted": "Interrompido após {{done}} de {{total}} achados. Pelo menos {{succeeded}} foram aceitos; os demais não foram processados. Recarregue a página antes de tentar novamente.",
+    "partialMitigated": "Interrompido após {{done}} de {{total}} achados. Pelo menos {{succeeded}} foram mitigados; os demais não foram processados. Recarregue a página antes de tentar novamente.",
+    "accepted": "{{count}} aceitos",
+    "mitigated": "{{count}} mitigados",
+    "riskAccepted": "Risco aceito",
+    "markedMitigated": "Marcado como mitigado",
+    "reopened": "Achado reaberto",
+    "tooManyForTicket": "Selecione no máximo {{limit}} achados por ticket ({{count}} selecionados). Um ticket é criado por organização; dividir a solicitação criaria duplicados.",
+    "ticketsCreated_one": "Ticket criado",
+    "ticketsCreated_other": "{{count}} tickets criados (um por organização)",
+    "skipReasons": {
+      "not_found": "achado não encontrado",
+      "device_not_found": "dispositivo não encontrado",
+      "site_access_denied": "acesso ao site negado",
+      "org_access_denied": "acesso à organização negado",
+      "not_open": "não é uma vulnerabilidade aberta",
+      "no_available_patch": "sem patch disponível",
+      "patch_not_approved": "patch não aprovado",
+      "queue_failed": "falha ao colocar a instalação na fila",
+      "tenant_inactive": "organização ou parceiro não está ativo",
+      "restore_point_policy_failed": "não foi possível determinar a política de pontos de restauração do sistema",
+      "held_version": "versão retida",
+      "ticket_create_failed": "falha ao criar o ticket",
+      "unknown": "desconhecido"
     }
   },
   "kevBadge": {
