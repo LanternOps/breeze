@@ -4,7 +4,8 @@ import { fetchWithAuth } from '../../stores/auth';
 import { ORG, next, openConfigure, reply, sentDeployment, serveWizard } from './DeploymentWizard.trueSteps.testkit';
 
 vi.mock('./fleetDeployment/useFleetDeploymentMode', () => ({ useFleetDeploymentMode: () => ({ eligible: false, active: false }) }));
-vi.mock('../../hooks/useOrgScope', () => ({
+vi.mock('../../hooks/useOrgScope', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../hooks/useOrgScope')>()),
   useOrgScope: () => ({ ready: true, status: 'resolved', scope: 'org', orgId: ORG, org: { id: ORG, name: 'Acme' }, error: null }),
 }));
 vi.mock('../shared/ScopeBadge', () => ({ ScopeBadge: () => null }));
