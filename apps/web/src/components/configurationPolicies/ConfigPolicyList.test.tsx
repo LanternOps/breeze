@@ -2,6 +2,8 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
+import { groupReference } from '../devices/deviceGroupMenuData';
+import { devicesListHref } from '../devices/list/devicesHref';
 import ConfigPolicyList, { type ConfigPolicy } from './ConfigPolicyList';
 
 const partnerWide: ConfigPolicy = {
@@ -152,7 +154,7 @@ describe('ConfigPolicyList Applies to column (#12306)', () => {
     expect(within(org!).getByRole('link', { name: 'Fabrikam MSP' })).toHaveAttribute('href', `/organizations/${orgOwned.orgId}`);
   });
 
-  it('a target opens its own page; All organizations and a group have none', () => {
+  it('a target opens its own page, a group its devices; All organizations opens nothing', () => {
     const target = (level: string, targetId: string, name: string | null) => ({ assignmentId: targetId, level, targetId, name, roleFilter: null, osFilter: null });
     const withTargets = (targets: unknown[]): ConfigPolicy => ({
       ...orgOwned, appliesTo: { assignmentCount: 3, allOrganizations: false, childPolicyCount: 0, targets },
@@ -163,8 +165,11 @@ describe('ConfigPolicyList Applies to column (#12306)', () => {
       ['Acme', '/organizations/o1'], ['HQ', '/settings/sites/s1'], ['PC-1', '/devices/d1'],
     ]);
     rerender(<ConfigPolicyList policies={[withTargets([target('partner', 'p1', null), target('device_group', 'g1', 'Laptops')])]} />);
-    expect(cell().queryAllByRole('link')).toHaveLength(0);
-    expect(screen.getByTestId('config-policy-applies-to-cell')).toHaveTextContent('Laptops');
+    expect(cell().getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href')])).toEqual([['Laptops', devicesListHref({ orgId: orgOwned.orgId, cls: 'agent', filter: groupReference('g1') })]]);
+    // The answer does not say whose group a policy of the MSP applies to: the name alone, not a list that can be empty.
+    rerender(<ConfigPolicyList policies={[{ ...withTargets([target('device_group', 'g1', 'Laptops')]), orgId: null }]} />);
+    expect(cell().queryByRole('link')).toBeNull();
+    expect(cell().getByText('Laptops')).toBeInTheDocument();
   });
 
   it('no longer renders the Partner-wide or Partner policy badges', () => {

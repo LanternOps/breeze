@@ -29,12 +29,15 @@ const railHash = () => typeof window !== 'undefined' && RAIL_HASH.test(window.lo
 export default function WispRailStrip({
   wisp,
   current,
+  currentUnread = false,
   needsYouCount,
   rail,
   visibleWhenWide = false,
 }: {
   wisp: NonNullable<WispState>;
   current: CurrentActivity;
+  /** The live activity could not be read: `current` null does not mean idle. */
+  currentUnread?: boolean;
   needsYouCount: number;
   rail: ReactNode;
   /**
@@ -92,10 +95,13 @@ export default function WispRailStrip({
           ) : (
             <>
               <span
-                className={`h-1.5 w-1.5 shrink-0 rounded-full ${STATUS_DOT[wisp.status] ?? 'bg-muted-foreground'}`}
+                className={`h-1.5 w-1.5 shrink-0 rounded-full ${(currentUnread ? undefined : STATUS_DOT[wisp.status]) ?? 'bg-muted-foreground'}`}
                 aria-hidden="true"
               />
-              <span className="truncate">{t(/* i18n-dynamic */ `wisp.header.status.${wisp.status}`)}</span>
+              {/* One short line: the unread note stands alone here, beside the status in the card. */}
+              <span className={currentUnread ? undefined : 'truncate'}>
+                {currentUnread ? t('wisp.live.unread') : t(/* i18n-dynamic */ `wisp.header.status.${wisp.status}`)}
+              </span>
             </>
           )}
         </p>

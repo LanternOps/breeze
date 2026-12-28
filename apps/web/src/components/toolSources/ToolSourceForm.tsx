@@ -51,7 +51,8 @@ export function ToolSourceForm({
   onCancel,
 }: {
   source: ToolSourceDto | null;
-  onSaved: (saved: ToolSourceDto) => void;
+  /** `startsDiscovery`: the saved change makes the API read the source's tools again. */
+  onSaved: (saved: ToolSourceDto, startsDiscovery: boolean) => void;
   onCancel: () => void;
 }) {
   const { t } = useTranslation('toolSources');
@@ -146,20 +147,24 @@ export function ToolSourceForm({
     try {
       const rateLimitPerMinute = Number(rateLimit) || 120;
       let saved: SavedToolSource;
+      let startsDiscovery = true;
       if (isEdit && source) {
         // NOTE: no ownerScope, slug or kind. Ownership and addressability are
         // create-only — the API rejects them here, so offering them would
         // promise a re-homing/rename that cannot happen.
+        // Only what was changed is sent: the rest may have been changed by
+        // somebody else since the source was read.
         const body: UpdateToolSourceBody = {
-          name: trimmedName,
-          endpointUrl: endpointUrl.trim(),
-          // Only an openapi source has a spec URL, and only a changed one is sent.
+          ...(trimmedName !== source.name ? { name: trimmedName } : {}),
+          ...(endpointUrl.trim() !== source.endpointUrl ? { endpointUrl: endpointUrl.trim() } : {}),
+          // Only an openapi source has a spec URL.
           ...(source.kind === 'openapi' && specUrl.trim() !== (source.specUrl ?? '')
             ? { specUrl: specUrl.trim() }
             : {}),
-          rateLimitPerMinute,
+          ...(rateLimitPerMinute !== source.rateLimitPerMinute ? { rateLimitPerMinute } : {}),
           ...(authPayload() ?? {}),
         } as UpdateToolSourceBody;
+        startsDiscovery = 'endpointUrl' in body || 'specUrl' in body || 'authKind' in body;
         saved = await runClientAction(() => updateToolSource(fetchWithAuth, source.id, body), {
           errorFallback: t('toasts.saveFailed'),
           successMessage: (result) => result.warning ? '' : t('toasts.saved'),
@@ -187,9 +192,10 @@ export function ToolSourceForm({
         });
       }
       if (saved.warning === 'discovery_not_queued') {
+        startsDiscovery = false;
         showToast({ type: 'warning', message: t('toasts.discoveryNotQueued') });
       }
-      onSaved(saved);
+      onSaved(saved, startsDiscovery);
     } catch (err) {
       // A 403 PARTNER_WIDE_WRITE_DENIED, or a 409 slug collision, must be
       // VISIBLE next to the field — not only a toast that scrolls away.

@@ -19,6 +19,7 @@ import {
   type YaraRuleSeverity,
 } from "@breeze/shared";
 import { ActionError } from "@/lib/runAction";
+import { useUnsavedForm } from "../../settings/unsavedForms";
 import { showToast } from "../../shared/Toast";
 import { publishSuccessMessage } from "./publishOutcome";
 import { importIocs, type ImportIocsBody } from "./ruleSetsApi";
@@ -47,6 +48,8 @@ export default function IocImportPanel({
   const [importing, setImporting] = useState(false);
   const [importError, setImportError] = useState<string>();
   const [serverErrors, setServerErrors] = useState<Map<number, YaraIocErrorCode>>(new Map());
+
+  useUnsavedForm(text.trim() !== "" || label.trim() !== "");
 
   const parsed = useMemo(() => parseIocText(text), [text]);
 

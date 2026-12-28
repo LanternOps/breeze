@@ -11,6 +11,9 @@ import { softwareInventory } from '../db/schema';
 /** Rows Breeze may act on. NULL is machine-wide or an agent without the field. */
 export const machineWideSoftware = () => sql`coalesce(${softwareInventory.scope}, 'machine') = 'machine'`;
 
+/** The same for a row that is already read. */
+export const isMachineWideScope = (scope: string | null | undefined) => (scope ?? 'machine') === 'machine';
+
 /**
  * Rows that are matched against known vulnerabilities. Store apps are not yet:
  * their package names (`Microsoft.WindowsNotepad`) must only match through

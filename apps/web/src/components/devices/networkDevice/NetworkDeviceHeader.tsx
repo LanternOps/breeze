@@ -7,9 +7,10 @@ import { useTranslation } from 'react-i18next';
 import type { WebPages } from '@breeze/shared';
 import type { DiscoveredAsset } from '../../discovery/DiscoveredAssetList';
 import { typeConfig, approvalStatusConfig } from '../../discovery/DiscoveredAssetList';
+import { EntityLink } from '../../shared/EntityLink';
 import { ProxyConnectPopover } from './ProxyConnectPopover';
 import { formatReachability, type ReachabilityTone, type TFn } from './reachabilityCopy';
-import type { Reachability, DeviceOption } from './types';
+import type { Reachability, DeviceOption, MoreAgents } from './types';
 
 export function NetworkDeviceHeader({
   asset,
@@ -18,6 +19,7 @@ export function NetworkDeviceHeader({
   timezone,
   nicVendor,
   displayName,
+  siteId,
   siteName,
   typeMeta,
   typeLabel,
@@ -30,6 +32,7 @@ export function NetworkDeviceHeader({
   devices,
   devicesError,
   onRetryDevices,
+  moreAgents,
   onAnnounce,
   onOpenSettings,
 }: {
@@ -39,6 +42,7 @@ export function NetworkDeviceHeader({
   timezone: string;
   nicVendor: string | null;
   displayName: string;
+  siteId: string | null;
   siteName: string | null;
   typeMeta?: (typeof typeConfig)[keyof typeof typeConfig];
   typeLabel: string;
@@ -51,6 +55,7 @@ export function NetworkDeviceHeader({
   devices: DeviceOption[];
   devicesError: boolean;
   onRetryDevices: () => void;
+  moreAgents?: MoreAgents | null;
   onAnnounce: (message: string) => void;
   onOpenSettings: () => void;
 }) {
@@ -58,7 +63,7 @@ export function NetworkDeviceHeader({
   const reach = formatReachability(reachability, t as TFn, timezone);
   const proxy = {
     assetId: asset.id, assetIp: asset.ip, lastSeenAt, timezone,
-    suggestedBridgeDeviceId, devices, devicesError, onRetryDevices, onAnnounce,
+    suggestedBridgeDeviceId, devices, devicesError, onRetryDevices, moreAgents, onAnnounce,
   };
   const TONE_CLASSES: Record<ReachabilityTone, string> = {
     success: 'bg-success/15 text-success border-success/30',
@@ -107,9 +112,9 @@ export function NetworkDeviceHeader({
             <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
               {[
                 siteName ? (
-                  <span key="site" className="flex items-center gap-1" data-testid="network-detail-site">
+                  <span key="site" className="flex min-w-0 max-w-full items-center gap-1" data-testid="network-detail-site">
                     <MapPin aria-hidden="true" className="h-3.5 w-3.5" />
-                    {siteName}
+                    <EntityLink kind="site" id={siteId ?? ''} name={siteName} tone="muted" />
                   </span>
                 ) : null,
                 <span key="ip" className="font-mono">{asset.ip}</span>,

@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { Download, FileText, Plus, Trash2, Upload } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { FileText, Plus, Upload } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import {
   listOrgDocuments,
@@ -14,6 +14,8 @@ import { formatDate } from '@/lib/dateTimeFormat';
 import { ActionError, runAction } from '@/lib/runAction';
 import { useScopeChange } from '@/hooks/useScopeChange';
 import { showToast } from '@/components/shared/Toast';
+import { ObjectList, type ListColumn, type ObjectAction } from '@/components/shared/list';
+import { NoMatchState, loadErrorFromThrown, type LoadError } from '@/components/shared/states';
 import { useLatest, type OrgFetch } from './orgRecordFetch';
 import { usePermissions } from '@/lib/permissions';
 import { useHashParam } from '@/lib/useHashParam';
@@ -32,9 +34,15 @@ import { useDocumentQuestion } from './useDocumentQuestion';
  * The list shows CURRENT versions; "Show earlier versions" adds superseded
  * ones, which stay downloadable (delivery evidence pins an exact version) but
  * can no longer be replaced or deleted — those act on the current version.
+ *
+ * The library is read whole, so the shared list sorts and pages it here; its
+ * keys (`documents.sort`, `documents.page`) stand beside the tab's own two.
  */
 
-type LoadState = { failed: true; message: string } | OrgDocument[] | null;
+type LoadState = { failed: LoadError } | OrgDocument[] | null;
+
+/** The answer of the last read, with the category and version choice it was asked for. */
+type Answer = { choice: string; state: LoadState };
 
 /** An open upload form: a brand-new document, or a replacement for one. */
 type FormState = { mode: 'upload' } | { mode: 'replace'; target: OrgDocument } | null;
@@ -58,11 +66,14 @@ export function formatBytes(bytes: number): string {
 
 export default function OrgDocumentsTab({ orgId, orgName, orgFetch }: { orgId: string; orgName: string; orgFetch: OrgFetch }) {
   const { t } = useTranslation('organizations');
-  const [state, setState] = useState<LoadState>(null);
   const [categoryParam, setCategory] = useHashParam('documents.category');
   const category = ORG_DOCUMENT_CATEGORIES.find((c) => c === categoryParam) ?? '';
   const [supersededParam, setSupersededParam] = useHashParam('documents.superseded');
   const includeSuperseded = supersededParam === '1';
+  const choice = `${category}:${includeSuperseded}`;
+  const [answer, setAnswer] = useState<Answer>({ choice, state: null });
+  // An answer to another choice says nothing about this one: that is still being read.
+  const state = answer.choice === choice ? answer.state : null;
   const [form, setForm] = useState<FormState>(null);
   const { can } = usePermissions();
   // Every change to the library (upload, replace, delete, the portal mark) asks for this one.
@@ -93,17 +104,21 @@ export default function OrgDocumentsTab({ orgId, orgName, orgFetch }: { orgId: s
         includeSuperseded,
       }).catch((err: unknown): LoadState => {
         console.error('[OrgDocumentsTab] failed to load documents', err);
-        // The message is NOT translated here: `t` is not a stable identity, and
-        // depending on it would make `load` change on every render and the
-        // effect below refetch in a loop. Render translates the fallback.
-        return { failed: true, message: err instanceof ActionError && err.message ? err.message : '' };
+        // Null for an ended session, which the auth redirect handles.
+        const failed = loadErrorFromThrown(err);
+        return failed && { failed };
       }),
     );
     if (result === undefined) return;
-    setState(result);
-  }, [latest, orgFetch, orgId, category, includeSuperseded]);
+    setAnswer({ choice, state: result });
+  }, [latest, orgFetch, orgId, category, includeSuperseded, choice]);
 
   useEffect(() => { void load(); }, [load]);
+
+  // A change can end after another category was chosen: what is read again is the choice of then.
+  const loadRef = useRef(load);
+  loadRef.current = load;
+  const reload = useCallback(() => loadRef.current(), []);
 
   // #9350: the empty state says documents must be marked Visible in portal to
   // appear there — but only when portal Documents is actually on. Looked up
@@ -153,7 +168,7 @@ export default function OrgDocumentsTab({ orgId, orgName, orgFetch }: { orgId: s
   const rows = Array.isArray(state) ? state : [];
   /** The mark the replaced document has now, not the one it had when the form opened. */
   const portalNow = form?.mode === 'replace'
-    ? (rows.find((row) => row.id === form.target.id) ?? form.target).portalVisible
+    ? ((Array.isArray(answer.state) ? answer.state : []).find((row) => row.id === form.target.id) ?? form.target).portalVisible
     : false;
 
   /**
@@ -173,7 +188,7 @@ export default function OrgDocumentsTab({ orgId, orgName, orgFetch }: { orgId: s
     if (!present || present.portalVisible === choice.was) return true;
     setPortalChoice({ ...choice, was: present.portalVisible });
     setPortalChanged(true);
-    void load();
+    void reload();
     return false;
   };
 
@@ -212,7 +227,7 @@ export default function OrgDocumentsTab({ orgId, orgName, orgFetch }: { orgId: s
       });
       setForm(null);
       setFile(null);
-      await load();
+      await reload();
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
       if (!(err instanceof ActionError)) showToast({ type: 'error', message: tr('errors.uploadFailed') });
@@ -222,7 +237,7 @@ export default function OrgDocumentsTab({ orgId, orgName, orgFetch }: { orgId: s
     }
   };
 
-  const { ask, changing, dialog } = useDocumentQuestion({ orgId, orgName, orgFetch, tr, friendly, reload: load });
+  const { ask, changing, dialog } = useDocumentQuestion({ orgId, orgName, orgFetch, tr, friendly, reload });
 
   const download = async (row: OrgDocument) => {
     try {
@@ -237,6 +252,105 @@ export default function OrgDocumentsTab({ orgId, orgName, orgFetch }: { orgId: s
       showToast({ type: 'error', message: tr('errors.downloadFailed') });
     }
   };
+
+  const columns = useMemo<ListColumn<OrgDocument>[]>(
+    () => [
+      {
+        id: 'title',
+        label: tr('column.title'),
+        cell: (row) => (
+          <div className="min-w-0">
+            <span className="inline-flex max-w-full flex-wrap items-center gap-2">
+              <FileText className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+              <span className="min-w-0 [overflow-wrap:anywhere]">{row.title}</span>
+              {row.supersededByDocumentId !== null && (
+                <span
+                  className="rounded-full border px-2 py-0.5 text-xs text-muted-foreground"
+                  data-testid={`org-document-superseded-${row.id}`}
+                >
+                  {tr('badge.superseded')}
+                </span>
+              )}
+            </span>
+            {row.description && <p className="text-xs [overflow-wrap:anywhere] font-normal text-muted-foreground">{row.description}</p>}
+          </div>
+        ),
+        sortKey: 'title',
+        exportValue: (row) => row.title,
+        locked: true,
+        card: 'title',
+      },
+      {
+        id: 'category',
+        label: tr('column.category'),
+        cell: (row) => tr(`category.${row.category}`),
+        sortKey: 'category',
+        exportValue: (row) => tr(`category.${row.category}`),
+      },
+      {
+        id: 'size',
+        label: tr('column.size'),
+        cell: (row) => formatBytes(row.byteSize),
+        sortKey: 'size',
+        exportValue: (row) => row.byteSize,
+        align: 'right',
+      },
+      {
+        id: 'uploaded',
+        label: tr('column.uploaded'),
+        cell: (row) => formatDate(row.createdAt),
+        sortKey: 'uploaded',
+        exportValue: (row) => Date.parse(row.createdAt),
+      },
+      {
+        id: 'portal',
+        label: tr('column.portal'),
+        cell: (row) =>
+          mayWrite ? (
+            <input
+              type="checkbox"
+              data-testid={`org-document-portal-${row.id}`}
+              aria-label={tr('form.portalVisible')}
+              checked={row.portalVisible}
+              disabled={changing}
+              onChange={() => ask(row.portalVisible ? 'hide' : 'show', row)}
+            />
+          ) : (
+            <span data-testid={`org-document-portal-text-${row.id}`}>
+              {row.portalVisible ? t('common:labels.yes') : t('common:labels.no')}
+            </span>
+          ),
+        sortKey: 'portal',
+        exportValue: (row) => (row.portalVisible ? 1 : 0),
+      },
+    ],
+    // `ask` is new on every render and reads nothing of the render it is of.
+    [tr, t, mayWrite, changing],
+  );
+
+  /** A row's action, on the row the list named. */
+  const onRow = (act: (row: OrgDocument) => void | Promise<void>): ObjectAction<OrgDocument, unknown>['run'] => async (targets) => {
+    const row = targets.mode === 'ids' ? rows.find((r) => r.id === targets.ids[0]) : undefined;
+    if (row) await act(row);
+  };
+  const isCurrent = (row: OrgDocument) => row.supersededByDocumentId === null;
+  const actions: ObjectAction<OrgDocument, unknown>[] = [
+    { id: 'download', label: tr('download'), primary: true, surfaces: ['row'], appliesTo: () => true, run: onRow(download) },
+    ...(mayWrite
+      ? [
+          { id: 'replace', label: tr('replace'), surfaces: ['row'], visibleFor: isCurrent, appliesTo: () => true, run: onRow((row) => openForm({ mode: 'replace', target: row })) },
+          {
+            id: 'delete',
+            label: tr('delete'),
+            surfaces: ['row'],
+            visibleFor: isCurrent,
+            appliesTo: () => (changing ? { reason: t('common:states.saving') } : true),
+            confirm: 'destructive',
+            run: onRow((row) => ask('delete', row)),
+          },
+        ] satisfies ObjectAction<OrgDocument, unknown>[]
+      : []),
+  ];
 
   return (
     <div className="space-y-4" data-testid="org-documents-tab">
@@ -385,119 +499,47 @@ export default function OrgDocumentsTab({ orgId, orgName, orgFetch }: { orgId: s
         </form>
       )}
 
-      {state === null && <p className="text-sm text-muted-foreground">{tr('title')}…</p>}
-
-      {state !== null && !Array.isArray(state) && (
-        <p className="rounded-lg border border-destructive/40 bg-destructive/5 p-4 text-sm" data-testid="org-documents-error">
-          {state.message || tr('loadFailed')}
-        </p>
-      )}
-
-      {Array.isArray(state) && state.length === 0 && (
-        <p className="rounded-lg border bg-card p-6 text-sm text-muted-foreground" data-testid="org-documents-empty">
-          {category ? tr('emptyFiltered') : tr('empty')}
-          {libraryEmpty && portalDocumentsOn && (
-            <span className="mt-2 block" data-testid="org-documents-empty-portal-hint">
-              {tr('emptyPortalHint')}
-            </span>
-          )}
-        </p>
-      )}
-
-      {Array.isArray(state) && state.length > 0 && (
-        <div className="overflow-x-auto rounded-lg border bg-card">
-          <table className="w-full text-sm" data-testid="org-documents-table">
-            <thead className="text-left text-muted-foreground">
-              <tr>
-                <th className="px-3 py-2">{tr('column.title')}</th>
-                <th className="px-3 py-2">{tr('column.category')}</th>
-                <th className="px-3 py-2">{tr('column.size')}</th>
-                <th className="px-3 py-2">{tr('column.uploaded')}</th>
-                <th className="px-3 py-2">{tr('column.portal')}</th>
-                <th className="px-3 py-2">{tr('column.actions')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row) => {
-                const superseded = row.supersededByDocumentId !== null;
-                return (
-                  <tr key={row.id} className="border-t" data-testid={`org-document-row-${row.id}`}>
-                    <td className="px-3 py-2">
-                      <span className="inline-flex items-center gap-2">
-                        <FileText className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
-                        <span>{row.title}</span>
-                        {superseded && (
-                          <span
-                            className="rounded-full border px-2 py-0.5 text-xs text-muted-foreground"
-                            data-testid={`org-document-superseded-${row.id}`}
-                          >
-                            {tr('badge.superseded')}
-                          </span>
-                        )}
-                      </span>
-                      {row.description && <p className="text-xs text-muted-foreground">{row.description}</p>}
-                    </td>
-                    <td className="px-3 py-2">{tr(`category.${row.category}`)}</td>
-                    <td className="px-3 py-2">{formatBytes(row.byteSize)}</td>
-                    <td className="px-3 py-2">{formatDate(row.createdAt)}</td>
-                    <td className="px-3 py-2">
-                      {mayWrite ? (
-                        <input
-                          type="checkbox"
-                          data-testid={`org-document-portal-${row.id}`}
-                          aria-label={tr('form.portalVisible')}
-                          checked={row.portalVisible}
-                          disabled={changing}
-                          onChange={() => ask(row.portalVisible ? 'hide' : 'show', row)}
-                        />
-                      ) : (
-                        <span data-testid={`org-document-portal-text-${row.id}`}>
-                          {row.portalVisible ? t('common:labels.yes') : t('common:labels.no')}
-                        </span>
-                      )}
-                    </td>
-                    <td className="px-3 py-2">
-                      <div className="flex flex-wrap gap-2">
-                        <button
-                          type="button"
-                          className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs"
-                          data-testid={`org-document-download-${row.id}`}
-                          onClick={() => void download(row)}
-                        >
-                          <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                          {tr('download')}
-                        </button>
-                        {!superseded && mayWrite && (
-                          <button
-                            type="button"
-                            className="rounded-md border px-2 py-1 text-xs"
-                            data-testid={`org-document-replace-${row.id}`}
-                            onClick={() => openForm({ mode: 'replace', target: row })}
-                          >
-                            {tr('replace')}
-                          </button>
-                        )}
-                        {!superseded && mayWrite && (
-                          <button
-                            type="button"
-                            className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs text-destructive disabled:opacity-50"
-                            data-testid={`org-document-delete-${row.id}`}
-                            disabled={changing}
-                            onClick={() => ask('delete', row)}
-                          >
-                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                            {tr('delete')}
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
+      <ObjectList<OrgDocument>
+        listId="organizations.documents"
+        hashPrefix="documents"
+        label={tr('title')}
+        object={t('common:stateParts.objects.documents')}
+        columns={columns}
+        defaultColumns={['title', 'category', 'size', 'uploaded', 'portal']}
+        source={{
+          kind: 'static',
+          rows,
+          loading: state === null,
+          error: state !== null && !Array.isArray(state) ? state.failed : null,
+          onRetry: () => { setAnswer({ choice, state: null }); void load(); },
+        }}
+        // Another category or version choice is another set of rows: back to page one.
+        narrowKey={choice}
+        getRowId={(row) => row.id}
+        getRowLabel={(row) => row.title}
+        rowSelection={false}
+        actions={actions}
+        states={{
+          empty: category ? (
+            <NoMatchState
+              object={t('common:stateParts.objects.documents')}
+              onClearFilters={() => setCategory('')}
+              testId="org-documents-no-match"
+              clearTestId="org-documents-clear-category"
+            />
+          ) : (
+            <p className="rounded-lg border bg-card p-6 text-sm text-muted-foreground" data-testid="org-documents-empty">
+              {tr('empty')}
+              {portalDocumentsOn && (
+                <span className="mt-2 block" data-testid="org-documents-empty-portal-hint">
+                  {tr('emptyPortalHint')}
+                </span>
+              )}
+            </p>
+          ),
+        }}
+        testId="org-documents"
+      />
 
       {dialog}
     </div>

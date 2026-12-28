@@ -167,6 +167,7 @@
     "saveAsGroup": "Gerätebedingungen als Gruppe speichern",
     "saveAsGroupTitle": "Speichert die Gerätebedingungen dieses Filters als Gerätegruppe",
     "sitesFailed": "Standorte konnten nicht geladen werden",
+    "orgsFailed": "Organisationen konnten nicht geladen werden",
     "refused": {
       "nested": "Bedingungen für die Warnung können nur mit UND und außerhalb einer Gruppe verknüpft werden",
       "twice": "Die Liste akzeptiert nur eine Bedingung für dieses Feld",
@@ -558,6 +559,13 @@
       "escalation": "Eskalationsrichtlinien",
       "inheritedChannels": "Von Ihrem Partner bereitgestellt"
     },
+    "search": {
+      "rules": "Regeln nach Name, Bedingung, Kanal oder Richtlinie durchsuchen",
+      "ruleObjects": "Weiterleitungsregeln",
+      "policies": "Richtlinien nach Name durchsuchen",
+      "policyObjects": "Eskalationsrichtlinien",
+      "shown": "{{shown}} von {{total}} angezeigt"
+    },
     "routing": {
       "everythingElse": "Alles andere",
       "everythingElseHint": "Fängt jede Warnung ab, auf die keine Zeile darüber passt. Kanäle leeren für „nur Posteingang“.",
@@ -639,7 +647,18 @@
     "inboxReduction": "Reduzierung des Posteingangs",
     "avgNoiseCut": "Durchschnittlicher Lärmschutz",
     "tileScope": "in den {{limit}} neuesten Gruppen",
-    "limitNote": "Diese Seite zeigt die {{limit}} neuesten Gruppen. Möglicherweise gibt es ältere.",
+    "limitNote": "Diese Seite zeigt die {{limit}} neuesten Gruppen; Suche und Filter berücksichtigen nur diese. Möglicherweise gibt es ältere.",
+    "filters": {
+      "category": "Alarmgruppe",
+      "search": "Gruppen nach Warnung oder Gerät durchsuchen",
+      "notHere": "Die Alarmgruppen können danach nicht gefiltert werden",
+      "object": "Alarmgruppen",
+      "shown_one": "{{shown}} von {{total}} Gruppe",
+      "shown_other": "{{shown}} von {{total}} Gruppen",
+      "hidesLinked": "Der Filter blendet die Gruppe aus, die diese Adresse öffnet.",
+      "showAllGroups": "Alle Gruppen anzeigen",
+      "showAllAlerts": "Alle gruppierten Warnungen anzeigen"
+    },
     "correlatedAlertGroups": "Korrelierte Alarmgruppen",
     "clusterAlertsByLikelyIncidentAndShared": "Warnungen mit wahrscheinlich gemeinsamer Ursache, gruppiert nach gemeinsamen Belegen.",
     "refresh": "Aktualisieren",

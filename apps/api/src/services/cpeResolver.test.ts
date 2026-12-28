@@ -178,6 +178,39 @@ describe('resolve - Layer A', () => {
     });
   });
 
+  describe('products that share one vendor:product in MSRC data', () => {
+    const product = (id: string, qualifiers: string): CatalogProduct => ({
+      id,
+      normalizedName: id,
+      normalizedVendor: 'microsoft',
+      cpe: `cpe:2.3:a:microsoft:${qualifiers}`,
+    });
+    const windows = product('OneDrive for Windows', 'onedrive:-:*:*:*:*:windows:*:*');
+    const oneDrive = [windows, product('OneDrive for Android', 'onedrive:-:*:*:*:*:android:*:*')];
+    const teams = [
+      product('Microsoft Teams for Desktop', 'teams:*:*:*:*:*:*:*:*'),
+      product('Microsoft Teams for Android', 'teams:-:*:*:*:*:android:*:*'),
+      product('Teams Panels', 'teams:*:*:*:*:*:*:*:*'),
+    ];
+
+    it.each([
+      ['Microsoft OneDrive', 'OneDrive for Windows', oneDrive],
+      ['Microsoft Teams', 'Microsoft Teams for Desktop', teams],
+    ])('%s resolves to %s in any catalog order', (name, expected, products) => {
+      for (const catalog of [products, [...products].reverse()]) {
+        expect(resolve(name, 'Microsoft Corporation', buildCatalogIndex(catalog), curated)).toMatchObject({
+          productId: expected,
+          confidence: 'curated',
+        });
+      }
+    });
+
+    it('does not use the mobile product when the desktop one is missing', () => {
+      const index = buildCatalogIndex(oneDrive.filter((p) => p !== windows));
+      expect(resolve('Microsoft OneDrive', 'Microsoft Corporation', index, curated).productId).toBeNull();
+    });
+  });
+
   // #15316: MSRC lists the mobile apps as microsoft:edge. Desktop Edge is
   // microsoft:edge_chromium, a CPE that the Extended Stable product shares.
   it('resolves desktop Edge to the desktop product, whatever the catalog order', () => {

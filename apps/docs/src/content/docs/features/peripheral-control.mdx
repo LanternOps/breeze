@@ -22,13 +22,13 @@ Open **Peripherals** from the Security section of the left sidebar. The page has
 
 | Tab | What it shows |
 |-----|---------------|
-| **Policies** | All peripheral policies, filterable by device class, action, and active state, with create/edit/refresh controls |
-| **Activity** | The connect/disconnect/blocked event log across the fleet, filterable by event type, peripheral type, vendor, and date range |
+| **Policies** | All peripheral policies, filterable by device class, action, and active state, with create, edit, switch on or off, and refresh controls |
+| **Activity Log** | The connect/disconnect/blocked event log across the fleet, filterable by event type, peripheral type, vendor (the whole name), and date range. Without dates it shows the last 24 hours; one view covers at most 90 days |
 
 <Steps>
-1. From the **Policies** tab, click **New Policy** (or the pencil icon on an existing row to edit).
+1. From the **Policies** tab, click **Create Policy** (or the name of an existing policy to edit it).
 2. Choose a device class (Storage, All USB, Bluetooth, or Thunderbolt) and an action (Allow, Block, Read Only, or Alert).
-3. Optionally add exception rules -- vendor, product, and/or serial number combinations that override the policy's default action, each with a reason and an optional expiry date.
+3. Optionally add exception rules -- vendor, product, and/or serial number combinations that override the policy's default action, each with a reason and an optional expiry date. An exception without any of the three cannot be saved.
 4. Save. The policy is distributed to affected agents and takes effect on the next peripheral connect/disconnect evaluation.
 </Steps>
 
@@ -169,7 +169,7 @@ Instead of creating the same USB/Bluetooth/Thunderbolt policy separately for eve
 
 When creating a policy, choose **All organizations (partner-wide policy)** instead of **This organization only**. This choice is only available at creation time -- ownership doesn't change on update, so moving a policy between an org and partner-wide means deleting and recreating it.
 
-Partner-wide policies are distributed to agents in every member organization, not just one. They show an **All orgs** badge in the policy list, and creating, updating, disabling, or adding/removing exceptions on one requires partner-wide management access -- the same requirement as `orgs:write` plus MFA for an org-scoped policy.
+Partner-wide policies are distributed to agents in every member organization, not just one. They show a **Partner-wide** badge in the policy list, and creating, updating, disabling, or adding/removing exceptions on one requires partner-wide management access -- the same requirement as `orgs:write` plus MFA for an org-scoped policy.
 
 ### Updating a Policy
 
@@ -192,7 +192,7 @@ Authorization: Bearer <token>
 
 ### Disabling a Policy
 
-Disable a policy without deleting it. The policy remains in the database but is no longer enforced by agents:
+Disable a policy without deleting it, with **Switch off** in the policy list or through the API. The policy remains in the database but is no longer enforced by agents:
 
 ```bash
 POST /peripherals/policies/:id/disable

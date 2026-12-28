@@ -14,6 +14,8 @@
     "lastDiscovered": "Last discovered",
     "never": "Never",
     "toolCount": "{{enabled}} of {{total}} enabled",
+    "actionsFor": "More actions for {{name}}",
+    "deleteTitle": "Delete the tool source “{{name}}”?",
     "loadFailed": "Could not load tool sources."
   },
   "form": {
@@ -136,7 +138,9 @@
     "created": "Tool source added. Discovery has been queued.",
     "saved": "Tool source saved.",
     "deleted": "Tool source deleted.",
+    "alreadyDeleted": "This tool source had already been deleted.",
     "discoveryQueued": "Discovery queued.",
+    "rediscoveryNotQueued": "Discovery could not be queued. Try again.",
     "toolUpdated": "Tool updated.",
     "bulkUpdated": "{{count}} tools updated.",
     "testSucceeded": "Test call succeeded.",

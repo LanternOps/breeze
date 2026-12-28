@@ -3525,13 +3525,13 @@
     "confirmUnlinkMessage": "L'asset rilevato e il dispositivo gestito verranno mostrati come elementi separati. Il collegamento automatico resterà disattivato per questo asset finché non lo colleghi di nuovo.",
     "connecting": "Connessione in corso",
     "emptyPorts": "Nessuna porta aperta trovata nell'ultima scansione.",
-    "emptySnmp": "Non è stato raccolto alcun dato SNMP — il dispositivo potrebbe non aver risposto oppure il controllo SNMP potrebbe non essere stato eseguito. Verifica che il metodo SNMP sia abilitato e che la community string sia impostata nel profilo di rilevamento.",
+    "emptySnmp": "Non è stato raccolto alcun dato SNMP — l’asset potrebbe non aver risposto oppure il controllo SNMP potrebbe non essere stato eseguito. Verifica che il metodo SNMP sia abilitato e che la community string sia impostata nel profilo di rilevamento.",
     "errors": {
       "unexpected": "Si è verificato un errore. Riprova.",
-      "load": "Impossibile caricare questo dispositivo di rete. Controlla la connessione e riprova.",
-      "malformed": "Il server ha restituito una risposta imprevista per questo dispositivo di rete. Riprova e, se il problema persiste, contatta l'assistenza.",
-      "notFound": "Dispositivo di rete non trovato",
-      "monitoringLoad": "Impossibile caricare i dati di monitoraggio di questo dispositivo. Riprova.",
+      "load": "Impossibile caricare questo asset di rete. Controlla la connessione e riprova.",
+      "malformed": "Il server ha restituito una risposta imprevista per questo asset di rete. Riprova e, se il problema persiste, contatta l'assistenza.",
+      "notFound": "Asset di rete non trovato",
+      "monitoringLoad": "Impossibile caricare i dati di monitoraggio di questo asset. Riprova.",
       "checksLoad": "Impossibile caricare i controlli di rete.",
       "thresholdsLoad": "Impossibile caricare gli avvisi di soglia.",
       "templateLoad": "Impossibile caricare il modello SNMP."
@@ -3558,7 +3558,7 @@
       "ipAddress": "Indirizzo IP",
       "macAddress": "Indirizzo MAC",
       "nicVendor": "Produttore della scheda di rete",
-      "nicVendorHint": "Il produttore registrato per l’indirizzo MAC, diverso dal produttore del dispositivo quando la scheda di rete è realizzata da un’altra azienda.",
+      "nicVendorHint": "Il produttore registrato per l’indirizzo MAC, diverso dal produttore dell’asset quando la scheda di rete è realizzata da un’altra azienda.",
       "site": "Sede",
       "sysObjectId": "sysObjectID (grezzo)",
       "legacyScanVerdict": "Esito dell’ultima scansione",
@@ -3571,26 +3571,26 @@
     "goBack": "Torna indietro",
     "live": {
       "webUiOpened": "L'interfaccia web è stata aperta in una nuova scheda",
-      "refreshed": "Dettagli del dispositivo aggiornati"
+      "refreshed": "Dettagli dell’asset aggiornati"
     },
-    "loading": "Caricamento del dispositivo di rete...",
+    "loading": "Caricamento dell’asset di rete...",
     "manuallySet": "Impostato manualmente",
     "manuallySetWithDetected": "Impostato manualmente · scansione: {{type}}",
-    "networkDevice": "Dispositivo di rete",
+    "networkDevice": "Asset di rete",
     "notConfigured": "Non configurato",
     "notLinked": "Non ancora collegato a un dispositivo gestito.",
     "openWebUi": "Apri interfaccia web",
     "webPages": {
-      "none": "Nessuna pagina web trovata su questo dispositivo",
-      "unchecked": "Non è ancora stato verificato se questo dispositivo ha pagine web",
+      "none": "Nessuna pagina web trovata su questo asset",
+      "unchecked": "Non è ancora stato verificato se questo asset ha pagine web",
       "notConfirmed": "La scansione non ha verificato se una pagina web risponde su questa porta.",
-      "notVerified": "Non è stato possibile verificare il certificato di questo dispositivo per questo indirizzo. Per connetterti, seleziona la casella qui sotto.",
+      "notVerified": "Non è stato possibile verificare il certificato di questo asset per questo indirizzo. Per connetterti, seleziona la casella qui sotto.",
       "otherPort": "Altra porta",
       "otherPortHint": "Apri una pagina web su una porta non coperta dalla scansione"
     },
     "ports": {
       "insecure": "Non crittografato",
-      "insecureHint": "Questo servizio invia le credenziali in chiaro. Disattivalo sul dispositivo se possibile.",
+      "insecureHint": "Questo servizio invia le credenziali in chiaro. Disattivalo sull’asset se possibile.",
       "kind": {
         "mgmt": "Gestione",
         "remote": "Accesso remoto",
@@ -3605,6 +3605,13 @@
       "mfaRequired": "L'accesso remoto richiede l'autenticazione a due fattori. Abilitala nel tuo profilo, poi riprova.",
       "noOnlineAgent": "Nessun agente online può raggiungere {{ip}} in questo momento. Metti online un agente su questa rete, poi riprova.",
       "agentListFailed": "Impossibile caricare l'elenco degli agenti. Riprova."
+    },
+    "agents": {
+      "more": "Sono elencati {{listed}} agenti online su {{total}}. Digita un nome per trovarne un altro.",
+      "searchFailed": "Impossibile cercare tra gli altri agenti. Digita di nuovo per riprovare.",
+      "noMatch": "Nessun agente online corrisponde in modo univoco a questo nome. Digita il nome completo o il nome host.",
+      "searching": "Ricerca tra gli altri agenti…",
+      "moreMatch": "Corrispondono più agenti di quanti se ne possano elencare. Digita il nome host completo."
     },
     "resetToAutoDetected": "Ripristina rilevamento automatico",
     "sections": {
@@ -3622,7 +3629,7 @@
       "networkChecks": "Controlli di rete",
       "thresholds": "Avvisi di soglia SNMP",
       "history": "Cronologia",
-      "deviceHealth": "Stato del dispositivo"
+      "deviceHealth": "Stato dell’asset"
     },
     "stats": {
       "asOf": "aggiornato al {{time}}",
@@ -3637,11 +3644,11 @@
       "checkNow": "Verifica ora",
       "checking": "Verifica in corso…",
       "errors": {
-        "noAgentInSite": "Nessun agente online in questo sito può raggiungere il dispositivo. Connetti un agente in questo sito, quindi riprova.",
-        "inFlight": "È già in corso una verifica per questo dispositivo.",
-        "noIp": "Questa risorsa non ha un indirizzo IP da verificare.",
+        "noAgentInSite": "Nessun agente online in questo sito può raggiungere l’asset. Connetti un agente in questo sito, quindi riprova.",
+        "inFlight": "È già in corso una verifica per questo asset.",
+        "noIp": "Questo asset non ha un indirizzo IP da verificare.",
         "timedOut": "L’agente non ha risposto entro un minuto. Potrebbe essere offline o occupato.",
-        "unknown": "Impossibile verificare questo dispositivo al momento.",
+        "unknown": "Impossibile verificare questo asset al momento.",
         "noSite": "Questa risorsa non è assegnata a un sito. Assegnala a un sito e riprova.",
         "refreshFailed": "Salvato, ma la pagina non ha potuto leggere il risultato. Ricarica la pagina."
       }
@@ -3652,10 +3659,10 @@
     },
     "toasts": {
       "proxyConnectFailed": "Impossibile aprire l'interfaccia web",
-      "typeReset": "Tipo di dispositivo reimpostato al rilevamento automatico",
-      "typeResetFailed": "Impossibile reimpostare il tipo di dispositivo",
-      "typeUpdateFailed": "Impossibile aggiornare il tipo di dispositivo",
-      "typeUpdated": "Tipo di dispositivo aggiornato",
+      "typeReset": "Tipo di asset reimpostato al rilevamento automatico",
+      "typeResetFailed": "Impossibile reimpostare il tipo di asset",
+      "typeUpdateFailed": "Impossibile aggiornare il tipo di asset",
+      "typeUpdated": "Tipo di asset aggiornato",
       "unlinkFailed": "Impossibile scollegare il dispositivo",
       "unlinked": "Dispositivo scollegato",
       "linked": "Dispositivo collegato",
@@ -3702,10 +3709,10 @@
       "identity": {
         "description": "Scegli come identificare questa risorsa.",
         "displayName": "Nome visualizzato",
-        "type": "Tipo di dispositivo",
+        "type": "Tipo di asset",
         "typeFixed": "Questo tipo salvato non può essere selezionato di nuovo. Puoi scegliere un altro tipo.",
         "typeDetected": "Rilevato: {{type}}",
-        "typeConsequence": "Modifica il modello SNMP suggerito e la vista del dispositivo.",
+        "typeConsequence": "Modifica il modello SNMP suggerito e la vista dell’asset.",
         "resetToDetected": "Ripristina il tipo rilevato",
         "tags": "Etichette",
         "tagsHint": "Separa le etichette con virgole.",
@@ -3795,7 +3802,7 @@
         "approve": "Approva",
         "dismiss": "Ignora",
         "deleteTitle": "Elimina risorsa",
-        "deleteDescription": "Rimuove la risorsa e tutti i dati raccolti per essa. Il rilevamento la ricreerà alla prossima scansione se il dispositivo è ancora sulla rete.",
+        "deleteDescription": "Rimuove l’asset e tutti i dati raccolti per esso. Il rilevamento lo ricreerà alla prossima scansione se è ancora sulla rete.",
         "deleteAsset": "Elimina risorsa",
         "deleteConfirmTitle": "Eliminare questa risorsa?",
         "deleteConfirmMessage": "\"{{name}}\" e tutti gli elementi seguenti verranno rimossi. Questa operazione non può essere annullata.",
@@ -3858,12 +3865,12 @@
           "never_polled": "Mai interrogato"
         },
         "snmpFailures": "{{count}} errori consecutivi",
-        "snmpNote": "Un errore SNMP può riguardare l’agente di collegamento anziché il dispositivo — gli errori vengono conteggiati quando viene inviata l’interrogazione.",
+        "snmpNote": "Un errore SNMP può riguardare l’agente di collegamento anziché l’asset — gli errori vengono conteggiati quando viene inviata l’interrogazione.",
         "scan": {
           "seen": "Rilevato",
           "missed": "Non rilevato"
         },
-        "emptyTitle": "Nessuna segnalazione per questo dispositivo",
+        "emptyTitle": "Nessuna segnalazione per questo asset",
         "emptyDescription": "Nessuna scansione, verifica, interrogazione o sonda manuale ha ancora prodotto un’osservazione."
       },
       "state": {
@@ -3892,7 +3899,7 @@
       },
       "unknownNeedsAgentUpdate": "Questa versione dell’agente non può leggere i valori delle tabelle. Aggiorna l’agente sul dispositivo ponte.",
       "partialRows": "Risultati parziali: la scansione ha raggiunto il limite di righe.",
-      "unsupportedWithCode": "Il dispositivo ha risposto {{code}} — questo OID non è implementato sul dispositivo.",
+      "unsupportedWithCode": "L’asset ha risposto {{code}} — questo OID non è implementato sull’asset.",
       "status": {
         "ok": "Interrogazione in corso",
         "failing": "In errore",
@@ -3916,12 +3923,12 @@
       "empty": {
         "title": "Non è ancora attivo alcun monitoraggio",
         "titleWithCheck": "Nessun dato di integrità SNMP",
-        "descriptionWithCheck": "Per questo dispositivo è attivo un controllo di rete, quindi la raggiungibilità è comunque monitorata. Attiva SNMP per raccogliere anche i dati di integrità.",
+        "descriptionWithCheck": "Per questo asset è attivo un controllo di rete, quindi la raggiungibilità è comunque monitorata. Attiva SNMP per raccogliere anche i dati di integrità.",
         "action": "Configura il monitoraggio",
         "benefit": {
           "printer": "Attiva SNMP per visualizzare i livelli di toner e inchiostro, i vassoi della carta, i contatori delle pagine e gli errori della stampante.",
           "switch": "Attiva SNMP per visualizzare lo stato delle interfacce, il traffico per porta e il tempo di attività.",
-          "generic": "Attiva SNMP per raccogliere dati sullo stato di questo dispositivo oppure aggiungi un controllo ping o di porta."
+          "generic": "Attiva SNMP per raccogliere dati sullo stato di questo asset oppure aggiungi un controllo ping o di porta."
         }
       },
       "noTemplate": "SNMP è attivo, ma non è assegnato alcun modello, quindi non viene interrogato nulla.",
@@ -3992,8 +3999,8 @@
       "everyHours": "ogni {{count}} h"
     },
     "checks": {
-      "emptyTitle": "Nessun controllo di rete per questo dispositivo",
-      "emptyDescription": "Un controllo ping o di porta determina la raggiungibilità di questo dispositivo indipendentemente dalla scansione di rilevamento.",
+      "emptyTitle": "Nessun controllo di rete per questo asset",
+      "emptyDescription": "Un controllo ping o di porta determina la raggiungibilità di questo asset indipendentemente dalla scansione di rilevamento.",
       "add": "Aggiungi un controllo",
       "paused": "In pausa",
       "status": {
@@ -4005,7 +4012,7 @@
     },
     "thresholds": {
       "emptyTitle": "Nessun avviso di soglia SNMP configurato",
-      "emptyDescription": "I valori rilevati su questo dispositivo non genereranno ancora alcun avviso."
+      "emptyDescription": "I valori rilevati su questo asset non genereranno ancora alcun avviso."
     },
     "loadingMonitoring": "Caricamento dei dati di monitoraggio…"
   },
@@ -4765,12 +4772,14 @@
     "organization": "Organizzazione",
     "site": "Sede",
     "all": "Tutti",
+    "searchPlaceholder": "Cerca per nome del dispositivo",
     "refresh": "Aggiorna",
     "device": "Dispositivo",
     "source": "Origine dell’ora",
     "received": "Ultima ricezione",
     "stale": "Obsoleto",
     "noData": "Nessun dato orario disponibile",
+    "removedNoCommands": "Un dispositivo rimosso non accetta comandi.",
     "unknown": "Sconosciuto",
     "never": "Mai",
     "none": "Nessuno",
@@ -4781,12 +4790,12 @@
     "domain": "Dominio AD",
     "clearDomain": "Mostra tutti i domini",
     "clearOrganization": "Mostra tutte le organizzazioni",
-    "pdcMissing": "Il PDC non è registrato nell’inventario accessibile. Potrebbe essere fuori dal tuo ambito di accesso.",
+    "pdcMissing": "Il PDC non è registrato nell’inventario accessibile. Potrebbe essere fuori dal tuo ambito di accesso o essere stato rimosso.",
     "exportCurrent": "Esporta CSV attuale",
     "exportHistory": "Esporta CSV giornaliero",
     "from": "Dal (UTC)",
     "to": "Al (UTC)",
-    "evidence": "Sincronizzazione osservata e segnalata dall’agente Breeze; i giorni senza segnalazioni sono indicati come periodi senza dati. Esporta fino a 400 giorni UTC. I filtri selezionano l’insieme attuale dei dispositivi.",
+    "evidence": "Sincronizzazione osservata e segnalata dall’agente Breeze; i giorni senza segnalazioni sono indicati come periodi senza dati. Esporta fino a 400 giorni UTC. La ricerca e i filtri scelgono i dispositivi; i file mantengono l’ordine dell’elenco. I dispositivi rimossi sono nei file solo quando “Mostra dispositivi rimossi” è attivo.",
     "rangeError": "Scegli un intervallo da 1 a 400 giorni UTC.",
     "exportError": "L’esportazione delle evidenze non è riuscita. Riprova.",
     "siteError": "Impossibile caricare le sedi. Aggiorna per riprovare.",

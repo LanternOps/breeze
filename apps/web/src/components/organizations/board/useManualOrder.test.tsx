@@ -19,7 +19,7 @@ const C: Organization = { id: 'cccccccc-3333-4333-8333-333333333333', name: 'Gam
 const jsonResponse = (payload: unknown, ok = true, status = ok ? 200 : 500): Response =>
   ({ ok, status, statusText: ok ? 'OK' : 'ERROR', json: vi.fn().mockResolvedValue(payload) }) as unknown as Response;
 
-function Harness({ initial, refetch }: { initial: Organization[]; refetch: () => Promise<void> }) {
+function Harness({ initial, refetch }: { initial: Organization[]; refetch: () => Promise<Organization[] | null> }) {
   const [organizations, setOrganizations] = useState(initial);
   const order = useManualOrder({ organizations, setOrganizations, refetch });
   return (
@@ -67,7 +67,7 @@ beforeEach(() => {
 describe('useManualOrder', () => {
   it('a keyboard move splices the list, PATCHes the new order and announces the move', async () => {
     fetchMock.mockResolvedValue(jsonResponse({ ok: true }));
-    const refetch = vi.fn().mockResolvedValue(undefined);
+    const refetch = vi.fn().mockResolvedValue(null);
     render(<Harness initial={[A, B, C]} refetch={refetch} />);
 
     fireEvent.click(screen.getByTestId(`down-${A.id}`));
@@ -81,7 +81,7 @@ describe('useManualOrder', () => {
 
   it('a move off either end is a no-op', () => {
     fetchMock.mockResolvedValue(jsonResponse({ ok: true }));
-    render(<Harness initial={[A, B]} refetch={vi.fn()} />);
+    render(<Harness initial={[A, B]} refetch={vi.fn().mockResolvedValue(null)} />);
     fireEvent.click(screen.getByTestId(`up-${A.id}`));
     fireEvent.click(screen.getByTestId(`down-${B.id}`));
     expect(renderedIds()).toEqual([A.id, B.id]);
@@ -90,7 +90,7 @@ describe('useManualOrder', () => {
 
   it('a drag-and-drop PATCHes the new order without an announcement', async () => {
     fetchMock.mockResolvedValue(jsonResponse({ ok: true }));
-    render(<Harness initial={[A, B, C]} refetch={vi.fn()} />);
+    render(<Harness initial={[A, B, C]} refetch={vi.fn().mockResolvedValue(null)} />);
     drag(C.id, A.id);
     expect(renderedIds()).toEqual([C.id, A.id, B.id]);
     await waitFor(() => expect(patches()).toHaveLength(1));
@@ -100,7 +100,7 @@ describe('useManualOrder', () => {
 
   it('a rejected PATCH (403) toasts through runAction and re-reads the authoritative order', async () => {
     fetchMock.mockResolvedValue(jsonResponse({ error: 'Forbidden' }, false, 403));
-    const refetch = vi.fn().mockResolvedValue(undefined);
+    const refetch = vi.fn().mockResolvedValue(null);
     render(<Harness initial={[A, B, C]} refetch={refetch} />);
     fireEvent.click(screen.getByTestId(`down-${A.id}`));
     await waitFor(() => expect(refetch).toHaveBeenCalledTimes(1));
@@ -110,7 +110,7 @@ describe('useManualOrder', () => {
 
   it('a transport failure (fetch throws) also re-reads rather than restoring a local snapshot', async () => {
     fetchMock.mockRejectedValue(new Error('offline'));
-    const refetch = vi.fn().mockResolvedValue(undefined);
+    const refetch = vi.fn().mockResolvedValue(null);
     render(<Harness initial={[A, B, C]} refetch={refetch} />);
     fireEvent.click(screen.getByTestId(`down-${A.id}`));
     await waitFor(() => expect(refetch).toHaveBeenCalledTimes(1));
@@ -120,7 +120,7 @@ describe('useManualOrder', () => {
   it('ignores a second move while the first PATCH is in flight', async () => {
     let release: ((r: Response) => void) | undefined;
     fetchMock.mockImplementation(() => new Promise<Response>((resolve) => { release = resolve; }));
-    render(<Harness initial={[A, B, C]} refetch={vi.fn()} />);
+    render(<Harness initial={[A, B, C]} refetch={vi.fn().mockResolvedValue(null)} />);
     fireEvent.click(screen.getByTestId(`down-${A.id}`));
     await waitFor(() => expect(screen.getByTestId('pending')).toHaveTextContent('true'));
     const mid = renderedIds();

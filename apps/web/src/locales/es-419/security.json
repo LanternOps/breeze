@@ -1632,6 +1632,10 @@
       "devicesNotReady": "La lista de dispositivos aún se está cargando o está incompleta. Espera a que termine e inténtalo de nuevo.",
       "devicesLoadFailed": "No se pudo cargar la lista de dispositivos. Usa Reintentar en la lista de dispositivos e inténtalo de nuevo."
     },
+    "started": {
+      "scans": "Escaneos iniciados: {{scans}}",
+      "skipped": "Escaneos iniciados: {{scans}}. Dispositivos omitidos: {{skipped}}"
+    },
     "title": "Crear escaneo",
     "form": {
       "policyOptional": "Política (opcional)",
@@ -1659,8 +1663,8 @@
       "openFindings": "Hallazgos abiertos"
     },
     "charts": {
-      "findingsByDataType": "Hallazgos por tipo de datos",
-      "riskDistribution": "Distribución de riesgos"
+      "findingsByDataType": "Todos los hallazgos por tipo de datos, abiertos y cerrados",
+      "riskDistribution": "Todos los hallazgos por riesgo, abiertos y cerrados"
     }
   },
   "sensitiveDataFindingsTab": {
@@ -1690,7 +1694,7 @@
       "confidence": "Confianza",
       "status": "Estado",
       "device": "Dispositivo",
-      "found": "Encontrado",
+      "lastSeen": "Visto por última vez",
       "actions": "Acciones"
     },
     "empty": {
@@ -1726,6 +1730,8 @@
     },
     "toasts": {
       "policyUpdated": "Política actualizada",
+      "policyOn": "Política \"{{name}}\" activada",
+      "policyOff": "Política \"{{name}}\" desactivada",
       "policyCreated": "Política creada",
       "policyDeleted": "Política \"{{name}}\" eliminada"
     },
@@ -1837,6 +1843,7 @@
       "started": "Iniciado",
       "duration": "Duración"
     },
+    "newest": "Se muestran los {{shown}} escaneos más recientes. Los anteriores no aparecen en la lista.",
     "empty": "Aún no hay escaneos. Cree un nuevo escaneo para comenzar."
   },
   "sensitiveDataSensitiveDataPage": {
@@ -1984,6 +1991,7 @@
     },
     "topBlocked": {
       "title": "Principales dominios bloqueados",
+      "search": "Eventos cuyo dominio contiene {{domain}}, también nombres más largos",
       "empty": "No hay dominios bloqueados en la ventana actual."
     },
     "loading": "Cargando…",
@@ -2076,6 +2084,7 @@
       "newPolicy": "Nueva politica",
       "hide": "Esconder",
       "editDomains": "Editar dominios",
+      "showDomains": "Mostrar dominios",
       "removeDomain": "Quitar {{domain}}",
       "add": "Agregar"
     },
@@ -2092,14 +2101,24 @@
       "blocklist": "lista de bloqueo",
       "allowlist": "lista de permitidos"
     },
-    "domainCount": "dominios {{integrationName}} · {{count}}",
-    "domainCount_one": "dominio {{integrationName}} · {{count}}",
-    "domainCount_other": "dominios {{integrationName}} · {{count}}",
+    "domainCount_one": "{{count}} dominio",
+    "domainCount_other": "{{count}} dominios",
     "noDomains": "Aún no hay dominios.",
+    "removeQuestion": {
+      "title": "Quitar dominio",
+      "blocklist": "¿Quitar {{domain}} de “{{policy}}”? Los dispositivos que usan {{integration}} podrán acceder a él, salvo que otra regla lo bloquee.",
+      "allowlist": "¿Quitar {{domain}} de “{{policy}}”? {{integration}} podrá volver a bloquearlo."
+    },
     "fields": {
       "addDomains": "Agregar dominios"
     },
     "addDomainsHelp": "(uno por línea, separado por comas o pegue una lista)",
+    "problems": {
+      "tooLong_one": "{{count}} nombre tiene más de {{max}} caracteres, por lo que no se envió nada. Empieza por “{{start}}”.",
+      "tooLong_other": "{{count}} nombres tienen más de {{max}} caracteres, por lo que no se envió nada. El primero empieza por “{{start}}”.",
+      "tooMany": "Son {{total}} dominios y se pueden enviar como máximo {{max}} a la vez. No se envió nada: quite algunos y agréguelos después.",
+      "allListed": "Estos dominios ya están en la lista."
+    },
     "placeholders": {
       "domains": "malware.example.com\nphish.example.com"
     },
@@ -2135,7 +2154,65 @@
       "last30d": "Últimos 30 días",
       "last90d": "Últimos 90 días"
     },
-    "showAll": "Mostrar todo (no solo bloqueado)",
+    "filters": {
+      "domain": "El dominio contiene",
+      "actions": {
+        "blocked": "Bloqueados",
+        "allowed": "Permitidos",
+        "redirected": "Redirigidos",
+        "all": "Todas las acciones"
+      },
+      "allCategories": "Todas las categorías",
+      "allIntegrations": "Todas las integraciones",
+      "oneIntegration": "Una integración"
+    },
+    "categories": {
+      "malware": "Malware",
+      "phishing": "Phishing",
+      "botnet": "Botnet",
+      "cryptomining": "Minería de criptomonedas",
+      "ransomware": "Ransomware",
+      "spam": "Spam",
+      "adware": "Adware",
+      "adult_content": "Contenido para adultos",
+      "gambling": "Apuestas",
+      "social_media": "Redes sociales",
+      "streaming": "Streaming",
+      "unknown": "Desconocida"
+    },
+    "rule": {
+      "allow": "Permitir {{domain}}",
+      "block": "Bloquear {{domain}}",
+      "button": {
+        "allow": "Permitir",
+        "block": "Bloquear"
+      },
+      "confirm": {
+        "allow": "Permitir dominio",
+        "block": "Bloquear dominio"
+      },
+      "explain": "El cambio se envía al proveedor de DNS y se aplica a todos los dispositivos que usan esta integración.",
+      "add": {
+        "allowlist": "Agregarlo a la lista de permitidos “{{policy}}”",
+        "blocklist": "Agregarlo a la lista de bloqueo “{{policy}}”"
+      },
+      "remove": {
+        "blocklist": "Quitarlo de la lista de bloqueo “{{policy}}”",
+        "allowlist": "Quitarlo de la lista de permitidos “{{policy}}”"
+      },
+      "done": {
+        "add": "{{domain}} se agregó a “{{policy}}”",
+        "remove": "{{domain}} se quitó de “{{policy}}”"
+      },
+      "none": {
+        "allow": "Esta integración no tiene una lista de permitidos activa para agregar el dominio, y ninguna de sus listas de bloqueo lo incluye.",
+        "block": "Esta integración no tiene una lista de bloqueo activa para agregar el dominio, y ninguna de sus listas de permitidos lo incluye."
+      },
+      "already": "El dominio ya está en «{{policies}}».",
+      "before": "Los eventos anteriores a ese cambio siguen mostrando lo que ocurrió entonces.",
+      "still": "Otra lista aún contiene el dominio y puede decidir en su lugar: {{policies}}",
+      "openPolicies": "Abrir políticas"
+    },
     "actions": {
       "refresh": "Actualizar",
       "allowed": "permitido",
@@ -2146,7 +2223,7 @@
       "allTitle": "No se registraron eventos DNS",
       "blockedTitle": "No hay eventos DNS bloqueados",
       "allDescription": "Configure una integración y espere a que se complete la primera sincronización de 15 minutos.",
-      "blockedDescription": "No hay amenazas bloqueadas en la ventana reciente. Intente alternar \"Mostrar todo\" para ver el tráfico permitido."
+      "blockedDescription": "No se bloqueó nada en este período. Elija “Todas las acciones” para ver otras consultas."
     },
     "table": {
       "when": "Cuando",
@@ -2448,6 +2525,14 @@
       "noPermission": "No tiene permiso para cambiar las líneas base."
     },
     "loading": "Cargando líneas base...",
+    "filters": {
+      "search": "Buscar nombre u organización",
+      "searchName": "Buscar nombre",
+      "os": "Sistema operativo",
+      "allOs": "Todos los sistemas operativos",
+      "state": "Estado",
+      "allStates": "Activas e inactivas"
+    },
     "actions": {
       "newBaseline": "Nueva línea de base",
       "edit": "Editar"
@@ -2458,6 +2543,8 @@
       "confirm": "Activar"
     },
     "baselineCount": "líneas base {{count}}",
+    "shownOfTotal": "{{shown}} de {{total}} líneas base",
+    "hiddenByFilter": "“{{name}}” no aparece en la lista: la búsqueda o un filtro lo excluye.",
     "baselineCount_one": "línea base {{count}}",
     "baselineCount_other": "líneas base {{count}}",
     "table": {
@@ -2655,6 +2742,12 @@
       "expires": "Vence",
       "actions": "Acciones",
       "requestedBy": "Solicitado por"
+    },
+    "approvalFilters": {
+      "search": "Buscar línea base, organización o persona",
+      "searchOneOrg": "Buscar línea base o persona",
+      "allStatuses": "Todos los estados",
+      "object": "solicitudes de aprobación"
     },
     "baselineState": {
       "changed": "La línea base cambió desde que se hizo esta solicitud. Envíe una nueva solicitud para aplicar la configuración actual.",

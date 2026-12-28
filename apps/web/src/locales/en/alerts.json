@@ -167,6 +167,7 @@
     "saveAsGroup": "Save device conditions as group",
     "saveAsGroupTitle": "Saves the device conditions of this filter as a device group",
     "sitesFailed": "Sites could not be loaded",
+    "orgsFailed": "Organizations could not be loaded",
     "refused": {
       "nested": "Conditions on the alert can only be joined with AND, outside a group",
       "twice": "The list takes one condition on this field",
@@ -558,6 +559,13 @@
       "escalation": "Escalation policies",
       "inheritedChannels": "Shared by your partner"
     },
+    "search": {
+      "rules": "Search rules by name, condition, channel or policy",
+      "ruleObjects": "routing rules",
+      "policies": "Search policies by name",
+      "policyObjects": "escalation policies",
+      "shown": "{{shown}} of {{total}} shown"
+    },
     "routing": {
       "everythingElse": "Everything else",
       "everythingElseHint": "Catches every alert no row above matches. Empty its channels for inbox only.",
@@ -639,7 +647,18 @@
     "inboxReduction": "Inbox reduction",
     "avgNoiseCut": "Avg noise cut",
     "tileScope": "in the {{limit}} most recent groups",
-    "limitNote": "This page shows the {{limit}} most recent groups. There may be older ones.",
+    "limitNote": "This page shows the {{limit}} most recent groups, and the search and filters look only in these. There may be older ones.",
+    "filters": {
+      "category": "Alert group",
+      "search": "Search groups by alert or device",
+      "notHere": "The alert groups cannot be filtered by this",
+      "object": "alert groups",
+      "shown_one": "{{shown}} of {{total}} group",
+      "shown_other": "{{shown}} of {{total}} groups",
+      "hidesLinked": "The filter hides the group that this address opens.",
+      "showAllGroups": "Show all groups",
+      "showAllAlerts": "Show all grouped alerts"
+    },
     "correlatedAlertGroups": "Correlated Alert Groups",
     "clusterAlertsByLikelyIncidentAndShared": "Alerts that likely share one cause, grouped by shared evidence.",
     "refresh": "Refresh",

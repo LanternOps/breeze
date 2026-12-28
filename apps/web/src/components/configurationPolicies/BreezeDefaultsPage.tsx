@@ -8,6 +8,8 @@ import { i18n } from "@/lib/i18n";
 import Breadcrumbs from "../layout/Breadcrumbs";
 import { PageHeader } from "../shared/PageHeader";
 import { NoMatchState } from "../shared/states";
+import { formatNumber } from "@/lib/i18n/format";
+import { FEATURE_META, type FeatureType } from "./featureTabs/types";
 import { policyBreadcrumbs } from "./page/PolicyHeader";
 type BaselineFeature = {
   featureType: string;
@@ -16,17 +18,43 @@ type BaselineFeature = {
   inlineSettings: Record<string, unknown> | null;
   behavior: string;
 };
+const PAGE = "policies:configurationPolicies.breezeDefaultsPage";
+/** The name of a setting. One that this page does not know yet is shown by the words of its stored key. */
+function settingName(path: string[]): string {
+  const words = path.join(" ").replace(/_/g, " ").replace(/([A-Z])/g, " $1").trim().toLowerCase();
+  return i18n.t(/* i18n-dynamic */ `${PAGE}.settings.${path.join("_")}`, { defaultValue: words });
+}
+function settingValue(path: string[], value: unknown): string {
+  if (Array.isArray(value)) return i18n.t("policies:configurationPolicies.breezeDefaultsPage.items", { count: value.length });
+  if (value === true) return i18n.t("policies:configurationPolicies.breezeDefaultsPage.on");
+  if (value === false) return i18n.t("policies:configurationPolicies.breezeDefaultsPage.off");
+  if (typeof value === "number") return formatNumber(value);
+  return i18n.t(/* i18n-dynamic */ `${PAGE}.settingValues.${[...path, String(value)].join("_")}`, { defaultValue: String(value) });
+}
 /** Every setting of a default, one line each; a group of settings gives a line for each of its own. */
-function summarize(settings: Record<string, unknown> | null, group = ""): string[] {
+function summarize(settings: Record<string, unknown> | null, group: string[] = []): string[] {
   return Object.entries(settings ?? {}).flatMap(([key, value]): string[] => {
-    const words = key.replace(/_/g, " ").replace(/([A-Z])/g, " $1").trim().toLowerCase();
-    const label = group ? `${group} ${words}` : words;
+    const path = [...group, key];
     if (value === null || value === undefined) return [];
-    if (Array.isArray(value)) return [`${label}: ${value.length} item${value.length !== 1 ? "s" : ""}`];
-    if (typeof value === "object") return summarize(value as Record<string, unknown>, label);
-    if (typeof value === "boolean") return [`${label}: ${value ? "on" : "off"}`];
-    return [`${label}: ${String(value)}`];
+    if (typeof value === "object" && !Array.isArray(value)) return summarize(value as Record<string, unknown>, path);
+    return [i18n.t("policies:configurationPolicies.breezeDefaultsPage.settingLine", {
+      setting: settingName(path),
+      value: settingValue(path, value),
+    })];
   });
+}
+/** The feature in the words of the policy page. */
+function featureName(feature: BaselineFeature): string {
+  return FEATURE_META[feature.featureType as FeatureType]?.label ?? feature.label;
+}
+/**
+ * What the default does, translated. The server owns this text: when it says something
+ * else than the text that was translated, its own words are shown instead of an old translation.
+ */
+function behaviorText(feature: BaselineFeature): string {
+  const key = `${PAGE}.behaviors.${feature.featureType}`;
+  const translated = i18n.t(/* i18n-dynamic */ key, { lng: "en", defaultValue: "" }) === feature.behavior;
+  return translated ? i18n.t(/* i18n-dynamic */ key) : feature.behavior;
 }
 /** A default that applies and only switches things off is no active one. */
 function badgeOf(feature: BaselineFeature): "activeDefault" | "offByDefault" | "notEnforced" {
@@ -71,7 +99,7 @@ export default function BreezeDefaultsPage() {
     load();
   }, [load]);
   const wanted = search.trim().toLowerCase();
-  const shown = features.filter((f) => `${f.label} ${f.behavior}`.toLowerCase().includes(wanted));
+  const shown = features.filter((f) => `${featureName(f)} ${behaviorText(f)}`.toLowerCase().includes(wanted));
   return (
     <div className="space-y-6">
       <Breadcrumbs items={policyBreadcrumbs(i18n.t("policies:configurationPolicies.breezeDefaultsPage.breezeDefaults"))} />
@@ -123,7 +151,7 @@ export default function BreezeDefaultsPage() {
               className="rounded-lg border bg-card p-5 shadow-xs"
             >
               <div className="flex items-start justify-between gap-2">
-                <h4 className="font-semibold">{f.label}</h4>
+                <h4 className="font-semibold">{featureName(f)}</h4>
                 <span
                   className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs ${badge === "activeDefault" ? "bg-primary/10 text-primary" : "bg-muted/50 text-muted-foreground"}`}
                 >
@@ -131,11 +159,11 @@ export default function BreezeDefaultsPage() {
                   {i18n.t(/* i18n-dynamic */ `policies:configurationPolicies.breezeDefaultsPage.${badge}`)}
                 </span>
               </div>
-              <p className="mt-1 text-xs text-muted-foreground">{f.behavior}</p>
+              <p className="mt-1 text-xs text-muted-foreground">{behaviorText(f)}</p>
               {settings.length > 0 && (
                 <ul className="mt-3 space-y-0.5 rounded-md border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
                   {settings.map((s) => (
-                    <li key={s} className="capitalize">
+                    <li key={s}>
                       {s}
                     </li>
                   ))}

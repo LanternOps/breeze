@@ -17,6 +17,7 @@ import type {
 } from '@breeze/shared/types/filters';
 import { softwareVersionValueSchema } from '@breeze/shared/validators';
 import { logShippingFailingPredicate } from './logShippingFailingPredicate';
+import { machineWideSoftware } from './softwareInventoryScope';
 import { normalizeSoftwareVersion } from './softwareVersionCompare';
 import {
   FILTER_FIELDS,
@@ -354,7 +355,18 @@ export function jsTrimSql(expr: SQL<unknown>): SQL<unknown> {
   return sql`btrim(${expr}, ${trimChars})`;
 }
 
-export function buildConditionSQL(condition: FilterCondition): SQL<unknown> {
+export interface FilterCompileOptions {
+  /**
+   * `software.*` conditions ignore the programs that a user installed for
+   * themselves (#15396). Set wherever the filter decides what a device gets: a
+   * person installs and removes these without an administrator, so they must not
+   * move the device into or out of a group. The device list leaves it unset and
+   * finds them.
+   */
+  machineSoftwareOnly?: boolean;
+}
+
+export function buildConditionSQL(condition: FilterCondition, options: FilterCompileOptions = {}): SQL<unknown> {
   const { field, operator, value } = condition;
 
   // Virtual boolean predicates resolved as self-contained EXISTS subqueries.
@@ -411,6 +423,9 @@ export function buildConditionSQL(condition: FilterCondition): SQL<unknown> {
   // populates (device_software is unused). `software.notInstalled` is the
   // negation of `software.installed`. Self-contained, so no outer join.
   if (fieldInfo.table === 'software') {
+    const installed = options.machineSoftwareOnly
+      ? sql`${softwareInventory.deviceId} = ${devices.id} AND ${machineWideSoftware()}`
+      : sql`${softwareInventory.deviceId} = ${devices.id}`;
     if (field === 'software.version') {
       const parsed = softwareVersionValueSchema.safeParse(value);
       if (!parsed.success) throw new FilterValueError('software.version requires a non-empty name and version');
@@ -428,7 +443,7 @@ export function buildConditionSQL(condition: FilterCondition): SQL<unknown> {
         case 'equals': comparison = sql`${actual} = ${expected}`; break;
         default: throw new FilterValueError(`Unsupported software.version operator: ${operator}`);
       }
-      return sql`EXISTS (SELECT 1 FROM ${softwareInventory} WHERE ${softwareInventory.deviceId} = ${devices.id} AND lower(${softwareInventory.name}) = lower(${parsed.data.name}) AND ${comparison})`;
+      return sql`EXISTS (SELECT 1 FROM ${softwareInventory} WHERE ${installed} AND lower(${softwareInventory.name}) = lower(${parsed.data.name}) AND ${comparison})`;
     }
     if (field === 'software.vendor') {
       if (typeof value !== 'string') throw new FilterValueError('software.vendor requires a string');
@@ -438,7 +453,7 @@ export function buildConditionSQL(condition: FilterCondition): SQL<unknown> {
         case 'equals': match = sql`lower(${softwareInventory.vendor}) = lower(${value})`; break;
         default: throw new FilterValueError(`Unsupported software.vendor operator: ${operator}`);
       }
-      return sql`EXISTS (SELECT 1 FROM ${softwareInventory} WHERE ${softwareInventory.deviceId} = ${devices.id} AND ${match})`;
+      return sql`EXISTS (SELECT 1 FROM ${softwareInventory} WHERE ${installed} AND ${match})`;
     }
     const positive = field === 'software.installed';
     let match: SQL<unknown>;
@@ -462,14 +477,14 @@ export function buildConditionSQL(condition: FilterCondition): SQL<unknown> {
       case 'hasAll': {
         if (!Array.isArray(value) || value.length === 0) return sql`TRUE`;
         const all = (value as unknown[])
-          .map((v) => sql`EXISTS (SELECT 1 FROM ${softwareInventory} WHERE ${softwareInventory.deviceId} = ${devices.id} AND ${softwareInventory.name} = ${String(v)})`)
+          .map((v) => sql`EXISTS (SELECT 1 FROM ${softwareInventory} WHERE ${installed} AND ${softwareInventory.name} = ${String(v)})`)
           .reduce((acc, part) => sql`${acc} AND ${part}`);
         return positive ? all : sql`NOT (${all})`;
       }
       default:
         throw new Error(`Unsupported software operator: ${operator}`);
     }
-    const inner = sql`EXISTS (SELECT 1 FROM ${softwareInventory} WHERE ${softwareInventory.deviceId} = ${devices.id} AND ${match})`;
+    const inner = sql`EXISTS (SELECT 1 FROM ${softwareInventory} WHERE ${installed} AND ${match})`;
     // notContains is its own negation regardless of installed/notInstalled.
     if (operator === 'notContains') return sql`NOT (${inner})`;
     return positive ? inner : sql`NOT (${inner})`;
@@ -1079,7 +1094,7 @@ function getIntervalSQL(amount: number, unit: string): SQL<unknown> {
   }
 }
 
-export function buildGroupSQL(group: FilterConditionGroup): SQL<unknown> {
+export function buildGroupSQL(group: FilterConditionGroup, options: FilterCompileOptions = {}): SQL<unknown> {
   if (group.conditions.length === 0) {
     return sql`TRUE`;
   }
@@ -1087,10 +1102,10 @@ export function buildGroupSQL(group: FilterConditionGroup): SQL<unknown> {
   const conditionSQLs = group.conditions.map(condition => {
     if ('operator' in condition && (condition.operator === 'AND' || condition.operator === 'OR')) {
       // It's a nested group
-      return buildGroupSQL(condition as FilterConditionGroup);
+      return buildGroupSQL(condition as FilterConditionGroup, options);
     } else {
       // It's a single condition
-      return buildConditionSQL(condition as FilterCondition);
+      return buildConditionSQL(condition as FilterCondition, options);
     }
   });
 
@@ -1105,7 +1120,7 @@ export function buildGroupSQL(group: FilterConditionGroup): SQL<unknown> {
 // Filter Evaluation Functions
 // ============================================
 
-export interface EvaluateFilterOptions {
+export interface EvaluateFilterOptions extends FilterCompileOptions {
   orgId: string;
   limit?: number;
   offset?: number;
@@ -1140,7 +1155,7 @@ export interface EvaluateFilterOptions {
 }
 
 /** Options for {@link deviceMatchesFilter}; see EvaluateFilterOptions for each field. */
-export type DeviceMatchesFilterOptions = Pick<EvaluateFilterOptions, 'excludeDecommissioned'>;
+export type DeviceMatchesFilterOptions = Pick<EvaluateFilterOptions, 'excludeDecommissioned' | 'machineSoftwareOnly'>;
 
 /**
  * Optional site-axis predicate for the devices query. See
@@ -1313,7 +1328,7 @@ export async function evaluateFilter(
   const needsGroupsJoin = fieldsUsed.includes('groupId');
 
   // Build the WHERE clause
-  const filterSQL = buildGroupSQL(filter);
+  const filterSQL = buildGroupSQL(filter, options);
 
   // Note: In a real implementation, we'd add the joins here
   // For now, we'll handle simple device-table-only queries
@@ -1353,7 +1368,7 @@ export async function evaluateFilterInOrgs(
   const siteScope = siteScopeCondition(options.allowedSiteIds);
   const deviceScope = deviceIdScopeCondition(options.allowedDeviceIds);
   const statusScope = decommissionedScopeCondition(options.excludeDecommissioned);
-  const filterSQL = buildGroupSQL(filter);
+  const filterSQL = buildGroupSQL(filter, options);
   const results = await withFilterStatementTimeout(async (tx) =>
     tx
       .select({ id: devices.id })
@@ -1379,7 +1394,7 @@ export async function evaluateFilterWithPreview(
   const deviceScope = deviceIdScopeCondition(options.allowedDeviceIds);
   const statusScope = decommissionedScopeCondition(options.excludeDecommissioned);
 
-  const filterSQL = buildGroupSQL(filter);
+  const filterSQL = buildGroupSQL(filter, options);
 
   const { countResult, previewDevices } = await withFilterStatementTimeout(async (tx) => {
     // Get count first
@@ -1427,7 +1442,7 @@ export async function deviceMatchesFilter(
   filter: FilterConditionGroup,
   options: DeviceMatchesFilterOptions = {}
 ): Promise<boolean> {
-  const filterSQL = buildGroupSQL(filter);
+  const filterSQL = buildGroupSQL(filter, options);
   const statusScope = decommissionedScopeCondition(options.excludeDecommissioned);
 
   const [result] = await withFilterStatementTimeout(async (tx) =>
@@ -1537,7 +1552,7 @@ export async function deviceMatchesFilters(
     for (const entry of filters.slice(offset, offset + DEVICE_FILTER_CHUNK_SIZE)) {
       let where: SQL<unknown>;
       try {
-        where = buildGroupSQL(entry.filter);
+        where = buildGroupSQL(entry.filter, options);
       } catch {
         await evaluateAlone(entry);
         continue;

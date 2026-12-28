@@ -187,6 +187,7 @@ export async function resolveDeploymentTargetsWithWarnings(
 
       const result = await evaluateFilter(filter, {
         orgId,
+        machineSoftwareOnly: true,
         ...(onlyDeviceId === undefined ? {} : { allowedDeviceIds: [onlyDeviceId] }),
       });
       return { deviceIds: [...new Set(result.deviceIds)], warnings: [], refusedGroups: NONE_REFUSED };

@@ -121,7 +121,7 @@ func (c *SoftwareCollector) CollectObservation() (SoftwareInventoryObservationV2
 			slog.Warn("software inventory source failed", "source", result.Source, "error", err.Error())
 			result.FailureCode = SoftwareFailureRegistryReadFailed
 		} else {
-			result.Items = items
+			result.Items = fitUserSoftware(items, results)
 		}
 		results = append(results, result)
 	}
