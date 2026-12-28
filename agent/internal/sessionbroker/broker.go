@@ -815,6 +815,16 @@ func (b *Broker) retainHelperKeyOwnership(key HelperKey, pid int) {
 		"helperKey", key.String(), "pid", pid, "retainUntil", deadline.Format(time.RFC3339))
 }
 
+// releaseHelperKeyRetention drops key's retention for pid, once the caller has
+// seen that process end.
+func (b *Broker) releaseHelperKeyRetention(key HelperKey, pid uint32) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if entry, ok := b.helperKeyRetention[key]; ok && entry.pid == pid {
+		delete(b.helperKeyRetention, key)
+	}
+}
+
 // helperKeySpawnBlocked reports whether a proactive respawn of key must be
 // withheld: either an authenticated helper currently owns it, or a bounded
 // post-kill retention window is still active.
@@ -3034,12 +3044,22 @@ func (b *Broker) closeSessionWithReason(session *Session, reason string) error {
 	return closeErr
 }
 
+// TerminateHelperKey closes and kills whichever helper owns key now.
 func (b *Broker) TerminateHelperKey(key HelperKey) {
+	_, _, _ = b.terminateHelperKeyOwner(key, nil)
+}
+
+// terminateHelperKeyOwner closes and kills the helper owning key. With a
+// non-nil expected it acts only if that exact session is still the owner, so a
+// decision taken about one helper can never kill its successor. owned reports
+// whether there was a helper to act on, killed whether its process was
+// terminated through the broker's own handle, err why that failed.
+func (b *Broker) terminateHelperKeyOwner(key HelperKey, expected *Session) (owned, killed bool, err error) {
 	b.mu.Lock()
 	session := b.helperByKey[key]
-	if session == nil {
+	if session == nil || (expected != nil && session != expected) {
 		b.mu.Unlock()
-		return
+		return false, false, nil
 	}
 	claim := session.peerProcess.claimTermination()
 	removed := b.removeSessionMapsLocked(session)
@@ -3051,7 +3071,7 @@ func (b *Broker) TerminateHelperKey(key HelperKey) {
 	b.mu.Unlock()
 
 	if claim != nil {
-		if err := claim.terminateAndClose(); err != nil {
+		if err = claim.terminateAndClose(); err != nil {
 			// Warn, not Debug: the default level is info (config.go), so the
 			// previous Debug line meant a failed kill left NO evidence at all.
 			// This is the enforcement path, not best-effort cleanup.
@@ -3073,6 +3093,8 @@ func (b *Broker) TerminateHelperKey(key HelperKey) {
 			log.Warn("failed to terminate helper process",
 				"helperKey", key.String(), "pid", session.PID, "error", err.Error())
 			b.retainHelperKeyOwnership(key, session.PID)
+		} else {
+			killed = true
 		}
 	}
 	_ = session.closeTransportAndPeer()
@@ -3085,6 +3107,7 @@ func (b *Broker) TerminateHelperKey(key HelperKey) {
 			callback(session)
 		}
 	}
+	return true, killed, err
 }
 
 // SessionsByDesktopContext returns the sessions with the given desktop context
@@ -3749,7 +3772,7 @@ func (b *Broker) dispatchHelperMessage(s *Session, env *ipc.Envelope) {
 		}
 	case ipc.TypeTrayAction, ipc.TypeNotifyResult, ipc.TypeClipboardData, ipc.TypeCommandResult, ipc.TypeSASRequest, ipc.TypeDesktopPeerDisconnected,
 		ipc.TypeDesktopClipboardSummary, ipc.TypeDesktopLeaseRenew, ipc.TypeDesktopLocalICECandidate, ipc.TypeDesktopStart, ipc.TypeDesktopStop, ipc.TypeLaunchResult,
-		ipc.TypeDesktopClipboardRead:
+		ipc.TypeDesktopClipboardRead, ipc.TypeHelperRecycleRequest:
 		if !shouldForwardUnsolicitedHelperMessage(s, env) {
 			log.Warn("dropping unsolicited or unauthorized helper message",
 				"type", env.Type, "sessionId", s.SessionID, "role", s.HelperRole)
@@ -4028,7 +4051,7 @@ func shouldForwardUnsolicitedHelperMessage(session *Session, env *ipc.Envelope) 
 	case ipc.TypeTrayAction:
 		return session.HasScope("tray")
 	case ipc.TypeSASRequest, ipc.TypeDesktopPeerDisconnected, ipc.TypeDesktopClipboardSummary, ipc.TypeDesktopLeaseRenew,
-		ipc.TypeDesktopLocalICECandidate, ipc.TypeDesktopClipboardRead:
+		ipc.TypeDesktopLocalICECandidate, ipc.TypeDesktopClipboardRead, ipc.TypeHelperRecycleRequest:
 		return session.HasScope("desktop")
 	case ipc.TypeWatchdogCommandResult:
 		return session.HasScope("watchdog")

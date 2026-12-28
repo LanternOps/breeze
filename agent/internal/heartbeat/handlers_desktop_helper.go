@@ -548,20 +548,31 @@ func (h *Heartbeat) startDesktopOnDemand(sessionID, targetSession string, req ip
 		return tools.NewErrorResult(err, 0)
 	}
 
-	waitCtx, cancelWait := context.WithTimeout(context.Background(), helperReadyBudget)
-	res := lc.WaitForHelperReady(waitCtx, sessionbroker.HelperKey{WindowsSessionID: winID, Role: ipc.HelperRoleSystem})
-	cancelWait()
-	if res.Status != sessionbroker.HelperWaitReady {
-		log.Warn("on-demand desktop helper never became ready",
-			"sessionId", sessionID, "winSession", winID, "status", string(res.Status))
-		h.releaseFailedDesktopStart(sessionID, fenceInput)
-		return tools.NewErrorResult(errors.New(helperWaitFailureMessage(res)), 0)
-	}
+	var result tools.CommandResult
+	for attempt := 0; ; attempt++ {
+		waitCtx, cancelWait := context.WithTimeout(context.Background(), helperReadyBudget)
+		res := lc.WaitForHelperReady(waitCtx, sessionbroker.HelperKey{WindowsSessionID: winID, Role: ipc.HelperRoleSystem})
+		cancelWait()
+		if res.Status != sessionbroker.HelperWaitReady {
+			log.Warn("on-demand desktop helper never became ready",
+				"sessionId", sessionID, "winSession", winID, "status", string(res.Status))
+			h.releaseFailedDesktopStart(sessionID, fenceInput)
+			return tools.NewErrorResult(errors.New(helperWaitFailureMessage(res)), 0)
+		}
 
-	// No retry loop here: a helper that dies mid-start is respawned by the
-	// lifecycle reconciler under the lease we still hold, and retrying against
-	// a different session is exactly what strict targeting forbids.
-	result, _ := h.startDesktopOnSession(res.Session, sessionID, req)
+		// No retry for a helper that dies mid-start: it is respawned by the
+		// lifecycle reconciler under the lease we still hold, and retrying
+		// against a different session is exactly what strict targeting forbids.
+		var lost bool
+		result, lost = h.startDesktopOnSession(res.Session, sessionID, req)
+		// A helper that was being replaced got nothing of this start (#12624).
+		// Wait, once, for the one that takes its place in the same session.
+		if !lost || attempt > 0 || !res.Session.BeingReplaced() {
+			break
+		}
+		log.Info("the desktop helper was being replaced; starting on the new one",
+			"sessionId", sessionID, "winSession", winID)
+	}
 	if result.Status == "failed" {
 		h.releaseFailedDesktopStart(sessionID, fenceInput)
 		return result

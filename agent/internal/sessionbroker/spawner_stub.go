@@ -55,3 +55,8 @@ func SpawnHelperInSession(sessionID uint32) (*SpawnedHelper, error) {
 func SpawnUserHelperInSession(sessionID uint32) (*SpawnedHelper, error) {
 	return nil, fmt.Errorf("user helper spawning not supported on this platform")
 }
+
+// openHelperProcess is only implemented on Windows.
+func openHelperProcess(uint32) (helperProcess, error) {
+	return nil, fmt.Errorf("helper tracking not supported on this platform")
+}

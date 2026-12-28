@@ -38,6 +38,11 @@ type fakeLifecycle struct {
 	blockWait bool
 	// pamHolds records every SetPAMHelperHold call in order.
 	pamHolds []bool
+	// recycled records the reason of each RecycleHelper whose prepare passed.
+	recycled []string
+	// waitSeq, when not empty, answers the next waits in order, before
+	// waitResults.
+	waitSeq []sessionbroker.HelperWaitResult
 }
 
 func (f *fakeLifecycle) SetPAMHelperHold(enabled bool) {
@@ -96,6 +101,22 @@ func (f *fakeLifecycle) HelperRoleAvailable(key sessionbroker.HelperKey) (bool, 
 	return !f.unavailable[key], nil
 }
 
+func (f *fakeLifecycle) RecycleHelper(_ *sessionbroker.Session, reason string, prepare func() error) error {
+	if err := prepare(); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.recycled = append(f.recycled, reason)
+	return nil
+}
+
+func (f *fakeLifecycle) recycles() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.recycled...)
+}
+
 func (f *fakeLifecycle) WaitForHelperReady(ctx context.Context, key sessionbroker.HelperKey) sessionbroker.HelperWaitResult {
 	f.mu.Lock()
 	f.waited = append(f.waited, key)
@@ -107,6 +128,11 @@ func (f *fakeLifecycle) WaitForHelperReady(ctx context.Context, key sessionbroke
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if len(f.waitSeq) > 0 {
+		r := f.waitSeq[0]
+		f.waitSeq = f.waitSeq[1:]
+		return r
+	}
 	if r, ok := f.waitResults[key]; ok {
 		return r
 	}
@@ -132,6 +158,7 @@ func TestHelperWaitFailureMessage(t *testing.T) {
 		{sessionbroker.HelperWaitResult{Status: sessionbroker.HelperWaitRetriesExhausted}, "helper failed to start after repeated attempts"},
 		{sessionbroker.HelperWaitResult{Status: sessionbroker.HelperWaitSpawnerUnavailable}, "helper spawning is unavailable on this host"},
 		{sessionbroker.HelperWaitResult{Status: sessionbroker.HelperWaitTimeout}, "helper did not become ready in time"},
+		{sessionbroker.HelperWaitResult{Status: sessionbroker.HelperWaitPreviousExiting}, "the previous desktop helper was ended but Windows has not finished closing it; try again in a minute"},
 		{sessionbroker.HelperWaitResult{Status: sessionbroker.HelperWaitStatus("wat")}, "helper unavailable"},
 	}
 	for _, tt := range tests {

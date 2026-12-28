@@ -89,6 +89,9 @@ type Session struct {
 	done    chan struct{}
 	closed  bool
 	pending map[string]pendingResponse // command ID -> response channel + expected response type
+	// replacing is set from the moment this helper's replacement is accepted
+	// (session_replace.go). Guarded by mu.
+	replacing bool
 
 	// lastPongAt is when the most recent pong arrived from the helper in
 	// response to a broker-initiated keepalive ping. Read/written atomically
@@ -279,9 +282,9 @@ func (s *Session) startCommand(id, cmdType string, payload any) (func(timeout ti
 func (s *Session) startCommandWithRestore(id, cmdType string, payload any, restore *restoreWait) (func(time.Duration) (*ipc.Envelope, error), error) {
 	ch := make(chan *ipc.Envelope, 1)
 	s.mu.Lock()
-	if s.closed {
+	if err := s.refusesWorkLocked(); err != nil {
 		s.mu.Unlock()
-		return nil, fmt.Errorf("session closed")
+		return nil, err
 	}
 	if _, exists := s.pending[id]; exists {
 		s.mu.Unlock()
@@ -356,9 +359,9 @@ func (s *Session) sendCommandWithQuiescence(id, cmdType string, payload any, tim
 	ch := make(chan *ipc.Envelope, 1)
 	quiesced := make(chan *ipc.Envelope, 1)
 	s.mu.Lock()
-	if s.closed {
+	if err := s.refusesWorkLocked(); err != nil {
 		s.mu.Unlock()
-		return nil, nil, fmt.Errorf("session closed")
+		return nil, nil, err
 	}
 	if _, exists := s.pending[id]; exists {
 		s.mu.Unlock()
@@ -491,9 +494,9 @@ const commandStreamBuffer = 4
 func (s *Session) OpenCommandStream(id, cmdType string, payload any) (*CommandStream, error) {
 	ch := make(chan *ipc.Envelope, commandStreamBuffer)
 	s.mu.Lock()
-	if s.closed {
+	if err := s.refusesWorkLocked(); err != nil {
 		s.mu.Unlock()
-		return nil, fmt.Errorf("session closed")
+		return nil, err
 	}
 	if _, exists := s.pending[id]; exists {
 		s.mu.Unlock()
@@ -511,8 +514,13 @@ func (s *Session) OpenCommandStream(id, cmdType string, payload any) (*CommandSt
 	return cs, nil
 }
 
-// SendNotify sends a fire-and-forget message (no response expected).
+// SendNotify sends a fire-and-forget message (no response expected). Best
+// effort: unlike a command, a notification does not keep the helper from being
+// replaced, and one sent just before that ends with it.
 func (s *Session) SendNotify(id, msgType string, payload any) error {
+	if s.BeingReplaced() {
+		return ErrHelperReplacing
+	}
 	return s.conn.SendTyped(id, msgType, payload)
 }
 
@@ -838,6 +846,8 @@ func expectedResponseType(cmdType string) string {
 		return ipc.TypeDesktopStart
 	case ipc.TypeDesktopStop:
 		return ipc.TypeDesktopStop
+	case ipc.TypeHelperRecyclePrepare:
+		return ipc.TypeHelperRecyclePrepare
 	case ipc.TypeSASRequest:
 		return ipc.TypeSASResponse
 	case ipc.TypeLaunchProcess:

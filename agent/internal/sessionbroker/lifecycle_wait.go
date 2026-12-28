@@ -18,6 +18,10 @@ const (
 	// connected helper still reports ready (see helperReadyCheck ordering);
 	// this only fires for a lease that has nothing to attach to.
 	HelperWaitSpawnerUnavailable HelperWaitStatus = "spawner-unavailable"
+	// HelperWaitPreviousExiting means the wait ended while the previous helper,
+	// terminated to be replaced, still existed. A new one starts by itself once
+	// Windows has ended it.
+	HelperWaitPreviousExiting HelperWaitStatus = "previous-exiting"
 )
 
 // HelperWaitResult is a typed answer for "is the helper for this key up?" —
@@ -44,6 +48,9 @@ func (m *HelperLifecycleManager) WaitForHelperReady(ctx context.Context, key Hel
 		}
 		select {
 		case <-ctx.Done():
+			if m.registry.diagnose(key, m.now()).state == helperTerminated {
+				return HelperWaitResult{Status: HelperWaitPreviousExiting}
+			}
 			return HelperWaitResult{Status: HelperWaitTimeout}
 		case <-ticker.C:
 		}
@@ -60,7 +67,7 @@ func (m *HelperLifecycleManager) helperReadyCheck(key HelperKey) (HelperWaitResu
 		}
 	}
 	if m.broker != nil {
-		if sess := m.broker.HelperSessionByKey(key); sess != nil && sess.GetCapabilities() != nil {
+		if sess := m.broker.HelperSessionByKey(key); sess != nil && sess.GetCapabilities() != nil && !sess.BeingReplaced() {
 			return HelperWaitResult{Status: HelperWaitReady, Session: sess}, true
 		}
 	}

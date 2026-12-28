@@ -107,6 +107,14 @@ type Session struct {
 	startOnce   sync.Once
 	wg          sync.WaitGroup
 
+	// Bounded teardown (#12624, session_teardown.go). loops names the
+	// goroutines wg counts. pipelineOnce / pipelineReleased guard the release
+	// of the encoder, capturers and backend.
+	loops            loopTracker
+	pipelineOnce     sync.Once
+	pipelineReleased atomic.Bool
+	cleanupStage     atomic.Pointer[string]
+
 	// Optimized pipeline components (shared with WS path)
 	differ   *frameDiffer
 	cursor   *cursorOverlay
@@ -156,8 +164,9 @@ type Session struct {
 	// prevents leaking capturers if multiple switches arrive before the
 	// capture loop drains the swap.
 	oldCapturers []ScreenCapturer
-	// capturersReleased is set under mu once doCleanup has taken the capturers
-	// to close them. A monitor switch that finishes later closes its own.
+	// capturersReleased is set under mu when the session stops, before its
+	// capturers are closed. A start or a monitor switch that finishes later
+	// closes its own.
 	capturersReleased bool
 	// cursorSource is the capturer the session started with. The cursor stream
 	// reads the pointer from it for the whole session, also after a monitor
@@ -346,6 +355,10 @@ type SessionManager struct {
 	// channel opens. Protected by mu.
 	lastDesktopState    string
 	lastDesktopUsername string
+
+	// starting is the session id StartSession is at work on, "" otherwise. The
+	// id is in sessions only once that session exists. Protected by mu.
+	starting string
 
 	// activityObserver, if set, is called after every direct stop
 	// (StopSession, StopAllSessions) so a caller that mirrors whether any
@@ -695,20 +708,15 @@ func (s *Session) StopWithReason(reason string) {
 			return
 		}
 		s.isActive = false
+		s.capturersReleased = true
 		s.stopReason = reason
 		s.mu.Unlock()
 
 		close(s.done)
 
-		// Close peer connection early to unblock any RTCP reads.
-		if s.peerConn != nil {
-			_ = s.peerConn.Close()
-		}
-
-		// Wait for loops we started to exit before tearing down encoder/capturer.
-		s.wg.Wait()
-
-		s.doCleanup()
+		// Waits for the loops we started to exit before tearing down the
+		// encoder/capturer, in bounded time (#12624).
+		s.teardown()
 
 		snap := s.metrics.Snapshot()
 		logArgs := []any{
@@ -751,10 +759,18 @@ func (s *Session) LastStopReason() string {
 	return s.stopReason
 }
 
-func (s *Session) doCleanup() {
+// doCleanup releases everything the session holds. Only when none of its
+// goroutines is running.
+func (s *Session) doCleanup() { s.cleanup(true) }
+
+// cleanup releases what the session holds. releasePipeline=false leaves the
+// encoder, capturers and backend to whichever goroutine is stuck in them
+// (session_teardown.go).
+func (s *Session) cleanup(releasePipeline bool) {
 	s.cleanupOnce.Do(func() {
 		// Before anything else is torn down: nothing this session pressed may
 		// stay pressed on the customer's machine.
+		s.setCleanupStage("release input")
 		s.closeInput()
 		// Auto-release any local-input block this session engaged (issue #966).
 		// Early, so that nothing below can delay it, but after the held keys
@@ -771,6 +787,7 @@ func (s *Session) doCleanup() {
 			}
 		}
 
+		s.setCleanupStage("stop audio and clipboard")
 		if s.trickle != nil {
 			s.trickle.stop()
 		}
@@ -784,43 +801,25 @@ func (s *Session) doCleanup() {
 			s.cursorDC.Close()
 		}
 		s.clearCachedEncodedFrame()
-		s.dropKeptFrame() // the capture loop has ended
-		if enc := s.encoder.Load(); enc != nil {
-			enc.Close()
-		}
-		// A monitor switch may still be opening its capturer. Do not wait for
-		// it: on some platforms it opens only once this one is closed.
-		// From here on it closes its own and leaves s.capturer alone.
-		s.mu.Lock()
-		s.capturersReleased = true
-		s.mu.Unlock()
-		for _, oc := range s.oldCapturers {
-			oc.Close()
-		}
-		s.oldCapturers = nil
-		if s.capturer != nil {
-			s.capturer.Close()
-		}
-		// The backend session owns the capturer and the input sink; it is
-		// released after both are done with.
-		if s.backend != nil {
-			if err := s.backend.Close(); err != nil {
-				slog.Warn("Failed to close the capture session", "session", s.id, "error", err.Error())
-			}
+		if releasePipeline {
+			s.releasePipeline()
 		}
 		// After the capturer: the display may sleep again only once nothing
 		// captures it (#10874).
+		s.setCleanupStage("close peer connection")
 		s.displayWake.release()
 		if s.peerConn != nil {
 			s.peerConn.Close()
 		}
 
+		s.setCleanupStage("restore wallpaper and local input")
 		if err := GetWallpaperManager().Restore(); err != nil {
 			slog.Warn("Failed to restore wallpaper", "session", s.id, "error", err.Error())
 		}
 
 		// Last: in helper mode this is an IPC write that can block, and
 		// nothing above may wait on it.
+		s.setCleanupStage("report clipboard summary")
 		s.reportClipboardSummary()
 	})
 }

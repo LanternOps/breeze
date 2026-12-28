@@ -1235,3 +1235,66 @@ func TestRepaintThatBringsTwoFramesIsNoActivity(t *testing.T) {
 		r.stop()
 	})
 }
+
+// A texture-only encoder was replaced by software while GDI ran.
+func TestDXGIBackAfterGDIRestoresTheHardwareEncoder(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newFreshRig(t, loopKinds[3])
+		r.start()
+		r.screen.set(func() { r.screen.tight = false })
+		time.Sleep(time.Second)
+		hw := &fakeH264{gpu: true}
+		useHardwareEncoders(t, taggedFactory{factory: func(EncoderConfig) (encoderBackend, error) { return hardwareH264{hw}, nil }})
+		r.screen.set(func() { r.screen.px, r.screen.dirty, r.screen.tight = 5, true, true })
+		time.Sleep(time.Second)
+		if !r.s.encoder.Load().BackendIsHardware() {
+			t.Error("the session stayed on the software encoder")
+		}
+		hw.mu.Lock()
+		if hw.device != 5 || hw.encodes == 0 {
+			t.Errorf("hardware encoder on device %d with %d pictures, want device 5 in use", hw.device, hw.encodes)
+		}
+		hw.mu.Unlock()
+		r.stop()
+	})
+}
+
+// A screenshot taken before the loop starts can be what brings DXGI back.
+func TestDXGIBackBeforeTheLoopRebindsTheEncoder(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newFreshRig(t, loopKinds[3])
+		r.enc.device = 9 // bound when the session started
+		r.start()
+		r.enc.mu.Lock()
+		if r.enc.device != 1 {
+			t.Errorf("encoder on device %d, want the capturer's, 1", r.enc.device)
+		}
+		r.enc.mu.Unlock()
+		r.stop()
+	})
+}
+
+// DXGI that failed runs on GDI and may come back with a new D3D11 device. The
+// encoder must follow it: on the old device it gives no more frames.
+func TestDXGIBackAfterGDIRebindsTheEncoder(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newFreshRig(t, loopKinds[3])
+		r.start()
+		r.screen.set(func() { r.screen.tight = false })
+		time.Sleep(time.Second)
+		r.sink.take()
+
+		r.screen.set(func() { r.screen.px, r.screen.dirty, r.screen.tight = 5, true, true })
+		time.Sleep(time.Second)
+		r.enc.mu.Lock()
+		if r.enc.device != 5 {
+			t.Errorf("encoder on device %d, want 5, the one DXGI came back with", r.enc.device)
+		}
+		r.enc.mu.Unlock()
+		got := slices.DeleteFunc(r.sink.take(), func(f sentFrame) bool { return f.px != 5 })
+		if len(got) == 0 || !got[0].key {
+			t.Errorf("frames of the picture after the return = %+v, want them to start with a keyframe", got)
+		}
+		r.stop()
+	})
+}

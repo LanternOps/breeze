@@ -753,6 +753,14 @@ func (s *Session) captureLoopDXGI() captureMode {
 	initCap := s.capturer
 	s.mu.RUnlock()
 	tp, hasTP := initCap.(TextureProvider)
+	// DXGI may have started over with a new D3D11 device outside this loop:
+	// while the GDI fallback ran, or in a screenshot before the loop started
+	// (#12624). An encoder still on the old one stops giving frames. Without
+	// effect on the encoder's device when it is the same.
+	if enc := s.encoder.Load(); hasTP && enc != nil {
+		enc.SetD3D11Device(tp.GetD3D11Device(), tp.GetD3D11Context())
+		_ = enc.ForceKeyframe()
+	}
 	gpuDisabled := false
 	swCapped := false
 
@@ -1190,6 +1198,7 @@ func (s *Session) captureLoopTicker() captureMode {
 				slog.Info("Capturer supports tight loop again, switching to DXGI loop", "session", s.id)
 				// The DXGI loop never collects warm-up results.
 				s.abandonHardwareWarmup()
+				s.restoreHardwareAfterGDI(currentCap)
 				return captureModeDXGI
 			}
 
@@ -1898,6 +1907,23 @@ func (s *Session) restoreHardwareEncoder(tp TextureProvider) {
 		"session", s.id,
 		"backend", newEnc.BackendName(),
 		"dimensions", fmt.Sprintf("%dx%d", w, h))
+}
+
+// restoreHardwareAfterGDI gives a session its hardware encoder back when DXGI
+// returns without a desktop switch, which handleDesktopSwitch would answer the
+// same way. An encoder that only takes textures was replaced by software while
+// the GDI fallback ran. Not when hardware is known to give no frames at this
+// size. Capture goroutine only.
+func (s *Session) restoreHardwareAfterGDI(cap ScreenCapturer) {
+	tp, ok := cap.(TextureProvider)
+	enc := s.encoder.Load()
+	if !ok || enc == nil || enc.BackendIsHardware() {
+		return
+	}
+	if w, h, err := cap.GetScreenBounds(); err != nil || hardwareEncoderKnownDead(w, h) {
+		return
+	}
+	s.restoreHardwareEncoder(tp)
 }
 
 // newSoftwareSwapCandidate builds swapToSoftwareEncoder's replacement

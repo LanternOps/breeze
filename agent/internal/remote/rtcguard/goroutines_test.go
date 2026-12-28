@@ -20,7 +20,6 @@ var allowedGoroutines = map[string]struct {
 	via    string
 	reason string
 }{
-	"desktop/session_stream.go startStreaming":   {4, "", "the capture, metrics, adaptive and cursor loops recover with observability.Recoverer and leave the helper running"},
 	"desktop/locked_thread.go startLockedThread": {1, "runLockedThreadWork", "every work item recovers and hands its panic to the caller as an error"},
 }
 

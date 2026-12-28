@@ -117,6 +117,41 @@ func TestWindowsGDIFallbackSignalsAMovedOrigin(t *testing.T) {
 	}
 }
 
+// While DXGI keeps failing, the running fallback is kept: replacing it costs its
+// capture thread. It still follows its display at once, also while the next DXGI
+// attempt has to wait (#12624).
+func TestWindowsGDIFallbackIsKeptWhileDXGIFails(t *testing.T) {
+	d := &fakeDisplay{rect: rectA}
+	c := fallbackTestCapturer(t, d)
+	attempts := 0
+	init := c.dxgiInit
+	c.dxgiInit = func(c *dxgiCapturer) error { attempts++; return init(c) }
+	c.switchToGDI()
+	kept := c.gdiFallback
+	for range 10 {
+		c.settleFallbackLocked(false)
+	}
+	if attempts != dxgiRetryFastAttempts {
+		t.Fatalf("%d DXGI attempts in ten checks at once, want %d", attempts, dxgiRetryFastAttempts)
+	}
+	if c.gdiFallback != kept {
+		t.Fatal("a fallback whose display did not change was rebuilt")
+	}
+
+	c.ConsumeDesktopSwitch()
+	d.rect = rectB
+	c.settleFallbackLocked(false)
+	if attempts != dxgiRetryFastAttempts {
+		t.Fatal("DXGI was tried again before its delay was over")
+	}
+	if c.gdiFallback == nil || c.gdiFallback.region != rectB {
+		t.Fatalf("fallback = %+v, want it to follow its display to %v", c.gdiFallback, rectB)
+	}
+	if !c.ConsumeDesktopSwitch() {
+		t.Fatal("the moved origin was not signalled")
+	}
+}
+
 // DXGI is lost and the display has moved before the first fallback is built.
 func TestWindowsGDIFallbackSignalsWhenBuiltElsewhere(t *testing.T) {
 	d := &fakeDisplay{rect: rectA, dxgi: true}
