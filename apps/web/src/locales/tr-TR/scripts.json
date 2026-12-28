@@ -1424,6 +1424,8 @@
     "statusLabel": "Durum",
     "riskTierLabel": "Risk düzeyi",
     "reviewSummaryLabel": "İnceleme özeti",
+    "savedScript": "Kitaplığa kaydedildi",
+    "openSavedScript": "Komut dosyasını aç",
     "noReview": "Bu komut dosyası için kayıtlı bir yapay zekâ incelemesi yok.",
     "dangerousPatterns": "Komut dosyasında bulunan tehlikeli kalıplar",
     "scanHits": "Güvenlik taraması komut dosyasını neden reddetti",

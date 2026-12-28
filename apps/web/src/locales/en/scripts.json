@@ -1424,6 +1424,8 @@
     "statusLabel": "Status",
     "riskTierLabel": "Risk tier",
     "reviewSummaryLabel": "Reviewer summary",
+    "savedScript": "Saved to the library",
+    "openSavedScript": "Open the script",
     "noReview": "No AI review of this script is recorded.",
     "dangerousPatterns": "Dangerous patterns found in the script",
     "scanHits": "Why the security scan rejected the script",

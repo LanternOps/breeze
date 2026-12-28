@@ -1424,6 +1424,8 @@
     "statusLabel": "Status",
     "riskTierLabel": "Nível de risco",
     "reviewSummaryLabel": "Resumo do revisor",
+    "savedScript": "Salvo na biblioteca",
+    "openSavedScript": "Abrir o script",
     "noReview": "Não há nenhuma revisão por IA registrada para este script.",
     "dangerousPatterns": "Padrões perigosos encontrados no script",
     "scanHits": "Por que a verificação de segurança rejeitou o script",

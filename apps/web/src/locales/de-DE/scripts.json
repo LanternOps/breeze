@@ -1424,6 +1424,8 @@
     "statusLabel": "Status",
     "riskTierLabel": "Risikostufe",
     "reviewSummaryLabel": "Prüfzusammenfassung",
+    "savedScript": "In der Bibliothek gespeichert",
+    "openSavedScript": "Skript öffnen",
     "noReview": "Für dieses Skript ist keine KI-Prüfung erfasst.",
     "dangerousPatterns": "Im Skript gefundene gefährliche Muster",
     "scanHits": "Warum der Sicherheitsscan das Skript abgelehnt hat",
