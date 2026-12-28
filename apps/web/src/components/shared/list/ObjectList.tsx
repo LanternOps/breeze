@@ -657,7 +657,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
         )
     : undefined;
   const ownRowActions = props.renderRowActions;
-  const renderRowActions = ownRowActions ? (row: Row) => ownRowActions(row) : menuFromActions;
+  const renderRowActions = ownRowActions ? (row: Row) => ownRowActions(row) || null : menuFromActions;
 
   const selectableOnPage = drawnRows.filter((row) => selection.selectableReason(row) === null).length;
   // Rows of the page not drawn that "all matching" includes: all of them when offered, less those unticked once chosen.

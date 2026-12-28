@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { LIST_PAGE_SIZES, type FilterConditionGroup, type ListPageSize } from '@breeze/shared';
 import { parseHashGrammar, writeHashKeys } from '../../../lib/hashParams';
-import { replaceUrl } from '../../../lib/replaceUrl';
+import { replaceUrl, URL_CHANGE_EVENT } from '../../../lib/replaceUrl';
 import { useHashState } from '../../../lib/useHashState';
 import { translateLegacyFilterKeys, type LegacyFilterKeys } from '../filter/legacyFilterKeys';
 import type { SetListFilter } from '../filter/types';
@@ -178,6 +178,19 @@ export function useListHashState(opts?: ListHashOptions): {
     });
     if (next !== hash) replaceUrl(window.location.pathname + window.location.search + next);
   }, [state, prefix, tabs]);
+
+  // The page that holds the filter drops `page` from the address with every write of its own, also one that
+  // leaves the filter as it was: the list goes where the address says, in the same render.
+  useEffect(() => {
+    if (!pageHoldsFilter) return undefined;
+    const follow = () => {
+      if (window.location.pathname !== ownPath.current) return;
+      const { page } = parseListHash(window.location.hash, { hashPrefix: prefix, knownTabs: tabs });
+      setState((shown) => (shown.page === page ? shown : { ...shown, page }));
+    };
+    window.addEventListener(URL_CHANGE_EVENT, follow);
+    return () => window.removeEventListener(URL_CHANGE_EVENT, follow);
+  }, [pageHoldsFilter, prefix, tabs, setState]);
 
   const update = useCallback(
     ({ stored, ...patch }: Partial<ListHashState> & { stored?: boolean }) => {

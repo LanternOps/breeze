@@ -2,7 +2,7 @@
 // is off until a page asks for it.
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { FilterConditionGroup } from '@breeze/shared';
-import { useState } from 'react';
+import { StrictMode, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useAuthStore } from '../../../stores/auth';
 import { useOrgStore } from '../../../stores/orgStore';
@@ -219,9 +219,10 @@ describe('ObjectList: renderRowActions', () => {
 
   it('a card draws no action bar for a row the page gives nothing', async () => {
     const { source, last } = serverSource();
-    renderList({ source, renderRowActions: (row) => (row.id === 'f0' ? null : own(row)) });
-    await settle(last(), { rows: fruits(2), total: 2 });
+    renderList({ source, renderRowActions: (row) => (row.id === 'f0' ? null : row.id === 'f2' ? false : own(row)) });
+    await settle(last(), { rows: fruits(3), total: 3 });
     expect(screen.queryByTestId('fruit-list-cards-card-actions-f0')).toBeNull();
+    expect(screen.queryByTestId('fruit-list-cards-card-actions-f2')).toBeNull();
     expect(screen.getByTestId('fruit-list-cards-card-actions-f1')).toBeInTheDocument();
   });
 });
@@ -302,6 +303,19 @@ describe('ObjectList: onSortedRows', () => {
     renderList({ source: staticSource(rows), onSortedRows });
     expect(onSortedRows).toHaveBeenCalledTimes(1);
     expect(idsOf(onSortedRows.mock.calls[0]![0])).toEqual(['f61', 'f60', 'blank']);
+  });
+
+  it('gives none while the list shows an error or asks for an organization', () => {
+    const onSortedRows = vi.fn();
+    const view = renderList({ source: staticSource(fruits(3)), onSortedRows });
+    expect(onSortedRows.mock.lastCall![0]).toHaveLength(3);
+    const error = { kind: 'network' as const, message: 'down' };
+    view.rerender(<ObjectList {...view.props} source={{ ...staticSource(fruits(3)), error }} />);
+    expect(onSortedRows.mock.lastCall![0]).toEqual([]);
+    view.rerender(<ObjectList {...view.props} />);
+    expect(onSortedRows.mock.lastCall![0]).toHaveLength(3);
+    view.rerender(<ObjectList {...view.props} requiresOrg />);
+    expect(onSortedRows.mock.lastCall![0]).toEqual([]);
   });
 
   it('is not called for a server source', async () => {
@@ -413,6 +427,34 @@ describe('ObjectList: a page that holds the filter and the search', () => {
     expect(calls).toHaveLength(2);
     expect(last().query).toMatchObject({ filter: ROCK, search: 'x', page: 1 });
     expect(parseListHash(window.location.hash)).toMatchObject({ filter: ROCK, search: 'x', page: 1 });
+  });
+
+  it.each<[string, () => void]>([
+    ['replace', () => page.replace({ filter: ROCK, search: 'x' })],
+    ['setFilter', () => page.setFilter(ROCK)],
+    ['setSearch', () => page.setSearch('x')],
+  ])('%s with what is already set still goes to page 1, as the address says', async (_name, change) => {
+    open(`#filters=${encodeListFilter(ROCK)}&q=x&page=3`);
+    const { source, calls, last } = serverSource();
+    render(<Page source={source} />);
+    await settle(last(), { rows: fruits(50), total: 220 });
+    expect(last().query.page).toBe(3);
+    act(change);
+    expect(parseListHash(window.location.hash).page).toBe(1);
+    await quiet();
+    expect(calls).toHaveLength(2);
+    expect(last().query).toMatchObject({ filter: ROCK, search: 'x', page: 1 });
+  });
+
+  it('works the same under StrictMode, which runs each effect twice', async () => {
+    open(`#filters=${encodeListFilter(ROCK)}&sort=-host&page=2`);
+    const { source, last } = serverSource();
+    render(<StrictMode><Page source={source} legacySortKeys={{ host: 'name' }} /></StrictMode>);
+    await settle(last(), { rows: fruits(50), total: 120 });
+    expect(last().query).toMatchObject({ filter: ROCK, page: 2, sort: { key: 'name', dir: 'desc' } });
+    act(() => page.replace({ filter: APPLE, search: '' }));
+    await quiet();
+    expect(last().query).toMatchObject({ filter: APPLE, page: 1, sort: { key: 'name', dir: 'desc' } });
   });
 
   it('a static source shows the rows of the page\'s filter, from page 1', () => {
