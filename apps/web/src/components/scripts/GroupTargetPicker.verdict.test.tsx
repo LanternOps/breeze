@@ -32,10 +32,30 @@ const respond = (body: unknown, status = 200) =>
 
 let verdictStatus = 200;
 
+type Execution = { source: string; memberCount: number; admitted?: number };
+
+/** The server's preview: a refused group adds no device, a reviewed one its admitted devices. */
+function preview(init: RequestInit | undefined, executionOf: (groupId: string) => Execution) {
+  const { target } = JSON.parse(String(init!.body)) as { target: { groupIds: string[] } };
+  const chosen = target.groupIds.map((groupId) => {
+    const execution = executionOf(groupId);
+    const refused = execution.source === 'refused';
+    return { groupId, count: refused ? 0 : execution.admitted ?? execution.memberCount, refused, execution };
+  });
+  const count = chosen.reduce((sum, group) => sum + group.count, 0);
+  return respond({ data: {
+    count, previewDigest: count ? 'a'.repeat(64) : null, maxTargets: 500, groups: chosen, organizations: [], osTypes: [], outsideSites: 0,
+  } });
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   verdictStatus = 200;
   fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+    if (url === '/scripts/group-target/preview') {
+      // Where the verdicts cannot be read, the preview still answers, and takes the group.
+      return preview(init, (id) => ({ source: id === 'g-named' && verdictStatus === 200 ? 'refused' : 'members', memberCount: members[id]!.length }));
+    }
     if (url === '/groups/execution-verdicts') {
       const { groupIds } = JSON.parse(String(init!.body)) as { groupIds: string[] };
       return respond({
@@ -98,12 +118,27 @@ describe('script run group verdicts', () => {
     expect(screen.queryByTestId('group-execution-notice-g-named')).toBeNull();
     expect(execute().disabled).toBe(false);
   });
+
+  it("gives the preview's reason when only the verdict cannot be read", async () => {
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === '/groups/execution-verdicts') return respond({ error: 'boom' }, 500);
+      if (url === '/scripts/group-target/preview') {
+        return preview(init, () => ({ source: 'refused', reason: 'refused_fields', fields: ['hostname'], memberCount: 2 } as Execution));
+      }
+      return base(url, init);
+    });
+    await choose('g-named');
+    expect((await screen.findByTestId('group-execution-notice-g-named')).textContent).toContain('Hostname');
+    await waitFor(() => expect(execute().disabled).toBe(true));
+  });
 });
 
 describe('script run reviewed-group notice', () => {
   const admissions = { source: 'admissions', memberCount: 5, admitted: 2, proposed: 3, removalProposed: 0 };
   beforeEach(() => {
     fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === '/scripts/group-target/preview') return preview(init, () => admissions);
       if (url === '/groups/execution-verdicts') {
         const { groupIds } = JSON.parse(String(init!.body)) as { groupIds: string[] };
         return respond({ data: groupIds.map((groupId) => ({ groupId, execution: admissions })) });
@@ -122,6 +157,11 @@ describe('script run reviewed-group notice', () => {
     const notice = await screen.findByTestId('group-execution-notice-g-rev');
     expect(notice.textContent).toContain('Runs on 2 admitted devices');
     expect(notice.querySelector('[data-testid="group-execution-review-link"]')).not.toBeNull();
+  });
+
+  it('counts the admitted devices, not every member', async () => {
+    await choose('g-rev');
+    await waitFor(() => expect(summary()).toContain('2 unique device'));
   });
 
   it('shows the counts without a review link for a partner-wide group', async () => {

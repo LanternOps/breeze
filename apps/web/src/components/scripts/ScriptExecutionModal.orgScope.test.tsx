@@ -160,6 +160,14 @@ describe('ScriptExecutionModal offline confirm copy (#9934)', () => {
 
   it('says offline group members run when they come back online in group mode', async () => {
     fetchMock.mockImplementation(async (url: string) => {
+      if (url === '/scripts/group-target/preview') {
+        return respond({
+          data: {
+            count: 2, previewDigest: 'a'.repeat(64), maxTargets: 500, organizations: [], osTypes: ['windows'], outsideSites: 0,
+            groups: [{ groupId: 'g-1', count: 2, refused: false, execution: { source: 'members', memberCount: 2 } }],
+          },
+        });
+      }
       if (url.startsWith('/device-groups/g-1/devices')) {
         return respond({
           data: [

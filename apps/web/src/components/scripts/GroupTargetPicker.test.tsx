@@ -25,6 +25,7 @@ const tokenWithScope = (scope: 'partner' | 'system' | 'organization') =>
   ({ accessToken: `x.${btoa(JSON.stringify({ scope, partnerId: scope === 'partner' ? 'p-1' : null, orgId: null }))}.y` });
 
 const fetchMock = vi.mocked(fetchWithAuth);
+const PREVIEW_URL = '/scripts/group-target/preview';
 
 const groups = [
   { id: 'g-static', name: 'Front desk', type: 'static', filterFieldsUsed: [], deviceCount: 2, siteId: null },
@@ -47,8 +48,33 @@ function respond(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 }
 
-function installFetch(overrides: { listStatus?: number } = {}) {
-  fetchMock.mockImplementation(async (url: string) => {
+/** The body of a preview request: which groups it names. */
+const previewedIds = (init?: RequestInit) =>
+  (JSON.parse(String(init?.body)) as { target: { groupIds: string[] } }).target.groupIds;
+
+/** The server's preview of these groups: every member once, unless the test says otherwise. */
+function preview(groupIds: string[], part: Record<string, unknown> = {}) {
+  const count = new Set(groupIds.flatMap((id) => (members[id] ?? []).map((row) => row.deviceId))).size;
+  return {
+    data: {
+      count,
+      previewDigest: 'a'.repeat(64),
+      maxTargets: 500,
+      groups: groupIds.map((groupId) => {
+        const memberCount = (members[groupId] ?? []).length;
+        return { groupId, count: memberCount, refused: false, execution: { source: 'members', memberCount } };
+      }),
+      organizations: [],
+      osTypes: [],
+      outsideSites: 0,
+      ...part,
+    },
+  };
+}
+
+function installFetch(overrides: { listStatus?: number; preview?: Record<string, unknown> } = {}) {
+  fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+    if (url === PREVIEW_URL) return respond(preview(previewedIds(init), overrides.preview));
     if (url.startsWith('/device-groups?') || url === '/device-groups') {
       if (overrides.listStatus) return respond({ error: 'nope' }, overrides.listStatus);
       return respond({ data: groups });
@@ -127,7 +153,8 @@ describe('GroupTargetPicker', () => {
   it('retries a failed member count and recovers to a ready summary', async () => {
     const onSummary = vi.fn();
     let failMembers = true;
-    fetchMock.mockImplementation(async (url: string) => {
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === PREVIEW_URL) return respond(preview(previewedIds(init)));
       if (url.startsWith('/device-groups?') || url === '/device-groups') return respond({ data: groups });
       const match = url.match(/^\/device-groups\/([^/]+)\/devices/);
       if (match && failMembers) return respond({ error: 'boom' }, 500);
@@ -145,6 +172,79 @@ describe('GroupTargetPicker', () => {
       expect(last.uniqueDevices).toBe(2);
     });
     expect(screen.queryByTestId('group-summary-error')).toBeNull();
+  });
+
+  const lastSummary = (onSummary: ReturnType<typeof vi.fn>) => onSummary.mock.calls.at(-1)![0] as GroupSelectionSummary;
+
+  it("shows the server's number when the member lists would give another", async () => {
+    const onSummary = vi.fn();
+    installFetch({ preview: { count: 2 } });
+    render(<Harness onSummary={onSummary} />);
+    fireEvent.click(await screen.findByTestId('group-checkbox-g-dyn'));
+    await waitFor(() => expect(lastSummary(onSummary).status).toBe('ready'));
+    // Three members, all Windows: no part is larger than the server's whole.
+    expect(lastSummary(onSummary)).toMatchObject({ uniqueDevices: 2, compatibleDevices: 2, offlineCompatible: 1, maxTargets: 500, overLimit: false });
+    expect(screen.getByTestId('group-summary').textContent).toContain('2 unique device');
+  });
+
+  it("takes the limit from the server's answer", async () => {
+    const onSummary = vi.fn();
+    installFetch({ preview: { count: 41, maxTargets: 40, previewDigest: null } });
+    render(<Harness onSummary={onSummary} />);
+    fireEvent.click(await screen.findByTestId('group-checkbox-g-dyn'));
+    await waitFor(() => expect(lastSummary(onSummary)).toMatchObject({ status: 'ready', uniqueDevices: 41, maxTargets: 40, overLimit: true }));
+  });
+
+  it('is not over the limit at exactly the limit', async () => {
+    const onSummary = vi.fn();
+    installFetch({ preview: { count: 40, maxTargets: 40 } });
+    render(<Harness onSummary={onSummary} />);
+    fireEvent.click(await screen.findByTestId('group-checkbox-g-dyn'));
+    await waitFor(() => expect(lastSummary(onSummary)).toMatchObject({ status: 'ready', overLimit: false }));
+  });
+
+  it('shows the last number only after the server answered for the new selection', async () => {
+    const onSummary = vi.fn();
+    render(<Harness onSummary={onSummary} />);
+    fireEvent.click(await screen.findByTestId('group-checkbox-g-static'));
+    await screen.findByTestId('group-summary');
+    fireEvent.click(screen.getByTestId('group-checkbox-g-dyn'));
+    expect(screen.queryByTestId('group-summary')).toBeNull();
+    expect(lastSummary(onSummary).status).toBe('loading');
+  });
+
+  it('says that the number could not be read when only the preview fails, and retries it', async () => {
+    const onSummary = vi.fn();
+    installFetch();
+    const base = fetchMock.getMockImplementation()!;
+    let failPreview = true;
+    fetchMock.mockImplementation(async (url, init) =>
+      url === PREVIEW_URL && failPreview ? respond({ error: 'Not found' }, 404) : base(url, init));
+    render(<Harness onSummary={onSummary} />);
+    fireEvent.click(await screen.findByTestId('group-checkbox-g-static'));
+    const retry = await screen.findByTestId('group-summary-retry');
+    // The run stays possible, as with a member list that could not be read.
+    expect(lastSummary(onSummary)).toMatchObject({ status: 'error', allSkipped: false, overLimit: false });
+    failPreview = false;
+    fireEvent.click(retry);
+    await waitFor(() => expect(lastSummary(onSummary)).toMatchObject({ status: 'ready', uniqueDevices: 2 }));
+    // The member list had been read and is not read again.
+    expect(fetchMock.mock.calls.filter(([url]) => url === '/device-groups/g-static/devices')).toHaveLength(1);
+  });
+
+  it('says how many devices are at sites without access', async () => {
+    installFetch({ preview: { outsideSites: 3 } });
+    render(<Harness />);
+    fireEvent.click(await screen.findByTestId('group-checkbox-g-static'));
+    expect((await screen.findByTestId('group-outside-sites')).textContent)
+      .toBe('3 devices in these groups are at sites you have no access to. They are left out.');
+  });
+
+  it('says nothing about sites when no device is left out for one', async () => {
+    render(<Harness />);
+    fireEvent.click(await screen.findByTestId('group-checkbox-g-static'));
+    await screen.findByTestId('group-summary');
+    expect(screen.queryByTestId('group-outside-sites')).toBeNull();
   });
 
   it('shows an error with retry when the group list fails to load', async () => {
@@ -184,6 +284,23 @@ describe('GroupTargetPicker partner groups', () => {
     expect(screen.queryByTestId('group-owner-badge-g-static')).toBeNull();
     fireEvent.click(screen.getByTestId('group-checkbox-g-partner'));
     expect((screen.getByTestId('group-checkbox-g-partner') as HTMLInputElement).checked).toBe(true);
+  });
+
+  it('gives the owner of each chosen group', async () => {
+    authState.user = { canManagePartnerWide: true };
+    authState.tokens = tokenWithScope('partner');
+    fetchMock.mockImplementation(async (url: string) => url === '/device-groups?ownerScope=all'
+      ? respond({ data: [{ ...groups[0], orgId: 'org-1', ownerScope: 'organization' }, { ...groups[1], orgId: 'org-2', ownerScope: 'organization' }, partnerGroup] })
+      : respond({ data: [], total: 0 }));
+    const onSummary = vi.fn();
+    render(<Harness onSummary={onSummary} />);
+    fireEvent.click(await screen.findByTestId('group-checkbox-g-partner'));
+    fireEvent.click(screen.getByTestId('group-checkbox-g-static'));
+    // Known from the list, so at once and also when the number cannot be read.
+    expect((onSummary.mock.calls.at(-1)![0] as GroupSelectionSummary).groups).toEqual([
+      { id: 'g-partner', name: 'All workstations', orgId: null, partnerWide: true },
+      { id: 'g-static', name: 'Front desk', orgId: 'org-1', partnerWide: false },
+    ]);
   });
 
   it('makes the plain organization request when an organization is selected in the header', async () => {

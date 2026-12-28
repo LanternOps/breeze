@@ -43,7 +43,24 @@ function member(id: string, status = 'online') {
 }
 
 function installFetch(membersByGroup: Record<string, unknown[]>) {
-  fetchMock.mockImplementation(async (url: string) => {
+  fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+    if (url === '/scripts/group-target/preview') {
+      const { target } = JSON.parse(String(init!.body)) as { target: { groupIds: string[] } };
+      const rowsOf = (id: string) => (membersByGroup[id] ?? []) as Array<{ deviceId: string }>;
+      const count = new Set(target.groupIds.flatMap((id) => rowsOf(id).map((row) => row.deviceId))).size;
+      return respond({ data: {
+        count,
+        previewDigest: count > 0 && count <= 500 ? 'a'.repeat(64) : null,
+        maxTargets: 500,
+        groups: target.groupIds.map((groupId) => {
+          const memberCount = rowsOf(groupId).length;
+          return { groupId, count: memberCount, refused: false, execution: { source: 'members', memberCount } };
+        }),
+        organizations: [],
+        osTypes: [],
+        outsideSites: 0,
+      } });
+    }
     if (url.startsWith('/device-groups?') || url === '/device-groups') return respond({ data: groups });
     const match = url.match(/^\/device-groups\/([^/]+)\/devices/);
     if (match) {
