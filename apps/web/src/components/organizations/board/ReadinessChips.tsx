@@ -7,7 +7,7 @@ import type { BoardRow, ReadinessChip } from '@/lib/orgReadiness';
 import { applyOrgSwitch } from '@/lib/orgSwitch';
 import { useOrgStore } from '@/stores/orgStore';
 
-export type ChipSection = 'setup' | 'account' | 'all';
+export type ChipSection = 'setup' | 'account';
 
 const TONE_CLASS: Record<ReadinessChip['tone'], string> = {
   warning: 'border-warning/40 bg-warning/10 text-warning-strong hover:bg-warning/20',
@@ -16,10 +16,7 @@ const TONE_CLASS: Record<ReadinessChip['tone'], string> = {
 
 export interface ReadinessChipsProps {
   row: BoardRow;
-  /** `all` = setup then account, for the phone card's single "Still needed" list. */
   section: ChipSection;
-  /** `org-board-chip` on the table, `org-board-card-chip` on the phone cards (both render in jsdom). */
-  testIdPrefix?: string;
 }
 
 /**
@@ -32,7 +29,7 @@ export interface ReadinessChipsProps {
  * Chips stop click propagation so the row's open-record hit area never fires
  * on top of a repair link.
  */
-export function ReadinessChips({ row, section, testIdPrefix = 'org-board-chip' }: ReadinessChipsProps) {
+export function ReadinessChips({ row, section }: ReadinessChipsProps) {
   const { t } = useTranslation('organizations');
   const orgName = row.org.name;
 
@@ -67,7 +64,7 @@ export function ReadinessChips({ row, section, testIdPrefix = 'org-board-chip' }
       </span>
     );
   }
-  const list = section === 'setup' ? chips.setup : section === 'account' ? chips.account : [...chips.setup, ...chips.account];
+  const list = chips[section];
   if (list.length === 0) {
     return (
       <span data-testid="org-board-chips-complete" className="inline-flex items-center gap-1 text-xs font-medium text-success">
@@ -84,7 +81,7 @@ export function ReadinessChips({ row, section, testIdPrefix = 'org-board-chip' }
           <a
             key={chip.key}
             href={chip.href}
-            data-testid={`${testIdPrefix}-${chip.key}`}
+            data-testid={`org-board-chip-${chip.key}`}
             aria-label={t('orgBoard.chips.link', { chip: label, orgName })}
             title={t(/* i18n-dynamic */ `orgBoard.repair.${chip.target}`, { orgName })}
             onClick={(event) => {

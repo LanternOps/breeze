@@ -36,6 +36,7 @@ import { TotalsUnavailableCard } from '../shared/TotalsUnavailableCard';
 import { StateRegion } from '../../shared/states/StateRegion';
 import { ListShownFooter } from '../shared/ListShownFooter';
 import { SEARCH_MAX_LENGTH, useDebouncedSearch, usePagedBillingList } from '../shared/usePagedBillingList';
+import { type ListSort, useRecordListAddress } from '../shared/useRecordListAddress';
 import { ROW_LINK_CLASS, writeHashFilters } from '../shared/listChrome';
 import AccessDenied from '../../shared/AccessDenied';
 import { EntityLink } from '../../shared/EntityLink';
@@ -58,8 +59,8 @@ interface Site {
 // invisible rather than loud — keep it exhaustive.
 const STATUS_OPTION_VALUES: ('' | QuoteStatus)[] = ['', 'draft', 'sent', 'viewed', 'accepted', 'declined', 'expired', 'converted', 'superseded'];
 
-type SortKey = 'created' | 'total';
-interface Sort { key: SortKey; dir: 'asc' | 'desc' }
+const SORT_KEYS = ['created', 'total'] as const;
+type SortKey = (typeof SORT_KEYS)[number];
 
 // ---- hash filter state (key=value&key=value) ----------------------------
 // Org scoping deliberately absent: the header switcher owns it (fetchWithAuth
@@ -114,9 +115,9 @@ function quoteDepositBadge(q: Quote, t: ReturnType<typeof useTranslation<'billin
 export interface QuotesPageProps {
   /** When set (e.g. embedded in the org record's Contracts & Billing tab), the
    *  list is locked to this org: the org column is hidden, the "New quote"
-   *  dialog pre-selects it and disables the org picker, and hash-filter
-   *  writes are skipped so the host page's own hash-based tab routing is
-   *  never fought — follows the same `lockedOrgId` contract as
+   *  dialog pre-selects it and disables the org picker, and the
+   *  filters are kept under their own names in the address, beside the host
+   *  page's tab — follows the same `lockedOrgId` contract as
    *  `ContractsList` (the two dialogs differ in shape: a plain link there vs.
    *  an inline picker here). */
   lockedOrgId?: string;
@@ -132,9 +133,9 @@ export function QuotesPage({ lockedOrgId }: QuotesPageProps = {}) {
   // SSR-safe hash adoption + hashchange subscription live in the hook (#2421).
   // An empty hash parses to undefined (not a fresh EMPTY_FILTERS object) so the
   // no-deep-link case keeps the default reference and never refetches.
-  // When locked to an org (embedded in a hash-routed host tab) the host owns
-  // the hash, so parsing always yields undefined — mirrors ContractsList.
-  const [filters, setFilters] = useHashState<Filters>(
+  // When locked to an org (embedded in a hash-routed host tab) this
+  // reads nothing: useRecordListAddress below keeps the filters under their own names.
+  const [ownFilters, setOwnFilters] = useHashState<Filters>(
     EMPTY_FILTERS,
     (h) => (lockedOrgId || !h ? undefined : readFilters(h)),
   );
@@ -142,8 +143,17 @@ export function QuotesPage({ lockedOrgId }: QuotesPageProps = {}) {
   // so it doesn't silently widen the quote view to every org — but NOT in the
   // locked embed, where `#orgId=` (if present at all) is the host's own pin.
   useLegacyOrgIdHashNotice(t('common:layout.org.legacyFilterNotice'), !lockedOrgId);
-  const [search, setSearch] = useState('');
-  const [sort, setSort] = useState<Sort | null>(null);
+  const [ownSearch, setOwnSearch] = useState('');
+  const [ownSort, setOwnSort] = useState<ListSort<SortKey> | null>(null);
+  // Inside an organization's record these are in the address too, under their own names.
+  const kept = useRecordListAddress('quotes', SORT_KEYS);
+  const setKeptFilters = kept.setFilters;
+  const filters = useMemo(
+    () => (lockedOrgId ? readFilters(kept.filters) : ownFilters),
+    [lockedOrgId, kept.filters, ownFilters],
+  );
+  const [search, setSearch] = lockedOrgId ? [kept.search, kept.setSearch] : [ownSearch, setOwnSearch];
+  const [sort, setSort] = lockedOrgId ? [kept.sort, kept.setSort] : [ownSort, setOwnSort];
   const searchQuery = useDebouncedSearch(search);
   // Filters, search and sort all run on the server, over every quote.
   const request = useCallback((page: { cursor?: string; includeTotal?: boolean }) => listQuotes({
@@ -214,18 +224,18 @@ export function QuotesPage({ lockedOrgId }: QuotesPageProps = {}) {
   }, [filters.status, search, bulk.clear]);
 
   const applyFilter = useCallback((patch: Partial<Filters>) => {
-    setFilters((prev) => {
+    if (lockedOrgId) return setKeptFilters({ ...filters, ...patch });
+    setOwnFilters((prev) => {
       const next = { ...prev, ...patch };
-      if (!lockedOrgId) writeFilters(next);
+      writeFilters(next);
       return next;
     });
-  }, [lockedOrgId]);
+  }, [lockedOrgId, filters, setKeptFilters, setOwnFilters]);
 
   const clearFilters = useCallback(() => {
-    setFilters(EMPTY_FILTERS);
-    if (!lockedOrgId) writeFilters(EMPTY_FILTERS);
+    applyFilter(EMPTY_FILTERS);
     setSearch('');
-  }, [lockedOrgId]);
+  }, [applyFilter, setSearch]);
 
   // Distinguishes a filtered-empty result (offer "clear filters") from a genuine
   // first-run empty state (offer "create your first quote").
@@ -313,7 +323,7 @@ export function QuotesPage({ lockedOrgId }: QuotesPageProps = {}) {
   }, [duplicatingId, refresh, t]);
 
   const toggleSort = (key: SortKey) =>
-    setSort((s) => (s?.key === key ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: 'desc' }));
+    setSort(sort?.key === key ? { key, dir: sort.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: 'desc' });
 
   // ---- summary strip: the server's totals of the whole book ---------------
   const outForSignature = useMemo(() => amountsByCode(totals?.outForSignature), [totals]);

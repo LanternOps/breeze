@@ -35,6 +35,8 @@ import { useOrgStore } from '@/stores/orgStore';
 import type { TicketStatus, TicketPriority } from '../tickets/ticketConfig';
 import RemediationSuggestionsPanel from '../remediation/RemediationSuggestionsPanel';
 import AlertDeviceInfo from './AlertDeviceInfo';
+import { UserLink } from '../remote/UserLink';
+import { useLinkableUsers } from './useLinkableUsers';
 import { isDeviceAlert, type AlertSubjectFields } from './AlertSubjectChip';
 import { EntityLink } from '../shared/EntityLink';
 import { DelegateToOperatorButton } from '../aiOperator/DelegateToOperatorButton';
@@ -142,6 +144,7 @@ export default function AlertDetailPage({ alertId }: AlertDetailPageProps) {
   const canWrite = can('alerts', 'write');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const [alert, setAlert] = useState<Alert | null>(null);
+  const linkable = useLinkableUsers([alert?.acknowledgedBy, alert?.resolvedBy]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<LoadError>();
   // A refresh of a record already on screen failed: the record stays (#14905).
@@ -661,7 +664,7 @@ export default function AlertDetailPage({ alertId }: AlertDetailPageProps) {
                         title={alert.acknowledgedBy}
                       >
                         <User className="h-3 w-3" />
-                        {alert.acknowledgedByName || t('alertDetailPage.unknownUser')}
+                        {alert.acknowledgedByName ? <UserLink id={linkable.has(alert.acknowledgedBy) ? alert.acknowledgedBy : null} name={alert.acknowledgedByName} /> : t('alertDetailPage.unknownUser')}
                       </span>
                     )}
                   </p>
@@ -681,7 +684,7 @@ export default function AlertDetailPage({ alertId }: AlertDetailPageProps) {
                         title={alert.resolvedBy}
                       >
                         <User className="h-3 w-3" />
-                        {alert.resolvedByName || t('alertDetailPage.unknownUser')}
+                        {alert.resolvedByName ? <UserLink id={linkable.has(alert.resolvedBy) ? alert.resolvedBy : null} name={alert.resolvedByName} /> : t('alertDetailPage.unknownUser')}
                       </span>
                     )}
                   </p>

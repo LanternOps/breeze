@@ -8,7 +8,12 @@ import { deviceDisplayLabel } from "../../lib/deviceDisplayLabel";
 import { DeviceOptionPicker } from "../filters/DeviceOptionPicker";
 
 /** Chooses the one device whose scans are shown. The choice opens in place, under its button. */
-export default function ScanDeviceFilter({ deviceId, onChange }: { deviceId?: string; onChange: (deviceId: string | undefined) => void }) {
+export default function ScanDeviceFilter({ deviceId, onChange, clearLabel }: {
+  deviceId?: string;
+  onChange: (deviceId: string | undefined) => void;
+  /** What the list then shows, where it is not a list of scans. */
+  clearLabel?: string;
+}) {
   const { t } = useTranslation("security");
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
@@ -43,8 +48,8 @@ export default function ScanDeviceFilter({ deviceId, onChange }: { deviceId?: st
         {deviceId && (
           <button
             type="button"
-            aria-label={t("securitySecurityScanManager.clearDevice")}
-            title={t("securitySecurityScanManager.clearDevice")}
+            aria-label={clearLabel ?? t("securitySecurityScanManager.clearDevice")}
+            title={clearLabel ?? t("securitySecurityScanManager.clearDevice")}
             onClick={() => onChange(undefined)}
             data-testid="scan-filter-device-clear"
             className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-md border bg-background hover:bg-muted"

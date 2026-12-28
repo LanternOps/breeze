@@ -14,6 +14,8 @@
     "lastDiscovered": "Zuletzt erkannt",
     "never": "Nie",
     "toolCount": "{{enabled}} von {{total}} aktiviert",
+    "actionsFor": "Weitere Aktionen für {{name}}",
+    "deleteTitle": "Tool-Quelle „{{name}}“ löschen?",
     "loadFailed": "Tool-Quellen konnten nicht geladen werden."
   },
   "form": {
@@ -136,7 +138,9 @@
     "created": "Tool-Quelle hinzugefügt. Die Erkennung wurde in die Warteschlange gestellt.",
     "saved": "Tool-Quelle gespeichert.",
     "deleted": "Tool-Quelle gelöscht.",
+    "alreadyDeleted": "Diese Tool-Quelle war bereits gelöscht.",
     "discoveryQueued": "Erkennung in die Warteschlange gestellt.",
+    "rediscoveryNotQueued": "Die Erkennung konnte nicht in die Warteschlange gestellt werden. Versuchen Sie es erneut.",
     "toolUpdated": "Tool aktualisiert.",
     "bulkUpdated": "{{count}} Tools aktualisiert.",
     "testSucceeded": "Testaufruf erfolgreich.",

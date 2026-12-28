@@ -309,6 +309,36 @@ describe('AlertsPage — a site in the hash (#14520)', () => {
     });
   });
 
+  describe('with a filter on the organization too', () => {
+    const ORG = '11111111-1111-4111-8111-111111111111';
+    beforeEach(() => {
+      setOrgStore({ currentOrgId: ORG, organizations: [{ id: ORG, name: 'Org One' }] });
+      setUrl(`/alerts#filters=${encodeListFilter({ operator: 'AND', conditions: [{ field: 'orgId', operator: 'equals', value: ORG }] })}&site=${SITE}`);
+    });
+    const refuse = (path: string, error: string, status = 403) =>
+      routeFetch(respond({ ...siteBody, orgId: ORG }), (url) => (url.startsWith(path) ? respond({ error }, status) : undefined));
+
+    it.each([
+      ['the list', '/alerts?', 'Access to this site denied', 403, 'forbidden'],
+      ['the list', '/alerts?', 'Site not found', 404, 'notFound'],
+      ['the counts', '/alerts/summary', 'Access to this site denied', 403, 'forbidden'],
+    ])('a site that %s refuses (%s: %s, %i) is said at the site', async (_name, path, error, status, state) => {
+      refuse(path, error, status);
+      render(<AlertsPage />);
+      await waitFor(() => expect(screen.getByTestId('site-scope-chip')).toHaveAttribute('data-status', state));
+    });
+
+    it.each(['/alerts?', '/alerts/summary'])('a refused organization (%s) is not said to be the site', async (path) => {
+      refuse(path, 'Access to this organization denied');
+      render(<AlertsPage />);
+      if (path === '/alerts?') expect(await screen.findByTestId('alert-list-fetch-error')).toBeInTheDocument();
+      else await screen.findByText('Disk full on site device');
+      await waitFor(() => expect(calledUrls().some((url) => url.startsWith(path))).toBe(true));
+      await act(async () => {});
+      expect(screen.getByTestId('site-scope-chip')).toHaveAttribute('data-status', 'resolved');
+    });
+  });
+
   it('a site-filtered summary answering 403 shows the state and no rows', async () => {
     setUrl(`/alerts#status=active,acknowledged&site=${SITE}`);
     routeFetch(respond(siteBody), (url) => (url.startsWith('/alerts/summary') ? respond({ error: 'x' }, 403) : undefined));

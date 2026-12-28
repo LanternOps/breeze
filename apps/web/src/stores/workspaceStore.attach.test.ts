@@ -150,6 +150,21 @@ describe('restoreWorkspace hydrates and attaches each session tab', () => {
     expect(tabOf('a')).toMatchObject({ sessionId: null, lostSession: 'closed' });
   });
 
+  it('the page still says so after another reload, until the tab has a conversation again', async () => {
+    useWorkspaceStore.setState({ tabs: [tab({ id: 'a', sessionId: 'sa', title: 'Printer down' })], activeTabId: 'a' });
+    on('/ai/sessions/sa', () => session('sa', { status: 'closed' }));
+    await useWorkspaceStore.getState().restoreWorkspace();
+    await flush();
+    const saved = localStorage.getItem('breeze-workspace')!;
+    useWorkspaceStore.setState({ tabs: [], activeTabId: null });
+    localStorage.setItem('breeze-workspace', saved);
+
+    await useWorkspaceStore.persist.rehydrate();
+    await useWorkspaceStore.getState().restoreWorkspace();
+    await flush();
+    expect(tabOf('a')).toMatchObject({ title: 'Printer down', sessionId: null, lostSession: 'closed' });
+  });
+
   it('idle snapshot with a turnId → one extra GET; idle with turnId null → none (Gate B #15)', async () => {
     useWorkspaceStore.setState({ tabs: [tab({ id: 'a', sessionId: 'sa' }), tab({ id: 'b', sessionId: 'sb' })], activeTabId: 'a' });
     on('/ai/sessions/sa', () => session('sa'));

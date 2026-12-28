@@ -24,8 +24,8 @@ import "@/lib/i18n";
  * Reads GET /client-ai/admin/orgs (Plan-4 Task 2); the wizard writes Plan 1's
  * tenant-mapping and policy endpoints. Status chip is driven by consentStatus
  * exactly as Task 2 derives it: unknown → Not provisioned, pending → Consent
- * pending, granted → Active. policyEnabled is a separate column — consent and
- * the enable flip are independent facts.
+ * pending, granted → Active, or "Consent granted, AI off" while policyEnabled is
+ * false: consent and the enable flip are independent facts.
  */
 
 /** Row shape of GET /client-ai/admin/orgs (Plan-4 Task 2). */
@@ -53,9 +53,19 @@ const ENTRA_TENANT_GUID_REGEX =
 
 const formatCost = (cents: number) => formatCurrency(cents / 100);
 
-/** Spec §9.1 status chip: not provisioned / consent pending / active. */
-function StatusChip({ status }: { status: OrgStatusRow["consentStatus"] }) {
+/** Spec §9.1 status chip: not provisioned / consent pending / active. "Active" needs both the consent and AI on. */
+function StatusChip({ status, enabled }: { status: OrgStatusRow["consentStatus"]; enabled: boolean }) {
   const { t } = useTranslation("ai");
+  if (status === "granted" && !enabled) {
+    return (
+      <span
+        data-testid="ai-office-status-consented"
+        className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-xs text-slate-600 dark:border-slate-500/30 dark:bg-slate-500/10 dark:text-slate-400"
+      >
+        <CheckCircle2 className="h-3 w-3" /> {t("orgsTab.status.consentedOff")}
+      </span>
+    );
+  }
   if (status === "granted") {
     return (
       <span
@@ -244,7 +254,7 @@ export default function OrgsTab({ onOpenPolicy }: OrgsTabProps) {
                 >
                   <td className="px-4 py-2.5 font-medium">{row.orgName}</td>
                   <td className="px-4 py-2.5">
-                    <StatusChip status={row.consentStatus} />
+                    <StatusChip status={row.consentStatus} enabled={row.policyEnabled} />
                   </td>
                   <td className="px-4 py-2.5">
                     {row.policyEnabled ? (

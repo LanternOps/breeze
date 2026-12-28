@@ -3,7 +3,7 @@ import type { TimeSyncEnforcementState, TimeSyncFindingCode } from '@breeze/shar
 vi.mock('../../db', () => ({ db: { select: vi.fn() } }));
 import { managementFindings, readEnforcement } from './enforcement';
 import { healthForFindings } from './findings';
-import { healthWithoutPolicy } from './fleetDomains';
+import { healthWithoutPolicy } from './fleet';
 import { storedFindings } from './view';
 
 type Result = NonNullable<TimeSyncEnforcementState['ntp']>;

@@ -8,6 +8,7 @@ import { friendlyFetchError } from "@/lib/utils";
 import AccessDenied from "../../shared/AccessDenied";
 import { NotFoundState } from "../../shared/states";
 import { ConfirmDialog } from "../../shared/ConfirmDialog";
+import { useUnsavedForm } from "../../settings/unsavedForms";
 import { showToast } from "../../shared/Toast";
 import RuleSetBadges from "./RuleSetBadges";
 import { useOwnerLabel } from "./RuleSetList";
@@ -54,12 +55,16 @@ export default function RuleSetEditor({
   setId,
   tab,
   onTabChange,
+  onImported,
   onChanged,
   onDeleted,
 }: {
   setId: string;
   tab: EditorTab;
+  /** Asked for by the person: what was typed asks first. */
   onTabChange: (tab: EditorTab) => void;
+  /** The indicators were saved as rules. */
+  onImported: () => void;
   onChanged: () => void;
   onDeleted: () => void;
 }) {
@@ -73,6 +78,7 @@ export default function RuleSetEditor({
   const [confirm, setConfirm] = useState<{ kind: "set" } | { kind: "rule"; rule: YaraRuleRow } | null>(null);
   const [renaming, setRenaming] = useState(false);
   const [nameDraft, setNameDraft] = useState("");
+  useUnsavedForm(renaming && nameDraft.trim() !== set?.name);
   const [busy, setBusy] = useState(false);
   const [sweeping, setSweeping] = useState(false);
 
@@ -354,12 +360,12 @@ export default function RuleSetEditor({
               </label>
               <label
                 className="flex items-center gap-2 rounded-md border px-3 py-1.5 text-sm"
-                title={t("detectionRules.editor.autoQuarantineHelp")}
               >
                 <input
                   type="checkbox"
                   data-testid="rule-set-toggle-auto-quarantine"
                   checked={set.autoQuarantine}
+                  aria-describedby="rule-set-auto-quarantine-help"
                   disabled={busy}
                   onChange={() => void patchSet({ autoQuarantine: !set.autoQuarantine })}
                 />
@@ -374,6 +380,9 @@ export default function RuleSetEditor({
                 <Trash2 className="h-4 w-4" />
                 {t("detectionRules.editor.deleteSet")}
               </button>
+              <p id="rule-set-auto-quarantine-help" className="basis-full text-xs text-muted-foreground">
+                {t("detectionRules.editor.autoQuarantine")}: {t("detectionRules.editor.autoQuarantineHelp")}
+              </p>
             </div>
           )}
         </div>
@@ -465,7 +474,7 @@ export default function RuleSetEditor({
         <IocImportPanel
           set={set}
           onImported={(body) => {
-            onTabChange("rules");
+            onImported();
             void afterRuleMutation(body, set);
           }}
         />

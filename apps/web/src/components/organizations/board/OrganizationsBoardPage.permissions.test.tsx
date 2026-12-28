@@ -55,7 +55,7 @@ describe('organizations board: who is offered what', () => {
     expect(screen.queryByTestId('bulk-org-import-toggle') !== null).toBe(offered.bulk);
     // Every row is still there to read and to open.
     expect(renderedRowIds()).toEqual([ALPHA.id, BETA.id, GAMMA.id]);
-    const row = within(within(screen.getByTestId('responsive-table-desktop')).getByTestId(`org-board-row-${ALPHA.id}`));
+    const row = within(within(screen.getByTestId('responsive-table-desktop')).getByTestId(`org-board-table-row-${ALPHA.id}`));
     expect(row.getByRole('link', { name: ALPHA.name })).toHaveAttribute('href', `/organizations/${ALPHA.id}`);
   });
 
@@ -72,8 +72,21 @@ describe('organizations board: who is offered what', () => {
     expect(screen.queryAllByRole('button', { name: 'Add organization' })).toHaveLength(buttons);
   });
 
+  it.each([
+    ['organizations:write and full partner access', [...READ, 'organizations:write'], true, 3],
+    ['organizations:write without full partner access', [...READ, 'organizations:write'], false, 0],
+    ['the read permission alone', READ, true, 0],
+  ] as const)('the order can be changed with %s: %s', async (_name, permissions, full, handles) => {
+    signIn([...permissions], full);
+    mockBoardApi(fetchMock, {});
+    render(<OrganizationsBoardPage />);
+    await settle();
+    expect(screen.queryAllByTestId('org-board-drag-handle')).toHaveLength(handles);
+    expect(screen.queryByText(/drag a row/) !== null).toBe(handles > 0);
+  });
+
   const menuOf = (orgId: string) => {
-    const row = within(within(screen.getByTestId('responsive-table-desktop')).getByTestId(`org-board-row-${orgId}`));
+    const row = within(within(screen.getByTestId('responsive-table-desktop')).getByTestId(`org-board-table-row-${orgId}`));
     fireEvent.click(row.getByRole('button', { name: /actions/i }));
     return within(screen.getByRole('menu'));
   };
@@ -87,15 +100,15 @@ describe('organizations board: who is offered what', () => {
     render(<OrganizationsBoardPage />);
     await settle();
     const live = menuOf(ALPHA.id);
-    expect(live.getByTestId('org-board-menu-open-record')).toBeInTheDocument();
-    expect(live.queryByTestId('org-board-menu-archive') !== null).toBe(offered);
-    expect(live.queryByTestId('org-board-menu-merge') !== null).toBe(offered);
+    expect(live.getByTestId(/^org-board-action-openRecord-/)).toBeInTheDocument();
+    expect(live.queryByTestId(/^org-board-action-archive-/) !== null).toBe(offered);
+    expect(live.queryByTestId(/^org-board-action-merge-/) !== null).toBe(offered);
     fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
 
     fireEvent.click(screen.getByTestId('org-board-filter-archived'));
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 400)); });
     const archived = menuOf(ARCHIVED_ORG.id);
-    expect(archived.getByTestId('org-board-menu-open-record')).toBeInTheDocument();
-    expect(archived.queryByTestId('org-board-menu-restore') !== null).toBe(offered);
+    expect(archived.getByTestId(/^org-board-action-openRecord-/)).toBeInTheDocument();
+    expect(archived.queryByTestId(/^org-board-action-restore-/) !== null).toBe(offered);
   });
 });

@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { fetchWithAuth } from "../../stores/auth";
+import { readBody, useRead } from "../shared/states";
 import { useOrgStore } from "../../stores/orgStore";
 
 /**
@@ -21,3 +23,12 @@ export function useOrgFilterOptions(orgs: { orgId: string; orgName: string }[], 
   if (!orgFilter || orgs.some((o) => o.orgId === orgFilter)) return orgs;
   return [{ orgId: orgFilter, orgName: name ?? orgFilter }, ...orgs];
 }
+
+/** The organizations a filter offers; with `error` set, the page says that they could not be read. */
+export function useClientAiOrgs() {
+  const read = useRead("/client-ai/admin/orgs", async (url) =>
+    (await readBody<{ data?: { orgId: string; orgName: string }[] }>(await fetchWithAuth(url))).data ?? [],
+  );
+  return { orgs: read.data ?? NO_ORGS, failed: read.error !== null, reload: read.reload };
+}
+const NO_ORGS: { orgId: string; orgName: string }[] = [];

@@ -260,6 +260,7 @@
   "orgsTab": {
     "status": {
       "active": "Ativo",
+      "consentedOff": "Consentimento concedido, IA desativada",
       "consentPending": "Consentimento pendente",
       "notProvisioned": "Não provisionado"
     },
@@ -435,6 +436,8 @@
       "flag": "Falha ao sinalizar a sessão",
       "unflag": "Falha ao remover a sinalização da sessão",
       "load": "Falha ao carregar as sessões.",
+      "organizations": "Não foi possível carregar as organizações, por isso nem todas podem ser escolhidas aqui.",
+      "users": "Não foi possível carregar os usuários, por isso nenhum pode ser escolhido aqui.",
       "loadTranscript": "Falha ao carregar a transcrição da sessão."
     },
     "messages": {
@@ -490,6 +493,7 @@
     "errors": {
       "delete": "Falha ao excluir o modelo",
       "load": "Falha ao carregar os modelos.",
+      "organizations": "Não foi possível carregar as organizações, por isso nem todas podem ser escolhidas aqui.",
       "update": "Falha ao atualizar o modelo",
       "create": "Falha ao criar o modelo"
     },
@@ -524,10 +528,12 @@
   "usageTab": {
     "errors": {
       "export": "Falha na exportação",
-      "load": "Falha ao carregar o relatório de uso."
+      "load": "Falha ao carregar o relatório de uso.",
+      "organizations": "Não foi possível carregar as organizações, por isso nem todas podem ser escolhidas aqui."
     },
     "fromMonth": "Mês inicial",
     "toMonth": "Mês final",
+    "utcMonths": "Os meses são contados em UTC; por isso, o uso no início ou no fim de um mês pode cair no mês vizinho.",
     "allOrganizations": "Todas as organizações",
     "exporting": "Exportando…",
     "exportCsv": "Exportar CSV",
@@ -935,7 +941,8 @@
     },
     "live": {
       "checking": "Verificando {{org}}…",
-      "checkingUnnamed": "Verificando um cliente…"
+      "checkingUnnamed": "Verificando um cliente…",
+      "unread": "Não foi possível ler o que o Wisp está verificando agora"
     },
     "thread": {
       "notFound": "Esta conversa do Wisp não existe ou não é sua.",
@@ -975,6 +982,8 @@
       "threadEnded": "Esta permissão terminou. Inicie uma nova para falar com o Wisp.",
       "threadOpening": "Abrindo a conversa…",
       "threadOpenFailed": "Não foi possível abrir a conversa.",
+      "threadMoved": "O painel lateral não mostra mais esta conversa.",
+      "threadContinueHere": "Continuar aqui",
       "threadDismissError": "Dispensar",
       "openChats": "Todos os chats",
       "memory": "Memória",
@@ -1112,6 +1121,8 @@
     "rail": {
       "workersTitle": "Executores",
       "workersEmpty": "Nenhum especialista em execução.",
+      "workersNoneRecent_one": "Nenhum especialista na última atividade ({{count}}).",
+      "workersNoneRecent_other": "Nenhum especialista nas últimas {{count}} atividades.",
       "allRuns": "Todas as execuções",
       "details": "Detalhes",
       "ended": "Esta permissão terminou, então seus alertas, executores e atividades não são mais exibidos.",
@@ -1221,6 +1232,16 @@
       "withheld": "Você vê apenas parte desta organização, então não pode reconhecer isto aqui."
     },
     "openLink": "Abrir",
+    "openSubject": {
+      "ticket": "Abrir chamado",
+      "device": "Abrir dispositivo",
+      "alert": "Abrir alerta",
+      "site": "Abrir local",
+      "quote": "Abrir orçamento",
+      "invoice": "Abrir fatura",
+      "contract": "Abrir contrato"
+    },
+    "severalOrgs": "Várias organizações",
     "useful": "Útil",
     "notUseful": "Não útil",
     "feedbackNotePlaceholder": "O que teria sido melhor? (opcional)",
