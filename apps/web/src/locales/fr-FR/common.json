@@ -309,6 +309,7 @@
     },
     "updated": {
       "justNow": "À l’instant",
+      "oldest": "Les chiffres les plus anciens de cette page datent de ce moment.",
       "secondsAgo": "{{count}}s",
       "secondsAgo_one": "{{count}}s",
       "secondsAgo_other": "{{count}}s",
@@ -343,11 +344,14 @@
       "allOnline": "Tous les appareils en ligne",
       "healthy": "Votre flotte est en bonne santé",
       "viewOffline": "Voir tous les {{count}} hors ligne",
+      "lastSeenAt": "Vu pour la dernière fois : {{time}}",
+      "neverSeen": "Jamais vu",
       "other": "Autres"
     },
     "activity": {
       "title": "Activités récentes",
       "viewAuditLog": "Voir le journal d’audit",
+      "leftOut": "Les entrées de routine, comme les rapports des agents et les vérifications de connexion, sont omises ici. Le journal d’audit les contient toutes.",
       "empty": "Aucune activité pour l’instant",
       "emptyDescription": "Des actions comme l’inscription des appareils, les exécutions de scripts et les modifications de configuration apparaîtront ici.",
       "action": "Action",
@@ -482,6 +486,7 @@
       "viewPendingDevices": "Voir les appareils avec des correctifs en attente",
       "viewFailedDevices": "Voir les appareils avec des correctifs échoués",
       "viewCriticalDevices": "Voir les appareils avec des correctifs critiques",
+      "viewUnratedPatches": "Voir les correctifs non évalués",
       "noneScanned": "Aucun appareil n'a encore été analysé pour les correctifs",
       "devicesNotScanned_one": "{{count}} appareil non analysé",
       "devicesNotScanned_other": "{{count}} appareils non analysés"

@@ -309,6 +309,7 @@
     },
     "updated": {
       "justNow": "En este momento",
+      "oldest": "Las cifras más antiguas de esta página son de ese momento.",
       "secondsAgo": "Hace {{count}}s",
       "secondsAgo_one": "Hace {{count}}s",
       "secondsAgo_other": "Hace {{count}}s",
@@ -343,11 +344,14 @@
       "allOnline": "Todos los dispositivos en línea",
       "healthy": "Su flota está sana",
       "viewOffline": "Ver todos los {{count}} sin conexión",
+      "lastSeenAt": "Visto por última vez: {{time}}",
+      "neverSeen": "Nunca visto",
       "other": "Otros"
     },
     "activity": {
       "title": "Actividad reciente",
       "viewAuditLog": "Ver registro de auditoría",
+      "leftOut": "Aquí se omiten las entradas de rutina, como los informes de los agentes y las comprobaciones de conexión. El registro de auditoría las contiene todas.",
       "empty": "Aún no hay actividad",
       "emptyDescription": "Aquí aparecerán acciones como inscripción de dispositivos, ejecución de scripts y cambios de configuración.",
       "action": "Acción",
@@ -482,6 +486,7 @@
       "viewPendingDevices": "Ver dispositivos con parches pendientes",
       "viewFailedDevices": "Ver dispositivos con parches fallidos",
       "viewCriticalDevices": "Ver dispositivos con parches críticos",
+      "viewUnratedPatches": "Ver los parches sin calificar",
       "noneScanned": "Aún no se ha escaneado ningún dispositivo en busca de parches",
       "devicesNotScanned_one": "{{count}} dispositivo sin escanear",
       "devicesNotScanned_other": "{{count}} dispositivos sin escanear"

@@ -2,6 +2,11 @@ import { isInMaintenance } from '../../lib/maintenanceResource';
 import { CheckCircle2, WifiOff } from 'lucide-react';
 import { formatTimeAgo } from '@/lib/formatTime';
 import { useTranslation } from 'react-i18next';
+import { formatDateTime } from '@/lib/dateTimeFormat';
+import { deviceDisplayLabel } from '@/lib/deviceDisplayLabel';
+import { EntityLink } from '@/components/shared/EntityLink';
+import { useOrgStore } from '../../stores/orgStore';
+import { DeviceMenuOnDemand } from '../devices/DeviceMenu';
 import SegmentedBar from './SegmentedBar';
 import { DashboardMetric } from './DashboardMetric';
 import type { DashboardQueryState } from '../../hooks/useDashboardQuery';
@@ -15,13 +20,20 @@ export default function FleetStatusCard({
   devices,
   offline,
   alerts,
+  showOrg,
+  onChanged,
 }: {
   devices: DashboardQueryState<DeviceStats>;
   offline: DashboardQueryState<OfflineDevice[]>;
   /** "Healthy" is said only when these counts are known and show no critical or high alert. */
   alerts: DashboardQueryState<AlertsSummary>;
+  /** All organizations are shown: a device says whose it is. */
+  showOrg: boolean;
+  /** An offline device was removed or came back: read the card again. */
+  onChanged: () => void;
 }) {
   const { t } = useTranslation('common');
+  const organizations = useOrgStore((s) => s.organizations);
 
   if (devices.isLoading) {
     return (
@@ -59,11 +71,7 @@ export default function FleetStatusCard({
   // The Offline count leaves out a device in maintenance; so do these rows.
   const offlineDevices = (offline.data ?? [])
     .filter((device) => !isInMaintenance(device))
-    .sort((a, b) => {
-      const aTime = a.lastSeen || a.lastHeartbeat || '';
-      const bTime = b.lastSeen || b.lastHeartbeat || '';
-      return bTime.localeCompare(aTime);
-    })
+    .sort((a, b) => (b.lastSeenAt ?? '').localeCompare(a.lastSeenAt ?? ''))
     .slice(0, 5);
 
   const allOnline = stats.online === stats.total;
@@ -118,23 +126,40 @@ export default function FleetStatusCard({
             <p className="px-2 py-1.5 text-xs text-muted-foreground">{t('dashboard.stats.loadFailed')}</p>
           )}
           {offlineDevices.map((device) => {
-            const lastTime = device.lastSeen || device.lastHeartbeat;
+            const name = deviceDisplayLabel(device.displayName, device.hostname) || t('states.unknown');
+            const orgName = showOrg ? organizations?.find((org) => org.id === device.orgId)?.name : undefined;
             return (
-              <a
+              <div
                 key={device.id}
-                href={`/devices/${device.id}`}
+                data-testid={`dashboard-offline-device-${device.id}`}
                 className="flex items-center gap-2.5 rounded-md px-2 py-1.5 text-sm transition-colors hover:bg-muted/40"
               >
                 <WifiOff className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-                <span className="min-w-0 flex-1 truncate font-medium">
-                  {device.name || device.hostname || t('states.unknown')}
+                <div className="min-w-0 flex-1">
+                  <div className="truncate font-medium">
+                    <EntityLink kind="device" id={device.id} name={name} />
+                  </div>
+                  {orgName && (
+                    <div className="truncate text-xs">
+                      <EntityLink kind="org" id={device.orgId!} name={orgName} tone="muted" />
+                    </div>
+                  )}
+                </div>
+                <span
+                  className="shrink-0 text-xs tabular-nums text-muted-foreground"
+                  title={device.lastSeenAt
+                    ? t('dashboard.fleetStatus.lastSeenAt', { time: formatDateTime(device.lastSeenAt), interpolation: { escapeValue: false } })
+                    : undefined}
+                >
+                  {device.lastSeenAt ? formatTimeAgo(device.lastSeenAt) : t('dashboard.fleetStatus.neverSeen')}
                 </span>
-                {lastTime && (
-                  <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
-                    {formatTimeAgo(lastTime)}
-                  </span>
-                )}
-              </a>
+                <DeviceMenuOnDemand
+                  deviceId={device.id}
+                  name={name}
+                  testId={`dashboard-offline-menu-${device.id}`}
+                  onRead={(read) => { if (!read || read.status !== 'offline') onChanged(); }}
+                />
+              </div>
             );
           })}
           {offlineExact > offlineDevices.length && (

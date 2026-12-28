@@ -63,7 +63,6 @@ export default function DashboardPage() {
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
   const [greeting, setGreeting] = useState(t('dashboard.greeting.welcome'));
   const [tick, setTick] = useState(0);
-  const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [updatedText, setUpdatedText] = useState('');
 
   // The recents store is filled client-side after hydration; render the card
@@ -95,7 +94,7 @@ export default function DashboardPage() {
     (j: any) => ({ rows: j.data ?? [], total: typeof j.pagination?.total === 'number' ? j.pagination.total : null })
   );
   const offline = useDashboardQuery<OfflineDevice[]>(
-    '/devices?status=offline&limit=25',
+    '/devices?status=offline&sort=lastSeen&sortDir=desc&limit=25',
     tick,
     (j: any) => j.data ?? []
   );
@@ -152,16 +151,16 @@ export default function DashboardPage() {
     return () => clearInterval(interval);
   }, []);
 
-  // A fresh devices payload marks the whole page as freshly updated.
-  useEffect(() => {
-    if (devices.data) setLastUpdated(new Date());
-  }, [devices.data]);
+  const allQueries = [devices, alertsSummary, alerts, offline, tickets, activity, patch, security, vulns, dashboardGroups, groupCounts];
+  // The page is as old as the oldest figures on it.
+  const readTimes = allQueries.flatMap((q) => (q.data != null && q.updatedAt !== undefined ? [q.updatedAt] : []));
+  const lastUpdated = readTimes.length > 0 ? Math.min(...readTimes) : null;
 
   // Update the "updated Xs ago" text every 10 seconds.
   useEffect(() => {
-    if (!lastUpdated) return;
+    if (lastUpdated === null) return;
     const tickText = () => {
-      const diffMs = Date.now() - lastUpdated.getTime();
+      const diffMs = Date.now() - lastUpdated;
       const diffSecs = Math.floor(diffMs / 1000);
       const diffMins = Math.floor(diffMs / 60000);
       if (diffSecs < 10) setUpdatedText(t('dashboard.updated.justNow'));
@@ -185,7 +184,6 @@ export default function DashboardPage() {
 
   const refresh = () => setTick((c) => c + 5);
   const firstName = user?.name?.split(' ')[0];
-  const allQueries = [devices, alertsSummary, alerts, offline, tickets, activity, patch, security, vulns, dashboardGroups, groupCounts];
   const isRefreshing = allQueries.some((q) => q.isFetching);
   // Widgets keep stale data on a failed poll — that's deliberate — but the
   // failure itself must be visible somewhere, or a wall-mounted dashboard
@@ -207,7 +205,9 @@ export default function DashboardPage() {
               {t('dashboard.refreshFailed')}
             </span>
           )}
-          {updatedText && <span aria-live="polite">{updatedText}</span>}
+          {updatedText && (
+            <span data-testid="dashboard-updated" title={t('dashboard.updated.oldest')}>{updatedText}</span>
+          )}
           <button
             onClick={refresh}
             className="rounded-md p-1 transition-colors hover:bg-muted"
@@ -232,7 +232,13 @@ export default function DashboardPage() {
             onRetry={refresh}
           />
         </div>
-        <FleetStatusCard devices={devices} offline={offline} alerts={alertsSummary} />
+        <FleetStatusCard
+          devices={devices}
+          offline={offline}
+          alerts={alertsSummary}
+          showOrg={currentOrgId === null}
+          onChanged={refresh}
+        />
       </div>
 
       {showPosture && (

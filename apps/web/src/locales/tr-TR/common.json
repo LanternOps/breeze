@@ -309,6 +309,7 @@
     },
     "updated": {
       "justNow": "Az önce",
+      "oldest": "Bu sayfadaki en eski rakamlar o zamana aittir.",
       "secondsAgo": "{{count}}s önce",
       "secondsAgo_one": "{{count}}s önce",
       "secondsAgo_other": "{{count}}s önce",
@@ -343,11 +344,14 @@
       "allOnline": "Tüm cihazlar çevrimiçi",
       "healthy": "Filonuz sağlıklı",
       "viewOffline": "Tümünü görüntüle {{count}} çevrimdışı",
+      "lastSeenAt": "Son görülme: {{time}}",
+      "neverSeen": "Hiç görülmedi",
       "other": "Diğer"
     },
     "activity": {
       "title": "Son Etkinlik",
       "viewAuditLog": "Denetim günlüğünü görüntüle",
+      "leftOut": "Aracı raporları ve bağlantı kontrolleri gibi rutin girişler burada gösterilmez. Denetim günlüğü hepsini içerir.",
       "empty": "Henüz etkinlik yok",
       "emptyDescription": "Cihaz kaydı, komut dosyası çalıştırmaları ve yapılandırma değişiklikleri gibi eylemler burada görünecektir.",
       "action": "Eylem",
@@ -482,6 +486,7 @@
       "viewPendingDevices": "Bekleyen yaması olan cihazları göster",
       "viewFailedDevices": "Başarısız yaması olan cihazları göster",
       "viewCriticalDevices": "Kritik yaması olan cihazları göster",
+      "viewUnratedPatches": "Derecelendirilmemiş yamaları göster",
       "noneScanned": "Henüz hiçbir cihaz yamalar için taranmadı",
       "devicesNotScanned_one": "{{count}} cihaz taranmadı",
       "devicesNotScanned_other": "{{count}} cihaz taranmadı"

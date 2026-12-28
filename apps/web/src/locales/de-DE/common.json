@@ -309,6 +309,7 @@
     },
     "updated": {
       "justNow": "Gerade eben",
+      "oldest": "Die ältesten Zahlen auf dieser Seite sind von diesem Zeitpunkt.",
       "secondsAgo": "vor {{count}} s",
       "secondsAgo_one": "vor {{count}} s",
       "secondsAgo_other": "vor {{count}} s",
@@ -343,11 +344,14 @@
       "allOnline": "Alle Geräte sind online",
       "healthy": "Der Gerätebestand ist fehlerfrei",
       "viewOffline": "Alle {{count}} Offline-Geräte anzeigen",
+      "lastSeenAt": "Zuletzt gesehen: {{time}}",
+      "neverSeen": "Nie gesehen",
       "other": "Sonstige"
     },
     "activity": {
       "title": "Letzte Aktivitäten",
       "viewAuditLog": "Audit-Protokoll anzeigen",
+      "leftOut": "Routineeinträge wie Agent-Berichte und Verbindungsprüfungen werden hier ausgelassen. Das Audit-Protokoll enthält sie alle.",
       "empty": "Noch keine Aktivitäten",
       "emptyDescription": "Aktionen wie Geräteregistrierungen, Skriptausführungen und Konfigurationsänderungen werden hier angezeigt.",
       "action": "Aktion",
@@ -482,6 +486,7 @@
       "viewPendingDevices": "Geräte mit ausstehenden Patches anzeigen",
       "viewFailedDevices": "Geräte mit fehlgeschlagenen Patches anzeigen",
       "viewCriticalDevices": "Geräte mit kritischen Patches anzeigen",
+      "viewUnratedPatches": "Patches ohne Bewertung anzeigen",
       "noneScanned": "Noch kein Gerät wurde auf Patches gescannt",
       "devicesNotScanned_one": "{{count}} Gerät nicht gescannt",
       "devicesNotScanned_other": "{{count}} Geräte nicht gescannt"

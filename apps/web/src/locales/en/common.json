@@ -309,6 +309,7 @@
     },
     "updated": {
       "justNow": "Just now",
+      "oldest": "The oldest figures on this page are from then.",
       "secondsAgo": "{{count}}s ago",
       "secondsAgo_one": "{{count}}s ago",
       "secondsAgo_other": "{{count}}s ago",
@@ -343,11 +344,14 @@
       "allOnline": "All devices online",
       "healthy": "Your fleet is healthy",
       "viewOffline": "View all {{count}} offline",
+      "lastSeenAt": "Last seen {{time}}",
+      "neverSeen": "Never seen",
       "other": "Other"
     },
     "activity": {
       "title": "Recent Activity",
       "viewAuditLog": "View audit log",
+      "leftOut": "Routine entries, such as agent reports and connection checks, are left out here. The audit log has all of them.",
       "empty": "No activity yet",
       "emptyDescription": "Actions like device enrollment, script runs, and config changes will appear here.",
       "action": "Action",
@@ -482,6 +486,7 @@
       "viewPendingDevices": "View devices with pending patches",
       "viewFailedDevices": "View devices with failed patches",
       "viewCriticalDevices": "View devices with critical patches",
+      "viewUnratedPatches": "View the patches without a rating",
       "noneScanned": "No device was scanned for patches yet",
       "devicesNotScanned_one": "{{count}} device not scanned",
       "devicesNotScanned_other": "{{count}} devices not scanned"

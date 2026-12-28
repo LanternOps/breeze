@@ -10,6 +10,8 @@ import {
   type MetricDef,
   type MetricKey,
 } from './dashboardLinks';
+import { PATCHES_TABS, PATCH_LIST_HASH_PREFIX, parsePatchesHash } from '../patches/patchesHash';
+import { patchListFilterSupports } from '../patches/patchListFilterQuery';
 import type { DeviceStats } from './types';
 import { deviceGroupDevicesHref } from '../devices/list/devicesHref';
 
@@ -144,6 +146,15 @@ describe('patch registry (#9791 C)', () => {
     const def: MetricDef = DASHBOARD_METRICS[key];
     expect(def.kind).toBe('exempt');
     expect(def.reason?.length).toBeGreaterThan(10);
+  });
+
+  it('the link beside the unrated patches opens the patches list narrowed to them', () => {
+    const url = new URL(metricHref('patch.viewUnratedPatches')!, 'http://x');
+    expect(url.pathname).toBe('/patches');
+    expect(parsePatchesHash(url.hash).tab).toBe('patches');
+    const { filter } = parseListHash(url.hash, { hashPrefix: PATCH_LIST_HASH_PREFIX, knownTabs: PATCHES_TABS });
+    expect(filter?.conditions).toEqual([{ field: 'severity', operator: 'equals', value: 'unrated' }]);
+    expect(patchListFilterSupports((key) => key)(filter!).ok).toBe(true);
   });
 
   it('patch links need devices:read (the /patches nav gate)', () => {
