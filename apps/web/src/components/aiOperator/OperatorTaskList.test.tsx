@@ -204,7 +204,7 @@ describe('OperatorTaskList waiting and search', () => {
       'Waiting for: Device', 'Waiting for: Maintenance window', 'Waiting for: Verification window',
     ]);
     fireEvent.change(waiting(), { target: { value: 'person' } });
-    await waitFor(() => expect(asked()).toEqual({ limit: '25', waitReason: 'approval,information' }));
+    await waitFor(() => expect(asked()).toEqual({ limit: '25', needsPerson: 'true' }));
     expect(window.location.hash).toBe('#waiting=person');
     fireEvent.change(waiting(), { target: { value: 'device' } });
     await waitFor(() => expect(asked()).toEqual({ limit: '25', waitReason: 'device' }));
@@ -258,6 +258,37 @@ describe('OperatorTaskList waiting and search', () => {
     expect(asked()).toEqual({ limit: '25' });
   });
 
+  it('drops the late answer of an update and of a next page once the search has changed', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const late: Array<(res: Response) => void> = [];
+      const pending = () => new Promise<Response>((resolve) => { late.push(resolve); });
+      fetchMock.mockResolvedValueOnce(json({ data: [item('t1')], nextCursor: 'CUR1' }));
+      render(<OperatorTaskList />);
+      await screen.findByTestId('operator-task-list-row-t1');
+
+      fetchMock.mockImplementationOnce(pending);
+      await act(async () => { await vi.advanceTimersByTimeAsync(31_000); });
+      expect(late).toHaveLength(1);
+      fetchMock.mockResolvedValueOnce(json({ data: [item('t2')], nextCursor: 'CUR2' }));
+      type('spooler');
+      await screen.findByTestId('operator-task-list-row-t2');
+      fetchMock.mockImplementationOnce(pending);
+      fireEvent.click(screen.getByTestId('operator-task-list-more'));
+      expect(late).toHaveLength(2);
+      fetchMock.mockResolvedValueOnce(json({ data: [item('t3')], nextCursor: null }));
+      type('printer');
+      await screen.findByTestId('operator-task-list-row-t3');
+
+      await act(async () => { late.forEach((answer, n) => answer(json({ data: [item(`late${n}`)], nextCursor: 'OLD' }))); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+      expect(screen.getAllByTestId(/^operator-task-list-row-/).map((row) => row.textContent)).toEqual(['Offboard person t3']);
+      expect(screen.queryByTestId('operator-task-list-more')).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('a live update asks for the same tasks', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
@@ -268,7 +299,7 @@ describe('OperatorTaskList waiting and search', () => {
       await act(async () => { await vi.advanceTimersByTimeAsync(31_000); });
       const urls = fetchMock.mock.calls.map(([url]) => String(url));
       expect(urls.length).toBeGreaterThan(1);
-      expect(new Set(urls)).toEqual(new Set(['/ai/operator/tasks?limit=25&waitReason=approval%2Cinformation&search=spooler']));
+      expect(new Set(urls)).toEqual(new Set(['/ai/operator/tasks?limit=25&needsPerson=true&search=spooler']));
     } finally {
       vi.useRealTimers();
     }

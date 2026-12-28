@@ -315,6 +315,12 @@ describe('GET /ai/operator/tasks (org-wide keyset list)', () => {
       expect(q.params).toEqual(['approval', 'information', ...FINISHED]);
     });
 
+    it('finds the unfinished tasks a person must act on: an approval, or information that no run of the task owes', async () => {
+      const q = await predicateOf('?needsPerson=true');
+      expect(q.sql).toMatch(/"wait_reason" = \$1 or \("ai_operator_tasks"\."wait_reason" = \$2 and \("ai_operator_tasks"\."wait_dependency_kind" is null or "ai_operator_tasks"\."wait_dependency_kind" <> \$3\)\)/);
+      expect(q.params).toEqual(['approval', 'information', 'run', ...FINISHED]);
+    });
+
     it('searches the objective and the name of the target, with the wildcards of the text escaped', async () => {
       const q = await predicateOf(`?search=${encodeURIComponent(' 50%_a\\b ')}`);
       expect(q.sql).toMatch(/\("ai_operator_tasks"\."objective" ilike \$1 or "ai_operator_tasks"\."target_label" ilike \$2\)/);
@@ -334,7 +340,7 @@ describe('GET /ai/operator/tasks (org-wide keyset list)', () => {
       expect(q.sql.match(/ or /g)).toHaveLength(2);
     });
 
-    it.each(['waitReason=bogus', 'waitReason=approval,bogus', 'waitReason=', `search=${'x'.repeat(201)}`, 'search=a%00b'])(
+    it.each(['needsPerson=false', 'needsPerson=', 'waitReason=bogus', 'waitReason=approval,bogus', 'waitReason=', `search=${'x'.repeat(201)}`, 'search=a%00b'])(
       'refuses ?%s with 400 before any query', async (query) => {
         const res = await buildApp().request(`/ai/operator/tasks?${query}`);
         expect(res.status).toBe(400);

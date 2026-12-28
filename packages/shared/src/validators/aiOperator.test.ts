@@ -307,6 +307,12 @@ describe('operatorTaskListQuerySchema: wait reason and search', () => {
     expect(parse({ waitReason: ['approval', 'information,approval'] }).data?.waitReason).toEqual(['approval', 'information']);
   });
 
+  it('takes needsPerson as true or not at all', () => {
+    expect(parse({}).data?.needsPerson).toBeUndefined();
+    expect(parse({ needsPerson: 'true' }).data?.needsPerson).toBe('true');
+    for (const needsPerson of ['false', '', '1', 'TRUE']) expect(parse({ needsPerson }).success).toBe(false);
+  });
+
   it.each(['', ',', 'approval,', 'bogus', 'approval,bogus', 'APPROVAL'])('refuses %j as a reason', (waitReason) => {
     expect(parse({ waitReason }).success).toBe(false);
   });

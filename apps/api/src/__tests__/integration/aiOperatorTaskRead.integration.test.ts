@@ -327,6 +327,12 @@ describe('AI Operator task read routes (W07, #5205/#5212) — real Postgres', ()
       const all = await walk(env, '');
       expect(all).toEqual([unrelated, running, finished, forDevice, paused, forInformation, onDevice, byObjective]);
       expect(all).not.toContain(elsewhere);
+
+      // Information the task's own agent run owes is not a question to a person.
+      const asked = await add({ objective: 'spooler, asked', waitReason: 'information', waitDependencyKind: 'user_answer', waitDependencyId: randomUUID() });
+      const ownRun = await add({ objective: 'spooler, agent at work', waitReason: 'information', waitDependencyKind: 'run', waitDependencyId: randomUUID() });
+      expect(await walk(env, 'waitReason=information&search=spooler')).toEqual([ownRun, asked, forInformation]);
+      expect(await walk(env, 'needsPerson=true&search=spooler')).toEqual([asked, paused, forInformation, onDevice, byObjective]);
     });
 
     runDb('%, _ and \\ in a search are characters to find, not wildcards', async () => {

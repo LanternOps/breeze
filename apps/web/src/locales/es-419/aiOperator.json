@@ -175,7 +175,7 @@
     "allStates": "Todos los estados",
     "waitingAny": "En espera o no",
     "waitingPerson": "Esperando a una persona",
-    "search": "Buscar tareas por objetivo o destino",
+    "search": "Buscar tareas por propósito u objetivo",
     "loadMore": "Cargar más",
     "loadMoreFailed": "No se pudieron cargar más tareas.",
     "refreshFailed": "No se pudieron actualizar las tareas. La lista las muestra tal como estaban el {{time}}."

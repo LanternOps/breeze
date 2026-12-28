@@ -237,7 +237,7 @@ aiOperatorTasksRoutes.post(
  * orgs admitted, newest-created first. Optional `deviceId`/`state` filters
  * per spec §12's `GET /tasks` contract, plus an optional `orgId` that narrows
  * to one accessible org (#10112), `waitReason` (one or several, unfinished
- * tasks only) and `search` (the objective and the name of the target).
+ * tasks only), `needsPerson` (those a person must act on) and `search` (the objective and the name of the target).
  *
  * Sorted by `created_at`, not `updated_at` (review fix, PR #5254) — see
  * `operatorTasksListCursor.ts`'s header for why a keyset needs an immutable
@@ -251,7 +251,7 @@ aiOperatorTasksRoutes.get(
   zValidator('query', operatorTaskListQuerySchema),
   async (c) => {
     const auth = c.get('auth');
-    const { cursor: cursorToken, limit, deviceId, state, orgId, waitReason, search } = c.req.valid('query');
+    const { cursor: cursorToken, limit, deviceId, state, orgId, waitReason, needsPerson, search } = c.req.valid('query');
 
     // Optional single-org filter (#10112) — same contract as `GET /ai/agents/runs`.
     // `fetchWithAuth` injects `?orgId=<selected>` whenever the org switcher has
@@ -263,7 +263,7 @@ aiOperatorTasksRoutes.get(
     }
 
     const result = await listOperatorTasks(auth, {
-      cursorToken, limit, deviceId, state, orgId, waitReasons: waitReason, search,
+      cursorToken, limit, deviceId, state, orgId, waitReasons: waitReason, needsPerson: needsPerson === 'true', search,
     });
     if (!result.ok) return c.json({ error: 'Invalid or malformed cursor' }, 400);
     return c.json({ data: result.data, nextCursor: result.nextCursor });

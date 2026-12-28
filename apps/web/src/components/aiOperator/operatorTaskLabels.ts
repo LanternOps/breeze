@@ -59,15 +59,17 @@ export function waitReasonLabel(t: Translator, reason: AiOperatorWaitReason): st
   }
 }
 
-/** What a person must act on: a request to approve, or a question to answer. */
-const PERSON_WAIT_REASONS: readonly AiOperatorWaitReason[] = ['approval', 'information'];
-
 /** The choices of the "Waiting for" filter: the reasons a person must act on as one, then each reason. */
 export const WAITING_CHOICES = ['person', ...AI_OPERATOR_WAIT_REASONS] as const;
 export type WaitingChoice = (typeof WAITING_CHOICES)[number];
 
-export function waitReasonsOf(choice: WaitingChoice): readonly AiOperatorWaitReason[] {
-  return choice === 'person' ? PERSON_WAIT_REASONS : [choice];
+/**
+ * How the list is asked for a choice. What a person must act on (a request to
+ * approve, a question to answer) is the server's to say: a task waits for
+ * `information` from its own agent run as well.
+ */
+export function waitingQuery(choice: WaitingChoice): [key: string, value: string] {
+  return choice === 'person' ? ['needsPerson', 'true'] : ['waitReason', choice];
 }
 
 export function waitingChoiceLabel(t: Translator, choice: WaitingChoice): string {

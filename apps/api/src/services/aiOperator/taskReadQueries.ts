@@ -8,7 +8,7 @@
  * Runs on the CALLER's db context (RLS applies) with the explicit org
  * predicate (`auth.orgCondition`) beside it.
  */
-import { and, desc, eq, ilike, inArray, isNull, notInArray, or, sql, type SQL } from 'drizzle-orm';
+import { and, desc, eq, ilike, inArray, isNull, ne, notInArray, or, sql, type SQL } from 'drizzle-orm';
 import type {
   AiOperatorPlanApprovalDto,
   AiOperatorPlanEffectDto,
@@ -134,6 +134,11 @@ export interface OperatorTaskListQuery {
    * reason it last waited for; it waits for nothing, so it never matches.
    */
   waitReasons?: readonly AiOperatorWaitReason[];
+  /**
+   * Tasks a person must act on: an approval, or information. While its own
+   * agent run works, a task waits for `information` too; that one is left out.
+   */
+  needsPerson?: boolean;
   /** Text in the objective or the name of the target, in either case; `%`, `_` and `\` are plain characters. */
   search?: string;
 }
@@ -144,7 +149,7 @@ export type OperatorTaskListResult =
 
 /** `GET /ai/operator/tasks`: the org-wide keyset-paginated list (newest-created first). */
 export async function listOperatorTasks(auth: AuthContext, params: OperatorTaskListQuery): Promise<OperatorTaskListResult> {
-  const { cursorToken, limit, deviceId, state, orgId, waitReasons, search } = params;
+  const { cursorToken, limit, deviceId, state, orgId, waitReasons, needsPerson, search } = params;
 
   const cursor = decodeOperatorTasksCursor(cursorToken);
   if (cursorToken && !cursor) {
@@ -158,12 +163,17 @@ export async function listOperatorTasks(auth: AuthContext, params: OperatorTaskL
   if (orgId) conditions.push(eq(aiOperatorTasks.orgId, orgId));
   if (deviceId) conditions.push(eq(aiOperatorTasks.deviceId, deviceId));
   if (state) conditions.push(eq(aiOperatorTasks.state, state));
-  if (waitReasons) {
-    conditions.push(
-      inArray(aiOperatorTasks.waitReason, [...waitReasons]),
-      notInArray(aiOperatorTasks.state, [...TERMINAL_TASK_STATES]),
-    );
+  if (waitReasons) conditions.push(inArray(aiOperatorTasks.waitReason, [...waitReasons]));
+  if (needsPerson) {
+    conditions.push(or(
+      eq(aiOperatorTasks.waitReason, 'approval'),
+      and(
+        eq(aiOperatorTasks.waitReason, 'information'),
+        or(isNull(aiOperatorTasks.waitDependencyKind), ne(aiOperatorTasks.waitDependencyKind, 'run')),
+      ),
+    ));
   }
+  if (waitReasons || needsPerson) conditions.push(notInArray(aiOperatorTasks.state, [...TERMINAL_TASK_STATES]));
   if (search) {
     const pattern = `%${escapeLike(search)}%`;
     conditions.push(or(ilike(aiOperatorTasks.objective, pattern), ilike(aiOperatorTasks.targetLabel, pattern)));

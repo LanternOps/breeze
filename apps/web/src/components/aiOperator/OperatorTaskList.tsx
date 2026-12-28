@@ -22,7 +22,7 @@ import ReadFailed from '../shared/ReadFailed';
 import { NoMatchState } from '../shared/states/NoMatchState';
 import {
   isTaskUnfinished, taskAgentHref, TASK_IDLE_REFRESH_MS, taskStateLabel, TASK_REFRESH_MS,
-  WAITING_CHOICES, waitingChoiceLabel, waitingForLabel, waitReasonsOf, type WaitingChoice,
+  WAITING_CHOICES, waitingChoiceLabel, waitingForLabel, waitingQuery, type WaitingChoice,
 } from './operatorTaskLabels';
 import { WorkflowsLoadError, readServerError } from '@/lib/api/aiOperatorWorkflows';
 
@@ -45,7 +45,7 @@ async function fetchPage(cursor: string | null, { state, waiting, search, orgId 
   const params = new URLSearchParams({ limit: String(PAGE_SIZE) });
   if (cursor) params.set('cursor', cursor);
   if (state) params.set('state', state);
-  if (waiting) params.set('waitReason', waitReasonsOf(waiting).join(','));
+  if (waiting) params.set(...waitingQuery(waiting));
   if (search) params.set('search', search);
   if (orgId) params.set('orgId', orgId);
   const res = await fetchWithAuth(`/ai/operator/tasks?${params.toString()}`);

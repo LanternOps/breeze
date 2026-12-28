@@ -64,6 +64,8 @@ const waitReasonListSchema = z.preprocess(
  * caller's accessible orgs; it narrows, never widens).
  *
  * `waitReason` finds unfinished tasks that wait for one of the reasons named;
+ * `needsPerson` finds those a person must act on: an approval, or information
+ * other than what the task's own agent run will bring.
  * `search` looks in the objective and the name of the target.
  */
 export const operatorTaskListQuerySchema = z.object({
@@ -73,6 +75,7 @@ export const operatorTaskListQuerySchema = z.object({
   orgId: z.string().guid().optional(),
   state: z.enum(AI_OPERATOR_TASK_STATES).optional(),
   waitReason: waitReasonListSchema,
+  needsPerson: z.literal('true').optional(),
   search: z.string().trim().max(OPERATOR_TASK_SEARCH_MAX)
     // Postgres has no text with this character.
     .refine((text) => !text.includes('\u0000'), 'Search holds a character that cannot be searched for')
