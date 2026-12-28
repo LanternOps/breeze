@@ -49,6 +49,21 @@ describe('Defender detections (#3695)', () => {
     }
   });
 
+  it.each([
+    [['containerfile:_C:\\a.zip', 'file:_C:\\a.zip->bad.exe'], null],
+    [['containerfile:_C:\\a.zip', 'file:_C:\\bad.exe'], 'C:\\bad.exe'],
+    [['regkey:_HKLM\\Run', 'process:_pid:12'], null],
+  ])('takes only a real file as the path: %j', (resources, want) => {
+    expect(row({ resources })).toMatchObject({ filePath: want, details: { resources } });
+  });
+
+  it('cuts the process name to the column after redaction', () => {
+    const processName = `${'x'.repeat(182)} password=abcdefgh`; // 200 characters, 202 after redaction
+    expect(row({ processName }).processName!.length).toBeLessThanOrEqual(200);
+    expect(row({ processName }).processName).not.toContain('abcdefgh');
+    expect(row({ processName: 'y'.repeat(900) }).processName).toHaveLength(200);
+  });
+
   it('truncates long text and refuses a detection without an ID', () => {
     const d = parse({ threatName: 'x'.repeat(500), resources: Array(20).fill('y'.repeat(5000)) });
     expect(d.threatName).toHaveLength(200);

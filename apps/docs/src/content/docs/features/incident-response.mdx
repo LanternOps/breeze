@@ -118,7 +118,10 @@ On Windows devices with Microsoft Defender Antivirus, the agent reads Defender's
 - **View threat** opens the detection in **Security → IOC scans → Threats**, with the file path.
 - Defender keeps its own history for a limited time, so the first report can include older detections. Rows that Breeze already has stay when Defender drops them.
 - These rows cannot be promoted to a tracked incident yet, and a detection does not raise an alert.
-- They count in the device's security score and in user risk, like threats from Breeze's own scans.
+- They count in user risk, like threats from Breeze's own scans. In the device's security score they count only when Defender names a file: a script, process, registry or archive detection has no file that Breeze can quarantine or remove.
+- For a bad file inside an archive, such as a ZIP or PST, Breeze does not offer the archive as the file to act on. The archive is not touched.
+- When you quarantine the file in Breeze, the row stays quarantined, also when Defender reports a later state, so that you can still restore it.
+- They also count in the threat chart of the [customer portal](/features/portal/) when Security is visible there.
 - This is Defender on the device itself, not the Microsoft Defender for Endpoint cloud service.
 - The device needs an agent version that includes this feature.
 

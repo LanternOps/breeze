@@ -1,5 +1,5 @@
 import { failingSettingsLeftOut } from './passwordPolicySettings';
-import { and, asc, desc, eq, gte, ilike, inArray, lte, sql, type AnyColumn, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, lte, ne, or, sql, type AnyColumn, type SQL } from 'drizzle-orm';
 
 import { db } from '../db';
 import {
@@ -635,7 +635,9 @@ async function loadDeviceInputsForOrg(orgId: string): Promise<DeviceInput[]> {
         count: sql<number>`count(*)`
       })
       .from(securityThreats)
-      .where(and(inArray(securityThreats.deviceId, deviceIds), inArray(securityThreats.status, ['detected', 'failed'])))
+      .where(and(inArray(securityThreats.deviceId, deviceIds), inArray(securityThreats.status, ['detected', 'failed']),
+        // No action in Breeze can clear a Defender detection without a file path (#3695).
+        or(ne(securityThreats.provider, 'windows_defender'), isNotNull(securityThreats.filePath))))
       .groupBy(securityThreats.deviceId),
     db
       .select({

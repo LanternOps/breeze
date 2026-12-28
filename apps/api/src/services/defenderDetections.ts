@@ -11,7 +11,8 @@
  * device from ever naming another device's row.
  */
 import { createHash } from 'node:crypto';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, sql, type SQL } from 'drizzle-orm';
+import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import { z } from 'zod';
 import { db } from '../db';
 import { securityThreats } from '../db/schema';
@@ -34,7 +35,8 @@ export const defenderDetectionsIngestSchema = z.object({
     statusId: z.number().int().optional(),
     initialDetectionTime: text(40),
     statusChangedTime: text(40),
-    processName: text(200),
+    // Cut to the column after redaction, which can make the text longer.
+    processName: text(1024),
     resources: z.array(z.string().transform((v) => v.slice(0, 1024)))
       .transform((v) => v.slice(0, RESOURCES_MAX)).optional(),
   })).max(DEFENDER_DETECTIONS_MAX),
@@ -87,11 +89,16 @@ function threatTypeOf(name: string): string {
   return 'malware';
 }
 
-/** Resources look like `file:_C:\path\x.exe`; other kinds (process, regkey, url) are not paths. */
+/**
+ * Resources look like `file:_C:\path\x.exe`. Quarantine and Remove act on this
+ * path, so an archive (`containerfile:_`) is not one: that would act on every file
+ * in it. Neither is a file inside an archive (`file:_C:\a.zip->x.exe`). Both stay
+ * in `details.resources`.
+ */
 function filePathOf(resources: string[]): string | null {
   for (const resource of resources) {
-    const match = /^(?:container)?file:_(.+)$/i.exec(resource);
-    if (match) return match[1]!;
+    const match = /^file:_(.+)$/i.exec(resource);
+    if (match && !match[1]!.includes('->')) return match[1]!;
   }
   return null;
 }
@@ -122,7 +129,7 @@ export function toDefenderThreatRow(
     severity: defenderSeverity(detection.severityId),
     status,
     filePath: filePathOf(resources),
-    processName: detection.processName ? String(redactSecretsDeep(detection.processName)) : null,
+    processName: detection.processName ? String(redactSecretsDeep(detection.processName)).slice(0, 200) : null,
     detectedAt,
     // As for Breeze's own threats: a quarantined file is not resolved.
     resolvedAt: status === 'removed' || status === 'allowed' ? statusChangedAt : null,
@@ -134,6 +141,8 @@ export function toDefenderThreatRow(
       defenderStatusId: detection.statusId ?? null,
       defenderStatus: label,
       statusChangedAt: statusChangedAt.toISOString(),
+      // As Defender sent it: `statusChangedAt` is the server's time when the device clock runs ahead.
+      defenderStatusTime: detection.statusChangedTime ?? detection.initialDetectionTime ?? null,
       resources,
     },
   };
@@ -143,7 +152,8 @@ export function toDefenderThreatRow(
  * Must run in the reporting agent's org context. Returns the number of rows
  * that were added or changed. A stored row changes only when Defender reports
  * a later status change, so a repeated report never undoes an action that a
- * technician took on the threat in Breeze.
+ * technician took on the threat in Breeze. While Breeze holds the file in its own
+ * quarantine, the status and the path stay as they are: Restore needs both.
  */
 export async function upsertDefenderDetections(
   device: { id: string; orgId: string },
@@ -159,6 +169,10 @@ export async function upsertDefenderDetections(
   }
   if (rows.size === 0) return 0;
 
+  const stored = securityThreats.details;
+  const unlessHeldByBreeze = (column: AnyPgColumn, reported: SQL) =>
+    sql`CASE WHEN ${stored}->>'quarantinedTo' IS NOT NULL THEN ${column} ELSE ${reported} END`;
+
   const written = await db
     .insert(securityThreats)
     .values([...rows.values()])
@@ -168,17 +182,20 @@ export async function upsertDefenderDetections(
         threatName: sql`excluded.threat_name`,
         threatType: sql`excluded.threat_type`,
         severity: sql`excluded.severity`,
-        status: sql`excluded.status`,
-        filePath: sql`excluded.file_path`,
+        status: unlessHeldByBreeze(securityThreats.status, sql`excluded.status`),
+        filePath: unlessHeldByBreeze(securityThreats.filePath, sql`excluded.file_path`),
         processName: sql`excluded.process_name`,
-        resolvedAt: sql`excluded.resolved_at`,
-        resolvedBy: sql`excluded.resolved_by`,
+        resolvedAt: unlessHeldByBreeze(securityThreats.resolvedAt, sql`excluded.resolved_at`),
+        resolvedBy: unlessHeldByBreeze(securityThreats.resolvedBy, sql`excluded.resolved_by`),
         details: sql`COALESCE(${securityThreats.details}, '{}'::jsonb) || excluded.details`,
       },
       // ISO 8601 in UTC with fixed width: text order is time order.
       setWhere: and(
         eq(securityThreats.deviceId, device.id),
         sql`COALESCE(${securityThreats.details}->>'statusChangedAt', '') < excluded.details->>'statusChangedAt'`,
+        // A time ahead of the server is stored as `now`, so it is later on every upload.
+        sql`(${stored}->>'defenderStatusId' IS DISTINCT FROM excluded.details->>'defenderStatusId'
+          OR ${stored}->>'defenderStatusTime' IS DISTINCT FROM excluded.details->>'defenderStatusTime')`,
       ),
     })
     .returning({ id: securityThreats.id });

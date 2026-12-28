@@ -8,6 +8,7 @@ import { withDbAccessContext } from '../../db';
 import { devices, securityThreats } from '../../db/schema';
 import type { AuthContext } from '../../middleware/auth';
 import { buildIncidentFeed, type IncidentFeedParams } from '../../routes/incidents.helpers';
+import { computeAndPersistOrgSecurityPosture, getLatestSecurityPostureForDevice } from '../../services/securityPosture';
 import { upsertDefenderDetections, type DefenderDetection } from '../../services/defenderDetections';
 
 const FEED: IncidentFeedParams = { limit: 50, offset: 0, hasDevicesRead: true, allowedDeviceIds: null, allowedSiteIds: null };
@@ -72,7 +73,32 @@ describe.runIf(!!process.env.DATABASE_URL)('Defender detections', () => {
     expect(await submit(a, found)).toBe(0);
     expect((await stored(a))[0]!.status).toBe('quarantined');
     await submit(a, { ...found, statusId: 4, statusChangedTime: '2026-12-21T00:00:00Z' });
-    expect((await stored(a))[0]).toMatchObject({ status: 'removed', details: { quarantinedTo: 'C:\\q\\1', defenderStatus: 'removed' } });
+    expect((await stored(a))[0]).toMatchObject({
+      status: 'quarantined', filePath: 'C:\\Temp\\bad.exe', resolvedAt: null, resolvedBy: null,
+      details: { quarantinedTo: 'C:\\q\\1', defenderStatus: 'removed' },
+    });
+  });
+
+  it('does not take the same report for a change when the device clock runs ahead', async () => {
+    const ahead = { ...found, initialDetectionTime: '2099-01-01T00:00:00Z', statusChangedTime: '2099-01-01T00:00:00Z' };
+    const at = (time: string, d: DefenderDetection) => inOrg(a.orgId, () => upsertDefenderDetections(a, [d], new Date(time)));
+    expect(await at('2026-12-27T10:00:00Z', ahead)).toBe(1);
+    await getTestDb().update(securityThreats).set({ status: 'removed' }).where(eq(securityThreats.deviceId, a.id));
+    expect(await at('2026-12-27T10:15:00Z', ahead)).toBe(0);
+    expect((await stored(a))[0]!.status).toBe('removed');
+    // A real change still counts, by its code or by its time.
+    expect(await at('2026-12-27T10:30:00Z', { ...ahead, statusId: 3 })).toBe(1);
+    expect(await at('2026-12-27T10:45:00Z', { ...ahead, statusId: 3, statusChangedTime: '2099-01-02T00:00:00Z' })).toBe(1);
+  });
+
+  it('counts only detections with a file path in the security score', async () => {
+    await submit(a, found, { ...found, detectionId: '{D2}', resources: ['regkey:_HKLM\\Run'] });
+    await getTestDb().insert(securityThreats).values({
+      deviceId: a.id, orgId: a.orgId, provider: 'breeze', threatName: 'Own scan', severity: 'high', status: 'detected', detectedAt: new Date(),
+    });
+    await inOrg(a.orgId, () => computeAndPersistOrgSecurityPosture(a.orgId));
+    const posture = await inOrg(a.orgId, () => getLatestSecurityPostureForDevice(a.id));
+    expect(posture!.factors.av_health.evidence.activeThreats).toBe(2);
   });
 
   it('gives two devices their own rows, and RLS refuses a row for another org', async () => {
