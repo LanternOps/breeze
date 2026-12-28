@@ -2821,7 +2821,6 @@
           "savedQueriesFailed": "Impossible de charger les requêtes enregistrées.",
           "noRowsExport": "Pas de lignes à exporter."
         },
-        "savePrompt": "Nomme cette requête enregistrée :",
         "title": "Journaux d’événements",
         "description": "Recherchez et analysez les journaux de votre flotte.",
         "searchPlaceholder": "code d’erreur, source, trace de pile...",
@@ -2836,11 +2835,37 @@
           "error": "Erreur",
           "critical": "Critique"
         },
+        "categories": {
+          "security": "Sécurité",
+          "hardware": "Matériel",
+          "application": "Application",
+          "system": "Système"
+        },
+        "scope": {
+          "device": "Appareil : {{value}}",
+          "site": "Site : {{value}}",
+          "all": "tous",
+          "noneAvailable": "aucun de ceux enregistrés n’est disponible",
+          "chosen_one": "{{formattedCount}} choisi",
+          "chosen_other": "{{formattedCount}} choisis",
+          "clearDevices": "Rechercher dans tous les appareils",
+          "clearSites": "Rechercher dans tous les sites",
+          "searchSites": "Rechercher des sites",
+          "noSites": "Aucun site trouvé.",
+          "sitesFailed": "Impossible de charger les sites."
+        },
         "searchFleetLogs": "Rechercher dans les journaux du parc",
         "saveQuery": "Enregistrer la requête",
-        "usingSavedFilters": "Cette recherche utilise les filtres enregistrés.",
+        "saveNeedsOrganization": "Choisissez une organisation en haut pour enregistrer une recherche.",
+        "saveDialog": {
+          "title": "Enregistrer cette recherche",
+          "description": "Ses filtres pourront ensuite être choisis sous « Requêtes enregistrées ».",
+          "saved": "La recherche « {{name}} » a été enregistrée."
+        },
+        "usingSavedFilters": "Les filtres de cette requête enregistrée ne peuvent pas être affichés.",
         "customSearch": "Recherche personnalisée",
         "savedQueries": "Requêtes enregistrées",
+        "savedQuery": "Requête enregistrée",
         "exportCsv": "Exportation CSV",
         "resultsTitle": "Résultats de recherche",
         "loading": "Chargement...",
@@ -2854,9 +2879,6 @@
         },
         "unknownSite": "Site inconnu",
         "empty": "Aucun journal ne correspondait aux filtres actuels.",
-        "pageCount": "Page {{page}} de {{totalPages}}",
-        "currentPage": "Page n° {{page}}",
-        "previous": "Précédent",
         "timeRange": "Période",
         "endIsNow": "Maintenant, tant que vous ne définissez pas de fin",
         "ranges": {
@@ -2864,10 +2886,11 @@
           "last24Hours": "24 dernières heures",
           "last7Days": "7 derniers jours",
           "last30Days": "30 derniers jours",
+          "lastHours_one": "Dernière {{formattedCount}} heure",
+          "lastHours_other": "{{formattedCount}} dernières heures",
           "custom": "Personnalisée"
         },
         "resultsCountEstimate": "{{shown}} affichés sur environ {{total}} (estimation)",
-        "pageCountEstimate": "Page {{page}} sur environ {{totalPages}}",
         "exportShown_one": "Exporter la {{formattedCount}} ligne affichée (CSV)",
         "exportShown_other": "Exporter les {{formattedCount}} lignes affichées (CSV)"
       }

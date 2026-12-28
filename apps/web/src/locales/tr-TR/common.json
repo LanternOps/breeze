@@ -2821,7 +2821,6 @@
           "savedQueriesFailed": "Kaydedilen sorgular yüklenemedi.",
           "noRowsExport": "Dışa aktarılacak satır yok."
         },
-        "savePrompt": "Bu kaydedilen sorguya ad verin:",
         "title": "Olay Günlükleri",
         "description": "Filonuzdaki günlükleri arayın ve analiz edin.",
         "searchPlaceholder": "hata kodu, kaynak, yığın izleme...",
@@ -2836,11 +2835,37 @@
           "error": "Hata",
           "critical": "Kritik"
         },
+        "categories": {
+          "security": "Güvenlik",
+          "hardware": "Donanım",
+          "application": "Uygulama",
+          "system": "Sistem"
+        },
+        "scope": {
+          "device": "Cihaz: {{value}}",
+          "site": "Site: {{value}}",
+          "all": "tümü",
+          "noneAvailable": "kayıtlı olanların hiçbiri kullanılamıyor",
+          "chosen_one": "{{formattedCount}} seçildi",
+          "chosen_other": "{{formattedCount}} seçildi",
+          "clearDevices": "Tüm cihazlarda ara",
+          "clearSites": "Tüm sitelerde ara",
+          "searchSites": "Site ara",
+          "noSites": "Site bulunamadı.",
+          "sitesFailed": "Siteler yüklenemedi."
+        },
         "searchFleetLogs": "Filo Kayıtlarını Ara",
         "saveQuery": "Sorguyu Kaydet",
-        "usingSavedFilters": "Bu arama kayıtlı filtreleri kullanır.",
+        "saveNeedsOrganization": "Bir aramayı kaydetmek için üstten bir organizasyon seçin.",
+        "saveDialog": {
+          "title": "Bu aramayı kaydet",
+          "description": "Filtreleri daha sonra “Kayıtlı sorgular” altından seçilebilir.",
+          "saved": "“{{name}}” araması kaydedildi."
+        },
+        "usingSavedFilters": "Bu kayıtlı sorgunun filtreleri gösterilemiyor.",
         "customSearch": "Özel arama",
         "savedQueries": "Kayıtlı sorgular",
+        "savedQuery": "Kayıtlı sorgu",
         "exportCsv": "CSV'yi dışa aktar",
         "resultsTitle": "Arama Sonuçları",
         "loading": "Yükleniyor...",
@@ -2854,9 +2879,6 @@
         },
         "unknownSite": "Bilinmeyen site",
         "empty": "Mevcut filtrelerle eşleşen günlük yok.",
-        "pageCount": "Sayfa {{page}} / {{totalPages}}",
-        "currentPage": "Sayfa {{page}}",
-        "previous": "Önceki",
         "timeRange": "Zaman aralığı",
         "endIsNow": "Siz bir bitiş belirleyene kadar şimdi",
         "ranges": {
@@ -2864,10 +2886,11 @@
           "last24Hours": "Son 24 saat",
           "last7Days": "Son 7 gün",
           "last30Days": "Son 30 gün",
+          "lastHours_one": "Son {{formattedCount}} saat",
+          "lastHours_other": "Son {{formattedCount}} saat",
           "custom": "Özel"
         },
         "resultsCountEstimate": "Yaklaşık {{total}} kayıttan {{shown}} gösteriliyor (tahmini)",
-        "pageCountEstimate": "Sayfa {{page}} / yaklaşık {{totalPages}}",
         "exportShown_one": "Gösterilen {{formattedCount}} satırı dışa aktar (CSV)",
         "exportShown_other": "Gösterilen {{formattedCount}} satırı dışa aktar (CSV)"
       }

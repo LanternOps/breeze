@@ -2821,7 +2821,6 @@
           "savedQueriesFailed": "Gespeicherte Abfragen konnten nicht geladen werden.",
           "noRowsExport": "Keine Zeilen zum Exportieren."
         },
-        "savePrompt": "Benennen Sie diese gespeicherte Abfrage:",
         "title": "Ereignisprotokolle",
         "description": "Suchen und analysieren Sie Protokolle Ihrer Flotte.",
         "searchPlaceholder": "Fehlercode, Quelle, Stack-Trace ...",
@@ -2836,11 +2835,37 @@
           "error": "Fehler",
           "critical": "Kritisch"
         },
+        "categories": {
+          "security": "Sicherheit",
+          "hardware": "Hardware",
+          "application": "Anwendung",
+          "system": "System"
+        },
+        "scope": {
+          "device": "Gerät: {{value}}",
+          "site": "Standort: {{value}}",
+          "all": "alle",
+          "noneAvailable": "keiner der gespeicherten Einträge ist verfügbar",
+          "chosen_one": "{{formattedCount}} ausgewählt",
+          "chosen_other": "{{formattedCount}} ausgewählt",
+          "clearDevices": "Alle Geräte durchsuchen",
+          "clearSites": "Alle Standorte durchsuchen",
+          "searchSites": "Standorte suchen",
+          "noSites": "Keine Standorte gefunden.",
+          "sitesFailed": "Die Standorte konnten nicht geladen werden."
+        },
         "searchFleetLogs": "Flottenprotokolle durchsuchen",
         "saveQuery": "Abfrage speichern",
-        "usingSavedFilters": "Diese Suche verwendet die gespeicherten Filter.",
+        "saveNeedsOrganization": "Wählen Sie oben eine Organisation aus, um eine Suche zu speichern.",
+        "saveDialog": {
+          "title": "Diese Suche speichern",
+          "description": "Die Filter können dann unter „Gespeicherte Abfragen“ ausgewählt werden.",
+          "saved": "Die Suche „{{name}}“ wurde gespeichert."
+        },
+        "usingSavedFilters": "Die Filter dieser gespeicherten Abfrage können nicht angezeigt werden.",
         "customSearch": "Benutzerdefinierte Suche",
         "savedQueries": "Gespeicherte Abfragen",
+        "savedQuery": "Gespeicherte Abfrage",
         "exportCsv": "CSV exportieren",
         "resultsTitle": "Suchergebnisse",
         "loading": "Laden...",
@@ -2854,9 +2879,6 @@
         },
         "unknownSite": "Unbekannte Seite",
         "empty": "Keine Protokolle stimmten mit den aktuellen Filtern überein.",
-        "pageCount": "Seite {{page}} von {{totalPages}}",
-        "currentPage": "Seite {{page}}",
-        "previous": "Zurück",
         "timeRange": "Zeitraum",
         "endIsNow": "Jetzt, bis Sie ein Ende festlegen",
         "ranges": {
@@ -2864,10 +2886,11 @@
           "last24Hours": "Letzte 24 Stunden",
           "last7Days": "Letzte 7 Tage",
           "last30Days": "Letzte 30 Tage",
+          "lastHours_one": "Letzte {{formattedCount}} Stunde",
+          "lastHours_other": "Letzte {{formattedCount}} Stunden",
           "custom": "Benutzerdefiniert"
         },
         "resultsCountEstimate": "{{shown}} von etwa {{total}} angezeigt (Schätzung)",
-        "pageCountEstimate": "Seite {{page}} von etwa {{totalPages}}",
         "exportShown_one": "{{formattedCount}} angezeigte Zeile exportieren (CSV)",
         "exportShown_other": "{{formattedCount}} angezeigte Zeilen exportieren (CSV)"
       }

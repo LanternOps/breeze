@@ -2821,7 +2821,6 @@
           "savedQueriesFailed": "Could not load saved queries.",
           "noRowsExport": "No rows to export."
         },
-        "savePrompt": "Name this saved query:",
         "title": "Event Logs",
         "description": "Search and analyze logs from your fleet.",
         "searchPlaceholder": "error code, source, stack trace...",
@@ -2836,11 +2835,37 @@
           "error": "Error",
           "critical": "Critical"
         },
+        "categories": {
+          "security": "Security",
+          "hardware": "Hardware",
+          "application": "Application",
+          "system": "System"
+        },
+        "scope": {
+          "device": "Device: {{value}}",
+          "site": "Site: {{value}}",
+          "all": "all",
+          "noneAvailable": "none of the saved ones is available",
+          "chosen_one": "{{formattedCount}} chosen",
+          "chosen_other": "{{formattedCount}} chosen",
+          "clearDevices": "Search all devices",
+          "clearSites": "Search all sites",
+          "searchSites": "Search sites",
+          "noSites": "No sites found.",
+          "sitesFailed": "Could not load the sites."
+        },
         "searchFleetLogs": "Search Fleet Logs",
         "saveQuery": "Save Query",
+        "saveNeedsOrganization": "Choose one organization at the top to save a search.",
+        "saveDialog": {
+          "title": "Save this search",
+          "description": "Its filters can then be chosen under “Saved queries”.",
+          "saved": "The search “{{name}}” was saved."
+        },
         "savedQueries": "Saved queries",
+        "savedQuery": "Saved query",
         "customSearch": "Custom search",
-        "usingSavedFilters": "This search uses the stored filters.",
+        "usingSavedFilters": "The filters of this saved query cannot be shown.",
         "exportCsv": "Export CSV",
         "resultsTitle": "Search Results",
         "loading": "Loading...",
@@ -2854,9 +2879,6 @@
         },
         "unknownSite": "Unknown site",
         "empty": "No logs matched the current filters.",
-        "pageCount": "Page {{page}} of {{totalPages}}",
-        "currentPage": "Page {{page}}",
-        "previous": "Previous",
         "timeRange": "Time range",
         "endIsNow": "Now, until you set an end",
         "ranges": {
@@ -2864,10 +2886,11 @@
           "last24Hours": "Last 24 hours",
           "last7Days": "Last 7 days",
           "last30Days": "Last 30 days",
+          "lastHours_one": "Last {{formattedCount}} hour",
+          "lastHours_other": "Last {{formattedCount}} hours",
           "custom": "Custom"
         },
         "resultsCountEstimate": "{{shown}} shown of about {{total}} (estimate)",
-        "pageCountEstimate": "Page {{page}} of about {{totalPages}}",
         "exportShown_one": "Export the {{formattedCount}} line shown (CSV)",
         "exportShown_other": "Export the {{formattedCount}} lines shown (CSV)"
       }

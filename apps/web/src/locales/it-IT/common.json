@@ -2821,7 +2821,6 @@
           "savedQueriesFailed": "Impossibile caricare le query salvate.",
           "noRowsExport": "Nessuna riga da esportare."
         },
-        "savePrompt": "Dai un nome a questa query salvata:",
         "title": "Registri eventi",
         "description": "Cerca e analizza i registri della tua flotta.",
         "searchPlaceholder": "codice di errore, origine, traccia dello stack...",
@@ -2836,11 +2835,37 @@
           "error": "Errore",
           "critical": "Critico"
         },
+        "categories": {
+          "security": "Sicurezza",
+          "hardware": "Hardware",
+          "application": "Applicazione",
+          "system": "Sistema"
+        },
+        "scope": {
+          "device": "Dispositivo: {{value}}",
+          "site": "Sito: {{value}}",
+          "all": "tutti",
+          "noneAvailable": "nessuno di quelli salvati è disponibile",
+          "chosen_one": "{{formattedCount}} scelto",
+          "chosen_other": "{{formattedCount}} scelti",
+          "clearDevices": "Cerca in tutti i dispositivi",
+          "clearSites": "Cerca in tutti i siti",
+          "searchSites": "Cerca siti",
+          "noSites": "Nessun sito trovato.",
+          "sitesFailed": "Impossibile caricare i siti."
+        },
         "searchFleetLogs": "Cerca i registri della flotta",
         "saveQuery": "Salva query",
-        "usingSavedFilters": "Questa ricerca usa i filtri salvati.",
+        "saveNeedsOrganization": "Scegli un’organizzazione in alto per salvare una ricerca.",
+        "saveDialog": {
+          "title": "Salva questa ricerca",
+          "description": "I suoi filtri potranno poi essere scelti in “Query salvate”.",
+          "saved": "La ricerca “{{name}}” è stata salvata."
+        },
+        "usingSavedFilters": "I filtri di questa query salvata non possono essere mostrati.",
         "customSearch": "Ricerca personalizzata",
         "savedQueries": "Query salvate",
+        "savedQuery": "Query salvata",
         "exportCsv": "Esporta CSV",
         "resultsTitle": "Risultati della ricerca",
         "loading": "Caricamento...",
@@ -2854,9 +2879,6 @@
         },
         "unknownSite": "Sito sconosciuto",
         "empty": "Nessun log corrispondeva ai filtri correnti.",
-        "pageCount": "Pagina {{page}} di {{totalPages}}",
-        "currentPage": "Pagina {{page}}",
-        "previous": "Precedente",
         "timeRange": "Intervallo di tempo",
         "endIsNow": "Adesso, finché non imposti una fine",
         "ranges": {
@@ -2864,10 +2886,11 @@
           "last24Hours": "Ultime 24 ore",
           "last7Days": "Ultimi 7 giorni",
           "last30Days": "Ultimi 30 giorni",
+          "lastHours_one": "Ultima {{formattedCount}} ora",
+          "lastHours_other": "Ultime {{formattedCount}} ore",
           "custom": "Personalizzato"
         },
         "resultsCountEstimate": "{{shown}} visualizzati su circa {{total}} (stima)",
-        "pageCountEstimate": "Pagina {{page}} di circa {{totalPages}}",
         "exportShown_one": "Esporta la {{formattedCount}} riga visualizzata (CSV)",
         "exportShown_other": "Esporta le {{formattedCount}} righe visualizzate (CSV)"
       }
