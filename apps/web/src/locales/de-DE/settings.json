@@ -125,6 +125,25 @@
         "stoppedByUser": "Von einer Person gestoppt",
         "agentDisabled": "Gestoppt, weil der Agent ausgeschaltet wurde"
       }
+    },
+    "again": {
+      "action": "Erneut ausführen",
+      "confirmTitle": "Diesen Agenten erneut ausführen?",
+      "confirmBody": "{{agent}} startet jetzt einen neuen Lauf auf {{device}}, mit den aktuellen Einstellungen des Agenten, auch dafür, was er selbst ändern darf.",
+      "confirmBodyNoRecord": "Der neue Lauf übernimmt nicht die Warnung oder Anomalie, die diesen Lauf ausgelöst hat.",
+      "sameDevice": "demselben Gerät",
+      "started": "Neuer Lauf gestartet.",
+      "failed": "Es konnte kein neuer Lauf gestartet werden.",
+      "skipped": {
+        "platformOff": "KI-Agenten sind derzeit plattformweit deaktiviert, daher wurde kein Lauf gestartet.",
+        "agentOff": "Dieser Agent ist für diese Organisation deaktiviert, daher wurde kein Lauf gestartet.",
+        "maintenance": "Das Gerät befindet sich in einem Wartungsfenster, daher wurde kein Lauf gestartet.",
+        "notCovered": "Die Einstellungen des Agenten umfassen dieses Gerät nicht, daher wurde kein Lauf gestartet.",
+        "tooSoon": "Dieser Agent lief vor zu kurzer Zeit, um jetzt erneut zu starten. Versuchen Sie es später noch einmal.",
+        "tooMany": "Dieser Agent hat bereits so viele gleichzeitige Läufe wie erlaubt. Versuchen Sie es erneut, wenn einer beendet ist.",
+        "budget": "Das KI-Budget ist aufgebraucht, daher wurde kein Lauf gestartet.",
+        "other": "Der Lauf wurde nicht gestartet ({{reason}})."
+      }
     }
   },
   "aiDataPolicy": {

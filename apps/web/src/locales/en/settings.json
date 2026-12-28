@@ -125,6 +125,25 @@
         "stoppedByUser": "Stopped by a person",
         "agentDisabled": "Stopped because the agent was switched off"
       }
+    },
+    "again": {
+      "action": "Run again",
+      "confirmTitle": "Run this agent again?",
+      "confirmBody": "{{agent}} starts a new run on {{device}} now, with the agent's current settings, including what it may change by itself.",
+      "confirmBodyNoRecord": "The new run does not carry over the alert or anomaly that started this one.",
+      "sameDevice": "the same device",
+      "started": "New run started.",
+      "failed": "Could not start a new run.",
+      "skipped": {
+        "platformOff": "AI agents are turned off platform-wide right now, so no run was started.",
+        "agentOff": "This agent is turned off for this organization, so no run was started.",
+        "maintenance": "The device is in a maintenance window, so no run was started.",
+        "notCovered": "The agent's settings do not cover this device, so no run was started.",
+        "tooSoon": "This agent ran too recently to start again now. Try again later.",
+        "tooMany": "This agent already has as many runs as it may have at once. Try again when one has finished.",
+        "budget": "The AI budget is used up, so no run was started.",
+        "other": "The run was not started ({{reason}})."
+      }
     }
   },
   "aiDataPolicy": {

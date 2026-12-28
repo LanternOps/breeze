@@ -125,6 +125,25 @@
         "stoppedByUser": "Detenida por una persona",
         "agentDisabled": "Detenida porque el agente se desactivó"
       }
+    },
+    "again": {
+      "action": "Ejecutar de nuevo",
+      "confirmTitle": "¿Ejecutar de nuevo este agente?",
+      "confirmBody": "{{agent}} inicia ahora una nueva ejecución en {{device}} con la configuración actual del agente, incluido lo que puede cambiar por sí mismo.",
+      "confirmBodyNoRecord": "La nueva ejecución no conserva la alerta o la anomalía que inició esta.",
+      "sameDevice": "el mismo dispositivo",
+      "started": "Nueva ejecución iniciada.",
+      "failed": "No se pudo iniciar una nueva ejecución.",
+      "skipped": {
+        "platformOff": "Los agentes de IA están desactivados en toda la plataforma en este momento, así que no se inició ninguna ejecución.",
+        "agentOff": "Este agente está desactivado para esta organización, así que no se inició ninguna ejecución.",
+        "maintenance": "El dispositivo está en una ventana de mantenimiento, así que no se inició ninguna ejecución.",
+        "notCovered": "La configuración del agente no incluye este dispositivo, así que no se inició ninguna ejecución.",
+        "tooSoon": "Este agente se ejecutó hace muy poco para volver a iniciarse ahora. Inténtelo más tarde.",
+        "tooMany": "Este agente ya tiene tantas ejecuciones simultáneas como se le permiten. Inténtelo de nuevo cuando termine una.",
+        "budget": "El presupuesto de IA se agotó, así que no se inició ninguna ejecución.",
+        "other": "La ejecución no se inició ({{reason}})."
+      }
     }
   },
   "aiDataPolicy": {

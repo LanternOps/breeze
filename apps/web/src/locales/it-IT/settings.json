@@ -125,6 +125,25 @@
         "stoppedByUser": "Interrotta da una persona",
         "agentDisabled": "Interrotta perché l'agente è stato disattivato"
       }
+    },
+    "again": {
+      "action": "Esegui di nuovo",
+      "confirmTitle": "Eseguire di nuovo questo agente?",
+      "confirmBody": "{{agent}} avvia ora una nuova esecuzione su {{device}}, con le impostazioni attuali dell'agente, compreso ciò che può modificare da solo.",
+      "confirmBodyNoRecord": "La nuova esecuzione non riprende l'avviso o l'anomalia che ha avviato questa.",
+      "sameDevice": "lo stesso dispositivo",
+      "started": "Nuova esecuzione avviata.",
+      "failed": "Impossibile avviare una nuova esecuzione.",
+      "skipped": {
+        "platformOff": "Gli agenti IA sono al momento disattivati per l'intera piattaforma, quindi nessuna esecuzione è stata avviata.",
+        "agentOff": "Questo agente è disattivato per questa organizzazione, quindi nessuna esecuzione è stata avviata.",
+        "maintenance": "Il dispositivo è in una finestra di manutenzione, quindi nessuna esecuzione è stata avviata.",
+        "notCovered": "Le impostazioni dell'agente non comprendono questo dispositivo, quindi nessuna esecuzione è stata avviata.",
+        "tooSoon": "Questo agente è stato eseguito troppo di recente per ripartire ora. Riprova più tardi.",
+        "tooMany": "Questo agente ha già il numero massimo di esecuzioni contemporanee. Riprova quando una sarà terminata.",
+        "budget": "Il budget IA è esaurito, quindi nessuna esecuzione è stata avviata.",
+        "other": "L'esecuzione non è stata avviata ({{reason}})."
+      }
     }
   },
   "aiDataPolicy": {
