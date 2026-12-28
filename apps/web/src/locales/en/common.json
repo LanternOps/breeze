@@ -1122,16 +1122,14 @@
         "recentResults": {
           "response": "Response",
           "time": "Time",
-          "title": "Recent Results"
+          "title_one": "Last result",
+          "title_other": "Last {{count}} results",
+          "title_many": "Last {{count}} results"
         },
         "status": {
           "degraded": "Degraded"
         },
         "time": {
-          "daysAgo": "{{count}}d ago",
-          "hoursAgo": "{{count}}h ago",
-          "justNow": "Just now",
-          "minutesAgo": "{{count}}m ago",
           "never": "Never"
         },
         "types": {
@@ -1185,7 +1183,8 @@
           "response": "Response",
           "target": "Target",
           "monitor": "Monitor",
-          "openMonitor": "Open monitor"
+          "openMonitor": "Open monitor",
+          "asset": "Network asset"
         },
         "loading": "Loading monitors...",
         "messages": {
@@ -1195,10 +1194,6 @@
           "degraded": "Degraded"
         },
         "time": {
-          "daysAgo": "{{count}}d ago",
-          "hoursAgo": "{{count}}h ago",
-          "justNow": "Just now",
-          "minutesAgo": "{{count}}m ago",
           "never": "Never"
         },
         "types": {
@@ -1208,6 +1203,7 @@
           "tcpPort": "TCP Port"
         },
         "notConverted": "Not converted",
+        "openAsset": "Open network asset",
         "regionLabel": "Network check results"
       },
       "NetworkCheckConversionBanner": {
@@ -2241,7 +2237,8 @@
           "deviceType": "Core Switch",
           "description": "High-throughput switches with multiple uplinks",
           "oidName": "System Uptime",
-          "oidDescription": "What this OID measures"
+          "oidDescription": "What this OID measures",
+          "oidSearch": "For example 1.3.6.1.2.1.1.3.0 or sysUpTime"
         },
         "oidList": "OID list",
         "oidListDescription": "Configure the OIDs that power metrics and thresholds.",
@@ -2263,10 +2260,25 @@
         "searchByOidOrName": "Search by OID or name",
         "loadingOidBrowser": "Loading OID browser...",
         "noMatchingOids": "No matching OIDs found.",
+        "oidBrowserMore": "Showing {{shown}} of {{count}} OIDs. Narrow the search to find the others.",
         "noDescriptionProvided": "No description provided.",
         "validatingOids": "Validating OIDs...",
         "saving": "Saving...",
-        "saveTemplate": "Save template"
+        "saveTemplate": "Save template",
+        "saved": "Template \"{{name}}\" saved",
+        "builtInReadOnly": "Built-in templates cannot be changed. Make a copy to change it.",
+        "readOnly": "You can read SNMP templates, but not change them.",
+        "makeCopy": "Make a copy",
+        "needsOrg": "Choose the organization that this template belongs to.",
+        "copyName": "{{name}} (copy)",
+        "unsaved": {
+          "title": "Discard unsaved changes?",
+          "message": "The changes to \"{{name}}\" are not saved. Opening another template discards them.",
+          "messageNew": "The new template is not saved. Opening another one discards it.",
+          "discard": "Discard changes",
+          "keep": "Keep editing",
+          "leave": "The changes to the SNMP template are not saved. Leave the page?"
+        }
       },
       "SNMPTemplateList": {
         "errors": {
@@ -2306,13 +2318,6 @@
           "maintenance": "Maintenance",
           "unknown": "Unknown"
         },
-        "relative": {
-          "never": "Never",
-          "justNow": "Just now",
-          "minutesAgo": "{{count}}m ago",
-          "hoursAgo": "{{count}}h ago",
-          "daysAgo": "{{count}}d ago"
-        },
         "errors": {
           "fetchAssets": "Failed to fetch monitoring assets",
           "loadDetails": "Failed to load monitoring details",
@@ -2336,10 +2341,13 @@
         "summary": {
           "configured": "Configured",
           "snmpWarnings": "SNMP Warnings",
-          "shown": "Shown"
+          "shown": "Without filters"
         },
         "assets": "Assets",
         "assetsDescription": "Unified view of SNMP polling and network checks per discovered asset.",
+        "search": "Search name or IP address",
+        "allTypes": "All types",
+        "allStates": "All statuses",
         "table": {
           "asset": "Asset",
           "overall": "Overall",
@@ -2418,6 +2426,7 @@
           "collecting": "Collecting",
           "partial": "Partial",
           "no_template": "No template",
+          "no_agent": "No agent in the site",
           "failing": "Failing",
           "paused": "Paused",
           "never_polled": "Never polled",
@@ -3272,7 +3281,10 @@
     },
     "onedrive": {
       "presetLabel": "Reporting OneDrive state",
-      "empty": "No devices are reporting OneDrive state yet. Enable the OneDrive Helper feature on a configuration policy and assign it to your devices — they report on the next heartbeat after the policy applies.",
+      "description": "OneDrive across your devices: sign-in, Known Folder Move protection and library mount drift.",
+      "emptyTitle": "No devices are reporting OneDrive state yet",
+      "empty": "Enable the OneDrive Helper feature on a configuration policy and assign it to your devices. They report on the next heartbeat after the policy applies.",
+      "openPolicies": "Open configuration policies",
       "deviceLoading": "Loading OneDrive state…",
       "deviceLoadFailed": "The OneDrive state could not be loaded",
       "deviceEmpty": "No OneDrive state reported yet — the agent reports on its next heartbeat after a policy applies.",
@@ -3300,11 +3312,11 @@
         "redirected": "{{redirected}}/{{total}} redirected"
       },
       "filters": {
-        "kfmProtected": "KFM protected",
-        "kfmGap": "KFM gap",
+        "kfmProtected": "Known Folder Move: protected",
+        "kfmGap": "Known Folder Move: not protected",
         "hasDrift": "Has drift",
-        "kfmFolders": "KFM folders reported",
-        "kfmRedirected": "KFM folders redirected"
+        "kfmFolders": "Known Folder Move: folders reported",
+        "kfmRedirected": "Known Folder Move: folders redirected"
       },
       "driftReasons": {
         "not_mounted": "Not mounted",
@@ -3585,6 +3597,8 @@
       "threats": "threats",
       "incidents": "incidents",
       "devices": "devices",
+      "networkAssets": "network assets",
+      "networkChecks": "network checks",
       "recommendations": "recommendations",
       "updateRings": "update rings",
       "installs": "installs",

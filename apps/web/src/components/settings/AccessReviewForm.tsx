@@ -2,6 +2,8 @@ import { i18n } from '@/lib/i18n';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { useMemo, useState, useEffect } from 'react';
+import { Dialog } from '../shared/Dialog';
+import { useDiscardGuard } from './useDiscardGuard';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -50,7 +52,7 @@ export default function AccessReviewForm({
   const {
     register,
     handleSubmit,
-    formState: { errors, isSubmitting },
+    formState: { errors, isDirty, isSubmitting },
     reset,
     watch,
     trigger
@@ -71,10 +73,11 @@ export default function AccessReviewForm({
 
   useEffect(() => {
     if (isOpen) {
+      reset();
       setStep(0);
       setReviewerQuery('');
     }
-  }, [isOpen]);
+  }, [isOpen, reset]);
 
   // The chosen reviewer stays in the list, so a search never hides the choice.
   const filteredReviewers = useMemo(() => {
@@ -89,12 +92,11 @@ export default function AccessReviewForm({
     });
   }, [reviewerId, reviewerQuery, reviewers]);
 
-  const handleClose = () => {
-    reset();
-    setStep(0);
-    setReviewerQuery('');
-    onCancel?.();
-  };
+  const { requestClose, discardDialog } = useDiscardGuard({
+    dirty: isDirty,
+    busy: isLoading,
+    onClose: () => onCancel?.()
+  });
 
   const handleNext = async () => {
     if (step === 0) {
@@ -111,8 +113,8 @@ export default function AccessReviewForm({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 px-4 py-8">
-      <div className="w-full max-w-lg rounded-lg border bg-card p-6 shadow-xs">
+    <>
+      <Dialog open onClose={requestClose} title={t('accessReviewForm.createAccessReview')} alignTop dismissOnBackdrop={!isDirty} className="my-auto p-6">
         <div className="space-y-1">
           <h2 className="text-lg font-semibold">{t('accessReviewForm.createAccessReview')}</h2>
           <p className="text-sm text-muted-foreground">
@@ -256,7 +258,7 @@ export default function AccessReviewForm({
           <div className="flex flex-wrap items-center justify-end gap-3 pt-2">
             <button
               type="button"
-              onClick={handleClose}
+              onClick={requestClose}
               className="h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground transition hover:text-foreground"
             >
               {t('accessReviewForm.cancel')}</button>
@@ -289,7 +291,8 @@ export default function AccessReviewForm({
             )}
           </div>
         </form>
-      </div>
-    </div>
+      </Dialog>
+      {discardDialog}
+    </>
   );
 }

@@ -2328,7 +2328,7 @@
     }
   },
   "auditBaselinesAuditBaselinesPage": {
-    "title": "Baseline di audit",
+    "title": "Linee di base di conformità",
     "description": "Definisci baseline di conformità, valuta il drift dei dispositivi ed esegui remediation con workflow vincolati ad approvazione.",
     "tabs": {
       "dashboard": "Dashboard",
@@ -2344,6 +2344,8 @@
     "messages": {
       "invalidJson": "JSON non valido nelle impostazioni",
       "saveFailed": "Impossibile salvare la baseline",
+      "saved": "Baseline “{{name}}” salvata.",
+      "chooseOrg": "Scegliere l’organizzazione a cui è destinata questa baseline.",
       "genericError": "Si è verificato un errore"
     },
     "fields": {
@@ -2370,6 +2372,12 @@
     },
     "activeHelp": "(Può essere attiva una sola baseline per tipo OS)",
     "templateDefaultsHelp": "Lascia vuoto per usare i valori predefiniti del modello",
+    "changeOs": {
+      "title": "Passare a {{next}}?",
+      "message": "Le impostazioni che hai digitato sono per {{current}}. {{next}} richiede le proprie: il campo delle impostazioni viene reimpostato e il testo digitato viene rimosso.",
+      "confirm": "Passa a {{next}}",
+      "keep": "Mantieni {{current}}"
+    },
     "actions": {
       "cancel": "Annulla",
       "update": "Aggiorna",
@@ -2379,12 +2387,20 @@
   "auditBaselinesBaselineList": {
     "messages": {
       "fetchFailed": "Impossibile recuperare le baseline",
-      "toggleFailed": "Impossibile attivare/disattivare la baseline"
+      "toggleFailed": "Impossibile attivare/disattivare la baseline",
+      "activated": "“{{name}}” è ora attiva.",
+      "deactivated": "“{{name}}” non è più attiva.",
+      "noPermission": "Non si dispone dell’autorizzazione per modificare le baseline."
     },
     "loading": "Caricamento baseline...",
     "actions": {
       "newBaseline": "Nuova baseline",
       "edit": "Modifica"
+    },
+    "activate": {
+      "title": "Rendere “{{name}}” la baseline attiva?",
+      "message": "In questo modo si disattiva {{others}}: un’organizzazione ha una sola baseline attiva per sistema operativo.",
+      "confirm": "Attiva"
     },
     "baselineCount": "{{count}} baseline",
     "baselineCount_one": "{{count}} baseline",
@@ -2422,12 +2438,7 @@
     "messages": {
       "fetchFailed": "Impossibile recuperare la baseline"
     },
-    "loading": "Caricamento baseline...",
-    "backToAuditBaselines": "Torna a Baseline di audit",
-    "breadcrumbs": {
-      "auditBaselines": "Baseline di audit",
-      "baseline": "Baseline"
-    },
+    "backToAuditBaselines": "Torna alle linee di base di conformità",
     "status": {
       "active": "Attiva",
       "inactive": "Inattiva"
@@ -2500,7 +2511,8 @@
       "action": "Crea o applica una baseline"
     },
     "cards": {
-      "devicesEvaluated": "Dispositivi valutati",
+      "results": "Risultati",
+      "resultsHint": "Uno per ogni dispositivo e baseline",
       "compliant": "Conformi",
       "nonCompliant": "Non conformi",
       "averageScore": "Punteggio medio"
@@ -2533,6 +2545,7 @@
       "fetchDevicesFailed": "Impossibile recuperare i dispositivi",
       "dryRunFailed": "Simulazione fallita",
       "createApprovalFailed": "Impossibile creare la richiesta di approvazione",
+      "requested": "Approvazione richiesta.",
       "processDecisionFailed": "Impossibile elaborare la decisione",
       "applyFailed": "Impossibile applicare la baseline",
       "genericError": "Si è verificato un errore",
@@ -2554,6 +2567,7 @@
       "status": "Stato"
     },
     "windowsOnlyNotice": "L'applicazione è disponibile solo per le baseline Windows, quindi l'anteprima delle modifiche è disattivata per questa baseline.",
+    "noPermission": "Non si dispone dell’autorizzazione per applicare una baseline ai dispositivi.",
     "selectedDevices": "{{selected}} di {{total}} dispositivi selezionati",
     "actions": {
       "previewChanges": "Anteprima modifiche",

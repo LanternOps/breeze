@@ -1,5 +1,11 @@
 // Client-side filter, search and fixed sort order for the printers supplies table.
-import { PRINTER_THRESHOLDS, type PrinterFleetRow, type PrinterState, type PrinterSupplyView } from '@breeze/shared';
+import {
+  PRINTER_THRESHOLDS,
+  type PrinterFleetRow,
+  type PrinterState,
+  type PrinterSupplyView,
+  type PrinterUsageOrg,
+} from '@breeze/shared';
 
 export type PrinterStateFilter = 'all' | 'monitored' | 'attention' | 'runs_out_soon' | 'not_reporting' | 'not_monitored';
 export type PrinterFilters = { state: PrinterStateFilter; siteId: string | null; query: string };
@@ -29,17 +35,43 @@ export function matchesStateFilter(row: PrinterFleetRow, filter: PrinterStateFil
   }
 }
 
-function matchesQuery(row: PrinterFleetRow, needle: string): boolean {
-  return [row.name, row.orgName, row.siteName, row.model, row.serialNumber, row.ipAddress]
-    .some((value) => value !== null && value.toLowerCase().includes(needle));
-}
+const contains = (values: ReadonlyArray<string | null | undefined>, needle: string): boolean =>
+  values.some((value) => value?.toLowerCase().includes(needle));
+
+const searched = (row: PrinterFleetRow) => [row.name, row.orgName, row.siteName, row.model, row.serialNumber, row.ipAddress];
 
 export function filterPrinters(rows: readonly PrinterFleetRow[], filters: PrinterFilters): PrinterFleetRow[] {
   const needle = filters.query.trim().toLowerCase();
   return rows.filter((row) =>
     matchesStateFilter(row, filters.state)
     && (filters.siteId === null || row.siteId === filters.siteId)
-    && (needle === '' || matchesQuery(row, needle)));
+    && (needle === '' || contains(searched(row), needle)));
+}
+
+/**
+ * The usage report under the same state and search as the supplies list. The
+ * report carries no state, so it is taken from the printer's row in `rows`; the
+ * totals of an organization are those of the rows that are left. The site is
+ * the request's own scope.
+ */
+export function filterUsage(orgs: readonly PrinterUsageOrg[], rows: readonly PrinterFleetRow[], filters: PrinterFilters): PrinterUsageOrg[] {
+  const needle = filters.query.trim().toLowerCase();
+  if (filters.state === 'all' && needle === '') return [...orgs];
+  const byAsset = new Map(rows.map((row) => [row.assetId, row]));
+  return orgs.flatMap((org) => {
+    const printers = org.printers.filter((printer) => {
+      const row = byAsset.get(printer.assetId);
+      if (filters.state !== 'all' && !(row && matchesStateFilter(row, filters.state))) return false;
+      return needle === '' || contains([printer.name, printer.serialNumber, printer.siteName, org.orgName, ...(row ? searched(row) : [])], needle);
+    });
+    return printers.length === 0 ? [] : [{
+      ...org,
+      printers,
+      totalPages: printers.reduce((sum, printer) => sum + printer.pages, 0),
+      printerCount: new Set(printers.map((printer) => printer.assetId)).size,
+      replacements: printers.reduce((sum, printer) => sum + printer.replaced.length, 0),
+    }];
+  });
 }
 
 const STATE_ORDER: Record<PrinterState, number> = {
