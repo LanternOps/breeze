@@ -23,8 +23,8 @@ verified unless it says **assumed**. Nothing was run: no browser, no measurement
   not linked to a device, and Discovery exists to handle the others (section 4).
 - With All organizations in view, the list shows the assets of every organization the person can
   open. Each row names its organization and its site, and both are links.
-- One new read serves Discovery and Monitoring. Printers keeps the read it has.
-- No new table, no migration, no agent change. Old addresses keep working.
+- One new read serves Discovery and Monitoring, and Printers keeps the read it has. No new table, no
+  migration, no agent change. Old addresses keep working.
 
 ## 2. What a technician wants to do
 
@@ -55,9 +55,7 @@ verified unless it says **assumed**. Nothing was run: no browser, no measurement
   and the record page `/devices/network/<id>`.
 - `DiscoveredAssetList.tsx` also exports the asset types, labels and mappers (`typeConfig`,
   `approvalStatusConfig`, `mapAsset`, `toDetail`). About twenty files import them from there.
-- `components/snmp/` holds the SNMP template list and its editor, which `/monitoring` mounts as its
-  Templates tab. It lists templates, not assets, so it stays as it is. `/snmp` redirects to
-  `/monitoring`.
+- `components/snmp/` holds the Templates tab of `/monitoring`. It lists templates, not assets, and stays.
 - `lib/routeScope.ts` marks `/discovery` and `/monitoring` as `org-required`, and
   `/monitoring/printers` as `org-or-all`. The line under the header follows it.
 
@@ -108,17 +106,13 @@ old order, `sort=-name`; the shared list writes `sort=name.desc`.
 | What breaks | The network class would have to show pending, dismissed and linked assets, so device counts change everywhere and a linked asset appears beside its own device | Chip counts on Discovery get fewer (section 5.3) | Nothing |
 | What stays wrong | Asset actions (approve, dismiss, SNMP) sit among device actions that do not fit | None of the questions in section 2 | Three definitions of one object, against rule 1 of `docs/agents/ui-coherence.md` |
 
-**Recommendation: B.** The reasons against A, all verified in `services/deviceListQuery/`:
+**Recommendation: B.** Against A, verified in `services/deviceListQuery/`: the network class holds only
+approved assets without a linked device, while Discovery also needs the pending, dismissed and linked
+ones. The status of a network row there cannot be filtered or sorted. Device groups, scripts and
+patches do not apply to an asset, and approval does not apply to a device.
 
-- The network class holds only approved assets without a linked device. Pending, dismissed and linked
-  assets are most of Discovery's work.
-- The status of a network row there cannot be filtered or sorted, and the extra column groups
-  (projections) are for agent devices only.
-- Device groups, scripts, patches and maintenance do not apply to an asset, and approval does not
-  apply to a device.
-
-The two lists answer different questions. The Devices list says "what do we manage", the asset list
-says "what is on the networks". Both open the same record. The Devices list does not change.
+The Devices list says "what do we manage", the asset list says "what is on the networks". Both open
+the same record. The Devices list does not change.
 
 ## 5. The shared list
 
@@ -131,10 +125,8 @@ New folder `components/networkAssets/`:
 | `NetworkAssetListView.tsx` | The list: `ObjectList` with the columns, filter bar and actions below. A page gives it a list id, starting columns, starting order, a source and a hash prefix |
 | `assetTypes.ts` | Types, labels and mappers, moved out of `DiscoveredAssetList.tsx` |
 | `networkAssetColumns.tsx` | Every column, once |
-| `networkAssetFilters.ts` | The fields and one-click filters, as `monitoring/monitorFilterCatalog.ts` does |
-| `networkAssetActions.ts` | The row and bulk actions, from today's row menu |
-| `networkAssetSource.ts` | The server source for Discovery and Monitoring |
-| `legacyAssetKeys.ts` | What each old address key means now |
+| `networkAssetFilters.ts`, `legacyAssetKeys.ts` | The filter fields and one-click filters; what each old address key means now |
+| `networkAssetActions.ts`, `networkAssetSource.ts` | The row and bulk actions, from today's row menu; the server source for Discovery and Monitoring |
 
 One row type, `NetworkAssetListRow`, lives in `packages/shared`. Printer facts are an optional part
 of it, so a printer cell and an asset cell are the same code on every page.
@@ -189,16 +181,14 @@ All existing, none new:
 | Action | Where | Permission |
 |---|---|---|
 | Open the record; quick view (Discovery) | Row | `devices:read` |
-| Open the asset's web page | Row | `devices:execute` and `remote:access` |
+| Open the asset's web page (today's `NetworkAssetWebUiButton`, in a narrow column of its own) | Row | `devices:execute` and `remote:access` |
 | Monitoring settings | Row | `devices:read` to open, as now |
 | Pause, resume, disable SNMP | Row | `devices:write` |
 | Approve, dismiss | Row and bulk (Discovery) | `devices:write`; the bulk routes ask for MFA as now |
 
 - Bulk works on ticked rows, at most 200, across pages. "All matching" is not offered for approve and
   dismiss: nobody should approve rows they have not seen.
-- Monitoring and Printers have no bulk action today and get none here, so their rows have no
-  checkboxes.
-- A person limited to some sites sees the assets of those sites only, as now.
+- Monitoring and Printers have no bulk action today and get none, so their rows have no checkboxes.
 
 ## 6. Page by page
 
@@ -230,13 +220,7 @@ All existing, none new:
   answer stays limited to 2,000 printers, with today's notice.
 - `ObjectList` warns developers when a static source is longer than a page. It gets a small setting
   for a source that is whole on purpose.
-- **Usage** stays its own table: it is a report grouped by customer, not a list of assets. It uses the
-  same filter as Supplies.
-
-### 6.4 Devices, site and organization records
-
-No change. Their links to the three pages keep working. In the last part the links are written in the
-new form.
+- **Usage** stays its own table, a report grouped by customer. It uses the same filter as Supplies.
 
 ## 7. Addresses
 
@@ -258,7 +242,8 @@ history entry.
 | `/monitoring/printers#usage&period=&from=&to=` | Unchanged |
 
 A link with a site still switches the header to that site's organization first
-(`hooks/useSiteFromHash.ts`). The shared list gets one addition: a map of old sort names, read
+(`hooks/useSiteFromHash.ts`). The links on site and organization records keep working and are written in
+the new form in the last part. The shared list gets one addition: a map of old sort names, read
 together with `legacyFilterKeys`.
 
 ## 8. The API
@@ -293,9 +278,8 @@ The new reads use `resolveAnalyticsOrgScope`, as Printers does, the site rules o
 their answers for the users named in section 3.2.
 
 **Tables and migrations:** none. If a part finds it needs an index, that is its own small migration.
-
-**Older agents:** nothing changes for them. No command, message or result is new. An asset scanned by
-an older agent may lack a model, web pages or table values; the cell shows a missing value, as now.
+**Older agents:** nothing changes for them; no command, message or result is new. Where an older agent
+reported no model or web page, the cell shows a missing value, as now.
 
 ## 9. What goes away
 
@@ -308,51 +292,47 @@ an older agent may lack a model, web pages or table values; the cell shows a mis
 | The page-wide "Choose an organization" on Discovery | The same message inside the tabs that need it |
 | The lines of these files in `lib/__tests__/baselines/` | Nothing |
 
-No page, database table or route goes away, so no redirect is needed. If the owner merges the pages
-(question 1), that is a later change with its own redirect.
+No page, database table or route goes away, so no redirect is needed. Merging the pages (question 1)
+would be a later change with its own redirect.
 
 ## 10. Parts
 
 Each part is one pull request of at most about 800 changed lines, tests included. Language files count
-extra: each new text is needed in every language. Parts 4, 5 and 6 can be done at the same time.
+extra: each new text is needed in every language.
 
-```
-1 read ──┬─ 2 summary and bulk ─────────────┐
-         └─ 3 shared list ─┬─ 4 Discovery ──┼─ 7 all organizations ─ 8 clean-up
-                           ├─ 5 Monitoring ─┤
-                           └─ 6 Printers ───┘
-```
-
-Parts 4 and 5 also need part 2, for their numbers. Until part 7 both pages still ask for an
-organization, so each step can be released.
+**Order:** 1 first. Then 2 and 4 at the same time; 3 at any time. 5 after 4. Then 6, 7 and 8 at the
+same time (6 and 7 need 2 and 5; 8 needs 5). Then 9, then 10. Parts that run at the same time share no
+file. Until part 9 Discovery and Monitoring still ask for an organization, so each step can be released.
 
 | Part | Owns these files |
 |---|---|
-| **1. The read** | `packages/shared`: `types/networkAssetList.ts`, `validators/networkAssetList.ts`, `utils/snmpCollection.ts`. API: `services/networkAssetList/**`, `routes/networkAssets.ts`, its line in `index.ts` |
-| **2. Summary and bulk** | `services/networkAssetSummary.ts`, `routes/networkAssetsSummary.ts`, its line in `index.ts` (after part 1), the two bulk routes in `routes/discovery.ts` |
-| **3. The shared list** | `components/networkAssets/**`, `components/shared/list/**` and `components/shared/filter/legacyFilterKeys.ts` (old sort names, whole static source), the new language file `networkAssets.json`. `DiscoveredAssetList.tsx`: its types move out and are exported again from there, so no importer changes |
-| **4. Discovery** | `components/discovery/DiscoveredAssetList*`, the Assets tab in `DiscoveryPage.tsx`, `useDiscoveryFilters`, `discovery.json`, checklist `discovery.md` |
-| **5. Monitoring** | `MonitoringAssetsDashboard*`, the Assets tab in `MonitoringPage.tsx`, `monitoringHash.ts`, `common.json`, checklist `monitoring.md` |
-| **6. Printers** | `components/monitoring/printers/**`, `monitoring.json`, `e2e-tests/tests/printer-supplies.spec.ts`, checklist `monitoring-printers.md` |
-| **7. All organizations** | `DiscoveryPage.tsx`, `MonitoringPage.tsx` (tabs, header buttons), `lib/routeScope.ts`, the texts it needs in `networkAssets.json` |
-| **8. Clean-up** | Links (`lib/siteLinks.ts`, `lib/orgLinks.ts`), imports that still use the old type exports, `NetworkAssetRowActions*`, the baselines, a new guard test, `docs/agents/ui-coherence.md` |
+| **1. The read**: scope, search, order, pages | `packages/shared`: `types/networkAssetList.ts`, `validators/networkAssetList.ts`, `utils/snmpCollection.ts`. API: `services/networkAssetList/**`, `routes/networkAssets.ts`, its line in `index.ts`. `filter.ts` refuses every field for now |
+| **2. Filter and summary** | After part 1: `services/networkAssetList/filter.ts` and `summary.ts`, `routes/networkAssets.ts` |
+| **3. Bulk over several customers** | The two bulk routes in `routes/discovery.ts` and their tests |
+| **4. Columns** | `components/networkAssets/`: `assetTypes.ts`, `networkAssetColumns.tsx`. `components/shared/list/**` and `components/shared/filter/legacyFilterKeys.ts` (old sort names, whole static source). The new language file `networkAssets.json`. The types in `DiscoveredAssetList.tsx`, which exports them again, so no importer changes |
+| **5. Filters, actions, the list** | The other files of `components/networkAssets/`, `networkAssets.json` |
+| **6. Discovery** | `DiscoveredAssetList*`, the Assets tab in `DiscoveryPage.tsx`, `useDiscoveryFilters`, `discovery.json`, checklist `discovery.md` |
+| **7. Monitoring** | `MonitoringAssetsDashboard*`, the Assets tab in `MonitoringPage.tsx`, `monitoringHash.ts`, `common.json`, checklist `monitoring.md` |
+| **8. Printers** | `components/monitoring/printers/**`, `monitoring.json`, `e2e-tests/tests/printer-supplies.spec.ts`, checklist `monitoring-printers.md` |
+| **9. All organizations** | `DiscoveryPage.tsx`, `MonitoringPage.tsx` (tabs, header buttons), `lib/routeScope.ts`, `networkAssets.json` |
+| **10. Clean-up** | `lib/siteLinks.ts`, `lib/orgLinks.ts`, imports that still use the old type exports, `NetworkAssetRowActions*`, the baselines, a new guard test, `docs/agents/ui-coherence.md` |
 
-The checklists are in `docs/testing/ui-coherence/monitoring-discovery/`.
+The checklists are in `docs/testing/ui-coherence/monitoring-discovery/`. Tests and a short walk:
 
-### Tests and browser walk
-
-| Part | Tests | Short walk |
+| Part | Tests | Browser walk |
 |---|---|---|
-| 1 | Integration, with two partners, two organizations and two sites: only own rows; `orgId` and `siteId` narrow; a person limited to one site sees that site. Every sort in both directions, with ties across a page break. Every filter field. Unknown field and sort give 400. The collection rule: SQL and function agree | None; call the route once per sort |
-| 2 | Summary equals the total of the list with the same filter. Bulk with assets of two organizations; one asset out of reach changes nothing; 201 ids refused | None |
-| 3 | Each column's cell with full and with missing values. Organization only with All organizations. Each old key and old sort, alone and together. The tab name in the hash survives a change of page. Actions hidden without the permission | None; not mounted yet |
-| 4 | Pending filter, two pages of ticks, one approve. `?asset=` for an asset on another page. Old Discovery links | Open a site's assets from its record, filter Pending, approve two, reload, go Back |
-| 5 | Each tile equals its list. `all=1`. An added asset is visible afterwards. Old Monitoring links | Press each tile, sort by Collection, pause SNMP on a row, open its settings |
-| 6 | Order with no sort is attention first. A card equals its list. The CSV has the filtered rows. Usage follows the filter | Sort by Runs out, turn to page 2, open Usage, go Back, export |
-| 7 | Each tab with All organizations: list or message, and no request that needs an organization. Bulk over two organizations. The header line | Choose All organizations, search a MAC, open the organization from the row, go Back, open each tab, choose one organization |
-| 8 | Guard: no table of network assets outside the shared list. Link producers give addresses the page reads | The network links of a site and an organization record |
+| 1 | Integration, with two partners, two organizations and two sites: only own rows; `orgId` and `siteId` narrow; a person limited to one site sees that site. Every sort both ways, with ties across a page break. An unknown sort gives 400. The collection rule: SQL and function agree | None; call the route once per sort |
+| 2 | Every filter field; an unknown one gives 400. Each summary number equals the total of its list | None; call the route once per field |
+| 3 | Assets of two organizations in one call; one asset out of reach changes nothing; 201 ids refused | None; part 9 walks it |
+| 4 | Each cell with full and with missing values. Organization only with All organizations. Old sort names | None; not mounted yet |
+| 5 | Each old key, alone and together. The tab name in the hash survives a change of page. Actions hidden without the permission | None; not mounted yet |
+| 6 | Two pages of ticks, one approve. `?asset=` for an asset on another page. Old Discovery links | Open a site's assets from its record, filter Pending, approve two, reload, go Back |
+| 7 | Each tile equals its list. `all=1`. An added asset is visible afterwards. Old Monitoring links | Press each tile, sort by Collection, pause SNMP on a row, open its settings |
+| 8 | With no sort, attention first. A card equals its list. The CSV has the filtered rows. Usage follows the filter | Sort by Runs out, turn to page 2, open Usage, go Back, export |
+| 9 | Each tab with All organizations: list or message, and no request that needs an organization. The header line | Choose All organizations, search a MAC, open the organization from the row, go Back, approve assets of two customers, open each tab |
+| 10 | Guard: no table of network assets outside the shared list. Link producers give addresses the page reads | The network links of a site and an organization record |
 
-Parts 4 to 7 are also checked at phone width, and with a person who may only read.
+Parts 6 to 9 are also checked at phone width, and with a person who may only read.
 
 ## 11. Owner questions
 
