@@ -81,6 +81,15 @@ Lab checks owed before the next tag:
 - **Redis may use less memory** (#15422). Five internal queues that nothing read are emptied after the first start.
 - **The browser security API is removed** (#13524, #15096). Every `/api/v1/browser-security/*` request answers 404, as announced in v0.132.0, and the AI and MCP tools `get_browser_security` and `manage_browser_policy` are gone. There is no direct replacement; software inventory and software policies still cover browser applications. **Check your flows before the upgrade:** remove every step that calls one of the two tools, and take `get_browser_security` out of the tool list of every `ai` step. Such a step does not only fail: it pauses the whole flow, so its other steps stop running too, until you remove the step or the tool and enable the flow again. A name left in an AI agent's tool list has no effect. If the custom tool list of an AI model names one of them, the next change to that list is refused until you delete the name; the message says which one. The tables stay, with their data. The queue `browser-policy-evaluation` is emptied after the first start.
 
+### AI assistant and MCP permissions
+
+- **Some AI and MCP actions now need the same permission as the page or API that does the same thing** (#15523). People whose role lacks the permission can no longer do these through the AI assistant or MCP. With the built-in roles:
+  - DNS policy changes need `organizations:write`: Org Admin and Org Technician lose them.
+  - Report data needs `reports:export`: the technician and viewer roles lose it.
+  - Disk cleanup previews, IOC sweep previews and log correlation detection need `devices:execute`: the viewer and security approver roles lose them.
+  - Invoice pay links need `invoices:send`: no built-in role loses them. Check your custom roles.
+- **Check flows that use one of these actions** (#15523). If the person who enabled the flow lacks the permission, its next run fails and the flow pauses. Have someone who has the permission enable it again.
+
 ## Known issues (fold into the release body)
 
 ## Features / API
