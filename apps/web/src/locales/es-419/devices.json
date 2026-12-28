@@ -416,6 +416,7 @@
     "moveDevice": "Mover dispositivo"
   },
   "deviceActions": {
+    "lockUnavailable": "No se puede bloquear: {{reasons}}",
     "moreActions": "Más acciones",
     "unavailable": {
       "offline": "El dispositivo está fuera de línea",
@@ -457,6 +458,12 @@
         "title": "Apagar dispositivo",
         "message": "¿Está seguro de que desea apagar {{hostname}}? El dispositivo se desconectará y será necesario volver a encenderlo manualmente.",
         "confirm": "Apagar"
+      },
+      "lock": {
+        "title": "Bloquear dispositivo",
+        "message": "¿Bloquear la pantalla de {{hostname}}? La persona que tiene la sesión iniciada debe volver a escribir su contraseña. No se cierra nada.",
+        "messageOffline": "{{hostname}} no está en línea. Solo se bloquea si vuelve a conectarse en {{minutes}} minutos; después, el bloqueo caduca y no se ejecuta nunca.",
+        "confirm": "Bloquear"
       },
       "exitMaintenance": {
         "title": "Finalizar mantenimiento",
@@ -594,10 +601,16 @@
     }
   },
   "deviceAlertHistory": {
+    "anyStatus": "Todos los estados excepto descartadas",
     "failedToFetchAlertHistory": "No se pudo recuperar el historial de alertas",
+    "from": "Desde",
     "loadingAlertHistory": "Cargando historial de alertas...",
+    "newestShown": "Se muestran las {{count}} alertas más recientes. Hay más.",
+    "noneMatch": "Ninguna alerta de este dispositivo coincide con el filtro.",
     "retry": "Reintentar",
     "alertHistory": "Historial de alertas",
+    "showMore": "Mostrar más",
+    "statusFilter": "Estado",
     "to": "a",
     "apply": "Aplicar",
     "clear": "Limpiar",
@@ -775,6 +788,7 @@
     "loadingDevices": "Cargando dispositivos...",
     "deviceComparison": "Comparación de dispositivos",
     "exportPdf": "Exportar PDF",
+    "pdfWindowBlocked": "El navegador bloqueó la ventana con el PDF. Permita las ventanas emergentes de este sitio y exporte de nuevo.",
     "exportCsv": "Exportar CSV",
     "linkCopied": "Enlace copiado",
     "shareLink": "Compartir enlace",
@@ -823,16 +837,6 @@
     "deviceCount_other": "dispositivos {{count}}",
     "values": {
       "device": "Dispositivo"
-    },
-    "status": {
-      "online": "En línea",
-      "offline": "Desconectado",
-      "maintenance": "Mantenimiento",
-      "decommissioned": "Quitado",
-      "quarantined": "En cuarentena",
-      "updating": "Actualizando",
-      "pending": "Pendiente",
-      "unknown": "Desconocido"
     },
     "operatingSystems": {
       "windows": "Windows",
@@ -1556,7 +1560,8 @@
     "move": {
       "done": "{{device}} se movió de {{source}} a {{target}}.",
       "notKnown": "No llegó ninguna respuesta, así que no se sabe si {{device}} se movió de {{source}} a {{target}}. Los grupos se están leyendo de nuevo.",
-      "inBoth": "{{device}} ahora está en {{target}} y sigue en {{source}}: {{reason}}"
+      "inBoth": "{{device}} ahora está en {{target}} y sigue en {{source}}: {{reason}}",
+      "menuLabel": "Mover {{device}} a otro grupo"
     },
     "loadingGroupMembership": "Cargando los miembros del grupo...",
     "failedToLoadGroupMembership": "No se pudieron cargar los miembros del grupo",
@@ -1626,6 +1631,7 @@
     "deleteGroup2": "Eliminar grupo",
     "applyPolicyToGroups": "Aplicar política a grupos",
     "policy2": "Política",
+    "noPolicy": "Sin política",
     "selectAPolicy": "Seleccione una política",
     "applying": "Aplicando...",
     "ownerFilterAll": "Todos los grupos",
@@ -1983,10 +1989,21 @@
     "linkAsMultiBoot": "Enlace como arranque múltiple",
     "toGroupThemWhenOnlyOne": "para agruparlos. Cuando solo hay un perfil en línea, los hermanos que se esperan fuera de línea se ubican debajo de él en la lista de dispositivos como pequeñas franjas: cada dispositivo sigue siendo un punto final completamente administrado con su propio inventario e historial.",
     "profiles": "perfiles",
+    "guests_one": "{{count}} invitado",
+    "guests_other": "{{count}} invitados",
     "unlinkThisDevice": "Desvincular este dispositivo",
     "removeLink": "Quitar enlace",
     "vmHostTitle": "Host de VM + invitados",
     "multibootTitle": "Perfiles de arranque vinculados",
+    "confirmUnlink": {
+      "title": "¿Desvincular este dispositivo?",
+      "host_one": "Este dispositivo es el host: se quita todo el grupo y también se desvincula {{count}} dispositivo más. Todos siguen administrados.",
+      "host_other": "Este dispositivo es el host: se quita todo el grupo y también se desvinculan otros {{count}} dispositivos. Todos siguen administrados.",
+      "last": "Solo queda otro dispositivo en este grupo: se quita todo el grupo. Ambos dispositivos siguen administrados.",
+      "message_one": "Este dispositivo sale del grupo; {{count}} dispositivo más sigue vinculado. Puedes volver a vincularlo más adelante.",
+      "message_other": "Este dispositivo sale del grupo; otros {{count}} dispositivos siguen vinculados. Puedes volver a vincularlo más adelante.",
+      "confirm": "Desvincular"
+    },
     "profile": "Perfil",
     "role": "Rol",
     "roleHost": "Anfitrión",
@@ -2287,6 +2304,8 @@
     "confirm": {
       "install": "Instalar",
       "title": "Aplicar parches pendientes",
+      "titleOne": "¿Instalar este parche?",
+      "messageOne": "¿Instalar {{name}} en este dispositivo? Es posible que el dispositivo se reinicie.",
       "message_one": "¿Poner en cola la instalación de {{count}} parche en este dispositivo? Es posible que sea necesario reiniciar.",
       "message_other": "¿Poner en cola la instalación de {{count}} parches en este dispositivo? Es posible que sea necesario reiniciar."
     },
@@ -2519,6 +2538,7 @@
       "policy_override": "Anulación de política"
     },
     "recentEvents": "Eventos de las últimas 24 horas",
+    "newestShown": "Se muestran los {{shown}} eventos más recientes de {{count}}.",
     "summary": {
       "activePolicies": "Políticas activas",
       "blocked24h": "Bloqueado (24h)",
@@ -2702,6 +2722,8 @@
       "runAs": "Contexto de ejecución",
       "startedAt": "Comenzó en"
     },
+    "newestShown": "Se muestran las {{count}} ejecuciones de scripts más recientes; las anteriores no aparecen aquí.",
+    "runsOf": "Ejecuciones de {{name}}",
     "noOutput": "Sin salida",
     "output": "Salida",
     "queuedExpires": "Vence {{when}}",
@@ -2862,6 +2884,12 @@
       "reopen": "Reabrir"
     },
     "available": "Disponible",
+    "confirm": {
+      "title": "¿Instalar la corrección?",
+      "one": "Se instala en este dispositivo el parche que corrige {{cve}}. Es posible que el dispositivo se reinicie.",
+      "group_one": "Se instala en este dispositivo el parche para {{count}} hallazgo en {{name}}. Es posible que el dispositivo se reinicie.",
+      "group_other": "Se instalan en este dispositivo los parches para {{count}} hallazgos en {{name}}. Es posible que el dispositivo se reinicie."
+    },
     "emptyAll": "No se detectaron vulnerabilidades en este dispositivo.",
     "emptyOpen": "No se detectaron vulnerabilidades abiertas en este dispositivo.",
     "emptyStatus": "No hay vulnerabilidades {{status}} en este dispositivo.",
@@ -2876,13 +2904,14 @@
     "hideFindings": "Ocultar resultados",
     "knownExploited": "Conocido Explotado",
     "modal": {
-      "acceptTitle": "Aceptar Título",
+      "acceptTitle": "Aceptar el riesgo de {{cve}}",
       "acceptedUntil": "Aceptado hasta",
-      "mitigateTitle": "Mitigar título",
+      "mitigateTitle": "Marcar {{cve}} como mitigada",
       "mitigationNote": "Nota de mitigación",
       "reason": "Razón"
     },
     "noPatchAvailable": "No hay parche disponible",
+    "noneShown": "Ninguna vulnerabilidad coincide con el número elegido.",
     "patch": "Parche",
     "patchAvailable": "Parche disponible",
     "severity": {
@@ -2892,6 +2921,7 @@
       "medium": "Medio",
       "unknown": "Desconocido"
     },
+    "showAll": "Mostrar todas",
     "showFindings": "Mostrar hallazgos",
     "stats": {
       "accepted": "Aceptado",
@@ -2910,7 +2940,7 @@
       "patched": "Parcheado",
       "unknown": "Desconocido"
     },
-    "statusLabel": "Etiqueta de estado",
+    "statusLabel": "Estado",
     "table": {
       "actions": "Acciones",
       "cve": "CVE",
@@ -2994,6 +3024,10 @@
       "title_other": "¿Eliminar definitivamente {{count}} dispositivos?"
     },
     "confirmRunAction": "Ejecute {{script}}",
+    "confirmRunOffline_one": "{{count}} dispositivo está sin conexión y lo ejecuta solo si vuelve a estar en línea a tiempo; después la ejecución caduca.",
+    "confirmRunOffline_other": "{{count}} dispositivos están sin conexión y lo ejecutan solo si vuelven a estar en línea a tiempo; después la ejecución caduca.",
+    "confirmRunOfflineAtLeast_one": "Al menos {{count}} dispositivo está sin conexión. Un dispositivo sin conexión lo ejecuta solo si vuelve a estar en línea a tiempo; después la ejecución caduca.",
+    "confirmRunOfflineAtLeast_other": "Al menos {{count}} dispositivos están sin conexión. Un dispositivo sin conexión lo ejecuta solo si vuelve a estar en línea a tiempo; después la ejecución caduca.",
     "confirmRunOrgsUnknown": "¿{{action}}? Número de dispositivos: {{total}}. La lista no los mostró todos, por lo que pueden pertenecer a varias organizaciones.",
     "confirmScriptRun": "Confirmar ejecución del script",
     "emptyDescription": "Comience agregando su primer dispositivo. El instalador y la clave de inscripción se generan automáticamente.",
@@ -3044,10 +3078,6 @@
       "commandSent": "{{action}} enviado a {{hostname}}",
       "commandCancelled": "{{action}} no se envió a {{hostname}}: el comando se canceló ({{reason}})",
       "compareNeedsTwo": "La comparación requiere al menos 2 dispositivos con agente.",
-      "decommissionCancelled": "Remoción cancelada",
-      "decommissionFailed": "Error al quitar",
-      "decommissioned": "Quitado",
-      "decommissioning": "Quitando",
       "deleteFailed": "No se pudo eliminar {{hostname}}",
       "deviceOnline": "{{hostname}} ya está en línea.",
       "inventoryRefreshRequested": "Se solicitó la actualización del inventario de {{hostname}}. Datos actualizados en 1–2 minutos.",
@@ -3057,9 +3087,6 @@
       "networkSkipped_one": "1 dispositivo de red omitido — esta acción solo aplica a dispositivos con agente.",
       "networkSkipped_other": "{{count}} dispositivos de red omitidos — esta acción solo aplica a dispositivos con agente.",
       "networkSkipped": "{{count}} dispositivos de red omitidos — esta acción solo aplica a dispositivos con agente.",
-      "permanentDeleteCancelled": "Eliminación permanente cancelada",
-      "permanentDeleting": "Eliminando permanentemente {{hostname}}…",
-      "permanentlyDeleted": "{{hostname}} eliminado permanentemente",
       "restored": "Restaurado",
       "scriptQueueFailed": "No se pudo poner el script en cola",
       "scriptOutcomeNotKnown": "El servidor no respondió, por lo que no se sabe si el script se puso en cola. La lista de ejecuciones del script lo muestra.",
@@ -3138,7 +3165,7 @@
       "bulkWakeAllBlockedByPolicy": "No se envió ningún wake: {{count}} bloqueados por la política de Wake-on-LAN",
       "bulkWakeLookupFailedSkipped": "{{count}} no se pudieron verificar, inténtalo de nuevo",
       "bulkWakeAllLookupFailed": "No se envió ningún wake: {{count}} no se pudieron verificar, inténtalo de nuevo",
-      "scriptQueuedOneOffline": "Script \"{{script}}\" en cola para {{hostname}}: se ejecutará cuando el dispositivo se reconecte",
+      "scriptQueuedOneOffline": "Script \"{{script}}\" en cola para {{hostname}}: se ejecutará si el dispositivo se reconecta antes de que caduque la ejecución",
       "matchingOrgUnknown": "No se pudo determinar la organización de los dispositivos coincidentes. Marque los dispositivos de la página.",
       "matchingBusy": "Otra acción todavía está en curso. Inténtelo de nuevo cuando termine."
     },
@@ -3206,7 +3233,11 @@
       "nothingToAdd": "Todos los dispositivos seleccionados ya están en este grupo de vinculación.",
       "tooMany": "Agrega como máximo {{max}} dispositivos a un grupo de vinculación a la vez.",
       "addFailed": "No se pudieron agregar los dispositivos al grupo de vinculación",
+      "linkFailed": "No se pudieron vincular los dispositivos",
+      "selectHostAndGuests": "Seleccione al menos dos dispositivos: un servidor host y sus VM invitadas.",
       "theHost": "el servidor host",
+      "guestsLinked_one": "Se vinculó {{count}} VM invitada a {{host}}.",
+      "guestsLinked_other": "Se vincularon {{count}} VM invitadas a {{host}}.",
       "guestsAdded_one": "Se agregó {{count}} VM invitada bajo {{host}}.",
       "guestsAdded_other": "Se agregaron {{count}} VM invitadas bajo {{host}}.",
       "profilesAdded_one": "Se agregó {{count}} perfil de arranque al grupo vinculado.",
@@ -4308,6 +4339,11 @@
     "linkSectionTitle": "Vincular a un dispositivo o activo de red existente",
     "linkDevicePlaceholder": "Selecciona un dispositivo…",
     "linkAssetPlaceholder": "Selecciona un activo de red…",
+    "linkSearchDevices": "Buscar dispositivos",
+    "linkSearchAssets": "Buscar activos de red",
+    "linkMoreMatches": "Se muestran {{shown}} de {{total}}. Busque para acotar la lista.",
+    "linkNoneFound": "No hay coincidencias en esta organización.",
+    "linkReadFailed": "No se pudo leer la lista.",
     "linkToDevice": "Vincular",
     "linkToAsset": "Vincular",
     "linkedTo": "Vinculado a {{name}}",
@@ -4438,11 +4474,16 @@
       "deployKeys": "Claves de implementación"
     },
     "refresh": "Actualizar",
+    "batchGone_one": "{{count}} de los dispositivos elegidos ya no espera asignación.",
+    "batchGone_other": "{{count}} de los dispositivos elegidos ya no esperan asignación.",
     "bulkAssign": "Asignar seleccionados ({{count}})",
     "reportedCaption": "El nombre de host, el sistema operativo, el número de serie, la dirección MAC y el modelo los informa cada dispositivo y no están verificados.",
     "loading": "Cargando dispositivos…",
     "loadFailed": "No se pudieron cargar los dispositivos sin asignar.",
     "empty": "No hay dispositivos esperando asignación.",
+    "emptyNext": "Un dispositivo aparece aquí cuando se inscribe con una clave de implementación. Cree una clave, inclúyala en una imagen de equipo y asigne después los dispositivos que lleguen.",
+    "emptyNextTechnician": "Un dispositivo aparece aquí cuando se inscribe con una de las claves de implementación de su partner. Un administrador completo del partner gestiona las claves.",
+    "openDeployKeys": "Abrir claves de implementación",
     "selectAll": "Seleccionar todos los dispositivos",
     "selectRow": "Seleccionar {{hostname}}",
     "never": "Nunca",
@@ -4474,6 +4515,8 @@
     "usage": "{{active}} de {{maxActive}} claves activas · {{parked}} de {{cap}} dispositivos en espera",
     "loading": "Cargando claves de implementación…",
     "loadFailed": "No se pudieron cargar las claves de implementación.",
+    "onlyNamed": "Solo se muestran las claves con el nombre «{{name}}».",
+    "showAll": "Mostrar todas las claves",
     "rotatedSuccessor": "Sucesora de rotación",
     "neverUsed": "Nunca usada",
     "anySource": "Cualquier red",
@@ -6300,6 +6343,7 @@
       "removeFailed": "No se pudo eliminar el vínculo",
       "vmHostHint": "Para un host de virtualización y sus máquinas virtuales, elija \"{{action}}\": los invitados aparecen bajo la fila del servidor host en la lista de dispositivos y siguen siendo equipos totalmente administrados."
     },
+    "waitsWhileOffline": "El dispositivo está sin conexión. Esto se ejecuta solo si el dispositivo vuelve a estar en línea a tiempo; después caduca y nunca se ejecuta.",
     "alertReported": "Alerta notificada",
     "onedrive": {
       "signedIn": "Sesión iniciada",

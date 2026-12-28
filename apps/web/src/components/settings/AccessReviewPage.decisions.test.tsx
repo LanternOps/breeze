@@ -7,7 +7,7 @@ vi.mock('@/stores/auth', () => ({
   fetchWithAuth: mocks.fetchWithAuth,
   handleSessionExpired: vi.fn(),
   registerOrgIdProvider: vi.fn(),
-  useAuthStore: (selector: (state: unknown) => unknown) => selector({ user: { id: 'u-me' } })
+  useAuthStore: (selector: (state: unknown) => unknown) => selector({ user: { id: 'u-me', permissions: [{ resource: '*', action: '*' }] } })
 }));
 vi.mock('@/lib/authScope', () => ({
   getJwtClaims: () => ({ scope: 'partner', orgId: null, partnerId: 'p1' }),
@@ -55,7 +55,7 @@ beforeEach(() => {
 });
 
 const row = (name: string) => screen.getByText(`${name}@example.test`).closest('tr') as HTMLElement;
-const reviewWindow = () => screen.getByLabelText('Filter').closest<HTMLElement>('.fixed')!;
+const reviewWindow = () => screen.getByLabelText('Filter').closest<HTMLElement>('[role="dialog"]')!;
 const reason = (name: string) => within(row(name)).getByPlaceholderText('Reason (optional)');
 const listReads = () => mocks.fetchWithAuth.mock.calls.filter(([url]) => url === '/access-reviews').length;
 
@@ -260,9 +260,9 @@ describe('a window that is closed while an answer is awaited', () => {
   it('leaves the review opened after it alone when the first one is completed', async () => {
     items = [person('ada', { decision: 'approved' })];
     const release = hold('POST /access-reviews/rev-1/complete');
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
     await open();
     fireEvent.click(screen.getByRole('button', { name: 'Complete Review' }));
+    fireEvent.click(await screen.findByTestId('access-review-complete-confirm'));
     close();
     view('Q5 Review');
     await screen.findByText('dee@example.test');

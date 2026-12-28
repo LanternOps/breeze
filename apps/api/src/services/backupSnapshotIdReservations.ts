@@ -67,6 +67,14 @@ export function isServerMintedSnapshotId(id: unknown): id is string {
   return typeof id === 'string' && SERVER_SNAPSHOT_ID_PATTERN.test(id);
 }
 
+/** When the server issued this id (to the second), or null for an id it did not issue. */
+export function snapshotIdIssuedAt(id: unknown): Date | null {
+  if (!isServerMintedSnapshotId(id)) return null;
+  const [, y, mo, d, h, mi, s] = /^snapshot-(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z/.exec(id)!;
+  const issued = new Date(`${y}-${mo}-${d}T${h}:${mi}:${s}Z`);
+  return Number.isNaN(issued.getTime()) ? null : issued;
+}
+
 export type SnapshotIdReservation = typeof backupSnapshotIdReservations.$inferSelect;
 
 /**

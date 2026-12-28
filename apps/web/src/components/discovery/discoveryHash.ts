@@ -51,7 +51,8 @@ export function readDiscoveryFilters(raw: string, tab: DiscoveryTab): DiscoveryF
   const prefix = `${tab}.`;
   const filters: DiscoveryFilters = {};
   for (const [key, values] of Object.entries(parseHashGrammar(raw, DISCOVERY_TABS).params)) {
-    if (key.startsWith(prefix)) filters[key.slice(prefix.length)] = values[0];
+    // A search may hold a comma, which the grammar splits.
+    if (key.startsWith(prefix)) filters[key.slice(prefix.length)] = values.join(',');
   }
   return filters;
 }

@@ -8,7 +8,7 @@ vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   handleSessionExpired: vi.fn(),
   useAuthStore: (sel: (s: unknown) => unknown) =>
-    sel({ user: { id: 'me' }, tokens: { accessToken: `h.${btoa(JSON.stringify({ scope: session.scope }))}.s` } }),
+    sel({ user: { id: 'me', permissions: [{ resource: '*', action: '*' }] }, tokens: { accessToken: `h.${btoa(JSON.stringify({ scope: session.scope }))}.s` } }),
 }));
 vi.mock('../../stores/orgStore', () => ({
   useOrgStore: (sel: (s: { organizations: unknown[] }) => unknown) => sel({ organizations: [] }),
