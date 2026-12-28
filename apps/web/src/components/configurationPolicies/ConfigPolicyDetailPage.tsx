@@ -278,7 +278,7 @@ export default function ConfigPolicyDetailPage({
   }, [pendingSwitch, goToSection, setFeatureDirty]);
   // Browser unload, Astro soft navigation and keyboard chords (#12469).
   useUnsavedGuard(
-    featureDirty || detailsDirty || draftApi.dirty,
+    featureDirty || detailsDirty || appliesToDirty || draftApi.dirty,
     i18n.t("policies:configurationPolicies.configPolicyDetailPage.unsavedLeaveConfirm"),
   );
   const [policy, setPolicy] = useState<PolicyDetail | null>(null);

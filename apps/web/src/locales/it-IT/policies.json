@@ -185,6 +185,9 @@
         "actionsRequired": "Aggiungi almeno un'azione.",
         "onFailure": "In caso di errore",
         "untitledAutomation": "Automazione senza titolo",
+        "newAutomationName": "Automazione {{number}}",
+        "noSchedule": "Nessuna pianificazione",
+        "noEvent": "Nessun evento",
         "schedule2": "schedule",
         "event2": "event",
         "runScript2": "run_script",
@@ -785,8 +788,15 @@
         "brandingErrorColor": "Usa un colore nel formato #RRGGBB, ad esempio #1A3C8F.",
         "brandingErrorContrast": "Questo colore è difficile da leggere sullo sfondo di Assist. Scegli un colore più scuro o più chiaro."
       },
+      "hardwareMonitoringTab": {
+        "intro": "Interroga gli strumenti RAID installati e le fonti sullo stato dei dischi. La raccolta è attivata per impostazione predefinita. Aggiungere separatamente i monitor hardware per ricevere avvisi.",
+        "enable": "Attiva la raccolta hardware",
+        "raidInterval": "Intervallo RAID (minuti, 5–60)",
+        "diskInterval": "Intervallo dello stato dei dischi (minuti, 15–1440)"
+      },
       "inlineEntityPicker": {
         "search": "Cerca...",
+        "select": "Seleziona...",
         "noneAvailable": "Nessuno disponibile",
         "noMatches": "Nessuna corrispondenza",
         "failedToLoadHttp": "Impossibile caricare (HTTP {{status}})",
@@ -869,6 +879,45 @@
         },
         "ignoredInherited_one": "{{count}} monitor ereditato viene ignorato durante la sostituzione:",
         "ignoredInherited_other": "{{count}} monitor ereditati vengono ignorati durante la sostituzione:"
+      },
+      "oneDriveHelperTab": {
+        "silentTitle": "Configurazione automatica dell’account",
+        "silentDescription": "Collega automaticamente l’utente a OneDrive con la sua identità Windows (Entra), senza richieste.",
+        "filesOnDemandTitle": "File su richiesta",
+        "filesOnDemandDescription": "Mantiene i file solo online finché non vengono aperti, risparmiando spazio sul disco locale.",
+        "kfmTitle": "Spostamento delle cartelle note (KFM)",
+        "kfmDescription": "Reindirizza Desktop, Documenti e Immagini in OneDrive senza richieste.",
+        "redirectedFolders": "Cartelle reindirizzate",
+        "folders": {
+          "Desktop": "Desktop",
+          "Documents": "Documenti",
+          "Pictures": "Immagini"
+        },
+        "blockOptOut": "Impedisci l’annullamento",
+        "blockOptOutDescription": "Impedisce agli utenti di spostare di nuovo le cartelle note fuori da OneDrive.",
+        "tenantLabel": "ID di associazione del tenant",
+        "tenantPlaceholder": "GUID del tenant (facoltativo, limita KFM al proprio tenant)",
+        "tenantHint": "Limita KFM agli account di questo tenant. Lasciare vuoto per consentirli tutti.",
+        "restartTitle": "Riavvia OneDrive dopo una modifica",
+        "restartDescription": "Riavvia il client OneDrive dopo le modifiche al criterio, in modo che abbiano effetto subito.",
+        "libraries": "Raccolte di SharePoint",
+        "librariesDescription": "Monta automaticamente queste raccolte documenti per gli utenti interessati.",
+        "addLibrary": "Aggiungi raccolta",
+        "noLibraries": "Nessuna raccolta associata.",
+        "removeLibrary": "Rimuovi raccolta",
+        "targeting": "Destinatari",
+        "targetingModes": {
+          "everyone": "Tutti",
+          "graph_group": "Gruppo Entra (Graph)",
+          "local_ad_group": "Gruppo locale o AD"
+        },
+        "groupId": "ID gruppo",
+        "groupIdPlaceholder": "ID oggetto del gruppo Entra",
+        "groupName": "Nome del gruppo",
+        "localGroupPlaceholder": "Nome del gruppo locale o AD",
+        "entraGroupPlaceholder": "Nome visualizzato del gruppo Entra",
+        "graphGroupRequired": "Un gruppo Graph richiede un ID o un nome di gruppo.",
+        "localGroupRequired": "Un gruppo locale o AD richiede un nome di gruppo."
       },
       "pamTab": {
         "captureWindowsUACElevationPrompts": "Acquisisci prompt di elevazione UAC di Windows",
@@ -1484,6 +1533,7 @@
       },
       "storedChoice": {
         "notInList": "Scelta salvata, non in questo elenco",
+        "open": "Apri {{name}}",
         "notInFirst": "Scelta salvata {{id}}, non tra i primi {{shown}}",
         "nameNotRead": "Scelta salvata, non è stato possibile leggerne il nome"
       },
@@ -3082,6 +3132,24 @@
     "connectionFailed": "Impossibile leggere la connessione a Microsoft 365.",
     "librariesFailed": "Impossibile leggere le raccolte di SharePoint.",
     "label": "Raccolte di SharePoint",
+    "title": "Aggiungi raccolta di SharePoint",
+    "description": "Scegliere una raccolta documenti da montare automaticamente oppure incollare un ID composito di raccolta.",
+    "search": "Cerca raccolte o siti…",
+    "noConnection": "Nessuna connessione a Microsoft 365",
+    "noConnectionHint": "Collegare questa organizzazione a Microsoft 365 per sfogliare le sue raccolte di SharePoint. Nel frattempo è possibile incollare qui sotto un ID composito di raccolta.",
+    "openConnectionSettings": "Apri le impostazioni della connessione a Microsoft 365 →",
+    "skippedSites_one": "Impossibile leggere {{count}} sito.",
+    "skippedSites_other": "Impossibile leggere {{count}} siti.",
+    "noneFound": "Nessuna raccolta documenti trovata.",
+    "noMatches": "Nessuna raccolta corrisponde alla ricerca.",
+    "notMountable": "Questa raccolta non ha un ID montabile e non può essere aggiunta.",
+    "showManual": "Incolla invece un ID di raccolta",
+    "hideManual": "Nascondi inserimento manuale",
+    "compositeId": "ID composito della raccolta",
+    "displayName": "Nome visualizzato",
+    "namePlaceholder": "es. Condivisione Marketing",
+    "idFormat": "L’ID della raccolta deve iniziare con \"tenantId=\" (incollare l’ID composito da SharePoint).",
+    "nameRequired": "Il nome visualizzato è obbligatorio.",
     "siteLimit": "Sono elencate le raccolte di al massimo 100 siti SharePoint. Incollare l’ID della raccolta per aggiungerne una di un altro sito."
   }
 }

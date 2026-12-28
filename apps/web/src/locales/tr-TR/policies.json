@@ -185,6 +185,9 @@
         "actionsRequired": "En az bir eylem ekleyin.",
         "onFailure": "Arıza Durumunda",
         "untitledAutomation": "Başlıksız Otomasyon",
+        "newAutomationName": "Otomasyon {{number}}",
+        "noSchedule": "Program yok",
+        "noEvent": "Olay yok",
         "schedule2": "program",
         "event2": "etkinlik",
         "runScript2": "run_script",
@@ -785,8 +788,15 @@
         "brandingErrorColor": "#RRGGBB biçiminde bir renk kullanın, örneğin #1A3C8F.",
         "brandingErrorContrast": "Bu renk Assist arka planında zor okunuyor. Daha koyu veya daha açık bir renk seçin."
       },
+      "hardwareMonitoringTab": {
+        "intro": "Kurulu RAID araçlarını ve disk durumu kaynaklarını sorgular. Toplama varsayılan olarak açıktır. Uyarı almak için donanım izleyicilerini ayrıca ekleyin.",
+        "enable": "Donanım toplamayı etkinleştir",
+        "raidInterval": "RAID aralığı (dakika, 5–60)",
+        "diskInterval": "Disk durumu aralığı (dakika, 15–1440)"
+      },
       "inlineEntityPicker": {
         "search": "Ara...",
+        "select": "Seçin...",
         "noneAvailable": "Mevcut değil",
         "noMatches": "Eşleşme yok",
         "failedToLoadHttp": "yüklenemedi (HTTP {{status}})",
@@ -869,6 +879,45 @@
         },
         "ignoredInherited_one": "Değiştirme sırasında {{count}} devralınan monitör yok sayılıyor:",
         "ignoredInherited_other": "Değiştirme sırasında {{count}} devralınan monitör yok sayılıyor:"
+      },
+      "oneDriveHelperTab": {
+        "silentTitle": "Sessiz hesap yapılandırması",
+        "silentDescription": "Kullanıcının OneDrive oturumunu Windows (Entra) kimliğiyle, sormadan otomatik açar.",
+        "filesOnDemandTitle": "İsteğe Bağlı Dosyalar",
+        "filesOnDemandDescription": "Dosyaları açılana kadar yalnızca çevrimiçi tutar ve yerel disk alanından tasarruf sağlar.",
+        "kfmTitle": "Bilinen Klasör Taşıma (KFM)",
+        "kfmDescription": "Masaüstü, Belgeler ve Resimler klasörlerini sormadan OneDrive’a yönlendirir.",
+        "redirectedFolders": "Yönlendirilen klasörler",
+        "folders": {
+          "Desktop": "Masaüstü",
+          "Documents": "Belgeler",
+          "Pictures": "Resimler"
+        },
+        "blockOptOut": "Vazgeçmeyi engelle",
+        "blockOptOutDescription": "Kullanıcıların bilinen klasörlerini OneDrive’dan geri çıkarmasını engeller.",
+        "tenantLabel": "Kiracı ilişkilendirme kimliği",
+        "tenantPlaceholder": "Kiracı GUID’si (isteğe bağlı, KFM’yi kiracınızla sınırlar)",
+        "tenantHint": "KFM’yi bu kiracıdaki hesaplarla sınırlar. Tümüne izin vermek için boş bırakın.",
+        "restartTitle": "Değişiklikte OneDrive’ı yeniden başlat",
+        "restartDescription": "Politika değişiklikleri uygulandıktan sonra hemen geçerli olmaları için OneDrive istemcisini yeniden başlatır.",
+        "libraries": "SharePoint kitaplıkları",
+        "librariesDescription": "Bu belge kitaplıklarını hedeflenen kullanıcılar için otomatik bağlar.",
+        "addLibrary": "Kitaplık ekle",
+        "noLibraries": "Henüz eşlenen kitaplık yok.",
+        "removeLibrary": "Kitaplığı kaldır",
+        "targeting": "Hedefleme",
+        "targetingModes": {
+          "everyone": "Herkes",
+          "graph_group": "Entra (Graph) grubu",
+          "local_ad_group": "Yerel / AD grubu"
+        },
+        "groupId": "Grup kimliği",
+        "groupIdPlaceholder": "Entra grubu nesne kimliği",
+        "groupName": "Grup adı",
+        "localGroupPlaceholder": "AD / yerel grup adı",
+        "entraGroupPlaceholder": "Entra grubunun görünen adı",
+        "graphGroupRequired": "Graph grubu hedefleme için grup kimliği veya grup adı gerekir.",
+        "localGroupRequired": "Yerel/AD grubu hedefleme için grup adı gerekir."
       },
       "pamTab": {
         "captureWindowsUACElevationPrompts": "Windows UAC yükseltme istemlerini yakalayın",
@@ -1484,6 +1533,7 @@
       },
       "storedChoice": {
         "notInList": "Kayıtlı seçim, bu listede yok",
+        "open": "Aç: {{name}}",
         "notInFirst": "Kayıtlı seçim {{id}}, ilk {{shown}} öğe arasında yok",
         "nameNotRead": "Kayıtlı seçim, adı okunamadı"
       },
@@ -3082,6 +3132,24 @@
     "connectionFailed": "Microsoft 365 bağlantısı okunamadı.",
     "librariesFailed": "SharePoint kitaplıkları okunamadı.",
     "label": "SharePoint kitaplıkları",
+    "title": "SharePoint kitaplığı ekle",
+    "description": "Otomatik bağlanacak bir belge kitaplığı seçin veya bileşik bir kitaplık kimliği yapıştırın.",
+    "search": "Kitaplık veya site ara…",
+    "noConnection": "Microsoft 365 bağlantısı yok",
+    "noConnectionHint": "SharePoint kitaplıklarına göz atmak için bu kuruluşu Microsoft 365’e bağlayın. Bu arada aşağıya bileşik bir kitaplık kimliği yapıştırabilirsiniz.",
+    "openConnectionSettings": "Microsoft 365 bağlantı ayarlarını aç →",
+    "skippedSites_one": "{{count}} site okunamadı.",
+    "skippedSites_other": "{{count}} site okunamadı.",
+    "noneFound": "Belge kitaplığı bulunamadı.",
+    "noMatches": "Aramanızla eşleşen kitaplık yok.",
+    "notMountable": "Bu kitaplığın bağlanabilir bir kimliği yok ve eklenemez.",
+    "showManual": "Bunun yerine kitaplık kimliği yapıştır",
+    "hideManual": "Elle girişi gizle",
+    "compositeId": "Bileşik kitaplık kimliği",
+    "displayName": "Görünen ad",
+    "namePlaceholder": "örn. Pazarlama Paylaşımı",
+    "idFormat": "Kitaplık kimliği \"tenantId=\" ile başlamalıdır (SharePoint’teki bileşik kimliği yapıştırın).",
+    "nameRequired": "Görünen ad gereklidir.",
     "siteLimit": "En fazla 100 SharePoint sitesinin kitaplıkları listelenir. Başka bir siteden eklemek için kitaplık kimliğini yapıştırın."
   }
 }

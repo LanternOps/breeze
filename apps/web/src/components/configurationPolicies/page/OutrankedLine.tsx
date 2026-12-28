@@ -1,9 +1,14 @@
+import { Fragment } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Layers, ShieldMinus } from 'lucide-react';
 import { i18n } from '@/lib/i18n';
+import { DeviceGroupLink } from '../TargetLink';
 import type { FeatureType } from '../featureTabs/types';
 import type { FeatureState } from './featureState';
 import { outrankedFor, restrictingFor, type PolicyPrecedence } from './precedenceApi';
+
+/** Stands for the group links in the translated sentence. */
+const GROUPS_HERE = '[[groups]]';
 
 type OutrankedLineProps = {
   featureType: FeatureType;
@@ -45,7 +50,10 @@ function RestrictingNote({ featureType, count, groups, awaitingAdmission }: {
   groups: Array<{ id: string; name: string | null }>;
   awaitingAdmission: number;
 }) {
-  const names = groups.map((g) => g.name ?? g.id).join(', ');
+  const detail = featureType === 'peripheral_control'
+    ? i18n.t('policies:configurationPolicies.restricting.peripheralDetail', { groups: GROUPS_HERE })
+    : i18n.t('policies:configurationPolicies.restricting.detail', { groups: GROUPS_HERE });
+  const [before, after] = detail.split(GROUPS_HERE);
   return (
     <div
       data-testid="config-policy-restricting"
@@ -56,9 +64,14 @@ function RestrictingNote({ featureType, count, groups, awaitingAdmission }: {
       <p>
         <span className="font-medium">{i18n.t('policies:configurationPolicies.restricting.line', { count })}</span>{' '}
         <span className="text-muted-foreground">
-          {featureType === 'peripheral_control'
-            ? i18n.t('policies:configurationPolicies.restricting.peripheralDetail', { groups: names })
-            : i18n.t('policies:configurationPolicies.restricting.detail', { groups: names })}
+          {before}
+          {groups.map((group, index) => (
+            <Fragment key={group.id}>
+              {index > 0 && ', '}
+              <DeviceGroupLink id={group.id} name={group.name ?? group.id} className="align-bottom" />
+            </Fragment>
+          ))}
+          {after}
         </span>
         {awaitingAdmission > 0 && (
           <>

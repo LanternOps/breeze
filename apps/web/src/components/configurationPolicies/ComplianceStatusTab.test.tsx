@@ -9,6 +9,7 @@ import { useOrgStore } from '../../stores/orgStore';
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   registerOrgIdProvider: vi.fn(),
+  useAuthStore: (selector: (s: unknown) => unknown) => selector({ user: { permissions: [{ resource: '*', action: '*' }] }, tokens: null }),
 }));
 
 const fetchWithAuthMock = vi.mocked(fetchWithAuth);
@@ -415,5 +416,18 @@ describe('ComplianceStatusTab', () => {
     await act(async () => waiting.non_compliant!(list(302, 'non_compliant')));
     expect(screen.getByText('HOST-301')).toBeInTheDocument();
     expect(screen.queryByText('HOST-302')).toBeNull();
+  });
+
+  it('each result has the menu of its device, which another result of the same device has too', async () => {
+    fetchWithAuthMock.mockResolvedValue(makeJsonResponse({
+      data: ['Firewall', 'Disk space'].map((configItemName, i) => ({
+        id: `c${i}`, configItemName, deviceId: 'dev-1', status: 'non_compliant', lastCheckedAt: null, updatedAt: null, deviceHostname: 'DESKTOP-1',
+      })),
+      totals: { total: 2, compliant: 0, nonCompliant: 2, pending: 0, error: 0 },
+      hasRules: true,
+      pagination: { page: 1, limit: 50, total: 2 },
+    }));
+    render(<ComplianceStatusTab policyId="pol-1" />);
+    expect(await screen.findAllByRole('button', { name: 'Actions for DESKTOP-1' })).toHaveLength(2);
   });
 });

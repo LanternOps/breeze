@@ -185,6 +185,9 @@
         "actionsRequired": "Add at least one action.",
         "onFailure": "On Failure",
         "untitledAutomation": "Untitled Automation",
+        "newAutomationName": "Automation {{number}}",
+        "noSchedule": "No schedule",
+        "noEvent": "No event",
         "schedule2": "schedule",
         "event2": "event",
         "runScript2": "run_script",
@@ -785,8 +788,15 @@
         "brandingErrorColor": "Use a color in the form #RRGGBB, for example #1A3C8F.",
         "brandingErrorContrast": "This color is hard to read on the Assist background. Choose a darker or lighter color."
       },
+      "hardwareMonitoringTab": {
+        "intro": "Probes installed RAID tools and disk health sources. Collection is enabled by default. Attach hardware monitors separately to receive alerts.",
+        "enable": "Enable hardware collection",
+        "raidInterval": "RAID interval (minutes, 5–60)",
+        "diskInterval": "Disk health interval (minutes, 15–1440)"
+      },
       "inlineEntityPicker": {
         "search": "Search...",
+        "select": "Select...",
         "noneAvailable": "None available",
         "noMatches": "No matches",
         "failedToLoadHttp": "Failed to load (HTTP {{status}})",
@@ -869,6 +879,45 @@
         },
         "ignoredInherited_one": "{{count}} inherited monitor is ignored while replacing:",
         "ignoredInherited_other": "{{count}} inherited monitors are ignored while replacing:"
+      },
+      "oneDriveHelperTab": {
+        "silentTitle": "Silent account configuration",
+        "silentDescription": "Sign the user into OneDrive automatically with their Windows (Entra) identity — no prompt.",
+        "filesOnDemandTitle": "Files On-Demand",
+        "filesOnDemandDescription": "Keep files online-only until opened, saving local disk space.",
+        "kfmTitle": "Known Folder Move (KFM)",
+        "kfmDescription": "Silently redirect Desktop, Documents, and Pictures into OneDrive.",
+        "redirectedFolders": "Redirected folders",
+        "folders": {
+          "Desktop": "Desktop",
+          "Documents": "Documents",
+          "Pictures": "Pictures"
+        },
+        "blockOptOut": "Block opt-out",
+        "blockOptOutDescription": "Prevent users from moving their known folders back out of OneDrive.",
+        "tenantLabel": "Tenant association ID",
+        "tenantPlaceholder": "Tenant GUID (optional — scopes KFM to your tenant)",
+        "tenantHint": "Restricts KFM to accounts in this tenant. Leave blank to allow any.",
+        "restartTitle": "Restart OneDrive on change",
+        "restartDescription": "Restart the OneDrive client after applying policy changes so they take effect immediately.",
+        "libraries": "SharePoint libraries",
+        "librariesDescription": "Auto-mount these document libraries for targeted users.",
+        "addLibrary": "Add library",
+        "noLibraries": "No libraries mapped yet.",
+        "removeLibrary": "Remove library",
+        "targeting": "Targeting",
+        "targetingModes": {
+          "everyone": "Everyone",
+          "graph_group": "Entra (Graph) group",
+          "local_ad_group": "Local / AD group"
+        },
+        "groupId": "Group ID",
+        "groupIdPlaceholder": "Entra group object ID",
+        "groupName": "Group name",
+        "localGroupPlaceholder": "AD / local group name",
+        "entraGroupPlaceholder": "Entra group display name",
+        "graphGroupRequired": "Graph group targeting requires a group ID or group name.",
+        "localGroupRequired": "Local/AD group targeting requires a group name."
       },
       "pamTab": {
         "captureWindowsUACElevationPrompts": "Capture Windows UAC elevation prompts",
@@ -1484,6 +1533,7 @@
       },
       "storedChoice": {
         "notInList": "Stored choice, not in this list",
+        "open": "Open {{name}}",
         "notInFirst": "Stored choice {{id}}, not in the first {{shown}}",
         "nameNotRead": "Stored choice, its name could not be read"
       },
@@ -3082,6 +3132,24 @@
     "connectionFailed": "The Microsoft 365 connection could not be read.",
     "librariesFailed": "The SharePoint libraries could not be read.",
     "label": "SharePoint libraries",
+    "title": "Add SharePoint library",
+    "description": "Pick a document library to auto-mount, or paste a composite library ID.",
+    "search": "Search libraries or sites…",
+    "noConnection": "No Microsoft 365 connection",
+    "noConnectionHint": "Connect this organization to Microsoft 365 to browse its SharePoint libraries. In the meantime you can paste a composite library ID below.",
+    "openConnectionSettings": "Open Microsoft 365 connection settings →",
+    "skippedSites_one": "{{count}} site could not be read.",
+    "skippedSites_other": "{{count}} sites could not be read.",
+    "noneFound": "No document libraries found.",
+    "noMatches": "No libraries match your search.",
+    "notMountable": "This library has no mountable ID and can't be added.",
+    "showManual": "Paste a library ID instead",
+    "hideManual": "Hide manual entry",
+    "compositeId": "Composite library ID",
+    "displayName": "Display name",
+    "namePlaceholder": "e.g. Marketing Share",
+    "idFormat": "Library ID must start with \"tenantId=\" (paste the composite ID from SharePoint).",
+    "nameRequired": "Display name is required.",
     "siteLimit": "Libraries of at most 100 SharePoint sites are listed. Paste the library ID to add one from another site."
   }
 }

@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { i18n } from '@/lib/i18n';
+import { deviceGroupDevicesHref } from '../../devices/list/devicesHref';
 import TargetRow from './TargetRow';
 import type { DraftRow } from './appliesToDraft';
 import type { RowPreview } from './useAssignmentPreview';
@@ -30,6 +31,23 @@ describe('TargetRow', () => {
     expect(row).toHaveTextContent('HQ');
     fireEvent.click(screen.getByRole('button', { name: 'Windows' }));
     expect(h.onEdit).toHaveBeenCalledWith({ osFilter: ['linux', 'windows'] });
+  });
+
+  it.each([
+    ['organization', `/organizations/${SITE}`],
+    ['site', `/settings/sites/${SITE}`],
+    ['device_group', deviceGroupDevicesHref(SITE)],
+    ['device', `/devices/${SITE}`],
+  ] as const)('the name of a %s opens it', (level, href) => {
+    render(<TargetRow row={existing({ assignment: { id: A1, level, targetId: SITE, priority: 4, roleFilter: null, osFilter: null } })} name="HQ" {...handlers()} />);
+    expect(screen.getByRole('link', { name: 'HQ' })).toHaveAttribute('href', href);
+  });
+
+  it('a target whose name could not be read, and All organizations, are no links', () => {
+    const { rerender } = render(<TargetRow row={existing()} name={null} {...handlers()} />);
+    expect(screen.queryByRole('link')).toBeNull();
+    rerender(<TargetRow row={existing({ assignment: { id: A1, level: 'partner', targetId: SITE, priority: 4, roleFilter: null, osFilter: null } })} name={null} {...handlers()} />);
+    expect(screen.queryByRole('link')).toBeNull();
   });
 
   it('keeps priority under Advanced', () => {

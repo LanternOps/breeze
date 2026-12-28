@@ -185,6 +185,9 @@
         "actionsRequired": "Fügen Sie mindestens eine Aktion hinzu.",
         "onFailure": "Beim Scheitern",
         "untitledAutomation": "Automatisierung ohne Titel",
+        "newAutomationName": "Automatisierung {{number}}",
+        "noSchedule": "Kein Zeitplan",
+        "noEvent": "Kein Ereignis",
         "schedule2": "Zeitplan",
         "event2": "Ereignis",
         "runScript2": "run_script",
@@ -785,8 +788,15 @@
         "brandingErrorColor": "Eine Farbe im Format #RRGGBB verwenden, z. B. #1A3C8F.",
         "brandingErrorContrast": "Diese Farbe ist auf dem Assist-Hintergrund schwer lesbar. Wählen Sie eine dunklere oder hellere Farbe."
       },
+      "hardwareMonitoringTab": {
+        "intro": "Fragt installierte RAID-Tools und Quellen für den Festplattenzustand ab. Die Erfassung ist standardmäßig aktiviert. Fügen Sie Hardware-Monitore gesondert hinzu, um Alarme zu erhalten.",
+        "enable": "Hardware-Erfassung aktivieren",
+        "raidInterval": "RAID-Intervall (Minuten, 5–60)",
+        "diskInterval": "Intervall für den Festplattenzustand (Minuten, 15–1440)"
+      },
       "inlineEntityPicker": {
         "search": "Suchen...",
+        "select": "Auswählen...",
         "noneAvailable": "Keine verfügbar",
         "noMatches": "Keine Übereinstimmungen",
         "failedToLoadHttp": "Laden fehlgeschlagen (HTTP {{status}})",
@@ -869,6 +879,45 @@
         },
         "ignoredInherited_one": "{{count}} vererbter Monitor wird beim Ersetzen ignoriert:",
         "ignoredInherited_other": "{{count}} vererbte Monitore werden beim Ersetzen ignoriert:"
+      },
+      "oneDriveHelperTab": {
+        "silentTitle": "Automatische Kontokonfiguration",
+        "silentDescription": "Meldet den Benutzer automatisch mit seiner Windows-Identität (Entra) bei OneDrive an, ohne Rückfrage.",
+        "filesOnDemandTitle": "Dateien bei Bedarf",
+        "filesOnDemandDescription": "Dateien bleiben nur online, bis sie geöffnet werden. Das spart lokalen Speicherplatz.",
+        "kfmTitle": "Verschieben bekannter Ordner (KFM)",
+        "kfmDescription": "Leitet Desktop, Dokumente und Bilder ohne Rückfrage nach OneDrive um.",
+        "redirectedFolders": "Umgeleitete Ordner",
+        "folders": {
+          "Desktop": "Desktop",
+          "Documents": "Dokumente",
+          "Pictures": "Bilder"
+        },
+        "blockOptOut": "Rückgängigmachen verhindern",
+        "blockOptOutDescription": "Verhindert, dass Benutzer ihre bekannten Ordner wieder aus OneDrive heraus verschieben.",
+        "tenantLabel": "Mandantenzuordnungs-ID",
+        "tenantPlaceholder": "Mandanten-GUID (optional, beschränkt KFM auf Ihren Mandanten)",
+        "tenantHint": "Beschränkt KFM auf Konten dieses Mandanten. Leer lassen, um alle zuzulassen.",
+        "restartTitle": "OneDrive bei Änderungen neu starten",
+        "restartDescription": "Startet den OneDrive-Client nach Richtlinienänderungen neu, damit sie sofort wirken.",
+        "libraries": "SharePoint-Bibliotheken",
+        "librariesDescription": "Bindet diese Dokumentbibliotheken für die Zielbenutzer automatisch ein.",
+        "addLibrary": "Bibliothek hinzufügen",
+        "noLibraries": "Noch keine Bibliotheken zugeordnet.",
+        "removeLibrary": "Bibliothek entfernen",
+        "targeting": "Zielgruppe",
+        "targetingModes": {
+          "everyone": "Alle",
+          "graph_group": "Entra-Gruppe (Graph)",
+          "local_ad_group": "Lokale oder AD-Gruppe"
+        },
+        "groupId": "Gruppen-ID",
+        "groupIdPlaceholder": "Objekt-ID der Entra-Gruppe",
+        "groupName": "Gruppenname",
+        "localGroupPlaceholder": "Name der AD- oder lokalen Gruppe",
+        "entraGroupPlaceholder": "Anzeigename der Entra-Gruppe",
+        "graphGroupRequired": "Für eine Graph-Gruppe ist eine Gruppen-ID oder ein Gruppenname erforderlich.",
+        "localGroupRequired": "Für eine lokale oder AD-Gruppe ist ein Gruppenname erforderlich."
       },
       "pamTab": {
         "captureWindowsUACElevationPrompts": "Windows-UAC-Aufforderungen zur Rechteerhöhung erfassen",
@@ -1484,6 +1533,7 @@
       },
       "storedChoice": {
         "notInList": "Gespeicherte Auswahl, nicht in dieser Liste",
+        "open": "{{name}} öffnen",
         "notInFirst": "Gespeicherte Auswahl {{id}}, nicht unter den ersten {{shown}}",
         "nameNotRead": "Gespeicherte Auswahl, ihr Name konnte nicht gelesen werden"
       },
@@ -3082,6 +3132,24 @@
     "connectionFailed": "Die Microsoft 365-Verbindung konnte nicht gelesen werden.",
     "librariesFailed": "Die SharePoint-Bibliotheken konnten nicht gelesen werden.",
     "label": "SharePoint-Bibliotheken",
+    "title": "SharePoint-Bibliothek hinzufügen",
+    "description": "Wählen Sie eine Dokumentbibliothek zum automatischen Einbinden, oder fügen Sie eine zusammengesetzte Bibliotheks-ID ein.",
+    "search": "Bibliotheken oder Websites suchen…",
+    "noConnection": "Keine Microsoft 365-Verbindung",
+    "noConnectionHint": "Verbinden Sie diese Organisation mit Microsoft 365, um ihre SharePoint-Bibliotheken zu durchsuchen. Bis dahin können Sie unten eine zusammengesetzte Bibliotheks-ID einfügen.",
+    "openConnectionSettings": "Microsoft 365-Verbindungseinstellungen öffnen →",
+    "skippedSites_one": "{{count}} Website konnte nicht gelesen werden.",
+    "skippedSites_other": "{{count}} Websites konnten nicht gelesen werden.",
+    "noneFound": "Keine Dokumentbibliotheken gefunden.",
+    "noMatches": "Keine Bibliothek entspricht Ihrer Suche.",
+    "notMountable": "Diese Bibliothek hat keine einbindbare ID und kann nicht hinzugefügt werden.",
+    "showManual": "Stattdessen eine Bibliotheks-ID einfügen",
+    "hideManual": "Manuelle Eingabe ausblenden",
+    "compositeId": "Zusammengesetzte Bibliotheks-ID",
+    "displayName": "Anzeigename",
+    "namePlaceholder": "z. B. Marketing-Freigabe",
+    "idFormat": "Die Bibliotheks-ID muss mit „tenantId=“ beginnen (fügen Sie die zusammengesetzte ID aus SharePoint ein).",
+    "nameRequired": "Ein Anzeigename ist erforderlich.",
     "siteLimit": "Es werden Bibliotheken von höchstens 100 SharePoint-Websites aufgeführt. Fügen Sie die Bibliotheks-ID ein, um eine von einer anderen Website hinzuzufügen."
   }
 }

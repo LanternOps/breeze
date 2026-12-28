@@ -27,6 +27,7 @@ import {
   notAppliedTone,
   parseAppliesTo,
 } from "./appliesToSummary";
+import { TargetLink } from "./TargetLink";
 import ReachCount from "./appliesTo/ReachCount";
 import { fetchReach, type ConfigPolicyReach } from "./appliesTo/appliesToApi";
 export type ConfigPolicyStatus = "active" | "inactive" | "archived";
@@ -167,7 +168,7 @@ function AppliesToCell({ summary, reach, reachFailed }: { summary: AppliesTo; re
             key={target.key}
             className="inline-flex items-center gap-1 rounded-full border bg-muted/50 px-2 py-0.5 text-xs text-foreground"
           >
-            {target.link ? <EntityLink {...target.link} name={target.text} /> : target.text}
+            <TargetLink level={target.level} id={target.targetId} name={target.text} />
           </span>
         ))}
         {more > 0 && (

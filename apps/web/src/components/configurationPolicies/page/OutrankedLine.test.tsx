@@ -1,6 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { i18n } from '@/lib/i18n';
+import { deviceGroupDevicesHref } from '../../devices/list/devicesHref';
 import OutrankedLine from './OutrankedLine';
 import type { PolicyPrecedence } from './precedenceApi';
 
@@ -130,5 +131,22 @@ describe('OutrankedLine (#12472)', () => {
       expect(screen.getByTestId('config-policy-restricting')).toBeInTheDocument();
       expect(screen.queryByTestId('config-policy-restricting-awaiting-admission')).toBeNull();
     });
+  });
+
+  it('each group in the note about a restriction opens its devices', () => {
+    render(
+      <OutrankedLine
+        featureType="remote_access"
+        state="set_here"
+        precedence={{
+          capped: false,
+          features: { remote_access: { reached: 5, outranked: 0, restricting: 2, restrictingGroups: [{ id: 'g-1', name: 'Laptops' }, { id: 'g-2', name: 'Kiosks' }] } },
+        }}
+      />,
+    );
+    const note = screen.getByTestId('config-policy-restricting');
+    expect(note).toHaveTextContent('through Laptops, Kiosks, which matches');
+    expect(screen.getByRole('link', { name: 'Laptops' })).toHaveAttribute('href', deviceGroupDevicesHref('g-1'));
+    expect(screen.getByRole('link', { name: 'Kiosks' })).toHaveAttribute('href', deviceGroupDevicesHref('g-2'));
   });
 });

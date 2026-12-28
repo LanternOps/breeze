@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import { AssignmentRoleOsFilters } from '../AssignmentRoleOsFilters';
 import { configTargetLevelLabel } from '../configPolicyLabels';
+import { TargetLink } from '../TargetLink';
 import { effectiveRow, type DraftRow, type RowEdits } from './appliesToDraft';
 import AssignmentPreview from './AssignmentPreview';
 import type { RowPreview } from './useAssignmentPreview';
@@ -67,7 +68,7 @@ export default function TargetRow({ row, name, onEdit, onRemove, onRestore, prob
               </span>
             )}
             <span className={cn('break-words text-sm font-medium', state === 'removed' && 'text-muted-foreground line-through')}>
-              {label}
+              {name === null ? label : <TargetLink level={values.level} id={values.targetId} name={name} />}
             </span>
             {state === 'added' && (
               <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
