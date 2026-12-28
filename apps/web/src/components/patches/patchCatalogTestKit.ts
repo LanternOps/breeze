@@ -89,9 +89,8 @@ export async function answerCatalog(url: string, answer: (url: string) => Promis
   if (!Array.isArray(body?.data) || body.pagination) return json(body);
   const params = new URLSearchParams(url.slice(url.indexOf('?')));
   const filter = params.get('filter');
-  for (const status of filter?.match(/"value":"[a-z_]+"/g) ?? []) {
-    if (status === '"value":"declined"' || status === '"value":"unrated"') return new Response('{"error":"Validation failed"}', { status: 400 });
-  }
+  // The API knows neither word, and takes no value twice in a list as long as all of them.
+  if (filter && /"(declined|unrated)"/.test(filter)) return new Response('{"error":"Validation failed"}', { status: 400 });
   return json(catalogPage(body.data as Raw[], (row) => normalizePatch(row, 0), {
     search: params.get('search') ?? '',
     filter: filter ? asPageFilter(JSON.parse(filter) as FilterConditionGroup) as FilterConditionGroup : null,

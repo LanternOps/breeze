@@ -57,7 +57,7 @@ export function usePatchListView(): PatchListView {
   const held = unreadableFilter !== undefined || (filter !== null && !supports(filter).ok);
   const matches = useMemo(() => {
     const params = new URLSearchParams();
-    if (search.trim() !== '') params.set('search', search.trim());
+    if (search.trim() !== '') params.set('search', search.trim().slice(0, PATCH_SEARCH_MAX_LENGTH));
     const asked = held ? null : patchFilterForApi(filter);
     if (asked) params.set('filter', JSON.stringify(asked));
     return params.toString();
@@ -123,7 +123,7 @@ export interface PatchCatalog {
   reload(): void;
   /** Shows a decision at once and reads the page again. */
   decide(decision: PatchDecision): void;
-  /** Every patch that matches, over all pages. */
+  /** Every patch that matches, over all pages, with what was decided meanwhile. Throws when they cannot all be had. */
   readAllMatching(signal: AbortSignal): Promise<Patch[]>;
 }
 
@@ -193,21 +193,31 @@ export function usePatchCatalog({ listUrl, scope, view, active }: {
   const total = useKnownTotal(JSON.stringify([scope, matches]), answer && !outdated ? answer.total : null);
 
   const { reload } = read;
+  // Every decision made here, for a reading of all pages that began before it.
+  const made = useRef<PatchDecision[]>([]);
   const decide = useCallback((decision: PatchDecision) => {
+    made.current.push(decision);
     const on = answerRef.current;
     setDecided((prev) => ({ on, scope: scopeRef.current, decisions: prev?.on === on ? [...prev.decisions, decision] : [decision] }));
     reload();
   }, [reload]);
 
   const readAllMatching = useCallback(async (signal: AbortSignal) => {
-    // By id: a catalog that changes under the reading can give a row on two pages.
-    const all = new Map<string, Patch>();
-    for (let number = 1, last = 1; number <= last; number += 1) {
-      const step = await readPage(pageUrl(LARGEST_PAGE, number), signal);
-      for (const patch of step.patches) all.set(patch.id, patch);
-      last = step.patches.length === 0 ? number : lastPage(step.total, LARGEST_PAGE);
+    const madeBefore = made.current.length;
+    // A catalog that changes under the reading can give a row on two pages, and
+    // leave another one out: then it is read once more, and never taken short.
+    for (let attempt = 1; attempt <= 2; attempt += 1) {
+      const all = new Map<string, Patch>();
+      let total = 0;
+      for (let number = 1, last = 1; number <= last; number += 1) {
+        const step = await readPage(pageUrl(LARGEST_PAGE, number), signal);
+        for (const patch of step.patches) all.set(patch.id, patch);
+        total = step.total;
+        last = step.patches.length === 0 ? number : lastPage(total, LARGEST_PAGE);
+      }
+      if (all.size >= total) return [...all.values()].map((patch) => made.current.slice(madeBefore).reduce(decidedPatch, patch));
     }
-    return [...all.values()];
+    throw new Error('patches: the list changed while it was read');
   }, [pageUrl]);
 
   return {

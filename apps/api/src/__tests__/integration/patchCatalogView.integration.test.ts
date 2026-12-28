@@ -21,7 +21,7 @@ import { eq } from 'drizzle-orm';
 import { getTestDb } from './setup';
 import {
   configPolicyAssignments, configPolicyFeatureLinks, configPolicyPatchSettings, configurationPolicies,
-  devicePatches, devices, organizationUsers, patchApprovals, patches, patchPolicies,
+  devicePatches, devices, organizationUsers, patchApprovals, patches, patchPolicies, users,
 } from '../../db/schema';
 import { createAccessToken } from '../../services/jwt';
 import { clearPermissionCache } from '../../services/permissions';
@@ -35,7 +35,7 @@ type Body = { data: Row[]; counts: Record<string, number>; pagination: { page: n
 type Named = Record<'alpha' | 'beta' | 'gamma' | 'delta' | 'epsilon' | 'zeta', string>;
 
 const app = buildUserApp();
-let tokens: { partner: string; org: string; site: string; other: string };
+let tokens: { partner: string; org: string; site: string; other: string; system: string };
 let p: Named;
 let foreign: string;
 let hidden: string;
@@ -64,6 +64,8 @@ beforeEach(async () => {
   const db = getTestDb();
   const mine = await createIntegrationTestClient(app, { scope: 'partner' });
   const other = await createIntegrationTestClient(app, { scope: 'partner' });
+  const system = await createIntegrationTestClient(app, { scope: 'system' });
+  await db.update(users).set({ isPlatformAdmin: true }).where(eq(users.id, system.env.user.id));
   const partnerId = mine.env.partner.id;
   orgA = mine.env.organization.id;
   const siteA1 = mine.env.site.id;
@@ -92,7 +94,7 @@ beforeEach(async () => {
     }
     return createAccessToken({ sub: user.id, email: user.email, roleId: role!.id, orgId: orgA, partnerId, scope: 'organization', mfa: false, aep: 1, mep: 1, sid: randomUUID() });
   };
-  tokens = { partner: mine.token, org: await orgUser(null), site: await orgUser([siteA1]), other: other.token };
+  tokens = { partner: mine.token, org: await orgUser(null), site: await orgUser([siteA1]), other: other.token, system: system.token };
 
   const patch = async (values: Partial<typeof patches.$inferInsert>) => {
     const [row] = await db.insert(patches).values({
@@ -160,6 +162,26 @@ describe('GET /patches as a catalog view', () => {
     const past = await view(tokens.site, { search: 'update', limit: 1, page: 9 });
     expect(past.data).toEqual([]);
     expect(past.pagination.total).toBe(2);
+  });
+
+  it('shows a system user every row, or those of the organization it asks for, and an unknown system last', async () => {
+    // The catalog is shared and holds rows of other tests too: these two are found by their title.
+    const mark = randomUUID();
+    const unreported = async (source: 'third_party' | 'linux') => (await getTestDb().insert(patches).values({
+      source, externalId: randomUUID(), title: `Unreported ${mark}`, severity: 'unknown', requiresReboot: false,
+    }).returning({ id: patches.id }))[0]!.id;
+    const [unknown, linux] = [await unreported('third_party'), await unreported('linux')];
+    for (const sortDir of ['asc', 'desc']) {
+      const all = await view(tokens.system, { search: mark, sortBy: 'os', sortDir });
+      expect(all.data.map((row) => [row.id, row.os]), sortDir).toEqual([[linux, 'linux'], [unknown, 'unknown']]);
+      expect(all.pagination.total).toBe(2);
+      expect(all.pagination.catalogTotal).toBeGreaterThanOrEqual(10);
+    }
+    expect((await view(tokens.partner, { search: mark })).pagination.total).toBe(0);
+
+    const ofA = await view(tokens.system, { orgId: orgA, filter: and(is('source', 'third_party')), sortBy: 'os' });
+    expect([...names(ofA)].sort()).toEqual(['delta', 'gamma']);
+    expect(ofA.pagination.total).toBe(2);
   });
 
   it('searches title, KB number, vendor and CVE, in the caller\'s own words, and reads % _ and \\ as letters', async () => {
@@ -257,7 +279,18 @@ describe('GET /update-rings/:id/patches as a catalog view', () => {
   });
 
   it('keeps the held patches only when they are asked for, and does not know another partner\'s ring', async () => {
-    expect((await ringView(tokens.partner, { held: 'indefinitely' })).pagination.catalogTotal).toBeLessThan(6);
+    // The ring waits seven days after the release, and this one has no date.
+    const db = getTestDb();
+    await db.update(patchPolicies).set({ deferralDays: 7, autoApprove: { enabled: true, severities: ['critical'], deferralDays: 7 } }).where(eq(patchPolicies.id, ringId));
+    const [undated] = await db.insert(patches).values({ source: 'microsoft', externalId: randomUUID(), title: 'Undated', severity: 'critical', requiresReboot: false }).returning({ id: patches.id });
+    const [device] = await db.select().from(devicePatches).where(eq(devicePatches.patchId, p.beta));
+    await db.insert(devicePatches).values({ deviceId: device!.deviceId, orgId: orgA, patchId: undated!.id, status: 'pending', reportedSeverity: 'critical', reportedCategory: 'security', lastCheckedAt: new Date() });
+
+    const counted = (await (await get(tokens.partner, '/update-rings/held-indefinitely')).json()) as { data: Array<{ ringId: string; patchCount: number }> };
+    const held = await ringView(tokens.partner, { held: 'indefinitely', sortBy: 'title' });
+    expect(names(held)).toEqual([undated!.id]);
+    expect((await ringView(tokens.partner)).pagination.catalogTotal).toBe(7);
+    expect(held.pagination.catalogTotal).toBe(counted.data.find((row) => row.ringId === ringId)!.patchCount);
     expect((await get(tokens.other, `/update-rings/${ringId}/patches?view=catalog`)).status).toBe(404);
   });
 

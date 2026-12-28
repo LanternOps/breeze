@@ -62,7 +62,8 @@ const patchFilterGroupSchema: z.ZodType<PatchFilterGroup> = z.lazy(() => z.stric
 export const catalogViewQueryShape = {
   /** Reads the catalog view also without a search or a filter. */
   view: z.literal('catalog').optional(),
-  search: z.string().trim().max(PATCH_SEARCH_MAX_LENGTH).optional(),
+  // PostgreSQL holds no NUL in a text, and answers a search for one with an error.
+  search: z.string().trim().max(PATCH_SEARCH_MAX_LENGTH).refine((text) => !text.includes('\0')).optional(),
   /** A `PatchFilterGroup` as JSON. */
   filter: z.string().max(PATCH_FILTER_MAX_LENGTH).transform((raw, ctx): unknown => {
     try {

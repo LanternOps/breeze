@@ -35,8 +35,9 @@ export function usePatchSelection(rows: readonly Patch[], decision: PatchDecisio
   const somePageSelected = rows.some((row) => selected.has(row.id));
 
   const add = useCallback((patches: readonly Patch[]) => {
-    setSelected((prev) => new Map([...prev, ...patches.map((patch) => [patch.id, patch] as const)]));
-  }, []);
+    // Read before a decision, one of them may not fit the filter any more.
+    setSelected((prev) => new Map([...prev, ...patches.filter(belongs).map((patch) => [patch.id, patch] as const)]));
+  }, [belongs]);
   const toggleSelect = useCallback((patch: Patch) => {
     setSelected((prev) => {
       const next = new Map(prev);

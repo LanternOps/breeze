@@ -550,6 +550,8 @@ export default function PatchesPage() {
     // drop per-id rejections those batches already reported, or "40 of your
     // first 200 were refused" vanishes behind the generic abort message.
     const abortError = (message: string): Error => {
+      // Without an answer it can still have been done: the rows are read again.
+      if (approvedIds.length === 0) reloadPatches();
       reportApproved(approvedIds);
       return new Error(
         failedIds.length > 0
@@ -920,10 +922,10 @@ export default function PatchesPage() {
       type: 'info',
     });
   }, [setActiveTab, selectedRingId, t]);
-  // An approval in one ring says nothing of another ring; one for the whole partner counts in every ring.
+  // What is approved in one ring, or for the whole partner, can be declined in another ring.
   const chosenForInstall = useMemo(() => {
-    if (installChoice.ringId !== null && installChoice.ringId !== selectedRingId) return [];
-    const current = new Map(installChoice.ringId === selectedRingId ? patches.map((patch) => [patch.id, patch]) : []);
+    if (installChoice.ringId !== selectedRingId) return [];
+    const current = new Map(patches.map((patch) => [patch.id, patch]));
     return installChoice.patches
       .map((patch) => current.get(patch.id) ?? patch)
       .filter((patch) => patch.approvalStatus === 'approved');

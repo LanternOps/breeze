@@ -100,6 +100,10 @@ describe('the filter in the words of the API', () => {
     expect(patchFilterForApi(and(critical, or(critical, and())))).toEqual(and(critical));
   });
 
+  it('names a value once', () => {
+    expect(patchFilterForApi(and(is('os', ['linux', 'linux', 'macos'], 'in')))).toEqual(and(is('os', ['linux', 'macos'], 'in')));
+  });
+
   it('sends nothing the API does not know', () => {
     const noted = { ...is('source', 'apple'), id: 'row-1' } as FilterCondition;
     expect(patchFilterForApi(and(noted))).toEqual(and(is('source', 'apple')));

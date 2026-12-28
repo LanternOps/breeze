@@ -96,6 +96,17 @@ describe('Deploy on approved patches', () => {
     expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'info' }));
   });
 
+  it('is not said to be installed for another ring, which can have declined it', async () => {
+    serve();
+    await open();
+    fireEvent.click(desktop().getByTestId('patch-row-p-a-deploy'));
+    await screen.findByTestId('patch-install-choice');
+    fireEvent.change(await screen.findByRole('combobox', { name: /ring/i }), { target: { value: 'ring-1' } });
+    await waitFor(() => expect(screen.queryByTestId('patch-install-choice')).toBeNull());
+    fireEvent.change(await screen.findByRole('combobox', { name: /ring/i }), { target: { value: '' } });
+    expect(await screen.findByTestId('patch-install-choice')).toHaveTextContent('Install Alpha Update on…');
+  });
+
   it('makes one call for the ticked patches and keeps all of the approved ones', async () => {
     serve();
     await open();
@@ -418,6 +429,9 @@ describe('Approve for ticked patches', () => {
     const dialog = await askApproval(() => json({}, 504));
     fireEvent.click(within(dialog).getByTestId('confirm-bulk-approve'));
     expect(await screen.findByText(/Approval status unknown/)).toBeInTheDocument();
+    // It may have been done: the rows are read again.
+    await waitFor(() => expect(listsRead(fetchMock)).toHaveLength(2));
+    expect(screen.getByText(/Approval status unknown/)).toBeInTheDocument();
   });
 
   it('claims no success when the server names no patch', async () => {

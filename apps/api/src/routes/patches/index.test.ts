@@ -1211,6 +1211,7 @@ describe('patch routes', () => {
       ['a sort key the list does not have', { sortBy: 'devices' }],
       ['another view', { view: 'all' }],
       ['a search that is too long', { search: 'x'.repeat(201) }],
+      ['a search with a character that no text can hold', { search: 'a\0b' }],
       ['a filter that is no JSON', { filter: '{' }],
       ['a filter without a condition', { filter: '{"operator":"AND","conditions":[]}' }],
       ['a field the list does not have', { filter: '{"operator":"AND","conditions":[{"field":"title","operator":"equals","value":"x"}]}' }],

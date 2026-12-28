@@ -97,6 +97,12 @@ describe('one page at a time', () => {
     expect(window.location.hash).toContain('patches.page=240');
   });
 
+  it('a search in the address that is longer than the API takes is cut to that length', async () => {
+    open(`patches&patches.q=${'x'.repeat(300)}`);
+    await waitFor(() => expect(reads()).toHaveLength(1));
+    expect(asked(reads()[0]!).get('search')).toBe('x'.repeat(200));
+  });
+
   it('is asked of the server with the search, the filter, the sort and the page of the address', async () => {
     open(`patches&${filters(['status', 'declined'], ['severity', ['unrated', 'low'], 'in'])}&patches.q=edge&patches.sort=os.desc&patches.page=2&patches.size=50`);
     await waitFor(() => expect(reads()).toHaveLength(1));
@@ -258,6 +264,57 @@ describe('ticks over several pages', () => {
     fireEvent.click(screen.getByTestId('patch-select-all-matching'));
     expect(await screen.findByText('Not all matching patches could be selected. Your selection was not changed.')).toBeInTheDocument();
     expect(screen.getByText('1 selected')).toBeInTheDocument();
+  });
+
+  it('"all matching" keeps a decision that was made while it was read', async () => {
+    let declined = false;
+    answers[CATALOG] = async () => body({ data: many(450).map((row) => (declined && row.id === '0002' ? { ...row, approvalStatus: 'rejected' } : row)) });
+    answers['/patches/0002/decline'] = async () => { declined = true; return body({ id: '0002', status: 'declined' }); };
+    answers['/patches/bulk-approve'] = async (init) => body({ approved: JSON.parse(String(init?.body)).patchIds, failed: [] });
+    open();
+    await firstIs('0001');
+    tick('0001');
+    const release = gate((url) => url.includes('limit=200&page=2'));
+    fireEvent.click(screen.getByTestId('patch-select-all-matching'));
+    await waitFor(() => expect(reads().at(-1)).toContain('limit=200&page=2'));
+    // Page 1 was read with 0002 pending; now it is declined in its row.
+    fireEvent.click(within(table()!).getByTestId('patch-row-0002-review'));
+    fireEvent.click(await screen.findByTestId('patch-approval-action-decline'));
+    fireEvent.click(screen.getByTestId('patch-approval-submit'));
+    const confirm = screen.queryByTestId('confirm-fleet-action');
+    if (confirm) fireEvent.click(confirm);
+    await waitFor(() => expect(declined).toBe(true));
+    // Another page, so that no row on screen can put it right.
+    fireEvent.click(await screen.findByTestId('patch-list-pager-page-2'));
+    await firstIs('0026');
+    await release();
+    expect(await screen.findByText('450 selected')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('patch-bulk-approve'));
+    fireEvent.click(await screen.findByTestId('confirm-bulk-approve'));
+    await waitFor(() => expect(posted('/patches/bulk-approve').flatMap(({ patchIds }) => patchIds)).toHaveLength(449));
+    expect(posted('/patches/bulk-approve').flatMap(({ patchIds }) => patchIds)).not.toContain('0002');
+  });
+
+  it.each([
+    ['is read once more when the catalog moved under it', 1, '450 selected'],
+    ['says so when it stays short', 9, 'Not all matching patches could be selected. Your selection was not changed.'],
+  ])('"all matching" %s', async (_name, short, says) => {
+    open();
+    await firstIs('0001');
+    tick('0001');
+    answers[CATALOG] = ok({ data: many(450) });
+    // A row that slid from page 2 to page 1 after that was read: 0201 is never given.
+    let left = short;
+    const serve = vi.mocked(fetchWithAuth).getMockImplementation()!;
+    vi.mocked(fetchWithAuth).mockImplementation(async (input, init) => {
+      const response = await serve(input, init);
+      if (!String(input).includes('limit=200&page=2') || left === 0) return response;
+      left -= 1;
+      const answer = await response.json();
+      return body({ ...answer, data: [...answer.data.slice(1), patch('0001')] });
+    });
+    fireEvent.click(screen.getByTestId('patch-select-all-matching'));
+    expect(await screen.findByText(says)).toBeInTheDocument();
   });
 
   it('"all matching" of a list that was left ticks nothing in the next one', async () => {

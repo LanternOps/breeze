@@ -104,7 +104,7 @@ export function patchFilterForApi(filter: FilterConditionGroup | null): FilterCo
     conditions.push({
       field: API_FIELD[entry.field] ?? entry.field,
       operator: entry.operator,
-      value: Array.isArray(entry.value) ? entry.value.map(word) : word(entry.value),
+      value: Array.isArray(entry.value) ? [...new Set(entry.value.map(word))] : word(entry.value),
     } as FilterCondition);
   }
   return conditions.length === 0 ? null : { operator: filter.operator, conditions };
