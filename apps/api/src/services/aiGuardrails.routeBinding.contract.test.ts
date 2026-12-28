@@ -1362,9 +1362,10 @@ const MFA_GATE_REVIEWED_EXCEPTIONS: ReadonlyArray<{ key: string; reason: string 
   { key: 'manage_support_sessions.list', reason: ROUTER_MFA_READ_OWNER_DECISION },
   { key: 'manage_support_sessions.get', reason: ROUTER_MFA_READ_OWNER_DECISION },
   { key: 'list_remote_sessions', reason: LIVE_READ_OWNER_DECISION },
+  // Stored data, not a live read.
   {
     key: 'disk_cleanup.preview',
-    reason: 'Reads the stored scan and lists candidates; nothing is sent to the device. Gating it would remove the preview from MCP, where only the cleanup itself needs approval.',
+    reason: 'Reads the stored scan and records a preview run; sends nothing to the device. Gating it would remove the preview from MCP.',
   },
   // Writes left to the owner.
   {
