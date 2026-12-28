@@ -116,7 +116,7 @@ function toIso(value: unknown): string | null {
 }
 
 /** One sync per org: users (licensed | privileged) + deep data, per tenant. */
-async function runCippSync(
+export async function runCippSync(
   context: ExtensionRuntimeContext,
   orgId: string,
 ): Promise<{ ok: boolean; tenants_seen: number; users_seen: number; users_imported: number; groups: number; licenses: number; devices: number; mfa: number }> {
@@ -327,6 +327,12 @@ function createRoutes(context: ExtensionRuntimeContext) {
     const result = await res.json().catch(() => null);
     await context.db.execute(sql`INSERT INTO cipp_tech_commands (org_id, tenant_id, command, params, status, result) VALUES (${orgId}, ${tenantFilter}, ${body.command}, ${JSON.stringify(body.params)}, ${res.ok ? 'ok' : `http-${res.status}`}, ${JSON.stringify(result)})`);
     return c.json({ ok: res.ok, status: res.status, result });
+  });
+
+  app.get(/tenants, async (c) => {
+    const orgId = orgIdOf(c as never);
+    const rows = rowsOf(await context.db.execute(sql`SELECT * FROM cipp_tenant_links WHERE org_id = ${orgId} ORDER BY tenant_domain LIMIT 500`));
+    return c.json({ tenants: rows });
   });
 
   // Client mapping: organization -> CIPP tenant -> Hudu company.

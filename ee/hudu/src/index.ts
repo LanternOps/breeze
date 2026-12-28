@@ -43,7 +43,7 @@ function orgIdOf(c: { get: (key: string) => unknown }): string {
  *  password metadata, assets, procedures. Shared by the manual route
  *  and the hourly job. Throws on missing connection. Secrets are NEVER
  *  cached — values fetched on demand via /passwords/:id/reveal. */
-async function runHuduSync(
+export async function runHuduSync(
   context: ExtensionRuntimeContext,
   orgId: string,
 ): Promise<{ ok: boolean; companies: number; articles: number; passwords: number; assets: number; procedures: number }> {
