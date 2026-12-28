@@ -138,7 +138,9 @@ export function MetricHistoryCharts({
   const options = useMemo(() => chartableOids(collection), [collection]);
   // Kept in the address, so a reload, a copied link and the settings opened
   // over the page all come back to the same charts.
-  const [range, setRange] = useHashState<MetricRange>(DEFAULT_RANGE, parseChartRange);
+  // Null until the address was read: no chart asks for its values before.
+  const [addressRange, setRange] = useHashState<MetricRange | null>(null, (hash) => parseChartRange(hash) ?? DEFAULT_RANGE);
+  const range = addressRange ?? DEFAULT_RANGE;
   const [chosen, setChosen] = useHashState<string | null>(null, parseChartOids);
   const selected = useMemo(() => {
     const oids = chosen ? chosen.split(',') : [];
@@ -223,7 +225,7 @@ export function MetricHistoryCharts({
       )}
 
       <div className="mt-3 grid gap-4 xl:grid-cols-2">
-        {options
+        {addressRange && options
           .filter((entry) => selected.includes(entry.baseOid))
           .map((entry) => (
             <OidChart key={entry.baseOid} assetId={assetId} entry={entry} range={range} />

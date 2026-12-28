@@ -21,7 +21,8 @@ import { buildDetailHash } from '../devices/networkDevice/settings/settingsHash'
 import { typeConfig, type DiscoveredAssetType } from '../discovery/DiscoveredAssetList';
 import { useMonitoringFilters } from './useMonitoringFilters';
 import { SortableTh } from '../shared/SortableTh';
-import { formatTableSort, nextTableSort, parseTableSort, sortRows } from '@/lib/tableSort';
+import { ListSortSelect } from '../shared/list/ListSortSelect';
+import { formatTableSort, nextTableSort, parseTableSort, sortRows, sortSelectProps } from '@/lib/tableSort';
 
 /** W01 (spec §4.2). Absent on a pre-W01 API — treat every field as optional. */
 type Reachability = {
@@ -223,7 +224,7 @@ export default function MonitoringAssetsDashboard({ initialAssetId, onOpenChecks
     direction: sort?.direction ?? 'asc',
     onSort: () => setFilters({ sort: formatTableSort(nextTableSort(sort, key)) }),
     namespace: 'common',
-    className: 'px-4',
+    className: 'px-4 font-semibold [&>button]:uppercase',
     testId: `monitoring-assets-sort-${key}`,
   } as const);
   const filtered = Boolean(stateFilter || typeFilter || search);
@@ -506,6 +507,21 @@ export default function MonitoringAssetsDashboard({ initialAssetId, onOpenChecks
           </FilterSelect>
         </div>
 
+        {visible.length > 0 && (
+          <ListSortSelect
+            options={[
+              { key: 'asset', label: t('longTail.monitoring.MonitoringAssetsDashboard.table.asset') },
+              { key: 'ip', label: t('longTail.monitoring.MonitoringAssetsDashboard.ip') },
+              { key: 'type', label: t('common:labels.type') },
+              { key: 'overall', label: t('longTail.monitoring.MonitoringAssetsDashboard.table.overall') },
+              { key: 'collection', label: t('longTail.monitoring.MonitoringAssetsDashboard.table.collection') },
+            ]}
+            {...sortSelectProps(sort, SORT_KEYS, (next) => setFilters({ sort: formatTableSort(next) }))}
+            testId="monitoring-assets-sort"
+            className="mb-0 mt-4 sm:hidden"
+          />
+        )}
+
         <ResponsiveTable
           className="mt-4"
           table={
@@ -516,11 +532,11 @@ export default function MonitoringAssetsDashboard({ initialAssetId, onOpenChecks
                   <SortableTh label={t('longTail.monitoring.MonitoringAssetsDashboard.ip')} {...sortHeader('ip')} />
                   <SortableTh label={t('common:labels.type')} {...sortHeader('type')} />
                   <SortableTh label={t('longTail.monitoring.MonitoringAssetsDashboard.table.overall')} {...sortHeader('overall')} />
-                  <th className="px-4 py-3">{t('longTail.monitoring.MonitoringAssetsDashboard.table.reachability')}</th>
+                  <th className="px-4 py-3 font-semibold">{t('longTail.monitoring.MonitoringAssetsDashboard.table.reachability')}</th>
                   <SortableTh label={t('longTail.monitoring.MonitoringAssetsDashboard.table.collection')} {...sortHeader('collection')} />
-                  <th className="px-4 py-3">{t('longTail.monitoring.MonitoringAssetsDashboard.snmp')}</th>
-                  <th className="px-4 py-3">{t('longTail.monitoring.MonitoringAssetsDashboard.networkChecks')}</th>
-                  <th className="px-4 py-3 text-right">{t('common:labels.actions')}</th>
+                  <th className="px-4 py-3 font-semibold">{t('longTail.monitoring.MonitoringAssetsDashboard.snmp')}</th>
+                  <th className="px-4 py-3 font-semibold">{t('longTail.monitoring.MonitoringAssetsDashboard.networkChecks')}</th>
+                  <th className="px-4 py-3 text-right font-semibold">{t('common:labels.actions')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y">

@@ -13,7 +13,7 @@ import {
   type ApiDiscoveryAsset,
   type DiscoveredAsset,
 } from '../../discovery/DiscoveredAssetList';
-import type { DeviceOption, MoreAgents, NetworkAssetExtras } from './types';
+import type { DeviceOption, AgentSearchResult, MoreAgents, NetworkAssetExtras } from './types';
 import { useStableT } from '@/lib/i18n/useStableT';
 
 const toOption = (d: any): DeviceOption => ({
@@ -168,6 +168,10 @@ export function useNetworkAsset(assetId: string) {
   // captures its own sequence number and only commits state if it's still
   // the most recent call by the time its response lands.
   const fetchSeqRef = useRef(0);
+  // The agents that searches found, for one asset and site.
+  const scopeRef = useRef('');
+  scopeRef.current = `${assetId} ${extras.siteId ?? ''}`;
+  const foundRef = useRef({ scope: '', agents: new Map<string, DeviceOption>() });
   const fetchDevices = useCallback(async () => {
     // The site scope isn't known until the asset has loaded; firing early
     // would always (and silently) fall through to the unscoped branch.
@@ -189,7 +193,7 @@ export function useNetworkAsset(assetId: string) {
       const left = typeof total === 'number' && total > raw.length ? { listed: raw.length, total } : null;
 
       // The suggested bridge (the agent that ran the discovery scan) can
-      // live outside the asset's site-scoped page of results — never
+      // be missing from that page (offline, or past its end) — never
       // silently drop it, or the default bridge target from #proxy-entry
       // quietly regresses to an arbitrary agent.
       const suggestedId = extras.suggestedBridgeDeviceId;
@@ -200,7 +204,9 @@ export function useNetworkAsset(assetId: string) {
           if (suggestedResponse.ok) {
             const suggestedRaw = await suggestedResponse.json();
             if (seq !== fetchSeqRef.current) return;
-            if (suggestedRaw && typeof suggestedRaw.id === 'string') {
+            // Not one of another site: the server lets no session go through it.
+            const otherSite = Boolean(extras.siteId && suggestedRaw?.siteId && suggestedRaw.siteId !== extras.siteId);
+            if (suggestedRaw && typeof suggestedRaw.id === 'string' && !otherSite) {
               list = [toOption(suggestedRaw), ...list];
             }
           }
@@ -215,7 +221,10 @@ export function useNetworkAsset(assetId: string) {
         return a.name.localeCompare(b.name);
       });
 
-      setDevices(list);
+      // What a search found is still wanted when the list is read again. A list
+      // that holds every online agent needs no help.
+      const found = foundRef.current.scope === scopeRef.current ? [...foundRef.current.agents.values()] : [];
+      setDevices(left ? [...list, ...found.filter((d) => !list.some((l) => l.id === d.id))] : list);
       setAgentCount(left);
       setDevicesLoaded(true);
     } catch {
@@ -227,22 +236,25 @@ export function useNetworkAsset(assetId: string) {
     void fetchDevices();
   }, [fetchDevices]);
 
-  const searchAgents = useCallback(async (text: string): Promise<boolean> => {
-    const seq = fetchSeqRef.current;
+  const searchAgents = useCallback(async (text: string): Promise<AgentSearchResult> => {
+    const scope = scopeRef.current;
     try {
-      const response = await fetchWithAuth(agentsUrl(extras.siteId, { search: text.trim(), limit: '50' }));
-      if (!response.ok) return false;
-      const found: DeviceOption[] = asList<any>(await response.json(), 'devices').map(toOption);
-      // The list was read again, or for another asset: that answer stands.
-      if (seq !== fetchSeqRef.current) return true;
+      const response = await fetchWithAuth(agentsUrl(extras.siteId, { search: text.trim(), limit: '200' }));
+      if (!response.ok) return 'failed';
+      const data = await response.json();
+      const found: DeviceOption[] = asList<any>(data, 'devices').map(toOption);
+      // The page shows another asset by now.
+      if (scope !== scopeRef.current) return 'failed';
+      if (foundRef.current.scope !== scope) foundRef.current = { scope, agents: new Map() };
+      for (const d of found) foundRef.current.agents.set(d.id, d);
       // Behind the listed ones, so that the agent chosen by default stays the first.
       setDevices((current) => {
         const newer = new Map(found.map((d) => [d.id, d]));
         return [...current.map((d) => newer.get(d.id) ?? d), ...found.filter((d) => !current.some((c) => c.id === d.id))];
       });
-      return true;
+      return data?.pagination?.nextCursor ? 'more' : 'all';
     } catch {
-      return false;
+      return 'failed';
     }
   }, [extras.siteId]);
   const moreAgents = useMemo<MoreAgents | null>(

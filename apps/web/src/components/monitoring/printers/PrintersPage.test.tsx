@@ -916,7 +916,7 @@ describe('PrintersPage — Open Web UI', () => {
 describe('PrintersPage — sorting the supplies', () => {
   const names = () => desktop().getAllByTestId(/^printer-row-/).map((tr) => tr.dataset.testid!.replace('printer-row-', ''));
 
-  it('starts with what needs attention, sorts by the pressed column, and exports in the order on the screen', async () => {
+  it('starts with what needs attention, turns the pressed column round, and goes back', async () => {
     renderPage();
     await waitFor(() => expect(names()[0]).toBe('p-crit'));
     const start = names();
@@ -928,6 +928,33 @@ describe('PrintersPage — sorting the supplies', () => {
     await userEvent.click(desktop().getByTestId('printers-sort-runsOut'));
     expect(names()).toEqual(start);
     expect(window.location.hash).not.toContain('sort=');
+  });
+
+  it('exports the rows in the order on the screen', async () => {
+    renderPage();
+    await waitFor(() => expect(names()[0]).toBe('p-crit'));
+    await userEvent.click(desktop().getByTestId('printers-sort-printer'));
+    await userEvent.click(screen.getByTestId('printers-export-csv'));
+    const lines = (await (downloadMock.mock.calls[0]![0] as Blob).text()).trim().split('\n').slice(1);
+    const order = ['Canon iR', 'Epson WF', 'Front Desk HP', 'Lab Xerox', 'Lexmark Office', 'Office Brother'];
+    expect(lines.map((line) => order.find((name) => line.includes(name)))).toEqual(order);
+  });
+
+  it('shows on the cards which order is on, and changes it there', async () => {
+    window.history.replaceState(null, '', '/monitoring/printers#supplies&sort=-lastReading');
+    renderPage();
+    const select = await screen.findByRole('combobox', { name: 'Sort by' });
+    expect(select).toHaveDisplayValue('Last reading, descending');
+    expect(select.parentElement).toHaveClass('sm:hidden');
+    await userEvent.selectOptions(select, 'Printer, ascending');
+    expect(window.location.hash).toContain('sort=printer');
+    expect(names()[0]).toBe('p-nodata');
+  });
+
+  it('writes every header of the row in capitals', async () => {
+    renderPage();
+    await waitFor(() => expect(names()[0]).toBe('p-crit'));
+    for (const button of desktop().getAllByTestId(/^printers-sort-/)) expect(button.closest('th')).toHaveClass('[&>button]:uppercase');
   });
 
   it('opens on the order that the address names', async () => {

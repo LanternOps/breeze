@@ -256,7 +256,7 @@
     },
     "siteJumpOffs": {
       "networkMap": "Netzwerkkarte",
-      "networkAssets": "Netzwerkgeräte"
+      "networkAssets": "Netzwerk-Assets"
     }
   },
   "discoveryProfileForm": {
@@ -755,7 +755,7 @@
     "throughAgent": "Über Agent",
     "connect": "Verbinden",
     "allowSelfSigned": "Selbstsigniertes Zertifikat zulassen (üblich für Drucker, iLO/IPMI, Switches)",
-    "discoveredThisAsset": "hat dieses Gerät entdeckt",
+    "discoveredThisAsset": "hat dieses Asset entdeckt",
     "pickAgentHint": "Wählen Sie einen Agenten im selben Netzwerk wie {{ip}}.",
     "scheme": "Protokoll",
     "allowSelfSignedHint": "Überspringt die Zertifikatsprüfung nur für diese Sitzung.",

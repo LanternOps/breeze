@@ -88,12 +88,15 @@ export type NetworkAssetExtras = {
 /** `hostname` only when the device goes by another name. */
 export type DeviceOption = { id: string; name: string; hostname?: string; online: boolean };
 
+/** `more`: more agents match than the answer holds. */
+export type AgentSearchResult = 'all' | 'more' | 'failed';
+
 /** Set when a site has more online agents than one page of the device list holds. */
 export type MoreAgents = {
   listed: number;
   total: number;
-  /** Adds the agents that match on the server to the list. False when the read failed. */
-  search: (text: string) => Promise<boolean>;
+  /** Adds the agents that match on the server to the list. */
+  search: (text: string) => Promise<AgentSearchResult>;
 };
 
 export const VALID_TABS = ['overview', 'monitoring', 'topology'] as const;

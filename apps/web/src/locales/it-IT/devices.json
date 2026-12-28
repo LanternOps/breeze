@@ -3605,7 +3605,9 @@
     "agents": {
       "more": "Sono elencati {{listed}} agenti online su {{total}}. Digita un nome per trovarne un altro.",
       "searchFailed": "Impossibile cercare tra gli altri agenti. Digita di nuovo per riprovare.",
-      "noMatch": "Nessun agente online corrisponde in modo univoco a questo nome. Digita il nome completo o il nome host."
+      "noMatch": "Nessun agente online corrisponde in modo univoco a questo nome. Digita il nome completo o il nome host.",
+      "searching": "Ricerca tra gli altri agenti…",
+      "moreMatch": "Corrispondono più agenti di quanti se ne possano elencare. Digita il nome host completo."
     },
     "resetToAutoDetected": "Ripristina rilevamento automatico",
     "sections": {
@@ -3640,7 +3642,7 @@
       "errors": {
         "noAgentInSite": "Nessun agente online in questo sito può raggiungere l’asset. Connetti un agente in questo sito, quindi riprova.",
         "inFlight": "È già in corso una verifica per questo asset.",
-        "noIp": "Questa risorsa non ha un indirizzo IP da verificare.",
+        "noIp": "Questo asset non ha un indirizzo IP da verificare.",
         "timedOut": "L’agente non ha risposto entro un minuto. Potrebbe essere offline o occupato.",
         "unknown": "Impossibile verificare questo asset al momento.",
         "noSite": "Questa risorsa non è assegnata a un sito. Assegnala a un sito e riprova.",

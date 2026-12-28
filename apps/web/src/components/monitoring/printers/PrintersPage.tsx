@@ -5,7 +5,7 @@ import type { PrinterFleetResponse, PrinterUsageResponse } from '@breeze/shared'
 import { fetchWithAuth } from '../../../stores/auth';
 import { useOrgScope } from '@/hooks/useOrgScope';
 import { useHashState } from '@/lib/useHashState';
-import { nextTableSort } from '@/lib/tableSort';
+import type { TableSort } from '@/lib/tableSort';
 import { useSiteFromHash, type SiteFromHashOptions } from '@/hooks/useSiteFromHash';
 import SiteScopeChip from '../../shared/SiteScopeChip';
 import { useStableT } from '@/lib/i18n/useStableT';
@@ -93,7 +93,7 @@ export default function PrintersPage() {
     replaceUrl(`${window.location.pathname}${window.location.search}${nextHash}`);
   }, [setHashState]);
 
-  const onSort = (key: PrinterSortKey) => update({ sort: nextTableSort(sort, key) });
+  const onSort = (next: TableSort<PrinterSortKey> | null) => update({ sort: next });
   const setFilters = useCallback((next: Partial<PrinterFilters>) => {
     const merged = { ...filters, ...next };
     if (merged.siteId !== filters.siteId) {

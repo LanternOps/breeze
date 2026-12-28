@@ -755,7 +755,7 @@
     "throughAgent": "Tramite agente",
     "connect": "Connetti",
     "allowSelfSigned": "Consenti certificato autofirmato (comune per stampanti, iLO/IPMI e switch)",
-    "discoveredThisAsset": "ha rilevato questa risorsa",
+    "discoveredThisAsset": "ha rilevato questo asset",
     "pickAgentHint": "Scegli un agente sulla stessa rete di {{ip}}.",
     "scheme": "Protocollo",
     "allowSelfSignedHint": "Salta la verifica del certificato solo per questa sessione.",

@@ -157,7 +157,15 @@ describe('MetricHistoryCharts', () => {
       window.location.hash = 'monitoring&chart.range=7d&chart.oids=none';
       const html = renderToString(ui());
       expect(html).toMatch(/data-testid="network-detail-chart-range-24h" aria-pressed="true"/);
-      expect(html).toContain('data-testid="network-detail-chart-1.3.6.1.2.1.1.3.0"');
+      expect(html).not.toContain('data-testid="network-detail-chart-1.3.6.1.2.1.1.3.0"');
+    });
+
+    it('asks only for the values and the range that the address names', async () => {
+      window.location.hash = `monitoring&chart.range=7d&chart.oids=${SECOND}`;
+      render(ui());
+      await waitFor(() => expect(screen.getByTestId('chart-widget-hrPrinterStatus')).toBeInTheDocument());
+      const asked = fetchWithAuthMock.mock.calls.map(([url]) => new URLSearchParams(String(url).split('?')[1]));
+      expect(asked.map((q) => [q.get('oid'), q.get('bucket')])).toEqual([[`${SECOND}.1`, '1h']]);
     });
 
     it('opens on the defaults for a range that does not exist and a value that is not collected', () => {

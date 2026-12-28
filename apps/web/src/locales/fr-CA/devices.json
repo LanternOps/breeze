@@ -3605,7 +3605,9 @@
     "agents": {
       "more": "{{listed}} agents en ligne sur {{total}} sont affichés. Saisissez un nom pour en trouver un autre.",
       "searchFailed": "Impossible de chercher parmi les autres agents. Saisissez de nouveau le nom pour réessayer.",
-      "noMatch": "Aucun agent en ligne ne correspond à lui seul à ce nom. Saisissez le nom complet ou le nom d’hôte."
+      "noMatch": "Aucun agent en ligne ne correspond à lui seul à ce nom. Saisissez le nom complet ou le nom d’hôte.",
+      "searching": "Recherche parmi les autres agents…",
+      "moreMatch": "Trop d’agents correspondent pour être tous affichés. Saisissez le nom d’hôte complet."
     },
     "resetToAutoDetected": "Réinitialiser en détection automatique",
     "sections": {

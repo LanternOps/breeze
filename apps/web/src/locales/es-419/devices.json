@@ -3605,7 +3605,9 @@
     "agents": {
       "more": "Se muestran {{listed}} de {{total}} agentes en línea. Escribe un nombre para encontrar otro.",
       "searchFailed": "No se pudo buscar entre los demás agentes. Vuelve a escribir para reintentar.",
-      "noMatch": "Ningún agente en línea coincide de forma única con este nombre. Escribe el nombre completo o el nombre de host."
+      "noMatch": "Ningún agente en línea coincide de forma única con este nombre. Escribe el nombre completo o el nombre de host.",
+      "searching": "Buscando entre los demás agentes…",
+      "moreMatch": "Coinciden más agentes de los que se pueden mostrar. Escribe el nombre de host completo."
     },
     "resetToAutoDetected": "Restablecer a detección automática",
     "sections": {

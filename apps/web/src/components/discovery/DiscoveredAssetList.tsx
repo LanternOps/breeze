@@ -28,7 +28,8 @@ import { handleActionError, mayHaveHappened, runAction } from '@/lib/runAction';
 import { showToast } from '../shared/Toast';
 import { useDiscoveryFilters } from './useDiscoveryFilters';
 import { SortableTh } from '../shared/SortableTh';
-import { formatTableSort, nextTableSort, parseTableSort, sortRows } from '@/lib/tableSort';
+import { ListSortSelect } from '../shared/list/ListSortSelect';
+import { formatTableSort, nextTableSort, parseTableSort, sortRows, sortSelectProps } from '@/lib/tableSort';
 import { missingProfileName, type ProfileNamesState } from './profileNames';
 
 // Re-exported so existing consumers importing it from './DiscoveredAssetList'
@@ -393,11 +394,11 @@ export default function DiscoveredAssetList({ timezone, siteId, profileNames, pr
     direction: sort?.direction ?? 'asc',
     onSort: () => setFilters({ sort: formatTableSort(nextTableSort(sort, key)) }),
     namespace: 'common',
-    className: cn('px-4', className),
+    className: cn('px-4 font-semibold [&>button]:uppercase', className),
     testId: `discovered-assets-sort-${key}`,
   } as const);
   const rows = sortRows(filteredAssets, sort, {
-    host: (a) => a.label || a.hostname || a.ip,
+    host: (a) => a.label || a.hostname || (a.ip === '—' ? null : a.ip),
     type: (a) => (typeConfig[a.type] ? t(/* i18n-dynamic */ typeConfig[a.type].labelKey) : a.type),
     approval: (a) => APPROVAL_ORDER.indexOf(a.approvalStatus),
     lastSeen: (a) => (a.lastSeen ? Date.parse(a.lastSeen) : null),
@@ -758,6 +759,21 @@ export default function DiscoveredAssetList({ timezone, siteId, profileNames, pr
         )}
       </div>}
 
+      {filteredAssets.length > 0 && (
+        <ListSortSelect
+          options={[
+            { key: 'host', label: t('discoveredAssetList.columns.host') },
+            { key: 'type', label: t('common:labels.type') },
+            { key: 'approval', label: t('discoveredAssetList.columns.approval') },
+            { key: 'lastSeen', label: t('discoveredAssetList.columns.lastSeen') },
+          ]}
+          {...sortSelectProps(sort, SORT_KEYS, (next) => setFilters({ sort: formatTableSort(next) }))}
+          testId="discovered-assets-sort"
+          // Until the last column that folds away (LAST_SEEN_COLUMN) is there.
+          className="mb-0 mt-4 sm:max-w-xs min-[1400px]:hidden"
+        />
+      )}
+
       <ResponsiveTable
         className="mt-4"
         table={
@@ -777,7 +793,7 @@ export default function DiscoveredAssetList({ timezone, siteId, profileNames, pr
                 <SortableTh label={t('common:labels.type')} {...sortHeader('type', TYPE_COLUMN)} />
                 <SortableTh label={t('discoveredAssetList.columns.approval')} {...sortHeader('approval', APPROVAL_COLUMN)} />
                 <SortableTh label={t('discoveredAssetList.columns.lastSeen')} {...sortHeader('lastSeen', cn('whitespace-nowrap', LAST_SEEN_COLUMN))} />
-                <th className="px-4 py-3 text-right">{t('common:labels.actions')}</th>
+                <th className="px-4 py-3 text-right font-semibold">{t('common:labels.actions')}</th>
               </tr>
             </thead>
             <tbody className="divide-y">

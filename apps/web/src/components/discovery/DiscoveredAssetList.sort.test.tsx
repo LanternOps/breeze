@@ -47,3 +47,39 @@ it('keeps the narrow page: a column that folds away takes its sort button along'
   await waitFor(() => expect(ids()).toHaveLength(3));
   expect(screen.getByTestId('discovered-assets-sort-lastSeen').closest('th')).toHaveClass('hidden', 'min-[1400px]:table-cell');
 });
+
+it('puts an asset without name and address last, whichever way the column is turned', async () => {
+  vi.mocked(fetchWithAuth).mockImplementation(async () => ({
+    ok: true, status: 200, json: async () => ({ data: [asset('a0', null, { assetType: 'unknown', ipAddress: null, lastSeenAt: null }), ...ASSETS] }),
+  }) as unknown as Response);
+  render(<DiscoveredAssetList />);
+  await waitFor(() => expect(ids()).toEqual(['a3', 'a2', 'a1', 'a0']));
+  sort('host');
+  expect(ids()).toEqual(['a1', 'a2', 'a3', 'a0']);
+});
+
+it('shows which order is on where its column or the table is folded away, and changes it there', async () => {
+  window.history.replaceState(null, '', '/discovery#assets&assets.sort=-lastSeen');
+  render(<DiscoveredAssetList />);
+  await waitFor(() => expect(ids()).toEqual(['a2', 'a1', 'a3']));
+  const select = screen.getByRole('combobox', { name: 'Sort by' });
+  expect(select).toHaveDisplayValue('Last seen, descending');
+  // As wide as the last column that folds away.
+  expect(select.parentElement).toHaveClass('min-[1400px]:hidden');
+  const cards = () => within(screen.getByTestId('responsive-table-cards')).getAllByRole('link', { name: /^(sw|ap)-/ }).map((el) => ({ 'sw-10': 'a1', 'sw-9': 'a2', 'ap-1': 'a3' })[el.textContent!]);
+  expect(cards()).toEqual(['a2', 'a1', 'a3']);
+  fireEvent.change(select, { target: { value: 'host:asc' } });
+  expect(window.location.hash).toBe('#assets&assets.sort=host');
+  expect(cards()).toEqual(['a3', 'a2', 'a1']);
+  fireEvent.change(select, { target: { value: '' } });
+  expect(window.location.hash).toBe('#assets');
+});
+
+it('writes every header of the row in capitals and in one weight', async () => {
+  render(<DiscoveredAssetList />);
+  await waitFor(() => expect(ids()).toHaveLength(3));
+  for (const key of ['host', 'type', 'approval', 'lastSeen']) {
+    expect(screen.getByTestId(`discovered-assets-sort-${key}`).closest('th')).toHaveClass('[&>button]:uppercase', 'font-semibold');
+  }
+  expect(screen.getByRole('columnheader', { name: 'Actions' })).toHaveClass('font-semibold');
+});

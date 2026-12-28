@@ -915,6 +915,35 @@ describe('NetworkDeviceDetailPage', () => {
     });
   });
 
+  it('goes on with the choice that Back brought, also when only the browser changed the address', async () => {
+    window.location.hash = '#monitoring&chart.range=7d';
+    fetchWithAuthMock.mockResolvedValue(makeJsonResponse({ data: { ...baseAsset, siteId: 'site-7' } }));
+    render(<NetworkDeviceDetailPage assetId={ASSET_ID} />);
+    await screen.findByTestId('network-device-detail');
+    const browserGoesTo = (hash: string) => act(() => {
+      window.history.pushState(null, '', hash);
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    browserGoesTo('#monitoring&chart.range=30d');
+    browserGoesTo('#topology');
+    fireEvent.click(await screen.findByTestId('network-detail-tab-overview'));
+    expect(window.location.hash).toBe('#overview&chart.range=30d');
+  });
+
+  it('says in the panel of the header and in that of a port that the site has more agents', async () => {
+    fetchWithAuthMock.mockImplementation(async (url: string) => makeJsonResponse(url.startsWith('/devices?')
+      ? { data: [{ id: 'd1', displayName: 'Beta', status: 'online' }], pagination: { nextCursor: 'c', limit: 1, total: 612 } }
+      : { data: { ...baseAsset, openPorts: [{ port: 443, service: 'https', http: { status: 200 } }] } }));
+    render(<NetworkDeviceDetailPage assetId={ASSET_ID} />);
+    const note = '1 of 612 online agents are listed. Type a name to find another.';
+    fireEvent.click(await screen.findByTestId('network-detail-open-web-ui'));
+    expect(await screen.findByText(note)).toBeInTheDocument();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByText(note)).toBeNull());
+    fireEvent.click(screen.getByTestId('network-detail-port-proxy-443'));
+    expect(await screen.findByText(note)).toBeInTheDocument();
+  });
+
   describe('site name in the header', () => {
     it('renders the site name before the IP address when the asset endpoint returns one', async () => {
       fetchWithAuthMock.mockResolvedValueOnce(

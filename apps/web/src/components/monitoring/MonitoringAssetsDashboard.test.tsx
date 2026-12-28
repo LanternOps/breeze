@@ -451,4 +451,36 @@ describe('MonitoringAssetsDashboard — sorting', () => {
     sort('asset');
     expect(window.location.hash).toBe('#assets&q=sw&sort=asset');
   });
+
+  it('sorts by the name of the type', async () => {
+    wire(FLEET);
+    render(<MonitoringAssetsDashboard />);
+    await waitFor(() => expect(names()).toHaveLength(3));
+    sort('type');
+    expect(names()).toEqual(['sw-9', 'ap-1', 'sw-10']);
+    sort('type');
+    expect(names()).toEqual(['sw-10', 'ap-1', 'sw-9']);
+  });
+
+  it('shows on the cards which order is on, and changes it there', async () => {
+    window.history.replaceState(null, '', '/monitoring#assets&sort=-ip');
+    wire(FLEET);
+    render(<MonitoringAssetsDashboard />);
+    const select = await screen.findByRole('combobox', { name: 'Sort by' });
+    expect(select).toHaveDisplayValue('IP, descending');
+    expect(select.parentElement).toHaveClass('sm:hidden');
+    fireEvent.change(select, { target: { value: 'asset:asc' } });
+    expect(window.location.hash).toBe('#assets&sort=asset');
+    expect(names()).toEqual(['ap-1', 'sw-9', 'sw-10']);
+  });
+
+  it('writes every header of the row in capitals and in one weight', async () => {
+    wire(FLEET);
+    render(<MonitoringAssetsDashboard />);
+    await waitFor(() => expect(names()).toHaveLength(3));
+    for (const button of screen.getAllByTestId(/^monitoring-assets-sort-/)) {
+      expect(button.closest('th')).toHaveClass('[&>button]:uppercase', 'font-semibold');
+    }
+    expect(screen.getByRole('columnheader', { name: 'Actions' })).toHaveClass('font-semibold');
+  });
 });

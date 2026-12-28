@@ -3605,7 +3605,9 @@
     "agents": {
       "more": "{{listed}} von {{total}} Agenten, die online sind, werden aufgelistet. Geben Sie einen Namen ein, um einen anderen zu finden.",
       "searchFailed": "Die übrigen Agenten konnten nicht durchsucht werden. Geben Sie den Namen erneut ein.",
-      "noMatch": "Kein einzelner Agent, der online ist, hat diesen Namen. Geben Sie den vollständigen Namen oder den Hostnamen ein."
+      "noMatch": "Kein einzelner Agent, der online ist, hat diesen Namen. Geben Sie den vollständigen Namen oder den Hostnamen ein.",
+      "searching": "Die übrigen Agenten werden durchsucht …",
+      "moreMatch": "Es passen mehr Agenten, als aufgelistet werden können. Geben Sie den vollständigen Hostnamen ein."
     },
     "resetToAutoDetected": "Auf „Automatisch erkannt“ zurücksetzen",
     "sections": {
@@ -3640,7 +3642,7 @@
       "errors": {
         "noAgentInSite": "Kein Agent an diesem Standort ist online und kann das Asset erreichen. Bringen Sie hier einen Agenten online und versuchen Sie es erneut.",
         "inFlight": "Für dieses Asset läuft bereits eine Prüfung.",
-        "noIp": "Dieses Gerät hat keine IP-Adresse, die geprüft werden kann.",
+        "noIp": "Dieses Asset hat keine IP-Adresse, die geprüft werden kann.",
         "timedOut": "Der Agent hat nicht innerhalb einer Minute geantwortet. Möglicherweise ist er offline oder beschäftigt.",
         "unknown": "Dieses Asset konnte gerade nicht geprüft werden.",
         "noSite": "Dieses Asset ist keinem Standort zugewiesen. Weisen Sie es einem Standort zu und versuchen Sie es erneut.",
@@ -3664,7 +3666,7 @@
     },
     "unlink": "Verknüpfung aufheben",
     "unlinking": "Verknüpfung wird aufgehoben…",
-    "autoLinkSuppressed": "Die automatische Verknüpfung ist für dieses Gerät deaktiviert, weil es manuell getrennt wurde. Verknüpfen Sie es manuell, um sie wieder zu aktivieren.",
+    "autoLinkSuppressed": "Die automatische Verknüpfung ist für dieses Asset deaktiviert, weil es manuell getrennt wurde. Verknüpfen Sie es manuell, um sie wieder zu aktivieren.",
     "linkManually": "Manuell verknüpfen…",
     "linkManuallySelectDevice": "Gerät auswählen",
     "linkManuallyLinking": "Wird verknüpft…",

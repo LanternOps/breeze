@@ -12,8 +12,9 @@ import { formatDate, formatDateTime, formatRelativeTime } from '@/lib/dateTimeFo
 import { navigateTo } from '@/lib/navigation';
 import { MiniSupplyBar } from './MiniSupplyBar';
 import { SortableTh } from '../../shared/SortableTh';
-import type { TableSort } from '@/lib/tableSort';
-import { lowestSupply, soonestRunOut, type PrinterSortKey } from './printerFilters';
+import { ListSortSelect } from '../../shared/list/ListSortSelect';
+import { nextTableSort, sortSelectProps, type TableSort } from '@/lib/tableSort';
+import { PRINTER_SORT_KEYS, lowestSupply, soonestRunOut, type PrinterSortKey } from './printerFilters';
 
 const SETTINGS_HASH = `#${buildDetailHash('overview', 'monitoring')}`;
 export const printerHref = (assetId: string) => `/devices/network/${assetId}`;
@@ -63,7 +64,7 @@ export function PrinterSuppliesTable({ rows, showOrg, loading = false, estimates
   /** After a change from a row's menu. */
   onChanged?: () => unknown;
   sort?: TableSort<PrinterSortKey> | null;
-  onSort: (key: PrinterSortKey) => void;
+  onSort: (sort: TableSort<PrinterSortKey> | null) => void;
 }) {
   const { t } = useTranslation('monitoring');
 
@@ -226,14 +227,32 @@ export function PrinterSuppliesTable({ rows, showOrg, loading = false, estimates
     sortKey: key,
     activeSort: sort?.key,
     direction: sort?.direction ?? 'asc',
-    onSort,
+    onSort: () => onSort(nextTableSort(sort, key)),
     namespace: 'common',
-    className: th,
+    className: `${th} [&>button]:uppercase`,
     testId: `printers-sort-${key}`,
   } as const);
   const td = 'px-4 py-3 align-top';
+  const sortLabels: Record<PrinterSortKey, string> = {
+    printer: t('printers.columns.printer'),
+    org: t('printers.columns.organization'),
+    site: t('printers.columns.site'),
+    lowest: t('printers.columns.lowest'),
+    runsOut: t('printers.columns.runsOut'),
+    pages: t('printers.columns.pages30d'),
+    lastReading: t('printers.columns.lastReading'),
+  };
 
   return (
+    <>
+    {!loading && (
+      <ListSortSelect
+        options={PRINTER_SORT_KEYS.filter((key) => key !== 'org' || showOrg).map((key) => ({ key, label: sortLabels[key] }))}
+        {...sortSelectProps(sort, PRINTER_SORT_KEYS, onSort)}
+        testId="printers-sort"
+        className="sm:hidden"
+      />
+    )}
     <ResponsiveTable
       table={(
         <table className="min-w-full divide-y text-sm">
@@ -245,7 +264,7 @@ export function PrinterSuppliesTable({ rows, showOrg, loading = false, estimates
               <th className={th}>{t('printers.columns.supplies')}</th>
               <SortableTh label={t('printers.columns.lowest')} {...sortHeader('lowest')} />
               <SortableTh label={t('printers.columns.runsOut')} {...sortHeader('runsOut')} />
-              <SortableTh label={t('printers.columns.pages30d')} align="right" {...sortHeader('pages')} className={`${th} text-right`} />
+              <SortableTh label={t('printers.columns.pages30d')} align="right" {...sortHeader('pages')} className={`${th} text-right [&>button]:align-top [&>button]:uppercase`} />
               <SortableTh label={t('printers.columns.lastReading')} {...sortHeader('lastReading')} />
               <th className={`${th} text-right`}>{t('common:labels.actions')}</th>
             </tr>
@@ -295,6 +314,7 @@ export function PrinterSuppliesTable({ rows, showOrg, loading = false, estimates
         </DataCard>
       ))}
     />
+    </>
   );
 }
 

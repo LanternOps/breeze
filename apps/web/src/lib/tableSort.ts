@@ -23,6 +23,15 @@ export function nextTableSort<K extends string>(current: TableSort<K> | null, ke
   return current.direction === 'asc' ? { key, direction: 'desc' } : null;
 }
 
+/** For `ListSortSelect`, which stands in for the headers on cards. */
+export function sortSelectProps<K extends string>(sort: TableSort<K> | null, keys: readonly K[], onSort: (sort: TableSort<K> | null) => void) {
+  return {
+    sort: sort && { key: sort.key, dir: sort.direction },
+    onSortChange: (next: { key: string; dir: 'asc' | 'desc' } | null) =>
+      onSort(next && parseTableSort(`${next.dir === 'desc' ? '-' : ''}${next.key}`, keys)),
+  };
+}
+
 type SortValue = string | number | null | undefined;
 const isEmpty = (value: SortValue) => value === null || value === undefined || value === '';
 
