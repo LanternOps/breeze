@@ -1251,27 +1251,25 @@ describe('NetworkDeviceDetailPage', () => {
     // whenever the scanned web port changed for ANY reason — including a
     // background asset refresh landing while the operator has the popover
     // open and has already typed a custom port.
-    it('does not clobber a typed port in the open Other port popover when a background refresh brings other pages', async () => {
+    it('does not change the page chosen in the open popover when a background refresh brings other pages', async () => {
       vi.useFakeTimers({ toFake: ['Date'] });
       try {
         fetchWithAuthMock
-          .mockResolvedValueOnce(makeJsonResponse({ data: baseAsset })) // openPorts: 22, 443
+          .mockResolvedValueOnce(makeJsonResponse({ data: { ...baseAsset, openPorts: [{ port: 80, service: 'http' }, { port: 443, service: 'https' }] } }))
           .mockResolvedValueOnce(devicesResponse([{ id: 'dev-1', displayName: 'Alpha', status: 'online' }]))
           .mockResolvedValueOnce(
             makeJsonResponse({
               data: { ...baseAsset, openPorts: [{ port: 22, service: 'ssh' }, { port: 8443, service: 'https-alt' }] },
             }),
-          ); // background refresh: the found page becomes 8443
+          ); // background refresh: the only page is 8443 now
 
         render(<NetworkDeviceDetailPage assetId={ASSET_ID} />);
         await screen.findByTestId('network-device-detail');
 
-        fireEvent.click(screen.getByTestId('network-detail-other-port'));
-        const portInput = (await screen.findByTestId('proxy-popover-port')) as HTMLInputElement;
-        expect(portInput.value).toBe('');
-
-        fireEvent.change(portInput, { target: { value: '9000' } });
-        expect(portInput.value).toBe('9000');
+        fireEvent.click(screen.getByTestId('network-detail-open-web-ui'));
+        const select = await screen.findByTestId('proxy-popover-page-select');
+        expect(select).toHaveDisplayValue('80 · HTTP');
+        fireEvent.change(select, { target: { value: '443/https' } });
 
         Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
         document.dispatchEvent(new Event('visibilitychange'));
@@ -1283,7 +1281,9 @@ describe('NetworkDeviceDetailPage', () => {
           expect(screen.getByTestId('network-detail-live').textContent).toBe('Device details refreshed'),
         );
 
-        expect((screen.getByTestId('proxy-popover-port') as HTMLInputElement).value).toBe('9000');
+        // The refresh did bring the other page, and the open choice did not follow it.
+        expect(screen.getByTestId('network-detail-port-proxy-8443')).toBeInTheDocument();
+        expect(screen.getByTestId('proxy-popover-page-select')).toHaveDisplayValue('443 · HTTPS');
       } finally {
         vi.useRealTimers();
       }

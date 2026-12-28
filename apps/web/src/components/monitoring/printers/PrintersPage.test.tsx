@@ -907,7 +907,7 @@ describe('PrintersPage — Open Web UI', () => {
     await userEvent.click(await openButton());
     screen.getByTestId('printers-search').focus();
     await act(async () => answer(res({ data: ASSET })));
-    await waitFor(() => expect(within(desktop().getByTestId('printer-row-p-ok')).getByRole('button', { name: 'Open Web UI' })).toHaveAttribute('aria-expanded', 'false'));
+    await waitFor(() => expect(within(desktop().getByTestId('printer-row-p-ok')).getByRole('button', { name: 'Open Web UI' })).toHaveAttribute('aria-busy', 'false'));
     expect(screen.getByTestId('printers-search')).toHaveFocus();
     expect(screen.queryByTestId('network-detail-proxy-popover')).toBeNull();
   });

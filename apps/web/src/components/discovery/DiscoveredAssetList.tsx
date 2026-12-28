@@ -167,11 +167,14 @@ function formatLastSeen(value?: string, timezone?: string) {
   return formatDateTime(date, { timeZone: timezone });
 }
 
-function normalizeOpenPorts(raw: ApiDiscoveryAsset['openPorts']): OpenPortEntry[] {
-  if (!raw) return [];
-  return raw.map((p: any) =>
-    typeof p === 'number' ? { port: p, service: '' } : { port: p.port, service: p.service ?? '' }
-  );
+/** The column is untyped jsonb: an entry that is not a port is left out, as `findWebPages` does. */
+function normalizeOpenPorts(raw: unknown): OpenPortEntry[] {
+  if (!Array.isArray(raw)) return [];
+  return (raw as unknown[]).flatMap((entry) => {
+    const { port, service } = (typeof entry === 'number' ? { port: entry } : entry ?? {}) as { port?: unknown; service?: unknown };
+    if (typeof port !== 'number' || !Number.isInteger(port) || port < 1 || port > 65535) return [];
+    return [{ port, service: typeof service === 'string' ? service : '' }];
+  });
 }
 
 export function mapAsset(asset: ApiDiscoveryAsset): DiscoveredAsset {

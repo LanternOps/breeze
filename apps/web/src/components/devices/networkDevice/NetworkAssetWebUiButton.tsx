@@ -1,40 +1,40 @@
 // "Open Web UI" on a row of a list of network assets. A row does not carry the
-// agent that found the asset, and often not its web pages, so the first press
-// reads the asset as its record does, and then opens the record's own panel, or
-// says that the asset has no page.
+// agent that found the asset, and often not its web pages, so each press reads
+// the asset as its record does, and then opens the record's own panel, or says
+// that the asset has no page. Nothing of a read is kept once its panel is
+// closed: a scan may have found other pages by the next press.
 
-import { useEffect, useImperativeHandle, useRef, useState, type Ref, type RefObject, type SyntheticEvent } from 'react';
+import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref, type RefObject, type SyntheticEvent } from 'react';
 import { ExternalLink, Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { showToast } from '../../shared/Toast';
 import { navigateTo } from '@/lib/navigation';
-import type { WebPages } from '@breeze/shared';
+import type { WebPage, WebPages } from '@breeze/shared';
 import { latestSighting } from './lastSeen';
 import { resolveAssetTimezone } from './reachabilityCopy';
 import { ProxyConnectPopover, WEB_UI_PILL_CLASS } from './ProxyConnectPopover';
 import { useNetworkAsset } from './useNetworkAsset';
 
-type Phase = 'idle' | 'loading' | 'ready';
+/** `open`: the panel is there and draws its own button in place of this one. */
+type Phase = 'idle' | 'loading' | 'open';
 
-function LoadedWebUi({ assetId, openRequest, onReady, onNoPage, onFailed }: {
+/** One press: reads the asset, and draws its panel until that is closed. */
+function WebUiPress({ assetId, onReady, onNoPage, onFailed, onClosed, onAnnounce }: {
   assetId: string;
-  openRequest: number;
   /** Tells whether the user still waits at the button: only then the panel opens, since it takes the keyboard. */
   onReady: () => boolean;
   /** The asset was read and has no page to open. */
   onNoPage: (state: WebPages['state']) => void;
   onFailed: (message: string) => void;
+  onClosed: () => void;
+  onAnnounce: (message: string) => void;
 }) {
-  const { asset, extras, error, liveMessage, announce, devices, devicesError, devicesLoaded, fetchDevices } = useNetworkAsset(assetId);
-  // Not before the agents answered: until then the panel would say that none is online.
-  const [ready, setReady] = useState<{ open: boolean } | null>(null);
+  const { asset, extras, error, devices, devicesError, devicesLoaded, fetchDevices } = useNetworkAsset(assetId);
+  const [ready, setReady] = useState(false);
   const callbacks = useRef({ onReady, onNoPage, onFailed });
   callbacks.current = { onReady, onNoPage, onFailed };
   const web = asset?.webPages;
   const hasPage = web?.state === 'found';
-  // The last pages read: a later read without a page must not leave the panel empty.
-  const pages = useRef<WebPages['pages']>([]);
-  if (web && hasPage) pages.current = web.pages;
 
   useEffect(() => {
     if (error) callbacks.current.onFailed(error);
@@ -43,30 +43,28 @@ function LoadedWebUi({ assetId, openRequest, onReady, onNoPage, onFailed }: {
     if (!ready && web && !hasPage) callbacks.current.onNoPage(web.state);
   }, [ready, web, hasPage]);
   useEffect(() => {
+    // Not before the agents answered: until then the panel would say that none is online.
     if (ready || !hasPage || !(devicesLoaded || devicesError)) return;
-    setReady({ open: callbacks.current.onReady() });
+    if (callbacks.current.onReady()) setReady(true);
   }, [ready, hasPage, devicesLoaded, devicesError]);
 
   if (!asset || !ready) return null;
   return (
-    <>
-      <ProxyConnectPopover
-        variant="row"
-        defaultOpen={ready.open}
-        openRequest={openRequest}
-        assetId={asset.id}
-        assetIp={asset.ip}
-        pages={pages.current}
-        lastSeenAt={latestSighting(asset.lastSeen, extras.reachability ?? null)}
-        timezone={resolveAssetTimezone(extras.siteTimezone)}
-        suggestedBridgeDeviceId={extras.suggestedBridgeDeviceId ?? null}
-        devices={devices}
-        devicesError={devicesError}
-        onRetryDevices={fetchDevices}
-        onAnnounce={announce}
-      />
-      <span className="sr-only" role="status">{liveMessage}</span>
-    </>
+    <ProxyConnectPopover
+      variant="row"
+      defaultOpen
+      onOpenChange={(open) => { if (!open) onClosed(); }}
+      assetId={asset.id}
+      assetIp={asset.ip}
+      pages={web?.pages}
+      lastSeenAt={latestSighting(asset.lastSeen, extras.reachability ?? null)}
+      timezone={resolveAssetTimezone(extras.siteTimezone)}
+      suggestedBridgeDeviceId={extras.suggestedBridgeDeviceId ?? null}
+      devices={devices}
+      devicesError={devicesError}
+      onRetryDevices={fetchDevices}
+      onAnnounce={onAnnounce}
+    />
   );
 }
 
@@ -75,29 +73,71 @@ const stop = (e: SyntheticEvent) => e.stopPropagation();
 /** Opens the panel as a press on the button does, for the row menu beside it. */
 export type WebUiHandle = { open(): void };
 
-export function NetworkAssetWebUiButton({ assetId, handle, within }: {
+export function NetworkAssetWebUiButton({ assetId, offered = true, webPages, handle, within }: {
   assetId: string;
+  /** False when the list knows of no page. A panel that is open, or on its way, stays all the same. */
+  offered?: boolean;
+  /** What the list knows of the pages: a change starts a read that has no answer yet over. */
+  webPages?: readonly WebPage[];
   handle?: Ref<WebUiHandle>;
-  /** The row's action area: a user whose focus is in it still waits for the panel. Defaults to the button. */
+  /** The row's action area: a user whose focus is in it still waits for the panel. Its first button takes the focus when this one goes. Defaults to the button. */
   within?: RefObject<HTMLElement | null>;
 }) {
   const { t } = useTranslation('devices');
   const [phase, setPhase] = useState<Phase>('idle');
   const loading = phase === 'loading';
-  const [openRequest, setOpenRequest] = useState(0);
+  // One number per read, so that nothing of an earlier one is left.
+  const [read, setRead] = useState(0);
+  // The panel is gone when the opened tab is told of, so the text lives here.
+  const [liveMessage, setLiveMessage] = useState('');
   const root = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const returnFocus = useRef(false);
+
   const press = () => {
-    if (phase === 'idle') setPhase('loading');
-    else if (phase === 'ready') setOpenRequest((n) => n + 1);
+    if (phase !== 'idle') return;
+    setLiveMessage('');
+    setRead((n) => n + 1);
+    setPhase('loading');
   };
   useImperativeHandle(handle, () => ({ open: press }));
+
+  // By value: a list that is read again brings new objects with the same pages.
+  const known = JSON.stringify(webPages ?? null);
+  const knownAtRead = useRef(known);
+  useEffect(() => {
+    if (knownAtRead.current === known) return;
+    knownAtRead.current = known;
+    if (loading) setRead((n) => n + 1);
+  }, [known, loading]);
+
+  const userIsHere = () => {
+    const active = document.activeElement;
+    return !active || active === document.body || (within ?? root).current?.contains(active) === true;
+  };
+  /** Back to the button; the focus follows only a person who is still at it. */
+  const finish = () => {
+    returnFocus.current = userIsHere();
+    setPhase('idle');
+  };
+  useLayoutEffect(() => {
+    if (phase !== 'idle' || !returnFocus.current) return;
+    returnFocus.current = false;
+    (button.current ?? within?.current?.querySelector('button'))?.focus();
+  }, [phase, within]);
+
+  const announce = useCallback((message: string) => setLiveMessage(message), []);
+
+  if (!offered && phase === 'idle' && !liveMessage) return null;
   return (
     // The row itself opens the record on a click.
     <div ref={root} className="inline-block cursor-auto" onClick={stop}>
-      {phase !== 'ready' && (
+      {phase !== 'open' && (offered || loading) && (
         <button
+          ref={button}
           type="button"
           data-testid={`network-row-open-web-ui-${assetId}`}
+          aria-expanded={false}
           aria-busy={loading}
           aria-disabled={loading}
           onClick={press}
@@ -110,13 +150,13 @@ export function NetworkAssetWebUiButton({ assetId, handle, within }: {
         </button>
       )}
       {phase !== 'idle' && (
-        <LoadedWebUi
+        <WebUiPress
+          key={read}
           assetId={assetId}
-          openRequest={openRequest}
           onReady={() => {
-            setPhase('ready');
-            const active = document.activeElement;
-            return !active || active === document.body || (within ?? root).current?.contains(active) === true;
+            const here = userIsHere();
+            setPhase(here ? 'open' : 'idle');
+            return here;
           }}
           onNoPage={(state) => {
             showToast({
@@ -128,14 +168,17 @@ export function NetworkAssetWebUiButton({ assetId, handle, within }: {
               },
               duration: 10_000,
             });
-            setPhase('idle');
+            finish();
           }}
           onFailed={(message) => {
             showToast({ type: 'error', message });
-            setPhase('idle');
+            finish();
           }}
+          onClosed={finish}
+          onAnnounce={announce}
         />
       )}
+      {read > 0 && <span className="sr-only" role="status">{liveMessage}</span>}
     </div>
   );
 }

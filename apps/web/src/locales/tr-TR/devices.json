@@ -3571,7 +3571,7 @@
       "none": "Bu cihazda web sayfası bulunamadı",
       "unchecked": "Bu cihazda henüz web sayfası aranmadı",
       "notConfirmed": "Tarama, bu bağlantı noktasında bir web sayfasının yanıt verip vermediğini denetlemedi.",
-      "selfSigned": "Bu cihaz kendinden imzalı bir sertifika kullanıyor. Bağlanmak için aşağıdaki kutuyu işaretleyin.",
+      "notVerified": "Bu cihazın sertifikası bu adres için doğrulanamadı. Bağlanmak için aşağıdaki kutuyu işaretleyin.",
       "otherPort": "Başka bağlantı noktası",
       "otherPortHint": "Taramanın kapsamadığı bir bağlantı noktasında web sayfası aç"
     },

@@ -14,7 +14,7 @@ vi.mock('../../shared/Toast', () => ({ showToast: vi.fn() }));
 
 const fetchMock = vi.mocked(fetchWithAuth);
 const HTTPS: WebPage = { port: 443, scheme: 'https', tls: 'trusted', confirmed: true };
-const SELF_SIGNED: WebPage = { port: 8080, scheme: 'https', tls: 'untrusted', confirmed: true };
+const NOT_VERIFIED: WebPage = { port: 8080, scheme: 'https', tls: 'untrusted', confirmed: true };
 const UNCHECKED: WebPage = { port: 80, scheme: 'http', confirmed: false };
 
 const ui = (props: Partial<ComponentProps<typeof ProxyConnectPopover>>) => (
@@ -54,12 +54,12 @@ describe('ProxyConnectPopover: found pages', () => {
     expect(screen.queryByTestId('proxy-popover-port')).toBeNull();
     expect(screen.queryByTestId('proxy-popover-scheme-select')).toBeNull();
     expect(screen.queryByTestId('proxy-popover-not-checked')).toBeNull();
-    expect(screen.queryByTestId('proxy-popover-self-signed')).toBeNull();
+    expect(screen.queryByTestId('proxy-popover-not-verified')).toBeNull();
     expect(screen.getByTestId('proxy-popover-bridge-select')).toHaveFocus();
   });
 
   it('lets a person choose among the pages, port and scheme together, and connects to the chosen one', async () => {
-    await open({ pages: [HTTPS, SELF_SIGNED, UNCHECKED] });
+    await open({ pages: [HTTPS, NOT_VERIFIED, UNCHECKED] });
     const select = screen.getByLabelText('Port');
     expect(select).toHaveFocus();
     expect([...select.querySelectorAll('option')].map((o) => o.textContent)).toEqual(['443 · HTTPS', '8080 · HTTPS', '80 · HTTP']);
@@ -68,10 +68,11 @@ describe('ProxyConnectPopover: found pages', () => {
     expect(sent()).toEqual({ deviceId: 'dev-1', discoveredAssetId: 'a1', port: 8080, scheme: 'https', skipTlsVerify: false });
   });
 
-  it('says that the certificate is self-signed and leaves the box to the person', async () => {
-    await open({ pages: [SELF_SIGNED] });
-    const note = screen.getByTestId('proxy-popover-self-signed');
-    expect(note).toHaveTextContent(/self-signed certificate/i);
+  it('says that the certificate could not be verified for this address, not why, and leaves the box to the person', async () => {
+    await open({ pages: [NOT_VERIFIED] });
+    const note = screen.getByTestId('proxy-popover-not-verified');
+    expect(note).toHaveTextContent('The certificate of this device could not be verified for this address.');
+    expect(note).not.toHaveTextContent(/self-signed/i);
     const box = screen.getByTestId('proxy-popover-allow-self-signed');
     expect(box).not.toBeChecked();
     expect(box).toHaveAccessibleDescription(note.textContent!);
@@ -82,7 +83,7 @@ describe('ProxyConnectPopover: found pages', () => {
 
   it('says nothing about a certificate that has no verdict, and leaves the box unticked', async () => {
     await open({ pages: [{ port: 443, scheme: 'https', confirmed: true }] });
-    expect(screen.queryByTestId('proxy-popover-self-signed')).toBeNull();
+    expect(screen.queryByTestId('proxy-popover-not-verified')).toBeNull();
     expect(screen.queryByTestId('proxy-popover-not-checked')).toBeNull();
     expect(screen.queryByTestId('proxy-popover-scheme-select')).toBeNull();
     expect(screen.getByTestId('proxy-popover-allow-self-signed')).not.toBeChecked();
@@ -91,12 +92,41 @@ describe('ProxyConnectPopover: found pages', () => {
   });
 
   it('does not carry the ticked box to another page', async () => {
-    await open({ pages: [SELF_SIGNED, { ...HTTPS, port: 9443 }] });
+    await open({ pages: [NOT_VERIFIED, { ...HTTPS, port: 9443 }] });
     await userEvent.click(screen.getByTestId('proxy-popover-allow-self-signed'));
     await userEvent.selectOptions(screen.getByLabelText('Port'), '9443 · HTTPS');
     expect(screen.getByTestId('proxy-popover-allow-self-signed')).not.toBeChecked();
     await connect();
     expect(sent()).toMatchObject({ port: 9443, skipTlsVerify: false });
+  });
+
+  it('does not keep the ticked box after the panel was closed', async () => {
+    await open({ pages: [NOT_VERIFIED] });
+    await userEvent.click(screen.getByTestId('proxy-popover-allow-self-signed'));
+    await userEvent.keyboard('{Escape}');
+    await userEvent.click(screen.getByTestId('network-detail-open-web-ui'));
+    expect(screen.getByTestId('proxy-popover-allow-self-signed')).not.toBeChecked();
+  });
+
+  it('takes the tick back, and shows the new verdict, when a scan changes the verdict of the chosen page', async () => {
+    const { rerender } = await open({ pages: [{ ...NOT_VERIFIED, tls: 'trusted' }] });
+    await userEvent.click(screen.getByTestId('proxy-popover-allow-self-signed'));
+    rerender(ui({ pages: [{ ...NOT_VERIFIED, tls: 'trusted' }] }));
+    expect(screen.getByTestId('proxy-popover-allow-self-signed')).toBeChecked();
+    rerender(ui({ pages: [NOT_VERIFIED] }));
+    expect(screen.getByTestId('proxy-popover-allow-self-signed')).not.toBeChecked();
+    expect(screen.getByTestId('proxy-popover-not-verified')).toBeInTheDocument();
+  });
+
+  it('closes, and forgets the tick, when it is given another asset', async () => {
+    const { rerender } = await open({ pages: [NOT_VERIFIED] });
+    await userEvent.click(screen.getByTestId('proxy-popover-allow-self-signed'));
+    rerender(ui({ pages: [NOT_VERIFIED], assetId: 'a2' }));
+    expect(screen.queryByTestId('network-detail-proxy-popover')).toBeNull();
+    await userEvent.click(screen.getByTestId('network-detail-open-web-ui'));
+    expect(screen.getByTestId('proxy-popover-allow-self-signed')).not.toBeChecked();
+    await connect();
+    expect(sent()).toMatchObject({ discoveredAssetId: 'a2', skipTlsVerify: false });
   });
 
   it('says when a page was not checked, and then lets the protocol be changed', async () => {
@@ -109,7 +139,7 @@ describe('ProxyConnectPopover: found pages', () => {
   });
 
   it('keeps the choice of an open panel when a refresh brings other pages', async () => {
-    const { rerender } = await open({ pages: [HTTPS, SELF_SIGNED] });
+    const { rerender } = await open({ pages: [HTTPS, NOT_VERIFIED] });
     await userEvent.selectOptions(screen.getByLabelText('Port'), '8080 · HTTPS');
     rerender(ui({ pages: [UNCHECKED] }));
     expect(screen.getByLabelText('Port')).toHaveDisplayValue('8080 · HTTPS');
@@ -139,6 +169,16 @@ describe('ProxyConnectPopover: a scan that ends while the page is open', () => {
     expect(screen.getByTestId('proxy-popover-bridge-select')).toHaveFocus();
     await userEvent.keyboard('{Escape}');
     expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('gives the focus to "Other port" when its own button went with the pages', async () => {
+    const both = (pages: WebPage[]) => <>{ui({ pages })}{ui({ variant: 'other' })}</>;
+    const { rerender } = render(both([HTTPS]));
+    await userEvent.click(screen.getByTestId('network-detail-open-web-ui'));
+    rerender(both([]));
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByTestId('network-detail-open-web-ui')).toBeNull();
+    expect(screen.getByTestId('network-detail-other-port')).toHaveFocus();
   });
 });
 

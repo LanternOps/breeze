@@ -214,6 +214,21 @@ describe('DiscoveredAssetList — settings hand-off and hook-routed triage (W04)
     expect(screen.queryByTestId('network-row-open-web-ui-asset-7')).toBeNull();
   });
 
+  it.each([
+    ['a string', 'junk', []],
+    ['an object', { port: 80 }, []],
+    ['a number', 80, []],
+    ['a list with bad entries', [null, 'x', {}, [], { port: '80' }, { port: 0 }, { port: 443, service: 5 }, 22], [{ port: 443, service: '' }, { port: 22, service: '' }]],
+  ])('reads open ports that are %s without a failure', (_what, openPorts, expected) => {
+    expect(mapAsset({ ...listAsset, openPorts } as unknown as Parameters<typeof mapAsset>[0]).openPorts).toEqual(expected);
+  });
+
+  it('still lists the other assets when the ports of one are unreadable', async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ data: [{ ...listAsset, id: 'asset-8', openPorts: [null] }, { ...listAsset, id: 'asset-9', openPorts: 'junk' }, listAsset] }));
+    render(<DiscoveredAssetList />);
+    for (const id of ['asset-7', 'asset-8', 'asset-9']) expect((await screen.findAllByTestId(`network-row-menu-${id}`)).length).toBeGreaterThan(0);
+  });
+
   it('offers no web page for an asset without an address', async () => {
     fetchMock.mockResolvedValue(jsonResponse({ data: [{ ...listAsset, ipAddress: null }] }));
     render(<DiscoveredAssetList />);

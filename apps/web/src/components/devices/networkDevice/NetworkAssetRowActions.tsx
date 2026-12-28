@@ -43,8 +43,8 @@ export function NetworkAssetRowActions({ asset, webPages, snmp, approvalStatus, 
   const { can } = usePermissions();
   // As the routes ask: PATCH …/snmp, …/approve and …/dismiss; POST /tunnels/proxy-connect.
   const mayChange = can('devices', 'write');
-  const webUiOffered = asset.ipAddress !== null && asset.ipAddress !== '' && webPages?.length !== 0
-    && can('devices', 'execute') && can('remote', 'access');
+  const mayOpenWebUi = can('devices', 'execute') && can('remote', 'access');
+  const webUiOffered = mayOpenWebUi && asset.ipAddress !== null && asset.ipAddress !== '' && webPages?.length !== 0;
   const root = useRef<HTMLDivElement>(null);
   const webUi = useRef<WebUiHandle>(null);
   const inFlight = useRef(false);
@@ -112,7 +112,8 @@ export function NetworkAssetRowActions({ asset, webPages, snmp, approvalStatus, 
   return (
     // The row itself opens the asset on a click; the menu and the question are drawn elsewhere but report to it too.
     <div ref={root} className="flex cursor-auto items-center justify-end gap-1" onClick={stop}>
-      {webUiOffered && <NetworkAssetWebUiButton assetId={asset.id} handle={webUi} within={root} />}
+      {/* Mounted without a page too: a list that is read again must not take an open panel away. */}
+      {mayOpenWebUi && <NetworkAssetWebUiButton assetId={asset.id} offered={webUiOffered} webPages={webPages} handle={webUi} within={root} />}
       <ActionMenu
         label={t('common:list.row.menuLabel', { name: asset.name })}
         items={items}

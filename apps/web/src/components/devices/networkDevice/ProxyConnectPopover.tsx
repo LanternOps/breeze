@@ -1,6 +1,6 @@
 // "Open Web UI" popover: pick one of the pages that the scan found (or, on the
-// device page only, type another port), a bridge agent and an optional
-// self-signed allowance, then POST /tunnels/proxy-connect and open the result
+// device page only, type another port), a bridge agent and whether to accept
+// a certificate that cannot be verified, then POST /tunnels/proxy-connect and open the result
 // in a new tab. Owns its own focus-trap/outside-click/escape wiring since
 // it's the one control on this page complex enough to need it.
 
@@ -38,6 +38,9 @@ function panelStyle(trigger: DOMRect): CSSProperties {
     : { left, top: trigger.bottom + 4 };
 }
 
+/** The trigger of the `other` variant: always there on a device page, so it can take the focus of a trigger that went. */
+const otherPortTriggerId = (assetId: string) => `proxy-other-port-trigger-${assetId}`;
+
 const pageKey = (page: WebPage) => `${page.port}/${page.scheme}`;
 const pageLabel = (port: number, scheme: WebPage['scheme']) => `${port} · ${scheme.toUpperCase()}`;
 
@@ -57,7 +60,8 @@ export function ProxyConnectPopover({
   onAnnounce,
   variant = 'pill',
   defaultOpen = false,
-  openRequest = 0,
+  onOpenChange,
+  focusFallback,
 }: {
   assetId: string;
   assetIp: string;
@@ -88,14 +92,22 @@ export function ProxyConnectPopover({
   variant?: 'pill' | 'header' | 'other' | 'row';
   // Open on mount: the press that asked for the panel came before its data.
   defaultOpen?: boolean;
-  // Opens the panel each time it goes up: a press outside this component, e.g. in a row menu.
-  openRequest?: number;
+  // Told after the panel opened, and after it closed and the focus went back:
+  // whoever draws this keeps it mounted in between, whatever a refresh brings.
+  onOpenChange?: (open: boolean) => void;
+  // Where the focus goes on close when a refresh took the trigger away.
+  // "Other port" of the same page otherwise.
+  focusFallback?: () => HTMLElement | null | undefined;
 }) {
   const { t } = useTranslation('devices');
   const [open, setOpen] = useState(defaultOpen);
+  // The panel is about one asset: a choice made in it is not one for the next.
+  const openedFor = useRef(assetId);
   useEffect(() => {
-    if (openRequest > 0) setOpen(true);
-  }, [openRequest]);
+    if (openedFor.current === assetId) return;
+    openedFor.current = assetId;
+    setOpen(false);
+  }, [assetId]);
   const portTyped = variant === 'other';
   // The pages as they were when the panel opened: a background refresh must
   // not change the choice under the operator's hands.
@@ -150,7 +162,7 @@ export function ProxyConnectPopover({
   const titleId = `proxy-popover-title-${idSuffix}`;
   const popoverId = `proxy-popover-${idSuffix}`;
   const portFieldId = `proxy-port-${idSuffix}`;
-  const selfSignedId = `proxy-self-signed-${idSuffix}`;
+  const notVerifiedId = `proxy-not-verified-${idSuffix}`;
   const lastSeenId = `proxy-last-seen-${idSuffix}`;
 
   // Every focusable control inside the open panel, in DOM order — reused for
@@ -171,6 +183,8 @@ export function ProxyConnectPopover({
   // it to the trigger on every close path EXCEPT one: when focus already left
   // the popover on its own (see the focusout handler below), restoring here
   // would fight the user's own Tab navigation by yanking focus back in.
+  const callbacks = useRef({ onOpenChange, focusFallback });
+  callbacks.current = { onOpenChange, focusFallback };
   const wasOpenRef = useRef(false);
   const focusAlreadyMovedRef = useRef(false);
   useEffect(() => {
@@ -181,10 +195,12 @@ export function ProxyConnectPopover({
       if (focusAlreadyMovedRef.current) {
         focusAlreadyMovedRef.current = false;
       } else {
-        triggerRef.current?.focus();
+        (triggerRef.current ?? callbacks.current.focusFallback?.() ?? document.getElementById(otherPortTriggerId(assetId)))?.focus();
       }
     }
+    if (wasOpenRef.current !== open) callbacks.current.onOpenChange?.(open);
     wasOpenRef.current = open;
+    // Not `assetId`: another asset closes the panel, and that change of `open` runs this.
   }, [open, getFocusable]);
 
   // This is a non-modal dialog (`aria-modal="false"`) — it must not hard-trap
@@ -284,11 +300,18 @@ export function ProxyConnectPopover({
   const [pickedScheme, setPickedScheme] = useState<'http' | 'https' | null>(null);
   const scheme = schemeEditable ? pickedScheme ?? knownScheme : knownScheme;
   const [skipTlsVerify, setSkipTlsVerify] = useState(false);
-  // Both answers were given for one page; they do not carry over to another.
+  // The verdict is the one of the latest scan, also in an open panel: the
+  // person must not accept a certificate on the word of an older one.
+  const latest = page && pages?.find((p) => pageKey(p) === pageKey(page));
+  const tls = latest ? latest.tls : page?.tls;
+  // Both answers were given for one page, in one opening of the panel.
   useEffect(() => {
     setPickedScheme(null);
     setSkipTlsVerify(false);
-  }, [port, knownScheme]);
+  }, [open, assetId, port, knownScheme]);
+  useEffect(() => {
+    setSkipTlsVerify(false);
+  }, [tls]);
   const [connecting, setConnecting] = useState(false);
   // A failed connect leaves the popover open, but Chrome has already dropped
   // focus to <body> (a disabled button can't hold it). Once Connect re-enables,
@@ -375,6 +398,7 @@ export function ProxyConnectPopover({
         <button
           type="button"
           ref={triggerRef}
+          id={otherPortTriggerId(assetId)}
           data-testid="network-detail-other-port"
           title={t('networkDeviceDetailPage.webPages.otherPortHint')}
           aria-expanded={open}
@@ -589,16 +613,16 @@ export function ProxyConnectPopover({
 
               {scheme === 'https' && (
                 <div>
-                  {page?.tls === 'untrusted' && (
-                    <p id={selfSignedId} className="mb-1 text-xs text-warning-ink" data-testid="proxy-popover-self-signed">
-                      {t('networkDeviceDetailPage.webPages.selfSigned')}
+                  {tls === 'untrusted' && (
+                    <p id={notVerifiedId} className="mb-1 text-xs text-warning-ink" data-testid="proxy-popover-not-verified">
+                      {t('networkDeviceDetailPage.webPages.notVerified')}
                     </p>
                   )}
                   <label className="flex items-center gap-2 text-xs text-muted-foreground">
                     <input
                       type="checkbox"
                       checked={skipTlsVerify}
-                      aria-describedby={page?.tls === 'untrusted' ? selfSignedId : undefined}
+                      aria-describedby={tls === 'untrusted' ? notVerifiedId : undefined}
                       onChange={(e) => setSkipTlsVerify(e.target.checked)}
                       data-testid="proxy-popover-allow-self-signed"
                       className="focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"

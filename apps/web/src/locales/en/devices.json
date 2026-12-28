@@ -3791,7 +3791,7 @@
       "none": "No web page was found on this device",
       "unchecked": "This device was not checked for web pages yet",
       "notConfirmed": "The scan did not check whether a web page answers on this port.",
-      "selfSigned": "This device uses a self-signed certificate. To connect, tick the box below.",
+      "notVerified": "The certificate of this device could not be verified for this address. To connect, tick the box below.",
       "otherPort": "Other port",
       "otherPortHint": "Open a web page on a port that the scan does not cover"
     },

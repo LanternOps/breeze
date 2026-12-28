@@ -3571,7 +3571,7 @@
       "none": "Nenhuma página web foi encontrada neste dispositivo",
       "unchecked": "Ainda não foi verificado se este dispositivo tem páginas web",
       "notConfirmed": "A verificação não conferiu se uma página web responde nesta porta.",
-      "selfSigned": "Este dispositivo usa um certificado autoassinado. Para conectar, marque a caixa abaixo.",
+      "notVerified": "Não foi possível verificar o certificado deste dispositivo para este endereço. Para conectar, marque a caixa abaixo.",
       "otherPort": "Outra porta",
       "otherPortHint": "Abrir uma página web em uma porta que a verificação não cobre"
     },
