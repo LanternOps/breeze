@@ -4,6 +4,7 @@ import * as dbModule from '../db';
 import { deviceCommands, devices, organizations, softwareComplianceStatus, softwarePolicies, softwareRemediationRequests, type RemediationError } from '../db/schema';
 import { recordSoftwareRemediationDecision } from '../routes/metrics';
 import { getBullMQConnection } from '../services/redis';
+import { featureWorkerName } from '../services/serverFeatureNames';
 import { isReusableState } from '../services/bullmqUtils';
 import { CommandTypes, queueCommand } from '../services/commandQueue';
 import { defaultOfflinePolicy, deliverByFor, deliveryTtlMs } from '../services/commandOfflinePolicy';
@@ -1401,6 +1402,7 @@ export function createSoftwareRemediationWorker(): Worker<SoftwareRemediationJob
     },
     {
       connection: getBullMQConnection(),
+      name: featureWorkerName(),
       concurrency: 5,
       lockDuration: 300_000,
       stalledInterval: 60_000,

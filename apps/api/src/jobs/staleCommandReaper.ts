@@ -25,6 +25,7 @@ import {
   STALE_BACKUP_REAP_MARKER,
 } from '../db/schema';
 import { getBullMQConnection } from '../services/redis';
+import { featureWorkerName } from '../services/serverFeatureNames';
 import {
   getCommandTimeoutMs,
   getCommandUndeliveredTimeoutMs,
@@ -2208,6 +2209,7 @@ function createWorker(): Worker<ReaperJobData> {
     async (_job: Job<ReaperJobData>) => runStaleCommandReaperCycle(),
     {
       connection: getBullMQConnection(),
+      name: featureWorkerName(),
       concurrency: 1,
     },
   );
