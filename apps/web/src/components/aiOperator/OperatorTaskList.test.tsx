@@ -5,7 +5,7 @@ import type { AiOperatorTaskListItemDto } from '@breeze/shared';
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 
 import { fetchWithAuth } from '../../stores/auth';
-import { useOrgStore } from '../../stores/orgStore';
+import { useOrgStore, type Organization } from '../../stores/orgStore';
 import OperatorTaskList from './OperatorTaskList';
 
 const fetchMock = vi.mocked(fetchWithAuth);
@@ -292,5 +292,54 @@ describe('OperatorTaskList live updates', () => {
     expect(['t0', 't1', 't2'].map((id) => screen.queryByTestId(`operator-task-list-item-${id}`) !== null)).toEqual([true, true, true]);
     expect(String(fetchMock.mock.calls[3]![0])).toContain('cursor=CURA');
     expect(screen.getByTestId('operator-task-list-more')).toBeInTheDocument();
+  });
+});
+
+describe('OperatorTaskList organization filter', () => {
+  const lastUrl = () => String(fetchMock.mock.calls.at(-1)![0]);
+  const orgs = [{ id: 'org-2', name: 'Zenith Dental' }, { id: 'org-1', name: 'Acme Corp' }] as Organization[];
+  beforeEach(() => useOrgStore.setState({ currentOrgId: null, allOrgs: true, organizations: orgs, organizationsLoaded: true }));
+  afterEach(() => useOrgStore.setState({ currentOrgId: null, allOrgs: false, organizations: [], organizationsLoaded: false }));
+
+  it('shows the tasks of one organization, keeps the choice in the address and pages with it', async () => {
+    window.location.hash = '#state=waiting';
+    fetchMock.mockResolvedValueOnce(json({ data: [item('t1')], nextCursor: null }));
+    render(<OperatorTaskList />);
+    await screen.findByTestId('operator-task-list-row-t1');
+    const select = screen.getByRole('combobox', { name: 'Organization' });
+    expect(within(select).getAllByRole('option').map((o) => o.textContent)).toEqual(['All organizations', 'Acme Corp', 'Zenith Dental']);
+
+    fetchMock.mockResolvedValueOnce(json({ data: [item('t2', { orgId: 'org-2' })], nextCursor: 'CUR1' }));
+    fireEvent.change(select, { target: { value: 'org-2' } });
+    await screen.findByTestId('operator-task-list-row-t2');
+    expect(lastUrl()).toBe('/ai/operator/tasks?limit=25&state=waiting&orgId=org-2');
+    expect(window.location.hash).toBe('#state=waiting&org=org-2');
+
+    fetchMock.mockResolvedValueOnce(json({ data: [], nextCursor: null }));
+    fireEvent.click(screen.getByTestId('operator-task-list-more'));
+    await waitFor(() => expect(lastUrl()).toBe('/ai/operator/tasks?limit=25&cursor=CUR1&state=waiting&orgId=org-2'));
+  });
+
+  it('says that no task matches, and clears both filters', async () => {
+    window.location.hash = '#org=org-2&state=failed';
+    fetchMock.mockResolvedValueOnce(json({ data: [], nextCursor: null }));
+    render(<OperatorTaskList />);
+    await screen.findByTestId('operator-task-list-no-match');
+    fetchMock.mockResolvedValueOnce(json({ data: [item('t1')], nextCursor: null }));
+    fireEvent.click(screen.getByTestId('operator-task-list-no-match-clear-filters'));
+    await screen.findByTestId('operator-task-list-row-t1');
+    expect(lastUrl()).toBe('/ai/operator/tasks?limit=25');
+    expect(window.location.hash).toBe('');
+  });
+
+  it('leaves the choice to the header while one organization is selected there', async () => {
+    useOrgStore.setState({ currentOrgId: 'org-1', allOrgs: false });
+    window.location.hash = '#org=org-2';
+    fetchMock.mockResolvedValueOnce(json({ data: [], nextCursor: null }));
+    render(<OperatorTaskList />);
+    // Not "no match": no filter is in force.
+    await screen.findByTestId('operator-task-list-empty');
+    expect(screen.queryByTestId('operator-task-list-org')).toBeNull();
+    expect(lastUrl()).toBe('/ai/operator/tasks?limit=25');
   });
 });

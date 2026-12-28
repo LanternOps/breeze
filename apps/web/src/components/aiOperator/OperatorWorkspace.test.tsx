@@ -99,6 +99,8 @@ describe('OperatorWorkspace (MOUNT)', () => {
     // A recipe is what one organization can start, and its form is half filled in for it.
     ['tab=library&recipe=identity_offboarding&state=waiting', 'tab=library&state=waiting'],
     ['recipe=identity_offboarding', null],
+    // The header says whose tasks are shown from here on.
+    ['tab=tasks&state=failed&org=org-2', 'tab=tasks&state=failed'],
   ])('a change of the organization keeps the tab and the filter of "%s", not the open recipe', async (hash, kept) => {
     window.location.hash = hash;
     const { unmount } = render(<OperatorWorkspace />);
