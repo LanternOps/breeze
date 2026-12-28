@@ -8,10 +8,9 @@ related: "docs/agents/ui-coherence.md rules 5, 6 and 7; docs/superpowers/specs/w
 
 # Device questions belong on the Devices list
 
-**Evidence.** Facts come from reading `origin/main` at `56ea2f8b`. A statement about today's code is **verified** (read
-by the author) unless it is marked **inferred**. API paths are relative to `apps/api/src/`, web paths to
-`apps/web/src/`, unless they start with `apps/`, `packages/` or `docs/`. Nothing was run in a browser and no query was
-measured. Section 6 says what each read touches; it gives no times.
+**Evidence.** Facts come from reading `origin/main` at `56ea2f8b`. What is said about today's code is **verified** (read)
+unless marked **inferred**. API paths are relative to `apps/api/src/`, web paths to
+`apps/web/src/`, unless they start with `apps/`, `packages/` or `docs/`. Nothing was run and no query was measured.
 
 **Words.** A **question** is something you ask about each device ("is the disk encrypted?"). A **fact** is the stored
 answer for one device. A **catalog field** is a filter field that works on every device list and in a device group's
@@ -51,9 +50,8 @@ The two questions that cannot be asked:
 
 - **Baseline drift.** `auditBaselines/ComplianceDashboard.tsx` and `BaselineComplianceTab.tsx` show counts and an average
   score. The counts are not links. One device's deviations are at `GET /audit-baselines/devices/:deviceId`.
-- **CIS score.** `cisHardening/CisComplianceTab.tsx` draws its own list, one row per pair of device and baseline, lowest
-  score first, filtered by OS and search. `GET /cis/compliance` takes `minScore` and `maxScore`; the page does not
-  offer them.
+- **CIS score.** `cisHardening/CisComplianceTab.tsx` draws its own list, one row per device and baseline, lowest score
+  first, filtered by OS and search. `GET /cis/compliance` takes `minScore` and `maxScore`; the page does not offer them.
 
 ### 2.2 The list and its two kinds of field
 
@@ -82,10 +80,8 @@ The two questions that cannot be asked:
 | Baseline result | `audit_baseline_results`, a **history**: a new row per device at each hourly check | no, needs "the newest one" |
 | CIS result | `cis_baseline_results`, a **history**: a new row per scan | no, same |
 
-Agents send security status about every 5 minutes and time status about every 30.
-
-**Inferred, to check in the first part that uses it:** no writer other than `routes/agents/helpers.ts` changes the
-JSON-based security facts; the retention jobs keep the newest result per device and baseline (read, not run).
+Agents send security status about every 5 minutes and time status about every 30. **Inferred, to check in the part that
+uses it:** no writer other than `routes/agents/helpers.ts` changes the JSON-based security facts.
 
 ## 3. Ways to do it
 
@@ -101,9 +97,8 @@ people use; two hand-drawn tables go away and their old links are translated.
 same API work. *Breaks:* tiles, the product chart, common failures, "By domain" and the history export lose their place.
 
 **Recommendation: B.** It answers all five situations with the same API work as C, and keeps what a list cannot show (a
-chart, a summary, domains, history), which is the reason coherence rule 7 accepts for a page. It adds **no new saved
-object** beside the device group. Not in this spec: partner-wide audit baselines, a filter on one named CIS check, trends
-over time, and the security dashboard.
+chart, a summary, domains, history), the reason coherence rule 7 accepts for a page. It adds **no new saved object**. Not
+in this spec: partner-wide audit baselines, a filter on one named CIS check, trends, and the security dashboard.
 
 ## 4. The design
 
@@ -129,15 +124,17 @@ These become catalog fields; the bold ones are new:
 | CIS | **result**, **score**, **failedChecks**, **checkedAt** | the lowest score counts, see §4.5 |
 
 **A missing answer is never a bad answer.** A device without a report matches no value filter, also not a negative one
-("provider is not X"). Only the family's own "not reported" choice finds it, as on the security pages today.
+("provider is not X"); only the family's own "not reported" choice finds it. The one exception is "recovery key stored",
+which the server knows for every device. **Dates** (last report, last check) take only "within the last" and "not within
+the last" in a group's rule: the existing sweep covers those, and a new date alone never announces a change.
 
 ### 4.2 The Devices list
 
 - The column chooser on `/devices` and in every hosted full list gets five groups: Security, OneDrive, Time, Compliance
-  baseline, CIS. All are off by default. Nobody's list changes until they switch a column on.
+  baseline, CIS. All are off by default, so nobody's list changes.
 - **Data is read only when needed.** A family's projection goes into `include` when one of its columns is visible or the
-  list is sorted by one. A catalog filter does not need it. `MAX_PROJECTIONS` goes from 3 to 5, so that every family can
-  be shown at once; each adds one row lookup per device on the page.
+  list is sorted by one. A catalog filter does not need it. `MAX_PROJECTIONS` goes from 3 to 8:
+  five families and up to three that a page brings itself. Each adds one row lookup per device on the page.
 - A new address key `show=<family>` switches on that family's default columns for this visit and does not change the
   person's saved columns. "Open in Devices" on each page, and every counted number, uses it with the filter.
 - **Save as group** works from every page for catalog fields. The reason text for page fields stays for the rest.
@@ -162,10 +159,9 @@ both; it becomes the search, and one line on the page points to the filter.
 - **Devices** becomes the shared list with columns Time health, Findings, Role, Time source, Last report, filtered to
   Windows. Time commands become bulk and row actions of the list (`TimeSyncActions.tsx` gives the action, the list gives
   the ticked devices). Permission stays `devices:execute`.
-- **By domain** stays: its rows are domains. A domain's device count links to the Devices tab. The history export stays
-  too, because it is not one row per device. The current state uses the list's own export.
-- Old keys `health`, `finding`, `role`, `domain`, `noDomain`, `siteId`, `orgId`, `q`, `sort`, `removed`, `page` are
-  translated. `view` keeps its meaning.
+- **By domain** stays: its rows are domains. Its device counts link to the Devices tab. The history export stays too; the
+  current state uses the list's own export.
+- Old hash keys are all translated; `view` keeps its meaning.
 - **One behaviour changes.** The old table applied the policy of the moment. The list uses the health stored with the last
   report, so a policy change shows after the next report (about 30 minutes for an online device). The "Last report"
   column makes that visible. The device's own page still works it out live.
@@ -185,9 +181,11 @@ Today `not_verified` is stored as non-compliant with a score. The evaluator alre
 (`driftPrecedesNonCompliantVerdict`); it will store that.
 
 - The Compliance tab of a baseline (`/audit-baselines/[id]`) gets the shared list with the results against that baseline
-  (the projection's argument) and a **Deviations** drawer fed by the existing device endpoint.
-- The dashboard counts devices through the list's own counts endpoint and links each number to `/devices` with that
-  filter, so a number always equals the list it opens. Non-compliant splits into Drifting and Could not be verified.
+  (the projection's argument) and a **Deviations** drawer fed by the existing device endpoint. Its filter is the page
+  field `baseline.thisResult`: an argument never changes what a catalog field means, or a saved group would differ.
+- The dashboard's device counts come from the list's counts endpoint and link to `/devices` with that filter, so a number
+  equals the list it opens. Non-compliant splits into Drifting and Could not be verified, and results of inactive
+  baselines no longer count. The average score and the row per baseline keep their endpoint; a row links to its tab.
 
 **CIS.** Several CIS baselines can apply to one device. `cis.score` is the **lowest** score among the device's newest
 results against active baselines, and `cis.failedChecks` belongs to that same result. `cis.result` is `measured`,
@@ -202,12 +200,10 @@ finds it. A device with one measured and one failed scan is `measured`, and its 
 
 ### 4.6 Permissions
 
-No new permission.
-
-- Security, OneDrive, time and CIS facts: `devices:read`, as on the Devices list.
+- No new permission. Security, OneDrive, time and CIS facts need `devices:read`, as the Devices list does.
 - Baseline facts: `audit:read` in addition, as on the baseline API. The columns and fields are offered to people who have
-  it. The API answers a request that names them without it with 403 `ACCESS_DENIED`, and the list says which filter to
-  remove. Saving a group rule with a `baseline.*` field needs both permissions too.
+  it. A list request, or a rule to be saved, that names them without it gets 403 `ACCESS_DENIED`, and the page says which
+  filter to remove. A saved group with such a rule shows its members as any group does; its rule is then read-only.
 - Organization and site scope come from the list, unchanged. Recovery keys stay in the encryption drawer, with its own
   permission; the list only says whether a key is stored.
 
@@ -216,8 +212,8 @@ No new permission.
 - **Re-evaluation.** Each writer compares old and new facts and announces only the changed fields, like
   `services/hardwareGroupFilterFields.ts`. Writers: security, OneDrive and time ingest, the key escrow, the baseline
   evaluator and the CIS result writer. An unchanged report announces nothing.
-- **A baseline switched on, off or deleted** changes many devices at once. It queues a whole evaluation of the groups
-  that use that family, in the organization or, for a partner-wide CIS baseline, in the partner and its organizations.
+- **A baseline switched on or off, or moved to another system,** changes many devices at once. It queues a whole evaluation
+  of the groups that use that family, for a partner-wide CIS baseline in the partner and all its organizations.
 - **The clock.** "Stale admin account" means no login for more than 90 days, so it changes without a report.
   `securityStatus.adminIssues` joins `TIME_RELATIVE_FIELDS` (`services/groupFilterRefs.ts`), which the existing sweep reads.
 - **Running things.** All these fields come from what the device says about itself, so they join
@@ -231,30 +227,29 @@ by that choice. An agent that stopped sending keeps its last answer, with its da
 
 ## 5. What the API and the database need
 
-**No new table.** Three tables get columns, in two migrations (names are proposals).
-
-**Migration 1, `security_status`:** `encryption_state`, `encryption_method`, `password_policy_state` (text);
+**No new table**, two migrations; the names are proposals. **Migration 1, `security_status`:** `encryption_state`, `encryption_method`, `password_policy_state` (text);
 `local_account_count`, `admin_account_count` (integer); `admin_issue_types`, `admin_account_names` (text array, names in
 lower case); `admin_oldest_login_at` (timestamp); `facts_version` (integer).
 
 - Written at ingest by the existing TypeScript helpers, which stay the definition. Generated columns do not fit: the
   admin parser accepts many shapes.
-- `stale_account` is stored only when the agent said so. Otherwise it is read as `admin_oldest_login_at` older than 90
-  days, so the answer is right on every day.
+- `stale_account` is stored only when the agent said so; else it is read as `admin_oldest_login_at` older than 90 days.
 - Existing rows, also of devices that are switched off, are filled by a small batch job that looks for a missing or old
-  `facts_version`. Until then a row shows "Not reported".
+  `facts_version`. Until a row is filled, the five values that exist today are read from the JSON as now, and the two
+  admin fields count as not reported, so no negative filter finds the device.
 
-**Migration 2, results** (one file per table, in P9a and P9b): `is_latest boolean NOT NULL DEFAULT false` on both result
+**Migration 2, results** (one file per table, P9a and P9b): `is_latest boolean NOT NULL DEFAULT false` on both result
 tables; `verdict` and `deviation_count` on `audit_baseline_results`; `measured` on `cis_baseline_results`. One partial
-unique index per table on `(device_id, baseline_id) WHERE is_latest`.
+unique index per table, built last, on `(device_id, baseline_id) WHERE is_latest`.
 
-- The writer clears the old mark and sets the new one in one transaction, holding the device's row, so that two writers
-  cannot both win. A CIS result carries the time of the scan: one that arrives late and is older than the marked one is
-  stored without the mark.
-- Whether the baseline is active is read from the baseline, not stored, so switching one off needs no rewrite.
+- The writer clears the old mark and sets the new one in one **short transaction per device**, holding the device's row.
+  The hourly evaluator runs its whole pass in one transaction today; that must be split first, or it would hold every
+  device. Changes are announced after the commit (`requestDeviceGroupReevaluationAfterCommit`).
+- A CIS scan that arrives late and is older than the marked one is stored without the mark.
+- `deviation_count` counts real differences only. A check that proved nothing carries the last verdict and its count.
+- Whether a baseline is active is read from the baseline, so switching one off needs no rewrite.
 - CIS rows are marked in the migration, because the next scan may be weeks away. Audit rows are not: the hourly evaluator
   writes a marked row for every device it checks. Until its first pass the list says "Not checked".
-- The index is built after the CIS rows are marked, in a file of its own if it is built concurrently.
 
 **Both migrations:** the new columns are classified in the export policy; row security, cascade and merge registrations
 exist. File names sort after the newest committed one (now `2027-03-02-135200-…`). The CIS marking elects system scope.
@@ -277,7 +272,6 @@ A filter is tested on every device in scope. A statement has a 500 ms limit, a r
 | baseline.* | without a mark: the newest of a growing history per device. With it: one or two small index entries | **yes**, migration 2 |
 | cis.* | the same, one entry per baseline of the device; the lowest is taken | **yes**, migration 2 |
 
-- **Account name contains** compares text in up to 10,000 short arrays, which needs no index at this size.
 - **Sort** reads the value for every matching device before it cuts a page. All sort keys above are plain values, except
   `cis.score`, one small aggregate over the marked rows (`candidateSortKeys` exists for that).
 - Each API part records the query plan of its fields on 10,000 seeded devices in its PR. A field whose plan reads JSON or
@@ -285,7 +279,7 @@ A filter is tested on every device in scope. A statement has a 500 ms limit, a r
 
 ## 7. What goes away
 
-No address, menu entry or table is removed, so no page needs a redirect.
+No address, menu entry or table goes, so no page needs a redirect.
 
 | Removed | Replaced by | Old links |
 |---|---|---|
@@ -297,57 +291,56 @@ No address, menu entry or table is removed, so no page needs a redirect.
 ## 8. Parts
 
 Each part is at most about 800 changed lines with tests. P3, P1 and P2 come first. P1 registers an empty fact file,
-projection name and permission for each family, and P2 an empty column file and a locale file
-(`locales/*/facts<Family>.json`). So the later parts never edit a shared index, catalog or locale file, and `main` can
-ship between any two parts. A field is offered only once its writers announce changes, so no group can go stale.
+projection name, permission and locale file (`locales/*/facts<Family>.json`) for each family, and P2 an empty column
+file. So the later parts never edit a shared index, catalog or locale file, and `main` can ship between any two parts.
 
 | Part | What | Files it owns | After |
 |---|---|---|---|
-| **P1** API frame | fact files, permission per family, `MAX_PROJECTIONS` 5, plain security fields; catalogs and refused lists read the shared definitions | `packages/shared/src/deviceFacts/**`, `validators/deviceList.ts`, `services/deviceFacts/**`, `filterFieldCatalog.ts`, `filterEngine.ts`, `requestRule.ts`, `deviceListQuery/{filter,run}.ts`, `projections/index.ts`, web `filterFields.ts`, `lib/executionRefusedFields.ts` | P3 |
-| **P2** Web frame | column groups, `include` on demand, `show=`; Antivirus and Firewall use them | `components/devices/facts/**`, `DeviceListView.tsx`, `DevicesPage.tsx`, `DeviceFilterToolbar.tsx`, `AntivirusPage.tsx`, `antivirusDeviceList.tsx`, `FirewallPage.tsx` | P1 |
+| **P1** API frame | fact files, permission per family, `MAX_PROJECTIONS` 8, plain security fields; catalogs and refused lists read the shared definitions | `packages/shared/src/deviceFacts/**`, `validators/deviceList.ts`, `services/deviceFacts/**`, `filterFieldCatalog.ts`, `filterEngine.ts`, `requestRule.ts` and its callers (`deviceGroupSave.ts`, `routes/filters.ts`, `routes/alerts/alerts.ts`, `aiToolsFleet.ts`), `deviceListQuery/{filter,run}.ts`, `projections/{index,securityStatus}.ts`, web `filterFields.ts` and `lib/executionRefusedFields.ts` with their parity tests, locale files | P3 |
+| **P2** Web frame | column groups, `include` on demand, `show=`; Antivirus and Firewall use them | `components/devices/facts/**`, `DeviceListView.tsx`, `DevicesPage.tsx`, `DeviceFilterToolbar.tsx`, `security/securityDeviceList.tsx`, `AntivirusPage.tsx`, `antivirusDeviceList.tsx`, `FirewallPage.tsx` | P1 |
 | **P3** Security values | migration 1, ingest, fill job, announcing changed security facts | migration, `db/schema/security.ts`, new `services/securityFacts/`, security part of `routes/agents/helpers.ts` | – |
 | **P4** Security fields | JSON-based fields read the stored values; admin and recovery key fields | security fact files (shared, API), `projections/securityStatus*.ts`, `groupFilterRefs.ts`, `recoveryKeyEscrow.ts`, `services/securityFacts/` | P1 |
-| **P5** Security pages | Admin audit on the list, with drawer; Encryption and Password policy use the shared columns | `AdminAuditPage.tsx`, new `AdminAuditDetailsDrawer.tsx`, `EncryptionPage.tsx`, `PasswordPolicyPage.tsx`, `facts/security.tsx`, `no-new-device-tables.test.ts` | P2, P4 |
+| **P5** Security pages | Admin audit on the list, with drawer; Encryption and Password policy use the shared columns | `AdminAuditPage.tsx`, new `AdminAuditDetailsDrawer.tsx`, `EncryptionPage.tsx`, `PasswordPolicyPage.tsx`, `securityDeviceList.tsx`, `facts/security.tsx`, table guard | P2, P4 |
 | **P6** OneDrive | fields, announcing, page | onedrive fact files, `projections/onedrive.ts`, OneDrive part of `routes/agents/heartbeat.ts`, `components/onedrive/**` | P2 |
 | **P7** Time API | projection, fields, announcing | time fact files, `projections/time.ts`, `services/timeSync/ingest.ts` | P1 |
 | **P8** Time page | Devices tab on the list, commands as actions, old keys | `facts/time.tsx`, `components/devices/time/**` | P5, P7 |
-| **P9a** Baseline API | its half of migration 2, evaluator, projection, fields, announcing | migration, `db/schema/auditBaselines.ts`, `auditBaselineService.ts`, `routes/auditBaselines.ts`, baseline fact files, `projections/baseline.ts` | P1 |
-| **P9b** CIS API | the other half of migration 2, result writer, projection, fields, announcing | migration, `db/schema/cisHardening.ts`, new `services/cisResultWriter.ts` (moved out of `routes/agents/helpers.ts`), `routes/cisHardening.ts`, cis fact files, `projections/cis.ts` | P1 |
+| **P9a** Baseline API | its half of migration 2, evaluator, projection, fields, announcing | migration, `db/schema/auditBaselines.ts`, `auditBaselineService.ts`, `auditBaselineActivation.ts`, `aiToolsAuditBaselines.ts`, `jobs/auditBaselineJobs.ts`, `routes/auditBaselines.ts`, baseline fact files, `projections/baseline.ts` | P1 |
+| **P9b** CIS API | the other half of migration 2, result writer, projection, fields, announcing | migration, `db/schema/cisHardening.ts`, new `services/cisResultWriter.ts` (moved out of `routes/agents/helpers.ts`), `routes/cisHardening.ts`, cis fact files, `projections/cis.ts` | P9a |
 | **P10** Baseline pages | list, drawer, linked counts split in two | `facts/baseline.tsx`, `components/auditBaselines/**` | P2, P9a |
-| **P11** CIS page, docs | list, picker, drawer; docs for all parts | `facts/cis.tsx`, `components/cisHardening/**`, docs pages `security.mdx` and `cis-hardening.mdx`, §7 of `docs/agents/ui-coherence.md` | P5, P9b |
+| **P11** CIS page, docs | list, picker, drawer; docs for all parts | `facts/cis.tsx`, `components/cisHardening/**`, docs pages `security.mdx` and `cis-hardening.mdx`, §7 of `docs/agents/ui-coherence.md` | P8, P9b |
 
-Shared by two parts, always in the order of the table: `routes/agents/helpers.ts` (P3, P9b), `services/securityFacts/`
-(P3, P4), the security fact files (P1, P4), `facts/security.tsx` (P2, P5) and `no-new-device-tables.test.ts` (P5, P8,
-P11). That guard does not see the tables of Admin audit, Device time and CIS today. P5 teaches it their pattern and lists
-the last two as exceptions; P8 and P11 each remove one.
+Shared, always one after the other: `routes/agents/helpers.ts` (P3, P9b), `tenantExportPolicyRegistry.ts` (P3, P9a, P9b),
+`services/securityFacts/` (P3, P4), the security fact files and `projections/securityStatus.ts` (P1, P4),
+`facts/security.tsx` and `securityDeviceList.tsx` (P2, P5), and the table guard with its baseline file (P5, P8, P11). The
+guard misses the tables of Admin audit, Device time and CIS today; P5 teaches it their pattern and lists the last two.
 
 ### Tests and browser walk per part
 
 | Part | Tests (each seen red first) | Browser walk |
 |---|---|---|
-| P1 | each plain field finds the same devices as catalog field and as page field; "not X" never finds an unreported device; parity and refused-field tests; contract suites | no visible change except new filter fields: filter `/devices` by "firewall is off" |
+| P1 | each plain field finds the same devices as catalog field and as page field; "not X" never finds an unreported device; parity and refused-field tests; 403 without the family's permission at each caller of the rule check; contract suites | no visible change except new filter fields: filter `/devices` by "firewall is off" |
 | P2 | no projection in the request until a column or sort needs it; `show=` does not write preferences; Save as group is offered | on `/devices` show Firewall, filter "firewall is off" and an OS, save as group, open the group; on Antivirus use "Open in Devices" |
 | P3 | stored value equals helper value over the fixtures of the helper tests; the fill job stops and can run twice; an unchanged report announces nothing, a changed one only what changed; export-policy suite | Encryption page looks the same |
-| P4 | integration, seeded: every field against the helpers; stale account flips with the clock; a changed report moves the device into a group | filter `/devices` by an admin account name, save as group |
+| P4 | integration, seeded: every field against the helpers, with filled and unfilled rows; stale account flips with the clock; a changed report moves the device into a group | filter `/devices` by an admin account name, save as group |
 | P5 | old hash keys translated; drawer opens from the address | open an old `#issue=stale_account` link, tick two devices, see the bulk bar, open Details, reload, Back closes it |
 | P6 | same devices as catalog field and page field; a changed report moves the group | on OneDrive filter by drift, "Open in Devices", save as group |
 | P7 | the list's health equals the stored one; order critical, warning, healthy, unknown last; a report changes membership | filter `/devices` by time health |
 | P8 | each old key translated; commands need `devices:execute`; By domain unchanged | open an old `#health=critical` link, tick a device, resync, follow a count in By domain, download both exports |
-| P9a | two writers at once leave one mark; `not_verified` is not `drifting`; a switched-off baseline stops counting; 403 without `audit:read`; merge, cascade and export suites | filter `/devices` by Drifting |
+| P9a | two writers at once leave one mark; a pass holds one device at a time; `not_verified` is not `drifting`; a switched-off baseline stops counting; 403 without `audit:read`; merge, cascade and export suites | filter `/devices` by Drifting |
 | P9b | as P9a; a late scan does not take the mark; a failed scan has no score; the lowest of two baselines wins | filter `/devices` by CIS score below 70 |
 | P10 | each count equals the list it opens; nothing offered without `audit:read` | click Drifting on the dashboard; open a baseline, open Deviations, tick a device, open the script dialog, cancel |
-| P11 | the picker's filter cannot be saved as a group; Below 70 leaves out failed scans | on CIS use Below 70, pick one baseline, open Findings, tick a device |
+| P11 | the picker's filter cannot be saved as a group (P10 tests the same for `baseline.thisResult`); Below 70 leaves out failed scans | on CIS use Below 70, pick one baseline, open Findings, tick a device |
 
 ## 9. Owner questions
 
 1. **Do Antivirus and Firewall stay as pages?** Recommended: yes, all pages stay as prepared openings of the list. If
    nobody answers: they stay. Firewall would be the first to go, with a permanent redirect to `/devices#show=security`.
-2. **Which CIS score counts when a device has several baselines?** Recommended: the lowest, because the question is "who
-   is weak". The other choice is the average, which hides a bad result. If nobody answers: the lowest.
+2. **Which CIS score counts when a device has several baselines?** Recommended: the lowest; an average hides a bad result.
+   If nobody answers: the lowest.
 3. **Should a baseline fact need `audit:read` on the Devices list?** Recommended: yes, as on the baseline API today. The
    other choice is `devices:read`, like CIS. If nobody answers: `audit:read`.
-4. **May time health on the list be as old as the last report?** Recommended: yes, with the "Last report" column. The other
-   choice is to work it out again for all affected devices at each policy change, a further part. If nobody answers: yes.
+4. **May time health on the list be as old as the last report?** Recommended: yes, with the "Last report" column. Working it
+   out again at each policy change would be a further part. If nobody answers: yes.
 5. **Do we ship ready-made device groups** ("No disk encryption", "Below CIS 70")? Recommended: not now. Quick filters on
    the pages give the same start without adding groups to everybody's list. If nobody answers: none are shipped.
 6. **May admin account names be stored as a searchable column?** They are already stored in the report; the column repeats
