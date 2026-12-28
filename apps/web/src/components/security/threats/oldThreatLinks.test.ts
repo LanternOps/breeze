@@ -182,6 +182,9 @@ describe('a value nobody can read is kept, and the new list holds on it', () => 
   it.each([
     ['#status=nope'], ['#severity=bogus'], ['#category=other'], ['#status=active,removed'], ['#filters=%%%'], ['#filters=broken'],
     [`#filters=${coded(is('status', 'nope'))}`],
+    // Words of the new list that the old one did not have.
+    [`#filters=${coded(is('status', 'closed'))}`],
+    [`#filters=${coded({ field: 'status', operator: 'in', value: ['open', 'closed'] } as FilterCondition)}`],
     [`#filters=${coded(is('severity', 'bogus'))}`],
     [`#filters=${coded(is('hostname', 'pc-01'))}`],
     [`#filters=${coded(is('status', 'active'), is('status', 'removed'))}`],
@@ -199,7 +202,7 @@ describe('a value nobody can read is kept, and the new list holds on it', () => 
     const { params } = parseHashGrammar(threatsHrefFromOld(OLD, '#filters=broken&q=emo')!.split('#')[1]!, []);
     expect(params['findings.filters']).toEqual(['broken']);
     expect(params['findings.q']).toEqual(['emo']);
-    expect(shown(threatsHrefFromOld(OLD, `#filters=${coded(is('status', 'nope'))}`)).conditions).toContainEqual(is('state', 'nope'));
+    expect(shown(threatsHrefFromOld(OLD, `#filters=${coded(is('status', 'nope'))}`)).conditions).toContainEqual(is('oldStatus', 'nope'));
   });
 
   it('on the tab too', () => {

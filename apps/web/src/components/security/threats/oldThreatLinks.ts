@@ -72,8 +72,8 @@ function translated(filter: FilterConditionGroup | null): FilterConditionGroup {
   const own = entries.map((entry) => {
     if (isGroup(entry) || entry.field !== 'status') return entry;
     const meant = readable && entry.operator === 'equals' ? STATUS_AS.get(entry.value) : undefined;
-    // The new `status` takes any word, a state only the four it has.
-    return meant ?? { ...entry, field: 'state' };
+    // Under a name the new list does not have: its `status` takes any word, and `state` would take "closed".
+    return meant ?? { ...entry, field: 'oldStatus' };
   });
   return { operator: 'AND', conditions: [...breeze, ...own, ...(entries.some(isStatus) ? [] : allStates)] };
 }

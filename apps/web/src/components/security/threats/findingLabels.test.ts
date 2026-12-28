@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { FINDING_ACTION_BLOCKS, FINDING_KINDS, FINDING_SEVERITIES, FINDING_STATES, FINDING_STATUS_TO_STATE } from '@breeze/shared';
+import { EDR_DETECTION_STATUSES, FINDING_ACTION_BLOCKS, FINDING_KINDS, FINDING_SEVERITIES, FINDING_STATES, FINDING_STATUS_TO_STATE } from '@breeze/shared';
 import { EDR_PROVIDER_LABELS } from '@/lib/edrProviders';
 import { THREAT_CATEGORIES } from './findingFilters';
 import {
@@ -59,8 +59,20 @@ describe('the words of a finding', () => {
     expect(findingStatusLabel('detected', german)).toBe('Erkannt');
     expect(findingStatusLabel('failed', german)).toBe('Fehlgeschlagen');
     expect(findingStatusLabel('closed', german)).toBe('Geschlossen');
-    const mapped = FINDING_KINDS.flatMap((kind) => Object.keys(FINDING_STATUS_TO_STATE[kind]));
-    expect(mapped.filter((word) => !FINDING_STATUS_WORDS.includes(word))).toEqual([]);
+  });
+
+  it('the filter offers every stored word that is known, those of open findings too', () => {
+    // The map to a state leaves the words of 'open' out, so the lists the columns are written from are read here.
+    const schema = readFileSync(resolve(__dirname, '../../../../../api/src/db/schema/security.ts'), 'utf8');
+    const breeze = /threatStatusEnum = pgEnum\('threat_status', \[([^\]]*)\]/.exec(schema);
+    expect(breeze).not.toBeNull();
+    const stored = [
+      ...[...breeze![1]!.matchAll(/'([^']+)'/g)].map((m) => m[1]!),
+      ...EDR_DETECTION_STATUSES,
+      ...FINDING_KINDS.flatMap((kind) => Object.keys(FINDING_STATUS_TO_STATE[kind])),
+    ];
+    expect(stored.length).toBeGreaterThan(15);
+    expect(stored.filter((word) => !FINDING_STATUS_WORDS.includes(word))).toEqual([]);
   });
 
   it('a word nobody knows is shown as it came', () => {

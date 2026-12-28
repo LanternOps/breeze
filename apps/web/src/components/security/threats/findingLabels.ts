@@ -43,7 +43,7 @@ const OWN_STATUS_WORDS: readonly string[] = ['detected', 'failed', 'closed'];
 
 /** Every stored word that Breeze knows, over all kinds: those of 'open' first. A vendor can have others. */
 export const FINDING_STATUS_WORDS: readonly string[] = [
-  ...new Set(['detected', 'failed', 'active', 'open', ...Object.values(FINDING_STATUS_TO_STATE).flatMap((words) => Object.keys(words))]),
+  ...new Set(['detected', 'failed', 'active', 'open', 'unknown', ...Object.values(FINDING_STATUS_TO_STATE).flatMap((words) => Object.keys(words))]),
 ];
 
 /** The source's own word for how a finding stands; `allowed`, a file that was put back, reads "Restored". */
