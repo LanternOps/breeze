@@ -6,6 +6,7 @@ vi.mock('./fleetDeployment/useFleetDeploymentMode', () => ({ useFleetDeploymentM
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
+import { installAstroClientRouterStandIn } from '@/__tests__/astroClientRouterStandIn';
 import { fetchWithAuth } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import DeploymentList from './DeploymentList';
@@ -78,6 +79,19 @@ describe('the numbers above the deployments', () => {
     });
     await waitFor(() => expect(card).toHaveAttribute('aria-current', 'true'));
     expect(screen.getByTestId('deployment-summary-failed')).not.toHaveAttribute('aria-current');
+  });
+
+  it('a click filters the list that is on the page already', async () => {
+    window.history.replaceState(null, '', '/software#deployments');
+    const router = installAstroClientRouterStandIn();
+    try {
+      render(<><DeploymentSummaryCards /><DeploymentList /></>);
+      fireEvent.click(await screen.findByTestId('deployment-summary-failed'));
+      await waitFor(() => expect(screen.getByTestId('deployment-status-filter')).toHaveValue('failed'));
+      expect(screen.getByTestId('deployment-summary-failed')).toHaveAttribute('aria-current', 'true');
+    } finally {
+      router.uninstall();
+    }
   });
 
   it('is no longer marked once the filter of the list is changed', async () => {

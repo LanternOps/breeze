@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { formatNumber } from '@/lib/i18n/format';
+import { claimSamePageHashClick } from '@/lib/samePageHashClick';
 import { useHashState } from '@/lib/useHashState';
 import { URL_CHANGE_EVENT } from '@/lib/replaceUrl';
 import { cn } from '@/lib/utils';
@@ -105,6 +106,7 @@ export default function DeploymentSummaryCards({ refreshToken = 0 }: { refreshTo
               <a
                 key={card.status}
                 href={`/software${hash}`}
+                onClick={(event) => claimSamePageHashClick(event)}
                 aria-current={current ? 'true' : undefined}
                 data-testid={`deployment-summary-${card.status}`}
                 className={cn(
