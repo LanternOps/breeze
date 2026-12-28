@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FilterFieldDefinition } from '@breeze/shared';
 
 import { alertFilterFields } from '../alerts/alertFilterCatalog';
+import { alertGroupFilterFields } from '../alerts/alertGroupFilter';
 import { backupJobFilterFields } from '../backup/backupJobFilterCatalog';
 import { monitorFilterFields } from '../monitoring/monitorFilterCatalog';
 import { encryptionFilterFields } from '../security/EncryptionPage';
@@ -53,6 +54,7 @@ type Factory = (t: never) => FilterFieldDefinition[];
  * A new page's factory is added here (the scan below fails until it is).
  */
 const FACTORIES: Record<string, { factory: Factory; ns: string }> = {
+  alertGroupFilterFields: { factory: alertGroupFilterFields, ns: 'alerts' },
   alertFilterFields: { factory: alertFilterFields, ns: 'alerts' },
   backupJobFilterFields: { factory: backupJobFilterFields, ns: 'backup' },
   monitorFilterFields: { factory: monitorFilterFields, ns: 'monitoring' },

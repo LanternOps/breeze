@@ -26,6 +26,14 @@ same rows, and they stay when you go to **Needs conversion** and back.
 6. Save, test on a device, and attach to a configuration policy. Assign that
    policy to an organization, site, group or device.
 
+To attach several monitors at once, tick them on **Alerts → Monitors** and select
+**Attach to configuration policy…**, up to 50 at a time. Choose an existing policy
+or create one. Only policies that can take all of them are listed: a monitor of one
+organization goes to that organization's policies only, so attach the monitors of
+different organizations separately. If some cannot be attached, the dialog names
+them with the reason, and you can try again with those that are left. **Cancel**
+during the run stops after the monitor that is being attached.
+
 Policy **Monitors** tabs also offer **Attach existing**, **Create monitor** and
 recommendations for unattached built-ins. Creating a definition alone does not
 enable policy-based alert evaluation. An enabled network-check definition does

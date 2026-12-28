@@ -1458,7 +1458,7 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
                   onClick={() => setDeployOpen(true)}
                   className="rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted"
                 >
-                  {t('monitoring:editor.actions.deploy')}
+                  {t('monitoring:deploy.attachToPolicy')}
                 </button>}
               </div>
               {attachmentsFailed && (

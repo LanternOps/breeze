@@ -132,8 +132,8 @@ const isChoice = (condition: FilterCondition, known: readonly string[]): boolean
     (condition.value as unknown[]).every((v) => known.includes(v as string));
 };
 
-/** Whether the endpoint has a parameter for an alert condition as it is. */
-function isSendable(condition: FilterCondition): boolean {
+/** Whether the endpoint has a parameter for an alert condition as it is. With one organization selected only its own id is one. */
+function isSendable(condition: FilterCondition, onlyOrgId: string | null): boolean {
   switch (condition.field) {
     case 'status':
       return isChoice(condition, statusOrder);
@@ -141,6 +141,8 @@ function isSendable(condition: FilterCondition): boolean {
       return isChoice(condition, severityOrder);
     case 'deviceId':
       return condition.operator === 'equals' && UUID.test(String(condition.value));
+    case 'orgId':
+      return condition.operator === 'equals' && UUID.test(String(condition.value)) && (onlyOrgId === null || condition.value === onlyOrgId);
     case 'aiNoise':
       return condition.operator === 'equals' && (condition.value === false || condition.value === 'false');
     case 'triggeredAt':
@@ -151,7 +153,7 @@ function isSendable(condition: FilterCondition): boolean {
 }
 
 /** Whether GET /alerts can be asked for the whole filter; one rule for what the bar offers and what the list accepts. */
-export function alertFilterSupports(t: Translate, { canReadDevices }: { canReadDevices: boolean }): FilterSupports {
+export function alertFilterSupports(t: Translate, { canReadDevices, onlyOrgId = null }: { canReadDevices: boolean; onlyOrgId?: string | null }): FilterSupports {
   return (filter) => {
     const unsupported: Array<{ path: number[]; reason: string }> = [];
     const refuse = (path: number[], reason: string) => unsupported.push({ path, reason });
@@ -174,7 +176,7 @@ export function alertFilterSupports(t: Translate, { canReadDevices }: { canReadD
         refuse(path, t('alerts:alertFilters.refused.twice'));
       } else {
         seen.add(entry.field);
-        if (!isSendable(entry)) refuse(path, entry.field === 'triggeredAt' ? t('alerts:alertFilters.refused.timeRange') : t('alerts:alertFilters.refused.notHere'));
+        if (!isSendable(entry, onlyOrgId)) refuse(path, entry.field === 'triggeredAt' ? t('alerts:alertFilters.refused.timeRange') : t('alerts:alertFilters.refused.notHere'));
       }
     };
     filter.conditions.forEach((entry, i) => walk(entry, [i], isAnyOf(filter)));
@@ -191,7 +193,7 @@ export function alertFilterSupports(t: Translate, { canReadDevices }: { canReadD
   };
 }
 
-export type AlertFilterParams = Partial<Record<'status' | 'severity' | 'deviceId' | 'startDate' | 'deviceFilter' | 'hideAiNoise', string>>;
+export type AlertFilterParams = Partial<Record<'status' | 'severity' | 'orgId' | 'deviceId' | 'startDate' | 'deviceFilter' | 'hideAiNoise', string>>;
 
 /**
  * The filter as parameters of GET /alerts, for one `alertFilterSupports`
@@ -202,7 +204,7 @@ export function alertFilterParams(filter: FilterConditionGroup | null, now: numb
   const params: AlertFilterParams = {};
   for (const { field, value } of alertConditionsOf(filter)) {
     if (field === 'status' || field === 'severity') params[field] = Array.isArray(value) ? value.join(',') : String(value);
-    else if (field === 'deviceId') params.deviceId = String(value);
+    else if (field === 'orgId' || field === 'deviceId') params[field] = String(value);
     else if (field === 'triggeredAt') params.startDate = rangeStart(value, now)?.toISOString();
     else if (field === 'aiNoise') params.hideAiNoise = 'true';
   }

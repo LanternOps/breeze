@@ -167,6 +167,7 @@
     "saveAsGroup": "Cihaz koşullarını grup olarak kaydet",
     "saveAsGroupTitle": "Bu filtrenin cihaz koşullarını bir cihaz grubu olarak kaydeder",
     "sitesFailed": "Siteler yüklenemedi",
+    "orgsFailed": "Kuruluşlar yüklenemedi",
     "refused": {
       "nested": "Uyarıyla ilgili koşullar yalnızca VE ile ve bir grubun dışında birleştirilebilir",
       "twice": "Liste bu alanda tek bir koşul kabul eder",
@@ -558,6 +559,13 @@
       "escalation": "Yükseltme ilkeleri",
       "inheritedChannels": "Ortağınız tarafından paylaşılanlar"
     },
+    "search": {
+      "rules": "Kuralları ada, koşula, kanala veya ilkeye göre ara",
+      "ruleObjects": "yönlendirme kuralları",
+      "policies": "İlkeleri ada göre ara",
+      "policyObjects": "yükseltme ilkeleri",
+      "shown": "{{total}} kayıttan {{shown}} tanesi gösteriliyor"
+    },
     "routing": {
       "everythingElse": "Diğer her şey",
       "everythingElseHint": "Yukarıdaki hiçbir satırla eşleşmeyen her uyarıyı yakalar. Yalnızca gelen kutusu için kanalları boşaltın.",
@@ -639,7 +647,18 @@
     "inboxReduction": "Gelen kutusunun azaltılması",
     "avgNoiseCut": "Ort. gürültü kesme",
     "tileScope": "en yeni {{limit}} grupta",
-    "limitNote": "Bu sayfa en yeni {{limit}} grubu gösterir. Daha eskileri olabilir.",
+    "limitNote": "Bu sayfa en yeni {{limit}} grubu gösterir; arama ve filtreler yalnızca bunlara bakar. Daha eskileri olabilir.",
+    "filters": {
+      "category": "Uyarı grubu",
+      "search": "Grupları uyarıya veya cihaza göre ara",
+      "notHere": "Uyarı grupları buna göre filtrelenemez",
+      "object": "uyarı grupları",
+      "shown_one": "{{total}} gruptan {{shown}} tanesi",
+      "shown_other": "{{total}} gruptan {{shown}} tanesi",
+      "hidesLinked": "Filtre, bu adresin açtığı grubu gizliyor.",
+      "showAllGroups": "Tüm grupları göster",
+      "showAllAlerts": "Gruplandırılmış tüm uyarıları göster"
+    },
     "correlatedAlertGroups": "İlişkili Uyarı Grupları",
     "clusterAlertsByLikelyIncidentAndShared": "Muhtemelen aynı nedene sahip, ortak kanıtlara göre gruplandırılmış uyarılar.",
     "refresh": "Yenile",

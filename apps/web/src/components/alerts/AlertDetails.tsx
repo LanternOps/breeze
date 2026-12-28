@@ -15,6 +15,8 @@ import type { Alert } from './AlertList';
 import AlertVerdictBadge, { submitVerdictFeedback } from './AlertVerdictBadge';
 import RemediationSuggestionsPanel from '../remediation/RemediationSuggestionsPanel';
 import AlertDeviceInfo from './AlertDeviceInfo';
+import { UserLink } from '../remote/UserLink';
+import { useLinkableUsers } from './useLinkableUsers';
 import { isDeviceAlert } from './AlertSubjectChip';
 import { entityHref } from '../shared/EntityLink';
 import { ErrorState } from '../shared/states/ErrorState';
@@ -89,6 +91,7 @@ export default function AlertDetails({
   const canCreateTicket = serviceManagementMode === 'native' && can('tickets', 'write');
   const openLinkedTicket = linkedTickets.find((tk) => isOpenTicketStatus(tk.status));
   const [ticketDialogOpen, setTicketDialogOpen] = useState(false);
+  const linkable = useLinkableUsers(isOpen ? [alert.acknowledgedBy, alert.resolvedBy] : []);
 
   const SeverityIcon = severityConfig[alert.severity].icon;
 
@@ -238,7 +241,7 @@ export default function AlertDetails({
                     {alert.acknowledgedBy && (
                       <span className="text-muted-foreground" title={alert.acknowledgedBy}>
                         {' '}{t('alertDetails.by')}{' '}
-                        {alert.acknowledgedByName || t('alertDetails.unknownUser')}
+                        {alert.acknowledgedByName ? <UserLink id={linkable.has(alert.acknowledgedBy) ? alert.acknowledgedBy : null} name={alert.acknowledgedByName} /> : t('alertDetails.unknownUser')}
                       </span>
                     )}
                   </p>
@@ -252,7 +255,7 @@ export default function AlertDetails({
                     {alert.resolvedBy && (
                       <span className="text-muted-foreground" title={alert.resolvedBy}>
                         {' '}{t('alertDetails.by')}{' '}
-                        {alert.resolvedByName || t('alertDetails.unknownUser')}
+                        {alert.resolvedByName ? <UserLink id={linkable.has(alert.resolvedBy) ? alert.resolvedBy : null} name={alert.resolvedByName} /> : t('alertDetails.unknownUser')}
                       </span>
                     )}
                   </p>
