@@ -20,10 +20,10 @@
     "loadingDetails": "Carregando detalhes do ativo de rede…",
     "networkDetailsTitle": "Detalhes da rede",
     "noOpenPorts": "Nenhuma porta aberta detectada.",
-    "noSnmpData": "Nenhum dado SNMP foi coletado — o dispositivo pode não ter respondido ou o SNMP pode não ter sido verificado. Confirme se o método SNMP está habilitado e se a string de comunidade está definida no perfil de descoberta.",
+    "noSnmpData": "Nenhum dado SNMP foi coletado — o ativo pode não ter respondido ou o SNMP pode não ter sido verificado. Confirme se o método SNMP está habilitado e se a string de comunidade está definida no perfil de descoberta.",
     "openPorts": "Portaas abertas",
     "proxy": {
-      "manageOnDevicePage": "Gerenciar o acesso por proxy na página do dispositivo de rede",
+      "manageOnDevicePage": "Gerenciar o acesso por proxy na página do ativo de rede",
       "title": "Acesso por proxy"
     },
     "snmpDataTitle": "Dados SNMP",
@@ -261,10 +261,10 @@
   },
   "discoveryProfileForm": {
     "alerting": {
-      "alertOnChanged": "Dispositivos alterados",
-      "alertOnDisappeared": "Dispositivos desaparecidos",
-      "alertOnNew": "Novos dispositivos",
-      "description": "Alerte quando dispositivos novos ou alterados forem detectados nesta sub-rede.",
+      "alertOnChanged": "Ativos alterados",
+      "alertOnDisappeared": "Ativos desaparecidos",
+      "alertOnNew": "Novos ativos",
+      "description": "Alerte quando ativos novos ou alterados forem detectados nesta sub-rede.",
       "enable": "Habilitar alertas de rede",
       "title": "Alertas de rede"
     },
@@ -449,10 +449,10 @@
       "viewChanges": "Ver alterações"
     },
     "alertLabels": {
-      "changed": "Dispositivo alterado",
-      "disappeared": "Dispositivo desaparecido",
-      "newDevice": "Novo dispositivo",
-      "rogue": "Dispositivo não autorizado"
+      "changed": "Ativo alterado",
+      "disappeared": "Ativo desaparecido",
+      "newDevice": "Novo ativo",
+      "rogue": "Ativo não autorizado"
     },
     "alertNames": {
       "changed": "alterado",
@@ -462,7 +462,7 @@
     },
     "alertsSummary": "Alertas: {{alerts}}",
     "columns": {
-      "knownDevices": "Dispositivos conhecidos",
+      "knownDevices": "Ativos conhecidos",
       "lastScan": "Última varredura",
       "schedule": "Agendamento",
       "subnet": "Sub-rede"
@@ -553,7 +553,7 @@
     },
     "linkManagedDeviceTitle": "Vincular dispositivo gerenciado",
     "noNotes": "Nenhuma nota registrada.",
-    "noStates": "Nada foi registrado sobre este dispositivo antes ou depois da alteração.",
+    "noStates": "Nada foi registrado sobre este ativo antes ou depois da alteração.",
     "notLinked": "Não vinculado",
     "notesTitle": "Notas",
     "options": {
@@ -611,7 +611,7 @@
       "enableAlerting": "Habilitar alertas",
       "filtered": "Nenhum evento de alteração corresponde aos filtros selecionados.",
       "noEventsTitle": "Nenhum evento de alteração registrado ainda.",
-      "noProfilesDescription": "Os eventos de alteração de rede são criados por perfis de descoberta. Crie um perfil e habilite os alertas para registrar dispositivos novos, alterados ou desaparecidos.",
+      "noProfilesDescription": "Os eventos de alteração de rede são criados por perfis de descoberta. Crie um perfil e habilite os alertas para registrar ativos novos, alterados ou desaparecidos.",
       "noProfilesTitle": "Configure um perfil de descoberta de rede para começar a acompanhar alterações.",
       "profileAlertingDisabled": "As varreduras de descoberta em “{{profile}}” não registrarão alterações até que os alertas sejam habilitados nesse perfil.",
       "enableAlertingSuffix": "nas configurações do perfil (aba Perfis) para começar a acompanhar alterações de rede.",
@@ -668,7 +668,7 @@
     "type": {
       "device_changed": "Alterado",
       "device_disappeared": "Desaparecido",
-      "new_device": "Novo dispositivo",
+      "new_device": "Novo ativo",
       "rogue_device": "Não autorizado"
     }
   },
@@ -759,7 +759,7 @@
     "pickAgentHint": "Escolha um agente na mesma rede que {{ip}}.",
     "scheme": "Protocolo",
     "allowSelfSignedHint": "Ignora a verificação do certificado apenas para esta sessão.",
-    "throughAgentHelp": "O tráfego para este dispositivo é retransmitido pelo agente Breeze selecionado, que precisa estar na mesma rede."
+    "throughAgentHelp": "O tráfego para este ativo é retransmitido pelo agente Breeze selecionado, que precisa estar na mesma rede."
   },
   "assetTypes": {
     "workstation": "Estação de trabalho",

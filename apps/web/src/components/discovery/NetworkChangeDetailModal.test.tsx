@@ -82,7 +82,7 @@ describe('NetworkChangeDetailModal', () => {
 
   it('says when nothing was recorded', () => {
     show({ previousState: null, currentState: null });
-    expect(screen.getByText(/Nothing was recorded about this device/)).toBeInTheDocument();
+    expect(screen.getByText(/Nothing was recorded about this asset/)).toBeInTheDocument();
   });
 
   it('names no internal permission', () => {
