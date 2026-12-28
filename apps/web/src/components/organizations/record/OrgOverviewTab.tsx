@@ -778,7 +778,7 @@ export default function OrgOverviewTab({
                       <AuditCorrectionMark
                         outcome={row.correction.outcome}
                         sentence={correctionText.sentence(row.correction)}
-                        className="ml-2 px-2 py-0.5"
+                        className="ml-2 max-w-full whitespace-normal px-2 py-0.5"
                       />
                     )}
                     {row.corrects && <AuditCorrectsNote corrects={row.corrects} className="mt-0.5" />}

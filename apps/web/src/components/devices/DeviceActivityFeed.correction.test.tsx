@@ -46,6 +46,9 @@ describe('DeviceActivityFeed: corrected and correcting audit entries', () => {
     render(<DeviceActivityFeed deviceId="dev-1" />);
     const mark = within(await row('Turned on maintenance mode')).getByTestId('audit-correction-mark');
     expect(mark).toHaveAttribute('data-outcome', outcome);
+    // The rail is narrower than the longest translations of the label, and clips what does not wrap.
+    expect(mark).toHaveClass('max-w-full', 'whitespace-normal');
+    expect(mark).not.toHaveClass('whitespace-nowrap');
     expect(within(mark).getByText(sentence)).toHaveClass('sr-only');
   });
 

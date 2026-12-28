@@ -43,7 +43,7 @@ export function AuditCorrectionMark({ outcome, sentence, className }: {
         className,
       )}
     >
-      <TriangleAlert className="h-3.5 w-3.5" aria-hidden="true" />
+      <TriangleAlert className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
       <span aria-hidden={sentence ? 'true' : undefined}>{text.label(outcome)}</span>
       {sentence && <span className="sr-only">{sentence}</span>}
     </span>

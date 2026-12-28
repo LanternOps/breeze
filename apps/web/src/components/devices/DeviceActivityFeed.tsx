@@ -477,7 +477,7 @@ export default function DeviceActivityFeed({
                       <AuditCorrectionMark
                         outcome={e.correction.outcome}
                         sentence={correctionText.sentence(e.correction)}
-                        className="mt-1"
+                        className="mt-1 max-w-full whitespace-normal"
                       />
                     )}
                     {e.corrects && <AuditCorrectsNote corrects={e.corrects} className="mt-0.5" />}

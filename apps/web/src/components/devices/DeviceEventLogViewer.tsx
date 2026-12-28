@@ -162,7 +162,7 @@ const unknownResultConfig = {
 
 // A correcting entry carries the result `failure`, which is about the entry it
 // corrects. It has no result badge, no failure colours and no word "Failed".
-const correctingResultConfig = { dot: "bg-warning", badge: "" };
+const correctingResultConfig = { dot: "bg-warning-strong", badge: "" };
 
 const initiatedByConfig: Record<
   string,
@@ -508,6 +508,7 @@ export default function DeviceEventLogViewer({
                     {/* Result dot */}
                     <div className="mt-1.5">
                       <span
+                        data-testid="event-log-result-dot"
                         className={`inline-block h-2 w-2 rounded-full ${rc.dot}`}
                       />
                     </div>
@@ -523,7 +524,7 @@ export default function DeviceEventLogViewer({
                             <AuditCorrectionMark
                               outcome={correction.outcome}
                               sentence={correctionText.sentence(correction)}
-                              className="mt-1"
+                              className="mt-1 max-w-full whitespace-normal"
                             />
                           )}
                           {corrects && <AuditCorrectsNote corrects={corrects} className="mt-0.5" />}

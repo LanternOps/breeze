@@ -52,6 +52,7 @@ describe('DeviceEventLogViewer: corrected and correcting audit entries', () => {
     expect(within(row!).getByText('Correction of an earlier entry')).toBeInTheDocument();
     expect(within(row!).getByTestId('audit-corrects-note')).toHaveTextContent(/^Corrects the entry: Updated device$/);
     expect(within(row!).queryByTestId('event-log-result-badge-second')).toBeNull();
+    expect(within(row!).getByTestId('event-log-result-dot')).toHaveClass('bg-warning-strong');
     expect(within(row!).queryByText('Failed')).toBeNull();
     expect(within(row!).queryByText(/^Corrects device\.update/)).toBeNull();
     expect(row!.innerHTML).not.toMatch(/(bg|text|border)-red-/);
