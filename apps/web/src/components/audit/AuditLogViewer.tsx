@@ -17,7 +17,7 @@ import { cn } from '@/lib/utils';
 import { fetchWithAuth } from '../../stores/auth';
 import AuditLogDetail, { type AuditLogEntry } from './AuditLogDetail';
 import AuditFilters from './AuditFilters';
-import { AuditCorrectionMark, useAuditCorrectionText } from './AuditCorrectionMark';
+import { AuditCorrectionMark, AuditCorrectsNote, useAuditCorrectionText } from './AuditCorrectionMark';
 import { AuditResultChip } from './AuditResultChip';
 import {
   appendFilterParams,
@@ -613,7 +613,12 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
                         )}
                       </td>
                       <td className="px-4 py-4 text-sm">
-                        <AuditResultChip result={entry.result} />
+                        {/* A correcting entry is stored as a failure, but no action of a person failed. */}
+                        {entry.corrects ? (
+                          <AuditCorrectsNote corrects={entry.corrects} className="max-w-32" />
+                        ) : (
+                          <AuditResultChip result={entry.result} />
+                        )}
                       </td>
                       <td className="px-4 py-4 text-sm">
                         <div className="flex items-center gap-2">
