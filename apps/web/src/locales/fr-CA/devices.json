@@ -5978,7 +5978,8 @@
       "network": "Impossible de charger la liste des appareils. Vérifiez votre connexion et réessayez."
     },
     "columns": {
-      "organizationHidden": "Masquée, car une seule organisation est sélectionnée"
+      "organizationHidden": "Masquée, car une seule organisation est sélectionnée",
+      "factsLimit": "Cette liste charge déjà le maximum de données supplémentaires."
     },
     "classes": {
       "sortNotForClass": "Cette colonne ne peut pas être triée tant que cette classe de dispositif est affichée."

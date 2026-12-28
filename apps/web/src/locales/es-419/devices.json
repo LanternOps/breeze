@@ -5978,7 +5978,8 @@
       "network": "No se pudo cargar la lista de dispositivos. Compruebe su conexión y vuelva a intentarlo."
     },
     "columns": {
-      "organizationHidden": "Oculta porque hay una organización seleccionada"
+      "organizationHidden": "Oculta porque hay una organización seleccionada",
+      "factsLimit": "Esta lista ya carga la mayor cantidad posible de datos adicionales."
     },
     "classes": {
       "sortNotForClass": "Esta columna no se puede ordenar mientras se muestra esta clase de dispositivo."

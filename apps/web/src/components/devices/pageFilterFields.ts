@@ -6,25 +6,36 @@
  * reaching another list on the page, a filter preview or a device group.
  */
 import { createContext, useContext, useMemo } from 'react';
-import type { FilterConditionGroup, FilterFieldDefinition } from '@breeze/shared';
+import type { FilterCondition, FilterConditionGroup, FilterFieldDefinition, FilterOperator } from '@breeze/shared';
 import { V2_FILTER_FIELDS, getAllFilterFields, getFieldDef } from './filterFields';
 
 const CATALOG_KEYS = new Set(V2_FILTER_FIELDS.map((field) => field.key));
 
-const NONE: readonly FilterFieldDefinition[] = [];
+/** A field the page's list offers beside the catalog's. */
+export type PageFilterField = FilterFieldDefinition & {
+  /** A group's rule can hold it too (a device fact, #15690): it is previewed and saved like a catalog field. */
+  inRules?: boolean;
+  /** What a rule can compare it with, where that is less than the list can. */
+  ruleOperators?: readonly FilterOperator[];
+};
 
-export const PageFilterFieldsContext = createContext<readonly FilterFieldDefinition[]>(NONE);
+const NONE: readonly PageFilterField[] = [];
 
-/** Whether the group names one of `fields` at any depth. */
+export const PageFilterFieldsContext = createContext<readonly PageFilterField[]>(NONE);
+
+const fitsARule = (field: PageFilterField, condition: FilterCondition): boolean =>
+  field.inRules === true && (field.ruleOperators?.includes(condition.operator) ?? true);
+
+/** Whether the group has, at any depth, a condition on one of `fields` that only the page's list can evaluate. */
 export function filterUsesFields(
   group: FilterConditionGroup | null | undefined,
-  fields: readonly FilterFieldDefinition[],
+  fields: readonly PageFilterField[],
 ): boolean {
   if (!group || fields.length === 0) return false;
   return group.conditions.some((condition) =>
     'conditions' in condition
       ? filterUsesFields(condition, fields)
-      : fields.some((field) => field.key === condition.field),
+      : fields.some((field) => field.key === condition.field && !fitsARule(field, condition)),
   );
 }
 
