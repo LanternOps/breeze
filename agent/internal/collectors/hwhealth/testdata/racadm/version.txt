@@ -1,1 +1,0 @@
-iDRAC Version = 7.10.30.00

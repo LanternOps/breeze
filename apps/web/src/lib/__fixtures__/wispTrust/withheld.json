@@ -1,8 +1,0 @@
-{
-  "status": 200,
-  "body": {
-    "data": {
-      "withheld": "site_restricted"
-    }
-  }
-}

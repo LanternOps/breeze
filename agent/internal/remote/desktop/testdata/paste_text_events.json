@@ -1,8 +1,0 @@
-[
-  {"type": "key_press", "key": "a", "modifiers": []},
-  {"type": "key_press", "key": " ", "modifiers": []},
-  {"type": "key_press", "key": "b", "modifiers": []},
-  {"type": "key_press", "key": " ", "modifiers": []},
-  {"type": "key_press", "key": " ", "modifiers": []},
-  {"type": "key_press", "key": "c", "modifiers": []}
-]

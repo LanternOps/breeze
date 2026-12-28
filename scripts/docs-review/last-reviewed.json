@@ -1,5 +1,0 @@
-{
-  "lastReviewedRef": "v0.134.0",
-  "reviewedAt": "2026-12-27",
-  "notes": "v0.134.0 diff sweep (76f3485846..74630a2882, the commit v0.134.0 is tagged on; origin/main was already past it, so the next sweep starts at v0.134.0, not main). Feature PRs had already documented most of the release. This sweep renamed the Unreleased sections of upgrades.mdx to v0.134.0 with the old anchors kept and added the security actions, upgrade order, migrations, rollback and known issues; added holding a version, removing an application from many devices, running overdue backups, the site page, the search palette's record tabs, the flows export and the go-sqlcmd 1.8.2 limit. Automatic version holds, missing-app records and patch advisories are OFF in v0.134.0 and were not documented."
-}

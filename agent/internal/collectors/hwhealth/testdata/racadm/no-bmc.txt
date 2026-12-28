@@ -1,1 +1,0 @@
-ERROR: Unable to communicate with iDRAC
