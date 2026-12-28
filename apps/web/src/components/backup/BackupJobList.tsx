@@ -17,7 +17,7 @@ import { useTranslation } from 'react-i18next';
 import { i18n } from '@/lib/i18n';
 import { asList, hasList } from '@/lib/asList';
 import ReparseSkipNotice from './ReparseSkipNotice';
-import UnfinishedBackupNotice, { hasUnfinishedNotice, type UnfinishedBackupFields } from './UnfinishedBackupNotice';
+import UnfinishedBackupNotice, { type UnfinishedBackupFields } from './UnfinishedBackupNotice';
 import BackupFailureCategoryBadge from './BackupFailureCategoryBadge';
 import { formatSkipReason, isSkippedBackupMessage, stripInternalTagPrefix, truncateErrorSummary } from './backupErrorText';
 import type { TFunction } from 'i18next';
@@ -641,6 +641,7 @@ export default function BackupJobList({ readAgain, onFirstRead }: { readAgain?: 
                 {t('backupJobList.stalled')}
               </span>
             )}
+            <UnfinishedBackupNotice job={job} variant="label" className="basis-full" />
           </div>
         );
       },
@@ -705,9 +706,8 @@ export default function BackupJobList({ readAgain, onFirstRead }: { readAgain?: 
       exportValue: (job) => (job.errorSummary === '-' ? null : job.errorSummary),
       card: 'field',
       cell: (job) =>
-        job.failureCategory || job.errorSummary !== '-' || hasUnfinishedNotice(job) ? (
+        job.failureCategory || job.errorSummary !== '-' ? (
           <div className="flex flex-wrap items-center gap-1.5">
-            <UnfinishedBackupNotice job={job} variant="label" />
             <BackupFailureCategoryBadge category={job.failureCategory} cause={job.failureCause} skipped={job.skipped} />
             {job.errorSummary !== '-' && (
               <span

@@ -959,7 +959,6 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
                       <td className="py-2">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <BackupFailureCategoryBadge category={job.failureCategory} cause={job.failureCause} skipped={jobSkipped} />
-                          <UnfinishedBackupNotice job={job} variant="disclosure" />
                           {errorCount > 0 ? (
                             <span
                               data-testid="backup-job-error-count"
@@ -1003,6 +1002,7 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
                               <p className="mt-1 max-w-xl whitespace-pre-line break-words">{jobDetail}</p>
                             </details>
                           )}
+                          <UnfinishedBackupNotice job={job} variant="disclosure" className="basis-full" />
                         </div>
                       </td>
                     </tr>
@@ -1036,7 +1036,7 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
           {lastJobCancelled
             ? <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
             : <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />}
-          <div>
+          <div className="min-w-0">
             <p className="font-medium">
               {lastJobFailed
                 ? lastFailureCategory

@@ -47,6 +47,7 @@ describe('UnfinishedBackupNotice', () => {
     const labels = screen.getAllByTestId('unfinished-backup-label');
     expect(labels.map((label) => label.textContent)).toEqual(['Started again from the beginning', 'Not enough time to finish']);
     expect(labels[1]!.title).toContain('needs about 7 days more');
+    expect(labels[1]!.querySelector('.lucide-chevron-right')).toBeNull();
   });
 
   it('opens from the label where nothing else has the whole text', () => {
@@ -58,5 +59,16 @@ describe('UnfinishedBackupNotice', () => {
     expect(screen.getByText(`${FACT} ${ADVICE}`)).not.toBeVisible();
     fireEvent.click(label);
     expect(screen.getByText(`${FACT} ${ADVICE}`)).toBeVisible();
+  });
+
+  it('shows on the label that it opens, and adds nothing to its name', () => {
+    render(<UnfinishedBackupNotice job={{ status: 'failed', startedOver: true }} variant="disclosure" />);
+    const label = screen.getByTestId('unfinished-backup-label');
+    const chevron = label.querySelector('.lucide-chevron-right');
+    // The chevron follows the open state of the details around it.
+    expect(chevron).toHaveClass('group-open:rotate-90');
+    expect(chevron!.closest('details')).toHaveClass('group');
+    expect(chevron).toHaveAttribute('aria-hidden', 'true');
+    expect(label.textContent).toBe('Started again from the beginning');
   });
 });

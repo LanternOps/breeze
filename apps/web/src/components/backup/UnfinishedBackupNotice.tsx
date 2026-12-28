@@ -1,4 +1,4 @@
-import { AlertTriangle, Info } from 'lucide-react';
+import { AlertTriangle, ChevronRight, Info } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { BackupFinishForecast } from '@breeze/shared';
 import { formatNumber } from '@/lib/i18n/format';
@@ -81,8 +81,13 @@ export default function UnfinishedBackupNotice({ job, variant = 'text', classNam
         }
         if (variant === 'disclosure') {
           return (
-            <details key={label} className={cn('text-xs', className)}>
-              <summary data-testid="unfinished-backup-label" data-tone={tone} className={cn(shortClass, 'cursor-pointer hover:underline')}>
+            <details key={label} className={cn('group text-xs', className)}>
+              <summary
+                data-testid="unfinished-backup-label"
+                data-tone={tone}
+                className={cn(shortClass, 'flex w-fit cursor-pointer list-none hover:underline [&::-webkit-details-marker]:hidden')}
+              >
+                <ChevronRight className="h-3.5 w-3.5 shrink-0 transition-transform group-open:rotate-90" aria-hidden="true" />
                 {short}
               </summary>
               <p className="mt-1 max-w-xl whitespace-normal break-words text-muted-foreground">{text}</p>

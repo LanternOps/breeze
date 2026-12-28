@@ -1718,18 +1718,22 @@ describe('BackupJobList', () => {
   });
 
   it.each([
-    ['a running job', { status: 'running', completedAt: null, startedOver: true }, 'Started again from the beginning', /What helps: start the next run sooner/],
+    ['a running job', { status: 'running', completedAt: null, startedOver: true }, 'Started again from the beginning', /What helps: start the next run sooner/, '-'],
     ['a failed job', { status: 'failed', errorLog: 'backup stopped', finishForecast: { needHours: 174, leftHours: 76 } },
-      'Not enough time to finish', /needs about 7 days more, but the last run that can continue it must start within 3 days/],
-  ])('says in the row and in the details of %s that the backup cannot finish in time', async (_label, fields, label, text) => {
+      'Not enough time to finish', /needs about 7 days more, but the last run that can continue it must start within 3 days/, 'backup stopped'],
+  ])('says in the row and in the details of %s that the backup cannot finish in time', async (_label, fields, label, text, errors) => {
     const job = runningJob(fields);
     fetchMock.mockImplementation(async (input) => makeJsonResponse(String(input) === '/backup/jobs' ? { data: [job, runningJob({ id: 'job-2', deviceName: 'Other' })] } : job));
 
     render(<BackupJobList />);
 
-    const row = (await screen.findByText('Beta Server')).closest('tr') as HTMLElement;
+    const row = (await screen.findByText('Beta Server')).closest('tr') as HTMLTableRowElement;
     expect(within(row).getByTestId('unfinished-backup-label').textContent).toBe(label);
     expect(within(row).getByTestId('unfinished-backup-label').title).toMatch(text);
+    // Under the status, which is in view at every width. The Errors column keeps to the errors.
+    const cellUnder = (header: string) => row.cells[screen.getByRole('columnheader', { name: header }).closest('th')!.cellIndex]!;
+    expect(cellUnder('Status')).toContainElement(within(row).getByTestId('unfinished-backup-label'));
+    expect(cellUnder('Errors').textContent).toBe(errors);
     expect(within(screen.getByText('Other').closest('tr') as HTMLElement).queryByTestId('unfinished-backup-label')).toBeNull();
     await viewDetails('Beta Server');
     expect((await screen.findByTestId('unfinished-backup-notice')).textContent).toMatch(text);

@@ -525,8 +525,8 @@ describe('DeviceBackupTab', () => {
 
     it('says on the last job and in its row that the backup cannot finish in time', async () => {
       const run = {
-        ...baseJob, status: 'failed', errorLog: 'backup stopped', failureCategory: null,
-        finishForecast: { needHours: 174, leftHours: 76 },
+        ...baseJob, status: 'failed', errorLog: 'backup stopped', errorDetail: 'backup stopped\nat file 7', errorCount: 2,
+        failureCategory: 'agent', finishForecast: { needHours: 174, leftHours: 76 },
       };
       mockTab({ lastJob: run, jobs: [run] });
 
@@ -540,6 +540,11 @@ describe('DeviceBackupTab', () => {
       expect(within(row).getByText(text)).not.toBeVisible();
       fireEvent.click(within(row).getByTestId('unfinished-backup-label'));
       expect(within(row).getByText(text)).toBeVisible();
+      // On a line of its own after everything else, so that nothing moves when it opens.
+      const notice = within(row).getByTestId('unfinished-backup-label').closest('details')!;
+      expect(notice).toHaveClass('basis-full');
+      expect(notice.previousElementSibling).toBe(within(row).getByTestId('backup-job-error-details'));
+      expect(notice.nextElementSibling).toBeNull();
     });
 
     it('leaves the words about a running job to its own card', async () => {
