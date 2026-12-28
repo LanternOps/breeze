@@ -24,6 +24,7 @@ CONTRACTS = [
     ".github/scripts/ci-pr-selection.test.mjs",
     ".github/scripts/classify-pr-paths.test.mjs",
     ".github/scripts/docs-automation-retirement.test.mjs",
+    ".github/scripts/fixable-findings.test.mjs",
     ".github/scripts/flaky-ledger.test.mjs",
     ".github/scripts/integration-suites.test.mjs",
     ".github/scripts/mobile-lockfile-closure.test.mjs",
