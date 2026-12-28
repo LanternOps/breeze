@@ -24,9 +24,28 @@ No finding was fixed already on `main`.
 | `/flows/[id]/edit` F7 | fixed |
 | `/flows/[id]/edit` F8 | fixed |
 
+## Round 2
+
+Every point held. The tests are in `apps/web/src/components/flows/`.
+
+| point | result | where | test |
+|---|---|---|---|
+| 1. A refused name can come back | fixed. A waiting name is forgotten when its row becomes a field of the script. A refusal because of the script stays with the name, so a failed read of the scripts, or typing in another row meanwhile, does not lift it. | `editor/scriptParameterNames.ts` (`settleNames`), `editor/ActionsSection.tsx` | `ScriptParametersEditor.test.tsx` "is forgotten once its row is a field of the script"; `FlowEditorPage.parameters.test.tsx` "is not taken over because the scripts could not be read again" |
+| 2. Back opens the Document tab while a name is refused | fixed. The text is read-only until the name is settled, and the tab says why. | `editor/FlowEditorPage.tsx` | `FlowEditorPage.parameters.test.tsx` "makes the document read-only after Back" |
+| 3. Typing can go into another row | fixed. A row has an identity of its own. When a value being typed becomes a field of the script, focus and cursor go there. For a list or yes/no field, and for a name being typed, the focus is let go. | `editor/scriptParameterNames.ts` (`trackRows`), `editor/ScriptParametersEditor.tsx` | `ScriptParametersEditor.test.tsx` "typing while the scripts are still read" (6 tests) |
+| 4. A value beside a stored secret is shown | fixed, also in the read-only view. Remove clears it; in the read-only view that button is disabled, like all others there. | `editor/ScriptParametersEditor.tsx` | `ScriptParametersEditor.test.tsx` "a parameter filled from a stored secret" (2 tests) |
+| 5. `log-level` and `log_level` | fixed with `scriptParameterEnvSuffix`: against other rows, against the script, and for Add. Two such names that already stand in a flow are marked. | `editor/scriptParameterNames.ts` | `ScriptParametersEditor.test.tsx` "two names that are one on the device", "that already stand in the flow", "Add takes a name that is free on the device" |
+| 6. A late answer opens a second dialog | fixed. Every action of the list drops a read that is still waiting, Edit and Open included. | `flowListActions.tsx` | `FlowsPage.test.tsx` "Run now, when its answer is late" (2 tests) |
+| 7. Run dialog: organization, monthly limit | fixed. It names the organization of a flow that belongs to one, and both monthly limits have their own message. | `FlowRunDialog.tsx`, about ten lines | `FlowRunDialog.test.tsx` "names the organization", "names the monthly limit" |
+| Missing: change of organization while it sends | added. The dialog stays for its answer and sends once; it was red only because the organization was not named. | | `FlowsPage.test.tsx` "a change of the organization while the start is under way" |
+| Missing: double click on Start | added, and it found a fault: two clicks before the page drew again sent two starts. Fixed. | `FlowRunDialog.tsx` | `FlowRunDialog.test.tsx` "a double click on Start" |
+| `ScriptParametersEditor.test.tsx` did not change the script | fixed: it now does, and passed at once. | | "a parameter only the flow has is kept and marked, also after another script is chosen" |
+
+Known limits of point 4: until the list of scripts is read, or when it cannot be read, the editor does not know that a parameter is a secret, so its row still shows the value as text. The Document tab shows the whole document, this value included.
+
 ## Pull request
 
-#15644, https://github.com/LanternOps/breeze/pull/15644 (branch `fix/flow-list-and-editor-say-more`). Not merged. The review summary and the `@strix-security review` comment are posted. CI was not watched.
+#15644, https://github.com/LanternOps/breeze/pull/15644 (branch `fix/flow-list-and-editor-say-more`). Not merged. The review summary (round 1) is posted, and `@strix-security review` after the last push of each round. CI was not watched.
 
 ## Needs the API
 
@@ -40,11 +59,16 @@ No finding was fixed already on `main`.
 | `/flows` | Open the menu of an enabled manual flow (Run now, Edit, View runs), of a draft, and of an enabled flow with only a schedule or event trigger (Run now gives a message). Also at 390 px. |
 | `/flows/new` | Title "New flow"; add Run a script and choose a script with a required, a number, a yes/no and an automatically supplied parameter. |
 | `/flows/[id]/edit`, draft | Add two parameters, give the second the name of the first: message beside the field, Save and the Document tab are held. Then choose another script. |
+| `/flows/[id]/edit`, draft with a refused name | Open the Document tab first, then the form, then Back: read-only text with a message. |
+| `/flows/[id]/edit`, script with a secret parameter | A flow that holds a value for it: the value is not shown, Remove clears it. |
+| run dialog | From the list, for a flow of one organization: name and organization. |
 | `/flows/[id]/edit`, enabled | Chosen devices, one of them deleted or not visible to the viewer: names plus a count. Also with groups and with a filter on a site. |
 
 ## Review summary
 
-Review run: in-session reviewer subagent. Four findings, all fixed:
+Round 2 is the independent review in the table above; no further reviewer was run on its fixes. While fixing point 3 I found that a row lost its identity when it took over a name that another row gave up; fixed, with two tests.
+
+Round 1. Review run: in-session reviewer subagent. Four findings, all fixed:
 1. (medium) After another script was chosen, a refused name could hold Save with no field to correct, and a value could move to another parameter. While fixing it I found a sibling: a name that the new script leaves free was shown, but the old one was still in the document.
 2. (low to medium) Retry for a failed list dropped a refused name.
 3. (low) Browser Back to the Document tab dropped it as well.
@@ -52,7 +76,16 @@ Review run: in-session reviewer subagent. Four findings, all fixed:
 
 Findings 1, 3 and 4 have tests. Finding 2 has the same cause and fix as 3 (the typed names are held by the page); the Retry path has no test of its own.
 
-## Checks
+## Checks, round 2
+
+| check | result |
+|---|---|
+| `src/components/flows`, `src/lib/i18n`, `src/locales`, `src/lib/palettePages` | 98 files, 1858 passed |
+| `src/lib/__tests__`, `pageFilterFieldLabels.test.tsx` | 55 files, 1006 passed, 1 todo |
+| `pnpm pre-pr`, after the last code change | 61 passed, 0 failed, 0 skipped (includes lint and `astro check`) |
+| merge of `main` | nothing to merge: the branch already held the newest `main` |
+
+## Checks, round 1
 
 | check | result |
 |---|---|
@@ -69,6 +102,8 @@ After the merge, the contracts and lint of `pre-pr` and `src/components/shared` 
 
 ## Seen red
 
+- Round 2, against the code of round 1: 18 failed, 62 passed in the four test files. After the first fix, the two tests for a taken-over name were red as well.
+
 - Before the implementation, 5 test files: 24 failed, 65 passed. Examples: "New automation" in place of "New flow"; Add emptied `PARAM2`; a duplicate name left one row of two; no run dialog, Edit or View runs; no device names.
 - `FlowEditorPage.parameters.test.tsx` was written after the code. Run against the old editor: 3 of 3 failed. The first two failed at the missing field for the script's own parameter, before they reached the held Save.
 - The four tests for the review findings, against the commit before the fixes: 4 failed, 21 passed.
@@ -78,6 +113,7 @@ After the merge, the contracts and lint of `pre-pr` and `src/components/shared` 
 ## NOT verified
 
 - Nothing was run against a real API: no run started, no draft saved. The browser check used mocked answers.
+- The changes of round 2 were not looked at in a browser; the browser check is from round 1.
 - The Playwright specs were not run. They use test ids that did not change, so none was edited.
 - The server-render test covers the list, the form of a new flow and the loading state of a stored one, not a loaded editor.
 - The whole web suite and the API suites: left to CI.
@@ -86,7 +122,8 @@ After the merge, the contracts and lint of `pre-pr` and `src/components/shared` 
 
 - Run now is in the row menu, not a button of its own in the row.
 - A required parameter without a value is shown as missing, but does not hold Save of a draft.
-- The Document tab cannot be opened by its tab while a name is refused. Back still opens it; the typed name is kept, and Save then returns to the form. Editing the document's text there drops the refused name.
+- The Document tab cannot be opened by its tab while a name is refused. Back still opens it: the text is then read-only, and Save returns to the form.
+- Two names that are one on the device and already stand in a flow are marked, but do not hold Save: the flow may have been stored that way.
 - Edit on an enabled flow opens the editor to read, as from the record.
 - `FlowDetailPage.tsx` keeps its own copy of the rule for who may change a flow; the list and the editor now share `useMayChangeFlow`. Left: other work.
 - The shared run dialog now also names the flow when it is opened from the record.
@@ -94,8 +131,8 @@ After the merge, the contracts and lint of `pre-pr` and `src/components/shared` 
 
 ## Refused calls
 
-None in the calls to GitHub: the pushes, the pull request and both comments went through at the first attempt.
+None in the calls to GitHub, in both rounds.
 
 ## Release note
 
-Flows: each row of the list offers Run now, Edit and View runs. The flow editor shows a script's own parameters, refuses two parameters with the same name, and lists the chosen devices of an enabled flow by name.
+Flows: each row of the list offers Run now, Edit and View runs. The flow editor shows a script's own parameters, refuses two parameters with the same name on the device, and lists the chosen devices of an enabled flow by name.
