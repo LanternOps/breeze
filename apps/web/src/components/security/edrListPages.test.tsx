@@ -48,9 +48,11 @@ describe.each(LISTS)('$name pages', ({ List, path, id, row, answer, none }) => {
   let hold: ((params: URLSearchParams) => Promise<void> | undefined) | null;
   const reads = () => fetchMock.mock.calls.map(([u]) => new URL(String(u), 'http://x')).filter((u) => u.pathname === path)
     .map((u) => ({ limit: u.searchParams.get('limit'), offset: u.searchParams.get('offset') ?? '0', severity: u.searchParams.get('severity') }));
+  const rowShown = (text: string) => waitFor(() => expect(within(screen.getByTestId('responsive-table-desktop')).getByText(text)).toBeInTheDocument());
   const desktop = () => within(screen.getByTestId('responsive-table-desktop'));
 
   beforeEach(() => {
+    window.history.replaceState(null, '', window.location.pathname);
     count = 230;
     failing = false;
     hold = null;
@@ -73,7 +75,7 @@ describe.each(LISTS)('$name pages', ({ List, path, id, row, answer, none }) => {
     render(<List />);
     expect(await screen.findByTestId(`${id}-pages-range`)).toHaveTextContent('1–100 of 230');
     fireEvent.click(screen.getByTestId(`${id}-pages-next`));
-    expect(await desktop().findByText('Item 101')).toBeInTheDocument();
+    await rowShown('Item 101');
     expect(desktop().queryByText('Item 1')).toBeNull();
     expect(screen.getByTestId(`${id}-pages-range`)).toHaveTextContent('101–200 of 230');
     expect(reads()).toEqual([{ limit: '100', offset: '0', severity: null }, { limit: '100', offset: '100', severity: null }]);
@@ -82,8 +84,8 @@ describe.each(LISTS)('$name pages', ({ List, path, id, row, answer, none }) => {
   it('starts at page 1 after a change of a filter, in one read', async () => {
     render(<List />);
     fireEvent.click(await screen.findByTestId(`${id}-pages-next`));
-    await desktop().findByText('Item 101');
-    fireEvent.change(screen.getByTestId(`${id}-filter-severity`), { target: { value: 'high' } });
+    await rowShown('Item 101');
+    fireEvent.click(screen.getByTestId(`${id}-filter-quick-high`));
     await waitFor(() => expect(screen.getByTestId(`${id}-pages-range`)).toHaveTextContent('1–100 of 120'));
     expect(reads().slice(2)).toEqual([{ limit: '100', offset: '0', severity: 'high' }]);
   });
@@ -95,8 +97,8 @@ describe.each(LISTS)('$name pages', ({ List, path, id, row, answer, none }) => {
     hold = (params) => (params.get('offset') === '100' ? slow.wait : undefined);
     fireEvent.click(screen.getByTestId(`${id}-pages-next`));
     await waitFor(() => expect(reads()).toHaveLength(2));
-    fireEvent.change(screen.getByTestId(`${id}-filter-severity`), { target: { value: 'high' } });
-    await desktop().findByText('Item 1');
+    fireEvent.click(screen.getByTestId(`${id}-filter-quick-high`));
+    await rowShown('Item 1');
     await act(async () => slow.open());
     expect(desktop().getByText('Item 1')).toBeInTheDocument();
     expect(desktop().queryByText('Item 101')).toBeNull();
@@ -106,11 +108,11 @@ describe.each(LISTS)('$name pages', ({ List, path, id, row, answer, none }) => {
   it('steps back when the page is gone', async () => {
     render(<List />);
     fireEvent.click(await screen.findByTestId(`${id}-pages-last`));
-    await desktop().findByText('Item 201');
+    await rowShown('Item 201');
     count = 150;
     const shown = textsShown();
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
-    expect(await desktop().findByText('Item 101')).toBeInTheDocument();
+    await rowShown('Item 101');
     expect(screen.getByTestId(`${id}-pages-range`)).toHaveTextContent('101–150 of 150');
     // Between the empty answer and the page before it, nothing said "none".
     expect(shown()).not.toContain(none);
@@ -119,7 +121,7 @@ describe.each(LISTS)('$name pages', ({ List, path, id, row, answer, none }) => {
   it('claims no empty list after a failed read, and Retry reads the same page', async () => {
     render(<List />);
     fireEvent.click(await screen.findByTestId(`${id}-pages-next`));
-    await desktop().findByText('Item 101');
+    await rowShown('Item 101');
     failing = true;
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
     await screen.findByTestId(`${id}-error`);
@@ -127,7 +129,7 @@ describe.each(LISTS)('$name pages', ({ List, path, id, row, answer, none }) => {
     expect(screen.queryByText(/^0 /)).toBeNull();
     failing = false;
     fireEvent.click(screen.getByTestId(`${id}-error-retry`));
-    expect(await desktop().findByText('Item 101')).toBeInTheDocument();
+    await rowShown('Item 101');
     expect(reads().at(-1)).toEqual({ limit: '100', offset: '100', severity: null });
   });
 });
@@ -138,6 +140,7 @@ describe('S1ThreatList action on a later page', () => {
   });
 
   it('goes to the row that the question names, and the page stays', async () => {
+    window.history.replaceState(null, '', window.location.pathname);
     const { row, answer } = LISTS[0]!;
     fetchMock.mockReset();
     fetchMock.mockImplementation(async (input: string) => {
@@ -149,14 +152,14 @@ describe('S1ThreatList action on a later page', () => {
     });
     render(<S1ThreatList />);
     fireEvent.click(await screen.findByTestId('s1-pages-next'));
-    const desktop = within(screen.getByTestId('responsive-table-desktop'));
-    fireEvent.click(await desktop.findByTestId('s1-threat-quarantine-t105'));
+    fireEvent.click(await screen.findByText('Item 105', { selector: '[data-testid=responsive-table-desktop] button' }));
+    fireEvent.click(within(screen.getByTestId('s1-details')).getByTestId('s1-threat-quarantine-t105'));
     expect(screen.getByTestId('threat-action-dialog')).toHaveTextContent('Item 105');
     fireEvent.click(screen.getByTestId('threat-action-confirm'));
     await waitFor(() => expect(fetchMock.mock.calls.filter(([u]) => String(u).startsWith('/s1/threats'))).toHaveLength(3));
     const sent = fetchMock.mock.calls.find(([u]) => u === '/s1/threat-action')!;
     expect(JSON.parse(String((sent[1] as RequestInit).body))).toEqual({ orgId: 'org-1', action: 'quarantine', threatIds: ['t105'] });
     expect(String(fetchMock.mock.calls.at(-1)![0])).toContain('offset=100');
-    expect(await desktop.findByText('Item 105')).toBeInTheDocument();
+    expect(await screen.findByTestId('s1-row-t105')).toBeInTheDocument();
   });
 });

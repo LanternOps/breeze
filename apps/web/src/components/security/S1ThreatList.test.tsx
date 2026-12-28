@@ -55,26 +55,15 @@ function getS1ThreatUrls() {
 }
 
 beforeEach(() => {
+  window.history.replaceState(null, '', window.location.pathname);
   fetchWithAuth.mockReset();
   navigateTo.mockReset();
   showToast.mockReset();
   signIn(['*', '*']);
 });
 
-describe('S1ThreatList filter selects accessible name (#7156)', () => {
-  it('gives the severity and status filter selects a real accessible name', async () => {
-    routeFetch([]);
-    render(<S1ThreatList />);
-
-    await waitFor(() => expect(getS1ThreatUrls().length).toBeGreaterThan(0));
-
-    expect(screen.getByRole('combobox', { name: 'Severity' })).toBeInTheDocument();
-    expect(screen.getByRole('combobox', { name: 'Status' })).toBeInTheDocument();
-  });
-});
-
 describe('S1ThreatList', () => {
-  it('fetches fleet threats without orgId and navigates rows to the device', async () => {
+  it('fetches fleet threats without orgId and opens a threat, not its device, from a row', async () => {
     routeFetch([
       {
         id: 't1',
@@ -93,64 +82,12 @@ describe('S1ThreatList', () => {
     const desktop = within(await screen.findByTestId('responsive-table-desktop'));
     fireEvent.click(await desktop.findByTestId('s1-row-t1'));
 
-    expect(navigateTo).toHaveBeenCalledWith('/devices/dev-1');
+    expect(screen.getByRole('dialog', { name: 'Emotet' })).toBeInTheDocument();
+    expect(navigateTo).not.toHaveBeenCalled();
     const firstUrl = getS1ThreatUrls()[0];
     expect(firstUrl).toContain('/s1/threats');
     expect(firstUrl).toContain('limit=100');
     expect(firstUrl).not.toContain('orgId=');
-  });
-
-  it('lets the date-range row wrap instead of overflowing on narrow screens (#7155)', async () => {
-    routeFetch([]);
-    render(<S1ThreatList />);
-    await waitFor(() => expect(getS1ThreatUrls().length).toBeGreaterThan(0));
-
-    const dateRangeRow = screen.getByLabelText('Start date').closest('div')!;
-    expect(dateRangeRow.className).toContain('flex-wrap');
-  });
-
-  it('re-runs reads with non-empty filters and omits all/empty filters', async () => {
-    routeFetch([
-      {
-        id: 't2',
-        orgId: 'org-2',
-        deviceId: 'dev-2',
-        threatName: 'Blocked script',
-        severity: 'medium',
-        status: 'in_progress',
-        detectedAt: '2026-06-21T00:00:00Z',
-      },
-    ]);
-
-    render(<S1ThreatList />);
-    await waitFor(() => expect(getS1ThreatUrls().length).toBeGreaterThan(0));
-    fetchWithAuth.mockClear();
-
-    fireEvent.change(screen.getByTestId('s1-filter-search'), { target: { value: 'script' } });
-    fireEvent.change(screen.getByTestId('s1-filter-severity'), { target: { value: 'high' } });
-    fireEvent.change(screen.getByTestId('s1-filter-status'), { target: { value: 'active' } });
-    fireEvent.change(screen.getByLabelText('Start date'), { target: { value: '2026-06-01' } });
-    fireEvent.change(screen.getByLabelText('End date'), { target: { value: '2026-06-25' } });
-
-    await waitFor(() => {
-      const latestUrl = getS1ThreatUrls().at(-1) ?? '';
-      const params = new URL(latestUrl, 'http://localhost').searchParams;
-      expect(params.get('search')).toBe('script');
-      expect(params.get('severity')).toBe('high');
-      expect(params.get('status')).toBe('active');
-      expect(params.get('start')).toBeTruthy();
-      expect(params.get('end')).toBeTruthy();
-      expect(params.get('orgId')).toBeNull();
-    });
-
-    fireEvent.change(screen.getByTestId('s1-filter-severity'), { target: { value: 'all' } });
-
-    await waitFor(() => {
-      const latestUrl = getS1ThreatUrls().at(-1) ?? '';
-      const params = new URL(latestUrl, 'http://localhost').searchParams;
-      expect(params.get('severity')).toBeNull();
-      expect(params.get('search')).toBe('script');
-    });
   });
 
   it('POSTs a threat action with the threat row orgId', async () => {
@@ -182,7 +119,8 @@ describe('S1ThreatList', () => {
     render(<S1ThreatList />);
 
     const desktop = within(await screen.findByTestId('responsive-table-desktop'));
-    fireEvent.click(await desktop.findByTestId('s1-threat-quarantine-t1'));
+    fireEvent.click(await desktop.findByTestId('s1-select-t1'));
+    fireEvent.click(screen.getByTestId('s1-bulk-action-quarantine'));
     fireEvent.click(screen.getByTestId('threat-action-confirm'));
 
     await waitFor(() =>
@@ -261,7 +199,7 @@ describe('S1ThreatList', () => {
     const desktop = within(await screen.findByTestId('responsive-table-desktop'));
     await desktop.findByTestId('s1-row-t9');
     expect(desktop.queryByTestId('s1-threat-kill-t9')).toBeNull();
-    expect(desktop.queryByTestId('s1-threat-quarantine-t9')).toBeNull();
+    expect(desktop.getByTestId('s1-select-t9')).toBeDisabled();
     expect(desktop.queryByTestId('s1-threat-rollback-t9')).toBeNull();
     expect(desktop.getByTestId('s1-promote-t9')).toBeInTheDocument();
   });
@@ -281,7 +219,7 @@ describe('S1ThreatList', () => {
     } as Response);
 
     render(<S1ThreatList />);
-    expect(await screen.findByTestId('s1-error')).toHaveTextContent('Server error');
+    expect(await screen.findByTestId('s1-error')).toHaveTextContent('The threats could not be loaded');
   });
   it('badges rows from a disconnected integration and hides threat actions but keeps promote', async () => {
     routeFetch([
@@ -318,10 +256,11 @@ describe('S1ThreatList', () => {
         'Synced from an integration that is no longer connected',
       );
       expect(view.queryByTestId('s1-threat-kill-td')).toBeNull();
-      expect(view.queryByTestId('s1-threat-quarantine-td')).toBeNull();
+      expect(view.getByTestId('s1-select-td')).toBeDisabled();
       expect(view.queryByTestId('s1-threat-rollback-td')).toBeNull();
       expect(view.getByTestId('s1-promote-td')).toBeInTheDocument();
-      expect(view.getByTestId('s1-threat-quarantine-tc')).toBeInTheDocument();
+      expect(view.getByTestId('s1-select-tc')).toBeEnabled();
+      expect(view.getByTestId('s1-threat-kill-tc')).toBeInTheDocument();
     }
   });
 });
@@ -383,7 +322,9 @@ describe('S1ThreatList asks before it acts on a device', () => {
     routeFetch([row('t1', 'dev-1', { deviceName: 'WS-1', deviceDisplayName: 'Front desk', threatName: 'Emotet' })]);
     render(<S1ThreatList />);
     const desktop = within(await screen.findByTestId('responsive-table-desktop'));
-    fireEvent.click(await desktop.findByTestId(`s1-threat-${action}-t1`));
+    // The details offer all three; Quarantine is not on the row.
+    fireEvent.click(await desktop.findByTestId('s1-open-t1'));
+    fireEvent.click(within(screen.getByTestId('s1-details')).getByTestId(`s1-threat-${action}-t1`));
 
     const dialog = screen.getByTestId('threat-action-dialog');
     expect(dialog).toHaveTextContent('Front desk');
@@ -409,7 +350,7 @@ describe('S1ThreatList asks before it acts on a device', () => {
     fireEvent.click(screen.getByTestId('threat-action-confirm'));
     await waitFor(() => expect(actionCalls()).toHaveLength(1));
 
-    for (const id of ['s1-threat-kill-t1', 's1-threat-rollback-t1', 's1-threat-quarantine-t2']) {
+    for (const id of ['s1-threat-kill-t1', 's1-threat-rollback-t1', 's1-threat-kill-t2']) {
       expect(desktop.getByTestId(id)).toHaveAttribute('aria-disabled', 'true');
       expect(desktop.getByTestId(id)).toHaveAttribute('title', 'A request for this device is still being sent');
       // The button keeps its focus and says why; a click opens no question.
@@ -430,7 +371,7 @@ describe('S1ThreatList asks before it acts on a device', () => {
 
     settle[0](ok({ success: true }));
     await waitFor(() => expect(desktop.getByTestId('s1-threat-kill-t1')).toHaveAttribute('aria-disabled', 'false'));
-    expect(desktop.getByTestId('s1-threat-quarantine-t2')).toHaveAttribute('aria-disabled', 'false');
+    expect(desktop.getByTestId('s1-threat-kill-t2')).toHaveAttribute('aria-disabled', 'false');
   });
 
   it('frees the device again when the request fails', async () => {
@@ -457,10 +398,10 @@ describe('S1ThreatList reads and answers (round 2)', () => {
     fetchWithAuth.mockImplementation((url: string) => new Promise<Response>((settle) => reads.push({ url, settle })));
     render(<S1ThreatList />);
     await waitFor(() => expect(reads).toHaveLength(1));
-    fireEvent.change(screen.getByTestId('s1-filter-severity'), { target: { value: 'high' } });
+    fireEvent.click(screen.getByTestId('s1-filter-quick-high'));
     await waitFor(() => expect(reads).toHaveLength(2));
     reads[1].settle(list('new'));
-    expect(await desktop().findByText('Threat new')).toBeInTheDocument();
+    await waitFor(() => expect(desktop().getByText('Threat new')).toBeInTheDocument());
     reads[0].settle(list('old'));
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(desktop().queryByText('Threat old')).toBeNull();
@@ -472,10 +413,10 @@ describe('S1ThreatList reads and answers (round 2)', () => {
     fetchWithAuth.mockImplementation(() => new Promise<Response>((settle) => reads.push(settle)));
     render(<S1ThreatList />);
     await waitFor(() => expect(reads).toHaveLength(1));
-    fireEvent.change(screen.getByTestId('s1-filter-severity'), { target: { value: 'high' } });
+    fireEvent.click(screen.getByTestId('s1-filter-quick-high'));
     await waitFor(() => expect(reads).toHaveLength(2));
     reads[1](list('new'));
-    await desktop().findByText('Threat new');
+    await waitFor(() => expect(desktop().getByText('Threat new')).toBeInTheDocument());
     reads[0]({ ok: false, status: 403, statusText: 'Forbidden', json: async () => ({}) } as Response);
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(screen.queryByTestId('s1-denied')).toBeNull();
@@ -490,7 +431,7 @@ describe('S1ThreatList reads and answers (round 2)', () => {
     fireEvent.click(await within(await screen.findByTestId('responsive-table-desktop')).findByTestId('s1-threat-kill-1'));
     fireEvent.click(screen.getByTestId('threat-action-confirm'));
     await waitFor(() => expect(settle).toBeDefined());
-    fireEvent.change(screen.getByTestId('s1-filter-severity'), { target: { value: 'high' } });
+    fireEvent.click(screen.getByTestId('s1-filter-quick-high'));
     await waitFor(() => expect(getS1ThreatUrls().at(-1)).toContain('severity=high'));
     const before = getS1ThreatUrls().length;
     settle(ok({ data: {} }));
@@ -524,29 +465,13 @@ describe('S1ThreatList reads and answers (round 2)', () => {
   });
 });
 
-describe('S1ThreatList in another language', () => {
-  afterEach(async () => { await i18n.changeLanguage('en'); });
-
-  it('starts with the value "all", not the translated word, so the first list is not filtered', async () => {
-    await loadLocale('de-DE');
-    await i18n.changeLanguage('de-DE');
-    expect(i18n.t('security:securityS1ThreatList.all')).not.toMatch(/^all$/i);
-    routeFetch([]);
-    render(<S1ThreatList />);
-    await waitFor(() => expect(getS1ThreatUrls().length).toBeGreaterThan(0));
-    for (const url of getS1ThreatUrls()) expect(url).not.toMatch(/severity=|status=/);
-    expect(screen.getByTestId('s1-filter-severity')).toHaveValue('all');
-    expect(screen.getByTestId('s1-filter-status')).toHaveValue('all');
-  });
-});
-
 describe('S1ThreatList shows only the actions the user may take', () => {
   const threat = { id: 't1', orgId: 'org-1', deviceId: 'dev-1', deviceName: 'WS-1', threatName: 'Emotet', severity: 'high', status: 'active' };
-  const ACTIONS = ['s1-threat-kill-t1', 's1-threat-quarantine-t1', 's1-threat-rollback-t1'];
+  const ACTIONS = ['s1-threat-kill-t1', 's1-select-t1', 's1-threat-rollback-t1'];
 
   it.each([
     ['a viewer: none', [['devices', 'read'], ['alerts', 'read']], []],
-    ['devices:execute: Kill, Quarantine and Roll back', [['devices', 'execute']], ACTIONS],
+    ['devices:execute: Kill, Roll back and a tick for Quarantine', [['devices', 'execute']], ACTIONS],
     ['alerts:write: Promote', [['alerts', 'write']], ['s1-promote-t1']],
   ] as Array<[string, Array<[string, string]>, string[]]>)('%s', async (_name, permissions, offered) => {
     signIn(...permissions);

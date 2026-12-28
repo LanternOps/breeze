@@ -306,10 +306,10 @@ Take direct action on detected threats without leaving Breeze:
 | `rollback` | Roll back changes made by the threat (Windows only) |
 
 <Steps>
-1. Navigate to the **Threats** view and find the threat(s) to act on.
-2. Select the threat action (kill, quarantine, or rollback).
-3. Confirm the action. Up to 200 threats can be acted on in a single request.
-4. The action is dispatched to SentinelOne and the status is tracked.
+1. Open `/security/edr` and find the threat on the **SentinelOne Threats** tab. Click its name to see its details.
+2. To kill a threat or roll it back, use **Kill** or **Roll back** on its row or in its details. To quarantine, tick one or more active threats and click **Quarantine** in the bar above the list, or use **Quarantine** in the details.
+3. Confirm the action. The question names the threats and their devices.
+4. Breeze sends the request to SentinelOne. Through the API, one request can act on up to 200 threats.
 </Steps>
 
 <Aside type="caution">
@@ -373,7 +373,7 @@ Once a company is mapped, Breeze syncs in the background: endpoint inventory hou
 
 ## Promote to Incident
 
-From the `/security/edr` fleet page or from a device's **Security** tab, you can escalate a Huntress incident or a SentinelOne threat directly into a tracked Breeze incident. Click **Promote to incident** on the item. Breeze names the device and the threat and asks you to confirm; it then creates the incident, with a severity mapped from the EDR severity level, and links to it. The promotion records the source (Huntress or SentinelOne), the original title, any affected device, and the detection time as the incident's detected-at timestamp.
+From the `/security/edr` fleet page or from a device's **Security** tab, you can escalate a Huntress incident or a SentinelOne threat directly into a tracked Breeze incident. Click **Promote to incident** on the item. An item that already became an incident shows **Open incident** instead. Breeze names the device and the threat and asks you to confirm; it then creates the incident, with a severity mapped from the EDR severity level, and links to it. The promotion records the source (Huntress or SentinelOne), the original title, any affected device, and the detection time as the incident's detected-at timestamp.
 
 Promotion uses the standard `POST /incidents` endpoint and follows normal incident-creation permissions. Users without them do not see the action.
 

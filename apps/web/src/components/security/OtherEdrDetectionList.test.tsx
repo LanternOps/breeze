@@ -13,6 +13,8 @@ vi.mock('../shared/Toast', () => ({ showToast: (...a: unknown[]) => showToast(..
 import { useAuthStore } from '../../stores/auth';
 import OtherEdrDetectionList from './OtherEdrDetectionList';
 
+/** The table; a phone gets the same rows as cards. */
+const desktop = async () => within(await screen.findByTestId('responsive-table-desktop'));
 const signIn = (...permissions: Array<[string, string]>) =>
   useAuthStore.setState({ user: { id: 'u1', permissions: permissions.map(([resource, action]) => ({ resource, action })) } } as never);
 
@@ -47,6 +49,7 @@ function route(detResp: Response, incidentsResp?: () => Response) {
 const detUrls = () => fetchWithAuth.mock.calls.map(([u]) => String(u)).filter((u) => u.startsWith('/edr/detections'));
 
 beforeEach(() => {
+  window.history.replaceState(null, '', window.location.pathname);
   fetchWithAuth.mockReset();
   navigateTo.mockReset();
   showToast.mockReset();
@@ -82,12 +85,10 @@ describe('OtherEdrDetectionList', () => {
     expect(first.get('status')).toBe('open');
     expect(first.get('limit')).toBe('50');
 
-    fireEvent.change(screen.getByTestId('other-edr-filter-severity'), { target: { value: 'critical' } });
+    fireEvent.click(screen.getByTestId('other-edr-filter-quick-critical'));
     await waitFor(() => expect(new URL(detUrls().at(-1)!, 'http://x').searchParams.get('severity')).toBe('critical'));
-    fireEvent.change(screen.getByTestId('other-edr-filter-status'), { target: { value: 'all' } });
+    fireEvent.click(screen.getByTestId('other-edr-filter-quick-all'));
     await waitFor(() => expect(new URL(detUrls().at(-1)!, 'http://x').searchParams.get('status')).toBe('all'));
-    fireEvent.change(screen.getByTestId('other-edr-filter-provider'), { target: { value: 'bitdefender' } });
-    await waitFor(() => expect(new URL(detUrls().at(-1)!, 'http://x').searchParams.get('provider')).toBe('bitdefender'));
   });
 
   it('renders rows with a device link and a detached marker', async () => {
@@ -98,7 +99,7 @@ describe('OtherEdrDetectionList', () => {
     expect(row.querySelector('a[href="/devices/dev-1"]')).not.toBeNull();
     const detached = await screen.findByTestId('other-edr-row-d2');
     expect(detached.querySelector('a[href^="/devices/"]')).toBeNull();
-    expect(screen.getByTestId('other-edr-detached-d2')).toBeInTheDocument();
+    expect((await desktop()).getByTestId('other-edr-detached-d2')).toBeInTheDocument();
   });
 
   it('shows the coverage banner for an EMPTY partial list and does not claim there are no threats', async () => {
@@ -116,7 +117,7 @@ describe('OtherEdrDetectionList', () => {
     route(page([]));
     render(<OtherEdrDetectionList status={status()} />);
     const empty = await screen.findByTestId('other-edr-empty');
-    expect(empty).toHaveTextContent(/No detections match/);
+    expect(empty).toHaveTextContent('No open detections.');
     expect(screen.queryByTestId('other-edr-coverage-banner')).not.toBeInTheDocument();
   });
 
@@ -131,8 +132,8 @@ describe('OtherEdrDetectionList', () => {
     route(page([det()], undefined, 120));
     render(<OtherEdrDetectionList status={status()} />);
     await screen.findByTestId('other-edr-row-d1');
-    expect(screen.getByTestId('other-edr-prev')).toBeDisabled();
-    fireEvent.click(screen.getByTestId('other-edr-next'));
+    expect(screen.getByTestId('other-edr-pages-range')).toHaveTextContent('1–50 of 120');
+    fireEvent.click(screen.getByTestId('other-edr-pages-next'));
     await waitFor(() => expect(new URL(detUrls().at(-1)!, 'http://x').searchParams.get('offset')).toBe('50'));
   });
 
@@ -147,12 +148,12 @@ describe('OtherEdrDetectionList', () => {
       return Promise.resolve(page([]));
     });
     render(<OtherEdrDetectionList status={status()} />);
-    fireEvent.click(await screen.findByTestId('other-edr-promote-d1'));
+    fireEvent.click(await (await desktop()).findByTestId('other-edr-promote-d1'));
     expect(screen.getByTestId('promotion-dialog')).toHaveTextContent('PC-1');
     expect(screen.getByTestId('promotion-dialog')).toHaveTextContent('Trojan.Gen');
     expect(body).toBeUndefined();
     fireEvent.click(screen.getByTestId('promotion-confirm'));
-    expect(await screen.findByTestId('other-edr-promoted-d1')).toHaveAttribute('href', '/incidents/inc-9');
+    expect(await (await desktop()).findByTestId('other-edr-promoted-d1')).toHaveAttribute('href', '/incidents/inc-9');
     expect(navigateTo).not.toHaveBeenCalled();
     expect(body.sourceType).toBe('edr_detection');
     expect(body.sourceRef).toBe('d1');
@@ -161,7 +162,7 @@ describe('OtherEdrDetectionList', () => {
   it('shows a link to the incident instead of the button when already promoted', async () => {
     route(page([det({ promotedIncidentId: 'inc-1' })]));
     render(<OtherEdrDetectionList status={status()} />);
-    const link = await screen.findByTestId('other-edr-promoted-d1');
+    const link = await (await desktop()).findByTestId('other-edr-promoted-d1');
     expect(link).toHaveAttribute('href', '/incidents/inc-1');
     expect(screen.queryByTestId('other-edr-promote-d1')).not.toBeInTheDocument();
   });
@@ -172,9 +173,9 @@ describe('OtherEdrDetectionList', () => {
       () => ({ ok: false, status: 409, statusText: 'Conflict', json: async () => ({ error: 'This finding has already been promoted to an incident' }) }) as Response,
     );
     render(<OtherEdrDetectionList status={status()} />);
-    fireEvent.click(await screen.findByTestId('other-edr-promote-d1'));
+    fireEvent.click(await (await desktop()).findByTestId('other-edr-promote-d1'));
     fireEvent.click(screen.getByTestId('promotion-confirm'));
-    expect(await screen.findByTestId('other-edr-already-promoted-d1')).toBeInTheDocument();
+    expect(await (await desktop()).findByTestId('other-edr-already-promoted-d1')).toBeInTheDocument();
     expect(screen.queryByTestId('other-edr-promote-d1')).not.toBeInTheDocument();
     expect(showToast).not.toHaveBeenCalled();
     expect(navigateTo).not.toHaveBeenCalled();
@@ -186,10 +187,10 @@ describe('OtherEdrDetectionList', () => {
       () => ({ ok: false, status: 500, statusText: 'x', json: async () => ({ error: 'boom' }) }) as Response,
     );
     render(<OtherEdrDetectionList status={status()} />);
-    fireEvent.click(await screen.findByTestId('other-edr-promote-d1'));
+    fireEvent.click(await (await desktop()).findByTestId('other-edr-promote-d1'));
     fireEvent.click(screen.getByTestId('promotion-confirm'));
     await waitFor(() => expect(showToast).toHaveBeenCalledTimes(1));
-    expect(screen.getByTestId('other-edr-promote-d1')).toBeInTheDocument();
+    expect((await desktop()).getByTestId('other-edr-promote-d1')).toBeInTheDocument();
   });
 });
 
@@ -198,10 +199,9 @@ describe('OtherEdrDetectionList device cell', () => {
     route(page([det(), det({ id: 'd2', breezeDeviceId: null, deviceName: 'UNLINKED-1' })]));
     render(<OtherEdrDetectionList status={status()} />);
 
-    const link = await screen.findByRole('link', { name: 'PC-1' });
+    const link = await (await desktop()).findByRole('link', { name: 'PC-1' });
     expect(link).toHaveAttribute('href', '/devices/dev-1');
     expect(link).toHaveAttribute('data-testid', 'device-record-link');
-    expect(screen.getByTestId('other-edr-device-link-d1')).toContainElement(link);
     expect(screen.queryByRole('link', { name: 'UNLINKED-1' })).toBeNull();
   });
 });
@@ -232,6 +232,6 @@ describe('OtherEdrDetectionList promotion permission', () => {
     render(<OtherEdrDetectionList status={status()} />);
     await screen.findByTestId('other-edr-row-d1');
     expect(screen.queryByTestId('other-edr-promote-d1')).toBeNull();
-    expect(screen.getByTestId('other-edr-promoted-d2')).toHaveAttribute('href', '/incidents/inc-1');
+    expect((await desktop()).getByTestId('other-edr-promoted-d2')).toHaveAttribute('href', '/incidents/inc-1');
   });
 });

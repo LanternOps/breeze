@@ -20,6 +20,7 @@ const LISTS = [
 describe.each(LISTS)('an empty $name list', ({ name, List, rows, status, id, none, tab }) => {
   let routes: Record<string, Handler>;
   beforeEach(() => {
+    window.history.replaceState(null, '', window.location.pathname);
     vi.spyOn(console, 'error').mockImplementation(() => {});
     routes = { [rows]: () => answer({ data: [], total: 0, pagination: { total: 0 } }), [status]: () => answer({ integration: { id: 'i' } }) };
   });
@@ -45,10 +46,10 @@ describe.each(LISTS)('an empty $name list', ({ name, List, rows, status, id, non
     render(<List />);
     await screen.findByText(none);
     const asked = reads(fetchWithAuth, status);
-    fireEvent.change(screen.getByTestId(`${id}-filter-severity`), { target: { value: 'low' } });
+    fireEvent.click(screen.getByTestId(`${id}-filter-quick-high`));
     fireEvent.click(await screen.findByTestId(`${id}-no-match-clear-filters`));
     expect(await screen.findByText(none)).toBeInTheDocument();
-    expect(screen.getByTestId(`${id}-filter-severity`)).toHaveValue('all');
+    expect(screen.getByTestId(`${id}-filter-quick-high`)).toHaveAttribute('aria-pressed', 'false');
     expect(reads(fetchWithAuth, status)).toBe(asked + 1);
   });
 

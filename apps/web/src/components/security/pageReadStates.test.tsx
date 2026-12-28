@@ -113,7 +113,7 @@ describe('Other EDR detections', () => {
     const before = reads(fetchWithAuth, DETECTIONS);
     routes[DETECTIONS] = detections;
     fireEvent.click(retry);
-    expect(await screen.findByText('Trojan')).toBeInTheDocument();
+    expect(await screen.findByTestId('other-edr-row-x')).toHaveTextContent('Trojan');
     expect(reads(fetchWithAuth, DETECTIONS)).toBe(before + 1);
   });
 });
