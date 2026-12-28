@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { BookCheck } from 'lucide-react';
@@ -6,13 +6,14 @@ import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
 import { ActionError, runAction } from '@/lib/runAction';
 import { parseHashGrammar, writeHashKeys } from '@/lib/hashParams';
+import { readWholeList, type WholeListRead } from '@/lib/readWholeList';
 import { replaceUrl } from '@/lib/replaceUrl';
 import { useHashState } from '@/lib/useHashState';
 import { orgAgnosticListHash, useListUrlState } from '@/lib/useListUrlState';
 import { keepHashAcrossOrgSwitch } from '@/lib/orgSwitch';
 import { usePermissions } from '@/lib/permissions';
 import { useStableT } from '@/lib/i18n/useStableT';
-import { formatPercent } from '@/lib/i18n/format';
+import { formatNumber, formatPercent } from '@/lib/i18n/format';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { EmptyState } from '../shared/EmptyState';
@@ -20,7 +21,9 @@ import { EntityLink } from '../shared/EntityLink';
 import { OverflowTabs, overflowPanelId, overflowTabId } from '../shared/OverflowTabs';
 import { PageHeader } from '../shared/PageHeader';
 import ReadFailed from '../shared/ReadFailed';
+import { SortableTh } from '../shared/SortableTh';
 import { SearchBox } from '../shared/filter/SearchBox';
+import { parseListHash, writeListHash } from '../shared/list/useListHashState';
 import { NoMatchState } from '../shared/states/NoMatchState';
 import { formatOsLabel } from '../devices/formatOsLabel';
 import { OrgNameLink, useOrgName } from './OrgNameLink';
@@ -28,6 +31,8 @@ import { OrgNameLink, useOrgName } from './OrgNameLink';
 const TABS = ['fixes', 'steps'] as const;
 const TAB_PREFIX = 'fix-memory-tab-';
 const PAGE_SIZE = 50;
+/** The route has no order to choose, so a sorted list is read whole: at most this many pages of 100. */
+const SORT_PAGES_MAX = 20;
 // Hash keys of the filters, with the values the route takes.
 const FILTERS = {
   osType: ['windows', 'macos', 'linux'],
@@ -68,6 +73,31 @@ interface ReviewedSteps {
 }
 
 type Tab = (typeof TABS)[number];
+type SortKey = 'fix' | 'rate' | 'verified';
+type Sort = { key: SortKey; dir: 'asc' | 'desc' };
+
+/** What a first click on a column brings to the top: A, the fixes that fail most, the newest check. */
+const FIRST_DIR: Record<SortKey, Sort['dir']> = { fix: 'asc', rate: 'asc', verified: 'desc' };
+
+/** The `sort=rate.asc` of the address, when it names a column that sorts. */
+function parseSort(hash: string): Sort | undefined {
+  const { sort } = parseListHash(hash, { knownTabs: TABS });
+  return sort && Object.hasOwn(FIRST_DIR, sort.key) ? { key: sort.key as SortKey, dir: sort.dir } : undefined;
+}
+
+const hashWithSort = (hash: string, sort: Sort | undefined) =>
+  (sort ? writeListHash(hash, { ...parseListHash(hash, { knownTabs: TABS }), sort }, { knownTabs: TABS }) : hash);
+
+function sortFixes(rows: FixMemoryRow[], { key, dir }: Sort): FixMemoryRow[] {
+  const sign = dir === 'asc' ? 1 : -1;
+  return [...rows].sort((a, b) => {
+    if (key === 'fix') return sign * a.label.localeCompare(b.label);
+    // At the same rate, the one that was tried more often says more.
+    if (key === 'rate') return sign * (a.successRate - b.successRate) || b.attempts - a.attempts;
+    if (!a.lastVerifiedAt || !b.lastVerifiedAt) return Number(!a.lastVerifiedAt) - Number(!b.lastVerifiedAt);
+    return sign * (Date.parse(a.lastVerifiedAt) - Date.parse(b.lastVerifiedAt));
+  });
+}
 type RetireTarget = { kind: 'fix' | 'steps'; id: string };
 
 /** `hash` with another tab in front; the filters behind it stay. The first tab needs no name. */
@@ -82,7 +112,7 @@ function hashForTab(hash: string, tab: Tab): string {
 const pick = <T extends string>(values: readonly T[], value: string): T | undefined => values.find((v) => v === value);
 
 const selectClass = 'h-9 rounded-md border bg-background px-2 text-sm';
-const thClass = 'px-3 py-2 text-left text-xs font-medium uppercase tracking-wide text-muted-foreground';
+const thClass = 'px-3 py-3 font-medium';
 
 type StatusKey = 'active' | 'demoted' | 'retired' | 'stale';
 
@@ -117,7 +147,17 @@ export default function FixMemoryPage() {
 
   // Every loaded row is on the page, so there is no page number to start over for another organization.
   const view = useListUrlState({ tabs: TABS, filters: FILTERS, scope: null });
-  useEffect(() => keepHashAcrossOrgSwitch(() => orgAgnosticListHash(window.location.hash, { tabs: TABS, filters: FILTERS })), []);
+  useEffect(() => keepHashAcrossOrgSwitch(() => hashWithSort(
+    orgAgnosticListHash(window.location.hash, { tabs: TABS, filters: FILTERS }),
+    parseSort(window.location.hash),
+  )), []);
+  const [sort, setSort] = useHashState<Sort | undefined>(undefined, parseSort);
+  const sorted = sort !== undefined;
+  const sortBy = (key: SortKey) => {
+    const next: Sort = { key, dir: sort?.key !== key ? FIRST_DIR[key] : sort.dir === 'asc' ? 'desc' : 'asc' };
+    replaceUrl(window.location.pathname + window.location.search + hashWithSort(window.location.hash, next));
+    setSort(next);
+  };
   const { ready } = view;
   const { osType, status, scope } = view.filters;
   const condition = view.search.trim();
@@ -130,6 +170,8 @@ export default function FixMemoryPage() {
   const [moreError, setMoreError] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
   const loadSeq = useRef(0);
+  /** How the read of the whole list ended, when `rows` came from one; only then can they be sorted. */
+  const [whole, setWhole] = useState<WholeListRead<FixMemoryRow>['end'] | null>(null);
 
   const [steps, setSteps] = useState<ReviewedSteps[]>([]);
   const [stepsTruncated, setStepsTruncated] = useState(false);
@@ -139,13 +181,13 @@ export default function FixMemoryPage() {
   const [retireTarget, setRetireTarget] = useState<RetireTarget | null>(null);
   const [retiring, setRetiring] = useState(false);
 
-  const buildQuery = useCallback((offset: number) => {
+  const buildQuery = useCallback((offset: number, limit = PAGE_SIZE) => {
     const params = new URLSearchParams();
     if (osType) params.set('osType', osType);
     if (status) params.set('status', status);
     if (scope) params.set('scope', scope);
     if (condition) params.set('condition', condition);
-    params.set('limit', String(PAGE_SIZE));
+    params.set('limit', String(limit));
     params.set('offset', String(offset));
     return `/fix-memory?${params.toString()}`;
   }, [osType, status, scope, condition]);
@@ -163,6 +205,7 @@ export default function FixMemoryPage() {
       const data = body.data ?? [];
       setRows((prev) => (offset === 0 ? data : [...prev, ...data]));
       setTotal(body.total ?? data.length);
+      setWhole(null);
     } catch {
       if (seq !== loadSeq.current) return;
       // A failed next page leaves the loaded rows on screen.
@@ -173,10 +216,35 @@ export default function FixMemoryPage() {
     }
   }, [buildQuery]);
 
+  const fetchWhole = useCallback(async () => {
+    const seq = ++loadSeq.current;
+    setLoading(true);
+    setLoadError(false);
+    setMoreError(false);
+    try {
+      const read = await readWholeList<FixMemoryRow>(async (page, limit) => {
+        const res = await fetchWithAuth(buildQuery((page - 1) * limit, limit));
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const body = (await res.json()) as { data?: FixMemoryRow[]; total?: number };
+        return { data: body.data, pagination: { total: body.total } };
+      }, { id: (r) => r.id, maxPages: SORT_PAGES_MAX, wanted: () => seq === loadSeq.current });
+      if (!read) return;
+      setRows(read.rows);
+      setTotal(read.total);
+      setWhole(read.end);
+    } catch {
+      if (seq === loadSeq.current) setLoadError(true);
+    } finally {
+      if (seq === loadSeq.current) setLoading(false);
+    }
+  }, [buildQuery]);
+
   useEffect(() => {
     if (!ready || tab !== 'fixes') return;
-    void fetchPage(0);
-  }, [ready, tab, fetchPage, reloadKey]);
+    void (sorted ? fetchWhole() : fetchPage(0));
+  }, [ready, tab, sorted, fetchWhole, fetchPage, reloadKey]);
+
+  const shownRows = useMemo(() => (sort && whole ? sortFixes(rows, sort) : rows), [rows, sort, whole]);
 
   useEffect(() => {
     if (tab !== 'steps') return;
@@ -255,6 +323,19 @@ export default function FixMemoryPage() {
     </button>
   );
 
+  const sortableTh = (key: SortKey, label: string) => (
+    <SortableTh
+      label={label}
+      sortKey={key}
+      // Not before the rows stand in that order.
+      activeSort={whole ? sort?.key : null}
+      direction={sort?.dir ?? 'asc'}
+      onSort={sortBy}
+      testId={`fix-memory-sort-${key}`}
+      namespace="common"
+    />
+  );
+
   return (
     <div className="space-y-4" data-testid="fix-memory-page">
       <PageHeader icon={<BookCheck className="h-5 w-5" />} title={t('fixMemoryPage.title')} description={t('fixMemoryPage.subtitle')} />
@@ -292,6 +373,22 @@ export default function FixMemoryPage() {
             </div>
           </div>
 
+          {sorted && !loadError && (loading ? (
+            <p role="status" className="text-sm text-muted-foreground" data-testid="fix-memory-sort-reading">{t('fixMemoryPage.sort.reading')}</p>
+          ) : whole === 'limit' ? (
+            <p role="status" className="text-sm text-muted-foreground" data-testid="fix-memory-sort-partial">
+              {t('fixMemoryPage.sort.partial', { shown: formatNumber(rows.length), total: formatNumber(total) })}
+            </p>
+          ) : whole === 'changed' && (
+            <ReadFailed
+              variant="warning"
+              message={t('fixMemoryPage.sort.changed')}
+              onRetry={fetchWhole}
+              testId="fix-memory-sort-changed"
+              retryTestId="fix-memory-sort-changed-retry"
+            />
+          ))}
+
           {loadError ? (
             <div className="flex items-center gap-3 rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm" data-testid="fix-memory-error" role="alert">
               <span>{t('fixMemoryPage.errors.loadFailed')}</span>
@@ -304,21 +401,21 @@ export default function FixMemoryPage() {
           ) : (
             <div className="overflow-x-auto rounded-lg border bg-card">
               <table data-testid="fix-memory-table" className="w-full text-sm">
-                <thead className="border-b bg-muted/30">
-                  <tr>
-                    <th className={thClass}>{t('fixMemoryPage.columns.fix')}</th>
+                <thead className="border-b bg-muted/40">
+                  <tr className="text-left text-xs text-muted-foreground">
+                    {sortableTh('fix', t('fixMemoryPage.columns.fix'))}
                     <th className={thClass}>{t('fixMemoryPage.columns.record')}</th>
-                    <th className={thClass}>{t('fixMemoryPage.columns.rate')}</th>
+                    {sortableTh('rate', t('fixMemoryPage.columns.rate'))}
                     <th className={thClass}>{t('fixMemoryPage.columns.scope')}</th>
                     <th className={thClass}>{t('fixMemoryPage.columns.os')}</th>
                     <th className={thClass}>{t('fixMemoryPage.columns.condition')}</th>
-                    <th className={thClass}>{t('fixMemoryPage.columns.lastVerified')}</th>
+                    {sortableTh('verified', t('fixMemoryPage.columns.lastVerified'))}
                     <th className={thClass}>{t('fixMemoryPage.columns.status')}</th>
                     <th className={thClass}><span className="sr-only">{t('fixMemoryPage.columns.actions')}</span></th>
                   </tr>
                 </thead>
                 <tbody className="divide-y">
-                  {rows.map((r) => {
+                  {shownRows.map((r) => {
                     const tone = statusTone(r.status, r.stale);
                     return (
                       <tr key={r.id} data-testid={`fix-memory-row-${r.id}`}>
@@ -359,7 +456,7 @@ export default function FixMemoryPage() {
               retryTestId="fix-memory-more-retry"
             />
           )}
-          {!loadError && !moreError && rows.length < total && (
+          {!sorted && !loadError && !moreError && rows.length < total && (
             <button type="button" data-testid="fix-memory-load-more" disabled={loading} onClick={() => void fetchPage(rows.length)} className="h-9 rounded-md border px-3 text-sm hover:bg-muted disabled:opacity-50">
               {t('fixMemoryPage.loadMore')}
             </button>

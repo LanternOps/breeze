@@ -3426,6 +3426,11 @@
       "confirmBody": "Los pasos retirados dejan de sugerirse y salen de esta lista."
     },
     "empty": "Aún no se recuerda ninguna corrección. Las correcciones aparecen aquí después de ejecutarse y de observar su resultado.",
+    "sort": {
+      "reading": "Leyendo todas las correcciones para ordenarlas…",
+      "partial": "Solo se leyeron y ordenaron {{shown}} de {{total}} correcciones. Filtre la lista para ordenar el resto.",
+      "changed": "La lista cambió mientras se leía, por lo que puede faltar una corrección."
+    },
     "loadMore": "Cargar más",
     "never": "Nunca",
     "retry": "Reintentar",
