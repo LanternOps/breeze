@@ -7,6 +7,7 @@ import { organizations, reports, reportRuns, reportSeries } from '../../db/schem
 import { authMiddleware, requirePermission, requireScope } from '../../middleware/auth';
 import { writeRouteAudit } from '../../services/auditEvents';
 import { auditSensitiveRead } from '../../services/sensitiveReadAudit';
+import { loadReportBrandingForOrg } from '../../services/reportBranding';
 import { PERMISSIONS } from '../../services/permissions';
 import { canManagePartnerWidePolicies } from '../../services/partnerWideAccess';
 import {
@@ -19,6 +20,8 @@ import {
   type ReportResult,
 } from '../../services/reportGenerationService';
 import { reportScopeFromAuthority } from '../../services/reportScope';
+import { reportGroupIds, resolveReportDeviceGroups } from '../../services/reportDeviceGroups';
+import { REPORT_GROUP_UNAVAILABLE_MESSAGE, ReportDeviceGroupUnavailableError, ReportTooManyRowsError } from '../../services/reportErrors';
 import {
   missingReportTypePermission,
   reportAudienceCondition,
@@ -29,7 +32,11 @@ import {
 import type { UserPermissions } from '../../services/permissions';
 import {
   isTicketSlaPerformanceSummary,
+  REPORT_NOTE_HEADER,
+  REPORT_NOTE_PDF_TOO_LARGE,
+  reportDeviceGroupNotes,
   reportRunRowsToCsv,
+  reportTooLargeForPdf,
   rowsToXlsx,
   sheetsToXlsx,
   ticketSlaPerformanceSheets,
@@ -45,13 +52,13 @@ import {
   PORTAL_SELF_SERVICE_REPORT,
   REPORT_TENANT_INACTIVE,
   resolveOrgReportAuthority,
+  savedReportAuthority,
 } from './helpers';
 import { downloadQuerySchema, listRunsSchema } from './schemas';
 // Execution plane W05 (spec §6.3) — attach an analysis artifact by reference.
 import { z } from 'zod';
 import {
   decodeSiteScope,
-  intersectSiteScopes,
   isSiteScopeSubset,
   persistedSiteScopeValues,
   reportRunMultiOrgScopeSqlPredicate,
@@ -59,11 +66,9 @@ import {
   resolveRequestPartnerReportAuthority,
   resolveRequestReportAuthority,
   resolveRequestReportAuthorityMap,
-  siteScopeFingerprint,
   unrestrictedReportRunScopeSqlPredicate,
   type LiveSiteScopeV1,
   type PersistedSiteScopeColumns,
-  type ReportExecutionAuthority,
   type ReportOwner,
 } from '../../services/siteScope';
 
@@ -162,35 +167,14 @@ runsRoutes.post(
       return c.json({ error: 'Access to report scope denied' }, 403);
     }
 
-    let executionAuthority: ReportExecutionAuthority;
-    try {
-      const persistedScope = decodeSiteScope(
-        report as unknown as PersistedSiteScopeColumns,
-        // An org owner decodes under its bare org id (the pre-W01 call); only
-        // the ReportOwner form can decode a partner_wide envelope.
-        owner.partnerId !== undefined ? owner : owner.orgId,
-      );
-      const effectiveScope = intersectSiteScopes(
-        persistedScope,
-        liveResult.authority.scope,
-      );
-      if (
-        !effectiveScope
-        || effectiveScope.kind === 'legacy_unscoped'
-        || (effectiveScope.kind === 'restricted' && effectiveScope.siteIds.length === 0)
-      ) {
-        return c.json({ error: 'Access to report scope denied' }, 403);
-      }
-      executionAuthority = {
-        principalKind: 'user',
-        scope: effectiveScope,
-        principalUserId: liveResult.authority.principalUserId,
-        capturedAt: liveResult.authority.capturedAt,
-        fingerprint: siteScopeFingerprint(effectiveScope),
-      };
-    } catch {
-      return c.json({ error: 'Report not found' }, 404);
-    }
+    const saved = savedReportAuthority(
+      report as unknown as PersistedSiteScopeColumns,
+      owner,
+      liveResult.authority,
+    );
+    if (saved === 'denied') return c.json({ error: 'Access to report scope denied' }, 403);
+    if (saved === 'undecodable') return c.json({ error: 'Report not found' }, 404);
+    const executionAuthority = saved.authority;
 
     const config = (report.config ?? {}) as Record<string, unknown>;
     try {
@@ -202,6 +186,21 @@ runsRoutes.post(
         return c.json({ error: 'Access to report scope denied' }, 403);
       }
       throw error;
+    }
+
+    // #13138: a deleted or unreadable device group is refused before a run row
+    // exists (the generator checks again; this keeps the history clean). The
+    // preflight above has already refused groups on a partner owner.
+    const groupIds = reportGroupIds(config);
+    if (groupIds.length > 0 && owner.orgId !== undefined) {
+      try {
+        await resolveReportDeviceGroups(owner.orgId, groupIds, executionAuthority.scope);
+      } catch (error) {
+        if (error instanceof ReportDeviceGroupUnavailableError) {
+          return c.json({ error: error.code, message: REPORT_GROUP_UNAVAILABLE_MESSAGE }, 409);
+        }
+        throw error;
+      }
     }
 
     // Create a new report run. Multi-org series W01 (spec §3.2): this route
@@ -294,7 +293,10 @@ runsRoutes.post(
           // #3198 — same stable reason the schedule worker records.
           errorMessage: err instanceof UnsupportedReportScopeError
             ? 'unsupported_report_scope'
-            : err instanceof Error ? err.message : 'Failed to generate report'
+            // #13138: the schedule worker's reason for the same refusal.
+            : err instanceof ReportDeviceGroupUnavailableError
+              ? 'scope_group_unavailable'
+              : err instanceof Error ? err.message : 'Failed to generate report'
         })
         .where(eq(reportRuns.id, run.id));
       // P2-3 (#4190) — belt to the braces of the `isSystemManagedReportDefinition`
@@ -305,6 +307,14 @@ runsRoutes.post(
       // Generate, instead of a 500 with "Invalid report type" in the run row.
       if (err instanceof StoredArtifactOnlyReportError) {
         return c.json({ error: 'stored_artifact_only' }, 409);
+      }
+      // #13138: a group became unavailable between the check above and generation.
+      if (err instanceof ReportDeviceGroupUnavailableError) {
+        return c.json({ error: err.code, message: REPORT_GROUP_UNAVAILABLE_MESSAGE, runId: run.id }, 409);
+      }
+      // #14914: refused by its row count; the run row carries the same message.
+      if (err instanceof ReportTooManyRowsError) {
+        return c.json({ error: err.message, code: err.code, runId: run.id }, 409);
       }
       // #3198 — a definition whose type cannot run under its owner axis (an
       // org-only type stored under the partner axis). The run row records the
@@ -539,7 +549,13 @@ runsRoutes.get(
 
     const result = asStoredReportResult(row?.result);
     const rows = Array.isArray(result?.rows) ? result.rows : [];
-    const format = requestedFormat ?? row?.reportFormat ?? 'csv';
+    let format = requestedFormat ?? row?.reportFormat ?? 'csv';
+    // #14914: the browser would build this PDF, so the row limit is applied
+    // before the rows leave as a snapshot. The page shows a note for the header.
+    if (format === 'pdf' && reportTooLargeForPdf(row.reportType, rows.length)) {
+      format = 'csv';
+      c.header(REPORT_NOTE_HEADER, REPORT_NOTE_PDF_TOO_LARGE);
+    }
     const dateStr = new Date().toISOString().split('T')[0];
     const baseName = `${row?.reportType ?? 'report'}-report-${dateStr}`;
 
@@ -548,7 +564,19 @@ runsRoutes.get(
       if (!result || !hasMeaningfulReportContent(result)) {
         return c.json({ error: 'Report run has no result data to download' }, 409);
       }
-      const payload = { type: row?.reportType, format, data: result };
+      // #12048: a browser export by org-scoped staff cannot read
+      // GET /orgs/partners/me (partner scope), so its PDF came out A4 with no
+      // logo. For an org-owned report, ship the branding the server-rendered
+      // PDFs already use. `row.orgId` comes from the access-checked join above,
+      // never from the request, and the loader hops through the caller's own
+      // RLS before its partner read. PDF only: JSON is a raw snapshot export.
+      const branding = format === 'pdf' && row.orgId
+        ? await loadReportBrandingForOrg(row.orgId).catch((err) => {
+          console.warn('[reports] branding for browser PDF export failed; exporting unbranded', { runId, err });
+          return null;
+        })
+        : null;
+      const payload = { type: row?.reportType, format, data: result, ...(branding?.name ? { branding } : {}) };
       const body = JSON.stringify(payload);
       c.header('Content-Type', 'application/json; charset=UTF-8');
       auditSensitiveRead(c, {
@@ -567,6 +595,9 @@ runsRoutes.get(
     if (rows.length === 0) {
       return c.json({ error: 'Report run has no tabular data to download' }, 409);
     }
+
+    // As the browser's exports do: the file names the device groups it is limited to.
+    const notes = reportDeviceGroupNotes(result?.deviceGroups);
 
     if (format === 'excel') {
       // #9956: a real .xlsx workbook (was TSV text saved as .xls, which Excel
@@ -590,7 +621,7 @@ runsRoutes.get(
       }
       let body: Uint8Array<ArrayBuffer>;
       try {
-        body = sheets ? sheetsToXlsx(sheets) : rowsToXlsx(rows);
+        body = sheets ? sheetsToXlsx(sheets) : rowsToXlsx(rows, { headLines: notes });
       } catch (err) {
         // Only the worksheet row/column limits are expected; anything else is a bug.
         if (!(err instanceof XlsxLimitError)) throw err;
@@ -611,7 +642,7 @@ runsRoutes.get(
       return c.body(body);
     }
 
-    const body = reportRunRowsToCsv(row.reportType, rows);
+    const body = reportRunRowsToCsv(row.reportType, rows, notes);
     c.header('Content-Type', 'text/csv;charset=utf-8;');
     c.header('Content-Disposition', `attachment; filename="${baseName}.csv"`);
     auditSensitiveRead(c, {

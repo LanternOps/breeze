@@ -10,10 +10,15 @@ import "errors"
 var (
 	ErrHyperVNotSupported = errors.New("hyperv: not supported on this platform")
 	ErrVMNotFound         = errors.New("hyperv: VM not found")
-	ErrExportFailed       = errors.New("hyperv: export operation failed")
-	ErrImportFailed       = errors.New("hyperv: import operation failed")
-	ErrCheckpointFailed   = errors.New("hyperv: checkpoint operation failed")
-	ErrPowerShellFailed   = errors.New("hyperv: powershell command failed")
+	// ErrVMAmbiguous: more than one VM has the name asked for.
+	ErrVMAmbiguous = errors.New("hyperv: VM name is ambiguous")
+	// ErrVMNoVirtualDisks: the VM has no virtual hard disk file for an
+	// export to copy (its disks are pass-through, or it has none).
+	ErrVMNoVirtualDisks = errors.New("hyperv: VM has no virtual hard disk files")
+	ErrExportFailed     = errors.New("hyperv: export operation failed")
+	ErrImportFailed     = errors.New("hyperv: import operation failed")
+	ErrCheckpointFailed = errors.New("hyperv: checkpoint operation failed")
+	ErrPowerShellFailed = errors.New("hyperv: powershell command failed")
 )
 
 // HyperVVM describes a discovered Hyper-V virtual machine.
@@ -58,6 +63,10 @@ type BackupResult struct {
 	DurationMs      int64    `json:"durationMs"`
 	RCTReference    string   `json:"rctReference,omitempty"`
 	Warnings        []string `json:"warnings,omitempty"`
+	// LeftBehind is what the export left on the host for the customer to act
+	// on (a VM it could not start again, a Paused VM left Saved); nil when
+	// nothing. Warnings carries the same in its own words.
+	LeftBehind *ExportLeftBehind `json:"-"`
 }
 
 // RestoreResult holds the outcome of a Hyper-V VM import.

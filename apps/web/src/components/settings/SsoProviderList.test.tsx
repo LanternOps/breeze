@@ -33,3 +33,15 @@ describe('SsoProviderList partner badge', () => {
     expect(screen.queryByTestId('sso-provider-partner-badge')).toBeNull();
   });
 });
+
+describe('SsoProviderList shared redirect URI badge', () => {
+  it('flags a provider still on the shared redirect URI', () => {
+    render(<SsoProviderList providers={[provider({ id: 'a', redirectUriMode: 'shared' })]} />);
+    expect(screen.getByTestId('sso-provider-shared-callback-badge')).toBeTruthy();
+  });
+
+  it('shows no badge for a provider on its own redirect URI', () => {
+    render(<SsoProviderList providers={[provider({ id: 'b', redirectUriMode: 'per_provider' })]} />);
+    expect(screen.queryByTestId('sso-provider-shared-callback-badge')).toBeNull();
+  });
+});

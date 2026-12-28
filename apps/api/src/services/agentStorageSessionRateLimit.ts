@@ -1,5 +1,5 @@
 import type { Redis } from 'ioredis';
-import { STORAGE_SESSION_CALLS_PER_MINUTE } from './backupStorageSessionBudget';
+import { STORAGE_SESSION_CALLS_PER_MINUTE, STORAGE_SESSION_CALL_BURST } from './backupStorageSessionBudget';
 
 /**
  * Request-rate gate for brokered storage-session calls
@@ -16,28 +16,43 @@ import { STORAGE_SESSION_CALLS_PER_MINUTE } from './backupStorageSessionBudget';
  *
  * Three sliding 60 s windows, all checked on every call:
  *   - per session (keyed by device AND session id):
- *       AGENT_STORAGE_SESSION_RATE_LIMIT = STORAGE_SESSION_CALLS_PER_MINUTE
- *       (600/min). One call per part: 10 parts/s is ~50 MiB/s even at the
- *       5 MiB minimum multipart part size, and ~640 MiB/s at the 64 MiB part
- *       size the server issues (STORAGE_WRITE_PART_SIZE_BYTES) — a fast LAN
- *       link. It is also 10 small-file resolves/s for a helper that does not
- *       batch. Equal to the session's own token bucket
- *       (backupStorageSessionBudget.ts), so this edge gate never refuses a call
- *       that bucket would admit; it exists so a flood is refused before any
- *       database work, and so a session id the caller invents cannot mint an
- *       unbounded supply of fresh buckets (see the device ceiling).
+ *       AGENT_STORAGE_SESSION_RATE_LIMIT = STORAGE_SESSION_CALL_BURST
+ *       + STORAGE_SESSION_CALLS_PER_MINUTE x (window / 60 s) (1,200 per 60 s
+ *       today). The session's own budget, and the controlRate advertised to
+ *       the helper, is a token bucket (backupStorageSessionBudget.ts): a burst
+ *       of 600, refilling at 600/min. Over any 60 s a token bucket admits at
+ *       most its burst plus a full window of refill, so a sliding window of
+ *       burst + rate x window never refuses a call sequence the bucket admits
+ *       in full — in particular a helper pacing to the advertised controlRate
+ *       (#13060: a window of just 600 refused the paced calls that follow a
+ *       600-call burst, and backups failed). The guarantee covers calls the
+ *       bucket grants: this gate runs first, so it also counts calls the
+ *       bucket or the route later refuses, and a helper that keeps calling
+ *       through bucket 429s can run into it. This gate is coarser than the
+ *       bucket: it admits up to burst + one window of refill (twice the burst
+ *       with today's constants) at once, and the bucket, checked by the route
+ *       handler after it, refuses the excess. It exists so a flood is refused
+ *       before any database work, and so a session id the caller invents
+ *       cannot mint an unbounded supply of fresh buckets (see the device
+ *       ceiling). Sustained, the bucket's rate is
+ *       one call per multipart part: 10 parts/s is ~50 MiB/s even at the 5 MiB
+ *       minimum part size, and ~640 MiB/s at the 64 MiB part size the server
+ *       issues (STORAGE_WRITE_PART_SIZE_BYTES).
  *   - per device, across all its sessions:
- *       AGENT_STORAGE_DEVICE_RATE_LIMIT = 2 × the session limit (1200/min), so a
- *       backup and a restore (or two jobs) can both run at full rate, while the
- *       total the device can drive through this path stays bounded no matter
- *       how many session ids it presents.
+ *       AGENT_STORAGE_DEVICE_RATE_LIMIT = 2 x the session limit (2,400 per
+ *       60 s), so a backup and a restore (or two jobs) can both run at their
+ *       full advertised rate, burst included, while the total the device can
+ *       drive through this path stays bounded no matter how many session ids
+ *       it presents.
  *   - per org, across all its devices:
  *       AGENT_STORAGE_ORG_RATE_LIMIT (20,000/min) — the platform ceiling of the
  *       general per-org agent bucket (DEFAULT_AGENT_ORG_RATE_LIMIT_MAX). It
  *       bounds the load one tenant can drive through this path, including the
- *       tenant-status lookups that run after this gate, and is far above what
- *       an org's concurrent backups and restores need (~16 devices each at
- *       their full device ceiling).
+ *       tenant-status lookups that run after this gate. It is a backstop,
+ *       not a capacity plan: a session's sustained rate is 600/min, so ~33
+ *       sessions across the org run at full rate concurrently, and ~16 can
+ *       each use their whole per-session window (a full burst plus a minute
+ *       of refill, 1,200 calls) in the same minute.
  *
  * Refusals are free: a refused call is removed again from every window, so a
  * client that keeps retrying while throttled does not keep itself throttled,
@@ -51,7 +66,9 @@ import { STORAGE_SESSION_CALLS_PER_MINUTE } from './backupStorageSessionBudget';
  * handlers after it.
  */
 export const AGENT_STORAGE_RATE_WINDOW_SECONDS = 60;
-export const AGENT_STORAGE_SESSION_RATE_LIMIT = STORAGE_SESSION_CALLS_PER_MINUTE;
+/** burst + rate x window: everything the advertised controlRate admits in one window (see above). */
+export const AGENT_STORAGE_SESSION_RATE_LIMIT =
+  STORAGE_SESSION_CALL_BURST + (STORAGE_SESSION_CALLS_PER_MINUTE * AGENT_STORAGE_RATE_WINDOW_SECONDS) / 60;
 export const AGENT_STORAGE_DEVICE_RATE_LIMIT = 2 * AGENT_STORAGE_SESSION_RATE_LIMIT;
 /** Equal to DEFAULT_AGENT_ORG_RATE_LIMIT_MAX (agentOrgRateLimit.ts); kept a literal so this module stays free of database imports. */
 export const AGENT_STORAGE_ORG_RATE_LIMIT = 20_000;
@@ -77,7 +94,12 @@ export function agentStorageSessionRateKeys(
 }
 
 export type AgentStorageRateDecision =
-  | { allowed: true }
+  /**
+   * `charged`: the window members this call added, per bucket, so a caller
+   * that refuses the request on a later gate can give them back
+   * (refundRateLimitEntries).
+   */
+  | { allowed: true; charged?: ReadonlyArray<{ key: string; entries: readonly string[] }> }
   | { allowed: false; retryAfterSeconds: number };
 
 const failClosed = (): AgentStorageRateDecision => ({
@@ -146,7 +168,7 @@ export async function checkAgentStorageSessionRateLimit(
 
     const counts = buckets.map((_, i) => numberAt(results, 2 * buckets.length + i));
     const over = buckets.map((b, i) => counts[i]! > b.limit);
-    if (!over.some(Boolean)) return { allowed: true };
+    if (!over.some(Boolean)) return { allowed: true, charged: buckets.map((b) => ({ key: b.key, entries: [member] })) };
 
     // Refused: take this call back out of every window. If that fails the call
     // stays counted (the older, stricter behaviour) — never wrongly admitted.

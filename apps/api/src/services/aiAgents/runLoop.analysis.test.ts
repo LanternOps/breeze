@@ -265,6 +265,18 @@ const calculateComputeCents = vi.hoisted(() =>
 vi.mock('../aiCostTracker', () => ({
   settleComputeCents, calculateComputeCents,
 }));
+// #12951 — the run's own status row is its stop signal.
+const runStopStatus = vi.hoisted(() => vi.fn<(runId: string) => Promise<'running' | 'cancelled' | null>>());
+const recordStoppedRunSpend = vi.hoisted(() => vi.fn(async () => true));
+vi.mock('./runStop', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./runStop')>();
+  return {
+    ...actual,
+    readRunStatusForStop: runStopStatus,
+    recordStoppedRunSpend,
+    createRunStopSignal: (runId: string, onStop: () => void) => actual.createRunStopSignal(runId, onStop, runStopStatus),
+  };
+});
 const reserveAiBudget = vi.hoisted(() => vi.fn());
 const markAiBudgetReservationIndeterminate = vi.hoisted(() => vi.fn());
 vi.mock('../aiBudgetReservations', () => ({ reserveAiBudget, markAiBudgetReservationIndeterminate }));
@@ -460,6 +472,7 @@ function scriptQuery(script: {
 beforeEach(() => {
   vi.clearAllMocks();
   verdicts.length = 0;
+  runStopStatus.mockResolvedValue('running');
   __resetWorkspaceRegistry();
   reserveAiBudget.mockResolvedValue({
     kind: 'unlimited', reservationId: '00000000-0000-4000-8000-0000000000e1',
@@ -583,6 +596,36 @@ describe('sandbox lifecycle + compute settlement (execution plane W04)', () => {
     await executeAgentRun(RUN_ID);
 
     expect(settleComputeCents).toHaveBeenCalledWith(ORG_ID, RUN_ID, 13, 'platform');
+  });
+
+  it('#12951: a person\'s stop settles the sandbox at its MEASURED usage, not the reservation, and writes no terminal status', async () => {
+    seedRows({ computeReservedCents: 25 });
+    workspaceServiceState.finalize.mockResolvedValue({ cpuMs: 4000, wallMs: 9000, memAllocatedMb: 2048 });
+    workspaceServiceState.usageEstimated = false;
+    calculateComputeCents.mockReturnValue(13);
+    scriptQuery({ assistantText: 'looking' });
+    // The stop committed (its transition left the reservation to this loop).
+    runStopStatus.mockResolvedValue('cancelled');
+
+    await executeAgentRun(RUN_ID);
+
+    expect(settleComputeCents).toHaveBeenCalledTimes(1);
+    expect(settleComputeCents).toHaveBeenCalledWith(ORG_ID, RUN_ID, 13, 'platform');
+    expect(transitionRunStatus.mock.calls.map((c) => c[2]).filter((to) => to !== 'running')).toEqual([]);
+    expect(recordStoppedRunSpend).toHaveBeenCalledTimes(1);
+  });
+
+  it('#12951: a run stopped before its first model request settles its compute once, at $0 (no sandbox ever ran)', async () => {
+    seedRows({ computeReservedCents: 25 });
+    // Committed after the loop took the run, before its first hop.
+    createAgentRunSession.mockImplementation(async () => { runStopStatus.mockResolvedValue('cancelled'); return 'session-1'; });
+
+    await executeAgentRun(RUN_ID);
+
+    expect(queryMock).not.toHaveBeenCalled();
+    expect(workspaceServiceState.finalize).toHaveBeenCalledTimes(1);
+    expect(settleComputeCents).toHaveBeenCalledTimes(1);
+    expect(settleComputeCents).toHaveBeenCalledWith(ORG_ID, RUN_ID, 0, 'platform');
   });
 
   it('settles at the RESERVATION — never $0 — when the provider usage came back estimated', async () => {

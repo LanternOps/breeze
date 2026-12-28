@@ -5,7 +5,7 @@ import AddPackageModal from './AddPackageModal';
 import { fetchWithAuth } from '../../stores/auth';
 import { uploadPackageVersion } from '../../lib/softwarePackageUpload';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn(), useAuthStore: { getState: () => ({ tokens: null }) } }));
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn(), useAuthStore: Object.assign((selector: (s: unknown) => unknown) => selector({ tokens: null }), { getState: () => ({ tokens: null }) }) }));
 vi.mock('../../lib/softwarePackageUpload', () => ({ uploadPackageVersion: vi.fn() }));
 
 const showToast = vi.fn();
@@ -94,6 +94,27 @@ describe('AddPackageModal', () => {
     await waitFor(() => expect(submit).toBeEnabled());
   });
 
+  it('closes beside the dialog and with Escape only while nothing was typed', () => {
+    routeMock({});
+    const onClose = vi.fn();
+    render(<AddPackageModal open onClose={onClose} onCreated={() => {}} />);
+    const leave = [
+      () => fireEvent.click(screen.getByRole('dialog').parentElement!),
+      () => fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' }),
+    ];
+    const name = screen.getByLabelText('Name');
+    fireEvent.change(name, { target: { value: 'Google Chrome' } });
+    for (const go of leave) go();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(name).toHaveValue('Google Chrome');
+    fireEvent.change(name, { target: { value: '' } });
+    for (const go of leave) go();
+    expect(onClose).toHaveBeenCalledTimes(2);
+    fireEvent.change(name, { target: { value: 'Google Chrome' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(onClose).toHaveBeenCalledTimes(3);
+  });
+
   it('creates the catalog item then its first version and reports the new package', async () => {
     const onCreated = vi.fn();
     routeMock({});
@@ -112,7 +133,11 @@ describe('AddPackageModal', () => {
     expect(onCreated).toHaveBeenCalledWith(
       expect.objectContaining({ id: 'cat-1', name: 'Google Chrome', versionCount: 1 }),
     );
-    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
+    expect(showToast).toHaveBeenCalledTimes(1);
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'success',
+      message: expect.stringMatching(/^Added Google Chrome, version .+\. The library now shows the search for it\.$/),
+    }));
   });
 
   // A URL package used to carry no installer type at all, so the agent saved the
@@ -344,6 +369,10 @@ describe('AddPackageModal', () => {
     expect(onCreated).toHaveBeenCalledWith(
       expect.objectContaining({ id: 'cat-1', name: 'Google Chrome', versionCount: 0 }),
     );
+    expect(showToast).toHaveBeenLastCalledWith({
+      type: 'info',
+      message: 'Added Google Chrome. The library now shows the search for it.',
+    });
   });
 
   describe('package-manager source', () => {
@@ -495,6 +524,23 @@ describe('AddPackageModal', () => {
       );
       expect(legacyCall).toBeUndefined();
       expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
+    });
+
+    it('shows the step and reason as toast detail when the upload request rejects (#12756)', async () => {
+      routeMock({});
+      uploadMock.mockRejectedValueOnce(new Error('Uploading the file failed: Failed to fetch'));
+
+      render(<AddPackageModal open onClose={() => {}} onCreated={() => {}} />);
+      fillFileForm();
+      await submitCreate();
+
+      await waitFor(() =>
+        expect(showToast).toHaveBeenCalledWith({
+          type: 'error',
+          message: 'Package created, but adding the first version failed',
+          detail: 'Uploading the file failed: Failed to fetch',
+        }),
+      );
     });
 
     it('keeps the catalog id for retry when the chunked upload fails (runAction error path)', async () => {

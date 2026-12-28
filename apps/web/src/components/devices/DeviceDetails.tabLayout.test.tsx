@@ -8,7 +8,7 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import DeviceDetails from './DeviceDetails';
-import type { Device } from './DeviceList';
+import type { Device } from './deviceTypes';
 import { useOrgStore } from '../../stores/orgStore';
 
 const fetchWithAuthMock = vi.hoisted(() => vi.fn());
@@ -113,6 +113,12 @@ describe('DeviceDetails tab layout', () => {
     expect(screen.getByTestId('device-tab-alerts')).toBeInTheDocument();
   });
 
+  it('gives the Details tab the id that "Edit details" reveals (revealDeviceTab)', async () => {
+    render(<DeviceDetails device={device} />);
+    await waitFor(() => expect(fetchWithAuthMock).toHaveBeenCalledWith(expect.stringContaining('/devices/device-1/tab-counts')));
+    expect(document.getElementById('device-tab-details')).toBe(screen.getByTestId('device-tab-details'));
+  });
+
   it('files Topology under the Monitoring header in "More" instead of orphaning it above (#9030)', async () => {
     render(<DeviceDetails device={device} />);
     fireEvent.click(screen.getByRole('button', { name: /^more$/i }));
@@ -171,7 +177,7 @@ describe('DeviceDetails tab layout', () => {
     useOrgStore.setState({ currentOrgId: 'org-1' });
     render(<DeviceDetails device={device} />);
 
-    await waitFor(() => expect(fetchWithAuthMock).toHaveBeenCalledWith(expect.stringContaining('/config/ml-feature-flags')));
+    await waitFor(() => expect(fetchWithAuthMock).toHaveBeenCalledWith(expect.stringContaining('/config/ml-feature-flags'), { orgIdOverride: 'org-1' }));
     // Not promoted into the primary row (an enabled org would show it there,
     // badged "2" — see the sibling Tickets-promotion test above).
     expect(screen.queryByRole('tab', { name: /anomalies/i })).toBeNull();

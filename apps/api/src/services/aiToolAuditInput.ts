@@ -12,8 +12,18 @@
  * `ai_tool_executions.tool_input`) still hold the list, like any other tool
  * input there.
  *
+ * `manage_policy_feature_link`: `inlineSettings` keeps its shape, with command
+ * text, script parameters and request details as keyed digests and
+ * credential-like names masked (configPolicyLinkAudit.ts).
+ *
+ * `apply_script_code`: the script text becomes its length and hash, like the
+ * `scriptContent` of every other script write (auditPayloadSanitizer.ts).
+ *
  * Identity for every other tool. Never mutates the caller's object.
  */
+import { createHash } from 'node:crypto';
+import { withoutSensitiveValues } from './configPolicyLinkAudit';
+
 type InputSummarizer = (input: Record<string, unknown>) => Record<string, unknown>;
 
 function summarizeIocList(value: unknown): { count: number; kinds: string[] } {
@@ -28,6 +38,14 @@ function summarizeIocList(value: unknown): { count: number; kinds: string[] } {
 
 const SUMMARIZERS: Record<string, InputSummarizer> = {
   ioc_hunt: (input) => ('iocs' in input ? { ...input, iocs: summarizeIocList(input.iocs) } : input),
+  apply_script_code: (input) => (typeof input.code === 'string'
+    ? { ...input, code: { length: input.code.length, sha256: createHash('sha256').update(input.code).digest('hex') } }
+    : input),
+  // A feature link's settings can hold command text, script parameters and
+  // request headers: the same treatment as the link update audit.
+  manage_policy_feature_link: (input) => ('inlineSettings' in input
+    ? { ...input, inlineSettings: withoutSensitiveValues(input.inlineSettings) }
+    : input),
 };
 
 export function summarizeToolInputForAudit(

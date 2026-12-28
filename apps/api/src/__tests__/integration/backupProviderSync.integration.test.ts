@@ -36,6 +36,7 @@ import {
   partners,
   sites,
 } from '../../db/schema';
+import { ProviderRequestError } from '../../services/backupProviders/types';
 import { getEventBus } from '../../services/eventBus';
 import { syncConnectionById } from '../../jobs/backupProviderSync';
 
@@ -335,7 +336,7 @@ describe('backup provider sync (real Postgres + Redis)', () => {
 
     // The adapter throws on a partial page, so a caught enumeration error must
     // never look like "every device vanished".
-    listDevices.mockRejectedValueOnce(new Error('cove page 2 of 5 failed'));
+    listDevices.mockRejectedValueOnce(new ProviderRequestError('cove page 2 of 5 failed', { code: 'vendor_error', reauth: false }));
     await expect(syncConnectionById(fixture.connectionId)).rejects.toThrow('cove page 2 of 5 failed');
 
     const after = await withSystemDbAccessContext(async () => {
@@ -438,6 +439,28 @@ describe('backup provider sync (real Postgres + Redis)', () => {
       lastSyncStatus: 'success', lastSyncCustomers: 2, lastSyncDevices: 2,
     });
     expect(connection!.lastSyncError).toContain('1 customer(s) skipped');
+  });
+
+  runDb('a customer named exactly like an org stays unmapped: sync maps on external id only (#12933)', async () => {
+    const unique = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const fixture = await seed(unique);
+
+    listCustomers.mockResolvedValue([{
+      vendorCustomerId: 'vc-name', name: `BP Org ${unique}`, parentId: '1000',
+      level: 'EndCustomer', externalCode: null,
+    }]);
+    listDevices.mockResolvedValue({ devices: [], failedCustomerIds: [] });
+    await syncConnectionById(fixture.connectionId);
+
+    const [row] = await withSystemDbAccessContext(() => db
+      .select({ orgId: backupProviderCustomers.orgId, mappingSource: backupProviderCustomers.mappingSource })
+      .from(backupProviderCustomers)
+      .where(and(
+        eq(backupProviderCustomers.connectionId, fixture.connectionId),
+        eq(backupProviderCustomers.vendorCustomerId, 'vc-name'),
+      )));
+    // A name match is only ever a suggestion a person accepts.
+    expect(row).toEqual({ orgId: null, mappingSource: null });
   });
 
   runDb('a device under an UNMAPPED customer is counted but never stored', async () => {

@@ -8,8 +8,7 @@
   },
   "peripheralActivityLog": {
     "errors": {
-      "fetch": "Falha ao buscar atividades",
-      "generic": "Ocorreu um erro"
+      "fetch": "Falha ao buscar atividades"
     },
     "allEvents": "Todos os eventos",
     "events": {
@@ -36,8 +35,7 @@
   },
   "peripheralPoliciesList": {
     "errors": {
-      "fetch": "Falha ao buscar políticas",
-      "generic": "Ocorreu um erro"
+      "fetch": "Falha ao buscar políticas"
     },
     "allClasses": "Todas as classes",
     "classes": {

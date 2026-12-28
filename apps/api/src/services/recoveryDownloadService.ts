@@ -1,10 +1,11 @@
+import type { PresignBatch } from './backupStoragePresign';
 import { pipeline } from 'node:stream';
 import { createGunzip } from 'node:zlib';
 import { GetObjectCommand } from '@aws-sdk/client-s3';
 import { createGuardedS3Client } from './guardedS3Client';
 import { openApiLocalBackupObject } from './apiLocalBackupStorage';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
-import { coerceS3EndpointUrl, deriveS3RegionFromEndpoint } from '@breeze/shared';
+import { checkpointRestoreRefusal, coerceS3EndpointUrl, deriveS3RegionFromEndpoint } from '@breeze/shared';
 import { and, eq, ne } from 'drizzle-orm';
 import { db } from '../db';
 import { backupSnapshotOrigins, backupSnapshots, recoveryTokens } from '../db/schema';
@@ -12,7 +13,7 @@ import { backupSnapshotAttestations } from '../db/schema/backupSnapshotAttestati
 import { resolveSnapshotPhysicalKey, snapshotKeyRootOf } from './backupKeyLayout';
 import { loadOriginKeyRoots } from './backupOriginKeyRoots';
 import { boundIndexCondition, indexMatchesAttestation } from './backupRestoreIntegrity';
-import { snapshotIndexEntries } from './backupSnapshotIndexEntries';
+import { disableJitForIndexReads, snapshotIndexEntries } from './backupSnapshotIndexEntries';
 import { classifyBackupObjectKey, hasMembershipCapability } from './backupObjectKey';
 import {
   asRecord,
@@ -27,6 +28,36 @@ type RecoveryDownloadRow = Pick<
   typeof recoveryTokens.$inferSelect,
   'id' | 'orgId' | 'deviceId' | 'snapshotId' | 'status' | 'authenticatedAt' | 'expiresAt' | 'negotiatedCapabilities'
 >;
+
+/**
+ * Whether `key` is an object of the snapshot's file index, for a recovery
+ * download (authorizeExternalReference). Membership is read in one statement
+ * with the index state it was approved on: entries of an index being rebuilt,
+ * or rebuilt from other bytes since the caller checked it, never count.
+ * Exported, unexecuted, so a test can EXPLAIN this exact statement
+ * (backupSnapshotIndexPlans.integration.test.ts).
+ */
+export function referenceMembershipQuery(
+  snapshotDbId: string,
+  key: string,
+  boundDigest: string | null,
+  executor: Pick<typeof db, 'select'> = db,
+) {
+  const entries = snapshotIndexEntries(snapshotDbId);
+  return executor
+    .select({ backupPath: entries.backupPath })
+    .from(entries)
+    .innerJoin(backupSnapshots, eq(backupSnapshots.id, entries.snapshotDbId))
+    .leftJoin(backupSnapshotAttestations, eq(backupSnapshotAttestations.snapshotDbId, backupSnapshots.id))
+    .where(and(
+      eq(entries.backupPath, key),
+      // A content-less row (directory or symlink entry, #11235) names no
+      // object: its empty backup_path is never a key.
+      ne(entries.backupPath, ''),
+      boundIndexCondition(boundDigest),
+    ))
+    .limit(1);
+}
 
 /**
  * W09 (#6464) Task 6 — the download-time half of the exact-membership
@@ -89,23 +120,8 @@ export async function authorizeExternalReference(
     return refuse('file index does not match the snapshot attestation');
   }
 
-  // Membership is read in one statement with the index state it was approved
-  // on: rows of an index being rebuilt, or rebuilt from other bytes since the
-  // check above, never count.
-  const entries = snapshotIndexEntries(args.snapshotDbId);
-  const [membership] = await dbHandle
-    .select({ backupPath: entries.backupPath })
-    .from(entries)
-    .innerJoin(backupSnapshots, eq(backupSnapshots.id, entries.snapshotDbId))
-    .leftJoin(backupSnapshotAttestations, eq(backupSnapshotAttestations.snapshotDbId, backupSnapshots.id))
-    .where(and(
-      eq(entries.backupPath, args.key),
-      // A content-less row (directory or symlink entry, #11235) names no
-      // object: its empty backup_path is never a key.
-      ne(entries.backupPath, ''),
-      boundIndexCondition(boundDigest),
-    ))
-    .limit(1);
+  await disableJitForIndexReads(dbHandle);
+  const [membership] = await referenceMembershipQuery(args.snapshotDbId, args.key, boundDigest, dbHandle);
   if (!membership) {
     return refuse('key is not a member of the snapshot file index');
   }
@@ -167,21 +183,8 @@ function buildS3Client(config: {
   });
 }
 
-/**
- * Presigned GET for ONE exact object key of an S3 backup destination, built
- * with the same tenant-configuration client as the recovery download path.
- * The key is used verbatim: it is the PHYSICAL key, which the caller composes
- * from the snapshot's recorded key root (#7081, backupKeyLayout.ts
- * physicalKeyFor); this function never applies the destination's prefix. The
- * caller is responsible for authorizing the key and for bounding
- * `expiresInSeconds` (clamped here to 1..300).
- */
-export async function presignSnapshotObjectGet(args: {
-  providerConfig: Record<string, unknown>;
-  key: string;
-  expiresInSeconds: number;
-}): Promise<string> {
-  const providerConfig = asRecord(args.providerConfig);
+function snapshotGetClient(config: Record<string, unknown>) {
+  const providerConfig = asRecord(config);
   const bucket = getStringValue(providerConfig, 'bucket') || getStringValue(providerConfig, 'bucketName');
   const region =
     getStringValue(providerConfig, 'region')?.trim() ||
@@ -196,6 +199,26 @@ export async function presignSnapshotObjectGet(args: {
     secretAccessKey: getStringValue(providerConfig, 'secretKey') || getStringValue(providerConfig, 'secretAccessKey') || undefined,
     sessionToken: getStringValue(providerConfig, 'sessionToken') ?? undefined,
   });
+  return { bucket, client };
+}
+
+/**
+ * Presigned GET for ONE exact object key of an S3 backup destination, built
+ * with the same tenant-configuration client as the recovery download path.
+ * The key is used verbatim: it is the PHYSICAL key, which the caller composes
+ * from the snapshot's recorded key root (#7081, backupKeyLayout.ts
+ * physicalKeyFor); this function never applies the destination's prefix. The
+ * caller is responsible for authorizing the key and for bounding
+ * `expiresInSeconds` (clamped here to 1..300).
+ */
+export async function presignSnapshotObjectGet(args: {
+  providerConfig: Record<string, unknown>;
+  batch?: PresignBatch;
+  key: string;
+  expiresInSeconds: number;
+}): Promise<string> {
+  const { client, bucket } = args.batch?.forConfig(args.providerConfig, snapshotGetClient)
+    ?? snapshotGetClient(args.providerConfig);
   const expiresIn = Math.max(1, Math.min(300, Math.floor(args.expiresInSeconds)));
   return (getSignedUrl as any)(client, new GetObjectCommand({ Bucket: bucket, Key: args.key }), { expiresIn });
 }
@@ -280,6 +303,7 @@ export async function getAuthenticatedRecoveryDownloadTarget(
     .select({
       orgId: backupSnapshots.orgId,
       deviceId: backupSnapshots.deviceId,
+      coverageKind: backupSnapshots.coverageKind,
       keyLayout: backupSnapshots.keyLayout,
       keyPrefix: backupSnapshots.keyPrefix,
     })
@@ -291,6 +315,9 @@ export async function getAuthenticatedRecoveryDownloadTarget(
     .limit(1);
   if (!lineage || lineage.orgId !== tokenRow.orgId || lineage.deviceId !== tokenRow.deviceId) {
     return { unavailable: true, reason: 'Recovery snapshot lineage is unavailable.' } as const;
+  }
+  if (lineage.coverageKind === 'seed_checkpoint') {
+    return { unavailable: true, reason: checkpointRestoreRefusal(lineage, 'full').code } as const;
   }
   // Object keys are derived from the snapshot's recorded key root (#7081);
   // one this server does not understand is refused rather than guessed.

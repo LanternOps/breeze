@@ -43,7 +43,17 @@ vi.mock('./builtins/index', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./builtins/index')>();
   return { ...actual, executeFlowBuiltin: vi.fn(actual.executeFlowBuiltin) };
 });
+vi.mock('./quietPeriod', () => ({ claimFlowDevices: vi.fn() }));
+vi.mock('../actionIntents/runScriptGroupTarget', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../actionIntents/runScriptGroupTarget')>()),
+  normalizeRunScriptGroupTarget: vi.fn(),
+}));
 vi.mock('./builtins/runCounters', () => ({ countRunBuiltinCalls: vi.fn() }));
+vi.mock('./builtins/fleetTargets', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./builtins/fleetTargets')>()),
+  resolveFleetFilterOnce: vi.fn(),
+  resolveDeviceIdsInRunOrg: vi.fn(),
+}));
 vi.mock('../actionIntents/runScriptSnapshot', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../actionIntents/runScriptSnapshot')>()),
   buildRunScriptSnapshot: vi.fn(),
@@ -61,8 +71,11 @@ import type { FlowRunRow, FlowVersionRow } from '../../db/schema/flowRuns';
 import { buildFlowAuthContext } from './flowAuthContext';
 import { currentFlowExecutionFrame } from './flowExecutionContext';
 import { preApprovalMaterialFromSnapshot, type ActAssetPreApprovalBinding } from './preApproval';
+import { resolveDeviceIdsInRunOrg, resolveFleetFilterOnce } from './builtins/fleetTargets';
 import { executeFlowBuiltin } from './builtins/index';
 import { countRunBuiltinCalls } from './builtins/runCounters';
+import { claimFlowDevices } from './quietPeriod';
+import { normalizeRunScriptGroupTarget, RunScriptGroupTargetError } from '../actionIntents/runScriptGroupTarget';
 import { UNATTENDED_NOTE_ACTIVE_LIMIT_MESSAGE, UNATTENDED_NOTE_UNAVAILABLE_MESSAGE } from '../deviceNoteBounds';
 import { classifyToolResult, executeFlowStep, isErrorResult, isTransientFlowToolError, type StepExecutionInput } from './stepExecutor';
 
@@ -561,6 +574,57 @@ describe('executeFlowStep — tier 3', () => {
   });
 });
 
+// #12418 W02: a parked fleet step tells its approver what one approval covers.
+describe('executeFlowStep — a parked run_script_on_targets step', () => {
+  const FLEET_PIN: FlowStepPin = { stepId: 'fleet', tool: 'run_script_on_targets', source: 'builtin', tier: 3, approvalScope: 'supervised' };
+  const ids = [DEVICE, DEVICE_2, '99999999-9999-4999-8999-999999999999'].sort();
+  const fleetStep = () => input({
+    run: run({ triggerKind: 'tool', triggeredVia: 'mcp', preApprovalsHonored: false }),
+    step: step('fleet', 'run_script_on_targets', { scriptId: SCRIPT, whenOffline: 'queue', fleetFilter: { osType: 'windows' } }),
+    pin: FLEET_PIN,
+  });
+  beforeEach(() => {
+    vi.mocked(resolveFleetFilterOnce).mockReset().mockResolvedValue({ count: 3, deviceIds: ids, problems: [] });
+    vi.mocked(resolveDeviceIdsInRunOrg).mockReset().mockResolvedValue(ids.map((id, n) => ({ id, hostname: `host-${n}`, name: 'n' })));
+  });
+
+  it('a parked fleet step passes the target note as reason and approverNote', async () => {
+    const out = await executeFlowStep(fleetStep(), noSleep);
+    expect(out).toMatchObject({ kind: 'park_approval', intentId: INTENT });
+    const note = expect.stringMatching(/resolved 3 devices via fleetFilter \(ids sha256 [0-9a-f]{12}\)/);
+    expect(createActionIntent).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ source: 'flow', toolName: 'run_script_on_targets', reason: note, approverNote: note }));
+    const sent = vi.mocked(createActionIntent).mock.calls[0]![1];
+    expect(sent.reason).toBe(sent.approverNote);
+    expect(sent.reason).toContain('Sample: "host-0", "host-1", "host-2".');
+    // The intent still names exactly the frozen devices and no selector.
+    expect(sent.input).toEqual({ scriptId: SCRIPT, whenOffline: 'queue', deviceIds: ids });
+    expect(vi.mocked(resolveFleetFilterOnce)).toHaveBeenCalledExactlyOnceWith({ orgId: ORG, partnerId: PARTNER }, { osType: 'windows' }, 10, expect.objectContaining({ partnerId: PARTNER }));
+  });
+
+  it('over the AI ceiling no intent is created and the step records the refusal', async () => {
+    vi.mocked(resolveFleetFilterOnce).mockResolvedValue({ count: 11, deviceIds: [], problems: [] });
+    expect(await executeFlowStep(fleetStep(), noSleep)).toMatchObject({
+      kind: 'failed', code: 'targets_over_cap', policy: true, output: { resolvedCount: 11, ceiling: 10, selectorKind: 'fleetFilter' },
+    });
+    expect(createActionIntent).not.toHaveBeenCalled();
+  });
+
+  it('a fleetFilter group the run org does not hold is refused before the selector is resolved', async () => {
+    const i = fleetStep();
+    i.step = step('fleet', 'run_script_on_targets', { scriptId: SCRIPT, whenOffline: 'queue', fleetFilter: { groupId: '88888888-8888-4888-8888-888888888888' } });
+    expect(await executeFlowStep(i, noSleep)).toMatchObject({ kind: 'failed', code: 'reference_not_owned', policy: true });
+    expect(resolveFleetFilterOnce).not.toHaveBeenCalled();
+    expect(createActionIntent).not.toHaveBeenCalled();
+  });
+
+  it('every other parked step sends neither reason nor approverNote', async () => {
+    await executeFlowStep(input({ run: run({ preApprovalsHonored: false }) }), noSleep);
+    const sent = vi.mocked(createActionIntent).mock.calls[0]![1];
+    expect(sent).not.toHaveProperty('reason');
+    expect(sent).not.toHaveProperty('approverNote');
+  });
+});
+
 // #10288: a Tier-3 external (tool-source) step parks on a `source: 'flow'`
 // intent BOUND to the pinned tool row + revision. Without the binding
 // createActionIntent classifies the qualified `<slug>__<name>` with the CORE
@@ -871,5 +935,136 @@ describe('isTransientFlowToolError', () => {
     ['a success object', { hostname: 'kit-01' }, false],
   ])('%s ⇒ %s', (_label, value, expected) => {
     expect(isTransientFlowToolError(value)).toBe(expected);
+  });
+});
+
+describe('executeFlowStep — document v2: devices another run has (#13824)', () => {
+  const GROUP = '55555555-5555-4555-8555-555555555555';
+  const V2 = {
+    version: 2, name: 'Nightly fix', quietPeriodMinutes: 60, steps: [],
+    triggers: [{ id: '11111111-1111-4111-8111-000000000001', kind: 'webhook', auth: 'hmac', devicePath: 'body.devices' }],
+  };
+  const v2 = (over: Partial<StepExecutionInput> = {}, definition: unknown = V2) => input({
+    version: version({ definition: definition as never, preApprovals: [] }),
+    run: run({ dedupeKey: 'schedule:t:k' } as Partial<FlowRunRow>),
+    ...over,
+  });
+  const both = () => step('fix', 'run_script', { scriptId: SCRIPT, deviceIds: [DEVICE, DEVICE_2] });
+  let release: ReturnType<typeof vi.fn>;
+  const claims = (...covered: string[]) => {
+    release = vi.fn(async () => {});
+    vi.mocked(claimFlowDevices).mockReset().mockImplementation(async (c) => ({
+      allowed: c.deviceIds.filter((d) => !covered.includes(d)),
+      covered: c.deviceIds.filter((d) => covered.includes(d)).map((deviceId) => ({ deviceId, by: 'event:e1' })),
+      release: release as never,
+    }));
+  };
+  const parkedInput = () => vi.mocked(createActionIntent).mock.calls[0]![1].input;
+  beforeEach(() => { claims(); vi.mocked(normalizeRunScriptGroupTarget).mockReset(); });
+
+  it('a v1 publication claims nothing', async () => {
+    await executeFlowStep(input());
+    expect(claimFlowDevices).not.toHaveBeenCalled();
+  });
+
+  it('a device list keeps only the devices no other run has', async () => {
+    claims(DEVICE);
+    await executeFlowStep(v2({ step: both() }));
+    expect(claimFlowDevices).toHaveBeenCalledWith({ flowId: FLOW, orgId: ORG, token: 'schedule:t:k', deviceIds: [DEVICE, DEVICE_2], quietMinutes: 60, now: expect.any(Date) });
+    expect(parkedInput()).toMatchObject({ deviceIds: [DEVICE_2] });
+  });
+
+  it('a step whose every device is covered is skipped', async () => {
+    claims(DEVICE, DEVICE_2);
+    expect(await executeFlowStep(v2({ step: both() }))).toEqual({ kind: 'skipped' });
+    expect(createActionIntent).not.toHaveBeenCalled();
+    expect(release).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps its devices while the approval waits, and gives them back when no approval request could be made', async () => {
+    await executeFlowStep(v2({ step: both() }));
+    expect(release).not.toHaveBeenCalled();
+    vi.mocked(createActionIntent).mockResolvedValue({ id: INTENT, status: 'cancelled', errorCode: 'no_eligible_approvers' } as never);
+    expect(await executeFlowStep(v2({ step: both() }))).toMatchObject({ kind: 'failed', code: 'no_eligible_approvers' });
+    expect(release).toHaveBeenCalledTimes(1);
+  });
+
+  it('a pre-approved step refused before dispatch gives its device back; one that ran keeps it', async () => {
+    const preApproved = v2({
+      run: run({ dedupeKey: 'event:e' } as Partial<FlowRunRow>),
+      version: version({ definition: V2 as never }),
+    });
+    expect(await executeFlowStep(preApproved)).toMatchObject({ kind: 'completed' });
+    expect(release).not.toHaveBeenCalled();
+    vi.mocked(buildRunScriptSnapshot).mockResolvedValue(built(snapshot('changed')));
+    expect(await executeFlowStep(preApproved)).toMatchObject({ kind: 'failed', code: 'binding_drift' });
+    expect(release).toHaveBeenCalledTimes(1);
+    vi.mocked(buildRunScriptSnapshot).mockRejectedValue(new Error('db down'));
+    await expect(executeFlowStep(preApproved)).rejects.toThrow('db down');
+    expect(release).toHaveBeenCalledTimes(2);
+  });
+
+  it('a single-device argument is skipped when covered, and untouched when not', async () => {
+    const restart = { step: step('fix', 'execute_command', { deviceId: DEVICE, commandType: 'restart_service', payload: { name: 'spooler' } }), pin: { ...RUN_SCRIPT_PIN, tool: 'execute_command' } as FlowStepPin };
+    claims(DEVICE);
+    expect(await executeFlowStep(v2(restart))).toEqual({ kind: 'skipped' });
+    claims();
+    await executeFlowStep(v2(restart));
+    expect(parkedInput()).toMatchObject({ deviceId: DEVICE, commandType: 'restart_service', payload: { name: 'spooler' } });
+  });
+
+  it('an alert step is skipped on a covered device, and raised otherwise', async () => {
+    const alert = {
+      step: step('warn', 'create_alert', { deviceId: DEVICE, severity: 'high', message: 'x' }),
+      pin: { stepId: 'warn', tool: 'create_alert', source: 'builtin', tier: 2, approvalScope: null } as FlowStepPin,
+    };
+    vi.mocked(executeFlowBuiltin).mockResolvedValue({ kind: 'completed', output: {}, truncated: false });
+    claims(DEVICE);
+    expect(await executeFlowStep(v2(alert))).toEqual({ kind: 'skipped' });
+    expect(executeFlowBuiltin).not.toHaveBeenCalled();
+    claims();
+    expect(await executeFlowStep(v2(alert))).toMatchObject({ kind: 'completed' });
+    expect(executeFlowBuiltin).toHaveBeenCalledTimes(1);
+  });
+
+  it('a step that only reads is never held back', async () => {
+    vi.mocked(executeTool).mockResolvedValue('{}');
+    await executeFlowStep(v2({ step: step('look', 'get_device_details', { deviceId: DEVICE }), pin: LOOKUP_PIN }));
+    expect(claimFlowDevices).not.toHaveBeenCalled();
+    expect(executeTool).toHaveBeenCalledTimes(1);
+  });
+
+  it('a run_script group is resolved to its devices first, so covered ones can be left out', async () => {
+    vi.mocked(findOwnedDeviceGroupIds).mockResolvedValue(new Set([GROUP]));
+    vi.mocked(normalizeRunScriptGroupTarget).mockResolvedValue({
+      args: { scriptId: SCRIPT, deviceIds: [DEVICE, DEVICE_2] }, group: { groupId: GROUP, count: 2, idsHash: 'h' }, note: 'Device group resolved to 2 devices.',
+    });
+    claims(DEVICE);
+    await executeFlowStep(v2({ step: step('fix', 'run_script', { scriptId: SCRIPT, groupId: GROUP }) }));
+    expect(parkedInput()).toEqual({ scriptId: SCRIPT, deviceIds: [DEVICE_2] });
+    expect(vi.mocked(createActionIntent).mock.calls[0]![1].reason).toContain('Device group resolved to 2 devices.');
+  });
+
+  it('a run_script group that cannot be resolved fails the step, as at the approval request', async () => {
+    vi.mocked(findOwnedDeviceGroupIds).mockResolvedValue(new Set([GROUP]));
+    vi.mocked(normalizeRunScriptGroupTarget).mockRejectedValue(new RunScriptGroupTargetError('no devices', 'group_target_no_targets'));
+    expect(await executeFlowStep(v2({ step: step('fix', 'run_script', { scriptId: SCRIPT, groupId: GROUP }) })))
+      .toMatchObject({ kind: 'failed', code: 'step_failed', policy: true });
+    expect(createActionIntent).not.toHaveBeenCalled();
+  });
+
+  it('a webhook run is narrowed to the devices its payload names among the step\'s own', async () => {
+    const webhookRun = run({
+      dedupeKey: 'webhook:1', triggerKind: 'webhook', triggeredVia: 'webhook', preApprovalsHonored: false,
+      triggerPayload: { webhook: { onlyDeviceIds: [DEVICE_2, FOREIGN_DEVICE] } },
+    } as Partial<FlowRunRow>);
+    await executeFlowStep(v2({ step: both(), run: webhookRun }));
+    expect(parkedInput()).toMatchObject({ deviceIds: [DEVICE_2] });
+  });
+
+  it('a claim that cannot be decided fails the step with nothing dispatched', async () => {
+    vi.mocked(claimFlowDevices).mockRejectedValue(new Error('Redis is unavailable'));
+    expect(await executeFlowStep(v2({ step: both() }))).toMatchObject({ kind: 'failed', code: 'step_failed', policy: false });
+    expect(createActionIntent).not.toHaveBeenCalled();
   });
 });

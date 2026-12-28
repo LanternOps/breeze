@@ -175,3 +175,35 @@ export async function assertAiRemoteToolsAllowed(deviceId: string, type: string)
   const decision = await checkAiRemoteToolsPolicy(deviceId, type);
   if (!decision.allowed) throw new RemoteToolsDisabledByPolicyError(deviceId, type, decision.reason);
 }
+
+/**
+ * #12956 W03b (plan B6, D5 step 6): the same decision as
+ * {@link checkAiRemoteToolsPolicy}, resolved from the database on the
+ * CALLER's held transaction with the remote-access cache bypassed. For the
+ * unattended Wisp claim, which must see a policy change committed before its
+ * read and must not open a second connection: it requires a held DB context
+ * and throws without one. A failed resolution is a refusal (fail closed), as
+ * in the cached form.
+ */
+export async function checkAiRemoteToolsPolicyUncached(
+  deviceId: string,
+  type: string,
+): Promise<AiRemoteToolsDecision> {
+  if (!getCurrentDbAccessContext()) {
+    throw new Error("checkAiRemoteToolsPolicyUncached must run on the caller's held transaction");
+  }
+  if (!isRemoteToolsCommandType(type)) return { allowed: true };
+  let reason: string;
+  try {
+    const result = await checkRemoteAccess(deviceId, 'remoteTools', { bypassCache: true });
+    if (result.allowed === true) return { allowed: true };
+    reason = result.reason ?? 'Remote tools are disabled by configuration policy';
+  } catch (err) {
+    console.error(
+      `[aiRemoteToolsPolicy] uncached policy lookup failed for device ${deviceId}; refusing:`,
+      err instanceof Error ? err.message : err,
+    );
+    reason = 'Unable to verify the remote tools policy for this device';
+  }
+  return { allowed: false, reason, error: `${REMOTE_TOOLS_DISABLED_BY_POLICY}: ${reason}` };
+}

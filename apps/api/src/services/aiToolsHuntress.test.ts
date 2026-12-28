@@ -11,6 +11,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../db', () => ({
+  getCurrentDbAccessContext: vi.fn(() => undefined),
+  getDbContextMemo: vi.fn(() => undefined),
   runOutsideDbContext: vi.fn((fn: any) => fn()),
   withDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => Promise<unknown>) => fn()),
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
@@ -21,6 +23,7 @@ vi.mock('../jobs/huntressSync', () => ({ scheduleHuntressSync: vi.fn() }));
 import { PgDialect } from 'drizzle-orm/pg-core';
 import type { SQL } from 'drizzle-orm';
 import { db } from '../db';
+import { devices } from '../db/schema';
 import { registerHuntressTools } from './aiToolsHuntress';
 import { compactToolResultForChat } from './aiToolOutput';
 import type { AuthContext } from '../middleware/auth';
@@ -379,5 +382,54 @@ describe('get_huntress_agents (#10393)', () => {
     expect(parsed.total).toBe(0);
     expect(parsed.scopeNote).toBeDefined();
     expect(scanRan).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// An incident keeps the device id it was reported against. After that device
+// moves to another organization, the incident reads must not show the other
+// organization's device (hostname, id) and the deviceId filter must not match it.
+// ---------------------------------------------------------------------------
+describe('get_huntress_incidents — device link stays inside the incident org', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  type JoinCapture = { cols: Record<string, unknown> | undefined; on?: SQL; where?: SQL };
+  function capturingChain(cols: Record<string, unknown> | undefined, rows: unknown[], log: JoinCapture[]): any {
+    const entry: JoinCapture = { cols };
+    log.push(entry);
+    const p: any = Promise.resolve(rows);
+    for (const m of ['from', 'innerJoin', 'orderBy', 'groupBy', 'offset', 'limit']) p[m] = () => p;
+    p.leftJoin = (_t: unknown, on: SQL) => { entry.on = on; return p; };
+    p.where = (w: SQL | undefined) => { entry.where = w; return p; };
+    return p;
+  }
+  const ORG_EQ = '"devices"."org_id" = "huntress_incidents"."org_id"';
+
+  it('list read: joins the device on the incident org, returns the joined device id, and filters by a device in the incident org', async () => {
+    const log: JoinCapture[] = [];
+    mockDb.select.mockImplementation((cols?: Record<string, unknown>) =>
+      capturingChain(cols, cols && 'count' in cols ? [{ count: 0 }] : [], log));
+    await handlerFor('get_huntress_incidents')(
+      { deviceId: '11111111-1111-4111-8111-111111111111' },
+      makeAuth(),
+    );
+    const list = log.find((q) => q.cols && 'deviceHostname' in q.cols)!;
+    expect(dialect.sqlToQuery(list.on!).sql).toContain(ORG_EQ);
+    expect(list.cols!.deviceId).toBe(devices.id);
+    // The count runs without the join, so the filter itself must check the org.
+    const count = log.find((q) => q.cols && 'count' in q.cols)!;
+    expect(renderWhere(count.where)).toContain(ORG_EQ);
+  });
+
+  it('single read: joins the device on the incident org and returns the joined device id', async () => {
+    const log: JoinCapture[] = [];
+    mockDb.select.mockImplementation((cols?: Record<string, unknown>) => capturingChain(cols, [], log));
+    await handlerFor('get_huntress_incidents')(
+      { incidentId: '22222222-2222-4222-8222-222222222222' },
+      makeAuth(),
+    );
+    const single = log.find((q) => q.cols && 'deviceHostname' in q.cols)!;
+    expect(dialect.sqlToQuery(single.on!).sql).toContain(ORG_EQ);
+    expect(single.cols!.deviceId).toBe(devices.id);
   });
 });

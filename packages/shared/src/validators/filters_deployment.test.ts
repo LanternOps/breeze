@@ -3,6 +3,7 @@ import {
   rolloutConfigSchema,
   deploymentTargetConfigSchema,
   scriptRunGroupTargetSchema,
+  SCRIPT_RUN_MAX_GROUPS,
   automationTargetConfigSchema,
   deploymentScheduleSchema,
   scriptPayloadSchema,
@@ -498,12 +499,17 @@ describe('scriptRunGroupTargetSchema', () => {
     expect(scriptRunGroupTargetSchema.safeParse({ type: 'groups', groupIds: [GROUP_ID] }).success).toBe(true);
   });
 
-  it('rejects empty groupIds, non-groups types and more than 100 groups', () => {
+  it('rejects empty groupIds, non-groups types and more groups than a run takes', () => {
     expect(scriptRunGroupTargetSchema.safeParse({ type: 'groups', groupIds: [] }).success).toBe(false);
     expect(scriptRunGroupTargetSchema.safeParse({ type: 'all' }).success).toBe(false);
     expect(scriptRunGroupTargetSchema.safeParse({ type: 'devices', deviceIds: [GROUP_ID] }).success).toBe(false);
-    const many = Array.from({ length: 101 }, (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`);
+    const many = Array.from({ length: SCRIPT_RUN_MAX_GROUPS + 1 }, (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`);
     expect(scriptRunGroupTargetSchema.safeParse({ type: 'groups', groupIds: many }).success).toBe(false);
+    expect(scriptRunGroupTargetSchema.safeParse({ type: 'groups', groupIds: many.slice(1) }).success).toBe(true);
+  });
+
+  it('takes as many groups as a run takes devices', () => {
+    expect(SCRIPT_RUN_MAX_GROUPS).toBe(500);
   });
 
   it('rejects non-uuid group ids', () => {

@@ -6,6 +6,7 @@
 export const REMEDIATION_TRIGGER_KINDS = [
   'manual', 'schedule', 'sweep_finding', 'alert', 'monitor',
   'fleet_finding', 'policy', 'automation', 'ticket', 'anomaly', 'api',
+  'wisp_assessment',
 ] as const;
 export type RemediationTriggerKind = (typeof REMEDIATION_TRIGGER_KINDS)[number];
 export interface RemediationTrigger {
@@ -70,4 +71,11 @@ export function alertTriggerKey(configItemName: string | null, ruleId: string | 
 }
 export function monitorTriggerKey(builtinKeyOrId: string): string {
   return buildTriggerKey(['monitor', builtinKeyOrId]);
+}
+/**
+ * Trigger key of a Wisp assessment proposal: groups every proposal raised for
+ * one concern. A proposal with no concern has no key (`null`), not an empty one.
+ */
+export function wispAssessmentTriggerKey(concernId: string | null): string | null {
+  return concernId?.trim() ? buildTriggerKey(['wisp_assessment', 'concern', concernId]) : null;
 }

@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { upStack, type UpDeps } from './up';
 import { stackProcessEnv } from './compose';
+import { ORG_USERS } from './orgUsers';
 
 // #6443 — the WebAuthn pin can only run after caddy's random port exists, and
 // api must be recreated (not restarted) for it to take effect.
@@ -11,6 +12,7 @@ function recordingDeps(port = 55001, pinned = true) {
     composeUp: () => { calls.push('composeUp'); },
     waitHealthy: (_p, services) => { calls.push(`waitHealthy:${services.join(',')}`); },
     seedDatabase: () => { calls.push('seedDatabase'); },
+    seedOrgUsers: () => { calls.push('seedOrgUsers'); },
     publishedPort: (_p, svc) => { calls.push(`publishedPort:${svc}`); return port; },
     pinWebAuthnForStack: (_w, baseUrl, d) => {
       calls.push(`pin:${baseUrl}`);
@@ -74,5 +76,18 @@ describe('stackProcessEnv (#6443)', () => {
   it('drops exported WEBAUTHN_* so .env.stack wins over the shell', () => {
     const env = stackProcessEnv({ WEBAUTHN_ORIGIN: 'https://shell.invalid', WEBAUTHN_RP_ID: 'shell.invalid', PATH: '/bin' });
     expect(env).toEqual({ PATH: '/bin' });
+  });
+});
+
+describe('upStack org users (#13687)', () => {
+  it('seeds and records the organization sign-ins only with --org-users', () => {
+    const on = recordingDeps();
+    expect(upStack({ ...OPTS, orgUsers: true }, on.deps).orgUsers).toEqual(ORG_USERS);
+    expect(on.calls).toContain('seedOrgUsers');
+  });
+  it('seeds no org user by default, so the admin stays the sole approver', () => {
+    const off = recordingDeps();
+    expect(upStack(OPTS, off.deps).orgUsers).toBeUndefined();
+    expect(off.calls).not.toContain('seedOrgUsers');
   });
 });

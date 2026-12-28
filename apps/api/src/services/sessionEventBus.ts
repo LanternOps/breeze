@@ -1,4 +1,4 @@
-import type { ActionPlanStep, AiAttachState, AiStreamEvent } from '@breeze/shared/types/ai';
+import type { ActionPlanStep, AiAttachState, AiStreamEvent, HelperAiStreamEvent } from '@breeze/shared/types/ai';
 import { AsyncEventQueue } from '../utils/asyncQueue';
 
 type AiTurnModel = NonNullable<AiAttachState['turnModel']>;
@@ -26,7 +26,7 @@ export interface SessionEventBusSnapshot {
   /** Highest seq published so far (0 when none). */
   lastSeq: number;
   /**
-   * Every event up to `lastSeq` (screenshots with `imageBase64` emptied);
+   * Replayable events up to `lastSeq` (screenshots with `imageBase64` emptied);
    * `[]` when `partial`.
    */
   replay: AiStreamEvent[];
@@ -42,6 +42,7 @@ export interface SessionEventBusSnapshot {
 }
 
 type Subscriber =
+  | { kind: 'helper'; queue: AsyncEventQueue<HelperAiStreamEvent> }
   | { kind: 'plain'; queue: AsyncEventQueue<AiStreamEvent> }
   | { kind: 'sequenced'; queue: AsyncEventQueue<SequencedEvent> };
 
@@ -82,7 +83,14 @@ export class SessionEventBus {
   private plan: ActivePlanState | null = null;
 
   /** Subscribe to events. Returns an async iterable. Closes any existing subscription with the same ID. */
-  subscribe(id: string): AsyncIterable<AiStreamEvent> {
+  subscribe(id: string, surface: 'helper'): AsyncIterable<HelperAiStreamEvent>;
+  subscribe(id: string): AsyncIterable<AiStreamEvent>;
+  subscribe(id: string, surface?: 'helper'): AsyncIterable<HelperAiStreamEvent> {
+    if (surface === 'helper') {
+      const queue = new AsyncEventQueue<HelperAiStreamEvent>();
+      this.register(id, { kind: 'helper', queue });
+      return queue;
+    }
     const queue = new AsyncEventQueue<AiStreamEvent>();
     this.register(id, { kind: 'plain', queue });
     return queue;
@@ -116,14 +124,20 @@ export class SessionEventBus {
     }
   }
 
-  /** Stamp the next seq, record the event for attach, and publish it to all subscribers. */
-  publish(event: AiStreamEvent): void {
+  /** Fan out on this turn's stream. A personal proposal is delivered only to live helper subscribers. */
+  publish(event: HelperAiStreamEvent): void {
+    if (event.type === 'request_proposal') {
+      for (const subscriber of this.subscribers.values()) {
+        if (subscriber.kind === 'helper') subscriber.queue.push(event);
+      }
+      return;
+    }
     const seq = ++this.seq;
     this.record(event);
 
     for (const subscriber of this.subscribers.values()) {
-      if (subscriber.kind === 'plain') subscriber.queue.push(event);
-      else subscriber.queue.push({ seq, event });
+      if (subscriber.kind === 'sequenced') subscriber.queue.push({ seq, event });
+      else subscriber.queue.push(event);
     }
   }
 
@@ -225,6 +239,15 @@ export class SessionEventBus {
 
   get lastSeq(): number {
     return this.seq;
+  }
+
+  hasHelperSubscriber(): boolean {
+    // The Assist stream ends at the queued done event.
+    if (this.doneSeen) return false;
+    for (const subscriber of this.subscribers.values()) {
+      if (subscriber.kind === 'helper') return true;
+    }
+    return false;
   }
 
   get subscriberCount(): number {

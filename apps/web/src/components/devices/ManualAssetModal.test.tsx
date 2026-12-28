@@ -1,8 +1,8 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import ManualAssetModal from './ManualAssetModal';
-import type { Device } from './DeviceList';
+import type { Device } from './deviceTypes';
 import { fetchWithAuth, handleSessionExpired } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
 
@@ -148,6 +148,45 @@ describe('ManualAssetModal — edit + link control', () => {
     expect(screen.getByTestId('manual-asset-link-device-select')).toBeInTheDocument();
   });
 
+  it('links to a device the list behind it never loaded: the server searches in the organization', async () => {
+    fetchMock.mockImplementation(async (input: string | URL | Request, init?: RequestInit) => {
+      if (String(input) !== '/devices/query') return jsonResponse({ data: [], success: true });
+      const query = JSON.parse(String(init?.body));
+      const found = query.class === 'agent' && query.search === 'far';
+      return jsonResponse({
+        data: found ? [{ rowId: 'agent:far-1', id: 'far-1', class: 'agent', hostname: 'far-away' }] : [{ rowId: 'x:1', id: '1', class: query.class, hostname: 'near' }],
+        pagination: { page: 1, pageSize: 25, total: found ? 1 : 140 },
+      });
+    });
+    renderModal({ existing: EXISTING, sites: ONE_SITE });
+    // Says what it leaves out.
+    await waitFor(() => expect(screen.getByTestId('manual-asset-link-device-note')).toHaveTextContent('Shows 1 of 140'));
+    fireEvent.change(screen.getByTestId('manual-asset-link-device-search'), { target: { value: 'far' } });
+    await screen.findByRole('option', { name: 'far-away' });
+    const scopes = fetchMock.mock.calls.filter(([u]) => String(u) === '/devices/query').map(([, init]) => JSON.parse(String(init?.body)).scope);
+    expect(scopes.every((scope) => scope.orgIds.length === 1 && scope.orgIds[0] === ORG_ID)).toBe(true);
+    fireEvent.change(screen.getByTestId('manual-asset-link-device-select'), { target: { value: 'far-1' } });
+    fireEvent.click(screen.getByTestId('manual-asset-link-device-button'));
+    await waitFor(() => {
+      const call = fetchMock.mock.calls.find(([u, init]) => String(u).includes('/link') && init?.method === 'POST');
+      expect(JSON.parse(String(call?.[1]?.body))).toEqual({ deviceId: 'far-1' });
+    });
+  });
+
+  it('says that the list could not be read, and reads it again', async () => {
+    let refuse = true;
+    fetchMock.mockImplementation(async (input: string | URL | Request) =>
+      String(input) === '/devices/query' && refuse
+        ? jsonResponse({}, false, 500)
+        : jsonResponse({ data: [], pagination: { page: 1, pageSize: 25, total: 0 } }));
+    renderModal({ existing: EXISTING, sites: ONE_SITE });
+    const note = screen.getByTestId('manual-asset-link-asset-note');
+    await waitFor(() => expect(note).toHaveTextContent('could not be read'));
+    refuse = false;
+    fireEvent.click(within(note).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(note).toHaveTextContent('No match in this organization.'));
+  });
+
   it('shows "Linked to" and an Unlink button when already linked', () => {
     const linkedTarget: Device = { ...EXISTING, id: 'agent-1', deviceClass: 'agent', hostname: 'win-box', displayName: undefined };
     renderModal({
@@ -165,5 +204,39 @@ describe('ManualAssetModal — edit + link control', () => {
     expect(screen.getByTestId('manual-asset-serial')).toHaveValue('SN-1');
     expect(screen.getByTestId('manual-asset-tag')).toHaveValue('TAG-1');
     expect(screen.getByTestId('manual-asset-location')).toHaveValue('Closet B');
+  });
+});
+
+// #13578: DevicesPage keeps this modal mounted while closed. The contacts read
+// must wait for the modal to open, or every Devices page load asks for the
+// org's contacts (a 403 for a caller without organizations:read).
+describe('ManualAssetModal — contacts load only when open', () => {
+  function element(isOpen: boolean) {
+    return (
+      <ManualAssetModal
+        isOpen={isOpen}
+        onClose={vi.fn()}
+        onSaved={vi.fn()}
+        organizationId={ORG_ID}
+        orgs={ORGS}
+        sites={ONE_SITE}
+        existing={null}
+        linkableDevices={[]}
+      />
+    );
+  }
+  const contactCalls = () => fetchMock.mock.calls.filter(([url]) => String(url).includes('/contacts'));
+
+  it('makes no contacts request while closed', async () => {
+    render(element(false));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(contactCalls()).toHaveLength(0);
+  });
+
+  it('loads the org contacts once it opens', async () => {
+    const { rerender } = render(element(false));
+    rerender(element(true));
+    await waitFor(() => expect(contactCalls()).toHaveLength(1));
+    expect(String(contactCalls()[0]![0])).toBe(`/orgs/organizations/${ORG_ID}/contacts?limit=200`);
   });
 });

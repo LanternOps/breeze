@@ -45,6 +45,8 @@ const entrySchema = z
     surfaces: z.array(surfaceSchema).min(1),
     replacement: z.string().min(1),
     deprecatedIn: releaseVersion,
+    /** UTC deprecation date; the `Deprecation` header (RFC 9745) carries it. */
+    deprecatedOn: isoDate.optional(),
     deprecationBehaviour: z.string().min(1),
     earliestRemovalDate: isoDate,
     /** Null while the removal has not shipped in any version yet. */

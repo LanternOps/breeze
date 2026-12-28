@@ -8,8 +8,7 @@
   },
   "peripheralActivityLog": {
     "errors": {
-      "fetch": "Etkinlik getirilemedi",
-      "generic": "Bir hata oluştu"
+      "fetch": "Etkinlik getirilemedi"
     },
     "allEvents": "Tüm Etkinlikler",
     "events": {
@@ -36,8 +35,7 @@
   },
   "peripheralPoliciesList": {
     "errors": {
-      "fetch": "Politikalar getirilemedi",
-      "generic": "Bir hata oluştu"
+      "fetch": "Politikalar getirilemedi"
     },
     "allClasses": "Tüm Sınıflar",
     "classes": {

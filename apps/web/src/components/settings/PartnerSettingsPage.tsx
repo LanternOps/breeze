@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { usePageHistory } from '@/lib/usePageHistory';
 import { Building2, Loader2, Save } from 'lucide-react';
 import EmailTemplatesTab from './EmailTemplatesTab';
 import SettingsSectionNav from './SettingsSectionNav';
@@ -6,7 +7,7 @@ import { useAuthStore } from '../../stores/auth';
 import { useCallerVerificationEnabled } from '../../lib/useCallerVerificationEnabled';
 import { useFeaturesStore } from '../../stores/featuresStore';
 import { PartnerCallerVerificationPolicy } from '../callerVerification/CallerVerificationPolicyForm';
-import { getJwtClaims } from '../../lib/authScope';
+import { useJwtClaims } from '../../lib/authScope';
 import { useOrgStore } from '../../stores/orgStore';
 import PartnerSecurityTab from './PartnerSecurityTab';
 import PartnerNotificationsTab from './PartnerNotificationsTab';
@@ -30,6 +31,7 @@ import { useTranslation } from 'react-i18next';
 import MfaPolicyOffBanner from '../auth/MfaPolicyOffBanner';
 import { isTabVisible } from './sendingDomains/domainView';
 import { TAB_BY_KEY, tabFromHash, visibleTabGroups, type TabKey } from './partnerSettings/tabRegistry';
+import { isFeatureHiddenForViewer } from '../../lib/featureMaturity';
 import { usePartnersMeUnit } from './partnerSettings/usePartnersMeUnit';
 import { isUnitValid, type SaveUnit } from './partnerSettings/saveUnits';
 import { usePartnerSettingsSave } from './partnerSettings/usePartnerSettingsSave';
@@ -55,11 +57,20 @@ import { usePartnerInheritanceUi } from './partnerSettings/usePartnerInheritance
 export { runPartnerSave } from './partnerSettings/usePartnersMeUnit';
 
 export default function PartnerSettingsPage() {
+  usePageHistory();
   const { t } = useTranslation('settings');
   const { currentPartnerId, isLoading: contextLoading, adoptPartnerId } = useOrgStore();
   const me = usePartnersMeUnit();
   const { partner, state, update, loading, error } = me;
-  const [activeTab, setActiveTab] = useState<TabKey>('company');
+  const [requestedTab, setActiveTab] = useState<TabKey>('company');
+  // Hidden features the server previews. A tab of a hidden, un-previewed
+  // feature never renders, whether reached from the rail or a `#hash` deep
+  // link: the page shows the default tab instead (derived, so its panel never
+  // mounts even for one render).
+  const previewFeatures = useFeaturesStore(s => s.previewFeatures);
+  const requestedFeature = TAB_BY_KEY[requestedTab].feature;
+  const activeTab: TabKey =
+    requestedFeature && isFeatureHiddenForViewer(requestedFeature, previewFeatures) ? 'company' : requestedTab;
   // A status-line link asks for a field to be focused once its tab has rendered.
   const [focusRequest, setFocusRequest] = useState<string | null>(null);
   const canManagePartnerWide = useAuthStore(s => s.user?.canManagePartnerWide) !== false;
@@ -96,6 +107,9 @@ export default function PartnerSettingsPage() {
   // the form mid-edit (#9949). Only a partner change reloads; Retry calls
   // `load` directly.
   const loadedPartnerRef = useRef<string | null>(null);
+  const jwt = useJwtClaims();
+  const tokenKnown = jwt.status === 'resolved';
+  const tokenPartnerId = jwt.status === 'resolved' && jwt.claims.scope === 'partner' ? jwt.claims.partnerId : null;
   useEffect(() => {
     if (currentPartnerId) {
       if (loadedPartnerRef.current === currentPartnerId) return;
@@ -110,15 +124,15 @@ export default function PartnerSettingsPage() {
     // adoptPartnerId, NOT setPartner: setPartner resets the org selection and
     // the subsequent auto-select snapped scope to the first org — visiting
     // this page silently hijacked the user's chosen context.
-    // getJwtClaims returns all-null on a missing/undecodable token, so the
-    // access-denied fall-through below covers those cases too.
-    const { scope, partnerId } = getJwtClaims();
-    if (scope === 'partner' && partnerId) {
-      adoptPartnerId(partnerId);
+    // An undecodable token has all-null claims, so the access-denied
+    // fall-through below covers it too; without a token yet, nothing is known.
+    if (!tokenKnown) return;
+    if (tokenPartnerId) {
+      adoptPartnerId(tokenPartnerId);
       return; // Re-render will follow with currentPartnerId set
     }
     markNoPartner(); // JWT confirms non-partner scope; show access denied
-  }, [currentPartnerId, contextLoading, load, markNoPartner, adoptPartnerId]);
+  }, [currentPartnerId, contextLoading, load, markNoPartner, adoptPartnerId, tokenKnown, tokenPartnerId]);
 
   // Deep-link support: open the tab named in the URL hash on mount (e.g.
   // `/settings/partner#security`). Seeded SSR-safe via the 'company' default above; the hash is
@@ -164,8 +178,8 @@ export default function PartnerSettingsPage() {
   // Registry hash resolution is independent of visibility, so `#sending-domains`
   // and `#caller-verification` keep resolving; visibility trims the rendered nav.
   const visibleGroups = useMemo(
-    () => visibleTabGroups({ sendingDomains: sendingDomainsVisible, callerVerification: callerVerificationVisible }),
-    [sendingDomainsVisible, callerVerificationVisible]
+    () => visibleTabGroups({ sendingDomains: sendingDomainsVisible, callerVerification: callerVerificationVisible, previewFeatures }),
+    [sendingDomainsVisible, callerVerificationVisible, previewFeatures]
   );
 
   // A bookmark to a tab this instance hides falls back to Company — but only
@@ -351,7 +365,7 @@ export default function PartnerSettingsPage() {
                   onEmailSignatureChange={v => update('emailSignature', v)}
                   onNameChange={v => update('companyName', v)}
                   onAddressChange={v => update('address', v)}
-                  onContactChange={c => update('contact', { name: c.name || '', email: c.email || '', phone: c.phone || '', website: c.website || '' })}
+                  onContactChange={c => update('contact', c)}
                 />, 'space-y-6'
             )}
 

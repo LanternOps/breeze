@@ -57,6 +57,30 @@ describe('talkToWispAbout', () => {
     expect(h.addWispLink).toHaveBeenCalledWith('thread-1', { kind: target.kind, id: target.id, orgId: target.orgId });
   });
 
+  it("prefills the caller's own draft when the target carries one (a concern card's Discuss)", async () => {
+    expect(await useAiStore.getState().talkToWispAbout({ ...target, draft: "Let's work on this concern: disk almost full" })).toBe('opened');
+    expect(useAiStore.getState()).toMatchObject({ composerDraft: "Let's work on this concern: disk almost full", composerFocusRequest: 1 });
+  });
+
+  it("a plain chat (no grant) prefills the caller's own draft too", async () => {
+    h.activeThreadFor.mockResolvedValue(null);
+    expect(await useAiStore.getState().talkToWispAbout({ ...target, draft: 'My draft' })).toBe('no_grant');
+    expect(useAiStore.getState()).toMatchObject({ wisp: null, composerDraft: 'My draft' });
+  });
+
+  it('a second talk replaces the draft the first one prefilled when nobody touched it', async () => {
+    await useAiStore.getState().talkToWispAbout({ ...target, draft: 'About concern A' });
+    await useAiStore.getState().talkToWispAbout({ ...target, id: 'ticket-2', draft: 'About concern B' });
+    expect(useAiStore.getState()).toMatchObject({ composerDraft: 'About concern B', composerFocusRequest: 2 });
+  });
+
+  it('a second talk keeps a prefilled draft the user has edited', async () => {
+    await useAiStore.getState().talkToWispAbout({ ...target, draft: 'About concern A' });
+    useAiStore.getState().setComposerDraft('About concern A, and reboot it tonight');
+    await useAiStore.getState().talkToWispAbout({ ...target, id: 'ticket-2', draft: 'About concern B' });
+    expect(useAiStore.getState().composerDraft).toBe('About concern A, and reboot it tonight');
+  });
+
   it('keeps an existing draft, including text typed while pinning', async () => {
     h.addWispLink.mockImplementation(async () => { useAiStore.getState().setComposerDraft('Existing draft'); return { id: 'link-1' }; });
     await useAiStore.getState().talkToWispAbout(target);

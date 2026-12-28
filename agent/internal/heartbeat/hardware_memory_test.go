@@ -39,8 +39,8 @@ func captureHardwarePUT(t *testing.T) (*httptest.Server, chan map[string]json.Ra
 	return server, received
 }
 
-func newMemoryHWTestHeartbeat(serverURL string) *Heartbeat {
-	h := NewWithVersion(&config.Config{AgentID: "agent-1", AuthToken: "token", ServerURL: serverURL}, "1.2.3", nil, nil)
+func newMemoryHWTestHeartbeat(t *testing.T, serverURL string) *Heartbeat {
+	h := newFullHeartbeat(t, &config.Config{AgentID: "agent-1", AuthToken: "token", ServerURL: serverURL}, "1.2.3", nil, nil)
 	h.hardwareCollectFn = func() (*collectors.HardwareInfo, error) {
 		return &collectors.HardwareInfo{CPUModel: "Test CPU", CPUCores: 4, CPUThreads: 8, RAMTotalMB: 32768, DiskTotalGB: 512}, nil
 	}
@@ -60,7 +60,7 @@ func awaitHardware(t *testing.T, ch chan map[string]json.RawMessage) map[string]
 
 func TestSendHardwareInventoryIncludesMemory(t *testing.T) {
 	server, received := captureHardwarePUT(t)
-	h := newMemoryHWTestHeartbeat(server.URL)
+	h := newMemoryHWTestHeartbeat(t, server.URL)
 	slots := 2
 	capMb := 16384
 	h.memoryCollectFn = func() (*collectors.MemoryInfo, error) {
@@ -96,7 +96,7 @@ func TestSendHardwareInventoryOmitsMemoryOnError(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			server, received := captureHardwarePUT(t)
-			h := newMemoryHWTestHeartbeat(server.URL)
+			h := newMemoryHWTestHeartbeat(t, server.URL)
 			h.memoryCollectFn = fn
 
 			h.sendHardwareInventory()
@@ -114,7 +114,7 @@ func TestSendHardwareInventoryOmitsMemoryOnError(t *testing.T) {
 
 func TestSendHardwareInventoryMemoryTimeoutStillSendsBase(t *testing.T) {
 	server, received := captureHardwarePUT(t)
-	h := newMemoryHWTestHeartbeat(server.URL)
+	h := newMemoryHWTestHeartbeat(t, server.URL)
 	release := make(chan struct{})
 	t.Cleanup(func() { close(release) })
 	h.memoryCollectFn = func() (*collectors.MemoryInfo, error) {
@@ -136,7 +136,7 @@ func TestSendHardwareInventoryMemoryTimeoutStillSendsBase(t *testing.T) {
 // A base hardware failure still aborts the send: memory never goes out alone.
 func TestSendHardwareInventoryHardwareErrorSendsNothing(t *testing.T) {
 	server, received := captureHardwarePUT(t)
-	h := newMemoryHWTestHeartbeat(server.URL)
+	h := newMemoryHWTestHeartbeat(t, server.URL)
 	h.hardwareCollectFn = func() (*collectors.HardwareInfo, error) { return nil, errors.New("gopsutil failed") }
 	memCalled := false
 	h.memoryCollectFn = func() (*collectors.MemoryInfo, error) { memCalled = true; return nil, nil }
@@ -156,7 +156,7 @@ func TestSendHardwareInventoryHardwareErrorSendsNothing(t *testing.T) {
 // every other HardwareInfo field (#8318 reinstall hints).
 func TestSendHardwareInventoryIncludesSystemUUID(t *testing.T) {
 	server, received := captureHardwarePUT(t)
-	h := newMemoryHWTestHeartbeat(server.URL)
+	h := newMemoryHWTestHeartbeat(t, server.URL)
 	h.hardwareCollectFn = func() (*collectors.HardwareInfo, error) {
 		return &collectors.HardwareInfo{CPUModel: "Test CPU", SystemUUID: "4c4c4544-0042-3510-8051-b4c04f4d3132"}, nil
 	}

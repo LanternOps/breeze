@@ -54,12 +54,15 @@ vi.mock('./mobileDeviceBlocked', () => ({
   getBoundMobileDeviceBlock: vi.fn(async () => null),
   mobileDeviceBlockedResponse: vi.fn(),
 }));
-vi.mock('../db', () => ({
-  runOutsideDbContext: vi.fn((fn: () => unknown) => fn()),
-  db: { select: mocks.dbSelect },
-  withDbAccessContext: vi.fn(async (_context: unknown, fn: () => unknown) => fn()),
-  withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
-}));
+vi.mock('../db', () => {
+  const dbMock = {
+    runOutsideDbContext: vi.fn((fn: () => unknown) => fn()),
+    db: { select: mocks.dbSelect },
+    withDbAccessContext: vi.fn(async (_context: unknown, fn: () => unknown) => fn()),
+    withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
+  };
+  return { ...dbMock, withRequestDbAccessContext: dbMock.withDbAccessContext };
+});
 
 import { readFileSync } from 'node:fs';
 import { authMiddleware } from './auth';

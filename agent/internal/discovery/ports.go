@@ -1,13 +1,14 @@
 package discovery
 
 import (
+	"context"
 	"fmt"
 	"net"
 	"sort"
 	"sync"
 	"time"
 
-	"github.com/breeze-rmm/agent/internal/observability"
+	"github.com/breeze-rmm/agent/internal/netguard"
 )
 
 // PortRange defines a range of ports to scan.
@@ -18,6 +19,11 @@ type PortRange struct {
 
 // ScanPorts scans TCP ports for the provided targets.
 func ScanPorts(targets []net.IP, portRanges []PortRange, timeout time.Duration, workers int) map[string][]OpenPort {
+	return scanPortsWith(context.Background(), nil, targets, portRanges, timeout, workers)
+}
+
+// scanPortsWith stops when ctx is done; what it returns then is incomplete.
+func scanPortsWith(ctx context.Context, b *netguard.Binding, targets []net.IP, portRanges []PortRange, timeout time.Duration, workers int) map[string][]OpenPort {
 	results := make(map[string][]OpenPort)
 	if len(targets) == 0 || len(portRanges) == 0 {
 		return results
@@ -37,9 +43,12 @@ func ScanPorts(targets []net.IP, portRanges []PortRange, timeout time.Duration, 
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			defer observability.Recoverer("discovery.portWorker")
 			for job := range jobs {
-				if scanPort(job.IP, job.Port, timeout) {
+				open := false
+				runProbe("discovery.portWorker", b != nil, func() {
+					open = mayProbe(ctx, b, timeout) && scanPort(ctx, b, job.IP, job.Port, timeout)
+				})
+				if open {
 					service := identifyService(job.Port)
 					mu.Lock()
 					results[job.IP.String()] = append(results[job.IP.String()], OpenPort{Port: job.Port, Service: service})
@@ -49,10 +58,15 @@ func ScanPorts(targets []net.IP, portRanges []PortRange, timeout time.Duration, 
 		}()
 	}
 
+produce:
 	for _, target := range targets {
 		for _, portRange := range portRanges {
 			for port := portRange.Start; port <= portRange.End; port++ {
-				jobs <- portJob{IP: target, Port: port}
+				select {
+				case jobs <- portJob{IP: target, Port: port}:
+				case <-ctx.Done():
+					break produce
+				}
 			}
 		}
 	}
@@ -75,9 +89,9 @@ type portJob struct {
 	Port int
 }
 
-func scanPort(ip net.IP, port int, timeout time.Duration) bool {
+func scanPort(ctx context.Context, b *netguard.Binding, ip net.IP, port int, timeout time.Duration) bool {
 	address := net.JoinHostPort(ip.String(), fmt.Sprintf("%d", port))
-	conn, err := net.DialTimeout("tcp", address, timeout)
+	conn, err := openers.dialTCP(ctx, b, address, timeout)
 	if err != nil {
 		return false
 	}

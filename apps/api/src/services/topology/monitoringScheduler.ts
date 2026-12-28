@@ -134,7 +134,10 @@ async function claimPolicySlot(ctx: TopologyRequestContext, snapshot: PolicyRow,
   if (drift) return { kind: 'disarm', reason: drift };
   const contexts = topologyPolicyRoutingContextsSchema.safeParse(row.routingContexts);
   const state = topologyPolicyAlertStateSchema.safeParse(row.alertState);
-  if (!contexts.success || !contexts.data.length || !state.success) return { kind: 'disarm', reason: 'runtime_state_invalid' };
+  // The slot is computed from the interval, so it must be a number of seconds.
+  const seconds: unknown = definition?.intervalSeconds;
+  const intervalValid = (typeof seconds === 'number' || typeof seconds === 'string') && Number(seconds) > 0 && Number(seconds) <= 86_400;
+  if (!intervalValid || !contexts.success || !contexts.data.length || !state.success) return { kind: 'disarm', reason: 'runtime_state_invalid' };
 
   const policyRevision = row.revision.toString();
   const intervalMs = definition.intervalSeconds * 1000;

@@ -78,6 +78,7 @@ const compile = (cond: unknown) => dialect.sqlToQuery(cond as SQL);
 
 function ceiling(orgIds: string[], o: Partial<GrantCeiling> = {}): GrantCeiling {
   return {
+    assessmentAutonomy: { pinned: null, live: 'ask' },
     grantId: 'g1',
     revisionId: 'r1',
     partnerId: PARTNER,

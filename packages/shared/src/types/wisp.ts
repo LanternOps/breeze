@@ -11,7 +11,7 @@
  */
 import type { WispBriefSchedule } from '../validators/wispNudgePreferences';
 import type { ActivityItem, BriefSection, CurrentActivity } from './wispActivity';
-import type { Concern, ConcernSubjectKind } from './wispConcerns';
+import type { Concern, ConcernSubjectKind, WispNeedsYouCount } from './wispConcerns';
 
 export const WISP_ENTITY_KINDS = [
   'ticket',
@@ -83,6 +83,21 @@ export type WispThreadLink = {
   createdAt: string;
 };
 
+/** The kinds `POST /wisp/thread/:id/mentions` finds by name in Wisp's own text. */
+export type WispMentionKind = Extract<WispEntityKind, 'device' | 'ticket' | 'organization'>;
+
+/** One name in Wisp's text and the single visible object it belongs to. */
+export type WispMention = {
+  /** The name exactly as the text writes it. */
+  name: string;
+  kind: WispMentionKind;
+  id: string;
+  /** Same-origin path (`wispEntityHref`). */
+  href: string;
+  label: string;
+  status: string | null;
+};
+
 /**
  * Same-origin page for an entity. Ids are path-encoded so a malformed id can
  * never leave its segment. `orgId` is accepted for kinds whose page needs it.
@@ -137,6 +152,11 @@ export interface WispThreadGrantSummary {
   unattendedReads: boolean;
   /** #10973: the current revision pins the switch, whether or not it is on now. */
   unattendedReadsPinned: boolean;
+  /**
+   * The second consent on that switch: named event logs besides Security. False
+   * on a grant switched on before it existed, until its owner confirms it.
+   */
+  unattendedEventLogs: boolean;
   /** #10390: a closed session's summary is also written by the model, charged to this grant's budget. */
   summaryRefine: boolean;
 }
@@ -172,6 +192,8 @@ export interface WispHomePayload {
   brief: { sentAt: string; sections: BriefSection[] } | null;
   /** Open + snoozed concerns, approvals first then severity, capped at 50. */
   needsYou: Concern[];
+  /** #12946: the server's count of what needs you (uncapped, rollups folded); the rail shows this, not `needsYou.length`. */
+  needsYouCount: WispNeedsYouCount;
   activity: { items: ActivityItem[]; nextCursor: string | null };
   current: CurrentActivity;
   links: WispThreadLink[];

@@ -20,13 +20,23 @@ const mockCatalogTable = vi.hoisted(() => ({
   updatedAt: 'thirdPartyPackageCatalog.updatedAt',
 }));
 
+const mockPatchesTable = vi.hoisted(() => ({
+  id: 'patches.id',
+  severity: 'patches.severity',
+  category: 'patches.category',
+  cveIds: 'patches.cveIds',
+  curatedCatalogId: 'patches.curatedCatalogId',
+  updatedAt: 'patches.updatedAt',
+}));
+
 const mockReleaseTestsTable = vi.hoisted(() => ({
   id: 'thirdPartyReleaseTests.id',
   catalogId: 'thirdPartyReleaseTests.catalogId',
   status: 'thirdPartyReleaseTests.status',
 }));
 
-const mockEnqueue = vi.hoisted(() => vi.fn());
+const mockSettle = vi.hoisted(() => vi.fn());
+const mockClaim = vi.hoisted(() => vi.fn());
 const mockExecute = vi.hoisted(() => vi.fn());
 const mockInvalidate = vi.hoisted(() => vi.fn());
 
@@ -58,15 +68,19 @@ vi.mock('../../db', () => ({
     update: vi.fn(),
     delete: vi.fn(),
   },
+  // No request transaction in these tests: deferred work runs at once.
+  runAfterDbContextCommit: vi.fn((_label: string, work: () => unknown) => { void work(); }),
 }));
 
 vi.mock('../../db/schema', () => ({
   thirdPartyPackageCatalog: mockCatalogTable,
   thirdPartyReleaseTests: mockReleaseTestsTable,
+  patches: mockPatchesTable,
 }));
 
 vi.mock('../../jobs/wingetReleaseTestWorker', () => ({
-  enqueueWingetReleaseTest: mockEnqueue,
+  settleStrandedReleaseTests: mockSettle,
+  claimReleaseTest: mockClaim,
   executeWingetReleaseTest: mockExecute,
 }));
 
@@ -166,16 +180,6 @@ function deleteReturning(rows: Array<{ id: string }>) {
   };
 }
 
-function inflightSelect(rows: Array<{ id: string }>) {
-  return {
-    from: vi.fn().mockReturnValue({
-      where: vi.fn().mockReturnValue({
-        limit: vi.fn().mockResolvedValue(rows),
-      }),
-    }),
-  };
-}
-
 describe('third-party catalog operations routes', () => {
   let app: Hono;
 
@@ -244,8 +248,8 @@ describe('third-party catalog operations routes', () => {
 
       expect(res.status).toBe(403);
       expect(await res.text()).toContain('MFA required');
-      expect(db.select).not.toHaveBeenCalled();
-      expect(mockEnqueue).not.toHaveBeenCalled();
+      expect(mockSettle).not.toHaveBeenCalled();
+      expect(mockClaim).not.toHaveBeenCalled();
     });
   });
 
@@ -338,6 +342,60 @@ describe('third-party catalog operations routes', () => {
     expect(set.mock.calls[0]?.[0]).not.toHaveProperty('source');
   });
 
+  it('clears the classification of the patch rows an entry described when its package key changes', async () => {
+    const calls: string[] = [];
+    vi.mocked(db.select).mockReturnValueOnce({
+      from: () => ({ where: () => ({ limit: () => Promise.resolve([{ source: 'third_party', packageId: 'Mozilla.Firefox' }]) }) }),
+    } as never);
+    const patchWhere = vi.fn().mockResolvedValue(undefined);
+    const patchSet = vi.fn().mockReturnValue({ where: patchWhere });
+    vi.mocked(db.update).mockImplementation(((table: unknown) => {
+      if (table === mockPatchesTable) {
+        calls.push('update patches');
+        return { set: patchSet };
+      }
+      calls.push('update entry');
+      return updateReturning([catalogRow({ packageId: 'Other.Package' })]);
+    }) as never);
+
+    const res = await app.request('/third-party-catalog/22222222-2222-4222-8222-222222222222', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ packageId: 'Other.Package', friendlyName: 'Other Package' }),
+    });
+
+    expect(res.status).toBe(200);
+    expect(calls).toEqual(['update patches', 'update entry']);
+    expect(patchSet).toHaveBeenCalledWith(expect.objectContaining({
+      severity: 'unknown', category: null, cveIds: null, curatedCatalogId: null,
+    }));
+    expect(patchWhere).toHaveBeenCalledWith({
+      op: 'eq', left: 'patches.curatedCatalogId', right: '22222222-2222-4222-8222-222222222222',
+    });
+    vi.mocked(db.update).mockReset();
+  });
+
+  it('leaves the patch rows alone when an edit keeps the package key', async () => {
+    vi.mocked(db.select).mockReturnValueOnce({
+      from: () => ({ where: () => ({ limit: () => Promise.resolve([{ source: 'third_party', packageId: 'Mozilla.Firefox' }]) }) }),
+    } as never);
+    const tables: unknown[] = [];
+    vi.mocked(db.update).mockImplementation(((table: unknown) => {
+      tables.push(table);
+      return updateReturning([catalogRow({})]);
+    }) as never);
+
+    const res = await app.request('/third-party-catalog/22222222-2222-4222-8222-222222222222', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ packageId: 'Mozilla.Firefox', friendlyName: 'Firefox' }),
+    });
+
+    expect(res.status).toBe(200);
+    expect(tables).not.toContain(mockPatchesTable);
+    vi.mocked(db.update).mockReset();
+  });
+
   it('returns 404 when patching a missing catalog item', async () => {
     vi.mocked(db.update).mockReturnValueOnce(updateReturning([]) as never);
 
@@ -354,6 +412,9 @@ describe('third-party catalog operations routes', () => {
   });
 
   it('deletes an existing catalog item', async () => {
+    vi.mocked(db.update).mockReturnValueOnce({
+      set: vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(undefined) }),
+    } as never);
     vi.mocked(db.delete).mockReturnValueOnce(deleteReturning([
       { id: '22222222-2222-4222-8222-222222222222' },
     ]) as never);
@@ -366,99 +427,127 @@ describe('third-party catalog operations routes', () => {
     expect(await res.json()).toEqual({ deleted: true });
   });
 
+  it('clears the classification the deleted entry gave its patch rows, before the entry goes', async () => {
+    const calls: string[] = [];
+    const patchWhere = vi.fn().mockResolvedValue(undefined);
+    const patchSet = vi.fn().mockReturnValue({ where: patchWhere });
+    vi.mocked(db.update).mockImplementationOnce(((table: unknown) => {
+      calls.push(table === mockPatchesTable ? 'update patches' : 'update other');
+      return { set: patchSet };
+    }) as never);
+    vi.mocked(db.delete).mockImplementationOnce((() => {
+      calls.push('delete entry');
+      return deleteReturning([{ id: '22222222-2222-4222-8222-222222222222' }]);
+    }) as never);
+
+    const res = await app.request('/third-party-catalog/22222222-2222-4222-8222-222222222222', {
+      method: 'DELETE',
+    });
+
+    expect(res.status).toBe(200);
+    expect(calls).toEqual(['update patches', 'delete entry']);
+    expect(patchSet).toHaveBeenCalledWith(expect.objectContaining({
+      severity: 'unknown',
+      category: null,
+      cveIds: null,
+      curatedCatalogId: null,
+    }));
+    expect(patchWhere).toHaveBeenCalledWith({
+      op: 'eq',
+      left: 'patches.curatedCatalogId',
+      right: '22222222-2222-4222-8222-222222222222',
+    });
+  });
+
   describe('POST /:id/test', () => {
     const CATALOG_ID = '44444444-4444-4444-8444-444444444444';
+    const CLAIMED_AT = new Date('2026-12-01T00:00:00.000Z');
 
+    // The settle/claim SQL is proven on real Postgres in
+    // src/__tests__/integration/thirdPartyReleaseTestGuard.integration.test.ts;
+    // these cases pin the route's mapping of each outcome.
     beforeEach(() => {
-      mockEnqueue.mockReset();
+      mockSettle.mockReset();
+      mockClaim.mockReset();
       mockExecute.mockReset();
+      mockSettle.mockResolvedValue([]);
       mockExecute.mockResolvedValue(undefined);
     });
+
+    function trigger(body: unknown) {
+      return app.request(`/third-party-catalog/${CATALOG_ID}/test`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+    }
 
     it('returns 403 without platform admin access', async () => {
       mockPlatformAdminState.isPlatformAdmin = false;
 
-      const res = await app.request(`/third-party-catalog/${CATALOG_ID}/test`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ version: '121.0' }),
-      });
+      const res = await trigger({ version: '121.0' });
 
       expect(res.status).toBe(403);
-      expect(mockEnqueue).not.toHaveBeenCalled();
+      expect(mockClaim).not.toHaveBeenCalled();
     });
 
     it('returns 400 when catalog entry not found / not breeze-tested', async () => {
-      vi.mocked(db.select).mockReturnValueOnce(inflightSelect([]) as never);
-      mockEnqueue.mockResolvedValueOnce({ testId: null, alreadyExisted: false });
+      mockClaim.mockResolvedValueOnce({ kind: 'not_testable' });
 
-      const res = await app.request(`/third-party-catalog/${CATALOG_ID}/test`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ version: '121.0' }),
-      });
+      const res = await trigger({ version: '121.0' });
 
       expect(res.status).toBe(400);
       const body = await res.json();
       expect(body.error).toBe('cannot enqueue test');
-      expect(mockEnqueue).toHaveBeenCalledWith({ catalogId: CATALOG_ID, version: '121.0' });
+      expect(mockClaim).toHaveBeenCalledWith({ catalogId: CATALOG_ID, version: '121.0' });
+      expect(mockExecute).not.toHaveBeenCalled();
     });
 
-    it('returns 202 with body shape on happy path', async () => {
-      vi.mocked(db.select).mockReturnValueOnce(inflightSelect([]) as never);
-      mockEnqueue.mockResolvedValueOnce({ testId: 'test-1', alreadyExisted: false });
+    it('settles stranded tests, claims, and starts the run (202)', async () => {
+      mockSettle.mockResolvedValueOnce(['stranded-1']);
+      mockClaim.mockResolvedValueOnce({ kind: 'claimed', testId: 'test-1', claimedAt: CLAIMED_AT, alreadyExisted: false });
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
-      const res = await app.request(`/third-party-catalog/${CATALOG_ID}/test`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ version: '121.0' }),
-      });
+      const res = await trigger({ version: '121.0' });
 
       expect(res.status).toBe(202);
       expect(await res.json()).toEqual({ testId: 'test-1', alreadyExisted: false });
-      expect(mockExecute).toHaveBeenCalledWith({ testId: 'test-1' });
+      expect(mockSettle).toHaveBeenCalledWith(CATALOG_ID);
+      expect(mockSettle.mock.invocationCallOrder[0]).toBeLessThan(mockClaim.mock.invocationCallOrder[0]!);
+      expect(mockExecute).toHaveBeenCalledWith({ testId: 'test-1', claimedAt: CLAIMED_AT });
+      expect(warnSpy).toHaveBeenCalledWith(
+        expect.stringContaining('settled stranded tests'),
+        { catalogId: CATALOG_ID, testIds: ['stranded-1'] }
+      );
+      warnSpy.mockRestore();
     });
 
-    it('returns 409 when a test is already queued/running', async () => {
-      vi.mocked(db.select).mockReturnValueOnce(
-        inflightSelect([{ id: 'existing-test-id' }]) as never
-      );
+    it('returns 409 when a test is already running', async () => {
+      mockClaim.mockResolvedValueOnce({ kind: 'in_progress', testId: 'existing-test-id' });
 
-      const res = await app.request(`/third-party-catalog/${CATALOG_ID}/test`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ version: '121.0' }),
-      });
+      const res = await trigger({ version: '121.0' });
 
       expect(res.status).toBe(409);
       expect(await res.json()).toEqual({
         error: 'test already in progress',
         testId: 'existing-test-id',
       });
-      expect(mockEnqueue).not.toHaveBeenCalled();
       expect(mockExecute).not.toHaveBeenCalled();
     });
 
     it('returns 400 for malformed version (empty string)', async () => {
-      const res = await app.request(`/third-party-catalog/${CATALOG_ID}/test`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ version: '' }),
-      });
+      const res = await trigger({ version: '' });
 
       expect(res.status).toBe(400);
-      expect(mockEnqueue).not.toHaveBeenCalled();
+      expect(mockSettle).not.toHaveBeenCalled();
+      expect(mockClaim).not.toHaveBeenCalled();
     });
 
     it('returns 400 when version is missing', async () => {
-      const res = await app.request(`/third-party-catalog/${CATALOG_ID}/test`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({}),
-      });
+      const res = await trigger({});
 
       expect(res.status).toBe(400);
-      expect(mockEnqueue).not.toHaveBeenCalled();
+      expect(mockClaim).not.toHaveBeenCalled();
     });
   });
 });

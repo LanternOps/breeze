@@ -1,19 +1,18 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { usePageHistory } from '@/lib/usePageHistory';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { Plus } from 'lucide-react';
-import AutomationList, { type Automation } from './AutomationList';
-import AutomationRunHistory, {
-  type AutomationRun as RunHistoryRun,
-  type DeviceRunResult,
-  type DeviceCommandResult,
-  type DeviceScriptResult,
-} from './AutomationRunHistory';
+import AutomationList, { type Automation, type JobListRead } from './AutomationList';
+import AutomationRunHistory from './AutomationRunHistory';
+export { toDeviceCommandResults } from './automationRunData';
 import { fetchWithAuth, handleSessionExpired, useAuthStore } from '../../stores/auth';
 import { runAction, handleActionError, ActionError } from '@/lib/runAction';
+import { showToast } from '../shared/Toast';
+import { refusedJobFilterMessage } from '../filters/refusedTargetFilter';
 import { navigateTo } from '@/lib/navigation';
 import { usePermissions } from '@/lib/permissions';
-import { useHashState, useHashTab } from '@/lib/useHashState';
+import { useHashState } from '@/lib/useHashState';
 import type { MoveToFlowsColumn, TriggerFilter } from './AutomationList';
 import type { FlowConversionDto, FlowConversionState } from '@breeze/shared';
 import { useFlowsGate } from '../../stores/featuresStore';
@@ -26,6 +25,11 @@ import { conversionErrorMessage, listConversions } from './conversion/conversion
 // would otherwise render raw keys (and mismatch the SSR markup).
 import '../../lib/i18n';
 import { useStableT } from '@/lib/i18n/useStableT';
+import { readWholeList } from '@/lib/readWholeList';
+import { wasNeverSent } from '@/lib/neverSent';
+import { ErrorState, LoadErrorState, StateRegion, loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states';
+import { TabIntro } from '../shared/TabIntro';
+import { JOBS_CHANGED_EVENT } from './AutomationsTabStrip';
 
 type ModalMode = 'closed' | 'delete' | 'history' | 'run';
 
@@ -118,146 +122,49 @@ function toListAutomation(raw: unknown, t: ScriptsT): Automation {
     enabled: Boolean(item.enabled),
     conversion: toConversionSummary(item.conversion),
     lastRunAt: asString(item.lastRunAt),
-    lastRunStatus: undefined,
-    recentRuns: undefined,
     createdAt: asString(item.createdAt) ?? new Date().toISOString(),
     updatedAt: asString(item.updatedAt) ?? new Date().toISOString()
   };
 }
 
-function toRunHistoryRun(raw: unknown, automation: Automation): RunHistoryRun {
-  const run = isPlainRecord(raw) ? raw : {};
-
-  const status = asString(run.status) === 'completed'
-    ? 'success'
-    : ((asString(run.status) ?? 'running') as RunHistoryRun['status']);
-
-  const triggeredByRaw = asString(run.triggeredBy) ?? 'manual';
-  const triggeredBy = (triggeredByRaw.split(':')[0] ?? triggeredByRaw) as RunHistoryRun['triggeredBy'];
-
-  const logLines = Array.isArray(run.logs)
-    ? run.logs
-      .map((entry) => {
-        if (typeof entry === 'string') return entry;
-        if (isPlainRecord(entry)) {
-          const message = asString(entry.message);
-          if (!message) return null;
-          const level = asString(entry.level) ?? 'info';
-          return `[${level}] ${message}`;
-        }
-        return null;
-      })
-      .filter((value): value is string => Boolean(value))
-    : [];
-
-  return {
-    id: asString(run.id) ?? '',
-    automationId: automation.id,
-    automationName: automation.name,
-    triggeredBy,
-    startedAt: asString(run.startedAt) ?? new Date().toISOString(),
-    completedAt: asString(run.completedAt),
-    status,
-    devicesTotal: Number(run.devicesTargeted ?? 0),
-    devicesSuccess: Number(run.devicesSucceeded ?? 0),
-    devicesFailed: Number(run.devicesFailed ?? 0),
-    devicesSkipped: 0,
-    deviceResults: [],
-    logs: logLines
-  };
+/**
+ * The single device group a job targets, so that its run history can link to
+ * that group's review list. Partner-wide jobs have none: their groups have no
+ * web review list yet.
+ */
+function targetGroupOf(row: unknown): string | null {
+  if (!isPlainRecord(row) || row.orgId === null) return null;
+  const target = isPlainRecord(row.conditions) ? row.conditions : null;
+  const ids = target?.type === 'groups' && Array.isArray(target.groupIds) ? target.groupIds : [];
+  return ids.length === 1 && typeof ids[0] === 'string' ? ids[0] : null;
 }
 
-const RUN_HISTORY_POLL_MS = 4000;
+/** 1,000 jobs, 100 at a time. The list names the limit when it is reached. */
+const JOB_PAGES_MAX = 10;
+
 /** The conversions list route caps `limit` at 100; 20 pages covers 2,000 live conversions per state. */
 const CONVERSION_PAGE_SIZE = 100;
 const CONVERSION_PAGES_MAX = 20;
 
-const DEVICE_RESULT_STATUSES = ['pending', 'running', 'success', 'failed', 'skipped'] as const;
+/** Long enough to read which job it was and press the link. */
+const RUN_TOAST_MS = 10_000;
 
-/** Parse the per-device script executions a run queued (#3162). */
-function toDeviceScriptResults(raw: unknown): DeviceScriptResult[] | undefined {
-  if (!Array.isArray(raw)) return undefined;
-  const parsed = raw
-    .map((entry): DeviceScriptResult | null => {
-      if (!isPlainRecord(entry)) return null;
-      const executionId = asString(entry.executionId);
-      const scriptId = asString(entry.scriptId);
-      if (!executionId || !scriptId) return null;
-      return {
-        executionId,
-        scriptId,
-        scriptName: asString(entry.scriptName),
-        status: asString(entry.status) ?? 'pending',
-        exitCode: typeof entry.exitCode === 'number' ? entry.exitCode : undefined,
-        stdout: asString(entry.stdout),
-        stdoutTruncated: entry.stdoutTruncated === true,
-        stderr: asString(entry.stderr),
-        stderrTruncated: entry.stderrTruncated === true,
-        error: asString(entry.error),
-      };
-    })
-    .filter((entry): entry is DeviceScriptResult => entry !== null);
-  // Dropping every row silently would render identically to "this run queued no
-  // scripts", hiding a backend contract break (renamed field, null scriptId)
-  // behind an empty panel. Say so.
-  if (raw.length > 0 && parsed.length === 0) {
-    console.warn(
-      `[AutomationsPage] discarded all ${raw.length} script result(s) for a device — unexpected payload shape`,
-    );
-  }
-  return parsed.length > 0 ? parsed : undefined;
+/** `#runs-<automationId>[/<runId>]`: the run history of a job, opened on that run. */
+const RUNS_HASH_PREFIX = 'runs-';
+interface HistoryAddress { automationId: string; runId: string | null }
+const runsHash = ({ automationId, runId }: HistoryAddress) => `${RUNS_HASH_PREFIX}${automationId}${runId ? `/${runId}` : ''}`;
+function parseRunsHash(hash: string): HistoryAddress | undefined {
+  if (!hash.startsWith(RUNS_HASH_PREFIX)) return undefined;
+  const [automationId, runId] = hash.slice(RUNS_HASH_PREFIX.length).split('/');
+  return automationId ? { automationId, runId: runId || null } : undefined;
 }
 
-/** Parse the per-device execute_command results a run produced (#3188). */
-export function toDeviceCommandResults(raw: unknown): DeviceCommandResult[] | undefined {
-  if (!Array.isArray(raw)) return undefined;
-  const parsed = raw
-    .map((entry): DeviceCommandResult | null => {
-      if (!isPlainRecord(entry)) return null;
-      if (typeof entry.actionIndex !== 'number') return null;
-      return {
-        actionIndex: entry.actionIndex,
-        status: asString(entry.status) ?? 'pending',
-        output: asString(entry.output),
-        outputTruncated: entry.outputTruncated === true,
-        error: asString(entry.error),
-        errorTruncated: entry.errorTruncated === true,
-        message: asString(entry.message),
-      };
-    })
-    .filter((entry): entry is DeviceCommandResult => entry !== null);
-  if (raw.length > 0 && parsed.length === 0) {
-    console.warn(
-      `[AutomationsPage] discarded all ${raw.length} command result(s) for a device — unexpected payload shape`,
-    );
-  }
-  return parsed.length > 0 ? parsed : undefined;
-}
-
-function toDeviceRunResult(raw: unknown): DeviceRunResult | null {
-  if (!isPlainRecord(raw)) return null;
-  const deviceId = asString(raw.deviceId);
-  if (!deviceId) return null;
-  const statusRaw = asString(raw.status) ?? 'pending';
-  const status = (DEVICE_RESULT_STATUSES as readonly string[]).includes(statusRaw)
-    ? (statusRaw as DeviceRunResult['status'])
-    : 'pending';
-  const duration = typeof raw.duration === 'number' ? raw.duration : undefined;
-  return {
-    deviceId,
-    deviceName: asString(raw.deviceName) ?? deviceId,
-    status,
-    startedAt: asString(raw.startedAt),
-    completedAt: asString(raw.completedAt),
-    duration,
-    output: asString(raw.output),
-    error: asString(raw.error),
-    scriptResults: toDeviceScriptResults(raw.scriptResults),
-    commandResults: toDeviceCommandResults(raw.commandResults),
-  };
-}
+/** Nothing came back, or a gateway answered in place of the API: the run may have started. */
+const gaveNoAnswer = (status: number, body: unknown): boolean =>
+  status === 0 || (status >= 500 && !(isPlainRecord(body) && body.error));
 
 export default function AutomationsPage() {
+  usePageHistory();
   const { t } = useTranslation('scripts');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const { permissions, can } = usePermissions();
@@ -265,13 +172,26 @@ export default function AutomationsPage() {
   // the cancel route re-checks this on every request.
   const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide);
   const [automations, setAutomations] = useState<Automation[]>([]);
+  const targetGroupByAutomation = useRef<Map<string, string | null>>(new Map());
+  // How much of the list `automations` is.
+  const [read, setRead] = useState<JobListRead>({ state: 'reading', read: 0, total: 0, hidden: 0 });
+  // The list on screen is a finished one, but reading it again did not succeed.
+  const [refreshFailed, setRefreshFailed] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
+  const [error, setError] = useState<LoadError | null>(null);
   const [modalMode, setModalMode] = useState<ModalMode>('closed');
   const [selectedAutomation, setSelectedAutomation] = useState<Automation | null>(null);
-  const [runHistory, setRunHistory] = useState<RunHistoryRun[]>([]);
+  const [history, setHistory] = useHashState<HistoryAddress | null>(null, parseRunsHash);
   const [submitting, setSubmitting] = useState(false);
-  const [tab, setTab] = useHashTab<JobTab>(JOB_TABS, 'all');
+  // The jobs whose "Run now" request is open.
+  const runningRef = useRef(new Set<string>());
+  const [running, setRunning] = useState<ReadonlySet<string>>(new Set());
+  // The address of a run history or of the "Move to Flows" panel names no tab: the one from before stays.
+  const lastTab = useRef<JobTab>('all');
+  const [tab, setTab] = useHashState<JobTab>('all', (hash) => (
+    parseRunsHash(hash) || parseConvertHash(hash) ? lastTab.current : JOB_TABS.find((id) => id === hash)
+  ));
+  lastTab.current = tab;
   const switchTab = (next: JobTab) => {
     window.location.hash = next;
     setTab(next);
@@ -291,65 +211,72 @@ export default function AutomationsPage() {
     setConvertId(null);
   };
 
-  // `background` reloads (after a conversion) keep the page mounted: the
-  // full-page spinner would unmount the banner and the open panel's state.
-  const fetchAutomations = useCallback(async (background = false) => {
-    try {
-      if (!background) setLoading(true);
-      setError(undefined);
-      const response = await fetchWithAuth('/automations');
-      if (!response.ok) {
-        throw new Error(stableT('automationsPage.errors.fetch'));
-      }
-      const data = await response.json();
-      const rows = data.data ?? data.automations ?? [];
+  // `reading`: an answer is still to come. `settled`: the rows on screen are a
+  // finished read; another one then runs behind them and replaces them at its
+  // end only. `rows`: how many the server sent for what is on screen.
+  const listRef = useRef({ asked: 0, reading: false, settled: false, rows: 0 });
+  const fetchAutomations = useCallback(async () => {
+    const list = listRef.current;
+    const mine = ++list.asked;
+    const wanted = () => mine === list.asked;
+    const behind = list.settled;
+    list.reading = true;
+    setError(null);
+    setRefreshFailed(false);
+    if (!behind) {
+      setRead((prev) => ({ ...prev, state: 'reading' }));
+      if (list.rows === 0) setLoading(true);
+    }
+    const show = (rows: unknown[], total: number, state: JobListRead['state']) => {
+      list.rows = rows.length;
+      targetGroupByAutomation.current = new Map(
+        rows.filter(isPlainRecord).map((row) => [asString(row.id) ?? '', targetGroupOf(row)]),
+      );
       // Monitor-managed automations (#5287) are compiled artifacts of their
       // monitor, not Jobs an operator manages here — hide them from the list.
       // (Non-monitor-managed automations still show, including agent-managed
       // ones, which render read-only inline instead of being hidden — #3824.)
-      setAutomations(
-        Array.isArray(rows)
-          ? rows.map((row: unknown) => toListAutomation(row, stableT)).filter((automation) => !automation.managedByMonitorId)
-          : []
-      );
-    } catch (err) {
-      setError(err instanceof Error ? err.message : stableT('automationsPage.errors.generic'));
-    } finally {
+      const jobs = rows.map((row) => toListAutomation(row, stableT)).filter((automation) => !automation.managedByMonitorId);
+      setAutomations(jobs);
+      setRead({ state, read: rows.length, total, hidden: rows.length - jobs.length });
       setLoading(false);
+    };
+    try {
+      const answer = await readWholeList<unknown>(async (page, limit) => {
+        const response = await fetchWithAuth(`/automations?page=${page}&limit=${limit}`);
+        if (!response.ok) throw loadErrorFromStatus(response.status, await response.json().catch(() => null));
+        return response.json();
+      }, {
+        id: (row) => (isPlainRecord(row) ? asString(row.id) : undefined) ?? '',
+        maxPages: JOB_PAGES_MAX,
+        aliasKeys: ['automations'],
+        wanted,
+        // Never fewer rows than are on screen already (Retry, a read that started over).
+        onPage: behind ? undefined : (rows, total) => {
+          if (rows.length >= list.rows) show(rows, total ?? rows.length, 'reading');
+        },
+      });
+      if (!answer) return;
+      if (behind && answer.end === 'changed') setRefreshFailed(true);
+      else {
+        show(answer.rows, answer.total, answer.end);
+        list.settled = answer.end !== 'changed';
+      }
+    } catch (err) {
+      if (!wanted()) return;
+      console.warn('[AutomationsPage] could not read the jobs', err);
+      if (behind) setRefreshFailed(true);
+      else {
+        setRead((prev) => ({ ...prev, state: 'failed' }));
+        if (list.rows === 0) setError(loadErrorFromThrown(err));
+      }
+    } finally {
+      if (wanted()) {
+        list.reading = false;
+        setLoading(false);
+      }
     }
   }, [stableT]);
-
-  const fetchRunHistory = useCallback(async (automation: Automation) => {
-    try {
-      const response = await fetchWithAuth(`/automations/${automation.id}/runs`);
-      if (response.ok) {
-        const data = await response.json();
-        const rows = data.data ?? data.runs ?? [];
-        setRunHistory(Array.isArray(rows) ? rows.map((row: unknown) => toRunHistoryRun(row, automation)) : []);
-      }
-    } catch {
-      // Silently fail
-    }
-  }, []);
-
-  const fetchRunDetail = useCallback(async (runId: string) => {
-    try {
-      const response = await fetchWithAuth(`/automations/runs/${runId}`);
-      if (!response.ok) return null;
-      const data = await response.json();
-      const deviceResults = Array.isArray(data.deviceResults)
-        ? data.deviceResults
-          .map(toDeviceRunResult)
-          .filter((r: DeviceRunResult | null): r is DeviceRunResult => r !== null)
-        : [];
-      const logs = Array.isArray(data.logs)
-        ? data.logs.filter((l: unknown): l is string => typeof l === 'string')
-        : undefined;
-      return { deviceResults, logs };
-    } catch {
-      return null;
-    }
-  }, []);
 
   // Fidelity for the column: the live (shadow / switched) conversions. A 404
   // means Flows are off here; the column is then not shown at all.
@@ -378,25 +305,14 @@ export default function AutomationsPage() {
   }, []);
 
   useEffect(() => {
-    fetchAutomations();
+    void fetchAutomations();
+    const list = listRef.current;
+    return () => { list.asked += 1; }; // what is still under way is for nobody
   }, [fetchAutomations]);
 
   useEffect(() => {
     if (flowsOn) void fetchConversions();
   }, [flowsOn, fetchConversions]);
-
-  // Live progress: while the history modal is open and any run is still in
-  // progress, re-poll the run list so counts/statuses update (#2023). Stops
-  // automatically once no run is running (or the modal closes).
-  useEffect(() => {
-    if (modalMode !== 'history' || !selectedAutomation) return;
-    const hasRunningRun = runHistory.some((run) => run.status === 'running');
-    if (!hasRunningRun) return;
-    const timer = setInterval(() => {
-      void fetchRunHistory(selectedAutomation);
-    }, RUN_HISTORY_POLL_MS);
-    return () => clearInterval(timer);
-  }, [modalMode, selectedAutomation, runHistory, fetchRunHistory]);
 
   const handleEdit = (automation: Automation) => {
     void navigateTo(`/jobs/${automation.id}`);
@@ -411,22 +327,50 @@ export default function AutomationsPage() {
   // (#3531). The page-level `error` banner renders behind the delete modal's
   // fixed z-50 scrim, so a failed delete used to be invisible.
   const handleRun = async (automation: Automation) => {
-    setSubmitting(true);
+    // The ref, because a second click can come before the button is drawn as busy.
+    if (runningRef.current.has(automation.id)) return;
+    runningRef.current.add(automation.id);
+    setRunning(new Set(runningRef.current));
+    let neverSent = false;
+    // By address, not by state: the toast outlives this page when the person moves on.
+    const openRuns = (runId: string | null) => void navigateTo(`/jobs#${runsHash({ automationId: automation.id, runId })}`);
     try {
-      await runAction({
+      const answer = await runAction<{ run?: { id?: string } } | null>({
         request: () =>
           fetchWithAuth(`/automations/${automation.id}/trigger`, {
             method: 'POST'
+          }).catch((err: unknown) => {
+            neverSent = wasNeverSent(err);
+            throw err;
           }),
         errorFallback: t('automationsPage.errors.run'),
         onUnauthorized: handleSessionExpired,
-        friendly: conversionErrorMessage,
+        friendly: (code) => (code === 'automation_managed_by_agent'
+          ? t('automationEditPage.managed.description')
+          : conversionErrorMessage(code)),
+        suppressErrorToast: (status, _code, body) => !neverSent && gaveNoAnswer(status, body),
       });
-      await fetchAutomations();
+      showToast({
+        type: 'success',
+        message: t('automationsPage.run.started', { name: automation.name }),
+        action: { label: t('automationsPage.run.view'), onClick: () => openRuns(answer?.run?.id ?? null) },
+        duration: RUN_TOAST_MS,
+      });
+      void fetchAutomations();
     } catch (err) {
+      if (err instanceof ActionError && !neverSent && gaveNoAnswer(err.status, err.body)) {
+        showToast({
+          type: 'warning',
+          message: t('automationsPage.run.noAnswer', { name: automation.name }),
+          action: { label: t('automationsPage.run.viewHistory'), onClick: () => openRuns(null) },
+          duration: RUN_TOAST_MS,
+        });
+        return;
+      }
       handleActionError(err, t('automationsPage.errors.run'));
     } finally {
-      setSubmitting(false);
+      runningRef.current.delete(automation.id);
+      setRunning(new Set(runningRef.current));
     }
   };
 
@@ -440,27 +384,37 @@ export default function AutomationsPage() {
             body: JSON.stringify({ enabled })
           }),
         errorFallback: fallback,
+        successMessage: enabled
+          ? t('automationsPage.toast.enabled', { name: automation.name })
+          : t('automationsPage.toast.disabled', { name: automation.name }),
         onUnauthorized: handleSessionExpired,
-        friendly: conversionErrorMessage,
+        friendly: (code, _message, body) => refusedJobFilterMessage(code, body) ?? conversionErrorMessage(code),
       });
       setAutomations(prev =>
         prev.map(a => (a.id === automation.id ? { ...a, enabled } : a))
       );
+      setLinked((prev) => (prev?.job?.id === automation.id ? { ...prev, job: { ...prev.job, enabled } } : prev));
+      // A read that is under way can hold the job as it was before.
+      if (listRef.current.reading) void fetchAutomations();
     } catch (err) {
       handleActionError(err, fallback);
     }
   };
 
-  const handleViewHistory = async (automation: Automation) => {
-    setSelectedAutomation(automation);
-    await fetchRunHistory(automation);
-    setModalMode('history');
+  const handleViewHistory = (automation: Automation) => {
+    const address = { automationId: automation.id, runId: null };
+    window.location.hash = runsHash(address);
+    setHistory(address);
+  };
+
+  const closeHistory = () => {
+    window.location.hash = tab;
+    setHistory(null);
   };
 
   const handleCloseModal = () => {
     setModalMode('closed');
     setSelectedAutomation(null);
-    setRunHistory([]);
   };
 
   const handleConfirmDelete = async () => {
@@ -468,17 +422,24 @@ export default function AutomationsPage() {
 
     setSubmitting(true);
     try {
-      await runAction({
+      await runAction<{ disabledFlows?: { id: string }[] }>({
         request: () =>
           fetchWithAuth(`/automations/${selectedAutomation.id}`, {
             method: 'DELETE'
           }),
         errorFallback: t('automationsPage.errors.delete'),
+        // A job that was moved back from Flows takes its flow off with it.
+        successMessage: ({ disabledFlows }) => disabledFlows?.length
+          ? t('automationsPage.toast.deletedWithFlow', { name: selectedAutomation.name, count: disabledFlows.length })
+          : t('automationsPage.toast.deleted', { name: selectedAutomation.name }),
         onUnauthorized: handleSessionExpired,
         friendly: conversionErrorMessage,
       });
-      await fetchAutomations();
+      const deletedId = selectedAutomation.id;
+      setAutomations((prev) => prev.filter((a) => a.id !== deletedId));
       handleCloseModal();
+      window.dispatchEvent(new Event(JOBS_CHANGED_EVENT));
+      void fetchAutomations();
     } catch (err) {
       // runAction already toasted; keep the confirmation modal open so the
       // operator can retry or cancel, and do not refetch as if it succeeded.
@@ -496,7 +457,39 @@ export default function AutomationsPage() {
         onOpen: openConversion,
       }
     : undefined;
-  const panelAutomation = flowsOn && convertId ? automations.find((a) => a.id === convertId) ?? null : null;
+  // A link can name a job that no page read so far holds: it is read by itself.
+  const linkedId = history?.automationId ?? (flowsOn ? convertId : null);
+  const listedJob = linkedId ? automations.find((a) => a.id === linkedId) ?? null : null;
+  const [linked, setLinked] = useState<{ id: string; job: Automation | null; groupId: string | null; failed: boolean } | null>(null);
+  const [linkedTry, setLinkedTry] = useState(0);
+  const readsLinked = linkedId !== null && !loading && !error && !listedJob;
+  useEffect(() => {
+    if (!readsLinked || !linkedId) return;
+    let active = true;
+    const answer = (job: Automation | null, groupId: string | null, failed: boolean) => {
+      if (active) setLinked({ id: linkedId, job, groupId, failed });
+    };
+    setLinked((prev) => (prev?.id === linkedId && prev.job ? prev : null));
+    void (async () => {
+      try {
+        const response = await fetchWithAuth(`/automations/${encodeURIComponent(linkedId)}`);
+        if (!response.ok) return answer(null, null, response.status >= 500 || response.status === 429);
+        const body = await response.json();
+        const row = isPlainRecord(body?.automation) ? body.automation : body;
+        const job = isPlainRecord(row) && row.id === linkedId ? toListAutomation(row, stableT) : null;
+        // A monitor's own automation is no job, also not by its address.
+        answer(job?.managedByMonitorId ? null : job, targetGroupOf(row), false);
+      } catch (err) {
+        console.warn('[AutomationsPage] could not read the linked job', err);
+        answer(null, null, true);
+      }
+    })();
+    return () => { active = false; };
+  }, [readsLinked, linkedId, linkedTry, stableT]);
+  const linkedJob = listedJob ?? (linked?.id === linkedId ? linked?.job ?? null : null);
+  const linkProblem = readsLinked && linked?.id === linkedId && !linked?.job ? (linked?.failed ? 'failed' : 'missing') : null;
+  const panelAutomation = flowsOn && convertId && linkedId === convertId ? linkedJob : null;
+  const historyAutomation = history ? linkedJob : null;
 
   if (loading) {
     return (
@@ -509,30 +502,25 @@ export default function AutomationsPage() {
     );
   }
 
+  // A denied read names no job to run or edit, and offers no Retry: the same words as /flows.
   if (error && automations.length === 0) {
     return (
-      <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
-        <p className="text-sm text-destructive">{error}</p>
-        <button
-          type="button"
-          onClick={() => void fetchAutomations()}
-          className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
-        >
-          {t('common:actions.retry')}
-        </button>
-      </div>
+      <StateRegion label={t('automationsPage.title')} className="space-y-6">
+        <LoadErrorState
+          error={error.kind === 'forbidden' ? error : { ...error, message: undefined }}
+          title={t('automationsPage.errors.fetch')}
+          onRetry={() => void fetchAutomations()}
+          testId="automations-load-failed"
+        />
+      </StateRegion>
     );
   }
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight">{t('automationsPage.title')}</h1>
-          <p className="text-muted-foreground">{t('automationsPage.description')}</p>
-        </div>
-        {/* #12310: always the Job form. A flow can only be drafted in AI chat, so
-            sending "New job" to Flows left people with nowhere to create one. */}
+      <TabIntro actions={(
+        /* #12310: always the Job form. A flow can only be drafted in AI chat, so
+            sending "New job" to Flows left people with nowhere to create one. */
         <a
           href="/jobs/new"
           data-testid="automations-new"
@@ -541,14 +529,17 @@ export default function AutomationsPage() {
           <Plus className="h-4 w-4" />
           {t('automationsPage.actions.new')}
         </a>
-      </div>
+      )}>
+        {t('automationsPage.description')}
+      </TabIntro>
 
       {flowsOn && (
         <JobsMigrationBanner
           canWrite={canWrite}
           orgId={currentOrgId}
           onConverted={() => {
-            void fetchAutomations(true);
+            window.dispatchEvent(new Event(JOBS_CHANGED_EVENT));
+            void fetchAutomations();
             void fetchConversions();
           }}
         />
@@ -577,19 +568,34 @@ export default function AutomationsPage() {
         ))}
       </nav>
 
-      {error && (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-          {error}
-        </div>
+      {linkProblem && (
+        <ErrorState
+          size="sm"
+          title={t(/* i18n-dynamic */ `automationsPage.link.${linkProblem}`)}
+          onRetry={linkProblem === 'failed' ? () => setLinkedTry((n) => n + 1) : undefined}
+          testId={`automations-link-${linkProblem}`}
+        />
+      )}
+
+      {refreshFailed && (
+        <ErrorState
+          size="sm"
+          title={t('automationsPage.refreshFailed')}
+          onRetry={() => void fetchAutomations()}
+          testId="automations-refresh-failed"
+        />
       )}
 
       <AutomationList
         automations={automations}
+        read={read}
+        onReadAgain={() => void fetchAutomations()}
         onEdit={handleEdit}
         onDelete={handleDelete}
         onRun={handleRun}
+        running={running}
         onToggle={handleToggle}
-        onViewHistory={handleViewHistory}
+        onViewHistory={(automation) => handleViewHistory(automation)}
         triggerFilter={triggerFilterForTab(tab)}
         onTriggerFilterChange={(value) => switchTab(FILTER_TO_TAB[value])}
         moveToFlows={moveToFlows}
@@ -603,8 +609,10 @@ export default function AutomationsPage() {
           canWrite={canWrite}
           onClose={closeConversion}
           onChanged={() => {
-            void fetchAutomations(true);
+            window.dispatchEvent(new Event(JOBS_CHANGED_EVENT));
+            void fetchAutomations();
             void fetchConversions();
+            setLinkedTry((n) => n + 1);
           }}
         />
       )}
@@ -641,16 +649,17 @@ export default function AutomationsPage() {
       )}
 
       {/* Run History Modal */}
-      {modalMode === 'history' && selectedAutomation && (
+      {history && historyAutomation && (
         <AutomationRunHistory
-          runs={runHistory}
+          key={runsHash(history)}
+          source={{ kind: 'automation', id: historyAutomation.id }}
+          openRunId={history.runId}
           isOpen={true}
-          onClose={handleCloseModal}
-          automationName={selectedAutomation.name}
-          onLoadRunDetail={fetchRunDetail}
+          onClose={closeHistory}
+          automationName={historyAutomation.name}
           permissions={permissions}
           canManagePartnerWide={canManagePartnerWide}
-          onRunCancelled={() => void fetchRunHistory(selectedAutomation)}
+          reviewGroupIdForRun={() => (listedJob ? targetGroupByAutomation.current.get(historyAutomation.id) : linked?.groupId) ?? null}
         />
       )}
     </div>

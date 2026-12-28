@@ -7,6 +7,8 @@ type Props = {
   /** The value held for the save: the masked marker, a typed value, '' (remove) or undefined (unset). */
   value: string | undefined;
   onChange: (next: string | undefined) => void;
+  /** Whether a secret is stored, for a caller whose `value` can start as a typed one. */
+  saved?: boolean;
   label: string;
   testId: string;
   /** Placeholder when nothing is saved. */
@@ -28,6 +30,7 @@ type Props = {
 export default function SavedSecretInput({
   value,
   onChange,
+  saved = false,
   label,
   testId,
   notSetPlaceholder,
@@ -40,7 +43,7 @@ export default function SavedSecretInput({
   // Generated, not derived from testId: this field renders on partner and org
   // pages alike, and the label must name exactly this one input.
   const inputId = useId();
-  const [hasSaved, setHasSaved] = useState(() => isMaskedSecret(value));
+  const [hasSaved, setHasSaved] = useState(() => saved || isMaskedSecret(value));
   useEffect(() => {
     if (isMaskedSecret(value)) setHasSaved(true);
   }, [value]);

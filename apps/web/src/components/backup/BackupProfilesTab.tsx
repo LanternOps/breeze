@@ -13,10 +13,16 @@ import {
   Loader2,
   ArrowLeft,
 } from "lucide-react";
-import { fetchWithAuth } from "../../stores/auth";
+import { fetchWithAuth, useAuthStore } from "../../stores/auth";
+import { LoadErrorState } from "../shared/states/LoadErrorState";
+import { loadErrorFromStatus, loadErrorFromThrown, type LoadError } from "../shared/states/loadError";
+import { useOrgScope } from "@/hooks/useOrgScope";
+import { usePermissions } from "@/lib/permissions";
 import { runAction, ActionError, handleActionError } from "@/lib/runAction";
 import { scrollErrorIntoView } from "@/lib/scrollToError";
 import { i18n } from "@/lib/i18n";
+import type { HypervBackupMethod } from "@breeze/shared";
+import { useHypervCheckpointAvailability } from "../../hooks/useHypervCheckpointAvailability";
 import {
   ToggleRow,
   FieldError,
@@ -32,6 +38,7 @@ export type BackupProfile = {
   id: string;
   orgId: string | null;
   partnerId: string | null;
+  orgName?: string | null;
   name: string;
   description: string | null;
   selections: Record<string, unknown>;
@@ -55,7 +62,16 @@ type DraftSelections = {
     excludes: string[];
   };
   mssql: { enabled: boolean; backupType: string; excludeDatabases: string[] };
-  hyperv: { enabled: boolean; consistencyType: string; excludeVms: string[] };
+  hyperv: {
+    enabled: boolean;
+    consistencyType: string;
+    // #13125: `checkpoint` uploads a production checkpoint's disks in place.
+    method: HypervBackupMethod;
+    // Stored by the API but not editable here: carried through load → save
+    // untouched so saving a profile never drops it. The UI never sets it.
+    crashConsistentFallback?: true;
+    excludeVms: string[];
+  };
 };
 
 type Draft = {
@@ -70,7 +86,7 @@ const emptySelections = (): DraftSelections => ({
   file: { enabled: false, paths: [], excludes: [] },
   system_image: { enabled: false, includeSystemState: true, wholeMachine: false, excludes: [] },
   mssql: { enabled: false, backupType: "full", excludeDatabases: [] },
-  hyperv: { enabled: false, consistencyType: "application", excludeVms: [] },
+  hyperv: { enabled: false, consistencyType: "application", method: "export", excludeVms: [] },
 });
 
 function inflateSelections(stored: Record<string, unknown> | null | undefined): DraftSelections {
@@ -108,6 +124,8 @@ function inflateSelections(stored: Record<string, unknown> | null | undefined): 
       enabled: s.hyperv.enabled === true,
       consistencyType:
         typeof s.hyperv.consistencyType === "string" ? s.hyperv.consistencyType : "application",
+      method: s.hyperv.method === "checkpoint" ? "checkpoint" : "export",
+      ...(s.hyperv.crashConsistentFallback === true ? { crashConsistentFallback: true as const } : {}),
       excludeVms: Array.isArray(s.hyperv.excludeVms) ? (s.hyperv.excludeVms as string[]) : [],
     };
   }
@@ -261,6 +279,12 @@ function buildSelectionsPayload(selections: DraftSelections): Record<string, unk
     hyperv: {
       enabled: selections.hyperv.enabled,
       consistencyType: selections.hyperv.consistencyType,
+      // Export is the server default: leave it off the wire so a profile that
+      // never had a method is saved exactly as before.
+      ...(selections.hyperv.method === "checkpoint" ? { method: "checkpoint" } : {}),
+      ...(selections.hyperv.crashConsistentFallback === true
+        ? { crashConsistentFallback: true }
+        : {}),
       excludeVms: selections.hyperv.excludeVms,
     },
   };
@@ -307,6 +331,107 @@ function SourceSection({
   );
 }
 
+// Backup method and consistency selects of the Hyper-V section. Its own
+// component so the availability request is made only while the Hyper-V
+// section is open, for the profile's own org (a partner-wide or new profile
+// asks without one, i.e. for the ambient scope).
+//
+// While the server does not offer the checkpoint method for the org the select
+// is hidden, but a stored `checkpoint` value is shown as a note and is not
+// touched: saving the profile keeps it.
+function HypervMethodFields({
+  orgId,
+  method,
+  consistencyType,
+  onChange,
+}: {
+  orgId: string | null;
+  method: HypervBackupMethod;
+  consistencyType: string;
+  onChange: (patch: { method?: HypervBackupMethod; consistencyType?: string }) => void;
+}) {
+  const status = useHypervCheckpointAvailability(orgId);
+  const checkpointSelected = status === "available" && method === "checkpoint";
+  return (
+    <>
+      {status === "available" ? (
+        <div>
+          <label
+            htmlFor="backup-profile-hyperv-method"
+            className="text-xs font-medium text-muted-foreground"
+          >
+            {i18n.t("backup:profiles.hypervMethodLabel")}
+          </label>
+          <select
+            id="backup-profile-hyperv-method"
+            data-testid="backup-profile-hyperv-method"
+            value={method}
+            aria-describedby="backup-profile-hyperv-method-help"
+            onChange={(e) =>
+              onChange({ method: e.target.value === "checkpoint" ? "checkpoint" : "export" })
+            }
+            className="mt-1 h-10 w-full rounded-md border bg-background px-3 text-sm"
+          >
+            <option value="export">{i18n.t("backup:profiles.hypervMethodExport")}</option>
+            <option value="checkpoint">{i18n.t("backup:profiles.hypervMethodCheckpoint")}</option>
+          </select>
+          <p
+            id="backup-profile-hyperv-method-help"
+            className="mt-1 text-xs text-muted-foreground"
+          >
+            {i18n.t("backup:profiles.hypervMethodHelp")}
+          </p>
+        </div>
+      ) : method === "checkpoint" && status === "unavailable" ? (
+        <p
+          data-testid="backup-profile-hyperv-method-off-note"
+          className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning-ink"
+        >
+          {i18n.t("backup:profiles.hypervMethodOffNote")}
+        </p>
+      ) : method === "checkpoint" && status === "error" ? (
+        <p
+          data-testid="backup-profile-hyperv-method-check-failed-note"
+          className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning-ink"
+        >
+          {i18n.t("backup:profiles.hypervMethodCheckFailedNote")}
+        </p>
+      ) : null}
+      <div>
+        <label
+          htmlFor="backup-profile-hyperv-consistency"
+          className="text-xs font-medium text-muted-foreground"
+        >
+          {i18n.t("backup:profiles.hypervConsistencyLabel")}
+        </label>
+        <select
+          id="backup-profile-hyperv-consistency"
+          data-testid="backup-profile-hyperv-consistency"
+          disabled={checkpointSelected}
+          value={consistencyType}
+          onChange={(e) => onChange({ consistencyType: e.target.value })}
+          className="mt-1 h-10 w-full rounded-md border bg-background px-3 text-sm"
+        >
+          <option value="application">{i18n.t("backup:profiles.hypervConsistencyApp")}</option>
+          <option value="crash">{i18n.t("backup:profiles.hypervConsistencyCrash")}</option>
+        </select>
+        {checkpointSelected ? (
+          <p className="mt-1 text-xs text-muted-foreground">
+            {i18n.t("backup:profiles.hypervConsistencyCheckpointNote")}
+          </p>
+        ) : (
+          <p
+            data-testid="backup-profile-hyperv-consistency-export-help"
+            className="mt-1 text-xs text-muted-foreground"
+          >
+            {i18n.t("backup:profiles.hypervConsistencyExportHelp")}
+          </p>
+        )}
+      </div>
+    </>
+  );
+}
+
 // DOM order of the fields validate() can flag — used to scroll to whichever
 // invalid field appears first in the panel (#6494).
 const FIELD_ERROR_ORDER = ["name", "sources", "filePaths"] as const;
@@ -316,7 +441,19 @@ export default function BackupProfilesTab() {
   useTranslation("backup");
   const [profiles, setProfiles] = useState<BackupProfile[]>([]);
   const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string>();
+  const [loadError, setLoadError] = useState<LoadError | null>(null);
+  // False when the server refuses this user's changes whatever the role allows
+  // (a user limited to sites). Absent on an older API: the role alone decides.
+  const [writable, setWritable] = useState(true);
+  const { can } = usePermissions();
+  const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide !== false);
+  const allOrganizations = useOrgScope().scope === "all";
+  const canWrite = writable && can("backup", "write");
+  const canChange = (profile: BackupProfile) => canWrite && (!profile.partnerId || canManagePartnerWide);
+  // A new profile belongs to the organization in the header; without one it can
+  // only be for all of them.
+  const canCreate = canWrite && (!allOrganizations || canManagePartnerWide);
+  const newOwnerScope = allOrganizations ? "partner" as const : "organization" as const;
   const [view, setView] = useState<"list" | "templates" | "editor">("list");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft>({
@@ -336,15 +473,19 @@ export default function BackupProfilesTab() {
 
   const fetchProfiles = useCallback(async () => {
     setLoading(true);
-    setLoadError(undefined);
+    setLoadError(null);
     try {
       const response = await fetchWithAuth("/backup/profiles?includeInactive=true");
-      if (!response.ok) throw new Error(String(response.status));
-      const payload = await response.json();
-      setProfiles(Array.isArray(payload.data) ? payload.data : []);
+      const payload = await response.json().catch(() => null);
+      if (!response.ok) {
+        setLoadError(loadErrorFromStatus(response.status, payload));
+        return;
+      }
+      setWritable(payload?.canWrite !== false);
+      setProfiles(Array.isArray(payload?.data) ? payload.data : []);
     } catch (err) {
       console.error("Failed to load backup profiles", err);
-      setLoadError(i18n.t("backup:profiles.loadFailed"));
+      setLoadError(loadErrorFromThrown(err));
     } finally {
       setLoading(false);
     }
@@ -361,7 +502,7 @@ export default function BackupProfilesTab() {
     setDraft({
       name: "",
       description: "",
-      ownerScope: "organization",
+      ownerScope: newOwnerScope,
       isActive: true,
       selections: template.build(),
     });
@@ -508,20 +649,23 @@ export default function BackupProfilesTab() {
               {i18n.t("backup:profiles.subtitle")}
             </p>
           </div>
-          <button
+          {canCreate && !loadError && <button
             type="button"
             onClick={() => setView("templates")}
             className="inline-flex shrink-0 items-center gap-2 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground transition hover:opacity-90"
           >
             <Plus className="h-4 w-4" />
             {i18n.t("backup:profiles.newProfile")}
-          </button>
+          </button>}
         </div>
 
         {loadError && (
-          <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-            {loadError}
-          </div>
+          <LoadErrorState
+            testId="backup-profiles-error"
+            error={loadError}
+            title={i18n.t("backup:profiles.loadFailed")}
+            onRetry={() => void fetchProfiles()}
+          />
         )}
 
         {loading ? (
@@ -530,12 +674,12 @@ export default function BackupProfilesTab() {
               <div key={n} className="h-16 animate-pulse rounded-md border bg-muted/30" />
             ))}
           </div>
-        ) : profiles.length === 0 ? (
+        ) : profiles.length === 0 ? (loadError ? null : (
           <div className="rounded-md border border-dashed p-6">
             <p className="text-sm font-medium">
               {i18n.t("backup:profiles.emptyTitle")}
             </p>
-            <p className="mt-1 text-sm text-muted-foreground">
+            {canCreate && <><p className="mt-1 text-sm text-muted-foreground">
               {i18n.t("backup:profiles.emptyBody")}
             </p>
             <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -558,9 +702,9 @@ export default function BackupProfilesTab() {
                   </button>
                 );
               })}
-            </div>
+            </div></>}
           </div>
-        ) : (
+        )) : (
           <div className="space-y-2">
             {profiles.map((profile) => (
               <div
@@ -571,12 +715,17 @@ export default function BackupProfilesTab() {
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-sm font-medium">{profile.name}</span>
                     {profile.partnerId && (
-                      <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-semibold text-primary">
+                      <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-semibold text-primary-ink">
                         {i18n.t("backup:profiles.allOrgs")}
                       </span>
                     )}
+                    {allOrganizations && profile.orgName && (
+                      <span data-testid="backup-profile-owner" className="text-xs text-muted-foreground">
+                        {profile.orgName}
+                      </span>
+                    )}
                     {!profile.isActive && (
-                      <span className="rounded-full bg-yellow-500/15 px-2 py-0.5 text-[10px] font-semibold text-yellow-700">
+                      <span className="rounded-full bg-warning/15 px-2 py-0.5 text-[10px] font-semibold text-warning-ink">
                         {i18n.t("common:states.inactive")}
                       </span>
                     )}
@@ -597,7 +746,7 @@ export default function BackupProfilesTab() {
                     </span>
                   </div>
                 </div>
-                <div className="flex shrink-0 items-center gap-1.5">
+                {canChange(profile) && <div className="flex shrink-0 items-center gap-1.5">
                   <button
                     type="button"
                     onClick={() => startEdit(profile)}
@@ -617,9 +766,9 @@ export default function BackupProfilesTab() {
                     <Trash2 className="h-3.5 w-3.5" />
                     {i18n.t("common:actions.delete")}
                   </button>
-                </div>
+                </div>}
                 {deleteTarget?.id === profile.id && (
-                  <div className="w-full rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-800">
+                  <div className="w-full rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-warning-ink">
                     {profile.inUseByPolicies > 0 || deleteBlockedBy ? (
                       <p className="text-xs">
                         {i18n.t("backup:profiles.deleteInUse", {
@@ -637,14 +786,14 @@ export default function BackupProfilesTab() {
                           <button
                             type="button"
                             onClick={() => void handleDelete(profile)}
-                            className="rounded-md border border-amber-600/40 bg-amber-600/10 px-3 py-1.5 text-xs font-medium text-amber-900"
+                            className="rounded-md border border-warning/40 bg-warning/10 px-3 py-1.5 text-xs font-medium text-warning-ink"
                           >
                             {i18n.t("common:actions.delete")}
                           </button>
                           <button
                             type="button"
                             onClick={() => setDeleteTarget(null)}
-                            className="rounded-md border border-amber-600/40 bg-background px-3 py-1.5 text-xs font-medium text-amber-900"
+                            className="rounded-md border border-warning/40 bg-background px-3 py-1.5 text-xs font-medium text-warning-ink"
                           >
                             {i18n.t("common:actions.cancel")}
                           </button>
@@ -776,7 +925,9 @@ export default function BackupProfilesTab() {
                     hint: i18n.t("backup:profiles.scopePartnerHint"),
                   },
                 ] as const
-              ).map((option) => (
+              ).filter((option) => (
+                option.value === "partner" ? canManagePartnerWide : !allOrganizations
+              )).map((option) => (
                 <label
                   key={option.value}
                   className={`flex cursor-pointer flex-col gap-0.5 rounded-md border p-3 text-sm transition has-focus-visible:ring-2 has-focus-visible:ring-ring ${
@@ -950,25 +1101,12 @@ export default function BackupProfilesTab() {
           enabled={draft.selections.hyperv.enabled}
           onToggle={(v) => updateSelections("hyperv", { enabled: v })}
         >
-          <div>
-            <label className="text-xs font-medium text-muted-foreground">
-              {i18n.t("backup:profiles.hypervConsistencyLabel")}
-            </label>
-            <select
-              value={draft.selections.hyperv.consistencyType}
-              onChange={(e) =>
-                updateSelections("hyperv", { consistencyType: e.target.value })
-              }
-              className="mt-1 h-10 w-full rounded-md border bg-background px-3 text-sm"
-            >
-              <option value="application">
-                {i18n.t("backup:profiles.hypervConsistencyApp")}
-              </option>
-              <option value="crash">
-                {i18n.t("backup:profiles.hypervConsistencyCrash")}
-              </option>
-            </select>
-          </div>
+          <HypervMethodFields
+            orgId={profiles.find((p) => p.id === editingId)?.orgId ?? null}
+            method={draft.selections.hyperv.method}
+            consistencyType={draft.selections.hyperv.consistencyType}
+            onChange={(patch) => updateSelections("hyperv", patch)}
+          />
           <div>
             <label className="text-xs font-medium text-muted-foreground">
               {i18n.t("backup:profiles.hypervExcludeVmsLabel")}

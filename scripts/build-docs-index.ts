@@ -27,10 +27,13 @@ interface DocsIndexEntry {
   headings: string[];
   section: DocsSection;
   sections: DocsIndexSection[];
+  /** Feature maturity registry key of a feature hidden by default that the whole page documents. */
+  feature?: string;
 }
 
 const docsRoot = path.resolve('apps/docs/src/content/docs');
 const outputPath = path.resolve('apps/api/src/data/docsIndex.json');
+const maturityMapPath = path.resolve('apps/docs/maturity-map.json');
 const allowedSections = new Set<DocsSection>([
   'getting-started',
   'deploy',
@@ -294,6 +297,29 @@ function extractSections(body: string): DocsIndexSection[] {
   return sections;
 }
 
+/**
+ * Route path -> feature key for every page apps/docs/maturity-map.json lists under
+ * `hidden` (features hidden by default, whose pages the docs keep out of the
+ * sidebar). search_documentation drops these pages unless the feature is previewed.
+ * Beta pages are not keyed: beta features are always visible, and a `section`
+ * page mixes the feature with generally available content.
+ */
+async function loadHiddenFeaturePages(): Promise<Map<string, string>> {
+  const map = JSON.parse(await fs.readFile(maturityMapPath, 'utf8')) as { hidden?: Record<string, string[]> };
+  const pages = new Map<string, string>();
+  for (const [key, keyPages] of Object.entries(map.hidden ?? {})) {
+    for (const page of keyPages) {
+      const routePath = `/${page}/`;
+      const existing = pages.get(routePath);
+      if (existing && existing !== key) {
+        throw new Error(`${maturityMapPath}: ${page} is listed under both ${existing} and ${key}`);
+      }
+      pages.set(routePath, key);
+    }
+  }
+  return pages;
+}
+
 function buildDocPath(filePath: string): { routePath: string; section: DocsSection | null } {
   const relativePath = path.relative(docsRoot, filePath);
   const normalized = relativePath.split(path.sep).join('/');
@@ -313,6 +339,7 @@ function buildDocPath(filePath: string): { routePath: string; section: DocsSecti
 
 async function main(): Promise<void> {
   const mdxFiles = await collectMdxFiles(docsRoot);
+  const hiddenFeaturePages = await loadHiddenFeaturePages();
   const docsEntries: DocsIndexEntry[] = [];
 
   for (const filePath of mdxFiles) {
@@ -334,14 +361,22 @@ async function main(): Promise<void> {
       console.warn(`[build-docs-index] Warning: ${filePath} has no title in frontmatter`);
     }
 
+    const feature = hiddenFeaturePages.get(routePath);
     docsEntries.push({
       path: routePath,
       title: metadata.title ?? '',
       description: metadata.description ?? '',
       headings: extractHeadings(body),
       section,
-      sections: extractSections(body)
+      sections: extractSections(body),
+      ...(feature ? { feature } : {})
     });
+  }
+
+  const indexed = new Set(docsEntries.map((entry) => entry.path));
+  const missing = [...hiddenFeaturePages.keys()].filter((routePath) => !indexed.has(routePath));
+  if (missing.length > 0) {
+    throw new Error(`${maturityMapPath} lists pages that were not indexed: ${missing.join(', ')}`);
   }
 
   docsEntries.sort((left, right) => left.path.localeCompare(right.path));

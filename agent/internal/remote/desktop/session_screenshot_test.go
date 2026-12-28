@@ -54,3 +54,29 @@ func TestCaptureScreenshot_LatestFrameProviderReadDirectly(t *testing.T) {
 		t.Fatalf("Capture() called %d times, want none", cap.captureCalls.Load())
 	}
 }
+
+// A screenshot during a session reads the same capturer as the stream. DXGI and
+// X11 deliver BGRA there, so red and blue came back swapped (#14647, #14739).
+func TestCaptureScreenshotDuringSessionReturnsRGBA(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		bgra bool
+		want []byte
+	}{
+		{"BGRA capturer", true, []byte{0x30, 0x20, 0x10, 0xff}},
+		{"RGBA capturer", false, []byte{0x10, 0x20, 0x30, 0xff}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := &SessionManager{sessions: map[string]*Session{
+				"s": {isActive: true, capturer: &bgraCapturer{bgra: tc.bgra}},
+			}}
+			img, _, _, err := m.CaptureScreenshot(0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(img.Pix) != string(tc.want) {
+				t.Errorf("Pix = % x, want % x", img.Pix, tc.want)
+			}
+		})
+	}
+}

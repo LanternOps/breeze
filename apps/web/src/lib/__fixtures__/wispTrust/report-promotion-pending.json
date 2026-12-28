@@ -1,0 +1,90 @@
+{
+  "status": 200,
+  "body": {
+    "data": {
+      "orgId": "325e3ea0-7c03-44e7-9798-59c954e6e11a",
+      "windowDays": 30,
+      "generatedAt": "2026-12-02T21:24:34.189Z",
+      "totals": {
+        "proposed": 6,
+        "notSent": 0,
+        "awaitingApproval": 0,
+        "acceptedByPerson": 6,
+        "acceptedByPolicy": 0,
+        "declined": 0,
+        "expiredOrWithdrawn": 0,
+        "notRunRunning": 0,
+        "notRunUnconfirmed": 0,
+        "notRunOther": 0,
+        "notRunWithdrawn": 0,
+        "notRunNotDelivered": 0,
+        "done": 6,
+        "failed": 0,
+        "indeterminate": 0,
+        "held": 6,
+        "didNotHold": 0,
+        "unknown": 0,
+        "checking": 0,
+        "notChecked": 0
+      },
+      "operations": [
+        {
+          "opKey": "manage_services:restart",
+          "counts": {
+            "proposed": 6,
+            "notSent": 0,
+            "awaitingApproval": 0,
+            "acceptedByPerson": 6,
+            "acceptedByPolicy": 0,
+            "declined": 0,
+            "expiredOrWithdrawn": 0,
+            "notRunRunning": 0,
+            "notRunUnconfirmed": 0,
+            "notRunOther": 0,
+            "notRunWithdrawn": 0,
+            "notRunNotDelivered": 0,
+            "done": 6,
+            "failed": 0,
+            "indeterminate": 0,
+            "held": 6,
+            "didNotHold": 0,
+            "unknown": 0,
+            "checking": 0,
+            "notChecked": 0
+          },
+          "graduation": {
+            "assessmentVerified": 6,
+            "bar": 6,
+            "blockedReason": null,
+            "promoted": false
+          },
+          "adverseCount": 0,
+          "promotion": {
+            "creditedHeld": 6,
+            "bar": 6,
+            "earliestCreditedAt": "2026-11-12T21:24:33.030Z",
+            "blockedReason": null,
+            "current": null,
+            "pendingRequest": {
+              "requestedBy": "Test User",
+              "requestedAt": "2026-12-02T21:24:34.134Z"
+            },
+            "requestRefusal": "request_pending",
+            "actingAvailable": false,
+            "acting": {
+              "available": false,
+              "policyOptIn": false,
+              "promotionValid": false,
+              "blocked": false,
+              "grantId": null,
+              "grantLevel": null,
+              "limitedBy": null
+            }
+          }
+        }
+      ],
+      "unclassified": 0,
+      "legacyRowsOmitted": 0
+    }
+  }
+}

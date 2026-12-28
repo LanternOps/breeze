@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { flowDocumentV1Schema } from '../../validators/flows';
+import { flowDocumentSchema, flowDocumentV2InputSchema } from '../../validators/flows';
 import { checkFlowStructure } from '../structure';
 import { compileFlowForm } from './compile';
 import { CHANNEL, CHANNEL_2, FORM_CASES, GROUP, SCRIPT } from './testCases';
@@ -11,7 +11,7 @@ const ids = (v: FlowFormValues) => compileFlowForm(v).steps.map((s) => s.id);
 describe('compileFlowForm', () => {
   it('scheduled script on a group compiles to one run_script_on_targets step with timeoutSec 3600', () => {
     const doc = compileFlowForm(byLabel('scheduled script on a group'));
-    expect(doc.trigger).toEqual({ type: 'schedule', cron: '0 2 * * *', timezone: 'UTC' });
+    expect(doc.triggers).toEqual([{ kind: 'schedule', cron: '0 2 * * *', timezone: 'UTC' }]);
     expect(doc.inputs).toEqual([]);
     expect(doc.limits).toBeUndefined();
     expect(doc.notices).toBeUndefined();
@@ -28,7 +28,7 @@ describe('compileFlowForm', () => {
   });
 
   it('notify after a script is one message with the counts suffix', () => {
-    const doc = compileFlowForm(byLabel('manual script then notify (counts suffix)'));
+    const doc = compileFlowForm(byLabel('on demand script then notify (counts suffix)'));
     expect(doc.steps.map((s) => s.id)).toEqual(['a0_run_script', 'a1_notify']);
     const notice = doc.steps[1]!;
     expect(notice.forEach).toBeUndefined();
@@ -130,14 +130,15 @@ describe('compileFlowForm', () => {
 
   it('carries a webhook orgResolver as given', () => {
     const doc = compileFlowForm(byLabel('webhook with a resolver (partner-wide)'));
-    expect(doc.trigger).toEqual({ type: 'webhook', auth: 'hmac', orgResolver: { path: 'body.customer.id', system: 'psa' } });
+    expect(doc.triggers).toEqual([{ kind: 'webhook', auth: 'hmac', orgResolver: { path: 'body.customer.id', system: 'psa' } }]);
   });
 
   for (const [label, values] of FORM_CASES) {
-    it(`compiled documents pass flowDocumentV1Schema and checkFlowStructure — ${label}`, () => {
+    it(`compiled documents pass flowDocumentV2InputSchema and checkFlowStructure — ${label}`, () => {
       const doc = compileFlowForm(values);
-      expect(flowDocumentV1Schema.safeParse(doc).success).toBe(true);
-      expect(checkFlowStructure(flowDocumentV1Schema.parse(doc)).filter((i) => i.severity === 'error')).toEqual([]);
+      expect(flowDocumentV2InputSchema.safeParse(doc).success).toBe(true);
+      const stored = { ...doc, triggers: doc.triggers.map((t, i) => ({ ...t, id: t.id ?? `77777777-7777-4777-8777-00000000000${i}` })) };
+      expect(checkFlowStructure(flowDocumentSchema.parse(stored)).filter((i) => i.severity === 'error')).toEqual([]);
     });
   }
 

@@ -8,16 +8,19 @@ import type { ScriptParameter } from './ScriptFormSchema';
 import type { Script } from './ScriptList';
 import { fetchWithAuth } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
+import { ActionError } from '@/lib/runAction';
+import { postScriptExecute } from '@/lib/scriptExecute';
 import type { ScriptAdmissionResult } from '@breeze/shared';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+// The group picker reads the signed-in user's partner-wide access; none here.
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), useAuthStore: (selector: (s: { user: null }) => unknown) => selector({ user: null }) }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
 const fetchWithAuthMock = vi.mocked(fetchWithAuth);
 const showToastMock = vi.mocked(showToast);
 
-// The advanced-filter panel is closed on open, so `useFilterPreview` is disabled
-// and never fetches — no transport stub is needed for these cases.
+// The advanced-filter panel is closed on open, so its filtered read never runs
+// here (ScriptExecutionModal.advancedFilter.test.tsx covers it).
 
 const devices: Device[] = [
   { id: 'd-1', hostname: 'ws-01', os: 'windows', status: 'online', siteId: 's-1', siteName: 'HQ' },
@@ -231,7 +234,8 @@ describe('ScriptExecutionModal device option paging', () => {
 describe('ScriptExecutionModal admission truth', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.useFakeTimers({ shouldAdvanceTime: true });
+    // Not `setImmediate`: jsdom queues one of its own when the focus moves, and it would count as a timer here.
+    vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
   });
 
   afterEach(() => {
@@ -343,6 +347,27 @@ describe('ScriptExecutionModal admission truth', () => {
     expect(screen.queryByText('No devices were admitted. Review the reasons below.')).toBeNull();
   });
 
+  it('says that the outcome is not known when no answer came, links to the runs and closes, so nothing invites a second run', async () => {
+    const onClose = vi.fn();
+    fetchWithAuthMock.mockImplementation((url: string) => (url === '/scripts/sc-1/execute'
+      ? Promise.reject(new TypeError('Failed to fetch'))
+      : Promise.resolve(new Response('{}'))));
+    renderModal([], vi.fn((id, target, parameters, runAs) => postScriptExecute(id, target, parameters, runAs, 'Failed to execute script')), onClose);
+
+    await execute();
+
+    await vi.waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(showToastMock).toHaveBeenCalledTimes(1);
+    expect(showToastMock.mock.calls[0]![0]).toMatchObject({
+      type: 'warning', duration: 0,
+      message: expect.stringContaining('it is not known whether the script was queued'),
+      action: { label: 'Open the list of runs' },
+    });
+    expect(screen.queryByText('Failed to execute script')).toBeNull();
+    expect(screen.queryByText('Confirm Execute')).toBeNull();
+    expect(fetchWithAuthMock.mock.calls.filter(([url]) => url === '/scripts/sc-1/execute')).toHaveLength(1);
+  });
+
   // #5128 W2 — an admitted target is not necessarily running: one dispatched
   // while its device was offline is `queued_offline`, and the inline
   // "admitted and queued" panel text alone doesn't say the device has to
@@ -428,6 +453,46 @@ describe('ScriptExecutionModal secret parameters (#3409 PR4c-2)', () => {
 
     await waitFor(() => expect(onExecute).toHaveBeenCalledTimes(1));
     expect(onExecute.mock.calls[0][3]).toBe('user');
+  });
+});
+
+// #13076 — this dialog is the reference behaviour the device script picker was
+// brought in line with: Run as starts from the script's saved context, via the
+// shared `launchRunContextFor`.
+// The stub has no signed-in user, so nobody who may edit scripts.
+it('offers only the saved identity to someone who may not edit scripts', () => {
+  renderModal([], vi.fn());
+  const options = [...document.querySelectorAll<HTMLOptionElement>('option[value="system"], option[value="user"]')];
+  expect(options.map((option) => [option.value, option.disabled])).toEqual([['system', false], ['user', true]]);
+  expect(screen.getByTestId('run-context-permission-hint')).toBeInTheDocument();
+});
+
+describe('ScriptExecutionModal starts from the saved Run as (#13076)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it.each([
+    ['user', 'user'],
+    ['system', 'system'],
+    ['elevated', 'system'],
+    [undefined, 'system'],
+  ] as const)('submits a script saved as %s as %s when Run as is untouched', async (saved, expected) => {
+    const onExecute = vi.fn().mockResolvedValue(admittedResult);
+    render(
+      <ScriptExecutionModal
+        script={{ ...baseScript, runAs: saved }}
+        devices={devices}
+        isOpen
+        onClose={vi.fn()}
+        onExecute={onExecute}
+      />
+    );
+
+    await execute();
+
+    await waitFor(() => expect(onExecute).toHaveBeenCalledTimes(1));
+    expect(onExecute.mock.calls[0][3]).toBe(expected);
   });
 });
 
@@ -755,4 +820,104 @@ describe('ScriptExecutionModal device-org pinning (#7479)', () => {
     expect(reason).toHaveTextContent(/cannot run/i);
     expect(screen.getByText('Execute').closest('button')).toBeDisabled();
   });
+});
+
+describe('ScriptExecutionModal device limit (#14910)', () => {
+  const many: Device[] = Array.from({ length: 501 }, (_, i) => ({ ...devices[0]!, id: `d-${i}`, hostname: `ws-${i}` }));
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('says that more than 500 devices cannot run at once and sends nothing, and runs once one is unticked', async () => {
+    const { onExecute } = renderModal([], undefined, undefined, many);
+    fireEvent.click(screen.getByRole('button', { name: 'Select all' }));
+    const alert = screen.getByTestId('device-over-cap');
+    expect(alert).toHaveAttribute('role', 'alert');
+    expect(alert).toHaveTextContent('501 devices are selected');
+    expect(alert).toHaveTextContent('limit of 500');
+    expect(screen.getByRole('button', { name: 'Execute' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Execute' }));
+    expect(onExecute).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getAllByRole('checkbox')[0]!);
+    expect(screen.queryByTestId('device-over-cap')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Execute' }));
+    fireEvent.click(await screen.findByText('Confirm Execute'));
+    await waitFor(() => expect(onExecute).toHaveBeenCalledTimes(1));
+    expect(onExecute.mock.calls[0]![1]).toHaveLength(500);
+  });
+});
+
+describe('a run that the server refused', () => {
+  beforeEach(() => { vi.clearAllMocks(); });
+
+  it.each([
+    [400, undefined], [403, undefined], [500, 'script_not_sent'],
+  ])('%s with a clear answer: the reason is shown, and a corrected run can be sent, after its question', async (status, code) => {
+    const onExecute = vi.fn()
+      .mockRejectedValueOnce(new ActionError('Parameter "days" is too large', status, code, { error: 'x', code }))
+      .mockResolvedValue({ ...admittedResult, warnings: ['stay open'] });
+    renderModal([], onExecute);
+    await execute();
+    expect(await screen.findByTestId('script-execute-error')).toHaveTextContent('too large');
+    const again = screen.getByRole('button', { name: 'Execute' });
+    expect(again).toBeEnabled();
+    fireEvent.click(again);
+    expect(onExecute).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('script-execute-error')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm Execute' }));
+    await waitFor(() => expect(onExecute).toHaveBeenCalledTimes(2));
+  });
+
+  it.each([
+    ['a gateway answered', new ActionError('Bad gateway', 502, undefined, { error: 'x' })],
+    ['a page in place of the API answered', new ActionError('Error', 500, undefined, null)],
+    ['the API failed without a reason', new ActionError('Internal Server Error', 500, undefined, { error: 'Internal Server Error' })],
+    ['the API failed with a text but no code', new ActionError('Could not save the run', 500, undefined, { error: 'x' })],
+    ['the database gave up in the middle', new ActionError('Timed out', 503, 'DB_STATEMENT_TIMEOUT', { error: 'x' })],
+    ['nothing says what happened', new Error('network unavailable')],
+  ])('%s: the same run cannot be sent again from here', async (_name, error) => {
+    renderModal([{ name: 'days', type: 'string', required: false }], vi.fn().mockRejectedValue(error));
+    await execute();
+    await screen.findByTestId('script-execute-error');
+    fireEvent.change(screen.getByLabelText(/^days/), { target: { value: '7' } });
+    expect(screen.getByRole('button', { name: 'Execute' })).toBeDisabled();
+    expect(screen.getByTestId('script-execute-error')).toBeInTheDocument();
+  });
+});
+
+it('the text about a missing parameter goes when it is filled in', async () => {
+  renderModal([{ name: 'days', type: 'string', required: true }]);
+  fireEvent.click(screen.getByRole('checkbox'));
+  fireEvent.click(screen.getByText('Execute'));
+  expect(screen.getByTestId('script-execute-error')).toHaveTextContent('days');
+  fireEvent.change(screen.getByLabelText(/^days/), { target: { value: '7' } });
+  expect(screen.queryByTestId('script-execute-error')).toBeNull();
+});
+
+it('a value that is emptied after the question is checked again before anything is sent', async () => {
+  const { onExecute } = renderModal([{ name: 'days', type: 'string', required: true }]);
+  fireEvent.change(screen.getByLabelText(/^days/), { target: { value: '7' } });
+  fireEvent.click(screen.getByRole('checkbox'));
+  fireEvent.click(screen.getByRole('button', { name: 'Execute' }));
+  expect(screen.getByRole('button', { name: 'Confirm Execute' })).toBeEnabled();
+
+  fireEvent.change(screen.getByLabelText(/^days/), { target: { value: '' } });
+  expect(screen.queryByRole('button', { name: 'Confirm Execute' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Execute' }));
+  expect(screen.getByTestId('script-execute-error')).toHaveTextContent('days');
+  expect(onExecute).not.toHaveBeenCalled();
+});
+
+it('says for how many of the devices the run waits', async () => {
+  vi.clearAllMocks();
+  const target = (n: number, delivery: 'delivered' | 'queued_offline') => ({ ...admittedResult.targets[0]!, requestedDeviceId: `d-${n}`, delivery });
+  renderModal([], vi.fn().mockResolvedValue({
+    ...admittedResult, targets: [target(1, 'delivered'), target(2, 'delivered'), target(3, 'delivered'), target(4, 'queued_offline')],
+  } satisfies ScriptAdmissionResult));
+  await execute();
+  await waitFor(() => expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({
+    message: '1 of 4 devices is not online: the script runs there when it is',
+  })));
 });

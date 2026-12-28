@@ -210,7 +210,7 @@ func (s *Session) captureScreenshotBeforeLoop() screenshotResult {
 	if cap == nil {
 		return screenshotResult{err: errScreenshotSessionStopped}
 	}
-	forceDesktopRepaint()
+	requestDesktopRepaint()
 	for attempt := 1; ; attempt++ {
 		// A session stopped before its loop ever started is being torn
 		// down; do not drive a capturer that is about to be closed.
@@ -225,7 +225,7 @@ func (s *Session) captureScreenshotBeforeLoop() screenshotResult {
 		}
 		if img != nil {
 			w, h := screenshotBounds(cap, img)
-			return screenshotResult{img: img, w: w, h: h, displayIndex: displayIndex}
+			return screenshotResult{img: normalizeOneShotFrame(cap, img), w: w, h: h, displayIndex: displayIndex}
 		}
 		if attempt >= screenshotDirectAttempts {
 			return screenshotResult{err: noFrameError(cap, attempt)}
@@ -260,7 +260,7 @@ func (s *Session) serveScreenshotRequest() bool {
 	if req.attempts == 0 {
 		req.firstAttempt = now
 		// Give a static screen something to deliver.
-		forceDesktopRepaint()
+		s.repaintForScreenshot()
 	}
 	req.attempts++
 	img, err := cap.Capture()
@@ -269,7 +269,8 @@ func (s *Session) serveScreenshotRequest() bool {
 		s.finishScreenshot(req, screenshotResult{err: err})
 	case img != nil:
 		w, h := screenshotBounds(cap, img)
-		s.finishScreenshot(req, screenshotResult{img: img, w: w, h: h, displayIndex: displayIndex})
+		s.keepScreenshotFrame(cap, img) // before the swap: the stream wants BGRA
+		s.finishScreenshot(req, screenshotResult{img: normalizeOneShotFrame(cap, img), w: w, h: h, displayIndex: displayIndex})
 	case req.attempts >= screenshotMaxAttempts || time.Since(req.firstAttempt) >= screenshotNoFrameBudget:
 		s.finishScreenshot(req, screenshotResult{err: noFrameError(cap, req.attempts)})
 	default:
@@ -278,8 +279,47 @@ func (s *Session) serveScreenshotRequest() bool {
 	// The screenshot consumed whatever frame the capturer had, so the stream
 	// never encoded it. Repaint so the stream gets a current frame too (the
 	// GPU and CPU paths both read the whole desktop, so any frame catches up).
-	forceDesktopRepaint()
+	// Where the repaint brings none, see replaceScreenshotFrame.
+	s.repaintForScreenshot()
 	return true
+}
+
+// repaintForScreenshot asks the desktop to repaint. It is noted like a repaint
+// for a fresh frame: the frame it brings is no sign of activity on the screen.
+// Capture goroutine only.
+func (s *Session) repaintForScreenshot() {
+	s.fresh.repaintedAt = time.Now()
+	requestDesktopRepaint()
+}
+
+// keepScreenshotFrame keeps a copy of the frame a screenshot took from a
+// tight-loop (DXGI) capturer. Such a capturer delivers each change once, so
+// the picture the stream kept is out of date now, and the change itself has not
+// reached the viewer (replaceScreenshotFrame). Other capturers deliver the
+// current picture every time. Capture goroutine only.
+func (s *Session) keepScreenshotFrame(cap ScreenCapturer, img *image.RGBA) {
+	if h, ok := cap.(TightLoopHint); !ok || !h.TightLoop() {
+		return
+	}
+	kept := captureImagePool.Get(img.Rect.Dx(), img.Rect.Dy())
+	copy(kept.Pix, img.Pix)
+	s.retireFrame(cap, kept, true)
+	s.fresh.screenshotTook = true
+}
+
+// replaceScreenshotFrame runs after each capture of the stream. A frame that was
+// delivered shows what an earlier screenshot took. If none was, the repaint
+// changed nothing on the screen and no other frame would follow, so the viewer
+// is sent the current picture the way a request of its own is answered.
+// Capture goroutine only.
+func (s *Session) replaceScreenshotFrame(delivered bool) {
+	if !s.fresh.screenshotTook {
+		return
+	}
+	s.fresh.screenshotTook = false
+	if !delivered {
+		s.requestFreshFrame(time.Now())
+	}
 }
 
 // finishScreenshot answers req and logs the outcome: a failure at warn (one

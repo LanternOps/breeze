@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 
 const ORG_ID = '22222222-2222-4222-8222-222222222222';
@@ -46,14 +46,38 @@ import { discoveryAssetCircuitsRoutes } from './discoveryAssetCircuits';
 import { resolveOrgIdForAsset } from '../services/assetAccessScope';
 import { resolvePlacementAuthority } from '../services/assetPlacement';
 import { respondAssetCircuits } from './assetCircuitsResponse';
+import { notFoundResponse } from '../middleware/notFoundResponse';
+
+/** What the app answers for a request to `path` that no route matches (index.ts `app.notFound`). */
+async function missingRoute(path: string): Promise<{ status: number; body: unknown }> {
+  const res = await new Hono().notFound(notFoundResponse).request(path);
+  return { status: res.status, body: await res.json() };
+}
 
 const app = () => new Hono().route('/discovery', discoveryAssetCircuitsRoutes);
 const asset = { id: ASSET_ID, orgId: ORG_ID, siteId: SITE_ALLOWED };
 
 beforeEach(() => {
   vi.clearAllMocks();
+  // asset_circuits is hidden by default; the behavioural cases below run under preview.
+  vi.stubEnv('BREEZE_PREVIEW_FEATURES', 'asset_circuits');
   hoisted.rows = [asset];
   vi.mocked(resolveOrgIdForAsset).mockResolvedValue({ orgId: ORG_ID } as any);
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
+describe('asset_circuits feature gate', () => {
+  it('answers exactly like a missing route and never resolves the asset when the feature is hidden', async () => {
+    vi.stubEnv('BREEZE_PREVIEW_FEATURES', '');
+    const res = await app().request(`/discovery/assets/${ASSET_ID}/circuits`);
+    expect(res.status).toBe(404);
+    expect({ status: res.status, body: await res.json() }).toEqual(await missingRoute(`/discovery/assets/${ASSET_ID}/circuits`));
+    expect(resolveOrgIdForAsset).not.toHaveBeenCalled();
+    expect(respondAssetCircuits).not.toHaveBeenCalled();
+  });
 });
 
 describe('GET /discovery/assets/:id/circuits', () => {

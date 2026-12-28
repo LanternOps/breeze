@@ -27,8 +27,7 @@ vi.mock('../services/deploymentEngine', () => ({
   }),
   pauseDeployment: vi.fn().mockResolvedValue(undefined),
   resumeDeployment: vi.fn().mockResolvedValue(undefined),
-  cancelDeployment: vi.fn().mockResolvedValue(undefined),
-  incrementRetryCount: vi.fn().mockResolvedValue({ canRetry: true, retryCount: 1 })
+  cancelDeployment: vi.fn().mockResolvedValue(undefined)
 }));
 
 vi.mock('../db', () => ({
@@ -99,7 +98,7 @@ vi.mock('../middleware/auth', () => ({
 
 import { db } from '../db';
 import { authMiddleware } from '../middleware/auth';
-import { initializeDeployment, getDeploymentProgress, pauseDeployment, resumeDeployment, cancelDeployment, incrementRetryCount } from '../services/deploymentEngine';
+import { initializeDeployment, pauseDeployment, resumeDeployment, cancelDeployment } from '../services/deploymentEngine';
 
 function makeDeployment(overrides: Record<string, unknown> = {}) {
   return {
@@ -185,158 +184,14 @@ describe('deployment routes', () => {
       const returning = vi.fn().mockResolvedValue([makeDeployment()]);
       const values = vi.fn(() => ({ returning }));
       vi.mocked(db.insert).mockReturnValue({ values } as any);
-      vi.mocked(db.select).mockReturnValue({ from: () => ({ where: () => Promise.resolve([]) }) } as any);
+      // The shared ownership check reads devices before inserting; the org
+      // owns the listed device, so the create succeeds.
+      vi.mocked(db.select).mockReturnValue({ from: () => ({ where: () => Promise.resolve([{ id: DEVICE_ID }]) }) } as any);
       const res = await app.request('/deployments', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(validCreatePayload),
       });
       expect(res.status).toBe(201);
       expect(values).toHaveBeenCalledWith(expect.objectContaining({ orgId: ORG_ID, status: 'draft', createdBy: 'user-123' }));
-    });
-  });
-
-  // ----------------------------------------------------------------
-  // POST /:id/initialize - Initialize deployment
-  // ----------------------------------------------------------------
-  describe('POST /deployments/:id/initialize', () => {
-    it('should initialize a draft deployment', async () => {
-      vi.mocked(db.select)
-        // getDeploymentWithAccess
-        .mockReturnValueOnce({
-          from: vi.fn().mockReturnValue({
-            where: vi.fn().mockReturnValue({
-              limit: vi.fn().mockResolvedValue([makeDeployment()])
-            })
-          })
-        } as any)
-        // fetch updated deployment after init
-        .mockReturnValueOnce({
-          from: vi.fn().mockReturnValue({
-            where: vi.fn().mockReturnValue({
-              limit: vi.fn().mockResolvedValue([makeDeployment({ status: 'pending' })])
-            })
-          })
-        } as any);
-
-      const res = await app.request(`/deployments/${DEPLOYMENT_ID_1}/initialize`, {
-        method: 'POST',
-        headers: { Authorization: 'Bearer token' }
-      });
-
-      expect(res.status).toBe(200);
-      const body = await res.json();
-      expect(body.data.deviceCount).toBe(5);
-      expect(vi.mocked(initializeDeployment)).toHaveBeenCalledWith(DEPLOYMENT_ID_1);
-    });
-
-    it('should reject initializing non-draft deployment', async () => {
-      vi.mocked(db.select).mockReturnValueOnce({
-        from: vi.fn().mockReturnValue({
-          where: vi.fn().mockReturnValue({
-            limit: vi.fn().mockResolvedValue([makeDeployment({ status: 'pending' })])
-          })
-        })
-      } as any);
-
-      const res = await app.request(`/deployments/${DEPLOYMENT_ID_1}/initialize`, {
-        method: 'POST',
-        headers: { Authorization: 'Bearer token' }
-      });
-
-      expect(res.status).toBe(400);
-      const body = await res.json();
-      expect(body.error).toContain('draft');
-    });
-
-    it('should return 404 for non-existent deployment', async () => {
-      vi.mocked(db.select).mockReturnValueOnce({
-        from: vi.fn().mockReturnValue({
-          where: vi.fn().mockReturnValue({
-            limit: vi.fn().mockResolvedValue([])
-          })
-        })
-      } as any);
-
-      const res = await app.request(`/deployments/${DEPLOYMENT_ID_1}/initialize`, {
-        method: 'POST',
-        headers: { Authorization: 'Bearer token' }
-      });
-
-      expect(res.status).toBe(404);
-    });
-
-    it('should return error when initialization fails', async () => {
-      vi.mocked(db.select).mockReturnValueOnce({
-        from: vi.fn().mockReturnValue({
-          where: vi.fn().mockReturnValue({
-            limit: vi.fn().mockResolvedValue([makeDeployment()])
-          })
-        })
-      } as any);
-      vi.mocked(initializeDeployment).mockResolvedValueOnce({
-        success: false,
-        error: 'No target devices found',
-        deviceCount: 0
-      });
-
-      const res = await app.request(`/deployments/${DEPLOYMENT_ID_1}/initialize`, {
-        method: 'POST',
-        headers: { Authorization: 'Bearer token' }
-      });
-
-      expect(res.status).toBe(400);
-      const body = await res.json();
-      expect(body.error).toContain('No target devices');
-    });
-  });
-
-  // ----------------------------------------------------------------
-  // POST /:id/start - Start deployment
-  // ----------------------------------------------------------------
-  describe('POST /deployments/:id/start', () => {
-    it('should start a pending deployment', async () => {
-      vi.mocked(db.select).mockReturnValueOnce({
-        from: vi.fn().mockReturnValue({
-          where: vi.fn().mockReturnValue({
-            limit: vi.fn().mockResolvedValue([makeDeployment({ status: 'pending' })])
-          })
-        })
-      } as any);
-      vi.mocked(db.update).mockReturnValueOnce({
-        set: vi.fn().mockReturnValue({
-          where: vi.fn().mockReturnValue({
-            returning: vi.fn().mockResolvedValue([makeDeployment({ status: 'downloading', startedAt: new Date() })])
-          })
-        })
-      } as any);
-
-      const res = await app.request(`/deployments/${DEPLOYMENT_ID_1}/start`, {
-        method: 'POST',
-        headers: { Authorization: 'Bearer token' }
-      });
-
-      expect(res.status).toBe(200);
-      const body = await res.json();
-      expect(body.data.status).toBe('downloading');
-      expect(body.data.progress).toBeDefined();
-    });
-
-    it('should reject starting non-pending deployment', async () => {
-      vi.mocked(db.select).mockReturnValueOnce({
-        from: vi.fn().mockReturnValue({
-          where: vi.fn().mockReturnValue({
-            limit: vi.fn().mockResolvedValue([makeDeployment({ status: 'draft' })])
-          })
-        })
-      } as any);
-
-      const res = await app.request(`/deployments/${DEPLOYMENT_ID_1}/start`, {
-        method: 'POST',
-        headers: { Authorization: 'Bearer token' }
-      });
-
-      expect(res.status).toBe(400);
-      const body = await res.json();
-      expect(body.error).toContain('pending');
     });
   });
 

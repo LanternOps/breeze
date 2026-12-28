@@ -1,3 +1,4 @@
+import { isPrivateCheckpoint } from './backupSeedProtection';
 /**
  * What a person may be told about a snapshot's file index, and whether reading
  * it should ask for one (#11026). The rule lives in one pure function so the
@@ -12,7 +13,7 @@
 import { and, eq, sql } from 'drizzle-orm';
 import { db } from '../db';
 import { backupJobs, backupSnapshots } from '../db/schema/backup';
-import { snapshotIndexEntries } from './backupSnapshotIndexEntries';
+import { disableJitForIndexReads, snapshotIndexEntries } from './backupSnapshotIndexEntries';
 import { backupSnapshotAttestations } from '../db/schema/backupSnapshotAttestations';
 import { INDEX_BINDABLE_ATTESTATION_STATUSES, indexFailedOnAttestation } from './backupRestoreIntegrity';
 
@@ -146,7 +147,11 @@ export function snapshotIndexView(input: SnapshotIndexViewInput): SnapshotIndexV
       const failure = hydrationFailureFromError(input.error);
       // Text that names no known code came from before the codes existed:
       // trying again costs one job, and the person is told the truth meanwhile.
-      const retryable = failure === null || isRetryableHydrationFailure(failure);
+      // A device-local manifest is unreadable to this server whatever the code
+      // (missing, or a provider error on a path only the device can open), so a
+      // retry can never succeed (#13645).
+      const unreadableHere = deviceLocal && (failure === 'manifest_missing' || failure === 'provider_error');
+      const retryable = !unreadableHere && (failure === null || isRetryableHydrationFailure(failure));
       if (!retryable) return unavailable(failure ?? 'never_indexed', false);
       const outsideCooldown = !input.hydratedAt || now.getTime() - input.hydratedAt.getTime() >= INDEX_RETRY_COOLDOWN_MS;
       return unavailable(failure ?? 'never_indexed', true, outsideCooldown);
@@ -169,11 +174,13 @@ export function snapshotIndexView(input: SnapshotIndexViewInput): SnapshotIndexV
 export async function readSnapshotIndexView(
   snapshotDbId: string,
   orgId: string,
-): Promise<(SnapshotIndexViewOutcome & { id: string; fileCount: number | null }) | null> {
+): Promise<(SnapshotIndexViewOutcome & { id: string; fileCount: number | null; privateCheckpoint: boolean }) | null> {
+  await disableJitForIndexReads(db);
   const [row] = await db
     .select({
       id: backupSnapshots.id,
       fileCount: backupSnapshots.fileCount,
+      coverageKind: backupSnapshots.coverageKind, metadata: backupSnapshots.metadata,
       fileIndexStatus: backupSnapshots.fileIndexStatus,
       fileIndexManifestSha256: backupSnapshots.fileIndexManifestSha256,
       fileIndexError: backupSnapshots.fileIndexError,
@@ -205,5 +212,5 @@ export async function readSnapshotIndexView(
     hydratedAt: row.fileIndexHydratedAt ?? null,
     storageIdentity: row.storageIdentity ?? null,
   });
-  return { ...outcome, id: row.id, fileCount: row.fileCount ?? null };
+  return { ...outcome, privateCheckpoint: isPrivateCheckpoint(row), id: row.id, fileCount: row.fileCount ?? null };
 }

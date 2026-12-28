@@ -374,7 +374,10 @@ describe('MERGE_SURVIVOR_FIELDS — what a native merge writes on its survivor (
     // header field a resume re-applies (headerChanges) in MERGE_SURVIVOR_FIELDS.
     expect(updates).toHaveLength(1);
     const keys = updates[0]![1]!.split(',').map((part) => part.split(':')[0]!.trim()).filter(Boolean).sort();
-    expect(keys).toEqual(['deviceId', 'tags', 'updatedAt']);
+    expect(keys).toEqual(['...survivorDevice', 'tags', 'updatedAt']);
+    // W03 (#4176): the survivor takes the source's device only when it has
+    // none, stamped 'merge'; otherwise it keeps its own device and stamps.
+    expect(source).toMatch(/const survivorDevice = !dst\.deviceId && src\.deviceId\s*\?\s*\{ deviceId: src\.deviceId, deviceLinkSource: 'merge' as const \}\s*:\s*\{\};/);
     expect(MERGE_SURVIVOR_FIELDS).toEqual(['tags']);
   });
 });

@@ -10,7 +10,14 @@ import type { FlowLimitsViewDto } from '@breeze/shared';
 const api = vi.hoisted(() => ({ getFlowLimits: vi.fn(), saveFlowLimits: vi.fn() }));
 vi.mock('../flows/api', () => api);
 const gate = vi.hoisted(() => ({ value: { enabled: true, loaded: true } }));
-vi.mock('../../stores/featuresStore', () => ({ useFlowsGate: () => gate.value }));
+const config = vi.hoisted(() => ({ ok: true, reload: vi.fn() }));
+vi.mock('../../stores/featuresStore', () => ({
+  useFlowsGate: () => gate.value,
+  useFeaturesStore: Object.assign(
+    (sel: (s: unknown) => unknown) => sel({ loaded: gate.value.loaded, configOk: config.ok, reloading: false }),
+    { getState: () => ({ reload: config.reload }) },
+  ),
+}));
 vi.mock('../../stores/orgStore', () => ({
   useOrgStore: (sel?: (s: unknown) => unknown) => {
     const st = { organizations: [{ id: 'org-1', name: 'Acme' }, { id: 'org-2', name: 'Globex' }], currentOrgId: null };
@@ -23,6 +30,7 @@ vi.mock('../shared/Toast', () => toast);
 
 import { ActionError } from '@/lib/runAction';
 import FlowLimitsSettings from './FlowLimitsSettings';
+import { asksBeforeLeaving } from './unsavedFormsFixture';
 
 const DEFAULTS = { monthlyRunsPerOwner: 100_000, monthlyRunsPerFlow: 10_000, aiTokensPerRun: 100_000 };
 const CEILINGS = { monthlyRunsPerOwner: 1_000_000, monthlyRunsPerFlow: 100_000, aiTokensPerRun: 1_000_000 };
@@ -54,7 +62,9 @@ function orgView(over: Partial<FlowLimitsViewDto> = {}): FlowLimitsViewDto {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  window.location.hash = '';
   gate.value = { enabled: true, loaded: true };
+  config.ok = true;
   api.getFlowLimits.mockImplementation(async (orgId?: string) => (orgId ? orgView() : partnerView()));
   api.saveFlowLimits.mockImplementation(async () => partnerView());
 });
@@ -82,6 +92,41 @@ describe('FlowLimitsSettings', () => {
     expect(screen.getByTestId('flow-limit-error-monthlyRunsPerFlow').textContent).toMatch(/500 or lower/);
     expect((screen.getByTestId('flow-limits-save') as HTMLButtonElement).disabled).toBe(true);
     expect(api.saveFlowLimits).not.toHaveBeenCalled();
+  });
+
+  it('keeps the chosen organization in the hash, so a reload opens the same level', async () => {
+    const user = userEvent.setup();
+    const { unmount } = render(<FlowLimitsSettings />);
+    await screen.findByTestId('flow-limit-input-monthlyRunsPerFlow');
+    await user.selectOptions(screen.getByTestId('flow-limits-level'), 'org-1');
+    expect(window.location.hash).toBe('#org=org-1');
+    unmount();
+
+    render(<FlowLimitsSettings />);
+    expect(await screen.findByTestId('flow-limit-ceiling-monthlyRunsPerFlow')).toBeTruthy();
+    expect(api.getFlowLimits).toHaveBeenLastCalledWith('org-1');
+    const picker = await screen.findByTestId('flow-limits-level') as HTMLSelectElement;
+    expect(picker.value).toBe('org-1');
+
+    await user.selectOptions(picker, 'Partner default');
+    await waitFor(() => expect(screen.queryByTestId('flow-limit-ceiling-monthlyRunsPerFlow')).toBeNull());
+    expect(window.location.hash).toBe('');
+  });
+
+  it('an organization that is not in the list falls back to the partner default', async () => {
+    window.location.hash = '#org=org-gone';
+    render(<FlowLimitsSettings />);
+    expect(((await screen.findByTestId('flow-limit-input-monthlyRunsPerFlow')) as HTMLInputElement).value).toBe('500');
+    expect(api.getFlowLimits).not.toHaveBeenCalledWith('org-gone');
+    expect((screen.getByTestId('flow-limits-level') as HTMLSelectElement).value).toBe('__partner__');
+  });
+
+  it('an organization caller gets no level picker, also with an organization in the hash', async () => {
+    window.location.hash = '#org=org-1';
+    api.getFlowLimits.mockResolvedValue(orgView({ canManage: false }));
+    render(<FlowLimitsSettings />);
+    await screen.findByTestId('flow-limits-readonly');
+    await waitFor(() => expect(screen.queryByTestId('flow-limits-level')).toBeNull());
   });
 
   it('saves only the changed fields; clearing a field sends null (inherit)', async () => {
@@ -137,6 +182,8 @@ describe('FlowLimitsSettings', () => {
     await waitFor(() => expect(picker.disabled).toBe(true));
     // Force a level change anyway (a disabled control can still be driven programmatically).
     fireEvent.change(picker, { target: { value: 'org-1' } });
+    // The typed value is not saved yet, so the change asks first.
+    fireEvent.click(await screen.findByTestId('settings-discard-confirm'));
     await waitFor(() => expect(api.getFlowLimits).toHaveBeenLastCalledWith('org-1'));
     await screen.findByTestId('flow-limit-ceiling-monthlyRunsPerFlow');
     resolveSave(partnerView({ stored: { monthlyRunsPerOwner: null, monthlyRunsPerFlow: 777, aiTokensPerRun: 5000 } }));
@@ -154,15 +201,80 @@ describe('FlowLimitsSettings', () => {
     expect(screen.queryByTestId('flow-limits-level')).toBeNull();
   });
 
-  it('a load failure says so; flows off renders nothing and requests nothing', async () => {
+  it('a load failure offers Retry; flows off says so and requests nothing', async () => {
     api.getFlowLimits.mockRejectedValueOnce(new ActionError('boom', 500));
     const { unmount } = render(<FlowLimitsSettings />);
-    expect(await screen.findByTestId('flow-limits-error')).toBeTruthy();
+    fireEvent.click(await screen.findByTestId('flow-limits-error-retry'));
+    expect(await screen.findByTestId('flow-limit-input-monthlyRunsPerFlow')).toBeTruthy();
+    expect(screen.queryByTestId('flow-limits-error')).toBeNull();
     unmount();
     vi.clearAllMocks();
     gate.value = { enabled: false, loaded: true };
     render(<FlowLimitsSettings />);
     expect(screen.queryByTestId('flow-limits')).toBeNull();
+    expect(screen.getByText('Flows are turned off on this server.')).toBeTruthy();
     expect(api.getFlowLimits).not.toHaveBeenCalled();
+  });
+
+  it('offers Retry when it is not known whether flows are on', () => {
+    gate.value = { enabled: false, loaded: true };
+    config.ok = false;
+    render(<FlowLimitsSettings />);
+    fireEvent.click(screen.getByTestId('flows-config-failed-retry'));
+    expect(config.reload).toHaveBeenCalled();
+  });
+
+  it('says that access is missing on a 403', async () => {
+    api.getFlowLimits.mockRejectedValueOnce(new ActionError('forbidden', 403));
+    render(<FlowLimitsSettings />);
+    expect((await screen.findByTestId('flow-limits-error')).textContent).toContain('Access denied');
+  });
+});
+
+describe('FlowLimitsSettings: unsaved limits', () => {
+  const type = async (value: string) =>
+    fireEvent.change(await screen.findByTestId('flow-limit-input-monthlyRunsPerFlow'), { target: { value } });
+
+  it('asks before leaving while a limit is changed, also after a failed save, not once it is put back or saved', async () => {
+    render(<FlowLimitsSettings />);
+    await type('400');
+    expect(asksBeforeLeaving()).toBe(true);
+    await type('500');
+    expect(asksBeforeLeaving()).toBe(false);
+
+    await type('400');
+    api.saveFlowLimits.mockRejectedValueOnce(new ActionError('x', 500));
+    fireEvent.click(screen.getByTestId('flow-limits-save'));
+    await waitFor(() => expect(screen.getByTestId('flow-limits-save')).toBeEnabled());
+    expect(asksBeforeLeaving()).toBe(true);
+
+    const saved = partnerView();
+    api.saveFlowLimits.mockResolvedValueOnce({ ...saved, stored: { ...saved.stored, monthlyRunsPerFlow: 400 } });
+    fireEvent.click(screen.getByTestId('flow-limits-save'));
+    await waitFor(() => expect(asksBeforeLeaving()).toBe(false));
+  });
+
+  it('asks before another level, by the picker and by the hash, and stays when that is refused', async () => {
+    const refuse = async () => {
+      await screen.findByTestId('settings-discard-dialog');
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      await waitFor(() => expect(screen.queryByTestId('settings-discard-dialog')).toBeNull());
+    };
+    render(<FlowLimitsSettings />);
+    await type('400');
+    const picker = screen.getByTestId('flow-limits-level');
+    fireEvent.change(picker, { target: { value: 'org-1' } });
+    await refuse();
+    expect(picker).toHaveValue('__partner__');
+
+    window.location.hash = '#org=org-1';
+    await refuse();
+    expect(window.location.hash).toBe('');
+    expect(screen.getByTestId('flow-limit-input-monthlyRunsPerFlow')).toHaveValue(400);
+    expect(api.getFlowLimits).toHaveBeenCalledTimes(1);
+
+    fireEvent.change(picker, { target: { value: 'org-1' } });
+    fireEvent.click(await screen.findByTestId('settings-discard-confirm'));
+    await waitFor(() => expect(api.getFlowLimits).toHaveBeenLastCalledWith('org-1'));
   });
 });

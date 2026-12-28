@@ -16,7 +16,7 @@ import { planAutopayForInvoice, noticeLeadDays } from './scheduler';
 import { enqueueAutopayNotice, type AutopayTerms } from './chargingNotice';
 import { isAutopayEnabledForPartner } from './autopayGate';
 import { assertAutopayBillingEnabledForPartner } from './billingGate';
-import { collectionFenced, hasUnstoppableCollection, isControllableSchedule, pendingInvoiceControl, requestInvoiceControl, type InvoiceControlResult } from './collectionControl';
+import { collectionFenced, hasUnstoppableCollection, isControllableSchedule, pendingInvoiceControl, requestInvoiceControl, type InvoiceControlResult, invoiceTouch } from './collectionControl';
 import type { Tx } from './types';
 import { coveredByAcceptedCap } from './authorizedCap';
 
@@ -149,13 +149,13 @@ export async function setInvoiceAutopayExcluded(tx: Tx, invoiceId: string, exclu
   // Turning exclusion off re-enables autopay for the invoice; only that direction is gated.
   await assertAutopayBillingEnabledForPartner(invoice.partnerId);
   await assertControllable(tx, invoiceId);
-  if (['void', 'paid'].includes(invoice.status)) throw new InvoiceServiceError('Invoice is closed', 409, 'INVALID_STATE');
+  if (['void', 'paid', 'refunded'].includes(invoice.status)) throw new InvoiceServiceError('Invoice is closed', 409, 'INVALID_STATE');
   const [schedule] = await tx.select().from(invoiceAutopaySchedules)
     .where(eq(invoiceAutopaySchedules.invoiceId, invoiceId)).limit(1).for('update');
   if (pendingInvoiceControl(schedule?.stateReason ?? null)) {
     throw new InvoiceServiceError('A payment control is pending', 409, 'COLLECTION_IN_PROGRESS');
   }
-  await tx.update(invoices).set({ autopayExcluded: false, updatedAt: new Date() }).where(eq(invoices.id, invoiceId));
+  await tx.update(invoices).set({ autopayExcluded: false, ...invoiceTouch(invoice, new Date()) }).where(eq(invoices.id, invoiceId));
   const issuanceExcluded = schedule?.state === 'not_needed' && schedule.ineligibleReason === 'excluded_invoice';
   if (!schedule?.enrollmentId || (schedule.state !== 'excluded_by_msp' && !issuanceExcluded)
     || schedule.clientSkippedAt) return { status: 'included' };

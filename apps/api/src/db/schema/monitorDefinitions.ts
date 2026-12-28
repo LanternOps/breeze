@@ -63,6 +63,9 @@ export const monitorKindEnum = pgEnum('monitor_kind', [
   // W06 (workload inventory) —
   // 2026-12-26-180000-container-image-currency-monitor.sql
   'container_image_currency',
+  // Disk space over time (#13090) —
+  // 2027-02-06-110000-monitor-kind-disk-runway.sql
+  'disk_runway',
 ]);
 
 export const monitorDefinitions = pgTable(

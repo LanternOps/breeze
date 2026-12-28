@@ -1,4 +1,4 @@
-import { and, asc, eq, getTableColumns, gt, ilike, inArray, ne, sql } from 'drizzle-orm';
+import { and, asc, eq, getTableColumns, gt, ilike, inArray, ne, or, sql, type SQL } from 'drizzle-orm';
 import { db } from '../db';
 import { tightenLockTimeout, tightenStatementTimeout, lockTimeoutWasChanged } from '../db/lockTimeout';
 import {
@@ -236,6 +236,11 @@ async function resolvePartnerCurrency(partnerId: string, dbc: DbExecutor = db): 
   return row.currencyCode;
 }
 
+/** The currency the catalog's prices and margins are read in. Sent with the list, so that reading it needs no more than the catalog. */
+export async function getCatalogCurrency(actor: CatalogActor): Promise<string> {
+  return resolvePartnerCurrency(requirePartner(actor));
+}
+
 async function getOwnedItemOr404(id: string, partnerId: string, dbc: DbExecutor = db) {
   const rows = await dbc.select().from(catalogItems)
     .where(and(eq(catalogItems.id, id), eq(catalogItems.partnerId, partnerId))).limit(1);
@@ -391,19 +396,28 @@ export async function removeItemPrice(itemId: string, currencyCode: string, acto
  * markup derivation here either. A cost without a currency (the importedCost
  * gap) leaves the stored cost untouched.
  *
+ * The item is found by SKU, or by id when the importer already knows it (the
+ * Pax8 product mapping, #12527). Found by id, the item takes the imported SKU
+ * only while it still holds `replacesSku` (a SKU the importer itself once
+ * wrote) and no other of the partner's items holds the new one. Any other SKU,
+ * such as one the partner set by hand, stays, and the pricing still lands.
+ *
  * Runs under the catalog-side lock order (item row FIRST, then price rows) and
  * returns the same item-plus-price-book shape createCatalogItem does, plus
  * `pricingApplied`.
  */
-export async function applyImportedPricingBySku(
-  sku: string,
+export async function applyImportedPricing(
+  target: { sku: string } | { itemId: string; sku: string | null; replacesSku: string | null },
   input: Pick<CreateCatalogItemInput, 'unitPrice' | 'prices' | 'costBasis' | 'costCurrency' | 'markupPercent'>,
   actor: CatalogActor
 ) {
   const partnerId = requirePartner(actor);
   const result = await db.transaction(async (tx) => {
     const [existing] = await tx.select().from(catalogItems)
-      .where(and(eq(catalogItems.partnerId, partnerId), eq(catalogItems.sku, sku))).limit(1).for('update');
+      .where(and(
+        eq(catalogItems.partnerId, partnerId),
+        'itemId' in target ? eq(catalogItems.id, target.itemId) : eq(catalogItems.sku, target.sku),
+      )).limit(1).for('update');
     if (!existing) throw new CatalogServiceError('Catalog item not found', 404, 'ITEM_NOT_FOUND');
     const partnerCurrency = await resolvePartnerCurrency(partnerId, tx);
 
@@ -416,13 +430,22 @@ export async function applyImportedPricingBySku(
       assertPriceInRange(v);
       assertRepresentable(v, code);
     }
-    const costPatch: Partial<typeof catalogItems.$inferInsert> = {};
+    const patch: Partial<typeof catalogItems.$inferInsert> = {};
     if (input.costBasis != null && input.costCurrency) {
       const costBasis = input.costBasis.toFixed(2);
       assertRepresentable(costBasis, input.costCurrency);
-      costPatch.costBasis = costBasis;
-      costPatch.costCurrency = input.costCurrency;
-      if (input.markupPercent != null) costPatch.markupPercent = input.markupPercent.toFixed(2);
+      patch.costBasis = costBasis;
+      patch.costCurrency = input.costCurrency;
+      if (input.markupPercent != null) patch.markupPercent = input.markupPercent.toFixed(2);
+    }
+    // Pre-checked rather than left to the unique index, for the same reason as
+    // updateCatalogItem: a raised violation aborts the caller's request transaction.
+    if ('itemId' in target && target.sku != null && target.sku !== existing.sku
+      && target.replacesSku != null && existing.sku === target.replacesSku) {
+      const [taken] = await tx.select({ id: catalogItems.id }).from(catalogItems)
+        .where(and(eq(catalogItems.partnerId, partnerId), eq(catalogItems.sku, target.sku), ne(catalogItems.id, existing.id)))
+        .limit(1);
+      if (!taken) patch.sku = target.sku;
     }
 
     // Which currencies already have a row? Read under the item lock, before any
@@ -439,8 +462,8 @@ export async function applyImportedPricingBySku(
     for (const currencyCode of added) {
       await upsertPriceRow(tx, existing.id, partnerId, currencyCode, priceMap.get(currencyCode)!);
     }
-    if (Object.keys(costPatch).length > 0) {
-      const rows = await tx.update(catalogItems).set({ ...costPatch, updatedAt: new Date() })
+    if (Object.keys(patch).length > 0) {
+      const rows = await tx.update(catalogItems).set({ ...patch, updatedAt: new Date() })
         .where(and(eq(catalogItems.id, existing.id), eq(catalogItems.partnerId, partnerId))).returning();
       item = rows[0] ?? item;
     }
@@ -576,31 +599,87 @@ export async function archiveCatalogItem(id: string, actor: CatalogActor) {
   return rows[0]!;
 }
 
-export async function listCatalogItems(query: ListCatalogQuery, actor: CatalogActor) {
-  const partnerId = requirePartner(actor);
+function catalogListConditions(query: ListCatalogQuery, partnerId: string) {
   const conditions = [eq(catalogItems.partnerId, partnerId)];
   if (query.itemType) conditions.push(eq(catalogItems.itemType, query.itemType));
   if (query.isActive !== undefined) conditions.push(eq(catalogItems.isActive, query.isActive));
   if (query.isBundle !== undefined) conditions.push(eq(catalogItems.isBundle, query.isBundle));
-  if (query.search) conditions.push(ilike(catalogItems.name, `%${escapeLikePattern(query.search)}%`));
-  if (query.cursor) conditions.push(gt(catalogItems.id, query.cursor));
+  const search = query.search?.trim();
+  if (search) {
+    // Name or SKU: the pickers promise both, and search here instead of in the
+    // page of items they happen to hold.
+    const pattern = `%${escapeLikePattern(search)}%`;
+    conditions.push(or(ilike(catalogItems.name, pattern), ilike(catalogItems.sku, pattern))!);
+  }
   if (query.currencyCode) {
     conditions.push(sql`EXISTS (SELECT 1 FROM catalog_item_prices p
       WHERE p.item_id = ${catalogItems.id} AND p.currency_code = ${query.currencyCode})`);
   }
-  // The aggregated price book rides along so list consumers (items tab, pickers)
-  // never N+1 the detail route.
-  // `::text` keeps numeric amounts as strings inside the JSON. The outer column
-  // is spelled out (`catalog_items.id`): inside a SELECT-list sql`` chunk Drizzle
-  // renders `${catalogItems.id}` unqualified, which would bind to `p.id`.
-  const rows = await db.select({
-    ...getTableColumns(catalogItems),
-    prices: sql<Array<{ currencyCode: string; unitPrice: string }>>`COALESCE((SELECT json_agg(json_build_object(
-      'currencyCode', p.currency_code, 'unitPrice', p.unit_price::text) ORDER BY p.currency_code)
-      FROM catalog_item_prices p WHERE p.item_id = catalog_items.id), '[]'::json)`
-  }).from(catalogItems)
-    .where(and(...conditions)).orderBy(asc(catalogItems.id)).limit(query.limit);
-  return rows;
+  return conditions;
+}
+
+// The aggregated price book rides along so list consumers (items tab, pickers)
+// never N+1 the detail route.
+// `::text` keeps numeric amounts as strings inside the JSON. The outer column
+// is spelled out (`catalog_items.id`): inside a SELECT-list sql`` chunk Drizzle
+// renders `${catalogItems.id}` unqualified, which would bind to `p.id`.
+const catalogListColumns = () => ({
+  ...getTableColumns(catalogItems),
+  prices: sql<Array<{ currencyCode: string; unitPrice: string }>>`COALESCE((SELECT json_agg(json_build_object(
+    'currencyCode', p.currency_code, 'unitPrice', p.unit_price::text) ORDER BY p.currency_code)
+    FROM catalog_item_prices p WHERE p.item_id = catalog_items.id), '[]'::json)`
+});
+
+export async function listCatalogItems(query: ListCatalogQuery, actor: CatalogActor) {
+  const partnerId = requirePartner(actor);
+  const conditions = catalogListConditions(query, partnerId);
+  if (query.cursor) conditions.push(gt(catalogItems.id, query.cursor));
+  const orderBy: SQL[] = [asc(catalogItems.id)];
+  const search = query.search?.trim();
+  if (query.order === 'relevance' && search) {
+    const prefix = `${escapeLikePattern(search)}%`;
+    orderBy.unshift(
+      sql`CASE
+        WHEN lower(${catalogItems.name}) = lower(${search}::text) OR lower(${catalogItems.sku}) = lower(${search}::text) THEN 0
+        WHEN ${catalogItems.name} ILIKE ${prefix} OR ${catalogItems.sku} ILIKE ${prefix} THEN 1
+        ELSE 2 END`,
+      asc(catalogItems.name),
+    );
+  }
+  return db.select(catalogListColumns()).from(catalogItems)
+    .where(and(...conditions)).orderBy(...orderBy).limit(query.limit);
+}
+
+/**
+ * One numbered page of the catalog, with the number of items that match. The
+ * filter and the order cover the whole catalog, not only the page. Price and
+ * margin are read in the partner's currency; an item without a value for the
+ * chosen order (no price in that currency, no comparable cost) comes last in
+ * both directions, as in the table.
+ */
+export async function listCatalogItemsPage(query: ListCatalogQuery & { page: number }, actor: CatalogActor) {
+  const partnerId = requirePartner(actor);
+  const where = and(...catalogListConditions(query, partnerId));
+  const [counted] = await db.select({ total: sql<number>`count(*)::int` }).from(catalogItems).where(where);
+
+  const price = sql`(SELECT p.unit_price FROM catalog_item_prices p
+    JOIN partners pt ON pt.id = p.partner_id AND pt.currency_code = p.currency_code
+    WHERE p.item_id = catalog_items.id)`;
+  const comparableCost = sql`(SELECT catalog_items.cost_basis FROM partners pt
+    WHERE pt.id = catalog_items.partner_id AND pt.currency_code = catalog_items.cost_currency)`;
+  const key = query.sort === 'unitPrice'
+    ? price
+    : query.sort === 'margin'
+      ? sql`(${price} - ${comparableCost}) / NULLIF(${price}, 0)`
+      : sql`lower(catalog_items.name)`;
+  const order = query.dir === 'desc' ? sql`${key} DESC NULLS LAST` : sql`${key} ASC NULLS LAST`;
+
+  const rows = await db.select(catalogListColumns()).from(catalogItems)
+    .where(where)
+    .orderBy(order, asc(catalogItems.id))
+    .limit(query.limit)
+    .offset((query.page - 1) * query.limit);
+  return { rows, total: counted?.total ?? 0 };
 }
 
 export async function getCatalogItem(id: string, actor: CatalogActor) {
@@ -610,7 +689,10 @@ export async function getCatalogItem(id: string, actor: CatalogActor) {
     .where(eq(catalogItemPrices.itemId, id)).orderBy(asc(catalogItemPrices.currencyCode));
   const overrides = await db.select().from(catalogItemOrgPricing).where(eq(catalogItemOrgPricing.catalogItemId, id));
   const components = item.isBundle
-    ? await db.select().from(catalogBundleComponents).where(eq(catalogBundleComponents.bundleItemId, id))
+    ? await db.select({ ...getTableColumns(catalogBundleComponents), componentName: catalogItems.name })
+      .from(catalogBundleComponents)
+      .innerJoin(catalogItems, eq(catalogItems.id, catalogBundleComponents.componentItemId))
+      .where(eq(catalogBundleComponents.bundleItemId, id))
     : [];
   return { item, prices, overrides, components };
 }

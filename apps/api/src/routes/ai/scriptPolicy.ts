@@ -1,7 +1,7 @@
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
-import { eq } from 'drizzle-orm';
-import { TOUCH_CLASSES, retiredAiModelField, riskTierRank, type EffectiveScriptPolicyDto, type ScriptLaneStateDto, type ScriptPolicyDto } from '@breeze/shared';
+import { eq, sql } from 'drizzle-orm';
+import { TOUCH_CLASSES, protectedResourcesNarrowed, retiredAiModelField, riskTierRank, type EffectiveScriptPolicyDto, type ScriptLaneStateDto, type ScriptPolicyDto } from '@breeze/shared';
 import { db } from '../../db';
 import { aiScriptLaneState, type AiScriptLaneStateRow } from '../../db/schema/aiScriptLaneState';
 import { aiScriptPolicies, type AiScriptPolicyRow } from '../../db/schema/aiScriptPolicies';
@@ -10,7 +10,7 @@ import { zValidator } from '../../lib/validation';
 import { authMiddleware, hasSatisfiedMfa, requireMfa, requirePermission, requireScope, type AuthContext } from '../../middleware/auth';
 import { getUserEpochs } from '../../services/authEpochs';
 import { createAuditLogAsync } from '../../services/auditService';
-import { consumeStepUpGrant, scriptLanePolicyResourceDigest, type ScriptLaneWideningDelta, type StepUpGrantBinding } from '../../services/mfaStepUpGrant';
+import { consumeStepUpGrant, scriptLanePolicyResourceDigest, wideningProtectedResources, type ScriptLaneWideningDelta, type StepUpGrantBinding } from '../../services/mfaStepUpGrant';
 import { PERMISSIONS, userCanDecideApprovals } from '../../services/permissions';
 import { resolveEffectiveScriptPolicy, resolvePartnerCeiling, type EffectiveScriptPolicy } from '../../services/scriptProposals/policy';
 import { canMutateOrgWideGovernance, SITE_CEILING_WRITE_DENIED_MESSAGE } from '../../services/siteCeilingAccess';
@@ -24,7 +24,7 @@ import { canMutateOrgWideGovernance, SITE_CEILING_WRITE_DENIED_MESSAGE } from '.
  * (`requireMfa()` — org-wide AI-execution governance is not a claim-optional
  * surface, even for a save that does not touch the lane). Flipping
  * `unattended_enabled` TO TRUE, and any WIDENING save while it is already
- * true (raising tier/classes/rate, emptying protectedResources, or turning
+ * true (raising tier/classes/rate, removing any protectedResources entry, or turning
  * proposingEnabled on), additionally needs `approvals:decide` and
  * — when 2FA is enabled — a fresh `ai_script_lane_grant` step-up grant bound
  * to the exact values being saved, mirroring act-mode enablement. Turning it
@@ -93,6 +93,7 @@ export function toScriptPolicyDto(row: AiScriptPolicyRow): ScriptPolicyDto {
       deviceTags: row.protectedResources?.deviceTags ?? [],
     },
     unattendedEnabledAt: row.unattendedEnabledAt?.toISOString() ?? null,
+    ...(row.orgId ? {} : { mcpUnattendedProposalMaxRisk: row.mcpUnattendedProposalMaxRisk }),
   };
 }
 
@@ -149,6 +150,7 @@ function effectiveGrantValues(
     unattendedAllowedClasses: body.unattendedAllowedClasses ?? base.unattendedAllowedClasses,
     maxUnattendedPerHour: body.maxUnattendedPerHour ?? base.maxUnattendedPerHour,
     protectedResourcesEmptied: protectedResourcesEmpty(body.protectedResources ?? base.protectedResources),
+    protectedResources: wideningProtectedResources(body.protectedResources ?? base.protectedResources),
     proposingEnabled: body.proposingEnabled ?? base.proposingEnabled,
   };
 }
@@ -156,7 +158,7 @@ function effectiveGrantValues(
 /**
  * True when `body`, applied on top of `existing`, WIDENS the org grant while
  * it is (or remains) enabled: raises the tier/classes/rate above the row's
- * own prior value, empties a previously non-empty protectedResources,
+ * own prior value, removes any entry from protectedResources,
  * or turns proposingEnabled on. `existing` values —
  * never the partner ceiling — are the comparison baseline: the ceiling check
  * above already stops anything above the ceiling; this is about what the
@@ -174,9 +176,13 @@ function computeWidening(
   const protectedResourcesEmptied = body.protectedResources !== undefined
     && !protectedResourcesEmpty(existing.protectedResources)
     && protectedResourcesEmpty(body.protectedResources);
+  // Removing ANY protected entry loosens the lane, not only emptying the set.
+  // The grant digest binds the transition bit and the entries that remain.
+  const protectedWidened = body.protectedResources !== undefined
+    && protectedResourcesNarrowed(existing.protectedResources, body.protectedResources);
   const proposingWidened = body.proposingEnabled === true && existing.proposingEnabled !== true;
 
-  if (!tierWidened && !classesWidened && !rateWidened && !protectedResourcesEmptied && !proposingWidened) {
+  if (!tierWidened && !classesWidened && !rateWidened && !protectedWidened && !proposingWidened) {
     return null;
   }
   return {
@@ -184,6 +190,7 @@ function computeWidening(
     unattendedAllowedClasses: body.unattendedAllowedClasses ?? existing.unattendedAllowedClasses,
     maxUnattendedPerHour: body.maxUnattendedPerHour ?? existing.maxUnattendedPerHour,
     protectedResourcesEmptied,
+    protectedResources: wideningProtectedResources(body.protectedResources ?? existing.protectedResources),
     proposingEnabled: body.proposingEnabled ?? existing.proposingEnabled,
   };
 }
@@ -280,6 +287,13 @@ aiScriptPolicyRoutes.put(
     if (body.maxUnattendedPerHour !== undefined && body.maxUnattendedPerHour > ceiling.maxUnattendedPerHour) {
       return c.json({ error: 'above_partner_ceiling', field: 'maxUnattendedPerHour' }, 422);
     }
+
+    // The gates below judge this change against the row read here, and the
+    // upsert then writes unconditionally. Two saves for the same organization
+    // are serialized by a lock held to the end of the request transaction, so
+    // the second one reads (and is judged against) the first one's result. A
+    // transaction lock rather than a row lock, so a first save is covered too.
+    await db.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`ai-script-policy:org:${orgId}`}, 0))`);
 
     const [existing] = await db.select().from(aiScriptPolicies).where(eq(aiScriptPolicies.orgId, orgId)).limit(1);
 

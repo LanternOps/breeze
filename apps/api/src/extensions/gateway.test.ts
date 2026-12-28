@@ -62,7 +62,8 @@ vi.mock('../middleware/agentAuth', () => ({
     }
     const id = c.req.param('id');
     if (!id) return c.json({ error: 'missing agent id' }, 400);
-    c.set('agent', { deviceId: id, orgId: 'org-1' });
+    // The real middleware sets the role from which stored credential matched.
+    c.set('agent', { deviceId: id, orgId: 'org-1', role: c.req.header('X-Test-Agent-Role') ?? 'agent' });
     await authLifetime.run('agent', next);
   }),
 }));
@@ -86,6 +87,7 @@ vi.mock('../middleware/helperAuth', () => ({
 }));
 
 import {
+  buildExtensionAuthGuard,
   EXTENSION_ROUTE_LABEL_OTHER,
   EXTENSION_ROUTE_LABEL_UNAVAILABLE,
   legacyExtensionAgentAuthMiddleware,
@@ -379,6 +381,74 @@ describe('mountExtensionGateway', () => {
     expect(authMiddleware).toHaveBeenCalledTimes(1);
   });
 
+  it('refuses a credential other than the main agent on extension agent paths before the extension runs', async () => {
+    const reached = vi.fn();
+    const routeApp = new Hono();
+    routeApp.use('/agent/*', async (_c, next) => { reached(); await next(); });
+    routeApp.get('/agent/:id/config', (c) => c.json({ ok: true }));
+    routeApp.all('/agent/*', (c) => c.json({ error: 'not found' }, 404));
+    const { app } = makeGatewayFixture({ routeApp });
+
+    for (const path of ['/api/v1/ext/demo/agent/device-1/config', '/api/v1/ext/demo/agent/device-1/unknown']) {
+      for (const role of ['watchdog', 'helper', 'AGENT', '']) {
+        const response = await app.request(path, { headers: { Authorization: 'Bearer agent-test', 'X-Test-Agent-Role': role } });
+        expect(response.status, `${role} on ${path}`).toBe(403);
+        expect(await response.json()).toEqual({ error: 'This endpoint requires the agent credential' });
+      }
+    }
+    expect(reached).not.toHaveBeenCalled();
+
+    // The main agent still reaches the route and the extension's own catch-all.
+    const ok = await app.request('/api/v1/ext/demo/agent/device-1/config', { headers: { Authorization: 'Bearer agent-test' } });
+    expect(ok.status).toBe(200);
+    const unknown = await app.request('/api/v1/ext/demo/agent/device-1/unknown', { headers: { Authorization: 'Bearer agent-test' } });
+    expect(unknown.status).toBe(404);
+    expect(reached).toHaveBeenCalledTimes(2);
+  });
+
+  it('checks the role again when the guard runs a second time on an already authenticated agent path', async () => {
+    const handler = vi.fn((c: Context) => c.json({ ok: true }));
+    const guarded = (role: string) => {
+      const app = new Hono();
+      app.use('*', async (c, next) => {
+        // State a first pass leaves behind: agent auth done, its role recorded.
+        (c as unknown as { set(key: string, value: unknown): void }).set('extensionLoaderAuthKind', 'agent');
+        (c as unknown as { set(key: string, value: unknown): void }).set('agent', { deviceId: 'device-1', orgId: 'org-1', role });
+        await next();
+      });
+      app.use('*', buildExtensionAuthGuard('/api/v1/ext/demo', makeManifest()));
+      app.get('/api/v1/ext/demo/agent/:id/config', handler);
+      return app;
+    };
+
+    const refused = await guarded('watchdog').request('/api/v1/ext/demo/agent/device-1/config');
+    expect(refused.status).toBe(403);
+    expect(await refused.json()).toEqual({ error: 'This endpoint requires the agent credential' });
+    expect(handler).not.toHaveBeenCalled();
+
+    const admitted = await guarded('agent').request('/api/v1/ext/demo/agent/device-1/config');
+    expect(admitted.status).toBe(200);
+    expect(handler).toHaveBeenCalledTimes(1);
+    // The second pass never authenticates again.
+    expect(agentAuthMiddleware).not.toHaveBeenCalled();
+  });
+
+  it('leaves helper, public and operator paths of an extension on their own authentication', async () => {
+    const routeApp = new Hono();
+    routeApp.get('/public/thing', (c) => c.json({ route: 'public' }));
+    routeApp.get('/helper/search', (c) => c.json({ route: 'helper' }));
+    routeApp.get('/items', (c) => c.json({ route: 'operator' }));
+    const manifest = makeManifest({ helperRoutes: true, publicRoutes: ['/public/*'] });
+    const { app } = makeGatewayFixture({ routeApp, manifest });
+
+    expect((await app.request('/api/v1/ext/demo/public/thing')).status).toBe(200);
+    expect((await app.request('/api/v1/ext/demo/helper/search', { headers: { Authorization: 'Bearer brz_helper-test' } })).status).toBe(200);
+    expect((await app.request('/api/v1/ext/demo/items')).status).toBe(200);
+    expect(helperAuth).toHaveBeenCalledTimes(1);
+    expect(authMiddleware).toHaveBeenCalledTimes(1);
+    expect(agentAuthMiddleware).not.toHaveBeenCalled();
+  });
+
   it('runs mismatched extension-requested auth instead of silently skipping it', async () => {
     const routeApp = new Hono();
     routeApp.use('/telemetry/:id', legacyExtensionAgentAuthMiddleware);
@@ -408,6 +478,7 @@ describe('mountExtensionGateway', () => {
     const response = await app.request('/api/v1/ext/demo/health');
     expect(response.status).toBe(503);
     expect(await response.json()).toEqual({ error: 'extension unavailable' });
+    expect(response.headers.get('Retry-After')).toBe('1800');
     expect(app.routes).toHaveLength(routeCount);
   });
 
@@ -422,6 +493,8 @@ describe('mountExtensionGateway', () => {
       headers: { Authorization: 'Bearer agent-test' },
     });
     expect(authenticated.status).toBe(503);
+    expect(authenticated.headers.get('Retry-After')).toBe('1800');
+    expect(unauthenticated.headers.get('Retry-After')).toBeNull();
     expect(agentAuthMiddleware).toHaveBeenCalledTimes(2);
   });
 
@@ -429,8 +502,14 @@ describe('mountExtensionGateway', () => {
     const isEnabled = vi.fn(async (name: string) => name !== 'demo');
     const { app } = makeGatewayFixture({ isEnabled });
 
-    expect((await app.request('/api/v1/ext/demo/health')).status).toBe(503);
-    expect((await app.request('/api/v1/ext/missing/health')).status).toBe(503);
+    const disabled = await app.request('/api/v1/ext/demo/health');
+    const missing = await app.request('/api/v1/ext/missing/health');
+    expect(disabled.status).toBe(503);
+    expect(missing.status).toBe(503);
+    // #12713: a disabled extension carries the back-off hint; an unknown name
+    // is not a state an operator flips, so it gets the plain 503.
+    expect(disabled.headers.get('Retry-After')).toBe('1800');
+    expect(missing.headers.get('Retry-After')).toBeNull();
     expect(isEnabled).toHaveBeenCalledOnce();
   });
 

@@ -33,7 +33,7 @@ import {
 import { catalogItems, catalogItemOrgPricing, catalogItemPrices, catalogBundleComponents } from '../../db/schema';
 import { createOrganization, createPartner } from './db-utils';
 import {
-  applyImportedPricingBySku,
+  applyImportedPricing,
   createCatalogItem,
   updateCatalogItem,
   setOrgPriceOverride,
@@ -43,6 +43,7 @@ import {
   removeItemPrice,
   listItemPrices,
   listCatalogItems,
+  listCatalogItemsPage,
   getCatalogItem,
   resolvePrice,
   computeBundleEconomics,
@@ -1032,6 +1033,34 @@ describe('catalogService (breeze_app, real DB)', () => {
     expect(all.find((r) => r.id === usdOnly.id)?.prices).toEqual([{ currencyCode: 'USD', unitPrice: '700.00' }]);
   });
 
+  runDb('listCatalogItems: search matches name or SKU, takes % _ and \\ literally, and stays inside the partner', async () => {
+    const fx = await seedFixture();
+    const seed = (partnerId: string, name: string, sku: string | null, isActive = true) =>
+      withSystemDbAccessContext(async () => (await db.insert(catalogItems)
+        .values({ partnerId, itemType: 'hardware', name, sku, billingType: 'one_time', costCurrency: 'USD', isActive }).returning())[0]!.id);
+    const byName = await seed(fx.partnerA.id, 'Dock 50% off', null);
+    const bySku = await seed(fx.partnerA.id, 'Laptop', 'DOCK_50');
+    const plain = await seed(fx.partnerA.id, 'Dock 500', 'DOCKX50');
+    const slash = await seed(fx.partnerA.id, 'Share \\\\host', null);
+    const retired = await seed(fx.partnerA.id, 'Dock retired', null, false);
+    await seed(fx.partnerB.id, 'Dock of another partner', 'DOCK_50');
+
+    const find = async (search: string, isActive?: boolean) => (await withDbAccessContext(fx.ctxA, () =>
+      listCatalogItems({ search, isActive, limit: 50 }, fx.actorA))).map((r) => r.id).sort();
+    expect(await find('dock')).toEqual([byName, bySku, plain, retired].sort());
+    expect(await find('dock', true)).toEqual([byName, bySku, plain].sort());
+    expect(await find('50%')).toEqual([byName]);
+    expect(await find('dock_50')).toEqual([bySku]);
+    expect(await find('\\')).toEqual([slash]);
+
+    // Exact name or SKU, then prefix, then the rest: also when the page is too short for all.
+    const exact = await seed(fx.partnerA.id, 'DOCK', null);
+    const ranked = (limit: number) => withDbAccessContext(fx.ctxA, () =>
+      listCatalogItems({ search: 'dock', order: 'relevance', limit }, fx.actorA));
+    expect((await ranked(1)).map((r) => r.id)).toEqual([exact]);
+    expect(await ranked(50)).toHaveLength(5);
+  });
+
   // ---------------------------------------------------------------------------
   // (h) REGRESSION — duplicate SKU must 409 WITHOUT poisoning the RLS transaction
   //
@@ -1082,7 +1111,7 @@ describe('catalogService (breeze_app, real DB)', () => {
     expect(outcome.rowCount).toBe(1); // only the first import persisted
   });
 
-  runDb('applyImportedPricingBySku (#3775 review #9): a re-import adds the requested sell-currency row + feed cost to the existing item and keeps its other rows', async () => {
+  runDb('applyImportedPricing (#3775 review #9): a re-import adds the requested sell-currency row + feed cost to the existing item and keeps its other rows', async () => {
     const fx = await seedFixture();
     const first = await withDbAccessContext(fx.ctxA, () =>
       createCatalogItem({ ...dupInput('First import', 'REIMPORT-1'), costBasis: 80, costCurrency: 'USD' }, fx.actorA));
@@ -1090,7 +1119,7 @@ describe('catalogService (breeze_app, real DB)', () => {
 
     // Second import from a quote in EUR, feed now reports a CAD cost.
     const merged = await withDbAccessContext(fx.ctxA, () =>
-      applyImportedPricingBySku('REIMPORT-1', { prices: [{ currencyCode: 'EUR', unitPrice: 95 }], costBasis: 110.25, costCurrency: 'CAD' }, fx.actorA));
+      applyImportedPricing({ sku: 'REIMPORT-1' }, { prices: [{ currencyCode: 'EUR', unitPrice: 95 }], costBasis: 110.25, costCurrency: 'CAD' }, fx.actorA));
     expect(merged.id).toBe(first.id);
     expect(merged).toMatchObject({ costBasis: '110.25', costCurrency: 'CAD' });
     expect(await bookPriceOf(first.id)).toBe('100.00'); // the USD row is untouched (EUR ≠ partner currency)
@@ -1107,22 +1136,22 @@ describe('catalogService (breeze_app, real DB)', () => {
     // Another partner cannot reach the row through its SKU (ownership + RLS).
     const actorB: CatalogActor = { userId: null as unknown as string, partnerId: fx.partnerB.id, accessibleOrgIds: null };
     const ctxB: DbAccessContext = { scope: 'partner', orgId: null, accessibleOrgIds: null, accessiblePartnerIds: [fx.partnerB.id], userId: null };
-    await expect(withDbAccessContext(ctxB, () => applyImportedPricingBySku('REIMPORT-1', { unitPrice: 1 }, actorB)))
+    await expect(withDbAccessContext(ctxB, () => applyImportedPricing({ sku: 'REIMPORT-1' }, { unitPrice: 1 }, actorB)))
       .rejects.toMatchObject({ status: 404, code: 'ITEM_NOT_FOUND' });
   });
 
   // #3775 review #3: a re-import must not reset a hand-adjusted price-book row
   // to distributor MSRP. Only a currency with no row is added; the feed COST
   // (real feed truth) still lands.
-  runDb('applyImportedPricingBySku (#3775 review #3): a re-import preserves hand-adjusted rows and only adds missing currencies', async () => {
+  runDb('applyImportedPricing (#3775 review #3): a re-import preserves hand-adjusted rows and only adds missing currencies', async () => {
     const fx = await seedFixture();
     const first = await withDbAccessContext(fx.ctxA, () =>
       createCatalogItem({ ...dupInput('First import', 'REIMPORT-2'), costBasis: 80, costCurrency: 'USD' }, fx.actorA));
     // The partner hand-adjusts the USD row well away from the feed's 100.00.
     await withDbAccessContext(fx.ctxA, () => setItemPrice(first.id, 'USD', { unitPrice: 149.99 }, fx.actorA));
 
-    const merged = await withDbAccessContext(fx.ctxA, () => applyImportedPricingBySku(
-      'REIMPORT-2',
+    const merged = await withDbAccessContext(fx.ctxA, () => applyImportedPricing(
+      { sku: 'REIMPORT-2' },
       { prices: [{ currencyCode: 'USD', unitPrice: 100 }, { currencyCode: 'EUR', unitPrice: 95 }], costBasis: 70.5, costCurrency: 'USD' },
       fx.actorA
     ));
@@ -1141,8 +1170,8 @@ describe('catalogService (breeze_app, real DB)', () => {
     expect(detail.prices.map((p) => [p.currencyCode, p.unitPrice])).toEqual([['EUR', '95.00'], ['USD', '149.99']]);
 
     // A third import now preserves BOTH — nothing left to add.
-    const again = await withDbAccessContext(fx.ctxA, () => applyImportedPricingBySku(
-      'REIMPORT-2', { prices: [{ currencyCode: 'USD', unitPrice: 1 }, { currencyCode: 'EUR', unitPrice: 2 }] }, fx.actorA));
+    const again = await withDbAccessContext(fx.ctxA, () => applyImportedPricing(
+      { sku: 'REIMPORT-2' }, { prices: [{ currencyCode: 'USD', unitPrice: 1 }, { currencyCode: 'EUR', unitPrice: 2 }] }, fx.actorA));
     expect(again.pricingApplied).toEqual({ added: [], preserved: ['EUR', 'USD'] });
     expect(again.prices).toEqual([
       { currencyCode: 'EUR', unitPrice: '95.00' },
@@ -1212,5 +1241,38 @@ describe('catalogService (breeze_app, real DB)', () => {
     const after = await withSystemDbAccessContext(() =>
       db.select().from(catalogBundleComponents).where(eq(catalogBundleComponents.bundleItemId, bundle.id)));
     expect(after).toHaveLength(0);
+  });
+
+  runDb('listCatalogItemsPage searches, orders and pages the whole catalog of one partner', async () => {
+    const fx = await seedFixture();
+    const add = (name: string, sku: string, price: number, cost: number) => withDbAccessContext(fx.ctxA, () =>
+      createCatalogItem({ ...dupInput(name, sku), unitPrice: price, costBasis: cost } as never, fx.actorA));
+    await add('alpha', 'ZZ-1', 100, 90); // margin 10 %
+    await add('Bravo', 'ZZ-2', 50, 10); // margin 80 %
+    await add('charlie', 'QQ-3', 200, 100); // margin 50 %
+    const actorB: CatalogActor = { userId: null as unknown as string, partnerId: fx.partnerB.id, accessibleOrgIds: null };
+    const ctxB: DbAccessContext = { scope: 'partner', orgId: null, accessibleOrgIds: null, accessiblePartnerIds: [fx.partnerB.id], userId: null };
+    await withDbAccessContext(ctxB, () => createCatalogItem(dupInput('alpha of B', 'ZZ-9'), actorB));
+
+    const page = async (query: Record<string, unknown>) => {
+      const result = await withDbAccessContext(fx.ctxA, () =>
+        listCatalogItemsPage({ limit: 50, page: 1, ...query } as never, fx.actorA));
+      return { names: result.rows.map((row) => row.name), total: result.total };
+    };
+    expect(await page({ sort: 'name' })).toEqual({ names: ['alpha', 'Bravo', 'charlie'], total: 3 });
+    expect((await page({ sort: 'unitPrice', dir: 'desc' })).names).toEqual(['charlie', 'alpha', 'Bravo']);
+    expect((await page({ sort: 'margin', dir: 'asc' })).names).toEqual(['alpha', 'charlie', 'Bravo']);
+    // By SKU, and never an item of another partner.
+    expect(await page({ search: 'zz-' })).toEqual({ names: ['alpha', 'Bravo'], total: 2 });
+    expect(await page({ limit: 2, page: 2 })).toEqual({ names: ['charlie'], total: 3 });
+  });
+
+  runDb('getCatalogItem names the components of a bundle', async () => {
+    const fx = await seedFixture();
+    const { bundle, comp1 } = await seedBundleAndComponents(fx);
+    await withDbAccessContext(fx.ctxA, () =>
+      setBundleComponents(bundle.id, [{ componentItemId: comp1.id, quantity: 1, showOnInvoice: false }], fx.actorA));
+    const detail = await withDbAccessContext(fx.ctxA, () => getCatalogItem(bundle.id, fx.actorA));
+    expect(detail.components).toMatchObject([{ componentItemId: comp1.id, componentName: comp1.name }]);
   });
 });

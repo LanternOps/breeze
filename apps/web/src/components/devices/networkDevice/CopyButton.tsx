@@ -17,11 +17,21 @@ export function CopyButton({
   label,
   testId,
   onCopied,
+  onFailed,
+  compact = false,
 }: {
   value: string;
   label: string;
   testId: string;
   onCopied?: (message: string) => void;
+  /** Nothing was copied: the browser refused, or has no clipboard here. */
+  onFailed?: () => void;
+  /**
+   * Confirm with the icon alone at a fixed 24px size, and announce through a
+   * status region: in a dense one-line row (the device header facts) the
+   * "Copied" word would shove every later item sideways under the cursor.
+   */
+  compact?: boolean;
 }) {
   const { t } = useTranslation('common');
   const [copied, setCopied] = useState(false);
@@ -32,11 +42,15 @@ export function CopyButton({
   }, []);
 
   const handleCopy = async () => {
-    if (!navigator.clipboard?.writeText) return;
+    if (!navigator.clipboard?.writeText) {
+      onFailed?.();
+      return;
+    }
     try {
       await navigator.clipboard.writeText(value);
     } catch {
-      // Denied or unavailable — say nothing rather than claim a copy.
+      // Denied or unavailable — never claim a copy.
+      onFailed?.();
       return;
     }
     setCopied(true);
@@ -44,6 +58,25 @@ export function CopyButton({
     if (timerRef.current) clearTimeout(timerRef.current);
     timerRef.current = setTimeout(() => setCopied(false), CONFIRMATION_MS);
   };
+
+  const icon = copied ? <Check aria-hidden="true" className="h-3.5 w-3.5" /> : <Copy aria-hidden="true" className="h-3.5 w-3.5" />;
+
+  if (compact) {
+    return (
+      <>
+        <button
+          type="button"
+          data-testid={testId}
+          aria-label={`${t('actions.copy')} ${label}`}
+          onClick={() => void handleCopy()}
+          className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-sm hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring ${copied ? 'text-success' : 'text-muted-foreground'}`}
+        >
+          {icon}
+        </button>
+        <span role="status" className="sr-only">{copied ? t('states.copied') : ''}</span>
+      </>
+    );
+  }
 
   return (
     <button
@@ -53,7 +86,7 @@ export function CopyButton({
       onClick={() => void handleCopy()}
       className="inline-flex shrink-0 items-center gap-1 rounded-sm px-1 py-0.5 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
     >
-      {copied ? <Check aria-hidden="true" className="h-3.5 w-3.5" /> : <Copy aria-hidden="true" className="h-3.5 w-3.5" />}
+      {icon}
       {copied && <span>{t('states.copied')}</span>}
     </button>
   );

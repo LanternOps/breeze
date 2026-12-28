@@ -45,6 +45,8 @@ vi.mock('../db', () => ({
   runOutsideDbContext: vi.fn((fn: any) => fn()),
   withDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => Promise<unknown>) => fn()),
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
+  // No context is held here, so the save path's savepoint runs directly.
+  withDbTransactionIfHeld: vi.fn(async (fn: () => Promise<unknown>) => fn()),
   db: { select: vi.fn(), insert: vi.fn(), update: vi.fn(), delete: deleteSpy, transaction: vi.fn() },
 }));
 // Tool Catalog W06 (#5221): list/get/history carry each automation's conversion summary;
@@ -145,10 +147,12 @@ describe('manage_patches — per-device site scoping', () => {
   });
 
   it('rollback denies a device owned but outside the caller site scope', async () => {
-    // rollback selects { id, siteId } for the single device; site is forbidden.
-    mockDb.select.mockReturnValue({
-      from: () => ({ where: () => ({ limit: () => Promise.resolve([{ id: 'd1', siteId: 'site-FORBIDDEN' }]) }) }),
-    });
+    // rollback reads the patch, then the device with its installed observation; site is forbidden.
+    mockDb.select
+      .mockReturnValueOnce({ from: () => ({ where: () => ({ limit: () => Promise.resolve([{ id: 'p1' }]) }) }) })
+      .mockReturnValueOnce({
+        from: () => ({ leftJoin: () => ({ where: () => Promise.resolve([{ id: 'd1', orgId: 'org-1', siteId: 'site-FORBIDDEN', observationId: 'dp-1' }]) }) }),
+      });
     const r = await handlerFor('manage_patches')({ action: 'rollback', patchId: 'p1', deviceIds: ['d1'] }, makeAuth(['site-A']));
     expect(r).toContain('access denied');
     expect(mockDb.insert).not.toHaveBeenCalled();
@@ -755,13 +759,14 @@ describe('SR5-20 manage_patches — compliance site scoping', () => {
       selected.push(keys);
       const rows = keys.includes('approved') ? [{ total: 3 }]
         : keys.includes('devicesNeedingPatches') ? [{ pending: 4, installed: 2, failed: 0, missing: 0, devicesNeedingPatches: 3 }]
-          : [{ deviceCount: 10 }];
+          : [{ total: 10, scanned: 8 }];
       const where = () => Promise.resolve(rows);
       return { from: () => ({ where, innerJoin: () => ({ where }) }) };
     });
     const parsed = JSON.parse(await handlerFor('manage_patches')({ action: 'compliance' }, makeAuthWithPartner(undefined, 'p1')));
     expect(parsed.snapshot.totalDevices).toBe(10);
-    expect(parsed.snapshot.compliantDevices).toBe(7);
+    expect(parsed.snapshot.compliantDevices).toBe(5);
+    expect(parsed.snapshot.notScannedDevices).toBe(2);
     expect(parsed.snapshot.siteScoped).toBeUndefined();
     expect(parsed.approvals.total).toBe(3);
     // No per-device site scan for an unrestricted caller.
@@ -873,6 +878,7 @@ describe('manage_maintenance_windows — site-axis read scoping (#3654)', () => 
     expect(body.count).toBe(1);
     expect(raw).not.toContain('site-FORBIDDEN');
     expect(body.activeWindows[0]).not.toHaveProperty('siteIds');
+    expect(body.note).toMatch(/standalone windows.*suppress nothing/i); // #15483
   });
 
   it('narrows a spanning window to the caller\u2019s own sites on get', async () => {

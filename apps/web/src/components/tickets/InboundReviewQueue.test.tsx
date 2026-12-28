@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 
 const fetchWithAuth = vi.fn();
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a) }));
@@ -89,17 +89,29 @@ describe('InboundReviewQueue', () => {
     expect(body.orgId).toBe('o-1');
   });
 
-  it('Dismiss PATCHes the dismiss route', async () => {
+  const dismissals = () => fetchWithAuth.mock.calls.filter(([u]) => String(u).includes('/dismiss'));
+
+  it('Dismiss asks first, naming the email, and Cancel sends nothing (F13)', async () => {
     routeFetch([{ ...ROW, parseStatus: 'failed', error: 'boom' }]);
     render(<InboundReviewQueue />);
-    await screen.findByTestId('inbound-row-r-1');
-    fireEvent.click(screen.getByTestId('inbound-dismiss-r-1'));
-    await waitFor(() =>
-      expect(fetchWithAuth).toHaveBeenCalledWith(
-        '/ticket-config/email-inbound/r-1/dismiss',
-        expect.objectContaining({ method: 'PATCH' }),
-      ),
-    );
+    fireEvent.click(await screen.findByTestId('inbound-dismiss-r-1'));
+    const dialog = await screen.findByTestId('inbound-dismiss-dialog');
+    expect(dialog).toHaveTextContent('printer');
+    expect(dialog).toHaveTextContent('jane@x.com');
+    expect(dismissals()).toHaveLength(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByTestId('inbound-dismiss-dialog')).toBeNull());
+    expect(dismissals()).toHaveLength(0);
+  });
+
+  it('confirming PATCHes the dismiss route of that email, once', async () => {
+    routeFetch([ROW, { ...ROW, id: 'r-2', subject: 'other' }]);
+    render(<InboundReviewQueue />);
+    fireEvent.click(await screen.findByTestId('inbound-dismiss-r-2'));
+    const confirm = await screen.findByTestId('inbound-dismiss-confirm');
+    act(() => { confirm.click(); confirm.click(); });
+    await waitFor(() => expect(screen.queryByTestId('inbound-dismiss-dialog')).toBeNull());
+    expect(dismissals()).toEqual([['/ticket-config/email-inbound/r-2/dismiss', expect.objectContaining({ method: 'PATCH' })]]);
   });
 
   it('renders the admin-only notice when the queue fetch 403s', async () => {
@@ -110,5 +122,100 @@ describe('InboundReviewQueue', () => {
     });
     render(<InboundReviewQueue />);
     expect(await screen.findByTestId('inbound-review-forbidden')).toBeTruthy();
+  });
+
+  it('Escape during the request does not close the question, so no other one can be lost', async () => {
+    let answer!: () => void;
+    routeFetch([ROW]);
+    const impl = fetchWithAuth.getMockImplementation()!;
+    fetchWithAuth.mockImplementation((url: string) => (url.includes('/dismiss')
+      ? new Promise((r) => { answer = () => r(jsonRes({ data: {} })); })
+      : impl(url)));
+    render(<InboundReviewQueue />);
+    fireEvent.click(await screen.findByTestId('inbound-dismiss-r-1'));
+    fireEvent.click(await screen.findByTestId('inbound-dismiss-confirm'));
+    fireEvent.keyDown(screen.getByTestId('inbound-dismiss-dialog'), { key: 'Escape' });
+    expect(screen.getByTestId('inbound-dismiss-dialog')).toBeInTheDocument();
+    await act(async () => { answer(); });
+    await waitFor(() => expect(screen.queryByTestId('inbound-dismiss-dialog')).toBeNull());
+  });
+
+  const failures: Array<[string, () => Promise<Response>]> = [
+    ['a 500', () => Promise.resolve(jsonRes({ error: 'x' }, false, 500))],
+    ['no network', () => Promise.reject(new Error('offline'))],
+  ];
+  const reads = (part: string) => fetchWithAuth.mock.calls.filter(([u]) => String(u).includes(part)).length;
+  /** The answers of `routeFetch`, with the urls that hold `part` answered by `answer` instead. */
+  const failFor = (part: string, answer: () => Promise<Response>) => {
+    routeFetch([ROW]);
+    const impl = fetchWithAuth.getMockImplementation()!;
+    fetchWithAuth.mockImplementation((url: string) => (url.includes(part) ? answer() : impl(url)));
+  };
+
+  it.each(failures)('F18: %s for the organizations is said in the form, and Retry fills the choice', async (_name, answer) => {
+    failFor('/orgs/organizations', answer);
+    render(<InboundReviewQueue />);
+    fireEvent.click(await screen.findByTestId('inbound-convert-r-1'));
+    expect(await screen.findByText(/The organizations could not be loaded/)).toBeInTheDocument();
+    // No choice that looks as if there were no organizations.
+    expect(screen.queryByTestId('inbound-convert-org-r-1')).toBeNull();
+    const queueReads = reads('email-inbound?');
+    routeFetch([ROW]);
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    fireEvent.change(await screen.findByTestId('inbound-convert-org-r-1'), { target: { value: 'o-1' } });
+    expect(screen.getByTestId('inbound-convert-submit-r-1')).toBeEnabled();
+    expect(reads('email-inbound?')).toBe(queueReads);
+  });
+
+  it('F18: a refusal for the organizations offers no Retry', async () => {
+    failFor('/orgs/organizations', () => Promise.resolve(jsonRes({ error: 'no' }, false, 403)));
+    render(<InboundReviewQueue />);
+    fireEvent.click(await screen.findByTestId('inbound-convert-r-1'));
+    expect(await screen.findByText(/You don't have permission to view this/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+  });
+
+  it.each(failures)('F17: %s for the queue is a failure, not an empty queue; Retry reads the queue only', async (_name, answer) => {
+    failFor('email-inbound?', answer);
+    render(<InboundReviewQueue />);
+    expect(await screen.findByTestId('inbound-review-error')).toHaveTextContent('Review queue failed to load.');
+    expect(screen.queryByTestId('inbound-review-empty')).toBeNull();
+    const orgReads = reads('/orgs/organizations');
+    routeFetch([ROW]);
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByTestId('inbound-row-r-1')).toBeInTheDocument();
+    expect(reads('/orgs/organizations')).toBe(orgReads);
+  });
+
+  it('F17: a page that could not be read says so, and Retry reads that page', async () => {
+    const page = (total: number) => jsonRes({ data: [ROW], pagination: { total } });
+    fetchWithAuth.mockImplementation((url: string) => {
+      if (url.includes('page=2&limit=50')) return Promise.reject(new Error('offline'));
+      if (url.includes('email-inbound?')) return Promise.resolve(page(60));
+      return Promise.resolve(jsonRes({ data: [] }));
+    });
+    render(<InboundReviewQueue />);
+    fireEvent.click(await screen.findByTestId('inbound-page-next'));
+    expect(await screen.findByTestId('inbound-review-error')).toBeInTheDocument();
+    expect(screen.queryByTestId('inbound-row-r-1')).toBeNull();
+    fetchWithAuth.mockClear();
+    fetchWithAuth.mockImplementation(() => Promise.resolve(page(60)));
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await screen.findByTestId('inbound-row-r-1');
+    expect(fetchWithAuth.mock.calls.map(([u]) => u)).toEqual(['/ticket-config/email-inbound?page=2&limit=50']);
+  });
+
+  it('F17: a refusal offers no Retry', async () => {
+    failFor('email-inbound?', () => Promise.resolve(jsonRes({ error: 'admin' }, false, 403)));
+    render(<InboundReviewQueue />);
+    expect(await screen.findByTestId('inbound-review-forbidden')).toHaveTextContent('Access denied');
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+  });
+
+  it('F17: an answer without a list is a failure, not an empty queue', async () => {
+    failFor('email-inbound?', () => Promise.resolve(jsonRes({ pagination: { total: 0 } })));
+    render(<InboundReviewQueue />);
+    expect(await screen.findByTestId('inbound-review-error')).toBeInTheDocument();
+    expect(screen.queryByTestId('inbound-review-empty')).toBeNull();
   });
 });

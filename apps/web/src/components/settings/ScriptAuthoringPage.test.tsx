@@ -1,8 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, within, waitFor, fireEvent } from '@testing-library/react';
+import { act, render, within, waitFor, fireEvent } from '@testing-library/react';
 
 const fetchWithAuth = vi.fn();
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a) }));
+vi.mock('../../stores/auth', () => ({
+  fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a),
+  registerOrgIdProvider: vi.fn(),
+}));
 
 const orgScopeState: { scope: 'org' | 'all'; orgId: string | null } = { scope: 'org', orgId: 'org-1' };
 vi.mock('@/hooks/useOrgScope', () => ({
@@ -11,7 +14,7 @@ vi.mock('@/hooks/useOrgScope', () => ({
     status: 'resolved',
     scope: orgScopeState.scope,
     orgId: orgScopeState.orgId,
-    org: null,
+    org: orgScopeState.orgId ? { id: orgScopeState.orgId, name: 'Acme' } : null,
     error: null,
   }),
 }));
@@ -37,6 +40,7 @@ vi.mock('../../lib/mfaStepUp', () => ({
 }));
 
 import ScriptAuthoringPage from './ScriptAuthoringPage';
+import { asksBeforeLeaving } from './unsavedFormsFixture';
 
 function renderPage() {
   const { container, ...utils } = render(<ScriptAuthoringPage />);
@@ -86,6 +90,7 @@ function partnerGetBody(canManage: boolean, policy: unknown = null) {
 }
 
 const PARTNER_ID = '22222222-2222-4222-8222-222222222222';
+const MCP_CEILING_URL = '/partner/ai/script-policy/mcp-proposal-ceiling';
 const STEP_UP_403 = { error: 'Step-up required', code: 'STEP_UP_REQUIRED' };
 
 /** A PUT handler that 403s STEP_UP_REQUIRED unless the body carries a grant —
@@ -121,6 +126,7 @@ function mockRoutes(opts: {
   passkeys?: unknown;
   orgPutGated?: boolean;
   partnerPutGated?: boolean;
+  mcpPutGated?: boolean;
 }) {
   const {
     org = orgGetBody(),
@@ -131,6 +137,7 @@ function mockRoutes(opts: {
     passkeys = { passkeys: [{ id: 'pk-1' }] },
     orgPutGated = false,
     partnerPutGated = false,
+    mcpPutGated = false,
   } = opts;
 
   fetchWithAuth.mockImplementation((url: string, init?: RequestInit) => {
@@ -146,6 +153,10 @@ function mockRoutes(opts: {
     }
     if (url === '/partner/ai/script-policy' && init?.method === 'PUT') {
       if (partnerPutGated) return grantGatedPut(init);
+      return Promise.resolve(jsonRes({ policy: JSON.parse(String(init.body)) }, 200));
+    }
+    if (url === MCP_CEILING_URL && init?.method === 'PUT') {
+      if (mcpPutGated) return grantGatedPut(init);
       return Promise.resolve(jsonRes({ policy: JSON.parse(String(init.body)) }, 200));
     }
     if (url === '/ai/script-lane/reset') {
@@ -251,6 +262,7 @@ describe('ScriptAuthoringPage', () => {
         unattendedAllowedClasses: putBody!.unattendedAllowedClasses,
         maxUnattendedPerHour: putBody!.maxUnattendedPerHour,
         protectedResourcesEmptied: Object.values(pr).every((list) => list.length === 0),
+        protectedResources: pr,
         proposingEnabled: putBody!.proposingEnabled,
       },
     });
@@ -430,7 +442,7 @@ describe('ScriptAuthoringPage', () => {
 
     fireEvent.click(getByTestId('script-authoring-save'));
 
-    await waitFor(() => expect(getByTestId('script-authoring-error')).toBeInTheDocument());
+    await waitFor(() => expect(getByTestId('script-org-error')).toBeInTheDocument());
   });
 
   it('renders the partner card read-only for an org-scoped user', async () => {
@@ -438,6 +450,216 @@ describe('ScriptAuthoringPage', () => {
     const { getByTestId, queryByTestId } = renderPage();
     await waitFor(() => expect(getByTestId('script-authoring-partner-card')).toBeInTheDocument());
     expect(queryByTestId('script-partner-save')).toBeNull();
+  });
+
+  describe('when the partner ceiling cannot be read', () => {
+    const RIGHTS = /Only a partner administrator/;
+    it.each([
+      ['an error answer', () => Promise.resolve(jsonRes({ error: 'boom' }, 500))],
+      ['no answer', () => Promise.reject(new Error('network'))],
+    ])('says so with Retry and no words about rights (%s), and keeps what was typed for the organization', async (_why, failure) => {
+      mockRoutes({ partner: partnerGetBody(true) });
+      const base = fetchWithAuth.getMockImplementation()!;
+      let broken = true;
+      fetchWithAuth.mockImplementation((url: string, init?: RequestInit) =>
+        broken && url === '/partner/ai/script-policy' ? failure() : base(url, init));
+      const { findByTestId, getByTestId, queryByTestId, queryByText } = renderPage();
+      expect(await findByTestId('script-partner-read-error')).toHaveTextContent('The partner ceiling could not be read.');
+      expect(queryByText(RIGHTS)).toBeNull();
+      expect(queryByTestId('script-authoring-error')).toBeNull();
+
+      fireEvent.change(getByTestId('script-max-per-hour'), { target: { value: '3' } });
+      broken = false;
+      fireEvent.click(getByTestId('script-partner-read-error-retry'));
+      expect(await findByTestId('script-partner-save')).toBeInTheDocument();
+      expect(queryByTestId('script-partner-read-error')).toBeNull();
+      expect(getByTestId('script-max-per-hour')).toHaveValue(3);
+      expect(fetchWithAuth.mock.calls.filter(([url]) => url === '/ai/script-policy')).toHaveLength(1);
+    });
+
+    it.each([
+      ['the server refuses the read', { partnerStatus: 403, partner: { error: 'forbidden' } }],
+      ['the server says that the caller may not change it', { partner: partnerGetBody(false) }],
+    ])('speaks of rights only when %s', async (_why, routes) => {
+      mockRoutes(routes);
+      const { findByText, queryByTestId } = renderPage();
+      expect(await findByText(RIGHTS)).toBeInTheDocument();
+      expect(queryByTestId('script-partner-read-error')).toBeNull();
+    });
+
+    it('says nothing about rights to somebody who may change it', async () => {
+      mockRoutes({ partner: partnerGetBody(true) });
+      const { findByTestId, queryByText } = renderPage();
+      await findByTestId('script-partner-save');
+      expect(queryByText(RIGHTS)).toBeNull();
+    });
+  });
+
+  it('takes a 400 for a caller without a partner as "may not change", without Retry', async () => {
+    mockRoutes({ partnerStatus: 400, partner: { error: 'Partner context required' } });
+    const { findByText, queryByTestId } = renderPage();
+    expect(await findByText(/Only a partner administrator/)).toBeInTheDocument();
+    expect(queryByTestId('script-partner-read-error')).toBeNull();
+  });
+
+  it('gives a caller who may not change the ceiling a form that cannot be edited', async () => {
+    mockRoutes({ partner: partnerGetBody(false, PARTNER_POLICY_ALLOWED) });
+    const { findByTestId, queryByTestId } = renderPage();
+    const card = await findByTestId('script-authoring-partner-card');
+    const fields = [...card.querySelectorAll<HTMLInputElement>('input, select, textarea')];
+    expect(fields.length).toBeGreaterThan(0);
+    for (const field of fields) expect(field).toBeDisabled();
+    expect(queryByTestId('script-partner-save')).toBeNull();
+  });
+
+  describe('when the organization changes', () => {
+    /** Answers each GET of `url` with the next of `answers`, the rest as mocked before. */
+    const answerInTurn = (url: string, ...answers: Array<() => Promise<Response>>) => {
+      const base = fetchWithAuth.getMockImplementation()!;
+      let n = 0;
+      fetchWithAuth.mockImplementation((u: string, init?: RequestInit) =>
+        u === url && init?.method === undefined && n < answers.length ? answers[n++]!() : base(u, init));
+    };
+    const switchOrg = (rerender: (ui: React.ReactElement) => void, orgId: string | null) => {
+      orgScopeState.orgId = orgId;
+      orgScopeState.scope = orgId ? 'org' : 'all';
+      rerender(<ScriptAuthoringPage />);
+    };
+
+    it('lets the newest answer about the partner win', async () => {
+      mockRoutes({ partner: partnerGetBody(true) });
+      let late!: () => void;
+      answerInTurn('/partner/ai/script-policy', () => new Promise((resolve) => { late = () => resolve(jsonRes(partnerGetBody(false))); }));
+      const { findByTestId, getByTestId, rerender } = renderPage();
+      await waitFor(() => expect(late).toBeDefined());
+      switchOrg(rerender, 'org-2');
+      await findByTestId('script-partner-save');
+      await act(async () => late());
+      expect(getByTestId('script-partner-save')).toBeInTheDocument();
+    });
+
+    it('does not keep the earlier access when the next read about the partner fails', async () => {
+      mockRoutes({ partner: partnerGetBody(true) });
+      const { findByTestId, queryByTestId, rerender } = renderPage();
+      await findByTestId('script-partner-save');
+      answerInTurn('/partner/ai/script-policy', async () => jsonRes({}, 500));
+      switchOrg(rerender, 'org-2');
+      await findByTestId('script-partner-read-error');
+      expect(queryByTestId('script-partner-save')).toBeNull();
+    });
+
+    it.each([
+      ['its read fails', async () => jsonRes({}, 500)],
+      ['its read gets no answer', () => Promise.reject(new Error('network'))],
+    ])('takes the form of the earlier one away when %s', async (_why, failure) => {
+      mockRoutes({ partner: partnerGetBody(true) });
+      const { findByTestId, queryByTestId, queryByText, rerender } = renderPage();
+      fireEvent.change(await findByTestId('script-max-per-hour'), { target: { value: '3' } });
+      answerInTurn('/ai/script-policy', failure);
+      switchOrg(rerender, 'org-2');
+      await findByTestId('script-authoring-error');
+      expect(queryByTestId('script-max-per-hour')).toBeNull();
+      expect(queryByTestId('script-authoring-save')).toBeNull();
+      // One is selected; its settings could not be read.
+      expect(queryByText(/select an organization/i)).toBeNull();
+    });
+
+    it('keeps the edits of the same organization when the read after a partner save fails', async () => {
+      mockRoutes({ partner: partnerGetBody(true) });
+      const { findByTestId } = renderPage();
+      fireEvent.change(await findByTestId('script-max-per-hour'), { target: { value: '3' } });
+      answerInTurn('/ai/script-policy', async () => jsonRes({}, 500));
+      fireEvent.click(await findByTestId('script-partner-save'));
+      await findByTestId('script-authoring-error');
+      expect(await findByTestId('script-max-per-hour')).toHaveValue(3);
+    });
+
+    it('names the organization of the form in its read, its save and its reset', async () => {
+      mockRoutes({ partner: partnerGetBody(true), org: orgGetBody({ laneState: LANE_OPEN }) });
+      const { findByTestId } = renderPage();
+      fireEvent.click(await findByTestId('script-authoring-save'));
+      await waitFor(() => expect(putCalls('/ai/script-policy')).toHaveLength(1));
+      fireEvent.click(await findByTestId('script-lane-reset'));
+      await waitFor(() => expect(fetchWithAuth.mock.calls.some(([u]) => u === '/ai/script-lane/reset')).toBe(true));
+      const calls = fetchWithAuth.mock.calls.filter(([u]) => String(u).startsWith('/ai/script-'));
+      for (const [, init] of calls) expect(init).toMatchObject({ orgIdOverride: 'org-1' });
+    });
+
+    /** Holds the PUT of `url` back until the returned function is called. */
+    const holdPut = (url: string, res: () => Response) => {
+      const base = fetchWithAuth.getMockImplementation()!;
+      let answer: (() => void) | undefined;
+      fetchWithAuth.mockImplementation((u: string, init?: RequestInit) =>
+        u === url && init?.method === 'PUT' ? new Promise((resolve) => { answer = () => resolve(res()); }) : base(u, init));
+      return async () => {
+        await waitFor(() => expect(answer).toBeDefined());
+        await act(async () => answer!());
+      };
+    };
+
+    it('reads the organization chosen by then when a partner save ends after the change', async () => {
+      mockRoutes({ partner: partnerGetBody(true) });
+      const answer = holdPut('/partner/ai/script-policy', () => jsonRes({ policy: null }));
+      const { findByTestId, rerender } = renderPage();
+      fireEvent.click(await findByTestId('script-partner-save'));
+      answerInTurn('/ai/script-policy', async () => jsonRes({}, 500));
+      switchOrg(rerender, 'org-2');
+      await findByTestId('script-authoring-error');
+      await answer();
+      expect(await findByTestId('script-authoring-save')).toBeInTheDocument();
+      const reads = fetchWithAuth.mock.calls.filter(([u, i]) => u === '/ai/script-policy' && i?.method === undefined);
+      expect(reads.at(-1)![1]).toMatchObject({ orgIdOverride: 'org-2' });
+    });
+
+    it('opens no step-up for the next organization, and says that nothing was saved', async () => {
+      mockRoutes({ partner: partnerGetBody(true), usersMe: { mfaMethod: 'totp' }, passkeys: { passkeys: [] } });
+      const answer = holdPut('/ai/script-policy', () => jsonRes(STEP_UP_403, 403));
+      let factor!: () => void;
+      answerInTurn('/users/me', () => new Promise((resolve) => { factor = () => resolve(jsonRes({ mfaMethod: 'totp' })); }));
+      const { findByTestId, queryByTestId, rerender } = renderPage();
+      fireEvent.click(await findByTestId('script-authoring-save'));
+      await answer();
+      await waitFor(() => expect(factor).toBeDefined());
+      switchOrg(rerender, 'org-2');
+      await act(async () => factor());
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith({ message: expect.stringMatching(/nothing was saved/i), type: 'warning' }));
+      await findByTestId('script-authoring-save');
+      expect(queryByTestId('script-org-stepup')).toBeNull();
+      expect(putCalls('/ai/script-policy')).toHaveLength(1);
+    });
+
+    it('does not save the values of the earlier one when it changes during the step-up', async () => {
+      mockRoutes({ partner: partnerGetBody(true) });
+      let grant!: (id: string) => void;
+      mintStepUpGrant.mockImplementation(() => new Promise((resolve) => { grant = resolve; }));
+      const { findByTestId, rerender } = renderPage();
+      fireEvent.click(await findByTestId('script-unattended-enabled'));
+      await waitFor(() => expect(fetchWithAuth.mock.calls.some(([u]) => u === '/users/me')).toBe(true));
+      fireEvent.click(await findByTestId('script-authoring-save'));
+      await waitFor(() => expect(mintStepUpGrant).toHaveBeenCalled());
+      switchOrg(rerender, 'org-2');
+      await act(async () => grant('grant-1'));
+      await findByTestId('script-authoring-save');
+      expect(putCalls('/ai/script-policy')).toEqual([]);
+    });
+  });
+
+  it('drops an answer for the organization chosen before', async () => {
+    mockRoutes({ partner: partnerGetBody(true) });
+    const base = fetchWithAuth.getMockImplementation()!;
+    let answerFirst!: () => void;
+    let reads = 0;
+    fetchWithAuth.mockImplementation((url: string, init?: RequestInit) => {
+      if (url !== '/ai/script-policy' || ++reads > 1) return base(url, init);
+      return new Promise((resolve) => { answerFirst = () => resolve(jsonRes({ error: 'boom' }, 500)); });
+    });
+    const { findByTestId, queryByTestId, rerender } = renderPage();
+    await waitFor(() => expect(reads).toBe(1));
+    orgScopeState.orgId = 'org-2';
+    rerender(<ScriptAuthoringPage />);
+    expect(await findByTestId('script-max-per-hour')).toBeInTheDocument();
+    await act(async () => answerFirst());
+    expect(queryByTestId('script-authoring-error')).toBeNull();
   });
 
   it('replaces both reviewer model fields with the script_reviewer pointer', async () => {
@@ -483,7 +705,7 @@ describe('ScriptAuthoringPage', () => {
       await waitFor(() => expect(getByTestId('script-partner-stepup')).toBeInTheDocument());
       expect(putCalls('/partner/ai/script-policy')[0]).not.toHaveProperty('stepUpGrant');
       expect(showToast).not.toHaveBeenCalled();
-      expect(queryByTestId('script-authoring-error')).toBeNull();
+      expect(queryByTestId('script-partner-error')).toBeNull();
       expect(mintStepUpGrant).not.toHaveBeenCalled();
 
       // Saving with an empty code does nothing — the box is already showing.
@@ -508,6 +730,7 @@ describe('ScriptAuthoringPage', () => {
             unattendedAllowedClasses: second.unattendedAllowedClasses,
             maxUnattendedPerHour: second.maxUnattendedPerHour,
             protectedResourcesEmptied: true,
+            protectedResources: second.protectedResources,
             proposingEnabled: second.proposingEnabled,
           },
         },
@@ -531,6 +754,20 @@ describe('ScriptAuthoringPage', () => {
         reauth: { method: 'passkey' },
       }));
       expect(putCalls('/partner/ai/script-policy')[1]).toMatchObject({ stepUpGrant: 'grant-1' });
+    });
+
+    it('Enter in the code field saves, and a wrong code is said in words', async () => {
+      mockRoutes({ partner: partnerGetBody(true), partnerPutGated: true, usersMe: { mfaMethod: 'totp' }, passkeys: { passkeys: [] } });
+      mintStepUpGrant.mockRejectedValueOnce(Object.assign(new Error('Invalid credentials'), { responseCode: 'mfa_proof_invalid' }));
+      const { getByTestId } = renderPage();
+      await waitFor(() => expect(getByTestId('script-partner-save')).toBeInTheDocument());
+      fireEvent.click(getByTestId('script-partner-unattended-allowed'));
+      fireEvent.click(getByTestId('script-partner-save'));
+      await waitFor(() => expect(getByTestId('script-partner-stepup')).toBeInTheDocument());
+      const input = within(getByTestId('script-partner-stepup')).getByTestId('approver-stepup-code');
+      fireEvent.change(input, { target: { value: '123456' } });
+      fireEvent.keyDown(input, { key: 'Enter' });
+      await waitFor(() => expect(getByTestId('script-partner-error')).toHaveTextContent(/^This code is wrong\./));
     });
 
     it('binds a widening save of an already-allowed ceiling to the widening delta, and omits the unchanged switch', async () => {
@@ -557,6 +794,7 @@ describe('ScriptAuthoringPage', () => {
           // The widen branch hashes the non-empty → empty TRANSITION, which
           // did not happen here — not "is empty" as the enable branch does.
           protectedResourcesEmptied: false,
+          protectedResources: { services: [], paths: [], registryKeys: [], deviceTags: [] },
           proposingEnabled: true,
         },
       });
@@ -604,7 +842,7 @@ describe('ScriptAuthoringPage', () => {
       fireEvent.click(getByTestId('script-partner-save'));
       await waitFor(() => expect(putCalls('/partner/ai/script-policy')).toHaveLength(2));
       await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
-      expect(getByTestId('script-authoring-error')).toBeInTheDocument();
+      expect(getByTestId('script-partner-error')).toBeInTheDocument();
       expect(mintStepUpGrant).not.toHaveBeenCalled();
     });
 
@@ -618,8 +856,8 @@ describe('ScriptAuthoringPage', () => {
 
       fireEvent.click(getByTestId('script-partner-unattended-allowed'));
       fireEvent.click(getByTestId('script-partner-save'));
-      await waitFor(() => expect(getByTestId('script-authoring-error')).toBeInTheDocument());
-      expect(getByTestId('script-authoring-error').textContent).not.toMatch(/authenticator app or passkey/);
+      await waitFor(() => expect(getByTestId('script-partner-error')).toBeInTheDocument());
+      expect(getByTestId('script-partner-error').textContent).not.toMatch(/authenticator app or passkey/);
     });
 
     it('tells an account with no usable factor why instead of showing an unusable prompt', async () => {
@@ -629,9 +867,134 @@ describe('ScriptAuthoringPage', () => {
 
       fireEvent.click(getByTestId('script-partner-unattended-allowed'));
       fireEvent.click(getByTestId('script-partner-save'));
-      await waitFor(() => expect(getByTestId('script-authoring-error')).toBeInTheDocument());
+      await waitFor(() => expect(getByTestId('script-partner-error')).toBeInTheDocument());
       expect(queryByTestId('script-partner-stepup')).toBeNull();
       expect(mintStepUpGrant).not.toHaveBeenCalled();
+    });
+
+    it('clears the typed code when the save fails after the grant minted (#12888)', async () => {
+      mockRoutes({ partner: partnerGetBody(true), partnerPutGated: true, usersMe: { mfaMethod: 'totp' }, passkeys: { passkeys: [] } });
+      const base = fetchWithAuth.getMockImplementation()!;
+      fetchWithAuth.mockImplementation((url: string, init?: RequestInit) => {
+        if (url === '/partner/ai/script-policy' && init?.method === 'PUT' && JSON.parse(String(init.body)).stepUpGrant) {
+          return Promise.resolve(jsonRes({ error: 'boom' }, 500));
+        }
+        return base(url, init);
+      });
+      const { getByTestId } = renderPage();
+      await waitFor(() => expect(getByTestId('script-partner-save')).toBeInTheDocument());
+
+      fireEvent.click(getByTestId('script-partner-unattended-allowed'));
+      fireEvent.click(getByTestId('script-partner-save'));
+      await waitFor(() => expect(getByTestId('script-partner-stepup')).toBeInTheDocument());
+      const input = within(getByTestId('script-partner-stepup')).getByTestId('approver-stepup-code') as HTMLInputElement;
+      fireEvent.change(input, { target: { value: '123456' } });
+      fireEvent.click(getByTestId('script-partner-save'));
+
+      await waitFor(() => expect(getByTestId('script-partner-error')).toBeInTheDocument());
+      expect(input.value).toBe('');
+    });
+
+    it('shows a mint failure beside the partner Save with a toast, and clears the typed code (#12888)', async () => {
+      mockRoutes({ partner: partnerGetBody(true), partnerPutGated: true, usersMe: { mfaMethod: 'totp' }, passkeys: { passkeys: [] } });
+      mintStepUpGrant.mockRejectedValueOnce(new StepUpMintError('invalid', 'Code rejected'));
+      const { getByTestId } = renderPage();
+      await waitFor(() => expect(getByTestId('script-partner-save')).toBeInTheDocument());
+
+      fireEvent.click(getByTestId('script-partner-unattended-allowed'));
+      fireEvent.click(getByTestId('script-partner-save'));
+      await waitFor(() => expect(getByTestId('script-partner-stepup')).toBeInTheDocument());
+      const input = within(getByTestId('script-partner-stepup')).getByTestId('approver-stepup-code') as HTMLInputElement;
+      fireEvent.change(input, { target: { value: '123456' } });
+      fireEvent.click(getByTestId('script-partner-save'));
+
+      await waitFor(() => expect(getByTestId('script-partner-error')).toHaveAttribute('role', 'alert'));
+      expect(getByTestId('script-partner-error').textContent).toBe('Code rejected');
+      expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
+      expect(input.value).toBe('');
+    });
+  });
+
+  // #12776: the card sits far below the page banner, so its step-up failures
+  // must render in the card itself.
+  describe('MCP proposal ceiling step-up errors (#12776)', () => {
+    async function saveCeiling(utils: ReturnType<typeof renderPage>) {
+      const save = utils.getByTestId('script-mcp-ceiling-save');
+      expect(save).toBeEnabled();
+      // All routes resolve in memory. Flush the 403 and both factor reads
+      // in the same act so assertions see the completed save attempt.
+      await act(async () => { fireEvent.click(save); });
+    }
+
+    async function raiseCeiling() {
+      const utils = await act(async () => renderPage());
+      const select = utils.getByTestId('script-mcp-ceiling-select');
+      expect(select).toHaveValue('none');
+      fireEvent.change(select, { target: { value: 'low' } });
+      expect(select).toHaveValue('low');
+      await saveCeiling(utils);
+
+      expect(putCalls(MCP_CEILING_URL)).toEqual([{ mcpUnattendedProposalMaxRisk: 'low' }]);
+      expect(fetchWithAuth).toHaveBeenCalledWith('/users/me');
+      expect(fetchWithAuth).toHaveBeenCalledWith('/auth/passkeys');
+      return utils;
+    }
+
+    it('tells an account with no usable factor why inside the card, and reverts the select', async () => {
+      mockRoutes({ partner: partnerGetBody(true), mcpPutGated: true, usersMe: { mfaMethod: null }, passkeys: { passkeys: [] } });
+      const utils = await raiseCeiling();
+
+      const error = utils.getByTestId('script-mcp-ceiling-error');
+      expect(error.textContent).toMatch(/authenticator app or passkey/);
+      expect(utils.queryByTestId('script-authoring-error')).toBeNull();
+      expect(utils.getByTestId('script-mcp-ceiling-select')).toHaveValue('none');
+      expect(utils.getByTestId('script-mcp-ceiling-save')).toBeDisabled();
+      expect(utils.queryByTestId('script-mcp-ceiling-stepup')).toBeNull();
+      expect(mintStepUpGrant).not.toHaveBeenCalled();
+
+      // The explanation belongs to the abandoned choice; a new one clears it.
+      fireEvent.change(utils.getByTestId('script-mcp-ceiling-select'), { target: { value: 'medium' } });
+      expect(utils.queryByTestId('script-mcp-ceiling-error')).toBeNull();
+    });
+
+    it('shows a factor discovery failure inside the card and keeps the choice for a retry', async () => {
+      mockRoutes({ partner: partnerGetBody(true), mcpPutGated: true, usersMe: { mfaMethod: 'totp' }, passkeys: { passkeys: [] } });
+      const base = fetchWithAuth.getMockImplementation()!;
+      let usersMeFails = true;
+      fetchWithAuth.mockImplementation((url: string, init?: RequestInit) =>
+        url === '/users/me' && usersMeFails ? Promise.resolve(jsonRes({}, 500)) : base(url, init));
+      const utils = await raiseCeiling();
+
+      const error = utils.getByTestId('script-mcp-ceiling-error');
+      expect(error.textContent).toBe('Those settings could not be saved.');
+      expect(utils.queryByTestId('script-authoring-error')).toBeNull();
+      expect(utils.getByTestId('script-mcp-ceiling-select')).toHaveValue('low');
+
+      usersMeFails = false;
+      await saveCeiling(utils);
+      expect(utils.getByTestId('script-mcp-ceiling-stepup')).toBeInTheDocument();
+      expect(utils.queryByTestId('script-mcp-ceiling-error')).toBeNull();
+    });
+
+    it('opens the prompt in the card, then mints a grant bound to the new ceiling and saves with it', async () => {
+      mockRoutes({ partner: partnerGetBody(true), mcpPutGated: true, usersMe: { mfaMethod: 'totp' }, passkeys: { passkeys: [] } });
+      const utils = await raiseCeiling();
+
+      const prompt = utils.getByTestId('script-mcp-ceiling-stepup');
+      expect(utils.queryByTestId('script-mcp-ceiling-error')).toBeNull();
+      expect(utils.queryByTestId('script-authoring-error')).toBeNull();
+      expect(showToast).not.toHaveBeenCalled();
+
+      fireEvent.change(within(prompt).getByTestId('approver-stepup-code'), { target: { value: '123456' } });
+      await saveCeiling(utils);
+
+      expect(putCalls(MCP_CEILING_URL)).toHaveLength(2);
+      expect(putCalls(MCP_CEILING_URL)[1]).toEqual({ mcpUnattendedProposalMaxRisk: 'low', stepUpGrant: 'grant-1' });
+      expect(mintStepUpGrant).toHaveBeenCalledWith({
+        operation: 'ai_partner_mcp_proposal_ceiling',
+        reauth: { method: 'totp', code: '123456' },
+        resource: { partnerId: PARTNER_ID, mcpUnattendedProposalMaxRisk: 'low' },
+      });
     });
   });
 
@@ -676,9 +1039,101 @@ describe('ScriptAuthoringPage', () => {
           unattendedAllowedClasses: ['temp_files', 'printing'],
           maxUnattendedPerHour: 5,
           protectedResourcesEmptied: false,
+          protectedResources: { services: [], paths: [], registryKeys: [], deviceTags: [] },
           proposingEnabled: true,
         },
       },
     });
+  });
+  it('asks for the step-up when a save removes one protected entry while another remains, and binds the grant to that save', async () => {
+    mockRoutes({
+      org: orgGetBody({ policy: {
+        ownerScope: 'organization',
+        proposingEnabled: true,
+        unattendedEnabled: true,
+        maxUnattendedRiskTier: 'low',
+        unattendedAllowedClasses: ['temp_files'],
+        maxUnattendedPerHour: 5,
+        protectedResources: { services: ['Spooler', 'WinDefend'], paths: [], registryKeys: [], deviceTags: [] },
+        unattendedEnabledAt: '2026-09-01T00:00:00.000Z',
+      } }),
+      orgPutGated: true,
+      usersMe: { mfaMethod: 'totp' },
+      passkeys: { passkeys: [] },
+    });
+    const { getByTestId } = renderPage();
+    await waitFor(() => expect(getByTestId('script-authoring-org-card')).toBeInTheDocument());
+
+    fireEvent.change(getByTestId('script-protected-services'), { target: { value: 'Spooler' } });
+    fireEvent.click(getByTestId('script-authoring-save'));
+    await waitFor(() => expect(getByTestId('script-org-stepup')).toBeInTheDocument());
+
+    fireEvent.change(within(getByTestId('script-org-stepup')).getByTestId('approver-stepup-code'), { target: { value: '333444' } });
+    fireEvent.click(getByTestId('script-authoring-save'));
+    await waitFor(() => expect(putCalls('/ai/script-policy')).toHaveLength(2));
+    expect(putCalls('/ai/script-policy')[1]).toMatchObject({
+      stepUpGrant: 'grant-1',
+      protectedResources: { services: ['Spooler'] },
+    });
+    expect(mintStepUpGrant).toHaveBeenCalledWith({
+      operation: 'ai_script_lane_grant',
+      reauth: { method: 'totp', code: '333444' },
+      resource: {
+        orgId: 'org-1',
+        unattendedEnabled: true,
+        widening: {
+          maxUnattendedRiskTier: 'low',
+          unattendedAllowedClasses: ['temp_files'],
+          maxUnattendedPerHour: 5,
+          protectedResourcesEmptied: false,
+          // The entries the save keeps, so the grant cannot approve a different removal.
+          protectedResources: { services: ['Spooler'], paths: [], registryKeys: [], deviceTags: [] },
+          proposingEnabled: true,
+        },
+      },
+    });
+  });
+});
+
+describe('ScriptAuthoringPage maturity label', () => {
+  it('the heading carries the script_ai Beta badge', async () => {
+    mockRoutes({});
+    const { getByTestId, getByRole, findByTestId } = renderPage();
+    await findByTestId('maturity-badge-script_ai');
+    expect(getByRole('heading', { level: 1 })).toContainElement(getByTestId('maturity-badge-script_ai'));
+  });
+});
+
+describe('ScriptAuthoringPage: leaving the page', () => {
+  it('asks while a setting is changed, and not once it is put back', async () => {
+    mockRoutes({ partner: partnerGetBody(true) });
+    const page = renderPage();
+    const resources = await page.findAllByRole('textbox');
+    expect(asksBeforeLeaving()).toBe(false);
+    const before = (resources[0] as HTMLTextAreaElement).value;
+    fireEvent.change(resources[0]!, { target: { value: 'example-service' } });
+    expect(asksBeforeLeaving()).toBe(true);
+    fireEvent.change(resources[0]!, { target: { value: before } });
+    expect(asksBeforeLeaving()).toBe(false);
+  });
+
+  it('asks while the MCP ceiling is changed', async () => {
+    mockRoutes({ partner: partnerGetBody(true) });
+    const page = renderPage();
+    const ceiling = await page.findByTestId('script-mcp-ceiling-select');
+    fireEvent.change(ceiling, { target: { value: 'low' } });
+    expect(asksBeforeLeaving()).toBe(true);
+    fireEvent.change(ceiling, { target: { value: 'none' } });
+    expect(asksBeforeLeaving()).toBe(false);
+  });
+});
+
+describe('the organization card', () => {
+  it('names the organization it is about', async () => {
+    mockRoutes({});
+    const { findByTestId } = renderPage();
+    const name = await findByTestId('script-authoring-org-name');
+    expect(name).toHaveTextContent('Acme');
+    expect(within(name).getByRole('link')).toHaveAttribute('href', '/organizations/org-1');
   });
 });

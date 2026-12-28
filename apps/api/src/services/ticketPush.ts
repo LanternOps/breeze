@@ -12,15 +12,16 @@
  * Push materialisation is deliberately TWO-PHASE so no network round-trip ever
  * happens inside the open fan-out transaction (#1105 class — the shape
  * alertWorker was refactored away from):
- *   1. `admitPush`      — Redis only (D8 APNs-configured + D6 throttle). The
- *                         worker runs it with NO DB context open.
+ *   1. `admitPush`      — Redis only (D8 APNs-configured + D6 throttle per
+ *                         TICKET_PUSH_BUDGETS). The worker runs it with NO
+ *                         DB context open.
  *   2. `resolvePushJobs` — ONE batched device read (D12 quiet hours), run by
  *                         the worker in its own short system context.
  * The APNs/Expo send itself (dispatchPushToTokens) happens after that context
  * closes too.
  */
 import { and, asc, eq, inArray } from 'drizzle-orm';
-import { resolveTicketPushPrefs, type TicketPushPreferences } from '@breeze/shared';
+import { semverCompare, resolveTicketPushPrefs, type TicketPushPreferences } from '@breeze/shared';
 import { db } from '../db';
 import { devices, mobileDevices, ticketPushPreferences, users } from '../db/schema';
 import { isApnsConfigured } from './apns';
@@ -35,8 +36,28 @@ export interface PushJob {
   spec: PushSpec;
 }
 
+/**
+ * D6 per-user push throttle budgets, the one place their keys and limits live.
+ * Each budget is its own sliding window (`breeze:notif:throttle:<channel>:user:<id>`),
+ * so a burst on one cannot use up another:
+ * - `ticket`: assignment and SLA breach pushes.
+ * - `reply`: "a person replied" pushes (#14033). A reply is the push a
+ *   technician most needs during a busy queue, so assignment churn must not
+ *   drop it, and a chatty requester must not drop assignments either.
+ * A reply push is still never sent to the technician who holds the ticket's
+ * live presence; the collector drops that user before this gate.
+ */
+export const TICKET_PUSH_BUDGETS = {
+  ticket: { channel: 'mobile-ticket', max: 20, windowSeconds: 300 },
+  reply: { channel: 'mobile-ticket-reply', max: 20, windowSeconds: 300 },
+} as const;
+export type TicketPushBudget = keyof typeof TICKET_PUSH_BUDGETS;
+
 /** A recipient the collectors decided SHOULD be pushed, before any transport gate. */
 export interface PendingPush {
+  minAppVersion?: string;
+  /** Throttle budget this push spends from. Defaults to `ticket`. */
+  budget?: TicketPushBudget;
   userId: string;
   spec: PushSpec;
 }
@@ -54,9 +75,6 @@ export interface RecipientCandidate {
  * inside a single job.
  */
 export const ANY_SUBSCRIBER_CAP = 500;
-const THROTTLE_CHANNEL = 'mobile-ticket';
-const THROTTLE_MAX = 20;
-const THROTTLE_WINDOW_S = 300;
 
 let warnedApnsUnconfigured = false;
 export function __resetApnsWarnForTests(): void {
@@ -127,6 +145,7 @@ export async function loadTicketPushPrefs(userId: string): Promise<TicketPushPre
   const rows = await db
     .select({
       assignedEnabled: ticketPushPreferences.assignedEnabled,
+      repliesEnabled: ticketPushPreferences.repliesEnabled,
       slaScope: ticketPushPreferences.slaScope,
     })
     .from(ticketPushPreferences)
@@ -206,6 +225,7 @@ export function userPushTargetsQuery(userIds: string[]) {
       apns: mobileDevices.apnsToken,
       platform: mobileDevices.platform,
       quietHours: mobileDevices.quietHours,
+      appVersion: mobileDevices.appVersion,
     })
     .from(mobileDevices)
     .where(
@@ -224,6 +244,7 @@ interface DeviceRow {
   /** `device_platform` pg enum — must stay narrowed, TaggedPushToken.platform is not `string`. */
   platform: 'ios' | 'android';
   quietHours: unknown;
+  appVersion: string | null;
 }
 
 function tagTokens(row: DeviceRow): TaggedPushToken[] {
@@ -259,14 +280,15 @@ export async function admitPush(pending: PendingPush[]): Promise<PendingPush[]> 
   }
   const admitted: PendingPush[] = [];
   for (const p of pending) {
+    const budget = TICKET_PUSH_BUDGETS[p.budget ?? 'ticket'];
     const throttle = await checkNotificationThrottle(
-      THROTTLE_CHANNEL,
+      budget.channel,
       `user:${p.userId}`,
-      THROTTLE_MAX,
-      THROTTLE_WINDOW_S
+      budget.max,
+      budget.windowSeconds
     );
     if (!throttle.allowed) {
-      console.warn(`[TicketPush] throttled user=${p.userId} count=${throttle.currentCount}`);
+      console.warn(`[TicketPush] throttled user=${p.userId} budget=${budget.channel} count=${throttle.currentCount}`);
       continue;
     }
     admitted.push(p);
@@ -287,21 +309,24 @@ export async function resolvePushJobs(
   const userIds = [...new Set(pending.map((p) => p.userId))];
   const rows = (await userPushTargetsQuery(userIds)) as DeviceRow[];
 
-  const byUser = new Map<string, TaggedPushToken[]>();
+  const byUser = new Map<string, DeviceRow[]>();
   for (const row of rows) {
     if (isInQuietHours(row.quietHours as QuietHoursConfig | null, now)) continue;
-    const tokens = tagTokens(row);
-    if (tokens.length === 0) continue;
     const existing = byUser.get(row.userId);
-    if (existing) existing.push(...tokens);
-    else byUser.set(row.userId, tokens);
+    if (existing) existing.push(row);
+    else byUser.set(row.userId, [row]);
   }
 
   const jobs: PushJob[] = [];
-  for (const p of pending) {
-    const tokens = byUser.get(p.userId);
-    if (!tokens || tokens.length === 0) continue;
-    jobs.push({ tokens, spec: p.spec });
+  for (const { userId, spec, minAppVersion } of pending) {
+    const tokens = (byUser.get(userId) ?? []).flatMap(row => {
+      if (minAppVersion !== undefined) {
+        const comparison = row.appVersion ? semverCompare(row.appVersion, minAppVersion) : null;
+        if (comparison === null || comparison < 0) return [];
+      }
+      return tagTokens(row);
+    });
+    if (tokens.length) jobs.push({ tokens, spec });
   }
   return jobs;
 }

@@ -4,7 +4,8 @@ import { useState, useMemo, useEffect } from "react";
 import { ChevronDown, ChevronRight, Clock, Loader2, Search } from "lucide-react";
 import { formatToolName } from "../../lib/utils";
 import { fetchWithAuth } from "../../stores/auth";
-import { RATE_LIMIT_CONFIGS, groupByCategory } from "./tierConfig";
+import { isToolHiddenForViewer, usePreviewFeatures } from "../../lib/featureMaturity";
+import { RATE_LIMIT_CONFIGS, TOOL_CATEGORY_LABEL_KEYS, groupByCategory } from "./tierConfig";
 import type { ToolCategory } from "./tierConfig";
 const TIER_BADGE: Record<number, string> = {
   1: "bg-green-500/15 text-green-700 border-green-500/30",
@@ -73,16 +74,21 @@ export function RateLimitStatus() {
   const toggle = (key: string) =>
     setCollapsed((prev) => ({ ...prev, [key]: !prev[key] }));
   const q = search.toLowerCase().trim();
-  const rows = useMemo(() => (data?.limits ?? []).map(toRow), [data]);
+  // Tools of hidden features the server does not preview are not listed.
+  const previewFeatures = usePreviewFeatures();
+  const rows = useMemo(
+    () => (data?.limits ?? []).filter((limit) => !isToolHiddenForViewer(limit.toolName, previewFeatures)).map(toRow),
+    [data, previewFeatures],
+  );
   const filtered = useMemo(() => {
     if (!q) return rows;
     return rows.filter(
       (row) =>
         row.toolName.toLowerCase().includes(q) ||
         (row.permission ?? "").toLowerCase().includes(q) ||
-        row.category.toLowerCase().includes(q),
+        t(/* i18n-dynamic */ TOOL_CATEGORY_LABEL_KEYS[row.category]).toLowerCase().includes(q),
     );
-  }, [q, rows]);
+  }, [q, rows, t]);
   const groups = useMemo(() => groupByCategory(filtered), [filtered]);
   if (loading) {
     return (
@@ -180,7 +186,7 @@ function RateLimitCategoryGroup({
         ) : (
           <ChevronDown className="h-4 w-4 text-muted-foreground shrink-0" />
         )}
-        <span className="font-medium">{category}</span>
+        <span className="font-medium">{t(/* i18n-dynamic */ TOOL_CATEGORY_LABEL_KEYS[category])}</span>
         <span className="ml-auto rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
           {configs.length}
         </span>

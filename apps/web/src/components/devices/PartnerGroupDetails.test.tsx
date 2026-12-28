@@ -4,6 +4,8 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PartnerGroupMembers, PartnerGroupEvaluationStatus } from './PartnerGroupDetails';
 import { fetchWithAuth } from '@/stores/auth';
+// The old member table: the `device_list_v2` preview is off (PartnerGroupDetails.list.test.tsx covers it on).
+vi.mock('./list/useDeviceListPreview', () => ({ useDeviceListPreview: () => ({ available: false, settled: true }) }));
 vi.mock('@/stores/auth', async (importOriginal) => ({ ...await importOriginal<typeof import('@/stores/auth')>(), fetchWithAuth: vi.fn() }));
 const mockFetch = vi.mocked(fetchWithAuth);
 beforeEach(() => vi.clearAllMocks());

@@ -18,6 +18,8 @@ export interface IsolationPolicy {
   requireSignedReleaseToken: boolean;
   /** The policy's dead-man window in seconds, 0 when off (#10103). Start sends it only to an agent that runs the dead-man. */
   deadManSeconds: number;
+  /** A refused group's containment row applied only as a restriction (see resolveContainmentPolicy); absent when none. */
+  restriction?: { sourcePolicyId: string; groupId: string } | null;
 }
 
 const POLICY_GROUP_REFUSED_ACTION = 'device.isolation.policy_group_refused';
@@ -50,7 +52,8 @@ export async function readIsolationPolicy(device: { id: string; networkIsolation
   const deadManSeconds = deadManSecondsOf(policy.deadManMinutes);
   if (!permits) return { ...NO_ISOLATION_POLICY, requireSignedReleaseToken: policy.requireSignedReleaseToken === true, deadManSeconds };
   const extras = containmentExtraAllowToEntries(policy.extraAllow);
-  return { extras, revision: extras.length > 0 ? policy.revision : null, refusedGroups: policy.refusedGroups, invalidStoredSettings: policy.invalidStoredSettings, requireSignedReleaseToken: policy.requireSignedReleaseToken === true, deadManSeconds };
+  const restriction = policy.restriction ? { restriction: { sourcePolicyId: policy.restriction.sourcePolicyId, groupId: policy.restriction.groupId } } : {};
+  return { extras, revision: extras.length > 0 ? policy.revision : null, refusedGroups: policy.refusedGroups, invalidStoredSettings: policy.invalidStoredSettings, requireSignedReleaseToken: policy.requireSignedReleaseToken === true, deadManSeconds, ...restriction };
 }
 
 /** The policy's deadManMinutes as a wire window; anything outside the bounds is off. */
@@ -60,7 +63,18 @@ function deadManSecondsOf(minutes: unknown): number {
 }
 
 export function auditRefusedPolicyGroups(orgId: string, policy: IsolationPolicy): void {
-  if (policy.refusedGroups.length > 0) auditRefusedExecutionGroups(orgId, POLICY_GROUP_REFUSED_ACTION, [...policy.refusedGroups]);
+  if (policy.refusedGroups.length === 0) return;
+  const restriction = policy.restriction ?? null;
+  if (!restriction) {
+    auditRefusedExecutionGroups(orgId, POLICY_GROUP_REFUSED_ACTION, [...policy.refusedGroups]);
+    return;
+  }
+  // Name what happened to the group whose row applied as a restriction.
+  auditRefusedExecutionGroups(orgId, POLICY_GROUP_REFUSED_ACTION, [...policy.refusedGroups], (group) => ({
+    features: [group.id === restriction.groupId
+      ? { policyId: restriction.sourcePolicyId, featureType: 'containment', outcome: 'applied_as_restriction' }
+      : { featureType: 'containment', outcome: 'not_applied' }],
+  }));
 }
 
 /**

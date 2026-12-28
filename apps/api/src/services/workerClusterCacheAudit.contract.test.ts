@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -63,6 +63,8 @@ const ALLOWED_WORKER_CACHE_MODULES: Record<string, string> = {
     'worker-queued commands sign via commandQueue -> commandDelivery -> diagnosticAccess',
   'services/unifi/unifiCollectorService.ts':
     'jobs/unifiTelemetryWorker.ts reads the agent-collector absence cache',
+  'services/partnerFeaturePreviews.ts':
+    'import-only: routes/desktopWs (viewer connect exchange) <- routes/agentWs <- routes/tunnelWs <- (lazy import) services/remoteSessionSocketLocal <- services/remoteSessionTeardown; no worker job reads preview grants',
 };
 
 /**
@@ -175,21 +177,35 @@ function clusterCacheModules(): string[] {
   );
 }
 
-describe('worker-role cluster cache audit (#8639)', () => {
+/** The walk is I/O-bound over ~3000 files; CI runners are far slower than a dev box (#13982). */
+const WALK_TIMEOUT_MS = 30_000;
+
+describe('worker-role cluster cache audit (#8639)', { timeout: WALK_TIMEOUT_MS }, () => {
+  // Build the closure and the cache-module scan once; the three tests only read them.
+  let seeds: string[];
+  let closure: ReturnType<typeof workerClosure>;
+  let cacheModules: string[];
+
+  beforeAll(() => {
+    seeds = workerSeeds();
+    closure = workerClosure(seeds);
+    cacheModules = clusterCacheModules();
+  }, WALK_TIMEOUT_MS);
+
   it('discovery is not vacuous: finds the known cache modules and walks a real closure', () => {
-    const found = clusterCacheModules().map(rel);
+    const found = cacheModules.map(rel);
     expect(found).toEqual(expect.arrayContaining(Object.keys(ALLOWED_WORKER_CACHE_MODULES)));
-    expect(workerSeeds().length).toBeGreaterThan(10);
+    expect(seeds.length).toBeGreaterThan(10);
     // Floor on the walk itself: a stripper/resolver regression that drops edges
     // shrinks the closure (a regex comment-stripper walked ~2700 of ~3000 files).
-    const { seen } = workerClosure(workerSeeds());
+    const { seen } = closure;
     expect(seen.size).toBeGreaterThan(2900);
     expect(seen.has(path.join(SRC_ROOT, 'services', 'aiToolsAgentLogs.ts'))).toBe(true);
   });
 
   it('the worker path reaches only the reviewed cluster-cache modules', () => {
-    const { seen, parent } = workerClosure(workerSeeds());
-    const reached = clusterCacheModules().filter((f) => seen.has(f));
+    const { seen, parent } = closure;
+    const reached = cacheModules.filter((f) => seen.has(f));
     const unreviewed = reached.map(rel).filter((r) => !(r in ALLOWED_WORKER_CACHE_MODULES));
     const chains = unreviewed.map((r) => {
       const chain: string[] = [];
@@ -209,7 +225,7 @@ describe('worker-role cluster cache audit (#8639)', () => {
   });
 
   it('every allowlisted module is still reached (drop stale entries)', () => {
-    const { seen } = workerClosure(workerSeeds());
+    const { seen } = closure;
     const stale = Object.keys(ALLOWED_WORKER_CACHE_MODULES).filter(
       (r) => !seen.has(path.join(SRC_ROOT, r)),
     );

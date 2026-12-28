@@ -11,7 +11,9 @@ vi.mock('../../services/catalogService', () => ({
   updateCatalogItem: vi.fn(),
   archiveCatalogItem: vi.fn(),
   listCatalogItems: vi.fn(),
+  listCatalogItemsPage: vi.fn(),
   getCatalogItem: vi.fn(),
+  getCatalogCurrency: vi.fn(async () => 'EUR'),
   setItemPrice: vi.fn(),
   removeItemPrice: vi.fn(),
   listItemPrices: vi.fn(),
@@ -156,6 +158,41 @@ describe('catalog routes', () => {
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.data).toHaveLength(1);
+  });
+
+  it('GET /catalog?page answers one page with the number of matches', async () => {
+    (svc.listCatalogItemsPage as any).mockResolvedValue({ rows: [{ id: 'c1' }], total: 230 });
+    const res = await app().request('/?page=2&limit=50&search=lap&sort=margin&dir=desc', { method: 'GET' });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      data: [{ id: 'c1' }], nextCursor: null, partnerCurrencyCode: 'EUR', pagination: { page: 2, limit: 50, total: 230 },
+    });
+    expect(svc.listCatalogItemsPage).toHaveBeenCalledWith(
+      expect.objectContaining({ page: 2, limit: 50, search: 'lap', sort: 'margin', dir: 'desc' }), expect.anything());
+    expect(svc.listCatalogItems).not.toHaveBeenCalled();
+  });
+
+  it('GET /catalog names the currency of the partner, with and without pages', async () => {
+    (svc.listCatalogItems as any).mockResolvedValue([]);
+    (svc.listCatalogItemsPage as any).mockResolvedValue({ rows: [], total: 0 });
+    for (const path of ['/?limit=1', '/?page=1']) {
+      const res = await app().request(path);
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({ partnerCurrencyCode: 'EUR' });
+    }
+    expect((svc as any).getCatalogCurrency).toHaveBeenCalledWith(expect.objectContaining({ partnerId: 'p1' }));
+  });
+
+  it('GET /catalog refuses an unknown order', async () => {
+    expect((await app().request('/?page=1&sort=cost', { method: 'GET' })).status).toBe(400);
+  });
+
+  it('GET /catalog gives a cursor in id order, and none in relevance order', async () => {
+    (svc.listCatalogItems as any).mockResolvedValue([{ id: 'c1' }]);
+    expect(await (await app().request('/?limit=1&search=x')).json()).toMatchObject({ nextCursor: 'c1', hasMore: true });
+    expect(await (await app().request('/?limit=1&search=x&order=relevance')).json()).toMatchObject({ nextCursor: null, hasMore: true });
+    expect(await (await app().request('/?limit=2&search=x&order=relevance')).json()).toMatchObject({ hasMore: false });
+    expect((await app().request('/?order=relevance&cursor=11111111-1111-4111-8111-111111111111')).status).toBe(400);
   });
 
   it('maps CatalogServiceError to its status code', async () => {

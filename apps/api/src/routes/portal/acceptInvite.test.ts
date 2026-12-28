@@ -15,6 +15,16 @@ const { userRow, userRows, selectWhereSpy, selectLimitSpy, updateSpy, updateWher
 const { auditSpy, activeOrgMock } = vi.hoisted(() => ({ auditSpy: vi.fn().mockResolvedValue(undefined), activeOrgMock: vi.fn() }));
 // Accept-invite and reset re-check the org at consume (W2).
 vi.mock('../../services/tenantStatus', () => ({ getActiveOrgTenant: activeOrgMock }));
+// Whether unsealed invites are refused (the step finished or its time limit passed; read from the database).
+const inviteSealing = vi.hoisted(() => ({ complete: false }));
+vi.mock('../../services/cachedInviteSealingState', () => ({
+  unsealedInvitesRefused: vi.fn(async () => inviteSealing.complete),
+}));
+const refusalAuditSpy = vi.hoisted(() => vi.fn(async () => undefined));
+vi.mock('../../services/auditService', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../services/auditService')>()),
+  createAuditLogAsync: refusalAuditSpy,
+}));
 vi.mock('../../services/auditEvents', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../services/auditEvents')>()),
   writeAuditEventAsync: auditSpy,
@@ -44,6 +54,18 @@ vi.mock('../../db', () => ({
 // must provide it or the suite fails to load.
 vi.mock('../../db/schema', () => ({ discoveredAssetTypeEnum: { enumValues: [] }, organizations: { id: 'id', partnerId: 'partnerId' }, partners: { id: 'id', name: 'name' }, portalUsers: { id: 'id', orgId: 'orgId', email: 'email', name: 'name', passwordHash: 'passwordHash', authMethod: 'authMethod', authEpoch: 'authEpoch', receiveNotifications: 'receiveNotifications', status: 'status', browserAccess: 'browserAccess' }, portalBranding: { orgId: 'orgId', enablePasswordReset: 'enablePasswordReset' } }));
 vi.mock('../../services/email', () => ({ getEmailService: () => ({ sendPasswordReset: sendPasswordResetSpy }) }));
+// The shared response floor, held open by a test to see what waits on it.
+const floorGate = vi.hoisted(() => ({ current: null as Promise<void> | null }));
+vi.mock('../auth/helpers', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../auth/helpers')>()),
+  authResponseFloorPromise: vi.fn(() => floorGate.current ?? Promise.resolve()),
+}));
+// The source address the portal helpers report for a request.
+const clientIp = vi.hoisted(() => ({ current: '203.0.113.10' }));
+vi.mock('./helpers', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./helpers')>()),
+  getClientIp: vi.fn(() => clientIp.current),
+}));
 // W3: the access-policy resolver is mocked at its boundary (the pick stays real).
 const resolvePolicy = vi.hoisted(() => vi.fn());
 vi.mock('../../services/portalAccessPolicy', async (importOriginal) => ({
@@ -55,6 +77,7 @@ import { createHash } from 'crypto';
 import { authRoutes } from './auth';
 import { issuePortalCapabilityToken } from './capabilityTokens';
 import { PORTAL_LOGIN_CANDIDATE_CAP } from './loginCandidates';
+import { FORGOT_PASSWORD_RATE_LIMIT } from './schemas';
 import { portalInviteTokens, portalRateLimitBuckets, portalResetTokens } from './helpers';
 import { pickEffectivePortalAccessPolicy } from '../../services/portalAccessPolicy';
 
@@ -106,6 +129,8 @@ beforeEach(() => {
   portalInviteTokens.clear();
   portalResetTokens.clear();
   portalRateLimitBuckets.clear();
+  floorGate.current = null;
+  clientIp.current = '203.0.113.10';
   resolvePolicy.mockImplementation(async (orgId: string) => policyFor(orgId, 'allowed'));
 });
 
@@ -300,6 +325,37 @@ describe('POST /auth/accept-invite', () => {
     expect(updateSpy).toHaveBeenCalledTimes(1);
     expect(updateSpy).toHaveBeenCalledWith(expect.objectContaining({ status: 'active' }));
   });
+
+  it('accept-invite: once invite sealing has finished, an unsealed legacy invite is refused like an unknown token', async () => {
+    inviteSealing.complete = true;
+    try {
+      userRow.current = invited();
+      portalInviteTokens.set(sha('legacy-invite'), { payload: JSON.stringify({ portalUserId: USER_ID }), expiresAt: new Date(Date.now() + 60_000), createdAt: new Date() });
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      let unsealed: Response;
+      try {
+        unsealed = await makeApp().request('/auth/accept-invite', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'User-Agent': 'portal-refusal-ua/1.0' },
+          body: JSON.stringify({ token: 'legacy-invite', password: 'Str0ngPass!' }),
+        });
+      } finally {
+        warn.mockRestore();
+      }
+      expect(unsealed.status).toBe(400);
+      expect(refusalAuditSpy).toHaveBeenCalledWith(expect.objectContaining({
+        action: 'portal.auth.capability.refused',
+        // The request's metadata reaches the row (no trusted client IP in this harness).
+        userAgent: 'portal-refusal-ua/1.0',
+        details: { purpose: 'invite', refusal: 'unsealed', door: 'consume' },
+      }));
+      const unknown = await post({ token: 'never-issued', password: 'Str0ngPass!' });
+      expect(await unsealed.json()).toEqual(await unknown.json());
+      expect(updateSpy).not.toHaveBeenCalled();
+    } finally {
+      inviteSealing.complete = false;
+    }
+  });
 });
 
 describe('POST /auth/reset-password (W2)', () => {
@@ -316,7 +372,7 @@ describe('POST /auth/reset-password (W2)', () => {
     const token = await mintReset({ authEpoch: 4 });
     const res = await reset({ token, password: 'Str0ngPass!' });
     expect(res.status).toBe(400);
-    expect(await res.json()).toEqual({ error: 'Invalid or expired reset token' });
+    expect(await res.json()).toEqual({ error: 'Invalid or expired reset token', code: 'reset_link_invalid' });
     expect(updateSpy).not.toHaveBeenCalled();
   });
 
@@ -325,7 +381,7 @@ describe('POST /auth/reset-password (W2)', () => {
     portalResetTokens.set(sha('legacy-reset'), { payload: JSON.stringify({ userId: USER_ID }), expiresAt: new Date(Date.now() + 60_000), createdAt: new Date() });
     const res = await reset({ token: 'legacy-reset', password: 'Str0ngPass!' });
     expect(res.status).toBe(400);
-    expect(await res.json()).toEqual({ error: 'Invalid or expired reset token' });
+    expect(await res.json()).toEqual({ error: 'Invalid or expired reset token', code: 'reset_link_invalid' });
     expect(updateSpy).not.toHaveBeenCalled();
   });
 
@@ -342,7 +398,7 @@ describe('POST /auth/reset-password (W2)', () => {
     const token = await mintReset();
     const res = await reset({ token, password: 'Str0ngPass!' });
     expect(res.status).toBe(400);
-    expect(await res.json()).toEqual({ error: 'Invalid or expired reset token' });
+    expect(await res.json()).toEqual({ error: 'Invalid or expired reset token', code: 'reset_link_invalid' });
     // The UPDATE is guarded by id, auth_method AND the validated epoch.
     const { PgDialect } = await import('drizzle-orm/pg-core');
     const where = new PgDialect().sqlToQuery(updateWhereSpy.mock.calls[0]![0] as never);
@@ -443,6 +499,90 @@ describe('POST /auth/forgot-password', () => {
   });
 });
 
+describe('POST /auth/forgot-password — limits', () => {
+  const activeRow = () => invited({ status: 'active', passwordHash: 'old-hash' });
+
+  it('a source repeating requests for one address is refused, another source is not', async () => {
+    for (let i = 0; i < FORGOT_PASSWORD_RATE_LIMIT.maxAttempts; i++) {
+      clientIp.current = '203.0.113.50';
+      expect((await forgot({ email: 'cust@acme.example' })).status).toBe(200);
+    }
+    clientIp.current = '203.0.113.50';
+    expect((await forgot({ email: 'cust@acme.example' })).status).toBe(429);
+    clientIp.current = '203.0.113.51';
+    expect((await forgot({ email: 'cust@acme.example' })).status).toBe(200);
+  });
+
+  it('requests for one address from many sources are answered, and the mails stay capped per address', async () => {
+    userRow.current = activeRow();
+    const total = FORGOT_PASSWORD_RATE_LIMIT.maxAttempts + 3;
+    const statuses: number[] = [];
+    for (let i = 0; i < total; i++) {
+      clientIp.current = `198.51.100.${i + 1}`;
+      statuses.push((await forgot({ email: 'cust@acme.example' })).status);
+    }
+    expect(statuses).toEqual(Array(total).fill(200));
+    expect(sendPasswordResetSpy).toHaveBeenCalledTimes(FORGOT_PASSWORD_RATE_LIMIT.maxAttempts);
+  });
+
+  it('requests for an unknown address use none of the address mail budget', async () => {
+    for (let i = 0; i < FORGOT_PASSWORD_RATE_LIMIT.maxAttempts + 2; i++) {
+      clientIp.current = `198.51.100.${i + 1}`;
+      expect((await forgot({ email: 'cust@acme.example' })).status).toBe(200);
+    }
+    userRow.current = activeRow();
+    clientIp.current = '203.0.113.77';
+    expect((await forgot({ email: 'cust@acme.example' })).status).toBe(200);
+    expect(sendPasswordResetSpy).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('POST /auth/forgot-password — response time', () => {
+  const activeRow = () => invited({ status: 'active', passwordHash: 'old-hash' });
+  const PENDING = Symbol('pending');
+  const settleWithin = <T,>(p: T | Promise<T>, ms: number) =>
+    Promise.race([Promise.resolve(p), new Promise<typeof PENDING>((r) => setTimeout(() => r(PENDING), ms))]);
+
+  it.each([
+    ['an eligible address', true],
+    ['an unknown address', false],
+  ])('answers %s only after the shared minimum time, without waiting on the mail send', async (_label, eligible) => {
+    userRow.current = eligible ? activeRow() : null;
+    // A mail provider that never answers must not hold the response.
+    if (eligible) sendPasswordResetSpy.mockReturnValueOnce(new Promise(() => {}));
+    let releaseFloor!: () => void;
+    floorGate.current = new Promise<void>((r) => { releaseFloor = r; });
+
+    const pending = forgot({ email: 'cust@acme.example' });
+    expect(await settleWithin(pending, 50)).toBe(PENDING);
+    releaseFloor();
+    const res = await settleWithin(pending, 1000);
+    expect(res).not.toBe(PENDING);
+    expect((res as Response).status).toBe(200);
+    expect(sendPasswordResetSpy).toHaveBeenCalledTimes(eligible ? 1 : 0);
+  });
+
+  it('a refused request also answers only after the shared minimum time', async () => {
+    clientIp.current = '203.0.113.60';
+    for (let i = 0; i < FORGOT_PASSWORD_RATE_LIMIT.maxAttempts; i++) await forgot({ email: 'nobody@acme.example' });
+    let releaseFloor!: () => void;
+    floorGate.current = new Promise<void>((r) => { releaseFloor = r; });
+    const pending = forgot({ email: 'nobody@acme.example' });
+    expect(await settleWithin(pending, 50)).toBe(PENDING);
+    releaseFloor();
+    const res = await settleWithin(pending, 1000);
+    expect((res as Response).status).toBe(429);
+  });
+
+  it('eligible and unknown addresses get the same body', async () => {
+    userRow.current = activeRow();
+    const sent = await (await forgot({ email: 'cust@acme.example' })).text();
+    userRow.current = null;
+    const unknown = await (await forgot({ email: 'nobody@acme.example' })).text();
+    expect(sent).toBe(unknown);
+  });
+});
+
 // ---------------------------------------------------------------------------
 // Portal registration W3 (#11380): the access policy on every password path
 // (inv. 7 / 8 / 11, Review Focus 1). Each refusal is today's failure exactly.
@@ -487,7 +627,7 @@ describe('access policy on forgot-password, reset and accept-invite (W3)', () =>
     ssoOnly();
     const res = await reset({ token, password: 'Str0ngPass!' });
     expect(res.status).toBe(400);
-    expect(await res.json()).toEqual({ error: 'Invalid or expired reset token' });
+    expect(await res.json()).toEqual({ error: 'Invalid or expired reset token', code: 'reset_link_invalid' });
     expect(updateSpy).not.toHaveBeenCalled();
     // The token was burned: a later retry is the same 400, even once password is allowed again.
     resolvePolicy.mockImplementation(async (orgId: string) => policyFor(orgId, 'allowed'));

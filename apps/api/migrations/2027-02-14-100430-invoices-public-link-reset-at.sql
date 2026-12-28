@@ -1,0 +1,12 @@
+-- invoices.public_link_reset_at: when the MSP last used "Reset link" on the
+-- invoice. NULL until the first reset; existing rows stay NULL (no backfill:
+-- a NULL reads as "never reset", which is what every existing row's history
+-- can prove).
+--
+-- Read by POST /invoices/public/settle-return: a Checkout session opened
+-- before the latest reset never exchanges for the link that reset issued.
+--
+-- Tenancy: no new table and no policy change. invoices keeps its existing
+-- org policies; the column is classified `included` in
+-- CORE_TENANT_EXPORT_POLICY (a plain timestamp, no capability material).
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS public_link_reset_at timestamptz;

@@ -58,6 +58,15 @@ describe('DeviceActivityFeed', () => {
     expect(actions.split(',')).toContain('device.reinstall');
   });
 
+  it('requests device.tpm_baseline events in the server-side action filter (#8318 wave T2)', async () => {
+    mockFeed([]);
+    render(<DeviceActivityFeed deviceId="dev-1" />);
+    await waitFor(() => expect(fetchWithAuthMock).toHaveBeenCalled());
+    const eventsCall = fetchWithAuthMock.mock.calls.find(([url]) => String(url).includes('/events'));
+    const actions = new URL(String(eventsCall![0]), 'http://x').searchParams.get('actions') ?? '';
+    expect(actions.split(',')).toContain('device.tpm_baseline');
+  });
+
   it('shows an Automated chip for an automated row and drops the redundant "System" label', async () => {
     mockFeed([
       {
@@ -72,7 +81,7 @@ describe('DeviceActivityFeed', () => {
       },
     ]);
     render(<DeviceActivityFeed deviceId="dev-1" />);
-    expect(await screen.findByText('Patch install command sent — host-1')).toBeInTheDocument();
+    expect(await screen.findByText('Queued command: Install patches')).toBeInTheDocument();
     expect(screen.getByText('Automated')).toBeInTheDocument();
     // The "Automated" chip conveys the actor; the generic "System" must not also show.
     expect(screen.queryByText('System')).toBeNull();
@@ -93,7 +102,7 @@ describe('DeviceActivityFeed', () => {
       },
     ]);
     render(<DeviceActivityFeed deviceId="dev-1" />);
-    expect(await screen.findByText('Maintenance mode enabled')).toBeInTheDocument();
+    expect(await screen.findByText('Turned on maintenance mode')).toBeInTheDocument();
     expect(screen.queryByText('Automated')).toBeNull();
   });
 
@@ -214,7 +223,7 @@ describe('DeviceActivityFeed', () => {
     mockFeed([evt('e1')], []);
     const onToggleCollapse = vi.fn();
     render(<DeviceActivityFeed deviceId="dev-1" onToggleCollapse={onToggleCollapse} />);
-    expect(await screen.findByText('Script e1')).toBeInTheDocument();
+    expect(await screen.findByText('Ran script')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Collapse activity' }));
     expect(onToggleCollapse).toHaveBeenCalledTimes(1);
   });
@@ -233,7 +242,7 @@ describe('DeviceActivityFeed', () => {
       },
     ]);
     render(<DeviceActivityFeed deviceId="dev-1" />);
-    await waitFor(() => expect(screen.getByText(/AI script run sent/i)).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('AI ran a script')).toBeTruthy());
 
     expect(screen.getByText('AI')).toBeTruthy();
     const link = screen.getByRole('link', { name: /view proposal/i });
@@ -278,7 +287,7 @@ describe('DeviceActivityFeed', () => {
       },
     ]);
     render(<DeviceActivityFeed deviceId="dev-1" />);
-    await waitFor(() => expect(screen.getByText(/AI script run sent/i)).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('AI ran a script')).toBeTruthy());
 
     expect(screen.queryByRole('link', { name: /view proposal/i })).toBeNull();
   });

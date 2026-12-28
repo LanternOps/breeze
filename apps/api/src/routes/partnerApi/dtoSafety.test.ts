@@ -7,6 +7,7 @@ import {
   configurationPolicyExportEnvelopeSchema,
   customFieldExportEnvelopeSchema,
   customFieldValueExportEnvelopeSchema,
+  flowExportEnvelopeSchema,
   scriptExportEnvelopeSchema,
 } from './schemas';
 import {
@@ -27,6 +28,7 @@ const cases = [
   ['configuration-assignments', configurationAssignmentExportEnvelopeSchema, { policyId: ID, policyName: 'P', sourceScope: 'organization', level: 'organization', targetId: ORG_ID, priority: 0, roleFilter: null, osFilter: null }],
   ['scripts', scriptExportEnvelopeSchema, { sourceScope: 'organization', name: 'S', description: null, category: null, osTypes: ['linux'], language: 'bash', content: 'true', parameters: null, timeoutSeconds: 30, runAs: 'system', version: 1, exitCodeSeverityMapping: null }],
   ['automations', automationExportEnvelopeSchema, { sourceScope: 'organization', name: 'A', description: null, enabled: true, trigger: { type: 'manual' }, conditions: null, actions: [{ type: 'reboot' }], onFailure: 'stop', notificationTargets: null, dependencies: [], conversion: null }],
+  ['flows', flowExportEnvelopeSchema, { sourceScope: 'organization', draft: { name: 'F', description: null, definition: { version: 1, steps: [{ id: 's', tool: 'list_devices', input: {} }] }, definitionVersion: 1, status: 'enabled' }, live: { sequence: 1, enabledAt: '2026-07-14T12:00:00.000Z', delegatorId: ID, definition: { version: 1, steps: [{ id: 's', tool: 'list_devices', input: {} }] } } }],
   ['backup-configurations', backupConfigurationExportEnvelopeSchema, { kind: 'destination', sourceScope: 'organization', name: 'B', type: 'file', provider: 'local', compression: true, encryption: false, active: true, default: true, schedule: null, retention: null, exclusions: [], completenessGaps: [{ code: 'restore_procedure_unavailable' }] }],
   ['custom-fields', customFieldExportEnvelopeSchema, { sourceScope: 'organization', name: 'C', fieldKey: 'c', type: 'text', options: null, required: false, defaultValue: null, deviceTypes: null }],
   ['custom-field-values', customFieldValueExportEnvelopeSchema, { deviceId: ID, definitionId: '22222222-2222-4222-8222-222222222222', target: { type: 'device', id: ID }, name: 'C', fieldKey: 'c', type: 'text', value: 'safe' }],

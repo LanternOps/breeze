@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 // The holding-org refusal reads the org; the db mocks below do not model it.
-vi.mock('../services/unassignedPool/protectedOrg', () => ({ isHoldingOrg: vi.fn(async () => false) }));
+vi.mock('../services/unassignedPool/protectedOrg', () => ({ managedOrgRefusal: vi.fn(async () => null) }));
 import { writeRouteAudit } from '../services/auditEvents';
 import { Hono } from 'hono';
 
@@ -108,7 +108,7 @@ vi.mock('../middleware/auth', () => ({
 import { db, runAfterDbContextCommit } from '../db';
 import { authMiddleware } from '../middleware/auth';
 import { webhookRoutes } from './webhooks';
-import { isHoldingOrg } from '../services/unassignedPool/protectedOrg';
+import { managedOrgRefusal } from '../services/unassignedPool/protectedOrg';
 
 function mockSelectLimit(result: unknown) {
   return {
@@ -326,7 +326,7 @@ describe('webhook routes', () => {
   });
 
   it('refuses to create a webhook on a holding org', async () => {
-    vi.mocked(isHoldingOrg).mockResolvedValueOnce(true);
+    vi.mocked(managedOrgRefusal).mockResolvedValueOnce({ error: 'The unassigned-device holding area is managed by Breeze and cannot be changed here', code: 'ORG_PROTECTED' as const });
     const res = await app.request('/webhooks', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -334,6 +334,18 @@ describe('webhook routes', () => {
     });
     expect(res.status).toBe(409);
     expect((await res.json()).code).toBe('ORG_PROTECTED');
+    expect(db.insert).not.toHaveBeenCalled();
+  });
+
+  it('refuses to create a webhook on the partner\'s Quick Support org', async () => {
+    vi.mocked(managedOrgRefusal).mockResolvedValueOnce({ error: 'The Quick Support organization is managed by Breeze and cannot be changed here', code: 'ORG_PROTECTED' });
+    const res = await app.request('/webhooks', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Device Alerts', url: 'https://example.com/webhooks/device', secret: 'secret-123', events: ['device.online'] }),
+    });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ code: 'ORG_PROTECTED', error: expect.stringContaining('Quick Support') });
     expect(db.insert).not.toHaveBeenCalled();
   });
 
@@ -1344,7 +1356,7 @@ describe('webhook routes', () => {
     });
   });
 
-  it('GET /:id/deliveries returns only the fields the delivery history renders', async () => {
+  it('GET /:id/deliveries returns only the fields the delivery history renders, including the failure reason', async () => {
     vi.mocked(db.select)
       .mockReturnValueOnce(mockSelectLimit([{
         id: WEBHOOK_ID_1,
@@ -1369,7 +1381,7 @@ describe('webhook routes', () => {
         responseStatus: 500,
         responseBody: 'response-body-marker',
         responseTimeMs: 120,
-        errorMessage: 'boom',
+        errorMessage: 'the connection was refused',
         createdAt: new Date('2026-01-01T00:00:00Z'),
         deliveredAt: null
       }]) as any);
@@ -1391,7 +1403,10 @@ describe('webhook routes', () => {
       event: 'device.online',
       responseStatus: 500,
       attempt: 2,
-      createdAt: '2026-01-01T00:00:00.000Z'
+      createdAt: '2026-01-01T00:00:00.000Z',
+      // #12853: the stored short reason is served so the history can say why
+      // a delivery failed (it holds no address or port since #12851).
+      errorMessage: 'the connection was refused'
     });
     expect(row).not.toHaveProperty('payload');
     expect(row).not.toHaveProperty('responseBody');
@@ -1399,6 +1414,48 @@ describe('webhook routes', () => {
     expect(text).not.toContain('payload-marker');
     expect(text).not.toContain('response-body-marker');
   });
+  // #12853: a row written before #12851 holds the raw socket text, which can
+  // name the destination and the local socket. The list serves its kind only.
+  it('GET /:id/deliveries serves a legacy socket error by its kind, without addresses', async () => {
+    vi.mocked(db.select)
+      .mockReturnValueOnce(mockSelectLimit([{
+        id: WEBHOOK_ID_1,
+        orgId: '11111111-1111-1111-1111-111111111111',
+        name: 'Hook',
+        url: 'https://example.com/hook',
+        secret: null,
+        events: ['device.online'],
+        headers: [],
+        status: 'active'
+      }]) as any)
+      .mockReturnValueOnce(mockSelectWhere([{ count: 1 }]) as any)
+      .mockReturnValueOnce(mockSelectList([{
+        id: DELIVERY_ID_1,
+        webhookId: WEBHOOK_ID_1,
+        eventType: 'device.online',
+        eventId: 'evt-1',
+        status: 'failed',
+        attempts: 7,
+        nextRetryAt: null,
+        responseStatus: null,
+        errorMessage: 'connect EADDRNOTAVAIL 10.1.2.3:443 - Local (10.0.0.5:0)',
+        createdAt: new Date('2026-01-01T00:00:00Z'),
+        deliveredAt: null
+      }]) as any);
+
+    const res = await app.request(`/webhooks/${WEBHOOK_ID_1}/deliveries`, {
+      method: 'GET',
+      headers: { Authorization: 'Bearer token' }
+    });
+
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.data[0].errorMessage).toBe('the server could not be reached');
+    const text = JSON.stringify(body);
+    expect(text).not.toContain('10.1.2.3');
+    expect(text).not.toContain('10.0.0.5');
+  });
+
   // #9651: the form offered `alert.created`, which nothing publishes, so the
   // subscription saved fine and never fired. The API now rewrites the legacy
   // name to `alert.triggered` and rejects names that are never published.

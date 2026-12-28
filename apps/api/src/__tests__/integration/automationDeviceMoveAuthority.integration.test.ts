@@ -150,6 +150,8 @@ describe('automation and CIS pre-command authority across device org moves', () 
       triggeredBy: 'authority-integration',
       status: 'running',
       devicesTargeted: 2,
+      // Created while both devices were in the source org: the run records them.
+      targetDeviceIds: [allowedDevice!.id, movedDevice!.id],
     }).returning();
     const [cisAction] = await adminDb.insert(cisRemediationActions).values({
       orgId: sourceOrg.id,
@@ -225,6 +227,7 @@ describe('automation and CIS pre-command authority across device org moves', () 
       triggeredBy: 'authority-partner-integration',
       status: 'running',
       devicesTargeted: 1,
+      targetDeviceIds: [movedDevice!.id],
     }).returning();
     await withSystemDbAccessContext(() => executeAutomationRun(
       partnerRun!.id,

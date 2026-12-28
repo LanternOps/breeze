@@ -266,8 +266,8 @@ export type ApiLocalBackupObject = {
 };
 
 /**
- * Opens one object for reading. A missing object rejects with the
- * filesystem's ENOENT error; anything that is not a regular file, or is
+ * Opens one object for reading. A missing object or intermediate directory
+ * rejects with an ENOENT error; anything that is not a regular file, or is
  * reached through a link, is refused.
  */
 export async function openApiLocalBackupObject(key: string, orgId?: string, configId?: string): Promise<ApiLocalBackupObject> {
@@ -276,7 +276,14 @@ export async function openApiLocalBackupObject(key: string, orgId?: string, conf
   if (!name) throw denied();
   const chain = await openDestination(orgId, configId);
   try {
-    const dir = await openDirectories(chain, components, false);
+    let dir: OpenDir;
+    try {
+      dir = await openDirectories(chain, components, false);
+    } catch (error) {
+      // A file where a directory should be means the object is not there.
+      if (errorCode(error) === 'ENOTDIR') throw Object.assign(new Error('ENOENT: no such file or directory'), { code: 'ENOENT' });
+      throw error;
+    }
     let handle: FileHandle;
     try {
       handle = await open(childPathOf(dir, name), constants.O_RDONLY | O_NOFOLLOW! | O_NONBLOCK | O_NOCTTY);

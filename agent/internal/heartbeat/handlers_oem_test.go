@@ -1,7 +1,6 @@
 package heartbeat
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"path/filepath"
@@ -9,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/breeze-rmm/agent/internal/logging"
 	"github.com/breeze-rmm/agent/internal/oemupdates"
 	"github.com/breeze-rmm/agent/internal/remote/tools"
 )
@@ -120,9 +118,7 @@ func TestOemHandlerUnknownLaneFails(t *testing.T) {
 
 func TestOemHandlerNonWindowsIsNotSupportedQuietly(t *testing.T) {
 	s := installOemSeams(t, "darwin", true)
-	var buf bytes.Buffer
-	logging.Init("text", "debug", &buf)
-	t.Cleanup(func() { logging.Init("text", "info", nil) })
+	buf := captureLog(t, "debug")
 	r := handleOemUpdateRun(nil, Command{ID: oemTestCmdID, Type: tools.CmdOemUpdateRun, Payload: oemPayload(t, nil)})
 	got := decodeOemResult(t, r)
 	if s.ran != nil || got.Outcome != oemupdates.OutcomeNotSupported || errorCodeString(got) != "os_not_supported" {
@@ -182,7 +178,7 @@ func TestJournalReportsOemRunInterruptedFromTheMarker(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	outbox := newBackupResultOutbox(root)
+	outbox := newResultOutbox(root)
 	newCommandJournal(commandJournalDir(root)).Begin(Command{ID: journalTestCmdID, Type: tools.CmdOemUpdateRun})
 	if n := newCommandJournal(commandJournalDir(root)).Recover(outbox); n != 1 {
 		t.Fatalf("recovered %d", n)
@@ -209,7 +205,7 @@ func TestJournalFallsBackWhenTheMarkerIsAnotherCommand(t *testing.T) {
 	t.Cleanup(func() { oemStore = prev })
 	_ = oemupdates.WriteMarker(store, oemupdates.Marker{CommandID: oemTestCmdID, Lane: "dell", StartedAt: time.Now()})
 
-	outbox := newBackupResultOutbox(root)
+	outbox := newResultOutbox(root)
 	newCommandJournal(commandJournalDir(root)).Begin(Command{ID: journalTestCmdID, Type: tools.CmdOemUpdateRun})
 	newCommandJournal(commandJournalDir(root)).Recover(outbox)
 	got := flushAll(t, outbox)

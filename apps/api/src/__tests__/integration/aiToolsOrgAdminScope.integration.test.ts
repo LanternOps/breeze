@@ -107,7 +107,7 @@ async function seed() {
   const orgAdmin = await createUser({ partnerId: partner.id, orgId: orgA.id, email: `w18-org-${randomUUID()}@example.com` });
   await assignUserToOrganization(orgAdmin.id, orgA.id, orgRole.id);
 
-  const [portalUser] = await getTestDb().insert(portalUsers).values({
+  const [portalUser] = await getTestDb().insert(portalUsers).values({ browserAccess: 'granted',
     orgId: orgA.id, email: `w18-portal-${randomUUID()}@example.com`, name: 'Portal Person', passwordHash: HASH_SENTINEL,
     authMethod: 'password', status: 'active',
   }).returning({ id: portalUsers.id });
@@ -274,7 +274,9 @@ describe('per-section grants and the permission floor', () => {
       expect(Object.keys(narrow.body), key).not.toContain(key);
     }
     const wide = await run('get_org_summary', { orgId: f.orgA.id }, f.auth.wide);
-    expect(wide.body.devices, wide.raw).toEqual({ total: 0, online: 0, offline: 0 });
+    expect(wide.body.devices, wide.raw).toEqual({
+      total: 0, online: 0, offline: 0, maintenance: 0, quarantined: 0, updating: 0, pending: 0,
+    });
     expect(Object.keys(wide.body)).toContain('lastActivityAt');
     expect(Object.keys(wide.body)).not.toContain('invoices');
   });

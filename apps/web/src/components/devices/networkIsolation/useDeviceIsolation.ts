@@ -10,7 +10,8 @@ export function useDeviceIsolation(deviceId: string, enabled = true) {
   const [revision, setRevision] = useState(0);
   const refresh = useCallback(() => setRevision(value => value + 1), []);
   useEffect(() => {
-    if (!enabled) { setLoading(false); return; }
+    // Asked again later, the first answer is new: it loads from the first render on.
+    if (!enabled) { setLoading(true); return; }
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout>;
     setLoading(true);
@@ -31,5 +32,5 @@ export function useDeviceIsolation(deviceId: string, enabled = true) {
     void load();
     return () => { cancelled = true; clearTimeout(timer); };
   }, [deviceId, revision, enabled]);
-  return { data: result?.deviceId === deviceId ? result.data : null, error, loading, refresh };
+  return { data: result?.deviceId === deviceId ? result.data : null, error, loading: enabled && loading, refresh };
 }

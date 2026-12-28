@@ -8,6 +8,7 @@ vi.mock("../../stores/auth", async (original) => ({
 }));
 vi.mock("../../lib/authScope", () => ({
   getJwtClaims: () => ({ scope: "partner", orgId: null, partnerId: "partner-1" }),
+  useJwtClaims: () => ({ status: "resolved", claims: { scope: "partner", orgId: null, partnerId: "partner-1" } }),
   loginPathWithNext: () => "/login",
 }));
 vi.mock("../../lib/permissions", () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
@@ -40,7 +41,7 @@ describe("IntegrationsPage — EDR providers sub-tab", () => {
     window.location.hash = "#security";
     render(<IntegrationsPage />);
     expect(screen.getByTestId("stub-security")).toBeTruthy();
-    fireEvent.click(screen.getByRole("link", { name: "EDR providers" }));
+    fireEvent.click(screen.getByRole("link", { name: /^EDR providers\s*\(Beta\)$/ }));
     expect(window.location.hash).toBe("#edr");
     expect(screen.getByTestId("stub-edr")).toBeTruthy();
   });

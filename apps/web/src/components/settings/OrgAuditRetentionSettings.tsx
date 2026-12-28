@@ -8,10 +8,13 @@ import { runAction, ActionError } from '@/lib/runAction';
 import { usePermissions } from '@/lib/permissions';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import type { OrgAuditRetentionPolicy } from '@breeze/shared';
+import { useReportDirty } from './useReportDirty';
 
 type OrgAuditRetentionSettingsProps = {
   orgId: string;
-  onDirty: () => void;
+  onDirty: (dirty?: boolean) => void;
+  /** Fired as a save starts: an edit made after it is not part of that save. */
+  onSaving?: () => void;
   onSave: () => void;
 };
 
@@ -22,7 +25,7 @@ type OrgAuditRetentionSettingsProps = {
  * org, so retention was a silent no-op on every fresh install — the operator
  * had to insert one by hand in psql.
  */
-export default function OrgAuditRetentionSettings({ orgId, onDirty, onSave }: OrgAuditRetentionSettingsProps) {
+export default function OrgAuditRetentionSettings({ orgId, onDirty, onSaving, onSave }: OrgAuditRetentionSettingsProps) {
   const { t } = useTranslation('settings');
   const { can } = usePermissions();
   const canManage = can('audit', 'manage');
@@ -33,6 +36,7 @@ export default function OrgAuditRetentionSettings({ orgId, onDirty, onSave }: Or
   const [loadError, setLoadError] = useState(false);
   const [saving, setSaving] = useState(false);
   const [issue, setIssue] = useState<string | null>(null);
+  useReportDirty(!loading && !!policy && retentionDays !== String(policy.retentionDays), onDirty);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -66,6 +70,7 @@ export default function OrgAuditRetentionSettings({ orgId, onDirty, onSave }: Or
     }
     setIssue(null);
     setSaving(true);
+    onSaving?.();
     try {
       // Apply the saved policy straight from the PUT response rather than
       // re-fetching: a re-fetch that fails (transient network blip, token
@@ -82,14 +87,19 @@ export default function OrgAuditRetentionSettings({ orgId, onDirty, onSave }: Or
         onUnauthorized: () => void navigateTo('/login', { replace: true })
       });
       setPolicy(data);
-      setRetentionDays(String(data.retentionDays));
+      // A partner- or system-scope shortening is saved as pending. The field
+      // always shows the window enforced now; the pending one and its date sit
+      // in the notice beside it. Pre-filling the pending value would let a
+      // save of what is displayed apply the cut at once.
+      // A number typed while the save ran stays.
+      setRetentionDays(current => (current === retentionDays ? String(data.retentionDays) : current));
       onSave();
     } catch (err) {
       if (!(err instanceof ActionError)) throw err;
     } finally {
       setSaving(false);
     }
-  }, [orgId, retentionDays, saving, onSave, t]);
+  }, [orgId, retentionDays, saving, onSaving, onSave, t]);
 
   if (loading) {
     return <p className="text-sm text-muted-foreground">{t('orgAuditRetentionSettings.loading')}</p>;
@@ -124,6 +134,22 @@ export default function OrgAuditRetentionSettings({ orgId, onDirty, onSave }: Or
           </div>
         )}
 
+        {policy.pendingRetentionDays != null && policy.pendingEffectiveAt && (
+          <div
+            className="mt-4 flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200"
+            data-testid="org-audit-retention-pending"
+          >
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+            <span id="org-audit-retention-pending-text">
+              {t('orgAuditRetentionSettings.pendingReduction', {
+                pendingDays: policy.pendingRetentionDays,
+                currentDays: policy.retentionDays,
+                date: formatDateTime(policy.pendingEffectiveAt),
+              })}
+            </span>
+          </div>
+        )}
+
         <div className="mt-4 max-w-xs">
           <label className="text-sm font-medium" htmlFor="org-audit-retention-days">
             {t('orgAuditRetentionSettings.retentionDays')}
@@ -134,6 +160,7 @@ export default function OrgAuditRetentionSettings({ orgId, onDirty, onSave }: Or
             min={1}
             max={3650}
             value={retentionDays}
+            aria-describedby={policy.pendingRetentionDays != null && policy.pendingEffectiveAt ? 'org-audit-retention-pending-text' : undefined}
             disabled={!canManage}
             onChange={(e) => { setRetentionDays(e.target.value); onDirty(); }}
             className="mt-1 w-full rounded-md border bg-background px-3 py-1.5 text-sm disabled:opacity-60"

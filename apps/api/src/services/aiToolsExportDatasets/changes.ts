@@ -11,8 +11,8 @@
  * changes alone, without the gate, runs no query at all.
  *
  * Every other change type is free text the agent collected: software, service
- * and scheduled task names, startup command lines, paths, network values. The
- * subject and the jsonb before/after/details all get the URL and agent-text
+ * and scheduled task names, paths, network values. A command is shown by its
+ * program (deviceChangesForAi.ts). The subject and the jsonb before/after/details all get the URL and agent-text
  * passes before the cut. `fingerprint` (a hash of the change content) and
  * `created_at` are never selected.
  *
@@ -38,10 +38,14 @@ import {
   runExportQuery,
   timeRangeFromFilters,
 } from '../aiToolsExportShared';
+import { deviceChangeForAi } from '../deviceChangesForAi';
 import type { DatasetAdapter, DatasetRequest } from '../aiToolsExportDatasets';
 
 export const USER_ACCOUNT_CHANGES_NOTE =
   'change_log: user account changes were left out; this run does not hold the user_account_changes permission (devices:execute).';
+
+export const SHORTENED_COMMANDS_NOTE =
+  'change_log: scheduled task and startup commands show the program only. commandShortened marks one with a part left out, commandChanged a change in a part that is not shown.';
 
 type ChangeType = (typeof changeTypeEnum.enumValues)[number];
 const CHANGE_TYPES: ReadonlySet<string> = new Set(changeTypeEnum.enumValues);
@@ -109,18 +113,23 @@ async function createChangeLogPager(req: DatasetRequest) {
       );
     },
     keyOf: (row) => [row.timestampText, row.id],
-    toRows: (rows) => rows.map((row) => ({
-      id: row.id,
-      deviceId: row.deviceId,
-      hostname: scope.hostnames.get(row.deviceId) ?? null,
-      timestamp: row.timestamp.toISOString(),
-      changeType: row.changeType,
-      changeAction: row.changeAction,
-      subject: exportText(row.subject, VALUE_TEXT),
-      beforeValue: exportJsonText(row.beforeValue, VALUE_TEXT),
-      afterValue: exportJsonText(row.afterValue, VALUE_TEXT),
-      details: exportJsonText(row.details, VALUE_TEXT),
-    })),
+    toRows: (rows) => rows.map((stored) => {
+      const row = deviceChangeForAi(stored);
+      const values = [row.beforeValue, row.afterValue] as Array<Record<string, unknown> | null>;
+      if (values.some((value) => value?.commandShortened || value?.commandChanged)) noteOn(req, SHORTENED_COMMANDS_NOTE);
+      return {
+        id: row.id,
+        deviceId: row.deviceId,
+        hostname: scope.hostnames.get(row.deviceId) ?? null,
+        timestamp: row.timestamp.toISOString(),
+        changeType: row.changeType,
+        changeAction: row.changeAction,
+        subject: exportText(row.subject, VALUE_TEXT),
+        beforeValue: exportJsonText(row.beforeValue, VALUE_TEXT),
+        afterValue: exportJsonText(row.afterValue, VALUE_TEXT),
+        details: exportJsonText(row.details, VALUE_TEXT),
+      };
+    }),
   });
 }
 

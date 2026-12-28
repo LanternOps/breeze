@@ -340,6 +340,16 @@ describe('validators', () => {
       expect(result.success).toBe(true);
     });
 
+    it('should reject a name that is only spaces', () => {
+      const result = createDeviceGroupSchema.safeParse({ name: '   ', type: 'static' });
+      expect(result.success).toBe(false);
+    });
+
+    it('should trim the name', () => {
+      const result = createDeviceGroupSchema.safeParse({ name: '  Name  ', type: 'static' });
+      expect(result.success && result.data.name).toBe('Name');
+    });
+
     it('should reject invalid type', () => {
       const result = createDeviceGroupSchema.safeParse({
         name: 'Test',

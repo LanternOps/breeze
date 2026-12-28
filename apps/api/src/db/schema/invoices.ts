@@ -128,6 +128,9 @@ export const invoices = pgTable('invoices', {
   publicLinkTokenHash: char('public_link_token_hash', { length: 64 }),
   publicLinkTokenCt: text('public_link_token_ct'),
   publicLinkExpiresAt: timestamp('public_link_expires_at'),
+  // When "Reset link" last replaced the link (NULL = never). A Checkout session
+  // opened before it never exchanges for the link the reset issued.
+  publicLinkResetAt: timestamp('public_link_reset_at', { withTimezone: true }),
   pdfDocumentRef: text('pdf_document_ref'),
   pdfSha256: char('pdf_sha256', { length: 64 }),
   createdBy: uuid('created_by').references(() => users.id),

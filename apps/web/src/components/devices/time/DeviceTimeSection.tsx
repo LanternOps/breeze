@@ -56,7 +56,7 @@ export default function DeviceTimeSection({
   const yesNo = (v: boolean | null | undefined) =>
     v == null ? unknown : v ? t('timeSync.yes') : t('timeSync.no');
   const enumValue = (v: string | null | undefined) =>
-    v ? t(/* i18n-dynamic */ `timeSync.values.${v}`) : unknown;
+    v ? t(/* i18n-dynamic */ `timeSync.values.${v}`, { defaultValue: v }) : unknown;
   const date = (v: string | null | undefined) =>
     v ? formatLastSeen(v) : unknown;
   const facts: Array<[string, string]> = data

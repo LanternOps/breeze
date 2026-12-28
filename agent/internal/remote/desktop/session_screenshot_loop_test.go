@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/pion/webrtc/v4"
@@ -581,4 +582,91 @@ func TestNoFrameErrorNamesSwallowedCaptureError(t *testing.T) {
 			t.Fatalf("err = %q, want it to contain %q", err, want)
 		}
 	}
+}
+
+// A frame the loop serves is RGBA too: DXGI and X11 deliver BGRA for the
+// encoder (#14647, #14739).
+func TestServeScreenshotRequest_ReturnsRGBA(t *testing.T) {
+	longScreenshotTimeout(t)
+	for _, tc := range []struct {
+		name string
+		bgra bool
+		want []byte
+	}{
+		{"BGRA capturer", true, []byte{0x30, 0x20, 0x10, 0xff}},
+		{"RGBA capturer", false, []byte{0x10, 0x20, 0x30, 0xff}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m, s := newLoopTestSession(t, &bgraCapturer{bgra: tc.bgra}, &stubEncoder{})
+			s.screenshots.markLoopStarted()
+			out := captureAsync(m)
+			waitForShot(t, "the request to queue", func() bool { return pendingCount(s) == 1 })
+			s.serveScreenshotRequest()
+			o := awaitOutcome(t, out)
+			if o.err != nil || o.img == nil {
+				t.Fatalf("outcome = (%v, %v), want a frame", o.img, o.err)
+			}
+			if !bytes.Equal(o.img.Pix, tc.want) {
+				t.Errorf("Pix = % x, want % x", o.img.Pix, tc.want)
+			}
+		})
+	}
+}
+
+// screenshotOf queues a request and draws px in the same instant, so that on
+// DXGI the screenshot, and not the stream, is handed the change.
+func screenshotOf(t *testing.T, r *freshRig, px byte) {
+	t.Helper()
+	m := &SessionManager{sessions: map[string]*Session{r.s.id: r.s}}
+	out := captureAsync(m)
+	synctest.Wait()
+	r.screen.draw(px)
+	o := <-out
+	if o.err != nil || o.img == nil || o.img.Pix[0] != px {
+		t.Fatalf("screenshot = (%v, %v), want picture %d", o.img != nil, o.err, px)
+	}
+}
+
+// DXGI delivers a change once. When a screenshot takes it, the viewer must
+// still get that picture, although nothing moves afterwards.
+func TestScreenshotDoesNotTakeAChangeFromTheViewer(t *testing.T) {
+	for _, k := range loopKinds {
+		if _, ok := k.cap(newFakeScreen(1)).(LatestFrameProvider); ok {
+			continue // read directly, which takes no frame from the stream
+		}
+		t.Run(k.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				r := newFreshRig(t, k)
+				r.start()
+				screenshotOf(t, r, 7)
+				time.Sleep(5 * time.Second)
+				if got := r.sink.take(); len(got) == 0 || got[len(got)-1].px != 7 {
+					t.Errorf("frames = %+v, want them to end with picture 7", got)
+				}
+				r.stop()
+			})
+		})
+	}
+}
+
+// The same when a repaint brings no frame (a desktop without windows): the CPU
+// path sends the picture the screenshot took. The GPU path has none to send.
+func TestScreenshotPictureReachesTheViewerWithoutARepaint(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newFreshRig(t, loopKinds[2])
+		r.start()
+		r.screen.set(func() { r.screen.noRepaint = true })
+		screenshotOf(t, r, 7)
+		time.Sleep(5 * time.Second)
+		if got := r.sink.take(); len(got) == 0 || got[len(got)-1].px != 7 {
+			t.Errorf("frames = %+v, want them to end with picture 7", got)
+		}
+		// A later request is answered with that picture, not an older kept one.
+		r.request()
+		time.Sleep(5 * time.Second)
+		if got := r.sink.take(); len(got) == 0 || !got[0].key || got[0].px != 7 {
+			t.Errorf("frames = %+v, want a keyframe of picture 7", got)
+		}
+		r.stop()
+	})
 }

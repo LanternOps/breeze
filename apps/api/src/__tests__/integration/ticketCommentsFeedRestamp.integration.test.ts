@@ -22,7 +22,8 @@ import { describe, expect, it } from 'vitest';
 import { db, withDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../../db';
 import { partnerServicePrincipals, portalUsers, ticketComments, tickets } from '../../db/schema';
 import { agentDbAccessContext } from '../../services/aiAgents/agentAuthContext';
-import { deleteTicketComment, editTicketComment } from '../../services/ticketService';
+import { insertEmailAuthoredComment } from '../../services/inboundEmail/emailComments';
+import { addTicketComment, deleteTicketComment, editTicketComment } from '../../services/ticketService';
 import { createOrganization, createPartner, createUser } from './db-utils';
 import { getTestDb } from './setup';
 
@@ -36,7 +37,7 @@ async function seed() {
   const user = await createUser({ partnerId: partner.id });
   const org = await createOrganization({ partnerId: partner.id, name: 'FeedRestamp-Org' });
   const otherOrg = await createOrganization({ partnerId: partner.id, name: 'FeedRestamp-Other' });
-  const [portalUser] = await admin.insert(portalUsers).values({
+  const [portalUser] = await admin.insert(portalUsers).values({ browserAccess: 'granted',
     orgId: org.id,
     email: `feed-restamp-${crypto.randomUUID()}@example.test`,
     name: 'Portal Requester',
@@ -156,6 +157,45 @@ describe('ticket_comments writes restamp the parent ticket feed column, as breez
       expect(after.xid > before.xid, `${writer.name}: parent ticket was not restamped`).toBe(true);
       expect(after.updatedAt, `${writer.name}: updated_at must not move`).toBe(before.updatedAt);
     }
+  });
+
+  runDb('#14083: a public reply through a service writer moves updated_at; an internal note does not', async () => {
+    const f = await seed();
+    const ctx: DbAccessContext = {
+      scope: 'organization', orgId: f.org.id, accessibleOrgIds: [f.org.id], accessiblePartnerIds: [],
+      currentPartnerId: f.partner.id, userId: f.user.id,
+    };
+    const actor = { kind: 'user' as const, userId: f.user.id, name: 'Tech' };
+
+    async function backdatedTicket() {
+      const ticketId = await insertTicket(f.org.id, f.partner.id);
+      // A first response would update updated_at even without the reply helper.
+      await getTestDb().execute(sql`
+        UPDATE tickets SET updated_at = now() - interval '1 hour',
+                           first_response_at = now() - interval '1 hour'
+        WHERE id = ${ticketId}
+      `);
+      return { ticketId, before: (await stamp(ticketId)).updatedAt };
+    }
+
+    const email = await backdatedTicket();
+    await withSystemDbAccessContext(() => insertEmailAuthoredComment({
+      ticketId: email.ticketId, authorRole: 'requester', authorName: 'Jane', content: 'Still broken', emitEvent: false,
+    }));
+    expect((await stamp(email.ticketId)).updatedAt > email.before).toBe(true);
+
+    const reply = await backdatedTicket();
+    const result = await withDbAccessContext(ctx, () =>
+      addTicketComment(reply.ticketId, { content: 'Checking again', isPublic: true }, actor),
+    );
+    expect(result.firstResponseStamped).toBe(false);
+    expect((await stamp(reply.ticketId)).updatedAt > reply.before).toBe(true);
+
+    const note = await backdatedTicket();
+    await withDbAccessContext(ctx, () =>
+      addTicketComment(note.ticketId, { content: 'Internal note', isPublic: false }, actor),
+    );
+    expect((await stamp(note.ticketId)).updatedAt).toBe(note.before);
   });
 
   runDb('an edit and a soft delete restamp the parent too; a column outside the trigger list does not', async () => {

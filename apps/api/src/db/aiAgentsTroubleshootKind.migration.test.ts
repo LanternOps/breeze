@@ -4,9 +4,11 @@
 // assessment-profile suites freeze their own assertions to what they shipped
 // (a shipped migration is immutable). A kind or profile added to the enum
 // without a newer migration ships as a runtime 23514 on the first insert.
+// The profile half is frozen: the live contract moved to
+// aiAgentsTicketWorkProfile.migration.test.ts (#4176 W04).
 import { describe, expect, it } from 'vitest';
 import { readdirSync, readFileSync } from 'node:fs';
-import { AI_AGENT_KINDS, AI_AGENT_RUN_PROFILES } from '@breeze/shared';
+import { AI_AGENT_KINDS } from '@breeze/shared';
 
 const FILE = '2027-01-21-120000-ai-agent-kind-troubleshoot.sql';
 const DIR = new URL('../../migrations/', import.meta.url);
@@ -19,9 +21,11 @@ describe(`${FILE}`, () => {
     expect(AI_AGENT_KINDS).toContain('troubleshoot');
   });
 
-  it('ai_agent_runs_profile_chk lists exactly AI_AGENT_RUN_PROFILES, in order (incl. device_troubleshooting)', () => {
-    expect(listed(/ai_agent_runs_profile_chk\s+CHECK \(profile IN \(([^)]*)\)\)/)).toEqual([...AI_AGENT_RUN_PROFILES]);
-    expect(AI_AGENT_RUN_PROFILES).toContain('device_troubleshooting');
+  it('ai_agent_runs_profile_chk lists the profiles it shipped (frozen; ends in device_troubleshooting)', () => {
+    expect(listed(/ai_agent_runs_profile_chk\s+CHECK \(profile IN \(([^)]*)\)\)/)).toEqual([
+      'full', 'verdict', 'sweep', 'narrative', 'triage', 'design', 'patch', 'analysis', 'remediation_research',
+      'assessment', 'device_troubleshooting',
+    ]);
   });
 
   it('drops each constraint before re-adding it (idempotent)', () => {
@@ -37,7 +41,7 @@ describe(`${FILE}`, () => {
     expect(code).not.toMatch(/^\s*(BEGIN|COMMIT)\s*;/im);
   });
 
-  it.each(['ai_agents_kind_chk', 'ai_agent_runs_profile_chk'])('is the newest migration that redefines %s', (name) => {
+  it.each(['ai_agents_kind_chk'])('is the newest migration that redefines %s', (name) => {
     const redefining = readdirSync(DIR)
       .filter((f) => /^\d{4}-.*\.sql$/.test(f))
       .filter((f) => new RegExp(`ADD CONSTRAINT ${name}`).test(readFileSync(new URL(f, DIR), 'utf8')))

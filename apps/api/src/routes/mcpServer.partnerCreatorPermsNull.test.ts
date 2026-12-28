@@ -68,12 +68,15 @@ vi.mock('../services/aiTools', () => ({
   getToolTier: () => 1,
 }));
 
-vi.mock('../db', () => ({
-  db: {},
-  withDbAccessContext: vi.fn((_ctx: any, fn: any) => fn()),
-  withSystemDbAccessContext: vi.fn((fn: any) => fn()),
-  runOutsideDbContext: vi.fn((fn: () => any) => fn()),
-}));
+vi.mock('../db', () => {
+  const dbMock = {
+    db: {},
+    withDbAccessContext: vi.fn((_ctx: any, fn: any) => fn()),
+    withSystemDbAccessContext: vi.fn((fn: any) => fn()),
+    runOutsideDbContext: vi.fn((fn: () => any) => fn()),
+  };
+  return { ...dbMock, withRequestDbAccessContext: dbMock.withDbAccessContext };
+});
 
 vi.mock('../db/schema', () => ({
   devices: {}, alerts: {}, scripts: {}, automations: {},

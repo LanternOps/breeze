@@ -48,10 +48,12 @@ import type { AiTool, AiToolTier } from './aiTools';
 import { writeAuditEvent, requestLikeFromSnapshot } from './auditEvents';
 import {
   restoreOrganizationTenantAccess,
-  revokeOrganizationTenantAccess,
+  revokeOrganizationTenantAccessAroundStatusChange,
 } from './tenantLifecycle';
 import { abortOrganizationOffboardingAroundStatusChange } from './tenantOffboarding';
 import { createContact, ContactValidationError, listContacts, countContacts, type ContactListFilters } from './contacts/crud';
+import { ContactReceivesScheduledReportsError } from './contacts/reportRecipientAddress';
+import { aiCallerPermissions } from './aiToolCallerPermissions';
 import { contactCreateAuditEvent } from './contacts/audit';
 import { CONTACT_ROLES } from './contacts/types';
 import { ensureOrgAccess } from '../routes/systemTools/helpers';
@@ -60,6 +62,7 @@ import { pageEnvelope, pageParamSchema, readPageArgs } from './aiToolPagination'
 import { normalizeSiteAllowlist } from './siteAllowlist';
 import { resolveWritableToolOrgId } from './aiToolWriteOrg';
 import { notHoldingOrgCondition, notInHoldingOrgCondition } from './unassignedPool/selectorPredicate';
+import { managedOrgRefusal } from './unassignedPool/protectedOrg';
 
 // Mirrors the org PATCH route's status set (schema orgStatusEnum). Kept as a
 // literal array (not orgStatusEnum.enumValues) so schema mocks in tests don't
@@ -363,6 +366,10 @@ async function handleUpdateOrg(
   if (auth.scope === 'partner' && !auth.canAccessOrg(orgId)) {
     return jsonError('Organization not found or access denied');
   }
+  // Same shared guard as the PATCH route: the holding org and the partner's
+  // Quick Support org are managed by Breeze.
+  const managedRefusal = await managedOrgRefusal(orgId);
+  if (managedRefusal) return jsonError(managedRefusal.error, managedRefusal.code);
 
   const name = typeof input.name === 'string' ? input.name.trim() : undefined;
   const status = typeof input.status === 'string' ? input.status : undefined;
@@ -378,11 +385,24 @@ async function handleUpdateOrg(
   if (name !== undefined) updates.name = name.slice(0, 255);
   if (status !== undefined) updates.status = status;
 
+  // The caller's tenant scope, carried in the UPDATE itself: a suspension or
+  // churn runs this UPDATE in the revocation's system transaction, outside the
+  // caller's RLS context, so the WHERE must refuse an org the caller could not
+  // write under that context (0 rows, and the revocation rolls back). System
+  // scope needs none; organization scope was refused above.
+  const callerOrgScope = auth.scope === 'system'
+    ? undefined
+    : and(
+      auth.partnerId ? eq(organizations.partnerId, auth.partnerId) : sql`false`,
+      auth.accessibleOrgIds && auth.accessibleOrgIds.length > 0
+        ? inArray(organizations.id, auth.accessibleOrgIds)
+        : sql`false`
+    );
   const runUpdate = async () => {
     const [row] = await db
       .update(organizations)
       .set(updates)
-      .where(and(eq(organizations.id, orgId), isNull(organizations.deletedAt)))
+      .where(and(eq(organizations.id, orgId), isNull(organizations.deletedAt), callerOrgScope))
       .returning({
         id: organizations.id,
         name: organizations.name,
@@ -399,14 +419,23 @@ async function handleUpdateOrg(
   // and #3996: that cancel must be locked and committed WITH the status write,
   // because a tenant that has stopped reading as `offboarding` puts its whole
   // fleet back on the ordinary command-claim path.
-  const org = status !== undefined
-    ? (await abortOrganizationOffboardingAroundStatusChange(orgId, runUpdate)).statusChange
-    : await runUpdate();
+  //
+  // A cutoff and its status write commit together, in the revocation's own
+  // transaction with the org row locked first: this tool turns a thrown error
+  // into an error result, so its caller's transaction commits whatever was
+  // written before the throw, and a concurrent reactivation must not restore
+  // between the cutoff and the status write.
+  const statusRevokesAccess = status !== undefined && status !== 'active' && status !== 'trial';
+  const org = statusRevokesAccess
+    ? (await revokeOrganizationTenantAccessAroundStatusChange(orgId, async () =>
+      (await abortOrganizationOffboardingAroundStatusChange(orgId, runUpdate)).statusChange
+    )).statusChange
+    : status !== undefined
+      ? (await abortOrganizationOffboardingAroundStatusChange(orgId, runUpdate)).statusChange
+      : await runUpdate();
   if (!org) return jsonError('Organization not found or access denied');
 
-  if (status !== undefined && status !== 'active' && status !== 'trial') {
-    await revokeOrganizationTenantAccess(org.id);
-  } else if (status === 'active' || status === 'trial') {
+  if (status === 'active' || status === 'trial') {
     await restoreOrganizationTenantAccess(org.id);
   }
 
@@ -438,6 +467,9 @@ async function handleCreateSite(
   if (resolved.error || !resolved.orgId) {
     return jsonError(resolved.error ?? 'orgId is required for create_site');
   }
+
+  const managedRefusal = await managedOrgRefusal(resolved.orgId);
+  if (managedRefusal) return jsonError(managedRefusal.error, managedRefusal.code);
 
   const name = typeof input.name === 'string' ? input.name.trim() : '';
   if (!name) return jsonError('name is required for create_site');
@@ -485,6 +517,8 @@ async function handleAddContact(
   if (resolved.error || !resolved.orgId) {
     return jsonError(resolved.error ?? 'orgId is required for add_contact');
   }
+  const managedRefusal = await managedOrgRefusal(resolved.orgId);
+  if (managedRefusal) return jsonError(managedRefusal.error, managedRefusal.code);
 
   // Site axis. `allowedSiteIds` is app-layer only and RLS on `contacts` is the
   // ORG axis, so nothing below this line would stop a sub-org-restricted caller
@@ -534,8 +568,16 @@ async function handleAddContact(
         title: typeof input.title === 'string' ? input.title : undefined,
         roles,
         isPrimary: input.isPrimary === true,
+        createdVia: 'ai',
       },
-      { userId: auth.user.id, destinationSource: 'ai_tool' }
+      {
+        userId: auth.user.id,
+        destinationSource: 'ai_tool',
+        // The AI caller's own live authority: a new contact a report series
+        // names (org primary, org-level role) needs the report recipient rule,
+        // judged exactly as on the contacts route.
+        reportRecipientAuthority: { auth, permissions: (await aiCallerPermissions(auth)) ?? undefined },
+      }
     );
   } catch (err) {
     // A ContactValidationError is the caller's fault (bad role, site not in
@@ -544,6 +586,9 @@ async function handleAddContact(
     // shape the /organizations/:id/contacts route uses. Anything else
     // propagates to the dispatcher's generic catch below.
     if (err instanceof ContactValidationError) return jsonError(err.message, err.code);
+    // A primary or role-holding contact a series report rule names would be a
+    // new recipient of that report, which this tool cannot authorize.
+    if (err instanceof ContactReceivesScheduledReportsError) return jsonError(err.message, err.code);
     throw err;
   }
 

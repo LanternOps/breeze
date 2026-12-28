@@ -1,5 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen, waitFor, within } from '@testing-library/react';
 
 const { fetchWithAuth } = vi.hoisted(() => ({
   fetchWithAuth: vi.fn()
@@ -14,9 +14,11 @@ vi.mock('../../lib/featureFlags', () => ({
   ENABLE_EDR_INTEGRATIONS: false
 }));
 
-import { act } from '@testing-library/react';
+import { act, fireEvent } from '@testing-library/react';
 import { useOrgStore } from '@/stores/orgStore';
 import SecurityDashboard from './SecurityDashboard';
+import { ENCRYPTION_TILES } from './EncryptionPage';
+import { parseListHash } from '../shared/list/useListHashState';
 
 // fetchJson in the component reads response.text(), not json().
 function ok(body: unknown) {
@@ -24,7 +26,8 @@ function ok(body: unknown) {
     ok: true,
     status: 200,
     statusText: 'OK',
-    text: async () => JSON.stringify(body)
+    text: async () => JSON.stringify(body),
+    json: async () => body
   } as Response;
 }
 
@@ -34,6 +37,7 @@ const overviewPayload = {
   firewall: { enabled: 38, disabled: 5 },
   encryption: { bitlockerEnabled: 20, filevaultEnabled: 10, total: 43 },
   passwordPolicyCompliance: 53,
+  passwordPolicy: { total: 48, compliant: 18, nonCompliant: 16, unknown: 2, notReported: 12, compliancePercent: 53 },
   adminAccountAudit: {
     defaultAccounts: 1,
     weakAccounts: 2,
@@ -61,7 +65,8 @@ const emptyOverviewPayload = {
   antivirus: { protected: 0, unprotected: 0 },
   firewall: { enabled: 0, disabled: 0 },
   encryption: { bitlockerEnabled: 0, filevaultEnabled: 0, total: 0 },
-  passwordPolicyCompliance: 0,
+  passwordPolicyCompliance: null,
+  passwordPolicy: { total: 0, compliant: 0, nonCompliant: 0, unknown: 0, notReported: 0, compliancePercent: null },
   adminAccountAudit: { defaultAccounts: 0, weakAccounts: 0, deviceCount: 0, devices: [] },
   recommendations: [],
   trend: []
@@ -84,9 +89,13 @@ function routeSecurity(overview: unknown, threats: unknown) {
         ? Promise.reject(threats)
         : Promise.resolve(ok(threats));
     }
+    if (url === '/devices/query/counts') return Promise.resolve(ok({ counts: encryptionCounts }));
     return Promise.resolve(ok({}));
   });
 }
+
+// POST /devices/query/counts for the encryption card: every method, Linux too.
+const encryptionCounts = { encrypted: 31, partial: 4, unencrypted: 5, unknown: 0, notReported: 3 };
 
 beforeEach(() => {
   fetchWithAuth.mockReset();
@@ -105,6 +114,47 @@ describe('SecurityDashboard', () => {
     expect(screen.queryByText('1 devices reviewed')).toBeNull();
   });
 
+  it('says that no device was measured instead of 0/100 High risk', async () => {
+    routeSecurity({ ...overviewPayload, securityScore: null }, threatsPayload);
+    render(<SecurityDashboard />);
+
+    expect(await screen.findByTestId('security-overview-score-not-measured')).toHaveTextContent('No device was measured yet');
+    expect(screen.getByTestId('security-overview-trend-card')).toHaveTextContent('No device was measured yet');
+    const score = screen.getByTestId('security-overview-score-card');
+    expect(score).not.toHaveTextContent('100');
+    expect(score).not.toHaveTextContent('High risk');
+  });
+
+  it('writes an administrator issue and a priority in words', async () => {
+    routeSecurity({
+      ...overviewPayload,
+      recommendations: [{ id: 'r1', title: 'Turn on the firewall', description: '', priority: 'critical', category: 'firewall' }],
+    }, threatsPayload);
+    render(<SecurityDashboard />);
+
+    expect(await screen.findByTestId('security-overview-admin-card')).toHaveTextContent('Password older than 180 days');
+    expect(screen.queryByText(/default_account|weak_password/)).toBeNull();
+    expect(screen.getByTestId('security-overview-recommendations-card')).toHaveTextContent('Critical');
+  });
+
+  it('names a flagged device by its display name with the hostname under it (#14760)', async () => {
+    routeSecurity({
+      ...overviewPayload,
+      adminAccountAudit: {
+        ...overviewPayload.adminAccountAudit,
+        devices: [
+          { id: 'dev-1', name: 'FIN-WS-014', displayName: 'Front desk', issue: 'default_account' },
+          { id: 'dev-2', name: 'FIN-WS-015', displayName: null, issue: 'weak_password' },
+        ],
+      },
+    }, threatsPayload);
+    render(<SecurityDashboard />);
+    const named = await screen.findByRole('link', { name: /Front desk/ });
+    expect(named).toHaveAttribute('href', '/devices/dev-1');
+    expect(within(named).getByText('FIN-WS-014')).toHaveAttribute('title', 'FIN-WS-014');
+    expect(screen.getAllByText('FIN-WS-015')).toHaveLength(1);
+  });
+
   it('renders score, interpolated captions, and deep links on the happy path', async () => {
     routeSecurity(overviewPayload, threatsPayload);
     render(<SecurityDashboard />);
@@ -119,11 +169,17 @@ describe('SecurityDashboard', () => {
     expect(screen.getByText('43 devices audited')).toBeInTheDocument();
     expect(screen.getByText(/^Updated\s/)).toBeInTheDocument();
 
-    // Severity rows deep-link to the pre-filtered vulnerabilities view.
+    // The card counts CVE findings, so its links open the CVE fleet page
+    // (not the Threats page), pre-filtered to the open findings of that severity.
     const criticalRow = screen.getByRole('link', { name: /critical/i });
     expect(criticalRow).toHaveAttribute(
       'href',
-      '/security/vulnerabilities#severity=critical'
+      '/vulnerabilities#cves&status=open&severity=critical'
+    );
+    const card = screen.getByTestId('security-overview-vulnerabilities-card');
+    expect(within(card).getByRole('link', { name: /view details/i })).toHaveAttribute(
+      'href',
+      '/vulnerabilities'
     );
 
     // Flagged devices link to the device, with a "+N more" overflow link.
@@ -159,11 +215,87 @@ describe('SecurityDashboard', () => {
       expect.stringMatching(/latest security snapshot/i)
     );
     const card = screen.getByTestId('security-overview-encryption-card');
-    expect(card).toHaveTextContent(/BitLocker partial\s*4/);
-    // No partial FileVault machines -> no FileVault partial row.
-    expect(card).not.toHaveTextContent(/FileVault partial/);
+    expect(await within(card).findByRole('link', { name: 'Partial 4' })).toBeInTheDocument();
     expect(screen.getByTestId('security-overview-score-card')).toBeInTheDocument();
     expect(screen.getByTestId('security-overview-recommendations-card')).toBeInTheDocument();
+  });
+
+  it('counts encryption over every method, and each number opens the devices it counts', async () => {
+    routeSecurity(overviewPayload, threatsPayload);
+    render(<SecurityDashboard />);
+    const card = await screen.findByTestId('security-overview-encryption-card');
+    const encrypted = await within(card).findByRole('link', { name: 'Encrypted 31' });
+    // 31 of the 40 devices that sent a report: the text and the share count the same devices.
+    expect(card).toHaveTextContent('40 devices reviewed');
+    expect(within(card).getByRole('progressbar', { name: '78% encrypted' })).toBeInTheDocument();
+    // An empty bucket is no row.
+    expect(card).not.toHaveTextContent('Unknown');
+
+    const links = { encrypted, partial: within(card).getByRole('link', { name: 'Partial 4' }), unencrypted: within(card).getByRole('link', { name: 'Unencrypted 5' }), notReported: within(card).getByRole('link', { name: 'Not reported 3' }) };
+    for (const [tile, link] of Object.entries(links)) {
+      const [path, hash] = link.getAttribute('href')!.split('#');
+      expect(path).toBe('/security/encryption');
+      // The condition the Encryption page's tile of that name counts.
+      expect(parseListHash(hash!).filter).toEqual({ operator: 'AND', conditions: [ENCRYPTION_TILES[tile as keyof typeof ENCRYPTION_TILES]] });
+    }
+  });
+
+  it('shows no encryption numbers, and no zero, when their read fails', async () => {
+    routeSecurity(overviewPayload, threatsPayload);
+    const route = fetchWithAuth.getMockImplementation()!;
+    fetchWithAuth.mockImplementation((url: string) => (url === '/devices/query/counts' ? Promise.reject(new Error('down')) : route(url)));
+    render(<SecurityDashboard />);
+    const card = await screen.findByTestId('security-overview-encryption-card');
+    expect(await within(card).findByText('Data unavailable')).toBeInTheDocument();
+    expect(card).not.toHaveTextContent('0');
+  });
+
+  it('says that the encryption numbers are older when only their refresh fails', async () => {
+    routeSecurity(overviewPayload, threatsPayload);
+    render(<SecurityDashboard />);
+    const card = await screen.findByTestId('security-overview-encryption-card');
+    expect(await within(card).findByText('31')).toBeInTheDocument();
+    expect(within(card).queryByRole('alert')).toBeNull();
+    const route = fetchWithAuth.getMockImplementation()!;
+    fetchWithAuth.mockImplementation((url: string) => (url === '/devices/query/counts' ? Promise.reject(new Error('down')) : route(url)));
+    fireEvent.click(screen.getByRole('button', { name: /refresh/i }));
+    expect(await within(card).findByRole('alert')).toHaveTextContent('may be out of date');
+    expect(within(card).getByText('31')).toBeInTheDocument();
+  });
+
+  describe('the time after "Updated"', () => {
+    afterEach(() => { vi.useRealTimers(); });
+
+    it('stays that of the data on screen when a refresh fails', async () => {
+      vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-01T10:00:00') });
+      routeSecurity(overviewPayload, threatsPayload);
+      render(<SecurityDashboard />);
+      const before = (await screen.findByText(/^Updated\s/)).textContent;
+
+      vi.setSystemTime(new Date('2026-12-01T11:30:00'));
+      routeSecurity(new Error('down'), new Error('down'));
+      fireEvent.click(screen.getByRole('button', { name: /Refresh/ }));
+      await screen.findByTestId('security-dashboard-load-error');
+      expect(screen.getByText(/^Updated\s/).textContent).toBe(before);
+
+      routeSecurity(overviewPayload, threatsPayload);
+      fireEvent.click(screen.getByTestId('security-dashboard-retry'));
+      await waitFor(() => expect(screen.getByText(/^Updated\s/).textContent).not.toBe(before));
+    });
+
+    it('is not there when nothing was ever read', async () => {
+      routeSecurity(new Error('down'), new Error('down'));
+      render(<SecurityDashboard />);
+      await screen.findByTestId('security-dashboard-load-error');
+      expect(screen.queryByText(/^Updated\s/)).toBeNull();
+    });
+  });
+
+  it.each([[2000, true], [1999, false]])('with %i measured devices, says that the score stops at 2,000: %s', async (totalDevices, said) => {
+    routeSecurity({ ...overviewPayload, totalDevices }, threatsPayload);
+    render(<SecurityDashboard />);
+    const card = await screen.findByTestId('security-overview-score-card');
+    expect(/at most 2,000 devices/.test(card.textContent ?? '')).toBe(said);
   });
 
   it('feeds the Vulnerabilities card from CVE findings by severity, never /security/threats (#9640)', async () => {
@@ -182,7 +314,7 @@ describe('SecurityDashboard', () => {
     expect(urls).toContain('/vulnerabilities/stats');
   });
 
-  it('refetches the overview and vulnerability summary when the selected org changes (#9642)', async () => {
+  it('refetches the overview, the vulnerability summary, the admin summary and the encryption counts when the selected org changes (#9642)', async () => {
     routeSecurity(overviewPayload, threatsPayload);
     act(() => useOrgStore.setState({ currentOrgId: 'org-a' }));
     render(<SecurityDashboard />);
@@ -192,7 +324,7 @@ describe('SecurityDashboard', () => {
     act(() => useOrgStore.setState({ currentOrgId: 'org-b' }));
 
     await vi.waitFor(() =>
-      expect(fetchWithAuth.mock.calls.length).toBe(before + 2)
+      expect(fetchWithAuth.mock.calls.length).toBe(before + 4)
     );
   });
 
@@ -242,6 +374,172 @@ describe('SecurityDashboard', () => {
     );
     expect(screen.queryByText('High risk')).toBeNull();
     expect(screen.queryByText('Security Score')).toBeNull();
+  });
+
+  describe('the admin card says only what was reported (F1, F2)', () => {
+    type Summary = { totalDevices: number; devicesWithIssues: number; notReported: number };
+    const CAPPED = Array.from({ length: 10 }, (_, i) => ({ id: `d-${i}`, name: `WS-${i}`, issue: 'weak_password' }));
+    function routeAdmin(devices: unknown[], summary: Summary | Error, accounts = { defaultAccounts: 1, weakAccounts: 2 }) {
+      fetchWithAuth.mockImplementation((url: string) => {
+        if (url === '/security/dashboard') {
+          return Promise.resolve(ok({ ...overviewPayload, adminAccountAudit: undefined, adminAudit: { ...accounts, deviceCount: 43, devices } }));
+        }
+        if (url === '/vulnerabilities/stats') return Promise.resolve(ok(threatsPayload));
+        if (url.startsWith('/security/admin-audit')) {
+          return summary instanceof Error ? Promise.reject(summary) : Promise.resolve(ok({ data: [], summary }));
+        }
+        return Promise.resolve(ok({}));
+      });
+    }
+    const card = async () => {
+      render(<SecurityDashboard />);
+      await screen.findByText('62');
+      return screen.getByTestId('security-overview-admin-card');
+    };
+
+    it('counts the devices with an issue, not every device, and counts the rest of the list from it', async () => {
+      routeAdmin(CAPPED, { totalDevices: 43, devicesWithIssues: 14, notReported: 0 });
+      const el = await card();
+      expect(el).toHaveTextContent('14 devices flagged');
+      expect(el).not.toHaveTextContent('43 devices');
+      expect(within(el).getByRole('link', { name: '+11 more' })).toHaveAttribute('href', '/security/admin-audit');
+    });
+
+    it('uses the singular for one device', async () => {
+      routeAdmin(CAPPED.slice(0, 1), { totalDevices: 43, devicesWithIssues: 1, notReported: 0 });
+      expect(await card()).toHaveTextContent('1 device flagged');
+    });
+
+    it('says "at least" when only the shortened list is known', async () => {
+      routeAdmin(CAPPED, new Error('network'));
+      const el = await card();
+      expect(el).toHaveTextContent('At least 10 devices flagged');
+      expect(el).toHaveTextContent('It is not known how many devices have reported their admin accounts.');
+      expect(within(el).queryByRole('link', { name: '+7 more' })).toBeNull();
+    });
+
+    it('all clear only when devices have reported', async () => {
+      routeAdmin([], { totalDevices: 43, devicesWithIssues: 0, notReported: 0 }, { defaultAccounts: 0, weakAccounts: 0 });
+      const el = await card();
+      expect(el).toHaveTextContent('No weak admin accounts detected.');
+      expect(el).not.toHaveTextContent('not reported');
+    });
+
+    it('all clear for the reported devices, with how many have not reported', async () => {
+      routeAdmin([], { totalDevices: 43, devicesWithIssues: 0, notReported: 40 }, { defaultAccounts: 0, weakAccounts: 0 });
+      const el = await card();
+      expect(el).toHaveTextContent('No weak admin accounts detected.');
+      expect(el).toHaveTextContent('40 devices have not reported their admin accounts.');
+    });
+
+    it('no all clear and no zeros when no device has reported', async () => {
+      routeAdmin([], { totalDevices: 43, devicesWithIssues: 0, notReported: 43 }, { defaultAccounts: 0, weakAccounts: 0 });
+      const el = await card();
+      expect(el).not.toHaveTextContent('No weak admin accounts detected.');
+      expect(el).toHaveTextContent('43 devices have not reported their admin accounts.');
+      expect(el).not.toHaveTextContent('0 devices flagged');
+      expect(within(el).queryByText('0')).toBeNull();
+    });
+
+    it('no all clear when the reported count could not be read', async () => {
+      routeAdmin([], new Error('network'), { defaultAccounts: 0, weakAccounts: 0 });
+      const el = await card();
+      expect(el).not.toHaveTextContent('No weak admin accounts detected.');
+      expect(el).toHaveTextContent('It is not known how many devices have reported their admin accounts.');
+      expect(within(el).queryByText('0')).toBeNull();
+      expect(el).not.toHaveTextContent('0 devices flagged');
+    });
+
+    it('a slow admin read holds back only its own card, which says that it loads', async () => {
+      routeAdmin([], new Error('unused'), { defaultAccounts: 0, weakAccounts: 0 });
+      const route = fetchWithAuth.getMockImplementation()!;
+      let settle!: (r: Response) => void;
+      fetchWithAuth.mockImplementation((url: string) =>
+        url.startsWith('/security/admin-audit') ? new Promise<Response>((resolve) => { settle = resolve; }) : route(url));
+      const el = await card();
+      expect(screen.getByRole('button', { name: /refresh/i })).toBeEnabled();
+      expect(within(el).getByTestId('security-overview-admin-loading')).toBeInTheDocument();
+      expect(el).not.toHaveTextContent('It is not known');
+      expect(el).not.toHaveTextContent('No weak admin accounts detected.');
+      expect(el).not.toHaveTextContent('Unknown');
+
+      settle(ok({ data: [], summary: { totalDevices: 43, devicesWithIssues: 0, notReported: 0 } }));
+      await waitFor(() => expect(el).toHaveTextContent('No weak admin accounts detected.'));
+      expect(within(el).queryByTestId('security-overview-admin-loading')).toBeNull();
+    });
+
+    it('says that it loads, not "not known", when the admin answer of another organization comes first', async () => {
+      act(() => useOrgStore.setState({ currentOrgId: 'org-a' }));
+      routeAdmin([], { totalDevices: 43, devicesWithIssues: 0, notReported: 0 }, { defaultAccounts: 0, weakAccounts: 0 });
+      const el = await card();
+      const route = fetchWithAuth.getMockImplementation()!;
+      let settle!: () => void;
+      fetchWithAuth.mockImplementation((url: string) =>
+        url === '/security/dashboard' ? new Promise((resolve) => { settle = () => resolve(route(url)); }) : route(url));
+      act(() => useOrgStore.setState({ currentOrgId: 'org-b' }));
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+      expect(el).not.toHaveTextContent('It is not known');
+      expect(within(el).getByTestId('security-overview-admin-loading')).toBeInTheDocument();
+      settle();
+      await waitFor(() => expect(el).toHaveTextContent('No weak admin accounts detected.'));
+    });
+
+    it('a tenant with no devices reads "no devices", not "it is not known"', async () => {
+      routeAdmin([], { totalDevices: 0, devicesWithIssues: 0, notReported: 0 }, { defaultAccounts: 0, weakAccounts: 0 });
+      const el = await card();
+      expect(el).toHaveTextContent('There are no devices.');
+      expect(el).not.toHaveTextContent('It is not known');
+      expect(el).not.toHaveTextContent('No weak admin accounts detected.');
+      expect(el).not.toHaveTextContent('Unknown');
+    });
+
+    it('never puts the counts of one organization beside the devices of another', async () => {
+      act(() => useOrgStore.setState({ currentOrgId: 'org-a' }));
+      routeAdmin(CAPPED.slice(0, 1), { totalDevices: 43, devicesWithIssues: 1, notReported: 0 });
+      const el = await card();
+      expect(el).toHaveTextContent('1 device flagged');
+
+      fetchWithAuth.mockImplementation((url: string) => {
+        if (url === '/security/dashboard') return Promise.reject(new Error('network'));
+        if (url.startsWith('/security/admin-audit')) {
+          return Promise.resolve(ok({ data: [], summary: { totalDevices: 80, devicesWithIssues: 37, notReported: 22 } }));
+        }
+        return Promise.resolve(ok(threatsPayload));
+      });
+      act(() => useOrgStore.setState({ currentOrgId: 'org-b' }));
+      await screen.findByText(/couldn't be (loaded|refreshed)/i);
+      expect(el).not.toHaveTextContent('37 devices flagged');
+      expect(el).not.toHaveTextContent('22');
+    });
+  });
+
+  it('shows the share of compliant devices among the measured ones, and names the devices that sent nothing', async () => {
+    routeSecurity(overviewPayload, threatsPayload);
+    render(<SecurityDashboard />);
+    expect(await screen.findByTestId('security-overview-password-percent')).toHaveTextContent('53%');
+    expect(screen.getByTestId('security-overview-password-measured')).toHaveTextContent('18 of 34 measured devices');
+    expect(screen.getByTestId('security-overview-password-not-reported')).toHaveTextContent('12 devices sent no data');
+    expect(screen.getByTestId('security-overview-password-unknown')).toHaveTextContent('2 devices with an unreadable password policy');
+    const card = screen.getByTestId('security-overview-password-card');
+    expect(card).not.toHaveTextContent(/average score|out of 100/i);
+    expect(within(card).getByRole('link')).toHaveAttribute('href', '/security/password-policy');
+  });
+
+  it('shows 0% when every measured device fails, and no line for devices that do not exist', async () => {
+    routeSecurity({ ...overviewPayload, passwordPolicy: { total: 1, compliant: 0, nonCompliant: 1, unknown: 0, notReported: 0, compliancePercent: 0 } }, threatsPayload);
+    render(<SecurityDashboard />);
+    expect(await screen.findByTestId('security-overview-password-percent')).toHaveTextContent('0%');
+    expect(screen.getByTestId('security-overview-password-measured')).toHaveTextContent('0 of 1 measured device');
+    expect(screen.queryByTestId('security-overview-password-not-reported')).toBeNull();
+    expect(screen.queryByTestId('security-overview-password-unknown')).toBeNull();
+  });
+
+  it('says that no device sent password data, without a percentage', async () => {
+    routeSecurity({ ...overviewPayload, passwordPolicy: { total: 3, compliant: 0, nonCompliant: 0, unknown: 0, notReported: 3, compliancePercent: null } }, threatsPayload);
+    render(<SecurityDashboard />);
+    expect(await screen.findByTestId('security-overview-password-not-measured')).toHaveTextContent('No device has sent password policy data yet.');
+    expect(screen.getByTestId('security-overview-password-not-reported')).toHaveTextContent('3 devices sent no data');
+    expect(screen.getByTestId('security-overview-password-card')).not.toHaveTextContent('%');
   });
 
   describe('403 is a permissions state, not a retryable error (#2429)', () => {

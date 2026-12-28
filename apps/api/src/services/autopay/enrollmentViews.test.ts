@@ -46,3 +46,17 @@ it.each([
   const rows = await listAutopayEnrollments({ partnerId: 'partner', userId: null, accessibleOrgIds: ['org'] });
   expect(rows[0]!.lastCharge).toEqual({ state, principalAmount: '100.00', currency: 'USD', createdAt: '2026-01-01T00:00:00.000Z' });
 });
+
+// The invoice behind the last charge is named only to a reader who may open invoices.
+it.each([[true, { id: 'invoice', number: 'INV-0042' }], [false, undefined]])('invoices readable = %s: the last charge names %j', async (canReadInvoices, invoice) => {
+  h.rows.push([{ org: { id: 'org', partnerId: 'partner', name: 'Example' }, enrollment: null }],
+    [{ orgId: 'org', state: 'failed', createdAt: new Date('2026-01-01'), principalAmount: '100.00', currency: 'USD', invoiceId: 'invoice', invoiceNumber: 'INV-0042', invoiceSiteId: null }], []);
+  const [row] = await listAutopayEnrollments({ partnerId: 'partner', userId: null, accessibleOrgIds: ['org'] }, undefined, { canReadInvoices });
+  expect(row!.lastCharge).toEqual({ state: 'failed', principalAmount: '100.00', currency: 'USD', createdAt: '2026-01-01T00:00:00.000Z', invoice });
+});
+it.each([[['s1'], true], [['s2'], false]])('a reader limited to sites %j gets the invoice of site s1 = %s', async (allowedSiteIds, named) => {
+  h.rows.push([{ org: { id: 'org', partnerId: 'partner', name: 'Example' }, enrollment: null }],
+    [{ orgId: 'org', state: 'failed', createdAt: new Date('2026-01-01'), principalAmount: '100.00', currency: 'USD', invoiceId: 'invoice', invoiceNumber: 'INV-0042', invoiceSiteId: 's1' }], []);
+  const [row] = await listAutopayEnrollments({ partnerId: 'partner', userId: null, accessibleOrgIds: ['org'], allowedSiteIds }, undefined, { canReadInvoices: true });
+  expect(!!row!.lastCharge!.invoice).toBe(named);
+});

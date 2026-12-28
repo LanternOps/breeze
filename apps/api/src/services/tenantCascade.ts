@@ -51,7 +51,7 @@ import { assertNoUnresolvedIsolation, findUnresolvedIsolations, NetworkIsolation
 // internal calls interceptable by `vi.spyOn(mod, ...)` (an ESM live-binding
 // reference, which bare in-module calls bypass).
 import * as self from './tenantCascade';
-import { pgErrorCode } from '../utils/pgErrors';
+import { pgErrorCode, retryOnTransientLockError } from '../utils/pgErrors';
 import { deleteObjectKeys } from './ticketAttachmentStorage';
 import { getBlobStorage } from './artifacts/blobStorage';
 import { deleteObjects } from './s3Storage';
@@ -72,6 +72,7 @@ import {
 import { removeScreenshotFiles } from './screenshotFiles';
 import { ORG_LIFECYCLE_INTERNAL_SETTINGS_KEYS } from './orgSettingsInternalKeys';
 import { removePatchReportFiles } from './patchReportFiles';
+import { countOrgSandboxesPendingDestroy, destroyOrgLiveSandboxes } from './workspace/orgSandboxTeardown';
 import { advanceUserEpochs, revokeAllRefreshFamilies, runPostCommitCleanup } from './authLifecycle';
 import {
   captureBackupErasureFence,
@@ -273,6 +274,7 @@ const CORE_ORG_CASCADE_DELETE_ORDER: ReadonlyArray<string> = Object.freeze([
   'agreement_request_recipients',
   'agreement_requests',
   'ai_action_plans',
+  'ai_action_reviews',
   // ai_agent_circuit_state / ai_agent_fix_watches (Wave 6 PR 2, #3828): sort
   // here alphabetically (before ai_agent_runs) even though
   // ai_agent_fix_watches FK-references ai_agent_runs/ai_agents, which sort
@@ -438,6 +440,7 @@ const CORE_ORG_CASCADE_DELETE_ORDER: ReadonlyArray<string> = Object.freeze([
   'api_keys',
   'asset_checkouts',
   'asset_physical_placements',
+  'assist_requests',
   'audit_baseline_apply_approvals',
   'audit_baseline_results',
   'audit_baselines',
@@ -477,6 +480,7 @@ const CORE_ORG_CASCADE_DELETE_ORDER: ReadonlyArray<string> = Object.freeze([
   // recovery: CASCADE; user: SET NULL), so position is determinism, not
   // correctness.
   'backup_restore_authorizations',
+  'backup_seed_series',
   'backup_sla_configs',
   'backup_sla_events',
   // Snapshot attestations: org_id denormalised from the device; every FK
@@ -498,6 +502,7 @@ const CORE_ORG_CASCADE_DELETE_ORDER: ReadonlyArray<string> = Object.freeze([
   // every FK (command, both devices, snapshot, config) is ON DELETE CASCADE,
   // so position is determinism, not correctness.
   'backup_storage_sessions',
+  'backup_tree_checkpoints',
   'backup_verifications',
   'bare_metal_recoveries',
   'billing_link_tokens',
@@ -591,6 +596,10 @@ const CORE_ORG_CASCADE_DELETE_ORDER: ReadonlyArray<string> = Object.freeze([
   'deployments',
   'device_agent_health_latest',
   'device_boot_metrics',
+  // Third-party patch outcomes (#14129): current broken-install records. Their
+  // (opened_outcome_id, org_id) key names patch_install_outcomes with NO ACTION on
+  // delete, so this entry must stay before patch_install_outcomes.
+  'device_broken_installs',
   'device_change_log',
   'device_config_state',
   'device_connections',
@@ -606,6 +615,9 @@ const CORE_ORG_CASCADE_DELETE_ORDER: ReadonlyArray<string> = Object.freeze([
   // Leaf table (Fleet Designer W02, #5652): composite FK to devices ON DELETE
   // CASCADE, run FK ON DELETE SET NULL (run_id); no children of its own.
   'device_function_assessments',
+  // #13824: group FK ON DELETE CASCADE; composite device FK (NO ACTION), so
+  // deleted before devices, as memberships are.
+  'device_group_admissions',
   'device_group_memberships',
   'device_groups',
   'device_hardware',
@@ -656,6 +668,11 @@ const CORE_ORG_CASCADE_DELETE_ORDER: ReadonlyArray<string> = Object.freeze([
   'device_software_inventory_state',
   'device_time_daily',
   'device_time_status',
+  // Per-volume disk history (#13090). Alphabetical position; it also puts the
+  // history (FK (volume_id, device_id) -> device_volumes(id, device_id) ON
+  // DELETE CASCADE) before its catalog. Both carry a composite FK onto devices.
+  'device_volume_usage_daily',
+  'device_volumes',
   'device_vulnerabilities',
   'device_wake_attempts',
   'device_wake_status',
@@ -753,6 +770,7 @@ const CORE_ORG_CASCADE_DELETE_ORDER: ReadonlyArray<string> = Object.freeze([
   // W03 Task 12 (#6859): org-scoped, no device_id — the retirement recovery
   // outbox survives device-delete cascades by design; see hardwareHealth/retirementOutbox.ts.
   'hardware_alert_retirement_outbox',
+  'helper_principal_tokens',
   'huntress_agents',
   'huntress_incidents',
   'huntress_integrations',
@@ -772,6 +790,8 @@ const CORE_ORG_CASCADE_DELETE_ORDER: ReadonlyArray<string> = Object.freeze([
   'invoice_line_devices',
   'invoice_lines',
   'invoice_payments',
+  // #3792: refund history; FK child of invoices and invoice_stripe_payments.
+  'invoice_refunds',
   'invoice_stripe_payments',
   'invoices',
   // Learned networks (#12369 W01a): children cascade from learned_networks; discovery_profiles' NO ACTION
@@ -853,6 +873,12 @@ const CORE_ORG_CASCADE_DELETE_ORDER: ReadonlyArray<string> = Object.freeze([
   // localeCompare AND is its FK child, so child-before-parent holds.
   'network_monitor_results',
   'network_monitors',
+  // #13018 printer supplies: children of snmp_devices through the composite
+  // (snmp_device_id, org_id) FK (ON DELETE CASCADE), so they sort before it.
+  'network_printer_daily_readings',
+  'network_printer_supplies',
+  'network_printer_supply_daily_readings',
+  'network_printers',
   'network_topology',
   'notification_channels',
   'notification_routing_rules',
@@ -903,6 +929,9 @@ const CORE_ORG_CASCADE_DELETE_ORDER: ReadonlyArray<string> = Object.freeze([
   // every org_id-columned public table be enumerated for auditability).
   'partner_enrollment_key_idempotency',
   'patch_compliance_reports',
+  // Third-party patch outcomes (#14129): append-only install-outcome history. Parent of
+  // device_broken_installs (deleted earlier); no device key.
+  'patch_install_outcomes',
   'patch_jobs',
   'pax8_company_mappings',
   'pax8_contract_line_links',
@@ -973,6 +1002,8 @@ const CORE_ORG_CASCADE_DELETE_ORDER: ReadonlyArray<string> = Object.freeze([
   // partner sweep (partner_id column).
   'report_series_org_targets',
   'reports',
+  // BitLocker restart event receipts (#12321): device FK ON DELETE CASCADE.
+  'restart_bitlocker_event_receipts',
   'restore_jobs',
   'roles',
   's1_actions',
@@ -1029,6 +1060,11 @@ const CORE_ORG_CASCADE_DELETE_ORDER: ReadonlyArray<string> = Object.freeze([
   'software_policies',
   'software_policy_audit',
   'software_remediation_requests',
+  // #8959 W3a removal runs. The target's composite (run_id, org_id) FK to the
+  // run is ON DELETE CASCADE and the target sorts first anyway (children
+  // before parents), the fleet remediation tables' situation.
+  'software_removal_run_targets',
+  'software_removal_runs',
   'software_upload_sessions',
   'sql_instances',
   'sso_providers',
@@ -1254,6 +1290,10 @@ const CORE_ORG_CASCADE_DELETE_ORDER: ReadonlyArray<string> = Object.freeze([
   'wisp_check_ins',
   'wisp_concern_recipients',
   'wisp_concerns',
+  // Wisp autonomy ladder W03a (#12956). Shape 1; its one FK is org_id ->
+  // organizations ON DELETE CASCADE. Its guard lets only system scope delete,
+  // which is how this pass runs.
+  'wisp_operation_promotions',
   'wisp_thread_attachments',
   // Wisp W08a (#9914). Partner-anchored / org-optional like wisp_concerns
   // (DUAL_AXIS_TENANT_TABLES): this pass deletes its org rows only; a
@@ -1338,7 +1378,7 @@ const ASSOCIATED_SYSTEM_SCOPED_TABLES: ReadonlyArray<{
          OR user_id IN (SELECT id FROM users WHERE org_id = ${orgId})
     `,
   },
-  // sso_sessions.link_user_id and .reauth_user_id both cascade on user delete;
+  // sso_sessions.link_user_id, .reauth_user_id and .test_user_id all cascade on user delete;
   // the provider FK does not — which is what this provider-keyed clear is for.
   {
     table: 'sso_sessions',
@@ -1592,6 +1632,9 @@ interface FkEdge {
  *   that staying true).
  */
 export const CASCADE_ORDER_SET_NULL_EDGE_BREAKS: ReadonlySet<string> = new Set([
+  // Delete snapshots first. Only the series' snapshot pointers are cleared.
+  'backup_seed_series_base_snapshot_org_fk',
+  'backup_seed_series_pending_snapshot_org_fk',
   'report_runs_artifact_id_ai_run_artifacts_id_fk',
   // Wisp W02: wisp_grants.current_revision_id -> wisp_grant_revisions is ON
   // DELETE SET NULL (current_revision_id); the reverse edge (revisions ->
@@ -1851,7 +1894,7 @@ async function detachSharedIdentitiesFromOrg(orgId: string): Promise<string[]> {
   return detachedIds;
 }
 
-export type TenantCascadeRefusalCode = 'LEGAL_HOLD_ACTIVE' | 'isolation_unresolved';
+export type TenantCascadeRefusalCode = 'LEGAL_HOLD_ACTIVE' | 'isolation_unresolved' | 'sandbox_destroy_pending';
 
 /**
  * Thrown by `cascadeDeleteOrg` when the erasure is refused before any row is
@@ -1860,14 +1903,31 @@ export type TenantCascadeRefusalCode = 'LEGAL_HOLD_ACTIVE' | 'isolation_unresolv
  * happened, fix the precondition and retry" apart from "something broke
  * partway through."
  */
+/** What a walk had already committed when a refusal stopped it. */
+export interface TenantCascadeRefusalProgress {
+  tablesDeleted: Record<string, number>;
+  totalRowsDeleted: number;
+}
+
 export class TenantCascadeRefusalError extends Error {
   constructor(
     public readonly code: TenantCascadeRefusalCode,
     message: string,
+    /**
+     * Null for a refusal before the walk deleted anything. Set when the walk
+     * had already committed table steps: the org is then partly erased, and
+     * the caller must report a partial failure, not a skip.
+     */
+    public readonly progress: TenantCascadeRefusalProgress | null = null,
   ) {
     super(message);
     this.name = 'TenantCascadeRefusalError';
   }
+}
+
+function sandboxPendingMessage(pending: number): string {
+  return `${pending} AI sandbox(es) of this organization could not be destroyed yet; `
+    + 'their rows are kept for retry. Request the erasure again to finish it.';
 }
 
 export const LEGAL_HOLD_ACTIVE_MESSAGE =
@@ -2280,7 +2340,7 @@ async function cascadeDeleteOrgInternal(
   // Compute the FK-safe order from the actual catalog. If a cycle is
   // detected we throw and abort BEFORE deleting anything.
   const order = await topologicalCascadeOrder();
-  assertAssignmentClearsFollowSnapshots(order);
+  assertHoldInputsFollowSnapshots(order);
 
   // 0. Fence the org's backup storage BEFORE the first destructive step.
   //    Erasure deletes backup rows but never backup OBJECTS — deleting backup
@@ -2322,6 +2382,58 @@ async function cascadeDeleteOrgInternal(
     },
     result: 'success',
   });
+
+  // 0b. Destroy the org's live AI workspace sandboxes while their
+  //     ai_run_workspaces rows (the only handle the reaper has) still exist.
+  //     The teardown deletes nothing: it only stops sandboxes and marks their
+  //     rows. A destroy that fails keeps its row, marked for the reaper's
+  //     retry, and the erasure is refused right here, before step 1a deletes
+  //     any object or any row, so nothing is half-erased; a later request runs
+  //     the whole erasure once the sandbox is gone. The walk keeps a second
+  //     check at the ai_run_workspaces step for a sandbox created after this.
+  const sandboxes = await destroyOrgLiveSandboxes(orgId);
+  if (sandboxes.destroyed > 0 || sandboxes.failed > 0) {
+    console.log(
+      `[tenantCascade] org=${orgId}: destroyed ${sandboxes.destroyed} live AI sandbox(es), ${sandboxes.failed} failed`,
+    );
+  }
+  const sandboxesPending = await countOrgSandboxesPendingDestroy(orgId);
+  if (sandboxesPending > 0) {
+    const message = sandboxPendingMessage(sandboxesPending);
+    try {
+      await createAuditLog({
+        orgId: null,
+        actorType: 'user',
+        actorId: performedBy,
+        actorEmail: performedByEmail,
+        action: 'tenant.erasure.refused_sandbox_pending',
+        resourceType: 'organization',
+        resourceId: orgId,
+        details: {
+          reason: 'sandbox_destroy_pending',
+          tablesDeleted: { ...stats.tablesDeleted },
+          totalRowsDeleted: stats.totalRowsDeleted,
+          ...(heldShells.length > 0 ? { heldShellsErased: heldShells.length } : {}),
+        },
+        result: 'failure',
+        errorMessage: message,
+      });
+    } catch (auditErr) {
+      console.warn('[tenantCascade] refusal audit write failed:', auditErr);
+    }
+    captureMessage(`[tenantCascade] erasure stopped for org=${orgId}: an AI sandbox could not be destroyed`, {
+      eventCode: 'tenant_erasure_refused_sandbox_pending', level: 'warning', tags: { stage: 'after_teardown' },
+    });
+    // Held shells erased above in this run are already gone, so this is not a
+    // clean "nothing happened" refusal: report it as a failure instead.
+    if (heldShells.length > 0) {
+      throw new Error(
+        `[tenantCascade] erasure of org=${orgId} stopped: ${message} `
+          + `Its ${heldShells.length} held shell(s) were already erased in this run.`,
+      );
+    }
+    throw new TenantCascadeRefusalError('sandbox_destroy_pending', message);
+  }
 
   // 1a. Clear customer OBJECTS before ANY row is deleted anywhere (W08 #3902
   //     spec D9; widened to org_documents by service deliverables W03 spec
@@ -2465,11 +2577,14 @@ async function cascadeDeleteOrgInternal(
   //    inside an open DB context (nesting poisons the pool).
   for (const assoc of ASSOCIATED_SYSTEM_SCOPED_TABLES) {
     try {
-      const count = await dbModule.withSystemDbAccessContext(async () => {
+      // Retried when it loses a deadlock: each clear is a transaction of its own.
+      // Deleting a command also locks the caller verification that refers to it,
+      // which others lock first.
+      const count = await retryOnTransientLockError('tenantCascade.preClear', () => dbModule.withSystemDbAccessContext(async () => {
         await setBackupErasureContext(orgId);
         const result = await dbModule.db.execute(assoc.clearSql(orgId));
         return extractRowCount(result);
-      });
+      }));
       stats.tablesDeleted[assoc.table] = (stats.tablesDeleted[assoc.table] ?? 0) + count;
       stats.totalRowsDeleted += count;
       // Rows this entry deliberately left behind. Counted AFTER the delete (so
@@ -2544,8 +2659,17 @@ async function cascadeDeleteOrgInternal(
     // Held shell: the evidence the hold retains, and the shell's own row.
     if (retainedTables.has(table)) continue;
     const assignmentClear = CONFIG_POLICY_ASSIGNMENT_TARGET_CLEARS[table];
+    const linkClear = FEATURE_LINK_CLEARS[table];
     let assignmentsCleared = 0;
+    let linksCleared = 0;
     try {
+      if (table === 'ai_run_workspaces') {
+        const pending = await countOrgSandboxesPendingDestroy(orgId);
+        if (pending > 0) {
+          // A sandbox created after the teardown at step 0b.
+          throw new TenantCascadeRefusalError('sandbox_destroy_pending', sandboxPendingMessage(pending));
+        }
+      }
       const count = table === 'software_catalog'
         ? await deleteSoftwareCatalogsAndObjects({ orgId }).then((deleted) => {
             stats.tablesDeleted.software_versions =
@@ -2590,6 +2714,8 @@ async function cascadeDeleteOrgInternal(
             if (assignmentClear) {
               assignmentsCleared = extractRowCount(await dbModule.db.execute(assignmentClear(orgId)));
             }
+            // Same rule: the links that name these rows go with them (FEATURE_LINK_CLEARS).
+            if (linkClear) linksCleared = extractRowCount(await dbModule.db.execute(linkClear(orgId)));
             if (table === 'device_network_isolations' || table === 'devices' || table === 'organizations') {
               await assertIsolationErasureSafe(orgId);
             }
@@ -2603,25 +2729,32 @@ async function cascadeDeleteOrgInternal(
           (stats.tablesDeleted.config_policy_assignments ?? 0) + assignmentsCleared;
         stats.totalRowsDeleted += assignmentsCleared;
       }
+      if (linksCleared > 0) {
+        stats.tablesDeleted.config_policy_feature_links =
+          (stats.tablesDeleted.config_policy_feature_links ?? 0) + linksCleared;
+        stats.totalRowsDeleted += linksCleared;
+      }
       await __tenantCascadeTestHooks.afterTableStep?.(table, orgId);
     } catch (err) {
-      // A precondition refusal (the `backup_snapshots` re-check above found a
-      // hold that appeared mid-walk) is not a failure — it's the same
-      // "nothing happened, fix the precondition and retry" outcome as the
-      // entry-point check in `cascadeDeleteOrg` above, just discovered later.
-      // Audit and alert it under its own action/event code, with the
-      // progress made so far, and re-throw UNCHANGED so the caller's
-      // `err instanceof TenantCascadeRefusalError` check (tenantErasure.ts)
-      // still recognizes it as a skip rather than a generic job failure.
+      // A precondition refusal found mid-walk (the `backup_snapshots`
+      // re-check above found a hold that appeared after the entry check).
+      // Unlike the entry-point refusal, the tables walked so far are already
+      // committed, so the org is partly erased. Audit and alert it under its
+      // own action/event code with the progress made so far, and re-throw it
+      // as the same refusal carrying that progress, so the erasure job
+      // reports a partial failure rather than a skip.
       if (err instanceof TenantCascadeRefusalError) {
         const isolationRefusal = err.code === 'isolation_unresolved';
+        const sandboxRefusal = err.code === 'sandbox_destroy_pending';
         try {
           await createAuditLog({
             orgId: null,
             actorType: 'user',
             actorId: performedBy,
             actorEmail: performedByEmail,
-            action: isolationRefusal ? 'tenant.erasure.refused_isolation' : 'tenant.erasure.refused_legal_hold',
+            action: isolationRefusal
+              ? 'tenant.erasure.refused_isolation'
+              : sandboxRefusal ? 'tenant.erasure.refused_sandbox_pending' : 'tenant.erasure.refused_legal_hold',
             resourceType: 'organization',
             resourceId: orgId,
             details: {
@@ -2639,12 +2772,19 @@ async function cascadeDeleteOrgInternal(
           captureMessage(`[tenantCascade] erasure refused for org=${orgId}: network isolation appeared mid-cascade`, {
             eventCode: 'tenant_erasure_refused_isolation', level: 'warning', tags: { stage: 'mid_cascade' },
           });
+        } else if (sandboxRefusal) {
+          captureMessage(`[tenantCascade] erasure stopped for org=${orgId}: an AI sandbox could not be destroyed`, {
+            eventCode: 'tenant_erasure_refused_sandbox_pending', level: 'warning', tags: { stage: 'mid_cascade' },
+          });
         } else {
           captureMessage(`[tenantCascade] erasure refused for org=${orgId}: active legal hold appeared mid-cascade`, {
             eventCode: 'tenant_erasure_refused_legal_hold', level: 'warning', tags: { stage: 'mid_cascade' },
           });
         }
-        throw err;
+        throw new TenantCascadeRefusalError(err.code, err.message, {
+          tablesDeleted: { ...stats.tablesDeleted },
+          totalRowsDeleted: stats.totalRowsDeleted,
+        });
       }
       // A single table failure aborts the WALK. It does NOT roll the erasure
       // back: each table above deletes inside its own
@@ -2824,18 +2964,63 @@ const CONFIG_POLICY_ASSIGNMENT_TARGET_CLEARS: Readonly<Record<string, (orgId: st
   });
 
 /**
- * Fail closed if the computed walk order would delete an assignment target
- * (and so its assignments) before `backup_snapshots`, where the legal-hold
- * re-check runs. Checked before anything is deleted.
+ * config_policy_feature_links rows that name what a walk step deletes, keyed
+ * by that step's table.
+ *
+ * A link has no org_id: it goes with its policy at the `configuration_policies`
+ * step (config_policy_id is ON DELETE CASCADE). Its `feature_policy_id` names a
+ * library policy, a backup profile or (older links) a backup destination, with
+ * no FK the walk order could follow, and triggers check that reference whenever
+ * the named row goes (23503/23514). A table that the walk reaches before
+ * `configuration_policies` therefore stopped the erasure, every time. Clearing
+ * the links in the SAME transaction as the DELETE keeps every trigger as it is
+ * and makes the walk independent of where such a table lands in the order.
+ *
+ * `config_policy_backup_settings` repeats what its backup link names, and the
+ * two must agree at every commit, so that step takes every backup link of the
+ * org's policies; the settings rows go with them (ON DELETE CASCADE).
+ * `backup_profiles` and `backup_configs` come after it (FK order), so their
+ * links are gone by then. The backup legal-hold check reads backup links: that
+ * step runs after `backup_snapshots`, and cascadeDeleteOrg refuses to walk an
+ * order where it does not. The library tables may run before
+ * it; no backup link names them.
+ *
+ * Only links of this org's own policies are cleared. A link of anyone else's
+ * policy that named one of these rows would be a cross-tenant reference: the
+ * trigger still refuses that delete.
  */
-function assertAssignmentClearsFollowSnapshots(order: ReadonlyArray<string>): void {
+/** Exported for the test that compares it with the live triggers. */
+export const FEATURE_LINK_LIBRARY_TABLES = [
+  'alert_rules', 'automation_policies', 'maintenance_windows', 'peripheral_policies',
+  'security_policies', 'sensitive_data_policies', 'software_policies',
+] as const;
+const FEATURE_LINK_CLEARS: Readonly<Record<string, (orgId: string) => ReturnType<typeof sql>>> = Object.freeze({
+  config_policy_backup_settings: (orgId: string) => sql`
+    DELETE FROM config_policy_feature_links
+     WHERE feature_type = 'backup'
+       AND config_policy_id IN (SELECT id FROM configuration_policies WHERE org_id = ${orgId}::uuid)
+  `,
+  ...Object.fromEntries(FEATURE_LINK_LIBRARY_TABLES.map((table) => [table, (orgId: string) => sql`
+    DELETE FROM config_policy_feature_links
+     WHERE feature_policy_id IN (SELECT id FROM ${sql.identifier(table)} WHERE org_id = ${orgId}::uuid)
+       AND config_policy_id IN (SELECT id FROM configuration_policies WHERE org_id = ${orgId}::uuid)
+  `])),
+});
+
+/**
+ * Fail closed if the computed walk order would delete an assignment target
+ * (and so its assignments) or the backup settings (and so their links) before
+ * `backup_snapshots`, where the legal-hold re-check runs. Checked before
+ * anything is deleted.
+ */
+function assertHoldInputsFollowSnapshots(order: ReadonlyArray<string>): void {
   const snapshotsAt = order.indexOf('backup_snapshots');
-  const early = Object.keys(CONFIG_POLICY_ASSIGNMENT_TARGET_CLEARS)
+  const early = [...Object.keys(CONFIG_POLICY_ASSIGNMENT_TARGET_CLEARS), 'config_policy_backup_settings']
     .filter((table) => order.includes(table) && (snapshotsAt < 0 || order.indexOf(table) < snapshotsAt));
   if (early.length > 0) {
     throw new Error(
       `[tenantCascade] cascade order deletes ${early.join(', ')} before backup_snapshots; `
-      + 'their config_policy_assignments feed the legal-hold re-check, refusing to erase',
+      + 'their configuration policy rows feed the legal-hold re-check, refusing to erase',
     );
   }
 }
@@ -3113,6 +3298,16 @@ export async function cascadeDeletePartner(
         DELETE FROM config_policy_assignments
         WHERE level = 'device_group'
           AND target_id IN (SELECT id FROM device_groups WHERE partner_id = ${partnerId})
+      `,
+    },
+    // The partner's own policies: their links name rows the sweep deletes table
+    // by table, and triggers refuse that while the link is there (the org-axis
+    // twin is FEATURE_LINK_CLEARS). Partner-owned policies go below anyway.
+    {
+      table: 'config_policy_feature_links',
+      clearSql: sql`
+        DELETE FROM config_policy_feature_links
+        WHERE config_policy_id IN (SELECT id FROM configuration_policies WHERE partner_id = ${partnerId})
       `,
     },
     {

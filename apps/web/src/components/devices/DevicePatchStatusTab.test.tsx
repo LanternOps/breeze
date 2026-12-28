@@ -6,8 +6,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import DevicePatchStatusTab from './DevicePatchStatusTab';
 import { fetchWithAuth } from '../../stores/auth';
 
+const auth = vi.hoisted(() => ({ permissions: undefined as { resource: string; action: string }[] | undefined }));
 vi.mock('../../stores/auth', () => ({
-  fetchWithAuth: vi.fn()
+  fetchWithAuth: vi.fn(),
+  useAuthStore: (selector: (s: unknown) => unknown) => selector({ user: { permissions: auth.permissions } }),
+  registerOrgIdProvider: vi.fn(),
 }));
 
 const fetchWithAuthMock = vi.mocked(fetchWithAuth);
@@ -25,6 +28,29 @@ const deviceId = '11111111-1111-1111-1111-111111111111';
 describe('DevicePatchStatusTab', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  it('without the permission to run commands there is no install and no scan', async () => {
+    fetchWithAuthMock.mockResolvedValue(makeJsonResponse({
+      data: {
+        compliancePercent: 0,
+        pending: [{ id: 'p-1', title: 'Update one', source: 'microsoft', category: 'security', status: 'pending', approvalStatus: 'approved' }],
+        installed: [],
+      },
+    }));
+    auth.permissions = [{ resource: 'devices', action: 'read' }];
+    const viewer = render(<DevicePatchStatusTab deviceId={deviceId} osType="windows" />);
+    await screen.findByText('Update one');
+    expect(screen.queryByRole('button', { name: /install/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /scan/i })).toBeNull();
+    viewer.unmount();
+
+    auth.permissions = [{ resource: 'devices', action: 'execute' }];
+    render(<DevicePatchStatusTab deviceId={deviceId} osType="windows" />);
+    await screen.findByText('Update one');
+    expect(screen.getAllByRole('button', { name: /install/i }).length).toBeGreaterThan(1);
+    expect(screen.getAllByRole('button', { name: /scan/i })).toHaveLength(2);
+    auth.permissions = undefined;
   });
 
   it('renders Windows-specific patch sections for Windows devices', async () => {
@@ -194,7 +220,7 @@ describe('DevicePatchStatusTab', () => {
 
     render(<DevicePatchStatusTab deviceId={deviceId} osType="macos" />);
 
-    await screen.findByText('Installed 121.0.6167.184 -> 122.0.6261.57');
+    await screen.findByText('Installed 121.0.6167.184 → 122.0.6261.57');
     await screen.findByText('Homebrew');
 
     const installButton = await screen.findByRole('button', { name: /Install 3rd-party patches \(1\)/i });
@@ -689,6 +715,54 @@ describe('DevicePatchStatusTab', () => {
     expect(screen.queryByText(noteText)).toBeNull();
   });
 
+  // #12835: a failed SYSTEM machine-scope winget pass used to render as
+  // "No pending third-party updates." plus the per-user note naming the wrong
+  // cause (no interactive session). The failure reason must replace both.
+  it('shows the third-party scan failure instead of the empty state and the per-user note', async () => {
+    fetchWithAuthMock.mockResolvedValue(makeJsonResponse({
+      data: {
+        compliancePercent: 100,
+        lastPatchScanUserScopeScanned: false,
+        lastPatchScanUserScopeSkipReason: 'machine-scope pass failed; user-context pass not attempted',
+        lastPatchScanThirdPartyFailure: 'winget exited 0xC0000135 (DLL not found; the Visual C++ runtime is missing)',
+        pending: [],
+        installed: []
+      }
+    }));
+    render(<DevicePatchStatusTab deviceId={deviceId} osType="windows" />);
+    await screen.findByText('Pending Windows Updates');
+
+    const notice = screen.getByTestId('device-patch-third-party-scan-failed');
+    expect(notice.textContent).toBe(
+      'Third-party scan failed: winget exited 0xC0000135 (DLL not found; the Visual C++ runtime is missing)'
+    );
+    expect(screen.queryByText('No pending third-party updates.')).toBeNull();
+    expect(screen.queryByText(/Per-user apps were not scanned/i)).toBeNull();
+  });
+
+  it('keeps previously reported third-party rows visible under the scan failure warning', async () => {
+    fetchWithAuthMock.mockResolvedValue(makeJsonResponse({
+      data: {
+        compliancePercent: 50,
+        lastPatchScanThirdPartyFailure: 'winget exited 0xC0000135 (DLL not found; the Visual C++ runtime is missing)',
+        pending: [
+          { id: 'tp-1', title: 'Mozilla Firefox', source: 'third_party', category: 'application', status: 'pending' }
+        ],
+        installed: []
+      }
+    }));
+    render(<DevicePatchStatusTab deviceId={deviceId} osType="windows" />);
+    await screen.findByText('Mozilla Firefox');
+    expect(screen.getByTestId('device-patch-third-party-scan-failed').textContent).toContain('Third-party scan failed:');
+  });
+
+  it('renders no scan failure warning when the field is absent', async () => {
+    fetchWithAuthMock.mockResolvedValue(makeJsonResponse({ data: { compliancePercent: 100, pending: [], installed: [] } }));
+    render(<DevicePatchStatusTab deviceId={deviceId} osType="windows" />);
+    await screen.findByText('No pending third-party updates.');
+    expect(screen.queryByTestId('device-patch-third-party-scan-failed')).toBeNull();
+  });
+
   it('surfaces unapproved patch count when install returns 409', async () => {
     const patchData = {
       data: {
@@ -1053,6 +1127,27 @@ describe('DevicePatchStatusTab', () => {
     expect(installAuto.getAttribute('aria-label')).toContain('next scheduled patch run');
   });
 
+  it('a patch somebody deferred says so, not that the ring approves it on that date', async () => {
+    const deferred = (id: string, holdUntil: string | null) => ({
+      id, title: id, source: 'microsoft', category: 'security', status: 'pending', approvalStatus: 'deferred', installFailure: null,
+      effectiveApproval: { state: 'deferred', reason: 'deferred_by_decision', holdUntil },
+    });
+    fetchWithAuthMock.mockResolvedValue(makeJsonResponse({ data: {
+      compliancePercent: 0,
+      approvalEvaluation: { available: true, ring: { id: 'ring-1', name: 'Workstations Ring' } },
+      pending: [deferred('dated', '2099-10-07T12:00:00.000Z'), deferred('undated', null)], installed: [],
+    } }));
+    render(<DevicePatchStatusTab deviceId={deviceId} osType="windows" timezone="UTC" />);
+    const date = new Date('2099-10-07T12:00:00.000Z').toLocaleDateString([], { timeZone: 'UTC' });
+    const dated = await screen.findByTestId('device-patch-dated-approval');
+    expect(dated).toHaveTextContent(`Deferred until ${date}`);
+    expect(dated.getAttribute('title')).toContain('Somebody deferred this patch');
+    expect(screen.getByTestId('device-patch-undated-approval')).toHaveTextContent('Deferred until somebody decides');
+    // Nothing here is compliant: no green check beside "0% compliant".
+    expect(screen.getByText('0% compliant')).toBeInTheDocument();
+    expect(screen.queryByTestId('device-patch-compliant-check')).toBeNull();
+  });
+
   // #11073, spec 4.6: says who owns it, not that a policy blocked it.
   it('shows a patch a vendor lane delivers as managed by Vendor updates', async () => {
     fetchWithAuthMock.mockResolvedValue(
@@ -1122,6 +1217,64 @@ describe('DevicePatchStatusTab', () => {
     expect(badge.getAttribute('title')).toContain('per-user install that Breeze cannot apply yet');
     // Not a category exclusion: the fallback title must not be used.
     expect(badge.getAttribute('title')).not.toContain('category');
+  });
+
+  it('explains a third-party update held until its device reports it again (awaiting_device_report)', async () => {
+    fetchWithAuthMock.mockResolvedValue(
+      makeJsonResponse({
+        data: {
+          compliancePercent: 0,
+          approvalEvaluation: { available: true, ring: { id: 'ring-1', name: 'Workstations Ring' } },
+          pending: [{
+            id: 'held-1', title: 'Contoso App', source: 'third_party', category: null, status: 'pending',
+            approvalStatus: 'pending', effectiveApproval: { state: 'needs_approval', reason: 'awaiting_device_report', holdUntil: null }, installFailure: null
+          }],
+          installed: []
+        }
+      })
+    );
+
+    render(<DevicePatchStatusTab deviceId={deviceId} osType="windows" timezone="UTC" />);
+
+    const badge = await screen.findByTestId('device-patch-held-1-approval');
+    expect(badge.textContent).toBe('Pending Approval');
+    expect(badge.getAttribute('title')).toContain('Waiting for this device to report this update again');
+    // Install on the device needs only a manual approval; scheduled installs
+    // stay subject to the ring's category lists and feature-update policy
+    // while the category is unknown.
+    expect(badge.getAttribute('title')).toContain('After a manual approval, Install on this device installs it now');
+    expect(badge.getAttribute('title')).toContain(
+      "Scheduled installs leave it out if the device's update ring has category lists, or if feature updates are blocked or pinned (blocked is the default, also for a device with no ring) and it is a Windows update"
+    );
+    // A held row is taken by the first scheduled run after the device's next
+    // scan, not by the scan itself; and the text holds for a device with no ring.
+    expect(badge.getAttribute('title')).toContain("The first scheduled run after the device's next scan includes it");
+    expect(badge.getAttribute('title')).not.toContain("the ring's");
+    expect(badge.getAttribute('title')).not.toContain('still installs it');
+  });
+
+  it('a manually approved Windows update waiting for its device explains the wait, not another ring', async () => {
+    fetchWithAuthMock.mockResolvedValue(
+      makeJsonResponse({
+        data: {
+          compliancePercent: 0,
+          approvalEvaluation: { available: true, ring: { id: 'ring-1', name: 'Workstations Ring' } },
+          pending: [{
+            id: 'held-2', title: '2026-10 Cumulative Update (KB5066835)', source: 'microsoft', category: null, status: 'pending',
+            approvalStatus: 'approved', effectiveApproval: { state: 'needs_approval', reason: 'awaiting_device_report', holdUntil: null }, installFailure: null
+          }],
+          installed: []
+        }
+      })
+    );
+
+    render(<DevicePatchStatusTab deviceId={deviceId} osType="windows" timezone="UTC" />);
+
+    const badge = await screen.findByTestId('device-patch-held-2-approval');
+    expect(badge.textContent).toBe('Pending Approval');
+    expect(badge.getAttribute('title')).toContain('Waiting for this device to report this update again');
+    expect(badge.getAttribute('title')).toContain('feature updates are blocked or pinned (blocked is the default, also for a device with no ring) and it is a Windows update');
+    expect(badge.getAttribute('title')).not.toContain('different update ring');
   });
 
   it('falls back to the manual approval badge when the ring evaluation is unavailable (#7625)', async () => {
@@ -1268,6 +1421,7 @@ describe('DevicePatchStatusTab', () => {
     async function clickRowInstall() {
       const button = await screen.findByRole('button', { name: 'Install Cumulative Update (KB5050001)' });
       fireEvent.click(button);
+      fireEvent.click(await screen.findByTestId('confirm-install-patches'));
       await screen.findByText(/Installing patches/i);
       return button;
     }
@@ -1347,7 +1501,7 @@ describe('DevicePatchStatusTab', () => {
       phase = 'rescanned';
       await vi.advanceTimersByTimeAsync(5_000);
 
-      expect(await screen.findByText(/1 patch\(es\) installed successfully/)).toBeInTheDocument();
+      expect(await screen.findByText(/1 patch installed successfully/)).toBeInTheDocument();
       expect(screen.queryByText('Polling...')).not.toBeInTheDocument();
     }, 15000);
 
@@ -1417,5 +1571,171 @@ describe('DevicePatchStatusTab', () => {
       expect(await screen.findByText(/Could not check the install status/)).toBeInTheDocument();
       expect(screen.queryByText('Polling...')).not.toBeInTheDocument();
     }, 15000);
+  });
+});
+
+// #14134 (plan W3b Task 3): a version hold shows on the row, and a held install asks first.
+describe('DevicePatchStatusTab held versions (#14134)', () => {
+  const heldPatch = {
+    id: 'zoom-1',
+    title: 'Zoom Workplace',
+    source: 'third_party',
+    category: 'application',
+    status: 'pending',
+    approvalStatus: 'approved',
+  };
+  const patchData = { data: { compliancePercent: 10, pending: [heldPatch], installed: [] } };
+  const heldBody = (extra: Record<string, unknown> = {}) => ({
+    error: 'A version of a package in this install is held',
+    code: 'held_version',
+    held: [{ patchId: 'zoom-1', packageId: 'Zoom.Zoom', version: '6.4.1.1234', reasonCode: 'removes_app', expiresAt: null, ...extra }],
+  });
+  const installBodies = () =>
+    fetchWithAuthMock.mock.calls
+      .filter(([url]) => typeof url === 'string' && url.includes('/patches/install'))
+      .map(([, init]) => JSON.parse(String((init as RequestInit).body)));
+
+  const mockInstall = (answers: Response[]) => {
+    const queue = [...answers];
+    fetchWithAuthMock.mockImplementation(async (url: string) => {
+      if (typeof url === 'string' && url.includes('/patches/install')) return queue.shift() ?? makeJsonResponse({}, false, 500);
+      return makeJsonResponse(patchData);
+    });
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('labels a patch whose version is held, with the date when the hold ends', async () => {
+    fetchWithAuthMock.mockImplementation(async () =>
+      makeJsonResponse({
+        data: {
+          approvalEvaluation: { available: true, ring: { id: 'r1', name: 'Pilot' } },
+          pending: [
+            { ...heldPatch, id: 'a', title: 'Until released', effectiveApproval: { state: 'excluded', reason: 'held_version', holdUntil: null } },
+            { ...heldPatch, id: 'b', title: 'Until a date', effectiveApproval: { state: 'excluded', reason: 'held_version', holdUntil: '2026-12-31T12:00:00.000Z' } },
+          ],
+          installed: [],
+        },
+      }),
+    );
+    render(<DevicePatchStatusTab deviceId={deviceId} osType="windows" />);
+    expect((await screen.findByTestId('device-patch-a-approval')).textContent).toBe('Held');
+    expect(screen.getByTestId('device-patch-b-approval').textContent).toMatch(/^Held until /);
+  });
+
+  it('asks before it installs one patch, and says which patch and what may happen', async () => {
+    mockInstall([makeJsonResponse({ commandId: 'c1', commandStatus: 'queued', patchCount: 1 })]);
+    render(<DevicePatchStatusTab deviceId={deviceId} osType="windows" offline />);
+    fireEvent.click(await screen.findByLabelText('Install Zoom Workplace'));
+    const question = await screen.findByRole('dialog');
+    expect(question).toHaveTextContent('Install Zoom Workplace on this device? The device may restart.');
+    expect(question).toHaveTextContent('The device is offline. This runs only if the device comes back online in time; after that it expires and never runs.');
+    expect(installBodies()).toEqual([]);
+    fireEvent.click(screen.getByTestId('confirm-install-patches'));
+    await waitFor(() => expect(installBodies()).toEqual([{ patchIds: ['zoom-1'] }]));
+  });
+
+  it('sends no confirmHeld on the first request, then asks before installing a held version', async () => {
+    mockInstall([makeJsonResponse(heldBody(), false, 409), makeJsonResponse({ commandId: 'c1', commandStatus: 'queued', patchCount: 1 })]);
+    render(<DevicePatchStatusTab deviceId={deviceId} osType="windows" />);
+    fireEvent.click(await screen.findByLabelText('Install Zoom Workplace'));
+    fireEvent.click(await screen.findByTestId('confirm-install-patches'));
+
+    const dialog = await screen.findByTestId('held-install-dialog');
+    expect(dialog.textContent).toContain('Zoom Workplace 6.4.1.1234 is held');
+    expect(dialog.textContent).toContain('Install it on this device anyway?');
+    expect(installBodies()).toEqual([{ patchIds: ['zoom-1'] }]);
+  });
+
+  it('confirming repeats the request with exactly the held versions the server named', async () => {
+    mockInstall([makeJsonResponse(heldBody(), false, 409), makeJsonResponse({ commandId: 'c1', commandStatus: 'queued', patchCount: 1 })]);
+    render(<DevicePatchStatusTab deviceId={deviceId} osType="windows" />);
+    fireEvent.click(await screen.findByLabelText('Install Zoom Workplace'));
+    fireEvent.click(await screen.findByTestId('confirm-install-patches'));
+    fireEvent.click(await screen.findByTestId('held-install-confirm'));
+
+    await waitFor(() => expect(installBodies()).toHaveLength(2));
+    expect(installBodies()[1]).toEqual({ patchIds: ['zoom-1'], confirmHeld: [{ patchId: 'zoom-1', version: '6.4.1.1234' }] });
+    await waitFor(() => expect(screen.queryByTestId('held-install-dialog')).toBeNull());
+  });
+
+  it('cancelling sends nothing more', async () => {
+    mockInstall([makeJsonResponse(heldBody(), false, 409)]);
+    render(<DevicePatchStatusTab deviceId={deviceId} osType="windows" />);
+    fireEvent.click(await screen.findByLabelText('Install Zoom Workplace'));
+    fireEvent.click(await screen.findByTestId('confirm-install-patches'));
+    await screen.findByTestId('held-install-dialog');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByTestId('held-install-dialog')).toBeNull());
+    expect(installBodies()).toHaveLength(1);
+  });
+
+  it('the batch install confirms the same way and resends every patch id', async () => {
+    mockInstall([makeJsonResponse(heldBody(), false, 409), makeJsonResponse({ commandId: 'c1', commandStatus: 'queued', patchCount: 1 })]);
+    render(<DevicePatchStatusTab deviceId={deviceId} osType="windows" />);
+    fireEvent.click(await screen.findByRole('button', { name: /Install 3rd-party patches \(1\)/i }));
+    fireEvent.click(await screen.findByTestId('confirm-install-patches'));
+    fireEvent.click(await screen.findByTestId('held-install-confirm'));
+
+    await waitFor(() => expect(installBodies()).toHaveLength(2));
+    expect(installBodies()[1]).toEqual({ patchIds: ['zoom-1'], confirmHeld: [{ patchId: 'zoom-1', version: '6.4.1.1234' }] });
+  });
+
+  it('shows a notice with no override when the agent is too old to check holds', async () => {
+    mockInstall([
+      makeJsonResponse({ error: 'old', code: 'agent_too_old_for_held_package', held: [{ patchId: 'zoom-1', packageId: 'Zoom.Zoom', version: null, reasonCode: 'removes_app', expiresAt: null }] }, false, 409),
+    ]);
+    render(<DevicePatchStatusTab deviceId={deviceId} osType="windows" />);
+    fireEvent.click(await screen.findByLabelText('Install Zoom Workplace'));
+    fireEvent.click(await screen.findByTestId('confirm-install-patches'));
+    const notice = await screen.findByTestId('held-install-agent-too-old');
+    expect(notice.textContent).toMatch(/update the agent/i);
+    expect(screen.queryByTestId('held-install-dialog')).toBeNull();
+    expect(screen.queryByTestId('held-install-confirm')).toBeNull();
+    expect(installBodies()).toHaveLength(1);
+  });
+
+  it('a refusal that names no confirmable version shows the server message instead of a dialog that cannot help', async () => {
+    mockInstall([makeJsonResponse({ error: 'A version of a package in this install is held', code: 'held_version', held: [] }, false, 409)]);
+    render(<DevicePatchStatusTab deviceId={deviceId} osType="windows" />);
+    fireEvent.click(await screen.findByLabelText('Install Zoom Workplace'));
+    fireEvent.click(await screen.findByTestId('confirm-install-patches'));
+    await screen.findByText('A version of a package in this install is held');
+    expect(screen.queryByTestId('held-install-dialog')).toBeNull();
+    expect(installBodies()).toHaveLength(1);
+  });
+
+  it('lists only the held versions the tech can confirm when the refusal also names an entry with no version', async () => {
+    mockInstall([
+      makeJsonResponse(heldBody(), false, 409),
+    ]);
+    const body = heldBody();
+    body.held.push({ patchId: 'zoom-1', packageId: 'Other.Pkg', version: null as unknown as string, reasonCode: 'removes_app', expiresAt: null });
+    fetchWithAuthMock.mockReset();
+    const answers = [makeJsonResponse(body, false, 409), makeJsonResponse({ commandId: 'c1', commandStatus: 'queued', patchCount: 1 })];
+    fetchWithAuthMock.mockImplementation(async (url: string) =>
+      typeof url === 'string' && url.includes('/patches/install') ? (answers.shift() as Response) : makeJsonResponse(patchData));
+    render(<DevicePatchStatusTab deviceId={deviceId} osType="windows" />);
+    fireEvent.click(await screen.findByLabelText('Install Zoom Workplace'));
+    fireEvent.click(await screen.findByTestId('confirm-install-patches'));
+    const dialog = await screen.findByTestId('held-install-dialog');
+    expect(dialog.querySelectorAll('li')).toHaveLength(1);
+    expect(dialog.textContent).not.toContain('Other.Pkg');
+  });
+
+  it('when the confirmed request is refused again as agent too old, shows the notice and no second dialog', async () => {
+    mockInstall([
+      makeJsonResponse(heldBody(), false, 409),
+      makeJsonResponse({ error: 'old', code: 'agent_too_old_for_held_package', held: [] }, false, 409),
+    ]);
+    render(<DevicePatchStatusTab deviceId={deviceId} osType="windows" />);
+    fireEvent.click(await screen.findByLabelText('Install Zoom Workplace'));
+    fireEvent.click(await screen.findByTestId('confirm-install-patches'));
+    fireEvent.click(await screen.findByTestId('held-install-confirm'));
+    await screen.findByTestId('held-install-agent-too-old');
+    expect(screen.queryByTestId('held-install-dialog')).toBeNull();
+    expect(installBodies()).toHaveLength(2);
   });
 });

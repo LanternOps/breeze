@@ -1,11 +1,12 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import { ArrowLeft, FileText } from 'lucide-react';
-import ReportBuilder, { type ReportBuilderFormValues } from './ReportBuilder';
+import ReportBuilder from './ReportBuilder';
+import { refusalReason, requestPreview, rowsKey, type GenerateReportRequest } from './previewRequest';
 import ReportPreview from './ReportPreview';
 import type { ReportType } from './ReportsList';
-import { exportReport, getBrowserTimezone } from './reportExport';
-import { fetchWithAuth } from '../../stores/auth';
+import { exportReport, getBrowserTimezone, type ReportDeviceGroups } from './reportExport';
 import { useTranslation } from 'react-i18next';
+import { showToast } from '../shared/Toast';
 
 type ReportData = {
   type: ReportType;
@@ -13,6 +14,14 @@ type ReportData = {
   generatedAt: string;
   data: Record<string, unknown>;
 };
+
+/** Preview shows the first rows of the full report; Generate brings all of them. */
+const PREVIEW_ROWS = 50;
+
+function holdsFirstRowsOnly({ data }: ReportData): boolean {
+  const { rows, rowCount } = data as { rows?: unknown[]; rowCount?: number };
+  return rowCount !== undefined && (rows?.length ?? 0) < rowCount;
+}
 
 type ReportBuilderPageProps = {
   timezone?: string;
@@ -25,50 +34,108 @@ export default function ReportBuilderPage({ timezone }: ReportBuilderPageProps =
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string>();
 
-  const handlePreview = useCallback(async (values: ReportBuilderFormValues) => {
+  // What the form stands for now, and the request in flight. A result is shown
+  // only for the choices it was made with: another choice removes it, and only
+  // the latest request may fill the page.
+  const currentRef = useRef<GenerateReportRequest | null>(null);
+  const previewRowsRef = useRef<number | undefined>(PREVIEW_ROWS);
+  const cancelRef = useRef<() => void>(() => {});
+  useEffect(() => () => cancelRef.current(), []);
+
+  const cancelRequest = useCallback(() => {
+    cancelRef.current();
+    cancelRef.current = () => {};
+    setLoading(false);
+  }, []);
+
+  /** Null when it failed, which the page then says, or when nobody waits for it any more. */
+  const requestReport = useCallback(async (request: GenerateReportRequest): Promise<ReportData | null> => {
+    cancelRequest();
+    const sent = requestPreview(request);
+    let live = true;
+    cancelRef.current = () => {
+      live = false;
+      sent.cancel();
+    };
     setLoading(true);
     setError(undefined);
     try {
-      const response = await fetchWithAuth('/reports/generate', {
-        method: 'POST',
-        body: JSON.stringify({
-          type: values.type,
-          config: {
-            dateRange: values.dateRange,
-            filters: values.filters
-          },
-          format: values.format
-        })
-      });
+      const response = await sent.response;
 
       if (!response.ok) {
-        throw new Error(t('reports.reportBuilderPage.errors.generateReportPreview'));
+        throw new Error(
+          refusalReason(response.status, await response.json().catch(() => null)) ?? t('reports.reportBuilderPage.errors.generateReportPreview')
+        );
       }
 
-      const data = await response.json();
+      const data = (await response.json()) as ReportData;
+      if (!live) return null;
+      previewRowsRef.current = request.previewRows;
       setPreviewData(data);
+      return data;
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('reports.reportBuilderPage.errors.generatePreview'));
+      if (live) setError(err instanceof Error ? err.message : t('reports.reportBuilderPage.errors.generatePreview'));
+      return null;
     } finally {
-      setLoading(false);
+      if (live) setLoading(false);
     }
-  }, [t]);
+  }, [t, cancelRequest]);
 
-  const handleSubmit = useCallback(async (values: ReportBuilderFormValues) => {
-    // For ad-hoc mode, generate and show the result
-    await handlePreview(values);
-  }, [handlePreview]);
+  const handleRequestChange = useCallback((request: GenerateReportRequest | null) => {
+    const before = currentRef.current;
+    currentRef.current = request;
+    if ((before && rowsKey(before)) === (request && rowsKey(request))) return;
+    cancelRequest();
+    setPreviewData(null);
+    setError(undefined);
+  }, [cancelRequest]);
+
+  const handlePreview = useCallback(
+    async (request: GenerateReportRequest) => {
+      previewRowsRef.current = PREVIEW_ROWS;
+      await requestReport({ ...request, previewRows: PREVIEW_ROWS });
+    },
+    [requestReport]
+  );
+
+  // The builder already generated the report (with its org and full config);
+  // show that result instead of requesting it a second time.
+  const handleSubmit = useCallback((generated?: unknown, request?: GenerateReportRequest) => {
+    const current = currentRef.current;
+    // The choices changed while it was made.
+    if (request && (!current || rowsKey(request) !== rowsKey(current))) return;
+    cancelRequest();
+    previewRowsRef.current = undefined;
+    setError(undefined);
+    if (generated) setPreviewData(generated as ReportData);
+  }, [cancelRequest]);
 
   const handleExport = useCallback(async (format: 'csv' | 'pdf' | 'excel') => {
     if (!previewData) return;
 
     try {
-      const rows = (previewData.data as { rows?: unknown[] })?.rows ?? [];
-      await exportReport(rows, { format, reportType: previewData.type, timezone: effectiveTimezone });
+      // A file holds the whole report, never the first rows of a preview.
+      let report = previewData;
+      if (previewRowsRef.current !== undefined && holdsFirstRowsOnly(previewData)) {
+        if (!currentRef.current) return;
+        const whole = await requestReport({ ...currentRef.current, format });
+        if (!whole) return;
+        report = whole;
+      }
+      const data = report.data as { rows?: unknown[]; deviceGroups?: ReportDeviceGroups } | undefined;
+      const saved = await exportReport(data?.rows ?? [], {
+        format,
+        reportType: report.type,
+        timezone: effectiveTimezone,
+        deviceGroups: data?.deviceGroups,
+      });
+      if (format === 'pdf' && saved === 'csv') {
+        showToast({ type: 'info', message: t('reports.reportsList.notes.pdfTooLarge') });
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : t('reports.reportBuilderPage.errors.exportFailed'));
     }
-  }, [previewData, effectiveTimezone, t]);
+  }, [previewData, requestReport, effectiveTimezone, t]);
 
   return (
     <div className="space-y-6">
@@ -88,7 +155,8 @@ export default function ReportBuilderPage({ timezone }: ReportBuilderPageProps =
         </div>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-2">
+      {/* Stacked, not side by side: half the page is too narrow for the form (#13685). */}
+      <div className="grid grid-cols-1 gap-6">
         {/* Builder Section */}
         <div className="rounded-lg border bg-card p-6 shadow-xs">
           <div className="flex items-center gap-2 mb-6">
@@ -100,6 +168,8 @@ export default function ReportBuilderPage({ timezone }: ReportBuilderPageProps =
             mode="adhoc"
             onSubmit={handleSubmit}
             onPreview={handlePreview}
+            onRequestChange={handleRequestChange}
+            onGenerateStart={cancelRequest}
           />
         </div>
 
@@ -110,16 +180,8 @@ export default function ReportBuilderPage({ timezone }: ReportBuilderPageProps =
             loading={loading}
             error={error}
             onRefresh={() => {
-              if (previewData) {
-                // Re-fetch with same parameters
-                handlePreview({
-                  type: previewData.type,
-                  dateRange: { preset: 'last_30_days' },
-                  filters: {},
-                  schedule: 'one_time',
-                  format: previewData.format as 'csv' | 'pdf' | 'excel'
-                });
-              }
+              // The report that the form stands for now, as far as it was shown.
+              if (currentRef.current) void requestReport({ ...currentRef.current, previewRows: previewRowsRef.current });
             }}
             onExport={handleExport}
             timezone={effectiveTimezone}

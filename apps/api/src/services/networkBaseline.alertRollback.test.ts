@@ -11,15 +11,21 @@ const { dbMock, createSourcedAlertMock, updateSet } = vi.hoisted(() => {
     updateSet,
     createSourcedAlertMock: vi.fn(),
     dbMock: {
-      select: vi.fn(() => ({
-        from: () => ({ where: () => ({ limit: () => Promise.resolve([]) }) }),
-      })),
+      // The event's linked device is read back first (it must still be in the
+      // event's org); every later read (the alert template) finds nothing.
+      select: vi.fn()
+        .mockImplementationOnce(() => ({
+          from: () => ({ where: () => ({ limit: () => Promise.resolve([{ id: 'device-1' }]) }) }),
+        }))
+        .mockImplementation(() => ({
+          from: () => ({ where: () => ({ limit: () => Promise.resolve([]) }) }),
+        })),
       update: vi.fn(() => ({ set: updateSet })),
     },
   };
 });
 
-vi.mock('../db', () => ({ db: dbMock }));
+vi.mock('../db', () => ({ db: dbMock, withDbTransactionIfHeld: <T>(fn: () => T) => fn() }));
 vi.mock('./alertService', () => ({ createSourcedAlert: createSourcedAlertMock }));
 
 import { createNetworkChangeAlert } from './networkBaseline';

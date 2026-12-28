@@ -23,7 +23,12 @@ vi.mock('../db/schema', () => ({
     osType: 'devices.osType',
     osVersion: 'devices.osVersion',
   },
+  sites: {
+    id: 'sites.id',
+    orgId: 'sites.orgId',
+  },
   softwareInventory: {
+    orgId: 'softwareInventory.orgId',
     deviceId: 'softwareInventory.deviceId',
     name: 'softwareInventory.name',
     vendor: 'softwareInventory.vendor',
@@ -154,14 +159,6 @@ function setMultiOrgAuth(scope: 'partner' | 'system', orgIds: string[] | null) {
   });
 }
 
-function mockPolicyStatusMap(rows: any[] = []) {
-  vi.mocked(db.select).mockReturnValueOnce({
-    from: vi.fn().mockReturnValue({
-      where: vi.fn().mockResolvedValue(rows),
-    }),
-  } as any);
-}
-
 function mockDrilldownCount(rows: any[], whereArgs: unknown[]) {
   vi.mocked(db.select).mockReturnValueOnce({
     from: vi.fn().mockReturnValue({
@@ -194,6 +191,16 @@ function mockDrilldownRows(rows: any[], whereArgs: unknown[]) {
   } as any);
 }
 
+function mockSiteLookup(rows: Array<{ id: string; orgId: string }>) {
+  vi.mocked(db.select).mockReturnValueOnce({
+    from: vi.fn().mockReturnValue({
+      where: vi.fn().mockReturnValue({
+        limit: vi.fn().mockResolvedValue(rows),
+      }),
+    }),
+  } as any);
+}
+
 describe('softwareInventoryRoutes site-scope reads', () => {
   let app: Hono;
 
@@ -219,7 +226,6 @@ describe('softwareInventoryRoutes site-scope reads', () => {
             version_data: [{ version: '122.0', device_id: DEVICE_ALLOWED }],
           },
         ] as any);
-      mockPolicyStatusMap();
 
       const res = await app.request('/software-inventory', {
         method: 'GET',
@@ -253,7 +259,6 @@ describe('softwareInventoryRoutes site-scope reads', () => {
             ],
           },
         ] as any);
-      mockPolicyStatusMap();
 
       const res = await app.request('/software-inventory', {
         method: 'GET',
@@ -281,7 +286,6 @@ describe('softwareInventoryRoutes site-scope reads', () => {
       vi.mocked(db.execute)
         .mockResolvedValueOnce([{ total: '1' }] as any)
         .mockResolvedValueOnce([FIREFOX_ROW] as any);
-      mockPolicyStatusMap();
 
       const res = await app.request('/software-inventory', {
         method: 'GET',
@@ -302,7 +306,6 @@ describe('softwareInventoryRoutes site-scope reads', () => {
       vi.mocked(db.execute)
         .mockResolvedValueOnce([{ total: '1' }] as any)
         .mockResolvedValueOnce([FIREFOX_ROW] as any);
-      mockPolicyStatusMap();
 
       const res = await app.request('/software-inventory', {
         method: 'GET',
@@ -317,7 +320,6 @@ describe('softwareInventoryRoutes site-scope reads', () => {
       vi.mocked(db.execute)
         .mockResolvedValueOnce([{ total: '1' }] as any)
         .mockResolvedValueOnce([FIREFOX_ROW] as any);
-      mockPolicyStatusMap();
 
       const res = await app.request(`/software-inventory?orgId=${ORG_A}`, {
         method: 'GET',
@@ -403,6 +405,144 @@ describe('softwareInventoryRoutes site-scope reads', () => {
       expect(whereArgs).toHaveLength(2);
       for (const where of whereArgs) {
         expect(dumpSql(where)).not.toContain('devices.siteId');
+      }
+    });
+  });
+  describe('?siteId= filter (one site)', () => {
+    const FIREFOX_ROW = {
+      name: 'Firefox',
+      vendor: 'Mozilla',
+      device_count: '1',
+      first_seen: null,
+      last_seen: null,
+      version_data: [{ version: '122.0', device_id: DEVICE_ALLOWED }],
+    };
+
+    it.each([
+      ['/software-inventory?siteId=not-a-uuid'],
+      ['/software-inventory/Firefox/devices?siteId=not-a-uuid'],
+    ])('rejects a non-uuid siteId with 400 (%s)', async (url) => {
+      const res = await app.request(url, { headers: { Authorization: 'Bearer token' } });
+
+      expect(res.status).toBe(400);
+      expect(db.select).not.toHaveBeenCalled();
+      expect(db.execute).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['/software-inventory', [SITE_ALLOWED]],
+      ['/software-inventory', []],
+      ['/software-inventory/Firefox/devices', [SITE_ALLOWED]],
+      ['/software-inventory/Firefox/devices', []],
+    ] as const)('403 for a site outside allowedSiteIds on %s (%j), before any read', async (path, allowed) => {
+      setAuth([...allowed]);
+      const res = await app.request(`${path}?siteId=${SITE_DENIED}`, {
+        headers: { Authorization: 'Bearer token' },
+      });
+
+      expect(res.status).toBe(403);
+      expect(db.select).not.toHaveBeenCalled();
+      expect(db.execute).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['/software-inventory'],
+      ['/software-inventory/Firefox/devices'],
+    ])('404 for a site the request context cannot see (%s)', async (path) => {
+      mockSiteLookup([]);
+      const res = await app.request(`${path}?siteId=${SITE_ALLOWED}`, {
+        headers: { Authorization: 'Bearer token' },
+      });
+
+      expect(res.status).toBe(404);
+      expect(db.select).toHaveBeenCalledTimes(1);
+      expect(db.execute).not.toHaveBeenCalled();
+    });
+
+    it('404 when the site belongs to an organization the caller cannot access', async () => {
+      setMultiOrgAuth('partner', [ORG_A]);
+      mockSiteLookup([{ id: SITE_ALLOWED, orgId: ORG_FOREIGN }]);
+      const res = await app.request(`/software-inventory?siteId=${SITE_ALLOWED}`, {
+        headers: { Authorization: 'Bearer token' },
+      });
+
+      expect(res.status).toBe(404);
+      expect(db.execute).not.toHaveBeenCalled();
+    });
+
+    it('404 when the site is not in the requested orgId', async () => {
+      setMultiOrgAuth('partner', [ORG_A, ORG_B]);
+      mockSiteLookup([{ id: SITE_ALLOWED, orgId: ORG_B }]);
+      const res = await app.request(`/software-inventory?orgId=${ORG_A}&siteId=${SITE_ALLOWED}`, {
+        headers: { Authorization: 'Bearer token' },
+      });
+
+      expect(res.status).toBe(404);
+      expect(db.execute).not.toHaveBeenCalled();
+    });
+
+    it('filters the list count and rows by the site and its organization', async () => {
+      setMultiOrgAuth('partner', [ORG_A, ORG_B]);
+      mockSiteLookup([{ id: SITE_ALLOWED, orgId: ORG_B }]);
+      vi.mocked(db.execute)
+        .mockResolvedValueOnce([{ total: '1' }] as any)
+        .mockResolvedValueOnce([FIREFOX_ROW] as any);
+
+      const res = await app.request(`/software-inventory?siteId=${SITE_ALLOWED}`, {
+        headers: { Authorization: 'Bearer token' },
+      });
+
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.data).toEqual([expect.objectContaining({ name: 'Firefox', deviceCount: 1 })]);
+      // Raw SQL interpolates the table mocks, so column names prove nothing
+      // here; the bound values do. ORG_B appears once from the caller's org
+      // condition and once each for the device and inventory-row org pins.
+      for (const call of vi.mocked(db.execute).mock.calls) {
+        const rendered = dumpSql(call[0]);
+        expect(rendered).toContain(SITE_ALLOWED);
+        expect(rendered.split(ORG_B).length - 1).toBeGreaterThanOrEqual(3);
+      }
+    });
+
+    it('a restricted caller naming an allowed site gets that site only', async () => {
+      setAuth([SITE_ALLOWED, SITE_DENIED]);
+      mockSiteLookup([{ id: SITE_ALLOWED, orgId: ORG_ID }]);
+      vi.mocked(db.execute)
+        .mockResolvedValueOnce([{ total: '1' }] as any)
+        .mockResolvedValueOnce([FIREFOX_ROW] as any);
+
+      const res = await app.request(`/software-inventory?siteId=${SITE_ALLOWED}`, {
+        headers: { Authorization: 'Bearer token' },
+      });
+
+      expect(res.status).toBe(200);
+      const listSql = dumpSql(vi.mocked(db.execute).mock.calls[1]?.[0]);
+      expect(listSql).toContain(SITE_ALLOWED);
+      expect(listSql).toContain(ORG_ID);
+    });
+
+    it('filters the drill-down count and rows by the site and its organization', async () => {
+      mockSiteLookup([{ id: SITE_ALLOWED, orgId: ORG_ID }]);
+      const whereArgs: unknown[] = [];
+      mockDrilldownCount([{ count: 1 }], whereArgs);
+      mockDrilldownRows([{ deviceId: DEVICE_ALLOWED, hostname: 'allowed-device' }], whereArgs);
+
+      const res = await app.request(`/software-inventory/Firefox/devices?siteId=${SITE_ALLOWED}`, {
+        headers: { Authorization: 'Bearer token' },
+      });
+
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({ pagination: { total: 1 } });
+      expect(whereArgs).toHaveLength(2);
+      for (const where of whereArgs) {
+        const rendered = dumpSql(where);
+        expect(rendered).toContain('devices.siteId');
+        expect(rendered).toContain(SITE_ALLOWED);
+        expect(rendered).toContain('softwareInventory.orgId');
+        expect(rendered).toContain('devices.orgId');
+        // Both the device's and the inventory row's organization are pinned.
+        expect(rendered.split(ORG_ID).length - 1).toBeGreaterThanOrEqual(2);
       }
     });
   });

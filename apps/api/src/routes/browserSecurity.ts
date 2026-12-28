@@ -10,6 +10,7 @@ import {
 } from '../db/schema';
 import { devices } from '../db/schema/devices';
 import { authMiddleware, requirePermission, requireScope, type AuthContext } from '../middleware/auth';
+import { deprecatedRoute } from '../middleware/deprecatedRoute';
 import { triggerBrowserPolicyEvaluation } from '../jobs/browserSecurityJobs';
 import { writeRouteAudit } from '../services/auditEvents';
 import { PERMISSIONS, canAccessSite, type UserPermissions } from '../services/permissions';
@@ -17,6 +18,8 @@ import { PERMISSIONS, canAccessSite, type UserPermissions } from '../services/pe
 export const browserSecurityRoutes = new Hono();
 
 browserSecurityRoutes.use('*', authMiddleware);
+// Announced for removal (breaking-changes.json). This router owns its mount.
+browserSecurityRoutes.use('*', deprecatedRoute('browser-security-endpoints'));
 browserSecurityRoutes.use('*', requireScope('organization', 'partner', 'system'));
 
 // Resolve the device IDs a site-restricted caller may read within their org,

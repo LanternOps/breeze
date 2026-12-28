@@ -59,8 +59,21 @@ vi.mock('../db', () => ({
   },
 }));
 
+// Per-org jobs select only live tenants: the shared predicate is mocked to a
+// sentinel so each test can prove the org-selection WHERE carries it.
+const LIVE_TENANT = vi.hoisted(() => ({ marker: 'live-tenant-predicate' }));
+// A per-org child rechecks its tenant's liveness itself; tests choose the answer.
+const isLiveTenantOrgMock = vi.hoisted(() => vi.fn(async (_executor: unknown, _orgId: string) => true));
+vi.mock('../services/partnerFanoutOrgs', () => ({ orgIsLiveTenant: vi.fn(() => LIVE_TENANT), isLiveTenantOrg: isLiveTenantOrgMock }));
+function carriesLiveTenant(node: unknown, seen = new Set<unknown>()): boolean {
+  if (node === LIVE_TENANT) return true;
+  if (!node || typeof node !== 'object' || seen.has(node)) return false;
+  seen.add(node);
+  return Object.values(node as Record<string, unknown>).some((value) => carriesLiveTenant(value, seen));
+}
+
 vi.mock('../db/schema', () => ({
-  devices: { orgId: 'devices.orgId', status: 'devices.status' },
+  devices: { id: 'devices.id', orgId: 'devices.orgId', status: 'devices.status' },
 }));
 
 vi.mock('../services/reliabilityScoring', () => ({
@@ -175,6 +188,13 @@ describe('enqueueDeviceReliabilityComputation', () => {
     expect(workerOptionsCalls.at(-1)?.concurrency).toBe(2);
   });
 
+  it('selects only orgs that are live under a live partner', async () => {
+    createReliabilityWorker();
+    await workerProcessors[0]!({ data: { type: 'scan-orgs' } });
+    expect(whereMock).toHaveBeenCalled();
+    expect(whereMock.mock.calls.every(([where]) => carriesLiveTenant(where))).toBe(true);
+  });
+
   it('uses worker execution time when scheduled scans fan out org recompute jobs', async () => {
     vi.setSystemTime(new Date('2026-03-31T02:00:00.000Z'));
     createReliabilityWorker();
@@ -221,5 +241,55 @@ describe('enqueueDeviceReliabilityComputation', () => {
 
     expect(depthAtRead).toBe(1);
     expect(depthAtEnqueue).toEqual([0]);
+  });
+
+  it('a compute-org job for a tenant that is no longer live computes nothing, checked inside its system context', async () => {
+    const { computeAndPersistOrgReliability } = await import('../services/reliabilityScoring');
+    vi.mocked(computeAndPersistOrgReliability).mockClear();
+    let depthAtCheck = -1;
+    isLiveTenantOrgMock.mockImplementationOnce(async () => { depthAtCheck = dbCtx.depth; return false; });
+    createReliabilityWorker();
+
+    const result = await workerProcessors[0]!({ data: { type: 'compute-org', orgId: 'org-1', queuedAt: '2026-03-31T12:00:00.000Z' } });
+
+    expect(isLiveTenantOrgMock).toHaveBeenCalledWith(expect.anything(), 'org-1');
+    expect(depthAtCheck).toBe(1);
+    expect(computeAndPersistOrgReliability).not.toHaveBeenCalled();
+    expect(result).toEqual({ orgId: 'org-1', devicesComputed: 0, devicesFailed: 0, skipped: 'tenant_inactive' });
+  });
+
+  function deviceLookup(rows: unknown[]) {
+    const limit = vi.fn(async () => rows);
+    return { from: vi.fn(() => ({ where: vi.fn(() => ({ limit })) })) };
+  }
+
+  it('a compute-device job for a device whose tenant is no longer live computes nothing, checked inside its system context', async () => {
+    const { computeAndPersistDeviceReliability } = await import('../services/reliabilityScoring');
+    vi.mocked(computeAndPersistDeviceReliability).mockClear();
+    selectMock.mockReturnValueOnce(deviceLookup([{ orgId: 'org-1' }]));
+    isLiveTenantOrgMock.mockClear();
+    let depthAtCheck = -1;
+    isLiveTenantOrgMock.mockImplementationOnce(async () => { depthAtCheck = dbCtx.depth; return false; });
+    createReliabilityWorker();
+
+    const result = await workerProcessors[0]!({ data: { type: 'compute-device', deviceId: 'device-1' } });
+
+    expect(isLiveTenantOrgMock).toHaveBeenCalledWith(expect.anything(), 'org-1');
+    expect(depthAtCheck).toBe(1);
+    expect(computeAndPersistDeviceReliability).not.toHaveBeenCalled();
+    expect(result).toEqual({ deviceId: 'device-1', computed: false, skipped: 'tenant_inactive' });
+  });
+
+  it('a compute-device job for a live tenant computes the device', async () => {
+    const { computeAndPersistDeviceReliability } = await import('../services/reliabilityScoring');
+    vi.mocked(computeAndPersistDeviceReliability).mockReset().mockResolvedValue(true);
+    selectMock.mockReturnValueOnce(deviceLookup([{ orgId: 'org-1' }]));
+    isLiveTenantOrgMock.mockResolvedValueOnce(true);
+    createReliabilityWorker();
+
+    const result = await workerProcessors[0]!({ data: { type: 'compute-device', deviceId: 'device-1' } });
+
+    expect(computeAndPersistDeviceReliability).toHaveBeenCalledWith('device-1');
+    expect(result).toEqual({ deviceId: 'device-1', computed: true });
   });
 });

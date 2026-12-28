@@ -2,13 +2,13 @@ import { AI_SYSTEM_PROMPT_BASE, AI_SYSTEM_PROMPT_TAIL } from './aiAgentSystemPro
 import { AI_SYSTEM_PROMPT_DIAGNOSIS } from './aiAgentDiagnosisPrompt';
 import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { AI_TOOL_DOMAINS, AI_TOOL_DOMAIN_LABELS, AI_RECORD_KINDS, type AiPageContext } from '@breeze/shared';
+import { AI_TOOL_DOMAINS, AI_TOOL_DOMAIN_LABELS, AI_RECORD_KINDS, HIDDEN_FEATURE_KEYS, type AiPageContext } from '@breeze/shared';
 import './aiTools'; // populates the registry
-import { getAllRegisteredToolNames } from './aiTools';
+import { getAllRegisteredToolNamesIncludingHidden } from './aiTools';
 import { buildBreezeSdkTools, listChatSurfaceToolNames } from './aiAgentSdkTools';
 import {
   composeStaticSystemPrompt, DOMAIN_NOTES, DOMAIN_VOCABULARY, listToolIndex, MAX_INLINE_ACTIONS, pageContextToolDomains,
-  renderAlwaysOnIndex, renderDomainBlock, renderPageContextToolBlocks, renderToolIndexByDomain, resolveToolIndexMode,
+  renderAlwaysOnIndex, renderDomainBlock, renderDomainNote, renderMcpDomainIndex, renderPageContextToolBlocks, renderToolIndexByDomain, resolveToolIndexMode,
 } from './aiToolIndex';
 
 const PAGE_FIXTURES = {
@@ -38,6 +38,14 @@ const COVERAGE_BURNDOWN_TOOLS = [
   ['AI agents', 'list_ai_agent_runs'],
   ['AI agents', 'get_ai_agent_run'],
 ] as const;
+
+describe('integrations vocabulary', () => {
+  // Cloud Backup is a hidden feature (feature maturity registry, c2c_backup); its tools leave the
+  // chat surface while hidden, so the always-on index does not name it either.
+  it('does not name cloud-to-cloud backup', () => {
+    expect(DOMAIN_VOCABULARY.integrations.toLowerCase()).not.toContain('cloud-to-cloud');
+  });
+});
 
 describe('A-W06 tool discoverability', () => {
   it.each(COVERAGE_BURNDOWN_TOOLS)('renders %s tool %s under its domain', (label, name) => {
@@ -102,7 +110,7 @@ describe('renderToolIndexByDomain (A-W02)', () => {
     ['get_vulnerability_report', 'get_security_posture'],
   ])('only mentions available tools in restricted indexes: %j', (...subset) => {
     const restricted = renderToolIndexByDomain(subset);
-    const registered = new Set(getAllRegisteredToolNames());
+    const registered = new Set(getAllRegisteredToolNamesIncludingHidden());
     const mentioned = restricted.match(/\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b/g) ?? [];
     expect(mentioned.filter((token) => registered.has(token) && !subset.includes(token))).toEqual([]);
     expect(restricted).toContain('no vulnerabilities');
@@ -140,7 +148,7 @@ describe('renderToolIndexByDomain (A-W02)', () => {
   // index ceiling. Renderer only — the names stay in each tool's schema.
   it('inlines up to 7 action names and collapses 8+ to a count', () => {
     expect(MAX_INLINE_ACTIONS).toBe(7);
-    const all = listToolIndex(getAllRegisteredToolNames());
+    const all = listToolIndex(getAllRegisteredToolNamesIncludingHidden());
     // No registered tool has exactly 7 actions today, so pin the largest one
     // that still inlines; the constant assertion above covers the boundary.
     const inline = all.filter((e) => e.actions.length > 0 && e.actions.length <= 7)
@@ -269,7 +277,7 @@ function isActionToken(text: string, token: string): boolean {
  * shows up on the OFF side.
  */
 describe('the generated index tracks env-gated tool declarations (A-W02 review fix)', () => {
-  const registered = new Set(getAllRegisteredToolNames());
+  const registered = new Set(getAllRegisteredToolNamesIncludingHidden());
   const fakeAuth = () => { throw new Error('must not invoke tool handlers'); };
 
   function declaredNames(): Set<string> {
@@ -387,7 +395,7 @@ const DOMAIN_BLOCK_BUDGET_BYTES = 2 * 1024;
 const bytes = (s: string) => Buffer.byteLength(s, 'utf8');
 
 describe('W19 lazy chat tool index (#10065)', () => {
-  const registered = new Set(getAllRegisteredToolNames());
+  const registered = new Set(getAllRegisteredToolNamesIncludingHidden());
   const names = listChatSurfaceToolNames();
   const simulated = [...names, ...FIXTURE_W03_W04];
   const alwaysOn = renderAlwaysOnIndex(names);
@@ -396,7 +404,14 @@ describe('W19 lazy chat tool index (#10065)', () => {
     expect(FIXTURE_W03_W04).toHaveLength(0);
     expect(W03_W04_WIRED).toHaveLength(38);
     expect(W03_W04_WIRED.filter((n) => !registered.has(n)), 'renamed or removed tool').toEqual([]);
-    expect(W03_W04_WIRED.filter((n) => !names.includes(n)), 'not chat-declared').toEqual([]);
+    // Tools owned by a hidden feature (feature maturity registry) are chat-declared once previewed.
+    vi.stubEnv('BREEZE_PREVIEW_FEATURES', HIDDEN_FEATURE_KEYS.join(','));
+    try {
+      const declared = listChatSurfaceToolNames();
+      expect(W03_W04_WIRED.filter((n) => !declared.includes(n)), 'not chat-declared').toEqual([]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
     expect(listToolIndex(W03_W04_WIRED).map((e) => e.name).sort()).toEqual([...W03_W04_WIRED].sort());
   });
 
@@ -419,16 +434,16 @@ describe('W19 lazy chat tool index (#10065)', () => {
   // W5 PR C (#5220, orchestrator amendment 6): flow tools (`flow__<slug>`)
   // are per-session dynamic descriptors, never rendered into the static
   // always-on index or any domain block. With FLOWS_ENABLED=true the
-  // always-on index stays at W04's measured 2,494 B and the scripts block is
+  // always-on index stays at the measured 2,528 B and the scripts block is
   // unchanged by any number of flow tools.
-  it('flow tools never enter the index: always-on 2,551 B with flows on, blocks unchanged', () => {
+  it('flow tools never enter the index: always-on 2,528 B with flows on, blocks unchanged', () => {
     vi.stubEnv('FLOWS_ENABLED', 'true');
     try {
       const flagOnNames = listChatSurfaceToolNames();
       expect(flagOnNames.some((n) => n.startsWith('flow__'))).toBe(false);
       const flowNames = ['flow__disk_cleanup', 'flow__sweep_offline', 'flow__weekly_report'];
       const withFlows = [...flagOnNames, ...flowNames];
-      expect(bytes(renderAlwaysOnIndex(flagOnNames))).toBe(2551);
+      expect(bytes(renderAlwaysOnIndex(flagOnNames))).toBe(2528);
       expect(renderAlwaysOnIndex(withFlows)).toBe(renderAlwaysOnIndex(flagOnNames));
       expect(renderDomainBlock('scripts', withFlows)).toBe(renderDomainBlock('scripts', flagOnNames));
       expect(renderToolIndexByDomain(withFlows)).not.toMatch(/flow__/);
@@ -484,6 +499,8 @@ describe('W19 lazy chat tool index (#10065)', () => {
     const lines = alwaysOn.split('\n').filter((line) => line.startsWith('- **'));
     expect(lines).toEqual(present.map((d) => `- **${AI_TOOL_DOMAIN_LABELS[d]}**: ${DOMAIN_VOCABULARY[d]}`));
     expect(Object.keys(DOMAIN_VOCABULARY).sort()).toEqual([...AI_TOOL_DOMAINS].sort());
+    expect(DOMAIN_VOCABULARY.devices).toContain('saved filters');
+    expect(DOMAIN_VOCABULARY.admin).not.toContain('saved filters');
     expect(alwaysOn).toMatch(/ToolSearch/);
     expect(alwaysOn).toMatch(/select:/);
   });
@@ -545,5 +562,44 @@ describe('W19 lazy chat tool index (#10065)', () => {
     [undefined, 'lazy'], ['', 'lazy'], ['lazy', 'lazy'], ['full', 'full'], [' FULL ', 'full'], ['off', 'lazy'],
   ] as const)('AI_TOOL_INDEX=%j resolves to %s', (value, mode) => {
     expect(resolveToolIndexMode(value === undefined ? {} : { AI_TOOL_INDEX: value })).toBe(mode);
+  });
+});
+
+// #12427: the external MCP server's progressive-mode index shares the
+// vocabulary and notes but has its own bound (the chat index is pinned above).
+describe('renderMcpDomainIndex (#12427)', () => {
+  const everything = new Set(getAllRegisteredToolNamesIncludingHidden());
+  const MCP_INDEX_BUDGET_BYTES = 2560;
+
+  it('one label + vocabulary line per requested domain, in domain order, no tool lists and no ToolSearch guidance', () => {
+    const text = renderMcpDomainIndex(['devices', 'core'], everything);
+    const lines = text.split('\n').filter((l) => l.startsWith('- **'));
+    expect(lines).toEqual([
+      `- **${AI_TOOL_DOMAIN_LABELS.core}**: ${DOMAIN_VOCABULARY.core}`,
+      `- **${AI_TOOL_DOMAIN_LABELS.devices}**: ${DOMAIN_VOCABULARY.devices}`,
+    ]);
+    expect(text).not.toMatch(/ToolSearch|## /);
+  });
+
+  it('bound: every domain, every tool listable, every flag on → ≤ 2560 bytes', () => {
+    stubAllFlagsOn();
+    try {
+      expect(bytes(renderMcpDomainIndex([...AI_TOOL_DOMAINS], new Set(getAllRegisteredToolNamesIncludingHidden())))).toBeLessThanOrEqual(MCP_INDEX_BUDGET_BYTES);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('B1-MCP: a tool joining a domain the caller already has changes the index by 0 bytes', () => {
+    const before = renderMcpDomainIndex(['patching', 'scripts'], everything);
+    expect(renderMcpDomainIndex(['patching', 'scripts'], new Set([...everything, 'manage_fixture_widgets']))).toBe(before);
+  });
+
+  it('a note sentence naming an unlistable tool is dropped, through the shared renderDomainNote', () => {
+    const only = new Set(['manage_patches']);
+    const text = renderMcpDomainIndex(['patching'], only);
+    expect(text).toContain(renderDomainNote('patching', only));
+    expect(text).not.toMatch(/get_security_posture|manage_update_rings|manage_policy_feature_link/);
+    expect(renderMcpDomainIndex(['patching'], everything)).toContain('manage_update_rings');
   });
 });

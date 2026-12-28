@@ -1,5 +1,6 @@
 import { showToast } from '../components/shared/Toast';
-import { extractApiError, isApiFailure } from './apiError';
+import { isApiFailure } from './apiError';
+import { apiErrorMessage } from './apiErrorMessage';
 import { dispatchTrustDenied, isTrustDenial } from './trustProbation';
 import { i18n } from './i18n';
 
@@ -55,6 +56,34 @@ export interface RunActionOptions<T> {
    * 409 as "the worker is already syncing this row" (#7386).
    */
   suppressErrorToast?: (status: number, code: string | undefined, body?: unknown) => boolean;
+  /**
+   * Opt in to showing WHY `request()` rejected (network failure, timeout, or an
+   * error the request thunk threw) as the toast's detail line under the
+   * `errorFallback` headline. Off by default: most thunks are a bare fetch whose
+   * rejection message ("Failed to fetch") adds nothing. Intended for multi-step
+   * thunks (the chunked package upload) that throw a message naming the failed
+   * step. Only the first line is shown, capped, and never a stack; an
+   * AbortError is a caller-driven cancel and gets no detail. `ActionError`
+   * still carries the fallback message and status 0 either way.
+   */
+  showRequestErrorDetail?: boolean;
+  /**
+   * Applied to every message this action shows, at the moment it is shown: a
+   * page that has moved on since can say what the message is about. The thrown
+   * `ActionError` keeps the plain message.
+   */
+  toastText?: (message: string) => string;
+}
+
+const REQUEST_ERROR_DETAIL_MAX = 200;
+
+function requestErrorDetail(err: unknown): string | undefined {
+  if (!(err instanceof Error) || err.name === 'AbortError') return undefined;
+  const firstLine = err.message.split('\n')[0]?.trim();
+  if (!firstLine) return undefined;
+  return firstLine.length > REQUEST_ERROR_DETAIL_MAX
+    ? `${firstLine.slice(0, REQUEST_ERROR_DETAIL_MAX - 1)}…`
+    : firstLine;
 }
 
 function isZodValidationFailure(data: unknown): boolean {
@@ -89,13 +118,33 @@ function isZodValidationFailure(data: unknown): boolean {
   return Array.isArray(body.issues);
 }
 
+const failureListeners = new Set<() => void>();
+
+/** Calls `listener` after every action that failed or was refused, whichever
+ *  control started it. Returns the unsubscribe function. */
+export function onActionFailed(listener: () => void): () => void {
+  failureListeners.add(listener);
+  return () => { failureListeners.delete(listener); };
+}
+
 export async function runAction<T = unknown>(opts: RunActionOptions<T>): Promise<T> {
+  try {
+    return await performAction(opts);
+  } catch (err) {
+    failureListeners.forEach((listener) => listener());
+    throw err;
+  }
+}
+
+async function performAction<T>(opts: RunActionOptions<T>): Promise<T> {
+  const text = opts.toastText ?? ((message: string) => message);
   let response: Response;
   try {
     response = await opts.request();
-  } catch {
+  } catch (err) {
     if (!opts.suppressErrorToast?.(0, undefined)) {
-      showToast({ message: opts.errorFallback, type: 'error' });
+      const detail = opts.showRequestErrorDetail ? requestErrorDetail(err) : undefined;
+      showToast({ message: text(opts.errorFallback), ...(detail !== undefined ? { detail } : {}), type: 'error' });
     }
     throw new ActionError(opts.errorFallback, 0);
   }
@@ -126,7 +175,9 @@ export async function runAction<T = unknown>(opts: RunActionOptions<T>): Promise
   }
 
   if (isApiFailure(data, response.status)) {
-    let message = extractApiError(data, opts.errorFallback);
+    // The translation of the answer's `code` when there is one, else the server's text.
+    // Before the `friendly` hook, so a per-call friendly() still overrides it.
+    let message = apiErrorMessage(data, opts.errorFallback);
     const code = (data && typeof data === 'object'
       ? (data as Record<string, unknown>).code
       : undefined) as string | undefined;
@@ -138,14 +189,6 @@ export async function runAction<T = unknown>(opts: RunActionOptions<T>): Promise
       ? (data as Record<string, unknown>).error
       : undefined);
     const friendlyKey = code ?? (typeof errorToken === 'string' ? errorToken : undefined);
-    // Additive i18n by error code (Phase-3 Task 3): when the API rides a `code`
-    // and we have an `errors:<CODE>` translation loaded, use it as the default
-    // message. Falls through to server prose when the key is absent. Placed
-    // BEFORE the `friendly` hook so a per-call friendly() still overrides it.
-    // i18n-dynamic: code is a runtime value, keyUsage can't scan it statically.
-    if (code && i18n.exists(`errors:${code}`)) {
-      message = i18n.t(/* i18n-dynamic */ `errors:${code}`);
-    }
     let friendlyApplied = false;
     if (friendlyKey && opts.friendly) {
       const friendly = opts.friendly(friendlyKey, message, data);
@@ -187,9 +230,9 @@ export async function runAction<T = unknown>(opts: RunActionOptions<T>): Promise
       // it — the banner isn't mounted on this page — fall back to the
       // normal error toast so the failure is never silent.
       const handled = dispatchTrustDenied(data);
-      if (!handled) showToast({ message, ...(detail !== undefined ? { detail } : {}), type: 'error' });
+      if (!handled) showToast({ message: text(message), ...(detail !== undefined ? { detail } : {}), type: 'error' });
     } else {
-      showToast({ message, ...(detail !== undefined ? { detail } : {}), type: 'error' });
+      showToast({ message: text(message), ...(detail !== undefined ? { detail } : {}), type: 'error' });
     }
     throw new ActionError(message, response.status, code, data);
   }
@@ -199,7 +242,7 @@ export async function runAction<T = unknown>(opts: RunActionOptions<T>): Promise
     result = (opts.parseSuccess ? opts.parseSuccess(data) : (data as T));
   } catch {
     if (!opts.suppressErrorToast?.(response.status, undefined, data)) {
-      showToast({ message: opts.errorFallback, type: 'error' });
+      showToast({ message: text(opts.errorFallback), type: 'error' });
     }
     throw new ActionError(opts.errorFallback, response.status);
   }
@@ -215,9 +258,15 @@ export async function runAction<T = unknown>(opts: RunActionOptions<T>): Promise
       console.error('[runAction] successMessage formatter threw; using generic success toast', e);
       msg = 'Done';
     }
-    if (msg) showToast({ message: msg, type: 'success' });
+    if (msg) showToast({ message: text(msg), type: 'success' });
   }
   return result;
+}
+
+/** The action may have happened although it failed here: no answer came, or the
+ *  server broke off. The caller reads the truth before it offers it again. */
+export function mayHaveHappened(err: unknown): boolean {
+  return !(err instanceof ActionError) || err.status === 0 || err.status >= 500;
 }
 
 /** Standard catch handler for runAction callers: 401s are handled by the auth

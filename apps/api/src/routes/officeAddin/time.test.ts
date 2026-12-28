@@ -12,6 +12,7 @@ type AuthState = {
   accessibleOrgIds: string[] | null;
   manageBilling?: boolean;
   billingProfilesRead?: boolean;
+  timeEntriesWrite?: boolean;
   deniedCapabilities?: string[];
 };
 
@@ -41,6 +42,7 @@ vi.mock('../../middleware/officeAddinTechAuth', () => ({
         permissions: [
           ...(authRef.current.manageBilling ? [{ resource: 'time_entries', action: 'manage_billing' }] : []),
           ...(authRef.current.billingProfilesRead ? [{ resource: 'billing_profiles', action: 'read' }] : []),
+          ...(authRef.current.timeEntriesWrite ? [{ resource: 'time_entries', action: 'write' }] : []),
         ],
       },
       canAccessOrg: (orgId: string) => accessibleOrgIds === null || accessibleOrgIds.includes(orgId),
@@ -348,6 +350,22 @@ describe('POST /time/log', () => {
     expect(body.error).not.toMatch(/received Date/i);
   });
 
+  // The same limits as an entry from the web: an invoice bills these minutes.
+  it.each([
+    ['more than 24 hours', '2026-08-15T09:00:00Z', '2026-08-16T09:00:01Z', 'endedAt: A time entry can be at most 24 hours long'],
+    ['a start in the future', '2999-08-15T09:00:00Z', '2999-08-15T10:00:00Z', 'startedAt cannot be in the future'],
+    ['a start before 2000', '1999-08-15T09:00:00Z', '1999-08-15T10:00:00Z', 'startedAt cannot be before 2000-01-01'],
+  ])('refuses %s with a message the add-in can show', async (_what, startedAt, endedAt, message) => {
+    const res = await makeApp().request('/time/log', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ ticketId: TICKET_ID, description: 'x', startedAt, endedAt }),
+    });
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toContain(message);
+    expect(hoisted.createTimeEntry).not.toHaveBeenCalled();
+  });
+
   it('maps a generic TimeEntryServiceError status/code through to JSON', async () => {
     hoisted.createTimeEntry.mockRejectedValue(
       new TimeEntryServiceError('Ticket must belong to the same partner', 400, 'TICKET_WRONG_PARTNER')
@@ -499,7 +517,21 @@ describe('GET /time/work-types (#4628 W04)', () => {
     expect(hoisted.listWorkTypes).not.toHaveBeenCalled();
   });
 
-  it('403s a technician without billing_profiles:read, the same gate as the web picker', async () => {
+  // #13584: a technician who logs time picks a work type without any billing
+  // grant, the same gate as the web picker's id + name read.
+  it('returns id + name to a technician with time_entries:write and no billing_profiles:read', async () => {
+    authRef.current.timeEntriesWrite = true;
+    hoisted.listWorkTypes.mockResolvedValue([
+      { id: 'wt-1', name: 'Remote', isActive: true, sortOrder: 1, isAfterHours: true, partnerId: PARTNER_ID },
+    ]);
+    const res = await makeApp().request('/time/work-types');
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ workTypes: [{ id: 'wt-1', name: 'Remote' }] });
+    expect(hoisted.listWorkTypes).toHaveBeenCalledWith(PARTNER_ID);
+  });
+
+  it('403s a technician with neither time_entries:write nor billing_profiles:read, the same gate as the web picker', async () => {
+    authRef.current.manageBilling = true;
     const res = await makeApp().request('/time/work-types');
     expect(res.status).toBe(403);
     expect(hoisted.listWorkTypes).not.toHaveBeenCalled();

@@ -78,5 +78,21 @@ describe('per-tab enforced flag is gone (#9790 W4, spec §5.1)', () => {
     expect(TAB_BY_KEY.defaults.enforced).toBeUndefined();
     expect(ALL_TABS.filter(t => 'enforced' in t).map(t => t.key)).toEqual([]);
   });
-});
 
+  it('drops a tab whose feature is hidden and not previewed; keeps beta tabs', () => {
+    const fixture = [
+      {
+        ...TAB_GROUPS[0]!,
+        tabs: [
+          { ...TAB_GROUPS[0]!.tabs[0]!, key: 'company' as const, feature: 'asset_circuits' as const },
+          { ...TAB_GROUPS[0]!.tabs[1]!, key: 'regional' as const, feature: 'pam' as const },
+        ],
+      },
+    ];
+    const keys = (previewFeatures?: readonly string[]) =>
+      visibleTabGroups({ sendingDomains: true, callerVerification: true, previewFeatures }, fixture).flatMap(g => g.tabs.map(t => t.key));
+    expect(keys()).toEqual(['regional']);
+    expect(keys([])).toEqual(['regional']);
+    expect(keys(['asset_circuits'])).toEqual(['company', 'regional']);
+  });
+});

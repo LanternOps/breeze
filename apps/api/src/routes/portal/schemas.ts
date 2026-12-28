@@ -131,8 +131,13 @@ export const PORTAL_REDIS_KEYS = {
   oidcState: (hash: string) => `portal:oidc:state:${hash}`,
   /** Entra tenant proof-run link (W4), keyed by sha256(run token); TTL 72 h. */
   entraProofRun: (hash: string) => `portal:entra:proof-run:${hash}`,
-  /** Self-registration link (W6), keyed by sha256(raw token); TTL 1800 s. */
-  selfRegisterToken: (hash: string) => `portal:self-register:${hash}`,
+  /**
+   * Self-registration link (W6), keyed by sha256(raw token); TTL 1800 s. The
+   * value is sealed by the API (serverSealedGrant `portal-self-register`), so
+   * it carries the `sealed:` segment a release before sealing never reads
+   * (that release used `portal:self-register:<hash>` for a plain value).
+   */
+  selfRegisterToken: (hash: string) => `portal:self-register:sealed:${hash}`,
   rlAttempts: PORTAL_RATE_LIMIT_REDIS_KEYS.attempts,
   rlBlock: PORTAL_RATE_LIMIT_REDIS_KEYS.block,
 };

@@ -98,7 +98,7 @@ describe('FlowDraftCard', () => {
     render(<FlowDraftCard flow={payload().flow as never} validation={payload().validation as never} />);
     const card = screen.getByTestId('flow-draft-card');
     expect(card.textContent).toContain('Nightly offline report');
-    expect(card.textContent).toContain('0 2 * * *');
+    expect(card.textContent).toContain('daily 02:00');
     const steps = within(card).getAllByTestId(/^flow-step-[abc]$/);
     expect(steps).toHaveLength(3);
     expect(within(steps[2]).getByTestId('flow-step-c-tier').textContent).toContain('2');
@@ -110,5 +110,29 @@ describe('FlowDraftCard', () => {
     const p = payload('not-a-uuid/../x');
     render(<FlowDraftCard flow={p.flow as never} validation={p.validation as never} />);
     expect(screen.queryByTestId('flow-draft-review')).toBeNull();
+  });
+});
+
+describe('FlowDraftCard — a document with several triggers (#13824)', () => {
+  const v2 = (triggers: unknown) => {
+    const out = { saved: true, ...payload() } as { flow: { definition: Record<string, unknown> } };
+    const { trigger: _v1, ...rest } = out.flow.definition;
+    out.flow.definition = { ...rest, version: 2, quietPeriodMinutes: 60, triggers };
+    return out;
+  };
+
+  it('shows every trigger', () => {
+    const parsed = parseFlowToolResult('draft_flow', v2([
+      { id: '11111111-1111-4111-8111-000000000001', kind: 'schedule', cron: '15 6 * * *', timezone: 'UTC' },
+      { id: '11111111-1111-4111-8111-000000000002', kind: 'event', eventType: 'device.online', filter: {} },
+    ]))!;
+    render(<FlowDraftCard {...parsed} />);
+    const card = screen.getByTestId('flow-draft-card');
+    expect(card).toHaveTextContent('daily 06:15');
+    expect(card).toHaveTextContent('Device Online');
+  });
+
+  it('a malformed triggers list falls back to the default card', () => {
+    for (const bad of ['x', [null], [{ id: 1 }]]) expect(parseFlowToolResult('draft_flow', v2(bad))).toBeNull();
   });
 });

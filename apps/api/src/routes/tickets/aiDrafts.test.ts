@@ -32,6 +32,7 @@ vi.mock('../../middleware/auth', async () => ({
   },
   requirePermission: () => async (_c: any, next: any) => next(),
   requireMfa: () => async (_c: any, next: any) => next(),
+  requireInteractiveSession: () => async (_c: any, next: any) => next(),
   siteAccessCheck: (await vi.importActual<typeof import('../../middleware/auth')>('../../middleware/auth')).siteAccessCheck,
 }));
 
@@ -58,17 +59,34 @@ vi.mock('../../services/aiTicketProposal', () => ({
   getLatestTicketProposal: getLatestTicketProposalMock,
 }));
 
+// W07 (#4176): the send-as-AI service and the card withdrawal.
+const w07 = vi.hoisted(() => ({
+  loadTicketReplyStates: vi.fn(),
+  sendDraftAsAi: vi.fn(),
+  cancelOfferedReplyIntent: vi.fn(),
+  runOutside: vi.fn(),
+  draftIntentRows: [] as unknown[],
+}));
+vi.mock('../../services/ticketReply/sendAsAi', () => {
+  // A local stand-in: importing the real module pulls in the approvals decide core.
+  class SendAsAiError extends Error {
+    constructor(readonly status: number, readonly body: Record<string, unknown>) { super(String(body.error)); }
+  }
+  return { SendAsAiError, loadTicketReplyStates: w07.loadTicketReplyStates, sendDraftAsAi: w07.sendDraftAsAi };
+});
+vi.mock('../../services/ticketReply/cancelOfferedReply', () => ({ cancelOfferedReplyIntent: w07.cancelOfferedReplyIntent }));
+
 // getScopedTicketOr404 is mocked directly above, so the underlying db chain it
 // would otherwise hit never runs in these tests — this stub only needs to
 // satisfy module resolution for the other files pulled in transitively.
 vi.mock('../../db', () => ({
-  runOutsideDbContext: (fn: () => unknown) => fn(),
+  runOutsideDbContext: (fn: () => unknown) => { w07.runOutside(); return fn(); },
   withSystemDbAccessContext: (fn: () => unknown) => fn(),
   db: {
     select: vi.fn(() => ({
       from: vi.fn(() => ({
         where: vi.fn(() => ({
-          limit: vi.fn(() => Promise.resolve([])),
+          limit: vi.fn(() => Promise.resolve(w07.draftIntentRows)),
         })),
       })),
     })),
@@ -91,6 +109,8 @@ function jsonHeaders() {
 
 function resetAuth() {
   vi.clearAllMocks();
+  w07.draftIntentRows = [];
+  w07.loadTicketReplyStates.mockResolvedValue({});
   authRef.current = {
     scope: 'partner',
     user: { id: 'u-1', name: 'Tess Tech', email: 'tess@msp.example', isPlatformAdmin: false },
@@ -229,7 +249,8 @@ describe('POST /tickets/:id/ai-drafts/:draftId/discard', () => {
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.data).toEqual({ id: DRAFT_ID });
-    expect(discardTicketDraftMock).toHaveBeenCalledWith(TICKET_ID, DRAFT_ID);
+    // W01 (#12384): the session actor is passed so the outcome records who discarded it.
+    expect(discardTicketDraftMock).toHaveBeenCalledWith(TICKET_ID, DRAFT_ID, expect.objectContaining({ kind: 'user' }));
   });
 
   it('404s when the draft does not exist', async () => {
@@ -351,5 +372,115 @@ describe('POST /tickets/:id/ai-proposal/post-note (#4211)', () => {
 
     expect(res.status).toBe(404);
     expect(postProposalNoteMock).not.toHaveBeenCalled();
+  });
+});
+
+// W07 (#4176, W00 C8): "Send as AI assistant".
+describe('W07: the AI reply card on the drafts routes', () => {
+  beforeEach(resetAuth);
+  const INTENT = 'dddddddd-1111-4222-8333-444455556666';
+  const ROW = 'eeeeeeee-1111-4222-8333-444455556666';
+  const SHOWN_BODY = JSON.stringify({ body: 'Which printer?' });
+  const state = { mode: 'review', offeredIntentId: INTENT, viewerApprovalRequestId: ROW, canSendAsAi: true, recipient: 'requester@example.com', disclosureLine: 'AI assistant · x', lastHold: null };
+
+  it('the list carries replyState on reply drafts only', async () => {
+    getScopedTicketOr404Mock.mockResolvedValue(STUB_TICKET);
+    listActiveTicketDraftsMock.mockResolvedValue([
+      { id: DRAFT_ID, kind: 'reply', content: 'Hi', createdAt: new Date(), runId: null },
+      { id: RUN_ID, kind: 'resolution_note', content: 'Fixed', createdAt: new Date(), runId: null },
+    ]);
+    w07.loadTicketReplyStates.mockResolvedValue({ [DRAFT_ID]: state });
+    const res = await ticketsRoutes.request(`/${TICKET_ID}/ai-drafts`);
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.data[0].replyState).toEqual(state);
+    expect(body.data[1]).not.toHaveProperty('replyState');
+    expect(w07.loadTicketReplyStates).toHaveBeenCalledWith(authRef.current, { id: TICKET_ID, orgId: 'org-1' }, [DRAFT_ID]);
+  });
+
+  it('send-as-ai answers 200 pending, and mints and decides outside the request context', async () => {
+    getScopedTicketOr404Mock.mockResolvedValue(STUB_TICKET);
+    w07.sendDraftAsAi.mockResolvedValue({ sent: false, pending: true, intentId: INTENT });
+    const res = await ticketsRoutes.request(`/${TICKET_ID}/ai-drafts/${DRAFT_ID}/send-as-ai`, {
+      method: 'POST', headers: jsonHeaders(), body: JSON.stringify({ body: 'Edited text.' }),
+    });
+    expect(res.status).toBe(200);
+    expect((await res.json()).data).toEqual({ sent: false, pending: true, intentId: INTENT });
+    expect(w07.runOutside).toHaveBeenCalled();
+    expect(w07.sendDraftAsAi).toHaveBeenCalledWith(authRef.current, { id: TICKET_ID, orgId: 'org-1' }, DRAFT_ID, 'Edited text.', {});
+  });
+
+  it('a hold is a 200 outcome, not an error', async () => {
+    getScopedTicketOr404Mock.mockResolvedValue(STUB_TICKET);
+    w07.sendDraftAsAi.mockResolvedValue({ sent: false, hold: 'reply_sensitive_topic' });
+    const res = await ticketsRoutes.request(`/${TICKET_ID}/ai-drafts/${DRAFT_ID}/send-as-ai`, { method: 'POST', headers: jsonHeaders(), body: SHOWN_BODY });
+    expect(res.status).toBe(200);
+    expect((await res.json()).data).toEqual({ sent: false, hold: 'reply_sensitive_topic' });
+  });
+
+  it('the route answers 403 step_up_required with approvalRequestId', async () => {
+    getScopedTicketOr404Mock.mockResolvedValue(STUB_TICKET);
+    w07.sendDraftAsAi.mockResolvedValue({ sent: false, stepUpRequired: true, requiredLevel: 3, approvalRequestId: ROW });
+    const res = await ticketsRoutes.request(`/${TICKET_ID}/ai-drafts/${DRAFT_ID}/send-as-ai`, { method: 'POST', headers: jsonHeaders(), body: SHOWN_BODY });
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: 'step_up_required', requiredLevel: 3, approvalRequestId: ROW });
+  });
+
+  it('400 for a malformed proof or grant, before any work', async () => {
+    getScopedTicketOr404Mock.mockResolvedValue(STUB_TICKET);
+    for (const body of [{ body: 'x', proof: { nope: true } }, { body: 'x', stepUpGrantId: 'not-a-uuid' }, { body: 'x', revision: 1 }]) {
+      const res = await ticketsRoutes.request(`/${TICKET_ID}/ai-drafts/${DRAFT_ID}/send-as-ai`, { method: 'POST', headers: jsonHeaders(), body: JSON.stringify(body) });
+      expect(res.status).toBe(400);
+    }
+    expect(w07.sendDraftAsAi).not.toHaveBeenCalled();
+  });
+
+  it('400 when the request carries no text: a send always names the text it publishes', async () => {
+    getScopedTicketOr404Mock.mockResolvedValue(STUB_TICKET);
+    for (const body of [{}, { body: '   ' }, { editedBody: 'Edited text.' }, { proof: { type: 'mobile_hw_key', deviceId: 'd', signature: 's', nonce: 'n' } }]) {
+      const res = await ticketsRoutes.request(`/${TICKET_ID}/ai-drafts/${DRAFT_ID}/send-as-ai`, { method: 'POST', headers: jsonHeaders(), body: JSON.stringify(body) });
+      expect(res.status).toBe(400);
+    }
+    expect(w07.sendDraftAsAi).not.toHaveBeenCalled();
+  });
+
+  it('a non-approver gets the service\'s 403', async () => {
+    getScopedTicketOr404Mock.mockResolvedValue(STUB_TICKET);
+    const { SendAsAiError } = await import('../../services/ticketReply/sendAsAi');
+    w07.sendDraftAsAi.mockRejectedValue(new SendAsAiError(403, { error: 'not_an_approver' }));
+    const res = await ticketsRoutes.request(`/${TICKET_ID}/ai-drafts/${DRAFT_ID}/send-as-ai`, { method: 'POST', headers: jsonHeaders(), body: SHOWN_BODY });
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: 'not_an_approver' });
+  });
+
+  it('send-as-ai 404s out of scope', async () => {
+    getScopedTicketOr404Mock.mockResolvedValue(null);
+    const res = await ticketsRoutes.request(`/${TICKET_ID}/ai-drafts/${DRAFT_ID}/send-as-ai`, { method: 'POST', headers: jsonHeaders(), body: SHOWN_BODY });
+    expect(res.status).toBe(404);
+    expect(w07.sendDraftAsAi).not.toHaveBeenCalled();
+  });
+
+  it('"Send as me" withdraws the offered AI card; a draft without one withdraws nothing', async () => {
+    getScopedTicketOr404Mock.mockResolvedValue(STUB_TICKET);
+    sendTicketDraftMock.mockResolvedValue({ comment: { id: COMMENT_ID }, firstResponseStamped: true });
+    w07.draftIntentRows = [{ intentId: INTENT }];
+    let res = await ticketsRoutes.request(`/${TICKET_ID}/ai-drafts/${DRAFT_ID}/send`, { method: 'POST', headers: jsonHeaders(), body: '{}' });
+    expect(res.status).toBe(200);
+    expect(w07.cancelOfferedReplyIntent).toHaveBeenCalledWith(INTENT);
+
+    w07.cancelOfferedReplyIntent.mockClear();
+    w07.draftIntentRows = [{ intentId: null }];
+    res = await ticketsRoutes.request(`/${TICKET_ID}/ai-drafts/${DRAFT_ID}/send`, { method: 'POST', headers: jsonHeaders(), body: '{}' });
+    expect(res.status).toBe(200);
+    expect(w07.cancelOfferedReplyIntent).not.toHaveBeenCalled();
+  });
+
+  it('a failed "Send as me" leaves the offered card standing', async () => {
+    getScopedTicketOr404Mock.mockResolvedValue(STUB_TICKET);
+    sendTicketDraftMock.mockRejectedValue(new TicketServiceError('Draft is no longer active', 409));
+    w07.draftIntentRows = [{ intentId: INTENT }];
+    const res = await ticketsRoutes.request(`/${TICKET_ID}/ai-drafts/${DRAFT_ID}/send`, { method: 'POST', headers: jsonHeaders(), body: '{}' });
+    expect(res.status).toBe(409);
+    expect(w07.cancelOfferedReplyIntent).not.toHaveBeenCalled();
   });
 });

@@ -18,7 +18,7 @@ import { createConfigPolicy, assignPolicy, addFeatureLink } from '../../configur
 import { assignmentForRule } from '../ruleConversionService';
 import { resolveLegacyDeliveryBaseline } from './legacyDeliveryBaseline';
 import { getRedis } from '../../redis';
-import { computeEquivalence, applyProposalInTx, type EquivalenceProposal, signatureMapForLegacy, signatureMapForMonitors, diffSignatureSets } from './equivalence';
+import { computeEquivalence, applyProposalInTx, type ConversionWriteOptions, type EquivalenceProposal, signatureMapForLegacy, signatureMapForMonitors, diffSignatureSets } from './equivalence';
 import { resolveDeviceIdsForPolicy, resolveLegacyBaseline, type DbExecutor } from './legacyBaseline';
 import { loadPolicySources, type PolicySources } from './loadSources';
 import { canonical, mapStandaloneRule, monitorSignature, mapAutomationResponses, mapInlineRule, mapWatch, mergeResponseProposals, previewHash, sha, type MappingResult } from './mapping';
@@ -408,7 +408,7 @@ function assertPartner(partnerId: string, auth: AuthContext) {
     || (auth.scope !== 'system' && auth.partnerId !== partnerId)) throw new ConversionError('partner_wide_denied', 'Full partner access required');
 }
 class PartnerPreviewRollback extends Error { }
-async function partnerPlanInTx(partnerId: string, auth: AuthContext, tx: DbExecutor, expectedHash?: string, opts: PartnerConversionOptions = {}) {
+async function partnerPlanInTx(partnerId: string, auth: AuthContext, tx: DbExecutor, expectedHash?: string, opts: PartnerConversionOptions = {}, write: ConversionWriteOptions = {}) {
   const [partner] = await tx.select({ id: partners.id }).from(partners).where(eq(partners.id, partnerId)).limit(1);
   if (!partner) throw new ConversionError('source_not_found', 'Partner not found');
   await lockConversion(tx, { orgId: null, partnerId });
@@ -474,7 +474,7 @@ async function partnerPlanInTx(partnerId: string, auth: AuthContext, tx: DbExecu
       });
     }
     if (!blocked) {
-      const result = await applyProposalInTx(tx, proposalFrom(preview, sources.policy), auth);
+      const result = await applyProposalInTx(tx, proposalFrom(preview, sources.policy), auth, write);
       conversionIds.push(...result.conversionIds);
     }
   }
@@ -485,7 +485,7 @@ async function partnerPlanInTx(partnerId: string, auth: AuthContext, tx: DbExecu
     if (reason) summary.unconvertible.push({ policyId: null, policyName: null, sourceTable: 'alert_templates', sourceId: template.id, name: template.name, reason });
     else {
       summary.convertible++;
-      const result = await applyTemplateGroupInTx(await loadTemplateGroup(template.id, auth, tx, true), preview.previewHash, auth, tx);
+      const result = await applyTemplateGroupInTx(await loadTemplateGroup(template.id, auth, tx, true), preview.previewHash, auth, tx, write);
       conversionIds.push(result.conversionId);
       rulePairs.push(...result.cooldownPairs);
     }
@@ -519,7 +519,7 @@ export async function previewPartnerConversion(partnerId: string, auth: AuthCont
   assertPartner(partnerId, auth);
   let result: PartnerConversionPreview | undefined;
   try {
-    await inCallerTransaction(auth, async tx => { result = (await partnerPlanInTx(partnerId, auth, tx, undefined, opts)).summary; throw new PartnerPreviewRollback(); });
+    await inCallerTransaction(auth, async tx => { result = (await partnerPlanInTx(partnerId, auth, tx, undefined, opts, { rolledBackTrial: true })).summary; throw new PartnerPreviewRollback(); });
   } catch (error) { if (!(error instanceof PartnerPreviewRollback)) throw error; }
   if (!result) throw new Error('Partner preview failed');
   return result;
@@ -581,7 +581,7 @@ async function loadTemplateGroup(templateId: string, auth: AuthContext, tx: DbEx
 }
 
 async function applyTemplateGroupInTx(group: Awaited<ReturnType<typeof loadTemplateGroup>>, previewHash: string,
-  auth: AuthContext, tx: DbExecutor): Promise<TemplateGroupResult> {
+  auth: AuthContext, tx: DbExecutor, write: ConversionWriteOptions = {}): Promise<TemplateGroupResult> {
   // Re-read all sources in this transaction, including every member, before any ledger write.
   const current = await loadTemplateGroup(group.template.id, auth, tx, true);
   if (sha(canonical(current)) !== sha(canonical(group))) throw new ConversionError('preview_stale', 'Template group changed');
@@ -611,7 +611,9 @@ async function applyTemplateGroupInTx(group: Awaited<ReturnType<typeof loadTempl
       const monitor = await createMonitorDefinition({
         ...proposed, ownerScope: plan.rule.orgId ? 'organization' : 'partner',
         orgId: plan.rule.orgId ?? undefined, recurrenceActions: [], pauseResponsesOnEscalation: true,
-      } as Parameters<typeof createMonitorDefinition>[0], { ...auth, partnerId: plan.rule.partnerId ?? auth.partnerId }, {}, tx);
+      } as Parameters<typeof createMonitorDefinition>[0], { ...auth, partnerId: plan.rule.partnerId ?? auth.partnerId },
+      // The legacy rule's own channels, carried over.
+      { heldDeliveryChannelIds: proposed.deliveryChannelIds, heldActions: proposed.responses, ...write }, tx);
       created.push({ proposed, monitor });
     }
     const link = await addFeatureLink(policy.id, 'monitors', null, {
@@ -720,7 +722,7 @@ async function templateGroupPreviewInTx(templateId: string, auth: AuthContext, t
   if (!blockedBy) {
     try {
       await tx.transaction(async (staged) => {
-        await applyTemplateGroupInTx(group, previewHash, auth, staged);
+        await applyTemplateGroupInTx(group, previewHash, auth, staged, { rolledBackTrial: true });
         for (const device of deviceRows) {
           const after = await policySignatures(device.id, staged);
           for (const detail of diffSignatureSets(signatureMaps.get(device.id)!, after)) equivalence.deltas.push({ deviceId: device.id, detail });

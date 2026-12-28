@@ -240,6 +240,21 @@ describe('aiToolsSLABackup handlers', () => {
     expect(() => JSON.parse(result)).not.toThrow();
   });
 
+  it('update refuses an SLA config of the Quick Support org and writes nothing', async () => {
+    // The config row, then the organization type read by the managed-org check.
+    mockSelectSequence([
+      [{ id: CONFIG_ID, orgId: ORG_ID, targetDevices: [DEVICE_ID], targetGroups: [] }],
+      [{ type: 'quick_support' }],
+    ]);
+    const result = JSON.parse(await toolMap.get('configure_backup_sla')!.handler(
+      { action: 'update', configId: CONFIG_ID, name: 'Updated SLA' },
+      makeAuth(),
+    ));
+    expect(result.code).toBeTruthy();
+    expect(result.error).toMatch(/Quick Support/i);
+    expect(db.update).not.toHaveBeenCalled();
+  });
+
   it('uses orgCondition for org-scoped SLA queries', async () => {
     prepareHandlerMocks('query_backup_sla');
     const auth = makeAuth();
@@ -285,7 +300,7 @@ describe('configure_backup_sla:create write-org resolution (#6667)', () => {
     } as any;
   }
 
-  const CREATE_INPUT = { action: 'create', name: 'Gold SLA', rpoTargetMinutes: 60, rtoTargetMinutes: 120 };
+  const CREATE_INPUT = { action: 'create', name: 'Gold SLA', rpoTargetMinutes: 60, rtoTargetMinutes: 120, targetGroups: ['77777777-7777-4777-8777-777777777777'] };
 
   it('refuses with the ambiguous-org error and inserts nothing when orgId is omitted', async () => {
     const result = JSON.parse(await toolMap.get('configure_backup_sla')!.handler(CREATE_INPUT, multiOrgAuth()));

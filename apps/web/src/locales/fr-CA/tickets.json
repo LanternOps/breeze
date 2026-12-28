@@ -1,4 +1,41 @@
 {
+  "requesterPicker": {
+    "contacts": "Contacts de l’organisation",
+    "contactsFailed": "Impossible de charger les contacts de l’organisation.",
+    "portalUsersFailed": "Impossible de charger les utilisateurs du portail.",
+    "saveContact": "Enregistrer le demandeur comme contact de l’organisation",
+    "saveContactHint": "Une adresse courriel est requise. Aucun compte de portail ni aucune invitation ne sont créés. Si le contact est lié à un compte de portail existant, ce compte peut voir ce billet.",
+    "limitHint": "Jusqu’à 100 contacts de l’organisation sont affichés. Pour un autre contact, saisissez son nom et son courriel manuellement.",
+    "notLinked": "Billet enregistré, mais le demandeur n’a pas pu être associé à un contact accessible unique. Sélectionnez explicitement le contact au besoin."
+  },
+  "ticketReply": {
+    "osAccount": "Compte système",
+    "closeLive": "Quitter le direct et fermer « Réponse au billet »?",
+    "live": "En direct",
+    "notifyHolder": "Cette personne sera avertie.",
+    "stillLive": "Vous êtes toujours en direct sur <ticket/>.",
+    "otherTicket": "un autre billet",
+    "leaveThere": "Quitter le direct sur ce billet",
+    "newTicket": "le nouveau billet",
+    "closed": "Ce billet est fermé.",
+    "merged": "Ce billet a été fusionné avec un autre.",
+    "continued": "La conversation s’est poursuivie dans un autre billet.",
+    "noPermission": "Vous n’avez plus accès à ce billet.",
+    "putAway": "Masquer",
+    "loadFailed": "Impossible de charger ce billet.",
+    "viaAssist": "par l’intermédiaire de Breeze Assist",
+    "open": "Ouvrir le billet",
+    "attachAgain": "Le téléversement de certains fichiers est incomplet. Joignez-les à nouveau avant d’envoyer votre réponse."
+  },
+  "source": {
+    "portal": "Depuis le portail",
+    "email": "Par courriel",
+    "alert": "Depuis une alerte",
+    "manual": "Saisie manuelle",
+    "api": "Par l’API",
+    "ai": "Généré par IA",
+    "assist": "Depuis Breeze Assist"
+  },
   "timesheet": {
     "workTypeColumn": "Type de travail"
   },
@@ -35,9 +72,16 @@
     "button": "Réponse préfabriquée"
   },
   "deviceTicketsTab": {
+    "earlierChats": {
+      "title": "Chats précédents",
+      "empty": "Aucun chat précédent.",
+      "readOnly": "Les chats précédents sont en lecture seule. Sélectionnez « Démarrer le chat » pour lancer une nouvelle conversation.",
+      "ended": "Terminé"
+    },
     "loading": "Chargement des billets...",
     "loadFailed": "Les billets n’ont pas été chargés.",
     "empty": "Aucun billet pour cet appareil.",
+    "newestShown": "Les {{shown}} tickets les plus récents sur {{count}} sont affichés.",
     "status": {
       "new": "Nouveau",
       "open": "Ouvert",
@@ -54,6 +98,10 @@
     }
   },
   "ticketQueueList": {
+    "unreadReplies_one": "{{count}} réponse non lue",
+    "unreadReplies_other": "{{count}} réponses non lues",
+    "emptyUnreadReplies": "Aucun billet ne contient de réponse non lue.",
+    "clearUnreadReplies": "Afficher tous les billets",
     "empty": "Aucun billet ne correspond.",
     "clearFilters": "Effacer les filtres",
     "ariaLabel": "File d’attente pour les billets",
@@ -87,7 +135,8 @@
     "checklistTitle": "Liste de vérification : {{done}} étapes sur {{total}} terminées",
     "merged": "Fusionné",
     "ageTitle": "Ouvert le {{created}} · Mis à jour le {{updated}}",
-    "imported": "Importé"
+    "imported": "Importé",
+    "wantsPerson": "Souhaite parler à une personne"
   },
   "ticketArchivedList": {
     "emptyTitle": "Aucun billet archivé.",
@@ -123,6 +172,13 @@
     }
   },
   "ticketComposer": {
+    "replyVia": {
+      "assist": "Répondre à {{name}} · via Breeze Assist",
+      "email": "Répondre à {{name}} · par courriel"
+    },
+    "pendingSend": "Envoi en cours…",
+    "failedSend": "Échec de l’envoi : {{error}}",
+    "dismissSend": "Fermer",
     "reply": "Réponse",
     "internalNote": "Note interne",
     "internalBanner": "Interne : non visible pour le demandeur",
@@ -156,11 +212,20 @@
     },
     "modeLabel": "Visibilité du commentaire",
     "recipient": {
-      "emails": "Envoyé par courriel à {{recipient}}",
       "none": "Aucun courriel du demandeur au dossier. La réponse est enregistrée dans le billet, sans envoi de courriel."
     }
   },
   "ticketFeed": {
+    "channel": {
+      "assist": "Breeze Assist",
+      "email": "Courriel",
+      "portal": "Portail"
+    },
+    "startedRequest": "{{name}} a ouvert cette demande",
+    "startedRequestUnnamed": "Un technicien a ouvert cette demande",
+    "showEarlier": "Afficher les messages précédents",
+    "aiReplyBadge": "Assistant IA",
+    "aiReplyApprovedBy": "approuvé par {{name}}",
     "empty": "Pas encore d’activité.",
     "commentDeleted": "{{author}} — supprimé",
     "commentFallback": "Un commentaire",
@@ -202,10 +267,13 @@
   },
   "ticketPartsCard": {
     "title": "Pièces",
+    "loadFailed": "Impossible de charger les pièces.",
+    "refreshFailed": "Impossible d’actualiser les pièces. La liste n’est peut-être plus à jour.",
     "empty": "Aucune pièce.",
     "nonBillableSuffix": " · non facturable",
     "marginTitle": "Marge",
-    "deletePrompt": "Supprimer ?",
+    "deleteConfirmTitle": "Supprimer la pièce ?",
+    "deleteConfirmMessage": "{{description}} ({{quantity}} × {{price}}) sera définitivement retiré du billet. Cette action est irréversible.",
     "addPart": "Ajouter une pièce",
     "fromCatalogPrefix": "À partir du catalogue :",
     "unlink": "Dissocier",
@@ -214,6 +282,12 @@
     "unitPrice": "Prix unitaire",
     "costPlaceholder": "Coût (optionnel)",
     "cost": "Coût",
+    "missing": {
+      "description": "Saisissez une description.",
+      "quantity": "Saisissez une quantité supérieure à 0.",
+      "unitPrice": "Saisissez un prix unitaire de 0 ou plus.",
+      "cost": "Saisissez un coût de 0 ou plus, ou laissez vide."
+    },
     "billable": "Facturable",
     "update": "Mettre à jour",
     "toast": {
@@ -226,10 +300,14 @@
       "deleteFailed": "Impossible de supprimer la pièce",
       "deleted": "Pièce supprimée",
       "deleteFailedSentence": "Impossible de supprimer la pièce."
-    }
+    },
+    "linkedUnnamed": "article lié",
+    "catalogUnread": "Le catalogue n'a pas pu être lu. Vous pouvez toujours saisir la pièce à la main."
   },
   "ticketTimeBilling": {
     "title": "Temps et facturation",
+    "loadFailed": "Impossible de charger le temps et la facturation.",
+    "refreshFailed": "Une partie du temps et de la facturation n’a pas pu être chargée. Les informations affichées sont peut-être incomplètes ou obsolètes.",
     "totalTime": "Temps total",
     "billable": "Facturable",
     "timeAmount": "Durée",
@@ -241,6 +319,21 @@
     "startTimer": "Démarrer le minuteur",
     "logTime": "Consigner du temps",
     "minutes": "Minutes",
+    "minutesMissing": "Saisissez les minutes travaillées, 1 ou plus.",
+    "minutesTooMany": "Une entrée peut durer 24 heures au maximum.",
+    "minutesTooLong": "Ce jour peut contenir au maximum {{max}}. Saisissez moins ou modifiez le début.",
+    "day": "Jour travaillé",
+    "dayMissing": "Choisissez le jour où le travail a été fait.",
+    "dayInFuture": "Le jour ne peut pas être dans le futur.",
+    "dayTooEarly": "Choisissez un jour entre le {{from}} et aujourd’hui.",
+    "start": "Début",
+    "startInFuture": "L’entrée se terminerait dans le futur.",
+    "savedSpan": "Sera enregistrée de {{start}} à {{end}}",
+    "endDay": "L’entrée se termine le {{day}}.",
+    "timesheetDay": "La feuille de temps place cette entrée au {{day}}.",
+    "invoiceDay": "Les factures la comptent au {{day}}, le jour où elle se termine.",
+    "chooseTicket": "Billet auquel le temps se rapporte",
+    "ticketMissing": "Choisissez le billet auquel le temps se rapporte.",
     "rate": "Taux horaire",
     "rateWithCurrency": "Taux horaire ({{currency}})",
     "rateInvalid": "Saisissez un taux de 0 ou plus.",
@@ -248,11 +341,16 @@
     "descriptionPlaceholder": "Description (optionnelle)",
     "techFallback": "Technicien",
     "running": "En cours",
+    "entryCount_one": "{{count}} entrée",
+    "entryCount_other": "{{count}} entrées",
+    "entriesShown": "Les {{shown}} entrées les plus récentes sur {{total}}",
+    "showMoreEntries": "Afficher plus d’entrées",
     "toast": {
       "startTimerFailed": "Impossible de démarrer le minuteur.",
       "logFailed": "Impossible d’enregistrer le temps",
       "logged": "Temps enregistré",
       "logFailedSentence": "Impossible de noter le temps.",
+      "notKnown": "Aucune réponse n’est arrivée ; on ignore donc si l’enregistrement a eu lieu. Vérifiez les entrées avant de réessayer.",
       "deleted": "Entrée de temps supprimée",
       "deleteFailed": "Impossible de supprimer l’entrée de temps."
     },
@@ -260,6 +358,7 @@
     "includedMinutes": "{{hours}} h incluses au contrat",
     "laborBreakdown": "{{hours}} h × {{rate}} = {{amount}}",
     "laborRule": "Chaque entrée facture ses minutes arrondies en heures (2 décimales) × son taux.",
+    "noTimeAccess": "Vous n’avez pas l’autorisation de consulter les entrées de temps de ce billet.",
     "missingRateCount_one": "1 entrée n'a pas de taux horaire — non comptée dans le montant ci-dessus",
     "missingRateCount_other": "{{count}} entrées n'ont pas de taux horaire — non comptées dans le montant ci-dessus",
     "deleteEntry": "Supprimer l’entrée de temps de {{duration}} de {{tech}}",
@@ -285,9 +384,16 @@
     "unknownSender": "(expéditeur inconnu)",
     "noSubject": "(sans sujet)",
     "selectOrganization": "Sélectionner une organisation...",
+    "orgsFailed": "Impossible de charger les organisations.",
     "createTicket": "Créer un billet",
     "convertToTicket": "Convertir en billet",
     "dismiss": "Ignorer",
+    "dismissDialog": {
+      "title": "Ignorer ce courriel?",
+      "message": "« {{subject}} » de {{sender}} quitte la file de révision et ne devient pas un billet.",
+      "confirm": "Ignorer le courriel",
+      "notKnown": "Aucune réponse n’est arrivée; on ne sait donc pas si le courriel a été ignoré. La file est relue."
+    },
     "prev": "Précédent",
     "pageOf": "Page {{page}} de {{totalPages}}",
     "pickOrgFirst": "Choisissez d’abord une organisation.",
@@ -319,12 +425,14 @@
     "requesterEmail": "Courriel du demandeur",
     "deviceOptional": "Appareil (optionnel)",
     "category": "Catégorie",
+    "categoriesFailed": "Impossible de charger les catégories.",
     "priority": "Priorité",
     "creating": "Création en cours",
     "createTicket": "Créer un billet",
     "creationFailed": "La création de billets a échoué. Réessayez.",
     "createdToast": "Billet {{number}} créé",
     "startFromForm": "Commencez par un formulaire (optionnel)",
+    "formsFailed": "Impossible de charger les formulaires d’admission.",
     "blankTicketOption": "Billet vierge",
     "priorityOptions": {
       "low": "Faible",
@@ -337,35 +445,53 @@
   "ticketFormFields": {
     "selectPlaceholder": "Sélectionner..."
   },
+  "ticketFilters": {
+    "assignee": "Personne assignée",
+    "assigneeHeld": {
+      "title": "Cet onglet détermine déjà la personne assignée",
+      "description": "Votre filtre indique aussi une personne assignée; rien n’a donc été chargé. Retirez cette condition pour charger la liste. Vos autres filtres et la recherche sont conservés.",
+      "remove": "Retirer le filtre de personne assignée"
+    },
+    "nameNotKnown": "{{field}} : nom inconnu",
+    "refused": {
+      "nested": "Les conditions sur les billets ne peuvent être jointes que par ET, hors d’un groupe",
+      "twice": "La liste accepte une seule condition sur ce champ",
+      "notHere": "La liste des billets ne peut pas être filtrée par ceci"
+    }
+  },
   "ticketsPage": {
+    "unreadReplies": "Réponses non lues",
+    "waitingForTechnician": "En attente d’un technicien",
     "title": "Billets",
+    "siteDevicesTitle": "Billets des appareils de cet emplacement",
     "createTicket": "Créer un billet",
     "reviewQueue": "File de révision",
     "archived": "Archivé",
     "searchPlaceholder": "Rechercher des billets",
-    "filterByPriority": "Filtrer par priorité",
-    "allPriorities": "Toutes les priorités",
-    "filterByCategory": "Filtrer par catégorie",
-    "allCategories": "Toutes les catégories",
     "assigneeLockedTitle": "Cet onglet filtre déjà par personne assignée",
-    "filterByAssignee": "Filtrer par personne assignée",
-    "allAssignees": "Toutes les personnes assignées",
     "sortTickets": "Trier les billets",
     "loadFailed": "Les billets n’ont pas été chargés.",
-    "selectAll": "Sélectionner tout",
+    "selectAll": "Sélectionner les {{count}} affichés",
+    "notOnThisPage_one": "{{count}} n’est pas sur cette page",
+    "notOnThisPage_other": "{{count}} ne sont pas sur cette page",
+    "someNotOnPage_one": "{{count}} d’entre eux n’est pas sur cette page.",
+    "someNotOnPage_other": "{{count}} d’entre eux ne sont pas sur cette page.",
+    "itNotOnPage": "Il n’est pas sur cette page.",
     "selectedCount": "{{count}} sélectionné",
     "selectedCount_one": "{{count}} sélectionné",
     "selectedCount_other": "{{count}} sélectionnés",
     "clearSelection": "Effacer la sélection",
     "noSelection": "Choisissez un billet. Utilisez j/k pour naviguer et Entrée pour développer.",
     "ticketNotInView": "Le billet {{number}} n’est pas dans cette vue.",
+    "ticketNotLoaded": "Le billet {{number}} n’a pas pu être chargé.",
+    "ticketNotOnPage": "Le billet {{number}} n’est pas sur cette page.",
     "movedToClosed": {
       "message": "{{status}} — maintenant sous {{tab}}",
       "view": "Voir dans {{tab}}"
     },
     "ticketingSettings": "Paramètres de billetterie",
     "assignFailed": "Assignation échouée. Réessayez.",
-    "assignedToYou": "Vous a été attribué",
+    "assignedToYou": "Le billet {{number}} vous a été attribué",
     "restoreFailed": "Échec de la restauration. Réessayez.",
     "ticketRestored": "Billet rétabli",
     "tabs": {
@@ -397,8 +523,9 @@
       "closed": "Fermé"
     },
     "empty": {
-      "title": "Pas encore de billets",
-      "description": "Les billets arrivent depuis le portail client, les règles d’alerte et les techniciens. Créez le premier, ou configurez une règle d’alerte pour ouvrir automatiquement les billets."
+      "title": "Aucun billet ouvert",
+      "description": "Les billets résolus et fermés se trouvent sous Fermé. Les nouveaux arrivent depuis le portail client, les règles d’alerte et les techniciens.",
+      "viewClosed": "Afficher les billets fermés"
     },
     "bulk": {
       "assignToAria": "Assignation en bloc à",
@@ -406,6 +533,11 @@
       "unassign": "Désattribuer",
       "setStatusAria": "Définir le statut en bloc",
       "setStatus": "Définir le statut...",
+      "chooseFirst": "Choisissez d’abord une personne ou un statut.",
+      "tooMany": "{{max}} billets au maximum peuvent être modifiés à la fois.",
+      "running": "La dernière modification est encore en cours.",
+      "loading": "La liste est encore en cours de chargement.",
+      "notKnown": "Aucune réponse n’est arrivée; on ne sait donc pas si les billets ont été modifiés. Vérifiez-les avant de réessayer.",
       "updateFailed": "La mise à jour en masse a échoué. Réessayez.",
       "deleteFailed": "La suppression massive a échoué. Réessayez.",
       "updatedPast": "mis à jour",
@@ -427,6 +559,13 @@
         "other": "autres erreurs"
       }
     },
+    "bulkCloseDialog": {
+      "title_one": "Fermer {{count}} billet?",
+      "title_other": "Fermer {{count}} billets?",
+      "message_one": "{{count}} d’entre eux a des étapes de liste de vérification non terminées.",
+      "message_other": "{{count}} d’entre eux ont des étapes de liste de vérification non terminées.",
+      "confirm": "Fermer quand même"
+    },
     "bulkDeleteDialog": {
       "title": "Supprimer {{count}} billet ?",
       "title_one": "Supprimer {{count}} billet ?",
@@ -434,8 +573,6 @@
       "message": "Cela les cache de toutes les files d’attente ; un administrateur peut les restaurer depuis Archivé.",
       "confirm": "Supprimer les billets"
     },
-    "filterByType": "Filtrer par type",
-    "allTypes": "Tous les types",
     "showMerged": "Afficher les fusionnés",
     "shortcutsButton": "Raccourcis",
     "announce": {
@@ -452,9 +589,6 @@
     "importedOnly": "Importés seulement"
   },
   "ticketWorkbench": {
-    "notFound": "Billet non trouvé. Il se peut qu’il ait été supprimé, ou que vous n’y ayez peut-être pas accès.",
-    "loadFailed": "Impossible de charger le billet.",
-    "backToQueue": "Retour à la file d’attente",
     "ticketSubject": "Sujet du billet",
     "subjectEditButton": "Modifier le sujet",
     "openFullPage": "Ouvrir la page entière",
@@ -465,7 +599,8 @@
     "assignee": "Personne assignée",
     "unassigned": "Non attribué",
     "mspStaff": "Personnel du MSP",
-    "assigneeValue": "Personne assignée : {{assignee}} ✕",
+    "assigneeValue": "Responsable : {{assignee}}",
+    "unassignPerson": "Retirer l’attribution à {{assignee}}",
     "source": "Source",
     "dueDate": "Date d’échéance",
     "waitingOn": "En attente",
@@ -493,6 +628,8 @@
     },
     "invoice": {
       "create": "Créer une facture",
+      "totalsLoading": "Les totaux de temps et de facturation du billet sont en cours de chargement.",
+      "totalsNotLoaded": "Impossible de charger les totaux de temps et de facturation du billet. Réessayez d’abord ci-dessus.",
       "creating": "Création…",
       "createFailed": "Impossible de créer une facture à partir de ce billet.",
       "created": "Projet de facture créé",
@@ -504,6 +641,7 @@
       "missingRateHeading": "Entrées de temps sans taux horaire (non facturées — définissez un taux puis recréez la facture) :",
       "missingRateEntry": "{{description}} — {{hours}} h",
       "setRate": "Définir un taux dans la feuille de temps",
+      "setRateFor": "Définir un taux dans la feuille de temps pour {{description}}",
       "heldForHourBlock_one": "{{count}} saisie de temps ({{hours}} heures) est retenue pour la banque d'heures de cette organisation et sera facturée à la clôture de la période de la banque.",
       "heldForHourBlock_other": "{{count}} saisies de temps ({{hours}} heures) sont retenues pour la banque d'heures de cette organisation et seront facturées à la clôture de la période de la banque."
     },
@@ -513,6 +651,8 @@
       "selectOrganization": "Sélectionner une organisation...",
       "confirm": "Déplacer",
       "failed": "Échec du déplacement. Réessayez.",
+      "moved": "Billet déplacé vers {{organization}}",
+      "notKnown": "Aucune réponse n’est arrivée; on ne sait donc pas si le billet a été déplacé. Il est relu.",
       "blockedCurrency": "Ce billet comporte {{timeCount}} entrées de temps non facturées et {{partCount}} pièces non facturées évaluées en {{sourceCurrency}}, mais {{targetOrg}} facture en {{targetCurrency}}. Facturez-les d’abord, ou déplacez quand même : les montants restent en {{sourceCurrency}} et ne peuvent être facturés que sur un brouillon en {{sourceCurrency}}.",
       "acceptCurrency": "Je comprends que ces montants restent en {{sourceCurrency}} et ne sont pas convertis.",
       "moveAnyway": "Déplacer quand même"
@@ -524,11 +664,19 @@
       "pickerLabel": "Billet cible",
       "searchPlaceholder": "Rechercher par numéro ou objet",
       "pickerHint": "Seuls les billets ouverts de cette organisation sont listés, du plus ancien au plus récent.",
+      "pickerHintAll": "Les billets ouverts, résolus et fermés de cette organisation sont listés, les plus anciens en premier.",
+      "includeClosed": "Inclure les billets résolus et fermés",
+      "reopenFirst": "{{number}} est fermé. Rouvrez-le avant de fusionner dedans, afin que les réponses restent bien rattachées.",
+      "reopen": "Rouvrir {{number}}",
+      "reopening": "Réouverture…",
+      "reopened": "{{number}} a été rouvert.",
+      "reopenFailed": "Impossible de rouvrir le billet.",
       "loading": "Chargement des billets…",
-      "candidatesFailed": "Impossible de charger les billets. Fermez la boîte de dialogue et réessayez.",
+      "candidatesFailed": "Impossible de charger les billets.",
       "noCandidates": "Aucun autre billet ouvert dans cette organisation.",
+      "noCandidatesAll": "Aucun autre billet dans cette organisation.",
       "previewLoading": "Vérification de la fusion…",
-      "previewFailed": "Impossible de vérifier cette fusion. Sélectionnez de nouveau le billet pour réessayer.",
+      "previewFailed": "Impossible de vérifier cette fusion.",
       "side": {
         "source": "Ce billet",
         "survivor": "La cible",
@@ -543,6 +691,8 @@
         "MERGE_IMPORT_WINDOW": "Un billet dans une fenêtre d'importation ouverte ne peut pas être fusionné.",
         "MERGE_APPROVAL_STATE": "Les billets avec des demandes d'approbation ou un budget ne peuvent pas être fusionnés.",
         "MERGE_WORK_KIND_MISMATCH": "Le soutien et le travail de projet ne peuvent pas être fusionnés.",
+        "MERGE_ASSIST_OWNER_MISMATCH": "Une demande envoyée depuis Breeze Assist ne peut être fusionnée qu’avec une autre demande de la même personne sur le même ordinateur.",
+        "MERGE_ASSIST_REPLY_NONCE_CONFLICT": "Ces deux demandes ne peuvent pas être fusionnées, car la même réponse a été envoyée aux deux. Demandez au demandeur de la renvoyer, ou gardez-les séparées.",
         "MERGE_PENDING_INTENTS": "Ce billet a des actions d'IA en attente. Attendez qu'elles se terminent ou annulez-les.",
         "ORG_MERGING": "Cette organisation est en cours de fusion. Réessayez plus tard.",
         "MERGE_SCOPE_DENIED": "Vous n'avez pas accès à un appareil ou à un site de l'un de ces billets."
@@ -625,7 +775,39 @@
       "sendFailed": "Impossible d’envoyer le brouillon de l’IA.",
       "sent": "Brouillon envoyé",
       "discardFailed": "Impossible de rejeter le brouillon de l’IA.",
-      "discarded": "Brouillon rejeté"
+      "discarded": "Brouillon rejeté",
+      "sendAsAi": "Envoyer en tant qu'assistant IA",
+      "sendingAsAi": "Envoi…",
+      "reviewHint": "Envoyé en tant qu'assistant IA, approuvé par vous",
+      "recipient": "À : {{recipient}}",
+      "notApprover": "Vous ne pouvez pas approuver cette réponse. Utilisez Envoyer en mon nom.",
+      "heldTitle": "Non envoyé en tant qu'assistant IA",
+      "stepUpHint": "Confirmez sur votre appareil d'approbation pour envoyer.",
+      "stepUpNeedsDevice": "Configurez un appareil d'approbation pour envoyer en tant qu'assistant IA, ou utilisez Envoyer en mon nom.",
+      "pendingSent": "Approuvé. La réponse apparaîtra dans un instant.",
+      "sentAsAi": "Envoyée en tant qu'assistant IA.",
+      "hold": {
+        "reply_requester_unverified": "L'identité du demandeur n'est pas vérifiée, un technicien doit donc répondre.",
+        "reply_sensitive_topic": "Le billet mentionne un sujet sensible, un technicien doit donc répondre.",
+        "reply_class_not_allowed": "L'assistant IA n'a pas le droit d'envoyer ce type de réponse.",
+        "reply_recipient_mismatch": "La réponse n'irait pas au demandeur du billet, elle n'a donc pas été envoyée.",
+        "reply_consecutive_limit": "L'assistant IA a déjà envoyé plusieurs réponses d'affilée sur ce billet.",
+        "reply_daily_cap": "La limite quotidienne de réponses de l'assistant IA est atteinte.",
+        "reply_loop_suspected": "La conversation ressemble à une boucle automatique, un technicien doit donc répondre.",
+        "reply_multi_requester_ticket": "Ce billet compte plusieurs demandeurs, un technicien doit donc répondre.",
+        "reply_claim_unsupported": "Le brouillon affirme quelque chose que le billet ne confirme pas.",
+        "reply_intent_invalid": "L'approbation ne correspond plus à cette réponse. Relisez-la et réessayez.",
+        "reply_mode_inactive": "Les réponses de l'assistant IA ne sont plus en mode révision pour cette organisation.",
+        "reply_channel_unpinned": "Le canal de courriel de ce billet n'est pas configuré pour les réponses de l'assistant IA.",
+        "reply_content_disallowed": "La réponse contient un lien ou un contenu qui n'est pas autorisé."
+      },
+      "replyClass": {
+        "info_request": "Demande des renseignements",
+        "status_update": "Mise à jour de l’état",
+        "fix_confirmation": "Demande si le correctif a fonctionné",
+        "resolution_summary": "Résumé de la résolution",
+        "other": "Autre"
+      }
     },
     "aiProposal": {
       "postAsNote": "Publier comme note privée",
@@ -663,6 +845,7 @@
     "toast": {
       "statusUpdated": "Statut mis à jour",
       "statusUpdateFailed": "Mise à jour de statut échouée. Réessayez.",
+      "statusChangeNotSaved": "Changement de statut non enregistré. Ajoutez la note et résolvez pour l'enregistrer.",
       "ticketResolved": "Billet résolu",
       "resolveFailed": "Impossible de résoudre. Réessayez.",
       "replyFailed": "Réponse échouée. Réessayez.",
@@ -686,7 +869,51 @@
       "message": "Cela masque le billet de toutes les files d’attente. Un administrateur peut le restaurer depuis la file d’attente Archivée.",
       "confirm": "Supprimer le billet"
     },
-    "typeLabel": "Type de ticket"
+    "typeLabel": "Type de ticket",
+    "continuedNotice": {
+      "text": "Cette conversation se poursuit dans le billet {{number}}.",
+      "open": "Ouvrir {{number}}"
+    },
+    "assistLive": {
+      "keepOpen": "Garder la réponse ouverte",
+      "held": "{{name}} est en direct",
+      "takeOver": "Prendre le relais en direct",
+      "confirmTakeOver": "Prendre le relais de {{name}} en direct?",
+      "elsewhere": "Vous êtes en direct sur {{number}}.",
+      "elsewhereLink": "Vous êtes en direct sur",
+      "elsewhereUnknown": "Vous êtes en direct sur un autre billet.",
+      "switchHere": "Quitter ce billet et se joindre au direct ici",
+      "continueHere": "Continuer en direct ici",
+      "join": "Se joindre en direct",
+      "joining": "Connexion…",
+      "leave": "Quitter le direct",
+      "status": "Vous êtes en direct avec {{name}}. Vos réponses publiques s'affichent tout de suite dans Assist.",
+      "statusUnnamed": "Vous êtes en direct. Vos réponses publiques s'affichent tout de suite dans Assist.",
+      "internalNote": "Les notes internes restent internes.",
+      "tookOver": "Vous avez pris le relais de {{name}}.",
+      "anotherTechnician": "Un autre technicien",
+      "joinFailed": "Impossible de se joindre en direct",
+      "leaveFailed": "Vous avez quitté. Assist pourrait encore vous afficher jusqu'à une minute.",
+      "refused": {
+        "ticket_closed": "Ce billet est fermé, il n'est donc pas possible de s'y joindre en direct.",
+        "not_assist_ticket": "Ce billet n'a aucune demande Assist ouverte à laquelle se joindre.",
+        "presence_unavailable": "La participation en direct n'est pas disponible pour le moment. Réessayez dans un instant."
+      },
+      "ended": {
+        "not_found": "Vous n'êtes plus en direct : ce billet n'est plus accessible pour vous.",
+        "forbidden": "Vous n'êtes plus en direct : vous ne pouvez plus répondre sur ce billet.",
+        "not_assist_ticket": "Vous n'êtes plus en direct : ce billet n'est plus lié à une demande Assist.",
+        "ticket_closed": "Vous n'êtes plus en direct : le billet est fermé.",
+        "unavailable": "Vous n'êtes plus en direct : la présence en direct n'est pas disponible pour le moment. Reconnectez-vous dans un instant.",
+        "connection": "Vous n'êtes plus en direct : la connexion à Breeze a été perdue. Reconnectez-vous une fois qu'elle est rétablie.",
+        "away": "Vous n'êtes plus en direct, car cet onglet est resté en arrière-plan pendant un moment.",
+        "presence_moved": "Vous avez continué en direct sur un autre appareil.",
+        "scope_changed": "Vous n’êtes plus en direct, car vous avez changé d’organisation.",
+        "ticket_merged": "Vous n’êtes plus en direct, car ce billet a été fusionné avec un autre.",
+        "ticket_continued": "Vous n’êtes plus en direct, car la conversation a été déplacée vers un autre billet.",
+        "presence_taken": "{{name}} s'est joint à la demande en direct. Vous n'êtes plus en direct."
+      }
+    }
   },
   "billingOutcome": {
     "included": "Inclus",
@@ -819,7 +1046,7 @@
     "incident": "Incident",
     "service_request": "Demande de service",
     "problem": "Problème",
-    "change": "Changement"
+    "change": "Demande de changement"
   },
   "ticketLinks": {
     "title": "Tickets liés",
@@ -841,6 +1068,7 @@
     "searching": "Recherche en cours…",
     "searchFailed": "La recherche a échoué. Réessayez.",
     "noResults": "Aucun ticket correspondant.",
+    "firstMatches": "Seules les {{shown}} premières correspondances sont affichées.",
     "changePick": "Choisir un autre ticket",
     "addSubmit": "Ajouter le lien",
     "adding": "Ajout en cours…",
@@ -877,13 +1105,24 @@
       "LINK_GONE": "Ce lien a déjà été supprimé."
     }
   },
+  "ticketRecord": {
+    "object": "billet",
+    "heading": "Billet {{number}}",
+    "message": "Billet {{number}} : {{message}}",
+    "errorTitle": "Impossible de lire le billet",
+    "notFoundDetail": "Il a peut-être été supprimé, ou vous n’y avez pas accès.",
+    "backToQueue": "Retour à la file d’attente",
+    "number": "Numéro",
+    "requester": "Demandeur"
+  },
   "ticketFocus": {
     "navLabel": "Navigation entre billets",
     "backTo": "Retour à {{tab}}",
     "position": "{{index}} sur {{total}}",
     "previous": "Billet précédent",
     "next": "Billet suivant",
-    "more": "Plus d'actions",
+    "firstOnPage": "C’est le premier billet de cette page",
+    "lastOnPage": "C’est le dernier billet de cette page",
     "sections": "Sections du billet",
     "tabs": {
       "conversation": "Échanges",
@@ -899,7 +1138,46 @@
       "noSla": "Sans SLA"
     },
     "requester": {
-      "noEmail": "Aucun courriel au dossier"
+      "noEmail": "Aucun courriel au dossier",
+      "contactConfirm": {
+        "badge": "Contact non confirmé",
+        "confirm": "Confirmer le contact",
+        "hint": "S’applique aux nouveaux billets de ce contact.",
+        "confirmed": "Contact confirmé",
+        "failed": "Le contact n’a pas pu être confirmé."
+      },
+      "assist": {
+        "account": "Compte système {{name}} sur {{host}}, confirmé par l’agent Breeze.",
+        "accountNoHost": "Compte système {{name}}, confirmé par l’agent Breeze.",
+        "accountNoName": "Un compte système sur {{host}}, confirmé par l’agent Breeze.",
+        "accountUnknown": "Un compte système, confirmé par l’agent Breeze.",
+        "notLinked": "Non associé à un contact.",
+        "contactHint": "Meilleur moyen de joindre la personne : {{hint}}",
+        "blocking": "Ne peut plus travailler",
+        "conversation": {
+          "open": "Voir la conversation avec l’assistant",
+          "title": "Conversation avec l’assistant",
+          "provenance": "Rédigée par l’utilisateur final et l’assistant sur l’appareil.",
+          "scope": "Affiche la conversation jusqu’à l’envoi de la demande.",
+          "loading": "Chargement de la conversation…",
+          "empty": "Cette conversation ne contient aucun message.",
+          "truncated": "Affichage des messages les plus récents.",
+          "shortened": "Les messages longs sont raccourcis.",
+          "notAvailable": "Cette conversation n’est pas disponible.",
+          "failed": "Impossible de charger la conversation.",
+          "roleUser": "Utilisateur final",
+          "roleAssistant": "Assistant IA",
+          "fromTicket": "Du billet <link>{{number}}</link>",
+          "fromTicketUnknown": "D’un billet antérieur",
+          "relatedHeading": "Autres conversations sur cette demande",
+          "relatedTicket": "Billet {{number}}",
+          "relatedTicketUnknown": "Un billet antérieur",
+          "back": "Retour à la conversation de ce billet",
+          "showingRelated": "Affichage de la conversation du billet {{number}}.",
+          "showingRelatedUnknown": "Affichage de la conversation d’un billet antérieur.",
+          "showingHome": "Affichage de la conversation de ce billet."
+        }
+      }
     },
     "endpoint": {
       "noDevice": "Aucun appareil lié",
@@ -909,16 +1187,31 @@
       "os": "Système d'exploitation",
       "signedIn": "Connecté",
       "nobodySignedIn": "Personne de connecté",
+      "sessionFailed": "Impossible de charger qui est connecté.",
       "lastUser": "Dernier utilisateur {{user}}",
       "activeAlerts": "Alertes actives",
       "noAlerts": "Aucune alerte active",
       "alertsFailed": "Les alertes n'ont pas pu être chargées.",
       "untitledAlert": "Alerte sans titre",
+      "alertMenu": "Plus d’actions : {{title}}",
       "userSignedIn": "{{user}} connecté",
       "alertCount": "{{count}} alertes",
       "alertCount_one": "{{count}} alerte",
       "alertCount_other": "{{count}} alertes",
-      "openDetails": "{{device}} : ouvrir les détails de l'appareil"
+      "openDetails": "{{device}} : ouvrir les détails de l'appareil",
+      "link": {
+        "confirmedBy": "Confirmé par {{name}} {{ago}}",
+        "confirmedBySomeone": "Confirmé {{ago}}",
+        "fromAlert": "Provient de l’alerte",
+        "fromAssist": "Breeze Assist a établi le lien sur cet ordinateur.",
+        "unconfirmedAi": "Choisi par l’IA. Non confirmé.",
+        "unconfirmedApi": "Défini par une intégration. Non confirmé.",
+        "unconfirmedOther": "Non confirmé.",
+        "confirm": "Confirmer l’appareil",
+        "confirmedToast": "Appareil confirmé",
+        "confirmFailed": "L’appareil n’a pas pu être confirmé.",
+        "changed": "L’appareil a changé. Vérifiez-le de nouveau avant de confirmer."
+      }
     },
     "details": {
       "properties": "Propriétés",
@@ -933,6 +1226,24 @@
       "linkCount_one": "{{count}} lié",
       "linkCount_other": "{{count}} liés",
       "approvals": "Approbations"
+    }
+  },
+  "ticketWork": {
+    "title": "Diagnostic par IA",
+    "diagnose": "Diagnostiquer",
+    "tryAgain": "Réessayer",
+    "limitReached": "Ce ticket a utilisé ses 3 exécutions de diagnostic.",
+    "refused": {
+      "device_link_untrusted": "Confirmez d'abord l'appareil de ce ticket.",
+      "no_device": "Associez d'abord un appareil à ce ticket.",
+      "stage_disabled": "Le diagnostic par IA n'est pas activé pour cette organisation.",
+      "agent_off": "L'agent de centre d'assistance est désactivé pour cette organisation.",
+      "run_active": "Un diagnostic est déjà en cours.",
+      "ticket_run_ceiling": "Ce ticket a utilisé ses 3 exécutions de diagnostic.",
+      "ticket_closed": "Ce ticket est résolu ou fermé.",
+      "ticket_work_run_active": "Un diagnostic est déjà en cours.",
+      "ticket_work_ceiling": "Ce ticket a utilisé ses 3 exécutions de diagnostic.",
+      "other": "Le diagnostic par IA n’a pas pu démarrer."
     }
   }
 }

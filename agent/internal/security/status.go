@@ -72,8 +72,14 @@ type SecurityStatus struct {
 
 // DefenderStatus captures Microsoft Defender health details.
 type DefenderStatus struct {
-	Enabled              bool
-	RealTimeProtection   bool
+	Enabled            bool
+	RealTimeProtection bool
+	// RunningMode is Get-MpComputerStatus AMRunningMode on Windows: "Normal"
+	// when Defender is the active antivirus; "Passive Mode", "SxS Passive
+	// Mode" or "EDR Block Mode" when it is not, and its own real-time
+	// protection reads off by design. Empty when the Defender platform is too
+	// old to report it, and on macOS.
+	RunningMode          string
 	ProviderVersion      string
 	DefinitionsVersion   string
 	DefinitionsUpdatedAt string
@@ -231,6 +237,32 @@ func defenderOwnsProvider(providerIdentified, currentRealTime, defenderRealTime 
 		return true
 	}
 	return defenderRealTime && !currentRealTime
+}
+
+// applyDefenderDefinitions pairs the definitions version and date with
+// Defender's own signature telemetry when Microsoft Defender is the provider.
+// Windows Security Center's product timestamp is not a signature date: it is
+// set on the status first, so filling only empty fields would pair Defender's
+// signature version with the WSC timestamp and report stale definitions on
+// current Defender installs (#13992). Other providers keep the existing
+// fill-if-empty behaviour.
+// definitionsDateParses reports whether a Defender signature date normalized by
+// normalizeTimeString is an RFC3339 timestamp. Unparseable values are left to
+// the fill-if-empty path so they never replace a valid Security Center date.
+func definitionsDateParses(value string) bool {
+	_, err := time.Parse(time.RFC3339, value)
+	return err == nil
+}
+
+func applyDefenderDefinitions(status *SecurityStatus, defender DefenderStatus) {
+	if status.Provider == "windows_defender" && definitionsDateParses(defender.DefinitionsUpdatedAt) {
+		status.DefinitionsUpdatedAt = defender.DefinitionsUpdatedAt
+	} else if status.DefinitionsUpdatedAt == "" {
+		status.DefinitionsUpdatedAt = defender.DefinitionsUpdatedAt
+	}
+	if status.DefinitionsVersion == "" {
+		status.DefinitionsVersion = defender.DefinitionsVersion
+	}
 }
 
 func latestScanTime(defenderStatus DefenderStatus) string {
@@ -1081,37 +1113,27 @@ func CollectStatus(cfg *config.Config) (SecurityStatus, error) {
 	status.Provider = "other"
 	status.EncryptionStatus = "unknown"
 
-	// "other" is both the default and a legitimate provider value, so track
-	// separately whether an AV source actually resolved the provider (#3593).
-	providerIdentified := false
-
-	// realTime accumulates across AV sources. avCollected records that at least
-	// one AV source answered; avFailed that at least one applicable source
-	// errored. Both are needed to tell "no source applies on this OS" (a real
-	// false) from "every source failed" (unknown) — see avRealTimeProtectionState.
-	realTime := false
-	avCollected := false
-	avFailed := false
+	// tally carries the cross-source AV accumulators. "other" is both the
+	// default and a legitimate provider value, so providerIdentified records
+	// whether an AV source actually resolved the provider (#3593). collected
+	// records that at least one AV source answered and failed that at least
+	// one applicable source errored; together they tell "no source applies on
+	// this OS" (a real false) from "every source failed" (unknown). See
+	// avTally.realTimeProtection for the reported value.
+	var tally avTally
 
 	// Windows Security Center AV products (workstations) first.
 	if runtime.GOOS == "windows" {
 		products, wscErr := GetWindowsSecurityCenterProducts()
-		if wscErr != nil {
-			if !errors.Is(wscErr, ErrNotSupported) {
-				errs = append(errs, wscErr)
-				avFailed = true
-			}
-		} else {
-			avCollected = true
-			status.WindowsSecurityCenterAvailable = true
-			status.AVProducts = products
-			if primary, identified := resolveWSCPrimary(products); primary.Provider != "" {
-				status.Provider = primary.Provider
-				realTime = primary.RealTimeProtection
-				status.DefinitionsUpdatedAt = primary.Timestamp
-				providerIdentified = identified
-			}
-		}
+		applyWSCSource(&status, &tally, products, wscErr)
+	}
+
+	// Bitdefender on macOS and Linux (status_bitdefender.go). Probed before the
+	// other macOS/Linux sources so a Bitdefender-protected host is attributed
+	// to it; Microsoft Defender on macOS still claims the label only under the
+	// fallback rule (macDefenderClaimsProvider).
+	if runtime.GOOS == "darwin" || runtime.GOOS == "linux" {
+		applyBitdefenderSource(&status, &tally, getBitdefenderProduct)
 	}
 
 	// macOS AV sources, in attribution order (#9390):
@@ -1121,10 +1143,7 @@ func CollectStatus(cfg *config.Config) (SecurityStatus, error) {
 	//     when nothing was identified, or when it is the only source with active
 	//     real-time protection. Both products are always listed in AVProducts.
 	if runtime.GOOS == "darwin" {
-		tally := avTally{providerIdentified: providerIdentified, realTime: realTime, collected: avCollected, failed: avFailed}
 		applyMacAVSources(&status, &tally, collectMacAVSources())
-		providerIdentified, realTime, avCollected, avFailed = tally.providerIdentified, tally.realTime, tally.collected, tally.failed
-		errs = append(errs, tally.errs...)
 	}
 
 	// Elastic Defend on Linux (#2018): Linux has no security-center registry,
@@ -1135,58 +1154,31 @@ func CollectStatus(cfg *config.Config) (SecurityStatus, error) {
 		elasticProduct, elasticVersion, elasticErr := getLinuxElasticDefendProduct()
 		if elasticErr != nil {
 			if !errors.Is(elasticErr, ErrNotSupported) {
-				errs = append(errs, elasticErr)
-				avFailed = true
+				tally.errs = append(tally.errs, elasticErr)
+				tally.failed = true
 			}
 		} else if elasticProduct != nil {
-			avCollected = true
+			tally.collected = true
 			status.AVProducts = append(status.AVProducts, *elasticProduct)
-			if !providerIdentified {
+			if !tally.providerIdentified {
 				status.Provider = elasticProduct.Provider
-				providerIdentified = true
+				tally.providerIdentified = true
 			}
 			if status.ProviderVersion == "" {
 				status.ProviderVersion = elasticVersion
 			}
 			if elasticProduct.RealTimeProtection {
-				realTime = true
+				tally.realTime = true
 			}
 		}
 	}
 
 	// Defender fallback (Windows Server and environments where WSC data is unavailable).
 	defenderStatus, defErr := GetDefenderStatus()
-	if defErr != nil {
-		if !errors.Is(defErr, ErrNotSupported) {
-			errs = append(errs, defErr)
-			avFailed = true
-		}
-	} else {
-		avCollected = true
-		if defenderOwnsProvider(providerIdentified, realTime, defenderStatus.RealTimeProtection) {
-			status.Provider = "windows_defender"
-		}
-		if status.ProviderVersion == "" {
-			status.ProviderVersion = defenderStatus.ProviderVersion
-		}
-		if defenderStatus.RealTimeProtection {
-			realTime = true
-		}
-		if status.DefinitionsVersion == "" {
-			status.DefinitionsVersion = defenderStatus.DefinitionsVersion
-		}
-		if status.DefinitionsUpdatedAt == "" {
-			status.DefinitionsUpdatedAt = defenderStatus.DefinitionsUpdatedAt
-		}
-		status.LastScanAt = latestScanTime(defenderStatus)
-		if defenderStatus.LastFullScan != "" {
-			status.LastScanType = "full"
-		} else if defenderStatus.LastQuickScan != "" {
-			status.LastScanType = "quick"
-		}
-	}
+	applyDefenderSource(&status, &tally, defenderStatus, defErr)
 
-	status.RealTimeProtection = avRealTimeProtectionState(realTime, avCollected, avFailed)
+	errs = append(errs, tally.errs...)
+	status.RealTimeProtection = tally.realTimeProtection()
 
 	firewallEnabled, fwErr := GetFirewallStatus()
 	if err := applyFirewallPosture(&status, firewallEnabled, fwErr); err != nil {
@@ -1224,6 +1216,8 @@ func CollectStatus(cfg *config.Config) (SecurityStatus, error) {
 // applicable AV source errored and no source answered — e.g. both the Security
 // Center and Defender queries failed on Windows (#7965). When no source applies
 // and none failed (Linux without Elastic Defend), false is a real reading.
+// avTally.realTimeProtection overrides it on Windows when Security Center gave
+// no usable answer (#14481).
 func avRealTimeProtectionState(realTime, collected, failed bool) *bool {
 	if failed && !collected {
 		return nil

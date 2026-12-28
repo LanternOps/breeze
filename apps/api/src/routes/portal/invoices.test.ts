@@ -82,6 +82,7 @@ vi.mock('../../services/stripeSessionRevocation', () => ({
   assertNoPendingRevocation: vi.fn(async () => undefined),
   markSiblingRevocationIntentInTx: vi.fn(async () => 0),
   markSessionChargedRepair: vi.fn(async () => false),
+  markSessionRevocationRequestedInTx: vi.fn(async () => undefined),
   REVOCATION_PENDING_CODE: 'STRIPE_REVOCATION_PENDING',
 }));
 
@@ -132,7 +133,8 @@ vi.mock('../../db', () => {
 // Stripe client + connect service mocks for the pay route.
 // Partner Stripe-key mocks for the pay route (API-key model — no Connect). The
 // pay route builds the partner's own client and charges directly on their account.
-const { sessionsCreateMock, getPartnerStripeClientMock, onlinePayMock } = vi.hoisted(() => ({
+const { sessionsCreateMock, sessionsExpireMock, getPartnerStripeClientMock, onlinePayMock } = vi.hoisted(() => ({
+  sessionsExpireMock: vi.fn(),
   onlinePayMock: vi.fn(),
   sessionsCreateMock: vi.fn(),
   getPartnerStripeClientMock: vi.fn(),
@@ -164,7 +166,7 @@ import { invoiceRoutes as portalInvoiceRoutes } from './invoices';
 
 // A fake partner Stripe client whose checkout.sessions.create is the shared spy.
 const partnerClient = (stripeAccountId = 'acct_9') => ({
-  stripe: { checkout: { sessions: { create: sessionsCreateMock } } },
+  stripe: { checkout: { sessions: { create: sessionsCreateMock, expire: sessionsExpireMock } } },
   stripeAccountId,
 });
 
@@ -565,6 +567,63 @@ it('portal pay returns 409 for a reservation before contacting Stripe', async ()
     expect(insertValuesMock).toHaveBeenCalledWith(expect.objectContaining({
       invoiceId: INV_ID, stripeObjectId: 'cs_1', stripeAccountId: 'acct_9', status: 'pending',
     }));
+  });
+
+  it('POST /invoices/:id/pay expires the Checkout session it created when the connection changed before the mapping', async () => {
+    dbResults.push([{
+      id: INV_ID, orgId: ORG_ID, createdAt: INV_CREATED_AT, partnerId: 'p1', status: 'sent',
+      balance: '100.00', currencyCode: 'USD', invoiceNumber: 'INV-1',
+    }]);
+    getPartnerStripeClientMock.mockResolvedValue(partnerClient('acct_9'));
+    sessionsCreateMock.mockResolvedValue({ id: 'cs_unmapped', url: 'https://checkout.stripe.com/c/cs_unmapped', payment_intent: null });
+    sessionsExpireMock.mockResolvedValue({ id: 'cs_unmapped', status: 'expired' });
+    dbResults.push([]); // the connection is no longer the one the session was created on
+    const res = await app().request(`/invoices/${INV_ID}/pay`, { method: 'POST' });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ code: 'STRIPE_NOT_CONNECTED' });
+    expect(insertValuesMock).not.toHaveBeenCalled();
+    expect(sessionsExpireMock).toHaveBeenCalledWith('cs_unmapped');
+  });
+
+  it('POST /invoices/:id/pay after a link reset asks Stripe for a new Checkout page, not the one the reset ended', async () => {
+    const resetAt = new Date('2026-12-04T09:00:05.123Z');
+    const after = {
+      id: INV_ID, orgId: ORG_ID, createdAt: INV_CREATED_AT, partnerId: 'p1', status: 'sent',
+      balance: '100.00', currencyCode: 'USD', invoiceNumber: 'INV-1', publicLinkResetAt: resetAt,
+    };
+    dbResults.push([after]);
+    reservation.lock.mockImplementation(async () => ({ invoice: after, reservedAmount: '0.00' }));
+    getPartnerStripeClientMock.mockResolvedValue(partnerClient('acct_9'));
+    sessionsCreateMock.mockResolvedValue({ id: 'cs_after_reset', url: 'https://checkout.stripe.com/c/cs_after_reset', payment_intent: 'pi_a' });
+    dbResults.push([{ id: 'connection' }], []);
+
+    const res = await app().request(`/invoices/${INV_ID}/pay`, { method: 'POST' });
+    expect(res.status).toBe(200);
+    expect(sessionsCreateMock).toHaveBeenCalledWith(expect.anything(), {
+      idempotencyKey: `inv_${INV_ID}_10000_bal_e${checkoutSessionExpiry(INV_CREATED_AT).quantum}_pd_r${resetAt.getTime().toString(36)}`,
+    });
+  });
+
+  it('POST /invoices/:id/pay ends a session opened across a link reset and refuses it', async () => {
+    const before = {
+      id: INV_ID, orgId: ORG_ID, createdAt: INV_CREATED_AT, partnerId: 'p1', status: 'sent',
+      balance: '100.00', currencyCode: 'USD', invoiceNumber: 'INV-1', publicLinkResetAt: null,
+    };
+    dbResults.push([before]);
+    reservation.lock.mockImplementation(async () => ({
+      invoice: { ...before, publicLinkResetAt: new Date('2026-12-04T09:00:05.000Z') }, reservedAmount: '0.00',
+    }));
+    getPartnerStripeClientMock.mockResolvedValue(partnerClient('acct_9'));
+    sessionsCreateMock.mockResolvedValue({ id: 'cs_reset_portal', url: 'https://checkout.stripe.com/c/cs_reset_portal', payment_intent: 'pi_r' });
+    dbResults.push([{ id: 'connection' }], []);
+
+    const res = await app().request(`/invoices/${INV_ID}/pay`, { method: 'POST' });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ code: 'STRIPE_REVOCATION_PENDING' });
+    // Mapping first (never an orphan session), then marked to be ended.
+    expect(insertValuesMock).toHaveBeenCalledWith(expect.objectContaining({ stripeObjectId: 'cs_reset_portal' }));
+    const { markSessionRevocationRequestedInTx } = await import('../../services/stripeSessionRevocation');
+    expect(markSessionRevocationRequestedInTx).toHaveBeenCalledWith('cs_reset_portal', 'raced_revocation', null, expect.anything());
   });
 
   it('POST /invoices/:id/pay uses currency-aware minor units for a zero-decimal currency (no 100x overcharge)', async () => {

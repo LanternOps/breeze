@@ -39,7 +39,7 @@ vi.mock('../../jobs/discoveryWorker', async (importOriginal) => ({
   enqueueDiscoveryResults: enqueueResults,
 }));
 // W13 (#12502): the discovery worker's processor is captured from its BullMQ Worker so a test drives the real
-// job entry, and the baseline comparison enqueue is a spy a test can hold on a latch or fail.
+// job entry.
 const workerCapture = vi.hoisted(() => ({ processor: undefined as undefined | ((job: unknown) => Promise<unknown>) }));
 vi.mock('bullmq', async (importOriginal) => {
   const actual = await importOriginal<typeof import('bullmq')>();
@@ -50,11 +50,6 @@ vi.mock('bullmq', async (importOriginal) => {
   }
   return { ...actual, Worker: CapturingWorker };
 });
-const enqueueComparison = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => 'compare-queued'));
-vi.mock('../../jobs/networkBaselineWorker', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../jobs/networkBaselineWorker')>()),
-  enqueueBaselineComparison: enqueueComparison,
-}));
 vi.mock('../../services/snmpSecrets', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../services/snmpSecrets')>();
   spies.decryptCommunities.mockImplementation(actual.decryptSnmpCommunities);
@@ -984,7 +979,7 @@ async function assetStamps(orgId: string) {
     SELECT id, updated_at, last_seen_at FROM discovered_assets WHERE org_id = ${orgId}::uuid ORDER BY ip_address`);
 }
 
-describe('W13: the baseline comparison is enqueued after the storing transaction', () => {
+describe('W13: the baseline comparison runs in the storing transaction', () => {
   /** An ungated site with an unrestricted running job that a baseline launched. */
   async function baselineScene() {
     const t = await seedSite();
@@ -1001,77 +996,43 @@ describe('W13: the baseline comparison is enqueued after the storing transaction
     return { t, profileId, jobId, baselineId, hosts, data };
   }
 
-  beforeEach(() => { enqueueComparison.mockReset(); enqueueComparison.mockImplementation(async () => 'compare-queued'); });
+  async function baselineState(baselineId: string) {
+    const [row] = await admin<{ known_devices: Array<{ ip: string }> | null; last_scan_at: Date | null }>(sql`
+      SELECT known_devices, last_scan_at FROM network_baselines WHERE id = ${baselineId}::uuid`);
+    return { ips: (row!.known_devices ?? []).map((d) => d.ip).sort(), lastScanAt: row!.last_scan_at };
+  }
 
-  it('an exclusive site lock is granted while the comparison enqueue is in flight', async () => {
-    const { t, jobId, baselineId, hosts, data } = await baselineScene();
-    const hold = latched('compare-queued');
-    enqueueComparison.mockImplementationOnce(hold.impl);
+  it('the comparison commits with the stored scan', async () => {
+    const { t, profileId, jobId, baselineId, data } = await baselineScene();
 
-    const run = runDiscoveryWorkerJob(data);
-    let taken: unknown;
-    try {
-      await hold.entered.promise;
-      taken = await takeExclusive(t.siteId);
-    } finally {
-      hold.release.resolve();
-      await run.catch(() => undefined);
-    }
+    await runDiscoveryWorkerJob(data);
 
-    expect(taken).toBe('granted');
-    expect(enqueueComparison).toHaveBeenCalledTimes(1);
-    expect(enqueueComparison.mock.calls[0]).toEqual([baselineId, jobId, t.orgId, t.siteId, hosts]);
-    expect(await job(jobId)).toMatchObject({ status: 'completed' });
+    expect(await jobCompletion(jobId)).toMatchObject({ status: 'completed', new_assets: 2 });
+    const state = await baselineState(baselineId);
+    expect(state.ips).toEqual(['192.168.1.20', '192.168.1.21']);
+    expect(state.lastScanAt).not.toBeNull();
+    // A later scan of the org that re-stamps these assets cannot change a comparison already committed.
+    const newer = await seedJob(t.orgId, t.siteId, profileId);
+    await admin(sql`UPDATE discovered_assets SET last_job_id = ${newer}::uuid WHERE org_id = ${t.orgId}::uuid`);
+    expect((await baselineState(baselineId)).ips).toEqual(['192.168.1.20', '192.168.1.21']);
   });
 
-  it('a comparison enqueue that fails after commit is retried: the retry stores nothing again and delivers once', async () => {
-    const { t, jobId, baselineId, hosts, data } = await baselineScene();
-    enqueueComparison.mockRejectedValueOnce(new Error('queue down'));
-
-    await expect(runDiscoveryWorkerJob(data)).rejects.toThrow('queue down');
+  it('a redelivered completed job stores nothing and compares nothing again', async () => {
+    const { t, jobId, baselineId, data } = await baselineScene();
+    await runDiscoveryWorkerJob(data);
     const first = await jobCompletion(jobId);
     const firstAssets = await assetStamps(t.orgId);
-    expect(first).toMatchObject({ status: 'completed', new_assets: 2, hosts_scanned: 2, hosts_discovered: 2 });
-    expect(firstAssets).toHaveLength(2);
+    const firstBaseline = await baselineState(baselineId);
 
-    // BullMQ emits 'failed' for the attempt: the listener must leave a completed job completed.
-    await __testables.recordWorkerJobFailure({ data }, new Error('queue down'));
+    // BullMQ emits 'failed' for an attempt: the listener must leave a completed job completed.
+    await __testables.recordWorkerJobFailure({ data }, new Error('worker crashed'));
     expect(await jobCompletion(jobId)).toEqual(first);
 
     await runDiscoveryWorkerJob(data);
 
     expect(await jobCompletion(jobId)).toEqual(first);
     expect(await assetStamps(t.orgId)).toEqual(firstAssets);
-    expect(enqueueComparison).toHaveBeenCalledTimes(2);
-    expect(enqueueComparison.mock.calls[1]).toEqual([baselineId, jobId, t.orgId, t.siteId, hosts]);
-  });
-
-  it('a retry whose baseline moved on to a newer scan stores nothing and delivers nothing', async () => {
-    const { t, profileId, jobId, baselineId, data } = await baselineScene();
-    enqueueComparison.mockRejectedValueOnce(new Error('queue down'));
-    await expect(runDiscoveryWorkerJob(data)).rejects.toThrow('queue down');
-    const first = await jobCompletion(jobId);
-    const newer = await seedJob(t.orgId, t.siteId, profileId);
-    await admin(sql`UPDATE network_baselines SET last_scan_job_id = ${newer}::uuid WHERE id = ${baselineId}::uuid`);
-
-    await runDiscoveryWorkerJob(data);
-
-    expect(await jobCompletion(jobId)).toEqual(first);
-    expect(enqueueComparison).toHaveBeenCalledTimes(1);
-  });
-
-  it('a retry does not verify again: a site gated after the scan was stored still gets its comparison', async () => {
-    const { t, jobId, baselineId, hosts, data } = await baselineScene();
-    enqueueComparison.mockRejectedValueOnce(new Error('queue down'));
-    await expect(runDiscoveryWorkerJob(data)).rejects.toThrow('queue down');
-    const first = await jobCompletion(jobId);
-    await gateSite(t.orgId, t.siteId, [[G1]]);   // would reject this unrestricted result if verified again
-
-    await runDiscoveryWorkerJob(data);
-
-    expect(await jobCompletion(jobId)).toEqual(first);
-    expect(enqueueComparison).toHaveBeenCalledTimes(2);
-    expect(enqueueComparison.mock.calls[1]).toEqual([baselineId, jobId, t.orgId, t.siteId, hosts]);
+    expect(await baselineState(baselineId)).toEqual(firstBaseline);
   });
 
   it('the failed listener still fails a running job', async () => {
@@ -1391,3 +1352,64 @@ describe('W13: a direct WebSocket discovery result is enqueued after its transac
   });
 });
 
+
+// The agent parses its output into `result` only for the websocket; over HTTP the same output comes alone.
+describe('a scan is recorded the same from the output alone (REST) as from the parsed result (WebSocket)', () => {
+  beforeEach(() => { enqueueResults.mockReset(); enqueueResults.mockImplementation(async () => 'queued'); });
+
+  async function sendOutput(transport: 'WebSocket' | 'REST', fx: AgentFixture, commandId: string, output: unknown) {
+    const body = { status: 'completed', exitCode: 0, stdout: JSON.stringify(output) };
+    if (transport === 'WebSocket') await sendWsResult(fx, commandId, { ...body, result: output });
+    else expect((await sendHttpResult(fx, commandId, body)).status).toBe(200);
+    await settle();
+    // The stored scan: run what was queued through the real result job.
+    for (const [jobId, orgId, siteId, hosts, hostsScanned, hostsDiscovered, , , , verifiedNetwork] of enqueueResults.mock.calls.splice(0)) {
+      const [row] = await admin<{ profile_id: string }>(sql`SELECT profile_id FROM discovery_jobs WHERE id = ${jobId as string}::uuid`);
+      await sys(() => processResults({
+        type: 'process-results', jobId, orgId, siteId, hosts, hostsScanned, hostsDiscovered, profileId: row!.profile_id,
+        ...(verifiedNetwork ? { verifiedNetwork } : {}),
+      } as never));
+    }
+  }
+
+  it.each(['WebSocket', 'REST'] as const)('%s: the hosts of an unrestricted scan are stored', async (transport) => {
+    const { fx, jobId } = await resultScene();
+    const commandId = await seedDiscoveryCommand(fx, jobId);
+    await sendOutput(transport, fx, commandId, discoveryResultBody(jobId).result);
+    expect(await assets(fx.orgId)).toEqual([{ ip: '192.168.1.20', last_network_id: null }]);
+    expect(await job(jobId)).toMatchObject({ status: 'completed', networkId: null });
+  });
+
+  async function guardedCommand() {
+    const t = await seedSite();
+    const { networkIds, gatewayIds } = await gateSite(t.orgId, t.siteId, [[G1]]);
+    const n1 = networkIds[0]!; const g1 = gatewayIds[0]![0]!;
+    const agent = await seedAgent({ ...t, hostname: 'LAPTOP-JS', behind: [g1] });
+    const jobId = await runningJob(t, await seedProfile(t), guardedRecord(agent.agentId, agent.deviceId, [n1], [g1]));
+    const fx: AgentFixture = { ...t, ...agent };
+    const [row] = await getTestDb().insert(deviceCommands).values({
+      deviceId: fx.deviceId, type: 'network_discovery_guarded', targetRole: 'agent', payload: { jobId }, status: 'sent',
+    }).returning({ id: deviceCommands.id });
+    return { fx, n1, g1, jobId, commandId: row!.id };
+  }
+
+  it.each(['WebSocket', 'REST'] as const)('%s: a guarded scan is stored under the network it proves', async (transport) => {
+    const { fx, n1, g1, jobId, commandId } = await guardedCommand();
+    await sendOutput(transport, fx, commandId, { ...discoveryResultBody(jobId).result, verifiedNetwork: verifiedFor(n1, g1, G1) });
+    expect(await assets(fx.orgId)).toEqual([{ ip: '192.168.1.20', last_network_id: n1 }]);
+    expect(await job(jobId)).toMatchObject({ status: 'completed', networkId: n1 });
+  });
+
+  it.each([
+    ['WebSocket', 'no proof'], ['REST', 'no proof'], ['WebSocket', 'another network'], ['REST', 'another network'],
+  ] as const)('%s: a guarded scan with %s fails and stores nothing', async (transport, proof) => {
+    const { fx, jobId, commandId } = await guardedCommand();
+    const other = await insertNetwork(fx.orgId, fx.siteId, [G3]);
+    await sendOutput(transport, fx, commandId, {
+      ...discoveryResultBody(jobId).result,
+      ...(proof === 'no proof' ? {} : { verifiedNetwork: verifiedFor(other.networkId, other.gatewayIds[0]!, G3) }),
+    });
+    expect(await assets(fx.orgId)).toEqual([]);
+    expect(await job(jobId)).toMatchObject({ status: 'failed', errors: { code: 'network_unverified' } });
+  });
+});

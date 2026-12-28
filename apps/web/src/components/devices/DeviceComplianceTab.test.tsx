@@ -129,7 +129,7 @@ describe('DeviceComplianceTab', () => {
 
   it('surfaces the server-provided error message on a non-ok response', async () => {
     fetchWithAuthMock.mockResolvedValue(
-      makeJsonResponse({ error: 'Access to this device denied' }, false, 403)
+      makeJsonResponse({ error: 'Compliance is being evaluated' }, false, 503)
     );
 
     render(<DeviceComplianceTab deviceId="dev-1" />);
@@ -138,10 +138,10 @@ describe('DeviceComplianceTab', () => {
       expect(screen.getByTestId('device-compliance-error')).toBeInTheDocument();
     });
     // The specific server reason is shown, not a generic fallback.
-    expect(screen.getByText('Access to this device denied')).toBeInTheDocument();
+    expect(screen.getByText('Compliance is being evaluated')).toBeInTheDocument();
   });
 
-  it('falls back to a status-coded message when the error body is unparseable', async () => {
+  it('names what failed when the error body is unparseable', async () => {
     fetchWithAuthMock.mockResolvedValue({
       ok: false,
       status: 500,
@@ -154,6 +154,6 @@ describe('DeviceComplianceTab', () => {
     await waitFor(() => {
       expect(screen.getByTestId('device-compliance-error')).toBeInTheDocument();
     });
-    expect(screen.getByText('Failed to load compliance status (500)')).toBeInTheDocument();
+    expect(screen.getByText('Failed to load compliance status')).toBeInTheDocument();
   });
 });

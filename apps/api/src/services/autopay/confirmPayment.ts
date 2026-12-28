@@ -29,6 +29,9 @@ async function resolveConfirmation(token: string, lock = false) {
   const query = db.select().from(invoices).where(and(eq(invoices.id, link.invoiceId), eq(invoices.orgId, link.orgId))).limit(1);
   const [invoice] = await (lock ? query.for('update') : query);
   if (!invoice || invoice.orgId !== link.orgId) throw unavailable();
+  // The token row was read before the lock: read it again now that the lock is held, so a
+  // reset that held the lock and revoked the token while this waited is seen.
+  if (lock && (await resolveBillingLinkToken(db, token, 'confirm_payment'))?.id !== link.id) throw unavailable();
   const [enrollment] = await db.select().from(orgAutopayEnrollments)
     .where(and(eq(orgAutopayEnrollments.id, link.enrollmentId), eq(orgAutopayEnrollments.orgId, link.orgId))).limit(1);
   if (!enrollment || enrollment.id !== link.enrollmentId || enrollment.orgId !== link.orgId
@@ -100,7 +103,10 @@ async function cancelForOnSessionPayment(attemptId: string)
 
 export async function confirmInvoicePayment(token: string): Promise<{ url?: string; processing?: boolean; paid?: boolean; notNeeded?: boolean }> {
   assertNoHeldDbContextForStripe('confirmInvoicePayment');
-  const binding = await withSystemDbAccessContext(() => resolveConfirmation(token));
+  // Resolve the token under the invoice lock, which a link reset also takes to revoke it:
+  // a reset that committed first is seen here, and one in flight is waited for, so a
+  // revoked token cancels nothing. The tokenless cancel on the invoice pages is separate.
+  const binding = await withSystemDbAccessContext(() => resolveConfirmation(token, true));
   await withSystemDbAccessContext(() => assertAutopayBillingEnabledForPartner(binding.invoice.partnerId));
   if (binding.attempt.state === 'canceled' || binding.fenced) return { notNeeded: true };
   const observed = await cancelForOnSessionPayment(binding.attempt.id);

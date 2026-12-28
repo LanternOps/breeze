@@ -44,6 +44,10 @@ beforeEach(() => {
   });
 });
 
+/** Every requested URL whose path is exactly `path`. */
+const requested = (path: string) =>
+  fetchMock.mock.calls.map((call) => String(call[0])).filter((url) => url.split('?')[0] === path);
+
 /** Text matches that are not <option> elements (the range <select> lists "Last 30 days"). */
 const visibleText = (text: string) =>
   screen.queryAllByText(text).filter((el) => el.tagName !== 'OPTION');
@@ -61,10 +65,44 @@ describe('Analytics papercuts (#9650)', () => {
     expect(screen.queryByText('Fleet uptime')).not.toBeInTheDocument();
   });
 
-  it('names the capacity metric in the card title', async () => {
+  it('the capacity tab shows the Storage runway list', async () => {
+    window.location.hash = 'capacity';
+    routes['/analytics/storage-runway'] = { data: [], pagination: { page: 1, limit: 25, total: 0 }, gatheringCount: 0 };
+    render(<AnalyticsPage />);
+    expect(await screen.findByTestId('analytics-storage-runway')).toBeInTheDocument();
+    expect(await screen.findByTestId('storage-runway-empty')).toBeInTheDocument();
+    expect(screen.queryByText('Disk Capacity Forecast')).not.toBeInTheDocument();
+  });
+
+  it('never requests /analytics/capacity', async () => {
+    render(<AnalyticsPage />);
+    await screen.findByText(/^Updated /);
+    window.location.hash = 'capacity';
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+    await screen.findByTestId('analytics-storage-runway');
+    await waitFor(() => expect(requested('/analytics/storage-runway').length).toBeGreaterThan(0));
+    expect(requested('/analytics/capacity')).toEqual([]);
+  });
+
+  it('requests storage-runway only on the capacity tab, without date-range params', async () => {
+    render(<AnalyticsPage />);
+    await screen.findByText(/^Updated /);
+    expect(requested('/analytics/storage-runway')).toEqual([]);
+
+    window.location.hash = 'capacity';
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+    await waitFor(() => expect(requested('/analytics/storage-runway')).toHaveLength(1));
+    const params = new URL(requested('/analytics/storage-runway')[0]!, 'http://x').searchParams;
+    for (const key of ['range', 'startDate', 'endDate']) expect(params.has(key), key).toBe(false);
+  });
+
+  it('refetches the runway when the page refreshes', async () => {
     window.location.hash = 'capacity';
     render(<AnalyticsPage />);
-    expect(await screen.findByText('Disk Capacity Forecast')).toBeInTheDocument();
+    await screen.findByText(/^Updated /);
+    await waitFor(() => expect(requested('/analytics/storage-runway')).toHaveLength(1));
+    fireEvent.click(screen.getAllByRole('button', { name: /refresh/i })[0]!);
+    await waitFor(() => expect(requested('/analytics/storage-runway')).toHaveLength(2));
   });
 
   it('formats capacity X-axis ISO timestamps as short dates', () => {

@@ -7,11 +7,11 @@ sidebar:
 
 import { Aside, Steps } from '@astrojs/starlight/components';
 
-Quotes turn the products and services in your [Product Catalog](/features/product-catalog/) into a priced proposal you can send to a customer, collect a deposit on, and -- once accepted -- convert into an invoice and recurring contract without re-keying anything. Open **Quotes** from the sidebar to get started.
+Quotes turn the products and services in your [Product Catalog](/features/product-catalog/) into a priced proposal you can send to a customer, collect a deposit on, and -- once accepted -- convert into an invoice and recurring contract without re-keying anything. Open **Service & Billing → Quotes** in the left menu to get started.
 
 Quotes are **partner-scoped**: you can quote any of your customer organizations from one place.
 
-Quotes, along with the rest of the Billing section, are only available when the **Service Management** module is enabled for your account; see [Service Management mode](/reference/partner-management/#service-management-mode).
+Quotes, along with the rest of the **Service & Billing** area, are only available when the **Service Management** module is enabled for your account; see [Service Management mode](/reference/partner-management/#service-management-mode).
 
 ## The Quote Editor
 
@@ -177,6 +177,8 @@ Partners edit the proposal email under **Settings → Partner → Email template
 
 After you click Send, the quote shows a brief **"Sending in Ns — Undo"** countdown (about 30 seconds) before the email actually leaves. Click **Undo** during that window and nothing is sent — the quote stays a draft and you can keep editing. Once the countdown finishes the email goes out and the quote moves to **Sent**.
 
+If the send does not finish, the quote page says so within about half an hour. **The scheduled send failed** means that nothing was sent and the quote is still a draft. If Breeze could not confirm that the email went out, ask the customer, or re-send it. Breeze never sends a quote a second time by itself.
+
 <Aside type="caution" title="Who can accept a quote from the customer portal">
   Accepting or declining a quote from the authenticated [customer portal](/features/portal/) is limited to the **email addresses the quote was sent to**. A portal user whose email was not a recipient of the send can view the quote but cannot act on it.
 
@@ -195,7 +197,7 @@ A sent quote can be **re-sent** without rebuilding it — useful when a contact 
 
 ### Declined quotes
 
-A customer can decline from the quote page and leave a short note explaining why. Breeze emails the technician who created the quote (falling back to your billing address), and the quote detail shows a **Declined** banner with the date and the customer's own words -- so the reason lives with the quote instead of in someone's inbox. From there, **Duplicate & revise** builds a follow-up proposal from the declined quote. A quote you decline yourself on the customer's behalf is attributed to your team and sends no email.
+A customer can decline from the quote page and leave a short note explaining why. Breeze emails the technician who created the quote, as long as their account is active and they can still open the quote (otherwise, or when the quote has no creator, it emails your billing address), and the quote detail shows a **Declined** banner with the date and the customer's own words -- so the reason lives with the quote instead of in someone's inbox. From there, **Duplicate & revise** builds a follow-up proposal from the declined quote. A quote you decline yourself on the customer's behalf is attributed to your team and sends no email.
 
 ### Accepting on Behalf of a Customer
 
@@ -300,7 +302,7 @@ While a quote is still a **draft**, you can move it to a different customer with
 
 ## Permissions
 
-Quote access is governed by role permissions: viewing requires quote read access, creating and editing drafts requires quote write access, and sending requires quote send access. **Accept on behalf** and **Decline on behalf** require the separate quote **accept** permission, which was granted automatically to every role that already held **send** when this action shipped -- revoke it on a role if you want acceptance to be narrower than sending. Financially binding actions are gated accordingly. Assign these through **Settings → Users & Roles**.
+Quote access is governed by role permissions: viewing requires quote read access, creating and editing drafts requires quote write access, and sending requires quote send access. **Accept on behalf** and **Decline on behalf** require the separate quote **accept** permission, which was granted automatically to every role that already held **send** when this action shipped -- revoke it on a role if you want acceptance to be narrower than sending. Financially binding actions are gated accordingly. Assign these through **Settings → Roles**.
 
 ## Related
 

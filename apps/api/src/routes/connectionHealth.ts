@@ -6,6 +6,7 @@ import { connectionHealthIncidents as chi } from '../db/schema';
 import { authMiddleware, requirePermission, requireScope } from '../middleware/auth';
 import { zValidator } from '../lib/validation';
 import { PERMISSIONS, hasPermission } from '../services/permissions';
+import { shownSyncError } from '../services/backupProviders/syncErrorText';
 import { permissionFromText } from '../services/connectionHealth/store';
 import { remedyFor } from '../services/connectionHealth/remedy';
 import { canManagePartnerWidePolicies } from '../services/partnerWideAccess';
@@ -86,7 +87,8 @@ connectionHealthRoutes.get(
         orgId: r.orgId,
         condition: r.condition,
         severity: r.severity,
-        detail: r.detail,
+        // A resolved incident is never observed again, so it keeps the text it was stored with.
+        detail: r.sourceKind === 'backup_provider' ? shownSyncError(r.detail) : r.detail,
         displayName: r.displayName,
         fixHref: r.fixHref,
         remedy: remedyFor(r.condition),

@@ -45,6 +45,23 @@ const grants = {
 beforeEach(() => fetchWithAuth.mockReset());
 
 describe('WispAdminPage', () => {
+  it('the loaded heading carries the wisp Beta badge', async () => {
+    fetchWithAuth.mockResolvedValue(jsonRes(overview));
+    render(<WispAdminPage />);
+    await screen.findByTestId(`wisp-admin-partner-row-${P1}`);
+    expect(screen.getByRole('heading', { level: 1 })).toContainElement(screen.getByTestId('maturity-badge-wisp'));
+  });
+
+  it.each([
+    [403, 'wisp-admin-locked'],
+    [404, 'wisp-admin-disabled'],
+  ])('the shared heading carries the wisp Beta badge (%i)', async (status, testId) => {
+    fetchWithAuth.mockResolvedValue(jsonRes({ error: status === 404 ? 'wisp_disabled' : 'forbidden' }, status));
+    render(<WispAdminPage />);
+    await screen.findByTestId(testId);
+    expect(screen.getByRole('heading', { level: 1 })).toContainElement(screen.getByTestId('maturity-badge-wisp'));
+  });
+
   it('renders one row per partner and expands a partner to list its grants', async () => {
     fetchWithAuth.mockImplementation((url: string) => {
       if (url === '/admin/wisp/overview') return Promise.resolve(jsonRes(overview));

@@ -19,6 +19,8 @@ import type { ContractDetail } from '../../lib/api/contracts';
 type Perm = { resource: string; action: string };
 const state = vi.hoisted(() => ({ permissions: [] as Perm[] }));
 
+// The signed agreements under the lines read on their own; not under test here.
+vi.mock('./ContractAgreementsSection', () => ({ default: () => null }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   useAuthStore: Object.assign(

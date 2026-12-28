@@ -1,3 +1,4 @@
+import { isPrivateCheckpoint } from './backupSeedProtection';
 import { createHash } from 'node:crypto';
 import { promisify } from 'node:util';
 import { execFile } from 'node:child_process';
@@ -16,7 +17,7 @@ import {
 } from './apiLocalBackupStorage';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { coerceS3EndpointUrl } from '@breeze/shared';
-import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, not } from 'drizzle-orm';
 import { db } from '../db';
 import { backupSnapshots, recoveryMediaArtifacts, recoveryTokens } from '../db/schema';
 import {
@@ -96,6 +97,9 @@ function sha256Hex(buffer: Buffer): string {
   return createHash('sha256').update(buffer).digest('hex');
 }
 
+/** Largest backup binary the download accepts: about 9× the current ~56 MB binaries. */
+const BACKUP_BINARY_MAX_BYTES = 512 * 1024 * 1024;
+
 /**
  * The GitHub release asset URL this is called with (`getGithubBackupUrl`) 302s
  * to `objects.githubusercontent.com`, so a bare `safeFetch` — which follows
@@ -105,7 +109,13 @@ function sha256Hex(buffer: Buffer): string {
  * so a redirect into link-local/metadata/private space is still rejected.
  */
 async function downloadFile(url: string, destinationPath: string): Promise<void> {
-  const response = await safeFetchFollowingRedirects(url);
+  // No fixed `deadlineMs` (#12788): the binary's size is known only from the
+  // response (the manifest is read after the download), and safeFetch's
+  // default bound gives the body 60 s plus its Content-Length at 64 KiB/s
+  // (about 15 min for a 56 MB binary, which takes about 7.5 min at 1 Mbit/s).
+  // A fixed total would cut off a large binary on a slow link. The declared
+  // size counts only up to `maxBytes`, which also caps what is buffered.
+  const response = await safeFetchFollowingRedirects(url, { maxBytes: BACKUP_BINARY_MAX_BYTES });
   if (!response.ok) {
     throw new Error(`download failed with status ${response.status}`);
   }
@@ -1011,6 +1021,7 @@ export async function listRecoveryMediaArtifacts(orgId: string, filters: {
     .where(
       and(
         eq(recoveryMediaArtifacts.orgId, orgId),
+        not(isPrivateCheckpoint()),
         filters.tokenId ? eq(recoveryMediaArtifacts.tokenId, filters.tokenId) : undefined,
         filters.snapshotId ? eq(recoveryMediaArtifacts.snapshotId, filters.snapshotId) : undefined,
         filters.status ? eq(recoveryMediaArtifacts.status, filters.status as never) : undefined,

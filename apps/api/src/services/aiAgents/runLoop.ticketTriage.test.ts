@@ -342,7 +342,7 @@ function finalTransition(): { to: string; patch: Record<string, unknown> } | und
 }
 
 const VALID_PROPOSAL = {
-  version: 1,
+  version: 2,
   summary: 'Printer offline; likely a driver issue.',
 };
 

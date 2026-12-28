@@ -20,6 +20,8 @@ it('every direct contact destination writer records provenance', () => {
       'services/contacts/loginLink.ts',
       'services/contacts/responsibilities.ts',
       'services/orgMergeCustomExecutors.ts',
+      // #4176 W03: writes only requester_confirmed_by/at, never a destination.
+      'services/contacts/requesterConfirm.ts',
     ].includes(rel)) {
       expect(s).not.toMatch(/\.set\(\{[^}]*\b(email|mobile):/s);
       continue;

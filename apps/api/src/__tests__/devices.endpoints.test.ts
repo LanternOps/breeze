@@ -101,38 +101,43 @@ vi.mock('../services/mfaStepUpGrant', async (importOriginal) => {
   };
 });
 
-vi.mock('../db', () => ({
-  db: {
-    select: vi.fn(() => ({
-      from: vi.fn(() => ({
-        where: vi.fn(() => Object.assign(Promise.resolve([]), {
-          limit: vi.fn(() => Promise.resolve([]))
+vi.mock('../db', () => {
+  const dbMock = {
+    db: {
+      select: vi.fn(() => ({
+        from: vi.fn(() => ({
+          where: vi.fn(() => Object.assign(Promise.resolve([]), {
+            limit: vi.fn(() => Promise.resolve([]))
+          }))
         }))
-      }))
-    })),
-    insert: vi.fn(() => ({
-      values: vi.fn(() => ({
-        returning: vi.fn(() => Promise.resolve([]))
-      }))
-    })),
-    update: vi.fn(() => ({
-      set: vi.fn(() => ({
-        where: vi.fn(() => ({
+      })),
+      insert: vi.fn(() => ({
+        values: vi.fn(() => ({
           returning: vi.fn(() => Promise.resolve([]))
         }))
-      }))
-    })),
-    // RMM-QA-176: the maintenance route now writes through db.transaction
-    // (services/deviceMaintenanceLease). Without this key the route 500s with
-    // "db.transaction is not a function" — which is how the pre-Task-9 RED
-    // presented for the exit case.
-    transaction: vi.fn()
-  },
-  withDbAccessContext: vi.fn(async (_ctx: any, fn: any) => fn()),
-  withSystemDbAccessContext: vi.fn(async (fn: any) => fn()),
-  runOutsideDbContext: vi.fn((fn: any) => fn()),
-  SYSTEM_DB_ACCESS_CONTEXT: { scope: 'system', orgId: null, accessibleOrgIds: null }
-}));
+      })),
+      update: vi.fn(() => ({
+        set: vi.fn(() => ({
+          where: vi.fn(() => ({
+            returning: vi.fn(() => Promise.resolve([]))
+          }))
+        }))
+      })),
+      // RMM-QA-176: the maintenance route now writes through db.transaction
+      // (services/deviceMaintenanceLease). Without this key the route 500s with
+      // "db.transaction is not a function" — which is how the pre-Task-9 RED
+      // presented for the exit case.
+      transaction: vi.fn()
+    },
+    withDbAccessContext: vi.fn(async (_ctx: any, fn: any) => fn()),
+    withSystemDbAccessContext: vi.fn(async (fn: any) => fn()),
+    runOutsideDbContext: vi.fn((fn: any) => fn()),
+    // The maintenance lease registers a dynamic-group re-evaluation for after commit.
+    runAfterDbContextCommit: vi.fn(),
+    SYSTEM_DB_ACCESS_CONTEXT: { scope: 'system', orgId: null, accessibleOrgIds: null }
+  };
+  return { ...dbMock, withRequestDbAccessContext: dbMock.withDbAccessContext };
+});
 
 vi.mock('../db/schema', () => ({
   deviceReliability: { deviceId: 'deviceId', details: 'details', reliabilityScore: 'reliabilityScore', trendDirection: 'trendDirection' },
@@ -202,6 +207,11 @@ function mockDeviceLookup(device: ReturnType<typeof createTestDevice> | null) {
   } as any);
 }
 
+/** The look for a reboot that is already waiting for the device (#14905): none is. */
+function mockNoWaitingReboot() {
+  mockDeviceLookup(null);
+}
+
 describe('device endpoints (authenticated)', () => {
   let app: Hono;
 
@@ -256,7 +266,9 @@ describe('device endpoints (authenticated)', () => {
 
       mockUserLookup();
       mockDeviceLookup(deviceOne);
+      mockNoWaitingReboot();
       mockDeviceLookup(deviceTwo);
+      mockNoWaitingReboot();
       mockDeviceLookup(deviceThree);
 
       // #5128: the bulk command handler now goes through the one enqueue
@@ -511,6 +523,8 @@ describe('device endpoints (authenticated)', () => {
       const body = await res.json();
       expect(body.data).toHaveLength(1);
       expect(body.data[0].id).toBe('alert-1');
+      // Present as null, as GET /alerts sends it: an absent field is unknown.
+      expect(body.data[0]).toHaveProperty('suppressedUntil', null);
     });
   });
 });

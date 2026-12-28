@@ -11,6 +11,7 @@ import (
 
 	"github.com/breeze-rmm/agent/internal/patching"
 	"github.com/breeze-rmm/agent/internal/remote/tools"
+	"github.com/breeze-rmm/agent/internal/restartsuspend"
 	"github.com/breeze-rmm/agent/internal/systemrestore"
 )
 
@@ -30,6 +31,9 @@ const (
 func init() {
 	handlerRegistry[tools.CmdPatchScan] = handlePatchScan
 	handlerRegistry[tools.CmdInstallPatches] = handleInstallPatches
+	interruptedResultBodies[tools.CmdInstallPatches] = patchInterruptedResultBody
+	handlerRegistry[tools.CmdVerifyPackages] = handleVerifyPackages
+	handlerRegistry[tools.CmdRepairPackage] = handleRepairPackage
 	handlerRegistry[tools.CmdRollbackPatches] = handleRollbackPatches
 	handlerRegistry[tools.CmdDownloadPatches] = handleDownloadPatches
 	handlerRegistry[tools.CmdScheduleReboot] = handleScheduleReboot
@@ -45,10 +49,16 @@ func handlePatchScan(h *Heartbeat, cmd Command) tools.CommandResult {
 		log.Info("patch scan requested", "source", source)
 	}
 
-	pendingItems, installedItems, coveredSources, err := h.collectPatchInventory()
-	if err != nil && len(pendingItems) == 0 && len(installedItems) == 0 {
+	pendingItems, installedItems, coveredSources, installedCoveredSources, err := h.collectPatchInventory()
+	// Read before err is rebuilt as a plain warning string below.
+	var degraded *patching.ScanDegradedError
+	scanDegraded := errors.As(err, &degraded)
+	// A complete installed listing is worth uploading even when empty (#14480);
+	// only an untargeted scan sends one.
+	completeInstalled := source == "" && len(installedCoveredSources) > 0
+	if err != nil && len(pendingItems) == 0 && len(installedItems) == 0 && !completeInstalled {
 		log.Error("patch scan failed", "source", source, "error", err.Error())
-		return tools.NewErrorResult(err, time.Since(start).Milliseconds())
+		return h.patchScanErrorResult(err, time.Since(start).Milliseconds())
 	}
 	if err != nil {
 		// Partial success: at least one provider produced items but another
@@ -62,18 +72,34 @@ func handlePatchScan(h *Heartbeat, cmd Command) tools.CommandResult {
 		// A targeted upload sweeps the source's pending rows before re-upserting.
 		// If this source's provider didn't actually scan (skipped or failed),
 		// uploading the filtered-empty result would tombstone rows the scan never
-		// looked at (#2217) — fail the command instead.
+		// looked at (#2217) — fail the command instead. Updates that were found
+		// all the same go in a report that covers no source, which sweeps nothing.
 		if coveredSources != nil && !slices.Contains(coveredSources, source) {
-			err := fmt.Errorf("patch source %q could not be scanned (provider skipped or failed)", source)
+			if found := filterPatchInventoryItemsBySource(pendingItems, source); len(found) > 0 {
+				if sendErr, _ := h.sendPatchInventoryData(found, nil, "", true, []string{}, nil); sendErr != nil {
+					log.Warn("failed to send the updates of an incomplete patch scan", "source", source, "error", sendErr.Error())
+				}
+			}
+			uncovered := fmt.Errorf("patch source %q could not be scanned (provider skipped or failed)", source)
+			if err != nil {
+				uncovered = fmt.Errorf("patch source %q could not be scanned completely: %w", source, err)
+			}
 			log.Warn("patch scan did not cover requested source", "source", source)
-			return tools.NewErrorResult(err, time.Since(start).Milliseconds())
+			return h.patchScanErrorResult(uncovered, time.Since(start).Milliseconds())
 		}
+		// The requested source is covered, so a degraded scan is that of another one.
+		scanDegraded = false
 		pendingItems = filterPatchInventoryItemsBySource(pendingItems, source)
 		installedItems = filterPatchInventoryItemsBySource(installedItems, source)
 	}
 	installedItems = installedPatchStateItems(installedItems)
 
-	pendingErr, installedErr := h.sendPatchInventoryData(pendingItems, installedItems, source, source == "", coveredSources)
+	if source != "" {
+		// A targeted scan reports one source; its installed upload never
+		// claims completeness (sendPatchInventoryData ignores it there too).
+		installedCoveredSources = nil
+	}
+	pendingErr, installedErr := h.sendPatchInventoryData(pendingItems, installedItems, source, source == "", coveredSources, installedCoveredSources)
 	if pendingErr != nil {
 		err = fmt.Errorf("pending patch inventory send failed: %w", pendingErr)
 		log.Error("patch scan inventory send failed",
@@ -123,7 +149,50 @@ func handlePatchScan(h *Heartbeat, cmd Command) tools.CommandResult {
 			result["userScopeSkipReason"] = userScan.Reason
 		}
 	}
+	if reason := h.wingetMachineScanFailure(); reason != "" {
+		result["thirdPartyScanFailure"] = reason
+	}
+	// A provider that scanned from stale data (apt with an index it could not
+	// refresh) has had its findings uploaded above, but the scan itself is not
+	// a success: with zero pending updates a completed result reads as "up to
+	// date" (#13263). Fail the command with the reason and keep the counts. The
+	// same when the operating system's own updates could not be scanned at all.
+	if scanDegraded || (err != nil && source == "" && h.systemPatchSourceUncovered(coveredSources)) {
+		log.Warn("patch scan incomplete; reporting the command as failed", "source", source, "error", err.Error())
+		res := h.patchScanErrorResult(err, time.Since(start).Milliseconds())
+		if data, mErr := json.Marshal(result); mErr == nil {
+			res.Stdout = string(data)
+		}
+		return res
+	}
 	return tools.NewSuccessResult(result, time.Since(start).Milliseconds())
+}
+
+// systemPatchSourceUncovered reports whether the scan did not cover the updates
+// of the operating system. A package manager that failed beside them is only a
+// warning. Nil coverage is the collector path, which cannot tell.
+func (h *Heartbeat) systemPatchSourceUncovered(coveredSources []string) bool {
+	if coveredSources == nil {
+		return false
+	}
+	return slices.ContainsFunc(h.uncoveredPatchSources(h.patchMgr.ProviderIDs(), coveredSources), func(source string) bool {
+		return source == "microsoft" || source == "apple" || source == "linux"
+	})
+}
+
+// patchScanErrorResult is the failed patch_scan result. When the SYSTEM winget
+// machine pass is what failed, it also carries {"thirdPartyScanFailure": ...}
+// in Stdout, the same place a completed scan's payload goes: the server stores
+// the envelope as-is and the device Patches tab reads the reason from there
+// (#12835). Error keeps the full message for the command history.
+func (h *Heartbeat) patchScanErrorResult(err error, durationMs int64) tools.CommandResult {
+	res := tools.NewErrorResult(err, durationMs)
+	if reason := h.wingetMachineScanFailure(); reason != "" {
+		if data, mErr := json.Marshal(map[string]any{"thirdPartyScanFailure": reason}); mErr == nil {
+			res.Stdout = string(data)
+		}
+	}
+	return res
 }
 
 func filterPatchInventoryItemsBySource(items []map[string]any, source string) []map[string]any {
@@ -193,7 +262,7 @@ func handleInstallPatches(h *Heartbeat, cmd Command) (result tools.CommandResult
 		}
 		takeCheckpoint(cp)
 	}
-	result = h.executePatchInstall(cmd.Payload, false, before)
+	result = h.executePatchInstall(cmd.ID, cmd.Payload, false, before)
 	if sawDefinitions.Load() {
 		// No-op once a checkpoint was taken: only an all-definitions command
 		// that installed something is reported this way.
@@ -380,6 +449,20 @@ func handleScheduleReboot(h *Heartbeat, cmd Command) tools.CommandResult {
 		return tools.NewErrorResult(fmt.Errorf("deadlineAction hold needs a deadline"), time.Since(start).Milliseconds())
 	}
 	opts.DeadlineAction = action
+
+	// #12321: the server-only BitLocker request, read at the top level only.
+	suspend, err := tools.ParsePayloadTrue(cmd.Payload, tools.SuspendBitLockerKey)
+	if err != nil {
+		return tools.NewErrorResult(err, time.Since(start).Milliseconds())
+	}
+	if suspend && !restartsuspend.Default().Wired() {
+		// Refused on arrival, not hours later when the restart fires.
+		return tools.NewErrorResult(restartsuspend.ErrNotWired, time.Since(start).Milliseconds())
+	}
+	opts.SuspendBitLocker = suspend
+	if suspend {
+		opts.SuspendOwner = cmd.ID
+	}
 
 	if err := h.rebootMgr.ScheduleWithOptions(delay, deadline, reason, source, opts); err != nil {
 		return tools.NewErrorResult(err, time.Since(start).Milliseconds())

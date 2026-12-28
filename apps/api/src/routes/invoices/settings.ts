@@ -1,8 +1,8 @@
 import { Hono, type Context, type Next } from 'hono';
 import { zValidator } from '../../lib/validation';
 import { z } from 'zod';
-import { authMiddleware, requireMfa, requireScope, requirePermission } from '../../middleware/auth';
-import { PERMISSIONS } from '../../services/permissions';
+import { authMiddleware, requireMfa, requireScope, requirePermission, type AuthContext } from '../../middleware/auth';
+import { PERMISSIONS, type UserPermissions } from '../../services/permissions';
 import { AGREEMENT_DEFAULTS_SETTINGS_KEYS, ERROR_CODES, changesOrgBillingContact, partnerBillingSettingsSchema, orgBillingSettingsSchema, orgCurrencyImpactQuerySchema, reportingTotalsQuerySchema } from '@breeze/shared';
 import { updatePartnerBillingSettings, updateOrgBillingSettings } from '../../services/invoiceService';
 import { BillingProfileServiceError } from '../../services/billingProfileService';
@@ -90,7 +90,12 @@ invoiceSettingsRoutes.patch('/orgs/:orgId/billing-settings', authMiddleware, sco
     await next();
   },
   async (c) => {
-    try { return c.json({ data: await updateOrgBillingSettings(c.req.valid('param').orgId, c.req.valid('json'), invoiceActorFrom(c)) }); }
+    // The caller, for the scheduled-report recipient rule on a billing contact this creates.
+    const actor = {
+      ...invoiceActorFrom(c),
+      reportRecipientAuthority: { auth: c.get('auth') as AuthContext, permissions: c.get('permissions') as UserPermissions | undefined },
+    };
+    try { return c.json({ data: await updateOrgBillingSettings(c.req.valid('param').orgId, c.req.valid('json'), actor) }); }
     catch (err) {
       if (err instanceof BillingProfileServiceError) {
         return c.json({ error: err.message, code: err.code }, err.status as 400);

@@ -443,7 +443,7 @@ export async function loadStandingStateFacts(
   const { grant, names } = read;
   // The approvals page's own rule; it opens its own context, so it runs outside the one above.
   const approvals = active
-    ? { pending: await (await import('../../routes/approvals')).countAuthorizedPendingApprovals(auth.user.id, auth.partnerId ?? null) }
+    ? { pending: await (await import('../../routes/approvals')).countAuthorizedPendingApprovals(auth.user.id) }
     : null;
 
   const bySeverity = (s: Concern['severity']) => read.concerns.filter((c) => c.severity === s).length;
@@ -557,6 +557,22 @@ function utcMinute(d: Date): string {
 function clock(d: Date, now: Date): string {
   const iso = d.toISOString();
   return iso.slice(0, 10) === now.toISOString().slice(0, 10) ? iso.slice(11, 16) : `${iso.slice(0, 10)} ${iso.slice(11, 16)}`;
+}
+
+/** The clock line of a user turn (standingStateTurn.ts `userClockForTurn`). An unknown zone reads as UTC. */
+export function renderUserClock(now: Date, timezone: string): string {
+  const format = (timeZone: string) => new Intl.DateTimeFormat('en-US', {
+    weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone,
+  }).formatToParts(now).reduce<Record<string, string>>((parts, p) => ({ ...parts, [p.type]: p.value }), {});
+  let zone = timezone;
+  let p: Record<string, string>;
+  try {
+    p = format(zone);
+  } catch {
+    zone = 'UTC';
+    p = format(zone);
+  }
+  return `Breeze: for the user it is ${p.weekday}, ${p.month} ${p.day}, ${p.year}, ${p.hour}:${p.minute} ${p.dayPeriod} (${zone}).`;
 }
 
 function age(minutes: number): string {

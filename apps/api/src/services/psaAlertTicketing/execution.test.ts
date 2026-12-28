@@ -1,3 +1,4 @@
+import { WAITS_FOR_RESUME } from './constants';
 import { describe, expect, it, vi } from 'vitest';
 import { nextOperation } from './stateMachine';
 import { harness, start, ref, adapterError } from './testHarness';
@@ -292,6 +293,48 @@ it('inactive creates persist a reason and delayed wake without posting', async (
   expect(f.ctx.mapping.lastError).toMatch(/^connection_inactive:/);
   expect(f.ctx.mapping.nextAttemptAt!.getTime()).toBeGreaterThan(start.getTime());
   expect(f.adapter.createAlertTicket).not.toHaveBeenCalled();
+});
+it.each([
+  ['a row that waited for Resume gets 24 hours when another reason replaces the mark', WAITS_FOR_RESUME, 24],
+  ['any other row keeps its deadline', 'redis_unavailable', -1],
+])('inactive creates: %s', async (_name, lastError, hours) => {
+  const f = harness();
+  f.ctx.canCreate = false;
+  f.ctx.inactiveReason = 'not_external';
+  f.ctx.mapping.lastError = lastError;
+  f.ctx.mapping.deadlineAt = new Date(start.getTime() - 3600000);
+  await f.run();
+  expect(f.ctx.mapping).toMatchObject({
+    lastError: 'connection_inactive:not_external', deadlineAt: new Date(start.getTime() + hours * 3600000),
+  });
+});
+it('a row that waited for Resume gets a new retry window, whatever its old deadline was', async () => {
+  const f = harness();
+  f.ctx.mapping.lastError = WAITS_FOR_RESUME;
+  f.ctx.mapping.deadlineAt = new Date(start.getTime() - 3600000);
+  await f.run();
+  expect(f.adapter.createAlertTicket).toHaveBeenCalledTimes(1);
+  expect(f.ctx.mapping).toMatchObject({ createState: 'created', lastError: null });
+});
+it('the new retry window starts once: a failed try keeps the deadline it got', async () => {
+  const f = harness();
+  f.ctx.mapping.lastError = WAITS_FOR_RESUME;
+  f.ctx.mapping.deadlineAt = new Date(start.getTime() - 3600000);
+  f.adapter.createAlertTicket.mockRejectedValueOnce(adapterError('transient'));
+  await f.run();
+  expect(f.ctx.mapping.deadlineAt).toEqual(new Date(start.getTime() + 86400000));
+  expect(f.ctx.mapping.lastError).not.toBe(WAITS_FOR_RESUME);
+});
+it('leaves a row alone while somebody has paused the connection', async () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const f = harness();
+  f.ctx.canCreate = false;
+  f.ctx.inactiveReason = 'connection_paused';
+  await f.run();
+  expect(f.deps.claim).not.toHaveBeenCalled();
+  expect(f.deps.wake).not.toHaveBeenCalled();
+  expect(warn).not.toHaveBeenCalled();
+  warn.mockRestore();
 });
 it('a failed acknowledgement note uses the close/note error id', async () => {
   const f = harness();

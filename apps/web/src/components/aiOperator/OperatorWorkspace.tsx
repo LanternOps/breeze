@@ -7,11 +7,13 @@
  * org selected it says so instead of guessing one.
  */
 import { useState, type ReactNode } from 'react';
+import { ListChecks } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
-import { cn } from '@/lib/utils';
 import { useHashState } from '@/lib/useHashState';
 import { useOrgStore } from '../../stores/orgStore';
+import { OverflowTabs, overflowPanelId, overflowTabId } from '../shared/OverflowTabs';
+import { PageHeader } from '../shared/PageHeader';
 import OperatorTaskList from './OperatorTaskList';
 import RecipeLibrary from './RecipeLibrary';
 import StartRecipeForm from './StartRecipeForm';
@@ -19,6 +21,7 @@ import { readHashParam, writeHashParam } from './operatorHash';
 
 const TABS = ['tasks', 'library'] as const;
 type Tab = (typeof TABS)[number];
+const TAB_PREFIX = 'operator-tab-';
 
 export default function OperatorWorkspace() {
   const { t } = useTranslation('aiOperator');
@@ -38,34 +41,22 @@ export default function OperatorWorkspace() {
 
   const label = (k: Tab) => (k === 'tasks' ? t('workspace.tabs.tasks') : t('workspace.tabs.library'));
   const panel = (k: Tab, body: ReactNode) => (
-    <div role="tabpanel" id={`operator-panel-${k}`} aria-labelledby={`operator-tab-${k}`} hidden={tab !== k}>
+    <div role="tabpanel" id={overflowPanelId(k, TAB_PREFIX)} aria-labelledby={overflowTabId(k, TAB_PREFIX)} hidden={tab !== k}>
       {seen.has(k) ? body : null}
     </div>
   );
 
   return (
     <div className="space-y-4">
-      <div role="tablist" aria-label={t('workspace.tabs.label')} className="flex gap-1 border-b">
-        {TABS.map((k) => (
-          <button
-            key={k}
-            id={`operator-tab-${k}`}
-            type="button"
-            role="tab"
-            aria-selected={tab === k}
-            aria-controls={`operator-panel-${k}`}
-            data-testid={`operator-tab-${k}`}
-            onClick={() => select(k)}
-            className={cn(
-              '-mb-px border-b-2 px-3 py-2 text-sm font-medium',
-              tab === k ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground',
-            )}
-          >
-            {label(k)}
-          </button>
-        ))}
-      </div>
-      {panel('tasks', <OperatorTaskList />)}
+      <PageHeader icon={<ListChecks className="h-5 w-5" />} title={t('common:nav.aiTasks')} />
+      <OverflowTabs
+        tabs={TABS.map((k) => ({ id: k, label: label(k), icon: null }))}
+        activeTab={tab}
+        onTabChange={(id) => select(id as Tab)}
+        ariaLabel={t('workspace.tabs.label')}
+        testIdPrefix={TAB_PREFIX}
+      />
+      {panel('tasks', <OperatorTaskList active={tab === 'tasks'} />)}
       {panel('library', (
         <RecipeLibrary
           orgId={orgId}

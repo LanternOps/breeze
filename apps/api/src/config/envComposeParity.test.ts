@@ -54,8 +54,6 @@ const ROOT_ALLOWLIST: Record<string, string> = {
   COMPOSE_PROJECT_NAME: 'Compose project name (host-level, not a container env)',
   POSTGRES_PORT: 'postgres service host port',
   WEB_PORT: 'web service host port',
-  MINIO_API_PORT: 'optional MinIO service host port',
-  MINIO_CONSOLE_PORT: 'optional MinIO console host port',
   GRAFANA_ADMIN_USER: 'consumed by docker-compose.monitoring.yml, not the core stack',
   GRAFANA_ADMIN_PASSWORD: 'consumed by docker-compose.monitoring.yml, not the core stack',
   BREEZE_API_HOST_PORT: 'guided-setup external-proxy bookkeeping (host bind port)',
@@ -65,6 +63,14 @@ const ROOT_ALLOWLIST: Record<string, string> = {
   BREEZE_EXTERNAL_PROXY: 'guided-setup external-proxy bookkeeping',
   BREEZE_EXTERNAL_PROXY_CIDRS: 'guided-setup copies this into TRUSTED_PROXY_CIDRS (which IS mapped)',
   COMPOSE_PROFILES: 'read by the `docker compose` CLI itself to select profiles — host-level, never a container env',
+  COMPOSE_FILE: 'read by the `docker compose` CLI itself (and guided-setup.sh) to select files — host-level, never a container env',
+
+  // Several API containers: mapped by the override, which names them; a
+  // one-container stack has no use for them (multiApiShippedTopology.test.ts).
+  BREEZE_API_SLOTS: 'mapped in deploy/docker-compose.multi-api.yml',
+  BREEZE_AI_SLOT: 'mapped in deploy/docker-compose.multi-api.yml',
+  BREEZE_API_DB_POOL_MAX: 'mapped in deploy/docker-compose.multi-api.yml (DB_POOL_MAX of each API container)',
+  BREEZE_API_DRAIN_TOKEN: 'mapped in deploy/docker-compose.multi-api.yml',
 
   // REDIS_URL is not consumed by the API container (it derives its connection
   // from REDIS_HOST/REDIS_PORT + the file-backed redis_password secret).
@@ -472,6 +478,19 @@ describe('network isolation start gates env plumbing (#10090)', () => {
       const text = readFileSync(path.join(REPO_ROOT, file), 'utf8');
       expect(isReferencedInCompose(name, text)).toBe(true);
       expect(text).toContain(name === 'NETWORK_ISOLATION_ENABLED' ? '${NETWORK_ISOLATION_ENABLED:-false}' : `\${${name}:-}`);
+    }
+  });
+});
+
+describe('AI action review trial env plumbing (#11990)', () => {
+  const NAME = 'BREEZE_AI_ACTION_REVIEW_SHADOW_PARTNER_IDS';
+  it('is validated, documented and passed to both deployments, empty by default', () => {
+    expect(ENV_SCHEMA_KEYS).toContain(NAME);
+    for (const file of ['.env.example', 'deploy/.env.example']) expect(documentedEnvExampleVars(file)).toContain(NAME);
+    for (const file of ['docker-compose.yml', 'deploy/docker-compose.prod.yml']) {
+      const text = readFileSync(path.join(REPO_ROOT, file), 'utf8');
+      expect(isReferencedInCompose(NAME, text)).toBe(true);
+      expect(text).toContain(`\${${NAME}:-}`);
     }
   });
 });

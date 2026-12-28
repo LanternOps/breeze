@@ -12,6 +12,13 @@
  * the same approach snmpWorkerScheduler.test.ts takes.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+// The dispatch handlers re-read the tenant before sending; these tests run an
+// active tenant.
+vi.mock('../services/tenantStatus', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/tenantStatus')>()),
+  getAgentTenantState: vi.fn(async () => 'active'),
+}));
 import { PgDialect } from 'drizzle-orm/pg-core';
 import type { SQL } from 'drizzle-orm';
 import type { DispatchOutcome } from '../services/agentCommandRelay';
@@ -57,6 +64,9 @@ vi.mock('../db', () => {
     const rows = selectResults.shift() ?? [];
     const chain: Record<string, unknown> = {};
     chain.from = () => chain;
+    // #8950: agent selection orders the candidates and joins device_network.
+    chain.orderBy = () => chain;
+    chain.innerJoin = () => chain;
     chain.where = () => chain;
     chain.limit = () => Promise.resolve(rows);
     chain.for = () => Promise.resolve(rows);

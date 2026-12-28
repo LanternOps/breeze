@@ -233,6 +233,14 @@ type PromptShow struct {
 	Locale          string             `json:"locale"`
 	Direction       string             `json:"direction"`
 	IdentityRef     *PromptIdentityRef `json:"identityRef,omitempty"`
+	// RateLimited marks the one prompt_show the card limiter made list-only
+	// (#12828): a new card past the per-session limit, not a replay of a
+	// prompt already delivered. A renderer with a notification list lists it,
+	// as it lists any list_only show. A renderer without a list delivers it in
+	// its quietest form instead (the native user-helper: an OS notification,
+	// never a window), since list-only would show it nowhere. Absent on every
+	// other show, replays included. Additive: an older renderer ignores it.
+	RateLimited bool `json:"rateLimited,omitempty"`
 }
 
 // PromptUpdate (prompt_update): a non-nil field replaces the old one. Actions
@@ -303,13 +311,44 @@ type PromptLogo struct {
 	Data   string `json:"data"`
 }
 
+// PromptTrayIcon carries the verified PNG as padded base64.
+type PromptTrayIcon struct {
+	Sha256 string `json:"sha256"`
+	Bytes  int    `json:"bytes"`
+	Data   string `json:"data"`
+}
+
 // PromptBrandingSync (prompt_branding_sync) carries the effective MSP
 // identity, or Cleared=true. Cleared is always emitted.
 type PromptBrandingSync struct {
-	Cleared      bool        `json:"cleared"`
-	ScopeID      string      `json:"scopeId,omitempty"`
-	PartnerName  string      `json:"partnerName,omitempty"`
-	PrimaryColor string      `json:"primaryColor,omitempty"`
-	Logo         *PromptLogo `json:"logo,omitempty"`
-	Locale       string      `json:"locale"`
+	Cleared      bool            `json:"cleared"`
+	ScopeID      string          `json:"scopeId,omitempty"`
+	PartnerName  string          `json:"partnerName,omitempty"`
+	PrimaryColor string          `json:"primaryColor,omitempty"`
+	Logo         *PromptLogo     `json:"logo,omitempty"`
+	TrayIcon     *PromptTrayIcon `json:"trayIcon,omitempty"`
+	// Support is the partner's support contact; absent when the partner has
+	// none, so a sync without it encodes exactly as before.
+	Support *PromptSupport `json:"support,omitempty"`
+	Locale  string         `json:"locale"`
+}
+
+// PromptSupportDay is one day's support window ("HH:MM" open and close).
+type PromptSupportDay struct {
+	Day   int    `json:"day"`
+	Open  string `json:"open"`
+	Close string `json:"close"`
+}
+
+// PromptSupportHours are the support hours in an IANA timezone.
+type PromptSupportHours struct {
+	Timezone string             `json:"timezone"`
+	Days     []PromptSupportDay `json:"days"`
+}
+
+// PromptSupport is the partner's support contact.
+type PromptSupport struct {
+	Phone string              `json:"phone,omitempty"`
+	Email string              `json:"email,omitempty"`
+	Hours *PromptSupportHours `json:"hours,omitempty"`
 }

@@ -18,6 +18,11 @@ import type { ContractDetail as ContractDetailData, ContractStatus } from '../..
 type Perm = { resource: string; action: string };
 const state = vi.hoisted(() => ({ permissions: [] as Perm[] }));
 
+const sharedDialog = vi.hoisted(() => vi.fn());
+vi.mock('../billing/ChangeCurrencyDialog', async (importOriginal) => {
+  const { default: Real } = await importOriginal<typeof import('../billing/ChangeCurrencyDialog')>();
+  return { default: (props: Parameters<typeof Real>[0]) => { sharedDialog(props); return <Real {...props} />; } };
+});
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   useAuthStore: Object.assign(
@@ -84,6 +89,12 @@ beforeEach(() => {
 });
 
 describe('ContractDetail — active-contract currency restamp (#3778)', () => {
+  it('asks in the dialog that invoices and quotes use', async () => {
+    render(<ContractDetail detail={detail('active')} onChanged={vi.fn()} />);
+    await openDialog();
+    expect(sharedDialog).toHaveBeenLastCalledWith(expect.objectContaining({ open: true, testIdPrefix: 'contract-currency' }));
+  });
+
   it('hides the action without contracts:manage', async () => {
     state.permissions = [{ resource: 'contracts', action: 'write' }];
     render(<ContractDetail detail={detail('active')} onChanged={vi.fn()} />);
@@ -179,8 +190,8 @@ describe('ContractDetail — active-contract currency restamp (#3778)', () => {
 
     const blockers = await screen.findByTestId('contract-currency-blockers');
     expect(blockers).toBeInTheDocument();
-    expect(screen.getByTestId('contract-currency-blocker-inv-a')).toHaveTextContent('inv-a');
-    expect(screen.getByTestId('contract-currency-blocker-inv-b')).toHaveTextContent('inv-b');
+    expect(screen.getByTestId('contract-currency-blocker-inv-a')).toHaveTextContent('View invoice');
+    expect(screen.getByTestId('contract-currency-blocker-inv-b')).toHaveTextContent('View invoice');
     // The remedy is named, not a bare token.
     expect(blockers.textContent).toMatch(/draft invoice/i);
     // Still open, nothing reloaded — the operator has work to do first.
@@ -188,7 +199,7 @@ describe('ContractDetail — active-contract currency restamp (#3778)', () => {
     expect(onChanged).not.toHaveBeenCalled();
   });
 
-  it('renders the offending ids for every 409 blocker code, not just draft invoices', async () => {
+  it('lists every blocking row for every 409 blocker code, not just draft invoices', async () => {
     const cases = [
       { code: 'ORPHANED_BILLING_PERIOD', details: { billingPeriodIds: ['bp-1'] }, id: 'bp-1' },
       { code: 'ORPHANED_CONTRACT_SOURCE', details: { lineIds: ['il-1'] }, id: 'il-1' },
@@ -205,7 +216,9 @@ describe('ContractDetail — active-contract currency restamp (#3778)', () => {
       const view = render(<ContractDetail detail={detail('active')} onChanged={vi.fn()} />);
       await openDialog();
       await confirmWith('clear');
-      expect(await screen.findByTestId(`contract-currency-blocker-${kase.id}`)).toHaveTextContent(kase.id);
+      const row = await screen.findByTestId(`contract-currency-blocker-${kase.id}`);
+      expect(row.textContent).not.toBe('');
+      expect(row).not.toHaveTextContent(kase.id);
       view.unmount();
     }
   });

@@ -100,6 +100,40 @@ Erasing a whole organization is separate from this request flow, and it affects 
 - **Users.** The organization's own users are deleted with it. Partner staff whose home organization is the erased one are kept when their partner membership still gives them access elsewhere. They lose that organization's data and are signed out, but keep their account and partner access. Erasure also completes for an organization that is still in use.
 - **Backups.** The organization's restore points are removed from Breeze, but the backup files stay in the storage target. Storage cleanup never deletes them later, even past retention, and the storage is not reclaimed until an explicit backup-deletion feature ships. Permanently deleting (purging) a single device works the same way. See [What retention removes today](/backup/storage/).
 - **Legal holds.** A legal hold on a backup snapshot, a backup policy or a configuration policy's backup settings blocks erasure (`409`, `LEGAL_HOLD_ACTIVE`) and blocks purging the devices it covers (`409`, `BACKUP_PROTECTED`). Release the hold first.
+- **AI sandboxes.** Erasure first stops the organization's running AI sandboxes. If one cannot be stopped (for example, the sandbox provider is unavailable), the erasure is refused before anything is deleted: the request closes as `refused` with reason `sandbox_destroy_pending`, the audit entry `tenant.erasure.refused_sandbox_pending` lists no deleted tables, and a warning goes to error tracking. The sandbox's record is kept. Once the sandbox's run deadline has passed, the background cleanup tries to stop it again, waiting longer between tries, for up to 20 tries; erasure requests do not count toward those 20. A refused erasure is not retried on its own: request it again once the provider is back. A sandbox the cleanup has given up on after 20 tries no longer holds the erasure back.
+
+### When an erasure or merge stops partway
+
+An organization erasure or merge runs as a background job against a request record. The record is used once. If the job fails after it starts, the record is closed as `failed` with the step that failed:
+
+| Outcome reason | What it leaves |
+|---|---|
+| `erasure_error:before_delete` | Nothing deleted. A read before the erasure failed. |
+| `erasure_error:fix_memory_mark` | Nothing deleted. |
+| `erasure_error:cascade` | Part of the organization's data is deleted. The erasure removes data table by table, so the tables it had not reached, and the organization itself, remain. |
+| `merge_error:requester_read`, `merge_error:performer_check`, `merge_error:merge` | Nothing changed. The merge is one transaction and was rolled back. |
+
+The same failure also writes a `tenant.erasure.failed` or `org.merge.failed` audit entry naming the organization and the request. It logs one error line containing `closed failed`, and the worker reports the failed job to error tracking.
+
+To count failed requests by step without listing organizations, run this as the database owner:
+
+```sql
+BEGIN;
+SELECT set_config('breeze.scope', 'system', true);
+SELECT kind, outcome_reason, count(*)
+  FROM org_job_requests
+ WHERE outcome = 'failed'
+ GROUP BY kind, outcome_reason;
+COMMIT;
+```
+
+To find out which organization failed, look up the matching audit entry. A failed request is never retried on its own:
+
+- **Erasure stopped part way by a legal hold:** if a hold is placed after the erasure has started deleting, the erasure stops at that point and the request closes as failed with reason `refused_after_delete:<code>`, and the audit entry lists the tables already deleted. The organization is then partly erased. Release the hold and request the erasure again to remove the rest.
+- **Erasure stopped part way by an AI sandbox:** a sandbox started after the erasure began deleting stops the erasure before it deletes that sandbox's record, and the request closes as failed with reason `refused_after_delete:sandbox_destroy_pending`. Request the erasure again to remove the rest.
+- **Erasure of an organization still in use:** fix the cause in the audit entry's error, then a platform administrator requests the erasure again, with a new second factor and typed confirmation. The new erasure removes whatever remains. Rows that are already gone are skipped.
+- **Erasure the system started** (an archived organization being purged, or a merged-away organization): the offboarding sweep writes a new request on a later pass. A purging organization is retried up to 5 times, then logged as stuck and left for manual investigation.
+- **Merge:** nothing changed. Submit the merge again.
 
 ---
 

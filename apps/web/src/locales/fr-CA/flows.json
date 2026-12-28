@@ -16,6 +16,42 @@
     "trigger": "Déclencheur",
     "updated": "Mis à jour"
   },
+  "flowFilters": {
+    "refused": {
+      "oneStatus": "La liste des flux accepte un seul statut à la fois",
+      "notHere": "La liste des flux ne peut pas être filtrée par ceci"
+    }
+  },
+  "bulk": {
+    "tableLabel": "Flux",
+    "open": "Ouvrir",
+    "deleteDraft": "Supprimer le brouillon",
+    "deleteDraftMessage_one": "Supprimer {{count}} brouillon? Cette action est irréversible.",
+    "deleteDraftMessage_other": "Supprimer {{count}} brouillons? Cette action est irréversible.",
+    "enableTitle": "Activer les flux",
+    "enableReadFailed": "Le flux n'a pas pu être chargé et n'a donc pas été activé.",
+    "enableWaiting_one": "{{waiting}} des {{total}} flux sélectionnés comporte une étape qui nécessite une approbation. Il y attendra une personne à chaque exécution. Pour approuver des étapes à l'avance, activez le flux séparément.",
+    "enableWaiting_other": "{{waiting}} des {{total}} flux sélectionnés comportent une étape qui nécessite une approbation. Ils y attendront une personne à chaque exécution. Pour approuver des étapes à l'avance, activez chaque flux séparément.",
+    "enableNoneWaiting": "Aucun des {{total}} flux sélectionnés ne comporte d'étape qui nécessite une approbation.",
+    "webhookSecretCleared": "L'activation a effacé le secret du webhook des flux ci-dessous. Toutes leurs requêtes sont refusées jusqu'à ce que vous créiez un nouveau secret et le donniez à l'expéditeur.",
+    "webhookSecretUnread": "Les flux ci-dessous ont été activés, mais il n'a pas été possible de lire si cela a effacé leur secret du webhook. Si c'est le cas, leurs requêtes sont refusées jusqu'à ce que vous créiez un nouveau secret.",
+    "alreadyEnabled": "Déjà activé",
+    "notEnabled": "Non activé",
+    "notDraft": "Seul un brouillon jamais publié peut être supprimé",
+    "failed": "L'action groupée n'a pas pu être effectuée.",
+    "codes": {
+      "NOT_FOUND": "Introuvable",
+      "PARTNER_WIDE_FORBIDDEN": "Flux à l'échelle du partenaire que vous ne pouvez pas modifier",
+      "VERSION_CONFLICT": "Modifié depuis le chargement de la liste",
+      "ALREADY_ENABLED": "Déjà activé",
+      "NOT_ENABLED": "Non activé",
+      "FLOW_HAS_HISTORY": "A été publié ou déplacé depuis une tâche",
+      "VALIDATION_FAILED": "Doit être corrigé avant de pouvoir être activé",
+      "DELEGATION_SCOPE_RESTRICTED": "Votre accès est limité à certains sites",
+      "SLUG_UNAVAILABLE": "Un flux portant ce nom est déjà utilisé",
+      "CONVERSION_NOT_SWITCHED": "La tâche d'origine n'est pas basculée"
+    }
+  },
   "status": {
     "draft": "Brouillon",
     "enabled": "Activé",
@@ -26,7 +62,7 @@
       "binding_drift": "En pause parce qu'un script ou une cible préapprouvé a changé.",
       "delegator_inactive": "En pause parce que la personne au nom de qui il s'exécute n'est plus active.",
       "org_merged": "En pause parce que l'organisation a été fusionnée.",
-      "event_dispatch_not_durable": "En pause parce que la livraison des événements n'est pas durable sur ce serveur."
+      "event_dispatch_not_durable": "En pause car ce serveur n’est pas configuré pour remettre chaque événement de façon fiable."
     }
   },
   "trigger": {
@@ -40,7 +76,8 @@
     "trigger": "Déclencheur",
     "inputs": "Entrées",
     "steps": "Étapes",
-    "version": "Version {{version}}",
+    "version": "Révision {{version}}",
+    "quietPeriod": "Période de silence : {{duration}}",
     "createdInChat": "Créé dans Breeze AI",
     "movedFromJob": "Déplacé depuis une tâche",
     "movedFromJobReverted": "(remis en tâche)",
@@ -51,7 +88,12 @@
     "deleteConfirmTitle": "Supprimer ce brouillon ?",
     "deleteConfirmMessage": "Le brouillon est supprimé définitivement. Cette action est irréversible.",
     "deleteHasHistory": "Ce flux a été activé ou déplacé depuis une tâche, il ne peut donc plus être supprimé. Désactivez-le à la place.",
-    "deleteHasHistoryLink": "Ouvrir la tâche"
+    "deleteHasHistoryLink": "Ouvrir la tâche",
+    "deleteVersionConflict": "Quelqu’un a modifié ce flux entre-temps ; il n’a donc pas été supprimé. Il a été rechargé : examinez-le et supprimez-le de nouveau si vous le souhaitez toujours."
+  },
+  "flowRecord": {
+    "object": "flux",
+    "slug": "Identifiant"
   },
   "step": {
     "tool": "Outil",
@@ -80,7 +122,8 @@
       "create_alert": "Déclencher une alerte"
     },
     "notify": {
-      "channel": "Canal : {{channel}}"
+      "channel": "Canal : {{channel}}",
+      "openDelivery": "Ouvrir les paramètres de livraison"
     },
     "http": {
       "request": "{{method}} {{origin}}",
@@ -111,7 +154,8 @@
       },
       "offlineQueue": "Appareils hors ligne : mis en file",
       "offlineSkip": "Appareils hors ligne : ignorés",
-      "alert": "Gravité {{severity}}"
+      "alert": "Gravité {{severity}}",
+      "scriptUnknown": "Un script supprimé ou que vous ne pouvez pas voir"
     }
   },
   "issues": {
@@ -169,8 +213,7 @@
     },
     "eventScope": "Les flux par événement réagissent aux événements de la plateforme, peu importe ce qui les a causés : actions de personnes, d'autres flux ou d'automatisations. Vérifiez le filtre du déclencheur avant d'activer.",
     "missingPermissions": "Il vous manque des autorisations dont les étapes de ce flux ont besoin :",
-    "eventNotDurable": "La livraison des événements n'est pas durable sur ce serveur : les flux par événement ne peuvent pas être activés pour le moment.",
-    "forEachConcurrency": "Les étapes répétées pour chaque élément traitent un élément à la fois.",
+    "eventNotDurable": "Ce serveur n’est pas configuré pour remettre chaque événement de façon fiable : un flux qui démarre sur un événement ne peut pas être activé pour le moment.",
     "confirm": "Activer le flux",
     "tier3Heading": "Étapes qui nécessitent une approbation",
     "noTier3": "Aucune étape de ce flux ne nécessite d’approbation.",
@@ -212,6 +255,9 @@
   "runs": {
     "empty": "Aucune exécution pour le moment.",
     "emptyFiltered": "Aucune exécution ne correspond à ce filtre.",
+    "newer_one": "{{count}} exécution plus récente n'est pas affichée.",
+    "newer_other": "{{count}} exécutions plus récentes ne sont pas affichées.",
+    "showNewest": "Afficher les exécutions les plus récentes",
     "status": {
       "queued": "En file d'attente",
       "running": "En cours",
@@ -248,12 +294,23 @@
     },
     "filter": {
       "label": "Statut",
-      "all": "Tous les statuts"
+      "all": "Tous les statuts",
+      "unknown": "Statut inconnu"
     },
-    "loadFailed": "Impossible de charger les exécutions."
+    "scope": {
+      "limited": "Seules les exécutions de {{org}} sont affichées.",
+      "limitedUnnamed": "Seules les exécutions de l'organisation sélectionnée sont affichées.",
+      "all": "Les exécutions de toutes vos organisations sont affichées.",
+      "showAll": "Afficher toutes les organisations",
+      "showOne": "Afficher uniquement {{org}}",
+      "showOneUnnamed": "Afficher uniquement l'organisation sélectionnée"
+    },
+    "loadFailed": "Impossible de charger les exécutions.",
+    "refreshFailed": "La liste n'a pas pu être actualisée. Elle montre les exécutions de la dernière lecture."
   },
   "runDetail": {
     "title": "Exécution du flux",
+    "object": "exécution du flux",
     "back": "Retour aux exécutions",
     "awaitingApproval": "Cette exécution est suspendue jusqu'à ce que quelqu'un approuve une étape.",
     "openApprovals": "Ouvrir les approbations",
@@ -284,7 +341,7 @@
       "ai_budget_exhausted": "Le budget d'IA de l'organisation est épuisé.",
       "ai_output_invalid": "Le résultat de l'IA ne correspondait pas au format attendu.",
       "ai_token_cap_reached": "L'exécution a atteint sa limite de jetons d'IA.",
-      "targets_over_cap": "L'étape visait plus d'appareils qu'une étape de flux ne peut en traiter (500).",
+      "targets_over_cap": "L'étape visait plus d'appareils que cette exécution n'est autorisée à traiter.",
       "targets_unresolvable": "La cible d'appareils de l'étape n'a pas pu être résolue.",
       "alert_create_failed": "L'alerte n'a pas pu être créée.",
       "script_dispatch_failed": "Le script n'a pas pu être envoyé à un ou plusieurs appareils."
@@ -325,7 +382,7 @@
     "alreadyTerminal": "Cette exécution est déjà terminée.",
     "loadFailed": "Impossible de charger cette exécution.",
     "retry": "Réessayer",
-    "version": "Version {{version}}, publication n° {{seq}}",
+    "version": "Révision {{version}}, publication n° {{seq}}",
     "org": "Organisation : {{org}}",
     "waitingUntil": "En attente jusqu’à {{time}}",
     "queuedNote": "En file d’attente. En attente d’un emplacement d’exécution libre.",
@@ -343,11 +400,18 @@
     "runStarted": "Exécution démarrée",
     "runCancelled": "Exécution annulée",
     "draftSaved": "Brouillon enregistré",
-    "draftDeleted": "Brouillon supprimé"
+    "draftDeleted": "Brouillon supprimé",
+    "saved": "Flux enregistré"
   },
   "disable": {
-    "title": "Désactiver le flux",
-    "message": "La désactivation arrête les nouvelles exécutions et annule celles en cours. Vous pourrez réactiver le flux plus tard."
+    "title_one": "Désactiver le flux",
+    "title_other": "Désactiver {{count}} flux",
+    "titleNamed": "Désactiver « {{name}} »",
+    "message_one": "La désactivation arrête les nouvelles exécutions et annule celles en cours. Vous pourrez réactiver le flux plus tard.",
+    "message_other": "La désactivation arrête les nouvelles exécutions de ces flux et annule celles en cours. Vous pourrez réactiver les flux plus tard.",
+    "leftOut_one": "{{count}} des flux sélectionnés est laissé de côté, car il n’est pas activé.",
+    "leftOut_other": "{{count}} des flux sélectionnés sont laissés de côté, car ils ne sont pas activés.",
+    "none": "Aucun des flux sélectionnés n’est activé : il n’y a rien à désactiver."
   },
   "webhook": {
     "title": "Webhook",
@@ -407,7 +471,6 @@
     "title": "Livraisons récentes",
     "empty": "Aucune livraison pour le moment.",
     "loadFailed": "Impossible de charger les livraisons.",
-    "loadMore": "Charger plus",
     "hidden": "Les ID de livraison et les valeurs d’organisation sont masqués avec votre niveau d’accès.",
     "columns": {
       "received": "Reçue",
@@ -546,13 +609,17 @@
         "title": "Condition de cible inconnue",
         "line": "Un type de condition que l'exécuteur de tâches ignore; un flux ne peut pas la copier en toute sécurité."
       },
+      "target_filter_refused": {
+        "title": "Filtre sur des informations signalées par l'appareil",
+        "line": "Le filtre utilise le nom d'hôte, les étiquettes, les logiciels ou une autre information qu'un appareil signale sur lui-même. Aucune exécution ne l'utilise. Modifiez d'abord le filtre ou choisissez un groupe d'appareils."
+      },
+      "event_target_not_carried": {
+        "title": "Tâche d'événement limitée à certains appareils",
+        "line": "Un flux lancé par un événement s'exécute sur l'appareil de l'événement. Le déplacement ne peut pas le limiter aux appareils de cette tâche; la tâche reste donc telle quelle tant que sa cible n'est pas tous les appareils."
+      },
       "targets_over_cap": {
         "title": "Trop d'appareils",
         "line": "Cette tâche cible plus de 400 appareils; une étape de flux en exécute au plus 500."
-      },
-      "partner_wide_group_target": {
-        "title": "Une tâche toutes organisations cible des groupes",
-        "line": "Les groupes d'appareils appartiennent à une seule organisation; une tâche toutes organisations ne peut donc pas les cibler."
       },
       "run_as_elevated": {
         "title": "S'exécute avec élévation",
@@ -601,6 +668,10 @@
       "approval_each_run": {
         "title": "Approbation à chaque exécution par webhook",
         "line": "La préapprobation ne s'applique jamais aux exécutions par webhook; chaque exécution attend donc une personne."
+      },
+      "approval_not_preapprovable": {
+        "title": "Approbation à chaque exécution",
+        "line": "Une étape de ce travail ne peut pas être préapprouvée; chaque exécution attend donc une personne."
       },
       "command_becomes_script": {
         "title": "La commande devient un script",
@@ -786,6 +857,10 @@
       "convertAll": "Démarrer le mode fantôme pour toutes les tâches convertibles",
       "converting": "Démarrage…",
       "bulkSummary": "{{created}} démarré(s), {{skipped}} ignoré(s).",
+      "bulkFailedJobs_one": "Échec de {{count}} tâche. Réessayez.",
+      "bulkFailedJobs_other": "Échec de {{count}} tâches. Réessayez.",
+      "bulkNotAttempted_one": "{{count}} tâche n'a pas été tentée, car les données sont en cours d'utilisation. Réessayez plus tard.",
+      "bulkNotAttempted_other": "{{count}} tâches n'ont pas été tentées, car les données sont en cours d'utilisation. Réessayez plus tard.",
       "newJobOpensFlows": "Nouveau flux"
     }
   },
@@ -801,7 +876,9 @@
     "owner": {
       "title": "Propriétaire",
       "organization": "Cette organisation uniquement",
-      "partner": "Toutes les organisations"
+      "oneOrganization": "Une organisation",
+      "partner": "Toutes les organisations",
+      "unset": "Avant d’enregistrer, choisissez si ce flux concerne une organisation ou toutes."
     },
     "enabledReadOnly": "Ce flux est activé, il ne peut donc pas être modifié. Désactivez-le pour apporter des changements, puis réactivez-le.",
     "disableAndEdit": "Désactiver et modifier",
@@ -818,6 +895,11 @@
     "limits": "Chaque exécution atteint au plus {{devices}} appareils et envoie au plus {{notices}} notifications. Un flux compte au plus {{steps}} étapes.",
     "save": "Enregistrer",
     "saveAndEnable": "Enregistrer et activer",
+    "firstSave": {
+      "eventLimit": "L'enregistrement met à jour cet ancien flux. Une fois qu'il est activé, les événements lancent au plus {{runs}} exécutions par minute pour chaque organisation.",
+      "eventLimitAndRunNow": "L'enregistrement met à jour cet ancien flux. Une fois qu'il est activé, les événements lancent au plus {{runs}} exécutions par minute pour chaque organisation, et « Exécuter maintenant » devient disponible.",
+      "runNow": "L'enregistrement met à jour cet ancien flux. Une fois qu'il est activé, « Exécuter maintenant » devient disponible."
+    },
     "shadow": {
       "title": "Réinitialiser la comparaison ?",
       "message": "Ce flux a été déplacé depuis une tâche et est toujours comparé à celle-ci. L'enregistrement d'une modification réinitialise les preuves de comparaison, et la comparaison recommence."
@@ -834,7 +916,6 @@
       "listsFailed": "Impossible de charger vos scripts et canaux de notification. Actualisez la page pour réessayer.",
       "trigger": {
         "title": "Quand il s'exécute",
-        "timezone": "Fuseau horaire",
         "eventDeviceHelp": "Les actions s'exécutent sur l'appareil qui a déclenché l'événement.",
         "eventNoDeviceNoRun": "Si une alerte arrive sans appareil, aucune exécution ne démarre.",
         "eventNoDeviceFails": "Si un événement arrive sans appareil, l'exécution échoue.",
@@ -846,8 +927,6 @@
         "resolverHelp": "Un flux pour toutes les organisations trouve l'organisation à partir du corps de la requête : indiquez le champ du corps qui contient l'identifiant de l'organisation, ainsi que le système dont provient cet identifiant.",
         "resolverPath": "Champ du corps",
         "resolverSystem": "Système",
-        "webhookHelp": "Enregistrez le flux, puis créez le secret du webhook et activez le flux depuis son onglet Webhook.",
-        "manualHelp": "Le flux ne s'exécute que lorsque quelqu'un le lance.",
         "resolverKind": "L'identifiant provient de",
         "resolverKindSystem": "Un système externe",
         "resolverKindBreezeOrg": "Un ID d'organisation Breeze"
@@ -855,9 +934,12 @@
       "target": {
         "title": "Appareils",
         "triggerDevice": "L'appareil qui a déclenché l'événement.",
+        "modeChoose": "Appareils que vous choisissez",
+        "unset": "Aucun appareil n’est choisi. Choisissez où les actions s’exécutent avant d’enregistrer.",
         "choose": "Choisissez les appareils sur lesquels les actions s'exécutent. Tous les appareils n'est que le point de départ.",
         "keep": "Utiliser tous les appareils",
-        "partnerWide": "Un flux pour toutes les organisations peut cibler tous les appareils ou un filtre, mais pas des appareils ou groupes précis."
+        "partnerWide": "Un flux pour toutes les organisations peut cibler tous les appareils, un groupe d'appareils pour toutes les organisations ou un filtre. Il ne peut pas cibler des appareils précis ni les groupes d'une seule organisation.",
+        "groupUnavailable": "Un groupe d'appareils choisi n'est pas disponible pour ce flux. Décochez-le pour le retirer."
       },
       "actions": {
         "title": "Actions à exécuter",
@@ -894,11 +976,61 @@
         "notify": "Notifier",
         "notifyHelp": "Envoyer un avis aux canaux ci-dessous pour chaque appareil auquel le script n'a pas pu être envoyé. Au plus 20 avis sont envoyés par exécution.",
         "notifySummaryHelp": "Envoyer un avis aux canaux ci-dessous pour chaque script qui n'a pas pu être envoyé à tous les appareils, avec le nombre d'appareils réussis et en échec.",
-        "noChannels": "Ajoutez un canal de notification pour utiliser Notifier."
+        "noChannels": "Ajoutez un canal de notification pour utiliser Notifier.",
+        "channelsFailed": "Les canaux de notification n’ont pas pu être chargés."
+      },
+      "triggers": {
+        "triggers": "Déclencheurs",
+        "triggersHelp": "Le flux s'exécute quand l'un de ses déclencheurs se déclenche. Sans déclencheur, il ne s'exécute que lorsque quelqu'un le lance.",
+        "addSchedule": "Ajouter un calendrier",
+        "addEvent": "Ajouter un événement",
+        "addWebhook": "Ajouter un webhook",
+        "noTriggers": "Aucun déclencheur. Ce flux ne s'exécute que lorsque quelqu'un le lance.",
+        "schedule": "Calendrier",
+        "event": "Événement",
+        "webhook": "Webhook",
+        "removeTrigger": "Supprimer le déclencheur {{number}}",
+        "cronExpression": "Expression cron",
+        "timezone": "Fuseau horaire",
+        "eventType": "Événement",
+        "selectEvent": "Sélectionnez un événement",
+        "webhookHelp": "Enregistrez le flux, puis créez le secret du webhook et activez le flux dans son onglet Webhook.",
+        "devicePath": "Appareils dans le corps de la requête (facultatif)",
+        "devicePathHelp": "Le champ du corps qui désigne des appareils, par exemple body.deviceIds. Une requête qui désigne des appareils n'exécute chaque action que sur ceux qui font partie de la cible; elle n'ajoute jamais d'appareil. Laissez vide pour exécuter sur toute la cible.",
+        "rateLimitNote": "Les déclencheurs d'événement sont limités en fréquence. Les événements au-delà de la limite sont ignorés; un déclencheur de calendrier peut couvrir les appareils manqués.",
+        "quietPeriod": "Période de silence (minutes)",
+        "quietPeriodHelp": "Une fois ce flux exécuté sur un appareil, aucun déclencheur ne le relance sur cet appareil pendant ce nombre de minutes. 0 l'exécute à chaque fois.",
+        "errQuietPeriod": "Saisissez un nombre entier de minutes entre {{min}} et {{max}}.",
+        "removeLastTitle": "Supprimer le dernier déclencheur?",
+        "removeLastMessage": "Ce flux n'aura plus de déclencheur et ne s'exécutera que lorsque quelqu'un le lancera.",
+        "removeLastConfirm": "Supprimer le déclencheur",
+        "errTriggerLimit": "Un flux peut avoir jusqu'à {{max}} déclencheurs.",
+        "errScheduleLimit": "Un flux peut avoir jusqu'à {{max}} déclencheurs de calendrier.",
+        "errWebhookLimit": "Un flux peut avoir un seul déclencheur de webhook.",
+        "errCron": "Saisissez une expression cron à cinq champs, par exemple 0 2 * * *.",
+        "errTimezone": "Choisissez un fuseau horaire.",
+        "errEventRequired": "Choisissez un événement.",
+        "errEventDuplicate": "Chaque événement ne peut être utilisé que par un seul déclencheur.",
+        "errEventUnsupported": "Cet événement ne peut pas lancer un flux. Choisissez un autre événement.",
+        "errFilter": "Le nom d'un champ de filtre d'événement n'est pas valide. Utilisez des lettres, des chiffres, des points et des traits de soulignement, en commençant par une lettre.",
+        "errResolver": "La recherche de l'organisation n'est pas valide. Indiquez le champ du corps sous la forme body.name et, pour un système externe, son nom.",
+        "errDevicePath": "Le champ d'appareil n'est pas valide. Indiquez-le sous la forme body.name, par exemple body.deviceIds.",
+        "errTriggerInvalid": "Ce déclencheur n'est pas valide.",
+        "every5Min": "Toutes les 5 minutes",
+        "everyHour": "Toutes les heures",
+        "every6Hours": "Toutes les 6 heures",
+        "dailyAtMidnight": "Tous les jours à minuit",
+        "weekdaysAt9am": "En semaine à 9h",
+        "weeklySunday": "Hebdomadaire (dimanche)",
+        "quietPeriodSkipsRuns": "Deux exécutions de la planification peuvent n'être séparées que de {{distance}}. Un appareil ignore chaque exécution qui arrive avant la fin de la période de silence.",
+        "quietPeriodSetZero": "Mettre la période de silence à 0"
       }
     },
     "disableWebhookNote": "Ce flux a un déclencheur webhook. Le réactiver après modification efface le secret du webhook, et l'expéditeur aura besoin du nouveau secret.",
     "shadowLine": "Ce flux est en mode fantôme pour une tâche. Il passe en production depuis la bascule de la tâche, pas d'ici.",
+    "triggersInvalid": "Corrigez les déclencheurs signalés ci-dessus avant d'enregistrer.",
+    "targetUnset": "Choisissez les appareils dans la section Appareils avant d’enregistrer.",
+    "orgUnset": "Choisissez l’organisation à laquelle appartient ce flux avant d’enregistrer.",
     "validation": {
       "name": "Donnez un nom au flux (120 caractères au plus).",
       "steps": "Un flux a besoin d'au moins une action, sans dépasser la limite.",
@@ -926,8 +1058,13 @@
       "message": "Rédigez un message pour cette action (jusqu'à 4000 caractères).",
       "parameters": "Un paramètre du script n'est pas valide. Donnez un nom à chaque paramètre.",
       "target": "Choisissez les appareils sur lesquels ce flux s'exécute.",
-      "inputInvalid": "Cette valeur n'est pas valide. Vérifiez le champ au chemin indiqué."
+      "inputInvalid": "Cette valeur n'est pas valide. Vérifiez le champ au chemin indiqué.",
+      "devicePath": "Le champ d'appareil n'est pas valide. Indiquez-le sous la forme body.name, par exemple body.deviceIds.",
+      "quietPeriod": "Saisissez une période de silence de 0 à 1440 minutes.",
+      "triggers": "Un flux peut avoir jusqu'à 5 déclencheurs : au plus 3 calendriers, un webhook et un déclencheur par événement."
     },
-    "enableOpenFailed": "Le brouillon a été enregistré, mais la boîte de dialogue d'activation n'a pas pu s'ouvrir. Ouvrez le flux pour l'activer."
+    "enableOpenFailed": "Le brouillon a été enregistré, mais la boîte de dialogue d'activation n'a pas pu s'ouvrir. Ouvrez le flux pour l'activer.",
+    "nothingChanged": "Rien n’a changé, il n’y avait donc rien à enregistrer.",
+    "enableNotOpened": "Impossible d’ouvrir la fenêtre d’activation. Réessayez."
   }
 }

@@ -27,6 +27,19 @@ export interface DashboardQueryState<T> {
    * denominator over the new org's zeros. See `fleetPresence` (#3613).
    */
   staleScope: boolean;
+  /**
+   * The status of the refusal behind `unavailable` (403 or 404); absent when
+   * the slot is switched off (`enabled: false`) or not refused, so a consumer
+   * can tell a refused read from a skipped one.
+   */
+  refusedStatus?: 403 | 404;
+}
+
+/** A slot sent as a JSON POST; see `useDashboardQuery`. */
+export interface DashboardQueryInit {
+  method: 'POST';
+  body: string;
+  skipOrgIdInjection?: boolean;
 }
 
 /**
@@ -41,12 +54,17 @@ export interface DashboardQueryState<T> {
  * `unavailable` — the same state a 403 produces — so a role known to lack the
  * endpoint's permission doesn't fire a doomed request every tick (#10295).
  * UX only: the server still enforces the permission.
+ *
+ * `init` sends the slot as a JSON POST (a read whose question is a body, such
+ * as `POST /devices/query/counts`). A change of `init.body` re-fetches, like a
+ * change of path. `skipOrgIdInjection` is for a body that carries its own org
+ * scope; the slot still re-fetches and flags `staleScope` on a switcher change.
  */
 export function useDashboardQuery<T>(
   path: string,
   refreshToken: number,
   select: (json: unknown) => T,
-  { enabled = true }: { enabled?: boolean } = {},
+  { enabled = true, init }: { enabled?: boolean; init?: DashboardQueryInit } = {},
 ): DashboardQueryState<T> {
   const [state, setState] = useState<DashboardQueryState<T>>({
     data: null,
@@ -70,6 +88,10 @@ export function useDashboardQuery<T>(
   // Monotonic request id: a slow response from a stale org scope must never
   // overwrite the newer scope's data.
   const requestSeq = useRef(0);
+
+  const method = init?.method;
+  const body = init?.body;
+  const skipOrgIdInjection = init?.skipOrgIdInjection;
 
   useEffect(() => {
     // Bumping the sequence also invalidates any request still in flight from
@@ -95,7 +117,15 @@ export function useDashboardQuery<T>(
 
     const run = async () => {
       try {
-        const response = await fetchWithAuth(path);
+        const response =
+          method === undefined
+            ? await fetchWithAuth(path)
+            : await fetchWithAuth(path, {
+                method,
+                headers: { 'Content-Type': 'application/json' },
+                body,
+                ...(skipOrgIdInjection ? { skipOrgIdInjection: true } : {}),
+              });
         if (seq !== requestSeq.current) return;
 
         if (response.status === 403 || response.status === 404) {
@@ -107,6 +137,7 @@ export function useDashboardQuery<T>(
             isFetching: false,
             unavailable: true,
             staleScope: false,
+            refusedStatus: response.status,
           });
           return;
         }
@@ -147,7 +178,7 @@ export function useDashboardQuery<T>(
     };
 
     run();
-  }, [path, refreshToken, currentOrgId, enabled]);
+  }, [path, refreshToken, currentOrgId, enabled, method, body, skipOrgIdInjection]);
 
   return state;
 }

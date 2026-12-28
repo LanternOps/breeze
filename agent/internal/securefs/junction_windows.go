@@ -132,7 +132,7 @@ func ensureNoReparsePointsAlong(base, relative string) error {
 			return err
 		}
 		if info.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 {
-			return fmt.Errorf("path component %q is a reparse point (a symlink, junction or mount point)", component)
+			return &reparseAlongError{msg: fmt.Sprintf("path component %q is a reparse point (a symlink, junction or mount point)", component)}
 		}
 		if info.FileAttributes&windows.FILE_ATTRIBUTE_DIRECTORY == 0 {
 			return nil

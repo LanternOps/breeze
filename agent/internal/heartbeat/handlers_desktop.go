@@ -700,7 +700,7 @@ func handleListSessions(h *Heartbeat, cmd Command) tools.CommandResult {
 		}
 	}
 
-	items := sessionbroker.BuildSessionInfoItems(detected, helperByWinSession)
+	items := sessionbroker.BuildSessionInfoItems(detected, helperByWinSession, sessionbroker.SignInConsoleSessionID())
 
 	return tools.NewSuccessResult(map[string]any{
 		"sessions": items,
@@ -1162,7 +1162,7 @@ func normalizeDesktopKey(value any) (string, error) {
 	if key == "" {
 		return "", nil
 	}
-	key = strings.TrimSpace(key)
+	key = desktop.TrimKeyName(key)
 	if key == "" || len(key) > maxDesktopKeyBytes {
 		return "", fmt.Errorf("invalid key")
 	}

@@ -3,11 +3,12 @@ import { db, withDbAccessContext, type DbAccessContext } from '../db';
 import { tdSynnexDigitalBridgeIntegrations } from '../db/schema';
 import { encryptSecret, decryptForColumn } from './secretCrypto';
 import { createCatalogItem, type CatalogActor } from './catalogService';
+import { partnerTaxesHardware } from './partnerHardwareTax';
 import { importedCost } from './catalogPricing';
 import { enrichDistributorListing } from './catalogEnrichmentService';
 import type { CreateCatalogItemInput, EnrichmentProvenance } from '@breeze/shared';
 import { checkSsrfSafe } from './ssrfGuard';
-import { safeFetch, SsrfBlockedError } from './urlSafety';
+import { safeFetch, SsrfBlockedError, ResponseTooLargeError } from './urlSafety';
 import { urlOriginChanged } from './credentialOriginBinding';
 
 const TABLE = 'td_synnex_digital_bridge_integrations';
@@ -16,6 +17,13 @@ const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
 const MIN_REQUEST_TIMEOUT_MS = 1_000;
 const MAX_REQUEST_TIMEOUT_MS = 60_000;
 export const TD_SYNNEX_MASKED_SECRET = '********';
+/**
+ * Largest reply read from the distributor API. Replies are JSON product, price
+ * and order documents (search results are cut to the caller's limit, at most
+ * 50, after parsing), well under a few MB. The base URL is partner-configured,
+ * so the read is bounded rather than trusting the peer to stop.
+ */
+export const TD_SYNNEX_DIGITAL_BRIDGE_MAX_RESPONSE_BYTES = 16 * 1024 * 1024;
 
 type AuthType = 'api_key' | 'bearer' | 'basic';
 type HttpMethod = 'GET' | 'POST';
@@ -377,11 +385,15 @@ async function requestDigitalBridge(row: typeof tdSynnexDigitalBridgeIntegration
       method,
       headers,
       body: method === 'POST' ? JSON.stringify(options.body ?? {}) : undefined,
-      timeoutMs: requestTimeoutMs()
+      timeoutMs: requestTimeoutMs(),
+      maxBytes: TD_SYNNEX_DIGITAL_BRIDGE_MAX_RESPONSE_BYTES
     });
   } catch (err) {
     if (err instanceof SsrfBlockedError) {
       throw new TdSynnexDigitalBridgeError('TD SYNNEX base URL resolved to a blocked address', 'TD_SYNNEX_ENDPOINT_NOT_CONFIGURED');
+    }
+    if (err instanceof ResponseTooLargeError || (err as Error)?.name === 'ResponseTooLargeError') {
+      throw new TdSynnexDigitalBridgeError('TD SYNNEX response was too large', 'TD_SYNNEX_PROVIDER_ERROR');
     }
     const isTimeout = err instanceof Error && (err.name === 'AbortError' || err.message.toLowerCase().includes('timed out'));
     throw new TdSynnexDigitalBridgeError(
@@ -545,7 +557,8 @@ export interface ImportTdSynnexCatalogItemInput {
     sellCurrency?: string;
     costBasis?: number | null;
     markupPercent?: number | null;
-    taxable: boolean;
+    /** Omitted → the partner's "Auto-tax hardware items" setting decides. */
+    taxable?: boolean;
   };
   /** When true, run a best-effort web-search enrichment of the product into a
    *  tidy name + technical description before persisting. Falls back to the raw
@@ -588,7 +601,7 @@ export async function importTdSynnexCatalogItem(input: ImportTdSynnexCatalogItem
   // Duplicate-SKU is enforced authoritatively by createCatalogItem's partial
   // unique index (it throws CatalogServiceError DUPLICATE_SKU/409, mapped by the
   // route). A pre-check here would only add a TOCTOU race and a second error code.
-  const catalogInput: CreateCatalogItemInput = {
+  const catalogInput: Omit<CreateCatalogItemInput, 'taxable'> = {
     itemType: 'hardware',
     name,
     sku: existingSku || null,
@@ -603,7 +616,6 @@ export async function importTdSynnexCatalogItem(input: ImportTdSynnexCatalogItem
     ...importedCost(input.item.costBasis, input.product.currency),
     markupPercent: input.item.markupPercent ?? null,
     unitOfMeasure: 'each',
-    taxable: input.item.taxable,
     taxCategory: null,
     isBundle: false,
     attributes: {
@@ -623,5 +635,9 @@ export async function importTdSynnexCatalogItem(input: ImportTdSynnexCatalogItem
       }
     }
   };
-  return withDbAccessContext(dbCtx, () => createCatalogItem(catalogInput, actor));
+  return withDbAccessContext(dbCtx, async () => {
+    const taxable = input.item.taxable ?? await partnerTaxesHardware(requirePartner(actor));
+    if (taxable === null) throw new TdSynnexDigitalBridgeError('The billing defaults could not be read');
+    return createCatalogItem({ ...catalogInput, taxable }, actor);
+  });
 }

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useLayoutEffect } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -417,6 +417,26 @@ describe('QuoteEditor', () => {
     expect(screen.queryByTestId('deposit-percent-error')).not.toBeInTheDocument();
   });
 
+  it('tells reading, failed and empty apart in the catalog field, with Retry', async () => {
+    const detail = draftDetail();
+    detail.blocks = [
+      { id: 'b-1', quoteId: 'q-1', orgId: 'org-1', blockType: 'line_items', content: {}, sortOrder: 0, createdAt: '2026-06-01T00:00:00Z' },
+    ];
+    let fail: (e: Error) => void = () => {};
+    vi.mocked(listCatalog).mockImplementationOnce(() => new Promise<Response>((_, reject) => { fail = reject; }));
+    render(<QuoteEditor detail={detail} onChanged={vi.fn()} />);
+    fireEvent.click(await screen.findByTestId('quote-block-add-catalog-b-1'));
+    expect(screen.queryByTestId('quote-catalog-empty-b-1')).toBeNull();
+
+    fail(new Error('offline'));
+    const error = await screen.findByTestId('quote-catalog-error-b-1');
+    expect(screen.queryByTestId('quote-catalog-empty-b-1')).toBeNull();
+    vi.mocked(listCatalog).mockResolvedValueOnce(json({ data: [] }));
+    fireEvent.click(within(error).getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByTestId('quote-catalog-empty-b-1')).toBeInTheDocument();
+    expect(screen.queryByTestId('quote-catalog-error-b-1')).toBeNull();
+  });
+
   it('toasts the currency-gap message when the catalog add answers NO_PRICE_FOR_CURRENCY (#3775)', async () => {
     const catItem = {
       id: 'cat-1', partnerId: 'p-1', itemType: 'hardware', name: 'NVMe 1TB', sku: 'NV-1', description: null,
@@ -424,7 +444,8 @@ describe('QuoteEditor', () => {
       unitOfMeasure: 'each', taxable: false, taxCategory: null, isBundle: false, isActive: true, createdAt: '', updatedAt: '',
       prices: [{ currencyCode: 'USD', unitPrice: '150.00' }],
     };
-    vi.mocked(listCatalog).mockResolvedValueOnce(json({ data: [catItem] }));
+    // The first answer is the editor's list, the second the picker's search.
+    vi.mocked(listCatalog).mockResolvedValueOnce(json({ data: [catItem] })).mockResolvedValueOnce(json({ data: [catItem] }));
     vi.mocked(addCatalogLine).mockResolvedValueOnce(
       json({ error: 'No price in EUR', code: 'NO_PRICE_FOR_CURRENCY' }, false, 409),
     );

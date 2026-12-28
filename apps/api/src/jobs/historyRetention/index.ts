@@ -1,13 +1,16 @@
 /**
- * History retention (#4342 W5, W6.c): one daily worker, twelve report-first
+ * History retention (#4342 W5, W6.c): one daily worker, fourteen report-first
  * targets plus ten report-only second-pass targets.
  *
  * Every target is REPORT-ONLY until its own `<NAME>_RETENTION_ENFORCE=true`
+ * (except `user_notification_read_retention`, which enforces by default and
+ * opts out with `USER_NOTIFICATION_READ_RETENTION_ENFORCE=false`)
  * (see `retentionTarget.ts` for the report/enforce contract). The targets
  * live in per-domain files beside this one:
  *
  *   aiAgentRuns.ts          ai_agent_runs
- *   patchAndPosture.ts      patch_job_results, security_posture_snapshots, cis_baseline_results
+ *   patchAndPosture.ts      patch_job_results, security_posture_snapshots, cis_baseline_results,
+ *                           patch_install_outcomes, device_broken_installs
  *   runHistory.ts           automation_runs, report_runs
  *   accessHistory.ts        user_notifications (read, all), remote_sessions, support_sessions, sessions
  *   networkChangeEvents.ts  network_change_events
@@ -37,6 +40,7 @@ import { Queue, Worker, type Job } from 'bullmq';
 
 import { getBullMQConnection } from '../../services/redis';
 import { captureException } from '../../services/sentry';
+import { jobBatchBound } from '../retentionBatch';
 import { runRetentionTargets, type RetentionTargetResult } from '../retentionTarget';
 import { jobSchedule } from '../scheduleRegistry';
 import { attachWorkerObservability } from '../workerObservability';
@@ -58,7 +62,10 @@ import {
 
 const QUEUE_NAME = 'history-retention';
 
-/** Fixed run order. Each target has a distinct metric name and flag. */
+/**
+ * Fixed run order. Each target has a distinct metric name and its own flag, except the two
+ * install-outcome targets (#14129), which share `PATCH_INSTALL_OUTCOME_RETENTION_ENFORCE`.
+ */
 export const HISTORY_RETENTION_TARGETS: ReadonlyArray<HistoryRetentionEntry> = [
   ...AI_AGENT_RUN_TARGETS,
   ...PATCH_AND_POSTURE_TARGETS,
@@ -67,7 +74,7 @@ export const HISTORY_RETENTION_TARGETS: ReadonlyArray<HistoryRetentionEntry> = [
   ...NETWORK_CHANGE_EVENT_TARGETS,
 ];
 
-/** Second-pass targets (#4342 W6.c), run after the twelve. They only count. */
+/** Second-pass targets (#4342 W6.c), run after the fourteen. They only count. */
 export const HISTORY_REPORT_ONLY_TARGETS: ReadonlyArray<HistoryReportOnlyEntry> = [
   ...SESSION_EXPIRY_TARGETS,
   ...OPERATION_RUN_TARGETS,
@@ -102,8 +109,8 @@ export function getHistoryRetentionQueue(): Queue {
 export async function runHistoryRetention(
   job: HistoryRetentionJobData = {},
 ): Promise<RetentionTargetResult[]> {
-  const batchSize = Math.max(1, job.batchSize ?? BATCH_SIZE);
-  const maxBatches = Math.max(1, job.maxBatches ?? MAX_BATCHES);
+  const batchSize = jobBatchBound(job.batchSize, BATCH_SIZE);
+  const maxBatches = jobBatchBound(job.maxBatches, MAX_BATCHES);
   const results = await runRetentionTargets(
     [
       ...HISTORY_RETENTION_TARGETS.map((e) => ({

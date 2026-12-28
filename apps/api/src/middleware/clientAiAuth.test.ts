@@ -37,11 +37,14 @@ const {
   };
 });
 
-vi.mock('../db', () => ({
-  db: { select: dbSelectMock },
-  withDbAccessContext: withDbAccessContextMock,
-  withSystemDbAccessContext: vi.fn((fn: () => unknown) => fn()),
-}));
+vi.mock('../db', () => {
+  const dbMock = {
+    db: { select: dbSelectMock },
+    withDbAccessContext: withDbAccessContextMock,
+    withSystemDbAccessContext: vi.fn((fn: () => unknown) => fn()),
+  };
+  return { ...dbMock, withRequestDbAccessContext: dbMock.withDbAccessContext };
+});
 
 vi.mock('../services/redis', () => ({ getRedis: getRedisMock }));
 
@@ -66,6 +69,7 @@ import {
   requireClientAiEnabledMiddleware,
 } from './clientAiAuth';
 import { CLIENT_AI_SESSION_MAX_AGE_SECONDS } from '../routes/clientAi/schemas';
+import { getRequestStatementBudgetMs } from '../db/requestStatementBudget';
 
 const ORG_ID = '0c0c0c0c-1111-4222-8333-444455556666';
 const PORTAL_USER_ID = 'beefbeef-1111-4222-8333-444455556666';
@@ -340,6 +344,35 @@ describe('self-managed DB context routes (#3127)', () => {
 
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ depth: 1 });
+  });
+
+  it.each([
+    ['the request-long wrap', 'GET', 1],
+    ['the self-managed message send (no wrap)', 'POST', 0],
+  ])('runs the rest of the request with DB_REQUEST_STATEMENT_TIMEOUT_MS as the budget: %s', async (_label, method, depth) => {
+    getOrgPolicyMock.mockResolvedValue(ENABLED_POLICY);
+    const original = process.env.DB_REQUEST_STATEMENT_TIMEOUT_MS;
+    process.env.DB_REQUEST_STATEMENT_TIMEOUT_MS = '4321';
+    try {
+      const app = new Hono();
+      app.use('*', clientAiAuthMiddleware);
+      app.on(method, '/api/v1/client-ai/sessions/:id/messages', (c) => c.json({
+        depth: dbContextDepth.current,
+        budget: getRequestStatementBudgetMs() ?? null,
+      }));
+
+      const res = await app.request(`/api/v1/client-ai/sessions/${SID}/messages`, {
+        method,
+        headers: { Authorization: `Bearer ${TOKEN}` },
+      });
+
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ depth, budget: 4321 });
+      expect(getRequestStatementBudgetMs()).toBeUndefined();
+    } finally {
+      if (original === undefined) delete process.env.DB_REQUEST_STATEMENT_TIMEOUT_MS;
+      else process.env.DB_REQUEST_STATEMENT_TIMEOUT_MS = original;
+    }
   });
 
   it('clientAiDbAccessContext is exactly the context the middleware opens', async () => {

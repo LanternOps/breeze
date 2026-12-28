@@ -1,4 +1,4 @@
-import { isPoolObservedReadOnly, isReadOnlySqlError } from './readOnlyDatabase';
+import { isDiskFullSqlError, isPoolObservedReadOnly, isReadOnlySqlError, noteDiskFullErrorLogged } from './readOnlyDatabase';
 
 /**
  * #11741 item 1: one log line per source per minute for SQLSTATE 25006.
@@ -39,6 +39,11 @@ import { isPoolObservedReadOnly, isReadOnlySqlError } from './readOnlyDatabase';
  * (`console.error(err)`) is keyed on the error's top application stack frame
  * (`file:function`, relative, library frames skipped), else on its own message
  * normalized the same way, so different callers stay distinct.
+ *
+ * #11732: the same chokepoint also counts calls that pass a SQLSTATE 53100
+ * (disk_full) error object as an argument, for breeze_db_disk_full_errors_total
+ * (scope and blind spots: readOnlyDatabase.ts). That only counts; it never
+ * throttles or rewrites the line.
  */
 
 export interface ConsoleLike {
@@ -219,10 +224,17 @@ export function createReadOnlyLogThrottle(
     maxSources?: number;
     /** Throttle only while this is true; defaults to the process-wide pool flag. */
     poolReadOnly?: () => boolean;
+    /**
+     * #11732: called once per console call that carries a SQLSTATE 53100 error;
+     * defaults to the process-wide counter behind breeze_db_disk_full_errors_total.
+     * Counting never changes what is written.
+     */
+    onDiskFullError?: () => void;
   } = {},
 ): ReadOnlyLogThrottle {
   const now = options.now ?? Date.now;
   const poolReadOnly = options.poolReadOnly ?? isPoolObservedReadOnly;
+  const onDiskFullError = options.onDiskFullError ?? noteDiskFullErrorLogged;
   const windowMs = options.windowMs ?? READ_ONLY_LOG_WINDOW_MS;
   const maxSources = options.maxSources ?? DEFAULT_MAX_SOURCES;
   const sources = new Map<string, SourceState>();
@@ -270,6 +282,9 @@ export function createReadOnlyLogThrottle(
     wrapped[level] = (...args: unknown[]): void => {
       let handled = false;
       try {
+        if (args.some((arg) => arg !== null && typeof arg === 'object' && isDiskFullSqlError(arg))) {
+          onDiskFullError();
+        }
         handled = handle(level, args);
       } catch {
         // A log call must never throw because of the throttle; fall through

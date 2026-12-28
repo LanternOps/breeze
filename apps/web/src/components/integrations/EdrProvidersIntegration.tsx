@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Loader2, Plus, ShieldCheck } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
-import { getJwtClaims } from "../../lib/authScope";
+import { useJwtClaims } from "../../lib/authScope";
 import { useAuthStore } from "../../stores/auth";
 import { useOrgStore } from "../../stores/orgStore";
 import { showToast } from "../shared/Toast";
@@ -19,6 +19,7 @@ import { handleActionError } from "@/lib/runAction";
 import EdrProviderConnectionCard from "./EdrProviderConnectionCard";
 import EdrTenantMapping from "./EdrTenantMapping";
 import EdrUnlinkedEndpoints from "./EdrUnlinkedEndpoints";
+import MaturityBadge from "../shared/MaturityBadge";
 import "@/lib/i18n";
 
 /**
@@ -49,7 +50,8 @@ export default function EdrProvidersIntegration() {
   const { t } = useTranslation("integrations");
   // The EDR routes are partner-scoped. Gate on the JWT scope — never on
   // useOrgStore().partners.length, which is empty for real partner users.
-  const isOrgScoped = getJwtClaims().scope === "organization";
+  const jwt = useJwtClaims();
+  const isOrgScoped = jwt.status === "resolved" && jwt.claims.scope === "organization";
   // The API 403s connection writes for selected-org-access partner users.
   const canManage = useAuthStore((s) => s.user?.canManagePartnerWide) !== false;
   const organizations = useOrgStore((s) => s.organizations);
@@ -150,6 +152,7 @@ export default function EdrProvidersIntegration() {
           <h2 className="flex items-center gap-2 text-lg font-semibold text-foreground">
             <ShieldCheck className="h-5 w-5" />
             {t("edrProviders.title")}
+            <MaturityBadge feature="edr_framework" />
           </h2>
           <p className="text-sm text-muted-foreground">{t("edrProviders.subtitle")}</p>
         </div>

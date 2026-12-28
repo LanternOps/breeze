@@ -1,5 +1,7 @@
 import type { Patch, PatchSeverity, PatchApprovalStatus, PatchInstallFailure } from './PatchList';
-import { DEFAULT_RING_FEATURE_UPDATES, type RingFeatureUpdates, type UpdateRingItem } from './UpdateRingList';
+import type { RingFeatureUpdates, UpdateRingItem } from './UpdateRingList';
+
+const DEFAULT_RING_FEATURE_UPDATES: RingFeatureUpdates = { mode: 'block' };
 
 const severityMap: Record<string, PatchSeverity> = {
   critical: 'critical',
@@ -109,8 +111,11 @@ export function normalizePatch(raw: Record<string, unknown>, index: number): Pat
     cveIds,
     packageId: typeof raw.packageId === 'string' && raw.packageId.trim() ? raw.packageId : null,
     firstSeenAt: typeof raw.createdAt === 'string' && raw.createdAt ? raw.createdAt : undefined,
+    category: typeof raw.category === 'string' && raw.category.trim() ? raw.category : null,
     installFailure: readInstallFailure(raw.installFailure),
-    // #8728: only GET /patches supplies it; the ring list leaves it undefined.
+    deferUntil: typeof raw.deferUntil === 'string' && raw.deferUntil ? raw.deferUntil : null,
+    approvedByRing: raw.approvedByRing === true,
+    // #8728: devices in the caller's scope that still need the patch.
     outstandingDeviceCount: typeof raw.outstandingDeviceCount === 'number' ? raw.outstandingDeviceCount : undefined,
     externalId: typeof raw.externalId === 'string' && raw.externalId.trim() ? raw.externalId : undefined,
     version: typeof raw.version === 'string' && raw.version.trim() ? raw.version : null,
@@ -242,40 +247,13 @@ export function normalizeRing(raw: Record<string, unknown>): UpdateRingItem {
     // malformed row) loads as no rules rather than reaching the form.
     appRules: Array.isArray(raw.appRules) ? raw.appRules as UpdateRingItem['appRules'] : [],
     featureUpdates: normalizeRingFeatureUpdates(raw.featureUpdates),
+    // #14129: both switches default on, so only an explicit false reads as off.
+    holdFailingVersions: raw.holdFailingVersions !== false,
+    restorePreviousOnMissing: raw.restorePreviousOnMissing !== false,
     deviceCount: raw.deviceCount != null ? Number(raw.deviceCount) : undefined,
     updatedAt: raw.updatedAt ? String(raw.updatedAt) : undefined,
   };
 }
-
-export type DevicePatchRow = {
-  id: string;
-  hostname: string;
-  /** Operator-set name from /devices; the UI leads with it when set (#9533). */
-  displayName?: string;
-  osType: string;
-  lastSeenAt?: string;
-  pendingPatches: number;
-  approvedMissing: number;
-  unapprovedMissing: number;
-  /** Outstanding patches whose latest install attempt failed (#7214). Disjoint from approved/unapprovedMissing. */
-  failedMissing: number;
-  criticalMissing: number;
-  importantMissing: number;
-  osMissing: number;
-  thirdPartyMissing: number;
-  lastInstalledAt?: string;
-  lastScannedAt?: string;
-  pendingReboot: boolean;
-  /** W06: distinct container images behind their registry tag; a stale image is an outstanding update. */
-  staleImages?: number;
-  /** Device status from the /devices API ('online' | 'offline' | ...). Used to
-   *  mute the pending-reboot badge for offline devices, whose reboot flag is
-   *  frozen at the last heartbeat and may be stale (#2219). */
-  status?: string;
-  /** The org this device belongs to, as returned by the /devices API. Used to
-   *  derive the true target scope for bulk-action confirmation messages. */
-  orgId?: string;
-};
 
 export function formatRelativeTime(isoString: string): string {
   const date = new Date(isoString);
@@ -408,13 +386,4 @@ export function normalizeCompliance(raw: Record<string, unknown>): PatchComplian
     importantSummary,
     devicesNeedingPatches
   };
-}
-
-/**
- * A device needs updates when it has an outstanding OS/software patch or a
- * container image behind its registry tag (W06, spec §10.1 — the API's
- * compliant-device count uses the same rule).
- */
-export function deviceNeedsUpdates(device: Pick<DevicePatchRow, 'pendingPatches' | 'staleImages'>): boolean {
-  return device.pendingPatches > 0 || (device.staleImages ?? 0) > 0;
 }

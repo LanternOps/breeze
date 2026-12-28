@@ -12,7 +12,8 @@ import {
   getOrCreateUserRiskPolicy,
   listUserRiskEvents,
   listUserRiskScores,
-  updateUserRiskPolicy
+  updateUserRiskPolicy,
+  UserRiskSubjectNotMemberError
 } from '../services/userRiskScoring';
 import { emitUserRiskFeedback } from '../services/mlFeedbackEmitters';
 import { canMutateOrgWideGovernance, SITE_CEILING_WRITE_DENIED_MESSAGE } from '../services/siteCeilingAccess';
@@ -514,13 +515,22 @@ userRiskRoutes.post(
       return c.json({ error: 'User not found in this organization' }, 404);
     }
 
-    const assignment = await assignSecurityTraining({
-      orgId: resolved.orgId,
-      userId: payload.userId,
-      moduleId: payload.moduleId,
-      reason: payload.reason,
-      assignedBy: auth.user.id
-    });
+    let assignment: Awaited<ReturnType<typeof assignSecurityTraining>>;
+    try {
+      assignment = await assignSecurityTraining({
+        orgId: resolved.orgId,
+        userId: payload.userId,
+        moduleId: payload.moduleId,
+        reason: payload.reason,
+        assignedBy: auth.user.id
+      });
+    } catch (error) {
+      // A member whose account is not active: refused before anything is written.
+      if (error instanceof UserRiskSubjectNotMemberError) {
+        return c.json({ error: 'User not found in this organization' }, 404);
+      }
+      throw error;
+    }
 
     if (!assignment.deduplicated) {
       await emitUserRiskFeedback({

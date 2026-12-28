@@ -10,6 +10,7 @@ import type { FeatureTabProps } from "./types";
 import { FEATURE_META } from "./types";
 import { useFeatureLink } from "./useFeatureLink";
 import FeatureTabShell from "./FeatureTabShell";
+import { NumberInput } from "./DraftInputs";
 import { useChangeForPolicy } from "./useChangeForPolicy";
 import { featureEditProps } from "./featureEditAction";
 import { useTranslation } from "react-i18next";
@@ -134,16 +135,12 @@ export default function EventLogTab({
     key: K,
     value: EventLogSettings[K],
   ) => setSettings((prev) => ({ ...prev, [key]: value }));
+  const [lastCategoryKept, setLastCategoryKept] = useState(false);
   const toggleCategory = (category: string) => {
-    setSettings((prev) => {
-      const cats = prev.collectCategories.includes(category)
-        ? prev.collectCategories.filter((c) => c !== category)
-        : [...prev.collectCategories, category];
-      return {
-        ...prev,
-        collectCategories: cats.length > 0 ? cats : [category],
-      };
-    });
+    const current = settings.collectCategories;
+    const next = current.includes(category) ? current.filter((c) => c !== category) : [...current, category];
+    setLastCategoryKept(next.length === 0);
+    if (next.length > 0) update("collectCategories", next);
   };
   // Build the payload from the known keys only, so removed/legacy fields
   // (e.g. the dead enableFullTextSearch / enableCorrelation toggles, #1323)
@@ -186,12 +183,12 @@ export default function EventLogTab({
   };
   const handleRemove = async () => {
     if (!existingLink) return;
-    const ok = await remove(existingLink.id);
+    const ok = await remove(existingLink.id, { toParent: !!parentLink });
     if (ok) onLinkChanged(null, "event_log");
   };
   const handleRevert = async () => {
     if (!existingLink) return;
-    const ok = await remove(existingLink.id);
+    const ok = await remove(existingLink.id, { toParent: !!parentLink });
     if (ok) onLinkChanged(null, "event_log");
   };
   const meta = FEATURE_META.event_log;
@@ -222,17 +219,11 @@ export default function EventLogTab({
               "policies:configurationPolicies.featureTabs.eventLogTab.retentionDays",
             )}
           </label>
-          <input
-            type="number"
+          <NumberInput
             min={7}
             max={365}
             value={settings.retentionDays}
-            onChange={(e) =>
-              update(
-                "retentionDays",
-                Math.max(7, Math.min(365, Number(e.target.value) || 30)),
-              )
-            }
+            onValueChange={(n) => update("retentionDays", n)}
             className="mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
           />
           <p className="mt-1 text-xs text-muted-foreground">
@@ -249,17 +240,11 @@ export default function EventLogTab({
               "policies:configurationPolicies.featureTabs.eventLogTab.maxEventsPerCycle",
             )}
           </label>
-          <input
-            type="number"
+          <NumberInput
             min={10}
             max={500}
             value={settings.maxEventsPerCycle}
-            onChange={(e) =>
-              update(
-                "maxEventsPerCycle",
-                Math.max(10, Math.min(500, Number(e.target.value) || 100)),
-              )
-            }
+            onValueChange={(n) => update("maxEventsPerCycle", n)}
             className="mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
           />
           <p className="mt-1 text-xs text-muted-foreground">
@@ -306,17 +291,11 @@ export default function EventLogTab({
               "policies:configurationPolicies.featureTabs.eventLogTab.collectionIntervalMinutes",
             )}
           </label>
-          <input
-            type="number"
+          <NumberInput
             min={1}
             max={60}
             value={settings.collectionIntervalMinutes}
-            onChange={(e) =>
-              update(
-                "collectionIntervalMinutes",
-                Math.max(1, Math.min(60, Number(e.target.value) || 5)),
-              )
-            }
+            onValueChange={(n) => update("collectionIntervalMinutes", n)}
             className="mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
           />
           <p className="mt-1 text-xs text-muted-foreground">
@@ -333,20 +312,11 @@ export default function EventLogTab({
               "policies:configurationPolicies.featureTabs.eventLogTab.rateLimitPerHour",
             )}
           </label>
-          <input
-            type="number"
+          <NumberInput
             min={100}
             max={100000}
             value={settings.rateLimitPerHour}
-            onChange={(e) =>
-              update(
-                "rateLimitPerHour",
-                Math.max(
-                  100,
-                  Math.min(100000, Number(e.target.value) || 12000),
-                ),
-              )
-            }
+            onValueChange={(n) => update("rateLimitPerHour", n)}
             className="mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
           />
           <p className="mt-1 text-xs text-muted-foreground">
@@ -428,6 +398,7 @@ export default function EventLogTab({
             <button
               key={cat.value}
               type="button"
+              aria-pressed={settings.collectCategories.includes(cat.value)}
               onClick={() => toggleCategory(cat.value)}
               className={`rounded-md border px-3 py-2 text-sm font-medium transition ${
                 settings.collectCategories.includes(cat.value)
@@ -439,6 +410,11 @@ export default function EventLogTab({
             </button>
           ))}
         </div>
+        {lastCategoryKept && (
+          <p role="status" data-testid="event-log-last-category" className="text-sm text-muted-foreground">
+            {i18n.t("policies:configurationPolicies.featureTabs.eventLogTab.lastCategoryKept")}
+          </p>
+        )}
       </div>
     </FeatureTabShell>
   );

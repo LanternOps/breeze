@@ -63,7 +63,14 @@ export function requestClientToolExecution(
 
     pending.set(toolUseId, { sessionId: session.breezeSessionId, toolName, timer, resolve });
 
-    session.eventBus.publish({ type: 'tool_request', toolUseId, toolName, input, mutating });
+    session.eventBus.publish({
+      type: 'tool_request',
+      toolUseId,
+      toolName,
+      input,
+      mutating,
+      ...(session.clientWriteApproval ? { writeApproval: session.clientWriteApproval } : {}),
+    });
   });
 }
 

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/breeze-rmm/agent/internal/ipc"
+	"github.com/breeze-rmm/agent/internal/macperm"
 	"github.com/breeze-rmm/agent/internal/procspawn"
 	"github.com/breeze-rmm/agent/internal/prompthost"
 	"github.com/breeze-rmm/agent/internal/promptidentity"
@@ -32,26 +33,89 @@ import (
 // host serialises decisions).
 const openSettingsTimeout = 15 * time.Second
 
-// tccNoticeState remembers the permission notice open per macOS user, so a
-// change in the missing set replaces it and a grant withdraws it.
-type tccNoticeState struct {
+// permissionNoticeResendAfter is how long an unanswered permission notice
+// stays open on a renderer with no list (the native helper's dialog gives
+// up after 60 s, and a decision can take it down) before the next status
+// report shows it again (#12794 review). Without it the person has no Open
+// Settings and cannot grant Full Disk Access; the legacy helper reminded at
+// every hourly check, this is gentler.
+const permissionNoticeResendAfter = 4 * time.Hour
+
+// noticeSlots remembers one open notice per owner: the macOS permission
+// notice (a change in the missing set replaces it, a grant withdraws it, an
+// unanswered one comes back) and the latest remote-session ended notice.
+type noticeSlots struct {
 	mu  sync.Mutex
-	ids map[string]string // owner key -> prompt id
+	ids map[string]noticeSlot // owner key -> the open notice
 }
 
-func (s *tccNoticeState) swap(owner, id string) (prev string) {
+type noticeSlot struct {
+	id      string
+	shownAt time.Time
+}
+
+func (s *noticeSlots) swap(owner, id string, at time.Time) (prev string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.ids == nil {
-		s.ids = map[string]string{}
+		s.ids = map[string]noticeSlot{}
 	}
-	prev = s.ids[owner]
+	prev = s.ids[owner].id
 	if id == "" {
 		delete(s.ids, owner)
 	} else {
-		s.ids[owner] = id
+		s.ids[owner] = noticeSlot{id: id, shownAt: at}
 	}
 	return prev
+}
+
+func (s *noticeSlots) get(owner string) (noticeSlot, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	e, ok := s.ids[owner]
+	return e, ok
+}
+
+// heldByAnother reports whether an owner other than this one remembers id as
+// its open notice.
+func (s *noticeSlots) heldByAnother(owner, id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for key, e := range s.ids {
+		if key != owner && e.id == id {
+			return true
+		}
+	}
+	return false
+}
+
+// tccNoticeResendable: the notice's placement has no list for it to come
+// back from. Only Breeze Assist keeps it findable (its list, with Open
+// Settings); the native helper and the legacy reminder do not.
+func tccNoticeResendable(info prompthost.PlacementInfo) bool {
+	return info.Path != prompthost.PathPrompt || info.Role != ipc.HelperRoleAssist
+}
+
+// tccNoticeDue reports whether the open permission notice id for s's user
+// should be shown again: it has been open, unanswered, for
+// permissionNoticeResendAfter on a renderer with no list. A notice this
+// heartbeat did not show (the agent restarted) starts its interval now.
+func (h *Heartbeat) tccNoticeDue(s *sessionbroker.Session, id string) bool {
+	host := h.promptHost
+	if host == nil {
+		return false
+	}
+	owner := noticeOwner(s)
+	now := host.Now()
+	e, ok := h.tccNotices.get(owner.Key())
+	if !ok || e.id != id {
+		h.tccNotices.swap(owner.Key(), id, now)
+		return false
+	}
+	if info, placed := host.PlacementOf(id, owner); placed && !tccNoticeResendable(info) {
+		return false
+	}
+	return now.Sub(e.shownAt) >= permissionNoticeResendAfter
 }
 
 // notices builds notice.info prompts whose legacy calls go through this
@@ -214,7 +278,14 @@ func (h *Heartbeat) notifySessionEnded(sessionID string, prompt *ipc.DesktopProm
 		d = time.Since(startedAt)
 	}
 	p := h.notices().RemoteSessionEndedNotice(sessionID, d, derefString(prompt.TechnicianName))
-	h.showNotice(p, []prompthost.Owner{noticeOwner(target)}, legacy)
+	owner := noticeOwner(target)
+	// Back-to-back sessions must not stack their ended cards (#12829).
+	if prev := h.endedNotices.swap(owner.Key(), p.ID, time.Time{}); prev != "" && prev != p.ID && h.promptHost != nil {
+		if err := h.promptHost.Close(prev, ipc.PromptCloseSuperseded); err != nil && !errors.Is(err, prompthost.ErrUnknownPrompt) {
+			log.Warn("superseded session-ended notice not closed", "promptId", prev, "error", err.Error())
+		}
+	}
+	h.showNotice(p, []prompthost.Owner{owner}, legacy)
 }
 
 // tccNoticeLive is the TCC skew rule's gate: this build speaks
@@ -224,48 +295,57 @@ func (h *Heartbeat) tccNoticeLive() bool {
 	return host != nil && host.KindLive(promptkinds.NoticeInfo.Name, promptkinds.NoticeInfo.Version)
 }
 
-// tccMissingPermissions mirrors the helper's missingPermissions.
-func tccMissingPermissions(st ipc.TCCStatus) []string {
-	var missing []string
-	if !st.ScreenRecording {
-		missing = append(missing, promptkinds.PermissionScreenRecording)
-	}
-	if !st.Accessibility {
-		missing = append(missing, promptkinds.PermissionAccessibility)
-	}
-	if !st.FullDiskAccess {
-		missing = append(missing, promptkinds.PermissionFullDiskAccess)
-	}
-	return missing
-}
-
 // handleTCCNotice builds the macOS permission notice from a helper's
 // tcc_status — only for a session the agent told, at its authentication,
 // that it shows the notice (sessionbroker.AgentHandlesTCCNotice); every
-// other helper reminds by itself. Like the helper's own guidance it asks
-// only while Full Disk Access is missing (macOS prompts for the others).
-// An open notice is not re-sent; a new missing set replaces it; a grant
-// withdraws it.
+// other helper reminds by itself. Like the helper's own message it names
+// everything missing (#15070), once macOS's own dialogs have had their time
+// (tccPermissionsToName); Full Disk Access counts as missing when either
+// program lacks it (reportedTCCStatus).
+// An open notice is not re-sent at every report, except one left unanswered
+// for permissionNoticeResendAfter where it has no list to come back from;
+// a new missing set replaces it; it is withdrawn when nothing is missing,
+// here or by the next heartbeat (withdrawTCCNotice).
 func (h *Heartbeat) handleTCCNotice(s *sessionbroker.Session, st ipc.TCCStatus) {
 	if s == nil || !s.AgentHandlesTCCNotice() {
 		return
 	}
+	h.tccNoticeMu.Lock()
+	defer h.tccNoticeMu.Unlock()
 	owner := noticeOwner(s)
 	host := h.promptHost
-	if st.FullDiskAccess {
-		if prev := h.tccNotices.swap(owner.Key(), ""); prev != "" && host != nil {
-			if err := host.Close(prev, ipc.PromptCloseWithdrawn); err != nil && !errors.Is(err, prompthost.ErrUnknownPrompt) {
-				log.Warn("permission notice not withdrawn", "promptId", prev, "error", err.Error())
-			}
-		}
+	missing := macperm.Missing(*reportedTCCStatus(&st))
+	if len(missing) == 0 {
+		h.closeSettledTCCNotice(owner)
 		return
 	}
-	missing := tccMissingPermissions(st)
-	p := h.notices().MacPermissionNotice(missing)
-	if host != nil && host.IsOpen(p.ID) {
-		return // still on screen or in the list: not re-sent every report
+	now := time.Now()
+	answered := false
+	if host != nil {
+		now = host.Now()
+		answered = host.Decided(h.notices().MacPermissionNotice(missing).ID)
 	}
-	if prev := h.tccNotices.swap(owner.Key(), p.ID); prev != "" && prev != p.ID && host != nil {
+	missing = h.tccPermissionsToName(owner.Key(), missing, now, answered)
+	if len(missing) == 0 {
+		return // only macOS's own dialogs, and they are still new
+	}
+	p := h.notices().MacPermissionNotice(missing)
+	if host != nil {
+		if host.IsOpen(p.ID) {
+			if !h.tccNoticeDue(s, p.ID) {
+				return // on screen, in Assist's list, or recently shown: not re-sent every report
+			}
+			// Open but long unanswered with no list to come back from: show
+			// it again. Closed undecided it is not tombstoned (Reshowable),
+			// so the same id is shown at once with a fresh present budget.
+			log.Info("permission notice unanswered; showing it again", "promptId", p.ID, "owner", owner.Key())
+			if err := host.Close(p.ID, ipc.PromptCloseSuperseded); err != nil && !errors.Is(err, prompthost.ErrUnknownPrompt) {
+				log.Warn("permission notice not re-sent: closing the old copy failed", "promptId", p.ID, "error", err.Error())
+				return
+			}
+		}
+	}
+	if prev := h.tccNotices.swap(owner.Key(), p.ID, now); prev != "" && prev != p.ID && host != nil {
 		if err := host.Close(prev, ipc.PromptCloseSuperseded); err != nil && !errors.Is(err, prompthost.ErrUnknownPrompt) {
 			log.Warn("superseded permission notice not closed", "promptId", prev, "error", err.Error())
 		}
@@ -277,4 +357,42 @@ func (h *Heartbeat) handleTCCNotice(s *sessionbroker.Session, st ipc.TCCStatus) 
 		}
 	}
 	h.showNotice(p, []prompthost.Owner{owner}, legacy)
+}
+
+// closeSettledTCCNotice withdraws owner's open permission notice, if any:
+// nothing is missing any more. The caller holds tccNoticeMu.
+func (h *Heartbeat) closeSettledTCCNotice(owner prompthost.Owner) {
+	h.tccDialogsSince.clear(owner.Key())
+	prev := h.tccNotices.swap(owner.Key(), "", time.Time{})
+	if prev == "" || h.promptHost == nil {
+		return
+	}
+	// The id is the missing set, so two people who miss the same permissions
+	// share it, and it is on the screen of the first. Leave that one alone.
+	if _, placed := h.promptHost.PlacementOf(prev, owner); !placed && h.tccNotices.heldByAnother(owner.Key(), prev) {
+		return
+	}
+	if err := h.promptHost.Close(prev, ipc.PromptCloseWithdrawn); err != nil && !errors.Is(err, prompthost.ErrUnknownPrompt) {
+		log.Warn("permission notice not withdrawn", "promptId", prev, "error", err.Error())
+	}
+}
+
+// withdrawTCCNotice is the heartbeat's half: a helper that has everything
+// reports hourly, so when the last grant is the agent's own Full Disk Access
+// the heartbeat is the first to see that nothing is missing. It only ever
+// withdraws, and only the notice of the person whose helper s is.
+//
+// A report being handled right now decides by itself, and the next heartbeat
+// looks again. The status is read once more under the lock: a report may have
+// arrived since the heartbeat read it.
+func (h *Heartbeat) withdrawTCCNotice(s *sessionbroker.Session) {
+	if !h.tccNoticeMu.TryLock() {
+		return
+	}
+	defer h.tccNoticeMu.Unlock()
+	st := reportedTCCStatus(s.GetTCCStatus())
+	if st == nil || len(macperm.Missing(*st)) > 0 {
+		return
+	}
+	h.closeSettledTCCNotice(noticeOwner(s))
 }

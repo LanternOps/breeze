@@ -33,6 +33,7 @@ import { networkCheckHandler } from './handlers/networkCheck';
 import { hardwareHealthHandler } from './handlers/hardwareHealth';
 import { timeSyncHandler } from './handlers/timeSync';
 import { containerImageCurrencyHandler } from './handlers/containerImageCurrency';
+import { diskRunwayHandler } from './handlers/diskRunway';
 
 conditionRegistry.register(thresholdHandler);
 conditionRegistry.register(offlineHandler);
@@ -54,6 +55,7 @@ conditionRegistry.register(networkCheckHandler);
 conditionRegistry.register(hardwareHealthHandler);
 conditionRegistry.register(timeSyncHandler);
 conditionRegistry.register(containerImageCurrencyHandler);
+conditionRegistry.register(diskRunwayHandler);
 
 // Re-export types for backward compatibility
 export type {
@@ -63,6 +65,7 @@ export type {
   HardwareHealthComponentFilter,
   TimeSyncCondition,
   ContainerImageCurrencyCondition,
+  DiskRunwayCondition,
   ComparisonOperator,
   MetricName,
   ThresholdCondition,
@@ -654,5 +657,11 @@ export function interpolateTemplate(
   template: string,
   context: Record<string, unknown>
 ): string {
-  return interpolateAlertTemplate(template, context);
+  // A measured value is an average with many digits; the text gets one decimal
+  // at most. Thresholds stay as they were typed, and the stored context as it was measured.
+  const { actualValue } = context;
+  return interpolateAlertTemplate(
+    template,
+    typeof actualValue === 'number' ? { ...context, actualValue: Math.round(actualValue * 10) / 10 } : context,
+  );
 }

@@ -124,11 +124,22 @@ msiexec /i breeze-agent.msi /qn `
 
 | Property | Purpose |
 |---|---|
-| `SERVER_URL` | Breeze API base URL. |
+| `SERVER_URL` | Breeze API base URL. Must start with `https://` or `http://` (with no space before it) and name a host. |
 | `ENROLLMENT_KEY` | 64-hex enrollment key. Marked `Hidden="yes"` so it does not appear in MSI logs. |
 | `ENROLLMENT_SECRET` | Optional `AGENT_ENROLLMENT_SECRET`. Marked `Hidden="yes"`. |
 
-The MSI's `EnrollAgent` custom action runs `breeze-agent.exe enroll "[ENROLLMENT_KEY]" --server "[SERVER_URL]" --enrollment-secret "[ENROLLMENT_SECRET]" --quiet` directly during install — there is no PowerShell wrapper. A WiX `Launch Condition` enforces that `SERVER_URL` and `ENROLLMENT_KEY` are provided together (both or neither).
+The MSI's `EnrollAgent` custom action runs the installed `breeze-agent.exe enroll --server "<SERVER_URL>" --quiet` during install. The key and secret reach the agent through its environment, not its command line, so other local accounts cannot read them from the process list. A WiX `Launch Condition` enforces that `SERVER_URL` and `ENROLLMENT_KEY` are provided together (both or neither).
+
+The installer checks the values and stops, with a message naming the property, when:
+
+- `SERVER_URL` is not an `http://` or `https://` URL with a host name, or it contains the `%` character or a backslash (`\`), or
+- `SERVER_URL`, `ENROLLMENT_KEY`, `ENROLLMENT_SECRET` or `BOOTSTRAP_TOKEN` contains a double quote (`"`) or the `|` character.
+
+Most of these checks run before the installer changes anything on the machine. A few finer `SERVER_URL` checks (for example a space inside the URL, or a URL whose host part is empty) and the check for an `ENROLLMENT_KEY` made only of spaces run later, after the files are copied; the install then stops and is rolled back, and the MSI log names the property. The same happens when the agent is installed into a folder whose path contains the `%` character; the default folder never does.
+
+Enrollment keys and bootstrap tokens that Breeze issues never contain these characters. The enrollment secret is the value of your server's `AGENT_ENROLLMENT_SECRET`; if it contains one of them, set a new secret without them (for example from `openssl rand -base64 32`). Otherwise, look for stray quoting in the script that builds the `msiexec` command line.
+
+Enrollment runs on a first install, on an upgrade, and when you run the same MSI again with these properties to enroll a device whose earlier enrollment failed. It does not run on a repair (`msiexec /f`, or a repair of the cached package): a repair puts back the installed files and leaves enrollment alone. To enroll an installed device, run the MSI again with `/i` as shown above, or run `breeze-agent.exe enroll` yourself. On a device where the agent is already installed, that `/i` retry enrolls only when an administrator runs it from an elevated prompt, or your deployment tool runs it as SYSTEM. Run by any other account, the installer finishes with exit code 0 and does not enroll the device, so check the device in Breeze, not the exit code.
 
 If neither property is set, the MSI installs the binaries but skips enrollment. You can then enroll later by running `breeze-agent.exe enroll …` manually, which is useful when staging an image for cloning.
 
@@ -201,7 +212,7 @@ On macOS, this manual `service install` path (unlike the `.pkg` installer) alway
 | `<enrollment-key>` (positional) | yes | Single positional argument. 64-char enrollment key. |
 | `--server <url>` | yes | API base URL. May also be set in the config file. |
 | `--enrollment-secret <secret>` | optional | The server's `AGENT_ENROLLMENT_SECRET`. Required when configured server-side. |
-| `--device-role <role>` | optional | Override the inferred device role (e.g. `workstation`, `server`). |
+| `--device-role <role>` | optional | Override the inferred device role (e.g. `workstation`, `server`). On a new device this sets its role. On `--force` re-enrollment of a device that is already enrolled, the flag does not move the device into or out of the `server` role, and does not replace a role set in the console; set the role on the device in the console instead. |
 | `--force` | optional | Re-enroll a host that already has a config. Replaces `agent_id` and `auth_token` only on success — a failed re-enroll leaves the existing config untouched. |
 | `--quiet` | optional | Suppress stdout progress output. Errors still go to stderr. Use for unattended installs. |
 | `--config <path>` | optional (persistent) | Override the default config path (`/etc/breeze/agent.yaml`, `/Library/Application Support/Breeze/agent.yaml`, or `C:\ProgramData\Breeze\agent.yaml`). |

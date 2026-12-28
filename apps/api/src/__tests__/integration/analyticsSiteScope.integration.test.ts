@@ -83,7 +83,7 @@ describe('analytics device aggregates follow the caller\'s site list', () => {
     // Unrestricted: every live, non-ephemeral device in the org. Enrollment
     // history also counts the decommissioned device.
     const unrestricted = await get(env, '/executive-summary?periodType=monthly');
-    expect(unrestricted.data.devices).toEqual({ total: 2, online: 1, offline: 1, pending: 0 });
+    expect(unrestricted.data.devices).toEqual({ total: 2, online: 1, offline: 1, pending: 0, byStatus: { online: 1, offline: 1 } });
     expect(trendTotal(unrestricted)).toBe(3);
     expect((await get(env, '/os-distribution')).map((row: any) => row.name).sort())
       .toEqual(['linux Ubuntu', 'windows 11']);
@@ -92,7 +92,7 @@ describe('analytics device aggregates follow the caller\'s site list', () => {
     // from every count and group.
     await setSiteList(env, [env.site.id]);
     const restricted = await get(env, '/executive-summary');
-    expect(restricted.data.devices).toEqual({ total: 1, online: 1, offline: 0, pending: 0 });
+    expect(restricted.data.devices).toEqual({ total: 1, online: 1, offline: 0, pending: 0, byStatus: { online: 1 } });
     expect(trendTotal(restricted)).toBe(2);
     expect(await get(env, '/os-distribution')).toEqual([{ name: 'windows 11', value: 1 }]);
 
@@ -106,7 +106,7 @@ describe('analytics device aggregates follow the caller\'s site list', () => {
     // An empty site list sees nothing at all.
     await setSiteList(env, []);
     const empty = await get(env, '/executive-summary');
-    expect(empty.data.devices).toEqual({ total: 0, online: 0, offline: 0, pending: 0 });
+    expect(empty.data.devices).toEqual({ total: 0, online: 0, offline: 0, pending: 0, byStatus: {} });
     expect(empty.data.trendData).toEqual([]);
     expect(await get(env, '/os-distribution')).toEqual([]);
 

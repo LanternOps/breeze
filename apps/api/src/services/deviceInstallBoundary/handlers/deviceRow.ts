@@ -22,6 +22,9 @@
  *    Left set, the uninstall-intent reaper (jobs/offlineDetector.ts) would
  *    decommission the reattached row again before the new install's first
  *    heartbeat clears it.
+ *  - last_patch_scan_at says when the old install was scanned for patches. Its
+ *    patch rows go too (installState.ts), so left set it would make the new
+ *    install read as scanned with nothing outstanding.
  *
  * Deliberately NOT reset: `possible_replacement_of_device_id`, `_reason` and
  * `_detected_at` (#8318 §7.3, wave 2-1). They describe the ROW's history (this
@@ -51,13 +54,21 @@ export const INSTALL_BOUNDARY_RESET_COLUMNS = {
   desktopFenceProtocolVersion: 0,
   consentPromptProtocolVersion: 0,
   workloadInventoryProtocolVersion: 0,
+  // #13240 W04: the new install reports its own. assistIdentityEnforcedAt is
+  // deliberately kept: once enforced, a device never falls back (spec §4).
+  assistPrincipalProtocolVersion: 0,
   backupReadProtocolVersion: null,
   backupIntegrityProtocolVersion: null,
   backupWriteProtocolVersion: null,
+  // #13125 W05a: same "not reported yet" reset as the helper protocols above.
+  backupHypervCheckpointProtocolVersion: null,
+  backupSeedProtocolVersion: null,
+  backupManifestProtocolVersion: null,
   agentIdentityEpochAck: null,
   rollbackComponentVersions: null,
   editionMigrationDispatchedAt: null,
   uninstallIntentAt: null,
+  lastPatchScanAt: null,
 } as const satisfies Partial<typeof devices.$inferInsert>;
 
 export const deviceRowHandler: BoundaryHandler = {

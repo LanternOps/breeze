@@ -9,6 +9,8 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { acquireScrollLock } from './scrollLock';
+import { modalAbove, useOverlayFocusRecovery } from './overlayFocus';
+import { useToastDrawerOffset } from './toastDrawerOffset';
 
 // Reference counter for stacked dialogs — only restore scroll when all dialogs close
 
@@ -93,7 +95,7 @@ const GUARDED_EVENTS = ['mousedown', 'mouseup', 'click', 'dblclick'] as const;
 
 let disarmActiveGestureTailGuard: (() => void) | null = null;
 
-function armGestureTailGuard() {
+export function armGestureTailGuard() {
   if (typeof document === 'undefined') return;
   // Stacked dialogs: only ever one guard installed.
   disarmActiveGestureTailGuard?.();
@@ -122,6 +124,102 @@ function armGestureTailGuard() {
   disarmActiveGestureTailGuard = disarm;
 }
 
+/* Touch-tail guard (#14902).
+ *
+ * The guard above believes the platform's count of presses. For a finger that
+ * is not enough: Chromium counts a second tap after some 300 ms as a new press,
+ * and iOS Safari is reported to say 1 for every tap. A menu item can open a
+ * question whose confirm button is drawn where the item was, so that tap would
+ * answer a question nobody has read (a reboot, on a phone).
+ *
+ * So for TOUCH_TAIL_MS after an item was chosen by touch or pen, a tap that
+ * starts within TOUCH_TAIL_PX of it does nothing, whatever its count. Here a
+ * fixed time is right: nobody reads a question and answers it in half a second.
+ * A tap elsewhere, a mouse and a key go through at once.
+ *
+ * The whole tap is swallowed, `pointerdown` to `click`, also when the finger is
+ * lifted after the time is over: otherwise its click would count. Nothing but
+ * the mouse events and the click is default-prevented, so a scroll that starts
+ * there still scrolls. It listens on `window`, ahead of everything on the page.
+ */
+const TOUCH_TAIL_MS = 500;
+const TOUCH_TAIL_PX = 24;
+/** From lifting the finger to its click, which some browsers send late. */
+const CLICK_AFTER_LIFT_MS = 400;
+const TOUCH_TAIL_EVENTS = [
+  'pointerdown', 'pointerup', 'pointercancel', 'touchstart', 'touchend', 'touchcancel', ...GUARDED_EVENTS,
+] as const;
+
+let disarmActiveTouchTailGuard: (() => void) | null = null;
+
+/** `at` is where the item was tapped, in client coordinates. */
+export function armTouchTailGuard(at: { clientX: number; clientY: number }) {
+  if (typeof window === 'undefined') return;
+  disarmActiveTouchTailGuard?.();
+  const { clientX, clientY } = at;
+
+  let over = false;
+  /** Of the press under way: is it swallowed? null = its start was not seen. */
+  let swallowing: boolean | null = null;
+  let lifted = false;
+  let timer = window.setTimeout(() => {
+    over = true;
+    // A tap that began in time is swallowed to its end.
+    if (!swallowing) disarm();
+    else if (lifted) endSoon();
+  }, TOUCH_TAIL_MS);
+  /** The finger is up: its click comes now, or not at all. */
+  const endSoon = () => {
+    window.clearTimeout(timer);
+    timer = window.setTimeout(disarm, CLICK_AFTER_LIFT_MS);
+  };
+
+  const disarm = () => {
+    window.clearTimeout(timer);
+    for (const type of TOUCH_TAIL_EVENTS) window.removeEventListener(type, onEvent, true);
+    window.removeEventListener('pagehide', disarm);
+    document.removeEventListener('astro:after-swap', disarm);
+    if (disarmActiveTouchTailGuard === disarm) disarmActiveTouchTailGuard = null;
+  };
+
+  const isNear = (e: Event) => {
+    const point = 'changedTouches' in e ? (e as globalThis.TouchEvent).changedTouches[0] : (e as globalThis.MouseEvent);
+    return point !== undefined
+      && Math.abs(point.clientX - clientX) <= TOUCH_TAIL_PX
+      && Math.abs(point.clientY - clientY) <= TOUCH_TAIL_PX;
+  };
+
+  function onEvent(e: Event) {
+    if (e.type === 'pointerdown') {
+      // A new press after the time, or a mouse: neither is the rest of a double tap.
+      if (over || (e as globalThis.PointerEvent).pointerType === 'mouse') return disarm();
+      swallowing = isNear(e);
+      lifted = false;
+    }
+    // A key or a script presses without a pointer and reports 0.
+    if (e.type === 'click' && (e as globalThis.MouseEvent).detail === 0 && !swallowing) return;
+    if (!(swallowing ?? isNear(e))) return;
+
+    e.stopImmediatePropagation();
+    if ((GUARDED_EVENTS as readonly string[]).includes(e.type)) e.preventDefault();
+    if (e.type === 'click' || e.type === 'pointercancel') {
+      swallowing = null;
+      if (over) disarm();
+    } else if (e.type === 'pointerup') {
+      lifted = true;
+      if (over) endSoon();
+    }
+  }
+
+  // Passive: a touch listener that is not would hold up scrolling.
+  for (const type of TOUCH_TAIL_EVENTS) {
+    window.addEventListener(type, onEvent, { capture: true, passive: type.startsWith('touch') });
+  }
+  window.addEventListener('pagehide', disarm);
+  document.addEventListener('astro:after-swap', disarm);
+  disarmActiveTouchTailGuard = disarm;
+}
+
 /** How long after a COMPLETED click inside the dialog a teardown still counts
  *  as caused by that click. Only decides whether to ARM; the guard's own
  *  lifetime is bounded by the next fresh press, not by this.
@@ -141,6 +239,7 @@ const useIsomorphicLayoutEffect = typeof document !== 'undefined' ? useLayoutEff
 
 export interface DialogProps {
   open: boolean;
+  /** Escape or the backdrop. A dialog that must stay while it saves does nothing here meanwhile. */
   onClose: () => void;
   /** Accessible label (used as aria-label). Ignored when `labelledBy` is set. */
   title: string;
@@ -175,11 +274,17 @@ export function Dialog({
   const panelRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<Element | null>(null);
 
+  // As with a Drawer: a toast bottom right would cover the buttons of a wide dialog.
+  useToastDrawerOffset(open);
+
   useEffect(() => {
     if (!open) return;
     triggerRef.current = document.activeElement;
     const raf = requestAnimationFrame(() => {
       if (!panelRef.current) return;
+      // Focus already inside (an autoFocus field, or a click that beat this
+      // frame) stays where it is: moving it would send the next keys elsewhere.
+      if (panelRef.current.contains(document.activeElement)) return;
       const first = panelRef.current.querySelector<HTMLElement>(FOCUSABLE);
       if (first) first.focus();
       else panelRef.current.focus();
@@ -195,6 +300,18 @@ export function Dialog({
     const release = acquireScrollLock();
     return release;
   }, [open]);
+
+  // A pressed button that is disabled while its request runs drops focus to the
+  // page, where the key handler below hears nothing: Escape did nothing after a
+  // refused request. Focus comes back to the panel, and Escape closes again.
+  // Whether the dialog may close now is the caller's to say, in `onClose`: for
+  // Escape as for the backdrop. A disabled button says nothing of it, since it
+  // is as often one that has nothing to save.
+  useOverlayFocusRecovery(panelRef, {
+    active: open,
+    isTopLayer: () => !!panelRef.current && !modalAbove(panelRef.current, false),
+    onEscape: onClose,
+  });
 
   // #3705: arm the guard as the portal is torn out — but ONLY when a completed
   // click inside the dialog could plausibly have caused the teardown (Confirm,
@@ -230,7 +347,12 @@ export function Dialog({
         if (nodes.length === 0) return;
         const first = nodes[0];
         const last = nodes[nodes.length - 1];
-        if (e.shiftKey && document.activeElement === first) {
+        // Focus can also be on the panel, or on text in it that took focus from a control that went.
+        const active = document.activeElement;
+        const beforeFirst =
+          panelRef.current.contains(active) &&
+          (first.compareDocumentPosition(active!) & Node.DOCUMENT_POSITION_PRECEDING) !== 0;
+        if (e.shiftKey && (active === first || beforeFirst)) {
           e.preventDefault();
           last.focus();
         } else if (!e.shiftKey && document.activeElement === last) {

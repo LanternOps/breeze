@@ -15,7 +15,12 @@ import { recordRetentionRun } from '../services/retentionMetrics';
 import { captureException } from '../services/sentry';
 import { jobSchedule } from './scheduleRegistry';
 import { attachWorkerObservability } from './workerObservability';
-import { warnOnRetentionBacklog } from './retentionBatch';
+import {
+  jobBatchBound,
+  jobRetentionDays,
+  REPRESENTABLE_RETENTION_DAYS,
+  warnOnRetentionBacklog,
+} from './retentionBatch';
 
 const { db } = dbModule;
 const runWithSystemDbAccess = async <T>(fn: () => Promise<T>): Promise<T> => {
@@ -29,6 +34,11 @@ const QUEUE_NAME = 'reliability-history-retention';
 const JOB_NAME = 'reliability-history-retention';
 const REPEAT_JOB_ID = 'reliability-history-retention';
 const DEFAULT_RETENTION_DAYS = Math.max(30, parseInt(process.env.RELIABILITY_HISTORY_RETENTION_DAYS || '120', 10));
+/**
+ * The longest window a queued job may ask for: whatever it asks, up to a
+ * bound past any row's age (REPRESENTABLE_RETENTION_DAYS); never shorter.
+ */
+const MAX_JOB_RETENTION_DAYS = Math.max(DEFAULT_RETENTION_DAYS, REPRESENTABLE_RETENTION_DAYS);
 const BATCH_SIZE = Math.max(1, parseInt(process.env.RELIABILITY_HISTORY_RETENTION_BATCH_SIZE || '10000', 10));
 const MAX_BATCHES = Math.max(1, parseInt(process.env.RELIABILITY_HISTORY_RETENTION_MAX_BATCHES || '50', 10));
 
@@ -47,8 +57,8 @@ export async function pruneReliabilityHistory(options: {
   maxBatches?: number;
 }) {
   const retentionDays = Math.max(30, options.retentionDays);
-  const batchSize = Math.max(1, options.batchSize ?? BATCH_SIZE);
-  const maxBatches = Math.max(1, options.maxBatches ?? MAX_BATCHES);
+  const batchSize = jobBatchBound(options.batchSize, BATCH_SIZE);
+  const maxBatches = jobBatchBound(options.maxBatches, MAX_BATCHES);
   const cutoff = new Date(Date.now() - retentionDays * 24 * 60 * 60 * 1000).toISOString();
   const startedAt = Date.now();
 
@@ -99,9 +109,9 @@ export function createReliabilityRetentionWorker(): Worker<RetentionJobData> {
     async (job: Job<RetentionJobData>) => {
       return runWithSystemDbAccess(async () => {
         const result = await pruneReliabilityHistory({
-          retentionDays: job.data.retentionDays ?? DEFAULT_RETENTION_DAYS,
-          batchSize: job.data.batchSize,
-          maxBatches: job.data.maxBatches,
+          retentionDays: jobRetentionDays(job.data.retentionDays, DEFAULT_RETENTION_DAYS, MAX_JOB_RETENTION_DAYS),
+          batchSize: jobBatchBound(job.data.batchSize, BATCH_SIZE),
+          maxBatches: jobBatchBound(job.data.maxBatches, MAX_BATCHES),
         });
         console.log(
           `[ReliabilityRetention] Pruned ${result.deleted} reliability history rows older than ${result.retentionDays} days (batches=${result.batches}, hasMore=${result.hasMore}) in ${result.durationMs}ms`

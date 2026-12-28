@@ -1,6 +1,8 @@
 package prompthost
 
 import (
+	"time"
+
 	"github.com/breeze-rmm/agent/internal/ipc"
 	"github.com/breeze-rmm/agent/internal/promptcatalog"
 )
@@ -61,6 +63,10 @@ func (h *Host) PromptPathAvailableVia(kind string, version int, o Owner, roles [
 	return c.Path == PathPrompt
 }
 
+// Now is the host's clock: a domain that times something against the
+// host's prompts (how long a notice has been open) uses it.
+func (h *Host) Now() time.Time { return h.clock.Now() }
+
 // IsOpen reports whether a prompt is open (shown and not yet closed; a
 // decided prompt in its terminal linger is not open). A caller that re-reports
 // the same condition uses it so it does not re-send a prompt still on screen.
@@ -69,6 +75,15 @@ func (h *Host) IsOpen(id string) bool {
 	defer h.mu.Unlock()
 	rec := h.prompts[id]
 	return rec != nil && rec.lingerUntil.IsZero()
+}
+
+// Decided reports whether showing id now would be refused because it was
+// answered (or closed for good) in the last 24 hours. It survives an agent
+// restart.
+func (h *Host) Decided(id string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.tombs.has(id, h.clock.Now())
 }
 
 // CloseScope closes every open prompt created under the MSP scope scopeID

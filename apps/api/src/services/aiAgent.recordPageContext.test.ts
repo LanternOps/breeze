@@ -37,7 +37,7 @@ vi.mock('./aiAgentSystemPrompt', () => ({ AI_SYSTEM_PROMPT_BASE: 'base', AI_SYST
 vi.mock('./aiToolIndex', () => ({ composeStaticSystemPrompt: vi.fn(() => 'base\nindex\ntail'), renderPageContextToolBlocks: vi.fn(() => '### Tools for this page'), resolveToolIndexMode: () => 'lazy' }));
 // list_operator_tasks is agent-denied: a Wisp prompt must not name it (#10430).
 vi.mock('./aiAgentSdkTools', () => ({ listChatSurfaceToolNames: () => ['list_operator_tasks', 'query_devices'] }));
-vi.mock('./brainDeviceContext', () => ({ getActiveDeviceContext: vi.fn().mockResolvedValue([]) }));
+vi.mock('./brainDeviceContext', () => ({ getActiveDeviceContext: vi.fn().mockResolvedValue({ entries: [], olderCount: 0 }) }));
 vi.mock('./llm/llmConfigResolver', () => ({
   LlmUnavailableError: class LlmUnavailableError extends Error {},
 }));
@@ -107,6 +107,7 @@ const auth = {
 } as AuthContext;
 
 const ceiling: GrantCeiling = {
+  assessmentAutonomy: { pinned: null, live: 'ask' },
   grantId: 'grant-1', revisionId: 'revision-1', partnerId: auth.partnerId!,
   grantorUserId: auth.user.id, scopeOrgId: null, partnerWide: true,
   orgIds: new Set([ORG_A, ORG_B]), siteIds: null, permissionKeys: new Set(['tickets:read']),

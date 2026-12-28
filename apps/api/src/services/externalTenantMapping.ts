@@ -176,6 +176,82 @@ export function matchExternalRecordsToOrgs(
 }
 
 /**
+ * A name match as a mapping screen shows it: the matcher's result with org
+ * names attached. `TPeer` describes the other records of a `contested` match
+ * in the integration's own terms (a Pax8 company, a backup customer).
+ */
+export type OrgSuggestion<TPeer> =
+  | { status: 'match'; orgId: string; orgName: string; tier: OrgMatchTier; matchKey: string }
+  /** Nothing is preselected: a person picks among `candidates`. */
+  | { status: 'ambiguous'; candidates: Array<{ orgId: string; orgName: string }>; tier: OrgMatchTier; matchKey: string }
+  | { status: 'contested'; orgId: string; orgName: string; tier: OrgMatchTier; matchKey: string; contestedWith: TPeer[] };
+
+export type OrgSuggestionMatch = Extract<OrgSuggestion<unknown>, { status: 'match' }>;
+
+/**
+ * One-to-one suggestions for a mapping screen (Pax8 companies, backup provider
+ * customers). Read-only: nothing here writes a mapping.
+ *
+ * - `records` are the rows still waiting for a decision; the caller decides
+ *   which those are (unmapped and not ignored / not kept unmapped on purpose).
+ * - `claimedOrgIds` are orgs a confirmed mapping of the same connection already
+ *   holds. They are never suggested again.
+ * - `orgs` must already be limited to ONE partner's mappable orgs
+ *   (`loadMappableOrgs`); nothing here widens that.
+ */
+export function buildOrgSuggestions<TPeer>(input: {
+  records: readonly ExternalNameRecord[];
+  claimedOrgIds: ReadonlySet<string>;
+  orgs: readonly AutoMapOrgRow[];
+  describeRecord: (recordId: string) => TPeer;
+}): Map<string, OrgSuggestion<TPeer>> {
+  const orgName = new Map(input.orgs.map((o) => [o.id, o.name]));
+  const nameOf = (id: string) => orgName.get(id) ?? '';
+
+  const matches = matchExternalRecordsToOrgs(input.records, input.orgs, {
+    cardinality: 'one_to_one',
+    excludedOrgIds: input.claimedOrgIds,
+  });
+
+  const out = new Map<string, OrgSuggestion<TPeer>>();
+  for (const [recordId, m] of matches) {
+    if (m.status === 'match') {
+      out.set(recordId, { status: 'match', orgId: m.orgId, orgName: nameOf(m.orgId), tier: m.tier, matchKey: m.matchKey });
+    } else if (m.status === 'ambiguous') {
+      out.set(recordId, {
+        status: 'ambiguous',
+        candidates: m.candidateOrgIds.map((orgId) => ({ orgId, orgName: nameOf(orgId) })),
+        tier: m.tier,
+        matchKey: m.matchKey,
+      });
+    } else if (m.status === 'contested') {
+      out.set(recordId, {
+        status: 'contested',
+        orgId: m.orgId,
+        orgName: nameOf(m.orgId),
+        tier: m.tier,
+        matchKey: m.matchKey,
+        contestedWith: m.contestedWith.map(input.describeRecord),
+      });
+    }
+  }
+  return out;
+}
+
+/**
+ * The suggestion for `recordId` when it is a plain `match` on exactly `orgId`,
+ * else null. Ambiguous and contested rows are never confirmable in one click.
+ */
+export function confirmedSuggestion<TPeer>(
+  suggestions: ReadonlyMap<string, OrgSuggestion<TPeer>>,
+  recordId: string,
+  orgId: string,
+): OrgSuggestionMatch | null {
+  const s = suggestions.get(recordId);
+  return s && s.status === 'match' && s.orgId === orgId ? s : null;
+}
+
+/**
  * Name-based candidates -- SUGGESTIONS ONLY. A human with full partner access
  * confirms one through the manual remap path.
  *

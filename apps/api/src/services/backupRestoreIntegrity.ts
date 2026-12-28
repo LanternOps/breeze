@@ -1,3 +1,4 @@
+import { isPrivateCheckpoint } from './backupSeedProtection';
 /**
  * Integrity expectations for restore-shaped work.
  *
@@ -290,6 +291,7 @@ export function readableIndexCondition(): SQL {
   const inList = (values: Iterable<string>) => sql.join([...values].map((v) => sql`${v}`), sql`, `);
   const failureCode = sql`split_part(coalesce(${backupSnapshots.fileIndexError}, ''), ':', 1)`;
   return and(
+    sql`not ${isPrivateCheckpoint()}`,
     sql`${backupSnapshots.integrityStatus} <> 'attestation_failed'`,
     sql`(${backupSnapshotAttestations.id} IS NULL OR ${backupSnapshotAttestations.status} IN (${inList(INDEX_BINDABLE_ATTESTATION_STATUSES)}))`,
     sql`NOT (${backupSnapshots.fileIndexStatus} = 'failed' AND ${failureCode} IN (${inList(ATTESTATION_INDEX_FAILURES)}))`,

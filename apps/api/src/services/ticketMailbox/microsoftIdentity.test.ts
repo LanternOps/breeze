@@ -156,6 +156,33 @@ describe('exchangeMicrosoftAuthorizationCode', () => {
     });
   });
 
+  it('bounds the token request with a ten-second timeout', async () => {
+    const timeoutSpy = vi.spyOn(AbortSignal, 'timeout');
+    try {
+      const fetchImpl = vi.fn<TestFetch>(async () => new Response(JSON.stringify({ id_token: 'id-token' }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      }));
+
+      await exchangeMicrosoftAuthorizationCode(input, { fetch: fetchImpl });
+
+      const [, init] = fetchImpl.mock.calls[0]!;
+      expect(init?.signal).toBeInstanceOf(AbortSignal);
+      expect(timeoutSpy).toHaveBeenCalledWith(10_000);
+    } finally {
+      timeoutSpy.mockRestore();
+    }
+  });
+
+  it('fails the exchange as a verification failure when the token request times out', async () => {
+    const fetchImpl = vi.fn<TestFetch>(async () => {
+      throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+    });
+
+    await expect(exchangeMicrosoftAuthorizationCode(input, { fetch: fetchImpl }))
+      .rejects.toThrow('Microsoft identity verification failed');
+  });
+
   it('rejects a non-2xx token response without exposing its body', async () => {
     const fetchImpl = vi.fn<TestFetch>(async () => new Response(JSON.stringify({
       error: 'invalid_grant',
@@ -325,6 +352,24 @@ describe('checkMailboxConsentAdminRoleViaGraph', () => {
     [ME_URL]: json({ id: OBJECT_ID.toUpperCase() }),
     [ORG_URL]: json({ value: [{ id: TENANT }] }),
     [ROLES_URL]: json(roles),
+  });
+
+  it('bounds every Graph request with a ten-second timeout', async () => {
+    const timeoutSpy = vi.spyOn(AbortSignal, 'timeout');
+    try {
+      const fetchImpl = graphFetch(boundRoutes({ value: [{ roleTemplateId: GLOBAL_ADMIN_ROLE_ID }] }));
+      await expect(checkMailboxConsentAdminRoleViaGraph('delegated-token', EXPECTED, { fetch: fetchImpl }))
+        .resolves.toEqual({ ok: true });
+
+      expect(fetchImpl).toHaveBeenCalledTimes(3);
+      for (const [, init] of fetchImpl.mock.calls) {
+        expect(init?.signal).toBeInstanceOf(AbortSignal);
+      }
+      expect(timeoutSpy).toHaveBeenCalledTimes(3);
+      expect(timeoutSpy).toHaveBeenCalledWith(10_000);
+    } finally {
+      timeoutSpy.mockRestore();
+    }
   });
 
   it('fails closed without a delegated access token and makes no Graph request', async () => {

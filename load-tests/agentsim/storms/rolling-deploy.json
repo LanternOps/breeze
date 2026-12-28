@@ -1,6 +1,6 @@
 {
   "name": "rolling-deploy",
-  "description": "Roll a deploy: graceful stop of the api container (SIGTERM, up to 30 s of shutdown phases), then start it. With one API instance this is planned downtime, the baseline curve, not a rolling deploy; W5c extends this file per api-N instance with server-paced drain.",
+  "description": "Roll a deploy: graceful stop of the api container (SIGTERM, up to 30 s of shutdown phases), then start it. With one API instance this is planned downtime, the baseline curve, not a rolling deploy; rolling-deploy-drain is the same deploy over several API processes with the server-paced drain (W5c, #14262).",
   "events": [
     {
       "name": "rolling-deploy",

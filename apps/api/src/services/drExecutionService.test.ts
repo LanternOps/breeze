@@ -1,8 +1,8 @@
 import { drExecutions, drPlanGroups } from '../db/schema';
 import { drPlanDefinitionDigest } from './drPlanDefinition';
 import { PgDialect } from 'drizzle-orm/pg-core';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { DR_STEP_TYPES } from '@breeze/shared/constants';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { DR_STEP_TYPES, type DrStepType } from '@breeze/shared/constants';
 
 vi.mock('../db', () => ({
   db: {
@@ -90,6 +90,8 @@ vi.mock('./bareMetalRebuildCommand', () => ({
   queueBareMetalRebuild: bmrMocks.queueBareMetalRebuild,
   queueBareMetalRebuildWithSystemPrecheck: bmrMocks.queueBareMetalRebuildWithSystemPrecheck,
 }));
+const cancelWaitingDrRecoveries = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock('./drRunStop', () => ({ cancelWaitingDrRecoveries }));
 vi.mock('./drBareMetalRebuildStep', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./drBareMetalRebuildStep')>()),
   resolveLatestRestorableSnapshotId: bmrMocks.resolveLatestRestorableSnapshotId,
@@ -172,6 +174,15 @@ function groupRow() {
   };
 }
 
+// Two DR step types belong to hidden features (vm_restore_from_backup → backup_vm_restore_new,
+// vm_instant_boot → backup_instant_boot). Every case previews them unless it says otherwise.
+beforeEach(() => {
+  vi.stubEnv('BREEZE_PREVIEW_FEATURES', 'backup_vm_restore_new,backup_instant_boot');
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
 describe('drExecutionService', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -204,7 +215,7 @@ describe('drExecutionService', () => {
           recoveryTokenId: '88888888-8888-8888-8888-888888888888',
         },
       },
-    }, ORG_ID, { resolveProviderSnapshotId: vi.fn() });
+    }, ORG_ID, 'rehearsal', { resolveProviderSnapshotId: vi.fn() });
 
     expect(refs).toEqual([
       { kind: 'device', id: DEVICE_ID, role: 'target' },
@@ -232,7 +243,7 @@ describe('drExecutionService', () => {
         rebuildHostDeviceId: HOST_ID,
         waitTimeoutMinutes: 60,
       },
-    }, ORG_ID, { resolveProviderSnapshotId: vi.fn(), resolveLatestRestorableSnapshotId });
+    }, ORG_ID, 'rehearsal', { resolveProviderSnapshotId: vi.fn(), resolveLatestRestorableSnapshotId });
 
     expect(refs).toEqual([
       { kind: 'device', id: DEVICE_ID, role: 'target' },
@@ -245,13 +256,27 @@ describe('drExecutionService', () => {
     expect(resolveLatestRestorableSnapshotId).toHaveBeenCalledWith(ORG_ID, DEVICE_2);
   });
 
+  // Only a rehearsal uses the host: a failover must start whatever became of it.
+  it.each(['failover', 'failback'] as const)('BARE_METAL_REBUILD: a %s does not name the rebuild host', async (executionType) => {
+    const refs = await resolveDrGroupAuthorizationRefs({
+      ...groupRow(),
+      restoreConfig: { commandType: 'BARE_METAL_REBUILD', rebuildHostDeviceId: HOST_ID },
+    }, ORG_ID, executionType, {
+      resolveProviderSnapshotId: vi.fn(), resolveLatestRestorableSnapshotId: vi.fn().mockResolvedValue(SNAP_1),
+    });
+    expect(refs).toEqual([
+      { kind: 'device', id: DEVICE_ID, role: 'target' },
+      { kind: 'snapshot', id: SNAP_1, role: 'source' },
+    ]);
+  });
+
   it('BARE_METAL_REBUILD: a device with no restorable snapshot denies the group (no_restorable_snapshot)', async () => {
     const resolveLatestRestorableSnapshotId = vi.fn(async (_o: string, d: string) => (d === DEVICE_ID ? SNAP_1 : null));
     const err = await resolveDrGroupAuthorizationRefs({
       ...groupRow(),
       devices: [DEVICE_ID, DEVICE_2],
       restoreConfig: { commandType: 'BARE_METAL_REBUILD' },
-    }, ORG_ID, {
+    }, ORG_ID, 'rehearsal', {
       resolveProviderSnapshotId: vi.fn(),
       resolveLatestRestorableSnapshotId,
     }).then(() => null, (e: unknown) => e);
@@ -265,7 +290,7 @@ describe('drExecutionService', () => {
     await expect(resolveDrGroupAuthorizationRefs({
       ...groupRow(),
       restoreConfig: { commandType: 'BARE_METAL_REBUILD', waitTimeoutMinutes: 2 },
-    }, ORG_ID, { resolveProviderSnapshotId: vi.fn(), resolveLatestRestorableSnapshotId }))
+    }, ORG_ID, 'rehearsal', { resolveProviderSnapshotId: vi.fn(), resolveLatestRestorableSnapshotId }))
       .rejects.toThrow('invalid_step_config');
     expect(resolveLatestRestorableSnapshotId).not.toHaveBeenCalled();
   });
@@ -274,7 +299,7 @@ describe('drExecutionService', () => {
     await expect(resolveDrGroupAuthorizationRefs({
       ...groupRow(),
       restoreConfig: { commandType: 'vm_restore_from_backup', payload: {} },
-    }, ORG_ID, {
+    }, ORG_ID, 'rehearsal', {
       resolveProviderSnapshotId: vi.fn(),
       resolveLatestRestorableSnapshotId: vi.fn().mockResolvedValue(SNAP_1),
     })).rejects.toThrow('no_recovery_source');
@@ -287,7 +312,7 @@ describe('drExecutionService', () => {
     await expect(resolveDrGroupAuthorizationRefs({
       ...groupRow(),
       restoreConfig: { commandType: 'vm_restore_from_backup', sourceSnapshotId: 'not-a-uuid' },
-    }, ORG_ID, {
+    }, ORG_ID, 'rehearsal', {
       resolveProviderSnapshotId: vi.fn(),
     })).rejects.toThrow('invalid_recovery_source_reference');
   });
@@ -297,13 +322,13 @@ describe('drExecutionService', () => {
     await expect(resolveDrGroupAuthorizationRefs({
       ...groupRow(),
       restoreConfig: { commandType: 'vm_restore_from_backup', payload: { snapshotId: '  ' } },
-    }, ORG_ID, { resolveProviderSnapshotId }))
+    }, ORG_ID, 'rehearsal', { resolveProviderSnapshotId }))
       .rejects.toThrow('invalid_recovery_source_reference');
     expect(resolveProviderSnapshotId).not.toHaveBeenCalled();
   });
 
   it('fails closed when a provider snapshot id is ambiguous', async () => {
-    await expect(resolveDrGroupAuthorizationRefs(groupRow(), ORG_ID, {
+    await expect(resolveDrGroupAuthorizationRefs(groupRow(), ORG_ID, 'rehearsal', {
       resolveProviderSnapshotId: vi.fn().mockRejectedValue(new Error('ambiguous_snapshot_reference')),
     })).rejects.toThrow('ambiguous_snapshot_reference');
   });
@@ -312,7 +337,7 @@ describe('drExecutionService', () => {
     await expect(resolveDrGroupAuthorizationRefs({
       ...groupRow(),
       devices: [DEVICE_ID, 'malformed-device'],
-    }, ORG_ID, {
+    }, ORG_ID, 'rehearsal', {
       resolveProviderSnapshotId: vi.fn().mockResolvedValue('77777777-7777-7777-7777-777777777777'),
     })).rejects.toThrow('group_has_no_valid_devices');
   });
@@ -321,7 +346,7 @@ describe('drExecutionService', () => {
     const refs = await resolveDrGroupAuthorizationRefs({
       ...groupRow(),
       devices: [DEVICE_ID, DEVICE_ID],
-    }, ORG_ID, {
+    }, ORG_ID, 'rehearsal', {
       resolveProviderSnapshotId: vi.fn().mockResolvedValue('77777777-7777-7777-7777-777777777777'),
     });
 
@@ -339,12 +364,30 @@ describe('drExecutionService', () => {
   });
   const snapshotRef = () => createQueryChain([{ id: '77777777-7777-7777-7777-777777777777', snapshotId: 'snap-1' }]);
 
+  it.each(['vm_restore_from_backup', 'vm_instant_boot', 'bmr_recover'])(
+    'rejects a checkpoint for %s only after authorizing the resolved snapshot', async (commandType) => {
+      const group = { ...groupRow(), restoreConfig: { commandType, payload: { snapshotId: 'snap-1' } } };
+      vi.mocked(db.select)
+        .mockImplementationOnce(() => createQueryChain([planHeader()]) as any)
+        .mockImplementationOnce(() => createQueryChain([group]) as any)
+        .mockImplementationOnce(() => createQueryChain([]) as any)
+        .mockImplementationOnce(() => createQueryChain([{
+          id: '77777777-7777-7777-7777-777777777777', snapshotId: 'snap-1', coverageKind: 'seed_checkpoint',
+        }]) as any);
+      await expect(createDrExecutionAndEnqueue({
+        planId: PLAN_ID, orgId: ORG_ID, executionType: 'failover', auth: {} as any,
+      })).rejects.toThrow('checkpoint_selective_only');
+      expect(authorizationMocks.authorize).toHaveBeenCalledTimes(1);
+      expect(db.insert).not.toHaveBeenCalled();
+    },
+  );
+
   it('creates a DR execution with initial manifest and enqueues reconciliation', async () => {
     const insertChain = createInsertChain([{
       id: EXECUTION_ID,
       planId: PLAN_ID,
       orgId: ORG_ID,
-      executionType: 'rehearsal',
+      executionType: 'failover',
       status: 'pending',
     }]);
     const planQuery = createQueryChain([planHeader()]);
@@ -360,7 +403,7 @@ describe('drExecutionService', () => {
     const execution = await createDrExecutionAndEnqueue({
       planId: PLAN_ID,
       orgId: ORG_ID,
-      executionType: 'rehearsal',
+      executionType: 'failover',
       initiatedBy: 'user-1',
       auth: { principal: { kind: 'user_session' } } as any,
       validateDefinition,
@@ -385,6 +428,30 @@ describe('drExecutionService', () => {
     expect(enqueueDrExecutionReconcile).toHaveBeenCalledWith(EXECUTION_ID);
   });
 
+  it('runs each device of a stored group once, whatever its spelling', async () => {
+    const device = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const stored = { ...groupRow(), devices: [device.toUpperCase(), device] };
+    const approved = liveDefinition([stored]);
+    const insert = createInsertChain([{ id: EXECUTION_ID }]);
+    vi.mocked(db.select)
+      .mockImplementationOnce(() => createQueryChain([planHeader()]) as any)
+      .mockImplementationOnce(() => createQueryChain([stored]) as any)
+      .mockImplementationOnce(() => createQueryChain([]) as any) // no pending or running execution
+      .mockImplementationOnce(() => snapshotRef() as any);
+    vi.mocked(db.insert).mockReturnValue(insert as any);
+    await createDrExecutionAndEnqueue({ planId: PLAN_ID, orgId: ORG_ID, executionType: 'failover', auth: {} as any,
+      verifiedDefinition: { digest: drPlanDefinitionDigest(approved), definition: approved } });
+    const created = insert.values.mock.calls[0]![0];
+    expect(created.results.deviceCount).toBe(1);
+
+    vi.mocked(db.select)
+      .mockImplementationOnce(() => createQueryChain([{ ...created, id: EXECUTION_ID }]) as any)
+      .mockImplementationOnce(() => snapshotRef() as any);
+    vi.mocked(db.update).mockImplementationOnce(() => createUpdateChain([{ id: EXECUTION_ID, status: 'running' }]) as any);
+    const { pending } = await reconcileDrExecution(EXECUTION_ID);
+    expect(pending.map((item) => item.deviceId)).toEqual([device]);
+  });
+
   it('validates the captured definition before creating execution authority', async () => {
     const captured = groupRow();
     const validator = vi.fn(() => { throw new DrPlanDefinitionError('backup_write_required'); });
@@ -392,7 +459,7 @@ describe('drExecutionService', () => {
       .mockImplementationOnce(() => createQueryChain([planHeader()]) as any)
       .mockImplementationOnce(() => createQueryChain([captured]) as any)
       .mockImplementationOnce(() => createQueryChain([]) as any); // no pending or running execution
-    await expect(createDrExecutionAndEnqueue({ planId: PLAN_ID, orgId: ORG_ID, executionType: 'rehearsal', auth: {} as any,
+    await expect(createDrExecutionAndEnqueue({ planId: PLAN_ID, orgId: ORG_ID, executionType: 'failover', auth: {} as any,
       validateDefinition: validator })).rejects.toThrow('backup_write_required');
     expect(validator).toHaveBeenCalledWith([captured]);
     expect(db.insert).not.toHaveBeenCalled();
@@ -409,7 +476,7 @@ describe('drExecutionService', () => {
       .mockImplementationOnce(() => createQueryChain([]) as any) // no pending or running execution
       .mockImplementation(() => snapshotRef() as any);
     vi.mocked(db.insert).mockReturnValue(insert as any);
-    await createDrExecutionAndEnqueue({ planId: PLAN_ID, orgId: ORG_ID, executionType: 'rehearsal', auth: {} as any,
+    await createDrExecutionAndEnqueue({ planId: PLAN_ID, orgId: ORG_ID, executionType: 'failover', auth: {} as any,
       verifiedDefinition: { digest: drPlanDefinitionDigest(approved), definition: approved } });
     approvedGroup.devices.push('later-device');
     const saved = insert.values.mock.calls[0]![0];
@@ -453,10 +520,29 @@ describe('drExecutionService', () => {
       .mockImplementationOnce(() => createQueryChain([groupRow()]) as any)
       .mockImplementationOnce(() => createQueryChain([]) as any) // no pending or running execution
       .mockImplementation(() => snapshotRef() as any);
-    const error = await createDrExecutionAndEnqueue({ planId: PLAN_ID, orgId: ORG_ID, executionType: 'rehearsal', auth: {} as any })
+    const error = await createDrExecutionAndEnqueue({ planId: PLAN_ID, orgId: ORG_ID, executionType: 'failover', auth: {} as any })
       .then(() => null, (e: unknown) => e);
     expect(classifyDrExecutionAuthorizationError(error)).toEqual({ status, code });
     expect(db.insert).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['vm_restore_from_backup', 'backup_instant_boot'],
+    ['VM_INSTANT_BOOT', 'backup_vm_restore_new'],
+  ] as const)('refuses to start a plan with a %s group while its feature is hidden, before any group runs', async (stepType, otherPreviewed) => {
+    vi.stubEnv('BREEZE_PREVIEW_FEATURES', otherPreviewed);
+    const sqlGroup = { ...groupRow(), id: '88888888-8888-4888-8888-888888888888', restoreConfig: { commandType: 'mssql_restore', payload: {} } };
+    const hiddenGroup = { ...groupRow(), sequence: 2, restoreConfig: { commandType: stepType, payload: { snapshotId: 'snap-1' } } };
+    vi.mocked(db.select)
+      .mockImplementationOnce(() => createQueryChain([planHeader()]) as any)
+      .mockImplementationOnce(() => createQueryChain([sqlGroup, hiddenGroup]) as any)
+      .mockImplementationOnce(() => createQueryChain([]) as any) // no pending or running execution
+      .mockImplementation(() => snapshotRef() as any);
+    const error = await createDrExecutionAndEnqueue({ planId: PLAN_ID, orgId: ORG_ID, executionType: 'failover', auth: {} as any })
+      .then(() => null, (e: unknown) => e);
+    expect(classifyDrExecutionAuthorizationError(error)).toEqual({ status: 400, code: 'step_type_unavailable' });
+    expect(db.insert).not.toHaveBeenCalled();
+    expect(enqueueDrExecutionReconcile).not.toHaveBeenCalled();
   });
 
   it('refuses to start a plan that already has a pending or running execution, under the lock', async () => {
@@ -480,7 +566,7 @@ describe('drExecutionService', () => {
       .mockImplementationOnce(() => createQueryChain([{ ...groupRow(), orgId: '99999999-9999-9999-9999-999999999999' }]) as any)
       .mockImplementationOnce(() => createQueryChain([]) as any) // no pending or running execution
       .mockImplementation(() => snapshotRef() as any);
-    await expect(createDrExecutionAndEnqueue({ planId: PLAN_ID, orgId: ORG_ID, executionType: 'rehearsal', auth: {} as any }))
+    await expect(createDrExecutionAndEnqueue({ planId: PLAN_ID, orgId: ORG_ID, executionType: 'failover', auth: {} as any }))
       .rejects.toThrow();
     expect(db.insert).not.toHaveBeenCalled();
   });
@@ -500,7 +586,7 @@ describe('drExecutionService', () => {
     const second = { ...groupRow(), id: '88888888-8888-8888-8888-888888888888', sequence: 2,
       restoreConfig: { commandType: 'vm_restore_from_backup', payload: { snapshotId: 'snap-1', vmName: 'approved-next' } } };
     const definition = { version: 1, planId: PLAN_ID, orgId: ORG_ID, groups: [first, second] };
-    const row = { id: EXECUTION_ID, planId: PLAN_ID, orgId: ORG_ID, executionType: 'rehearsal', status: 'running',
+    const row = { id: EXECUTION_ID, planId: PLAN_ID, orgId: ORG_ID, executionType: 'failover', status: 'running',
       startedAt: new Date(), createdAt: new Date(), initiatedBy: 'user-1', results: { definition, queuedCommands: [
         { groupId: GROUP_ID, groupName: first.name, deviceId: DEVICE_ID, commandId: 'cmd-first', commandType: 'vm_restore_from_backup', status: 'completed' },
       ] } };
@@ -530,7 +616,7 @@ describe('drExecutionService', () => {
         id: EXECUTION_ID,
         planId: PLAN_ID,
         orgId: ORG_ID,
-        executionType: 'rehearsal',
+        executionType: 'failover',
         status: 'pending',
         startedAt: new Date('2026-03-30T00:00:00.000Z'),
         completedAt: null,
@@ -573,7 +659,7 @@ describe('drExecutionService', () => {
 
   it('dispatches nothing when the tick\'s plan never committed (lost CAS race)', async () => {
     const pendingExecution = {
-      id: EXECUTION_ID, planId: PLAN_ID, orgId: ORG_ID, executionType: 'rehearsal',
+      id: EXECUTION_ID, planId: PLAN_ID, orgId: ORG_ID, executionType: 'failover',
       status: 'pending', startedAt: new Date('2026-03-30T00:00:00.000Z'), completedAt: null,
       initiatedBy: 'user-1', results: { definition: { version: 1, planId: PLAN_ID, orgId: ORG_ID, groups: [groupRow()] } }, createdAt: new Date('2026-03-30T00:00:00.000Z'),
     };
@@ -598,7 +684,7 @@ describe('drExecutionService', () => {
   // instead, and these two tests pin both halves.
   it('takes no row lock outside a transaction while reconciling', async () => {
     vi.mocked(db.select).mockImplementationOnce(() => createQueryChain([{
-      id: EXECUTION_ID, planId: PLAN_ID, orgId: ORG_ID, executionType: 'rehearsal',
+      id: EXECUTION_ID, planId: PLAN_ID, orgId: ORG_ID, executionType: 'failover',
       status: 'completed', startedAt: new Date(), completedAt: new Date(),
       initiatedBy: 'user-1', results: { definition: { version: 1, planId: PLAN_ID, orgId: ORG_ID, groups: [groupRow()] } }, createdAt: new Date(),
     }]) as any);
@@ -610,7 +696,7 @@ describe('drExecutionService', () => {
 
   it('does not resurrect an execution another writer terminalised mid-tick', async () => {
     const pending = {
-      id: EXECUTION_ID, planId: PLAN_ID, orgId: ORG_ID, executionType: 'rehearsal',
+      id: EXECUTION_ID, planId: PLAN_ID, orgId: ORG_ID, executionType: 'failover',
       status: 'pending', startedAt: new Date('2026-03-30T00:00:00.000Z'), completedAt: null,
       initiatedBy: 'user-1', results: { definition: { version: 1, planId: PLAN_ID, orgId: ORG_ID, groups: [groupRow()] } }, createdAt: new Date('2026-03-30T00:00:00.000Z'),
     };
@@ -629,6 +715,8 @@ describe('drExecutionService', () => {
 
     expect(outcome.execution?.status).toBe('aborted');
     expect(outcome.nextDelayMs).toBeNull();
+    // The stop could not see a recovery that this tick was creating.
+    expect(cancelWaitingDrRecoveries).toHaveBeenCalledWith(expect.objectContaining({ id: EXECUTION_ID, orgId: ORG_ID }), null);
   });
 
   it('durably denies revoked authority before any command or running transition', async () => {
@@ -636,7 +724,7 @@ describe('drExecutionService', () => {
       id: EXECUTION_ID,
       planId: PLAN_ID,
       orgId: ORG_ID,
-      executionType: 'rehearsal',
+      executionType: 'failover',
       status: 'pending',
       startedAt: new Date('2026-03-30T00:00:00.000Z'),
       completedAt: null,
@@ -1373,6 +1461,48 @@ describe('DR command steps and stored credentials', () => {
     });
   });
 
+  describe('step types of hidden features', () => {
+    beforeEach(() => {
+      vi.stubEnv('BREEZE_PREVIEW_FEATURES', '');
+    });
+
+    it.each([
+      ['vm_instant_boot'],
+      ['VM_INSTANT_BOOT'],
+      ['vm_restore_from_backup'],
+      ['VM_RESTORE_FROM_BACKUP'],
+    ])('refuses %s at dispatch and queues nothing while its feature is hidden', async (stored) => {
+      const { results, pending } = await dispatchGroup(execution(), group(stored, { snapshotId: 'provider-snap-1' }), initialResults());
+      expect(pending).toEqual([]);
+      expect(results.failedDispatches).toEqual([
+        expect.objectContaining({ groupId: GROUP_ID, error: 'Step type not available on this server' }),
+      ]);
+      expect(results.dispatchStatus).toBe('failed');
+      expect(db.select).not.toHaveBeenCalled();
+    });
+
+    it('refuses vm_instant_boot when only the other feature is previewed', async () => {
+      vi.stubEnv('BREEZE_PREVIEW_FEATURES', 'backup_vm_restore_new');
+      const { results, pending } = await dispatchGroup(execution(), group('vm_instant_boot', {}), initialResults());
+      expect(pending).toEqual([]);
+      expect(results.failedDispatches[0]?.error).toBe('Step type not available on this server');
+    });
+
+    it.each(['hyperv_restore', 'mssql_restore', 'bmr_recover', 'BARE_METAL_REBUILD'])(
+      'leaves %s unchanged (passes to the next check)',
+      async (stored) => {
+        const { results } = await dispatchGroup(execution(), { ...group(stored, {}), devices: [] }, initialResults());
+        expect(results.haltReason).toMatch(/has no assigned devices/);
+      },
+    );
+
+    it('queues vm_restore_from_backup again once backup_vm_restore_new is previewed', async () => {
+      vi.stubEnv('BREEZE_PREVIEW_FEATURES', 'backup_vm_restore_new');
+      const { results } = await dispatchGroup(execution(), { ...group('vm_restore_from_backup', {}), devices: [] }, initialResults());
+      expect(results.haltReason).toMatch(/has no assigned devices/);
+    });
+  });
+
   it.each(['file_delete', 'vm-restore', ''])('still refuses an unrecognised step type %j at dispatch', async (stored) => {
     const { results, pending } = await dispatchGroup(execution(), group(stored, {}), initialResults());
     expect(pending).toEqual([]);
@@ -1392,6 +1522,17 @@ describe('DR command steps and stored credentials', () => {
     expect(results.failedDispatches).toEqual([]);
     expect(pending).toHaveLength(1);
     expect((pending[0] as { commandType: string }).commandType).toBe('hyperv_restore');
+  });
+
+  it.each(['hyperv_restore', 'mssql_restore'])('refuses a checkpoint before dispatching %s', async (type) => {
+    vi.mocked(db.select).mockImplementationOnce(() => createQueryChain([{
+      id: SNAPSHOT_ROW_ID, snapshotId: 'provider-snap-1', configId: CONFIG_ID, provider: 's3', coverageKind: 'seed_checkpoint',
+    }]) as any);
+    const { results, pending } = await dispatchGroup(
+      execution(), group(type, { snapshotId: 'provider-snap-1' }), initialResults(),
+    );
+    expect(pending).toEqual([]);
+    expect(results.failedDispatches[0]?.error).toContain('checkpoint_selective_only');
   });
 
   it('dispatches a provider-backed restore step with a destination reference resolved from its snapshot', async () => {
@@ -1431,6 +1572,24 @@ describe('DR command steps and stored credentials', () => {
     expect(payload).not.toHaveProperty('providerConfig');
     expect(payload).not.toHaveProperty('password');
     expect(JSON.stringify(payload)).not.toContain('synthetic');
+  });
+
+  it('a queued command carries the ids of its run', async () => {
+    vi.mocked(db.select).mockImplementationOnce(() => createQueryChain([{
+      id: SNAPSHOT_ROW_ID, snapshotId: 'provider-snap-1', configId: CONFIG_ID, provider: 's3',
+    }]) as any);
+    const { pending } = await dispatchGroup(
+      execution(),
+      group('hyperv_restore', {
+        snapshotId: 'provider-snap-1', vmName: 'Recovered VM',
+        drExecutionId: 'x', drPlanId: 'x', drGroupId: 'x', executionType: 'x', groupName: 'x',
+      }),
+      initialResults(),
+    );
+    expect((pending[0] as { payload: Record<string, unknown> }).payload).toMatchObject({
+      drExecutionId: EXECUTION_ID, drPlanId: PLAN_ID, drGroupId: GROUP_ID, executionType: 'failover', groupName: 'Tier 1',
+      snapshotId: 'provider-snap-1', vmName: 'Recovered VM',
+    });
   });
 
   it('refuses a restore step whose snapshot has no usable attestation, before anything is queued', async () => {
@@ -1490,5 +1649,194 @@ describe('DR command steps and stored credentials', () => {
     expect(payload).toMatchObject({ snapshotId: 'snap-1', vmName: 'VM' });
     expect(payload).not.toHaveProperty('providerConfig');
     expect(payload).not.toHaveProperty('apiKey');
+  });
+});
+
+// A rehearsal sends work to a rebuild host only. Every step type is decided here
+// by hand, also a new one.
+describe('step types in a rehearsal', () => {
+  const REHEARSES: Record<DrStepType, boolean> = {
+    vm_restore_from_backup: false,
+    vm_instant_boot: false,
+    hyperv_restore: false,
+    mssql_restore: false,
+    bmr_recover: false,
+    BARE_METAL_REBUILD: true,
+  };
+  const REFUSED = DR_STEP_TYPES.filter((type) => !REHEARSES[type]);
+  const HOST_ID = '99999999-9999-9999-9999-999999999999';
+  const SNAPSHOT_ROW_ID = '77777777-7777-4777-8777-777777777777';
+  const planRow = { id: PLAN_ID, orgId: ORG_ID, updatedAt: new Date('2026-08-01T00:00:00.000Z'), status: 'active' };
+  /** Reads every group device: no site or device restriction. */
+  const AUTH = { principal: { kind: 'user_session' } } as any;
+
+  const step = (commandType: string, over: Record<string, unknown> = {}) => ({
+    ...groupRow(),
+    restoreConfig: commandType === 'BARE_METAL_REBUILD'
+      ? { commandType, rebuildHostDeviceId: HOST_ID }
+      : { commandType, payload: { snapshotId: 'snap-1' } },
+    ...over,
+  }) as any;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(db.select).mockReset();
+    vi.mocked(db.insert).mockReset();
+    authorizationMocks.capture.mockResolvedValue({ authorizationPrincipalKind: 'user_session' });
+    authorizationMocks.authorize.mockResolvedValue({ subject: {}, resources: { resources: [] } });
+  });
+
+  it('decides every step type', () => {
+    expect(Object.keys(REHEARSES).sort()).toEqual([...DR_STEP_TYPES].sort());
+  });
+
+  describe('at start', () => {
+    function queueStart(groups: unknown[], plan: Record<string, unknown> = planRow) {
+      vi.mocked(db.select)
+        .mockImplementationOnce(() => createQueryChain([plan]) as any)
+        .mockImplementationOnce(() => createQueryChain(groups as any[]) as any)
+        .mockImplementationOnce(() => createQueryChain([]) as any) // no pending or running execution
+        .mockImplementation(() => createQueryChain([{ id: SNAPSHOT_ROW_ID, snapshotId: 'snap-1' }]) as any);
+      bmrMocks.resolveLatestRestorableSnapshotId.mockResolvedValue(SNAPSHOT_ROW_ID);
+      const insert = createInsertChain([{ id: EXECUTION_ID }]);
+      vi.mocked(db.insert).mockReturnValue(insert as any);
+    }
+    const start = (executionType: 'rehearsal' | 'failover' | 'failback', auth: any = AUTH) =>
+      createDrExecutionAndEnqueue({ planId: PLAN_ID, orgId: ORG_ID, executionType, auth });
+    const refusalOf = async (auth?: any) =>
+      classifyDrExecutionAuthorizationError(await start('rehearsal', auth).then(() => null, (error: unknown) => error));
+
+    it.each([...REFUSED, ...REFUSED.map((type) => type.toUpperCase()), 'file_delete', undefined])(
+      'refuses %s, names the group and creates no execution', async (type) => {
+        queueStart([step(type as string, { name: 'DB tier' })]);
+        const refusal = await refusalOf();
+        expect(refusal).toMatchObject({ status: 400, code: 'rehearsal_not_supported', groups: ['DB tier'] });
+        expect(refusal?.message).toContain('Groups that cannot be rehearsed: DB tier.');
+        expect(refusal?.message).toContain('Test those restores separately, or move those groups to a plan of their own.');
+        expect(db.insert).not.toHaveBeenCalled();
+        expect(enqueueDrExecutionReconcile).not.toHaveBeenCalled();
+      },
+    );
+
+    it('names only the groups that cannot be rehearsed', async () => {
+      queueStart([
+        step('BARE_METAL_REBUILD', { name: 'Rebuild tier' }),
+        step('hyperv_restore', { id: 'g-2', name: 'VM tier', sequence: 2 }),
+        step('mssql_restore', { id: 'g-3', name: 'SQL tier', sequence: 3 }),
+      ]);
+      expect((await refusalOf())?.groups).toEqual(['VM tier', 'SQL tier']);
+      expect(db.insert).not.toHaveBeenCalled();
+    });
+
+    it('names the group also when its step type belongs to a hidden feature', async () => {
+      vi.stubEnv('BREEZE_PREVIEW_FEATURES', '');
+      queueStart([step('vm_instant_boot', { name: 'VM tier' })]);
+      expect(await refusalOf()).toMatchObject({ code: 'rehearsal_not_supported', groups: ['VM tier'] });
+    });
+
+    it('leaves the names out for a caller who cannot read every device of the plan', async () => {
+      queueStart([step('hyperv_restore', { name: 'VM tier' })]);
+      const refusal = await refusalOf({ principal: { kind: 'user_session' }, allowedSiteIds: [] });
+      expect(refusal).toMatchObject({ status: 400, code: 'rehearsal_not_supported', groups: [] });
+      expect(refusal?.message).not.toContain('VM tier');
+      expect(refusal?.message).toContain('move those groups to a plan of their own');
+      expect(db.insert).not.toHaveBeenCalled();
+    });
+
+    it.each(DR_STEP_TYPES.filter((type) => REHEARSES[type]))('starts a plan whose groups are all %s', async (type) => {
+      queueStart([step(type)]);
+      expect((await start('rehearsal'))?.id).toBe(EXECUTION_ID);
+      expect(enqueueDrExecutionReconcile).toHaveBeenCalledWith(EXECUTION_ID);
+    });
+
+    it.each(DR_STEP_TYPES.flatMap((type) => [['failover', type], ['failback', type]] as const))(
+      'a %s still starts with %s', async (executionType, type) => {
+        queueStart([step(type)]);
+        expect((await start(executionType))?.id).toBe(EXECUTION_ID);
+      },
+    );
+
+    it.each([['rehearsal', true], ['failover', false], ['failback', false]] as const)(
+      'a %s of a rebuild plan authorizes the rebuild host: %s', async (executionType, named) => {
+        queueStart([step('BARE_METAL_REBUILD')]);
+        await start(executionType);
+        const refs = authorizationMocks.authorize.mock.calls[0]![2] as Array<{ id: string }>;
+        expect(refs.some(({ id }) => id === HOST_ID)).toBe(named);
+      },
+    );
+  });
+
+  // The check at delivery (drRehearsalDelivery.ts) cancels the command.
+  describe('in the results, for a command refused at delivery', () => {
+    const COMMAND_ID = 'cccccccc-cccc-4ccc-8ccc-ccccccccccc1';
+    const deviceOf = (command: Record<string, unknown>) => {
+      const queued = { groupId: GROUP_ID, groupName: 'Tier 1', deviceId: DEVICE_ID, commandId: COMMAND_ID, commandType: 'hyperv_restore', status: 'pending' };
+      const [group] = computeGroupResults([step('hyperv_restore')], [queued], [], [],
+        new Map([[COMMAND_ID, { id: COMMAND_ID, completedAt: new Date(), ...command } as any]]), new Map());
+      return { group: group!.status, ...group!.devices[0]! };
+    };
+
+    it('the device and its group fail with the reason', () => {
+      expect(deviceOf({ status: 'cancelled', result: { status: 'cancelled', reason: 'rehearsal_not_supported' } }))
+        .toMatchObject({ group: 'failed', status: 'failed', error: 'This step type has no rehearsal form' });
+    });
+
+    it('a command cancelled for any other reason counts as before', () => {
+      expect(deviceOf({ status: 'cancelled', result: { status: 'cancelled', reason: 'requester_inactive' } }))
+        .toMatchObject({ group: 'running', status: 'running' });
+    });
+  });
+
+  describe('at dispatch', () => {
+    const execution = (executionType: string) => ({
+      id: EXECUTION_ID, planId: PLAN_ID, orgId: ORG_ID, executionType, status: 'running', initiatedBy: 'user-1',
+      startedAt: new Date(), completedAt: null, results: null, createdAt: new Date(),
+    }) as any;
+    const results = (): DrExecutionResults => ({
+      dispatchStatus: 'queued', queuedAt: new Date().toISOString(), groupCount: 1, deviceCount: 1,
+      plannedGroups: [], queuedCommands: [], queuedRecoveries: [], failedDispatches: [], groupResults: [],
+      activeGroupId: null, haltReason: null,
+    });
+
+    beforeEach(() => {
+      vi.mocked(db.select).mockImplementation(() => createQueryChain([{
+        id: SNAPSHOT_ROW_ID, snapshotId: 'snap-1', configId: '88888888-8888-4888-8888-888888888888', provider: 's3',
+        osType: 'linux',
+      }]) as any);
+    });
+
+    // An execution type nobody knows is held to the same list.
+    it.each(['rehearsal', 'drill'].flatMap((type) => REFUSED.map((stepType) => [type, stepType] as const)))(
+      '%s: %s queues nothing and fails the group', async (executionType, type) => {
+        const dispatched = await dispatchGroup(execution(executionType), step(type), results());
+        expect(dispatched.pending).toEqual([]);
+        expect(bmrMocks.createBareMetalRecovery).not.toHaveBeenCalled();
+        expect(dispatched.results.dispatchStatus).toBe('failed');
+        expect(dispatched.results.haltReason).toBe('Group Tier 1 cannot run in a rehearsal');
+        expect(dispatched.results.failedDispatches).toEqual([
+          { groupId: GROUP_ID, groupName: 'Tier 1', commandType: type, error: 'This step type has no rehearsal form' },
+        ]);
+      },
+    );
+
+    it.each(DR_STEP_TYPES.filter((type) => REHEARSES[type]))(
+      'rehearsal: %s sends work to the rebuild host only', async (type) => {
+        vi.stubEnv('PUBLIC_API_URL', 'https://breeze.example.test');
+        bmrMocks.resolveLatestRestorableSnapshot.mockResolvedValue({ id: SNAPSHOT_ROW_ID, platform: 'linux' });
+        bmrMocks.createBareMetalRecovery.mockResolvedValue({ row: { id: 'recovery-1', createdAt: new Date() } });
+        bmrMocks.mintRecoveryTokenForRecovery.mockResolvedValue({ token: 'one-time' });
+        const { pending } = await dispatchGroup(execution('rehearsal'), step(type), results());
+        expect(pending).toHaveLength(1);
+        expect(pending[0]).toMatchObject({ hostDeviceId: HOST_ID, payload: { identity: 'new' } });
+        expect(pending.some((item) => item.kind === 'command')).toBe(false);
+      },
+    );
+
+    it.each(REFUSED.flatMap((type) => [['failover', type], ['failback', type]] as const))(
+      '%s: %s still queues its command', async (executionType, type) => {
+        const { pending } = await dispatchGroup(execution(executionType), step(type), results());
+        expect(pending).toEqual([expect.objectContaining({ kind: 'command', deviceId: DEVICE_ID, commandType: type })]);
+      },
+    );
   });
 });

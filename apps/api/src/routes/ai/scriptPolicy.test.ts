@@ -20,10 +20,16 @@ type SelectRow = Record<string, unknown>;
 let selectQueue: SelectRow[][] = [];
 let writes: Array<{ values: Record<string, unknown>; set: Record<string, unknown> }> = [];
 let returningQueue: Array<Record<string, unknown>> = [];
+/** The order of policy reads and transaction-lock statements. */
+const dbOps: Array<{ op: 'select' | 'execute'; statement?: unknown }> = [];
 
 vi.mock('../../db', () => ({
   db: {
-    select: vi.fn(() => ({
+    execute: vi.fn(async (statement: unknown) => {
+      dbOps.push({ op: 'execute', statement });
+      return [];
+    }),
+    select: vi.fn(() => (dbOps.push({ op: 'select' }), {
       from: vi.fn(() => ({
         where: vi.fn(() => ({
           limit: vi.fn(async () => selectQueue.shift() ?? []),
@@ -108,7 +114,7 @@ vi.mock('../../services/permissions', async (importOriginal) => {
 });
 
 import { PERMISSIONS } from '../../services/permissions';
-import { scriptLanePolicyResourceDigest } from '../../services/mfaStepUpGrant';
+import { scriptLanePolicyResourceDigest, type ScriptLaneWideningDelta } from '../../services/mfaStepUpGrant';
 import { scriptLaneStepUpResource } from '../auth/schemas';
 import { scriptLaneEnableGrantResource, scriptLaneWideningGrantResource } from '@breeze/shared';
 import { aiScriptPolicyRoutes, toScriptPolicyDto } from './scriptPolicy';
@@ -400,6 +406,7 @@ describe('PUT /script-policy', () => {
         unattendedAllowedClasses: [],
         maxUnattendedPerHour: 0,
         protectedResourcesEmptied: true,
+        protectedResources: { services: [], paths: [], registryKeys: [], deviceTags: [] },
         proposingEnabled: true,
       },
     }));
@@ -472,6 +479,8 @@ describe('PUT /script-policy', () => {
     ['turn proposing on', { proposingEnabled: false }, { proposingEnabled: true }],
     ['empty protectedResources', { protectedResources: { services: ['spooler'], paths: [], registryKeys: [], deviceTags: [] } },
       { protectedResources: { services: [], paths: [], registryKeys: [], deviceTags: [] } }],
+    ['remove one protected entry while another remains', { protectedResources: { services: ['spooler', 'wuauserv'], paths: [], registryKeys: [], deviceTags: [] } },
+      { protectedResources: { services: ['wuauserv'], paths: [], registryKeys: [], deviceTags: [] } }],
   ])('round-trips the shared WIDENING grant resource: mint digest === redeem digest (#8096) — %s', async (_label, rowOverrides, change) => {
     resolvePartnerCeiling.mockResolvedValue({ ...DEFAULT_EFFECTIVE, maxUnattendedRiskTier: 'medium' });
     const row = policyRow({
@@ -531,6 +540,19 @@ describe('PUT /script-policy', () => {
     expect(auditLog[0]!.action).toBe('ai.script_policy.updated');
   });
 
+  it('serializes saves for the organization: takes its transaction lock before reading the policy it judges against', async () => {
+    dbOps.length = 0;
+    const res = await putReq({ proposingEnabled: true });
+    expect(res.status).toBe(200);
+    const lockAt = dbOps.findIndex((o) => o.op === 'execute');
+    expect(lockAt).toBe(0);
+    expect(dbOps.findIndex((o) => o.op === 'select')).toBeGreaterThan(lockAt);
+    const { PgDialect } = await import('drizzle-orm/pg-core');
+    const compiled = new PgDialect().sqlToQuery(dbOps[lockAt]!.statement as never);
+    expect(compiled.sql).toContain('pg_advisory_xact_lock');
+    expect(compiled.params).toContain(`ai-script-policy:org:${ORG_A}`);
+  });
+
   it('strips stepUpGrant from the persisted columns', async () => {
     const res = await putReq({ proposingEnabled: true, stepUpGrant: 'unused-grant' });
     expect(res.status).toBe(200);
@@ -563,6 +585,7 @@ describe('PUT /script-policy', () => {
         unattendedAllowedClasses: ['services'],
         maxUnattendedPerHour: 5,
         protectedResourcesEmptied: false,
+        protectedResources: { services: [], paths: [], registryKeys: [], deviceTags: [] },
         proposingEnabled: true,
       },
     }));
@@ -573,6 +596,55 @@ describe('PUT /script-policy', () => {
     const res = await putReq({ protectedResources: { services: [], paths: [], registryKeys: [], deviceTags: [] } });
     expect(res.status).toBe(403);
     expect(await res.json()).toEqual({ error: 'Step-up required', code: 'STEP_UP_REQUIRED' });
+  });
+
+  it('requires a step-up grant to WIDEN by removing one protected entry while others remain', async () => {
+    selectQueue = [[policyRow({ unattendedEnabled: true, protectedResources: { services: ['spooler', 'wuauserv'], paths: ['C:\\Keep'], registryKeys: [], deviceTags: [] } })]];
+    const res = await putReq({ protectedResources: { services: ['wuauserv'], paths: ['C:\\Keep'], registryKeys: [], deviceTags: [] } });
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: 'Step-up required', code: 'STEP_UP_REQUIRED' });
+    expect(writes).toHaveLength(0);
+  });
+
+  it('binds the grant for removing a protected entry to the entries that remain', async () => {
+    selectQueue = [[policyRow({ unattendedEnabled: true, protectedResources: { services: ['spooler', 'wuauserv'], paths: ['C:\\Keep'], registryKeys: [], deviceTags: [] } })]];
+    const res = await putReq({ protectedResources: { services: ['wuauserv'], paths: ['C:\\Keep'], registryKeys: [], deviceTags: [] }, stepUpGrant: 'grant-1' });
+    expect(res.status).toBe(200);
+    const [, binding] = consumeStepUpGrant.mock.calls[0] as [string, { resourceDigest: string }];
+    const delta = {
+      maxUnattendedRiskTier: 'low',
+      unattendedAllowedClasses: ['services'],
+      maxUnattendedPerHour: 5,
+      protectedResourcesEmptied: false,
+      proposingEnabled: true,
+    };
+    expect(binding.resourceDigest).toBe(scriptLanePolicyResourceDigest({
+      orgId: ORG_A,
+      unattendedEnabled: true,
+      widening: { ...delta, protectedResources: { services: ['wuauserv'], paths: ['C:\\Keep'], registryKeys: [], deviceTags: [] } } as ScriptLaneWideningDelta,
+    }));
+    expect(binding.resourceDigest).not.toBe(scriptLanePolicyResourceDigest({
+      orgId: ORG_A,
+      unattendedEnabled: true,
+      widening: { ...delta, protectedResources: { services: ['spooler'], paths: ['C:\\Keep'], registryKeys: [], deviceTags: [] } } as ScriptLaneWideningDelta,
+    }));
+  });
+
+  it('403s APPROVALS_DECIDE_REQUIRED when removing a protected entry without approvals:decide', async () => {
+    currentPerms = makePerms([PERMISSIONS.AI_AGENTS_READ, PERMISSIONS.AI_AGENTS_WRITE]);
+    selectQueue = [[policyRow({ unattendedEnabled: true, protectedResources: { services: [], paths: [], registryKeys: ['HKLM\\A', 'HKLM\\B'], deviceTags: [] } })]];
+    const res = await putReq({ protectedResources: { services: [], paths: [], registryKeys: ['HKLM\\B'], deviceTags: [] }, stepUpGrant: 'grant-1' });
+    expect(res.status).toBe(403);
+    expect((await res.json()).code).toBe('APPROVALS_DECIDE_REQUIRED');
+    expect(writes).toHaveLength(0);
+  });
+
+  it('adding protected entries to an enabled lane needs no grant', async () => {
+    currentPerms = makePerms([PERMISSIONS.AI_AGENTS_READ, PERMISSIONS.AI_AGENTS_WRITE]);
+    selectQueue = [[policyRow({ unattendedEnabled: true, protectedResources: { services: ['spooler'], paths: [], registryKeys: [], deviceTags: [] } })]];
+    const res = await putReq({ protectedResources: { services: ['spooler', 'wuauserv'], paths: [], registryKeys: [], deviceTags: ['server'] } });
+    expect(res.status).toBe(200);
+    expect(consumeStepUpGrant).not.toHaveBeenCalled();
   });
 
   it('does not require a step-up grant when an already-enabled lane is only tightened', async () => {

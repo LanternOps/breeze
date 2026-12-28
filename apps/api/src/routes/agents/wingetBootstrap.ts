@@ -3,6 +3,7 @@ import { statSync, createReadStream } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { AgentAuthContext } from '../../middleware/agentAuth';
 import { signManifest } from '../../services/manifestSigning';
+import { requireAgentRole } from '../../middleware/requireAgentRole';
 
 /**
  * Task 8: serves the pinned winget-bootstrap artifact set (the App Installer
@@ -16,9 +17,11 @@ import { signManifest } from '../../services/manifestSigning';
  * `/agents/:id/*` — so `agentAuthMiddleware` (applied by the parent
  * `agentRoutes` in index.ts) gates both endpoints. We key off the
  * token-resolved `c.get('agent')` context, not the raw `:id` path param
- * (same convention as unifiTelemetry.ts).
+ * (same convention as unifiTelemetry.ts). Main-agent only, by this router's
+ * own guard rather than by where it is mounted.
  */
 export const wingetBootstrapRoutes = new Hono();
+wingetBootstrapRoutes.use('*', requireAgentRole);
 
 export interface WingetBootstrapArtifactDescriptor {
   /** Logical name used in the manifest and the /file/:name route. */

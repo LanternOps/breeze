@@ -16,7 +16,7 @@ Breeze is an open-source **Remote Monitoring and Management (RMM)** platform bui
 
 <CardGrid>
   <Card title="Lightweight Agent" icon="rocket">
-    A single Go binary (~8 MB) that runs on Linux, macOS, and Windows. No runtime dependencies.
+    A single Go binary (~8 MB) that runs on Linux (Beta), macOS, and Windows. No runtime dependencies.
   </Card>
   <Card title="Real-time Visibility" icon="magnifier">
     WebSocket-powered live telemetry, remote terminal, and file transfer — no polling delays.
@@ -55,9 +55,21 @@ Breeze is an open-source **Remote Monitoring and Management (RMM)** platform bui
 | **Real-time** | WebSocket + HTTP polling |
 | **Remote Access** | WebRTC (with optional TURN relay) |
 
+## The Left Menu
+
+The left menu puts the pages you use every day first and groups the rest into areas.
+
+- **Daily pages** are always visible: **Dashboard**, **Alerts**, **Tickets**, **Action approvals**, **Devices & Assets** and **Organizations**. A number beside **Alerts** counts the active alerts, and one beside **Tickets** counts the open tickets assigned to you, for the organization you chose at the top.
+- **Pinned** is your own shortlist of up to 8 pages, saved to your account. Hover or focus a page inside an area and use its pin button; use the button again to unpin it. Until you change the list, it holds **Scripts**, **Remote Access** and **Patches**.
+- **Recent** takes you back to the devices and records you opened last.
+- **Areas** open to show their pages: **Fleet**, **Security**, **Backup**, **Service & Billing**, **AI** and **Reports**. Platform administrators also see **Administration**.
+- **Settings** is at the bottom of the menu.
+
+To collapse the menu, use its collapse button or press `[`. The menu switches between open, auto-hide and icons only. You see only the pages that your role and your server's enabled features allow.
+
 ## Finding Settings
 
-The sidebar's **Settings** group lists only the screens most people use day to day: **Partner**, **Billing**, **Ticketing**, **Users** and **Integrations**. Everything else is one click further, under **More settings**, which opens the settings catalogue at `/settings`. The catalogue shows one card for every settings screen your role can open, grouped by area (Account & Access, Billing & Service Desk, Devices & Enrollment, Automation & Data, AI, Integrations), with a search box. Since v0.117.0 screens such as Roles, SSO, Access Reviews, Enrollment Keys, Custom Fields, Variables and Saved Filters live there rather than in the sidebar; their addresses are unchanged, so where these docs say **Settings → Roles**, open **More settings** and pick the card.
+**Settings** opens the Settings page at `/settings`. It shows one card for every settings screen your role can open, grouped by area (Account & Access, Billing & Service Desk, Devices & Enrollment, Automation & Data, AI, Integrations), with a search box. Where these docs say **Settings → Roles**, open **Settings** and select that card. The **Saved Filters** settings screen has been removed: saved filters are now [device groups](/features/device-groups/#saved-filters), and `/settings/filters` opens the **Device Groups** page.
 
 ## Next Steps
 

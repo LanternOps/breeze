@@ -19,7 +19,7 @@ vi.mock('../db', () => ({
   runOutsideDbContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
 }));
-vi.mock('./featureConfigResolver', () => ({ resolveAssignmentDeviceIds: assignmentDevicesMock }));
+vi.mock('./featureConfigResolver', () => ({ resolveAssignmentDeviceIdsForProtection: assignmentDevicesMock }));
 vi.mock('../jobs/peripheralJobs', () => ({
   resolvePeripheralPolicyStandaloneDeviceIds: standaloneDevicesMock,
   schedulePeripheralPolicyDevices: vi.fn(),

@@ -8,6 +8,7 @@ import {
   mapFileDeleteStatus,
   parseFileDeleteResult,
   runCleanupExecution,
+  undeletableCleanupPaths,
   wasDispatched,
   type FileDeleteDispatchResult,
 } from './filesystemCleanupExecution';
@@ -443,4 +444,22 @@ describe('runCleanupExecution wall-clock budget (spec §5.2)', () => {
 it('preserves completed actions when the next dispatch throws', async () => {
   const dispatch = vi.fn().mockResolvedValueOnce({ status: 'completed' }).mockRejectedValueOnce(new Error('insert failed'));
   await expect(runCleanupExecution({ os: 'linux', requestedPaths: ['/tmp/a.tmp', '/tmp/b.tmp'], candidates: [tempCandidate('/tmp/a.tmp'), tempCandidate('/tmp/b.tmp')], previewedAt: PREVIEWED_AT, dispatch })).rejects.toMatchObject({ message: 'insert failed', outcome: { bytesReclaimed: 4096, actions: [expect.objectContaining({ path: '/tmp/a.tmp', status: 'completed' })] } });
+});
+
+describe('undeletableCleanupPaths — the screening, before anyone approves (#11287)', () => {
+  it.each(['linux', null] as const)('answers what execute would reject before dispatch (os %s)', async (os) => {
+    const requestedPaths = ['/tmp/a.tmp', '/tmp/a.tmp', '/home/bob/taxes.pdf', '/etc/passwd', '/tmp/fresh.tmp', '/home/bob/keep.docx'];
+    const candidates: FilesystemCleanupCandidate[] = [
+      tempCandidate('/tmp/a.tmp'),
+      { ...tempCandidate('/tmp/fresh.tmp'), modifiedAt: new Date().toISOString() },
+      { path: '/etc/passwd', category: 'temp_files', sizeBytes: 1, safe: true, modifiedAt: OLD },
+      tempCandidate('/home/bob/keep.docx'),
+    ];
+    const outcome = await runCleanupExecution({
+      os, requestedPaths, candidates, previewedAt: PREVIEWED_AT, dispatch: async () => ok('{}'),
+    });
+    expect(undeletableCleanupPaths({ os, requestedPaths, candidates })).toEqual(outcome.rejectedPaths);
+    expect(outcome.rejectedPaths.includes('/tmp/a.tmp')).toBe(os === null);
+    expect(outcome.rejectedPaths.length).toBeGreaterThanOrEqual(4);
+  });
 });

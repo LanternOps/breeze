@@ -51,11 +51,14 @@ async function seedDevice(orgId: string, siteId: string, hostname: string): Prom
   return row.id;
 }
 
-async function seedPatch(severity: 'unknown' | 'critical' = 'unknown'): Promise<string> {
+async function seedPatch(
+  severity: 'unknown' | 'critical' = 'unknown',
+  source: 'microsoft' | 'third_party' = 'microsoft',
+): Promise<string> {
   const [row] = await getTestDb()
     .insert(patches)
     .values({
-      source: 'microsoft',
+      source,
       externalId: `microsoft:${randomUUID()}`,
       title: `KB-9387-${randomUUID().slice(0, 8)}`,
       severity,
@@ -164,12 +167,22 @@ describe('#9387 gap 2 — catalog severity provenance', () => {
   });
 
   it('skips patches whose shared severity is already known (the trusted value wins)', async () => {
-    const patchId = await seedPatch('critical');
+    // Only the curated third-party catalog supplies a trusted shared severity.
+    const patchId = await seedPatch('critical', 'third_party');
     const a = await seedDevice(orgId, siteId, 'a');
     await seedReport({ orgId, deviceId: a, patchId, severity: 'important', source: 'derived' });
 
     const result = await loadForOrg([patchId]);
     expect(result.has(patchId)).toBe(false);
+  });
+
+  it('reads the device reports on a Windows Update row even when an earlier release left a shared severity there', async () => {
+    const patchId = await seedPatch('critical');
+    const a = await seedDevice(orgId, siteId, 'a');
+    await seedReport({ orgId, deviceId: a, patchId, severity: 'important', source: 'derived' });
+
+    const result = await loadForOrg([patchId]);
+    expect(result.get(patchId)).toEqual({ severity: 'important', source: 'derived' });
   });
 
   it('never reads another org\'s device reports for the same shared patch', async () => {

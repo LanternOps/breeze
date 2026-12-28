@@ -40,8 +40,8 @@ Several flags default to legacy behavior for one release so existing deployments
 - W07 removed the expired SSO refresh-token JSON compatibility response. SSO exchange now installs refresh authority only through the HttpOnly cookie; external clients must use the cookie-based handoff.
 - `AUTOMATION_WEBHOOK_ALLOW_LEGACY_SECRET` — **default flipped to `false` this release.** Inbound automation webhooks now require HMAC signing. Set to `true` only as a short-term emergency rollback while migrating legacy senders; the flag will be removed in a future release. The `?secret=` query-string path has been removed entirely (no flag re-enables it).
 - `ENROLLMENT_SECRET_ENFORCEMENT_MODE=warn` — opt-in, accepted only in this release. Set `AGENT_ENROLLMENT_SECRET` (or per-key secrets) before upgrading further.
-- Legacy enrollment-key pepper fallback — removed once you re-hash existing keys.
-- Legacy `enc:v1:` decrypt fallback — removed once `pnpm tsx scripts/re-encrypt-secrets.ts` has run.
+- Legacy enrollment-key pepper fallback — still in place. There is no re-hash script.
+- Legacy `enc:v1:` decrypt fallback — still in place. The re-encryption script does not cover every stored value, so keep old key material (see `docs/operations/SECRET_ROTATION.md`).
 
 ## Upgrade path
 

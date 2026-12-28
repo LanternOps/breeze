@@ -154,7 +154,7 @@ vi.mock('../db/schema', () => ({
   devices: { id: 'id', orgId: 'orgId' },
   userNotifications: {},
   ticketStatusEnum: { enumValues: ['new', 'open', 'pending', 'on_hold', 'resolved', 'closed'] },
-  ticketSourceEnum: { enumValues: ['portal', 'email', 'alert', 'manual', 'api', 'ai'] }
+  ticketSourceEnum: { enumValues: ['portal', 'email', 'alert', 'manual', 'api', 'ai', 'assist'] }
 }));
 
 vi.mock('./userNotifications', () => ({ createNotification: hoisted.createNotificationMock }));
@@ -203,7 +203,7 @@ vi.mock('./ticketRowLock', () => ({
   lockTicketsForWrite: vi.fn(async () => new Map()),
 }));
 
-import { createTicket, addTicketComment, changeTicketStatus, updateTicketFields } from './ticketService';
+import { createTicket, addTicketComment, announceCustomerComment, changeTicketStatus, updateTicketFields } from './ticketService';
 import { handleTicketEvent } from '../jobs/ticketNotifyWorker';
 import { assigneeNotificationFromOutboxRow } from '../jobs/ticketOutboxPublisher';
 import type { TicketEvent } from './ticketEvents';
@@ -318,6 +318,55 @@ describe('ticket-events producer→consumer contract', () => {
       to: 'user@acme.example',
       subject: expect.stringContaining('New reply')
     }));
+  });
+
+  // ── announceCustomerComment → inbound ticket.commented (#4176 W02) ───────
+
+  // A customer's own reply (emailed, or posted in the portal) raises the
+  // event marked inbound: the consumer must never mail the requester their
+  // own words back.
+  it('announceCustomerComment: the emitted event feeds handleTicketEvent and no email is sent', async () => {
+    await announceCustomerComment({
+      ticketId: 't-1', orgId: 'o-1', partnerId: 'p-1', commentId: 'c-9',
+      originPrincipalKind: 'user', originPrincipalId: null,
+    });
+
+    expect(hoisted.emitCaptured).toHaveLength(1);
+    const event = hoisted.emitCaptured[0] as TicketEvent;
+    expect(event).toEqual({
+      type: 'ticket.commented',
+      ticketId: 't-1',
+      orgId: 'o-1',
+      partnerId: 'p-1',
+      actorUserId: null,
+      payload: { commentId: 'c-9', isPublic: true, inbound: true },
+    });
+
+    // Worker: ticket lookup. This ticket HAS a requester address, so only the
+    // inbound flag keeps the echo off (the public-comment case above mails it).
+    hoisted.selectQueue.push([{
+      id: 't-1', orgId: 'o-1', internalNumber: 'T-1', subject: 'Printer',
+      submitterEmail: 'enduser@example.com',
+    }]);
+    await handleTicketEvent(event);
+    expect(hoisted.sendEmailMock).not.toHaveBeenCalled();
+  });
+
+  it('announceCustomerComment writes one id-only ticket.commented outbox row', async () => {
+    await announceCustomerComment({
+      ticketId: 't-1', orgId: 'o-1', partnerId: null, commentId: 'c-9',
+      originPrincipalKind: 'user', originPrincipalId: null,
+    });
+
+    const outboxRows = hoisted.insertValuesMock.mock.calls
+      .map((c) => c[0] as { eventType?: string })
+      .filter((v) => v.eventType !== undefined);
+    expect(outboxRows).toEqual([{
+      orgId: 'o-1',
+      ticketId: 't-1',
+      eventType: 'ticket.commented',
+      payload: { commentId: 'c-9', isPublic: true, originPrincipalKind: 'user', originPrincipalId: null },
+    }]);
   });
 
   // ── changeTicketStatus (resolve) → ticket.status_changed ─────────────────

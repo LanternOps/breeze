@@ -341,6 +341,34 @@ export async function rememberForGrant(ceiling: GrantCeiling, block: RememberInp
   });
 }
 
+/**
+ * Would `rememberForGrant` drop an unconfirmed org note that another grant
+ * wrote? The chat gate asks this before it lets a stated customer fact through
+ * without a card (statedFact.ts): a technician may correct their own note that
+ * way, never a colleague's. A confirmed block is not counted, because an agent
+ * write never replaces one.
+ */
+export async function replacesAnothersMemory(
+  ceiling: GrantCeiling,
+  key: { orgId: string; blockType: MemoryBlockType; subjectKey: string },
+): Promise<boolean> {
+  const [other] = await inBrokerContext(() => db
+    .select({ id: aiMemoryBlocks.id })
+    .from(aiMemoryBlocks)
+    .where(and(
+      eq(aiMemoryBlocks.tenantPartnerId, ceiling.partnerId),
+      eq(aiMemoryBlocks.ownerKind, 'org'),
+      eq(aiMemoryBlocks.ownerOrgId, key.orgId),
+      eq(aiMemoryBlocks.blockType, key.blockType),
+      eq(aiMemoryBlocks.subjectKey, key.subjectKey),
+      eq(aiMemoryBlocks.status, 'unconfirmed'),
+      isNull(aiMemoryBlocks.supersededById),
+      sql`${aiMemoryBlocks.authoredByGrantId} IS DISTINCT FROM ${ceiling.grantId}::uuid`,
+    ))
+    .limit(1));
+  return other !== undefined;
+}
+
 /** Maximum blocks one instruction-capture group write may carry (5 instructions × 20 targets). */
 export const MEMORY_GROUP_MAX_BLOCKS = 100;
 

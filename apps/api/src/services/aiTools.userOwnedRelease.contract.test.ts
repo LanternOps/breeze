@@ -102,19 +102,15 @@ const ACTION_GUARD_ALIASES: ReadonlyMap<string, readonly string[]> = new Map([
   // (proven against the s1_threat_action tool definition, not just asserted).
   ['services/aiToolsSentinelOne.ts:463', ['kill', 'quarantine', 'rollback']],
   // aiToolsCisBenchmark.ts: apply_cis_remediation is single-purpose (no
-  // dispatch multiplexing — no `if (action === …)` anywhere in the handler),
-  // but its OWN input_schema still accepts an `action` field ('apply' /
-  // 'rollback', defaulted to 'apply' when omitted:
-  // `input.action === 'rollback' ? 'rollback' : 'apply'`). The worker's
+  // dispatch multiplexing — its only `if (action === …)` refuses a rollback),
+  // but its input accepts an `action` field, `apply` when omitted. The worker's
   // `userOwnedReleaseKey` reads the RAW `args.action` off the intent's
-  // original call arguments, independent of any handler dispatch — so a
-  // caller that actually sends `action: 'rollback'` produces the release key
-  // `apply_cis_remediation:rollback`, not the tool-name-only
-  // `apply_cis_remediation:` this file's own allowlist entry covers. Both
-  // values (and the omitted/default case) reach the identical unguarded
-  // `approvedBy`/`requestedBy` insert, so all three keys are required.
-  ['services/aiToolsCisBenchmark.ts:508', ['', 'apply', 'rollback']],
-  ['services/aiToolsCisBenchmark.ts:511', ['', 'apply', 'rollback']],
+  // original call arguments, independent of any handler dispatch, so both
+  // forms need a key. `rollback` is refused before the insert and no longer
+  // offered (#15501); its key stays for approvals filed before that, which
+  // must run as their approver to end in that refusal.
+  ['services/aiToolsCisBenchmark.ts:546', ['', 'apply', 'rollback']],
+  ['services/aiToolsCisBenchmark.ts:549', ['', 'apply', 'rollback']],
   // aiToolsEdr.ts (#8167 W03): edr_endpoint_action has ONE write site — the
   // `requestedBy: auth.user.id` handed to dispatchEdrAction, which writes
   // edr_actions.requested_by for EVERY action. There is no `if (action === …)`
@@ -157,10 +153,10 @@ const SAFE_WRITE_SITES: ReadonlyMap<string, string> = new Map([
   // `resolveCommandCreatedBy` before the `device_commands.created_by` insert
   // — a synthetic (aiAgents) id degrades to NULL there instead of reaching
   // the FK raw.
-  ['services/aiToolsAgentLogs.ts:405', 'aiExecuteCommand -> resolveCommandCreatedBy degrade, not a raw column write'],
+  ['services/aiToolsAgentLogs.ts:408', 'aiExecuteCommand -> resolveCommandCreatedBy degrade, not a raw column write'],
   // (c) — get_vss_status (W17, #6788): the same aiExecuteCommand -> resolveCommandCreatedBy path.
-  ['services/aiToolsBackupVerification.ts:374', 'aiExecuteCommand -> resolveCommandCreatedBy degrade, not a raw column write'],
-  ['services/aiToolsAgentLogs.ts:470', 'aiExecuteCommand -> resolveCommandCreatedBy degrade, not a raw column write'],
+  ['services/aiToolsBackupVerification.ts:386', 'aiExecuteCommand -> resolveCommandCreatedBy degrade, not a raw column write'],
+  ['services/aiToolsAgentLogs.ts:473', 'aiExecuteCommand -> resolveCommandCreatedBy degrade, not a raw column write'],
   // (c) — trigger_agent_upgrade / trigger_agent_restart: same aiExecuteCommand
   // -> resolveCommandCreatedBy path.
   ['services/aiToolsAgentMgmt.ts:501', 'aiExecuteCommand -> resolveCommandCreatedBy degrade, not a raw column write'],
@@ -176,13 +172,13 @@ const SAFE_WRITE_SITES: ReadonlyMap<string, string> = new Map([
   ['services/aiToolsBrowser.ts:611', 'aiDispatchDeviceCommand -> resolveCommandCreatedBy degrade, not a raw column write'],
   // (c) — execute_command / registry_operations: same aiExecuteCommand ->
   // resolveCommandCreatedBy path.
-  ['services/aiToolsScripts.ts:877', 'aiExecuteCommand -> resolveCommandCreatedBy degrade, not a raw column write'],
-  ['services/aiToolsScripts.ts:1917', 'aiExecuteCommand -> resolveCommandCreatedBy degrade, not a raw column write'],
+  ['services/aiToolsScripts.ts:971', 'aiExecuteCommand -> resolveCommandCreatedBy degrade, not a raw column write'],
+  ['services/aiToolsScripts.ts:2046', 'aiExecuteCommand -> resolveCommandCreatedBy degrade, not a raw column write'],
   // (c) — cancel_script_execution: cancelScriptExecution's own comment says
   // it "probes-and-degrades [actorId] against users rather than raising
   // 23503" — the same resolver shape as resolveCommandCreatedBy, just local
   // to scriptCancellation.ts.
-  ['services/aiToolsScripts.ts:979', 'cancelScriptExecution probes-and-degrades actorId against users, not a raw column write'],
+  ['services/aiToolsScripts.ts:1073', 'cancelScriptExecution probes-and-degrades actorId against users, not a raw column write'],
   // (c) — remediate_sensitive_data (both write sites): `updatedBy` sits
   // inside `remediationMetadata`, a `jsonb` column on `sensitive_data_findings`
   // (db/schema/sensitiveData.ts) — no FK constraint exists on a JSON key.
@@ -191,7 +187,7 @@ const SAFE_WRITE_SITES: ReadonlyMap<string, string> = new Map([
   // (c) — assign_security_training: `assignedBy` sits inside
   // `userRiskEvents.details`, a `jsonb` column (db/schema/userRisk.ts) — no
   // FK constraint exists on a JSON key.
-  ['services/aiToolsUserRisk.ts:376', 'assignedBy is inside userRiskEvents.details, a jsonb column — no FK'],
+  ['services/aiToolsUserRisk.ts:377', 'assignedBy is inside userRiskEvents.details, a jsonb column — no FK'],
 ]);
 
 function usersFkPropertyNames(): ReadonlySet<string> {
@@ -346,8 +342,8 @@ describe('agent-mintable users-FK writes are user-owned on release (#6907, #6911
     const cisSrc = readFileSync(join(API_SRC, 'services/aiToolsCisBenchmark.ts'), 'utf8');
     const cisActionEnum = /name: 'apply_cis_remediation'[\s\S]*?action:\s*{\s*type:\s*'string',\s*enum:\s*\[([^\]]*)\]/.exec(cisSrc);
     expect(cisActionEnum, "apply_cis_remediation's input_schema action enum moved").not.toBeNull();
-    expect([...cisActionEnum![1]!.matchAll(/'([^']+)'/g)].map((m) => m[1])).toEqual(['apply', 'rollback']);
-    expect(cisSrc).toMatch(/input\.action === 'rollback' \? 'rollback' : 'apply'/);
+    expect([...cisActionEnum![1]!.matchAll(/'([^']+)'/g)].map((m) => m[1])).toEqual(['apply']);
+    expect(cisSrc).toMatch(/if \(action === 'rollback'\) {\s*return JSON\.stringify\({ error: CIS_ROLLBACK_NOT_AVAILABLE_MESSAGE/);
 
     const edrSrc = readFileSync(join(API_SRC, 'services/aiToolsEdr.ts'), 'utf8');
     const edrLines = edrSrc.split('\n');

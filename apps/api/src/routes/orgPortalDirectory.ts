@@ -13,7 +13,7 @@ import {
   removeDisabledPortalIdentity,
   restorePortalIdentity,
 } from '../services/portalDirectory';
-import { resolveAccessibleOrg } from './orgPortalSettings';
+import { resolveAccessibleOrg, resolveWritableOrg } from './orgPortalSettings';
 
 /**
  * MSP routes for portal directory deprovisioning (portal registration W8
@@ -93,7 +93,7 @@ export function registerOrgPortalDirectoryRoutes(orgRoutes: Hono): void {
     requireMfa(),
     zValidator('json', decisionBodySchema),
     async (c) => {
-      const org = await resolveAccessibleOrg(c);
+      const org = await resolveWritableOrg(c);
       if (org instanceof Response) return org;
       const auth = c.get('auth') as AuthContext;
       const { impactDigest } = c.req.valid('json');
@@ -142,7 +142,7 @@ export function registerOrgPortalDirectoryRoutes(orgRoutes: Hono): void {
     requireMfa(),
     zValidator('json', restoreBodySchema),
     async (c) => {
-      const org = await resolveAccessibleOrg(c);
+      const org = await resolveWritableOrg(c);
       if (org instanceof Response) return org;
       const auth = c.get('auth') as AuthContext;
       const body = c.req.valid('json');

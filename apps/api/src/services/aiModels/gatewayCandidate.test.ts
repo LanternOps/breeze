@@ -207,11 +207,13 @@ describe('gatewayCandidate', () => {
       }
     });
 
-    it('AFTER a discovery sync states 131,072: auto narrows chat to standard; the other surfaces stay full', async () => {
+    // #13236 W1: the ai_agents `full` pin covers a whole-catalog grant
+    // (106,223 tokens), so a 131,072-token window narrows AI agents too.
+    it('AFTER a discovery sync states 131,072: auto narrows chat and ai_agents to standard; the other surfaces stay full', async () => {
       const c = await gatewayCandidate({ offering: offering({ contextWindowDiscovered: 131_072 }), conn: conn() });
       const profiles = Object.fromEntries((['chat', 'helper', 'script_builder', 'ai_agents', 'office_chat'] as const)
         .map((s) => [s, effectiveToolProfile(c.toolProfileFacts!, s).profile]));
-      expect(profiles).toEqual({ chat: 'standard', helper: 'full', script_builder: 'full', ai_agents: 'full', office_chat: 'full' });
+      expect(profiles).toEqual({ chat: 'standard', helper: 'full', script_builder: 'full', ai_agents: 'standard', office_chat: 'full' });
     });
 
     it('an explicit full profile is never narrowed by a known window', async () => {

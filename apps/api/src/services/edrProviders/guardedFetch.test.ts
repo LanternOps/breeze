@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 const { safeFetch } = vi.hoisted(() => ({ safeFetch: vi.fn() }));
 vi.mock('../urlSafety', () => ({ safeFetch }));
 
-import { createGuardedFetch, hostAllowed, validateVendorUrl } from './guardedFetch';
+import { checkTenantHost, createGuardedFetch, hostAllowed, validateVendorUrl } from './guardedFetch';
 import { EMSISOFT_HOST_ALLOWLIST } from './emsisoft/client';
 
 const GZ = ['.gravityzone.bitdefender.com'];
@@ -70,6 +70,16 @@ describe('createGuardedFetch', () => {
     expect(fetchImpl.mock.calls[0]![1]).toMatchObject({ method: 'POST', maxBytes: 1234, timeoutMs: 30_000, body: '{}' });
   });
 
+  it('passes an overall deadlineMs through only when the caller sets one (#12788)', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue({ status: 200, headers: new Headers(), text: async () => '{}' });
+    const f = createGuardedFetch(GZ, { fetchImpl: fetchImpl as never });
+    const url = 'https://cloud.gravityzone.bitdefender.com/api/v1.0/jsonrpc/network';
+    await f(url, { method: 'POST', headers: {}, body: '{}', deadlineMs: 12_000 });
+    await f(url, { method: 'POST', headers: {}, body: '{}' });
+    expect(fetchImpl.mock.calls[0]![1]).toMatchObject({ deadlineMs: 12_000 });
+    expect(fetchImpl.mock.calls[1]![1]).not.toHaveProperty('deadlineMs');
+  });
+
   it('defaults to safeFetch: one call with the allowed URL and a maxBytes cap', async () => {
     safeFetch.mockReset();
     safeFetch.mockResolvedValue({ status: 200, headers: new Headers(), text: async () => 'ok' });
@@ -98,4 +108,19 @@ describe('Emsisoft host allowlist (exact host, no leading dot)', () => {
   ])('hostAllowed(%s) -> %s', (host, ok) => {
     expect(hostAllowed(host, EMSISOFT_HOST_ALLOWLIST)).toBe(ok);
   });
+});
+
+describe('checkTenantHost (#8169)', () => {
+  const allow = ['.example.test'];
+  it('passes an allowed host through unchanged and treats "no host" as fine', () => {
+    expect(checkTenantHost('https://api-1.example.test', allow)).toEqual({ ok: true, apiHost: 'https://api-1.example.test' });
+    expect(checkTenantHost(null, allow)).toEqual({ ok: true, apiHost: null });
+    expect(checkTenantHost('', allow)).toEqual({ ok: true, apiHost: null });
+  });
+  it.each(['http://api-1.example.test', 'https://api-1.example.test.evil.example', 'https://127.0.0.1', 'not a url'])(
+    'refuses %s without repeating it (the vendor chose the text)', (raw) => {
+      const r = checkTenantHost(raw, allow);
+      expect(r).toEqual({ ok: false, error: expect.stringMatching(/^api_host rejected: /) });
+      expect(JSON.stringify(r)).not.toContain(raw);
+    });
 });

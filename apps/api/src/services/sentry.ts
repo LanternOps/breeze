@@ -104,6 +104,13 @@ const ALLOWED_TAG_NAMES = new Set([
   // tenant, device, or host identifier. `org_id` is separately allowlisted
   // above and is what scopes the alert to a tenant.
   'metric_anomaly_stage',
+  // The stage at which the start-up policy pass failed ('connect', 'session',
+  // 'lock', 'affinity', 'routines', 'list', 'call', 'config', 'start' or
+  // 'unknown'). A closed set of string literals written in
+  // db/policyPredicatePass.ts and at its launch in index.ts; carries no
+  // tenant, table or host identifier. Without it the scrubbed event would not
+  // say which step failed.
+  'policy_pass_stage',
   // #3022: a Postgres CONNECT_TIMEOUT is already tagged `pg_code:CONNECT_TIMEOUT`,
   // but that alone says nothing about WHY — the driver reports the identical
   // error whether the handshake failed or this process was simply never
@@ -528,6 +535,14 @@ const ALLOWED_TAG_NAMES = new Set([
   'flow_id',
   'flow_run_id',
   'flow_site',
+  // A stored schedule that cannot be evaluated (`schedule_not_evaluable`): the
+  // row cannot be found without them, because `scrubEvent` deletes the message.
+  // `schedule_kind` and `schedule_fault` are the closed unions of
+  // services/unevaluableScheduleReport.ts; `schedule_row_id` is that row's local
+  // UUID (the `schedule_id` precedent). None carries stored text.
+  'schedule_kind',
+  'schedule_row_id',
+  'schedule_fault',
 ]);
 // Isolation diagnostics carry only local UUIDs and closed server labels. Keep the generic
 // names unavailable to unrelated callers, and never admit report paths or agent prose.
@@ -542,7 +557,11 @@ const ISOLATION_DIAGNOSTIC_REASONS = new Set([
 ]);
 const ISOLATION_UUID_TAGS = new Set(['deviceId', 'isolationId', 'incidentId', 'incidentActionId', 'commandId', 'agentId']);
 const LOCAL_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-function isIsolationDiagnosticTag(key: string, value: unknown, tags: Record<string, unknown> | undefined): boolean {
+function isDiagnosticTag(key: string, value: unknown, tags: Record<string, unknown> | undefined): boolean {
+  if (key === 'backup_job_id') return typeof value === 'string' && LOCAL_UUID.test(value);
+  if (tags?.phase === 'assist_revisions') {
+    return key === 'phase' || (key === 'deviceId' && typeof value === 'string' && LOCAL_UUID.test(value));
+  }
   if (!(typeof tags?.phase === 'string' && ISOLATION_DIAGNOSTIC_PHASES.has(tags.phase))
     && !(typeof tags?.isolationId === 'string' && LOCAL_UUID.test(tags.isolationId))) return false;
   if (typeof value !== 'string') return false;
@@ -573,7 +592,7 @@ function pickAllowedTags(
 ): Record<string, string | number | boolean> {
   const picked: Record<string, string | number | boolean> = {};
   for (const [key, value] of Object.entries(tags ?? {})) {
-    if (!ALLOWED_TAG_NAMES.has(key) && !isIsolationDiagnosticTag(key, value, tags)) continue;
+    if (!ALLOWED_TAG_NAMES.has(key) && !isDiagnosticTag(key, value, tags)) continue;
     if (key === 'route_template') {
       if (isSafeRouteTemplateTag(value)) picked[key] = value;
       continue;
@@ -649,7 +668,7 @@ function setCallerTags(
 ): void {
   for (const [key, value] of Object.entries(tags ?? {})) {
     if (
-      (ALLOWED_TAG_NAMES.has(key) || isIsolationDiagnosticTag(key, value, tags)) &&
+      (ALLOWED_TAG_NAMES.has(key) || isDiagnosticTag(key, value, tags)) &&
       key !== 'route_template' &&
       isBoundedTagValue(value)
     ) {

@@ -1,9 +1,14 @@
 import '@/lib/i18n';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DR_STEP_TYPES, normalizeDrStepType } from '@breeze/shared';
 import DRPlanEditor from './DRPlanEditor';
 import { fetchWithAuth } from '../../stores/auth';
+import { useFeaturesStore } from '../../stores/featuresStore';
+
+const scrollWithinNearest = vi.hoisted(() => vi.fn<typeof import('@/lib/scrollWithin').scrollWithinNearest>(() => true));
+vi.mock('@/lib/scrollWithin', () => ({ scrollWithinNearest }));
 
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
 const fetchMock = vi.mocked(fetchWithAuth);
@@ -17,6 +22,17 @@ const deviceOptionsPayload = {
   ],
   page: { nextCursor: null, returned: 1, total: 1, hasMore: false, observedAt: '' },
 };
+
+// Two DR step types belong to hidden features in the feature maturity registry
+// (vm_restore_from_backup, vm_instant_boot); these tests preview both so every
+// step type stays selectable.
+beforeEach(() => {
+  useFeaturesStore.setState({
+    loaded: true,
+    configOk: true,
+    previewFeatures: ['backup_vm_restore_new', 'backup_instant_boot'],
+  });
+});
 
 describe('DRPlanEditor device options', () => {
   beforeEach(() => {
@@ -54,32 +70,24 @@ describe('DRPlanEditor step type', () => {
 
   it('scrolls to the error banner on every repeat submit, even when the same validation error recurs', async () => {
     fetchMock.mockResolvedValue(makeJsonResponse(deviceOptionsPayload));
-    // jsdom has no scrollIntoView implementation; stub it inline, and undo the
-    // stub afterward — a global HTMLElement.prototype mutation left in place
-    // leaks into every later test in this file (order-dependent pollution).
-    HTMLElement.prototype.scrollIntoView = vi.fn();
-    try {
-      render(<DRPlanEditor open planId={null} onClose={vi.fn()} onSaved={vi.fn()} />);
-      const save = screen.getByText('Save plan').closest('button')!;
-      await waitFor(() => expect(save).not.toBeDisabled());
+    render(<DRPlanEditor open planId={null} onClose={vi.fn()} onSaved={vi.fn()} />);
+    const save = screen.getByText('Save plan').closest('button')!;
+    await waitFor(() => expect(save).not.toBeDisabled());
 
-      // First submit with an empty plan name: handleSave sets the error from
-      // undefined -> 'Plan name is required.', a genuine transition, so this
-      // scroll has always worked.
-      fireEvent.click(save);
-      expect(await screen.findByText('Plan name is required.')).toBeInTheDocument();
-      await waitFor(() => expect(HTMLElement.prototype.scrollIntoView).toHaveBeenCalledTimes(1));
+    // First submit with an empty plan name: handleSave sets the error from
+    // undefined -> 'Plan name is required.', a genuine transition, so this
+    // scroll has always worked.
+    fireEvent.click(save);
+    expect(await screen.findByText('Plan name is required.')).toBeInTheDocument();
+    await waitFor(() => expect(scrollWithinNearest).toHaveBeenCalledTimes(1));
+    expect(scrollWithinNearest).toHaveBeenCalledWith(screen.getByText('Plan name is required.'), { block: 'center', behavior: 'smooth' });
 
-      // Second submit still has an empty name: handleSave calls setError(undefined)
-      // then setError('Plan name is required.') in the same handler — React
-      // batches those into one commit, so useScrollToError never observes the
-      // transition through `undefined` and must not skip the re-scroll.
-      fireEvent.click(save);
-      await waitFor(() => expect(HTMLElement.prototype.scrollIntoView).toHaveBeenCalledTimes(2));
-    } finally {
-      // @ts-expect-error restoring jsdom's actual lack of scrollIntoView
-      delete HTMLElement.prototype.scrollIntoView;
-    }
+    // Second submit still has an empty name: handleSave calls setError(undefined)
+    // then setError('Plan name is required.') in the same handler — React
+    // batches those into one commit, so useScrollToError never observes the
+    // transition through `undefined` and must not skip the re-scroll.
+    fireEvent.click(save);
+    await waitFor(() => expect(scrollWithinNearest).toHaveBeenCalledTimes(2));
   });
 
   it('serialises BARE_METAL_REBUILD options into restoreConfig on save', async () => {
@@ -157,7 +165,7 @@ describe('DRPlanEditor step type', () => {
     expect(JSON.parse(String((groupCall![1] as RequestInit).body)).restoreConfig.waitTimeoutMinutes).toBe(1440);
   });
 
-  it('reads restoreConfig back into the form when editing and re-sends it unchanged', async () => {
+  it('reads restoreConfig back into the form when editing and keeps the payload in a changed step', async () => {
     const onSaved = vi.fn();
     fetchMock.mockImplementation(async (input, init) => {
       const url = String(input);
@@ -195,6 +203,7 @@ describe('DRPlanEditor step type', () => {
     const select = (await screen.findByTestId('dr-group-step-type')) as HTMLSelectElement;
     // The stored upper-case spelling (#11856) loads as the canonical step type.
     expect(select.value).toBe('mssql_restore');
+    fireEvent.change(select, { target: { value: 'hyperv_restore' } });
 
     const save = screen.getByText('Save plan').closest('button')!;
     await waitFor(() => expect(save).not.toBeDisabled());
@@ -205,8 +214,7 @@ describe('DRPlanEditor step type', () => {
       ([url, init]) => String(url) === '/dr/plans/plan-1/groups/group-1' && (init as RequestInit | undefined)?.method === 'PATCH'
     );
     const body = JSON.parse(String((groupCall![1] as RequestInit).body));
-    // ...and is re-saved in the canonical spelling dispatch accepts.
-    expect(body.restoreConfig).toEqual({ commandType: 'mssql_restore', payload: { databaseName: 'erp' } });
+    expect(body.restoreConfig).toEqual({ commandType: 'hyperv_restore', payload: { databaseName: 'erp' } });
   });
 
   // #11856: the editor saved step types that execution refused. Every step type
@@ -336,11 +344,6 @@ describe('DRPlanEditor save atomicity (#6382)', () => {
       return makeJsonResponse({}, false, 404);
     });
 
-    // jsdom has no scrollIntoView implementation; stub it inline (not
-    // through a separately-typed variable, which loses the prototype's own
-    // call signature and fails astro check's ts(2322)).
-    HTMLElement.prototype.scrollIntoView = vi.fn();
-
     const { save } = await renderEditor();
     fireEvent.change(screen.getByLabelText('Plan name'), { target: { value: 'Renamed plan' } });
     fireEvent.change(screen.getByTestId('dr-group-rebuild-output-dir'), {
@@ -350,7 +353,7 @@ describe('DRPlanEditor save atomicity (#6382)', () => {
 
     const banner = await screen.findByText(/output directory must be an absolute path/i);
     await waitFor(() =>
-      expect(HTMLElement.prototype.scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth', block: 'center' })
+      expect(scrollWithinNearest).toHaveBeenCalledWith(banner, { block: 'center', behavior: 'smooth' })
     );
     await waitFor(() => expect(banner).toHaveFocus());
   });
@@ -436,10 +439,196 @@ describe('DRPlanEditor save atomicity (#6382)', () => {
     const onPartialSave = vi.fn();
     const { save } = await renderEditor(onPartialSave);
     fireEvent.change(screen.getByLabelText('Plan name'), { target: { value: 'Renamed plan' } });
+    fireEvent.change(screen.getByPlaceholderText('Core services'), { target: { value: 'Tier 1b' } });
     fireEvent.click(save);
 
     expect(await screen.findByText(/Part of this plan was saved/i)).toBeInTheDocument();
     await waitFor(() => expect(onPartialSave).toHaveBeenCalled());
+  });
+});
+
+describe('DRPlanEditor writes only what changed', () => {
+  type StoredGroup = { id: string; sequence: number } & Record<string, unknown>;
+  const rebuildConfig = { commandType: 'BARE_METAL_REBUILD', snapshotSelection: 'latest_restorable', outputDir: '/srv/rebuild', waitTimeoutMinutes: 90 };
+  const stored = (id: string, sequence: number, over: Record<string, unknown> = {}): StoredGroup => ({
+    id, name: `Tier ${id}`, sequence, dependsOnGroupId: null, devices: ['d-99'], estimatedDurationMinutes: 30, restoreConfig: rebuildConfig, ...over,
+  });
+  /** Group writes answer `site_access_denied` for the ids in `denied`. */
+  const denied = new Set<string>();
+
+  beforeEach(() => {
+    fetchMock.mockReset();
+    denied.clear();
+  });
+
+  async function openPlan(groups: StoredGroup[]) {
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = String(input);
+      const method = (init as RequestInit | undefined)?.method ?? 'GET';
+      if (url.startsWith('/devices/options')) return makeJsonResponse(deviceOptionsPayload);
+      if (url === '/dr/plans/plan-1' && method === 'GET') {
+        return makeJsonResponse({ data: { id: 'plan-1', name: 'Plan A', description: null, status: 'draft', rpoTargetMinutes: 60, rtoTargetMinutes: 240, groups } });
+      }
+      const id = url.split('/groups/')[1];
+      if (id && denied.has(id)) return makeJsonResponse({ error: 'site_access_denied' }, false, 403);
+      if (method === 'POST') return makeJsonResponse({ data: { id: 'new-1' } });
+      return makeJsonResponse({ data: {} });
+    });
+    const onSaved = vi.fn();
+    const onPartialSave = vi.fn();
+    render(<DRPlanEditor open planId="plan-1" onClose={vi.fn()} onSaved={onSaved} onPartialSave={onPartialSave} />);
+    const button = (await screen.findByText('Save plan')).closest('button')!;
+    const save = async () => {
+      await waitFor(() => expect(button).not.toBeDisabled());
+      fetchMock.mockClear();
+      fireEvent.click(button);
+    };
+    return { save, onSaved, onPartialSave };
+  }
+  const groupNames = () => screen.getAllByPlaceholderText('Core services') as HTMLInputElement[];
+  /** The group writes since the last save, as [method, group id, body]. */
+  const groupWrites = () => fetchMock.mock.calls
+    .filter(([url, init]) => String(url).includes('/groups') && (init as RequestInit | undefined)?.method)
+    .map(([url, init]) => {
+      const { method, body } = init as RequestInit;
+      return [method, String(url).split('/groups/')[1] ?? null, body ? JSON.parse(String(body)) : null];
+    });
+
+  it('renames a plan without a write to its groups', async () => {
+    denied.add('a').add('b');
+    const { save, onSaved } = await openPlan([stored('a', 0, { rebuildHostWithheld: true }), stored('b', 1)]);
+    fireEvent.change(screen.getByLabelText('Plan name'), { target: { value: 'Renamed plan' } });
+    await save();
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(groupWrites()).toEqual([]);
+    const plan = fetchMock.mock.calls.find(([url, init]) => String(url) === '/dr/plans/plan-1' && (init as RequestInit).method === 'PATCH');
+    expect(JSON.parse(String((plan![1] as RequestInit).body)).name).toBe('Renamed plan');
+  });
+
+  it('sends the changed fields of the changed group', async () => {
+    const { save, onSaved } = await openPlan([stored('a', 0), stored('b', 1), stored('c', 2)]);
+    fireEvent.change(groupNames()[1]!, { target: { value: 'Databases' } });
+    await save();
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(groupWrites()).toEqual([['PATCH', 'b', { name: 'Databases' }]]);
+  });
+
+  it('sends a removed dependency and a removed duration', async () => {
+    const { save, onSaved } = await openPlan([stored('a', 0), stored('b', 1, { dependsOnGroupId: 'a' })]);
+    const dependency = screen.getAllByRole('combobox').filter((select) => (select as HTMLSelectElement).value === 'a')[0]!;
+    fireEvent.change(dependency, { target: { value: '' } });
+    fireEvent.change(screen.getAllByPlaceholderText('45')[1]!, { target: { value: '' } });
+    await save();
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(groupWrites()).toEqual([['PATCH', 'b', { dependsOnGroupId: null, estimatedDurationMinutes: null }]]);
+  });
+
+  describe('the order', () => {
+    it('keeps the stored numbers while it is untouched', async () => {
+      const { save, onSaved } = await openPlan([stored('a', 0), stored('b', 5), stored('c', 5)]);
+      fireEvent.change(groupNames()[0]!, { target: { value: 'First' } });
+      await save();
+      await waitFor(() => expect(onSaved).toHaveBeenCalled());
+      expect(groupWrites()).toEqual([['PATCH', 'a', { name: 'First' }]]);
+    });
+
+    it('sends the new numbers of the groups that moved', async () => {
+      const { save, onSaved } = await openPlan([stored('a', 0), stored('b', 1), stored('c', 2)]);
+      fireEvent.click(screen.getAllByRole('button', { name: 'Move group down' })[0]!);
+      await save();
+      await waitFor(() => expect(onSaved).toHaveBeenCalled());
+      expect(groupWrites()).toEqual([['PATCH', 'b', { sequence: 0 }], ['PATCH', 'a', { sequence: 1 }]]);
+    });
+
+    it('puts a new group after the last stored number', async () => {
+      const { save, onSaved } = await openPlan([stored('a', 0), stored('b', 5)]);
+      fireEvent.click(screen.getByRole('button', { name: 'Add group' }));
+      fireEvent.change(groupNames()[2]!, { target: { value: 'New tier' } });
+      fireEvent.change(screen.getAllByTestId('dr-group-step-type')[2]!, { target: { value: 'hyperv_restore' } });
+      await waitFor(() => expect(screen.getAllByText('zzz-dr-device').length).toBeGreaterThanOrEqual(3));
+      const boxes = screen.getAllByRole('checkbox') as HTMLInputElement[];
+      fireEvent.click(boxes.filter((box) => !box.checked && box.closest('label')?.textContent?.includes('zzz-dr-device')).at(-1)!);
+      await save();
+      await waitFor(() => expect(onSaved).toHaveBeenCalled());
+      expect(groupWrites()).toEqual([['POST', null, {
+        name: 'New tier', sequence: 6, devices: ['d-99'], restoreConfig: { commandType: 'hyperv_restore' },
+      }]]);
+    });
+
+    it('writes no group when one is removed, only the removal', async () => {
+      const { save, onSaved } = await openPlan([stored('a', 0), stored('b', 1), stored('c', 2)]);
+      fireEvent.click(screen.getAllByRole('button', { name: /remove (recovery )?group/i })[1]!);
+      await save();
+      await waitFor(() => expect(onSaved).toHaveBeenCalled());
+      expect(groupWrites()).toEqual([['DELETE', 'b', null]]);
+    });
+  });
+
+  describe('after a save that stopped halfway', () => {
+    it('compares with what was stored', async () => {
+      denied.add('b');
+      const { save, onSaved, onPartialSave } = await openPlan([stored('a', 0), stored('b', 1)]);
+      fireEvent.change(groupNames()[0]!, { target: { value: 'First' } });
+      fireEvent.change(groupNames()[1]!, { target: { value: 'Second' } });
+      await save();
+      await waitFor(() => expect(onPartialSave).toHaveBeenCalled());
+      expect(groupWrites().map(([, id]) => id)).toEqual(['a', 'b']);
+
+      denied.clear();
+      fireEvent.change(groupNames()[0]!, { target: { value: 'Tier a' } });
+      await save();
+      await waitFor(() => expect(onSaved).toHaveBeenCalled());
+      expect(groupWrites()).toEqual([['PATCH', 'a', { name: 'Tier a' }], ['PATCH', 'b', { name: 'Second' }]]);
+    });
+
+    it('numbers the groups again when the order was being changed', async () => {
+      denied.add('a');
+      const { save, onSaved, onPartialSave } = await openPlan([stored('a', 0), stored('b', 1)]);
+      fireEvent.click(screen.getAllByRole('button', { name: 'Move group down' })[0]!);
+      await save();
+      await waitFor(() => expect(onPartialSave).toHaveBeenCalled());
+
+      denied.clear();
+      fireEvent.click(screen.getAllByRole('button', { name: 'Move group down' })[0]!);
+      await save();
+      await waitFor(() => expect(onSaved).toHaveBeenCalled());
+      expect(groupWrites()).toEqual([['PATCH', 'a', { sequence: 0 }], ['PATCH', 'b', { sequence: 1 }]]);
+    });
+  });
+
+  describe('a rebuild host that is not shown', () => {
+    const hidden = () => [stored('a', 0, { rebuildHostWithheld: true })];
+
+    it('stays as it is when another field of the group changes', async () => {
+      const { save, onSaved } = await openPlan(hidden());
+      expect(await screen.findByTestId('dr-group-rebuild-host-withheld')).toBeInTheDocument();
+      fireEvent.change(groupNames()[0]!, { target: { value: 'First' } });
+      await save();
+      await waitFor(() => expect(onSaved).toHaveBeenCalled());
+      expect(groupWrites()).toEqual([['PATCH', 'a', { name: 'First' }]]);
+    });
+
+    it.each([
+      ['dr-group-rebuild-output-dir', '/srv/other'],
+      ['dr-group-rebuild-wait-timeout', '120'],
+    ])('must be chosen before %s changes; nothing is written', async (field, value) => {
+      const { save, onSaved } = await openPlan(hidden());
+      fireEvent.change(await screen.findByTestId(field), { target: { value } });
+      await save();
+      expect(await screen.findByText(/The rebuild host of "Tier a" is not shown to you/)).toBeInTheDocument();
+      expect(onSaved).not.toHaveBeenCalled();
+      expect(fetchMock.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method)).toEqual([]);
+    });
+
+    it('is replaced by the host that the user chooses', async () => {
+      const { save, onSaved } = await openPlan(hidden());
+      const rows = await screen.findAllByText('zzz-dr-device');
+      fireEvent.click(rows[1]!.closest('label')!.querySelector('input')!);
+      expect(screen.queryByTestId('dr-group-rebuild-host-withheld')).toBeNull();
+      await save();
+      await waitFor(() => expect(onSaved).toHaveBeenCalled());
+      expect(groupWrites()).toEqual([['PATCH', 'a', { restoreConfig: { ...rebuildConfig, rebuildHostDeviceId: 'd-99' } }]]);
+    });
   });
 });
 
@@ -528,13 +717,90 @@ describe('DRPlanEditor rebuild output dir platforms (W06d)', () => {
     expect(fetchMock.mock.calls.some(([, init]) => (init as RequestInit | undefined)?.method === 'PATCH')).toBe(false);
   });
 
-  it('shows the stored default as blank (the host default) and saves it back unchanged', async () => {
+  it('shows the stored default as blank (the host default) and keeps it when another field changes', async () => {
     mockPlan('/var/lib/breeze/rebuild/out');
     const { save, onSaved } = await openAndSave();
     expect((screen.getByTestId('dr-group-rebuild-output-dir') as HTMLInputElement).value).toBe('');
+    fireEvent.change(screen.getByTestId('dr-group-rebuild-wait-timeout'), { target: { value: '120' } });
     fireEvent.click(save);
 
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
     expect(groupPatchBody()?.restoreConfig.outputDir).toBe('/var/lib/breeze/rebuild/out');
   });
+});
+
+// #12860: with many recovery groups the body grew past the panel and the
+// footer (Cancel / Save plan) was clipped; the empty-name error scrolled
+// before its banner existed and never pointed at the name field.
+describe('DRPlanEditor layout and name validation (#12860)', () => {
+  beforeEach(() => {
+    fetchMock.mockReset();
+    fetchMock.mockResolvedValue(makeJsonResponse(deviceOptionsPayload));
+  });
+
+  const renderNewPlan = async () => {
+    render(<DRPlanEditor open planId={null} onClose={vi.fn()} onSaved={vi.fn()} />);
+    const save = screen.getByText('Save plan').closest('button')!;
+    await waitFor(() => expect(save).not.toBeDisabled());
+    // Let the Dialog's initial focus land first so it cannot steal focus later.
+    await waitFor(() => expect(screen.getByRole('dialog')).toContainElement(document.activeElement as HTMLElement));
+    return save;
+  };
+
+  it('scrolls the body between a fixed header and footer, with the save buttons outside the scroll region', async () => {
+    const save = await renderNewPlan();
+    const panel = screen.getByRole('dialog');
+    const body = screen.getByLabelText('Plan name').closest('.overflow-y-auto') as HTMLElement;
+
+    // jsdom has no layout, so assert the flex contract that bounds the body.
+    expect(panel).toHaveClass('flex', 'flex-col', 'max-h-[92vh]', 'overflow-hidden');
+    expect(body.parentElement).toBe(panel);
+    expect(body).toHaveClass('min-h-0', 'flex-1');
+    expect(body).not.toContainElement(save);
+    expect(body).not.toContainElement(screen.getByText('Cancel').closest('button'));
+    expect(save.closest('.border-t')).toHaveClass('shrink-0');
+    expect(screen.getByText('Create Recovery Plan', { selector: 'h2' }).closest('.border-b')).toHaveClass('shrink-0');
+  });
+
+  it('marks the empty plan name invalid, focuses it, and scrolls to the banner without a null-ref warning', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const save = await renderNewPlan();
+    const nameInput = screen.getByLabelText('Plan name');
+    expect(nameInput).not.toHaveAttribute('aria-invalid');
+
+    fireEvent.click(save);
+    expect(await screen.findByText('Plan name is required.')).toBeInTheDocument();
+    await waitFor(() => expect(scrollWithinNearest).toHaveBeenCalledTimes(1));
+    expect(scrollWithinNearest).toHaveBeenCalledWith(screen.getByText('Plan name is required.'), { block: 'center', behavior: 'smooth' });
+    expect(warn).not.toHaveBeenCalledWith(expect.stringContaining('[scrollErrorIntoView]'));
+    expect(nameInput).toHaveAttribute('aria-invalid', 'true');
+    await waitFor(() => expect(document.activeElement).toBe(nameInput));
+
+    // A repeat of the same failure still scrolls and refocuses the field (#6494).
+    save.focus();
+    fireEvent.click(save);
+    await waitFor(() => expect(scrollWithinNearest).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(document.activeElement).toBe(nameInput));
+    expect(warn).not.toHaveBeenCalledWith(expect.stringContaining('[scrollErrorIntoView]'));
+
+    fireEvent.change(nameInput, { target: { value: 'Plan A' } });
+    expect(nameInput).not.toHaveAttribute('aria-invalid');
+  });
+});
+
+it('stays open on Escape while its request is under way', async () => {
+  const user = userEvent.setup();
+  fetchMock.mockReset();
+  fetchMock.mockImplementation((_url, init) =>
+    (init as RequestInit | undefined)?.method ? new Promise<Response>(() => {}) : Promise.resolve(makeJsonResponse(deviceOptionsPayload)));
+  const onClose = vi.fn();
+  render(<DRPlanEditor open planId={null} onClose={onClose} onSaved={vi.fn()} />);
+  await user.type(screen.getByLabelText('Plan name'), 'Plan A');
+  await user.type(screen.getByPlaceholderText('Core services'), 'Tier 1');
+  await user.click(await screen.findByText('zzz-dr-device'));
+  await user.selectOptions(screen.getByLabelText(/step type/i), normalizeDrStepType(DR_STEP_TYPES[0])!);
+  await user.click(screen.getByText('Save plan'));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled());
+  await user.keyboard('{Escape}');
+  expect(onClose).not.toHaveBeenCalled();
 });

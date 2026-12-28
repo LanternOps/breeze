@@ -83,6 +83,7 @@
  * `assembleNarrativeContext` is the pure core (fixture-testable, no DB) that
  * `loadNarrativeContext` wraps with the actual reads.
  */
+import { intentionalSeedStop } from '../backupSeedOutcome';
 import { sql, type SQL } from 'drizzle-orm';
 
 import {
@@ -883,7 +884,9 @@ async function loadSweeps(orgId: string, window: Window): Promise<RawSweepInputs
     failed: number | string | null; evidence_truncated_runs: number | string | null;
   }>(sql`
     SELECT COUNT(*)::int AS runs,
-           COUNT(*) FILTER (WHERE r.status = 'completed')::int AS completed,
+           -- A sweep that matched nothing is skipped no_evidence (#12954): it ran clean.
+           COUNT(*) FILTER (WHERE r.status = 'completed'
+                              OR (r.status = 'skipped' AND r.error_code = 'no_evidence'))::int AS completed,
            COUNT(*) FILTER (WHERE r.status = 'failed')::int AS failed,
            COUNT(*) FILTER (WHERE r.outcome->>'sweepEvidenceTruncated' = 'true')::int AS evidence_truncated_runs
     FROM ai_agent_runs r
@@ -950,6 +953,8 @@ async function loadFixes(orgId: string, window: Window): Promise<RawFixInputs> {
     WHERE r.org_id = ${orgId}
       AND r.queued_at >= ${start} AND r.queued_at < ${end}
       AND jsonb_typeof(r.outcome->'runVerdict') = 'string'
+      -- #13285: a run that never finished its review is not a reviewed run.
+      AND (r.outcome->>'runVerdict' <> 'no_action' OR r.status IN ('completed', 'awaiting_approval'))
     GROUP BY 1
   `);
 
@@ -1145,7 +1150,7 @@ async function loadBackups(orgId: string, window: Window): Promise<RawBackupInpu
       COUNT(DISTINCT bj.device_id) FILTER (WHERE bj.status = 'failed')::int AS devices_failed
     FROM backup_jobs bj
     JOIN devices d ON d.id = bj.device_id
-    WHERE bj.org_id = ${orgId}
+    WHERE bj.org_id = ${orgId} AND NOT ${intentionalSeedStop('bj')}
       AND d.org_id = ${orgId}
       AND d.is_ephemeral = false
       AND bj.status IN ('completed', 'completed_with_errors', 'failed', 'partial')

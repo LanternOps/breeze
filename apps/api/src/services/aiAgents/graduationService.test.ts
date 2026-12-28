@@ -124,7 +124,9 @@ vi.mock('../../db', () => {
 
 import { withSystemDbAccessContext } from '../../db';
 import {
+  assessmentPromoteBar,
   countEligibleGraduations,
+  evaluateAssessmentEligibility,
   evaluateEligibility,
   evaluateGraduation,
   listTrackedTuples,
@@ -1080,5 +1082,161 @@ describe('the sweepVerified window counter (#4442 W05)', () => {
     expect(text.match(/\^\[0-9a-fA-F-\]\{36\}\$/g)).toHaveLength(2);
     expect(text).toContain('i.org_id = "ai_agent_op_evidence"."org_id"');
     expect(text).toContain('w.org_id = "ai_agent_op_evidence"."org_id"');
+  });
+});
+
+// #12956 W02 Task 10 (D9) — graduation counts each success only toward the
+// lane it provably came from. These pin the compiled predicates and the pure
+// Wisp ladder; `aiAgentGraduationLanes.integration.test.ts` proves the behaviour
+// on a real server (device deletion, cross-lane counts, shared failures).
+describe('lane provenance in the ordinary window (#12956 W02)', () => {
+  function windowFieldSql(field: string): string {
+    // The window read is the 5th select `evaluateGraduation` performs.
+    const fields = state.selectFields[4] as Record<string, unknown>;
+    return sqlText(fields[field]).replace(/\s+/g, ' ');
+  }
+
+  it('executed, verified and firstVerifiedAt count only positive non-Wisp provenance', async () => {
+    queueEvaluation({});
+    await evaluateGraduation(ORG_ID, AGENT_ID, OP_KEY);
+
+    for (const field of ['executed', 'verified', 'firstVerifiedAt']) {
+      const text = windowFieldSql(field);
+      // Arm A: the intent row exists and is not Wisp's.
+      expect(text, field).toContain("i.trigger_kind IS DISTINCT FROM 'wisp_assessment'");
+      // Arm B: the watch row exists; its intent is absent (an act run) or not Wisp's.
+      expect(text, field).toContain('w.intent_id IS NULL');
+      expect(text, field).toContain("wi.trigger_kind IS DISTINCT FROM 'wisp_assessment'");
+      // Positive provenance, never "not Wisp": a row whose watch is gone must not pass.
+      expect(text, field).not.toContain('NOT (');
+      expect(text, field).toContain('w.org_id = "ai_agent_op_evidence"."org_id"');
+      expect(text, field).toContain('wi.org_id = w.org_id');
+    }
+  });
+
+  it('failed and recurred count every lane, with no provenance filter', async () => {
+    queueEvaluation({});
+    await evaluateGraduation(ORG_ID, AGENT_ID, OP_KEY);
+
+    for (const field of ['failed', 'recurred']) {
+      const text = windowFieldSql(field);
+      expect(text, field).not.toContain('trigger_kind');
+      expect(text, field).not.toContain('EXISTS');
+    }
+  });
+
+  it('the sweep lane needs a sweep intent behind its subject watch, so a Wisp subject watch is not sweep evidence', async () => {
+    queueEvaluation({});
+    await evaluateGraduation(ORG_ID, AGENT_ID, OP_KEY);
+
+    for (const field of ['sweepVerified', 'sweepExecuted']) {
+      const text = windowFieldSql(field);
+      expect(text, field).toContain('subject_kind IS NOT NULL');
+      expect(text, field).toContain("wi.trigger_kind = 'sweep_finding'");
+    }
+  });
+});
+
+describe('the Wisp assessment lane (#12956 W02)', () => {
+  const now = new Date('2026-09-01T12:00:00.000Z');
+  const bar = Math.max(AI_AGENT_LIMIT_DEFAULTS.promoteThreshold, AI_AGENT_LIMIT_DEFAULTS.sweepPromoteThreshold);
+  const base = {
+    opKey: OP_KEY,
+    window: {
+      assessmentExecuted: bar,
+      assessmentVerified: bar,
+      failed: 0,
+      recurred: 0,
+      assessmentFirstVerifiedAt: new Date(now.getTime() - AI_AGENT_GRADUATION_MIN_AGE_DAYS * DAY_MS).toISOString() as string | null,
+      earliestCreditedOldEnough: true,
+    },
+    partnerCeilingKeys: [OP_KEY],
+    promoted: false,
+    promoteThreshold: AI_AGENT_LIMIT_DEFAULTS.promoteThreshold,
+    sweepPromoteThreshold: AI_AGENT_LIMIT_DEFAULTS.sweepPromoteThreshold,
+  };
+
+  it('the bar is the larger of the two thresholds', () => {
+    expect(assessmentPromoteBar({ promoteThreshold: 20, sweepPromoteThreshold: 10 })).toBe(20);
+    expect(assessmentPromoteBar({ promoteThreshold: 5, sweepPromoteThreshold: 12 })).toBe(12);
+  });
+
+  it('clears when Wisp’s own verified fixes meet the bar and the first is old enough', () => {
+    expect(evaluateAssessmentEligibility(base)).toEqual({
+      assessmentVerified: bar, bar, blockedReason: null, promoted: false,
+    });
+  });
+
+  it('bar - 1 is below_assessment_threshold; the bar is the sweep threshold when that is larger', () => {
+    expect(evaluateAssessmentEligibility({
+      ...base, window: { ...base.window, assessmentVerified: bar - 1 },
+    }).blockedReason).toBe('below_assessment_threshold');
+    expect(evaluateAssessmentEligibility({
+      ...base, promoteThreshold: 5, sweepPromoteThreshold: 30, window: { ...base.window, assessmentVerified: 29 },
+    })).toMatchObject({ bar: 30, blockedReason: 'below_assessment_threshold' });
+  });
+
+  it('any failure blocks, failed or recurred, whatever its lane', () => {
+    expect(evaluateAssessmentEligibility({ ...base, window: { ...base.window, failed: 1 } }).blockedReason)
+      .toBe('has_failures');
+    expect(evaluateAssessmentEligibility({ ...base, window: { ...base.window, recurred: 1 } }).blockedReason)
+      .toBe('has_failures');
+  });
+
+  it('an operation outside the pilot is not_pilot, as the promotion block reads it (wave map C10)', () => {
+    for (const opKey of ['manage_services:start', 'manage_services:stop', UNREGISTERED_OP_KEY]) {
+      expect(evaluateAssessmentEligibility({ ...base, opKey }).blockedReason, opKey).toBe('not_pilot');
+      expect(evaluateAssessmentEligibility({ ...base, opKey, window: { ...base.window, failed: 1 } }).blockedReason, opKey)
+        .toBe('not_pilot');
+    }
+  });
+
+  it('reports the reasons in the ladder’s order', () => {
+    expect(evaluateAssessmentEligibility({
+      ...base, opKey: UNREGISTERED_OP_KEY, partnerCeilingKeys: [], window: { ...base.window, failed: 1 },
+    }).blockedReason).toBe('not_pilot');
+    // W03a (wave map C10): the partner's baseline is not a term of Wisp's
+    // own lane (the partner's consent to act is W03b's), so a missing
+    // baseline never blocks it and never reads beside a Wisp promotion.
+    expect(evaluateAssessmentEligibility({
+      ...base, partnerCeilingKeys: [], window: { ...base.window, failed: 1 },
+    }).blockedReason).toBe('has_failures');
+    expect(evaluateAssessmentEligibility({ ...base, partnerCeilingKeys: [] }).blockedReason).toBeNull();
+    expect(evaluateAssessmentEligibility({
+      ...base, window: { ...base.window, failed: 1, assessmentVerified: 0 },
+    }).blockedReason).toBe('has_failures');
+    expect(evaluateAssessmentEligibility({
+      ...base, window: { ...base.window, assessmentVerified: 0, assessmentFirstVerifiedAt: null },
+    }).blockedReason).toBe('below_assessment_threshold');
+  });
+
+  it('too_recent when the database says the earliest credited fix is younger than the minimum age, or there is none', () => {
+    expect(evaluateAssessmentEligibility({
+      ...base, window: { ...base.window, earliestCreditedOldEnough: false },
+    }).blockedReason).toBe('too_recent');
+    expect(evaluateAssessmentEligibility({
+      ...base, window: { ...base.window, assessmentFirstVerifiedAt: null },
+    }).blockedReason).toBe('too_recent');
+  });
+
+  it('too_recent is the database\'s answer, never this process\'s clock (W03a)', () => {
+    // A first credited time this process's clock would call old enough: the
+    // database said it is not, so it is too recent.
+    expect(evaluateAssessmentEligibility({
+      ...base,
+      window: { ...base.window, assessmentFirstVerifiedAt: '2000-01-01T00:00:00.000Z', earliestCreditedOldEnough: false },
+    }).blockedReason).toBe('too_recent');
+    // And the reverse: a time this process's clock would call too recent, the database old enough.
+    expect(evaluateAssessmentEligibility({
+      ...base,
+      window: { ...base.window, assessmentFirstVerifiedAt: '2999-01-01T00:00:00.000Z', earliestCreditedOldEnough: true },
+    }).blockedReason).toBeNull();
+  });
+
+  it('promoted is the caller\'s reading of the Wisp promotion (C12), independent of the blocked reason', () => {
+    expect(evaluateAssessmentEligibility({
+      ...base, promoted: true, window: { ...base.window, failed: 1 },
+    })).toMatchObject({ promoted: true, blockedReason: 'has_failures' });
+    expect(evaluateAssessmentEligibility(base)).toMatchObject({ promoted: false });
   });
 });

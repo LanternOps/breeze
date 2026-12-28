@@ -83,6 +83,27 @@ export function alertOwningSiteIdSql(): SQL<string | null> {
 }
 
 /**
+ * ON clause for left-joining devices to alerts within the alert's own
+ * organization. A device id alone could match a device that has since moved to
+ * another organization; with the organization in the join, such a device
+ * supplies no site and the alert keeps only its topology site.
+ */
+export function alertDevicesJoinOn(): SQL {
+  return and(eq(alerts.deviceId, devices.id), eq(alerts.orgId, devices.orgId))!;
+}
+
+/**
+ * Alerts owned by one site (#14520): the alert's owning site, from
+ * {@link alertOwningSiteIdSql}, is the site, and the alert is in the site's
+ * organization. The query MUST left-join devices ON {@link alertDevicesJoinOn}.
+ * `site` must already be resolved and access-checked by the caller (read under
+ * the request's DB context, `allowedSiteIds` honoured).
+ */
+export function alertOwnedBySiteCondition(site: { id: string; orgId: string }): SQL {
+  return and(eq(alerts.orgId, site.orgId), eq(alertOwningSiteIdSql(), site.id))!;
+}
+
+/**
  * Join-free site predicate for paths that pre-resolve the caller's in-scope
  * device ids (mobile, AI tools, report generation). `allowedDeviceIds` null =
  * resolve device sites in SQL when site-restricted; `allowedSiteIds` undefined = no site narrowing; both

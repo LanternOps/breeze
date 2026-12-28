@@ -1,7 +1,8 @@
 /**
  * Observation retention (#11737): agent health and software inventory
- * observation history. REPORT-ONLY per target until its own
- * `<NAME>_RETENTION_ENFORCE=true` (see `retentionTarget.ts`).
+ * observation history, and the agent's BitLocker restart event receipts
+ * (#13202). ENFORCING by default; each target's own
+ * `<NAME>_RETENTION_ENFORCE=false` makes it report-only (see `retentionTarget.ts`).
  *
  * WHAT GROWS
  * ----------
@@ -13,6 +14,8 @@
  *  - `software_inventory_observations`: one row per inventory report (15 min),
  *    each carrying the device's full item list as jsonb, so about 96 wide rows
  *    per device per day.
+ *  - `restart_bitlocker_event_receipts` (#13202): one row per BitLocker
+ *    restart event the agent reports on the heartbeat (a few per restart).
  *
  * WHAT READS THEM
  * ---------------
@@ -28,9 +31,15 @@
  *    correlation reads latest accepted. `software_inventory.observation_id` and
  *    `device_vulnerabilities.resolved_observation_id` keep lineage. All of these
  *    FKs are ON DELETE SET NULL.
+ *  - BitLocker receipts: only the ingest's `ON CONFLICT (device_id, event_id)`,
+ *    which makes a resent event's acknowledgement idempotent. The agent resends
+ *    an event only until it receives the acknowledgement, a heartbeat or two
+ *    later; the audit row each event wrote is the history and is kept (audit
+ *    retention is separate). No FK points at a receipt.
  *
  * Default windows: 30 days for health (one row per device per minute, and no
- * reader looks past the latest row), 90 days for software inventory.
+ * reader looks past the latest row), 90 days for software inventory, 30 days
+ * for BitLocker receipts.
  *
  * So each predicate ages a row by `received_at` (server receipt time; the
  * agent's `observed_at` clock is not trusted for this) and never selects a row
@@ -44,11 +53,13 @@
  * long nightly sweep. Default capacity per run is 1,000,000 health rows
  * (5,000 x 200; a fleet of ~16,000 devices at one row per minute) and 50,000
  * software rows (500 x 100, each carrying a TOASTed item list; ~12,500 devices
- * at one report per 15 minutes). Larger fleets raise _MAX_BATCHES. A backlog
+ * at one report per 15 minutes), and 100,000 BitLocker receipts (5,000 x 20).
+ * Larger fleets raise _MAX_BATCHES. A backlog
  * drains over successive runs, each batch in its own short system transaction.
  *
- * `*_received_at_idx` (migration 2027-01-24-230000) serves the age scan; the
- * pointer probes use existing primary keys and partial indexes.
+ * `*_received_at_idx` (migrations 2027-01-24-230000 and, for the BitLocker
+ * receipts, 2027-02-19-200000) serves the age scan; the pointer probes use
+ * existing primary keys and partial indexes.
  *
  * A payload can reshape batches and turn enforcement OFF (`forceReport`). It
  * can never set a window or turn enforcement on: those are operator env only.
@@ -61,7 +72,12 @@ import { Queue, Worker, type Job } from 'bullmq';
 import { sql } from 'drizzle-orm';
 
 import { getBullMQConnection } from '../services/redis';
-import { parsePositiveIntEnv, resolveRetentionDays, retentionEnforceFromEnv } from './retentionBatch';
+import {
+  jobBatchBound,
+  parsePositiveIntEnv,
+  resolveRetentionDays,
+  retentionEnforceFromEnv,
+} from './retentionBatch';
 import {
   runRetentionTargets,
   type RetentionKnobs,
@@ -112,6 +128,14 @@ export const SOFTWARE_INVENTORY_OBSERVATION_RETENTION_TARGET: RetentionTarget = 
     )`,
 };
 
+/** #13202: the receipts only dedupe the agent's resends (see WHAT READS THEM). */
+export const RESTART_BITLOCKER_EVENT_RECEIPT_RETENTION_TARGET: RetentionTarget = {
+  metricName: 'restart_bitlocker_event_receipt_retention',
+  table: 'restart_bitlocker_event_receipts',
+  action: { kind: 'delete' },
+  where: (cutoffIso) => sql`restart_bitlocker_event_receipts.received_at < ${cutoffIso}::timestamptz`,
+};
+
 export interface ObservationRetentionEntry {
   target: RetentionTarget;
   knobs: RetentionKnobs;
@@ -133,7 +157,7 @@ const ENTRIES: ReadonlyArray<ObservationRetentionEntry> = [
       ),
       batchSize: parsePositiveIntEnv(LOG_PREFIX, 'AGENT_HEALTH_OBSERVATION_RETENTION_BATCH_SIZE', 5000),
       maxBatches: parsePositiveIntEnv(LOG_PREFIX, 'AGENT_HEALTH_OBSERVATION_RETENTION_MAX_BATCHES', 200),
-      enforce: retentionEnforceFromEnv(LOG_PREFIX, 'AGENT_HEALTH_OBSERVATION_RETENTION_ENFORCE', false),
+      enforce: retentionEnforceFromEnv(LOG_PREFIX, 'AGENT_HEALTH_OBSERVATION_RETENTION_ENFORCE', true),
     },
   },
   {
@@ -146,7 +170,20 @@ const ENTRIES: ReadonlyArray<ObservationRetentionEntry> = [
       ),
       batchSize: parsePositiveIntEnv(LOG_PREFIX, 'SOFTWARE_INVENTORY_OBSERVATION_RETENTION_BATCH_SIZE', 500),
       maxBatches: parsePositiveIntEnv(LOG_PREFIX, 'SOFTWARE_INVENTORY_OBSERVATION_RETENTION_MAX_BATCHES', 100),
-      enforce: retentionEnforceFromEnv(LOG_PREFIX, 'SOFTWARE_INVENTORY_OBSERVATION_RETENTION_ENFORCE', false),
+      enforce: retentionEnforceFromEnv(LOG_PREFIX, 'SOFTWARE_INVENTORY_OBSERVATION_RETENTION_ENFORCE', true),
+    },
+  },
+  {
+    target: RESTART_BITLOCKER_EVENT_RECEIPT_RETENTION_TARGET,
+    enforceVar: 'RESTART_BITLOCKER_EVENT_RECEIPT_RETENTION_ENFORCE',
+    maxRetentionDays: MAX_RETENTION_DAYS,
+    knobs: {
+      retentionDays: resolveRetentionDays(
+        process.env.RESTART_BITLOCKER_EVENT_RECEIPT_RETENTION_DAYS, 30, MAX_RETENTION_DAYS, LOG_PREFIX,
+      ),
+      batchSize: parsePositiveIntEnv(LOG_PREFIX, 'RESTART_BITLOCKER_EVENT_RECEIPT_RETENTION_BATCH_SIZE', 5000),
+      maxBatches: parsePositiveIntEnv(LOG_PREFIX, 'RESTART_BITLOCKER_EVENT_RECEIPT_RETENTION_MAX_BATCHES', 20),
+      enforce: retentionEnforceFromEnv(LOG_PREFIX, 'RESTART_BITLOCKER_EVENT_RECEIPT_RETENTION_ENFORCE', true),
     },
   },
 ];
@@ -188,8 +225,8 @@ export async function runObservationRetention(
   for (const entry of ENTRIES) {
     const knobs: RetentionKnobs = {
       retentionDays: entry.knobs.retentionDays,
-      batchSize: Math.max(1, Math.trunc(job.batchSize ?? entry.knobs.batchSize)),
-      maxBatches: Math.max(1, Math.trunc(job.maxBatches ?? entry.knobs.maxBatches)),
+      batchSize: jobBatchBound(job.batchSize, entry.knobs.batchSize),
+      maxBatches: jobBatchBound(job.maxBatches, entry.knobs.maxBatches),
       enforce: entry.knobs.enforce && job.forceReport !== true,
     };
     const [r] = await runRetentionTargets(

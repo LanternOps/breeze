@@ -10,6 +10,7 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -252,7 +253,7 @@ func TestShipBatchSendsGzipJSON(t *testing.T) {
 		},
 	}
 
-	s.shipBatch(entries)
+	_ = s.shipBatch(entries)
 
 	mu.Lock()
 	defer mu.Unlock()
@@ -435,7 +436,7 @@ func TestShipBatchChunksFullBatch(t *testing.T) {
 		HTTPClient: server.Client(),
 	})
 
-	s.shipBatch(makeEntries(defaultMaxBatchSize))
+	_ = s.shipBatch(makeEntries(defaultMaxBatchSize))
 
 	mu.Lock()
 	defer mu.Unlock()
@@ -480,7 +481,7 @@ func TestShipBatchSmallBatchSingleRequest(t *testing.T) {
 		HTTPClient: server.Client(),
 	})
 
-	s.shipBatch(makeEntries(maxEntriesPerShipRequest))
+	_ = s.shipBatch(makeEntries(maxEntriesPerShipRequest))
 
 	if got := requests.Load(); got != 1 {
 		t.Fatalf("expected exactly 1 request for a %d-entry batch, got %d", maxEntriesPerShipRequest, got)
@@ -521,7 +522,7 @@ func TestShipBatchMidChunk4xxDropsOnlyThatChunk(t *testing.T) {
 		HTTPClient: server.Client(),
 	})
 
-	s.shipBatch(makeEntries(500))
+	_ = s.shipBatch(makeEntries(500))
 
 	mu.Lock()
 	defer mu.Unlock()
@@ -577,7 +578,7 @@ func TestShipBatchRetries5xxPerChunk(t *testing.T) {
 		HTTPClient: server.Client(),
 	})
 
-	s.shipBatch(makeEntries(500))
+	_ = s.shipBatch(makeEntries(500))
 
 	mu.Lock()
 	defer mu.Unlock()
@@ -615,7 +616,7 @@ func TestShipBatch401AbortsRemainingChunks(t *testing.T) {
 		AuthMonitor: auth,
 	})
 
-	s.shipBatch(makeEntries(500))
+	_ = s.shipBatch(makeEntries(500))
 
 	if got := requests.Load(); got != 1 {
 		t.Fatalf("expected exactly 1 request (401 is terminal, not retried), got %d", got)
@@ -648,7 +649,7 @@ func TestShipBatchAbortsRemainingChunksOnTerminalFailure(t *testing.T) {
 		HTTPClient: server.Client(),
 	})
 
-	s.shipBatch(makeEntries(500))
+	_ = s.shipBatch(makeEntries(500))
 
 	if got, want := requests.Load(), int64(shipRetryCount+1); got != want {
 		t.Fatalf("expected %d requests (only chunk 1's retry cycle), got %d", want, got)
@@ -674,7 +675,7 @@ func TestShipBatchURLFormat(t *testing.T) {
 		HTTPClient: server.Client(),
 	})
 
-	s.shipBatch([]LogEntry{{Message: "test"}})
+	_ = s.shipBatch([]LogEntry{{Message: "test"}})
 
 	if receivedPath != "/api/v1/agents/abc-123/logs" {
 		t.Fatalf("unexpected URL path: %s", receivedPath)
@@ -759,5 +760,82 @@ func TestShipLoopFullBatchClearPreservesEntries(t *testing.T) {
 			t.Fatalf("entry %d shipped twice", int(seq))
 		}
 		seen[int(seq)] = true
+	}
+}
+
+type failedLogTransport struct{}
+
+func (failedLogTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	return nil, io.ErrUnexpectedEOF
+}
+
+func TestShipperLocalWarnings(t *testing.T) {
+	stderr, err := os.CreateTemp(t.TempDir(), "stderr")
+	if err != nil {
+		t.Fatal(err)
+	}
+	prevStderr := os.Stderr
+	os.Stderr = stderr
+	defer func() {
+		os.Stderr = prevStderr
+		_ = stderr.Close()
+	}()
+
+	f := newSeamFixture(t, true, 0)
+	s := NewShipper(ShipperConfig{
+		ServerURL:  func() string { return "/test" },
+		AuthToken:  testToken("test"),
+		HTTPClient: &http.Client{Transport: failedLogTransport{}},
+		MinLevel:   "debug",
+	})
+	var out bytes.Buffer
+	prevHandler := rootHandler.base()
+	rootHandler.set(&shippingHandler{base: slog.NewTextHandler(&out, nil)})
+	shipperMu.Lock()
+	prev := globalShipper
+	globalShipper = s
+	shipperMu.Unlock()
+	defer func() {
+		shipperMu.Lock()
+		globalShipper = prev
+		shipperMu.Unlock()
+		rootHandler.set(prevHandler)
+	}()
+	for i, want := range []int{1, 1, 2} {
+		if i == 2 {
+			f.advance(time.Minute)
+		}
+		s.shipChunk([]LogEntry{{Message: "test"}})
+		if got := bytes.Count(out.Bytes(), []byte("component=log-shipper")); got != want {
+			t.Errorf("round %d: got %d warnings, want %d: %s", i, got, want, out.String())
+		}
+		if got := len(s.buffer); got != 0 {
+			t.Fatalf("shipper queued %d of its own diagnostics", got)
+		}
+	}
+	if info, err := stderr.Stat(); err != nil || info.Size() != 0 {
+		t.Errorf("expected no shipper output to stderr: %v %v", info, err)
+	}
+}
+
+type rejectedLogTransport int
+
+func (status rejectedLogTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	return &http.Response{StatusCode: int(status), Body: io.NopCloser(bytes.NewBufferString(`{"error":"Invalid request body","details":"private-data` + string(bytes.Repeat([]byte("a"), 2048)) + `"}`))}, nil
+}
+
+func TestShipperResponse(t *testing.T) {
+	newSeamFixture(t, true, 0)
+	var out bytes.Buffer
+	prev := rootHandler.base()
+	defer rootHandler.set(prev)
+	rootHandler.set(&shippingHandler{base: slog.NewTextHandler(&out, nil)})
+	for _, status := range []int{400, 429, 500, 503} {
+		out.Reset()
+		s := NewShipper(ShipperConfig{ServerURL: func() string { return "/test" }, AuthToken: testToken("test"), HTTPClient: &http.Client{Transport: rejectedLogTransport(status)}, MinLevel: "debug"})
+		s.shipChunk([]LogEntry{{Message: "test"}})
+		if !bytes.Contains(out.Bytes(), []byte("Invalid request body")) || !bytes.Contains(out.Bytes(), fmt.Appendf(nil, "status=%d", status)) || bytes.Contains(out.Bytes(), []byte("private-data")) || out.Len() > 512 {
+			t.Errorf("unexpected rejection: %s", out.String())
+		}
 	}
 }

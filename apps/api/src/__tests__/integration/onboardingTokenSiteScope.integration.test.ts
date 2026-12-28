@@ -50,6 +50,7 @@ vi.mock('../../services/partnerTrust', async (importOriginal) => ({
 
 vi.mock('../../services/enrollmentDefaults', () => ({
   assertTtlWithinCap: vi.fn(async () => null),
+  clampTtlToCap: vi.fn(async (_orgId: string, ttlMinutes: number) => ttlMinutes),
 }));
 
 import { getTestDb } from './setup';

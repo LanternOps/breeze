@@ -12,6 +12,7 @@ import {
 } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
 import { organizations, sites } from './orgs';
+import type { ContactCreatedVia } from '@breeze/shared';
 
 /**
  * First-class organization contacts (issue #3258, epic #3249 Phase 3).
@@ -63,6 +64,18 @@ export const contacts = pgTable('contacts', {
   isPrimary: boolean('is_primary').notNull().default(false),
   notes: text('notes'),
   createdBy: uuid('created_by'),
+  // AI-run helpdesk loop W03 (W00 C5): how this contact was created, and a
+  // one-time staff confirmation as a ticket requester
+  // (2027-02-08-100300-ticket-link-provenance.sql). Every writer passes
+  // createdVia explicitly; the default exists only for an older API process
+  // during a deploy. SQL-only: contacts_created_via_chk,
+  // contacts_requester_confirmed_at_chk, and the FK
+  // contacts_requester_confirmed_by_fk -> users(id) ON DELETE SET NULL (this
+  // file imports no users table). The confirmation is written only by
+  // services/contacts/requesterConfirm.ts.
+  createdVia: text('created_via').$type<ContactCreatedVia>().notNull().default('unknown'),
+  requesterConfirmedBy: uuid('requester_confirmed_by'),
+  requesterConfirmedAt: timestamp('requester_confirmed_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 }, (table) => ({

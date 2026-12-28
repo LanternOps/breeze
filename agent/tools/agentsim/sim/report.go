@@ -2,11 +2,13 @@ package sim
 
 import (
 	"encoding/json"
-	"net/http"
 	"os"
 	"path/filepath"
 	"sort"
 	"time"
+
+	agentws "github.com/breeze-rmm/agent/internal/websocket"
+	"github.com/breeze-rmm/agent/internal/workspaceindex"
 )
 
 // ReportSchema identifies the run-report format W0c's perf workflow reads.
@@ -26,6 +28,10 @@ type Report struct {
 	Routes    []RouteReport `json:"routes"`
 	WS        WSReport      `json:"ws"`
 	Commands  CommandReport `json:"commands"`
+	// Ledger is omitted when the run saw no command and was to queue none.
+	Ledger *LedgerReport `json:"ledger,omitempty"`
+	// Reconcile is omitted when the run had no hello, replay or stored command.
+	Reconcile *ReconcileReport `json:"reconcile,omitempty"`
 
 	// Storm sections (W06): additive, omitted in plain runs.
 	Timeline *TimelineReport `json:"timeline,omitempty"`
@@ -48,6 +54,7 @@ type ReportConfig struct {
 	WSEnabled         bool               `json:"wsEnabled"`
 	AgentVersion      string             `json:"agentVersion"`
 	OSType            string             `json:"osType"`
+	CadenceProfile    string             `json:"cadenceProfile"`
 	CadenceSeconds    map[string]float64 `json:"cadenceSeconds"`
 	CommandsPerMinute float64            `json:"commandsPerMinute"`
 	Retry             RetryReport        `json:"retry"`
@@ -56,6 +63,7 @@ type ReportConfig struct {
 	LegacyRetryFraction float64            `json:"legacyRetryFraction,omitempty"`
 	PreW09Fraction      float64            `json:"preW09Fraction,omitempty"`
 	Gates               map[string]float64 `json:"gates,omitempty"`
+	Faults              *Faults            `json:"faults,omitempty"`
 }
 
 type AgentReport struct {
@@ -128,6 +136,68 @@ type CommandReport struct {
 	ResultsSent      map[string]uint64 `json:"resultsSent"`
 }
 
+type ReconcileReport struct {
+	Hellos        uint64            `json:"hellos"`
+	Requests      uint64            `json:"requests"`
+	Answered      uint64            `json:"answered"` // requests an answer was sent for
+	Answers       map[string]uint64 `json:"answers"`  // per command, always all four states, zero included
+	Resends       ResendReport      `json:"resends"`
+	FailFast      uint64            `json:"failFast"` // rows the server ended as not_received; read after the run
+	ResultReplays uint64            `json:"resultReplays"`
+	// ReconnectToResolutionMs runs to the server's acknowledgement of the result.
+	// UnresolvedAtRunEnd is how many it leaves out because none came: still owed
+	// when the run ended, lost with the store, or ended by the server alone
+	// (failFast, a timeout).
+	ReconnectToResolutionMs LatencyReport `json:"reconnectToResolutionMs"`
+	UnresolvedAtRunEnd      uint64        `json:"unresolvedAtRunEnd"`
+	Store                   StoreReport   `json:"store"`
+}
+
+type ResendReport struct {
+	Received uint64 `json:"received"`
+	Run      uint64 `json:"run"`
+	NotRun   uint64 `json:"notRun"` // ignored, a duplicate, or refused by a full queue
+}
+
+// StoreReport is modelled: nothing is written to disk. The two maxima are of
+// any one agent.
+type StoreReport struct {
+	Agents           uint64  `json:"agents"`
+	Commands         uint64  `json:"commands"`
+	MaxLogBytes      int64   `json:"maxLogBytes"`
+	MaxResultBytes   int64   `json:"maxResultBytes"`
+	Fsyncs           uint64  `json:"fsyncs"`
+	OpenFsyncs       uint64  `json:"openFsyncs"`       // of fsyncs, those that opened a store (start, restart)
+	FsyncsPerCommand float64 `json:"fsyncsPerCommand"` // without openFsyncs; 0 when no command
+}
+
+// reconcileReport is nil for a run with no hello, replay or stored command.
+func (r *Recorder) reconcileReport() *ReconcileReport {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	hellos := r.recFrames["hello"]
+	if hellos == 0 && r.resultReplays == 0 && r.store.Commands == 0 {
+		return nil
+	}
+	answers := map[string]uint64{}
+	for _, s := range []agentws.ReconcileState{
+		agentws.ReconcileRunning, agentws.ReconcileFinished, agentws.ReconcileNeverAccepted, agentws.ReconcileIndeterminate,
+	} {
+		answers[string(s)] = r.recAnswers[s]
+	}
+	store := r.store
+	if store.Commands > 0 { // never NaN, as in perAgentMinute
+		store.FsyncsPerCommand = float64(store.Fsyncs-store.OpenFsyncs) / float64(store.Commands)
+	}
+	return &ReconcileReport{
+		Hellos: hellos, Requests: r.recFrames["request"], Answered: r.recFrames["answer"], Answers: answers,
+		Resends:  ResendReport{Received: r.resendsRun + r.resendsNotRun, Run: r.resendsRun, NotRun: r.resendsNotRun},
+		FailFast: r.failFast, ResultReplays: r.resultReplays,
+		ReconnectToResolutionMs: latencyOf(r.reconnectResolution), UnresolvedAtRunEnd: r.unresolved,
+		Store: store,
+	}
+}
+
 func latencyOf(h *Histogram) LatencyReport {
 	return LatencyReport{Count: h.Count(), P50: h.Quantile(0.50), P95: h.Quantile(0.95), P99: h.Quantile(0.99), Max: h.MaxMs()}
 }
@@ -147,17 +217,21 @@ func perAgentMinute(n uint64, minutes float64) float64 {
 	return float64(n) / minutes
 }
 
-// onlyNotFound is true when a route was answered and every answer was 404.
-func onlyNotFound(counts map[int]uint64) bool {
-	if counts[http.StatusNotFound] == 0 {
-		return false
-	}
+// onlyBackedOff is true when a route was answered and every answer was one the
+// agent backs off from: 404 (module not loaded), or 503/403 (see
+// workspaceindex.ConfigPollBackoff).
+func onlyBackedOff(counts map[int]uint64) bool {
+	answered := false
 	for code, c := range counts {
-		if c > 0 && code != http.StatusNotFound {
+		if c == 0 {
+			continue
+		}
+		if _, backsOff := workspaceindex.ConfigPollBackoff(code, 0); !backsOff {
 			return false
 		}
+		answered = true
 	}
-	return true
+	return answered
 }
 
 type routeSnapshot struct {
@@ -184,7 +258,7 @@ func (r *Recorder) snapshotRoutes() map[string]routeSnapshot {
 // storm is nil for a plain run.
 func BuildReport(rec *Recorder, cfg Config, ended time.Time, started int, storm *StormInputs) Report {
 	routes := rec.snapshotRoutes()
-	model := ExpectedPerAgentMinute(cfg.Cadence, onlyNotFound(routes[RouteCrawlConfig].statusTotal))
+	model := ExpectedPerAgentMinute(cfg.Cadence, onlyBackedOff(routes[RouteCrawlConfig].statusTotal))
 	minutes, onlineAtOpen := rec.agentMinutes(ended)
 
 	windowEnd := rec.WindowClose
@@ -201,7 +275,7 @@ func BuildReport(rec *Recorder, cfg Config, ended time.Time, started int, storm 
 		Config: ReportConfig{
 			Agents: cfg.Agents, RampPerSecond: cfg.RampPerSecond, DurationSeconds: cfg.Duration.Seconds(),
 			WarmupSeconds: cfg.Warmup.Seconds(), StartMode: cfg.StartMode, WSEnabled: cfg.WSEnabled,
-			AgentVersion: cfg.AgentVersion, OSType: cfg.OSType, CadenceSeconds: cfg.Cadence.Seconds(),
+			AgentVersion: cfg.AgentVersion, OSType: cfg.OSType, CadenceProfile: cfg.CadenceProfile, CadenceSeconds: cfg.Cadence.Seconds(),
 			CommandsPerMinute: cfg.Commander.PerMinute,
 			Retry:             RetryReport{MaxRetries: cfg.Retry.MaxRetries, InitialDelaySeconds: cfg.Retry.InitialDelay.Seconds(), MaxDelaySeconds: cfg.Retry.MaxDelay.Seconds()},
 			StormFile:         cfg.StormPath, LegacyRetryFraction: cfg.LegacyRetryFraction, PreW09Fraction: cfg.PreW09Fraction, Gates: cfg.Gates.asMap(),
@@ -271,6 +345,14 @@ func BuildReport(rec *Recorder, cfg Config, ended time.Time, started int, storm 
 		ResultsSent: copyCounts(rec.resVia),
 	}
 	rec.mu.Unlock()
+	if l := rec.Ledger().Report(); l.Commands > 0 || cfg.Commander.PerMinute > 0 {
+		rep.Ledger = l
+		rec.setFailFast(l.Rows.NotReceived)
+	}
+	rep.Reconcile = rec.reconcileReport()
+	if cfg.Faults != (Faults{}) {
+		rep.Config.Faults = &cfg.Faults
+	}
 
 	if t := rec.Timeline(); t != nil {
 		runEndS := ended.Sub(rec.Start).Seconds()

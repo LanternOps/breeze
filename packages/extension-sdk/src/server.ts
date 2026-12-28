@@ -1,4 +1,4 @@
-import type { Hono } from 'hono';
+import type { Context, Hono } from 'hono';
 
 export interface ExtensionJobDefinition {
   name: string;
@@ -148,6 +148,14 @@ export interface ExtensionRuntimeContext {
   };
   /** Optional metered LLM invocation capability — older hosts may not provide it. */
   ai?: ExtensionAiContext;
+  /**
+   * The response the host's own error handler gives for `error` (for example
+   * a database saturation or statement timeout answered as 503), or undefined
+   * when the host has no specific answer. An extension's `app.onError`
+   * replaces the host's on its routes, so it should call this before its own
+   * fallback. Older hosts may not provide it.
+   */
+  errorResponse?(error: unknown, c: Context): Response | undefined;
 }
 
 export interface BreezeExtensionV1 {

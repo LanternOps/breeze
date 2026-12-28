@@ -130,6 +130,16 @@ describe('requireFreshMfaStepUp', () => {
     });
   });
 
+  it('returns the caller-chosen rejection status for an invalid code', async () => {
+    consumeMFAToken.mockResolvedValue(false);
+    const c = makeContext();
+    await requireFreshMfaStepUp(c, USER_ID, '000000', 'auth:mfa-stepup', { rejectionStatus: 400 });
+    expect(c.json).toHaveBeenCalledWith(
+      { error: 'Invalid credentials', message: 'Invalid credentials', code: 'invalid_credentials' },
+      400,
+    );
+  });
+
   it.each([
     {
       scope: 'organization',
@@ -158,6 +168,7 @@ describe('requireFreshMfaStepUp', () => {
       __body: {
         error: 'This MFA method is not permitted',
         message: 'This MFA method is not permitted',
+        code: 'mfa_method_not_permitted',
       },
       __status: 403,
     });
@@ -263,7 +274,7 @@ describe('requireFreshMfaStepUp', () => {
     // #4746: `message` mirrors `error` on both non-rejection bodies, because
     // the web profile form reads `data.message` only.
     expect(c.json).toHaveBeenCalledWith(
-      { error: 'Service temporarily unavailable', message: 'Service temporarily unavailable' },
+      { error: 'Service temporarily unavailable', message: 'Service temporarily unavailable', code: 'mfa_check_unavailable' },
       503,
     );
     expect(rateLimiter).not.toHaveBeenCalled();

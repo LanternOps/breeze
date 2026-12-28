@@ -11,7 +11,7 @@ import { join, relative, resolve } from 'path';
 import { MCP_COVERAGE } from '../services/mcpCoverage';
 import { aiTools } from '../services/aiToolNames';
 import '../services/aiTools';
-import { getAllRegisteredToolNames } from '../services/aiTools';
+import { getAllRegisteredToolNamesIncludingHidden } from '../services/aiTools';
 
 const ROUTES_DIR = resolve(__dirname, '../routes');
 const ROUTE_REGISTRATION = /\.(get|post|put|patch|delete)\(\s*['"`]/;
@@ -33,7 +33,7 @@ const FROZEN_GAPS: ReadonlySet<string> = new Set([
 
 describe('MCP_COVERAGE (route module → tool surface)', () => {
   const modules = walk(ROUTES_DIR);
-  const registered = new Set(getAllRegisteredToolNames());
+  const registered = new Set(getAllRegisteredToolNamesIncludingHidden());
 
   it('enumerates a realistic number of route modules', () => { expect(modules.length).toBeGreaterThan(120); });
 
@@ -53,6 +53,9 @@ describe('MCP_COVERAGE (route module → tool surface)', () => {
   });
   it('pins partnerSettingsInheritance.ts to its read tool (#9763; the tool_in_later_wave exemption is burned down)', () => {
     expect(MCP_COVERAGE['partnerSettingsInheritance.ts']).toEqual({ tools: ['get_partner_settings_inheritance'] });
+  });
+  it('covers seed series reads through query_backups (#14146)', () => {
+    expect(MCP_COVERAGE['backup/seedSeries.ts']).toEqual({ tools: ['query_backups'] });
   });
   it('every tool named exists in the registry, and tool entries are non-empty', () => {
     const bad: string[] = [];

@@ -134,8 +134,13 @@ Use **Clear filters** to reset all of the above, and **Refresh** to re-fetch the
    - **Removed IPs**: Matching active records are marked `isActive = false` with `deactivatedAt` set to the detection timestamp.
    - **Changed IPs (existing)**: If an active record already exists for the interface/IP/type combination, its metadata (assignment type, MAC, subnet, gateway, DNS) and `lastSeen` timestamp are updated.
    - **Changed IPs (new)**: New records are inserted with `firstSeen` and `lastSeen` set to the detection timestamp.
-   - **Current IPs**: All matching active records have their `lastSeen` timestamp refreshed.
+   - **Current IPs**: Matching active records have their `lastSeen` timestamp refreshed. A report with no changed or removed IPs skips the transaction and refreshes only records last seen more than 30 seconds earlier.
    - **Bootstrap**: If the device has no active IP history records but the agent reports `currentIPs`, all current IPs are treated as new records. This seeds the initial history for newly enrolled devices.
+   - **Active-record limit**: A device keeps at most 256 active records. When new addresses would pass that, the records seen least recently that the report does not name are deactivated; inactive records are then removed by the IP history retention job.
+
+   - **Daily new-record limit**: A device adds at most 2,000 new records per UTC day (`IP_HISTORY_MAX_NEW_ROWS_PER_DEVICE_PER_DAY`). Past that, a new address is written over the device's oldest inactive record instead of adding one, so the current addresses stay correct while older history is replaced. When the limit cannot be checked, records are written the same way.
+
+   The detection timestamp is the agent's `detectedAt`, but never later than the server's clock and never more than a day earlier; outside that range the server's time is used.
 
 </Steps>
 

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createOperatorTaskSchema, identityOffboardingInputSchema, type AiOperatorWorkflowDto } from '@breeze/shared';
+import { AI_AGENT_TOOL_ALLOWLIST_MAX, createOperatorTaskSchema, identityOffboardingInputSchema, type AiOperatorWorkflowDto } from '@breeze/shared';
 
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
 vi.mock('../../components/shared/Toast', () => ({ showToast: vi.fn() }));
@@ -7,7 +7,6 @@ vi.mock('../../components/shared/Toast', () => ({ showToast: vi.fn() }));
 import { fetchWithAuth } from '../../stores/auth';
 import { ActionError, runAction } from '../runAction';
 import {
-  AGENT_TOOL_ALLOWLIST_MAX,
   WorkflowsLoadError,
   addToolsToAgent,
   createOperatorTaskDraft,
@@ -180,7 +179,7 @@ describe('addToolsToAgent', () => {
   });
 
   it('refuses client-side, without truncating or sending, when the union would exceed the cap', async () => {
-    const full = Array.from({ length: AGENT_TOOL_ALLOWLIST_MAX }, (_, i) => `tool_${i}`);
+    const full = Array.from({ length: AI_AGENT_TOOL_ALLOWLIST_MAX }, (_, i) => `tool_${i}`);
     fetchMock.mockResolvedValueOnce(agentResponse(full));
     const err = await runAction({
       request: () => addToolsToAgent(AGENT, ['google_suspend_user']),

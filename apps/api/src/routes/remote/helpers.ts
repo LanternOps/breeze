@@ -22,6 +22,7 @@ import { RemoteSessionPromptPolicyError } from './consentGate';
 import { getRedis } from '../../services/redis';
 import { rateLimiter } from '../../services/rate-limit';
 import { markRequestAuditWritten } from '../../services/auditRequestTracking';
+import { stricterPromptConfig } from '../../services/remoteAccessRestriction';
 
 // ============================================
 // TURN CREDENTIAL GENERATION (RFC 5389 time-limited HMAC)
@@ -541,7 +542,9 @@ export interface RemoteSessionPromptConfig {
 // silently drop a consent requirement the device's policy may carry.
 export const DEFAULT_REMOTE_SESSION_PROMPT_CONFIG: RemoteSessionPromptConfig = {
   mode: 'notify',
-  consentUnavailableBehavior: 'proceed',
+  // Only consulted in consent mode; matches the policy default (block unless
+  // a policy explicitly chooses to proceed).
+  consentUnavailableBehavior: 'block',
   notifyOnEnd: true,
   showIndicator: true,
   identityLevel: 'name_email',
@@ -601,13 +604,45 @@ async function resolvePromptConfigInCurrentContext(
   if (!effective) {
     throw new RemoteSessionPromptPolicyError(deviceId, 'effective configuration did not resolve');
   }
-  const feature = effective.features?.remote_access;
-  if (!feature) {
-    // Positively established: the device resolved and no remote_access
-    // policy applies to it.
-    return { ...DEFAULT_REMOTE_SESSION_PROMPT_CONFIG };
-  }
+  return promptConfigFromEffective(deviceId, effective);
+}
 
+/**
+ * The prompt config a device gets from one resolved effective configuration:
+ * the winner's settings row (or the defaults when no remote_access policy
+ * applies), narrowed by a restrict-only row. Shared by the session start and
+ * by the views that show an administrator what the device gets. Reads in the
+ * caller's DB context; throws `RemoteSessionPromptPolicyError` when a row
+ * cannot be read. A synthesized defaults layer counts as no winner.
+ */
+export async function promptConfigFromEffective(
+  deviceId: string,
+  effective: {
+    features?: Record<string, { sourcePolicyId: string; sourceLevel?: string } | undefined>;
+    restrictOnlyFeatures?: Record<string, { sourcePolicyId: string } | undefined>;
+  },
+): Promise<RemoteSessionPromptConfig> {
+  const winner = effective.features?.remote_access;
+  const feature = winner && winner.sourceLevel !== 'default' ? winner : undefined;
+  // Positively established when absent: the device resolved and no
+  // remote_access policy applies to it.
+  const base = feature
+    ? await readPromptConfigForPolicy(deviceId, feature.sourcePolicyId)
+    : { ...DEFAULT_REMOTE_SESSION_PROMPT_CONFIG };
+
+  // A remote_access row from a device group keyed on fields the device reports
+  // about itself may only restrict: take the stricter prompt setting, field by
+  // field. Its settings are read the same way, and an unreadable one refuses
+  // the start like any other.
+  const restriction = effective.restrictOnlyFeatures?.remote_access;
+  if (!restriction) return base;
+  return stricterPromptConfig(base, await readPromptConfigForPolicy(deviceId, restriction.sourcePolicyId));
+}
+
+async function readPromptConfigForPolicy(
+  deviceId: string,
+  sourcePolicyId: string,
+): Promise<RemoteSessionPromptConfig> {
   // Find the remote_access feature link for the source policy, then read
   // the normalized settings row keyed on that link. The authoritative
   // values live in config_policy_remote_access_settings (the JSONB on the
@@ -631,7 +666,7 @@ async function resolvePromptConfigInCurrentContext(
     )
     .where(
       and(
-        eq(configPolicyEffectiveFeatureLinks.configPolicyId, feature.sourcePolicyId),
+        eq(configPolicyEffectiveFeatureLinks.configPolicyId, sourcePolicyId),
         eq(configPolicyEffectiveFeatureLinks.featureType, 'remote_access')
       )
     )
@@ -640,7 +675,7 @@ async function resolvePromptConfigInCurrentContext(
   if (!row) {
     throw new RemoteSessionPromptPolicyError(
       deviceId,
-      `remote_access feature link not found for policy ${feature.sourcePolicyId}`
+      `remote_access feature link not found for policy ${sourcePolicyId}`
     );
   }
 

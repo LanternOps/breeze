@@ -1,4 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import type { SQL } from 'drizzle-orm';
+import { PgDialect } from 'drizzle-orm/pg-core';
 
 // Controllable Drizzle chain mock (invoiceService.test.ts pattern): every
 // builder method returns the same chain; awaiting the chain yields the next
@@ -15,7 +17,7 @@ vi.mock('../db', () => {
   const makeChain = () => {
     const chain: Record<string, unknown> = {};
     const methods = [
-      'select', 'from', 'where', 'limit', 'orderBy', 'insert', 'values', 'returning', 'update', 'set',
+      'select', 'from', 'where', 'limit', 'offset', 'orderBy', 'insert', 'values', 'returning', 'update', 'set',
       'delete', 'for', 'innerJoin', 'leftJoin', 'onConflictDoNothing', 'onConflictDoUpdate', '$dynamic', 'execute'
     ];
     for (const m of methods) chain[m] = vi.fn(() => chain);
@@ -365,7 +367,7 @@ describe('updateCatalogItem price drivers', () => {
   });
 });
 
-describe('applyImportedPricingBySku (#3775 review #9 — importer duplicate-SKU recovery)', () => {
+describe('applyImportedPricing (#3775 review #9: importer duplicate-SKU recovery)', () => {
   beforeEach(() => { results.length = 0; vi.clearAllMocks(); });
 
   it('locks the owned item by SKU FOR UPDATE, upserts the requested sell-currency row + cost, returns item + full price book', async () => {
@@ -375,7 +377,7 @@ describe('applyImportedPricingBySku (#3775 review #9 — importer duplicate-SKU 
     queueResult([{ id: 'pr-eur', itemId: 'i1', currencyCode: 'EUR', unitPrice: '22.00' }]); // EUR upsert
     queueResult([{ id: 'i1', partnerId: 'p1', sku: 'CFQ7', costBasis: '18.50', costCurrency: 'EUR' }]); // item cost update
     queueResult([{ currencyCode: 'EUR', unitPrice: '22.00' }, { currencyCode: 'USD', unitPrice: '30.00' }]); // price book read
-    const res = await svc.applyImportedPricingBySku('CFQ7', { prices: [{ currencyCode: 'EUR', unitPrice: 22 }], costBasis: 18.5, costCurrency: 'EUR' }, actor);
+    const res = await svc.applyImportedPricing({ sku: 'CFQ7' }, { prices: [{ currencyCode: 'EUR', unitPrice: 22 }], costBasis: 18.5, costCurrency: 'EUR' }, actor);
     expect(mock.transaction).toHaveBeenCalledTimes(1);
     expect(mock.for).toHaveBeenCalledWith('update');
     expect(mock.for.mock.invocationCallOrder[0]!).toBeLessThan(mock.onConflictDoUpdate.mock.invocationCallOrder[0]!);
@@ -397,7 +399,7 @@ describe('applyImportedPricingBySku (#3775 review #9 — importer duplicate-SKU 
     queueResult([]); // existing price-book codes — none, so the USD row is ADDED
     queueResult([{ id: 'pr-usd', itemId: 'i1', currencyCode: 'USD', unitPrice: '22.00' }]); // upsert
     queueResult([{ currencyCode: 'USD', unitPrice: '22.00' }]);
-    const res = await svc.applyImportedPricingBySku('CFQ7', { unitPrice: 22 }, actor);
+    const res = await svc.applyImportedPricing({ sku: 'CFQ7' }, { unitPrice: 22 }, actor);
     expect(mock.values).toHaveBeenCalledWith(expect.objectContaining({ currencyCode: 'USD', unitPrice: '22.00' }));
     // #3812: the partner currency used to trigger a unit_price mirror UPDATE on
     // catalog_items. With no cost supplied there is now no catalog_items write at all.
@@ -412,7 +414,7 @@ describe('applyImportedPricingBySku (#3775 review #9 — importer duplicate-SKU 
     queueResult([{ currencyCode: 'USD' }]); // existing codes
     queueResult([{ id: 'pr-eur', itemId: 'i1', currencyCode: 'EUR', unitPrice: '22.00' }]);
     queueResult([{ currencyCode: 'EUR', unitPrice: '22.00' }]);
-    await svc.applyImportedPricingBySku('CFQ7', { prices: [{ currencyCode: 'EUR', unitPrice: 22 }], costBasis: null, costCurrency: undefined }, actor);
+    await svc.applyImportedPricing({ sku: 'CFQ7' }, { prices: [{ currencyCode: 'EUR', unitPrice: 22 }], costBasis: null, costCurrency: undefined }, actor);
     expect(mock.update).not.toHaveBeenCalled();
   });
 
@@ -425,7 +427,7 @@ describe('applyImportedPricingBySku (#3775 review #9 — importer duplicate-SKU 
     queueResult([{ currencyCode: 'EUR' }, { currencyCode: 'USD' }]); // EUR row already exists
     queueResult([{ id: 'i1', partnerId: 'p1', sku: 'CFQ7', costBasis: '18.50', costCurrency: 'EUR' }]); // cost update
     queueResult([{ currencyCode: 'EUR', unitPrice: '99.00' }, { currencyCode: 'USD', unitPrice: '30.00' }]);
-    const res = await svc.applyImportedPricingBySku('CFQ7', { prices: [{ currencyCode: 'EUR', unitPrice: 22 }], costBasis: 18.5, costCurrency: 'EUR' }, actor);
+    const res = await svc.applyImportedPricing({ sku: 'CFQ7' }, { prices: [{ currencyCode: 'EUR', unitPrice: 22 }], costBasis: 18.5, costCurrency: 'EUR' }, actor);
 
     // No price write at all.
     expect(mock.onConflictDoUpdate).not.toHaveBeenCalled();
@@ -442,8 +444,8 @@ describe('applyImportedPricingBySku (#3775 review #9 — importer duplicate-SKU 
     queueResult([{ currencyCode: 'USD' }]); // USD exists, EUR does not
     queueResult([{ id: 'pr-eur', itemId: 'i1', currencyCode: 'EUR', unitPrice: '22.00' }]); // EUR upsert only
     queueResult([{ currencyCode: 'EUR', unitPrice: '22.00' }, { currencyCode: 'USD', unitPrice: '30.00' }]);
-    const res = await svc.applyImportedPricingBySku(
-      'CFQ7', { prices: [{ currencyCode: 'EUR', unitPrice: 22 }, { currencyCode: 'USD', unitPrice: 25 }] }, actor);
+    const res = await svc.applyImportedPricing(
+      { sku: 'CFQ7' }, { prices: [{ currencyCode: 'EUR', unitPrice: 22 }, { currencyCode: 'USD', unitPrice: 25 }] }, actor);
 
     expect(mock.values).toHaveBeenCalledWith(expect.objectContaining({ currencyCode: 'EUR', unitPrice: '22.00' }));
     expect(mock.values).not.toHaveBeenCalledWith(expect.objectContaining({ currencyCode: 'USD' }));
@@ -455,7 +457,7 @@ describe('applyImportedPricingBySku (#3775 review #9 — importer duplicate-SKU 
   it('refuses an unrepresentable price (JPY 22.5) after the lock and before any write', async () => {
     queueResult([{ id: 'i1', partnerId: 'p1', sku: 'CFQ7', costBasis: null, costCurrency: 'USD' }]);
     queueResult([{ currencyCode: 'USD' }]);
-    await expect(svc.applyImportedPricingBySku('CFQ7', { prices: [{ currencyCode: 'JPY', unitPrice: 22.5 }] }, actor))
+    await expect(svc.applyImportedPricing({ sku: 'CFQ7' }, { prices: [{ currencyCode: 'JPY', unitPrice: 22.5 }] }, actor))
       .rejects.toMatchObject({ status: 400, code: 'PRICE_NOT_REPRESENTABLE' });
     expect(mock.insert).not.toHaveBeenCalled();
     expect(mock.update).not.toHaveBeenCalled();
@@ -463,7 +465,168 @@ describe('applyImportedPricingBySku (#3775 review #9 — importer duplicate-SKU 
 
   it('404s when the partner owns no item with that SKU', async () => {
     queueResult([]);
-    await expect(svc.applyImportedPricingBySku('nope', { unitPrice: 1 }, actor))
+    await expect(svc.applyImportedPricing({ sku: 'nope' }, { unitPrice: 1 }, actor))
       .rejects.toMatchObject({ status: 404, code: 'ITEM_NOT_FOUND' });
+  });
+
+  // #12527: a Pax8 re-import finds the item through its product mapping, so the
+  // item can still carry the pre-#12524 JSON-string SKU and must be moved to the real one.
+  it('by item id: moves the item to the new SKU when no other item holds it, in the same update as the feed cost', async () => {
+    queueResult([{ id: 'i1', partnerId: 'p1', sku: '{"sku":"CFQ7"}', costBasis: '10.00', costCurrency: 'USD' }]); // lock by id
+    queueResult([{ currencyCode: 'USD' }]); // partner currency
+    queueResult([]); // no other item holds CFQ7
+    queueResult([{ currencyCode: 'USD' }]); // existing price-book codes
+    queueResult([{ id: 'pr-eur', itemId: 'i1', currencyCode: 'EUR', unitPrice: '22.00' }]); // EUR upsert
+    queueResult([{ id: 'i1', partnerId: 'p1', sku: 'CFQ7', costBasis: '18.50', costCurrency: 'EUR' }]); // item update
+    queueResult([{ currencyCode: 'EUR', unitPrice: '22.00' }, { currencyCode: 'USD', unitPrice: '30.00' }]);
+    const res = await svc.applyImportedPricing(
+      { itemId: 'i1', sku: 'CFQ7', replacesSku: '{"sku":"CFQ7"}' }, { prices: [{ currencyCode: 'EUR', unitPrice: 22 }], costBasis: 18.5, costCurrency: 'EUR' }, actor);
+
+    expect(mock.for).toHaveBeenCalledWith('update');
+    expect(mock.for.mock.invocationCallOrder[0]!).toBeLessThan(mock.onConflictDoUpdate.mock.invocationCallOrder[0]!);
+    expect(mock.update).toHaveBeenCalledTimes(1);
+    expect(mock.set).toHaveBeenCalledWith(expect.objectContaining({ sku: 'CFQ7', costBasis: '18.50', costCurrency: 'EUR' }));
+    expect(res).toMatchObject({ id: 'i1', sku: 'CFQ7', costBasis: '18.50' });
+    expect(res.pricingApplied).toEqual({ added: ['EUR'], preserved: [] });
+  });
+
+  it('by item id: keeps the current SKU when another item already holds the new one, still applies pricing, does not throw', async () => {
+    queueResult([{ id: 'i1', partnerId: 'p1', sku: '{"sku":"CFQ7"}', costBasis: null, costCurrency: 'USD' }]);
+    queueResult([{ currencyCode: 'USD' }]);
+    queueResult([{ id: 'i2' }]); // CFQ7 already belongs to another item
+    queueResult([]); // no price rows yet
+    queueResult([{ id: 'pr-usd', itemId: 'i1', currencyCode: 'USD', unitPrice: '22.00' }]);
+    queueResult([{ id: 'i1', partnerId: 'p1', sku: '{"sku":"CFQ7"}', costBasis: '18.50', costCurrency: 'USD' }]);
+    queueResult([{ currencyCode: 'USD', unitPrice: '22.00' }]);
+    const res = await svc.applyImportedPricing(
+      { itemId: 'i1', sku: 'CFQ7', replacesSku: '{"sku":"CFQ7"}' }, { unitPrice: 22, costBasis: 18.5, costCurrency: 'USD' }, actor);
+
+    expect(mock.set).toHaveBeenCalledWith(expect.objectContaining({ costBasis: '18.50', costCurrency: 'USD' }));
+    expect(mock.set).not.toHaveBeenCalledWith(expect.objectContaining({ sku: expect.anything() }));
+    expect(res).toMatchObject({ id: 'i1', sku: '{"sku":"CFQ7"}' });
+    expect(res.pricingApplied).toEqual({ added: ['USD'], preserved: [] });
+  });
+
+  it('by item id with no SKU in the import: leaves the SKU alone and skips the SKU check', async () => {
+    queueResult([{ id: 'i1', partnerId: 'p1', sku: 'KEEP', costBasis: null, costCurrency: 'USD' }]);
+    queueResult([{ currencyCode: 'USD' }]);
+    queueResult([]); // existing price-book codes (the SKU check would have consumed this)
+    queueResult([{ id: 'pr-usd', itemId: 'i1', currencyCode: 'USD', unitPrice: '22.00' }]);
+    queueResult([{ currencyCode: 'USD', unitPrice: '22.00' }]);
+    const res = await svc.applyImportedPricing({ itemId: 'i1', sku: null, replacesSku: null }, { unitPrice: 22 }, actor);
+
+    expect(mock.update).not.toHaveBeenCalled();
+    expect(res).toMatchObject({ id: 'i1', sku: 'KEEP' });
+    expect(res.pricingApplied).toEqual({ added: ['USD'], preserved: [] });
+  });
+
+  it('by item id: a SKU the partner edited by hand is not the one to replace, so it stays while the feed cost and price still land', async () => {
+    queueResult([{ id: 'i1', partnerId: 'p1', sku: 'MY-CUSTOM', costBasis: '10.00', costCurrency: 'USD' }]); // lock by id
+    queueResult([{ currencyCode: 'USD' }]); // partner currency
+    queueResult([]); // existing price-book codes: none (a SKU check, had it run, would have read this as "CFQ7 is free")
+    queueResult([{ id: 'pr-eur', itemId: 'i1', currencyCode: 'EUR', unitPrice: '22.00' }]); // EUR upsert
+    queueResult([{ id: 'i1', partnerId: 'p1', sku: 'MY-CUSTOM', costBasis: '18.50', costCurrency: 'EUR' }]); // cost update
+    queueResult([{ currencyCode: 'EUR', unitPrice: '22.00' }]);
+    const res = await svc.applyImportedPricing(
+      { itemId: 'i1', sku: 'CFQ7', replacesSku: '{"sku":"CFQ7"}' }, { prices: [{ currencyCode: 'EUR', unitPrice: 22 }], costBasis: 18.5, costCurrency: 'EUR' }, actor);
+
+    expect(mock.set).not.toHaveBeenCalledWith(expect.objectContaining({ sku: expect.anything() }));
+    expect(mock.set).toHaveBeenCalledWith(expect.objectContaining({ costBasis: '18.50', costCurrency: 'EUR' }));
+    expect(res).toMatchObject({ id: 'i1', sku: 'MY-CUSTOM', costBasis: '18.50' });
+    expect(res.pricingApplied).toEqual({ added: ['EUR'], preserved: [] });
+  });
+});
+
+describe('listCatalogItemsPage', () => {
+  const chain = db as unknown as Record<'where' | 'orderBy' | 'limit' | 'offset', Mock>;
+  const dialect = new PgDialect();
+  const text = (node: unknown) => dialect.sqlToQuery(node as SQL);
+  beforeEach(() => { vi.clearAllMocks(); results.length = 0; });
+
+  const page = async (query: Record<string, unknown>) => {
+    queueResult([{ total: 230 }]);
+    queueResult([{ id: 'i51' }]);
+    return svc.listCatalogItemsPage({ limit: 50, page: 2, ...query } as never, actor);
+  };
+
+  it('counts and pages one and the same filter, and searches name and SKU', async () => {
+    const out = await page({ search: ' lap_9 ', isActive: true });
+    expect(out).toEqual({ rows: [{ id: 'i51' }], total: 230 });
+    expect(chain.limit).toHaveBeenCalledWith(50);
+    expect(chain.offset).toHaveBeenCalledWith(50);
+    const [counted, listed] = chain.where.mock.calls.map((c) => text(c[0]));
+    expect(counted).toEqual(listed);
+    expect(listed!.sql.match(/ilike/gi)).toHaveLength(2);
+    // Trimmed, and the wildcard in the term is a character.
+    expect(listed!.params.filter((v) => v === '%lap\\_9%')).toHaveLength(2);
+    expect(listed!.params).toContain('p1');
+  });
+
+  it.each([
+    [{}, /lower\(catalog_items\.name\) ASC NULLS LAST/],
+    [{ sort: 'name', dir: 'desc' }, /lower\(catalog_items\.name\) DESC NULLS LAST/],
+    [{ sort: 'unitPrice', dir: 'desc' }, /unit_price[\s\S]*currency_code[\s\S]*DESC NULLS LAST/],
+    [{ sort: 'margin', dir: 'asc' }, /cost_basis[\s\S]*NULLIF[\s\S]*ASC NULLS LAST/],
+  ])('orders the whole catalog by %j and breaks ties by id', async (query, expected) => {
+    await page(query);
+    const [order, tie] = chain.orderBy.mock.calls.at(-1)!;
+    expect(text(order).sql).toMatch(expected);
+    expect(tie).toBeDefined();
+  });
+});
+
+describe('getCatalogItem', () => {
+  it('names the components of a bundle', async () => {
+    results.length = 0;
+    queueResult([{ id: 'b1', partnerId: 'p1', isBundle: true }]);
+    queueResult([]);
+    queueResult([]);
+    queueResult([{ componentItemId: 'c1', componentName: 'Archived part' }]);
+    const detail = await svc.getCatalogItem('b1', actor);
+    expect(detail.components).toEqual([{ componentItemId: 'c1', componentName: 'Archived part' }]);
+    const columns = mock.select.mock.calls.at(-1)![0] as Record<string, unknown>;
+    expect(columns).toHaveProperty('componentName');
+  });
+});
+
+describe('listCatalogItems search', () => {
+  beforeEach(() => { results.length = 0; vi.clearAllMocks(); });
+
+  const whereSql = async (query: Partial<Parameters<typeof svc.listCatalogItems>[0]>) => {
+    queueResult([]);
+    await svc.listCatalogItems({ limit: 50, ...query }, actor);
+    const where = (db as unknown as { where: Mock }).where.mock.calls[0]![0] as SQL;
+    return new PgDialect().sqlToQuery(where);
+  };
+
+  it('finds an item by name or SKU, always inside the partner', async () => {
+    const { sql, params } = await whereSql({ search: 'NV-1', isActive: true });
+    expect(sql).toMatch(/"catalog_items"\."partner_id" = \$1 and .*\("catalog_items"\."name" ilike \$\d+ or "catalog_items"\."sku" ilike \$\d+\)/);
+    expect(params).toEqual(['p1', true, '%NV-1%', '%NV-1%']);
+  });
+
+  it('escapes the wildcards %, _ and \\', async () => {
+    const { params } = await whereSql({ search: '50%_\\' });
+    expect(params).toEqual(['p1', '%50\\%\\_\\\\%', '%50\\%\\_\\\\%']);
+  });
+
+  it('ranks an exact name or SKU first only for order=relevance', async () => {
+    const orderSql = async (query: Partial<Parameters<typeof svc.listCatalogItems>[0]>) => {
+      vi.clearAllMocks();
+      queueResult([]);
+      await svc.listCatalogItems({ limit: 50, ...query }, actor);
+      return (db as unknown as { orderBy: Mock }).orderBy.mock.calls[0]!.map((o) => new PgDialect().sqlToQuery(o as SQL));
+    };
+    const ranked = await orderSql({ search: 'do_k', order: 'relevance' });
+    expect(ranked).toHaveLength(3);
+    expect(ranked[0]!.sql).toMatch(/^CASE\s+WHEN lower/);
+    expect(ranked[0]!.params).toEqual(['do_k', 'do_k', 'do\\_k%', 'do\\_k%']);
+    expect(await orderSql({ search: 'do_k' })).toHaveLength(1);
+    expect(await orderSql({ order: 'relevance' })).toHaveLength(1);
+  });
+
+  it('adds no name or SKU condition without a search', async () => {
+    const { sql } = await whereSql({});
+    expect(sql).not.toContain('ilike');
   });
 });

@@ -49,6 +49,7 @@ import {
   updateFlowDraft,
   validateFlowDraftDocument,
 } from './api';
+import { loadErrorFromThrown } from '../shared/states/loadError';
 
 function json(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -64,6 +65,18 @@ beforeEach(() => {
 });
 
 describe('flow run reads', () => {
+  it('listFlowRuns pages by cursor and can leave the header organization out', async () => {
+    const page = { runs: [], total: 7, newer: 2, startCursor: 'a', nextCursor: 'b' };
+    mocks.fetchWithAuth.mockImplementation(async () => json(200, page));
+    expect(await listFlowRuns('f1', { limit: 50, cursor: 'c' })).toEqual(page);
+    expect(mocks.fetchWithAuth).toHaveBeenLastCalledWith('/flows/f1/runs?limit=50&cursor=c');
+    mocks.fetchWithAuth.mockImplementation(async () => json(200, { runs: [], total: null, newer: null, startCursor: null, nextCursor: null }));
+    expect(await listFlowRuns('f1', { cursor: 'c', skipCount: true })).toMatchObject({ total: null, newer: null });
+    expect(mocks.fetchWithAuth).toHaveBeenLastCalledWith('/flows/f1/runs?cursor=c&skipCount=true');
+    await listFlowRuns('f1', { allOrgs: true });
+    expect(mocks.fetchWithAuth).toHaveBeenLastCalledWith('/flows/f1/runs', { orgIdOverride: null });
+  });
+
   it('listFlowRuns builds the query string against /flows/:id/runs', async () => {
     mocks.fetchWithAuth.mockResolvedValue(json(200, { runs: [], total: 0 }));
     await listFlowRuns('f1', { status: 'running', orgId: 'o1', limit: 25, offset: 50 });
@@ -85,6 +98,13 @@ describe('flow run reads', () => {
   it('a failed read throws an ActionError carrying the status', async () => {
     mocks.fetchWithAuth.mockResolvedValue(json(404, { error: 'not found' }));
     await expect(getFlowRun('missing')).rejects.toMatchObject({ name: 'ActionError', status: 404 });
+  });
+
+  it('a failed read keeps the answer, so the page can show its message and tell a timeout from a fault', async () => {
+    const body = { error: 'The query took too long', code: 'DB_STATEMENT_TIMEOUT' };
+    mocks.fetchWithAuth.mockResolvedValue(json(503, body));
+    const failed = await getFlowRun('r1').catch((err: unknown) => err);
+    expect(loadErrorFromThrown(failed)).toEqual({ kind: 'timeout', message: 'The query took too long', retryable: true });
   });
 });
 
@@ -420,7 +440,9 @@ describe('flows completion W01e: draft create, update, delete and validate clien
     mocks.fetchWithAuth.mockResolvedValueOnce(json(409, { error: 'flow_not_draft' }));
     await expect(deleteFlowDraft('f1', 1)).rejects.toBeInstanceOf(ActionError);
     expect(mocks.showToast.mock.calls.map(([arg]) => arg.type)).toEqual(['error', 'error']);
-    expect(mocks.showToast.mock.calls[0][0].message).toBe(lookup('enable.versionConflict'));
+    // Its own words: "before enabling" is no advice for a delete.
+    expect(lookup('detail.deleteVersionConflict')).toEqual(expect.any(String));
+    expect(mocks.showToast.mock.calls[0][0].message).toBe(lookup('detail.deleteVersionConflict'));
   });
 
   it('an unmapped save failure is toasted', async () => {

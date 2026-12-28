@@ -15,10 +15,10 @@ const TONE_BY_STATUS: Record<string, Tone> = {
 };
 
 const TONE_CLASS: Record<Tone, string> = {
-  verified: 'border-success/40 bg-success/10 text-success',
+  verified: 'border-success/40 bg-success/10 text-success-ink',
   checking: 'border-muted-foreground/30 bg-muted text-muted-foreground',
-  unverified: 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-400',
-  failed: 'border-destructive/40 bg-destructive/10 text-destructive',
+  unverified: 'border-warning/40 bg-warning/10 text-warning-ink',
+  failed: 'border-destructive/40 bg-destructive/10 text-destructive-ink',
 };
 
 /** The badge tone (and so the `snapshotIntegrityBadge.*` key) for a status; null when unknown. */
