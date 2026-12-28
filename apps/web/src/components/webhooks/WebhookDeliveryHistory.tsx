@@ -65,7 +65,11 @@ type WebhookDeliveryHistoryProps = {
   total?: number;
   /** The way to the other pages, drawn under the table. */
   pager?: ReactNode;
+  /** Another page is being read: these rows are the former ones. */
+  busy?: boolean;
   onRetry?: (delivery: WebhookDelivery) => void | Promise<void>;
+  /** A retry was sent and its delivery is not read yet; turns every Retry off. */
+  retryLocked?: boolean;
   timezone?: string;
   showOrganization?: boolean;
   /** Why no delivery can be retried now; turns every Retry off. */
@@ -132,7 +136,9 @@ export default function WebhookDeliveryHistory({
   deliveries,
   total = deliveries.length,
   pager,
+  busy = false,
   onRetry,
+  retryLocked = false,
   timezone,
   showOrganization = false,
   retryDisabledReason,
@@ -161,7 +167,7 @@ export default function WebhookDeliveryHistory({
       </div>
 
       <div className="mt-6 rounded-md border">
-      <div className="overflow-x-auto">
+      <div className={cn('overflow-x-auto', busy && 'opacity-60')} aria-busy={busy}>
         <table className="min-w-full divide-y">
           <thead className="bg-muted/40">
             <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
@@ -234,7 +240,7 @@ export default function WebhookDeliveryHistory({
                       <button
                         type="button"
                         onClick={() => handleRetry(delivery)}
-                        disabled={delivery.status !== 'failed' || isRetrying || Boolean(retryDisabledReason)}
+                        disabled={delivery.status !== 'failed' || isRetrying || busy || retryLocked || Boolean(retryDisabledReason)}
                         className="inline-flex h-8 items-center gap-1 rounded-md border px-2 text-xs font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         <RotateCcw className="h-3.5 w-3.5" />

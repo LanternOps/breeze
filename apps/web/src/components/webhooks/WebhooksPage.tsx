@@ -14,7 +14,7 @@ import { Trans, useTranslation } from 'react-i18next';
 import { Dialog } from '../shared/Dialog';
 import { PageHeader } from '../shared/PageHeader';
 import { ErrorState, StateRegion } from '../shared/states';
-import { ListPager } from '../shared/list/ListPager';
+import { lastPage, ListPager } from '../shared/list/ListPager';
 import { parsePagedAnswer, shownPage, usePagedRead, type PagedAnswer } from '../shared/list/usePagedRead';
 import { fetchAllPages } from '@/lib/fetchAllPages';
 import { webhookEventLabel } from './webhookEventLabel';
@@ -161,6 +161,27 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
   );
   const deliveries = useMemo(() => history.answer?.data.map(normalizeDelivery) ?? [], [history.answer]);
   const reloadDeliveries = history.reload;
+  const deliveriesTotal = history.answer?.pagination.total ?? 0;
+  // The page lost its rows since it was counted: that is no empty history. It
+  // counts as loading, also while the earlier page is read.
+  const deliveriesGone = history.answer !== null && deliveries.length === 0 && deliveriesTotal > 0
+    && (deliveriesPage > 1 || history.loading);
+  useEffect(() => {
+    if (!deliveriesGone || history.loading) return;
+    setChosenPage({
+      webhookId: activeWebhookId,
+      page: Math.min(deliveriesPage - 1, lastPage(deliveriesTotal, DELIVERIES_PER_PAGE)),
+    });
+  }, [deliveriesGone, history.loading, activeWebhookId, deliveriesPage, deliveriesTotal]);
+
+  // The server keeps the failed delivery and adds a new one, so the old row
+  // could be sent again. Retry stays off while one is sent (no `readBefore`),
+  // and then until an answer other than `readBefore` is there.
+  const [retryLock, setRetryLock] = useState<{ webhookId: string; readBefore?: unknown } | null>(null);
+  const historyAnswerRef = useRef<unknown>(null);
+  historyAnswerRef.current = history.answer;
+  const retryLocked = retryLock !== null && retryLock.webhookId === activeWebhookId
+    && (!('readBefore' in retryLock) || retryLock.readBefore === history.answer);
 
   const activeWebhook = useMemo(
     () => webhooks.find(webhook => webhook.id === activeWebhookId) ?? null,
@@ -173,17 +194,28 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
     setTestEvent(prev => (activeWebhook.events?.includes(prev) ? prev : defaultEvent));
   }, [activeWebhook]);
 
+  // Counts what the user opened: a save or a deletion that finishes later must
+  // not close a form that was opened since, or write into it.
+  const openSeq = useRef(0);
+  const nextOpenSeq = () => {
+    openSeq.current += 1;
+    setSubmitting(false);
+  };
+
   const handleCreate = () => {
+    nextOpenSeq();
     setSelectedWebhook(null);
     setModalMode('create');
   };
 
   const handleEdit = (webhook: Webhook) => {
+    nextOpenSeq();
     setSelectedWebhook(webhook);
     setModalMode('edit');
   };
 
   const handleDelete = (webhook: Webhook) => {
+    nextOpenSeq();
     setSelectedWebhook(webhook);
     setModalMode('delete');
   };
@@ -247,6 +279,7 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
   };
 
   const handleCloseModal = () => {
+    nextOpenSeq();
     setModalMode('closed');
     setSelectedWebhook(null);
   };
@@ -319,6 +352,7 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
   };
 
   const handleSubmit = async (values: WebhookFormValues) => {
+    const seq = openSeq.current;
     setSubmitting(true);
     setError(undefined);
 
@@ -348,23 +382,24 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
       });
 
       await fetchWebhooks({ quiet: true });
-      handleCloseModal();
+      if (seq === openSeq.current) handleCloseModal();
     } catch (err) {
       // runAction toasted the failure; also keep the inline message inside the
       // still-open form modal so it sits next to the fields being edited.
       if (err instanceof ActionError) {
-        if (err.status !== 401) setError(err.message);
+        if (err.status !== 401 && seq === openSeq.current) setError(err.message);
       } else {
         handleActionError(err, t('longTail.webhooks.WebhooksPage.errors.saveWebhook'));
       }
     } finally {
-      setSubmitting(false);
+      if (seq === openSeq.current) setSubmitting(false);
     }
   };
 
   const handleConfirmDelete = async () => {
     if (!selectedWebhook) return;
 
+    const seq = openSeq.current;
     setSubmitting(true);
     try {
       await runAction({
@@ -378,7 +413,7 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
       });
 
       await fetchWebhooks({ quiet: true });
-      handleCloseModal();
+      if (seq === openSeq.current) handleCloseModal();
     } catch (err) {
       // The page error banner is hidden while any modal is open (#3531), so
       // runAction's toast is the feedback; the delete modal stays open on a
@@ -387,18 +422,19 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
       // the modal and refetch instead of leaving a stale row on screen (sweep A2).
       if (err instanceof ActionError && err.status === 404) {
         await fetchWebhooks({ quiet: true });
-        handleCloseModal();
+        if (seq === openSeq.current) handleCloseModal();
         return;
       }
       handleActionError(err, t('longTail.webhooks.WebhooksPage.errors.deleteWebhook'));
     } finally {
-      setSubmitting(false);
+      if (seq === openSeq.current) setSubmitting(false);
     }
   };
 
   const handleRetryDelivery = async (delivery: WebhookDelivery) => {
-    if (!activeWebhookId) return;
+    if (!activeWebhookId || retryLocked) return;
 
+    setRetryLock({ webhookId: activeWebhookId });
     try {
       await runAction({
         request: () =>
@@ -411,8 +447,15 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
         onUnauthorized: handleSessionExpired,
       });
 
-      if (activeWebhookIdRef.current === activeWebhookId) reloadDeliveries();
+      const readBefore = historyAnswerRef.current;
+      setRetryLock(lock => (lock?.webhookId === activeWebhookId ? { webhookId: activeWebhookId, readBefore } : lock));
+      if (activeWebhookIdRef.current === activeWebhookId) {
+        // The retry is the newest delivery.
+        setChosenPage({ webhookId: activeWebhookId, page: 1 });
+        reloadDeliveries();
+      }
     } catch (err) {
+      setRetryLock(lock => (lock?.webhookId === activeWebhookId ? null : lock));
       // A message only: the history that was read is still true.
       handleActionError(err, t('longTail.webhooks.WebhooksPage.errors.retryDelivery'));
     }
@@ -591,7 +634,7 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
                 onRetry={history.error.retryable ? reloadDeliveries : undefined}
                 testId="webhook-deliveries-error"
               />
-            ) : !history.answer ? (
+            ) : !history.answer || deliveriesGone ? (
               <div className="flex items-center justify-center rounded-lg border bg-card p-6 shadow-xs">
                 <div className="text-center">
                   <div className="mx-auto h-6 w-6 animate-spin rounded-full border-2 border-primary border-t-transparent" />
@@ -602,14 +645,16 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
               <WebhookDeliveryHistory
                 showOrganization={Boolean(activeWebhook.partnerId)}
                 deliveries={deliveries}
-                total={history.answer.pagination.total}
+                total={deliveriesTotal}
+                busy={history.loading}
+                retryLocked={retryLocked}
                 // Beyond the first page it stays, also over few rows: it leads back to the last page.
-                pager={(history.answer.pagination.total > DELIVERIES_PER_PAGE || deliveriesPage > 1) && (
+                pager={(deliveriesTotal > DELIVERIES_PER_PAGE || deliveriesPage > 1) && (
                   <ListPager
-                    page={shownPage(deliveriesPage, DELIVERIES_PER_PAGE, history.answer.pagination.total, history.loading)}
+                    page={shownPage(deliveriesPage, DELIVERIES_PER_PAGE, deliveriesTotal, history.loading)}
                     pageSize={DELIVERIES_PER_PAGE}
                     pageSizes={[DELIVERIES_PER_PAGE]}
-                    total={history.answer.pagination.total}
+                    total={deliveriesTotal}
                     pageRowCount={deliveries.length}
                     onPageChange={page => setChosenPage({ webhookId: activeWebhookId, page })}
                     onPageSizeChange={() => {}}

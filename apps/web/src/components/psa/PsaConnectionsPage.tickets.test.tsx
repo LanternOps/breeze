@@ -1,5 +1,5 @@
 import '@/lib/i18n';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import PsaConnectionsPage from './PsaConnectionsPage';
 import { fetchWithAuth } from '../../stores/auth';
@@ -143,6 +143,38 @@ describe('PSA alert tickets when something changes', () => {
     await waitFor(() => expect(ticketReads().filter((url) => url.includes('page=1&'))).toHaveLength(2));
     expect(await screen.findByText('CW-25')).toBeInTheDocument();
     expect(screen.queryByText('No PSA tickets')).toBeNull();
+  });
+
+  it.each([
+    ['the total is smaller', 25],
+    ['the total still counts them', 26],
+  ])('never says that nothing matches while it goes back from a page without rows (%s)', async (_case, total) => {
+    tickets = tickets.slice(0, 26);
+    render(<PsaConnectionsPage />);
+    await screen.findByText('CW-1');
+    const base = fetchMock.getMockImplementation()!;
+    const waiting: Array<() => void> = [];
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (/tickets\?page=2/.test(url)) return json({ data: [], pagination: { total }, counts: { created: total } });
+      if (/tickets\?page=1&/.test(url)) await new Promise<void>((resolve) => { waiting.push(resolve); });
+      return base(input, init);
+    });
+    const emptyTexts: string[] = [];
+    const seen = new MutationObserver(() => {
+      if (screen.queryByText('No PSA tickets')) emptyTexts.push('No PSA tickets');
+      if (screen.queryByText(/matches? your search/)) emptyTexts.push('no match');
+    });
+    seen.observe(document.body, { subtree: true, childList: true, characterData: true });
+    fireEvent.click(screen.getByTestId('psa-tickets-pager-next'));
+    await waitFor(() => expect(waiting).toHaveLength(1));
+    // The skeleton is drawn after a short wait; the list itself is gone at once.
+    expect(screen.queryByTestId('psa-tickets')).toBeNull();
+    expect(await screen.findByTestId('psa-tickets-loading')).toBeInTheDocument();
+    await act(async () => { waiting.forEach((answer) => answer()); });
+    expect(await screen.findByText('CW-25')).toBeInTheDocument();
+    seen.disconnect();
+    expect(emptyTexts).toEqual([]);
   });
 
   it('keeps the page and the status after a connection was paused, and reads the tickets again once', async () => {

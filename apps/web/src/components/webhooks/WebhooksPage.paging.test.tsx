@@ -1,5 +1,5 @@
 import '../../lib/i18n';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const fetchWithAuth = vi.hoisted(() => vi.fn());
@@ -86,6 +86,61 @@ describe('WebhooksPage with more webhooks than one answer holds', () => {
   });
 });
 
+describe('WebhooksPage list that fails after its first page', () => {
+  it('says so and shows no part of the list as if it were all, and Try again reads every page', async () => {
+    hooks = Array.from({ length: 130 }, (_, i) => hook(i + 1));
+    const base = fetchWithAuth.getMockImplementation()!;
+    let fail = true;
+    fetchWithAuth.mockImplementation((url: string, init?: RequestInit) =>
+      fail && /^\/webhooks\?.*page=2/.test(url) ? json({ error: 'boom' }, 500) : base(url, init));
+    render(<WebhooksPage />);
+    expect(await screen.findByText('Failed to fetch webhooks')).toBeInTheDocument();
+    expect(screen.queryByText(/of 100 webhooks/)).toBeNull();
+    expect(screen.queryByText('https://hooks.example.com/1')).toBeNull();
+    fail = false;
+    fireEvent.click(screen.getByRole('button', { name: /try again/i }));
+    expect(await screen.findByText('130 of 130 webhooks')).toBeInTheDocument();
+  });
+
+  it('keeps the whole list when a later read fails on page 2', async () => {
+    hooks = Array.from({ length: 130 }, (_, i) => hook(i + 1));
+    render(<WebhooksPage />);
+    await screen.findByText('130 of 130 webhooks');
+    const testButton = await screen.findByRole('button', { name: /^test webhook$/i });
+    const base = fetchWithAuth.getMockImplementation()!;
+    fetchWithAuth.mockImplementation((url: string, init?: RequestInit) =>
+      /^\/webhooks\?.*page=2/.test(url) ? json({ error: 'boom' }, 500) : base(url, init));
+    fireEvent.click(testButton);
+    expect(await screen.findByText('Failed to fetch webhooks')).toBeInTheDocument();
+    expect(screen.getByText('130 of 130 webhooks')).toBeInTheDocument();
+  });
+});
+
+describe('WebhooksPage form opened while the former one is still saved', () => {
+  it('stays open with its text when the save finishes', async () => {
+    render(<WebhooksPage />);
+    await screen.findByText('Relay 2');
+    const edit = (n: number) => fireEvent.click(within(screen.getByText(`https://hooks.example.com/${n}`, { selector: 'td *, td' }).closest('tr')!).getByRole('button', { name: /edit/i }));
+    edit(1);
+    const base = fetchWithAuth.getMockImplementation()!;
+    const waiting: Array<() => void> = [];
+    fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (/^\/webhooks\?/.test(url)) await new Promise<void>(resolve => { waiting.push(resolve); });
+      return init?.method === 'PATCH' ? json({}) : base(url, init);
+    });
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: /save|update/i }));
+    await waitFor(() => expect(waiting).toHaveLength(1));
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    edit(2);
+    const name = await screen.findByDisplayValue('Relay 2');
+    fireEvent.change(name, { target: { value: 'Typed' } });
+    await act(async () => { waiting.forEach(answer => answer()); });
+    expect(screen.getByDisplayValue('Typed')).toBeInTheDocument();
+  });
+});
+
 describe('WebhooksPage delivery history with more than one page', () => {
   beforeEach(() => {
     deliveries['wh-1'] = Array.from({ length: 120 }, (_, i) => delivery('wh-1', i + 1));
@@ -113,16 +168,112 @@ describe('WebhooksPage delivery history with more than one page', () => {
     expect(fetchWithAuth.mock.calls.some(([url]) => /wh-2\/deliveries\?.*page=2/.test(String(url)))).toBe(false);
   });
 
-  it('keeps the page and its rows on screen while they are read again after a retry', async () => {
+  /** The route stores a retry as a new, newest delivery, and leaves the failed one as it was. */
+  const storeRetries = () => {
+    const base = fetchWithAuth.getMockImplementation()!;
+    fetchWithAuth.mockImplementation((url: string, init?: RequestInit) => {
+      if (/\/retry\//.test(url)) deliveries['wh-1'] = [{ ...delivery('wh-1', 999), status: 'pending' }, ...deliveries['wh-1']!];
+      return base(url, init);
+    });
+  };
+  const retries = () => fetchWithAuth.mock.calls.filter(([url]) => /\/retry\//.test(String(url))).length;
+  const retryIn = (text: string) =>
+    within(screen.getByText(text).closest('tr')!).getByRole('button', { name: /^retry/i });
+  /** Holds the answers of the reads that match, from now on. */
+  const hold = (match: RegExp) => {
+    const base = fetchWithAuth.getMockImplementation()!;
+    const waiting: Array<() => void> = [];
+    fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (match.test(url)) await new Promise<void>(resolve => { waiting.push(resolve); });
+      return base(url, init);
+    });
+    return waiting;
+  };
+
+  it('shows the delivery that a retry on an older page made', async () => {
+    storeRetries();
     render(<WebhooksPage />);
     await historyTable('wh-1 reason 1');
     fireEvent.click(screen.getByTestId('webhook-deliveries-pager-next'));
-    const row = (await screen.findByText('wh-1 reason 51')).closest('tr')!;
-    const reads = () => fetchWithAuth.mock.calls.filter(([url]) => /wh-1\/deliveries\?.*page=2/.test(String(url))).length;
-    expect(reads()).toBe(1);
-    fireEvent.click(within(row).getByRole('button', { name: /^retry$/i }));
-    await waitFor(() => expect(reads()).toBe(2));
-    expect(screen.getByText('wh-1 reason 51')).toBeInTheDocument();
+    await screen.findByText('wh-1 reason 51');
+    fireEvent.click(retryIn('wh-1 reason 51'));
+    expect(await screen.findByText('wh-1 reason 999')).toBeInTheDocument();
+    expect(screen.getByTestId('webhook-deliveries-pager-page-1')).toHaveAttribute('aria-current', 'page');
+  });
+
+  it.each([1, 51])('sends a retry of delivery %i once, however often it is pressed before the history is read again', async n => {
+    storeRetries();
+    render(<WebhooksPage />);
+    await historyTable('wh-1 reason 1');
+    if (n > 50) fireEvent.click(screen.getByTestId('webhook-deliveries-pager-next'));
+    await screen.findByText(`wh-1 reason ${n}`);
+    const waiting = hold(/\/deliveries\?/);
+    // Every state that is drawn between the click and the answer, not only the last one.
+    const enabled: boolean[] = [];
+    const seen = new MutationObserver(() => {
+      if (screen.queryByText(`wh-1 reason ${n}`)) enabled.push(!(retryIn(`wh-1 reason ${n}`) as HTMLButtonElement).disabled);
+    });
+    fireEvent.click(retryIn(`wh-1 reason ${n}`));
+    seen.observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
+    await waitFor(() => expect(waiting).toHaveLength(1));
+    fireEvent.click(retryIn(`wh-1 reason ${n}`));
+    expect(retryIn(`wh-1 reason ${n}`)).toBeDisabled();
+    seen.disconnect();
+    expect(enabled).not.toContain(true);
+    expect(retries()).toBe(1);
+    await act(async () => { waiting.forEach(answer => answer()); });
+    await screen.findByText('wh-1 reason 999');
+    expect(retryIn('wh-1 reason 2')).toBeEnabled();
+  });
+
+  it('keeps the page, and offers Retry again, when the server refuses the retry', async () => {
+    const base = fetchWithAuth.getMockImplementation()!;
+    fetchWithAuth.mockImplementation((url: string, init?: RequestInit) =>
+      /\/retry\//.test(url) ? json({ error: 'No' }, 409) : base(url, init));
+    render(<WebhooksPage />);
+    await historyTable('wh-1 reason 1');
+    fireEvent.click(screen.getByTestId('webhook-deliveries-pager-next'));
+    await screen.findByText('wh-1 reason 51');
+    fireEvent.click(retryIn('wh-1 reason 51'));
+    expect(retryIn('wh-1 reason 51')).toBeDisabled();
+    await waitFor(() => expect(retryIn('wh-1 reason 51')).toBeEnabled());
+  });
+
+  it('marks the former rows while another page is read', async () => {
+    render(<WebhooksPage />);
+    const table = (await historyTable('wh-1 reason 1')).closest('[aria-busy]')!;
+    expect(table).toHaveAttribute('aria-busy', 'false');
+    fireEvent.click(screen.getByTestId('webhook-deliveries-pager-next'));
+    expect(screen.getByText('wh-1 reason 1')).toBeInTheDocument();
+    expect(table).toHaveAttribute('aria-busy', 'true');
+    await screen.findByText('wh-1 reason 51');
+    expect(table).toHaveAttribute('aria-busy', 'false');
+  });
+
+  it.each([
+    ['the total is smaller', () => json({ data: [], pagination: { total: 50 } })],
+    ['the total still counts them', () => json({ data: [], pagination: { total: 51 } })],
+  ])('never calls the history empty while it goes back from a page without rows (%s)', async (_case, gone) => {
+    deliveries['wh-1'] = deliveries['wh-1']!.slice(0, 51);
+    render(<WebhooksPage />);
+    await historyTable('wh-1 reason 1');
+    const base = fetchWithAuth.getMockImplementation()!;
+    fetchWithAuth.mockImplementation((url: string, init?: RequestInit) =>
+      /deliveries\?page=2/.test(url) ? gone() : base(url, init));
+    const waiting = hold(/deliveries\?page=1&/);
+    const emptyTexts: string[] = [];
+    const seen = new MutationObserver(() => {
+      const text = screen.queryByTestId('webhook-deliveries-empty')?.textContent;
+      if (text) emptyTexts.push(text);
+    });
+    seen.observe(document.body, { subtree: true, childList: true, characterData: true });
+    fireEvent.click(screen.getByTestId('webhook-deliveries-pager-next'));
+    await waitFor(() => expect(waiting).toHaveLength(1));
+    expect(screen.getByText('Loading delivery history...')).toBeInTheDocument();
+    await act(async () => { waiting.forEach(answer => answer()); });
+    expect(await screen.findByText('wh-1 reason 50')).toBeInTheDocument();
+    seen.disconnect();
+    expect(emptyTexts).toEqual([]);
   });
 
   it('shows the test just sent, also from an older page', async () => {

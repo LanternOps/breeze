@@ -286,8 +286,9 @@ export default function PsaConnectionsPage({ embedded = false }: PsaConnectionsP
   const openSeq = useRef(0);
 
   const nextOpenSeq = () => {
-    // A test that still runs belongs to the form before.
+    // A test, a save or a deletion that still runs belongs to the form before.
     setTestingConnection(false);
+    setSubmitting(false);
     return ++openSeq.current;
   };
 
@@ -395,6 +396,8 @@ export default function PsaConnectionsPage({ embedded = false }: PsaConnectionsP
   };
 
   const handleSubmit = async (values: PsaConnectionFormValues) => {
+    // Only the form that was saved is closed, not one that was opened since.
+    const seq = openSeq.current;
     setSubmitting(true);
     try {
       const url = modalMode === 'edit' && selectedConnection
@@ -434,20 +437,21 @@ export default function PsaConnectionsPage({ embedded = false }: PsaConnectionsP
 
       await fetchConnections({ quiet: true });
       setRevision(n => n + 1);
-      handleCloseModal();
+      if (seq === openSeq.current) handleCloseModal();
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
       if (!(err instanceof ActionError)) {
         showToast({ type: 'error', message: t('longTail.psa.PsaConnectionsPage.errors.saveConnection') });
       }
     } finally {
-      setSubmitting(false);
+      if (seq === openSeq.current) setSubmitting(false);
     }
   };
 
   const handleConfirmDelete = async () => {
     if (!selectedConnection) return;
 
+    const seq = openSeq.current;
     setSubmitting(true);
     try {
       await runAction({
@@ -460,14 +464,14 @@ export default function PsaConnectionsPage({ embedded = false }: PsaConnectionsP
 
       await fetchConnections({ quiet: true });
       setRevision(n => n + 1);
-      handleCloseModal();
+      if (seq === openSeq.current) handleCloseModal();
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
       if (!(err instanceof ActionError)) {
         showToast({ type: 'error', message: t('longTail.psa.PsaConnectionsPage.errors.deleteConnection') });
       }
     } finally {
-      setSubmitting(false);
+      if (seq === openSeq.current) setSubmitting(false);
     }
   };
 
