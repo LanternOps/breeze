@@ -281,7 +281,7 @@ export default function OperatorTaskList({ active = true }: { active?: boolean }
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
-        <div className="flex h-10 w-full items-center rounded-md border bg-background px-3 focus-within:ring-2 focus-within:ring-ring sm:w-80">
+        <div className="flex h-10 w-full items-center rounded-md border bg-background px-3 focus-within:ring-2 focus-within:ring-ring sm:w-96">
           <SearchBox
             value={searchText}
             onChange={(text) => setSearch(searchable(text))}
