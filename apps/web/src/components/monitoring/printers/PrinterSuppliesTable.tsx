@@ -11,7 +11,9 @@ import { formatNumber } from '@/lib/i18n/format';
 import { formatDate, formatDateTime, formatRelativeTime } from '@/lib/dateTimeFormat';
 import { navigateTo } from '@/lib/navigation';
 import { MiniSupplyBar } from './MiniSupplyBar';
-import { lowestSupply, soonestRunOut } from './printerFilters';
+import { SortableTh } from '../../shared/SortableTh';
+import type { TableSort } from '@/lib/tableSort';
+import { lowestSupply, soonestRunOut, type PrinterSortKey } from './printerFilters';
 
 const SETTINGS_HASH = `#${buildDetailHash('overview', 'monitoring')}`;
 export const printerHref = (assetId: string) => `/devices/network/${assetId}`;
@@ -53,13 +55,15 @@ function lastDay(at: string): string {
  * `estimatesMissing`: the supply history was not read, so a row without an
  * estimate says nothing about its readings.
  */
-export function PrinterSuppliesTable({ rows, showOrg, loading = false, estimatesMissing = false, onChanged }: {
+export function PrinterSuppliesTable({ rows, showOrg, loading = false, estimatesMissing = false, onChanged, sort = null, onSort }: {
   rows: readonly PrinterFleetRow[];
   showOrg: boolean;
   loading?: boolean;
   estimatesMissing?: boolean;
   /** After a change from a row's menu. */
   onChanged?: () => unknown;
+  sort?: TableSort<PrinterSortKey> | null;
+  onSort: (key: PrinterSortKey) => void;
 }) {
   const { t } = useTranslation('monitoring');
 
@@ -218,6 +222,15 @@ export function PrinterSuppliesTable({ rows, showOrg, loading = false, estimates
 
   const open = (row: PrinterFleetRow) => () => void navigateTo(printerHref(row.assetId));
   const th = 'px-4 py-3 text-left text-xs font-medium uppercase tracking-wide text-muted-foreground';
+  const sortHeader = (key: PrinterSortKey) => ({
+    sortKey: key,
+    activeSort: sort?.key,
+    direction: sort?.direction ?? 'asc',
+    onSort,
+    namespace: 'common',
+    className: th,
+    testId: `printers-sort-${key}`,
+  } as const);
   const td = 'px-4 py-3 align-top';
 
   return (
@@ -226,14 +239,14 @@ export function PrinterSuppliesTable({ rows, showOrg, loading = false, estimates
         <table className="min-w-full divide-y text-sm">
           <thead className="bg-muted/40">
             <tr>
-              <th className={th}>{t('printers.columns.printer')}</th>
-              {showOrg && <th className={th}>{t('printers.columns.organization')}</th>}
-              <th className={th}>{t('printers.columns.site')}</th>
+              <SortableTh label={t('printers.columns.printer')} {...sortHeader('printer')} />
+              {showOrg && <SortableTh label={t('printers.columns.organization')} {...sortHeader('org')} />}
+              <SortableTh label={t('printers.columns.site')} {...sortHeader('site')} />
               <th className={th}>{t('printers.columns.supplies')}</th>
-              <th className={th}>{t('printers.columns.lowest')}</th>
-              <th className={th}>{t('printers.columns.runsOut')}</th>
-              <th className={`${th} text-right`}>{t('printers.columns.pages30d')}</th>
-              <th className={th}>{t('printers.columns.lastReading')}</th>
+              <SortableTh label={t('printers.columns.lowest')} {...sortHeader('lowest')} />
+              <SortableTh label={t('printers.columns.runsOut')} {...sortHeader('runsOut')} />
+              <SortableTh label={t('printers.columns.pages30d')} align="right" {...sortHeader('pages')} className={`${th} text-right`} />
+              <SortableTh label={t('printers.columns.lastReading')} {...sortHeader('lastReading')} />
               <th className={`${th} text-right`}>{t('common:labels.actions')}</th>
             </tr>
           </thead>

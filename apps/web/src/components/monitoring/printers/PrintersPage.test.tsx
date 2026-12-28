@@ -872,7 +872,7 @@ describe('PrintersPage — Open Web UI', () => {
     expect(await screen.findByTestId('network-detail-proxy-popover')).toBeInTheDocument();
     expect(screen.getByTestId('proxy-popover-page')).toHaveTextContent('80 · HTTP');
     expect(screen.getByTestId('proxy-popover-bridge-select')).toHaveValue('dev-2');
-    expect(fetchMock.mock.calls.map(([url]) => url)).toContain(`/devices?siteId=${SITE_HQ}`);
+    expect(fetchMock.mock.calls.map(([url]) => url)).toContain(`/devices?siteId=${SITE_HQ}&status=online&includeTotal=true`);
     await userEvent.click(screen.getByTestId('proxy-popover-connect'));
     await waitFor(() => expect(open).toHaveBeenCalled());
     const call = fetchMock.mock.calls.find(([url]) => url === '/tunnels/proxy-connect')!;
@@ -910,5 +910,29 @@ describe('PrintersPage — Open Web UI', () => {
     await waitFor(() => expect(within(desktop().getByTestId('printer-row-p-ok')).getByRole('button', { name: 'Open Web UI' })).toHaveAttribute('aria-busy', 'false'));
     await waitFor(() => expect(screen.getByTestId('printers-search')).toHaveFocus());
     expect(screen.queryByTestId('network-detail-proxy-popover')).toBeNull();
+  });
+});
+
+describe('PrintersPage — sorting the supplies', () => {
+  const names = () => desktop().getAllByTestId(/^printer-row-/).map((tr) => tr.dataset.testid!.replace('printer-row-', ''));
+
+  it('starts with what needs attention, sorts by the pressed column, and exports in the order on the screen', async () => {
+    renderPage();
+    await waitFor(() => expect(names()[0]).toBe('p-crit'));
+    const start = names();
+    await userEvent.click(desktop().getByTestId('printers-sort-runsOut'));
+    expect(names().slice(0, 2)).toEqual(['p-crit', 'p-low']);
+    await userEvent.click(desktop().getByTestId('printers-sort-runsOut'));
+    expect(names().slice(0, 2)).toEqual(['p-low', 'p-crit']);
+    expect(window.location.hash).toContain('sort=-runsOut');
+    await userEvent.click(desktop().getByTestId('printers-sort-runsOut'));
+    expect(names()).toEqual(start);
+    expect(window.location.hash).not.toContain('sort=');
+  });
+
+  it('opens on the order that the address names', async () => {
+    window.history.replaceState(null, '', '/monitoring/printers#supplies&sort=printer');
+    renderPage();
+    await waitFor(() => expect(names()).toEqual(['p-nodata', NOT_MONITORED_ID, 'p-ok', 'p-crit', 'p-notrep', 'p-low']));
   });
 });

@@ -5,6 +5,7 @@ import type { PrinterFleetResponse, PrinterUsageResponse } from '@breeze/shared'
 import { fetchWithAuth } from '../../../stores/auth';
 import { useOrgScope } from '@/hooks/useOrgScope';
 import { useHashState } from '@/lib/useHashState';
+import { nextTableSort } from '@/lib/tableSort';
 import { useSiteFromHash, type SiteFromHashOptions } from '@/hooks/useSiteFromHash';
 import SiteScopeChip from '../../shared/SiteScopeChip';
 import { useStableT } from '@/lib/i18n/useStableT';
@@ -18,7 +19,7 @@ import { OrgLoadFailedState } from '../../shared/OrgLoadFailedState';
 import { PrinterSummaryCards, CARD_FILTER_OPTIONS } from './PrinterSummaryCards';
 import { PrinterSuppliesTable } from './PrinterSuppliesTable';
 import { PrinterUsageTable } from './PrinterUsageTable';
-import { DEFAULT_PRINTER_FILTERS, filterPrinters, filterUsage, sortPrinters, type PrinterFilters, type PrinterStateFilter } from './printerFilters';
+import { DEFAULT_PRINTER_FILTERS, filterPrinters, filterUsage, sortPrinters, type PrinterFilters, type PrinterSortKey, type PrinterStateFilter } from './printerFilters';
 import { parsePrintersHash, parsePrintersSite, printersWithoutSite, writePrintersHash, USAGE_PERIODS, type PrintersHashState, type PrintersTab, type UsagePeriod } from './printersHash';
 import { resolveUsageRange } from './usagePeriods';
 import { suppliesCsv, usageCsv } from './printersCsv';
@@ -27,6 +28,7 @@ const DEFAULT_HASH_STATE: PrintersHashState = {
   tab: 'supplies',
   filters: DEFAULT_PRINTER_FILTERS,
   period: 'last30',
+  sort: null,
   from: null,
   to: null,
 };
@@ -71,7 +73,7 @@ export default function PrintersPage() {
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const scope = useOrgScope();
   const [hashState, setHashState] = useHashState<PrintersHashState>(DEFAULT_HASH_STATE, parsePrintersHash);
-  const { tab, filters, period } = hashState;
+  const { tab, filters, period, sort } = hashState;
   // Only `none` and `resolved` let the page read; the site is sent to both requests.
   const siteFromHash = useSiteFromHash(SITE_FROM_HASH);
   const readsAllowed = siteFromHash.canRead;
@@ -91,6 +93,7 @@ export default function PrintersPage() {
     replaceUrl(`${window.location.pathname}${window.location.search}${nextHash}`);
   }, [setHashState]);
 
+  const onSort = (key: PrinterSortKey) => update({ sort: nextTableSort(sort, key) });
   const setFilters = useCallback((next: Partial<PrinterFilters>) => {
     const merged = { ...filters, ...next };
     if (merged.siteId !== filters.siteId) {
@@ -189,8 +192,8 @@ export default function PrintersPage() {
     return [...byId].sort((a, b) => a[1].localeCompare(b[1]));
   }, [fleetData]);
   const visibleRows = useMemo(
-    () => (fleetData ? sortPrinters(filterPrinters(fleetData.printers, filters)) : []),
-    [fleetData, filters],
+    () => (fleetData ? sortPrinters(filterPrinters(fleetData.printers, filters), sort) : []),
+    [fleetData, filters, sort],
   );
   const filtersActive = filters.state !== 'all' || filters.siteId !== null || filters.query !== '';
   const showOrg = scope.ready && scope.scope === 'all';
@@ -404,12 +407,12 @@ export default function PrintersPage() {
   // Each table keeps one slot from its loading frame to its loaded rows, so it
   // is updated in place rather than remounted when the data arrives.
   const renderSupplies = () => {
-    if (!fleetData) return <PrinterSuppliesTable rows={[]} showOrg={showOrg} loading />;
+    if (!fleetData) return <PrinterSuppliesTable rows={[]} showOrg={showOrg} loading sort={sort} onSort={onSort} />;
     if (visibleRows.length === 0) {
       const title = estimatesMissing && filters.state === 'runs_out_soon' ? t('printers.empty.runsOutUnknown') : t('printers.empty.noMatch');
       return <EmptyState size="sm" title={title} action={clearFiltersButton} testId="printers-no-match" />;
     }
-    return <PrinterSuppliesTable rows={visibleRows} showOrg={showOrg} estimatesMissing={estimatesMissing} onChanged={() => reloadFleet.current()} />;
+    return <PrinterSuppliesTable rows={visibleRows} showOrg={showOrg} estimatesMissing={estimatesMissing} onChanged={() => reloadFleet.current()} sort={sort} onSort={onSort} />;
   };
 
   const renderUsageContent = () => {
