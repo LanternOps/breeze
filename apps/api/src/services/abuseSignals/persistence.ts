@@ -9,12 +9,13 @@ const key = (partnerId: string, signalKey: string) => `${partnerId}|${signalKey}
 /**
  * Reconciles this sweep's computed signals against open rows. State-based
  * dedup: notify on first alert firing or on escalation-to-alert, never on
- * hourly recomputation of an already-delivered alert. MUST run inside a
+ * hourly recomputation of an already-delivered alert. A `notifyOnce` signal
+ * follows the same rule below alert severity. MUST run inside a
  * system DB context.
  *
  * Stale-resolution rule (state-machine rule 3): an open row is auto-resolved
- * as stale ONLY when (a) its signalKey is an `invariant.*` row — those are
- * computed fleet-wide every sweep, so absence this sweep is real evidence
+ * as stale ONLY when (a) its signalKey is an `invariant.*` or `trust.*` row —
+ * those are computed fleet-wide every sweep, so absence this sweep is real evidence
  * the condition cleared — OR (b) its partnerId is in `evaluatedPartnerIds`,
  * i.e. this sweep actually scored that partner and it simply didn't fire.
  * Rows belonging to a partner the `scoped` CTE excluded this sweep (aged out
@@ -69,7 +70,7 @@ export async function persistSignals(
         captureException(new Error('[AbuseSignals] INSERT returned no row — possible RLS misconfiguration'));
         continue;
       }
-      if (s.severity === 'alert') toNotify.push({ ...s, rowId: row.id });
+      if (s.severity === 'alert' || s.notifyOnce) toNotify.push({ ...s, rowId: row.id });
       continue;
     }
 
@@ -86,7 +87,7 @@ export async function persistSignals(
     // having been seen.
     const hadUndeliveredAlert = open.severity === 'alert' && open.deliveredAt === null;
     const notifiable =
-      (s.severity === 'alert' || hadUndeliveredAlert) &&
+      (s.severity === 'alert' || s.notifyOnce || hadUndeliveredAlert) &&
       open.deliveredAt === null &&
       open.acknowledgedAt === null;
     if (notifiable) toNotify.push({ ...s, rowId: open.id });
@@ -94,7 +95,7 @@ export async function persistSignals(
 
   const staleRows = openRows
     .filter((r) => !firedKeys.has(key(r.partnerId, r.signalKey)))
-    .filter((r) => r.signalKey.startsWith('invariant.') || evaluatedPartnerIds.has(r.partnerId));
+    .filter((r) => r.signalKey.startsWith('invariant.') || r.signalKey.startsWith('trust.') || evaluatedPartnerIds.has(r.partnerId));
 
   // An alert-grade condition that was never delivered or acknowledged is
   // about to be auto-resolved as stale — i.e. it will disappear having never

@@ -94,7 +94,7 @@ describe('scheduleAbuseSignalsJobs', () => {
     expect(queueAdd).toHaveBeenCalledWith(
       'abuse-digest',
       expect.anything(),
-      expect.objectContaining({ jobId: 'abuse-digest-repeat', repeat: { pattern: '18 9 * * 1' } }),
+      expect.objectContaining({ jobId: 'abuse-digest-repeat', repeat: { pattern: '18 9 * * 1' }, attempts: 5, backoff: { type: 'exponential', delay: 60_000 } }),
     );
   });
 });

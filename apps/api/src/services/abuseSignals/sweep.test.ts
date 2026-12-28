@@ -4,6 +4,7 @@ import type { ComputedSignal } from './types';
 
 const {
   computeInvariantSignals,
+  computeProbationNotices,
   loadPartnerAggregates,
   computeHeuristicSignals,
   loadHostnameIndicators,
@@ -28,6 +29,7 @@ const {
 } = vi.hoisted(() => ({
   captureException: vi.fn(),
   computeInvariantSignals: vi.fn(),
+  computeProbationNotices: vi.fn(),
   loadPartnerAggregates: vi.fn(),
   computeHeuristicSignals: vi.fn(),
   loadHostnameIndicators: vi.fn(),
@@ -62,6 +64,10 @@ vi.mock('../../db', () => ({
 }));
 
 vi.mock('./invariants', () => ({ computeInvariantSignals }));
+vi.mock('./probationNotices', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./probationNotices')>()),
+  computeProbationNotices,
+}));
 vi.mock('./heuristics', () => ({ loadPartnerAggregates, computeHeuristicSignals, loadHostnameIndicators }));
 vi.mock('./scriptContent', () => ({ loadScriptFindings, computeScriptSignals, loadScriptIndicators }));
 vi.mock('./billingIdentity', () => ({ loadBillingIdentityAggregates, computeBillingIdentitySignals }));
@@ -133,6 +139,7 @@ function notifiable(rowId: string, partnerId = 'p1'): ComputedSignal & { rowId: 
 beforeEach(() => {
   vi.clearAllMocks();
   computeInvariantSignals.mockResolvedValue([]);
+  computeProbationNotices.mockResolvedValue([]);
   loadPartnerAggregates.mockResolvedValue([agg({})]);
   computeHeuristicSignals.mockReturnValue([]);
   loadHostnameIndicators.mockReturnValue({ prefixes: [] });
@@ -163,6 +170,21 @@ beforeEach(() => {
 });
 
 describe('runAbuseSweep', () => {
+  it('persists probation notices and sends them in their own wording', async () => {
+    const notice: ComputedSignal = {
+      partnerId: 'p1', signalKey: 'trust.probation_paid', score: 0, severity: 'info', notifyOnce: true, evidence: { partnerName: 'Acme' },
+    };
+    computeProbationNotices.mockResolvedValue([notice]);
+    persistSignals.mockResolvedValue({ toNotify: [{ ...notice, rowId: 'r1' }] });
+    sendOpsAlert.mockResolvedValue(true);
+
+    await runAbuseSweep();
+
+    expect(persistSignals.mock.calls[0]![0]).toContainEqual(notice);
+    expect(sendOpsAlert).toHaveBeenCalledWith(expect.objectContaining({ title: 'Probation partner paid: Acme' }));
+    expect(markDelivered.mock.calls[0]![0]).toEqual(['r1']);
+  });
+
   it('marks every notifiable row delivered when every send succeeds', async () => {
     persistSignals.mockResolvedValue({ toNotify: [notifiable('r1'), notifiable('r2')] });
     sendOpsAlert.mockResolvedValue(true);

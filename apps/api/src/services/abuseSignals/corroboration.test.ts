@@ -353,6 +353,8 @@ describe('SIGNAL_AXIS coverage', () => {
     'email.sending_domain_verify_failures',
     'email.partner_lane_cap_hit',
     'email.sending_bounce_complaint',
+    'trust.probation_paid',
+    'trust.probation_installer_refused',
   ];
 
   it.each(EMITTED_KEYS)('%s is either mapped to an axis or explicitly ineligible', (key) => {

@@ -56,6 +56,10 @@ export async function scheduleAbuseSignalsJobs(): Promise<void> {
   await queue.add(DIGEST_JOB, {}, {
     jobId: DIGEST_REPEAT_ID,
     repeat: { pattern: DIGEST_CRON },
+    // The digest lists one week of new signals, so a run lost to a short mail
+    // outage would never be made up by the next one.
+    attempts: 5,
+    backoff: { type: 'exponential', delay: 60_000 },
     removeOnComplete: { count: 5 },
     removeOnFail: { count: 10 },
   });

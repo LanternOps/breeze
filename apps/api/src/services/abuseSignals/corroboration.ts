@@ -110,6 +110,9 @@ export const CORROBORATION_INELIGIBLE = new Set([
   'fraud.failed_login_cluster',
   'resource.enrollment_denied',
   'resource.volume_outlier',
+  // Things every genuine new customer does while on probation, not evidence.
+  'trust.probation_paid',
+  'trust.probation_installer_refused',
 ]);
 
 export const CORROBORATED_SIGNAL_KEY = 'fraud.corroborated_watch';
