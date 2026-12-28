@@ -814,9 +814,6 @@ const FALLBACK_AUDIT_EXCLUDE_PATHS: RegExp[] = [
   /^\/api\/v1\/reports\/series\/recipients\/preview$/,
   /^\/api\/v1\/devices\/custom-fields\/import\/preview$/,
   /^\/api\/v1\/custom-fields\/import\/preview$/,
-  // Read-only lookups: names for source user keys, organizations by name.
-  /^\/api\/v1\/ticket-imports\/sources\/[^/]+\/source-users\/resolve$/,
-  /^\/api\/v1\/office-addin\/orgs\/search$/,
   // Agent telemetry endpoints are high-volume and many already emit explicit audit events.
   /^\/api\/v1\/agents\/[^/]+\/heartbeat$/,
   /^\/api\/v1\/agents\/[^/]+\/security\/status$/,

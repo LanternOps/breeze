@@ -71,8 +71,6 @@ describe('fallbackAuditEligible (real source)', () => {
     '/api/v1/reports/series/recipients/preview',
     '/api/v1/devices/custom-fields/import/preview',
     '/api/v1/custom-fields/import/preview',
-    '/api/v1/ticket-imports/sources/123e4567-e89b-42d3-a456-426614174000/source-users/resolve',
-    '/api/v1/office-addin/orgs/search',
   ])('does not audit %s, which only reads', (path) => {
     expect(eligible(path)).toBe(false);
     // The exact path only: neither a path below it nor one that starts with it.
@@ -90,6 +88,8 @@ describe('fallbackAuditEligible (real source)', () => {
     '/api/v1/devices/custom-fields/import',
     '/api/v1/custom-fields/import',
     '/api/v1/ticket-imports/sources',
+    // Reads from an outside system with stored credentials.
+    '/api/v1/ticket-imports/sources/123e4567-e89b-42d3-a456-426614174000/source-users/resolve',
     // Stores the preview that the apply then reads.
     '/api/v1/topology/template-applications/preview',
     // Writes the proposed assignments in a transaction it rolls back.
