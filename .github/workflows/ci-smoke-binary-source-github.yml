@@ -96,6 +96,31 @@ jobs:
       # BREEZE_WORKSPACE_ENABLED unset, so the built-in never loads and its
       # dist/web is never required.
 
+      # On some runners api.github.com resolves to 127.0.0.2 for a while. The
+      # API's SSRF guard refuses that address, as it should, so the boot-time
+      # sync registers no version and the download check below gets a 404 that
+      # looks like #646. Wait for a public address, and fail with the real
+      # reason if there is none (#15605). `ahosts` asks getaddrinfo, as Node does.
+      - name: Wait until api.github.com resolves to a public address
+        run: |
+          # True when at least one address is public, which is what the guard asks for.
+          is_public() {
+            [ -n "$1" ] && grep -qvE '^(0\.|10\.|127\.|169\.254\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.|::1?$|::ffff:|f[cd]|fe[89ab])' <<<"$1"
+          }
+          for i in $(seq 1 24); do
+            ADDRESSES=$(getent ahosts api.github.com | awk '{print $1}' | sort -u || true)
+            echo "Attempt ${i}: api.github.com -> ${ADDRESSES//$'\n'/ }"
+            if [ "$i" = 1 ]; then
+              echo "--- /etc/hosts"; cat /etc/hosts
+              echo "--- /etc/resolv.conf"; cat /etc/resolv.conf
+              echo "--- resolvectl"; resolvectl status --no-pager 2>/dev/null || true
+            fi
+            if is_public "$ADDRESSES"; then exit 0; fi
+            sleep 5
+          done
+          echo "::error::api.github.com does not resolve to a public address on this runner (${ADDRESSES//$'\n'/ }). This is the runner's name resolution, not the code under test (#15605)."
+          exit 1
+
       - name: Boot API in BINARY_SOURCE=github mode
         env:
           # Authenticate binarySync's github API call so we don't hit the
