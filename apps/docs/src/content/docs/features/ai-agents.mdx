@@ -428,6 +428,7 @@ When admission is refused, Breeze does not create a run row, so nothing new appe
 |---|---|---|
 | `trigger_filter_mismatch` | The anomaly opt-in gate or a narrowing trigger filter did not match. | Yes |
 | `resource_scope_unverifiable` | The run's device could not be checked against the agent's site, group or tag scope (database error). The run is skipped rather than allowed; retry once the platform is healthy. | Yes |
+| `maintenance_window` | The agent respects maintenance windows and the run's device is in an open one, from a [configuration policy or a standalone window](/features/maintenance-windows/#ai-agents). | Yes |
 | `no_effective_agent` | No enabled partner baseline agent of that kind exists. | No, log only |
 | `kill_switch_off` | `BREEZE_AI_AGENTS_ENABLED` is off. | No, log only |
 | `agent_daily_budget_exceeded` | The agent has spent its daily budget in this organization. Every run is refused until midnight UTC, or until the daily budget is raised. | Yes |
