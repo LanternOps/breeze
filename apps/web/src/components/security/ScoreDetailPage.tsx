@@ -20,6 +20,8 @@ import { claimSamePageHashClick } from "../../lib/samePageHashClick";
 import { POSTURE_DEVICES_MAX, securityPartPage } from "./securityPosture";
 import SecurityPageHeader from "./SecurityPageHeader";
 import SecurityStatCard from "./SecurityStatCard";
+import { useScopedSubtitle } from "./useScopedSubtitle";
+import { orgScopeKey, useOrgScope } from "@/hooks/useOrgScope";
 type ScoreComponent = {
   category: string;
   label: string;
@@ -49,9 +51,13 @@ const statusBadge: Record<string, string> = {
 const statusBar: Record<string, string> = { good: "bg-emerald-500", warning: "bg-amber-500", critical: "bg-red-500" };
 export default function ScoreDetailPage() {
   const { t } = useTranslation("security");
+  const subtitle = useScopedSubtitle(t("securityScoreDetailPage.scoreBreakdownByCategory"), t);
+  // Another choice in the header is another score.
+  const scope = orgScopeKey(useOrgScope());
   const { data, error, loading, reload } = useRead(
-    "/security/score-breakdown",
-    async (url, signal) => {
+    scope,
+    async (_key, signal) => {
+      const url = "/security/score-breakdown";
       const json = await readBody<{ data?: ScoreBreakdown }>(await fetchWithAuth(url, { signal }));
       if (!json.data) throw new Error(`[ScoreDetailPage] the answer of ${url} holds no data`);
       return json.data;
@@ -64,7 +70,7 @@ export default function ScoreDetailPage() {
       <div className="space-y-6">
         <SecurityPageHeader
           title={t("securityScoreDetailPage.securityScore")}
-          subtitle={t("securityScoreDetailPage.scoreBreakdownByCategory")}
+          subtitle={subtitle}
         />
         <AccessDenied testId="security-score-detail-denied" />
       </div>
@@ -74,7 +80,7 @@ export default function ScoreDetailPage() {
     <div className="space-y-6" data-testid="security-score-page">
       <SecurityPageHeader
         title={t("securityScoreDetailPage.securityScore")}
-        subtitle={t("securityScoreDetailPage.scoreBreakdownByCategory")}
+        subtitle={subtitle}
         loading={loading}
         onRefresh={reload}
       />
