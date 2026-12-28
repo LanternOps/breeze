@@ -2,8 +2,9 @@ import { and, eq, inArray, sql } from 'drizzle-orm';
 
 import { db } from '../db';
 import { osVulnerabilities } from '../db/schema';
-import type { MsrcRecord } from './msrcClient';
+import { UNRESOLVED_PRODUCT, type MsrcRecord } from './msrcClient';
 import {
+  isUnreadWindowsProduct,
   parseMsrcWindowsProduct,
   windowsOsLine,
   windowsUpdateKind,
@@ -38,21 +39,35 @@ function kb(value: string | null): string | null {
 
 /**
  * The facts about Windows itself in one MSRC document, one per CVE, line and build.
- * A build of Windows with an unknown `SubType` gives no fact and is logged.
+ * A build that cannot be read gives no fact and is logged: an unknown `SubType`, a
+ * product without a name, or a new spelling of a Windows name or build. Its CVE is
+ * in `incompleteCveIds`, because the missing fact does not mean a withdrawn fix.
  */
-export function windowsOsFacts(records: readonly MsrcRecord[]): WindowsOsFact[] {
+export function windowsOsFacts(records: readonly MsrcRecord[]): {
+  facts: WindowsOsFact[];
+  incompleteCveIds: ReadonlySet<string>;
+} {
   const facts = new Map<string, WindowsOsFact>();
+  const incompleteCveIds = new Set<string>();
   const unknownSubTypes = new Map<string, number>();
+  const unknownProducts = new Map<string, number>();
+  const count = (map: Map<string, number>, value: string) => map.set(value, (map.get(value) ?? 0) + 1);
   for (const record of records) {
     if (!record.fixedBuild) continue;
     const fixedVersion = record.fixedBuild.trim();
-    const key = parseMsrcWindowsProduct(record.productName, fixedVersion);
-    if (!key) continue;
     const updateKind = windowsUpdateKind(record.updateSubType);
     if (updateKind === 'ignored') continue;
+    const key = parseMsrcWindowsProduct(record.productName, fixedVersion);
+    if (!key) {
+      if (record.productName.startsWith(UNRESOLVED_PRODUCT) || isUnreadWindowsProduct(record.productName, fixedVersion)) {
+        count(unknownProducts, `${record.productName.trim()} ${fixedVersion}`);
+        incompleteCveIds.add(record.cveId);
+      }
+      continue;
+    }
     if (updateKind === 'unknown') {
-      const subType = record.updateSubType ?? '(none)';
-      unknownSubTypes.set(subType, (unknownSubTypes.get(subType) ?? 0) + 1);
+      count(unknownSubTypes, record.updateSubType ?? '(none)');
+      incompleteCveIds.add(record.cveId);
       continue;
     }
 
@@ -74,7 +89,10 @@ export function windowsOsFacts(records: readonly MsrcRecord[]): WindowsOsFact[] 
   if (unknownSubTypes.size > 0) {
     console.warn('[windowsOsFacts] Windows builds left out, unknown MSRC SubType:', Object.fromEntries(unknownSubTypes));
   }
-  return [...facts.values()];
+  if (unknownProducts.size > 0) {
+    console.warn('[windowsOsFacts] Builds left out, product not recognised:', Object.fromEntries(unknownProducts));
+  }
+  return { facts: [...facts.values()], incompleteCveIds };
 }
 
 const DELETE_BATCH = 5_000;
@@ -86,12 +104,16 @@ const INSERT_BATCH = 1_000;
  * change are left alone. Runs in the caller's transaction, under system context.
  *
  * `vulnerabilityIds` must hold only CVEs whose newest document is the one that
- * `facts` were read from. One that has no fact there loses its rows.
+ * `facts` were read from. One that has no fact there loses its rows, unless it is
+ * in `incompleteCveIds`: such a CVE keeps every row that no fact replaces.
  */
 export async function replaceWindowsOsFacts(
   vulnerabilityIds: ReadonlyMap<string, string>,
   facts: readonly WindowsOsFact[],
+  incompleteCveIds: ReadonlySet<string>,
 ): Promise<number> {
+  const incompleteIds = new Set([...incompleteCveIds].map((cveId) => vulnerabilityIds.get(cveId)));
+  const replaced = new Set<string>();
   const wanted = new Map<string, typeof osVulnerabilities.$inferInsert>();
   for (const fact of facts) {
     const vulnerabilityId = vulnerabilityIds.get(fact.cveId);
@@ -108,6 +130,7 @@ export async function replaceWindowsOsFacts(
       productName: fact.productName,
     };
     wanted.set(contentKey(row), row);
+    replaced.add(buildKey(row));
   }
 
   const ids = [...new Set(vulnerabilityIds.values())];
@@ -122,7 +145,9 @@ export async function replaceWindowsOsFacts(
         inArray(osVulnerabilities.vulnerabilityId, ids.slice(offset, offset + DELETE_BATCH)),
       ));
     for (const row of stored) {
-      if (!wanted.delete(contentKey(row))) stale.push(row.id);
+      if (wanted.delete(contentKey(row))) continue;
+      if (incompleteIds.has(row.vulnerabilityId) && !replaced.has(buildKey(row))) continue;
+      stale.push(row.id);
     }
   }
   for (let offset = 0; offset < stale.length; offset += DELETE_BATCH) {
@@ -148,6 +173,11 @@ export async function replaceWindowsOsFacts(
     inserted += rows.length;
   }
   return inserted;
+}
+
+/** What the unique index holds one row for. */
+function buildKey(row: typeof osVulnerabilities.$inferInsert): string {
+  return JSON.stringify([row.vulnerabilityId, row.osLine, row.fixedVersion]);
 }
 
 function contentKey(row: typeof osVulnerabilities.$inferInsert): string {
