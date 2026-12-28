@@ -389,7 +389,7 @@ export default function CatalogItemsTab({ reloadKey = 0 }: { reloadKey?: number 
         ) : loading && items.length === 0 ? (
           <LoadingState layout="rows" columns={7} testId="catalog-items-loading" />
         ) : items.length === 0 && filtered ? (
-          <NoMatchState onClearFilters={clearFilters} testId="catalog-items-no-match" />
+          <NoMatchState object={t('common:stateParts.objects.catalogItems')} onClearFilters={clearFilters} testId="catalog-items-no-match" />
         ) : items.length === 0 ? (
           <div className="px-4 py-14 text-center" data-testid="catalog-items-empty">
             {view === 'archived' ? (

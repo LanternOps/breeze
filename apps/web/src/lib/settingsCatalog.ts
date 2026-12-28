@@ -31,12 +31,12 @@ import type { NavGate } from './navGates';
 
 /**
  * The complete catalogue of settings screens (#6220). Single source of truth for
- * BOTH the /settings index page and the sidebar's Settings group: the sidebar
- * shows the `SIDEBAR_SETTINGS_IDS` subset, /settings shows everything except
- * `sidebarOnly` hubs, and a hub page (/settings/ai) shows one group. Gates
- * live here once and are evaluated by `isNavGateVisible` in both places, so the
- * two surfaces can never disagree (settings rule 8: every screen is in the nav,
- * at one URL). Navigation only — no setting changes home.
+ * the /settings index page, which the one Settings entry of the sidebar opens:
+ * it shows everything except `sidebarOnly` hubs, and a hub page (/settings/ai)
+ * shows one group. Gates live here once and are evaluated by `isNavGateVisible`,
+ * the predicate the sidebar uses, so the two surfaces can never disagree
+ * (settings rule 8: every screen is in the nav, at one URL). Navigation only —
+ * no setting changes home.
  *
  * `labelKey` is resolved with `t()` against the `common` namespace by default;
  * entries that have no `nav.*` label use an explicit `pages:` key.
@@ -62,9 +62,8 @@ export interface SettingsCatalogEntry extends NavGate {
   icon: LucideIcon;
   group: SettingsGroup;
   /**
-   * A group hub (e.g. Settings → AI), not a settings screen: shown only in the
-   * sidebar Settings group, never as a card on /settings or a hub, and never as
-   * a palette search hit.
+   * A group hub (e.g. Settings → AI), not a settings screen: never a card on
+   * /settings or a hub, and never a palette search hit.
    */
   sidebarOnly?: boolean;
 }
@@ -109,10 +108,9 @@ export const SETTINGS_CATALOG: SettingsCatalogEntry[] = [
   { id: 'flow-limits', name: 'Flow limits', labelKey: card('flowLimits', 'title'), descriptionKey: card('flowLimits', 'description'), href: '/settings/flow-limits', icon: Workflow, group: 'data', requiresFlows: true, requiredPermission: { resource: 'automations', action: 'read' } },
 
   // AI
-  // W04 (#10135): the Settings → AI hub (/settings/ai renders this group). The
-  // sidebar links it; its cards are the entries below. No permission of its
-  // own: the sidebar shows the link while any of those cards passes its gates
-  // (Sidebar isNavItemVisible), so every role that could open one reaches it.
+  // W04 (#10135): the Settings → AI hub (/settings/ai renders this group). Its
+  // cards are the entries below, which /settings shows too, so the menu does
+  // not link the hub itself: it is for links that point at AI settings.
   { id: 'ai', name: 'AI', labelKey: 'nav.sectionAi', href: '/settings/ai', icon: BrainCircuit, group: 'ai', sidebarOnly: true },
   { id: 'ai-agents', name: 'AI Agents', labelKey: 'nav.aiAgents', href: '/settings/ai-agents', icon: Bot, group: 'ai', requiredPermission: { resource: 'ai_agents', action: 'read' } },
   { id: 'ai-usage', name: 'AI Usage', labelKey: 'nav.aiUsage', href: '/settings/ai-usage', icon: BrainCircuit, group: 'ai', partnerScopeOnly: true, requiredPermission: { resource: 'ai_sessions', action: 'use' } },
@@ -129,18 +127,3 @@ export const SETTINGS_CATALOG: SettingsCatalogEntry[] = [
   { id: 'connected-apps', name: 'Connected Apps', labelKey: card('connectedApps', 'title'), descriptionKey: card('connectedApps', 'description'), href: '/settings/connected-apps', icon: Puzzle, group: 'integrations', refusesLimitedPartnerUser: true, partnerScopeOnly: true, requiredPermission: { resource: 'connected_apps', action: 'read' }, feature: 'mcp_oauth' },
   { id: 'office-addin-bindings', name: 'Outlook Add-in Bindings', labelKey: card('officeAddinBindings', 'title'), descriptionKey: card('officeAddinBindings', 'description'), href: '/settings/office-addin-bindings', icon: FileSpreadsheet, group: 'integrations', refusesLimitedPartnerUser: true, partnerScopeOnly: true },
 ];
-
-/**
- * The daily-use subset shown in the sidebar Settings group, in display order.
- * Everything else is reached through the "More settings" entry → /settings
- * (or, for the AI group, the Settings → AI hub).
- */
-export const SIDEBAR_SETTINGS_IDS = ['partner', 'billing', 'ticketing', 'users', 'integrations', 'ai'] as const;
-
-export function sidebarSettingsEntries(): SettingsCatalogEntry[] {
-  return SIDEBAR_SETTINGS_IDS.map((id) => {
-    const entry = SETTINGS_CATALOG.find((e) => e.id === id);
-    if (!entry) throw new Error(`settingsCatalog: sidebar id "${id}" has no catalogue entry`);
-    return entry;
-  });
-}

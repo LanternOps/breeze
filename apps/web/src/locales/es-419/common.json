@@ -72,7 +72,6 @@
     "toolSources": "Fuentes de herramientas",
     "aiAgents": "Agentes de IA",
     "customFields": "Campos personalizados",
-    "moreSettings": "Más configuraciones",
     "users": "Usuarios",
     "roles": "Roles",
     "sso": "SSO",
@@ -92,8 +91,8 @@
     "aiKillSwitch": "Interruptor de emergencia de IA",
     "wisp": "Wisp",
     "sectionAi": "IA",
-    "sectionFleetManagement": "Gestión de flota",
-    "sectionBilling": "Facturación",
+    "sectionFleetManagement": "Flota",
+    "sectionBilling": "Servicio y facturación",
     "sectionAdministration": "Administración",
     "software": "Software",
     "softwareInventory": "Inventario de software",
@@ -101,7 +100,6 @@
     "securityOverview": "Resumen",
     "aiRisk": "Gobernanza de IA",
     "deviceBackup": "Respaldo de dispositivos",
-    "sectionServiceDesk": "Mesa de servicio",
     "serviceManagement": "Gestión de servicios",
     "ticketing": "Tickets",
     "deliverableTemplates": "Plantillas de entregables",
@@ -113,10 +111,6 @@
     "aiModels": "Modelos de IA",
     "autopay": "Autopay",
     "payments": "Pagos",
-    "ticketsIncidents": "Incidentes",
-    "ticketsServiceRequests": "Solicitudes de servicio",
-    "ticketsProblems": "Problemas",
-    "ticketsChanges": "Solicitudes de cambio",
     "endpointMessages": "Mensajes",
     "securityDetectionRules": "Reglas de detección",
     "planAndFeatures": "Plan y funciones",
@@ -129,7 +123,13 @@
     "impact": "Impacto",
     "aiKnowledgeSources": "Fuentes de conocimiento",
     "wispLockedServer": "Wisp se ejecuta en Breeze Cloud. No está disponible en este servidor.",
-    "patchAdvisories": "Avisos de parches"
+    "patchAdvisories": "Avisos de parches",
+    "headingManage": "Administrar",
+    "headingRun": "Ejecutar",
+    "headingRespond": "Responder",
+    "headingProtect": "Proteger",
+    "headingComply": "Cumplimiento",
+    "headingRecords": "Registros"
   },
   "documentTitles": {
     "dashboard": "Panel",
@@ -964,7 +964,15 @@
       "closeMenu": "Cerrar menú",
       "recent": "Recientes",
       "hideRecent": "Ocultar recientes",
-      "showRecent": "Mostrar recientes"
+      "showRecent": "Mostrar recientes",
+      "pinned": "Fijadas",
+      "pinPage": "Fijar {{page}}",
+      "unpinPage": "Desfijar {{page}}",
+      "pinsFull": "Puede fijar hasta {{count}} páginas. Primero desfije una.",
+      "pinSaveFailed": "No se pudieron guardar las páginas fijadas",
+      "containsCurrentPage": "Contiene la página actual",
+      "pinHint": "Apunte a una página de abajo para fijarla.",
+      "approvalsUnknown": "No se pudieron consultar las aprobaciones"
     },
     "orgRequired": {
       "title": "Selecciona una organización",
@@ -2905,7 +2913,7 @@
         "steps": {
           "navigate": {
             "title": "Explore por sus herramientas",
-            "description": "Sus herramientas más utilizadas siempre están visibles. Expanda secciones como Seguridad u Operaciones para encontrar más."
+            "description": "Sus páginas diarias están siempre arriba. Fije las demás páginas que usa con frecuencia o abra un área como Flota o Seguridad para encontrar más."
           },
           "search": {
             "title": "Buscar cualquier cosa",
@@ -3354,14 +3362,18 @@
       "retire": "Retirar pasos",
       "success": "Pasos retirados.",
       "failed": "No se pudieron retirar los pasos.",
-      "empty": "Aún no hay pasos revisados. Guarde pasos desde una sugerencia para verlos aquí."
+      "empty": "Aún no hay pasos revisados. Guarde pasos desde una sugerencia para verlos aquí.",
+      "newestOnly": "Solo se muestran los {{count}} pasos revisados más recientes.",
+      "confirmTitle": "¿Retirar estos pasos?",
+      "confirmBody": "Los pasos retirados dejan de sugerirse y salen de esta lista."
     },
     "empty": "Aún no se recuerda ninguna corrección. Las correcciones aparecen aquí después de ejecutarse y de observar su resultado.",
     "loadMore": "Cargar más",
     "never": "Nunca",
     "retry": "Reintentar",
     "errors": {
-      "loadFailed": "No se pudo cargar la memoria de correcciones."
+      "loadFailed": "No se pudo cargar la memoria de correcciones.",
+      "loadMoreFailed": "No se pudieron cargar más correcciones. Las anteriores siguen a la vista."
     }
   },
   "islandError": {
@@ -3507,7 +3519,6 @@
       "refreshFailed": "No se pudo actualizar este contenido. Es posible que lo que se muestra esté desactualizado."
     },
     "noMatch": {
-      "title": "Ningún resultado coincide",
       "titleFor": "Sin coincidencias: {{object}}",
       "description": "Pruebe quitar un filtro o cambiar la búsqueda.",
       "clearFilters": "Borrar filtros"
@@ -3522,6 +3533,35 @@
       "notApplicable": "No aplica",
       "unknown": "Desconocido",
       "none": "Ninguno"
+    },
+    "objects": {
+      "sites": "sitios",
+      "catalogItems": "artículos del catálogo",
+      "configurationPolicies": "políticas de configuración",
+      "peripheralPolicies": "políticas de periféricos",
+      "events": "eventos",
+      "checks": "resultados de comprobación",
+      "sessions": "sesiones",
+      "tickets": "tickets",
+      "deployments": "implementaciones",
+      "packages": "paquetes",
+      "threats": "amenazas",
+      "incidents": "incidentes",
+      "devices": "dispositivos",
+      "recommendations": "recomendaciones",
+      "updateRings": "anillos de actualización",
+      "installs": "instalaciones",
+      "baselines": "líneas de base",
+      "remediations": "remediaciones",
+      "elevationRequests": "solicitudes de elevación",
+      "findings": "hallazgos",
+      "scripts": "scripts",
+      "backupJobs": "trabajos de copia de seguridad",
+      "monitors": "monitores",
+      "flows": "flujos",
+      "applications": "aplicaciones",
+      "alerts": "alertas",
+      "deviceGroups": "grupos de dispositivos"
     }
   },
   "filterBar": {
@@ -3559,7 +3599,8 @@
       "missing": "No se pudo leer:",
       "condition": "Una condición",
       "group": "Un grupo de condiciones"
-    }
+    },
+    "heldBack": "Aún no se aplica:"
   },
   "fleetFindingFilters": {
     "kind": "Tipo de hallazgo",
@@ -3608,5 +3649,11 @@
   },
   "stepUp": {
     "codeWrong": "Este código es incorrecto. Cada código sirve una sola vez: espere el siguiente en su aplicación de autenticación e inténtelo de nuevo."
+  },
+  "deviceConditionPicker": {
+    "search": "Buscar dispositivos",
+    "none": "Ningún dispositivo coincide",
+    "failed": "No se pudieron cargar los dispositivos",
+    "label": "Dispositivo"
   }
 }

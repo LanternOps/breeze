@@ -209,7 +209,7 @@ components:
     padding: "2px 6px"
   nav-item:
     backgroundColor: "transparent"
-    textColor: "{colors.muted-foreground}"
+    textColor: "{colors.foreground}"
     typography: "{typography.body-strong}"
     rounded: "{rounded.md}"
     padding: "8px 12px"
@@ -326,7 +326,7 @@ Small status-coloured text on the card or on the hue's own 10–20% tint: chip l
 - `text-muted-foreground` on `bg-muted`: 113 class strings at 4.2:1, including the `ScopeBadge` default tone and the expired/cancelled approval chips. The ticket workspace sets neutral chip text from `foreground` at 70% in light (`NEUTRAL_CHIP_TEXT`, `components/tickets/ticketConfig.ts`, 5.7:1); it is a local constant, not yet a token.
 - `ScopeBadge`'s partner-wide tone is `text-primary` on `bg-primary/10`, about 4.1:1 in dark; `primary-ink` fixes it.
 - `info` has no ink twin; `text-info` on a 15% info tint is 4.2:1.
-- Palette leaks inside shared primitives: `EmptyState` (`dark:border-zinc-600`), `OverflowTabs` tab dot (`bg-green-500`), the sidebar approvals badge (`bg-amber-500/20 text-amber-800`).
+- Palette leaks inside shared primitives: `EmptyState` (`dark:border-zinc-600`), `OverflowTabs` tab dot (`bg-green-500`).
 - Chart series use Tailwind-500 hex literals; `--chart-4` is referenced (`components/backup/backupDashboardHelpers.ts`) but never defined; there is no categorical chart palette token.
 - `components/auth/AuthPanelBranding.tsx` duplicates the primary as a literal (`bg-[hsl(225,62%,48%)]`).
 - The `globals.css` comments call the neutrals "warm" (`:root` and `.dark` blocks). The values are cool slate (220–224°); the comments are stale. The `statusPillRoles.ts` comment still gives red as L56%; it has been L44% since #7511.
@@ -347,9 +347,9 @@ Technicians can swap the brand face for the OS font (`<html data-font="system">`
 - **Title** (600, 1.125rem, line-height 1.556): card and section titles. `font-semibold text-lg` is the most common heading recipe (474 identical class strings).
 - **Title-sm** (600, 1rem, line-height 1.5): dialog, drawer, confirm, and empty-state titles.
 - **Body** (400, 0.875rem, line-height 1.43): table cells, form fields, descriptions, toasts. It is the console's prevailing size (`text-sm`, about 10,900 uses). Descriptions under page titles cap at `max-w-prose`.
-- **Body-strong** (500, 0.875rem): buttons, nav items, tabs, field labels. Medium is the default emphasis (`font-medium` about 6,500 uses, against `font-semibold` 2,100 and `font-bold` 125).
+- **Body-strong** (500, 0.875rem): buttons, tabs, field labels. Medium is the default emphasis (`font-medium` about 6,500 uses, against `font-semibold` 2,100 and `font-bold` 125).
 - **Label** (500, 0.75rem, line-height 1.333): metadata, helper text, chips, timestamps (`text-xs`, about 7,200 uses).
-- **Label-caps** (600, 0.75rem, 0.025em tracking, uppercase): sidebar group toggles (at weight 500) and older hand-drawn table headers (`text-xs font-semibold uppercase tracking-wide text-muted-foreground`, 232 class strings). It is not the table-header style: table headers are sentence case (see Tables).
+- **Label-caps** (600, 0.75rem, 0.025em tracking, uppercase): older hand-drawn table headers (`text-xs font-semibold uppercase tracking-wide text-muted-foreground`, 232 class strings). It is not the table-header style: table headers are sentence case (see Tables).
 - **Figure** (700, 1.5rem, tabular figures): KPI and stat-tile numbers.
 - **Mono** (400, 0.75–0.875rem): machine identifiers, inline code, terminal-adjacent text.
 
@@ -361,7 +361,7 @@ Technicians can swap the brand face for the OS font (`<html data-font="system">`
 **The Mono-for-Machines Rule.** Anything a technician might paste into a terminal (hostname, IP, MAC, serial, ID, version, path) is set in `font-mono`. Prose about it stays in the sans.
 
 **Documented debt in type (recorded, not rules):**
-- Sub-12px text: `text-[10px]` 112 uses and `text-[11px]` 95, including 15 on the ticket workspace itself (`TicketBudgetCard.tsx` field labels, `TicketChecklistCard.tsx`). The 11px `chart-legend-xs` utility has 74 uses, one of them the sidebar approvals badge.
+- Sub-12px text: `text-[10px]` 112 uses and `text-[11px]` 95, including 15 on the ticket workspace itself (`TicketBudgetCard.tsx` field labels, `TicketChecklistCard.tsx`). The 11px `chart-legend-xs` utility has 82 uses (counted 2026-12-26).
 - Page titles render at three sizes: `PageHeader` (`text-xl`), a raw `<h1>` falling back to the base rule (1.5rem, 700), and hand-set `text-2xl font-semibold tracking-tight`.
 - `.dark body { line-height: 1.6 }` changes text metrics between themes, so a theme switch can reflow layouts.
 
@@ -377,7 +377,7 @@ The shell is a full-height, three-zone frame (`layouts/DashboardLayout.astro`). 
 
 **Spacing rhythm:** a 4px base dominated by 8, 12, and 16px. The most-used steps are `px-3`, `px-4`, `gap-2`, `py-2`, and `py-3`. Cards pad 24px (`p-6`) or 16px (`p-4`).
 
-**Density (signature, user preference):** `<html data-density>` takes `comfortable` (the default, with no overrides at all), `compact` (about 25–35% tighter), or `dense` (about 40–55% tighter). The rules retune the standard padding, gap, space-y, and margin utilities inside `main` only, tighten sidebar rows, and are written to shrink the header to 56px or 48px. They never touch the sidebar body, floating UI, or `[data-document-root]` paper (`densityIsolation.test.ts`).
+**Density (signature, user preference):** `<html data-density>` takes `comfortable` (the default, with no overrides at all), `compact` (about 25–35% tighter), or `dense` (about 40–55% tighter). The rules retune the standard padding, gap, space-y, and margin utilities inside `main` only, tighten the menu rows (`[data-nav-row]`), and shrink the header and the brand band beside it to 56px or 48px. They never touch the rest of the sidebar, floating UI, or `[data-document-root]` paper (`densityIsolation.test.ts`).
 
 **Layers:** page content, then in-page sticky elements (z-10 to z-20), then chrome overlays such as the popped-out sidebar and right-dock panels (z-30 to z-40), then modals, menus, and toasts (z-50), then the onboarding tour highlight (z-61). Toasts stack bottom-right, 24px in, lifting to 96px at `lg:` when a page stamps `data-toast-rail` for a sticky right rail.
 
@@ -466,10 +466,11 @@ There is no shared Button, Input, Card, or Badge component; those primitives are
 - **Switch:** a 24×44px fully round track with a hairline border.
 
 ### Navigation
-- **Sidebar** (`layout/Sidebar.tsx`, signature): `bg-card` with a hairline right edge and a brand header (partner logo or name). Nav items are 14px medium with a 20px icon, `8px 12px` padding, and a 6px radius. **The active item is a filled slate-blue pill** (`bg-primary text-primary-foreground`, `aria-current="page"`). Inactive items are muted, and hover washes `muted` and darkens the text. Sections collapse, and the collapsed rail centres icons and keeps `sr-only` labels.
+- **Sidebar** (`layout/Sidebar.tsx`, signature): `bg-card` with a hairline right edge and a brand header: a wide partner logo takes the row in place of the name (32px high), a square one sits at 28px beside it, and the rail shows neither. In dark mode a partner logo keeps a white plate, since logos are made for white paper. Every row is 13px on a 20px line, one step below body, so more names fit and the rows breathe; this size is for the menu only. Three levels share it, and each is told apart by weight and place: **area headers** (Fleet, Security) are semibold, open or shut; **daily and pinned pages** are medium with an 18px muted icon; **pages inside an area** are regular, with no icon, hung on a hairline under the area's icon. All three are full ink. **Group headings** (Pinned, Recent, Respond) are 12px semibold, muted, sentence case, never uppercase, with more space above than below. They stand at the outer edge, and the hairline stops at them, so each group hangs on its own line. Recent entries are regular and muted. Rows are 36px, 30px inside an area and 28px in Recent, with a 6px radius. **The active item is a filled slate-blue pill** (`bg-primary text-primary-foreground`, `aria-current="page"`); hover washes `muted`. Beta is plain 12px muted text here, not a boxed tag (`MaturityBadge variant="nav"`). The collapsed rail centres icons and keeps `sr-only` labels.
 - **Header** (`layout/Header.tsx`): the `bg-card` band described in Layout, holding the org switcher and the user menu among other controls.
 - **Tabs** (`shared/OverflowTabs.tsx`): underline tabs on a hairline base. Each tab is 14px medium with `12px 4px` padding and a 2px bottom rule; active is a primary rule with primary text, inactive is muted with a muted-foreground rule on hover. Tabs that do not fit collapse into a "More" menu, and keyboard focus draws an inset ring.
 - **Page header** (`shared/PageHeader.tsx`): an optional 36px `muted` icon tile (8px radius), a Headline title, a muted description capped at `max-w-prose`, and actions right-aligned. It stacks below `md`.
+- **Record header** (`shared/record/RecordHeader.tsx`): a card (8px radius, hairline, `bg-card`, `shadow-xs`, 24px padding, 16px below `md`: `p-6 max-md:p-4`, so that compact and dense reach it). The first row holds the Headline title with its status and the actions on the right; the actions take their own row when the title has less than 20rem left. Identity, scope line and facts follow at full width, never beside the actions. A pane with a frame of its own (the ticket) passes `framed={false}`.
 
 ### Dialogs, Drawers & Menus
 - **Dialog** (`shared/Dialog.tsx`): portaled. The veil is `bg-background/80`, fading in over 150ms ease-out. The panel is 8px radius, hairline, `bg-card`, Float shadow, `max-w-lg` by default (md to 5xl available), and scales in from 0.95 over 200ms `cubic-bezier(0.25, 1, 0.5, 1)`. It traps focus, closes on Escape, returns focus to the trigger, and swallows the second half of a double-click that lands after close.

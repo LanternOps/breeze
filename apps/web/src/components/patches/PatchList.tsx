@@ -25,8 +25,10 @@ import { EmptyState, LoadErrorState, LoadingState, NoMatchState, StateRegion, ty
 import { formatDateOnly } from '../../lib/dateOnly';
 import { UnreadableFilterState } from '../shared/filter/UnreadableFilterState';
 import type { FilterBarState } from '../shared/filter/types';
+import { useListFocus } from '../shared/list/useListFocus';
 import { useListHashState } from '../shared/list/useListHashState';
 import PatchFilterBar from './PatchFilterBar';
+import { sourceLabel } from './patchListFilterCatalog';
 import { isApprovedByRing, listedStatus, matchesPatchFilter, patchListFilterSupports, patchSearch } from './patchListFilterQuery';
 import { PATCHES_TABS, PATCH_LIST_HASH_PREFIX } from './patchesHash';
 import { showToast } from '../shared/Toast';
@@ -153,13 +155,13 @@ const isSortKey = (key: string): key is SortKey => (SORT_KEYS as readonly string
 // The name column takes the flexible width; secondary columns drop out below
 // the breakpoint where they would squeeze it to a few characters (#14316).
 // Severity, release and devices stay columns from 1400px (laptop width) up;
-// source and OS only from 2xl. Hidden fields repeat under the name.
+// source and OS only from 1800px. Hidden fields repeat under the name.
 const WIDE_COLUMN = 'hidden min-[1400px]:table-cell';
 const COLUMN_CLASS: Partial<Record<SortKey, string>> = {
-  title: 'min-w-[16rem] w-full',
+  title: 'min-w-[16rem] min-[1800px]:w-full',
   severity: WIDE_COLUMN,
-  source: 'hidden 2xl:table-cell',
-  os: 'hidden 2xl:table-cell',
+  source: 'hidden min-[1800px]:table-cell',
+  os: 'hidden min-[1800px]:table-cell',
   releaseDate: WIDE_COLUMN,
 };
 
@@ -594,8 +596,10 @@ export default function PatchList({
     );
   };
 
+  // The title claims the width that is left only where every column is drawn. Below that the
+  // buttons keep one line while they fit, and go on a second before the table outgrows its box.
   const renderRowActions = (patch: Patch) => (
-    <div className="flex items-center justify-end gap-2">
+    <div className="flex flex-wrap items-center justify-end gap-2 min-[1800px]:flex-nowrap">
       {patch.approvalStatus === 'approved' ? (
         <>
           {onDeploy && (
@@ -638,6 +642,7 @@ export default function PatchList({
       <button
         type="button"
         onClick={() => onView?.(patch)}
+        data-focus-first=""
         data-testid={`patch-row-${patch.id}-details`}
         className="inline-flex h-8 items-center gap-1 rounded-md border px-3 text-xs font-medium text-muted-foreground hover:text-foreground"
       >
@@ -646,8 +651,11 @@ export default function PatchList({
     </div>
   );
 
+  const focusRoot = useRef<HTMLDivElement>(null);
+  useListFocus(focusRoot, t('patchList.title'));
+
   return (
-    <div className="rounded-lg border bg-card p-6 shadow-xs">
+    <div ref={focusRoot} className="rounded-lg border bg-card p-6 shadow-xs">
       <div className="flex flex-wrap items-start gap-4">
         <div>
           <h2 className="text-lg font-semibold">{t('patchList.title')}</h2>
@@ -813,7 +821,7 @@ export default function PatchList({
           <table className="min-w-full divide-y">
             <thead className="bg-muted/40">
               <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                <th className="w-10 px-4 py-3">
+                <th className="w-10 px-3 py-3">
                   <button
                     type="button"
                     onClick={toggleSelectAll}
@@ -845,7 +853,7 @@ export default function PatchList({
                       : ChevronDown
                     : ChevronsUpDown;
                   return (
-                    <th key={key} className={cn('px-4 py-3', COLUMN_CLASS[key])} aria-sort={active ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'}>
+                    <th key={key} className={cn('px-3 py-3', COLUMN_CLASS[key])} aria-sort={active ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'}>
                       <button
                         type="button"
                         onClick={() => handleSort(key)}
@@ -862,8 +870,8 @@ export default function PatchList({
                     </th>
                   );
                 })}
-                {loadPatchDevices && <th className={cn('px-4 py-3', WIDE_COLUMN)}>{t('patchList.table.devices')}</th>}
-                <th className="px-4 py-3 text-right">{t('patchList.table.actions')}</th>
+                {loadPatchDevices && <th className={cn('px-3 py-3', WIDE_COLUMN)}>{t('patchList.table.devices')}</th>}
+                <th className="px-3 py-3 text-right">{t('patchList.table.actions')}</th>
               </tr>
             </thead>
             <tbody className="divide-y">
@@ -871,8 +879,8 @@ export default function PatchList({
                   const isSelected = selectedIds.has(patch.id);
 
                   return (
-                    <tr key={patch.id} className={cn('text-sm', isSelected && 'bg-primary/5')}>
-                      <td className="w-10 px-4 py-3">
+                    <tr key={patch.id} data-focus-row={patch.id} className={cn('text-sm', isSelected && 'bg-primary/5')}>
+                      <td className="w-10 px-3 py-3">
                         <button
                           type="button"
                           onClick={() => toggleSelect(patch.id)}
@@ -890,7 +898,9 @@ export default function PatchList({
                           )}
                         </button>
                       </td>
-                      <td className={cn('px-4 py-3', COLUMN_CLASS.title)}>
+                      <td className={cn('px-3 py-3', COLUMN_CLASS.title)}>
+                        {/* Its text asks for no width of its own, so a long title takes none from the buttons. */}
+                        <div className="w-0 min-w-full">
                         {renderTitleCell(patch)}
                         {/* Fields whose columns are hidden at this width repeat here. */}
                         <div
@@ -907,21 +917,22 @@ export default function PatchList({
                           >
                             {t(/* i18n-dynamic */ severityConfig[patch.severity].labelKey)}
                           </span>
-                          <span className="2xl:hidden">{patch.source} · {patch.os}</span>
+                          <span className="min-[1800px]:hidden">{sourceLabel(t, patch.source)} · {patch.os}</span>
                           {loadPatchDevices && (patch.outstandingDeviceCount ?? 0) > 0 && (
                             <span className="min-[1400px]:hidden">
                               {renderDevicesCell(patch, `patch-row-${patch.id}-devices-compact`)}
                             </span>
                           )}
                         </div>
+                        </div>
                       </td>
-                      <td className={cn('px-4 py-3', COLUMN_CLASS.severity)}>{renderSeverityBadge(patch)}</td>
-                      <td className={cn('px-4 py-3 text-muted-foreground', COLUMN_CLASS.source)}>{patch.source}</td>
-                      <td className={cn('px-4 py-3 text-muted-foreground', COLUMN_CLASS.os)}>{patch.os}</td>
-                      <td className={cn('px-4 py-3 text-muted-foreground', COLUMN_CLASS.releaseDate)}>{renderReleaseDate(patch)}</td>
-                      <td className="px-4 py-3">{renderApprovalBadge(patch)}</td>
-                      {loadPatchDevices && <td className={cn('px-4 py-3', WIDE_COLUMN)}>{renderDevicesCell(patch)}</td>}
-                      <td className="px-4 py-3">{renderRowActions(patch)}</td>
+                      <td className={cn('px-3 py-3', COLUMN_CLASS.severity)}>{renderSeverityBadge(patch)}</td>
+                      <td className={cn('px-3 py-3 text-muted-foreground', COLUMN_CLASS.source)}>{sourceLabel(t, patch.source)}</td>
+                      <td className={cn('px-3 py-3 text-muted-foreground', COLUMN_CLASS.os)}>{patch.os}</td>
+                      <td className={cn('px-3 py-3 text-muted-foreground', COLUMN_CLASS.releaseDate)}>{renderReleaseDate(patch)}</td>
+                      <td className="px-3 py-3">{renderApprovalBadge(patch)}</td>
+                      {loadPatchDevices && <td className={cn('px-3 py-3', WIDE_COLUMN)}>{renderDevicesCell(patch)}</td>}
+                      <td className="px-3 py-3">{renderRowActions(patch)}</td>
                     </tr>
                   );
                 })}
@@ -932,7 +943,7 @@ export default function PatchList({
             paginatedPatches.map(patch => {
                 const isSelected = selectedIds.has(patch.id);
                 return (
-                  <DataCard key={patch.id} className={isSelected ? 'bg-primary/5' : undefined}>
+                  <DataCard key={patch.id} rowId={patch.id} className={isSelected ? 'bg-primary/5' : undefined}>
                     <div className="flex items-start gap-3">
                       <button
                         type="button"
@@ -955,7 +966,7 @@ export default function PatchList({
                     <div className="mt-3 space-y-2 border-t pt-3">
                       <CardField label={t('patchList.table.severity')}>{renderSeverityBadge(patch)}</CardField>
                       <CardField label={t('patchList.table.source')}>
-                        <span className="text-muted-foreground">{patch.source}</span>
+                        <span className="text-muted-foreground">{sourceLabel(t, patch.source)}</span>
                       </CardField>
                       <CardField label={t('patchList.table.os')}>
                         <span className="text-muted-foreground">{patch.os}</span>

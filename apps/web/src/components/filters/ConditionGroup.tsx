@@ -103,7 +103,7 @@ export function ConditionGroup({
 
   return (
     <div className={`rounded-md border border-l-4 ${borderColor} bg-muted/20 p-3`}>
-      <div className={`mb-3 flex items-center justify-between ${stacked ? 'flex-wrap gap-2' : ''}`}>
+      <div className={`mb-3 flex flex-wrap items-center justify-between gap-2`}>
         <div className="flex items-center gap-2">
           <button
             type="button"
@@ -160,15 +160,15 @@ export function ConditionGroup({
       </div>
 
       {!isCollapsed && (
-        <div className={stacked ? 'space-y-2' : 'space-y-2 pl-6'}>
+        <div className={stacked ? 'space-y-2' : 'space-y-2 pl-6 max-sm:pl-0'}>
           {value.conditions.map((condition, index) => (
-            <div key={index} className={stacked ? 'space-y-2' : 'flex items-start gap-2'}>
+            <div key={index} className={stacked ? 'space-y-2' : 'flex items-start gap-2 max-sm:flex-col max-sm:items-stretch'}>
               {index > 0 && (
                 <div className="flex h-9 w-10 items-center justify-center text-xs font-medium text-muted-foreground">
                   {value.operator}
                 </div>
               )}
-              <div className={`flex-1 ${index === 0 && !stacked ? 'ml-12' : ''}`}>
+              <div className={`min-w-0 flex-1 ${index === 0 && !stacked ? 'ml-12 max-sm:ml-0' : ''}`}>
                 {isConditionGroup(condition) ? (
                   <ConditionGroup
                     value={condition}

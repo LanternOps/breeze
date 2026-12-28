@@ -325,6 +325,7 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
         notFoundDetail={async () => <p>{t("deviceRecord.notFoundDetail")}</p>}
         status={status}
         onRetry={() => void fetchDevice()}
+        framed
         testId="device-record"
       />,
     );

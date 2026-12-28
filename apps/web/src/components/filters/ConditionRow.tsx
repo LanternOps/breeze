@@ -74,7 +74,7 @@ export function ConditionRow({
   const ownEditor = selectedField && conditionEditor?.(selectedField, value, onChange);
 
   return (
-    <div className={`flex gap-2 rounded-md border bg-background p-2 ${stacked ? 'flex-col items-stretch' : 'items-center'}`}>
+    <div className={`flex gap-2 rounded-md border bg-background p-2 ${stacked ? 'flex-col items-stretch' : 'items-center max-sm:flex-col max-sm:items-stretch'}`}>
       <FieldSelector
         value={value.field}
         onChange={handleFieldChange}

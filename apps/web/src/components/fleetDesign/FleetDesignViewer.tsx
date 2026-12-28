@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { FleetDesignAutomationEntry, FleetDesignLegacyItem, FleetDesignOutcome } from "@breeze/shared";
 import { getDeviceFunctionLabel } from "@/lib/deviceFunctions";
+import { EntityLink } from "../shared/EntityLink";
 import type { UseDesignSelectionResult } from "./useDesignSelection";
 
 /**
@@ -19,6 +20,8 @@ export interface FleetDesignViewerProps {
   outcome: FleetDesignOutcome;
   selection: UseDesignSelectionResult;
   unavailable?: string[];
+  /** Names of the devices the reader may see; the rest keep their id. */
+  deviceNames?: Record<string, string>;
 }
 
 function Section({ title, testId, children }: { title: string; testId: string; children: ReactNode }) {
@@ -47,7 +50,7 @@ function SelectableRow({
   selection,
 }: {
   itemRef: string;
-  label: string;
+  label: ReactNode;
   meta?: string;
   selection: UseDesignSelectionResult;
 }) {
@@ -90,9 +93,15 @@ const LEGACY_BUCKET_CLASS: Record<FleetDesignLegacyItem["bucket"], string> = {
   needed: "bg-warning/15 text-warning",
 };
 
-export default function FleetDesignViewer({ outcome, selection, unavailable = [] }: FleetDesignViewerProps) {
+export default function FleetDesignViewer({ outcome, selection, unavailable = [], deviceNames = {} }: FleetDesignViewerProps) {
   const { t } = useTranslation("fleetDesign");
   const { sections } = outcome;
+  const roleCorrectionLabel = (rc: FleetDesignOutcome["sections"]["unsure"]["roleCorrections"][number]) => (
+    <>
+      <EntityLink kind="device" id={rc.deviceId} name={deviceNames[rc.deviceId] ?? rc.deviceId} />{" "}
+      {t("items.roleCorrectionLabel", { from: rc.currentRole, to: rc.proposedRole })}
+    </>
+  );
   const evidenceTitles: Record<string, string> = {
     org: t("evidence.org"),
     devices: t("evidence.devices"),
@@ -277,13 +286,10 @@ export default function FleetDesignViewer({ outcome, selection, unavailable = []
             <summary className="cursor-pointer">
               {t("items.unreachableCount", { count: sections.unsure.unreachableDevices.length })}
             </summary>
-            {/* The design holds only ids: each opens the device's own page. */}
             <ul className="mt-1 list-disc space-y-1 pl-5">
               {sections.unsure.unreachableDevices.map((id) => (
                 <li key={id}>
-                  <a href={`/devices/${encodeURIComponent(id)}`} className="font-mono text-xs text-primary hover:underline">
-                    {id}
-                  </a>
+                  <EntityLink kind="device" id={id} name={deviceNames[id] ?? id} className={deviceNames[id] ? undefined : "font-mono text-xs"} />
                 </li>
               ))}
             </ul>
@@ -312,14 +318,14 @@ export default function FleetDesignViewer({ outcome, selection, unavailable = []
             <SelectableRow
               key={rc.itemRef}
               itemRef={rc.itemRef}
-              label={t("items.roleCorrectionLabel", { from: rc.currentRole, to: rc.proposedRole })}
+              label={roleCorrectionLabel(rc)}
               meta={t("drawer.billingWarning")}
               selection={selection}
             />
           ) : (
             // A design without item references can be read, not applied.
             <p key={rc.deviceId} className="text-sm">
-              {t("items.roleCorrectionLabel", { from: rc.currentRole, to: rc.proposedRole })}
+              {roleCorrectionLabel(rc)}
             </p>
           ),
         )}

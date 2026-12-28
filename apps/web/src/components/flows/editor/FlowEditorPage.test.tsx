@@ -297,7 +297,7 @@ describe('FlowEditorPage', () => {
       render(<FlowEditorPage flowId={ID} />);
       await screen.findByTestId('mock-form');
       fireEvent.click(screen.getByTestId('flow-editor-save'));
-      await screen.findByTestId('flow-editor-saved');
+      await screen.findByTestId('flow-editor-unchanged');
       expect(api.updateFlowDraft).not.toHaveBeenCalled();
     });
 

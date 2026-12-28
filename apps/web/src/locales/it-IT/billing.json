@@ -396,7 +396,9 @@
         "bulkFailed": "{{verb}} in blocco non riuscito. Riprova.",
         "bulkPartial": "{{succeeded}} {{verb}}, {{skipped}} ignorati{{failedText}}",
         "failedSuffix": ", {{failed}} non riusciti",
-        "bulkSuccess": "{{succeeded}} {{verb}}"
+        "bulkSuccess": "{{succeeded}} {{verb}}",
+        "cancelledVerb": "annullati",
+        "deletedVerb": "eliminati"
       },
       "cancelConfirm": {
         "title": "Annulla contratti",
@@ -749,7 +751,6 @@
       "columns": {
         "contract": "Contratto"
       },
-      "viewContract": "Vedi contratto",
       "notLinked": "Non collegato",
       "rowSubtitle": "Accettato con il preventivo {{quoteNumber}} da {{signer}} il {{date}}",
       "rowSubtitleNoQuote": "Firmato da {{signer}} il {{date}}",
@@ -769,7 +770,8 @@
         "closed": "Rifiutati / annullati / scaduti"
       },
       "downloadOriginal": "Originale",
-      "certifiedUnavailable": "Non è stato possibile generare la copia certificata di questo accordo: è stato scaricato il file originale."
+      "certifiedUnavailable": "Non è stato possibile generare la copia certificata di questo accordo: è stato scaricato il file originale.",
+      "linked": "Collegato a un contratto"
     },
     "templateEditor": {
       "usage": "Usato su {{quotes}} preventivi · {{signed}} accordi firmati",
@@ -1521,6 +1523,7 @@
         "noEmailService": "Proposta contrassegnata come Inviata, ma nessuna email è stata consegnata: l'email non è configurata su questo server.",
         "pdfRenderFailed": "Proposta contrassegnata come Inviata, ma non è stato possibile generare il PDF, quindi nessuna email è stata consegnata. Controlla i file di contratto allegati, poi invia di nuovo.",
         "sendFailed": "Proposta contrassegnata come Inviata, ma l'email non è stata consegnata. Controlla l'indirizzo, poi invia di nuovo.",
+        "sendUnconfirmed": "Proposta contrassegnata come Inviata, ma Breeze non ha potuto confermare l'invio dell'email. Chiedi al cliente se è arrivata, oppure invia di nuovo.",
         "shareLinkHint": "Usa «{{action}}» su questa proposta per copiare il link e inviarlo tu stesso."
       },
       "sendError": "Impossibile inviare la proposta.",
@@ -1666,7 +1669,10 @@
             "success": "Ordine registrato",
             "title": "Segna gli articoli come ordinati",
             "tracking": "Numero di tracciamento",
-            "vendor": "Fornitore"
+            "vendor": "Fornitore",
+            "qtyWrong": "Inserisci una quantità maggiore di 0 per {{items}}.",
+            "leftOut_one": "{{count}} riga selezionata è stata esclusa perché è già ordinata.",
+            "leftOut_other": "{{count}} righe selezionate sono state escluse perché sono già ordinate."
           },
           "markOrdered": "Segna come ordinato",
           "receive": "Segna come ricevuto",
@@ -1679,6 +1685,11 @@
             "ordered": "Ordinato",
             "partiallyReceived": "Ricevuto in parte",
             "received": "Ricevuto"
+          },
+          "cancelConfirm": {
+            "title": "Annullare questa riga d'ordine?",
+            "message": "L'ordine di {{qty}} × {{item}} sarà segnato come annullato. La riga potrà poi essere ordinata di nuovo.",
+            "keep": "Mantieni riga"
           }
         },
         "itemCount_one": "{{count}} articolo",
@@ -1821,7 +1832,8 @@
       "syncedMinutesAgo": "sincronizzato {{count}}m fa",
       "syncedUnknown": "ora di sincronizzazione sconosciuta",
       "toBeDiscontinued": "In dismissione",
-      "warehouses": "Magazzini: {{list}}"
+      "warehouses": "Magazzini: {{list}}",
+      "limitReached": "Sono mostrati i primi {{shown}} prodotti. Restringi la ricerca per trovarne altri."
     },
     "document": {
       "deviceSet": {
@@ -1842,7 +1854,8 @@
         "loadError": "Impossibile caricare la vista cliente di questa proposta.",
         "retry": "Riprova",
         "signatureInert": "Qui firma il cliente"
-      }
+      },
+      "downloadError": "Impossibile scaricare il PDF del preventivo."
     },
     "page": {
       "accessDenied": "Non hai l'autorizzazione per visualizzare i preventivi.",
@@ -1854,7 +1867,8 @@
         "partial": "{{succeeded}} {{verb}}, {{skipped}} ignorati{{failedText}}",
         "send": "Invia",
         "sentVerb": "inviati",
-        "success": "{{succeeded}} {{verb}}"
+        "success": "{{succeeded}} {{verb}}",
+        "failedSuffix": ", {{failed}} non riusciti"
       },
       "bulkDelete": {
         "message_one": "Eliminare il preventivo selezionato? Vengono eliminati solo i preventivi in stato DRAFT; l'operazione non può essere annullata.",
@@ -2425,7 +2439,35 @@
       "pushed": "Fattura inviata a {{provider}}.",
       "pushFailed": "Impossibile inviare la fattura a {{provider}}.",
       "voidedHint": "Questa fattura è annullata — non c'è nulla da inviare a {{provider}}.",
-      "remoteDeletedHint": "Questa fattura è stata eliminata in {{provider}}. Inviarla di nuovo creerebbe un duplicato — risolvi prima la situazione in {{provider}}."
+      "remoteDeletedHint": "Questa fattura è stata eliminata in {{provider}}. Inviarla di nuovo creerebbe un duplicato — risolvi prima la situazione in {{provider}}.",
+      "question": {
+        "title": "Questa fattura è già in {{provider}}?",
+        "differs": "{{provider}} contiene una fattura {{number}} per questo cliente, ma l'importo o la valuta non coincidono.",
+        "several": "{{provider}} contiene più di una fattura {{number}} per questo cliente.",
+        "takenByCustomer": "La fattura {{number}} in {{provider}} è di un altro cliente. Questa fattura può trovarsi lì con un altro numero.",
+        "takenByInvoice": "La fattura {{number}} in {{provider}} è un'altra fattura. Questa fattura può trovarsi lì con un altro numero.",
+        "otherNumber": "{{provider}} non contiene una fattura {{number}}, ma ne contiene una per questo cliente con la stessa data e lo stesso importo.",
+        "absent": "Breeze non ha trovato questa fattura in {{provider}}. Un invio precedente non è mai stato confermato, quindi può comunque trovarsi lì.",
+        "nothingSent": "Non è stato inviato nulla.",
+        "inBreeze": "Questa fattura in Breeze",
+        "remoteId": "ID {{id}}",
+        "roleSameCustomer": "Stesso cliente.",
+        "roleOtherCurrency": "Stesso cliente, altra valuta.",
+        "roleOtherCustomer": "È di un altro cliente.",
+        "roleOtherInvoice": "È di un'altra fattura in Breeze.",
+        "link": "Collega questa fattura",
+        "linkHint": "Il collegamento non cambia nulla in {{provider}}. Da quel momento, modifiche e pagamenti di questa fattura vanno a quella collegata.",
+        "create": "Creane una nuova",
+        "createHint": "Creane una nuova solo se hai controllato in {{provider}} e questa fattura non c'è.",
+        "noCreateHint": "Breeze non crea una seconda fattura {{number}} per questo cliente. Se la fattura in {{provider}} è un'altra, cambia lì il suo numero, poi cerca di nuovo.",
+        "later": "Decidi più tardi",
+        "decide": "Confronta e decidi",
+        "linked": "Fattura collegata in {{provider}}.",
+        "stale": "La decisione è già stata presa, oppure la fattura in {{provider}} è cambiata. Non è stato inviato nulla. Se non è ancora sincronizzata, cerca di nuovo.",
+        "ownOtherCustomer": "{{provider}} contiene questa fattura, ma lì è di un altro cliente.",
+        "fixCustomerHint": "Correggi il cliente in {{provider}}, oppure collega questa organizzazione a quel cliente in Breeze. Poi cerca di nuovo.",
+        "lookAgain": "Cerca di nuovo"
+      }
     }
   },
   "invoiceDocument": {
@@ -2458,7 +2500,8 @@
     "stale": {
       "done": "La modifica è stata eseguita, ma non è stato possibile rileggere questa fattura. I dati mostrati potrebbero non essere aggiornati.",
       "unknown": "Non è stato possibile rileggere questa fattura. I dati mostrati potrebbero non essere aggiornati."
-    }
+    },
+    "fromContract": "Dal contratto {{name}}"
   },
   "invoicesPage": {
     "accessDenied": "Non hai l'autorizzazione per visualizzare le fatture.",
@@ -2477,7 +2520,8 @@
       "providerQueued": "{{enqueued}} in coda per {{provider}}",
       "providerQueuedPartial": "{{enqueued}} in coda per {{provider}}, {{skipped}} ignorate",
       "providerQueuedFailed": "{{enqueued}} in coda per {{provider}}, {{skipped}} ignorate, {{failed}} non accodate",
-      "providerFailed": "Impossibile accodare l'invio a {{provider}}. Riprova."
+      "providerFailed": "Impossibile accodare l'invio a {{provider}}. Riprova.",
+      "failedSuffix": ", {{failed}} non riusciti"
     },
     "bulkDelete": {
       "message": "Eliminare {{count}} fatture selezionate? Verranno eliminate solo le fatture in stato DRAFT; l'operazione non può essere annullata.",
@@ -2931,18 +2975,18 @@
     "turnOff": "Disattiva",
     "cancel": "Annulla",
     "processingWarning": "I pagamenti automatici futuri verranno interrotti. Un pagamento bancario già in elaborazione non può essere richiamato.",
-    "unasked_one": "{{count}} cliente non ancora contattato",
-    "unasked_other": "{{count}} clienti non ancora contattati",
+    "unasked_one": "{{count}} organizzazione non ancora contattata",
+    "unasked_other": "{{count}} organizzazioni non ancora contattate",
     "sendNow": "Invia ora",
     "dismiss": "Nascondi",
     "select": "Seleziona",
-    "client": "Cliente",
+    "client": "Organizzazione",
     "statusLabel": "Stato",
     "method": "Metodo di pagamento",
     "selectClient": "Seleziona {{name}}",
-    "empty": "Nessun cliente trovato.",
-    "requestedCount_one": "Richiesta inviata a {{count}} cliente.",
-    "requestedCount_other": "Richieste inviate a {{count}} clienti.",
+    "empty": "Nessuna organizzazione trovata.",
+    "requestedCount_one": "Richiesta inviata a {{count}} organizzazione.",
+    "requestedCount_other": "Richieste inviate a {{count}} organizzazioni.",
     "chargeDate": "Addebito intorno al {{date}}",
     "excludeInvoice": "Escludi questa fattura dai pagamenti automatici",
     "excludeRefusedProcessing": "Il pagamento di questa fattura è già in elaborazione e non può essere interrotto. Puoi escludere la fattura quando il pagamento sarà completato o non riuscito.",
@@ -3066,7 +3110,7 @@
     },
     "needsAttention": {
       "method_unusable": "Non è possibile addebitare il metodo di pagamento salvato.",
-      "stripe_account_changed": "L’account Stripe collegato è cambiato dopo l’adesione di questo cliente.",
+      "stripe_account_changed": "L’account Stripe collegato è cambiato dopo l’adesione di questa organizzazione.",
       "key_missing_permissions": "Alla chiave Stripe mancano autorizzazioni necessarie per i pagamenti automatici.",
       "verification_failed": "La verifica del conto bancario non è riuscita."
     },
@@ -3115,7 +3159,7 @@
     },
     "notEnabled": {
       "title": "I pagamenti automatici non sono abilitati per il tuo account",
-      "hint": "I pagamenti automatici non sono ancora stati attivati. Chiedi al tuo amministratore Breeze di abilitarli, poi torna qui per richiedere l'adesione ai tuoi clienti."
+      "hint": "I pagamenti automatici non sono ancora stati attivati. Chiedi al tuo amministratore Breeze di abilitarli, poi torna qui per richiedere l'adesione alle tue organizzazioni."
     },
     "invalidOffsetDays": "Inserisci un numero intero di giorni da 0 a 60 oppure lascia vuoto per ereditare.",
     "invalidCapAmount": "Inserisci un importo maggiore di zero, con al massimo due decimali.",
@@ -3127,9 +3171,10 @@
     "listStale": "Non è stato possibile rileggere l'elenco. Gli stati qui sotto potrebbero non essere aggiornati.",
     "sendNowConfirm": {
       "title": "Inviare ora le richieste?",
-      "message_one": "{{count}} cliente riceverà un'e-mail con la richiesta di pagamento automatico:",
-      "message_other": "{{count}} clienti riceveranno un'e-mail con la richiesta di pagamento automatico:"
-    }
+      "message_one": "{{count}} organizzazione riceverà un'e-mail con la richiesta di pagamento automatico:",
+      "message_other": "{{count}} organizzazioni riceveranno un'e-mail con la richiesta di pagamento automatico:"
+    },
+    "selectFirst": "Seleziona almeno un'organizzazione."
   },
   "reminders": {
     "title": "Promemoria di pagamento",

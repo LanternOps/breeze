@@ -3,6 +3,7 @@ import { CheckCircle2, Database, HardDrive, ShieldAlert } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { parseHashGrammar, writeHashKeys } from '@/lib/hashParams';
 import { replaceUrl } from '@/lib/replaceUrl';
+import { scrollWithinNearest } from '@/lib/scrollWithin';
 import { useHashState } from '@/lib/useHashState';
 import { useOrgScope } from '@/hooks/useOrgScope';
 import { fetchWithAuth } from '../../stores/auth';
@@ -136,6 +137,18 @@ function BackupDashboardInner() {
   useEffect(() => {
     if (linkedList) setShowAllJobs(true);
   }, [linkedList]);
+  // Opened by its button instead, the list is where the person is already. It closes with its tab.
+  const openedByButton = useRef(false);
+  useEffect(() => {
+    if (activeTab !== 'overview') openedByButton.current = false;
+  }, [activeTab]);
+  // The link whose list was brought into view: Back to it leaves the page where it is.
+  const broughtIntoView = useRef<string | null>(null);
+  const bringJobsIntoView = (card: HTMLElement) => {
+    if (linkedList === null || openedByButton.current || broughtIntoView.current === linkedList) return;
+    broughtIntoView.current = linkedList;
+    scrollWithinNearest(card, { block: 'start' });
+  };
   const mayRead = useMayReadTab();
   const { permissions, can } = usePermissions();
   const mayReadOrg = !permissions || can('organizations', 'read');
@@ -144,6 +157,7 @@ function BackupDashboardInner() {
   const [nothingBackedUp, setNothingBackedUp] = useState(false);
   const changeShowAllJobs = (show: boolean) => {
     setShowAllJobs(show);
+    openedByButton.current = show;
     if (show) return;
     // The address keeps nothing of a list that is closed, so a reload does not open it again.
     setLinkedList(null);
@@ -452,6 +466,7 @@ function BackupDashboardInner() {
           nothingBackedUp={nothingBackedUp}
           showAllJobs={showAllJobs}
           setShowAllJobs={changeShowAllJobs}
+          onJobsFirstRead={bringJobsIntoView}
           error={error}
           overdueTotal={overdueTotal}
           attentionTotal={attentionTotal}

@@ -3,7 +3,7 @@
 import '@/lib/i18n';
 import { useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AlertDevicePicker } from '../alerts/AlertDevicePicker';
+import { DeviceConditionPicker } from '../shared/DeviceConditionPicker';
 import { FilterBar } from '../shared/filter/FilterBar';
 import type { FilterBarProps, FilterBarState, FilterSupports } from '../shared/filter/types';
 import { threatFilterFields, threatQuickFilters } from './threatFilterCatalog';
@@ -35,7 +35,7 @@ export default function ThreatFilterBar({ state, supports, deviceName }: ThreatF
   const conditionEditor = useCallback<NonNullable<FilterBarProps['conditionEditor']>>(
     (field, condition, onChange) =>
       field.key === 'deviceId' ? (
-        <AlertDevicePicker value={String(condition.value ?? '')} onChange={(value) => onChange({ ...condition, operator: 'equals', value })} />
+        <DeviceConditionPicker value={String(condition.value ?? '')} onChange={(value) => onChange({ ...condition, operator: 'equals', value })} />
       ) : undefined,
     [],
   );

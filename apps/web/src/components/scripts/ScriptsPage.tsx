@@ -21,8 +21,9 @@ import { SCRIPT_LEGACY_KEYS, scriptsHashAcrossOrgSwitch, withoutLibraryLink } fr
 import { showToast } from '../shared/Toast';
 import { PageHeader } from '../shared/PageHeader';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { Dialog } from '../shared/Dialog';
 import ReadFailed from '../shared/ReadFailed';
-import { LoadErrorState, loadErrorFromStatus, loadErrorFromThrown, LoadingState, readBody, ReadRegion, StateRegion, useRead, type LoadError } from '../shared/states';
+import { loadErrorFromStatus, loadErrorFromThrown, LoadingState, readBody, ReadRegion, StateRegion, useRead, type LoadError } from '../shared/states';
 import { cn } from '@/lib/utils';
 import { navigateTo } from '@/lib/navigation';
 import { asList } from '@/lib/asList';
@@ -286,6 +287,8 @@ export default function ScriptsPage() {
 
   // `#origin=system` is an old link to the built-in scripts, which are in the library and not in the list.
   const [libraryAsked, setLibraryAsked] = useState(false);
+  // The list tidies the address as it opens, so it waits until the page has read it.
+  const [linkRead, setLinkRead] = useState(false);
   useIsomorphicLayoutEffect(() => {
     const take = (followed: string) => {
       if (withoutLibraryLink(followed) === null) return;
@@ -294,6 +297,7 @@ export default function ScriptsPage() {
       setLibraryAsked(true);
     };
     take(window.location.hash);
+    setLinkRead(true);
     // The link as it was followed: the list can have rewritten the address before this is called.
     const onHashChange = ({ newURL }: HashChangeEvent) => take(newURL ? new URL(newURL).hash : window.location.hash);
     window.addEventListener('hashchange', onHashChange);
@@ -420,11 +424,9 @@ export default function ScriptsPage() {
         />
       )}
 
-      {loading ? (
+      {!linkRead ? (
         <LoadingState layout="rows" label={t('scriptsPage.loading')} testId="scripts-loading" />
-      ) : error && scripts.length === 0 ? (
-        <LoadErrorState error={error} onRetry={() => void fetchScripts()} title={t('scriptsPage.errors.fetch')} testId="scripts-failed" />
-      ) : scripts.length === 0 ? (
+      ) : !loading && !error && scripts.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-16 text-center">
           <div className="rounded-full bg-primary/10 p-4 mb-4">
             <FileCode className="h-8 w-8 text-primary" />
@@ -451,6 +453,11 @@ export default function ScriptsPage() {
           onQuestion={onBulkQuestion}
           onChanged={() => void fetchScripts({ silent: true })}
           organizations={organizations}
+          loading={loading}
+          // Scripts on screen stay, under the notice above. The state's own title says what failed;
+          // the server's text for a fault ("Internal Server Error") adds nothing to it.
+          error={error && scripts.length === 0 ? { ...error, message: error.retryable ? undefined : error.message } : null}
+          onRetry={() => void fetchScripts()}
         />
       )}
       </StateRegion>
@@ -501,16 +508,17 @@ export default function ScriptsPage() {
 
       {/* Import from Library Modal */}
       {modalMode === 'import-library' && (
-        <div data-testid="scripts-library-dialog" className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 px-4 py-8">
-          <div className="w-full max-w-2xl max-h-[80vh] overflow-hidden rounded-lg border bg-card shadow-lg flex flex-col">
+        <Dialog open onClose={handleCloseModal} title={t('scriptsPage.library.title')} labelledBy="scripts-library-title" maxWidth="2xl">
+          <div data-testid="scripts-library-dialog" className="flex max-h-[80vh] flex-col overflow-hidden rounded-lg">
             <div className="flex items-center justify-between border-b px-6 py-4">
               <div>
-                <h2 className="text-lg font-semibold">{t('scriptsPage.library.title')}</h2>
+                <h2 id="scripts-library-title" className="text-lg font-semibold">{t('scriptsPage.library.title')}</h2>
                 {canWrite && <p className="text-sm text-muted-foreground">{t('scriptsPage.library.description')}</p>}
               </div>
               <button
                 type="button"
                 onClick={handleCloseModal}
+                aria-label={t('common:actions.close')}
                 data-testid="scripts-library-close"
                 className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted"
               >
@@ -658,7 +666,7 @@ export default function ScriptsPage() {
               </button>
             </div>
           </div>
-        </div>
+        </Dialog>
       )}
     </div>
   );

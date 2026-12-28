@@ -632,7 +632,12 @@
       "shownOfTotal": "Showing {{shown}} of {{total}}.",
       "loadMore": "Load more",
       "filterOnShown": "The filter looks only in the reports shown.",
-      "runsAllOrganizations": "Runs of all organizations, not only of the one selected at the top."
+      "runsAllOrganizations": "Runs of all organizations, not only of the one selected at the top.",
+      "oneReport": {
+        "note": "Only the runs of one report.",
+        "showAll": "Show all runs",
+        "notShown": "The run you opened is not among the runs shown."
+      }
     },
     "reportBuilder": {
       "actions": {

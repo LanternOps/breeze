@@ -92,6 +92,7 @@ export function UnassignedDevicesList({ devices, loading, loadError, onRefresh, 
     <ObjectList<ParkedDeviceRow, unknown>
       listId={LIST_ID}
       label={t('unassignedDevices.title')}
+      object={t('common:stateParts.objects.devices')}
       columns={columns}
       defaultColumns={DEFAULT_COLUMNS}
       source={{ kind: 'static', rows: devices, loading, error, onRetry: onRefresh }}

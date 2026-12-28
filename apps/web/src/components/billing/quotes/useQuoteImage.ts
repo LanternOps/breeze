@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { fetchWithAuth } from '../../../stores/auth';
 import { quotePdfUrl } from '../../../lib/api/quotes';
 import { usePdfDownload } from '../shared/usePdfDownload';
+import { useTranslation } from 'react-i18next';
+import '../../../lib/i18n';
 
 /**
  * Fetch an access-controlled image (a quote image, a catalog thumbnail) that
@@ -53,10 +55,11 @@ export function useAuthedImage(path: string | null): { url?: string; failed: boo
  * `{ busy, downloadPdf }` shape the quote header/preview buttons consume.
  */
 export function useQuotePdfDownload(quote: { id: string; quoteNumber: string | null }) {
+  const { t } = useTranslation('billing');
   const { download, downloading } = usePdfDownload({
     path: quotePdfUrl(quote.id),
     filename: `${quote.quoteNumber ?? `quote-${quote.id}`}.pdf`,
-    errorMessage: 'Could not download the quote PDF.',
+    errorMessage: t('quotes.document.downloadError'),
   });
   return { busy: downloading, downloadPdf: download };
 }

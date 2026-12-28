@@ -115,6 +115,7 @@ function sendEmailWarningMessage(
     no_email_service: t('quotes.actions.sendEmailWarning.noEmailService'),
     pdf_render_failed: t('quotes.actions.sendEmailWarning.pdfRenderFailed'),
     send_failed: t('quotes.actions.sendEmailWarning.sendFailed'),
+    send_unconfirmed: t('quotes.actions.sendEmailWarning.sendUnconfirmed'),
     // Draft-only code; unreachable on a sent quote, mapped for exhaustiveness.
     schedule_failed: t('quotes.actions.sendEmailWarning.sendFailed'),
   };

@@ -233,7 +233,7 @@ export default function AlertList({
     <div className="rounded-lg border bg-card shadow-xs">
       {/* Always here, so a list that comes up empty is read out. */}
       <div role="status" aria-live="polite" className="sr-only" data-testid="alert-list-live">
-        {rowsCurrent && alerts.length === 0 ? t('common:stateParts.noMatch.title') : ''}
+        {rowsCurrent && alerts.length === 0 ? t('common:stateParts.noMatch.titleFor', { object: t('common:stateParts.objects.alerts') }) : ''}
       </div>
       {rowsCurrent && (
         <div className="flex justify-end border-b px-4 py-2">

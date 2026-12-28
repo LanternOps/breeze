@@ -167,11 +167,6 @@
     "saveAsGroup": "Cihaz koşullarını grup olarak kaydet",
     "saveAsGroupTitle": "Bu filtrenin cihaz koşullarını bir cihaz grubu olarak kaydeder",
     "sitesFailed": "Siteler yüklenemedi",
-    "devicePicker": {
-      "search": "Cihaz ara",
-      "none": "Eşleşen cihaz yok",
-      "failed": "Cihazlar yüklenemedi"
-    },
     "refused": {
       "nested": "Uyarıyla ilgili koşullar yalnızca VE ile ve bir grubun dışında birleştirilebilir",
       "twice": "Liste bu alanda tek bir koşul kabul eder",

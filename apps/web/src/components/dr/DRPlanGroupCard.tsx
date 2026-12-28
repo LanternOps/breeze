@@ -210,7 +210,10 @@ export default function DRPlanGroupCard({
             <label className="mb-1 block text-xs font-medium text-muted-foreground">{t('dRPlanGroupCard.groupName')}</label>
             <input
               value={group.name}
-              onChange={(event) => onChange((current) => ({ ...current, name: event.target.value }))}
+              onChange={(event) => {
+                const name = event.target.value;
+                onChange((current) => ({ ...current, name }));
+              }}
               placeholder={t('dRPlanGroupCard.coreServices')}
               className="h-10 w-full rounded-md border bg-background px-3 text-sm"
             />
@@ -252,12 +255,10 @@ export default function DRPlanGroupCard({
               type="number"
               min={0}
               value={group.estimatedDurationMinutes}
-              onChange={(event) =>
-                onChange((current) => ({
-                  ...current,
-                  estimatedDurationMinutes: event.target.value,
-                }))
-              }
+              onChange={(event) => {
+                const estimatedDurationMinutes = event.target.value;
+                onChange((current) => ({ ...current, estimatedDurationMinutes }));
+              }}
               placeholder="45"
               className="h-10 w-full rounded-md border bg-background pl-9 pr-3 text-sm"
             />
@@ -267,12 +268,10 @@ export default function DRPlanGroupCard({
           <label className="mb-1 block text-xs font-medium text-muted-foreground">{t('dRPlanGroupCard.dependency')}</label>
           <select
             value={group.dependsOnGroupKey ?? ''}
-            onChange={(event) =>
-              onChange((current) => ({
-                ...current,
-                dependsOnGroupKey: event.target.value || null,
-              }))
-            }
+            onChange={(event) => {
+              const dependsOnGroupKey = event.target.value || null;
+              onChange((current) => ({ ...current, dependsOnGroupKey }));
+            }}
             className="h-10 w-full rounded-md border bg-background px-3 text-sm"
           >
             <option value="">{t('dRPlanGroupCard.noDependency')}</option>

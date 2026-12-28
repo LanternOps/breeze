@@ -179,7 +179,7 @@ type has one layout.
 | Type | What it is | Skeleton |
 |---|---|---|
 | List | many of one object | `PageHeader` with the primary action on the right; filter bar; table with `SortableTh` headers; paging |
-| Record | one object | `RecordPage` (`components/shared/record/`): header with name, status, whose it is and actions; tabs with Overview first; its own loading, no access, not found and error states |
+| Record | one object | `RecordPage` (`components/shared/record/`): a header card with name, status, whose it is and actions; tabs with Overview first; its own loading, no access, not found and error states |
 | Editor | create or change one object | form, one Save (settings rule 7) |
 | Overview | a dashboard or report | tiles that click through to the list they count (#6721) |
 

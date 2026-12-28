@@ -55,6 +55,7 @@ export default function FlowDetailPage({ flowId }: { flowId: string }) {
         home={{ href: FLOWS_HREF, label: t('detail.back') }}
         status={loaded && !reloading ? { kind: configOk ? 'notFound' : 'error' } : 'loading'}
         onRetry={() => void useFeaturesStore.getState().reload()}
+        framed
         testId="flow"
       />
     </StateRegion>
