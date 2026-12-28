@@ -35,6 +35,8 @@ function accountRows(devices: AdminDevice[], issue: AccountsChoice, search: stri
   });
 }
 
+type AccountsPage = { rows: AccountRow[]; totalPages: number };
+
 export interface AdminAccountsDrawerProps {
   issue: AccountsChoice;
   onIssue(issue: AccountsChoice): void;
@@ -49,7 +51,7 @@ export default function AdminAccountsDrawer({ issue, onIssue, onClose }: AdminAc
   const params = new URLSearchParams({ page: String(page), limit: "50" });
   if (search.trim()) params.set("search", search.trim());
   if (issue !== "all") params.set("issue", issue);
-  const answer = useListRead(`/security/admin-audit?${params}`, async (url, signal) => {
+  const answer = useListRead(`/security/admin-audit?${params}`, async (url, signal): Promise<AccountsPage> => {
     const body = await readListBody<AdminAuditAnswer>(await fetchWithAuth(url, { signal }));
     // Drawn with the choice they were read for: the rows of the one before stay until the answer.
     return { rows: accountRows(rowsIn(body.data), issue, search), totalPages: body.pagination?.totalPages ?? 1 };
@@ -58,8 +60,8 @@ export default function AdminAccountsDrawer({ issue, onIssue, onClose }: AdminAc
     listKey: JSON.stringify([search, issue]),
     page,
     goToPage: setPage,
-    rowsOf: (data) => data.rows.length,
-    pagesOf: (data) => data.totalPages,
+    rowsOf: (data: AccountsPage) => data.rows.length,
+    pagesOf: (data: AccountsPage) => data.totalPages,
   });
   return (
     <Drawer open onClose={onClose} width="max-w-4xl" title={t("securityAdminAuditPage.administrators")} dataTestId="admin-accounts">
