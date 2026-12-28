@@ -406,7 +406,7 @@ describe('OrganizationRecordPage — happy path', () => {
   });
 
   // #9019: the switch used to hand the tech the dashboard, losing the record.
-  it('switches the context and STAYS on this record (same tab) from Work in this org', async () => {
+  it('switches the context and STAYS on this record (same tab) from Work in this organization', async () => {
     const user = userEvent.setup();
     window.history.replaceState(null, '', `/organizations/${RECORD_ORG}#sites`);
     render(<OrganizationRecordPage orgId={RECORD_ORG} />);
@@ -678,7 +678,7 @@ describe('OrganizationRecordPage — lifecycle states', () => {
     await waitFor(() => expect(screen.getByTestId('org-report-history')).toBeTruthy());
   });
 
-  it('renders an archived org read-only: banner, no Work in this org, no lifecycle menu', async () => {
+  it('renders an archived org read-only: banner, no Work in this organization, no lifecycle menu', async () => {
     routeFetch({
       '/summary': () => json(SUMMARY_BODY),
       [`/orgs/organizations/${RECORD_ORG}`]: () => json({ ...ORG_BODY, status: 'archived', archived: true }),

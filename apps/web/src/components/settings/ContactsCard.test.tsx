@@ -120,6 +120,7 @@ async function renderCard() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  window.history.replaceState(null, '', '/organizations/o1#contacts');
 });
 
 /** Presses Delete on a row and confirms the question. */
@@ -206,6 +207,25 @@ describe('ContactsCard filters', () => {
 
     fireEvent.change(screen.getByTestId('org-contacts-filter-role'), { target: { value: '' } });
     await waitFor(() => expect(listCalls().at(-1)).not.toContain('role='));
+  });
+
+  it('opens again on the filters and page the address names, with one read', async () => {
+    mockApi({ contacts: { data: CONTACTS, pagination: { page: 2, limit: 25, total: 60 } } });
+    window.history.replaceState(null, '', `/organizations/o1#contacts&contacts.site=${SITE_HQ}&contacts.role=billing&contacts.page=2`);
+    await renderCard();
+    expect(listCalls()).toHaveLength(1);
+    expect(listCalls()[0]).toContain('page=2');
+    expect(listCalls()[0]).toContain(`siteId=${SITE_HQ}`);
+    expect(listCalls()[0]).toContain('role=billing');
+    expect(screen.getByTestId('org-contacts-filter-role')).toHaveValue('billing');
+  });
+
+  it('leaves out a filter the address names that cannot exist', async () => {
+    mockApi();
+    window.history.replaceState(null, '', '/organizations/o1#contacts&contacts.site=nope&contacts.role=nope&contacts.page=-2');
+    await renderCard();
+    expect(listCalls()[0]).not.toMatch(/siteId=|role=/);
+    expect(listCalls()[0]).toContain('page=1&');
   });
 
   it('returns to page 1 when a filter changes', async () => {

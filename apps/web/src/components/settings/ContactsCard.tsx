@@ -14,6 +14,8 @@ import { showToast } from '../shared/Toast';
 import { isRequesterTrustedContact } from '@breeze/shared';
 import BulkContactImport from '../organizations/BulkContactImport';
 import { useHashState } from '@/lib/useHashState';
+import { pageFromHash, pageToHash, useHashParam } from '@/lib/useHashParam';
+import { isOrgIdForHash } from '@/components/devices/orgIdShape';
 import { useCallerVerificationEnabled } from '@/lib/useCallerVerificationEnabled';
 import { ContactVerificationDrawer } from '../callerVerification/ContactVerificationDrawer';
 import OffboardPersonLauncher from '../aiOperator/OffboardPersonLauncher';
@@ -153,8 +155,11 @@ type ContactsCardProps = {
   onContactsChanged?: () => void;
 };
 
-const VERIFICATION_HASH = /^contacts\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/verification$/i;
+const VERIFICATION_HASH = /^contacts\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/verification(?:&|$)/i;
 const CONTACT_LINK = 'text-primary hover:underline';
+
+/** The filters beside the tab: opening the drawer and closing it keep them. */
+const otherKeys = (): string => /&.*$/.exec(window.location.hash)?.[0] ?? '';
 
 const verificationContactFromHash = (raw: string): string | null => VERIFICATION_HASH.exec(raw)?.[1] ?? null;
 
@@ -176,9 +181,14 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
   /** False until the sites answered once: no name is missing before that. */
   const [sitesSettled, setSitesSettled] = useState(false);
   const canOpenSites = usePermissions().can('sites', 'read');
-  const [page, setPage] = useState(1);
-  const [siteFilter, setSiteFilter] = useState('');
-  const [roleFilter, setRoleFilter] = useState('');
+  // In the address, so a reload and a copied link show the same contacts.
+  const [pageParam, setPageParam] = useHashParam('contacts.page');
+  const [siteParam, setSiteFilter] = useHashParam('contacts.site');
+  const [roleParam, setRoleFilter] = useHashParam('contacts.role');
+  const page = pageFromHash(pageParam);
+  const setPage = useCallback((next: number) => setPageParam(pageToHash(next)), [setPageParam]);
+  const siteFilter = siteParam === 'none' || isOrgIdForHash(siteParam) ? siteParam : '';
+  const roleFilter = isKnownRole(roleParam) ? roleParam : '';
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [sitesError, setSitesError] = useState(false);
@@ -281,7 +291,7 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
     } finally {
       if (!clamping && !superseded()) setLoading(false);
     }
-  }, [orgId, page, siteFilter, roleFilter, unauthorized]);
+  }, [orgId, page, setPage, siteFilter, roleFilter, unauthorized]);
 
   useEffect(() => { void loadContacts(); }, [loadContacts]);
 
@@ -938,7 +948,7 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
                         <button
                           type="button"
                           data-testid={`org-contacts-verify-${c.id}`}
-                          onClick={() => { window.location.hash = `contacts/${c.id}/verification`; setVerifyingContactId(c.id); }}
+                          onClick={() => { window.location.hash = `contacts/${c.id}/verification${otherKeys()}`; setVerifyingContactId(c.id); }}
                           className="rounded-md px-2 py-1 text-xs underline hover:bg-muted"
                         >
                           {t('callerVerificationTech:drawer.title')}
@@ -982,7 +992,7 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
               type="button"
               data-testid="org-contacts-prev"
               disabled={page <= 1}
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              onClick={() => setPage(Math.max(1, page - 1))}
               className="rounded-md border px-2 py-1 hover:bg-muted disabled:opacity-50"
             >
               {t('contactsCard.pagination.previous')}
@@ -991,7 +1001,7 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
               type="button"
               data-testid="org-contacts-next"
               disabled={page >= pageCount}
-              onClick={() => setPage((p) => Math.min(pageCount, p + 1))}
+              onClick={() => setPage(Math.min(pageCount, page + 1))}
               className="rounded-md border px-2 py-1 hover:bg-muted disabled:opacity-50"
             >
               {t('contactsCard.pagination.next')}
@@ -1018,7 +1028,7 @@ export default function ContactsCard({ orgId, onContactsChanged }: ContactsCardP
           orgId={orgId}
           contactId={verifyingContactId}
           contactName={contacts.find((c) => c.id === verifyingContactId)?.name ?? null}
-          onClose={() => { setVerifyingContactId(null); window.location.hash = 'contacts'; }}
+          onClose={() => { setVerifyingContactId(null); window.location.hash = `contacts${otherKeys()}`; }}
         />
       )}
     </div>

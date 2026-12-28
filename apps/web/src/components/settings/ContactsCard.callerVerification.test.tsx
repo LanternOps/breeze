@@ -41,6 +41,17 @@ it('opens the verification drawer for a row via the hash and closes back to the 
   expect(screen.queryByTestId('cv-drawer-stub')).toBeNull();
 });
 
+it('keeps the filters when the drawer opens and closes', async () => {
+  window.location.hash = 'contacts&contacts.role=billing';
+  render(<ContactsCard orgId={ORG} />);
+  fireEvent.click(await screen.findByTestId(`org-contacts-verify-${ADA}`));
+  expect(window.location.hash).toBe(`#contacts/${ADA}/verification&contacts.role=billing`);
+  await screen.findByTestId('cv-drawer-stub');
+  await act(async () => { fireEvent.click(screen.getByText('close-drawer')); });
+  expect(window.location.hash).toBe('#contacts&contacts.role=billing');
+  expect(screen.getByTestId('org-contacts-filter-role')).toHaveValue('billing');
+});
+
 it('opens from a deep link', async () => {
   window.location.hash = `contacts/${ADA}/verification`;
   render(<ContactsCard orgId={ORG} />);

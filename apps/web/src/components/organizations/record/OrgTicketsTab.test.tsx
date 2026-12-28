@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@/lib/i18n';
 import OrgTicketsTab from './OrgTicketsTab';
@@ -48,7 +48,74 @@ function ticket(overrides: Partial<TicketSummary> = {}): TicketSummary {
   };
 }
 
+/** The query of the newest request. */
+const lastQuery = (orgFetch: OrgFetch) =>
+  new URLSearchParams(String((orgFetch as unknown as ReturnType<typeof vi.fn>).mock.calls.at(-1)![0]).split('?')[1]);
+
 describe('OrgTicketsTab', () => {
+  beforeEach(() => window.history.replaceState(null, '', '/organizations/o1#tickets'));
+
+  describe('more tickets than one page', () => {
+    const paged = () =>
+      vi.fn(async (path: string) => {
+        const page = new URLSearchParams(path.split('?')[1]).get('page') ?? '1';
+        return json({ data: [ticket({ id: `t-${page}`, subject: `Ticket of page ${page}` })], pagination: { page: Number(page), limit: 50, total: 137 } });
+      }) as unknown as OrgFetch;
+
+    it('every page can be opened, and a reload opens the same one', async () => {
+      const orgFetch = paged();
+      const { unmount } = render(<OrgTicketsTab orgId={ORG_ID} orgFetch={orgFetch} />);
+      await screen.findByText('Ticket of page 1');
+      expect(screen.getByTestId('org-tickets-pager-range')).toHaveTextContent('137');
+      await userEvent.click(screen.getByTestId('org-tickets-pager-page-3'));
+      await screen.findByText('Ticket of page 3');
+      unmount();
+      render(<OrgTicketsTab orgId={ORG_ID} orgFetch={paged()} />);
+      expect(await screen.findByText('Ticket of page 3')).toBeTruthy();
+    });
+
+    it('another status or search starts at the first page', async () => {
+      window.history.replaceState(null, '', '/organizations/o1#tickets&tickets.page=3');
+      const orgFetch = paged();
+      render(<OrgTicketsTab orgId={ORG_ID} orgFetch={orgFetch} />);
+      await screen.findByText('Ticket of page 3');
+      await userEvent.click(screen.getByTestId('org-tickets-tab-all'));
+      await screen.findByText('Ticket of page 1');
+      expect(window.location.hash).toBe('#tickets&tickets.status=all');
+    });
+
+    it('a page past the end goes to the last one, not to "no tickets"', async () => {
+      window.history.replaceState(null, '', '/organizations/o1#tickets&tickets.page=9');
+      const orgFetch = vi.fn(async (path: string) =>
+        json(path.includes('page=9') ? { data: [], pagination: { total: 60 } } : { data: [ticket()], pagination: { total: 60 } }),
+      ) as unknown as OrgFetch;
+      render(<OrgTicketsTab orgId={ORG_ID} orgFetch={orgFetch} />);
+      await screen.findByText('Printer is down');
+      expect(lastQuery(orgFetch).get('page')).toBe('2');
+    });
+  });
+
+  it('the search asks the server, stays in the address, and is there after a reload with the status', async () => {
+    const orgFetch = vi.fn(async () => json({ data: [ticket()], pagination: { total: 1 } })) as unknown as OrgFetch;
+    const { unmount } = render(<OrgTicketsTab orgId={ORG_ID} orgFetch={orgFetch} />);
+    await screen.findByText('Printer is down');
+    await userEvent.click(screen.getByTestId('org-tickets-tab-closed'));
+    fireEvent.change(screen.getByTestId('org-tickets-search'), { target: { value: 'printer' } });
+    fireEvent.keyDown(screen.getByTestId('org-tickets-search'), { key: 'Enter' });
+    await waitFor(() => expect(lastQuery(orgFetch).get('search')).toBe('printer'));
+    expect(lastQuery(orgFetch).get('statusGroup')).toBe('closed');
+    unmount();
+
+    const again = vi.fn(async () => json({ data: [ticket()], pagination: { total: 1 } })) as unknown as OrgFetch;
+    render(<OrgTicketsTab orgId={ORG_ID} orgFetch={again} />);
+    await screen.findByText('Printer is down');
+    expect(screen.getByTestId('org-tickets-search')).toHaveValue('printer');
+    expect(screen.getByTestId('org-tickets-tab-closed')).toHaveAttribute('aria-selected', 'true');
+    // Read once, with both: not first without them.
+    expect((again as unknown as ReturnType<typeof vi.fn>).mock.calls).toHaveLength(1);
+    expect(lastQuery(again).get('search')).toBe('printer');
+  });
+
   it('requests the record org, not the ambient one — the URL orgFetch is called with', async () => {
     const orgFetch = vi.fn(async () => json({ data: [ticket()] })) as unknown as OrgFetch;
     render(<OrgTicketsTab orgId={ORG_ID} orgFetch={orgFetch} />);
@@ -82,24 +149,6 @@ describe('OrgTicketsTab', () => {
     expect(screen.queryByTestId('org-tickets-error')).toBeNull();
     // A 403 can never succeed on retry, so no retry button is offered.
     expect(screen.queryByRole('button', { name: /retry|try again/i })).toBeNull();
-  });
-
-  it('shows a "showing N of total" note when the queue is truncated at the page limit', async () => {
-    const orgFetch = vi.fn(async () =>
-      json({ data: [ticket()], pagination: { page: 1, limit: 100, total: 137 } }),
-    ) as unknown as OrgFetch;
-    render(<OrgTicketsTab orgId={ORG_ID} orgFetch={orgFetch} />);
-    const note = await screen.findByTestId('org-tickets-truncated-note');
-    expect(note.textContent).toContain('137');
-  });
-
-  it('never shows the truncated note when every ticket fits on one page', async () => {
-    const orgFetch = vi.fn(async () =>
-      json({ data: [ticket()], pagination: { page: 1, limit: 100, total: 1 } }),
-    ) as unknown as OrgFetch;
-    render(<OrgTicketsTab orgId={ORG_ID} orgFetch={orgFetch} />);
-    await screen.findByText('Printer is down');
-    expect(screen.queryByTestId('org-tickets-truncated-note')).toBeNull();
   });
 
   it('drops a rejection from an already-superseded request instead of clobbering the newer result', async () => {

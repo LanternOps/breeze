@@ -7,10 +7,10 @@
       },
       "primaryContact": "Primary contact",
       "noPrimaryContact": "No primary contact",
-      "noOrgPrimaryContact": "No org-level primary contact",
+      "noOrgPrimaryContact": "No primary contact for the organization",
       "sitePrimaryContact": "Primary for {{siteName}}:",
       "moreSitePrimaries": "+{{count}} more",
-      "setOrgPrimaryLink": "Set an org-level primary",
+      "setOrgPrimaryLink": "Set a primary contact for the organization",
       "addContactLink": "Add contact",
       "billingAddress": "Billing address",
       "noBillingAddress": "No billing address",
@@ -23,7 +23,7 @@
       "created": "Added on {{date}}"
     },
     "actions": {
-      "workHere": "Work in this org",
+      "workHere": "Work in this organization",
       "workHereToast": "Switched to {{orgName}}",
       "settings": "Settings",
       "archive": "Archive",
@@ -191,8 +191,7 @@
       },
       "newTicket": "New ticket",
       "loadFailed": "Tickets failed to load.",
-      "forbidden": "You don't have permission to view tickets.",
-      "truncated": "Showing {{shown}} of {{total}} tickets."
+      "forbidden": "You don't have permission to view tickets."
     },
     "billing": {
       "sections": {

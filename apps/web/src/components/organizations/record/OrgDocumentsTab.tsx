@@ -16,6 +16,7 @@ import { useScopeChange } from '@/hooks/useScopeChange';
 import { showToast } from '@/components/shared/Toast';
 import { useLatest, type OrgFetch } from './orgRecordFetch';
 import { usePermissions } from '@/lib/permissions';
+import { useHashParam } from '@/lib/useHashParam';
 import { useDocumentQuestion } from './useDocumentQuestion';
 
 /**
@@ -58,7 +59,8 @@ export function formatBytes(bytes: number): string {
 export default function OrgDocumentsTab({ orgId, orgName, orgFetch }: { orgId: string; orgName: string; orgFetch: OrgFetch }) {
   const { t } = useTranslation('organizations');
   const [state, setState] = useState<LoadState>(null);
-  const [category, setCategory] = useState<OrgDocumentCategory | ''>('');
+  const [categoryParam, setCategory] = useHashParam('documents.category');
+  const category = ORG_DOCUMENT_CATEGORIES.find((c) => c === categoryParam) ?? '';
   const [includeSuperseded, setIncludeSuperseded] = useState(false);
   const [form, setForm] = useState<FormState>(null);
   const { can } = usePermissions();
@@ -248,7 +250,7 @@ export default function OrgDocumentsTab({ orgId, orgName, orgFetch }: { orgId: s
             data-testid="org-documents-category-filter"
             aria-label={tr('column.category')}
             value={category}
-            onChange={(e) => setCategory(e.target.value as OrgDocumentCategory | '')}
+            onChange={(e) => setCategory(e.target.value)}
           >
             <option value="">{tr('filter.all')}</option>
             {ORG_DOCUMENT_CATEGORIES.map((c) => (

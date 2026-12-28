@@ -191,8 +191,7 @@
       },
       "newTicket": "Nuevo ticket",
       "loadFailed": "Los tickets no se pudieron cargar.",
-      "forbidden": "No tiene permiso para ver tickets.",
-      "truncated": "Mostrando {{shown}} de {{total}} tickets."
+      "forbidden": "No tiene permiso para ver tickets."
     },
     "billing": {
       "sections": {

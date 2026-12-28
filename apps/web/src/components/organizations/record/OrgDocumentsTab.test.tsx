@@ -101,6 +101,21 @@ describe('OrgDocumentsTab (#5573 W03)', () => {
     await waitFor(() => expect(orgFetch.mock.calls.at(-1)![0]).toContain('category=runbook'));
   });
 
+  it('opens again on the category the address names, and ignores one that does not exist', async () => {
+    window.history.replaceState(null, '', '/organizations/o1#documents&documents.category=runbook');
+    const first = renderTab();
+    await screen.findByTestId('org-documents-table');
+    expect(screen.getByTestId('org-documents-category-filter')).toHaveValue('runbook');
+    expect(orgFetch.mock.calls.at(-1)![0]).toContain('category=runbook');
+    first.unmount();
+    window.history.replaceState(null, '', '/organizations/o1#documents&documents.category=nope');
+    renderTab();
+    await screen.findByTestId('org-documents-table');
+    expect(screen.getByTestId('org-documents-category-filter')).toHaveValue('');
+    expect(orgFetch.mock.calls.at(-1)![0]).not.toContain('category=');
+    window.history.replaceState(null, '', '/');
+  });
+
   it('includeSuperseded is sent explicitly as false, never omitted-as-true', async () => {
     renderTab();
     await screen.findByTestId('org-documents-table');

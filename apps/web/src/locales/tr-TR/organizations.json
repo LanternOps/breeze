@@ -191,8 +191,7 @@
       },
       "newTicket": "Yeni bilet",
       "loadFailed": "Biletler yüklenemedi.",
-      "forbidden": "Biletleri görüntüleme izniniz yok.",
-      "truncated": "{{total}} biletten {{shown}} tanesi gösteriliyor."
+      "forbidden": "Biletleri görüntüleme izniniz yok."
     },
     "billing": {
       "sections": {

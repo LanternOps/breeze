@@ -191,8 +191,7 @@
       },
       "newTicket": "Neues Ticket",
       "loadFailed": "Die Tickets konnten nicht geladen werden.",
-      "forbidden": "Sie sind nicht berechtigt, Tickets anzuzeigen.",
-      "truncated": "{{shown}} von {{total}} Tickets werden angezeigt."
+      "forbidden": "Sie sind nicht berechtigt, Tickets anzuzeigen."
     },
     "billing": {
       "sections": {
