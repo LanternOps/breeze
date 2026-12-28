@@ -608,7 +608,8 @@
       "forceStop": "Hemen durdur",
       "confirmStopTitle": "Bu yürütme durdurulsun mu?",
       "confirmStopMessage": "Breeze, cihazdan {{script}} işlemini durdurmasını isteyecek. Bu birkaç saniye sürebilir — “Hemen durdur” bekleme süresini atlar ve işlemi anında sonlandırır.",
-      "confirmStopOnDevice": "Breeze, {{device}} cihazından {{script}} işlemini durdurmasını isteyecek. Bu birkaç saniye sürebilir — “Hemen durdur” bekleme süresini atlar ve işlemi anında sonlandırır."
+      "confirmStopOnDevice": "{{script}} işlemini {{device}} cihazında durdurmak üzeresiniz.",
+      "stopRules": "Cihazın henüz almadığı bir yürütme çalıştırılmaz. Aksi halde Breeze cihazdan onu durdurmasını ister; bu birkaç saniye sürebilir. Çevrimdışı bir cihaza istek, 2 saat içinde yeniden çevrimiçi olursa iletilir. “Hemen durdur” bekleme süresini atlar: cihaz, isteği alır almaz işlemi sonlandırır."
     },
     "errors": {
       "noLongerCancellable": "Bu yürütme zaten tamamlandı ve artık durdurulamaz.",
@@ -618,16 +619,25 @@
       "action": "Yürütmeleri durdur",
       "title_one": "{{count}} yürütme durdurulsun mu?",
       "title_other": "{{count}} yürütme durdurulsun mu?",
-      "message": "Breeze, her cihazdan {{script}} işlemini durdurmasını isteyecek. Bu birkaç saniye sürebilir. “Hemen durdur” bekleme süresini atlar ve işlemleri anında sonlandırır.",
-      "states": "Çalışan: {{running}}. Henüz başlamamış: {{waiting}}. Cihaz çevrimdışı: {{offline}}.",
+      "message": "{{script}} işlemini bu cihazlarda durdurmak üzeresiniz.",
+      "states": "Çalışan: {{running}}. Cihazı bekleyen: {{waiting}}. Cihaz çevrimdışı: {{offline}}.",
       "hasEnded": "Bu yürütme sona erdi.",
       "noneOpen": "Bu sayfadaki hiçbir yürütme artık durdurulamaz.",
+      "result": "{{script}} durduruluyor: {{result}}",
       "asked_one": "{{count}} yürütme için durdurma istendi.",
       "asked_other": "{{count}} yürütme için durdurma istendi.",
+      "stopped_one": "{{count}} yürütme durduruldu.",
+      "stopped_other": "{{count}} yürütme durduruldu.",
+      "alreadyStopping_one": "{{count}} yürütme zaten durduruluyordu.",
+      "alreadyStopping_other": "{{count}} yürütme zaten durduruluyordu.",
       "ended_one": "{{count}} yürütme zaten sona ermişti.",
       "ended_other": "{{count}} yürütme zaten sona ermişti.",
+      "unconfirmed_one": "{{count}} yürütmenin durduğu doğrulanmadı.",
+      "unconfirmed_other": "{{count}} yürütmenin durduğu doğrulanmadı.",
       "failed_one": "{{count}} yürütme durdurulamadı: {{reason}}",
-      "failed_other": "{{count}} yürütme durdurulamadı: {{reason}}"
+      "failed_other": "{{count}} yürütme durdurulamadı: {{reason}}",
+      "noAnswer_one": "{{count}} yürütme için yanıt gelmedi: durdurma istenmiş olabilir. Durumunu kontrol edin.",
+      "noAnswer_other": "{{count}} yürütme için yanıt gelmedi: durdurma istenmiş olabilir. Durumlarını kontrol edin."
     }
   },
   "scriptAiInput": {
@@ -720,7 +730,8 @@
     "toast": {
       "created": "Komut dosyası oluşturuldu",
       "saved": "Komut dosyası kaydedildi",
-      "duplicated": "Kopya oluşturuldu. Şimdi kopyayı düzenliyorsunuz."
+      "duplicated": "Kopya oluşturuldu. Şimdi kopyayı düzenliyorsunuz.",
+      "copyMade": "Kopya oluşturuldu. Komut dosyaları listesinde bulabilirsiniz."
     },
     "object": "komut dosyası",
     "actions": {
@@ -1072,6 +1083,7 @@
       "suppressHint": "Uyarıyı gizle — çıkış kodu bilgi amaçlı olarak değerlendirilir, herhangi bir olay ortaya çıkmaz."
     },
     "keyboardSave": "{{shortcut}} kaydetmek için",
+    "savedWithMore": "Kaydedildi. Kaydetme sırasında yaptığınız değişiklikler henüz kaydedilmedi.",
     "languages": {
       "powershell": "PowerShell",
       "bash": "Bash",

@@ -177,7 +177,7 @@ Navigate to **Fleet → Scripts** and click a script name to open the editor, th
 - **Sort columns.** Click column headers (Script, Device, Status, Started, Duration, Exit Code) to sort ascending or descending.
 - **View details.** Click any execution row to open the detail view with full stdout, stderr, exit code, error messages, and timing information. The reason of a run that failed or timed out is also on its row.
 - **Run again.** Click **Run again** on a row to run the script on the same device (see below).
-- **Stop several runs.** Tick the runs and click **Stop runs**. Only runs that have not ended can be ticked, and only on the page of the list that is on screen. One question names the devices and the number of runs, and afterwards one message says how many runs were asked to stop, how many had already ended and how many could not be stopped. This needs the `scripts:execute` permission.
+- **Stop several runs.** Tick the runs and click **Stop runs**. Only runs that have not ended can be ticked, and only on the page of the list that is on screen. One question names the devices and the number of runs, and afterwards one message says how many runs were asked to stop, how many stopped or had already ended, how many could not be stopped and why, and how many gave no answer. A run that its device has not received yet will not run; an offline device is asked if it comes back online within 2 hours. This needs the `scripts:execute` permission.
 - **Share a view.** The page, the filters, the sorting and the open run are in the address, so a copied link opens the same view.
 - **Paginate.** Results are paginated with 50 per page by default.
 
@@ -797,10 +797,20 @@ POST /scripts/executions/:executionId/cancel
 Authorization: Bearer <token>
 ```
 
-The API sets the execution status to `cancelled` and cancels any device commands for that execution that have not yet been delivered.
+What happens depends on how far the run got:
+
+| The run | What Breeze does |
+|---|---|
+| The device has not received it yet | Takes it back. It will not run, and its status is `cancelled` at once. |
+| The device has received it, or it is running | Asks the device to stop it. The status is `cancelling` until the device answers. |
+| The same, but the device is offline | Asks the device when it comes back online, if that is within 2 hours. |
+
+A run becomes `cancelled` only when the stop is proven: Breeze took it back in time, or the device confirmed it. Otherwise the run goes back to the status it had before, and `cancelState` says why: `unconfirmed` (no proof of a stop) or `failed` (the device could not stop the process).
+
+The device gives the script 5 seconds to end before it kills the process. To choose another time, send `{ "graceSeconds": 0 }` to `{ "graceSeconds": 30 }`; **Force stop** in the console sends `0`.
 
 <Aside type="caution">
-  This stops an execution that has not reached the device yet. It does **not** reach into a device and kill a script that is already running — the process on the endpoint runs to completion or times out, and only the record in Breeze is marked cancelled.
+  A `200` response means that Breeze took the request, not that the script stopped. Read `execution.status` and `execution.cancelState` in the response. A run that had already ended answers `409`, or `200` with its final status if a stop was requested before.
 </Aside>
 
 ---

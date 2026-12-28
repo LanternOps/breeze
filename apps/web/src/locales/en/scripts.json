@@ -609,16 +609,25 @@
       "action": "Stop runs",
       "title_one": "Stop {{count}} run?",
       "title_other": "Stop {{count}} runs?",
-      "message": "Breeze will ask each device to stop {{script}}. This can take a few seconds. Force stop skips the grace period and kills the processes immediately.",
-      "states": "Running: {{running}}. Not started yet: {{waiting}}. Device offline: {{offline}}.",
+      "message": "You are about to stop {{script}} on these devices.",
+      "states": "Running: {{running}}. Waiting for the device: {{waiting}}. Device offline: {{offline}}.",
       "hasEnded": "This run has ended.",
       "noneOpen": "No run on this page can still be stopped.",
+      "result": "Stopping {{script}}: {{result}}",
       "asked_one": "Stop requested for {{count}} run.",
       "asked_other": "Stop requested for {{count}} runs.",
+      "stopped_one": "{{count}} stopped.",
+      "stopped_other": "{{count}} stopped.",
+      "alreadyStopping_one": "{{count}} was already being stopped.",
+      "alreadyStopping_other": "{{count}} were already being stopped.",
       "ended_one": "{{count}} had already ended.",
       "ended_other": "{{count}} had already ended.",
+      "unconfirmed_one": "{{count}} not confirmed as stopped.",
+      "unconfirmed_other": "{{count}} not confirmed as stopped.",
       "failed_one": "{{count}} could not be stopped: {{reason}}",
-      "failed_other": "{{count}} could not be stopped: {{reason}}"
+      "failed_other": "{{count}} could not be stopped: {{reason}}",
+      "noAnswer_one": "No answer for {{count}}: it may have been asked to stop. Check its status.",
+      "noAnswer_other": "No answer for {{count}}: they may have been asked to stop. Check their status."
     },
     "actions": {
       "viewDetails": "View details",
@@ -627,7 +636,8 @@
       "forceStop": "Force stop",
       "confirmStopTitle": "Stop this execution?",
       "confirmStopMessage": "Breeze will ask the device to stop {{script}}. This can take a few seconds — Force stop skips the grace period and kills the process immediately.",
-      "confirmStopOnDevice": "Breeze will ask the device to stop {{script}} on {{device}}. This can take a few seconds — Force stop skips the grace period and kills the process immediately."
+      "confirmStopOnDevice": "You are about to stop {{script}} on {{device}}.",
+      "stopRules": "A run that the device has not received yet will not run. Otherwise Breeze asks the device to stop it, which can take a few seconds. An offline device is asked if it comes back online within 2 hours. Force stop skips the grace period: the device kills the process as soon as it gets the request."
     }
   },
   "scriptAiInput": {
@@ -720,7 +730,8 @@
     "toast": {
       "created": "Script created",
       "saved": "Script saved",
-      "duplicated": "Copy created. You are now editing the copy."
+      "duplicated": "Copy created. You are now editing the copy.",
+      "copyMade": "Copy created. It is in the list of scripts."
     },
     "object": "script",
     "actions": {
@@ -1041,6 +1052,7 @@
       "suppressHint": "Suppress alert — exit code is treated as informational, no incident raised."
     },
     "keyboardSave": "{{shortcut}} to save",
+    "savedWithMore": "Saved. What you changed while it was being saved is not saved yet.",
     "languages": {
       "powershell": "PowerShell",
       "bash": "Bash",

@@ -4,7 +4,7 @@ import type { TFunction } from 'i18next';
 import { Search, Eye, Clock, RotateCcw, Square, Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { formatDateTime as formatUserDateTime, formatTime as formatUserTime } from '@/lib/dateTimeFormat';
-import { executionRowStatusConfig as statusConfig, isExecutionFinished, resolveExecutionStatusLabel } from './executionStatus';
+import { executionRowStatusConfig as statusConfig, resolveExecutionStatusLabel } from './executionStatus';
 import { isCancelledBeforeDelivery, type ExecutionStatus, type CancelState, type ListPageSize } from '@breeze/shared';
 import type { RunContextValue } from '@/components/common/RunContext';
 import { formatNumber } from '@/lib/i18n/format';
@@ -129,10 +129,11 @@ type ExecutionHistoryProps = {
   // call, mirroring the onRunAgain optionality pattern in ExecutionDetails.
   onCancel?: (execution: ScriptExecution, graceSeconds: number) => Promise<void> | void;
   /**
-   * Stops several runs and says what became of them. `alreadyEnded`: how many
-   * more were asked about, but ended while the question was open.
+   * Stops several runs and says what became of them. `statusNow`: the status of
+   * a run in the newest list, since runs go on while the question is open and
+   * while the requests go out.
    */
-  onCancelMany?: (executions: ScriptExecution[], graceSeconds: number, alreadyEnded: number) => Promise<void>;
+  onCancelMany?: (executions: ScriptExecution[], graceSeconds: number, statusNow: (id: string) => ExecutionStatus | undefined) => Promise<void>;
   /** Opens the run dialog for the device of the row; left out where the viewer may not run scripts. */
   onRunAgain?: (execution: ScriptExecution) => void;
   // UX-only gate (the API re-checks scripts:execute server-side) — Stop is
@@ -377,14 +378,18 @@ export default function ExecutionHistory({
     confirm: 'destructive',
     run: async () => setAskedMany(ticked),
   };
+  const newest = useRef(executions);
+  newest.current = executions;
+  // A ref: the second click of a double click comes before the buttons are off.
+  const stopSent = useRef(false);
   const stopAsked = async (graceSeconds: number) => {
-    if (!askedMany || !onCancelMany || stoppingMany) return;
-    const now = new Map(executions.map((run) => [run.id, run]));
-    const open = askedMany.filter((run) => !isExecutionFinished((now.get(run.id) ?? run).status));
+    if (!askedMany || !onCancelMany || stopSent.current) return;
+    stopSent.current = true;
     setStoppingMany(true);
     try {
-      await onCancelMany(open, graceSeconds, askedMany.length - open.length);
+      await onCancelMany(askedMany, graceSeconds, (id) => newest.current.find((run) => run.id === id)?.status);
     } finally {
+      stopSent.current = false;
       setStoppingMany(false);
       setAskedMany(null);
       answered.current = true;
@@ -687,8 +692,10 @@ export default function ExecutionHistory({
           variant="warning"
           confirmLabel={t('executionHistory.actions.stop')}
           confirmTestId="confirm-stop"
+          startOnCancel
           isLoading={submittingId === confirming.id}
         >
+          <p className="mb-3 text-sm text-muted-foreground">{t('executionHistory.actions.stopRules')}</p>
           <button
             type="button"
             data-testid="confirm-force-stop"
@@ -710,8 +717,10 @@ export default function ExecutionHistory({
           variant="warning"
           confirmLabel={t('executionHistory.stopMany.action')}
           confirmTestId="confirm-stop-runs"
+          startOnCancel
           isLoading={stoppingMany}
         >
+          <p className="mb-3 text-sm text-muted-foreground">{t('executionHistory.actions.stopRules')}</p>
           <p className="text-sm">
             {t('executionHistory.stopMany.states', {
               running: formatNumber(askedMany.filter((run) => run.status === 'running').length),

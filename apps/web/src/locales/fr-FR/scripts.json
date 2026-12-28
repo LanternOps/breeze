@@ -608,7 +608,8 @@
       "forceStop": "Arrêter immédiatement",
       "confirmStopTitle": "Arrêter cette exécution ?",
       "confirmStopMessage": "Breeze demandera à l'appareil d'arrêter {{script}}. Cela peut prendre quelques secondes — « Arrêter immédiatement » ignore le délai de grâce et met fin au processus sur-le-champ.",
-      "confirmStopOnDevice": "Breeze demandera à l'appareil d'arrêter {{script}} sur {{device}}. Cela peut prendre quelques secondes — « Arrêter immédiatement » ignore le délai de grâce et met fin au processus sur-le-champ."
+      "confirmStopOnDevice": "Vous êtes sur le point d’arrêter {{script}} sur {{device}}.",
+      "stopRules": "Une exécution que l’appareil n’a pas encore reçue ne sera pas lancée. Sinon, Breeze demande à l’appareil de l’arrêter, ce qui peut prendre quelques secondes. Un appareil hors ligne reçoit la demande s’il se reconnecte dans les 2 heures. « Arrêter immédiatement » ignore le délai de grâce : l’appareil met fin au processus dès qu’il reçoit la demande."
     },
     "errors": {
       "noLongerCancellable": "Cette exécution est déjà terminée et ne peut plus être arrêtée.",
@@ -618,16 +619,25 @@
       "action": "Arrêter les exécutions",
       "title_one": "Arrêter {{count}} exécution ?",
       "title_other": "Arrêter {{count}} exécutions ?",
-      "message": "Breeze demandera à chaque appareil d’arrêter {{script}}. Cela peut prendre quelques secondes. « Arrêter immédiatement » ignore le délai de grâce et met fin aux processus sur-le-champ.",
-      "states": "En cours : {{running}}. Pas encore démarrées : {{waiting}}. Appareil hors ligne : {{offline}}.",
+      "message": "Vous êtes sur le point d’arrêter {{script}} sur ces appareils.",
+      "states": "En cours : {{running}}. En attente de l’appareil : {{waiting}}. Appareil hors ligne : {{offline}}.",
       "hasEnded": "Cette exécution est terminée.",
       "noneOpen": "Aucune exécution de cette page ne peut plus être arrêtée.",
+      "result": "Arrêt de {{script}} : {{result}}",
       "asked_one": "Arrêt demandé pour {{count}} exécution.",
       "asked_other": "Arrêt demandé pour {{count}} exécutions.",
+      "stopped_one": "{{count}} arrêtée.",
+      "stopped_other": "{{count}} arrêtées.",
+      "alreadyStopping_one": "{{count}} était déjà en cours d’arrêt.",
+      "alreadyStopping_other": "{{count}} étaient déjà en cours d’arrêt.",
       "ended_one": "{{count}} était déjà terminée.",
       "ended_other": "{{count}} étaient déjà terminées.",
+      "unconfirmed_one": "{{count}} sans confirmation de l’arrêt.",
+      "unconfirmed_other": "{{count}} sans confirmation de l’arrêt.",
       "failed_one": "{{count}} n’a pas pu être arrêtée : {{reason}}",
-      "failed_other": "{{count}} n’ont pas pu être arrêtées : {{reason}}"
+      "failed_other": "{{count}} n’ont pas pu être arrêtées : {{reason}}",
+      "noAnswer_one": "Pas de réponse pour {{count}} : l’arrêt a peut-être été demandé. Vérifiez son statut.",
+      "noAnswer_other": "Pas de réponse pour {{count}} : l’arrêt a peut-être été demandé. Vérifiez leur statut."
     }
   },
   "scriptAiInput": {
@@ -720,7 +730,8 @@
     "toast": {
       "created": "Script créé",
       "saved": "Script enregistré",
-      "duplicated": "Copie créée. Vous modifiez maintenant la copie."
+      "duplicated": "Copie créée. Vous modifiez maintenant la copie.",
+      "copyMade": "Copie créée. Elle se trouve dans la liste des scripts."
     },
     "object": "script",
     "actions": {
@@ -1041,6 +1052,7 @@
       "suppressHint": "Masquer l’alerte : le code de sortie est considéré comme informatif et aucun incident n’est créé."
     },
     "keyboardSave": "{{shortcut}} pour enregistrer",
+    "savedWithMore": "Enregistré. Ce que vous avez modifié pendant l’enregistrement n’est pas encore enregistré.",
     "languages": {
       "powershell": "PowerShell",
       "bash": "Bash",

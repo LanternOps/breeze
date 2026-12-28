@@ -6,7 +6,7 @@ import { fetchWithAuth } from '../../stores/auth';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { navigateTo } from '@/lib/navigation';
 import { usePermissions } from '@/lib/permissions';
-import { LoadErrorState, LoadingState, readBody, StateRegion, useRead } from '../shared/states';
+import { loadErrorFromStatus, LoadErrorState, LoadingState, readBody, StateRegion, useRead } from '../shared/states';
 import { ScriptApprover, useApproverNames } from './ScriptApprover';
 
 type ScriptProvenancePanelProps = {
@@ -30,6 +30,14 @@ async function loadVersions(url: string): Promise<ScriptVersionDto[]> {
   const { versions } = await readBody<{ versions?: ScriptVersionDto[] }>(response);
   if (!Array.isArray(versions)) throw new Error('The versions came without a list');
   return versions;
+}
+
+/** The page of a proposal opens for who asked for it and for who decides on it, in its organization. */
+async function loadOpens(url: string): Promise<{ opens: boolean }> {
+  const response = await fetchWithAuth(url);
+  if (response.ok) return { opens: true };
+  if (response.status === 403 || response.status === 404) return { opens: false };
+  throw loadErrorFromStatus(response.status, null);
 }
 
 export default function ScriptProvenancePanel({ scriptId, saves = 0 }: ScriptProvenancePanelProps) {
@@ -183,8 +191,11 @@ function Origin({ version }: { version: ScriptVersionDto }) {
 function ProposalLink({ proposalId, testId }: { proposalId: string | null; testId?: string }) {
   const { t } = useTranslation('scripts');
   const { can } = usePermissions();
-  // The proposal opens for those who decide on approvals.
-  if (!proposalId || !can('approvals', 'decide')) return null;
+  // Who asked for the proposal is not in the versions, so the proposal itself says whether it opens for this person.
+  const read = useRead(proposalId && `/ai/script-proposals/${proposalId}`, loadOpens);
+  // Without an answer it goes by the right that opens most of them.
+  const opens = read.data?.opens ?? (read.error !== null && can('approvals', 'decide'));
+  if (!proposalId || !opens) return null;
   return (
     <a
       data-testid={testId}

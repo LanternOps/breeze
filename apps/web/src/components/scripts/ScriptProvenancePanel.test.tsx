@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import '@/lib/i18n';
 
@@ -13,6 +13,12 @@ vi.mock('../../stores/auth', async (importOriginal) => ({
   fetchWithAuth: vi.fn(),
 }));
 
+const claims = vi.hoisted(() => ({ current: { scope: 'partner' } }));
+vi.mock('@/lib/authScope', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/authScope')>()),
+  useJwtClaims: () => ({ status: 'resolved', claims: claims.current }),
+}));
+
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 
 const fetchWithAuthMock = vi.mocked(fetchWithAuth);
@@ -25,6 +31,8 @@ const makeJsonResponse = (payload: unknown, ok = true, status = ok ? 200 : 500):
     statusText: ok ? 'OK' : 'ERROR',
     json: vi.fn().mockResolvedValue(payload),
   }) as unknown as Response;
+
+const askedFor = (start: string) => fetchWithAuthMock.mock.calls.filter(([url]) => String(url).startsWith(start)).map(([url]) => url);
 
 const headVersion: ScriptVersionDto = {
   id: 'v1',
@@ -49,7 +57,8 @@ const headVersion: ScriptVersionDto = {
 describe('ScriptProvenancePanel', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    useAuthStore.setState({ user: { id: 'me', name: 'Sam Own', permissions: [{ resource: 'users', action: 'read' }, { resource: 'approvals', action: 'decide' }] } } as never);
+    claims.current = { scope: 'partner' };
+    useAuthStore.setState({ user: { id: 'me', name: 'Sam Own', canManagePartnerWide: true, permissions: [{ resource: 'users', action: 'read' }, { resource: 'approvals', action: 'decide' }] } } as never);
   });
 
   it('renders the head version origin, review summary and approver', async () => {
@@ -171,18 +180,38 @@ describe('ScriptProvenancePanel', () => {
       expect(await screen.findByTestId('script-provenance-approver')).toHaveTextContent('Sam Own');
       // Nothing says that they may open the list of users.
       expect(screen.queryByRole('link', { name: 'Sam Own' })).toBeNull();
-      expect(fetchWithAuthMock).toHaveBeenCalledTimes(1);
+      expect(askedFor('/users/')).toEqual([]);
     });
 
-    it('is not asked for, nor linked, without the right to see users', async () => {
-      useAuthStore.setState({ user: { id: 'me', permissions: [] } } as never);
+    it.each([
+      ['without the right to see users', { canManagePartnerWide: true, permissions: [] }],
+      ['for a partner user with only some of the organizations', { canManagePartnerWide: false, permissions: [{ resource: 'users', action: 'read' }] }],
+      ['while it is not known that a partner user has all organizations', { permissions: [{ resource: 'users', action: 'read' }] }],
+    ])('is not asked for, nor linked, %s', async (_name, user) => {
+      useAuthStore.setState({ user: { id: 'me', ...user } } as never);
       answer([nameless]);
       render(<ScriptProvenancePanel scriptId="s1" />);
       const line = await screen.findByTestId('script-provenance-approver');
       expect(line).toHaveTextContent('Name not available');
       expect(line).not.toHaveTextContent('user-1');
       expect(within(line).queryByRole('link')).toBeNull();
-      expect(fetchWithAuthMock).toHaveBeenCalledTimes(1);
+      expect(askedFor('/users/')).toEqual([]);
+    });
+
+    it('is asked for by a user of one organization who may see users', async () => {
+      claims.current = { scope: 'organization' };
+      useAuthStore.setState({ user: { id: 'me', canManagePartnerWide: false, permissions: [{ resource: 'users', action: 'read' }] } } as never);
+      answer([nameless]);
+      render(<ScriptProvenancePanel scriptId="s1" />);
+      expect(await screen.findByRole('link', { name: 'Robin Vale' })).toBeInTheDocument();
+    });
+
+    it('a name that came with the version is not linked for a person whom the account refuses', async () => {
+      useAuthStore.setState({ user: { id: 'me', canManagePartnerWide: false, permissions: [{ resource: 'users', action: 'read' }] } } as never);
+      answer([headVersion]);
+      render(<ScriptProvenancePanel scriptId="s1" />);
+      expect(await screen.findByTestId('script-provenance-approver')).toHaveTextContent('Jane Doe');
+      expect(screen.queryByRole('link', { name: 'Jane Doe' })).toBeNull();
     });
 
     it('never shows an id when the account cannot be read', async () => {
@@ -192,10 +221,15 @@ describe('ScriptProvenancePanel', () => {
       expect(screen.getByTestId('script-provenance-approver')).not.toHaveTextContent('user-1');
     });
 
-    it('one name that cannot be read does not take the others away', async () => {
+    it.each([
+      ['no answer', () => { throw new TypeError('Failed to fetch'); }],
+      ['an answer that is not JSON', () => new Response('<html>', { status: 200 })],
+      ['an empty answer', () => makeJsonResponse(null)],
+      ['a server fault', () => makeJsonResponse({}, false, 500)],
+    ])('%s for one name does not take the others away', async (_name, broken) => {
       const other = { ...nameless, id: 'v0', version: 0, approvedBy: 'user-2' };
       fetchWithAuthMock.mockImplementation(async (url) => {
-        if (String(url) === '/users/user-2') throw new TypeError('Failed to fetch');
+        if (String(url) === '/users/user-2') return broken();
         return String(url).startsWith('/users/') ? makeJsonResponse({ id: 'user-1', name: 'Robin Vale' }) : makeJsonResponse({ versions: [nameless, other] });
       });
       render(<ScriptProvenancePanel scriptId="s1" />);
@@ -261,7 +295,7 @@ describe('ScriptProvenancePanel', () => {
       fireEvent.click(await screen.findByRole('button', { name: 'Show 1 earlier version' }));
       const row = screen.getByTestId('script-version-row-1');
       expect(await within(row).findByRole('link', { name: 'Robin Vale' })).toBeInTheDocument();
-      expect(within(row).getByRole('link', { name: 'Open the proposal' })).toHaveAttribute('href', '/ai-script-proposals/p1');
+      expect(await within(row).findByRole('link', { name: 'Open the proposal' })).toHaveAttribute('href', '/ai-script-proposals/p1');
     });
 
     it('do not repeat the note that the server writes for a proposal, with its ids', async () => {
@@ -275,12 +309,34 @@ describe('ScriptProvenancePanel', () => {
       expect(row).toHaveTextContent('Not reviewed');
     });
 
-    it('link no proposal for a person whom its page refuses', async () => {
-      useAuthStore.setState({ user: { id: 'me', permissions: [] } } as never);
-      fetchWithAuthMock.mockResolvedValue(makeJsonResponse({ versions: [headVersion] }));
-      render(<ScriptProvenancePanel scriptId="s1" />);
-      await screen.findByTestId('script-provenance-approver');
-      expect(screen.queryByRole('link', { name: 'Open the proposal' })).toBeNull();
+    describe('the link to the proposal', () => {
+      const proposal = (answer: () => Response) => fetchWithAuthMock.mockImplementation(async (url) =>
+        (String(url).startsWith('/ai/script-proposals/') ? answer() : makeJsonResponse({ versions: [headVersion] })));
+      const settled = async () => { await screen.findByTestId('script-provenance-approver'); await waitFor(() => expect(askedFor('/ai/script-proposals/')).toEqual(['/ai/script-proposals/p1'])); await act(async () => {}); };
+      const link = () => screen.queryByRole('link', { name: 'Open the proposal' });
+
+      it('is there for the person who asked for it, who may not decide on approvals', async () => {
+        useAuthStore.setState({ user: { id: 'me', permissions: [] } } as never);
+        proposal(() => makeJsonResponse({ proposal: { id: 'p1' } }));
+        render(<ScriptProvenancePanel scriptId="s1" />);
+        await settled();
+        expect(link()).toHaveAttribute('href', '/ai-script-proposals/p1');
+      });
+
+      it.each([403, 404])('is not there when the proposal answers %s, also for a person who decides on approvals', async (status) => {
+        proposal(() => makeJsonResponse({}, false, status));
+        render(<ScriptProvenancePanel scriptId="s1" />);
+        await settled();
+        expect(link()).toBeNull();
+      });
+
+      it.each([[true, [{ resource: 'approvals', action: 'decide' }]], [false, []]])('without an answer it goes by the right to decide: %s', async (shown, permissions) => {
+        useAuthStore.setState({ user: { id: 'me', permissions } } as never);
+        proposal(() => { throw new TypeError('Failed to fetch'); });
+        render(<ScriptProvenancePanel scriptId="s1" />);
+        await settled();
+        expect(link() !== null).toBe(shown);
+      });
     });
 
     it('are not offered when there is only one version', async () => {
