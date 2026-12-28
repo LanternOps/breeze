@@ -152,6 +152,24 @@
     "not_found": "No se encontró este diseño de flota.",
     "scripts_write_required": "Crear scripts requiere el permiso de escritura de Scripts. Deseleccione los scripts propuestos o solicite ayuda a un administrador."
   },
+  "reasons": {
+    "notInDesign": "no forma parte de este diseño",
+    "olderFormat": "está escrito en un formato anterior; cree un diseño nuevo para aplicarlo",
+    "functionNotSelected": "la función a la que pertenece no está seleccionada",
+    "retiredGone": "ya no está en su política",
+    "partnerWide": "está en una política para todas las organizaciones, que su cuenta no puede cambiar",
+    "sourceRetired": "usa un tipo de monitoreo anterior que ya no se puede cambiar desde aquí",
+    "scriptNotAllowed": "su cuenta no puede crear scripts para esta organización",
+    "scriptInvalid": "el script no es válido",
+    "scriptSecret": "el script usa una variable secreta, lo que un diseño no puede hacer",
+    "deviceGone": "el dispositivo ya no existe",
+    "unknownRole": "Breeze no conoce el rol propuesto",
+    "roleByHand": "su rol se estableció a mano",
+    "changedSince": "se cambió después de aplicar el diseño, o no se puede descartar",
+    "groupInUse": "su grupo de dispositivos ahora incluye también otros dispositivos",
+    "policyGone": "su política ya no existe",
+    "needsScriptsWrite": "se necesita el permiso de escritura de Scripts"
+  },
   "drift": {
     "banner": "Desviación desde el diseño aplicado el {{date}}: {{missing}} faltantes, {{extra}} adicionales, {{changed}} modificados.",
     "deviceCount_one": "{{count}} dispositivo",
@@ -173,6 +191,15 @@
       "rule": "Regla",
       "assignment": "Asignación",
       "group_member": "Miembro del grupo"
+    },
+    "fields": {
+      "enabled": "Habilitado",
+      "severity": "Severidad",
+      "cooldownMinutes": "Enfriamiento (minutos)"
+    },
+    "values": {
+      "on": "Sí",
+      "off": "No"
     }
   },
   "evidence": {

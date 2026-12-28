@@ -152,6 +152,24 @@
     "not_found": "Bu Filo Tasarımı bulunamadı.",
     "scripts_write_required": "Betik oluşturmak için Betikler yazma izni gerekir. Önerilen betiklerin seçimini kaldırın veya bir yöneticiden isteyin."
   },
+  "reasons": {
+    "notInDesign": "bu tasarımın parçası değil",
+    "olderFormat": "eski bir biçimde yazılmış; uygulamak için yeni bir tasarım oluşturun",
+    "functionNotSelected": "ait olduğu işlev seçili değil",
+    "retiredGone": "artık ilkesinde yer almıyor",
+    "partnerWide": "tüm kuruluşlar için olan bir ilkede; hesabınız bu ilkeyi değiştiremez",
+    "sourceRetired": "artık buradan değiştirilemeyen eski bir izleme türünü kullanıyor",
+    "scriptNotAllowed": "hesabınız bu kuruluş için betik oluşturamaz",
+    "scriptInvalid": "betik geçerli değil",
+    "scriptSecret": "betik gizli bir değişken kullanıyor; bir tasarım bunu yapamaz",
+    "deviceGone": "cihaz artık yok",
+    "unknownRole": "önerilen rol Breeze tarafından bilinmiyor",
+    "roleByHand": "rolü elle ayarlanmış",
+    "changedSince": "tasarım uygulandıktan sonra değiştirildi veya bu olasılık dışlanamıyor",
+    "groupInUse": "cihaz grubunda artık başka cihazlar da var",
+    "policyGone": "ilkesi artık yok",
+    "needsScriptsWrite": "Betikler yazma izni gerekir"
+  },
   "drift": {
     "banner": "{{date}} tarihinde uygulanan tasarımdan bu yana sapma: {{missing}} eksik, {{extra}} fazla, {{changed}} değişmiş.",
     "deviceCount_one": "{{count}} cihaz",
@@ -173,6 +191,15 @@
       "rule": "Kural",
       "assignment": "Atama",
       "group_member": "Grup üyesi"
+    },
+    "fields": {
+      "enabled": "Etkin",
+      "severity": "Önem derecesi",
+      "cooldownMinutes": "Bekleme süresi (dakika)"
+    },
+    "values": {
+      "on": "Evet",
+      "off": "Hayır"
     }
   },
   "evidence": {

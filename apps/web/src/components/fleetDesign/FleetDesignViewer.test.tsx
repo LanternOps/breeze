@@ -209,7 +209,7 @@ describe('monitor-shaped rule proposals (W05c2 Task 15)', () => {
     expect(section).toHaveTextContent('Kiosk');
     expect(section).toHaveTextContent('40% confidence');
     expect(section).toHaveTextContent('One user');
-    expect(section).toHaveTextContent('server → kiosk');
+    expect(section).toHaveTextContent('Server → kiosk');
     expect(section).not.toHaveTextContent('Nothing here.');
   });
 

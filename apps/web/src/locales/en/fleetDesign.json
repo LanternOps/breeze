@@ -152,6 +152,24 @@
     "not_found": "This Fleet Design could not be found.",
     "scripts_write_required": "Creating scripts needs the Scripts write permission. Deselect the proposed scripts, or ask an administrator."
   },
+  "reasons": {
+    "notInDesign": "it is not part of this design",
+    "olderFormat": "it was written in an older format; create a new design to apply it",
+    "functionNotSelected": "the function it belongs to is not selected",
+    "retiredGone": "it is no longer in its policy",
+    "partnerWide": "it is in a policy for all organizations, which your account may not change",
+    "sourceRetired": "it uses an older kind of monitoring that can no longer be changed from here",
+    "scriptNotAllowed": "your account may not create scripts for this organization",
+    "scriptInvalid": "the script is not valid",
+    "scriptSecret": "the script uses a secret variable, which a design may not do",
+    "deviceGone": "the device no longer exists",
+    "unknownRole": "the proposed role is not a role Breeze knows",
+    "roleByHand": "its role was set by hand",
+    "changedSince": "it was changed after the design was applied, or that cannot be ruled out",
+    "groupInUse": "its device group now holds other devices too",
+    "policyGone": "its policy no longer exists",
+    "needsScriptsWrite": "this needs the Scripts write permission"
+  },
   "drift": {
     "banner": "Drift since the design applied on {{date}}: {{missing}} missing, {{extra}} extra, {{changed}} changed.",
     "deviceCount_one": "{{count}} device",
@@ -173,6 +191,15 @@
       "rule": "Rule",
       "assignment": "Assignment",
       "group_member": "Group member"
+    },
+    "fields": {
+      "enabled": "Enabled",
+      "severity": "Severity",
+      "cooldownMinutes": "Cooldown (minutes)"
+    },
+    "values": {
+      "on": "On",
+      "off": "Off"
     }
   },
   "evidence": {

@@ -547,6 +547,19 @@ describe('FleetDesignPage', () => {
     await waitFor(() => expect(listDesignsMock.mock.calls.length).toBe(reads + 1));
   });
 
+  it('says which items a rollback left as they are, by name and with the reason in words', async () => {
+    listAppliedMock.mockResolvedValue([{ itemRef: 'functions:shared_workstation', status: 'applied' }]);
+    rollbackMock.mockResolvedValue({
+      ok: true, status: 200,
+      json: async () => ({ rolledBack: [], refused: [{ itemRef: 'monitoring:shared_workstation:rule:0', reason: 'modified_since_apply' }] }),
+    });
+    window.location.hash = '#run-1';
+    render(<FleetDesignPage />);
+    fireEvent.click(await screen.findByTestId('fleet-design-header-rollback'));
+    fireEvent.click(await screen.findByTestId('fleet-design-rollback-confirm'));
+    expect(await screen.findByTestId('fleet-design-rollback-refused')).toHaveTextContent('High CPU: it was changed after the design was applied');
+  });
+
   it('says that the sites could not be read and reads them again', async () => {
     fetchAllSitesMock.mockRejectedValueOnce(new Error('down')).mockResolvedValue([{ id: 's1', name: 'Head office' }]);
     render(<FleetDesignPage />);

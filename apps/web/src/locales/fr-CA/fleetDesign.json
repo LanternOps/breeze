@@ -152,6 +152,24 @@
     "not_found": "Cette conception de flotte est introuvable.",
     "scripts_write_required": "La création de scripts nécessite la permission d'écriture Scripts. Désélectionnez les scripts proposés ou demandez à un administrateur."
   },
+  "reasons": {
+    "notInDesign": "ne fait pas partie de cette conception",
+    "olderFormat": "est écrit dans un ancien format; créez une nouvelle conception pour l'appliquer",
+    "functionNotSelected": "la fonction à laquelle il appartient n'est pas sélectionnée",
+    "retiredGone": "n'est plus dans sa politique",
+    "partnerWide": "se trouve dans une politique pour toutes les organisations, que votre compte ne peut pas modifier",
+    "sourceRetired": "utilise un ancien type de surveillance qui ne peut plus être modifié ici",
+    "scriptNotAllowed": "votre compte ne peut pas créer de scripts pour cette organisation",
+    "scriptInvalid": "le script n'est pas valide",
+    "scriptSecret": "le script utilise une variable secrète, ce qu'une conception ne peut pas faire",
+    "deviceGone": "l'appareil n'existe plus",
+    "unknownRole": "le rôle proposé est inconnu de Breeze",
+    "roleByHand": "son rôle a été défini à la main",
+    "changedSince": "a été modifié après l'application de la conception, ou cela ne peut être exclu",
+    "groupInUse": "son groupe d'appareils contient maintenant aussi d'autres appareils",
+    "policyGone": "sa politique n'existe plus",
+    "needsScriptsWrite": "l'autorisation d'écriture Scripts est requise"
+  },
   "drift": {
     "banner": "Dérive depuis le design appliqué le {{date}} : {{missing}} manquants, {{extra}} en trop, {{changed}} modifiés.",
     "deviceCount_one": "{{count}} appareil",
@@ -173,6 +191,15 @@
       "rule": "Règle",
       "assignment": "Attribution",
       "group_member": "Membre du groupe"
+    },
+    "fields": {
+      "enabled": "Activé",
+      "severity": "Gravité",
+      "cooldownMinutes": "Temps de recharge (minutes)"
+    },
+    "values": {
+      "on": "Oui",
+      "off": "Non"
     }
   },
   "evidence": {

@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { FleetDesignAutomationEntry, FleetDesignLegacyItem, FleetDesignOutcome } from "@breeze/shared";
 import { getDeviceFunctionLabel } from "@/lib/deviceFunctions";
+import { getDeviceRoleLabel } from "@/lib/deviceRoles";
 import { EntityLink } from "../shared/EntityLink";
 import type { UseDesignSelectionResult } from "./useDesignSelection";
 
@@ -99,7 +100,7 @@ export default function FleetDesignViewer({ outcome, selection, unavailable = []
   const roleCorrectionLabel = (rc: FleetDesignOutcome["sections"]["unsure"]["roleCorrections"][number]) => (
     <>
       <EntityLink kind="device" id={rc.deviceId} name={deviceNames[rc.deviceId] ?? rc.deviceId} />{" "}
-      {t("items.roleCorrectionLabel", { from: rc.currentRole, to: rc.proposedRole })}
+      {t("items.roleCorrectionLabel", { from: getDeviceRoleLabel(rc.currentRole), to: getDeviceRoleLabel(rc.proposedRole) })}
     </>
   );
   const evidenceTitles: Record<string, string> = {

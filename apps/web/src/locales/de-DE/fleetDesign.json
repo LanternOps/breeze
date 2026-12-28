@@ -152,6 +152,24 @@
     "not_found": "Dieses Flottendesign wurde nicht gefunden.",
     "scripts_write_required": "Zum Erstellen von Skripten wird die Schreibberechtigung für Skripte benötigt. Heben Sie die Auswahl der vorgeschlagenen Skripte auf oder wenden Sie sich an einen Administrator."
   },
+  "reasons": {
+    "notInDesign": "gehört nicht zu diesem Design",
+    "olderFormat": "ist in einem älteren Format geschrieben; erstellen Sie ein neues Design, um es anzuwenden",
+    "functionNotSelected": "die zugehörige Funktion ist nicht ausgewählt",
+    "retiredGone": "ist in der Richtlinie nicht mehr vorhanden",
+    "partnerWide": "steht in einer Richtlinie für alle Organisationen, die Ihr Konto nicht ändern darf",
+    "sourceRetired": "verwendet eine ältere Art der Überwachung, die hier nicht mehr geändert werden kann",
+    "scriptNotAllowed": "Ihr Konto darf für diese Organisation keine Skripte erstellen",
+    "scriptInvalid": "das Skript ist ungültig",
+    "scriptSecret": "das Skript verwendet eine geheime Variable, was in einem Design nicht erlaubt ist",
+    "deviceGone": "das Gerät ist nicht mehr vorhanden",
+    "unknownRole": "die vorgeschlagene Rolle ist Breeze nicht bekannt",
+    "roleByHand": "die Rolle wurde von Hand festgelegt",
+    "changedSince": "wurde nach dem Anwenden des Designs geändert, oder das lässt sich nicht ausschließen",
+    "groupInUse": "die Gerätegruppe enthält jetzt auch andere Geräte",
+    "policyGone": "die Richtlinie ist nicht mehr vorhanden",
+    "needsScriptsWrite": "dafür ist die Schreibberechtigung für Skripte nötig"
+  },
   "drift": {
     "banner": "Abweichung seit dem am {{date}} angewendeten Design: {{missing}} fehlend, {{extra}} zusätzlich, {{changed}} geändert.",
     "deviceCount_one": "{{count}} Gerät",
@@ -173,6 +191,15 @@
       "rule": "Regel",
       "assignment": "Zuweisung",
       "group_member": "Gruppenmitglied"
+    },
+    "fields": {
+      "enabled": "Aktiviert",
+      "severity": "Schweregrad",
+      "cooldownMinutes": "Abklingzeit (Minuten)"
+    },
+    "values": {
+      "on": "Ein",
+      "off": "Aus"
     }
   },
   "evidence": {

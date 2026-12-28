@@ -152,6 +152,24 @@
     "not_found": "Questa progettazione flotta non è stata trovata.",
     "scripts_write_required": "Per creare script è necessaria l'autorizzazione di scrittura su Script. Deseleziona gli script proposti oppure contatta un amministratore."
   },
+  "reasons": {
+    "notInDesign": "non fa parte di questa progettazione",
+    "olderFormat": "è scritto in un formato precedente; crea una nuova progettazione per applicarlo",
+    "functionNotSelected": "la funzione a cui appartiene non è selezionata",
+    "retiredGone": "non è più nel suo criterio",
+    "partnerWide": "si trova in un criterio per tutte le organizzazioni, che il tuo account non può modificare",
+    "sourceRetired": "usa un tipo di monitoraggio precedente che non può più essere modificato da qui",
+    "scriptNotAllowed": "il tuo account non può creare script per questa organizzazione",
+    "scriptInvalid": "lo script non è valido",
+    "scriptSecret": "lo script usa una variabile segreta, cosa non consentita in una progettazione",
+    "deviceGone": "il dispositivo non esiste più",
+    "unknownRole": "Breeze non conosce il ruolo proposto",
+    "roleByHand": "il suo ruolo è stato impostato a mano",
+    "changedSince": "è stato modificato dopo l'applicazione della progettazione, o non è possibile escluderlo",
+    "groupInUse": "il suo gruppo di dispositivi ora contiene anche altri dispositivi",
+    "policyGone": "il suo criterio non esiste più",
+    "needsScriptsWrite": "serve l'autorizzazione di scrittura su Script"
+  },
   "drift": {
     "banner": "Deriva dal design applicato il {{date}}: {{missing}} mancanti, {{extra}} extra, {{changed}} modificati.",
     "deviceCount_one": "{{count}} dispositivo",
@@ -173,6 +191,15 @@
       "rule": "Regola",
       "assignment": "Assegnazione",
       "group_member": "Membro del gruppo"
+    },
+    "fields": {
+      "enabled": "Abilitato",
+      "severity": "Gravità",
+      "cooldownMinutes": "Cooldown (minuti)"
+    },
+    "values": {
+      "on": "Sì",
+      "off": "No"
     }
   },
   "evidence": {

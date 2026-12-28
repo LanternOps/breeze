@@ -23,6 +23,7 @@ import { exportReport, getBrowserTimezone } from "../reports/reportExport";
 import FleetDesignViewer from "./FleetDesignViewer";
 import DriftPanel from "./DriftPanel";
 import ApplyDrawer from "./ApplyDrawer";
+import { DesignProblemList } from "./designItems";
 import { useDesignSelection } from "./useDesignSelection";
 import {
   enableDesigner,
@@ -298,7 +299,6 @@ export default function FleetDesignPage() {
       const seq = ++detailSeq.current;
       setDetailLoading(true);
       setDetailError(undefined);
-      setRollbackResult(null);
       selection.clear();
       try {
         const [d, l] = await Promise.all([getDesign(reportRunId), listApplied(reportRunId)]);
@@ -346,6 +346,9 @@ export default function FleetDesignPage() {
 
   useEffect(() => {
     setConfirmRollback(false);
+    // Not in loadDetail: the page reads the design again right after a rollback,
+    // and what that rollback refused must stay readable.
+    setRollbackResult(null);
     if (selectedRunId) {
       void loadDetail(selectedRunId);
     } else {
@@ -464,8 +467,10 @@ export default function FleetDesignPage() {
   // The apply preview carries no confidence field of its own (#D8) — the
   // drawer reads it from the same report data FleetDesignViewer does.
   const functionConfidence: Record<string, number> = {};
+  const functionLabels: Record<string, string> = {};
   for (const f of [...(outcome?.sections.functions ?? []), ...(outcome?.sections.unsure.lowConfidenceFunctions ?? [])]) {
     functionConfidence[f.functionKey] = f.confidence;
+    if (f.label) functionLabels[f.functionKey] = f.label;
   }
 
   return (
@@ -715,13 +720,7 @@ export default function FleetDesignPage() {
               data-testid="fleet-design-rollback-refused"
             >
               <p>{t("result.rollbackRefused")}</p>
-              <ul className="mt-1 list-disc pl-4">
-                {rollbackResult.refused.map((r) => (
-                  <li key={r.itemRef}>
-                    {r.itemRef}: {r.reason}
-                  </li>
-                ))}
-              </ul>
+              <DesignProblemList problems={rollbackResult.refused} outcome={outcome} deviceNames={detail?.deviceNames} className="mt-1 list-disc pl-4" />
             </div>
           )}
 
@@ -731,7 +730,7 @@ export default function FleetDesignPage() {
             </p>
           )}
 
-          {drift && <DriftPanel drift={drift} />}
+          {drift && <DriftPanel drift={drift} functionLabels={functionLabels} />}
 
           <FleetDesignViewer
             outcome={outcome}
@@ -758,7 +757,10 @@ export default function FleetDesignPage() {
             reportRunId={selectedRunId}
             approvalBase={selection.toApproval()}
             functionConfidence={functionConfidence}
+            outcome={outcome}
+            deviceNames={detail?.deviceNames}
             onApplied={() => {
+              setRollbackResult(null);
               if (isStillOpen(selectedRunId)) void loadDetail(selectedRunId);
               void loadList();
             }}

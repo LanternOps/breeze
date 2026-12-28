@@ -1,6 +1,6 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { FleetDesignApplyPreview, FleetDesignApplyResult, FleetDesignRollbackResult } from '@breeze/shared';
+import type { FleetDesignApplyPreview, FleetDesignApplyResult, FleetDesignOutcome, FleetDesignRollbackResult } from '@breeze/shared';
 import ApplyDrawer from './ApplyDrawer';
 
 const previewApplyMock = vi.fn();
@@ -198,6 +198,45 @@ describe('ApplyDrawer', () => {
 
     await waitFor(() => expect(screen.getByTestId('fleet-design-apply-drawer-blockers')).toBeTruthy());
     expect((screen.getByTestId('fleet-design-apply-drawer-confirm') as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('says what stands in the way by its name and in words, and writes roles as roles', async () => {
+    previewApplyMock.mockResolvedValue(jsonResponse({
+      ...EMPTY_PREVIEW,
+      roleCorrections: [{ deviceId: 'd3', hostname: 'FILE-01', from: 'workstation', to: 'access_point' }],
+      blockers: [
+        { itemRef: 'monitoring:custom:kiosk:watch:0', reason: 'function_not_approved' },
+        { itemRef: 'monitoring:custom:kiosk:rule:0', reason: 'legacy_monitor_proposal' },
+        { itemRef: 'automation:custom:kiosk:script:0', reason: 'script_secret_reference' },
+        { itemRef: 'functions:custom:kiosk', reason: 'not_in_design' },
+        { itemRef: 'roleCorrections:d9', reason: 'role_is_manual' },
+        { itemRef: 'retired:7', reason: 'a_newer_reason' },
+      ],
+    }));
+    const outcome = {
+      sections: {
+        functions: [{ functionKey: 'custom:kiosk', label: 'Lobby kiosk', deviceIds: [], confidence: 1, evidence: [] }],
+        monitoring: [{ functionKey: 'custom:kiosk', watches: [{ name: 'Spooler' }], alertRules: [{ name: 'Disk over 90%' }] }],
+        automation: [{ functionKey: 'custom:kiosk', playbooks: [], scripts: [{ name: 'Clear temp' }] }],
+        retired: [],
+        unsure: { lowConfidenceFunctions: [] },
+      },
+    } as unknown as FleetDesignOutcome;
+    render(
+      <ApplyDrawer
+        open reportRunId="run-1" onClose={vi.fn()} onApplied={vi.fn()} outcome={outcome} deviceNames={{ d9: 'LAB-02' }}
+        approvalBase={{ ...EMPTY_BASE, functions: ['custom:kiosk'] }}
+      />,
+    );
+    const items = within(await screen.findByTestId('fleet-design-apply-drawer-blockers')).getAllByRole('listitem').map((li) => li.textContent);
+    expect(items[0]).toBe('Spooler: the function it belongs to is not selected');
+    expect(items[1]).toMatch(/^Disk over 90%: it was written in an older format/);
+    expect(items[2]).toMatch(/^Clear temp: .*secret/);
+    expect(items[3]).toMatch(/^Lobby kiosk: /);
+    expect(items[4]).toBe('LAB-02: its role was set by hand');
+    // Unknown to this version: as sent, never hidden.
+    expect(items[5]).toBe('retired:7: a_newer_reason');
+    expect(screen.getByTestId('fleet-design-apply-drawer')).toHaveTextContent('FILE-01: Workstation → Access Point');
   });
 
   it('renders a "creates scripts" block listing preview.scripts, with a renamed note when a script already exists', async () => {
