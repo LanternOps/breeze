@@ -1121,6 +1121,8 @@ describe('ScriptAuthoringPage: leaving the page', () => {
     mockRoutes({ partner: partnerGetBody(true) });
     const page = renderPage();
     const ceiling = await page.findByTestId('script-mcp-ceiling-select');
+    // The card takes its saved value in an effect after it is drawn: a change before that would be replaced.
+    await act(async () => {});
     fireEvent.change(ceiling, { target: { value: 'low' } });
     expect(asksBeforeLeaving()).toBe(true);
     fireEvent.change(ceiling, { target: { value: 'none' } });

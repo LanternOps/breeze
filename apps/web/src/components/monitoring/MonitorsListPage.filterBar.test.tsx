@@ -478,7 +478,7 @@ describe('a switch that takes its row out of the filter', () => {
     el.focus();
     fireEvent.click(el);
     await waitFor(() => expect(shown()).toEqual(['offline']));
-    expect(cards().getByTestId('monitors-list-enabled-offline')).toHaveFocus();
+    await waitFor(() => expect(cards().getByTestId('monitors-list-enabled-offline')).toHaveFocus());
   });
 
   const pressCard = (id: string) => {
@@ -493,7 +493,7 @@ describe('a switch that takes its row out of the filter', () => {
     await open(`#${filters(ENABLED)}`);
     pressCard('disk');
     await waitFor(() => expect(shown()).toEqual(['offline', 'load']));
-    expect(within(screen.getByTestId('monitors-list-cards')).getByTestId('monitors-list-enabled-load')).toHaveFocus();
+    await waitFor(() => expect(within(screen.getByTestId('monitors-list-cards')).getByTestId('monitors-list-enabled-load')).toHaveFocus());
   });
 
   it('on the phone cards: the only row of the last page leaves focus on the Filters button', async () => {
@@ -503,7 +503,7 @@ describe('a switch that takes its row out of the filter', () => {
     expect(shown()).toEqual(['r25']);
     pressCard('r25');
     await waitFor(() => expect(shown()).toHaveLength(25));
-    expect(screen.getByTestId('monitors-filter-filters')).toHaveFocus();
+    await waitFor(() => expect(screen.getByTestId('monitors-filter-filters')).toHaveFocus());
   });
 
   it('leaves focus where the user put it meanwhile', async () => {
@@ -596,7 +596,7 @@ describe('a switch that takes its row out of the filter', () => {
     await next[1]!.answer(json({ data: rows.map((row) => (row.id === 'offline' ? { ...row, enabled: false } : row)) }));
     expect(shown()).toEqual(['load']);
     expect(patches().map(([url]) => url)).toEqual(['/monitor-definitions/disk', '/monitor-definitions/offline']);
-    expect(within(screen.getByTestId('monitors-list-cards')).getByTestId('monitors-list-enabled-load')).toHaveFocus();
+    await waitFor(() => expect(within(screen.getByTestId('monitors-list-cards')).getByTestId('monitors-list-enabled-load')).toHaveFocus());
   });
 
   it('an answer that comes after the filter changed is told by the filter of now', async () => {
