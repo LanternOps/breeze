@@ -1146,7 +1146,6 @@
   },
   "securityVulnerabilitiesPage": {
     "active": "Aktiv",
-    "actions": "Aktionen",
     "category": "Kategorie",
     "clear": "Filter zurücksetzen",
     "critical": "Kritisch",
@@ -2885,7 +2884,8 @@
       "title_other": "Diesen Sweep auf {{count}} Geräten abbrechen?",
       "titleMany_one": "{{count}} Sweep abbrechen?",
       "titleMany_other": "{{count}} Sweeps abbrechen?",
-      "message": "Geräte, die noch warten, werden nicht geprüft. Ein Gerät, das seinen Scan bereits erhalten hat, führt ihn zu Ende und meldet weiterhin, was es findet. Ein abgebrochener Sweep kann nicht fortgesetzt werden.",
+      "message": "Geräte, die ihren Scan noch nicht erhalten haben, etwa weil sie offline sind, werden nicht geprüft. Ein Gerät, das seinen Scan bereits erhalten hat, führt ihn zu Ende und meldet weiterhin, was es findet. Ein abgebrochener Sweep kann nicht fortgesetzt werden.",
+      "progress": "Wartend: {{queued}} · Zugeteilt oder in Arbeit: {{running}}",
       "confirm": "Sweep abbrechen",
       "confirmMany": "Alle Sweeps abbrechen",
       "keep": "Weiterlaufen lassen"
@@ -2970,7 +2970,6 @@
         "ruleSets": "Regelsätze",
         "origin": "Gestartet über",
         "progress": "Fortschritt",
-        "actions": "Aktionen",
         "skipped": "Übersprungen",
         "degraded": "Eingeschränkt",
         "threats": "Bedrohungen",

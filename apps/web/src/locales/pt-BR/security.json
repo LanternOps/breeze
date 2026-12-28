@@ -1146,7 +1146,6 @@
   },
   "securityVulnerabilitiesPage": {
     "active": "Ativo",
-    "actions": "Ações",
     "category": "Categoria",
     "clear": "Limpar",
     "critical": "Crítica",
@@ -2885,7 +2884,8 @@
       "title_other": "Cancelar esta varredura em {{count}} dispositivos?",
       "titleMany_one": "Cancelar {{count}} varredura?",
       "titleMany_other": "Cancelar {{count}} varreduras?",
-      "message": "Os dispositivos que ainda aguardam não são verificados. Um dispositivo que já recebeu a sua verificação a conclui e ainda informa o que encontrar. Uma varredura cancelada não pode ser retomada.",
+      "message": "Os dispositivos que ainda não receberam a verificação, por exemplo os que estão offline, não são verificados. Um dispositivo que já recebeu a sua verificação a conclui e ainda informa o que encontrar. Uma varredura cancelada não pode ser retomada.",
+      "progress": "Aguardando: {{queued}} · Distribuídas ou em execução: {{running}}",
       "confirm": "Cancelar varredura",
       "confirmMany": "Cancelar todas as varreduras",
       "keep": "Deixar continuar"
@@ -2970,7 +2970,6 @@
         "ruleSets": "Conjuntos de regras",
         "origin": "Iniciada por",
         "progress": "Progresso",
-        "actions": "Ações",
         "skipped": "Ignorados",
         "degraded": "Cobertura reduzida",
         "threats": "Ameaças",

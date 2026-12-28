@@ -15,6 +15,7 @@ export interface SweepCancelRequest {
 }
 
 const waiting = (sweeps: SweepSummary[]) => sweeps.reduce((sum, s) => sum + s.progress.queued, 0);
+/** Also those whose device has not fetched its scan yet: the list does not tell them apart. */
 const handedOut = (sweeps: SweepSummary[]) => sweeps.reduce((sum, s) => sum + s.progress.running, 0);
 
 /** Asks before a sweep, or every sweep of a group, is cancelled: which, on how many devices, and what happens there. */
@@ -50,7 +51,7 @@ export default function SweepCancelDialog({ request, onClose, onConfirm }: {
       </ul>
       <p className="mt-2 text-sm text-muted-foreground">
         {group && <>{t("threatActionDialog.devices", { count: queued + running })} </>}
-        {t("sweeps.panel.queued", { queued })} · {t("sweeps.panel.running", { running })}
+        {t("sweeps.cancelDialog.progress", { queued, running })}
       </p>
     </ConfirmDialog>
   );

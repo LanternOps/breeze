@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Loader2, Play, RefreshCw } from "lucide-react";
 import { fetchWithAuth } from "@/stores/auth";
 import { friendlyFetchError } from "@/lib/utils";
@@ -151,10 +151,12 @@ export default function SecurityScanManager({ view: keptView, onViewChange }: Se
       setRunningScan(false);
     }
   };
-  // When Refresh was pressed: it works until the running scans, which every state of the filter reads, have come anew.
-  const [refreshedAt, setRefreshedAt] = useState<number | null>(null);
-  const { error: activeError, loadedAt } = scans.active.read;
-  const refreshing = refreshedAt !== null && !activeError && (loadedAt === null || loadedAt.getTime() < refreshedAt);
+  // Only what was asked for shows its work: the lists also read themselves again, every few seconds.
+  const [refreshing, setRefreshing] = useState(false);
+  const reading = scans.active.read.loading || scans.history.read.loading;
+  useEffect(() => {
+    if (!reading) setRefreshing(false);
+  }, [reading]);
   const managerHeader = (
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div className="flex min-w-0 flex-col gap-2">
@@ -174,7 +176,7 @@ export default function SecurityScanManager({ view: keptView, onViewChange }: Se
           aria-busy={refreshing || undefined}
           onClick={() => {
             if (refreshing) return;
-            setRefreshedAt(Date.now());
+            setRefreshing(true);
             scans.reload();
           }}
           className="inline-flex h-9 shrink-0 items-center gap-2 rounded-md border bg-background px-3 text-sm hover:bg-muted aria-disabled:opacity-60"

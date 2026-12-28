@@ -1146,7 +1146,6 @@
   },
   "securityVulnerabilitiesPage": {
     "active": "Aktif",
-    "actions": "İşlemler",
     "category": "Kategori",
     "clear": "Temizle",
     "critical": "Kritik",
@@ -2885,7 +2884,8 @@
       "title_other": "Bu toplu tarama {{count}} cihazda iptal edilsin mi?",
       "titleMany_one": "{{count}} toplu tarama iptal edilsin mi?",
       "titleMany_other": "{{count}} toplu tarama iptal edilsin mi?",
-      "message": "Hâlâ bekleyen cihazlar taranmaz. Taramasını zaten almış olan bir cihaz taramayı tamamlar ve bulduklarını yine bildirir. İptal edilen bir toplu tarama sürdürülemez.",
+      "message": "Taramasını henüz almamış cihazlar, örneğin çevrimdışı olanlar, taranmaz. Taramasını zaten almış olan bir cihaz taramayı tamamlar ve bulduklarını yine bildirir. İptal edilen bir toplu tarama sürdürülemez.",
+      "progress": "Bekleyen: {{queued}} · Dağıtılan veya çalışan: {{running}}",
       "confirm": "Toplu taramayı iptal et",
       "confirmMany": "Tüm toplu taramaları iptal et",
       "keep": "Çalışmaya devam etsin"
@@ -2970,7 +2970,6 @@
         "ruleSets": "Kural kümeleri",
         "origin": "Başlatıldığı yer",
         "progress": "İlerleme",
-        "actions": "İşlemler",
         "skipped": "Atlananlar",
         "degraded": "Sınırlı kapsam",
         "threats": "Tehditler",

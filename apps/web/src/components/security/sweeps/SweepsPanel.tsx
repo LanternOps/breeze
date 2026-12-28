@@ -5,6 +5,7 @@ import "@/lib/i18n";
 import { SECURITY_SWEEP_SKIP_REASONS, type SweepSummary } from "@breeze/shared";
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import { parseHashGrammar, writeHashKeys } from "@/lib/hashParams";
+import { useAuthStore } from "@/stores/auth";
 import { usePermissions } from "@/lib/permissions";
 import { replaceUrl } from "@/lib/replaceUrl";
 import { handleActionError } from "@/lib/runAction";
@@ -15,6 +16,7 @@ import { ListPager } from "../../shared/list";
 import { LoadErrorState, StateRegion } from "../../shared/states";
 import { SCANS_TABS } from "../scansHash";
 import { useListPaging } from "../useListPaging";
+import { useHeldUntilRead } from "../useHeldUntilRead";
 import { useListRead } from "../useListRead";
 import SweepCancelDialog, { type SweepCancelRequest } from "./SweepCancelDialog";
 import SweepDialog, { type SweepDialogPrefill } from "./SweepDialog";
@@ -59,9 +61,9 @@ export default function SweepsPanel({
   const { t } = useTranslation("security");
   // What the routes that cancel a sweep and start one ask for.
   const canRun = usePermissions().can("devices", "execute");
+  const userId = useAuthStore((state) => state.user?.id);
   // Null until the address is read, so that no other page is asked for first.
   const [page, setPage] = useHashState<number | null>(null, parsePage);
-  const [busyIds, setBusyIds] = useState<ReadonlySet<string>>(new Set());
   const [question, setQuestion] = useState<SweepCancelRequest | null>(null);
   const [resweep, setResweep] = useState<SweepDialogPrefill | null>(null);
 
@@ -99,7 +101,10 @@ export default function SweepsPanel({
 
   const active = useMemo(() => sweeps.filter((s) => s.state === "active"), [sweeps]);
   const hasActive = active.length > 0;
+  // A person limited to some sites or devices, who gets no skip counts, may cancel only what they started.
+  const mayCancel = (s: SweepSummary) => canRun && (Object.keys(s.skipped).length > 0 || s.createdBy?.id === userId);
   const { loading, reload } = answer;
+  const { held: busyIds, hold, letGo } = useHeldUntilRead(loading);
   useEffect(() => {
     if (!hasActive || loading) return;
     const timer = setTimeout(reload, POLL_MS);
@@ -108,14 +113,15 @@ export default function SweepsPanel({
 
   // Cancels exactly what the question named, whatever the list shows by now.
   const cancel = async ({ id, group: whole }: SweepCancelRequest) => {
-    setBusyIds((ids) => new Set(ids).add(id));
+    hold(id);
     try {
       await (whole ? cancelSweepGroup(id) : cancelSweep(id));
-      reload();
     } catch (err) {
       handleActionError(err, t("common:states.error"));
     } finally {
-      setBusyIds((ids) => new Set([...ids].filter((other) => other !== id)));
+      // Also after a failure: the answer may have been lost on its way.
+      letGo(id);
+      reload();
     }
   };
 
@@ -152,7 +158,7 @@ export default function SweepsPanel({
             <ArrowLeft className="h-4 w-4" />
             {t("sweeps.panel.allSweeps")}
           </button>
-          {canRun && hasActive && (
+          {hasActive && sweeps.every(mayCancel) && (
             <button
               type="button"
               data-testid="sweep-group-cancel-all"
@@ -192,7 +198,7 @@ export default function SweepsPanel({
                 <th className="px-3 py-2">{t("sweeps.panel.columns.threats")}</th>
                 <th className="px-3 py-2">{t("sweeps.panel.columns.created")}</th>
                 <th className="px-3 py-2">{t("sweeps.panel.columns.state")}</th>
-                <th className="sticky right-0 bg-card px-3 py-2"><span className="sr-only">{t("sweeps.panel.columns.actions")}</span></th>
+                <th className="sticky right-0 bg-card px-3 py-2"><span className="sr-only">{t("common:labels.actions")}</span></th>
               </tr>
             </thead>
             <tbody>
@@ -276,7 +282,7 @@ export default function SweepsPanel({
                       <span data-testid={`sweep-state-${s.id}`}>{t(/* i18n-dynamic */ `sweeps.panel.state.${s.state}`)}</span>
                     </td>
                     <td className="sticky right-0 space-y-1 bg-card px-3 py-2 text-right">
-                      {canRun && s.state === "active" && (
+                      {mayCancel(s) && s.state === "active" && (
                         <button
                           type="button"
                           data-testid={`sweep-cancel-${s.id}`}
@@ -323,7 +329,8 @@ export default function SweepsPanel({
           pageSize={PAGE_SIZE}
           total={known.total}
           pageRowCount={sweeps.length}
-          onPageChange={goToPage}
+          // From a page that is gone the pager leads to the last one by itself.
+          onPageChange={(next) => goToPage(next, (page ?? 1) > Math.max(1, Math.ceil(known.total / PAGE_SIZE)))}
           onPageSizeChange={() => {}}
           pageSizes={PAGE_SIZES}
           busy={turning}

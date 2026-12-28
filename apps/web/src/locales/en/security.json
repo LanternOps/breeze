@@ -1146,7 +1146,6 @@
   },
   "securityVulnerabilitiesPage": {
     "active": "Active",
-    "actions": "Actions",
     "category": "Category",
     "clear": "Clear",
     "critical": "Critical",
@@ -2885,7 +2884,8 @@
       "title_other": "Cancel this sweep on {{count}} devices?",
       "titleMany_one": "Cancel {{count}} sweep?",
       "titleMany_other": "Cancel {{count}} sweeps?",
-      "message": "Devices that still wait are not scanned. A device that already received its scan finishes it and still reports what it finds. A cancelled sweep cannot be resumed.",
+      "message": "Devices that have not received their scan yet, such as offline ones, are not scanned. A device that already received its scan finishes it and still reports what it finds. A cancelled sweep cannot be resumed.",
+      "progress": "Waiting: {{queued}} · Handed out or running: {{running}}",
       "confirm": "Cancel sweep",
       "confirmMany": "Cancel all sweeps",
       "keep": "Keep it running"
@@ -2970,7 +2970,6 @@
         "ruleSets": "Rule sets",
         "origin": "Started from",
         "progress": "Progress",
-        "actions": "Actions",
         "skipped": "Skipped",
         "degraded": "Degraded",
         "threats": "Threats",

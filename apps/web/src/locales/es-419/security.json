@@ -1146,7 +1146,6 @@
   },
   "securityVulnerabilitiesPage": {
     "active": "Activo",
-    "actions": "Acciones",
     "category": "Categoría",
     "clear": "Limpiar",
     "critical": "Crítico",
@@ -2885,7 +2884,8 @@
       "title_other": "¿Cancelar este barrido en {{count}} dispositivos?",
       "titleMany_one": "¿Cancelar {{count}} barrido?",
       "titleMany_other": "¿Cancelar {{count}} barridos?",
-      "message": "Los dispositivos que aún esperan no se analizan. Un dispositivo que ya recibió su análisis lo termina e informa igualmente lo que encuentra. Un barrido cancelado no se puede reanudar.",
+      "message": "Los dispositivos que aún no recibieron su análisis, por ejemplo los que están sin conexión, no se analizan. Un dispositivo que ya recibió su análisis lo termina e informa igualmente lo que encuentra. Un barrido cancelado no se puede reanudar.",
+      "progress": "En espera: {{queued}} · Asignados o en ejecución: {{running}}",
       "confirm": "Cancelar barrido",
       "confirmMany": "Cancelar todos los barridos",
       "keep": "Dejar que continúe"
@@ -2970,7 +2970,6 @@
         "ruleSets": "Conjuntos de reglas",
         "origin": "Iniciado desde",
         "progress": "Progreso",
-        "actions": "Acciones",
         "skipped": "Omitidos",
         "degraded": "Con cobertura reducida",
         "threats": "Amenazas",

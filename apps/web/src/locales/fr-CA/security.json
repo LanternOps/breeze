@@ -1146,7 +1146,6 @@
   },
   "securityVulnerabilitiesPage": {
     "active": "Active",
-    "actions": "Actions",
     "category": "Catégorie",
     "clear": "Effacer la sélection",
     "critical": "Critique",
@@ -2885,7 +2884,8 @@
       "title_other": "Annuler ce balayage sur {{count}} appareils ?",
       "titleMany_one": "Annuler {{count}} balayage ?",
       "titleMany_other": "Annuler {{count}} balayages ?",
-      "message": "Les appareils encore en attente ne sont pas analysés. Un appareil qui a déjà reçu son analyse la termine et signale tout de même ce qu'il trouve. Un balayage annulé ne peut pas être repris.",
+      "message": "Les appareils qui n'ont pas encore reçu leur analyse, par exemple ceux qui sont hors ligne, ne sont pas analysés. Un appareil qui a déjà reçu son analyse la termine et signale tout de même ce qu'il trouve. Un balayage annulé ne peut pas être repris.",
+      "progress": "En attente : {{queued}} · Attribués ou en cours : {{running}}",
       "confirm": "Annuler le balayage",
       "confirmMany": "Annuler tous les balayages",
       "keep": "Laisser continuer"
@@ -2970,7 +2970,6 @@
         "ruleSets": "Ensembles de règles",
         "origin": "Lancé depuis",
         "progress": "Progression",
-        "actions": "Actions",
         "skipped": "Ignorés",
         "degraded": "Couverture réduite",
         "threats": "Menaces",

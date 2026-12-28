@@ -20,6 +20,7 @@ import ScanDeviceFilter from "./ScanDeviceFilter";
 import ScanOutcome from "./ScanOutcome";
 import { scanStatusLabel, scanTypeLabel } from "./securityLabels";
 import { encodeScansHash, type ScansView } from "./scansHash";
+import { useHeldUntilRead } from "./useHeldUntilRead";
 import { SCANS_PAGE_SIZE, type FleetScansRead, type ScanRecord, type ScansPage } from "./useFleetScans";
 
 const PAGE_SIZES = [SCANS_PAGE_SIZE] as const;
@@ -131,9 +132,9 @@ export default function FleetScans({ view, onViewChange, scans }: FleetScansProp
   const canCancel = usePermissions().can("devices", "execute");
   // The scan the question was opened for, whatever the list shows meanwhile.
   const [asked, setAsked] = useState<ScanRecord | null>(null);
-  const [cancelling, setCancelling] = useState<ReadonlySet<string>>(new Set());
+  const { held: cancelling, hold, letGo } = useHeldUntilRead(scans.active.read.loading);
   const cancelScan = async ({ id }: ScanRecord) => {
-    setCancelling((ids) => new Set(ids).add(id));
+    hold(id);
     try {
       await runAction({
         request: () => fetchWithAuth(`/security/scans/${id}/cancel`, { method: "POST" }),
@@ -148,7 +149,7 @@ export default function FleetScans({ view, onViewChange, scans }: FleetScansProp
     } catch (err) {
       handleActionError(err, t("devices:deviceSecurityTab.cancelScanFailed"));
     } finally {
-      setCancelling((ids) => new Set([...ids].filter((other) => other !== id)));
+      letGo(id);
       scans.reload();
     }
   };

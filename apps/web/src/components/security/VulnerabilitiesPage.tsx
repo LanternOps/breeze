@@ -602,7 +602,7 @@ export default function VulnerabilitiesPage() {
                   {t("securityVulnerabilitiesPage.detected")}
                 </th>
                 <th className="sticky right-0 bg-muted px-4 py-3">
-                  <span className="sr-only">{t("securityVulnerabilitiesPage.actions")}</span>
+                  <span className="sr-only">{t("common:labels.actions")}</span>
                 </th>
               </tr>
             </thead>

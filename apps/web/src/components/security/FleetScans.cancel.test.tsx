@@ -125,6 +125,22 @@ describe('Cancel a scan that waits', () => {
   });
 });
 
+it('holds Cancel until the scans have been read again', async () => {
+  await open();
+  const gate = deferred<void>();
+  serve(fetchWithAuth, {
+    [ACTIVE]: async (url, init) => { await gate.promise; return list(() => [])(url, init); },
+    [ENDED]: list(() => []),
+    '/security/scans/': () => answer({ data: { id: 'a', status: 'cancelled' } }),
+  });
+  fireEvent.click(screen.getByTestId('scan-cancel-a'));
+  fireEvent.click(screen.getByTestId('scan-cancel-confirm'));
+  await settle();
+  expect(screen.getByTestId('scan-cancel-a')).toHaveAttribute('aria-disabled', 'true');
+  await act(async () => { gate.resolve(); });
+  await waitFor(() => expect(screen.queryByTestId('scan-cancel-a')).toBeNull());
+});
+
 describe('Refresh of the Scans tab', () => {
   it('reads both lists again and shows that it does', async () => {
     await open();
@@ -151,6 +167,11 @@ describe('Refresh of the Scans tab', () => {
     await settle();
     expect(screen.getByTestId('scan-refresh')).not.toHaveAttribute('aria-busy');
     expect(screen.getByTestId('security-scan-active-stale')).toBeInTheDocument();
+    // Pressed again beside the notice, it shows its work as well.
+    serve(fetchWithAuth, { '/security/scans': () => new Promise(() => {}) });
+    fireEvent.click(screen.getByTestId('scan-refresh'));
+    await settle();
+    expect(screen.getByTestId('scan-refresh')).toHaveAttribute('aria-busy', 'true');
   });
 
   it('is not offered after a refusal', async () => {

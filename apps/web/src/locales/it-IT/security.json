@@ -1146,7 +1146,6 @@
   },
   "securityVulnerabilitiesPage": {
     "active": "Attiva",
-    "actions": "Azioni",
     "category": "Categoria",
     "clear": "Azzera",
     "critical": "Critico",
@@ -2885,9 +2884,10 @@
       "title_other": "Annullare questa scansione di massa su {{count}} dispositivi?",
       "titleMany_one": "Annullare {{count}} scansione di massa?",
       "titleMany_other": "Annullare {{count}} scansioni di massa?",
-      "message": "I dispositivi ancora in attesa non vengono analizzati. Un dispositivo che ha già ricevuto la sua scansione la porta a termine e segnala comunque ciò che trova. Una scansione di massa annullata non può essere ripresa.",
+      "message": "I dispositivi che non hanno ancora ricevuto la scansione, ad esempio quelli offline, non vengono analizzati. Un dispositivo che ha già ricevuto la sua scansione la porta a termine e segnala comunque ciò che trova. Una scansione di massa annullata non può essere ripresa.",
+      "progress": "In attesa: {{queued}} · Assegnate o in esecuzione: {{running}}",
       "confirm": "Annulla scansione di massa",
-      "confirmMany": "Annulla tutte le scansioni",
+      "confirmMany": "Annulla tutte le scansioni di massa",
       "keep": "Lascia proseguire"
     },
     "dialog": {
@@ -2970,7 +2970,6 @@
         "ruleSets": "Set di regole",
         "origin": "Avviata da",
         "progress": "Avanzamento",
-        "actions": "Azioni",
         "skipped": "Saltati",
         "degraded": "Copertura ridotta",
         "threats": "Minacce",

@@ -300,12 +300,42 @@ describe('SweepsPanel', () => {
       const question = screen.getByTestId('sweep-cancel-dialog');
       expect(question).toHaveTextContent('Cancel this sweep on 8 devices?');
       expect(question).toHaveTextContent('EICAR set · Acme');
-      expect(question).toHaveTextContent('Queued: 6 · Running: 2');
+      expect(question).toHaveTextContent('Waiting: 6 · Handed out or running: 2');
       expect(question).toHaveTextContent('A device that already received its scan finishes it');
       expect(posts()).toHaveLength(0);
       fireEvent.click(screen.getByRole('button', { name: 'Keep it running' }));
       expect(screen.queryByTestId('sweep-cancel-dialog')).toBeNull();
       expect(posts()).toHaveLength(0);
+    });
+
+    it('holds Cancel until the list has been read again, also after a failure', async () => {
+      await renderPanel();
+      let open = () => {};
+      const gate = new Promise<void>((resolve) => { open = resolve; });
+      cancelResponse = json(500, { error: 'boom' });
+      fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => {
+        if (init?.method === 'POST') return cancelResponse;
+        await gate;
+        return json(200, { data: [sweep({ state: 'cancelled' })], pagination: { page: 1, limit: 50, total: 1 } });
+      });
+      fireEvent.click(screen.getByTestId('sweep-cancel-sw-1'));
+      fireEvent.click(screen.getByTestId('sweep-cancel-confirm'));
+      await settle();
+      expect(screen.getByTestId('sweep-cancel-sw-1')).toHaveAttribute('aria-disabled', 'true');
+      await act(async () => { open(); });
+      await settle();
+      expect(screen.getByTestId('sweep-state-sw-1')).toHaveTextContent('Cancelled');
+    });
+
+    it('is offered to a person limited to some sites only for the sweeps they started', async () => {
+      listRows = [sweep({ skipped: {}, createdBy: { id: 'u1', name: 'Me' } }), sweep({ id: 'sw-2', skipped: {}, createdBy: { id: 'u2', name: 'Other' } })];
+      groupRows = listRows;
+      const { unmount } = await renderPanel();
+      expect(screen.getByTestId('sweep-cancel-sw-1')).toBeInTheDocument();
+      expect(screen.queryByTestId('sweep-cancel-sw-2')).toBeNull();
+      unmount();
+      await renderPanel('grp-1');
+      expect(screen.queryByTestId('sweep-group-cancel-all')).toBeNull();
     });
 
     it('counts and names every active sweep of a group, and leaves the ended ones out', async () => {
@@ -371,7 +401,10 @@ describe('SweepsPanel', () => {
     it('opens on the page of its address, and a page that is gone leads to the last one', async () => {
       listRows = many(60);
       window.location.hash = '#sweeps&sweeps.page=9';
+      const entries = window.history.length;
       await renderPanel();
+      // No entry for the page that is gone: Back would only lead here again.
+      expect(window.history.length).toBe(entries);
       expect(screen.getByTestId('sweep-row-sw-60')).toBeInTheDocument();
       expect(screen.queryByTestId('sweeps-empty')).toBeNull();
       expect(window.location.hash).toBe('#sweeps&sweeps.page=2');
