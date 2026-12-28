@@ -1202,7 +1202,7 @@ func (m *BackupManager) runPassAttempt(runCtx context.Context, excludes []string
 			}()
 			// Every kind of run reads from this session, and its progress ticks
 			// go on until it is released. Reported before the result is delivered.
-			shadowSpace = newShadowSpaceWatch(provider, session)
+			shadowSpace = newShadowSpaceWatch(runCtx, provider, session)
 			phases.onTick(shadowSpace.poke)
 			shadowSpace.poke()
 			defer func() { shadowSpace.report(job, runErr) }()

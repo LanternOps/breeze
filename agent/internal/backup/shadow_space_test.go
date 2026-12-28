@@ -1,6 +1,7 @@
 package backup
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -132,7 +133,7 @@ func watchProvider(t *testing.T, read func() (map[string]vss.ShadowStorage, erro
 		}
 		return read()
 	}}
-	return newShadowSpaceWatch(provider, &vss.VSSSession{ShadowPaths: map[string]string{"C:": root}, CreatedAt: time.Now()}), root, provider
+	return newShadowSpaceWatch(t.Context(), provider, &vss.VSSSession{ShadowPaths: map[string]string{"C:": root}, CreatedAt: time.Now()}), root, provider
 }
 
 func reported(w *shadowSpaceWatch, runErr error) *BackupJob {
@@ -283,9 +284,9 @@ func TestShadowSpaceLossIsLookedUp(t *testing.T) {
 					s.OlderCopies = tc.older
 					return map[string]vss.ShadowStorage{"C:": s}, nil
 				})
-				asked, start := 0, time.Now()
+				var asked atomic.Int32 // a call that was given up on may still count
+				start := time.Now()
 				provider.loss = func(volume, copyOf string, since time.Time) (vss.ShadowLoss, error) {
-					asked++
 					if volume != "C:" || copyOf != root {
 						t.Errorf("asked about %s of %s", copyOf, volume)
 					}
@@ -297,7 +298,7 @@ func TestShadowSpaceLossIsLookedUp(t *testing.T) {
 					if !since.Equal(wantSince) {
 						t.Errorf("asked since %s, want %s", since.Sub(start), wantSince.Sub(start))
 					}
-					return tc.loss(asked)
+					return tc.loss(int(asked.Add(1)))
 				}
 				for range 3 { // seen at 0, 1 and 2 minutes
 					w.poke()
@@ -320,8 +321,8 @@ func TestShadowSpaceLossIsLookedUp(t *testing.T) {
 				if again := live(root); again.Error() != err.Error() || time.Since(before) != tc.took {
 					t.Errorf("then said %v after %s", again, time.Since(before))
 				}
-				if !errors.Is(err, errSourceSnapshotGone) || !strings.Contains(err.Error(), tc.want) || asked != tc.asked {
-					t.Errorf("asked %d times: %v", asked, err)
+				if !errors.Is(err, errSourceSnapshotGone) || !strings.Contains(err.Error(), tc.want) || int(asked.Load()) != tc.asked {
+					t.Errorf("asked %d times: %v", asked.Load(), err)
 				}
 				if strings.Contains(tc.want, "most likely") != strings.Contains(err.Error(), "most likely") {
 					t.Error(err)
@@ -487,6 +488,143 @@ func TestShadowSpaceIsNotBlamedForAnotherLoss(t *testing.T) {
 	}
 }
 
+// Whatever Windows does not answer, the end of a run does not wait for it.
+func TestShadowSpaceNeverHoldsUpARun(t *testing.T) {
+	reading := func(used int64) map[string]vss.ShadowStorage {
+		return map[string]vss.ShadowStorage{"C:": shadowSpaceOf("C:", "C:", gbytes(929), used)}
+	}
+	t.Run("the shadow copy does not answer", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			var reads, stats atomic.Int32
+			answer := make(chan struct{})
+			t.Cleanup(setSnapshotRootStatForTest(func(name string) (os.FileInfo, error) {
+				if stats.Add(1) > 1 {
+					<-answer
+				}
+				return os.Stat(name)
+			}))
+			w, _ := watchOver(t, func() (map[string]vss.ShadowStorage, error) {
+				return reading(gbytes(100) * int64(reads.Add(1))), nil
+			})
+			for range 2 {
+				w.poke()
+				synctest.Wait()
+				time.Sleep(time.Minute)
+			}
+			start := time.Now()
+			job := reported(w, nil)
+			if took := time.Since(start); took != 0 {
+				t.Errorf("waited %s", took)
+			}
+			// Nobody asks again until this call has ended.
+			next, _ := watchOver(t, func() (map[string]vss.ShadowStorage, error) { reads.Add(1); return nil, nil })
+			next.poke()
+			synctest.Wait()
+			if reads.Load() != 2 {
+				t.Errorf("%d readings", reads.Load())
+			}
+			close(answer)
+			synctest.Wait()
+			// The late answer changes nothing any more.
+			if got := job.VSSMetadata.ShadowStorage; len(got) != 1 || got[0].UsedBytes != gbytes(100) || w.drives["C:"].UsedBytes != gbytes(100) {
+				t.Errorf("recorded %+v, holds %+v", got, w.drives)
+			}
+			reported(next, nil)
+		})
+	})
+	t.Run("the event log does not answer", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			w, root, provider := watchProvider(t, func() (map[string]vss.ShadowStorage, error) { return reading(gbytes(100)), nil })
+			answer := make(chan struct{})
+			provider.loss = func(string, string, time.Time) (vss.ShadowLoss, error) {
+				<-answer // does not care about its context
+				return vss.ShadowLossLimit, nil
+			}
+			w.poke()
+			synctest.Wait()
+			start := time.Now()
+			err := w.explain(func(string) error { return errSourceSnapshotGone })(root)
+			if took := time.Since(start); took != shadowLossTimeout || err != errSourceSnapshotGone {
+				t.Errorf("after %s: %v", took, err)
+			}
+			reported(w, err)
+			close(answer)
+			synctest.Wait()
+		})
+	})
+	t.Run("the run is stopped while the event log is read", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			ctx, stop := context.WithCancel(t.Context())
+			provider := &fakeVSSProvider{loss: func(string, string, time.Time) (vss.ShadowLoss, error) {
+				return vss.ShadowLossUnknown, nil
+			}}
+			w := newShadowSpaceWatch(ctx, provider, &vss.VSSSession{ShadowPaths: map[string]string{"C:": "root"}})
+			start := time.Now()
+			time.AfterFunc(time.Second, stop)
+			err := w.explain(func(string) error { return errSourceSnapshotGone })("root")
+			if took := time.Since(start); took != time.Second || err != errSourceSnapshotGone {
+				t.Errorf("after %s: %v", took, err)
+			}
+		})
+	})
+	t.Run("a reading is under way when the copy is lost", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			w, root, provider := watchProvider(t, func() (map[string]vss.ShadowStorage, error) {
+				time.Sleep(time.Second)
+				return reading(gbytes(100)), nil
+			})
+			provider.loss = func(string, string, time.Time) (vss.ShadowLoss, error) { return vss.ShadowLossLimit, nil }
+			w.poke()
+			synctest.Wait()
+			err := w.explain(func(string) error { return errSourceSnapshotGone })(root)
+			if !strings.Contains(err.Error(), "because the space that Windows allows") {
+				t.Error(err)
+			}
+			reported(w, err)
+			time.Sleep(time.Second) // the reading ends
+		})
+	})
+}
+
+// Windows can answer for a lost copy with an error nobody expected. The reading
+// from then on is of an empty storage.
+func TestShadowSpaceWithoutASightOfTheCopy(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		seen bool // the root answered at first
+		want int64
+	}{
+		{"was seen before", true, gbytes(910)},
+		{"never answered", false, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				silent := !tc.seen
+				t.Cleanup(setSnapshotRootStatForTest(func(name string) (os.FileInfo, error) {
+					if silent {
+						return nil, &fs.PathError{Op: "stat", Path: name, Err: errors.New("the device is not ready")}
+					}
+					return os.Stat(name)
+				}))
+				used := gbytes(910)
+				w, _ := watchOver(t, func() (map[string]vss.ShadowStorage, error) {
+					return map[string]vss.ShadowStorage{"C:": shadowSpaceOf("C:", "C:", gbytes(929), used)}, nil
+				})
+				w.poke()
+				synctest.Wait()
+				time.Sleep(time.Minute)
+				silent, used = true, 0
+				w.poke()
+				synctest.Wait()
+				got := reported(w, nil).VSSMetadata.ShadowStorage
+				if len(got) != 1 || got[0].UsedBytes != tc.want || got[0].HighestUsedBytes != gbytes(910) {
+					t.Errorf("recorded %+v", got)
+				}
+			})
+		})
+	}
+}
+
 // ------- whole runs -------
 
 // storageAnswers gives each reading the space in use, the last one again and
@@ -523,6 +661,8 @@ func (a *storageAnswers) wait(t *testing.T, n int32) {
 
 func fastShadowSpaceReadings(t *testing.T) {
 	t.Helper()
+	// A call the run no longer waited for ends before the next test begins.
+	t.Cleanup(func() { shadowSpaceCall <- struct{}{}; <-shadowSpaceCall })
 	t.Cleanup(setProgressKeepaliveIntervalForTest(time.Millisecond))
 	t.Cleanup(setProgressThrottleForTest(0))
 	old := shadowSpaceInterval

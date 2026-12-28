@@ -38,24 +38,66 @@ const shadowLossSlack = 5 * time.Second
 // maxShadowSpaceDrives bounds what a run reports. The server keeps as many.
 const maxShadowSpaceDrives = 24
 
-// shadowSpaceReading is held for as long as Windows owes an answer, also after
-// nobody waits for it any more. A call into WMI cannot be cancelled, so while
-// one hangs no other is started, whichever backup asks.
-var shadowSpaceReading = make(chan struct{}, 1)
+// shadowSpaceCall is held for as long as Windows owes an answer, also after
+// nobody waits for it any more.
+var shadowSpaceCall = make(chan struct{}, 1)
+
+var errWindowsOwesAnAnswer = errors.New("an earlier call has not been answered yet")
+
+// callWindows runs fn and gives up on it when ctx ends. Every call of this file
+// into Windows goes through it: any of them can hang for good (WMI, a stat of
+// the shadow copy, the start of a program), none can be cancelled, and no run
+// may wait for one. While one hangs no other is started, whichever backup asks.
+// fn can still be running after the caller went on, so it must not touch
+// anything that changes.
+func callWindows[T any](ctx context.Context, fn func() (T, error)) (T, error) {
+	var none T
+	if err := ctx.Err(); err != nil {
+		return none, err
+	}
+	select {
+	case shadowSpaceCall <- struct{}{}:
+	default:
+		return none, errWindowsOwesAnAnswer
+	}
+	type answer struct {
+		value T
+		err   error
+	}
+	answers := make(chan answer, 1)
+	go func() {
+		var a answer
+		defer func() {
+			if r := recover(); r != nil {
+				a = answer{err: fmt.Errorf("panic: %v", r)}
+			}
+			<-shadowSpaceCall
+			answers <- a
+		}()
+		a.value, a.err = fn()
+	}()
+	select {
+	case a := <-answers:
+		return a.value, a.err
+	case <-ctx.Done():
+		return none, fmt.Errorf("no answer from Windows: %w", ctx.Err())
+	}
+}
 
 // shadowSpaceWatch follows the space for the shadow copies one run reads from.
 // It has no timer: the progress ticks of the run call poke. A nil watch does
 // nothing.
 type shadowSpaceWatch struct {
 	reader  vss.ShadowStorageReader
-	shadows map[string]string // volume -> root of its shadow copy
+	shadows map[string]string // volume -> root of its shadow copy, never changed
 
-	// roots are the forms of shadows that os.Stat accepts, see
-	// resolveStatablePath. Only the one reading at a time uses it.
+	// roots are the forms of shadows that os.Stat accepted once, see
+	// resolveStatablePath. Only read uses it, one at a time.
 	roots map[string]string
 
-	stop chan struct{}
-	done sync.WaitGroup // the reading, without a call that hangs
+	ctx  context.Context // ends with the run
+	stop context.CancelFunc
+	done sync.WaitGroup // read, which ends when ctx does
 
 	mu     sync.Mutex
 	busy   bool
@@ -77,16 +119,16 @@ type shadowDrive struct {
 	atRisk int64
 }
 
-func newShadowSpaceWatch(provider vss.Provider, session *vss.VSSSession) *shadowSpaceWatch {
+func newShadowSpaceWatch(ctx context.Context, provider vss.Provider, session *vss.VSSSession) *shadowSpaceWatch {
 	reader, ok := provider.(vss.ShadowStorageReader)
 	if !ok || len(session.ShadowPaths) == 0 {
 		return nil
 	}
 	w := &shadowSpaceWatch{
 		reader: reader, shadows: session.ShadowPaths, roots: map[string]string{},
-		stop: make(chan struct{}), drives: map[string]shadowDrive{},
-		seen: map[string]time.Time{}, losses: map[string]vss.ShadowLoss{},
+		drives: map[string]shadowDrive{}, seen: map[string]time.Time{}, losses: map[string]vss.ShadowLoss{},
 	}
+	w.ctx, w.stop = context.WithCancel(ctx)
 	made := session.CreatedAt
 	if made.IsZero() {
 		made = time.Now()
@@ -118,81 +160,65 @@ func (w *shadowSpaceWatch) read() {
 		w.busy = false
 		w.mu.Unlock()
 	}()
-	found, err := w.ask()
+	type reading struct {
+		storage map[string]vss.ShadowStorage
+		sights  map[string]shadowSight
+	}
+	ctx, cancel := context.WithTimeout(w.ctx, shadowSpaceTimeout)
+	defer cancel()
+	roots := maps.Clone(w.roots)
+	now, err := callWindows(ctx, func() (reading, error) {
+		storage, err := w.reader.ReadShadowStorage(w.shadows)
+		sights := map[string]shadowSight{}
+		for volume := range storage {
+			sights[volume] = lookAtShadow(w.shadows[volume], roots[volume])
+		}
+		return reading{storage, sights}, err
+	})
 	if err != nil {
 		log.Debug("could not read the shadow copy space", "error", err.Error())
 	}
-	for volume, now := range found {
-		at := time.Now()
-		gone, seen := w.look(volume)
-		// Windows frees the space with the copy. An answer from after that
-		// would hide how full it was.
-		if gone {
+	for volume, storage := range now.storage {
+		sight := now.sights[volume]
+		// Windows frees the space with the copy. An answer from after that would
+		// hide how full it was, so a copy that was seen once must be seen again.
+		if sight.root != "" && !sight.seen {
 			continue
 		}
 		w.mu.Lock()
 		before := w.drives[volume]
-		now.HighestUsedBytes = max(now.UsedBytes, before.HighestUsedBytes)
-		drive := shadowDrive{ShadowStorage: now, atRisk: before.atRisk}
-		if now.OlderCopies == 0 {
-			drive.atRisk = max(drive.atRisk, now.UsedBytes)
+		storage.HighestUsedBytes = max(storage.UsedBytes, before.HighestUsedBytes)
+		drive := shadowDrive{ShadowStorage: storage, atRisk: before.atRisk}
+		if storage.OlderCopies == 0 {
+			drive.atRisk = max(drive.atRisk, storage.UsedBytes)
 		}
 		w.drives[volume] = drive
-		if seen {
-			w.seen[volume] = at.Add(-shadowLossSlack)
+		if sight.seen {
+			w.roots[volume] = sight.root
+			w.seen[volume] = sight.at.Add(-shadowLossSlack)
 		}
 		w.mu.Unlock()
 	}
 }
 
-// ask gives up after shadowSpaceTimeout or when the run ends.
-func (w *shadowSpaceWatch) ask() (map[string]vss.ShadowStorage, error) {
-	select {
-	case shadowSpaceReading <- struct{}{}:
-	default:
-		return nil, errors.New("an earlier call has not been answered yet")
-	}
-	type answer struct {
-		found map[string]vss.ShadowStorage
-		err   error
-	}
-	answers := make(chan answer, 1)
-	go func() {
-		defer func() { <-shadowSpaceReading }()
-		var a answer
-		defer func() {
-			if r := recover(); r != nil {
-				a = answer{err: fmt.Errorf("panic: %v", r)}
-			}
-			answers <- a
-		}()
-		a.found, a.err = w.reader.ReadShadowStorage(w.shadows)
-	}()
-	timeout := time.NewTimer(shadowSpaceTimeout)
-	defer timeout.Stop()
-	select {
-	case a := <-answers:
-		return a.found, a.err
-	case <-timeout.C:
-		return nil, fmt.Errorf("no answer from Windows within %s", shadowSpaceTimeout)
-	case <-w.stop:
-		return nil, nil
-	}
+// shadowSight is a look at the root of a shadow copy.
+type shadowSight struct {
+	root string // the form os.Stat accepts, "" when it never accepted one
+	seen bool
+	at   time.Time
 }
 
-// look says whether the copy of a volume exists. Neither gone nor seen is a root
-// that os.Stat never accepted.
-func (w *shadowSpaceWatch) look(volume string) (gone, seen bool) {
-	root, known := w.roots[volume]
-	if !known {
-		found, err := resolveStatablePath(w.shadows[volume])
-		if err == nil {
-			w.roots[volume] = found
+func lookAtShadow(shadow, root string) shadowSight {
+	at := time.Now()
+	if root == "" {
+		root, err := resolveStatablePath(shadow)
+		if err != nil {
+			return shadowSight{}
 		}
-		return false, err == nil
+		return shadowSight{root: root, seen: true, at: at}
 	}
-	gone, inconclusive := shadowRootMissing(root)
-	return gone, !gone && inconclusive == nil
+	missing, inconclusive := shadowRootMissing(root)
+	return shadowSight{root: root, seen: !missing && inconclusive == nil, at: at}
 }
 
 // explain wraps the probe for a lost shadow copy and gives the loss its cause:
@@ -230,40 +256,45 @@ func (w *shadowSpaceWatch) explain(live sourceLivenessFn) sourceLivenessFn {
 }
 
 // lossOf is what Windows wrote down about the loss of the copy of a volume since
-// it was last seen.
+// it was last seen. It takes shadowLossTimeout at most and ends with the run.
 func (w *shadowSpaceWatch) lossOf(volume string) vss.ShadowLoss {
 	w.lossMu.Lock()
 	defer w.lossMu.Unlock()
-	if loss, asked := w.losses[volume]; asked {
-		return loss
+	loss, asked := w.losses[volume]
+	if !asked {
+		loss = w.lookUpLoss(volume)
+		w.losses[volume] = loss
 	}
+	return loss
+}
+
+func (w *shadowSpaceWatch) lookUpLoss(volume string) vss.ShadowLoss {
 	w.mu.Lock()
 	since := w.seen[volume]
 	w.mu.Unlock()
-	ctx, cancel := context.WithTimeout(context.Background(), shadowLossTimeout)
+	ctx, cancel := context.WithTimeout(w.ctx, shadowLossTimeout)
 	defer cancel()
-	var loss vss.ShadowLoss
-	for try := range 2 {
-		if try > 0 {
-			select {
-			case <-time.After(shadowLossRetry):
-			case <-ctx.Done():
-			}
-		}
-		if ctx.Err() != nil {
-			break
-		}
-		var err error
-		if loss, err = w.reader.ShadowCopyLoss(ctx, volume, w.shadows[volume], since); err != nil {
+	for answers := 0; ; {
+		loss, err := callWindows(ctx, func() (vss.ShadowLoss, error) {
+			return w.reader.ShadowCopyLoss(ctx, volume, w.shadows[volume], since)
+		})
+		switch {
+		case errors.Is(err, errWindowsOwesAnAnswer): // often a reading that is about to end
+		case err != nil:
 			log.Debug("could not look up why the shadow copy was lost", "volume", volume, "error", err.Error())
-			break
+			return vss.ShadowLossUnknown
+		default:
+			answers++
 		}
-		if loss != vss.ShadowLossUnknown {
-			break
+		if loss != vss.ShadowLossUnknown || answers == 2 {
+			return loss
+		}
+		select {
+		case <-time.After(shadowLossRetry):
+		case <-ctx.Done():
+			return vss.ShadowLossUnknown
 		}
 	}
-	w.losses[volume] = loss
-	return loss
 }
 
 // report ends the watch and puts what it saw on the job: the numbers of every
@@ -276,7 +307,7 @@ func (w *shadowSpaceWatch) report(job *BackupJob, runErr error) {
 	w.mu.Lock()
 	w.ended = true
 	w.mu.Unlock()
-	close(w.stop)
+	w.stop()
 	w.done.Wait()
 
 	lost, _ := errors.AsType[*shadowSpaceLostError](runErr)
