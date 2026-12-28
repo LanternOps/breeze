@@ -1850,6 +1850,21 @@ describe('releaseApprovedIntent', () => {
       );
     });
 
+    it('digest_required: a remediate_vulnerability approval from before #14577 has no digest and installs nothing', async () => {
+      const args = { deviceVulnerabilityIds: ['00000000-0000-4000-8000-0000000000a1'] };
+      const intent = baseIntent({ actionName: 'remediate_vulnerability', arguments: args, argumentDigest: computeArgumentDigest(canonicalizeArguments(args)), effectDigest: null });
+      primeThroughRevalidation(intent);
+      intentServiceMock.transitionIntent.mockResolvedValueOnce(true); // executing -> failed
+
+      await releaseApprovedIntent(intent.id);
+
+      expect(effectDigestMock.computeEffectDigestForRelease).not.toHaveBeenCalled();
+      expect(aiToolsMock.executeTool).not.toHaveBeenCalled();
+      expect(intentServiceMock.transitionIntent).toHaveBeenLastCalledWith(
+        intent.id, 'executing', 'failed', expect.objectContaining({ errorCode: 'digest_required' }),
+      );
+    });
+
     const STATUS_ARGS = { action: 'status', provider: 'xero' };
     it('control: manage_accounting_sync status with a null digest does not fail on digest_required', async () => {
       const intent = baseIntent({ actionName: 'manage_accounting_sync', arguments: STATUS_ARGS, argumentDigest: computeArgumentDigest(canonicalizeArguments(STATUS_ARGS)), effectDigest: null });
