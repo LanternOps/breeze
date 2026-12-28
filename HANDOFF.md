@@ -15,6 +15,40 @@
 
 Found on the way and fixed: the first letter typed over the chosen agent in "Open Web UI" was lost.
 
+## Round 2
+
+Head 776b9f5b28. `main` had not moved, so there was nothing to merge. Every point held.
+
+| point | result | test |
+|---|---|---|
+| 1, agent forgotten on close | fixed; also: closed on a text that names none, the last agent comes back | `ProxyConnectPopover.agents.test.tsx`: is still on the chosen agent…; goes back to the last agent… |
+| 2, plain name of the suggested agent | fixed. Before, with a second agent of that name, the second one was chosen | same file: takes the plain name…; chooses none when a second agent… |
+| 3, typed text added to the name | fixed for keyboard and click, seen in Chromium. A first try passed in jsdom and failed in Chromium | same file: is replaced by what is typed…; can still be corrected in the middle… |
+| 4, no name, silent search | fixed; the short list (`select`) has the name too | same file: has the name of its label…; says that it is searching… |
+| 5, cut answer of the search | fixed. A cut answer accepts a hostname only. The search asks for 200 agents, not 50 | same file: asks for the hostname…; `useNetworkAsset.test.ts`: says when more agents match… |
+| 6, found agent gone after a new read | fixed, the found agent is kept; also when the search was still under way | `useNetworkAsset.test.ts`: keeps a found agent…; keeps the answer of a search… |
+| 7, CSV not checked | test added, the code was right | `PrintersPage.test.tsx`: exports the rows in the order on the screen |
+| 8, missing name and address first | fixed. Network and Printers did not have it | `DiscoveredAssetList.sort.test.tsx`: puts an asset without name and address last… |
+| 9, two requests for a chart link | fixed, one request, seen in Chromium | `MetricHistoryCharts.test.tsx`: asks only for the values and the range… |
+| 10, headers not alike | fixed: capitals, weight, size, spacing and height of the text measured in Chromium | writes every header of the row in capitals… (three files; class names only) |
+| 11, order not shown on cards | fixed. `ListCards` has such a select: moved to `ListSortSelect` and used. In Discovery it is there up to 1400 px, where the last column appears | shows on the cards which order is on… (Network, Printers); shows which order is on where… (Discovery) |
+| 12, German "Gerät" | fixed. Of the same four texts also es-419 ("recurso", one) and it-IT ("risorsa", two) | `networkAssetWords.test.ts`, 8 languages |
+| 13, agent of another site | fixed | `useNetworkAsset.test.ts`: lists the agent that discovered the asset only when… |
+| 14, lines without a test | tests added; each of the 12 lines was taken out once and a test went red | `NetworkDeviceDetailPage.test.tsx`, `NetworkAssetRowActions.test.tsx`, `DiscoveredAssetList.sort.test.tsx`, `printerFilters.test.ts`, `MonitoringAssetsDashboard.test.tsx` |
+
+**Seen red first:** 25 new tests (points 1 to 6 and 8 to 13); two older tests got a new expectation. Points 7 and 14 were green on right code and were seen red with the line taken out.
+
+**Checks:** scoped web tests 347 files, 5335 passed, 1 todo, 0 failed; `eslint` on the changed files clean; `pnpm pre-pr` complete after the last code change 61 passed, 0 failed, 0 skipped.
+
+**Chromium, bare page, made-up answers:** the three lists at 390, 1024 and 1440 px (no sideways push), the agent panel, the requests of a chart link. Not looked at: the pages inside the real frame, a live stack, the list of suggestions that the browser draws under the agent field after a click.
+
+**For the owner:**
+- `ListSortSelect` is a second change in `components/shared`; `ListCards` draws the same as before and its tests pass.
+- "No single online agent has this name" now also shows at a site whose agents are all listed: Connect was off there without a word.
+- A click into the untouched agent field selects the whole name; the caret can be placed once something is typed.
+- The second review comment has the footer of the tool below its text again.
+- Round 2 was not read by a second reviewer.
+
 ## Every finding, one line
 
 | finding | result |
@@ -36,7 +70,7 @@ Found on the way and fixed: the first letter typed over the chosen agent in "Ope
 
 ## Pull request
 
-#15570, https://github.com/LanternOps/breeze/pull/15570, to `main`, head 1918ccb573. Not merged. No issue was closed.
+#15570, https://github.com/LanternOps/breeze/pull/15570, to `main`, head 776b9f5b28 (round 1: 1918ccb573). Not merged. No issue was closed.
 
 ## Look at in a browser
 
@@ -75,7 +109,7 @@ None. The comment `@strix-security review` was posted, but the tool added its fo
 
 ## Not verified
 
-- Nothing was seen in a browser; no layout check at 390, 1024 and 1280 px; no live stack.
+- No live stack. What was seen in a browser is under Round 2.
 - The agent search against a real site with more than 500 online agents.
 - The translations, by native speakers.
 - The whole web suite, the API unit suite, integration and RLS suites, Playwright: left to CI. CI results of the PR were not awaited.
@@ -100,4 +134,4 @@ None. The comment `@strix-security review` was posted, but the tool added its fo
 
 ## Release note
 
-- **Network assets, Discovery and printers** (#15570): the history charts of a network asset keep their range and values after a reload; "Open Web UI" lists online agents only, says when a site has more than the list holds, and finds the others by name or hostname; the asset tables of Discovery, Network and Printers sort by a column; an asset without an agent is called an asset, not a device.
+- **Network assets, Discovery and printers** (#15570): the history charts of a network asset keep their range and values after a reload; "Open Web UI" lists online agents only, says when a site has more than the list holds, and finds the others by name or hostname; the asset tables of Discovery, Network and Printers sort by a column, on phones too; an asset without an agent is called an asset, not a device.
