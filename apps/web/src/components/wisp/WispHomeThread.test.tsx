@@ -178,7 +178,7 @@ describe('WispHomeThread (W08 Task 9)', () => {
     expect(screen.queryByTestId('ai-chat-input-mock')).toBeNull();
   });
 
-  it('retry after a failed open binds a fresh session without re-resuming', async () => {
+  it('retry after a failed open binds again through enterWispMode', async () => {
     const enter = vi.fn()
       .mockRejectedValueOnce(new Error('createSession failed'))
       .mockImplementationOnce(async (w: typeof wisp) => { Object.assign(h.state, { wisp: w, sessionId: 's-new' }); });

@@ -42,12 +42,15 @@ type Binding = 'binding' | 'reopening' | 'live' | 'failed' | 'not_configured';
  * resumes the thread's last session when it is still active under the grant
  * (the same path the side panel takes, #11672), else starts a new one. Only
  * for an active grant — a paused or ended one cannot run a turn, so nothing
- * is created for it.
+ * is created for it. `shownHere` (the session this column showed last) goes
+ * first: the page reads the thread's last session only every 30 seconds.
  */
-async function bindWispSession(wisp: Wisp, lastSessionId: string | null): Promise<boolean> {
+async function bindWispSession(wisp: Wisp, shownHere: string | null, lastSessionId: string | null): Promise<boolean> {
   const store = useAiStore.getState();
   if (store.wisp?.threadId === wisp.threadId && store.sessionId) return true;
-  await store.enterWispMode({ ...wisp, lastSessionId });
+  const first = shownHere ?? lastSessionId;
+  if (lastSessionId && lastSessionId !== first) await store.enterWispMode({ ...wisp, lastSessionId: first }, lastSessionId);
+  else await store.enterWispMode({ ...wisp, lastSessionId: first });
   return boundTo(wisp);
 }
 
@@ -134,6 +137,8 @@ export default function WispHomeThread({
   // Read at bind time only: a poll reporting a newer last session must not rebind a live thread.
   const lastSessionRef = useRef(lastSessionId);
   lastSessionRef.current = lastSessionId;
+  /** The session this column showed last: Continue it here and Try again resume it. */
+  const shownSessionRef = useRef<string | null>(null);
   const linkedKeys = useMemo(() => new Set((links ?? []).filter((l) => l.id !== null).map((l) => linkKey(l.ref.kind, l.ref.id))), [links]);
 
   // The whole store, as AiChatSidebar binds it (a selector returning a fresh object would never settle).
@@ -165,9 +170,11 @@ export default function WispHomeThread({
       });
   };
 
+  const openThread = () => bindWispSession(wisp, shownSessionRef.current, lastSessionRef.current);
+
   useEffect(() => {
     if (!active) return;
-    rebind(() => bindWispSession(wisp, lastSessionRef.current));
+    rebind(openThread);
     // The grant id and thread id identify the session; other Wisp fields (spend, summary) changing must not rebind.
   },[active, wisp.grantId, wisp.threadId]);
 
@@ -184,6 +191,9 @@ export default function WispHomeThread({
     if (readOnly) return { threadId: wisp.threadId, excludeSessionId: null };
     return live ? { threadId: wisp.threadId, excludeSessionId: storeSessionId ?? null } : null;
   }, [readOnly, wisp.threadId, live, storeSessionId]);
+  useEffect(() => {
+    if (live && storeSessionId) shownSessionRef.current = storeSessionId;
+  }, [live, storeSessionId]);
   // While the composer is on screen this column is the conversation: the AI
   // shortcut and header button focus it instead of opening the docked pane,
   // and an open pane hands off to it (AiChatSidebar). Release only our own
@@ -408,7 +418,7 @@ export default function WispHomeThread({
             <button
               type="button"
               data-testid="wisp-home-thread-not-configured-retry"
-              onClick={() => rebind(() => bindWispSession(wisp, null), 'reopening')}
+              onClick={() => rebind(openThread, 'reopening')}
               className="rounded border px-3 py-1 hover:bg-muted"
             >
               {t('wisp.thread.retry')}
@@ -428,7 +438,7 @@ export default function WispHomeThread({
             <button
               type="button"
               data-testid="wisp-home-thread-retry"
-              onClick={() => rebind(() => bindWispSession(wisp, null), 'reopening')}
+              onClick={() => rebind(openThread, 'reopening')}
               className="rounded border px-3 py-1 hover:bg-muted"
             >
               {binding === 'failed' ? t('wisp.thread.retry') : t('wisp.home.threadContinueHere')}
