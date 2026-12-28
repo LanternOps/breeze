@@ -329,7 +329,7 @@ function createRoutes(context: ExtensionRuntimeContext) {
     return c.json({ ok: res.ok, status: res.status, result });
   });
 
-  app.get(/tenants, async (c) => {
+  app.get('/tenants', async (c) => {
     const orgId = orgIdOf(c as never);
     const rows = rowsOf(await context.db.execute(sql`SELECT * FROM cipp_tenant_links WHERE org_id = ${orgId} ORDER BY tenant_domain LIMIT 500`));
     return c.json({ tenants: rows });
