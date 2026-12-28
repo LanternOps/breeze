@@ -6,7 +6,8 @@ import { ActionError, runAction } from '../../lib/runAction';
 import { i18n } from '../../lib/i18n';
 import { showToast } from '../shared/Toast';
 import { PARTNER_WIDE, type ImportSource, type Preflight } from './ticketImportApi';
-import { Notice, Panel, buttonPrimary, buttonSecondary, formatCount, importFriendly } from './importUi';
+import { formatNumber } from '../../lib/i18n/format';
+import { Notice, Panel, buttonPrimary, buttonSecondary, importFriendly } from './importUi';
 
 /**
  * Step 2, Preflight (#8313 W6; spec 2026-10-19 §5.11 step 2, §6.1): object
@@ -107,16 +108,16 @@ export default function PreflightStep({ source, preflight, onPreflight, onContin
           <div>
             <h3 className="mb-1 text-sm font-medium">{t('preflight.countsTitle')}</h3>
             <dl className="grid grid-cols-2 gap-x-6 gap-y-1 text-sm sm:grid-cols-4" data-testid="ticket-import-preflight-counts">
-              <dt className="text-muted-foreground">{t('preflight.counts.orgs')}</dt><dd>{formatCount(preflight.catalog.orgs.length)}</dd>
-              <dt className="text-muted-foreground">{t('preflight.counts.groups')}</dt><dd>{formatCount(preflight.catalog.groups.length)}</dd>
-              <dt className="text-muted-foreground">{t('preflight.counts.users')}</dt><dd>{formatCount(preflight.catalog.counts.users ?? 0)}</dd>
-              <dt className="text-muted-foreground">{t('preflight.counts.states')}</dt><dd>{formatCount(preflight.catalog.states.length)}</dd>
-              <dt className="text-muted-foreground">{t('preflight.counts.priorities')}</dt><dd>{formatCount(preflight.catalog.priorities.length)}</dd>
-              <dt className="text-muted-foreground">{t('preflight.counts.attributes')}</dt><dd>{formatCount(preflight.catalog.attributes.length)}</dd>
+              <dt className="text-muted-foreground">{t('preflight.counts.orgs')}</dt><dd>{formatNumber(preflight.catalog.orgs.length)}</dd>
+              <dt className="text-muted-foreground">{t('preflight.counts.groups')}</dt><dd>{formatNumber(preflight.catalog.groups.length)}</dd>
+              <dt className="text-muted-foreground">{t('preflight.counts.users')}</dt><dd>{formatNumber(preflight.catalog.counts.users ?? 0)}</dd>
+              <dt className="text-muted-foreground">{t('preflight.counts.states')}</dt><dd>{formatNumber(preflight.catalog.states.length)}</dd>
+              <dt className="text-muted-foreground">{t('preflight.counts.priorities')}</dt><dd>{formatNumber(preflight.catalog.priorities.length)}</dd>
+              <dt className="text-muted-foreground">{t('preflight.counts.attributes')}</dt><dd>{formatNumber(preflight.catalog.attributes.length)}</dd>
               {(preflight.catalog.counts.invalidRows ?? 0) > 0 && (
                 <>
                   <dt className="text-muted-foreground">{t('preflight.counts.invalidRows')}</dt>
-                  <dd>{formatCount(preflight.catalog.counts.invalidRows ?? 0)}</dd>
+                  <dd>{formatNumber(preflight.catalog.counts.invalidRows ?? 0)}</dd>
                 </>
               )}
             </dl>

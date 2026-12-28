@@ -5,6 +5,7 @@ import { ActionError, runAction } from '../../lib/runAction';
 import { showToast } from '../shared/Toast';
 import { PARTNER_WIDE, readImport, type ImportSourceDetail, type Preflight } from './ticketImportApi';
 import { runPreflight } from './PreflightStep';
+import { useUnsavedForm } from '../settings/unsavedForms';
 import { LoadingState } from '../shared/states/LoadingState';
 import { StateRegion } from '../shared/states/StateRegion';
 import { loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
@@ -150,6 +151,13 @@ export default function MappingsStep({ source, preflight, onPreflight, onSaved, 
   const [categoriesError, setCategoriesError] = useState<LoadError | null>(null);
   const categoriesSeq = useRef(0);
   const [form, setForm] = useState<Form | null>(null);
+  /** The form as it was read or last saved: any difference is not saved yet. */
+  const [saved, setSaved] = useState<Form | null>(null);
+  const dirty = form !== null && JSON.stringify(form) !== JSON.stringify(saved);
+  useUnsavedForm(dirty);
+  /** The search as typed, and the source organizations it found when it was typed: choosing one does not move its row. */
+  const [orgSearch, setOrgSearch] = useState('');
+  const [foundOrgs, setFoundOrgs] = useState<ReadonlySet<string> | null>(null);
   const [loadingCatalog, setLoadingCatalog] = useState(false);
   const [saving, setSaving] = useState(false);
 
@@ -165,9 +173,15 @@ export default function MappingsStep({ source, preflight, onPreflight, onSaved, 
     }
   }, []);
   useEffect(() => { void loadCategories(); }, [loadCategories]);
+  const seededFor = useRef<Preflight | null>(null);
 
   useEffect(() => {
-    if (preflight) setForm(initialForm(source, preflight, orgs));
+    // Choices that are not saved outlive a source or organizations that are read again.
+    if (!preflight || (dirty && seededFor.current === preflight)) return;
+    seededFor.current = preflight;
+    const next = initialForm(source, preflight, orgs);
+    setForm(next);
+    setSaved(next);
     // Re-seed only when the source or its catalog changes, not on every org-store refresh.
   }, [source.id, source.updatedAt, preflight, orgs.length]);
 
@@ -177,6 +191,13 @@ export default function MappingsStep({ source, preflight, onPreflight, onSaved, 
     setLoadingCatalog(false);
     if (result) onPreflight(result);
   };
+  // The catalog is not stored, so a reload arrives without it: read it once by itself. A failure leaves the button.
+  const askedFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (preflight || !source.hasCredentials || askedFor.current === source.id) return;
+    askedFor.current = source.id;
+    void loadCatalog();
+  }, [preflight, source.id, source.hasCredentials]);
 
   const mappedCount = useMemo(() => (form ? Object.entries(form.orgs).filter(([key, orgId]) => orgId && !(key in form.goneOrgs)).length : 0), [form]);
   const editable = isOwner && !locked;
@@ -184,7 +205,9 @@ export default function MappingsStep({ source, preflight, onPreflight, onSaved, 
   if (!preflight || !form) {
     return (
       <Panel title={t('mappings.title')} testId="ticket-import-mappings">
-        <Notice testId="ticket-import-mappings-needs-preflight">{t('mappings.needsPreflight')}</Notice>
+        <Notice testId="ticket-import-mappings-needs-preflight">
+          {source.hasCredentials ? t('mappings.needsPreflight') : t('preflight.revoked')}
+        </Notice>
         <button type="button" className={`${buttonPrimary} mt-3`} onClick={() => void loadCatalog()}
           disabled={loadingCatalog || !source.hasCredentials} data-testid="ticket-import-mappings-load">
           {loadingCatalog ? t('preflight.running') : t('preflight.run')}
@@ -215,6 +238,7 @@ export default function MappingsStep({ source, preflight, onPreflight, onSaved, 
         friendly: importFriendly(t),
         successMessage: t('mappings.saved'),
       });
+      setSaved(form);
       onSaved();
       if (andContinue) onContinue();
     } catch (err) {
@@ -224,6 +248,17 @@ export default function MappingsStep({ source, preflight, onPreflight, onSaved, 
       setSaving(false);
     }
   };
+
+  const searchOrgs = (text: string) => {
+    setOrgSearch(text);
+    const wanted = text.trim().toLowerCase();
+    const nameOf = new Map(orgs.map((o) => [o.id, o.name]));
+    const matches = (name: string | undefined) => name?.toLowerCase().includes(wanted) ?? false;
+    setFoundOrgs(wanted === '' ? null : new Set(preflight.catalog.orgs
+      .filter((entry) => matches(entry.name) || matches(nameOf.get(form.orgs[entry.key] ?? '')))
+      .map((entry) => entry.key)));
+  };
+  const shownOrgs = foundOrgs ? preflight.catalog.orgs.filter((entry) => foundOrgs.has(entry.key)) : preflight.catalog.orgs;
 
   const orgOptions = (
     <>
@@ -238,12 +273,16 @@ export default function MappingsStep({ source, preflight, onPreflight, onSaved, 
       {locked && <div className="mb-4"><Notice tone="warning" testId="ticket-import-mappings-locked">{t('mappings.locked')}</Notice></div>}
 
       <div className="space-y-6">
-      <fieldset disabled={!editable}>
         <section data-testid="ticket-import-mappings-orgs">
           <h3 className="mb-1 text-sm font-semibold">{t('mappings.orgsTitle')}</h3>
           <p className="mb-2 text-xs text-muted-foreground">{t('mappings.orgsHelp', { mapped: mappedCount, total: preflight.catalog.orgs.length })}</p>
-          <div className="max-h-96 space-y-1 overflow-y-auto pr-1">
-            {preflight.catalog.orgs.map((entry) => (
+          {/* Outside the fieldset: a person who may not change the mappings can still look one up. */}
+          <input type="search" className={`${inputClass} mb-2 sm:w-80`} value={orgSearch} onChange={(e) => searchOrgs(e.target.value)}
+            placeholder={t('mappings.searchOrgs')} aria-label={t('mappings.searchOrgs')} data-testid="ticket-import-mappings-org-search" />
+          <fieldset disabled={!editable}>
+          {shownOrgs.length === 0 && orgSearch.trim() !== '' && <p role="status" className="text-sm text-muted-foreground">{t('mappings.noOrgMatch')}</p>}
+          <div className="max-h-96 space-y-1 overflow-y-auto pr-1" data-testid="ticket-import-mappings-org-rows">
+            {shownOrgs.map((entry) => (
               <label key={entry.key} className="grid items-center gap-2 text-sm sm:grid-cols-2">
                 <span className="truncate" title={entry.name}>{entry.name}{entry.active === false ? ` (${t('mappings.inactive')})` : ''}</span>
                 <select className={inputClass} value={form.orgs[entry.key] ?? ''} onChange={(e) => setIn('orgs', entry.key, e.target.value)}
@@ -278,8 +317,8 @@ export default function MappingsStep({ source, preflight, onPreflight, onSaved, 
             </select>
             <span className="mt-1 block text-xs font-normal text-muted-foreground">{t('mappings.fallbackHelp')}</span>
           </label>
+          </fieldset>
         </section>
-      </fieldset>
 
         {/* Outside a disabled fieldset, which would disable Retry too. */}
         <StateRegion label={t('mappings.groupsTitle')}>

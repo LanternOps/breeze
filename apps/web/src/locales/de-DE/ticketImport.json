@@ -151,6 +151,8 @@
     "locked": "Die Zuordnungen sind während eines Laufs gesperrt.",
     "orgsTitle": "Organisationen",
     "orgsHelp": "{{mapped}} von {{total}} zugeordnet. Tickets einer übersprungenen Organisation werden nicht importiert, außer es ist eine Ersatzorganisation gesetzt.",
+    "searchOrgs": "Organisationen suchen",
+    "noOrgMatch": "Keine Organisation entspricht dieser Suche.",
     "skip": "Überspringen",
     "inactive": "inaktiv",
     "fallback": "Ersatzorganisation",
@@ -314,8 +316,8 @@
     "contactsToCreateTitle_one": "Kontakte, die angelegt würden: {{count}}",
     "contactsToCreateTitle_other": "Kontakte, die angelegt würden: {{count}}",
     "contactsToCreateNone": "Keine. Aktivieren Sie „Fehlende Anfragenden-Kontakte anlegen“, um sie anzulegen.",
-    "contactsToCreateOrg_one": "{{org}}: {{count}} Kontakt",
-    "contactsToCreateOrg_other": "{{org}}: {{count}} Kontakte",
+    "contactsToCreateOrg_one": "<org/>: {{count}} Kontakt",
+    "contactsToCreateOrg_other": "<org/>: {{count}} Kontakte",
     "contactsOverCap": "Ab 5.000 verschiedenen Adressen wird nicht mehr dedupliziert: {{count}} Adressen wurden ohne Deduplizierung gezählt, diese Zahlen sind also eine Obergrenze.",
     "customAttributes": "Benutzerdefinierte Attribute mit Wert (nicht importiert)",
     "issuesDropped": "{{count}} weitere Probleme wurden gezählt, aber nicht aufgelistet."
@@ -386,7 +388,7 @@
     "opened": "Migrationsfenster geöffnet.",
     "openFailed": "Das Migrationsfenster konnte nicht geöffnet werden.",
     "isOpen": "Das Fenster ist bis {{ends}} offen, mit {{rate}} Schreibvorgängen pro Stunde.",
-    "orgs": "Organisationen: {{list}}",
+    "orgs": "Organisationen: <orgList/>",
     "stepUp": {
       "heading": "Mit Ihrem zweiten Faktor bestätigen",
       "intro": "Ein Migrationsfenster erlaubt dem Import, Tickets in diesen Organisationen zu schreiben.",

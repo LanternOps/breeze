@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { ArrowLeft } from 'lucide-react';
@@ -34,6 +35,8 @@ import RunStep from './RunStep';
 import WindowStep from './WindowStep';
 import CloseStep from './CloseStep';
 import MigrationWindowList from './MigrationWindows';
+import { UnsavedFormsContext, useUnsavedForms } from '../settings/unsavedForms';
+import { PageHeader } from '../shared/PageHeader';
 import { StateRegion } from '../shared/states/StateRegion';
 import { loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
 import { ImportReadFailed, Notice, Panel, buttonPrimary, buttonSecondary } from './importUi';
@@ -60,6 +63,9 @@ const STEP_LABEL: Record<ImportStep, string> = {
   close: 'steps.close',
 };
 
+/** What the page shows for an address: another source or step takes the open step away. */
+const importView = ({ sourceId, step }: ImportHash): string => formatImportHash({ sourceId, step: step ?? (sourceId ? 'preflight' : null) });
+
 export default function TicketImportPage() {
   const { t } = useTranslation('ticketImport');
   const access = useTicketImportAccess();
@@ -84,12 +90,19 @@ export default function TicketImportPage() {
   // The live test's report from connecting a source here (token_not_read_only, ...), shown until dismissed.
   const [connectReport, setConnectReport] = useState<{ sourceId: string; report: ConnectReport } | null>(null);
 
-  const go = useCallback((next: ImportHash) => {
-    setHash(next);
+  // One question for every way to leave choices that are not saved.
+  const { register, leaveView, leaveViewDialog } = useUnsavedForms({ view: importView(hash), viewOf: (raw) => importView(parseImportHash(raw)) });
+
+  /** Without the question: after a save, a deletion, or a new source. */
+  const goOn = useCallback((next: ImportHash) => {
+    // On screen before the browser reports the new address, or the guard takes the saved step for one still open.
+    flushSync(() => setHash(next));
     const formatted = formatImportHash(next);
     if (formatted) window.location.hash = formatted;
     else window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
   }, [setHash]);
+
+  const go = (next: ImportHash) => leaveView(() => goOn(next));
 
   const allowed = access === 'allowed';
 
@@ -213,7 +226,7 @@ export default function TicketImportPage() {
   if (access === 'denied') {
     return (
       <div className="mx-auto max-w-3xl space-y-4 p-6">
-        <h1 className="text-xl font-semibold" data-testid="ticket-import-heading">{t('page.title')}</h1>
+        <PageHeader title={t('page.title')} headingTestId="ticket-import-heading" />
         <Notice tone="warning" testId="ticket-import-denied">{t('page.denied')}</Notice>
         <a href="/tickets" className={buttonSecondary} data-testid="ticket-import-back">{t('page.back')}</a>
       </div>
@@ -222,12 +235,8 @@ export default function TicketImportPage() {
 
   const header = (
     <>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-semibold" data-testid="ticket-import-heading">{t('page.title')}</h1>
-          <p className="text-sm text-muted-foreground">{t('page.subtitle')}</p>
-        </div>
-        <div className="flex flex-wrap gap-2">
+      <PageHeader title={t('page.title')} description={t('page.subtitle')} headingTestId="ticket-import-heading" actions={(
+        <>
           {(sourceId || step === 'connect') && (
             <button type="button" className={buttonSecondary} onClick={() => go(DEFAULT_IMPORT_HASH)} data-testid="ticket-import-all-sources">
               {t('page.allSources')}
@@ -236,8 +245,8 @@ export default function TicketImportPage() {
           <a href="/tickets" className={buttonSecondary} data-testid="ticket-import-back">
             <ArrowLeft className="h-4 w-4" aria-hidden="true" /> {t('page.back')}
           </a>
-        </div>
-      </div>
+        </>
+      )} />
       {/* Every step names organizations or offers them: without them ids and empty choices are all that is left. */}
       {orgsError && (
         <ImportReadFailed error={orgsError} message={t('page.orgsLoadFailed')} onRetry={reloadOrgs} testId="ticket-import-orgs-failed" />
@@ -312,7 +321,7 @@ export default function TicketImportPage() {
         onCreated={(id, report) => {
           if (report) setConnectReport({ sourceId: id, report });
           void loadSources();
-          go({ sourceId: id, step: 'preflight' });
+          goOn({ sourceId: id, step: 'preflight' });
         }}
         onChanged={refreshSource}
         onDeleted={() => go(DEFAULT_IMPORT_HASH)}
@@ -340,7 +349,7 @@ export default function TicketImportPage() {
       case 'mappings':
         body = <MappingsStep source={detail} preflight={preflights[detail.id] ?? null}
           onPreflight={(p) => setPreflights((prev) => ({ ...prev, [detail.id]: p }))}
-          onSaved={refreshSource} onContinue={() => toStep('dry-run')} />;
+          onSaved={refreshSource} onContinue={() => goOn({ sourceId, step: 'dry-run' })} />;
         break;
       case 'dry-run':
       case 'bulk':
@@ -368,6 +377,7 @@ export default function TicketImportPage() {
   }
 
   return (
+    <UnsavedFormsContext.Provider value={register}>
     <div className="mx-auto max-w-6xl space-y-4 p-6">
       {header}
       {detail && <p className="text-sm" data-testid="ticket-import-current-source">{t('page.currentSource', { label: detail.label })}</p>}
@@ -408,6 +418,8 @@ export default function TicketImportPage() {
         </div>
       </div>
       {windowList}
+      {leaveViewDialog}
     </div>
+    </UnsavedFormsContext.Provider>
   );
 }

@@ -151,6 +151,8 @@
     "locked": "The mappings are locked while a run is in progress.",
     "orgsTitle": "Organizations",
     "orgsHelp": "{{mapped}} of {{total}} mapped. Tickets of a skipped organization are not imported unless a fallback is set.",
+    "searchOrgs": "Search organizations",
+    "noOrgMatch": "No organization matches this search.",
     "skip": "Skip",
     "inactive": "inactive",
     "fallback": "Fallback organization",
@@ -314,8 +316,8 @@
     "contactsToCreateTitle_one": "Contacts it would create: {{count}}",
     "contactsToCreateTitle_other": "Contacts it would create: {{count}}",
     "contactsToCreateNone": "None. Turn on \"Create missing requester contacts\" to create them.",
-    "contactsToCreateOrg_one": "{{org}}: {{count}} contact",
-    "contactsToCreateOrg_other": "{{org}}: {{count}} contacts",
+    "contactsToCreateOrg_one": "<org/>: {{count}} contact",
+    "contactsToCreateOrg_other": "<org/>: {{count}} contacts",
     "contactsOverCap": "Past 5,000 distinct addresses the count is no longer deduplicated: {{count}} addresses were counted without it, so these numbers are a ceiling.",
     "customAttributes": "Custom attributes with a value (not imported)",
     "issuesDropped": "{{count}} more issues were counted but not listed."
@@ -386,7 +388,7 @@
     "opened": "Migration window opened.",
     "openFailed": "Could not open the migration window.",
     "isOpen": "The window is open until {{ends}}, at {{rate}} writes per hour.",
-    "orgs": "Organizations: {{list}}",
+    "orgs": "Organizations: <orgList/>",
     "stepUp": {
       "heading": "Confirm with your second factor",
       "intro": "Opening a migration window lets the import write tickets in these organizations.",

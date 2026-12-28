@@ -145,11 +145,34 @@ describe('MappingsStep (#8313 W6)', () => {
     expect(screen.getByTestId('ticket-import-mappings-save')).toBeDisabled();
   });
 
-  it('without a catalog, runs the preflight to load one', async () => {
+  it('a failed load of the catalog can be repeated', async () => {
     route();
+    const base = fetchMock.getMockImplementation()!;
+    let down = true;
+    fetchMock.mockImplementation(async (url: string, init?: { method?: string }) => (down && url.endsWith('/preflight') ? json(502, { error: 'down' }) : base(url, init)));
     const onPreflight = vi.fn();
     render(<MappingsStep source={sourceDetail()} preflight={null} onPreflight={onPreflight} onSaved={vi.fn()} onContinue={vi.fn()} />);
+    await waitFor(() => expect(screen.getByTestId('ticket-import-mappings-load')).toBeEnabled());
+    expect(onPreflight).not.toHaveBeenCalled();
+    down = false;
     fireEvent.click(screen.getByTestId('ticket-import-mappings-load'));
+    await waitFor(() => expect(onPreflight).toHaveBeenCalledTimes(1));
+  });
+
+  it('with a revoked token, says why the mappings cannot be loaded', async () => {
+    route();
+    render(<MappingsStep source={sourceDetail({ hasCredentials: false })} preflight={null} onPreflight={vi.fn()} onSaved={vi.fn()} onContinue={vi.fn()} />);
+    expect(screen.getByTestId('ticket-import-mappings-load')).toBeDisabled();
+    expect(screen.getByText('The token is revoked. Reconnect the source in the Connect step first.')).toBeInTheDocument();
+    expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/preflight'))).toBe(false);
+  });
+
+  it('without a catalog (after a reload), loads it by itself, once', async () => {
+    route();
+    const onPreflight = vi.fn();
+    const view = <MappingsStep source={sourceDetail()} preflight={null} onPreflight={onPreflight} onSaved={vi.fn()} onContinue={vi.fn()} />;
+    const { rerender } = render(view);
+    rerender(view);
     await waitFor(() => expect(onPreflight).toHaveBeenCalledWith(expect.objectContaining({ objectStorage: { configured: true } })));
   });
 
@@ -232,5 +255,67 @@ describe('MappingsStep (#8313 W6)', () => {
       await waitFor(() => expect(putBody()).not.toBeNull());
       expect(putBody().categories).toEqual([{ sourceGroupKey: '10', sourceGroupName: 'Support', categoryId: CATEGORY }]);
     });
+  });
+});
+
+describe('MappingsStep — many source organizations', () => {
+  const many = () => {
+    const base = preflight();
+    return preflight({ catalog: { ...base.catalog, orgs: [
+      { key: '1', name: 'Acme', active: true }, { key: '2', name: 'Globex', active: true }, { key: '3', name: 'Umbrella', active: true },
+    ] } });
+  };
+  const rows = () => [...screen.getByTestId('ticket-import-mappings-org-rows').querySelectorAll('label > span')].map((el) => el.textContent);
+
+  it('finds a row by its source name or by the organization it is mapped to, and saves the hidden rows too', async () => {
+    route();
+    render(<MappingsStep source={sourceDetail()} preflight={many()} onPreflight={vi.fn()} onSaved={vi.fn()} onContinue={vi.fn()} />);
+    fireEvent.change(screen.getByTestId('ticket-import-mappings-org-2'), { target: { value: ORG_B } });
+    const search = screen.getByRole('searchbox', { name: 'Search organizations' });
+    fireEvent.change(search, { target: { value: 'umbr' } });
+    expect(rows()).toEqual(['Umbrella']);
+    // Globex goes to Initech.
+    fireEvent.change(search, { target: { value: 'INITECH' } });
+    expect(rows()).toEqual(['Globex']);
+    await saveReady();
+    fireEvent.click(screen.getByTestId('ticket-import-mappings-save'));
+    await waitFor(() => expect(putBody()).not.toBeNull());
+    expect(putBody().orgs.map((o: { sourceOrgKey: string }) => o.sourceOrgKey)).toEqual(['1', '2']);
+  });
+
+  it('keeps a row in place while its organization is being chosen, and says when nothing matches', () => {
+    route();
+    render(<MappingsStep source={sourceDetail()} preflight={many()} onPreflight={vi.fn()} onSaved={vi.fn()} onContinue={vi.fn()} />);
+    const search = screen.getByRole('searchbox', { name: 'Search organizations' });
+    fireEvent.change(search, { target: { value: 'umbr' } });
+    fireEvent.change(screen.getByTestId('ticket-import-mappings-org-3'), { target: { value: ORG_A } });
+    expect(rows()).toEqual(['Umbrella']);
+    fireEvent.change(search, { target: { value: 'nobody' } });
+    expect(rows()).toEqual([]);
+    expect(screen.getByText('No organization matches this search.')).toBeInTheDocument();
+  });
+
+  it('can be searched by a person who may not change the mappings', () => {
+    route();
+    userState.id = 'someone-else';
+    render(<MappingsStep source={sourceDetail()} preflight={many()} onPreflight={vi.fn()} onSaved={vi.fn()} onContinue={vi.fn()} />);
+    expect(screen.getByRole('searchbox', { name: 'Search organizations' })).toBeEnabled();
+  });
+});
+
+describe('MappingsStep — choices that are not saved yet', () => {
+  it('stay when the source or the organizations are read again', async () => {
+    route();
+    const p = preflight();
+    const view = (over = {}) => <MappingsStep source={sourceDetail(over)} preflight={p} onPreflight={vi.fn()} onSaved={vi.fn()} onContinue={vi.fn()} />;
+    const { rerender } = render(view());
+    fireEvent.change(screen.getByTestId('ticket-import-mappings-org-2'), { target: { value: ORG_B } });
+    rerender(view({ updatedAt: '2026-11-02T10:00:00.000Z' }));
+    expect(screen.getByTestId('ticket-import-mappings-org-2')).toHaveValue(ORG_B);
+    const before = orgState.organizations;
+    orgState.organizations = [...before, { id: 'org-new', name: 'Newcomer', status: 'active' }];
+    rerender(view({ updatedAt: '2026-11-02T10:00:00.000Z' }));
+    expect(screen.getByTestId('ticket-import-mappings-org-2')).toHaveValue(ORG_B);
+    orgState.organizations = before;
   });
 });
