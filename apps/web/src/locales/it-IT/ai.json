@@ -260,6 +260,7 @@
   "orgsTab": {
     "status": {
       "active": "Attivo",
+      "consentedOff": "Consenso concesso, IA disattivata",
       "consentPending": "Consenso in sospeso",
       "notProvisioned": "Non provisionato"
     },
@@ -435,6 +436,8 @@
       "flag": "Impossibile segnalare la sessione",
       "unflag": "Impossibile rimuovere la segnalazione dalla sessione",
       "load": "Impossibile caricare le sessioni.",
+      "organizations": "Impossibile caricare le organizzazioni: qui non è quindi possibile sceglierle tutte.",
+      "users": "Impossibile caricare gli utenti: qui non è quindi possibile sceglierne uno.",
       "loadTranscript": "Impossibile caricare la trascrizione della sessione."
     },
     "messages": {
@@ -490,6 +493,7 @@
     "errors": {
       "delete": "Impossibile eliminare il template",
       "load": "Impossibile caricare i template.",
+      "organizations": "Impossibile caricare le organizzazioni: qui non è quindi possibile sceglierle tutte.",
       "update": "Impossibile aggiornare il template",
       "create": "Impossibile creare il template"
     },
@@ -524,7 +528,8 @@
   "usageTab": {
     "errors": {
       "export": "Esportazione non riuscita",
-      "load": "Impossibile caricare il report di utilizzo."
+      "load": "Impossibile caricare il report di utilizzo.",
+      "organizations": "Impossibile caricare le organizzazioni: qui non è quindi possibile sceglierle tutte."
     },
     "fromMonth": "Dal mese",
     "toMonth": "Al mese",

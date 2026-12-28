@@ -260,6 +260,7 @@
   "orgsTab": {
     "status": {
       "active": "Aktiv",
+      "consentedOff": "Zustimmung erteilt, KI aus",
       "consentPending": "Zustimmung ausstehend",
       "notProvisioned": "Nicht bereitgestellt"
     },
@@ -435,6 +436,8 @@
       "flag": "Sitzung konnte nicht markiert werden",
       "unflag": "Sitzungsmarkierung konnte nicht aufgehoben werden",
       "load": "Sitzungen konnten nicht geladen werden.",
+      "organizations": "Die Organisationen konnten nicht geladen werden, daher stehen hier nicht alle zur Auswahl.",
+      "users": "Die Benutzer konnten nicht geladen werden, daher kann hier kein Benutzer gewählt werden.",
       "loadTranscript": "Sitzungstranskript konnte nicht geladen werden."
     },
     "messages": {
@@ -490,6 +493,7 @@
     "errors": {
       "delete": "Vorlage konnte nicht gelöscht werden",
       "load": "Vorlagen konnten nicht geladen werden.",
+      "organizations": "Die Organisationen konnten nicht geladen werden, daher stehen hier nicht alle zur Auswahl.",
       "update": "Vorlage konnte nicht aktualisiert werden",
       "create": "Vorlage konnte nicht erstellt werden"
     },
@@ -524,7 +528,8 @@
   "usageTab": {
     "errors": {
       "export": "Export fehlgeschlagen",
-      "load": "Nutzungsbericht konnte nicht geladen werden."
+      "load": "Nutzungsbericht konnte nicht geladen werden.",
+      "organizations": "Die Organisationen konnten nicht geladen werden, daher stehen hier nicht alle zur Auswahl."
     },
     "fromMonth": "Startmonat",
     "toMonth": "Endmonat",

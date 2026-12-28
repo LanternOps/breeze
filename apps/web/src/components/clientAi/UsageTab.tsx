@@ -2,9 +2,10 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import { ChevronDown, ChevronRight, Download, Loader2 } from "lucide-react";
 import { fetchWithAuth } from "../../stores/auth";
 import { showToast } from "../shared/Toast";
+import ReadFailed from "../shared/ReadFailed";
 import { navigateTo } from "@/lib/navigation";
 import { formatCurrency, formatNumber } from "@/lib/i18n/format";
-import { useHeaderOrgFilter, useOrgFilterOptions } from "./useHeaderOrgFilter";
+import { useClientAiOrgs, useHeaderOrgFilter, useOrgFilterOptions } from "./useHeaderOrgFilter";
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
 
@@ -62,7 +63,7 @@ export default function UsageTab() {
   const [from, setFrom] = useState(currentMonthKey());
   const [to, setTo] = useState(currentMonthKey());
   const [orgFilter, setOrgFilter] = useHeaderOrgFilter();
-  const [orgs, setOrgs] = useState<{ orgId: string; orgName: string }[]>([]);
+  const { orgs, failed: orgsFailed, reload: reloadOrgs } = useClientAiOrgs();
   const orgOptions = useOrgFilterOptions(orgs, orgFilter);
   // Only the newest read's answer is shown: a late one belongs to another filter.
   const readSeq = useRef(0);
@@ -74,22 +75,6 @@ export default function UsageTab() {
   const [expandedOrgs, setExpandedOrgs] = useState<Set<string>>(new Set());
 
   const rangeValid = from !== "" && to !== "" && from <= to;
-
-  useEffect(() => {
-    void fetchWithAuth("/client-ai/admin/orgs")
-      .then((r) =>
-        r.ok
-          ? (r.json() as Promise<{
-              data?: { orgId: string; orgName: string }[];
-            }>)
-          : null,
-      )
-      .then((b) => {
-        if (b?.data)
-          setOrgs(b.data.map(({ orgId, orgName }) => ({ orgId, orgName })));
-      })
-      .catch(() => {});
-  }, []);
 
   const load = useCallback(async () => {
     if (!rangeValid) return;
@@ -262,6 +247,16 @@ export default function UsageTab() {
           </span>
         )}
       </div>
+
+      {orgsFailed && (
+        <ReadFailed
+          variant="warning"
+          message={t("usageTab.errors.organizations")}
+          onRetry={reloadOrgs}
+          testId="ai-office-usage-orgs-failed"
+          retryTestId="ai-office-usage-orgs-retry"
+        />
+      )}
 
       {/* Report table */}
       <div className="rounded-lg border bg-card">

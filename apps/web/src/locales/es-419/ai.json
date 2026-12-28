@@ -260,6 +260,7 @@
   "orgsTab": {
     "status": {
       "active": "Activo",
+      "consentedOff": "Consentimiento otorgado, IA desactivada",
       "consentPending": "Consentimiento pendiente",
       "notProvisioned": "No aprovisionado"
     },
@@ -435,6 +436,8 @@
       "flag": "No se pudo marcar la sesión",
       "unflag": "No se pudo desmarcar la sesión",
       "load": "No se pudieron cargar las sesiones.",
+      "organizations": "No se pudieron cargar las organizaciones, por lo que aquí no se pueden elegir todas.",
+      "users": "No se pudieron cargar los usuarios, por lo que aquí no se puede elegir ninguno.",
       "loadTranscript": "No se pudo cargar la transcripción de la sesión."
     },
     "messages": {
@@ -490,6 +493,7 @@
     "errors": {
       "delete": "No se pudo eliminar la plantilla",
       "load": "No se pudieron cargar las plantillas.",
+      "organizations": "No se pudieron cargar las organizaciones, por lo que aquí no se pueden elegir todas.",
       "update": "No se pudo actualizar la plantilla",
       "create": "No se pudo crear la plantilla"
     },
@@ -524,7 +528,8 @@
   "usageTab": {
     "errors": {
       "export": "Exportación fallida",
-      "load": "No se pudo cargar el informe de uso."
+      "load": "No se pudo cargar el informe de uso.",
+      "organizations": "No se pudieron cargar las organizaciones, por lo que aquí no se pueden elegir todas."
     },
     "fromMonth": "Desde el mes",
     "toMonth": "al mes",

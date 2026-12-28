@@ -260,6 +260,7 @@
   "orgsTab": {
     "status": {
       "active": "Active",
+      "consentedOff": "Consent granted, AI off",
       "consentPending": "Consent pending",
       "notProvisioned": "Not provisioned"
     },
@@ -435,6 +436,8 @@
       "flag": "Failed to flag session",
       "unflag": "Failed to unflag session",
       "load": "Failed to load sessions.",
+      "organizations": "The organizations could not be loaded, so not all of them can be chosen here.",
+      "users": "The users could not be loaded, so no user can be chosen here.",
       "loadTranscript": "Failed to load the session transcript."
     },
     "messages": {
@@ -490,6 +493,7 @@
     "errors": {
       "delete": "Failed to delete template",
       "load": "Failed to load templates.",
+      "organizations": "The organizations could not be loaded, so not all of them can be chosen here.",
       "update": "Failed to update template",
       "create": "Failed to create template"
     },
@@ -524,7 +528,8 @@
   "usageTab": {
     "errors": {
       "export": "Export failed",
-      "load": "Failed to load the usage report."
+      "load": "Failed to load the usage report.",
+      "organizations": "The organizations could not be loaded, so not all of them can be chosen here."
     },
     "fromMonth": "From month",
     "toMonth": "To month",
