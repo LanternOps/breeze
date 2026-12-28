@@ -5850,7 +5850,6 @@
   "catalogDistributorDrawer": {
     "importFromTDSYNNEX": "Import from TD SYNNEX",
     "searchECExpressBySKUOrMfgPartSetYourSellPriceAndAddItToT": "Search EC Express by SKU or mfg part #, set your sell price, and add it to the catalog. AI fills in a clean name and a technical description for you.",
-    "close": "Close",
     "imported": "Imported \"{{name}}\" to the catalog",
     "importedWithoutCleanup": "Imported \"{{name}}\" — AI clean-up was unavailable, kept the original title.",
     "couldNotImportTheDistributorItem": "Could not import the distributor item.",
@@ -6205,7 +6204,6 @@
     "importFromPax8": "Import from Pax8",
     "taxableHint": "For items that are new in your catalog. Pax8 products are software, so “{{setting}}” does not apply to them.",
     "searchThePax8CatalogPickATermSetYourSellPriceAndAddItToT": "Search the Pax8 catalog, pick a term, set your sell price, and add it to the catalog.",
-    "close": "Close",
     "imported": "Imported \"{{name}}\" to the catalog",
     "importedWithoutCleanup": "Imported \"{{name}}\" — AI clean-up was unavailable, kept the original name.",
     "importedPricePreserved": "Imported \"{{name}}\" — kept your existing {{currencies}} price; only the cost was updated from Pax8.",

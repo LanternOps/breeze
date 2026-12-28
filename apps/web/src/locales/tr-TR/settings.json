@@ -5850,7 +5850,6 @@
   "catalogDistributorDrawer": {
     "importFromTDSYNNEX": "TD SYNNEX'ten içe aktar",
     "searchECExpressBySKUOrMfgPartSetYourSellPriceAndAddItToT": "EC Express'i SKU veya mfg parça numarasına göre arayın, satış fiyatınızı belirleyin ve kataloğa ekleyin. Yapay zeka sizin için net bir ad ve teknik bir açıklama doldurur.",
-    "close": "Kapat",
     "imported": "\"{{name}}\" kataloğa aktarıldı",
     "importedWithoutCleanup": "İçe aktarılan \"{{name}}\" — Yapay zeka temizleme kullanılamıyordu, orijinal başlık korundu.",
     "couldNotImportTheDistributorItem": "Distribütör öğesi içe aktarılamadı.",
@@ -6205,7 +6204,6 @@
     "importFromPax8": "Pax8'den içe aktar",
     "taxableHint": "Kataloğunuzda yeni olan öğeler içindir. Pax8 ürünleri yazılımdır; bu nedenle “{{setting}}” onlara uygulanmaz.",
     "searchThePax8CatalogPickATermSetYourSellPriceAndAddItToT": "Pax8 kataloğunu arayın, bir terim seçin, satış fiyatınızı belirleyin ve kataloğa ekleyin.",
-    "close": "Kapat",
     "imported": "\"{{name}}\" kataloğa aktarıldı",
     "importedWithoutCleanup": "İçe aktarıldı \"{{name}}\" — Yapay zeka temizleme kullanılamıyordu, orijinal ad korundu.",
     "importedPricePreserved": "\"{{name}}\" içe aktarıldı — mevcut {{currencies}} fiyatınız korundu; yalnızca maliyet Pax8'den güncellendi.",

@@ -5850,7 +5850,6 @@
   "catalogDistributorDrawer": {
     "importFromTDSYNNEX": "Importar do TD SYNNEX",
     "searchECExpressBySKUOrMfgPartSetYourSellPriceAndAddItToT": "Pesquise EC Express por SKU ou número de peça mfg, defina seu preço de venda e adicione-o ao catálogo. AI preenche um nome limpo e uma descrição técnica para você.",
-    "close": "Fechar",
     "imported": "Importou \"{{name}}\" para o catálogo",
     "importedWithoutCleanup": "\"{{name}}\" importado — A limpeza de IA não estava disponível, manteve o título original.",
     "couldNotImportTheDistributorItem": "Não foi possível importar o item do distribuidor.",
@@ -6205,7 +6204,6 @@
     "importFromPax8": "Importar do Pax8",
     "taxableHint": "Para itens novos no seu catálogo. Os produtos da Pax8 são software, portanto “{{setting}}” não se aplica a eles.",
     "searchThePax8CatalogPickATermSetYourSellPriceAndAddItToT": "Pesquise no catálogo Pax8, escolha um termo, defina seu preço de venda e adicione-o ao catálogo.",
-    "close": "Fechar",
     "imported": "Importou \"{{name}}\" para o catálogo",
     "importedWithoutCleanup": "\"{{name}}\" importado — A limpeza de IA não estava disponível, manteve o nome original.",
     "importedPricePreserved": "\"{{name}}\" importado — seu preço existente em {{currencies}} foi mantido; apenas o custo foi atualizado do Pax8.",

@@ -109,4 +109,23 @@ describe('CatalogDistributorDrawer', () => {
     fireEvent.click(screen.getByText('Retry'));
     expect(partnerCurrency.retry).toHaveBeenCalled();
   });
+
+  it('is a dialog: Escape closes it, also after a search, but asks before a typed price is lost', async () => {
+    const onClose = vi.fn();
+    render(<CatalogDistributorDrawer open onClose={onClose} onImported={vi.fn()} />);
+    const dialog = screen.getByRole('dialog');
+    await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
+    await search();
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    const price = screen.getByTestId('quote-distributor-price-ABC123');
+    fireEvent.change(price, { target: { value: '42' } });
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(await screen.findByTestId('settings-discard-dialog')).toBeInTheDocument();
+    expect(price).toHaveValue(42);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByTestId('settings-discard-confirm'));
+    expect(onClose).toHaveBeenCalledTimes(2);
+  });
 });

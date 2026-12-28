@@ -165,4 +165,23 @@ describe('Pax8CatalogDrawer', () => {
     rerender(<Pax8CatalogDrawer open onClose={vi.fn()} onImported={vi.fn()} />);
     expect(screen.getByRole('checkbox', { name: 'Taxable' })).toBeChecked();
   });
+
+  it('is a dialog: Escape closes it, also after a search, but asks before a typed price is lost', async () => {
+    const onClose = vi.fn();
+    render(<Pax8CatalogDrawer open onClose={onClose} onImported={vi.fn()} />);
+    const dialog = screen.getByRole('dialog');
+    await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
+    await openAndSearch();
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    const price = screen.getByTestId('pax8-product-price-p1');
+    fireEvent.change(price, { target: { value: '42' } });
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(await screen.findByTestId('settings-discard-dialog')).toBeInTheDocument();
+    expect(price).toHaveValue(42);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByTestId('settings-discard-confirm'));
+    expect(onClose).toHaveBeenCalledTimes(2);
+  });
 });

@@ -5840,7 +5840,6 @@
   "catalogDistributorDrawer": {
     "importFromTDSYNNEX": "Importation depuis TD SYNNEX",
     "searchECExpressBySKUOrMfgPartSetYourSellPriceAndAddItToT": "Rechercher dans EC Express par SKU ou numéro de pièce du fabricant, définir votre prix de vente, puis ajouter le produit au catalogue. L’IA génère un nom clair et une description technique.",
-    "close": "Fermer",
     "imported": "Importé « {{name}} » dans le catalogue",
     "importedWithoutCleanup": "Importé « {{name}} » — le nettoyage IA n’était pas disponible, j’ai gardé le titre original.",
     "couldNotImportTheDistributorItem": "Impossible d’importer l’article distributeur.",
@@ -6195,7 +6194,6 @@
     "importFromPax8": "Importation depuis Pax8",
     "taxableHint": "Pour les articles nouveaux dans votre catalogue. Les produits Pax8 sont des logiciels : « {{setting}} » ne s’y applique pas.",
     "searchThePax8CatalogPickATermSetYourSellPriceAndAddItToT": "Rechercher dans le catalogue Pax8, choisir une durée, définir votre prix de vente, puis ajouter le produit au catalogue.",
-    "close": "Fermer",
     "imported": "Importé « {{name}} » dans le catalogue",
     "importedWithoutCleanup": "Importé « {{name}} » — le nettoyage IA n’était pas disponible, il a gardé le nom d’origine.",
     "importedPricePreserved": "\"{{name}}\" importé — votre prix existant en {{currencies}} a été conservé; seul le coût a été mis à jour depuis Pax8.",
