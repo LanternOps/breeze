@@ -1143,6 +1143,79 @@ describe('ScriptForm unsaved changes', () => {
   });
 });
 
+describe('ScriptForm while it saves', () => {
+  let settle: { ok: () => void; fail: (err: Error) => void };
+  const onSubmit = vi.fn(() => new Promise<void>((ok, fail) => { settle = { ok, fail }; }));
+  const values = { name: 'Draft', category: 'Custom', language: 'bash' as const, content: 'exit 0' };
+  const saveButton = () => screen.getByRole('button', { name: /save script|saving/i });
+  beforeEach(() => {
+    onSubmit.mockClear();
+    getJwtClaimsMock.mockReturnValue({ scope: 'organization', partnerId: null, orgId: 'o-1' });
+    orgStoreMock.mockReturnValue({ organizations: [], partners: [], sites: [] });
+    fetchWithAuthMock.mockImplementation(async () => new Response(JSON.stringify({ data: [] }), { status: 200 }));
+  });
+
+  it('Cancel waits for the save, and a second save is not sent', async () => {
+    const onCancel = vi.fn();
+    render(<ScriptForm onSubmit={onSubmit} onCancel={onCancel} defaultValues={values} />);
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(onCancel).not.toHaveBeenCalled();
+    fireEvent.keyDown(window, { key: 's', ctrlKey: true });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    await act(async () => settle.fail(new Error('refused')));
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
+  });
+
+  it('keeps what is typed during the save, says so, and does not leave', async () => {
+    const onSaved = vi.fn();
+    const onSavedWithMore = vi.fn();
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    render(<ScriptForm onSubmit={onSubmit} onSaved={onSaved} onSavedWithMore={onSavedWithMore} defaultValues={values} />);
+    fireEvent.change(screen.getByDisplayValue('Draft'), { target: { value: 'First' } });
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    fireEvent.change(screen.getByDisplayValue('First'), { target: { value: 'Second' } });
+    await act(async () => settle.ok());
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(onSavedWithMore).toHaveBeenCalledTimes(1);
+    expect(screen.getByDisplayValue('Second')).toBeInTheDocument();
+    expect(screen.getByTestId('script-saved-with-more')).toHaveTextContent('What you changed while it was being saved is not saved yet.');
+    expect(confirmLeave()).toBe(false);
+    // The next save takes it, and then the page may go.
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(2));
+    expect(onSubmit).toHaveBeenLastCalledWith(expect.objectContaining({ name: 'Second' }));
+    await act(async () => settle.ok());
+    expect(onSaved).toHaveBeenCalledTimes(1);
+    confirm.mockRestore();
+  });
+
+  it('is held while the page does something else with the script', async () => {
+    const onCancel = vi.fn();
+    render(<ScriptForm onSubmit={onSubmit} onCancel={onCancel} defaultValues={values} held />);
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    expect(saveButton()).toBeDisabled();
+    fireEvent.keyDown(window, { key: 's', ctrlKey: true });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it('tells the page of each edit', async () => {
+    const onEdit = vi.fn();
+    render(<ScriptForm onEdit={onEdit} defaultValues={values} />);
+    await act(async () => {});
+    onEdit.mockClear();
+    fireEvent.change(screen.getByDisplayValue('Draft'), { target: { value: 'First' } });
+    expect(onEdit).toHaveBeenCalledTimes(1);
+    fireEvent.change(screen.getByDisplayValue('First'), { target: { value: 'Second' } });
+    expect(onEdit).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe('ScriptForm after the changes were given up', () => {
   it('no longer asks: the page has asked already', async () => {
     getJwtClaimsMock.mockReturnValue({ scope: 'organization', partnerId: null, orgId: 'o-1' });

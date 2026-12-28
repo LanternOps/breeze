@@ -527,8 +527,10 @@ export default function ExecutionDetails({
           variant="warning"
           confirmLabel={t('executionHistory.actions.stop')}
           confirmTestId="confirm-stop"
+          startOnCancel
           isLoading={submitting}
         >
+          <p className="mb-3 text-sm text-muted-foreground">{t('executionHistory.actions.stopRules')}</p>
           <button
             type="button"
             data-testid="confirm-force-stop"

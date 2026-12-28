@@ -608,7 +608,8 @@
       "forceStop": "Interromper imediatamente",
       "confirmStopTitle": "Interromper esta execução?",
       "confirmStopMessage": "O Breeze pedirá ao dispositivo que interrompa {{script}}. Isso pode levar alguns segundos — “Interromper imediatamente” pula o período de tolerância e encerra o processo na hora.",
-      "confirmStopOnDevice": "O Breeze pedirá ao dispositivo que interrompa {{script}} em {{device}}. Isso pode levar alguns segundos — “Interromper imediatamente” pula o período de tolerância e encerra o processo na hora."
+      "confirmStopOnDevice": "Você está prestes a interromper {{script}} em {{device}}.",
+      "stopRules": "Uma execução que o dispositivo ainda não recebeu não será iniciada. Caso contrário, o Breeze pede ao dispositivo que a interrompa, o que pode levar alguns segundos. Um dispositivo offline recebe o pedido se voltar a ficar online em até 2 horas. “Interromper imediatamente” pula o período de tolerância: o dispositivo encerra o processo assim que recebe o pedido."
     },
     "errors": {
       "noLongerCancellable": "Esta execução já foi concluída e não pode mais ser interrompida.",
@@ -618,16 +619,25 @@
       "action": "Interromper execuções",
       "title_one": "Interromper {{count}} execução?",
       "title_other": "Interromper {{count}} execuções?",
-      "message": "O Breeze pedirá a cada dispositivo que interrompa {{script}}. Isso pode levar alguns segundos. “Interromper imediatamente” pula o período de tolerância e encerra os processos na hora.",
-      "states": "Em execução: {{running}}. Ainda não iniciadas: {{waiting}}. Dispositivo offline: {{offline}}.",
+      "message": "Você está prestes a interromper {{script}} nestes dispositivos.",
+      "states": "Em execução: {{running}}. Aguardando o dispositivo: {{waiting}}. Dispositivo offline: {{offline}}.",
       "hasEnded": "Esta execução terminou.",
       "noneOpen": "Nenhuma execução desta página pode mais ser interrompida.",
+      "result": "Interrupção de {{script}}: {{result}}",
       "asked_one": "Interrupção solicitada para {{count}} execução.",
       "asked_other": "Interrupção solicitada para {{count}} execuções.",
+      "stopped_one": "{{count}} interrompida.",
+      "stopped_other": "{{count}} interrompidas.",
+      "alreadyStopping_one": "{{count}} já estava sendo interrompida.",
+      "alreadyStopping_other": "{{count}} já estavam sendo interrompidas.",
       "ended_one": "{{count}} já havia terminado.",
       "ended_other": "{{count}} já haviam terminado.",
+      "unconfirmed_one": "{{count}} sem confirmação da interrupção.",
+      "unconfirmed_other": "{{count}} sem confirmação da interrupção.",
       "failed_one": "{{count}} não pôde ser interrompida: {{reason}}",
-      "failed_other": "{{count}} não puderam ser interrompidas: {{reason}}"
+      "failed_other": "{{count}} não puderam ser interrompidas: {{reason}}",
+      "noAnswer_one": "Sem resposta para {{count}}: a interrupção pode ter sido solicitada. Verifique o status.",
+      "noAnswer_other": "Sem resposta para {{count}}: a interrupção pode ter sido solicitada. Verifique o status."
     }
   },
   "scriptAiInput": {
@@ -720,7 +730,8 @@
     "toast": {
       "created": "Script criado",
       "saved": "Script salvo",
-      "duplicated": "Cópia criada. Agora você está editando a cópia."
+      "duplicated": "Cópia criada. Agora você está editando a cópia.",
+      "copyMade": "Cópia criada. Ela está na lista de scripts."
     },
     "object": "script",
     "actions": {
@@ -1041,6 +1052,7 @@
       "suppressHint": "Suprimir alerta — o código de saída é tratado como informativo, sem incidente criado."
     },
     "keyboardSave": "{{shortcut}} para salvar",
+    "savedWithMore": "Salvo. O que você alterou durante o salvamento ainda não foi salvo.",
     "languages": {
       "powershell": "PowerShell",
       "bash": "Bash",

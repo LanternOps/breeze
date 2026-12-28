@@ -608,7 +608,8 @@
       "forceStop": "Sofort stoppen",
       "confirmStopTitle": "Diese Ausführung stoppen?",
       "confirmStopMessage": "Breeze bittet das Gerät, {{script}} zu stoppen. Das kann einige Sekunden dauern — „Sofort stoppen“ überspringt die Karenzzeit und beendet den Prozess sofort.",
-      "confirmStopOnDevice": "Breeze bittet das Gerät, {{script}} auf {{device}} zu stoppen. Das kann einige Sekunden dauern — „Sofort stoppen“ überspringt die Karenzzeit und beendet den Prozess sofort."
+      "confirmStopOnDevice": "Sie sind dabei, {{script}} auf {{device}} zu stoppen.",
+      "stopRules": "Eine Ausführung, die das Gerät noch nicht erhalten hat, wird nicht gestartet. Andernfalls bittet Breeze das Gerät, sie zu stoppen; das kann einige Sekunden dauern. Ein Gerät, das offline ist, wird gefragt, wenn es innerhalb von 2 Stunden wieder online ist. „Sofort stoppen“ überspringt die Karenzzeit: Das Gerät beendet den Prozess, sobald es die Anforderung erhält."
     },
     "errors": {
       "noLongerCancellable": "Diese Ausführung ist bereits abgeschlossen und kann nicht mehr gestoppt werden.",
@@ -618,16 +619,25 @@
       "action": "Ausführungen stoppen",
       "title_one": "{{count}} Ausführung stoppen?",
       "title_other": "{{count}} Ausführungen stoppen?",
-      "message": "Breeze bittet jedes Gerät, {{script}} zu stoppen. Das kann einige Sekunden dauern. „Sofort stoppen“ überspringt die Karenzzeit und beendet die Prozesse sofort.",
-      "states": "Laufend: {{running}}. Noch nicht gestartet: {{waiting}}. Gerät offline: {{offline}}.",
+      "message": "Sie sind dabei, {{script}} auf diesen Geräten zu stoppen.",
+      "states": "Laufend: {{running}}. Wartet auf das Gerät: {{waiting}}. Gerät offline: {{offline}}.",
       "hasEnded": "Diese Ausführung ist beendet.",
       "noneOpen": "Auf dieser Seite kann keine Ausführung mehr gestoppt werden.",
+      "result": "{{script}} stoppen: {{result}}",
       "asked_one": "Stopp für {{count}} Ausführung angefordert.",
       "asked_other": "Stopp für {{count}} Ausführungen angefordert.",
+      "stopped_one": "{{count}} gestoppt.",
+      "stopped_other": "{{count}} gestoppt.",
+      "alreadyStopping_one": "{{count}} wurde bereits gestoppt.",
+      "alreadyStopping_other": "{{count}} wurden bereits gestoppt.",
       "ended_one": "{{count}} war bereits beendet.",
       "ended_other": "{{count}} waren bereits beendet.",
+      "unconfirmed_one": "{{count}} ohne Bestätigung des Stopps.",
+      "unconfirmed_other": "{{count}} ohne Bestätigung des Stopps.",
       "failed_one": "{{count}} konnte nicht gestoppt werden: {{reason}}",
-      "failed_other": "{{count}} konnten nicht gestoppt werden: {{reason}}"
+      "failed_other": "{{count}} konnten nicht gestoppt werden: {{reason}}",
+      "noAnswer_one": "Keine Antwort für {{count}}: Der Stopp wurde möglicherweise angefordert. Prüfen Sie den Status.",
+      "noAnswer_other": "Keine Antwort für {{count}}: Der Stopp wurde möglicherweise angefordert. Prüfen Sie den Status."
     }
   },
   "scriptAiInput": {
@@ -720,7 +730,8 @@
     "toast": {
       "created": "Skript erstellt",
       "saved": "Skript gespeichert",
-      "duplicated": "Kopie erstellt. Sie bearbeiten jetzt die Kopie."
+      "duplicated": "Kopie erstellt. Sie bearbeiten jetzt die Kopie.",
+      "copyMade": "Kopie erstellt. Sie finden sie in der Skriptliste."
     },
     "object": "Skript",
     "actions": {
@@ -1041,6 +1052,7 @@
       "suppressHint": "Warnung unterdrücken – Der Exit-Code wird als Information behandelt, es wird kein Vorfall ausgelöst."
     },
     "keyboardSave": "{{shortcut}} zum Speichern",
+    "savedWithMore": "Gespeichert. Was Sie während des Speicherns geändert haben, ist noch nicht gespeichert.",
     "languages": {
       "powershell": "PowerShell",
       "bash": "Bash",

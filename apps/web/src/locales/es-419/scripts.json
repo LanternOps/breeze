@@ -608,7 +608,8 @@
       "forceStop": "Detener inmediatamente",
       "confirmStopTitle": "¿Detener esta ejecución?",
       "confirmStopMessage": "Breeze le pedirá al dispositivo que detenga {{script}}. Esto puede tardar unos segundos. \"Detener inmediatamente\" omite el período de gracia y finaliza el proceso de inmediato.",
-      "confirmStopOnDevice": "Breeze le pedirá al dispositivo que detenga {{script}} en {{device}}. Esto puede tardar unos segundos. \"Detener inmediatamente\" omite el período de gracia y finaliza el proceso de inmediato."
+      "confirmStopOnDevice": "Está a punto de detener {{script}} en {{device}}.",
+      "stopRules": "Una ejecución que el dispositivo aún no ha recibido no se ejecutará. En los demás casos, Breeze le pide al dispositivo que la detenga, lo que puede tardar unos segundos. A un dispositivo sin conexión se le pide si vuelve a conectarse en un plazo de 2 horas. \"Detener inmediatamente\" omite el período de gracia: el dispositivo finaliza el proceso en cuanto recibe la solicitud."
     },
     "errors": {
       "noLongerCancellable": "Esta ejecución ya terminó y ya no se puede detener.",
@@ -618,16 +619,25 @@
       "action": "Detener ejecuciones",
       "title_one": "¿Detener {{count}} ejecución?",
       "title_other": "¿Detener {{count}} ejecuciones?",
-      "message": "Breeze le pedirá a cada dispositivo que detenga {{script}}. Esto puede tardar unos segundos. \"Detener inmediatamente\" omite el período de gracia y finaliza los procesos de inmediato.",
-      "states": "En ejecución: {{running}}. Sin iniciar: {{waiting}}. Dispositivo sin conexión: {{offline}}.",
+      "message": "Está a punto de detener {{script}} en estos dispositivos.",
+      "states": "En ejecución: {{running}}. En espera del dispositivo: {{waiting}}. Dispositivo sin conexión: {{offline}}.",
       "hasEnded": "Esta ejecución ha terminado.",
       "noneOpen": "Ninguna ejecución de esta página se puede detener ya.",
+      "result": "Detención de {{script}}: {{result}}",
       "asked_one": "Detención solicitada para {{count}} ejecución.",
       "asked_other": "Detención solicitada para {{count}} ejecuciones.",
+      "stopped_one": "{{count}} detenida.",
+      "stopped_other": "{{count}} detenidas.",
+      "alreadyStopping_one": "{{count}} ya se estaba deteniendo.",
+      "alreadyStopping_other": "{{count}} ya se estaban deteniendo.",
       "ended_one": "{{count}} ya había terminado.",
       "ended_other": "{{count}} ya habían terminado.",
+      "unconfirmed_one": "{{count}} sin confirmación de la detención.",
+      "unconfirmed_other": "{{count}} sin confirmación de la detención.",
       "failed_one": "{{count}} no se pudo detener: {{reason}}",
-      "failed_other": "{{count}} no se pudieron detener: {{reason}}"
+      "failed_other": "{{count}} no se pudieron detener: {{reason}}",
+      "noAnswer_one": "Sin respuesta para {{count}}: es posible que se haya solicitado la detención. Compruebe su estado.",
+      "noAnswer_other": "Sin respuesta para {{count}}: es posible que se haya solicitado la detención. Compruebe su estado."
     }
   },
   "scriptAiInput": {
@@ -720,7 +730,8 @@
     "toast": {
       "created": "Script creado",
       "saved": "Script guardado",
-      "duplicated": "Copia creada. Ahora está editando la copia."
+      "duplicated": "Copia creada. Ahora está editando la copia.",
+      "copyMade": "Copia creada. Está en la lista de scripts."
     },
     "object": "script",
     "actions": {
@@ -1041,6 +1052,7 @@
       "suppressHint": "Suprimir alerta: el código de salida se trata como informativo y no se genera ningún incidente."
     },
     "keyboardSave": "{{shortcut}} para guardar",
+    "savedWithMore": "Guardado. Lo que cambió mientras se guardaba aún no está guardado.",
     "languages": {
       "powershell": "PowerShell",
       "bash": "Bash",
