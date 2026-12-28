@@ -334,6 +334,10 @@ type Broker struct {
 	// build-tagged GetConsoleSessionID(), which this defaults to in New().
 	consoleSessionIDFn func() string
 
+	// sessionDisconnectedFn overrides isSessionDisconnectedFn for this broker
+	// (tests only, via SetSessionDisconnectedFunc); nil means the live read.
+	sessionDisconnectedFn func(winSessionID string) bool
+
 	// linuxConsoleUIDFn returns the UID owning the active seat0 session;
 	// known is false when no seat session is active or logind cannot answer.
 	// Nil uses logind; tests override it.
@@ -1226,6 +1230,22 @@ func (b *Broker) ConsoleSessionID() string {
 	return id
 }
 
+// SessionDisconnected reports whether the given Windows session is
+// disconnected. False when the state cannot be read, and on other platforms.
+func (b *Broker) SessionDisconnected(winSessionID string) bool {
+	if b.sessionDisconnectedFn != nil {
+		return b.sessionDisconnectedFn(winSessionID)
+	}
+	return isSessionDisconnectedFn(winSessionID)
+}
+
+// SetSessionDisconnectedFunc overrides the connect-state read. Used by tests
+// to drive remote desktop session selection on any host. Call it before the
+// broker is shared between goroutines.
+func (b *Broker) SetSessionDisconnectedFunc(fn func(winSessionID string) bool) {
+	b.sessionDisconnectedFn = fn
+}
+
 // SetConsoleSessionIDFunc overrides the active-console-session lookup. Used by
 // tests to drive the assist/user console-session binding (#1009) deterministically
 // on non-Windows hosts.
@@ -1845,7 +1865,7 @@ func (b *Broker) FindCapableSession(capability string, targetWinSession string) 
 		if s.WinSessionID != targetWinSession {
 			continue
 		}
-		if explicitTarget && isSessionDisconnectedFn(s.WinSessionID) {
+		if explicitTarget && b.SessionDisconnected(s.WinSessionID) {
 			continue
 		}
 		if hasCapability(s) {
@@ -1865,12 +1885,12 @@ func (b *Broker) FindCapableSession(capability string, targetWinSession string) 
 	}
 
 	// Second pass: fall back to any capable session that isn't disconnected.
-	// isSessionDisconnectedFn makes a WTS syscall — safe outside any lock.
+	// SessionDisconnected makes a WTS syscall — safe outside any lock.
 	for _, s := range sessions {
 		if !hasCapability(s) {
 			continue
 		}
-		if isSessionDisconnectedFn(s.WinSessionID) {
+		if b.SessionDisconnected(s.WinSessionID) {
 			continue
 		}
 		if betterSession(s, best) {
@@ -1878,6 +1898,32 @@ func (b *Broker) FindCapableSession(capability string, targetWinSession string) 
 		}
 	}
 
+	return best
+}
+
+// FindCapableSessionAnyState is the last resort of an untargeted lookup: the
+// best session with the capture capability whether or not its Windows session
+// is disconnected, the console session first. FindCapableSession skips a
+// disconnected session outside the console, and a host whose only helper runs
+// in one would otherwise have nothing to show.
+func (b *Broker) FindCapableSessionAnyState() *Session {
+	sessions, _ := b.snapshotSessions()
+	consoleID := GetConsoleSessionID()
+	var best *Session
+	for _, s := range sessions {
+		if caps := s.GetCapabilities(); caps == nil || !caps.CanCapture {
+			continue
+		}
+		if best != nil && (s.WinSessionID == consoleID) != (best.WinSessionID == consoleID) {
+			if s.WinSessionID == consoleID {
+				best = s
+			}
+			continue
+		}
+		if betterSession(s, best) {
+			best = s
+		}
+	}
 	return best
 }
 

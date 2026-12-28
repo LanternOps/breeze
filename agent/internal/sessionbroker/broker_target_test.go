@@ -124,3 +124,30 @@ func TestNotifySessionInWinSessionSystemFallbackAndStrictness(t *testing.T) {
 		t.Fatalf("empty target must not match, got %+v", got)
 	}
 }
+
+// The last resort ignores the connect state, but still prefers the console and
+// still needs a helper that can capture.
+func TestFindCapableSessionAnyState(t *testing.T) {
+	capture := &ipc.Capabilities{CanCapture: true}
+	b := New("any-state", nil)
+	b.SetSessionDisconnectedFunc(func(string) bool { return true })
+
+	addTestSession(b, "8", ipc.HelperRoleUser, nil, &ipc.Capabilities{})
+	if got := b.FindCapableSessionAnyState(); got != nil {
+		t.Fatalf("a helper that cannot capture was picked: %+v", got.SessionID)
+	}
+	rdp := addTestSession(b, "7", ipc.HelperRoleSystem, []string{"desktop"}, capture)
+	if got := b.FindCapableSession("capture", ""); got != nil {
+		t.Fatalf("the normal lookup must skip a disconnected session, got %q", got.SessionID)
+	}
+	if got := b.FindCapableSessionAnyState(); got != rdp {
+		t.Fatalf("got %v, want the disconnected session 7", got)
+	}
+	want := addTestSession(b, GetConsoleSessionID(), ipc.HelperRoleSystem, []string{"desktop"}, capture)
+	rdp.LastSeen = want.LastSeen.Add(time.Minute)
+	for i := 0; i < 20; i++ {
+		if got := b.FindCapableSessionAnyState(); got != want {
+			t.Fatalf("got %q, want the console session", got.SessionID)
+		}
+	}
+}

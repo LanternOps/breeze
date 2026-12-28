@@ -3,6 +3,7 @@
 package sessionbroker
 
 import (
+	"strconv"
 	"testing"
 	"unsafe"
 
@@ -47,6 +48,33 @@ func TestConnectStateInfoClassReadsTheConnectState(t *testing.T) {
 	}
 	if state != enumState {
 		t.Fatalf("WTSConnectState class returned %d for session %d; WTSEnumerateSessions reports state %d", state, sid, enumState)
+	}
+}
+
+// IsSessionDisconnected must agree with WTSEnumerateSessions for every session
+// of the machine. Session 0 (services) always reads as disconnected, and with
+// the session-id class it would read as connected, so the check has teeth on a
+// machine without any remote session.
+func TestIsSessionDisconnectedReadsTheConnectState(t *testing.T) {
+	state, found := enumeratedConnectState(t, 0)
+	if !found {
+		t.Skip("WTSEnumerateSessions does not list session 0 here")
+	}
+	if got, want := IsSessionDisconnected("0"), state == wtsDisconnected; got != want {
+		t.Errorf("IsSessionDisconnected(0) = %v, want %v (enumerated state %d)", got, want, state)
+	}
+	var own uint32
+	if err := windows.ProcessIdToSessionId(windows.GetCurrentProcessId(), &own); err != nil {
+		t.Fatalf("ProcessIdToSessionId: %v", err)
+	}
+	if state, found := enumeratedConnectState(t, own); found {
+		id := strconv.FormatUint(uint64(own), 10)
+		if got, want := IsSessionDisconnected(id), state == wtsDisconnected; got != want {
+			t.Errorf("IsSessionDisconnected(%s) = %v, want %v (enumerated state %d)", id, got, want, state)
+		}
+	}
+	if IsSessionDisconnected("not-a-session") {
+		t.Error("an id that cannot be read must not count as disconnected")
 	}
 }
 
