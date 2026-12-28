@@ -28,12 +28,15 @@ export default function InboundFallbackAssigneeEditor() {
   const { t } = useTranslation('settings');
   // The save (PATCH /orgs/partners/me) asks for organizations:write and for
   // partner-wide access, and so does the read of the people to choose from.
-  const { can } = usePermissions();
+  const { can, permissions } = usePermissions();
   const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide) !== false;
-  const blockedReason = !can('organizations', 'write')
+  // Until the permissions are known nothing is claimed: the control is off without a reason.
+  const known = permissions !== undefined;
+  const blockedReason = !known ? undefined : !can('organizations', 'write')
     ? t('ticketRouting.fallback.changeNeedsPermission')
     : !canManagePartnerWide ? t('ticketRouting.fallback.changeNeedsPartnerWide') : undefined;
   const reasonId = blockedReason ? REASON_ID : undefined;
+  const mayChange = known && !blockedReason;
   const [cfg, setCfg] = useState<InboundConfig | null>(null);
   const [candidates, setCandidates] = useState<AssigneeOption[]>([]);
   const [value, setValue] = useState('');
@@ -116,14 +119,14 @@ export default function InboundFallbackAssigneeEditor() {
               data-testid="routing-fallback-assignee-select"
               className="mt-0.5 block w-full rounded-md border bg-background px-2.5 py-1.5 text-sm disabled:opacity-60"
               value={value}
-              disabled={!cfg || saving || blockedReason !== undefined}
+              disabled={!cfg || saving || !mayChange}
               aria-describedby={reasonId}
               onChange={(e) => setValue(e.target.value)}
             >
               <option value="">{t('common:labels.none')}</option>
               {value && !candidates.some((u) => u.id === value) && (
                 <option value={value}>
-                  {blockedReason ? t('ticketRouting.fallback.nameNotShown') : t('ticketRouting.fallback.unavailable')}
+                  {mayChange ? t('ticketRouting.fallback.unavailable') : t('ticketRouting.fallback.nameNotShown')}
                 </option>
               )}
               {candidates.map((u) => (
@@ -136,7 +139,7 @@ export default function InboundFallbackAssigneeEditor() {
           <button
             type="button"
             data-testid="routing-fallback-assignee-save"
-            disabled={!dirty || saving || blockedReason !== undefined}
+            disabled={!dirty || saving || !mayChange}
             aria-describedby={reasonId}
             onClick={() => void save()}
             className="h-9 rounded-md border px-4 text-sm font-medium hover:bg-muted disabled:opacity-60"

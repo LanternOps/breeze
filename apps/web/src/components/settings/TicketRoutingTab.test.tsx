@@ -11,6 +11,7 @@ const { scopeState, claimsState, showToast } = vi.hoisted(() => ({
     canManagePartnerWide: true,
     canWriteTickets: true,
     canWriteOrgs: true,
+    permissionsKnown: true,
   },
   claimsState: { scope: 'partner' as 'partner' | 'organization', orgId: null as string | null },
   showToast: vi.fn(),
@@ -22,7 +23,7 @@ vi.mock('../../stores/auth', () => ({
     sel({ user: { canManagePartnerWide: scopeState.canManagePartnerWide } }),
 }));
 vi.mock('../../lib/permissions', () => ({
-  usePermissions: () => ({ can: (resource: string, action: string) =>
+  usePermissions: () => ({ permissions: scopeState.permissionsKnown ? [] : undefined, can: (resource: string, action: string) =>
     ({ 'tickets:write': scopeState.canWriteTickets, 'organizations:write': scopeState.canWriteOrgs } as Record<string, boolean>)[`${resource}:${action}`] ?? true }),
 }));
 vi.mock('../../stores/orgStore', () => {
@@ -170,6 +171,7 @@ beforeEach(async () => {
   scopeState.canManagePartnerWide = true;
   scopeState.canWriteTickets = true;
   scopeState.canWriteOrgs = true;
+  scopeState.permissionsKnown = true;
   claimsState.scope = 'partner';
   claimsState.orgId = null;
   rules = [ORG_A, ORG_B, ORG_NOACT, PARTNER_ALL, PARTNER_LIMITED];
@@ -577,6 +579,19 @@ describe('InboundFallbackAssigneeEditor', () => {
       expect(control).toBeDisabled();
       expect(control).toHaveAccessibleDescription(reason);
     }
+  });
+
+  it('is off without a reason until the permissions are known', async () => {
+    Object.assign(scopeState, { permissionsKnown: false, canWriteOrgs: false });
+    const { rerender } = render(<TicketRoutingTab />);
+    const select = await screen.findByTestId<HTMLSelectElement>('routing-fallback-assignee-select');
+    await waitFor(() => expect(select.value).toBe('u-1'));
+    expect(select).toBeDisabled();
+    expect(select).not.toHaveAccessibleDescription();
+    expect(screen.queryByTestId('routing-fallback-assignee-reason')).not.toBeInTheDocument();
+    Object.assign(scopeState, { permissionsKnown: true, canWriteOrgs: true });
+    rerender(<TicketRoutingTab key="known" />);
+    await waitFor(() => expect(screen.getByTestId('routing-fallback-assignee-select')).toBeEnabled());
   });
 
   it('saves the COMPLETE inbound object with the new default assignee', async () => {
