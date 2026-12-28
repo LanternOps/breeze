@@ -113,6 +113,24 @@ describe('PatchJobsList', () => {
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/patches/jobs?page=2&limit=25']);
   });
 
+  it('opens a job by a link on its name, on its card too, and keeps the page', async () => {
+    window.history.replaceState({}, '', '/patches#jobs&jobs.page=2');
+    fetchMock.mockResolvedValue(makeJsonResponse({ data: [JOB_1], pagination: { total: 30 } }));
+    const onSelectJob = vi.fn();
+    render(<PatchJobsList onSelectJob={onSelectJob} />);
+
+    const table = await screen.findByTestId('patch-jobs-table');
+    for (const place of [table, screen.getByTestId('responsive-table-cards')]) {
+      window.history.replaceState({}, '', '/patches#jobs&jobs.page=2');
+      const link = within(place).getByRole('link', { name: 'AI-initiated patch install' });
+      expect(link).toHaveAttribute('href', '#jobs&jobs.page=2&job=job-1');
+      fireEvent.click(link);
+      expect(window.location.hash).toBe('#jobs&jobs.page=2&job=job-1');
+    }
+    // The link writes the address by itself: the row must not add a second step to go back through.
+    expect(onSelectJob).not.toHaveBeenCalled();
+  });
+
   it('renders jobs returned by GET /patches/jobs', async () => {
     fetchMock.mockResolvedValue(
       makeJsonResponse({ data: [JOB_1, JOB_2], pagination: { page: 1, limit: 25, total: 2 } }),

@@ -14,7 +14,8 @@ import '../../lib/i18n';
 import { useKnownTotal } from '../shared/list/useKnownTotal';
 import { EmptyState, ReadRegion, readBody, useRead } from '../shared/states';
 import { EntityLink } from '../shared/EntityLink';
-import { jobsPageFromHash, withJobsPage } from './patchesHash';
+import HashLink from '../shared/HashLink';
+import { jobsPageFromHash, withJobsPage, withOpenJob } from './patchesHash';
 import { patchJobName } from './patchJobName';
 import { PATCH_CHIP } from './patchChips';
 
@@ -91,6 +92,17 @@ export default function PatchJobsList({ onSelectJob }: PatchJobsListProps) {
     if (pastEnd) setPage(totalPages);
   }, [pastEnd, totalPages]);
 
+  /** The way in for the keyboard and for a new tab; a click elsewhere on the row opens the job too. */
+  const renderName = (job: PatchJobRow) => (
+    <HashLink
+      hash={withOpenJob(window.location.hash, job.id)}
+      onClick={(event) => event.stopPropagation()}
+      className="hover:underline"
+    >
+      {patchJobName(job.name)}
+    </HashLink>
+  );
+
   const renderOrg = (job: PatchJobRow) => {
     const org = organizations.find((o) => o.id === job.orgId);
     if (org) return <EntityLink kind="org" id={org.id} name={org.name} tone="muted" />;
@@ -139,7 +151,7 @@ export default function PatchJobsList({ onSelectJob }: PatchJobsListProps) {
                   onClick={() => onSelectJob(job.id)}
                   className="cursor-pointer transition hover:bg-muted/40"
                 >
-                  <td className="max-w-xs truncate px-4 py-3 font-medium">{patchJobName(job.name)}</td>
+                  <td className="max-w-xs truncate px-4 py-3 font-medium">{renderName(job)}</td>
                   {showOrg && <td className="max-w-48 truncate px-4 py-3 text-muted-foreground">{renderOrg(job)}</td>}
                   <td className="px-4 py-3">
                     <span className={cn('inline-flex w-fit items-center rounded-full border px-2.5 py-1 text-xs font-medium', STATUS_STYLES[job.status])}>
@@ -161,7 +173,7 @@ export default function PatchJobsList({ onSelectJob }: PatchJobsListProps) {
             {jobs.map((job) => (
               <DataCard key={job.id} onClick={() => onSelectJob(job.id)}>
                 <div className="flex items-center justify-between gap-2">
-                  <span className="min-w-0 truncate font-medium">{patchJobName(job.name)}</span>
+                  <span className="min-w-0 truncate font-medium">{renderName(job)}</span>
                   <span className={cn('inline-flex shrink-0 items-center rounded-full border px-2.5 py-1 text-xs font-medium', STATUS_STYLES[job.status])}>
                     {t(/* i18n-dynamic */ `patchJobsList.status.${job.status}`)}
                   </span>
