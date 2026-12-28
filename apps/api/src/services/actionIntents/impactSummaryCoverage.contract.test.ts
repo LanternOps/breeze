@@ -60,7 +60,7 @@ const INPUT_AWARE_SAMPLES: Record<string, Record<string, unknown>> = {
  * Never add one.
  */
 const IMPACT_SUMMARY_BASELINE: Readonly<Record<string, readonly string[]>> = {
-  apply_cis_remediation: ['apply', 'rollback'],
+  apply_cis_remediation: ['apply'],
   apply_topology_template: ['apply'],
   browse_device_event_log: ['get_event', 'query'],
   computer_control: [
@@ -171,7 +171,7 @@ const IMPACT_SUMMARY_BASELINE: Readonly<Record<string, readonly string[]>> = {
  * this number that a reviewer sees. When you remove entries, lower it to the
  * new count. Never raise it: write an impact line for the new action instead.
  */
-const IMPACT_SUMMARY_BASELINE_MAX = 253;
+const IMPACT_SUMMARY_BASELINE_MAX = 252;
 const BASELINE_KEYS: ReadonlySet<string> = new Set(
   Object.entries(IMPACT_SUMMARY_BASELINE).flatMap(([toolName, actions]) => actions.map((a) => `${toolName}:${a}`)),
 );
