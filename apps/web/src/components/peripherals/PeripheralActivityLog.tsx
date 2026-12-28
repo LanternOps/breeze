@@ -1,5 +1,4 @@
-import { useState } from "react";
-import { Check, RefreshCw, ChevronLeft, ChevronRight } from "lucide-react";
+import { RefreshCw, ChevronLeft, ChevronRight } from "lucide-react";
 import { fetchWithAuth } from "../../stores/auth";
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import { FilterSelect } from "../shared/FilterSelect";
@@ -8,13 +7,12 @@ import { EmptyState } from "../shared/EmptyState";
 import HashLink from "../shared/HashLink";
 import { SearchBox } from "../shared/filter/SearchBox";
 import { MissingValue, NoMatchState, ReadRegion, readBody, useRead } from "../shared/states";
-import { useHashParams } from "../../lib/useHashParams";
+import { readChoice, readText, useHashParams } from "../../lib/useHashParams";
 import { useDeviceFacts } from "../incidents/useDeviceNames";
 import { useDeviceConnect } from "../remote/useDeviceConnect";
 import { RowDevice } from "../security/RowDevice";
 import { RowOrganization, useShowRowOrganization } from "../security/RowOrganization";
-import AllowPeripheralDialog, { allowChoices, peripheralName, type BlockedPeripheral } from "./AllowPeripheralDialog";
-import { PERIPHERAL_TABS, policyHash, useMayChangePolicy } from "./peripheralView";
+import { PERIPHERAL_TABS, policyHash } from "./peripheralView";
 import { rowsIn } from "../security/readListBody";
 import { useListPaging } from "../security/useListPaging";
 
@@ -34,6 +32,8 @@ type PeripheralEvent = {
   details?: Record<string, unknown>;
 };
 
+const EVENT_TYPES = ["connected", "disconnected", "blocked", "mounted_read_only", "policy_override"] as const;
+
 const eventTypeBadge: Record<string, string> = {
   connected: "bg-success/15 text-success-ink border-success/30",
   disconnected: "bg-muted text-muted-foreground border-border",
@@ -45,6 +45,9 @@ const eventTypeBadge: Record<string, string> = {
 /** What the agent reports as the type of a peripheral. */
 const PERIPHERAL_TYPES = ["usb", "bluetooth"] as const;
 const LIMIT = 50;
+/** The longest names that the server takes. */
+const MOST_TYPE = 40;
+const MOST_VENDOR = 255;
 /** The longest period the server reads at once. */
 const MOST_DAYS = 90;
 
@@ -66,20 +69,21 @@ interface ActivityPage {
 
 export default function PeripheralActivityLog() {
   const { t } = useTranslation("peripherals");
-  const { mayWrite } = useMayChangePolicy();
   const showOrg = useShowRowOrganization();
   const connect = useDeviceConnect();
-  const [allowing, setAllowing] = useState<BlockedPeripheral | null>(null);
 
   // Filters and page are in the address: `#activity&event=blocked&page=2`.
   const [params, setParams] = useHashParams(PERIPHERAL_TABS);
-  const value = (key: string) => params?.[key]?.[0] ?? "";
-  const filterEventType = value("event");
-  const filterPeripheralType = value("type");
-  const filterVendor = value("vendor");
-  const filterFrom = value("from");
-  const filterTo = value("to");
-  const page = Math.max(1, Math.floor(Number(value("page"))) || 1);
+  const day = (key: string) => {
+    const value = params?.[key]?.[0] ?? "";
+    return /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value)) ? value : "";
+  };
+  const filterEventType = readChoice(params, "event", EVENT_TYPES) ?? "";
+  const filterPeripheralType = readText(params, "type", MOST_TYPE) ?? "";
+  const filterVendor = readText(params, "vendor", MOST_VENDOR) ?? "";
+  const filterFrom = day("from");
+  const filterTo = day("to");
+  const page = Math.max(1, Math.floor(Number(readText(params, "page", 6))) || 1);
   const limit = LIMIT;
   const offset = (page - 1) * limit;
   const setFilter = (patch: Record<string, string | null>) => setParams({ ...patch, page: null });
@@ -247,7 +251,6 @@ export default function PeripheralActivityLog() {
                   <th className="px-4 py-3">
                     {t("peripheralActivityLog.columns.policy")}
                   </th>
-                  {mayWrite && <th className="sticky right-0 bg-muted px-4 py-3"><span className="sr-only">{t("common:labels.actions")}</span></th>}
                 </tr>
               </thead>
               <tbody className="divide-y">
@@ -298,21 +301,6 @@ export default function PeripheralActivityLog() {
                         </HashLink>
                       ) : event.policyId ? `${event.policyId.slice(0, 8)}...` : <MissingValue reason="none" />}
                     </td>
-                    {mayWrite && (
-                      <td className="sticky right-0 bg-card px-4 py-1.5 text-right">
-                        {event.eventType === "blocked" && event.policyId && event.policyName && allowChoices({ ...event, policyId: event.policyId }).length > 0 && (
-                          <button
-                            type="button"
-                            onClick={() => setAllowing({ policyId: event.policyId!, vendor: event.vendor, product: event.product, serialNumber: event.serialNumber })}
-                            aria-label={t("peripheralActivityLog.allow.named", { name: peripheralName({ ...event, policyId: event.policyId }) })}
-                            data-testid={`peripheral-activity-allow-${event.id}`}
-                            className="inline-flex h-8 items-center gap-1 rounded-md border bg-background px-3 text-xs font-medium hover:bg-muted"
-                          >
-                            <Check className="h-3 w-3" aria-hidden="true" /> {t("peripheralPoliciesList.actions.allow")}
-                          </button>
-                        )}
-                      </td>
-                    )}
                   </tr>
                 ))}
               </tbody>
@@ -357,7 +345,6 @@ export default function PeripheralActivityLog() {
           </div>
         </div>
       )}
-      {allowing && <AllowPeripheralDialog blocked={allowing} onClose={() => setAllowing(null)} />}
       {connect.dialog}
     </div>
   );

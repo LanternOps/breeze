@@ -43,19 +43,6 @@
       "device": "Dispositivo",
       "policy": "Política"
     },
-    "allow": {
-      "named": "Permitir este periférico: {{name}}",
-      "title": "Permitir {{name}}?",
-      "explain": "Isto adiciona uma exceção à política “{{policy}}”. Ela se aplica a todos os dispositivos cobertos pela política.",
-      "explainPartnerWide": "Isto adiciona uma exceção à política “{{policy}}”, que cobre todas as organizações. Ela também se aplica aos dispositivos delas.",
-      "partnerWideOnly": "A política “{{policy}}” cobre todas as organizações. Somente quem gerencia políticas de todas as organizações pode adicionar uma exceção a ela.",
-      "already": "“{{policy}}” já permite este periférico. Os eventos anteriores a essa alteração ainda mostram o que aconteceu na época.",
-      "which": "O que permitir",
-      "one": "Somente este, pelo número de série ({{serial}})",
-      "model": "Todos desta marca e modelo ({{model}})",
-      "done": "{{name}} agora é permitido em “{{policy}}”",
-      "failed": "Não foi possível adicionar a exceção"
-    },
     "pagination": "Exibindo {{from}}–{{to}} de {{total}}",
     "prev": "Anterior",
     "eventFilterLabel": "Tipo de evento"
@@ -95,6 +82,7 @@
     "createPolicy": "Criar política",
     "more": "Mostrando as primeiras {{shown}} de {{total}} políticas. Use os filtros para encontrar as outras.",
     "notListed": "A política que você abriu não está nesta lista. Um filtro pode ocultá-la ou ela foi removida.",
+    "partnerWideOnly": "“{{policy}}” vale para todas as organizações. Somente quem gerencia políticas de todas as organizações pode alterá-la.",
     "openFailed": "Não foi possível abrir a política",
     "empty": "Nenhuma política de periféricos encontrada. Crie uma para começar.",
     "columns": {

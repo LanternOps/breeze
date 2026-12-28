@@ -28,8 +28,8 @@ describe('PeripheralPoliciesList permission', () => {
   const signIn = (resource: string, action: string) =>
     useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource, action }] } } as never);
   const serve = (rows: unknown[]) => vi.mocked(fetchWithAuth).mockImplementation(async (url) =>
-    new Response(JSON.stringify({ data: String(url).endsWith('/p1') ? rows[0] : rows }), { status: 200 }));
-  const policy = { id: 'p1', orgId: 'o1', name: 'Block sticks', deviceClass: 'storage', action: 'block', isActive: true };
+    new Response(JSON.stringify({ data: String(url).endsWith(`/${policy.id}`) ? rows[0] : rows }), { status: 200 }));
+  const policy = { id: '11111111-1111-4111-8111-111111111111', orgId: 'o1', name: 'Block sticks', deviceClass: 'storage', action: 'block', isActive: true };
 
   it('offers a viewer neither to create nor to change a policy', async () => {
     signIn('devices', 'read');

@@ -43,19 +43,6 @@
       "device": "Device",
       "policy": "Policy"
     },
-    "allow": {
-      "named": "Allow this peripheral: {{name}}",
-      "title": "Allow {{name}}?",
-      "explain": "This adds an exception to the policy “{{policy}}”. It applies on every device that the policy covers.",
-      "explainPartnerWide": "This adds an exception to the policy “{{policy}}”, which covers all organizations. It applies on their devices too.",
-      "partnerWideOnly": "The policy “{{policy}}” covers all organizations. Only someone who manages policies for all organizations can add an exception to it.",
-      "already": "“{{policy}}” already lets this peripheral through. Events from before that change still show what happened then.",
-      "which": "What to allow",
-      "one": "Only this one, by its serial number ({{serial}})",
-      "model": "Every one of this make and model ({{model}})",
-      "done": "{{name}} is now allowed in “{{policy}}”",
-      "failed": "The exception could not be added"
-    },
     "pagination": "Showing {{from}}–{{to}} of {{total}}",
     "prev": "Prev",
     "eventFilterLabel": "Event type"
@@ -95,6 +82,7 @@
     "createPolicy": "Create Policy",
     "more": "Showing the first {{shown}} of {{total}} policies. Use the filters to find the others.",
     "notListed": "The policy you opened is not in this list. It may be hidden by a filter, or it was removed.",
+    "partnerWideOnly": "“{{policy}}” applies to all organizations. Only someone who manages policies for all organizations can change it.",
     "openFailed": "The policy could not be opened",
     "empty": "No peripheral policies found. Create one to get started.",
     "columns": {

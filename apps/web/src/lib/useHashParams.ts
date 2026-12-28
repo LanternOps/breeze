@@ -5,6 +5,20 @@ import { useHashState } from './useHashState';
 
 export type HashParams = Readonly<Record<string, string[]>>;
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// The server refuses a value that it does not know, and asking again cannot help:
+// what an address holds beyond the known values counts as not there.
+/** The value of `key` when it is one of `allowed`. */
+export const readChoice = <T extends string>(params: HashParams | null, key: string, allowed: readonly T[]): T | undefined =>
+  allowed.find((entry) => entry === params?.[key]?.[0]);
+/** The value of `key` when it has the form of an id. */
+export const readId = (params: HashParams | null, key: string): string | undefined =>
+  params?.[key]?.[0] && UUID.test(params[key][0]) ? params[key][0] : undefined;
+/** The text of `key`, unless it is longer than the server takes. */
+export const readText = (params: HashParams | null, key: string, max: number): string | undefined =>
+  (params?.[key]?.[0]?.length ?? 0) > max ? undefined : params?.[key]?.[0];
+
 /**
  * The `key=value` part of `#<tab>&<key>=<value>` (see `hashParams`). Null until the
  * address was read, so that a list asks once and with the filters it was opened with.

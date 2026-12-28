@@ -1,8 +1,9 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Layers, Plus, RefreshCw } from "lucide-react";
 import { fetchWithAuth } from "../../stores/auth";
 import PeripheralPolicyForm from "./PeripheralPolicyForm";
 import { FilterSelect } from "../shared/FilterSelect";
+import { flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { EmptyState } from "../shared/EmptyState";
 import { rowsIn } from "../security/readListBody";
@@ -10,7 +11,8 @@ import { formatDate } from "../../lib/dateTimeFormat";
 import { formatNumber } from "../../lib/i18n/format";
 import { navigateTo } from "../../lib/navigation";
 import { ActionError, runAction } from "../../lib/runAction";
-import { useHashParams } from "../../lib/useHashParams";
+import { markHistoryEntry } from "../../lib/replaceUrl";
+import { readChoice, readId, useHashParams } from "../../lib/useHashParams";
 import { surfaceSyncWarning } from "../dnsSecurity/syncWarning";
 import { RowOrganization, useShowRowOrganization } from "../security/RowOrganization";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
@@ -23,6 +25,11 @@ import { parseHashGrammar } from "../../lib/hashParams";
 
 /** The most policies one answer holds. */
 const MOST = 500;
+
+const CLASSES = ["storage", "all_usb", "bluetooth", "thunderbolt"] as const;
+const ACTIONS = ["allow", "block", "read_only", "alert"] as const;
+/** Set on the history entry of a policy that was opened from this list: closing it steps back to the list. */
+const OPENED_HERE = "peripheralPolicyOpenedFromList";
 
 interface PolicyList {
   policies: PeripheralPolicy[];
@@ -64,7 +71,11 @@ function OpenPolicy({ id, onClose }: { id: string; onClose: (refresh?: boolean) 
   const stored = useRead(storedPolicyUrl(id), readStoredPolicy);
   const opened = useRef<PeripheralPolicy | null>(null);
   opened.current ??= stored.data;
-  if (opened.current) return mayChange(opened.current) ? <PeripheralPolicyForm policy={opened.current} onClose={onClose} /> : null;
+  if (opened.current) {
+    return mayChange(opened.current)
+      ? <PeripheralPolicyForm policy={opened.current} onClose={onClose} />
+      : <p role="status" className="text-sm text-muted-foreground">{t("peripheralPoliciesList.partnerWideOnly", { policy: opened.current.name })}</p>;
+  }
   return stored.error && <ErrorState title={t("peripheralPoliciesList.openFailed")} onRetry={stored.reload} testId="peripheral-policy-open-error" />;
 }
 
@@ -79,10 +90,10 @@ export default function PeripheralPoliciesList() {
 
   // The filters and the open policy are in the address: `#policies&action=block&policy=<id>`.
   const [params, setParams] = useHashParams(PERIPHERAL_TABS);
-  const filterClass = params?.class?.[0] ?? "";
-  const filterAction = params?.action?.[0] ?? "";
-  const filterActive = params?.active?.[0] ?? "";
-  const openId = params?.policy?.[0] ?? null;
+  const filterClass = readChoice(params, "class", CLASSES) ?? "";
+  const filterAction = readChoice(params, "action", ACTIONS) ?? "";
+  const filterActive = readChoice(params, "active", ["true", "false"]) ?? "";
+  const openId = readId(params, "policy") ?? null;
   const search = new URLSearchParams();
   if (filterClass) search.set("deviceClass", filterClass);
   if (filterAction) search.set("action", filterAction);
@@ -100,9 +111,21 @@ export default function PeripheralPoliciesList() {
   const { register, leaveViewDialog } = useUnsavedForms({ view: `policies/${openId ?? ""}`, viewOf });
   const inList = read.data?.policies.some(({ id }) => id === openId);
 
+  const clicked = useRef<string | null>(null);
+  useEffect(() => {
+    if (openId && openId === clicked.current) markHistoryEntry({ [OPENED_HERE]: true });
+    if (openId) clicked.current = null;
+  }, [openId]);
+
   const handleFormClose = (refresh?: boolean) => {
     setCreating(false);
-    if (openId) setParams({ policy: null });
+    if (openId) {
+      const openedHere = Boolean((window.history.state as Record<string, unknown> | null)?.[OPENED_HERE]);
+      // At once: the form is gone before the step back is checked for unsaved ones.
+      flushSync(() => setParams({ policy: null }));
+      // The entry before this one is the list already: without this step the next Back would seem to do nothing.
+      if (openedHere) window.history.back();
+    }
     if (refresh) read.reload();
   };
 
@@ -227,6 +250,13 @@ export default function PeripheralPoliciesList() {
         </div>
       </div>
 
+      {/* Above the table: what it says of a policy that cannot be opened is not below 500 rows. */}
+      <UnsavedFormsContext.Provider value={register}>
+        {canWrite && openId
+          ? <OpenPolicy key={openId} id={openId} onClose={handleFormClose} />
+          : creating && <PeripheralPolicyForm key="new" onClose={handleFormClose} />}
+      </UnsavedFormsContext.Provider>
+
       {/* Table */}
       <ReadRegion
         read={read}
@@ -290,7 +320,7 @@ export default function PeripheralPoliciesList() {
                     <td className="px-4 py-3 font-medium">
                       <div className="flex items-center gap-2">
                         {mayChange(policy)
-                          ? <HashLink hash={policyHash(policy.id, window.location.hash)} className="text-primary hover:underline">{policy.name}</HashLink>
+                          ? <HashLink hash={policyHash(policy.id, window.location.hash)} onClick={(e) => { if (!e.metaKey && !e.ctrlKey && !e.shiftKey) clicked.current = policy.id; }} className="text-primary hover:underline">{policy.name}</HashLink>
                           : <span>{policy.name}</span>}
                         {policy.orgId === null && (
                           <span
@@ -379,11 +409,6 @@ export default function PeripheralPoliciesList() {
         )}
       </ReadRegion>
 
-      <UnsavedFormsContext.Provider value={register}>
-        {canWrite && openId
-          ? <OpenPolicy key={openId} id={openId} onClose={handleFormClose} />
-          : creating && <PeripheralPolicyForm key="new" onClose={handleFormClose} />}
-      </UnsavedFormsContext.Provider>
       {leaveViewDialog}
       {switching && (
         <ConfirmDialog

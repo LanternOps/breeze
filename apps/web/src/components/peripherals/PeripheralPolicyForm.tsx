@@ -113,6 +113,10 @@ export default function PeripheralPolicyForm({
 
   const entered = JSON.stringify([ownerScope, fleet.orgId, name, deviceClass, action, isActive, exceptions]);
   const [opened] = useState(entered);
+  const enteredExceptions = JSON.stringify(exceptions);
+  const [openedExceptions] = useState(enteredExceptions);
+  // The server keeps the stored list when none is sent: a colleague may have changed it since.
+  const sendExceptions = !isEdit || enteredExceptions !== openedExceptions;
   useUnsavedForm(entered !== opened);
   const guard = useDiscardGuard({ dirty: entered !== opened, busy: saving, onClose: () => onClose() });
 
@@ -121,7 +125,7 @@ export default function PeripheralPolicyForm({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     // An exception without any of the three matches nothing: said here, not dropped on the way.
-    const blank = exceptions.findIndex((ex) => !ex.vendor.trim() && !ex.product.trim() && !ex.serialNumber.trim());
+    const blank = !sendExceptions ? -1 : exceptions.findIndex((ex) => !ex.vendor.trim() && !ex.product.trim() && !ex.serialNumber.trim());
     if (blank !== -1) {
       setError(t("peripheralPolicyForm.exceptionBlank", { number: blank + 1 }));
       return;
@@ -134,14 +138,14 @@ export default function PeripheralPolicyForm({
       deviceClass,
       action,
       isActive,
-      exceptions: exceptions.map((ex) => ({
+      ...(sendExceptions ? { exceptions: exceptions.map((ex) => ({
         ...(ex.vendor.trim() ? { vendor: ex.vendor } : {}),
         ...(ex.product.trim() ? { product: ex.product } : {}),
         ...(ex.serialNumber.trim() ? { serialNumber: ex.serialNumber } : {}),
         allow: ex.allow,
         ...(ex.reason ? { reason: ex.reason } : {}),
         ...(ex.expiresAt ? { expiresAt: ex.expiresAt } : {}),
-      })),
+      })) } : {}),
     };
 
     if (isEdit) {

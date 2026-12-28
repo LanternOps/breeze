@@ -43,19 +43,6 @@
       "device": "Dispositivo",
       "policy": "Criterio"
     },
-    "allow": {
-      "named": "Consenti questa periferica: {{name}}",
-      "title": "Consentire {{name}}?",
-      "explain": "Viene aggiunta un’eccezione al criterio “{{policy}}”. Si applica a tutti i dispositivi coperti dal criterio.",
-      "explainPartnerWide": "Viene aggiunta un’eccezione al criterio “{{policy}}”, che copre tutte le organizzazioni. Si applica anche ai loro dispositivi.",
-      "partnerWideOnly": "Il criterio “{{policy}}” copre tutte le organizzazioni. Solo chi gestisce i criteri di tutte le organizzazioni può aggiungervi un’eccezione.",
-      "already": "“{{policy}}” consente già questa periferica. Gli eventi precedenti a quella modifica mostrano ancora ciò che è successo allora.",
-      "which": "Che cosa consentire",
-      "one": "Solo questa, in base al numero di serie ({{serial}})",
-      "model": "Tutte quelle di questa marca e modello ({{model}})",
-      "done": "{{name}} è ora consentito in “{{policy}}”",
-      "failed": "Impossibile aggiungere l’eccezione"
-    },
     "pagination": "Visualizzazione di {{from}}-{{to}} su {{total}}",
     "prev": "Prec.",
     "eventFilterLabel": "Tipo di evento"
@@ -95,6 +82,7 @@
     "createPolicy": "Crea criterio",
     "more": "Sono mostrati i primi {{shown}} criteri su {{total}}. Usa i filtri per trovare gli altri.",
     "notListed": "Il criterio aperto non è in questo elenco. Forse un filtro lo nasconde oppure è stato rimosso.",
+    "partnerWideOnly": "“{{policy}}” vale per tutte le organizzazioni. Solo chi gestisce i criteri di tutte le organizzazioni può modificarlo.",
     "openFailed": "Impossibile aprire il criterio",
     "empty": "Nessun criterio per periferiche trovato. Creane uno per iniziare.",
     "columns": {

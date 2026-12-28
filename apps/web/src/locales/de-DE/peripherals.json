@@ -43,19 +43,6 @@
       "device": "Gerät",
       "policy": "Richtlinie"
     },
-    "allow": {
-      "named": "Dieses Peripheriegerät zulassen: {{name}}",
-      "title": "{{name}} zulassen?",
-      "explain": "Dadurch wird der Richtlinie „{{policy}}“ eine Ausnahme hinzugefügt. Sie gilt auf allen Geräten, für die die Richtlinie gilt.",
-      "explainPartnerWide": "Dadurch wird der Richtlinie „{{policy}}“, die für alle Organisationen gilt, eine Ausnahme hinzugefügt. Sie gilt auch auf deren Geräten.",
-      "partnerWideOnly": "Die Richtlinie „{{policy}}“ gilt für alle Organisationen. Nur Personen, die Richtlinien für alle Organisationen verwalten, können ihr eine Ausnahme hinzufügen.",
-      "already": "„{{policy}}“ lässt dieses Peripheriegerät bereits zu. Ereignisse aus der Zeit vor dieser Änderung zeigen weiterhin, was damals geschah.",
-      "which": "Was zugelassen wird",
-      "one": "Nur dieses eine, anhand der Seriennummer ({{serial}})",
-      "model": "Jedes dieser Marke und dieses Modells ({{model}})",
-      "done": "{{name}} ist jetzt in „{{policy}}“ zugelassen",
-      "failed": "Die Ausnahme konnte nicht hinzugefügt werden"
-    },
     "pagination": "{{from}}–{{to}} von {{total}}",
     "prev": "Zurück",
     "eventFilterLabel": "Ereignistyp"
@@ -95,6 +82,7 @@
     "createPolicy": "Richtlinie erstellen",
     "more": "Es werden die ersten {{shown}} von {{total}} Richtlinien angezeigt. Mit den Filtern finden Sie die übrigen.",
     "notListed": "Die geöffnete Richtlinie steht nicht in dieser Liste. Möglicherweise blendet ein Filter sie aus, oder sie wurde entfernt.",
+    "partnerWideOnly": "„{{policy}}“ gilt für alle Organisationen. Nur Personen, die Richtlinien für alle Organisationen verwalten, können sie ändern.",
     "openFailed": "Die Richtlinie konnte nicht geöffnet werden",
     "empty": "Keine Peripheriegeräterichtlinien gefunden. Zunächst eine Richtlinie erstellen.",
     "columns": {

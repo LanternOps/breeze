@@ -43,19 +43,6 @@
       "device": "Cihaz",
       "policy": "Politika"
     },
-    "allow": {
-      "named": "Bu çevre birimine izin ver: {{name}}",
-      "title": "{{name}} için izin verilsin mi?",
-      "explain": "Bu işlem “{{policy}}” politikasına bir istisna ekler. İstisna, politikanın kapsadığı her cihazda geçerlidir.",
-      "explainPartnerWide": "Bu işlem, tüm kuruluşları kapsayan “{{policy}}” politikasına bir istisna ekler. İstisna onların cihazlarında da geçerlidir.",
-      "partnerWideOnly": "“{{policy}}” politikası tüm kuruluşları kapsar. Buna yalnızca tüm kuruluşların politikalarını yöneten biri istisna ekleyebilir.",
-      "already": "“{{policy}}” bu çevre birimine zaten izin veriyor. Bu değişiklikten önceki olaylar hâlâ o zaman olanı gösterir.",
-      "which": "Neye izin verilecek",
-      "one": "Yalnızca bu, seri numarasına göre ({{serial}})",
-      "model": "Bu marka ve modelin tümü ({{model}})",
-      "done": "{{name}} için artık “{{policy}}” politikasında izin var",
-      "failed": "İstisna eklenemedi"
-    },
     "pagination": "{{from}}–{{to}} / {{total}} gösteriliyor",
     "prev": "Önceki",
     "eventFilterLabel": "Olay türü"
@@ -95,6 +82,7 @@
     "createPolicy": "Politika Oluştur",
     "more": "{{total}} politikadan ilk {{shown}} tanesi gösteriliyor. Diğerlerini bulmak için filtreleri kullanın.",
     "notListed": "Açtığınız politika bu listede yok. Bir filtre onu gizliyor olabilir veya kaldırılmış olabilir.",
+    "partnerWideOnly": "“{{policy}}” tüm kuruluşlar için geçerlidir. Bunu yalnızca tüm kuruluşların politikalarını yöneten biri değiştirebilir.",
     "openFailed": "Politika açılamadı",
     "empty": "Çevre birimi politikası bulunamadı. Başlamak için bir tane oluşturun.",
     "columns": {
