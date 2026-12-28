@@ -1113,6 +1113,8 @@
     "rail": {
       "workersTitle": "Çalışanlar",
       "workersEmpty": "Çalışan uzman yok.",
+      "workersNoneRecent_one": "Son {{count}} etkinlikte uzman yok.",
+      "workersNoneRecent_other": "Son {{count}} etkinlikte uzman yok.",
       "allRuns": "Tüm çalıştırmalar",
       "details": "Ayrıntılar",
       "ended": "Bu yetki sona erdi; bu nedenle sorunları, çalışanları ve etkinlikleri artık gösterilmiyor.",
@@ -1222,6 +1224,16 @@
       "withheld": "Bu kuruluşun yalnızca bir bölümünü görüyorsunuz, bu nedenle burada onaylayamazsınız."
     },
     "openLink": "Aç",
+    "openSubject": {
+      "ticket": "Talebi aç",
+      "device": "Cihazı aç",
+      "alert": "Uyarıyı aç",
+      "site": "Konumu aç",
+      "quote": "Teklifi aç",
+      "invoice": "Faturayı aç",
+      "contract": "Sözleşmeyi aç"
+    },
+    "severalOrgs": "Birden fazla kuruluş",
     "useful": "Yararlı",
     "notUseful": "Yararlı değil",
     "feedbackNotePlaceholder": "Ne daha iyi olabilirdi? (isteğe bağlı)",

@@ -1113,6 +1113,8 @@
     "rail": {
       "workersTitle": "Trabajadores",
       "workersEmpty": "No hay especialistas en ejecución.",
+      "workersNoneRecent_one": "No hay especialistas en la última {{count}} actividad.",
+      "workersNoneRecent_other": "No hay especialistas en las últimas {{count}} actividades.",
       "allRuns": "Todas las ejecuciones",
       "details": "Detalles",
       "ended": "Este permiso terminó, así que sus alertas, trabajadores y actividad ya no se muestran.",
@@ -1222,6 +1224,16 @@
       "withheld": "Solo ves una parte de esta organización, por lo que no puedes reconocerlo aquí."
     },
     "openLink": "Abrir",
+    "openSubject": {
+      "ticket": "Abrir solicitud",
+      "device": "Abrir dispositivo",
+      "alert": "Abrir alerta",
+      "site": "Abrir sitio",
+      "quote": "Abrir cotización",
+      "invoice": "Abrir factura",
+      "contract": "Abrir contrato"
+    },
+    "severalOrgs": "Varias organizaciones",
     "useful": "Útil",
     "notUseful": "No útil",
     "feedbackNotePlaceholder": "¿Qué habría sido mejor? (opcional)",

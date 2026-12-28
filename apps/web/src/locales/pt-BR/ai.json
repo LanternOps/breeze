@@ -1113,6 +1113,8 @@
     "rail": {
       "workersTitle": "Executores",
       "workersEmpty": "Nenhum especialista em execução.",
+      "workersNoneRecent_one": "Nenhum especialista na última atividade ({{count}}).",
+      "workersNoneRecent_other": "Nenhum especialista nas últimas {{count}} atividades.",
       "allRuns": "Todas as execuções",
       "details": "Detalhes",
       "ended": "Esta permissão terminou, então seus alertas, executores e atividades não são mais exibidos.",
@@ -1222,6 +1224,16 @@
       "withheld": "Você vê apenas parte desta organização, então não pode reconhecer isto aqui."
     },
     "openLink": "Abrir",
+    "openSubject": {
+      "ticket": "Abrir chamado",
+      "device": "Abrir dispositivo",
+      "alert": "Abrir alerta",
+      "site": "Abrir local",
+      "quote": "Abrir orçamento",
+      "invoice": "Abrir fatura",
+      "contract": "Abrir contrato"
+    },
+    "severalOrgs": "Várias organizações",
     "useful": "Útil",
     "notUseful": "Não útil",
     "feedbackNotePlaceholder": "O que teria sido melhor? (opcional)",

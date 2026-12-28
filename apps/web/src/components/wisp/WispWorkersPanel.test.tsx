@@ -32,7 +32,7 @@ describe('WispWorkersPanel', () => {
     expect(rows[1]!.querySelector('a')).toBeNull();
     expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('Workers');
     expect(screen.getByText('All runs').closest('a')?.getAttribute('href')).toBe('/ai-agents/runs');
-    expect(h.fetch).toHaveBeenCalledWith('t1', null, 50);
+    expect(h.fetch).toHaveBeenCalledWith('t1', null, 100);
   });
 
   it('empty and error lines', async () => {
@@ -45,6 +45,32 @@ describe('WispWorkersPanel', () => {
     expect(await screen.findByTestId('wisp-workers-load-error')).toBeTruthy();
     expect(screen.queryByText('No specialists running.')).toBeNull();
     spy.mockRestore();
+  });
+
+  it('a specialist behind the newest activities is found, not reported as "No specialists running"', async () => {
+    h.fetch.mockImplementation(async (_t: string, cursor: string | null) => (cursor === null
+      ? { items: [mk('c', 'concern')], nextCursor: 'p2', current: null }
+      : { items: [mk('older', 'specialist', { runStatus: 'running' })], nextCursor: 'p3', current: null }));
+    render(<WispWorkersPanel threadId="t1" />);
+    expect(await screen.findByText('older')).toBeTruthy();
+    expect(screen.queryByTestId('wisp-workers-empty')).toBeNull();
+    expect(h.fetch.mock.calls.map((c) => c[1])).toEqual([null, 'p2']); // stops once one is found
+  });
+
+  it('says how far it looked when older activities were not read', async () => {
+    h.fetch.mockImplementation(async (_t: string, cursor: string | null) => ({
+      items: [mk(`c-${cursor}-1`, 'concern'), mk(`c-${cursor}-2`, 'brief')], nextCursor: `${cursor ?? 'p'}+`, current: null,
+    }));
+    render(<WispWorkersPanel threadId="t1" />);
+    expect((await screen.findByTestId('wisp-workers-empty')).textContent).toBe('No specialists in the last 6 activities.');
+    expect(screen.queryByText('No specialists running.')).toBeNull();
+    expect(h.fetch).toHaveBeenCalledTimes(3);
+  });
+
+  it('says "No specialists running" once every activity was read', async () => {
+    h.fetch.mockImplementation(async (_t: string, cursor: string | null) => ({ items: [mk(`c-${cursor}`, 'concern')], nextCursor: cursor ? null : 'p2', current: null }));
+    render(<WispWorkersPanel threadId="t1" />);
+    expect((await screen.findByTestId('wisp-workers-empty')).textContent).toBe('No specialists running.');
   });
 
   it('refetches when refreshKey changes and ignores the stale response', async () => {

@@ -1113,6 +1113,8 @@
     "rail": {
       "workersTitle": "Travailleurs",
       "workersEmpty": "Aucun spécialiste en cours.",
+      "workersNoneRecent_one": "Aucun spécialiste dans la dernière activité ({{count}}).",
+      "workersNoneRecent_other": "Aucun spécialiste dans les {{count}} dernières activités.",
       "allRuns": "Toutes les exécutions",
       "details": "Détails",
       "ended": "Cette autorisation est terminée; ses préoccupations, travailleurs et activités ne sont donc plus affichés.",
@@ -1222,6 +1224,16 @@
       "withheld": "Vous ne voyez qu’une partie de cette organisation; vous ne pouvez pas en prendre connaissance ici."
     },
     "openLink": "Ouvrir",
+    "openSubject": {
+      "ticket": "Ouvrir le billet",
+      "device": "Ouvrir l’appareil",
+      "alert": "Ouvrir l’alerte",
+      "site": "Ouvrir l’emplacement",
+      "quote": "Ouvrir la soumission",
+      "invoice": "Ouvrir la facture",
+      "contract": "Ouvrir le contrat"
+    },
+    "severalOrgs": "Plusieurs organisations",
     "useful": "Utile",
     "notUseful": "Pas utile",
     "feedbackNotePlaceholder": "Qu'est-ce qui aurait été mieux ? (facultatif)",

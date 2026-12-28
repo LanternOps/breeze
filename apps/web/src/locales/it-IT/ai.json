@@ -1113,6 +1113,8 @@
     "rail": {
       "workersTitle": "Worker",
       "workersEmpty": "Nessuno specialista in esecuzione.",
+      "workersNoneRecent_one": "Nessuno specialista nell’ultima attività ({{count}}).",
+      "workersNoneRecent_other": "Nessuno specialista nelle ultime {{count}} attività.",
       "allRuns": "Tutte le esecuzioni",
       "details": "Dettagli",
       "ended": "Questa autorizzazione è terminata, quindi le sue segnalazioni, i worker e le attività non vengono più mostrati.",
@@ -1222,6 +1224,16 @@
       "withheld": "Vedi solo una parte di questa organizzazione, quindi non puoi confermarlo da qui."
     },
     "openLink": "Apri",
+    "openSubject": {
+      "ticket": "Apri richiesta",
+      "device": "Apri dispositivo",
+      "alert": "Apri avviso",
+      "site": "Apri sede",
+      "quote": "Apri preventivo",
+      "invoice": "Apri fattura",
+      "contract": "Apri contratto"
+    },
+    "severalOrgs": "Più organizzazioni",
     "useful": "Utile",
     "notUseful": "Non utile",
     "feedbackNotePlaceholder": "Cosa sarebbe stato meglio? (facoltativo)",

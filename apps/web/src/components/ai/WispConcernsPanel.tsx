@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } fr
 import { useTranslation } from 'react-i18next';
 import { ThumbsDown, ThumbsUp } from 'lucide-react';
 import { CONCERN_FEEDBACK_NOTE_MAX, CONCERN_KIND_TO_ENTITY_KIND, CONCERN_SEVERITIES, foldedUnderRollup } from '@breeze/shared';
-import type { Concern, ConcernProposal, ConcernSeverity, ConcernStatus, WispNeedsYouCount } from '@breeze/shared';
+import type { Concern, ConcernProposal, ConcernSeverity, ConcernStatus, ConcernSubjectKind, PermissionResource, WispNeedsYouCount } from '@breeze/shared';
 import {
   dismissWispConcern,
   feedbackWispConcern,
@@ -11,8 +11,11 @@ import {
   snoozeWispConcern,
 } from '../../lib/wispConcernsApi';
 import { ActionError } from '@/lib/runAction';
+import { usePermissions } from '@/lib/permissions';
+import { EntityLink, type EntityKind } from '@/components/shared/EntityLink';
 import { showToast } from '@/components/shared/Toast';
 import { useAiStore } from '@/stores/aiStore';
+import { useOrgStore } from '@/stores/orgStore';
 import { formatRelativeTime } from '@/lib/utils';
 import { parseConcernProposal } from '@/lib/wispConcernProposal';
 import { wispAttemptSentence } from '@/lib/wispAttemptSentence';
@@ -35,6 +38,20 @@ const SEVERITY_DOT: Record<ConcernSeverity, string> = {
   medium: 'bg-amber-500',
   low: 'bg-sky-500',
   info: 'bg-muted-foreground',
+};
+
+/**
+ * Subjects with a record page, and the permission its read asks for. An
+ * organization is linked by its name; an incident is the concern itself.
+ */
+const SUBJECT_RECORD: Partial<Record<ConcernSubjectKind, { kind: EntityKind; resource: PermissionResource }>> = {
+  ticket: { kind: 'ticket', resource: 'tickets' },
+  device: { kind: 'device', resource: 'devices' },
+  alert: { kind: 'alert', resource: 'alerts' },
+  site: { kind: 'site', resource: 'sites' },
+  quote: { kind: 'quote', resource: 'quotes' },
+  invoice: { kind: 'invoice', resource: 'invoices' },
+  contract: { kind: 'contract', resource: 'contracts' },
 };
 
 /** The concern as the chat draft quotes it: one line, cut at a word. */
@@ -102,6 +119,9 @@ export function WispConcernsPanel({
   reviewConcernIds?: readonly string[] | null;
 }) {
   const { t } = useTranslation('ai');
+  const { can } = usePermissions();
+  const organizations = useOrgStore((s) => s.organizations);
+  const orgNames = useMemo(() => new Map((organizations ?? []).map((o) => [o.id, o.name])), [organizations]);
   const [concerns, setConcerns] = useState<Concern[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -355,6 +375,8 @@ export function WispConcernsPanel({
     // has nothing to link.
     const entityKind = chatOnThisGrant ? CONCERN_KIND_TO_ENTITY_KIND[c.subject.kind] : undefined;
     const label = discussLabel(c.summary);
+    const orgName = c.orgId ? orgNames.get(c.orgId) : undefined;
+    const record = SUBJECT_RECORD[c.subject.kind];
     // #12956: what became of Wisp's proposal. "Review approval" only while a
     // person is asked AND the server still hands out the approval link (it
     // withholds it for another org's intent or a partner-level concern).
@@ -385,6 +407,19 @@ export function WispConcernsPanel({
           </span>
         </button>
         <div className="mt-1 flex flex-wrap items-center gap-x-2 pl-3.5 text-[11px] text-muted-foreground">
+          <span className="min-w-0 max-w-full" data-testid="wisp-concern-org">
+            {c.orgId && orgName && can('organizations', 'read')
+              ? <EntityLink kind="org" id={c.orgId} name={orgName} tone="muted" />
+              : c.orgId ? (orgName ?? t('aiConversationMove.anotherOrg')) : t('wispConcerns.severalOrgs')}
+          </span>
+          {record && can(record.resource, 'read') && (
+            <EntityLink
+              kind={record.kind}
+              id={c.subject.id}
+              name={t(/* i18n-dynamic */ `wispConcerns.openSubject.${c.subject.kind}`)}
+              testId={`wisp-concern-open-${c.id}`}
+            />
+          )}
           <span>{formatRelativeTime(created)}</span>
           {!live && <span data-testid="wisp-concern-status">{t(/* i18n-dynamic */ `wispConcerns.${c.status}`)}</span>}
           {quiet && (
