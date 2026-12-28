@@ -1489,7 +1489,9 @@
       "correctsAction": "Corrects the entry: {{action}}",
       "showCorrecting": "Show the correcting entry",
       "showCorrected": "Show the corrected entry",
-      "loadFailed": "The other entry could not be loaded."
+      "loadFailed": "The other entry could not be loaded.",
+      "totalWithCorrected_one": "{{total}}, {{count}} corrected",
+      "totalWithCorrected_other": "{{total}}, {{count}} corrected"
     },
     "auditLogViewer": {
       "title": "Audit Trail",

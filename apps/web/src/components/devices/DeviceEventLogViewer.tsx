@@ -28,12 +28,18 @@ import {
 import { formatDateTime as formatUserDateTime } from "@/lib/dateTimeFormat";
 import { formatTimeAgo } from "@/lib/formatTime";
 import { useActivityTitle } from "./activityTitle";
+import {
+  AuditCorrectionMark,
+  AuditCorrectsNote,
+  useAuditCorrectionText,
+  type AuditCorrectionFields,
+} from "../audit/AuditCorrectionMark";
 import { formatNumber } from "@/lib/i18n/format";
 import { fetchWithAuth } from "../../stores/auth";
 import { useTranslation } from "react-i18next";
 import "../../lib/i18n";
 
-type ActivityEntry = {
+type ActivityEntry = AuditCorrectionFields & {
   id: string;
   timestamp: string;
   action: string;
@@ -154,6 +160,10 @@ const unknownResultConfig = {
   badge: "border-gray-400/30 bg-gray-400/10 text-gray-600",
 };
 
+// A correcting entry carries the result `failure`, which is about the entry it
+// corrects. It has no result badge, no failure colours and no word "Failed".
+const correctingResultConfig = { dot: "bg-warning", badge: "" };
+
 const initiatedByConfig: Record<
   string,
   { icon: typeof User; color: string }
@@ -234,6 +244,7 @@ export default function DeviceEventLogViewer({
 }: DeviceEventLogViewerProps) {
   const { t } = useTranslation("devices");
   const activityTitle = useActivityTitle();
+  const correctionText = useAuditCorrectionText();
   const [activities, setActivities] = useState<ActivityEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<LoadError | null>(null);
@@ -472,18 +483,21 @@ export default function DeviceEventLogViewer({
             {activities.map((activity) => {
               const isExpanded = expandedId === activity.id;
               const relTime = recentTime(activity.timestamp);
-              const rc =
-                resultConfig[activity.result] ??
-                unknownResultConfig;
+              const { correction, corrects } = activity;
+              const rc = corrects
+                ? correctingResultConfig
+                : (resultConfig[activity.result] ?? unknownResultConfig);
               // A result this page does not know is shown as sent, never as "Success" (#4223).
-              const resultLabel = t(/* i18n-dynamic */ `recordWords.result.${activity.result}`, { defaultValue: activity.result });
+              const resultLabel = corrects
+                ? correctionText.label(corrects.outcome)
+                : t(/* i18n-dynamic */ `recordWords.result.${activity.result}`, { defaultValue: activity.result });
               const cc =
                 categoryConfig[activity.category] ?? categoryConfig.system;
               const categoryLabel = t(/* i18n-dynamic */ `recordWords.category.${categoryConfig[activity.category] ? activity.category : "system"}`);
               const CatIcon = cc.icon;
 
               return (
-                <div key={activity.id} className="group">
+                <div key={activity.id} data-testid="event-log-row" className="group">
                   <button
                     type="button"
                     onClick={() =>
@@ -505,6 +519,14 @@ export default function DeviceEventLogViewer({
                           <p className="text-sm font-medium leading-snug">
                             {activityTitle(activity)}
                           </p>
+                          {correction && (
+                            <AuditCorrectionMark
+                              outcome={correction.outcome}
+                              sentence={correctionText.sentence(correction)}
+                              className="mt-1"
+                            />
+                          )}
+                          {corrects && <AuditCorrectsNote corrects={corrects} className="mt-0.5" />}
                           <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
                             <span className="flex items-center gap-1">
                               <Clock className="h-3 w-3" />
@@ -524,7 +546,8 @@ export default function DeviceEventLogViewer({
                               {activity.actor.name}
                             </span>
 
-                            {activity.result === "failure" &&
+                            {!corrects &&
+                              activity.result === "failure" &&
                               activity.errorMessage && (
                                 <span className="flex items-center gap-1 text-red-600">
                                   <XCircle className="h-3 w-3" />
@@ -566,7 +589,7 @@ export default function DeviceEventLogViewer({
                           </span>
 
                           {/* Result badge */}
-                          {activity.result !== "success" && (
+                          {!corrects && activity.result !== "success" && (
                             <span
                               data-testid={`event-log-result-badge-${activity.id}`}
                               className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-medium ${rc.badge}`}
@@ -600,7 +623,7 @@ export default function DeviceEventLogViewer({
                             <span className="font-medium text-muted-foreground">
                               {t("deviceEventLogViewer.result")}
                             </span>
-                            <p className="mt-0.5 flex items-center gap-1.5">
+                            <p data-testid="event-log-detail-result" className="mt-0.5 flex items-center gap-1.5">
                               <span
                                 className={`inline-block h-1.5 w-1.5 rounded-full ${rc.dot}`}
                               />
@@ -673,7 +696,16 @@ export default function DeviceEventLogViewer({
                           </div>
                         </div>
 
-                        {activity.errorMessage && (
+                        {corrects && activity.errorMessage && (
+                          <p
+                            data-testid="event-log-correction-sentence"
+                            className="wrap-break-word rounded-md border border-warning/30 bg-background p-2 text-xs text-muted-foreground"
+                          >
+                            {activity.errorMessage}
+                          </p>
+                        )}
+
+                        {!corrects && activity.errorMessage && (
                           <div>
                             <span className="text-xs font-medium text-red-600">
                               {t("deviceEventLogViewer.error")}

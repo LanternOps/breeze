@@ -1,7 +1,17 @@
 import { useTranslation } from 'react-i18next';
 import { TriangleAlert } from 'lucide-react';
+import { useAuditActionFormatter } from '@/lib/auditFormat';
 import { cn } from '@/lib/utils';
 import type { AuditCorrection } from './AuditLogDetail';
+
+/** On a correcting entry: the entry it corrects, and how that entry's request ended. */
+export type AuditCorrects = { id: string; action: string; outcome: AuditCorrection['outcome'] };
+
+/** Both directions, as the API sends them on an audit entry. An older server sends neither. */
+export type AuditCorrectionFields = {
+  correction?: AuditCorrection | null;
+  corrects?: AuditCorrects | null;
+};
 
 /** The words for an entry that a later entry corrects. They speak of the request, never of the action. */
 export function useAuditCorrectionText() {
@@ -37,5 +47,16 @@ export function AuditCorrectionMark({ outcome, sentence, className }: {
       <span aria-hidden={sentence ? 'true' : undefined}>{text.label(outcome)}</span>
       {sentence && <span className="sr-only">{sentence}</span>}
     </span>
+  );
+}
+
+/** On a correcting entry: which entry it corrects. Stands where another row would say how it ended. */
+export function AuditCorrectsNote({ corrects, className }: { corrects: AuditCorrects; className?: string }) {
+  const { t } = useTranslation('admin');
+  const formatAuditAction = useAuditActionFormatter();
+  return (
+    <p data-testid="audit-corrects-note" className={cn('wrap-break-word text-xs font-medium text-warning-ink', className)}>
+      {t('audit.correction.correctsAction', { action: formatAuditAction(corrects.action) })}
+    </p>
   );
 }
