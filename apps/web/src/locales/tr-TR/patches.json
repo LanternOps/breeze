@@ -99,7 +99,7 @@
       "thirdParty": "3. Taraf",
       "critical": "Kritik",
       "lastActivity": "Son Etkinlik",
-      "lastInstalled": "Son yüklenen yama",
+      "lastInstalled": "Son yama kurulumu",
       "reboot": "Yeniden başlat"
     },
     "status": {
@@ -122,6 +122,7 @@
     },
     "activity": {
       "never": "Hiçbir zaman",
+      "neverHint": "Tarihi olan bir yama kurulumu kaydı yok",
       "noActivity": "Hiçbir aktivite kaydedilmedi",
       "installed": "Yüklendi {{time}}",
       "scanned": "Tarandı {{time}}",

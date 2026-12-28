@@ -185,6 +185,7 @@ describe('PatchComplianceDeviceList on the shared device list', () => {
       expect(cellOf(1)).toHaveTextContent(/^3d ago$/);
       expect(cellOf(1)).toHaveAttribute('title', formatDateTime(INSTALLED));
       expect(cellOf(2)).toHaveTextContent(/^Never$/);
+      expect(cellOf(2)).toHaveAttribute('title', 'No patch installation with a date on record');
       // Last Activity keeps its own text.
       expect(screen.getAllByTestId(`compliance-${uuid(1)}-activity`)[0]).toHaveTextContent('Scanned 2h ago');
     });

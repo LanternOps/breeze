@@ -122,6 +122,7 @@
     },
     "activity": {
       "never": "Never",
+      "neverHint": "No patch installation with a date on record",
       "noActivity": "No activity recorded",
       "installed": "Installed {{time}}",
       "scanned": "Scanned {{time}}",

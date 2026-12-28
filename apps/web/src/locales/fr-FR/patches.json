@@ -99,7 +99,7 @@
       "thirdParty": "Troisième Parti",
       "critical": "Critique",
       "lastActivity": "Dernière activité",
-      "lastInstalled": "Dernier correctif installé",
+      "lastInstalled": "Dernière installation de correctifs",
       "reboot": "Redémarrage"
     },
     "status": {
@@ -122,6 +122,7 @@
     },
     "activity": {
       "never": "Jamais",
+      "neverHint": "Aucune installation de correctif datée enregistrée",
       "noActivity": "Aucune activité enregistrée",
       "installed": "Installé {{time}}",
       "scanned": "Numérisé {{time}}",

@@ -93,12 +93,16 @@ describe('Last patch installed column (#15498)', () => {
   it('draws a dash without patch data: no projection, another class, or never scanned', () => {
     expect(text(row(null))).toBe('-');
     expect(text(row({ lastInstalledAt: null, compliant: null }, 'network'))).toBe('-');
-    expect(text(row({ lastInstalledAt: null, compliant: null }))).toBe('-');
+    expect(text(row({ lastInstalledAt: null, lastScannedAt: null, pending: 0, compliant: null }))).toBe('-');
+    // A stale container image alone makes a device non-compliant without any patch scan.
+    expect(text(row({ lastInstalledAt: null, lastScannedAt: null, pending: 0, staleImages: 1, compliant: false }))).toBe('-');
   });
 
   it('draws Never for a scanned device without an install, and the time of an install in any case', () => {
-    expect(text(row({ lastInstalledAt: null, compliant: true }))).toBe('Never');
-    expect(text(row({ lastInstalledAt: null, compliant: false }))).toBe('Never');
+    // A clean scan can leave no scan time, and an outstanding patch is patch data by itself.
+    expect(text(row({ lastInstalledAt: null, lastScannedAt: null, pending: 0, compliant: true }))).toBe('Never');
+    expect(text(row({ lastInstalledAt: null, lastScannedAt: null, pending: 2, compliant: false }))).toBe('Never');
+    expect(text(row({ lastInstalledAt: null, lastScannedAt: ISO, pending: 0, staleImages: 1, compliant: false }))).toBe('Never');
     expect(text(row({ lastInstalledAt: new Date(Date.now() - 2 * 3_600_000).toISOString(), compliant: null }))).toBe('2h ago');
   });
 });

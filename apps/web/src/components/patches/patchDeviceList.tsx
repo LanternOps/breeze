@@ -224,19 +224,27 @@ function rebootCell(row: DeviceRow, t: T): ReactNode {
   );
 }
 
+/**
+ * No patch data at all: never scanned, or known only for a stale container
+ * image, which makes a device non-compliant without a patch scan.
+ */
+function hasNoPatchData(patch: DeviceListPatchProjection): boolean {
+  if (patch.lastInstalledAt !== null || patch.lastScannedAt !== null || patch.pending > 0) return false;
+  return patch.compliant !== true;
+}
+
 function lastInstalledCell(row: DeviceRow, t: T): ReactNode {
   const patch = patchProjection(row);
-  // A device that never sent a patch scan has no patch data: "Never" would claim more than is known.
-  if (!patch || (patch.lastInstalledAt === null && patch.compliant === null)) return dash;
+  if (!patch || hasNoPatchData(patch)) return dash;
+  const installed = patch.lastInstalledAt;
   return (
     <span
       className="whitespace-nowrap text-xs text-muted-foreground"
-      title={patch.lastInstalledAt === null ? undefined : formatDateTime(patch.lastInstalledAt)}
+      // The value covers dated installs only: not every source records a date.
+      title={installed === null ? t('patches:patchComplianceView.activity.neverHint') : formatDateTime(installed)}
       data-testid={`compliance-${row.id}-last-installed`}
     >
-      {patch.lastInstalledAt === null
-        ? t('patches:patchComplianceView.activity.never')
-        : formatPatchRelativeTime(patch.lastInstalledAt, t)}
+      {installed === null ? t('patches:patchComplianceView.activity.never') : formatPatchRelativeTime(installed, t)}
     </span>
   );
 }
