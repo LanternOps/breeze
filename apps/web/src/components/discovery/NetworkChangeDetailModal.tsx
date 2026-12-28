@@ -58,9 +58,12 @@ export default function NetworkChangeDetailModal({
   }, [event]);
 
   const linkPart = useRef<HTMLDivElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
   const eventId = event?.id;
   useEffect(() => {
-    if (open && startAtLink && eventId) linkPart.current?.focus();
+    if (!open || !eventId) return;
+    // Not the asset link of the title, which comes first: Enter right after opening would leave the page.
+    (startAtLink ? linkPart : closeButton).current?.focus();
   }, [open, startAtLink, eventId]);
 
   const selectedDeviceLabel = useMemo(() => {
@@ -137,6 +140,7 @@ export default function NetworkChangeDetailModal({
             </p>
           </div>
           <button
+            ref={closeButton}
             type="button"
             onClick={onClose}
             className="rounded-md border px-2 py-1 text-xs font-medium text-muted-foreground hover:text-foreground"
