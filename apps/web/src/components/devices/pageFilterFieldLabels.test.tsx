@@ -26,6 +26,7 @@ import { antivirusFilterFields } from '../security/antivirusDeviceList';
 import { threatFilterFields } from '../security/threatFilterCatalog';
 import { NOT_REPORTED_CONDITION } from '../security/securityDeviceList';
 import { onedriveFilterFields } from '../onedrive/onedriveDeviceList';
+import { organizationFilterFields } from '../organizations/board/organizationFilterCatalog';
 import { vendorUpdatesFilterFields } from '../patches/vendorUpdatesList';
 import { patchFilterFields } from '../patches/patchDeviceList';
 import { patchListFilterFields } from '../patches/patchListFilterCatalog';
@@ -69,6 +70,7 @@ const FACTORIES: Record<string, { factory: Factory; ns: string }> = {
   antivirusFilterFields: { factory: antivirusFilterFields, ns: 'security' },
   threatFilterFields: { factory: threatFilterFields, ns: 'security' },
   onedriveFilterFields: { factory: onedriveFilterFields, ns: 'common' },
+  organizationFilterFields: { factory: organizationFilterFields, ns: 'organizations' },
   vendorUpdatesFilterFields: { factory: vendorUpdatesFilterFields, ns: 'patches' },
   patchFilterFields: { factory: patchFilterFields, ns: 'patches' },
   patchListFilterFields: { factory: patchListFilterFields, ns: 'patches' },

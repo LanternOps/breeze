@@ -56,6 +56,13 @@ vi.mock('../db/schema', () => ({
     id: 'id',
     subnet: 'subnet',
   },
+  discoveredAssets: {
+    id: 'asset_id',
+    orgId: 'asset_org_id',
+    siteId: 'asset_site_id',
+    ipAddress: 'asset_ip_address',
+    macAddress: 'asset_mac_address',
+  },
   sites: {
     id: 'id',
     orgId: 'org_id',
@@ -157,6 +164,32 @@ describe('networkChange routes', () => {
   // ----------------------------------------------------------------
 
   describe('GET /changes', () => {
+    /** What the list gives for one change at 192.168.1.50 when the assets with its address are these. */
+    async function assetIdFor(assets: Array<Record<string, unknown>>) {
+      const readAssets = vi.fn().mockResolvedValue(assets);
+      const rows = [{ event: makeEvent(), baselineSubnet: null }];
+      const chain: any = { then: (done: (value: unknown) => unknown) => Promise.resolve(rows).then(done) };
+      for (const key of ['leftJoin', 'where', 'orderBy', 'limit', 'offset']) chain[key] = vi.fn(() => chain);
+      vi.mocked(db.select)
+        .mockReturnValueOnce({ from: () => ({ where: async () => [{ count: 1 }] }) } as any)
+        .mockReturnValueOnce({ from: () => chain } as any)
+        .mockReturnValueOnce({ from: () => ({ where: readAssets }) } as any);
+      const res = await app.request(`/changes?orgId=${ORG_ID}`, { headers: { Authorization: 'Bearer token' } });
+      expect(res.status).toBe(200);
+      return (await res.json()).data[0].assetId;
+    }
+    const asset = (over: Record<string, unknown> = {}) => ({
+      id: 'asset-1', orgId: ORG_ID, siteId: SITE_ID, ipAddress: '192.168.1.50', macAddress: null, ...over,
+    });
+
+    it('carries the asset that has its address, and none when several have it', async () => {
+      expect(await assetIdFor([asset()])).toBe('asset-1');
+      expect(await assetIdFor([asset(), asset({ id: 'asset-2' })])).toBeNull();
+      expect(await assetIdFor([asset({ siteId: 'another-site' })])).toBeNull();
+      expect(await assetIdFor([asset({ macAddress: '00:00:00:00:00:01' })])).toBeNull();
+      expect(await assetIdFor([])).toBeNull();
+    });
+
     it('should list change events for the org', async () => {
       const events = [makeEvent()];
       vi.mocked(db.select)
@@ -181,7 +214,9 @@ describe('networkChange routes', () => {
               }),
             }),
           }),
-        } as any);
+        } as any)
+        // the assets at those addresses
+        .mockReturnValueOnce({ from: () => ({ where: async () => [] }) } as any);
 
       const res = await app.request(`/changes?orgId=${ORG_ID}`, {
         method: 'GET',
