@@ -1,14 +1,15 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
-import '@/lib/i18n';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { i18n, loadLocale } from '@/lib/i18n';
 import CustomFieldsPage from './CustomFieldsPage';
 
+const session = vi.hoisted(() => ({ permissions: [] as { resource: string; action: string }[] }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   registerOrgIdProvider: vi.fn(),
   useAuthStore: Object.assign(
-    (selector: (s: { user: { canManagePartnerWide?: boolean } }) => unknown) =>
-      selector({ user: {} }),
+    (selector: (s: { user: unknown }) => unknown) =>
+      selector({ user: { permissions: session.permissions } }),
     { getState: () => ({ tokens: null }) },
   ),
 }));
@@ -40,6 +41,22 @@ function customField(overrides: Record<string, unknown> = {}) {
     ...overrides
   };
 }
+
+const table = () => within(screen.getByTestId('custom-fields-table'));
+const rowIds = () => screen.queryAllByTestId(/^custom-fields-table-row-/).map((el) => el.getAttribute('data-testid')!.replace('custom-fields-table-row-', ''));
+const openEdit = async (id = 'f1') => {
+  fireEvent.click(within(await screen.findByTestId(`custom-fields-table-row-${id}`)).getByRole('button', { name: 'Edit' }));
+  await screen.findByRole('dialog');
+};
+const search = (value: string) => {
+  const box = screen.getByTestId('custom-field-search');
+  fireEvent.change(box, { target: { value } });
+  fireEvent.keyDown(box, { key: 'Enter' });
+};
+beforeEach(() => {
+  window.location.hash = '';
+  window.localStorage.clear();
+});
 
 describe('CustomFieldsPage type filter select accessible name (#7156)', () => {
   beforeEach(() => {
@@ -123,7 +140,7 @@ describe('CustomFieldsPage script-write toggle', () => {
 
     render(<CustomFieldsPage />);
 
-    fireEvent.click(await screen.findByTitle('Edit'));
+    await openEdit();
     // The toggle should already be checked, seeded from field.scriptWrite.
     expect(screen.getByTestId('custom-field-script-write')).toBeChecked();
 
@@ -151,7 +168,7 @@ describe('CustomFieldsPage script-write toggle', () => {
 
     render(<CustomFieldsPage />);
 
-    fireEvent.click(await screen.findByTitle('Edit'));
+    await openEdit();
     fireEvent.click(screen.getByTestId('custom-field-script-write'));
     expect(screen.getByTestId('custom-field-script-write')).not.toBeChecked();
 
@@ -174,24 +191,11 @@ describe('CustomFieldsPage script-write toggle', () => {
     expect(body.scriptWrite).toBe(false);
   });
 
-  it('renders the Script write badge only for fields with scriptWrite:true', async () => {
-    mockedFetchWithAuth.mockResolvedValue(
-      jsonResponse({
-        data: [
-          customField({ id: 'f1', fieldKey: 'ram_slot_type', scriptWrite: true }),
-          customField({ id: 'f2', fieldKey: 'asset_tag', scriptWrite: false })
-        ]
-      })
-    );
-
+  it('says Yes under Script write only for fields with scriptWrite:true', async () => {
+    mockedFetchWithAuth.mockResolvedValue(jsonResponse({ data: [customField({ scriptWrite: true }), customField({ id: 'f2', name: 'Asset tag', fieldKey: 'asset_tag' })] }));
     render(<CustomFieldsPage />);
-
-    const rows = await screen.findAllByRole('row');
-    // rows[0] is the header row; data rows follow in list order.
-    const [, ramRow, assetRow] = rows;
-
-    expect(ramRow).toHaveTextContent('Script write');
-    expect(assetRow).not.toHaveTextContent('Script write');
+    expect(await screen.findByTestId('custom-fields-table-row-f1')).toHaveTextContent('Yes');
+    expect(screen.getByTestId('custom-fields-table-row-f2')).not.toHaveTextContent('Yes');
   });
 });
 
@@ -247,7 +251,7 @@ describe('CustomFieldsPage dropdown choice value auto-fill (#9677)', () => {
       })
     );
     render(<CustomFieldsPage />);
-    fireEvent.click(await screen.findByTitle('Edit'));
+    await openEdit();
 
     const labels = screen.getAllByPlaceholderText('Label');
     const values = screen.getAllByPlaceholderText('Value') as HTMLInputElement[];
@@ -287,21 +291,20 @@ describe('CustomFieldsPage reading and searching', () => {
 
     mockedFetchWithAuth.mockResolvedValue(jsonResponse({ data: rows }));
     fireEvent.click(screen.getByTestId('custom-fields-error-retry'));
-    expect(await screen.findByText('Building')).toBeInTheDocument();
+    expect((await screen.findAllByText('Building'))[0]).toBeInTheDocument();
     expect(screen.queryByTestId('custom-fields-error')).toBeNull();
   });
 
   it('typing in the search filters the loaded fields and keeps the box', async () => {
     mockedFetchWithAuth.mockResolvedValue(jsonResponse({ data: rows }));
     render(<CustomFieldsPage />);
-    await screen.findByText('Building');
+    await screen.findAllByText('Building');
     const box = screen.getByTestId('custom-field-search');
     box.focus();
-    fireEvent.change(box, { target: { value: 'buil' } });
+    search('buil');
     expect(screen.getByTestId('custom-field-search')).toBe(box);
     expect(document.activeElement).toBe(box);
-    expect(screen.queryByText('RAM slot type')).toBeNull();
-    expect(screen.getByText('Building')).toBeInTheDocument();
+    expect(rowIds()).toEqual(['f2']);
     expect(mockedFetchWithAuth).toHaveBeenCalledTimes(1);
   });
 });
@@ -318,7 +321,7 @@ describe('CustomFieldsPage rules of a field', () => {
   it('shows the minimum length beside the maximum, and saves it', async () => {
     mockedFetchWithAuth.mockResolvedValue(jsonResponse({ data: [customField({ options: { minLength: 3, maxLength: 6 } })] }));
     render(<CustomFieldsPage />);
-    fireEvent.click(await screen.findByTitle('Edit'));
+    await openEdit();
     const min = screen.getByLabelText('Min Length (optional)');
     expect(min).toHaveValue(3);
     fireEvent.change(min, { target: { value: '7' } });
@@ -334,7 +337,7 @@ describe('CustomFieldsPage rules of a field', () => {
       data: [customField({ type: 'dropdown', options: { choices: [{ label: 'Gold', value: 'gold' }, { label: 'Silver', value: 'silver' }] } })],
     }));
     render(<CustomFieldsPage />);
-    fireEvent.click(await screen.findByTitle('Edit'));
+    await openEdit();
     fireEvent.change(screen.getAllByPlaceholderText('Value')[1]!, { target: { value: ' ' } });
     fireEvent.click(screen.getByTestId('custom-field-submit'));
     expect(await screen.findByText('Dropdown fields need at least 2 choices with a label and a value')).toBeInTheDocument();
@@ -363,7 +366,7 @@ describe('CustomFieldsPage words and dialogs', () => {
 
   it('asks before a typed field is dropped, and closes at once without typing', async () => {
     render(<CustomFieldsPage />);
-    await screen.findByText('RAM slot type');
+    await screen.findAllByText('RAM slot type');
     fireEvent.click(screen.getByTestId('custom-field-add'));
     fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
     await waitFor(() => expect(screen.queryByTestId('custom-field-name')).not.toBeInTheDocument());
@@ -379,7 +382,7 @@ describe('CustomFieldsPage words and dialogs', () => {
   it('asks before another page is opened over a typed field', async () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
     render(<CustomFieldsPage />);
-    await screen.findByText('RAM slot type');
+    await screen.findAllByText('RAM slot type');
     fireEvent.click(screen.getByTestId('custom-field-add'));
     fireEvent.change(screen.getByTestId('custom-field-name'), { target: { value: 'Asset tag' } });
     const leave = new Event('astro:before-preparation', { cancelable: true });
@@ -391,12 +394,68 @@ describe('CustomFieldsPage words and dialogs', () => {
 
   it('asks before a field is deleted, and stays open with the reason when that is refused', async () => {
     render(<CustomFieldsPage />);
-    await screen.findByText('RAM slot type');
-    fireEvent.click(screen.getByTestId('custom-field-delete'));
-    expect(screen.getByTestId('custom-field-delete-dialog')).toHaveTextContent('RAM slot type');
+    await screen.findAllByText('RAM slot type');
+    fireEvent.click(table().getByRole('button', { name: 'Actions for RAM slot type' }));
+    fireEvent.click(await screen.findByTestId('custom-fields-action-delete-f1'));
+    expect(await screen.findByTestId('custom-field-delete-dialog')).toHaveTextContent('RAM slot type');
     mockedFetchWithAuth.mockResolvedValueOnce({ ok: false, status: 403, json: async () => ({ error: 'Not allowed here' }) } as Response);
     fireEvent.click(screen.getByTestId('custom-field-delete-confirm'));
     expect(await screen.findByRole('alert')).toHaveTextContent('Not allowed here');
     expect(mockedFetchWithAuth).toHaveBeenCalledWith('/custom-fields/f1', { method: 'DELETE' });
+  });
+});
+
+describe('CustomFieldsPage — the list', () => {
+  const FIELDS = [
+    customField({ deviceTypes: ['macos', 'plan9'] }),
+    customField({ id: 'f2', name: 'Building', fieldKey: 'building', type: 'dropdown' }),
+    customField({ id: 'f3', name: 'Asset tag', fieldKey: 'asset_tag', type: 'hologram' }),
+  ];
+  beforeEach(() => {
+    mockedFetchWithAuth.mockReset();
+    mockedFetchWithAuth.mockResolvedValue(jsonResponse({ data: FIELDS }));
+  });
+
+  it('is sorted by a column and narrowed by type, and its address opens the same rows', async () => {
+    const first = render(<CustomFieldsPage />);
+    await screen.findByTestId('custom-fields-table-row-f1');
+    fireEvent.click(screen.getByTestId('custom-fields-table-sort-name'));
+    expect(rowIds()).toEqual(['f3', 'f2', 'f1']);
+    fireEvent.change(screen.getByRole('combobox', { name: 'Field type' }), { target: { value: 'dropdown' } });
+    expect(rowIds()).toEqual(['f2']);
+    const link = window.location.hash;
+    first.unmount();
+    window.localStorage.clear();
+    window.location.hash = link;
+    render(<CustomFieldsPage />);
+    await screen.findByTestId('custom-fields-table-row-f2');
+    expect(rowIds()).toEqual(['f2']);
+    expect(screen.getByRole('combobox', { name: 'Field type' })).toHaveValue('dropdown');
+  });
+
+  it('names types and device types in the language of the reader, and shows a type it does not know as it is', async () => {
+    await loadLocale('de-DE');
+    await act(async () => { await i18n.changeLanguage('de-DE'); });
+    try {
+      render(<CustomFieldsPage />);
+      const row = await screen.findByTestId('custom-fields-table-row-f1');
+      expect(within(row).getByText(i18n.t('settings:customFieldsPage.fieldTypes.text.label'))).toBeInTheDocument();
+      expect(row).toHaveTextContent('macOS, plan9');
+      expect(screen.getByTestId('custom-fields-table-row-f2')).toHaveTextContent(i18n.t('settings:customFieldsPage.fieldTypes.dropdown.label'));
+      expect(within(screen.getByTestId('custom-fields-table-row-f3')).getByText('hologram')).toBeInTheDocument();
+    } finally {
+      await act(async () => { await i18n.changeLanguage('en'); });
+    }
+  });
+
+  it('closing the import keeps the search in the address', async () => {
+    render(<CustomFieldsPage />);
+    await screen.findByTestId('custom-fields-table-row-f1');
+    search('building');
+    fireEvent.click(screen.getByTestId('custom-field-import-rmm'));
+    fireEvent.click(await screen.findByTestId('rmm-import-close'));
+    await waitFor(() => expect(screen.queryByTestId('rmm-import-wizard')).toBeNull());
+    expect(window.location.hash).toContain('q=building');
+    expect(rowIds()).toEqual(['f2']);
   });
 });
