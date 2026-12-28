@@ -53,7 +53,9 @@ export async function extractContent(
     if (isText) {
       return { status: 'extracted', text: bytes.toString('utf8'), contentHash, emailMeta: null };
     }
-    const parsed = await simpleParser(bytes);
+    // A byte order mark in front of the first header hides all headers from mailparser.
+    const hasMark = bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf;
+    const parsed = await simpleParser(hasMark ? bytes.subarray(3) : bytes);
     const from = parsed.from?.text;
     const to = addressText(parsed.to);
     const cc = addressText(parsed.cc);
