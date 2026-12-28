@@ -17,7 +17,6 @@ import { usePermissions } from '../../lib/permissions';
 import { keepHashAcrossOrgSwitch } from '../../lib/orgSwitch';
 import { EmptyState } from '../shared/EmptyState';
 import { ENTITY_LINK_CLASS } from '../shared/EntityLink';
-import { PageHeader } from '../shared/PageHeader';
 import { ObjectList, parseListHash, type ListColumn, type ListSource } from '../shared/list';
 import type { ListLoadError, ListQueryState } from '../shared/list/types';
 import { OverflowTabs, overflowPanelId, overflowTabId } from '../shared/OverflowTabs';
@@ -26,6 +25,7 @@ import { ScopeBadge } from '../shared/ScopeBadge';
 import { BuiltInBadge } from './BuiltInBadge';
 import { Switch } from '../pam/ui';
 import AlertsTabStrip from '../alerts/AlertsTabStrip';
+import { TabIntro } from '../shared/TabIntro';
 import RecommendedMonitors from './RecommendedMonitors';
 import MonitorFilterBar from './MonitorFilterBar';
 import MonitorPoliciesDialog from './MonitorPoliciesDialog';
@@ -315,7 +315,7 @@ export default function MonitorsListPage() {
   return (
     <div ref={pageRef} className="space-y-6" data-testid="monitors-list-page">
       <AlertsTabStrip currentPath="/alerts/monitors" />
-      <PageHeader title={t('monitoring:list.title')} description={t('monitoring:list.description')} actions={canWrite && newMonitor('monitors-list-new')} />
+      <TabIntro actions={canWrite && newMonitor('monitors-list-new')}>{t('monitoring:list.description')}</TabIntro>
 
       <div id="lifecycle">
         <LifecycleDefaultsCard />

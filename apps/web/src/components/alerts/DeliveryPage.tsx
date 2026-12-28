@@ -2,6 +2,7 @@ import DeliveryRuleSetPreview from './delivery/DeliveryRuleSetPreview';
 import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import AlertsTabStrip from './AlertsTabStrip';
+import { TabIntro } from '../shared/TabIntro';
 import type { NotificationChannel } from './NotificationChannelList';
 import ChannelsSection from './delivery/ChannelsSection';
 import RoutingSection from './delivery/RoutingSection';
@@ -12,7 +13,6 @@ import { useOrgStore } from '../../stores/orgStore';
 import { useDefaultOwnerScope } from '@/hooks/useDefaultOwnerScope';
 import { navigateTo } from '@/lib/navigation';
 import AccessDenied from '../shared/AccessDenied';
-import { PageHeader } from '../shared/PageHeader';
 import ReadFailed from '../shared/ReadFailed';
 import { ScopeBadge } from '../shared/ScopeBadge';
 import { LoadErrorState } from '../shared/states/LoadErrorState';
@@ -50,17 +50,16 @@ export default function DeliveryPage() {
     </section>;
   };
   // One refusal for the page, not the same one three times.
-  if ([channels, routing, policies].every(resource => resource.error?.kind === 'forbidden')) return <div className="space-y-8">
+  if ([channels, routing, policies].every(resource => resource.error?.kind === 'forbidden')) return <div className="space-y-6">
     <AlertsTabStrip currentPath="/alerts/delivery" />
-    <PageHeader title={t('deliveryPage.title')} />
     <AccessDenied testId="delivery-denied" />
   </div>;
-  return <div className="space-y-8">
+  return <div className="space-y-6">
     <AlertsTabStrip currentPath="/alerts/delivery" />
-    <PageHeader title={t('deliveryPage.title')} description={t('deliveryPage.subtitle')} />
+    <TabIntro>{t('deliveryPage.subtitle')}</TabIntro>
     {outdated.length > 0 && <ReadFailed variant="warning" message={t('deliveryPage.refreshFailed')} testId="delivery-refresh-failed" retryTestId="delivery-refresh-retry"
       onRetry={() => Promise.all(outdated.map(resource => resource.reload()))} />}
-    <StateRegion label={t('deliveryPage.sections.channels')} className="space-y-8">
+    <StateRegion label={t('deliveryPage.sections.channels')} className="space-y-6">
     {state(channels, 'channels')}
     {channels.status === 'success' && <>
       <ChannelsSection {...props} channels={channels.data} />

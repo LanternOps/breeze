@@ -25,6 +25,7 @@ import {
   STALE_BACKUP_REAP_MARKER,
 } from '../db/schema';
 import { getBullMQConnection } from '../services/redis';
+import { featureWorkerName } from '../services/serverFeatureNames';
 import {
   getCommandTimeoutMs,
   getCommandUndeliveredTimeoutMs,
@@ -276,6 +277,8 @@ export async function propagateTimedOutDeviceCommand(params: {
       // module already reaches through `commandQueue`. A static edge would close
       // that into an import cycle.
       const { finalizePatchDeviceForCommand } = await import('../services/patchJobFinalizer');
+      // Deliberately no savepoint: a failed statement here must take the command's
+      // status flip back with it, so the command is never final without its rows.
       await finalizePatchDeviceForCommand({
         commandId,
         payload,
@@ -2121,11 +2124,18 @@ async function reapRemovalTargets(): Promise<number> {
   return repairRemovalTargets();
 }
 
+async function closeSettledPatchInstallRows(): Promise<number> {
+  const { closeSettledPatchInstalls } = await import('../services/patchSettledInstalls');
+  return closeSettledPatchInstalls();
+}
+
 export const REAPER_DOMAINS = [
   ['deviceCommands', reapStaleDeviceCommands],
   ['scriptExecutions', reapStaleScriptExecutions],
   ['scriptCancellations', reapStaleCancellations],
   ['patchJobResults', reapStalePatchJobResults],
+  // #15406: queued patch rows whose install command is already final.
+  ['settledPatchInstalls', closeSettledPatchInstallRows],
   ['deploymentDevices', reapStaleDeploymentDevices],
   ['softwareDeploymentResults', reapStaleSoftwareDeploymentResults],
   // #8959 W3b: open removal-run targets whose settle was lost.
@@ -2134,6 +2144,9 @@ export const REAPER_DOMAINS = [
   ['backupJobs', reapStaleBackupJobs],
   ['commandlessRestores', reapCommandlessPendingRestores],
 ] as const;
+
+/** Domains that open their own, shorter transactions. The cycle must not hold one around them. */
+const SELF_CONTEXTED_DOMAINS: ReadonlySet<string> = new Set<(typeof REAPER_DOMAINS)[number][0]>(['settledPatchInstalls']);
 
 /**
  * One reaper pass over every domain. Shared by the BullMQ worker and the
@@ -2145,11 +2158,11 @@ export async function runStaleCommandReaperCycle(): Promise<Record<string, numbe
 
   const domains = REAPER_DOMAINS;
 
-  // Each domain runs in its own transaction so a failure in one
+  // Each domain runs in its own transaction (or several) so a failure in one
   // doesn't abort the Postgres transaction for the others.
   for (const [name, fn] of domains) {
     try {
-      results[name] = await runWithSystemDbAccess(fn);
+      results[name] = await (SELF_CONTEXTED_DOMAINS.has(name) ? fn() : runWithSystemDbAccess(fn));
     } catch (err) {
       // #11766: when the database is unreachable, the system context (pool
       // slot, BEGIN, RLS setup queries) fails before reapStaleBackupJobs runs,
@@ -2196,6 +2209,7 @@ function createWorker(): Worker<ReaperJobData> {
     async (_job: Job<ReaperJobData>) => runStaleCommandReaperCycle(),
     {
       connection: getBullMQConnection(),
+      name: featureWorkerName(),
       concurrency: 1,
     },
   );

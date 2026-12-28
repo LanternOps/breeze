@@ -197,6 +197,12 @@ describe('TicketWorkbench focus layout — below 1024px', () => {
     expect(screen.getByTestId('ticket-composer-input')).toHaveValue('Half-written reply');
   });
 
+  it('the header is no card: the pane has the frame', async () => {
+    mockApi(makeTicket());
+    render(<TicketWorkbench ticketId="tk-1" />);
+    expect(await screen.findByTestId('ticket-focus-header')).not.toHaveClass('border');
+  });
+
   it('keeps the worst live SLA in the header beside Status, at narrow width too', async () => {
     mockApi(makeTicket({ slaBreachedAt: inMinutes(-30) }));
     render(<TicketWorkbench ticketId="tk-1" />);
