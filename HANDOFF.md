@@ -9,6 +9,39 @@
 
 # Handoff: time status and network changes
 
+## Round 2
+
+| point | result |
+|---|---|
+| 1 removed devices in the files | fixed: one sentence in `timeFleet.evidence` (8 locales, with the label of the choice) and in the docs |
+| 2 old rows while the list is read | fixed: the rows of both views fade (`opacity-60`) and the table carries `aria-busy`, as in `ListTable` |
+| 3 Previous and Next lose the focus | fixed: `aria-disabled` and a guard in the handler, as in `ListPager`; also at the first and the last page |
+| 4 health sort with a finding reads twice | fixed: the finding is passed on in `idsByHealth` without the sort, so it cannot call itself; every `sort=health` takes that path in the list, and only the page is completed. Exports still read each selected device again for its columns |
+| 5 Back steps while typing | fixed: a search replaces the address (`replaceUrl`); filters, sorting and pages keep their step |
+| 6 "or removed" for the PDC | fixed: `timeFleet.pdcMissing` (8 locales) and the docs |
+| 7 `sortDir` without `sort` | fixed: said in the comment of the schema, no refusal |
+| 8 focus of the detail dialog | fixed: Close, set in an effect as for "link a device". Not `autoFocus`: the dialog would then not give the focus back to the button that opened it |
+| test: health order | fixed: written-out order in both directions, one device with a blank display name, ids the other way round |
+| test: paging | fixed: written-out list for each of the six columns and three filters |
+| test: `sort=health` with `health` and `finding` | fixed: devices and totals written out, also both together and page 2 |
+| test: "with Back" | fixed: `history.back()` from one order to the former one |
+
+Seen red first: the four page tests for points 1, 2 (both views), 3 and 5; the dialog test for point 8; the label test in all 8 locales and the docs test (points 1 and 6); the count of view reads for point 4 (10 reads, now 7). Point 7 is a comment. The new wording of `pdcMissing` in the locales has no test of its own.
+
+The health order, paging and filter tests passed on the code as it was. To show that they notice, five lines were broken one at a time and put back: the name order, the blank name, the finding passed on, and the two health filters. Each turned at least one of them red.
+
+Checks of round 2:
+
+| check | result |
+|---|---|
+| Web `devices/time`, `discovery`, `components/shared`, `lib/__tests__`, `lib/i18n`, `locales`, `usePageHistory` | 4003 passed, 1 todo |
+| API integration, real database: `timeSync/fleet*`, `networkChangesAsset` | 26 passed |
+| API unit: time sync, `timeStatus`, `networkChanges*`, `parkedFanout` | 205 passed |
+| `pnpm pre-pr` on the last commit | 62 passed, 1 did not finish: **`typecheck @breeze/api` was stopped for lack of memory**. Read the job "Type Check" in the CI |
+| typecheck of the changed API files and all they import | 0 errors |
+
+A first `pre-pr` of this round also found a type error in `samePageLinks.test.tsx` (a new required property); fixed, and the run above came after it. The other contract tests were not repeated: this round changed nothing they read except `fleet.ts`, and `parkedFanout` was run. No browser check in this round, so the fading and the focus are shown by unit tests only. Playwright was not run. `main` had not moved at the last push. The PR body was corrected. No second reviewer, as asked.
+
 PR: #15592, https://github.com/LanternOps/breeze/pull/15592 (branch `fix/time-status-and-network-changes-name-their-rows`, to `main`, `Refs #14998, #15038, #14905`). Not merged, no issue closed.
 
 ## Findings in one line each
@@ -25,7 +58,7 @@ PR: #15592, https://github.com/LanternOps/breeze/pull/15592 (branch `fix/time-st
 ## Left
 
 - **CSV columns (needs the API):** the files have `hostname` only, no display name, and do not mark a removed device when removed devices are included. That is `services/timeSync/exports.ts`, which the brief did not open.
-- **Health sort and `health`/`finding` filters:** where a policy can change the health of a report, the canonical view is read for that device, as the health filter and the domains already did. All other devices are decided in batches of 1000. So the rule "no query per row" holds for every sort but health; a batched policy read needs `services/timeSync/view.ts` or `settings.ts`.
+- **Health sort and `health`/`finding` filters:** where a policy can change the health of a report, the canonical view is read once for that device, and once for every candidate when a finding is looked for, as before. The CSV exports read the view of each exported device once more, for its columns. So the rule "no query per row" does not hold for these; a batched policy read needs `services/timeSync/view.ts` or `settings.ts`.
 - `TimeRows` is still a table of its own and not `DeviceListView`; it was one before.
 - Network changes at 1024 px: the table scrolls inside its frame, so the last column (actions) needs a scroll there. It was so before; this PR does not make the table wider.
 
