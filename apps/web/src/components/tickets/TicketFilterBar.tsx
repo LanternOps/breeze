@@ -4,7 +4,12 @@ import '@/lib/i18n';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
+import { useDeviceOptions } from '../../hooks/useDeviceOptions';
+import { deviceDisplayLabel } from '../../lib/deviceDisplayLabel';
+import { usePermissions } from '../../lib/permissions';
 import type { TicketConfig } from '../../lib/ticketConfigApi';
+import type { FilterCondition } from '@breeze/shared';
+import { isGroup } from '../shared/filter/filterGroup';
 import { FilterBar } from '../shared/filter/FilterBar';
 import type { FilterBarProps, FilterBarState, FilterSupports } from '../shared/filter/types';
 import { FilterSelect } from '../shared/FilterSelect';
@@ -13,7 +18,7 @@ import type { TicketPriority } from './ticketConfig';
 import TicketDeviceFilter from './TicketDeviceFilter';
 import { ticketFilterFields, ticketQuickFilters } from './ticketFilterCatalog';
 import { tabSetsAssignee } from './ticketFilterQuery';
-import { SORT_OPTIONS, isTicketSort, type Tab, type TicketSort } from './ticketsPageHash';
+import { SORT_OPTIONS, isTicketSort, isUuid, type Tab, type TicketSort } from './ticketsPageHash';
 
 export interface TicketFilterBarProps {
   state: FilterBarState;
@@ -38,8 +43,16 @@ const NAMED_FIELDS = ['category', 'assignee', 'device'];
 
 export default function TicketFilterBar({ state, supports, tab, categories, assignees, tickets, config, sort, onSort, showMerged, onShowMerged }: TicketFilterBarProps) {
   const { t } = useTranslation('tickets');
-  // Devices are searched, not listed: a name is known once its device was chosen or stands on a ticket.
+  const mayReadDevices = usePermissions().can('devices', 'read');
+  // Devices are searched, not listed: a name is known once its device was chosen or stands on a ticket, else it is read.
   const [chosenDevices, setChosenDevices] = useState<Record<string, string>>({});
+  const knownDevices = useMemo<Record<string, string>>(
+    () => ({ ...Object.fromEntries(tickets.flatMap((tk) => (tk.deviceId && tk.deviceHostname ? [[tk.deviceId, tk.deviceHostname]] : []))), ...chosenDevices }),
+    [tickets, chosenDevices],
+  );
+  const heldDevice = state.filter?.conditions.find((entry): entry is FilterCondition => !isGroup(entry) && entry.field === 'device')?.value;
+  const unnamedDevice = typeof heldDevice === 'string' && isUuid(heldDevice) && !Object.hasOwn(knownDevices, heldDevice) ? heldDevice : null;
+  const readDevice = useDeviceOptions({ includeIds: unnamedDevice ? [unnamedDevice] : [], limit: 1, enabled: mayReadDevices && unnamedDevice !== null });
   const names = useMemo<Record<string, Named>>(() => ({
     category: {
       values: categories.filter((c) => c.isActive !== false).map((c) => c.id),
@@ -51,9 +64,9 @@ export default function TicketFilterBar({ state, supports, tab, categories, assi
     },
     device: {
       values: [],
-      labels: { ...Object.fromEntries(tickets.flatMap((tk) => (tk.deviceId && tk.deviceHostname ? [[tk.deviceId, tk.deviceHostname]] : []))), ...chosenDevices },
+      labels: { ...Object.fromEntries(readDevice.options.map((d) => [d.id, deviceDisplayLabel(d.displayName, d.hostname, d.id)])), ...knownDevices },
     },
-  }), [categories, assignees, tickets, chosenDevices]);
+  }), [categories, assignees, readDevice.options, knownDevices]);
   const fields = useMemo(() => ticketFilterFields(t).map((field) => {
     // A partner names its priorities and statuses itself.
     if (field.key === 'priority') {
@@ -71,7 +84,9 @@ export default function TicketFilterBar({ state, supports, tab, categories, assi
   const hiddenFields = useMemo(() => [
     ...(names.category!.values.length === 0 ? ['category'] : []),
     ...(names.assignee!.values.length === 0 || tabSetsAssignee(tab) ? ['assignee'] : []),
-  ], [names, tab]);
+    // The device list would be refused.
+    ...(mayReadDevices ? [] : ['device']),
+  ], [names, tab, mayReadDevices]);
 
   const describe = useCallback<NonNullable<FilterBarProps['describe']>>(
     (field, { value }) =>

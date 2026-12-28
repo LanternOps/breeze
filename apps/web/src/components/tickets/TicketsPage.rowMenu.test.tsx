@@ -12,7 +12,7 @@ vi.mock('../../stores/ticketSessionStore', async () => {
   const { create } = await import('zustand');
   return { useTicketSessionStore: create(() => ({ repliesRead: null, carried: null, pageTicketId: null })) };
 });
-const auth = vi.hoisted(() => ({ permissions: [] as Array<{ resource: string; action: string }> }));
+const auth = vi.hoisted(() => ({ permissions: [] as Array<{ resource: string; action: string }>, scope: 'partner' }));
 vi.mock('../../stores/auth', () => {
   const state = () => ({ user: { id: 'user-1', name: 'Todd', permissions: auth.permissions } });
   return {
@@ -25,7 +25,7 @@ vi.mock('../../lib/ticketConfigApi', async (orig) => ({ ...(await orig<object>()
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('../../lib/authScope', () => {
-  const claims = () => ({ scope: 'partner', orgId: null, partnerId: 'p-1' });
+  const claims = () => ({ scope: auth.scope, orgId: null, partnerId: 'p-1' });
   return { getJwtClaims: claims, useJwtClaims: () => ({ status: 'resolved', claims: claims() }), loginPathWithNext: () => '/login' };
 });
 type Workbench = { ticketId: string; resolveRequestToken?: number; composeRequest?: { mode: string; token: number }; onReady?: (id: string) => void };
@@ -43,6 +43,7 @@ const ticket = (n: number, over: Partial<TicketSummary> = {}): TicketSummary => 
 let rows: TicketSummary[];
 const WRITE = { resource: 'tickets', action: 'write' };
 const MANAGE = { resource: 'tickets', action: 'manage' };
+const RECORDS = [{ resource: 'organizations', action: 'read' }, { resource: 'devices', action: 'read' }];
 const calls = (method: string) => fetchMock.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === method).map(([u]) => String(u));
 
 beforeEach(() => {
@@ -50,7 +51,8 @@ beforeEach(() => {
   workbench = null;
   window.localStorage.clear();
   history.pushState(null, '', '/tickets');
-  auth.permissions = [WRITE, MANAGE];
+  auth.permissions = [WRITE, MANAGE, ...RECORDS];
+  auth.scope = 'partner';
   rows = [ticket(1), ticket(2)];
   fetchMock.mockImplementation(async (input, init) => {
     const url = String(input);
@@ -86,11 +88,46 @@ describe('the row menu', () => {
 
   it('offers only what the person and the ticket allow', async () => {
     auth.permissions = [{ resource: 'tickets', action: 'read' }];
-    expect(names(await openMenu())).toEqual(['Open ticket', 'Open organization Contoso', 'Open device WS-01']);
+    expect(names(await openMenu())).toEqual(['Open ticket']);
+  });
+
+  it('does not link to an organization record for a sign-in of one organization, which cannot open it', async () => {
+    auth.permissions = RECORDS;
+    auth.scope = 'organization';
+    expect(names(await openMenu())).toEqual(['Open ticket', 'Open device WS-01']);
+  });
+
+  it('keeps the queue shortcuts away while it is open', async () => {
+    const menu = await openMenu();
+    fireEvent.keyDown(within(menu).getAllByRole('menuitem')[0]!, { key: 'r' });
+    expect(screen.queryByTestId('ticket-workbench-mock')).toBeNull();
+    expect(screen.getByRole('menu')).toBeInTheDocument();
+  });
+
+  it('leaves a ticket that was opened while it was being deleted', async () => {
+    const base = fetchMock.getMockImplementation()!;
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => { answer = resolve; });
+    fetchMock.mockImplementation(async (input, init) => { if ((init as RequestInit | undefined)?.method === 'DELETE') await held; return base(input, init); });
+    pick(await openMenu(), 'Delete ticket');
+    fireEvent.click(screen.getByTestId('tickets-row-delete-confirm'));
+    fireEvent.click(screen.getByTestId('ticket-row-menu-tk-1'));
+    expect(names(screen.getByRole('menu'))).not.toContain('Delete ticket');
+    pick(screen.getByRole('menu'), 'Open ticket');
+    expect(await screen.findByTestId('ticket-workbench-mock')).toHaveTextContent('tk-1');
+    await act(async () => { answer(); });
+    await waitFor(() => expect(screen.queryByTestId('ticket-workbench-mock')).toBeNull());
+  });
+
+  it('gives the focus to the heading once the last row is deleted', async () => {
+    rows = [ticket(1)];
+    pick(await openMenu(), 'Delete ticket');
+    fireEvent.click(screen.getByTestId('tickets-row-delete-confirm'));
+    await waitFor(() => expect(screen.getByTestId('tickets-heading')).toHaveFocus());
   });
 
   it('does not offer to take a ticket that is already mine, or to resolve a closed one', async () => {
-    auth.permissions = [WRITE];
+    auth.permissions = [WRITE, ...RECORDS];
     rows = [ticket(1, { assignedTo: 'user-1', status: 'closed', deviceId: null, deviceHostname: null })];
     expect(names(await openMenu())).toEqual(['Open ticket', 'Reply', 'Open organization Contoso']);
   });

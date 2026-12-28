@@ -8,10 +8,7 @@ import { FilterX } from 'lucide-react';
 import { EmptyState } from '../shared/EmptyState';
 import { useStateRegion } from '../shared/states/StateRegion';
 import { STATE_BUTTON } from '../shared/states/stateButton';
-
-/** The fields a tab can be in the way of. */
-export const HELD_FIELDS = ['assignee', 'status'] as const;
-export type HeldField = (typeof HELD_FIELDS)[number];
+import type { HeldField } from './ticketFilterQuery';
 
 export default function FieldHeldState({ field, onRemove }: { field: HeldField; onRemove(): void }) {
   const { t } = useTranslation('tickets');

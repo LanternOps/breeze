@@ -21,8 +21,8 @@ import TicketArchivedList from './TicketArchivedList';
 import TicketWorkbench from './TicketWorkbench';
 import InboundReviewQueue from './InboundReviewQueue';
 import TicketFilterBar from './TicketFilterBar';
-import FieldHeldState, { HELD_FIELDS } from './FieldHeldState';
-import { ticketFilterSupports, ticketListQuery, withoutField } from './ticketFilterQuery';
+import FieldHeldState from './FieldHeldState';
+import { heldFilterField, ticketFilterSupports, ticketListQuery, withoutField } from './ticketFilterQuery';
 import { useTicketQueueHash } from './useTicketQueueHash';
 import { holds, withCondition } from '../shared/filter/filterGroup';
 import { fieldLookup } from '../shared/filter/fieldLookup';
@@ -188,6 +188,8 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
   // null until the probe has ended; 'unknown' when it got no answer: the tab is not
   // offered then, but a link to it opens and the queue says itself what is wrong. `reviewTotal` drives the tab's pending-count badge.
   const orgScope = useIsOrganizationScope();
+  // The organization record takes no sign-in of one organization.
+  const mayOpenOrg = !orgScope && can('organizations', 'read');
   const [reviewAvailable, setReviewAvailable] = useState<boolean | 'unknown' | null>(null);
   const [reviewTotal, setReviewTotal] = useState(0);
   // Only once the hash is known to name no site: under one (#14528) the queue is
@@ -207,10 +209,8 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
   const { holdsOne } = useMemo(() => fieldLookup(ticketFilterFields(t)), [t]);
   // The filter cannot be read, or not sent for this tab: no list is loaded for it.
   const filterHeld = queueHash.unreadableFilter !== undefined || (filter !== null && !supports(filter).ok);
-  // Without its assignee, or its status, the filter could be sent: only that condition is in the way of the tab's own.
-  const heldField = filterHeld && filter !== null
-    ? HELD_FIELDS.find((field) => ((rest) => rest?.conditions.length !== filter.conditions.length && (rest === null || supports(rest).ok))(withoutField(filter, field)))
-    : undefined;
+  // Without its assignee, its status or both, the filter could be sent: only they are in the way of the tab's own.
+  const heldField = filterHeld && filter !== null ? heldFilterField(filter, supports) : undefined;
   const siteFilter = siteFromHash.siteId;
   const siteHeld = !siteFromHash.canRead || (queueHash.siteId !== undefined && siteFilter === undefined);
   const siteNamed = siteStatus !== 'none' && siteStatus !== 'reading';
@@ -232,6 +232,7 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
   // whatever the page reads meanwhile.
   const [bulkDeleteIds, setBulkDeleteIds] = useState<string[] | null>(null);
   const [rowDelete, setRowDelete] = useState<TicketSummary | null>(null);
+  const [deletingIds, setDeletingIds] = useState<ReadonlySet<string>>(new Set());
   const [bulkClose, setBulkClose] = useState<{ body: BulkBody; withOpenSteps: number } | null>(null);
   // Ids with an in-flight restore (archived queue) — disables their row button.
   const [restoringIds, setRestoringIds] = useState<Set<string>>(new Set());
@@ -925,6 +926,7 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
 
   // Delete one ticket from its row (tickets:manage). The next row takes its place and the keyboard focus.
   const deleteRow = async (target: TicketSummary) => {
+    setDeletingIds((prev) => new Set(prev).add(target.id));
     try {
       await runAction({
         request: () => fetchWithAuth(`/tickets/${target.id}`, { method: 'DELETE' }),
@@ -935,7 +937,11 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
     } catch (err) {
       if (!(err instanceof ActionError)) showToast({ type: 'error', message: t('ticketWorkbench.delete.failed') });
       return;
+    } finally {
+      setDeletingIds((prev) => new Set([...prev].filter((id) => id !== target.id)));
     }
+    // It may have been opened meanwhile.
+    onWorkbenchDeleted(target.id);
     const gone = document.getElementById(queueOptionId(target.id))?.parentElement;
     const place = ticketsRef.current.findIndex((tk) => tk.id === target.id);
     const rest = ticketsRef.current.filter((tk) => tk.id !== target.id);
@@ -946,7 +952,11 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
       setBulkSelectedIds((prev) => new Set([...prev].filter((id) => id !== target.id)));
       if (takeFocus && next) setActiveId(next.id);
     });
-    if (takeFocus && next) document.getElementById(queueOptionId(next.id))?.focus({ preventScroll: true });
+    if (takeFocus) {
+      const heading = rootRef.current?.querySelector<HTMLElement>('h1') ?? null;
+      if (!next && heading) heading.tabIndex = -1;
+      (next ? document.getElementById(queueOptionId(next.id)) : heading)?.focus({ preventScroll: true });
+    }
     refreshNow();
   };
 
@@ -961,9 +971,9 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
       ...(mayChange ? [{ ...id('reply'), label: t('ticketQueueList.menu.reply'), onSelect: () => openFocusWith(ticket, 'reply') }] : []),
       ...(mayChange && ticket.assignedTo !== myId ? [{ ...id('assign'), label: t('ticketQueueList.menu.assignToMe'), onSelect: () => void assignMe(ticket) }] : []),
       ...(mayChange && !isClosedStatus(ticket.status) ? [{ ...id('resolve'), label: t('ticketQueueList.menu.resolve'), onSelect: () => openFocusWith(ticket, 'resolve') }] : []),
-      ...(ticket.orgName ? [{ ...id('org'), label: t('ticketQueueList.menu.openOrg', { name: ticket.orgName }), href: entityHref('org', ticket.orgId), separatorBefore: true }] : []),
-      ...(ticket.deviceId && ticket.deviceHostname ? [{ ...id('device'), label: t('ticketQueueList.menu.openDevice', { name: ticket.deviceHostname }), href: entityHref('device', ticket.deviceId) }] : []),
-      ...(canManage && !ticket.mergedIntoTicketId ? [{ ...id('delete'), label: t('ticketQueueList.menu.delete'), tone: 'destructive' as const, separatorBefore: true, onSelect: () => setRowDelete(ticket) }] : []),
+      ...(mayOpenOrg && ticket.orgName ? [{ ...id('org'), label: t('ticketQueueList.menu.openOrg', { name: ticket.orgName }), href: entityHref('org', ticket.orgId), separatorBefore: true }] : []),
+      ...(can('devices', 'read') && ticket.deviceId && ticket.deviceHostname ? [{ ...id('device'), label: t('ticketQueueList.menu.openDevice', { name: ticket.deviceHostname }), href: entityHref('device', ticket.deviceId) }] : []),
+      ...(canManage && !ticket.mergedIntoTicketId && !deletingIds.has(ticket.id) ? [{ ...id('delete'), label: t('ticketQueueList.menu.delete'), tone: 'destructive' as const, separatorBefore: true, onSelect: () => setRowDelete(ticket) }] : []),
     ];
   };
 

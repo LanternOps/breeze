@@ -73,6 +73,20 @@ export function withoutField(filter: FilterConditionGroup, field: string): Filte
   return conditions.length > 0 ? { ...filter, conditions } : null;
 }
 
+/** The fields a tab can be in the way of. */
+const HELD_FIELDS = ['assignee', 'status'] as const;
+export type HeldField = (typeof HELD_FIELDS)[number];
+
+/** The condition to take away so that the list can be asked for; with two in the way, the first of them. */
+export function heldFilterField(filter: FilterConditionGroup, supports: FilterSupports): HeldField | undefined {
+  const sendable = (rest: FilterConditionGroup | null) => rest === null || supports(rest).ok;
+  const present = HELD_FIELDS.filter((field) => withoutField(filter, field)?.conditions.length !== filter.conditions.length);
+  const alone = present.find((field) => sendable(withoutField(filter, field)));
+  if (alone) return alone;
+  const withoutAll = present.reduce<FilterConditionGroup | null>((rest, field) => rest && withoutField(rest, field), filter);
+  return sendable(withoutAll) ? present[0] : undefined;
+}
+
 const conditionOn = (filter: FilterConditionGroup | null, field: string): FilterCondition[] =>
   filter === null || isAnyOf(filter) ? [] : filter.conditions.filter((c): c is FilterCondition => !isGroup(c) && c.field === field);
 

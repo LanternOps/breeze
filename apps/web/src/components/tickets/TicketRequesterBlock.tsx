@@ -3,6 +3,8 @@ import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
 import { handleActionError } from '@/lib/runAction';
+import { useIsOrganizationScope } from '../../lib/partnerOnlyFeatures';
+import { usePermissions } from '../../lib/permissions';
 import { useTicketAction } from './ticketActionContext';
 import { REQUESTER_TRUSTED_ORIGINS } from '@breeze/shared';
 import { CallerVerificationEntry } from '../callerVerification/CallerVerificationEntry';
@@ -55,6 +57,9 @@ function assistAccountLine(assist: TicketAssistInfo, t: (key: string, opts?: Rec
 export default function TicketRequesterBlock({ ticket, merged, canEdit, canWriteOrg, verificationHash, callerRevision, onCallerChanged, onSave, onContactConfirmed }: Props) {
   const { t } = useTranslation('tickets');
   const runAction = useTicketAction();
+  const { can } = usePermissions();
+  // The organization record takes no sign-in of one organization.
+  const mayOpenOrg = !useIsOrganizationScope() && can('organizations', 'read');
   const [confirming, setConfirming] = useState(false);
   // Requester editor: organization contacts, portal users and manual entry.
   const [editing, setEditing] = useState(false);
@@ -232,7 +237,7 @@ export default function TicketRequesterBlock({ ticket, merged, canEdit, canWrite
               <p className="text-xs text-muted-foreground" data-testid="ticket-workbench-requester-no-email">{t('ticketFocus.requester.noEmail')}</p>
             )}
             {/* A contact has no page of its own: the link names the list it opens. */}
-            {ticket.requesterContactId && ticket.orgName && (
+            {mayOpenOrg && ticket.requesterContactId && ticket.orgName && (
               <EntityLink kind="org" id={ticket.orgId} hash="contacts" name={t('ticketWorkbench.requester.contactsOf', { org: ticket.orgName })}
                 tone="muted" className="text-xs" testId="ticket-workbench-requester-contacts" />
             )}

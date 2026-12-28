@@ -982,6 +982,7 @@ describe('what the queue offers', () => {
 
 describe('status and device', () => {
   const DEVICE = '55555555-5555-4555-8555-555555555555';
+  beforeEach(() => { auth.permissions!.push({ resource: 'devices', action: 'read' }); });
 
   it('narrows the tab to one status', async () => {
     open('/tickets');
@@ -1023,6 +1024,34 @@ describe('status and device', () => {
     fireEvent.click(screen.getByTestId('tickets-filter-bar-chip-device-apply'));
     await waitFor(() => expect(lastQuery()).toBe(`statusGroup=open&deviceId=${DEVICE}`));
     expect(chip('device')).toHaveTextContent('Device is WS-01');
+  });
+
+  it('with two conditions in the way, takes them away one by one and keeps the rest', async () => {
+    open(`/tickets#${filtersParam({ status: 'pending', assignee: SAM, priority: 'high' })}`);
+    await board();
+    history.pushState(null, '', `/tickets#queue=mine&${filtersParam({ status: 'closed', assignee: SAM, priority: 'high' })}`);
+    fireEvent(window, new HashChangeEvent('hashchange'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove assignee filter' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove status filter' }));
+    await waitFor(() => expect(lastQuery()).toContain('priority=high'));
+    expect(lastQuery()).not.toMatch(/status=closed|assignee=2222/);
+  });
+
+  it('does not offer the device to a person who may not read devices', async () => {
+    auth.permissions = [{ resource: 'tickets', action: 'write' }];
+    open('/tickets');
+    await board();
+    expect(() => addFilter('device')).toThrow();
+  });
+
+  it('a link to a device without a ticket here still names the device', async () => {
+    list = () => json({ data: [], pagination: { total: 0 } });
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input, init) => (String(input).startsWith('/devices/options') && String(input).includes(DEVICE)
+      ? json({ data: [{ id: DEVICE, hostname: 'WS-01', displayName: null, status: 'online', osType: 'windows', orgId: 'org-1', siteId: 's-1' }], page: { nextCursor: null, returned: 1, total: 1, hasMore: false, observedAt: '2026-08-24T00:00:00.000Z' } })
+      : base(input, init)));
+    open(`/tickets#${filtersParam({ device: DEVICE })}`);
+    await waitFor(() => expect(chip('device')).toHaveTextContent('Device is WS-01'));
   });
 
   it('a link to a device filter names the device from its tickets', async () => {
