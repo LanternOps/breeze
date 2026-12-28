@@ -69,6 +69,7 @@ const TAB_PAGES = [
   'billing/PartnerBillingSettingsPage',
   'settings/TicketingSettingsTabs',
   'settings/WispMemoryPage',
+  'software/SoftwareCatalog',
   'software/SoftwarePage',
   'vulnerabilities/VulnerabilityFleetPage',
   'webhooks/WebhooksPage',
