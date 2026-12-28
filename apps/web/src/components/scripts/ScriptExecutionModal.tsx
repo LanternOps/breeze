@@ -763,6 +763,7 @@ export default function ScriptExecutionModal({
               outsideLabel={allMatchesLoaded
                 ? t('scriptExecutionModal.advancedFilter.outside')
                 : t('scriptExecutionModal.advancedFilter.notLoaded')}
+              errorText={showAdvancedFilter ? deviceOptions.error?.message : undefined}
             />
 
             {removedOutside > 0 && (

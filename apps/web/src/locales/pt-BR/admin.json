@@ -916,6 +916,7 @@
   },
   "audit": {
     "actions": {
+      "audit.entry.corrected": "Correção de uma entrada anterior",
       "script.execute_group_target": "Execução de script em grupos de dispositivos solicitada",
       "automation.run.cancel": "Execução de automação cancelada",
       "alert.suppress": "Alerta suprimido",
@@ -1477,6 +1478,17 @@
         "session": "Sessão:",
         "result": "Resultado:"
       }
+    },
+    "correction": {
+      "notSaved": "Solicitação não salva",
+      "unknown": "Resultado da solicitação desconhecido",
+      "notSavedSentence": "A solicitação que registrou isto não salvou suas alterações no banco de dados.",
+      "partNotSavedSentence": "A parte da solicitação que registrou isto não salvou suas alterações no banco de dados.",
+      "unknownSentence": "Não se sabe se a solicitação que registrou isto salvou suas alterações no banco de dados.",
+      "correctsAction": "Corrige a entrada: {{action}}",
+      "showCorrecting": "Mostrar a entrada de correção",
+      "showCorrected": "Mostrar a entrada corrigida",
+      "loadFailed": "Não foi possível carregar a outra entrada."
     },
     "auditLogViewer": {
       "title": "Trilha de auditoria",

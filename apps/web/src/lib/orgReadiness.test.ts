@@ -393,13 +393,15 @@ describe('search', () => {
 });
 
 describe('hash', () => {
-  it('serialises lens and filter explicitly so a localStorage default can never override a chosen value', () => {
-    expect(serializeBoardHash({ lens: 'both', filter: 'all' })).toBe('lens=both&filter=all');
-    expect(serializeBoardHash({ lens: 'setup', filter: 'trial' })).toBe('lens=setup&filter=trial');
+  it('serialises lens, filter and sort explicitly so a localStorage default can never override a chosen value', () => {
+    expect(serializeBoardHash({ lens: 'both', filter: 'all', sort: 'manual', search: '' })).toBe('lens=both&filter=all&sort=manual');
+    expect(serializeBoardHash({ lens: 'setup', filter: 'trial', sort: 'name', search: 'a&b' })).toBe('lens=setup&filter=trial&sort=name&q=a%26b');
   });
 
   it('parses its own output, with or without the leading #', () => {
     expect(parseBoardHash('#lens=setup&filter=archived')).toEqual({ lens: 'setup', filter: 'archived' });
+    expect(parseBoardHash('lens=setup&filter=trial&sort=name&q=a%26b%20%2B1')).toEqual({ lens: 'setup', filter: 'trial', sort: 'name', search: 'a&b +1' });
+    expect(parseBoardHash('sort=nope&q=')).toBeUndefined();
     expect(parseBoardHash('lens=account')).toEqual({ lens: 'account' });
     expect(parseBoardHash('filter=openTickets')).toEqual({ filter: 'openTickets' });
   });

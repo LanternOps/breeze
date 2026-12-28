@@ -99,6 +99,7 @@
       "thirdParty": "Terze parti",
       "critical": "Critiche",
       "lastActivity": "Ultima attività",
+      "lastInstalled": "Ultima installazione patch",
       "reboot": "Riavvio"
     },
     "status": {
@@ -120,6 +121,8 @@
       "daysAgo": "{{count}}g fa"
     },
     "activity": {
+      "never": "Mai",
+      "neverHint": "Nessuna installazione di patch con data registrata",
       "noActivity": "Nessuna attività registrata",
       "installed": "Installata {{time}}",
       "scanned": "Scansionata {{time}}",

@@ -916,6 +916,7 @@
   },
   "audit": {
     "actions": {
+      "audit.entry.corrected": "Önceki bir kaydın düzeltmesi",
       "script.execute_group_target": "Cihaz gruplarında betik çalıştırılması istendi",
       "automation.run.cancel": "Otomasyon çalıştırması iptal edildi",
       "alert.suppress": "Uyarı bastırıldı",
@@ -1477,6 +1478,17 @@
         "session": "Oturum:",
         "result": "Sonuç:"
       }
+    },
+    "correction": {
+      "notSaved": "İsteğin değişiklikleri kaydedilmedi",
+      "unknown": "İsteğin sonucu bilinmiyor",
+      "notSavedSentence": "Bunu kaydeden istek, veritabanı değişikliklerini kaydetmedi.",
+      "partNotSavedSentence": "İsteğin bunu kaydeden bölümü, veritabanı değişikliklerini kaydetmedi.",
+      "unknownSentence": "Bunu kaydeden isteğin veritabanı değişikliklerini kaydedip kaydetmediği bilinmiyor.",
+      "correctsAction": "Düzelttiği kayıt: {{action}}",
+      "showCorrecting": "Düzelten kaydı göster",
+      "showCorrected": "Düzeltilen kaydı göster",
+      "loadFailed": "Diğer kayıt yüklenemedi."
     },
     "auditLogViewer": {
       "title": "Denetim İzi",

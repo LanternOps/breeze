@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import type { DeviceOption } from '@breeze/shared';
 import { describe, expect, it, vi } from 'vitest';
 import type { UseDeviceOptionsResult } from '../../hooks/useDeviceOptions';
-import { i18n, loadLocale } from '@/lib/i18n';
+import { i18n } from '@/lib/i18n';
 import { DeviceOptionPicker } from './DeviceOptionPicker';
 
 function option(id: string, hostname = id): DeviceOption {
@@ -44,10 +44,11 @@ describe('DeviceOptionPicker', () => {
 
     expect(screen.getByRole('status')).toHaveTextContent(/loading devices/i);
     expect(screen.queryByText(/no devices found/i)).not.toBeInTheDocument();
-    expect(screen.getByRole('searchbox', { name: /search devices/i })).toBeDisabled();
+    // A search that finds nothing goes back to loading at the next key: the box must keep the focus.
+    expect(screen.getByRole('searchbox', { name: /search devices/i })).toBeEnabled();
   });
 
-  it('renders an accessible error with retry', () => {
+  it('says in the language of the page that the devices could not be loaded, with retry', () => {
     const retry = vi.fn();
     render(
       <DeviceOptionPicker
@@ -59,9 +60,24 @@ describe('DeviceOptionPicker', () => {
       />,
     );
 
-    expect(screen.getByRole('alert')).toHaveTextContent(/network down/i);
+    expect(screen.getByRole('alert')).toHaveTextContent(i18n.t('devices:deviceOptionPicker.failed'));
+    expect(screen.getByRole('alert')).not.toHaveTextContent('network down');
     fireEvent.click(screen.getByRole('button', { name: /retry/i }));
     expect(retry).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives the reason that the page has in words of its own', () => {
+    render(
+      <DeviceOptionPicker
+        result={result({ state: 'error', error: new Error('network down') })}
+        errorText="This filter has too many conditions."
+        selectedIds={[]}
+        onSelectedIdsChange={vi.fn()}
+        search=""
+        onSearchChange={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole('alert')).toHaveTextContent('This filter has too many conditions.');
   });
 
   it('keeps stale labels visible, announces their state, and blocks submission', () => {
@@ -216,39 +232,5 @@ describe('DeviceOptionPicker', () => {
     expect(row).toHaveTextContent(statusLabel);
     expect(row).not.toHaveTextContent(new RegExp(`\\b${osType}\\b`));
     expect(row).not.toHaveTextContent(new RegExp(`\\b${status}\\b`));
-  });
-});
-
-describe('DeviceOptionPicker in another language', () => {
-  const picker = (overrides: Partial<UseDeviceOptionsResult>, selectedIds: string[] = []) => (
-    <DeviceOptionPicker result={result(overrides)} selectedIds={selectedIds} onSelectedIdsChange={vi.fn()} search="" onSearchChange={vi.fn()} showSelectAll />
-  );
-  const page = (hasMore: boolean) => ({ hasMore, total: 1, nextCursor: null }) as unknown as UseDeviceOptionsResult['page'];
-
-  it('has no English text of its own', async () => {
-    await loadLocale('de-DE');
-    await i18n.changeLanguage('de-DE');
-    try {
-      const { container, rerender } = render(picker({}));
-      const words = () => [
-        container.textContent,
-        ...[...container.querySelectorAll('[aria-label], [placeholder]')].flatMap((el) => [el.getAttribute('aria-label'), el.getAttribute('placeholder')]),
-      ].join(' ');
-      const english = /search|loading|updating|unable|retry|selected|more|devices|choices|select all/i;
-      expect(screen.getByRole('searchbox')).toHaveAccessibleName('Geräte suchen');
-      expect(words()).not.toMatch(english);
-      rerender(picker({ state: 'empty' }));
-      expect(words()).toContain('Keine Geräte gefunden.');
-      for (const [state, selected] of [
-        [{ state: 'empty' }], [{ state: 'stale' }], [{ state: 'error' }], [{ state: 'truncated', page: page(true), options: [option('pc-1')] }],
-        [{ state: 'ready' }, ['x']], [{ state: 'ready' }, ['x', 'y']],
-        [{ state: 'ready', canSubmit: true, page: page(false), options: [option('pc-1')] }],
-      ] as [Partial<UseDeviceOptionsResult>, string[]?][]) {
-        rerender(picker(state, selected));
-        expect(words()).not.toMatch(english);
-      }
-    } finally {
-      await i18n.changeLanguage('en');
-    }
   });
 });

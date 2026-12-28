@@ -1494,19 +1494,6 @@
   "deviceFilterToolbar": {
     "searchDevices": "Cihazları arayın"
   },
-  "deviceOptionPicker": {
-    "search": "Cihazları arayın",
-    "loading": "Cihazlar yükleniyor…",
-    "stale": "Cihaz listesi güncelleniyor. Bu işlem bitene kadar gösterilen adlar eski olabilir.",
-    "loadFailed": "Cihazlar yüklenemedi.",
-    "unresolved_one": "Seçilen bir cihaz, yetkili olduğunuz kapsamda bulunamadı.",
-    "unresolved_other": "Seçilen {{formattedCount}} cihaz, yetkili olduğunuz kapsamda bulunamadı.",
-    "truncated": "Seçimin tamamı gönderilmeden önce daha fazla cihaz yüklenmelidir.",
-    "empty": "Cihaz bulunamadı.",
-    "choices": "Cihaz seçenekleri",
-    "loadMore": "Daha fazlasını yükle",
-    "selectAll": "Tümünü seç"
-  },
   "deviceFilters": {
     "status": "Durum",
     "osType": "İşletim Sistemi Türü",
@@ -4080,6 +4067,19 @@
     "idleMinutes": "boşta {{count}}m",
     "disconnectedNotShadowable": "Bağlantısı kesilen oturumlar görüntülenemiyor; yakalanacak aktif masaüstü yok",
     "cancel": "İptal"
+  },
+  "deviceOptionPicker": {
+    "search": "Cihaz ara",
+    "loading": "Cihazlar yükleniyor…",
+    "stale": "Cihaz seçenekleri güncelleniyor. İşlem bitene kadar gösterilen adlar güncel değildir.",
+    "failed": "Cihazlar yüklenemedi.",
+    "unresolved_one": "Seçilen bir cihaz erişim kapsamınızda bulunamadı.",
+    "unresolved_other": "Seçilen {{count}} cihaz erişim kapsamınızda bulunamadı.",
+    "truncated": "Bu eksiksiz seçim gönderilmeden önce daha fazla cihaz yüklenmelidir.",
+    "empty": "Cihaz bulunamadı.",
+    "choices": "Cihaz seçenekleri",
+    "loadMore": "Daha fazla yükle",
+    "selectAll": "Tümünü seç"
   },
   "possibleReplacementBanner": {
     "decommissionFailed": "Eski cihaz çıkarılamadı",

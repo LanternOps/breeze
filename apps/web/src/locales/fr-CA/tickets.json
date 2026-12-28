@@ -37,7 +37,7 @@
     "assist": "Depuis Breeze Assist"
   },
   "timesheet": {
-    "workTypeColumn": "Type de travail"
+    "workTypeOf": "Type de travail : {{name}}"
   },
   "workType": {
     "label": "Type de travail",
@@ -106,16 +106,14 @@
     "clearFilters": "Effacer les filtres",
     "ariaLabel": "File d’attente pour les billets",
     "selectTicket": "Sélectionner {{ticket}}",
-    "timeAgo": {
-      "minutes": "{{count}}m",
-      "minutes_one": "{{count}}m",
-      "minutes_other": "{{count}}m",
-      "hours": "Il y a {{count}} h",
-      "hours_one": "{{count}}h",
-      "hours_other": "{{count}}h",
-      "days": "{{count}}d",
-      "days_one": "{{count}}d",
-      "days_other": "{{count}}d"
+    "menu": {
+      "open": "Ouvrir le billet",
+      "reply": "Répondre",
+      "assignToMe": "M’attribuer",
+      "resolve": "Résoudre",
+      "openOrg": "Ouvrir l’organisation {{name}}",
+      "openDevice": "Ouvrir l’appareil {{name}}",
+      "delete": "Supprimer le billet"
     },
     "status": {
       "new": "Nouveau",
@@ -144,32 +142,7 @@
     "ariaLabel": "Billets archivés",
     "deleted": "supprimé {{relative}}",
     "restore": "Restaurer",
-    "restoring": "Restauration...",
-    "timeAgo": {
-      "minutes": "{{count}}m",
-      "minutes_one": "{{count}}m",
-      "minutes_other": "{{count}}m",
-      "hours": "{{count}}h",
-      "hours_one": "{{count}}h",
-      "hours_other": "{{count}}h",
-      "days": "{{count}}d",
-      "days_one": "{{count}}d",
-      "days_other": "{{count}}d"
-    },
-    "status": {
-      "new": "Nouveau",
-      "open": "Ouvert",
-      "pending": "En attente",
-      "on_hold": "En attente",
-      "resolved": "Résolu",
-      "closed": "Fermé"
-    },
-    "priority": {
-      "urgent": "Urgent",
-      "high": "Élevée",
-      "normal": "Normal",
-      "low": "Faible"
-    }
+    "restoring": "Restauration..."
   },
   "ticketComposer": {
     "replyVia": {
@@ -416,6 +389,16 @@
     "title": "Créer un billet",
     "orgsLoadFailed": "Impossible de charger les organisations.",
     "selectOrganization": "Sélectionner une organisation",
+    "orgChange": {
+      "title": "Changer l’organisation pour {{org}}?",
+      "titleNone": "Retirer l’organisation?",
+      "message": "Cela efface ce qui appartient à l’organisation actuelle : {{items}}. Le reste du billet est conservé.",
+      "device": "appareil {{name}}",
+      "requester": "demandeur {{name}}",
+      "form": "formulaire {{name}} avec ses réponses",
+      "confirm": "Changer d’organisation",
+      "keep": "Garder l’organisation"
+    },
     "subject": "Sujet",
     "requesterOptional": "Demandeur (optionnel)",
     "defaultYou": "Par défaut (vous)",
@@ -424,6 +407,10 @@
     "emailOptional": "Courriel (optionnel)",
     "requesterEmail": "Courriel du demandeur",
     "deviceOptional": "Appareil (optionnel)",
+    "deviceChecking": "L’appareil est encore en cours de vérification.",
+    "deviceUnread": "Impossible de vérifier l’appareil choisi. Réessayez ou retirez l’appareil.",
+    "linkedDeviceLost": "L’appareil lié n’a pas pu être chargé pour cette organisation. Le billet n’a aucun appareil tant que vous n’en liez pas un.",
+    "removeDevice": "Retirer l’appareil",
     "category": "Catégorie",
     "categoriesFailed": "Impossible de charger les catégories.",
     "priority": "Priorité",
@@ -434,6 +421,14 @@
     "startFromForm": "Commencez par un formulaire (optionnel)",
     "formsFailed": "Impossible de charger les formulaires d’admission.",
     "blankTicketOption": "Billet vierge",
+    "answerErrors": {
+      "required": "Ce champ est obligatoire.",
+      "tooLong": "{{max}} caractères au maximum.",
+      "number": "Entrez un nombre.",
+      "date": "Entrez une date.",
+      "choice": "Choisissez une des options.",
+      "form": "Certaines réponses ne sont pas valides. Vérifiez le formulaire et réessayez."
+    },
     "priorityOptions": {
       "low": "Faible",
       "normal": "Normal",
@@ -452,10 +447,18 @@
       "description": "Votre filtre indique aussi une personne assignée; rien n’a donc été chargé. Retirez cette condition pour charger la liste. Vos autres filtres et la recherche sont conservés.",
       "remove": "Retirer le filtre de personne assignée"
     },
+    "statusHeld": {
+      "title": "Cet onglet ne contient aucun billet ayant ce statut",
+      "description": "Votre filtre indique un statut que cet onglet n’affiche pas; rien n’a donc été chargé. Retirez cette condition pour charger la liste, ou choisissez un autre onglet. Vos autres filtres et la recherche sont conservés.",
+      "remove": "Retirer le filtre de statut"
+    },
+    "status": "Statut",
+    "device": "Appareil",
     "nameNotKnown": "{{field}} : nom inconnu",
     "refused": {
       "nested": "Les conditions sur les billets ne peuvent être jointes que par ET, hors d’un groupe",
       "twice": "La liste accepte une seule condition sur ce champ",
+      "statusNotInTab": "Cet onglet n’affiche pas les billets ayant ce statut",
       "notHere": "La liste des billets ne peut pas être filtrée par ceci"
     }
   },
@@ -572,6 +575,10 @@
       "title_other": "Supprimer {{count}} billets ?",
       "message": "Cela les cache de toutes les files d’attente ; un administrateur peut les restaurer depuis Archivé.",
       "confirm": "Supprimer les billets"
+    },
+    "rowDeleteDialog": {
+      "title": "Supprimer le billet {{number}} ?",
+      "message": "« {{subject}} » est masqué dans toutes les files d’attente. Un administrateur peut le restaurer depuis la file d’attente Archivée."
     },
     "showMerged": "Afficher les fusionnés",
     "shortcutsButton": "Raccourcis",
@@ -829,6 +836,7 @@
     },
     "requester": {
       "label": "Demandeur",
+      "contactsOf": "Contacts de {{org}}",
       "someoneElse": "Quelqu’un d’autre...",
       "nameAria": "Nom du demandeur",
       "emailPlaceholder": "Courriel (optionnel)",
@@ -862,6 +870,7 @@
     },
     "delete": {
       "failed": "Échec de la suppression. Réessayez.",
+      "notKnown": "Aucune réponse n’est arrivée; on ne sait donc pas si le billet a été supprimé. La liste est rechargée.",
       "deleted": "Billet supprimé"
     },
     "deleteDialog": {

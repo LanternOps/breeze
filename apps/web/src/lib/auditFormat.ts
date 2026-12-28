@@ -40,6 +40,9 @@ export const DEFAULT_DASHBOARD_EXCLUDE_ACTIONS: readonly string[] = [
 // (`agent.command` vs `agent.command.result.submit`) cannot be expressed as a
 // nested tree at all.
 const ACTION_DISPLAY: Record<string, string> = {
+  // Written by the API when a request did not save its changes
+  'audit.entry.corrected': 'Correction of an earlier entry',
+
   // Agent telemetry submissions (high volume)
   'agent.sessions.submit': 'Reported sessions',
   'agent.security_status.submit': 'Reported security status',

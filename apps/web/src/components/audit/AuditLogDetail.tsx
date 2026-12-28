@@ -3,9 +3,17 @@ import { Clock, Globe, Shield, User } from 'lucide-react';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { useAuditActionFormatter } from '@/lib/auditFormat';
 import { Drawer } from '../shared/Drawer';
+import { AuditCorrectionMark, useAuditCorrectionText } from './AuditCorrectionMark';
 import { AuditResultChip } from './AuditResultChip';
 
 export type AuditActionResult = 'success' | 'failure' | 'denied' | 'dispatched';
+
+/** On an entry that a later entry corrects: that entry, and how the request ended. */
+export type AuditCorrection = {
+  id: string;
+  outcome: 'not_saved' | 'unknown';
+  part: 'request' | 'savepoint';
+};
 
 export type AuditLogEntry = {
   id: string;
@@ -34,12 +42,19 @@ export type AuditLogEntry = {
     after: Record<string, unknown>;
   };
   relatedEventId?: string;
+  correction?: AuditCorrection | null;
+  /** On a correcting entry: the entry it corrects. */
+  corrects?: { id: string; action: string; outcome: AuditCorrection['outcome'] } | null;
+  /** Sent for a correcting entry only: the stored sentence. */
+  errorMessage?: string;
 };
 
 type AuditLogDetailProps = {
   entry: AuditLogEntry;
   isOpen: boolean;
   onClose: () => void;
+  /** Shows the entry with this id in place of this one. */
+  onOpenEntry?: (id: string) => void;
   timezone?: string;
 };
 
@@ -48,14 +63,18 @@ const formatJson = (value: Record<string, unknown>) => JSON.stringify(value, nul
 const hasFields = (value: Record<string, unknown> | null | undefined): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && Object.keys(value).length > 0;
 
-export default function AuditLogDetail({ entry, isOpen, onClose, timezone }: AuditLogDetailProps) {
+export default function AuditLogDetail({ entry, isOpen, onClose, onOpenEntry, timezone }: AuditLogDetailProps) {
   const { t } = useTranslation('admin');
   const formatAuditAction = useAuditActionFormatter();
+  const correctionText = useAuditCorrectionText();
 
   // #9941: no before-state is stored and only updates carry an after-state, so
   // render just the sides that hold fields instead of empty "{}" blocks.
   const before = hasFields(entry.changes?.before) ? entry.changes.before : null;
   const after = hasFields(entry.changes?.after) ? entry.changes.after : null;
+
+  const { correction, corrects } = entry;
+  const linked = correction ?? corrects;
 
   return (
     <Drawer open={isOpen} onClose={onClose} title={t('audit.auditLogDetail.title')} width="max-w-2xl" dataTestId="audit-detail">
@@ -66,6 +85,29 @@ export default function AuditLogDetail({ entry, isOpen, onClose, timezone }: Aud
             resource: entry.resource,
           })}
         </p>
+        {linked && (
+          <div data-testid="audit-detail-correction" className="rounded-lg border border-warning/30 bg-background p-4">
+            <AuditCorrectionMark outcome={linked.outcome} />
+            {corrects && !correction && (
+              <p className="mt-3 text-sm font-medium">
+                {t('audit.correction.correctsAction', { action: formatAuditAction(corrects.action) })}
+              </p>
+            )}
+            <p className="mt-3 wrap-break-word text-sm text-muted-foreground">
+              {correction ? correctionText.sentence(correction) : entry.errorMessage}
+            </p>
+            {onOpenEntry && (
+              <button
+                type="button"
+                data-testid="audit-detail-linked-entry"
+                onClick={() => onOpenEntry(linked.id)}
+                className="mt-3 text-sm font-semibold text-primary hover:underline"
+              >
+                {correction ? t('audit.correction.showCorrecting') : t('audit.correction.showCorrected')}
+              </button>
+            )}
+          </div>
+        )}
         <div className="rounded-lg border bg-background p-4">
           <div className="flex items-center gap-2 text-sm font-semibold">
             <Clock className="h-4 w-4 text-muted-foreground" />

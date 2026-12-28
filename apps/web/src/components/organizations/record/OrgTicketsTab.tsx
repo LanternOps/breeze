@@ -7,6 +7,9 @@ import { fetchTicketConfig, type TicketConfig } from '@/lib/ticketConfigApi';
 import TicketQueueList from '../../tickets/TicketQueueList';
 import type { TicketSummary } from '../../tickets/ticketConfig';
 import { usePermissions } from '@/lib/permissions';
+import { pageFromHash, pageToHash, useHashParam } from '@/lib/useHashParam';
+import { SearchBox } from '../../shared/filter/SearchBox';
+import { lastPage, ListPager } from '../../shared/list/ListPager';
 import { useLatest, type OrgFetch } from './orgRecordFetch';
 
 export interface OrgTicketsTabProps {
@@ -28,13 +31,15 @@ function tabQuery(tab: StatusTab): string {
   }
 }
 
-const PAGE_LIMIT = 100;
+const PAGE_SIZE = 50;
+/** `listTicketsQuerySchema` refuses a longer search. */
+const SEARCH_MAX = 200;
 
 /** `'failed'` = a genuine load error (network/non-2xx other than 403);
  *  `'forbidden'` = the caller lacks `tickets:read` for this org — retrying
  *  cannot succeed, so it gets its own non-retryable message (mirrors the
  *  `forbidden` state InvoicesPage/QuotesPage already carry). */
-type LoadOutcome = TicketSummary[] | 'failed' | 'forbidden';
+type LoadOutcome = { rows: TicketSummary[]; total: number | null } | 'failed' | 'forbidden';
 
 /**
  * The record's Tickets tab (#5075 W03).
@@ -50,7 +55,14 @@ type LoadOutcome = TicketSummary[] | 'failed' | 'forbidden';
  */
 export default function OrgTicketsTab({ orgId, orgFetch }: OrgTicketsTabProps) {
   const { t } = useTranslation('organizations');
-  const [tab, setTab] = useState<StatusTab>('open');
+  // In the address, so a reload and a copied link show the same tickets.
+  const [statusParam, setStatusParam] = useHashParam('tickets.status');
+  const [searchParam, setSearch] = useHashParam('tickets.q');
+  const search = searchParam.slice(0, SEARCH_MAX);
+  const [pageParam, setPageParam] = useHashParam('tickets.page');
+  const tab: StatusTab = STATUS_TABS.find((id) => id === statusParam) ?? 'open';
+  const page = pageFromHash(pageParam);
+  const setPage = useCallback((next: number) => setPageParam(pageToHash(next)), [setPageParam]);
   const [tickets, setTickets] = useState<TicketSummary[]>([]);
   const [total, setTotal] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
@@ -62,7 +74,9 @@ export default function OrgTicketsTab({ orgId, orgFetch }: OrgTicketsTabProps) {
     setLoading(true);
     setError(null);
     const params = new URLSearchParams(tabQuery(tab));
-    params.set('limit', String(PAGE_LIMIT));
+    params.set('limit', String(PAGE_SIZE));
+    params.set('page', String(page));
+    if (search.trim()) params.set('search', search.trim());
     // The `.catch` is chained INSIDE the promise handed to `run` — not after
     // it — so a rejection from an already-superseded request (e.g. the user
     // flipped tabs again while this one was still in flight) is caught before
@@ -74,8 +88,7 @@ export default function OrgTicketsTab({ orgId, orgFetch }: OrgTicketsTabProps) {
           if (res.status === 403) return 'forbidden' as const;
           if (!res.ok) return 'failed' as const;
           const body = (await res.json()) as { data?: TicketSummary[]; pagination?: { total?: number } };
-          setTotal(body.pagination?.total ?? null);
-          return (body.data ?? []) as TicketSummary[];
+          return { rows: body.data ?? [], total: body.pagination?.total ?? null };
         })
         .catch(() => 'failed' as const),
     );
@@ -85,10 +98,17 @@ export default function OrgTicketsTab({ orgId, orgFetch }: OrgTicketsTabProps) {
       setTickets([]);
       setTotal(null);
     } else {
-      setTickets(result);
+      const last = lastPage(result.total ?? 0, PAGE_SIZE);
+      if (result.rows.length === 0 && result.total && page > last) {
+        // The list got shorter than the page in the address: its last page is read next.
+        setPage(last);
+        return;
+      }
+      setTickets(result.rows);
+      setTotal(result.total);
     }
     setLoading(false);
-  }, [orgFetch, tab, ticketsLatest]);
+  }, [orgFetch, tab, search, page, setPage, ticketsLatest]);
 
   useEffect(() => {
     void load();
@@ -106,11 +126,15 @@ export default function OrgTicketsTab({ orgId, orgFetch }: OrgTicketsTabProps) {
 
   const { can } = usePermissions();
   const newTicketHref = `/tickets/new#orgId=${encodeURIComponent(orgId)}`;
-  const truncated = total !== null && total > tickets.length;
+  // Other rows: the page before them says nothing about these.
+  const show = (set: (next: string) => void, next: string) => {
+    set(next);
+    setPage(1);
+  };
 
   return (
     <div data-testid="org-tickets-tab" className="space-y-3">
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div
           className="flex items-center gap-1 border-b"
           data-testid="org-tickets-status-tabs"
@@ -122,7 +146,7 @@ export default function OrgTicketsTab({ orgId, orgFetch }: OrgTicketsTabProps) {
               type="button"
               role="tab"
               aria-selected={tab === id}
-              onClick={() => setTab(id)}
+              onClick={() => show(setStatusParam, id === 'open' ? '' : id)}
               data-testid={`org-tickets-tab-${id}`}
               className={cn(
                 'border-b-2 px-3 py-2 text-sm font-medium -mb-px',
@@ -134,6 +158,15 @@ export default function OrgTicketsTab({ orgId, orgFetch }: OrgTicketsTabProps) {
               {t(/* i18n-dynamic */ `orgRecord.tickets.tabs.${id}`)}
             </button>
           ))}
+        </div>
+        <div className="flex h-10 w-full items-center rounded-md border bg-background px-3 focus-within:ring-2 focus-within:ring-ring sm:ml-auto sm:w-64">
+          <SearchBox
+            value={search}
+            onChange={(next) => show(setSearch, next)}
+            scope={t('tickets:ticketsPage.searchPlaceholder')}
+            maxLength={SEARCH_MAX}
+            testId="org-tickets-search"
+          />
         </div>
         {can('tickets', 'write') && <a
           href={newTicketHref}
@@ -168,11 +201,22 @@ export default function OrgTicketsTab({ orgId, orgFetch }: OrgTicketsTabProps) {
             loading={loading}
             config={config}
             hideOrg
+            onClearFilters={search.trim() ? () => show(setSearch, '') : undefined}
           />
-          {truncated && (
-            <p className="border-t px-4 py-2 text-xs text-muted-foreground" data-testid="org-tickets-truncated-note">
-              {t('orgRecord.tickets.truncated', { shown: tickets.length, total })}
-            </p>
+          {total !== null && total > PAGE_SIZE && (
+            <div className="border-t px-4 py-2">
+              <ListPager
+                page={page}
+                pageSize={PAGE_SIZE}
+                pageSizes={[PAGE_SIZE]}
+                total={total}
+                pageRowCount={tickets.length}
+                onPageChange={setPage}
+                onPageSizeChange={() => {}}
+                busy={loading}
+                testId="org-tickets-pager"
+              />
+            </div>
           )}
         </div>
       )}

@@ -1,8 +1,6 @@
 import { useEffect, useMemo } from 'react';
 import { Search } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import '../../lib/i18n';
-import { formatNumber } from '@/lib/i18n/format';
 import { formatOsLabel } from '../devices/formatOsLabel';
 import type { UseDeviceOptionsResult } from '../../hooks/useDeviceOptions';
 
@@ -19,6 +17,8 @@ export type DeviceOptionPickerProps = {
   /** Selected devices shown beside the offered list, not part of it: marked with `outsideLabel`, and left out of Select all. */
   outsideIds?: ReadonlySet<string>;
   outsideLabel?: string;
+  /** Why the list failed, when the caller can say it to the person. Default: that the devices could not be loaded. */
+  errorText?: string;
   onCanSubmitChange?: (canSubmit: boolean) => void;
   disabled?: boolean;
   className?: string;
@@ -35,11 +35,12 @@ export function DeviceOptionPicker({
   showSelectAll = false,
   outsideIds,
   outsideLabel,
+  errorText,
   onCanSubmitChange,
   disabled = false,
   className = '',
 }: DeviceOptionPickerProps) {
-  const { t } = useTranslation(['devices', 'common']);
+  const { t } = useTranslation('devices');
   const optionIds = useMemo(
     () => new Set(result.options.map((option) => option.id)),
     [result.options],
@@ -79,7 +80,8 @@ export function DeviceOptionPicker({
           value={search}
           onChange={(event) => onSearchChange(event.target.value)}
           placeholder={t('deviceOptionPicker.search')}
-          disabled={disabled || result.state === 'loading'}
+          // Open while devices load: the person may be typing, or was just brought here.
+          disabled={disabled}
           className="h-9 w-full rounded-md border bg-background pl-9 pr-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring disabled:cursor-not-allowed disabled:opacity-60"
         />
       </div>
@@ -96,7 +98,7 @@ export function DeviceOptionPicker({
       )}
       {result.state === 'error' && (
         <div role="alert" className="flex items-center justify-between gap-3 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-          <span>{result.error?.message ?? t('deviceOptionPicker.loadFailed')}</span>
+          <span>{errorText ?? t('deviceOptionPicker.failed')}</span>
           <button type="button" onClick={result.retry} className="font-medium underline underline-offset-2">
             {t('common:actions.retry')}
           </button>
@@ -104,7 +106,7 @@ export function DeviceOptionPicker({
       )}
       {unresolvedIds.length > 0 && result.state !== 'loading' && (
         <p role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-          {t('deviceOptionPicker.unresolved', { count: unresolvedIds.length, formattedCount: formatNumber(unresolvedIds.length) })}
+          {t('deviceOptionPicker.unresolved', { count: unresolvedIds.length })}
         </p>
       )}
       {result.state === 'truncated' && unresolvedIds.length === 0 && (

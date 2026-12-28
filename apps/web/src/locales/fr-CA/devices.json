@@ -1494,19 +1494,6 @@
   "deviceFilterToolbar": {
     "searchDevices": "Rechercher des appareils"
   },
-  "deviceOptionPicker": {
-    "search": "Rechercher des appareils",
-    "loading": "Chargement des appareils…",
-    "stale": "Mise à jour de la liste des appareils. D’ici là, les noms affichés peuvent être périmés.",
-    "loadFailed": "Impossible de charger les appareils.",
-    "unresolved_one": "Un appareil sélectionné est introuvable dans votre périmètre autorisé.",
-    "unresolved_other": "{{formattedCount}} appareils sélectionnés sont introuvables dans votre périmètre autorisé.",
-    "truncated": "D’autres appareils doivent être chargés avant de pouvoir envoyer la sélection complète.",
-    "empty": "Aucun appareil trouvé.",
-    "choices": "Choix des appareils",
-    "loadMore": "Charger plus",
-    "selectAll": "Tout sélectionner"
-  },
   "deviceFilters": {
     "status": "Statut",
     "osType": "Type de système d’exploitation",
@@ -4080,6 +4067,19 @@
     "idleMinutes": "inactive depuis {{count}} min",
     "disconnectedNotShadowable": "Les sessions déconnectées ne peuvent pas être affichées — aucun bureau actif à capturer",
     "cancel": "Annuler"
+  },
+  "deviceOptionPicker": {
+    "search": "Rechercher des appareils",
+    "loading": "Chargement des appareils…",
+    "stale": "Mise à jour du choix d’appareils. D’ici là, les noms affichés ne sont pas à jour.",
+    "failed": "Impossible de charger les appareils.",
+    "unresolved_one": "Un appareil sélectionné est introuvable dans votre portée d’accès.",
+    "unresolved_other": "{{count}} appareils sélectionnés sont introuvables dans votre portée d’accès.",
+    "truncated": "Il faut charger plus d’appareils avant de pouvoir envoyer cette sélection complète.",
+    "empty": "Aucun appareil trouvé.",
+    "choices": "Choix d’appareils",
+    "loadMore": "Charger plus",
+    "selectAll": "Tout sélectionner"
   },
   "possibleReplacementBanner": {
     "decommissionFailed": "Échec du retrait de l’ancien appareil",

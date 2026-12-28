@@ -159,7 +159,7 @@
       "defaultPeriodLabel": "30 derniers jours",
       "downtime": "Temps mort {{value}}",
       "exclusions": {
-        "maintenanceApplied": "Fenêtres de maintenance exclues",
+        "maintenanceApplied": "Fenêtres de maintenance des politiques de configuration exclues",
         "maintenanceSkipped": "Fenêtres de maintenance non exclues : trop d'appareils à vérifier",
         "maintenanceUnavailable": "Fenêtres de maintenance non exclues : état indisponible",
         "none": "Aucune exclusion",
@@ -185,7 +185,7 @@
       },
       "form": {
         "cancel": "Annuler",
-        "excludeMaintenance": "Exclure les appareils en fenêtre de maintenance",
+        "excludeMaintenance": "Exclure les appareils en fenêtre de maintenance d'une politique de configuration",
         "excludeWeekends": "Exclure les week-ends",
         "measurementWindow": "Période de mesure",
         "name": "Nom",

@@ -916,6 +916,7 @@
   },
   "audit": {
     "actions": {
+      "audit.entry.corrected": "Korrektur eines früheren Eintrags",
       "script.execute_group_target": "Skriptausführung für Gerätegruppen angefordert",
       "automation.run.cancel": "Automatisierungslauf abgebrochen",
       "alert.suppress": "Warnung unterdrückt",
@@ -1477,6 +1478,17 @@
         "session": "Sitzung:",
         "result": "Ergebnis:"
       }
+    },
+    "correction": {
+      "notSaved": "Anfrage nicht gespeichert",
+      "unknown": "Ausgang der Anfrage unbekannt",
+      "notSavedSentence": "Die Anfrage, die dies aufgezeichnet hat, hat ihre Datenbankänderungen nicht gespeichert.",
+      "partNotSavedSentence": "Der Teil der Anfrage, der dies aufgezeichnet hat, hat seine Datenbankänderungen nicht gespeichert.",
+      "unknownSentence": "Es ist nicht bekannt, ob die Anfrage, die dies aufgezeichnet hat, ihre Datenbankänderungen gespeichert hat.",
+      "correctsAction": "Korrigiert den Eintrag: {{action}}",
+      "showCorrecting": "Korrigierenden Eintrag anzeigen",
+      "showCorrected": "Korrigierten Eintrag anzeigen",
+      "loadFailed": "Der andere Eintrag konnte nicht geladen werden."
     },
     "auditLogViewer": {
       "title": "Auditprotokoll",

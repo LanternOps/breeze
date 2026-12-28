@@ -645,7 +645,7 @@ describe('audit log routes', () => {
 
       expect(res.status).toBe(200);
       const csv = await res.text();
-      expect(csv.split('\n')[0]).toBe('"id","action"');
+      expect(csv.split('\n')[0]).toBe('"id","action","correction"');
       expect(csv).not.toContain('do-not-export');
       expect(writeRouteAudit).toHaveBeenCalledWith(
         expect.anything(),
@@ -655,7 +655,7 @@ describe('audit log routes', () => {
             format: 'csv',
             rowCount: 1,
             includeDetails: false,
-            columns: ['id', 'action']
+            columns: ['id', 'action', 'correction']
           })
         })
       );

@@ -1,12 +1,14 @@
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
-import { ArrowLeft, Loader2, RefreshCw } from "lucide-react";
+import { Loader2, RefreshCw } from "lucide-react";
+import { PageHeader } from "../shared/PageHeader";
 interface SecurityPageHeaderProps {
   title: string;
   subtitle?: string;
   loading?: boolean;
   onRefresh?: () => void;
 }
+/** The shared page header with Refresh. The way back to Security is the page's breadcrumb. */
 export default function SecurityPageHeader({
   title,
   subtitle,
@@ -15,21 +17,10 @@ export default function SecurityPageHeader({
 }: SecurityPageHeaderProps) {
   const { t } = useTranslation("security");
   return (
-    <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-      <div>
-        <a
-          href="/security"
-          className="mb-2 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" />
-          {t("securitySecurityPageHeader.security")}
-        </a>
-        <h2 className="text-xl font-semibold">{title}</h2>
-        {subtitle && (
-          <p className="text-sm text-muted-foreground">{subtitle}</p>
-        )}
-      </div>
-      {onRefresh && (
+    <PageHeader
+      title={title}
+      description={subtitle}
+      actions={onRefresh && (
         <button
           type="button"
           onClick={onRefresh}
@@ -44,6 +35,6 @@ export default function SecurityPageHeader({
           {t("securitySecurityPageHeader.refresh")}
         </button>
       )}
-    </div>
+    />
   );
 }

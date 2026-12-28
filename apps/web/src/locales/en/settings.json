@@ -7479,7 +7479,7 @@
       "create": "New",
       "linkMatch": "Already linked",
       "nameMatch": "Name match — confirm",
-      "softDeleted": "Deleted org match",
+      "softDeleted": "Deleted organization match",
       "conflict": "Conflict"
     },
     "summary": {
@@ -7546,11 +7546,41 @@
       "survivorPlaceholder": "Select a surviving organization...",
       "noEligibleSurvivors": "No eligible organizations to merge into.",
       "previewLoading": "Calculating what would move...",
-      "totalMovableRows": "{{count}} rows will move",
-      "tablesHeading": "Affected tables",
-      "tableRowSummary": "{{table}}: {{loserRows}} row(s), {{wouldDrop}} would be dropped",
+      "totalMovableRows": "{{count}} records will move",
+      "tablesHeading": "Records of this organization",
+      "tableRowSummary": "{{group}}: {{outcome}}",
+      "outcome": {
+        "moves_one": "{{records}} will move",
+        "moves_other": "{{records}} will move",
+        "movesNotAll_one": "{{records}} will move, but will not be kept",
+        "movesNotAll_other": "{{records}} will move, {{notKept}} of them will not be kept",
+        "stays_one": "{{records}} will stay with the old organization",
+        "stays_other": "{{records}} will stay with the old organization",
+        "deleted_one": "{{records}} will be permanently deleted",
+        "deleted_other": "{{records}} will be permanently deleted"
+      },
+      "groups": {
+        "devices": "Devices",
+        "sites": "Sites",
+        "people": "Contacts, users and access",
+        "tickets": "Tickets and service",
+        "assets": "Manual assets and checkouts",
+        "billing": "Billing and contracts",
+        "documents": "Documents and reports",
+        "settings": "Custom fields, variables and saved filters",
+        "monitoring": "Alerts and monitoring",
+        "network": "Network",
+        "software": "Software and patches",
+        "automation": "Scripts, policies and automations",
+        "backups": "Backups",
+        "security": "Security",
+        "integrations": "Integrations",
+        "ai": "AI",
+        "audit": "Audit history",
+        "other": "Other records"
+      },
       "warningsHeading": "Warnings",
-      "tooLarge": "This merge would move too many rows to run automatically. Contact support to schedule a manual merge.",
+      "tooLarge": "This merge would move too many records to run automatically. Contact support to schedule a manual merge.",
       "confirmLabel": "Type \"{{name}}\" to confirm",
       "cancel": "Cancel",
       "confirmButton": "Merge organization",
@@ -7558,7 +7588,7 @@
       "progressTitle": "Merge in progress",
       "progressDescription": "This can take a few minutes.",
       "doneTitle": "Merge complete",
-      "resultSummary": "{{moved}} row(s) moved, {{dropped}} row(s) dropped",
+      "resultSummary": "Records moved: {{moved}}. Not kept: {{dropped}}.",
       "close": "Close",
       "failedTitle": "Merge failed",
       "retry": "Retry merge",
@@ -7654,7 +7684,8 @@
       "devices": "Devices"
     },
     "details": {
-      "title": "Site Information"
+      "title": "Site Information",
+      "readOnly": "You can view this site but not change it."
     },
     "address": {
       "title": "Address"
@@ -7787,8 +7818,8 @@
   },
   "siteList": {
     "title": "Sites",
-    "count": "{{filtered}} of {{total}} sites",
-    "searchPlaceholder": "Search sites",
+    "searchPlaceholder": "Search name, address or contact",
+    "searchWithOrganization": "Search name, organization, address or contact",
     "removedDevices_one": "{{count}} removed",
     "removedDevices_other": "{{count}} removed",
     "viewRemovedDevicesAt": "view removed devices at {{name}}",
@@ -7796,11 +7827,7 @@
     "deleteBlockedByRemoved_other": "{{count}} removed devices still belong to this site. Delete them permanently first.",
     "actions": {
       "add": "Add site",
-      "open": "Open",
-      "openSite": "Open {{name}}",
-      "rowMenu": "Actions for {{name}}",
-      "editSite": "Edit {{name}}",
-      "deleteSite": "Delete {{name}}"
+      "open": "Open"
     },
     "columns": {
       "timezone": "Timezone",
@@ -8563,6 +8590,7 @@
     "description": "The people your team reaches at this customer. One contact can be pinned to a site or belong to the organization as a whole.",
     "organizationLevel": "Organization",
     "unknownSite": "Site unavailable",
+    "objectPlural": "contacts",
     "empty": "No contacts yet. Add one, or import a CSV from your previous tool.",
     "loading": "Loading contacts…",
     "deleteTitle": "Delete contact?",

@@ -1494,19 +1494,6 @@
   "deviceFilterToolbar": {
     "searchDevices": "Cerca dispositivi"
   },
-  "deviceOptionPicker": {
-    "search": "Cerca dispositivi",
-    "loading": "Caricamento dispositivi…",
-    "stale": "Aggiornamento dell’elenco dei dispositivi. Fino al termine i nomi mostrati possono non essere aggiornati.",
-    "loadFailed": "Impossibile caricare i dispositivi.",
-    "unresolved_one": "Un dispositivo selezionato non è stato trovato nel tuo ambito autorizzato.",
-    "unresolved_other": "{{formattedCount}} dispositivi selezionati non sono stati trovati nel tuo ambito autorizzato.",
-    "truncated": "È necessario caricare altri dispositivi prima di poter inviare la selezione completa.",
-    "empty": "Nessun dispositivo trovato.",
-    "choices": "Dispositivi disponibili",
-    "loadMore": "Carica altro",
-    "selectAll": "Seleziona tutto"
-  },
   "deviceFilters": {
     "status": "Stato",
     "osType": "Tipo di sistema operativo",
@@ -4080,6 +4067,19 @@
     "idleMinutes": "inattiva da {{count}} min",
     "disconnectedNotShadowable": "Le sessioni disconnesse non possono essere visualizzate — nessun desktop attivo da acquisire",
     "cancel": "Annulla"
+  },
+  "deviceOptionPicker": {
+    "search": "Cerca dispositivi",
+    "loading": "Caricamento dei dispositivi…",
+    "stale": "Aggiornamento dell’elenco dei dispositivi. Fino al termine i nomi mostrati non sono aggiornati.",
+    "failed": "Impossibile caricare i dispositivi.",
+    "unresolved_one": "Un dispositivo selezionato non è stato trovato nel tuo ambito di accesso.",
+    "unresolved_other": "{{count}} dispositivi selezionati non sono stati trovati nel tuo ambito di accesso.",
+    "truncated": "Occorre caricare altri dispositivi prima di inviare questa selezione completa.",
+    "empty": "Nessun dispositivo trovato.",
+    "choices": "Dispositivi disponibili",
+    "loadMore": "Carica altri",
+    "selectAll": "Seleziona tutto"
   },
   "possibleReplacementBanner": {
     "decommissionFailed": "Impossibile rimuovere il vecchio dispositivo",

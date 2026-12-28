@@ -284,9 +284,19 @@ describe('TimesheetPage', () => {
   });
 });
 
-it('MOUNT: timesheet shows the Work Type column and PATCHes the selected workTypeId', async () => {
+it('names the work type on each entry, and never alone above the days', async () => {
+  const base = fetchWithAuth.getMockImplementation()!;
+  fetchWithAuth.mockImplementation(async (url: string, init?: unknown) => (url.startsWith('/time-entries/timesheet')
+    ? jsonRes({ ...week, days: [{ ...week.days[0], entries: [{ ...entry, workTypeId: 'wt-2', workType: { id: 'wt-2', name: 'On-site', isActive: true } }, { ...entry, id: 'te-2' }] }] })
+    : base(url, init)));
   render(<TimesheetPage />);
-  expect(await screen.findByTestId('timesheet-header-work-type')).toHaveTextContent('Work Type');
+  expect(await screen.findByTestId('timesheet-work-type-te-1')).toHaveTextContent(/^Work type: On-site$/);
+  expect(screen.getByTestId('timesheet-work-type-te-2')).toHaveTextContent(/^No work type$/);
+  expect(screen.queryByText(/^Work type$/i)).toBeNull();
+});
+
+it('MOUNT: timesheet PATCHes the selected workTypeId', async () => {
+  render(<TimesheetPage />);
   fireEvent.click(await screen.findByTestId('timesheet-edit-te-1'));
   const picker = screen.getByTestId('timesheet-edit-work-type');
   await waitFor(() => expect(picker).toBeEnabled());

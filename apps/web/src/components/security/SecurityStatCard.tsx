@@ -1,5 +1,6 @@
 import type { LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { claimSamePageHashClick } from "../../lib/samePageHashClick";
 type Variant = "default" | "success" | "warning" | "danger";
 const variantStyles: Record<Variant, string> = {
   default: "text-foreground",
@@ -21,6 +22,8 @@ interface SecurityStatCardProps {
   interactive?: boolean;
   /** Selected treatment when the card's filter preset is currently applied. */
   active?: boolean;
+  /** The list of exactly what the number counts: the card is then a link to it. */
+  href?: string;
   /** Stable E2E hook on the card root. */
   testId?: string;
 }
@@ -33,14 +36,15 @@ export default function SecurityStatCard({
   loading = false,
   interactive = false,
   active = false,
+  href,
   testId,
 }: SecurityStatCardProps) {
-  return (
+  const card = (
     <div
       className={cn(
         "h-full rounded-lg border bg-card p-4 shadow-xs",
-        interactive && "transition hover:shadow-sm",
-        interactive && !active && "hover:border-primary/40",
+        (interactive || href) && "transition hover:shadow-sm",
+        (interactive || href) && !active && "hover:border-primary/40",
         active && "border-primary bg-primary/5",
       )}
       data-active={active || undefined}
@@ -75,5 +79,15 @@ export default function SecurityStatCard({
         </div>
       </div>
     </div>
+  );
+  if (!href) return card;
+  return (
+    <a
+      href={href}
+      onClick={(event) => claimSamePageHashClick(event)}
+      className="block h-full rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      {card}
+    </a>
   );
 }
