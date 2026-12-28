@@ -628,6 +628,26 @@ describe('Open in Devices', () => {
     expect(link()).toBeNull();
   });
 
+  it.each<[string, string, Partial<DeviceListViewProps>, string[]]>([
+    ['a group the address names', `#group=${uuid(7)}`, { ownFacts: 'security', agentOnly: true }, [uuid(7)]],
+    ['several groups the address names', `#group=${uuid(7)},${uuid(8)}`, { ownFacts: 'security', agentOnly: true }, [uuid(7), uuid(8)]],
+    ['the groups the page is fixed to', '', { ownFacts: 'security', scopeGroupIds: [uuid(9)] }, [uuid(9)]],
+    ['a group on a page with a filter of its own', `#group=${uuid(7)}`, { preset: { filter: and(WINDOWS), label: 'Windows' } }, [uuid(7)]],
+    ['the fixed groups of a page with a filter of its own', '', { preset: { filter: and(WINDOWS), label: 'Windows' }, scopeGroupIds: [uuid(8), uuid(9)] }, [uuid(8), uuid(9)]],
+  ])('leads to no more devices than the list shows: %s', async (_name, hash, props, groupIds) => {
+    open(hash, props);
+    await rows();
+    await waitFor(() => expect(link()).toBeInTheDocument());
+    expect(queries.at(-1)!.scope.groupIds).toEqual(groupIds);
+    const target = link()!.getAttribute('href')!.replace('/devices', '');
+    cleanup();
+    queries.length = 0;
+    // What the Devices page asks for when the link is followed.
+    open(target);
+    await rows();
+    expect(queries[0]!.scope.groupIds).toEqual(groupIds);
+  });
+
   it('a page about a family carries its filters, class=agent and show=<family>', async () => {
     open(`#filters=${encodeListFilter(and(FIREWALL_OFF))}&q=web`, { ownFacts: 'security', agentOnly: true });
     await rows();
@@ -717,6 +737,32 @@ describe('the file and the group', () => {
     if (!screen.queryByTestId('device-group-menu')) fireEvent.click(screen.getByTestId('device-group-menu-button'));
     return screen.findByTestId('device-group-menu-save-as-group');
   };
+  it('a fact the list has no field for is saved in a group only when the server takes it in rules', async () => {
+    const hash = `#filters=${encodeListFilter(and(WINDOWS, { operator: 'OR', conditions: [{ field: 'securityStatus.antivirusStatus', operator: 'equals', value: 'unprotected' }] }))}`;
+    open(hash);
+    expect(await saveButton()).toBeDisabled();
+    expect(await saveButton()).toHaveAttribute('title', i18n.t('devices:deviceGroupMenu.saveAsGroupPageFields'));
+    expect(queries).toHaveLength(1);
+    cleanup();
+    forgetDeviceFacts();
+    answerFacts = () => json(facts({ security: { list: true, group: true } }));
+    open(hash);
+    expect(await saveButton()).toBeEnabled();
+  });
+  it('a fact field of the page\'s own is judged the same way', async () => {
+    const props: Partial<DeviceListViewProps> = {
+      include: [{ name: 'securityStatus', args: {} }],
+      filterFields: [{ key: 'securityStatus.firewallEnabled', label: 'Page firewall filter', category: 'computed', type: 'boolean', operators: ['equals'] }],
+    };
+    const hash = `#filters=${encodeListFilter(and(FIREWALL_OFF))}`;
+    open(hash, props);
+    expect(await saveButton()).toBeDisabled();
+    cleanup();
+    forgetDeviceFacts();
+    answerFacts = () => json(facts({ security: { list: true, group: true } }));
+    open(hash, props);
+    expect(await saveButton()).toBeEnabled();
+  });
   const own = { ownFacts: 'onedrive', preset: { filter: and(SIGNED_IN), label: 'Signed in' } } as const;
   it('a fact is saved in a group only when the server takes the family in rules, the page\'s own filter too', async () => {
     const hash = `#filters=${encodeListFilter(and(FIREWALL_OFF))}`;
