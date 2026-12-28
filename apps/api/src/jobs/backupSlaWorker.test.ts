@@ -195,7 +195,7 @@ describe('backupSlaWorker.checkCompliance', () => {
     const details = { rpoTargetMinutes: 15, actualMinutes: null, lastBackupAt: null };
     expect(values).toHaveBeenCalledWith({
       orgId: ORG_ID, slaConfigId: CONFIG_ID, deviceId: DEVICE_ID, eventType: 'rpo_breach',
-      details, notificationHeld: false, detectedAt: expect.any(Date),
+      details: { ...details, alertPending: true }, notificationHeld: false, detectedAt: expect.any(Date),
     });
     expect(publishMock).toHaveBeenCalledWith('backup.sla_breach', ORG_ID, {
       slaConfigId: CONFIG_ID, slaConfigName: 'Daily', deviceId: DEVICE_ID, eventType: 'rpo_breach', details,

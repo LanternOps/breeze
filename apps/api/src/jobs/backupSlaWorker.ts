@@ -27,6 +27,7 @@ import { getEventBus } from '../services/eventBus';
 import { resolveAllBackupAssignedDevices } from '../services/featureConfigResolver';
 import type { BackupHealthRow } from '@breeze/shared';
 import { openSeedSql } from '../services/backupHealthReadModel';
+import { raisePendingSlaAlerts, resolveClearedSlaAlerts } from '../services/backupSlaAlerts';
 
 const { db } = dbModule;
 const runWithSystemDbAccess = async <T>(fn: () => Promise<T>): Promise<T> => {
@@ -58,16 +59,19 @@ function createSlaWorker(): Worker<SlaJobData> {
   return new Worker<SlaJobData>(
     SLA_QUEUE,
     async (job: Job<SlaJobData>) => {
-      return runWithSystemDbAccess(async () => {
-        switch (job.data.type) {
-          case 'check-compliance':
-            return await checkCompliance();
-          case 'resolve-events':
-            return await resolveEvents();
-          default:
-            throw new Error(`Unknown SLA job type: ${(job.data as { type: string }).type}`);
+      // The alerts come after the pass has committed, each in its own transaction.
+      switch (job.data.type) {
+        case 'check-compliance': {
+          const result = await runWithSystemDbAccess(checkCompliance);
+          return { ...result, alerts: await raisePendingSlaAlerts() };
         }
-      });
+        case 'resolve-events': {
+          const result = await runWithSystemDbAccess(resolveEvents);
+          return { ...result, alertsResolved: await resolveClearedSlaAlerts() };
+        }
+        default:
+          throw new Error(`Unknown SLA job type: ${(job.data as { type: string }).type}`);
+      }
     },
     {
       connection: getBullMQConnection(),
@@ -365,7 +369,8 @@ async function createBreachEvent(
     slaConfigId: config.id,
     deviceId,
     eventType,
-    details,
+    // raisePendingSlaAlerts turns the mark into an alert (#13895).
+    details: config.alertOnBreach ? { ...details, alertPending: true } : details,
     notificationHeld,
     detectedAt: new Date(),
   });
@@ -477,7 +482,7 @@ export async function releaseHeldSeedBreaches(orgId: string, deviceId: string, c
       and ${closedEventId ? sql`e.id = ${closedEventId}::uuid and ${pendingClosedSeedRelease()}` : sql`e.notification_held`}
       and e.resolved_at is null and e.event_type = 'rpo_breach'
     returning e.id, e.sla_config_id as "slaConfigId", c.name as "slaConfigName",
-      e.event_type as "eventType", e.details, c.alert_on_breach as "alertOnBreach"
+      e.event_type as "eventType", e.details - 'alertPending' as details, c.alert_on_breach as "alertOnBreach"
   `);
   for (const row of claimed) {
     if (!row.alertOnBreach) continue;
