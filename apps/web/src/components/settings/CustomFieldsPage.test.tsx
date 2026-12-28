@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import '@/lib/i18n';
 import CustomFieldsPage from './CustomFieldsPage';
 
@@ -343,5 +343,60 @@ describe('CustomFieldsPage rules of a field', () => {
     fireEvent.change(screen.getAllByPlaceholderText('Value')[1]!, { target: { value: 's' } });
     fireEvent.click(screen.getByTestId('custom-field-submit'));
     expect((await submitted()).options.choices).toEqual([{ label: 'Gold', value: 'gold' }, { label: 'Silver', value: 's' }]);
+  });
+});
+
+describe('CustomFieldsPage words and dialogs', () => {
+  beforeEach(() => {
+    mockedFetchWithAuth.mockReset();
+    mockedFetchWithAuth.mockResolvedValue(jsonResponse({ data: [customField()] }));
+  });
+
+  it('calls a custom field by one name', async () => {
+    mockedFetchWithAuth.mockResolvedValue(jsonResponse({ data: [] }));
+    render(<CustomFieldsPage />);
+    await screen.findByText(/No custom fields defined yet/);
+    fireEvent.click(screen.getByTestId('custom-field-add'));
+    expect(screen.getByRole('dialog')).toHaveTextContent('Define a new custom field for devices.');
+    expect(document.body).not.toHaveTextContent(/attribute/i);
+  });
+
+  it('asks before a typed field is dropped, and closes at once without typing', async () => {
+    render(<CustomFieldsPage />);
+    await screen.findByText('RAM slot type');
+    fireEvent.click(screen.getByTestId('custom-field-add'));
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByTestId('custom-field-name')).not.toBeInTheDocument());
+    fireEvent.click(screen.getByTestId('custom-field-add'));
+    fireEvent.change(screen.getByTestId('custom-field-name'), { target: { value: 'Asset tag' } });
+    fireEvent.click(screen.getByTestId('custom-field-cancel'));
+    expect(screen.getByTestId('settings-discard-dialog')).toBeInTheDocument();
+    expect(screen.getByTestId('custom-field-name')).toHaveValue('Asset tag');
+    fireEvent.click(screen.getByTestId('settings-discard-confirm'));
+    await waitFor(() => expect(screen.queryByTestId('custom-field-name')).not.toBeInTheDocument());
+  });
+
+  it('asks before another page is opened over a typed field', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    render(<CustomFieldsPage />);
+    await screen.findByText('RAM slot type');
+    fireEvent.click(screen.getByTestId('custom-field-add'));
+    fireEvent.change(screen.getByTestId('custom-field-name'), { target: { value: 'Asset tag' } });
+    const leave = new Event('astro:before-preparation', { cancelable: true });
+    act(() => { document.dispatchEvent(leave); });
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(leave.defaultPrevented).toBe(true);
+    confirm.mockRestore();
+  });
+
+  it('asks before a field is deleted, and stays open with the reason when that is refused', async () => {
+    render(<CustomFieldsPage />);
+    await screen.findByText('RAM slot type');
+    fireEvent.click(screen.getByTestId('custom-field-delete'));
+    expect(screen.getByTestId('custom-field-delete-dialog')).toHaveTextContent('RAM slot type');
+    mockedFetchWithAuth.mockResolvedValueOnce({ ok: false, status: 403, json: async () => ({ error: 'Not allowed here' }) } as Response);
+    fireEvent.click(screen.getByTestId('custom-field-delete-confirm'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Not allowed here');
+    expect(mockedFetchWithAuth).toHaveBeenCalledWith('/custom-fields/f1', { method: 'DELETE' });
   });
 });

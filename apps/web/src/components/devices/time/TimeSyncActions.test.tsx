@@ -4,6 +4,7 @@ import '@/lib/i18n';
 vi.mock('@/stores/auth', () => ({ fetchWithAuth: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('../../shared/Toast', () => ({ showToast: vi.fn() }));
+import { DEVICE_BULK_ACTIONS } from '@breeze/shared';
 import { fetchWithAuth } from '@/stores/auth';
 import { navigateTo } from '@/lib/navigation';
 import { showToast } from '../../shared/Toast';
@@ -60,9 +61,8 @@ it('resolves a separate expected zone for each selected device and keeps partial
       : response({ error: 'Denied' }, 403);
   });
   render(<TimeSyncActions targets={targets} bulk />);
-  fireEvent.click(screen.getByTestId('time-sync-select-a'));
-  fireEvent.click(screen.getByTestId('time-sync-select-b'));
   fireEvent.click(screen.getByTestId('time-sync-set-timezone'));
+  fireEvent.click(screen.getByTestId('time-sync-confirm-timezone'));
   await waitFor(() =>
     expect(screen.getByTestId('time-sync-outcome-b').textContent).toContain(
       'Denied',
@@ -124,12 +124,41 @@ it('surfaces an HTTP-200 failed body without calling it queued', async () => {
 it('redirects on 401 and stops sending commands', async () => {
   vi.mocked(fetchWithAuth).mockImplementation(async () => response({}, 401));
   render(<TimeSyncActions targets={targets} bulk />);
-  fireEvent.click(screen.getByTestId('time-sync-select-a'));
-  fireEvent.click(screen.getByTestId('time-sync-select-b'));
   fireEvent.click(screen.getByTestId('time-sync-resync'));
   await waitFor(() =>
     expect(navigateTo).toHaveBeenCalledWith('/login', { replace: true }),
   );
   expect(fetchWithAuth).toHaveBeenCalledTimes(1);
   expect(showToast).not.toHaveBeenCalled();
+});
+it('asks before it sets the timezone of ticked devices, with their number, and sends nothing on Cancel', async () => {
+  render(<TimeSyncActions targets={targets} bulk />);
+  fireEvent.click(screen.getByTestId('time-sync-set-timezone'));
+  const dialog = screen.getByRole('dialog', { name: 'Set the timezone of 2 devices?' });
+  expect(dialog).toHaveTextContent('offline');
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(fetchWithAuth).not.toHaveBeenCalled();
+});
+it('sends to the devices the question was asked for, also when the ticks change meanwhile', async () => {
+  vi.mocked(fetchWithAuth).mockImplementation(async (_url, init) =>
+    init?.method ? response({ command: { id: 'cmd' } }, 201) : response({ timezone: { expected: { windowsId: 'UTC' } } }),
+  );
+  const { rerender } = render(<TimeSyncActions targets={[targets[0]!]} bulk />);
+  fireEvent.click(screen.getByTestId('time-sync-set-timezone'));
+  rerender(<TimeSyncActions targets={targets} bulk />);
+  fireEvent.click(screen.getByTestId('time-sync-confirm-timezone'));
+  await screen.findByTestId('time-sync-outcome-a');
+  await waitFor(() => expect(screen.getByTestId('time-sync-resync')).toBeEnabled());
+  expect(vi.mocked(fetchWithAuth).mock.calls.some(([url]) => String(url).includes('/b/'))).toBe(false);
+});
+it('takes no more devices than the bulk actions of the device list, and says so', () => {
+  const max = DEVICE_BULK_ACTIONS['run-script'].maxTargets;
+  const many = (n: number) => Array.from({ length: n }, (_, i) => ({ deviceId: `d${i}`, name: `D${i}` }));
+  const { rerender } = render(<TimeSyncActions targets={many(max)} bulk />);
+  expect(screen.getByTestId('time-sync-resync')).toBeEnabled();
+  rerender(<TimeSyncActions targets={many(max + 1)} bulk />);
+  expect(screen.getByTestId('time-sync-resync')).toBeDisabled();
+  expect(screen.getByTestId('time-sync-set-timezone')).toBeDisabled();
+  expect(screen.getByText('A time command takes up to 500 devices at once; 501 are ticked. Untick some of them.')).toBeInTheDocument();
 });

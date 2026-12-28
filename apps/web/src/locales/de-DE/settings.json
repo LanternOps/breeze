@@ -343,6 +343,7 @@
         "iso": "ISO"
       },
       "timeFormat": "Zeitformat",
+      "formatScope": "Gilt für Berichts-PDFs und für die E-Mails, mit denen Berichte verschickt werden.",
       "twelveHour": "12 Stunden",
       "twentyFourHour": "24 Stunden",
       "language": "Sprache",
@@ -364,6 +365,7 @@
     "offConfirmAction": "KI ausschalten",
     "monthlyBudget": "Monatsbudget ($)",
     "dailyBudget": "Tagesbudget ($)",
+    "amountInvalid": "Geben Sie einen Betrag ab 0 ein.",
     "approvalMode": "Genehmigungsmodus",
     "maxTurns": "Max. Umdrehungen pro Sitzung",
     "messagesPerMinute": "Nachrichten pro Minute und Benutzer",
@@ -598,7 +600,7 @@
       "disableTitle": "{{name}} deaktivieren?",
       "disableMessage": "Diese Funktionen nutzen dieses Modell als Standard. Sie haben kein Modell, bis Sie ein anderes wählen:",
       "disableAnyway": "Trotzdem deaktivieren",
-      "orgOverrides": "Betroffene Organisations-Überschreibungen: {{count}}",
+      "orgOverrides": "Organisationen mit diesem Modell als eigenem Standard: {{count}}",
       "verification": {
         "verified": "Geprüft",
         "unverified": "Nicht geprüft",
@@ -616,7 +618,7 @@
         "modelIdHelp": "Genau so, wie der Endpunkt sie erwartet, z. B. qwen2.5-coder:7b.",
         "modelIdInvalid": "Nur Buchstaben, Ziffern und . _ : / @ + - verwenden, keine Leerzeichen.",
         "displayName": "Anzeigename (optional)",
-        "pricesHint": "Optional. Cent pro 1 Mio. Tokens. Füllen Sie alle vier aus oder lassen Sie alle leer und legen Sie vor dem Aktivieren einen Preis fest.",
+        "pricesHint": "Optional. US-Dollar pro 1 Mio. Tokens. Füllen Sie alle vier aus oder lassen Sie alle leer und legen Sie vor dem Aktivieren einen Preis fest.",
         "added": "Modell hinzugefügt",
         "failed": "Das Modell konnte nicht hinzugefügt werden."
       }
@@ -626,7 +628,7 @@
       "displayNameHint": "Leer lassen, um den Namen des Anbieters zu verwenden. Modell-ID: {{modelId}}",
       "envManaged": "Dieses Modell wird über die Umgebungsvariablen MCP_LLM_* verwaltet. Name und Preis werden dort festgelegt und können hier nicht geändert werden.",
       "pricesTitle": "Preis",
-      "pricesHint": "Cent pro 1 Mio. Tokens. Füllen Sie alle vier aus oder lassen Sie alle leer für keinen Preis (das Modell lässt sich dann nicht aktivieren).",
+      "pricesHint": "US-Dollar pro 1 Mio. Tokens. Füllen Sie alle vier aus oder lassen Sie alle leer für keinen Preis (das Modell lässt sich dann nicht aktivieren).",
       "prices": {
         "input": "Eingabe",
         "output": "Ausgabe",
@@ -669,7 +671,8 @@
       "refusalFallback": "Ausweichmodell bei Ablehnung",
       "refusalNone": "Keines",
       "refusalHint": "Ein anderes aktiviertes Modell derselben Verbindung, das verwendet wird, wenn dieses eine Anfrage ablehnt.",
-      "invalidPrices": "Geben Sie alle vier Preise als nicht negative Zahlen ein oder lassen Sie alle vier leer.",
+      "invalidPrices": "Geben Sie alle vier Preise als Zahlen von 0 bis 10000 ein oder lassen Sie alle vier leer. Schreiben Sie Dezimalstellen als 2.50 oder 2,50. Ein Komma vor drei Ziffern kann Tausender bedeuten: Geben Sie 10000 für zehntausend und 1.234 für Dezimalstellen ein.",
+      "priceTooSmall": "Ein Preis über 0 muss mindestens 0.00000001 betragen. Geben Sie 0 für ein kostenloses Modell ein.",
       "saved": "Modell gespeichert",
       "saveFailed": "Das Modell konnte nicht gespeichert werden. Versuchen Sie es erneut.",
       "verify": "Prüfen",
@@ -768,6 +771,8 @@
       "modelDefault": "Modellstandard",
       "orgOverrides_one": "{{count}} Organisations-Überschreibung",
       "orgOverrides_other": "{{count}} Organisations-Überschreibungen",
+      "orgsNotListed_one": "{{count}} Organisation, die nicht in Ihrer Liste steht",
+      "orgsNotListed_other": "{{count}} Organisationen, die nicht in Ihrer Liste stehen",
       "changedElsewhere": "Anderswo geändert; Speichern überschreibt dies",
       "unsaved": "Nicht gespeicherte Änderungen",
       "discard": "Verwerfen",
@@ -1199,7 +1204,9 @@
     "errors": {
       "schemeRequired": "URL Vorlage muss mit einem Schema gefolgt von einem Doppelpunkt beginnen (z. B. rustdesk:, https:)",
       "schemeBlocked": "Dieses URL-Schema ist nicht zulässig – javascript:, data:, vbscript:, file:, about:, chrome:, jar:, blob:, view-source: und filesystem: sind blockiert.",
-      "idRequired": "Die Vorlage URL muss den Platzhalter {id} für den Wert pro Gerät enthalten."
+      "idRequired": "Die Vorlage URL muss den Platzhalter {id} für den Wert pro Gerät enthalten.",
+      "required": "Pflichtfeld. Solange dieses Feld leer ist, lassen sich die Einstellungen nicht speichern.",
+      "tooLong": "Verwenden Sie höchstens {{max}} Zeichen."
     },
     "networkProxy": {
       "title": "Netzwerk-Proxy",
@@ -1330,6 +1337,8 @@
     "genericError": "Es ist ein Fehler aufgetreten",
     "confirmIpNotCovered": "Ihre aktuelle IP ist nicht in dieser Zulassungsliste. Durch das Speichern werden Sie möglicherweise vom Dashboard ausgeschlossen. Weitermachen?",
     "confirmIpUnknown": "Ihre aktuelle IP konnte nicht anhand dieser Zulassungsliste überprüft werden. Wenn Ihre IP-Adresse nicht abgedeckt ist, kann es sein, dass Sie durch das Speichern gesperrt werden. Weitermachen?",
+    "confirmIpTitle": "Diese IP-Zulassungsliste speichern?",
+    "confirmIpSave": "Trotzdem speichern",
     "loading": "Partnereinstellungen werden geladen...",
     "accessRequired": "Partnerzugriff erforderlich",
     "accessDescription": "Partnereinstellungen stehen nur Benutzern auf Partnerebene zur Verfügung.",
@@ -1350,7 +1359,6 @@
       "offConfirmAction": "Deaktivieren",
       "externalNote": "Dieser Partner nutzt ein externes PSA. Eine Änderung ist hier noch nicht möglich.",
       "topologyTitle": "Netzwerktopologie",
-      "topologyBeta": "Beta-Version",
       "topologyDescription": "Erstellt aus Agent- und SNMP-Daten eine Live-Karte des Netzwerks jedes Standorts und fügt Geräten einen Topologie-Tab hinzu. Während der Beta standardmäßig deaktiviert.",
       "topologyOnLabel": "Netzwerktopologie aktivieren",
       "topologyPhysicalLabel": "Physische Topologie",
@@ -1533,6 +1541,7 @@
     "recordsValue": "Wert",
     "recordsPriority": "Priorität",
     "recordsCopied": "In die Zwischenablage kopiert",
+    "recordsCopyFailed": "Kopieren nicht möglich. Markieren Sie den Wert und kopieren Sie ihn von Hand.",
     "checkNow": "Jetzt prüfen",
     "checkStarted": "DNS wird jetzt geprüft.",
     "atRiskBanner": "Wir sehen den {{type}}-Eintrag unter {{fqdn}} nicht mehr. Mail geht weiter von dieser Domain hinaus, veröffentlichen Sie den Eintrag aber innerhalb von 72 Stunden erneut, sonst schlägt die Domain fehl.",
@@ -1694,6 +1703,7 @@
     "saveNow": "Diesen Registrierungsschlüssel jetzt speichern. Er wird nicht erneut angezeigt.",
     "copied": "Kopiert",
     "copyKey": "Schlüssel kopieren",
+    "copyFailed": "Der Schlüssel wurde nicht kopiert. Markieren Sie ihn oben und kopieren Sie ihn von Hand, bevor Sie diese Meldung schließen: Er wird nur einmal angezeigt.",
     "dismiss": "Schließen",
     "hideExpired": "Abgelaufene ausblenden",
     "deleteExpired": "Abgelaufene löschen",
@@ -1705,7 +1715,9 @@
     "usage": "Nutzung",
     "expires": "Läuft ab",
     "empty": "Keine Registrierungsschlüssel gefunden. Erstellen Sie zunächst einen Schlüssel.",
+    "emptyExpiredHidden": "Keine gültigen Registrierungsschlüssel. Abgelaufene Schlüssel sind ausgeblendet.",
     "copyShortCode": "Kurzcode kopieren",
+    "shortCodeCopyFailed": "Der Kurzcode wurde nicht kopiert. Markieren Sie ihn in der Liste und kopieren Sie ihn von Hand.",
     "never": "Niemals",
     "downloadInstaller": "Vorkonfiguriertes Installationsprogramm herunterladen",
     "downloading": "Wird heruntergeladen...",
@@ -1731,7 +1743,9 @@
     "createASite": "Standort erstellen",
     "maxUsage": "Maximale Nutzung (optional)",
     "defaultDeviceLimit": "{{count}} (Organisationsstandard)",
+    "defaultDeviceLimitUnread": "Standard der Organisation, sonst 1 Gerät",
     "expiresAtHelp": "Leer lassen für {{duration}} (Organisationsstandard).",
+    "expiresAtHelpUnread": "Leer lassen für den Standard der Organisation oder, falls keiner festgelegt ist, den dieses Servers.",
     "usageFromDefault": "Standard",
     "usageFromDefaultTitle": "Das Geräte-Limit stammt aus dem Organisationsstandard.",
     "maxUsageHelp": "Maximale Anzahl von Agenten, die sich mit diesem Schlüssel registrieren können.",
@@ -1740,7 +1754,6 @@
     "deleteTitle": "Registrierungsschlüssel löschen",
     "deleteConfirm": "Sind Sie sicher, dass Sie <name>{{name}}</name> löschen möchten? Diese Aktion kann nicht rückgängig gemacht werden.",
     "deleteWarning": "Agenten können sich mit diesem Schlüssel nicht mehr registrieren.",
-    "deleting": "Löschen...",
     "deleteKey": "Schlüssel löschen",
     "rotateTitle": "Registrierungsschlüssel rotieren",
     "rotateConfirm": "„{{name}}“ jetzt rotieren? Bereits registrierte Geräte sind nicht betroffen. Für alles andere gilt:",
@@ -1876,6 +1889,7 @@
     "changeAddressConfirm": "Kunden, die {{current}} verwenden, erreichen Sie weiterhin. Neue Antworten werden von {{next}} gesendet.",
     "addressUpdated": "Eingehende Adresse aktualisiert",
     "addressCopied": "Eingehende Adresse kopiert",
+    "addressNotCopied": "Die Adresse wurde nicht kopiert. Markieren und kopieren Sie sie selbst.",
     "loadFailed": "Die Einstellungen für eingehende E-Mails konnten nicht geladen werden.",
     "title": "Eingehende E-Mail",
     "description": "Verwandeln Sie an Ihre Eingangsadresse gerichtete E-Mails in Tickets.",
@@ -1947,10 +1961,15 @@
     "connectionFailed": "M365 Verbindung fehlgeschlagen",
     "consentFailed": "Konnte M365 Zustimmung nicht starten.",
     "retestFailed": "Der erneute Test ist fehlgeschlagen.",
+    "retestPassed": "Erneuter Test bestanden: {{address}} ist verbunden.",
+    "retestFailedBecause": "Erneuter Test von {{address}} fehlgeschlagen: {{reason}}",
     "disconnectFailed": "Verbindungstrennung fehlgeschlagen.",
     "disconnected": "Postfach getrennt",
+    "disconnectTitle": "Postfach trennen?",
+    "disconnectMessage": "E-Mails an {{address}} werden nicht mehr zu Tickets, und Ticketantworten werden nicht mehr von dort gesendet. Vorhandene Tickets bleiben. Um das Postfach wieder zu nutzen, müssen Sie es neu verbinden.",
     "title": "Microsoft 365-Supportpostfach",
     "description": "Verbinden Sie Ihr gemeinsames Support-Postfach, damit Kunden-E-Mails zu Tickets werden und Antworten von dort gesendet werden. Keine MX- oder Weiterleitungsänderungen erforderlich.",
+    "changeNeedsPartnerWide": "Zum Verbinden, erneuten Testen, Ändern oder Trennen eines Postfachs ist voller Zugriff auf die Partnerorganisationen nötig.",
     "status": {
       "pending_consent": "Bis zur Einwilligung",
       "connected": "Verbunden",
@@ -1988,6 +2007,7 @@
   "imapMailbox": {
     "title": "IMAP-Postfächer",
     "description": "Prüfen und speichern Sie ein selbst gehostetes Support-Postfach. Diese Version importiert keine E-Mails.",
+    "changeNeedsPartnerWide": "Zum Hinzufügen, Ändern oder Deaktivieren eines Postfachs ist voller Zugriff auf die Partnerorganisationen nötig.",
     "unavailable": "Der Serverbetreiber hat die IMAP-Einrichtung deaktiviert.",
     "loadFailed": "IMAP-Postfächer konnten nicht geladen werden.",
     "verified": "Verbindung geprüft",
@@ -2010,6 +2030,7 @@
   "gmailMailbox": {
     "title": "Google Workspace-Support-Postfach",
     "description": "Verbinden Sie ein Google Workspace-Postfach, damit Kunden-E-Mails zu Tickets werden. Es wird die domänenweite Delegierung verwendet, daher sind keine MX- oder Weiterleitungsänderungen und keine OAuth-Weiterleitung nötig.",
+    "changeNeedsPartnerWide": "Zum Verbinden, Ändern oder Trennen eines Postfachs ist voller Zugriff auf die Partnerorganisationen nötig.",
     "connectHint": "Das Postfach wird über die Google Workspace-Dienstkontoverbindung der ausgewählten Organisation gelesen, die damit die Anmeldedaten hält. Wählen Sie für ein Partner-Postfach (etwa Ihr eigenes help@) die Organisation, deren Workspace das Postfach enthält. Geben Sie das gemeinsame Support-Postfach ein, um es zu verbinden.",
     "status": {
       "pending_consent": "Ausstehend",
@@ -2023,6 +2044,8 @@
     "reconnectNoOrg": "Dieser Verbindung fehlt ihre Organisation; sie kann hier nicht erneut verbunden werden.",
     "disconnect": "Trennen",
     "disconnected": "Postfach getrennt",
+    "disconnectTitle": "Postfach trennen?",
+    "disconnectMessage": "E-Mails an {{address}} werden nicht mehr zu Tickets. Vorhandene Tickets bleiben. Um das Postfach wieder zu nutzen, müssen Sie es neu verbinden.",
     "disconnectFailed": "Verbindungstrennung fehlgeschlagen.",
     "connected": "Postfach verbunden",
     "connectFailed": "Das Gmail-Postfach konnte nicht verbunden werden.",
@@ -2089,14 +2112,15 @@
     "enforceFrom": "Erzwingen ab (Abschaltung des Gnadenfensters)",
     "enforceFromHint": "Leer lassen, um sofort zu erzwingen.",
     "toasts": {
-      "saved": "Genehmigungssicherheitsrichtlinie gespeichert."
+      "saved": "Genehmigungssicherheit für alle Organisationen unter Ihrem Partnerkonto gespeichert."
     },
     "errors": {
       "load": "Die Genehmigungssicherheitsrichtlinie konnte nicht geladen werden.",
       "save": "Die Genehmigungssicherheitsrichtlinie konnte nicht gespeichert werden.",
       "unavailable": "Keine Richtlinie verfügbar."
     },
-    "scopeNote": "Diese Einstellungen gelten für alle Organisationen unter Ihrem Partnerkonto."
+    "scopeNote": "Diese Einstellungen gelten für alle Organisationen unter Ihrem Partnerkonto, nicht nur für diese.",
+    "partnerSettingsLink": "Sicherheitsbereich der Partnereinstellungen öffnen"
   },
   "orgAuditRetentionSettings": {
     "title": "Audit-Protokoll-Aufbewahrung",
@@ -2225,7 +2249,10 @@
       "ttl": "Standardgültigkeit von Links",
       "deviceCount": "Standardanzahl Geräte pro Link",
       "inherit": "Vom Partner übernehmen",
-      "description": "Wählt Gültigkeit und Geräteanzahl im Dialog „Gerät hinzufügen“ vorab aus. Belassen Sie ein Feld auf „Vom Partner übernehmen“, um dem Standard Ihres Partners zu folgen.",
+      "inheritValue": "Vom Partner übernehmen: {{value}}",
+      "productValue": "Breeze-Standard: {{value}}",
+      "cappedValue": "Vom Partner begrenzt: {{value}}",
+      "description": "Wählt Ablauf und Geräteanzahl im Dialog „Gerät hinzufügen“ vor. Wenn Sie hier keinen Wert wählen, gilt der Standard Ihres Partners oder, falls es keinen gibt, der Breeze-Standard.",
       "capNotice": "Ihr Partner begrenzt die Gültigkeit von Registrierungslinks auf {{value}}. Links, MCP-Bereitstellungseinladungen und vom Installer ausgestellte Anmeldedaten funktionieren danach nicht mehr — ein Rechner muss die Registrierung also ebenfalls innerhalb dieses Zeitraums abschließen.",
       "capNoticeUnknown": "Ihr Partner legt eine maximale Gültigkeit für Registrierungslinks fest. Links und vom Installer ausgestellte Anmeldedaten funktionieren danach nicht mehr — ein Rechner muss die Registrierung also ebenfalls innerhalb dieses Zeitraums abschließen.",
       "capMinutes": "{{minutes}} Minuten"
@@ -2764,7 +2791,7 @@
     "user": "Benutzer",
     "role": "Rolle",
     "permissions": "Berechtigungen",
-    "lastActive": "Zuletzt aktiv",
+    "lastLogin": "Letzter Login",
     "decision": "Entscheidung",
     "reason": "Grund",
     "more": "mehr",
@@ -2794,6 +2821,8 @@
     "completeWithRevocations_one": "Dadurch wird die Überprüfung abgeschlossen und der Zugriff für {{count}} Benutzer widerrufen. Weitermachen?",
     "completeWithRevocations_other": "Dadurch wird die Überprüfung abgeschlossen und der Zugriff für {{count}} Benutzer widerrufen. Weitermachen?",
     "completeConfirm": "Damit ist die Überprüfung abgeschlossen. Weitermachen?",
+    "completeLosesReasons": "Eine eingegebene Begründung ist nicht gespeichert und geht verloren.",
+    "completeTitle": "{{name}} abschließen?",
     "selectUser": "Wählen Sie {{name}}",
     "completeWithRevocations": "Dadurch wird die Überprüfung abgeschlossen und der Zugriff für {{count}} Benutzer widerrufen. Weitermachen?",
     "failedToFetchAccessReviews": "Zugriffsüberprüfungen konnten nicht abgerufen werden",
@@ -5610,8 +5639,7 @@
     "expiration": "Ablauf",
     "neverExpires": "Läuft nie ab",
     "rateLimitRequestsPerHour": "Ratenlimit (Anfragen pro Stunde)",
-    "leaveEmptyForDefault": "Als Standardwert leer lassen",
-    "optionalLeaveEmptyToUseTheDefaultRateLimit": "Optional. Lassen Sie das Feld leer, um das Standardratenlimit zu verwenden.",
+    "rateLimitHint": "Optional. Bleibt das Feld leer, darf der Schlüssel {{limit}} Anfragen pro Stunde stellen.",
     "scopes": "Berechtigungen",
     "selectAll": "Alles auswählen",
     "clearAll": "Alles löschen",
@@ -5771,6 +5799,8 @@
     "noCannedResponsesYetCreateOneToSpeedUpReplies": "Noch keine vorgefertigten Antworten. Erstellen Sie eine, um Antworten zu beschleunigen.",
     "edit": "Bearbeiten",
     "delete": "Löschen",
+    "deleteTitle": "Vorgefertigte Antwort löschen?",
+    "deleteMessage": "„{{name}}“ kann von niemandem in Ihrem Team mehr in Antworten eingefügt werden. Das kann nicht rückgängig gemacht werden.",
     "saving": "Speichern",
     "save": "Speichern"
   },
@@ -5797,7 +5827,6 @@
     "thisBundleSComponentsCouldNotBeLoadedReopenTheItemToRetr": "Die Komponenten dieses Bundles konnten nicht geladen werden. Öffnen Sie das Element erneut, um es vor dem Speichern noch einmal zu versuchen.",
     "pickAnItemForEveryBundleComponent": "Wählen Sie für jede Bundle-Komponente einen Artikel aus.",
     "componentQuantityMustBeGreaterThan0": "Komponentenmenge muss größer als 0 sein.",
-    "close": "Schließen",
     "autoFillANewItemFromTheWeb": "Füllen Sie automatisch ein neues Element aus dem Internet aus",
     "type": "Typ",
     "itemType": "Artikeltyp",
@@ -5833,7 +5862,8 @@
     "removeComponent": "Komponente entfernen",
     "showThisLineOnTheInvoice": "Zeigen Sie diese Zeile auf der Rechnung an",
     "perOrganizationPricing": "Preise pro Organisation",
-    "overrideTheBaseUnitPriceForASpecificCustomerEveryoneElse": "Überschreiben Sie den Basispreis für einen bestimmten Kunden. Allen anderen wird der Katalogpreis in Rechnung gestellt.",
+    "overrideTheBaseUnitPriceForASpecificCustomerEveryoneElse": "Überschreiben Sie den Basispreis für eine einzelne Organisation. Allen anderen Organisationen wird der Katalogpreis berechnet.",
+    "savedAtOnce": "Wird sofort gespeichert, nicht erst mit „Änderungen speichern“.",
     "noOverridesEveryOrganizationIsBilledTheBasePrice": "Keine Überschreibungen – jeder Organisation wird der Grundpreis in Rechnung gestellt.",
     "selectOrganization": "Organisation auswählen…",
     "overridePrice": "Preis überschreiben",
@@ -5955,7 +5985,7 @@
   },
   "changePasswordForm": {
     "currentPasswordIsRequired": "Aktuelles Passwort ist erforderlich",
-    "passwordMustBeAtLeast8Characters": "Das Passwort muss mindestens 8 Zeichen lang sein",
+    "passwordRule": "Verwenden Sie 8 bis 128 Zeichen mit einem Kleinbuchstaben, einem Großbuchstaben und einer Ziffer.",
     "confirmYourNewPassword": "Bestätigen Sie Ihr neues Passwort",
     "passwordsDoNotMatch": "Passwörter stimmen nicht überein",
     "newPasswordMustBeDifferentFromCurrentPassword": "Das neue Passwort muss sich vom aktuellen Passwort unterscheiden",
@@ -5966,7 +5996,7 @@
     "strong": "Stark",
     "enterAPassword": "Geben Sie ein Passwort ein",
     "changePassword": "Passwort ändern",
-    "updateYourPasswordToKeepYourAccountSecure": "Aktualisieren Sie Ihr Passwort, um Ihr Konto zu schützen.",
+    "signsYouOut": "Wenn Sie Ihr Passwort ändern, werden Sie überall abgemeldet, auch hier, und Ihre laufenden Fernsitzungen werden beendet.",
     "currentPassword": "Aktuelles Passwort",
     "enterYourCurrentPassword": "Geben Sie Ihr aktuelles Passwort ein",
     "newPassword": "Neues Passwort",
@@ -6002,10 +6032,11 @@
     "loadingConnectedApps": "Verbundene Apps werden geladen…",
     "redirectingToSignIn": "Weiterleitung zur Anmeldung…",
     "noConnectedAppsYet": "Noch keine verbundenen Apps",
-    "whenSomeoneAuthorizesAnMCPClientClaudeAiChatGPTCursorAga": "Wenn jemand einen MCP-Client (Claude.ai, ChatGPT, Cursor, …) für Ihren Mandanten autorisiert, wird dies hier angezeigt, sodass Sie den Zugriff jederzeit widerrufen können.",
+    "emptyHint": "Wenn jemand einen MCP-Client (Claude.ai, ChatGPT, Cursor, …) für den Zugriff auf die Daten Ihres Partners autorisiert, wird er hier angezeigt, sodass Sie den Zugriff jederzeit widerrufen können.",
     "app": "App",
     "registered": "Registriert",
     "lastUsed": "Zuletzt verwendet",
+    "never": "Nie",
     "actions": "Aktionen",
     "requestFailed": "Anfrage fehlgeschlagen ({{status}})",
     "notEnabledTitle": "Verbundene Apps sind auf diesem Server nicht aktiviert",
@@ -6129,6 +6160,7 @@
   },
   "pax8CatalogDrawer": {
     "importFromPax8": "Import aus Pax8",
+    "taxableHint": "Gilt für Artikel, die neu im Katalog sind. Pax8-Produkte sind Software, daher gilt „{{setting}}“ für sie nicht.",
     "searchThePax8CatalogPickATermSetYourSellPriceAndAddItToT": "Durchsuchen Sie den Pax8-Katalog, wählen Sie einen Begriff aus, legen Sie Ihren Verkaufspreis fest und fügen Sie ihn dem Katalog hinzu.",
     "close": "Schließen",
     "imported": "„{{name}}“ in den Katalog importiert",
@@ -6157,11 +6189,12 @@
     "name": "Name",
     "yourName": "Ihr Name",
     "email": "E-Mail",
-    "emailCannotBeChangedContactSupportForAssistance": "Die E-Mail-Adresse kann nicht geändert werden. Wenden Sie sich an den Support, um Hilfe zu erhalten.",
+    "emailCannotBeChangedHere": "Ihre E-Mail-Adresse kann auf dieser Seite nicht geändert werden.",
     "passkeys": "Passkeys",
     "managePasskeysThatCanBeUsedAsMultiFactorAuthenticationFo": "Verwalten Sie Passkeys, die als Multi-Faktor-Authentifizierung für Ihr Konto verwendet werden können.",
     "loadingPasskeys": "Passkeys werden geladen...",
     "lastUsedAt": "Zuletzt verwendet: {{date}}",
+    "neverUsed": "Nie verwendet",
     "rename": "Umbenennen",
     "noPasskeysAreRegisteredForThisAccount": "Für dieses Konto sind keine Passkeys registriert.",
     "addPasskey": "Passkey hinzufügen",
@@ -6175,7 +6208,7 @@
     "failedToLoadProfileData": "Profildaten konnten nicht geladen werden",
     "profileUpdatedSuccessfully": "Profil erfolgreich aktualisiert",
     "avatarSavedButNameUpdateFailed": "Bildänderung gespeichert, aber dein Name konnte nicht aktualisiert werden: {{error}}",
-    "passwordChangedSuccessfully": "Passwort erfolgreich geändert",
+    "passwordChanged": "Passwort geändert. Sie sind überall abgemeldet, auch hier. Melden Sie sich mit dem neuen Passwort an.",
     "multiFactorAuthenticationEnabledSuccessfully": "Multi-Faktor-Authentifizierung erfolgreich aktiviert",
     "multiFactorAuthenticationDisabled": "Multi-Faktor-Authentifizierung deaktiviert",
     "newRecoveryCodesGenerated": "Neue Wiederherstellungscodes generiert",
@@ -6349,6 +6382,7 @@
   },
   "rolesPage": {
     "loadingRoles": "Rollen werden geladen...",
+    "accessDenied": "Sie haben keine Berechtigung, Rollen zu verwalten.",
     "tryAgain": "Versuchen Sie es erneut",
     "roles": "Rollen",
     "manageUserRolesAndPermissionsSystemRolesCannotBeModified": "Verwalten Sie Benutzerrollen und Berechtigungen. Systemrollen können nicht geändert werden.",
@@ -6364,6 +6398,8 @@
     "failedToCreateRole": "Rolle konnte nicht erstellt werden",
     "failedToUpdateRole": "Die Rolle konnte nicht aktualisiert werden",
     "failedToCloneRole": "Die Rolle konnte nicht geklont werden",
+    "cannotCloneWildcard": "„{{name}}“ kann nicht geklont werden: Die Rolle hat Berechtigungen für alles (*), eine benutzerdefinierte Rolle führt jede Berechtigung einzeln auf. Erstellen Sie stattdessen eine neue Rolle.",
+    "cannotCloneNotHeld": "Sie können „{{name}}“ nicht klonen: Die Rolle hat Berechtigungen, die Sie nicht haben ({{permissions}}).",
     "roleClonedButApplyingTheEditedPermissionsFailedEditTheNe": "Die Rolle wurde geklont, aber das Anwenden der bearbeiteten Berechtigungen ist fehlgeschlagen. Bearbeiten Sie die neue Rolle, um es erneut zu versuchen.",
     "failedToDeleteRole": "Die Rolle konnte nicht gelöscht werden",
     "anErrorOccurred": "Es ist ein Fehler aufgetreten",
@@ -6696,8 +6732,10 @@
     "defaultTimeEntryMinutes": "Standard-Zeiteintrag (Minuten)",
     "sLAMinutesAndHourlyRateMustBeNumbers": "SLA Minuten und Stundensatz müssen Zahlen sein.",
     "categoryUpdated": "Kategorie aktualisiert",
-    "ticketing": "Ticketverkauf",
-    "categoriesOrganizeTheQueueAndCarrySLAAndBillingDefaultsS": "Kategorien organisieren die Warteschlange und übertragen SLA- und Abrechnungsvorgaben (die Durchsetzung von SLA erfolgt mit der SLA-Engine).",
+    "categoryActivated": "Kategorie „{{name}}“ ist wieder aktiv",
+    "categoryDeactivated": "Kategorie „{{name}}“ ist jetzt inaktiv",
+    "orderSaved": "Reihenfolge gespeichert",
+    "intro": "Kategorien ordnen die Warteschlange und legen SLA-Ziele und Abrechnungsvorgaben fest. Die SLA-Ziele einer Kategorie gelten für ihre Tickets und gehen denen der Organisation vor.",
     "newCategory": "Neue Kategorie",
     "categoryColor": "Kategoriefarbe",
     "parentCategory": "Übergeordnete Kategorie",
@@ -6755,6 +6793,9 @@
   },
   "ticketStatusesTab": {
     "statusUpdated": "Status aktualisiert",
+    "statusActivated": "Status „{{name}}“ ist wieder aktiv",
+    "statusDeactivated": "Status „{{name}}“ ist jetzt inaktiv",
+    "orderSaved": "Reihenfolge gespeichert",
     "ticketStatuses": "Ticketstatus",
     "manageTheStatusesAvailableInYourTicketingQueueBuiltInSta": "Verwalten Sie die in Ihrer Ticketwarteschlange verfügbaren Status. Integrierte Status sind erforderlich und können nicht entfernt werden.",
     "name": "Name",
@@ -6986,7 +7027,7 @@
       "general": "Allgemein",
       "generalDescription": "Profil und Standardeinstellungen",
       "contacts": "Kontakte",
-      "contactsDescription": "Ansprechpartner bei diesem Kunden, je Standort oder organisationsweit",
+      "contactsDescription": "Öffnet die Kontakte dieser Organisation",
       "domains": "Domänen",
       "domainsDescription": "E-Mail-Domänen von Kunden und Eigentumsnachweis",
       "contracts": "Verträge",
@@ -6996,7 +7037,7 @@
       "pax8": "Pax8-Marktplatz",
       "pax8Description": "Abonnements und Bestellungen",
       "cloudTenants": "Cloud-Mandanten",
-      "cloudTenantsDescription": "Microsoft 365 und Google Workspace",
+      "cloudTenantsDescription": "Öffnet Integrationen und stellt die Kopfzeile auf diese Organisation um",
       "extensions": "Erweiterungen",
       "extensionsDescription": "Abschnitte von Drittanbieter-Erweiterungen",
       "portalBranding": "Portal & Branding",
@@ -7035,10 +7076,11 @@
       },
       "maxDevices": "Max. {{count}} Geräte",
       "unlimitedDevices": "Unbegrenzte Anzahl an Geräten",
-      "contract": "Vertrag",
+      "contract": "Vertragsdaten im Profil",
       "noEndDate": "Kein Enddatum",
       "started": "Begonnen {{date}}",
-      "noContractDates": "Keine Vertragstermine festgelegt",
+      "noContractDates": "Keine eingetragen",
+      "openContracts": "Verträge und Abrechnung öffnen",
       "organizationId": "Organisations-ID",
       "copyOrganizationId": "Organisations-ID kopieren",
       "organizationIdHelp": "Verwenden Sie diese ID, wenn Sie Benutzer einladen oder Integrationen konfigurieren."
@@ -7107,13 +7149,15 @@
     "description": "Abrechenbare Mengen prüfen, Änderungen vormerken und Pax8-Bestellungen senden.",
     "actions": {
       "newOrder": "Neue Bestellung",
+      "showMore": "Mehr anzeigen",
       "retry": "Erneut versuchen"
     },
     "states": {
       "loadingProduct": "Produktanforderungen werden geladen…"
     },
     "products": {
-      "emptyReason": "Vor der Bestellung aktive Katalogprodukte Pax8 zuordnen."
+      "emptyReason": "Vor der Bestellung aktive Katalogprodukte Pax8 zuordnen.",
+      "shown": "Nur die ersten {{shown}} Produkte nach Name sind aufgeführt."
     },
     "enums": {
       "orderStatus": {
@@ -7162,6 +7206,7 @@
       "title": "Abonnement-Ledger",
       "description": "Breeze-Mengen sind für die Abrechnung maßgeblich. Pax8-Werte sind die zuletzt beobachteten Werte.",
       "empty": "Für diese Organisation wurden keine Pax8-Abonnements beobachtet.",
+      "shown": "{{shown}} von {{total}} Abonnements angezeigt",
       "product": "Produkt",
       "breeze": "Breeze-Menge",
       "pax8": "Pax8 gemeldet",
@@ -7191,6 +7236,7 @@
       "title": "Bestellungen",
       "description": "Offene Arbeit und Bestellverlauf dieser Organisation.",
       "empty": "Noch keine Pax8-Bestellungen.",
+      "shown": "Nur die {{shown}} neuesten Bestellungen werden angezeigt.",
       "quoteOrder": "Angebotserfüllung",
       "directOrder": "Direktbestellung"
     },
@@ -7478,11 +7524,41 @@
       "survivorPlaceholder": "Ziel-Organisation auswählen...",
       "noEligibleSurvivors": "Keine geeigneten Organisationen zum Zusammenführen.",
       "previewLoading": "Berechnung, was verschoben würde...",
-      "totalMovableRows": "{{count}} Zeilen werden verschoben",
-      "tablesHeading": "Betroffene Tabellen",
-      "tableRowSummary": "{{table}}: {{loserRows}} Zeile(n), {{wouldDrop}} würden verworfen",
+      "totalMovableRows": "{{count}} Datensätze werden verschoben",
+      "tablesHeading": "Datensätze dieser Organisation",
+      "tableRowSummary": "{{group}}: {{outcome}}",
+      "outcome": {
+        "moves_one": "{{records}} wird verschoben",
+        "moves_other": "{{records}} werden verschoben",
+        "movesNotAll_one": "{{records}} wird verschoben, aber nicht übernommen",
+        "movesNotAll_other": "{{records}} werden verschoben, davon nicht übernommen: {{notKept}}",
+        "stays_one": "{{records}} bleibt bei der alten Organisation",
+        "stays_other": "{{records}} bleiben bei der alten Organisation",
+        "deleted_one": "{{records}} wird endgültig gelöscht",
+        "deleted_other": "{{records}} werden endgültig gelöscht"
+      },
+      "groups": {
+        "devices": "Geräte",
+        "sites": "Standorte",
+        "people": "Kontakte, Benutzer und Zugriff",
+        "tickets": "Tickets und Service",
+        "assets": "Manuelle Assets und Ausgaben",
+        "billing": "Abrechnung und Verträge",
+        "documents": "Dokumente und Berichte",
+        "settings": "Benutzerdefinierte Felder, Variablen und gespeicherte Filter",
+        "monitoring": "Warnungen und Überwachung",
+        "network": "Netzwerk",
+        "software": "Software und Patches",
+        "automation": "Skripte, Richtlinien und Automatisierungen",
+        "backups": "Backups",
+        "security": "Sicherheit",
+        "integrations": "Integrationen",
+        "ai": "KI",
+        "audit": "Audit-Protokoll",
+        "other": "Weitere Datensätze"
+      },
       "warningsHeading": "Warnungen",
-      "tooLarge": "Dieser Zusammenschluss würde zu viele Zeilen verschieben, um automatisch ausgeführt zu werden. Wenden Sie sich an den Support, um einen manuellen Zusammenschluss zu planen.",
+      "tooLarge": "Dieser Zusammenschluss würde zu viele Datensätze verschieben, um automatisch ausgeführt zu werden. Wenden Sie sich an den Support, um einen manuellen Zusammenschluss zu planen.",
       "confirmLabel": "Geben Sie \"{{name}}\" ein, um zu bestätigen",
       "cancel": "Abbrechen",
       "confirmButton": "Organisation zusammenführen",
@@ -7490,7 +7566,7 @@
       "progressTitle": "Zusammenführung läuft",
       "progressDescription": "Dies kann einige Minuten dauern.",
       "doneTitle": "Zusammenführung abgeschlossen",
-      "resultSummary": "{{moved}} Zeile(n) verschoben, {{dropped}} Zeile(n) verworfen",
+      "resultSummary": "Verschobene Datensätze: {{moved}}. Nicht übernommen: {{dropped}}.",
       "close": "Schließen",
       "failedTitle": "Zusammenführung fehlgeschlagen",
       "retry": "Zusammenführung erneut versuchen",
@@ -7586,7 +7662,8 @@
       "devices": "Geräte"
     },
     "details": {
-      "title": "Standort-Informationen"
+      "title": "Standort-Informationen",
+      "readOnly": "Sie können diesen Standort ansehen, aber nicht ändern."
     },
     "address": {
       "title": "Adresse"
@@ -7719,8 +7796,8 @@
   },
   "siteList": {
     "title": "Standorte",
-    "count": "{{filtered}} von {{total}} Standorte",
-    "searchPlaceholder": "Standorte suchen",
+    "searchPlaceholder": "Name, Adresse oder Kontakt suchen",
+    "searchWithOrganization": "Name, Organisation, Adresse oder Kontakt suchen",
     "removedDevices_one": "{{count}} entferntes",
     "removedDevices_other": "{{count}} entfernte",
     "viewRemovedDevicesAt": "entfernte Geräte an {{name}} anzeigen",
@@ -7728,11 +7805,7 @@
     "deleteBlockedByRemoved_other": "{{count}} entfernte Geräte gehören noch zu diesem Standort. Löschen Sie sie zuerst endgültig.",
     "actions": {
       "add": "Standort hinzufügen",
-      "open": "Öffnen",
-      "openSite": "{{name}} öffnen",
-      "rowMenu": "Aktionen für {{name}}",
-      "editSite": "{{name}} bearbeiten",
-      "deleteSite": "{{name}} löschen"
+      "open": "Öffnen"
     },
     "columns": {
       "timezone": "Zeitzone",
@@ -7908,7 +7981,7 @@
   },
   "customFieldsPage": {
     "title": "Benutzerdefinierte Felder",
-    "description": "Definieren Sie benutzerdefinierte Attribute, um zusätzliche Informationen zu Geräten zu verfolgen.",
+    "description": "Definieren Sie benutzerdefinierte Felder, um zusätzliche Informationen zu Geräten zu erfassen.",
     "searchPlaceholder": "Felder suchen...",
     "allTypes": "Alle Typen",
     "allOrganizations": "Alle Organisationen",
@@ -7926,7 +7999,6 @@
       "addChoice": "Auswahl hinzufügen",
       "createField": "Feld erstellen",
       "saveChanges": "Änderungen speichern",
-      "deleting": "Löschen...",
       "deleteField": "Feld löschen"
     },
     "errors": {
@@ -7943,7 +8015,7 @@
     },
     "empty": {
       "filtered": "Keine benutzerdefinierten Felder entsprechen Ihren Filtern",
-      "none": "Noch keine benutzerdefinierten Felder definiert. Fügen Sie eines hinzu, um mit der Verfolgung benutzerdefinierter Geräteattribute zu beginnen."
+      "none": "Noch keine benutzerdefinierten Felder definiert. Fügen Sie eines hinzu, um mehr Informationen zu Ihren Geräten zu erfassen."
     },
     "columns": {
       "key": "Schlüssel",
@@ -7980,7 +8052,7 @@
     "modal": {
       "addTitle": "Benutzerdefiniertes Feld hinzufügen",
       "editTitle": "Benutzerdefiniertes Feld bearbeiten",
-      "addDescription": "Definieren Sie ein neues benutzerdefiniertes Attribut für Geräte.",
+      "addDescription": "Definieren Sie ein neues benutzerdefiniertes Feld für Geräte.",
       "editDescription": "Aktualisieren Sie die benutzerdefinierte Feldkonfiguration."
     },
     "form": {
@@ -8009,8 +8081,7 @@
     },
     "delete": {
       "title": "Benutzerdefiniertes Feld löschen",
-      "messagePrefix": "Sind Sie sicher, dass Sie löschen möchten?",
-      "messageSuffix": "Dadurch werden die Felddefinition und alle auf den Geräten gespeicherten Werte entfernt."
+      "message": "{{name}} löschen? Das Feld und alle darin auf Geräten gespeicherten Werte werden entfernt."
     },
     "typeFilterLabel": "Feldtyp",
     "toasts": {
@@ -8100,7 +8171,7 @@
       "invite": "Benutzer einladen",
       "resendInvite": "Einladung erneut senden",
       "manageMobileDevices": "Verwalten Sie die Mobilgeräte dieses Benutzers",
-      "devices": "Geräte",
+      "mobileDevices": "Mobilgeräte",
       "resetMfa": "MFA zurücksetzen"
     },
     "searchLabel": "Benutzer suchen",
@@ -8110,6 +8181,12 @@
       "all": "Alle Standorte",
       "count_one": "{{count}} Standort",
       "count_other": "{{count}} Standorte"
+    },
+    "orgAccess": {
+      "count_one": "{{count}} Organisation",
+      "count_other": "{{count}} Organisationen",
+      "unnamed_one": "{{count}}, die nicht in Ihrer Liste steht",
+      "unnamed_other": "{{count}}, die nicht in Ihrer Liste stehen"
     },
     "columns": {
       "siteAccess": "Standortzugriff",
@@ -8128,8 +8205,7 @@
     "status": {
       "active": "Aktiv",
       "invited": "Eingeladen",
-      "suspended": "Suspendiert",
-      "pending": "Ausstehend"
+      "disabled": "Deaktiviert"
     },
     "empty": "Keine Benutzer entsprechen Ihrer Suche.",
     "partnerTitle": "Partner-Mitarbeiter",
@@ -8147,9 +8223,7 @@
     "never": "Niemals",
     "actions": {
       "tryAgain": "Versuchen Sie es erneut",
-      "saveChanges": "Änderungen speichern",
-      "removing": "Entfernen...",
-      "resetting": "Wird zurückgesetzt..."
+      "saveChanges": "Änderungen speichern"
     },
     "errors": {
       "fetchUsers": "Benutzer konnten nicht abgerufen werden",
@@ -8177,8 +8251,7 @@
     },
     "remove": {
       "title": "Benutzer entfernen",
-      "messagePrefix": "Sind Sie sicher, dass Sie es entfernen möchten?",
-      "messageSuffix": "Sie verlieren sofort den Zugriff."
+      "message": "{{name}} ({{email}}) entfernen? Der Zugriff endet sofort."
     },
     "toasts": {
       "noInviteLink": "An {{email}} wurde keine Einladung gesendet: Es konnte kein Einladungslink erstellt werden. Senden Sie die Einladung später erneut.",
@@ -8195,8 +8268,7 @@
     },
     "resetMfa": {
       "title": "MFA zurücksetzen?",
-      "messagePrefix": "Dies entfernt den zweiten Faktor für",
-      "messageSuffix": " Die Anmeldung erfolgt dann nur mit dem Passwort, MFA muss erneut eingerichtet werden, und aktive Sitzungen werden abgemeldet.",
+      "message": "Dies entfernt den zweiten Faktor für {{name}} ({{email}}). Die Anmeldung erfolgt dann nur mit dem Passwort, MFA muss erneut eingerichtet werden, und aktive Sitzungen werden abgemeldet.",
       "confirm": "MFA zurücksetzen"
     }
   },
@@ -8303,6 +8375,9 @@
     "qty": "Menge",
     "uSD": "USD",
     "noPriceRowsYetRunASyncOnceTDSYNNEXHasGeneratedTheFile": "Noch keine Preiszeilen. Führen Sie eine Synchronisierung durch, sobald TD SYNNEX Ihre Datei erstellt hat.",
+    "noProductMatches": "Kein Produkt in der Preisdatei entspricht „{{term}}“.",
+    "typeToSearchThePriceFile": "Geben Sie eine SKU, Teilenummer oder Bezeichnung ein, um die Preisdatei zu durchsuchen.",
+    "onlyFirstMatchesShown": "Nur die ersten {{limit}} Treffer werden angezeigt. Grenzen Sie die Suche ein, um die übrigen zu sehen.",
     "tDSYNNEXPriceFileSettingsSaved": "TD SYNNEX Preisdatei-Einstellungen gespeichert",
     "tDSYNNEXPriceFileSettingsFailedToLoad": "TD SYNNEX Preisdatei-Einstellungen konnten nicht geladen werden.",
     "tDSYNNEXPriceFileSettingsFailedToSave": "TD SYNNEX Preisdatei-Einstellungen konnten nicht gespeichert werden.",
@@ -8327,6 +8402,8 @@
     "title": "Variablen",
     "description": "Definieren Sie einen Wert einmal – ein Anbieter-Site-Token, eine interne Repository-URL – und verweisen Sie in Skripten darauf, statt ihn pro Kunde fest einzutragen.",
     "loading": "Variablen werden geladen …",
+    "valueUnreadable": "Der gespeicherte Wert kann nicht gelesen werden. Geben Sie ihn erneut ein.",
+    "replacedByOwn": "Gilt nicht für {{organization}}: Dort ist ein eigener Wert festgelegt.",
     "actions": {
       "add": "Neue Variable",
       "save": "Speichern",
@@ -8351,13 +8428,14 @@
       "scopeLegend": "Gilt für",
       "allOrgs": "Alle Organisationen",
       "allOrgsHint": "Für jeden von Ihnen betreuten Kunden verfügbar.",
-      "thisOrg": "Diese Organisation"
+      "thisOrg": "Diese Organisation",
+      "oneOrg": "Eine Organisation"
     },
     "issues": {
       "key": "Geben Sie einen Schlüssel aus Kleinbuchstaben, Ziffern und Unterstrichen ein, der mit einem Buchstaben beginnt.",
       "value": "Geben Sie einen Wert ein.",
       "unsecret": "Geben Sie einen Ersatzwert ein, um diese Variable nicht mehr als geheim zu behandeln.",
-      "org": "Wählen Sie eine Organisation aus, bevor Sie eine organisationsbezogene Variable anlegen."
+      "org": "Wählen Sie die Organisation, für die die Variable gilt."
     },
     "empty": {
       "title": "Noch keine Variablen",
@@ -8378,6 +8456,7 @@
     },
     "toasts": {
       "saved": "Variable gespeichert",
+      "savedForOrg": "Variable für {{organization}} gespeichert. Wählen Sie diese Organisation aus, um sie in der Liste zu sehen.",
       "saveFailed": "Variable konnte nicht gespeichert werden",
       "deleted": "Variable gelöscht",
       "deleteFailed": "Variable konnte nicht gelöscht werden"
@@ -8457,6 +8536,7 @@
     "description": "Die Personen, die Ihr Team bei diesem Kunden erreicht. Ein Kontakt kann an einen Standort gebunden sein oder für die gesamte Organisation gelten.",
     "organizationLevel": "Organisation",
     "unknownSite": "Standort nicht verfügbar",
+    "objectPlural": "Kontakte",
     "empty": "Noch keine Kontakte. Legen Sie einen an oder importieren Sie eine CSV-Datei aus Ihrem bisherigen Werkzeug.",
     "loading": "Kontakte werden geladen…",
     "deleteTitle": "Kontakt löschen?",
@@ -8787,9 +8867,14 @@
     "newName": "Neue Arbeitsart",
     "create": "Arbeitsart hinzufügen",
     "archive": "Archivieren",
+    "archiveTitle": "Arbeitsart archivieren?",
+    "archiveMessage": "„{{name}}“ kann nicht mehr für Zeiteinträge gewählt werden, und Ticketkategorien mit dieser Vorgabe verlieren sie. Vorhandene Zeiteinträge behalten die Arbeitsart. Ein späteres Wiederherstellen bringt die Vorgaben der Kategorien nicht zurück.",
     "archived": "Archiviert",
+    "archivedToast": "„{{name}}“ ist archiviert.",
     "archivedClearedDefaults_one": "Archiviert. Als Vorgabe in {{count}} Kategorie entfernt.",
     "archivedClearedDefaults_other": "Archiviert. Als Vorgabe in {{count}} Kategorien entfernt.",
+    "restore": "Wiederherstellen",
+    "restored": "„{{name}}“ ist wiederhergestellt.",
     "saveError": "Die Arbeitsart konnte nicht gespeichert werden. Bitte versuchen Sie es erneut.",
     "saveSuccess": "Arbeitsart gespeichert.",
     "nameTaken": "Eine Arbeitsart mit diesem Namen existiert bereits.",
@@ -9042,6 +9127,7 @@
     "graceWarning": "Abgelaufen am {{expiresAt}} — Kulanzfrist bis {{graceUntil}}",
     "noExpiry": "Nie",
     "noLimits": "—",
+    "noCap": "Unbegrenzt",
     "reason": "Grund: {{reason}}",
     "features": {
       "onboarding_supervisor": {
@@ -9101,6 +9187,7 @@
     "reorderFailed": "Die neue Reihenfolge konnte nicht gespeichert werden. Versuchen Sie es erneut.",
     "dragHandle": "Ziehen, um {{name}} neu zu ordnen, oder mit den Pfeiltasten nach oben oder unten verschieben.",
     "readOnly": "Sie können diese Regel ansehen, aber nicht ändern.",
+    "readOnlyNotice": "Zum Ändern von Routing-Regeln ist die Berechtigung zum Bearbeiten von Tickets nötig. Sie haben nur Lesezugriff.",
     "chips": {
       "add": "Hinzufügen",
       "remove": "{{value}} entfernen"
@@ -9136,7 +9223,6 @@
     "drawer": {
       "titleCreate": "Neue Routing-Regel",
       "titleEdit": "Routing-Regel bearbeiten",
-      "close": "Schließen",
       "owner": "Eigentümer",
       "ownerOrg": "Nur diese Organisation",
       "ownerPartner": "Alle Organisationen (partnerweit)",
@@ -9213,6 +9299,9 @@
       "description": "Jedes neue Ticket aus eingehenden E-Mails wird dieser Person zugewiesen, wenn keine Routing-Regel es zuweist. Hat die Person keinen Zugriff auf die Organisation des Tickets, bleibt es unzugewiesen.",
       "label": "Standard-Bearbeiter",
       "unavailable": "Nicht verfügbarer Benutzer",
+      "nameNotShown": "Eine Person ist gewählt (Name nicht angezeigt)",
+      "changeNeedsPartnerWide": "Zum Ändern des Standard-Bearbeiters ist voller Zugriff auf die Partnerorganisationen nötig.",
+      "changeNeedsPermission": "Sie haben keine Berechtigung, den Standard-Bearbeiter zu ändern.",
       "saveFailed": "Der Ersatz-Bearbeiter konnte nicht gespeichert werden. Versuchen Sie es erneut.",
       "saved": "Ersatz-Bearbeiter gespeichert",
       "loadFailed": "Der Ersatz-Bearbeiter konnte nicht geladen werden."

@@ -5,7 +5,7 @@
  */
 import '@/lib/i18n';
 import type { ReactElement } from 'react';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import OrgSitesTab from './OrgSitesTab';
 import OrgServiceTab from './OrgServiceTab';
@@ -69,12 +69,12 @@ describe.each(TABS)('the %s tab', (_name, tab, permission, ids) => {
 it('a reader sees every site, opens it, and is offered no Delete', async () => {
   signIn(['sites:read']);
   await show(() => <OrgSitesTab orgId={ORG} orgName="Acme" />);
-  expect(screen.getByTestId('site-row-site-1')).toHaveTextContent('Downtown Office');
-  const menu = screen.queryByTestId('site-site-1-menu');
+  expect(screen.getByTestId('sites-list-table-row-site-1')).toHaveTextContent('Downtown Office');
+  const menu = screen.queryAllByTestId('sites-list-menu-site-1')[0];
   if (menu) fireEvent.click(menu);
-  expect(screen.queryByTestId('site-site-1-delete')).toBeNull();
-  fireEvent.click(screen.getByTestId('site-row-site-1'));
-  expect(navigateTo).toHaveBeenCalledWith('/settings/sites/site-1');
+  expect(screen.queryByTestId('sites-list-action-delete-site-1')).toBeNull();
+  fireEvent.click(screen.getAllByTestId('sites-list-inline-open-site-1')[0]!);
+  await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/settings/sites/site-1'));
 });
 
 describe('a document in the list', () => {

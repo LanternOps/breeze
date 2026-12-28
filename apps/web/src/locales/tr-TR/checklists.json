@@ -59,6 +59,7 @@
     "instructions": "Dahili talimatlar",
     "instructionsHint": "Dahili — müşteriye asla gösterilmez.",
     "isActive": "Aktif",
+    "inactive": "Etkin değil",
     "inactiveHint": "Etkin olmayan şablonlar zaten kullanıldıkları yerlerde bağlı kalır, ancak seçicilerde görünmeye devam etmez.",
     "steps": "Adımlar",
     "addStep": "Adım ekle",
@@ -68,6 +69,9 @@
     "save": "Kaydet",
     "cancel": "Vazgeç",
     "delete": "Sil",
+    "deleteTitle": "Kontrol listesi şablonu silinsin mi?",
+    "deleteMessage": "“{{name}}” ve adımları silinir. Biletlerdeki kontrol listeleri kalır. Bu işlem geri alınamaz.",
+    "deleteStepMessage": "“{{step}}”, “{{template}}” şablonundan kaldırılır. Biletlerdeki kontrol listelerinde kalır. Bu işlem geri alınamaz.",
     "apply": "Şablonu uygula",
     "applyCta": "Uygula",
     "choosePlaceholder": "Bir şablon seçin",
@@ -78,6 +82,9 @@
     "errors": {
       "loadFailed": "Kontrol listesi şablonları yüklenemedi.",
       "saveFailed": "Kontrol listesi şablonu kaydedilemedi.",
+      "stepsChanged": "Bu yapılmadı: “{{name}}” adımları bu arada değişti. Liste şimdi güncel hâllerini gösteriyor.",
+      "stepGone": "“{{name}}” adımı bu arada silindi. Metniniz şimdi yeni adım alanında.",
+      "templateGone": "“{{name}}” şablonu artık yok.",
       "applyFailed": "Kontrol listesi şablonu uygulanamadı.",
       "operatorStepWaiting": "Bir yapay zekâ görevi bu biletin işaretlenmemiş adımlarından birini bekliyor, bu yüzden şablon bu adımların yerini alamaz. Bunun yerine “Bu adımları mevcut kontrol listesine ekle” seçeneğini seçin, iş bitince adımı işaretleyin ya da önce görevi durdurun.",
       "saveAsFailed": "Kontrol listesi şablon olarak kaydedilemedi.",
@@ -86,6 +93,15 @@
     },
     "duplicate": "Çoğalt",
     "duplicateSuccess": "“{{name}}” olarak çoğaltıldı.",
+    "toast": {
+      "created": "Şablon oluşturuldu",
+      "saved": "Şablon kaydedildi",
+      "deleted": "Şablon silindi",
+      "stepAdded": "Adım eklendi",
+      "stepSaved": "Adım kaydedildi",
+      "stepDeleted": "Adım silindi",
+      "orderSaved": "Sıralama kaydedildi"
+    },
     "saveAs": {
       "cta": "Şablon olarak kaydet",
       "name": "Şablon adı",

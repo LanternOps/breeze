@@ -19,9 +19,8 @@ import { CommandTypes } from './commandTypes';
 import {
   createDeviceExecuteBatchGate,
   TrustDeniedError,
-  type DeviceExecuteTrustSnapshot,
 } from './partnerTrust.commands';
-import type { PartnerTrustState } from '../db/schema/orgs';
+import { readOrgTrustSnapshot } from './orgTrustSnapshot';
 import { captureException } from './sentry';
 import { callerVerificationEnabled, callerVerificationWorkstationEnabled } from '../config/env';
 import { commandsWithLiveVerification } from './callerVerification/commandEligibility';
@@ -66,6 +65,12 @@ export type ClaimCancelReason =
   | 'submitter_org_erased'
   /** A per-type revalidation found the authority the row was issued under gone. */
   | 'scope_changed'
+  /**
+   * #15470: a CIS fix has no active approver who holds devices:execute for the
+   * device, its organization and its site
+   * (services/deviceActionCommandRevalidation.ts).
+   */
+  | 'approver_not_authorized'
   /**
    * #12493: a queued install from a job that names its patches (the AI
    * `manage_patches` install) has at least one patch that is no longer
@@ -538,6 +543,8 @@ export const REVALIDATION_REQUIRED_TYPES: ReadonlySet<string> = new Set([
   // #14129: broken-install Repair and Re-check (deviceActionCommandRevalidation.ts).
   'repair_package',
   'verify_packages',
+  // #15470: a CIS fix waits for its device for days (deviceActionCommandRevalidation.ts).
+  'apply_cis_remediation',
 ]);
 
 const NO_SUBJECT = { kind: 'none' } as const;
@@ -826,36 +833,12 @@ export function __resetEligibilityFaultThrottleForTests(): void {
  * has not migrated) leaves the claim transaction usable and the caller can
  * hold the row instead of aborting the whole heartbeat.
  */
-async function resolveRequesterActive(tx: Tx, userId: string, orgId: string): Promise<boolean> {
+export async function resolveRequesterActive(tx: Pick<Tx, 'transaction'>, userId: string, orgId: string): Promise<boolean> {
   return tx.transaction(async (sp) => {
     const rows = (await sp.execute(
       sql`SELECT public.breeze_command_requester_is_active(${userId}::uuid, ${orgId}::uuid) AS active`,
     )) as unknown as Array<{ active: boolean | null }>;
     return rows[0]?.active === true;
-  });
-}
-
-/**
- * The device org's partner and that partner's trust state, read on the CLAIM
- * TRANSACTION's own connection through `breeze_org_partner_trust_state`
- * (migration 2026-12-05-110000). The agent's org-scoped context cannot read
- * `partners`, and the alternative — the system-context readers in
- * `partnerTrust.repo` — borrows a second pooled connection while the claim
- * still holds this one, which deadlocks the pool under concurrent heartbeats
- * (#1105). Savepointed like `resolveRequesterActive`, so a failure leaves the
- * claim transaction usable and the caller holds the gated rows.
- */
-async function readOrgTrustSnapshot(tx: Tx, orgId: string): Promise<DeviceExecuteTrustSnapshot> {
-  return tx.transaction(async (sp) => {
-    const rows = (await sp.execute(
-      sql`SELECT partner_id, trust_state FROM public.breeze_org_partner_trust_state(${orgId}::uuid)`,
-    )) as unknown as Array<{ partner_id: string | null; trust_state: string | null }>;
-    return {
-      partnerId: rows[0]?.partner_id ?? null,
-      // Any value other than 'trusted' is denied by the gate, so an
-      // unexpected string can only fail closed.
-      trustState: (rows[0]?.trust_state ?? null) as PartnerTrustState | null,
-    };
   });
 }
 

@@ -1851,6 +1851,7 @@ analyticsRoutes.get(
 
     // Maintenance exclusion is a point-in-time check (devices in a window right
     // now); historical window overlap needs the availability-interval work (#9273).
+    // Only a policy window counts: a standalone one suppresses nothing (#15483).
     let maintenanceWindows: 'not_requested' | 'applied' | 'skipped_too_many_devices' | 'unavailable' = 'not_requested';
     let excludedDevices = 0;
     if (sla.excludeMaintenanceWindows === true) {
@@ -1868,7 +1869,7 @@ analyticsRoutes.get(
             const chunk = targetDevices.slice(i, i + 10);
             const statuses = await Promise.all(chunk.map((d) => isDeviceInMaintenance(d.id, { scan })));
             statuses.forEach((st, idx) => {
-              if (st.active) inMaintenance.add(chunk[idx]!.id);
+              if (st.active && st.source === 'config_policy') inMaintenance.add(chunk[idx]!.id);
             });
           }
         } catch (err) {
@@ -2059,6 +2060,9 @@ analyticsRoutes.get(
           rows.map((r) => ({
             name: `${r.osType} ${r.osVersion}`.trim(),
             value: Number(r.count),
+            // As stored: the page filters the Devices list by them, never by `name`.
+            osType: r.osType,
+            osVersion: r.osVersion,
           }))
         );
       }

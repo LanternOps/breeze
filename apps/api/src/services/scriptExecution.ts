@@ -15,6 +15,7 @@ import { checkDeviceMaintenanceWindow } from './featureConfigResolver';
 import { canAccessSite, type UserPermissions } from './permissions';
 import { dispatchScriptToDevice, type DispatchScriptResult } from './scriptDispatch';
 import { deliverDeferredDispatch } from './scriptDeferredDelivery';
+import { prepareScriptDispatches } from './scriptDispatchPreparation';
 import { TrustDeniedError } from './partnerTrust.commands';
 import type { TrustDenyCode } from './partnerTrust';
 import { choosesAnotherRunAs, mayChooseRunAs, RUN_AS_CHOICE_CODE, RUN_AS_CHOICE_MESSAGE } from './scriptRunAsAuthority';
@@ -378,6 +379,12 @@ export async function executeScriptOnDevices(input: ExecuteScriptOnDevicesInput)
     if (refusal) return { ok: false, status: 409, code: 'refused_before_dispatch', error: refusal };
   }
 
+  // #15416 — the system-scope reads of every dispatch, also between the
+  // phases: the creation phase below holds locks on each device it has written
+  // a row for, so it opens no second connection.
+  const actor = { triggeredBy: input.auth.user.id, createdBy: input.auth.user.id };
+  const preparations = await prepareScriptDispatches({ source: { kind: 'saved', script }, ...actor }, executableDevices);
+
   const batchIdByOrg = new Map<string, string>();
   // A Set, not an array: see `ignoredParameters` on the success type. Insertion
   // order is preserved so the reported order matches definition order.
@@ -566,8 +573,8 @@ export async function executeScriptOnDevices(input: ExecuteScriptOnDevicesInput)
         trigger: input.trigger,
         parameters,
         triggerType,
-        triggeredBy: input.auth.user.id,
-        createdBy: input.auth.user.id,
+        ...actor,
+        preparation: preparations.get(device.id),
         runAs,
         targetSessionId: input.targetSessionId,
         batchId: batchIdByOrg.get(device.orgId) ?? null,

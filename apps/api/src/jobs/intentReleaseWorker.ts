@@ -1049,9 +1049,10 @@ const USER_OWNED_RELEASE_ACTIONS: ReadonlySet<string> = new Set([
   // cis_remediation_actions.approved_by / .requested_by
   // (db/schema/cisBenchmark.ts) — apply_cis_remediation is a whole-tool
   // TIER3_SUPERVISED_TOOLS member. It has no dispatch multiplexing, but its
-  // OWN input_schema still accepts an `action` field ('apply'/'rollback',
-  // defaulting to 'apply' when omitted) that the worker's release key is
-  // keyed on regardless of dispatch — all three forms reach the same write.
+  // input accepts an `action` field ('apply' when omitted) that the worker's
+  // release key is keyed on regardless of dispatch. `rollback` is refused by the
+  // handler before the write (#15501); its key stays so that an approval filed
+  // before that still runs as its approver and ends in that refusal.
   'apply_cis_remediation:',
   'apply_cis_remediation:apply',
   'apply_cis_remediation:rollback',

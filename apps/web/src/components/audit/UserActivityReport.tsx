@@ -7,8 +7,9 @@ import { navigateTo } from '@/lib/navigation';
 import { useAuditActionFormatter } from '@/lib/auditFormat';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { useStableT } from '@/lib/i18n/useStableT';
+import { AuditCorrectionMark, useAuditCorrectionText, type AuditCorrectionFields } from './AuditCorrectionMark';
 
-type ActivityEntry = {
+type ActivityEntry = AuditCorrectionFields & {
   id: string;
   userId: string;
   userName: string;
@@ -17,6 +18,9 @@ type ActivityEntry = {
   resource: string;
   ipAddress: string;
 };
+
+/** Entries counted, and how many of them a later entry corrects. */
+type ActionCount = { count: number; corrected: number };
 
 type UserOption = {
   id: string;
@@ -33,6 +37,10 @@ export default function UserActivityReport({ timezone }: UserActivityReportProps
   const { t } = useTranslation('admin');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const formatAuditAction = useAuditActionFormatter();
+  const correctionText = useAuditCorrectionText();
+  /** A number of actions, followed by how many of them were corrected, if any were. */
+  const withCorrected = (total: string, corrected: number) =>
+    corrected > 0 ? t('audit.correction.totalWithCorrected', { total, count: corrected }) : total;
   const [users, setUsers] = useState<UserOption[]>([{ id: 'all', name: t('audit.userActivityReport.allUsers') }]);
   const [activity, setActivity] = useState<ActivityEntry[]>([]);
   const [selectedUserId, setSelectedUserId] = useState('all');
@@ -74,15 +82,19 @@ export default function UserActivityReport({ timezone }: UserActivityReportProps
       ];
       setUsers(usersList);
 
-      const activityList = (activityData.entries || activityData.logs || []).map((entry: ActivityEntry & { user?: { id: string; name: string } }) => ({
-        id: entry.id,
-        userId: entry.userId || entry.user?.id || '',
-        userName: entry.userName || entry.user?.name || stableT('audit.userActivityReport.unknown'),
-        timestamp: entry.timestamp,
-        action: entry.action,
-        resource: entry.resource,
-        ipAddress: entry.ipAddress
-      }));
+      const activityList = ((activityData.entries || activityData.logs || []) as Array<ActivityEntry & { user?: { id: string; name: string } }>)
+        // A correcting entry is a note on another entry, not something a person did.
+        .filter(entry => !entry.corrects)
+        .map(entry => ({
+          id: entry.id,
+          userId: entry.userId || entry.user?.id || '',
+          userName: entry.userName || entry.user?.name || stableT('audit.userActivityReport.unknown'),
+          timestamp: entry.timestamp,
+          action: entry.action,
+          resource: entry.resource,
+          ipAddress: entry.ipAddress,
+          correction: entry.correction
+        }));
       setActivity(activityList);
     } catch (err) {
       setError(err instanceof Error ? err.message : stableT('audit.userActivityReport.errors.loadData'));
@@ -104,21 +116,24 @@ export default function UserActivityReport({ timezone }: UserActivityReportProps
   }, [activity, selectedUserId]);
 
   const stats = useMemo(() => {
-    const counts: Record<string, number> = {};
+    const counts: Record<string, ActionCount> = {};
     filteredActivity.forEach(entry => {
-      counts[entry.action] = (counts[entry.action] ?? 0) + 1;
+      const known = (counts[entry.action] ??= { count: 0, corrected: 0 });
+      known.count += 1;
+      if (entry.correction) known.corrected += 1;
     });
     return counts;
   }, [filteredActivity]);
 
   const totalActions = filteredActivity.length;
+  const totalCorrected = filteredActivity.filter(entry => entry.correction).length;
   const topAction = useMemo(() => {
     return Object.entries(stats).reduce(
-      (acc, [action, count]) => {
-        if (count > acc.count) return { action, count };
+      (acc, [action, { count, corrected }]) => {
+        if (count > acc.count) return { action, count, corrected };
         return acc;
       },
-      { action: 'n/a', count: 0 }
+      { action: 'n/a', count: 0, corrected: 0 }
     );
   }, [stats]);
   const sortedTimeline = [...filteredActivity].sort(
@@ -231,7 +246,7 @@ export default function UserActivityReport({ timezone }: UserActivityReportProps
             <Activity className="h-4 w-4 text-muted-foreground" />
             {t('audit.userActivityReport.totalActions')}
           </div>
-          <p className="mt-3 text-2xl font-semibold">{totalActions}</p>
+          <p data-testid="user-activity-total" className="mt-3 text-2xl font-semibold">{withCorrected(String(totalActions), totalCorrected)}</p>
         </div>
         <div className="rounded-lg border bg-background p-4">
           <div className="flex items-center gap-2 text-sm font-semibold">
@@ -241,8 +256,8 @@ export default function UserActivityReport({ timezone }: UserActivityReportProps
           <p className="mt-3 text-2xl font-semibold">
             {topAction.action === 'n/a' ? t('audit.userActivityReport.notApplicable') : formatAuditAction(topAction.action)}
           </p>
-          <p className="text-sm text-muted-foreground">
-            {t('audit.userActivityReport.occurrences', { count: topAction.count })}
+          <p data-testid="user-activity-top-count" className="text-sm text-muted-foreground">
+            {withCorrected(t('audit.userActivityReport.occurrences', { count: topAction.count }), topAction.corrected)}
           </p>
         </div>
         <div className="rounded-lg border bg-background p-4">
@@ -250,7 +265,7 @@ export default function UserActivityReport({ timezone }: UserActivityReportProps
             <User className="h-4 w-4 text-muted-foreground" />
             {t('audit.userActivityReport.distinctActions')}
           </div>
-          <p className="mt-3 text-2xl font-semibold">{Object.keys(stats).length}</p>
+          <p data-testid="user-activity-distinct" className="mt-3 text-2xl font-semibold">{Object.keys(stats).length}</p>
         </div>
       </div>
 
@@ -262,7 +277,7 @@ export default function UserActivityReport({ timezone }: UserActivityReportProps
               <p className="text-sm text-muted-foreground">{t('audit.userActivityReport.noActivity')}</p>
             ) : (
               sortedTimeline.slice(0, 10).map((entry, index) => (
-                <div key={entry.id} className="flex items-start gap-4">
+                <div key={entry.id} data-testid="user-activity-timeline-entry" className="flex items-start gap-4">
                   <div
                     className={cn(
                       'mt-1 h-3 w-3 rounded-full border-2 border-primary bg-background',
@@ -274,6 +289,13 @@ export default function UserActivityReport({ timezone }: UserActivityReportProps
                     <p className="text-sm font-medium text-foreground">
                       {formatAuditAction(entry.action)} - {entry.resource}
                     </p>
+                    {entry.correction && (
+                      <AuditCorrectionMark
+                        outcome={entry.correction.outcome}
+                        sentence={correctionText.sentence(entry.correction)}
+                        className="my-1"
+                      />
+                    )}
                     <p className="text-xs text-muted-foreground">
                       {entry.ipAddress && entry.ipAddress.trim() ? entry.ipAddress : '-'}
                     </p>
@@ -290,10 +312,10 @@ export default function UserActivityReport({ timezone }: UserActivityReportProps
             {Object.keys(stats).length === 0 ? (
               <p className="text-sm text-muted-foreground">{t('audit.userActivityReport.noActionsRecorded')}</p>
             ) : (
-              Object.entries(stats).map(([action, count]) => (
+              Object.entries(stats).map(([action, { count, corrected }]) => (
                 <div key={action} className="flex items-center justify-between text-sm">
                   <span className="text-muted-foreground">{formatAuditAction(action)}</span>
-                  <span className="font-medium text-foreground">{count}</span>
+                  <span data-testid={`user-activity-type-${action}`} className="font-medium text-foreground">{withCorrected(String(count), corrected)}</span>
                 </div>
               ))
             )}
@@ -322,9 +344,18 @@ export default function UserActivityReport({ timezone }: UserActivityReportProps
                 </tr>
               ) : (
                 sortedTimeline.slice(0, 5).map(entry => (
-                  <tr key={entry.id}>
+                  <tr key={entry.id} data-testid="user-activity-recent-row">
                     <td className="px-3 py-2 text-muted-foreground">{formatTimestamp(entry.timestamp, timezone)}</td>
-                    <td className="px-3 py-2 text-foreground">{formatAuditAction(entry.action)}</td>
+                    <td className="px-3 py-2 text-foreground">
+                      {formatAuditAction(entry.action)}
+                      {entry.correction && (
+                        <AuditCorrectionMark
+                          outcome={entry.correction.outcome}
+                          sentence={correctionText.sentence(entry.correction)}
+                          className="ml-2"
+                        />
+                      )}
+                    </td>
                     <td className="px-3 py-2 text-foreground">{entry.resource}</td>
                     <td className="px-3 py-2 text-muted-foreground">
                       {entry.ipAddress && entry.ipAddress.trim() ? entry.ipAddress : '-'}

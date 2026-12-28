@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next';
+import type { ListSelectionApi } from '../../shared/list/useListSelection';
 import { formatDateTime } from '../../../lib/dateTimeFormat';
 import type { TimeSyncHealth } from '@breeze/shared';
 import { formatNumber } from '../../../lib/i18n/format';
@@ -12,13 +13,32 @@ const colors = {
   critical: 'bg-destructive/15 text-destructive border-destructive/30',
   unknown: 'bg-muted text-muted-foreground border-border',
 };
-export function TimeRows({ rows }: { rows: FleetTimeRow[] }) {
+export function TimeRows({ rows, selection }: {
+  rows: FleetTimeRow[];
+  /** The ticked devices; absent for a reader who cannot act on them. */
+  selection?: ListSelectionApi<FleetTimeRow, unknown>;
+}) {
   const { t } = useTranslation('devices');
+  const pageState = selection?.pageState(rows);
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-sm">
         <thead>
           <tr>
+            {selection && (
+              <th scope="col" className="w-10 p-3">
+                <input
+                  type="checkbox"
+                  data-testid="time-select-page"
+                  aria-label={t('common:list.selection.selectPage')}
+                  checked={pageState === 'all'}
+                  ref={(input) => {
+                    if (input) input.indeterminate = pageState === 'some';
+                  }}
+                  onChange={() => selection.togglePage(rows)}
+                />
+              </th>
+            )}
             {[
               'device',
               'organization',
@@ -41,19 +61,32 @@ export function TimeRows({ rows }: { rows: FleetTimeRow[] }) {
               data-testid={`time-row-${r.deviceId}`}
               className="border-t border-border"
             >
+              {selection && (
+                <td className="p-3">
+                  <input
+                    type="checkbox"
+                    data-testid={`time-sync-select-${r.deviceId}`}
+                    aria-label={t('common:list.selection.selectRow', { name: r.hostname })}
+                    title={selection.selectableReason(r) ?? undefined}
+                    disabled={selection.selectableReason(r) !== null}
+                    checked={selection.isSelected(r.deviceId)}
+                    onChange={(event) => selection.toggleRow(r, {
+                      shiftKey: (event.nativeEvent as MouseEvent).shiftKey,
+                      pageRows: rows,
+                    })}
+                  />
+                </td>
+              )}
               <td className="p-3">
-                <a
-                  className="text-primary underline"
-                  href={`/devices/${r.deviceId}`}
-                >
-                  {r.hostname}
-                </a>
+                <EntityLink kind="device" id={r.deviceId} name={r.hostname} />
               </td>
               <td className="p-3">
-                {r.orgName}
-                <div className="text-xs text-muted-foreground">
-                  {r.siteName}
-                </div>
+                <EntityLink kind="org" id={r.orgId} name={r.orgName} tone="muted" />
+                {r.siteId && r.siteName && (
+                  <div className="text-xs">
+                    <EntityLink kind="site" id={r.siteId} name={r.siteName} tone="muted" />
+                  </div>
+                )}
               </td>
               <td className="p-3">
                 <span

@@ -1872,7 +1872,7 @@ export const TOOL_PERMISSIONS: Record<string, { resource: string; action: string
     void: { resource: 'invoices', action: 'send' },
     record_payment: { resource: 'invoices', action: 'send' },
     void_payment: { resource: 'invoices', action: 'send' },
-    create_pay_link: { resource: 'invoices', action: 'write' },
+    create_pay_link: { resource: 'invoices', action: 'send' }, // POST /invoices/:id/pay-link (routes/invoices/stripe.ts)
   },
   search_catalog: { resource: 'catalog', action: 'read' },
   get_catalog_item: { resource: 'catalog', action: 'read' },
@@ -2066,11 +2066,11 @@ export const TOOL_PERMISSIONS: Record<string, { resource: string; action: string
     restore: { resource: 'devices', action: 'execute' },
     vulnerabilities: { resource: 'devices', action: 'read' },
   },
-  // #6268: mirrors routes/security/sweeps.ts (reads devices:read, create/cancel
+  // #6268: mirrors routes/security/sweeps.ts (reads devices:read, preview/create/cancel
   // devices:execute) and routes/security/yaraIocImport.ts (devices:write).
   ioc_hunt: {
     list_rule_sets: { resource: 'devices', action: 'read' },
-    preview_sweep: { resource: 'devices', action: 'read' },
+    preview_sweep: { resource: 'devices', action: 'execute' }, // POST /security/sweeps/preview
     list_sweeps: { resource: 'devices', action: 'read' },
     sweep_status: { resource: 'devices', action: 'read' },
     sweep: { resource: 'devices', action: 'execute' },
@@ -2082,7 +2082,7 @@ export const TOOL_PERMISSIONS: Record<string, { resource: string; action: string
   // /devices/:id/filesystem/scan).
   analyze_disk_usage: { resource: 'devices', action: 'read' },
   disk_cleanup: {
-    preview: { resource: 'devices', action: 'read' },
+    preview: { resource: 'devices', action: 'execute' }, // POST /devices/:id/filesystem/cleanup-preview
     execute: { resource: 'devices', action: 'execute' },
   },
   system_cleanup: {
@@ -2232,7 +2232,7 @@ export const TOOL_PERMISSIONS: Record<string, { resource: string; action: string
     // the old mapping let a seeded role generate reports it cannot generate
     // over HTTP (2026-09-17 audit §2.5).
     generate: { resource: 'reports', action: 'export' },
-    data: { resource: 'reports', action: 'read' },
+    data: { resource: 'reports', action: 'export' }, // GET /reports/data/* (routes/reports/data.ts)
     create: { resource: 'reports', action: 'write' },
     update: { resource: 'reports', action: 'write' },
     delete: { resource: 'reports', action: 'write' },
@@ -2270,7 +2270,7 @@ export const TOOL_PERMISSIONS: Record<string, { resource: string; action: string
   // Event log tools
   search_logs: { resource: 'devices', action: 'read' },
   get_log_trends: { resource: 'devices', action: 'read' },
-  detect_log_correlations: { resource: 'devices', action: 'read' },
+  detect_log_correlations: { resource: 'devices', action: 'execute' }, // POST /logs/correlation/detect (routes/logs.ts)
   // Execution plane
   export_dataset: { resource: 'devices', action: 'read' },
   // Configuration policy tools
@@ -2584,7 +2584,8 @@ export const TOOL_PERMISSIONS: Record<string, { resource: string; action: string
   // bootstrap tool omits an entry here. configure_defaults touches three product
   // surfaces (device groups, alert rules, notification channels), so its extra
   // permissions live in TOOL_EXTRA_PERMISSIONS below.
-  send_deployment_invites: { resource: 'devices', action: 'write' },
+  // POST /enrollment-keys/:id/installer-link (routes/enrollmentKeys.ts).
+  send_deployment_invites: { resource: 'organizations', action: 'write' },
   configure_defaults: { resource: 'organizations', action: 'write' },
 
   // Registration-debt payoff: RBAC entries for tools that were registered in
@@ -2630,7 +2631,8 @@ export const TOOL_PERMISSIONS: Record<string, { resource: string; action: string
   // Security visibility (analogy: get_security_posture devices:read; PAM entries mirror
   // routes/pam.ts requirePamRead/Execute)
   get_dns_security: { resource: 'devices', action: 'read' },
-  manage_dns_policy: { resource: 'devices', action: 'write' },
+  // PATCH /dns-security/policies/:id/domains (routes/dnsSecurity.ts): an organization-wide filter, not a device setting.
+  manage_dns_policy: { resource: 'organizations', action: 'write' },
   get_browser_security: { resource: 'devices', action: 'read' },
   manage_browser_policy: {
     list: { resource: 'devices', action: 'read' },

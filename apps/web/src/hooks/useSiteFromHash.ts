@@ -4,6 +4,7 @@ import { useHashState } from '@/lib/useHashState';
 import { applyOrgSwitch, consumeSwitchToast, keepHashAcrossOrgSwitch } from '@/lib/orgSwitch';
 import { navigateTo } from '@/lib/navigation';
 import { replaceUrl } from '@/lib/replaceUrl';
+import { confirmLeave } from '@/lib/unsavedWork';
 import { isOrgIdForHash } from '@/components/devices/orgIdShape';
 import { fetchWithAuth } from '@/stores/auth';
 import { useOrgStore } from '@/stores/orgStore';
@@ -211,6 +212,8 @@ export function useSiteFromHash(options: SiteFromHashOptions): SiteFromHash {
     if (site.orgId === currentOrgId) return;
     const target = organizations.find((o) => o.id === site.orgId);
     if (!target) return; // the switcher does not offer it: shown as a mismatch, no rows
+    // Nothing navigates below, so nothing else asks. Whoever stays with unsaved work sees the mismatch.
+    if (!confirmLeave()) return;
     ourSwitchTarget.current = target.id;
     // "Switch and stay": the destination is this URL with its hash, so nothing navigates.
     const here = `${url.pathname}${url.search}${url.hash}`;

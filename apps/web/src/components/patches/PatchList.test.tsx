@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import '@/lib/i18n';
+import { i18n, loadLocale } from '@/lib/i18n';
 
 import PatchList, { type Patch } from './PatchList';
 import { encodeListFilter } from '../shared/list/useListHashState';
@@ -617,6 +617,20 @@ describe('PatchList install failure overlay (#4223)', () => {
 
 // #7800: a patch with no release date (every APT patch) said nothing true in
 // the Release column — it used to show the catalog import date instead.
+describe('PatchList operating system', () => {
+  it('says in the language of the console that it is not known', async () => {
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+    try {
+      render(<PatchList patches={[makePatch({ os: 'Unknown' })]} />);
+      expect(screen.queryByText(/Unknown/)).toBeNull();
+      expect(within(screen.getByTestId('responsive-table-cards')).getByText('Unbekannt')).toBeInTheDocument();
+    } finally {
+      await i18n.changeLanguage('en');
+    }
+  });
+});
+
 describe('PatchList release column (#7800)', () => {
   it('renders "Unknown" for a patch with no release date, on both surfaces', () => {
     const patch = makePatch({ id: 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee', releaseDate: '' });
@@ -767,11 +781,11 @@ describe('PatchList outstanding devices column (#8728)', () => {
     // It is the last element of the page: left on the number, the next Tab would go to the next row.
     expect(document.activeElement).toBe(popover);
     await within(popover).findByText('host-1');
-    expect(document.activeElement).toBe(popover);
+    await waitFor(() => expect(document.activeElement).toBe(popover));
 
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
     await waitFor(() => expect(screen.queryByTestId('patch-devices-popover')).toBeNull());
-    expect(document.activeElement).toBe(trigger);
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
   });
 
   it('shows an error with a retry when loading fails', async () => {

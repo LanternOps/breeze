@@ -90,6 +90,16 @@ describe('OfficeAddinBindingsPage', () => {
     expect(screen.queryByTestId('confirm-revoke-binding')).not.toBeInTheDocument();
   });
 
+  it('asks in a dialog that Escape closes, naming the technician', async () => {
+    render(<OfficeAddinBindingsPage />);
+    fireEvent.click(await screen.findByTestId(`revoke-binding-${BINDING_ID}`));
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toHaveTextContent('Tess Tech');
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(mocks.runAction).not.toHaveBeenCalled();
+  });
+
   it('redirects to login on a 401', async () => {
     mocks.fetchWithAuth.mockResolvedValue(response({ error: 'unauthorized' }, 401));
     render(<OfficeAddinBindingsPage />);

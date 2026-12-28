@@ -60,6 +60,23 @@ describe('DnsRecordsTable', () => {
     );
   });
 
+  it.each([
+    ['the browser refuses the copy', { writeText: vi.fn().mockRejectedValue(new Error('denied')) }],
+    ['the browser has no clipboard', undefined],
+  ])('never says "Copied" when %s', async (_case, clipboard) => {
+    showToastMock.mockClear();
+    const user = userEvent.setup();
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: clipboard });
+    render(<DnsRecordsTable records={RECORDS} showPendingNote />);
+
+    await user.click(screen.getByTestId('sending-domain-record-1-copy'));
+
+    expect(showToastMock).toHaveBeenCalledTimes(1);
+    expect(showToastMock).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'error', message: 'Could not copy. Select the value and copy it by hand.' }),
+    );
+  });
+
   it('carries the 72-hour note while the domain is still waiting', () => {
     render(<DnsRecordsTable records={RECORDS} showPendingNote />);
     expect(screen.getByTestId('sending-domains-records-note').textContent).toContain('72 hours');

@@ -13,7 +13,7 @@
  */
 import { sql, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
-import type { DeviceSummary } from '@breeze/shared';
+import { findWebPages, type DeviceSummary } from '@breeze/shared';
 import {
   deviceCustomFieldValues,
   deviceDisks,
@@ -315,7 +315,7 @@ export function networkRowSelect(): { columns: SQL; joins: SQL } {
            host(${da.ipAddress}) AS ip_address, ${da.macAddress} AS mac_address,
            ${da.assetType}::text AS asset_type, ${da.manufacturer} AS manufacturer, ${da.model} AS model,
            ${da.source}::text AS source, ${da.tags} AS tags, ${da.isOnline} AS is_online,
-           ${da.lastSeenAt} AS last_seen_at, ${da.firstSeenAt} AS first_seen_at`,
+           ${da.lastSeenAt} AS last_seen_at, ${da.firstSeenAt} AS first_seen_at, ${da.openPorts} AS open_ports`,
     joins: sql`
       LEFT JOIN ${organizations} ON ${organizations.id} = ${da.orgId}
       LEFT JOIN ${sites} ON ${sites.id} = ${da.siteId}`,
@@ -366,6 +366,7 @@ export function toNetworkSummary(
     macAddress: str(row.mac_address),
     source: str(row.source),
     url: str(row.url),
+    webPages: findWebPages(row.open_ports).pages,
   }, fields);
 }
 

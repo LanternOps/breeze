@@ -936,7 +936,7 @@ describe('FlowEditorPage: a new flow with all organizations in view', () => {
     await fill();
     save();
     expect(await screen.findByTestId('flow-editor-org-unset')).toHaveTextContent(/choose the organization/i);
-    expect(screen.getByTestId('flow-editor-org')).toHaveFocus();
+    await waitFor(() => expect(screen.getByTestId('flow-editor-org')).toHaveFocus());
     expect(api.createFlowDraft).not.toHaveBeenCalled();
     choose('org-1');
     expect(screen.queryByTestId('flow-editor-org-unset')).toBeNull();

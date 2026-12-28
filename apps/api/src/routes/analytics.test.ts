@@ -883,9 +883,20 @@ describe('analytics routes', () => {
 
       expect(res.status).toBe(200);
       expect(await res.json()).toEqual([
-        { name: 'Windows 11', value: 4 },
-        { name: 'Linux Ubuntu 24.04', value: 1 }
+        { name: 'Windows 11', value: 4, osType: 'Windows', osVersion: '11' },
+        { name: 'Linux Ubuntu 24.04', value: 1, osType: 'Linux', osVersion: 'Ubuntu 24.04' }
       ]);
+    });
+
+    it('gives the version as stored, blanks included, while the name is trimmed', async () => {
+      mockSelectOnce([{ osType: 'linux', osVersion: '', count: 2 }]);
+
+      const res = await app.request('/analytics/os-distribution', {
+        method: 'GET',
+        headers: { Authorization: 'Bearer token' }
+      });
+
+      expect(await res.json()).toEqual([{ name: 'linux', value: 2, osType: 'linux', osVersion: '' }]);
     });
 
     it('returns 500 (not an empty 200) when the query fails (issue #1608)', async () => {
@@ -1252,12 +1263,26 @@ describe('analytics routes', () => {
           measurementWindow: 'monthly', excludeMaintenanceWindows: true
         }]);
         mockSelectOnce([online('d1'), offline('d2')]);
-        isDeviceInMaintenanceMock.mockImplementation(async (id: string) => ({ active: id === 'd2' }));
+        isDeviceInMaintenanceMock.mockImplementation(async (id: string) => ({ active: id === 'd2', source: 'config_policy' }));
 
         const body = await (await getCompliance()).json();
         expect(body.liveUptime).toBe(100);
         expect(body.exclusions.maintenanceWindows).toBe('applied');
         expect(body.exclusions.excludedDevices).toBe(1);
+      });
+
+      it('does not exclude a device that is only in a standalone window (#15483)', async () => {
+        mockSelectOnce([
+          { id: 'sla-1', orgId: ORG_ID, name: 'Uptime', uptimeTarget: 40, measurementWindow: 'monthly', excludeMaintenanceWindows: true }
+        ]);
+        mockSelectOnce([online('d1'), offline('d2'), offline('d3')]);
+        isDeviceInMaintenanceMock.mockImplementation(async (id: string) => (
+          id === 'd1' ? { active: false, source: 'none' } : { active: true, source: id === 'd2' ? 'standalone' : 'config_policy' }
+        ));
+
+        const body = await (await getCompliance()).json();
+        expect(body.exclusions).toMatchObject({ maintenanceWindows: 'applied', excludedDevices: 1 });
+        expect(body.liveUptime).toBe(50); // d1 online of d1 + d2
       });
 
       it('checks every device against one group-check scan for the request, and a fresh one per request', async () => {
@@ -2010,7 +2035,7 @@ describe('analytics routes', () => {
         });
 
         expect(res.status).toBe(200);
-        expect(await res.json()).toEqual([{ name: 'windows 11', value: 1 }]);
+        expect(await res.json()).toEqual([{ name: 'windows 11', value: 1, osType: 'windows', osVersion: '11' }]);
         expect(db.select).toHaveBeenCalledTimes(1);
         expect(whereOf(0)).toContain(SITE_PREDICATE);
       });
@@ -2067,7 +2092,7 @@ describe('analytics routes', () => {
           headers: { Authorization: 'Bearer token' }
         });
         expect(os.status).toBe(200);
-        expect(await os.json()).toEqual([{ name: 'linux Ubuntu', value: 2 }]);
+        expect(await os.json()).toEqual([{ name: 'linux Ubuntu', value: 2, osType: 'linux', osVersion: 'Ubuntu' }]);
 
         expect(db.select).toHaveBeenCalledTimes(3);
         for (const index of [0, 1, 2]) {

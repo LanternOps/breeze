@@ -855,7 +855,7 @@ describe('TicketsPage', () => {
       resetTypingCadence();
       fireEvent.keyDown(document.activeElement!, { key: 'j' });
       await waitFor(() => expect(screen.getByTestId('ticket-row-tk-risk')).toHaveAttribute('aria-selected', 'true'));
-      expect(screen.getByTestId('ticket-row-tk-risk')).toHaveFocus();
+      await waitFor(() => expect(screen.getByTestId('ticket-row-tk-risk')).toHaveFocus());
       expect(announcer).toHaveTextContent('T-2026-0002 At-risk ticket, Normal priority');
 
       resetTypingCadence();
@@ -1649,7 +1649,7 @@ describe('TicketsPage', () => {
         expect(ticketFetchUrls().at(-1)).toContain('deleted=only');
       });
       const row = await screen.findByTestId('ticket-archived-row-tk-arch');
-      expect(row).toHaveTextContent('deleted 3d ago');
+      expect(row).toHaveTextContent('deleted 3 days ago');
       // No workbench on the archived tab.
       expect(screen.queryByTestId('ticket-workbench-mock')).toBeNull();
 

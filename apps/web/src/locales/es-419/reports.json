@@ -30,6 +30,7 @@
       },
       "lastUpdated": "Actualizado {{time}}",
       "subtitle": "Información sobre su flota y servicios",
+      "tilesAsOfNow": "Solo las sesiones remotas siguen el intervalo de fechas. Las demás cifras muestran el estado actual.",
       "title": "Analítica",
       "trend": {
         "operationalHealth": "Salud operativa",
@@ -37,6 +38,7 @@
       },
       "widgets": {
         "alertTable": {
+          "asOfNow": "Alertas abiertas en este momento. El intervalo de fechas no cambia estas cifras.",
           "count": "Cantidad",
           "severity": "Gravedad",
           "title": "Estadísticas de alerta"
@@ -110,6 +112,9 @@
         "sum": "Suma"
       },
       "coverageNote": "Las consultas solo cubren los primeros {{count}} dispositivos en línea. Los dispositivos sin conexión y el resto de una flota mayor no se incluyen.",
+      "coverageNone": "No hay ningún dispositivo en línea ahora, así que no hay nada que consultar. Los dispositivos sin conexión no se incluyen.",
+      "coverageOnline_one": "La consulta cubre el {{count}} dispositivo que está en línea ahora. Los dispositivos sin conexión no se incluyen.",
+      "coverageOnline_other": "La consulta cubre los {{count}} dispositivos que están en línea ahora. Los dispositivos sin conexión no se incluyen.",
       "customRangeIncomplete": "Elija una fecha de inicio y una de fin, primero la de inicio, para ejecutar la consulta.",
       "description": "Elija una métrica y una agregación para consultar sus dispositivos en línea",
       "errors": {
@@ -128,7 +133,7 @@
         "cpuUtilization": "CPU Utilización",
         "diskUsage": "Uso del disco",
         "memoryUtilization": "Utilización de la memoria",
-        "networkThroughput": "Rendimiento de la red"
+        "networkThroughput": "Rendimiento de la red, solo entrante"
       },
       "metricTypes": {
         "performance": "Rendimiento"
@@ -154,7 +159,7 @@
       "defaultPeriodLabel": "últimos 30 días",
       "downtime": "Tiempo de inactividad {{value}}",
       "exclusions": {
-        "maintenanceApplied": "Ventanas de mantenimiento excluidas",
+        "maintenanceApplied": "Ventanas de mantenimiento de políticas de configuración excluidas",
         "maintenanceSkipped": "Ventanas de mantenimiento no excluidas: demasiados dispositivos para revisar",
         "maintenanceUnavailable": "Ventanas de mantenimiento no excluidas: estado no disponible",
         "none": "Sin exclusiones",
@@ -180,7 +185,7 @@
       },
       "form": {
         "cancel": "Cancelar",
-        "excludeMaintenance": "Excluir dispositivos en una ventana de mantenimiento",
+        "excludeMaintenance": "Excluir dispositivos en una ventana de mantenimiento de una política de configuración",
         "excludeWeekends": "Excluir fines de semana",
         "measurementWindow": "Período de medición",
         "name": "Nombre",
