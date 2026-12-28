@@ -639,7 +639,16 @@
     "inboxReduction": "Gelen kutusunun azaltılması",
     "avgNoiseCut": "Ort. gürültü kesme",
     "tileScope": "en yeni {{limit}} grupta",
-    "limitNote": "Bu sayfa en yeni {{limit}} grubu gösterir. Daha eskileri olabilir.",
+    "limitNote": "Bu sayfa en yeni {{limit}} grubu gösterir; arama ve filtreler yalnızca bunlara bakar. Daha eskileri olabilir.",
+    "filters": {
+      "category": "Uyarı grubu",
+      "search": "Grupları uyarıya veya cihaza göre ara",
+      "notHere": "Uyarı grupları buna göre filtrelenemez",
+      "object": "uyarı grupları",
+      "shown": "{{total}} gruptan {{shown}} tanesi",
+      "showAllGroups": "Tüm grupları göster",
+      "showAllAlerts": "Gruplandırılmış tüm uyarıları göster"
+    },
     "correlatedAlertGroups": "İlişkili Uyarı Grupları",
     "clusterAlertsByLikelyIncidentAndShared": "Muhtemelen aynı nedene sahip, ortak kanıtlara göre gruplandırılmış uyarılar.",
     "refresh": "Yenile",

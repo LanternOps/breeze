@@ -639,7 +639,16 @@
     "inboxReduction": "Riduzione inbox",
     "avgNoiseCut": "Riduzione rumore media",
     "tileScope": "nei {{limit}} gruppi più recenti",
-    "limitNote": "Questa pagina mostra i {{limit}} gruppi più recenti. Potrebbero essercene di più vecchi.",
+    "limitNote": "Questa pagina mostra i {{limit}} gruppi più recenti; ricerca e filtri considerano solo questi. Potrebbero essercene di più vecchi.",
+    "filters": {
+      "category": "Gruppo di avvisi",
+      "search": "Cerca gruppi per avviso o dispositivo",
+      "notHere": "I gruppi di avvisi non possono essere filtrati in base a questo",
+      "object": "gruppi di avvisi",
+      "shown": "{{shown}} di {{total}} gruppi",
+      "showAllGroups": "Mostra tutti i gruppi",
+      "showAllAlerts": "Mostra tutti gli avvisi raggruppati"
+    },
     "correlatedAlertGroups": "Gruppi di avvisi correlati",
     "clusterAlertsByLikelyIncidentAndShared": "Avvisi che probabilmente hanno la stessa causa, raggruppati in base alle prove condivise.",
     "refresh": "Aggiorna",

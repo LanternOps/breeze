@@ -639,7 +639,16 @@
     "inboxReduction": "Reduzierung des Posteingangs",
     "avgNoiseCut": "Durchschnittlicher Lärmschutz",
     "tileScope": "in den {{limit}} neuesten Gruppen",
-    "limitNote": "Diese Seite zeigt die {{limit}} neuesten Gruppen. Möglicherweise gibt es ältere.",
+    "limitNote": "Diese Seite zeigt die {{limit}} neuesten Gruppen; Suche und Filter berücksichtigen nur diese. Möglicherweise gibt es ältere.",
+    "filters": {
+      "category": "Alarmgruppe",
+      "search": "Gruppen nach Warnung oder Gerät durchsuchen",
+      "notHere": "Die Alarmgruppen können danach nicht gefiltert werden",
+      "object": "Alarmgruppen",
+      "shown": "{{shown}} von {{total}} Gruppen",
+      "showAllGroups": "Alle Gruppen anzeigen",
+      "showAllAlerts": "Alle gruppierten Warnungen anzeigen"
+    },
     "correlatedAlertGroups": "Korrelierte Alarmgruppen",
     "clusterAlertsByLikelyIncidentAndShared": "Warnungen mit wahrscheinlich gemeinsamer Ursache, gruppiert nach gemeinsamen Belegen.",
     "refresh": "Aktualisieren",

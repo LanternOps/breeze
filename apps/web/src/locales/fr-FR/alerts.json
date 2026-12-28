@@ -639,7 +639,16 @@
     "inboxReduction": "Réduction de la boîte de réception",
     "avgNoiseCut": "Réduction moyenne du bruit",
     "tileScope": "dans les {{limit}} groupes les plus récents",
-    "limitNote": "Cette page affiche les {{limit}} groupes les plus récents. Il peut en exister de plus anciens.",
+    "limitNote": "Cette page affiche les {{limit}} groupes les plus récents, et la recherche et les filtres ne portent que sur ceux-ci. Il peut en exister de plus anciens.",
+    "filters": {
+      "category": "Groupe d’alertes",
+      "search": "Rechercher des groupes par alerte ou appareil",
+      "notHere": "Les groupes d’alertes ne peuvent pas être filtrés selon ce critère",
+      "object": "groupes d’alertes",
+      "shown": "{{shown}} groupes sur {{total}}",
+      "showAllGroups": "Afficher tous les groupes",
+      "showAllAlerts": "Afficher toutes les alertes groupées"
+    },
     "correlatedAlertGroups": "Groupes d’alerte corrélés",
     "clusterAlertsByLikelyIncidentAndShared": "Alertes ayant probablement la même cause, regroupées par preuves communes.",
     "refresh": "Actualiser",
