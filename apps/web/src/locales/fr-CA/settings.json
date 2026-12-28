@@ -2939,6 +2939,9 @@
     "tier2ToolsAutoExecuteWithAuditLoggingTier3ToolsStillRequ": "Les outils de niveau 2 s’exécutent automatiquement avec des journaux d’audit. Les outils de niveau 3 nécessitent toujours une approbation.",
     "likeActionPlanPlusLiveScreenshotsBetweenStepsAndAPersist": "Comme Action Plan, plus des captures d’écran en direct entre les étapes et un bouton Stop persistant.",
     "untitled": "Sans titre",
+    "titleWithheld": "Titre non affiché",
+    "personUnknown": "Nom non disponible",
+    "peopleLoadFailed": "Impossible de charger les noms des utilisateurs.",
     "billedToPartnerKey": "Facturé sur votre clé — l'utilisation de l'IA est portée à votre propre compte Anthropic, et non aux crédits IA de Breeze",
     "billedToPartnerKeyViaEndpoint": "Facturé sur votre clé via {{name}}: l'utilisation de l'IA est portée à votre propre compte Anthropic, et non aux crédits IA de Breeze",
     "creditsRemaining": "Crédits IA Breeze restants",
@@ -2963,6 +2966,8 @@
     "selectOrgForSessions": "Les sessions sont affichées pour une organisation à la fois. Les chiffres ci-dessus les couvrent toutes.",
     "noFlaggedSessions": "Aucune session d’IA signalée",
     "sessionsTruncated": "Seules les {{count}} conversations les plus récentes sont affichées.",
+    "loadOlder": "Charger les plus anciennes",
+    "olderLoadFailed": "Impossible de charger les conversations plus anciennes.",
     "sessionStatus": {
       "active": "En cours",
       "closed": "Fermée",
@@ -9347,9 +9352,8 @@
       "users": "Techniciens"
     },
     "empty": "Aucun bloc de mémoire pour le moment.",
-    "loading": "Chargement de la mémoire…",
     "loadFailed": "Échec du chargement de la mémoire.",
-    "retry": "Réessayer",
+    "truncated": "Seules les {{count}} mémoires mises à jour le plus récemment sont affichées.",
     "columns": {
       "subject": "Sujet",
       "type": "Type",
@@ -9379,6 +9383,10 @@
     },
     "confirm": "Confirmer",
     "retract": "Retirer",
+    "retractConfirm": {
+      "title": "Retirer cette mémoire?",
+      "message": "Wisp cesse immédiatement d’utiliser « {{subject}} ». Vous ne pouvez pas annuler cette action ici : une mémoire retirée ne peut plus être confirmée."
+    },
     "confirmed": "Mémoire confirmée.",
     "retracted": "Mémoire retirée.",
     "confirmFailed": "Échec de la confirmation de la mémoire.",
@@ -9386,10 +9394,48 @@
     "fromConversation": "Depuis la conversation",
     "pickOrg": "Sélectionner un client",
     "pickUser": "Sélectionner un technicien",
+    "pickedUnavailable": "Non disponible",
+    "technician": "Technicien :",
     "pickPrompt": "Faites un choix ci-dessus pour voir sa mémoire.",
+    "ownerOnly": "Seule la personne concernée peut confirmer ou retirer ses propres mémoires.",
     "showContent": "Afficher le contenu",
-    "subjectFallback": "Consigne permanente",
     "hideContent": "Masquer le contenu",
+    "noDetails": "Il n’y a rien d’autre à afficher.",
+    "deviceGone": "L’appareil n’est plus disponible.",
+    "field": {
+      "text": "Formulation",
+      "said": "Ce qui a été dit",
+      "summary": "Résumé",
+      "outcome": "Résultat",
+      "severity": "Gravité",
+      "resolvedBy": "Résolu par",
+      "condition": "S’applique quand",
+      "until": "Valable jusqu’au",
+      "effect": "Règle",
+      "verb": "Opération",
+      "targetLabels": "Appareils",
+      "evidence": "Enregistrements associés",
+      "useful": "Utile",
+      "note": "Remarque"
+    },
+    "effectValue": {
+      "deny": "Ne doit pas avoir lieu",
+      "prefer": "Préféré",
+      "require": "Obligatoire"
+    },
+    "verbValue": {
+      "reboot": "Redémarrage",
+      "shutdown": "Arrêt",
+      "run_script": "Exécution d’un script",
+      "patch_install": "Installation de correctifs",
+      "any_change": "Tout changement"
+    },
+    "severityValue": {
+      "info": "À titre informatif",
+      "low": "Faible",
+      "medium": "Moyenne",
+      "high": "Élevée"
+    },
     "conversationUnavailable": "Cette conversation n'est plus disponible.",
     "usersLoadFailed": "Impossible de charger les techniciens."
   },

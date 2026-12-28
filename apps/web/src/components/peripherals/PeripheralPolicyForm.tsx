@@ -1,10 +1,15 @@
 import { useState } from "react";
-import { X, Plus, Trash2 } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
 import { fetchWithAuth } from "../../stores/auth";
 import { useFleetOrgOwner } from "@/hooks/useFleetOrgOwner";
 import { useDefaultOwnerScope } from "@/hooks/useDefaultOwnerScope";
 import { runAction, ActionError } from "@/lib/runAction";
+import type { PeripheralPolicy } from "./peripheralView";
 import { useTranslation } from "react-i18next";
+import { surfaceSyncWarning } from "../dnsSecurity/syncWarning";
+import { useUnsavedForm } from "../settings/unsavedForms";
+import { useDiscardGuard } from "../settings/useDiscardGuard";
+import { Drawer } from "../shared/Drawer";
 
 type ExceptionRule = {
   vendor: string;
@@ -13,21 +18,6 @@ type ExceptionRule = {
   allow: boolean;
   reason: string;
   expiresAt: string;
-};
-
-type PeripheralPolicy = {
-  id: string;
-  name: string;
-  deviceClass: string;
-  action: string;
-  isActive: boolean;
-  exceptions?: Array<Record<string, unknown>>;
-  targetType?: string;
-  targetIds?: {
-    siteIds?: string[];
-    groupIds?: string[];
-    deviceIds?: string[];
-  } | null;
 };
 
 type PeripheralPolicyFormProps = {
@@ -121,10 +111,25 @@ export default function PeripheralPolicyForm({
     }));
   });
 
+  const entered = JSON.stringify([ownerScope, fleet.orgId, name, deviceClass, action, isActive, exceptions]);
+  const [opened] = useState(entered);
+  const enteredExceptions = JSON.stringify(exceptions);
+  const [openedExceptions] = useState(enteredExceptions);
+  // The server keeps the stored list when none is sent: a colleague may have changed it since.
+  const sendExceptions = !isEdit || enteredExceptions !== openedExceptions;
+  useUnsavedForm(entered !== opened);
+  const guard = useDiscardGuard({ dirty: entered !== opened, busy: saving, onClose: () => onClose() });
+
   const targetLabel = isEdit && policy ? targetSummary(policy, t) : null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    // An exception without any of the three matches nothing: said here, not dropped on the way.
+    const blank = !sendExceptions ? -1 : exceptions.findIndex((ex) => !ex.vendor.trim() && !ex.product.trim() && !ex.serialNumber.trim());
+    if (blank !== -1) {
+      setError(t("peripheralPolicyForm.exceptionBlank", { number: blank + 1 }));
+      return;
+    }
     setSaving(true);
     setError(undefined);
 
@@ -133,16 +138,14 @@ export default function PeripheralPolicyForm({
       deviceClass,
       action,
       isActive,
-      exceptions: exceptions
-        .filter((ex) => ex.vendor || ex.product || ex.serialNumber)
-        .map((ex) => ({
-          ...(ex.vendor ? { vendor: ex.vendor } : {}),
-          ...(ex.product ? { product: ex.product } : {}),
-          ...(ex.serialNumber ? { serialNumber: ex.serialNumber } : {}),
-          allow: ex.allow,
-          ...(ex.reason ? { reason: ex.reason } : {}),
-          ...(ex.expiresAt ? { expiresAt: ex.expiresAt } : {}),
-        })),
+      ...(sendExceptions ? { exceptions: exceptions.map((ex) => ({
+        ...(ex.vendor.trim() ? { vendor: ex.vendor } : {}),
+        ...(ex.product.trim() ? { product: ex.product } : {}),
+        ...(ex.serialNumber.trim() ? { serialNumber: ex.serialNumber } : {}),
+        allow: ex.allow,
+        ...(ex.reason ? { reason: ex.reason } : {}),
+        ...(ex.expiresAt ? { expiresAt: ex.expiresAt } : {}),
+      })) } : {}),
     };
 
     if (isEdit) {
@@ -169,7 +172,7 @@ export default function PeripheralPolicyForm({
     }
 
     try {
-      await runAction({
+      surfaceSyncWarning(await runAction({
         request: () =>
           fetchWithAuth("/peripherals/policies", {
             method: "POST",
@@ -179,7 +182,7 @@ export default function PeripheralPolicyForm({
         successMessage: isEdit
           ? t("peripheralPolicyForm.saved.updated")
           : t("peripheralPolicyForm.saved.created"),
-      });
+      }));
       onClose(true);
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
@@ -209,26 +212,19 @@ export default function PeripheralPolicyForm({
     );
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-      <div className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-lg border bg-card shadow-xl">
-        <div className="flex items-center justify-between border-b px-6 py-4">
-          <h2 className="text-lg font-semibold">
-            {isEdit
-              ? t("peripheralPolicyForm.editTitle")
-              : t("peripheralPolicyForm.createTitle")}
-          </h2>
-          <button
-            type="button"
-            onClick={() => onClose()}
-            className="rounded-md p-1.5 hover:bg-muted"
-          >
-            <X className="h-5 w-5" />
-          </button>
-        </div>
-
-        <form onSubmit={handleSubmit} className="space-y-4 p-6">
+    <>
+      <Drawer
+        open
+        onClose={guard.requestClose}
+        title={isEdit ? t("peripheralPolicyForm.editTitle") : t("peripheralPolicyForm.createTitle")}
+        width="max-w-2xl"
+        dataTestId="peripheral-policy-form"
+        closeDisabled={saving}
+        yieldEscapeToModalsAbove
+      >
+        <form onSubmit={handleSubmit} className="space-y-4">
           {error && (
-            <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+            <div role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">
               {error}
             </div>
           )}
@@ -430,6 +426,7 @@ export default function PeripheralPolicyForm({
                     <button
                       type="button"
                       onClick={() => removeException(idx)}
+                      aria-label={t("peripheralPolicyForm.removeException", { number: idx + 1 })}
                       className="rounded-md p-1 text-destructive hover:bg-destructive/10"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
@@ -534,7 +531,7 @@ export default function PeripheralPolicyForm({
           <div className="flex justify-end gap-3 border-t pt-4">
             <button
               type="button"
-              onClick={() => onClose()}
+              onClick={guard.requestClose}
               className="h-10 rounded-md border px-4 text-sm font-medium hover:bg-muted"
             >
               {t("common:actions.cancel")}
@@ -556,7 +553,8 @@ export default function PeripheralPolicyForm({
             </button>
           </div>
         </form>
-      </div>
-    </div>
+      </Drawer>
+      {guard.discardDialog}
+    </>
   );
 }
