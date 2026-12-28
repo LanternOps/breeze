@@ -118,6 +118,51 @@ describe('SLAConfigDialog API contract', () => {
     expect(w.body).not.toHaveProperty('targetDevices');
   });
 
+  it.each([['RPO', 'rpoTargetMinutes', '60'], ['RTO', 'rtoTargetMinutes', '120']])('leaves an emptied %s target empty and says what is missing (F46)', async (label, field) => {
+    render(<SLAConfigDialog config={null} onClose={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText(/^Name/i), { target: { value: 'Gold' } });
+    fireEvent.click(await screen.findByLabelText(/h1/));
+    const create = screen.getByRole('button', { name: /^create$/i });
+    await waitFor(() => expect(create).toBeEnabled());
+    const target = screen.getByLabelText(new RegExp(`${label} Target`));
+    fireEvent.change(target, { target: { value: '' } });
+    expect(target).toHaveValue(null);
+    expect(target).toHaveAccessibleDescription('Enter a whole number of minutes, 1 or more.');
+    fireEvent.submit(screen.getByTestId('sla-config-form'));
+    expect(lastWrite()).toBeUndefined();
+    fireEvent.change(target, { target: { value: '15' } });
+    fireEvent.click(create);
+    await waitFor(() => expect(lastWrite()).toBeDefined());
+    expect(lastWrite()!.body[field]).toBe(15);
+  });
+
+  it('is a window with a name, and asks before Escape loses what was typed', async () => {
+    const onClose = vi.fn();
+    render(<SLAConfigDialog config={null} onClose={onClose} />);
+    const dialog = screen.getByRole('dialog', { name: 'Add SLA configuration' });
+    fireEvent.change(screen.getByLabelText(/^Name/i), { target: { value: 'Gold' } });
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByTestId('settings-discard-confirm'));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes at once when nothing was typed', () => {
+    const onClose = vi.fn();
+    render(<SLAConfigDialog config={null} onClose={onClose} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('names its two switches and says whether they are on', () => {
+    render(<SLAConfigDialog config={null} onClose={vi.fn()} />);
+    const alert = screen.getByRole('switch', { name: 'Alert on breach' });
+    expect(alert).toBeChecked();
+    fireEvent.click(alert);
+    expect(alert).not.toBeChecked();
+    expect(screen.getByRole('switch', { name: 'Active' })).toBeChecked();
+  });
+
   it.each(['', '0', '1.5', '366'])('blocks invalid grace "%s" until corrected', async (value) => {
     render(<SLAConfigDialog config={null} onClose={vi.fn()} />);
     fireEvent.change(screen.getByLabelText(/^Name/i), { target: { value: 'Gold' } });

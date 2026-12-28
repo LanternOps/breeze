@@ -187,6 +187,15 @@ export default function SLADashboard() {
         ? t('sLADashboard.noTargetedConfigsPrompt')
         : null;
 
+  /** Both halves of a scope: a config can cover devices and groups at once. */
+  const targetsText = ({ targetDevices, targetGroups }: SLAConfig): string => {
+    const [devices, groups] = [targetDevices?.length ?? 0, targetGroups?.length ?? 0];
+    return [
+      ...(devices > 0 ? [t('sLADashboard.targetDevices', { count: devices })] : []),
+      ...(groups > 0 ? [t('sLADashboard.targetGroups', { count: groups })] : []),
+    ].join(', ');
+  };
+
   if (loading) {
     return (
       <div className="flex items-center justify-center py-16">
@@ -301,7 +310,7 @@ export default function SLADashboard() {
                   <th className="pb-2 pr-4 font-medium">{t('sLADashboard.name')}</th>
                   <th className="pb-2 pr-4 font-medium">{t('sLADashboard.rpoTarget')}</th>
                   <th className="pb-2 pr-4 font-medium">{t('sLADashboard.rtoTarget')}</th>
-                  <th className="pb-2 pr-4 font-medium">{t('sLADashboard.devices')}</th>
+                  <th className="pb-2 pr-4 font-medium">{t('sLAConfigDialog.targetScope')}</th>
                   <th className="pb-2 pr-4 font-medium">{t('sLADashboard.active')}</th>
                   {canWrite && <th className="pb-2 font-medium">{t('sLADashboard.actions')}</th>}
                 </tr>
@@ -312,12 +321,8 @@ export default function SLADashboard() {
                     <td className="py-2.5 pr-4 font-medium text-foreground">{cfg.name}</td>
                     <td className="py-2.5 pr-4 text-muted-foreground">{cfg.rpoTargetMinutes} {t('sLADashboard.min')}</td>
                     <td className="py-2.5 pr-4 text-muted-foreground">{cfg.rtoTargetMinutes} {t('sLADashboard.min')}</td>
-                    <td className="py-2.5 pr-4 text-muted-foreground">
-                      {(cfg.targetDevices?.length ?? 0) + (cfg.targetGroups?.length ?? 0) === 0
-                        ? <span className="text-warning-ink">{t('sLADashboard.noTargets')}</span>
-                        : (cfg.targetDevices?.length ?? 0) > 0
-                          ? cfg.targetDevices!.length
-                          : `${cfg.targetGroups!.length} ${t('sLAConfigDialog.deviceGroups')}`}
+                    <td className="py-2.5 pr-4 text-muted-foreground" data-testid="sla-config-targets">
+                      {targetsText(cfg) || <span className="text-warning-ink">{t('sLADashboard.noTargets')}</span>}
                     </td>
                     <td className="py-2.5 pr-4" data-testid="sla-config-active">
                       {!canWrite ? (

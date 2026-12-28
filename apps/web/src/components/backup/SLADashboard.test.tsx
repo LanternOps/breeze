@@ -92,7 +92,7 @@ describe('SLADashboard', () => {
     await screen.findByText('Gold');
     expect(screen.getByText(/45\s+min/)).toBeTruthy();
     expect(screen.getByText(/99\s+min/)).toBeTruthy();
-    expect(screen.getByText('2')).toBeTruthy();
+    expect(screen.getByText('2 devices')).toBeTruthy();
     const toggle = screen.getByText('Gold').closest('tr')!.querySelector('button')!;
     fireEvent.click(toggle);
     await waitFor(() => expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PATCH')).toBe(true));
@@ -292,5 +292,17 @@ describe('SLADashboard breach event device cell', () => {
     render(<SLADashboard />);
     expect(await screen.findByText('--', { selector: 'td' })).toBeTruthy();
     expect(screen.queryByTestId('device-record-link')).toBeNull();
+  });
+
+  it.each([
+    [{ targetDevices: ['d1', 'd2'], targetGroups: ['g1'] }, '2 devices, 1 device group'],
+    [{ targetDevices: ['d1'], targetGroups: [] }, '1 device'],
+    [{ targetDevices: null, targetGroups: ['g1', 'g2'] }, '2 device groups'],
+  ])('says every device and group a target covers (F47)', async (targets, text) => {
+    fetchMock.mockImplementation(async (input) => makeJsonResponse(String(input) === '/backup/sla/configs'
+      ? { data: [{ id: 'c1', name: 'Gold', rpoTargetMinutes: 60, rtoTargetMinutes: 120, isActive: true, ...targets }] }
+      : String(input) === '/backup/sla/events' ? { data: [] } : { data: {} }));
+    render(<SLADashboard />);
+    expect(await screen.findByTestId('sla-config-targets')).toHaveTextContent(new RegExp(`^${text}$`));
   });
 });

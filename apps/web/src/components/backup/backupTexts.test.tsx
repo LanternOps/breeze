@@ -8,6 +8,7 @@ import HypervDashboard from './HypervDashboard';
 import MssqlDashboard from './MssqlDashboard';
 import RecoveryBootstrapTab from './RecoveryBootstrapTab';
 import RestoreWizard from './RestoreWizard';
+import SLAConfigDialog from './SLAConfigDialog';
 import SLADashboard from './SLADashboard';
 import SnapshotBrowser from './SnapshotBrowser';
 import VMRestoreWizard from './VMRestoreWizard';
@@ -53,6 +54,14 @@ describe('/backup in German', () => {
       'Übersicht', 'Überprüfung', 'Profile', 'Snapshots', 'Wiederherstellen', 'SQL Server', 'Hyper-V',
       'Tresor', 'SLA', 'Verschlüsselung', 'Wiederherstellungs-Bootstrap',
     ]);
+  });
+
+  it('names the SLA form, its button and what is missing', async () => {
+    render(<SLAConfigDialog config={null} onClose={vi.fn()} />);
+    expect(screen.getByRole('dialog', { name: 'SLA-Konfiguration hinzufügen' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Erstellen' })).toBeTruthy();
+    fireEvent.submit(screen.getByTestId('sla-config-form'));
+    expect(await screen.findByText('Geben Sie einen Namen ein.')).toBeTruthy();
   });
 
   it('names the steps of the restore wizard and its early access note', async () => {
