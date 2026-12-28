@@ -1863,7 +1863,7 @@ describe('preview port: bulk Lock skips devices whose agent cannot lock (#14375)
 
     await waitFor(() => expect(sendBulkCommand).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
-      type: 'warning', message: expect.stringMatching(/1 skipped \(needs agent 0\.134\.0 or later \(1\)\)/),
+      type: 'warning', message: expect.stringMatching(/1 skipped \(needs agent 0\.134\.0 or later\)/),
     })));
     expect(messages().some((m) => /already pending/.test(m))).toBe(false);
   });
