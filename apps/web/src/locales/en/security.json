@@ -675,6 +675,10 @@
     "threatsMatchYourFilters": "{{count}} threats match your filters",
     "unknownThreat": "Unknown threat"
   },
+  "securityScope": {
+    "all": "All organizations together",
+    "org": "Organization: {{name}}"
+  },
   "securityScoreDetailPage": {
     "a": "A",
     "a2": "A+",
@@ -1060,6 +1064,13 @@
     "patchCompliance": "Patch Compliance",
     "previousScore": "Previous Score",
     "scoreMovementOverTime": "Score movement over time",
+    "compare": {
+      "label": "Compare with",
+      "nobody": "No organization",
+      "line": "{{name}}, overall",
+      "failed": "The trend of {{name}} could not be loaded.",
+      "noPoints": "{{name}} has no measured device in this period."
+    },
     "securityTrends": "Security Trends",
     "trend": "Trend",
     "unableToLoadTrendsData": "Unable to load trends data.",

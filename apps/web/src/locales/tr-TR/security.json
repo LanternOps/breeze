@@ -675,6 +675,10 @@
     "severityFilterLabel": "Önem derecesi",
     "statusFilterLabel": "Durum"
   },
+  "securityScope": {
+    "all": "Tüm kuruluşlar birlikte",
+    "org": "Kuruluş: {{name}}"
+  },
   "securityScoreDetailPage": {
     "a": "A",
     "a2": "A+",
@@ -1060,6 +1064,13 @@
     "patchCompliance": "Yama Uyumluluğu",
     "previousScore": "Önceki Skor",
     "scoreMovementOverTime": "Zaman içindeki hareketi puanlayın",
+    "compare": {
+      "label": "Karşılaştır",
+      "nobody": "Kuruluş yok",
+      "line": "{{name}}, genel",
+      "failed": "{{name}} eğilimi yüklenemedi.",
+      "noPoints": "{{name}} için bu dönemde ölçülmüş cihaz yok."
+    },
     "securityTrends": "Güvenlik Trendleri",
     "trend": "Trend",
     "unableToLoadTrendsData": "Trend verileri yüklenemiyor.",

@@ -675,6 +675,10 @@
     "severityFilterLabel": "Gravidade",
     "statusFilterLabel": "Status da ameaça"
   },
+  "securityScope": {
+    "all": "Todas as organizações juntas",
+    "org": "Organização: {{name}}"
+  },
   "securityScoreDetailPage": {
     "a": "A",
     "a2": "A+",
@@ -1060,6 +1064,13 @@
     "patchCompliance": "Conformidade de patches",
     "previousScore": "Pontuação anterior",
     "scoreMovementOverTime": "Movimento da pontuação ao longo do tempo",
+    "compare": {
+      "label": "Comparar com",
+      "nobody": "Nenhuma organização",
+      "line": "{{name}}, geral",
+      "failed": "Não foi possível carregar a tendência de {{name}}.",
+      "noPoints": "{{name}} não tem nenhum dispositivo medido neste período."
+    },
     "securityTrends": "Tendências de segurança",
     "trend": "Tendência",
     "unableToLoadTrendsData": "Não foi possível carregar os dados de tendências.",
