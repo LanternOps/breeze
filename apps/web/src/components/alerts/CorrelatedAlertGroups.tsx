@@ -728,7 +728,7 @@ export default function CorrelatedAlertGroups() {
                             </div>
                             <div className="rounded-md border bg-background px-3 py-2">
                               <p className="text-xs text-muted-foreground">{t('correlatedAlertGroups.members')}</p>
-                              <p className="text-sm font-medium">{group.memberCount ?? group.alerts.length}</p>
+                              <p className="text-sm font-medium">{group.alerts.length}</p>
                             </div>
                           </div>
 

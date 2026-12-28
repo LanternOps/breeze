@@ -10,13 +10,14 @@ import type { AlertGroup } from './correlatedRca';
 
 type Entry = FilterConditionGroup['conditions'][number];
 
-const GROUP_STATUSES = ['open', 'active', 'acknowledged', 'resolved', 'suppressed', 'dismissed'] as const;
+/** What a group itself can be; its alerts have more states. */
+const GROUP_STATUSES = ['open', 'acknowledged', 'resolved'] as const;
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const CHOICE: FilterOperator[] = ['equals', 'in', 'notEquals', 'notIn'];
 
 /** Per field: the values a group can have, and the one that this group has. */
 const FIELDS: Record<string, { takes(value: unknown): boolean; of(group: AlertGroup): string | undefined }> = {
-  status: { takes: (v) => (GROUP_STATUSES as readonly unknown[]).includes(v), of: (g) => g.status },
+  status: { takes: (v) => (GROUP_STATUSES as readonly unknown[]).includes(v), of: (g) => g.status ?? 'open' },
   severity: { takes: (v) => (severityOrder as readonly unknown[]).includes(v), of: (g) => g.rootCause.severity },
   orgId: { takes: (v) => typeof v === 'string' && UUID.test(v), of: (g) => g.orgId?.toLowerCase() },
 };

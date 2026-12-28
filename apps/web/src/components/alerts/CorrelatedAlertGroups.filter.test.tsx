@@ -141,6 +141,18 @@ describe('the tiles', () => {
     await waitFor(() => expect(document.querySelectorAll('section a[href^="/alerts/id-"]')).toHaveLength(4));
   });
 
+  it('takes a group without a recorded status for an open one, and offers only the states a group can have', async () => {
+    fetchMock.mockImplementation(() => Promise.resolve(json({ groups: [{ ...DISK, status: undefined }] })));
+    render(<CorrelatedAlertGroups />);
+    await screen.findByTestId('alert-groups-count');
+    fireEvent.click(screen.getByTestId('alert-groups-filter-quick-open'));
+    expect(screen.queryByTestId('alert-groups-no-match')).toBeNull();
+    fireEvent.click(screen.getByTestId('alert-groups-filter-chip-status'));
+    const editor = await screen.findByTestId('alert-groups-filter-chip-status-editor');
+    expect(editor).toHaveTextContent('Acknowledged');
+    for (const never of ['Suppressed', 'Dismissed']) expect(editor).not.toHaveTextContent(never);
+  });
+
   it('counts the alerts that are listed, not those the group says it has', async () => {
     fetchMock.mockImplementation(() => Promise.resolve(json({ groups: [{ ...DISK, memberCount: 9 }] })));
     open();
