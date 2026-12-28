@@ -614,11 +614,36 @@
       "forceStop": "Detener inmediatamente",
       "confirmStopTitle": "¿Detener esta ejecución?",
       "confirmStopMessage": "Breeze le pedirá al dispositivo que detenga {{script}}. Esto puede tardar unos segundos. \"Detener inmediatamente\" omite el período de gracia y finaliza el proceso de inmediato.",
-      "confirmStopOnDevice": "Breeze le pedirá al dispositivo que detenga {{script}} en {{device}}. Esto puede tardar unos segundos. \"Detener inmediatamente\" omite el período de gracia y finaliza el proceso de inmediato."
+      "confirmStopOnDevice": "Está a punto de detener {{script}} en {{device}}.",
+      "stopRules": "Una ejecución que el dispositivo aún no ha recibido no se ejecutará. En los demás casos, Breeze le pide al dispositivo que la detenga, lo que puede tardar unos segundos. A un dispositivo sin conexión se le pide si vuelve a conectarse en un plazo de 2 horas. \"Detener inmediatamente\" omite el período de gracia: el dispositivo finaliza el proceso en cuanto recibe la solicitud."
     },
     "errors": {
       "noLongerCancellable": "Esta ejecución ya terminó y ya no se puede detener.",
       "cancelFailed": "No se pudo detener la ejecución."
+    },
+    "stopMany": {
+      "action": "Detener ejecuciones",
+      "title_one": "¿Detener {{count}} ejecución?",
+      "title_other": "¿Detener {{count}} ejecuciones?",
+      "message": "Está a punto de detener {{script}} en estos dispositivos.",
+      "states": "En ejecución: {{running}}. En espera del dispositivo: {{waiting}}. Dispositivo sin conexión: {{offline}}.",
+      "hasEnded": "Esta ejecución ha terminado.",
+      "noneOpen": "Ninguna ejecución de esta página se puede detener ya.",
+      "result": "Detención de {{script}}: {{result}}",
+      "asked_one": "Detención solicitada para {{count}} ejecución.",
+      "asked_other": "Detención solicitada para {{count}} ejecuciones.",
+      "stopped_one": "{{count}} detenida.",
+      "stopped_other": "{{count}} detenidas.",
+      "alreadyStopping_one": "{{count}} ya se estaba deteniendo.",
+      "alreadyStopping_other": "{{count}} ya se estaban deteniendo.",
+      "ended_one": "{{count}} ya había terminado.",
+      "ended_other": "{{count}} ya habían terminado.",
+      "unconfirmed_one": "{{count}} sin confirmación de la detención.",
+      "unconfirmed_other": "{{count}} sin confirmación de la detención.",
+      "failed_one": "{{count}} no se pudo detener: {{reason}}",
+      "failed_other": "{{count}} no se pudieron detener: {{reason}}",
+      "noAnswer_one": "Sin respuesta para {{count}}: es posible que se haya solicitado la detención. Compruebe su estado.",
+      "noAnswer_other": "Sin respuesta para {{count}}: es posible que se haya solicitado la detención. Compruebe su estado."
     }
   },
   "scriptAiInput": {
@@ -710,7 +735,9 @@
     },
     "toast": {
       "created": "Script creado",
-      "saved": "Script guardado"
+      "saved": "Script guardado",
+      "duplicated": "Copia creada. Ahora está editando la copia.",
+      "copyMade": "Copia creada. Está en la lista de scripts."
     },
     "object": "script",
     "actions": {
@@ -722,6 +749,11 @@
       "saveChanges": "Guardar cambios"
     },
     "runUnsaved": "Guarde los cambios para ejecutar el script: la ejecución usa la versión guardada.",
+    "duplicateUnsaved": {
+      "title": "¿Duplicar sin sus cambios?",
+      "message": "La copia toma la versión guardada de este script. Los cambios sin guardar se pierden, porque la página pasa a la copia.",
+      "confirm": "Descartar y duplicar"
+    },
     "breadcrumb": {
       "scripts": "Scripts",
       "new": "Nuevo script",
@@ -978,6 +1010,18 @@
       "source": "Origen",
       "fallbackValue": "Valor de reserva"
     },
+    "validation": {
+      "nameRequired": "El nombre del script es obligatorio",
+      "categoryRequired": "La categoría es obligatoria",
+      "osRequired": "Seleccione al menos un sistema operativo",
+      "contentRequired": "El contenido del script es obligatorio",
+      "timeoutRequired": "Introduzca un tiempo límite",
+      "timeoutWhole": "El tiempo límite debe ser un número entero",
+      "timeoutMin": "El tiempo límite debe ser de al menos 1 segundo",
+      "timeoutMax": "El tiempo límite no puede superar 1 hora (3600 segundos)",
+      "exitCodeWhole": "El código de salida debe ser un entero no negativo",
+      "exitCodeDuplicate": "Código de salida {{code}} duplicado"
+    },
     "categoriesUnread": "No se pudieron cargar las categorías de los demás scripts, por lo que solo se ofrecen las estándar.",
     "placeholders": {
       "name": "Borrar archivos temporales",
@@ -1014,6 +1058,7 @@
       "suppressHint": "Suprimir alerta: el código de salida se trata como informativo y no se genera ningún incidente."
     },
     "keyboardSave": "{{shortcut}} para guardar",
+    "savedWithMore": "Guardado. Lo que cambió mientras se guardaba aún no está guardado.",
     "languages": {
       "powershell": "PowerShell",
       "bash": "Bash",
@@ -1242,31 +1287,24 @@
   },
   "scriptVersionHistory": {
     "errors": {
-      "fetch": "No se pudieron recuperar las versiones del script",
-      "generic": "Se produjo un error",
-      "rollback": "No se pudo revertir el script",
-      "rollbackFailed": "La reversión falló"
+      "fetch": "No se pudieron recuperar las versiones del script"
     },
-    "currentVersion": "Versión actual",
     "loading": "Cargando historial de versiones...",
-    "title": "Historial de versiones",
-    "description": "Realice un seguimiento de las revisiones de scripts y compare los cambios.",
-    "activeVersion": "Versión activa:",
-    "empty": "No hay historial de versiones disponible.",
-    "actions": {
-      "rollback": "Revertir",
-      "rollingBack": "Retrocediendo...",
-      "confirmRollback": "Confirmar reversión"
-    },
-    "compare": {
-      "title": "Comparar versiones",
-      "onlyOne": "Sólo una versión disponible. Realice cambios para ver las diferencias.",
-      "selectTwo": "Seleccione dos versiones para ver una diferencia."
-    },
-    "rollbackDialog": {
-      "title": "Script de reversión",
-      "confirmPrefix": "Volver a la versión",
-      "confirmSuffix": "Esto la convertirá en la revisión activa."
+    "version": "Versión {{number}}",
+    "showEarlier_one": "Mostrar {{count}} versión anterior",
+    "showEarlier_other": "Mostrar {{count}} versiones anteriores",
+    "hideEarlier": "Ocultar versiones anteriores",
+    "sameText": "Mismo texto del script que la versión actual",
+    "differentText": "El texto del script difiere de la versión actual",
+    "openProposal": "Abrir la propuesta",
+    "nameUnavailable": "Nombre no disponible",
+    "approvalMethod": {
+      "supervised_self": "aprobado por la misma persona que lo solicitó",
+      "four_eyes": "aprobado por una segunda persona",
+      "unattended_reviewer_gated": "ejecutado sin supervisión tras una revisión de IA",
+      "direct_ui": "guardado en la consola",
+      "automation": "ejecutado por una automatización",
+      "unattended_mcp_principal": "ejecutado sin supervisión por MCP"
     }
   },
   "scriptsPage": {
@@ -1429,6 +1467,7 @@
     "loading": "Cargando…",
     "loadError": "No se pudo cargar esta propuesta.",
     "object": "propuesta de script",
+    "pageName": "Propuesta de script",
     "evidenceErased": "La evidencia de revisión de esta propuesta fue eliminada (la organización de origen se fusionó o venció su período de retención). La ejecución del script resultante sigue visible en el historial del dispositivo.",
     "statusLabel": "Estado",
     "riskTierLabel": "Nivel de riesgo",
@@ -1438,6 +1477,14 @@
     "noReview": "No hay ninguna revisión de IA registrada para este script.",
     "dangerousPatterns": "Patrones peligrosos encontrados en el script",
     "scanHits": "Por qué el análisis de seguridad rechazó el script",
+    "findingLine": "(línea {{line}})",
+    "claim": {
+      "exitCode": "El script termina con el código de salida {{code}}",
+      "serviceRunning": "El servicio “{{name}}” está en ejecución",
+      "processAbsent": "El proceso “{{name}}” no está en ejecución",
+      "fileExists": "El archivo “{{path}}” existe",
+      "outputMatches": "La salida coincide con “{{pattern}}”"
+    },
     "runs": "Ejecuciones",
     "noRuns": "Este script no se ha ejecutado en ningún dispositivo que puedas ver.",
     "noDevices": "Ningún dispositivo objetivo que puedas ver.",

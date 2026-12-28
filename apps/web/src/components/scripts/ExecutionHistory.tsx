@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { Search, Eye, Clock, RotateCcw, Square, Loader2 } from 'lucide-react';
@@ -7,13 +7,14 @@ import { formatDateTime as formatUserDateTime, formatTime as formatUserTime } fr
 import { executionRowStatusConfig as statusConfig, resolveExecutionStatusLabel } from './executionStatus';
 import { isCancelledBeforeDelivery, type ExecutionStatus, type CancelState, type ListPageSize } from '@breeze/shared';
 import type { RunContextValue } from '@/components/common/RunContext';
+import { formatNumber } from '@/lib/i18n/format';
 import { hasPermission } from '@/lib/permissions';
 import { parseHashGrammar, writeHashKeys } from '@/lib/hashParams';
 import { useHashState } from '@/lib/useHashState';
 import { replaceUrl } from '@/lib/replaceUrl';
 import { SortableTh } from '../shared/SortableTh';
 import { FilterSelect } from '../shared/FilterSelect';
-import { DeviceCell, ListPager } from '../shared/list';
+import { BulkBar, DeviceCell, gateBulkAction, ListPager, useListSelection, type ObjectAction } from '../shared/list';
 import { StateRegion } from '../shared/states';
 import type { Permission } from '@/stores/auth';
 import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
@@ -97,6 +98,8 @@ export type ScriptExecution = {
   // endpoints. Lets a `queued` run say "device offline" only when the device
   // really is offline, rather than whenever no agent session took the command.
   deviceStatus?: string | null;
+  /** The organization of the device. Only the record of one run has it. */
+  deviceOrgId?: string | null;
 };
 
 export const EXECUTION_STATUS_FILTERS = [
@@ -125,6 +128,12 @@ type ExecutionHistoryProps = {
   // Stop affordance rendered) where the host page has no cancel endpoint to
   // call, mirroring the onRunAgain optionality pattern in ExecutionDetails.
   onCancel?: (execution: ScriptExecution, graceSeconds: number) => Promise<void> | void;
+  /**
+   * Stops several runs and says what became of them. `statusNow`: the status of
+   * a run in the newest list, since runs go on while the question is open and
+   * while the requests go out.
+   */
+  onCancelMany?: (executions: ScriptExecution[], graceSeconds: number, statusNow: (id: string) => ExecutionStatus | undefined) => Promise<void>;
   /** Opens the run dialog for the device of the row; left out where the viewer may not run scripts. */
   onRunAgain?: (execution: ScriptExecution) => void;
   // UX-only gate (the API re-checks scripts:execute server-side) — Stop is
@@ -167,12 +176,12 @@ function parseRunsLook(hash: string): RunsLook {
 
 export function formatDuration(seconds?: number): string {
   if (seconds === undefined || seconds === null) return '—';
-  if (seconds < 1) return '<1s';
-  if (seconds < 60) return `${Math.round(seconds)}s`;
-  if (seconds < 3600) return `${Math.floor(seconds / 60)}m ${Math.round(seconds % 60)}s`;
-  const hours = Math.floor(seconds / 3600);
-  const mins = Math.floor((seconds % 3600) / 60);
-  return `${hours}h ${mins}m`;
+  const part = (value: number, unit: 'hour' | 'minute' | 'second') => formatNumber(value, { style: 'unit', unit, unitDisplay: 'narrow' });
+  if (seconds < 1) return `<${part(1, 'second')}`;
+  const whole = Math.round(seconds);
+  if (whole < 60) return part(whole, 'second');
+  if (whole < 3600) return `${part(Math.floor(whole / 60), 'minute')} ${part(whole % 60, 'second')}`;
+  return `${part(Math.floor(whole / 3600), 'hour')} ${part(Math.floor((whole % 3600) / 60), 'minute')}`;
 }
 
 /**
@@ -225,10 +234,16 @@ function formatDateTime(dateString: string, t: ScriptsT, timezone?: string): str
   });
 }
 
+const runId = (run: ScriptExecution) => run.id;
+// A wide table scrolls inside its card; the actions of a row stay in reach, as in the shared list.
+const STICKY_END = 'sticky right-0 z-[1] shadow-[-6px_0_6px_-6px_rgba(0,0,0,0.15)]';
+const CHECKBOX = 'h-4 w-4 rounded border-border disabled:cursor-not-allowed disabled:opacity-50';
+
 export default function ExecutionHistory({
   executions,
   onViewDetails,
   onCancel,
+  onCancelMany,
   onRunAgain,
   permissions,
   page,
@@ -335,6 +350,64 @@ export default function ExecutionHistory({
     });
   }, [filteredExecutions, sortColumn, sortDirection]);
 
+  const mayStopMany = canCancel && onCancelMany !== undefined;
+  const isStoppable = useCallback(
+    (run: ScriptExecution) => CANCELLABLE_STATUSES.has(run.status)
+      || { reason: run.status === 'cancelling' ? t('executionHistory.status.cancelling') : t('executionHistory.stopMany.hasEnded') },
+    [t],
+  );
+  // Only what is on screen and can still be stopped is ticked: a run that ends, or that a filter hides, is unticked.
+  const stoppable = useMemo(() => sortedExecutions.filter((run) => CANCELLABLE_STATUSES.has(run.status)), [sortedExecutions]);
+  const stoppableIds = useMemo(() => new Set(stoppable.map((run) => run.id)), [stoppable]);
+  const selection = useListSelection<ScriptExecution>({
+    getRowId: runId,
+    isSelectable: isStoppable,
+    resetKey: `${page}|${pageSize}|${statusFilter}`,
+    presentIds: stoppableIds,
+  });
+  const ticked = mayStopMany ? stoppable.filter((run) => selection.isSelected(run.id)) : [];
+  // The question keeps the runs it was asked about, whatever the list reads meanwhile.
+  const [askedMany, setAskedMany] = useState<ScriptExecution[] | null>(null);
+  const [stoppingMany, setStoppingMany] = useState(false);
+  const stopManyAction: ObjectAction<ScriptExecution, unknown> = {
+    id: 'stop',
+    label: t('executionHistory.stopMany.action'),
+    appliesTo: isStoppable,
+    surfaces: ['bulk'],
+    matching: false,
+    confirm: 'destructive',
+    run: async () => setAskedMany(ticked),
+  };
+  const newest = useRef(executions);
+  newest.current = executions;
+  // A ref: the second click of a double click comes before the buttons are off.
+  const stopSent = useRef(false);
+  const stopAsked = async (graceSeconds: number) => {
+    if (!askedMany || !onCancelMany || stopSent.current) return;
+    stopSent.current = true;
+    setStoppingMany(true);
+    try {
+      await onCancelMany(askedMany, graceSeconds, (id) => newest.current.find((run) => run.id === id)?.status);
+    } finally {
+      stopSent.current = false;
+      setStoppingMany(false);
+      setAskedMany(null);
+      answered.current = true;
+    }
+  };
+  // The button that opened the question goes with the ticks: the keyboard goes on at the list.
+  const tableRef = useRef<HTMLDivElement>(null);
+  const answered = useRef(false);
+  useEffect(() => {
+    if (askedMany || !answered.current) return;
+    answered.current = false;
+    if (!document.activeElement || document.activeElement === document.body) tableRef.current?.focus();
+  }, [askedMany]);
+  const pageBox = useRef<HTMLInputElement>(null);
+  const pageState = selection.pageState(stoppable);
+  useEffect(() => { if (pageBox.current) pageBox.current.indeterminate = pageState === 'some'; });
+  const columnCount = (showScriptName ? 7 : 6) + (mayStopMany ? 1 : 0);
+
   const sorting = { activeSort: sortColumn, direction: sortDirection, onSort: toggleSort, namespace: 'common' };
 
   // The server filters by every status but `cancelling`.
@@ -391,26 +464,58 @@ export default function ExecutionHistory({
         </p>
       )}
 
+      {ticked.length > 0 && (
+        <>
+          {/* Not a wrapper around the bar: it sticks only as far as its parent goes. */}
+          <div className="h-4 max-sm:hidden" />
+          <BulkBar
+            selectedLabel={t('common:list.selection.announceSelected', { count: ticked.length, formatted: formatNumber(ticked.length) })}
+            actions={[stopManyAction]}
+            gateFor={(action) => gateBulkAction(action, { mode: 'ids', rows: new Map(ticked.map((run) => [run.id, { row: run, facts: null }])) })}
+            onRun={(action) => action.run({ mode: 'ids', ids: ticked.map(runId), facts: [] })}
+            onClear={selection.clear}
+            unavailable={stoppingMany ? t('common:states.processing') : null}
+            testId="script-runs-bulk"
+          />
+        </>
+      )}
+      {mayStopMany && <span role="status" className="sr-only">{selection.announcement}</span>}
+
       <StateRegion label={t('scriptExecutionsPage.title')}>
       {insteadOfRows ? <div className="mt-4">{insteadOfRows}</div> : (
 
-      <div className="mt-4 overflow-x-auto rounded-md border">
+      <div ref={tableRef} tabIndex={-1} data-testid="script-runs-table" className="mt-4 overflow-x-auto rounded-md border focus:outline-hidden">
         <table className="min-w-full divide-y">
           <thead className="bg-muted/40">
             <tr className="text-left text-xs font-semibold text-muted-foreground">
+              {mayStopMany && (
+                <th scope="col" className="w-10 px-3 py-2.5">
+                  <input
+                    ref={pageBox}
+                    type="checkbox"
+                    checked={pageState === 'all'}
+                    disabled={stoppable.length === 0}
+                    title={stoppable.length === 0 ? t('executionHistory.stopMany.noneOpen') : undefined}
+                    onChange={() => selection.togglePage(stoppable)}
+                    aria-label={t('common:list.selection.selectPage')}
+                    data-testid="script-runs-select-page"
+                    className={CHECKBOX}
+                  />
+                </th>
+              )}
               {showScriptName && <SortableTh sortKey="scriptName" label={t('executionHistory.headers.script')} {...sorting} />}
               <SortableTh sortKey="device" label={t('common:labels.device')} {...sorting} />
               <SortableTh sortKey="status" label={t('common:labels.status')} {...sorting} />
               <SortableTh sortKey="startedAt" label={t('executionHistory.headers.started')} {...sorting} />
               <SortableTh sortKey="duration" label={t('executionHistory.headers.duration')} {...sorting} />
               <SortableTh sortKey="exitCode" label={t('executionHistory.headers.exitCode')} {...sorting} />
-              <th className="px-4 py-2.5 text-right">{t('common:labels.actions')}</th>
+              <th className={cn('bg-muted px-4 py-2.5 text-right', STICKY_END)}>{t('common:labels.actions')}</th>
             </tr>
           </thead>
           <tbody className="divide-y">
             {sortedExecutions.length === 0 ? (
               <tr>
-                <td data-testid="script-runs-empty" colSpan={showScriptName ? 7 : 6} className="px-4 py-6 text-center text-sm text-muted-foreground">
+                <td data-testid="script-runs-empty" colSpan={columnCount} className="px-4 py-6 text-center text-sm text-muted-foreground">
                   {pageOnly ? t('executionHistory.pageOnly.empty') : t('executionHistory.empty')}
                 </td>
               </tr>
@@ -419,12 +524,29 @@ export default function ExecutionHistory({
                 const StatusIcon = statusConfig[execution.status].icon;
                 const reason = executionReason(execution);
                 const neverRan = isCancelledBeforeDelivery(execution.status, execution.cancelPrevStatus);
+                const notStoppable = selection.selectableReason(execution);
                 return (
                   <tr
                     key={execution.id}
                     className="transition hover:bg-muted/40 cursor-pointer"
                     onClick={() => onViewDetails?.(execution)}
                   >
+                    {mayStopMany && (
+                      <td className="w-10 px-3 py-3" onClick={(event) => event.stopPropagation()}>
+                        <input
+                          type="checkbox"
+                          checked={selection.isSelected(execution.id)}
+                          disabled={notStoppable !== null}
+                          title={notStoppable ?? undefined}
+                          // The click handler owns the toggle, so that Shift ticks a range.
+                          onChange={() => {}}
+                          onClick={(event) => selection.toggleRow(execution, { shiftKey: event.shiftKey, pageRows: sortedExecutions })}
+                          aria-label={t('common:list.selection.selectRow', { name: executionDeviceName(execution) })}
+                          data-testid={`script-runs-select-${execution.id}`}
+                          className={CHECKBOX}
+                        />
+                      </td>
+                    )}
                     {showScriptName && (
                       <td className="px-4 py-3 text-sm font-medium">{execution.scriptName}</td>
                     )}
@@ -475,8 +597,8 @@ export default function ExecutionHistory({
                         <span className={cn(
                           'inline-flex items-center rounded px-2 py-0.5 text-xs font-mono',
                           execution.exitCode === 0
-                            ? 'bg-success/15 text-success'
-                            : 'bg-destructive/15 text-destructive'
+                            ? 'bg-success/15 text-success-ink'
+                            : 'bg-destructive/15 text-destructive-ink'
                         )}>
                           {execution.exitCode}
                         </span>
@@ -484,7 +606,7 @@ export default function ExecutionHistory({
                         <span className="text-sm text-muted-foreground">-</span>
                       )}
                     </td>
-                    <td className="px-4 py-3">
+                    <td className={cn('bg-card px-4 py-3', STICKY_END)}>
                       <div className="flex items-center justify-end gap-1">
                         {onCancel && canCancel && (CANCELLABLE_STATUSES.has(execution.status) || execution.status === 'cancelling') && (
                           <button
@@ -570,13 +692,50 @@ export default function ExecutionHistory({
           variant="warning"
           confirmLabel={t('executionHistory.actions.stop')}
           confirmTestId="confirm-stop"
+          startOnCancel
           isLoading={submittingId === confirming.id}
         >
+          <p className="mb-3 text-sm text-muted-foreground">{t('executionHistory.actions.stopRules')}</p>
           <button
             type="button"
             data-testid="confirm-force-stop"
             disabled={submittingId === confirming.id}
             onClick={() => void handleConfirmCancel(confirming, 0)}
+            className="text-sm font-medium text-destructive hover:underline disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {t('executionHistory.actions.forceStop')}
+          </button>
+        </ConfirmDialog>
+      )}
+      {askedMany && (
+        <ConfirmDialog
+          open={true}
+          onClose={() => { if (!stoppingMany) setAskedMany(null); }}
+          onConfirm={() => void stopAsked(DEFAULT_GRACE_SECONDS)}
+          title={t('executionHistory.stopMany.title', { count: askedMany.length })}
+          message={t('executionHistory.stopMany.message', { script: askedMany[0]?.scriptName ?? t('scriptExecutionsPage.breadcrumb.script') })}
+          variant="warning"
+          confirmLabel={t('executionHistory.stopMany.action')}
+          confirmTestId="confirm-stop-runs"
+          startOnCancel
+          isLoading={stoppingMany}
+        >
+          <p className="mb-3 text-sm text-muted-foreground">{t('executionHistory.actions.stopRules')}</p>
+          <p className="text-sm">
+            {t('executionHistory.stopMany.states', {
+              running: formatNumber(askedMany.filter((run) => run.status === 'running').length),
+              waiting: formatNumber(askedMany.filter((run) => run.status !== 'running').length),
+              offline: formatNumber(askedMany.filter((run) => run.deviceStatus === 'offline').length),
+            })}
+          </p>
+          <p className="mb-3 mt-1 max-h-32 overflow-y-auto text-sm text-muted-foreground [overflow-wrap:anywhere]">
+            {askedMany.map(executionDeviceName).filter(Boolean).join(', ')}
+          </p>
+          <button
+            type="button"
+            data-testid="confirm-force-stop-runs"
+            disabled={stoppingMany}
+            onClick={() => void stopAsked(0)}
             className="text-sm font-medium text-destructive hover:underline disabled:cursor-not-allowed disabled:opacity-50"
           >
             {t('executionHistory.actions.forceStop')}

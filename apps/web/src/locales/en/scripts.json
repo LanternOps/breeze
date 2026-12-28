@@ -611,6 +611,30 @@
       "noLongerCancellable": "This execution already finished and can no longer be stopped.",
       "cancelFailed": "Failed to stop the execution."
     },
+    "stopMany": {
+      "action": "Stop runs",
+      "title_one": "Stop {{count}} run?",
+      "title_other": "Stop {{count}} runs?",
+      "message": "You are about to stop {{script}} on these devices.",
+      "states": "Running: {{running}}. Waiting for the device: {{waiting}}. Device offline: {{offline}}.",
+      "hasEnded": "This run has ended.",
+      "noneOpen": "No run on this page can still be stopped.",
+      "result": "Stopping {{script}}: {{result}}",
+      "asked_one": "Stop requested for {{count}} run.",
+      "asked_other": "Stop requested for {{count}} runs.",
+      "stopped_one": "{{count}} stopped.",
+      "stopped_other": "{{count}} stopped.",
+      "alreadyStopping_one": "{{count}} was already being stopped.",
+      "alreadyStopping_other": "{{count}} were already being stopped.",
+      "ended_one": "{{count}} had already ended.",
+      "ended_other": "{{count}} had already ended.",
+      "unconfirmed_one": "{{count}} not confirmed as stopped.",
+      "unconfirmed_other": "{{count}} not confirmed as stopped.",
+      "failed_one": "{{count}} could not be stopped: {{reason}}",
+      "failed_other": "{{count}} could not be stopped: {{reason}}",
+      "noAnswer_one": "No answer for {{count}}: it may have been asked to stop. Check its status.",
+      "noAnswer_other": "No answer for {{count}}: they may have been asked to stop. Check their status."
+    },
     "actions": {
       "viewDetails": "View details",
       "runAgainOn": "Run again on {{device}}",
@@ -618,7 +642,8 @@
       "forceStop": "Force stop",
       "confirmStopTitle": "Stop this execution?",
       "confirmStopMessage": "Breeze will ask the device to stop {{script}}. This can take a few seconds — Force stop skips the grace period and kills the process immediately.",
-      "confirmStopOnDevice": "Breeze will ask the device to stop {{script}} on {{device}}. This can take a few seconds — Force stop skips the grace period and kills the process immediately."
+      "confirmStopOnDevice": "You are about to stop {{script}} on {{device}}.",
+      "stopRules": "A run that the device has not received yet will not run. Otherwise Breeze asks the device to stop it, which can take a few seconds. An offline device is asked if it comes back online within 2 hours. Force stop skips the grace period: the device kills the process as soon as it gets the request."
     }
   },
   "scriptAiInput": {
@@ -710,7 +735,9 @@
     },
     "toast": {
       "created": "Script created",
-      "saved": "Script saved"
+      "saved": "Script saved",
+      "duplicated": "Copy created. You are now editing the copy.",
+      "copyMade": "Copy created. It is in the list of scripts."
     },
     "object": "script",
     "actions": {
@@ -722,6 +749,11 @@
       "saveChanges": "Save Changes"
     },
     "runUnsaved": "Save your changes to run the script: a run takes the saved version.",
+    "duplicateUnsaved": {
+      "title": "Duplicate without your changes?",
+      "message": "The copy takes the saved version of this script. Your unsaved changes here are lost, because the page goes to the copy.",
+      "confirm": "Discard and duplicate"
+    },
     "breadcrumb": {
       "scripts": "Scripts",
       "new": "New Script",
@@ -978,6 +1010,18 @@
       "source": "Source",
       "fallbackValue": "Fallback value"
     },
+    "validation": {
+      "nameRequired": "Script name is required",
+      "categoryRequired": "Category is required",
+      "osRequired": "Select at least one OS",
+      "contentRequired": "Script content is required",
+      "timeoutRequired": "Enter a timeout value",
+      "timeoutWhole": "Timeout must be a whole number",
+      "timeoutMin": "Timeout must be at least 1 second",
+      "timeoutMax": "Timeout cannot exceed 1 hour (3600 seconds)",
+      "exitCodeWhole": "Exit code must be a non-negative integer",
+      "exitCodeDuplicate": "Duplicate exit code {{code}}"
+    },
     "categoriesUnread": "The categories of the other scripts could not be loaded, so only the standard ones are offered.",
     "placeholders": {
       "name": "Clear Temp Files",
@@ -1014,6 +1058,7 @@
       "suppressHint": "Suppress alert — exit code is treated as informational, no incident raised."
     },
     "keyboardSave": "{{shortcut}} to save",
+    "savedWithMore": "Saved. What you changed while it was being saved is not saved yet.",
     "languages": {
       "powershell": "PowerShell",
       "bash": "Bash",
@@ -1242,31 +1287,24 @@
   },
   "scriptVersionHistory": {
     "errors": {
-      "fetch": "Failed to fetch script versions",
-      "generic": "An error occurred",
-      "rollback": "Failed to rollback script",
-      "rollbackFailed": "Rollback failed"
+      "fetch": "Failed to fetch script versions"
     },
-    "currentVersion": "Current version",
     "loading": "Loading version history...",
-    "title": "Version History",
-    "description": "Track script revisions and compare changes.",
-    "activeVersion": "Active version:",
-    "empty": "No version history available.",
-    "actions": {
-      "rollback": "Rollback",
-      "rollingBack": "Rolling back...",
-      "confirmRollback": "Confirm Rollback"
-    },
-    "compare": {
-      "title": "Compare Versions",
-      "onlyOne": "Only one version available. Make changes to see diffs.",
-      "selectTwo": "Select two versions to view a diff."
-    },
-    "rollbackDialog": {
-      "title": "Rollback Script",
-      "confirmPrefix": "Roll back to version",
-      "confirmSuffix": "This will make it the active revision."
+    "version": "Version {{number}}",
+    "showEarlier_one": "Show {{count}} earlier version",
+    "showEarlier_other": "Show {{count}} earlier versions",
+    "hideEarlier": "Hide earlier versions",
+    "sameText": "Same script text as the current version",
+    "differentText": "Script text differs from the current version",
+    "openProposal": "Open the proposal",
+    "nameUnavailable": "Name not available",
+    "approvalMethod": {
+      "supervised_self": "approved by the person who asked for it",
+      "four_eyes": "approved by a second person",
+      "unattended_reviewer_gated": "run unattended after an AI review",
+      "direct_ui": "saved in the console",
+      "automation": "run by an automation",
+      "unattended_mcp_principal": "run unattended over MCP"
     }
   },
   "scriptsPage": {
@@ -1429,6 +1467,7 @@
     "loading": "Loading…",
     "loadError": "Couldn't load this proposal.",
     "object": "script proposal",
+    "pageName": "Script proposal",
     "evidenceErased": "This proposal's review evidence has been erased (the source organization was merged or its data retention period ended). The script execution it produced is still visible in device history.",
     "statusLabel": "Status",
     "riskTierLabel": "Risk tier",
@@ -1438,6 +1477,14 @@
     "noReview": "No AI review of this script is recorded.",
     "dangerousPatterns": "Dangerous patterns found in the script",
     "scanHits": "Why the security scan rejected the script",
+    "findingLine": "(line {{line}})",
+    "claim": {
+      "exitCode": "The script ends with exit code {{code}}",
+      "serviceRunning": "The service “{{name}}” is running",
+      "processAbsent": "The process “{{name}}” is not running",
+      "fileExists": "The file “{{path}}” exists",
+      "outputMatches": "The output matches “{{pattern}}”"
+    },
     "runs": "Runs",
     "noRuns": "This script has not run on a device you can see.",
     "noDevices": "No target device that you can see.",

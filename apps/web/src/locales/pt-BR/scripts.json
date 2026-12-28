@@ -614,11 +614,36 @@
       "forceStop": "Interromper imediatamente",
       "confirmStopTitle": "Interromper esta execução?",
       "confirmStopMessage": "O Breeze pedirá ao dispositivo que interrompa {{script}}. Isso pode levar alguns segundos — “Interromper imediatamente” pula o período de tolerância e encerra o processo na hora.",
-      "confirmStopOnDevice": "O Breeze pedirá ao dispositivo que interrompa {{script}} em {{device}}. Isso pode levar alguns segundos — “Interromper imediatamente” pula o período de tolerância e encerra o processo na hora."
+      "confirmStopOnDevice": "Você está prestes a interromper {{script}} em {{device}}.",
+      "stopRules": "Uma execução que o dispositivo ainda não recebeu não será iniciada. Caso contrário, o Breeze pede ao dispositivo que a interrompa, o que pode levar alguns segundos. Um dispositivo offline recebe o pedido se voltar a ficar online em até 2 horas. “Interromper imediatamente” pula o período de tolerância: o dispositivo encerra o processo assim que recebe o pedido."
     },
     "errors": {
       "noLongerCancellable": "Esta execução já foi concluída e não pode mais ser interrompida.",
       "cancelFailed": "Falha ao interromper a execução."
+    },
+    "stopMany": {
+      "action": "Interromper execuções",
+      "title_one": "Interromper {{count}} execução?",
+      "title_other": "Interromper {{count}} execuções?",
+      "message": "Você está prestes a interromper {{script}} nestes dispositivos.",
+      "states": "Em execução: {{running}}. Aguardando o dispositivo: {{waiting}}. Dispositivo offline: {{offline}}.",
+      "hasEnded": "Esta execução terminou.",
+      "noneOpen": "Nenhuma execução desta página pode mais ser interrompida.",
+      "result": "Interrupção de {{script}}: {{result}}",
+      "asked_one": "Interrupção solicitada para {{count}} execução.",
+      "asked_other": "Interrupção solicitada para {{count}} execuções.",
+      "stopped_one": "{{count}} interrompida.",
+      "stopped_other": "{{count}} interrompidas.",
+      "alreadyStopping_one": "{{count}} já estava sendo interrompida.",
+      "alreadyStopping_other": "{{count}} já estavam sendo interrompidas.",
+      "ended_one": "{{count}} já havia terminado.",
+      "ended_other": "{{count}} já haviam terminado.",
+      "unconfirmed_one": "{{count}} sem confirmação da interrupção.",
+      "unconfirmed_other": "{{count}} sem confirmação da interrupção.",
+      "failed_one": "{{count}} não pôde ser interrompida: {{reason}}",
+      "failed_other": "{{count}} não puderam ser interrompidas: {{reason}}",
+      "noAnswer_one": "Sem resposta para {{count}}: a interrupção pode ter sido solicitada. Verifique o status.",
+      "noAnswer_other": "Sem resposta para {{count}}: a interrupção pode ter sido solicitada. Verifique o status."
     }
   },
   "scriptAiInput": {
@@ -710,7 +735,9 @@
     },
     "toast": {
       "created": "Script criado",
-      "saved": "Script salvo"
+      "saved": "Script salvo",
+      "duplicated": "Cópia criada. Agora você está editando a cópia.",
+      "copyMade": "Cópia criada. Ela está na lista de scripts."
     },
     "object": "script",
     "actions": {
@@ -722,6 +749,11 @@
       "saveChanges": "Salvar alterações"
     },
     "runUnsaved": "Salve as alterações para executar o script: a execução usa a versão salva.",
+    "duplicateUnsaved": {
+      "title": "Duplicar sem suas alterações?",
+      "message": "A cópia usa a versão salva deste script. Suas alterações não salvas serão perdidas, porque a página passa para a cópia.",
+      "confirm": "Descartar e duplicar"
+    },
     "breadcrumb": {
       "scripts": "Scripts",
       "new": "Novo script",
@@ -978,6 +1010,18 @@
       "source": "Origem",
       "fallbackValue": "Valor de reserva"
     },
+    "validation": {
+      "nameRequired": "O nome do script é obrigatório",
+      "categoryRequired": "A categoria é obrigatória",
+      "osRequired": "Selecione pelo menos um sistema operacional",
+      "contentRequired": "O conteúdo do script é obrigatório",
+      "timeoutRequired": "Informe um tempo limite",
+      "timeoutWhole": "O tempo limite deve ser um número inteiro",
+      "timeoutMin": "O tempo limite deve ser de pelo menos 1 segundo",
+      "timeoutMax": "O tempo limite não pode exceder 1 hora (3600 segundos)",
+      "exitCodeWhole": "O código de saída deve ser um inteiro não negativo",
+      "exitCodeDuplicate": "Código de saída {{code}} duplicado"
+    },
     "categoriesUnread": "Não foi possível carregar as categorias dos outros scripts, por isso só as padrão são oferecidas.",
     "placeholders": {
       "name": "Limpar arquivos temporários",
@@ -1014,6 +1058,7 @@
       "suppressHint": "Suprimir alerta — o código de saída é tratado como informativo, sem incidente criado."
     },
     "keyboardSave": "{{shortcut}} para salvar",
+    "savedWithMore": "Salvo. O que você alterou durante o salvamento ainda não foi salvo.",
     "languages": {
       "powershell": "PowerShell",
       "bash": "Bash",
@@ -1242,31 +1287,24 @@
   },
   "scriptVersionHistory": {
     "errors": {
-      "fetch": "Falha ao buscar versões do script",
-      "generic": "Ocorreu um erro",
-      "rollback": "Falha ao reverter script",
-      "rollbackFailed": "Falha na reversão"
+      "fetch": "Falha ao buscar versões do script"
     },
-    "currentVersion": "Versão atual",
     "loading": "Carregando histórico de versões...",
-    "title": "Histórico de versões",
-    "description": "Acompanhe revisões do script e compare alterações.",
-    "activeVersion": "Versão ativa:",
-    "empty": "Nenhum histórico de versões disponível.",
-    "actions": {
-      "rollback": "Reverter",
-      "rollingBack": "Revertendo...",
-      "confirmRollback": "Confirmar reversão"
-    },
-    "compare": {
-      "title": "Comparar versões",
-      "onlyOne": "Há apenas uma versão disponível. Faça alterações para ver diferenças.",
-      "selectTwo": "Selecione duas versões para ver uma diferença."
-    },
-    "rollbackDialog": {
-      "title": "Reverter script",
-      "confirmPrefix": "Reverter para a versão",
-      "confirmSuffix": "Isso a tornará a revisão ativa."
+    "version": "Versão {{number}}",
+    "showEarlier_one": "Mostrar {{count}} versão anterior",
+    "showEarlier_other": "Mostrar {{count}} versões anteriores",
+    "hideEarlier": "Ocultar versões anteriores",
+    "sameText": "Mesmo texto do script da versão atual",
+    "differentText": "O texto do script difere da versão atual",
+    "openProposal": "Abrir a proposta",
+    "nameUnavailable": "Nome não disponível",
+    "approvalMethod": {
+      "supervised_self": "aprovado pela pessoa que o solicitou",
+      "four_eyes": "aprovado por uma segunda pessoa",
+      "unattended_reviewer_gated": "executado sem supervisão após uma revisão de IA",
+      "direct_ui": "salvo no console",
+      "automation": "executado por uma automação",
+      "unattended_mcp_principal": "executado sem supervisão via MCP"
     }
   },
   "scriptsPage": {
@@ -1429,6 +1467,7 @@
     "loading": "Carregando…",
     "loadError": "Não foi possível carregar esta proposta.",
     "object": "proposta de script",
+    "pageName": "Proposta de script",
     "evidenceErased": "As evidências de revisão desta proposta foram apagadas (a organização de origem foi mesclada ou o período de retenção expirou). A execução de script resultante ainda é visível no histórico do dispositivo.",
     "statusLabel": "Status",
     "riskTierLabel": "Nível de risco",
@@ -1438,6 +1477,14 @@
     "noReview": "Não há nenhuma revisão por IA registrada para este script.",
     "dangerousPatterns": "Padrões perigosos encontrados no script",
     "scanHits": "Por que a verificação de segurança rejeitou o script",
+    "findingLine": "(linha {{line}})",
+    "claim": {
+      "exitCode": "O script termina com o código de saída {{code}}",
+      "serviceRunning": "O serviço “{{name}}” está em execução",
+      "processAbsent": "O processo “{{name}}” não está em execução",
+      "fileExists": "O arquivo “{{path}}” existe",
+      "outputMatches": "A saída corresponde a “{{pattern}}”"
+    },
     "runs": "Execuções",
     "noRuns": "Este script não foi executado em nenhum dispositivo que você possa ver.",
     "noDevices": "Nenhum dispositivo alvo que você possa ver.",

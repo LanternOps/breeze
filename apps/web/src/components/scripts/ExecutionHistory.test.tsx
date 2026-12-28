@@ -1,6 +1,7 @@
 import { render, screen, fireEvent, within } from '@testing-library/react';
-import { beforeEach, describe, it, expect, vi } from 'vitest';
-import ExecutionHistory, { type ScriptExecution } from './ExecutionHistory';
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
+import ExecutionHistory, { formatDuration, type ScriptExecution } from './ExecutionHistory';
+import { applyLocale } from '@/lib/i18n';
 
 // Search, period and sorting live in the address.
 beforeEach(() => { window.location.hash = ''; });
@@ -308,5 +309,20 @@ describe('ExecutionHistory cancelled rows (#13159)', () => {
     expect(within(running).getByText('2m 5s')).toBeInTheDocument();
     expect(within(running).getByText('137')).toBeInTheDocument();
     expect(within(running).queryByText('Did not run')).not.toBeInTheDocument();
+  });
+});
+
+describe('formatDuration', () => {
+  afterEach(async () => { await applyLocale('en'); });
+
+  it('writes the units of the reader', async () => {
+    expect([0.4, 12, 60, 3720].map(formatDuration)).toEqual(['<1s', '12s', '1m 0s', '1h 2m']);
+    await applyLocale('tr-TR');
+    expect(formatDuration(3720)).toMatch(/1\s?sa.* 2\s?d/);
+  });
+
+  it('never writes 60 seconds', () => {
+    expect(formatDuration(59.7)).toBe('1m 0s');
+    expect(formatDuration(119.6)).toBe('2m 0s');
   });
 });

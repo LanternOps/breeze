@@ -15,7 +15,6 @@ components/devices/DeviceSoftwareInventory.tsx
 components/devices/DeviceWarrantyCard.tsx
 components/psa/PsaTicketList.tsx
 components/restorePoints/RestorePointBadge.tsx
-components/scripts/ScriptVersionHistory.tsx
 components/settings/ArchiveOrgModal.tsx
 components/settings/OrgPortalUsersEditor.tsx
 components/settings/SsoProviderList.tsx
