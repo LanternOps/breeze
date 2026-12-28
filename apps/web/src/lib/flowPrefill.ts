@@ -45,11 +45,12 @@ export interface FlowPrefill {
 
 /**
  * What the editor holds after a change. `text` is the document as text, also when it is not valid JSON.
- * While the person has not chosen an organization yet, `owner` is the last one that was known.
+ * `owner` is null when the person took the organization away and has not chosen one yet: the editor
+ * then asks again and never falls back to `prefill.owner`.
  */
 export interface FlowPrefillDraft {
   text: string;
-  owner: FlowPrefillOwner;
+  owner: FlowPrefillOwner | null;
   edited: boolean;
 }
 
@@ -163,7 +164,9 @@ function parsePrefill(value: unknown): FlowPrefill | null {
 function parseDraft(value: unknown): FlowPrefillDraft | null {
   if (!isRecord(value) || typeof value.text !== 'string' || typeof value.edited !== 'boolean') return null;
   const owner = parseOwner(value.owner);
-  return owner && { text: value.text, owner, edited: value.edited };
+  // Null is an answer of the person; a missing or unknown owner is not.
+  if (!owner && value.owner !== null) return null;
+  return { text: value.text, owner, edited: value.edited };
 }
 
 /** The entry in the text, or null when any part of it is not known. */
@@ -218,16 +221,34 @@ function ownSlots(storage: Storage): string[] {
     .filter((slot): slot is string => slot?.startsWith(FLOW_PREFILL_STORAGE_PREFIX) ?? false);
 }
 
-/** Drops the entries that `readEntry` would drop for this person. */
-function prune(storage: Storage, userId: string, now: number): void {
+/** Drops the entries that `readEntry` would drop for this person. Returns the slots of the others, the oldest first. */
+function prune(storage: Storage, userId: string, now: number): string[] {
+  const kept: Array<{ slot: string; at: number }> = [];
   for (const slot of ownSlots(storage)) {
-    if (!isUsable(parseEntry(storage.getItem(slot) ?? ''), userId, now)) storage.removeItem(slot);
+    const entry = parseEntry(storage.getItem(slot) ?? '');
+    if (isUsable(entry, userId, now)) kept.push({ slot, at: entry.at });
+    else storage.removeItem(slot);
   }
+  return kept.sort((a, b) => a.at - b.at).map(({ slot }) => slot);
+}
+
+/** Writes the entry. While the browser refuses, deletes the next of `older` and tries again; throws when none is left. */
+function writeMakingRoom(storage: Storage, slot: string, text: string, older: readonly string[]): void {
+  for (const next of older) {
+    try {
+      storage.setItem(slot, text);
+      return;
+    } catch {
+      storage.removeItem(next);
+    }
+  }
+  storage.setItem(slot, text);
 }
 
 /**
  * Stores the choice and returns its key. `listSelection` is what the list wants
  * back when the person returns to it (`readListSelection`); it is kept as given.
+ * When the storage is full, this person's older entries make room, the oldest first.
  * @throws FlowPrefillError when the choice could not be stored.
  */
 export function putFlowPrefill(
@@ -243,8 +264,8 @@ export function putFlowPrefill(
     }));
     if (!entry) throw new TypeError('The choice has a field that cannot be stored.');
     const storage = window.sessionStorage;
-    prune(storage, by.userId, now);
-    storage.setItem(slotOf(key), JSON.stringify(entry));
+    const older = prune(storage, by.userId, now);
+    writeMakingRoom(storage, slotOf(key), JSON.stringify(entry), older);
   } catch (err) {
     throw new FlowPrefillError('The choice could not be stored for the flow editor.', { cause: err });
   }
@@ -261,7 +282,8 @@ export function readFlowPrefill(key: string, userId: string, now: number = Date.
  * Writes what the editor holds now back to the entry. Fields that are not given
  * stay, and the entry does not live longer. False when there is no entry for
  * this person, the browser refused the write, or the change is one that reading
- * would refuse (an owner without an organization); then the entry is as before.
+ * would refuse (an organization without an id; an owner not chosen is null);
+ * then the entry is as before. No other entry is deleted to make room.
  */
 export function updateFlowPrefill(
   key: string,

@@ -134,6 +134,8 @@ describe('flowPrefill', () => {
       ['no flow name', (e) => { delete e.prefill.flowName; }],
       ['a draft of another shape', (e) => { e.draft = { text: {}, owner: { scope: 'partner' }, edited: true }; }],
       ['a draft with an unknown owner', (e) => { e.draft = { text: '', owner: {}, edited: true }; }],
+      ['a draft without an owner field', (e) => { e.draft = { text: '', edited: true }; }],
+      ['a choice whose owner is null', (e) => { e.prefill.owner = null; }],
       ['a time zone that is not text', (e) => { e.timezone = 1; }],
     ])('drops an entry whose shape is not known: %s', (_name, change) => {
       const key = putFlowPrefill(choice(), by);
@@ -165,6 +167,43 @@ describe('flowPrefill', () => {
     it('throws FlowPrefillError when storage refuses', () => {
       refuseWrites();
       expect(() => putFlowPrefill(choice(), by)).toThrow(FlowPrefillError);
+    });
+
+    /** Refuses a new entry while more than `room` entries are stored. */
+    function refuseAbove(room: number) {
+      const write = Storage.prototype.setItem;
+      return vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, slotName, value) {
+        if (this.length > room) throw new DOMException('full', 'QuotaExceededError');
+        write.call(this, slotName, value);
+      });
+    }
+
+    it('makes room by deleting the oldest entry, and keeps the newer ones', () => {
+      const now = Date.now();
+      // Not stored in the order of their age.
+      const newest = putFlowPrefill(choice(), by, now - 1000);
+      const oldest = putFlowPrefill(choice(), by, now - 3000);
+      const middle = putFlowPrefill(choice(), by, now - 2000);
+      const writes = refuseAbove(2);
+      const key = putFlowPrefill(choice({ flowName: 'New' }), by, now);
+      expect(writes).toHaveBeenCalledTimes(2);
+      expect(stored(oldest)).toBeNull();
+      expect(readFlowPrefill(middle, ME)).not.toBeNull();
+      expect(readFlowPrefill(newest, ME)).not.toBeNull();
+      expect(readFlowPrefill(key, ME)?.prefill.flowName).toBe('New');
+    });
+
+    it('throws when the refusal never ends, after one try for each own entry', () => {
+      const now = Date.now();
+      putFlowPrefill(choice(), by, now - 2000);
+      putFlowPrefill(choice(), by, now - 1000);
+      window.sessionStorage.setItem('breeze.selectionHandoff.x', 'keep');
+      const writes = refuseWrites();
+      expect(() => putFlowPrefill(choice(), by, now)).toThrow(
+        expect.objectContaining({ name: 'FlowPrefillError', message: expect.stringContaining('could not be stored') }),
+      );
+      expect(writes).toHaveBeenCalledTimes(3);
+      expect(Object.keys(window.sessionStorage)).toEqual(['breeze.selectionHandoff.x']);
     });
 
     it('throws rather than store a choice that reading would refuse', () => {
@@ -223,6 +262,14 @@ describe('flowPrefill', () => {
       expect(readListSelection(key, ME)).toEqual({ rows: [1] });
     });
 
+    it('keeps a draft whose organization was taken away without one', () => {
+      const key = putFlowPrefill(choice(), by);
+      expect(updateFlowPrefill(key, ME, { draft: draft({ owner: null }) })).toBe(true);
+      const read = readFlowPrefill(key, ME);
+      expect(read?.draft).toEqual(draft({ owner: null }));
+      expect(read?.prefill.owner).toEqual({ scope: 'organization', orgId: 'org-1' });
+    });
+
     it('changes only what it is given', () => {
       const key = putFlowPrefill(choice(), by);
       updateFlowPrefill(key, ME, { timezone: 'Europe/Paris' });
@@ -241,12 +288,15 @@ describe('flowPrefill', () => {
     });
 
     it('answers false and keeps the earlier entry when storage refuses the change', () => {
+      const other = putFlowPrefill(choice(), by);
       const key = putFlowPrefill(choice(), by);
       updateFlowPrefill(key, ME, { draft: draft({ text: 'first' }) });
       const refused = refuseWrites();
       expect(updateFlowPrefill(key, ME, { draft: draft({ text: 'second' }) })).toBe(false);
       refused.mockRestore();
       expect(readFlowPrefill(key, ME)?.draft?.text).toBe('first');
+      // Only `putFlowPrefill` makes room.
+      expect(readFlowPrefill(other, ME)).not.toBeNull();
     });
 
     it('answers false and keeps the earlier entry for a change that reading would refuse', () => {
