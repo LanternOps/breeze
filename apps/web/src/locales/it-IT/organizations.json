@@ -715,11 +715,9 @@
     "partnerScopeHint": "Sono visualizzate le organizzazioni di un solo partner; i totali qui sotto si riferiscono solo a questo partner",
     "title": "Organizzazioni",
     "description": "Ogni cliente, cosa gli manca ancora e cosa è aperto.",
-    "loading": "Caricamento organizzazioni…",
     "actions": {
       "addOrganization": "Aggiungi organizzazione",
       "tryAgain": "Riprova",
-      "clearFilters": "Cancella filtri",
       "openRecord": "Apri scheda",
       "contact": "Contatta {{name}}",
       "newTicket": "Nuovo ticket",
@@ -730,21 +728,17 @@
       "restore": "Ripristina",
       "restoring": "Ripristino in corso…"
     },
-    "rowMenu": { "label": "Azioni per {{name}}" },
     "search": { "label": "Cerca organizzazioni, contatti ed e-mail" },
-    "lens": { "label": "Vista", "setup": "Configurazione", "account": "Anagrafica", "both": "Entrambe" },
     "filters": {
-      "label": "Filtra",
-      "all": "Tutte",
       "setupIncomplete": "Configurazione incompleta",
       "accountMissing": "Dati anagrafici mancanti",
       "openTickets": "Ticket aperti",
       "trial": "Prova",
       "archived": "Archiviate",
-      "unlinked": "Non collegati"
+      "unlinked": "Non collegati",
+      "notHere": "L’elenco delle organizzazioni non può essere filtrato in base a questo"
     },
-    "sort": { "label": "Ordina", "manual": "Ordine manuale", "name": "Dalla A alla Z", "tickets": "Ticket aperti" },
-    "columns": { "organization": "Organizzazione", "setup": "Configurazione", "account": "Dati anagrafici", "tickets": "Ticket aperti", "actions": "Azioni della riga", "integrations": "Integrazioni" },
+    "columns": { "setup": "Configurazione", "account": "Dati anagrafici", "tickets": "Ticket aperti", "integrations": "Integrazioni", "order": "Ordine", "name": "Organizzazione", "status": "Stato", "devices": "Dispositivi", "sites": "Siti", "contact": "Contatto principale" },
     "band": {
       "label": "Completezza delle organizzazioni",
       "all": "Organizzazioni",
@@ -778,7 +772,6 @@
       "complete": "Completo",
       "notApplicable": "Non applicabile",
       "unavailable": "Non disponibile",
-      "stillNeeded": "Ancora da fare",
       "link": "{{chip}} per {{orgName}}",
       "noActiveContract": "Nessun contratto attivo",
       "noBackup": "Nessun backup configurato"
@@ -839,25 +832,21 @@
     },
     "reorder": {
       "handle": "Riordina {{name}}",
-      "hint": "Usa le frecce su e giù per spostare questa organizzazione.",
+      "hint": "Usa le frecce su e giù per spostare questa organizzazione, anche alla pagina successiva o precedente.",
       "dragToReorder": "Trascina per riordinare",
-      "moved": "{{name}} spostata alla posizione {{position}} di {{total}}"
+      "moved": "{{name}} spostata alla posizione {{position}} di {{total}}",
+      "notSaved": "{{name}} non è stata spostata: il nuovo ordine non è stato salvato."
     },
     "footer": {
       "summary": "{{organizations}} organizzazioni attive · {{devices}} dispositivi",
       "summaryWithTickets": "{{organizations}} organizzazioni attive · {{devices}} dispositivi · {{tickets}} ticket aperti",
-      "manualHint": "Ordine manuale: trascina una riga o usa le frecce sulla sua maniglia."
+      "manualHint": "Ordine manuale: trascina una riga all’interno della sua pagina o usa le frecce sulla sua maniglia, anche per passare a un’altra pagina."
     },
     "empty": {
       "title": "Ancora nessuna organizzazione",
-      "description": "Aggiungi il tuo primo cliente per iniziare a monitorare configurazione e dati anagrafici.",
-      "noMatches": "Nessuna organizzazione corrisponde alla ricerca o al filtro.",
-      "noCheckedMatches": "Nessuna delle organizzazioni verificate corrisponde."
+      "description": "Aggiungi il tuo primo cliente per iniziare a monitorare configurazione e dati anagrafici."
     },
     "archived": {
-      "loading": "Caricamento delle organizzazioni archiviate…",
-      "empty": "Nessuna organizzazione archiviata.",
-      "noMatches": "Nessuna organizzazione archiviata corrisponde alla ricerca.",
       "truncatedNote": "Vengono mostrate le prime {{count}} organizzazioni archiviate. Cerca per restringere l'elenco.",
       "fetchError": "Impossibile caricare le organizzazioni archiviate"
     },
@@ -886,7 +875,8 @@
     "unchecked": {
       "title_one": "Non è stato possibile verificare {{count}} organizzazione",
       "title_other": "Non è stato possibile verificare {{count}} organizzazioni",
-      "hint": "Non compaiono in questo elenco, anche se potrebbero farne parte."
+      "hint": "Non compaiono in questo elenco, anche se potrebbero farne parte.",
+      "object": "organizzazioni verificate"
     },
     "mergeNotice": {
       "dismiss": "Ignora",
