@@ -357,14 +357,19 @@ func suggestedShadowLimit(s vss.ShadowStorage) int64 {
 	return size
 }
 
-// shadowLimitCommand is the command that raises the limit, "" when the drive has
-// no room for that yet.
-func shadowLimitCommand(s vss.ShadowStorage) string {
+// raiseLimit is the command that raises the limit. Every text takes it from here.
+// sized is false when there is no size to name: the limit is not known, or the
+// drive has no room for a higher one yet.
+func raiseLimit(s vss.ShadowStorage) (command string, sized bool) {
+	command = "vssadmin resize shadowstorage"
+	if s.LimitBytes == 0 {
+		return command, false
+	}
 	size := suggestedShadowLimit(s)
 	if size == 0 {
-		return ""
+		return command, false
 	}
-	return fmt.Sprintf("vssadmin resize shadowstorage /For=%s /On=%s /MaxSize=%dGB", s.Volume, s.StorageVolume, size)
+	return fmt.Sprintf("%s /For=%s /On=%s /MaxSize=%dGB", command, s.Volume, s.StorageVolume, size), true
 }
 
 // shadowSpaceWarning is one sentence without "; ", which separates the warnings
@@ -372,10 +377,11 @@ func shadowLimitCommand(s vss.ShadowStorage) string {
 func shadowSpaceWarning(s vss.ShadowStorage) string {
 	text := fmt.Sprintf("Shadow copies of %s used up to %s of the %s that Windows allows%s, and a backup stops if that space runs out, so ",
 		s.Volume, windowsSize(s.HighestUsedBytes), windowsSize(s.LimitBytes), onOtherDrive(s))
-	if command := shadowLimitCommand(s); command != "" {
+	command, sized := raiseLimit(s)
+	if sized {
 		return text + "allow more by running this in Command Prompt as administrator on the device: " + command
 	}
-	return text + fmt.Sprintf("free up space on %s and then raise the limit with vssadmin resize shadowstorage", s.StorageVolume)
+	return text + fmt.Sprintf("free up space on %s and then raise the limit with %s", s.StorageVolume, command)
 }
 
 func onOtherDrive(s vss.ShadowStorage) string {
@@ -421,14 +427,15 @@ func (e *shadowSpaceLostError) Error() string {
 		text += ", most likely"
 	}
 	text += " because the space that Windows allows for shadow copies ran out"
+	command, sized := raiseLimit(s)
 	if s.LimitBytes == 0 {
-		return text + "." + e.progress + " Raise the limit with vssadmin resize shadowstorage"
+		return text + "." + e.progress + " Raise the limit with " + command
 	}
 	text += fmt.Sprintf(" (%s of %s used%s at the last check).%s", windowsSize(s.UsedBytes), windowsSize(s.LimitBytes), onOtherDrive(s), e.progress)
-	if command := shadowLimitCommand(s); command != "" {
+	if sized {
 		return text + " To allow more space, run this in Command Prompt as administrator on the device: " + command
 	}
-	return text + fmt.Sprintf(" Free up space on %s and then raise the limit with vssadmin resize shadowstorage", drive)
+	return text + fmt.Sprintf(" Free up space on %s and then raise the limit with %s", drive, command)
 }
 
 // stopped is the error of the run that ended there.

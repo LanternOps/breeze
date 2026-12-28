@@ -5,6 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"io/fs"
 	"os"
 	"path"
@@ -678,6 +681,25 @@ func TestShadowSpaceNoRoomOnAFullDrive(t *testing.T) {
 				reported(w, err)
 			})
 		})
+	}
+}
+
+// Whether the command works once the backup has let go of its copy is being
+// tried on Windows. The answer must need one edit.
+func TestOneChoiceOfTheCommand(t *testing.T) {
+	file, err := parser.ParseFile(token.NewFileSet(), "shadow_space.go", nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	ast.Inspect(file, func(node ast.Node) bool {
+		if lit, ok := node.(*ast.BasicLit); ok && strings.Contains(lit.Value, "vssadmin") {
+			n++
+		}
+		return true
+	})
+	if n != 1 {
+		t.Errorf("the command is written in %d places", n)
 	}
 }
 
