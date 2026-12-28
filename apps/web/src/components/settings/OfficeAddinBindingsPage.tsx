@@ -1,11 +1,16 @@
 import '@/lib/i18n';
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
 import { handleActionError, runAction } from '../../lib/runAction';
 import { navigateTo } from '@/lib/navigation';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { ListPager } from '../shared/list/ListPager';
 import { PageHeader } from '../shared/PageHeader';
+import { SortableTh } from '../shared/SortableTh';
+import { ReadRegion, readBody, useRead } from '../shared/states';
+import { UserLink } from '../remote/UserLink';
+import { useSortedPages } from './useSortedPages';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 
 type Binding = {
@@ -20,9 +25,7 @@ type Binding = {
 
 const UNAUTHORIZED = () => void navigateTo('/login', { replace: true });
 
-function formatDate(value: string): string {
-  return formatDateTime(value);
-}
+const NONE: Binding[] = [];
 
 /**
  * Partner admin surface for the Outlook tech add-in's Entra identity → Breeze
@@ -33,34 +36,28 @@ function formatDate(value: string): string {
  */
 export default function OfficeAddinBindingsPage() {
   const { t } = useTranslation('settings');
-  const [bindings, setBindings] = useState<Binding[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState(false);
   const [confirmTarget, setConfirmTarget] = useState<Binding | null>(null);
   const [revoking, setRevoking] = useState(false);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setLoadError(false);
-    try {
-      const response = await fetchWithAuth('/office-addin/bindings');
-      if (response.status === 401) {
-        UNAUTHORIZED();
-        return;
-      }
-      if (!response.ok) throw new Error('load failed');
-      const body = (await response.json()) as { bindings?: Binding[] };
-      setBindings(body.bindings ?? []);
-    } catch {
-      setLoadError(true);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
+  const read = useRead<Binding[]>(
+    '/office-addin/bindings',
+    async (url, signal) => {
+      const response = await fetchWithAuth(url);
+      if (response.status === 401 && !signal.aborted) UNAUTHORIZED();
+      return (await readBody<{ bindings?: Binding[] }>(response)).bindings ?? [];
+    },
+    { keepOnFailure: (rows) => rows.length > 0 },
+  );
+  const list = useSortedPages({
+    rows: read.data ?? NONE,
+    testId: 'office-addin-bindings',
+    valueOf: {
+      user: (binding) => binding.userName,
+      tenant: (binding) => binding.entraTenantId,
+      bound: (binding) => Date.parse(binding.createdAt),
+      verified: (binding) => Date.parse(binding.mfaVerifiedAt),
+    },
+  });
 
   const openConfirm = (binding: Binding) => setConfirmTarget(binding);
   const closeConfirm = () => setConfirmTarget(null);
@@ -76,7 +73,7 @@ export default function OfficeAddinBindingsPage() {
         onUnauthorized: UNAUTHORIZED,
       });
       setConfirmTarget(null);
-      await load();
+      read.reload();
     } catch (error) {
       handleActionError(error, t('officeAddinBindings.revokeFailed'));
     } finally {
@@ -84,44 +81,21 @@ export default function OfficeAddinBindingsPage() {
     }
   };
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center py-12">
-        <div className="text-center">
-          <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent mx-auto" />
-          <p className="mt-4 text-sm text-muted-foreground">{t('officeAddinBindings.loading')}</p>
-        </div>
-      </div>
-    );
-  }
-
-  if (loadError) {
-    return (
-      <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
-        <p className="text-sm text-destructive">{t('officeAddinBindings.loadFailed')}</p>
-        <button
-          type="button"
-          onClick={() => void load()}
-          className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
-        >
-          {t('officeAddinBindings.retry')}
-        </button>
-      </div>
-    );
-  }
-
   return (
     <div className="space-y-6">
       <PageHeader title={t('officeAddinBindings.title')} description={t('officeAddinBindings.description')} />
 
-      <div className="overflow-x-auto rounded-md border">
+      <ReadRegion read={read} label={t('officeAddinBindings.title')} errorTitle={t('officeAddinBindings.loadFailed')} layout="rows" testId="office-addin-bindings">
+      {(bindings) => (
+      <div className="rounded-md border">
+      <div className="overflow-x-auto">
         <table className="min-w-full divide-y" data-testid="office-addin-bindings-table">
           <thead className="bg-muted/40">
             <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              <th className="px-4 py-3">{t('officeAddinBindings.user')}</th>
-              <th className="px-4 py-3">{t('officeAddinBindings.entraTenant')}</th>
-              <th className="px-4 py-3">{t('officeAddinBindings.boundOn')}</th>
-              <th className="px-4 py-3">{t('officeAddinBindings.mfaVerified')}</th>
+              <SortableTh {...list.column('user', t('officeAddinBindings.user'))} className="px-4 py-3" />
+              <SortableTh {...list.column('tenant', t('officeAddinBindings.entraTenant'))} className="px-4 py-3" />
+              <SortableTh {...list.column('bound', t('officeAddinBindings.boundOn'))} className="px-4 py-3" />
+              <SortableTh {...list.column('verified', t('officeAddinBindings.mfaVerified'))} className="px-4 py-3" />
               <th className="px-4 py-3 text-right">{t('officeAddinBindings.actions')}</th>
             </tr>
           </thead>
@@ -133,15 +107,15 @@ export default function OfficeAddinBindingsPage() {
                 </td>
               </tr>
             ) : (
-              bindings.map((binding) => (
+              list.pageRows.map((binding) => (
                 <tr key={binding.id} className="transition hover:bg-muted/40">
                   <td className="px-4 py-3 text-sm">
-                    <div className="font-medium">{binding.userName}</div>
+                    <div className="font-medium"><UserLink id={binding.userId} name={binding.userName} /></div>
                     <div className="text-xs text-muted-foreground">{binding.userEmail}</div>
                   </td>
                   <td className="px-4 py-3 font-mono text-xs text-muted-foreground">{binding.entraTenantId}</td>
-                  <td className="px-4 py-3 text-sm text-muted-foreground">{formatDate(binding.createdAt)}</td>
-                  <td className="px-4 py-3 text-sm text-muted-foreground">{formatDate(binding.mfaVerifiedAt)}</td>
+                  <td className="px-4 py-3 text-sm text-muted-foreground">{formatDateTime(binding.createdAt)}</td>
+                  <td className="px-4 py-3 text-sm text-muted-foreground">{formatDateTime(binding.mfaVerifiedAt)}</td>
                   <td className="px-4 py-3 text-right">
                     <button
                       type="button"
@@ -158,6 +132,10 @@ export default function OfficeAddinBindingsPage() {
           </tbody>
         </table>
       </div>
+      {list.pager && <ListPager {...list.pager} />}
+      </div>
+      )}
+      </ReadRegion>
 
       <ConfirmDialog
         open={confirmTarget !== null}

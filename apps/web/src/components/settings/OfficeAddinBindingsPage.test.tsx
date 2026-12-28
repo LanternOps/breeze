@@ -2,7 +2,11 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({ fetchWithAuth: vi.fn(), runAction: vi.fn(), handleActionError: vi.fn(), navigateTo: vi.fn() }));
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: mocks.fetchWithAuth }));
+vi.mock('../../stores/auth', () => ({
+  fetchWithAuth: mocks.fetchWithAuth,
+  registerOrgIdProvider: vi.fn(),
+  useAuthStore: (pick: (s: unknown) => unknown) => pick({ user: null }),
+}));
 vi.mock('../../lib/runAction', () => ({ runAction: mocks.runAction, handleActionError: mocks.handleActionError }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: mocks.navigateTo }));
 // formatDate now routes through the central dateTimeFormat helper, which
