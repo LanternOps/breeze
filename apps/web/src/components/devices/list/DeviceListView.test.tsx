@@ -318,15 +318,11 @@ describe('DeviceListView: the shared list with the device preset', () => {
 
   it('a filter in the link that cannot be read holds the list: no request, no export, no "Open in Devices", no class counts', async () => {
     const queries = serve(() => ({ rows: [summary(1)], total: 1 }));
-    fetchMock.mockImplementationOnce(async () =>
-      json({
-        data: [summary(1)],
-        pagination: { page: 1, pageSize: 50, total: 1 },
-        appliedSort: null,
-        evaluatedAt: new Date(0).toISOString(),
-        classCounts: { agent: 1, network: 0, manual: 2 },
-      }),
-    );
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url, init) => {
+      const res = await answer(url, init);
+      return url === '/devices/query' ? json({ ...((await res.json()) as object), classCounts: { agent: 1, network: 0, manual: 2 } }) : res;
+    });
     window.history.replaceState(null, '', '/elsewhere');
     renderView({ preset: { filter: WINDOWS, label: 'Windows devices' } });
     await findRow('host-1');

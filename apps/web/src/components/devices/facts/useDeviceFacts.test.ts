@@ -16,7 +16,8 @@ const ANSWER: DeviceFactsAnswer = {
   searchAlso: [],
   limits: { projections: 3, exportProjectionColumns: 24, classAllSort: false },
 };
-const NOTHING = { waiting: false, answer: null };
+const NOTHING = { waiting: false, asking: false, answer: null };
+const STILL_ASKING = { waiting: false, asking: true, answer: null };
 const signIn = (id: string) => act(() => useAuthStore.setState({ user: { id } } as never));
 const goTo = (path: string) => window.history.replaceState(null, '', path);
 
@@ -44,7 +45,7 @@ describe('useDeviceFacts', () => {
   ])('%s means no facts', async (_name, answer) => {
     fetchMock.mockImplementation(answer);
     const { result } = renderHook(() => useDeviceFacts());
-    expect(result.current).toEqual({ waiting: true, answer: null });
+    expect(result.current).toEqual({ waiting: true, asking: true, answer: null });
     await waitFor(() => expect(result.current).toEqual(NOTHING));
   });
 
@@ -57,7 +58,7 @@ describe('useDeviceFacts', () => {
     fetchMock.mockImplementation(async () => json(ANSWER));
     const first = renderHook(() => useDeviceFacts());
     const second = renderHook(() => useDeviceFacts());
-    await waitFor(() => expect(first.result.current).toEqual({ waiting: false, answer: ANSWER }));
+    await waitFor(() => expect(first.result.current).toEqual({ waiting: false, asking: false, answer: ANSWER }));
     expect(second.result.current).toBe(first.result.current);
     first.unmount();
     goTo('/organizations/1');
@@ -67,7 +68,7 @@ describe('useDeviceFacts', () => {
     // Another person's answer is another one; the last one's is not shown meanwhile.
     fetchMock.mockImplementation(async () => json({ ...ANSWER, families: {} }));
     signIn('u2');
-    expect(second.result.current).toEqual({ waiting: true, answer: null });
+    expect(second.result.current).toEqual({ waiting: true, asking: true, answer: null });
     await waitFor(() => expect(second.result.current.answer).toEqual({ ...ANSWER, families: {} }));
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
@@ -91,12 +92,12 @@ describe('useDeviceFacts', () => {
     act(() => { vi.advanceTimersByTime(FACTS_WAIT_MS - 1); });
     expect(result.current.waiting).toBe(true);
     act(() => { vi.advanceTimersByTime(1); });
-    expect(result.current).toEqual(NOTHING);
+    expect(result.current).toEqual(STILL_ASKING);
     // A list mounted meanwhile neither asks again nor waits.
-    expect(renderHook(() => useDeviceFacts()).result.current).toEqual(NOTHING);
+    expect(renderHook(() => useDeviceFacts()).result.current).toEqual(STILL_ASKING);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     await act(async () => answer(json(ANSWER)));
-    expect(result.current).toEqual({ waiting: false, answer: ANSWER });
+    expect(result.current).toEqual({ waiting: false, asking: false, answer: ANSWER });
   });
 
   it('a read that brought nothing is tried again on another page, without waiting', async () => {
@@ -110,7 +111,7 @@ describe('useDeviceFacts', () => {
     goTo('/security/firewall');
     fetchMock.mockImplementation(async () => json(ANSWER));
     const next = renderHook(() => useDeviceFacts());
-    expect(next.result.current).toEqual(NOTHING);
+    expect(next.result.current).toEqual(STILL_ASKING);
     await waitFor(() => expect(next.result.current.answer).toEqual(ANSWER));
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });

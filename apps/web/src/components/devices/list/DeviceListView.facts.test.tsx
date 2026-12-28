@@ -151,6 +151,7 @@ describe('a list that uses no fact', () => {
     answerFacts = NO_ENDPOINT;
     open();
     await rows();
+    await settle();
     openChooser();
     expect(option('firewallEnabled')).toBeNull();
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
@@ -227,6 +228,20 @@ describe('a fact in use', () => {
     expect(box('onedriveSignedIn')).toBeDisabled();
     // Another column of the family that is read costs nothing.
     expect(box('adminAccounts')).toBeEnabled();
+  });
+
+  it('a sort that no longer fits beside the filter leaves the address: the order shown is the order named', async () => {
+    const include = ['patch', 'software'].map((name) => ({ name, args: {} }));
+    open('#sort=securityStatus.firewallEnabled.asc', { include });
+    await rows();
+    expect(includes()).toEqual([['patch', 'software', 'securityStatus']]);
+    act(() => {
+      window.history.replaceState(null, '', `/devices#sort=securityStatus.firewallEnabled.asc&filters=${encodeListFilter(and(SIGNED_IN))}`);
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    await waitFor(() => expect(includes().at(-1)).toEqual(['patch', 'software', 'onedrive']));
+    expect(queries.at(-1)).not.toHaveProperty('sort');
+    await waitFor(() => expect(window.location.hash).not.toContain('sort=securityStatus'));
   });
 
   it('saved columns of more families than fit: the first ones are read, in one request', async () => {
@@ -307,6 +322,83 @@ describe('waiting for the answer', () => {
     expect(includes()).toEqual([[], ['securityStatus']]);
   });
 
+  const FIREWALL_SORT = 'sort=securityStatus.firewallEnabled.asc';
+  it('a sort in the link outlives a slow answer: other rows first, then its order', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const answer = deferred();
+    answerFacts = () => answer.promise;
+    open(`#${FIREWALL_SORT}`, { defaultSort: { key: 'lastSeen', dir: 'desc' } });
+    await act(async () => { vi.advanceTimersByTime(FACTS_WAIT_MS + 100); });
+    await rows();
+    // Meanwhile the list's own order, not none.
+    expect(queries.map((query) => query.sort?.key)).toEqual(['lastSeen']);
+    expect(includes()).toEqual([[]]);
+    expect(window.location.hash).toContain(FIREWALL_SORT);
+    await act(async () => answer.resolve(json(facts())));
+    await waitFor(() => expect(queries).toHaveLength(2));
+    expect(queries[1]).toMatchObject({ sort: { key: 'securityStatus.firewallEnabled', dir: 'asc' }, include: [{ name: 'securityStatus', args: {} }] });
+  });
+
+  it('a sort in the link leaves the address once the slow read has failed', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const answer = deferred();
+    answerFacts = () => answer.promise;
+    open(`#${FIREWALL_SORT}`);
+    await act(async () => { vi.advanceTimersByTime(FACTS_WAIT_MS + 100); });
+    await rows();
+    await act(async () => answer.resolve(json({}, 500)));
+    await waitFor(() => expect(window.location.hash).not.toContain('sort=securityStatus'));
+    expect(queries).toHaveLength(1);
+  });
+
+  it('a sort in the link outlives a second try on another page, which holds nothing back', async () => {
+    answerFacts = () => json({}, 500);
+    window.history.replaceState(null, '', '/elsewhere');
+    render(<DeviceListView listId={LIST_ID} context={{ scope: 'all' }} handlers={{}} messagingEnabled={false} />);
+    await rows();
+    await settle();
+    cleanup();
+    queries.length = 0;
+    const answer = deferred();
+    answerFacts = () => answer.promise;
+    open(`#${FIREWALL_SORT}`);
+    await rows();
+    expect(queries.map((query) => query.sort)).toEqual([undefined]);
+    await act(async () => answer.resolve(json(facts())));
+    await waitFor(() => expect(queries.at(-1)!.sort?.key).toBe('securityStatus.firewallEnabled'));
+  });
+
+  it('a filter in the link holds the list when nothing answers in time, and loads it when the answer comes', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const answer = deferred();
+    answerFacts = () => answer.promise;
+    open(`#filters=${encodeListFilter(and(FIREWALL_OFF))}`);
+    await act(async () => { vi.advanceTimersByTime(FACTS_WAIT_MS + 100); });
+    expect(await screen.findByTestId(`${LIST}-state-unreadable`)).toBeInTheDocument();
+    expect(queries).toHaveLength(0);
+    await act(async () => answer.resolve(json(facts())));
+    await rows();
+    expect(queries).toHaveLength(1);
+    expect(queries[0]).toMatchObject({ filter: and(FIREWALL_OFF), include: [{ name: 'securityStatus', args: {} }] });
+  });
+
+  it('a file asked for while the answer is out is made without the facts, and says so', async () => {
+    answerFacts = () => new Promise<Response>(() => {});
+    open();
+    await rows();
+    act(() => {
+      window.history.replaceState(null, '', '/devices#show=security');
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    await waitFor(() => expect(header('Firewall')).toBeInTheDocument());
+    fireEvent.click(screen.getByTestId(`${LIST}-export`));
+    fireEvent.click(await screen.findByTestId(`${LIST}-export-matching`));
+    await waitFor(() => expect(exports).toHaveLength(1));
+    expect(exports[0]!.query).not.toHaveProperty('waitsForFacts');
+    expect(exports[0]).not.toHaveProperty('projectionColumns');
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning', message: expect.stringContaining('Firewall') })));
+  });
+
   it('a late answer that changes nothing on the list reads nothing again', async () => {
     const answer = deferred();
     answerFacts = () => answer.promise;
@@ -372,6 +464,22 @@ describe('show=', () => {
     expect(window.location.hash).toContain('show=security');
   });
 
+  it('a column of the visit that the person hid stays hidden when the list is refreshed', async () => {
+    const props: DeviceListViewProps = { listId: LIST_ID, context: { scope: 'all' }, handlers: {}, messagingEnabled: false, defaultColumns: ['hostname', 'status'] };
+    window.history.replaceState(null, '', '/devices#show=security,onedrive');
+    const { rerender } = render(<DeviceListView {...props} refreshKey={0} />);
+    await rows();
+    openChooser();
+    tick('firewallEnabled');
+    await waitFor(() => expect(header('Firewall')).toBeNull());
+    queries.length = 0;
+    rerender(<DeviceListView {...props} refreshKey={1} />);
+    await waitFor(() => expect(queries.length).toBeGreaterThan(0));
+    await rows();
+    expect([header('Firewall'), header('OneDrive sign-in')].map(Boolean)).toEqual([false, true]);
+    expect(includes().at(-1)).toEqual(['onedrive']);
+  });
+
   it('is read under the prefix of the list, takes several families, and ignores a name it does not know', async () => {
     open('#show=security&x.show=onedrive,printers', { hashPrefix: 'x' });
     await rows();
@@ -384,6 +492,16 @@ describe('show=', () => {
 });
 
 describe('class All', () => {
+  it("a sort by the page's own family waits in the address for the server's word on class All", async () => {
+    const answer = deferred();
+    answerFacts = () => answer.promise;
+    open('#class=all&sort=securityStatus.firewallEnabled.asc', { ownFacts: 'security' });
+    await rows();
+    expect(queries.map((query) => query.sort)).toEqual([undefined]);
+    await act(async () => answer.resolve(json(facts(undefined, { classAllSort: true }))));
+    await waitFor(() => expect(queries.at(-1)!.sort?.key).toBe('securityStatus.firewallEnabled'));
+  });
+
   const sortButton = () => within(header('Firewall')!).queryByRole('button');
   it('class All: fact sorts follow limits.classAllSort', async () => {
     open('#class=all&show=security&sort=securityStatus.firewallEnabled.asc');
@@ -533,6 +651,35 @@ describe('lists without facts', () => {
     openChooser();
     expect(option('firewallEnabled')).toBeNull();
     expect(includes().flat().filter((name) => name === 'securityStatus')).toEqual([]);
+  });
+});
+
+describe('a group under review', () => {
+  it('shows no facts while its review list is open, and the visit\'s columns again after it', async () => {
+    const group = uuid(9);
+    const inGroup = and({ field: 'groupId', operator: 'equals', value: group });
+    const answered = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url, init) => {
+      if (url === '/groups/execution-verdicts') return json({ data: [{ groupId: group, execution: { source: 'admissions', fields: ['hostname'], memberCount: 1, admitted: 1, proposed: 0, removalProposed: 0 } }] });
+      if (url.startsWith(`/groups/${group}/admissions`)) return json({ data: [], nextCursor: null, groupRevision: 1, counts: { admitted: 1, proposed: 0, removalProposed: 0, dismissed: 0, pinnedUnmatched: 0 } });
+      return answered(url, init);
+    });
+    const go = (hash: string) => act(() => {
+      window.history.replaceState(null, '', `/devices${hash}`);
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    open('#show=security', { groupReview: true, toolbarOptions: { groups: [{ id: group, orgId: uuid(1), name: 'Laptops', type: 'dynamic', deviceCount: 1 }] } as never });
+    await waitFor(() => expect(header('Firewall')).toBeInTheDocument());
+
+    go(`#show=security&filters=${encodeListFilter(inGroup)}`);
+    await waitFor(() => expect(includes().at(-1)).toEqual(['admission']));
+    await waitFor(() => expect(header('Firewall')).toBeNull());
+    openAddFilter();
+    expect(screen.queryByTestId('filter-add-field-securityStatus.firewallEnabled')).toBeNull();
+
+    go('#show=security');
+    await waitFor(() => expect(header('Firewall')).toBeInTheDocument());
+    await waitFor(() => expect(includes().at(-1)).toEqual(['securityStatus']));
   });
 });
 

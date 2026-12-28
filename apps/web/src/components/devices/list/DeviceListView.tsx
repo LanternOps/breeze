@@ -555,8 +555,9 @@ export function DeviceListView(props: DeviceListViewProps) {
   // The device facts the server offers, beside the page's own columns and fields (#15690).
   const facts = useListFacts({
     listId, hashPrefix, staticRows: staticRows !== undefined, reviewing: review.active, include: pageInclude, ownFacts, extraColumns, filterFields,
+    defaultSort, refreshed: `${refreshKey}:${reloadKey}`,
   });
-  const { include, forQuery, onRequest, supports: supportsFacts, sortAllowed } = facts;
+  const { include, forQuery, forExport, noteShown, onRequest, supports: supportsFacts, sortAllowed } = facts;
   // The query carries the whole filter, and the server names a field it cannot read; but it leaves out a
   // condition without a value, so a link with one holds the list, as does one with a fact the server did not
   // name. The bar gets the same rule.
@@ -636,6 +637,7 @@ export function DeviceListView(props: DeviceListViewProps) {
       toServerQuery: (state) => {
         attentionShown.current = state.columns?.includes('attention') ?? false;
         visibleColumns.current = state.columns ?? [];
+        noteShown(visibleColumns.current);
         return toQuery(state);
       },
       load: async (query, signal) => {
@@ -674,7 +676,7 @@ export function DeviceListView(props: DeviceListViewProps) {
         return page;
       },
     }),
-    [toQuery, staticRows, listKey, supports, onRequest],
+    [toQuery, staticRows, listKey, supports, onRequest, noteShown],
   );
 
   const attention = useDeviceAttentionCounts(pageDeviceIds, pageDeviceIds.length > 0);
@@ -1000,7 +1002,7 @@ export function DeviceListView(props: DeviceListViewProps) {
     if (exporting) return;
     setExporting(true);
     // The rows shown may have been read before a fact's column was: the file's query names what its columns need.
-    const query = forQuery(page.query, visibleColumns.current);
+    const query = forExport(page.query, visibleColumns.current);
     const { columns, projectionColumns, omitted } = exportPlan(visibleColumns.current, [...(extraColumns ?? []), ...facts.columns], {
       projectionColumns: facts.exportColumnLimit,
       projections: new Set(query.include?.map((entry) => entry.name)),

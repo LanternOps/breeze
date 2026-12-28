@@ -5,7 +5,7 @@
  * than before; one whose address or saved columns name a fact waits for the
  * server's answer, for `FACTS_WAIT_MS` at most.
  */
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import {
@@ -33,6 +33,7 @@ import {
   factLimits,
   factsNamed,
   factsOffered,
+  fitFactFamilies,
   filterNeedsUnnamedFact,
   pageInclude,
   projectionOf,
@@ -91,20 +92,27 @@ function factCell(col: ListColumn<DeviceRow>, projection: string, loading: strin
   };
 }
 
+const isOffered = (col: ListColumn<DeviceRow> | undefined): boolean => col?.available?.({ scope: 'all', orgId: null, permissions: new Set() }) === true;
+
 export interface ListFacts {
   /** The families' columns, those the page brings itself left out. */
   columns: ListColumn<DeviceRow>[];
   /** The page's own fields, then the facts'. */
   fields: readonly PageFilterField[];
-  /** Columns `show=` in the address names. */
+  /** Columns `show=` in the address names, without those the person hid before the list was last refreshed. */
   visitColumns: readonly string[];
+  /** Notes the columns shown, by which a refreshed list knows what the person hid. */
+  noteShown(columns: readonly string[]): void;
   /** The page's projections, its own family's included. */
   include: DeviceListQuery['include'];
   /** The query with the projections of the facts it uses; one the list may not send yet is marked (`waitsForFacts`). */
   forQuery(query: DeviceListQuery, shownColumns: readonly string[] | undefined): DeviceListQuery;
+  /** The same for a file of rows already read: it waits for nothing, and goes without a fact not offered yet. */
+  forExport(query: DeviceListQuery, shownColumns: readonly string[]): DeviceListQuery;
   /** Notes the projections of the request on its way: with no room left, the other families say why they are off. */
   onRequest(query: DeviceListQuery): void;
   supports(group: FilterConditionGroup): FilterSupport;
+  /** Whether the address may keep the sort. One the server may still name stays; `forQuery` leaves it out meanwhile. */
   sortAllowed(cls: DeviceListClass, key: string): boolean;
   /** Whether a group's rule can hold the condition. */
   inRules(condition: FilterCondition): boolean;
@@ -115,7 +123,7 @@ export interface ListFacts {
   exportColumnLimit: number;
 }
 
-export function useListFacts({ listId, hashPrefix, staticRows, reviewing, include, ownFacts, extraColumns, filterFields }: {
+export function useListFacts({ listId, hashPrefix, staticRows, reviewing, include, ownFacts, extraColumns, filterFields, defaultSort, refreshed }: {
   listId: string;
   hashPrefix: string | undefined;
   staticRows: boolean;
@@ -125,13 +133,19 @@ export function useListFacts({ listId, hashPrefix, staticRows, reviewing, includ
   ownFacts: DeviceFactFamily | undefined;
   extraColumns: readonly ListColumn<DeviceRow>[] | undefined;
   filterFields: readonly PageFilterField[];
+  /** The list's own order, used while a fact sort cannot be sent yet. */
+  defaultSort: DeviceListQuery['sort'];
+  /** Another value mounts the list again, with the same address. */
+  refreshed: string;
 }): ListFacts {
   const { t: translate } = useTranslation(['devices', 'factsSecurity', 'factsOnedrive']);
   const t = translate as unknown as TFunction;
   // A full device list offers facts; one of given rows, quarantined devices or a review does not.
   const full = !staticRows && !include?.some((entry) => LISTS_WITHOUT_FACTS.has(entry.name));
-  const { waiting: asked, answer: given } = useDeviceFacts(full);
-  const waiting = asked && !reviewing;
+  const read = useDeviceFacts(full);
+  const given = read.answer;
+  const waiting = read.waiting && !reviewing;
+  const asking = read.asking && !reviewing;
   const answer = reviewing ? null : given;
   const offer = useMemo<FactOffer>(() => ({ answer, own: full ? ownFacts : undefined }), [answer, full, ownFacts]);
 
@@ -151,7 +165,12 @@ export function useListFacts({ listId, hashPrefix, staticRows, reviewing, includ
 
   // The projections of the last request sent, by which a family that no longer fits says so.
   const [requested, setRequested] = useState('[]');
-  const onRequest = useCallback((query: DeviceListQuery) => setRequested(JSON.stringify((query.include ?? []).map((entry) => entry.name))), []);
+  // Those its filter needs come before any sort's.
+  const [filtered, setFiltered] = useState('[]');
+  const onRequest = useCallback((query: DeviceListQuery) => {
+    setRequested(JSON.stringify((query.include ?? []).map((entry) => entry.name)));
+    setFiltered(JSON.stringify(usedFactFamilies({ filter: query.filter })));
+  }, []);
 
   const limitReason = t('devices:deviceListV2.columns.factsLimit');
   const loading = t('common:states.loading');
@@ -182,6 +201,23 @@ export function useListFacts({ listId, hashPrefix, staticRows, reviewing, includ
     return { columns: all, familyOfColumn: families };
   }, [full, extraColumns, requested, page, offer, waiting, saved, visitColumns, limitReason, loading, t]);
 
+  // A refresh mounts the list again, and its chooser forgets what the person hid of the visit's columns: kept here.
+  const visit = useRef({ named: visitColumns, seen: new Set<string>(), hidden: new Set<string>() });
+  if (visit.current.named !== visitColumns) visit.current = { named: visitColumns, seen: new Set(), hidden: new Set() };
+  const columnsRef = useRef(columns);
+  columnsRef.current = columns;
+  const noteShown = useCallback((shownColumns: readonly string[]) => {
+    const { named, seen, hidden } = visit.current;
+    for (const id of named) {
+      if (shownColumns.includes(id)) {
+        seen.add(id);
+        hidden.delete(id);
+      } else if (seen.has(id) && isOffered(columnsRef.current.find((col) => col.id === id))) hidden.add(id);
+    }
+  }, []);
+  // `refreshed` is what makes this read the choices again.
+  const visitNow = useMemo(() => visitColumns.filter((id) => !visit.current.hidden.has(id)), [visitColumns, refreshed]);
+
   const fields = useMemo<readonly PageFilterField[]>(() => {
     if (!full) return filterFields;
     const own = new Set(filterFields.map((field) => field.key));
@@ -190,16 +226,33 @@ export function useListFacts({ listId, hashPrefix, staticRows, reviewing, includ
     return facts.length > 0 ? [...filterFields, ...facts] : filterFields;
   }, [full, filterFields, offer, t]);
 
-  const forQuery = useCallback(
+  // Whether the server takes the sort, as far as it has said.
+  const sortTaken = useCallback(
+    (cls: DeviceListClass, key: string): boolean => {
+      const family = full ? factFamilyOfSort(key) : undefined;
+      if (family && !page.has(projectionOf(family)) && !factsOffered(offer, family)) return false;
+      return deviceListSortKeyAllowed(cls, key, { factSorts: factLimits(offer).classAllSort });
+    },
+    [full, page, offer],
+  );
+  const familiesOf = useCallback((ids: readonly string[] | undefined) => (ids ?? []).flatMap((id) => familyOfColumn.get(id) ?? []), [familyOfColumn]);
+  const [ownKey, ownDir] = [defaultSort?.key, defaultSort?.dir];
+  const forExport = useCallback(
     (query: DeviceListQuery, shownColumns: readonly string[] | undefined): DeviceListQuery => {
       if (!full) return query;
-      const columnFamilies = (shownColumns ?? []).flatMap((id) => familyOfColumn.get(id) ?? []);
-      const needsAnswer = waiting
-        && usedFactFamilies({ filter: query.filter, sortKey: query.sort?.key, columnFamilies }).some((family) => !page.has(projectionOf(family)));
-      if (needsAnswer) return { ...query, waitsForFacts: true } as WaitingQuery;
-      return withFactInclude(query, { page, columnFamilies, offer });
+      const { sort, ...rest } = query;
+      const sent = [sort, ownKey && ownDir ? { key: ownKey, dir: ownDir } : undefined].find((one) => one && sortTaken(query.class, one.key));
+      return withFactInclude({ ...rest, ...(sort && sent ? { sort: sent } : {}) }, { page, columnFamilies: familiesOf(shownColumns), offer });
     },
-    [full, familyOfColumn, waiting, page, offer],
+    [full, familiesOf, page, offer, sortTaken, ownKey, ownDir],
+  );
+  const forQuery = useCallback(
+    (query: DeviceListQuery, shownColumns: readonly string[] | undefined): DeviceListQuery => {
+      const needsAnswer = full && waiting
+        && usedFactFamilies({ filter: query.filter, sortKey: query.sort?.key, columnFamilies: familiesOf(shownColumns) }).some((family) => !page.has(projectionOf(family)));
+      return needsAnswer ? { ...query, waitsForFacts: true } as WaitingQuery : forExport(query, shownColumns);
+    },
+    [full, waiting, page, familiesOf, forExport],
   );
 
   const supports = useCallback(
@@ -220,22 +273,22 @@ export function useListFacts({ listId, hashPrefix, staticRows, reviewing, includ
   const sortAllowed = useCallback(
     (cls: DeviceListClass, key: string): boolean => {
       const family = full ? factFamilyOfSort(key) : undefined;
-      if (family && !page.has(projectionOf(family))) {
-        // Kept until the server has said: the request waits as well.
-        if (waiting) return deviceListSortKeyAllowed(cls, key, { factSorts: true });
-        if (!factsOffered(offer, family)) return false;
-      }
-      return deviceListSortKeyAllowed(cls, key, { factSorts: factLimits(offer).classAllSort });
+      if (family && asking) return deviceListSortKeyAllowed(cls, key, { factSorts: true });
+      // Without room beside the filter's projections the server is not asked for the order, so no list names it.
+      if (family && fitFactFamilies(page, [...(JSON.parse(filtered) as DeviceFactFamily[]), family], factLimits(offer).projections).left.includes(family)) return false;
+      return sortTaken(cls, key);
     },
-    [full, page, waiting, offer],
+    [full, page, asking, offer, filtered, sortTaken],
   );
 
   return {
     columns,
     fields,
-    visitColumns,
+    visitColumns: visitNow,
+    noteShown,
     include: ownInclude,
     forQuery,
+    forExport,
     onRequest,
     supports,
     sortAllowed,

@@ -14,17 +14,20 @@ export const FACTS_WAIT_MS = 3_000;
 export interface DeviceFactsState {
   /** The read is under way and still worth waiting for. */
   waiting: boolean;
+  /** The read is under way, waited for or not: what the address names is not refused yet. */
+  asking: boolean;
   answer: DeviceFactsAnswer | null;
 }
 
-const NONE: DeviceFactsState = { waiting: false, answer: null };
-const WAITING: DeviceFactsState = { waiting: true, answer: null };
+const NONE: DeviceFactsState = { waiting: false, asking: false, answer: null };
+const WAITING: DeviceFactsState = { waiting: true, asking: true, answer: null };
+/** Still under way, and no longer waited for: a slow answer, or a second try. */
+const ASKING: DeviceFactsState = { waiting: false, asking: true, answer: null };
 
 interface Memory {
   userId: string;
   /** Where it was asked: a read that brought nothing is tried again on another page. */
   path: string;
-  asking: boolean;
   state: DeviceFactsState;
 }
 
@@ -57,7 +60,7 @@ function settle(entry: Memory, state: DeviceFactsState): void {
 
 async function read(entry: Memory): Promise<void> {
   // Only the first read is waited for: a second try never holds a list back again.
-  const timer = entry.state.waiting ? setTimeout(() => settle(entry, NONE), FACTS_WAIT_MS) : undefined;
+  const timer = entry.state.waiting ? setTimeout(() => settle(entry, ASKING), FACTS_WAIT_MS) : undefined;
   let answer: DeviceFactsAnswer | null = null;
   try {
     const res = await fetchWithAuth('/devices/query/fields', { skipOrgIdInjection: true });
@@ -71,17 +74,19 @@ async function read(entry: Memory): Promise<void> {
     console.warn('[devices] reading the device facts failed; none are offered', err);
   }
   clearTimeout(timer);
-  entry.asking = false;
-  settle(entry, answer ? { waiting: false, answer } : NONE);
+  settle(entry, answer ? { waiting: false, asking: false, answer } : NONE);
 }
+
+/** A read that brought nothing is tried again on another page. */
+const triesAgain = ({ state, path }: Memory, now: string): boolean => !state.asking && !state.answer && path !== now;
 
 function ask(userId: string): void {
   const path = window.location.pathname;
   if (memory?.userId === userId) {
-    if (memory.asking || memory.state.answer || memory.path === path) return;
-    memory = { ...memory, path, asking: true };
+    if (!triesAgain(memory, path)) return;
+    memory = { userId, path, state: ASKING };
   } else {
-    memory = { userId, path, asking: true, state: WAITING };
+    memory = { userId, path, state: WAITING };
   }
   void read(memory);
 }
@@ -108,5 +113,6 @@ export function useDeviceFacts(enabled = true): DeviceFactsState {
   }, [enabled, userId]);
   if (!enabled || !userId) return NONE;
   // Another user's answer, or none asked for yet (this render's effect asks).
-  return state && memory?.userId === userId ? state : WAITING;
+  if (!state || memory?.userId !== userId) return WAITING;
+  return triesAgain(memory, window.location.pathname) ? ASKING : state;
 }
