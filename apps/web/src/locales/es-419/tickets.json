@@ -869,6 +869,7 @@
     },
     "delete": {
       "failed": "Error al eliminar. Reintentar.",
+      "notKnown": "No llegó respuesta, así que no se sabe si el ticket se eliminó. La lista se vuelve a cargar.",
       "deleted": "Ticket eliminado"
     },
     "deleteDialog": {

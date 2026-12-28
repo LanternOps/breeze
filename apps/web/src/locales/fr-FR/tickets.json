@@ -869,6 +869,7 @@
     },
     "delete": {
       "failed": "Échec de la suppression. Réessayez.",
+      "notKnown": "Aucune réponse n’est arrivée ; on ne sait donc pas si le ticket a été supprimé. La liste est rechargée.",
       "deleted": "Ticket supprimé"
     },
     "deleteDialog": {

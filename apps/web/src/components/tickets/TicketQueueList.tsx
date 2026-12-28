@@ -45,6 +45,12 @@ export function queueOptionId(ticketId: string): string {
   return `ticket-option-${ticketId}`;
 }
 
+const queueMenuId = (ticketId: string): string => `ticket-row-actions-${ticketId}`;
+
+/** Whether the keyboard focus is on the row of a ticket or on its menu button. */
+export const queueRowHasFocus = (ticketId: string): boolean =>
+  [queueOptionId(ticketId), queueMenuId(ticketId)].some((id) => document.getElementById(id)?.contains(document.activeElement) ?? false);
+
 /** Owner: initials plus name, or a dashed empty avatar for "Unassigned". The
  *  name folds to screen-reader text in a narrow list. */
 function OwnerBadge({ ticket, t }: { ticket: TicketSummary; t: TFunction }) {
@@ -138,85 +144,93 @@ function TicketQueueList({ tickets, selectedId, onSelect, onRowFocus, loading, c
     );
   }
 
+  const spanAll = { gridRow: `1 / span ${tickets.length}` };
   return (
-    <ul className="@container divide-y" role="listbox" aria-label={t('ticketQueueList.ariaLabel')} data-testid="tickets-queue">
-      {tickets.map((ticket, index) => (
-        // presentation: the listbox owns options only; the li is layout.
-        <li key={ticket.id} role="presentation" className="group relative flex items-center">
-          {/* Sibling of the row (not nested) so checkbox clicks never trigger
-              row selection. Pointer-only: out of the tab order and hidden from
-              assistive tech (a checkbox is not a valid listbox child). The row
-              carries the same state as aria-checked and `x` toggles it.
-              Hidden until row hover, keyboard focus on the row, or an active
-              selection (brief §6). */}
-          {onToggleSelect && (
-            <input
-              type="checkbox"
-              tabIndex={-1}
-              aria-hidden="true"
-              checked={bulkSelectedIds?.has(ticket.id) ?? false}
-              onChange={() => onToggleSelect(ticket.id)}
-              onClick={(e) => e.stopPropagation()}
-              disabled={selectionOff !== undefined}
-              title={selectionOff ?? t('ticketQueueList.selectTicket', { ticket: ticket.internalNumber ?? ticket.subject })}
-              data-testid={`ticket-select-${ticket.id}`}
-              className={cn(
-                'absolute left-3 top-1/2 z-10 h-4 w-4 -translate-y-1/2 cursor-pointer accent-primary transition-opacity disabled:cursor-not-allowed',
-                anyBulkSelected || bulkSelectedIds?.has(ticket.id)
-                  ? 'opacity-100'
-                  : 'opacity-0 group-hover:opacity-100 group-has-[:focus-visible]:opacity-100'
-              )}
-            />
-          )}
-          {/* role="option" + roving tabIndex + onKeyDown give the row a
-              button's focus and Enter/Space activation. Keep it free of nested
-              links: the whole row is the select target, and an anchor inside it
-              (the org name used to be one) captures clicks in the middle of the
-              row and navigates away instead of opening the ticket (#9564). The
-              workbench header carries the org record link. */}
-          <div
-            id={queueOptionId(ticket.id)}
-            role="option"
-            tabIndex={ticket.id === tabStopId ? 0 : -1}
-            aria-selected={ticket.id === selectedId}
-            aria-checked={onToggleSelect ? (bulkSelectedIds?.has(ticket.id) ?? false) : undefined}
-            onClick={() => onSelect(ticket)}
-            onFocus={() => { setFocusedId(ticket.id); onRowFocus?.(ticket); }}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault();
-                onSelect(ticket);
-                return;
-              }
-              onRowArrowKey(e, index);
-            }}
-            data-testid={`ticket-row-${ticket.id}`}
-            className={cn(
-              // Narrow list: the owner / SLA / age cluster drops under the two
-              // text lines so the subject keeps the row's width.
-              'flex min-w-0 flex-1 cursor-pointer flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-left hover:bg-muted/50 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary @xl:flex-nowrap',
-              onToggleSelect && 'pl-9', // reserve the checkbox gutter
-              ticket.id === selectedId && 'bg-primary/10 hover:bg-primary/10' // active row; brand tint reserved for it
+    <div className="@container grid grid-cols-[minmax(0,1fr)_auto]">
+      <ul className="col-start-1 grid grid-cols-1 grid-rows-subgrid divide-y" style={spanAll} role="listbox" aria-label={t('ticketQueueList.ariaLabel')} data-testid="tickets-queue">
+        {tickets.map((ticket, index) => (
+          // presentation: the listbox owns options only; the li is layout.
+          <li key={ticket.id} role="presentation" className="group relative flex items-center">
+            {/* Sibling of the row (not nested) so checkbox clicks never trigger
+                row selection. Pointer-only: out of the tab order and hidden from
+                assistive tech (a checkbox is not a valid listbox child). The row
+                carries the same state as aria-checked and `x` toggles it.
+                Hidden until row hover, keyboard focus on the row, or an active
+                selection (brief §6). */}
+            {onToggleSelect && (
+              <input
+                type="checkbox"
+                tabIndex={-1}
+                aria-hidden="true"
+                checked={bulkSelectedIds?.has(ticket.id) ?? false}
+                onChange={() => onToggleSelect(ticket.id)}
+                onClick={(e) => e.stopPropagation()}
+                disabled={selectionOff !== undefined}
+                title={selectionOff ?? t('ticketQueueList.selectTicket', { ticket: ticket.internalNumber ?? ticket.subject })}
+                data-testid={`ticket-select-${ticket.id}`}
+                className={cn(
+                  'absolute left-3 top-1/2 z-10 h-4 w-4 -translate-y-1/2 cursor-pointer accent-primary transition-opacity disabled:cursor-not-allowed',
+                  anyBulkSelected || bulkSelectedIds?.has(ticket.id)
+                    ? 'opacity-100'
+                    : 'opacity-0 group-hover:opacity-100 group-has-[:focus-visible]:opacity-100'
+                )}
+              />
             )}
-          >
-            <div className="min-w-0 flex-1 basis-full @xl:basis-0">
-              <TicketRowSummary ticket={ticket} config={config} hideOrg={hideOrg} />
+            {/* role="option" + roving tabIndex + onKeyDown give the row a
+                button's focus and Enter/Space activation. Keep it free of nested
+                links: the whole row is the select target, and an anchor inside it
+                (the org name used to be one) captures clicks in the middle of the
+                row and navigates away instead of opening the ticket (#9564). The
+                workbench header carries the org record link. */}
+            <div
+              id={queueOptionId(ticket.id)}
+              role="option"
+              tabIndex={ticket.id === tabStopId ? 0 : -1}
+              aria-selected={ticket.id === selectedId}
+              aria-checked={onToggleSelect ? (bulkSelectedIds?.has(ticket.id) ?? false) : undefined}
+              onClick={() => onSelect(ticket)}
+              onFocus={() => { setFocusedId(ticket.id); onRowFocus?.(ticket); }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  onSelect(ticket);
+                  return;
+                }
+                onRowArrowKey(e, index);
+              }}
+              data-testid={`ticket-row-${ticket.id}`}
+              className={cn(
+                // Narrow list: the owner / SLA / age cluster drops under the two
+                // text lines so the subject keeps the row's width.
+                'flex min-w-0 flex-1 cursor-pointer flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-left hover:bg-muted/50 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary @xl:flex-nowrap',
+                onToggleSelect && 'pl-9', // reserve the checkbox gutter
+                ticket.id === selectedId && 'bg-primary/10 hover:bg-primary/10' // active row; brand tint reserved for it
+              )}
+            >
+              <div className="min-w-0 flex-1 basis-full @xl:basis-0">
+                <TicketRowSummary ticket={ticket} config={config} hideOrg={hideOrg} />
+              </div>
+              <div className="flex shrink-0 items-center gap-3 text-xs">
+                <OwnerBadge ticket={ticket} t={t} />
+                <span className="flex min-w-[4.5rem] justify-end"><SlaChip ticket={ticket} /></span>
+                <span
+                  className="w-24 whitespace-nowrap text-right tabular-nums text-muted-foreground"
+                  title={t('ticketQueueList.ageTitle', { created: formatDateTime(ticket.createdAt), updated: formatDateTime(ticket.updatedAt) })}
+                  data-testid={`ticket-age-${ticket.id}`}
+                >
+                  {formatLastSeen(ticket.createdAt)}
+                </span>
+              </div>
             </div>
-            <div className="flex shrink-0 items-center gap-3 text-xs">
-              <OwnerBadge ticket={ticket} t={t} />
-              <span className="flex min-w-[4.5rem] justify-end"><SlaChip ticket={ticket} /></span>
-              <span
-                className="w-24 whitespace-nowrap text-right tabular-nums text-muted-foreground"
-                title={t('ticketQueueList.ageTitle', { created: formatDateTime(ticket.createdAt), updated: formatDateTime(ticket.updatedAt) })}
-                data-testid={`ticket-age-${ticket.id}`}
-              >
-                {formatLastSeen(ticket.createdAt)}
-              </span>
-            </div>
-          </div>
-          {/* Beside the row, as the checkbox is: a press here never opens the ticket. */}
-          {rowActions && (
-            <div className="shrink-0 px-1">
+          </li>
+        ))}
+      </ul>
+      {/* Beside the listbox, which may own options only; the shared rows of the
+          grid keep each menu in line with its ticket. */}
+      {rowActions && (
+        <div className="col-start-2 grid grid-rows-subgrid divide-y" style={spanAll}>
+          {tickets.map((ticket) => (
+            <div key={ticket.id} id={queueMenuId(ticket.id)} className="flex items-center px-1">
               <ActionMenu
                 label={t('common:list.row.menuLabel', { name: ticketDisplayNumber(ticket) })}
                 items={rowActions(ticket)}
@@ -227,10 +241,10 @@ function TicketQueueList({ tickets, selectedId, onSelect, onRowFocus, loading, c
                 onOpenChange={(open) => { if (open) { setFocusedId(ticket.id); onRowFocus?.(ticket); } }}
               />
             </div>
-          )}
-        </li>
-      ))}
-    </ul>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
 

@@ -17,8 +17,10 @@ const OPEN_STATUSES: readonly TicketStatus[] = ['new', 'open', 'pending', 'on_ho
 const CLOSED_STATUSES: readonly TicketStatus[] = ['resolved', 'closed'];
 export const STATUS_ORDER: readonly TicketStatus[] = [...OPEN_STATUSES, ...CLOSED_STATUSES];
 
-/** The statuses `tab` lists. The endpoint takes a status in place of the tab's own, so the filter may not name another. */
-const statusesOn = (tab: Tab): readonly TicketStatus[] => (tab === 'closed' ? CLOSED_STATUSES : tab === 'archived' ? STATUS_ORDER : OPEN_STATUSES);
+/** The statuses `tab` lists. The endpoint takes a status in place of the tab's own, so the filter may not name another.
+ *  Asked for unread replies, an open tab lists every status: a reply leaves a resolved ticket resolved. */
+const statusesOn = (tab: Tab, unreadReplies: boolean): readonly TicketStatus[] =>
+  (tab === 'closed' ? CLOSED_STATUSES : tab === 'archived' || unreadReplies ? STATUS_ORDER : OPEN_STATUSES);
 
 const isFlag = (field: unknown): boolean => (FLAG_FIELDS as readonly unknown[]).includes(field);
 
@@ -43,6 +45,7 @@ export function ticketFilterSupports(t: Translate, tab: Tab): FilterSupports {
     const unsupported: Array<{ path: number[]; reason: string }> = [];
     const refuse = (path: number[], reason: string) => unsupported.push({ path, reason });
     const seen = new Set<string>();
+    const unreadReplies = filter.conditions.some((entry) => !isGroup(entry) && entry.field === 'unreadReplies' && isSendable(entry));
     const walk = (entry: Entry, path: number[], nested: boolean): void => {
       if (isGroup(entry)) entry.conditions.forEach((c, i) => walk(c, [...path, i], true));
       else if (nested) refuse(path, t('tickets:ticketFilters.refused.nested'));
@@ -51,7 +54,7 @@ export function ticketFilterSupports(t: Translate, tab: Tab): FilterSupports {
         seen.add(entry.field);
         if (!isSendable(entry)) refuse(path, t('tickets:ticketFilters.refused.notHere'));
         else if (entry.field === 'assignee' && tabSetsAssignee(tab)) refuse(path, t('tickets:ticketsPage.assigneeLockedTitle'));
-        else if (entry.field === 'status' && !(statusesOn(tab) as readonly unknown[]).includes(entry.value)) refuse(path, t('tickets:ticketFilters.refused.statusNotInTab'));
+        else if (entry.field === 'status' && !(statusesOn(tab, unreadReplies) as readonly unknown[]).includes(entry.value)) refuse(path, t('tickets:ticketFilters.refused.statusNotInTab'));
       }
     };
     filter.conditions.forEach((entry, i) => walk(entry, [i], isAnyOf(filter)));

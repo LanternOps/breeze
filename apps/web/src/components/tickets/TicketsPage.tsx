@@ -16,7 +16,7 @@ import { navigateTo } from '@/lib/navigation';
 import { OverflowTabs, type OverflowTab } from '../shared/OverflowTabs';
 import { loginPathWithNext } from '../../lib/authScope';
 import { useIsOrganizationScope } from '../../lib/partnerOnlyFeatures';
-import TicketQueueList, { queueOptionId } from './TicketQueueList';
+import TicketQueueList, { queueOptionId, queueRowHasFocus } from './TicketQueueList';
 import TicketArchivedList from './TicketArchivedList';
 import TicketWorkbench from './TicketWorkbench';
 import InboundReviewQueue from './InboundReviewQueue';
@@ -927,26 +927,34 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
   // Delete one ticket from its row (tickets:manage). The next row takes its place and the keyboard focus.
   const deleteRow = async (target: TicketSummary) => {
     setDeletingIds((prev) => new Set(prev).add(target.id));
+    const outcome = watchOutcome();
     try {
       await runAction({
         request: () => fetchWithAuth(`/tickets/${target.id}`, { method: 'DELETE' }),
         errorFallback: t('ticketWorkbench.delete.failed'),
+        parseSuccess: requireApiAnswer,
+        suppressErrorToast: outcome.suppressErrorToast,
         successMessage: t('ticketWorkbench.delete.deleted'),
         onUnauthorized: () => void navigateTo(loginPathWithNext(), { replace: true })
       });
     } catch (err) {
-      if (!(err instanceof ActionError)) showToast({ type: 'error', message: t('ticketWorkbench.delete.failed') });
+      if (err instanceof ActionError && err.status === 401) return;
+      if (!outcome.saidNotKnown(t('ticketWorkbench.delete.notKnown')) && !(err instanceof ActionError)) {
+        showToast({ type: 'error', message: t('ticketWorkbench.delete.failed') });
+      }
+      // It may be gone all the same: deleted by somebody else, or the answer was lost.
+      setPaneRefresh((n) => n + 1);
+      refreshNow();
       return;
     } finally {
       setDeletingIds((prev) => new Set([...prev].filter((id) => id !== target.id)));
     }
     // It may have been opened meanwhile.
     onWorkbenchDeleted(target.id);
-    const gone = document.getElementById(queueOptionId(target.id))?.parentElement;
     const place = ticketsRef.current.findIndex((tk) => tk.id === target.id);
     const rest = ticketsRef.current.filter((tk) => tk.id !== target.id);
     const next = rest[Math.min(Math.max(place, 0), rest.length - 1)] ?? null;
-    const takeFocus = gone?.contains(document.activeElement) ?? false;
+    const takeFocus = queueRowHasFocus(target.id);
     flushSync(() => {
       setTickets(rest);
       setBulkSelectedIds((prev) => new Set([...prev].filter((id) => id !== target.id)));

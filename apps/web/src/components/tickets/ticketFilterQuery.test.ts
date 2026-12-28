@@ -109,6 +109,18 @@ describe('ticketFilterSupports', () => {
     }
   });
 
+  // With unread replies asked for, the endpoint does not narrow an open tab to open tickets.
+  it.each(['open', 'mine', 'unassigned', 'breaching'] as const)('on %s, unread replies can be narrowed to any status', (tab) => {
+    for (const status of ['open', 'resolved', 'closed']) {
+      expect(reasons(tab, all(is('unreadReplies', true), is('status', status))), status).toEqual([]);
+      expect(reasons(tab, all(is('status', status), is('unreadReplies', true))), status).toEqual([]);
+    }
+  });
+
+  it('on the closed tab, unread replies do not add the open statuses', () => {
+    expect(reasons('closed', all(is('unreadReplies', true), is('status', 'open')))).toEqual(['1: tickets:ticketFilters.refused.statusNotInTab']);
+  });
+
   it.each([
     ['a status that is not one', is('status', 'snoozed')],
     ['a device that is no id', is('device', 'WS-01')],

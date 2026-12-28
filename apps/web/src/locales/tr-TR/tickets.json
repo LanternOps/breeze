@@ -869,6 +869,7 @@
     },
     "delete": {
       "failed": "Silinemedi. Tekrar dene.",
+      "notKnown": "Yanıt gelmedi, bu yüzden biletin silinip silinmediği bilinmiyor. Liste yeniden yükleniyor.",
       "deleted": "Bilet silindi"
     },
     "deleteDialog": {

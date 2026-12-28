@@ -869,6 +869,7 @@
     },
     "delete": {
       "failed": "Eliminazione non riuscita. Riprova.",
+      "notKnown": "Non è arrivata alcuna risposta, quindi non si sa se il ticket è stato eliminato. L'elenco viene ricaricato.",
       "deleted": "Ticket eliminato"
     },
     "deleteDialog": {

@@ -869,6 +869,7 @@
     },
     "delete": {
       "failed": "Falha ao excluir. Tente novamente.",
+      "notKnown": "Nenhuma resposta chegou, então não se sabe se o chamado foi excluído. A lista é carregada novamente.",
       "deleted": "Chamado excluído"
     },
     "deleteDialog": {

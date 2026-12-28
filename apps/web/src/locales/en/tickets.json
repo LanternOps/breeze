@@ -869,6 +869,7 @@
     },
     "delete": {
       "failed": "Delete failed. Retry.",
+      "notKnown": "No answer came back, so it is not known whether the ticket was deleted. The list is loaded again.",
       "deleted": "Ticket deleted"
     },
     "deleteDialog": {

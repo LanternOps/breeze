@@ -1001,6 +1001,34 @@ describe('status and device', () => {
     expect(choices).toEqual(['Resolved', 'Closed']);
   });
 
+  it('narrows unread replies on an open tab to the resolved tickets it lists', async () => {
+    open(`/tickets#${filtersParam({ unreadReplies: true })}`);
+    await board();
+    addFilter('status');
+    fireEvent.click(chip('status')!);
+    const choices = [...screen.getByTestId<HTMLSelectElement>('value-enum-select').options].map((o) => o.text);
+    expect(choices).toContain('Resolved');
+    go(`#${filtersParam({ unreadReplies: true, status: 'resolved' })}`);
+    await waitFor(() => expect(lastQuery()).toBe('statusGroup=open&status=resolved&unreadReplies=true'));
+    expect(screen.queryByText('This tab has no tickets with that status')).toBeNull();
+  });
+
+  it('a link whose device is no id can be corrected from the device list', async () => {
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (!url.startsWith('/devices/options')) return base(input, init);
+      if (url.includes('WS-OLD')) return json({ error: 'Invalid includeIds' }, 400);
+      return json({ data: [{ id: DEVICE, hostname: 'WS-01', displayName: null, status: 'online', osType: 'windows', orgId: 'org-1', siteId: 's-1' }], page: { nextCursor: null, returned: 1, total: 1, hasMore: false, observedAt: '2026-08-24T00:00:00.000Z' } });
+    });
+    open(`/tickets#${filtersParam({ device: 'WS-OLD' })}`);
+    await waitFor(() => expect(chip('device')).toBeInTheDocument());
+    fireEvent.click(chip('device')!);
+    fireEvent.click(await screen.findByRole('radio', { name: /WS-01/ }));
+    fireEvent.click(screen.getByTestId('tickets-filter-bar-chip-device-apply'));
+    await waitFor(() => expect(lastQuery()).toBe(`statusGroup=open&deviceId=${DEVICE}`));
+  });
+
   it('on a tab without that status, loads nothing and offers to remove only the status', async () => {
     open(`/tickets#${filtersParam({ status: 'pending', priority: 'high' })}`);
     await board();

@@ -119,6 +119,26 @@ describe('the row menu', () => {
     await waitFor(() => expect(screen.queryByTestId('ticket-workbench-mock')).toBeNull());
   });
 
+  it.each([
+    ['somebody else deleted it before', 404, { error: 'Ticket not found' }, 'error', /Ticket not found/],
+    ['the answer is lost', 502, null, 'warning', 'No answer came back, so it is not known whether the ticket was deleted. The list is loaded again.'],
+  ])('reads the list again when %s', async (_why, status, body, type, message) => {
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input, init) => {
+      if ((init as RequestInit | undefined)?.method !== 'DELETE') return base(input, init);
+      rows = [ticket(2)];
+      return json(body, status);
+    });
+    pick(await openMenu(), 'Delete ticket');
+    fireEvent.click(screen.getByTestId('tickets-row-delete-confirm'));
+    await waitFor(() => expect(screen.queryByTestId('ticket-row-tk-1')).toBeNull());
+    expect(screen.getByTestId('ticket-row-tk-2')).toBeInTheDocument();
+    expect(calls('DELETE')).toEqual(['/tickets/tk-1']);
+    expect(vi.mocked(showToast).mock.calls.map(([toast]) => toast)).toEqual([
+      expect.objectContaining({ type, message: typeof message === 'string' ? message : expect.stringMatching(message) }),
+    ]);
+  });
+
   it('gives the focus to the heading once the last row is deleted', async () => {
     rows = [ticket(1)];
     pick(await openMenu(), 'Delete ticket');
@@ -164,8 +184,12 @@ describe('the row menu', () => {
     expect(dialog).toHaveTextContent('Ticket 1');
     expect(calls('DELETE')).toEqual([]);
     const confirm = screen.getByTestId('tickets-row-delete-confirm');
-    fireEvent.click(confirm);
-    fireEvent.click(confirm);
+    // Both land before the dialog can close.
+    act(() => {
+      confirm.click();
+      expect(confirm).toBeInTheDocument();
+      confirm.click();
+    });
     await waitFor(() => expect(screen.queryByTestId('ticket-row-tk-1')).toBeNull());
     expect(calls('DELETE')).toEqual(['/tickets/tk-1']);
     expect(showToast).toHaveBeenCalledWith({ type: 'success', message: 'Ticket deleted' });

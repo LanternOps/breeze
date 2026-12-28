@@ -869,6 +869,7 @@
     },
     "delete": {
       "failed": "Das Löschen ist fehlgeschlagen. Wiederholen.",
+      "notKnown": "Es kam keine Antwort, daher ist nicht bekannt, ob das Ticket gelöscht wurde. Die Liste wird neu geladen.",
       "deleted": "Ticket gelöscht"
     },
     "deleteDialog": {
