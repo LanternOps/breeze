@@ -39,8 +39,8 @@
     "alerts": "Uyarılar",
     "analytics": "Analitik",
     "approvals": "Eylem Onayları",
-    "auditBaselinesDetail": "Denetim Referans Noktası",
-    "auditBaselines": "Denetim Referans Noktaları",
+    "auditBaselinesDetail": "Uyumluluk Esası",
+    "auditBaselines": "Uyumluluk Esasları",
     "audit": "Denetim İzi",
     "auth": "Giriş yapın veya hesap oluşturun",
     "authConnectSso": "Girişinizi bağlayın",
@@ -49,7 +49,7 @@
     "jobsDetail": "İşi Düzenle",
     "jobs": "İşler",
     "jobsNew": "Yeni İş",
-    "backup": "Yedekleme",
+    "backup": "Cihaz Yedekleme",
     "billingInvoices": "Faturalar",
     "billingInvoicesDetail": "Fatura",
     "billingQuotes": "Teklifler",
@@ -334,7 +334,7 @@
   },
   "settingsConnectedAppsPage": {
     "heading": "Bağlı uygulamalar",
-    "description": "OAuth üzerinden kiracınıza erişim yetkisi verilen AI istemcileri. Erişimi istediğiniz zaman iptal edin — uygulamanın belirteci 10 dakika içinde reddedilir."
+    "description": "OAuth üzerinden iş ortağınızın verilerine erişim yetkisi verilen AI istemcileri. Erişimi istediğiniz zaman iptal edin — uygulamanın belirteci 10 dakika içinde reddedilir."
   },
   "settingsOrganizationBillingPage": {
     "backLink": "← Organizasyon ayarları",
@@ -342,7 +342,6 @@
     "description": "Bu organizasyonun faturalarında kullanılan vergi kimliği ve fatura adresi."
   },
   "alertsCorrelationsPage": {
-    "heading": "Uyarı Korelasyonları",
     "description": "Gruplandırılmış uyarı olaylarını, paylaşılan kanıtları ve talep üzerine kök neden analizini (RCA) inceleyin."
   },
   "reportsBuilderPage": {
@@ -382,8 +381,5 @@
   "maturity": {
     "beta": "Beta",
     "betaDisclaimer": "Bu özellik beta aşamasındadır. Çalışır, ancak değişebilir ve her yapılandırmada test edilmemiştir."
-  },
-  "breadcrumbs": {
-    "alertsDelivery": "Teslimat"
   }
 }

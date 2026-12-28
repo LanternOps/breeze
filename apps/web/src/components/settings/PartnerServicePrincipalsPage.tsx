@@ -10,6 +10,7 @@ import { formatNumber } from '@/lib/i18n/format';
 import { handleActionError, runAction } from '../../lib/runAction';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { Dialog } from '../shared/Dialog';
+import { PageHeader } from '../shared/PageHeader';
 import { useListFocus } from '../shared/list/useListFocus';
 import MissingFieldsHint from '../shared/MissingFieldsHint';
 import { LoadErrorState } from '../shared/states/LoadErrorState';
@@ -132,7 +133,10 @@ export default function PartnerServicePrincipalsPage() {
   const { can } = usePermissions();
   const canManage = can('organizations', 'write') && canManagePartnerWide;
   const [principals, setPrincipals] = useState<Principal[]>([]);
+  // Only the first load replaces the page; a later one leaves the list where it is.
   const [loading, setLoading] = useState(true);
+  const [loaded, setLoaded] = useState(false);
+  const requestRef = useRef(0);
   const [loadError, setLoadError] = useState<LoadError | null>(null);
   const [editing, setEditing] = useState<Principal | 'new' | null>(null);
   const [draft, setDraft] = useState<PrincipalDraft>(EMPTY_DRAFT);
@@ -182,21 +186,25 @@ export default function PartnerServicePrincipalsPage() {
   );
 
   const load = useCallback(async () => {
+    const request = ++requestRef.current;
     setLoading(true);
     setLoadError(null);
     try {
       const response = await fetchWithAuth('/partner-service-principals');
+      if (request !== requestRef.current) return;
       if (response.status === 401) {
         UNAUTHORIZED();
         return;
       }
       if (!response.ok) throw loadErrorFromStatus(response.status, await response.json().catch(() => null));
       const body = await response.json() as { data?: Principal[] };
+      if (request !== requestRef.current) return;
       setPrincipals(body.data ?? []);
+      setLoaded(true);
     } catch (err) {
-      setLoadError(loadErrorFromThrown(err));
+      if (request === requestRef.current) setLoadError(loadErrorFromThrown(err));
     } finally {
-      setLoading(false);
+      if (request === requestRef.current) setLoading(false);
     }
   }, []);
 
@@ -219,7 +227,16 @@ export default function PartnerServicePrincipalsPage() {
       : issueBlocked(principal);
 
   const closeReveal = () => { setNewKey(null); setCopied(false); setCopyFailed(false); };
-  const openIssue = (principal: Principal) => {
+  // The button that asked for the key is off while the key is shown, so the
+  // window cannot give the focus back to it by itself.
+  const issueOpener = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => {
+    if (newKey !== null || !issueOpener.current) return;
+    if (document.activeElement === document.body) issueOpener.current.focus();
+    issueOpener.current = null;
+  }, [newKey]);
+  const openIssue = (principal: Principal, opener: HTMLButtonElement) => {
+    issueOpener.current = opener;
     setIssueTarget(principal);
     setKeyName('');
     setKeyExpiresAt('');
@@ -334,6 +351,7 @@ export default function PartnerServicePrincipalsPage() {
     // A second rotate of the same key would hit an already-rotated key.
     if (keyBusy) return;
     setRotatingKeyId(key.id);
+    issueOpener.current = null;
     try {
       const rotated = await runAction<{ key: string }>({
         request: () => fetchWithAuth(`/partner-service-principals/${principal.id}/keys/${key.id}/rotate`, { method: 'POST' }),
@@ -413,19 +431,26 @@ export default function PartnerServicePrincipalsPage() {
   // Only Done closes it: the key cannot be shown again.
   const keyReveal = newKey && <Dialog open onClose={() => {}} title={t('partnerServicePrincipals.copyNow')} labelledBy="key-reveal-title" className="space-y-4 p-6"><h2 id="key-reveal-title" className="font-semibold">{t('partnerServicePrincipals.copyNow')}</h2><p className="text-sm text-muted-foreground">{t('partnerServicePrincipals.oneTimeWarning')}</p><pre className="select-all overflow-x-auto rounded bg-muted p-3 text-sm">{newKey}</pre>{copyFailed && <p role="alert" className="text-sm text-destructive">{t('partnerServicePrincipals.copyFailed')}</p>}<div className="flex justify-end gap-2"><button data-testid="copy-key" className="inline-flex items-center gap-1.5 rounded border px-3 py-2" onClick={() => void copyKey()}>{copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}{copied ? t('partnerServicePrincipals.copied') : t('partnerServicePrincipals.copy')}</button><button data-testid="close-key-reveal" className="rounded bg-primary px-3 py-2 text-primary-foreground" onClick={closeReveal}>{t('partnerServicePrincipals.done')}</button></div></Dialog>;
 
-  if (loading || loadError) {
+  const failure = loadError && !loading
+    ? <LoadErrorState error={loadError} onRetry={() => void load()} title={t('partnerServicePrincipals.loadFailed')} testId="service-principals-error" />
+    : null;
+
+  if (!loaded) {
     return <div ref={focusRoot}><StateRegion label={t('partnerServicePrincipals.title')}>
-      {loadError && !loading
-        ? <LoadErrorState error={loadError} onRetry={() => void load()} title={t('partnerServicePrincipals.loadFailed')} testId="service-principals-error" />
+      {failure
+        ? failure
         : <p role="status" data-state-loading="" className="py-10 text-center text-muted-foreground">{t('partnerServicePrincipals.loading')}</p>}
     </StateRegion>{keyReveal}</div>;
   }
 
   return <div ref={focusRoot}><StateRegion label={t('partnerServicePrincipals.title')}><div className="space-y-6" data-testid="partner-service-principals-page">
-    <div className="flex items-start justify-between gap-4">
-      <div><h1 className="text-xl font-semibold">{t('partnerServicePrincipals.title')}</h1><p className="text-sm text-muted-foreground">{t('partnerServicePrincipals.description')}</p></div>
-      {canManage && <button data-testid="create-principal" className="rounded bg-primary px-4 py-2 text-sm text-primary-foreground" onClick={openCreate}>{t('partnerServicePrincipals.create')}</button>}
-    </div>
+    <PageHeader
+      title={t('partnerServicePrincipals.title')}
+      description={t('partnerServicePrincipals.description')}
+      actions={canManage && <button data-testid="create-principal" className="rounded bg-primary px-4 py-2 text-sm text-primary-foreground" onClick={openCreate}>{t('partnerServicePrincipals.create')}</button>}
+    />
+
+    {failure}
 
     {principals.length === 0 && <p className="rounded border p-6 text-center text-muted-foreground">{t('partnerServicePrincipals.empty')}</p>}
     {principals.map((principal) => <section key={principal.id} data-focus-row={principal.id} className="rounded-lg border bg-card p-5">
@@ -448,7 +473,7 @@ export default function PartnerServicePrincipalsPage() {
           <button data-testid={`edit-principal-${principal.id}`} className="rounded border px-3 py-1.5 text-sm" onClick={() => openEdit(principal)}>{t('partnerServicePrincipals.edit')}</button>
           {principal.status === 'active' && <button data-testid={`disable-principal-${principal.id}`} className="rounded border px-3 py-1.5 text-sm" onClick={() => setQuestion({ action: 'disable', principal })}>{t('partnerServicePrincipals.disable')}</button>}
           {principal.status === 'disabled' && <span title={isOwner(principal) ? undefined : t('partnerServicePrincipals.ownerOnlyEnableTooltip', { owner: ownerName(principal) })}><button data-testid={`enable-principal-${principal.id}`} disabled={!isOwner(principal)} className="rounded border px-3 py-1.5 text-sm disabled:cursor-not-allowed disabled:opacity-50" onClick={() => void setPrincipalStatus(principal, 'active')}>{t('partnerServicePrincipals.enable')}</button></span>}
-          <span title={issueBlocked(principal)}><button data-testid={`issue-key-${principal.id}`} disabled={issueBlocked(principal) !== undefined || keyBusy} className="rounded border px-3 py-1.5 text-sm disabled:cursor-not-allowed disabled:opacity-50" onClick={() => openIssue(principal)}>{t('partnerServicePrincipals.issueKey')}</button></span>
+          <span title={issueBlocked(principal)}><button data-testid={`issue-key-${principal.id}`} disabled={issueBlocked(principal) !== undefined || keyBusy} className="rounded border px-3 py-1.5 text-sm disabled:cursor-not-allowed disabled:opacity-50" onClick={(event) => openIssue(principal, event.currentTarget)}>{t('partnerServicePrincipals.issueKey')}</button></span>
         </div>}
       </div>
       <div className="mt-4 overflow-x-auto"><table className="w-full text-sm"><thead><tr className="border-b text-left"><th className="whitespace-nowrap py-2 pr-4">{t('partnerServicePrincipals.keyName')}</th><th className="whitespace-nowrap pr-4">{t('partnerServicePrincipals.prefix')}</th><th className="whitespace-nowrap pr-4">{t('partnerServicePrincipals.status')}</th><th className="whitespace-nowrap pr-4">{t('partnerServicePrincipals.expiry')}</th><th className="whitespace-nowrap pr-4">{t('partnerServicePrincipals.lastUsed')}</th><th className="whitespace-nowrap pr-4">{t('partnerServicePrincipals.rateLimit')}</th>{canManage && <th className="whitespace-nowrap text-right">{t('partnerServicePrincipals.actions')}</th>}</tr></thead><tbody>

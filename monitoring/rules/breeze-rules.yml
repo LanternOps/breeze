@@ -230,6 +230,17 @@ groups:
           summary: "Redis memory usage is high"
           description: "Redis is using {{ $value | humanizePercentage }} of available memory"
 
+      # A lost schedule comes back by itself within a minute. 15m, because during
+      # an update a schedule can be left to the process that replaces it for 10m.
+      - alert: BreezeRecurringJobsMissing
+        expr: breeze_job_schedules_missing > 0
+        for: 15m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $value }} recurring job(s) do not run on {{ $labels.instance }}"
+          description: "Redis does not have them, and {{ $labels.instance }} ({{ $labels.job }}) could not register them again. Its log names them in the line with [CRITICAL] [jobSchedulerLoss]. Check that Redis accepts writes (memory, permissions), then restart the process."
+
       - alert: PostgresDown
         expr: up{job="postgres"} == 0
         for: 2m

@@ -142,7 +142,7 @@
         "alsoNotified": "Também notificados:",
         "removeChannel": "Parar de notificar {{name}}"
       },
-      "meaning": "Só conta como falha uma ação que não pode ser iniciada ou enviada; uma ação ignorada por causa de uma janela de manutenção, de um sistema incompatível ou de uma versão já atual não conta, e o que uma ação faz depois no dispositivo não interrompe nada e não notifica ninguém."
+      "meaning": "Só conta como falha uma ação que não pode ser iniciada ou enviada; uma ação ignorada por causa de um dispositivo offline (com a opção Ignorar), de uma janela de manutenção, de um sistema incompatível ou de uma versão já atual não conta, e o que uma ação faz depois no dispositivo não interrompe nada e não notifica ninguém. Quando um dispositivo offline é deixado de fora com a opção Ignorar, as ações restantes só são executadas nesse dispositivo com Continuar."
     },
     "actions": {
       "saveAutomation": "Salvar job",
@@ -184,7 +184,7 @@
       }
     },
     "hints": {
-      "whenOffline": "O trabalho na fila aguarda o dispositivo e é executado na próxima conexão, ou expira após 7 dias. Ignorar faz a etapa falhar imediatamente."
+      "whenOffline": "O trabalho na fila aguarda o dispositivo e é executado na próxima conexão, ou expira após 7 dias. Ignorar deixa o dispositivo de fora: a etapa é registrada como ignorada, não como falha. Com Interromper execução ou Parar e notificar, as ações seguintes também são ignoradas nesse dispositivo; com Continuar, elas ainda são executadas."
     },
     "placeholders": {
       "name": "Verificação diária de manutenção",

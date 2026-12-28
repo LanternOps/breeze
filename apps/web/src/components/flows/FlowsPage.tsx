@@ -17,6 +17,7 @@ import { flowFilterFields, flowFilterSupports, flowQuickFilters, flowStatusOf, o
 import { useFlowListActions } from './flowListActions';
 import { FlowsUnavailable } from './FlowsUnavailable';
 import { useListFocus } from './useListFocus';
+import { TabIntro } from '../shared/TabIntro';
 
 /** `read` is not sent: another number is another read of the same rows. */
 type FlowQuery = { limit: number; offset: number; status?: FlowStatus; read: number };
@@ -192,21 +193,9 @@ export default function FlowsPage() {
   }
 
   return (
-    <div className="space-y-4 p-4" data-testid="flows-page">
-      <header className="flex flex-wrap items-start justify-between gap-2">
-        <div>
-          <h1 className="flex items-center gap-2 text-xl font-semibold">
-            {t('title')}
-            <span
-              data-testid="flows-preview-tag"
-              className="rounded border px-1.5 py-0.5 text-xs font-medium text-muted-foreground"
-            >
-              {t('common:nav.previewTag')}
-            </span>
-          </h1>
-          <p className="max-w-2xl text-sm text-muted-foreground">{t('subtitle')}</p>
-        </div>
-        <div className="flex flex-wrap items-center gap-3">
+    <div className="space-y-6" data-testid="flows-page">
+      <TabIntro actions={(
+        <>
           <a className="text-sm text-primary hover:underline" href="/settings/flow-limits" data-testid="flows-limits-link">
             {t('usage.limitsLink')}
           </a>
@@ -219,8 +208,10 @@ export default function FlowsPage() {
               {t('flowEditor.titleNew')}
             </a>
           )}
-        </div>
-      </header>
+        </>
+      )}>
+        {t('subtitle')}
+      </TabIntro>
 
       {notice}
 

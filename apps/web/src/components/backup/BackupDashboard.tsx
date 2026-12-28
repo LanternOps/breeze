@@ -33,6 +33,7 @@ import { usePermissions } from '@/lib/permissions';
 import { mayReadTab } from './backupTabAccess';
 import AccessDenied from '../shared/AccessDenied';
 import { OrgRequiredGate } from '../shared/OrgRequiredGate';
+import { PageHeader } from '../shared/PageHeader';
 import { OrgRequiredState } from '../shared/OrgRequiredState';
 import FeatureGate from '../shared/FeatureGate';
 import { useFeatureAvailable } from '../../lib/featureMaturity';
@@ -584,6 +585,7 @@ function BackupAllOrganizations() {
 // the gate resolves loading/error/empty/fleet before the data component — with
 // all its fetch effects — ever mounts without an org.
 export default function BackupDashboard() {
+  const { t } = useTranslation(['backup', 'common']);
   const scope = useOrgScope();
   // A link to a tab still means that tab once an organization is chosen from the
   // view of all. Registered here, because the choice changes the view before the
@@ -600,12 +602,17 @@ export default function BackupDashboard() {
   // which would hide the very view all-organizations mode exists to show. The
   // fleet view needs no org — and /backup/dashboard and /backup/usage-history
   // both 400 without one — so it is resolved before the gate.
-  if (scope.status === 'resolved' && scope.scope === 'all') {
-    return <BackupAllOrganizations />;
-  }
   return (
-    <OrgRequiredGate>
-      <BackupDashboardInner />
-    </OrgRequiredGate>
+    <div className="space-y-6">
+      {/* Named as in the menu. The same on every tab and in every state, so that the tabs never move. */}
+      <PageHeader testId="backup-header" title={t('common:nav.deviceBackup')} />
+      {scope.status === 'resolved' && scope.scope === 'all' ? (
+        <BackupAllOrganizations />
+      ) : (
+        <OrgRequiredGate>
+          <BackupDashboardInner />
+        </OrgRequiredGate>
+      )}
+    </div>
   );
 }

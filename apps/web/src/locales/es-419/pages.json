@@ -39,8 +39,8 @@
     "alerts": "Alertas",
     "analytics": "Analítica",
     "approvals": "Aprobaciones de acciones",
-    "auditBaselinesDetail": "Línea base de auditoría",
-    "auditBaselines": "Líneas base de auditoría",
+    "auditBaselinesDetail": "Línea base de cumplimiento",
+    "auditBaselines": "Líneas base de cumplimiento",
     "audit": "Pista de auditoría",
     "auth": "Inicia sesión o crea una cuenta",
     "authConnectSso": "Conecta tu acceso",
@@ -49,7 +49,7 @@
     "jobsDetail": "Editar trabajo",
     "jobs": "Trabajos",
     "jobsNew": "Nuevo trabajo",
-    "backup": "Copia de seguridad",
+    "backup": "Respaldo de dispositivos",
     "billingInvoices": "Facturas",
     "billingInvoicesDetail": "Factura",
     "billingQuotes": "Cotizaciones",
@@ -334,7 +334,7 @@
   },
   "settingsConnectedAppsPage": {
     "heading": "Aplicaciones conectadas",
-    "description": "Clientes de IA que han sido autorizados para acceder a tu tenant mediante OAuth. Revoca el acceso en cualquier momento: el token de la aplicación será rechazado en un plazo de 10 minutos."
+    "description": "Clientes de IA autorizados para acceder a los datos de tu partner mediante OAuth. Revoca el acceso en cualquier momento: el token de la aplicación será rechazado en un plazo de 10 minutos."
   },
   "settingsOrganizationBillingPage": {
     "backLink": "← Configuración de la organización",
@@ -342,7 +342,6 @@
     "description": "Identidad fiscal y dirección de facturación usadas en las facturas de esta organización."
   },
   "alertsCorrelationsPage": {
-    "heading": "Correlaciones de alertas",
     "description": "Revisa incidentes de alertas agrupados, evidencia compartida y RCA bajo demanda."
   },
   "reportsBuilderPage": {
@@ -382,8 +381,5 @@
   "maturity": {
     "beta": "Beta",
     "betaDisclaimer": "Esta función está en beta. Funciona, pero puede cambiar y no se ha probado en todas las configuraciones."
-  },
-  "breadcrumbs": {
-    "alertsDelivery": "Entrega"
   }
 }

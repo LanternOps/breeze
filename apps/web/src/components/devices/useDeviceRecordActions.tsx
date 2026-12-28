@@ -5,15 +5,13 @@ import { showToast } from "../shared/Toast";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
 import ChangeSiteModal from "./ChangeSiteModal";
 import RemoveDeviceDialog from "./RemoveDeviceDialog";
-import ForcePermanentDeleteDialog, {
-  permanentDeleteRequest,
-  uninstallNotConfirmedState,
-  type UninstallState,
-} from "./ForcePermanentDeleteDialog";
+import { useDeviceRemoval } from "./useDeviceRemoval";
 import ScriptPickerModal, { type Script, type ScriptRunAsSelection } from "./ScriptPickerModal";
 import { toastUnknownScriptOutcome } from "./scriptOutcomeToast";
 import MaintenanceModeDialog from "./MaintenanceModeDialog";
 import MoveDeviceOrgDialog from "./MoveDeviceOrgDialog";
+import SendMessageDialog from "../endpointMessages/SendMessageDialog";
+import BulkGroupMembershipDialog from "./BulkGroupMembershipDialog";
 import { isInMaintenance } from "../../lib/maintenanceResource";
 import type { Device } from "./deviceTypes";
 import type { DeviceActionOptions } from "./DeviceActions";
@@ -26,7 +24,6 @@ import {
   sendDeviceCommand,
   executeScript,
   exitMaintenanceMode,
-  decommissionDevice,
   clearDeviceSessions,
   sendWakeCommand,
   watchWakeOutcome,
@@ -39,46 +36,6 @@ import { runAction, ActionError } from "@/lib/runAction";
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import { admissionReasonMessage } from "../scripts/admissionReason";
 import "../../lib/i18n";
-
-/**
- * Devices whose removal waits for Undo or is being sent. A second one would
- * have an Undo of its own, and undoing one would not stop the other. Shared by
- * every menu of the page, and by one that comes back while the first waits.
- */
-const removing = new Map<string, "undo" | "sending">();
-
-/** How long a removal waits for Undo. */
-const UNDO_MS = 5000;
-
-/**
- * Sends a removal once its time for Undo is over, or at once when the page goes
- * away before that: the person confirmed it, so a reload must not drop it.
- * Returns what Undo calls; false = too late, the request is on its way.
- */
-function removeAfterUndo(deviceId: string, send: (leaving: boolean) => Promise<unknown>): () => boolean {
-  removing.set(deviceId, "undo");
-  let settled = false;
-  const settle = () => {
-    if (settled) return false;
-    settled = true;
-    clearTimeout(timer);
-    window.removeEventListener("pagehide", onLeave);
-    return true;
-  };
-  const start = (leaving: boolean) => {
-    if (!settle()) return;
-    removing.set(deviceId, "sending");
-    void send(leaving).finally(() => removing.delete(deviceId));
-  };
-  const onLeave = () => start(true);
-  const timer = setTimeout(() => start(false), UNDO_MS);
-  window.addEventListener("pagehide", onLeave);
-  return () => {
-    if (!settle()) return false;
-    removing.delete(deviceId);
-    return true;
-  };
-}
 
 export interface DeviceRecordActionsHost {
   deviceId: string;
@@ -94,10 +51,10 @@ export interface DeviceRecordActionsHost {
   onEditDetails?: () => void;
   /** A command was sent for the device the host still shows, and nothing here reads it again. */
   onActed?: () => void;
+  /** Devices of other organizations stand beside this one: questions and messages say whose it is. */
+  nameOrganization?: boolean;
 }
 
-/** What a question or a message calls the device: as the pages do, with its hostname. */
-const named = (device: Device) => deviceLabelWithHostname(device.displayName, device.hostname);
 
 /**
  * What the actions of a device's menu do, and the dialogs that ask first: one
@@ -112,11 +69,15 @@ export function useDeviceRecordActions({
   onScriptQueued,
   onEditDetails,
   onActed,
+  nameOrganization = false,
 }: DeviceRecordActionsHost): {
   handleAction: (action: string, device: Device, opts?: DeviceActionOptions) => Promise<void | false>;
   dialogs: ReactNode;
 } {
   const { t } = useTranslation("devices");
+  /** What a question or a message calls the device: as the pages do, with its hostname. */
+  const named = (device: Device) =>
+    deviceLabelWithHostname(device.displayName, device.hostname, "", nameOrganization ? device.orgName : undefined);
   // A ref, not state: it holds from the first press, before anything is redrawn.
   const actionInProgress = useRef(false);
   // The same, drawn: the page's own questions wait with it.
@@ -140,16 +101,13 @@ export function useDeviceRecordActions({
   // delete is asked about before the undo toast.
   const [pendingPermanentDelete, setPendingPermanentDelete] =
     useState<Device | null>(null);
-  // #11153: the API refused a permanent delete because the agent never
-  // confirmed its uninstall; confirming this dialog re-sends with force.
-  const [forceDelete, setForceDelete] = useState<{
-    device: Device;
-    state: UninstallState;
-  } | null>(null);
   const [changeSiteOpen, setChangeSiteOpen] = useState(false);
   const [scriptPickerOpen, setScriptPickerOpen] = useState(false);
   const [maintenanceDialogOpen, setMaintenanceDialogOpen] = useState(false);
   const [moveOrgDialogOpen, setMoveOrgDialogOpen] = useState(false);
+  const [messageOpen, setMessageOpen] = useState(false);
+  // Held as a list: the dialog reads its groups again when it is handed another one.
+  const [addToGroup, setAddToGroup] = useState<Device[] | null>(null);
   // A question still open when the page shows another device was about the one
   // before: it closes unanswered, before anything is drawn (#14902).
   const [askingFor, setAskingFor] = useState(deviceId);
@@ -157,11 +115,12 @@ export function useDeviceRecordActions({
     setAskingFor(deviceId);
     setPendingRemove(null);
     setPendingPermanentDelete(null);
-    setForceDelete(null);
     setChangeSiteOpen(false);
     setScriptPickerOpen(false);
     setMaintenanceDialogOpen(false);
     setMoveOrgDialogOpen(false);
+    setMessageOpen(false);
+    setAddToGroup(null);
   }
 
   // Track every in-flight wake watcher so that navigating away aborts the
@@ -193,39 +152,12 @@ export function useDeviceRecordActions({
   // The id in the address may be written in capitals.
   const isShown = (shown: Device) => shownDeviceId.current?.toLowerCase() === shown.id.toLowerCase();
 
-  // `force` is only ever true when the operator chose "Delete anyway" in the
-  // force dialog after the API refused with UNINSTALL_NOT_CONFIRMED.
-  const runPermanentDelete = async (device: Device, force: boolean, keepalive = false) => {
-    try {
-      await permanentDeleteRequest(device.id, {
-        force,
-        keepalive,
-        errorFallback: t("devicesPage.toasts.deleteFailed", { hostname: named(device) }),
-      });
-      // No warning branch: the API returns `{ success: true }` and nothing
-      // else since #2787.
-      showToast({
-        type: "success",
-        message: t("deviceRecord.toasts.deleted", { hostname: named(device) }),
-      });
-      if (isShown(device)) onRemoved();
-    } catch (err) {
-      if (err instanceof ActionError && err.status === 401) return; // auth redirect handles it
-      // "Delete anyway?" is asked only on the page of the device it is about;
-      // elsewhere the refusal, which nothing has shown yet, is a message.
-      const state = uninstallNotConfirmedState(err);
-      if (state && isShown(device)) {
-        setForceDelete({ device, state });
-        return;
-      }
-      if (state || !(err instanceof ActionError)) {
-        showToast({
-          type: "error",
-          message: t("devicesPage.toasts.deleteFailed", { hostname: named(device) }),
-        });
-      }
-    }
-  };
+  const removal = useDeviceRemoval({
+    deviceId,
+    nameOf: named,
+    onRemoved,
+    confirmTestId: "detail-permanent-delete-force-confirm",
+  });
 
   const handleAction = async (
     action: string,
@@ -250,9 +182,6 @@ export function useDeviceRecordActions({
       return;
     }
     if (actionInProgress.current) return refuseBusy();
-    const removes = action === "decommission" || action === "permanent-delete";
-    const removal = removes && removing.get(device.id);
-    if (removal) return removal === "undo" ? refuse(t("deviceRecord.removalPending")) : refuseBusy();
 
     try {
       markSending(true);
@@ -409,6 +338,14 @@ export function useDeviceRecordActions({
           setChangeSiteOpen(true);
           return;
 
+        case "send-message":
+          setMessageOpen(true);
+          return;
+
+        case "add-to-group":
+          setAddToGroup([device]);
+          return;
+
         case "move-org":
           // Spec 2026-09-18 device-move-org D5: the move needs a target org,
           // a target site and possibly a step-up factor, so it opens a dialog
@@ -475,44 +412,9 @@ export function useDeviceRecordActions({
           break;
         }
 
-        case "decommission": {
-          // The request waits 5 seconds, so that Undo can stop it.
-          const undo = removeAfterUndo(device.id, async (leaving) => {
-            try {
-              await decommissionDevice(device.id, {
-                uninstallAgent: opts?.uninstallAgent ?? true,
-                keepalive: leaving,
-              });
-              showToast({
-                type: "success",
-                message: t("deviceRecord.toasts.removed", { hostname: named(device) }),
-              });
-              if (isShown(device)) onRemoved();
-            } catch (err) {
-              showToast({
-                type: "error",
-                message:
-                  err instanceof Error
-                    ? err.message
-                    : t("deviceRecord.toasts.removeFailed", { hostname: named(device) }),
-              });
-            }
-          });
-          showToast({
-            type: "undo",
-            message: t("deviceRecord.toasts.removing", { hostname: named(device) }),
-            duration: UNDO_MS,
-            onUndo: () => {
-              if (!undo()) return void refuseBusy();
-              showToast({
-                type: "success",
-                message: t("deviceDetailPage.decommissionCancelled"),
-                duration: 2000,
-              });
-            },
-          });
+        case "decommission":
+          removal.remove(device, opts);
           return;
-        }
 
         case "restore": {
           // runAction surfaces the API's own refusal — e.g. "Device limit
@@ -536,24 +438,9 @@ export function useDeviceRecordActions({
           break;
         }
 
-        case "permanent-delete": {
-          // The request waits 5 seconds, so that Undo can stop it.
-          const undo = removeAfterUndo(device.id, (leaving) => runPermanentDelete(device, false, leaving));
-          showToast({
-            type: "undo",
-            message: t("deviceRecord.toasts.deleting", { hostname: named(device) }),
-            duration: UNDO_MS,
-            onUndo: () => {
-              if (!undo()) return void refuseBusy();
-              showToast({
-                type: "success",
-                message: t("deviceDetailPage.permanentDeleteCancelled"),
-                duration: 2000,
-              });
-            },
-          });
+        case "permanent-delete":
+          removal.deletePermanently(device);
           return;
-        }
 
         default:
           showToast({ type: "error", message: t("devicesPage.toasts.unknownAction", { action }) });
@@ -635,19 +522,7 @@ export function useDeviceRecordActions({
           confirmTestId="detail-remove-confirm"
         />
       )}
-      {forceDelete && (
-        <ForcePermanentDeleteDialog
-          hostname={named(forceDelete.device)}
-          state={forceDelete.state}
-          onClose={() => setForceDelete(null)}
-          onConfirm={() => {
-            const target = forceDelete.device;
-            setForceDelete(null);
-            void runPermanentDelete(target, true);
-          }}
-          confirmTestId="detail-permanent-delete-force-confirm"
-        />
-      )}
+      {removal.dialog}
       {/* #5023 — the purge-framed confirm, reusing the SAME
           deviceActions.confirm.permanentDelete.* copy DevicesPage renders so
           the two screens read identically. The undo toast still follows on
@@ -715,6 +590,25 @@ export function useDeviceRecordActions({
             // Refetch rather than trust the echoed row: the route disconnects
             // the agent after commit, so status and org fields settle server-side.
             void reload();
+          }}
+        />
+      )}
+      {messageOpen && (
+        <SendMessageDialog
+          open
+          onClose={() => setMessageOpen(false)}
+          targets={{ deviceIds: [device.id] }}
+          devices={[{ id: device.id, hostname: device.hostname, osType: device.os, agentVersion: device.agentVersion }]}
+        />
+      )}
+      {addToGroup && (
+        <BulkGroupMembershipDialog
+          mode="add"
+          devices={addToGroup}
+          onClose={() => setAddToGroup(null)}
+          onDone={() => {
+            void reload();
+            if (isShown(device)) onActed?.();
           }}
         />
       )}

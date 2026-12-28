@@ -17,8 +17,8 @@ Open **Compliance Baselines** from the Security section of the left sidebar. The
 
 | Tab | What it shows |
 |-----|---------------|
-| **Dashboard** | Fleet-wide compliance totals and a per-baseline breakdown (device counts, compliant/non-compliant, average score) |
-| **Baselines** | The list of configured baselines, with controls to create and edit a baseline, and an **Active** switch that leaves its name, system, profile and settings as they are |
+| **Dashboard** | Fleet-wide compliance totals and a per-baseline breakdown (one result for each device and baseline: compliant/non-compliant, average score) |
+| **Baselines** | The list of configured baselines, with controls to create and edit a baseline, and an **Active** switch that leaves its name, system, profile and settings as they are. If activating a baseline switches another one off, the page asks first and names it |
 | **Approvals** | Pending, approved, and rejected apply requests, with **Approve**/**Reject** actions on pending rows. Each request names its devices and who asked, and lists the baseline settings it covers; **Execute** on an approved request asks once more, with the number and the names of the devices. A request whose baseline has changed since it was made is marked and can no longer be approved or executed |
 
 Clicking a baseline opens its detail page with **Overview**, **Compliance**, and **Apply** tabs -- Compliance shows how many devices comply with that baseline, and Apply is where you push it to devices:
@@ -26,7 +26,7 @@ Clicking a baseline opens its detail page with **Overview**, **Compliance**, and
 <Steps>
 1. From a baseline's **Apply** tab, select the target devices.
 2. Run the preview (dry run) to see which devices are eligible and what would change.
-3. Submit the request. It appears in the **Approvals** tab as pending, with the baseline settings it covers.
+3. Submit the request. It appears in the **Approvals** tab, and under **3. Approval** in the baseline's **Apply** tab, as pending, with the baseline settings it covers.
 4. A different user than the requester approves or rejects it -- Breeze rejects a self-approval attempt.
 5. Once approved, choose **Execute** and confirm the devices. The apply then runs against them; the approval record tracks when it was consumed.
 </Steps>

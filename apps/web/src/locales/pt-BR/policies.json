@@ -17,8 +17,11 @@
       "receivedAnInvalidResponseFromTheServer": "Foi recebida uma resposta inválida do servidor.",
       "breezeDefaults": "Padrões do Breeze",
       "howDevicesBehaveOutOfTheBox": "Como os dispositivos se comportam por padrão, sem nenhuma política de configuração atribuída. Estas configurações são somente leitura — crie uma política para substituir qualquer uma delas.",
+      "searchFeatures": "Pesquisar recursos",
+      "features": "recursos",
       "createOverridePolicy": "Criar política de substituição",
       "activeDefault": "Padrão ativo",
+      "offByDefault": "Desativado por padrão",
       "notEnforced": "Não aplicado"
     },
     "complianceStatusTab": {
@@ -89,9 +92,6 @@
       "archived2": "Arquivada",
       "features": "Recursos",
       "noPoliciesYet": "Nenhuma política de configuração ainda. Crie uma e depois escolha onde ela se aplica.",
-      "page": "Página",
-      "of2": "de",
-      "itsOwningOrganization": "sua organização proprietária",
       "rangeSummary": "{{from}}-{{to}} de {{total}} políticas",
       "deviceCountsFailed": "Não foi possível ler o número de dispositivos por política.",
       "organizationFilterLabel": "Organização",
@@ -100,8 +100,12 @@
       "inheritsBadge": "Herda",
       "statusFilterLabel": "Status",
       "appliesToHeader": "Aplica-se a",
-      "managedByOrganization": "Gerenciada por {{organization}}",
+      "managedByHeader": "Gerenciada por",
+      "managedByYourMsp": "Seu MSP",
       "notAppliedChip": "Não aplicada",
+      "moreActionsFor": "Mais ações para {{name}}",
+      "openToActivate": "Abrir para ativar",
+      "openToActivateHint": "Ela ainda não se aplica a nenhum lugar. Escolha onde na página dela e depois ative-a.",
       "inUseChip_one": "Em uso por meio de {{count}} política",
       "inUseChip_other": "Em uso por meio de {{count}} políticas"
     },
@@ -116,10 +120,6 @@
       "newPolicy": "Nova política",
       "totalPolicies": "Total de políticas",
       "deletePolicy": "Excluir política",
-      "areYouSureYouWantToDelete": "Tem certeza de que deseja excluir",
-      "thisWillAlsoRemoveAllFeatureLinks": "? Isso também removerá todos os vínculos de recursos e atribuições. Esta ação não pode ser desfeita.",
-      "delete": "excluir",
-      "deleting": "Excluindo...",
       "deleteBlockedByChildren": "Exclua primeiro as políticas que herdam desta:"
     },
     "featureTabs": {
@@ -582,7 +582,6 @@
         "automaticallyRemediateNonCompliance": "Corrigir automaticamente a não conformidade.",
         "exact": "= (exato)",
         "minimum": ">= (mínimo)",
-        "above": "> (acima)",
         "maximum": "<= (máximo)",
         "complianceRuleSets": "Conjuntos de regras de conformidade",
         "addComplianceRule": "Adicionar regra de conformidade",
@@ -674,6 +673,7 @@
         "rateLimitPerHour": "Limite de taxa por hora",
         "aPISidePerDeviceRateLimitEvents": "Limite de taxa por dispositivo na API (eventos/hora).",
         "collectCategories": "Coletar categorias",
+        "lastCategoryKept": "Pelo menos uma categoria deve permanecer selecionada.",
         "retentionDays2": "retentionDays",
         "maxEventsPerCycle2": "maxEventsPerCycle",
         "minimumLevel": "minimumLevel",
@@ -843,6 +843,7 @@
         "noMonitorsAttached": "Ainda não há monitores anexados a esta política.",
         "inherited": "Herdado",
         "overrideValue": "Valor de substituição",
+        "overrideIgnored": "Este tipo de monitor não usa um valor de substituição. Limpe o campo para removê-lo.",
         "overridesLabel": "Substituições:",
         "failedToLoadMonitors": "Falha ao carregar os monitores",
         "monitorsUnread": "Não foi possível carregar os monitores disponíveis para escolha.",
@@ -994,6 +995,7 @@
         "loadingPolicies": "Carregando políticas...",
         "noExistingPoliciesFound": "Nenhuma política existente encontrada.",
         "selectAPolicy": "Selecionar a política...",
+        "chooseFirst": "Primeiro escolha uma política para vincular.",
         "clearSelection": "Limpar seleção",
         "allOrgs": "Todas as orgs",
         "otherOrg": "outra organização",
@@ -1098,7 +1100,7 @@
         "dayOfWeek": "Dia da semana",
         "exclusions": "Exclusões",
         "skipTrustedLocationsDuringScans": "Ignorar locais confiáveis durante as verificações.",
-        "addPathOrProcess": "Adicionar caminho ou processo",
+        "addPath": "Adicionar um caminho de arquivo ou pasta",
         "autoQuarantine": "Quarentena automática",
         "moveThreatsToQuarantineImmediately": "Mover ameaças imediatamente para a quarentena.",
         "autoQuarantineReapproval": "A quarentena automática está pausada: as verificações apenas detectam até que um usuário com a permissão devices:execute salve estas configurações novamente.",
@@ -1148,6 +1150,7 @@
         "financial": "Financeiro",
         "bankAccountsRoutingNumbers": "Contas bancárias, números de roteamento",
         "detectionClasses": "Classes de detecção",
+        "lastClassKept": "Pelo menos uma classe de detecção deve permanecer selecionada.",
         "selectWhichTypesOfSensitiveDataTo": "Selecione quais tipos de dados confidenciais devem ser verificados.",
         "homeVarData": "/home, /var/data",
         "tmpProc": "/tmp, /proc",
@@ -1482,7 +1485,10 @@
       },
       "removedDone": "Removido desta política",
       "resetToParentDone": "Redefinido: as configurações da política principal voltam a valer",
-      "linkedPolicyFailed": "Não foi possível carregar a política vinculada."
+      "linkedPolicyFailed": "Não foi possível carregar a política vinculada.",
+      "numberInput": {
+        "corrected": "{{typed}} foi alterado para {{to}}. Permitido: números inteiros de {{min}} a {{max}}."
+      }
     },
     "featureNames": {
       "patch": {
@@ -1672,6 +1678,7 @@
       "loading": "Carregando…",
       "loadFailed": "Não foi possível carregar os destinos",
       "noResults": "Nenhuma correspondência",
+      "moreExist": "Somente os primeiros {{shown}} são listados. Pesquise para encontrar os outros.",
       "alreadyListed": "Já está na lista",
       "changeOrganization": "Alterar organização",
       "chooseOrganizationFirst": "Escolha primeiro a organização.",
@@ -1778,6 +1785,7 @@
       "restoreAction": "Restaurar",
       "restoreHint": "Restaura a política como Inativa.",
       "deactivateConfirmTitle": "Desativar esta política?",
+      "deactivateNamedTitle": "Desativar “{{name}}”?",
       "deactivateConfirmMessage": "Ela deixa de aplicar suas configurações aos dispositivos que ela tem como alvo direto. Você pode ativá-la novamente depois.",
       "deactivateImpactDirect": "Ela tem {{devices}} como alvo direto: eles deixam de receber suas configurações.",
       "deactivateImpactNoneVisible": "Ela não se aplica diretamente a nenhum dispositivo que você possa ver.",
@@ -1789,6 +1797,12 @@
       "deactivatedToast": "Política desativada",
       "archivedToast": "Política arquivada",
       "restoredToast": "Política restaurada como Inativa"
+    },
+    "deletePolicy": {
+      "message": "Excluir “{{name}}”? As configurações dos recursos e onde ela se aplica também são excluídas. Esta ação não pode ser desfeita.",
+      "deleted": "Política “{{name}}” excluída.",
+      "notActive": "Ela não está ativa, portanto nenhum dispositivo usa as configurações dela no momento.",
+      "devicesUnknown": "Não foi possível ler o número de dispositivos aos quais ela se aplica."
     },
     "policyCreate": {
       "title": "Nova política de configuração",
@@ -3043,6 +3057,7 @@
   "oneDriveLibraryPicker": {
     "connectionFailed": "Não foi possível ler a conexão do Microsoft 365.",
     "librariesFailed": "Não foi possível ler as bibliotecas do SharePoint.",
-    "label": "Bibliotecas do SharePoint"
+    "label": "Bibliotecas do SharePoint",
+    "siteLimit": "São listadas bibliotecas de no máximo 100 sites do SharePoint. Cole o ID da biblioteca para adicionar uma de outro site."
   }
 }

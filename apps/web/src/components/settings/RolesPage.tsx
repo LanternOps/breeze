@@ -1,5 +1,6 @@
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
+import type { PermissionAction, PermissionResource } from '@breeze/shared';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import RoleManager, {
   type Role,
@@ -14,6 +15,8 @@ import { navigateTo } from '@/lib/navigation';
 import { runAction, ActionError } from '../../lib/runAction';
 import { showToast } from '../shared/Toast';
 import AccessDenied from '../shared/AccessDenied';
+import { PageHeader } from '../shared/PageHeader';
+import { hasPermission, usePermissions } from '@/lib/permissions';
 import { loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states';
 
 type ModalMode = 'closed' | 'create' | 'edit' | 'clone' | 'delete' | 'users';
@@ -32,6 +35,9 @@ const NOTHING_INHERITED: InheritedRead = { permissions: [], loading: false, erro
 
 export default function RolesPage() {
   const { t } = useTranslation('settings');
+  const { permissions: ownPermissions, can } = usePermissions();
+  const canWrite = can('users', 'write');
+  const canDelete = can('users', 'delete');
   const [roles, setRoles] = useState<Role[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
@@ -49,12 +55,17 @@ export default function RolesPage() {
   const [loadingUsers, setLoadingUsers] = useState(false);
   const [inherited, setInherited] = useState<InheritedRead>(NOTHING_INHERITED);
 
-  const fetchRoles = useCallback(async () => {
+  // An older answer never replaces a newer one.
+  const rolesRequestSeq = useRef(0);
+  /** `background`: the list on screen stays, with its search and open row. */
+  const fetchRoles = useCallback(async (background = false) => {
+    const seq = ++rolesRequestSeq.current;
     try {
-      setLoading(true);
+      if (!background) setLoading(true);
       setError(undefined);
       setForbidden(false);
       const response = await fetchWithAuth('/roles');
+      if (seq !== rolesRequestSeq.current) return;
       if (!response.ok) {
         if (response.status === 401) {
           void navigateTo('/login', { replace: true });
@@ -67,11 +78,13 @@ export default function RolesPage() {
         throw new Error(t('rolesPage.failedToFetchRoles'));
       }
       const data = await response.json();
+      if (seq !== rolesRequestSeq.current) return;
       setRoles(data.data ?? []);
     } catch (err) {
+      if (seq !== rolesRequestSeq.current) return;
       setError(err instanceof Error ? err.message : t('rolesPage.anErrorOccurred'));
     } finally {
-      setLoading(false);
+      if (seq === rolesRequestSeq.current) setLoading(false);
     }
   }, []);
 
@@ -183,14 +196,20 @@ export default function RolesPage() {
     fetchRoles();
   }, [fetchRoles]);
 
+  // The role that was asked for last is the one that opens.
+  const openingRef = useRef(0);
+
   const handleCreateRole = () => {
+    openingRef.current++;
     setSelectedRole(null);
     setModalMode('create');
   };
 
   const handleEditRole = async (role: Role) => {
+    const opening = ++openingRef.current;
     // Fetch full role with permissions
     const fullRole = await fetchRoleWithPermissions(role.id);
+    if (opening !== openingRef.current) return;
     if (fullRole) {
       setSelectedRole(fullRole);
       void loadInherited(fullRole.parentRoleId ? { roleId: fullRole.id, asParent: false } : null);
@@ -198,10 +217,32 @@ export default function RolesPage() {
     }
   };
 
+  // The server copies only permissions that a custom role may have and that the
+  // person holds. Ask before the form is filled in, not after.
+  const cloneRefusal = (role: Role): string | null => {
+    const granted = role.permissions ?? [];
+    if (granted.some((p) => p.resource === '*' || p.action === '*')) {
+      return t('rolesPage.cannotCloneWildcard', { name: role.name });
+    }
+    const missing = granted.filter(
+      (p) => !hasPermission(ownPermissions, p.resource as PermissionResource, p.action as PermissionAction),
+    );
+    return missing.length > 0
+      ? t('rolesPage.cannotCloneNotHeld', { name: role.name, permissions: missing.map((p) => `${p.resource}:${p.action}`).join(', ') })
+      : null;
+  };
+
   const handleCloneRole = async (role: Role) => {
+    const opening = ++openingRef.current;
     // Fetch full role with permissions
     const fullRole = await fetchRoleWithPermissions(role.id);
+    if (opening !== openingRef.current) return;
     if (fullRole) {
+      const refusal = cloneRefusal(fullRole);
+      if (refusal) {
+        showToast({ message: refusal, type: 'warning' });
+        return;
+      }
       setSelectedRole(fullRole);
       void loadInherited(fullRole.parentRoleId ? { roleId: fullRole.id, asParent: false } : null);
       setModalMode('clone');
@@ -209,11 +250,13 @@ export default function RolesPage() {
   };
 
   const handleDeleteRole = (role: Role) => {
+    openingRef.current++;
     setSelectedRole(role);
     setModalMode('delete');
   };
 
   const handleViewUsers = async (role: Role) => {
+    openingRef.current++;
     setSelectedRole(role);
     setModalMode('users');
     await fetchRoleUsers(role.id);
@@ -246,7 +289,7 @@ export default function RolesPage() {
         successMessage: t('rolesPage.roleCreated', { name: data.name }),
         onUnauthorized: () => void navigateTo('/login', { replace: true })
       });
-      await fetchRoles();
+      await fetchRoles(true);
       handleCloseModal();
     } catch (err) {
       if (err instanceof ActionError) {
@@ -274,7 +317,7 @@ export default function RolesPage() {
         successMessage: t('rolesPage.roleUpdated', { name: data.name }),
         onUnauthorized: () => void navigateTo('/login', { replace: true })
       });
-      await fetchRoles();
+      await fetchRoles(true);
       handleCloseModal();
     } catch (err) {
       if (err instanceof ActionError) {
@@ -366,7 +409,7 @@ export default function RolesPage() {
       } else if (!editsFailed) {
         showToast({ message: t('rolesPage.roleCloned', { name: data.name }), type: 'success' });
       }
-      await fetchRoles();
+      await fetchRoles(true);
       if (editsFailed) setError(t('rolesPage.roleClonedButApplyingTheEditedPermissionsFailedEditTheNe'));
       handleCloseModal();
     } catch (err) {
@@ -395,7 +438,7 @@ export default function RolesPage() {
         successMessage: t('rolesPage.roleDeleted', { name: deletedName }),
         onUnauthorized: () => void navigateTo('/login', { replace: true })
       });
-      await fetchRoles();
+      await fetchRoles(true);
       handleCloseModal();
     } catch (err) {
       if (err instanceof ActionError) {
@@ -423,7 +466,7 @@ export default function RolesPage() {
   }
 
   if (forbidden) {
-    return <AccessDenied message="You don't have permission to manage roles." />;
+    return <AccessDenied message={t('rolesPage.accessDenied')} />;
   }
 
   if (error && roles.length === 0) {
@@ -432,7 +475,7 @@ export default function RolesPage() {
         <p className="text-sm text-destructive">{error}</p>
         <button
           type="button"
-          onClick={fetchRoles}
+          onClick={() => void fetchRoles()}
           className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
         >
           {t('rolesPage.tryAgain')}</button>
@@ -442,11 +485,10 @@ export default function RolesPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-xl font-semibold tracking-tight">{t('rolesPage.roles')}</h1>
-        <p className="text-muted-foreground">
-          {t('rolesPage.manageUserRolesAndPermissionsSystemRolesCannotBeModified')}</p>
-      </div>
+      <PageHeader
+        title={t('rolesPage.roles')}
+        description={t('rolesPage.manageUserRolesAndPermissionsSystemRolesCannotBeModified')}
+      />
 
       {error && (
         <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
@@ -473,11 +515,10 @@ export default function RolesPage() {
 
       <RoleManager
         roles={roles}
-        availableParentRoles={getAvailableParentRoles()}
-        onCreateRole={handleCreateRole}
-        onEditRole={handleEditRole}
-        onDeleteRole={handleDeleteRole}
-        onCloneRole={handleCloneRole}
+        onCreateRole={canWrite ? handleCreateRole : undefined}
+        onEditRole={canWrite ? handleEditRole : undefined}
+        onDeleteRole={canDelete ? handleDeleteRole : undefined}
+        onCloneRole={canWrite ? handleCloneRole : undefined}
         onViewUsers={handleViewUsers}
       />
 

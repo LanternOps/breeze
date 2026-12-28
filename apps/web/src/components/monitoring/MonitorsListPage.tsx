@@ -24,6 +24,7 @@ import { ScopeBadge } from '../shared/ScopeBadge';
 import { BuiltInBadge } from './BuiltInBadge';
 import { Switch } from '../pam/ui';
 import AlertsTabStrip from '../alerts/AlertsTabStrip';
+import { TabIntro } from '../shared/TabIntro';
 import RecommendedMonitors from './RecommendedMonitors';
 import MonitorFilterBar from './MonitorFilterBar';
 import { useMonitorListActions, type MonitorRow } from './monitorListActions';
@@ -295,12 +296,7 @@ export default function MonitorsListPage() {
   return (
     <div ref={pageRef} className="space-y-6" data-testid="monitors-list-page">
       <AlertsTabStrip currentPath="/alerts/monitors" />
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight">{t('monitoring:list.title')}</h1>
-          <p className="text-muted-foreground">{t('monitoring:list.description')}</p>
-        </div>
-        {canWrite && <button
+      <TabIntro actions={canWrite && <button
           type="button"
           data-testid="monitors-list-new"
           onClick={() => void navigateTo('/alerts/monitors/new')}
@@ -309,7 +305,9 @@ export default function MonitorsListPage() {
           <Plus className="h-4 w-4" />
           {t('monitoring:list.new')}
         </button>}
-      </div>
+      >
+        {t('monitoring:list.description')}
+      </TabIntro>
 
       <div id="lifecycle">
         <LifecycleDefaultsCard />
