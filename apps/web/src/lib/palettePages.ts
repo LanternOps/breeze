@@ -35,6 +35,8 @@ const devicesRead = { resource: 'devices', action: 'read' } as const;
 const reportsWrite = { resource: 'reports', action: 'write' } as const;
 const orgsRead = { resource: 'organizations', action: 'read' } as const;
 const billingManage = { resource: 'billing', action: 'manage' } as const;
+const aiAudit = { resource: 'ai_sessions', action: 'read_all' } as const;
+const ticketsRead = { resource: 'tickets', action: 'read' } as const;
 const catalogRead = { resource: 'catalog', action: 'read' } as const;
 
 /** Pages that no menu links. */
@@ -57,7 +59,7 @@ const UNLISTED_PAGES: readonly PaletteView[] = [
   { parent: '/alerts', href: '/alerts/delivery', name: 'Delivery', labelKey: 'alerts:alertsTabStrip.tabs.delivery', aliasKeys: ['pages:titles.alertsDelivery'], keywords: ['channels', 'alert channels', 'notification channels', 'routing rules', 'alert routing', 'escalation', 'on-call', 'on call', 'pagerduty', 'slack'] },
   // Tickets
   { parent: '/tickets', href: '/tickets/new', name: 'Create Ticket', labelKey: 'pages:titles.ticketsNew', keywords: ['new ticket', 'add ticket', 'open a ticket', 'log a ticket'], requiredPermission: ticketsWrite },
-  { parent: '/tickets', href: '/tickets/import', name: 'Import Tickets', labelKey: 'pages:titles.ticketsImport', keywords: ['ticket import', 'migrate tickets', 'ticket migration'], partnerScopeOnly: true, requiresPartnerWideAdmin: true },
+  { parent: '/tickets', href: '/tickets/import', name: 'Import Tickets', labelKey: 'pages:titles.ticketsImport', keywords: ['ticket import', 'migrate tickets', 'ticket migration'], partnerScopeOnly: true, requiresPartnerWideAdmin: true, requiredPermission: orgsRead },
   // Security
   { parent: '/security', href: '/security/score', name: 'Security Score', labelKey: 'pages:titles.securityScore', keywords: ['score', 'secure score', 'rating'] },
   { parent: '/security', href: '/security/trends', name: 'Security Trends', labelKey: 'pages:titles.securityTrends', keywords: ['trends', 'score history'] },
@@ -69,7 +71,7 @@ const UNLISTED_PAGES: readonly PaletteView[] = [
   { parent: '/security', href: '/security/admin-audit', name: 'Admin Account Audit', labelKey: 'pages:titles.securityAdminAudit', keywords: ['admin audit', 'admin accounts', 'local admins', 'administrators', 'privileged accounts'] },
   { parent: '/security', href: '/security/vulnerabilities', name: 'Threats', labelKey: 'pages:titles.securityVulnerabilities', keywords: ['detected threats', 'virus', 'viruses', 'infections'] },
   // Reports
-  { parent: '/organizations', href: '/partner', name: 'Partner overview', labelKey: 'pages:titles.partner', keywords: ['partner dashboard', 'portfolio', 'all customers', 'customer overview', 'monthly recurring revenue'] },
+  { parent: '/organizations', href: '/partner', name: 'Partner overview', labelKey: 'pages:titles.partner', keywords: ['partner dashboard', 'portfolio', 'all customers', 'customer overview', 'monthly recurring revenue'], requiredPermission: devicesRead },
   { parent: '/reports', href: '/reports/templates', name: 'Report Templates', labelKey: 'pages:titles.reportsTemplates', keywords: ['report library', 'ready-made reports'] },
   { parent: '/reports', href: '/reports/adhoc', name: 'Ad-hoc Report', labelKey: 'pages:titles.reportsAdhoc', keywords: ['ad hoc report', 'adhoc report', 'adhoc', 'ad hoc', 'one-off report', 'run a report'], requiredPermission: { resource: 'reports', action: 'export' } },
   { parent: '/reports', href: '/reports/builder', name: 'Report Builder', labelKey: 'pages:titles.reportsBuilder', keywords: ['build a report', 'custom report', 'design report'], requiredPermission: reportsWrite },
@@ -138,11 +140,13 @@ const PAGE_TABS: readonly PaletteView[] = [
   { parent: '/backup', href: '/backup#encryption', name: 'Encryption', labelKey: 'backup:backupTabs.encryption', keywords: ['backup encryption', 'backup keys'], generic: true, feature: 'backup_client_encryption', requiredPermission: orgsRead },
   { parent: '/backup', href: '/backup#recovery-bootstrap', name: 'Recovery Bootstrap', labelKey: 'backup:recoveryBootstrapTab.recoveryBootstrap', keywords: ['bare metal', 'bare-metal', 'bare metal recovery', 'bmr', 'recovery media', 'recovery usb', 'boot media'], feature: 'backup_bare_metal' },
   // AI
-  { parent: '/ai-risk', href: '/ai-risk#rate-limits', name: 'Rate Limits', labelKey: 'security:aiRiskAiRiskDashboard.rateLimits', keywords: ['tool limits'] },
-  { parent: '/ai-risk', href: '/ai-risk#approvals', name: 'Approvals', labelKey: 'security:aiRiskAiRiskDashboard.approvals', keywords: ['ai approval history'], generic: true },
-  { parent: '/ai-risk', href: '/ai-risk#denials', name: 'Denials', labelKey: 'security:aiRiskAiRiskDashboard.denials', keywords: ['blocked actions', 'denied tools'] },
-  { parent: '/ai-risk', href: '/ai-risk#proposals', name: 'Script Proposals', labelKey: 'security:aiRiskAiRiskDashboard.proposals', keywords: ['ai scripts', 'proposed scripts'] },
-  { parent: '/ai-risk', href: '/ai-risk#discovery', name: 'Tool discovery', labelKey: 'security:aiRiskAiRiskDashboard.discovery' },
+  // Permissions are those each tab's own read asks for.
+  { parent: '/ai-risk', href: '/ai-risk#analytics', name: 'Analytics', labelKey: 'security:aiRiskAiRiskDashboard.analytics', keywords: ['tool usage', 'ai tool analytics'], generic: true, requiredPermission: aiAudit },
+  { parent: '/ai-risk', href: '/ai-risk#rate-limits', name: 'Rate Limits', labelKey: 'security:aiRiskAiRiskDashboard.rateLimits', keywords: ['tool limits'], requiredPermission: { resource: 'ai_sessions', action: 'use' } },
+  { parent: '/ai-risk', href: '/ai-risk#approvals', name: 'Approvals', labelKey: 'security:aiRiskAiRiskDashboard.approvals', keywords: ['ai approval history'], generic: true, requiredPermission: aiAudit },
+  { parent: '/ai-risk', href: '/ai-risk#denials', name: 'Denials', labelKey: 'security:aiRiskAiRiskDashboard.denials', keywords: ['blocked actions', 'denied tools'], requiredPermission: aiAudit },
+  { parent: '/ai-risk', href: '/ai-risk#proposals', name: 'Script Proposals', labelKey: 'security:aiRiskAiRiskDashboard.proposals', keywords: ['ai scripts', 'proposed scripts'], requiredPermission: orgsRead },
+  { parent: '/ai-risk', href: '/ai-risk#discovery', name: 'Tool discovery', labelKey: 'security:aiRiskAiRiskDashboard.discovery', requiredPermission: aiAudit },
   { parent: '/operator', href: '/operator#tab=library', name: 'Library', labelKey: 'aiOperator:workspace.tabs.library', keywords: ['recipes', 'recipe library'], generic: true },
   // Administration
   { parent: '/admin/system', href: '/admin/system?tab=deprecations', name: 'Deprecations', labelKey: 'admin:admin.systemPage.tabs.deprecations', keywords: ['deprecated'] },
@@ -151,26 +155,26 @@ const PAGE_TABS: readonly PaletteView[] = [
   { parent: '/integrations', href: '/integrations#overview', name: 'Connection health', labelKey: 'integrations:connectionHealthPanel.title', keywords: ['integration status', 'integration health'], partnerScopeOnly: true, requiredPermission: orgsRead },
   { parent: '/integrations', href: '/integrations#psa', name: 'PSA', labelKey: 'integrations:integrationsPage.psa', keywords: ['connectwise', 'autotask', 'ticket sync', 'professional services automation'], requiredPermission: orgsRead },
   { parent: '/integrations', href: '/integrations#sentinelone', name: 'SentinelOne', labelKey: 'integrations:integrationsPage.sentinelone', keywords: ['sentinel one', 's1'], requiredPermission: devicesRead },
-  { parent: '/integrations', href: '/integrations#huntress', name: 'Huntress', labelKey: 'integrations:integrationsPage.huntress', keywords: ['mdr'] },
-  { parent: '/integrations', href: '/integrations#edr', name: 'EDR providers', labelKey: 'integrations:integrationsPage.edrProviders', keywords: ['edr integration'], feature: 'edr_framework', requiredPermission: orgsRead },
+  { parent: '/integrations', href: '/integrations#huntress', name: 'Huntress', labelKey: 'integrations:integrationsPage.huntress', keywords: ['mdr'], refusesLimitedPartnerUser: true },
+  { parent: '/integrations', href: '/integrations#edr', name: 'EDR providers', labelKey: 'integrations:integrationsPage.edrProviders', keywords: ['edr integration'], feature: 'edr_framework', requiredPermission: orgsRead, partnerScopeOnly: true },
   { parent: '/integrations', href: '/integrations#google', name: 'Google Workspace', labelKey: 'integrations:integrationsPage.googleWorkspace', keywords: ['g suite', 'gsuite', 'google'], feature: 'google_workspace', requiredPermission: orgsRead },
   { parent: '/integrations', href: '/integrations#m365', name: 'Microsoft 365', labelKey: 'integrations:integrationsPage.microsoft365', keywords: ['m365', 'office 365', 'o365', 'entra', 'azure ad', 'cloud tenants'], feature: 'm365', requiredPermission: orgsRead },
   { parent: '/integrations', href: '/integrations#backup', name: 'Backup', labelKey: 'integrations:integrationsPage.backup', keywords: ['backup integrations', 'backup providers'], generic: true, partnerScopeOnly: true, requiredPermission: { resource: 'backup', action: 'read' } },
-  { parent: '/integrations', href: '/integrations#unifi', name: 'UniFi', labelKey: 'integrations:integrationsPage.unifi', keywords: ['ubiquiti'], partnerScopeOnly: true, requiredPermission: billingManage },
-  { parent: '/integrations', href: '/integrations#pax8', name: 'Pax8', labelKey: 'integrations:integrationsPage.pax8', keywords: ['distributor', 'distributors', 'license ordering'], partnerScopeOnly: true, requiredPermission: billingManage },
+  { parent: '/integrations', href: '/integrations#unifi', name: 'UniFi', labelKey: 'integrations:integrationsPage.unifi', keywords: ['ubiquiti'], partnerScopeOnly: true, requiredPermission: billingManage, refusesLimitedPartnerUser: true },
+  { parent: '/integrations', href: '/integrations#pax8', name: 'Pax8', labelKey: 'integrations:integrationsPage.pax8', keywords: ['distributor', 'distributors', 'license ordering'], partnerScopeOnly: true, requiredPermission: billingManage, refusesLimitedPartnerUser: true },
   { parent: '/integrations', href: '/integrations#tdsynnex-ec', name: 'TD SYNNEX EC Express', labelKey: 'integrations:integrationsPage.tdSYNNEXPricing', keywords: ['tdsynnex', 'synnex'], partnerScopeOnly: true, requiredPermission: catalogRead },
   { parent: '/integrations', href: '/integrations#tdsynnex-sftp', name: 'TD SYNNEX SFTP', labelKey: 'integrations:integrationsPage.tdSYNNEXPriceFile', keywords: ['price file'], partnerScopeOnly: true, requiredPermission: catalogRead },
-  { parent: '/integrations', href: '/integrations#accounting', name: 'Accounting', labelKey: 'integrations:integrationsPage.accounting', keywords: ['quickbooks', 'xero', 'bookkeeping'], partnerScopeOnly: true, requiredPermission: { resource: 'accounting', action: 'read' } },
-  { parent: '/integrations', href: '/integrations#stripe', name: 'Payments', labelKey: 'integrations:integrationsPage.payments', keywords: ['stripe', 'online payments', 'card payments'], generic: true, partnerScopeOnly: true, requiredPermission: billingManage },
+  { parent: '/integrations', href: '/integrations#accounting', name: 'Accounting', labelKey: 'integrations:integrationsPage.accounting', keywords: ['quickbooks', 'xero', 'bookkeeping'], partnerScopeOnly: true, requiredPermission: { resource: 'accounting', action: 'read' }, refusesLimitedPartnerUser: true },
+  { parent: '/integrations', href: '/integrations#stripe', name: 'Payments', labelKey: 'integrations:integrationsPage.payments', keywords: ['stripe', 'online payments', 'card payments'], generic: true, partnerScopeOnly: true, requiredPermission: billingManage, refusesLimitedPartnerUser: true },
   { parent: '/integrations', href: '/integrations#webhooks', name: 'Webhooks', labelKey: 'integrations:integrationsPage.webhooks', keywords: ['webhook', 'outgoing webhook', 'http callback'], requiredPermission: { resource: 'webhooks', action: 'read' } },
   // Settings → Ticketing. The Templates tab is the catalogue's own entry.
-  { parent: '/settings/ticketing', href: '/settings/ticketing#statuses', name: 'Statuses', labelKey: 'settings:ticketingSettingsTabs.statuses', keywords: ['ticket statuses', 'ticket status'], refusesLimitedPartnerUser: true, requiredPermission: { resource: 'tickets', action: 'read' } },
-  { parent: '/settings/ticketing', href: '/settings/ticketing#priorities', name: 'Priorities & SLAs', labelKey: 'settings:ticketingSettingsTabs.prioritiesSLAs', keywords: ['ticket sla', 'priorities', 'response time', 'business hours'], refusesLimitedPartnerUser: true, requiredPermission: { resource: 'tickets', action: 'read' } },
-  { parent: '/settings/ticketing', href: '/settings/ticketing#categories', name: 'Categories', labelKey: 'settings:ticketingSettingsTabs.categories', keywords: ['ticket categories', 'ticket types'], refusesLimitedPartnerUser: true, requiredPermission: { resource: 'tickets', action: 'read' } },
-  { parent: '/settings/ticketing', href: '/settings/ticketing#routing', name: 'Routing', labelKey: 'settings:ticketingSettingsTabs.routing', keywords: ['ticket routing', 'auto assign', 'assignment rules'] },
-  { parent: '/settings/ticketing', href: '/settings/ticketing#forms', name: 'Intake Forms', labelKey: 'settings:ticketingSettingsTabs.intakeForms', keywords: ['ticket forms', 'forms', 'request form'] },
-  { parent: '/settings/ticketing', href: '/settings/ticketing#email', name: 'Email', labelKey: 'settings:ticketingSettingsTabs.email', keywords: ['inbound email', 'email to ticket', 'support mailbox', 'mailbox'], generic: true },
-  { parent: '/settings/ticketing', href: '/settings/ticketing#timeTracking', name: 'Time capture', labelKey: 'settings:ticketingSettingsTabs.timeCapture', keywords: ['time tracking settings', 'timer settings'] },
+  { parent: '/settings/ticketing', href: '/settings/ticketing#statuses', name: 'Statuses', labelKey: 'settings:ticketingSettingsTabs.statuses', keywords: ['ticket statuses', 'ticket status'], refusesLimitedPartnerUser: true, requiredPermission: ticketsRead },
+  { parent: '/settings/ticketing', href: '/settings/ticketing#priorities', name: 'Priorities & SLAs', labelKey: 'settings:ticketingSettingsTabs.prioritiesSLAs', keywords: ['ticket sla', 'priorities', 'response time', 'business hours'], refusesLimitedPartnerUser: true, requiredPermission: ticketsRead },
+  { parent: '/settings/ticketing', href: '/settings/ticketing#categories', name: 'Categories', labelKey: 'settings:ticketingSettingsTabs.categories', keywords: ['ticket categories', 'ticket types'], refusesLimitedPartnerUser: true, requiredPermission: ticketsRead },
+  { parent: '/settings/ticketing', href: '/settings/ticketing#routing', name: 'Routing', labelKey: 'settings:ticketingSettingsTabs.routing', keywords: ['ticket routing', 'auto assign', 'assignment rules'], requiredPermission: ticketsRead },
+  { parent: '/settings/ticketing', href: '/settings/ticketing#forms', name: 'Intake Forms', labelKey: 'settings:ticketingSettingsTabs.intakeForms', keywords: ['ticket forms', 'forms', 'request form'], requiredPermission: ticketsRead },
+  { parent: '/settings/ticketing', href: '/settings/ticketing#email', name: 'Email', labelKey: 'settings:ticketingSettingsTabs.email', keywords: ['inbound email', 'email to ticket', 'support mailbox', 'mailbox'], generic: true, requiredPermission: orgsRead },
+  { parent: '/settings/ticketing', href: '/settings/ticketing#timeTracking', name: 'Time capture', labelKey: 'settings:ticketingSettingsTabs.timeCapture', keywords: ['time tracking settings', 'timer settings'], requiredPermission: orgsRead },
   // Settings → Billing. Payments is the catalogue's own entry; Defaults is the page itself.
   { parent: '/settings/billing', href: '/settings/billing#documents', name: 'Documents', labelKey: 'billing:partnerBillingSettingsTabs.documents', keywords: ['invoice template', 'invoice layout', 'letterhead', 'invoice footer'], generic: true },
   { parent: '/settings/billing', href: '/settings/billing#agreements', name: 'Agreements', labelKey: 'billing:partnerBillingSettingsTabs.agreements', keywords: ['agreement reminders', 'agreement expiry'], generic: true },
@@ -273,10 +277,10 @@ const ID = '([0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})';
 const device = (hash: string, key: string, name: string, keywords?: readonly string[], more?: Partial<PaletteRecordTab>): PaletteRecordTab =>
   ({ hash, name, labelKey: `devices:deviceDetails.${key}`, keywords, ...more });
 
+/** Linked Profiles is left out: the page has it only on a device that is linked. */
 const DEVICE_TABS: readonly PaletteRecordTab[] = [
   device('overview', 'overview', 'Overview', undefined, { onRecordOnly: true }),
   device('details', 'details', 'Details', undefined, { onRecordOnly: true }),
-  device('linked-profiles', 'linkedProfiles', 'Linked Profiles', ['dual boot', 'multi-boot']),
   device('performance', 'performance', 'Performance', ['cpu', 'memory', 'ram', 'cpu usage', 'disk usage']),
   device('alerts', 'alerts', 'Alerts'),
   device('anomalies', 'anomalies', 'Anomalies', ['unusual behavior']),

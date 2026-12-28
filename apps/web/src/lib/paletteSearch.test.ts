@@ -221,6 +221,23 @@ describe('a page the person may not open is not offered', () => {
     ['new automation', '/flows/new', { flowsEnabled: false }],
     ['encryption', '/backup#encryption', { previewFeatures: [] }],
     ['event log', '/devices', only('alerts:read')],
+    // The tab's own read asks for more than the page.
+    ['denials', '/ai-risk#denials', only('devices:read')],
+    ['analytics', '/ai-risk#analytics', only('devices:read')],
+    ['tool discovery', '/ai-risk#discovery', only('devices:read')],
+    ['rate limits', '/ai-risk#rate-limits', only('devices:read')],
+    ['script proposals', '/ai-risk#proposals', only('devices:read')],
+    ['huntress', '/integrations#huntress', { canManagePartnerWide: false }],
+    ['unifi', '/integrations#unifi', { canManagePartnerWide: false }],
+    ['pax8', '/integrations#pax8', { canManagePartnerWide: false }],
+    ['accounting', '/integrations#accounting', { canManagePartnerWide: false }],
+    ['stripe', '/integrations#stripe', { canManagePartnerWide: false }],
+    ['edr providers', '/integrations#edr', { getScope: () => 'organization' }],
+    ['intake forms', '/settings/ticketing#forms', only('billing:manage')],
+    ['routing', '/settings/ticketing#routing', only('billing:manage')],
+    ['time capture', '/settings/ticketing#timeTracking', only('billing:manage')],
+    ['partner overview', '/partner', only('organizations:read')],
+    ['import tickets', '/tickets/import', only('tickets:read')],
   ])('%s: not %s', (query, href, over) => {
     expect(all(query)).toContain(href);
     expect(all(query, over)).not.toContain(href);

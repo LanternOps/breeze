@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { CONFIG_FEATURE_TYPES } from '@breeze/shared';
+import { CONFIG_FEATURE_TYPES, patchOutcomesReleased } from '@breeze/shared';
 import { CIS_TABS } from '../components/cisHardening/useCisList';
 import { DISCOVERY_TABS } from '../components/discovery/discoveryHash';
 import { MONITORING_TABS } from '../components/monitoring/monitoringHash';
@@ -65,7 +65,14 @@ const RECORD_TAB_KEYS: Readonly<Record<string, readonly string[]>> = {
 };
 
 const routeOf = (href: string) => href.split(/[?#]/)[0]!;
-const tabOf = (href: string) => /[#?](?:tab=)?(.+)$/.exec(href)?.[1];
+/** Pages that write their tab as `#tab=` or `?tab=`; all others as `#<tab>`. */
+const TAB_FORM: Readonly<Record<string, string>> = { '/contracts': '#tab=', '/operator': '#tab=', '/admin/system': '?tab=' };
+function tabOf(href: string): string | undefined {
+  const rest = href.slice(routeOf(href).length);
+  const form = TAB_FORM[routeOf(href)] ?? '#';
+  // In another form the page reads nothing: hand back the text as it stands.
+  return rest === '' ? undefined : rest.startsWith(form) ? rest.slice(form.length) : rest;
+}
 
 function pageFile(route: string): string | null {
   const base = `pages${route === '/' ? '/index' : route}`;
@@ -132,12 +139,33 @@ describe('every address the palette can open', () => {
   it.each<[string, PaletteEntry, string]>([
     ['an address without a page', { href: '/security/scores', parent: '/security', gate: {} }, 'no page'],
     ['a tab that the page does not read', { href: '/patches#approvals', parent: '/patches', gate: {} }, 'reads no tab'],
+    ['a tab in a form that the page does not read', { href: '/operator#library', parent: '/operator', gate: {} }, 'reads no tab'],
     ['a page behind a feature flag', { href: '/devices/compare', parent: '/devices', gate: {} }, 'behind device_compare'],
     ['a page whose area has a gate', { href: '/reports/builder', gate: {} }, 'has a gate'],
     ['a platform admin page', { href: '/admin/trust-queue', gate: {} }, 'platform admin'],
     ['an old address', { href: '/alerts/rules', parent: '/alerts', gate: {} }, 'only redirects'],
   ])('is refused for %s', (_what, entry, problem) => {
     expect(problems(entry).join('\n')).toContain(problem);
+  });
+
+  // The first tab is the page itself. A page's new tab fails here until it is
+  // offered, or is named with the reason why not.
+  it('includes every tab of a page', () => {
+    const LEFT_OUT = [
+      '/patches#compliance', '/monitoring#assets', '/discovery#assets', '/cis-hardening#compliance', '/dns-security#overview',
+      '/pam#overview', '/sensitive-data#dashboard', '/audit-baselines#dashboard', '/backup#overview', '/ai-risk#guardrails',
+      '/operator#tab=tasks', '/settings/billing#defaults',
+      // The page itself lists it only once agents report into it.
+      ...(patchOutcomesReleased() ? [] : ['/patches#missing-apps']),
+      // Groups of the tabs that are offered.
+      '/integrations#security', '/integrations#cloud-tenants', '/integrations#distributors',
+    ];
+    const offered = allPaletteEntries().map((entry) => entry.href);
+    // Read as whole files, so more than their tabs is in the list.
+    const { '/admin/system': _system, '/settings/partner': _partner, ...pages } = PAGE_TAB_KEYS;
+    const tabs = Object.entries(pages).flatMap(([route, keys]) => keys.map((key) => `${route}${TAB_FORM[route] ?? '#'}${key}`));
+    expect(tabs.filter((href) => !offered.includes(href) && !LEFT_OUT.includes(href))).toEqual([]);
+    expect(LEFT_OUT.filter((href) => !tabs.includes(href))).toEqual([]);
   });
 
   it('stands in the list once', () => {

@@ -62,11 +62,14 @@ afterEach(() => {
 });
 
 describe('CommandPalette: pages and tabs in no menu (#14905)', () => {
-  it('Enter on the name of a tab opens that tab', () => {
+  it.each([
+    ['held versions', '/patches#held-versions'],
+    ['webhooks', '/integrations#webhooks'],
+  ])('Enter on %s opens that tab', (name, href) => {
     open();
-    search('held versions');
-    fireEvent.click(within(screen.getByTestId('palette-section-pages')).getByRole('button', { name: /Held versions/ }));
-    expect(navigateToMock).toHaveBeenCalledWith('/patches#held-versions');
+    search(name);
+    fireEvent.keyDown(window, { key: 'Enter' });
+    expect(navigateToMock).toHaveBeenCalledWith(href);
   });
 
   it('finds Unassigned devices while pre-assignment is on, and not while it is off', () => {
