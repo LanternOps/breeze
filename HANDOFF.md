@@ -1,0 +1,97 @@
+# Handoff: backup pages, names, numbers, tables and forms
+
+| # | page | finding | result | note |
+|---|---|---|---|---|
+| 1 | Restore | F27 "Start restore" grey without a reason, steps in any order | fixed | File restore. In the restore as VM the steps can still be opened in any order (the finding is about the file restore); its start is off, with the reason, while a choice or a size is missing. |
+| 2 | Hyper-V | F29 host of a VM | fixed | Column with a link to the device, searchable and filterable. |
+| 3 | Profiles | F32 which policies use a profile | needs the API | Only a refused deletion names them; those are links now. The list answers a count only, and for a profile known to be in use the page sends no deletion, so the normal case still shows the count. |
+| 4 | Jobs | F41 snapshot, policy and feature link as ids | needs the API | Fixed: the snapshot leads to the restore tab, only where that works. Policy and feature link have no name or target in the answer. |
+| 5 | Overview, Verification, Vault, SLA | F44 tiles open nothing | fixed in part, rest left | Opens: all backups; low readiness and recent failures, when the list below holds exactly the counted rows. Left as text, because no list shows exactly the rows: snapshots, success rate (24 h), devices with a restore point, storage, average and high readiness, SLA breaches and averages. Vault: left, other work. |
+| 6 | SLA, Restore as VM | F46 a cleared number field gets another number | fixed | The 30 days field was fixed already: seen in `SLAConfigDialog.tsx`. |
+| 7 | SLA | F47 a target shows only the number of devices | fixed | Names the devices and groups. |
+| 8 | Hyper-V | F49 no filter entry for Starting, Stopping, Unknown | fixed | |
+| 9 | all | SF1 page header by hand | was fixed already | Seen in `BackupDashboard.tsx` (`PageHeader`) and `BackupDashboard.header.test.tsx`. `/c2c`: left, other work. |
+| 10 | several | SF3 English in every language | fixed in part, rest left | Fixed: Hyper-V power actions and messages, SQL Server, SLA form, instant boot, overview, job list. Left, other work: vault form, recovery tokens, `/dr`. |
+| 11 | all | SF4 tab strip by hand | fixed | `/dr`: left, other work. |
+| 12 | several | SF5 tables by hand | fixed in part, rest left | Hyper-V fixed; jobs were on the shared list already (`BackupJobList.tsx`). Left for the size of this PR: SQL Server (nested), profiles, verification, SLA. The device table of the backup health is paged by the server; sorting it needs the API. |
+| 13 | Recovery tokens | SF6 actions skip `runAction` | left | Other work (`RecoveryBootstrapTab.tsx`, `/dr`). |
+| 14 | several | SF7 address | fixed in part, rest left | Hyper-V filter, search, sorting and open machine; SQL Server search and open instance. Left: the step of a restore (see decisions). `/dr`, `/c2c`: other work. |
+| 15 | Overview, SLA, provider card | SF8 dialogs by hand or the browser's | fixed in part, rest left | Fixed: SLA form, "Run all", the browser question of the provider card. Left, other work: vault form, the questions in `SnapshotBrowser.tsx` and `RecoveryBootstrapTab.tsx`, `/c2c`. |
+| 16 | several | SF9 devices, plans, policies in plain text | fixed in part, rest left | Fixed: Hyper-V, restore, recent jobs, overdue devices, instant boot, policies of a refused deletion. `/dr`: other work. |
+
+## Pull request
+
+#15611, https://github.com/LanternOps/breeze/pull/15611 (branch `fix/backup-pages-say-more`, about 2,100 changed lines without locale files)
+
+## Needs the API
+
+- F32: `GET /backup/profiles` with the policies (id, name) behind `inUseByPolicies`.
+- F41: name and target of `policyId` and `featureLinkId` in the job details.
+- SF5: sorting for the backup health device table.
+
+## Look at these in a browser
+
+| page | state |
+|---|---|
+| `/backup` at 390, 1024, 1280 px | tab strip: scrolls at 390, "More" menu when the tabs do not fit |
+| `/backup#hyperv` | two hosts, one VM Starting, one without a known state; press Manage, start a VM, then with its host offline |
+| `/backup#restore` | nothing chosen: later steps off, reason beside the button |
+| `/backup#hyperv`, restore as VM | empty Memory on VM Specs, then press Review: start is off with the reason |
+| `/backup#overview` | "Run all backups" (Cancel has the focus); press the number of all backups |
+| `/backup#overview&page=1` | details of a completed job: "Restore from this snapshot"; none on a part of a backup |
+| `/backup#sla` | target for a device and for a group; the form with an emptied number |
+| `/backup#verification` | one device with low readiness: press the number |
+| `/backup#mssql` | search, open an instance, reload |
+| `/backup#profiles` | delete a profile that a policy started to use after the page was opened |
+| device page, provider card | Unlink |
+
+## Checks
+
+- `vitest run src/components/backup`: 1676 passed; the server rendering test of the tab strip: 1 passed
+- `vitest run src/components/shared` with the filter field labels: 1671 passed (before the review fixes, which touch no shared part)
+- `vitest run src/lib/__tests__ src/lib/i18n src/locales` with the filter field labels, page history, palette entries and scroll tests: 2072 passed, after merging `main`
+- `eslint`: clean
+- `pnpm pre-pr` with `astro check`: complete, exit 0, 61 of 61 checks passed
+
+- Search in `apps/docs/src/content/docs/backup`: Hyper-V list, SLA list and profile deletion changed in `hyperv.mdx`, `sla.mdx`, `profiles.mdx`
+- API typecheck: not part of this run, no file under `apps/api` or `packages/` changed
+
+## Seen red first
+
+- SLA: 8 tests. Hyper-V: 5 (host link, three states in the filter, address). Restore: 15.
+- Overview, jobs, profiles, instant boot, provider card: 8, by running them against the former files.
+- SQL Server and verification: 17 (new ones and those that use the renamed button).
+- Review findings: the start of a restore with an emptied size (both kinds), "Run all" after leaving the tab, a restore link on a part of a backup, the state in the opened machine.
+- Not test first: the code of the overview batch was written before its tests; they were then run against the former code. The tab strip was changed together with its tests and not run against the former strip.
+
+## Review summary
+
+Review run: in-session reviewer subagent. One round, five findings and seven smaller ones.
+
+- Fixed: a restore as VM could be started from Review with an emptied size; the opened Hyper-V machine hid its state and that it may be old; "Run all" could ask after the person had left the tab; the restore link on a part of a backup; an older answer could replace the discovery targets; no sign of a refresh; an unused locale key; the focus on Cancel is tested.
+- Corrected in text: the claim and the docs about the policies of a profile (F32).
+- Left: pressing the tile of all backups when that list is already open changes the address but does not scroll; the shared tab strip may scroll the page up or down by the least amount to show a tab (shared part, no fault shown).
+
+## Not verified
+
+- Nothing was looked at in a browser; the widths 390, 1024 and 1280 were not measured.
+- No Playwright spec uses a changed control; none was changed or run.
+- The whole API and web unit suites and the integration suites were left to CI. The API contract suites were not run: nothing they read changed.
+- No real Hyper-V or SQL Server host was used.
+
+## Decisions for the owner
+
+1. The step of a restore is not in the address: a reload would open a later step without the choices made before it. Put the whole form in the address, or leave it?
+2. The tables of SQL Server, profiles, verification and SLA: a PR of their own?
+
+## Private
+
+One private note for the orchestrator: `apps/web/src/components/backup/HypervDashboard.tsx`.
+
+## Refused calls
+
+None.
+
+## Release note
+
+Backup pages: Hyper-V machines show their host and can be filtered by state and host, SLA targets name their devices and groups, restores say what is still missing, and the backup tabs, the SQL Server tab and the Hyper-V messages are translated and keyboard friendly.
