@@ -231,6 +231,11 @@ describe('WispThreadPage (W06 T7, W01 T13 companion layout)', () => {
       h.fetchActivity.mockRejectedValue(new Error('activity down'));
       await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
       expect(lastRail()).toMatchObject({ current: null, currentUnread: true, activityKey: key });
+      // The next good read finds the check over: now the panes reload.
+      h.fetchActivity.mockResolvedValue({ items: [], nextCursor: null, current: null });
+      await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+      await waitFor(() => expect(lastRail().activityKey).not.toBe(key));
+      expect(lastRail()).toMatchObject({ currentUnread: false });
       error.mockRestore();
     });
 

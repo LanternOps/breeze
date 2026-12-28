@@ -747,8 +747,19 @@ describe('WispHomeThread reads the thread timeline (W02b #10213)', () => {
     await waitFor(() => expect(messageIds()).toEqual(['m-1']));
     expect(extraIds()).toEqual(['p-1']);
     expect(paramsOf(timelineCalls()[0] as string).has('excludeSessionId')).toBe(false);
-    expect(screen.getByTestId('wisp-home-thread-retry')).toBeInTheDocument();
     expect(screen.queryByTestId('ai-chat-input-mock')).toBeNull();
+
+    // Try again keeps the history on screen while it opens, and after it fails again.
+    let fail!: (err: Error) => void;
+    h.state.enterWispMode = vi.fn(() => new Promise((_ok, no) => { fail = no; }));
+    fireEvent.click(screen.getByTestId('wisp-home-thread-retry'));
+    expect(await screen.findByTestId('wisp-home-thread-binding')).toHaveTextContent('Opening the conversation…');
+    expect(screen.getByTestId('ai-chat-messages-mock')).toBeInTheDocument();
+    expect(messageIds()).toEqual(['m-1']);
+    await act(async () => { fail(new Error('still down')); });
+    expect(screen.getByTestId('wisp-home-thread-failed')).toBeInTheDocument();
+    expect(messageIds()).toEqual(['m-1']);
+    expect(timelineCalls()).toHaveLength(1);
   });
 
   it('the side panel on another conversation keeps this thread’s history here, and nothing of the other one', async () => {
@@ -760,7 +771,9 @@ describe('WispHomeThread reads the thread timeline (W02b #10213)', () => {
     });
     act(() => { Object.assign(h.state, { wisp: null, sessionId: 's-plain', messages: [{ ...live[0]!, id: 'other-1' }] }); });
     view.rerender(<WispHomeThread {...extra} wisp={wisp} lastSessionId={null} />);
-    expect(screen.getByTestId('wisp-home-thread-failed')).toBeInTheDocument();
+    expect(screen.getByTestId('wisp-home-thread-failed')).toHaveTextContent('The side panel has moved on from this conversation.');
+    expect(screen.queryByText('Could not open the conversation.')).toBeNull();
+    expect(screen.getByTestId('wisp-home-thread-retry')).toHaveTextContent('Continue it here');
     await waitFor(() => expect(messageIds()).toEqual(['m-1']));
     expect(extraIds()).toEqual(['p-1']);
     useWispInstructionCaptureStore.getState().reset();

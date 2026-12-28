@@ -32,8 +32,9 @@ type Wisp = NonNullable<WispState>;
  * `not_configured`: the server has no model provider (503 `ai_not_configured`).
  * The column says that instead of the generic open failure and shows the thread
  * so far read-only, as for a paused grant; Try again rebinds once a key is added.
+ * `reopening`: Try again after either, with the history kept on screen.
  */
-type Binding = 'binding' | 'live' | 'failed' | 'not_configured';
+type Binding = 'binding' | 'reopening' | 'live' | 'failed' | 'not_configured';
 
 /**
  * Bind the global chat (aiStore) to this thread's Wisp session without
@@ -149,9 +150,9 @@ export default function WispHomeThread({
   const checkInsToken = useRef(0);
 
   /** Run one (re)bind; only the latest attempt may set the outcome. */
-  const rebind = (bind: () => Promise<boolean>) => {
+  const rebind = (bind: () => Promise<boolean>, shown: 'binding' | 'reopening' = 'binding') => {
     const token = ++attempt.current;
-    setBinding('binding');
+    setBinding(shown);
     void bind()
       .then((ok) => {
         if (token !== attempt.current) return;
@@ -178,7 +179,7 @@ export default function WispHomeThread({
   // Ended or still opening: nothing.
   const live = active && binding === 'live' && showingThisThread;
   const notOpen = active && (binding === 'failed' || (binding === 'live' && !showingThisThread));
-  const readOnly = wisp.status === 'paused' || notOpen || (active && binding === 'not_configured');
+  const readOnly = wisp.status === 'paused' || notOpen || (active && (binding === 'not_configured' || binding === 'reopening'));
   const target = useMemo<TimelineTarget>(() => {
     if (readOnly) return { threadId: wisp.threadId, excludeSessionId: null };
     return live ? { threadId: wisp.threadId, excludeSessionId: storeSessionId ?? null } : null;
@@ -407,28 +408,30 @@ export default function WispHomeThread({
             <button
               type="button"
               data-testid="wisp-home-thread-not-configured-retry"
-              onClick={() => rebind(() => bindWispSession(wisp, null))}
+              onClick={() => rebind(() => bindWispSession(wisp, null), 'reopening')}
               className="rounded border px-3 py-1 hover:bg-muted"
             >
               {t('wisp.thread.retry')}
             </button>
           </div>,
         )
-      ) : binding === 'binding' ? (
-        withoutChat(
+      ) : binding === 'binding' || binding === 'reopening' ? (
+        (binding === 'reopening' ? historyOnly : withoutChat)(
           <p className="px-1 py-3 text-sm text-muted-foreground" data-testid="wisp-home-thread-binding" aria-busy="true">{t('wisp.home.threadOpening')}</p>,
         )
       ) : notOpen ? (
         historyOnly(
           <div className="space-y-2 rounded-2xl border px-4 py-3 text-sm" data-testid="wisp-home-thread-failed">
-            <p className="text-destructive">{t('wisp.home.threadOpenFailed')}</p>
+            {binding === 'failed'
+              ? <p className="text-destructive">{t('wisp.home.threadOpenFailed')}</p>
+              : <p className="text-muted-foreground">{t('wisp.home.threadMoved')}</p>}
             <button
               type="button"
               data-testid="wisp-home-thread-retry"
-              onClick={() => rebind(() => bindWispSession(wisp, null))}
+              onClick={() => rebind(() => bindWispSession(wisp, null), 'reopening')}
               className="rounded border px-3 py-1 hover:bg-muted"
             >
-              {t('wisp.thread.retry')}
+              {binding === 'failed' ? t('wisp.thread.retry') : t('wisp.home.threadContinueHere')}
             </button>
           </div>,
         )

@@ -976,6 +976,8 @@
       "threadEnded": "Questa autorizzazione è terminata. Avviane una nuova per parlare con Wisp.",
       "threadOpening": "Apertura della conversazione…",
       "threadOpenFailed": "Impossibile aprire la conversazione.",
+      "threadMoved": "Il pannello laterale non mostra più questa conversazione.",
+      "threadContinueHere": "Continuala qui",
       "threadDismissError": "Ignora",
       "openChats": "Tutte le chat",
       "memory": "Memoria",

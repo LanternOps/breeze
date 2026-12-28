@@ -976,6 +976,8 @@
       "threadEnded": "This delegation has ended. Start a new one to talk to Wisp.",
       "threadOpening": "Opening the conversation…",
       "threadOpenFailed": "Could not open the conversation.",
+      "threadMoved": "The side panel has moved on from this conversation.",
+      "threadContinueHere": "Continue it here",
       "threadDismissError": "Dismiss",
       "openChats": "All chats",
       "memory": "Memory",

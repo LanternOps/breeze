@@ -41,7 +41,7 @@ const SEVERITY_DOT: Record<ConcernSeverity, string> = {
 };
 
 /**
- * Subjects with a record page, and the permission its read asks for. An
+ * Subjects linked to their record, and the permission its read asks for. An
  * organization is linked by its name; an incident is the concern itself.
  */
 const SUBJECT_RECORD: Partial<Record<ConcernSubjectKind, { kind: EntityKind; resource: PermissionResource }>> = {
@@ -53,6 +53,9 @@ const SUBJECT_RECORD: Partial<Record<ConcernSubjectKind, { kind: EntityKind; res
   invoice: { kind: 'invoice', resource: 'invoices' },
   contract: { kind: 'contract', resource: 'contracts' },
 };
+
+/** The outcome the server writes when it closes a concern whose record is gone (or moved to another organization). */
+const SUBJECT_GONE = 'subject_gone';
 
 /** The concern as the chat draft quotes it: one line, cut at a word. */
 const DISCUSS_LABEL_MAX = 240;
@@ -121,6 +124,7 @@ export function WispConcernsPanel({
   const { t } = useTranslation('ai');
   const { can } = usePermissions();
   const organizations = useOrgStore((s) => s.organizations);
+  const organizationsLoaded = useOrgStore((s) => s.organizationsLoaded);
   const orgNames = useMemo(() => new Map((organizations ?? []).map((o) => [o.id, o.name])), [organizations]);
   const [concerns, setConcerns] = useState<Concern[]>([]);
   const [loaded, setLoaded] = useState(false);
@@ -375,8 +379,12 @@ export function WispConcernsPanel({
     // has nothing to link.
     const entityKind = chatOnThisGrant ? CONCERN_KIND_TO_ENTITY_KIND[c.subject.kind] : undefined;
     const label = discussLabel(c.summary);
-    const orgName = c.orgId ? orgNames.get(c.orgId) : undefined;
-    const record = SUBJECT_RECORD[c.subject.kind];
+    const knownOrgName = c.orgId ? orgNames.get(c.orgId) : undefined;
+    // Not in the list is "another organization" only once there is a list.
+    const orgName = c.orgId === null
+      ? t('wispConcerns.severalOrgs')
+      : knownOrgName ?? (organizationsLoaded ? t('aiConversationMove.anotherOrg') : null);
+    const record = c.outcome === SUBJECT_GONE ? undefined : SUBJECT_RECORD[c.subject.kind];
     // #12956: what became of Wisp's proposal. "Review approval" only while a
     // person is asked AND the server still hands out the approval link (it
     // withholds it for another org's intent or a partner-level concern).
@@ -407,11 +415,13 @@ export function WispConcernsPanel({
           </span>
         </button>
         <div className="mt-1 flex flex-wrap items-center gap-x-2 pl-3.5 text-[11px] text-muted-foreground">
-          <span className="min-w-0 max-w-full" data-testid="wisp-concern-org">
-            {c.orgId && orgName && can('organizations', 'read')
-              ? <EntityLink kind="org" id={c.orgId} name={orgName} tone="muted" />
-              : c.orgId ? (orgName ?? t('aiConversationMove.anotherOrg')) : t('wispConcerns.severalOrgs')}
-          </span>
+          {orgName && (
+            <span className="min-w-0 max-w-full" data-testid="wisp-concern-org">
+              {c.orgId && knownOrgName && can('organizations', 'read')
+                ? <EntityLink kind="org" id={c.orgId} name={knownOrgName} tone="muted" />
+                : orgName}
+            </span>
+          )}
           {record && can(record.resource, 'read') && (
             <EntityLink
               kind={record.kind}

@@ -30,8 +30,9 @@ const viewer = vi.hoisted(() => ({ grants: ['devices', 'tickets', 'alerts', 'sit
 vi.mock('@/lib/permissions', () => ({
   usePermissions: () => ({ permissions: [], can: (r: string, a: string) => a === 'read' && viewer.grants.includes(r) }),
 }));
+const orgList = vi.hoisted(() => ({ loaded: true }));
 vi.mock('@/stores/orgStore', () => ({
-  useOrgStore: (sel: (s: unknown) => unknown) => sel({ organizations: [{ id: 'o', name: 'Greenwood Dental' }, { id: 'o-2', name: 'Birch Legal' }] }),
+  useOrgStore: (sel: (s: unknown) => unknown) => sel(!orgList.loaded ? { organizations: [], organizationsLoaded: false } : { organizationsLoaded: true, organizations: [{ id: 'o', name: 'Greenwood Dental' }, { id: 'o-2', name: 'Birch Legal' }] }),
 }));
 
 import { ActionError } from '@/lib/runAction';
@@ -749,6 +750,21 @@ describe('WispConcernsPanel: whose concern it is, and the way to its record', ()
     expect(rowOf('a').getByTestId('wisp-concern-org')).toHaveTextContent('Several organizations');
     expect(rowOf('b').getByTestId('wisp-concern-org')).toHaveTextContent('Another organization');
     expect(rowOf('b').queryByTestId('org-record-link')).toBeNull();
+  });
+
+  it('says nothing about the organization while the list of names is not there', async () => {
+    orgList.loaded = false;
+    try {
+      await mountWith([concern('a', 'high'), concern('b', 'high', { orgId: null, subject: { kind: 'incident', id: 'b' } })]);
+      expect(rowOf('a').queryByTestId('wisp-concern-org')).toBeNull();
+      expect(rowOf('b').getByTestId('wisp-concern-org')).toHaveTextContent('Several organizations');
+    } finally { orgList.loaded = true; }
+  });
+
+  it('a concern closed because its record is gone offers no link to that record', async () => {
+    await mountWith([concern('a', 'high', { status: 'resolved', outcome: 'subject_gone' }), concern('b', 'high', { status: 'resolved', outcome: 'Replaced the disk' })]);
+    expect(rowOf('a').queryByTestId('wisp-concern-open-a')).toBeNull();
+    expect(rowOf('b').getByTestId('wisp-concern-open-b')).toBeTruthy();
   });
 
   it('without the right to read organizations the name is plain text', async () => {

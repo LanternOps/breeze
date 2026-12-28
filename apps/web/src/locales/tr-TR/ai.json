@@ -976,6 +976,8 @@
       "threadEnded": "Bu yetki sona erdi. Wisp ile konuşmak için yeni bir yetki başlatın.",
       "threadOpening": "Konuşma açılıyor…",
       "threadOpenFailed": "Konuşma açılamadı.",
+      "threadMoved": "Yan panel artık bu konuşmayı göstermiyor.",
+      "threadContinueHere": "Burada devam et",
       "threadDismissError": "Kapat",
       "openChats": "Tüm sohbetler",
       "memory": "Bellek",

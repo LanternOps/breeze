@@ -976,6 +976,8 @@
       "threadEnded": "Diese Berechtigung ist beendet. Starten Sie eine neue, um mit Wisp zu sprechen.",
       "threadOpening": "Unterhaltung wird geöffnet…",
       "threadOpenFailed": "Die Unterhaltung konnte nicht geöffnet werden.",
+      "threadMoved": "Die Seitenleiste zeigt diese Unterhaltung nicht mehr.",
+      "threadContinueHere": "Hier fortsetzen",
       "threadDismissError": "Schließen",
       "openChats": "Alle Chats",
       "memory": "Gedächtnis",

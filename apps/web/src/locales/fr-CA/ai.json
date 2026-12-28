@@ -976,6 +976,8 @@
       "threadEnded": "Cette autorisation est terminée. Démarrez-en une nouvelle pour parler à Wisp.",
       "threadOpening": "Ouverture de la conversation…",
       "threadOpenFailed": "Impossible d’ouvrir la conversation.",
+      "threadMoved": "Le panneau latéral n’affiche plus cette conversation.",
+      "threadContinueHere": "La poursuivre ici",
       "threadDismissError": "Ignorer",
       "openChats": "Toutes les conversations",
       "memory": "Mémoire",
