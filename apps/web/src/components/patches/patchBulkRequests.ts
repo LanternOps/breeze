@@ -54,7 +54,8 @@ export async function queuePatchScan(
       // A batch that never reached the server queued nothing; the batches
       // already sent keep their counts and the next ones still go.
       console.error('[patches] scan batch request failed', { batchSize: batch.length, err });
-      refusal ??= err instanceof Error && err.message ? err.message : t('patches:patchesPage.scan.failedFallback');
+      // The browser's own words for it are English in every language.
+      refusal ??= t('patches:patchesPage.scan.failedFallback');
       failed += batch.length;
       continue;
     }

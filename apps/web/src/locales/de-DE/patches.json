@@ -437,7 +437,6 @@
       "scanning": "Scan läuft...",
       "newRing": "Neuer Ring",
       "scan": "Scannen",
-      "close": "Schließen",
       "saving": "Wird gespeichert...",
       "creating": "Wird erstellt...",
       "saveChanges": "Änderungen speichern",
@@ -520,6 +519,7 @@
     "empty": "Noch keine Patch-Aufträge. Aufträge, die durch Richtlinien, Update-Ringe oder Breeze AI erstellt werden, erscheinen hier.",
     "columns": {
       "name": "Job",
+      "organization": "Organisation",
       "status": "Status",
       "devices": "Geräte",
       "createdBy": "Erstellt von",
@@ -537,6 +537,7 @@
     "devicesSummary": "{{completed}}/{{total}} abgeschlossen",
     "devicesSummaryWithFailed": "{{completed}}/{{total}} abgeschlossen, {{failed}} fehlgeschlagen",
     "createdBySystem": "System",
+    "unknownOrganization": "Unbekannte Organisation",
     "notScheduled": "—",
     "actions": {
       "previousPage": "Zurück",
@@ -734,7 +735,6 @@
       "deferral": "Zurückstellung",
       "deadline": "Frist",
       "devices": "Geräte",
-      "compliance": "Compliance",
       "updated": "Aktualisiert",
       "actions": "Aktionen",
       "autoApprove": "Automatisch genehmigen",

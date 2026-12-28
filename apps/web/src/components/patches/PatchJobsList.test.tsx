@@ -5,6 +5,7 @@ import '@/lib/i18n';
 import PatchJobsList from './PatchJobsList';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { fetchWithAuth } from '../../stores/auth';
+import { useOrgStore } from '../../stores/orgStore';
 
 vi.mock('../../stores/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../stores/auth')>()),
@@ -48,9 +49,54 @@ const JOB_2 = {
   createdByName: null,
 };
 
+beforeEach(() => {
+  window.history.replaceState({}, '', '/patches#jobs');
+  useOrgStore.setState({ currentOrgId: 'org-1', allOrgs: false, organizationsLoaded: true, organizations: [{ id: 'org-1', name: 'Acme Corp' }] } as never);
+});
+
 describe('PatchJobsList', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  it('names and links the organization of each job with all organizations selected', async () => {
+    useOrgStore.setState({ currentOrgId: null, allOrgs: true } as never);
+    fetchMock.mockResolvedValue(makeJsonResponse({
+      data: [{ ...JOB_1, orgId: 'org-1' }, { ...JOB_2, orgId: 'org-gone' }], pagination: { total: 2 },
+    }));
+    const onSelectJob = vi.fn();
+    render(<PatchJobsList onSelectJob={onSelectJob} />);
+
+    const table = within(await screen.findByTestId('patch-jobs-table'));
+    expect(table.getByRole('columnheader', { name: 'Organization' })).toBeInTheDocument();
+    const link = table.getByRole('link', { name: 'Acme Corp' });
+    expect(link).toHaveAttribute('href', '/organizations/org-1');
+    expect(within(table.getByTestId('patch-job-row-job-2')).getByText('Unknown organization')).toBeInTheDocument();
+    expect(within(screen.getByTestId('responsive-table-cards')).getByRole('link', { name: 'Acme Corp' })).toBeInTheDocument();
+  });
+
+  it('has no organization column with one organization selected', async () => {
+    fetchMock.mockResolvedValue(makeJsonResponse({ data: [{ ...JOB_1, orgId: 'org-1' }], pagination: { total: 1 } }));
+    render(<PatchJobsList onSelectJob={vi.fn()} />);
+    await screen.findByTestId('patch-jobs-table');
+    expect(screen.queryByText('Organization')).toBeNull();
+  });
+
+  it('keeps its page in the address, and reads only that page after a reload', async () => {
+    fetchMock.mockImplementation(async (url) => makeJsonResponse({
+      data: [String(url).includes('page=2&') ? JOB_2 : JOB_1], pagination: { total: 30 },
+    }));
+    const first = render(<PatchJobsList onSelectJob={vi.fn()} />);
+    await screen.findByTestId('patch-job-row-job-1');
+    fireEvent.click(screen.getByTestId('patch-jobs-next-page'));
+    await screen.findByTestId('patch-job-row-job-2');
+    expect(window.location.hash).toBe('#jobs&jobs.page=2');
+
+    first.unmount();
+    fetchMock.mockClear();
+    render(<PatchJobsList onSelectJob={vi.fn()} />);
+    await screen.findByTestId('patch-job-row-job-2');
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/patches/jobs?page=2&limit=25']);
   });
 
   it('renders jobs returned by GET /patches/jobs', async () => {

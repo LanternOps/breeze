@@ -17,9 +17,6 @@ components/devices/DeviceInfoTab.tsx
 components/devices/DevicePatchStatusTab.tsx
 components/devices/DeviceSoftwareInventory.tsx
 components/devices/DeviceWarrantyCard.tsx
-components/patches/PatchDetailsDrawer.tsx
-components/patches/UpdateRingList.tsx
-components/patches/patchHelpers.ts
 components/peripherals/PeripheralPoliciesList.tsx
 components/psa/PsaTicketList.tsx
 components/restorePoints/RestorePointBadge.tsx

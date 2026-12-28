@@ -307,3 +307,35 @@ describe('PatchesPage hash grammar (#9791 C)', () => {
     await waitFor(() => expect(activeTabText().trim()).toMatch(/^patches$/i));
   });
 });
+
+describe('an open patch job in the address (#14905)', () => {
+  const JOB = '33333333-3333-4333-8333-333333333333';
+  beforeEach(() => {
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === `/patches/jobs/${JOB}`) return json({ data: { id: JOB, name: 'Friday rollout', status: 'completed', results: [] } });
+      if (url.startsWith('/patches/jobs')) return json({ data: [{ id: JOB, name: 'Friday rollout', status: 'completed' }], pagination: { total: 30 } });
+      return json({ data: [] });
+    });
+  });
+
+  it('opening a job writes its link, and closing it takes the link away and keeps the page of the list', async () => {
+    window.history.replaceState({}, '', '/patches#jobs&jobs.page=2');
+    render(<PatchesPage />);
+    fireEvent.click(await screen.findByTestId(`patch-job-row-${JOB}`));
+    expect(await screen.findByTestId('patch-job-detail-drawer')).toBeInTheDocument();
+    expect(window.location.hash).toBe(`#jobs&jobs.page=2&job=${JOB}`);
+
+    fireEvent.click(screen.getByRole('button', { name: /^close$/i }));
+    await waitFor(() => expect(screen.queryByTestId('patch-job-detail-drawer')).not.toBeInTheDocument());
+    expect(window.location.hash).toBe('#jobs&jobs.page=2');
+  });
+
+  it.each([`#jobs&job=${JOB}`, `#job=${JOB}`])('the link %s opens the job, and Back to the list closes it', async (hash) => {
+    window.history.replaceState({}, '', `/patches${hash}`);
+    render(<PatchesPage />);
+    expect(await screen.findByRole('dialog', { name: 'Friday rollout' })).toBeInTheDocument();
+    window.location.hash = '#jobs';
+    await waitFor(() => expect(screen.queryByTestId('patch-job-detail-drawer')).not.toBeInTheDocument());
+  });
+});
