@@ -1,13 +1,14 @@
 import { X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useHashState } from '@/lib/useHashState';
-import type { Patch } from './PatchList';
 import { PatchDevicesPopover, type LoadPatchDevices } from './PatchDevicesPopover';
+import { titlesApart } from './patchTellApart';
+import type { TickedPatch } from './usePatchCatalog';
 import { parsePatchesHash } from './patchesHash';
 
 type Props = {
   /** The approved patches Deploy was pressed on. Never empty. */
-  patches: Patch[];
+  patches: TickedPatch[];
   /** Loads the devices that still need a patch. */
   loadDevices?: LoadPatchDevices;
   onDismiss: () => void;
@@ -23,6 +24,7 @@ type Props = {
 export function PatchInstallChoice({ patches, loadDevices, onDismiss }: Props) {
   const { t } = useTranslation('patches');
   const single = patches.length === 1;
+  const titles = titlesApart(t, patches);
   // A single patch is named in the heading, so its line is there for the count alone.
   const narrowed = useHashState(false, (hash) => parsePatchesHash(hash).missingPatch !== null)[0];
   const canNarrow = loadDevices !== undefined && patches.some((patch) => (patch.outstandingDeviceCount ?? 0) > 0);
@@ -41,12 +43,12 @@ export function PatchInstallChoice({ patches, loadDevices, onDismiss }: Props) {
         </h2>
         {rows.length > 0 && (
           <ul className="max-h-40 space-y-1 overflow-y-auto">
-            {rows.map((patch) => {
+            {rows.map((patch, index) => {
               const count = loadDevices ? patch.outstandingDeviceCount : undefined;
               return (
                 <li key={patch.id} className="flex flex-wrap items-center gap-2">
                   <span className="min-w-0 break-words">
-                    {single ? t('patchesPage.installChoice.neededBy') : patch.title}
+                    {single ? t('patchesPage.installChoice.neededBy') : titles[index]}
                   </span>
                   {loadDevices && count !== undefined && (count > 0 ? (
                     <PatchDevicesPopover patchId={patch.id} patchTitle={patch.title} count={count} loadDevices={loadDevices} />
