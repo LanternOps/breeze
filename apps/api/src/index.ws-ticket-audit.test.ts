@@ -60,6 +60,44 @@ describe('fallbackAuditEligible (real source)', () => {
     expect(eligible(path)).toBe(false);
   });
 
+  // Every other request that only reads and is a POST for its body.
+  it.each([
+    '/api/v1/devices/query',
+    '/api/v1/devices/query/counts',
+    '/api/v1/devices/query/targets',
+    '/api/v1/patches/install/preview',
+    '/api/v1/ticket-routing-rules/test',
+    '/api/v1/security/sweeps/preview',
+    '/api/v1/reports/series/recipients/preview',
+    '/api/v1/devices/custom-fields/import/preview',
+    '/api/v1/custom-fields/import/preview',
+    '/api/v1/ticket-imports/sources/123e4567-e89b-42d3-a456-426614174000/source-users/resolve',
+    '/api/v1/office-addin/orgs/search',
+  ])('does not audit %s, which only reads', (path) => {
+    expect(eligible(path)).toBe(false);
+    // The exact path only: neither a path below it nor one that starts with it.
+    expect(eligible(`${path}/extra`)).toBe(true);
+    expect(eligible(`${path}-extra`)).toBe(true);
+  });
+
+  // Siblings of those paths that write, or that take data out of Breeze.
+  it.each([
+    '/api/v1/devices/query/export',
+    '/api/v1/patches/install',
+    '/api/v1/ticket-routing-rules',
+    '/api/v1/security/sweeps',
+    '/api/v1/reports/series',
+    '/api/v1/devices/custom-fields/import',
+    '/api/v1/custom-fields/import',
+    '/api/v1/ticket-imports/sources',
+    // Stores the preview that the apply then reads.
+    '/api/v1/topology/template-applications/preview',
+    // Writes the proposed assignments in a transaction it rolls back.
+    '/api/v1/configuration-policies/effective/123e4567-e89b-42d3-a456-426614174000/diff',
+  ])('still audits %s', (path) => {
+    expect(eligible(path)).toBe(true);
+  });
+
   it.each([
     '/api/v1/software-inventory/remove',
     '/api/v1/software-inventory/removals/stop',

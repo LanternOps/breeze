@@ -801,6 +801,22 @@ const FALLBACK_AUDIT_EXCLUDE_PATHS: RegExp[] = [
   // summary on every load, the removal dialog the preview on every open (#14796).
   /^\/api\/v1\/software-inventory\/removals\/summary$/,
   /^\/api\/v1\/software-inventory\/remove\/preview$/,
+  // Read-only, sent as POST for their body: the device list's page, its counts, and
+  // the rows a bulk action would take. `/devices/query/export` is audited: it takes
+  // data out.
+  /^\/api\/v1\/devices\/query$/,
+  /^\/api\/v1\/devices\/query\/counts$/,
+  /^\/api\/v1\/devices\/query\/targets$/,
+  // Read-only previews and dry runs of an action whose own route is audited.
+  /^\/api\/v1\/patches\/install\/preview$/,
+  /^\/api\/v1\/ticket-routing-rules\/test$/,
+  /^\/api\/v1\/security\/sweeps\/preview$/,
+  /^\/api\/v1\/reports\/series\/recipients\/preview$/,
+  /^\/api\/v1\/devices\/custom-fields\/import\/preview$/,
+  /^\/api\/v1\/custom-fields\/import\/preview$/,
+  // Read-only lookups: names for source user keys, organizations by name.
+  /^\/api\/v1\/ticket-imports\/sources\/[^/]+\/source-users\/resolve$/,
+  /^\/api\/v1\/office-addin\/orgs\/search$/,
   // Agent telemetry endpoints are high-volume and many already emit explicit audit events.
   /^\/api\/v1\/agents\/[^/]+\/heartbeat$/,
   /^\/api\/v1\/agents\/[^/]+\/security\/status$/,
