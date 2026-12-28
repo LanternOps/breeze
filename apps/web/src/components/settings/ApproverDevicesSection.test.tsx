@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApproverDevice } from '../../stores/authenticator';
 
 const {
@@ -28,6 +28,7 @@ vi.mock('../shared/Toast', () => ({
 }));
 
 import ApproverDevicesSection from './ApproverDevicesSection';
+import { applyLocale } from '@/lib/i18n';
 
 const okResponse = (): Response =>
   ({ ok: true, status: 200, json: vi.fn().mockResolvedValue({ success: true }) }) as unknown as Response;
@@ -597,5 +598,62 @@ describe('ApproverDevicesSection', () => {
 
     await waitFor(() => expect(revokeApproverDeviceMock).toHaveBeenCalledWith('dev-1'));
     await waitFor(() => expect(listApproverDevicesMock).toHaveBeenCalledTimes(2));
+  });
+});
+
+describe('ApproverDevicesSection: revoking and reading again', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    listApproverDevicesMock.mockResolvedValue([deviceFixture(), deviceFixture({ id: 'dev-2', label: 'Desk tablet' })]);
+    revokeApproverDeviceMock.mockResolvedValue(okResponse());
+    registerApproverDeviceMock.mockResolvedValue(undefined);
+  });
+  afterEach(() => applyLocale('en'));
+
+  it('asks in a window that names the device and that Escape closes', async () => {
+    render(<ApproverDevicesSection passkeyCount={0} mfaMethod={null} />);
+    fireEvent.click(await screen.findByTestId('approver-device-revoke-dev-1'));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('Revoke Front-desk laptop?');
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(revokeApproverDeviceMock).not.toHaveBeenCalled();
+  });
+
+  it('keeps the list, and a name being typed, while it is read again', async () => {
+    render(<ApproverDevicesSection passkeyCount={0} mfaMethod={null} />);
+    fireEvent.click(await screen.findByTestId('approver-device-rename-dev-2'));
+    fireEvent.change(screen.getByTestId('approver-device-rename-input-dev-2'), { target: { value: 'Shop tablet' } });
+    fireEvent.click(screen.getByTestId('approver-device-revoke-dev-1'));
+    listApproverDevicesMock.mockReturnValue(new Promise(() => {}));
+    fireEvent.click(await screen.findByTestId('approver-device-revoke-confirm'));
+    await waitFor(() => expect(listApproverDevicesMock).toHaveBeenCalledTimes(2));
+    expect(screen.getByTestId('approver-device-rename-input-dev-2')).toHaveValue('Shop tablet');
+  });
+
+  it('says that the list may be old when reading it again fails, and keeps the rows', async () => {
+    render(<ApproverDevicesSection passkeyCount={0} mfaMethod={null} />);
+    fireEvent.click(await screen.findByTestId('approver-device-revoke-dev-1'));
+    listApproverDevicesMock.mockRejectedValueOnce(new Error('Failed to load approver devices.'));
+    fireEvent.click(await screen.findByTestId('approver-device-revoke-confirm'));
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(screen.getByTestId('approver-device-dev-2')).toBeInTheDocument();
+  });
+
+  it('has no English left in German', async () => {
+    await applyLocale('de-DE');
+    listApproverDevicesMock.mockResolvedValue([deviceFixture({ label: '  ', lastUsedAt: null })]);
+    render(<ApproverDevicesSection passkeyCount={1} mfaMethod={null} />);
+    expect(await screen.findByTestId('approver-device-label-dev-1')).toHaveTextContent('Unbenanntes Gerät');
+    expect(screen.getByText('Nie')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('approver-device-register'));
+    await waitFor(() => expect(registerApproverDeviceMock).toHaveBeenCalledWith('Dieses Gerät', { method: 'passkey' }));
+  });
+
+  it('says in German that the list could not be loaded', async () => {
+    await applyLocale('de-DE');
+    listApproverDevicesMock.mockRejectedValue(new Error('Failed to load approver devices.'));
+    render(<ApproverDevicesSection passkeyCount={0} mfaMethod={null} />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Genehmigergeräte konnten nicht geladen werden');
   });
 });

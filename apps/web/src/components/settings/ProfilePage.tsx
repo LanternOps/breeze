@@ -1449,7 +1449,7 @@ export default function ProfilePage({ initialUser }: ProfilePageProps) {
     setPasskeySuccess(undefined);
     try {
       setIsAddingPasskey(true);
-      const label = passkeyName.trim() || 'Passkey';
+      const label = passkeyName.trim() || t('profilePage.passkey');
 
       // SR2-20: mint the existing-factor step-up grant BEFORE the registration
       // round-trip, exactly once per submit. A fresh grant is minted only when
@@ -2144,7 +2144,7 @@ export default function ProfilePage({ initialUser }: ProfilePageProps) {
                           type="button"
                           onClick={() => {
                             setEditingPasskeyId(passkey.id);
-                            setEditingPasskeyName(passkey.name || 'Passkey');
+                            setEditingPasskeyName(passkey.name || t('profilePage.passkey'));
                             setPasskeyError(undefined);
                             setPasskeySuccess(undefined);
                           }}
@@ -2330,7 +2330,7 @@ export default function ProfilePage({ initialUser }: ProfilePageProps) {
           onClose={closePasskeyDialog}
           onConfirm={() => { void handleDeletePasskey(passkeyDialog.passkey.id); }}
           title={t('profilePage.deletePasskeyConfirmTitle')}
-          message={<Trans i18nKey="profilePage.deletePasskeyConfirmMessage" ns="settings" values={{ name: passkeyDialog.passkey.name || 'Passkey' }} components={{ strong: <strong className="font-semibold text-foreground" /> }} />}
+          message={<Trans i18nKey="profilePage.deletePasskeyConfirmMessage" ns="settings" values={{ name: passkeyDialog.passkey.name || t('profilePage.passkey') }} components={{ strong: <strong className="font-semibold text-foreground" /> }} />}
           confirmLabel={t('profilePage.delete')}
           confirmTestId="passkey-delete-confirm"
           isLoading={mutatingPasskeyId === passkeyDialog.passkey.id}
