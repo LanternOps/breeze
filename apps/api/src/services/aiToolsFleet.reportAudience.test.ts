@@ -66,6 +66,8 @@ vi.mock('./reportGenerationService', async (importOriginal) => {
   return {
     ...actual,
     assertReportExecutionPreflight: (...args: unknown[]) => reportPreflightMock(...args),
+    generateReport: async () => ({ rows: [], rowCount: 0 }),
+    previousBaselineFor: async () => null,
   };
 });
 vi.mock('./siteScope', () => reportScopeMocks);
@@ -530,14 +532,6 @@ describe('generate_report accepts the business report types behind the route gat
     expect(mockDb.insert).not.toHaveBeenCalled();
   });
 
-  it.each(BUSINESS)('generate %s (ad hoc): a site-restricted caller is refused', async (type) => {
-    reportScopeMocks.resolveRequestReportAuthority.mockResolvedValue(restricted());
-    const r = JSON.parse(await handlerFor('generate_report')({ action: 'generate', reportType: type }, partnerAuth()));
-    expect(r.success).not.toBe(true);
-    expect(r.error).toMatch(/site-restricted/i);
-    expect(mockDb.insert).not.toHaveBeenCalled();
-  });
-
   it.each(BUSINESS)('data %s: a site-restricted partner caller is refused; unrestricted passes the gate', async (type) => {
     reportScopeMocks.resolveRequestReportAuthority.mockResolvedValue(restricted());
     const refused = JSON.parse(await handlerFor('generate_report')({ action: 'data', reportType: type }, partnerAuth()));
@@ -554,9 +548,11 @@ describe('generate_report accepts the business report types behind the route gat
     expect(ok.error).toBeUndefined();
   });
 
-  it.each(BUSINESS)('generate %s (ad hoc): a partner caller with permissions and unrestricted scope is accepted', async (type) => {
+  it.each(BUSINESS)('generate %s without a saved report: says that nothing was started (#15334)', async (type) => {
     const r = JSON.parse(await handlerFor('generate_report')({ action: 'generate', reportType: type }, partnerAuth()));
-    expect(r.success).toBe(true);
+    expect(r.success).not.toBe(true);
+    expect(r.error).toMatch(/Only a saved report/);
+    expect(mockDb.insert).not.toHaveBeenCalled();
   });
 
   it('create refuses email recipients on a business type (needs export + MFA in the routes); legacy unaffected', async () => {

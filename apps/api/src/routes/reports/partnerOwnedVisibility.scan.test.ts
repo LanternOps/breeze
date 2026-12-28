@@ -228,7 +228,7 @@ const SITE_ALLOWLIST: SiteAllowlist = new Map<string, Map<string, AllowEntry>>([
   ['src/services/aiToolsFleet.ts', new Map([
     ['aiReportDefinitionAccess', pinned(2, 'refuses a partner-owned row via requireOrgOwnedReportRow before returning access (#3198 W01 Task 5b owner guard); predicates are reports.org_id', AUD_AI_TOOL)],
     ['aiReportRunAccess', pinned(2, 'refuses a partner-owned row via requireOrgOwnedReportRow before returning access (#3198 W01 Task 5b owner guard); predicates are reports.org_id', AUD_AI_TOOL)],
-    ['tool:generate_report', pinned(8, 'AI report tool, org-axis: the list keys on reports.org_id (eq / inArray / org-axis scope predicates); update and delete pin eq(reports.orgId, existing.orgId) + access.predicate after aiReportDefinitionAccess; run reads pin reports.org_id after aiReportRunAccess. The generate-branch lastGeneratedAt update keys on reports.id ONLY — safe because that id is reportDef.id returned by aiReportDefinitionAccess, which refuses a partner-owned row (requireOrgOwnedReportRow)', AUD_AI_TOOL)],
+    ['tool:generate_report', pinned(7, 'AI report tool, org-axis: the list keys on reports.org_id (eq / inArray / org-axis scope predicates); update and delete pin eq(reports.orgId, existing.orgId) + access.predicate after aiReportDefinitionAccess; run reads pin reports.org_id after aiReportRunAccess. generate hands the row from aiReportDefinitionAccess, which refuses a partner-owned one, to runSavedReportNow', AUD_AI_TOOL)],
   ])],
   ['src/services/deliverableAutoEvidence.ts', new Map([
     ['generateAutoEvidenceForOccurrence', pinned(1, `managed evidence is org-owned by construction (#5784): definition read is id AND org_id = <deliverable org>; ${ORG_PIN}`, AUD_EVIDENCE_REFUSES)],
@@ -269,6 +269,9 @@ const SITE_ALLOWLIST: SiteAllowlist = new Map<string, Map<string, AllowEntry>>([
   ])],
   ['src/services/reportGenerationService.ts', new Map([
     ['previousBaselineFor', pinned(1, 'baseline for the definition being generated, keyed on report_id + the run\'s own scope fingerprint; the caller already authorized that definition (preflight)', AUD_CALLER_AUTHORIZED)],
+  ])],
+  ['src/services/reportRunNow.ts', new Map([
+    ['runSavedReportNow', pinned(3, 'updates the run it just inserted (completed or failed) and lastGeneratedAt of its definition, both by id; both callers authorized that definition first: POST /:id/generate through getReportWithOrgCheck, the AI tool through aiReportDefinitionAccess', AUD_CALLER_AUTHORIZED)],
   ])],
   ['src/services/reportNarrativeDelivery.ts', new Map([
     ['loadArtifact', pinned(2, 'delivers the org-owned AI narrative run by id in system context; report_run_deliveries rows exist only for narrative runs', AUD_SYSTEM)],

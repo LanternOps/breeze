@@ -1,8 +1,7 @@
 import { Hono } from 'hono';
-import { reportRunOwnerColumns } from '../../services/reportRunOwner';
 import { zValidator } from '../../lib/validation';
 import { and, eq, or, sql, desc, inArray, type SQL } from 'drizzle-orm';
-import { db, withDbTransaction } from '../../db';
+import { db } from '../../db';
 import { organizations, reports, reportRuns, reportSeries } from '../../db/schema';
 import { authMiddleware, requirePermission, requireScope } from '../../middleware/auth';
 import { writeRouteAudit } from '../../services/auditEvents';
@@ -12,14 +11,12 @@ import { PERMISSIONS } from '../../services/permissions';
 import { canManagePartnerWidePolicies } from '../../services/partnerWideAccess';
 import {
   assertReportExecutionPreflight,
-  generateReport,
-  previousBaselineFor,
   StoredArtifactOnlyReportError,
   UnexecutableReportScopeError,
   UnsupportedReportScopeError,
   type ReportResult,
 } from '../../services/reportGenerationService';
-import { reportScopeFromAuthority } from '../../services/reportScope';
+import { runSavedReportNow } from '../../services/reportRunNow';
 import { reportGroupIds, resolveReportDeviceGroups } from '../../services/reportDeviceGroups';
 import { REPORT_GROUP_UNAVAILABLE_MESSAGE, ReportDeviceGroupUnavailableError, ReportTooManyRowsError } from '../../services/reportErrors';
 import {
@@ -60,7 +57,6 @@ import { z } from 'zod';
 import {
   decodeSiteScope,
   isSiteScopeSubset,
-  persistedSiteScopeValues,
   reportRunMultiOrgScopeSqlPredicate,
   reportRunScopeSqlPredicate,
   resolveRequestPartnerReportAuthority,
@@ -203,30 +199,14 @@ runsRoutes.post(
       }
     }
 
-    // Create a new report run. Multi-org series W01 (spec §3.2): this route
-    // never emails, so a manual run of a SCHEDULED definition is recorded as
-    // 'not_scheduled' — distinct from the schedule's own deliveries, which the
-    // list's latest-delivery warning reads. A one-time definition has no
-    // schedule to contrast with and stays NULL.
-    const deliveryStatus = report.schedule && report.schedule !== 'one_time'
-      ? ('not_scheduled' as const)
-      : null;
-    const [run] = await db
-      .insert(reportRuns)
-      .values({
-        reportId: report.id,
-        ...reportRunOwnerColumns(report),
-        status: 'pending',
-        startedAt: new Date(),
-        requestedByKind: 'user',
-        requestedByUserId: auth.user.id,
-        requestedByPortalUserId: null,
-        deliveryStatus,
-        ...persistedSiteScopeValues(executionAuthority),
-      })
-      .returning();
-
-    if (!run) {
+    const outcome = await runSavedReportNow({
+      report,
+      owner,
+      config,
+      authority: executionAuthority,
+      requestedByUserId: auth.user.id,
+    });
+    if (!outcome) {
       return c.json({ error: 'Failed to create report run' }, 500);
     }
 
@@ -236,99 +216,47 @@ runsRoutes.post(
       orgId: owner.orgId ?? null,
       action: 'report.generate',
       resourceType: 'report_run',
-      resourceId: run.id,
+      resourceId: outcome.runId,
       resourceName: report.name,
       details: owner.partnerId !== undefined
         ? { reportId: report.id, partnerId: owner.partnerId }
         : { reportId: report.id }
     });
 
-    await db
-      .update(reports)
-      .set({ lastGeneratedAt: new Date(), updatedAt: new Date() })
-      .where(eq(reports.id, reportId));
-
-    try {
-      // Partner owner: the org list is resolved LIVE, in this request's DB
-      // context (runInReportScope, ruling P6). A mismatch between the owner
-      // axis and the authority throws ReportScopeMismatchError — recorded on
-      // the run below like any other failure.
-      // One savepoint around generation and the completed update: if report SQL
-      // fails, it rolls back so the mark-failed update in the catch can still run
-      // in a live transaction (#11203).
-      await withDbTransaction(async () => {
-        const scope = await reportScopeFromAuthority(owner, executionAuthority);
-        const result = await generateReport(
-          report.type,
-          scope,
-          config,
-          executionAuthority,
-          // "Generate now" on a saved definition: see ReportRunOrigin (#12048).
-          { origin: 'on_demand' },
-        );
-        const previous = await previousBaselineFor(
-          report.id,
-          executionAuthority.fingerprint,
-        );
-        if (previous) result.previous = previous;
-        const rowCount = result.rowCount ?? (Array.isArray(result.rows) ? result.rows.length : 0);
-        await db
-          .update(reportRuns)
-          .set({
-            status: 'completed',
-            completedAt: new Date(),
-            outputUrl: `/api/reports/runs/${run.id}/download`,
-            result,
-            rowCount
-          })
-          .where(eq(reportRuns.id, run.id));
-      });
-      return c.json({ message: 'Report generated', runId: run.id, status: 'completed' });
-    } catch (err) {
-      await db
-        .update(reportRuns)
-        .set({
-          status: 'failed',
-          completedAt: new Date(),
-          // #3198 — same stable reason the schedule worker records.
-          errorMessage: err instanceof UnsupportedReportScopeError
-            ? 'unsupported_report_scope'
-            // #13138: the schedule worker's reason for the same refusal.
-            : err instanceof ReportDeviceGroupUnavailableError
-              ? 'scope_group_unavailable'
-              : err instanceof Error ? err.message : 'Failed to generate report'
-        })
-        .where(eq(reportRuns.id, run.id));
-      // P2-3 (#4190) — belt to the braces of the `isSystemManagedReportDefinition`
-      // gate above, which today refuses every stored-artifact type before this
-      // point (its `type` leg matches `ai_org_narrative` regardless of
-      // principal). Kept so a FUTURE stored-artifact type that is not
-      // system-managed surfaces as a 409 the first time someone presses
-      // Generate, instead of a 500 with "Invalid report type" in the run row.
-      if (err instanceof StoredArtifactOnlyReportError) {
-        return c.json({ error: 'stored_artifact_only' }, 409);
-      }
-      // #13138: a group became unavailable between the check above and generation.
-      if (err instanceof ReportDeviceGroupUnavailableError) {
-        return c.json({ error: err.code, message: REPORT_GROUP_UNAVAILABLE_MESSAGE, runId: run.id }, 409);
-      }
-      // #14914: refused by its row count; the run row carries the same message.
-      if (err instanceof ReportTooManyRowsError) {
-        return c.json({ error: err.message, code: err.code, runId: run.id }, 409);
-      }
-      // #3198 — a definition whose type cannot run under its owner axis (an
-      // org-only type stored under the partner axis). The run row records the
-      // stable code; the caller gets 400.
-      if (err instanceof UnsupportedReportScopeError) {
-        return c.json({ error: 'unsupported_report_scope', type: report.type, runId: run.id }, 400);
-      }
-      // The ambient DB context or the authority cannot see the owner's scope
-      // (ReportScopeMismatchError is a subclass, ruling P11): an access outcome.
-      if (err instanceof UnexecutableReportScopeError) {
-        return c.json({ error: 'Access to report scope denied', runId: run.id }, 403);
-      }
-      return c.json({ message: 'Report generation failed', runId: run.id, status: 'failed' }, 500);
+    if (outcome.status === 'completed') {
+      return c.json({ message: 'Report generated', runId: outcome.runId, status: 'completed' });
     }
+
+    const err = outcome.error;
+    // P2-3 (#4190) — belt to the braces of the `isSystemManagedReportDefinition`
+    // gate above, which today refuses every stored-artifact type before this
+    // point (its `type` leg matches `ai_org_narrative` regardless of
+    // principal). Kept so a FUTURE stored-artifact type that is not
+    // system-managed surfaces as a 409 the first time someone presses
+    // Generate, instead of a 500 with "Invalid report type" in the run row.
+    if (err instanceof StoredArtifactOnlyReportError) {
+      return c.json({ error: 'stored_artifact_only' }, 409);
+    }
+    // #13138: a group became unavailable between the check above and generation.
+    if (err instanceof ReportDeviceGroupUnavailableError) {
+      return c.json({ error: err.code, message: REPORT_GROUP_UNAVAILABLE_MESSAGE, runId: outcome.runId }, 409);
+    }
+    // #14914: refused by its row count; the run row carries the same message.
+    if (err instanceof ReportTooManyRowsError) {
+      return c.json({ error: err.message, code: err.code, runId: outcome.runId }, 409);
+    }
+    // #3198 — a definition whose type cannot run under its owner axis (an
+    // org-only type stored under the partner axis). The run row records the
+    // stable code; the caller gets 400.
+    if (err instanceof UnsupportedReportScopeError) {
+      return c.json({ error: 'unsupported_report_scope', type: report.type, runId: outcome.runId }, 400);
+    }
+    // The ambient DB context or the authority cannot see the owner's scope
+    // (ReportScopeMismatchError is a subclass, ruling P11): an access outcome.
+    if (err instanceof UnexecutableReportScopeError) {
+      return c.json({ error: 'Access to report scope denied', runId: outcome.runId }, 403);
+    }
+    return c.json({ message: 'Report generation failed', runId: outcome.runId, status: 'failed' }, 500);
   }
 );
 

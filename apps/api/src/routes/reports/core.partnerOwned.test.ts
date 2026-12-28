@@ -995,7 +995,11 @@ describe('POST /reports/:id/generate on a partner-owned definition', () => {
       action: 'report.generate',
       details: { reportId: REPORT_ID, partnerId: PARTNER_ID },
     });
-    expect(state.updates.at(-1)?.set).toEqual(expect.objectContaining({ status: 'completed' }));
+    // The run first, then "last generated", which only a finished run moves (#15334).
+    expect(state.updates.map((u) => u.set)).toEqual([
+      expect.objectContaining({ status: 'completed' }),
+      expect.objectContaining({ lastGeneratedAt: expect.any(Date) }),
+    ]);
   });
 
   it('a platform admin (system token) generates it through the platform partner authority', async () => {
