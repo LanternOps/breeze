@@ -285,6 +285,9 @@ export default function PsaConnectionsPage({ embedded = false }: PsaConnectionsP
   // not change the target of a form that was opened since.
   const openSeq = useRef(0);
 
+  // Edits still being saved, by connection.
+  const savesRef = useRef(new Map<string, Promise<unknown>>());
+
   const nextOpenSeq = () => {
     // A test, a save or a deletion that still runs belongs to the form before.
     setTestingConnection(false);
@@ -302,6 +305,8 @@ export default function PsaConnectionsPage({ embedded = false }: PsaConnectionsP
 
   const handleEdit = async (connection: PsaConnection) => {
     const seq = nextOpenSeq();
+    // Values read before a save that still runs would be written back over it.
+    await savesRef.current.get(connection.id);
     const result = await fetchConnectionDetails(connection.id);
     if (seq !== openSeq.current) return;
     if (!('details' in result)) {
@@ -427,13 +432,20 @@ export default function PsaConnectionsPage({ embedded = false }: PsaConnectionsP
               : {})
           };
 
-      await runAction({
+      const save = runAction({
         request: () => fetchWithAuth(url, { method, body: JSON.stringify(payload) }),
         errorFallback: t('longTail.psa.PsaConnectionsPage.errors.saveConnection'),
         successMessage: modalMode === 'edit'
           ? t('longTail.psa.PsaConnectionsPage.success.updated', { name: values.name })
           : t('longTail.psa.PsaConnectionsPage.success.created', { name: values.name })
       });
+      const editedId = modalMode === 'edit' ? selectedConnection?.id : undefined;
+      if (editedId) savesRef.current.set(editedId, save.catch(() => undefined));
+      try {
+        await save;
+      } finally {
+        if (editedId) savesRef.current.delete(editedId);
+      }
 
       await fetchConnections({ quiet: true });
       setRevision(n => n + 1);

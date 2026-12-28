@@ -93,6 +93,8 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
   const [modalMode, setModalMode] = useState<ModalMode>('closed');
   const [selectedWebhook, setSelectedWebhook] = useState<Webhook | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  /** Why the open form was not saved; `error` is about the list. */
+  const [formError, setFormError] = useState<string>();
   const [activeWebhookId, setActiveWebhookId] = useState<string | null>(null);
   const [testEvent, setTestEvent] = useState<string>(defaultEventType);
 
@@ -177,10 +179,11 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
   // The server keeps the failed delivery and adds a new one, so the old row
   // could be sent again. Retry stays off while one is sent (no `readBefore`),
   // and then until an answer other than `readBefore` is there.
-  const [retryLock, setRetryLock] = useState<{ webhookId: string; readBefore?: unknown } | null>(null);
+  const [retryLocks, setRetryLocks] = useState<Record<string, { readBefore?: unknown }>>({});
   const historyAnswerRef = useRef<unknown>(null);
   historyAnswerRef.current = history.answer;
-  const retryLocked = retryLock !== null && retryLock.webhookId === activeWebhookId
+  const retryLock = activeWebhookId ? retryLocks[activeWebhookId] : undefined;
+  const retryLocked = retryLock !== undefined
     && (!('readBefore' in retryLock) || retryLock.readBefore === history.answer);
 
   const activeWebhook = useMemo(
@@ -200,7 +203,12 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
   const nextOpenSeq = () => {
     openSeq.current += 1;
     setSubmitting(false);
+    setFormError(undefined);
+    return openSeq.current;
   };
+
+  // Edits still being saved, by webhook, with what the server stored.
+  const savesRef = useRef(new Map<string, Promise<Partial<Webhook> | undefined>>());
 
   const handleCreate = () => {
     nextOpenSeq();
@@ -208,9 +216,13 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
     setModalMode('create');
   };
 
-  const handleEdit = (webhook: Webhook) => {
-    nextOpenSeq();
-    setSelectedWebhook(webhook);
+  const handleEdit = async (webhook: Webhook) => {
+    const seq = nextOpenSeq();
+    // A form over the values from before a save would write them back.
+    const saving = savesRef.current.get(webhook.id);
+    const saved = saving && await saving;
+    if (seq !== openSeq.current) return;
+    setSelectedWebhook({ ...webhook, ...saved });
     setModalMode('edit');
   };
 
@@ -354,7 +366,7 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
   const handleSubmit = async (values: WebhookFormValues) => {
     const seq = openSeq.current;
     setSubmitting(true);
-    setError(undefined);
+    setFormError(undefined);
 
     try {
       const payload = transformFormToPayload(values, modalMode === 'create' ? null : selectedWebhook);
@@ -368,7 +380,7 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
           : currentOrgId ? { ...payload, orgId: currentOrgId } : payload
         : payload;
 
-      await runAction({
+      const save = runAction<Partial<Webhook> | undefined>({
         request: () =>
           fetchWithAuth(url, {
             method,
@@ -380,6 +392,15 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
           : t('longTail.webhooks.WebhooksPage.success.updated'),
         onUnauthorized: handleSessionExpired,
       });
+      const editedId = modalMode === 'edit' ? selectedWebhook?.id : undefined;
+      if (editedId) savesRef.current.set(editedId, save.catch(() => undefined));
+      try {
+        const saved = await save;
+        // At once, so that the row does not show the former values until the list is read.
+        if (editedId) setWebhooks(prev => prev.map(item => (item.id === editedId ? { ...item, ...saved } : item)));
+      } finally {
+        if (editedId) savesRef.current.delete(editedId);
+      }
 
       await fetchWebhooks({ quiet: true });
       if (seq === openSeq.current) handleCloseModal();
@@ -387,7 +408,7 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
       // runAction toasted the failure; also keep the inline message inside the
       // still-open form modal so it sits next to the fields being edited.
       if (err instanceof ActionError) {
-        if (err.status !== 401 && seq === openSeq.current) setError(err.message);
+        if (err.status !== 401 && seq === openSeq.current) setFormError(err.message);
       } else {
         handleActionError(err, t('longTail.webhooks.WebhooksPage.errors.saveWebhook'));
       }
@@ -434,7 +455,7 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
   const handleRetryDelivery = async (delivery: WebhookDelivery) => {
     if (!activeWebhookId || retryLocked) return;
 
-    setRetryLock({ webhookId: activeWebhookId });
+    setRetryLocks(locks => ({ ...locks, [activeWebhookId]: {} }));
     try {
       await runAction({
         request: () =>
@@ -448,14 +469,14 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
       });
 
       const readBefore = historyAnswerRef.current;
-      setRetryLock(lock => (lock?.webhookId === activeWebhookId ? { webhookId: activeWebhookId, readBefore } : lock));
+      setRetryLocks(locks => ({ ...locks, [activeWebhookId]: { readBefore } }));
       if (activeWebhookIdRef.current === activeWebhookId) {
         // The retry is the newest delivery.
         setChosenPage({ webhookId: activeWebhookId, page: 1 });
         reloadDeliveries();
       }
     } catch (err) {
-      setRetryLock(lock => (lock?.webhookId === activeWebhookId ? null : lock));
+      setRetryLocks(({ [activeWebhookId]: _refused, ...locks }) => locks);
       // A message only: the history that was read is still true.
       handleActionError(err, t('longTail.webhooks.WebhooksPage.errors.retryDelivery'));
     }
@@ -693,9 +714,9 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
               {modalMode === 'create' ? t('longTail.webhooks.WebhooksPage.modal.createTitle') : t('longTail.webhooks.WebhooksPage.modal.editTitle')}
             </h2>
           </div>
-          {error && (
+          {formError && (
             <div className="mb-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-              {error}
+              {formError}
             </div>
           )}
           <WebhookForm

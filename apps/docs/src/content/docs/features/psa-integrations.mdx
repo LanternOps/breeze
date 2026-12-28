@@ -15,7 +15,7 @@ PSA (Professional Services Automation) integrations connect Breeze to the ticket
 You manage PSA connections from **Settings → Integrations → PSA**. The tab is deep-linkable at `/integrations#psa`.
 
 <Aside>
-  PSA connections are backed by a dedicated database table with encrypted credential storage. Credentials are encrypted at rest using AES-256-GCM before they are written to the database, and they are never returned in API responses — only a `hasCredentials` indicator is exposed.
+  PSA connections are backed by a dedicated database table with encrypted credential storage. Credentials are encrypted at rest using AES-256-GCM before they are written to the database, and stored secrets are never returned in API responses: the API only tells which ones exist. Fields that are not secret, such as the user name, are returned to users who can edit the connection.
 </Aside>
 
 ---

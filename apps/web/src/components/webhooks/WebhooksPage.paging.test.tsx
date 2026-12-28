@@ -139,6 +139,92 @@ describe('WebhooksPage form opened while the former one is still saved', () => {
     await act(async () => { waiting.forEach(answer => answer()); });
     expect(screen.getByDisplayValue('Typed')).toBeInTheDocument();
   });
+
+  const row = (n: number) => within(screen.getByText(`https://hooks.example.com/${n}`, { selector: 'td *, td' }).closest('tr')!);
+  /** Holds what matches until it is released, and answers it then. */
+  const holdRequests = (match: (url: string, init?: RequestInit) => boolean, answer?: () => Promise<Response>) => {
+    const base = fetchWithAuth.getMockImplementation()!;
+    const waiting: Array<() => void> = [];
+    fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (!match(url, init)) return base(url, init);
+      await new Promise<void>(resolve => { waiting.push(resolve); });
+      return answer ? answer() : base(url, init);
+    });
+    return { waiting, release: () => act(async () => { waiting.forEach(resolve => resolve()); }) };
+  };
+  const press = async (name: RegExp) => {
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name }));
+    return dialog;
+  };
+  const leave = async (dialog: HTMLElement) => {
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  };
+
+  it('opens the same webhook again with what was saved, not with the values from before', async () => {
+    render(<WebhooksPage />);
+    await screen.findByText('Relay 2');
+    const patch = holdRequests((_url, init) => init?.method === 'PATCH', () => json({ ...hook(1), url: 'https://hooks.example.com/moved' }));
+    fireEvent.click(row(1).getByRole('button', { name: /edit/i }));
+    const dialog = await press(/save|update/i);
+    await waitFor(() => expect(patch.waiting).toHaveLength(1));
+    await leave(dialog);
+    fireEvent.click(row(1).getByRole('button', { name: /edit/i }));
+    // The list is read again after the save; that answer is not waited for.
+    const list = holdRequests(url => /^\/webhooks\?/.test(url));
+    await patch.release();
+    expect(await screen.findByDisplayValue('https://hooks.example.com/moved')).toBeInTheDocument();
+    expect(screen.queryByDisplayValue('https://hooks.example.com/1')).toBeNull();
+    await list.release();
+    expect(screen.getByDisplayValue('https://hooks.example.com/moved')).toBeInTheDocument();
+  });
+
+  it('does not show a failure of the former one in the form', async () => {
+    render(<WebhooksPage />);
+    await screen.findByText('Relay 2');
+    fireEvent.click(row(1).getByRole('button', { name: /edit/i }));
+    const list = holdRequests(url => /^\/webhooks\?/.test(url), () => json({ error: 'boom' }, 500));
+    const dialog = await press(/save|update/i);
+    await waitFor(() => expect(list.waiting).toHaveLength(1));
+    await leave(dialog);
+    fireEvent.click(row(2).getByRole('button', { name: /edit/i }));
+    await screen.findByDisplayValue('Relay 2');
+    await list.release();
+    expect(screen.queryByText('Failed to fetch webhooks')).toBeNull();
+    await leave(screen.getByRole('dialog'));
+    expect(screen.getByText('Failed to fetch webhooks')).toBeInTheDocument();
+  });
+
+  it('opens without the refusal of the former one', async () => {
+    render(<WebhooksPage />);
+    await screen.findByText('Relay 2');
+    const base = fetchWithAuth.getMockImplementation()!;
+    fetchWithAuth.mockImplementation((url: string, init?: RequestInit) =>
+      init?.method === 'PATCH' ? json({ error: 'Name is taken' }, 400) : base(url, init));
+    fireEvent.click(row(1).getByRole('button', { name: /edit/i }));
+    const dialog = await press(/save|update/i);
+    expect(await within(dialog).findByText('Name is taken')).toBeInTheDocument();
+    await leave(dialog);
+    expect(screen.queryByText('Name is taken')).toBeNull();
+    fireEvent.click(row(2).getByRole('button', { name: /edit/i }));
+    await screen.findByDisplayValue('Relay 2');
+    expect(screen.queryByText('Name is taken')).toBeNull();
+  });
+
+  it('stays open when a deletion finishes', async () => {
+    render(<WebhooksPage />);
+    await screen.findByText('Relay 2');
+    fireEvent.click(row(1).getByRole('button', { name: /delete/i }));
+    const list = holdRequests(url => /^\/webhooks\?/.test(url));
+    const dialog = await press(/delete/i);
+    await waitFor(() => expect(list.waiting).toHaveLength(1));
+    await leave(dialog);
+    fireEvent.click(row(2).getByRole('button', { name: /edit/i }));
+    await screen.findByDisplayValue('Relay 2');
+    await list.release();
+    expect(screen.getByDisplayValue('Relay 2')).toBeInTheDocument();
+  });
 });
 
 describe('WebhooksPage delivery history with more than one page', () => {
@@ -224,6 +310,23 @@ describe('WebhooksPage delivery history with more than one page', () => {
     await act(async () => { waiting.forEach(answer => answer()); });
     await screen.findByText('wh-1 reason 999');
     expect(retryIn('wh-1 reason 2')).toBeEnabled();
+  });
+
+  it('keeps Retry off for a webhook whose retry still runs, also after a retry on another one', async () => {
+    deliveries['wh-2'] = [delivery('wh-2', 1)];
+    render(<WebhooksPage />);
+    await historyTable('wh-1 reason 1');
+    const waiting = hold(/\/retry\//);
+    fireEvent.click(retryIn('wh-1 reason 1'));
+    fireEvent.click(screen.getByText('Relay 2'));
+    await screen.findByText('wh-2 reason 1');
+    fireEvent.click(retryIn('wh-2 reason 1'));
+    await waitFor(() => expect(waiting).toHaveLength(2));
+    fireEvent.click(screen.getByText('Relay 1'));
+    await waitFor(() => expect(screen.getByText('wh-1 reason 1').closest('[aria-busy]')).toHaveAttribute('aria-busy', 'false'));
+    expect(retryIn('wh-1 reason 1')).toBeDisabled();
+    await act(async () => { waiting.forEach(answer => answer()); });
+    await waitFor(() => expect(retryIn('wh-1 reason 1')).toBeEnabled());
   });
 
   it('keeps the page, and offers Retry again, when the server refuses the retry', async () => {

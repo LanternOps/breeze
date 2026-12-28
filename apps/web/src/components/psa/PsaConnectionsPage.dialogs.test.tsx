@@ -329,6 +329,42 @@ describe('PsaConnectionsPage form opened while the former action still runs', ()
     expect(await screen.findByDisplayValue('Second')).toBeInTheDocument();
   });
 
+  it('stays open when the deletion of the former one finishes', async () => {
+    const page = await start();
+    await page.user.click((await screen.findAllByTestId('psa-connection-delete'))[0]!);
+    page.state.holdList = true;
+    await page.user.click(await screen.findByRole('button', { name: 'Delete connection' }));
+    await waitFor(() => expect(page.waiting).toHaveLength(1));
+    await page.user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await page.edit(1);
+    await screen.findByDisplayValue('Second');
+    await act(async () => { page.waiting.forEach((answer) => answer()); });
+    expect(screen.getByDisplayValue('Second')).toBeInTheDocument();
+  });
+
+  it('reads the values of the same connection only after its save', async () => {
+    const page = await start();
+    const base = fetchMock.getMockImplementation()!;
+    let saved!: () => void;
+    const order: string[] = [];
+    fetchMock.mockImplementation(async (input, init) => {
+      if (init?.method === 'PATCH') {
+        await new Promise<void>((resolve) => { saved = resolve; });
+        order.push('saved');
+      } else if (String(input) === '/psa/connections/c1') order.push('read');
+      return base(input, init);
+    });
+    await page.edit(0);
+    await page.user.click(await screen.findByRole('button', { name: /save changes/i }));
+    await page.user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await page.edit(0);
+    await act(async () => { saved(); });
+    await screen.findByRole('dialog', { name: 'Edit PSA Connection' });
+    expect(order).toEqual(['read', 'saved', 'read']);
+  });
+
   it('closes the form that was saved', async () => {
     const page = await start();
     await page.edit(0);
