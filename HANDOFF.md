@@ -2,6 +2,30 @@
 
 PR: #15585, https://github.com/LanternOps/breeze/pull/15585 (branch `fix/policy-and-baseline-pages-say-who`, `Refs #14969, #14905`). About 910 added and 180 removed lines without locale files. Not merged.
 
+## Round 2
+
+All nine points hold. `origin/main` had nothing new.
+
+| point | result | test |
+|---|---|---|
+| 1 group link names no organization | fixed. An organization's policy applies to groups of that organization only, so list, strip and precedence line use the policy's organization; the drawer uses the one it read for the count link. A group of an MSP policy is a plain name in the list, strip and precedence line when the person sees several organizations | `TargetLink.test.tsx` (new), `AppliesToStrip`, `ConfigPolicyList`, `OutrankedLine`, `TargetRow`, `AppliesToPanel`, `useAssignmentPreview` |
+| 2 test that cannot fail | fixed: a user with `devices:write`, and a valid approved row shows Execute | `BaselineApplyTab.test.tsx`, "calls a request that ran out Expired…" |
+| 3 wake status read at every opening | fixed: `DeviceMenuOnDemand` tells the row whether its answer follows an action (new optional argument in `devices/DeviceMenu.tsx`; its other users are unchanged) | `WakeStatusPanel.menu.test.tsx`, now with the real menu |
+| 4 page left open past the expiry | fixed: drawn again when the next request runs out | "on a page left open, a request turns Expired…" |
+| 5 marked and unmarked look different | fixed: neither shows the changed-baseline notice or the device names | "a request that ran out looks the same…" |
+| 6 corrected default text turns English | test added; display unchanged. The copy is `configurationPolicies/breezeDefaultsTexts.ts` and names the API file | `BreezeDefaultsPage.test.tsx`, the comparison and one test for each language |
+| 7 unnamed restricting group | fixed: plain text with the short id | "a group whose name is not known…" |
+| 8 baseline hidden by a filter | fixed: "n of N baselines", and a notice with Clear filters after creating, editing or switching. It goes away when the filters change | `BaselineList.test.tsx`, "says so when…" (two) |
+| 9 lines without a red test | tests added for all ten | `BaselineApplyTab`, `BaselineList`, `ComplianceStatusTab`, `WakeStatusPanel.menu`, `TargetLink`, `ConfigPolicyDetailPage` |
+
+Seen red: 23 alterations, one for each changed or named line, put in and taken out one at a time. Every one failed at least one test. The first version of the unknown-sort test stayed green without its guard and was rewritten.
+
+Look at in a browser: `/configuration-policies` and a policy record, with organization A in the header and a policy of organization B applied to a group; an MSP policy applied to a group (a name in the list and strip, a link in the drawer); `/audit-baselines#baselines&os=linux`, create a Windows baseline; `/audit-baselines#approvals` left open past an expiry.
+
+Checks of round 2: the suites of the changed folders with `shared`, `devices`, `incidents`, `dashboard`, `src/lib/__tests__`, `src/lib/i18n` and `src/locales`: 12657 passed, 1 todo. `pnpm pre-pr` failed once on two type errors in a test; after the fix that file was run again (21 passed) and `pre-pr` completely: 61 passed, 0 failed, 0 skipped. No reviewer subagent ran for this round. Nothing was opened in a browser, and the CI was not awaited.
+
+The sections below are from round 1, with "Needs the API" and decision 1 brought up to date.
+
 ## All findings
 
 | # | page | finding | result | note |
@@ -52,6 +76,7 @@ PR: #15585, https://github.com/LanternOps/breeze/pull/15585 (branch `fix/policy-
 
 - The devices behind the results of a baseline, by state (1, 2, 6), and a device filter field for them (15).
 - The devices a policy reaches, and those where it is outranked (10, 14).
+- The organization of a device group in `appliesTo.targets` and in `restrictingGroups` of a policy that the MSP owns (round 2, point 1). Until then the list, strip and precedence line show such a group as a name.
 - `sort` and `feature` on the list of policies (11, 17).
 - A script search that ignores upper and lower case (3).
 
@@ -108,7 +133,7 @@ None.
 
 ## Decisions for the owner
 
-1. The translated texts of the defaults equal the server's today. When someone changes a default's text in the API, every language shows the new English text until it is translated. A test that catches this needs a path rule in `classify-pr-paths.sh`; I left CI alone. Recommendation: add the rule and the test.
+1. The defaults page shows a translation only while the API's text equals the English one of the catalog. A web test now compares the catalog with a copy that names the API file, but a change made only in the API still turns no test red, because a web test may not read that file. Recommendation: put a comment beside the texts in `policyBaselineDefaults.ts` that names the copy, in the next pull request that touches the API.
 2. The compliance and wake tables stay on their pages with the shared device menu, instead of `DeviceListView`.
 3. Baselines and approvals are searched and sorted in the browser, because their routes send every row.
 4. The tables of findings 12 and 13 were left: moving them to `ObjectList` is larger than the label, and the policy list cannot be sorted before the API can.
