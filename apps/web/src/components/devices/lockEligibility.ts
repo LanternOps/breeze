@@ -32,7 +32,7 @@ function count(counts: LockSkipCounts, reason: ReturnType<typeof lockSkipReason>
   else if (reason === 'lockAgentUpgrade') counts.agentUpgrade += 1;
 }
 
-type LockCandidate = { os?: string | null; agentVersion?: string | null };
+export type LockCandidate = { os?: string | null; agentVersion?: string | null };
 
 /**
  * Splits a selection into the devices Lock can act on and counts the rest.
@@ -54,6 +54,12 @@ export function partitionLockTargets<T extends LockCandidate>(
     else count(skipped, reason);
   }
   return { eligible, skipped };
+}
+
+/** Why the agent cannot lock this device, by the rule the API applies (#14375); undefined when it can. */
+export function lockRefusal(device: LockCandidate, t: DeviceTranslation): string | undefined {
+  const { eligible, skipped } = partitionLockTargets([device]);
+  return eligible.length > 0 ? undefined : t('devices:deviceActions.lockUnavailable', { reasons: lockSkipReasons(skipped, t) });
 }
 
 /** Counts the devices the API skipped for Lock, from a bulk command result. */

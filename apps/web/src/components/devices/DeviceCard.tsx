@@ -24,6 +24,8 @@ type DeviceCardProps = {
   timezone?: string;
   onClick?: (device: Device) => void;
   onAction?: (action: string, device: Device) => void;
+  /** Names the customer: for a list of all organizations. */
+  showOrganization?: boolean;
 };
 
 type MetricHistoryPoint = {
@@ -214,6 +216,7 @@ export default function DeviceCard({
   timezone,
   onClick,
   onAction,
+  showOrganization = false,
 }: DeviceCardProps) {
   const { t } = useTranslation("devices");
   const [historyState, setHistoryState] = useState<
@@ -331,7 +334,16 @@ export default function DeviceCard({
                 className="truncate font-medium"
                 title={device.displayName && device.displayName !== device.hostname ? `${device.displayName} (${device.hostname})` : device.hostname}
               >
-                {device.displayName || device.hostname}
+                {isManual ? (
+                  // It has no page of its own: its card opens the dialog that edits it.
+                  device.displayName || device.hostname
+                ) : (
+                  <EntityLink
+                    kind={isNetwork ? "networkDevice" : "device"}
+                    id={device.id}
+                    name={device.displayName || device.hostname}
+                  />
+                )}
               </h3>
               <span
                 className={`h-2 w-2 shrink-0 rounded-full ${statusColors[shownStatus]}`}
@@ -499,9 +511,17 @@ export default function DeviceCard({
         </div>
       )}
 
-      <div className="mt-4 flex items-center justify-between text-xs text-muted-foreground">
-        <EntityLink kind="site" id={device.siteId} name={device.siteName} tone="muted" />
-        <span>
+      <div className="mt-4 flex items-center justify-between gap-2 text-xs text-muted-foreground">
+        <span className="min-w-0 truncate" data-testid={`device-card-place-${device.id}`}>
+          {showOrganization && device.orgName && (
+            <>
+              <EntityLink kind="org" id={device.orgId} name={device.orgName} tone="muted" />
+              {device.siteName ? " · " : ""}
+            </>
+          )}
+          <EntityLink kind="site" id={device.siteId} name={device.siteName} tone="muted" />
+        </span>
+        <span className="shrink-0">
           {t("deviceCard.lastSeen")}{" "}
           {formatLastSeen(device.lastSeen, effectiveTimezone)}
         </span>
