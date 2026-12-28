@@ -7,12 +7,14 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/breeze-rmm/agent/internal/backup/extsort"
 	"github.com/breeze-rmm/agent/internal/backup/manifestsource"
 	"github.com/breeze-rmm/agent/internal/backup/providers"
 )
@@ -350,8 +352,10 @@ func (p *partWatcher) UploadWithDigest(ctx context.Context, local, key string) (
 	return p.checkpointSession.UploadWithDigest(ctx, local, key)
 }
 
-// The retry of one job rebuilds the same document, so it finds the parts it
-// already stored. A damaged one is replaced, never trusted.
+// The retry of one part of a first backup rebuilds the same document, so it
+// finds the segments it already stored. A damaged one is replaced, never
+// trusted. (An ordinary retry has a new timestamp, so it stores new segments;
+// the server collects the ones no root names.)
 func TestManifestPartsResume(t *testing.T) {
 	const cut = 700
 	for _, damage := range []bool{false, true} {
@@ -589,4 +593,84 @@ func TestManifestPartsRefuse(t *testing.T) {
 	if data, err := full.encode(); err != nil || len(data) > segmentRootBytes/4 {
 		t.Fatal(len(data), err)
 	}
+}
+
+// Before the root is sent, a comparing part that runs out of disk gives way to
+// an ordinary backup. Afterwards the root may have landed, so nothing else may
+// be published under the same snapshot, whatever the destination answered.
+func TestManifestPartsFallBackOnlyBeforeRoot(t *testing.T) {
+	for _, sent := range []bool{false, true} {
+		t.Run(fmt.Sprintf("sent=%t", sent), func(t *testing.T) {
+			s := newSeriesServer(t, 6)
+			autoTrial(t, s)
+			settledFile(t, s.root, "f000", "changed")
+			s.segments = true
+			s.limits.threshold, s.limits.partBytes = 1, 700
+			clear(s.writes)
+			full := false
+			old := fileSpoolFreeSpace
+			t.Cleanup(func() { fileSpoolFreeSpace = old })
+			fileSpoolFreeSpace = func(string) (uint64, uint64, error) {
+				if full {
+					full = false
+					return 0, 1 << 40, nil
+				}
+				return 1 << 39, 1 << 40, nil
+			}
+			s.onPart = func(_ context.Context, n int) error {
+				full = n == 1 && !sent
+				return nil
+			}
+			if sent {
+				s.onRoot = func() error { return fmt.Errorf("destination: %w", extsort.ErrDiskFull) }
+			}
+			j, err := s.run(t, 10, "resume")
+			roots := s.writes[path.Join(snapshotRootDir, fmt.Sprintf("snapshot-20261128T101500Z-%024x", s.attempts), snapshotManifestKey)]
+			if sent {
+				if err == nil || j.SeedDecline != nil || roots != 1 {
+					t.Fatalf("%d roots, %+v, %v", roots, j.SeedDecline, err)
+				}
+				return
+			}
+			if err != nil || j.SeedDecline == nil || j.Snapshot == nil || j.Metadata == nil || roots != 1 {
+				t.Fatalf("%d roots, %+v, %v", roots, j, err)
+			}
+			if _, format := readStoredManifest(t, s.store, j.Snapshot.ID, 700); format != "v4" {
+				t.Fatal(format)
+			}
+		})
+	}
+}
+
+// Cleanup of a stopped run may itself stop halfway. The root goes first, and
+// while it remains its parts must remain too.
+func TestCleanupRemovesRootBeforeParts(t *testing.T) {
+	for _, refused := range []bool{false, true} {
+		p := &cleanupStore{vectorStore: publishSegmented(t, "s1", []byte(`{"id":"s1","files":[]}`), 0, 10)}
+		p.vectorStore["snapshots/s1/files/a.gz"] = []byte("a")
+		if refused {
+			p.refuse = "snapshots/s1/manifest.json"
+		}
+		cleanupSnapshotPrefix(p, "s1")
+		if len(p.deleted) == 0 || p.deleted[0] != "snapshots/s1/manifest.json" {
+			t.Fatal("wrong order", p.deleted)
+		}
+		if want := map[bool]int{false: 0, true: 5}[refused]; len(p.vectorStore) != want {
+			t.Fatalf("refused=%t: %d objects remain, want %d", refused, len(p.vectorStore), want)
+		}
+	}
+}
+
+type cleanupStore struct {
+	vectorStore
+	refuse  string
+	deleted []string
+}
+
+func (s *cleanupStore) Delete(k string) error {
+	s.deleted = append(s.deleted, k)
+	if k == s.refuse {
+		return errors.New("refused")
+	}
+	return s.vectorStore.Delete(k)
 }

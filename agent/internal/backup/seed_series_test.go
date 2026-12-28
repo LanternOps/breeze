@@ -25,6 +25,7 @@ type seriesServer struct {
 	plain                     bool // no seed block, whatever the mode
 	losePart                  int  // lose the acknowledgement of this manifest part
 	onPart                    func(context.Context, int) error
+	onRoot                    func() error
 	ctx                       context.Context // nil uses the test's
 	seedNow                   func() time.Time
 	mountStat, nameStat       func(string) (os.FileInfo, error)
@@ -172,7 +173,7 @@ func (s *seriesServer) run(t *testing.T, limit int32, mode string) (*BackupJob, 
 	issuer.backing, issuer.segments = s.store, s.segments
 	p := &seriesWriter{checkpointSession: &checkpointSession{digestIssuer: &digestIssuer{fakeIssuer: issuer, t: t, identity: "series-store", single: "A"}}, until: time.Now().Add(24 * time.Hour)}
 	p.remaining.Store(limit)
-	p.part = s.onPart
+	p.part, p.capture = s.onPart, s.onRoot
 	if s.losePart > 0 {
 		p.part = func(_ context.Context, n int) error {
 			if n == s.losePart {

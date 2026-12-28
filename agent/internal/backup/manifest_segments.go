@@ -96,7 +96,7 @@ type segmentPublisher struct {
 
 // publish reads the document through reader, the pinned handle of the spool
 // whose digest was measured while it was written. The root goes last.
-func (p segmentPublisher) publish(ctx context.Context, snapshot *Snapshot, reader *os.File, digest providers.UploadDigest, entries int) (_ PublishedObject, err error) {
+func (p segmentPublisher) publish(ctx context.Context, snapshot *Snapshot, reader *os.File, digest providers.UploadDigest, entries int) (PublishedObject, error) {
 	none := PublishedObject{}
 	held, err := reader.Stat()
 	if err != nil {
@@ -117,11 +117,7 @@ func (p segmentPublisher) publish(ctx context.Context, snapshot *Snapshot, reade
 	if err != nil {
 		return none, err
 	}
-	defer func() {
-		if removeErr := os.RemoveAll(dir); removeErr != nil {
-			err = errors.Join(err, removeErr)
-		}
-	}()
+	defer p.discard(dir)
 
 	existing := p.existingParts(ctx, snapshot.ID)
 	decoded := sha256.New()
@@ -139,9 +135,7 @@ func (p segmentPublisher) publish(ctx context.Context, snapshot *Snapshot, reade
 			}
 			return none, fmt.Errorf("failed to upload snapshot manifest part %d of %d: %w", part.Ordinal+1, total, err)
 		}
-		if err := os.Remove(upload.path); err != nil {
-			return none, err
-		}
+		p.discard(upload.path)
 		parts = append(parts, part)
 		left -= part.DecodedBytes
 	}
@@ -177,6 +171,16 @@ func (p segmentPublisher) publish(ctx context.Context, snapshot *Snapshot, reade
 	log.Info("stored the snapshot manifest in parts", "snapshotId", snapshot.ID,
 		"parts", len(parts), "entries", entries, "bytes", digest.Size, "storedBytes", storedPartBytes(parts))
 	return obj, nil
+}
+
+// discard removes a working file that is no longer needed. A virus scanner can
+// hold one open for a moment on Windows. That must not cost a backup whose
+// parts are stored: the run removes its whole scratch folder at the end, and
+// the space check before every part still bounds what can pile up.
+func (p segmentPublisher) discard(name string) {
+	if err := os.RemoveAll(name); err != nil {
+		log.Warn("could not remove a temporary manifest file yet", "path", name, "error", err.Error())
+	}
 }
 
 func storedPartBytes(parts []manifestPart) (n int64) {

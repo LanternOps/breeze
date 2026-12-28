@@ -13,6 +13,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -2455,11 +2456,21 @@ func uploadSnapshotFile(ctx context.Context, provider providers.BackupProvider, 
 	return nil
 }
 
+// The root goes first: a manifest must never outlive its parts. While it
+// cannot be deleted, everything it names stays.
 func cleanupSnapshotPrefix(provider providers.BackupProvider, snapshotID string) {
 	items, err := listSnapshotPrefixItems(provider, snapshotID)
 	if err != nil {
 		log.Error("failed to list aborted snapshot for cleanup", "snapshotId", snapshotID, "error", err.Error())
 		return
+	}
+	root := path.Join(snapshotRootDir, snapshotID, snapshotManifestKey)
+	if i := slices.Index(items, root); i >= 0 {
+		if err := provider.Delete(root); err != nil {
+			log.Error("failed to clean up aborted snapshot manifest, keeping its objects", "item", root, "error", err.Error())
+			return
+		}
+		items = slices.Delete(items, i, i+1)
 	}
 	for _, item := range items {
 		if err := provider.Delete(item); err != nil {

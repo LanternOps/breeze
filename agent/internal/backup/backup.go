@@ -1786,6 +1786,7 @@ func (m *BackupManager) runPassAttempt(runCtx context.Context, excludes []string
 				journalOwned = true
 			}
 			job.Snapshot = snapshot
+			job.markManifestFormat()
 			job.BytesBackedUp = 0
 			job.CompletedAt = time.Now().UTC()
 			job.Status = jobStatusCompleted
