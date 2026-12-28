@@ -207,10 +207,10 @@ describe('MergeOrgModal — preview', () => {
     const list = await screen.findByTestId('org-merge-tables-list');
     const lines = within(list).getAllByRole('listitem').map((li) => li.textContent ?? '');
     expect(lines).toEqual([
-      'Devices: 20 will move; 6 will be permanently deleted',
+      'Devices: 20 will move',
       'Contacts, users and access: 1 will move; 7 will stay with the old organization',
       'Billing and contracts: 10 will move',
-      'Audit history: 900 will be permanently deleted',
+      'Audit history: 906 will be permanently deleted',
     ]);
     const moving = lines.reduce((sum, line) => sum + Number(/(\d+) will move/.exec(line)?.[1] ?? 0), 0);
     expect(screen.getByTestId('org-merge-total-rows')).toHaveTextContent(`${moving} records will move`);

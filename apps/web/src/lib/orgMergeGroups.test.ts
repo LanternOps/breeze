@@ -51,6 +51,8 @@ describe('groupMergeTables', () => {
     ['network_printers', 'network'],
     ['configuration_policies', 'automation'],
     ['audit_logs', 'audit'],
+    ['device_ownership_epochs', 'audit'],
+    ['agent_rollback_events', 'audit'],
     ['audit_baselines', 'security'],
     ['ai_agent_runs', 'ai'],
     ['m365_users', 'integrations'],
@@ -106,6 +108,15 @@ describe('groupMergeTables', () => {
       'restart_bitlocker_event_receipts',
     ];
     expect(names.filter((name) => mergeGroupOf(name) === 'other').sort()).toEqual(accepted);
+  });
+
+  // One row of ownership history stands for each device: under Devices the
+  // preview would say that as many devices are deleted as there are.
+  it('counts no record that is erased as a device', () => {
+    const source = readFileSync(resolve(__dirname, '../../../api/src/services/orgMergeRegistry.ts'), 'utf8');
+    const erased = [...source.matchAll(/^ {2}(\w+): *\{ *kind: *'leave-for-erasure'/gm)].map((m) => m[1]!);
+    expect(erased).toEqual(expect.arrayContaining(['device_ownership_epochs', 'agent_rollback_events', 'audit_logs']));
+    expect(erased.filter((name) => mergeGroupOf(name) === 'devices')).toEqual([]);
   });
 
   it('has words for every group', () => {

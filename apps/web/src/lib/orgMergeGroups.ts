@@ -30,7 +30,7 @@ export type MergeGroup = (typeof MERGE_GROUPS)[number];
 const RULES: ReadonlyArray<readonly [MergeGroup, RegExp]> = [
   ['integrations', /^(m365_|delegant_m365_|google_workspace_|psa_|accounting_|pax8_|dns_filter_|huntress_|s1_|edr_|unifi_|webhook|organization_external_links|partner_api_|partner_export_)/],
   ['security', /^(security_|audit_baseline|audit_policy_|cis_|dns_|sensitive_data_|browser_|peripheral_|yara_|incident|user_risk_|device_vulnerabilities|recovery_key_|device_recovery_keys)/],
-  ['audit', /^(audit_|action_intents|elevation_audit)/],
+  ['audit', /^(audit_|action_intents|elevation_audit|device_ownership_epoch|agent_rollback_events)/],
   ['ai', /^(ai_|wisp_|client_ai_|llm_|brain_|fix_|ml_feedback|tool_source|remediation_suggestions)/],
   ['tickets', /^(ticket|time_entries|org_ticket_settings|sla_|service_(deliverable|catalog)|deliverable_|assist_requests|support_sessions|business_calendar)/],
   ['billing', /^(invoice|quote|contract|billing_|autopay_|org_(autopay|billing|payment)|catalog|agreement_|legacy_labour)/],
