@@ -334,6 +334,14 @@ export default function AlertsPage() {
     setDetailOpen(false);
     setSelectedAlert(null);
   }
+  // The strip's counts are of the organization in the filter.
+  const [countedOrgId, setCountedOrgId] = useState(filterOrgId);
+  if (countedOrgId !== filterOrgId) {
+    setCountedOrgId(filterOrgId);
+    setOpenSeverityCounts(null);
+    setSummaryFailed(false);
+    setScopeAlertTotal(null);
+  }
   // Nothing is read for a filter that is held, or before the scope is known.
   const listAllowed = filterHash.ready && !held && !waitsForPermissions && !searchTooLong && scopeSettled;
   const alertCorrelationDisabled = mlFlags.isDisabled('ml.alert_correlation.enabled');

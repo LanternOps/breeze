@@ -586,6 +586,17 @@ describe('AlertsPage: the organization of the alert (#14905)', () => {
     await waitFor(() => expect(fetchMock.mock.calls.map(([url]) => String(url))).toContain(`/alerts/summary?orgId=${ORG_B}`));
   });
 
+  it('drops the counts of all organizations while those of the chosen one are read', async () => {
+    mockApi(() => ({ data: NOISE, total: 60 }));
+    render(<AlertsPage />);
+    expect(await screen.findByText('40')).toBeInTheDocument();
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((input, init) => (String(input).startsWith('/alerts/summary') ? new Promise<Response>(() => {}) : answer(input, init)));
+    openHash(inOrg(ORG_B));
+    await waitFor(() => expect(lastAlertsCall().get('orgId')).toBe(ORG_B));
+    expect(screen.queryByText('40')).toBeNull();
+  });
+
   it('is not offered while one organization is selected, and never shows another one for a link', async () => {
     mockCurrentOrgId = ORG_A;
     mockApi(() => ({ data: NOISE, total: 60 }));
