@@ -6263,7 +6263,11 @@
     "authenticatorCodeRejectedWaitForNext": "Codice non accettato. Ogni codice funziona una sola volta: se lo hai appena usato, attendi il prossimo codice della tua app di autenticazione.",
     "passkeyConfirmationCanceled": "La conferma con passkey è stata annullata o è scaduta.",
     "passkeyProofRejected": "Impossibile verificare la passkey. Riprova.",
-    "failedToRemoveAuthenticatorApp": "Impossibile rimuovere l’app di autenticazione"
+    "failedToRemoveAuthenticatorApp": "Impossibile rimuovere l’app di autenticazione",
+    "ssoReauthProviderRefused": "Il tuo provider di identità non ha confermato l'accesso. Riprova. Se continua a rifiutare, rivolgiti all'amministratore.",
+    "ssoReauthTimedOut": "La verifica ha richiesto troppo tempo. Avviala di nuovo.",
+    "ssoReauthNoAnswer": "Breeze non ha potuto completare la verifica con il tuo provider di identità. Potrebbe non essere disponibile. Riprova tra qualche minuto.",
+    "ssoReauthDomainNotAllowed": "Il dominio email di quell'account non è consentito per il Single Sign-On. Rivolgiti all'amministratore."
   },
   "roleManager": {
     "roles": "Ruoli",

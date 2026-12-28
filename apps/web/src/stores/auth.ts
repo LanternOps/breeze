@@ -2717,11 +2717,33 @@ export async function apiSendSmsMfaCode(tempToken: string): Promise<{
 export interface MfaEnrollmentOptions {
   allowedMethods: { totp: boolean; sms: boolean; passkey: boolean };
   phoneConfigured: boolean;
+  /** Absent from an older API, which only knows the password proof. */
+  hasPassword?: boolean;
+  /** Enrollment is required now, not by a later date. */
+  mfaEnrollmentRequired?: boolean;
+}
+
+/**
+ * What proves the account holder to the enrollment endpoints: the current
+ * password, or for an account without one the grant of an identity provider
+ * re-authentication (`POST /sso/reauth/start`).
+ */
+export type MfaEnrollmentProof = string | { ssoReauthGrantId: string };
+
+const enrollmentProofBody = (proof: MfaEnrollmentProof) =>
+  typeof proof === 'string' ? { currentPassword: proof } : proof;
+
+/** Set when the server no longer accepts the identity provider grant, so the caller can offer a new verification. */
+function deadProofCode(data: unknown): { code?: string } {
+  const body = (data ?? {}) as { code?: unknown; error?: unknown };
+  if (body.code === 'enrollment_grant_expired') return { code: body.code };
+  // This one comes as a bare `error`.
+  return body.error === 'enrollment_proof_required' ? { code: body.error } : {};
 }
 
 export type MfaEnrollmentCompletion =
   | { success: true; recoveryCodes: string[]; tokens: Tokens }
-  | { success: false; error: string };
+  | { success: false; error: string; code?: string };
 
 function parseMfaEnrollmentCompletion(data: unknown): MfaEnrollmentCompletion | null {
   if (!data || typeof data !== 'object') return null;
@@ -2758,7 +2780,7 @@ export async function apiGetMfaEnrollmentOptions(): Promise<
   }
 }
 
-export async function apiEnableTotpMfa(code: string, currentPassword: string): Promise<MfaEnrollmentCompletion> {
+export async function apiEnableTotpMfa(code: string, proof: MfaEnrollmentProof): Promise<MfaEnrollmentCompletion> {
   try {
     const response = await fetchWithAuth('/auth/mfa/enable', {
       method: 'POST',
@@ -2769,34 +2791,36 @@ export async function apiEnableTotpMfa(code: string, currentPassword: string): P
       // from this endpoint now means only what it says — the bearer is dead —
       // and refreshing it is the right response. The #4413 stopgap flag is
       // gone with the status it was working around.
-      body: JSON.stringify({ code, currentPassword }),
+      body: JSON.stringify({ code, ...enrollmentProofBody(proof) }),
     });
     const data = await response.json().catch(() => null);
-    if (!response.ok) return { success: false, error: extractApiError(data, 'Failed to enable MFA') };
+    if (!response.ok) return { success: false, error: extractApiError(data, 'Failed to enable MFA'), ...deadProofCode(data) };
     return parseMfaEnrollmentCompletion(data) ?? { success: false, error: 'Invalid MFA enrollment response' };
   } catch {
     return { success: false, error: 'Network error' };
   }
 }
 
-export async function apiEnrollPasskey(currentPassword: string): Promise<MfaEnrollmentCompletion> {
+export async function apiEnrollPasskey(proof: MfaEnrollmentProof): Promise<MfaEnrollmentCompletion> {
   try {
     const optionsResponse = await fetchWithAuth('/auth/passkeys/register/options', {
       method: 'POST',
-      body: JSON.stringify({ currentPassword }),
+      body: JSON.stringify(enrollmentProofBody(proof)),
     });
     const optionsData = await optionsResponse.json().catch(() => null);
     if (!optionsResponse.ok) {
-      return { success: false, error: extractApiError(optionsData, 'Failed to start passkey enrollment') };
+      return { success: false, error: extractApiError(optionsData, 'Failed to start passkey enrollment'), ...deadProofCode(optionsData) };
     }
     const credential = await createPasskeyCredential(optionsData.options ?? optionsData.optionsJSON);
     const verifyResponse = await fetchWithAuth('/auth/passkeys/register/verify', {
       method: 'POST',
-      body: JSON.stringify({ credential }),
+      // Creating the passkey sits between the two calls, so the grant is only
+      // spent here; `options` validated it.
+      body: JSON.stringify({ credential, ...(typeof proof === 'string' ? {} : proof) }),
     });
     const verifyData = await verifyResponse.json().catch(() => null);
     if (!verifyResponse.ok) {
-      return { success: false, error: extractApiError(verifyData, 'Failed to enroll passkey') };
+      return { success: false, error: extractApiError(verifyData, 'Failed to enroll passkey'), ...deadProofCode(verifyData) };
     }
     return parseMfaEnrollmentCompletion(verifyData) ?? { success: false, error: 'Invalid MFA enrollment response' };
   } catch (error) {

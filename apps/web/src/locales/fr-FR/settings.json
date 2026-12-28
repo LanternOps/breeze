@@ -6273,7 +6273,11 @@
     "authenticatorCodeRejectedWaitForNext": "Ce code n’a pas été accepté. Chaque code ne fonctionne qu’une fois : si vous venez de l’utiliser, attendez le prochain code de votre application d’authentification.",
     "passkeyConfirmationCanceled": "La confirmation par clé d’accès a été annulée ou a expiré.",
     "passkeyProofRejected": "Votre clé d’accès n’a pas pu être vérifiée. Veuillez réessayer.",
-    "failedToRemoveAuthenticatorApp": "Impossible de retirer l’application d’authentification"
+    "failedToRemoveAuthenticatorApp": "Impossible de retirer l’application d’authentification",
+    "ssoReauthProviderRefused": "Votre fournisseur d'identité n'a pas confirmé votre connexion. Réessayez. S'il continue de refuser, contactez votre administrateur.",
+    "ssoReauthTimedOut": "La vérification a pris trop de temps. Recommencez-la.",
+    "ssoReauthNoAnswer": "Breeze n'a pas pu terminer la vérification auprès de votre fournisseur d'identité. Il est peut-être indisponible. Réessayez dans quelques minutes.",
+    "ssoReauthDomainNotAllowed": "Le domaine e-mail de ce compte n'est pas autorisé pour l'authentification unique. Contactez votre administrateur."
   },
   "roleManager": {
     "roles": "Rôles",

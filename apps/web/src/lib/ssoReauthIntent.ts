@@ -37,13 +37,16 @@
  * form. The grant that comes back is the same `enroll_first_factor` /
  * `sso_reauth_manage_factor` one; the approver section exchanges it once at
  * `POST /authenticator/register-grant` for a `register_approver_device` grant.
+ * `mfa_enrollment`: the MFA enrollment page (`/auth/mfa/setup`). The server
+ * returns that trip to its own page, so this value only marks a stashed grant as
+ * that page's; the profile page leaves it alone.
  */
-export type SsoReauthIntent = 'totp' | 'passkey' | 'recovery_codes' | 'disable_mfa' | 'delete_passkey' | 'remove_totp' | 'approver_device';
+export type SsoReauthIntent = 'totp' | 'passkey' | 'recovery_codes' | 'disable_mfa' | 'delete_passkey' | 'remove_totp' | 'approver_device' | 'mfa_enrollment';
 
 /** The #4045 factor-management subset of {@link SsoReauthIntent}. */
 export type SsoReauthManageIntent = Extract<SsoReauthIntent, 'recovery_codes' | 'disable_mfa' | 'delete_passkey' | 'remove_totp'>;
 
-const INTENTS: readonly SsoReauthIntent[] = ['totp', 'passkey', 'recovery_codes', 'disable_mfa', 'delete_passkey', 'remove_totp', 'approver_device'];
+const INTENTS: readonly SsoReauthIntent[] = ['totp', 'passkey', 'recovery_codes', 'disable_mfa', 'delete_passkey', 'remove_totp', 'approver_device', 'mfa_enrollment'];
 
 export const SSO_REAUTH_INTENT_KEY = 'breeze.ssoReauth.intent';
 

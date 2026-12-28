@@ -6273,7 +6273,11 @@
     "authenticatorCodeRejectedWaitForNext": "Ese código no fue aceptado. Cada código funciona una sola vez; si acabas de usarlo, espera el siguiente código de tu aplicación de autenticación.",
     "passkeyConfirmationCanceled": "La confirmación con clave de acceso se canceló o agotó el tiempo de espera.",
     "passkeyProofRejected": "No se pudo verificar tu clave de acceso. Inténtalo de nuevo.",
-    "failedToRemoveAuthenticatorApp": "No se pudo eliminar la aplicación de autenticación"
+    "failedToRemoveAuthenticatorApp": "No se pudo eliminar la aplicación de autenticación",
+    "ssoReauthProviderRefused": "Tu proveedor de identidad no confirmó tu inicio de sesión. Inténtalo de nuevo. Si sigue rechazándolo, consulta a tu administrador.",
+    "ssoReauthTimedOut": "La verificación tardó demasiado. Iníciala de nuevo.",
+    "ssoReauthNoAnswer": "Breeze no pudo completar la verificación con tu proveedor de identidad. Es posible que no esté disponible. Inténtalo de nuevo en unos minutos.",
+    "ssoReauthDomainNotAllowed": "El dominio de correo electrónico de esa cuenta no está permitido para el inicio de sesión único. Consulta a tu administrador."
   },
   "roleManager": {
     "roles": "Roles",

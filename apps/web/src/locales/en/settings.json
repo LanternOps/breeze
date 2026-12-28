@@ -6273,7 +6273,11 @@
     "authenticatorCodeRejectedWaitForNext": "That code wasn't accepted. Each code works only once, so if you just used it, wait for the next code from your authenticator app.",
     "passkeyConfirmationCanceled": "Passkey confirmation was canceled or timed out.",
     "passkeyProofRejected": "Your passkey couldn't be verified. Please try again.",
-    "failedToRemoveAuthenticatorApp": "Failed to remove the authenticator app"
+    "failedToRemoveAuthenticatorApp": "Failed to remove the authenticator app",
+    "ssoReauthProviderRefused": "Your identity provider did not confirm your sign-in. Try again. If it keeps refusing, ask your administrator.",
+    "ssoReauthTimedOut": "The verification took too long. Start it again.",
+    "ssoReauthNoAnswer": "Breeze could not complete the verification with your identity provider. It may be unavailable. Try again in a few minutes.",
+    "ssoReauthDomainNotAllowed": "The email domain of that account is not allowed for single sign-on. Ask your administrator."
   },
   "roleManager": {
     "roles": "Roles",

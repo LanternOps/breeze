@@ -713,7 +713,21 @@ The SSO session (state parameter) has expired, or the callback could not be matc
 
 ### "invalid_callback" redirect
 
-The callback could not be tied to a sign-in this browser started: the `breeze_sso_state` cookie is missing or does not match, the response arrived on a redirect URI that does not belong to the provider the sign-in was started with (including the shared redirect URI for a provider that uses its own), or the IdP's `iss` parameter names a different issuer than that provider. During account linking or re-authentication the same refusal returns to the profile page with `ssoLinkError=invalid_callback` or `ssoReauthError=invalid_callback`. The user should start the sign-in again in the same browser. If it keeps happening for one provider, check that the IdP sends users back to the provider's own redirect URI (see [Redirect URIs](#redirect-uris)), and that the provider's `issuer` matches the issuer the IdP reports in its discovery document.
+The callback could not be tied to a sign-in this browser started: the `breeze_sso_state` cookie is missing or does not match, the response arrived on a redirect URI that does not belong to the provider the sign-in was started with (including the shared redirect URI for a provider that uses its own), or the IdP's `iss` parameter names a different issuer than that provider. During account linking or re-authentication the same refusal returns to the profile page with `ssoLinkError=invalid_callback`, or to the page the re-authentication started from (the profile page or MFA enrolment) with `ssoReauthError=invalid_callback`. The user should start the sign-in again in the same browser. If it keeps happening for one provider, check that the IdP sends users back to the provider's own redirect URI (see [Redirect URIs](#redirect-uris)), and that the provider's `issuer` matches the issuer the IdP reports in its discovery document.
+
+### "ssoReauthError" on the profile or MFA enrolment page
+
+A re-authentication at the identity provider (**Verify with your identity provider**) did not complete. The user stays signed in and returns to the page they started from, which explains the reason and lets them try again. Codes with an action for an administrator:
+
+| Code | Meaning |
+|---|---|
+| `provider_refused` | The IdP answered with an error, or the user cancelled there. Check the application's assignment and consent settings. |
+| `reauth_expired` | The user took longer than the 10 minutes a sign-in may last. |
+| `reauth_failed` | Breeze could not complete the exchange with the IdP, for example because its token endpoint did not answer. See the API log. |
+| `reauth_not_fresh` | The IdP did not ask the user to sign in again. It must honour `prompt=login` or `max_age=0`. |
+| `identity_mismatch` | The user signed in at the IdP with an account that is not the one linked to their Breeze user. |
+| `idp_verify_failed` | The ID token is missing or failed verification. |
+| `domain_not_allowed` | The email domain is not in the provider's `allowedDomains` list. |
 
 ### "domain_not_allowed" redirect
 

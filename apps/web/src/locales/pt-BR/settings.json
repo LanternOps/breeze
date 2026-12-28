@@ -6273,7 +6273,11 @@
     "authenticatorCodeRejectedWaitForNext": "Esse código não foi aceito. Cada código funciona apenas uma vez; se você acabou de usá-lo, aguarde o próximo código do seu aplicativo autenticador.",
     "passkeyConfirmationCanceled": "A confirmação com chave de acesso foi cancelada ou expirou.",
     "passkeyProofRejected": "Não foi possível verificar sua chave de acesso. Tente novamente.",
-    "failedToRemoveAuthenticatorApp": "Falha ao remover o aplicativo autenticador"
+    "failedToRemoveAuthenticatorApp": "Falha ao remover o aplicativo autenticador",
+    "ssoReauthProviderRefused": "Seu provedor de identidade não confirmou seu login. Tente novamente. Se ele continuar recusando, fale com o administrador.",
+    "ssoReauthTimedOut": "A verificação demorou demais. Inicie-a novamente.",
+    "ssoReauthNoAnswer": "O Breeze não conseguiu concluir a verificação com seu provedor de identidade. Ele pode estar indisponível. Tente novamente em alguns minutos.",
+    "ssoReauthDomainNotAllowed": "O domínio de e-mail dessa conta não é permitido para o logon único. Fale com o administrador."
   },
   "roleManager": {
     "roles": "Funções",

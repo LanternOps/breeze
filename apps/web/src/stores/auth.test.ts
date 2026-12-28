@@ -2665,6 +2665,40 @@ describe('MFA enrollment API bindings', () => {
 
     await expect(apiEnrollPasskey('password')).resolves.toEqual(payload);
   });
+
+  const GRANT = '11111111-1111-4111-8111-111111111111';
+  const sentBodies = (fetchMock: ReturnType<typeof vi.fn>) =>
+    fetchMock.mock.calls.map(([, init]) => JSON.parse(String((init as RequestInit).body)));
+
+  it('sends an identity provider grant in place of the password, on both passkey calls', async () => {
+    const payload = {
+      success: true,
+      recoveryCodes: ['RC-PASSKEY'],
+      tokens: { accessToken: 'replacement-passkey', expiresInSeconds: 900 },
+    };
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(makeResponse({ options: { challenge: 'challenge' } }))
+      .mockResolvedValueOnce(makeResponse(payload));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(apiEnrollPasskey({ ssoReauthGrantId: GRANT })).resolves.toEqual(payload);
+
+    const [optionsBody, verifyBody] = sentBodies(fetchMock);
+    expect(optionsBody).toEqual({ ssoReauthGrantId: GRANT });
+    expect(verifyBody).toEqual({ credential: expect.anything(), ssoReauthGrantId: GRANT });
+  });
+
+  it.each([
+    [{ error: 'expired', code: 'enrollment_grant_expired' }, 'enrollment_grant_expired'],
+    [{ error: 'enrollment_proof_required' }, 'enrollment_proof_required'],
+  ])('reports a grant the server no longer accepts (%o)', async (body, code) => {
+    const fetchMock = vi.fn().mockResolvedValue(makeResponse(body, false, 400));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(apiEnableTotpMfa('123456', { ssoReauthGrantId: GRANT })).resolves.toMatchObject({ success: false, code });
+    expect(sentBodies(fetchMock)[0]).toEqual({ code: '123456', ssoReauthGrantId: GRANT });
+    await expect(apiEnrollPasskey({ ssoReauthGrantId: GRANT })).resolves.toMatchObject({ success: false, code });
+  });
 });
 
 describe('MFA enrollment session adoption', () => {

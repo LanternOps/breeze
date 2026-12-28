@@ -6273,7 +6273,11 @@
     "authenticatorCodeRejectedWaitForNext": "Dieser Code wurde nicht akzeptiert. Jeder Code funktioniert nur einmal. Wenn Sie ihn gerade verwendet haben, warten Sie auf den nächsten Code Ihrer Authentifizierungs-App.",
     "passkeyConfirmationCanceled": "Die Passkey-Bestätigung wurde abgebrochen oder es kam zu einer Zeitüberschreitung.",
     "passkeyProofRejected": "Ihr Passkey konnte nicht überprüft werden. Bitte versuchen Sie es erneut.",
-    "failedToRemoveAuthenticatorApp": "Die Authentifizierungs-App konnte nicht entfernt werden"
+    "failedToRemoveAuthenticatorApp": "Die Authentifizierungs-App konnte nicht entfernt werden",
+    "ssoReauthProviderRefused": "Ihr Identitätsanbieter hat Ihre Anmeldung nicht bestätigt. Versuchen Sie es erneut. Wenn er weiterhin ablehnt, wenden Sie sich an Ihren Administrator.",
+    "ssoReauthTimedOut": "Die Überprüfung hat zu lange gedauert. Starten Sie sie erneut.",
+    "ssoReauthNoAnswer": "Breeze konnte die Überprüfung bei Ihrem Identitätsanbieter nicht abschließen. Er ist möglicherweise nicht verfügbar. Versuchen Sie es in einigen Minuten erneut.",
+    "ssoReauthDomainNotAllowed": "Die E-Mail-Domäne dieses Kontos ist für Single Sign-on nicht zugelassen. Wenden Sie sich an Ihren Administrator."
   },
   "roleManager": {
     "roles": "Rollen",

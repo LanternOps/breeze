@@ -6273,7 +6273,11 @@
     "authenticatorCodeRejectedWaitForNext": "Bu kod kabul edilmedi. Her kod yalnızca bir kez çalışır; az önce kullandıysanız kimlik doğrulama uygulamanızdaki bir sonraki kodu bekleyin.",
     "passkeyConfirmationCanceled": "Geçiş anahtarı onayı iptal edildi veya zaman aşımına uğradı.",
     "passkeyProofRejected": "Geçiş anahtarınız doğrulanamadı. Lütfen tekrar deneyin.",
-    "failedToRemoveAuthenticatorApp": "Kimlik doğrulama uygulaması kaldırılamadı"
+    "failedToRemoveAuthenticatorApp": "Kimlik doğrulama uygulaması kaldırılamadı",
+    "ssoReauthProviderRefused": "Kimlik sağlayıcınız oturum açmanızı onaylamadı. Tekrar deneyin. Reddetmeye devam ederse yöneticinize danışın.",
+    "ssoReauthTimedOut": "Doğrulama çok uzun sürdü. Yeniden başlatın.",
+    "ssoReauthNoAnswer": "Breeze, kimlik sağlayıcınızla doğrulamayı tamamlayamadı. Kimlik sağlayıcınız kullanılamıyor olabilir. Birkaç dakika sonra tekrar deneyin.",
+    "ssoReauthDomainNotAllowed": "Bu hesabın e-posta etki alanına çoklu oturum açma için izin verilmiyor. Yöneticinize danışın."
   },
   "roleManager": {
     "roles": "Roller",
