@@ -1,6 +1,6 @@
 ---
 title: Self-service apps in Breeze Assist
-status: Draft for review. OD-1 to OD-5 are open
+status: OD-1 to OD-5 are settled (2026-12-28). In review
 date: 2026-12-27
 issues: "#15484 (this spec)"
 related: "#10276 (Intune side), #13121 (self-service scripts), #8835 (primary user), #8485, #12587, #12648"
@@ -9,7 +9,7 @@ timing: "Code after 1.0"
 
 # Self-service apps in Breeze Assist
 
-**Verified** means the author read the code at `origin/main` `4f6a47ede4`. Nothing was run. Paths under
+**Verified** means the author read the code at `origin/main` `22c72fac04`. Nothing was run. Paths under
 `services/`, `routes/`, `middleware/`, `jobs/` and `db/` are in `apps/api/src/`.
 
 ## 1. Problem
@@ -55,12 +55,14 @@ All verified.
 | Assist requests (`routes/helper/requests.ts`) | Limits per account, replay protection, an unread badge with a local notice | They are tickets. They stop when Service Management is off, and have no approval |
 | Approvals | PAM (15 minutes), AI actions (up to 24 hours), customer ticket approval (72 hours by default) | Each belongs to its own subject. None fits an end user asking for an app |
 
-Four facts shape the design:
+Five facts shape the design:
 
 - **Deployments do not check software policies.** A blocked app installs, and is removed afterwards if
   the policy removes automatically.
 - **What a library entry installs can change.** A version or an install method can be edited in place.
   `createSoftwareDeployment` reads the source again and takes a new fingerprint, so it does not notice.
+- **What a queued install does cannot change.** The command carries the file, the arguments and the scripts. Only
+  the download link is renewed at delivery (`services/commandDelivery.ts:142`).
 - **An organization context cannot read the versions of a partner-wide custom package.** That was left so
   on purpose (`2027-01-18-186000-software-builtin-keyed-child-select.sql`). Assist and the agent both run
   in an organization context.
@@ -91,7 +93,8 @@ against a local administrator, who can already install software. The console and
 **What is recorded:** the account's stable key (Windows SID, macOS GeneratedUID or Linux uid), its kind and
 display name, the device and its enrolment, the app and version, the optional note, and the times. No email
 address is asked for. In the tenant export the key and the note are `excludedSensitive`. The display name is
-exported, as for `assist_requests`.
+exported, as for `assist_requests`. All of it, the key and the note included, is kept for 365 days after the
+request closes.
 
 **Who cannot use it at first.** On Windows only the console session has an Assist identity. People
 connected by Remote Desktop, and users of a terminal server, do not see the feature. The same is true where
@@ -111,15 +114,21 @@ A **publication** offers one library source to people on some devices.
 
 Console and Assist both say "Always the latest version" where that is true.
 
-The publication stores the source's fingerprint (`services/softwareDependencyIdentity.ts`). If the source is
-edited in place, they no longer match. The app disappears from Assist and the console shows "Needs
-republishing". The fingerprint does not cover everything, so these are also checked live: the item is not
-archived, the install method is enabled, and the operating system and processor type still match.
+**How a change is noticed.** Library versions and install methods get a `revision` number that the database raises
+whenever the row is edited. Marking another version as latest does not count. The publication stores the source's id
+and revision. If they no longer match, the app disappears from Assist and the console shows "Needs republishing".
+There is no second copy of the fingerprint logic to keep in step.
+
+Archiving a library item, or disabling or deleting its install method, turns off its publications in the same
+transaction.
 
 **What cannot be published at first:**
 
 - a version that downloads from a URL and has no checksum, because the file could change;
-- a version with `{{variables}}` in its arguments, because they are filled in at install time;
+- a version with `{{variables}}` in its download address, its arguments, or its scripts from before or after the
+  install, because they are filled in when it is deployed;
+- a library version set to "Installs right away" without a detection rule, because the installer would run again
+  over what is there;
 - packages of an integration (`integration_provider`), which have their own way of installing.
 
 **It has its own name and description for end users.** The library's description was written for
@@ -144,8 +153,13 @@ MFA. On top of that:
 - a user limited to some sites can target only those sites, not organizations or groups, and can change or
   unpublish only a publication whose targets are all sites they hold.
 
-**Unpublishing** cancels open requests for that app and installs that have not reached the device, and tells
-the people who asked.
+**When the person who published it leaves,** the publication stays. It belongs to the organization or the partner,
+like a policy. The console shows who last published it and when, and marks one whose publisher can no longer sign in,
+so that someone can review it.
+
+**Unpublishing** takes effect at once: nothing new can be asked for, and queued installs fail the check at delivery.
+Open requests and queued installs are then cancelled in small batches, and the people who asked are told. An install
+that has reached the device is finished (section 7).
 
 ### An app that Intune may already assign
 
@@ -160,25 +174,48 @@ first version does not claim to detect an overlap:
 
 ## 5. One check, used four times
 
-A single function answers "may this device get this publication now?". It is used when Assist builds the list,
+One set of conditions answers "may this device get this publication now?". It is used when Assist builds the list,
 when a request is made, when a technician approves, and when the agent collects the install. It is yes only if:
 
 1. the setting is on for this device, and the publication is enabled;
 2. a target includes this device;
-3. the source is unchanged and usable (section 4);
-4. the software policy in effect for this device does not forbid the app.
+3. the source has the stored revision, and the operating system and processor type match;
+4. the software policy in effect for this device does not forbid the app;
+5. the inventory does not show a newer version of the app on this device.
 
-Condition 4 uses the policy's own matching on the library name. A forbidden app is hidden, and the console
-tells the technician why. An app whose installed name differs from its library name can slip through, and the
-policy then acts as it does today. The console also warns about a conflict while publishing.
+**At delivery, condition 3 is left out.** The command already carries what was approved, so a later edit of the
+library changes nothing. The other four can be read by the agent's organization context, so the delivery check needs no
+special access.
 
-**Reading partner-wide sources.** Because of the gap in section 2, condition 3 is answered by a narrow
-`SECURITY DEFINER` function. It returns whether a source still matches and may be used, and its version text.
-It does not return download addresses or arguments. Widening the table policies would show those to every
-organization user. The deployment itself is made in a system context, after the checks, as software policy
-installs are today.
+**Condition 4, when in doubt, is no.** It uses the policy's own matching on the library name, with the maker and the
+version. Some rules cannot be judged before the install, so:
+
+| Policy | The app is offered only if |
+|---|---|
+| Blocklist | No rule could match it. A rule for a maker counts if the library names no maker. A rule for some versions counts for "always the latest" |
+| Allowlist, unknown apps not allowed | A rule surely matches it: name, maker if the rule has one, and version. For "always the latest", only a rule without version limits is enough |
+| Audit | Always. The console warns while publishing |
+
+A forbidden app is hidden, and the console tells the technician which rule decided. An app whose installed name differs
+from its library name can slip through, and the policy then acts as it does today.
+
+**Condition 5** compares names and versions, like condition 4. It stops a pinned version from replacing a newer one. It
+does not apply to "always the latest". Assist shows "A newer version is installed".
 
 **An unlisted app** that is asked for by its id gets the same "not found" as an unknown id.
+
+### Database access
+
+| Step | Context |
+|---|---|
+| Assist's list | The device's organization, then one short system read of the sources by id, with the tenant written into the query |
+| Making a request | Who may ask is checked in the device's organization. Then one system transaction does the locks, the check and the writes |
+| Approving, declining | The same: the technician's rights in their own context, then one system transaction |
+| At delivery | The context of the claim. No system read |
+
+The system transaction is needed because a locking read must pass the UPDATE policy. An organization context would find no
+partner-wide publication to lock. Every query in it names the device's organization and that organization's partner. The
+routes manage their own context, so a system transaction never waits inside a request's transaction.
 
 ## 6. In Assist
 
@@ -194,8 +231,10 @@ Each app shows its name, maker, description, version, and one state:
 | Request | Needs approval | Ask, with an optional note (500 characters) |
 | Waiting for approval | This account asked | Cancel the request |
 | Already requested on this computer | Another account has it open | Nothing |
-| Installing | Approved or right away. "Starts when this computer is online" while queued | Nothing |
+| Queued | Approved or right away, and the computer has not collected it: "Starts when this computer is online" | Cancel the request |
+| Installing | The computer has it. "Too late to cancel" | Nothing |
 | Installed | This account's request finished | Nothing for an hour |
+| A newer version is installed | Section 5, condition 5 | Nothing |
 | Declined | With the technician's reason | Ask again after 24 hours |
 | No answer | The request expired | Ask again |
 | Cancelled | Unpublished, or stopped by a technician | Ask again if it is still listed |
@@ -225,47 +264,85 @@ a double click one request.
 
 ```
              needs approval
- request ─────────────────► pending ──► approved ──► installing ──► installed
-    │                          │ │ │                  ▲      │ └──► did not install
-    │  installs right away     │ │ └──► declined      │      └────► cancelled
-    └──────────────────────────┼─┼────────────────────┘
+ request ─────────────────► pending ──► approved ──► queued ──► installing ──► installed
+    │                          │ │ │                 ▲    │          └───────► did not install
+    │  installs right away     │ │ └──► declined     │    └────► cancelled
+    └──────────────────────────┼─┼───────────────────┘
                                │ └────► expired
                                └──────► cancelled
 ```
 
-**A request remembers exactly what was asked for:** the publication, its revision, the source and the
-fingerprint. The approve call sends the revision the technician was shown. Making a request, approving it and
-editing the publication lock the same row. If the publication has changed since, the request is cancelled with
-"This app has changed, ask again", and nothing installs. The fingerprint of the new deployment is compared with
-the pinned one before the transaction commits.
+**A request remembers exactly what was asked for:** the publication and its revision, and the source and its revision. The
+approve call sends the publication revision the technician was shown. If either has changed since, the request is cancelled
+with "This app has changed, ask again", and nothing installs.
 
-**Only an open request can be decided,** so two technicians cannot both decide. A request past its expiry time
-cannot be approved, even if the job that closes it is late. `approved` and the deployment are written in one
-transaction, and the command is delivered after it (`deferDelivery`).
+**Only an open request can be decided,** so two technicians cannot both decide. A request past its expiry time cannot be
+approved, even if the job that closes it is late. `approved` and the deployment are written in one transaction, and the
+command is delivered after it (`deferDelivery`).
 
-**After approval, the deployment is the truth.** The state shown comes from its result. The request stores only
-when it closed, which the unique index and the limits need. A regular sweep closes any request whose result
-finished without closing it.
+**The deployment** is for one device, with `scheduleType: 'immediate'`. It starts as soon as the device is online and does
+not wait for a maintenance window, because the person asked for it. After an approval, `created_by` is the approver.
+
+**The outcome is stored on the request,** in the transaction that ends the deployment result. Deleting a device deletes its
+results (`services/deviceCascadeTables.ts`), so the request cannot rely on them. A regular sweep closes any request whose
+result ended without it.
 
 | Deployment result | Request |
 |---|---|
-| Pending, command waiting | Installing, "Starts when this computer is online" |
-| Pending, command delivered | Installing |
+| Pending, command waiting | Queued |
+| Pending, command handed to the agent | Installing |
 | Completed | Installed |
-| Failed, refused at creation, or timed out | Did not install, with a plain reason |
-| Command not collected in 7 days | Did not install: "This computer was offline too long" |
-| Cancelled by a technician or by the check at delivery | Cancelled, with a plain reason |
+| Failed, refused at creation, or no answer in time | Did not install, with a plain reason |
+| Command not collected before its deadline | Did not install: "This computer was offline too long" |
+| Cancelled before the handover | Cancelled, with a plain reason |
 
-"Retry" on the Deployments page is refused for these deployments and says to ask again from Assist. A retry would
-skip the checks and could clash with a newer request.
+The deadline is that of any queued install: 7 days, unless the server is configured otherwise
+(`DEVICE_COMMAND_QUEUE_TTL_HOURS`).
 
-**At delivery** the agent may collect the command days later. The existing check covers an approver who has since
-lost the right to deploy (`services/deviceActionCommandRevalidation.ts`). It is extended with the check of section
-5 for every self-service install, approved or not. It finds the request by deployment id. If the rows cannot be
-read, it holds the command instead of cancelling it, as `services/softwareUninstallRevalidation.ts` does.
+**Cancelling, by anyone.** The person, a technician and unpublishing all follow one rule:
 
-Installs start as soon as the device is online. They do not wait for a maintenance window, because the person
-asked for them.
+- Before the agent has the command, the install is cancelled and the request closes.
+- After that, it is too late. The install runs, the request stays open as "Installing", and its real result closes it. If
+  Breeze said "cancelled" here, the late result would be ignored, and the person could start a second install.
+
+So "Cancel" on the Deployments page refuses a self-service install that has been handed over: "Too late to cancel. The
+computer already has it." Before that it works as today, and also closes the request.
+
+"Retry" there is refused for these deployments and says to ask again from Assist. A retry would skip the checks and could
+clash with a newer request.
+
+**At delivery** the agent may collect the command days later. The existing check covers an approver who has since lost the
+right to deploy (`services/deviceActionCommandRevalidation.ts`). It is extended with the check of section 5 for every
+self-service install, approved or not. It finds the request by deployment id. If the rows cannot be read, it holds the
+command instead of cancelling it, as `services/softwareUninstallRevalidation.ts` does.
+
+### Order of locks
+
+#15447 sets one order for deployments: deployment, device, result rows, commands. This feature adds two rows before and one
+after, and keeps the rest:
+
+**library source → publication → deployment → device → result rows → commands → request**
+
+A path can leave steps out and never goes back.
+
+| Path | Source | Publication | Deployment | Device | Result rows | Commands | Request |
+|---|---|---|---|---|---|---|---|
+| Make a request, or approve one | 1. share | 2. share | – | 3. no-key update | – | – | 4. insert or update |
+| Decline, expire, cancel while pending | – | – | – | – | – | – | 1. update |
+| Cancel an install | – | – | 1. no-key update | – | 2. update | 3. update | 4. update |
+| A result arrives, or a command runs out of time | – | – | – | – | 1. as today | 2. as today | 3. update |
+| Publish, change, unpublish | 1. share | 2. update | – | – | – | – | – |
+| Edit or archive a library source | 1. as today | 2. update, if it turns publications off | – | – | – | – | – |
+| Device moved, enrolled again, deleted | – | – | – | 1. as today | 2. as today | 3. as today | 4. update |
+
+- **The source is locked too,** so that an edit cannot come between the check and the moment the deployment reads it.
+- **New rows need no place in the order.** Approving inserts the deployment, its result and its command after it holds the
+  request. Nobody else can see them, so nobody can wait for them.
+- **The device lock protects the limits.** They count requests for several apps, so locking one publication is not enough. It
+  also holds off a move or a deletion until the request is written.
+- **A cancel first reads the request without a lock** to see whether it has a deployment. If that changed while it waited, it
+  starts again on the other path.
+- **Unpublishing commits first.** The batches that follow are ordinary cancels.
 
 ### Who decides, and where
 
@@ -276,6 +353,9 @@ without MFA. Only a signed-in person can approve: not an API key, an AI agent or
 **Where.** A new **Requests** tab on the Software page, with a count. It shows the app and version, the device,
 organization and site, the OS account, the note, when it was asked and when it expires. Tab and filters are in the
 address. A decline can carry a reason, which the person sees.
+
+**The list and its count follow the same limits as the decision.** A technician limited to some sites sees and counts only
+requests from devices in those sites. The notifications go only to people who can see the request.
 
 **Telling technicians.** An in-app notification to people who may approve, limited per organization so that many
 requests make one notice.
@@ -298,22 +378,28 @@ because it can appear on a lock screen.
 
 | Table | Owner | Purpose |
 |---|---|---|
-| `self_service_items` | `org_id` or `partner_id`, exactly one | The publication: kind, source, fingerprint, name and description for end users, approval setting, enabled, revision |
-| `self_service_item_targets` | Through its item | One of: every organization, `org_id`, `site_id`, `device_group_id`. Real foreign keys, a one-target CHECK, and a check that the target belongs to the item's tenant |
-| `self_service_requests` | `org_id` | One row per request: device, agent id and ownership epoch, account, snapshot of the app, decision, deployment id |
+| `self_service_items` | `org_id` or `partner_id`, exactly one | The publication: kind, source and its revision, name and description for end users, approval setting, enabled, revision, who published it |
+| `self_service_item_targets` | Through its item | Either "every organization of the partner", or an `org_id` with an optional `site_id` or `device_group_id` |
+| `self_service_requests` | `org_id` | One row per request: device, agent id and ownership epoch, account, snapshot of the app, decision, deployment id, outcome |
 
+- A target for a site or a group also names its organization, with composite foreign keys. So the database refuses a site
+  of another organization, and every specific target has an owner to check. A target must belong to the item's tenant.
 - `kind` is text with a CHECK, `software` only at first, so adding `script` needs no enum change.
-- Row-level security is in the migration that creates each table. Items **and** targets get the select-only policy
-  for partner-wide rows. Without it on targets, Assist would see an item with no targets.
-- Items and requests are registered for organization delete, merge and export. Targets go on the parent-join
-  allowlist, and organization merge repoints them.
+- Row-level security is in the migration that creates each table. Items get the select-only policy for partner-wide rows.
+- **Targets have a narrower one.** An organization reads only the "every organization" rows of its partner and its own rows,
+  as `2027-02-28-210000-patch-version-holds-org-reach.sql` does. Otherwise one customer could read the organization, site and
+  group ids of another.
+- All three tables have an `org_id`, so all three are registered for organization delete, merge and export. A merge moves
+  targets to the surviving organization and drops duplicates.
+- `software_versions` and `software_install_methods` get the `revision` column and its trigger (section 4).
 - **Device moved to another organization, enrolled again, or deleted:** open requests are cancelled in the same
   transaction. Finished ones stay with the organization where they were made, with the device's name and no link to
   it. They are not moved, so a customer never receives another customer's account names. The table is added to
-  `INSTALL_BOUNDARY_CLASSIFICATION`.
+  `INSTALL_BOUNDARY_CLASSIFICATION`. An install that the device already has is closed as "Did not install", with the text "This
+  computer was moved or enrolled again".
 - The link to the deployment is on the request. `software_deployments.request_id` already means something else
   (#13183) and is not used.
-- Closed requests are deleted after 365 days. Audit entries stay.
+- Closed requests, with the account key and the note, are deleted after 365 days. Audit entries stay.
 
 **Setting** (settings rule 9):
 
@@ -362,7 +448,7 @@ What #13121 asks for:
 - **Script approval:** publishing does not replace it. A version that may not run today may not be published.
 - **AI chat:** may suggest an entry later. The person still presses the button, and the same limits apply.
 
-#13121 says scripts are chosen in the configuration policy. This spec uses publications instead; see OD-1.
+#13121 says scripts are chosen in the configuration policy. With OD-1 they are published instead.
 
 ## 10. Later
 
@@ -392,30 +478,31 @@ Each wave brings its docs. Waves 2 to 4 are tried on real Windows and macOS devi
 **Tests that matter most:**
 
 - A request cannot name another device. A token for one account cannot read another account's requests.
-- The publication moves to another version while a request waits: approving the old one installs nothing.
+- The publication moves to another version, or its source is edited, while a request waits: approving installs nothing.
 - Two technicians decide at once: one deployment.
-- A command is queued, and then the app is unpublished, its source is edited, the device leaves the target, or a policy
-  starts to forbid the app: nothing installs.
+- A command is queued, and then the app is unpublished, the device leaves the target, or a policy starts to forbid the app:
+  nothing installs. If only the library entry is edited, exactly what was approved installs.
+- A cancel and a handover at the same moment: either nothing installs, or the request ends with the real result. Never
+  "cancelled" and installed.
+- Two apps asked for at once on one device with one free place: one request.
+- The device is deleted after an install: the outcome is still on the request.
+- Each pair of paths in the lock table, in both orders, without a deadlock.
 - The device moves to another organization with a request open: nothing installs, and the new organization sees none of
   the history.
-- A technician limited to some sites can neither publish, unpublish nor approve beyond them.
+- A technician limited to some sites can neither publish, unpublish, approve, list nor count beyond them.
+- An organization cannot read the targets that a partner-wide publication has in another organization.
 - A partner-wide app with an un-keyed library version works for an organization's device, and reaches only that partner's
   organizations (real Postgres).
 
-## 12. Decisions for the maintainer
+## 12. Decisions
 
-**OD-1. Publications of their own, or a list inside a configuration policy?** A policy gives targeting and inheritance
-for free, and #13121 assumes it. But one policy wins per feature, so a site's list would replace the organization's
-instead of adding to it. **Recommend publications of their own**, for apps and later scripts, with only the on/off
-setting in the policy.
+Settled by the maintainer on 2026-12-28, all as recommended.
 
-**OD-2. Who approves.** (a) `devices:execute`, as for deploying. (b) A new permission, so that a help desk can approve
-published apps and deploy nothing else. **Recommend (a)** now. (b) can be added later without changing data.
-
-**OD-3. The name.** **Recommend "Available apps"**, in Assist and on the Software page. With scripts it could become
-"Self-service".
-
-**OD-4. Approving from the mobile app in the first version?** It means a fifth source in `approval_requests` and work in
-the mobile app. **Recommend later** (section 10).
-
-**OD-5. Keeping closed requests for 365 days.** **Recommend yes**, with audit entries kept as usual.
+- **OD-1. Publications of their own,** with only the on/off setting in the configuration policy. Revisions, pinning and the
+  links from requests need real rows. A list inside a policy could add up across levels, as monitors do, but it has no rows to
+  pin or point to.
+- **OD-2. Approving needs `devices:execute`,** as deploying does. A separate permission can be added later without changing
+  data.
+- **OD-3. The name is "Available apps",** in Assist and on the Software page.
+- **OD-4. Approving from the mobile app comes later** (section 10).
+- **OD-5. Closed requests are kept for 365 days,** with the account key and the note. Audit entries are kept as usual.
