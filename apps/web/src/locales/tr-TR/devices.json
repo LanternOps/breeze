@@ -5902,6 +5902,8 @@
     "listShowsGroup": "Liste bir grubu gösteriyor. Ondan yeni bir grup oluşturmak için önce grubun kuralını düzenleyin.",
     "waitForList": "Liste bu filtreyi gösterene kadar bekleyin, ardından bir gruba kaydedin.",
     "notSaved": {
+      "maintenance": "Bakım: grup, bu listenin bakımda gösterdiği cihazları da içerebilir",
+      "acknowledgedAlerts": "Onaylanan kritik uyarılar: grup yalnızca etkin olanları sayar",
       "vpn": "VPN filtresi",
       "sort": "Sıralama düzeni",
       "columns": "Sütun seçimi",

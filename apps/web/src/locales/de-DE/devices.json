@@ -5902,6 +5902,8 @@
     "listShowsGroup": "Die Liste zeigt eine Gruppe. Um daraus eine neue Gruppe zu erstellen, bearbeiten Sie zuerst die Regel der Gruppe.",
     "waitForList": "Warten Sie, bis die Liste diesen Filter anzeigt, und speichern Sie ihn dann in einer Gruppe.",
     "notSaved": {
+      "maintenance": "Wartung: Die Gruppe kann auch Geräte enthalten, die diese Liste als in Wartung anzeigt",
+      "acknowledgedAlerts": "Anerkannte kritische Warnungen: Die Gruppe zählt nur aktive",
       "vpn": "VPN-Filter",
       "sort": "Sortierreihenfolge",
       "columns": "Spaltenauswahl",

@@ -47,7 +47,7 @@ export interface DeviceGroupMenuProps {
   onSaveAsGroup?(): void;
   /** What Save as group says on a list where `value` is only the device part of the filter. */
   saveAsGroupText?: { label: string; title: string };
-  /** What narrows the list and is no part of `value`: Update group says that it is left out. */
+  /** What narrows the list and is no part of `value`, or that a group reads differently: Update group names it. */
   notSaved?: readonly string[];
   /** Why the list's filter cannot be a group's rule now (a search is typed, or it uses fields only this list reads). */
   ruleBlockedReason?: string;

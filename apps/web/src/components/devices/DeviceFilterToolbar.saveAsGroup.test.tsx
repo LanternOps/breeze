@@ -260,6 +260,13 @@ describe('Save as group on a narrowed list', () => {
     expect(dialogProps.current!.initialFilter ?? null).toBeNull();
   });
 
+  it('the dialog says where a group reads a part of the rule differently from the list', async () => {
+    const online: FilterConditionGroup = { operator: 'AND', conditions: [{ field: 'status', operator: 'equals', value: 'online' }] };
+    renderToolbar({ pageRule: { label: 'Online', filter: online } });
+    await saveAsGroupFromMenu();
+    expect(dialogProps.current!.notSaved).toEqual([notSavedLabel('maintenance')]);
+  });
+
   it('is off for a group shown by reference, also on a page with its own filter', async () => {
     renderToolbar({ pageRule: sitePage, value: groupRef });
     expect(await saveButton()).toBeDisabled();

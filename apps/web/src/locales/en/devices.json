@@ -5902,6 +5902,8 @@
     "listShowsGroup": "The list shows a group. To start a new group from it, edit the group's rule first.",
     "waitForList": "Wait until the list shows this filter, then save it to a group.",
     "notSaved": {
+      "maintenance": "Maintenance: the group can also hold devices that this list shows as in maintenance",
+      "acknowledgedAlerts": "Acknowledged critical alerts: the group counts only active ones",
       "vpn": "VPN filter",
       "sort": "Sort order",
       "columns": "Column choice",

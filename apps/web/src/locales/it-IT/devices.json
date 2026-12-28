@@ -5902,6 +5902,8 @@
     "listShowsGroup": "L’elenco mostra un gruppo. Per creare un nuovo gruppo a partire da questo, modifica prima la regola del gruppo.",
     "waitForList": "Attendi che l'elenco mostri questo filtro, poi salvalo in un gruppo.",
     "notSaved": {
+      "maintenance": "Manutenzione: il gruppo può contenere anche dispositivi che questo elenco mostra in manutenzione",
+      "acknowledgedAlerts": "Avvisi critici confermati: il gruppo conta solo quelli attivi",
       "vpn": "Filtro VPN",
       "sort": "Criterio di ordinamento",
       "columns": "Selezione delle colonne",

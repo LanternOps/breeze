@@ -23,7 +23,7 @@ import { FilterValueEditor, summarizeCondition, type NamedRef } from './FilterVa
 import { combinePresetFilter } from '../../lib/deviceList/deviceListClient';
 import { EVERY_ORGANIZATION } from '../../lib/deviceList/optionsOrg';
 import { useListOptionsOrgId } from './listOptionsOrg';
-import { activeListStateNotSaved, notSavedLabel } from './listStateNotSaved';
+import { activeListStateNotSaved, notSavedLabel, readDifferentlyByGroup } from './listStateNotSaved';
 import { useFilterFieldLookup } from './pageFilterFields';
 import { QUICK_ADD_CHIPS } from './QuickAddChips';
 import { useDeviceFilterFields } from './useDeviceFilterFields';
@@ -162,7 +162,7 @@ export function DeviceFilterToolbar({
   const openGroupDialog = () =>
     setGroupDialog({
       initialFilter: rule,
-      notSaved: activeListStateNotSaved({ listFilters, hash: window.location.hash }).map((key) => notSavedLabel(t, key)),
+      notSaved: [...readDifferentlyByGroup(rule), ...activeListStateNotSaved({ listFilters, hash: window.location.hash })].map((key) => notSavedLabel(t, key)),
     });
   // The list switches to the new group by reference, the same set every
   // feature that targets the group sees.
@@ -231,7 +231,14 @@ export function DeviceFilterToolbar({
         supports={supports}
         search={{ scope: t('deviceFilterToolbar.searchDevices'), wait: false }}
         groups={{
-          menu: (menu) => <DeviceGroupMenu {...menu} pageRule={pageRule} state={groupMenuState} />,
+          menu: (menu) => (
+            <DeviceGroupMenu
+              {...menu}
+              pageRule={pageRule}
+              notSaved={readDifferentlyByGroup(menu.value).map((key) => notSavedLabel(t, key))}
+              state={groupMenuState}
+            />
+          ),
           onSaveAsGroup: canCreateGroup ? openGroupDialog : undefined,
           ruleBlockedReason: notARule ?? waitForList,
           create: canCreateGroup

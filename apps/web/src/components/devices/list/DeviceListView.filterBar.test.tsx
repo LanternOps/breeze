@@ -372,7 +372,9 @@ describe('saving the list as a group', () => {
     fireEvent.click(button);
     const dialog = within(await screen.findByRole('dialog'));
     expect(dialog.getAllByTestId('condition-field-button').map((button) => button.textContent)).toEqual(['Site', 'Status']);
-    expect(dialog.queryByTestId('group-form-not-saved')).toBeNull();
+    // The page's filter is not among what is left out; how a group reads Status is said.
+    expect(within(dialog.getByTestId('group-form-not-saved')).getAllByRole('listitem').map((item) => item.textContent))
+      .toEqual([i18n.t('devices:deviceGroupMenu.notSaved.maintenance')]);
   });
 
   it.each([
@@ -431,6 +433,29 @@ describe('saving the list as a group', () => {
     open(`${hash}filters=${encodeListFilter(and(ONLINE))}`, props);
     const button = await saveButton();
     await waitFor(() => expect(button).toBeEnabled());
+  });
+
+  it('is off on a page that opens on a class without agents', async () => {
+    open(`#filters=${encodeListFilter(and(ONLINE))}`, { defaultClass: 'network' });
+    expect(await saveButton()).toBeDisabled();
+    expect(queries.at(-1)!.class).toBe('network');
+  });
+
+  it('Update group names where the group reads the new rule differently from the list', async () => {
+    const rule = and({ field: 'osType', operator: 'equals', value: 'windows' });
+    const list = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url, init) => {
+      const group = { id: GROUP, name: 'Windows', type: 'dynamic', ownerScope: 'organization', orgId: 'org-1', filterConditions: rule, evaluation: null, createdByMe: true };
+      if (String(url) === `/device-groups/${GROUP}`) return json({ data: group });
+      return String(url).startsWith('/device-groups') ? json({ data: [group] }) : list(url, init);
+    });
+    open('');
+    await saveButton();
+    fireEvent.click(await screen.findByTestId(`device-group-menu-edit-rule-${GROUP}`));
+    fireEvent.click(screen.getByTestId('quick-add-online'));
+    fireEvent.click(screen.getByTestId('device-group-menu-button'));
+    fireEvent.click(await screen.findByTestId('device-group-menu-update-group'));
+    expect(await screen.findByTestId('update-group-confirm-not-saved')).toHaveTextContent(i18n.t('devices:deviceGroupMenu.notSaved.maintenance'));
   });
 
   it('is off at once when a search is typed, and on again when it is removed', async () => {
