@@ -49,7 +49,9 @@ beforeEach(() => {
     const [path, query] = String(url).split('?');
     if (path === '/api/users') return respond({ data: [DANA] });
     const page = new URLSearchParams(query).get('page');
-    return respond({ data: [entry(`p${page}`)], pagination: { total: 60, totalPages: 3 } });
+    // A full read: only then are there more.
+    const lines = Array.from({ length: 25 }, (_, i) => entry(i === 0 ? `p${page}` : `p${page}-${i}`));
+    return respond({ data: lines, pagination: { total: 60, totalPages: 3 } });
   });
 });
 

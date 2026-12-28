@@ -84,6 +84,8 @@ const COLUMN_COUNT = 7;
 const PAGE_SIZE = 25;
 /** The most reads of `PAGE_SIZE` lines an address can ask for at once. Load more goes on from there. */
 const MAX_RESTORED_PAGES = 20;
+/** The same for a text search: each of its reads searches and counts anew. */
+const MAX_RESTORED_SEARCH_PAGES = 3;
 
 /** The lines read so far, newest first. */
 type Trail = {
@@ -191,6 +193,15 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
     params.set('limit', String(PAGE_SIZE));
     appendFilterParams(params, filters);
 
+    // The pages are counted from the top, so every further one starts at the same
+    // first line: what came in since does not move the lines. The database keeps
+    // more digits of a time than the answer has, hence the millisecond.
+    const top = Date.parse(before.entries[0]?.timestamp ?? '') + 1;
+    const chosenEnd = params.get('to');
+    if (!Number.isNaN(top) && !(chosenEnd && Date.parse(chosenEnd) < top)) {
+      params.set('to', new Date(top).toISOString());
+    }
+
     // The count(*) is slow: not for a first page with no filter but dates (without
     // dates too, the API uses its LATERAL fast-path), and never twice.
     if (before.total !== null || (page === 1 && !hasFiltersBesidesDates(filters))) {
@@ -210,7 +221,7 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
 
     const data = await response.json();
     const rows = ((data.entries || data.data || data.logs || []) as unknown[]).map(normalizeAuditEntry);
-    // Lines that came in above since the last read push the ones shown into this one.
+    // A line written late with an earlier time still moves the ones after it.
     const known = new Set(before.entries.map((entry) => entry.id));
     const entries = [...before.entries, ...rows.filter((entry) => !known.has(entry.id))];
     // -1 = the API skipped the count.
@@ -222,7 +233,8 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
       entries,
       pages: rows.length === 0 && page > 1 ? before.pages : page,
       total: counted === null ? null : Math.max(counted, entries.length),
-      hasMore: rows.length > 0 && (counted === null ? rows.length >= PAGE_SIZE : page * PAGE_SIZE < counted),
+      // Not from the count: that can be of another moment than this read.
+      hasMore: rows.length >= PAGE_SIZE,
     };
   }, [orgId]);
 
@@ -235,22 +247,27 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
     setMoreError(false);
     setError(null);
 
-    const wanted = Math.min(pages, MAX_RESTORED_PAGES);
+    const wanted = Math.min(pages, filters?.search ? MAX_RESTORED_SEARCH_PAGES : MAX_RESTORED_PAGES);
     let next: Trail = { orgId, entries: [], pages: 0, total: null, hasMore: true };
     try {
       while (next.pages < wanted && next.hasMore) {
         const read = await readNext(next, filters);
         if (outdated() || !read) return;
         next = read;
+        setTrail(next);
+        setIsLoading(false);
+        setLoadingMore(next.pages < wanted && next.hasMore);
       }
     } catch (err) {
       if (outdated()) return;
       // Never no error at all: the page would then call the trail empty.
-      if (next.pages === 0) setError(loadErrorFromThrown(err) ?? { kind: 'error', retryable: true });
-      else setMoreError(true);
+      if (next.pages === 0) {
+        setError(loadErrorFromThrown(err) ?? { kind: 'error', retryable: true });
+        setTrail(null);
+      } else setMoreError(true);
     }
-    setTrail(next.pages === 0 ? null : next);
     setIsLoading(false);
+    setLoadingMore(false);
     if (next.pages > 0) keepPages(filters, next.pages);
   }, [orgId, readNext, keepPages]);
 
