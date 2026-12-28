@@ -152,6 +152,8 @@ export default defineConfig({
       // Co-located real-DB integration test for BE-16 correlation: materializes
       // device_vulnerabilities from software_inventory and global match facts.
       'src/services/vulnerabilityCorrelation.integration.test.ts',
+      // Findings about Windows itself, grouped by KB (#2291).
+      'src/services/vulnerabilityWindowsOs.integration.test.ts',
       // Co-located real-DB integration test for BE-16 Phase 2 correlation:
       // CPE range matching and macOS OS vulnerability facts.
       'src/services/vulnerabilityCorrelationPhase2.integration.test.ts',

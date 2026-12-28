@@ -195,8 +195,8 @@ export async function loadFeedFreshness(): Promise<VulnerabilityFeedFreshness[]>
 
 /**
  * vulnerabilityId → the platforms it has an OS-level fact for
- * (`os_vulnerabilities`). Windows rows are left out: nothing writes OS findings
- * from them yet (#2291), so they prove nothing about a finding. The
+ * (`os_vulnerabilities`). Windows rows are left out: MSRC lists the same CVE for
+ * other products, so a Windows finding says so itself (`osComponent`). The
  * #12047 report uses it to name an OS finding only when it is PROVEN to be
  * one: a NULL software link alone also means "inventory row replaced since
  * correlation", which is a software finding. Global, system-only table, read
@@ -248,6 +248,8 @@ export type OpenVulnerabilityFinding = {
    *  OS-level finding (or, transiently, a software finding whose inventory row
    *  was deleted — the FK is ON DELETE SET NULL). */
   softwareInventoryId: string | null;
+  /** Set when Windows itself is a reason for the finding (#2291). */
+  osComponent?: string | null;
   acceptedBy: string | null;
   acceptedUntil: string | null;
   resolvedAt: string | null;
@@ -279,6 +281,7 @@ export async function loadOpenFindings(
       status: deviceVulnerabilities.status,
       riskScore: deviceVulnerabilities.riskScore,
       softwareInventoryId: deviceVulnerabilities.softwareInventoryId,
+      osComponent: deviceVulnerabilities.osComponent,
       acceptedBy: deviceVulnerabilities.acceptedBy,
       acceptedUntil: deviceVulnerabilities.acceptedUntil,
       resolvedAt: deviceVulnerabilities.resolvedAt,
@@ -331,6 +334,7 @@ export async function loadOpenFindings(
       riskScore: toNumberOrNull(row.riskScore),
       patchAvailable: record.patchAvailable,
       softwareInventoryId: row.softwareInventoryId ?? null,
+      osComponent: row.osComponent ?? null,
       acceptedBy: row.acceptedBy ?? null,
       acceptedUntil: toIso(row.acceptedUntil),
       resolvedAt: toIso(row.resolvedAt),
