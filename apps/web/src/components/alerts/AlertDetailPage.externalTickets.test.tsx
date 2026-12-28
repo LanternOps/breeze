@@ -4,7 +4,11 @@ import '../../lib/i18n';
 vi.mock('../remediation/RemediationSuggestionsPanel', () => ({ default: () => null }));
 vi.mock('../../lib/permissions', () => ({ usePermissions: () => ({ can: () => true }), hasPermission: () => true }));
 const fetchWithAuth = vi.fn();
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: (...args: unknown[]) => fetchWithAuth(...args), registerOrgIdProvider: vi.fn() }));
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
+  fetchWithAuth: (...args: unknown[]) => fetchWithAuth(...args),
+  registerOrgIdProvider: vi.fn(),
+}));
 import AlertDetailPage from './AlertDetailPage';
 const alert = { id: 'alert-1', orgId: 'org-1', title: 'CPU high', message: 'CPU over 90%', severity: 'critical', status: 'acknowledged', deviceId: 'device-1', deviceName: 'web-01', triggeredAt: '2026-10-29T00:00:00Z' };
 const ref = { source: 'partner_api', partnerServicePrincipalId: 'principal-1', externalId: 'id-42', externalNumber: 'INC-42', externalUrl: 'https://psa.example/42' };

@@ -1,22 +1,17 @@
 import AlertResolutionInfo from './AlertResolutionInfo';
-import { useState, useEffect, useCallback, useRef, type ReactNode } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { usePermissions } from '../../lib/permissions';
 import { useTranslation } from 'react-i18next';
 import '../../lib/i18n';
-import { AlertTriangle, CheckCircle, XCircle, Clock, ExternalLink, User, Bell, Ticket } from 'lucide-react';
+import { CheckCircle, XCircle, Clock, ExternalLink, User } from 'lucide-react';
 import { fetchWithAuth } from '../../stores/auth';
-import { cn } from '@/lib/utils';
 import { useAiStore } from '@/stores/aiStore';
 import { navigateTo } from '@/lib/navigation';
 import { ActionError, handleActionError, runAction } from '../../lib/runAction';
-import Breadcrumbs from '../layout/Breadcrumbs';
 import ReadFailed from '../shared/ReadFailed';
-import { RecordState } from '../shared/record/RecordState';
-import { StateRegion } from '../shared/states/StateRegion';
+import { RecordPage } from '../shared/record';
 import { loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
 import {
-  severityConfig,
-  statusConfig,
   formatDateTime,
   type AlertSeverity,
   type AlertStatus,
@@ -24,11 +19,9 @@ import {
 } from './alertConfig';
 import AlertActionDialogs from './AlertActionDialogs';
 import AlertNotificationHistory, { normalizeNotifications, type NotificationHistory } from './AlertNotificationHistory';
-import AlertPlace from './AlertPlace';
 import AlertRelated from './AlertRelated';
 import { alertsListAddress } from '@/lib/alertsListAddress';
-import AlertSuppressedUntil from './AlertSuppressedUntil';
-import ResolveButton from './ResolveButton';
+import { alertHeader } from './alertRecordHeader';
 import { useAlertActions } from './useAlertActions';
 import CreateTicketFromAlertDialog from './CreateTicketFromAlertDialog';
 import { useOrgStore } from '@/stores/orgStore';
@@ -39,8 +32,6 @@ import { UserLink } from '../remote/UserLink';
 import { useLinkableUsers } from './useLinkableUsers';
 import { isDeviceAlert, type AlertSubjectFields } from './AlertSubjectChip';
 import { EntityLink } from '../shared/EntityLink';
-import { DelegateToOperatorButton } from '../aiOperator/DelegateToOperatorButton';
-import { extractServiceNameFromAlert } from '../aiOperator/alertServiceName';
 import { secureExternalTicketUrl } from '../../lib/secureExternalTicketUrl';
 import {
   anomalyDeepLinkHash,
@@ -51,12 +42,9 @@ import {
   type MetricAnomalyAlertContext,
 } from './alertMlContext';
 import { fillDevicePlaceholders, type AlertAiVerdictSummaryDto } from '@breeze/shared';
-import AlertVerdictBadge, { submitVerdictFeedback } from './AlertVerdictBadge';
-import { alertLifecycleLine } from './alertLifecycleLine';
 import { useStableT } from '@/lib/i18n/useStableT';
-import { usePageItemName } from '../layout/usePageItemName';
 
-type Alert = AlertSubjectFields & {
+export type AlertRecord = AlertSubjectFields & {
   id: string;
   title: string;
   message: string;
@@ -122,28 +110,21 @@ type LinkedTicket = {
   linkedAt: string;
 };
 
-const SECONDARY_BUTTON =
-  'h-9 whitespace-nowrap rounded-md border px-4 text-sm font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50';
-
 type AlertDetailPageProps = {
   alertId: string;
 };
 
-const statusIcons: Record<AlertStatus, typeof Bell> = {
-  active: Bell,
-  acknowledged: CheckCircle,
-  resolved: CheckCircle,
-  suppressed: Bell,
-  dismissed: Bell,
-};
-
+/** One alert, on the shared record layout. */
 export default function AlertDetailPage({ alertId }: AlertDetailPageProps) {
+  // Keyed: a question, a dialog or a late answer of one alert never passes to the next.
+  return <AlertRecordPage key={alertId} alertId={alertId} />;
+}
+
+function AlertRecordPage({ alertId }: AlertDetailPageProps) {
   const { t } = useTranslation('alerts');
   const { can } = usePermissions();
-  // UX gate only — mirrors requirePermission on the /alerts/:id/* routes.
-  const canWrite = can('alerts', 'write');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
-  const [alert, setAlert] = useState<Alert | null>(null);
+  const [alert, setAlert] = useState<AlertRecord | null>(null);
   const linkable = useLinkableUsers([alert?.acknowledgedBy, alert?.resolvedBy]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<LoadError>();
@@ -293,213 +274,21 @@ export default function AlertDetailPage({ alertId }: AlertDetailPageProps) {
   }, [alert, setPageContext]);
 
   const refresh = useCallback(() => fetchAlert({ refresh: true }), [fetchAlert]);
-  const actions = useAlertActions<Alert>({
+  const actions = useAlertActions<AlertRecord>({
     refresh,
     // By id: an answer that arrives after another alert was opened changes nothing here.
-    patchAlert: (id, patch) => setAlert(prev => (prev?.id === id ? ({ ...prev, ...patch } as Alert) : prev)),
+    patchAlert: (id, patch) => setAlert(prev => (prev?.id === id ? ({ ...prev, ...patch } as AlertRecord) : prev)),
   });
-
-  usePageItemName(alert?.title);
 
   // Drawn only after the read, so never on the server, which has no such address.
   const listHref = loading ? '/alerts' : alertsListAddress(currentOrgId ?? null);
-  const inRegion = (content: ReactNode) => <StateRegion label={t('alertDetailPage.alertFallback')}>{content}</StateRegion>;
-
-  if (loading || error || !alert) {
-    // A refresh that overtook the first load and failed leaves no record to keep.
-    const failure = error ?? (refreshFailed ? ({ kind: 'error', retryable: true } satisfies LoadError) : undefined);
-    return inRegion(
-      <RecordState
-        id={alertId}
-        object={t('alertDetailPage.object')}
-        home={{ href: listHref, label: t('alertDetailPage.backToAlerts') }}
-        copy={{ errorTitle: t('alertDetailPage.failedToFetchAlert') }}
-        status={loading || !failure ? 'loading' : failure}
-        // A refusal stays one until the person gets access: no Retry.
-        onRetry={failure?.kind === 'forbidden' ? undefined : () => void fetchAlert()}
-        testId="alert-detail"
-      />,
-    );
-  }
-
+  // A refresh that overtook the first load and failed leaves no record to keep.
+  const failure = error ?? (alert || !refreshFailed ? undefined : ({ kind: 'error', retryable: true } satisfies LoadError));
+  const status = loading || (!failure && !alert) ? 'loading' : failure ?? 'ready';
   const openTicket = linkedTickets.find((ticket) => isOpenTicketStatus(ticket.status));
-  const actionInProgress = actions.submittingIds.has(alert.id);
-  const StatusIcon = statusIcons[alert.status];
-  const lifecycleLine = alertLifecycleLine(t, alert.contextData);
 
-  return inRegion(
-    <div className="space-y-6" data-testid="alert-detail-page">
-      <Breadcrumbs items={[
-        { label: t('alertDetailPage.alertsBreadcrumb'), href: listHref },
-        { label: alert.title || t('alertDetailPage.alertFallback') }
-      ]} />
-
-      {refreshFailed && (
-        <ReadFailed
-          variant="warning"
-          message={t('alertDetailPage.refreshFailed')}
-          onRetry={refresh}
-          testId="alert-refresh-failed"
-          retryTestId="alert-refresh-retry"
-        />
-      )}
-
-      {/* Header Card */}
-      <div className="rounded-lg border bg-card p-6 shadow-xs">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-          <div className="flex items-start gap-4">
-            <div
-              className={cn(
-                'flex h-12 w-12 items-center justify-center rounded-lg',
-                severityConfig[alert.severity].bg, severityConfig[alert.severity].border
-              )}
-            >
-              <AlertTriangle className={cn('h-6 w-6', severityConfig[alert.severity].color)} />
-            </div>
-            <div>
-              <h1 className="text-xl font-semibold tracking-tight">{alert.title}</h1>
-              <div className="mt-2 flex flex-wrap items-center gap-2">
-                <span
-                  className={cn(
-                    'inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium',
-                    severityConfig[alert.severity].bg, severityConfig[alert.severity].border,
-                    severityConfig[alert.severity].color
-                  )}
-                >
-                  {t(/* i18n-dynamic */ `alertDetailPage.severity.${alert.severity}`)}
-                </span>
-                <span
-                  className={cn(
-                    'inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium',
-                    statusConfig[alert.status].color
-                  )}
-                >
-                  <StatusIcon className="h-3 w-3" />
-                  {t(/* i18n-dynamic */ `alertDetailPage.status.${alert.status}`)}
-                </span>
-                {alert.aiVerdict && (
-                  <AlertVerdictBadge
-                    verdict={alert.aiVerdict}
-                    onFeedback={value => submitVerdictFeedback(alert.aiVerdict!.id, value)}
-                  />
-                )}
-              </div>
-              <AlertPlace orgId={alert.orgId} orgName={alert.orgName} siteId={alert.siteId} siteName={alert.siteName} />
-              <AlertSuppressedUntil status={alert.status} suppressedUntil={alert.suppressedUntil} className="mt-2 text-sm" />
-              {lifecycleLine && (
-                <p data-testid="alert-lifecycle-line" className="mt-2 text-sm text-muted-foreground">{lifecycleLine}</p>
-              )}
-              {alert.aiVerdict && (
-                <p className="mt-2 max-w-2xl text-sm text-muted-foreground">{alert.aiVerdict.rationale}</p>
-              )}
-              {alert.aiVerdict?.suggestedIntentId && (
-                <a
-                  href="/approvals"
-                  className="mt-1 inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline"
-                >
-                  {t('alertVerdict.suggestionPending')}
-                  <ExternalLink className="h-3 w-3" />
-                </a>
-              )}
-            </div>
-          </div>
-
-          {/* Actions */}
-          <div className="flex flex-wrap items-center gap-2 sm:max-w-[60%] sm:justify-end">
-            {/* Service Management selects the partner's ticket system. */}
-            {serviceManagementMode === 'native' && can('tickets', 'write') && (
-              <button
-                type="button"
-                onClick={() => setTicketDialogOpen(true)}
-                className={SECONDARY_BUTTON}
-                data-testid="alert-create-ticket"
-              >
-                <Ticket className="mr-2 inline-block h-4 w-4" />
-                {t('alertDetailPage.createTicket')}
-              </button>
-            )}
-            {serviceManagementMode === 'external' && can('tickets', 'write') && (
-              <button
-                type="button"
-                data-testid="alert-create-psa-ticket"
-                onClick={() => void handleCreatePsaTicket()}
-                disabled={psaTicketPending}
-                className={SECONDARY_BUTTON}
-              >
-                <Ticket className="mr-2 inline-block h-4 w-4" />
-                {t('alertDetailPage.createPsaTicket')}
-              </button>
-            )}
-            {can('alerts', 'acknowledge') && alert.status === 'active' && (
-              <button
-                type="button"
-                onClick={() => void actions.acknowledge(alert)}
-                disabled={actionInProgress}
-                className="h-9 whitespace-nowrap rounded-md border border-warning/40 bg-warning/10 px-4 text-sm font-medium text-warning-ink hover:bg-warning/20 disabled:opacity-50"
-              >
-                <CheckCircle className="mr-2 inline-block h-4 w-4" />
-                {t('alertDetailPage.acknowledge')}
-              </button>
-            )}
-            {/* W08 of #5205 (#5246). Hidden entirely unless the AI Operator
-                flags are on. Targets the ALERT's org and device, and cites
-                the alert as its source so the verification criterion gets a
-                recurrence signal (without one, the best achievable outcome is
-                `investigation_complete`, never `verified_resolved`). */}
-            {isDeviceAlert(alert) && (alert.status === 'active' || alert.status === 'acknowledged') && (
-              <span className="empty:hidden" data-testid="alert-device-action"><DelegateToOperatorButton
-                orgId={alert.orgId}
-                deviceId={alert.deviceId}
-                deviceLabel={alert.deviceName}
-                source={{ kind: 'alert', id: alert.id }}
-                defaultServiceName={extractServiceNameFromAlert(alert) ?? undefined}
-              /></span>
-            )}
-            {canWrite && alert.status !== 'suppressed' && alert.status !== 'resolved' && alert.status !== 'dismissed' && (
-              <button
-                type="button"
-                onClick={() => actions.requestSuppress(alert)}
-                disabled={actionInProgress}
-                title={t('alertDetails.silenceThisAlertStopsNotificationsWithoutResolving')}
-                className={SECONDARY_BUTTON}
-              >
-                {t('alertDetails.suppress')}
-              </button>
-            )}
-            {canWrite && alert.status === 'suppressed' && (
-              <button
-                type="button"
-                onClick={() => void actions.unsuppress(alert)}
-                disabled={actionInProgress}
-                title={t('alertActions.endSuppressionHint')}
-                className={SECONDARY_BUTTON}
-              >
-                {t('alertActions.endSuppression')}
-              </button>
-            )}
-            {canWrite && alert.status !== 'dismissed' && (
-              <button
-                type="button"
-                onClick={() => actions.requestDismiss(alert)}
-                disabled={actionInProgress}
-                title={t('alertDetails.dismissHint')}
-                className={SECONDARY_BUTTON}
-              >
-                {t('alertDetails.dismiss')}
-              </button>
-            )}
-            {canWrite && (alert.status === 'active' || alert.status === 'acknowledged') && (
-              <ResolveButton
-                alertTitle={alert.title}
-                look="bar"
-                disabled={actionInProgress}
-                onResolve={() => actions.requestResolve(alert)}
-              />
-            )}
-          </div>
-        </div>
-      </div>
-
+  const renderBody = (alert: AlertRecord) => (
+    <>
       {/* Alert Message */}
       <div className="rounded-lg border bg-card p-6 shadow-xs">
         <h3 className="text-sm font-semibold text-muted-foreground mb-2">{t('alertDetailPage.message')}</h3>
@@ -717,23 +506,57 @@ export default function AlertDetailPage({ alertId }: AlertDetailPageProps) {
           </pre>
         </div>
       )}
+    </>
+  );
 
-      <AlertActionDialogs actions={actions} />
-      {ticketDialogOpen && (
-        <CreateTicketFromAlertDialog
-          alertId={alert.id}
-          alertTitle={alert.title}
-          alertSeverity={alert.severity}
-          hasOpenTicket={openTicket !== undefined}
-          openTicketNumber={openTicket?.internalNumber ?? null}
-          duplicateCheckFailed={linkedError !== null}
-          onClose={() => setTicketDialogOpen(false)}
-          onCreated={() => {
-            setTicketDialogOpen(false);
-            void fetchLinkedTickets();
-          }}
-        />
+  return (
+    <div data-testid={status === 'ready' ? 'alert-detail-page' : undefined}>
+      <RecordPage<AlertRecord>
+        kind="alert"
+        id={alertId}
+        object={t('alertDetailPage.object')}
+        home={{ href: listHref, label: t('alertDetailPage.backToAlerts') }}
+        copy={{ errorTitle: t('alertDetailPage.failedToFetchAlert') }}
+        breadcrumbs={(record) => [
+          { label: t('alertDetailPage.alertsBreadcrumb'), href: listHref },
+          { label: record.title || t('alertDetailPage.alertFallback') },
+        ]}
+        header={(record) => alertHeader(t, record, {
+          actions,
+          ticketMode: serviceManagementMode,
+          onCreateTicket: () => setTicketDialogOpen(true),
+          psaTicketPending,
+          onCreatePsaTicket: handleCreatePsaTicket,
+        })}
+        record={alert}
+        status={status}
+        refreshFailed={refreshFailed}
+        // A refusal stays one until the person gets access: no Retry.
+        reload={failure?.kind === 'forbidden' ? undefined : (opts) => fetchAlert({ refresh: opts?.silent })}
+        setRecord={setAlert}
+        testId="alert-detail"
+        body={renderBody}
+      />
+      {alert && status === 'ready' && (
+        <>
+          <AlertActionDialogs actions={actions} />
+          {ticketDialogOpen && (
+            <CreateTicketFromAlertDialog
+              alertId={alert.id}
+              alertTitle={alert.title}
+              alertSeverity={alert.severity}
+              hasOpenTicket={openTicket !== undefined}
+              openTicketNumber={openTicket?.internalNumber ?? null}
+              duplicateCheckFailed={linkedError !== null}
+              onClose={() => setTicketDialogOpen(false)}
+              onCreated={() => {
+                setTicketDialogOpen(false);
+                void fetchLinkedTickets();
+              }}
+            />
+          )}
+        </>
       )}
-    </div>,
+    </div>
   );
 }

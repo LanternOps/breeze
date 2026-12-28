@@ -10,7 +10,8 @@ vi.mock('../remediation/RemediationSuggestionsPanel', () => ({
 
 const fetchWithAuth = vi.fn();
 
-vi.mock('../../stores/auth', () => ({
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
   fetchWithAuth: (...args: unknown[]) => fetchWithAuth(...args),
   registerOrgIdProvider: vi.fn(),
 }));

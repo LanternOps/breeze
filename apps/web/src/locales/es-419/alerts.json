@@ -94,8 +94,7 @@
         "builtin": "valor predeterminado integrado",
         "legacy": "regla de alerta"
       }
-    },
-    "refreshFailed": "No se pudo actualizar esta alerta. Es posible que lo que ve esté desactualizado."
+    }
   },
   "alertDetails": {
     "openAlertPage": "Abrir la página de la alerta",
@@ -110,7 +109,6 @@
     "deviceInformation": "Información del dispositivo",
     "device": "Dispositivo",
     "alertRule": "Regla de alerta",
-    "managedInConfigurationPolicies": "Gestionado en Políticas de Configuración",
     "triggered": "Activado",
     "acknowledged": "Reconocido",
     "by": "por",

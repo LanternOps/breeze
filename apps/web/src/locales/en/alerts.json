@@ -94,8 +94,7 @@
         "builtin": "built-in default",
         "legacy": "alert rule"
       }
-    },
-    "refreshFailed": "This alert could not be refreshed. What you see may be out of date."
+    }
   },
   "alertDetails": {
     "openAlertPage": "Open alert page",
@@ -110,7 +109,6 @@
     "deviceInformation": "Device Information",
     "device": "Device",
     "alertRule": "Alert Rule",
-    "managedInConfigurationPolicies": "Managed in Configuration Policies",
     "triggered": "Triggered",
     "acknowledged": "Acknowledged",
     "by": "by",

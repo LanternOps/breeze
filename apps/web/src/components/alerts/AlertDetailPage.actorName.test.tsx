@@ -16,12 +16,14 @@ vi.mock('../../lib/permissions', () => ({
   hasPermission: () => true,
 }));
 
-vi.mock('../../stores/auth', () => ({
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
   fetchWithAuth: (...args: unknown[]) => fetchWithAuth(...args),
   registerOrgIdProvider: vi.fn(),
 }));
 
 import AlertDetailPage from './AlertDetailPage';
+import { recordAction } from './alertRecordActions.testHost';
 import { useOrgStore } from '@/stores/orgStore';
 
 const ACK_USER_ID = '9cea2f85-2da1-445d-88cc-7c404d7504c4';
@@ -198,7 +200,8 @@ describe('AlertDetailPage — Service Management mode gate (#5075 W04)', () => {
     useOrgStore.setState({ serviceManagementMode: 'native' });
     renderPage(baseAlert);
 
-    await screen.findByTestId('alert-create-ticket');
+    await screen.findByRole('heading', { name: baseAlert.title });
+    expect(recordAction('Create ticket')).not.toBeNull();
   });
 
   it('hides the Create ticket action when the partner runs Service Management off', async () => {
@@ -208,6 +211,6 @@ describe('AlertDetailPage — Service Management mode gate (#5075 W04)', () => {
     // Something else from the page must render first, or a query that always
     // finds nothing (because the page never mounted) would pass vacuously.
     await screen.findByRole('heading', { name: baseAlert.title });
-    expect(screen.queryByTestId('alert-create-ticket')).toBeNull();
+    expect(recordAction('Create ticket')).toBeNull();
   });
 });

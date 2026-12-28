@@ -10,12 +10,14 @@ vi.mock('../../lib/permissions', () => ({
 vi.mock('../remediation/RemediationSuggestionsPanel', () => ({ default: () => null }));
 
 const fetchWithAuth = vi.fn();
-vi.mock('../../stores/auth', () => ({
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
   fetchWithAuth: (...args: unknown[]) => fetchWithAuth(...args),
   registerOrgIdProvider: vi.fn(),
 }));
 
 import AlertDetailPage from './AlertDetailPage';
+import { recordAction } from './alertRecordActions.testHost';
 import { useOrgStore } from '@/stores/orgStore';
 
 const alert = {
@@ -47,14 +49,14 @@ beforeEach(() => {
   useOrgStore.setState({ serviceManagementMode: 'native' });
 });
 
-const btn = (re: RegExp) => screen.queryByRole('button', { name: re });
+const btn = recordAction;
 
 describe('AlertDetailPage actions are permission-gated (#7215)', () => {
   it('hides Acknowledge, Resolve and Create ticket without permissions', async () => {
     await renderPage();
     expect(btn(/^acknowledge/i)).toBeNull();
     expect(btn(/^resolve/i)).toBeNull();
-    expect(screen.queryByTestId('alert-create-ticket')).toBeNull();
+    expect(btn('Create ticket')).toBeNull();
   });
 
   it('alerts:acknowledge grants only Acknowledge', async () => {
@@ -62,7 +64,7 @@ describe('AlertDetailPage actions are permission-gated (#7215)', () => {
     await renderPage();
     expect(btn(/^acknowledge/i)).not.toBeNull();
     expect(btn(/^resolve/i)).toBeNull();
-    expect(screen.queryByTestId('alert-create-ticket')).toBeNull();
+    expect(btn('Create ticket')).toBeNull();
   });
 
   it('alerts:write grants only Resolve', async () => {
@@ -70,13 +72,13 @@ describe('AlertDetailPage actions are permission-gated (#7215)', () => {
     await renderPage();
     expect(btn(/^acknowledge/i)).toBeNull();
     expect(btn(/^resolve/i)).not.toBeNull();
-    expect(screen.queryByTestId('alert-create-ticket')).toBeNull();
+    expect(btn('Create ticket')).toBeNull();
   });
 
   it('tickets:write grants Create ticket (native mode)', async () => {
     h.granted.add('tickets:write');
     await renderPage();
-    expect(screen.queryByTestId('alert-create-ticket')).not.toBeNull();
+    expect(btn('Create ticket')).not.toBeNull();
     expect(btn(/^resolve/i)).toBeNull();
   });
 });

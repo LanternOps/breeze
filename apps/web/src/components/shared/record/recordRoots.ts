@@ -29,7 +29,7 @@ export const RECORD_ROOTS: readonly RecordRoot[] = [
     variant: 'a feature rail in place of tabs',
   },
   { object: 'network asset', route: 'devices/network/[id]', root: 'components/devices/NetworkDeviceDetailPage.tsx' },
-  { object: 'alert', route: 'alerts/[id]', root: 'components/alerts/AlertDetailPage.tsx' },
+  { object: 'alert', route: 'alerts/[id]', root: 'components/alerts/AlertDetailPage.tsx', variant: 'its sections one below the other, none behind a tab' },
   { object: 'script proposal', route: 'ai-script-proposals/[proposalId]', root: 'components/scripts/ScriptProposalDetail.tsx' },
   { object: 'flow run', route: 'flows/runs/[runId]', root: 'components/flows/FlowRunPage.tsx' },
   { object: 'audit baseline', route: 'audit-baselines/[id]', root: 'components/auditBaselines/BaselineDetailPage.tsx' },

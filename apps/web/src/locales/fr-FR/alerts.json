@@ -94,8 +94,7 @@
         "builtin": "valeur par défaut intégrée",
         "legacy": "règle d'alerte"
       }
-    },
-    "refreshFailed": "Impossible d’actualiser cette alerte. Les informations affichées ne sont peut-être plus à jour."
+    }
   },
   "alertDetails": {
     "openAlertPage": "Ouvrir la page de l’alerte",
@@ -110,7 +109,6 @@
     "deviceInformation": "Informations sur l’appareil",
     "device": "Dispositif",
     "alertRule": "Règle d’alerte",
-    "managedInConfigurationPolicies": "Géré dans les politiques de configuration",
     "triggered": "Déclenché",
     "acknowledged": "Acquittée",
     "by": "par",

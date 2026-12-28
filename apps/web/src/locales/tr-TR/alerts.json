@@ -94,8 +94,7 @@
         "builtin": "yerleşik varsayılan",
         "legacy": "uyarı kuralı"
       }
-    },
-    "refreshFailed": "Bu uyarı yenilenemedi. Gördüğünüz bilgiler güncel olmayabilir."
+    }
   },
   "alertDetails": {
     "openAlertPage": "Uyarı sayfasını aç",
@@ -110,7 +109,6 @@
     "deviceInformation": "Cihaz Bilgileri",
     "device": "Cihaz",
     "alertRule": "Uyarı Kuralı",
-    "managedInConfigurationPolicies": "Yapılandırma İlkelerinde Yönetilir",
     "triggered": "Tetiklendi",
     "acknowledged": "Onaylandı",
     "by": "yazan",

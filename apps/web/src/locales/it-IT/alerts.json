@@ -94,8 +94,7 @@
         "builtin": "predefinito integrato",
         "legacy": "regola di avviso"
       }
-    },
-    "refreshFailed": "Impossibile aggiornare questo avviso. I dati visualizzati potrebbero non essere aggiornati."
+    }
   },
   "alertDetails": {
     "openAlertPage": "Apri la pagina dell'avviso",
@@ -110,7 +109,6 @@
     "deviceInformation": "Informazioni dispositivo",
     "device": "Dispositivo",
     "alertRule": "Regola avviso",
-    "managedInConfigurationPolicies": "Gestito in Criteri di configurazione",
     "triggered": "Attivato",
     "acknowledged": "Confermato",
     "by": "da",

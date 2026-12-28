@@ -1,12 +1,44 @@
 import { ExternalLink } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import '../../lib/i18n';
+import { fetchWithAuth } from '../../stores/auth';
+import { readBody, useRead } from '../shared/states/useRead';
 import AlertSubjectChip, { isDeviceAlert, type AlertSubjectFields } from './AlertSubjectChip';
 
 export type AlertDeviceInfoProps = AlertSubjectFields & {
+  ruleId?: string | null;
   ruleName?: string;
   monitorId?: string | null;
 };
+
+type RuleHome = { managedByMonitorId?: string | null; convertedToMonitorId?: string | null; systemManaged?: boolean };
+
+const readRule = async (url: string, signal: AbortSignal) => readBody<RuleHome>(await fetchWithAuth(url, { signal }));
+
+/**
+ * Where the rule can be seen and changed. A rule has no page of its own: the
+ * monitor that it belongs to, or the part of the Monitors page that lists it.
+ * What is not known (no permission, deleted) leaves the Monitors page.
+ */
+function AlertRuleHome({ ruleId }: { ruleId?: string | null }) {
+  const { t } = useTranslation(['alerts', 'monitoring']);
+  const { data: rule, loading } = useRead(ruleId ? `/alerts/rules/${encodeURIComponent(ruleId)}` : null, readRule);
+  if (loading) return null;
+  const monitorId = rule?.convertedToMonitorId ?? rule?.managedByMonitorId;
+  const [href, text] = !rule
+    ? ['/alerts/monitors', t('monitoring:list.title')]
+    : monitorId
+      ? [`/alerts/monitors/${encodeURIComponent(monitorId)}`, t('monitoring:managed.open')]
+      : rule.systemManaged
+        ? ['/alerts/monitors', t('monitoring:builtInRules.title')]
+        : ['/alerts/monitors#needs-conversion', t('monitoring:legacy.title')];
+  return (
+    <a href={href} className="mt-1 flex items-center gap-1 text-xs hover:underline">
+      {text}
+      <ExternalLink className="h-3 w-3" aria-hidden="true" />
+    </a>
+  );
+}
 
 /**
  * Device / alert-rule / monitor field rows shared by the alert detail
@@ -20,7 +52,7 @@ export type AlertDeviceInfoProps = AlertSubjectFields & {
  * wrapper and just places this inside it.
  */
 export default function AlertDeviceInfo(props: AlertDeviceInfoProps) {
-  const { deviceId, deviceName, ruleName, monitorId } = props;
+  const { deviceId, deviceName, ruleId, ruleName, monitorId } = props;
   const { t } = useTranslation('alerts');
 
   return (
@@ -40,10 +72,7 @@ export default function AlertDeviceInfo(props: AlertDeviceInfoProps) {
         <div>
           <p className="text-xs text-muted-foreground">{t('alertDetails.alertRule')}</p>
           <p className="text-sm font-medium">{ruleName}</p>
-          <a href="/configuration-policies" className="mt-1 flex items-center gap-1 text-xs hover:underline">
-            {t('alertDetails.managedInConfigurationPolicies')}
-            <ExternalLink className="h-3 w-3" />
-          </a>
+          <AlertRuleHome ruleId={ruleId} />
         </div>
       )}
       {monitorId && (
