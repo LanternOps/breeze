@@ -14,6 +14,7 @@
 import { Worker, type Job } from 'bullmq';
 import type { Queue } from 'bullmq';
 import { createInstrumentedQueue } from '../services/bullmqQueue';
+import { enqueueOrReplaceStale } from '../services/bullmqUtils';
 import { getBullMQConnection } from '../services/redis';
 import { toolSourcesEnabled } from '../config/env';
 import { discoverSource } from '../services/toolSources/discovery';
@@ -27,7 +28,7 @@ export interface ToolSourceDiscoveryJobData {
 }
 
 /**
- * Stable per-source dedupe key — a source with a job already queued/active is not re-enqueued.
+ * Stable per-source dedupe key: a source with a job already queued or active is not re-enqueued.
  * Must not contain ':' — BullMQ 5 throws "Custom Id cannot contain :" on Queue.add.
  */
 function toolSourceDiscoveryJobId(sourceId: string): string {
@@ -44,16 +45,19 @@ export function getToolSourceDiscoveryQueue(): Queue<ToolSourceDiscoveryJobData>
 }
 
 export async function enqueueToolSourceDiscovery(sourceId: string): Promise<void> {
-  await getToolSourceDiscoveryQueue().add(
+  // Finished jobs are kept (removeOnComplete / removeOnFail), and a plain add under their id does nothing.
+  await enqueueOrReplaceStale(
+    getToolSourceDiscoveryQueue(),
     TOOL_SOURCE_DISCOVERY_JOB_NAME,
+    toolSourceDiscoveryJobId(sourceId),
     { sourceId } satisfies ToolSourceDiscoveryJobData,
     {
-      jobId: toolSourceDiscoveryJobId(sourceId),
       attempts: 3,
       backoff: { type: 'exponential', delay: 5_000 },
       removeOnComplete: { count: 200 },
       removeOnFail: { count: 500 },
     },
+    '[ToolSourceDiscoveryWorker]',
   );
 }
 
