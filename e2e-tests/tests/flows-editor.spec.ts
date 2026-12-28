@@ -117,7 +117,7 @@ test.describe('Flows editor', () => {
     const editor = new FlowEditorPage(page);
     await createScript(page);
     await editor.gotoList();
-    await expect(editor.previewTag()).toBeVisible();
+    await expect(editor.tabPreview()).toBeVisible();
     await editor.newButton().click();
     await page.waitForURL('**/flows/new');
     await expect(editor.root()).toBeVisible();

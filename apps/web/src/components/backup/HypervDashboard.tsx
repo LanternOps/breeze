@@ -337,7 +337,7 @@ export default function HypervDashboard({ orgId }: { orgId: string }) {
       <MaturityBadge feature="backup_hyperv" variant="banner" disclaimer={t('hypervDashboard.earlyAccess')} />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-xl font-semibold text-foreground">{t('hypervDashboard.hyperVBackup')}</h2>
+          <h2 className="text-lg font-semibold text-foreground">{t('hypervDashboard.hyperVBackup')}</h2>
           <p className="text-sm text-muted-foreground">
             {instantBoot.available
               ? t('hypervDashboard.manageVmsCheckpointsRestoreAsVmAndInstant')
