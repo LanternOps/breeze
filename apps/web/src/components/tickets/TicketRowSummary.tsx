@@ -1,5 +1,5 @@
 // The two text lines of a ticket in a list, the same in the queue and in the archive.
-import { Fragment, type ReactNode } from 'react';
+import { Fragment } from 'react';
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
@@ -98,12 +98,10 @@ interface Props {
   config: TicketConfig | null;
   /** For a host that already pins one organization. */
   hideOrg?: boolean;
-  /** Ends line 2, e.g. when the ticket was deleted. */
-  end?: ReactNode;
 }
 
 /** Draw it inside an `@container`: a narrow list wraps the chips. */
-export default function TicketRowSummary({ ticket, config, hideOrg = false, end }: Props) {
+export default function TicketRowSummary({ ticket, config, hideOrg = false }: Props) {
   const { t } = useTranslation('tickets');
   return (
     <>
@@ -124,7 +122,6 @@ export default function TicketRowSummary({ ticket, config, hideOrg = false, end 
             <span className={cn('truncate', part.className)} data-testid={`ticket-${part.kind}-${ticket.id}`}>{part.text}</span>
           </Fragment>
         ))}
-        {end}
       </div>
     </>
   );

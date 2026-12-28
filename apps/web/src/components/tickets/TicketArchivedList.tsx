@@ -55,13 +55,11 @@ function TicketArchivedList({ tickets, loading, config = null, onRestore, restor
       {tickets.map((ticket) => (
         <li key={ticket.id} className="flex items-start gap-3 px-3 py-2.5" data-testid={`ticket-archived-row-${ticket.id}`}>
           <div className="min-w-0 flex-1">
-            <TicketRowSummary
-              ticket={ticket}
-              config={config}
-              end={ticket.deletedAt && (
-                <span className="shrink-0" title={formatDateTime(ticket.deletedAt)}>{t('ticketArchivedList.deleted', { relative: formatLastSeen(ticket.deletedAt) })}</span>
-              )}
-            />
+            <TicketRowSummary ticket={ticket} config={config} />
+            {/* A line of its own: beside the names it would leave no room for them on a phone. */}
+            {ticket.deletedAt && (
+              <p className="mt-0.5 text-xs text-muted-foreground" title={formatDateTime(ticket.deletedAt)}>{t('ticketArchivedList.deleted', { relative: formatLastSeen(ticket.deletedAt) })}</p>
+            )}
           </div>
           <button
             type="button"
