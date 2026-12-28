@@ -227,9 +227,10 @@ by that choice. An agent that stopped sending keeps its last answer, with its da
 
 ## 5. What the API and the database need
 
-**No new table**, two migrations; the names are proposals. **Migration 1, `security_status`:** `encryption_state`, `encryption_method`, `password_policy_state` (text);
-`local_account_count`, `admin_account_count` (integer); `admin_issue_types`, `admin_account_names` (text array, names in
-lower case); `admin_oldest_login_at` (timestamp); `facts_version` (integer).
+**No new table**, two migrations; the names are proposals. **Migration 1, `security_status`:** `encryption_state`,
+`encryption_method`, `password_policy_state` (text); `local_account_count`, `admin_account_count` (integer);
+`admin_issue_types`, `admin_account_names` (text array, names in lower case); `admin_oldest_login_at` (timestamp);
+`facts_version` (integer).
 
 - Written at ingest by the existing TypeScript helpers, which stay the definition. Generated columns do not fit: the
   admin parser accepts many shapes.
