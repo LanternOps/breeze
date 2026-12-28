@@ -144,9 +144,9 @@ export function NetworkDeviceHeader({
             one way in, and the old "Manage in Discovery" hand-off is gone —
             Discovery links HERE, not the other way round. */}
         <div className="flex flex-wrap items-center gap-2 sm:justify-end">
-          {webPages.state === 'found' ? (
-            <ProxyConnectPopover variant="header" pages={webPages.pages} {...proxy} />
-          ) : (
+          {/* Draws nothing without a page; mounted all the same, so that a refresh cannot take an open panel away. */}
+          <ProxyConnectPopover variant="header" pages={webPages.pages} {...proxy} />
+          {webPages.state !== 'found' && (
             <p className="text-sm text-muted-foreground" data-testid="network-detail-no-web-page">
               {webPages.state === 'none'
                 ? t('networkDeviceDetailPage.webPages.none')

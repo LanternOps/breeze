@@ -109,6 +109,29 @@ describe('ProxyConnectPopover: found pages', () => {
   });
 });
 
+describe('ProxyConnectPopover: a scan that ends while the page is open', () => {
+  it('takes the scheme of a page confirmed since, not the one picked before', async () => {
+    const { rerender } = await open({ pages: [UNCHECKED] });
+    await userEvent.selectOptions(screen.getByTestId('proxy-popover-scheme-select'), 'https');
+    await userEvent.keyboard('{Escape}');
+    rerender(ui({ pages: [{ ...UNCHECKED, confirmed: true }] }));
+    await userEvent.click(screen.getByTestId('network-detail-open-web-ui'));
+    expect(screen.getByTestId('proxy-popover-page')).toHaveTextContent('80 · HTTP');
+    expect(screen.getByTestId('proxy-popover-page')).not.toHaveTextContent('HTTPS');
+    await connect();
+    expect(sent()).toMatchObject({ port: 80, scheme: 'http' });
+  });
+
+  it('leaves an open panel in place when the pages are gone, and then offers nothing', async () => {
+    const { rerender } = await open({ pages: [HTTPS] });
+    rerender(ui({ pages: [] }));
+    expect(screen.getByTestId('proxy-popover-page')).toHaveTextContent('443 · HTTPS');
+    expect(screen.getByTestId('proxy-popover-bridge-select')).toHaveFocus();
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+});
+
 describe('ProxyConnectPopover: another port', () => {
   it('starts with an empty port that is not called wrong yet, and cannot connect', async () => {
     await open({ variant: 'other' });

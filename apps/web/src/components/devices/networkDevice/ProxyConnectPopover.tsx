@@ -282,7 +282,7 @@ export function ProxyConnectPopover({
   const schemeEditable = !page?.confirmed;
   const knownScheme = page?.scheme ?? defaultSchemeForPort(port);
   const [pickedScheme, setPickedScheme] = useState<'http' | 'https' | null>(null);
-  const scheme = pickedScheme ?? knownScheme;
+  const scheme = schemeEditable ? pickedScheme ?? knownScheme : knownScheme;
   const [skipTlsVerify, setSkipTlsVerify] = useState(false);
   // Both answers were given for one page; they do not carry over to another.
   useEffect(() => {
@@ -365,6 +365,9 @@ export function ProxyConnectPopover({
       setConnecting(false);
     }
   }, [deviceId, assetId, assetIp, port, portValid, scheme, skipTlsVerify, t, onAnnounce]);
+
+  // Nothing to offer. An open panel stays until it is closed, whatever a refresh brings.
+  if (!portTyped && !open && choices.current.length === 0) return null;
 
   return (
     <div className="relative inline-block" ref={containerRef}>

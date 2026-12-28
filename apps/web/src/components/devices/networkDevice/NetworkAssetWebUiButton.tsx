@@ -32,6 +32,9 @@ function LoadedWebUi({ assetId, openRequest, onReady, onNoPage, onFailed }: {
   callbacks.current = { onReady, onNoPage, onFailed };
   const web = asset?.webPages;
   const hasPage = web?.state === 'found';
+  // The last pages read: a later read without a page must not leave the panel empty.
+  const pages = useRef<WebPages['pages']>([]);
+  if (web && hasPage) pages.current = web.pages;
 
   useEffect(() => {
     if (error) callbacks.current.onFailed(error);
@@ -53,7 +56,7 @@ function LoadedWebUi({ assetId, openRequest, onReady, onNoPage, onFailed }: {
         openRequest={openRequest}
         assetId={asset.id}
         assetIp={asset.ip}
-        pages={web?.pages}
+        pages={pages.current}
         lastSeenAt={latestSighting(asset.lastSeen, extras.reachability ?? null)}
         timezone={resolveAssetTimezone(extras.siteTimezone)}
         suggestedBridgeDeviceId={extras.suggestedBridgeDeviceId ?? null}

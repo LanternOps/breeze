@@ -113,6 +113,29 @@ describe('NetworkAssetRowActions', () => {
     expect(screen.getByTestId('network-row-open-web-ui-a1')).toHaveFocus();
   });
 
+  it('never opens an empty panel when a later read of the asset finds no page', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      render(<NetworkAssetRowActions asset={ASSET} />);
+      await userEvent.click(screen.getByTestId('network-row-open-web-ui-a1'));
+      await screen.findByTestId('network-detail-proxy-popover');
+      await userEvent.keyboard('{Escape}');
+      fetchMock.mockImplementation((url: string) => Promise.resolve(res({ data: url === '/discovery/assets/a1' ? { ...RECORD, openPorts: [] } : [] })));
+      const reads = fetchMock.mock.calls.length;
+      Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+      vi.setSystemTime(Date.now() + 65_000);
+      Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+      await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+      await waitFor(() => expect(fetchMock.mock.calls.length).toBeGreaterThan(reads));
+      await act(async () => {});
+      await userEvent.click(screen.getByTestId('network-row-open-web-ui-a1'));
+      expect(screen.getByTestId('proxy-popover-page')).toHaveTextContent('80 · HTTP');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('pauses and resumes at once, with the requests of the record', async () => {
     const onChanged = vi.fn();
     const { rerender } = render(<NetworkAssetRowActions asset={ASSET} snmp={{ configured: true, isActive: true }} onChanged={onChanged} />);
