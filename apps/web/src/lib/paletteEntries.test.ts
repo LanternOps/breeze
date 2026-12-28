@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { CONFIG_FEATURE_TYPES, patchOutcomesReleased } from '@breeze/shared';
 import { CIS_TABS } from '../components/cisHardening/useCisList';
 import { DISCOVERY_TABS } from '../components/discovery/discoveryHash';
+import { DNS_TABS } from '../components/dnsSecurity/dnsView';
 import { MONITORING_TABS } from '../components/monitoring/monitoringHash';
 import { PATCHES_TABS } from '../components/patches/patchesHash';
 import { allPaletteEntries, type PaletteEntry } from './paletteIndex';
@@ -38,7 +39,7 @@ const PAGE_TAB_KEYS: Readonly<Record<string, readonly string[]>> = {
   '/monitoring': MONITORING_TABS,
   '/discovery': DISCOVERY_TABS,
   '/cis-hardening': CIS_TABS,
-  '/dns-security': quoted(declared('components/dnsSecurity/DnsSecurityPage.tsx', 'VALID_TABS')),
+  '/dns-security': DNS_TABS,
   '/pam': quoted(declared('components/pam/PamPage.tsx', 'VALID_TABS')),
   '/sensitive-data': ids(declared('components/sensitiveData/SensitiveDataPage.tsx', 'TABS')),
   '/audit-baselines': ids(declared('components/auditBaselines/AuditBaselinesPage.tsx', 'tabs')),
