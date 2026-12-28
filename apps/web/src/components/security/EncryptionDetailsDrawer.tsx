@@ -3,13 +3,28 @@ import "@/lib/i18n";
 import type { DeviceListEncryptionVolume } from "@breeze/shared";
 import { formatNumber } from "@/lib/utils";
 import { Drawer } from "../shared/Drawer";
+import { EntityLink } from "../shared/EntityLink";
 import RecoveryKeysPanel from "./RecoveryKeysPanel";
 import { encryptionMethodLabel, encryptionStatusLabel } from "./encryptionLabels";
+
+/** What the server puts in for a report without volumes: the system volume by its usual name, with no reading of its own. */
+const ASSUMED_VOLUMES = ["C:", "Macintosh HD", "/dev/sda1"];
+
+/**
+ * The volumes the device sent. A report without any comes with one assumed row,
+ * told apart by its name and by having neither state nor share: no agent sends
+ * a volume like that.
+ */
+export function reportedVolumes(volumes: DeviceListEncryptionVolume[] | null | undefined): DeviceListEncryptionVolume[] {
+  const [only] = volumes ?? [];
+  if (volumes?.length === 1 && only && only.status === null && only.percentEncrypted === null && ASSUMED_VOLUMES.includes(only.drive)) return [];
+  return volumes ?? [];
+}
 
 export interface EncryptionDetailsDrawerProps {
   deviceId: string;
   deviceName: string;
-  /** The volumes the `securityStatus` projection carries for the device. */
+  /** The volumes the device reported (`reportedVolumes`). */
   volumes: DeviceListEncryptionVolume[];
   onClose(): void;
 }
@@ -21,8 +36,11 @@ export interface EncryptionDetailsDrawerProps {
 export default function EncryptionDetailsDrawer({ deviceId, deviceName, volumes, onClose }: EncryptionDetailsDrawerProps) {
   const { t } = useTranslation("security");
   return (
-    <Drawer open onClose={onClose} title={deviceName} dataTestId="encryption-details">
+    <Drawer open onClose={onClose} title={<EntityLink kind="device" id={deviceId} name={deviceName} />} dataTestId="encryption-details">
       <div className="space-y-4">
+        {volumes.length === 0 ? (
+          <p className="text-sm text-muted-foreground" data-testid="encryption-no-volumes">{t("securityEncryptionPage.noVolumesReported")}</p>
+        ) : (
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
@@ -59,6 +77,7 @@ export default function EncryptionDetailsDrawer({ deviceId, deviceName, volumes,
             </tbody>
           </table>
         </div>
+        )}
         <div className="border-t pt-3">
           <RecoveryKeysPanel deviceId={deviceId} />
         </div>
