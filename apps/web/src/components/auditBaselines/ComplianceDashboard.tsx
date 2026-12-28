@@ -5,8 +5,10 @@ import { cn } from '@/lib/utils';
 import { fetchWithAuth } from '../../stores/auth';
 import { EmptyState, readBody, ReadRegion, useRead } from '../shared/states';
 import HashLink from '../shared/HashLink';
+import type { ListColumn } from '../shared/list';
 import { useOrgStore } from '../../stores/orgStore';
 import { CHIP_TONE } from '../shared/chipTones';
+import { BaselineTable } from './baselineListView';
 
 type BaselineSummary = {
   baselineId: string;
@@ -94,6 +96,49 @@ function Compliance({ data }: { data: ComplianceData }) {
     ? Math.round((data.compliant / data.totalDevices) * 100)
     : 0;
 
+  const columns: ListColumn<BaselineSummary>[] = [
+    {
+      id: 'baseline',
+      label: t('auditBaselinesComplianceDashboard.table.baseline'),
+      card: 'title',
+      cell: (bl) => (
+        <a href={`/audit-baselines/${bl.baselineId}`} className="font-medium text-primary hover:underline">
+          {bl.baselineName}
+        </a>
+      ),
+    },
+    {
+      id: 'os',
+      label: t('auditBaselinesComplianceDashboard.table.os'),
+      cell: (bl) => (
+        <span className={cn('inline-flex rounded-full border px-2.5 py-0.5 text-xs font-medium', osBadge[bl.osType] ?? '')}>
+          {osLabelKey[bl.osType] ? t(/* i18n-dynamic */ `auditBaselinesComplianceDashboard.os.${osLabelKey[bl.osType]}`) : bl.osType}
+        </span>
+      ),
+    },
+    { id: 'devices', label: t('auditBaselinesComplianceDashboard.table.devices'), align: 'right', cell: (bl) => bl.total },
+    {
+      id: 'score',
+      label: t('auditBaselinesComplianceDashboard.table.avgScore'),
+      align: 'right',
+      cell: (bl) => <span className={cn('font-semibold', scoreColor(bl.averageScore))}>{bl.averageScore}</span>,
+    },
+    {
+      id: 'status',
+      label: t('auditBaselinesComplianceDashboard.table.status'),
+      cell: (bl) => (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <div className="h-2 w-24 rounded-full bg-muted">
+            <div className={cn('h-2 rounded-full', scoreBarColor(bl.averageScore))} style={{ width: `${bl.averageScore}%` }} />
+          </div>
+          <span className="text-xs text-muted-foreground">
+            {t('auditBaselinesComplianceDashboard.compliantRatio', { compliant: bl.compliant, total: bl.total })}
+          </span>
+        </div>
+      ),
+    },
+  ];
+
   return (
     <div className="space-y-6">
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -155,65 +200,17 @@ function Compliance({ data }: { data: ComplianceData }) {
       </div>
 
       {data.baselines.length > 0 && (
-        <div className="overflow-x-auto rounded-lg border bg-card p-6 shadow-xs">
-          <h3 className="text-sm font-semibold">{t('auditBaselinesComplianceDashboard.byBaseline')}</h3>
-          <table className="mt-4 w-full text-sm">
-            <thead className="bg-muted/40">
-              <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                <th className="px-4 py-3">{t('auditBaselinesComplianceDashboard.table.baseline')}</th>
-                <th className="px-4 py-3">{t('auditBaselinesComplianceDashboard.table.os')}</th>
-                <th className="px-4 py-3 text-right">{t('auditBaselinesComplianceDashboard.table.devices')}</th>
-                <th className="px-4 py-3 text-right">{t('auditBaselinesComplianceDashboard.table.avgScore')}</th>
-                <th className="px-4 py-3">{t('auditBaselinesComplianceDashboard.table.status')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.baselines.map((bl) => (
-                <tr key={bl.baselineId} className="border-b last:border-0 hover:bg-muted/20">
-                  <td className="px-4 py-3">
-                    <a
-                      href={`/audit-baselines/${bl.baselineId}`}
-                      className="font-medium text-primary hover:underline"
-                    >
-                      {bl.baselineName}
-                    </a>
-                  </td>
-                  <td className="px-4 py-3">
-                    <span
-                      className={cn(
-                        'inline-flex rounded-full border px-2.5 py-0.5 text-xs font-medium',
-                        osBadge[bl.osType] ?? ''
-                      )}
-                    >
-                      {osLabelKey[bl.osType] ? t(/* i18n-dynamic */ `auditBaselinesComplianceDashboard.os.${osLabelKey[bl.osType]}`) : bl.osType}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3 text-right">{bl.total}</td>
-                  <td className="px-4 py-3 text-right">
-                    <span className={cn('font-semibold', scoreColor(bl.averageScore))}>
-                      {bl.averageScore}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3">
-                    <div className="flex items-center gap-3">
-                      <div className="h-2 w-24 rounded-full bg-muted">
-                        <div
-                          className={cn('h-2 rounded-full', scoreBarColor(bl.averageScore))}
-                          style={{ width: `${bl.averageScore}%` }}
-                        />
-                      </div>
-                      <span className="text-xs text-muted-foreground">
-                        {t('auditBaselinesComplianceDashboard.compliantRatio', {
-                          compliant: bl.compliant,
-                          total: bl.total,
-                        })}
-                      </span>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <div className="rounded-lg border bg-card p-6 shadow-xs">
+          <h3 className="mb-4 text-sm font-semibold">{t('auditBaselinesComplianceDashboard.byBaseline')}</h3>
+          <BaselineTable
+            view={null}
+            label={t('auditBaselinesComplianceDashboard.byBaseline')}
+            columns={columns}
+            rows={data.baselines}
+            getRowId={(bl) => bl.baselineId}
+            variant="flat"
+            testId="audit-baselines-results"
+          />
         </div>
       )}
     </div>

@@ -21,12 +21,12 @@ import type { Baseline } from './BaselineFormModal';
 import { useDeviceOptions } from '../../hooks/useDeviceOptions';
 import { DeviceOptionPicker } from '../filters/DeviceOptionPicker';
 import { EntityLink } from '../shared/EntityLink';
-import { DeviceCell } from '../shared/list';
+import { DeviceCell, type ListColumn } from '../shared/list';
 import { FilterSelect } from '../shared/FilterSelect';
 import { LoadErrorState, LoadingState, NoMatchState, StateRegion, readBody, useRead } from '../shared/states';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { deviceDisplayLabel } from '../../lib/deviceDisplayLabel';
-import { APPROVAL_FILTERS, BaselineListTools, BaselineTh, useBaselineListView } from './baselineListView';
+import { APPROVAL_FILTERS, BaselineListTools, BaselineTable, useBaselineListView } from './baselineListView';
 import { RequestDevices, useRequestDeviceNames, useRequesterName } from './applyRequestParties';
 
 type ApplyApproval = {
@@ -67,6 +67,11 @@ const hasRunOut = (approval: ApplyApproval): boolean => new Date(approval.expire
 /** The status to show: a request that ran out keeps its old one in the answer until somebody tries to use it. */
 const shownStatus = (approval: ApplyApproval): string =>
   isOpen(approval) && hasRunOut(approval) ? 'expired' : approval.status;
+
+/** One that ran out is over, whether or not the server has marked it yet. */
+const isUsable = (approval: ApplyApproval): boolean => isOpen(approval) && !hasRunOut(approval);
+const hasMismatch = (approval: ApplyApproval): boolean =>
+  isUsable(approval) && approval.baselineMatch !== undefined && approval.baselineMatch !== 'matches';
 
 function settingValueText(value: unknown): string {
   if (typeof value === 'string') return value;
@@ -148,12 +153,12 @@ export default function BaselineApplyTab({ baseline, mode }: Props) {
     fetchApprovals();
   }, [baseline, fetchApprovals]);
   const deviceNames = useRequestDeviceNames(
-    [...new Set(approvals.filter((approval) => isOpen(approval) && !hasRunOut(approval)).flatMap((approval) => approval.requestPayload?.deviceIds ?? []))],
+    [...new Set(approvals.filter(isUsable).flatMap((approval) => approval.requestPayload?.deviceIds ?? []))],
     orgId ?? undefined,
   );
   // A page left open: drawn again when the next request runs out, so that its row says so.
   const [, setExpiryPassed] = useState(0);
-  const nextExpiry = Math.min(...approvals.filter((a) => isOpen(a) && !hasRunOut(a)).map((a) => Date.parse(a.expiresAt)));
+  const nextExpiry = Math.min(...approvals.filter(isUsable).map((a) => Date.parse(a.expiresAt)));
   useEffect(() => {
     if (!Number.isFinite(nextExpiry)) return;
     let timer: ReturnType<typeof setTimeout>;
@@ -583,178 +588,191 @@ export default function BaselineApplyTab({ baseline, mode }: Props) {
       {listView && shown.length === 0 ? (
         <NoMatchState object={t('auditBaselinesBaselineApplyTab.approvalFilters.object')} onClearFilters={listView.clear} testId="baseline-approvals-no-match" />
       ) : (
-      <div className="overflow-x-auto rounded-lg border bg-card shadow-xs">
-        <table className="w-full text-sm">
-          <thead className="bg-muted/40">
-            <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              {mode === 'approvals-only' && (
-                <BaselineTh view={listView} sortKey="baseline" label={t('auditBaselinesBaselineApplyTab.approvalsTable.baseline')} />
-              )}
-              {!orgId && <BaselineTh view={listView} sortKey="org" label={t('common:labels.organization')} />}
-              <BaselineTh view={listView} sortKey="status" label={t('auditBaselinesBaselineApplyTab.approvalsTable.status')} />
-              <BaselineTh view={listView} sortKey="devices" label={t('auditBaselinesBaselineApplyTab.approvalsTable.devices')} />
-              <BaselineTh view={listView} sortKey="requestedBy" label={t('auditBaselinesBaselineApplyTab.approvalsTable.requestedBy')} />
-              <BaselineTh view={listView} sortKey="created" label={t('auditBaselinesBaselineApplyTab.approvalsTable.created')} />
-              <BaselineTh view={listView} sortKey="expires" label={t('auditBaselinesBaselineApplyTab.approvalsTable.expires')} />
-              <th className="sticky right-0 bg-muted px-3 py-3 text-right">{t('auditBaselinesBaselineApplyTab.approvalsTable.actions')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {shown.map((approval) => {
-              const sc = statusConfig[shownStatus(approval)] ?? statusConfig.pending;
-              const StatusIcon = sc.icon;
-              const deviceCount = approval.requestPayload?.deviceIds?.length ?? 0;
-              const isExpired = shownStatus(approval) === 'expired';
-              // One that ran out is over, whether or not the server has marked it yet.
-              const open = isOpen(approval) && !isExpired;
-              const baselineMismatch = open && approval.baselineMatch !== undefined && approval.baselineMatch !== 'matches';
-              const recordedSettings = approval.requestPayload?.baselineSnapshot?.settings;
-              const recordedEntries = recordedSettings && typeof recordedSettings === 'object'
-                ? Object.entries(recordedSettings)
-                : null;
-
-              return (
-                <tr key={approval.id} className="border-b last:border-0 hover:bg-muted/20">
-                  {mode === 'approvals-only' && (
-                    <td className="px-3 py-3">
-                      <a
-                        href={`/audit-baselines/${approval.baselineId}`}
-                        className="font-medium text-primary hover:underline"
-                      >
-                        {baselineName(approval)}
-                      </a>
-                    </td>
-                  )}
-                  {!orgId && (
-                    <td className="px-3 py-3">
-                      <EntityLink kind="org" id={approval.orgId} name={orgName(approval.orgId)} tone="muted" />
-                    </td>
-                  )}
-                  <td className="px-3 py-3">
-                    <span
-                      className={cn(
-                        'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium',
-                        sc.color
-                      )}
-                    >
-                      <StatusIcon className="h-3 w-3" />
-                      {statusName(shownStatus(approval))}
-                    </span>
-                    {baselineMismatch && (
-                      <p
-                        data-testid={`apply-request-baseline-changed-${approval.id}`}
-                        className="mt-1 flex max-w-xs items-start gap-1 text-xs text-warning-ink"
-                      >
-                        <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
-                        <span>
-                          {approval.baselineMatch === 'changed'
-                            ? t('auditBaselinesBaselineApplyTab.baselineState.changed')
-                            : t('auditBaselinesBaselineApplyTab.baselineState.notRecorded')}
-                        </span>
-                      </p>
-                    )}
-                    {recordedEntries && (
-                      <details data-testid={`apply-request-settings-${approval.id}`} className="mt-1 text-xs">
-                        <summary className="cursor-pointer text-muted-foreground hover:text-foreground">
-                          {t('auditBaselinesBaselineApplyTab.recordedSettings.summary', { count: recordedEntries.length })}
-                        </summary>
-                        <p data-testid={`apply-request-target-${approval.id}`} className="mt-1 text-muted-foreground">
-                          {t('auditBaselinesBaselineApplyTab.recordedSettings.target', {
-                            osType: approval.requestPayload?.baselineSnapshot?.osType ?? '—',
-                            profile: approval.requestPayload?.baselineSnapshot?.profile ?? '—',
-                          })}
-                        </p>
-                        <dl className="mt-1 max-h-48 space-y-0.5 overflow-auto rounded-md border bg-muted/20 p-2">
-                          {recordedEntries.map(([key, value]) => (
-                            <div key={key} className="flex gap-2">
-                              <dt className="font-mono">{key}</dt>
-                              <dd className="text-muted-foreground">{settingValueText(value)}</dd>
-                            </div>
-                          ))}
-                        </dl>
-                      </details>
-                    )}
-                  </td>
-                  <td className="px-3 py-3">
-                    {deviceCount}
-                    {open && deviceCount > 0 && (
-                      <RequestDevices
-                        deviceIds={approval.requestPayload.deviceIds ?? []}
-                        names={deviceNames}
-                        testId={`apply-request-devices-${approval.id}`}
-                      />
-                    )}
-                  </td>
-                  <td className="px-3 py-3" data-testid={`apply-request-requester-${approval.id}`}>
-                    {requesterName(approval.requestedBy)}
-                  </td>
-                  <td className="px-3 py-3 text-muted-foreground">
-                    {formatDateTime(approval.createdAt)}
-                  </td>
-                  <td className="px-3 py-3 text-muted-foreground">
-                    {isExpired ? (
-                      <span className="text-destructive-ink">{t('auditBaselinesBaselineApplyTab.status.expired')}</span>
-                    ) : (
-                      formatDateTime(approval.expiresAt)
-                    )}
-                  </td>
-                  <td className="sticky right-0 bg-card px-3 py-3">
-                    <div className="flex items-center justify-end gap-1">
-                      {mayApply && approval.status === 'pending' && !isExpired && (
-                        <>
-                          {!baselineMismatch && (
-                          <button
-                            type="button"
-                            onClick={() => handleDecision(approval, 'approved')}
-                            disabled={decisionSubmitting === approval.id}
-                            className="inline-flex items-center gap-1 rounded-md bg-success/15 px-2.5 py-1 text-xs font-medium text-success-ink transition hover:bg-success/25 disabled:opacity-60"
-                          >
-                            {decisionSubmitting === approval.id ? (
-                              <Loader2 className="h-3 w-3 animate-spin" />
-                            ) : (
-                              <CheckCircle2 className="h-3 w-3" />
-                            )}
-                            {t('auditBaselinesBaselineApplyTab.actions.approve')}
-                          </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => handleDecision(approval, 'rejected')}
-                            disabled={decisionSubmitting === approval.id}
-                            className="inline-flex items-center gap-1 rounded-md bg-destructive/15 px-2.5 py-1 text-xs font-medium text-destructive-ink transition hover:bg-destructive/25 disabled:opacity-60"
-                          >
-                            <XCircle className="h-3 w-3" />
-                            {t('auditBaselinesBaselineApplyTab.actions.reject')}
-                          </button>
-                        </>
-                      )}
-                      {mayApply && approval.status === 'approved' && !approval.consumedAt && !isExpired && !baselineMismatch && (
-                        <button
-                          type="button"
-                          onClick={() => setExecuting(approval)}
-                          disabled={submitting}
-                          className={cn(
-                            'inline-flex items-center gap-1 rounded-md bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground transition hover:opacity-90',
-                            'disabled:cursor-not-allowed disabled:opacity-60'
-                          )}
-                        >
-                          {submitting ? (
-                            <Loader2 className="h-3 w-3 animate-spin" />
-                          ) : (
-                            <ChevronRight className="h-3 w-3" />
-                          )}
-                          {t('auditBaselinesBaselineApplyTab.actions.execute')}
-                        </button>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+        <BaselineTable
+          view={listView}
+          label={t('auditBaselinesAuditBaselinesPage.tabs.approvals')}
+          columns={approvalColumns()}
+          rows={shown}
+          getRowId={(approval) => approval.id}
+          renderRowActions={approvalActions}
+          testId="baseline-approvals"
+        />
       )}
+      </div>
+    );
+  }
+
+  function approvalColumns(): ListColumn<ApplyApproval>[] {
+    return [
+      ...(mode === 'approvals-only' ? [{
+        id: 'baseline',
+        label: t('auditBaselinesBaselineApplyTab.approvalsTable.baseline'),
+        sortKey: 'baseline',
+        card: 'title' as const,
+        cell: (approval: ApplyApproval) => (
+          <a href={`/audit-baselines/${approval.baselineId}`} className="font-medium text-primary hover:underline">
+            {baselineName(approval)}
+          </a>
+        ),
+      }] : []),
+      ...(orgId ? [] : [{
+        id: 'org',
+        label: t('common:labels.organization'),
+        sortKey: 'org',
+        cell: (approval: ApplyApproval) => <EntityLink kind="org" id={approval.orgId} name={orgName(approval.orgId)} tone="muted" />,
+      }]),
+      { id: 'status', label: t('auditBaselinesBaselineApplyTab.approvalsTable.status'), sortKey: 'status', cell: renderStatus },
+      {
+        id: 'devices',
+        label: t('auditBaselinesBaselineApplyTab.approvalsTable.devices'),
+        sortKey: 'devices',
+        cell: (approval) => {
+          const deviceIds = approval.requestPayload?.deviceIds ?? [];
+          return (
+            <>
+              {deviceIds.length}
+              {isUsable(approval) && deviceIds.length > 0 && (
+                <RequestDevices deviceIds={deviceIds} names={deviceNames} testId={`apply-request-devices-${approval.id}`} />
+              )}
+            </>
+          );
+        },
+      },
+      {
+        id: 'requestedBy',
+        label: t('auditBaselinesBaselineApplyTab.approvalsTable.requestedBy'),
+        sortKey: 'requestedBy',
+        cell: (approval) => <span data-testid={`apply-request-requester-${approval.id}`}>{requesterName(approval.requestedBy)}</span>,
+      },
+      {
+        id: 'created',
+        label: t('auditBaselinesBaselineApplyTab.approvalsTable.created'),
+        sortKey: 'created',
+        cell: (approval) => <span className="text-muted-foreground">{formatDateTime(approval.createdAt)}</span>,
+      },
+      {
+        id: 'expires',
+        label: t('auditBaselinesBaselineApplyTab.approvalsTable.expires'),
+        sortKey: 'expires',
+        cell: (approval) => shownStatus(approval) === 'expired' ? (
+          <span className="text-destructive-ink">{t('auditBaselinesBaselineApplyTab.status.expired')}</span>
+        ) : (
+          <span className="text-muted-foreground">{formatDateTime(approval.expiresAt)}</span>
+        ),
+      },
+    ];
+  }
+
+  function renderStatus(approval: ApplyApproval) {
+    const sc = statusConfig[shownStatus(approval)] ?? statusConfig.pending;
+    const StatusIcon = sc.icon;
+    const baselineMismatch = hasMismatch(approval);
+    const recordedSettings = approval.requestPayload?.baselineSnapshot?.settings;
+    const recordedEntries = recordedSettings && typeof recordedSettings === 'object'
+      ? Object.entries(recordedSettings)
+      : null;
+    return (
+      <>
+        <span
+          className={cn(
+            'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium',
+            sc.color
+          )}
+        >
+          <StatusIcon className="h-3 w-3" />
+          {statusName(shownStatus(approval))}
+        </span>
+        {baselineMismatch && (
+          <p
+            data-testid={`apply-request-baseline-changed-${approval.id}`}
+            className="mt-1 flex max-w-xs items-start gap-1 text-xs text-warning-ink"
+          >
+            <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
+            <span>
+              {approval.baselineMatch === 'changed'
+                ? t('auditBaselinesBaselineApplyTab.baselineState.changed')
+                : t('auditBaselinesBaselineApplyTab.baselineState.notRecorded')}
+            </span>
+          </p>
+        )}
+        {recordedEntries && (
+          <details data-testid={`apply-request-settings-${approval.id}`} className="mt-1 text-xs">
+            <summary className="cursor-pointer text-muted-foreground hover:text-foreground">
+              {t('auditBaselinesBaselineApplyTab.recordedSettings.summary', { count: recordedEntries.length })}
+            </summary>
+            <p data-testid={`apply-request-target-${approval.id}`} className="mt-1 text-muted-foreground">
+              {t('auditBaselinesBaselineApplyTab.recordedSettings.target', {
+                osType: approval.requestPayload?.baselineSnapshot?.osType ?? '—',
+                profile: approval.requestPayload?.baselineSnapshot?.profile ?? '—',
+              })}
+            </p>
+            <dl className="mt-1 max-h-48 space-y-0.5 overflow-auto rounded-md border bg-muted/20 p-2">
+              {recordedEntries.map(([key, value]) => (
+                <div key={key} className="flex gap-2">
+                  <dt className="font-mono">{key}</dt>
+                  <dd className="text-muted-foreground">{settingValueText(value)}</dd>
+                </div>
+              ))}
+            </dl>
+          </details>
+        )}
+      </>
+    );
+  }
+
+  /** null when there is nothing this person can do with the request. */
+  function approvalActions(approval: ApplyApproval) {
+    if (!mayApply || !isUsable(approval)) return null;
+    const baselineMismatch = hasMismatch(approval);
+    if (approval.status === 'approved' && baselineMismatch) return null;
+    return (
+      <div className="flex items-center justify-end gap-1">
+        {approval.status === 'pending' && (
+          <>
+            {!baselineMismatch && (
+              <button
+                type="button"
+                onClick={() => handleDecision(approval, 'approved')}
+                disabled={decisionSubmitting === approval.id}
+                className="inline-flex items-center gap-1 rounded-md bg-success/15 px-2.5 py-1 text-xs font-medium text-success-ink transition hover:bg-success/25 disabled:opacity-60"
+              >
+                {decisionSubmitting === approval.id ? (
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                ) : (
+                  <CheckCircle2 className="h-3 w-3" />
+                )}
+                {t('auditBaselinesBaselineApplyTab.actions.approve')}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => handleDecision(approval, 'rejected')}
+              disabled={decisionSubmitting === approval.id}
+              className="inline-flex items-center gap-1 rounded-md bg-destructive/15 px-2.5 py-1 text-xs font-medium text-destructive-ink transition hover:bg-destructive/25 disabled:opacity-60"
+            >
+              <XCircle className="h-3 w-3" />
+              {t('auditBaselinesBaselineApplyTab.actions.reject')}
+            </button>
+          </>
+        )}
+        {approval.status === 'approved' && (
+          <button
+            type="button"
+            onClick={() => setExecuting(approval)}
+            disabled={submitting}
+            className={cn(
+              'inline-flex items-center gap-1 rounded-md bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground transition hover:opacity-90',
+              'disabled:cursor-not-allowed disabled:opacity-60'
+            )}
+          >
+            {submitting ? (
+              <Loader2 className="h-3 w-3 animate-spin" />
+            ) : (
+              <ChevronRight className="h-3 w-3" />
+            )}
+            {t('auditBaselinesBaselineApplyTab.actions.execute')}
+          </button>
+        )}
       </div>
     );
   }

@@ -2552,8 +2552,7 @@
       "os": "OS",
       "profile": "Profile",
       "active": "Active",
-      "updated": "Updated",
-      "actions": "Actions"
+      "updated": "Updated"
     },
     "emptyHint": "Create a baseline to check devices against it and to apply it.",
     "os": {
@@ -2740,7 +2739,6 @@
       "devices": "Devices",
       "created": "Created",
       "expires": "Expires",
-      "actions": "Actions",
       "requestedBy": "Requested by"
     },
     "approvalFilters": {

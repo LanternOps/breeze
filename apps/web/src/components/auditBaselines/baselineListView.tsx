@@ -2,8 +2,10 @@ import type { ReactNode } from 'react';
 import { orgAgnosticListHash, useListUrlState } from '@/lib/useListUrlState';
 import { useOrgStore } from '../../stores/orgStore';
 import { SearchBox } from '../shared/filter/SearchBox';
+import type { ListColumn } from '../shared/list';
+import { ListCards } from '../shared/list/ListCards';
+import { ListTable } from '../shared/list/ListTable';
 import { parseListHash, useListHashState, writeListHash } from '../shared/list/useListHashState';
-import { SortableTh } from '../shared/SortableTh';
 
 export const BASELINE_TABS = ['dashboard', 'baselines', 'approvals'] as const;
 export type BaselineTab = (typeof BASELINE_TABS)[number];
@@ -60,11 +62,12 @@ export function useBaselineListView<Row, F extends FilterValues>(rows: Row[], { 
     ...view,
     shown,
     sort,
+    setSort: (next: { key: string; dir: 'asc' | 'desc' } | null) => update({ sort: next }),
     toggleSort: (key: string) => update({ sort: { key, dir: sort?.key === key && sort.dir === 'asc' ? 'desc' : 'asc' } }),
   };
 }
 
-type View = Pick<ReturnType<typeof useBaselineListView>, 'search' | 'setSearch' | 'sort' | 'toggleSort'>;
+type View = Pick<ReturnType<typeof useBaselineListView>, 'search' | 'setSearch' | 'sort' | 'setSort' | 'toggleSort'>;
 
 /** The search box, and beside it the filters given as children. */
 export function BaselineListTools({ view, scope, testId, children }: { view: View; scope: string; testId: string; children: ReactNode }) {
@@ -78,18 +81,38 @@ export function BaselineListTools({ view, scope, testId, children }: { view: Vie
   );
 }
 
-/** The head of a column that sorts the list, or plain text where the list has no order of its own (`view` absent). */
-export function BaselineTh({ view, sortKey, label }: { view: View | null; sortKey: string; label: string }) {
-  if (!view) return <th className="px-3 py-3">{label}</th>;
+/**
+ * The rows as a table, and on a phone as cards. A column with a `sortKey` sorts the
+ * list; without a `view` the list has no order of its own, and no column offers one.
+ */
+export function BaselineTable<Row>({ view, label, columns, rows, getRowId, renderRowActions, variant, testId }: {
+  view: View | null;
+  label: string;
+  columns: readonly ListColumn<Row>[];
+  rows: readonly Row[];
+  getRowId(row: Row): string;
+  renderRowActions?(row: Row): ReactNode;
+  variant?: 'card' | 'flat';
+  /** Rows are `<testId>-table-row-<id>`, cards `<testId>-cards-card-<id>`. */
+  testId: string;
+}) {
+  const shared = {
+    columns: view ? columns : columns.map((column) => ({ ...column, sortKey: undefined })),
+    rows,
+    getRowId,
+    sort: view?.sort ?? null,
+    renderRowActions,
+  };
   return (
-    <SortableTh
+    <ListTable
+      {...shared}
       label={label}
-      sortKey={sortKey}
-      activeSort={view.sort?.key}
-      direction={view.sort?.dir ?? 'asc'}
-      onSort={view.toggleSort}
-      namespace="common"
-      testId={`baseline-sort-${sortKey}`}
+      onSort={(key) => view?.toggleSort(key)}
+      total={rows.length}
+      offset={0}
+      cards={<ListCards {...shared} onSortChange={(sort) => view?.setSort(sort)} testId={`${testId}-cards`} />}
+      variant={variant}
+      testId={`${testId}-table`}
     />
   );
 }

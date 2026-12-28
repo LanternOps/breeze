@@ -2552,8 +2552,7 @@
       "os": "OS",
       "profile": "Perfil",
       "active": "Activo",
-      "updated": "Actualizado",
-      "actions": "Acciones"
+      "updated": "Actualizado"
     },
     "emptyHint": "Cree una línea de base para comparar los dispositivos con ella y aplicarla.",
     "os": {
@@ -2740,7 +2739,6 @@
       "devices": "Dispositivos",
       "created": "Creado",
       "expires": "Vence",
-      "actions": "Acciones",
       "requestedBy": "Solicitado por"
     },
     "approvalFilters": {

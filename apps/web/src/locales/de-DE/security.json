@@ -2552,8 +2552,7 @@
       "os": "Betriebssystem",
       "profile": "Profil",
       "active": "Aktiv",
-      "updated": "Aktualisiert",
-      "actions": "Aktionen"
+      "updated": "Aktualisiert"
     },
     "emptyHint": "Erstellen Sie eine Baseline, um Geräte damit abzugleichen und sie anzuwenden.",
     "os": {
@@ -2740,7 +2739,6 @@
       "devices": "Geräte",
       "created": "Erstellt",
       "expires": "Läuft ab",
-      "actions": "Aktionen",
       "requestedBy": "Angefragt von"
     },
     "approvalFilters": {

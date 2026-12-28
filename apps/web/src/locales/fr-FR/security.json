@@ -2552,8 +2552,7 @@
       "os": "OS",
       "profile": "Profil",
       "active": "Active",
-      "updated": "Mise à jour",
-      "actions": "Actions"
+      "updated": "Mise à jour"
     },
     "emptyHint": "Créez une référence pour y comparer les appareils et l’appliquer.",
     "os": {
@@ -2740,7 +2739,6 @@
       "devices": "Dispositifs",
       "created": "Création",
       "expires": "Expiration",
-      "actions": "Actions",
       "requestedBy": "Demandé par"
     },
     "approvalFilters": {

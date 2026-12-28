@@ -2552,8 +2552,7 @@
       "os": "İşletim Sistemi",
       "profile": "Profili",
       "active": "Aktif",
-      "updated": "Güncellendi",
-      "actions": "Eylemler"
+      "updated": "Güncellendi"
     },
     "emptyHint": "Cihazları bir taban çizgisiyle karşılaştırmak ve onu uygulamak için bir taban çizgisi oluşturun.",
     "os": {
@@ -2740,7 +2739,6 @@
       "devices": "Cihazlar",
       "created": "Oluşturuldu",
       "expires": "Süresi doluyor",
-      "actions": "Eylemler",
       "requestedBy": "İsteyen"
     },
     "approvalFilters": {
