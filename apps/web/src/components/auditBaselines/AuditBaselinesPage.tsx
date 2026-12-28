@@ -2,30 +2,32 @@ import { useTranslation } from 'react-i18next';
 import { usePageHistory } from '@/lib/usePageHistory';
 import '@/lib/i18n';
 import { BarChart3, ListChecks, ShieldCheck } from 'lucide-react';
-import { useHashTab } from '@/lib/useHashState';
+import { parseHashGrammar } from '@/lib/hashParams';
+import { useHashState } from '@/lib/useHashState';
 import { OverflowTabs, type OverflowTab } from '@/components/shared/OverflowTabs';
 import { PageHeader } from '@/components/shared/PageHeader';
 import ComplianceDashboard from './ComplianceDashboard';
 import BaselineList from './BaselineList';
 import BaselineApplyTab from './BaselineApplyTab';
+import { BASELINE_TABS, type BaselineTab } from './baselineListView';
 
 const tabs = [
   { id: 'dashboard', labelKey: 'dashboard', icon: BarChart3 },
   { id: 'baselines', labelKey: 'baselines', icon: ListChecks },
   { id: 'approvals', labelKey: 'approvals', icon: ShieldCheck },
-] as const;
-
-type TabId = (typeof tabs)[number]['id'];
-
-const TAB_IDS = tabs.map((tab) => tab.id);
+] as const satisfies readonly { id: BaselineTab; labelKey: string; icon: unknown }[];
 
 export default function AuditBaselinesPage() {
   usePageHistory();
   const { t } = useTranslation('security');
   // SSR-safe hash tab (#2421): starts at the default, adopts the hash post-mount.
-  const [activeTab, setActiveTab] = useHashTab<TabId>(TAB_IDS, 'dashboard');
+  // What narrows the list of a tab stands after it (`#baselines&q=l1`).
+  const [activeTab, setActiveTab] = useHashState<BaselineTab>(
+    'dashboard',
+    (hash) => BASELINE_TABS.find((tab) => tab === parseHashGrammar(hash, BASELINE_TABS).tab),
+  );
 
-  const handleTabChange = (id: TabId) => {
+  const handleTabChange = (id: BaselineTab) => {
     setActiveTab(id);
     window.location.hash = id;
   };
@@ -44,7 +46,7 @@ export default function AuditBaselinesPage() {
           icon: <tab.icon className="h-4 w-4" />,
         }))}
         activeTab={activeTab}
-        onTabChange={(id) => handleTabChange(id as TabId)}
+        onTabChange={(id) => handleTabChange(id as BaselineTab)}
         testIdPrefix="audit-baselines-tab-"
       />
 

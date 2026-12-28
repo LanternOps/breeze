@@ -2448,6 +2448,13 @@
       "noPermission": "Vous n’avez pas l’autorisation de modifier les références."
     },
     "loading": "Chargement des lignes de base...",
+    "filters": {
+      "search": "Chercher un nom ou une organisation",
+      "os": "Système d’exploitation",
+      "allOs": "Tous les systèmes d’exploitation",
+      "state": "État",
+      "allStates": "Actives et inactives"
+    },
     "actions": {
       "newBaseline": "Nouvelle base",
       "edit": "Modifier"
@@ -2655,6 +2662,11 @@
       "expires": "Expiration",
       "actions": "Actions",
       "requestedBy": "Demandé par"
+    },
+    "approvalFilters": {
+      "search": "Chercher une ligne de base, une organisation ou une personne",
+      "allStatuses": "Tous les statuts",
+      "object": "demandes d’approbation"
     },
     "baselineState": {
       "changed": "La référence a changé depuis cette demande. Soumettez une nouvelle demande pour appliquer les paramètres actuels.",

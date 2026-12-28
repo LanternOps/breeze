@@ -42,4 +42,10 @@ describe('AuditBaselinesPage tabs (#7148)', () => {
     expect(screen.getByTestId('baseline-list')).toBeInTheDocument();
     expect(window.location.hash).toBe('#baselines');
   });
+
+  it('opens the tab of a link that also narrows its list', () => {
+    window.location.hash = '#approvals&status=pending';
+    renderPage();
+    expect(screen.getByTestId('baseline-apply-tab')).toBeInTheDocument();
+  });
 });

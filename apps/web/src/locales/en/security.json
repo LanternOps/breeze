@@ -2448,6 +2448,13 @@
       "noPermission": "You do not have permission to change baselines."
     },
     "loading": "Loading baselines...",
+    "filters": {
+      "search": "Search name or organization",
+      "os": "Operating system",
+      "allOs": "All operating systems",
+      "state": "State",
+      "allStates": "Active and inactive"
+    },
     "actions": {
       "newBaseline": "New Baseline",
       "edit": "Edit"
@@ -2655,6 +2662,11 @@
       "expires": "Expires",
       "actions": "Actions",
       "requestedBy": "Requested by"
+    },
+    "approvalFilters": {
+      "search": "Search baseline, organization or person",
+      "allStatuses": "All statuses",
+      "object": "approval requests"
     },
     "baselineState": {
       "changed": "The baseline has changed since this request was made. Submit a new request to apply the current settings.",

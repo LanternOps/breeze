@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -154,7 +154,7 @@ describe('BaselineList for a caller limited to some sites', () => {
 
     expect(await screen.findByText('Windows CIS L1')).toBeInTheDocument();
     expect(screen.getByTestId('audit-baselines-read-only')).toHaveTextContent('Your access is limited to some sites');
-    expect(screen.getAllByRole('button')).toEqual([screen.getByRole('button', { name: 'Active' })]);
+    expect(screen.queryByRole('button', { name: 'New Baseline' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Active' })).toBeDisabled();
     expect(screen.queryByTitle('Edit')).toBeNull();
   });
@@ -227,5 +227,61 @@ describe('BaselineList makes one baseline active', () => {
     render(<BaselineList />);
     expect(await screen.findByRole('columnheader', { name: 'Organization' })).toBeInTheDocument();
     expect(screen.getAllByRole('link', { name: 'Contoso' })[0]).toHaveAttribute('href', '/organizations/org-other');
+  });
+});
+
+describe('BaselineList search, filters and order', () => {
+  const mac = { ...existing, id: 'b-mac', name: 'Mac laptops', osType: 'macos' as const, isActive: false, updatedAt: '2026-08-03T00:00:00.000Z' };
+  const linux = { ...existing, id: 'b-linux', name: 'All servers', osType: 'linux' as const, orgId: 'org-1', updatedAt: '2026-08-02T00:00:00.000Z' };
+  const names = () => screen.getAllByRole('link').map((link) => link.textContent).filter((name) => name !== 'Contoso' && name !== 'Acme');
+
+  beforeEach(() => {
+    window.location.hash = '#baselines';
+    orgStoreState.currentOrgId = 'org-1';
+    orgStoreState.organizations = [{ id: 'org-1', name: 'Acme' }, { id: 'org-other', name: 'Contoso' }];
+    fetchWithAuthMock.mockReset();
+    fetchWithAuthMock.mockResolvedValue(jsonResponse({ data: [existing, mac, linux] }));
+  });
+
+  it('shows only the baselines of the chosen system and state, counts those, and keeps the choice in the address', async () => {
+    render(<BaselineList />);
+    fireEvent.change(await screen.findByTestId('audit-baselines-filter-state'), { target: { value: 'active' } });
+    expect(names()).toEqual(['Windows CIS L1', 'All servers']);
+    expect(screen.getByText('2 baselines')).toBeInTheDocument();
+    fireEvent.change(screen.getByTestId('audit-baselines-filter-os'), { target: { value: 'linux' } });
+    expect(names()).toEqual(['All servers']);
+    expect(window.location.hash).toBe('#baselines&os=linux&state=active');
+  });
+
+  it('opens a link with a search and an order as it was shared', async () => {
+    window.location.hash = '#baselines&q=l&sort=name.asc';
+    render(<BaselineList />);
+    await waitFor(() => expect(names()).toEqual(['All servers', 'Mac laptops', 'Windows CIS L1']));
+    expect(screen.getByRole('columnheader', { name: /Name/ })).toHaveAttribute('aria-sort', 'ascending');
+  });
+
+  it('sorts by a column, and the other way round on a second press', async () => {
+    render(<BaselineList />);
+    await userEvent.click(await screen.findByTestId('baseline-sort-updated'));
+    expect(names()).toEqual(['Windows CIS L1', 'All servers', 'Mac laptops']);
+    await userEvent.click(screen.getByTestId('baseline-sort-updated'));
+    expect(names()).toEqual(['Mac laptops', 'All servers', 'Windows CIS L1']);
+    expect(window.location.hash).toBe('#baselines&sort=updated.desc');
+  });
+
+  it('finds the baselines of an organization by its name when all are in view', async () => {
+    orgStoreState.currentOrgId = null;
+    window.location.hash = '#baselines&q=acme';
+    render(<BaselineList />);
+    await waitFor(() => expect(names()).toEqual(['All servers']));
+  });
+
+  it('says that nothing matches, not that there are none, and clears the search', async () => {
+    window.location.hash = '#baselines&q=nothing-like-this';
+    render(<BaselineList />);
+    expect(await screen.findByTestId('audit-baselines-no-match')).toBeInTheDocument();
+    expect(screen.queryByTestId('audit-baselines-empty')).toBeNull();
+    await userEvent.click(screen.getByTestId('audit-baselines-no-match-clear-filters'));
+    expect(names()).toHaveLength(3);
   });
 });

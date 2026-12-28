@@ -416,3 +416,55 @@ describe('BaselineApplyTab: who and what a request is for', () => {
     expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/users/'))).toBe(false);
   });
 });
+
+describe('BaselineApplyTab list of all requests', () => {
+  const request = (id: string, over: Record<string, unknown> = {}) => ({
+    id, orgId: 'org-1', baselineId: `${id}-baseline`, baselineName: `Baseline ${id}`,
+    requestedBy: 'user-2', approvedBy: null, status: 'pending',
+    requestPayload: { deviceIds: ['d1'] },
+    expiresAt: '2099-01-01T00:00:00.000Z', approvedAt: null, consumedAt: null,
+    createdAt: '2026-08-24T00:00:00.000Z', updatedAt: '2026-08-24T00:00:00.000Z', baselineMatch: 'matches', ...over,
+  });
+  const names = () => screen.getAllByRole('link').map((link) => link.textContent);
+
+  beforeEach(() => {
+    window.location.hash = '#approvals';
+    fetchMock.mockReset();
+    fetchMock.mockImplementation(async (input) => response({
+      data: String(input).startsWith('/audit-baselines/apply-requests?')
+        ? [
+            request('b', { requestPayload: { deviceIds: ['d1', 'd2', 'd3'] } }),
+            request('c', { expiresAt: '2020-01-01T00:00:00.000Z' }),
+            request('a', { status: 'rejected' }),
+          ]
+        : [],
+    }));
+  });
+
+  it('calls a request that ran out Expired, and lists it under that status, not under Pending', async () => {
+    render(<BaselineApplyTab mode="approvals-only" />);
+    const status = await screen.findByTestId('baseline-approvals-filter-status');
+    fireEvent.change(status, { target: { value: 'pending' } });
+    expect(names()).toEqual(['Baseline b']);
+    fireEvent.change(status, { target: { value: 'expired' } });
+    expect(names()).toEqual(['Baseline c']);
+    expect(within(screen.getByRole('table')).queryByText('Pending')).toBeNull();
+    expect(window.location.hash).toBe('#approvals&status=expired');
+  });
+
+  it('sorts by the number of devices and by baseline', async () => {
+    render(<BaselineApplyTab mode="approvals-only" />);
+    fireEvent.click(await screen.findByTestId('baseline-sort-baseline'));
+    expect(names()).toEqual(['Baseline a', 'Baseline b', 'Baseline c']);
+    fireEvent.click(screen.getByTestId('baseline-sort-devices'));
+    fireEvent.click(screen.getByTestId('baseline-sort-devices'));
+    expect(names()[0]).toBe('Baseline b');
+  });
+
+  it('opens a shared search, and says when nothing matches it', async () => {
+    window.location.hash = '#approvals&q=nothing-like-this';
+    render(<BaselineApplyTab mode="approvals-only" />);
+    fireEvent.click(await screen.findByTestId('baseline-approvals-no-match-clear-filters'));
+    expect(names()).toHaveLength(3);
+  });
+});

@@ -2448,6 +2448,13 @@
       "noPermission": "Você não tem permissão para alterar linhas de base."
     },
     "loading": "Carregando linhas de base...",
+    "filters": {
+      "search": "Buscar nome ou organização",
+      "os": "Sistema operacional",
+      "allOs": "Todos os sistemas operacionais",
+      "state": "Estado",
+      "allStates": "Ativas e inativas"
+    },
     "actions": {
       "newBaseline": "Nova linha de base",
       "edit": "Editar"
@@ -2655,6 +2662,11 @@
       "expires": "Expira",
       "actions": "Ações",
       "requestedBy": "Solicitado por"
+    },
+    "approvalFilters": {
+      "search": "Buscar linha de base, organização ou pessoa",
+      "allStatuses": "Todos os status",
+      "object": "solicitações de aprovação"
     },
     "baselineState": {
       "changed": "A linha de base mudou desde que esta solicitação foi feita. Envie uma nova solicitação para aplicar as configurações atuais.",
