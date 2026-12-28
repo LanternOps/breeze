@@ -248,6 +248,131 @@ describe('PsaConnectionsPage clears a stored value', () => {
   });
 });
 
+describe('PsaConnectionsPage clears an optional value', () => {
+  it('tells the server to delete the ConnectWise client ID, and nothing else', async () => {
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input, init) =>
+      String(input) === '/psa/connections/c1' && !init?.method
+        ? jsonResponse({
+            data: {
+              ...DETAILS,
+              provider: 'connectwise',
+              credentials: { baseUrl: 'https://cw.example.test', companyId: 'acme', clientId: 'client-1' },
+              credentialFields: { publicKey: true, privateKey: true },
+            },
+          })
+        : base(input, init));
+    const user = userEvent.setup();
+    render(<PsaConnectionsPage />);
+    await user.click(await screen.findByRole('button', { name: /^edit$/i }));
+    await screen.findByDisplayValue('client-1');
+    fireEvent.change(screen.getByTestId('psa-credential-clientId'), { target: { value: '' } });
+    await user.click(screen.getByRole('button', { name: /save changes/i }));
+    await waitFor(() => expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PATCH')).toBe(true));
+    const [, init] = fetchMock.mock.calls.find(([, options]) => options?.method === 'PATCH')!;
+    expect(JSON.parse(init!.body as string).credentials).toEqual({ clientId: null });
+  });
+});
+
+describe('PsaConnectionsPage form opened while the former action still runs', () => {
+  /** Two connections; the list is held once `holdList` is set. */
+  const start = async () => {
+    const base = fetchMock.getMockImplementation()!;
+    const waiting: Array<() => void> = [];
+    const state = { holdList: false, holdDetails: false };
+    const details: Array<() => void> = [];
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url === '/psa/connections') {
+        if (state.holdList) await new Promise<void>((resolve) => { waiting.push(resolve); });
+        return jsonResponse({ data: [CONNECTION, { ...CONNECTION, id: 'c2', name: 'Second' }] });
+      }
+      if (url === '/psa/connections/c2') {
+        if (state.holdDetails) await new Promise<void>((resolve) => { details.push(resolve); });
+        return jsonResponse({ data: { ...DETAILS, id: 'c2', name: 'Second' } });
+      }
+      return base(input, init);
+    });
+    const user = userEvent.setup();
+    render(<PsaConnectionsPage />);
+    const edit = async (n: number) => user.click((await screen.findAllByRole('button', { name: /^edit$/i }))[n]!);
+    await screen.findAllByRole('button', { name: /^edit$/i });
+    return { user, waiting, details, state, edit };
+  };
+  const saveFirstAndCancel = async ({ user, waiting, state, edit }: Awaited<ReturnType<typeof start>>) => {
+    await edit(0);
+    await screen.findByRole('dialog', { name: 'Edit PSA Connection' });
+    state.holdList = true;
+    await user.click(screen.getByRole('button', { name: /save changes/i }));
+    await waitFor(() => expect(waiting).toHaveLength(1));
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  };
+
+  it('stays open with its text when the save of the former one finishes', async () => {
+    const page = await start();
+    await saveFirstAndCancel(page);
+    await page.edit(1);
+    fireEvent.change(await screen.findByDisplayValue('Second'), { target: { value: 'Typed' } });
+    expect(screen.getByRole('button', { name: /save changes/i })).toBeEnabled();
+    await act(async () => { page.waiting.forEach((answer) => answer()); });
+    expect(screen.getByDisplayValue('Typed')).toBeInTheDocument();
+  });
+
+  it('still opens when its values arrive after the save of the former one finished', async () => {
+    const page = await start();
+    await saveFirstAndCancel(page);
+    page.state.holdDetails = true;
+    await page.edit(1);
+    await act(async () => { page.waiting.forEach((answer) => answer()); });
+    await act(async () => { page.details.forEach((answer) => answer()); });
+    expect(await screen.findByDisplayValue('Second')).toBeInTheDocument();
+  });
+
+  it('stays open when the deletion of the former one finishes', async () => {
+    const page = await start();
+    await page.user.click((await screen.findAllByTestId('psa-connection-delete'))[0]!);
+    page.state.holdList = true;
+    await page.user.click(await screen.findByRole('button', { name: 'Delete connection' }));
+    await waitFor(() => expect(page.waiting).toHaveLength(1));
+    await page.user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await page.edit(1);
+    await screen.findByDisplayValue('Second');
+    await act(async () => { page.waiting.forEach((answer) => answer()); });
+    expect(screen.getByDisplayValue('Second')).toBeInTheDocument();
+  });
+
+  it('reads the values of the same connection only after its save', async () => {
+    const page = await start();
+    const base = fetchMock.getMockImplementation()!;
+    let saved!: () => void;
+    const order: string[] = [];
+    fetchMock.mockImplementation(async (input, init) => {
+      if (init?.method === 'PATCH') {
+        await new Promise<void>((resolve) => { saved = resolve; });
+        order.push('saved');
+      } else if (String(input) === '/psa/connections/c1') order.push('read');
+      return base(input, init);
+    });
+    await page.edit(0);
+    await page.user.click(await screen.findByRole('button', { name: /save changes/i }));
+    await page.user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await page.edit(0);
+    await act(async () => { saved(); });
+    await screen.findByRole('dialog', { name: 'Edit PSA Connection' });
+    expect(order).toEqual(['read', 'saved', 'read']);
+  });
+
+  it('closes the form that was saved', async () => {
+    const page = await start();
+    await page.edit(0);
+    await page.user.click(await screen.findByRole('button', { name: /save changes/i }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+});
+
 describe('PsaConnectionsPage form says what it can do', () => {
   it('offers no Test while adding, and says when it can be tested', async () => {
     const user = userEvent.setup();

@@ -15,7 +15,7 @@ PSA (Professional Services Automation) integrations connect Breeze to the ticket
 You manage PSA connections from **Settings → Integrations → PSA**. The tab is deep-linkable at `/integrations#psa`.
 
 <Aside>
-  PSA connections are backed by a dedicated database table with encrypted credential storage. Credentials are encrypted at rest using AES-256-GCM before they are written to the database, and they are never returned in API responses — only a `hasCredentials` indicator is exposed.
+  PSA connections are backed by a dedicated database table with encrypted credential storage. Credentials are encrypted at rest using AES-256-GCM before they are written to the database, and stored secrets are never returned in API responses: the API only tells which ones exist. Fields that are not secret, such as the user name, are returned to users who can edit the connection.
 </Aside>
 
 ---
@@ -78,14 +78,14 @@ A partner-wide connection is visible to any partner-scope user — but the ticke
 | **Client Secret** | OAuth / API client secret |
 
 <Aside>
-  When you edit an existing connection, credential fields are shown blank with a "keep existing" hint. Leave a secret field empty to keep the stored value unchanged; type a new value only when you want to rotate it. Credentials are replaced as a whole — partial credential updates are not supported.
+  When you edit an existing connection, the fields that are not secret, such as the user name or the client ID, show their stored values. Secret fields are empty: Breeze never shows a stored secret. Leave a secret field empty to keep the stored secret; type a new one only when you want to replace it. Only what you change is updated. The two exceptions are under **Edit** in the table below: another server, and another sign-in method.
 </Aside>
 
 ---
 
 ## Testing a Connection
 
-The **Test connection** button is available when you edit an existing connection. It sends a live request to the PSA platform using the stored credentials and reports the result in a dialog:
+The **Test connection** button is available when you edit an existing connection. It sends a live request to the PSA platform using the stored credentials and shows the result in the edit window:
 
 - On success, Breeze shows a confirmation and records the test outcome on the connection (a `lastTestedAt` timestamp and a `verified` status).
 - On failure, Breeze shows the error returned by the provider along with a prompt to re-check your credentials and instance URL.
@@ -219,7 +219,7 @@ Confirm the credentials are correct and that the PSA platform's API is reachable
 The `APP_ENCRYPTION_KEY` environment variable is not set or is invalid. This variable is required in every environment and the API will not start without it. On Breeze-hosted accounts this is already configured.
 
 **Editing a connection wiped my credentials.**
-Credentials are replaced as a whole, not merged. On the edit form, leave a secret field blank to keep its existing value — only type into it when you intend to rotate that credential.
+Breeze updates only what you change, with two exceptions: when the instance URL moves to another server, all credentials must be entered again, and when you enter the credentials of another sign-in method, they replace the former ones. An empty secret field keeps the stored secret.
 
 **No tickets are showing up.**
 For ConnectWise Manage, check external mode, the bound connection, the enabled Alert tickets card, company-link confirmation, and severity filters. Review the activity states for missing company links, failed creates, or an uncertain outcome. Other PSA providers need the webhook and Partner API middleware path.

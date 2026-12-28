@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useOrgStore } from '../../stores/orgStore';
-import { ListPager } from '../shared/list/ListPager';
+import { lastPage, ListPager } from '../shared/list/ListPager';
 import { parsePagedAnswer, shownPage, usePagedRead, type PagedAnswer } from '../shared/list/usePagedRead';
 import { ErrorState } from '../shared/states/ErrorState';
 import { StateRegion } from '../shared/states/StateRegion';
@@ -31,6 +31,12 @@ export default function PsaTickets({ connections, refresh }: {
     { scope, refresh, parse: parsePagedAnswer },
   );
   const total = answer?.pagination.total ?? 0;
+  // The page lost its rows since it was counted: that is no empty list. It
+  // counts as loading, also while the earlier page is read.
+  const gone = answer !== null && answer.data.length === 0 && total > 0 && (page > 1 || loading);
+  useEffect(() => {
+    if (gone && !loading) setChosen({ scope, page: Math.min(page - 1, lastPage(total, PER_PAGE)), state });
+  }, [gone, loading, scope, page, total, state]);
   const states = answer?.counts && Object.keys(answer.counts);
 
   return (
@@ -48,7 +54,7 @@ export default function PsaTickets({ connections, refresh }: {
           tickets={answer?.data ?? []}
           total={total}
           connections={connections}
-          loading={answer === null}
+          loading={answer === null || gone}
           busy={loading}
           states={states}
           stateFilter={state}
