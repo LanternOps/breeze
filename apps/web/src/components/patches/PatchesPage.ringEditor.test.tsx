@@ -19,6 +19,7 @@ vi.hoisted(() => {
 vi.mock('../../components/shared/Toast', () => ({ showToast: vi.fn() }));
 
 import PatchesPage from './PatchesPage';
+import { withCatalog } from './patchCatalogTestKit';
 import RingEditor from './RingEditor';
 import { showToast } from '../shared/Toast';
 import { fetchWithAuth } from '../../stores/auth';
@@ -47,7 +48,7 @@ vi.mock('../../lib/permissions', () => ({
 
 beforeEach(() => { Object.assign(access, { permissions: [], mayWrite: true, partnerWide: true }); });
 
-const fetchMock = vi.mocked(fetchWithAuth);
+const fetchMock = withCatalog(vi.mocked(fetchWithAuth));
 const json = (payload: unknown, ok = true, status = ok ? 200 : 500): Response =>
   ({ ok, status, statusText: ok ? 'OK' : 'ERROR', json: vi.fn().mockResolvedValue(payload) }) as unknown as Response;
 

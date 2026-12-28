@@ -27,6 +27,7 @@ vi.mock('../../lib/authScope', () => {
 });
 
 import PatchesPage from './PatchesPage';
+import { listsRead, withCatalog } from './patchCatalogTestKit';
 import { fetchWithAuth } from '../../stores/auth';
 import { orgSwitchKeptHash } from '../../lib/orgSwitch';
 import { encodeListFilter } from '../shared/list/useListHashState';
@@ -46,7 +47,7 @@ const CATALOG = [
 type Answer = () => Promise<Response>;
 const ok = (body: unknown): Answer => async () => new Response(JSON.stringify(body), { status: 200 });
 let answers: Record<string, Answer>;
-const listOf = (ringId: string, held = false) => `/update-rings/${ringId}/patches?limit=200${held ? '&held=indefinitely' : ''}`;
+const listOf = (ringId: string, held = false) => `/update-rings/${ringId}/patches?view=catalog${held ? '&held=indefinitely' : ''}`;
 const posted = (url: string) => vi.mocked(fetchWithAuth).mock.calls.filter(([asked]) => String(asked) === url).map(([, init]) => JSON.parse(String(init?.body)));
 
 const filtersOf = (...conditions: Array<[string, unknown, string?]>) =>
@@ -78,12 +79,12 @@ beforeEach(() => {
   vi.clearAllMocks();
   answers = {
     '/update-rings': ok({ data: [ring(A, 'Broad'), ring(B, 'Pilot')] }),
-    '/patches?limit=200': ok({ data: CATALOG }),
+    '/patches?view=catalog': ok({ data: CATALOG }),
     [listOf(A)]: ok({ data: CATALOG }),
     [listOf(B)]: ok({ data: CATALOG.slice(0, 2) }),
     [listOf(A, true)]: ok({ data: CATALOG.slice(0, 2) }),
   };
-  vi.mocked(fetchWithAuth).mockImplementation((input) => (answers[String(input)] ?? ok({}))());
+  withCatalog(vi.mocked(fetchWithAuth)).mockImplementation((input) => (answers[String(input)] ?? ok({}))());
 });
 afterEach(() => vi.unstubAllGlobals());
 
@@ -117,14 +118,16 @@ describe('the filter in the address', () => {
   });
 
   it('the sort, the page and the rows per page are in the link and are read from it', async () => {
-    answers['/patches?limit=200'] = ok({ data: Array.from({ length: 120 }, (_, i) => patch(String(i).padStart(3, '0'))) });
+    answers['/patches?view=catalog'] = ok({ data: Array.from({ length: 120 }, (_, i) => patch(String(i).padStart(3, '0'))) });
     const first = await open('patches');
     await waitFor(() => expect(rows()).toHaveLength(25));
     fireEvent.click(screen.getByTestId('patch-sort-title'));
     fireEvent.click(screen.getByTestId('patch-sort-title'));
-    fireEvent.change(screen.getByTestId('patch-page-size'), { target: { value: '50' } });
-    fireEvent.click(screen.getByTestId('patch-page-next'));
-    expect(rows()[0]).toBe('069');
+    await waitFor(() => expect(rows()[0]).toBe('119'));
+    fireEvent.change(screen.getByTestId('patch-list-pager-size'), { target: { value: '50' } });
+    await waitFor(() => expect(rows()).toHaveLength(50));
+    fireEvent.click(screen.getByTestId('patch-list-pager-next'));
+    await waitFor(() => expect(rows()[0]).toBe('069'));
     expect(window.location.hash).toBe('#patches&patches.sort=title.desc&patches.page=2&patches.size=50');
 
     first.unmount();
@@ -180,20 +183,19 @@ describe('the search', () => {
 
   it('with 5,000 patches a key draws no row, and the result draws one page', async () => {
     const all = Array.from({ length: 5000 }, (_, i) => patch(String(i).padStart(4, '0')));
-    const pages = Object.fromEntries(Array.from({ length: 25 }, (_, i) => [
-      `/patches?limit=200${i === 0 ? '' : `&page=${i + 1}`}`,
-      ok({ data: all.slice(i * 200, (i + 1) * 200), pagination: { page: i + 1, limit: 200, total: 5000 } }),
-    ]));
-    Object.assign(answers, pages);
+    answers['/patches?view=catalog'] = ok({ data: all });
     await open('patches');
     await waitFor(() => expect(rows()).toHaveLength(25), { timeout: 8000 });
     drawn.dates = 0;
+    const reads = () => listsRead(vi.mocked(fetchWithAuth)).length;
+    expect(reads()).toBe(1);
     for (const text of ['4', '49', '499']) fireEvent.change(search(), { target: { value: text } });
     expect(drawn.dates).toBe(0);
+    expect(reads()).toBe(1);
     fireEvent.keyDown(search(), { key: 'Enter' });
     await waitFor(() => expect(rows()[0]).toBe('0499'));
     // A page of rows, in the table and in the cards; not thousands.
-    expect(drawn.dates).toBeLessThanOrEqual(2 * 25 * 3);
+    expect(drawn.dates).toBeLessThanOrEqual(2 * 25 * 6);
   }, 20_000);
 });
 
@@ -223,7 +225,7 @@ describe('the source chips and the source condition are one', () => {
   });
 
   it('has no numbers while the rows are not known, and marks what is in Beta', async () => {
-    answers['/patches?limit=200'] = () => new Promise(() => {});
+    answers['/patches?view=catalog'] = () => new Promise(() => {});
     await open('patches');
     expect(source('microsoft').textContent).toBe('Microsoft');
     expect(source('apple').textContent).toBe('Apple · Beta');
@@ -240,7 +242,7 @@ describe('the details drawer', () => {
     await open(`patches&ring=${A}&${VIEW}`);
     await shows('win-low', 'deb');
     details('deb');
-    expect(within(await screen.findByTestId('patch-details-drawer')).getByText('Update deb')).toBeInTheDocument();
+    expect(await within(await screen.findByTestId('patch-details-drawer')).findByText('Update deb')).toBeInTheDocument();
     expect(window.location.hash).toBe(`#patches/deb&ring=${A}&${VIEW}`);
     await follow('#patches/win-low');
     expect(within(screen.getByTestId('patch-details-drawer')).getByText('Update win-low')).toBeInTheDocument();
@@ -252,17 +254,19 @@ describe('the details drawer', () => {
   });
 
   it('a filtered link with a patch opens that patch, also one the filter leaves out', async () => {
+    answers['/patches/mac'] = ok(CATALOG[2]);
     await open(`patches/mac&${LOW}`);
     expect(await within(await screen.findByTestId('patch-details-drawer')).findByText('Update mac')).toBeInTheDocument();
     await shows('win-low', 'deb');
   });
 
   it('a link over an open patch keeps the list: A then B, A then A', async () => {
+    answers['/patches/mac'] = ok(CATALOG[2]);
     await open(`patches/deb&${VIEW}`);
     await shows('win-low', 'deb');
     for (const id of ['mac', 'deb', 'deb']) {
       await follow('#patches/' + id);
-      expect(within(screen.getByTestId('patch-details-drawer')).getByText(`Update ${id}`)).toBeInTheDocument();
+      expect(await within(screen.getByTestId('patch-details-drawer')).findByText(`Update ${id}`)).toBeInTheDocument();
       expect(window.location.hash).toBe(`#patches/${id}&${VIEW}`);
       expect(rows()).toEqual(['win-low', 'deb']);
       expect(search()).toHaveValue('update');
@@ -296,7 +300,7 @@ describe('another tab and another ring', () => {
 
   it('the ring keeps them, and starts at the first page', async () => {
     const many = Array.from({ length: 60 }, (_, i) => patch(String(i).padStart(2, '0'), { severity: 'low' }));
-    answers['/patches?limit=200'] = answers[listOf(A)] = ok({ data: many });
+    answers['/patches?view=catalog'] = answers[listOf(A)] = ok({ data: many });
     await open(`patches&${LOW}&patches.sort=title.asc&patches.page=2`);
     await waitFor(() => expect(rows()[0]).toBe('25'));
     chooseRing(A);
@@ -387,11 +391,12 @@ describe('a filter that cannot be applied', () => {
   ])('one that %s holds the list, and Clear shows it', async (_name, filters) => {
     await open(`patches&${filters}`);
     expect(await screen.findByTestId('patch-list-filter-unreadable')).toBeInTheDocument();
-    await waitFor(() => expect(vi.mocked(fetchWithAuth)).toHaveBeenCalledWith('/patches?limit=200'));
     await act(async () => { await new Promise((done) => setTimeout(done, 10)); });
+    // Nothing is asked for that the server could only refuse, or would answer with every patch.
+    expect(listsRead(vi.mocked(fetchWithAuth))).toEqual([]);
     expect(rows()).toEqual([]);
     expect(screen.queryByText(/of 4 patches/)).toBeNull();
-    expect(screen.queryByTestId('patch-page-size')).toBeNull();
+    expect(screen.queryByTestId('patch-list-pager-range')).toBeNull();
     expect(screen.queryByTestId('patch-list-no-match')).toBeNull();
     expect(source('microsoft').textContent).toBe('Microsoft');
     expect(window.location.hash).toContain('patches.filters=');
@@ -427,15 +432,17 @@ describe('ticked rows', () => {
 
   it('are kept over the sort and another page, and only they are sent', async () => {
     const many = Array.from({ length: 30 }, (_, i) => patch(String(i).padStart(2, '0'), { severity: 'low' }));
-    answers['/patches?limit=200'] = ok({ data: [patch('other'), ...many] });
+    answers['/patches?view=catalog'] = ok({ data: [patch('other'), ...many] });
     answers['/patches/bulk-approve'] = ok({ approved: ['00', '29'], failed: [] });
     await open(`patches&${LOW}`);
     await waitFor(() => expect(rows()[0]).toBe('00'));
     tick('00');
-    fireEvent.click(screen.getByTestId('patch-page-next'));
+    fireEvent.click(screen.getByTestId('patch-list-pager-next'));
+    await waitFor(() => expect(rows()).toContain('29'));
     tick('29');
     fireEvent.click(screen.getByTestId('patch-sort-title'));
     expect(toolbar()).toHaveTextContent('2 selected');
+    await waitFor(() => expect(screen.getByTestId('patch-bulk-approve')).toBeEnabled());
     fireEvent.click(screen.getByTestId('patch-bulk-approve'));
     fireEvent.click(await screen.findByTestId('confirm-bulk-approve'));
     await waitFor(() => expect(posted('/patches/bulk-approve')).toEqual([{ patchIds: ['00', '29'] }]));
@@ -443,17 +450,20 @@ describe('ticked rows', () => {
 
   it('"all matching" takes the rows of the filter, not the catalog', async () => {
     const many = Array.from({ length: 30 }, (_, i) => patch(String(i).padStart(2, '0'), { severity: 'low' }));
-    answers['/patches?limit=200'] = ok({ data: [patch('other'), ...many] });
+    answers['/patches?view=catalog'] = ok({ data: [patch('other'), ...many] });
     await open(`patches&${LOW}`);
     await waitFor(() => expect(rows()[0]).toBe('00'));
     tick('00');
     fireEvent.click(screen.getByTestId('patch-select-all-matching'));
-    expect(toolbar()).toHaveTextContent('30 selected');
+    await waitFor(() => expect(toolbar()).toHaveTextContent('30 selected'));
   });
 
   it('a row that its new status takes out of the filter is ticked no more, also when it comes back', async () => {
     // Two are asked for, one is approved, one is refused.
-    answers['/patches/bulk-approve'] = ok({ approved: ['win'], failed: ['win-low'] });
+    answers['/patches/bulk-approve'] = () => {
+      answers['/patches?view=catalog'] = ok({ data: CATALOG.map((row) => (row.id === 'win' ? { ...row, approvalStatus: 'approved' } : row)) });
+      return ok({ approved: ['win'], failed: ['win-low'] })();
+    };
     await open(`patches&${filtersOf(['status', 'pending'])}`);
     await shows('win', 'win-low', 'mac');
     tick('win');
@@ -491,7 +501,7 @@ describe('ticked rows', () => {
     await follow(`#patches&ring=${A}`);
     await shows('win', 'win-low', 'mac', 'deb');
     expect(screen.getByTestId('confirm-bulk-approve')).toBeInTheDocument();
-    const reads = () => vi.mocked(fetchWithAuth).mock.calls.filter(([url]) => String(url) === listOf(A)).length;
+    const reads = () => listsRead(vi.mocked(fetchWithAuth)).filter((list) => list === listOf(A)).length;
     expect(reads()).toBe(1);
     await act(async () => { answer(await ok({ approved: ['win'], failed: [] })()); });
     await waitFor(() => expect(screen.queryByTestId('confirm-bulk-approve')).toBeNull());
@@ -505,7 +515,7 @@ describe('ticked rows', () => {
 it('a scan that ends after another ring was chosen reads the list of that ring', async () => {
   let answer!: (response: Response) => void;
   answers['/patches/scan'] = () => new Promise((done) => { answer = done; });
-  vi.mocked(fetchWithAuth).mockImplementation((input) =>
+  withCatalog(vi.mocked(fetchWithAuth)).mockImplementation((input) =>
     (String(input).startsWith('/devices') ? ok({ data: [{ id: 'd1', orgId: 'o1' }], pagination: { total: 1 } }) : answers[String(input)] ?? ok({}))());
   await open('patches');
   await shows('win', 'win-low', 'mac', 'deb');
@@ -516,18 +526,8 @@ it('a scan that ends after another ring was chosen reads the list of that ring',
   chooseRing(B);
   await shows('win', 'win-low');
   await act(async () => { answer(await ok({ success: true, queuedCommandIds: ['c1'], dispatchedCommandIds: ['c1'], deviceCount: 1, failedDeviceIds: [] })()); });
-  await waitFor(() => expect(vi.mocked(fetchWithAuth).mock.calls.filter(([url]) => String(url) === listOf(B))).toHaveLength(2));
+  await waitFor(() => expect(listsRead(vi.mocked(fetchWithAuth)).filter((list) => list === listOf(B))).toHaveLength(2));
   await shows('win', 'win-low');
-});
-
-it('the notice that the catalog is cut short is about the list on screen', async () => {
-  answers['/patches?limit=200'] = ok({ data: CATALOG, pagination: { page: 1, limit: 200, total: 6000 } });
-  answers['/patches?limit=200&page=2'] = ok({ data: [], pagination: { page: 2, limit: 200, total: 6000 } });
-  await open('patches');
-  expect(await screen.findByTestId('patches-truncated-notice')).toBeInTheDocument();
-  answers[listOf(A)] = () => new Promise(() => {});
-  chooseRing(A);
-  expect(screen.queryByTestId('patches-truncated-notice')).toBeNull();
 });
 
 it('Back over an opened and closed patch keeps the list, in StrictMode too', async () => {

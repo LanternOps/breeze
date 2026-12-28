@@ -286,6 +286,7 @@
       "bulkInRing": "In ring {{ring}}: {{message}}",
       "bulkInAllRings": "For all rings: {{message}}",
       "loadFailed": "The patches could not be loaded.",
+      "selectAllMatching": "Not all matching patches could be selected. Your selection was not changed.",
       "staleList": "{{message}} Showing the previously loaded list, which may be out of date."
     },
     "severity": {
@@ -341,10 +342,6 @@
       "actions": "Actions"
     },
     "releaseUnknown": "Unknown",
-    "pagination": {
-      "rowsPerPage": "Rows per page",
-      "pageStatus": "Page {{current}} of {{total}}"
-    },
     "installFailure": {
       "badgeDevices_one": "Install failed on {{count}} device",
       "badgeDevices_other": "Install failed on {{count}} devices",
@@ -369,6 +366,9 @@
       "id": "Catalog ID {{id}}",
       "title": "Another catalog entry has the same title. Each is approved separately."
     },
+    "bulkTitles": {
+      "more": "and {{count}} more"
+    },
     "bulkDecline": {
       "titleOne": "Decline {{count}} patch?",
       "titleMany": "Decline {{count}} patches?",
@@ -389,7 +389,7 @@
   },
   "patchFilters": {
     "category": "Patch",
-    "search": "Search by name, package ID, KB or CVE",
+    "search": "Search by name, vendor, package ID, KB or CVE",
     "fields": {
       "severity": "Severity",
       "status": "Approval status",
@@ -495,9 +495,7 @@
       "editTitle": "Edit update ring",
       "createTitle": "Create update ring"
     },
-    "truncatedNotice": "Showing {{shown}} of {{total}} patches. The filters here only narrow what's already loaded, so the rest can't be reached from this view — use the patches API to work through the full catalog.",
     "emptyRingSeverityNotice": "No devices in this ring yet. Device-reported severity appears once devices are assigned, so most patches read Unrated until then.",
-    "shiftedNotice": "Showing {{shown}} of {{total}} patches — the catalog changed while it was loading. Reload to see the rest.",
     "ringDelete": {
       "messageNone": "No policies use this ring. Its approval rules and schedule settings will be deleted and cannot be restored.",
       "title": "Delete {{name}}?",

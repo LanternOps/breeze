@@ -16,6 +16,7 @@ vi.mock('../../lib/authScope', () => {
 });
 
 import PatchesPage from './PatchesPage';
+import { listsRead, withCatalog } from './patchCatalogTestKit';
 import { fetchWithAuth } from '../../stores/auth';
 
 type Answer = () => Promise<Response>;
@@ -31,7 +32,7 @@ const row = (id: string, title: string) => ({ id, title, severity: 'critical', s
 const PATCHES = ok({ data: [row('patch-1', 'Critical Security Update')], counts: { microsoft: 1 } });
 
 let answers: Record<string, Answer>;
-const calls = (url: string) => vi.mocked(fetchWithAuth).mock.calls.filter(([u]) => String(u) === url).length;
+const calls = (url: string) => [...vi.mocked(fetchWithAuth).mock.calls.map(([u]) => String(u)), ...listsRead(vi.mocked(fetchWithAuth))].filter((u) => u === url).length;
 const open = (hash: string) => {
   window.history.replaceState({}, '', `/#${hash}`);
   render(<PatchesPage />);
@@ -40,8 +41,8 @@ const open = (hash: string) => {
 beforeEach(() => {
   vi.clearAllMocks();
   vi.spyOn(console, 'error').mockImplementation(() => {});
-  answers = { '/update-rings': RINGS, '/patches?limit=200': PATCHES };
-  vi.mocked(fetchWithAuth).mockImplementation((input) => (answers[String(input)] ?? ok({}))());
+  answers = { '/update-rings': RINGS, '/patches?view=catalog': PATCHES };
+  withCatalog(vi.mocked(fetchWithAuth)).mockImplementation((input) => (answers[String(input)] ?? ok({}))());
 });
 
 describe('update rings that cannot be read (/patches F2)', () => {
@@ -54,10 +55,10 @@ describe('update rings that cannot be read (/patches F2)', () => {
     expect(screen.queryByText('No update rings configured.')).toBeNull();
 
     answers['/update-rings'] = RINGS;
-    const patchReads = calls('/patches?limit=200');
+    const patchReads = calls('/patches?view=catalog');
     fireEvent.click(within(failed).getByRole('button', { name: 'Retry' }));
     expect(await within(drawer).findByTestId('patch-details-ring-ring-1')).toBeTruthy();
-    expect(calls('/patches?limit=200')).toBe(patchReads);
+    expect(calls('/patches?view=catalog')).toBe(patchReads);
   });
 
   it.each(FAULTS)('%s: the ring choice says so beside "all rings"', async (_name, fault) => {
@@ -130,7 +131,7 @@ describe('a link to a patch outside the loaded list (/patches F6)', () => {
 
 describe('the patch list without rows (/patches F12)', () => {
   it('no patches at all: says so, with a scan as the next step', async () => {
-    answers['/patches?limit=200'] = ok({ data: [] });
+    answers['/patches?view=catalog'] = ok({ data: [] });
     open('patches');
     const empty = await screen.findByTestId('patch-list-empty');
     expect(empty).toHaveTextContent('No patches yet');
@@ -143,28 +144,28 @@ describe('the patch list without rows (/patches F12)', () => {
     open('patches');
     await screen.findAllByText('Critical Security Update');
     fireEvent.click(screen.getByTestId('patches-filter-apple'));
-    expect(screen.getByTestId('patch-list-no-match')).toHaveTextContent('No patches match');
+    expect(await screen.findByTestId('patch-list-no-match')).toHaveTextContent('No patches match');
     expect(screen.queryByTestId('patch-list-empty')).toBeNull();
     fireEvent.change(screen.getByPlaceholderText(/search/i), { target: { value: 'zzz' } });
     fireEvent.click(screen.getByTestId('patch-list-no-match-clear-filters'));
-    expect(screen.getAllByText('Critical Security Update').length).toBeGreaterThan(0);
+    expect(await screen.findAllByText('Critical Security Update')).not.toHaveLength(0);
   });
 
   it.each(FAULTS)('%s: no zeros, no empty text, and Retry shows the rows', async (_name, fault) => {
-    answers['/patches?limit=200'] = fault;
+    answers['/patches?view=catalog'] = fault;
     open('patches');
     const failed = await screen.findByTestId('patch-list-failed');
     expect(screen.queryByTestId('patch-list-empty')).toBeNull();
     expect(screen.getByTestId('patches-filter-microsoft').textContent).toBe('Microsoft');
     expect(screen.queryByText(/\b0 of 0\b/)).toBeNull();
-    answers['/patches?limit=200'] = PATCHES;
+    answers['/patches?view=catalog'] = PATCHES;
     fireEvent.click(within(failed).getByRole('button', { name: 'Retry' }));
     expect((await screen.findAllByText('Critical Security Update')).length).toBeGreaterThan(0);
     expect(screen.getByTestId('patches-filter-microsoft')).toHaveTextContent('Microsoft (1)');
   });
 
   it('a refusal says that access is missing', async () => {
-    answers['/patches?limit=200'] = status(403);
+    answers['/patches?view=catalog'] = status(403);
     open('patches');
     const denied = await screen.findByTestId('patch-list-failed');
     expect(denied).toHaveTextContent('Access denied');
@@ -184,11 +185,11 @@ describe('rows that are read again', () => {
     Object.assign(answers, DECLINED);
     open('patches');
     await screen.findAllByText('Critical Security Update');
-    answers['/patches?limit=200'] = fault;
+    answers['/patches?view=catalog'] = fault;
     await declineIt();
     const notice = await screen.findByTestId('patch-list-stale-error');
     expect(screen.getAllByText('Critical Security Update').length).toBeGreaterThan(0);
-    answers['/patches?limit=200'] = ok({ data: [row('patch-2', 'Another Update')] });
+    answers['/patches?view=catalog'] = ok({ data: [row('patch-2', 'Another Update')] });
     fireEvent.click(within(notice).getByRole('button', { name: 'Retry' }));
     expect((await screen.findAllByText('Another Update')).length).toBeGreaterThan(0);
     expect(screen.queryByTestId('patch-list-stale-error')).toBeNull();
@@ -198,16 +199,16 @@ describe('rows that are read again', () => {
     Object.assign(answers, DECLINED);
     open('patches');
     await screen.findAllByText('Critical Security Update');
-    answers['/patches?limit=200'] = status(403);
+    answers['/patches?view=catalog'] = status(403);
     await declineIt();
     expect(await screen.findByTestId('patch-list-failed')).toHaveTextContent(/access/i);
     expect(screen.queryAllByText('Critical Security Update')).toHaveLength(0);
   });
 
   it('an ended session does not say that there are no patches', async () => {
-    answers['/patches?limit=200'] = status(401);
+    answers['/patches?view=catalog'] = status(401);
     open('patches');
-    await waitFor(() => expect(calls('/patches?limit=200')).toBe(1));
+    await waitFor(() => expect(calls('/patches?view=catalog')).toBe(1));
     expect(await screen.findByTestId('patch-list-loading')).toBeTruthy();
     expect(screen.queryByText('No patches yet')).toBeNull();
   });

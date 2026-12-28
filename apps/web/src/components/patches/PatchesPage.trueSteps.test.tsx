@@ -8,6 +8,7 @@ const showToast = vi.fn();
 vi.mock('../../components/shared/Toast', () => ({ showToast: (a: unknown) => showToast(a) }));
 
 import PatchesPage from './PatchesPage';
+import { listsRead, withCatalog } from './patchCatalogTestKit';
 import { PatchBulkDeclineDialog } from './PatchBulkDeclineDialog';
 import { fetchWithAuth } from '../../stores/auth';
 
@@ -25,7 +26,7 @@ vi.mock('../../lib/authScope', () => {
   return { getJwtClaims: claims, useJwtClaims: () => ({ status: 'resolved' as const, claims: claims() }) };
 });
 
-const fetchMock = vi.mocked(fetchWithAuth);
+const fetchMock = withCatalog(vi.mocked(fetchWithAuth));
 const json = (payload: unknown, status = 200): Response =>
   ({ ok: status < 400, status, statusText: '', json: async () => payload }) as unknown as Response;
 const desktop = () => within(screen.getByTestId('responsive-table-desktop'));
@@ -163,7 +164,7 @@ describe('Decline for ticked patches', () => {
     serve();
     await open();
     fireEvent.change(await screen.findByRole('combobox', { name: /ring/i }), { target: { value: 'ring-1' } });
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/update-rings/ring-1/patches?limit=200'));
+    await waitFor(() => expect(listsRead(fetchMock)).toContain('/update-rings/ring-1/patches?view=catalog'));
     await screen.findAllByText('Alpha Update');
     tick('Alpha Update');
     fireEvent.click(screen.getByTestId('patch-bulk-decline'));
@@ -254,7 +255,7 @@ describe('Decline for ticked patches', () => {
     fireEvent.click(await screen.findByTestId('confirm-bulk-decline'));
     await waitFor(() => expect(declines()).toHaveLength(1));
     fireEvent.change(await screen.findByRole('combobox', { name: /ring/i, hidden: true }), { target: { value: 'ring-1' } });
-    const ringReads = () => fetchMock.mock.calls.filter(([url]) => url === '/update-rings/ring-1/patches?limit=200').length;
+    const ringReads = () => listsRead(fetchMock).filter((list) => list === '/update-rings/ring-1/patches?view=catalog').length;
     await waitFor(() => expect(ringReads()).toBe(1));
     answer(json({ id: 'p-a', status: 'declined' }));
     await waitFor(() => expect(ringReads()).toBe(2));
@@ -276,7 +277,7 @@ describe('Decline for ticked patches', () => {
     serve();
     await open();
     fireEvent.change(await screen.findByRole('combobox', { name: /ring/i }), { target: { value: 'ring-1' } });
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/update-rings/ring-1/patches?limit=200'));
+    await waitFor(() => expect(listsRead(fetchMock)).toContain('/update-rings/ring-1/patches?view=catalog'));
     fireEvent.click(screen.getByTestId('patch-tab-rings'));
     fireEvent.click(await screen.findByLabelText('Delete Pilot'));
     fireEvent.click(await screen.findByTestId('confirm-delete-ring'));
@@ -295,7 +296,7 @@ describe('Decline for ticked patches', () => {
     const onConfirm = vi.fn();
     render(
       <PatchBulkDeclineDialog
-        count={1} approvedCount={0} ring={{ id: 'ring-9', name: null }} isLoading={false} onClose={() => {}} onConfirm={onConfirm}
+        count={1} titles={['Alpha Update']} approvedCount={0} ring={{ id: 'ring-9', name: null }} isLoading={false} onClose={() => {}} onConfirm={onConfirm}
       />,
     );
     expect(screen.getByRole('dialog')).toHaveTextContent(/Declined in the ring/);
@@ -385,7 +386,7 @@ describe('Approve for ticked patches', () => {
     render(<PatchesPage />);
     await screen.findAllByText('Gamma Update');
     fireEvent.change(await screen.findByRole('combobox', { name: /ring/i }), { target: { value: 'ring-1' } });
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/update-rings/ring-1/patches?limit=200'));
+    await waitFor(() => expect(listsRead(fetchMock)).toContain('/update-rings/ring-1/patches?view=catalog'));
     await screen.findAllByText('Gamma Update');
     tick('Gamma Update');
     fireEvent.click(screen.getByTestId('patch-bulk-approve'));
@@ -438,6 +439,7 @@ describe('Approve for ticked patches', () => {
     await screen.findAllByText('Update 0');
     fireEvent.click(desktop().getByRole('button', { name: 'Select all patches' }));
     fireEvent.click(await screen.findByTestId('patch-select-all-matching'));
+    await screen.findByText('201 selected');
     fireEvent.click(screen.getByTestId('patch-bulk-approve'));
     fireEvent.click(await screen.findByTestId('confirm-bulk-approve'));
     expect(await screen.findByText(/Approval status unknown/)).toBeInTheDocument();

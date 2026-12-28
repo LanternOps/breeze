@@ -286,6 +286,7 @@
       "bulkInRing": "Im Ring {{ring}}: {{message}}",
       "bulkInAllRings": "Für alle Ringe: {{message}}",
       "loadFailed": "Die Patches konnten nicht geladen werden.",
+      "selectAllMatching": "Es konnten nicht alle passenden Patches ausgewählt werden. Ihre Auswahl wurde nicht geändert.",
       "staleList": "{{message}} Es wird die zuvor geladene Liste angezeigt, die möglicherweise veraltet ist."
     },
     "severity": {
@@ -341,10 +342,6 @@
       "actions": "Aktionen"
     },
     "releaseUnknown": "Unbekannt",
-    "pagination": {
-      "rowsPerPage": "Zeilen pro Seite",
-      "pageStatus": "Seite {{current}} von {{total}}"
-    },
     "installFailure": {
       "badgeDevices_one": "Installation auf {{count}} Gerät fehlgeschlagen",
       "badgeDevices_other": "Installation auf {{count}} Geräten fehlgeschlagen",
@@ -369,6 +366,9 @@
       "id": "Katalog-ID {{id}}",
       "title": "Ein anderer Katalogeintrag hat denselben Titel. Jeder wird separat freigegeben."
     },
+    "bulkTitles": {
+      "more": "und {{count}} weitere"
+    },
     "bulkDecline": {
       "titleOne": "{{count}} Patch ablehnen?",
       "titleMany": "{{count}} Patches ablehnen?",
@@ -389,7 +389,7 @@
   },
   "patchFilters": {
     "category": "Patch",
-    "search": "Nach Name, Paket-ID, KB oder CVE suchen",
+    "search": "Nach Name, Hersteller, Paket-ID, KB oder CVE suchen",
     "fields": {
       "severity": "Schweregrad",
       "status": "Genehmigungsstatus",
@@ -495,9 +495,7 @@
       "editTitle": "Updatering bearbeiten",
       "createTitle": "Updatering erstellen"
     },
-    "truncatedNotice": "Es werden {{shown}} von {{total}} Patches angezeigt. Die Filter hier grenzen nur das bereits Geladene ein, der Rest ist über diese Ansicht nicht erreichbar — verwenden Sie die Patches-API für den vollständigen Katalog.",
     "emptyRingSeverityNotice": "Diesem Ring sind noch keine Geräte zugewiesen. Von Geräten gemeldete Schweregrade erscheinen erst nach der Zuweisung von Geräten, daher sind die meisten Patches bis dahin „Unbewertet“.",
-    "shiftedNotice": "Es werden {{shown}} von {{total}} Patches angezeigt — der Katalog hat sich während des Ladens geändert. Laden Sie neu, um den Rest zu sehen.",
     "ringDelete": {
       "messageNone": "Keine Richtlinie verwendet diesen Ring. Seine Genehmigungsregeln und Zeitplaneinstellungen werden gelöscht und können nicht wiederhergestellt werden.",
       "title": "{{name}} löschen?",

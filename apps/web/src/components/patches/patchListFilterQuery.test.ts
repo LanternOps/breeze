@@ -1,14 +1,13 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { FilterCondition, FilterConditionGroup } from '@breeze/shared';
 import type { Patch } from './PatchList';
 import { normalizePatch } from './patchHelpers';
 import { patchListFilterFields } from './patchListFilterCatalog';
 import {
   PATCH_FILTER_OPERATORS,
-  countSources,
   matchesPatchFilter,
+  patchFilterForApi,
   patchListFilterSupports,
-  patchSearch,
 } from './patchListFilterQuery';
 
 const patch = (id: string, over: Record<string, unknown> = {}): Patch =>
@@ -85,46 +84,24 @@ describe('what the list takes', () => {
   });
 });
 
-describe('the search', () => {
-  const found = (text: string) => patchSearch(ROWS)(text).map((row) => row.id);
-
-  it.each([
-    ['the title', 'MAC', ['mac']],
-    ['the package id', 'firefox', ['app']],
-    ['a KB number that is the package id', 'kb5034441', ['win']],
-    ['a KB number that is the external id', '5099999', ['own']],
-    ['the external id of a Linux package', 'openssl', ['deb']],
-    ['a CVE, also one the row does not draw', 'cve-2026-2222', ['win']],
-    ['the description, as links with a search did before', 'safari', ['mac']],
-    ['text with spaces around it', '  mac ', ['mac']],
-    ['nothing that is there', 'zzz', []],
-  ])('looks in %s', (_name, text, ids) => {
-    expect(found(text)).toEqual(ids);
+describe('the filter in the words of the API', () => {
+  it('names the approval status, and what is declined or unrated, as the API does', () => {
+    expect(patchFilterForApi(and(is('status', 'declined'), is('severity', ['unrated', 'low'], 'in'), is('os', 'unknown', 'notEquals')))).toEqual(
+      and(is('approvalStatus', 'rejected'), is('severity', ['unknown', 'low'], 'in'), is('os', 'unknown', 'notEquals')));
   });
 
-  it('gives every patch for no text', () => {
-    expect(patchSearch(ROWS)('  ')).toBe(ROWS);
+  it('leaves out a group without conditions, which leaves every patch', () => {
+    const critical = is('severity', 'critical');
+    expect(patchFilterForApi(null)).toBeNull();
+    expect(patchFilterForApi(and())).toBeNull();
+    expect(patchFilterForApi(and(critical, and(or())))).toEqual(and(critical));
+    // "Any of" with one that leaves everything leaves everything.
+    expect(patchFilterForApi(or(critical, and()))).toBeNull();
+    expect(patchFilterForApi(and(critical, or(critical, and())))).toEqual(and(critical));
   });
 
-  it('reads the fields of a patch once, however often it is searched', () => {
-    const title = vi.fn(() => 'Big update');
-    const rows = [Object.defineProperty(patch('x'), 'title', { get: title })];
-    const search = patchSearch(rows);
-    search('b'); search('bi'); search('big');
-    expect(title).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe('the numbers on the source chips', () => {
-  const holdsOne = () => true;
-  const SOURCES = ['microsoft', 'apple', 'linux'];
-
-  it('count the rows a press would leave, beside the rest of the filter', () => {
-    expect(countSources(ROWS, null, SOURCES, holdsOne)).toEqual({ microsoft: 1, apple: 1, linux: 1 });
-    expect(countSources(ROWS, and(is('severity', 'critical')), SOURCES, holdsOne)).toEqual({ microsoft: 1, apple: 0, linux: 0 });
-  });
-
-  it('are the same for each source while one is chosen: a press replaces it', () => {
-    expect(countSources(ROWS, and(is('source', 'apple')), SOURCES, holdsOne)).toEqual({ microsoft: 1, apple: 1, linux: 1 });
+  it('sends nothing the API does not know', () => {
+    const noted = { ...is('source', 'apple'), id: 'row-1' } as FilterCondition;
+    expect(patchFilterForApi(and(noted))).toEqual(and(is('source', 'apple')));
   });
 });

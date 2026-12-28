@@ -286,6 +286,7 @@
       "bulkInRing": "{{ring}} halkasında: {{message}}",
       "bulkInAllRings": "Tüm halkalar için: {{message}}",
       "loadFailed": "Yamalar yüklenemedi.",
+      "selectAllMatching": "Eşleşen yamaların tümü seçilemedi. Seçiminiz değiştirilmedi.",
       "staleList": "{{message}} Daha önce yüklenen, eski olabilecek liste gösteriliyor."
     },
     "severity": {
@@ -341,10 +342,6 @@
       "actions": "Eylemler"
     },
     "releaseUnknown": "Bilinmiyor",
-    "pagination": {
-      "rowsPerPage": "Sayfa başına satır",
-      "pageStatus": "Sayfa {{current}} / {{total}}"
-    },
     "installFailure": {
       "badgeDevices_one": "Kurulum {{count}} cihazda başarısız oldu",
       "badgeDevices_other": "Kurulum {{count}} cihazda başarısız oldu",
@@ -369,6 +366,9 @@
       "id": "Katalog kimliği {{id}}",
       "title": "Başka bir katalog girdisi aynı başlığa sahip. Her biri ayrı ayrı onaylanır."
     },
+    "bulkTitles": {
+      "more": "ve {{count}} tane daha"
+    },
     "bulkDecline": {
       "titleOne": "{{count}} yama reddedilsin mi?",
       "titleMany": "{{count}} yama reddedilsin mi?",
@@ -389,7 +389,7 @@
   },
   "patchFilters": {
     "category": "Yama",
-    "search": "Ad, paket kimliği, KB veya CVE ile ara",
+    "search": "Ad, üretici, paket kimliği, KB veya CVE ile ara",
     "fields": {
       "severity": "Önem derecesi",
       "status": "Onay durumu",
@@ -495,9 +495,7 @@
       "editTitle": "Güncelleme halkasını düzenle",
       "createTitle": "Güncelleme halkası oluştur"
     },
-    "truncatedNotice": "{{total}} yamalardan {{shown}} gösteriliyor. Buradaki filtreler yalnızca önceden yüklenmiş olanları daraltır, dolayısıyla geri kalanlara bu görünümden erişilemez; kataloğun tamamı üzerinde çalışmak için API yamalarını kullanın.",
     "emptyRingSeverityNotice": "Bu halkada henüz cihaz yok. Cihazların bildirdiği önem derecesi cihazlar atandığında görünür; o zamana kadar yamaların çoğu Derecelendirilmemiş olarak görünür.",
-    "shiftedNotice": "{{total}} yamasından {{shown}} gösteriliyor — katalog yüklenirken değişti. Gerisini görmek için yeniden yükleyin.",
     "ringDelete": {
       "messageNone": "Bu halkayı kullanan ilke yok. Onay kuralları ve zamanlama ayarları silinecek ve geri yüklenemeyecek.",
       "title": "{{name}} silinsin mi?",

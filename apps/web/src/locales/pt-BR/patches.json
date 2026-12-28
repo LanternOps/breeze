@@ -286,6 +286,7 @@
       "bulkInRing": "No anel {{ring}}: {{message}}",
       "bulkInAllRings": "Para todos os anéis: {{message}}",
       "loadFailed": "Não foi possível carregar os patches.",
+      "selectAllMatching": "Não foi possível selecionar todos os patches correspondentes. Sua seleção não foi alterada.",
       "staleList": "{{message}} Exibindo a lista carregada anteriormente, que pode estar desatualizada."
     },
     "severity": {
@@ -341,10 +342,6 @@
       "actions": "Ações"
     },
     "releaseUnknown": "Desconhecida",
-    "pagination": {
-      "rowsPerPage": "Linhas por página",
-      "pageStatus": "Página {{current}} de {{total}}"
-    },
     "installFailure": {
       "badgeDevices_one": "Falha na instalação em {{count}} dispositivo",
       "badgeDevices_other": "Falha na instalação em {{count}} dispositivos",
@@ -369,6 +366,9 @@
       "id": "ID do catálogo {{id}}",
       "title": "Outra entrada do catálogo tem o mesmo título. Cada uma é aprovada separadamente."
     },
+    "bulkTitles": {
+      "more": "e mais {{count}}"
+    },
     "bulkDecline": {
       "titleOne": "Recusar {{count}} patch?",
       "titleMany": "Recusar {{count}} patches?",
@@ -389,7 +389,7 @@
   },
   "patchFilters": {
     "category": "Patch",
-    "search": "Pesquisar por nome, ID do pacote, KB ou CVE",
+    "search": "Pesquisar por nome, fornecedor, ID do pacote, KB ou CVE",
     "fields": {
       "severity": "Gravidade",
       "status": "Status de aprovação",
@@ -495,9 +495,7 @@
       "editTitle": "Editar anel de atualização",
       "createTitle": "Criar anel de atualização"
     },
-    "truncatedNotice": "Exibindo {{shown}} de {{total}} patches. Os filtros aqui apenas restringem o que já foi carregado, então o restante não pode ser alcançado nesta visualização — use a API de patches para percorrer o catálogo completo.",
     "emptyRingSeverityNotice": "Ainda não há dispositivos neste anel. A severidade informada pelos dispositivos aparece quando dispositivos são atribuídos, então até lá a maioria dos patches fica como Sem classificação.",
-    "shiftedNotice": "Exibindo {{shown}} de {{total}} patches — o catálogo mudou enquanto carregava. Recarregue para ver o restante.",
     "ringDelete": {
       "messageNone": "Nenhuma política usa este anel. Suas regras de aprovação e configurações de agendamento serão excluídas e não poderão ser restauradas.",
       "title": "Excluir {{name}}?",

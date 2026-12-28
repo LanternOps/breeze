@@ -1,8 +1,8 @@
-// What the patches list's filter and search mean. The page has the whole
-// catalog, so both are applied to the loaded patches here, not by the API.
+// What the patches list's filter means: which filters the list takes, how the
+// API is asked for one, and whether a patch at hand still fits it.
 import type { FilterCondition, FilterConditionGroup, FilterOperator } from '@breeze/shared';
 import { conditionIsComplete } from '@/lib/filterConditionCompleteness';
-import { isGroup, withCondition, type HoldsOne } from '../shared/filter/filterGroup';
+import { isGroup } from '../shared/filter/filterGroup';
 import type { FilterSupports } from '../shared/filter/types';
 import type { Patch, PatchApprovalStatus, PatchSeverity } from './PatchList';
 
@@ -73,35 +73,39 @@ function meets(patch: Patch, entry: Entry): boolean {
   }
 }
 
-/** Whether the patch is among the rows of `filter`, one that `patchListFilterSupports` takes. */
+/**
+ * Whether the patch is among the rows of `filter`, one that `patchListFilterSupports`
+ * takes. For a patch that is held on to, such as a ticked one: the rows come filtered.
+ */
 export const matchesPatchFilter = (patch: Patch, filter: FilterConditionGroup | null): boolean => filter === null || meets(patch, filter);
-
-/** What the search looks in. A Windows patch has its KB number as its package id or its external id. */
-const searchText = (patch: Patch): string =>
-  [patch.title, patch.packageId, patch.externalId, ...(patch.cveIds ?? []), patch.description].filter(Boolean).join('\n').toLowerCase();
-
-/** The patches a search finds. The text of each is made once per catalog, so that a search only compares. */
-export function patchSearch(patches: readonly Patch[]): (search: string) => readonly Patch[] {
-  let texts: string[] | null = null;
-  return (search) => {
-    const wanted = search.trim().toLowerCase();
-    if (wanted === '') return patches;
-    texts ??= patches.map(searchText);
-    const made = texts;
-    return patches.filter((_, i) => made[i]!.includes(wanted));
-  };
-}
 
 export const sourceIs = (source: string): FilterCondition => ({ field: 'source', operator: 'equals', value: source });
 
-/** How many of `found` each source leaves beside the rest of the filter: the rows a press on its chip shows. */
-export const countSources = (
-  found: readonly Patch[],
-  filter: FilterConditionGroup | null,
-  sources: readonly string[],
-  holdsOne: HoldsOne,
-): Record<string, number> =>
-  Object.fromEntries(sources.map((source) => {
-    const chosen = withCondition(filter, sourceIs(source), holdsOne);
-    return [source, found.filter((patch) => matchesPatchFilter(patch, chosen)).length];
-  }));
+/** The API's own words, where they are not the page's. */
+const API_FIELD: Partial<Record<string, string>> = { status: 'approvalStatus' };
+const API_VALUE: Partial<Record<string, Partial<Record<string, string>>>> = { severity: { unrated: 'unknown' }, status: { declined: 'rejected' } };
+
+/**
+ * The filter as the patches routes take it, or null when it leaves every patch.
+ * The API refuses a group without conditions, which here leaves everything: it
+ * goes, and an "any of" that has one goes whole.
+ */
+export function patchFilterForApi(filter: FilterConditionGroup | null): FilterConditionGroup | null {
+  if (filter === null) return null;
+  const conditions: Entry[] = [];
+  for (const entry of filter.conditions) {
+    if (isGroup(entry)) {
+      const inner = patchFilterForApi(entry);
+      if (inner) conditions.push(inner);
+      else if (filter.operator === 'OR') return null;
+      continue;
+    }
+    const word = (value: unknown) => API_VALUE[entry.field]?.[String(value)] ?? value;
+    conditions.push({
+      field: API_FIELD[entry.field] ?? entry.field,
+      operator: entry.operator,
+      value: Array.isArray(entry.value) ? entry.value.map(word) : word(entry.value),
+    } as FilterCondition);
+  }
+  return conditions.length === 0 ? null : { operator: filter.operator, conditions };
+}
