@@ -59,6 +59,7 @@
     "instructions": "Instructions internes",
     "instructionsHint": "Interne — jamais visible du client.",
     "isActive": "Actif",
+    "inactive": "Inactif",
     "inactiveHint": "Les modèles inactifs restent liés là où ils sont déjà utilisés, mais n'apparaissent plus dans les sélecteurs.",
     "steps": "Étapes",
     "addStep": "Ajouter une étape",
@@ -68,6 +69,9 @@
     "save": "Enregistrer",
     "cancel": "Annuler",
     "delete": "Supprimer",
+    "deleteTitle": "Supprimer le modèle de liste de vérification ?",
+    "deleteMessage": "« {{name}} » et ses étapes sont supprimés. Les listes déjà présentes dans les tickets restent. Cette action est irréversible.",
+    "deleteStepMessage": "« {{step}} » est retiré du modèle « {{template}} ». Les listes déjà présentes dans les tickets le gardent. Cette action est irréversible.",
     "apply": "Appliquer le modèle",
     "applyCta": "Appliquer",
     "choosePlaceholder": "Choisir un modèle",
@@ -86,6 +90,15 @@
     },
     "duplicate": "Dupliquer",
     "duplicateSuccess": "Dupliqué sous « {{name}} ».",
+    "toast": {
+      "created": "Modèle créé",
+      "saved": "Modèle enregistré",
+      "deleted": "Modèle supprimé",
+      "stepAdded": "Étape ajoutée",
+      "stepSaved": "Étape enregistrée",
+      "stepDeleted": "Étape supprimée",
+      "orderSaved": "Ordre enregistré"
+    },
     "saveAs": {
       "cta": "Enregistrer comme modèle",
       "name": "Nom du modèle",

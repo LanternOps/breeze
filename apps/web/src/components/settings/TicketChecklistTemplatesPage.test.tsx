@@ -10,13 +10,14 @@ const state = vi.hoisted(() => ({
   isPartnerScope: true,
   defaultOwnerScope: 'organization' as 'organization' | 'partner',
   currentOrgId: 'org-1' as string | null,
+  permissions: [{ resource: '*', action: '*' }],
 }));
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   useAuthStore: Object.assign(
-    (selector: (s: { user: { canManagePartnerWide?: boolean } }) => unknown) =>
-      selector({ user: { canManagePartnerWide: state.canManagePartnerWide } }),
+    (selector: (s: { user: { canManagePartnerWide?: boolean; permissions: typeof state.permissions } }) => unknown) =>
+      selector({ user: { canManagePartnerWide: state.canManagePartnerWide, permissions: state.permissions } }),
     { getState: () => ({ tokens: null }) },
   ),
 }));
@@ -80,6 +81,7 @@ beforeEach(() => {
   state.isPartnerScope = true;
   state.defaultOwnerScope = 'organization';
   state.currentOrgId = 'org-1';
+  state.permissions = [{ resource: '*', action: '*' }];
   fetchMock.mockImplementation(async (url: string, opts?: RequestInit) => {
     const method = opts?.method ?? 'GET';
     if (String(url).startsWith('/ticket-checklist-templates') && method === 'GET') {
@@ -254,5 +256,85 @@ describe('TicketChecklistTemplatesPage (#5808 W02)', () => {
       fireEvent.click(await screen.findByTestId('checklist-template-duplicate-tpl-org'));
       await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
     });
+  });
+
+  describe('steps', () => {
+    const step = (id: string, label: string, sortOrder: number) => ({ id, templateId: 'tpl-org', label, detail: null, sortOrder });
+    const STEPS = [step('i1', 'Back up', 0), step('i2', 'Wipe disk', 1), step('i3', 'Hand over', 2)];
+    const writes = () => fetchMock.mock.calls.filter(([, init]) => init?.method && init.method !== 'GET');
+    const shown = () => screen.getAllByTestId(/^checklist-template-step-label-/).map((el) => el.textContent);
+
+    const open = async (answer: (method: string, body: Record<string, unknown>) => unknown) => {
+      fetchMock.mockImplementation(async (_url: string, init?: RequestInit) => {
+        const method = init?.method ?? 'GET';
+        if (method === 'GET') return jsonResponse({ data: [templateFrom({ items: STEPS })] });
+        return jsonResponse({ data: answer(method, init?.body ? JSON.parse(String(init.body)) : {}) });
+      });
+      render(<TicketChecklistTemplatesPage />);
+      await screen.findByTestId('checklist-template-item-i1');
+    };
+
+    it('asks before it deletes a step, and names it', async () => {
+      await open(() => null);
+      fireEvent.click(screen.getByTestId('checklist-template-item-remove-i2'));
+      expect(screen.getByTestId('checklist-template-item-delete-dialog')).toHaveTextContent('“Wipe disk” is removed from the template “Laptop refresh”');
+      expect(writes()).toHaveLength(0);
+
+      fireEvent.click(screen.getByTestId('checklist-template-item-delete-confirm'));
+      await waitFor(() => expect(shown()).toEqual(['Back up', 'Hand over']));
+      expect(writes()[0]).toEqual(['/ticket-checklist-templates/items/i2', { method: 'DELETE' }]);
+      expect(showToast).toHaveBeenCalledWith({ type: 'success', message: 'Step deleted' });
+    });
+
+    it('renames a step', async () => {
+      await open((_method, body) => ({ ...STEPS[1], ...body }));
+      fireEvent.click(screen.getByTestId('checklist-template-item-edit-i2'));
+      const input = screen.getByTestId('checklist-template-item-rename');
+      expect(input).toHaveValue('Wipe disk');
+      fireEvent.change(input, { target: { value: ' Wipe the disk ' } });
+      fireEvent.submit(input);
+
+      await waitFor(() => expect(shown()).toEqual(['Back up', 'Wipe the disk', 'Hand over']));
+      expect(writes()[0]).toMatchObject(['/ticket-checklist-templates/items/i2', { method: 'PATCH', body: '{"label":"Wipe the disk"}' }]);
+      expect(showToast).toHaveBeenCalledWith({ type: 'success', message: 'Step saved' });
+    });
+
+    it('moves a step, and offers no arrow past either end', async () => {
+      await open((_method, body) => (body.itemIds as string[]).map((id, i) => ({ ...STEPS.find((s) => s.id === id)!, sortOrder: i })));
+      expect(screen.getByTestId('checklist-template-item-up-i1')).toBeDisabled();
+      expect(screen.getByTestId('checklist-template-item-down-i3')).toBeDisabled();
+      fireEvent.click(screen.getByTestId('checklist-template-item-up-i3'));
+
+      await waitFor(() => expect(shown()).toEqual(['Back up', 'Hand over', 'Wipe disk']));
+      expect(writes()[0]).toMatchObject(['/ticket-checklist-templates/tpl-org/items/reorder', { method: 'POST', body: '{"itemIds":["i1","i3","i2"]}' }]);
+      expect(showToast).toHaveBeenCalledWith({ type: 'success', message: 'Order saved' });
+    });
+
+    it('is only shown to a user who may not write tickets', async () => {
+      state.permissions = [{ resource: 'tickets', action: 'read' }];
+      await open(() => null);
+      expect(screen.queryByTestId('checklist-template-item-edit-i1')).toBeNull();
+      expect(screen.queryByTestId('checklist-template-item-remove-i1')).toBeNull();
+      expect(screen.queryByTestId('checklist-template-add')).toBeNull();
+    });
+  });
+
+  it('calls a switched-off template inactive', async () => {
+    fetchMock.mockImplementation(async () => jsonResponse({ data: [templateFrom({ isActive: false })] }));
+    render(<TicketChecklistTemplatesPage />);
+    expect(await screen.findByTestId('checklist-template-inactive-tpl-org')).toHaveTextContent(/^Inactive$/);
+  });
+
+  it('says that a changed template is saved, and asks before typed text is dropped', async () => {
+    render(<TicketChecklistTemplatesPage />);
+    fireEvent.click(await screen.findByTestId('checklist-template-edit-tpl-org'));
+    fireEvent.change(screen.getByTestId('checklist-template-name'), { target: { value: 'Laptop swap' } });
+    fireEvent.keyDown(screen.getByTestId('checklist-template-name'), { key: 'Escape' });
+    expect(screen.getByTestId('settings-discard-dialog')).toBeInTheDocument();
+    expect(screen.getByTestId('checklist-template-name')).toHaveValue('Laptop swap');
+
+    fetchMock.mockImplementationOnce(async () => jsonResponse({ data: templateFrom({ name: 'Laptop swap' }) }));
+    fireEvent.click(screen.getByTestId('checklist-template-submit'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith({ type: 'success', message: 'Template saved' }));
   });
 });

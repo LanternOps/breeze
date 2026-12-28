@@ -71,6 +71,11 @@ function renderWithPartnerScope() {
   return render(<TicketingSettingsTabs />);
 }
 
+// jsdom has no layout: without a width the tab strip puts all tabs but one under More.
+beforeEach(() => {
+  vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(1200);
+});
+
 describe('TicketingSettingsTabs', () => {
   beforeEach(async () => {
     await i18n.changeLanguage('en');

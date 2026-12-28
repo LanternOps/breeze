@@ -59,6 +59,7 @@
     "instructions": "Istruzioni interne",
     "instructionsHint": "Interno — mai mostrato al cliente.",
     "isActive": "Attivo",
+    "inactive": "Inattivo",
     "inactiveHint": "I modelli inattivi restano collegati dove sono già utilizzati, ma non compaiono più nei selettori.",
     "steps": "Passaggi",
     "addStep": "Aggiungi un passaggio",
@@ -68,6 +69,9 @@
     "save": "Salva",
     "cancel": "Annulla",
     "delete": "Elimina",
+    "deleteTitle": "Eliminare il modello di checklist?",
+    "deleteMessage": "“{{name}}” e i suoi passaggi vengono eliminati. Le checklist già presenti nei ticket restano. L’operazione non può essere annullata.",
+    "deleteStepMessage": "“{{step}}” viene rimosso dal modello “{{template}}”. Le checklist già presenti nei ticket lo mantengono. L’operazione non può essere annullata.",
     "apply": "Applica modello",
     "applyCta": "Applica",
     "choosePlaceholder": "Scegli un modello",
@@ -86,6 +90,15 @@
     },
     "duplicate": "Duplica",
     "duplicateSuccess": "Duplicato come “{{name}}”.",
+    "toast": {
+      "created": "Modello creato",
+      "saved": "Modello salvato",
+      "deleted": "Modello eliminato",
+      "stepAdded": "Passaggio aggiunto",
+      "stepSaved": "Passaggio salvato",
+      "stepDeleted": "Passaggio eliminato",
+      "orderSaved": "Ordine salvato"
+    },
     "saveAs": {
       "cta": "Salva come modello",
       "name": "Nome del modello",

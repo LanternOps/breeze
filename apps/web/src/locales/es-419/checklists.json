@@ -59,6 +59,7 @@
     "instructions": "Instrucciones internas",
     "instructionsHint": "Interno — nunca se muestra al cliente.",
     "isActive": "Activa",
+    "inactive": "Inactiva",
     "inactiveHint": "Las plantillas inactivas permanecen vinculadas donde ya se usan, pero dejan de aparecer en los selectores.",
     "steps": "Pasos",
     "addStep": "Agregar un paso",
@@ -68,6 +69,9 @@
     "save": "Guardar",
     "cancel": "Cancelar",
     "delete": "Eliminar",
+    "deleteTitle": "¿Eliminar la plantilla de lista de verificación?",
+    "deleteMessage": "Se eliminan «{{name}}» y sus pasos. Las listas que ya están en tickets se conservan. No se puede deshacer.",
+    "deleteStepMessage": "Se quita «{{step}}» de la plantilla «{{template}}». Las listas que ya están en tickets lo conservan. No se puede deshacer.",
     "apply": "Aplicar plantilla",
     "applyCta": "Aplicar",
     "choosePlaceholder": "Elige una plantilla",
@@ -86,6 +90,15 @@
     },
     "duplicate": "Duplicar",
     "duplicateSuccess": "Duplicada como “{{name}}”.",
+    "toast": {
+      "created": "Plantilla creada",
+      "saved": "Plantilla guardada",
+      "deleted": "Plantilla eliminada",
+      "stepAdded": "Paso agregado",
+      "stepSaved": "Paso guardado",
+      "stepDeleted": "Paso eliminado",
+      "orderSaved": "Orden guardado"
+    },
     "saveAs": {
       "cta": "Guardar como plantilla",
       "name": "Nombre de la plantilla",

@@ -262,9 +262,25 @@ describe('TicketRoutingTab — hash selection', () => {
     expect(window.location.hash).toBe('#routing/a1');
     const drawer = await screen.findByTestId('routing-rule-drawer');
     expect((within(drawer).getByTestId('routing-rule-name') as HTMLInputElement).value).toBe('Rule a1');
-    fireEvent.click(screen.getByTestId('routing-rule-close'));
+    fireEvent.click(screen.getByTestId('routing-rule-drawer-close'));
     expect(window.location.hash).toBe('#routing');
     await waitFor(() => expect(screen.queryByTestId('routing-rule-drawer')).not.toBeInTheDocument());
+  });
+
+  it('opens a rule over the page, and asks before it drops an edit', async () => {
+    render(<TicketRoutingTab />);
+    fireEvent.click(await screen.findByTestId('routing-rule-open-a1'));
+    const drawer = await screen.findByRole('dialog');
+    expect(drawer).toHaveAttribute('aria-modal', 'true');
+    fireEvent.change(within(drawer).getByTestId('routing-rule-name'), { target: { value: 'Half typed' } });
+
+    fireEvent.keyDown(drawer, { key: 'Escape' });
+    expect(screen.getByTestId('settings-discard-dialog')).toBeInTheDocument();
+    expect(within(drawer).getByTestId('routing-rule-name')).toHaveValue('Half typed');
+
+    fireEvent.click(screen.getByTestId('settings-discard-confirm'));
+    await waitFor(() => expect(screen.queryByTestId('routing-rule-drawer')).toBeNull());
+    expect(window.location.hash).toBe('#routing');
   });
 
   it('opens the drawer from a #routing/<id> deep link', async () => {

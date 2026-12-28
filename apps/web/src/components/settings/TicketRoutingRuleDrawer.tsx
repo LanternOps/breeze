@@ -1,13 +1,15 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
-import { X } from 'lucide-react';
 import type { TicketRoutingRule } from '@breeze/shared';
 import { fetchWithAuth } from '../../stores/auth';
 import { ActionError, handleActionError, runAction } from '../../lib/runAction';
 import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authScope';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { Drawer } from '../shared/Drawer';
+import { useDiscardGuard } from './useDiscardGuard';
+import { useUnsavedForm } from './unsavedForms';
 import RoutingChipInput from './RoutingChipInput';
 import type { RoutingLookups } from './useTicketRoutingLookups';
 import {
@@ -74,7 +76,11 @@ export default function TicketRoutingRuleDrawer({
   const [form, setForm] = useState<RuleFormState>(() =>
     rule ? formFromRule(rule) : emptyForm(showOwnerScope ? defaultOwnerScope : 'organization', defaultOrgId),
   );
+  const [opened] = useState(form);
+  const dirty = !readOnly && JSON.stringify(form) !== JSON.stringify(opened);
   const [saving, setSaving] = useState(false);
+  useUnsavedForm(dirty);
+  const { requestClose, discardDialog } = useDiscardGuard({ dirty, busy: saving, onClose });
   const [formError, setFormError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
@@ -169,26 +175,16 @@ export default function TicketRoutingRuleDrawer({
   };
 
   return (
-    <section
-      className="space-y-4 rounded-lg border bg-card p-4"
-      data-testid="routing-rule-drawer"
-      aria-label={isCreate ? t('ticketRouting.drawer.titleCreate') : t('ticketRouting.drawer.titleEdit')}
+    <>
+    <Drawer
+      open
+      onClose={requestClose}
+      closeDisabled={saving}
+      title={isCreate ? t('ticketRouting.drawer.titleCreate') : t('ticketRouting.drawer.titleEdit')}
+      width="max-w-xl"
+      dataTestId="routing-rule-drawer"
     >
-      <div className="flex items-start justify-between gap-2">
-        <h3 className="text-sm font-semibold">
-          {isCreate ? t('ticketRouting.drawer.titleCreate') : t('ticketRouting.drawer.titleEdit')}
-        </h3>
-        <button
-          type="button"
-          data-testid="routing-rule-close"
-          aria-label={t('ticketRouting.drawer.close')}
-          onClick={onClose}
-          className="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
-        >
-          <X className="h-4 w-4" />
-        </button>
-      </div>
-
+      <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
       {readOnly && (
         <p data-testid="routing-rule-readonly" className="text-xs text-muted-foreground">
           {t('ticketRouting.readOnly')}
@@ -547,6 +543,8 @@ export default function TicketRoutingRuleDrawer({
           </div>
         )}
       </form>
+      </div>
+    </Drawer>
 
       <ConfirmDialog
         open={confirmDelete}
@@ -558,6 +556,7 @@ export default function TicketRoutingRuleDrawer({
         confirmTestId="routing-rule-delete-confirm"
         isLoading={saving}
       />
-    </section>
+      {discardDialog}
+    </>
   );
 }

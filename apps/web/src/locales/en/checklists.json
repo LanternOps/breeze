@@ -59,6 +59,7 @@
     "instructions": "Internal instructions",
     "instructionsHint": "Internal — never shown to the customer.",
     "isActive": "Active",
+    "inactive": "Inactive",
     "inactiveHint": "Inactive templates stay linked where they are already used but stop appearing in pickers.",
     "steps": "Steps",
     "addStep": "Add a step",
@@ -68,6 +69,9 @@
     "save": "Save",
     "cancel": "Cancel",
     "delete": "Delete",
+    "deleteTitle": "Delete checklist template?",
+    "deleteMessage": "“{{name}}” and its steps are deleted. Checklists already on tickets stay. It can't be undone.",
+    "deleteStepMessage": "“{{step}}” is removed from the template “{{template}}”. Checklists already on tickets keep it. It can't be undone.",
     "apply": "Apply template",
     "applyCta": "Apply",
     "choosePlaceholder": "Choose a template",
@@ -86,6 +90,15 @@
     },
     "duplicate": "Duplicate",
     "duplicateSuccess": "Duplicated as “{{name}}”.",
+    "toast": {
+      "created": "Template created",
+      "saved": "Template saved",
+      "deleted": "Template deleted",
+      "stepAdded": "Step added",
+      "stepSaved": "Step saved",
+      "stepDeleted": "Step deleted",
+      "orderSaved": "Order saved"
+    },
     "saveAs": {
       "cta": "Save as template",
       "name": "Template name",
