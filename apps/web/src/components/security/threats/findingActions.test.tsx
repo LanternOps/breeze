@@ -7,7 +7,7 @@ import { useAuthStore } from '@/stores/auth';
 import { useOrgStore } from '@/stores/orgStore';
 import { ObjectList } from '../../shared/list/ObjectList';
 import type { ListSource } from '../../shared/list/types';
-import { claimThreatRequests, releaseThreatRequests, threatRequestKey } from '../threatRequests';
+import { claimThreatRequests, releaseThreatRequests, s1RequestKey, threatRequestKey } from '../threatRequests';
 import { findingBlockReason } from './findingLabels';
 import { _forgetSentActionsForTests, useFindingActions, type FindingActions } from './findingActions';
 import type { SendResult } from './sendFindingActions';
@@ -236,6 +236,60 @@ describe('the question', () => {
     expect(send.mock.calls).toEqual([['quarantine', rows]]);
   });
 
+  const CHANGED = 'It changed after you were asked. Look at it again.';
+  const blocked: Partial<FindingRow> = { actions: [{ name: 'quarantine', blocked: 'closed' }] };
+  it.each<[string, Partial<FindingRow>]>([
+    ['another device', { device: device(9) }],
+    ['no device', { device: null }],
+    ['another organization', { orgId: 'org-other' }],
+    ['the action is blocked', blocked],
+    ['the action is gone', { actions: [] }],
+  ])('a finding that changed after the question is not sent, and is told: %s', async (_name, over) => {
+    const row = s1(1);
+    show([row]);
+    await ask('quarantine', [row.key]);
+    act(() => readAgain([s1(1, over)]));
+    await confirm();
+    expect(send.mock.calls.flatMap(([, rows]) => rows as FindingRow[])).toEqual([]);
+    expect(showToast.mock.calls).toEqual([[expect.objectContaining({ type: 'warning', detail: `${CHANGED} (“Threat 1” on pc-01)` })]]);
+    // Nothing went out, so nothing is held.
+    expect(hook.pendingOf(row.key)).toBeNull();
+    expect(onChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it('one changed row among three: the others are sent as they were read', async () => {
+    const rows = [breeze(1), s1(2), s1(3)];
+    show(rows);
+    await ask('quarantine', rows.map(({ key }) => key));
+    act(() => readAgain([breeze(1), s1(2, { device: device(9) }), s1(3)]));
+    await confirm();
+    expect(send.mock.calls).toEqual([['quarantine', [rows[0], rows[2]]]]);
+    expect(showToast.mock.calls).toEqual([[expect.objectContaining({
+      type: 'warning', message: 'Quarantine: request accepted for 2 of 3 threats', detail: `${CHANGED} (“Threat 2” on pc-02)`,
+    })]]);
+  });
+
+  it('a finding that no place shows any more is sent as it was read', async () => {
+    const row = s1(1);
+    show([row]);
+    await ask('quarantine', [row.key]);
+    act(() => readAgain([breeze(7)]));
+    known.delete(row.key);
+    await confirm();
+    expect(send.mock.calls).toEqual([['quarantine', [row]]]);
+  });
+
+  it('a change that only the drawer shows counts as well', async () => {
+    const row = s1(1);
+    show([row]);
+    await ask('quarantine', [row.key]);
+    const drawer = render(<Probe row={s1(1, { device: device(9) })} />);
+    await confirm();
+    expect(send.mock.calls.flatMap(([, rows]) => rows as FindingRow[])).toEqual([]);
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ detail: expect.stringContaining(CHANGED) }));
+    drawer.unmount();
+  });
+
   it('a double click on Confirm sends once', async () => {
     const row = breeze(1);
     show([row]);
@@ -290,6 +344,20 @@ describe('the result', () => {
     expect(report).toHaveTextContent('No activity id');
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(screen.queryByTestId('threat-action-report')).toBeNull();
+  });
+
+  it('names the organization beside the toast when the rows belong to more than one', async () => {
+    const org = (n: number) => ({ orgId: `org-${n}`, orgName: `Example ${n}` });
+    const rows = [1, 2].map((n) => breeze(n, { title: 'Same', device: { ...device(n), hostname: 'pc' }, ...org(n) }));
+    // The sent row counts as well: only one of the two is told.
+    send.mockResolvedValue({ sent: [rows[0]!.key], refused: [{ key: rows[1]!.key, reason: 'Not yours' }], notSent: [] });
+    show(rows);
+    await ask('quarantine', rows.map(({ key }) => key));
+    await confirm();
+    const toast = showToast.mock.calls[0]![0];
+    expect(toast.detail).toBe('Not yours (“Same” on pc)');
+    act(() => toast.action.onClick());
+    expect(within(screen.getByTestId('threat-action-report')).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['“Same” on pc, organization Example 2']);
   });
 
   it('a long name is shortened in the toast, whose buttons it would push off a phone, and whole beside it', async () => {
@@ -437,6 +505,19 @@ describe('not twice', () => {
     expect(verdict('quarantine', row)).toEqual({ reason: 'A request for this threat is still being sent' });
     act(() => releaseThreatRequests([threatRequestKey(row.id)]));
     expect(verdict('quarantine', row)).toBe(true);
+  });
+
+  it('a request for the finding holds a SentinelOne row, also one that was sent for another device', () => {
+    const row = s1(1);
+    show([row]);
+    const own = s1RequestKey({ id: row.id, deviceId: null });
+    act(() => { claimThreatRequests([own]); });
+    expect(verdict('quarantine', row)).toEqual({ reason: 'A request for this threat is still being sent' });
+    act(() => releaseThreatRequests([own]));
+    const ofDevice = s1RequestKey({ id: row.id, deviceId: row.device!.id });
+    act(() => { claimThreatRequests([ofDevice]); });
+    expect(verdict('quarantine', row)).toEqual({ reason: 'A request for this device is still being sent' });
+    act(() => releaseThreatRequests([ofDevice]));
   });
 
   it('what the drawer sent, the list knows, also when the two read the row at different times', async () => {

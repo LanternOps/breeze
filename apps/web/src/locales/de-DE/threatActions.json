@@ -8,7 +8,8 @@
     "noAnswer": "Es kam keine Antwort",
     "unclear": "{{reason}} – die Anforderung wurde möglicherweise gesendet",
     "notStarted": "Die Anforderung konnte nicht gesendet werden. Versuchen Sie es gleich noch einmal.",
-    "unmatched": "Breeze hat diese Bedrohung im verbundenen SentinelOne-Konto nicht gefunden"
+    "unmatched": "Breeze hat diese Bedrohung im verbundenen SentinelOne-Konto nicht gefunden",
+    "changed": "Sie hat sich nach der Rückfrage geändert. Sehen Sie sie sich noch einmal an."
   },
   "held": {
     "sent": "Bereits gesendet. Wenn sich auf dem Gerät nichts ändert, laden Sie die Seite neu, um es erneut zu senden.",

@@ -13,7 +13,7 @@ import { ThreatActionDialog, threatActionLabel, type ThreatActionKind, type Thre
 import { useThreatRequests } from '../threatRequests';
 import { findingSourceLabel } from './findingLabels';
 import {
-  findingActionVerdict, findingInFlightReason, findingRequestKey, hasFindingAction, sendFindingAction, type SendResult,
+  findingActionVerdict, findingInFlightReason, hasFindingAction, sendFindingAction, type SendResult,
 } from './sendFindingActions';
 
 export interface FindingActionsOptions {
@@ -69,13 +69,20 @@ function subscribe(listener: () => void) {
   return () => { listeners.delete(listener); };
 }
 
+/** The finding as each list and drawer has it now. */
+const shownNow = (key: FindingKey): FindingRow[] => [...readers].flatMap((reader) => reader.current.rowOf(key) ?? []);
+
 /** Asked before the first request: a device can answer while the others still wait for theirs. */
 function wordsBefore(rows: FindingRow[]): ReadonlyMap<FindingKey, ReadonlySet<string>> {
-  return new Map(rows.map((row) => {
-    const shown = [...readers].flatMap((reader) => reader.current.rowOf(row.key) ?? []);
-    return [row.key, new Set([row, ...shown].map(wordOf))];
-  }));
+  return new Map(rows.map((row) => [row.key, new Set([row, ...shownNow(row.key)].map(wordOf))]));
 }
+
+/** Whether a place shows the finding now as something else than the person was asked about. */
+const changedSince = (action: SentAction, asked: FindingRow): boolean =>
+  shownNow(asked.key).some((now) =>
+    (now.device?.id ?? null) !== (asked.device?.id ?? null)
+    || now.orgId !== asked.orgId
+    || findingActionVerdict(action, now) !== true);
 
 function rememberSent(action: SentAction, words: ReadonlyMap<FindingKey, ReadonlySet<string>>, { sent, refused }: SendResult) {
   const next = new Map(sentEntries);
@@ -179,7 +186,7 @@ export function useFindingActions(options: FindingActionsOptions): FindingAction
   // Not while another place still shows it as it was.
   useEffect(() => {
     const moved = (key: FindingKey, entry: SentEntry) => {
-      const shown = [...readers].flatMap((reader) => reader.current.rowOf(key) ?? []);
+      const shown = shownNow(key);
       return shown.length > 0 && !shown.some((row) => entry.words.has(wordOf(row)));
     };
     if (![...sentEntries].some(([key, list]) => list.some((entry) => moved(key, entry)))) return;
@@ -199,18 +206,21 @@ export function useFindingActions(options: FindingActionsOptions): FindingAction
     const row = options.rowOf(given.key) ?? given;
     const verdict = findingActionVerdict(action, row);
     if (verdict !== true) return verdict;
-    if (inFlight.has(findingRequestKey(row))) return { reason: findingInFlightReason(row) };
-    const reason = heldReason(action, row);
+    const reason = findingInFlightReason(row, (key) => inFlight.has(key)) ?? heldReason(action, row);
     return reason === null ? true : { reason };
   };
 
   const tell = (action: SentAction, rows: FindingRow[], { sent, refused, notSent, warnings = [] }: SendResult) => {
     const label = threatActionLabel(tSecurity, action);
-    const nameOf = (key: FindingKey, fit: (name: string) => string): string => {
+    const severalOrgs = new Set(rows.map((row) => row.orgId)).size > 1;
+    const nameOf = (key: FindingKey, fit: (name: string) => string, organization?: 'organization'): string => {
       const row = rows.find((each) => each.key === key);
       if (!row) return key;
       const device = deviceDisplayLabel(row.device?.displayName, row.device?.hostname, t('security:threatActionDialog.unknownDevice'));
-      return t('security:threatActionDialog.target', { threat: fit(row.title), device: fit(device) });
+      const names = { threat: fit(row.title), device: fit(device) };
+      return organization && severalOrgs
+        ? t('security:threatActionDialog.targetInOrganization', { ...names, organization: fit(row.orgName) })
+        : t('security:threatActionDialog.target', names);
     };
     // Those that somebody has to look after come first: a toast shows only three lines.
     const unclearFirst = [...refused.filter((each) => each.mayHaveHappened), ...refused.filter((each) => !each.mayHaveHappened), ...notSent];
@@ -231,7 +241,7 @@ export function useFindingActions(options: FindingActionsOptions): FindingAction
       showToast({ type: 'success', message });
       return;
     }
-    const whole: Report = { message, groups: [...groups].map(([reason, all]) => [reason, all.map((key) => nameOf(key, String))]), warnings };
+    const whole: Report = { message, groups: [...groups].map(([reason, all]) => [reason, all.map((key) => nameOf(key, String, 'organization'))]), warnings };
     showToast({
       type: 'warning',
       message,
@@ -245,7 +255,7 @@ export function useFindingActions(options: FindingActionsOptions): FindingAction
   const send = async ({ action, rows }: Question) => {
     // Another question, such as the drawer's, can have been answered since this one was asked.
     const held = rows.flatMap((row) => {
-      const reason = heldReason(action, row);
+      const reason = heldReason(action, row) ?? (changedSince(action, row) ? t('threatActions:send.changed') : null);
       return reason === null ? [] : [{ key: row.key, reason }];
     });
     const heldKeys = new Set(held.map(({ key }) => key));

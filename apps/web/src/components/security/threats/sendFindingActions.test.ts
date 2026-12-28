@@ -40,7 +40,7 @@ vi.mock('@/stores/auth', async (importOriginal) => ({
 }));
 
 const reply = (status: number, body: unknown) => ({ ok: status < 400, status, json: async () => body });
-const fine = (call: Call) => reply(200, call.body ? { data: { unmatchedThreatIds: [] } } : { data: {} });
+const fine = (call: Call) => reply(200, { data: call.body ? { unmatchedThreatIds: [] } : { id: call.path.split('/').at(-2) } });
 const answer = (to: (call: Call) => unknown) => { server.answer = (call) => to(call as Call); };
 
 const uuid = (letter: string, n: number) => `${letter}0000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
@@ -201,6 +201,21 @@ describe('what the server says', () => {
     });
   });
 
+  it.each([
+    ['an empty body', () => { throw new SyntaxError('Unexpected end of JSON input'); }],
+    ['a page of HTML', () => { throw new SyntaxError('Unexpected token <'); }],
+    ['no data', () => ({})],
+    ['no id', () => ({ data: {} })],
+    ['another id', () => ({ data: { id: uuid('b', 9) } })],
+  ])('a success of Breeze that does not name the finding may have been sent, and does not stop the others: %s', async (_name, body) => {
+    const rows = [breeze(1), breeze(2)];
+    answer((call) => (calls.length === 1 ? { ok: true, status: 200, json: async () => body() } : fine(call)));
+    expect(await sendFindingAction('quarantine', rows)).toEqual({
+      sent: [rows[1]!.key], notSent: [],
+      refused: [{ key: rows[0]!.key, reason: 'No answer came – the request may have been sent', mayHaveHappened: true }],
+    });
+  });
+
   it('a 200 that says it failed is a refusal', async () => {
     answer(() => reply(200, { success: false, error: 'No' }));
     const rows = [breeze(1), s1(2)];
@@ -311,6 +326,16 @@ describe('one request at a time', () => {
     go();
     expect((await first).sent).toEqual(keys(rows));
     expect(calls).toHaveLength(2);
+  });
+
+  it('two readings of one finding with two devices, sent at once: one request', async () => {
+    const [inList, inDrawer] = [s1(1), s1(1, { device: device(2) })];
+    const [first, second] = await Promise.all([sendFindingAction('quarantine', [inList]), sendFindingAction('quarantine', [inDrawer])]);
+    expect(calls.map((call) => call.body!.threatIds)).toEqual([[inList.id]]);
+    expect(first.sent).toEqual([inList.key]);
+    expect(second).toEqual({ sent: [], refused: [], notSent: [{ key: inList.key, reason: 'A request for this threat is still being sent' }] });
+    // Both holds of both callers have ended.
+    for (const deviceId of [inList.device!.id, inDrawer.device!.id, null]) expect(hasThreatRequest(s1RequestKey({ id: inList.id, deviceId }))).toBe(false);
   });
 
   it('holds every row until the whole batch is done', async () => {

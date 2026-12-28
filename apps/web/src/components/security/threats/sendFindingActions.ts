@@ -47,13 +47,20 @@ export function findingActionVerdict(action: FindingActionName, row: FindingRow)
   return offered.blocked ? { reason: findingBlockReason(offered.blocked, row.source, i18n.t) } : true;
 }
 
-/** The name of the row in `threatRequests`: a request from any list or panel holds it. */
+/** What takes one request at a time: the device of a SentinelOne row, else the finding. */
 export const findingRequestKey = (row: FindingRow): string =>
   row.kind === 's1' ? s1RequestKey({ id: row.id, deviceId: row.device?.id ?? null }) : threatRequestKey(row.id);
 
-/** Why a row waits while a request for it, or for its device, is on its way. */
-export const findingInFlightReason = (row: FindingRow): string =>
-  row.kind === 's1' ? i18n.t('security:threatActionDialog.deviceInFlight') : i18n.t('security:threatActionDialog.threatInFlight');
+/** The finding itself, whichever device a reading of it names. */
+const ownRequestKey = (row: FindingRow): string =>
+  row.kind === 's1' ? s1RequestKey({ id: row.id, deviceId: null }) : threatRequestKey(row.id);
+
+/** Why a row waits while a request for it, or for its device, is on its way; null when it does not. */
+export function findingInFlightReason(row: FindingRow, isTaken: (key: string) => boolean): string | null {
+  const [own, whole] = [ownRequestKey(row), findingRequestKey(row)];
+  if (whole !== own && isTaken(whole)) return i18n.t('security:threatActionDialog.deviceInFlight');
+  return isTaken(own) ? i18n.t('security:threatActionDialog.threatInFlight') : null;
+}
 
 function groupBy(rows: FindingRow[], of: (row: FindingRow) => string): Map<string, FindingRow[]> {
   const groups = new Map<string, FindingRow[]>();
@@ -92,11 +99,12 @@ function requestsFor(action: FindingActionName, rows: FindingRow[]): Request[] {
   const breeze = rows.filter((row) => row.kind === 'breeze').map((row): Request => ({
     rows: [row],
     async send(listeners) {
-      await runAction({
+      const answer = await runAction<{ data?: { id?: unknown } | null } | null>({
         ...quiet(),
         request: () => fetchWithAuth(`/security/threats/${row.id}/${action}`, { method: 'POST', orgIdOverride: row.orgId, ...listeners }),
       });
-      return { unmatched: [], warnings: [] };
+      // The route names the threat that it queued the command for: another answer is not its word.
+      return { unmatched: answer?.data?.id === row.id ? [] : null, warnings: [] };
     },
   }));
   const byOrg = groupBy(rows.filter((row) => row.kind === 's1'), (row) => row.orgId);
@@ -122,11 +130,14 @@ export async function sendFindingAction(action: FindingActionName, rows: Finding
     else result.notSent.push({ key: row.key, reason: verdict.reason });
   }
 
-  const held = claimThreatRequests([...new Set(able.map(findingRequestKey))]);
+  // The finding as well as its device: another place can have read the same finding with another device.
+  const held = claimThreatRequests([...new Set(able.flatMap((row) => [ownRequestKey(row), findingRequestKey(row)]))]);
   try {
-    const free = able.filter((row) => held.has(findingRequestKey(row)));
+    const free: FindingRow[] = [];
     for (const row of able) {
-      if (!held.has(findingRequestKey(row))) result.notSent.push({ key: row.key, reason: findingInFlightReason(row) });
+      const reason = findingInFlightReason(row, (key) => !held.has(key));
+      if (reason === null) free.push(row);
+      else result.notSent.push({ key: row.key, reason });
     }
 
     let stopped = false;
