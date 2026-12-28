@@ -2,6 +2,7 @@ import DeliveryRuleSetPreview from './delivery/DeliveryRuleSetPreview';
 import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import AlertsTabStrip from './AlertsTabStrip';
+import { TabIntro } from '../shared/TabIntro';
 import type { NotificationChannel } from './NotificationChannelList';
 import ChannelsSection from './delivery/ChannelsSection';
 import RoutingSection from './delivery/RoutingSection';
@@ -46,15 +47,14 @@ export default function DeliveryPage() {
     </section>;
   };
   // One refusal for the page, not the same one three times.
-  if ([channels, routing, policies].every(resource => resource.error?.kind === 'forbidden')) return <div className="space-y-8">
+  if ([channels, routing, policies].every(resource => resource.error?.kind === 'forbidden')) return <div className="space-y-6">
     <AlertsTabStrip currentPath="/alerts/delivery" />
-    <h1 className="text-xl font-semibold tracking-tight">{t('deliveryPage.title')}</h1>
     <AccessDenied testId="delivery-denied" />
   </div>;
-  return <div className="space-y-8">
+  return <div className="space-y-6">
     <AlertsTabStrip currentPath="/alerts/delivery" />
-    <div><h1 className="text-xl font-semibold tracking-tight">{t('deliveryPage.title')}</h1><p className="text-muted-foreground">{t('deliveryPage.subtitle')}</p></div>
-    <StateRegion label={t('deliveryPage.sections.channels')} className="space-y-8">
+    <TabIntro>{t('deliveryPage.subtitle')}</TabIntro>
+    <StateRegion label={t('deliveryPage.sections.channels')} className="space-y-6">
     {state(channels, 'channels')}
     {channels.status === 'success' && <>
       <ChannelsSection {...props} channels={channels.data} />

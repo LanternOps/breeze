@@ -21,6 +21,12 @@
     "pendingApprovals": "{{count}} approvazioni in attesa",
     "pendingApprovals_one": "{{count}} approvazione in attesa",
     "pendingApprovals_other": "{{count}} approvazioni in attesa",
+    "activeAlerts": "{{shown}} avvisi attivi",
+    "activeAlerts_one": "{{shown}} avviso attivo",
+    "activeAlerts_other": "{{shown}} avvisi attivi",
+    "myOpenTickets": "{{shown}} ticket aperti assegnati a te",
+    "myOpenTickets_one": "{{shown}} ticket aperto assegnato a te",
+    "myOpenTickets_other": "{{shown}} ticket aperti assegnati a te",
     "tickets": "Ticket",
     "incidents": "Risposta di sicurezza",
     "remoteAccess": "Accesso remoto",
@@ -972,7 +978,9 @@
       "pinSaveFailed": "Impossibile salvare le pagine fissate",
       "containsCurrentPage": "Contiene la pagina corrente",
       "pinHint": "Punta una pagina qui sotto per fissarla.",
-      "approvalsUnknown": "Impossibile verificare le approvazioni"
+      "approvalsUnknown": "Impossibile verificare le approvazioni",
+      "alertsUnknown": "Impossibile verificare gli avvisi",
+      "ticketsUnknown": "Impossibile verificare i ticket"
     },
     "orgRequired": {
       "title": "Seleziona un'organizzazione",
