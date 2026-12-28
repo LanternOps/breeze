@@ -84,6 +84,12 @@ describe('the numbers above the deployments', () => {
     expect(screen.queryByTestId('deployment-summary-cards')).toBeNull();
   });
 
+  it('are shown at once for one organization, also before the account is known', async () => {
+    fleet.value = { eligible: false, active: false, pending: true };
+    render(<DeploymentSummaryCards />);
+    expect(await screen.findByTestId('deployment-summary-cards')).toBeInTheDocument();
+  });
+
   it('marks the number whose deployments the list shows', async () => {
     render(<DeploymentSummaryCards />);
     const card = await screen.findByTestId('deployment-summary-pending');
