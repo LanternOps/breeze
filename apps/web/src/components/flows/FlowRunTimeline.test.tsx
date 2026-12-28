@@ -292,9 +292,9 @@ describe('FlowRunTimeline', () => {
       url.startsWith('/scripts') ? json({ data: [{ id: SCRIPT, name: 'Clear temp files' }] })
         : url.startsWith('/devices/options') ? json({ data: [1, 2, 3].map((n) => ({ id: dev(n), hostname: `PC-${n}` })) })
           : json({ data: [] }));
-    const open = async (renderedInput: unknown, output: unknown, tool = 'run_script_on_targets') => {
+    const open = async (renderedInput: unknown, output: unknown, tool = 'run_script_on_targets', items: unknown[] = []) => {
       api.getFlowRunStep.mockResolvedValue({ ...(row() as object), renderedInput, output });
-      render(<FlowRunTimeline runId="r1" orgId="org-1" definition={definition} steps={[row({ status: 'completed', tool })]} />);
+      render(<FlowRunTimeline runId="r1" orgId="org-1" definition={definition} steps={[row({ status: 'completed', tool }), ...items] as never} />);
       await userEvent.setup().click(screen.getByTestId('flow-run-step-toggle-row-list'));
       return screen.findByTestId('flow-run-step-body-row-list');
     };
@@ -322,6 +322,47 @@ describe('FlowRunTimeline', () => {
       expect(within(shown).getByTestId('flow-run-step-devices-failed').textContent).toBe('Could not be sent to:PC-2');
       expect(within(shown).getByTestId('flow-run-step-devices-skipped').textContent).toBe('Skipped, offline:PC-3');
       expect(within(shown).queryByTestId('flow-run-step-devices-all')).toBeNull();
+    });
+
+    const item = (itemIndex: number, status: string) => row({ id: `item-${itemIndex}`, itemIndex, status, tool: 'run_script_on_targets' });
+
+    // The server counts a device in a maintenance window as succeeded; only its own row, at its place in the set, says skipped.
+    it('that a maintenance window left out are not said to have got the script', async () => {
+      names();
+      const shown = await open(
+        { scriptId: SCRIPT, deviceIds: [dev(1), dev(2), dev(3)] },
+        { dispatchedDeviceIds: [dev(1), dev(2), dev(3)], succeededDeviceIds: [dev(1), dev(2)], failedDeviceIds: [dev(3)], skippedOfflineDeviceIds: [dev(3)], count: 3 },
+        'run_script_on_targets', [item(0, 'completed'), item(1, 'skipped'), item(2, 'skipped')],
+      );
+      await waitFor(() => expect(within(shown).getByTestId('flow-run-step-devices-sent').textContent).toBe('Sent to:PC-1'));
+      expect(within(shown).getByTestId('flow-run-step-devices-leftOut').textContent).toBe('Left out, maintenance window:PC-2');
+      expect(within(shown).getByTestId('flow-run-step-devices-skipped').textContent).toBe('Skipped, offline:PC-3');
+    });
+
+    it('of a run cancelled in between: which one was left out is not known, and not claimed', async () => {
+      names();
+      const shown = await open(
+        { scriptId: SCRIPT },
+        { dispatchedDeviceIds: [dev(1), dev(3)], succeededDeviceIds: [dev(1), dev(3)], failedDeviceIds: [], skippedOfflineDeviceIds: [], count: 3 },
+        'run_script_on_targets', [item(0, 'completed'), item(2, 'skipped')],
+      );
+      await waitFor(() => expect(within(shown).getByTestId('flow-run-step-devices-sentOrLeftOut').textContent).toBe('Sent to, or left out for a maintenance window:PC-1PC-3'));
+      expect(within(shown).queryByTestId('flow-run-step-devices-sent')).toBeNull();
+    });
+
+    it.each([['skipped', 'leftOut'], ['skipped_offline', 'skipped'], ['failed', 'failed'], ['queued', 'sent']])(
+      'the row of one device with the outcome %s says so', async (outcome, group) => {
+        names();
+        const shown = await open({ scriptId: SCRIPT, deviceId: dev(1) }, { deviceId: dev(1), outcome });
+        await waitFor(() => expect(within(shown).getByTestId(`flow-run-step-devices-${group}`).textContent).toContain('PC-1'));
+        expect(within(shown).queryByTestId('flow-run-step-devices-all')).toBeNull();
+      });
+
+    it.each(['resolve_targets', 'run_script_on_targets'])('an empty result of %s is none, not the devices that were asked for', async (tool) => {
+      names();
+      const shown = await open({ deviceIds: [dev(1)] }, { dispatchedDeviceIds: [], succeededDeviceIds: [], failedDeviceIds: [], skippedOfflineDeviceIds: [], count: 0 }, tool);
+      expect(within(shown).getByTestId('flow-run-step-devices-all').textContent).toBe('Devices:None');
+      expect(within(shown).queryByTestId('device-record-link')).toBeNull();
     });
 
     it('of a step that only finds devices are not said to have got anything', async () => {

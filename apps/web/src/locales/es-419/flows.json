@@ -122,7 +122,8 @@
       "create_alert": "Generar una alerta"
     },
     "notify": {
-      "channel": "Canal: {{channel}}"
+      "channel": "Canal: {{channel}}",
+      "chooseScope": "(elija {{scope}} en el encabezado para abrirlo)"
     },
     "http": {
       "request": "{{method}} {{origin}}",
@@ -320,18 +321,20 @@
       "message": "La ejecución para {{org}} se detiene y no se puede continuar. Lo que hicieron sus pasos no se deshace.",
       "done": "Ya terminados",
       "underWay": "En curso",
-      "notStarted": "No comenzarán",
+      "notStarted": "Aún no iniciados",
       "none": "Ninguno",
       "mayFinish": "Es posible que lo que este paso hace ahora aún termine.",
       "requestWithdrawn": "Si su solicitud de aprobación sigue abierta, se retira. Una acción ya aprobada aún puede terminar.",
-      "keep": "Mantener la ejecución"
+      "keep": "Mantener la ejecución",
+      "meanwhile": "Un paso puede comenzar o terminar antes de que la ejecución se detenga.",
+      "requested": "Cancelación solicitada. La ejecución aún no está cancelada."
     },
     "again": {
       "button": "Iniciar de nuevo",
       "hint": "Inicia una nueva ejecución del flujo tal como está ahora. Esta ejecución queda como está.",
-      "hintOrg": "Esta ejecución era para {{org}}: revise la organización antes de iniciar.",
       "hintInputs": "Las entradas se ingresan de nuevo.",
-      "readFailed": "No se pudo comprobar si este flujo se puede iniciar de nuevo."
+      "readFailed": "No se pudo comprobar si este flujo se puede iniciar de nuevo.",
+      "orgUnavailable": "La organización de la ejecución anterior no está disponible. Elija la organización para la nueva ejecución."
     },
     "error": {
       "step_failed": "Un paso falló.",
@@ -388,9 +391,12 @@
           "all": "Dispositivos:",
           "sent": "Enviado a:",
           "failed": "No se pudo enviar a:",
-          "skipped": "Omitidos, sin conexión:"
+          "skipped": "Omitidos, sin conexión:",
+          "leftOut": "Omitidos, ventana de mantenimiento:",
+          "sentOrLeftOut": "Enviado a, u omitidos por una ventana de mantenimiento:"
         },
-        "more": "y {{number}} más; consulte los datos de abajo"
+        "more": "y {{number}} más; consulte los datos de abajo",
+        "none": "Ninguno"
       },
       "truncated": "La salida se acortó porque era demasiado grande.",
       "notReached": "No alcanzado",
@@ -433,7 +439,8 @@
     "runCancelled": "Ejecución cancelada",
     "draftSaved": "Borrador guardado",
     "draftDeleted": "Borrador eliminado",
-    "saved": "Flujo guardado"
+    "saved": "Flujo guardado",
+    "cancelRequested": "Cancelación solicitada"
   },
   "disable": {
     "title_one": "Desactivar flujo",

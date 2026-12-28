@@ -92,7 +92,7 @@ Event flows react to platform events whatever caused them. An alert resolved by 
 
 ## The flow page
 
-The **Overview** tab shows each schedule in words with its time zone, for example "daily 02:00 (UTC)" or "Every Monday and Wednesday at 09:00 and 17:00 (UTC)". A schedule on day 29, 30 or 31 says that months without that day are left out. A schedule that has no short wording is shown as its cron expression. A step that runs one library script links to that script. A step that sends a notice links to its channel, which opens on the delivery page. With **All organizations** selected in the header, that page lists only your partner-wide channels: select an organization to open one of its own channels. If you can't open a script or a channel, you see its ID as plain text.
+The **Overview** tab shows each schedule in words with its time zone, for example "daily 02:00 (UTC)" or "Every Monday and Wednesday at 09:00 and 17:00 (UTC)". A schedule on day 29, 30 or 31 says that months without that day are left out. A schedule that has no short wording is shown as its cron expression. A step that runs one library script links to that script. A step that sends a notice links to its channel, which opens on the delivery page. That page opens a channel of one organization only when that organization is selected in the header, and a partner-wide channel only with **All organizations** selected. Otherwise you see the channel's name and what to select. If you can't open a script or a channel, you see its ID as plain text.
 
 The **Runs** tab lists the runs of the flow, newest first, with the number of all runs that match the filter. **Load more** adds the next 50.
 
@@ -337,8 +337,8 @@ A for-each normally processes items one at a time. Set `forEach.concurrency` abo
 Open a run from the **Runs** tab to see its steps in order. **Show details** on a step shows its input and output, with links to the script and the devices it worked with. The opened steps are part of the address, so a link you share shows them open.
 
 - A run that waits for an approval links to that request.
-- **Cancel run** asks first. It says which steps are already over, which one is under way, and which will not start. What the steps have done is not undone.
-- **Start again** on a failed, cancelled or expired run starts a new run of the flow as it is now, through the same question as **Run now**. You enter the inputs again. The old run stays as it is.
+- **Cancel run** asks first. It says which steps are already over, which one is under way, and which have not started yet. A step may start or finish before the run stops, so the page shows **Cancellation requested** until the run is cancelled. What the steps have done is not undone.
+- **Start again** on a failed, cancelled or expired run starts a new run of the flow as it is now, through the same question as **Run now**. For a flow of all organizations it proposes the organization of the old run; if that one is not available, you choose. You enter the inputs again. The old run stays as it is.
 
 Cancelling and starting again need the `automations:write` permission.
 

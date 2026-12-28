@@ -31,6 +31,12 @@ export interface ConfirmDialogProps {
    * which repeats the usage counts) rather than just click Confirm.
    */
   dialogTestId?: string;
+  /**
+   * For a question with a long list: its text scrolls inside the dialog, so the
+   * buttons stay on a short screen. Not for content that opens over the dialog
+   * (a menu, a combobox): the scrolling part would cut it off.
+   */
+  scrollBody?: boolean;
   /** Optional extra content (e.g. a note field) rendered under the message. */
   children?: ReactNode;
 }
@@ -48,6 +54,7 @@ export function ConfirmDialog({
   confirmDisabled = false,
   confirmTestId,
   dialogTestId,
+  scrollBody = false,
   children,
 }: ConfirmDialogProps) {
   const { t } = useTranslation('common');
@@ -118,8 +125,13 @@ export function ConfirmDialog({
   }, [onConfirm, isLoading, title]);
 
   return (
-    <Dialog open={open} onClose={onClose} title={title} maxWidth="md" className="p-6">
-      <div className="flex gap-4" data-testid={dialogTestId}>
+    <Dialog open={open} onClose={onClose} title={title} maxWidth="md" className={scrollBody ? 'flex max-h-full flex-col p-6' : 'p-6'}>
+      <div
+        className={scrollBody ? 'flex min-h-0 gap-4 overflow-y-auto' : 'flex gap-4'}
+        data-testid={dialogTestId}
+        // Reached by Tab, so the keyboard scrolls it too.
+        {...(scrollBody ? { tabIndex: 0, role: 'group', 'aria-label': title } : {})}
+      >
         <div
           className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${
             variant === 'destructive' ? 'bg-destructive/10' : 'bg-warning/10'
@@ -132,13 +144,13 @@ export function ConfirmDialog({
             aria-hidden="true"
           />
         </div>
-        <div className="flex-1">
+        <div className={scrollBody ? 'min-w-0 flex-1' : 'flex-1'}>
           <h3 className="text-base font-semibold text-foreground">{title}</h3>
           <p className="mt-1 text-sm text-muted-foreground">{message}</p>
           {children != null && <div className="mt-4">{children}</div>}
         </div>
       </div>
-      <div className="mt-6 flex justify-end gap-3">
+      <div className={`mt-6 flex justify-end gap-3${scrollBody ? ' shrink-0' : ''}`}>
         <button
           type="button"
           onClick={isLoading ? undefined : onClose}

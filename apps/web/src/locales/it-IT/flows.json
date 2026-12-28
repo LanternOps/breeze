@@ -122,7 +122,8 @@
       "create_alert": "Genera un avviso"
     },
     "notify": {
-      "channel": "Canale: {{channel}}"
+      "channel": "Canale: {{channel}}",
+      "chooseScope": "(scegli {{scope}} nell’intestazione per aprirlo)"
     },
     "http": {
       "request": "{{method}} {{origin}}",
@@ -320,18 +321,20 @@
       "message": "L’esecuzione per {{org}} si ferma e non può essere ripresa. Ciò che i suoi passaggi hanno fatto non viene annullato.",
       "done": "Già terminati",
       "underWay": "In corso",
-      "notStarted": "Non inizieranno",
+      "notStarted": "Non ancora iniziati",
       "none": "Nessuno",
       "mayFinish": "Ciò che questo passaggio sta facendo può ancora terminare.",
       "requestWithdrawn": "Se la sua richiesta di approvazione è ancora aperta, viene ritirata. Un’azione già approvata può ancora terminare.",
-      "keep": "Mantieni l’esecuzione"
+      "keep": "Mantieni l’esecuzione",
+      "meanwhile": "Un passaggio può iniziare o terminare prima che l’esecuzione si fermi.",
+      "requested": "Annullamento richiesto. L’esecuzione non è ancora annullata."
     },
     "again": {
       "button": "Avvia di nuovo",
       "hint": "Avvia una nuova esecuzione del flusso così com’è ora. Questa esecuzione resta com’è.",
-      "hintOrg": "Questa esecuzione era per {{org}}: controlla l’organizzazione prima di avviare.",
       "hintInputs": "Gli input vanno inseriti di nuovo.",
-      "readFailed": "Impossibile verificare se questo flusso può essere avviato di nuovo."
+      "readFailed": "Impossibile verificare se questo flusso può essere avviato di nuovo.",
+      "orgUnavailable": "L’organizzazione dell’esecuzione precedente non è disponibile. Scegli l’organizzazione per la nuova esecuzione."
     },
     "error": {
       "step_failed": "Un passaggio non è riuscito.",
@@ -388,9 +391,12 @@
           "all": "Dispositivi:",
           "sent": "Inviato a:",
           "failed": "Impossibile inviare a:",
-          "skipped": "Saltati, offline:"
+          "skipped": "Saltati, offline:",
+          "leftOut": "Esclusi, finestra di manutenzione:",
+          "sentOrLeftOut": "Inviato a, o esclusi per una finestra di manutenzione:"
         },
-        "more": "e altri {{number}}, vedi i dati qui sotto"
+        "more": "e altri {{number}}, vedi i dati qui sotto",
+        "none": "Nessuno"
       },
       "truncated": "Il risultato è stato accorciato perché troppo grande.",
       "notReached": "Non raggiunto",
@@ -433,7 +439,8 @@
     "runCancelled": "Esecuzione annullata",
     "draftSaved": "Bozza salvata",
     "draftDeleted": "Bozza eliminata",
-    "saved": "Flusso salvato"
+    "saved": "Flusso salvato",
+    "cancelRequested": "Annullamento richiesto"
   },
   "disable": {
     "title_one": "Disattiva flusso",

@@ -22,7 +22,7 @@ function endOf(rows: FlowRunDetailDto['steps']): StepStatus | null {
   return WORST_FIRST.find((status) => ends.has(status)) ?? null;
 }
 
-/** What a cancel finds: the steps that are over, the one it interrupts, and those that it keeps from starting. */
+/** What a cancel finds: the steps that are over, the one under way, and those that had not started when the run was last read. */
 export function stepsByProgress(run: Pick<FlowRunDetailDto, 'definition' | 'steps' | 'status' | 'currentStepId'>): Record<Progress, CancelStep[]> {
   const result: Record<Progress, CancelStep[]> = { done: [], underWay: [], notStarted: [] };
   const { steps } = run.definition;
@@ -59,7 +59,7 @@ export function FlowRunCancelDialog({ run, orgName, busy, onClose, onConfirm }: 
       <h4 className="font-medium">{t(/* i18n-dynamic */ `runDetail.cancel.${progress}`)}</h4>
       {steps[progress].length > 0
         ? (
-          <ul className="max-h-32 list-disc overflow-y-auto pl-5 text-xs">
+          <ul className="list-disc pl-5 text-xs">
             {steps[progress].map(({ id, ended }) => (
               <li key={id} className="wrap-break-word">
                 <span className="font-mono">{id}</span>
@@ -78,6 +78,7 @@ export function FlowRunCancelDialog({ run, orgName, busy, onClose, onConfirm }: 
       onClose={onClose}
       onConfirm={onConfirm}
       isLoading={busy}
+      scrollBody
       dialogTestId="flow-run-cancel-question"
       confirmTestId="flow-run-cancel-confirm"
       title={t('runDetail.cancel.title', { flow: run.flowName })}
@@ -93,6 +94,7 @@ export function FlowRunCancelDialog({ run, orgName, busy, onClose, onConfirm }: 
           run.status === 'running' ? t('runDetail.cancel.mayFinish') : run.status === 'awaiting_approval' ? t('runDetail.cancel.requestWithdrawn') : undefined,
         )}
         {part('notStarted', 'flow-run-cancel-not-started')}
+        <p className="text-xs text-muted-foreground">{t('runDetail.cancel.meanwhile')}</p>
       </div>
     </ConfirmDialog>
   );

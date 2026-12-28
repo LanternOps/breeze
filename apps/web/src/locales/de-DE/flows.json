@@ -122,7 +122,8 @@
       "create_alert": "Warnung auslösen"
     },
     "notify": {
-      "channel": "Kanal: {{channel}}"
+      "channel": "Kanal: {{channel}}",
+      "chooseScope": "(zum Öffnen in der Kopfzeile {{scope}} wählen)"
     },
     "http": {
       "request": "{{method}} {{origin}}",
@@ -320,18 +321,20 @@
       "message": "Die Ausführung für {{org}} wird beendet und kann nicht fortgesetzt werden. Was ihre Schritte getan haben, wird nicht rückgängig gemacht.",
       "done": "Bereits beendet",
       "underWay": "Gerade in Arbeit",
-      "notStarted": "Startet nicht mehr",
+      "notStarted": "Noch nicht gestartet",
       "none": "Keine",
       "mayFinish": "Was dieser Schritt gerade tut, kann noch zu Ende laufen.",
       "requestWithdrawn": "Ist die Freigabeanfrage noch offen, wird sie zurückgezogen. Eine bereits freigegebene Aktion kann noch zu Ende laufen.",
-      "keep": "Ausführung behalten"
+      "keep": "Ausführung behalten",
+      "meanwhile": "Ein Schritt kann noch starten oder enden, bevor die Ausführung anhält.",
+      "requested": "Abbruch angefordert. Die Ausführung ist noch nicht abgebrochen."
     },
     "again": {
       "button": "Erneut starten",
       "hint": "Startet eine neue Ausführung des Ablaufs in seiner jetzigen Form. Diese Ausführung bleibt unverändert.",
-      "hintOrg": "Diese Ausführung war für {{org}}: Prüfen Sie die Organisation, bevor Sie starten.",
       "hintInputs": "Die Eingaben werden neu eingetragen.",
-      "readFailed": "Es konnte nicht geprüft werden, ob dieser Ablauf erneut gestartet werden kann."
+      "readFailed": "Es konnte nicht geprüft werden, ob dieser Ablauf erneut gestartet werden kann.",
+      "orgUnavailable": "Die Organisation der früheren Ausführung ist nicht verfügbar. Wählen Sie die Organisation für die neue Ausführung."
     },
     "error": {
       "step_failed": "Ein Schritt ist fehlgeschlagen.",
@@ -388,9 +391,12 @@
           "all": "Geräte:",
           "sent": "Gesendet an:",
           "failed": "Konnte nicht gesendet werden an:",
-          "skipped": "Übersprungen, offline:"
+          "skipped": "Übersprungen, offline:",
+          "leftOut": "Ausgelassen, Wartungsfenster:",
+          "sentOrLeftOut": "Gesendet an oder wegen eines Wartungsfensters ausgelassen:"
         },
-        "more": "und {{number}} weitere, siehe die Daten unten"
+        "more": "und {{number}} weitere, siehe die Daten unten",
+        "none": "Keine"
       },
       "truncated": "Die Ausgabe wurde gekürzt, weil sie zu groß war.",
       "notReached": "Nicht erreicht",
@@ -433,7 +439,8 @@
     "runCancelled": "Ausführung abgebrochen",
     "draftSaved": "Entwurf gespeichert",
     "draftDeleted": "Entwurf gelöscht",
-    "saved": "Ablauf gespeichert"
+    "saved": "Ablauf gespeichert",
+    "cancelRequested": "Abbruch angefordert"
   },
   "disable": {
     "title_one": "Flow deaktivieren",

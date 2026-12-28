@@ -122,7 +122,8 @@
       "create_alert": "Gerar um alerta"
     },
     "notify": {
-      "channel": "Canal: {{channel}}"
+      "channel": "Canal: {{channel}}",
+      "chooseScope": "(escolha {{scope}} no cabeçalho para abrir)"
     },
     "http": {
       "request": "{{method}} {{origin}}",
@@ -320,18 +321,20 @@
       "message": "A execução de {{org}} será interrompida e não poderá ser retomada. O que as etapas fizeram não é desfeito.",
       "done": "Já encerradas",
       "underWay": "Em andamento",
-      "notStarted": "Não vão começar",
+      "notStarted": "Ainda não iniciadas",
       "none": "Nenhuma",
       "mayFinish": "O que esta etapa está fazendo agora ainda pode terminar.",
       "requestWithdrawn": "Se a solicitação de aprovação ainda estiver aberta, ela é retirada. Uma ação já aprovada ainda pode terminar.",
-      "keep": "Manter a execução"
+      "keep": "Manter a execução",
+      "meanwhile": "Uma etapa pode começar ou terminar antes que a execução pare.",
+      "requested": "Cancelamento solicitado. A execução ainda não foi cancelada."
     },
     "again": {
       "button": "Iniciar de novo",
       "hint": "Inicia uma nova execução do fluxo como ele está agora. Esta execução fica como está.",
-      "hintOrg": "Esta execução era para {{org}}: confira a organização antes de iniciar.",
       "hintInputs": "As entradas são informadas de novo.",
-      "readFailed": "Não foi possível verificar se este fluxo pode ser iniciado de novo."
+      "readFailed": "Não foi possível verificar se este fluxo pode ser iniciado de novo.",
+      "orgUnavailable": "A organização da execução anterior não está disponível. Escolha a organização da nova execução."
     },
     "error": {
       "step_failed": "Uma etapa falhou.",
@@ -388,9 +391,12 @@
           "all": "Dispositivos:",
           "sent": "Enviado para:",
           "failed": "Não foi possível enviar para:",
-          "skipped": "Ignorados, offline:"
+          "skipped": "Ignorados, offline:",
+          "leftOut": "Deixados de fora, janela de manutenção:",
+          "sentOrLeftOut": "Enviado para, ou deixados de fora por uma janela de manutenção:"
         },
-        "more": "e mais {{number}}, veja os dados abaixo"
+        "more": "e mais {{number}}, veja os dados abaixo",
+        "none": "Nenhum"
       },
       "truncated": "A saída foi encurtada por ser grande demais.",
       "notReached": "Não alcançada",
@@ -433,7 +439,8 @@
     "runCancelled": "Execução cancelada",
     "draftSaved": "Rascunho salvo",
     "draftDeleted": "Rascunho excluído",
-    "saved": "Fluxo salvo"
+    "saved": "Fluxo salvo",
+    "cancelRequested": "Cancelamento solicitado"
   },
   "disable": {
     "title_one": "Desativar fluxo",

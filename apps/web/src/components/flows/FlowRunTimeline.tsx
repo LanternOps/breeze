@@ -209,7 +209,14 @@ export function FlowRunTimeline({
             {t('runDetail.step.httpStatus', { status: httpStatus })}
           </p>
         )}
-        <FlowRunStepRecords rowId={row.id} tool={row.tool} orgId={orgId} input={step.renderedInput} output={step.output} />
+        <FlowRunStepRecords
+          rowId={row.id}
+          tool={row.tool}
+          orgId={orgId}
+          input={step.renderedInput}
+          output={step.output}
+          deviceRows={row.itemIndex === null ? (byStep.get(row.stepId) ?? []).filter((r) => r.itemIndex !== null) : []}
+        />
         <div>
           <div className="text-xs font-medium">{t('runDetail.step.input')}</div>
           <pre className="max-h-64 overflow-auto rounded bg-muted p-2 text-xs">{json(step.renderedInput)}</pre>

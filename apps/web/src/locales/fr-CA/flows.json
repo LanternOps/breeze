@@ -122,7 +122,8 @@
       "create_alert": "Déclencher une alerte"
     },
     "notify": {
-      "channel": "Canal : {{channel}}"
+      "channel": "Canal : {{channel}}",
+      "chooseScope": "(choisissez {{scope}} dans l’en-tête pour l’ouvrir)"
     },
     "http": {
       "request": "{{method}} {{origin}}",
@@ -320,18 +321,20 @@
       "message": "L’exécution pour {{org}} s’arrête et ne peut pas être reprise. Ce que ses étapes ont fait n’est pas annulé.",
       "done": "Déjà terminées",
       "underWay": "En cours",
-      "notStarted": "Ne commenceront pas",
+      "notStarted": "Pas encore commencées",
       "none": "Aucune",
       "mayFinish": "Ce que cette étape fait en ce moment peut encore se terminer.",
       "requestWithdrawn": "Si sa demande d’approbation est encore ouverte, elle est retirée. Une action déjà approuvée peut encore se terminer.",
-      "keep": "Garder l’exécution"
+      "keep": "Garder l’exécution",
+      "meanwhile": "Une étape peut commencer ou se terminer avant l’arrêt de l’exécution.",
+      "requested": "Annulation demandée. L’exécution n’est pas encore annulée."
     },
     "again": {
       "button": "Lancer de nouveau",
       "hint": "Lance une nouvelle exécution du flux tel qu’il est maintenant. Cette exécution reste telle quelle.",
-      "hintOrg": "Cette exécution était pour {{org}} : vérifiez l’organisation avant de lancer.",
       "hintInputs": "Les entrées sont à saisir de nouveau.",
-      "readFailed": "Impossible de vérifier si ce flux peut être lancé de nouveau."
+      "readFailed": "Impossible de vérifier si ce flux peut être lancé de nouveau.",
+      "orgUnavailable": "L’organisation de l’exécution précédente n’est pas disponible. Choisissez l’organisation de la nouvelle exécution."
     },
     "error": {
       "step_failed": "Une étape a échoué.",
@@ -388,9 +391,12 @@
           "all": "Appareils :",
           "sent": "Envoyé à :",
           "failed": "Envoi impossible à :",
-          "skipped": "Ignorés, hors ligne :"
+          "skipped": "Ignorés, hors ligne :",
+          "leftOut": "Exclus, fenêtre de maintenance :",
+          "sentOrLeftOut": "Envoyé à, ou exclus en raison d’une fenêtre de maintenance :"
         },
-        "more": "et {{number}} de plus, voir les données ci-dessous"
+        "more": "et {{number}} de plus, voir les données ci-dessous",
+        "none": "Aucun"
       },
       "truncated": "La sortie a été raccourcie parce qu'elle était trop volumineuse.",
       "notReached": "Non atteinte",
@@ -433,7 +439,8 @@
     "runCancelled": "Exécution annulée",
     "draftSaved": "Brouillon enregistré",
     "draftDeleted": "Brouillon supprimé",
-    "saved": "Flux enregistré"
+    "saved": "Flux enregistré",
+    "cancelRequested": "Annulation demandée"
   },
   "disable": {
     "title_one": "Désactiver le flux",

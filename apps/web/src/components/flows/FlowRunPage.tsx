@@ -41,13 +41,16 @@ function FlowRun({ runId }: { runId: string }) {
   const { run, loading, loadError, paused, lastUpdated, retry, refetch } = useFlowRunPolling(runId, enabled);
   const [asking, setAsking] = useState(false);
   const [cancelling, setCancelling] = useState(false);
+  /** The server took the cancel, and the run has yet to stop. */
+  const [cancelRequested, setCancelRequested] = useState(false);
   usePageHistory();
 
   const cancel = async () => {
     if (cancelling) return;
     setCancelling(true);
     try {
-      await cancelFlowRun(runId);
+      const { status } = await cancelFlowRun(runId);
+      setCancelRequested(!isTerminalFlowRunStatus(status));
       setAsking(false);
       refetch();
     } catch (err) {
@@ -168,19 +171,23 @@ function FlowRun({ runId }: { runId: string }) {
           <div className="pt-1">
             <button
               type="button"
-              className="rounded border px-3 py-1.5 text-sm disabled:opacity-50"
+              className="rounded border px-3 py-1.5 text-sm aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
               data-testid="flow-run-cancel"
-              disabled={cancelling}
-              onClick={() => setAsking(true)}
+              // Not `disabled`: the focus comes back here when the question closes.
+              aria-disabled={cancelling || cancelRequested}
+              onClick={() => { if (!cancelling && !cancelRequested) setAsking(true); }}
             >
               {t('actions.cancelRun')}
             </button>
+            {cancelRequested && (
+              <p role="status" className="pt-1 text-sm text-muted-foreground" data-testid="flow-run-cancel-requested">{t('runDetail.cancel.requested')}</p>
+            )}
             {asking && (
               <FlowRunCancelDialog run={run} orgName={orgName} busy={cancelling} onClose={() => setAsking(false)} onConfirm={() => { void cancel(); }} />
             )}
           </div>
         )}
-        {CAN_START_AGAIN.has(run.status) && can('automations', 'write') && <FlowRunAgain run={run} orgName={orgName} />}
+        {CAN_START_AGAIN.has(run.status) && can('automations', 'write') && <FlowRunAgain run={run} />}
       </header>
 
       {paused && (

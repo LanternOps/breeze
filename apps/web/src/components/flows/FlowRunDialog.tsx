@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import type { FlowDetailDto } from '@breeze/shared';
@@ -27,20 +27,27 @@ const CODE_MESSAGES: Record<string, string> = {
 export function FlowRunDialog({
   open,
   flow,
+  earlierOrgId,
   onClose,
+  onSendingChange,
 }: {
   open: boolean;
   flow: FlowDetailDto;
+  /** For a run that is started again: the organization it was for, proposed in place of the one in the header. */
+  earlierOrgId?: string;
   onClose: () => void;
+  /** True from Start until a refusal, or until the page of the new run is there. */
+  onSendingChange?: (sending: boolean) => void;
 }) {
   const { t } = useTranslation('flows');
   const organizations = useOrgStore((s) => s.organizations) ?? [];
+  const organizationsLoaded = useOrgStore((s) => s.organizationsLoaded);
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
   const partnerWide = flow.ownerScope === 'partner' || flow.orgId === null;
   const inputs = flow.definition.inputs;
 
   const [values, setValues] = useState<Record<string, string | boolean>>({});
-  const [chosenOrgId, setOrgId] = useState<string>(currentOrgId ?? '');
+  const [chosenOrgId, setOrgId] = useState<string>(earlierOrgId ?? currentOrgId ?? '');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [queueFull, setQueueFull] = useState(false);
   const [permissionMissing, setPermissionMissing] = useState<string | null>(null);
@@ -48,6 +55,15 @@ export function FlowRunDialog({
   const [notEnabled, setNotEnabled] = useState(false);
   const [codeError, setCodeError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  /** What a press reads: the state above is only there at the next render. */
+  const sending = useRef(false);
+  const setSending = (next: boolean) => {
+    sending.current = next;
+    setSubmitting(next);
+    onSendingChange?.(next);
+  };
+  // Closed while the request is under way, it could be opened again and start a second run.
+  const close = () => { if (!sending.current) onClose(); };
 
   const orgOptions = organizations
     .filter((o) => SELECTABLE_ORG_STATUSES.has(o.status))
@@ -55,9 +71,11 @@ export function FlowRunDialog({
   // Only a selectable (active / trial) org may be submitted: a current org that is
   // hidden from the picker must not ride along invisibly.
   const orgId = orgOptions.some((o) => o.id === chosenOrgId) ? chosenOrgId : '';
+  const earlierOrgGone = partnerWide && earlierOrgId !== undefined && organizationsLoaded && orgId === ''
+    && !orgOptions.some((o) => o.id === earlierOrgId);
 
   const submit = async () => {
-    if (submitting) return;
+    if (sending.current) return;
     const nextErrors: Record<string, string> = {};
     const payload: Record<string, unknown> = {};
     if (partnerWide && !orgId) nextErrors.org = t('run.orgRequired');
@@ -91,11 +109,15 @@ export function FlowRunDialog({
     setCodeError(null);
     if (Object.keys(nextErrors).length > 0) return;
 
-    setSubmitting(true);
+    setSending(true);
+    let leaving = false;
     try {
       const { runId } = await startFlowRun(flow.id, { ...(partnerWide ? { orgId } : {}), inputs: payload });
+      // Still locked on the way to the new run. A full page load goes on after this has answered.
+      leaving = true;
+      if (await navigateTo(`/flows/runs/${runId}`) === 'hard') return;
+      setSending(false);
       onClose();
-      void navigateTo(`/flows/runs/${runId}`);
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return; // auth redirect handles it
       if (err instanceof ActionError) {
@@ -119,14 +141,14 @@ export function FlowRunDialog({
         showToast({ type: 'error', message: t('errors.runFailed') });
       }
     } finally {
-      setSubmitting(false);
+      if (!leaving) setSending(false);
     }
   };
 
   const setValue = (name: string, v: string | boolean) => setValues((prev) => ({ ...prev, [name]: v }));
 
   return (
-    <Dialog open={open} onClose={onClose} title={t('run.title')} maxWidth="md" className="p-6">
+    <Dialog open={open} onClose={close} title={t('run.title')} maxWidth="md" className="p-6">
       <div className="space-y-4" data-testid="flow-run-dialog">
         <h2 className="text-lg font-semibold">{t('run.title')}</h2>
 
@@ -145,6 +167,7 @@ export function FlowRunDialog({
                 <option key={o.id} value={o.id}>{o.name}</option>
               ))}
             </select>
+            {earlierOrgGone && <p className="text-xs text-muted-foreground" data-testid="flow-run-org-unavailable">{t('runDetail.again.orgUnavailable')}</p>}
             {errors.org && <p className="text-xs text-destructive" data-testid="flow-run-error-org">{errors.org}</p>}
           </div>
         )}
@@ -211,7 +234,7 @@ export function FlowRunDialog({
         )}
 
         <div className="flex justify-end gap-2">
-          <button type="button" className="rounded border px-3 py-1.5 text-sm" data-testid="flow-run-cancel" onClick={onClose}>
+          <button type="button" className="rounded border px-3 py-1.5 text-sm aria-disabled:cursor-not-allowed aria-disabled:opacity-50" data-testid="flow-run-cancel" aria-disabled={submitting} onClick={close}>
             {t('actions.cancel')}
           </button>
           <button

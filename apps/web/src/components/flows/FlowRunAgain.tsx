@@ -12,9 +12,10 @@ import { FlowRunDialog } from './FlowRunDialog';
  * through the question of Run now and under its rule. Mount it only for a viewer with
  * `automations:write`.
  */
-export function FlowRunAgain({ run, orgName }: { run: Pick<FlowRunDetailDto, 'flowId'>; orgName: string }) {
+export function FlowRunAgain({ run }: { run: Pick<FlowRunDetailDto, 'flowId' | 'orgId'> }) {
   const { t } = useTranslation('flows');
   const [asking, setAsking] = useState(false);
+  const [sending, setSending] = useState(false);
   const read = useRead(run.flowId, async (flowId) => (await getFlow(flowId)).flow);
   if (read.error) {
     // The run outlives a flow that is gone or refused: there is nothing to start then, and no use in asking again.
@@ -38,18 +39,22 @@ export function FlowRunAgain({ run, orgName }: { run: Pick<FlowRunDetailDto, 'fl
       </p>
     );
   }
-  const partnerWide = flow.ownerScope === 'partner' || flow.orgId === null;
   return (
     <div className="space-y-1 pt-1">
-      <button type="button" className="rounded border px-3 py-1.5 text-sm" data-testid="flow-run-again" onClick={() => setAsking(true)}>
+      <button
+        type="button"
+        className="rounded border px-3 py-1.5 text-sm disabled:opacity-50"
+        data-testid="flow-run-again"
+        disabled={sending}
+        onClick={() => setAsking(true)}
+      >
         {t('runDetail.again.button')}
       </button>
       <p className="text-xs text-muted-foreground" data-testid="flow-run-again-hint">
         {t('runDetail.again.hint')}
-        {partnerWide && <>{' '}{t('runDetail.again.hintOrg', { org: orgName })}</>}
         {flow.definition.inputs.length > 0 && <>{' '}{t('runDetail.again.hintInputs')}</>}
       </p>
-      {asking && <FlowRunDialog open flow={flow} onClose={() => setAsking(false)} />}
+      {asking && <FlowRunDialog open flow={flow} earlierOrgId={run.orgId} onClose={() => setAsking(false)} onSendingChange={setSending} />}
     </div>
   );
 }

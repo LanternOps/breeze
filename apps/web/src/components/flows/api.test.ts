@@ -124,6 +124,12 @@ describe('flow mutations go through runAction', () => {
     expect(mocks.showToast).toHaveBeenCalledWith({ message: lookup(toastKey), type: 'success' });
   });
 
+  it.each(['running', 'awaiting_approval'])('a cancel answered with "%s" is announced as a request, not as done', async (status) => {
+    mocks.fetchWithAuth.mockResolvedValue(json(200, { status }));
+    await cancelFlowRun('r1');
+    expect(mocks.showToast).toHaveBeenCalledWith({ message: lookup('toast.cancelRequested'), type: 'success' });
+  });
+
   it('a 200 {success:false} body is a failure, not a green toast (runAction rule)', async () => {
     mocks.fetchWithAuth.mockResolvedValue(json(200, { success: false, error: 'nope' }));
     await expect(disableFlow('f1')).rejects.toBeInstanceOf(ActionError);

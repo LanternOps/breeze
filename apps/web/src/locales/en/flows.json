@@ -122,7 +122,8 @@
       "create_alert": "Raise an alert"
     },
     "notify": {
-      "channel": "Channel: {{channel}}"
+      "channel": "Channel: {{channel}}",
+      "chooseScope": "(choose {{scope}} in the header to open it)"
     },
     "http": {
       "request": "{{method}} {{origin}}",
@@ -320,18 +321,20 @@
       "message": "The run for {{org}} stops and cannot be continued. What its steps have done is not undone.",
       "done": "Already over",
       "underWay": "Under way",
-      "notStarted": "Will not start",
+      "notStarted": "Not started yet",
       "none": "None",
       "mayFinish": "What this step is doing now may still finish.",
       "requestWithdrawn": "If its approval request is still open, it is withdrawn. An action that was approved already may still finish.",
-      "keep": "Keep the run"
+      "keep": "Keep the run",
+      "meanwhile": "A step may start or finish before the run stops.",
+      "requested": "Cancellation requested. The run is not cancelled yet."
     },
     "again": {
       "button": "Start again",
       "hint": "Starts a new run of the flow as it is now. This run stays as it is.",
-      "hintOrg": "This run was for {{org}}: check the organization before you start.",
       "hintInputs": "The inputs are entered again.",
-      "readFailed": "Could not check whether this flow can be started again."
+      "readFailed": "Could not check whether this flow can be started again.",
+      "orgUnavailable": "The organization of the earlier run is not available. Choose the organization for the new run."
     },
     "error": {
       "step_failed": "A step failed.",
@@ -388,9 +391,12 @@
           "all": "Devices:",
           "sent": "Sent to:",
           "failed": "Could not be sent to:",
-          "skipped": "Skipped, offline:"
+          "skipped": "Skipped, offline:",
+          "leftOut": "Left out, maintenance window:",
+          "sentOrLeftOut": "Sent to, or left out for a maintenance window:"
         },
-        "more": "and {{number}} more, see the data below"
+        "more": "and {{number}} more, see the data below",
+        "none": "None"
       },
       "truncated": "Output was shortened because it was too large.",
       "notReached": "Not reached",
@@ -433,7 +439,8 @@
     "runCancelled": "Run cancelled",
     "draftSaved": "Draft saved",
     "draftDeleted": "Draft deleted",
-    "saved": "Flow saved"
+    "saved": "Flow saved",
+    "cancelRequested": "Cancellation requested"
   },
   "disable": {
     "title_one": "Disable flow",

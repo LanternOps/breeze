@@ -122,7 +122,8 @@
       "create_alert": "Uyarı oluştur"
     },
     "notify": {
-      "channel": "Kanal: {{channel}}"
+      "channel": "Kanal: {{channel}}",
+      "chooseScope": "(açmak için üst bilgide {{scope}} seçin)"
     },
     "http": {
       "request": "{{method}} {{origin}}",
@@ -320,18 +321,20 @@
       "message": "{{org}} için olan çalıştırma durur ve sürdürülemez. Adımların yaptıkları geri alınmaz.",
       "done": "Sona erenler",
       "underWay": "Sürmekte olan",
-      "notStarted": "Başlamayacaklar",
+      "notStarted": "Henüz başlamayanlar",
       "none": "Yok",
       "mayFinish": "Bu adımın şu anda yaptığı iş yine de tamamlanabilir.",
       "requestWithdrawn": "Onay isteği hâlâ açıksa geri çekilir. Önceden onaylanmış bir işlem yine de tamamlanabilir.",
-      "keep": "Çalıştırmayı sürdür"
+      "keep": "Çalıştırmayı sürdür",
+      "meanwhile": "Çalıştırma durmadan önce bir adım başlayabilir veya bitebilir.",
+      "requested": "İptal istendi. Çalıştırma henüz iptal edilmedi."
     },
     "again": {
       "button": "Yeniden başlat",
       "hint": "Akışın şimdiki haliyle yeni bir çalıştırma başlatır. Bu çalıştırma olduğu gibi kalır.",
-      "hintOrg": "Bu çalıştırma {{org}} içindi: başlatmadan önce kuruluşu kontrol edin.",
       "hintInputs": "Girdiler yeniden girilir.",
-      "readFailed": "Bu akışın yeniden başlatılıp başlatılamayacağı kontrol edilemedi."
+      "readFailed": "Bu akışın yeniden başlatılıp başlatılamayacağı kontrol edilemedi.",
+      "orgUnavailable": "Önceki çalıştırmanın kuruluşu kullanılamıyor. Yeni çalıştırma için kuruluşu seçin."
     },
     "error": {
       "step_failed": "Bir adım başarısız oldu.",
@@ -388,9 +391,12 @@
           "all": "Cihazlar:",
           "sent": "Gönderilenler:",
           "failed": "Gönderilemeyenler:",
-          "skipped": "Atlananlar, çevrimdışı:"
+          "skipped": "Atlananlar, çevrimdışı:",
+          "leftOut": "Dışarıda bırakılanlar, bakım penceresi:",
+          "sentOrLeftOut": "Gönderilenler veya bakım penceresi nedeniyle dışarıda bırakılanlar:"
         },
-        "more": "ve {{number}} tane daha, aşağıdaki verilere bakın"
+        "more": "ve {{number}} tane daha, aşağıdaki verilere bakın",
+        "none": "Yok"
       },
       "truncated": "Çıktı çok büyük olduğu için kısaltıldı.",
       "notReached": "Ulaşılmadı",
@@ -433,7 +439,8 @@
     "runCancelled": "Çalıştırma iptal edildi",
     "draftSaved": "Taslak kaydedildi",
     "draftDeleted": "Taslak silindi",
-    "saved": "Akış kaydedildi"
+    "saved": "Akış kaydedildi",
+    "cancelRequested": "İptal istendi"
   },
   "disable": {
     "title_one": "Akışı devre dışı bırak",
