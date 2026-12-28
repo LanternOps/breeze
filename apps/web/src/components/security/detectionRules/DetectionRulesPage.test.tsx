@@ -430,17 +430,105 @@ describe('DetectionRulesPage', () => {
     expect(JSON.parse((post![1] as RequestInit).body as string)).toEqual({ name: 'Mine', ownerScope: 'organization', orgId: ORG_A });
   });
 
-  it('after a switch of the organization, neither the rows nor a late answer of the former one stay', async () => {
-    let late!: (r: Response) => void;
-    fetchWithAuth.mockImplementationOnce(() => new Promise<Response>((r) => { late = r; }));
+  describe('with one organization selected', () => {
+    const TWO = [SETS[0], SETS[1], summary({ id: 'set-a', orgId: ORG_A, name: 'Contoso set' }), summary({ id: 'set-b', orgId: ORG_B, name: 'Fabrikam set' })];
+    const choose = (id: string | null) => useOrgStore.setState({ currentOrgId: id, allOrgs: id === null } as never);
+
+    it('shows its own sets, those for all organizations and the built-in ones', async () => {
+      choose(ORG_B);
+      routeFetch(json(200, { data: TWO }));
+      render(<DetectionRulesPage />);
+      await settle();
+      expect(names()).toEqual(['Breeze built-in', 'MSP wide', 'Fabrikam set']);
+      act(() => choose(null));
+      await settle();
+      expect(names()).toEqual(['Breeze built-in', 'MSP wide', 'Contoso set', 'Fabrikam set']);
+    });
+
+    it('shows no set until it is known which organization is selected', async () => {
+      useOrgStore.setState({ currentOrgId: null, allOrgs: false, organizationsLoaded: false, error: null } as never);
+      routeFetch(json(200, { data: TWO }));
+      render(<DetectionRulesPage />);
+      await settle();
+      expect(screen.queryByText('Contoso set')).toBeNull();
+      act(() => choose(ORG_B));
+      await settle();
+      expect(names()).toEqual(['Breeze built-in', 'MSP wide', 'Fabrikam set']);
+    });
+
+    it('a change while a read is running shows the sets of the new one, also when the older answer comes last', async () => {
+      const answers: ((r: Response) => void)[] = [];
+      fetchWithAuth.mockImplementation(() => new Promise<Response>((r) => { answers.push(r); }));
+      choose(ORG_A);
+      render(<DetectionRulesPage />);
+      await settle();
+      act(() => choose(ORG_B));
+      await settle();
+      expect(answers).toHaveLength(2);
+      answers[1]!(json(200, { data: TWO }));
+      await waitFor(() => expect(names()).toEqual(['Breeze built-in', 'MSP wide', 'Fabrikam set']));
+      answers[0]!(json(200, { data: [...TWO, summary({ id: 'old', orgId: ORG_B, name: 'Deleted since' })] }));
+      await settle();
+      expect(names()).toEqual(['Breeze built-in', 'MSP wide', 'Fabrikam set']);
+    });
+
+    it('the address of a set of another organization opens it and names its organization', async () => {
+      choose(ORG_B);
+      window.location.hash = '#set-a';
+      const listed = json(200, { data: TWO });
+      fetchWithAuth.mockImplementation(async (url: string) =>
+        (url.endsWith('/set-a') ? json(200, { data: { ...TWO[2], rules: [] } }) : listed));
+      render(<DetectionRulesPage />);
+      expect(await screen.findByRole('heading', { name: 'Contoso set' })).toBeInTheDocument();
+      expect(screen.getByTestId('rule-set-editor')).toHaveTextContent('Contoso ·');
+    });
+  });
+
+  it('a new set that was given up while it was sent does not close the next one', async () => {
+    routeFetch();
+    const read = fetchWithAuth.getMockImplementation()!;
+    let answer!: (r: Response) => void;
+    fetchWithAuth.mockImplementation((url: string, init?: RequestInit) =>
+      (init?.method === 'POST' ? new Promise<Response>((r) => { answer = r; }) : read(url, init)));
     render(<DetectionRulesPage />);
     await settle();
-    fetchWithAuth.mockResolvedValue(json(200, { data: [summary({ id: 'n', name: 'New one' })] }));
-    act(() => useOrgStore.setState({ currentOrgId: ORG_B, allOrgs: false } as never));
-    await waitFor(() => expect(names()).toEqual(['New one']));
-    late(json(200, { data: [summary({ id: 'o', name: 'Old one' })] }));
+    const field = () => screen.getByTestId('rule-set-create-name');
+    fireEvent.click(screen.getByTestId('rule-set-new'));
+    fireEvent.change(field(), { target: { value: 'A' } });
+    fireEvent.click(screen.getByTestId('rule-set-create-submit'));
+    // The text that is being sent does not change any more.
+    expect(field()).toHaveAttribute('readonly');
+    expect(screen.getByTestId('rule-set-create-description')).toHaveAttribute('readonly');
+    fireEvent.click(screen.getByTestId('rule-set-create-cancel'));
+    fireEvent.click(screen.getByTestId('rule-set-new'));
+    fireEvent.change(field(), { target: { value: 'B' } });
+    const before = fetchWithAuth.mock.calls.length;
+    await act(async () => answer(json(201, { data: summary({ id: 'set-created', name: 'A' }) })));
     await settle();
-    expect(names()).toEqual(['New one']);
+    expect(field()).toHaveValue('B');
+    expect(window.location.hash).not.toContain('set-created');
+    // The set was made all the same: the list is read again.
+    expect(fetchWithAuth.mock.calls.slice(before).map(([url]) => url)).toEqual(['/security/yara/rule-sets']);
+  });
+
+  it('an import that was left does not lead back to its set', async () => {
+    window.location.hash = '#set-partner/import';
+    routeFetch();
+    const read = fetchWithAuth.getMockImplementation()!;
+    let answer!: (r: Response) => void;
+    fetchWithAuth.mockImplementation((url: string, init?: RequestInit) =>
+      (init?.method === 'POST' ? new Promise<Response>((r) => { answer = r; }) : read(url, init)));
+    render(<DetectionRulesPage />);
+    fireEvent.change(await screen.findByTestId('ioc-label'), { target: { value: 'Case 7' } });
+    fireEvent.change(screen.getByTestId('ioc-text'), { target: { value: 'evil.example.com' } });
+    fireEvent.click(screen.getByTestId('ioc-import-submit'));
+    fireEvent.click(screen.getByTestId('rule-set-back'));
+    fireEvent.click(await screen.findByTestId('settings-discard-confirm'));
+    await screen.findByTestId('rule-set-list-table');
+    await act(async () => answer(json(201, { data: { created: 1 }, publish: { published: true, version: 3, currentVersion: 3, stale: false, errors: [] } })));
+    await settle();
+    expect(screen.getByTestId('rule-set-list-table')).toBeInTheDocument();
+    expect(window.location.hash).not.toContain('set-partner');
   });
 
   it('offers no new rule set to someone who may only read', async () => {

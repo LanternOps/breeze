@@ -78,7 +78,6 @@ export default function RuleSetList({
   loading: boolean;
   error: ListLoadError | null;
   onRetry: () => void;
-  /** Before the address of a set replaces the one of the list. */
   emptyAction?: ReactNode;
 }) {
   const { t } = useTranslation(["security", "common"]);

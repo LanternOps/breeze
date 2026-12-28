@@ -2032,9 +2032,9 @@
       "description": "Verbinden Sie einen unterstützten Anbieter, um mit der Aufnahme von DNS Abfrageprotokollen zu beginnen."
     },
     "coverage": {
-      "with": "Organisationen mit DNS-Integration: {{covered}} von {{total}}",
+      "with": "Organisationen mit aktiver DNS-Integration: {{covered}} von {{total}}",
       "sites": "Eine Integration wird für eine ganze Organisation eingerichtet. Sie kann nicht auf einen Standort begrenzt werden.",
-      "without": "Organisationen ohne DNS-Integration: {{total}}"
+      "without": "Organisationen ohne aktive DNS-Integration: {{total}}"
     },
     "table": {
       "name": "Name",
@@ -3090,6 +3090,8 @@
       "enabled": "Aktiviert",
       "autoQuarantine": "Automatische Quarantäne",
       "autoQuarantineHelp": "Treffende Dateien auf jedem Gerät, das mit diesem Satz scannt, in die Quarantäne verschieben.",
+      "autoQuarantineOn": "Die automatische Quarantäne ist eingeschaltet.",
+      "autoQuarantineOff": "Die automatische Quarantäne ist ausgeschaltet.",
       "deleteSet": "Löschen",
       "deleteSetTitle": "Diesen Regelsatz löschen?",
       "deleteSetMessage": "Seine Regeln werden ebenfalls gelöscht. Richtlinien, die ihn noch enthalten, melden ihn beim nächsten Scan als nicht gefunden.",

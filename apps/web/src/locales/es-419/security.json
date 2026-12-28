@@ -2032,9 +2032,9 @@
       "description": "Conecte un proveedor admitido para comenzar a ingerir registros de consultas DNS."
     },
     "coverage": {
-      "with": "Organizaciones con una integración DNS: {{covered}} de {{total}}",
+      "with": "Organizaciones con una integración DNS activa: {{covered}} de {{total}}",
       "sites": "Una integración se configura para toda una organización. No se puede limitar a un sitio.",
-      "without": "Organizaciones sin una integración DNS: {{total}}"
+      "without": "Organizaciones sin una integración DNS activa: {{total}}"
     },
     "table": {
       "name": "Nombre",
@@ -3090,6 +3090,8 @@
       "enabled": "Habilitado",
       "autoQuarantine": "Cuarentena automática",
       "autoQuarantineHelp": "Mover a cuarentena los archivos coincidentes en cada dispositivo que escanea con este conjunto.",
+      "autoQuarantineOn": "La cuarentena automática está activada.",
+      "autoQuarantineOff": "La cuarentena automática está desactivada.",
       "deleteSet": "Eliminar",
       "deleteSetTitle": "¿Eliminar este conjunto de reglas?",
       "deleteSetMessage": "También se eliminan sus reglas. Las políticas que todavía lo incluyan lo registrarán como no encontrado en su próximo escaneo.",

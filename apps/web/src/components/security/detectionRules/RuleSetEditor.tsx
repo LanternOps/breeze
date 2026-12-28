@@ -326,6 +326,12 @@ export default function RuleSetEditor({
             {!(editing && !readOnly) && set.description && (
               <p className="whitespace-pre-line break-words text-sm text-muted-foreground">{set.description}</p>
             )}
+            {/* What a sweep or a scan with this set does; the switch says it to those who may use it. */}
+            {readOnly && (
+              <p className="text-xs text-muted-foreground">
+                {set.autoQuarantine ? t("detectionRules.editor.autoQuarantineOn") : t("detectionRules.editor.autoQuarantineOff")}
+              </p>
+            )}
             {/* Not before the permissions are known. */}
             {(set.isBuiltin || permissions !== undefined) && limitReason && (
               <p data-testid="rule-set-readonly" className="text-xs text-muted-foreground">
@@ -483,6 +489,7 @@ export default function RuleSetEditor({
       {shownTab === "import" && (
         <IocImportPanel
           set={set}
+          onLateImported={(body) => void afterRuleMutation(body, set)}
           onImported={(body) => {
             imported.current = true;
             onImported();

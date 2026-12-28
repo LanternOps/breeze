@@ -9,7 +9,7 @@ DNS Security provides DNS-level threat prevention for your managed fleet by inte
 
 You manage DNS Security from the **Security → DNS Security** page in the left menu. The page has tabs for an overview, blocked-event feed, policy management, and provider integrations. The API endpoints below back the same workflows for scripts and automations.
 
-With **All organizations** selected, each integration and each policy names its organization, and the **Integrations** tab says how many organizations have an integration and lists the ones without. An integration is set up for a whole organization, not for a single site.
+With **All organizations** selected, each integration and each policy names its organization, and the **Integrations** tab says how many organizations have an active DNS integration and lists the ones without. An organization whose integration is switched off counts as without one. An integration is set up for a whole organization, not for a single site.
 
 Integrations connect Breeze to your existing DNS filtering infrastructure. Each integration is scoped to an organization and stores encrypted API credentials for the target provider. Once connected, Breeze periodically syncs DNS security events from the provider and stores them in the `dns_security_events` table, where they can be queried, filtered, and analyzed. Policies define domain-level allowlists and blocklists that are pushed back to the provider through a sync pipeline.
 

@@ -467,8 +467,8 @@ describe('Which organizations DNS security covers', () => {
     routes[INTEGRATIONS] = json({ data: [integration(), integration({ id: 'int-2', name: 'Second' })] });
     open('#integrations');
     await screen.findByText('Second');
-    expect(coverage()).toHaveTextContent('Organizations with a DNS integration: 1 of 3');
-    expect(coverage()).toHaveTextContent('Organizations without a DNS integration: 2');
+    expect(coverage()).toHaveTextContent('Organizations with an active DNS integration: 1 of 3');
+    expect(coverage()).toHaveTextContent('Organizations without an active DNS integration: 2');
     expect(within(coverage()!).getAllByRole('link', { hidden: true }).map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
       ['Adventure', '/organizations/org-3'], ['Fabrikam', '/organizations/org-2'],
     ]);
@@ -479,7 +479,92 @@ describe('Which organizations DNS security covers', () => {
     routes[INTEGRATIONS] = json({ data: [integration({ isActive: false, lastSyncStatus: 'deleting' })] });
     open('#integrations');
     await screen.findByText('Main Umbrella');
-    expect(coverage()).toHaveTextContent('Organizations with a DNS integration: 0 of 3');
+    expect(coverage()).toHaveTextContent('Organizations with an active DNS integration: 0 of 3');
+  });
+
+  it('says so as well when no organization has an integration', async () => {
+    all();
+    routes[INTEGRATIONS] = json({ data: [] });
+    open('#integrations');
+    await waitFor(() => expect(coverage()).toHaveTextContent('Organizations with an active DNS integration: 0 of 3'));
+    expect(within(coverage()!).getAllByRole('link', { hidden: true })).toHaveLength(3);
+  });
+
+  it('says nothing of the integrations when they could not be read', async () => {
+    all();
+    routes[INTEGRATIONS] = refuse;
+    open('#integrations');
+    await screen.findByTestId('dns-integrations-denied');
+    expect(coverage()).toBeNull();
+  });
+
+  it('after a change of organization, waits for the rows of the new selection', async () => {
+    all({ currentOrgId: 'org-1', allOrgs: false });
+    open('#integrations');
+    await screen.findByText('Main Umbrella');
+    const next = deferred<Response>();
+    routes[INTEGRATIONS] = () => next.promise;
+    // Seen in every render, not only in the last one.
+    const drawn: string[] = [];
+    const watch = new MutationObserver(() => { const text = coverage()?.textContent; if (text) drawn.push(text); });
+    watch.observe(document.body, { childList: true, subtree: true, characterData: true });
+    act(() => { all(); });
+    expect(coverage()).toBeNull();
+    expect(screen.queryByText('Main Umbrella')).toBeNull();
+    await settle();
+    expect(coverage()).toBeNull();
+    next.resolve(answer({ data: [integration(), integration({ id: 'int-2', orgId: 'org-2', name: 'Second' })] }));
+    await screen.findByText('Second');
+    watch.disconnect();
+    expect(coverage()).toHaveTextContent('Organizations with an active DNS integration: 2 of 3');
+    expect(drawn.every((text) => text.includes('2 of 3'))).toBe(true);
+  });
+
+  it('a late answer of the selection before is not taken for the new one', async () => {
+    all({ currentOrgId: 'org-1', allOrgs: false });
+    const [first, second] = [deferred<Response>(), deferred<Response>()];
+    routes[INTEGRATIONS] = () => first.promise;
+    open('#integrations');
+    await settle();
+    routes[INTEGRATIONS] = () => second.promise;
+    act(() => { all(); });
+    await settle();
+    first.resolve(answer({ data: [integration()] }));
+    await settle();
+    expect(coverage()).toBeNull();
+    second.resolve(answer({ data: [integration({ id: 'int-2', orgId: 'org-2', name: 'Second' })] }));
+    await screen.findByText('Second');
+    expect(coverage()).toHaveTextContent('1 of 3');
+  });
+
+  it('a change of organization does not announce an integration as deleted', async () => {
+    all();
+    routes[INTEGRATIONS] = json({ data: [integration()] });
+    open('#integrations');
+    fireEvent.click(await screen.findByRole('button', { name: /delete/i }));
+    routes[INTEGRATIONS] = json({ data: [integration({ isActive: false, lastSyncStatus: 'deleting' })] });
+    fireEvent.click(await screen.findByTestId('dns-integration-delete-confirm'));
+    await settle();
+    showToast.mockClear();
+    routes[INTEGRATIONS] = json({ data: [] });
+    act(() => { all({ currentOrgId: 'org-2', allOrgs: false }); });
+    await settle();
+    expect(showToast).not.toHaveBeenCalled();
+  });
+
+  it('a change of organization while a deletion is sent does not announce it as finished either', async () => {
+    all();
+    open('#integrations');
+    fireEvent.click(await screen.findByRole('button', { name: /delete/i }));
+    const deletion = deferred<Response>();
+    routes[INTEGRATIONS] = (_url, init) => (init?.method === 'DELETE' ? deletion.promise : answer({ data: [] }));
+    fireEvent.click(await screen.findByTestId('dns-integration-delete-confirm'));
+    act(() => { all({ currentOrgId: 'org-2', allOrgs: false }); });
+    await settle();
+    deletion.resolve(answer({ success: true }, 202));
+    await settle();
+    // Only that the deletion was accepted.
+    expect(showToast).toHaveBeenCalledTimes(1);
   });
 
   it.each([
