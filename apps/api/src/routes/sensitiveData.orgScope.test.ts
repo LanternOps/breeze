@@ -243,6 +243,8 @@ describe('GET /sensitive-data/report?search=', () => {
     expect((await read(`?search=%20${'a'.repeat(200)}%20`)).status).toBe(200);
     selectMock.mockClear();
     expect((await read(`?search=${'a'.repeat(201)}`)).status).toBe(400);
+    // A character that the database takes in no text.
+    expect((await read('?search=a%00b')).status).toBe(400);
     expect(selectMock).not.toHaveBeenCalled();
   });
 });

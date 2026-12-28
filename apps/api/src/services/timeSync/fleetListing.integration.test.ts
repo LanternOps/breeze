@@ -187,6 +187,9 @@ it('takes several devices inside the organization and the sites of the person, w
     // Health and findings are decided outside the database; the ids narrow them too.
     expect(await page({ sort: 'health' })).toEqual({ total: 4, hosts: ['pc-3', 'pc-10'] });
     expect(await hosts({ health: 'unknown', deviceIds: ids('pc-2', 'pc-silent') }, f.siteAuth)).toEqual({ total: 1, hosts: ['pc-silent'] });
+    for (const sort of [undefined, 'health'] as const)
+      expect(await hosts({ sort, finding: 'sync_stale', deviceIds: ids('pc-10', 'pc-2', 'pc-far') }, f.siteAuth)).toEqual({ total: 1, hosts: ['pc-10'] });
+    expect((await hosts({ finding: 'sync_stale', deviceIds: ids('pc-2') }, f.siteAuth)).total).toBe(0);
     // Only devices that the person may not see: an empty list.
     expect(await listFleetTimeStatus({ deviceIds: [...ids('pc-far', 'pc-b'), nobody] }, f.siteAuth))
       .toEqual({ data: [], total: 0, page: 1, limit: 50, domains: [] });

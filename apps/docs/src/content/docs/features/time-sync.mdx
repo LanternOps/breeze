@@ -95,7 +95,8 @@ Integrations read the list at `GET /time-status`. To ask about certain devices, 
 `deviceIds`: 1 to 100 different device ids, separated by commas, together with any other
 filter. Ids that are not in the answer are not in the list, or are outside your access; the
 answer does not say which. The usual page size of 50 still applies, so send `limit=100` with
-a long list. `deviceId` takes one device, and the two cannot be sent together.
+a long list. `deviceId` takes one device, and the two cannot be sent together. With `deviceIds` the PDC in
+`domains` is still looked up among all devices you may see; with `deviceId` only that device counts.
 
 **Export current CSV** includes all matching devices, not just the visible page,
 in the order of the list. It names devices by hostname.

@@ -280,9 +280,9 @@ GET /sensitive-data/report?status=open&risk=critical&dataType=credential&page=1&
 | `scanId` | UUID | Filter findings from a specific scan |
 | `search` | string | Part of the file path, the device's display name or its hostname, at most 200 characters. Upper and lower case are the same. The matched content is never searched |
 | `page` | integer | Page number for pagination |
-| `limit` | integer | Results per page (default 200) |
+| `limit` | integer | Results per page (default 50, at most 200) |
 
-`pagination.total` and `pagination.totalPages` count the findings that match all filters, the search included. For the numbers of the whole organization, use `GET /sensitive-data/dashboard`.
+`pagination.total` and `pagination.totalPages` count the findings that match all filters, the search included. `GET /sensitive-data/dashboard` takes no such filters: its numbers cover every finding you may see in the organization.
 
 ### Finding Response Fields
 

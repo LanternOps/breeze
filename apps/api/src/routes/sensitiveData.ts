@@ -231,7 +231,9 @@ const reportQuerySchema = z.object({
   scanId: z.string().guid().optional(),
   orgId: z.string().guid().optional(),
   /** Part of the file's path, or of the device's display name or hostname. */
-  search: z.string().trim().max(200).optional(),
+  search: z.string().trim().max(200)
+    .refine((value) => !value.includes('\u0000'), 'Unsupported character')
+    .optional(),
 });
 
 const policyListQuerySchema = z.object({

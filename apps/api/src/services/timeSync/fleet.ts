@@ -62,14 +62,16 @@ const deviceIdsSchema = z
     (ids) => new Set(ids.map((id) => id.toLowerCase())).size === ids.length,
     'Name each device once',
   );
-const oneOrSeveralDevices = [
-  (q: { deviceId?: string; deviceIds?: string[] }) => !(q.deviceId && q.deviceIds),
-  { message: 'Use deviceId or deviceIds, not both', path: ['deviceIds'] },
-] as const;
+const oneOrSeveralDevices = (q: { deviceId?: string; deviceIds?: string[] }) =>
+  !(q.deviceId && q.deviceIds);
+const notBoth = {
+  message: 'Use deviceId or deviceIds, not both',
+  path: ['deviceIds'],
+};
 /** The filters of the list alone: those of the report, and several devices by id. */
 const fleetListFiltersSchema = fleetReportFiltersSchema
   .extend({ deviceIds: deviceIdsSchema.optional() })
-  .refine(...oneOrSeveralDevices);
+  .refine(oneOrSeveralDevices, notBoth);
 /** The same as a query string, where the ids are a comma separated list. */
 export const fleetListQuerySchema = fleetReportFiltersSchema
   .extend({
@@ -79,7 +81,7 @@ export const fleetListQuerySchema = fleetReportFiltersSchema
       .pipe(deviceIdsSchema)
       .optional(),
   })
-  .refine(...oneOrSeveralDevices);
+  .refine(oneOrSeveralDevices, notBoth);
 export type FleetTimeDomainFilters = ReportFilters & {
   search?: string;
   includeDecommissioned?: boolean;
