@@ -5,6 +5,7 @@ import type { FlowDocument, FlowRunStepDetailDto, FlowRunStepSummaryDto } from '
 import { formatCurrency, formatNumber } from '@/lib/i18n/format';
 import { parseHashGrammar, writeHashKeys } from '@/lib/hashParams';
 import { replaceUrl } from '@/lib/replaceUrl';
+import { scrollWithinNearest } from '@/lib/scrollWithin';
 import { useHashState } from '@/lib/useHashState';
 import { cn } from '@/lib/utils';
 import ReadFailed from '../shared/ReadFailed';
@@ -161,7 +162,8 @@ export function FlowRunTimeline({
 
   useEffect(() => {
     if (open.size === 0 || open === clicked.current) return;
-    list.current?.querySelector('[data-row-open="true"]')?.scrollIntoView?.({ block: 'start' });
+    const first = list.current?.querySelector<HTMLElement>('[data-row-open="true"]');
+    if (first) scrollWithinNearest(first, { block: 'start' });
   }, [open]);
 
   const toggle = (row: FlowRunStepSummaryDto) => {

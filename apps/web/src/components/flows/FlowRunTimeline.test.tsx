@@ -14,6 +14,9 @@ vi.mock('../../stores/auth', () => ({
 const perms = vi.hoisted(() => ({ users: true }));
 vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: (r: string, a: string) => r === 'users' && a === 'read' && perms.users }) }));
 
+const scrollWithinNearest = vi.hoisted(() => vi.fn<(el: HTMLElement) => boolean>());
+vi.mock('@/lib/scrollWithin', () => ({ scrollWithinNearest }));
+
 import { resetFlowLookups } from './flowLookups';
 import { FlowRunTimeline } from './FlowRunTimeline';
 
@@ -41,6 +44,7 @@ beforeEach(() => {
   fetchWithAuth.mockReset();
   fetchWithAuth.mockResolvedValue(json({ data: [] }));
   resetFlowLookups();
+  scrollWithinNearest.mockReset();
   perms.users = true;
   window.history.replaceState(null, '', '/flows/runs/r1');
 });
@@ -371,20 +375,13 @@ describe('FlowRunTimeline', () => {
     });
 
     it('is brought into view when a link opened it, and stays where it is when a click did', async () => {
-      const scrolled = vi.fn();
-      const original = Element.prototype.scrollIntoView;
-      Element.prototype.scrollIntoView = function scroll(this: Element) { scrolled(this.getAttribute('data-testid')); };
-      try {
-        window.history.replaceState(null, '', '/flows/runs/r1#step=row-b');
-        api.getFlowRunStep.mockResolvedValue(body(null));
-        view();
-        await screen.findByTestId('flow-run-step-body-row-b');
-        expect(scrolled.mock.calls).toEqual([['flow-run-row-row-b']]);
-        await userEvent.setup().click(screen.getByTestId('flow-run-step-toggle-row-list'));
-        expect(scrolled).toHaveBeenCalledTimes(1);
-      } finally {
-        Element.prototype.scrollIntoView = original;
-      }
+      window.history.replaceState(null, '', '/flows/runs/r1#step=row-b');
+      api.getFlowRunStep.mockResolvedValue(body(null));
+      view();
+      await screen.findByTestId('flow-run-step-body-row-b');
+      expect(scrollWithinNearest.mock.calls.map(([el]) => el.getAttribute('data-testid'))).toEqual(['flow-run-row-row-b']);
+      await userEvent.setup().click(screen.getByTestId('flow-run-step-toggle-row-list'));
+      expect(scrollWithinNearest).toHaveBeenCalledTimes(1);
     });
   });
 });

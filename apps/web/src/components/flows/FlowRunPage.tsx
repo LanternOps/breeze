@@ -7,6 +7,7 @@ import { useOrgStore } from '../../stores/orgStore';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { ActionError } from '@/lib/runAction';
 import { usePermissions } from '@/lib/permissions';
+import { claimSamePageHashClick } from '@/lib/samePageHashClick';
 import { usePageHistory } from '@/lib/usePageHistory';
 import { RecordState } from '../shared/record';
 import { StateRegion } from '../shared/states';
@@ -141,6 +142,7 @@ function FlowRun({ runId }: { runId: string }) {
                 key={step.id}
                 className="mr-3 font-medium text-primary hover:underline"
                 href={`/approvals#intent-${step.actionIntentId}`}
+                onClick={(e) => { claimSamePageHashClick(e); }}
                 data-testid="flow-run-approvals-link"
               >
                 {requests.length === 1 ? t('runDetail.openRequest') : t('runDetail.openRequestOfItem', { step: step.stepId, index: (step.itemIndex ?? 0) + 1 })}
