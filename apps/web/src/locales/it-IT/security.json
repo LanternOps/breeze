@@ -1632,6 +1632,10 @@
       "devicesNotReady": "L'elenco dei dispositivi è ancora in caricamento o incompleto. Attendi il completamento e riprova.",
       "devicesLoadFailed": "Impossibile caricare l'elenco dei dispositivi. Usa Riprova nell'elenco dei dispositivi, poi riprova."
     },
+    "started": {
+      "scans": "Scansioni avviate: {{scans}}",
+      "skipped": "Scansioni avviate: {{scans}}. Dispositivi ignorati: {{skipped}}"
+    },
     "title": "Crea scansione",
     "form": {
       "policyOptional": "Criterio (facoltativo)",
@@ -1659,8 +1663,8 @@
       "openFindings": "Rilevamenti aperti"
     },
     "charts": {
-      "findingsByDataType": "Rilevamenti per tipo di dato",
-      "riskDistribution": "Distribuzione del rischio"
+      "findingsByDataType": "Tutti i rilevamenti per tipo di dato, aperti e chiusi",
+      "riskDistribution": "Tutti i rilevamenti per rischio, aperti e chiusi"
     }
   },
   "sensitiveDataFindingsTab": {
@@ -1690,7 +1694,7 @@
       "confidence": "Confidenza",
       "status": "Stato",
       "device": "Dispositivo",
-      "found": "Trovato",
+      "lastSeen": "Ultimo rilevamento",
       "actions": "Azioni"
     },
     "empty": {
@@ -1726,6 +1730,8 @@
     },
     "toasts": {
       "policyUpdated": "Criterio aggiornato",
+      "policyOn": "Criterio \"{{name}}\" attivato",
+      "policyOff": "Criterio \"{{name}}\" disattivato",
       "policyCreated": "Criterio creato",
       "policyDeleted": "Criterio \"{{name}}\" eliminato"
     },
@@ -1837,6 +1843,7 @@
       "started": "Avviata",
       "duration": "Durata"
     },
+    "newest": "Sono mostrate le {{shown}} scansioni più recenti. Quelle precedenti non sono in elenco.",
     "empty": "Nessuna scansione ancora. Crea una nuova scansione per iniziare."
   },
   "sensitiveDataSensitiveDataPage": {
@@ -1984,6 +1991,7 @@
     },
     "topBlocked": {
       "title": "Domini bloccati principali",
+      "search": "Eventi il cui dominio contiene {{domain}}, anche nomi più lunghi",
       "empty": "Nessun dominio bloccato nella finestra attuale."
     },
     "loading": "Caricamento…",
@@ -2076,6 +2084,7 @@
       "newPolicy": "Nuovo criterio",
       "hide": "Nascondi",
       "editDomains": "Modifica domini",
+      "showDomains": "Mostra domini",
       "removeDomain": "Rimuovi {{domain}}",
       "add": "Aggiungi"
     },
@@ -2092,14 +2101,24 @@
       "blocklist": "blocklist",
       "allowlist": "allowlist"
     },
-    "domainCount": "{{integrationName}} · {{count}} domini",
-    "domainCount_one": "{{integrationName}} · {{count}} dominio",
-    "domainCount_other": "{{integrationName}} · {{count}} domini",
+    "domainCount_one": "{{count}} dominio",
+    "domainCount_other": "{{count}} domini",
     "noDomains": "Nessun dominio ancora.",
+    "removeQuestion": {
+      "title": "Rimuovi dominio",
+      "blocklist": "Rimuovere {{domain}} da “{{policy}}”? I dispositivi che usano {{integration}} potranno raggiungerlo, a meno che un’altra regola lo blocchi.",
+      "allowlist": "Rimuovere {{domain}} da “{{policy}}”? {{integration}} potrà bloccarlo di nuovo."
+    },
     "fields": {
       "addDomains": "Aggiungi domini"
     },
     "addDomainsHelp": "(uno per riga, separati da virgole, oppure incolla un elenco)",
+    "problems": {
+      "tooLong_one": "{{count}} nome supera {{max}} caratteri, quindi non è stato inviato nulla. Inizia con “{{start}}”.",
+      "tooLong_other": "{{count}} nomi superano {{max}} caratteri, quindi non è stato inviato nulla. Il primo inizia con “{{start}}”.",
+      "tooMany": "Sono {{total}} domini e se ne possono inviare al massimo {{max}} per volta. Non è stato inviato nulla: rimuovine alcuni e aggiungili dopo.",
+      "allListed": "Questi domini sono già nell’elenco."
+    },
     "placeholders": {
       "domains": "malware.example.com\nphish.example.com"
     },
@@ -2135,7 +2154,65 @@
       "last30d": "Ultimi 30 giorni",
       "last90d": "Ultimi 90 giorni"
     },
-    "showAll": "Mostra tutto (non solo bloccati)",
+    "filters": {
+      "domain": "Il dominio contiene",
+      "actions": {
+        "blocked": "Bloccati",
+        "allowed": "Consentiti",
+        "redirected": "Reindirizzati",
+        "all": "Tutte le azioni"
+      },
+      "allCategories": "Tutte le categorie",
+      "allIntegrations": "Tutte le integrazioni",
+      "oneIntegration": "Una integrazione"
+    },
+    "categories": {
+      "malware": "Malware",
+      "phishing": "Phishing",
+      "botnet": "Botnet",
+      "cryptomining": "Mining di criptovalute",
+      "ransomware": "Ransomware",
+      "spam": "Spam",
+      "adware": "Adware",
+      "adult_content": "Contenuti per adulti",
+      "gambling": "Gioco d’azzardo",
+      "social_media": "Social media",
+      "streaming": "Streaming",
+      "unknown": "Sconosciuta"
+    },
+    "rule": {
+      "allow": "Consenti {{domain}}",
+      "block": "Blocca {{domain}}",
+      "button": {
+        "allow": "Consenti",
+        "block": "Blocca"
+      },
+      "confirm": {
+        "allow": "Consenti dominio",
+        "block": "Blocca dominio"
+      },
+      "explain": "La modifica viene inviata al provider DNS e vale per tutti i dispositivi che usano questa integrazione.",
+      "add": {
+        "allowlist": "Aggiungilo alla allowlist “{{policy}}”",
+        "blocklist": "Aggiungilo alla blocklist “{{policy}}”"
+      },
+      "remove": {
+        "blocklist": "Rimuovilo dalla blocklist “{{policy}}”",
+        "allowlist": "Rimuovilo dalla allowlist “{{policy}}”"
+      },
+      "done": {
+        "add": "{{domain}} aggiunto a “{{policy}}”",
+        "remove": "{{domain}} rimosso da “{{policy}}”"
+      },
+      "none": {
+        "allow": "Questa integrazione non ha una allowlist attiva a cui aggiungere il dominio e nessuna delle sue blocklist lo contiene.",
+        "block": "Questa integrazione non ha una blocklist attiva a cui aggiungere il dominio e nessuna delle sue allowlist lo contiene."
+      },
+      "already": "Il dominio è già in “{{policies}}”.",
+      "before": "Gli eventi precedenti a quella modifica mostrano ancora ciò che è successo allora.",
+      "still": "Un altro elenco contiene ancora il dominio e può prevalere: {{policies}}",
+      "openPolicies": "Apri i criteri"
+    },
     "actions": {
       "refresh": "Aggiorna",
       "allowed": "consentita",
@@ -2146,7 +2223,7 @@
       "allTitle": "Nessun evento DNS registrato",
       "blockedTitle": "Nessun evento DNS bloccato",
       "allDescription": "Configura un'integrazione e attendi il completamento della prima sincronizzazione di 15 minuti.",
-      "blockedDescription": "Nessuna minaccia bloccata nella finestra recente. Prova ad attivare \"Mostra tutto\" per vedere il traffico consentito."
+      "blockedDescription": "Nulla è stato bloccato in questo periodo. Scegli “Tutte le azioni” per vedere le altre query."
     },
     "table": {
       "when": "Quando",

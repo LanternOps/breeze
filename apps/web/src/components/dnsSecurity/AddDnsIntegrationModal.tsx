@@ -6,6 +6,8 @@ import { runAction, ActionError } from '../../lib/runAction';
 import { surfaceSyncWarning } from './syncWarning';
 import { navigateTo } from '@/lib/navigation';
 import { Dialog } from '../shared/Dialog';
+import { useUnsavedForm } from '../settings/unsavedForms';
+import { useDiscardGuard } from '../settings/useDiscardGuard';
 import { useFleetOrgOwner } from '@/hooks/useFleetOrgOwner';
 
 /**
@@ -122,6 +124,11 @@ export default function AddDnsIntegrationModal({ onClose, onCreated }: AddDnsInt
     ? { labelKey: 'fields.appPassword', placeholderKey: 'providers.pihole.appPasswordPlaceholder', secret: true }
     : spec.apiKey;
 
+  const dirty = [name, description, apiKey, apiSecret, config.organizationId, config.accountId, config.apiEndpoint, config.policyId]
+    .some((text) => text?.trim());
+  useUnsavedForm(dirty);
+  const { requestClose, discardDialog } = useDiscardGuard({ dirty, busy: submitting, onClose });
+
   const updateConfig = (key: Exclude<keyof ConfigPayload, 'piholeVersion'>, value: string) => {
     setConfig((prev) => ({ ...prev, [key]: value }));
   };
@@ -188,7 +195,7 @@ export default function AddDnsIntegrationModal({ onClose, onCreated }: AddDnsInt
   return (
     <Dialog
       open
-      onClose={onClose}
+      onClose={requestClose}
       title={t('dnsSecurityAddDnsIntegrationModal.title')}
       maxWidth="lg"
       className="p-6 max-h-[90vh] overflow-y-auto"
@@ -355,7 +362,7 @@ export default function AddDnsIntegrationModal({ onClose, onCreated }: AddDnsInt
           <div className="flex justify-end gap-2 pt-2">
             <button
               type="button"
-              onClick={onClose}
+              onClick={requestClose}
               className="rounded-md border bg-background px-3 py-1.5 text-sm font-medium hover:bg-muted"
             >
               {t('dnsSecurityAddDnsIntegrationModal.actions.cancel')}
@@ -372,6 +379,7 @@ export default function AddDnsIntegrationModal({ onClose, onCreated }: AddDnsInt
           </div>
         </form>
       </div>
+      {discardDialog}
     </Dialog>
   );
 }

@@ -1632,6 +1632,10 @@
       "devicesNotReady": "The device list is still loading or incomplete. Wait for it to finish, then try again.",
       "devicesLoadFailed": "The device list could not be loaded. Use Retry in the device list, then try again."
     },
+    "started": {
+      "scans": "Scans started: {{scans}}",
+      "skipped": "Scans started: {{scans}}. Devices skipped: {{skipped}}"
+    },
     "title": "Create Scan",
     "form": {
       "policyOptional": "Policy (optional)",
@@ -1659,8 +1663,8 @@
       "openFindings": "Open Findings"
     },
     "charts": {
-      "findingsByDataType": "Findings by Data Type",
-      "riskDistribution": "Risk Distribution"
+      "findingsByDataType": "All findings by data type, open and closed",
+      "riskDistribution": "All findings by risk, open and closed"
     }
   },
   "sensitiveDataFindingsTab": {
@@ -1690,7 +1694,7 @@
       "confidence": "Confidence",
       "status": "Status",
       "device": "Device",
-      "found": "Found",
+      "lastSeen": "Last seen",
       "actions": "Actions"
     },
     "empty": {
@@ -1726,6 +1730,8 @@
     },
     "toasts": {
       "policyUpdated": "Policy updated",
+      "policyOn": "Policy \"{{name}}\" switched on",
+      "policyOff": "Policy \"{{name}}\" switched off",
       "policyCreated": "Policy created",
       "policyDeleted": "Policy \"{{name}}\" deleted"
     },
@@ -1837,6 +1843,7 @@
       "started": "Started",
       "duration": "Duration"
     },
+    "newest": "Showing the newest {{shown}} scans. Older ones are not listed.",
     "empty": "No scans yet. Create a new scan to get started."
   },
   "sensitiveDataSensitiveDataPage": {
@@ -1984,6 +1991,7 @@
     },
     "topBlocked": {
       "title": "Top blocked domains",
+      "search": "Events whose domain contains {{domain}}, also longer names",
       "empty": "No blocked domains in the current window."
     },
     "loading": "Loading…",
@@ -2076,6 +2084,7 @@
       "newPolicy": "New policy",
       "hide": "Hide",
       "editDomains": "Edit domains",
+      "showDomains": "Show domains",
       "removeDomain": "Remove {{domain}}",
       "add": "Add"
     },
@@ -2092,14 +2101,24 @@
       "blocklist": "blocklist",
       "allowlist": "allowlist"
     },
-    "domainCount": "{{integrationName}} · {{count}} domains",
-    "domainCount_one": "{{integrationName}} · {{count}} domain",
-    "domainCount_other": "{{integrationName}} · {{count}} domains",
+    "domainCount_one": "{{count}} domain",
+    "domainCount_other": "{{count}} domains",
     "noDomains": "No domains yet.",
+    "removeQuestion": {
+      "title": "Remove domain",
+      "blocklist": "Remove {{domain}} from “{{policy}}”? Devices that use {{integration}} can then reach it, unless another rule blocks it.",
+      "allowlist": "Remove {{domain}} from “{{policy}}”? {{integration}} may then block it again."
+    },
     "fields": {
       "addDomains": "Add domains"
     },
     "addDomainsHelp": "(one per line, comma-separated, or paste a list)",
+    "problems": {
+      "tooLong_one": "{{count}} name is longer than {{max}} characters, so nothing was sent. It starts with “{{start}}”.",
+      "tooLong_other": "{{count}} names are longer than {{max}} characters, so nothing was sent. The first starts with “{{start}}”.",
+      "tooMany": "These are {{total}} domains, and at most {{max}} can be sent at once. Nothing was sent: remove some and add them afterwards.",
+      "allListed": "These domains are on the list already."
+    },
     "placeholders": {
       "domains": "malware.example.com\nphish.example.com"
     },
@@ -2135,7 +2154,65 @@
       "last30d": "Last 30 days",
       "last90d": "Last 90 days"
     },
-    "showAll": "Show all (not just blocked)",
+    "filters": {
+      "domain": "Domain contains",
+      "actions": {
+        "blocked": "Blocked",
+        "allowed": "Allowed",
+        "redirected": "Redirected",
+        "all": "All actions"
+      },
+      "allCategories": "All categories",
+      "allIntegrations": "All integrations",
+      "oneIntegration": "One integration"
+    },
+    "categories": {
+      "malware": "Malware",
+      "phishing": "Phishing",
+      "botnet": "Botnet",
+      "cryptomining": "Cryptomining",
+      "ransomware": "Ransomware",
+      "spam": "Spam",
+      "adware": "Adware",
+      "adult_content": "Adult content",
+      "gambling": "Gambling",
+      "social_media": "Social media",
+      "streaming": "Streaming",
+      "unknown": "Unknown"
+    },
+    "rule": {
+      "allow": "Allow {{domain}}",
+      "block": "Block {{domain}}",
+      "button": {
+        "allow": "Allow",
+        "block": "Block"
+      },
+      "confirm": {
+        "allow": "Allow domain",
+        "block": "Block domain"
+      },
+      "explain": "The change is sent to the DNS provider and applies to every device that uses this integration.",
+      "add": {
+        "allowlist": "Add it to the allowlist “{{policy}}”",
+        "blocklist": "Add it to the blocklist “{{policy}}”"
+      },
+      "remove": {
+        "blocklist": "Remove it from the blocklist “{{policy}}”",
+        "allowlist": "Remove it from the allowlist “{{policy}}”"
+      },
+      "done": {
+        "add": "{{domain}} added to “{{policy}}”",
+        "remove": "{{domain}} removed from “{{policy}}”"
+      },
+      "none": {
+        "allow": "This integration has no active allowlist to add the domain to, and none of its blocklists names it.",
+        "block": "This integration has no active blocklist to add the domain to, and none of its allowlists names it."
+      },
+      "already": "The domain is already in “{{policies}}”.",
+      "before": "Events from before that change still show what happened then.",
+      "still": "Another list still names the domain and may decide instead: {{policies}}",
+      "openPolicies": "Open policies"
+    },
     "actions": {
       "refresh": "Refresh",
       "allowed": "allowed",
@@ -2146,7 +2223,7 @@
       "allTitle": "No DNS events recorded",
       "blockedTitle": "No blocked DNS events",
       "allDescription": "Configure an integration and wait for the first 15-minute sync to complete.",
-      "blockedDescription": "No threats blocked in the recent window. Try toggling \"Show all\" to see allowed traffic."
+      "blockedDescription": "Nothing was blocked in this period. Choose “All actions” to see other queries."
     },
     "table": {
       "when": "When",
