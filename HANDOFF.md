@@ -2,6 +2,30 @@
 
 PR: #15647, https://github.com/LanternOps/breeze/pull/15647 (branch `fix/saas-backup-pages-say-more`, base `main`)
 
+## Round 2
+
+All seven points held. Each was fixed with a test that failed first.
+
+| Point | Result | Where | Test |
+|---|---|---|---|
+| 1. Another configuration in the address | Fixed. The open configuration is part of the guarded view and the key of the form. Entries are asked about first; then the other form opens, or the line about an unknown one. An address without a configuration closes the form. | `C2CConfigsTab.tsx`, `C2CDashboard.tsx`, `viewOf` in `c2cAddress.ts` | `C2CDashboard.address.test.tsx`, "another configuration in the address" (first four tests) |
+| 2. Another provider in the wizard | Fixed. A question names the provider that the entries are for. Nothing entered: no question. | `C2CConnectionWizard.tsx` | `C2CDashboard.address.test.tsx`, "asks before another provider drops what was entered" |
+| 3. A save that ends in another organization | Fixed for every write of the page: once another organization is open, the message starts with "In <name of the first one>:", or with "Another organization" when its name is not known. | `messageFor` in `c2cAction.ts` | `C2CDashboard.address.test.tsx`, "a save that ends in another organization" (two cases) and "a refused save of a configuration…" |
+| 4. Numbers and ticks while a page loads | Fixed. Page and range come from the rows on screen. The pager waits, the row boxes are disabled with "Loading…", and "Select page" does nothing until the new rows are there. | `useC2cItems.ts`, `C2CItemsTable.tsx`, `C2CRestoreDialog.tsx` | `C2CDashboard.address.test.tsx`, "counts the rows on screen…"; `C2CRestoreDialog.test.tsx`, "ticks nothing while another page is read…" |
+| 5. Unknown type in the address | Fixed. It is sent as it is, shown as "… (unknown type)" in the filter, and can be cleared. | `c2cAddress.ts`, `C2CItemsFilters.tsx` | `C2CDashboard.address.test.tsx`, "keeps an unknown type…" |
+| 6. Order of "Job" | Fixed: configuration, connection, id, as shown. The status columns of jobs and connections now also sort by the shown word, in every language. | `C2CJobsTab.tsx`, `C2CConnectionsTab.tsx` | `C2CDashboard.address.test.tsx`, "sorts the jobs by what their column shows"; the status order has no test of its own |
+| 7. Name of the row on Edit and Test | Fixed. New optional `accessibleName` of an action; lists that do not set it are unchanged. | `shared/list/RowActions.tsx`, `types.ts` | `RowActions.test.tsx`, "takes a longer accessible name only when…"; `C2CDashboard.address.test.tsx`, "names the row on its button…" |
+
+Missing tests, all added: Back and Forward after "Cancel" (jsdom history, green from the start), a late save in another organization (red first), credentials in no address, storage, log, message or wizard opened again (green from the start), ticks while a page loads (red first). The old assertion in `C2CRestoreDialog.test.tsx` now asks for neither the empty nor the no-match state.
+
+Two older wizard tests changed provider with entries and now answer the new question.
+
+Known limits:
+- After "Cancel" in the question on Back, the browser entry that Back went to holds the address of the form. This is how the shared `useUnsavedForms` works on every page; not changed here.
+- "Select page" has no disabled look while a page loads, because the shared table has none for it. A press does nothing.
+
+`no-handwritten-list-search.txt`: only the two lines of this page are removed. `main` had not moved, so there was no conflict.
+
 ## All findings
 
 | # | page | finding | result | note |
@@ -42,22 +66,23 @@ Only `/c2c`, with the preview on:
 
 ## Review
 
-Review run: in-session reviewer subagent. Six findings.
+Review run: in-session reviewer subagent. Six findings (round 1). Round 2 came from an independent review; no second subagent was run.
 
 - Fixed: a link to a later page could fall back to page 1 when the list before it was shorter; "were not read" while the connections were still loading; no reason for a person who may not edit a linked configuration; a late answer could take another configuration out of the address; three German and Turkish texts.
-- Not fixed: the inline button of a row is called only "Test" or "Edit" for a screen reader, without the name of the row. The cause is the shared `RowActions.tsx`, see Decisions.
+- Fixed in round 2 (point 7): the name of the row on its inline button.
 - Test gaps it named, all added: Back with Discard and Cancel, Back with an open wizard, a wizard save that ends after the wizard was left, and a switch of the organization with an unsaved form.
 
 ## Checks
 
-- After merging `origin/main`: `npx vitest run src/components/c2c src/lib/__tests__ src/lib/i18n src/locales src/components/shared src/components/devices/pageFilterFieldLabels.test.tsx`: 219 files, 3664 passed, 1 todo, 0 failed.
-- After merging `origin/main`: `npx eslint src/components/c2c src/locales`: clean.
-- `pnpm pre-pr`, after the last code change and before that merge: 60 passed, 0 failed, 0 skipped. It includes `eslint` and `astro check` of `@breeze/web`.
-- Docs search: no renamed control in `apps/docs/src/content/docs`.
-- Browser look with made-up answers at 390, 1024 and 1280 px: four tabs, browse window, wizard with its question; nothing wider than the page.
-- Diff: about 2,100 changed lines without locale files.
+After the last code change of round 2 (`main` had not moved since round 1):
 
-## Seen red
+- `npx vitest run src/components/c2c src/lib/__tests__ src/lib/i18n src/locales src/components/shared src/components/devices/pageFilterFieldLabels.test.tsx`: 219 files, 3680 passed, 1 todo, 0 failed.
+- `pnpm pre-pr`, after the last code change: 60 passed, 0 failed, 0 skipped. It includes `eslint` and `astro check` of `@breeze/web`.
+- Docs search: no renamed control in `apps/docs/src/content/docs`.
+- One run in between failed two locale tests: the new text for another organization was the same as the English one in Spanish and Turkish. It is a phrase in each language now.
+- Browser look at 390, 1024 and 1280 px with made-up answers: round 1 only.
+
+## Seen red, round 1
 
 - First version of `C2CDashboard.address.test.tsx`: 14 of 14 failed against the former source, as did the two new wizard tests. The code was written before these tests, so red was seen by putting the former source back.
 - After the review, before each fix: later page, no permission, still loading, late save. Green from the start, because the behaviour was right already: an untouched wizard closes on Back, a new wizard stays open when the save of a former one ends, the question at a switch of the organization, and the server render test.
@@ -68,6 +93,7 @@ None.
 
 ## Not verified
 
+- Round 2 in a browser, above all the two questions (another configuration, another provider) and Back after "Cancel".
 - A running API, real Microsoft 365 or Google accounts, the real page frame: the browser look used made-up answers in a temporary page that was removed.
 - Whole web suite and API suites: left to CI. Contract tests not run, since nothing they read in the API changed.
 - Playwright: no spec uses `/c2c`; none was run.
@@ -80,7 +106,7 @@ None.
 2. The wizard step is not in the address: it depends on typed credentials. A question guards them instead.
 3. The page offers no restore, so there is no question that names what, from when and to whom. The restore request takes only item ids and a target connection.
 4. The browse window repeats the Items tab, and its selection leads to no action. Keep or remove it until restore exists?
-5. A row name for the inline buttons of `RowActions` would help every list. Shared code, so not changed here.
+5. `accessibleName` of `RowActions` is there now. Should the other lists set it too?
 
 ## Release note
 
