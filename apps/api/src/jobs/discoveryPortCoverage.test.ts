@@ -24,14 +24,11 @@ describe('portsNotScanned (#15481)', () => {
     expect(check(SCAN, pinged, [other])).toBe(true);
   });
 
-  it('a host that did not answer the ping was not scanned when another host did, for any agent', () => {
-    expect(check(SCAN, arpOnly, [withPorts([{ port: 22, service: 'ssh' }])])).toBe(true);
-    expect(check(SCAN, { methods: ['snmp'] }, [pinged])).toBe(true);
-  });
-
-  it('an older agent scanned the host and found nothing: it answered the ping, or nothing did', () => {
-    expect(check(SCAN, pinged, [withPorts([{ port: 22, service: 'ssh' }])])).toBe(false);
-    expect(check(SCAN, arpOnly, [{ methods: ['port_scan'], openPorts: [{ port: 22, service: 'ssh' }] }])).toBe(false);
+  it('an older agent\'s missing list is "nothing open", whichever way it found the host', () => {
+    const older = withPorts([{ port: 22, service: 'ssh' }]);
+    expect(check(SCAN, pinged, [older])).toBe(false);
+    expect(check(SCAN, arpOnly, [older, pinged])).toBe(false);
+    expect(check(SCAN, arpOnly)).toBe(false);
   });
 
   it('a partial list without a port says nothing about the stored ones; with ports it does', () => {

@@ -124,6 +124,13 @@ describe('a scan without port scanning (real DB)', () => {
     expect(await storedPorts(f)).toEqual(PORTS);
   });
 
+  it('an older agent\'s answer without ports clears them as before, whichever way it found the host', async () => {
+    const f = await seed(['arp', 'ping', 'port_scan']);
+    await scan(f, { openPorts: PORTS });
+    await scan(f, { methods: ['arp'] }, [{ ip: '10.1.0.6', assetType: 'unknown', methods: ['ping', 'port_scan'], openPorts: [{ port: 22, service: 'ssh' }] }]);
+    expect(await storedPorts(f)).toBeNull();
+  });
+
   it('stores no ports for a device it is the first to see', async () => {
     const f = await seed(['ping']);
     await scan(f, {});
