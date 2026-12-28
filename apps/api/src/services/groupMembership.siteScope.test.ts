@@ -121,6 +121,7 @@ describe('evaluateGroupMembership persisted site scope', () => {
       orgId: 'org-1',
       allowedSiteIds: ['site-1'],
       excludeDecommissioned: true,
+      machineSoftwareOnly: true,
     });
   });
 
@@ -278,7 +279,7 @@ describe('dynamic group membership excludes decommissioned devices (#9933)', () 
 
     const result = await evaluateDeviceMembershipForGroup('group-1', 'device-1');
 
-    expect(mockDeviceMatchesFilter).toHaveBeenCalledWith('device-1', filter, { excludeDecommissioned: true });
+    expect(mockDeviceMatchesFilter).toHaveBeenCalledWith('device-1', filter, { excludeDecommissioned: true, machineSoftwareOnly: true });
     expect(result).toEqual({ evaluatedGroups: 1, added: 0, removed: 1 });
   });
 
@@ -292,7 +293,7 @@ describe('dynamic group membership excludes decommissioned devices (#9933)', () 
     );
 
     expect(included).toBe(false);
-    expect(mockDeviceMatchesFilter).toHaveBeenCalledWith('device-1', filter, { excludeDecommissioned: true });
+    expect(mockDeviceMatchesFilter).toHaveBeenCalledWith('device-1', filter, { excludeDecommissioned: true, machineSoftwareOnly: true });
   });
 
   it('unpinning re-checks the filter with decommissioned devices excluded', async () => {
@@ -307,6 +308,6 @@ describe('dynamic group membership excludes decommissioned devices (#9933)', () 
 
     await pinDeviceToGroup('group-1', 'device-1', false, 'org-1');
 
-    expect(mockDeviceMatchesFilter).toHaveBeenCalledWith('device-1', filter, { excludeDecommissioned: true });
+    expect(mockDeviceMatchesFilter).toHaveBeenCalledWith('device-1', filter, { excludeDecommissioned: true, machineSoftwareOnly: true });
   });
 });
