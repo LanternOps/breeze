@@ -35,6 +35,7 @@ type seriesServer struct {
 	onUpload                  func(ctx context.Context, name string) error // before each file is stored
 	stoppable                 bool
 	requestStop               func() // asks the running part to stop, as a planned restart does
+	cutOff                    func() // ends the running part at once, as a stop of the service does
 	store                     *mockProvider
 	att                       *BaseAttestation
 	next                      SeedBlock
@@ -253,6 +254,8 @@ func (s *seriesServer) run(t *testing.T, limit int32, mode string) (*BackupJob, 
 	if s.stoppable {
 		ctx = WithSeedStop(ctx, func(request func()) func() { s.requestStop = request; return func() {} })
 	}
+	ctx, s.cutOff = context.WithCancel(ctx)
+	defer s.cutOff()
 	job, err := m.runWithPass(ctx, s.excludes, &streamRun{result: streamResult{limits: s.limits}, budget: 1024, seedNow: s.seedNow, mountStat: s.mountStat, nameStat: s.nameStat, readDir: s.readDir})
 	if mode == "missing" && b.Ordinal > 1 && p.DigestsEnabled() {
 		t.Fatal("missing base reached destination preparation")

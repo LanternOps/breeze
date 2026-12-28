@@ -28,15 +28,18 @@ type nights struct {
 	kill func(name string) (after time.Duration, yes bool)
 	// stop asks for a clean end so long after the start of an upload.
 	stop func(name string) (after time.Duration, yes bool)
+	// cut stops the service so long after the start of an upload. The part ends
+	// without a result and is sent again the next night.
+	cut func(name string) (after time.Duration, yes bool)
 	// before runs at the start of a night.
 	before func(night int)
 	slow   []int // the nights in which every upload takes twice as long
 
-	night, kills int
-	uploads      [][]string // per night, in the order they started
-	storedOn     int
-	left         []int64  // work left after each night
-	atKill       []string // names in the store when the process ended
+	night, kills, cuts int
+	uploads            [][]string // per night, in the order they started
+	storedOn           int
+	left               []int64  // work left after each night
+	atKill             []string // names in the store when the process ended
 }
 
 func newNights(t *testing.T, large string, takes time.Duration, windows, churn []time.Duration) *nights {
@@ -96,7 +99,10 @@ func (n *nights) runNight(t *testing.T) (*Snapshot, *BackupJob) {
 	}
 	n.stoppable = n.stop != nil
 	closes := time.Now().Add(n.pick(n.windows))
-	mode := ""
+	mode, cuts := "", n.cuts
+	if cuts > 0 {
+		mode = "resume"
+	}
 	for {
 		if n.restart != nil {
 			n.restart()
@@ -115,6 +121,18 @@ func (n *nights) runNight(t *testing.T) (*Snapshot, *BackupJob) {
 					select {
 					case <-time.After(after + time.Second/2):
 						n.requestStop()
+						<-ctx.Done()
+					case <-ctx.Done():
+					}
+					return ctx.Err()
+				}
+			}
+			if n.cut != nil {
+				if after, yes := n.cut(name); yes {
+					select {
+					case <-time.After(after + time.Second/2):
+						n.cuts++
+						n.cutOff()
 						<-ctx.Done()
 					case <-ctx.Done():
 					}
@@ -157,6 +175,12 @@ func (n *nights) runNight(t *testing.T) (*Snapshot, *BackupJob) {
 			n.restart, mode = image, "resume"
 			continue
 		}
+		if n.cuts > cuts {
+			if !errors.Is(err, errBackupStopped) || j.Snapshot != nil {
+				t.Fatalf("night %d: a part that was cut off ended with %+v, %v", n.night, j, err)
+			}
+			return nil, j
+		}
 		if err != nil {
 			t.Fatalf("night %d: %v", n.night, err)
 		}
@@ -189,11 +213,13 @@ func (n *nights) finish(t *testing.T) (*Snapshot, *BackupJob) {
 	for n.night < 30 {
 		start := time.Now()
 		part, j := n.runNight(t)
-		if part.CoverageKind == selectionComplete {
+		if part != nil && part.CoverageKind == selectionComplete {
 			n.compare(t, part)
 			return part, j
 		}
-		time.Sleep(time.Until(start.Add(24 * time.Hour)))
+		// Never exactly a week, when a journal is too old to publish but not
+		// yet to be read.
+		time.Sleep(time.Until(start.Add(24*time.Hour + time.Minute)))
 	}
 	t.Fatalf("the series does not end. Uploads: %v", n.uploads)
 	return nil, nil
@@ -510,6 +536,83 @@ func TestSeedPutOffStoppedEveryNight(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The same for a stop of the service itself. No part is published then, so the
+// server sends the same one again, and the helper alone knows of the tries.
+func TestSeedPutOffCutOffEveryNight(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		most  int // tries
+		churn []int
+		after func(night int) time.Duration
+	}{
+		{"after half an hour", 6, []int{40, 20}, func(int) time.Duration { return 30 * time.Minute }},
+		{"after half an hour, nothing else changes", 3, nil, func(int) time.Duration { return 30 * time.Minute }},
+		{"after about a minute", 10, nil, func(night int) time.Duration {
+			return []time.Duration{69, 75, 60}[night%3] * time.Second
+		}},
+		{"after seconds", 6, []int{40, 20}, func(int) time.Duration { return 5 * time.Second }},
+		{"later and earlier", 10, []int{40, 20}, func(night int) time.Duration {
+			return []time.Duration{5 * time.Second, 20 * time.Minute, time.Minute}[night%3]
+		}},
+		{"earlier every night", 10, nil, func(night int) time.Duration { return time.Duration(50-4*night) * time.Minute }},
+		{"later every night", 10, []int{40, 20}, func(night int) time.Duration { return time.Duration(night) * 4 * time.Minute }},
+	} {
+		eachPlace(t, tc.name, func(t *testing.T, large string) {
+			n := newNights(t, large, time.Hour, minutes(90), minutes(tc.churn...))
+			n.cut = func(name string) (time.Duration, bool) { return tc.after(n.night), name == large }
+			closed, job := n.finish(t)
+			t.Logf("%d tries, %d nights", n.cuts, n.night)
+			if o := closed.Coverage.Outstanding; len(o) != 1 || o[0].Reason != "set_aside_after_crashes" || n.cuts > tc.most || n.night > n.cuts+2 {
+				t.Fatalf("%d tries in %d nights, outstanding %+v. Uploads: %v", n.cuts, n.night, o, n.uploads)
+			}
+			if !strings.Contains(job.Warning, "was interrupted repeatedly while this file was being uploaded") {
+				t.Errorf("warning %q", job.Warning)
+			}
+		})
+	}
+}
+
+// One stop of the service, or several early ones, cost a healthy file nothing.
+func TestSeedPutOffCutOffThenStored(t *testing.T) {
+	for _, cuts := range []int{1, 2, 5} {
+		eachPlace(t, fmt.Sprintf("%d stops", cuts), func(t *testing.T, large string) {
+			n := newNights(t, large, time.Hour, minutes(90), minutes(10))
+			n.cut = func(name string) (time.Duration, bool) {
+				return time.Duration(50>>n.night) * time.Minute, name == large && n.cuts < cuts
+			}
+			closed, _ := n.finish(t)
+			if n.cuts != cuts || len(closed.Coverage.Outstanding) != 0 || n.storedOn != cuts+1 {
+				t.Fatalf("%d stops, stored on night %d, left out %+v. Uploads: %v", n.cuts, n.storedOn, closed.Coverage.Outstanding, n.uploads)
+			}
+		})
+	}
+}
+
+// A stop is no crash and does not hide one: the abnormal end after it is the
+// third, and the last.
+func TestSeedPutOffCutOffThenCrash(t *testing.T) {
+	eachPlace(t, "", func(t *testing.T, large string) {
+		n := newNights(t, large, time.Hour, minutes(90), nil)
+		record := func() (item outstandingRecord) {
+			n.changeCrashes(t, func(c *seedCrashes) (err error) {
+				item, err = c.lookup(filepath.Join(n.root, large))
+				return err
+			})
+			return item
+		}
+		n.cut = func(name string) (time.Duration, bool) { return time.Minute, name == large && n.cuts == 0 }
+		n.kill = func(name string) (time.Duration, bool) { return time.Minute, name == large }
+		n.runNight(t)
+		if got := record(); n.kills != 0 || got.Crashes != 2 || got.Stops != 1 || got.Turns != 1 || got.Windows != 1 || !got.putOff() {
+			t.Fatalf("after the stop: %+v", got)
+		}
+		closed, _ := n.finish(t)
+		if o := closed.Coverage.Outstanding; n.kills != 1 || n.cuts != 1 || len(o) != 1 || o[0].Reason != "set_aside_after_crashes" {
+			t.Fatalf("%d stops and %d crashes, outstanding %+v", n.cuts, n.kills, o)
+		}
+	})
 }
 
 func TestSeedPutOffTimeForSize(t *testing.T) {
