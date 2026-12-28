@@ -29,7 +29,7 @@ export default function FleetStatusCard({
   alerts: DashboardQueryState<AlertsSummary>;
   /** All organizations are shown: a device says whose it is. */
   showOrg: boolean;
-  /** An offline device was removed or came back: read the card again. */
+  /** An offline device is no longer there: read the card again. */
   onChanged: () => void;
 }) {
   const { t } = useTranslation('common');
@@ -157,7 +157,7 @@ export default function FleetStatusCard({
                   deviceId={device.id}
                   name={name}
                   testId={`dashboard-offline-menu-${device.id}`}
-                  onRead={(read) => { if (!read || read.status !== 'offline') onChanged(); }}
+                  onRead={(read) => { if (!read) onChanged(); }}
                 />
               </div>
             );

@@ -102,6 +102,7 @@ describe('an alert of the feed', () => {
     expect(fetchMock).toHaveBeenCalledWith('/alerts/a1/acknowledge', expect.objectContaining({ method: 'POST' }));
     await waitFor(() => expect(onRetry).toHaveBeenCalled());
     expect(navigateTo).not.toHaveBeenCalled();
+    expect(screen.getByText('Acknowledged')).toBeInTheDocument();
     openMenu();
     expect(screen.queryByRole('menuitem', { name: /Acknowledge/ })).toBeNull();
   });

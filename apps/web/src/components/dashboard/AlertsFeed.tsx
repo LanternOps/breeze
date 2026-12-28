@@ -268,6 +268,9 @@ export default function AlertsFeed({
                         <EntityLink kind="org" id={alert.orgId ?? ''} name={alert.orgName} tone="muted" />
                       </>
                     )}
+                    {status !== 'active' && (
+                      <>{' · '}<span>{t(/* i18n-dynamic */ `alerts:alertDetails.status.${status}`, { defaultValue: status })}</span></>
+                    )}
                   </span>
                 </span>
                 <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
