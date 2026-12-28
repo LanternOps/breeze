@@ -156,8 +156,9 @@ describe('processDispatchScan network gate order (E9)', () => {
       version: 1, mode: 'unrestricted', agentId: 'agent-1', deviceId: 'dev-1',
       allowedNetworkIds: [], allowedGatewayIds: [], decidedAt: expect.any(String),
     });
-    const [, command] = agentRelayMock.dispatchCommandToAgent.mock.calls[0]! as [string, { type: string }];
+    const [, command] = agentRelayMock.dispatchCommandToAgent.mock.calls[0]! as [string, { type: string; payload: Record<string, unknown> }];
     expect(command.type).toBe('network_discovery');
+    expect(command.payload.webCheck).toBe(true); // #15481: this server reads the web check's answer
   });
 
   it('sends nothing when the attempt record is refused (the job left scheduled)', async () => {
@@ -242,6 +243,7 @@ describe('processDispatchScan network gate order (E9)', () => {
     const [, command] = agentRelayMock.dispatchCommandToAgent.mock.calls[0]! as [string, { type: string; payload: Record<string, unknown> }];
     expect(command.type).toBe('network_discovery_guarded');
     expect(command.payload.expectedNetwork).toEqual({ gateways: [G1_ENTRY] });
+    expect(command.payload.webCheck).toBe(true);
     expect(attemptMock.recordDispatchAttempt).toHaveBeenCalledWith('job-1', expect.objectContaining({
       mode: 'guarded', allowedNetworkIds: ['n-1'], allowedGatewayIds: ['g-1'],
     }));

@@ -168,10 +168,32 @@ export const backupQueueJobDataSchema = z.discriminatedUnion('type', [
   }).strict(),
 ]);
 
+// #15481: the web server a scan found behind a port. Every part is an enum or
+// length-capped, so the value adds a small fixed size to a stored port.
+const webCheckedAtSchema = z.string().max(40).datetime({ offset: true });
+const discoveredPortWebSchema = z.discriminatedUnion('scheme', [
+  z.object({ scheme: z.literal('http'), checkedAt: webCheckedAtSchema }).strict(),
+  z.object({
+    scheme: z.literal('https'),
+    tls: z.enum(['trusted', 'untrusted']).optional(),
+    checkedAt: webCheckedAtSchema,
+  }).strict(),
+]);
+
 const discoveredOpenPortSchema = z.object({
   port: z.number().int().nonnegative(),
   service: z.string(),
+  // Absent: not checked for a web server. null: checked, none answered. An
+  // unusable value becomes absent instead of failing the whole scan's result.
+  web: discoveredPortWebSchema.nullable().optional().catch(undefined),
 }).strict();
+export type DiscoveredOpenPort = z.infer<typeof discoveredOpenPortSchema>;
+
+/** How many `web` values of a scan result the schema above drops as unusable, so the caller can log it once. */
+export function countUnusableWebChecks(hosts: ReadonlyArray<{ openPorts?: ReadonlyArray<{ web?: unknown }> | null }>): number {
+  return hosts.flatMap((host) => host.openPorts ?? [])
+    .filter(({ web }) => web != null && !discoveredPortWebSchema.safeParse(web).success).length;
+}
 
 export const discoveredHostResultSchema = z.object({
   ip: z.string().min(1),
@@ -181,7 +203,8 @@ export const discoveredHostResultSchema = z.object({
   assetType: z.string().min(1),
   manufacturer: z.string().min(1).optional(),
   model: z.string().min(1).optional(),
-  openPorts: z.array(discoveredOpenPortSchema).optional(),
+  // []: ports scanned, none open. null or absent: ports not scanned, or an older agent found none.
+  openPorts: z.array(discoveredOpenPortSchema).nullable().optional(),
   osFingerprint: z.string().min(1).optional(),
   snmpData: z.object({
     sysDescr: z.string().optional(),

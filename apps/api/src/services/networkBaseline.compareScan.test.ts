@@ -267,3 +267,39 @@ describe('compareBaselineScan disappeared devices', () => {
     expect(merged.map((d) => d.ip)).toContain('10.0.0.99');
   });
 });
+
+describe('compareBaselineScan and the web check (#15481)', () => {
+  const known = {
+    ip: '10.0.0.5', mac: 'aa:bb:cc:00:00:05', hostname: 'scan-name', assetType: 'printer', manufacturer: 'ScanCo',
+    linkedDeviceId: null, firstSeen: '2026-01-01T00:00:00.000Z', lastSeen: '2026-01-02T00:00:00.000Z', fieldsFrom: 'stored_scan',
+  };
+  const compare = () => compareBaselineScan({ baselineId: BASELINE_ID, orgId: ORG_ID, siteId: SITE_ID, jobId: JOB_ID });
+
+  beforeEach(() => {
+    state.storedRows = [];
+    state.knownDevices = [];
+    state.mergedKnownDevices = null;
+    state.insertedEvents = [];
+  });
+
+  it('raises nothing for a known device whose ports or web values are new', async () => {
+    state.knownDevices = [known];
+    state.storedRows = [storedRow({ openPorts: [8080, 8443, 9443, 8006, 10000].map((port) => ({
+      port, service: 'web', web: { scheme: 'https', tls: 'untrusted', checkedAt: '2026-12-28T10:00:00Z' },
+    })) })];
+    expect(await compare()).toMatchObject({ processedHosts: 1, changedDevices: 0, newDevices: 0, eventsCreated: 0 });
+    expect(state.insertedEvents).toEqual([]);
+  });
+
+  it('records the ports of a new device without the web value, so a new checkedAt never makes a new event', async () => {
+    state.storedRows = [storedRow({ openPorts: [
+      { port: 443, service: 'https', web: { scheme: 'https', tls: 'trusted', checkedAt: '2026-12-28T10:00:00Z' } },
+      { port: 22, service: 'ssh', web: null },
+    ] })];
+    await compare();
+    expect(state.insertedEvents).toHaveLength(1);
+    expect((state.insertedEvents[0]!.currentState as { openPorts: unknown }).openPorts).toEqual([
+      { port: 443, service: 'https' }, { port: 22, service: 'ssh' },
+    ]);
+  });
+});

@@ -106,6 +106,30 @@ describe('discovery queue helpers', () => {
     );
   });
 
+  it('keeps the whole scan when a web value is unusable, and says how many were dropped (#15481)', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const web = { scheme: 'http' as const, checkedAt: '2026-12-28T10:00:00Z' };
+    await enqueueDiscoveryResults('job-123', 'org-1', 'site-1', [
+      { ip: '10.0.0.5', assetType: 'unknown', methods: ['port_scan'], openPorts: [
+        { port: 80, service: 'http', web },
+        { port: 8080, service: 'http-alt', web: { scheme: 'gopher' } as never },
+        { port: 22, service: 'ssh', web: null },
+      ] },
+      { ip: '10.0.0.6', assetType: 'printer', methods: ['ping'] },
+    ], 2, 2);
+
+    const queued = JSON.parse(JSON.stringify(addMock.mock.calls[0]![1])) as { hosts: Array<{ openPorts?: unknown }> };
+    expect(queued.hosts).toHaveLength(2);
+    expect(queued.hosts[0]!.openPorts).toEqual([
+      { port: 80, service: 'http', web },
+      { port: 8080, service: 'http-alt' },
+      { port: 22, service: 'ssh', web: null },
+    ]);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0]![0]).toContain('Dropped 1 unusable web check value(s)');
+    warn.mockRestore();
+  });
+
   it('rejects malformed discovery payloads before enqueueing', async () => {
     await expect(
       enqueueDiscoveryScan('', 'profile-1', 'org-1', 'site-1'),

@@ -783,7 +783,9 @@ function buildCurrentState(host: EnrichedDiscoveredHost): Record<string, unknown
     macAddress: host.mac,
     assetType: normalizeAssetType(host.assetType),
     manufacturer: host.manufacturer,
-    openPorts: host.openPorts ?? []
+    // Without the web check (#15481): its time differs on every scan, and this
+    // state is part of the fingerprint that recognizes a repeated event.
+    openPorts: (host.openPorts ?? []).map(({ port, service }) => ({ port, service }))
   };
 }
 

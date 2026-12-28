@@ -732,3 +732,64 @@ describe('script review and verify job data', () => {
     expect(scriptVerifyQueueJobDataSchema.safeParse({ ...verify, orgId: 'x' }).success).toBe(false);
   });
 });
+
+describe('discovery process-results web check (#15481)', () => {
+  const checkedAt = '2026-12-28T10:00:00.123456789+02:00';
+  const parsePort = (entry: Record<string, unknown>) => {
+    const parsed = discoveryQueueJobDataSchema.parse({
+      type: 'process-results', jobId: 'job-1', orgId: 'o', siteId: 's', hostsScanned: 1, hostsDiscovered: 1,
+      hosts: [{ ip: '10.0.0.5', assetType: 'unknown', methods: ['port_scan'], openPorts: [entry] }],
+    });
+    if (parsed.type !== 'process-results') throw new Error('unexpected job type');
+    return parsed.hosts[0]!.openPorts![0]!;
+  };
+
+  it.each([
+    ['checked, no web server', null],
+    ['http', { scheme: 'http', checkedAt }],
+    ['https with a trusted certificate', { scheme: 'https', tls: 'trusted', checkedAt }],
+    ['https with an untrusted certificate', { scheme: 'https', tls: 'untrusted', checkedAt }],
+    ['https without a certificate verdict', { scheme: 'https', checkedAt: '2026-12-28T10:00:00Z' }],
+  ])('keeps a valid web value: %s', (_name, web) => {
+    expect(parsePort({ port: 443, service: 'https', web })).toEqual({ port: 443, service: 'https', web });
+  });
+
+  it('adds no web key to a port an older agent sent', () => {
+    expect(Object.keys(parsePort({ port: 443, service: 'https' }))).toEqual(['port', 'service']);
+  });
+
+  it.each([
+    ['unknown scheme', { scheme: 'ftp', checkedAt }],
+    ['unknown tls verdict', { scheme: 'https', tls: 'expired', checkedAt }],
+    ['tls on http', { scheme: 'http', tls: 'trusted', checkedAt }],
+    ['missing time', { scheme: 'http' }],
+    ['impossible time', { scheme: 'http', checkedAt: '2026-13-45T10:00:00Z' }],
+    ['oversized time', { scheme: 'http', checkedAt: `2026-12-28T10:00:00.${'1'.repeat(5000)}Z` }],
+    ['unknown field', { scheme: 'http', checkedAt, title: 'x'.repeat(5000) }],
+    ['not an object', 'yes'],
+  ])('drops only an unusable web value: %s', (_name, web) => {
+    const port = parsePort({ port: 8443, service: 'https-alt', web });
+    // As the queue stores it: the key is gone ("not checked"), not null ("no web server").
+    expect(JSON.parse(JSON.stringify(port))).toEqual({ port: 8443, service: 'https-alt' });
+  });
+
+  it('still refuses an unknown field beside web', () => {
+    expect(() => parsePort({ port: 443, service: 'https', banner: 'x' })).toThrow();
+  });
+
+  it('a web value adds at most a small fixed size to a stored port', () => {
+    const longest = { scheme: 'https', tls: 'untrusted', checkedAt };
+    const stored = JSON.stringify(parsePort({ port: 65535, service: '', web: longest }));
+    expect(stored.length - JSON.stringify({ port: 65535, service: '' }).length).toBeLessThanOrEqual(128);
+  });
+
+  it('accepts openPorts as [], null and absent', () => {
+    const host = { ip: '10.0.0.5', assetType: 'unknown', methods: ['ping'] };
+    const parsed = discoveryQueueJobDataSchema.parse({
+      type: 'process-results', jobId: 'job-1', orgId: 'o', siteId: 's', hostsScanned: 3, hostsDiscovered: 3,
+      hosts: [{ ...host, openPorts: [] }, { ...host, openPorts: null }, host],
+    });
+    if (parsed.type !== 'process-results') throw new Error('unexpected job type');
+    expect(parsed.hosts.map((h) => h.openPorts)).toEqual([[], null, undefined]);
+  });
+});

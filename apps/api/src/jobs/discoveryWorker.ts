@@ -47,7 +47,9 @@ import { createDiscoveryJobIfIdle } from '../services/discoveryJobCreation';
 import { assertQueueJobName, parseQueueJobData } from '../services/bullmqValidation';
 import { decryptSnmpCommunities, decryptSnmpCredentials } from '../services/snmpSecrets';
 import {
+  countUnusableWebChecks,
   discoveryQueueJobDataSchema,
+  type DiscoveredOpenPort,
   type DiscoveryQueueJobData,
   type QueueActorMeta,
   withQueueMeta,
@@ -166,7 +168,7 @@ export interface DiscoveredHostResult {
   assetType: string;
   manufacturer?: string;
   model?: string;
-  openPorts?: Array<{ port: number; service: string }>;
+  openPorts?: DiscoveredOpenPort[] | null;
   osFingerprint?: string;
   snmpData?: {
     sysDescr?: string;
@@ -883,6 +885,8 @@ function buildDiscoveryScanPayload(
     resolveHostnames: profile.resolveHostnames ?? false,
     timeout: profile.timeout ?? 2,
     concurrency: profile.concurrency ?? 128,
+    // #15481: tells the agent this server reads the `web` key of an open port.
+    webCheck: true,
     // Advertised only when the authorization snapshot was persisted.
     ...(topology ? { topology } : {}),
   };
@@ -1318,18 +1322,24 @@ export async function processResults(data: ProcessResultsJobData): Promise<{
   };
   let alertSettings: DiscoveryProfileAlertSettings = defaultAlertSettings;
   let profileSubnets: string[] = [];
+  let portsNotScanned = false;
   if (profileId) {
     const [profile] = await db
       .select({
         alertSettings: discoveryProfiles.alertSettings,
         id: discoveryProfiles.id,
-        subnets: discoveryProfiles.subnets
+        subnets: discoveryProfiles.subnets,
+        methods: discoveryProfiles.methods
       })
       .from(discoveryProfiles)
       .where(eq(discoveryProfiles.id, profileId))
       .limit(1);
     alertSettings = (profile?.alertSettings as DiscoveryProfileAlertSettings | null) ?? defaultAlertSettings;
     profileSubnets = profile?.subnets ?? [];
+    // An empty list makes the agent use its own defaults, which include the port scan. A host that carries
+    // ports proves they were scanned, also when the profile was edited while the scan ran.
+    portsNotScanned = !!profile?.methods?.length && !profile.methods.includes('port_scan')
+      && !data.hosts.some((h) => h.openPorts != null);
   }
 
   // ── Load known guest MACs ─────────────────────────────────────────────
@@ -1563,6 +1573,8 @@ export async function processResults(data: ProcessResultsJobData): Promise<{
       // the first insert and by manual moves. A scan re-finding an asset that
       // was moved to a sibling site must not drag it back.
       const updateSet = buildScanUpdateSet(assetData, classification);
+      // A scan that did not scan ports says nothing about them: keep what an earlier one found (#15481).
+      if (portsNotScanned) delete updateSet.openPorts;
       // A verified guarded scan stamps the sighting with its network (#12369),
       // and counts an asset it last saw on a different network within the window.
       if (scanNetworkId) {
@@ -2384,6 +2396,8 @@ export async function enqueueDiscoveryResults(
       removeOnFail: { count: 100 }
     }
   );
+  const unusable = countUnusableWebChecks(hosts);
+  if (unusable > 0) console.warn(`[DiscoveryWorker] Dropped ${unusable} unusable web check value(s) from job ${jobId}`);
   return job.id!;
 }
 
