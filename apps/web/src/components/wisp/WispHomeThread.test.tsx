@@ -7,7 +7,7 @@
 import { useState } from 'react';
 import type { WispThreadLink } from '@breeze/shared';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const scrollWithinNearest = vi.hoisted(() => vi.fn<typeof import('@/lib/scrollWithin').scrollWithinNearest>(() => true));
 vi.mock('@/lib/scrollWithin', () => ({ scrollWithinNearest }));
@@ -178,7 +178,7 @@ describe('WispHomeThread (W08 Task 9)', () => {
     expect(screen.queryByTestId('ai-chat-input-mock')).toBeNull();
   });
 
-  it('retry after a failed open binds a fresh session without re-resuming', async () => {
+  it('retry after a failed open binds again through enterWispMode', async () => {
     const enter = vi.fn()
       .mockRejectedValueOnce(new Error('createSession failed'))
       .mockImplementationOnce(async (w: typeof wisp) => { Object.assign(h.state, { wisp: w, sessionId: 's-new' }); });
@@ -739,6 +739,106 @@ describe('WispHomeThread reads the thread timeline (W02b #10213)', () => {
     expect(h.state.switchSession).not.toHaveBeenCalled();
   });
 
+  it('a conversation that cannot be opened still shows the posts and the history, with the reason and Try again', async () => {
+    reset({ enterWispMode: vi.fn(async () => { throw new Error('createSession failed'); }) });
+    fetchMock.mockImplementation(route({ timeline: () => page([post('p-1', 30), msg('m-1', 's-old', 10)]) }));
+    render(<WispHomeThread {...extra} wisp={wisp} lastSessionId="s-old" />);
+    expect(await screen.findByTestId('wisp-home-thread-failed')).toHaveTextContent('Could not open the conversation.');
+    await waitFor(() => expect(messageIds()).toEqual(['m-1']));
+    expect(extraIds()).toEqual(['p-1']);
+    expect(paramsOf(timelineCalls()[0] as string).has('excludeSessionId')).toBe(false);
+    expect(screen.queryByTestId('ai-chat-input-mock')).toBeNull();
+
+    // Try again keeps the history on screen while it opens, and after it fails again.
+    let fail!: (err: Error) => void;
+    h.state.enterWispMode = vi.fn(() => new Promise((_ok, no) => { fail = no; }));
+    fireEvent.click(screen.getByTestId('wisp-home-thread-retry'));
+    expect(await screen.findByTestId('wisp-home-thread-binding')).toHaveTextContent('Opening the conversation…');
+    expect(screen.getByTestId('ai-chat-messages-mock')).toBeInTheDocument();
+    expect(messageIds()).toEqual(['m-1']);
+    await act(async () => { fail(new Error('still down')); });
+    expect(screen.getByTestId('wisp-home-thread-failed')).toBeInTheDocument();
+    expect(messageIds()).toEqual(['m-1']);
+    expect(timelineCalls()).toHaveLength(1);
+  });
+
+  it('the side panel on another conversation keeps this thread’s history here, and nothing of the other one', async () => {
+    fetchMock.mockImplementation(route({ timeline: () => page([post('p-1', 30), msg('m-1', 's-live', 10)]) }));
+    const view = render(<WispHomeThread {...extra} wisp={wisp} lastSessionId={null} />);
+    await screen.findByTestId('ai-chat-input-mock');
+    useWispInstructionCaptureStore.setState({
+      bySession: { 's-plain': [{ instructionId: 'i-other', capturedAt: '2026-10-26T08:00:00.000Z' }] } as never,
+    });
+    act(() => { Object.assign(h.state, { wisp: null, sessionId: 's-plain', messages: [{ ...live[0]!, id: 'other-1' }] }); });
+    view.rerender(<WispHomeThread {...extra} wisp={wisp} lastSessionId={null} />);
+    expect(screen.getByTestId('wisp-home-thread-failed')).toHaveTextContent('The side panel has moved on from this conversation.');
+    expect(screen.queryByText('Could not open the conversation.')).toBeNull();
+    expect(screen.getByTestId('wisp-home-thread-retry')).toHaveTextContent('Continue it here');
+    await waitFor(() => expect(messageIds()).toEqual(['m-1']));
+    expect(extraIds()).toEqual(['p-1']);
+    useWispInstructionCaptureStore.getState().reset();
+  });
+
+  describe('a reply still being written when the side panel moves on', () => {
+    afterEach(() => { vi.useRealTimers(); });
+    const settle = (ms = 0) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+    const moveOn = async () => {
+      const view = render(<WispHomeThread {...extra} wisp={wisp} lastSessionId={null} />);
+      await settle();
+      act(() => { Object.assign(h.state, { wisp: null, sessionId: 's-plain', messages: [] }); });
+      view.rerender(<WispHomeThread {...extra} wisp={wisp} lastSessionId={null} />);
+      await settle();
+      return view;
+    };
+
+    it('appears in the read-only history once it is written, and the reading stops', async () => {
+      vi.useFakeTimers();
+      let written = [msg('m-ask', 's-live', 10, 'user')];
+      fetchMock.mockImplementation(route({ timeline: () => page([...written].reverse()) }));
+      await moveOn();
+      expect(messageIds()).toEqual(['m-ask']);
+
+      written = [...written, msg('m-tool', 's-live', 11, 'tool_use')];
+      await settle(5_000);
+      expect(messageIds()).toEqual(['m-ask', 'm-tool']);
+      written = [...written, msg('m-reply', 's-live', 12)];
+      await settle(5_000);
+      expect(messageIds()).toEqual(['m-ask', 'm-tool', 'm-reply']);
+
+      const reads = timelineCalls().length;
+      await settle(600_000);
+      expect(timelineCalls()).toHaveLength(reads);
+    });
+
+    it('a question that never gets a reply is read again a few times, not for ever', async () => {
+      vi.useFakeTimers();
+      fetchMock.mockImplementation(route({ timeline: () => page([msg('m-ask', 's-live', 10, 'user')]) }));
+      const view = await moveOn();
+      const reads = timelineCalls().length;
+      await settle(600_000);
+      expect(timelineCalls()).toHaveLength(reads + 5);
+      view.unmount();
+    });
+
+    it('a finished history is not read again, and leaving the page stops the reading', async () => {
+      vi.useFakeTimers();
+      fetchMock.mockImplementation(route({ timeline: () => page([msg('m-reply', 's-live', 10)]) }));
+      const finished = await moveOn();
+      const reads = timelineCalls().length;
+      await settle(600_000);
+      expect(timelineCalls()).toHaveLength(reads);
+      finished.unmount();
+
+      reset({ wisp, sessionId: 's-live', messages: live });
+      fetchMock.mockImplementation(route({ timeline: () => page([msg('m-ask', 's-live', 10, 'user')]) }));
+      const left = await moveOn();
+      const before = timelineCalls().length;
+      left.unmount();
+      await settle(600_000);
+      expect(timelineCalls()).toHaveLength(before);
+    });
+  });
+
   describe('#11287: no model provider on the server (503 ai_not_configured)', () => {
     /** As createSession leaves the store after the refusal: no session, the server's code kept. */
     const refused = () => vi.fn(async (w: typeof wisp) => {
@@ -756,6 +856,20 @@ describe('WispHomeThread reads the thread timeline (W02b #10213)', () => {
       await waitFor(() => expect(extraIds()).toEqual(['p-1']));
       expect(paramsOf(timelineCalls()[0] as string).has('excludeSessionId')).toBe(false);
       expect(screen.queryByTestId('ai-chat-input-mock')).toBeNull();
+    });
+
+    it('Try again keeps the history on screen while the conversation opens', async () => {
+      reset({ enterWispMode: refused() });
+      fetchMock.mockImplementation(route({ timeline: () => page([post('p-1', 30), msg('m-1', 's-old', 10)]) }));
+      render(<WispHomeThread {...extra} wisp={wisp} lastSessionId={null} />);
+      fireEvent.click(await screen.findByTestId('wisp-home-thread-not-configured-retry'));
+      await waitFor(() => expect(messageIds()).toEqual(['m-1']));
+      h.state.enterWispMode = vi.fn(() => new Promise(() => {}));
+      fireEvent.click(await screen.findByTestId('wisp-home-thread-not-configured-retry'));
+      expect(await screen.findByTestId('wisp-home-thread-binding')).toHaveTextContent('Opening the conversation…');
+      expect(screen.getByTestId('ai-chat-messages-mock')).toBeInTheDocument();
+      expect(messageIds()).toEqual(['m-1']);
+      expect(extraIds()).toEqual(['p-1']);
     });
 
     it('Try again binds the conversation once a key has been added', async () => {

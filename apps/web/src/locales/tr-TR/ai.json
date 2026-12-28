@@ -941,7 +941,8 @@
     },
     "live": {
       "checking": "{{org}} kontrol ediliyor…",
-      "checkingUnnamed": "Bir müşteri kontrol ediliyor…"
+      "checkingUnnamed": "Bir müşteri kontrol ediliyor…",
+      "unread": "Wisp’in şu anda neyi kontrol ettiği okunamadı"
     },
     "thread": {
       "notFound": "Bu Wisp konuşması yok ya da size ait değil.",
@@ -981,6 +982,8 @@
       "threadEnded": "Bu yetki sona erdi. Wisp ile konuşmak için yeni bir yetki başlatın.",
       "threadOpening": "Konuşma açılıyor…",
       "threadOpenFailed": "Konuşma açılamadı.",
+      "threadMoved": "Yan panel artık bu konuşmayı göstermiyor.",
+      "threadContinueHere": "Burada devam et",
       "threadDismissError": "Kapat",
       "openChats": "Tüm sohbetler",
       "memory": "Bellek",
@@ -1118,6 +1121,8 @@
     "rail": {
       "workersTitle": "Çalışanlar",
       "workersEmpty": "Çalışan uzman yok.",
+      "workersNoneRecent_one": "Son {{count}} etkinlikte uzman yok.",
+      "workersNoneRecent_other": "Son {{count}} etkinlikte uzman yok.",
       "allRuns": "Tüm çalıştırmalar",
       "details": "Ayrıntılar",
       "ended": "Bu yetki sona erdi; bu nedenle sorunları, çalışanları ve etkinlikleri artık gösterilmiyor.",
@@ -1227,6 +1232,16 @@
       "withheld": "Bu kuruluşun yalnızca bir bölümünü görüyorsunuz, bu nedenle burada onaylayamazsınız."
     },
     "openLink": "Aç",
+    "openSubject": {
+      "ticket": "Talebi aç",
+      "device": "Cihazı aç",
+      "alert": "Uyarıyı aç",
+      "site": "Konumu aç",
+      "quote": "Teklifi aç",
+      "invoice": "Faturayı aç",
+      "contract": "Sözleşmeyi aç"
+    },
+    "severalOrgs": "Birden fazla kuruluş",
     "useful": "Yararlı",
     "notUseful": "Yararlı değil",
     "feedbackNotePlaceholder": "Ne daha iyi olabilirdi? (isteğe bağlı)",

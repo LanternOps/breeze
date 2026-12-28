@@ -1,5 +1,5 @@
 import { scrollWithinNearest } from '@/lib/scrollWithin';
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type Dispatch, type SetStateAction } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Dispatch, type SetStateAction } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Flag, Plus } from 'lucide-react';
 import { isPinnedLink } from '@/lib/wispLinksApi';
@@ -32,8 +32,9 @@ type Wisp = NonNullable<WispState>;
  * `not_configured`: the server has no model provider (503 `ai_not_configured`).
  * The column says that instead of the generic open failure and shows the thread
  * so far read-only, as for a paused grant; Try again rebinds once a key is added.
+ * `reopening`: Try again after either, with the history kept on screen.
  */
-type Binding = 'binding' | 'live' | 'failed' | 'not_configured';
+type Binding = 'binding' | 'reopening' | 'live' | 'failed' | 'not_configured';
 
 /**
  * Bind the global chat (aiStore) to this thread's Wisp session without
@@ -41,18 +42,27 @@ type Binding = 'binding' | 'live' | 'failed' | 'not_configured';
  * resumes the thread's last session when it is still active under the grant
  * (the same path the side panel takes, #11672), else starts a new one. Only
  * for an active grant — a paused or ended one cannot run a turn, so nothing
- * is created for it.
+ * is created for it. `shownHere` (the session this column showed last) goes
+ * first: the page reads the thread's last session only every 30 seconds.
  */
-async function bindWispSession(wisp: Wisp, lastSessionId: string | null): Promise<boolean> {
+async function bindWispSession(wisp: Wisp, shownHere: string | null, lastSessionId: string | null): Promise<boolean> {
   const store = useAiStore.getState();
   if (store.wisp?.threadId === wisp.threadId && store.sessionId) return true;
-  await store.enterWispMode({ ...wisp, lastSessionId });
+  const first = shownHere ?? lastSessionId;
+  if (lastSessionId && lastSessionId !== first) await store.enterWispMode({ ...wisp, lastSessionId: first }, lastSessionId);
+  else await store.enterWispMode({ ...wisp, lastSessionId: first });
   return boundTo(wisp);
 }
 
 function boundTo(wisp: Wisp): boolean {
   const bound = useAiStore.getState();
   return bound.wisp?.threadId === wisp.threadId && bound.sessionId !== null;
+}
+
+/** The store holds a conversation, and it is not this thread's. */
+function heldByAnother(wisp: Wisp): boolean {
+  const { sessionId, wisp: bound } = useAiStore.getState();
+  return sessionId !== null && bound?.threadId !== wisp.threadId;
 }
 
 /**
@@ -69,6 +79,14 @@ function welcomeFirstLookState(posts: WispTimelinePost[], known: WispFirstLookSt
 /** The column's reading width, shared by the message list (AiChatMessages `layout="page"`) and everything under it. */
 const COLUMN = 'mx-auto w-full max-w-3xl';
 
+/**
+ * A reply still being written when the conversation leaves this column is not in
+ * the history read at that moment. It is read again after 5 seconds, then after
+ * twice as long each time, at most this often.
+ */
+const REPLY_REREAD_MS = 5_000;
+const REPLY_REREADS = 5;
+
 /** A paused thread is read-only: nothing to approve or reject from its history. */
 const noop = () => {};
 
@@ -82,7 +100,8 @@ const noop = () => {};
  * posts (briefs, nudges, digests) come from the thread timeline, read without
  * the live session and paged backwards with Load earlier. `refreshKey` (the
  * page's poll signal) re-reads the newest page so new posts appear. A paused
- * grant shows its history read-only; an ended one reads nothing. There is no
+ * grant, or a conversation that cannot be opened, shows its history read-only;
+ * an ended grant reads nothing. There is no
  * "New conversation": one thread per grant, so rotating the session would
  * change nothing on screen (the closed session's turns stay in the timeline).
  *
@@ -127,11 +146,15 @@ export default function WispHomeThread({
   const { t } = useTranslation('ai');
   const active = wisp.status === 'active';
   const [binding, setBinding] = useState<Binding>('binding');
+  /** The server's reason when `binding` is 'failed', kept: other surfaces clear the store's error. */
+  const [openError, setOpenError] = useState<string | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const attempt = useRef(0);
   // Read at bind time only: a poll reporting a newer last session must not rebind a live thread.
   const lastSessionRef = useRef(lastSessionId);
   lastSessionRef.current = lastSessionId;
+  /** The session this column showed last: Continue it here and Try again resume it. */
+  const shownSessionRef = useRef<string | null>(null);
   const linkedKeys = useMemo(() => new Set((links ?? []).filter((l) => l.id !== null).map((l) => linkKey(l.ref.kind, l.ref.id))), [links]);
 
   // The whole store, as AiChatSidebar binds it (a selector returning a fresh object would never settle).
@@ -148,14 +171,19 @@ export default function WispHomeThread({
   const checkInsToken = useRef(0);
 
   /** Run one (re)bind; only the latest attempt may set the outcome. */
-  const rebind = (bind: () => Promise<boolean>) => {
+  const rebind = (bind: () => Promise<boolean>, shown: 'binding' | 'reopening' = 'binding') => {
     const token = ++attempt.current;
-    setBinding('binding');
+    setBinding(shown);
+    setOpenError(null);
     void bind()
       .then((ok) => {
         if (token !== attempt.current) return;
+        // Another chat picked while this one opened: nothing failed, the store has moved on.
+        if (ok || heldByAnother(wisp)) { setBinding('live'); return; }
         // Read the refusal now: the shared store's error is cleared by other surfaces (Dismiss in the panel).
-        setBinding(ok ? 'live' : useAiStore.getState().errorCode === 'ai_not_configured' ? 'not_configured' : 'failed');
+        const refusal = useAiStore.getState();
+        setOpenError(refusal.error);
+        setBinding(refusal.errorCode === 'ai_not_configured' ? 'not_configured' : 'failed');
       })
       .catch((err: unknown) => {
         console.error('[WispHomeThread] opening the Wisp session failed', err);
@@ -163,23 +191,44 @@ export default function WispHomeThread({
       });
   };
 
+  const openThread = () => bindWispSession(wisp, shownSessionRef.current, lastSessionRef.current);
+
   useEffect(() => {
     if (!active) return;
-    rebind(() => bindWispSession(wisp, lastSessionRef.current));
+    rebind(openThread);
     // The grant id and thread id identify the session; other Wisp fields (spend, summary) changing must not rebind.
   },[active, wisp.grantId, wisp.threadId]);
 
   // The panel (or another tab of the store) moved the chat to another conversation: say so rather than show it here.
   const showingThisThread = storeThreadId === wisp.threadId;
+  // The store also drops the thread when the server refuses its next session.
+  // Then it holds no other session, and the refusal's error: that is a
+  // failure, not the panel moving on. Judged once, as the thread goes: a later
+  // error belongs to whatever the panel shows by then.
+  const dropped = active && binding === 'live' && !showingThisThread;
+  const judgedDrop = useRef(false);
+  useLayoutEffect(() => {
+    const another = storeSessionId !== null && storeSessionId !== shownSessionRef.current;
+    if (dropped && !judgedDrop.current && !another && (error !== null || errorCode !== null)) {
+      setOpenError(error);
+      setBinding('failed');
+    }
+    judgedDrop.current = dropped;
+  }, [dropped, storeSessionId, error, errorCode]);
 
-  // Live: everything but the store's session. Paused or no model provider: the whole history, read-only.
-  // Ended or not bound: nothing.
+  // Live: everything but the store's session. Paused, no model provider, or a
+  // conversation that cannot be opened here: the whole history, read-only.
+  // Ended or still opening: nothing.
   const live = active && binding === 'live' && showingThisThread;
-  const readOnly = wisp.status === 'paused' || (active && binding === 'not_configured');
+  const notOpen = dropped || (active && binding === 'failed');
+  const readOnly = wisp.status === 'paused' || notOpen || (active && (binding === 'not_configured' || binding === 'reopening'));
   const target = useMemo<TimelineTarget>(() => {
     if (readOnly) return { threadId: wisp.threadId, excludeSessionId: null };
     return live ? { threadId: wisp.threadId, excludeSessionId: storeSessionId ?? null } : null;
   }, [readOnly, wisp.threadId, live, storeSessionId]);
+  useEffect(() => {
+    if (live && storeSessionId) shownSessionRef.current = storeSessionId;
+  }, [live, storeSessionId]);
   // While the composer is on screen this column is the conversation: the AI
   // shortcut and header button focus it instead of opening the docked pane,
   // and an open pane hands off to it (AiChatSidebar). Release only our own
@@ -193,6 +242,22 @@ export default function WispHomeThread({
   }, [live, wisp.threadId, setWispPageThreadId]);
 
   const timeline = useWispThreadTimeline(target, refreshKey);
+  // The read-only history ends without Wisp's words: its reply may still be on the way.
+  const lastRow = timeline.messages[timeline.messages.length - 1];
+  const awaitedAfter = notOpen && timeline.settled && lastRow && lastRow.role !== 'assistant' ? lastRow.id : null;
+  const rereadTimeline = timeline.refresh;
+  useEffect(() => {
+    if (awaitedAfter === null) return;
+    let timer: ReturnType<typeof setTimeout>;
+    const wait = (reads: number) => {
+      timer = setTimeout(() => {
+        void rereadTimeline();
+        if (reads + 1 < REPLY_REREADS) wait(reads + 1);
+      }, REPLY_REREAD_MS * 2 ** reads);
+    };
+    wait(0);
+    return () => clearTimeout(timer);
+  }, [awaitedAfter, rereadTimeline]);
   const threadMessages = useMemo(
     () => (timeline.messages.length === 0 ? messages : [...timeline.messages, ...messages]),
     [timeline.messages, messages],
@@ -283,7 +348,8 @@ export default function WispHomeThread({
         ),
       };
     }),
-    ...(storeSessionId ? (sessionInstructions ?? []) : []).map((instruction) => ({
+    // Only of this thread's own session: the store may hold another conversation.
+    ...(live && storeSessionId ? (sessionInstructions ?? []) : []).map((instruction) => ({
       id: `wisp-instruction-${instruction.instructionId}`,
       at: new Date(instruction.capturedAt),
       render: () => <WispInstructionChip sessionId={storeSessionId as string} instruction={instruction} />,
@@ -363,7 +429,7 @@ export default function WispHomeThread({
     </>
   );
 
-  /** A paused grant (or no model provider): the thread so far, read-only, with the notice where the composer would be. */
+  /** A paused grant, no model provider, or a conversation that did not open: the thread so far, read-only, with the notice where the composer would be. */
   const historyOnly = (footer: ReactNode) => (
     <>
       <AiChatMessages
@@ -403,28 +469,31 @@ export default function WispHomeThread({
             <button
               type="button"
               data-testid="wisp-home-thread-not-configured-retry"
-              onClick={() => rebind(() => bindWispSession(wisp, null))}
+              onClick={() => rebind(openThread, 'reopening')}
               className="rounded border px-3 py-1 hover:bg-muted"
             >
               {t('wisp.thread.retry')}
             </button>
           </div>,
         )
-      ) : binding === 'binding' ? (
-        withoutChat(
+      ) : binding === 'binding' || binding === 'reopening' ? (
+        (binding === 'reopening' ? historyOnly : withoutChat)(
           <p className="px-1 py-3 text-sm text-muted-foreground" data-testid="wisp-home-thread-binding" aria-busy="true">{t('wisp.home.threadOpening')}</p>,
         )
-      ) : binding === 'failed' || !showingThisThread ? (
-        withoutChat(
+      ) : notOpen ? (
+        historyOnly(
           <div className="space-y-2 rounded-2xl border px-4 py-3 text-sm" data-testid="wisp-home-thread-failed">
-            <p className="text-destructive">{t('wisp.home.threadOpenFailed')}</p>
+            {binding === 'failed'
+              ? <p className="text-destructive">{t('wisp.home.threadOpenFailed')}</p>
+              : <p className="text-muted-foreground">{t('wisp.home.threadMoved')}</p>}
+            {binding === 'failed' && openError && <p className="text-muted-foreground">{openError}</p>}
             <button
               type="button"
               data-testid="wisp-home-thread-retry"
-              onClick={() => rebind(() => bindWispSession(wisp, null))}
+              onClick={() => rebind(openThread, 'reopening')}
               className="rounded border px-3 py-1 hover:bg-muted"
             >
-              {t('wisp.thread.retry')}
+              {binding === 'failed' ? t('wisp.thread.retry') : t('wisp.home.threadContinueHere')}
             </button>
           </div>,
         )

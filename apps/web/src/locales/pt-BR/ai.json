@@ -941,7 +941,8 @@
     },
     "live": {
       "checking": "Verificando {{org}}…",
-      "checkingUnnamed": "Verificando um cliente…"
+      "checkingUnnamed": "Verificando um cliente…",
+      "unread": "Não foi possível ler o que o Wisp está verificando agora"
     },
     "thread": {
       "notFound": "Esta conversa do Wisp não existe ou não é sua.",
@@ -981,6 +982,8 @@
       "threadEnded": "Esta permissão terminou. Inicie uma nova para falar com o Wisp.",
       "threadOpening": "Abrindo a conversa…",
       "threadOpenFailed": "Não foi possível abrir a conversa.",
+      "threadMoved": "O painel lateral não mostra mais esta conversa.",
+      "threadContinueHere": "Continuar aqui",
       "threadDismissError": "Dispensar",
       "openChats": "Todos os chats",
       "memory": "Memória",
@@ -1118,6 +1121,8 @@
     "rail": {
       "workersTitle": "Executores",
       "workersEmpty": "Nenhum especialista em execução.",
+      "workersNoneRecent_one": "Nenhum especialista na última atividade ({{count}}).",
+      "workersNoneRecent_other": "Nenhum especialista nas últimas {{count}} atividades.",
       "allRuns": "Todas as execuções",
       "details": "Detalhes",
       "ended": "Esta permissão terminou, então seus alertas, executores e atividades não são mais exibidos.",
@@ -1227,6 +1232,16 @@
       "withheld": "Você vê apenas parte desta organização, então não pode reconhecer isto aqui."
     },
     "openLink": "Abrir",
+    "openSubject": {
+      "ticket": "Abrir chamado",
+      "device": "Abrir dispositivo",
+      "alert": "Abrir alerta",
+      "site": "Abrir local",
+      "quote": "Abrir orçamento",
+      "invoice": "Abrir fatura",
+      "contract": "Abrir contrato"
+    },
+    "severalOrgs": "Várias organizações",
     "useful": "Útil",
     "notUseful": "Não útil",
     "feedbackNotePlaceholder": "O que teria sido melhor? (opcional)",

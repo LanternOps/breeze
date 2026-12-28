@@ -26,6 +26,15 @@ vi.mock('@/stores/aiStore', () => ({ useAiStore: (sel: (s: unknown) => unknown) 
 const showToast = vi.fn();
 vi.mock('@/components/shared/Toast', () => ({ showToast: (...a: unknown[]) => showToast(...a) }));
 
+const viewer = vi.hoisted(() => ({ grants: ['devices', 'tickets', 'alerts', 'sites', 'quotes', 'invoices', 'contracts', 'organizations'] }));
+vi.mock('@/lib/permissions', () => ({
+  usePermissions: () => ({ permissions: [], can: (r: string, a: string) => a === 'read' && viewer.grants.includes(r) }),
+}));
+const orgList = vi.hoisted(() => ({ loaded: true }));
+vi.mock('@/stores/orgStore', () => ({
+  useOrgStore: (sel: (s: unknown) => unknown) => sel(!orgList.loaded ? { organizations: [], organizationsLoaded: false } : { organizationsLoaded: true, organizations: [{ id: 'o', name: 'Greenwood Dental' }, { id: 'o-2', name: 'Birch Legal' }] }),
+}));
+
 import { ActionError } from '@/lib/runAction';
 import { WispConcernsPanel } from './WispConcernsPanel';
 
@@ -722,5 +731,71 @@ describe('WispConcernsPanel: rolled-up concerns and the count (#12946)', () => {
     const onLoaded = vi.fn();
     render(<WispConcernsPanel grantId="g1" threadId="t1" onLoaded={onLoaded} />);
     await waitFor(() => expect(onLoaded).toHaveBeenCalledWith([expect.objectContaining({ id: 'a' })], count));
+  });
+});
+
+describe('WispConcernsPanel: whose concern it is, and the way to its record', () => {
+  const allGrants = [...viewer.grants];
+  beforeEach(() => { viewer.grants = [...allGrants]; });
+  const rowOf = (id: string) => within(screen.getAllByTestId('wisp-concern-row').find((r) => r.dataset.concernId === id)!);
+
+  it('each concern names its organization, as a link to that organization', async () => {
+    await mountWith([concern('a', 'high'), concern('b', 'high', { orgId: 'o-2' })]);
+    expect(rowOf('a').getByRole('link', { name: 'Greenwood Dental' })).toHaveAttribute('href', '/organizations/o');
+    expect(rowOf('b').getByRole('link', { name: 'Birch Legal' })).toHaveAttribute('href', '/organizations/o-2');
+  });
+
+  it('a concern across customers says so; one whose name is not known never guesses', async () => {
+    await mountWith([concern('a', 'high', { orgId: null, subject: { kind: 'incident', id: 'a' } }), concern('b', 'high', { orgId: 'gone' })]);
+    expect(rowOf('a').getByTestId('wisp-concern-org')).toHaveTextContent('Several organizations');
+    expect(rowOf('b').getByTestId('wisp-concern-org')).toHaveTextContent('Another organization');
+    expect(rowOf('b').queryByTestId('org-record-link')).toBeNull();
+  });
+
+  it('says nothing about the organization while the list of names is not there', async () => {
+    orgList.loaded = false;
+    try {
+      await mountWith([concern('a', 'high'), concern('b', 'high', { orgId: null, subject: { kind: 'incident', id: 'b' } })]);
+      expect(rowOf('a').queryByTestId('wisp-concern-org')).toBeNull();
+      expect(rowOf('b').getByTestId('wisp-concern-org')).toHaveTextContent('Several organizations');
+    } finally { orgList.loaded = true; }
+  });
+
+  it('a concern closed because its record is gone offers no link to that record', async () => {
+    await mountWith([concern('a', 'high', { status: 'resolved', outcome: 'subject_gone' }), concern('b', 'high', { status: 'resolved', outcome: 'Replaced the disk' })]);
+    expect(rowOf('a').queryByTestId('wisp-concern-open-a')).toBeNull();
+    expect(rowOf('b').getByTestId('wisp-concern-open-b')).toBeTruthy();
+  });
+
+  it('without the right to read organizations the name is plain text', async () => {
+    viewer.grants = [];
+    await mountWith([concern('a', 'high')]);
+    expect(rowOf('a').getByTestId('wisp-concern-org')).toHaveTextContent('Greenwood Dental');
+    expect(rowOf('a').queryByRole('link')).toBeNull();
+  });
+
+  it.each([
+    ['device', 'Open device', '/devices/x-1'],
+    ['ticket', 'Open ticket', '/tickets/x-1'],
+    ['alert', 'Open alert', '/alerts/x-1'],
+    ['site', 'Open site', '/settings/sites/x-1'],
+    ['quote', 'Open quote', '/billing/quotes/x-1'],
+    ['invoice', 'Open invoice', '/billing/invoices/x-1'],
+    ['contract', 'Open contract', '/contracts/x-1'],
+  ])('a %s concern links to that record', async (kind, name, href) => {
+    await mountWith([concern('a', 'high', { subject: { kind, id: 'x-1' } })]);
+    expect(rowOf('a').getByRole('link', { name })).toHaveAttribute('href', href);
+  });
+
+  it('offers no record the person may not read, and none for a subject without a page', async () => {
+    viewer.grants = ['tickets'];
+    await mountWith([
+      concern('a', 'high', { subject: { kind: 'device', id: 'd-1' } }),
+      concern('b', 'high'),
+      concern('c', 'high', { subject: { kind: 'incident', id: 'c' } }),
+    ]);
+    expect(rowOf('a').queryByTestId('wisp-concern-open-a')).toBeNull();
+    expect(rowOf('b').getByTestId('wisp-concern-open-b')).toBeTruthy();
+    expect(rowOf('c').queryByTestId('wisp-concern-open-c')).toBeNull();
   });
 });

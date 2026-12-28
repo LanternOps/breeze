@@ -93,7 +93,7 @@ export interface TabState {
    * nothing to read. Not persisted.
    */
   restoreState?: 'loading' | 'failed';
-  /** Why a restored tab came back without its conversation. Said while the tab has none. Not persisted. */
+  /** Why a restored tab came back without its conversation. Said while the tab has none, so also after another reload. */
   lostSession?: 'closed' | 'gone';
   /** A refusal the workspace cannot resolve itself: the banner offers the side panel. */
   errorAction: 'continue_in_panel' | null;
@@ -312,7 +312,7 @@ interface WorkspaceState {
 }
 
 type PersistedWorkspace = {
-  tabs: Array<{ id: string; sessionId: string | null; title: string; isTitleCustom: boolean; contextLabel: string | null; pageContext: AiPageContext | null; plainChosen?: boolean }>;
+  tabs: Array<{ id: string; sessionId: string | null; title: string; isTitleCustom: boolean; contextLabel: string | null; pageContext: AiPageContext | null; plainChosen?: boolean; lostSession?: TabState['lostSession'] }>;
   activeTabId: string | null;
 };
 
@@ -1522,6 +1522,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           contextLabel: t.contextLabel,
           pageContext: t.pageContext,
           plainChosen: t.plainChosen,
+          lostSession: t.lostSession,
         })),
         activeTabId: state.activeTabId,
       }),
@@ -1539,6 +1540,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
             contextLabel: t.contextLabel,
             pageContext: t.pageContext,
             plainChosen: t.plainChosen ?? false,
+            lostSession: t.lostSession,
           })),
         };
       },
