@@ -15,6 +15,7 @@ import type {
   FilterFieldDefinition,
   FilterOperator,
 } from '@breeze/shared';
+import { formatDateTime } from '@/lib/dateTimeFormat';
 import { parseHashGrammar, writeHashKeys } from '@/lib/hashParams';
 import type { DeviceRow } from '../../lib/deviceList/types';
 import type { QuickFilter } from '../devices/DeviceFilterToolbar';
@@ -223,6 +224,23 @@ function rebootCell(row: DeviceRow, t: T): ReactNode {
   );
 }
 
+function lastInstalledCell(row: DeviceRow, t: T): ReactNode {
+  const patch = patchProjection(row);
+  // A device that never sent a patch scan has no patch data: "Never" would claim more than is known.
+  if (!patch || (patch.lastInstalledAt === null && patch.compliant === null)) return dash;
+  return (
+    <span
+      className="whitespace-nowrap text-xs text-muted-foreground"
+      title={patch.lastInstalledAt === null ? undefined : formatDateTime(patch.lastInstalledAt)}
+      data-testid={`compliance-${row.id}-last-installed`}
+    >
+      {patch.lastInstalledAt === null
+        ? t('patches:patchComplianceView.activity.never')
+        : formatPatchRelativeTime(patch.lastInstalledAt, t)}
+    </span>
+  );
+}
+
 type CountKey = 'approved' | 'awaitingApproval' | 'failed' | 'os' | 'thirdParty' | 'critical';
 
 export const PATCH_COMPLIANCE_DEFAULT_COLUMNS: readonly string[] = [
@@ -299,6 +317,16 @@ export function patchComplianceColumns(t: T): ListColumn<DeviceRow>[] {
           </span>
         );
       },
+    },
+    {
+      id: 'patchLastInstalled',
+      label: t('patches:patchComplianceView.table.lastInstalled'),
+      sortKey: 'patch.lastInstalledAt',
+      card: 'field',
+      testId: 'device-col-patchLastInstalled',
+      exportProjection: { projection: 'patch', field: 'lastInstalledAt' },
+      exportValue: (row) => patchProjection(row)?.lastInstalledAt ?? null,
+      cell: (row) => lastInstalledCell(row, t),
     },
     {
       // Takes the place of the standard Pending Reboot column.

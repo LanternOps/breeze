@@ -99,6 +99,7 @@
       "thirdParty": "3. Taraf",
       "critical": "Kritik",
       "lastActivity": "Son Etkinlik",
+      "lastInstalled": "Son yüklenen yama",
       "reboot": "Yeniden başlat"
     },
     "status": {
@@ -120,6 +121,7 @@
       "daysAgo": "{{count}}d önce"
     },
     "activity": {
+      "never": "Hiçbir zaman",
       "noActivity": "Hiçbir aktivite kaydedilmedi",
       "installed": "Yüklendi {{time}}",
       "scanned": "Tarandı {{time}}",

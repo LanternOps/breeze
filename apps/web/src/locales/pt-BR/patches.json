@@ -99,6 +99,7 @@
       "thirdParty": "Terceiros",
       "critical": "Críticos",
       "lastActivity": "Última atividade",
+      "lastInstalled": "Último patch instalado",
       "reboot": "Reinicialização"
     },
     "status": {
@@ -120,6 +121,7 @@
       "daysAgo": "há {{count}} d"
     },
     "activity": {
+      "never": "Nunca",
       "noActivity": "Nenhuma atividade registrada",
       "installed": "Instalado {{time}}",
       "scanned": "Verificado {{time}}",
