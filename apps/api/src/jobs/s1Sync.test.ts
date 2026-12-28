@@ -23,11 +23,58 @@ describe('s1Sync helpers', () => {
     expect(deduped.map((row) => row.s1ThreatId)).toEqual(['threat-a', 'threat-b']);
   });
 
-  it('maps provider mitigation statuses to normalized threat states', () => {
-    expect(normalizeThreatStatus('resolved')).toBe('resolved');
-    expect(normalizeThreatStatus('quarantine_pending')).toBe('quarantined');
-    expect(normalizeThreatStatus('in_progress')).toBe('in_progress');
-    expect(normalizeThreatStatus('new')).toBe('active');
+  it.each([
+    // open
+    ['not_mitigated', 'active'],
+    ['unmitigated', 'active'],
+    ['unresolved', 'active'],
+    ['active', 'active'],
+    ['new', 'active'],
+    ['quarantine_failed', 'active'],
+    ['failed_quarantine', 'active'],
+    // being worked on
+    ['in_progress', 'in_progress'],
+    ['pending', 'in_progress'],
+    ['quarantine_pending', 'in_progress'],
+    ['pending_quarantine', 'in_progress'],
+    ['quarantine_in_progress', 'in_progress'],
+    // contained
+    ['quarantined', 'quarantined'],
+    ['quarantine', 'quarantined'],
+    // done
+    ['mitigated', 'resolved'],
+    ['marked_as_benign', 'resolved'],
+    ['resolved', 'resolved'],
+    ['suspicious_resolved', 'resolved'],
+    ['clean', 'resolved'],
+    ['cleaned', 'resolved'],
+    ['closed', 'resolved'],
+    // spelling
+    [' Not Mitigated ', 'active'],
+    ['In-Progress', 'in_progress'],
+    // unknown words never hide a threat
+    ['partially_mitigated', 'active'],
+    ['constructor', 'active'],
+    ['', 'active'],
+    [null, 'active'],
+    [[{ action: 'quarantine', status: 'success' }], 'active'],
+  ])('reads the mitigation status %j as %s', (word, expected) => {
+    expect(normalizeThreatStatus(word)).toBe(expected);
+  });
+
+  it.each([
+    ['not_mitigated', 'unresolved', 'active'],
+    ['not_mitigated', 'in_progress', 'in_progress'],
+    ['not_mitigated', 'resolved', 'resolved'],
+    ['mitigated', 'unresolved', 'resolved'],
+    ['mitigated', 'in_progress', 'in_progress'],
+    ['marked_as_benign', 'unresolved', 'resolved'],
+    ['quarantined', 'unresolved', 'quarantined'],
+    ['quarantine_failed', 'resolved', 'resolved'],
+    ['not_mitigated', 'some_new_word', 'active'],
+    [null, 'in_progress', 'in_progress'],
+  ])('reads mitigation %j with incident %j as %s', (mitigation, incident, expected) => {
+    expect(normalizeThreatStatus(mitigation, incident)).toBe(expected);
   });
 
   it('truncateError strips Authorization-bearer patterns before persisting to DB', () => {

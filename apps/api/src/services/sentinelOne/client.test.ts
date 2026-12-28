@@ -347,3 +347,107 @@ describe('SentinelOneClient activity status mapping', () => {
     );
   });
 });
+
+describe('SentinelOneClient threat normalization', () => {
+  async function readThreat(row: Record<string, unknown>) {
+    safeFetchMock.mockResolvedValue({ ok: true, json: async () => ({ data: [row], pagination: {} }) });
+    const client = new SentinelOneClient({
+      managementUrl: 'https://example.sentinelone.net',
+      apiToken: 'token',
+    });
+    return (await client.listThreats()).results[0]!;
+  }
+
+  const V21 = {
+    id: 't1',
+    agentRealtimeInfo: { agentId: 'agent-1' },
+    mitigationStatus: [{ action: 'kill', status: 'success' }],
+    threatInfo: {
+      threatName: 'example.exe',
+      classification: 'Trojan',
+      confidenceLevel: 'suspicious',
+      filePath: '/tmp/example',
+      originatorProcess: 'bash',
+      mitigationStatus: 'mitigated',
+      incidentStatus: 'in_progress',
+      createdAt: '2026-05-01T10:05:00Z',
+      identifiedAt: '2026-05-01T10:00:00Z',
+      updatedAt: '2026-05-02T10:00:00Z',
+    },
+  };
+
+  it('reads a v2.1 record from agentRealtimeInfo and threatInfo', async () => {
+    expect(await readThreat(V21)).toEqual({
+      id: 't1',
+      agentId: 'agent-1',
+      threatName: 'example.exe',
+      classification: 'Trojan',
+      threatSeverity: 'medium',
+      confidenceLevel: 'suspicious',
+      processName: 'bash',
+      filePath: '/tmp/example',
+      mitigationStatus: 'mitigated',
+      incidentStatus: 'in_progress',
+      detectedAt: '2026-05-01T10:00:00Z',
+      reportedAt: '2026-05-01T10:05:00Z',
+      updatedAt: '2026-05-02T10:00:00Z',
+      resolvedAt: null,
+      mitreTechniques: undefined,
+    });
+  });
+
+  it('reads a record in the old flat form as before', async () => {
+    expect(await readThreat({
+      threatId: 't2',
+      agentId: 'agent-2',
+      threatName: 'old.exe',
+      classification: 'PUA',
+      severity: 'Critical',
+      processName: 'cmd.exe',
+      filePath: 'C:\\old.exe',
+      status: 'active',
+      detectedAt: '2026-01-01T00:00:00Z',
+      createdAt: '2026-01-02T00:00:00Z',
+      resolvedAt: '2026-01-03T00:00:00Z',
+      mitreTactics: ['T1059'],
+    })).toMatchObject({
+      id: 't2',
+      agentId: 'agent-2',
+      threatName: 'old.exe',
+      classification: 'PUA',
+      threatSeverity: 'critical',
+      processName: 'cmd.exe',
+      filePath: 'C:\\old.exe',
+      mitigationStatus: 'active',
+      detectedAt: '2026-01-01T00:00:00Z',
+      resolvedAt: '2026-01-03T00:00:00Z',
+      mitreTechniques: ['T1059'],
+    });
+  });
+
+  it('never takes an array or an object as text', async () => {
+    const threat = await readThreat({
+      id: 't3',
+      agentRealtimeInfo: { agentId: { id: 'x' } },
+      threatName: ['a'],
+      mitigationStatus: [{ action: 'quarantine' }],
+      threatInfo: { classification: ['Malware'], mitigationStatus: { a: 1 }, confidenceLevel: ['malicious'] },
+    });
+    expect(threat).toMatchObject({
+      agentId: null, threatName: null, classification: null, mitigationStatus: null, threatSeverity: null,
+    });
+  });
+
+  it.each([
+    ['malicious', 'high'],
+    ['Suspicious', 'medium'],
+    ['n/a', 'unknown'],
+  ])('reads the confidence "%s" as severity %s', async (confidenceLevel, severity) => {
+    expect((await readThreat({ id: 't', threatInfo: { confidenceLevel } })).threatSeverity).toBe(severity);
+  });
+
+  it('prefers a severity the vendor did send over the confidence', async () => {
+    expect((await readThreat({ id: 't', severity: 'low', threatInfo: { confidenceLevel: 'malicious' } })).threatSeverity)
+      .toBe('low');
+  });
+});

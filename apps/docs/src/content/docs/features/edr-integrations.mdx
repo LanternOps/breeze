@@ -245,14 +245,14 @@ The following SentinelOne operations require MFA verification before they can be
 | `s1ThreatId` | String | Unique threat identifier from SentinelOne |
 | `deviceId` | UUID | Affected Breeze device (nullable if unmapped) |
 | `classification` | String | Threat classification (e.g., Malware, PUP) |
-| `severity` | String | Severity level (low, medium, high, critical) |
+| `severity` | String | Severity level. SentinelOne reports a confidence instead of a severity, so Breeze shows a `malicious` threat as `high` and a `suspicious` one as `medium` |
 | `threatName` | String | Name of the detected threat |
 | `processName` | String | Process that triggered the detection |
 | `filePath` | String | File path of the threat |
 | `mitreTactics` | JSON | MITRE ATT&CK tactic mappings |
-| `status` | String | Current threat status (active, in_progress, resolved, etc.) |
+| `status` | String | Current threat status (active, in_progress, quarantined, resolved), from the mitigation status and the incident status in SentinelOne |
 | `detectedAt` | Timestamp | When the threat was first detected |
-| `resolvedAt` | Timestamp | When the threat was resolved (nullable) |
+| `resolvedAt` | Timestamp | When the threat was resolved (nullable). SentinelOne sends no such date, so this is the last change it reported when Breeze first saw the threat resolved |
 | `details` | JSON | Full threat details from SentinelOne |
 
 #### SentinelOne Actions

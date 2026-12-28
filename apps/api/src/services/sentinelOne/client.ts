@@ -48,10 +48,16 @@ export interface S1Threat {
   threatName: string | null;
   classification: string | null;
   threatSeverity: S1ThreatSeverity | null;
+  /** The vendor's verdict (`malicious`, `suspicious`), kept beside the severity made from it. */
+  confidenceLevel: string | null;
   processName: string | null;
   filePath: string | null;
   mitigationStatus: string | null;
+  incidentStatus: string | null;
   detectedAt: string | null;
+  /** When the console got the threat; later than detectedAt for an agent that was offline. */
+  reportedAt: string | null;
+  updatedAt: string | null;
   resolvedAt: string | null;
   mitreTechniques?: unknown;
 }
@@ -159,6 +165,15 @@ function asArray(value: unknown): Record<string, unknown>[] {
 function str(value: unknown): string | null {
   return typeof value === 'string' && value.length > 0 ? value : null;
 }
+
+/**
+ * Severity for a threat that carries only a confidence, as v2.1 threats do.
+ * Never `critical`: the vendor does not say that.
+ */
+const SEVERITY_BY_CONFIDENCE: Record<string, S1ThreatSeverity> = {
+  malicious: 'high',
+  suspicious: 'medium',
+};
 
 function mapActivityStatus(value: unknown): S1ActionStatus {
   const normalized = typeof value === 'string' ? value.trim().toLowerCase() : '';
@@ -359,19 +374,31 @@ export class SentinelOneClient {
       return null;
     }
 
+    // A v2.1 record nests its fields; the flat form is the fallback. The top-level
+    // `mitigationStatus` of a v2.1 record is an array of action reports, which
+    // str() does not take as text.
+    const info = asRecord(row.threatInfo);
+    const agent = asRecord(row.agentRealtimeInfo);
+    const confidenceLevel = str(info?.confidenceLevel);
     const rawSeverity = str(row.threatSeverity) ?? str(row.severity);
-    const severity = this.normalizeSeverityValue(rawSeverity);
+    const severity = rawSeverity
+      ? this.normalizeSeverityValue(rawSeverity)
+      : confidenceLevel && (SEVERITY_BY_CONFIDENCE[confidenceLevel.trim().toLowerCase()] ?? 'unknown');
 
     return {
       id,
-      agentId: str(row.agentId),
-      threatName: str(row.threatName),
-      classification: str(row.classification),
+      agentId: str(agent?.agentId) ?? str(row.agentId),
+      threatName: str(info?.threatName) ?? str(row.threatName),
+      classification: str(info?.classification) ?? str(row.classification),
       threatSeverity: severity,
-      processName: str(row.processName),
-      filePath: str(row.filePath),
-      mitigationStatus: str(row.mitigationStatus) ?? str(row.status),
-      detectedAt: str(row.detectedAt) ?? str(row.createdAt),
+      confidenceLevel,
+      processName: str(info?.originatorProcess) ?? str(row.processName),
+      filePath: str(info?.filePath) ?? str(row.filePath),
+      mitigationStatus: str(info?.mitigationStatus) ?? str(row.mitigationStatus) ?? str(row.status),
+      incidentStatus: str(info?.incidentStatus),
+      detectedAt: str(info?.identifiedAt) ?? str(info?.createdAt) ?? str(row.detectedAt) ?? str(row.createdAt),
+      reportedAt: str(info?.createdAt),
+      updatedAt: str(info?.updatedAt),
       resolvedAt: str(row.resolvedAt),
       mitreTechniques: row.mitreTechniques ?? row.mitreTactics,
     };
