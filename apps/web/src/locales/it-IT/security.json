@@ -1865,7 +1865,7 @@
       "nothing": "Questa scansione non ha trovato dati sensibili.",
       "nothingSoFar": "La scansione non ha trovato nulla in ciò che ha esaminato.",
       "nothingNew": "Questa scansione non ha trovato nulla di nuovo.",
-      "alreadyKnown": "La scansione ha rilevato {{matched}} rilevamenti, di cui {{listed}} nuovi. Gli altri appartengono alla scansione precedente che li ha trovati per prima.",
+      "alreadyKnown": "Rilevamenti individuati dalla scansione: {{matched}}, di cui nuovi: {{listed}}. Gli altri appartengono alla scansione precedente che li ha trovati per prima.",
       "showAll_one": "Mostra il rilevamento",
       "showAll_other": "Mostra tutti i {{count}} rilevamenti"
     },

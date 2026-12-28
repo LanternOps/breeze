@@ -1865,7 +1865,7 @@
       "nothing": "Dieser Scan hat keine sensiblen Daten gefunden.",
       "nothingSoFar": "Der Scan hat in dem, was er untersucht hat, nichts gefunden.",
       "nothingNew": "Dieser Scan hat nichts Neues gefunden.",
-      "alreadyKnown": "Der Scan hat {{matched}} Befunde erkannt, davon waren {{listed}} neu. Die übrigen gehören zu dem früheren Scan, der sie zuerst gefunden hat.",
+      "alreadyKnown": "Vom Scan erkannte Befunde: {{matched}}, davon neu: {{listed}}. Die übrigen gehören zu dem früheren Scan, der sie zuerst gefunden hat.",
       "showAll_one": "Befund anzeigen",
       "showAll_other": "Alle {{count}} Befunde anzeigen"
     },

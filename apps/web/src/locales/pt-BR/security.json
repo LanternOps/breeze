@@ -1865,7 +1865,7 @@
       "nothing": "Esta varredura não encontrou dados sensíveis.",
       "nothingSoFar": "A varredura não encontrou nada no que examinou.",
       "nothingNew": "Esta varredura não encontrou nada novo.",
-      "alreadyKnown": "A varredura detectou {{matched}} achados, dos quais {{listed}} eram novos. Os demais pertencem à varredura anterior que os encontrou primeiro.",
+      "alreadyKnown": "Achados detectados pela varredura: {{matched}}; novos: {{listed}}. Os demais pertencem à varredura anterior que os encontrou primeiro.",
       "showAll_one": "Mostrar o achado",
       "showAll_other": "Mostrar todos os {{count}} achados"
     },

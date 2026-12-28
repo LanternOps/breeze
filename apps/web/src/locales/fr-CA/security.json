@@ -1865,7 +1865,7 @@
       "nothing": "Cette analyse n’a trouvé aucune donnée sensible.",
       "nothingSoFar": "L’analyse n’a rien trouvé dans ce qu’elle a examiné.",
       "nothingNew": "Cette analyse n’a rien trouvé de nouveau.",
-      "alreadyKnown": "L’analyse a relevé {{matched}} constats, dont {{listed}} nouveaux. Les autres appartiennent à l’analyse antérieure qui les a trouvés en premier.",
+      "alreadyKnown": "Constats relevés par l’analyse : {{matched}}, dont nouveaux : {{listed}}. Les autres appartiennent à l’analyse antérieure qui les a trouvés en premier.",
       "showAll_one": "Afficher le constat",
       "showAll_other": "Afficher les {{count}} constats"
     },

@@ -1865,7 +1865,7 @@
       "nothing": "This scan found no sensitive data.",
       "nothingSoFar": "The scan found nothing in what it looked at.",
       "nothingNew": "This scan found nothing new.",
-      "alreadyKnown": "The scan matched {{matched}} findings and {{listed}} of them were new. The others belong to the earlier scan that found them first.",
+      "alreadyKnown": "Findings matched by the scan: {{matched}}, new: {{listed}}. The others belong to the earlier scan that found them first.",
       "showAll_one": "Show the finding",
       "showAll_other": "Show all {{count}} findings"
     },

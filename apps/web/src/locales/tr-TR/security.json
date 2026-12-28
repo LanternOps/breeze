@@ -1865,7 +1865,7 @@
       "nothing": "Bu tarama hassas veri bulmadı.",
       "nothingSoFar": "Tarama, baktığı yerlerde hiçbir şey bulmadı.",
       "nothingNew": "Bu tarama yeni bir şey bulmadı.",
-      "alreadyKnown": "Tarama {{matched}} bulguyla eşleşti, bunların {{listed}} tanesi yeniydi. Diğerleri, onları ilk bulan önceki taramaya aittir.",
+      "alreadyKnown": "Taramanın eşleştiği bulgular: {{matched}}, yeni olanlar: {{listed}}. Diğerleri, onları ilk bulan önceki taramaya aittir.",
       "showAll_one": "Bulguyu göster",
       "showAll_other": "{{count}} bulgunun tümünü göster"
     },

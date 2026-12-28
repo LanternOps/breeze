@@ -1865,7 +1865,7 @@
       "nothing": "Este escaneo no encontró datos confidenciales.",
       "nothingSoFar": "El escaneo no encontró nada en lo que revisó.",
       "nothingNew": "Este escaneo no encontró nada nuevo.",
-      "alreadyKnown": "El escaneo detectó {{matched}} hallazgos, de los cuales {{listed}} eran nuevos. Los demás pertenecen al escaneo anterior que los encontró primero.",
+      "alreadyKnown": "Hallazgos detectados por el escaneo: {{matched}}; nuevos: {{listed}}. Los demás pertenecen al escaneo anterior que los encontró primero.",
       "showAll_one": "Mostrar el hallazgo",
       "showAll_other": "Mostrar los {{count}} hallazgos"
     },

@@ -225,7 +225,7 @@ export default function PeripheralPolicyForm({
         closeDisabled={saving}
         yieldEscapeToModalsAbove
       >
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form onSubmit={handleSubmit} className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
           {error && (
             <div role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">
               {error}

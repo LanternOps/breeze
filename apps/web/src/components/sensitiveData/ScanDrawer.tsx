@@ -59,15 +59,17 @@ export default function ScanDrawer({ scanId, onClose }: { scanId: string; onClos
       width="max-w-2xl"
       dataTestId="sensitive-scan"
     >
-      <ReadRegion
-        read={read}
-        label={t('sensitiveDataScansTab.detail.title', { scan: shortScanId(scanId) })}
-        errorTitle={t('sensitiveDataScansTab.detail.loadFailed')}
-        layout="block"
-        testId="sensitive-scan-read"
-      >
-        {(scan) => <ScanDetail scan={scan} onRefresh={read.reload} />}
-      </ReadRegion>
+      <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+        <ReadRegion
+          read={read}
+          label={t('sensitiveDataScansTab.detail.title', { scan: shortScanId(scanId) })}
+          errorTitle={t('sensitiveDataScansTab.detail.loadFailed')}
+          layout="block"
+          testId="sensitive-scan-read"
+        >
+          {(scan) => <ScanDetail scan={scan} onRefresh={read.reload} />}
+        </ReadRegion>
+      </div>
     </Drawer>
   );
 }
