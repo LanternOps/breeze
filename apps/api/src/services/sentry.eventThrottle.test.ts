@@ -139,31 +139,42 @@ describe('createEventBudget', () => {
     let sent = 0;
     // An outage: 5,000 DIFFERENT failures, which the per-signature throttle
     // cannot bound because every one of them is new to it.
-    for (let i = 0; i < 5000; i += 1) if (budget(errorEvent(`site${i}`, i))) sent += 1;
+    for (let i = 0; i < 5000; i += 1) if (budget.tryCharge()) sent += 1;
     expect(sent).toBe(100);
     // Dropping silently would hide the outage's size; the log says it once.
     expect(warn).toHaveBeenCalledTimes(1);
     expect(String(warn.mock.calls[0]![0])).toContain('[sentry]');
   });
 
-  it('earns the budget back over the day, never above the cap', () => {
+  it('gives each send back exactly 24 hours after it, never above the cap', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     const budget = createEventBudget({ perDay: 100 });
-    for (let i = 0; i < 200; i += 1) budget(errorEvent('a', i));
-    vi.advanceTimersByTime(12 * 60 * 60_000);
-    let sent = 0;
-    for (let i = 0; i < 200; i += 1) if (budget(errorEvent('b', i))) sent += 1;
-    expect(sent).toBe(50);
-    vi.advanceTimersByTime(10 * 24 * 60 * 60_000);
-    sent = 0;
-    for (let i = 0; i < 200; i += 1) if (budget(errorEvent('c', i))) sent += 1;
-    expect(sent).toBe(100);
+    const take = (attempts: number) => {
+      let sent = 0;
+      for (let i = 0; i < attempts; i += 1) if (budget.tryCharge()) sent += 1;
+      return sent;
+    };
+    const HOUR = 60 * 60_000;
+    expect(take(60)).toBe(60);
+    vi.advanceTimersByTime(12 * HOUR);
+    expect(take(200)).toBe(40);
+    vi.advanceTimersByTime(12 * HOUR - 1);
+    expect(take(200)).toBe(0);
+    vi.advanceTimersByTime(1);
+    expect(take(200)).toBe(60);
+    vi.advanceTimersByTime(12 * HOUR);
+    expect(take(200)).toBe(40);
+    // A long quiet spell does not save up more than one day's worth.
+    vi.advanceTimersByTime(10 * 24 * HOUR);
+    expect(take(200)).toBe(100);
   });
 
-  it('passes through an event the throttle already dropped without charging for it', () => {
-    const budget = createEventBudget({ perDay: 1 });
-    expect(budget(null)).toBeNull();
-    expect(budget(errorEvent('a', 1))).not.toBeNull();
+  it('is not charged for an event the per-error limit refused', () => {
+    const budget = createEventBudget({ perDay: 2 });
+    const throttle = createEventThrottle({ burst: 1, refillMs: 60_000, budget });
+    expect(throttle(errorEvent('a', 1))).not.toBeNull();
+    for (let i = 0; i < 10; i += 1) expect(throttle(errorEvent('a', 1))).toBeNull();
+    expect(throttle(errorEvent('b', 2))).not.toBeNull();
   });
 });
 
@@ -216,11 +227,70 @@ describe('initSentry wiring', () => {
     try {
       const beforeSend = await wiredBeforeSend();
       const sent = Array.from({ length: 3000 }, (_, i) => beforeSend(errorEvent(`site${i}`, i))).filter(Boolean);
-      expect(sent.length).toBeGreaterThan(0);
-      expect(sent.length).toBeLessThanOrEqual(200);
+      expect(sent.length).toBe(100);
     } finally {
       warn.mockRestore();
     }
+  });
+
+  describe('both limits together', () => {
+    const HOUR = 60 * 60_000;
+    beforeEach(() => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-12-19T00:00:00Z'));
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+    });
+    afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+
+    const drain = (beforeSend: (e: unknown) => unknown, count: number) => {
+      for (let i = 0; i < count; i += 1) expect(beforeSend(errorEvent(`drain${i}`, i))).not.toBeNull();
+    };
+
+    it('never sends more than 100 events in any 24 hours', async () => {
+      const beforeSend = await wiredBeforeSend();
+      const sentAt: number[] = [];
+      // Three days of new errors every minute, so the per-error limit never helps.
+      for (let i = 0; i < 3 * 24 * 60; i += 1) {
+        if (beforeSend(errorEvent(`site${i}`, i))) sentAt.push(Date.now());
+        vi.advanceTimersByTime(60_000);
+      }
+      const busiest = Math.max(...sentAt.map((from) => sentAt.filter((t) => t >= from && t < from + 24 * HOUR).length));
+      expect(busiest).toBe(100);
+      expect(sentAt.length).toBe(300);
+    });
+
+    it('does not charge an error for events the process budget refused', async () => {
+      const beforeSend = await wiredBeforeSend();
+      const fresh = () => beforeSend(errorEvent('fresh', 1)) as Record<string, any> | null;
+      drain(beforeSend, 100);
+      // Under 6 h before the budget returns, so no per-error refill can hide a lost burst.
+      vi.advanceTimersByTime(23 * HOUR);
+      for (let i = 0; i < 5; i += 1) expect(fresh()).toBeNull();
+      vi.advanceTimersByTime(HOUR);
+      const first = fresh();
+      expect(first).not.toBeNull();
+      expect(first!.tags).toEqual({ throttled_prior: '1-9' });
+      // One of its five was spent just now: four more go out, untagged, then it is held.
+      for (let i = 0; i < 4; i += 1) {
+        const next = fresh();
+        expect(next).not.toBeNull();
+        expect(next!.tags?.throttled_prior).toBeUndefined();
+      }
+      expect(fresh()).toBeNull();
+    });
+
+    it('counts occurrences held back by either limit until one is sent', async () => {
+      const beforeSend = await wiredBeforeSend();
+      const hot = () => beforeSend(errorEvent('hot', 1)) as Record<string, any> | null;
+      drain(beforeSend, 95);
+      for (let i = 0; i < 5; i += 1) expect(hot()).not.toBeNull();
+      // Five held by the error's own limit, then, refilled, five by the process budget.
+      for (let i = 0; i < 5; i += 1) expect(hot()).toBeNull();
+      vi.advanceTimersByTime(23 * HOUR);
+      for (let i = 0; i < 5; i += 1) expect(hot()).toBeNull();
+      vi.advanceTimersByTime(HOUR);
+      expect(hot()!.tags).toEqual({ throttled_prior: '10-99' });
+    });
   });
 });
 

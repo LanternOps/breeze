@@ -830,8 +830,16 @@ function normalizeThrottleMessage(raw: unknown): string {
  * The first event let through after others were held back carries a
  * `throttled_prior` tag (see ALLOWED_TAG_NAMES), so the issue still shows that
  * the condition is hotter than its event count.
+ *
+ * With a `budget`, an event must pass both limits, and only an event that does
+ * is charged, to both. One the budget refuses costs its signature nothing and is
+ * counted in `throttled_prior`, so an error first seen while the budget is empty
+ * still has its whole burst when the budget has room again.
+ *
+ * Only the `maxKeys` most recently seen signatures are tracked. One that is
+ * evicted starts over, with a full burst and no count.
  */
-export function createEventThrottle(options: { burst: number; refillMs: number; maxKeys?: number }) {
+export function createEventThrottle(options: { burst: number; refillMs: number; maxKeys?: number; budget?: EventBudget }) {
   const maxKeys = options.maxKeys ?? 1000;
   const buckets = new Map<string, { tokens: number; updatedAt: number; suppressed: number }>();
   return <T extends Record<string, any>>(event: T): T | null => {
@@ -851,7 +859,8 @@ export function createEventThrottle(options: { burst: number; refillMs: number; 
     }
     // Re-insert so Map order tracks recency for eviction.
     buckets.set(key, bucket);
-    if (bucket.tokens <= 0) {
+    // The budget comes last: tryCharge() spends, so nothing may refuse after it.
+    if (bucket.tokens <= 0 || (options.budget && !options.budget.tryCharge())) {
       bucket.suppressed += 1;
       return null;
     }
@@ -882,41 +891,43 @@ const EVENT_BUDGET_WARN_INTERVAL_MS = 60 * 60_000;
  * whatever the events look like, which makes it the one that protects the
  * quota — and so the visibility of the NEXT incident.
  *
- * Token bucket: starts full at `perDay`, earns one event back every
- * `24 h / perDay`. `null` (already dropped upstream) passes through uncharged.
- * A drop is logged, at most hourly, with the count: the server log is where the
- * full signal lives once the budget is spent. Exported for test.
+ * Sliding window, not a token bucket: a bucket that starts full and refills
+ * through the day lets almost twice `perDay` out in its first 24 hours. Here a
+ * send frees its place exactly 24 hours later, so no 24-hour period holds more
+ * than `perDay`. The cost is that a process that spends it all at once sends
+ * nothing more until the next day.
+ *
+ * A refusal is logged, at most hourly, with the count. Exported for test.
  */
 export function createEventBudget(options: { perDay: number }) {
-  const refillMs = DAY_MS / options.perDay;
-  let tokens = options.perDay;
-  let updatedAt = Date.now();
+  // Send times inside the last 24 h, oldest first. Never longer than `perDay`.
+  const sentAt: number[] = [];
   let dropped = 0;
   let lastWarnedAt: number | null = null;
-  return <T extends Record<string, any>>(event: T | null): T | null => {
-    if (event === null) return null;
-    const now = Date.now();
-    const refill = Math.floor((now - updatedAt) / refillMs);
-    if (refill > 0) {
-      tokens = Math.min(options.perDay, tokens + refill);
-      updatedAt += refill * refillMs;
-    }
-    if (tokens > 0) {
-      tokens -= 1;
-      return event;
-    }
-    dropped += 1;
-    if (lastWarnedAt === null || now - lastWarnedAt >= EVENT_BUDGET_WARN_INTERVAL_MS) {
-      console.warn(
-        `[sentry] this process has spent its error-event budget (${options.perDay}/day); `
-          + `${dropped} event(s) not sent since the last warning. The server log has them.`,
-      );
-      lastWarnedAt = now;
-      dropped = 0;
-    }
-    return null;
+  return {
+    /** Takes one place in the window, or returns false when there is none. */
+    tryCharge(): boolean {
+      const now = Date.now();
+      while (sentAt.length > 0 && now - sentAt[0]! >= DAY_MS) sentAt.shift();
+      if (sentAt.length < options.perDay) {
+        sentAt.push(now);
+        return true;
+      }
+      dropped += 1;
+      if (lastWarnedAt === null || now - lastWarnedAt >= EVENT_BUDGET_WARN_INTERVAL_MS) {
+        console.warn(
+          `[sentry] this process has spent its error-event budget (${options.perDay} in 24 hours); `
+            + `${dropped} event(s) not sent since the last warning.`,
+        );
+        lastWarnedAt = now;
+        dropped = 0;
+      }
+      return false;
+    },
   };
 }
+
+type EventBudget = ReturnType<typeof createEventBudget>;
 
 // Sized against the failure that drained the quota again after the storm fix
 // above (BREEZE-18, 4D, 4E, 51; December 2026): no storm, just conditions that
@@ -950,8 +961,11 @@ export function initSentry(): void {
   }
 
   const tracesSampleRate = parseSampleRate(process.env.SENTRY_TRACES_SAMPLE_RATE);
-  const throttleEvent = createEventThrottle({ burst: EVENT_THROTTLE_BURST, refillMs: EVENT_THROTTLE_REFILL_MS });
-  const chargeEventBudget = createEventBudget({ perDay: EVENT_BUDGET_PER_DAY });
+  const throttleEvent = createEventThrottle({
+    burst: EVENT_THROTTLE_BURST,
+    refillMs: EVENT_THROTTLE_REFILL_MS,
+    budget: createEventBudget({ perDay: EVENT_BUDGET_PER_DAY }),
+  });
 
   Sentry.init({
     dsn,
@@ -963,7 +977,7 @@ export function initSentry(): void {
     release: API_VERSION,
     tracesSampleRate,
     profilesSampleRate: parseSampleRate(process.env.SENTRY_PROFILES_SAMPLE_RATE),
-    beforeSend: (event) => chargeEventBudget(throttleEvent(scrubEvent(event))),
+    beforeSend: (event) => throttleEvent(scrubEvent(event)),
     beforeSendTransaction: (event) => scrubTransactionEvent(event)
   });
 
