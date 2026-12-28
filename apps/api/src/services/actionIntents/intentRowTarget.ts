@@ -21,7 +21,7 @@ import { eq, sql } from 'drizzle-orm';
 import type { AnyPgColumn, PgTable } from 'drizzle-orm/pg-core';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
 import {
-  automationPolicies, automations, backupProfiles, backupSnapshots, browserPolicies, c2cBackupConfigs,
+  automationPolicies, automations, backupProfiles, backupSnapshots, c2cBackupConfigs,
   c2cBackupItems, configurationPolicies, contractDocuments, contractTemplates, contracts, customFieldDefinitions,
   deployments, deviceGroups, drPlanGroups, drPlans, escalationPolicies, hypervVms, incidents, invoicePayments, invoices,
   localVaults, manualAssets, monitorDefinitions, networkBaselines, notificationChannels,
@@ -88,7 +88,6 @@ export const INTENT_ROW_TARGET: Readonly<Record<string, readonly IntentRowEntry[
   manage_configuration_policy: [{ actions: ['update', 'delete'], arg: 'policyId', row: CONFIG_POLICY }],
   // The link has no org; the handler authorizes on its parent policy, which the input names.
   manage_policy_feature_link: [{ actions: ['add', 'update', 'remove'], arg: 'configPolicyId', row: CONFIG_POLICY }],
-  manage_browser_policy: [{ actions: ['update', 'apply'], arg: 'policyId', row: owned(() => browserPolicies) }],
   manage_deployments: [{ actions: ['start', 'cancel'], arg: 'deploymentId', row: owned(() => deployments) }],
   manage_delivery: [
     { actions: ['update_routing', 'delete_routing'], arg: 'id', row: owned(() => notificationRoutingRules) },

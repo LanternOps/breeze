@@ -4328,7 +4328,6 @@
         "get_audit_retention": "Denetim günlüğü saklama süresini oku",
         "get_backup_health": "Yedekleme durumu",
         "get_backup_status": "Yedekleme durumu",
-        "get_browser_security": "Tarayıcı güvenliği",
         "get_catalog_item": "Katalog öğesi arama",
         "get_cis_compliance": "CIS uyumluluk raporu",
         "get_cis_device_report": "CIS cihaz raporu",
@@ -4465,7 +4464,6 @@
         "manage_billing_catalog": "Faturalama fiyat listesini yönet",
         "manage_billing_profiles": "Faturalama ücret çizelgelerini yönet",
         "manage_billing_settings": "Faturalama ayarlarını yönet",
-        "manage_browser_policy": "Tarayıcı politikalarını yönet",
         "manage_compliance_policies": "Uyumluluk politikalarını yönet",
         "manage_configuration_policy": "Yapılandırma politikalarını yönet",
         "manage_contract_documents": "İmzalı sözleşmeleri yönet",
@@ -4806,12 +4804,6 @@
           "reporting_totals": "Faturalama rapor toplamları",
           "update_org": "Organizasyon faturalama ayarlarını güncelle",
           "update_partner": "Partner faturalama ayarlarını güncelle"
-        },
-        "manage_browser_policy": {
-          "apply": "Bir tarayıcı politikası uygula",
-          "create": "Bir tarayıcı politikası oluştur",
-          "list": "Tarayıcı politikalarını listele",
-          "update": "Bir tarayıcı politikasını güncelle"
         },
         "manage_compliance_policies": {
           "deactivate": "Bir uyumluluk politikasını devre dışı bırak"

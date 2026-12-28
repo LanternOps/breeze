@@ -382,7 +382,7 @@ const W03_W04_WIRED = [
   'instant_boot_vm', 'execute_dr_plan', 'trigger_backup', 'restore_as_vm',
   // W04 (#6758)
   'remediate_sensitive_data', 'manage_peripheral_policy', 'registry_operations', 'manage_software_policy',
-  'manage_scheduled_tasks', 'manage_browser_policy', 'manage_processes', 'remediate_software_violation',
+  'manage_scheduled_tasks', 'manage_processes', 'remediate_software_violation',
   'configure_network_baseline', 'acknowledge_network_device', 'assign_security_training', 'create_remote_session',
   'trigger_agent_restart', 'trigger_agent_upgrade', 'execute_containment', 'request_elevation', 'collect_evidence',
   'revoke_elevation', 'create_incident',
@@ -400,9 +400,9 @@ describe('W19 lazy chat tool index (#10065)', () => {
   const simulated = [...names, ...FIXTURE_W03_W04];
   const alwaysOn = renderAlwaysOnIndex(names);
 
-  it('the W03/W04 fixture is empty: all 38 W03/W04 tools are registered and chat-declared (#6757, #6758)', () => {
+  it('the W03/W04 fixture is empty: all 37 W03/W04 tools are registered and chat-declared (#6757, #6758)', () => {
     expect(FIXTURE_W03_W04).toHaveLength(0);
-    expect(W03_W04_WIRED).toHaveLength(38);
+    expect(W03_W04_WIRED).toHaveLength(37);
     expect(W03_W04_WIRED.filter((n) => !registered.has(n)), 'renamed or removed tool').toEqual([]);
     // Tools owned by a hidden feature (feature maturity registry) are chat-declared once previewed.
     vi.stubEnv('BREEZE_PREVIEW_FEATURES', HIDDEN_FEATURE_KEYS.join(','));

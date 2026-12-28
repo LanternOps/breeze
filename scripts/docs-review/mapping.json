@@ -3470,18 +3470,6 @@
       ]
     },
     {
-      "pattern": "apps/api/src/routes/browserSecurity.ts",
-      "docs": [
-        "features/browser-security.mdx"
-      ]
-    },
-    {
-      "pattern": "apps/api/src/db/schema/browserSecurity.ts",
-      "docs": [
-        "features/browser-security.mdx"
-      ]
-    },
-    {
       "pattern": "agent/internal/collectors/change_tracker*.go",
       "docs": [
         "features/change-tracking.mdx"

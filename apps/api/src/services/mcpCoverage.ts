@@ -464,7 +464,6 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'billingPaymentSettings.ts': { exempt: 'human_only_autopay', note: 'Partner/org autopay policy settings; AI/MCP writes are excluded by the autopay v1 design (§3).' },
   'billingProfiles.ts': { tools: ['manage_billing_profiles'] }, // W14 (#6784): rate cards + work types; work-type archive web-app only (W14-D4)
   'billingStepUp.ts': { exempt: 'internal_plumbing', note: 'Second-factor confirmation shared by the charge-now, partner and organization payment-settings and autopay request routes; no endpoint of its own.' },
-  'browserSecurity.ts': { tools: ['get_browser_security', 'manage_browser_policy'] },
   // #8973 W4 business-hours calendars: read-only list_business_calendars; writes are human-only in v1 (spec §5.7).
   'businessCalendars.ts': { tools: ['list_business_calendars'] },
   'c2c/configs.ts': { tools: ['manage_c2c_configs'] }, // W17 (#6788): human-only, agents never reach it

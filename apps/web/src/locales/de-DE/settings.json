@@ -4328,7 +4328,6 @@
         "get_audit_retention": "Aufbewahrung des Audit-Protokolls lesen",
         "get_backup_health": "Backup-Zustand",
         "get_backup_status": "Backup-Status",
-        "get_browser_security": "Browsersicherheit",
         "get_catalog_item": "Katalogeintrag nachschlagen",
         "get_cis_compliance": "CIS-Konformitätsbericht",
         "get_cis_device_report": "CIS-Gerätebericht",
@@ -4465,7 +4464,6 @@
         "manage_billing_catalog": "Abrechnungspreisliste verwalten",
         "manage_billing_profiles": "Abrechnungs-Preismodelle verwalten",
         "manage_billing_settings": "Abrechnungseinstellungen verwalten",
-        "manage_browser_policy": "Browserrichtlinien verwalten",
         "manage_compliance_policies": "Konformitätsrichtlinien verwalten",
         "manage_configuration_policy": "Konfigurationsrichtlinien verwalten",
         "manage_contract_documents": "Unterzeichnete Vereinbarungen verwalten",
@@ -4806,12 +4804,6 @@
           "reporting_totals": "Gesamtwerte der Abrechnungsberichte",
           "update_org": "Abrechnungseinstellungen der Organisation aktualisieren",
           "update_partner": "Abrechnungseinstellungen des Partners aktualisieren"
-        },
-        "manage_browser_policy": {
-          "apply": "Eine Browserrichtlinie anwenden",
-          "create": "Eine Browserrichtlinie erstellen",
-          "list": "Browserrichtlinien auflisten",
-          "update": "Eine Browserrichtlinie aktualisieren"
         },
         "manage_compliance_policies": {
           "deactivate": "Eine Konformitätsrichtlinie deaktivieren"

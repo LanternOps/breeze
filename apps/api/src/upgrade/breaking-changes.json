@@ -196,7 +196,7 @@
     },
     {
       "id": "browser-security-endpoints",
-      "title": "The /browser-security API deprecated",
+      "title": "The /browser-security API retired",
       "kind": "api-endpoint",
       "surfaces": [
         { "endpoint": "GET /api/v1/browser-security/extensions", "fields": [] },
@@ -210,9 +210,9 @@
       "replacement": "No direct replacement. Browser applications remain covered by software inventory and software policies.",
       "deprecatedIn": "0.132.0",
       "deprecatedOn": "2026-12-05",
-      "deprecationBehaviour": "Unchanged. Responses carry Deprecation and Sunset headers. The AI/MCP tools get_browser_security and manage_browser_policy keep working until removal, and are removed with these endpoints.",
+      "deprecationBehaviour": "Unchanged. Responses carry Deprecation and Sunset headers. The AI/MCP tools get_browser_security and manage_browser_policy kept working until removal, and were removed with these endpoints.",
       "earliestRemovalDate": "2026-12-22",
-      "removedIn": null,
+      "removedIn": "0.135.0",
       "removalBehaviour": "Every listed request returns 404. The AI/MCP tools get_browser_security and manage_browser_policy are removed in the same release.",
       "references": ["#13306", "#13318"]
     },

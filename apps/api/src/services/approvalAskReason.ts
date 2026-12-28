@@ -107,9 +107,6 @@ export const ACTION_CLASSES: Readonly<Record<string, ActionClass | Readonly<Reco
     'manage_compliance_policies', 'manage_security_policies',
   ]),
 
-  // `apply` sends the policy to devices and leaves the policy as it is.
-  manage_browser_policy: actions('changes_policy', ['create', 'update']),
-
   // `run` starts one run now, so it is not here.
   manage_automations: actions('runs_on_its_own', ['create', 'update', 'delete', 'enable', 'disable']),
   manage_ai_agent_schedules: 'runs_on_its_own',

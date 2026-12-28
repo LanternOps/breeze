@@ -333,7 +333,7 @@ function auditDisarmCancel(
 // site restriction (no narrowing needed). Site is an app-layer-only authz axis
 // — Postgres RLS does NOT defend it — so a site-restricted org user must not
 // remediate devices in sites outside their allowlist. Mirrors
-// `resolveSiteAllowedDeviceIds` in browserSecurity.ts / sentinelOne.ts.
+// `resolveSiteAllowedDeviceIds` in sentinelOne.ts.
 async function resolveSiteAllowedDeviceIds(
   orgId: string,
   perms: UserPermissions | undefined,

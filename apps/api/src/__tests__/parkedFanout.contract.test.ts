@@ -453,7 +453,6 @@ const EXEMPT: Record<string, string> = {
   'services/aiToolsAgentLogs.ts': 'request path: single device resolved via the caller\'s own org',
   'services/aiToolsAlerts.ts': 'derived: device info keyed by an access-checked alert\'s device',
   'services/aiToolsBackupShared.ts': 'derived: site lookup by an already-resolved snapshot\'s device',
-  'services/aiToolsBrowser.ts': 'org-pinned: device fan-out pinned to a policy row\'s own org',
   'services/aiToolsFleet.ts': 'request path: device/alert/rule queries gated by orgWhere/deviceScopeCondition from the chat auth context',
   'services/aiToolsFleetStatus.ts': 'request path: device rows fetched by id from a prior scoped query plus deviceScopeCondition',
   'services/aiToolsHyperv.ts': 'request path: device ids pass the central deviceArgs gate, which never resolves a parked device',
