@@ -141,7 +141,7 @@ describe('per-user programs in the software inventory (#15396)', () => {
       if ('error' in result) throw new Error(result.error);
       return result.data.map((r) => [r.name, r.deviceCount, r.perUserDeviceCount, r.storeApp]);
     };
-    expect(await list()).toEqual([['Microsoft.Paint', 1, 0, true], ['VLC', 1, 1, false], ['Zoom', 1, 1, false]]);
+    expect(await list()).toEqual([['Microsoft.Paint', 1, 0, true], ['MSTeams', 1, 0, true], ['VLC', 1, 1, false], ['Zoom', 1, 1, false]]);
     await report([{ name: 'VLC', version: '3.0', vendor: 'VideoLAN' }]);
     expect(await list()).toEqual([['VLC', 1, 0, false]]);
   });
