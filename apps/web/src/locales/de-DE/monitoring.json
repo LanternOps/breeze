@@ -577,6 +577,12 @@
   "devices": {
     "title": "Geräte",
     "count": "Geräte ({{formatted}})",
+    "countAtLeast": "Geräte ({{formatted}} oder mehr)",
+    "limit": "Diese Liste ist möglicherweise nicht vollständig: Sie enthält höchstens {{formatted}} Geräte, und der Monitor kann mehr abdecken. Die Zahlen hier gelten nur für die aufgeführten Geräte.",
+    "unavailable": "Entfernt oder nicht verfügbar",
+    "unavailableTitle": "Entfernt oder nicht verfügbar ({{formatted}})",
+    "unavailableHint": "Der Monitor hat für diese Geräte noch einen Zustand. Auf ihnen kann keine Aktion ausgeführt werden.",
+    "orgUnknown": "Organisation nicht bekannt",
     "columns": {
       "enabled": "Aktiviert",
       "overrides": "Überschreibungen",
@@ -618,7 +624,8 @@
       "notHere": "Die Geräte eines Monitors können hiernach nicht gefiltert werden"
     },
     "loadFailed": "Die Aktivität dieses Monitors konnte nicht geladen werden.",
-    "factsFailed": "Status, Betriebssystem und Standort der Geräte konnten nicht geladen werden.",
+    "factsFailed": "Status, Betriebssystem und Standort der Geräte konnten nicht geladen werden. Bis dahin kann auf ihnen keine Aktion ausgeführt werden.",
+    "orgsFailed": "Die Organisationen der Geräte konnten nicht geladen werden.",
     "episodes": {
       "title": "Episoden",
       "titleOf": "Episoden auf {{device}}",

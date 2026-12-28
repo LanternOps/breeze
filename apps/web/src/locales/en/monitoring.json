@@ -577,6 +577,12 @@
   "devices": {
     "title": "Devices",
     "count": "Devices ({{formatted}})",
+    "countAtLeast": "Devices ({{formatted}} or more)",
+    "limit": "This list may not be complete: it holds at most {{formatted}} devices, and the monitor can cover more. The numbers here are of the listed devices only.",
+    "unavailable": "Removed or not available",
+    "unavailableTitle": "Removed or not available ({{formatted}})",
+    "unavailableHint": "The monitor still has a state for these devices. No action can be run on them.",
+    "orgUnknown": "organization not known",
     "columns": {
       "enabled": "Enabled",
       "overrides": "Overrides",
@@ -618,7 +624,8 @@
       "notHere": "The devices of a monitor cannot be filtered by this"
     },
     "loadFailed": "The activity of this monitor could not be loaded.",
-    "factsFailed": "The status, OS and site of the devices could not be loaded.",
+    "factsFailed": "The status, OS and site of the devices could not be loaded. No action can be run on them until then.",
+    "orgsFailed": "The organizations of the devices could not be loaded.",
     "episodes": {
       "title": "Episodes",
       "titleOf": "Episodes on {{device}}",

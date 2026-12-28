@@ -89,6 +89,9 @@ async function loadRows<T>(url: string, signal: AbortSignal): Promise<T[]> {
   return body.data as T[];
 }
 
+/** The route answers at most this many devices, and does not say whether there are more. */
+export const MAX_COVERED_DEVICES = 1000;
+
 /** The devices a monitor covers, evaluated or not. */
 export const loadCoveredDevices = (url: string, signal: AbortSignal) => loadRows<MonitorActivityRow>(url, signal);
 const loadEpisodes = async (url: string, signal: AbortSignal) =>
@@ -186,6 +189,7 @@ export default function MonitorActivityTab({ monitorId, orgId = null, recurrence
             key={monitorId}
             monitorId={monitorId}
             devices={devices}
+            atLimit={devices.length >= MAX_COVERED_DEVICES}
             orgId={orgId}
             recurrenceThreshold={recurrenceThreshold}
             onShowEpisodes={setEpisodesOf}

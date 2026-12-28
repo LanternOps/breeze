@@ -1,26 +1,30 @@
 import type { DeviceOption } from '@breeze/shared';
 import type { DeviceRow } from '../../lib/deviceList/types';
 import type { MonitorActivityRow } from './MonitorActivityTab';
+import type { SiteOrganization } from './useSiteOrganizations';
 
 /**
  * A device a monitor covers, as a row of the shared device list: its name from
  * the monitor's answer, and from the device options what that answer leaves out.
- * What neither says stays empty; the list offers no column for it.
+ * What neither says stays empty; the list offers no column for it. Without
+ * `facts` the server does not know it as a device in use: it was removed, or
+ * is not available to this person.
  */
-export function monitorDeviceRow(state: MonitorActivityRow, facts: DeviceOption | undefined, orgId: string | null): DeviceRow {
+export function monitorDeviceRow(state: MonitorActivityRow, facts: DeviceOption | undefined, owner: SiteOrganization | undefined): DeviceRow {
   return {
     rowId: `agent:${state.deviceId}`,
     id: state.deviceId,
     class: 'agent',
-    // Empty: a monitor for every organization does not say whose device it is.
-    orgId: orgId ?? '',
-    orgName: '',
+    // Empty: not known whose device it is.
+    orgId: owner?.orgId ?? '',
+    orgName: owner?.orgName ?? '',
     siteId: facts?.siteId ?? null,
     siteName: facts?.siteName ?? null,
     agentId: null,
     hostname: facts?.hostname ?? state.deviceName,
     displayName: facts?.displayName ?? (facts ? null : state.deviceName),
-    status: facts?.status ?? 'unknown',
+    // The list offers no action of its own on a removed device, Start chat included.
+    status: facts?.status ?? 'decommissioned',
     maintenanceUntil: facts?.maintenanceUntil ?? null,
     os: facts?.osType ?? null,
     osVersion: null,

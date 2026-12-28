@@ -41,4 +41,10 @@ describe('the number of devices a monitor covers (#5289, #14958)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByRole('link', { name: 'Devices (1)' })).toBeInTheDocument();
   });
+
+  it('gives no exact number when the answer is as long as it can be', async () => {
+    fetchMock.mockResolvedValue(json({ data: Array.from({ length: 1000 }, (_, i) => ({ deviceId: `d${i}` })) }));
+    render(<MonitorDevicesLink monitorId="m1" onOpen={vi.fn()} />);
+    expect(await screen.findByRole('link', { name: 'Devices (1,000 or more)' })).toBeInTheDocument();
+  });
 });

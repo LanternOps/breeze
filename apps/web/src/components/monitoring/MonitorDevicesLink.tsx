@@ -4,7 +4,7 @@ import AccessDenied from '../shared/AccessDenied';
 import HashLink from '../shared/HashLink';
 import ReadFailed from '../shared/ReadFailed';
 import { useRead } from '../shared/states/useRead';
-import { loadCoveredDevices } from './MonitorActivityTab';
+import { MAX_COVERED_DEVICES, loadCoveredDevices } from './MonitorActivityTab';
 
 /**
  * How many devices the monitor covers right now (#5289), as the link to the
@@ -33,7 +33,9 @@ export default function MonitorDevicesLink({ monitorId, onOpen }: { monitorId: s
       }}
       className="inline-block text-sm font-medium text-primary hover:underline"
     >
-      {t('devices.count', { formatted: formatNumber(data.length) })}
+      {data.length >= MAX_COVERED_DEVICES
+        ? t('devices.countAtLeast', { formatted: formatNumber(data.length) })
+        : t('devices.count', { formatted: formatNumber(data.length) })}
     </HashLink>
   );
 }

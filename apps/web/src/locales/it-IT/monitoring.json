@@ -577,6 +577,12 @@
   "devices": {
     "title": "Dispositivi",
     "count": "Dispositivi ({{formatted}})",
+    "countAtLeast": "Dispositivi ({{formatted}} o più)",
+    "limit": "Questo elenco potrebbe non essere completo: contiene al massimo {{formatted}} dispositivi e il monitor può coprirne di più. I numeri riguardano solo i dispositivi elencati.",
+    "unavailable": "Rimosso o non disponibile",
+    "unavailableTitle": "Rimossi o non disponibili ({{formatted}})",
+    "unavailableHint": "Il monitor ha ancora uno stato per questi dispositivi. Non è possibile eseguire azioni su di essi.",
+    "orgUnknown": "organizzazione sconosciuta",
     "columns": {
       "enabled": "Abilitato",
       "overrides": "Sovrascritture",
@@ -618,7 +624,8 @@
       "notHere": "I dispositivi di un monitor non possono essere filtrati in base a questo"
     },
     "loadFailed": "Impossibile caricare l’attività di questo monitor.",
-    "factsFailed": "Impossibile caricare lo stato, il sistema operativo e la sede dei dispositivi.",
+    "factsFailed": "Impossibile caricare lo stato, il sistema operativo e la sede dei dispositivi. Fino ad allora non è possibile eseguire azioni su di essi.",
+    "orgsFailed": "Impossibile caricare le organizzazioni dei dispositivi.",
     "episodes": {
       "title": "Episodi",
       "titleOf": "Episodi su {{device}}",

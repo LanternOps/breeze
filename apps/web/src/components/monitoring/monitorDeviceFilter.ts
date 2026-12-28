@@ -17,6 +17,8 @@ type Entry = FilterConditionGroup['conditions'][number];
 export interface CoveredDevice {
   state: MonitorActivityRow;
   row: DeviceRow;
+  /** The server gave its status, OS and site: it is a device in use. */
+  known: boolean;
 }
 
 export const MONITOR_STATES = ['breach', 'ok', 'unknown'] as const;
@@ -30,10 +32,10 @@ const YES_NO: Record<string, (device: CoveredDevice) => boolean> = {
 };
 const CHOICES: Record<string, (device: CoveredDevice) => string | null> = {
   state: ({ state }) => state.lastState,
-  status: ({ row }) => shownDeviceStatus(row),
+  status: ({ row, known }) => (known ? shownDeviceStatus(row) : null),
   os: ({ row }) => row.os,
-  // By name, as the column shows it.
-  site: ({ row }) => row.siteName,
+  // By id: two customers can each have a site of the same name.
+  site: ({ row }) => row.siteId,
 };
 /** What only the device itself says; not offered while that is not known. */
 const DEVICE_FACTS = ['status', 'os', 'site'];
@@ -110,17 +112,33 @@ export function monitorDeviceFilterFields(t: T): FilterFieldDefinition[] {
   ];
 }
 
+/** Each site by its name, with its organization where the name alone does not say which site it is. */
+function siteLabels(t: T, devices: readonly CoveredDevice[]): Map<string, string> {
+  const sites = new Map(devices.flatMap(({ row }) => (row.siteId ? [[row.siteId, row] as const] : [])));
+  const rows = [...sites.values()];
+  const severalOrgs = new Set(rows.map((row) => row.orgId)).size > 1;
+  return new Map(rows.map((row) => {
+    const site = row.siteName ?? row.siteId!;
+    const sameName = rows.filter((other) => other.siteName === row.siteName).length > 1;
+    const organization = row.orgName || (sameName ? t('monitoring:devices.orgUnknown') : '');
+    return [row.siteId!, organization && (severalOrgs || sameName) ? `${site} (${organization})` : site];
+  }));
+}
+
 /** The field with the values that the devices have and those the filter names; none while what it is about is not known. */
 export function deviceFilterField(
   t: T, field: FilterFieldDefinition, devices: readonly CoveredDevice[], filter: FilterConditionGroup | null, withFacts: boolean,
 ): FilterFieldDefinition[] {
   if (!DEVICE_FACTS.includes(field.key)) return [field];
   if (!withFacts) return [];
-  const values = [...new Set([...devices.flatMap((d) => CHOICES[field.key]!(d) ?? []), ...heldIn(filter, field.key)])].sort((a, b) => a.localeCompare(b));
+  const sites = field.key === 'site' ? siteLabels(t, devices) : null;
   const labelOf = (v: string): string => {
     if (field.key === 'os') return OS_LABELS[v] ?? v;
+    if (field.key === 'site') return sites!.get(v) ?? v;
     return field.key === 'status' ? t(/* i18n-dynamic */ `devices:deviceList.statuses.full.${v}`, { defaultValue: v }) : v;
   };
+  const values = [...new Set([...devices.flatMap((d) => CHOICES[field.key]!(d) ?? []), ...heldIn(filter, field.key)])]
+    .sort((a, b) => labelOf(a).localeCompare(labelOf(b)));
   return [{ ...field, enumValues: values, enumLabels: Object.fromEntries(values.map((v) => [v, labelOf(v)])) }];
 }
 

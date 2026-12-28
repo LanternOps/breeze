@@ -577,6 +577,12 @@
   "devices": {
     "title": "Cihazlar",
     "count": "Cihazlar ({{formatted}})",
+    "countAtLeast": "Cihazlar ({{formatted}} veya daha fazla)",
+    "limit": "Bu liste eksik olabilir: en fazla {{formatted}} cihaz içerir ve monitör daha fazlasını kapsayabilir. Buradaki sayılar yalnızca listelenen cihazlara aittir.",
+    "unavailable": "Kaldırıldı veya kullanılamıyor",
+    "unavailableTitle": "Kaldırılan veya kullanılamayan ({{formatted}})",
+    "unavailableHint": "Monitörde bu cihazlar için hâlâ bir durum var. Üzerlerinde hiçbir işlem çalıştırılamaz.",
+    "orgUnknown": "kuruluş bilinmiyor",
     "columns": {
       "enabled": "Etkin",
       "overrides": "Geçersiz Kılmalar",
@@ -618,7 +624,8 @@
       "notHere": "Bir monitörün cihazları buna göre filtrelenemez"
     },
     "loadFailed": "Bu izleyicinin etkinliği yüklenemedi.",
-    "factsFailed": "Cihazların durumu, işletim sistemi ve sitesi yüklenemedi.",
+    "factsFailed": "Cihazların durumu, işletim sistemi ve sitesi yüklenemedi. O zamana kadar üzerlerinde hiçbir işlem çalıştırılamaz.",
+    "orgsFailed": "Cihazların kuruluşları yüklenemedi.",
     "episodes": {
       "title": "Olaylar",
       "titleOf": "{{device}} üzerindeki olaylar",

@@ -2,18 +2,21 @@ import '@/lib/i18n';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const h = vi.hoisted(() => ({ fetch: vi.fn() }));
+const h = vi.hoisted(() => ({ fetch: vi.fn(), scriptTargets: vi.fn() }));
 vi.mock('../../stores/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../stores/auth')>()),
   fetchWithAuth: h.fetch,
   registerOrgIdProvider: vi.fn(),
 }));
+// The dialog itself is not under test: what it is opened for is.
+vi.mock('../devices/useScriptRun', () => ({ useScriptRun: () => ({ open: h.scriptTargets, dialogs: null }) }));
 vi.mock('../../lib/listPreferences', () => ({
   saveListPreferences: vi.fn((_listId: string, prefs: unknown) => Promise.resolve(prefs)),
 }));
 
 import { useAuthStore } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
+import { encodeListFilter } from '../shared/list/listFilterCodec';
 import MonitorActivityTab from './MonitorActivityTab';
 
 const id = (n: number) => `00000000-0000-4000-8000-00000000000${n}`;
@@ -35,23 +38,34 @@ const OPTIONS = [
   option(B, 'bravo', 'linux', 'offline', 'Warehouse'),
   option(C, 'charlie', 'windows', 'online', 'Warehouse'),
 ];
+const SITES = [
+  { id: 's-Main office', name: 'Main office', orgId: 'o-1', orgName: 'Contoso' },
+  { id: 's-Warehouse', name: 'Warehouse', orgId: 'o-1', orgName: 'Contoso' },
+];
 const grant = (...permissions: string[]) => useAuthStore.setState({
   user: { id: 'u1', email: 'u@example.test', name: 'U', permissions: permissions.map((p) => ({ resource: p.split(':')[0], action: p.split(':')[1] })) },
 } as never);
-const ALL = ['alerts:read', 'alerts:write', 'devices:read', 'devices:execute', 'scripts:execute', 'scripts:read'];
+const ALL = ['alerts:read', 'alerts:write', 'devices:read', 'devices:execute', 'scripts:execute', 'scripts:read', 'sites:read'];
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 let options: () => Promise<Response>;
+let devices: ReturnType<typeof covered>[];
+/** GET /orgs/sites without an organization: every site with whose it is. */
+let sites: () => Response;
 
 beforeEach(() => {
   window.history.replaceState(null, '', '/alerts/monitors/m1#activity');
   window.localStorage.clear();
   grant(...ALL);
   useOrgStore.setState({ currentOrgId: null, allOrgs: true, error: null, organizationsLoaded: true, organizations: [] } as never);
+  devices = DEVICES;
+  sites = () => json({ data: SITES, pagination: { total: SITES.length } });
   options = async () => json({ data: OPTIONS, page: { nextCursor: null, returned: 3, total: 3, hasMore: false, observedAt: '' } });
   h.fetch.mockReset();
+  h.scriptTargets.mockReset();
   h.fetch.mockImplementation(async (url: string) => {
-    if (url === '/monitor-definitions/m1/devices') return json({ data: DEVICES });
+    if (url === '/monitor-definitions/m1/devices') return json({ data: devices });
     if (url.startsWith('/devices/options')) return options();
+    if (url.startsWith('/orgs/sites')) return sites();
     return json({ data: [] });
   });
 });
@@ -110,10 +124,127 @@ describe('the devices of a monitor are the shared device list (#14958)', () => {
     expect(window.location.hash).not.toContain('page');
   });
 
-  it('devices can be ticked and handed to Run script', async () => {
+  /** The device ids that Run script hands to its dialog. */
+  const runScriptOnAll = async () => {
+    const all = within(screen.getByTestId('monitor-devices-list-table')).getByRole('checkbox', { name: 'Select all on this page' });
+    if (!(all as HTMLInputElement).checked) fireEvent.click(all);
+    fireEvent.click(await screen.findByRole('button', { name: /run script/i }));
+    await waitFor(() => expect(h.scriptTargets).toHaveBeenCalled());
+    return (h.scriptTargets.mock.calls.at(-1)![0] as { id: string }[]).map((device) => device.id);
+  };
+
+  it('Run script gets the ticked devices, and after filtering only those that match', async () => {
+    await open();
+    expect((await runScriptOnAll()).sort()).toEqual([A, B, C]);
+    fireEvent.click(screen.getByRole('button', { name: 'Breach' }));
+    await waitFor(() => expect(names()).toEqual(['bravo']));
+    expect(await runScriptOnAll()).toEqual([B]);
+  });
+
+  describe('two customers that each have a site "HQ"', () => {
+    const HQ = [
+      { id: 's-hq1', name: 'HQ', orgId: 'o-1', orgName: 'Contoso' },
+      { id: 's-hq2', name: 'HQ', orgId: 'o-2', orgName: 'Fabrikam' },
+    ];
+    const siteFilter = (id: string) => `devices.filters=${encodeURIComponent(encodeListFilter({ operator: 'AND', conditions: [{ field: 'site', operator: 'in', value: [id] }] })!)}`;
+    beforeEach(() => {
+      sites = () => json({ data: HQ, pagination: { total: 2 } });
+      options = async () => json({
+        data: [
+          { ...OPTIONS[0], siteId: 's-hq1', siteName: 'HQ' }, { ...OPTIONS[1], siteId: 's-hq2', siteName: 'HQ' }, { ...OPTIONS[2], siteId: 's-hq2', siteName: 'HQ' },
+        ],
+        page: { nextCursor: null, returned: 3, total: 3, hasMore: false, observedAt: '' },
+      });
+    });
+
+    it('one of them is chosen by its id: only its devices are listed, and only they get the script', async () => {
+      window.history.replaceState(null, '', `/alerts/monitors/m1#activity&${siteFilter('s-hq2')}`);
+      await open();
+      expect(names()).toEqual(['bravo', 'charlie']);
+      await waitFor(() => expect(screen.getByTestId('monitor-devices-filter')).toHaveTextContent('HQ (Fabrikam)'));
+      expect((await runScriptOnAll()).sort()).toEqual([B, C]);
+    });
+
+    it('each device says whose it is', async () => {
+      const table = within(await open());
+      expect(await table.findByRole('columnheader', { name: /^Organization/ })).toBeInTheDocument();
+      expect(table.getAllByText('Contoso')).toHaveLength(1);
+      expect(table.getAllByText('Fabrikam')).toHaveLength(2);
+      // Of every organization, whichever the header shows.
+      const [, init] = h.fetch.mock.calls.find(([url]) => String(url).startsWith('/orgs/sites'))!;
+      expect(init).toMatchObject({ skipOrgIdInjection: true });
+    });
+
+    it('when the organizations cannot be read, that is said, and software is not offered across them', async () => {
+      sites = () => json({}, 500);
+      await open();
+      expect(await screen.findByTestId('monitor-devices-orgs-failed')).toBeInTheDocument();
+      fireEvent.click(within(screen.getByTestId('monitor-devices-list-table')).getByRole('checkbox', { name: 'Select all on this page' }));
+      expect(await screen.findByRole('button', { name: /run script/i })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /deploy software/i })).toBeNull();
+      sites = () => json({ data: HQ, pagination: { total: 2 } });
+      fireEvent.click(screen.getByTestId('monitor-devices-orgs-retry'));
+      expect((await screen.findAllByText('Contoso')).length).toBeGreaterThan(0);
+      // What was ticked before does not stand for devices of one organization.
+      expect(within(screen.getByTestId('monitor-devices-list-table')).getByRole('checkbox', { name: 'Select all on this page' })).not.toBeChecked();
+    });
+  });
+
+  it('a monitor of one organization asks for no organizations', async () => {
+    render(<MonitorActivityTab monitorId="m1" orgId="o-1" />);
+    const table = within(await screen.findByTestId('monitor-devices-list-table'));
+    expect(table.queryByRole('columnheader', { name: /^Organization/ })).toBeNull();
+    expect(h.fetch.mock.calls.some(([url]) => String(url).startsWith('/orgs/sites'))).toBe(false);
+  });
+
+  describe('a device that was removed', () => {
+    beforeEach(() => {
+      options = async () => json({ data: OPTIONS.slice(0, 2), page: { nextCursor: null, returned: 2, total: 2, hasMore: false, observedAt: '' } });
+    });
+
+    it('is listed apart as removed or not available, without a tick and without device actions', async () => {
+      const table = within(await open());
+      expect(table.queryByRole('link', { name: 'charlie' })).toBeNull();
+      const apart = within(screen.getByTestId('monitor-devices-unavailable'));
+      expect(apart.getByRole('heading', { name: 'Removed or not available (1)' })).toBeInTheDocument();
+      expect(apart.getAllByRole('link', { name: 'charlie' }).length).toBeGreaterThan(0);
+      expect(apart.queryByRole('checkbox')).toBeNull();
+      expect(apart.getAllByRole('button', { name: 'Show episodes' }).length).toBeGreaterThan(0);
+      // Its one action is of the monitor: there is no menu with those of a device.
+      expect(apart.queryByRole('button', { name: 'Actions for charlie' })).toBeNull();
+    });
+
+    it('is never handed to Run script', async () => {
+      await open();
+      expect((await runScriptOnAll()).sort()).toEqual([A, B]);
+    });
+
+    it('follows the filter as the others do', async () => {
+      await open();
+      fireEvent.click(screen.getByRole('button', { name: 'Breach' }));
+      await waitFor(() => expect(names()).toEqual(['bravo']));
+      expect(screen.queryByTestId('monitor-devices-unavailable')).toBeNull();
+    });
+  });
+
+  it('while it is not known which devices are still there, none can be ticked', async () => {
+    options = async () => json({}, 500);
     const table = within(await open());
-    fireEvent.click(table.getByTestId(`monitor-devices-list-table-select-agent:${A}`));
-    expect(await screen.findByRole('button', { name: /run script/i })).toBeInTheDocument();
+    expect(table.queryByRole('checkbox')).toBeNull();
+    expect(screen.queryByTestId('monitor-devices-unavailable')).toBeNull();
+    expect(screen.getByTestId('monitor-devices-facts-failed')).toHaveTextContent('No action can be run on them until then.');
+  });
+
+  it('says that the list may not be complete when the answer is as long as it can be (1,001 devices)', async () => {
+    grant('alerts:read');
+    devices = Array.from({ length: 1001 }, (_, i) => covered(`00000000-0000-4000-8000-${String(i).padStart(12, '0')}`, `host-${i}`)).slice(0, 1000);
+    await open();
+    expect(screen.getByTestId('monitor-devices-limit')).toHaveTextContent('This list may not be complete');
+  }, 20_000);
+
+  it('says nothing of the kind for a shorter answer', async () => {
+    await open();
+    expect(screen.queryByTestId('monitor-devices-limit')).toBeNull();
   });
 
   it('without alerts:write no row offers to reset the escalation', async () => {

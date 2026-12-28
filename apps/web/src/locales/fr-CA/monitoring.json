@@ -577,6 +577,12 @@
   "devices": {
     "title": "Appareils",
     "count": "Appareils ({{formatted}})",
+    "countAtLeast": "Appareils ({{formatted}} ou plus)",
+    "limit": "Cette liste est peut-être incomplète : elle contient au plus {{formatted}} appareils et le moniteur peut en couvrir davantage. Les nombres affichés ne concernent que les appareils listés.",
+    "unavailable": "Supprimé ou non disponible",
+    "unavailableTitle": "Supprimés ou non disponibles ({{formatted}})",
+    "unavailableHint": "Le moniteur a encore un état pour ces appareils. Aucune action ne peut y être exécutée.",
+    "orgUnknown": "organisation inconnue",
     "columns": {
       "enabled": "Activé",
       "overrides": "Outremises",
@@ -618,7 +624,8 @@
       "notHere": "Les appareils d’un moniteur ne peuvent pas être filtrés par ceci"
     },
     "loadFailed": "Impossible de charger l’activité de ce moniteur.",
-    "factsFailed": "Impossible de charger l’état, le système d’exploitation et le site des appareils.",
+    "factsFailed": "Impossible de charger l’état, le système d’exploitation et le site des appareils. D’ici là, aucune action ne peut y être exécutée.",
+    "orgsFailed": "Impossible de charger les organisations des appareils.",
     "episodes": {
       "title": "Épisodes",
       "titleOf": "Épisodes sur {{device}}",
