@@ -4,6 +4,7 @@ import '@/lib/i18n';
 import type { ScriptAdmissionResult } from '@breeze/shared';
 import ScriptEditPage from './ScriptEditPage';
 import { useAuthStore } from '../../stores/auth';
+import { useOrgStore } from '../../stores/orgStore';
 import { navigateTo } from '@/lib/navigation';
 
 const { fetchWithAuthMock, showToastMock, formProps } = vi.hoisted(() => ({
@@ -13,6 +14,11 @@ vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('../../stores/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../stores/auth')>()),
   fetchWithAuth: fetchWithAuthMock,
+}));
+const claims = vi.hoisted(() => ({ current: { scope: 'partner' } }));
+vi.mock('@/lib/authScope', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/authScope')>()),
+  useJwtClaims: () => ({ status: 'resolved', claims: claims.current }),
 }));
 vi.mock('../shared/Toast', () => ({ showToast: showToastMock }));
 vi.mock('./ScriptForm', () => ({
@@ -36,12 +42,13 @@ const grant = (action: string) => ({ resource: 'scripts', action });
 let answers: Record<string, () => Response>;
 const calls = (key: string) => fetchWithAuthMock.mock.calls.filter(([url, init]) => `${(init as RequestInit)?.method ?? 'GET'} ${url}` === key);
 const form = () => formProps.current as unknown as {
-  onSubmit: (v: object) => Promise<void>; saveError?: string; onDirtyChange: (dirty: boolean) => void;
+  onSubmit: (v: object) => Promise<void>; saveError?: string; onDirtyChange: (dirty: boolean) => void; onCancel: () => void; discarded?: boolean;
   categories?: string[]; categoriesUnread?: () => Promise<unknown>;
 };
 
 beforeEach(() => {
-  vi.mocked(navigateTo).mockClear();
+  vi.mocked(navigateTo).mockReset();
+  claims.current = { scope: 'partner' };
   showToastMock.mockClear();
   answers = {
     'GET /scripts/s1': () => json(stored),
@@ -102,6 +109,60 @@ describe('Delete on the script page', () => {
     answers['GET /scripts/s1'] = () => json({ ...stored, ...script });
     await show();
     expect(screen.queryByTestId('script-page-delete')).toBeNull();
+  });
+});
+
+describe('Leaving with unsaved changes', () => {
+  const dirty = async () => { await show(); act(() => form().onDirtyChange(true)); };
+
+  it('Cancel asks in the window of the app, and Cancel in it keeps the page', async () => {
+    await dirty();
+    act(() => form().onCancel());
+    await screen.findByTestId('settings-discard-dialog');
+    expect(navigateTo).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: /cancel/i }));
+    await waitFor(() => expect(screen.queryByTestId('settings-discard-dialog')).toBeNull());
+    expect(navigateTo).not.toHaveBeenCalled();
+    expect(form().discarded).toBe(false);
+  });
+
+  it('after the answer the form holds nothing more to ask about, and the page goes to the list', async () => {
+    await dirty();
+    let discardedAtLeave: unknown;
+    vi.mocked(navigateTo).mockImplementation(async () => { discardedAtLeave = form().discarded; });
+    act(() => form().onCancel());
+    fireEvent.click(await screen.findByTestId('settings-discard-confirm'));
+    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/scripts'));
+    expect(discardedAtLeave).toBe(true);
+  });
+
+  it('Cancel without changes leaves at once', async () => {
+    await show();
+    act(() => form().onCancel());
+    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/scripts'));
+    expect(screen.queryByTestId('settings-discard-dialog')).toBeNull();
+  });
+
+  it('Duplicate asks before it makes the copy, and says that the copy takes the saved version', async () => {
+    answers['POST /scripts/s1/clone'] = () => json({ id: 's9' }, 201);
+    await dirty();
+    fireEvent.click(screen.getByRole('button', { name: 'Duplicate' }));
+    expect(await screen.findByTestId('settings-discard-dialog')).toHaveTextContent('The copy takes the saved version');
+    expect(calls('POST /scripts/s1/clone')).toHaveLength(0);
+    fireEvent.click(screen.getByTestId('settings-discard-confirm'));
+    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/scripts/s9'));
+    expect(calls('POST /scripts/s1/clone')).toHaveLength(1);
+    expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message: 'Copy created. You are now editing the copy.' }));
+  });
+
+  it('a copy that fails leaves the changes in the form', async () => {
+    answers['POST /scripts/s1/clone'] = () => json({ error: 'No' }, 500);
+    await dirty();
+    fireEvent.click(screen.getByRole('button', { name: 'Duplicate' }));
+    fireEvent.click(await screen.findByTestId('settings-discard-confirm'));
+    await waitFor(() => expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
+    expect(form().discarded).toBe(false);
+    expect(navigateTo).not.toHaveBeenCalled();
   });
 });
 
@@ -185,5 +246,27 @@ describe('the categories the form offers', () => {
     await act(async () => { await form().categoriesUnread!(); });
     expect(form().categories).toEqual(['Maintenance', 'Printers']);
     expect(form().categoriesUnread).toBeUndefined();
+  });
+});
+
+describe('whose script it is', () => {
+  it('names the organization in the heading and links to it', async () => {
+    useOrgStore.setState({ organizations: [{ id: 'o1', name: 'Acme' }] } as never);
+    await show();
+    expect(await screen.findByRole('link', { name: 'Acme' })).toHaveAttribute('href', '/organizations/o1');
+  });
+
+  it('gives a user of one organization the name without a link they could not open', async () => {
+    claims.current = { scope: 'organization' };
+    useOrgStore.setState({ organizations: [{ id: 'o1', name: 'Acme' }] } as never);
+    await show();
+    expect(screen.getByTestId('scope-badge')).toHaveTextContent('Acme');
+    expect(screen.queryByRole('link', { name: 'Acme' })).toBeNull();
+  });
+
+  it('a script of all organizations links to none', async () => {
+    answers['GET /scripts/s1'] = () => json({ ...stored, orgId: null });
+    await show();
+    expect(screen.getByTestId('scope-badge').closest('a')).toBeNull();
   });
 });

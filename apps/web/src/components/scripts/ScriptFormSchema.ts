@@ -4,6 +4,7 @@ import {
   scriptParameterDefinitionsSchema,
   type ScriptParameterSource,
 } from '@breeze/shared';
+import { i18n } from '@/lib/i18n';
 import type { ScriptLanguage, OSType } from './ScriptList';
 
 /**
@@ -29,25 +30,26 @@ export type SeverityRowValue = Severity | typeof SUPPRESS_SEVERITY;
 // a list during editing so order is stable and each row owns its own state;
 // converted to/from the wire `Record<string, severity | null>` at form boundaries.
 export const exitCodeSeverityRowSchema = z.object({
-  exitCode: z.string().regex(/^\d+$/, 'Exit code must be a non-negative integer'),
+  exitCode: z.string().regex(/^\d+$/, { error: () => i18n.t('scripts:scriptForm.validation.exitCodeWhole') }),
   severity: z.enum([...severityValues, SUPPRESS_SEVERITY]),
 });
 
+// The messages are looked up when the form is checked, in the language of that moment.
 export const scriptSchema = z.object({
-  name: z.string().min(1, 'Script name is required'),
+  name: z.string().min(1, { error: () => i18n.t('scripts:scriptForm.validation.nameRequired') }),
   description: z.string().optional(),
-  category: z.string().min(1, 'Category is required'),
+  category: z.string().min(1, { error: () => i18n.t('scripts:scriptForm.validation.categoryRequired') }),
   language: z.enum(['powershell', 'bash', 'python', 'cmd']),
-  osTypes: z.array(z.enum(['windows', 'macos', 'linux'])).min(1, 'Select at least one OS'),
-  content: z.string().min(1, 'Script content is required'),
+  osTypes: z.array(z.enum(['windows', 'macos', 'linux'])).min(1, { error: () => i18n.t('scripts:scriptForm.validation.osRequired') }),
+  content: z.string().min(1, { error: () => i18n.t('scripts:scriptForm.validation.contentRequired') }),
   parameters: scriptParameterDefinitionsSchema.optional(),
   timeoutSeconds: z.coerce
-    .number({ error: 'Enter a timeout value' })
-    .int('Timeout must be a whole number')
-    .min(1, 'Timeout must be at least 1 second')
+    .number({ error: () => i18n.t('scripts:scriptForm.validation.timeoutRequired') })
+    .int({ error: () => i18n.t('scripts:scriptForm.validation.timeoutWhole') })
+    .min(1, { error: () => i18n.t('scripts:scriptForm.validation.timeoutMin') })
     // 3600 = agent-side executor hard cap; larger values would be silently
     // clamped to 1 hour on the device (#2398).
-    .max(3600, 'Timeout cannot exceed 1 hour (3600 seconds)'),
+    .max(3600, { error: () => i18n.t('scripts:scriptForm.validation.timeoutMax') }),
   runAs: z.enum(['system', 'user', 'elevated']),
   exitCodeSeverityMapping: z
     .array(exitCodeSeverityRowSchema)
@@ -60,7 +62,7 @@ export const scriptSchema = z.object({
           ctx.addIssue({
             code: z.ZodIssueCode.custom,
             path: [i, 'exitCode'],
-            message: `Duplicate exit code ${row.exitCode}`,
+            message: i18n.t('scripts:scriptForm.validation.exitCodeDuplicate', { code: row.exitCode }),
           });
         }
         seen.add(row.exitCode);

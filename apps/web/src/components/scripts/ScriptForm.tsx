@@ -169,6 +169,8 @@ type ScriptFormProps = {
   saveError?: string;
   /** Whether the form holds changes that are not saved. */
   onDirtyChange?: (dirty: boolean) => void;
+  /** The person gave the changes up in the page's own question: leaving asks no second time. */
+  discarded?: boolean;
   /** The categories of the other scripts, offered beside the standard ones. */
   categories?: string[];
   /** Set when those could not be read: reads them again. */
@@ -191,6 +193,7 @@ export default function ScriptForm({
   submitLabel,
   saveError,
   onDirtyChange,
+  discarded = false,
   categories,
   categoriesUnread,
   loading,
@@ -384,8 +387,8 @@ export default function ScriptForm({
 
   // Set once a save went through, not while it runs: it can still fail, and the edits are then all there is.
   const [saved, setSaved] = useState(false);
-  useUnsavedGuard(isDirty && !saved, t('scriptForm.unsavedConfirm'));
-  const hasUnsaved = isDirty && !saved;
+  const hasUnsaved = isDirty && !saved && !discarded;
+  useUnsavedGuard(hasUnsaved, t('scriptForm.unsavedConfirm'));
   useEffect(() => { onDirtyChange?.(hasUnsaved); }, [hasUnsaved, onDirtyChange]);
   const onSavedRef = useRef(onSaved);
   onSavedRef.current = onSaved;

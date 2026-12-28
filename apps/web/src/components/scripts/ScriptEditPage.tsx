@@ -4,6 +4,7 @@ import { History, Copy, Play, Trash2 } from 'lucide-react';
 import ScriptForm, { type ScriptFormValues, type ScriptSubmitValues } from './ScriptForm';
 import { mappingToRows } from './ScriptFormSchema';
 import ScriptProvenancePanel from './ScriptProvenancePanel';
+import { ScriptScope } from './ScriptScope';
 import ScriptExecutionModal from './ScriptExecutionModal';
 import { useRunSites } from './useRunSites';
 import { followRun } from './followRun';
@@ -13,7 +14,7 @@ import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { PageHeader } from '../shared/PageHeader';
-import { ScopeBadge } from '../shared/ScopeBadge';
+import { useDiscardGuard } from '../settings/useDiscardGuard';
 import { RecordState } from '../shared/record';
 import { loadErrorFromThrown, readBody, StateRegion, type LoadError } from '../shared/states';
 import { showToast } from '../shared/Toast';
@@ -69,6 +70,10 @@ function ScriptEditor({ scriptId }: ScriptEditPageProps) {
   const [asksDelete, setAsksDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleted, setDeleted] = useState(false);
+  const [saves, setSaves] = useState(0);
+  // Where the page goes once the form holds nothing more to ask about.
+  const [leaving, setLeaving] = useState<{ to: string } | null>(null);
+  useEffect(() => { if (leaving) void navigateTo(leaving.to); }, [leaving]);
   // The name as it is stored: a save before a test run stays on this page.
   const [storedName, setStoredName] = useState<string>();
   const { can } = usePermissions(); // UX gates; the API enforces them
@@ -82,7 +87,6 @@ function ScriptEditor({ scriptId }: ScriptEditPageProps) {
     useScriptAiStore.getState().openPanel();
     useScriptAiStore.getState().setDraftInput(draftPrompt(draft));
   }, [draft]);
-  const { organizations } = useOrgStore();
   const jwt = useJwtClaims();
   const jwtScope = jwt.status === 'resolved' ? jwt.claims.scope : null;
 
@@ -191,6 +195,7 @@ function ScriptEditor({ scriptId }: ScriptEditPageProps) {
         onUnauthorized: () => void navigateTo('/login', { replace: true }),
       });
       setStoredName(values.name);
+      setSaves((count) => count + 1);
       // Keep the local scope in sync after an in-place save that re-scoped the
       // script — a later save would otherwise compare against the stale scope,
       // strip the availability fields as "unchanged", and silently leave the
@@ -210,9 +215,7 @@ function ScriptEditor({ scriptId }: ScriptEditPageProps) {
     }
   };
 
-  const handleCancel = () => {
-    void navigateTo('/scripts');
-  };
+  const cancel = useDiscardGuard({ dirty, onClose: () => setLeaving({ to: '/scripts' }) });
 
   // #4887: duplicate the script being edited and land on the new copy — the
   // point of duplicating is to edit it now, not to return to the list.
@@ -230,14 +233,28 @@ function ScriptEditor({ scriptId }: ScriptEditPageProps) {
       // returns the inserted row) would otherwise silently do nothing but
       // reset `duplicating`, with no toast and no navigation. Surface it
       // rather than assume the contract always holds.
-      if (cloned?.id) void navigateTo(`/scripts/${cloned.id}`);
-      else showToast({ message: t('scriptEditPage.errors.duplicate'), type: 'error' });
+      if (cloned?.id) {
+        showToast({ message: t('scriptEditPage.toast.duplicated'), type: 'success' });
+        setLeaving({ to: `/scripts/${cloned.id}` });
+      } else showToast({ message: t('scriptEditPage.errors.duplicate'), type: 'error' });
     } catch (err) {
       handleActionError(err, t('scriptEditPage.errors.duplicate'));
     } finally {
       setDuplicating(false);
     }
   };
+
+  // Asked before the copy is made: the page goes to the copy, which takes the stored text.
+  const duplicate = useDiscardGuard({
+    dirty,
+    busy: duplicating,
+    onClose: () => void handleDuplicate(),
+    question: {
+      title: t('scriptEditPage.duplicateUnsaved.title'),
+      message: t('scriptEditPage.duplicateUnsaved.message'),
+      confirmLabel: t('scriptEditPage.duplicateUnsaved.confirm'),
+    },
+  });
 
   // The categories typed for other scripts are choices here too.
   const [categories, setCategories] = useState<{ names: string[]; unread: boolean }>({ names: [], unread: false });
@@ -336,12 +353,7 @@ function ScriptEditor({ scriptId }: ScriptEditPageProps) {
       <PageHeader
         title={isNew ? t('scriptEditPage.title.new') : (storedName || t('scriptEditPage.title.edit'))}
         badge={!isNew && scriptScope && (
-          <ScopeBadge
-            orgId={scriptScope.orgId}
-            partnerId={scriptScope.partnerId}
-            isSystem={scriptScope.isSystem}
-            orgName={organizations.find(o => o.id === scriptScope.orgId)?.name}
-          />
+          <ScriptScope orgId={scriptScope.orgId} partnerId={scriptScope.partnerId} isSystem={scriptScope.isSystem} />
         )}
         actions={!isNew && (
           <>
@@ -358,7 +370,7 @@ function ScriptEditor({ scriptId }: ScriptEditPageProps) {
             )}
             {can('scripts', 'write') && <button
               type="button"
-              onClick={() => void handleDuplicate()}
+              onClick={duplicate.requestClose}
               disabled={duplicating}
               className="inline-flex h-10 items-center justify-center gap-2 rounded-md border px-4 text-sm font-medium transition hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60"
             >
@@ -394,12 +406,12 @@ function ScriptEditor({ scriptId }: ScriptEditPageProps) {
         </p>
       )}
 
-      {!isNew && scriptId && <ScriptProvenancePanel scriptId={scriptId} />}
+      {!isNew && scriptId && <ScriptProvenancePanel scriptId={scriptId} saves={saves} />}
 
       <ScriptForm
         onSubmit={handleSubmit}
         onSaved={() => void navigateTo('/scripts')}
-        onCancel={handleCancel}
+        onCancel={cancel.requestClose}
         defaultValues={script || (draft ? {
           name: draft.title,
           language: draft.language,
@@ -408,6 +420,7 @@ function ScriptEditor({ scriptId }: ScriptEditPageProps) {
         submitLabel={isNew ? t('scriptEditPage.actions.create') : t('scriptEditPage.actions.saveChanges')}
         saveError={error}
         onDirtyChange={setDirty}
+        discarded={leaving !== null}
         categories={categories.names}
         categoriesUnread={categories.unread ? readCategories : undefined}
         loading={submitting}
@@ -429,6 +442,8 @@ function ScriptEditor({ scriptId }: ScriptEditPageProps) {
         isLoading={deleting}
         confirmTestId="script-page-delete-confirm"
       />
+      {cancel.discardDialog}
+      {duplicate.discardDialog}
     </div>
   );
 }

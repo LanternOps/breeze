@@ -704,7 +704,8 @@
     },
     "toast": {
       "created": "Komut dosyası oluşturuldu",
-      "saved": "Komut dosyası kaydedildi"
+      "saved": "Komut dosyası kaydedildi",
+      "duplicated": "Kopya oluşturuldu. Şimdi kopyayı düzenliyorsunuz."
     },
     "object": "komut dosyası",
     "actions": {
@@ -716,6 +717,11 @@
       "saveChanges": "Değişiklikleri Kaydet"
     },
     "runUnsaved": "Komut dosyasını çalıştırmak için değişikliklerinizi kaydedin: çalıştırmada kayıtlı sürüm kullanılır.",
+    "duplicateUnsaved": {
+      "title": "Değişiklikleriniz olmadan çoğaltılsın mı?",
+      "message": "Kopya, bu komut dosyasının kaydedilmiş sürümünü alır. Sayfa kopyaya geçtiği için kaydedilmemiş değişiklikleriniz kaybolur.",
+      "confirm": "Vazgeç ve çoğalt"
+    },
     "breadcrumb": {
       "scripts": "Komut Dosyaları",
       "new": "Yeni Komut Dosyası",
@@ -971,6 +977,18 @@
       "severity": "Önem",
       "source": "Kaynak",
       "fallbackValue": "Yedek değer"
+    },
+    "validation": {
+      "nameRequired": "Komut dosyası adı gerekli",
+      "categoryRequired": "Kategori gerekli",
+      "osRequired": "En az bir işletim sistemi seçin",
+      "contentRequired": "Komut dosyası içeriği gerekli",
+      "timeoutRequired": "Bir zaman aşımı değeri girin",
+      "timeoutWhole": "Zaman aşımı tam sayı olmalıdır",
+      "timeoutMin": "Zaman aşımı en az 1 saniye olmalıdır",
+      "timeoutMax": "Zaman aşımı 1 saati (3600 saniye) aşamaz",
+      "exitCodeWhole": "Çıkış kodu negatif olmayan bir tam sayı olmalıdır",
+      "exitCodeDuplicate": "Yinelenen çıkış kodu {{code}}"
     },
     "categoriesUnread": "Diğer komut dosyalarının kategorileri yüklenemedi, bu nedenle yalnızca standart kategoriler sunuluyor.",
     "placeholders": {
@@ -1236,31 +1254,24 @@
   },
   "scriptVersionHistory": {
     "errors": {
-      "fetch": "Komut dosyası sürümleri getirilemedi",
-      "generic": "Bir hata oluştu",
-      "rollback": "Komut dosyası geri alınamadı",
-      "rollbackFailed": "Geri alma başarısız oldu"
+      "fetch": "Komut dosyası sürümleri getirilemedi"
     },
-    "currentVersion": "Güncel sürüm",
     "loading": "Sürüm geçmişi yükleniyor...",
-    "title": "Sürüm Geçmişi",
-    "description": "Komut dosyası revizyonlarını izleyin ve değişiklikleri karşılaştırın.",
-    "activeVersion": "Aktif sürüm:",
-    "empty": "Sürüm geçmişi yok.",
-    "actions": {
-      "rollback": "Geri alma",
-      "rollingBack": "Geri alınıyor...",
-      "confirmRollback": "Geri Alma İşlemini Onayla"
-    },
-    "compare": {
-      "title": "Sürümleri Karşılaştır",
-      "onlyOne": "Yalnızca tek bir sürüm mevcuttur. Farkları görmek için değişiklik yapın.",
-      "selectTwo": "Farkı görüntülemek için iki versiyon seçin."
-    },
-    "rollbackDialog": {
-      "title": "Geri Alma Komut Dosyası",
-      "confirmPrefix": "Sürüme geri dön",
-      "confirmSuffix": "Bu onu aktif revizyon haline getirecektir."
+    "version": "Sürüm {{number}}",
+    "showEarlier_one": "Önceki {{count}} sürümü göster",
+    "showEarlier_other": "Önceki {{count}} sürümü göster",
+    "hideEarlier": "Önceki sürümleri gizle",
+    "sameText": "Komut dosyası metni güncel sürümle aynı",
+    "differentText": "Komut dosyası metni güncel sürümden farklı",
+    "openProposal": "Öneriyi aç",
+    "nameUnavailable": "Ad kullanılamıyor",
+    "approvalMethod": {
+      "supervised_self": "isteyen kişi tarafından onaylandı",
+      "four_eyes": "ikinci bir kişi tarafından onaylandı",
+      "unattended_reviewer_gated": "yapay zekâ incelemesinden sonra gözetimsiz çalıştırıldı",
+      "direct_ui": "konsolda kaydedildi",
+      "automation": "bir otomasyon tarafından çalıştırıldı",
+      "unattended_mcp_principal": "MCP üzerinden gözetimsiz çalıştırıldı"
     }
   },
   "scriptsPage": {

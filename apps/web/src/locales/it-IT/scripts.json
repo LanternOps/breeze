@@ -704,7 +704,8 @@
     },
     "toast": {
       "created": "Script creato",
-      "saved": "Script salvato"
+      "saved": "Script salvato",
+      "duplicated": "Copia creata. Ora stai modificando la copia."
     },
     "object": "script",
     "actions": {
@@ -716,6 +717,11 @@
       "saveChanges": "Salva modifiche"
     },
     "runUnsaved": "Salva le modifiche per eseguire lo script: l'esecuzione usa la versione salvata.",
+    "duplicateUnsaved": {
+      "title": "Duplicare senza le tue modifiche?",
+      "message": "La copia riprende la versione salvata di questo script. Le modifiche non salvate vanno perse, perché la pagina passa alla copia.",
+      "confirm": "Scarta e duplica"
+    },
     "breadcrumb": {
       "scripts": "Script",
       "new": "Nuovo script",
@@ -971,6 +977,18 @@
       "severity": "Gravità",
       "source": "Origine",
       "fallbackValue": "Valore di riserva"
+    },
+    "validation": {
+      "nameRequired": "Il nome dello script è obbligatorio",
+      "categoryRequired": "La categoria è obbligatoria",
+      "osRequired": "Seleziona almeno un sistema operativo",
+      "contentRequired": "Il contenuto dello script è obbligatorio",
+      "timeoutRequired": "Inserisci un valore di timeout",
+      "timeoutWhole": "Il timeout deve essere un numero intero",
+      "timeoutMin": "Il timeout deve essere di almeno 1 secondo",
+      "timeoutMax": "Il timeout non può superare 1 ora (3600 secondi)",
+      "exitCodeWhole": "Il codice di uscita deve essere un intero non negativo",
+      "exitCodeDuplicate": "Codice di uscita {{code}} duplicato"
     },
     "categoriesUnread": "Non è stato possibile caricare le categorie degli altri script, quindi sono disponibili solo quelle standard.",
     "placeholders": {
@@ -1236,31 +1254,24 @@
   },
   "scriptVersionHistory": {
     "errors": {
-      "fetch": "Impossibile recuperare le versioni dello script",
-      "generic": "Si è verificato un errore",
-      "rollback": "Impossibile eseguire il rollback dello script",
-      "rollbackFailed": "Rollback non riuscito"
+      "fetch": "Impossibile recuperare le versioni dello script"
     },
-    "currentVersion": "Versione corrente",
     "loading": "Caricamento cronologia versioni...",
-    "title": "Cronologia versioni",
-    "description": "Traccia le revisioni degli script e confronta le modifiche.",
-    "activeVersion": "Versione attiva:",
-    "empty": "Nessuna cronologia versioni disponibile.",
-    "actions": {
-      "rollback": "Rollback",
-      "rollingBack": "Rollback in corso...",
-      "confirmRollback": "Conferma rollback"
-    },
-    "compare": {
-      "title": "Confronta versioni",
-      "onlyOne": "È disponibile una sola versione. Apporta modifiche per vedere le differenze.",
-      "selectTwo": "Seleziona due versioni per visualizzare una differenza."
-    },
-    "rollbackDialog": {
-      "title": "Rollback script",
-      "confirmPrefix": "Ripristina alla versione",
-      "confirmSuffix": "Questa diventerà la revisione attiva."
+    "version": "Versione {{number}}",
+    "showEarlier_one": "Mostra {{count}} versione precedente",
+    "showEarlier_other": "Mostra {{count}} versioni precedenti",
+    "hideEarlier": "Nascondi versioni precedenti",
+    "sameText": "Stesso testo dello script della versione corrente",
+    "differentText": "Il testo dello script è diverso dalla versione corrente",
+    "openProposal": "Apri la proposta",
+    "nameUnavailable": "Nome non disponibile",
+    "approvalMethod": {
+      "supervised_self": "approvato dalla persona che lo ha richiesto",
+      "four_eyes": "approvato da una seconda persona",
+      "unattended_reviewer_gated": "eseguito senza supervisione dopo una revisione dell’IA",
+      "direct_ui": "salvato nella console",
+      "automation": "eseguito da un’automazione",
+      "unattended_mcp_principal": "eseguito senza supervisione tramite MCP"
     }
   },
   "scriptsPage": {

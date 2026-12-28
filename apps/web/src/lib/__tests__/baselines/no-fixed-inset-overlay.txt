@@ -28,7 +28,6 @@ components/remote/RegistryEditor.tsx
 components/reports/ReportTemplates.tsx
 components/scripts/ScriptCategoryTree.tsx
 components/scripts/ScriptTagManager.tsx
-components/scripts/ScriptVersionHistory.tsx
 components/settings/ApproverDevicesSection.tsx
 components/settings/CatalogDistributorDrawer.tsx
 components/settings/InstallerDownloadDialog.tsx

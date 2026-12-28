@@ -1,0 +1,64 @@
+import { useTranslation } from 'react-i18next';
+import type { ScriptVersionDto } from '@breeze/shared';
+import '@/lib/i18n';
+import { usePermissions } from '@/lib/permissions';
+import { navigateTo } from '@/lib/navigation';
+import { fetchWithAuth, useAuthStore } from '../../stores/auth';
+import { ENTITY_LINK_CLASS } from '../shared/EntityLink';
+import { loadErrorFromStatus, useRead } from '../shared/states';
+
+type Names = Record<string, string>;
+
+/** Who is missing in the answer has no name to show: a removed account, or one that this user may not see. */
+async function loadNames(ids: string): Promise<Names> {
+  const names: Names = {};
+  await Promise.all(ids.split(',').map(async (id) => {
+    const response = await fetchWithAuth(`/users/${id}`);
+    if (response.status === 401) {
+      void navigateTo('/login', { replace: true });
+      throw loadErrorFromStatus(401, null);
+    }
+    if (!response.ok) return;
+    const user = (await response.json()) as { name?: string | null; email?: string | null };
+    const name = user.name || user.email;
+    if (name) names[id] = name;
+  }));
+  return names;
+}
+
+/** The names of the people who approved these versions, which carry only an id. Undefined: not known; null: not read yet. */
+export function useApproverNames(versions: ScriptVersionDto[]): (version: ScriptVersionDto) => string | null | undefined {
+  const { can } = usePermissions();
+  const me = useAuthStore((s) => s.user);
+  const unnamed = versions.flatMap((v) => (v.approvedBy && !v.approverName && v.approvedBy !== me?.id ? [v.approvedBy] : []));
+  const ids = [...new Set(unnamed)].sort().join(',');
+  const read = useRead(ids && can('users', 'read') ? ids : null, loadNames);
+  return (v) => {
+    if (v.approverName) return v.approverName;
+    if (!v.approvedBy) return undefined;
+    if (v.approvedBy === me?.id) return me.name || me.email;
+    return read.data ? read.data[v.approvedBy] : read.loading ? null : undefined;
+  };
+}
+
+/** "Approved by …": the person with a link to their account, and how it was approved in words. */
+export function ScriptApprover({ version, name, testId }: { version: ScriptVersionDto; name?: string | null; testId?: string }) {
+  const { t } = useTranslation(['scripts', 'common']);
+  const { can } = usePermissions();
+  const { approvedBy, approvalMethod } = version;
+  const method = approvalMethod && t(/* i18n-dynamic */ `scriptVersionHistory.approvalMethod.${approvalMethod}`);
+  const person = approvedBy || name;
+  return (
+    <p data-testid={testId} className="text-muted-foreground [overflow-wrap:anywhere]">
+      <span className="font-medium">{t('provenance.approvedBy')}: </span>
+      {!person ? (method || t('common:states.unknown')) : (
+        <>
+          {name && approvedBy && can('users', 'read')
+            ? <a href={`/settings/users#${encodeURIComponent(approvedBy)}`} className={`${ENTITY_LINK_CLASS} text-primary`}>{name}</a>
+            : name === null ? '…' : name ?? t('scriptVersionHistory.nameUnavailable')}
+          {method ? ` (${method})` : ''}
+        </>
+      )}
+    </p>
+  );
+}

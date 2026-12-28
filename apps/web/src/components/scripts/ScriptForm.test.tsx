@@ -1143,6 +1143,23 @@ describe('ScriptForm unsaved changes', () => {
   });
 });
 
+describe('ScriptForm after the changes were given up', () => {
+  it('no longer asks: the page has asked already', async () => {
+    getJwtClaimsMock.mockReturnValue({ scope: 'organization', partnerId: null, orgId: 'o-1' });
+    fetchWithAuthMock.mockImplementation(async () => new Response(JSON.stringify({ data: [] }), { status: 200 }));
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const values = { name: 'Draft', category: 'Custom', language: 'bash' as const, content: 'exit 0' };
+    const { rerender } = render(<ScriptForm defaultValues={values} discarded={false} />);
+    fireEvent.change(screen.getByDisplayValue('Draft'), { target: { value: 'Edited' } });
+    await waitFor(() => expect(confirmLeave()).toBe(false));
+    confirm.mockClear();
+    rerender(<ScriptForm defaultValues={values} discarded />);
+    expect(confirmLeave()).toBe(true);
+    expect(confirm).not.toHaveBeenCalled();
+    confirm.mockRestore();
+  });
+});
+
 describe('ScriptForm says what it could not read, and keeps what was chosen', () => {
   const stored = { name: 'Draft', category: 'Custom', language: 'powershell' as const, osTypes: ['windows' as const], content: 'echo {{var.nope}}' };
   const variable = { key: 'known', description: null, isSecret: false, ownerScope: 'partner' };

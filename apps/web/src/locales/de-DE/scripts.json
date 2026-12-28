@@ -704,7 +704,8 @@
     },
     "toast": {
       "created": "Skript erstellt",
-      "saved": "Skript gespeichert"
+      "saved": "Skript gespeichert",
+      "duplicated": "Kopie erstellt. Sie bearbeiten jetzt die Kopie."
     },
     "object": "Skript",
     "actions": {
@@ -716,6 +717,11 @@
       "saveChanges": "Änderungen speichern"
     },
     "runUnsaved": "Speichern Sie Ihre Änderungen, um das Skript auszuführen: Eine Ausführung verwendet die gespeicherte Version.",
+    "duplicateUnsaved": {
+      "title": "Ohne Ihre Änderungen duplizieren?",
+      "message": "Die Kopie übernimmt die gespeicherte Version dieses Skripts. Ihre nicht gespeicherten Änderungen gehen verloren, weil die Seite zur Kopie wechselt.",
+      "confirm": "Verwerfen und duplizieren"
+    },
     "breadcrumb": {
       "scripts": "Skripte",
       "new": "Neues Skript",
@@ -971,6 +977,18 @@
       "severity": "Schweregrad",
       "source": "Quelle",
       "fallbackValue": "Ersatzwert"
+    },
+    "validation": {
+      "nameRequired": "Der Skriptname ist erforderlich",
+      "categoryRequired": "Die Kategorie ist erforderlich",
+      "osRequired": "Wählen Sie mindestens ein Betriebssystem aus",
+      "contentRequired": "Der Skriptinhalt ist erforderlich",
+      "timeoutRequired": "Geben Sie ein Zeitlimit ein",
+      "timeoutWhole": "Das Zeitlimit muss eine ganze Zahl sein",
+      "timeoutMin": "Das Zeitlimit muss mindestens 1 Sekunde betragen",
+      "timeoutMax": "Das Zeitlimit darf 1 Stunde (3600 Sekunden) nicht überschreiten",
+      "exitCodeWhole": "Der Exit-Code muss eine nicht negative ganze Zahl sein",
+      "exitCodeDuplicate": "Exit-Code {{code}} ist doppelt"
     },
     "categoriesUnread": "Die Kategorien der anderen Skripte konnten nicht geladen werden, daher stehen nur die Standardkategorien zur Auswahl.",
     "placeholders": {
@@ -1236,31 +1254,24 @@
   },
   "scriptVersionHistory": {
     "errors": {
-      "fetch": "Skriptversionen konnten nicht abgerufen werden",
-      "generic": "Es ist ein Fehler aufgetreten",
-      "rollback": "Das Rollback des Skripts ist fehlgeschlagen",
-      "rollbackFailed": "Rollback fehlgeschlagen"
+      "fetch": "Skriptversionen konnten nicht abgerufen werden"
     },
-    "currentVersion": "Aktuelle Version",
     "loading": "Versionsverlauf wird geladen...",
-    "title": "Versionsgeschichte",
-    "description": "Verfolgen Sie Skriptrevisionen und vergleichen Sie Änderungen.",
-    "activeVersion": "Aktive Version:",
-    "empty": "Kein Versionsverlauf verfügbar.",
-    "actions": {
-      "rollback": "Rollback",
-      "rollingBack": "Zurückrollen...",
-      "confirmRollback": "Rollback bestätigen"
-    },
-    "compare": {
-      "title": "Versionen vergleichen",
-      "onlyOne": "Nur eine Version verfügbar. Nehmen Sie Änderungen vor, um Unterschiede anzuzeigen.",
-      "selectTwo": "Wählen Sie zwei Versionen aus, um einen Unterschied anzuzeigen."
-    },
-    "rollbackDialog": {
-      "title": "Rollback-Skript",
-      "confirmPrefix": "Führen Sie ein Rollback zur Version durch",
-      "confirmSuffix": "Dadurch wird es zur aktiven Revision."
+    "version": "Version {{number}}",
+    "showEarlier_one": "{{count}} frühere Version anzeigen",
+    "showEarlier_other": "{{count}} frühere Versionen anzeigen",
+    "hideEarlier": "Frühere Versionen ausblenden",
+    "sameText": "Gleicher Skripttext wie die aktuelle Version",
+    "differentText": "Skripttext weicht von der aktuellen Version ab",
+    "openProposal": "Vorschlag öffnen",
+    "nameUnavailable": "Name nicht verfügbar",
+    "approvalMethod": {
+      "supervised_self": "freigegeben von der Person, die es angefordert hat",
+      "four_eyes": "von einer zweiten Person freigegeben",
+      "unattended_reviewer_gated": "unbeaufsichtigt nach einer KI-Prüfung ausgeführt",
+      "direct_ui": "in der Konsole gespeichert",
+      "automation": "von einer Automatisierung ausgeführt",
+      "unattended_mcp_principal": "unbeaufsichtigt über MCP ausgeführt"
     }
   },
   "scriptsPage": {
