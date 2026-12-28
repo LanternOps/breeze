@@ -9,6 +9,9 @@ import { navigateTo } from '@/lib/navigation';
 import ReadFailed from '../shared/ReadFailed';
 import { StateRegion, useRead } from '../shared/states';
 import { readListBody, rowsIn } from '../security/readListBody';
+import { useUnsavedForm } from '../settings/unsavedForms';
+import { useDiscardGuard } from '../settings/useDiscardGuard';
+import { domainsProblem, parseDomains, providerLabel } from './dnsView';
 
 type PolicyType = 'blocklist' | 'allowlist';
 
@@ -41,6 +44,14 @@ export default function AddDnsPolicyModal({ onClose, onCreated }: AddDnsPolicyMo
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const dirty = [name, description, domainsText].some((text) => text.trim() !== '');
+  useUnsavedForm(dirty);
+  const { requestClose, discardDialog } = useDiscardGuard({
+    dirty,
+    busy: submitting,
+    onClose,
+  });
+
   const integrationFieldId = useId();
   const nameFieldId = useId();
   const typeFieldId = useId();
@@ -54,24 +65,12 @@ export default function AddDnsPolicyModal({ onClose, onCreated }: AddDnsPolicyMo
       setError(t('dnsSecurityAddDnsPolicyModal.messages.pickIntegrationFirst'));
       return;
     }
+    const names = parseDomains(domainsText);
+    const problem = domainsProblem(names, t);
+    setError(problem);
+    if (problem) return;
+    const domains = names.map((domain) => ({ domain }));
     setSubmitting(true);
-    setError(null);
-
-    // Parse the bulk-paste domains box. Same shape as the per-row table
-    // adder in the parent tab: whitespace/comma separated, de-duped,
-    // length-capped per the server schema (500 chars per entry, 500 max).
-    const seen = new Set<string>();
-    const domains = domainsText
-      .split(/[\s,]+/)
-      .map((s) => s.trim().toLowerCase())
-      .filter((s) => {
-        if (!s || s.length > 500) return false;
-        if (seen.has(s)) return false;
-        seen.add(s);
-        return true;
-      })
-      .slice(0, 500)
-      .map((domain) => ({ domain }));
 
     try {
       const result = await runAction({
@@ -108,7 +107,7 @@ export default function AddDnsPolicyModal({ onClose, onCreated }: AddDnsPolicyMo
   return (
     <Dialog
       open
-      onClose={onClose}
+      onClose={requestClose}
       title={t('dnsSecurityAddDnsPolicyModal.title')}
       maxWidth="lg"
       className="p-6 max-h-[90vh] overflow-y-auto"
@@ -151,7 +150,7 @@ export default function AddDnsPolicyModal({ onClose, onCreated }: AddDnsPolicyMo
               >
                 {integrations.map((it) => (
                   <option key={it.id} value={it.id}>
-                    {it.name} ({it.provider})
+                    {it.name} ({providerLabel(it.provider, t)})
                   </option>
                 ))}
               </select>
@@ -230,7 +229,7 @@ export default function AddDnsPolicyModal({ onClose, onCreated }: AddDnsPolicyMo
           <div className="flex justify-end gap-2 pt-2">
             <button
               type="button"
-              onClick={onClose}
+              onClick={requestClose}
               className="rounded-md border bg-background px-3 py-1.5 text-sm font-medium hover:bg-muted"
             >
               {t('dnsSecurityAddDnsPolicyModal.actions.cancel')}
@@ -247,6 +246,7 @@ export default function AddDnsPolicyModal({ onClose, onCreated }: AddDnsPolicyMo
           </div>
         </form>
       </div>
+      {discardDialog}
     </Dialog>
   );
 }

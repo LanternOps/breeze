@@ -20,10 +20,10 @@
     "loadingDetails": "Ağ varlığı ayrıntıları yükleniyor…",
     "networkDetailsTitle": "Ağ Ayrıntıları",
     "noOpenPorts": "Açık bağlantı noktası algılanmadı.",
-    "noSnmpData": "SNMP verisi toplanmadı — cihaz yanıt vermemiş olabilir veya SNMP araştırılmamış olabilir. SNMP yönteminin etkinleştirildiğini ve topluluk dizesinin keşif profilinde ayarlandığını kontrol edin.",
+    "noSnmpData": "SNMP verisi toplanmadı — varlık yanıt vermemiş olabilir veya SNMP araştırılmamış olabilir. SNMP yönteminin etkinleştirildiğini ve topluluk dizesinin keşif profilinde ayarlandığını kontrol edin.",
     "openPorts": "Açık Bağlantı Noktaları",
     "proxy": {
-      "manageOnDevicePage": "Ağ cihazı sayfasında proxy erişimini yönetin",
+      "manageOnDevicePage": "Ağ varlığı sayfasında proxy erişimini yönetin",
       "title": "Proxy Erişimi"
     },
     "snmpDataTitle": "SNMP Veri",
@@ -261,10 +261,10 @@
   },
   "discoveryProfileForm": {
     "alerting": {
-      "alertOnChanged": "Değiştirilen cihazlar",
-      "alertOnDisappeared": "Kaybolan cihazlar",
-      "alertOnNew": "Yeni cihazlar",
-      "description": "Bu alt ağda yeni veya değiştirilmiş cihazlar algılandığında uyarı verir.",
+      "alertOnChanged": "Değiştirilen varlıklar",
+      "alertOnDisappeared": "Kaybolan varlıklar",
+      "alertOnNew": "Yeni varlıklar",
+      "description": "Bu alt ağda yeni veya değiştirilmiş varlıklar algılandığında uyarı verir.",
       "enable": "Ağ uyarısını etkinleştir",
       "title": "Ağ Uyarısı"
     },
@@ -449,10 +449,10 @@
       "viewChanges": "Değişiklikleri görüntüle"
     },
     "alertLabels": {
-      "changed": "Cihaz değiştirildi",
-      "disappeared": "Cihaz kayboldu",
-      "newDevice": "Yeni cihaz",
-      "rogue": "Hileli cihaz"
+      "changed": "Varlık değiştirildi",
+      "disappeared": "Varlık kayboldu",
+      "newDevice": "Yeni varlık",
+      "rogue": "Hileli varlık"
     },
     "alertNames": {
       "changed": "değiştirildi",
@@ -462,7 +462,7 @@
     },
     "alertsSummary": "Uyarılar: {{alerts}}",
     "columns": {
-      "knownDevices": "Bilinen Cihazlar",
+      "knownDevices": "Bilinen Varlıklar",
       "lastScan": "Son Tarama",
       "schedule": "Program",
       "subnet": "Alt ağ"
@@ -553,7 +553,7 @@
     },
     "linkManagedDeviceTitle": "Bağlantıyla Yönetilen Cihaz",
     "noNotes": "Kaydedilmiş not yok.",
-    "noStates": "Bu cihaz hakkında değişiklikten önce veya sonra hiçbir şey kaydedilmedi.",
+    "noStates": "Bu varlık hakkında değişiklikten önce veya sonra hiçbir şey kaydedilmedi.",
     "notLinked": "Bağlantılı değil",
     "notesTitle": "Notlar",
     "options": {
@@ -611,7 +611,7 @@
       "enableAlerting": "Uyarıyı Etkinleştir",
       "filtered": "Seçilen filtrelerle eşleşen değişiklik olayı yok.",
       "noEventsTitle": "Henüz kaydedilen değişiklik olayı yok.",
-      "noProfilesDescription": "Ağ değişikliği etkinlikleri, keşif profilleri tarafından oluşturulur. Bir profil oluşturun ve yeni, değiştirilmiş veya kaybolan cihazları kaydetmek için Uyarı'yı ​​etkinleştirin.",
+      "noProfilesDescription": "Ağ değişikliği etkinlikleri, keşif profilleri tarafından oluşturulur. Bir profil oluşturun ve yeni, değiştirilmiş veya kaybolan varlıkları kaydetmek için Uyarı'yı ​​etkinleştirin.",
       "noProfilesTitle": "Değişiklikleri izlemeye başlamak için bir ağ keşif profili oluşturun.",
       "profileAlertingDisabled": "“{{profile}}” üzerindeki keşif taramaları, söz konusu profilde Uyarı etkinleştirilene kadar değişiklikleri kaydetmez.\nAğ değişikliklerini izlemeye başlamak için profil ayarlarında (Profiller sekmesi) ",
       "enableAlertingSuffix": ".",
@@ -668,7 +668,7 @@
     "type": {
       "device_changed": "Değiştirildi",
       "device_disappeared": "Kayboldu",
-      "new_device": "Yeni cihaz",
+      "new_device": "Yeni varlık",
       "rogue_device": "Sahtekar"
     }
   },
@@ -759,7 +759,7 @@
     "pickAgentHint": "{{ip}} ile aynı ağda bir temsilci seçin.",
     "scheme": "Protokol",
     "allowSelfSignedHint": "Sertifika doğrulamasını yalnızca bu oturum için atlar.",
-    "throughAgentHelp": "Bu cihaza giden trafik, aynı ağda olması gereken seçili Breeze temsilcisi üzerinden aktarılır."
+    "throughAgentHelp": "Bu varlığa giden trafik, aynı ağda olması gereken seçili Breeze temsilcisi üzerinden aktarılır."
   },
   "assetTypes": {
     "workstation": "İş İstasyonu",

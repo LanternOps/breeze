@@ -3551,12 +3551,12 @@
           "never_polled": "Never polled"
         },
         "snmpFailures": "{{count}} consecutive failures",
-        "snmpNote": "An SNMP failure can mean the bridging agent rather than the device — failures are counted when the poll is dispatched.",
+        "snmpNote": "An SNMP failure can mean the bridging agent rather than the asset — failures are counted when the poll is dispatched.",
         "scan": {
           "seen": "Seen",
           "missed": "Missed"
         },
-        "emptyTitle": "Nothing has reported on this device",
+        "emptyTitle": "Nothing has reported on this asset",
         "emptyDescription": "No scan, check, poll or manual probe has produced an observation yet."
       }
     },
@@ -3589,7 +3589,7 @@
       },
       "unknownNeedsAgentUpdate": "This agent version cannot read table values — update the agent on the bridging device.",
       "partialRows": "Partial — the walk hit its row limit.",
-      "unsupportedWithCode": "The device answered {{code}} — this OID is not implemented on it."
+      "unsupportedWithCode": "The asset answered {{code}} — this OID is not implemented on it."
     },
     "settings": {
       "toasts": {
@@ -3627,10 +3627,10 @@
       "identity": {
         "description": "Choose how this asset is identified.",
         "displayName": "Display name",
-        "type": "Device type",
+        "type": "Asset type",
         "typeFixed": "This saved type cannot be selected again. You can choose a different type.",
         "typeDetected": "Detected: {{type}}",
-        "typeConsequence": "Changes the suggested SNMP template and the device layout.",
+        "typeConsequence": "Changes the suggested SNMP template and the asset layout.",
         "resetToDetected": "Reset to detected",
         "tags": "Tags",
         "tagsHint": "Separate tags with commas.",
@@ -3720,7 +3720,7 @@
         "approve": "Approve",
         "dismiss": "Dismiss",
         "deleteTitle": "Delete asset",
-        "deleteDescription": "Removes the asset and everything collected for it. Discovery will re-create it on the next scan if the device is still on the network.",
+        "deleteDescription": "Removes the asset and everything collected for it. Discovery will re-create it on the next scan if the asset is still on the network.",
         "deleteAsset": "Delete asset",
         "deleteConfirmTitle": "Delete this asset?",
         "deleteConfirmMessage": "\"{{name}}\" and everything below will be removed. This cannot be undone.",
@@ -3741,13 +3741,13 @@
     "confirmUnlinkMessage": "The discovery asset and the managed device will be shown as separate items. Auto-linking stays off for this asset until you link it again.",
     "connecting": "Connecting",
     "emptyPorts": "No open ports were found on the most recent scan.",
-    "emptySnmp": "No SNMP data was collected — the device may not have responded, or SNMP was not probed. Check that the SNMP method is enabled and the community string is set on the discovery profile.",
+    "emptySnmp": "No SNMP data was collected — the asset may not have responded, or SNMP was not probed. Check that the SNMP method is enabled and the community string is set on the discovery profile.",
     "errors": {
       "unexpected": "Something went wrong. Please try again.",
-      "load": "Couldn't load this network device. Check your connection and try again.",
-      "malformed": "The server returned an unexpected response for this network device. Try again, and contact support if it keeps happening.",
-      "notFound": "Network device not found",
-      "monitoringLoad": "Couldn't load this device's monitoring data. Try again.",
+      "load": "Couldn't load this network asset. Check your connection and try again.",
+      "malformed": "The server returned an unexpected response for this network asset. Try again, and contact support if it keeps happening.",
+      "notFound": "Network asset not found",
+      "monitoringLoad": "Couldn't load this asset's monitoring data. Try again.",
       "checksLoad": "Failed to load network checks.",
       "thresholdsLoad": "Failed to load threshold alerts.",
       "templateLoad": "Failed to load the SNMP template."
@@ -3774,7 +3774,7 @@
       "ipAddress": "IP address",
       "macAddress": "MAC address",
       "nicVendor": "NIC vendor",
-      "nicVendorHint": "The MAC address's registered vendor, which differs from the device manufacturer when the network card is built by someone else.",
+      "nicVendorHint": "The MAC address's registered vendor, which differs from the asset manufacturer when the network card is built by someone else.",
       "site": "Site",
       "sysObjectId": "sysObjectID (raw)",
       "legacyScanVerdict": "Last scan verdict",
@@ -3787,26 +3787,26 @@
     "goBack": "Go back",
     "live": {
       "webUiOpened": "Web UI opened in a new tab",
-      "refreshed": "Device details refreshed"
+      "refreshed": "Asset details refreshed"
     },
-    "loading": "Loading network device...",
+    "loading": "Loading network asset...",
     "manuallySet": "Manually set",
     "manuallySetWithDetected": "Manually set · scan detected {{type}}",
-    "networkDevice": "Network Device",
+    "networkDevice": "Network Asset",
     "notConfigured": "Not configured",
     "notLinked": "Not linked to a managed device yet.",
     "openWebUi": "Open Web UI",
     "webPages": {
-      "none": "No web page was found on this device",
-      "unchecked": "This device was not checked for web pages yet",
+      "none": "No web page was found on this asset",
+      "unchecked": "This asset was not checked for web pages yet",
       "notConfirmed": "The scan did not check whether a web page answers on this port.",
-      "notVerified": "The certificate of this device could not be verified for this address. To connect, tick the box below.",
+      "notVerified": "The certificate of this asset could not be verified for this address. To connect, tick the box below.",
       "otherPort": "Other port",
       "otherPortHint": "Open a web page on a port that the scan does not cover"
     },
     "ports": {
       "insecure": "Unencrypted",
-      "insecureHint": "This service sends credentials in clear text. Disable it on the device if you can.",
+      "insecureHint": "This service sends credentials in clear text. Disable it on the asset if you can.",
       "kind": {
         "mgmt": "Management",
         "remote": "Remote access",
@@ -3821,6 +3821,13 @@
       "mfaRequired": "Remote access requires two-factor authentication. Turn it on in your profile, then try again.",
       "noOnlineAgent": "No online agent can reach {{ip}} right now. Bring an agent on this network online, then try again.",
       "agentListFailed": "Couldn't load the agent list. Retry."
+    },
+    "agents": {
+      "more": "{{listed}} of {{total}} online agents are listed. Type a name to find another.",
+      "searchFailed": "Couldn't search the other agents. Type again to retry.",
+      "noMatch": "No single online agent has this name. Type the full name or the hostname.",
+      "searching": "Searching the other agents…",
+      "moreMatch": "More agents match than can be listed. Type the full hostname."
     },
     "resetToAutoDetected": "Reset to auto-detected",
     "sections": {
@@ -3838,7 +3845,7 @@
       "networkChecks": "Network checks",
       "thresholds": "SNMP threshold alerts",
       "history": "History",
-      "deviceHealth": "Device health"
+      "deviceHealth": "Asset health"
     },
     "stats": {
       "asOf": "as of {{time}}",
@@ -3853,11 +3860,11 @@
       "checkNow": "Check now",
       "checking": "Checking…",
       "errors": {
-        "noAgentInSite": "No online agent at this site can reach the device. Bring an agent online here, then try again.",
-        "inFlight": "A check is already running for this device.",
+        "noAgentInSite": "No online agent at this site can reach the asset. Bring an agent online here, then try again.",
+        "inFlight": "A check is already running for this asset.",
         "noIp": "This asset has no IP address to check.",
         "timedOut": "The agent didn't answer within a minute. It may be offline or busy.",
-        "unknown": "Couldn't check this device right now.",
+        "unknown": "Couldn't check this asset right now.",
         "noSite": "This asset has no site. Assign it to a site, then try again.",
         "refreshFailed": "Saved, but the page could not read the result. Reload."
       }
@@ -3868,10 +3875,10 @@
     },
     "toasts": {
       "proxyConnectFailed": "Couldn't open the web UI",
-      "typeReset": "Device type reset to auto-detected",
-      "typeResetFailed": "Couldn't reset the device type",
-      "typeUpdateFailed": "Couldn't update the device type",
-      "typeUpdated": "Device type updated",
+      "typeReset": "Asset type reset to auto-detected",
+      "typeResetFailed": "Couldn't reset the asset type",
+      "typeUpdateFailed": "Couldn't update the asset type",
+      "typeUpdated": "Asset type updated",
       "unlinkFailed": "Couldn't unlink the device",
       "unlinked": "Device unlinked",
       "linked": "Device linked",
@@ -3912,12 +3919,12 @@
       "empty": {
         "title": "Nothing is being monitored yet",
         "titleWithCheck": "No SNMP health data",
-        "descriptionWithCheck": "A network check is active for this device, so reachability is still tracked. Turn on SNMP to also collect health data.",
+        "descriptionWithCheck": "A network check is active for this asset, so reachability is still tracked. Turn on SNMP to also collect health data.",
         "action": "Set up monitoring",
         "benefit": {
           "printer": "Turn on SNMP to see toner and ink levels, paper trays, page counts and printer error states.",
           "switch": "Turn on SNMP to see interface status, throughput per port and uptime.",
-          "generic": "Turn on SNMP to collect health data from this device, or add a ping or port check."
+          "generic": "Turn on SNMP to collect health data from this asset, or add a ping or port check."
         }
       },
       "noTemplate": "SNMP is on, but no template is assigned — so nothing is being polled.",
@@ -3988,8 +3995,8 @@
       "everyHours": "every {{count}} hr"
     },
     "checks": {
-      "emptyTitle": "No network checks on this device",
-      "emptyDescription": "A ping or port check gives this device a reachability verdict of its own, independent of the discovery scan.",
+      "emptyTitle": "No network checks on this asset",
+      "emptyDescription": "A ping or port check gives this asset a reachability verdict of its own, independent of the discovery scan.",
       "add": "Add a check",
       "paused": "Paused",
       "status": {
@@ -4001,7 +4008,7 @@
     },
     "thresholds": {
       "emptyTitle": "No SNMP threshold alerts are armed",
-      "emptyDescription": "Nothing on this device will raise an alert from a polled value yet."
+      "emptyDescription": "Nothing on this asset will raise an alert from a polled value yet."
     },
     "loadingMonitoring": "Loading monitoring data…"
   },

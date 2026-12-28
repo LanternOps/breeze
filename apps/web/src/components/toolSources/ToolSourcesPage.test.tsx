@@ -7,21 +7,26 @@
  * source must land on its detail page — a freshly created source has a
  * discovery job queued and nothing to show in the list yet.
  */
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
+const showToast = vi.hoisted(() => vi.fn());
+vi.mock('../shared/Toast', () => ({ showToast }));
 const api = vi.hoisted(() => ({
   listToolSources: vi.fn(),
   createToolSource: vi.fn(),
   updateToolSource: vi.fn(),
+  deleteToolSource: vi.fn(),
+  getToolSource: vi.fn(),
+  discoverToolSource: vi.fn(),
 }));
+const viewer = vi.hoisted(() => ({ user: { canManagePartnerWide: true, permissions: [] as { resource: string; action: string }[] } }));
 vi.mock('./api', () => api);
 vi.mock('../../stores/auth', () => ({
+  registerOrgIdProvider: vi.fn(),
   fetchWithAuth: vi.fn(),
-  useAuthStore: (selector: (s: { user: { canManagePartnerWide: boolean } }) => unknown) =>
-    selector({ user: { canManagePartnerWide: true } }),
+  useAuthStore: (selector: (s: typeof viewer) => unknown) => selector(viewer),
 }));
 vi.mock('../../stores/orgStore', () => ({
   useOrgStore: (selector: (s: { currentOrgId: string | null }) => unknown) => selector({ currentOrgId: 'org-1' }),
@@ -59,6 +64,11 @@ function source(overrides: Record<string, unknown> = {}) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  viewer.user = { canManagePartnerWide: true, permissions: [{ resource: 'tool_sources', action: 'write' }] };
+  api.deleteToolSource.mockResolvedValue(undefined);
+  api.getToolSource.mockImplementation(async (_f: unknown, id: string) =>
+    (await api.listToolSources()).find((row: { id: string }) => row.id === id));
+  api.discoverToolSource.mockResolvedValue({});
   api.listToolSources.mockResolvedValue([source()]);
   api.createToolSource.mockResolvedValue(source({ id: 's-new' }));
 });
@@ -99,6 +109,319 @@ describe('ToolSourcesPage', () => {
     api.listToolSources.mockRejectedValue(new ActionError('HTTP 403', 403));
     render(<ToolSourcesPage />);
     expect(await screen.findByTestId('tool-sources-error')).toHaveTextContent('Access denied');
+  });
+
+  describe('the actions of a row', () => {
+    const openMenu = async (user: ReturnType<typeof userEvent.setup>, id = 's-1') => {
+      const row = await screen.findByTestId(`tool-source-row-${id}`);
+      await user.click(within(row).getByRole('button'));
+    };
+
+    it('re-discovers the source of the row and says so', async () => {
+      const user = userEvent.setup();
+      render(<ToolSourcesPage />);
+      await openMenu(user);
+      await user.click(screen.getByRole('menuitem', { name: /Re-discover tools/ }));
+      await waitFor(() => expect(api.discoverToolSource).toHaveBeenCalledTimes(1));
+      expect(api.discoverToolSource.mock.calls[0]![1]).toBe('s-1');
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message: 'Discovery queued.' })));
+    });
+
+    it('warns, and claims no success, when the discovery could not be queued', async () => {
+      api.discoverToolSource.mockResolvedValue({ warning: 'discovery_not_queued' });
+      const user = userEvent.setup();
+      render(<ToolSourcesPage />);
+      await openMenu(user);
+      await user.click(screen.getByRole('menuitem', { name: /Re-discover tools/ }));
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning', message: 'Discovery could not be queued. Try again.' })));
+      expect(showToast).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
+    });
+
+    it('edits the source here, and the row shows what was saved', async () => {
+      api.updateToolSource.mockResolvedValue(source({ name: 'Hudu EU', toolCount: 0, enabledToolCount: 0 }));
+      const user = userEvent.setup();
+      render(<ToolSourcesPage />);
+      await openMenu(user);
+      await user.click(screen.getByRole('menuitem', { name: 'Edit' }));
+      expect(await screen.findByTestId('tool-source-name')).toHaveValue('Hudu');
+      await user.type(screen.getByTestId('tool-source-name'), ' EU');
+      await user.click(screen.getByTestId('tool-source-submit'));
+      await waitFor(() => expect(screen.getByTestId('tool-source-row-s-1')).toHaveTextContent('Hudu EU'));
+      expect(screen.getByTestId('tool-source-row-s-1')).toHaveTextContent('2 of 4 enabled');
+      expect(screen.queryByTestId('tool-source-name')).toBeNull();
+    });
+
+    it('asks before it deletes, naming the source, and then takes its row away', async () => {
+      api.listToolSources.mockResolvedValue([source(), source({ id: 's-2', name: 'Docs' })]);
+      const user = userEvent.setup();
+      render(<ToolSourcesPage />);
+      await openMenu(user);
+      await user.click(screen.getByRole('menuitem', { name: 'Delete' }));
+      const dialog = await screen.findByTestId('tool-source-delete-dialog');
+      expect(dialog).toHaveTextContent('Hudu');
+      expect(api.deleteToolSource).not.toHaveBeenCalled();
+      await user.click(screen.getByTestId('tool-source-delete-confirm'));
+      await waitFor(() => expect(screen.queryByTestId('tool-source-row-s-1')).toBeNull());
+      expect(api.deleteToolSource.mock.calls[0]![1]).toBe('s-1');
+      expect(screen.getByTestId('tool-source-row-s-2')).toBeInTheDocument();
+    });
+
+    it('keeps the row when the deletion is refused', async () => {
+      api.deleteToolSource.mockRejectedValue(new ActionError('HTTP 403', 403));
+      const user = userEvent.setup();
+      render(<ToolSourcesPage />);
+      await openMenu(user);
+      await user.click(screen.getByRole('menuitem', { name: 'Delete' }));
+      await user.click(await screen.findByTestId('tool-source-delete-confirm'));
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
+      expect(screen.getByTestId('tool-source-row-s-1')).toBeInTheDocument();
+    });
+
+    it('edits the source as it is now, not as the list read it', async () => {
+      api.getToolSource.mockResolvedValue(source({ endpointUrl: 'https://hudu.example.test/newer' }));
+      api.updateToolSource.mockResolvedValue(source({ name: 'Hudu EU', endpointUrl: 'https://hudu.example.test/newer' }));
+      const user = userEvent.setup();
+      render(<ToolSourcesPage />);
+      await openMenu(user);
+      await user.click(screen.getByRole('menuitem', { name: 'Edit' }));
+      expect(await screen.findByTestId('tool-source-endpoint')).toHaveValue('https://hudu.example.test/newer');
+      await user.type(screen.getByTestId('tool-source-name'), ' EU');
+      await user.click(screen.getByTestId('tool-source-submit'));
+      await waitFor(() => expect(api.updateToolSource).toHaveBeenCalledTimes(1));
+      expect(api.updateToolSource.mock.calls[0]![2]).toEqual({ name: 'Hudu EU' });
+    });
+
+    it('says when the source to edit cannot be read, and reads it again', async () => {
+      api.getToolSource.mockRejectedValueOnce(new ActionError('HTTP 500', 500));
+      const user = userEvent.setup();
+      render(<ToolSourcesPage />);
+      await openMenu(user);
+      await user.click(screen.getByRole('menuitem', { name: 'Edit' }));
+      await user.click(await screen.findByTestId('tool-source-edit-error-retry'));
+      expect(await screen.findByTestId('tool-source-name')).toHaveValue('Hudu');
+    });
+
+    it('takes out the row of a source that was deleted already, and says so', async () => {
+      api.deleteToolSource.mockRejectedValue(new ActionError('Tool source not found', 404));
+      const user = userEvent.setup();
+      render(<ToolSourcesPage />);
+      await openMenu(user);
+      await user.click(screen.getByRole('menuitem', { name: 'Delete' }));
+      await user.click(await screen.findByTestId('tool-source-delete-confirm'));
+      await waitFor(() => expect(screen.queryByTestId('tool-source-row-s-1')).toBeNull());
+      expect(screen.queryByTestId('tool-source-delete-dialog')).toBeNull();
+      expect(showToast.mock.calls.map(([toast]) => toast.message)).toEqual(['This tool source had already been deleted.']);
+    });
+
+    it('a deletion that answers late leaves the question about another source open', async () => {
+      api.listToolSources.mockResolvedValue([source(), source({ id: 's-2', name: 'Docs' })]);
+      let release = () => {};
+      api.deleteToolSource.mockReturnValue(new Promise<void>((resolve) => { release = resolve; }));
+      const user = userEvent.setup();
+      render(<ToolSourcesPage />);
+      await openMenu(user);
+      await user.click(screen.getByRole('menuitem', { name: 'Delete' }));
+      await user.click(await screen.findByTestId('tool-source-delete-confirm'));
+      await user.keyboard('{Escape}');
+      await waitFor(() => expect(screen.queryByTestId('tool-source-delete-dialog')).toBeNull());
+      await openMenu(user, 's-2');
+      await user.click(screen.getByRole('menuitem', { name: 'Delete' }));
+      expect(await screen.findByTestId('tool-source-delete-confirm')).not.toHaveAttribute('aria-disabled', 'true');
+      await act(async () => { release(); });
+      await waitFor(() => expect(screen.queryByTestId('tool-source-row-s-1')).toBeNull());
+      expect(screen.getByTestId('tool-source-delete-dialog')).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: /Docs/ })).toBeInTheDocument();
+    });
+
+    describe('while a discovery runs', () => {
+      afterEach(() => vi.useRealTimers());
+      const row = () => screen.getByTestId('tool-source-row-s-1');
+      const reads = () => api.getToolSource.mock.calls.length;
+      const saveEdit = async (field: string, value: string) => {
+        fireEvent.click(within(row()).getByRole('button'));
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Edit' }));
+        await act(() => vi.advanceTimersByTimeAsync(0));
+        fireEvent.change(screen.getByTestId(field), { target: { value } });
+        fireEvent.click(screen.getByTestId('tool-source-submit'));
+        await act(() => vi.advanceTimersByTimeAsync(0));
+      };
+      const start = async () => {
+        const page = render(<ToolSourcesPage />);
+        await begin();
+        return page;
+      };
+      const begin = async () => {
+        const row = await screen.findByTestId('tool-source-row-s-1');
+        fireEvent.click(within(row).getByRole('button'));
+        const item = await screen.findByRole('menuitem', { name: /Re-discover tools/ });
+        vi.useFakeTimers();
+        fireEvent.click(item);
+        await act(() => vi.advanceTimersByTimeAsync(0));
+      };
+
+      it('does not take a discovery that ended before it for its own end', async () => {
+        const earlier = source({ lastDiscoveredAt: '2026-11-01T00:00:00.000Z' });
+        api.getToolSource.mockResolvedValue(earlier);
+        await start();
+        await act(() => vi.advanceTimersByTimeAsync(3100));
+        expect(row()).toHaveTextContent('Discovering tools…');
+        api.getToolSource.mockResolvedValue({ ...earlier, toolCount: 9, lastDiscoveredAt: '2026-12-01T00:00:00.000Z' });
+        await act(() => vi.advanceTimersByTimeAsync(3100));
+        expect(row()).toHaveTextContent('2 of 9 enabled');
+      });
+
+      it('starts no discovery it could not follow, when the source cannot be read', async () => {
+        api.getToolSource.mockRejectedValue(new ActionError('HTTP 500', 500));
+        await start();
+        expect(api.discoverToolSource).not.toHaveBeenCalled();
+        expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
+        expect(row()).not.toHaveTextContent('Discovering tools…');
+      });
+
+      it('follows the discovery that an edit starts, and does not take the edit for its end', async () => {
+        const broken = source({ status: 'error', lastError: 'refused' });
+        api.listToolSources.mockResolvedValue([broken]);
+        render(<ToolSourcesPage />);
+        await screen.findByTestId('tool-source-row-s-1');
+        vi.useFakeTimers();
+        const saved = { ...broken, endpointUrl: 'https://hudu.example.test/v2', updatedAt: '2026-11-01T00:00:00.000Z' };
+        api.updateToolSource.mockResolvedValue(saved);
+        await saveEdit('tool-source-endpoint', saved.endpointUrl);
+        expect(row()).toHaveTextContent('Discovering tools…');
+        api.getToolSource.mockResolvedValue(saved);
+        await act(() => vi.advanceTimersByTimeAsync(3100));
+        expect(row()).toHaveTextContent('Discovering tools…');
+        api.getToolSource.mockResolvedValue({ ...saved, status: 'active', toolCount: 7, lastDiscoveredAt: '2026-12-01T00:00:00.000Z' });
+        await act(() => vi.advanceTimersByTimeAsync(3100));
+        expect(row()).toHaveTextContent('2 of 7 enabled');
+        expect(row()).not.toHaveTextContent('Discovering tools…');
+      });
+
+      it('follows nothing after an edit that starts no discovery', async () => {
+        render(<ToolSourcesPage />);
+        await screen.findByTestId('tool-source-row-s-1');
+        vi.useFakeTimers();
+        api.updateToolSource.mockResolvedValue(source({ name: 'Hudu EU' }));
+        await saveEdit('tool-source-name', 'Hudu EU');
+        expect(row()).toHaveTextContent('Hudu EU');
+        expect(row()).not.toHaveTextContent('Discovering tools…');
+      });
+
+      it('follows nothing when the discovery of an edit could not be queued', async () => {
+        render(<ToolSourcesPage />);
+        await screen.findByTestId('tool-source-row-s-1');
+        vi.useFakeTimers();
+        api.updateToolSource.mockResolvedValue(source({ endpointUrl: 'https://hudu.example.test/v2', warning: 'discovery_not_queued' }));
+        await saveEdit('tool-source-endpoint', 'https://hudu.example.test/v2');
+        expect(row()).not.toHaveTextContent('Discovering tools…');
+      });
+
+      it('a new name saved meanwhile is not the end of it, and stays', async () => {
+        const broken = source({ status: 'error', lastError: 'refused' });
+        api.listToolSources.mockResolvedValue([broken]);
+        await start();
+        const saved = { ...broken, name: 'Hudu EU', updatedAt: '2026-11-01T00:00:00.000Z' };
+        api.updateToolSource.mockResolvedValue(saved);
+        await saveEdit('tool-source-name', 'Hudu EU');
+        api.getToolSource.mockResolvedValue(saved);
+        await act(() => vi.advanceTimersByTimeAsync(3100));
+        expect(row()).toHaveTextContent('Discovering tools…');
+        expect(row()).toHaveTextContent('Hudu EU');
+      });
+
+      it('an answer from before a saved edit does not bring the old source back', async () => {
+        const broken = source({ status: 'error', lastError: 'refused' });
+        api.listToolSources.mockResolvedValue([broken]);
+        await start();
+        let release: (read: unknown) => void = () => {};
+        api.getToolSource.mockReturnValueOnce(new Promise((resolve) => { release = resolve; }));
+        await act(() => vi.advanceTimersByTimeAsync(3100));
+        api.updateToolSource.mockResolvedValue({ ...broken, name: 'Hudu EU', updatedAt: '2026-11-01T00:00:00.000Z' });
+        await saveEdit('tool-source-name', 'Hudu EU');
+        await act(async () => { release(broken); });
+        expect(row()).toHaveTextContent('Hudu EU');
+        expect(row()).toHaveTextContent('Discovering tools…');
+      });
+
+      it('offers no second discovery', async () => {
+        await start();
+        fireEvent.click(within(row()).getByRole('button'));
+        const item = screen.getByRole('menuitem', { name: /Re-discover tools/ });
+        expect(item).toHaveAttribute('aria-disabled', 'true');
+        fireEvent.click(item);
+        await act(() => vi.advanceTimersByTimeAsync(0));
+        expect(api.discoverToolSource).toHaveBeenCalledTimes(1);
+      });
+
+      it('reads no more once the page is left', async () => {
+        const { unmount } = await start();
+        await act(() => vi.advanceTimersByTimeAsync(3100));
+        const before = reads();
+        unmount();
+        await vi.advanceTimersByTimeAsync(61000);
+        expect(reads()).toBe(before);
+        expect(showToast).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'info' }));
+      });
+
+      it('reads no more once the source is deleted', async () => {
+        await start();
+        fireEvent.click(within(row()).getByRole('button'));
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
+        fireEvent.click(screen.getByTestId('tool-source-delete-confirm'));
+        await act(() => vi.advanceTimersByTimeAsync(0));
+        expect(screen.queryByTestId('tool-source-row-s-1')).toBeNull();
+        const before = reads();
+        await act(() => vi.advanceTimersByTimeAsync(61000));
+        expect(reads()).toBe(before);
+        expect(showToast).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'info' }));
+      });
+
+      it('says so on the row, and then shows what was found', async () => {
+        await start();
+        expect(screen.getByTestId('tool-source-row-s-1')).toHaveTextContent('Discovering tools…');
+        api.getToolSource.mockResolvedValue(source({ toolCount: 9, enabledToolCount: 2, lastDiscoveredAt: '2026-12-01T00:00:00.000Z' }));
+        await act(() => vi.advanceTimersByTimeAsync(3100));
+        expect(screen.getByTestId('tool-source-row-s-1')).toHaveTextContent('2 of 9 enabled');
+        expect(screen.getByTestId('tool-source-row-s-1')).not.toHaveTextContent('Discovering tools…');
+      });
+
+      it('says after a minute that it goes on', async () => {
+        await start();
+        await act(() => vi.advanceTimersByTimeAsync(61000));
+        expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ message: 'Discovery is taking longer than a minute and goes on in the background.' }));
+        expect(screen.getByTestId('tool-source-row-s-1')).not.toHaveTextContent('Discovering tools…');
+      });
+    });
+
+    it('a save that answers late leaves the form of another source open', async () => {
+      api.listToolSources.mockResolvedValue([source(), source({ id: 's-2', name: 'Docs' })]);
+      let release: (saved: unknown) => void = () => {};
+      api.updateToolSource.mockReturnValue(new Promise((resolve) => { release = resolve; }));
+      const user = userEvent.setup();
+      render(<ToolSourcesPage />);
+      await openMenu(user);
+      await user.click(screen.getByRole('menuitem', { name: 'Edit' }));
+      await user.click(await screen.findByTestId('tool-source-submit'));
+      await user.keyboard('{Escape}');
+      await waitFor(() => expect(screen.queryByTestId('tool-source-name')).toBeNull());
+      await openMenu(user, 's-2');
+      await user.click(screen.getByRole('menuitem', { name: 'Edit' }));
+      await user.type(await screen.findByTestId('tool-source-name'), ' new');
+      await act(async () => { release(source()); });
+      expect(screen.getByTestId('tool-source-name')).toHaveValue('Docs new');
+    });
+
+    it('offers them only to someone who may change the source', async () => {
+      api.listToolSources.mockResolvedValue([source(), source({ id: 's-2', name: 'Docs', orgId: 'org-1', partnerId: null })]);
+      viewer.user = { ...viewer.user, canManagePartnerWide: false };
+      const { unmount } = render(<ToolSourcesPage />);
+      expect(within(await screen.findByTestId('tool-source-row-s-1')).queryByRole('button')).toBeNull();
+      expect(within(screen.getByTestId('tool-source-row-s-2')).getByRole('button')).toBeInTheDocument();
+      unmount();
+      viewer.user = { canManagePartnerWide: true, permissions: [{ resource: 'tool_sources', action: 'read' }] };
+      render(<ToolSourcesPage />);
+      expect(within(await screen.findByTestId('tool-source-row-s-2')).queryByRole('button')).toBeNull();
+    });
   });
 
   it('creating a source navigates to its detail page, where discovery becomes visible', async () => {

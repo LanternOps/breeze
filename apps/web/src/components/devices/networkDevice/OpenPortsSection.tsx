@@ -13,7 +13,7 @@ import type { OpenPortEntry } from '../../discovery/DiscoveredAssetList';
 import { Section } from './primitives';
 import { PORT_KIND_LABEL_KEYS } from './format';
 import { ProxyConnectPopover } from './ProxyConnectPopover';
-import type { DeviceOption } from './types';
+import type { DeviceOption, MoreAgents } from './types';
 
 // A wide scan can turn up dozens of open ports; cap the row list at this many
 // before it dominates the section, behind a "Show all" toggle.
@@ -31,6 +31,7 @@ export function OpenPortsSection({
   devices,
   devicesError,
   onRetryDevices,
+  moreAgents,
   onAnnounce,
   expanded,
   onToggle,
@@ -47,6 +48,7 @@ export function OpenPortsSection({
   devices: DeviceOption[];
   devicesError: boolean;
   onRetryDevices: () => void;
+  moreAgents?: MoreAgents | null;
   onAnnounce: (message: string) => void;
   expanded: boolean;
   onToggle: () => void;
@@ -122,6 +124,7 @@ export function OpenPortsSection({
                       devices={devices}
                       devicesError={devicesError}
                       onRetryDevices={onRetryDevices}
+                      moreAgents={moreAgents}
                       onAnnounce={onAnnounce}
                     />
                   ) : info.risky ? (

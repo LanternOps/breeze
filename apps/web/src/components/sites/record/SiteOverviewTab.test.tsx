@@ -84,7 +84,7 @@ describe('SiteOverviewTab', () => {
     expect(assets).toHaveTextContent('Network assets');
     const changes = screen.getByTestId('record-jump-off-networkChanges');
     expect(changes).toHaveAttribute('href', `/discovery#changes/site/${SITE_ID}`);
-    expect(changes).toHaveTextContent('Network changes');
+    expect(changes).toHaveTextContent('Unacknowledged network changes');
   });
 
   it('draws no Discovery jump-off without devices:read, even with topology:read (#14519)', () => {

@@ -17,6 +17,8 @@ export type WispRailProps = {
   wisp: Wisp;
   orgName: string | null;
   current: CurrentActivity;
+  /** The live activity could not be read: `current` null does not mean idle. */
+  currentUnread?: boolean;
   /** Null hides the section (the thread page has no home payload). */
   needsYou: Concern[] | null;
   /** #12946: the server's needs-you count to show before the list loads; null when none is known yet. */
@@ -58,6 +60,7 @@ export default function WispRail({
   wisp,
   orgName,
   current,
+  currentUnread = false,
   needsYou,
   needsYouCount = null,
   onNeedsYouCountChange,
@@ -86,6 +89,7 @@ export default function WispRail({
           wisp={wisp}
           orgName={orgName}
           currentActivity={current}
+          currentUnread={currentUnread}
           actions={<WispGrantActions controls={controls} wideningAvailable={wisp.wideningAvailable} />}
         >
           <WispGrantDetails wisp={wisp} wideningAvailable={wisp.wideningAvailable} controls={controls} />

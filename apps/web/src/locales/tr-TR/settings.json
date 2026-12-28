@@ -3,10 +3,18 @@
     "live": {
       "label": "Canlı güncelleniyor"
     },
+    "organization": {
+      "refused": "Bu kuruluş gösterilemiyor.",
+      "showAll": "Tüm kuruluşları göster",
+      "otherInLink": "Bu bağlantı {{linked}} için, ancak üst bilgide {{current}} seçili. {{current}} kuruluşunu görüyorsunuz.",
+      "unknownInLink": "Bu bağlantı göremediğiniz bir kuruluş için. Üst bilgide seçili olan {{current}} kuruluşunu görüyorsunuz.",
+      "switchTo": "{{name}} kuruluşuna geç",
+      "stay": "{{name}} kuruluşunda kal"
+    },
     "list": {
       "clearFilters": "Filtreleri temizle",
       "emptyDescription": "Uyarılar, zamanlamalar, biletler ve manuel eylemler tarafından tetiklenen çalıştırmalar, bir aracı bunları yürüttüğünde burada görünecektir.",
-      "emptyFilteredDescription": "Bu filtrelere uyan çalıştırma yok. Farklı bir aracı veya durum deneyin.",
+      "emptyFilteredDescription": "Bu filtrelere uyan çalıştırma yok. Filtreleri değiştirin veya temizleyin.",
       "emptyConfigureLink": "AI aracılarını yapılandır",
       "columns": {
         "started": "Başlatıldı",
@@ -2939,6 +2947,9 @@
     "tier2ToolsAutoExecuteWithAuditLoggingTier3ToolsStillRequ": "Tier 2 araçları, denetim günlüğüyle otomatik olarak yürütülür. 3. Katman araçlarının hâlâ onaylanması gerekiyor.",
     "likeActionPlanPlusLiveScreenshotsBetweenStepsAndAPersist": "Eylem Planını beğenin, artı adımlar arasında canlı ekran görüntüleri ve kalıcı Durdur düğmesi.",
     "untitled": "Başlıksız",
+    "titleWithheld": "Başlık gösterilmiyor",
+    "personUnknown": "Ad kullanılamıyor",
+    "peopleLoadFailed": "Kullanıcı adları yüklenemedi.",
     "billedToPartnerKey": "Anahtarınıza faturalandırılır — yapay zeka kullanımı Breeze yapay zeka kredilerine değil, kendi Anthropic hesabınıza yansır",
     "billedToPartnerKeyViaEndpoint": "{{name}} üzerinden anahtarınıza faturalandırılır: yapay zeka kullanımı Breeze yapay zeka kredilerine değil, kendi Anthropic hesabınıza yansır",
     "creditsRemaining": "Kalan Breeze yapay zeka kredisi",
@@ -2963,6 +2974,8 @@
     "selectOrgForSessions": "Oturumlar her seferinde tek bir kuruluş için listelenir. Yukarıdaki rakamlar tüm kuruluşları kapsar.",
     "noFlaggedSessions": "İşaretlenmiş yapay zekâ oturumu yok",
     "sessionsTruncated": "Yalnızca en yeni {{count}} konuşma listelenir.",
+    "loadOlder": "Daha eskileri yükle",
+    "olderLoadFailed": "Daha eski konuşmalar yüklenemedi.",
     "sessionStatus": {
       "active": "Etkin",
       "closed": "Kapalı",
@@ -7825,6 +7838,14 @@
       "notSet": "Ayarlanmadı",
       "ticketsFor": "{{orgName}} kayıtları",
       "ticketsForOrg": "Kuruluş kayıtları",
+      "openDeviceTickets": "Bu sitenin cihazlarındaki açık kayıtlar",
+      "noOpenTickets": "Açık kayıt yok",
+      "noMonitoredAssets": "İzlenen varlık yok",
+      "noPrinters": "Yazıcı yok",
+      "noBaselines": "Taban hattı yok",
+      "unacknowledgedChanges": "Onaylanmamış ağ değişiklikleri",
+      "noUnacknowledgedChanges": "Onaylanmamış değişiklik yok",
+      "noSoftware": "Yazılım bulunamadı",
       "couldNotLoad": "Yüklenemedi",
       "noOpenAlerts": "Açık uyarı yok",
       "noNetworkAssets": "Ağ varlığı yok",
@@ -9347,9 +9368,8 @@
       "users": "Teknisyenler"
     },
     "empty": "Burada henüz bellek bloğu yok.",
-    "loading": "Bellek yükleniyor…",
     "loadFailed": "Bellek yüklenemedi.",
-    "retry": "Tekrar dene",
+    "truncated": "Yalnızca en son güncellenen {{count}} bellek listelenir.",
     "columns": {
       "subject": "Konu",
       "type": "Tür",
@@ -9379,6 +9399,10 @@
     },
     "confirm": "Onayla",
     "retract": "Geri çek",
+    "retractConfirm": {
+      "title": "Bu bellek geri çekilsin mi?",
+      "message": "Wisp “{{subject}}” belleğini hemen kullanmayı bırakır. Bu işlem burada geri alınamaz: geri çekilen bir bellek yeniden onaylanamaz."
+    },
     "confirmed": "Bellek onaylandı.",
     "retracted": "Bellek geri çekildi.",
     "confirmFailed": "Bellek onaylanamadı.",
@@ -9386,10 +9410,48 @@
     "fromConversation": "Görüşmeden",
     "pickOrg": "Bir müşteri seçin",
     "pickUser": "Bir teknisyen seçin",
+    "pickedUnavailable": "Kullanılamıyor",
+    "technician": "Teknisyen:",
     "pickPrompt": "Belleği görmek için yukarıdan seçim yapın.",
+    "ownerOnly": "Bellekleri yalnızca kişinin kendisi onaylayabilir veya geri çekebilir.",
     "showContent": "İçeriği göster",
-    "subjectFallback": "Kalıcı talimat",
     "hideContent": "İçeriği gizle",
+    "noDetails": "Gösterilecek başka bir şey yok.",
+    "deviceGone": "Cihaz artık kullanılamıyor.",
+    "field": {
+      "text": "Metin",
+      "said": "Söylenen",
+      "summary": "Özet",
+      "outcome": "Sonuç",
+      "severity": "Önem derecesi",
+      "resolvedBy": "Çözen",
+      "condition": "Geçerli olduğu durum",
+      "until": "Geçerlilik sonu",
+      "effect": "Kural",
+      "verb": "İşlem",
+      "targetLabels": "Cihazlar",
+      "evidence": "İlgili kayıtlar",
+      "useful": "Yararlı",
+      "note": "Not"
+    },
+    "effectValue": {
+      "deny": "Yapılmamalı",
+      "prefer": "Tercih edilir",
+      "require": "Zorunlu"
+    },
+    "verbValue": {
+      "reboot": "Yeniden başlatma",
+      "shutdown": "Kapatma",
+      "run_script": "Betik çalıştırma",
+      "patch_install": "Yama yükleme",
+      "any_change": "Her türlü değişiklik"
+    },
+    "severityValue": {
+      "info": "Bilgi amaçlı",
+      "low": "Düşük",
+      "medium": "Orta",
+      "high": "Yüksek"
+    },
     "conversationUnavailable": "Bu konuşma artık kullanılamıyor.",
     "usersLoadFailed": "Teknisyenler yüklenemedi."
   },

@@ -260,6 +260,7 @@
   "orgsTab": {
     "status": {
       "active": "Active",
+      "consentedOff": "Consent granted, AI off",
       "consentPending": "Consent pending",
       "notProvisioned": "Not provisioned"
     },
@@ -435,6 +436,8 @@
       "flag": "Failed to flag session",
       "unflag": "Failed to unflag session",
       "load": "Failed to load sessions.",
+      "organizations": "The organizations could not be loaded, so not all of them can be chosen here.",
+      "users": "The users could not be loaded, so no user can be chosen here.",
       "loadTranscript": "Failed to load the session transcript."
     },
     "messages": {
@@ -490,6 +493,7 @@
     "errors": {
       "delete": "Failed to delete template",
       "load": "Failed to load templates.",
+      "organizations": "The organizations could not be loaded, so not all of them can be chosen here.",
       "update": "Failed to update template",
       "create": "Failed to create template"
     },
@@ -524,10 +528,12 @@
   "usageTab": {
     "errors": {
       "export": "Export failed",
-      "load": "Failed to load the usage report."
+      "load": "Failed to load the usage report.",
+      "organizations": "The organizations could not be loaded, so not all of them can be chosen here."
     },
     "fromMonth": "From month",
     "toMonth": "To month",
+    "utcMonths": "Months are counted in UTC, so usage near the start or end of a month can fall in the neighboring one.",
     "allOrganizations": "All organizations",
     "exporting": "Exporting…",
     "exportCsv": "Export CSV",
@@ -935,7 +941,8 @@
     },
     "live": {
       "checking": "Checking {{org}}…",
-      "checkingUnnamed": "Checking a customer…"
+      "checkingUnnamed": "Checking a customer…",
+      "unread": "Couldn't read what Wisp is checking now"
     },
     "thread": {
       "notFound": "This Wisp thread doesn't exist or isn't yours.",
@@ -975,6 +982,8 @@
       "threadEnded": "This delegation has ended. Start a new one to talk to Wisp.",
       "threadOpening": "Opening the conversation…",
       "threadOpenFailed": "Could not open the conversation.",
+      "threadMoved": "The side panel has moved on from this conversation.",
+      "threadContinueHere": "Continue it here",
       "threadDismissError": "Dismiss",
       "openChats": "All chats",
       "memory": "Memory",
@@ -1112,6 +1121,8 @@
     "rail": {
       "workersTitle": "Workers",
       "workersEmpty": "No specialists running.",
+      "workersNoneRecent_one": "No specialists in the last {{count}} activity.",
+      "workersNoneRecent_other": "No specialists in the last {{count}} activities.",
       "allRuns": "All runs",
       "details": "Details",
       "ended": "This delegation has ended, so its concerns, workers and activity are no longer shown.",
@@ -1221,6 +1232,16 @@
       "withheld": "You can only see part of this organization, so you cannot acknowledge this here."
     },
     "openLink": "Open",
+    "openSubject": {
+      "ticket": "Open ticket",
+      "device": "Open device",
+      "alert": "Open alert",
+      "site": "Open site",
+      "quote": "Open quote",
+      "invoice": "Open invoice",
+      "contract": "Open contract"
+    },
+    "severalOrgs": "Several organizations",
     "useful": "Useful",
     "notUseful": "Not useful",
     "feedbackNotePlaceholder": "What would have been better? (optional)",

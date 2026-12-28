@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { MergeOrgModalProps } from '@/components/settings/MergeOrgModal';
 import { fetchWithAuth } from '@/stores/auth';
 import OrganizationsBoardPage from './OrganizationsBoardPage';
-import { ALPHA, BETA, GAMMA, flush, mockBoardApi } from './boardTestKit';
+import { ALPHA, BETA, GAMMA, flush, mockBoardApi, signInForBoard } from './boardTestKit';
 
 const showToast = vi.hoisted(() => vi.fn());
 const dialog = vi.hoisted(() => ({ props: null as unknown }));
@@ -17,7 +17,11 @@ const store = vi.hoisted(() => ({
   selectOrganization: vi.fn(),
   selectAllOrgs: vi.fn(),
 }));
-vi.mock('@/stores/auth', () => ({ useAuthStore: () => true, fetchWithAuth: vi.fn(), handleSessionExpired: vi.fn(), registerOrgIdProvider: vi.fn() }));
+vi.mock('@/stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/stores/auth')>()),
+  fetchWithAuth: vi.fn(),
+  handleSessionExpired: vi.fn(),
+}));
 vi.mock('@/components/shared/Toast', () => ({ showToast }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('@/components/settings/MergeOrgModal', () => ({
@@ -36,6 +40,7 @@ vi.mock('@/lib/authScope', () => {
 vi.mock('@/lib/permissions', () => ({ hasPermission: () => true, usePermissions: () => ({ permissions: [], can: () => true }) }));
 
 beforeEach(() => {
+  signInForBoard();
   vi.useFakeTimers();
   vi.clearAllMocks();
   store.currentOrgId = ALPHA.id;
@@ -52,8 +57,9 @@ it.each<[string, (props: MergeOrgModalProps) => void]>([
   const api = mockBoardApi(vi.mocked(fetchWithAuth));
   render(<OrganizationsBoardPage />);
   await flush();
-  fireEvent.click(within(screen.getByTestId('responsive-table-desktop')).getByTestId(`org-board-more-${ALPHA.id}`));
-  fireEvent.click(screen.getByTestId('org-board-menu-merge'));
+  fireEvent.click(within(screen.getByTestId('responsive-table-desktop')).getByTestId(`org-board-menu-${ALPHA.id}`));
+  fireEvent.click(screen.getByTestId(/^org-board-action-merge-/));
+  await flush();
   api.state.orgs = [BETA, GAMMA];
   store.fetchOrganizations.mockClear();
   act(() => end(dialog.props as MergeOrgModalProps));
