@@ -54,13 +54,19 @@ describe('DeviceEventLogViewer: corrected and correcting audit entries', () => {
       name: 'Request not saved', description: 'The request that recorded this did not save its database changes.',
     });
     expect(mark.parentElement!.closest('button, a')).toBeNull();
+    // After each step, since two that reach the row would open and close it.
+    const rowIsClosed = () => expect(within(row!).queryByTestId('event-log-detail-result')).toBeNull();
     fireEvent.click(mark);
-    expect(screen.getByTestId('audit-correction-popover')).toBeInTheDocument();
+    rowIsClosed();
+    fireEvent.click(screen.getByTestId('audit-correction-popover'));
+    rowIsClosed();
     mark.focus();
     await userEvent.keyboard('{Enter}');
+    expect(screen.queryByTestId('audit-correction-popover')).toBeNull();
+    rowIsClosed();
     await userEvent.keyboard(' ');
-    fireEvent.click(screen.getByTestId('audit-correction-popover'));
-    expect(within(row!).queryByTestId('event-log-detail-result')).toBeNull();
+    expect(screen.getByTestId('audit-correction-popover')).toBeInTheDocument();
+    rowIsClosed();
 
     // The row's own button still opens and closes it, also by keyboard, and so does the space beside the mark.
     fireEvent.click(within(row!).getByText('Updated device'));
