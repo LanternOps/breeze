@@ -233,4 +233,27 @@ describe('DeviceOptionPicker', () => {
     expect(row).not.toHaveTextContent(new RegExp(`\\b${osType}\\b`));
     expect(row).not.toHaveTextContent(new RegExp(`\\b${status}\\b`));
   });
+
+  it('takes no more devices than the maximum, and says why the others cannot be ticked', () => {
+    const onChange = vi.fn();
+    const props = { onSelectedIdsChange: onChange, search: '', onSearchChange: vi.fn(), maxSelected: 2, limitText: 'Limit reached' };
+    const ready = result({ state: 'ready', canSubmit: true, options: [option('a'), option('b'), option('c')] });
+    const { rerender } = render(<DeviceOptionPicker result={ready} selectedIds={['a']} {...props} />);
+    expect(screen.getByRole('checkbox', { name: /^c/ })).toBeEnabled();
+    expect(screen.queryByText('Limit reached')).toBeNull();
+    rerender(<DeviceOptionPicker result={ready} selectedIds={['a', 'b']} {...props} />);
+    expect(screen.getByRole('checkbox', { name: /^c/ })).toBeDisabled();
+    expect(screen.getByRole('checkbox', { name: /^c.*Limit reached/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('checkbox', { name: /^a/ }));
+    expect(onChange).toHaveBeenCalledWith(['b']);
+  });
+
+  it('names the site of a device where the page asks for it', () => {
+    const ready = result({ state: 'ready', options: [{ ...option('a'), siteName: 'Main site' }] });
+    const props = { selectedIds: [], onSelectedIdsChange: vi.fn(), search: '', onSearchChange: vi.fn() };
+    const { rerender } = render(<DeviceOptionPicker result={ready} {...props} />);
+    expect(screen.queryByText(/Main site/)).toBeNull();
+    rerender(<DeviceOptionPicker result={ready} {...props} showSite />);
+    expect(screen.getByText('Windows · Main site')).toBeInTheDocument();
+  });
 });
