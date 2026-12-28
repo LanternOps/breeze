@@ -105,16 +105,14 @@
     "clearFilters": "Cancella filtri",
     "ariaLabel": "Coda ticket",
     "selectTicket": "Seleziona {{ticket}}",
-    "timeAgo": {
-      "minutes": "{{count}}m fa",
-      "minutes_one": "{{count}}m fa",
-      "minutes_other": "{{count}}m fa",
-      "hours": "{{count}}h fa",
-      "hours_one": "{{count}}h fa",
-      "hours_other": "{{count}}h fa",
-      "days": "{{count}}g fa",
-      "days_one": "{{count}}g fa",
-      "days_other": "{{count}}g fa"
+    "menu": {
+      "open": "Apri ticket",
+      "reply": "Rispondi",
+      "assignToMe": "Assegna a me",
+      "resolve": "Risolvi",
+      "openOrg": "Apri organizzazione {{name}}",
+      "openDevice": "Apri dispositivo {{name}}",
+      "delete": "Elimina ticket"
     },
     "status": {
       "new": "Nuovo",
@@ -143,32 +141,7 @@
     "ariaLabel": "Ticket archiviati",
     "deleted": "eliminato {{relative}}",
     "restore": "Ripristina",
-    "restoring": "Ripristino...",
-    "timeAgo": {
-      "minutes": "{{count}}m fa",
-      "minutes_one": "{{count}}m fa",
-      "minutes_other": "{{count}}m fa",
-      "hours": "{{count}}h fa",
-      "hours_one": "{{count}}h fa",
-      "hours_other": "{{count}}h fa",
-      "days": "{{count}}g fa",
-      "days_one": "{{count}}g fa",
-      "days_other": "{{count}}g fa"
-    },
-    "status": {
-      "new": "Nuovo",
-      "open": "Aperto",
-      "pending": "In attesa",
-      "on_hold": "In sospeso",
-      "resolved": "Risolto",
-      "closed": "Chiuso"
-    },
-    "priority": {
-      "urgent": "Urgente",
-      "high": "Alta",
-      "normal": "Normale",
-      "low": "Bassa"
-    }
+    "restoring": "Ripristino..."
   },
   "ticketComposer": {
     "replyVia": {
@@ -472,10 +445,18 @@
       "description": "Anche il tuo filtro indica un assegnatario, quindi non è stato caricato nulla. Rimuovi questa condizione per caricare l’elenco. Gli altri filtri e la ricerca restano.",
       "remove": "Rimuovi filtro assegnatario"
     },
+    "statusHeld": {
+      "title": "Questa scheda non contiene ticket con quello stato",
+      "description": "Il filtro indica uno stato che questa scheda non elenca, quindi non è stato caricato nulla. Rimuovi la condizione per caricare l'elenco oppure scegli un'altra scheda. Gli altri filtri e la ricerca restano.",
+      "remove": "Rimuovi filtro stato"
+    },
+    "status": "Stato",
+    "device": "Dispositivo",
     "nameNotKnown": "{{field}}: nome sconosciuto",
     "refused": {
       "nested": "Le condizioni sui ticket possono essere unite solo con E, fuori da un gruppo",
       "twice": "L’elenco accetta una sola condizione su questo campo",
+      "statusNotInTab": "Questa scheda non elenca ticket con questo stato",
       "notHere": "L’elenco dei ticket non può essere filtrato in base a questo"
     }
   },
@@ -592,6 +573,10 @@
       "title_other": "Eliminare {{count}} ticket?",
       "message": "Li nasconde da tutte le code; un amministratore può ripristinarli da Archiviati.",
       "confirm": "Elimina ticket"
+    },
+    "rowDeleteDialog": {
+      "title": "Eliminare il ticket {{number}}?",
+      "message": "“{{subject}}” viene nascosto da tutte le code. Un amministratore può ripristinarlo dalla coda Archiviati."
     },
     "showMerged": "Mostra uniti",
     "shortcutsButton": "Scorciatoie",

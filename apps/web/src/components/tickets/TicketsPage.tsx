@@ -1,5 +1,6 @@
 import type { UserOption } from './ticketWorkbenchTypes';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { Plus, Upload } from 'lucide-react';
@@ -20,8 +21,8 @@ import TicketArchivedList from './TicketArchivedList';
 import TicketWorkbench from './TicketWorkbench';
 import InboundReviewQueue from './InboundReviewQueue';
 import TicketFilterBar from './TicketFilterBar';
-import AssigneeHeldState from './AssigneeHeldState';
-import { tabSetsAssignee, ticketFilterSupports, ticketListQuery, withoutAssignee } from './ticketFilterQuery';
+import FieldHeldState, { HELD_FIELDS } from './FieldHeldState';
+import { ticketFilterSupports, ticketListQuery, withoutField } from './ticketFilterQuery';
 import { useTicketQueueHash } from './useTicketQueueHash';
 import { holds, withCondition } from '../shared/filter/filterGroup';
 import { fieldLookup } from '../shared/filter/fieldLookup';
@@ -37,6 +38,9 @@ import { loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../sha
 import TicketBulkBar, { MAX_BULK_TICKETS } from './TicketBulkBar';
 import { TicketFocusStrip, TicketNextOffer } from './TicketFocusStrip';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import type { ActionMenuItem } from '../shared/ActionMenu';
+import { entityHref } from '../shared/EntityLink';
+import { PageHeader } from '../shared/PageHeader';
 import { usePermissions } from '../../lib/permissions';
 import { useQueueKeyboard } from './useQueueKeyboard';
 import { formatRelative, NEUTRAL_CHIP_TEXT, slaState, ticketDisplayNumber, type TicketPriority, type TicketStatus, type TicketSummary } from './ticketConfig';
@@ -203,8 +207,10 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
   const { holdsOne } = useMemo(() => fieldLookup(ticketFilterFields(t)), [t]);
   // The filter cannot be read, or not sent for this tab: no list is loaded for it.
   const filterHeld = queueHash.unreadableFilter !== undefined || (filter !== null && !supports(filter).ok);
-  // Without its assignee the filter could be sent: only that condition is in the way of the tab's own.
-  const assigneeHeld = filterHeld && filter !== null && tabSetsAssignee(tab) && ((rest) => rest !== filter && (rest === null || supports(rest).ok))(withoutAssignee(filter));
+  // Without its assignee, or its status, the filter could be sent: only that condition is in the way of the tab's own.
+  const heldField = filterHeld && filter !== null
+    ? HELD_FIELDS.find((field) => ((rest) => rest?.conditions.length !== filter.conditions.length && (rest === null || supports(rest).ok))(withoutField(filter, field)))
+    : undefined;
   const siteFilter = siteFromHash.siteId;
   const siteHeld = !siteFromHash.canRead || (queueHash.siteId !== undefined && siteFilter === undefined);
   const siteNamed = siteStatus !== 'none' && siteStatus !== 'reading';
@@ -221,10 +227,11 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
   const [announcement, setAnnouncement] = useState('');
   const [bulkAssignee, setBulkAssignee] = useState(''); // '' = none; 'unassign' sentinel = null assignee
   const [bulkStatus, setBulkStatus] = useState('');
-  // Bulk delete is confirm-gated (soft-delete hides from all queues). Both
-  // questions hold the ids they ask about: the answer goes to those tickets,
+  // Deleting is confirm-gated (soft-delete hides from all queues). The
+  // questions hold the tickets they ask about: the answer goes to those tickets,
   // whatever the page reads meanwhile.
   const [bulkDeleteIds, setBulkDeleteIds] = useState<string[] | null>(null);
+  const [rowDelete, setRowDelete] = useState<TicketSummary | null>(null);
   const [bulkClose, setBulkClose] = useState<{ body: BulkBody; withOpenSteps: number } | null>(null);
   // Ids with an in-flight restore (archived queue) — disables their row button.
   const [restoringIds, setRestoringIds] = useState<Set<string>>(new Set());
@@ -538,6 +545,7 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
   // An open question was asked over the list of its moment.
   useEffect(() => {
     setBulkDeleteIds(null);
+    setRowDelete(null);
     setBulkClose(null);
   }, [viewQuery]);
 
@@ -707,7 +715,7 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
   // offset and the keyboard focus back on the row the tech left from. After a
   // delete that row goes, and focus to the one that takes its place.
   const deletedInFocus = useRef<string | null>(null);
-  const headingRef = useRef<HTMLHeadingElement>(null);
+  const headerRef = useRef<HTMLDivElement>(null);
   const wasInFocus = useRef(inFocus);
   useIsomorphicLayoutEffect(() => {
     const left = wasInFocus.current && !inFocus;
@@ -726,7 +734,9 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
     }
     const row = rowId ? document.getElementById(queueOptionId(rowId)) : null;
     if (!row) {
-      if (deleted) headingRef.current?.focus({ preventScroll: true });
+      const heading = deleted ? headerRef.current?.querySelector('h1') : null;
+      heading?.setAttribute('tabindex', '-1');
+      heading?.focus({ preventScroll: true });
       return;
     }
     row.focus({ preventScroll: true });
@@ -913,6 +923,50 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
     }
   }, [refreshNow, t]);
 
+  // Delete one ticket from its row (tickets:manage). The next row takes its place and the keyboard focus.
+  const deleteRow = async (target: TicketSummary) => {
+    try {
+      await runAction({
+        request: () => fetchWithAuth(`/tickets/${target.id}`, { method: 'DELETE' }),
+        errorFallback: t('ticketWorkbench.delete.failed'),
+        successMessage: t('ticketWorkbench.delete.deleted'),
+        onUnauthorized: () => void navigateTo(loginPathWithNext(), { replace: true })
+      });
+    } catch (err) {
+      if (!(err instanceof ActionError)) showToast({ type: 'error', message: t('ticketWorkbench.delete.failed') });
+      return;
+    }
+    const gone = document.getElementById(queueOptionId(target.id))?.parentElement;
+    const place = ticketsRef.current.findIndex((tk) => tk.id === target.id);
+    const rest = ticketsRef.current.filter((tk) => tk.id !== target.id);
+    const next = rest[Math.min(Math.max(place, 0), rest.length - 1)] ?? null;
+    const takeFocus = gone?.contains(document.activeElement) ?? false;
+    flushSync(() => {
+      setTickets(rest);
+      setBulkSelectedIds((prev) => new Set([...prev].filter((id) => id !== target.id)));
+      if (takeFocus && next) setActiveId(next.id);
+    });
+    if (takeFocus && next) document.getElementById(queueOptionId(next.id))?.focus({ preventScroll: true });
+    refreshNow();
+  };
+
+  const myId = useAuthStore((s) => s.user?.id);
+  /** The row menu: what the person may do with this ticket, and the records it names. */
+  const rowActions = (ticket: TicketSummary): ActionMenuItem[] => {
+    const id = (action: string) => ({ id: action, testId: `ticket-row-${action}-${ticket.id}` });
+    // A merged ticket is read-only.
+    const mayChange = mayWrite && !ticket.mergedIntoTicketId;
+    return [
+      { ...id('open'), label: t('ticketQueueList.menu.open'), onSelect: () => openFocus(ticket) },
+      ...(mayChange ? [{ ...id('reply'), label: t('ticketQueueList.menu.reply'), onSelect: () => openFocusWith(ticket, 'reply') }] : []),
+      ...(mayChange && ticket.assignedTo !== myId ? [{ ...id('assign'), label: t('ticketQueueList.menu.assignToMe'), onSelect: () => void assignMe(ticket) }] : []),
+      ...(mayChange && !isClosedStatus(ticket.status) ? [{ ...id('resolve'), label: t('ticketQueueList.menu.resolve'), onSelect: () => openFocusWith(ticket, 'resolve') }] : []),
+      ...(ticket.orgName ? [{ ...id('org'), label: t('ticketQueueList.menu.openOrg', { name: ticket.orgName }), href: entityHref('org', ticket.orgId), separatorBefore: true }] : []),
+      ...(ticket.deviceId && ticket.deviceHostname ? [{ ...id('device'), label: t('ticketQueueList.menu.openDevice', { name: ticket.deviceHostname }), href: entityHref('device', ticket.deviceId) }] : []),
+      ...(canManage && !ticket.mergedIntoTicketId ? [{ ...id('delete'), label: t('ticketQueueList.menu.delete'), tone: 'destructive' as const, separatorBefore: true, onSelect: () => setRowDelete(ticket) }] : []),
+    ];
+  };
+
   // r / n / e from the board open the active ticket first; the focus view
   // finishes the action once its detail (and composer) has loaded.
   const actFromBoard = useCallback((kind: 'reply' | 'internal' | 'resolve') => {
@@ -1009,8 +1063,6 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
     />
   );
 
-  // In focus the subject is the page's one first-level heading.
-  const Heading = inFocus ? 'p' : 'h1';
   return (
     <div ref={rootRef} className="flex h-full min-h-0 flex-col" style={fillHeight ? { height: fillHeight } : undefined} data-testid="tickets-page">
       {/* Outside the board, which is hidden in focus: j/k on the board and
@@ -1018,30 +1070,36 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
           offer) are announced here. */}
       <p role="status" className="sr-only" data-testid="tickets-queue-announcer">{announcement}</p>
       <div hidden={inFocus} className="flex min-h-0 flex-1 flex-col" data-testid="tickets-triage">
-        <div className="mb-3 flex items-center justify-between gap-3">
-          {/* Under a site the queue holds only tickets with a device there, so
-              the heading names the devices, not "all of this site's tickets". */}
-          <Heading ref={headingRef} tabIndex={-1} className="text-xl font-semibold focus:outline-none" data-testid="tickets-heading">
-            {siteNamed ? t('ticketsPage.siteDevicesTitle') : t('ticketsPage.title')}
-          </Heading>
-          <div className="flex items-center gap-2">
-            {canImport && (
-              <a
-                href="/tickets/import"
-                className="inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted"
-                data-testid="tickets-import-button"
-              >
-                <Upload className="h-4 w-4" aria-hidden="true" /> {t('ticketsPage.importTickets')}
-              </a>
-            )}
-            {mayWrite && <a
-              href="/tickets/new"
-              className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-white hover:bg-primary/90"
-              data-testid="tickets-create-button"
-            >
-              <Plus className="h-4 w-4" aria-hidden="true" /> {t('ticketsPage.createTicket')}
-            </a>}
-          </div>
+        {/* Under a site the queue holds only tickets with a device there, so
+            the heading names the devices, not "all of this site's tickets".
+            In focus the subject is the page's one first-level heading. */}
+        <div ref={headerRef} className="mb-3">
+          {!inFocus && (
+            <PageHeader
+              title={siteNamed ? t('ticketsPage.siteDevicesTitle') : t('ticketsPage.title')}
+              headingTestId="tickets-heading"
+              actions={(canImport || mayWrite) && (
+                <>
+                  {canImport && (
+                    <a
+                      href="/tickets/import"
+                      className="inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted"
+                      data-testid="tickets-import-button"
+                    >
+                      <Upload className="h-4 w-4" aria-hidden="true" /> {t('ticketsPage.importTickets')}
+                    </a>
+                  )}
+                  {mayWrite && <a
+                    href="/tickets/new"
+                    className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+                    data-testid="tickets-create-button"
+                  >
+                    <Plus className="h-4 w-4" aria-hidden="true" /> {t('ticketsPage.createTicket')}
+                  </a>}
+                </>
+              )}
+            />
+          )}
         </div>
 
         {siteNamed && (
@@ -1084,6 +1142,7 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
               tab={tab}
               categories={categories}
               assignees={assignees}
+              tickets={tickets}
               config={config}
               sort={sort}
               onSort={(next) => writeHash({ sort: next })}
@@ -1098,8 +1157,8 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
           <div className="min-h-0 flex-1 overflow-y-auto" data-testid="tickets-review-pane">
             <InboundReviewQueue onTotalChange={setReviewTotal} />
           </div>
-        ) : assigneeHeld ? (
-          <AssigneeHeldState onRemove={() => bar.setFilter(withoutAssignee(filter!))} />
+        ) : heldField ? (
+          <FieldHeldState field={heldField} onRemove={() => bar.setFilter(withoutField(filter!, heldField))} />
         ) : filterHeld ? (
           <UnreadableFilterState onClear={bar.clearFilters} testId="tickets-filter-held" />
         ) : tab === 'archived' ? (
@@ -1131,7 +1190,7 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
             testId="tickets-empty"
             action={(
               <>
-                {mayWrite && <a href="/tickets/new" className="inline-flex items-center rounded-md bg-primary px-3 text-sm font-medium text-white hover:bg-primary/90" data-testid="tickets-empty-create">{t('ticketsPage.createTicket')}</a>}
+                {mayWrite && <a href="/tickets/new" className="inline-flex items-center rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground hover:bg-primary/90" data-testid="tickets-empty-create">{t('ticketsPage.createTicket')}</a>}
                 <button type="button" onClick={() => setTab('closed')} className="ml-2 rounded-md border px-3 text-sm hover:bg-muted" data-testid="tickets-empty-closed">{t('ticketsPage.empty.viewClosed')}</button>
               </>
             )}
@@ -1187,6 +1246,7 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
                   onToggleSelect={mayWrite ? toggleBulkSelect : undefined}
                   selectionOff={selectionOff}
                   hostHandlesArrowKeys
+                  rowActions={rowActions}
                 />
               </div>
               {mayWrite && bulkSelectedIds.size > 0 && (
@@ -1334,6 +1394,16 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
         variant="warning"
         dialogTestId="tickets-bulk-close-dialog"
         confirmTestId="tickets-bulk-close-confirm"
+      />
+      <ConfirmDialog
+        open={rowDelete !== null}
+        onClose={() => setRowDelete(null)}
+        onConfirm={() => { if (rowDelete) void deleteRow(rowDelete); setRowDelete(null); }}
+        title={t('ticketsPage.rowDeleteDialog.title', { number: rowDelete ? ticketDisplayNumber(rowDelete) : '' })}
+        message={t('ticketsPage.rowDeleteDialog.message', { subject: rowDelete?.subject ?? '' })}
+        confirmLabel={t('ticketWorkbench.deleteDialog.confirm')}
+        dialogTestId="tickets-row-delete-dialog"
+        confirmTestId="tickets-row-delete-confirm"
       />
       <ConfirmDialog
         open={bulkDeleteIds !== null}

@@ -105,16 +105,14 @@
     "clearFilters": "Filter zurücksetzen",
     "ariaLabel": "Ticketwarteschlange",
     "selectTicket": "Wählen Sie {{ticket}}",
-    "timeAgo": {
-      "minutes": "Vor {{count}}m",
-      "minutes_one": "Vor {{count}}m",
-      "minutes_other": "Vor {{count}}m",
-      "hours": "Vor {{count}}h",
-      "hours_one": "Vor {{count}}h",
-      "hours_other": "Vor {{count}}h",
-      "days": "Vor {{count}}d",
-      "days_one": "Vor {{count}}d",
-      "days_other": "Vor {{count}}d"
+    "menu": {
+      "open": "Ticket öffnen",
+      "reply": "Antworten",
+      "assignToMe": "Mir zuweisen",
+      "resolve": "Lösen",
+      "openOrg": "Organisation {{name}} öffnen",
+      "openDevice": "Gerät {{name}} öffnen",
+      "delete": "Ticket löschen"
     },
     "status": {
       "new": "Neu",
@@ -143,32 +141,7 @@
     "ariaLabel": "Archivierte Tickets",
     "deleted": "gelöscht {{relative}}",
     "restore": "Wiederherstellen",
-    "restoring": "Wiederherstellung…",
-    "timeAgo": {
-      "minutes": "Vor {{count}}m",
-      "minutes_one": "Vor {{count}}m",
-      "minutes_other": "Vor {{count}}m",
-      "hours": "Vor {{count}}h",
-      "hours_one": "Vor {{count}}h",
-      "hours_other": "Vor {{count}}h",
-      "days": "Vor {{count}}d",
-      "days_one": "Vor {{count}}d",
-      "days_other": "Vor {{count}}d"
-    },
-    "status": {
-      "new": "Neu",
-      "open": "Offen",
-      "pending": "Ausstehend",
-      "on_hold": "In der Warteschleife",
-      "resolved": "Gelöst",
-      "closed": "Geschlossen"
-    },
-    "priority": {
-      "urgent": "Dringend",
-      "high": "Hoch",
-      "normal": "Normal",
-      "low": "Niedrig"
-    }
+    "restoring": "Wiederherstellung…"
   },
   "ticketComposer": {
     "replyVia": {
@@ -472,10 +445,18 @@
       "description": "Ihr Filter nennt ebenfalls einen Beauftragten, deshalb wurde nichts geladen. Entfernen Sie diese Bedingung, um die Liste zu laden. Ihre anderen Filter und die Suche bleiben erhalten.",
       "remove": "Beauftragtenfilter entfernen"
     },
+    "statusHeld": {
+      "title": "Diese Registerkarte enthält keine Tickets mit diesem Status",
+      "description": "Ihr Filter nennt einen Status, den diese Registerkarte nicht auflistet, daher wurde nichts geladen. Entfernen Sie diese Bedingung, um die Liste zu laden, oder wählen Sie eine andere Registerkarte. Ihre anderen Filter und die Suche bleiben erhalten.",
+      "remove": "Statusfilter entfernen"
+    },
+    "status": "Status",
+    "device": "Gerät",
     "nameNotKnown": "{{field}}: Name nicht bekannt",
     "refused": {
       "nested": "Bedingungen für Tickets können nur mit UND und außerhalb einer Gruppe verknüpft werden",
       "twice": "Die Liste akzeptiert nur eine Bedingung für dieses Feld",
+      "statusNotInTab": "Diese Registerkarte listet keine Tickets mit diesem Status auf",
       "notHere": "Die Ticketliste kann hiernach nicht gefiltert werden"
     }
   },
@@ -592,6 +573,10 @@
       "title_other": "{{count}} Tickets löschen?",
       "message": "Dadurch werden sie aus allen Warteschlangen ausgeblendet. Ein Administrator kann sie aus dem Archiv wiederherstellen.",
       "confirm": "Tickets löschen"
+    },
+    "rowDeleteDialog": {
+      "title": "Ticket {{number}} löschen?",
+      "message": "„{{subject}}“ wird aus allen Warteschlangen ausgeblendet. Ein Administrator kann es aus der Warteschlange „Archiviert“ wiederherstellen."
     },
     "showMerged": "Zusammengeführte anzeigen",
     "shortcutsButton": "Kürzel",

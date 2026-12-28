@@ -1,7 +1,7 @@
 // The shared filter bar with what the ticket queue brings to it: the ticket's
 // own fields, with the names the page has read, and the list's sort and "Show merged".
 import '@/lib/i18n';
-import { useCallback, useMemo } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import type { TicketConfig } from '../../lib/ticketConfigApi';
@@ -10,6 +10,7 @@ import type { FilterBarProps, FilterBarState, FilterSupports } from '../shared/f
 import { FilterSelect } from '../shared/FilterSelect';
 import { FilterToggle } from '../shared/FilterToggle';
 import type { TicketPriority } from './ticketConfig';
+import TicketDeviceFilter from './TicketDeviceFilter';
 import { ticketFilterFields, ticketQuickFilters } from './ticketFilterCatalog';
 import { tabSetsAssignee } from './ticketFilterQuery';
 import { SORT_OPTIONS, isTicketSort, type Tab, type TicketSort } from './ticketsPageHash';
@@ -23,6 +24,8 @@ export interface TicketFilterBarProps {
   categories: ReadonlyArray<{ id: string; name: string; isActive?: boolean }>;
   /** null: the user list cannot be read, so no assignee is offered. */
   assignees: ReadonlyArray<{ id: string; name: string | null; email: string }> | null;
+  /** The tickets on screen: they name the device of a filter that a link brought. */
+  tickets: ReadonlyArray<{ deviceId: string | null; deviceHostname: string | null }>;
   config: TicketConfig | null;
   sort: TicketSort;
   onSort(next: TicketSort): void;
@@ -31,10 +34,12 @@ export interface TicketFilterBarProps {
 }
 
 type Named = { values: string[]; labels: Record<string, string> };
-const NAMED_FIELDS = ['category', 'assignee'];
+const NAMED_FIELDS = ['category', 'assignee', 'device'];
 
-export default function TicketFilterBar({ state, supports, tab, categories, assignees, config, sort, onSort, showMerged, onShowMerged }: TicketFilterBarProps) {
+export default function TicketFilterBar({ state, supports, tab, categories, assignees, tickets, config, sort, onSort, showMerged, onShowMerged }: TicketFilterBarProps) {
   const { t } = useTranslation('tickets');
+  // Devices are searched, not listed: a name is known once its device was chosen or stands on a ticket.
+  const [chosenDevices, setChosenDevices] = useState<Record<string, string>>({});
   const names = useMemo<Record<string, Named>>(() => ({
     category: {
       values: categories.filter((c) => c.isActive !== false).map((c) => c.id),
@@ -44,11 +49,19 @@ export default function TicketFilterBar({ state, supports, tab, categories, assi
       values: (assignees ?? []).map((u) => u.id),
       labels: Object.fromEntries((assignees ?? []).map((u) => [u.id, u.name || u.email])),
     },
-  }), [categories, assignees]);
+    device: {
+      values: [],
+      labels: { ...Object.fromEntries(tickets.flatMap((tk) => (tk.deviceId && tk.deviceHostname ? [[tk.deviceId, tk.deviceHostname]] : []))), ...chosenDevices },
+    },
+  }), [categories, assignees, tickets, chosenDevices]);
   const fields = useMemo(() => ticketFilterFields(t).map((field) => {
-    // A partner names its priorities itself.
+    // A partner names its priorities and statuses itself.
     if (field.key === 'priority') {
       const own = (v: string) => config?.priorities[v as TicketPriority]?.label ?? field.enumLabels![v]!;
+      return { ...field, enumLabels: Object.fromEntries(field.enumValues!.map((v) => [v, own(v)])) };
+    }
+    if (field.key === 'status') {
+      const own = (v: string) => config?.statuses.find((s) => s.coreStatus === v && s.isSystem)?.name ?? field.enumLabels![v]!;
       return { ...field, enumLabels: Object.fromEntries(field.enumValues!.map((v) => [v, own(v)])) };
     }
     const named = names[field.key];
@@ -69,6 +82,17 @@ export default function TicketFilterBar({ state, supports, tab, categories, assi
   );
   const conditionEditor = useCallback<NonNullable<FilterBarProps['conditionEditor']>>(
     (field, condition, onChange) => {
+      if (field.key === 'device') {
+        return (
+          <TicketDeviceFilter
+            value={String(condition.value ?? '')}
+            onChange={(id, name) => {
+              setChosenDevices((known) => ({ ...known, [id]: name }));
+              onChange({ ...condition, operator: 'equals', value: id });
+            }}
+          />
+        );
+      }
       const named = Object.hasOwn(names, field.key) ? names[field.key]! : null;
       if (!named) return undefined;
       const value = String(condition.value ?? '');

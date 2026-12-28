@@ -105,16 +105,14 @@
     "clearFilters": "Filtreleri temizle",
     "ariaLabel": "Bilet kuyruğu",
     "selectTicket": "{{ticket}} seçeneğini seçin",
-    "timeAgo": {
-      "minutes": "{{count}}m önce",
-      "minutes_one": "{{count}}m önce",
-      "minutes_other": "{{count}}m önce",
-      "hours": "{{count}}h önce",
-      "hours_one": "{{count}}h önce",
-      "hours_other": "{{count}}h önce",
-      "days": "{{count}}d önce",
-      "days_one": "{{count}}d önce",
-      "days_other": "{{count}}d önce"
+    "menu": {
+      "open": "Bileti aç",
+      "reply": "Yanıtla",
+      "assignToMe": "Bana ata",
+      "resolve": "Çöz",
+      "openOrg": "{{name}} kuruluşunu aç",
+      "openDevice": "{{name}} cihazını aç",
+      "delete": "Bileti sil"
     },
     "status": {
       "new": "Yeni",
@@ -143,32 +141,7 @@
     "ariaLabel": "Arşivlenmiş biletler",
     "deleted": "silindi {{relative}}",
     "restore": "Geri Yükle",
-    "restoring": "Geri yükleniyor…",
-    "timeAgo": {
-      "minutes": "{{count}}m önce",
-      "minutes_one": "{{count}}m önce",
-      "minutes_other": "{{count}}m önce",
-      "hours": "{{count}}h önce",
-      "hours_one": "{{count}}h önce",
-      "hours_other": "{{count}}h önce",
-      "days": "{{count}}d önce",
-      "days_one": "{{count}}d önce",
-      "days_other": "{{count}}d önce"
-    },
-    "status": {
-      "new": "Yeni",
-      "open": "Aç",
-      "pending": "Beklemede",
-      "on_hold": "Beklemede",
-      "resolved": "Çözüldü",
-      "closed": "Kapalı"
-    },
-    "priority": {
-      "urgent": "Acil",
-      "high": "Yüksek",
-      "normal": "Normal",
-      "low": "Düşük"
-    }
+    "restoring": "Geri yükleniyor…"
   },
   "ticketComposer": {
     "replyVia": {
@@ -472,10 +445,18 @@
       "description": "Filtreniz de atanan bir kişi belirtiyor, bu yüzden hiçbir şey yüklenmedi. Listeyi yüklemek için bu koşulu kaldırın. Diğer filtreleriniz ve arama korunur.",
       "remove": "Atanan filtresini kaldır"
     },
+    "statusHeld": {
+      "title": "Bu sekmede bu durumda bilet yok",
+      "description": "Filtreniz bu sekmenin listelemediği bir durumu belirtiyor, bu yüzden hiçbir şey yüklenmedi. Listeyi yüklemek için bu koşulu kaldırın veya başka bir sekme seçin. Diğer filtreleriniz ve aramanız korunur.",
+      "remove": "Durum filtresini kaldır"
+    },
+    "status": "Durum",
+    "device": "Cihaz",
     "nameNotKnown": "{{field}}: ad bilinmiyor",
     "refused": {
       "nested": "Biletlerle ilgili koşullar yalnızca VE ile ve bir grubun dışında birleştirilebilir",
       "twice": "Liste bu alanda tek bir koşul kabul eder",
+      "statusNotInTab": "Bu sekme bu durumdaki biletleri listelemez",
       "notHere": "Bilet listesi buna göre filtrelenemez"
     }
   },
@@ -592,6 +573,10 @@
       "title_other": "{{count}} bilet silinsin mi?",
       "message": "Bu, onları tüm kuyruklardan gizler; bir yönetici bunları Arşivlenmiş'ten geri yükleyebilir.",
       "confirm": "Biletleri sil"
+    },
+    "rowDeleteDialog": {
+      "title": "{{number}} numaralı bilet silinsin mi?",
+      "message": "“{{subject}}” tüm kuyruklardan gizlenir. Bir yönetici onu Arşivlendi kuyruğundan geri yükleyebilir."
     },
     "showMerged": "Birleştirilenleri göster",
     "shortcutsButton": "Kısayollar",

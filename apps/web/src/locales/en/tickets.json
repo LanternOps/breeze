@@ -105,16 +105,14 @@
     "clearFilters": "Clear filters",
     "ariaLabel": "Ticket queue",
     "selectTicket": "Select {{ticket}}",
-    "timeAgo": {
-      "minutes": "{{count}}m ago",
-      "minutes_one": "{{count}}m ago",
-      "minutes_other": "{{count}}m ago",
-      "hours": "{{count}}h ago",
-      "hours_one": "{{count}}h ago",
-      "hours_other": "{{count}}h ago",
-      "days": "{{count}}d ago",
-      "days_one": "{{count}}d ago",
-      "days_other": "{{count}}d ago"
+    "menu": {
+      "open": "Open ticket",
+      "reply": "Reply",
+      "assignToMe": "Assign to me",
+      "resolve": "Resolve",
+      "openOrg": "Open organization {{name}}",
+      "openDevice": "Open device {{name}}",
+      "delete": "Delete ticket"
     },
     "status": {
       "new": "New",
@@ -143,32 +141,7 @@
     "ariaLabel": "Archived tickets",
     "deleted": "deleted {{relative}}",
     "restore": "Restore",
-    "restoring": "Restoring…",
-    "timeAgo": {
-      "minutes": "{{count}}m ago",
-      "minutes_one": "{{count}}m ago",
-      "minutes_other": "{{count}}m ago",
-      "hours": "{{count}}h ago",
-      "hours_one": "{{count}}h ago",
-      "hours_other": "{{count}}h ago",
-      "days": "{{count}}d ago",
-      "days_one": "{{count}}d ago",
-      "days_other": "{{count}}d ago"
-    },
-    "status": {
-      "new": "New",
-      "open": "Open",
-      "pending": "Pending",
-      "on_hold": "On hold",
-      "resolved": "Resolved",
-      "closed": "Closed"
-    },
-    "priority": {
-      "urgent": "Urgent",
-      "high": "High",
-      "normal": "Normal",
-      "low": "Low"
-    }
+    "restoring": "Restoring…"
   },
   "ticketComposer": {
     "replyVia": {
@@ -472,10 +445,18 @@
       "description": "Your filter names an assignee as well, so nothing was loaded. Remove that condition to load the list. Your other filters and the search stay.",
       "remove": "Remove assignee filter"
     },
+    "statusHeld": {
+      "title": "This tab has no tickets with that status",
+      "description": "Your filter names a status that this tab does not list, so nothing was loaded. Remove that condition to load the list, or choose another tab. Your other filters and the search stay.",
+      "remove": "Remove status filter"
+    },
+    "status": "Status",
+    "device": "Device",
     "nameNotKnown": "{{field}}: name not known",
     "refused": {
       "nested": "Conditions on tickets can only be joined with AND, outside a group",
       "twice": "The list takes one condition on this field",
+      "statusNotInTab": "This tab does not list tickets with this status",
       "notHere": "The ticket list cannot be filtered by this"
     }
   },
@@ -592,6 +573,10 @@
       "title_other": "Delete {{count}} tickets?",
       "message": "This hides them from all queues; an admin can restore them from Archived.",
       "confirm": "Delete tickets"
+    },
+    "rowDeleteDialog": {
+      "title": "Delete ticket {{number}}?",
+      "message": "“{{subject}}” is hidden from all queues. An admin can restore it from the Archived queue."
     },
     "showMerged": "Show merged",
     "shortcutsButton": "Shortcuts",

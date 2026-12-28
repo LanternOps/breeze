@@ -105,16 +105,14 @@
     "clearFilters": "Limpiar filtros",
     "ariaLabel": "Cola de tickets",
     "selectTicket": "Seleccione {{ticket}}",
-    "timeAgo": {
-      "minutes": "hace {{count}}m",
-      "minutes_one": "hace {{count}}m",
-      "minutes_other": "hace {{count}}m",
-      "hours": "hace {{count}}h",
-      "hours_one": "hace {{count}}h",
-      "hours_other": "hace {{count}}h",
-      "days": "hace {{count}}d",
-      "days_one": "hace {{count}}d",
-      "days_other": "hace {{count}}d"
+    "menu": {
+      "open": "Abrir ticket",
+      "reply": "Responder",
+      "assignToMe": "Asignarme",
+      "resolve": "Resolver",
+      "openOrg": "Abrir la organización {{name}}",
+      "openDevice": "Abrir el dispositivo {{name}}",
+      "delete": "Eliminar ticket"
     },
     "status": {
       "new": "Nuevo",
@@ -143,32 +141,7 @@
     "ariaLabel": "Entradas archivadas",
     "deleted": "eliminado {{relative}}",
     "restore": "Restaurar",
-    "restoring": "Restaurando…",
-    "timeAgo": {
-      "minutes": "hace {{count}}m",
-      "minutes_one": "hace {{count}}m",
-      "minutes_other": "hace {{count}}m",
-      "hours": "hace {{count}}h",
-      "hours_one": "hace {{count}}h",
-      "hours_other": "hace {{count}}h",
-      "days": "hace {{count}}d",
-      "days_one": "hace {{count}}d",
-      "days_other": "hace {{count}}d"
-    },
-    "status": {
-      "new": "Nuevo",
-      "open": "Abierto",
-      "pending": "Pendiente",
-      "on_hold": "En espera",
-      "resolved": "Resuelto",
-      "closed": "Cerrado"
-    },
-    "priority": {
-      "urgent": "Urgente",
-      "high": "Alto",
-      "normal": "Normal",
-      "low": "Bajo"
-    }
+    "restoring": "Restaurando…"
   },
   "ticketComposer": {
     "replyVia": {
@@ -472,10 +445,18 @@
       "description": "Su filtro también indica un responsable, por lo que no se cargó nada. Quite esa condición para cargar la lista. Los demás filtros y la búsqueda se conservan.",
       "remove": "Quitar filtro de responsable"
     },
+    "statusHeld": {
+      "title": "Esta pestaña no tiene tickets con ese estado",
+      "description": "Tu filtro indica un estado que esta pestaña no muestra, por lo que no se cargó nada. Quita esa condición para cargar la lista o elige otra pestaña. Tus otros filtros y la búsqueda se conservan.",
+      "remove": "Quitar filtro de estado"
+    },
+    "status": "Estado",
+    "device": "Dispositivo",
     "nameNotKnown": "{{field}}: nombre desconocido",
     "refused": {
       "nested": "Las condiciones sobre los tickets solo se pueden unir con Y, fuera de un grupo",
       "twice": "La lista admite una sola condición en este campo",
+      "statusNotInTab": "Esta pestaña no muestra tickets con este estado",
       "notHere": "La lista de tickets no se puede filtrar por esto"
     }
   },
@@ -592,6 +573,10 @@
       "title_other": "¿Eliminar entradas {{count}}?",
       "message": "Esto los oculta de todas las colas; un administrador puede restaurarlos desde Archivados.",
       "confirm": "Eliminar entradas"
+    },
+    "rowDeleteDialog": {
+      "title": "¿Eliminar el ticket {{number}}?",
+      "message": "“{{subject}}” se oculta de todas las colas. Un administrador puede restaurarlo desde la cola Archivado."
     },
     "showMerged": "Mostrar fusionados",
     "shortcutsButton": "Atajos",

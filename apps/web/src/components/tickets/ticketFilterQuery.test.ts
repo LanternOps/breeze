@@ -31,6 +31,8 @@ describe('ticketListQuery', () => {
     [is('priority', 'high'), 'priority=high'],
     [is('category', CATEGORY), `categoryId=${CATEGORY}`],
     [is('assignee', PERSON), `assignee=${PERSON}`],
+    [is('status', 'on_hold'), 'status=on_hold'],
+    [is('device', PERSON), `deviceId=${PERSON}`],
     [is('imported', true), 'imported=true'],
     [is('wantsPerson', true), 'wantsPerson=true'],
     [is('unreadReplies', true), 'unreadReplies=true'],
@@ -91,7 +93,25 @@ describe('ticketFilterSupports', () => {
     expect(reasons(tab, all(is('assignee', PERSON)))).toEqual([]);
   });
 
+  // The endpoint lets a status replace the tab's own: the tab would show tickets it does not hold.
   it.each([
+    ['open', ['new', 'open', 'pending', 'on_hold']],
+    ['mine', ['new', 'open', 'pending', 'on_hold']],
+    ['unassigned', ['new', 'open', 'pending', 'on_hold']],
+    ['breaching', ['new', 'open', 'pending', 'on_hold']],
+    ['closed', ['resolved', 'closed']],
+    ['archived', ['new', 'open', 'pending', 'on_hold', 'resolved', 'closed']],
+  ] as const)('on %s only the statuses the tab holds can be asked for', (tab, own) => {
+    for (const status of ['new', 'open', 'pending', 'on_hold', 'resolved', 'closed']) {
+      expect(reasons(tab, all(is('status', status))), status).toEqual(
+        (own as readonly string[]).includes(status) ? [] : ['0: tickets:ticketFilters.refused.statusNotInTab'],
+      );
+    }
+  });
+
+  it.each([
+    ['a status that is not one', is('status', 'snoozed')],
+    ['a device that is no id', is('device', 'WS-01')],
     ['a value the field does not have', is('priority', 'top')],
     ['a type that is not one', is('type', 'epic')],
     ['one bad type among good ones', { field: 'type', operator: 'in', value: ['change', 'epic'] } as FilterCondition],

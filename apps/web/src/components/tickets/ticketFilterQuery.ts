@@ -4,7 +4,7 @@
 import type { FilterCondition, FilterConditionGroup } from '@breeze/shared';
 import { isAnyOf, isGroup } from '../shared/filter/filterGroup';
 import type { FilterSupports } from '../shared/filter/types';
-import type { TicketPriority } from './ticketConfig';
+import type { TicketPriority, TicketStatus } from './ticketConfig';
 import { isTicketType, type TicketType } from './ticketType';
 import { FLAG_FIELDS, isUuid, parseQueueHash, tabQuery, type LiveTab, type Tab, type TicketSort } from './ticketsPageHash';
 
@@ -12,6 +12,13 @@ type Entry = FilterConditionGroup['conditions'][number];
 type Translate = (key: string) => string;
 
 export const PRIORITY_ORDER: readonly TicketPriority[] = ['low', 'normal', 'high', 'urgent'];
+
+const OPEN_STATUSES: readonly TicketStatus[] = ['new', 'open', 'pending', 'on_hold'];
+const CLOSED_STATUSES: readonly TicketStatus[] = ['resolved', 'closed'];
+export const STATUS_ORDER: readonly TicketStatus[] = [...OPEN_STATUSES, ...CLOSED_STATUSES];
+
+/** The statuses `tab` lists. The endpoint takes a status in place of the tab's own, so the filter may not name another. */
+const statusesOn = (tab: Tab): readonly TicketStatus[] => (tab === 'closed' ? CLOSED_STATUSES : tab === 'archived' ? STATUS_ORDER : OPEN_STATUSES);
 
 const isFlag = (field: unknown): boolean => (FLAG_FIELDS as readonly unknown[]).includes(field);
 
@@ -24,7 +31,8 @@ function isSendable({ field, operator, value }: FilterCondition): boolean {
   if (operator !== 'equals') return false;
   if (field === 'type') return isTicketType(value);
   if (field === 'priority') return (PRIORITY_ORDER as readonly unknown[]).includes(value);
-  if (field === 'category' || field === 'assignee') return typeof value === 'string' && isUuid(value);
+  if (field === 'status') return (STATUS_ORDER as readonly unknown[]).includes(value);
+  if (field === 'category' || field === 'assignee' || field === 'device') return typeof value === 'string' && isUuid(value);
   // A picker of fixed values asks with the text; `normalizeTicketFilter` makes it a yes.
   return isFlag(field) && (value === true || value === 'true');
 }
@@ -43,6 +51,7 @@ export function ticketFilterSupports(t: Translate, tab: Tab): FilterSupports {
         seen.add(entry.field);
         if (!isSendable(entry)) refuse(path, t('tickets:ticketFilters.refused.notHere'));
         else if (entry.field === 'assignee' && tabSetsAssignee(tab)) refuse(path, t('tickets:ticketsPage.assigneeLockedTitle'));
+        else if (entry.field === 'status' && !(statusesOn(tab) as readonly unknown[]).includes(entry.value)) refuse(path, t('tickets:ticketFilters.refused.statusNotInTab'));
       }
     };
     filter.conditions.forEach((entry, i) => walk(entry, [i], isAnyOf(filter)));
@@ -57,10 +66,10 @@ export function normalizeTicketFilter(filter: FilterConditionGroup | null): Filt
   return { ...filter, conditions };
 }
 
-/** The filter without its conditions on the assignee; the rest stays as it is. */
-export function withoutAssignee(filter: FilterConditionGroup): FilterConditionGroup | null {
+/** The filter without its conditions on `field`; the rest stays as it is. */
+export function withoutField(filter: FilterConditionGroup, field: string): FilterConditionGroup | null {
   if (isAnyOf(filter)) return filter;
-  const conditions = filter.conditions.filter((entry) => isGroup(entry) || entry.field !== 'assignee');
+  const conditions = filter.conditions.filter((entry) => isGroup(entry) || entry.field !== field);
   return conditions.length > 0 ? { ...filter, conditions } : null;
 }
 
@@ -87,10 +96,12 @@ export function ticketListQuery({ tab, filter, search, sort, showMerged, siteId 
     for (const { value } of conditionOn(filter, field)) params.set(param, String(value));
   };
   if (search) params.set('search', search);
+  send('status', 'status');
   send('priority', 'priority');
   send('categoryId', 'category');
   send('ticketType', 'type');
   send('assignee', 'assignee');
+  send('deviceId', 'device');
   // 'triage' is the server default, so it's omitted, which also lets the
   // closed tab keep its tabQuery() sort=newest until the user picks a sort.
   if (sort !== 'triage') params.set('sort', sort);
