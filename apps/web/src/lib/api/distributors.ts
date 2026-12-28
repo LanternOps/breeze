@@ -220,6 +220,8 @@ export interface Pax8ImportItem {
    *  from a quote). Omitted → the partner currency. */
   sellCurrency?: string;
   costBasis: number | null;
+  /** Omitted → taxable. Counts for an item that is new in the catalog only. */
+  taxable?: boolean;
 }
 
 export interface Pax8ImportProduct {

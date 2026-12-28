@@ -5,6 +5,7 @@ import { runAction, handleActionError, ActionError } from '../../lib/runAction';
 import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authScope';
 import { usePermissions } from '../../lib/permissions';
+import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { showToast } from '../shared/Toast';
 import { useTranslation } from 'react-i18next';
 import { GMAIL_INBOUND_MODIFY_SCOPES } from '@breeze/shared';
@@ -243,14 +244,17 @@ function GmailMailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean
   const [address, setAddress] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [busy, setBusy] = useState(false);
+  // The mailbox the question is about, also when the list is read again.
+  const [disconnecting, setDisconnecting] = useState<GmailMailboxConnectionDTO | null>(null);
   useUnsavedForm(address.trim() !== '' || displayName.trim() !== '');
 
   const onUnauthorized = useCallback(() => {
     navigateTo(loginPathWithNext());
   }, []);
 
-  const refresh = useCallback(async () => {
-    setLoading(true);
+  // `quiet` keeps the list on screen, and with it what is typed in a row.
+  const refresh = useCallback(async (quiet = false) => {
+    if (!quiet) setLoading(true);
     setLoadError(false);
     try {
       const res = await fetchWithAuth('/tickets/mailbox/connections');
@@ -365,7 +369,8 @@ function GmailMailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean
           successMessage: t('gmailMailbox.disconnected'),
           onUnauthorized,
         });
-        await refresh();
+        setDisconnecting(null);
+        await refresh(true);
       } catch (err) {
         if (!(err instanceof ActionError)) handleActionError(err, t('gmailMailbox.disconnectFailed'));
       } finally {
@@ -477,7 +482,7 @@ function GmailMailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean
                     data-testid="gmail-disconnect"
                     disabled={busy}
                     className="text-sm text-destructive hover:underline disabled:opacity-50"
-                    onClick={() => handleDisconnect(c.id)}
+                    onClick={() => setDisconnecting(c)}
                   >
                     {t('gmailMailbox.disconnect')}
                   </button>
@@ -547,6 +552,17 @@ function GmailMailboxCardContent({ canAdminMailbox }: { canAdminMailbox: boolean
           </button>
         </div>
       ) : null}
+      <ConfirmDialog
+        open={disconnecting !== null}
+        onClose={() => { if (!busy) setDisconnecting(null); }}
+        onConfirm={() => { if (disconnecting) void handleDisconnect(disconnecting.id); }}
+        title={t('gmailMailbox.disconnectTitle')}
+        message={t('gmailMailbox.disconnectMessage', { address: disconnecting?.mailboxAddress })}
+        confirmLabel={t('gmailMailbox.disconnect')}
+        isLoading={busy}
+        confirmTestId="gmail-disconnect-confirm"
+        dialogTestId="gmail-disconnect-dialog"
+      />
     </section>
   );
 }
