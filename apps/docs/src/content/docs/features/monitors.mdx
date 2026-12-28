@@ -252,6 +252,11 @@ built-ins it does nothing until you attach it.
   most 50 per batch. The alert can therefore arrive some minutes after the burst
   starts, and the count in it can be lower than the real number. During a long
   attack the batches fall behind, so the alert can clear before the attack ends.
+- **On a busy server the alert may never fire.** The agent reads the oldest events
+  first and can be up to 24 hours behind. On a server that already gets more than
+  about 200 collected Security events an hour, new failed logons are older than the
+  60 minute window when they arrive, so they are not counted. An RDS gateway that is
+  open to the internet is the likely case. Do not rely on this monitor alone there.
 - The alert shows the count, not the source address or account. Open the device's
   event log to see the messages.
 - Raise the threshold on servers where many failed logons are normal.
