@@ -11,8 +11,9 @@ on:
   schedule:
     - cron: '0 6 * * *'
 
+# The daily run gets its own group, so a merge to main never cancels it.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}${{ github.event_name == 'schedule' && '-daily' || '' }}
   cancel-in-progress: true
 
 env:

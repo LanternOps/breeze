@@ -23,7 +23,7 @@ const qb = (run) => `${String(run).padStart(8, '0')}${'b'.repeat(32)}`;
 const sha = (run) => `${String(run).padStart(8, '0')}${'a'.repeat(32)}`;
 const s = (over = {}) => {
   const run = over.run ?? runN++;
-  return { runner: 'vitest-web', id: ID, file: FILE, kind: 'fail_pass', run, attempt: 1, job: 'Test Web (shard 3/4)', pr: 11312, event: 'pull_request', sha: sha(run), at: day('2026-11-13'), queueBase: qb(run), ...over };
+  return { runner: 'vitest-web', id: ID, file: FILE, kind: 'fail_pass', run, attempt: 1, job: 'Test Web (shard 3/6)', pr: 11312, event: 'pull_request', sha: sha(run), at: day('2026-11-13'), queueBase: qb(run), ...over };
 };
 const record = (sightings, over = {}) => ({ runner: 'vitest-web', id: ID, file: FILE, issue: 900, quarantine_days: 0, sightings, ...over });
 // Three sightings in 7 days, two PRs, one in the merge queue: an add.

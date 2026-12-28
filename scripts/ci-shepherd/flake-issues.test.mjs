@@ -29,7 +29,7 @@ const sighting = (over = {}) => ({
   kind: 'fail_pass',
   run: 1,
   attempt: 1,
-  job: 'Test Web (shard 3/4)',
+  job: 'Test Web (shard 3/6)',
   pr: 11312,
   event: 'merge_group',
   // Its own commit and queue chain per run unless a test says otherwise.
@@ -290,7 +290,7 @@ test('a fork sighting never reaches an issue', async () => {
   const env = setup();
   const facts = (run, headRepo) => ({
     run: { id: run, attempt: 1, headRepo, event: 'pull_request', pr: 5, headSha: 'f'.repeat(40), updatedAt: iso(NOW - H) },
-    jobs: [{ name: 'Test Web (shard 3/4)', runner: 'vitest', label: 'web-3', completedAt: iso(NOW - H), report: { schema: 2, flaky: [ID], first: { failures: [ID] }, second: { failures: [] } } }],
+    jobs: [{ name: 'Test Web (shard 3/6)', runner: 'vitest', label: 'web-3', completedAt: iso(NOW - H), report: { schema: 2, flaky: [ID], first: { failures: [ID] }, second: { failures: [] } } }],
   });
   const fromForks = [...ingestRun(facts(1, 'someone/breeze'), { repo: REPO, repoRoot: REPO_ROOT, changed: new Set() }), ...ingestRun(facts(2, 'other/breeze'), { repo: REPO, repoRoot: REPO_ROOT, changed: new Set() })];
   assert.deepEqual(fromForks, []);

@@ -923,6 +923,30 @@ test('ci.yml: every retry-shard job has a timeout and passes --budget-minutes = 
   }
 });
 
+// Without its own limit a job inherits GitHub's 360 minutes. A checkout that hung
+// in the merge queue held every entry behind it for 52 minutes (2026-12-28).
+test('ci.yml: every job has a time limit of at most 65 minutes', () => {
+  const jobs = [...ciJobs()];
+  assert.ok(jobs.length >= 50, `parsed only ${jobs.length} jobs`);
+  const limit = ([, body]) => Number(/^ {4}timeout-minutes: (\d+)$/m.exec(body)?.[1] ?? 360);
+  assert.deepEqual(jobs.filter((job) => limit(job) > 65).map(([name]) => name), []);
+});
+
+// The cause of those hangs: `git fetch` waits without end on a connection that has
+// gone silent. actions/checkout passes the workflow env to git, and git then gives
+// up on a transfer slower than LIMIT bytes/s for TIME seconds; checkout tries three
+// times. All three must fit in the shortest job limit, or the retry never helps.
+test('ci.yml: git gives up on a silent transfer soon enough for checkout to retry', () => {
+  const env = /^env:\n((?: {2}.*\n)+)/m.exec(ciYml)[1];
+  const value = (name) => Number(new RegExp(`^ {2}${name}: '(\\d+)'$`, 'm').exec(env)?.[1]);
+  assert.equal(value('GIT_HTTP_LOW_SPEED_LIMIT'), 1000);
+  const seconds = value('GIT_HTTP_LOW_SPEED_TIME');
+  assert.ok(seconds >= 60, `${seconds} s could abort a healthy but slow start`);
+  const shortest = Math.min(...[...ciJobs().values()].map((body) => Number(/^ {4}timeout-minutes: (\d+)$/m.exec(body)?.[1] ?? 360)));
+  const MAX_RETRY_WAIT = 20;
+  assert.ok(3 * seconds + 2 * MAX_RETRY_WAIT < shortest * 60, `three attempts of ${seconds} s do not fit in ${shortest} min`);
+});
+
 test('ci.yml: agent race shards start the slow packages first and together cover the entire module', () => {
   const body = ciJobs().get('test-agent-race');
   const run = body.match(/^ +run: CGO_ENABLED=1 .*retry-shard\.mjs .* -- (go test .+)$/m);
