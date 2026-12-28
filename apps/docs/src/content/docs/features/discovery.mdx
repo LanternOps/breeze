@@ -359,17 +359,17 @@ A manually-added asset is a real discovered-asset row (`source: manual`) — it 
 **Monitoring hand-off.** After creating a `website` or `service` asset, the form offers to add an HTTP check right away, pre-targeted at the URL you entered — see [Results and Response Times](/features/network-monitors/#results-and-response-times) for what HTTP checks report. You can always add monitoring later from the asset's detail page instead.
 
 
-### Network Device Detail Page
+### Network Asset Detail Page
 
 Clicking a network-discovered device in the unified **Devices** list opens a dedicated detail page (`/devices/network/:id`) instead of a popup. The page has breadcrumbs back to **Devices** and a working back button, so you can navigate in and out without losing your place.
 
-The page has two tabs — **Overview** (identity, IP/MAC, manufacturer/model, SNMP data, ping, open ports) and **Monitoring** (poll configuration, OIDs, and history). The selected tab is reflected in the URL hash (e.g. `#monitoring`), so you can bookmark or share a link directly to a specific tab.
+The page has two tabs — **Overview** (identity, IP/MAC, manufacturer/model, SNMP data, ping, open ports) and **Monitoring** (poll configuration, OIDs, and history). The selected tab is reflected in the URL hash (e.g. `#monitoring`), so you can bookmark or share a link directly to a specific tab. The time range and the values you choose in the history charts are kept in the address too, so a reload or a shared link shows the same charts.
 
-From the **Overview** tab you can override the auto-detected device type using the **Asset Type** dropdown. If a device's type was set manually, a **Reset to auto-detected** link appears so you can revert to the type the scan originally detected.
+From the **Overview** tab you can override the auto-detected asset type using the **Asset type** dropdown. If the type was set manually, a **Reset to auto-detected** link appears so you can revert to the type the scan originally detected.
 
-**Reachability header.** The header always shows a reachability badge, never a bare "Online" — it names both the state and where that state came from: **Responding**, **Not responding**, or **Unverified**, followed by the source (**Network check**, **Probe**, **Scan**, **UniFi**, or **SNMP**) and how long ago, e.g. "Responding · Network check 2m ago." If nothing has ever reported on the device, it shows **"Nothing has reported on this device."** A **Check now** button triggers an on-demand probe.
+**Reachability header.** The header always shows a reachability badge, never a bare "Online" — it names both the state and where that state came from: **Responding**, **Not responding**, or **Unverified**, followed by the source (**Network check**, **Probe**, **Scan**, **UniFi**, or **SNMP**) and how long ago, e.g. "Responding · Network check 2m ago." If nothing has ever reported on the device, it shows **"Nothing has reported on this asset."** A **Check now** button triggers an on-demand probe.
 
-**Health and Reachability cards.** The **Reachability** card breaks the headline status down by source, with its own detail line per check type. A stat strip below it shows **Reachability**, **Last poll**, and a device-type-specific slot (for example **Lowest supply** for a printer, or **Ports up** for a switch). A **Device health** or **Printer health** card (depending on the detected device type) surfaces the metrics most relevant to that device type, with a **View all N OIDs** link into the full collection and a **Choose a template** prompt if no SNMP template is assigned yet.
+**Health and Reachability cards.** The **Reachability** card breaks the headline status down by source, with its own detail line per check type. A stat strip below it shows **Reachability**, **Last poll**, and a device-type-specific slot (for example **Lowest supply** for a printer, or **Ports up** for a switch). An **Asset health** or **Printer health** card (depending on the detected device type) surfaces the metrics most relevant to that device type, with a **View all N OIDs** link into the full collection and a **Choose a template** prompt if no SNMP template is assigned yet.
 
 **Monitoring tab.** The Monitoring tab shows a poll configuration summary, an OID table, and metric history charts. Each row in the OID table reports its own state: **Collecting**, **Unsupported**, **Stale**, or **Never polled**. A failed poll always says why — for example, an OID the device doesn't support reports the exact code it returned; a table value that needs a newer agent says so explicitly ("update the agent on the bridging device"); a walk that hit its row limit is marked **Partial**. The poll configuration summary itself reports overall collection status as **Polling**, **Failing**, **No template**, **No agent in site**, **Asset moved**, **Never polled**, or **Paused**.
 
@@ -402,7 +402,7 @@ Content-Type: application/json
 
 The discovery asset list also supports filtering by linked device (`linkedDeviceId`).
 
-In the console, the **Assets** tab can be searched by name, IP address or MAC address. A click on an asset opens its page; **View details** in the row menu opens a short read-only view instead.
+In the console, the **Assets** tab can be searched by name, IP address or MAC address, and sorted with a click on a column heading. On a narrow window, where columns fold away, **Sort by** above the list shows and changes the order. A click on an asset opens its page; **View details** in the row menu opens a short read-only view instead.
 
 Scan jobs and discovered assets show the details of the discovery profile that produced them (its name, and its schedule for reachability) only while that profile belongs to the same organization and site as the job or asset. The suggested bridge device on an asset's detail view must likewise be in the asset's site. If a profile or a scanning device is later moved to another site, older jobs and assets stop showing its details instead of showing details from the other site.
 
@@ -410,7 +410,7 @@ A scan that is still queued when its profile is moved to another site is not sen
 
 ### Connecting to a discovered device's web UI
 
-Opening a LAN device's built-in web interface (router admin page, NAS panel, printer UI, switch management port, etc.) is done from the network device detail page: find the open web port and click **Open Web UI**. In the discovered assets list, a row has the same button when the network scan found a web page on that asset. **Fleet → Network → Assets** and the printer list do not know the pages, so there the button is on each row with an address, and tells you after you click if no web page was found. The proxied request rides an online agent on the same network — no VPN, firewall rules, or port forwarding required. See [Network Proxy](/features/remote-access/#network-proxy) in the Remote Access docs for the full workflow, allowlist configuration, session lifetime, and security model.
+Opening a LAN device's built-in web interface (router admin page, NAS panel, printer UI, switch management port, etc.) is done from the network device detail page: find the open web port and click **Open Web UI**. In the discovered assets list, a row has the same button when the network scan found a web page on that asset. **Fleet → Network → Assets** and the printer list do not know the pages, so there the button is on each row with an address, and tells you after you click if no web page was found. The proxied request rides an online agent on the same network — no VPN, firewall rules, or port forwarding required. The panel lists the online agents of the asset's site; when a site has more than the list holds, the panel says how many are listed, and you can type a name to find another. See [Network Proxy](/features/remote-access/#network-proxy) in the Remote Access docs for the full workflow, allowlist configuration, session lifetime, and security model.
 
 ### Approving and Dismissing Assets
 
@@ -466,14 +466,14 @@ Network alerting is off by default. In the profile's create/edit form, open the 
 
 | Setting | Fires when |
 |---|---|
-| New devices | A device this profile hasn't seen before shows up in a scan |
-| Disappeared devices | A device this profile previously saw no longer responds |
-| Changed devices | A known device's MAC address changes |
+| New assets | A device this profile hasn't seen before shows up in a scan |
+| Disappeared assets | A device this profile previously saw no longer responds |
+| Changed assets | A known device's MAC address changes |
 
 **Retain change log (days)** sets how long detected-change records are kept before they're pruned (1-365, default 90).
 
 <Aside type="note">
-  A newly-discovered device that matches a known guest entry is auto-approved and never triggers a "new device" alert, and a dismissed asset never alerts on any setting.
+  A newly-discovered device that matches a known guest entry is auto-approved and never triggers a "new asset" alert, and a dismissed asset never alerts on any setting.
 </Aside>
 
 ### Viewing detected changes

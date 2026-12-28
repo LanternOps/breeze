@@ -3521,13 +3521,13 @@
     "confirmUnlinkMessage": "Der Discovery-Eintrag und das verwaltete Gerät werden danach als separate Einträge angezeigt. Die automatische Verknüpfung bleibt für dieses Gerät deaktiviert, bis Sie es erneut verknüpfen.",
     "connecting": "Verbindung wird hergestellt",
     "emptyPorts": "Beim letzten Scan wurden keine offenen Ports gefunden.",
-    "emptySnmp": "Es wurden keine SNMP-Daten erfasst – das Gerät hat möglicherweise nicht reagiert oder SNMP wurde nicht geprüft. Überprüfen Sie, ob die SNMP-Methode aktiviert ist und der Community-String im Erkennungsprofil festgelegt ist.",
+    "emptySnmp": "Es wurden keine SNMP-Daten erfasst – das Asset hat möglicherweise nicht reagiert oder SNMP wurde nicht geprüft. Überprüfen Sie, ob die SNMP-Methode aktiviert ist und der Community-String im Erkennungsprofil festgelegt ist.",
     "errors": {
       "unexpected": "Etwas ist schiefgelaufen. Bitte versuchen Sie es erneut.",
-      "load": "Das Netzwerkgerät konnte nicht geladen werden. Überprüfen Sie Ihre Verbindung und versuchen Sie es erneut.",
-      "malformed": "Der Server hat eine unerwartete Antwort für dieses Netzwerkgerät zurückgegeben. Versuchen Sie es erneut, und wenden Sie sich an den Support, falls das Problem weiterhin auftritt.",
-      "notFound": "Netzwerkgerät nicht gefunden",
-      "monitoringLoad": "Die Überwachungsdaten dieses Geräts konnten nicht geladen werden. Versuchen Sie es erneut.",
+      "load": "Das Netzwerk-Asset konnte nicht geladen werden. Überprüfen Sie Ihre Verbindung und versuchen Sie es erneut.",
+      "malformed": "Der Server hat eine unerwartete Antwort für dieses Netzwerk-Asset zurückgegeben. Versuchen Sie es erneut, und wenden Sie sich an den Support, falls das Problem weiterhin auftritt.",
+      "notFound": "Netzwerk-Asset nicht gefunden",
+      "monitoringLoad": "Die Überwachungsdaten dieses Assets konnten nicht geladen werden. Versuchen Sie es erneut.",
       "checksLoad": "Netzwerkprüfungen konnten nicht geladen werden.",
       "thresholdsLoad": "Schwellenwertalarme konnten nicht geladen werden.",
       "templateLoad": "Die SNMP-Vorlage konnte nicht geladen werden."
@@ -3554,7 +3554,7 @@
       "ipAddress": "IP-Adresse",
       "macAddress": "MAC-Adresse",
       "nicVendor": "Netzwerkkartenhersteller",
-      "nicVendorHint": "Der für die MAC-Adresse registrierte Hersteller. Er weicht vom Gerätehersteller ab, wenn die Netzwerkkarte von einem anderen Hersteller stammt.",
+      "nicVendorHint": "Der für die MAC-Adresse registrierte Hersteller. Er weicht vom Hersteller des Assets ab, wenn die Netzwerkkarte von einem anderen Hersteller stammt.",
       "site": "Standort",
       "sysObjectId": "sysObjectID (Rohwert)",
       "legacyScanVerdict": "Ergebnis des letzten Scans",
@@ -3567,26 +3567,26 @@
     "goBack": "Zurück",
     "live": {
       "webUiOpened": "Web-Oberfläche in neuem Tab geöffnet",
-      "refreshed": "Gerätedetails aktualisiert"
+      "refreshed": "Asset-Details aktualisiert"
     },
-    "loading": "Netzwerkgerät wird geladen...",
+    "loading": "Netzwerk-Asset wird geladen...",
     "manuallySet": "Manuell eingestellt",
     "manuallySetWithDetected": "Manuell eingestellt · Scan erkannt {{type}}",
-    "networkDevice": "Netzwerkgerät",
+    "networkDevice": "Netzwerk-Asset",
     "notConfigured": "Nicht konfiguriert",
     "notLinked": "Noch nicht mit einem verwalteten Gerät verknüpft.",
     "openWebUi": "Web-UI öffnen",
     "webPages": {
-      "none": "Auf diesem Gerät wurde keine Webseite gefunden",
-      "unchecked": "Dieses Gerät wurde noch nicht auf Webseiten geprüft",
+      "none": "Auf diesem Asset wurde keine Webseite gefunden",
+      "unchecked": "Dieses Asset wurde noch nicht auf Webseiten geprüft",
       "notConfirmed": "Der Scan hat nicht geprüft, ob auf diesem Port eine Webseite antwortet.",
-      "notVerified": "Das Zertifikat dieses Geräts konnte für diese Adresse nicht überprüft werden. Aktivieren Sie zum Verbinden das Kontrollkästchen unten.",
+      "notVerified": "Das Zertifikat dieses Assets konnte für diese Adresse nicht überprüft werden. Aktivieren Sie zum Verbinden das Kontrollkästchen unten.",
       "otherPort": "Anderer Port",
       "otherPortHint": "Webseite auf einem Port öffnen, den der Scan nicht abdeckt"
     },
     "ports": {
       "insecure": "Unverschlüsselt",
-      "insecureHint": "Dieser Dienst überträgt Anmeldedaten im Klartext. Deaktivieren Sie ihn nach Möglichkeit auf dem Gerät.",
+      "insecureHint": "Dieser Dienst überträgt Anmeldedaten im Klartext. Deaktivieren Sie ihn nach Möglichkeit auf dem Asset.",
       "kind": {
         "mgmt": "Verwaltung",
         "remote": "Fernzugriff",
@@ -3601,6 +3601,13 @@
       "mfaRequired": "Für den Fernzugriff ist eine Zwei-Faktor-Authentifizierung erforderlich. Aktivieren Sie sie in Ihrem Profil und versuchen Sie es erneut.",
       "noOnlineAgent": "Im Moment kann kein Online-Agent {{ip}} erreichen. Bringen Sie einen Agenten in diesem Netzwerk online und versuchen Sie es erneut.",
       "agentListFailed": "Die Liste der Agenten konnte nicht geladen werden. Erneut versuchen."
+    },
+    "agents": {
+      "more": "{{listed}} von {{total}} Agenten, die online sind, werden aufgelistet. Geben Sie einen Namen ein, um einen anderen zu finden.",
+      "searchFailed": "Die übrigen Agenten konnten nicht durchsucht werden. Geben Sie den Namen erneut ein.",
+      "noMatch": "Kein einzelner Agent, der online ist, hat diesen Namen. Geben Sie den vollständigen Namen oder den Hostnamen ein.",
+      "searching": "Die übrigen Agenten werden durchsucht …",
+      "moreMatch": "Es passen mehr Agenten, als aufgelistet werden können. Geben Sie den vollständigen Hostnamen ein."
     },
     "resetToAutoDetected": "Auf „Automatisch erkannt“ zurücksetzen",
     "sections": {
@@ -3618,7 +3625,7 @@
       "networkChecks": "Netzwerkprüfungen",
       "thresholds": "SNMP-Schwellenwertalarme",
       "history": "Verlauf",
-      "deviceHealth": "Gerätezustand"
+      "deviceHealth": "Asset-Zustand"
     },
     "stats": {
       "asOf": "Stand: {{time}}",
@@ -3633,11 +3640,11 @@
       "checkNow": "Jetzt prüfen",
       "checking": "Wird geprüft…",
       "errors": {
-        "noAgentInSite": "Kein Agent an diesem Standort ist online und kann das Gerät erreichen. Bringen Sie hier einen Agenten online und versuchen Sie es erneut.",
-        "inFlight": "Für dieses Gerät läuft bereits eine Prüfung.",
-        "noIp": "Dieses Gerät hat keine IP-Adresse, die geprüft werden kann.",
+        "noAgentInSite": "Kein Agent an diesem Standort ist online und kann das Asset erreichen. Bringen Sie hier einen Agenten online und versuchen Sie es erneut.",
+        "inFlight": "Für dieses Asset läuft bereits eine Prüfung.",
+        "noIp": "Dieses Asset hat keine IP-Adresse, die geprüft werden kann.",
         "timedOut": "Der Agent hat nicht innerhalb einer Minute geantwortet. Möglicherweise ist er offline oder beschäftigt.",
-        "unknown": "Dieses Gerät konnte gerade nicht geprüft werden.",
+        "unknown": "Dieses Asset konnte gerade nicht geprüft werden.",
         "noSite": "Dieses Asset ist keinem Standort zugewiesen. Weisen Sie es einem Standort zu und versuchen Sie es erneut.",
         "refreshFailed": "Gespeichert, aber die Seite konnte das Ergebnis nicht lesen. Laden Sie die Seite neu."
       }
@@ -3648,10 +3655,10 @@
     },
     "toasts": {
       "proxyConnectFailed": "Web-UI konnte nicht geöffnet werden",
-      "typeReset": "Gerätetyp auf automatisch erkannt zurückgesetzt",
-      "typeResetFailed": "Gerätetyp konnte nicht zurückgesetzt werden",
-      "typeUpdateFailed": "Gerätetyp konnte nicht aktualisiert werden",
-      "typeUpdated": "Gerätetyp aktualisiert",
+      "typeReset": "Asset-Typ auf automatisch erkannt zurückgesetzt",
+      "typeResetFailed": "Asset-Typ konnte nicht zurückgesetzt werden",
+      "typeUpdateFailed": "Asset-Typ konnte nicht aktualisiert werden",
+      "typeUpdated": "Asset-Typ aktualisiert",
       "unlinkFailed": "Gerät konnte nicht getrennt werden",
       "unlinked": "Gerät getrennt",
       "linked": "Gerät verknüpft",
@@ -3659,7 +3666,7 @@
     },
     "unlink": "Verknüpfung aufheben",
     "unlinking": "Verknüpfung wird aufgehoben…",
-    "autoLinkSuppressed": "Die automatische Verknüpfung ist für dieses Gerät deaktiviert, weil es manuell getrennt wurde. Verknüpfen Sie es manuell, um sie wieder zu aktivieren.",
+    "autoLinkSuppressed": "Die automatische Verknüpfung ist für dieses Asset deaktiviert, weil es manuell getrennt wurde. Verknüpfen Sie es manuell, um sie wieder zu aktivieren.",
     "linkManually": "Manuell verknüpfen…",
     "linkManuallySelectDevice": "Gerät auswählen",
     "linkManuallyLinking": "Wird verknüpft…",
@@ -3698,10 +3705,10 @@
       "identity": {
         "description": "Legen Sie fest, wie dieses Asset identifiziert wird.",
         "displayName": "Anzeigename",
-        "type": "Gerätetyp",
+        "type": "Asset-Typ",
         "typeFixed": "Dieser gespeicherte Typ kann nicht erneut ausgewählt werden. Sie können einen anderen Typ wählen.",
         "typeDetected": "Erkannt: {{type}}",
-        "typeConsequence": "Ändert die vorgeschlagene SNMP-Vorlage und die Geräteansicht.",
+        "typeConsequence": "Ändert die vorgeschlagene SNMP-Vorlage und die Asset-Ansicht.",
         "resetToDetected": "Auf erkannten Typ zurücksetzen",
         "tags": "Schlagwörter",
         "tagsHint": "Schlagwörter durch Kommas trennen.",
@@ -3791,7 +3798,7 @@
         "approve": "Genehmigen",
         "dismiss": "Verwerfen",
         "deleteTitle": "Asset löschen",
-        "deleteDescription": "Entfernt das Asset und alle dafür erfassten Daten. Wenn sich das Gerät weiterhin im Netzwerk befindet, wird es bei der nächsten Erkennung erneut erstellt.",
+        "deleteDescription": "Entfernt das Asset und alle dafür erfassten Daten. Wenn sich das Asset weiterhin im Netzwerk befindet, wird es bei der nächsten Erkennung erneut erstellt.",
         "deleteAsset": "Asset löschen",
         "deleteConfirmTitle": "Dieses Asset löschen?",
         "deleteConfirmMessage": "„{{name}}“ und alle unten aufgeführten Daten werden entfernt. Dies kann nicht rückgängig gemacht werden.",
@@ -3868,12 +3875,12 @@
           "never_polled": "Noch nie abgefragt"
         },
         "snmpFailures": "{{count}} aufeinanderfolgende Fehler",
-        "snmpNote": "Ein SNMP-Fehler kann den vermittelnden Agenten statt des Geräts betreffen — Fehler werden beim Versand der Abfrage gezählt.",
+        "snmpNote": "Ein SNMP-Fehler kann den vermittelnden Agenten statt des Assets betreffen — Fehler werden beim Versand der Abfrage gezählt.",
         "scan": {
           "seen": "Gesehen",
           "missed": "Nicht gesehen"
         },
-        "emptyTitle": "Für dieses Gerät liegen keine Meldungen vor",
+        "emptyTitle": "Für dieses Asset liegen keine Meldungen vor",
         "emptyDescription": "Bisher hat weder ein Scan noch eine Prüfung, Abfrage oder manuelle Erreichbarkeitsprüfung eine Beobachtung geliefert."
       }
     },
@@ -3906,18 +3913,18 @@
       },
       "unknownNeedsAgentUpdate": "Diese Agent-Version kann keine Tabellenwerte lesen — aktualisieren Sie den Agent auf dem Vermittlungsgerät.",
       "partialRows": "Unvollständig — die Tabellenabfrage hat ihr Zeilenlimit erreicht.",
-      "unsupportedWithCode": "Das Gerät hat mit {{code}} geantwortet — diese OID ist darauf nicht implementiert."
+      "unsupportedWithCode": "Das Asset hat mit {{code}} geantwortet — diese OID ist darauf nicht implementiert."
     },
     "health": {
       "empty": {
         "title": "Es wird noch nichts überwacht",
         "titleWithCheck": "Keine SNMP-Integritätsdaten",
-        "descriptionWithCheck": "Für dieses Gerät ist eine Netzwerkprüfung aktiv, daher wird die Erreichbarkeit weiterhin erfasst. Aktivieren Sie SNMP, um zusätzlich Integritätsdaten zu erfassen.",
+        "descriptionWithCheck": "Für dieses Asset ist eine Netzwerkprüfung aktiv, daher wird die Erreichbarkeit weiterhin erfasst. Aktivieren Sie SNMP, um zusätzlich Integritätsdaten zu erfassen.",
         "action": "Überwachung einrichten",
         "benefit": {
           "printer": "Aktivieren Sie SNMP, um Toner- und Tintenstände, Papierfächer, Seitenzähler und Druckerfehler anzuzeigen.",
           "switch": "Aktivieren Sie SNMP, um Schnittstellenstatus, Durchsatz pro Port und Betriebszeit anzuzeigen.",
-          "generic": "Aktivieren Sie SNMP, um Zustandsdaten dieses Geräts zu erfassen, oder fügen Sie eine Ping- oder Portprüfung hinzu."
+          "generic": "Aktivieren Sie SNMP, um Zustandsdaten dieses Assets zu erfassen, oder fügen Sie eine Ping- oder Portprüfung hinzu."
         }
       },
       "noTemplate": "SNMP ist aktiviert, aber es ist keine Vorlage zugewiesen — daher wird nichts abgefragt.",
@@ -3988,8 +3995,8 @@
       "everyHours": "alle {{count}} Std."
     },
     "checks": {
-      "emptyTitle": "Keine Netzwerkprüfungen für dieses Gerät",
-      "emptyDescription": "Eine Ping- oder Portprüfung ermittelt die Erreichbarkeit dieses Geräts unabhängig vom Erkennungsscan.",
+      "emptyTitle": "Keine Netzwerkprüfungen für dieses Asset",
+      "emptyDescription": "Eine Ping- oder Portprüfung ermittelt die Erreichbarkeit dieses Assets unabhängig vom Erkennungsscan.",
       "add": "Prüfung hinzufügen",
       "paused": "Pausiert",
       "status": {
@@ -4001,7 +4008,7 @@
     },
     "thresholds": {
       "emptyTitle": "Keine SNMP-Schwellenwertalarme eingerichtet",
-      "emptyDescription": "Abgefragte Werte dieses Geräts lösen bisher keine Alarme aus."
+      "emptyDescription": "Abgefragte Werte dieses Assets lösen bisher keine Alarme aus."
     },
     "loadingMonitoring": "Überwachungsdaten werden geladen…"
   },
