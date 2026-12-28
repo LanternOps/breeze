@@ -337,7 +337,7 @@ func TestCaptureScreenshot_BeforeLoopStartsCapturesDirectly(t *testing.T) {
 	m, s := newLoopTestSession(t, cap, &stubEncoder{})
 
 	out := captureAsync(m)
-	<-cap.entered // the direct capture is in progress, queue locked
+	<-cap.entered // the direct capture is in progress
 	stop, _ := runLoop(t, s)
 	defer stop()
 	time.Sleep(50 * time.Millisecond)
@@ -534,6 +534,7 @@ func TestCaptureScreenshot_BeforeLoopStopsOnceSessionDone(t *testing.T) {
 	m, s := newLoopTestSession(t, cap, &stubEncoder{})
 	close(s.done)
 	_, _, _, err := m.CaptureScreenshot(0)
+	s.wg.Wait()
 	if !errors.Is(err, errScreenshotSessionStopped) {
 		t.Fatalf("err = %v, want errScreenshotSessionStopped", err)
 	}

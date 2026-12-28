@@ -5,8 +5,11 @@ import (
 	"fmt"
 	"image"
 	"log/slog"
+	"runtime/debug"
 	"sync"
 	"time"
+
+	"github.com/breeze-rmm/agent/internal/remote/rtcguard"
 )
 
 // One-shot screenshots during a live session (#12624).
@@ -25,9 +28,10 @@ import (
 // thread: at that point it holds no frame, and any recovery Capture() needs
 // runs where the loop's own recovery would. The caller waits for the answer
 // with a bound. Before the loop has started (the peer is still connecting) no
-// frame is held between two calls, so the caller captures directly, holding the
-// queue lock so the loop cannot start mid-capture. StartSession may be probing
-// the capturer at that moment; the capturer's own lock orders the two.
+// frame is held between two calls, so another goroutine of the session captures,
+// and the loop waits for it before its own first capture. The caller's wait has
+// the same bound. StartSession may be probing the capturer at that moment; the
+// capturer's own lock orders the two.
 
 // screenshotRequestTimeout bounds how long CaptureScreenshot waits for the
 // capture loop. Generous next to a normal answer (one or two loop iterations),
@@ -45,7 +49,7 @@ const (
 	screenshotNoFrameBudget = 1500 * time.Millisecond
 )
 
-// Before the capture loop starts, the caller captures directly: up to
+// Before the capture loop starts, one request gets up to
 // screenshotDirectAttempts tries, screenshotDirectRetryDelay apart (the
 // pre-#12624 behaviour).
 const (
@@ -57,7 +61,7 @@ var (
 	// None of these wrap ErrNoActiveSession: the session is still live (or
 	// still tearing down), so the tools layer must not fall back to a
 	// standalone capturer.
-	errScreenshotTimeout        = errors.New("timed out waiting for the desktop session's capture loop")
+	errScreenshotTimeout        = errors.New("timed out waiting for the desktop session to capture the screen")
 	errScreenshotSessionStopped = errors.New("desktop session stopped before the screenshot was captured")
 	errScreenshotNoFrame        = errors.New("desktop session produced no frame for the screenshot")
 )
@@ -80,31 +84,50 @@ type screenshotResult struct {
 	err          error
 }
 
-// screenshotQueue holds the requests the capture loop has yet to answer. Its
-// zero value is ready to use. mu also orders the loop's start and exit against
-// callers: a caller that finds no loop started captures while holding it, and
-// a request is never left behind by a loop that has exited.
+// screenshotQueue holds the requests that are yet to be answered. Its zero value
+// is ready to use. One goroutine at a time captures for it: the capture loop, or
+// before that has started a goroutine of its own (serveBeforeLoop). mu is never
+// held during a capture, so a driver call that hangs blocks neither the callers
+// nor the loop's start. A request is never left behind by a loop that has
+// exited.
 type screenshotQueue struct {
 	mu          sync.Mutex
 	loopStarted bool
 	loopExited  bool
 	pending     []*screenshotRequest
+	// beforeLoop is open while serveBeforeLoop runs, nil otherwise.
+	beforeLoop chan struct{}
 }
 
-// submit queues req for the capture loop. Before the loop has started it
-// instead runs direct with the queue locked and returns its result (queued
-// false). After the loop has exited it fails at once.
-func (q *screenshotQueue) submit(req *screenshotRequest, direct func() screenshotResult) (res screenshotResult, queued bool) {
+// submit queues req. serve reports that nobody will answer it yet: the caller
+// must run serveBeforeLoop. After the loop has exited it fails at once.
+func (q *screenshotQueue) submit(req *screenshotRequest) (serve bool, err error) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	switch {
-	case q.loopExited:
-		return screenshotResult{err: errScreenshotSessionStopped}, false
-	case !q.loopStarted:
-		return direct(), false
+	if q.loopExited {
+		return false, errScreenshotSessionStopped
 	}
 	q.pending = append(q.pending, req)
-	return screenshotResult{}, true
+	if q.loopStarted || q.beforeLoop != nil {
+		return false, nil
+	}
+	q.beforeLoop = make(chan struct{})
+	return true, nil
+}
+
+// nextBeforeLoop returns the next request for serveBeforeLoop. nil ends it:
+// nothing is pending, or the capture loop has started and takes over.
+func (q *screenshotQueue) nextBeforeLoop(now time.Time) *screenshotRequest {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if !q.loopStarted {
+		if req := q.headLocked(now); req != nil {
+			return req
+		}
+	}
+	close(q.beforeLoop)
+	q.beforeLoop = nil
+	return nil
 }
 
 // head returns the oldest live request, answering and dropping any whose
@@ -112,6 +135,10 @@ func (q *screenshotQueue) submit(req *screenshotRequest, direct func() screensho
 func (q *screenshotQueue) head(now time.Time) *screenshotRequest {
 	q.mu.Lock()
 	defer q.mu.Unlock()
+	return q.headLocked(now)
+}
+
+func (q *screenshotQueue) headLocked(now time.Time) *screenshotRequest {
 	for len(q.pending) > 0 {
 		req := q.pending[0]
 		if now.Before(req.deadline) {
@@ -138,11 +165,13 @@ func (q *screenshotQueue) finish(req *screenshotRequest, res screenshotResult) {
 }
 
 // markLoopStarted is called by the capture loop before its first iteration.
-// It waits for any caller capturing directly to finish.
-func (q *screenshotQueue) markLoopStarted() {
+// The result, when not nil, closes once a capture that was already running for a
+// screenshot has ended; the loop must not capture before that.
+func (q *screenshotQueue) markLoopStarted() (busy <-chan struct{}) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	q.loopStarted = true
+	return q.beforeLoop
 }
 
 // markLoopExited is called when the capture loop returns (or panics). It fails
@@ -164,15 +193,18 @@ func (q *screenshotQueue) loopRunning() bool {
 	return q.loopStarted && !q.loopExited
 }
 
-// requestScreenshot asks the capture loop for one frame and waits for it.
+// requestScreenshot asks for one frame and waits for it, in bounded time.
 func (s *Session) requestScreenshot() screenshotResult {
 	req := &screenshotRequest{
 		reply:    make(chan screenshotResult, 1),
 		deadline: time.Now().Add(screenshotRequestTimeout),
 	}
-	res, queued := s.screenshots.submit(req, s.captureScreenshotBeforeLoop)
-	if !queued {
-		return res
+	serve, err := s.screenshots.submit(req)
+	if err != nil {
+		return screenshotResult{err: err}
+	}
+	if serve {
+		s.startServingBeforeLoop()
 	}
 	timer := time.NewTimer(screenshotRequestTimeout)
 	defer timer.Stop()
@@ -188,22 +220,76 @@ func (s *Session) requestScreenshot() screenshotResult {
 		}
 		return screenshotResult{err: errScreenshotSessionStopped}
 	case <-timer.C:
-		// The loop drops the request once it sees the deadline has passed.
+		// The request is dropped once the capturing goroutine sees that its
+		// deadline has passed.
 		var sinceVideo time.Duration = -1
 		if last := s.lastVideoWriteUnixNano.Load(); last != 0 {
 			sinceVideo = time.Since(time.Unix(0, last)).Round(time.Millisecond)
 		}
-		slog.Warn("Screenshot request timed out waiting for the capture loop",
+		slog.Warn("Screenshot request timed out waiting for the capture",
 			"session", s.id, "timeout", screenshotRequestTimeout,
 			"loopRunning", s.screenshots.loopRunning(), "sinceLastVideoWrite", sinceVideo)
 		return screenshotResult{err: errScreenshotTimeout}
 	}
 }
 
-// captureScreenshotBeforeLoop captures on the caller's goroutine. It runs only
-// while the capture loop has not started, with the queue locked, so no frame is
-// held.
-func (s *Session) captureScreenshotBeforeLoop() screenshotResult {
+// startServingBeforeLoop runs serveBeforeLoop as one of the session's
+// goroutines, so a stop waits for it before it closes the capturer. A session
+// that is already stopping no longer waits for new ones; its callers return on
+// done.
+func (s *Session) startServingBeforeLoop() {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if !s.isActive {
+		s.screenshots.markLoopExited() // no loop will start any more
+		return
+	}
+	s.wg.Go(rtcguard.Func("screenshot before the capture loop", s.serveBeforeLoop))
+}
+
+// serveBeforeLoop answers screenshot requests until the capture loop has
+// started or none is left.
+func (s *Session) serveBeforeLoop() {
+	for {
+		req := s.screenshots.nextBeforeLoop(time.Now())
+		if req == nil {
+			return
+		}
+		s.screenshots.finish(req, s.captureScreenshotBeforeLoop())
+	}
+}
+
+// awaitScreenshotBeforeLoop keeps the starting capture loop from capturing
+// while a screenshot's capture still runs. It returns false when the session
+// stops first: a driver call that hangs must not hold up the loop's exit.
+func (s *Session) awaitScreenshotBeforeLoop(busy <-chan struct{}) bool {
+	if busy == nil {
+		return true
+	}
+	warn := time.NewTimer(screenshotRequestTimeout)
+	defer warn.Stop()
+	for {
+		select {
+		case <-busy:
+			return true
+		case <-s.done:
+			return false
+		case <-warn.C:
+			slog.Warn("Capture loop is waiting for a screenshot's capture that does not return",
+				"session", s.id, "waited", screenshotRequestTimeout)
+		}
+	}
+}
+
+// captureScreenshotBeforeLoop captures while the capture loop has not started,
+// so no frame is held. A capturer that panics fails the screenshot only.
+func (s *Session) captureScreenshotBeforeLoop() (res screenshotResult) {
+	defer func() {
+		if r := recover(); r != nil {
+			slog.Error("Screenshot capture panic", "session", s.id, "panic", fmt.Sprintf("%v", r), "stack", string(debug.Stack()))
+			res = screenshotResult{err: errors.New("the screen capturer failed while taking the screenshot")}
+		}
+	}()
 	s.mu.RLock()
 	cap := s.capturer
 	displayIndex := s.displayIndex

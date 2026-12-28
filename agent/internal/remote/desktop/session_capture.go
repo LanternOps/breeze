@@ -713,8 +713,11 @@ func (s *Session) captureLoop() {
 	// One-shot screenshots are served from this goroutine from now on
 	// (#12624). On exit, including a panic, fail whatever is still pending
 	// rather than leave a caller waiting out its timeout.
-	s.screenshots.markLoopStarted()
+	busy := s.screenshots.markLoopStarted()
 	defer s.screenshots.markLoopExited()
+	if !s.awaitScreenshotBeforeLoop(busy) {
+		return
+	}
 
 	s.mu.RLock()
 	cap := s.capturer

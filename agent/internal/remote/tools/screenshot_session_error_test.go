@@ -14,7 +14,7 @@ import (
 // while the session's own is live is what screenshot.go forbids.
 func sessionBusyCapture(int) (*image.RGBA, int, int, error) {
 	return nil, 0, 0, fmt.Errorf("capture from active session: %w",
-		errors.New("timed out waiting for the desktop session's capture loop"))
+		errors.New("timed out waiting for the desktop session to capture the screen"))
 }
 
 func TestTakeScreenshotWithCapture_SessionErrorNoStandaloneFallback(t *testing.T) {
