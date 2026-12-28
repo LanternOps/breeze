@@ -9,6 +9,7 @@ import {
   isDeviceListSortKey,
 } from './deviceListColumns';
 import { DEVICE_LIST_SECURITY_STATUS_SORT_KEYS } from './deviceListSecurityStatus';
+import { DEVICE_FACT_KEYS, deviceFactField } from '../deviceFacts';
 
 describe('DEVICE_LIST_SORT', () => {
   it('every DEVICE_LIST_COLUMN_IDS entry has a DEVICE_LIST_SORT entry', () => {
@@ -100,5 +101,26 @@ describe('deviceListSortKeyAllowed', () => {
       expect(DEVICE_LIST_CLASS_SORT_KEYS.network).toContain(key);
       expect(DEVICE_LIST_CLASS_SORT_KEYS.manual).toContain(key);
     }
+  });
+
+  it("class all takes a fact's sort key only when asked", () => {
+    const factSortKeys = DEVICE_FACT_KEYS.flatMap((key) => deviceFactField(key)?.sortKey ?? []);
+    expect(factSortKeys.length).toBeGreaterThan(0);
+    for (const key of factSortKeys) {
+      expect(deviceListSortKeyAllowed('all', key), key).toBe(false);
+      expect(deviceListSortKeyAllowed('all', key, {}), key).toBe(false);
+      expect(deviceListSortKeyAllowed('all', key, { factSorts: false }), key).toBe(false);
+      expect(deviceListSortKeyAllowed('all', key, { factSorts: true }), key).toBe(true);
+      // The asset classes have no fact, and agents take the key either way.
+      expect(deviceListSortKeyAllowed('network', key, { factSorts: true }), key).toBe(false);
+      expect(deviceListSortKeyAllowed('manual', key, { factSorts: true }), key).toBe(false);
+      expect(deviceListSortKeyAllowed('agent', key), key).toBe(true);
+      expect(deviceListSortKeyAllowed('agent', key, { factSorts: true }), key).toBe(true);
+    }
+    // It opens facts only: a page's own sort keys, custom fields and facts without a sort key stay refused.
+    for (const key of ['securityStatus.status', 'securityStatus.riskLevel', 'patch.pending', 'custom.cost_center', 'os', 'onedrive.reported', 'bogus']) {
+      expect(deviceListSortKeyAllowed('all', key, { factSorts: true }), key).toBe(false);
+    }
+    expect(deviceListSortKeyAllowed('all', 'hostname', { factSorts: true })).toBe(true);
   });
 });
