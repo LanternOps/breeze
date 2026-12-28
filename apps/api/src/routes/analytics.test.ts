@@ -883,9 +883,20 @@ describe('analytics routes', () => {
 
       expect(res.status).toBe(200);
       expect(await res.json()).toEqual([
-        { name: 'Windows 11', value: 4 },
-        { name: 'Linux Ubuntu 24.04', value: 1 }
+        { name: 'Windows 11', value: 4, osType: 'Windows', osVersion: '11' },
+        { name: 'Linux Ubuntu 24.04', value: 1, osType: 'Linux', osVersion: 'Ubuntu 24.04' }
       ]);
+    });
+
+    it('gives the version as stored, blanks included, while the name is trimmed', async () => {
+      mockSelectOnce([{ osType: 'linux', osVersion: '', count: 2 }]);
+
+      const res = await app.request('/analytics/os-distribution', {
+        method: 'GET',
+        headers: { Authorization: 'Bearer token' }
+      });
+
+      expect(await res.json()).toEqual([{ name: 'linux', value: 2, osType: 'linux', osVersion: '' }]);
     });
 
     it('returns 500 (not an empty 200) when the query fails (issue #1608)', async () => {
@@ -2024,7 +2035,7 @@ describe('analytics routes', () => {
         });
 
         expect(res.status).toBe(200);
-        expect(await res.json()).toEqual([{ name: 'windows 11', value: 1 }]);
+        expect(await res.json()).toEqual([{ name: 'windows 11', value: 1, osType: 'windows', osVersion: '11' }]);
         expect(db.select).toHaveBeenCalledTimes(1);
         expect(whereOf(0)).toContain(SITE_PREDICATE);
       });
@@ -2081,7 +2092,7 @@ describe('analytics routes', () => {
           headers: { Authorization: 'Bearer token' }
         });
         expect(os.status).toBe(200);
-        expect(await os.json()).toEqual([{ name: 'linux Ubuntu', value: 2 }]);
+        expect(await os.json()).toEqual([{ name: 'linux Ubuntu', value: 2, osType: 'linux', osVersion: 'Ubuntu' }]);
 
         expect(db.select).toHaveBeenCalledTimes(3);
         for (const index of [0, 1, 2]) {

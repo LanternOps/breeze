@@ -2060,6 +2060,9 @@ analyticsRoutes.get(
           rows.map((r) => ({
             name: `${r.osType} ${r.osVersion}`.trim(),
             value: Number(r.count),
+            // As stored: the page filters the Devices list by them, never by `name`.
+            osType: r.osType,
+            osVersion: r.osVersion,
           }))
         );
       }

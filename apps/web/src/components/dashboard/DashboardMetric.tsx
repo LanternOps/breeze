@@ -14,6 +14,7 @@
 import type { ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 import { useNavViewer } from '../../lib/navVisibility';
+import { METRIC_LINK_CLASS } from './metricLinkClass';
 import { DASHBOARD_METRICS, type DashboardData, type MetricDef, type MetricKey } from './dashboardLinks';
 
 export interface DashboardMetricProps {
@@ -31,10 +32,6 @@ export interface DashboardMetricProps {
   /** Overrides the registry's default `data-testid`. */
   testId?: string;
 }
-
-const LINK_CLASS =
-  'underline decoration-muted-foreground/40 underline-offset-2 transition-colors hover:decoration-current ' +
-  'rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1';
 
 export function DashboardMetric({
   metric,
@@ -71,7 +68,7 @@ export function DashboardMetric({
         href={href}
         data-metric={metric}
         data-testid={testId ?? def.testId}
-        className={cn(LINK_CLASS, className)}
+        className={cn(METRIC_LINK_CLASS, className)}
       >
         {body}
       </a>
