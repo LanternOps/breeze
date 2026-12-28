@@ -2240,7 +2240,8 @@
       "inherit": "Inherit from partner",
       "inheritValue": "Inherit from partner: {{value}}",
       "productValue": "Breeze default: {{value}}",
-      "description": "Pre-selects the expiry and device count in the Add Device dialog. Leave a field blank to follow your partner’s default, or the Breeze default when your partner has none.",
+      "cappedValue": "Limited by partner: {{value}}",
+      "description": "Pre-selects the expiry and device count in the Add Device dialog. Unless you choose a value here, your partner’s default applies, or the Breeze default when your partner has none.",
       "capNotice": "Your partner caps enrollment link lifetime at {{value}}. Links, MCP deployment invites, and installer-issued credentials all stop working once that elapses, so a machine also has to finish enrolling inside that window.",
       "capNoticeUnknown": "Your partner sets a maximum enrollment link lifetime. Links and installer-issued credentials stop working once it elapses, so a machine also has to finish enrolling inside that window.",
       "capMinutes": "{{minutes}} minutes"
@@ -7187,7 +7188,6 @@
     "description": "Review billable quantities, stage changes, and submit Pax8 orders.",
     "actions": {
       "newOrder": "New order",
-      "showAll": "Show all",
       "showMore": "Show more",
       "retry": "Try again"
     },
@@ -7195,7 +7195,8 @@
       "loadingProduct": "Loading product requirements…"
     },
     "products": {
-      "emptyReason": "Map active catalog products to Pax8 before ordering."
+      "emptyReason": "Map active catalog products to Pax8 before ordering.",
+      "shown": "Only the first {{shown}} products by name are listed."
     },
     "enums": {
       "orderStatus": {
@@ -7274,7 +7275,7 @@
       "title": "Orders",
       "description": "Open staged work and order history for this organization.",
       "empty": "No Pax8 orders yet.",
-      "shown": "{{shown}} of {{total}} orders shown",
+      "shown": "Only the {{shown}} most recent orders are shown.",
       "quoteOrder": "Quote fulfillment order",
       "directOrder": "Direct order"
     },

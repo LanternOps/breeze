@@ -2240,7 +2240,8 @@
       "inherit": "Hériter du partenaire",
       "inheritValue": "Hériter du partenaire : {{value}}",
       "productValue": "Valeur par défaut de Breeze : {{value}}",
-      "description": "Présélectionne l’expiration et le nombre d’appareils dans la fenêtre Ajouter un appareil. Laissez un champ vide pour suivre la valeur par défaut de votre partenaire ou, à défaut, celle de Breeze.",
+      "cappedValue": "Limité par le partenaire : {{value}}",
+      "description": "Présélectionne l’expiration et le nombre d’appareils dans la fenêtre Ajouter un appareil. Si vous ne choisissez pas de valeur ici, celle de votre partenaire s’applique ou, à défaut, celle de Breeze.",
       "capNotice": "Votre partenaire plafonne la durée de vie des liens d’inscription à {{value}}. Les liens, les invitations de déploiement MCP et les identifiants émis par le programme d’installation cessent de fonctionner une fois ce délai écoulé : une machine doit donc aussi terminer son inscription dans cette fenêtre.",
       "capNoticeUnknown": "Votre partenaire définit une durée de vie maximale pour les liens d’inscription. Les liens et les identifiants émis par le programme d’installation cessent de fonctionner une fois ce délai écoulé : une machine doit donc aussi terminer son inscription dans cette fenêtre.",
       "capMinutes": "{{minutes}} minutes"
@@ -7129,7 +7130,6 @@
     "description": "Vérifiez les quantités facturables, préparez les changements et envoyez les commandes Pax8.",
     "actions": {
       "newOrder": "Nouvelle commande",
-      "showAll": "Tout afficher",
       "showMore": "Afficher plus",
       "retry": "Réessayer"
     },
@@ -7137,7 +7137,8 @@
       "loadingProduct": "Chargement des exigences du produit…"
     },
     "products": {
-      "emptyReason": "Associez des produits actifs du catalogue à Pax8 avant de commander."
+      "emptyReason": "Associez des produits actifs du catalogue à Pax8 avant de commander.",
+      "shown": "Seuls les {{shown}} premiers produits par nom sont répertoriés."
     },
     "enums": {
       "orderStatus": {
@@ -7216,7 +7217,7 @@
       "title": "Commandes",
       "description": "Travail préparé et historique des commandes de cette organisation.",
       "empty": "Aucune commande Pax8.",
-      "shown": "{{shown}} commandes affichées sur {{total}}",
+      "shown": "Seules les {{shown}} commandes les plus récentes sont affichées.",
       "quoteOrder": "Commande issue d’un devis",
       "directOrder": "Commande directe"
     },

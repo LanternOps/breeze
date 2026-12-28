@@ -2240,7 +2240,8 @@
       "inherit": "Vom Partner übernehmen",
       "inheritValue": "Vom Partner übernehmen: {{value}}",
       "productValue": "Breeze-Standard: {{value}}",
-      "description": "Wählt Ablauf und Geräteanzahl im Dialog „Gerät hinzufügen“ vor. Lassen Sie ein Feld leer, um den Standard Ihres Partners zu übernehmen oder, falls es keinen gibt, den Breeze-Standard.",
+      "cappedValue": "Vom Partner begrenzt: {{value}}",
+      "description": "Wählt Ablauf und Geräteanzahl im Dialog „Gerät hinzufügen“ vor. Wenn Sie hier keinen Wert wählen, gilt der Standard Ihres Partners oder, falls es keinen gibt, der Breeze-Standard.",
       "capNotice": "Ihr Partner begrenzt die Gültigkeit von Registrierungslinks auf {{value}}. Links, MCP-Bereitstellungseinladungen und vom Installer ausgestellte Anmeldedaten funktionieren danach nicht mehr — ein Rechner muss die Registrierung also ebenfalls innerhalb dieses Zeitraums abschließen.",
       "capNoticeUnknown": "Ihr Partner legt eine maximale Gültigkeit für Registrierungslinks fest. Links und vom Installer ausgestellte Anmeldedaten funktionieren danach nicht mehr — ein Rechner muss die Registrierung also ebenfalls innerhalb dieses Zeitraums abschließen.",
       "capMinutes": "{{minutes}} Minuten"
@@ -7129,7 +7130,6 @@
     "description": "Abrechenbare Mengen prüfen, Änderungen vormerken und Pax8-Bestellungen senden.",
     "actions": {
       "newOrder": "Neue Bestellung",
-      "showAll": "Alle anzeigen",
       "showMore": "Mehr anzeigen",
       "retry": "Erneut versuchen"
     },
@@ -7137,7 +7137,8 @@
       "loadingProduct": "Produktanforderungen werden geladen…"
     },
     "products": {
-      "emptyReason": "Vor der Bestellung aktive Katalogprodukte Pax8 zuordnen."
+      "emptyReason": "Vor der Bestellung aktive Katalogprodukte Pax8 zuordnen.",
+      "shown": "Nur die ersten {{shown}} Produkte nach Name sind aufgeführt."
     },
     "enums": {
       "orderStatus": {
@@ -7216,7 +7217,7 @@
       "title": "Bestellungen",
       "description": "Offene Arbeit und Bestellverlauf dieser Organisation.",
       "empty": "Noch keine Pax8-Bestellungen.",
-      "shown": "{{shown}} von {{total}} Bestellungen angezeigt",
+      "shown": "Nur die {{shown}} neuesten Bestellungen werden angezeigt.",
       "quoteOrder": "Angebotserfüllung",
       "directOrder": "Direktbestellung"
     },

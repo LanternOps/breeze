@@ -2240,7 +2240,8 @@
       "inherit": "Herdar do parceiro",
       "inheritValue": "Herdar do parceiro: {{value}}",
       "productValue": "Padrão do Breeze: {{value}}",
-      "description": "Pré-seleciona a validade e o número de dispositivos na janela Adicionar dispositivo. Deixe um campo em branco para seguir o padrão do parceiro ou, se ele não tiver um, o padrão do Breeze.",
+      "cappedValue": "Limitado pelo parceiro: {{value}}",
+      "description": "Pré-seleciona a validade e o número de dispositivos na janela Adicionar dispositivo. Se você não escolher um valor aqui, vale o padrão do parceiro ou, se ele não tiver um, o padrão do Breeze.",
       "capNotice": "Seu parceiro limita a validade dos links de registro a {{value}}. Links, convites de implantação do MCP e credenciais emitidas pelo instalador param de funcionar depois disso, então a máquina também precisa concluir o registro dentro dessa janela.",
       "capNoticeUnknown": "Seu parceiro define uma validade máxima para os links de registro. Links e credenciais emitidas pelo instalador param de funcionar depois disso, então a máquina também precisa concluir o registro dentro dessa janela.",
       "capMinutes": "{{minutes}} minutos"
@@ -7192,7 +7193,6 @@
     "description": "Revise quantidades faturáveis, prepare alterações e envie pedidos Pax8.",
     "actions": {
       "newOrder": "Novo pedido",
-      "showAll": "Mostrar todos",
       "showMore": "Mostrar mais",
       "retry": "Tentar novamente"
     },
@@ -7200,7 +7200,8 @@
       "loadingProduct": "Carregando requisitos do produto…"
     },
     "products": {
-      "emptyReason": "Mapeie produtos ativos do catálogo para a Pax8 antes de pedir."
+      "emptyReason": "Mapeie produtos ativos do catálogo para a Pax8 antes de pedir.",
+      "shown": "Somente os primeiros {{shown}} produtos por nome são listados."
     },
     "enums": {
       "orderStatus": {
@@ -7279,7 +7280,7 @@
       "title": "Pedidos",
       "description": "Trabalho preparado e histórico de pedidos desta organização.",
       "empty": "Ainda não há pedidos Pax8.",
-      "shown": "{{shown}} de {{total}} pedidos exibidos",
+      "shown": "Somente os {{shown}} pedidos mais recentes são exibidos.",
       "quoteOrder": "Pedido de proposta",
       "directOrder": "Pedido direto"
     },

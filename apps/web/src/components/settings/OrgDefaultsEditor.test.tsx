@@ -259,6 +259,11 @@ describe('OrgDefaultsEditor — enrollment defaults (#2776)', () => {
     }} />);
     expect(inherit()).toBe('Breeze default: 30 days');
     expect(count()).toHaveAttribute('placeholder', 'Breeze default: 50');
+    // Only the partner's maximum makes it 7 days; the Breeze default is 30.
+    rerender(<OrgDefaultsEditor organizationName="Acme" inheritedEnrollment={{
+      ttlMinutes: 10080, ttlConfigured: false, deviceCount: 50, deviceCountConfigured: false, maxTtlMinutes: 10080,
+    }} />);
+    expect(inherit()).toBe('Limited by partner: 7 days');
     rerender(<OrgDefaultsEditor organizationName="Acme" />);
     expect(inherit()).toBe('Inherit from partner');
   });

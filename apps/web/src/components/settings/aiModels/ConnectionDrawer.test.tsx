@@ -8,6 +8,7 @@ const showToast = vi.fn();
 vi.mock('../../shared/Toast', () => ({ showToast: (...a: unknown[]) => showToast(...a) }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 
+import { UnsavedFormsContext } from '../unsavedForms';
 import ConnectionDrawer from './ConnectionDrawer';
 
 const connection = SNAPSHOT.connections[1];
@@ -330,8 +331,11 @@ describe('ConnectionDrawer', () => {
     ['a stored gateway', GATEWAY_CONNECTION, undefined, 'ai-connection-openai-base-url', 'https://other.example.com/v1'],
   ])('asks before what was typed for %s is dropped', (_case, stored, initialKind, field, value) => {
     const onClose = vi.fn();
-    render(<ConnectionDrawer connection={stored} initialKind={initialKind} catalog={[]} catalogEnabled={false} onClose={onClose} onSaved={vi.fn()} />);
+    const register = vi.fn();
+    render(<UnsavedFormsContext.Provider value={register}><ConnectionDrawer connection={stored} initialKind={initialKind} catalog={[]} catalogEnabled={false} onClose={onClose} onSaved={vi.fn()} /></UnsavedFormsContext.Provider>);
     fireEvent.change(screen.getByTestId(field), { target: { value } });
+    // The page asks too, when the section is left while the drawer is open.
+    expect(register).toHaveBeenLastCalledWith(expect.any(String), true);
     fireEvent.click(screen.getByTestId('ai-connection-drawer-close'));
     expect(onClose).not.toHaveBeenCalled();
     fireEvent.click(screen.getByTestId('settings-discard-confirm'));

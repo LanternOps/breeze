@@ -2240,7 +2240,8 @@
       "inherit": "Heredar del partner",
       "inheritValue": "Heredar del partner: {{value}}",
       "productValue": "Predeterminado de Breeze: {{value}}",
-      "description": "Preselecciona el vencimiento y la cantidad de dispositivos en el cuadro Agregar dispositivo. Deje un campo en blanco para seguir el valor predeterminado de su partner o, si no tiene uno, el de Breeze.",
+      "cappedValue": "Limitado por el partner: {{value}}",
+      "description": "Preselecciona el vencimiento y la cantidad de dispositivos en el cuadro Agregar dispositivo. Si no elige un valor aquí, se aplica el predeterminado de su partner o, si no tiene uno, el de Breeze.",
       "capNotice": "Su partner limita la vigencia de los enlaces de inscripción a {{value}}. Los enlaces, las invitaciones de implementación de MCP y las credenciales emitidas por el instalador dejan de funcionar cuando transcurre ese plazo, por lo que la máquina también debe terminar de inscribirse dentro de esa ventana.",
       "capNoticeUnknown": "Su partner define una vigencia máxima para los enlaces de inscripción. Los enlaces y las credenciales emitidas por el instalador dejan de funcionar cuando transcurre ese plazo, por lo que la máquina también debe terminar de inscribirse dentro de esa ventana.",
       "capMinutes": "{{minutes}} minutos"
@@ -7129,7 +7130,6 @@
     "description": "Revisa cantidades facturables, prepara cambios y envía pedidos de Pax8.",
     "actions": {
       "newOrder": "Nuevo pedido",
-      "showAll": "Mostrar todos",
       "showMore": "Mostrar más",
       "retry": "Reintentar"
     },
@@ -7137,7 +7137,8 @@
       "loadingProduct": "Cargando requisitos del producto…"
     },
     "products": {
-      "emptyReason": "Asocia productos activos del catálogo con Pax8 antes de pedir."
+      "emptyReason": "Asocia productos activos del catálogo con Pax8 antes de pedir.",
+      "shown": "Solo se listan los primeros {{shown}} productos por nombre."
     },
     "enums": {
       "orderStatus": {
@@ -7216,7 +7217,7 @@
       "title": "Pedidos",
       "description": "Trabajo preparado e historial de pedidos de esta organización.",
       "empty": "Aún no hay pedidos de Pax8.",
-      "shown": "{{shown}} de {{total}} pedidos mostrados",
+      "shown": "Solo se muestran los {{shown}} pedidos más recientes.",
       "quoteOrder": "Pedido de cumplimiento de cotización",
       "directOrder": "Pedido directo"
     },

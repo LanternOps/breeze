@@ -8,6 +8,7 @@ const showToast = vi.fn();
 vi.mock('../../shared/Toast', () => ({ showToast: (...a: unknown[]) => showToast(...a) }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 
+import { UnsavedFormsContext } from '../unsavedForms';
 import ManualModelForm from './ManualModelForm';
 
 beforeEach(() => { fetchWithAuth.mockReset(); showToast.mockReset(); });
@@ -53,6 +54,14 @@ describe('ManualModelForm', () => {
     expect(JSON.parse(String(fetchWithAuth.mock.calls[0]![1].body))).toEqual({
       modelId: 'm1', prices: { inputCentsPerM: 10, outputCentsPerM: 20, cacheReadCentsPerM: 1, cacheWriteCentsPerM: 12 },
     });
+  });
+
+  it('tells the page that something is typed, so that leaving the section asks too', () => {
+    const register = vi.fn();
+    render(<UnsavedFormsContext.Provider value={register}><ManualModelForm connectionId={GW} onSaved={vi.fn()} onClose={vi.fn()} /></UnsavedFormsContext.Provider>);
+    expect(register).toHaveBeenLastCalledWith(expect.any(String), false);
+    fill('ai-manual-model-id', 'm1');
+    expect(register).toHaveBeenLastCalledWith(expect.any(String), true);
   });
 
   it('asks before a typed model is dropped', () => {

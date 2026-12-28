@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import '@/lib/i18n';
 import CustomFieldsPage from './CustomFieldsPage';
 
@@ -374,6 +374,19 @@ describe('CustomFieldsPage words and dialogs', () => {
     expect(screen.getByTestId('custom-field-name')).toHaveValue('Asset tag');
     fireEvent.click(screen.getByTestId('settings-discard-confirm'));
     await waitFor(() => expect(screen.queryByTestId('custom-field-name')).not.toBeInTheDocument());
+  });
+
+  it('asks before another page is opened over a typed field', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    render(<CustomFieldsPage />);
+    await screen.findByText('RAM slot type');
+    fireEvent.click(screen.getByTestId('custom-field-add'));
+    fireEvent.change(screen.getByTestId('custom-field-name'), { target: { value: 'Asset tag' } });
+    const leave = new Event('astro:before-preparation', { cancelable: true });
+    act(() => { document.dispatchEvent(leave); });
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(leave.defaultPrevented).toBe(true);
+    confirm.mockRestore();
   });
 
   it('asks before a field is deleted, and stays open with the reason when that is refused', async () => {

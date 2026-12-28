@@ -21,6 +21,7 @@ import { navigateTo } from '@/lib/navigation';
 import { Drawer } from '../../shared/Drawer';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
 import { registryFriendly } from './surfaceLabels';
+import { useUnsavedForm } from '../unsavedForms';
 import { useDiscardGuard } from '../useDiscardGuard';
 import { draftToRates, ratesToDraft, sameRates, type PriceDraft, type RateKey } from './modelPrices';
 import OfferingToolsSection, { buildToolsPatch, toolsDraftFrom, type ToolGaps, type ToolsDraft } from './OfferingToolsSection';
@@ -195,6 +196,7 @@ export default function OfferingDrawer({ offering, offerings, envManaged = false
   const toolsDirty = typeof toolsPatch === 'string' || Object.keys(toolsPatch).length > 0;
   const dirty = patchOrInvalid === 'invalid_prices' || Object.keys(patchOrInvalid).length > 1 || toolsDirty;
 
+  useUnsavedForm(dirty);
   const { requestClose, discardDialog } = useDiscardGuard({ dirty, busy: saving || removing, onClose });
 
   const toggleEffort = (level: Effort, on: boolean) => {

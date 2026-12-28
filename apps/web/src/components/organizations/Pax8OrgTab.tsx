@@ -32,7 +32,8 @@ import { PAX8_ORDER_STATUS_I18N_KEYS, displayQuantity } from './pax8OrderUi';
 import { useStableT } from '@/lib/i18n/useStableT';
 
 const onUnauthorized = () => void navigateTo('/login', { replace: true });
-const ORDERS_SHOWN = 100;
+// The API answers with at most this many orders, the newest first, and no total.
+const ORDERS_READ = 100;
 const mutableStatuses = new Set(['draft', 'awaiting_details']);
 
 function selectedOrderFromHash(hash: string): string | undefined {
@@ -96,7 +97,6 @@ export default function Pax8OrgTab({ orgId }: { orgId: string }) {
   // The last page of subscriptions that was read, and the read of the whole tab it belongs to.
   const subscriptionPage = useRef({ read: 0, page: 1 });
   const [orders, setOrders] = useState<Pax8Order[]>([]);
-  const [allOrders, setAllOrders] = useState(false);
   const [products, setProducts] = useState<Pax8ProductOption[]>([]);
   const [selectedOrderId, setSelectedOrderId] = useHashState<string | null>(null, selectedOrderFromHash);
   const [bundle, setBundle] = useState<Pax8OrderBundle | null>(null);
@@ -276,6 +276,6 @@ export default function Pax8OrgTab({ orgId }: { orgId: string }) {
 
     <section className="space-y-3"><div><h3 className="font-medium">{t('pax8.subscriptions.title')}</h3><p className="text-sm text-muted-foreground">{t('pax8.subscriptions.description')}</p></div><Pax8SubscriptionTable subscriptions={subscriptions} onChangeQuantity={(subscription, next) => void stageQuantity(subscription, next)} onCancel={(subscription) => void prepareCancel(subscription)} busyId={busy}/>{subscriptions.length < subscriptionTotal && <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground"><span role="status" data-testid="pax8-subscriptions-shown">{t('pax8.subscriptions.shown', { shown: subscriptions.length, total: subscriptionTotal })}</span><button type="button" data-testid="pax8-subscriptions-more" disabled={loadingMore} onClick={() => void loadMoreSubscriptions()} className="rounded-md border px-3 py-1.5 text-foreground hover:bg-muted disabled:opacity-50">{t('pax8.actions.showMore')}</button></div>}</section>
 
-    <section className="space-y-3"><div><h3 className="font-medium">{t('pax8.orders.title')}</h3><p className="text-sm text-muted-foreground">{t('pax8.orders.description')}</p></div>{orders.length === 0 ? <div className="rounded-md border border-dashed p-6 text-center text-sm text-muted-foreground">{t('pax8.orders.empty')}</div> : <div className="divide-y rounded-lg border bg-card">{(allOrders ? orders : orders.slice(0, ORDERS_SHOWN)).map((order) => <button type="button" key={order.id} onClick={() => selectOrder(order.id)} className="flex w-full items-center justify-between gap-4 px-4 py-3 text-left hover:bg-muted/50"><span><span className="block text-sm font-medium">{order.source === 'quote' ? t('pax8.orders.quoteOrder') : t('pax8.orders.directOrder')}</span><span className="block text-xs text-muted-foreground">{formatDateTime(order.updatedAt)}</span></span><span className="rounded-full border bg-muted px-2 py-0.5 text-xs">{t(/* i18n-dynamic */ PAX8_ORDER_STATUS_I18N_KEYS[order.status])}</span></button>)}</div>}{!allOrders && orders.length > ORDERS_SHOWN && <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground"><span role="status" data-testid="pax8-orders-shown">{t('pax8.orders.shown', { shown: ORDERS_SHOWN, total: orders.length })}</span><button type="button" data-testid="pax8-orders-more" onClick={() => setAllOrders(true)} className="rounded-md border px-3 py-1.5 text-foreground hover:bg-muted">{t('pax8.actions.showAll')}</button></div>}</section>
+    <section className="space-y-3"><div><h3 className="font-medium">{t('pax8.orders.title')}</h3><p className="text-sm text-muted-foreground">{t('pax8.orders.description')}</p></div>{orders.length === 0 ? <div className="rounded-md border border-dashed p-6 text-center text-sm text-muted-foreground">{t('pax8.orders.empty')}</div> : <div className="divide-y rounded-lg border bg-card">{orders.map((order) => <button type="button" key={order.id} onClick={() => selectOrder(order.id)} className="flex w-full items-center justify-between gap-4 px-4 py-3 text-left hover:bg-muted/50"><span><span className="block text-sm font-medium">{order.source === 'quote' ? t('pax8.orders.quoteOrder') : t('pax8.orders.directOrder')}</span><span className="block text-xs text-muted-foreground">{formatDateTime(order.updatedAt)}</span></span><span className="rounded-full border bg-muted px-2 py-0.5 text-xs">{t(/* i18n-dynamic */ PAX8_ORDER_STATUS_I18N_KEYS[order.status])}</span></button>)}</div>}{orders.length >= ORDERS_READ && <p className="text-sm text-muted-foreground" data-testid="pax8-orders-shown">{t('pax8.orders.shown', { shown: orders.length })}</p>}</section>
   </div>;
 }

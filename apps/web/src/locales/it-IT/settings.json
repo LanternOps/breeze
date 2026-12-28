@@ -2240,7 +2240,8 @@
       "inherit": "Eredita dal partner",
       "inheritValue": "Eredita dal partner: {{value}}",
       "productValue": "Predefinito di Breeze: {{value}}",
-      "description": "Preseleziona la scadenza e il numero di dispositivi nella finestra Aggiungi dispositivo. Lascia vuoto un campo per seguire il valore predefinito del partner o, se non c’è, quello di Breeze.",
+      "cappedValue": "Limitato dal partner: {{value}}",
+      "description": "Preseleziona la scadenza e il numero di dispositivi nella finestra Aggiungi dispositivo. Se non scegli un valore qui, vale quello predefinito del partner o, se non c’è, quello di Breeze.",
       "capNotice": "Il tuo partner limita la durata dei link di registrazione a {{value}}. Link, inviti di distribuzione MCP e credenziali emesse dall’installer smettono di funzionare allo scadere, quindi anche il computer deve completare la registrazione entro quella finestra.",
       "capNoticeUnknown": "Il tuo partner imposta una durata massima per i link di registrazione. I link e le credenziali emesse dall’installer smettono di funzionare allo scadere, quindi anche il computer deve completare la registrazione entro quella finestra.",
       "capMinutes": "{{minutes}} minuti"
@@ -7182,7 +7183,6 @@
     "description": "Rivedi le quantità fatturabili, prepara modifiche e invia ordini Pax8.",
     "actions": {
       "newOrder": "Nuovo ordine",
-      "showAll": "Mostra tutti",
       "showMore": "Mostra altri",
       "retry": "Riprova"
     },
@@ -7190,7 +7190,8 @@
       "loadingProduct": "Caricamento requisiti prodotto…"
     },
     "products": {
-      "emptyReason": "Mappa prodotti attivi del catalogo a Pax8 prima di ordinare."
+      "emptyReason": "Mappa prodotti attivi del catalogo a Pax8 prima di ordinare.",
+      "shown": "Sono elencati solo i primi {{shown}} prodotti per nome."
     },
     "enums": {
       "orderStatus": {
@@ -7269,7 +7270,7 @@
       "title": "Ordini",
       "description": "Lavoro preparato aperto e cronologia ordini per questa organizzazione.",
       "empty": "Nessun ordine Pax8 finora.",
-      "shown": "{{shown}} ordini mostrati su {{total}}",
+      "shown": "Sono mostrati solo i {{shown}} ordini più recenti.",
       "quoteOrder": "Ordine di evasione preventivo",
       "directOrder": "Ordine diretto organizzazione"
     },

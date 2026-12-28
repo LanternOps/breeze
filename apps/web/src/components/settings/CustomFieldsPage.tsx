@@ -18,6 +18,7 @@ import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { Dialog } from '../shared/Dialog';
 import { PageHeader } from '../shared/PageHeader';
+import { useUnsavedGuard } from './partnerSettings/useUnsavedGuard';
 import { useDiscardGuard } from './useDiscardGuard';
 
 interface CustomField extends Omit<CustomFieldDefinition, 'createdAt' | 'updatedAt'> {
@@ -197,8 +198,10 @@ export default function CustomFieldsPage() {
   const [openedForm, setOpenedForm] = useState<string | null>(null);
   const formOpen = modalMode === 'create' || modalMode === 'edit';
   useEffect(() => { setOpenedForm(formOpen ? latestForm.current : null); }, [formOpen]);
+  const formDirty = formOpen && openedForm !== null && formState !== openedForm;
+  useUnsavedGuard(formDirty, t('partnerSettingsPage.unsavedConfirm'));
   const { requestClose, discardDialog } = useDiscardGuard({
-    dirty: formOpen && openedForm !== null && formState !== openedForm,
+    dirty: formDirty,
     busy: submitting,
     onClose: handleCloseModal,
   });

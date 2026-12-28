@@ -268,6 +268,8 @@ export default function OrgBillingSettings({ orgId, onDirty }: Props) {
         // precondition with the code the server says is current — confirming
         // again is a deliberate second decision, not a silent retry.
         setCurrencyCode(stale.currentCurrencyCode);
+        previewRequest.current += 1;
+        setImpactLoading(false);
         setImpact(stale.impact);
         setImpactError(false);
         setCurrencyStale(true);
@@ -372,6 +374,7 @@ export default function OrgBillingSettings({ orgId, onDirty }: Props) {
             id="ob-currency" value={selectedCurrency}
             onChange={(e) => onSelectCurrency(e.target.value)}
             data-testid="org-billing-currency"
+            disabled={changingCurrency}
             aria-describedby={partnerDefaultCurrency ? 'ob-currency-partner-default' : undefined}
             className={inputCls}
           >
@@ -500,8 +503,8 @@ export default function OrgBillingSettings({ orgId, onDirty }: Props) {
 
             <div className="mt-4 flex justify-end gap-2">
               <button
-                type="button" onClick={cancelCurrencyChange} data-testid="org-billing-currency-cancel"
-                className="rounded-md border px-3 py-1.5 text-sm hover:bg-accent"
+                type="button" onClick={cancelCurrencyChange} disabled={changingCurrency} data-testid="org-billing-currency-cancel"
+                className="rounded-md border px-3 py-1.5 text-sm hover:bg-accent disabled:opacity-50"
               >
                 {t('orgBillingSettings.currency.cancel')}
               </button>

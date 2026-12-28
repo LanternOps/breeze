@@ -8,6 +8,7 @@ import { showToast } from '../../shared/Toast';
 import { navigateTo } from '@/lib/navigation';
 import { Drawer } from '../../shared/Drawer';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
+import { useUnsavedForm } from '../unsavedForms';
 import { useDiscardGuard } from '../useDiscardGuard';
 import { isBaseUrlRefusal, registryFriendly } from './surfaceLabels';
 import { ConnectionKindForm, type KindDraft } from './connectionForms/ConnectionKindForm';
@@ -90,8 +91,10 @@ export default function ConnectionDrawer({ connection, catalog, catalogEnabled, 
   const typedNew = isGateway
     ? gatewayDraft !== null && [gatewayDraft.name, gatewayDraft.baseUrl, gatewayDraft.apiKey].some((text) => text.trim() !== '')
     : keyDirty || name.trim() !== '';
+  const dirty = connection === null ? typedNew : isGateway ? gatewayDirty : keyDirty || endpointDirty || nameDirty || geoDirty;
+  useUnsavedForm(dirty);
   const { requestClose, discardDialog } = useDiscardGuard({
-    dirty: connection === null ? typedNew : isGateway ? gatewayDirty : keyDirty || endpointDirty || nameDirty || geoDirty,
+    dirty,
     busy,
     onClose,
   });

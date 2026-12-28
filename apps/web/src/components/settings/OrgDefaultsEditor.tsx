@@ -16,6 +16,7 @@ import {
   ENROLLMENT_TTL_I18N_KEYS,
   MAX_ENROLLMENT_DEVICE_COUNT,
   MAX_ENROLLMENT_TTL_MINUTES,
+  PRODUCT_DEFAULT_ENROLLMENT_TTL_MINUTES,
   enrollmentTtlOptionsIncluding,
   isValidMaintenanceWindow,
   parseMaintenanceWindow,
@@ -273,6 +274,16 @@ export default function OrgDefaultsEditor({
     return configured
       ? t('orgDefaultsEditor.enrollment.inheritValue', { value })
       : t('orgDefaultsEditor.enrollment.productValue', { value });
+  };
+
+  const inheritedTtlLabel = (): string => {
+    if (!inheritedEnrollment) return inheritLabel();
+    const { ttlMinutes, ttlConfigured } = inheritedEnrollment;
+    const value = formatTtlMinutes(ttlMinutes);
+    // The partner's maximum is below the Breeze default: neither side chose this as a default.
+    return !ttlConfigured && ttlMinutes < PRODUCT_DEFAULT_ENROLLMENT_TTL_MINUTES
+      ? t('orgDefaultsEditor.enrollment.cappedValue', { value })
+      : inheritLabel(ttlConfigured, value);
   };
 
   // Only lifetimes at or below the partner cap are SELECTABLE: picking "7 days"
@@ -623,7 +634,7 @@ export default function OrgDefaultsEditor({
               className="h-10 w-full rounded-md border bg-background px-3 text-sm"
             >
               <option value="">
-                {inheritLabel(inheritedEnrollment?.ttlConfigured, inheritedEnrollment && formatTtlMinutes(inheritedEnrollment.ttlMinutes))}
+                {inheritedTtlLabel()}
               </option>
               {ttlOptions.map(minutes => (
                 <option key={minutes} value={minutes}>

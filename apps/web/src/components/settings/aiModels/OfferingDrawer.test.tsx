@@ -10,6 +10,7 @@ const showToast = vi.fn();
 vi.mock('../../shared/Toast', () => ({ showToast: (...a: unknown[]) => showToast(...a) }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 
+import { UnsavedFormsContext } from '../unsavedForms';
 import OfferingDrawer from './OfferingDrawer';
 
 const SUPPORT_FAST: AiOfferingDto['optionSupport'] = { effort: [], thinkingDisplay: [], speed: ['standard', 'fast'], inferenceGeo: [] };
@@ -106,8 +107,11 @@ describe('OfferingDrawer', () => {
 
   it.each(['ai-offering-cancel', 'ai-offering-drawer-close'])('asks before typed changes are dropped (%s)', (control) => {
     const onClose = vi.fn();
-    render(<OfferingDrawer offering={row({ id: OFF })} offerings={[]} onClose={onClose} onSaved={vi.fn()} />);
+    const register = vi.fn();
+    render(<UnsavedFormsContext.Provider value={register}><OfferingDrawer offering={row({ id: OFF })} offerings={[]} onClose={onClose} onSaved={vi.fn()} /></UnsavedFormsContext.Provider>);
     fireEvent.change(screen.getByTestId('ai-offering-display-name'), { target: { value: 'My name' } });
+    // The page asks too, when the section is left while the drawer is open.
+    expect(register).toHaveBeenLastCalledWith(expect.any(String), true);
     fireEvent.click(screen.getByTestId(control));
     expect(onClose).not.toHaveBeenCalled();
     expect(screen.getByTestId('settings-discard-dialog')).toHaveTextContent('Discard unsaved changes?');

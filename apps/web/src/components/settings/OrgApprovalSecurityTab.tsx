@@ -75,20 +75,24 @@ export function OrgApprovalSecurityTab({ onDirty, canOpenPartnerSettings = false
   const [reloadKey, setReloadKey] = useState(0);
   // The form as it was sent: only an untouched form follows the read after a save.
   const sent = useRef<AuthenticatorPolicy | null>(null);
+  // Only the newest read counts, and a save makes every read before it old.
+  const newestRead = useRef(0);
   useReportDirty(policy !== null && serverState !== null && storedForm(policy) !== storedForm(serverState.policy), onDirty);
 
   useEffect(() => {
     let active = true;
+    const read = ++newestRead.current;
+    const isCurrent = () => active && read === newestRead.current;
     (async () => {
       try {
         const state = await getAuthenticatorPolicyState();
-        if (active) {
+        if (isCurrent()) {
           setServerState(state);
           setPolicy((shown) => (shown === sent.current ? state.policy : shown));
         }
       } catch {
         // After a save the form stays: what it shows is what was stored.
-        if (active && !sent.current) setLoadError(stableT('orgApprovalSecurityTab.errors.load'));
+        if (isCurrent() && !sent.current) setLoadError(stableT('orgApprovalSecurityTab.errors.load'));
       } finally {
         if (active) setIsLoading(false);
       }
@@ -108,6 +112,7 @@ export function OrgApprovalSecurityTab({ onDirty, canOpenPartnerSettings = false
     if (!policy) return;
     setIsSaving(true);
     sent.current = policy;
+    newestRead.current += 1;
     try {
       await runAction({
         request: () =>

@@ -98,6 +98,23 @@ describe('OrgApprovalSecurityTab', () => {
     await waitFor(() => expect(onDirty).toHaveBeenLastCalledWith(false));
   });
 
+  it('a read from an earlier save never replaces the form of a later one', async () => {
+    render(<OrgApprovalSecurityTab />);
+    await screen.findByTestId('level-low');
+    let first: (state: unknown) => void = () => {};
+    getPolicyMock.mockReturnValueOnce(new Promise((resolve) => { first = resolve; }));
+    fireEvent.click(screen.getByTestId('save-approval-security'));
+    await waitFor(() => expect(getPolicyMock).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.getByTestId('save-approval-security')).toBeEnabled());
+    fireEvent.change(screen.getByTestId('level-low'), { target: { value: '2' } });
+    let failSecond: (error: Error) => void = () => {};
+    putPolicyMock.mockReturnValueOnce(new Promise((_, reject) => { failSecond = reject; }));
+    fireEvent.click(screen.getByTestId('save-approval-security'));
+    await act(async () => { first(inheritingState()); });
+    await act(async () => { failSecond(new Error('refused')); });
+    expect(screen.getByTestId('level-low')).toHaveValue('2');
+  });
+
   it('keeps what was chosen while the saved policy is read again', async () => {
     render(<OrgApprovalSecurityTab />);
     await screen.findByTestId('level-low');

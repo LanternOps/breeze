@@ -2240,7 +2240,8 @@
       "inherit": "İş ortağından devral",
       "inheritValue": "İş ortağından devral: {{value}}",
       "productValue": "Breeze varsayılanı: {{value}}",
-      "description": "Cihaz Ekle penceresinde geçerlilik süresini ve cihaz sayısını önceden seçer. İş ortağınızın varsayılanını, yoksa Breeze varsayılanını kullanmak için alanı boş bırakın.",
+      "cappedValue": "İş ortağının sınırı: {{value}}",
+      "description": "Cihaz Ekle penceresinde geçerlilik süresini ve cihaz sayısını önceden seçer. Burada bir değer seçmezseniz iş ortağınızın varsayılanı, o da yoksa Breeze varsayılanı geçerli olur.",
       "capNotice": "İş ortağınız kayıt bağlantısının ömrünü {{value}} ile sınırlandırıyor. Bağlantılar, MCP dağıtım davetleri ve yükleyici tarafından verilen kimlik bilgilerinin tümü, bu süre geçtikten sonra çalışmayı durdurur; dolayısıyla bir makinenin de bu pencereye kaydolmayı tamamlaması gerekir.",
       "capNoticeUnknown": "Partneriniz maksimum kayıt bağlantısı ömrünü belirler. Bağlantılar ve yükleyici tarafından verilen kimlik bilgileri, süre sona erdiğinde çalışmayı durdurur; dolayısıyla bir makinenin de bu pencereye kaydolmayı tamamlaması gerekir.",
       "capMinutes": "{{minutes}} dakika"
@@ -7192,7 +7193,6 @@
     "description": "Faturalandırılabilir miktarları, aşama değişikliklerini inceleyin ve Pax8 siparişlerini gönderin.",
     "actions": {
       "newOrder": "Yeni sipariş",
-      "showAll": "Tümünü göster",
       "showMore": "Daha fazla göster",
       "retry": "Tekrar deneyin"
     },
@@ -7200,7 +7200,8 @@
       "loadingProduct": "Ürün gereksinimleri yükleniyor…"
     },
     "products": {
-      "emptyReason": "Sipariş vermeden önce aktif katalog ürünlerini Pax8 ile eşleştirin."
+      "emptyReason": "Sipariş vermeden önce aktif katalog ürünlerini Pax8 ile eşleştirin.",
+      "shown": "Yalnızca ada göre ilk {{shown}} ürün listeleniyor."
     },
     "enums": {
       "orderStatus": {
@@ -7279,7 +7280,7 @@
       "title": "Siparişler",
       "description": "Bu kuruluş için aşamalı çalışma ve sipariş geçmişini açın.",
       "empty": "Henüz Pax8 siparişi yok.",
-      "shown": "{{total}} siparişten {{shown}} tanesi gösteriliyor",
+      "shown": "Yalnızca en son {{shown}} sipariş gösteriliyor.",
       "quoteOrder": "Teklifin yerine getirilmesi emri",
       "directOrder": "Doğrudan sipariş"
     },

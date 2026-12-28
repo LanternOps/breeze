@@ -344,6 +344,23 @@ describe('OrgBillingSettings — currency selector and change flow', () => {
     expect(screen.getByTestId('org-billing-currency-confirm')).toBeEnabled();
   });
 
+  it('no other currency can be chosen while a change is on its way', async () => {
+    mockCurrencyFlow();
+    const base = fetchMock.getMockImplementation()!;
+    let answer: (r: Response) => void = () => {};
+    fetchMock.mockImplementation((input: string, init?: RequestInit) => init?.method === 'PATCH'
+      ? new Promise<Response>((resolve) => { answer = resolve; }) : base(input, init));
+    render(<OrgBillingSettings orgId="org-1" />);
+    await screen.findByTestId('org-billing-settings');
+    selectCurrency('EUR');
+    await waitFor(() => expect(screen.getByTestId('org-billing-currency-confirm')).toBeEnabled());
+    fireEvent.click(screen.getByTestId('org-billing-currency-confirm'));
+    await waitFor(() => expect(screen.getByTestId('org-billing-currency')).toBeDisabled());
+    expect(screen.getByTestId('org-billing-currency-cancel')).toBeDisabled();
+    await act(async () => { answer(json({ data: {} })); });
+    await waitFor(() => expect(screen.getByTestId('org-billing-currency')).toBeEnabled());
+  });
+
   it('an older summary never replaces the one for the currency chosen last', async () => {
     mockCurrencyFlow();
     const base = fetchMock.getMockImplementation()!;

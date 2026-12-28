@@ -7,6 +7,7 @@ import { runAction, ActionError } from '../../../lib/runAction';
 import { showToast } from '../../shared/Toast';
 import { navigateTo } from '@/lib/navigation';
 import { Drawer } from '../../shared/Drawer';
+import { useUnsavedForm } from '../unsavedForms';
 import { useDiscardGuard } from '../useDiscardGuard';
 import { registryFriendly } from './surfaceLabels';
 import { draftToRates, EMPTY_PRICES, type PriceDraft } from './modelPrices';
@@ -39,8 +40,10 @@ export default function ManualModelForm({
   const parsedPrices = draftToRates(prices);
   const idOk = BYO_MODEL_ID_PATTERN.test(modelId.trim());
   const canSave = idOk && parsedPrices !== 'invalid' && displayName.length <= 120;
+  const dirty = [modelId, displayName, ...Object.values(prices)].some((text) => text.trim() !== '');
+  useUnsavedForm(dirty);
   const { requestClose, discardDialog } = useDiscardGuard({
-    dirty: [modelId, displayName, ...Object.values(prices)].some((text) => text.trim() !== ''),
+    dirty,
     busy: saving,
     onClose,
   });
