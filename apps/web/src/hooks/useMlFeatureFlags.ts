@@ -33,9 +33,10 @@ type MlFeatureFlagsResponse = {
 /**
  * The ML feature flags of one organization: the header's, or `orgId` for a part
  * that stands on a record of its own organization. Without either there is
- * nothing to ask for and every flag counts as on.
+ * nothing to ask for and every flag counts as on. While not `enabled` nothing
+ * is asked.
  */
-export function useMlFeatureFlags(orgId?: string) {
+export function useMlFeatureFlags(orgId?: string, enabled = true) {
   const [flags, setFlags] = useState<Partial<Record<MlFeatureFlagName, MlFeatureFlagResolution>>>({});
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -71,8 +72,8 @@ export function useMlFeatureFlags(orgId?: string) {
   }, [orgId, forOrgId]);
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    if (enabled) void load();
+  }, [load, enabled]);
 
   const isDisabled = useCallback((flag: MlFeatureFlagName) => loaded && flags[flag]?.enabled === false, [flags, loaded]);
 

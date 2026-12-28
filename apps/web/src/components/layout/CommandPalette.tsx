@@ -32,8 +32,9 @@ import { useJwtClaims } from '../../lib/authScope';
 import { getPartnersMe } from '../../lib/api/partnersMe';
 import { useFullPartnerAccess } from '../../lib/fullPartnerAccess';
 import { hasPermission } from '../../lib/permissions';
-import { searchSettingsCatalog } from '../../lib/settingsSearch';
-import { isNavEntryVisible, searchNavPages, searchPartnerSettingsTabs } from '../../lib/paletteIndex';
+import { isNavEntryVisible, searchPalette, type PaletteIndexHit } from '../../lib/paletteIndex';
+import { useHoldingAreaTriage } from '../../lib/holdingAreaAccess';
+import { useMlFeatureFlags } from '../../hooks/useMlFeatureFlags';
 import { useUiStore } from '../../stores/uiStore';
 import { useRecentsStore } from '../../stores/recentsStore';
 import { visibleTabs as visibleOrgRecordTabs } from '../organizations/record/orgRecordTabs';
@@ -386,6 +387,8 @@ export default function CommandPalette() {
   // entry (the nav's own default), and the sidebar loads /config anyway.
   const toolSourcesEnabled = useFeaturesStore((s) => s.features.toolSources);
   const flowsEnabled = useFeaturesStore((s) => s.features.flows);
+  const preAssignmentEnabled = useFeaturesStore((s) => s.features.preAssignmentEnrollment);
+  const vendorUpdatesEnabled = useFeaturesStore((s) => s.features.vendorUpdates);
   // The sidebar's answer: known once it asked, never asked for here.
   const autopayEnabled = useKnownAutopayEnabled();
   const aiOperatorTasksEnabled = useFeaturesStore((s) => s.features.aiOperatorTasks);
@@ -641,6 +644,18 @@ export default function CommandPalette() {
   // results and by the record kinds hidden with their nav entry.
   const jwt = useJwtClaims();
   const scope = jwt.status === 'resolved' ? jwt.claims.scope : null;
+  // Which technicians may open the holding area only the server knows; asked
+  // while the palette is open, as the sidebar asks it.
+  const holdingAreaTriage = useHoldingAreaTriage(
+    open
+      && preAssignmentEnabled
+      && scope === 'partner'
+      && canManagePartnerWide === false
+      && hasPermission(permissions, 'devices', 'write')
+  );
+  // Hidden until the answer; a failed read leaves the page offered, as its tab is.
+  const mlFlags = useMlFeatureFlags(undefined, open && hasPermission(permissions, 'alerts', 'read'));
+  const alertCorrelationEnabled = mlFlags.loaded && !mlFlags.isDisabled('ml.alert_correlation.enabled');
   const gateCtx = useMemo<NavGateContext>(() => ({
     isPlatformAdmin,
     permissions,
@@ -655,23 +670,23 @@ export default function CommandPalette() {
     canManagePartnerWide,
     previewFeatures,
     autopayEnabled,
-  }), [autopayEnabled, isPlatformAdmin, permissions, canManagePartnerWide, scope, toolSourcesEnabled, flowsEnabled, aiOperatorTasksEnabled, aiForOfficeEnabled, wispEnabled, serviceManagementMode, previewFeatures]);
+    preAssignmentEnabled,
+    holdingAreaTriage,
+    vendorUpdatesEnabled,
+    alertCorrelationEnabled,
+  }), [autopayEnabled, preAssignmentEnabled, holdingAreaTriage, vendorUpdatesEnabled, alertCorrelationEnabled, isPlatformAdmin, permissions, canManagePartnerWide, scope, toolSourcesEnabled, flowsEnabled, aiOperatorTasksEnabled, aiForOfficeEnabled, wispEnabled, serviceManagementMode, previewFeatures]);
 
-  // Pages and settings results are built client-side from the sidebar nav, the
-  // settings catalogue (#8365) and the Partner Settings sections (#12210,
-  // #12216), gated like the nav and matched instantly, so they never wait on
-  // (or depend on) the server.
-  const { pageItems, settingsItems } = useMemo<{ pageItems: CommandItem[]; settingsItems: CommandItem[] }>(() => {
-    if (!trimmedQuery) return { pageItems: [], settingsItems: [] };
+  // Pages and settings results are built client-side (`paletteIndex`), gated
+  // like the nav and matched instantly, so they never wait on (or depend on)
+  // the server.
+  const { pageItems, settingsItems, settingsFirst } = useMemo(() => {
     const translate = (key: string, fallback: string) => t(/* i18n-dynamic */ key, { defaultValue: fallback }) as string;
-    // A screen reachable from both the nav and the settings catalogue (Billing,
-    // Sites, Agents…) is listed once, under Settings.
-    const catalog = searchSettingsCatalog(trimmedQuery, gateCtx, translate);
-    const catalogHrefs = new Set(catalog.map((h) => h.href));
-    const pages = searchNavPages(trimmedQuery, gateCtx, translate).filter((h) => !catalogHrefs.has(h.href));
-    const taken = new Set([...catalogHrefs, ...pages.map((p) => p.href)]);
-    const tabs = searchPartnerSettingsTabs(trimmedQuery, gateCtx, translate).filter((h) => !taken.has(h.href));
-    const toItem = (category: 'pages' | 'settings') => (hit: { id: string; title: string; description?: string; href: string }): CommandItem => ({
+    const found = searchPalette(trimmedQuery, gateCtx, translate, {
+      // The open record's tabs. Read per search: the palette stays mounted while pages change.
+      pathname: window.location.pathname,
+      organizationId: selectedOrgId
+    });
+    const toItem = (category: 'pages' | 'settings') => (hit: PaletteIndexHit): CommandItem => ({
       key: `result:${category}:${hit.id}`,
       title: hit.title,
       description: hit.description || undefined,
@@ -681,10 +696,11 @@ export default function CommandPalette() {
       category
     });
     return {
-      pageItems: pages.map(toItem('pages')),
-      settingsItems: [...catalog, ...tabs].map(toItem('settings'))
+      pageItems: found.pages.map(toItem('pages')),
+      settingsItems: found.settings.map(toItem('settings')),
+      settingsFirst: found.settingsFirst
     };
-  }, [trimmedQuery, gateCtx, t]);
+  }, [trimmedQuery, gateCtx, selectedOrgId, t]);
 
   const resultItemsByCategory = useMemo(() => {
     const grouped = CATEGORY_ORDER.reduce((acc, category) => {
@@ -813,7 +829,10 @@ export default function CommandPalette() {
         icon: Clock,
         items: localRecentMatches
       });
-      CATEGORY_ORDER.forEach((category) => {
+      const local: SearchCategory[] = settingsFirst ? ['settings', 'pages'] : ['pages', 'settings'];
+      // The two local sections keep their places; the better match takes the first.
+      const order = CATEGORY_ORDER.map((category) => (category === 'pages' || category === 'settings' ? local.shift()! : category));
+      order.forEach((category) => {
         const items = resultItemsByCategory[category];
         if (items.length === 0) return;
         pushSection({
@@ -834,6 +853,7 @@ export default function CommandPalette() {
     recentDeviceItems,
     recentPageItems,
     resultItemsByCategory,
+    settingsFirst,
     showQuickActions,
     showResults
   ]);

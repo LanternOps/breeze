@@ -1,22 +1,26 @@
 import { navSections, footerNav, topLevelNav } from '../components/layout/Sidebar';
 import { ALL_TABS } from '../components/settings/partnerSettings/tabRegistry';
 import { SETTINGS_CATALOG } from './settingsCatalog';
-import { isNavGateVisible, navItemHref, type NavGateContext } from './navGates';
-import type { SettingsTranslate } from './settingsSearch';
+import { isNavGateVisible, navItemHref, type NavGate, type NavGateContext } from './navGates';
+import { searchSettingsCatalog, type SettingsTranslate } from './settingsSearch';
 import { isFeatureHiddenForViewer } from './featureMaturity';
+import { byRank, matchRank, RANK } from './paletteRank';
+import { ORG_SETTINGS_RECORD, PAGE_NAME_KEYS, PALETTE_RECORDS, PALETTE_VIEWS, type PaletteRecord } from './palettePages';
 
 /**
- * Cmd+K "Pages" and Partner Settings section results (#12210, #12216). Derived
- * from the sidebar's own `topLevelNav` / `navSections` and the Partner Settings
- * tab registry, and filtered by the same `isNavGateVisible` predicate, so the
- * palette never offers a page the user cannot open and a new nav item is
- * findable without touching a second list.
+ * Cmd+K "Pages" and "Settings" results (#12210, #12216, #14905). The pages of
+ * the menu come from the sidebar's own `topLevelNav` / `navSections`, settings
+ * screens from the catalogue and the Partner Settings tab registry; pages and
+ * tabs in no menu are listed in `palettePages.ts`. All are filtered by
+ * `isNavGateVisible`, so the palette never offers a page the user cannot open.
  */
 export interface PaletteIndexHit {
   id: string;
   title: string;
   description: string;
   href: string;
+  /** How well it matches, smallest first (see `RANK`). */
+  rank: number;
 }
 
 /**
@@ -34,32 +38,29 @@ export const NAV_KEYWORDS: Record<string, readonly string[]> = {
   '/remote': ['rdp', 'remote desktop', 'terminal', 'ssh', 'screen sharing', 'connect'],
   '/scripts': ['powershell', 'bash', 'commands', 'run script'],
   '/jobs': ['automation', 'automations', 'job', 'jobs', 'scheduled tasks', 'schedule', 'cron', 'tasks'],
-  '/flows': ['automation', 'workflow', 'workflows'],
-  '/patches': ['updates', 'windows update', 'patching', 'hotfix', 'update rings'],
+  '/flows': ['automation', 'workflow', 'workflows', 'components', 'flow components'],
+  '/patches': ['updates', 'windows update', 'patching', 'hotfix', 'patch compliance', 'missing patches'],
   '/vulnerabilities': ['cve', 'cves', 'exposure', 'security holes'],
   '/wisp': ['assistant', 'ai assistant'],
   '/ai/chat': ['assistant', 'chatbot', 'llm', 'ai assistant'],
-  '/settings/ai-agents': ['workers', 'ai workers'],
   '/ai-agents/runs': ['agent runs', 'run history'],
-  '/operator': ['operator', 'recipes', 'delegated tasks'],
+  '/operator': ['operator', 'delegated tasks'],
   '/ai-agents/impact': ['time saved', 'ai value'],
-  '/ai-agents/fix-memory': ['known fixes', 'remembered fixes', 'reviewed steps'],
-  '/ai-agents/fleet-design': ['designer', 'fleet designer', 'monitoring design'],
   // Saved filters and saved views became device groups (#13184).
-  '/devices/groups': ['group', 'collections', 'tags', 'saved filters', 'saved views', 'saved searches'],
+  '/devices/groups': ['group', 'collections', 'tags', 'saved filters', 'saved views', 'saved searches', 'smart group', 'smart groups', 'dynamic group', 'custom view', 'custom views'],
   '/settings/sites': ['locations', 'offices', 'branches'],
-  '/devices/unassigned': ['pre-assignment', 'unclaimed', 'deploy keys', 'deploy key', 'image key', 'image-key settings', 'holding area'],
+  '/devices/unassigned': ['unassigned', 'pre-assignment', 'unclaimed', 'pending devices', 'holding area'],
   '/configuration-policies': ['policy', 'policies', 'baseline', 'gpo', 'profiles'],
   '/software': ['apps', 'applications', 'deploy', 'install', 'packages'],
   '/software-inventory': ['installed software', 'applications', 'apps'],
   '/software-policies': ['allowlist', 'blocklist', 'blacklist', 'whitelist'],
   '/monitoring': ['snmp', 'ping', 'uptime', 'network monitoring', 'switches', 'routers'],
   '/monitoring/printers': ['printers', 'toner', 'ink', 'supplies', 'page counts'],
-  '/discovery': ['scan', 'network scan', 'find devices'],
+  '/discovery': ['discovery', 'scan', 'network scan', 'find devices'],
   '/onedrive': ['sharepoint', 'cloud files'],
   '/endpoint-messages': ['popup', 'notify users', 'message users', 'broadcast'],
-  '/security': ['antivirus', 'protection', 'posture'],
-  '/security/scans': ['ioc', 'yara', 'malware', 'threat hunt'],
+  '/security': ['security dashboard', 'protection', 'posture'],
+  '/security/scans': ['scans', 'ioc', 'yara', 'malware', 'threat hunt'],
   '/security/detection-rules': ['yara', 'rules', 'ioc'],
   '/security/edr': ['endpoint detection', 'sentinelone', 'huntress', 'defender'],
   '/dns-security': ['dns filtering', 'web filter', 'content filter', 'blocklist'],
@@ -67,12 +68,12 @@ export const NAV_KEYWORDS: Record<string, readonly string[]> = {
   '/security/user-risk': ['risky users', 'identity'],
   '/sensitive-data': ['pii', 'dlp', 'data loss', 'credit card'],
   '/peripherals': ['usb', 'removable', 'devices control', 'external drives'],
-  '/ai-risk': ['shadow ai', 'chatgpt', 'llm usage', 'ai risk', 'governance'],
+  '/ai-risk': ['guardrails', 'shadow ai', 'chatgpt', 'llm usage', 'ai risk', 'governance'],
   '/cis-hardening': ['benchmark', 'hardening', 'cis'],
-  '/audit-baselines': ['compliance', 'baseline', 'drift'],
-  '/backup': ['restore', 'recovery', 'snapshots', 'backups'],
+  '/audit-baselines': ['compliance', 'baseline', 'baselines', 'drift'],
+  '/backup': ['backup', 'backups', 'recovery'],
   '/c2c': ['microsoft 365 backup', 'm365 backup', 'google workspace backup', 'cloud to cloud', 'saas backup'],
-  '/dr': ['dr', 'failover', 'bare metal', 'bmr', 'business continuity'],
+  '/dr': ['dr', 'failover', 'business continuity'],
   '/tickets': ['helpdesk', 'help desk', 'service desk', 'support', 'issues', 'cases', 'psa', 'sla'],
   '/timesheet': ['time tracking', 'hours', 'time entries', 'billable'],
   '/billing/quotes': ['proposals', 'estimates'],
@@ -80,30 +81,13 @@ export const NAV_KEYWORDS: Record<string, readonly string[]> = {
   '/billing/invoices': ['billing', 'payments', 'bills', 'invoicing'],
   '/contracts': ['agreements', 'recurring', 'mrr'],
   '/agreements/templates': ['contracts', 'terms', 'signed', 'documents'],
-  '/settings/catalog': ['products', 'services', 'pricing', 'skus', 'price list'],
   '/reports': ['export', 'scheduled reports', 'pdf', 'executive summary'],
   '/analytics': ['dashboards', 'charts', 'metrics', 'stats'],
   '/devices/posture': ['health', 'fleet health', 'score'],
   '/devices/time': ['ntp', 'clock', 'time drift'],
-  '/audit': ['audit log', 'activity', 'history', 'who did what', 'changes'],
+  '/audit': ['audit', 'audit log', 'activity', 'history', 'who did what', 'changes'],
   '/logs': ['event logs', 'logs', 'syslog', 'windows events', 'event viewer'],
 };
-
-/**
- * Views with an address of their own inside a nav page (a tab, a report). The
- * sidebar has no entry for them; `parent` is the entry whose gate decides who
- * may see one.
- */
-const NAV_VIEWS: readonly { parent: string; href: string; name: string; labelKey: string; keywords: readonly string[] }[] = [
-  {
-    parent: '/agreements/templates', href: '/agreements/signed',
-    name: 'Signed agreements', labelKey: 'billing:agreements.tabs.signed', keywords: ['signature', 'awaiting signature'],
-  },
-  {
-    parent: '/contracts', href: '/contracts#tab=currency-mismatches',
-    name: 'Currency mismatches', labelKey: 'billing:contracts.currencyMismatches.title', keywords: ['currency report'],
-  },
-];
 
 /** English-only extra terms for Partner Settings sections, keyed by URL hash. */
 export const PARTNER_SETTINGS_KEYWORDS: Record<string, readonly string[]> = {
@@ -136,88 +120,188 @@ export const PARTNER_SETTINGS_KEYWORDS: Record<string, readonly string[]> = {
 const JOBS_TAB_KEYWORDS = ['job', 'jobs'] as const;
 
 type NavItem = (typeof topLevelNav)[number];
+interface NavEntry { item: NavItem; section?: (typeof navSections)[number] }
 
-/** Pages reached from another page and not from the sidebar. */
-const UNLISTED_AI_PAGES: Array<Pick<NavItem, 'name' | 'labelKey' | 'href' | 'requiredPermission'>> = [
-  { name: 'Fix memory', labelKey: 'pages:titles.aiAgentsFixMemory', href: '/ai-agents/fix-memory', requiredPermission: { resource: 'ai_agents', action: 'read' } },
-  { name: 'Fleet Design', labelKey: 'pages:titles.aiAgentsFleetDesign', href: '/ai-agents/fleet-design', requiredPermission: { resource: 'ai_agents', action: 'read' } },
+const NAV_ENTRIES: readonly NavEntry[] = [
+  ...[...topLevelNav, ...footerNav].map((item) => ({ item })),
+  ...navSections.flatMap((section) => section.items.map((item) => ({ item, section }))),
 ];
 
-const matches = (needle: string, ...parts: Array<string | undefined | readonly string[]>): boolean =>
-  parts.flat().some((p) => p !== undefined && p.toLowerCase().includes(needle));
+/** `isNavGateVisible`, and the two gates that the sidebar draws in its own way. */
+function mayOpen(gate: NavGate & Pick<NavItem, 'requiresAiOperatorTasks' | 'lockedWhenWispOff'>, ctx: NavGateContext): boolean {
+  if (gate.requiresAiOperatorTasks && ctx.aiOperatorTasksEnabled !== true) return false;
+  if (gate.lockedWhenWispOff && ctx.wispEnabled !== true) return false;
+  return isNavGateVisible(gate, ctx);
+}
+
+const showsEntry = ({ item, section }: NavEntry, ctx: NavGateContext): boolean =>
+  (!section || isNavGateVisible(section, ctx)) && mayOpen(item, ctx);
+
+const pageNames = (href: string, translate: SettingsTranslate): string[] =>
+  (PAGE_NAME_KEYS[href] ?? []).map((key) => translate(key, '')).filter(Boolean);
+
+interface ParentEntry { title: string; inSettings: boolean }
+
+/** The entry a view belongs to, or null when this user does not see it. */
+function visibleParent(href: string, ctx: NavGateContext, translate: SettingsTranslate): ParentEntry | null {
+  const nav = NAV_ENTRIES.find((entry) => entry.item.href === href);
+  if (nav) {
+    return showsEntry(nav, ctx) ? { title: translate(nav.item.labelKey ?? '', nav.item.name), inSettings: false } : null;
+  }
+  const entry = SETTINGS_CATALOG.find((e) => e.href === href);
+  return entry && isNavGateVisible(entry, ctx) ? { title: translate(entry.labelKey, entry.name), inSettings: true } : null;
+}
+
+/** The pages of the menu. */
+function searchMenu(query: string, ctx: NavGateContext, translate: SettingsTranslate): PaletteIndexHit[] {
+  const needle = query.trim().toLowerCase();
+  const hits: PaletteIndexHit[] = [];
+  const seen = new Set<string>();
+  for (const entry of NAV_ENTRIES) {
+    const { item, section } = entry;
+    if (seen.has(item.href) || !showsEntry(entry, ctx)) continue;
+    const title = translate(item.labelKey ?? '', item.name);
+    const sectionLabel = section && translate(section.labelKey ?? '', section.label);
+    const href = navItemHref(item, ctx.flowsEnabled);
+    // The one Automations entry answers to both the Jobs and the Flows
+    // synonyms (Flows' only while Flows is on).
+    const keywords = [
+      ...(NAV_KEYWORDS[item.href] ?? []),
+      ...(href === item.hrefWhenFlows ? NAV_KEYWORDS[href] ?? [] : []),
+    ];
+    // A section name ("Security", "Backup") lists the section's pages.
+    const rank = matchRank(needle, { names: [title, item.name, ...pageNames(href, translate)], keywords, weak: [sectionLabel] });
+    const jobsTab = item.href === '/jobs' && href !== item.href && (JOBS_TAB_KEYWORDS as readonly string[]).includes(needle);
+    if (!jobsTab && rank === null) continue;
+    const target = jobsTab ? item.href : href;
+    seen.add(item.href);
+    hits.push({ id: target, title, description: sectionLabel ?? '', href: target, rank: jobsTab ? RANK.name : rank! });
+  }
+  return hits;
+}
+
+/** The pages and tabs in no menu (`PALETTE_VIEWS`), each under Pages or Settings as its parent entry is. */
+function searchViews(query: string, ctx: NavGateContext, translate: SettingsTranslate): { pages: PaletteIndexHit[]; settings: PaletteIndexHit[] } {
+  const found = { pages: [] as PaletteIndexHit[], settings: [] as PaletteIndexHit[] };
+  for (const view of PALETTE_VIEWS) {
+    const title = translate(view.labelKey, view.name);
+    const rank = matchRank(query, {
+      names: [title, view.name, ...(view.aliasKeys ?? []).map((key) => translate(key, ''))],
+      keywords: view.keywords,
+      // A view without `#` or `?` is a page of its own.
+      tab: /[#?]/.test(view.href),
+      generic: view.generic,
+    });
+    if (rank === null || !mayOpen(view, ctx)) continue;
+    const parent = view.parent === undefined ? undefined : visibleParent(view.parent, ctx, translate);
+    if (parent === null) continue;
+    const description = parent?.title ?? (view.groupKey ? translate(view.groupKey, '') : '');
+    (parent?.inSettings ? found.settings : found.pages).push({ id: view.href, title, description, href: view.href, rank });
+  }
+  return found;
+}
+
+/** Where the person is, for the tabs of the record they have open. */
+export interface PalettePlace {
+  pathname?: string;
+  /** The header's organization: its settings can be opened from anywhere. */
+  organizationId?: string | null;
+}
+
+function openRecordId(record: PaletteRecord, place: PalettePlace): string | undefined {
+  const id = record.address.exec(place.pathname ?? '')?.[1];
+  return id ?? (record === ORG_SETTINGS_RECORD ? place.organizationId ?? undefined : undefined);
+}
 
 /**
- * Sidebar pages for the palette. `ctx` is the palette's partial gate context:
- * flags it does not know (pre-assignment) leave
- * their pages hidden rather than offering a link the sidebar would not show.
+ * Tabs of a record. With the record open, the tab itself; without one, the list
+ * a person chooses the record from, after every page that has the name itself.
  */
+function searchRecordTabs(query: string, ctx: NavGateContext, translate: SettingsTranslate, place: PalettePlace): PaletteIndexHit[] {
+  const hits: PaletteIndexHit[] = [];
+  for (const record of PALETTE_RECORDS) {
+    const list = visibleParent(record.list, ctx, translate);
+    if (!list) continue;
+    const id = openRecordId(record, place);
+    const found = record.tabs.flatMap((tab) => {
+      if (!mayOpen(tab, ctx) || (tab.onRecordOnly && !id)) return [];
+      const title = translate(tab.labelKey, tab.name);
+      const rank = matchRank(query, { names: [title, tab.name], keywords: tab.keywords, tab: true });
+      return rank === null ? [] : [{ tab, title, rank }];
+    }).sort(byRank);
+    if (id) {
+      const description = translate(record.labelKey, record.name);
+      hits.push(...found.map(({ tab, title, rank }) => {
+        const href = `${record.href(id)}#${tab.hash}`;
+        return { id: href, title, description, href, rank };
+      }));
+    } else if (found[0] && found[0].rank <= RANK.nameStart && query.trim().length > 2) {
+      hits.push({ id: `${record.list}:${found[0].tab.hash}`, title: list.title, description: found[0].title, href: record.list, rank: RANK.recordList });
+    }
+  }
+  return hits;
+}
+
+/** The better match of each address, best first; equal ones keep their order. */
+function bestFirst(hits: readonly PaletteIndexHit[]): PaletteIndexHit[] {
+  const taken = new Set<string>();
+  return [...hits].sort(byRank).filter(({ href }) => !taken.has(href) && taken.add(href));
+}
+
+/** Pages for the palette: the menu's, those in no menu, tabs, and the tabs of a record. */
 export function searchNavPages(
   query: string,
   ctx: NavGateContext,
   translate: SettingsTranslate,
+  place: PalettePlace = {},
 ): PaletteIndexHit[] {
-  const needle = query.trim().toLowerCase();
-  if (!needle) return [];
+  if (!query.trim()) return [];
+  return bestFirst([
+    ...searchMenu(query, ctx, translate),
+    ...searchViews(query, ctx, translate).pages,
+    ...searchRecordTabs(query, ctx, translate, place),
+  ]);
+}
 
-  const hits: PaletteIndexHit[] = [];
-  const seen = new Set<string>();
-  const consider = (
-    items: Array<Partial<NavItem> & Pick<NavItem, 'name' | 'href'>>,
-    sectionLabel: string | undefined,
-    sectionGate: { requiresModule?: 'service_management' } | undefined,
-  ) => {
-    for (const item of items) {
-      if (item.requiresAiOperatorTasks && ctx.aiOperatorTasksEnabled !== true) continue;
-      if (item.lockedWhenWispOff && ctx.wispEnabled !== true) continue;
-      if (sectionGate && !isNavGateVisible(sectionGate, ctx)) continue;
-      if (!isNavGateVisible(item, ctx) || seen.has(item.href)) continue;
-      const title = translate(item.labelKey ?? '', item.name);
-      const href = navItemHref(item, ctx.flowsEnabled);
-      // The one Automations entry answers to both the Jobs and the Flows
-      // synonyms (Flows' only while Flows is on).
-      const keywords = [
-        ...(NAV_KEYWORDS[item.href] ?? []),
-        ...(href === item.hrefWhenFlows ? NAV_KEYWORDS[href] ?? [] : []),
-      ];
-      const jobsTab =
-        item.href === '/jobs' && href !== item.href && (JOBS_TAB_KEYWORDS as readonly string[]).includes(needle) &&
-        !matches(needle, title, item.name, sectionLabel);
-      if (jobsTab || matches(needle, title, item.name, sectionLabel, keywords)) {
-        const target = jobsTab ? item.href : href;
-        seen.add(item.href);
-        hits.push({ id: target, title, description: sectionLabel ?? '', href: target });
-      }
-      for (const view of NAV_VIEWS) {
-        if (view.parent !== item.href) continue;
-        const viewTitle = translate(view.labelKey, view.name);
-        if (matches(needle, viewTitle, view.name, view.keywords)) {
-          hits.push({ id: view.href, title: viewTitle, description: title, href: view.href });
-        }
-      }
-    }
+/**
+ * Both local sections of the palette. An address stands in one of them only: a
+ * settings screen that the menu has too is under Settings. `settingsFirst`:
+ * the best settings result matches better than the best page.
+ */
+export function searchPalette(
+  query: string,
+  ctx: NavGateContext,
+  translate: SettingsTranslate,
+  place: PalettePlace = {},
+): { pages: PaletteIndexHit[]; settings: PaletteIndexHit[]; settingsFirst: boolean } {
+  if (!query.trim()) return { pages: [], settings: [], settingsFirst: false };
+  const nav = searchNavPages(query, ctx, translate, place);
+  const catalog = searchSettingsCatalog(query, ctx, translate).map((hit): PaletteIndexHit => ({
+    ...hit,
+    rank: Math.min(hit.rank, nav.find((page) => page.href === hit.href)?.rank ?? hit.rank),
+  }));
+  const catalogHrefs = new Set(catalog.map((hit) => hit.href));
+  const pages = nav.filter((hit) => !catalogHrefs.has(hit.href));
+  const pageHrefs = new Set(pages.map((hit) => hit.href));
+  const settings = bestFirst([
+    ...catalog,
+    ...searchPartnerSettingsTabs(query, ctx, translate),
+    ...searchViews(query, ctx, translate).settings,
+  ]).filter((hit) => !pageHrefs.has(hit.href));
+  return {
+    pages,
+    settings,
+    settingsFirst: settings.length > 0 && (pages.length === 0 || settings[0]!.rank < pages[0]!.rank),
   };
-
-  consider(topLevelNav, undefined, undefined);
-  consider(footerNav, undefined, undefined);
-  for (const section of navSections) {
-    const label = translate(section.labelKey ?? '', section.label);
-    // A section name ("Security", "Backup") lists the section's pages.
-    consider(section.items, label, section);
-    if (section.id === 'ai') consider(UNLISTED_AI_PAGES, label, section);
-  }
-  return hits;
 }
 
 /**
  * Whether the sidebar shows this user the nav entry for `href`: the entry's own
  * gate and its section's. Lets the palette hide a kind of record together with
- * its page (tickets, #12752) without a second copy of the gate. Entries gated by
- * something `NavGateContext` does not carry (`requiresAiOperatorTasks`) are not
- * judged here.
+ * its page (tickets, #12752) without a second copy of the gate.
  */
 export function isNavEntryVisible(href: string, ctx: NavGateContext): boolean {
-  const shows = (items: typeof topLevelNav) => items.some((item) => item.href === href && isNavGateVisible(item, ctx));
-  return shows(topLevelNav) || shows(footerNav) || navSections.some((section) => isNavGateVisible(section, ctx) && shows(section.items));
+  return NAV_ENTRIES.some((entry) => entry.item.href === href && showsEntry(entry, ctx));
 }
 
 const PARTNER_ENTRY = SETTINGS_CATALOG.find((e) => e.id === 'partner')!;
@@ -231,8 +315,7 @@ export function searchPartnerSettingsTabs(
   ctx: NavGateContext,
   translate: SettingsTranslate,
 ): PaletteIndexHit[] {
-  const needle = query.trim().toLowerCase();
-  if (!needle || !isNavGateVisible(PARTNER_ENTRY, ctx)) return [];
+  if (!query.trim() || !isNavGateVisible(PARTNER_ENTRY, ctx)) return [];
 
   const hits: PaletteIndexHit[] = [];
   for (const tab of ALL_TABS) {
@@ -241,9 +324,22 @@ export function searchPartnerSettingsTabs(
     const title = translate(`settings:${tab.label}`, tab.key);
     const description = translate(`settings:${tab.description}`, '');
     const href = tab.kind === 'link' && tab.href ? tab.href : `/settings/partner#${tab.hash}`;
-    if (matches(needle, title, description, PARTNER_SETTINGS_KEYWORDS[tab.hash])) {
-      hits.push({ id: `partner-${tab.hash}`, title, description, href });
-    }
+    const rank = matchRank(query, { names: [title], keywords: PARTNER_SETTINGS_KEYWORDS[tab.hash], weak: [description], tab: true });
+    if (rank !== null) hits.push({ id: `partner-${tab.hash}`, title, description, href, rank });
   }
   return hits;
+}
+
+export interface PaletteEntry { href: string; gate: NavGate; parent?: string }
+
+/** Every address the palette can open by itself, for the test that holds each against its page. */
+export function allPaletteEntries(): PaletteEntry[] {
+  return [
+    ...NAV_ENTRIES.flatMap(({ item }) => [item.href, item.hrefWhenFlows].flatMap((href) => (href ? [{ href, gate: item }] : []))),
+    ...SETTINGS_CATALOG.filter((entry) => !entry.sidebarOnly).map((entry) => ({ href: entry.href, gate: entry })),
+    ...ALL_TABS.map((tab) => ({
+      href: tab.kind === 'link' && tab.href ? tab.href : `/settings/partner#${tab.hash}`, gate: { feature: tab.feature }, parent: PARTNER_ENTRY.href,
+    })),
+    ...PALETTE_VIEWS.map((view) => ({ href: view.href, gate: view, parent: view.parent })),
+  ];
 }

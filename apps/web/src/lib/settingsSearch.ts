@@ -1,5 +1,7 @@
 import { SETTINGS_CATALOG, type SettingsGroup } from './settingsCatalog';
 import { isNavGateVisible, type NavGateContext } from './navGates';
+import { PAGE_NAME_KEYS, SETTINGS_KEYWORDS } from './palettePages';
+import { byRank, matchRank } from './paletteRank';
 
 export interface SettingsSearchHit {
   id: string;
@@ -7,6 +9,8 @@ export interface SettingsSearchHit {
   description: string;
   href: string;
   group: SettingsGroup;
+  /** How well it matches, smallest first (see `RANK`). */
+  rank: number;
 }
 
 /** Resolves an i18n key with an English fallback (`t(key, { defaultValue })`). */
@@ -25,19 +29,15 @@ export function searchSettingsCatalog(
   ctx: NavGateContext,
   translate: SettingsTranslate,
 ): SettingsSearchHit[] {
-  const needle = query.trim().toLowerCase();
-  if (!needle) return [];
-
   const hits: SettingsSearchHit[] = [];
   for (const entry of SETTINGS_CATALOG) {
     // Group hubs (Settings → AI) are sidebar navigation, not settings screens.
     if (entry.sidebarOnly || !isNavGateVisible(entry, ctx)) continue;
     const title = translate(entry.labelKey, entry.name);
     const description = entry.descriptionKey ? translate(entry.descriptionKey, '') : '';
-    const haystack = `${title} ${entry.name} ${description}`.toLowerCase();
-    if (haystack.includes(needle)) {
-      hits.push({ id: entry.id, title, description, href: entry.href, group: entry.group });
-    }
+    const names = [title, entry.name, ...(PAGE_NAME_KEYS[entry.href] ?? []).map((key) => translate(key, ''))];
+    const rank = matchRank(query, { names, keywords: SETTINGS_KEYWORDS[entry.id], weak: [description] });
+    if (rank !== null) hits.push({ id: entry.id, title, description, href: entry.href, group: entry.group, rank });
   }
-  return hits;
+  return hits.sort(byRank);
 }
