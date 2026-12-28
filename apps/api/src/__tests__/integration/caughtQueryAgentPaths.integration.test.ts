@@ -8,7 +8,7 @@ import './setup';
 
 import { createHash, randomUUID } from 'node:crypto';
 import { Hono } from 'hono';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const faults = vi.hoisted(() => ({
@@ -92,11 +92,13 @@ import {
   deviceIpHistory,
   elevationRequests,
   onedriveDeviceState,
+  partners,
 } from '../../db/schema';
 import { elevationRequestsRoutes } from '../../routes/agents/elevationRequests';
 import { eventLogsRoutes } from '../../routes/agents/eventlogs';
 import { heartbeatRoutes } from '../../routes/agents/heartbeat';
 import { createAgentWsHandlers } from '../../routes/agentWs';
+import * as calendars from '../../services/businessCalendars/resolve';
 import { captureException } from '../../services/sentry';
 import { clearStatementFaults, failWritesOn } from './caughtQueryFaults';
 import { createOrganization, createPartner, createSite, createUser } from './db-utils';
@@ -170,6 +172,31 @@ describe('heartbeat catches inside the request transaction (real PostgreSQL)', (
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ status: 'ok', agentVersion: '1.0.0-test', metricsAvailable: false, ...body }),
     });
+
+  runDb('a failed hours query preserves the device identity and the heartbeat write', async () => {
+    const device = await deviceFixture();
+    const before = (await readDevice(device.deviceId)).lastSeenAt!;
+    await getTestDb().update(partners).set({
+      name: 'Example Support', settings: { contact: { phone: '555-0100' } },
+    }).where(eq(partners.id, device.partnerId));
+    const hours = vi.spyOn(calendars, 'resolvePartnerSupportHours').mockImplementationOnce(async (db) => {
+      await db.execute(sql`SELECT 1/0`);
+      return null;
+    });
+    try {
+      const res = await beat(device, 'agent', {
+        securityCapabilities: { promptIdentityProtocolVersion: 1, promptIdentitySupportVersion: 1 },
+      });
+      expect(res.status, await res.clone().text()).toBe(200);
+      const { promptIdentity } = await res.json() as { promptIdentity?: { support?: unknown } };
+      expect(hours).toHaveBeenCalledOnce();
+      expect(promptIdentity).toMatchObject({ partnerName: 'Example Support', support: { phone: '555-0100' } });
+      expect(promptIdentity?.support).toEqual({ phone: '555-0100' });
+      expect((await readDevice(device.deviceId)).lastSeenAt!.getTime()).toBeGreaterThan(before.getTime());
+    } finally {
+      hours.mockRestore();
+    }
+  });
 
   runDb('CONTROL: a watchdog beat with restart activity writes its trail row', async () => {
     const device = await deviceFixture();
@@ -303,29 +330,31 @@ describe('agent socket catches inside the message transaction (real PostgreSQL)'
     expect(socket.sent.map((frame) => frame.type)).toContain('heartbeat_ack');
   });
 
-  runDb('onClose: a failed status read falls back to offline and reports once, not again at commit', async () => {
+  // #13656 W2a: without the row's version nothing proves the agent has not
+  // reconnected already, so a close that cannot read it writes nothing and the
+  // offline detector decides.
+  runDb('onClose: a failed status read writes nothing and reports once, not again at commit', async () => {
     const device = await deviceFixture();
     const socket = await openSocket(device);
-    faults.selectWithField = 'hostname';
+    faults.selectWithField = 'version';
     await socket.handlers.onClose({}, socket.ws);
     faults.selectWithField = null;
     expect(faults.selectHits).toBe(1);
-    expect((await readDevice(device.deviceId)).status).toBe('offline');
+    expect((await readDevice(device.deviceId)).status).toBe('online');
     expect(vi.mocked(captureException)).toHaveBeenCalledTimes(1);
   });
 
-  runDb('onError: a failed status read falls back to offline with no commit failure', async () => {
+  runDb('onError: a failed status read writes nothing, with no commit failure', async () => {
     const device = await deviceFixture();
     const socket = await openSocket(device);
     faults.selectWithField = 'status';
     socket.handlers.onError({}, socket.ws);
-    await vi.waitFor(async () => {
-      expect((await readDevice(device.deviceId)).status).toBe('offline');
-    }, { timeout: 10_000 });
+    await vi.waitFor(() => expect(vi.mocked(captureException)).toHaveBeenCalled(), { timeout: 10_000 });
     await new Promise((resolve) => setTimeout(resolve, 50));
     faults.selectWithField = null;
     expect(faults.selectHits).toBeGreaterThan(0);
-    expect(vi.mocked(captureException)).not.toHaveBeenCalled();
+    expect((await readDevice(device.deviceId)).status).toBe('online');
+    expect(vi.mocked(captureException)).toHaveBeenCalledTimes(1);
   });
 });
 

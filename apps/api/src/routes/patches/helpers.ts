@@ -77,8 +77,6 @@ export function writePatchAuditForOrgIds(
   }
 }
 
-export const NIL_UUID = '00000000-0000-0000-0000-000000000000';
-
 export async function upsertPatchApproval(values: {
   partnerId: string;
   patchId: string;
@@ -94,6 +92,8 @@ export async function upsertPatchApproval(values: {
   }
 
   // Use raw SQL for upsert because the unique index uses COALESCE expression.
+  // Its nil UUID stays literal in ON CONFLICT: a bound value is unknown in the
+  // generic plan of a prepared statement, which then finds no index (42P10).
   // Dates must be serialized to ISO strings before binding. postgres-js's
   // template-literal driver path (db.execute(sql`...`)) doesn't auto-coerce
   // Date instances and throws `TypeError: ... Received an instance of Date`
@@ -106,7 +106,7 @@ export async function upsertPatchApproval(values: {
       gen_random_uuid(), ${values.partnerId}, ${values.patchId}, ${values.ringId}, ${values.status},
       ${values.approvedBy ?? null}, ${approvedAtIso}, ${deferUntilIso}, ${values.notes ?? null}, NOW(), NOW()
     )
-    ON CONFLICT (partner_id, patch_id, COALESCE(ring_id, ${NIL_UUID}::uuid))
+    ON CONFLICT (partner_id, patch_id, COALESCE(ring_id, '00000000-0000-0000-0000-000000000000'::uuid))
     DO UPDATE SET
       status = EXCLUDED.status, approved_by = EXCLUDED.approved_by, approved_at = EXCLUDED.approved_at,
       defer_until = EXCLUDED.defer_until, notes = EXCLUDED.notes, updated_at = NOW()

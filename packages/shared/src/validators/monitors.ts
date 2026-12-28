@@ -44,6 +44,9 @@ export const MONITOR_KINDS = [
   // W06 (workload inventory, #8195): root-only, server-evaluated from the
   // upstream_* columns the image-currency pass writes on device_workloads.
   'container_image_currency',
+  // Disk space over time (#13090): root-only, server-evaluated from the stored
+  // nightly volume forecast on device_volumes.
+  'disk_runway',
 ] as const;
 export type MonitorKind = (typeof MONITOR_KINDS)[number];
 export const monitorKindSchema = z.enum(MONITOR_KINDS);
@@ -92,6 +95,8 @@ const leafConditionSchemas = {
       level: z.enum(['info', 'warning', 'error', 'critical']),
       sourcePattern: z.string().max(200).optional(),
       messagePattern: z.string().max(500).optional(),
+      // Windows event IDs (#14799). Empty or absent = no ID filter.
+      eventIds: z.array(z.number().int().min(0).max(65535)).max(50).optional(),
       countThreshold: z.number().int().min(1).default(1),
       windowMinutes: z.number().int().min(1).max(1440).default(60),
     })
@@ -192,6 +197,10 @@ const leafConditionSchemas = {
       intervalMinutes: z.number().int().min(5).max(1440).default(60),
       timeoutSeconds: z.number().int().min(10).max(3600).default(300),
       parameters: z.record(z.string(), z.unknown()).optional(),
+      // How long the script must keep failing before the monitor breaches,
+      // measured between its oldest and newest failing run. Absent: the newest
+      // run alone decides.
+      durationMinutes: durationMinutesSchema,
       // Exit-code verdict is the default. A `::breeze:monitor::` marker line in
       // stdout overrides it with a richer detail string; a script that emits
       // neither and exits 0 passes.
@@ -264,6 +273,13 @@ const leafConditionSchemas = {
   container_image_currency: z
     .object({
       minDaysBehind: z.number().int().min(0).max(365).default(7),
+    })
+    .strict(),
+  // One subject per volume; breaching when a growing forecast built from
+  // recorded days only is projected to fill within `withinDays` days (#13090).
+  disk_runway: z
+    .object({
+      withinDays: z.number().int().min(1).max(365).default(30),
     })
     .strict(),
 } satisfies Record<Exclude<MonitorKind, 'composite'>, z.ZodTypeAny>;

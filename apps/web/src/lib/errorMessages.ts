@@ -29,9 +29,21 @@ export function isAccessDenied(error: unknown): boolean {
 }
 
 /**
+ * True for `AuthRefreshUnavailableError` (stores/auth): the session could not
+ * be renewed because refresh gave no verdict, and the person is still signed
+ * in (#13507). Matched by name so this module does not import the auth store.
+ */
+function isRefreshUnavailable(error: unknown): boolean {
+  return error instanceof Error && error.name === 'AuthRefreshUnavailableError';
+}
+
+/**
  * Maps fetch errors to user-friendly messages based on error type.
  */
 export function getErrorMessage(error: unknown): string {
+  if (isRefreshUnavailable(error)) {
+    return "Couldn't reach the server to renew your session. You're still signed in; try again in a moment.";
+  }
   if (error instanceof TypeError && error.message.includes('fetch')) {
     return 'Unable to reach the server. Check your connection and try again.';
   }
@@ -60,6 +72,7 @@ export function getErrorMessage(error: unknown): string {
  * Extracts a short title from a fetch error for the error UI header.
  */
 export function getErrorTitle(error: unknown): string {
+  if (isRefreshUnavailable(error)) return 'Reconnecting';
   if (error instanceof TypeError && error.message.includes('fetch')) {
     return 'Connection error';
   }

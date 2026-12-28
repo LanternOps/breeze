@@ -131,6 +131,40 @@ describe('CreateTicketForm', () => {
     expect(onDraftSuggestedDuration).not.toHaveBeenCalled();
   });
 
+  it('a create settling after unmount hands its outcome to the pane, which decides by item (TechPane.test)', async () => {
+    vi.spyOn(api, 'fetchDraft').mockImplementation(() => new Promise(() => {}));
+    let resolveCreate!: (v: Awaited<ReturnType<typeof api.createTicketFromEmail>>) => void;
+    let rejectCreate!: (e: unknown) => void;
+    vi.spyOn(api, 'createTicketFromEmail').mockImplementation(
+      () => new Promise((resolve, reject) => { resolveCreate = resolve; rejectCreate = reject; }),
+    );
+    const onDone = vi.fn();
+    const onBanner = vi.fn();
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { unmount } = render(<CreateTicketForm {...baseProps({ onDone, onBanner })} />);
+    fireEvent.click(screen.getByTestId('create-ticket-submit'));
+    await waitFor(() => expect(api.createTicketFromEmail).toHaveBeenCalledTimes(1));
+    onBanner.mockClear();
+
+    // Unmounted (Cancel, or an item switch): the pane's own item check drops
+    // an outcome that belongs to an email it has left; the form only forwards.
+    unmount();
+    const ticket = { id: 't-1', internalNumber: 'T-1', subject: 'x', status: 'new', priority: null, updatedAt: '', submitterEmail: null, matchesSubmitter: false };
+    resolveCreate({ ticket, alreadyExisted: false });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(onDone).toHaveBeenCalledWith({ ticket, alreadyExisted: false });
+
+    const second = render(<CreateTicketForm {...baseProps({ onDone, onBanner })} />);
+    fireEvent.click(second.getByTestId('create-ticket-submit'));
+    await waitFor(() => expect(api.createTicketFromEmail).toHaveBeenCalledTimes(2));
+    onBanner.mockClear();
+    second.unmount();
+    rejectCreate(new Error('network'));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(onBanner).toHaveBeenCalledWith('Failed to create ticket.');
+    expect(errorSpy).not.toHaveBeenCalled();
+  });
+
   it('posts the exact fromEmailSchema shape including internetMessageId and requester union (raw)', async () => {
     vi.spyOn(api, 'fetchDraft').mockResolvedValue({
       draft: { subject: 'x', summary: 'y', suggestedTimeMinutes: 5, inputTokens: 1, outputTokens: 1 },

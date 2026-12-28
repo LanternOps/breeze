@@ -56,6 +56,7 @@
     "contract": "Contract",
     "noContract": "Not tied to a contract",
     "contractsUnavailable": "Could not load this organization's contracts. Reload the page before saving.",
+    "contractsCut": "Showing {{shown}} of {{total}} contracts. For another one, add the deliverable on that contract's page.",
     "cadence": "Cadence",
     "anchorDueDate": "First due date",
     "effectiveFrom": "Effective from",
@@ -201,9 +202,20 @@
       "addItem": "Add deliverable",
       "apply": "Apply template set",
       "edit": "Edit",
+      "editSet": "Edit template set",
       "delete": "Delete",
       "save": "Save",
       "cancel": "Cancel"
+    },
+    "deleteSet": {
+      "title": "Delete “{{name}}”?",
+      "message_one": "The template set and its {{count}} deliverable are deleted. Deliverables that organizations already have stay as they are.",
+      "message_other": "The template set and its {{count}} deliverables are deleted. Deliverables that organizations already have stay as they are."
+    },
+    "removeItem": {
+      "title": "Remove “{{name}}”?",
+      "message": "It is removed from the template set “{{set}}” with its settings and instructions. Deliverables that organizations already have stay as they are.",
+      "confirm": "Remove deliverable"
     },
     "form": {
       "name": "Set name",
@@ -212,7 +224,6 @@
       "cadence": "Cadence",
       "leadDays": "Open this many days before due",
       "graceDays": "Mark missed this many days after due",
-      "artifactRequired": "Artifact required",
       "completionMode": "Completion",
       "autoEvidenceReportType": "Evidence report type"
     },
@@ -243,6 +254,7 @@
       "collision": "These deliverables already exist on the target: {{names}}",
       "duplicateSetName": "A template set with this name already exists.",
       "duplicateItemName": "An item with this name already exists in the set.",
+      "daysRange": "Enter a whole number of days from 0 to 365.",
       "partnerWideDenied": "Managing partner-wide templates requires full partner organization access.",
       "loadFailed": "Could not load template sets.",
       "saveFailed": "Could not save the template set.",

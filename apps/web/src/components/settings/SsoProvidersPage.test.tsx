@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 
 const fetchWithAuth = vi.fn();
 const { showToastMock, orgScopeRef, authUserRef } = vi.hoisted(() => ({
@@ -190,9 +190,68 @@ describe('SsoProvidersPage partner-axis behavior', () => {
     });
   });
 
+  // Providers are created with OpenID Connect only, and a provider's type
+  // cannot be changed (the API refuses any `type` other than the stored one).
+  // A provider stored as `saml` before that change is still listed and
+  // editable (e.g. renamed). The form's type is always 'oidc', so the edit
+  // form must never send `type`: for such a provider it would be refused.
+  it('PATCHes an edited legacy SAML provider without a type in the body', async () => {
+    const SAML_PROVIDER: Provider = { ...PARTNER_PROVIDER, id: 'sp-1', name: 'Old SAML', type: 'saml', status: 'inactive' };
+    fetchWithAuth.mockImplementation((url: string, opts?: { method?: string }) => {
+      if (url === '/sso/providers') return Promise.resolve(jsonRes({ data: [SAML_PROVIDER] }));
+      if (url === '/sso/providers?scope=partner') return Promise.resolve(jsonRes({ data: [] }));
+      if (url === '/sso/presets') return Promise.resolve(jsonRes({ data: [] }));
+      if (url === '/roles') return Promise.resolve(jsonRes({ data: [] }));
+      if (url === '/sso/providers/sp-1' && (!opts || !opts.method)) {
+        return Promise.resolve(
+          jsonRes({
+            data: {
+              name: 'Old SAML',
+              type: 'saml',
+              status: 'inactive',
+              preset: '',
+              issuer: 'https://saml.example.com',
+              clientId: '',
+              scopes: 'openid profile email',
+              attributeMapping: { email: 'email', name: 'name' },
+              autoProvision: true,
+              defaultRoleId: '',
+              allowedDomains: '',
+              enforceSSO: false,
+              hasClientSecret: false,
+            },
+          })
+        );
+      }
+      if (url === '/sso/providers/sp-1' && opts?.method === 'PATCH') {
+        return Promise.resolve(jsonRes({ data: SAML_PROVIDER }));
+      }
+      return Promise.resolve(jsonRes({ data: [] }));
+    });
+
+    render(<SsoProvidersPage />);
+
+    await waitFor(() => expect(screen.getByText('Old SAML')).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+
+    const nameInput = await screen.findByDisplayValue('Old SAML');
+    fireEvent.change(nameInput, { target: { value: 'Old SAML (retired)' } });
+    fireEvent.click(screen.getByRole('button', { name: /save changes/i }));
+
+    await waitFor(() => {
+      const patchCall = fetchWithAuth.mock.calls.find(
+        (c) => c[0] === '/sso/providers/sp-1' && (c[1] as { method?: string })?.method === 'PATCH'
+      );
+      expect(patchCall).toBeTruthy();
+      const body = JSON.parse((patchCall![1] as { body: string }).body);
+      expect(body).toMatchObject({ name: 'Old SAML (retired)' });
+      expect(body).not.toHaveProperty('type');
+    });
+  });
+
   // #4018: sso_providers.trustsIdpMfa lets an org opt into treating the IdP's
   // own MFA assertion as satisfying Breeze's MFA-gated routes. Off by default.
-  function routeEditableProvider(trustsIdpMfa: boolean) {
+  function routeEditableProvider(trustsIdpMfa: boolean, stepUpAcr: string | null = null) {
     fetchWithAuth.mockImplementation((url: string, opts?: { method?: string }) => {
       if (url === '/sso/providers') return Promise.resolve(jsonRes({ data: [PARTNER_PROVIDER] }));
       if (url === '/sso/providers?scope=partner') return Promise.resolve(jsonRes({ data: [] }));
@@ -214,6 +273,7 @@ describe('SsoProvidersPage partner-axis behavior', () => {
               allowedDomains: '',
               enforceSSO: false,
               trustsIdpMfa,
+              stepUpAcr,
               hasClientSecret: true,
             },
           })
@@ -235,6 +295,40 @@ describe('SsoProvidersPage partner-axis behavior', () => {
 
     const toggle = await screen.findByTestId('provider-trusts-idp-mfa');
     expect((toggle as HTMLInputElement).checked).toBe(false);
+  });
+
+  it('loads the configured fresh-MFA context and can explicitly clear it', async () => {
+    routeEditableProvider(true, 'breeze-fresh-mfa');
+    render(<SsoProvidersPage />);
+    await waitFor(() => expect(screen.getByText('Team Login')).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    const context = await screen.findByTestId('provider-step-up-acr');
+    expect(context).toHaveValue('breeze-fresh-mfa');
+    fireEvent.change(context, { target: { value: '' } });
+    fireEvent.click(screen.getByTestId('provider-save'));
+    await waitFor(() => {
+      const patchCall = fetchWithAuth.mock.calls.find(
+        (c) => c[0] === '/sso/providers/pp-1' && (c[1] as { method?: string })?.method === 'PATCH',
+      );
+      expect(patchCall).toBeTruthy();
+      expect(JSON.parse((patchCall![1] as { body: string }).body).stepUpAcr).toBeNull();
+    });
+  });
+
+  it('saves a trimmed fresh-MFA context', async () => {
+    routeEditableProvider(true);
+    render(<SsoProvidersPage />);
+    await waitFor(() => expect(screen.getByText('Team Login')).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    fireEvent.change(await screen.findByTestId('provider-step-up-acr'), { target: { value: '  breeze-fresh-mfa  ' } });
+    fireEvent.click(screen.getByTestId('provider-save'));
+    await waitFor(() => {
+      const patchCall = fetchWithAuth.mock.calls.find(
+        (c) => c[0] === '/sso/providers/pp-1' && (c[1] as { method?: string })?.method === 'PATCH',
+      );
+      expect(patchCall).toBeTruthy();
+      expect(JSON.parse((patchCall![1] as { body: string }).body).stepUpAcr).toBe('breeze-fresh-mfa');
+    });
   });
 
   it('PATCHes trustsIdpMfa when the toggle is turned on', async () => {
@@ -772,7 +866,7 @@ describe('SsoProvidersPage partner-axis behavior', () => {
       fireEvent.click(screen.getByRole('button', { name: /create provider/i }));
 
       await waitFor(() => expect(postBody()).toBeTruthy());
-      expect(postBody()).toMatchObject({ ownerScope: 'partner' });
+      expect(postBody()).toMatchObject({ ownerScope: 'partner', type: 'oidc' });
     });
 
     it('treats an absent canManagePartnerWide (pre-/users/me session) as capable', async () => {
@@ -824,5 +918,212 @@ describe('SsoProvidersPage partner-axis behavior', () => {
       expect(toast.message).toMatch(/select an organization in the organization switcher/i);
       expect(toast.message).not.toBe('Organization ID required');
     });
+  });
+});
+
+describe('SsoProvidersPage per-provider redirect URI', () => {
+  const OWN = 'https://breeze.example.test/api/v1/sso/callback/pp-1';
+  beforeEach(() => {
+    fetchWithAuth.mockReset();
+    showToastMock.mockClear();
+    getJwtClaims.mockReturnValue({ scope: 'partner', partnerId: 'p-1', orgId: null });
+    orgScopeRef.current = ORG_SCOPE;
+    authUserRef.current = {};
+    window.history.replaceState(null, '', '/settings/sso');
+  });
+
+  it("shows the provider's own redirect URI when editing a provider", async () => {
+    fetchWithAuth.mockImplementation((url: string) => {
+      if (url === '/sso/providers') return Promise.resolve(jsonRes({ data: [PARTNER_PROVIDER] }));
+      if (url === '/sso/providers/pp-1') {
+        return Promise.resolve(jsonRes({
+          data: {
+            ...PARTNER_PROVIDER,
+            hasClientSecret: true,
+            callback: {
+              redirectUriMode: 'shared',
+              providerCallbackUrl: OWN,
+              sharedCallbackUrl: 'https://breeze.example.test/api/v1/sso/callback',
+              sharedCallbackCutoff: null,
+            },
+          },
+        }));
+      }
+      return Promise.resolve(jsonRes({ data: [] }));
+    });
+    render(<SsoProvidersPage />);
+
+    await waitFor(() => expect(screen.getByText('Team Login')).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+
+    expect(await screen.findByTestId('sso-callback-provider-url')).toHaveTextContent(OWN);
+    expect(screen.getByTestId('sso-callback-switch')).toBeInTheDocument();
+  });
+
+  describe('changing the issuer of a provider', () => {
+    const NEW_ISSUER = 'https://other-idp.example.com';
+    function routeProvider(redirectUriMode: 'shared' | 'per_provider') {
+      fetchWithAuth.mockImplementation((url: string, opts?: { method?: string }) => {
+        if (url === '/sso/providers') return Promise.resolve(jsonRes({ data: [PARTNER_PROVIDER] }));
+        if (url === '/sso/providers/pp-1' && (!opts || !opts.method)) {
+          return Promise.resolve(jsonRes({
+            data: {
+              ...PARTNER_PROVIDER,
+              issuer: 'https://idp.example.com',
+              clientId: 'client-1',
+              scopes: 'openid profile email',
+              attributeMapping: { email: 'email', name: 'name' },
+              defaultRoleId: '',
+              allowedDomains: '',
+              hasClientSecret: true,
+              callback: {
+                redirectUriMode,
+                providerCallbackUrl: OWN,
+                sharedCallbackUrl: 'https://breeze.example.test/api/v1/sso/callback',
+                sharedCallbackCutoff: null,
+              },
+            },
+          }));
+        }
+        if (url === '/sso/providers/pp-1' && opts?.method === 'PATCH') {
+          return Promise.resolve(jsonRes({ data: PARTNER_PROVIDER }));
+        }
+        return Promise.resolve(jsonRes({ data: [] }));
+      });
+    }
+    const patchCalls = () => fetchWithAuth.mock.calls.filter(
+      (c) => c[0] === '/sso/providers/pp-1' && (c[1] as { method?: string })?.method === 'PATCH',
+    );
+    async function openEditAndSave(issuer?: string) {
+      render(<SsoProvidersPage />);
+      await waitFor(() => expect(screen.getByText('Team Login')).toBeTruthy());
+      fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+      const save = await screen.findByRole('button', { name: /save changes/i });
+      await waitFor(() => expect((document.getElementById('provider-issuer') as HTMLInputElement).value)
+        .toBe('https://idp.example.com'));
+      if (issuer !== undefined) {
+        fireEvent.change(document.getElementById('provider-issuer')!, { target: { value: issuer } });
+      }
+      fireEvent.click(save);
+    }
+
+    it('asks for confirmation, naming the own redirect URI, before saving a provider on the shared one', async () => {
+      routeProvider('shared');
+      await openEditAndSave(NEW_ISSUER);
+
+      const dialog = await screen.findByTestId('sso-repoint-confirm-dialog');
+      expect(dialog).toHaveTextContent(OWN);
+      expect(dialog).toHaveTextContent(/register/i);
+      expect(patchCalls()).toHaveLength(0);
+
+      fireEvent.click(screen.getByTestId('sso-repoint-confirm'));
+
+      await waitFor(() => expect(patchCalls()).toHaveLength(1));
+      const body = JSON.parse((patchCalls()[0]![1] as { body: string }).body);
+      expect(body.issuer).toBe(NEW_ISSUER);
+    });
+
+    it('sends nothing when the administrator cancels', async () => {
+      routeProvider('shared');
+      await openEditAndSave(NEW_ISSUER);
+
+      const dialog = await screen.findByTestId('sso-repoint-confirm-dialog');
+      fireEvent.click(within(dialog.closest('[role="dialog"]') ?? dialog).getByRole('button', { name: /cancel/i }));
+
+      await waitFor(() => expect(screen.queryByTestId('sso-repoint-confirm-dialog')).toBeNull());
+      expect(patchCalls()).toHaveLength(0);
+    });
+
+    it('saves without asking when the issuer is unchanged', async () => {
+      routeProvider('shared');
+      await openEditAndSave();
+
+      await waitFor(() => expect(patchCalls()).toHaveLength(1));
+      expect(screen.queryByTestId('sso-repoint-confirm-dialog')).toBeNull();
+    });
+
+    it('saves without asking when the provider already uses its own redirect URI', async () => {
+      routeProvider('per_provider');
+      await openEditAndSave(NEW_ISSUER);
+
+      await waitFor(() => expect(patchCalls()).toHaveLength(1));
+      expect(screen.queryByTestId('sso-repoint-confirm-dialog')).toBeNull();
+    });
+  });
+
+  it('reports a passed test sign-in on return and clears it from the address bar', async () => {
+    window.history.replaceState(null, '', '/settings/sso?ssoCallbackTest=passed');
+    routes({ org: jsonRes({ data: [PARTNER_PROVIDER] }) });
+    render(<SsoProvidersPage />);
+
+    expect(await screen.findByTestId('sso-callback-test-result')).toHaveTextContent(/succeeded/i);
+    expect(window.location.search).toBe('');
+  });
+
+  it('reports a failed test sign-in on return', async () => {
+    window.history.replaceState(null, '', '/settings/sso?ssoCallbackTest=failed');
+    routes({ org: jsonRes({ data: [PARTNER_PROVIDER] }) });
+    render(<SsoProvidersPage />);
+
+    expect(await screen.findByTestId('sso-callback-test-result')).toHaveTextContent(/failed/i);
+  });
+});
+
+describe('SsoProvidersPage: a provider whose settings were not read', () => {
+  it('opens no form, says so with Retry, and Retry opens the stored values', async () => {
+    fetchWithAuth.mockReset();
+    orgScopeRef.current = ORG_SCOPE;
+    authUserRef.current = {};
+    getJwtClaims.mockReturnValue({ scope: 'partner', partnerId: 'p-1', orgId: null });
+    let failing = true;
+    fetchWithAuth.mockImplementation((url: string) => {
+      if (url === '/sso/providers') return Promise.resolve(jsonRes({ data: [PARTNER_PROVIDER] }));
+      if (url === '/sso/providers/pp-1') {
+        return Promise.resolve(failing
+          ? jsonRes({ error: 'Boom' }, false, 500)
+          : jsonRes({ data: { name: 'Team Login', issuer: 'https://idp.example.com', clientId: 'client-1', hasClientSecret: true } }));
+      }
+      return Promise.resolve(jsonRes({ data: [] }));
+    });
+    render(<SsoProvidersPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    const error = await screen.findByTestId('sso-details-load-error');
+    expect(error).toHaveTextContent('Team Login');
+    expect(error).toHaveTextContent('Boom');
+    expect(screen.queryByRole('button', { name: /save changes/i })).toBeNull();
+
+    failing = false;
+    fireEvent.click(screen.getByTestId('sso-details-load-error-retry'));
+    expect(await screen.findByDisplayValue('client-1')).toBeInTheDocument();
+    expect(screen.queryByTestId('sso-details-load-error')).toBeNull();
+  });
+
+  it('a late answer for another provider leaves the open form and its target alone', async () => {
+    fetchWithAuth.mockReset();
+    orgScopeRef.current = ORG_SCOPE;
+    authUserRef.current = {};
+    getJwtClaims.mockReturnValue({ scope: 'partner', partnerId: 'p-1', orgId: null });
+    let answerFirst = (_: unknown) => {};
+    const details = (name: string) => jsonRes({ data: { name, issuer: `https://${name}.example.com`, clientId: `client-${name}`, hasClientSecret: true } });
+    fetchWithAuth.mockImplementation((url: string) => {
+      if (url === '/sso/providers') {
+        return Promise.resolve(jsonRes({ data: [
+          { ...PARTNER_PROVIDER, id: 'pp-1', name: 'First' }, { ...PARTNER_PROVIDER, id: 'pp-2', name: 'Second' },
+        ] }));
+      }
+      if (url === '/sso/providers/pp-1') return new Promise((resolve) => { answerFirst = resolve; });
+      if (url === '/sso/providers/pp-2') return Promise.resolve(details('second'));
+      return Promise.resolve(jsonRes({ data: [] }));
+    });
+    render(<SsoProvidersPage />);
+    const edit = await screen.findAllByRole('button', { name: 'Edit' });
+    fireEvent.click(edit[0]!);
+    fireEvent.click(edit[1]!);
+    await screen.findByDisplayValue('client-second');
+    await act(async () => { answerFirst(details('first')); });
+    expect(screen.getByDisplayValue('client-second')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /save changes/i }));
+    const patched = () => fetchWithAuth.mock.calls.filter(([, init]) => init?.method === 'PATCH').map(([url]) => url);
+    await waitFor(() => expect(patched()).toEqual(['/sso/providers/pp-2']));
   });
 });

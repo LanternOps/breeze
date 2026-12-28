@@ -334,10 +334,19 @@ type Broker struct {
 	// build-tagged GetConsoleSessionID(), which this defaults to in New().
 	consoleSessionIDFn func() string
 
+	// linuxConsoleUIDFn returns the UID owning the active seat0 session;
+	// known is false when no seat session is active or logind cannot answer.
+	// Nil uses logind; tests override it.
+	linuxConsoleUIDFn func() (uid uint32, known bool)
+
 	// goos is the effective OS for console-session-binding decisions. Defaults
 	// to runtime.GOOS in New(); tests override it to drive the Windows
 	// multi-user code path on a darwin host.
 	goos string
+
+	// ownerKeys is what OwnerKeyForSession needs beyond the session: the
+	// Linux account-epoch store and the test seam for platform lookups.
+	ownerKeys ownerKeyState
 
 	// helperKeyRetention holds bounded post-kill ownership retention windows.
 	// When TerminateHelperKey fails to kill a helper, the logical session/role
@@ -1291,19 +1300,24 @@ func (b *Broker) PreferredSessionWithScopeMatching(scope string, keep func(*Sess
 }
 
 // PreferredRunAsUserSession returns the run_as_user helper to target for the
-// current host. On Windows it is constrained to the active console session so a
-// co-logged-in user's helper can never intercept a run_as_user script meant for
-// the console operator (#1009).
+// current host. On Windows, Linux and macOS it is constrained to the active
+// console session so a co-logged-in user's helper can never intercept a
+// run_as_user script meant for the console operator (#1009).
 func (b *Broker) PreferredRunAsUserSession() *Session {
 	return b.preferredRunAsUserSessionForOS(b.effectiveGOOS())
 }
 
 // preferredRunAsUserSessionForOS is the goos-parameterized core of
 // PreferredRunAsUserSession, kept separate so the console-session filter is
-// unit-testable on non-Windows hosts.
+// unit-testable on any host.
 func (b *Broker) preferredRunAsUserSessionForOS(goos string) *Session {
-	if goos != "windows" {
-		// Non-Windows: single interactive session; preserve prior behavior.
+	switch goos {
+	case "linux":
+		return b.preferredLinuxRunAsUserSession()
+	case "darwin":
+		return b.preferredDarwinRunAsUserSession()
+	case "windows":
+	default:
 		return b.PreferredSessionWithScope("run_as_user")
 	}
 
@@ -1461,6 +1475,13 @@ func (b *Broker) preferredDesktopSessionLocked() *Session {
 // of session-internal state.
 // Uses the atomic snapshot to avoid lock contention on the heartbeat hot path.
 func (b *Broker) TCCStatus() *ipc.TCCStatus {
+	_, status := b.TCCStatusSession()
+	return status
+}
+
+// TCCStatusSession is TCCStatus together with the session that reported it
+// (nil, nil when none has).
+func (b *Broker) TCCStatusSession() (*Session, *ipc.TCCStatus) {
 	// Prefer the full atomic snapshot — it has all three fields populated
 	// (sessions, byIdentity, consoleUser), so passing it to snapshot-based
 	// helpers like preferredDesktopSessionFromSnap is safe even as those
@@ -1479,7 +1500,7 @@ func (b *Broker) TCCStatus() *ipc.TCCStatus {
 	if preferred := preferredDesktopSessionFromSnap(snap); preferred != nil {
 		if tcc := preferred.GetTCCStatus(); tcc != nil {
 			cp := *tcc
-			return &cp
+			return preferred, &cp
 		}
 	}
 
@@ -1489,17 +1510,17 @@ func (b *Broker) TCCStatus() *ipc.TCCStatus {
 		}
 		if tcc := s.GetTCCStatus(); tcc != nil {
 			cp := *tcc
-			return &cp
+			return s, &cp
 		}
 	}
 
 	for _, s := range snap.sessions {
 		if tcc := s.GetTCCStatus(); tcc != nil {
 			cp := *tcc
-			return &cp
+			return s, &cp
 		}
 	}
-	return nil
+	return nil, nil
 }
 
 // BroadcastNotification sends a desktop notification to one connected session per
@@ -3066,36 +3087,20 @@ func (b *Broker) TerminateHelperKey(key HelperKey) {
 	}
 }
 
-// CloseSessionsByDesktopContext closes all sessions with the given desktop
-// context (e.g., "user_session"). Used on macOS to tear down stale helpers
-// after a logout event. Returns the number of sessions closed.
-//
-// Note: this method iterates b.sessions under b.mu.Lock() and queues matching
-// sessions into a local slice before releasing the lock and calling Close on
-// each one. Because the atomic snapshot is NOT refreshed until removeSession
-// runs (via the RecvLoop exit path for each closed session), snapshot-path
-// readers may briefly see closed sessions during that window. This is an
-// acceptable trade-off: Close() is idempotent, and the calling code tolerates
-// a best-effort teardown on macOS logout.
-func (b *Broker) CloseSessionsByDesktopContext(ctx string) int {
-	b.mu.Lock()
-	var toClose []*Session
+// SessionsByDesktopContext returns the sessions with the given desktop context
+// (e.g., "user_session"). Used on macOS to tear down stale helpers after a
+// logout: the caller closes the sessions that existed at that moment, so a
+// helper that connects later is left alone.
+func (b *Broker) SessionsByDesktopContext(ctx string) []*Session {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	var matches []*Session
 	for _, s := range b.sessions {
 		if s.DesktopContext == ctx {
-			toClose = append(toClose, s)
+			matches = append(matches, s)
 		}
 	}
-	b.mu.Unlock()
-
-	for _, s := range toClose {
-		if err := s.Close(); err != nil {
-			log.Debug("failed to close session by desktop context",
-				"sessionId", s.SessionID,
-				"desktopContext", ctx,
-				"error", err.Error())
-		}
-	}
-	return len(toClose)
+	return matches
 }
 
 // setupSocket is implemented in broker_windows.go and broker_unix.go.
@@ -3242,10 +3247,6 @@ func (b *Broker) grantScopes(role ipc.HelperRole, authReq ipc.AuthRequest, goos,
 	if role == ipc.HelperRoleAssist && authReq.SupportsMessaging {
 		scopes = append(scopes, ipc.ScopeMessaging)
 	}
-	// Endpoint live chat (#8743): same shape, its own advertisement.
-	if role == ipc.HelperRoleAssist && authReq.SupportsChat {
-		scopes = append(scopes, ipc.ScopeChat)
-	}
 	// Prompt host (#10190): prompt / prompt_operator only for kinds this
 	// renderer advertised, filtered by role and copy class.
 	scopes = append(scopes, promptGrantFromAuth(role, authReq).scopes...)
@@ -3284,6 +3285,7 @@ func applyAuthAdvertisements(session *Session, role ipc.HelperRole, authReq ipc.
 	session.SupportsPamDialogClose = pamDialogCloseFromAuth(role, authReq)
 	applyPromptGrant(session, promptGrantFromAuth(role, authReq))
 	session.uiLocale = uiLocaleFromAuth(authReq)
+	session.PrincipalTokenProtocolVersion = principalTokenProtocolFromAuth(role, authReq)
 }
 
 // targetedPamDismissFromAuth reports whether the agent may send this helper a
@@ -3714,6 +3716,16 @@ func (b *Broker) dispatchHelperMessage(s *Session, env *ipc.Envelope) {
 		if b.onMessage != nil {
 			b.onMessage(s, env)
 		}
+	case backupHelperStoppingType:
+		// Not forwarded anywhere: it only decides how this session's end is
+		// reported (executingRunEndedError).
+		if !s.HasScope("backup") {
+			log.Warn("dropping unauthorized backup helper message",
+				"type", env.Type, "sessionId", s.SessionID, "role", s.HelperRole)
+			return
+		}
+		s.backupHelperStopSignalled.Store(true)
+		backupLog.Info("backup helper is exiting on a shutdown signal", "sessionId", s.SessionID)
 	case backupipc.TypeBackupResult, backupipc.TypeBackupProgress, backupipc.TypeBackupReady:
 		if !shouldForwardUnsolicitedHelperMessage(s, env) {
 			log.Warn("dropping unauthorized backup helper message",
@@ -3725,12 +3737,12 @@ func (b *Broker) dispatchHelperMessage(s *Session, env *ipc.Envelope) {
 		// further (#2998). Cleared before the forward: the handler may block
 		// on a websocket send, and the run must already be untracked by then.
 		if env.Type == backupipc.TypeBackupResult {
-			b.noteBackupRunResult(env)
+			b.noteBackupRunResult(s, env)
 		}
 		// A queued run that reports any phase past "queued" has started, and
 		// is failed rather than re-sent if its helper session ends (#12193).
 		if env.Type == backupipc.TypeBackupProgress {
-			b.noteBackupRunProgress(env)
+			b.noteBackupRunProgress(s, env)
 		}
 		if b.onMessage != nil {
 			b.onMessage(s, env)
@@ -3740,18 +3752,6 @@ func (b *Broker) dispatchHelperMessage(s *Session, env *ipc.Envelope) {
 		ipc.TypeDesktopClipboardRead:
 		if !shouldForwardUnsolicitedHelperMessage(s, env) {
 			log.Warn("dropping unsolicited or unauthorized helper message",
-				"type", env.Type, "sessionId", s.SessionID, "role", s.HelperRole)
-			return
-		}
-		if b.onMessage != nil {
-			b.onMessage(s, env)
-		}
-	case ipc.TypeChatReply, ipc.TypeChatPresented:
-		// Endpoint live chat (#8743). A chat_presented answering a live
-		// chat_open/chat_message is matched to its waiter before dispatch;
-		// reaching here means a replay or a user reply.
-		if !shouldForwardUnsolicitedHelperMessage(s, env) {
-			log.Warn("dropping chat event from a session without chat scope",
 				"type", env.Type, "sessionId", s.SessionID, "role", s.HelperRole)
 			return
 		}
@@ -4034,8 +4034,6 @@ func shouldForwardUnsolicitedHelperMessage(session *Session, env *ipc.Envelope) 
 		return session.HasScope("watchdog")
 	case ipc.TypeMessagePresented, ipc.TypeMessageAck, ipc.TypeMessageDismissed:
 		return session.HasScope(ipc.ScopeMessaging)
-	case ipc.TypeChatReply, ipc.TypeChatPresented:
-		return session.HasScope(ipc.ScopeChat)
 	case ipc.TypePromptPresented, ipc.TypePromptAction, ipc.TypePromptClosed:
 		return session.HasPromptScope()
 	case ipc.TypeNotifyResult, ipc.TypeClipboardData, ipc.TypeCommandResult:

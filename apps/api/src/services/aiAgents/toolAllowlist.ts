@@ -51,18 +51,24 @@ export function isToolAllowlisted(
  * silently emptied any org row that scoped what its partner left bare). A
  * bare entry survives only when BOTH sides carry it bare. Order: `a`'s
  * survivors first, then `b`'s, de-duplicated.
+ *
+ * Each side is probed through a `Set` built once, so the merge is linear in
+ * the two lengths (#13236: an allowlist may hold 1,024 entries, and this runs
+ * at admission, release, act revalidation, policy decide and preview). The
+ * matching rule is exactly `isToolAllowlisted`'s; `toolAllowlist.test.ts`
+ * compares the output, order included, with the earlier `includes` version.
  */
 export function intersectToolRefs(a: readonly string[], b: readonly string[]): string[] {
   const out = new Set<string>();
-  const keep = (from: readonly string[], other: readonly string[]) => {
+  const keep = (from: readonly string[], other: ReadonlySet<string>) => {
     for (const entry of from) {
       const colon = entry.indexOf(':');
       const tool = colon === -1 ? entry : entry.slice(0, colon);
       const action = colon === -1 ? undefined : entry.slice(colon + 1);
-      if (isToolAllowlisted(other, tool, action)) out.add(entry);
+      if (other.has(tool) || (action != null && other.has(`${tool}:${action}`))) out.add(entry);
     }
   };
-  keep(a, b);
-  keep(b, a);
+  keep(a, new Set(b));
+  keep(b, new Set(a));
   return [...out];
 }

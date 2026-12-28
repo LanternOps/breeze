@@ -42,7 +42,11 @@ import { Queue, Worker, Job } from 'bullmq';
 import * as dbModule from '../db';
 import { captureException } from '../services/sentry';
 import { getBullMQConnection } from '../services/redis';
-import { cleanupExpiredOauthLifecycleRows, cleanupStaleOauthClients } from '../oauth/provider';
+import {
+  cleanupExpiredOauthInteractions,
+  cleanupExpiredOauthLifecycleRows,
+  cleanupStaleOauthClients,
+} from '../oauth/provider';
 import { jobSchedule } from './scheduleRegistry';
 import { attachWorkerObservability } from './workerObservability';
 
@@ -52,6 +56,12 @@ const REPEAT_JOB_ID = 'oauth-stale-clients-cleanup';
 // Daily at 03:00 UTC — off-peak for both US and EU traffic patterns, and
 // low contention with the other 02:00 cron jobs (reliabilityWorker).
 const DAILY_CRON = jobSchedule('oauth-cleanup');
+// Expired interaction rows are removed every 10 minutes rather than daily:
+// each anonymous authorize request for a valid client writes one, so a
+// daily prune would let a day of them pile up.
+const INTERACTIONS_JOB_NAME = 'oauth-interactions-cleanup';
+const INTERACTIONS_REPEAT_JOB_ID = 'oauth-interactions-cleanup';
+const INTERACTIONS_EVERY_MS = 10 * 60 * 1000;
 
 function isCleanupEnabled(): boolean {
   const raw = process.env.OAUTH_CLEANUP_ENABLED;
@@ -85,6 +95,12 @@ export function createOauthCleanupWorker(): Worker {
   return new Worker(
     QUEUE_NAME,
     async (job: Job) => {
+      if (job.name === INTERACTIONS_JOB_NAME) {
+        // Not wrapped in a system context: each bounded batch opens and
+        // commits its own.
+        const { deleted, batches, hasMore } = await cleanupExpiredOauthInteractions();
+        return { interactionsDeleted: deleted, batches, hasMore };
+      }
       if (job.name !== JOB_NAME) {
         // Unknown job — treat as a no-op so we don't crash the worker.
         console.warn(`[OauthCleanup] Ignoring unknown job name: ${job.name}`);
@@ -116,7 +132,7 @@ export async function scheduleOauthCleanup(queue: Queue = getOauthCleanupQueue()
   // full option set; stale keys would otherwise accumulate).
   const existingJobs = await queue.getRepeatableJobs();
   for (const job of existingJobs) {
-    if (job.name === JOB_NAME) {
+    if (job.name === JOB_NAME || job.name === INTERACTIONS_JOB_NAME) {
       await queue.removeRepeatableByKey(job.key);
     }
   }
@@ -140,7 +156,17 @@ export async function scheduleOauthCleanup(queue: Queue = getOauthCleanupQueue()
       removeOnFail: { count: 25 },
     },
   );
-  console.log(`[OauthCleanup] Scheduled daily cleanup (cron "${DAILY_CRON}", jobId=${REPEAT_JOB_ID})`);
+  await queue.add(
+    INTERACTIONS_JOB_NAME,
+    {},
+    {
+      jobId: INTERACTIONS_REPEAT_JOB_ID,
+      repeat: { every: INTERACTIONS_EVERY_MS },
+      removeOnComplete: { count: 10 },
+      removeOnFail: { count: 25 },
+    },
+  );
+  console.log(`[OauthCleanup] Scheduled daily cleanup (cron "${DAILY_CRON}", jobId=${REPEAT_JOB_ID}) and interaction cleanup every ${INTERACTIONS_EVERY_MS / 60_000} min`);
 }
 
 export async function initializeOauthCleanupWorker(): Promise<void> {

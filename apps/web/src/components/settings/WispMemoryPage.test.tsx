@@ -13,7 +13,9 @@ const mocks = vi.hoisted(() => ({
   scope: 'partner' as string | null,
   canManagePartnerWide: true as boolean | undefined,
   organizations: [{ id: 'org-1', name: 'Acme' }] as Array<{ id: string; name: string }>,
+  wispState: 'on' as 'loading' | 'on' | 'off' | 'error',
 }));
+vi.mock('@/lib/wispVisibility', () => ({ useWispServerState: () => mocks.wispState }));
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: mocks.fetchWithAuth,
@@ -27,7 +29,7 @@ vi.mock('../../stores/aiStore', () => ({
   useAiStore: { getState: () => ({ loadSession: mocks.loadSession, open: mocks.open, sessionId: mocks.aiSessionId }) },
 }));
 vi.mock('../shared/Toast', () => ({ showToast: mocks.showToast }));
-vi.mock('../../lib/authScope', () => ({ getJwtClaims: () => ({ scope: mocks.scope }) }));
+vi.mock('../../lib/authScope', () => ({ getJwtClaims: () => ({ scope: mocks.scope }), useJwtClaims: () => ({ status: 'resolved', claims: { scope: mocks.scope } }) }));
 vi.mock('../../lib/runAction', () => {
   class ActionError extends Error {
     constructor(message: string, public status: number) { super(message); }
@@ -77,6 +79,7 @@ describe('WispMemoryPage', () => {
     vi.clearAllMocks();
     mocks.scope = 'partner';
     mocks.canManagePartnerWide = true;
+    mocks.wispState = 'on';
     window.location.hash = '';
     mocks.aiSessionId = null;
     mocks.loadSession.mockImplementation(async (id: string) => { mocks.aiSessionId = id; });
@@ -85,6 +88,35 @@ describe('WispMemoryPage', () => {
       if (url.startsWith('/wisp/memory?scope=mine')) return response({ blocks: [block()] });
       return response({ blocks: [] });
     });
+  });
+
+  it('says Wisp is not available, and asks nothing, when the server has Wisp off (#13579)', async () => {
+    mocks.wispState = 'off';
+    render(<WispMemoryPage />);
+    expect(await screen.findByTestId('wisp-memory-unavailable')).toBeTruthy();
+    expect(screen.getByText('nav.wispLockedServer')).toBeTruthy();
+    expect(screen.queryByTestId('wisp-memory-error')).toBeNull();
+    expect(mocks.fetchWithAuth).not.toHaveBeenCalled();
+  });
+
+  it('asks nothing until the availability answer arrives', () => {
+    mocks.wispState = 'loading';
+    render(<WispMemoryPage />);
+    expect(mocks.fetchWithAuth).not.toHaveBeenCalled();
+  });
+
+  it('reads as before when the availability answer failed (error)', async () => {
+    mocks.wispState = 'error';
+    render(<WispMemoryPage />);
+    expect(await screen.findByText('reply-style')).toBeTruthy();
+    expect(screen.queryByTestId('wisp-memory-unavailable')).toBeNull();
+  });
+
+  it('still shows the load error when Wisp is on and the read fails (#13579)', async () => {
+    mocks.fetchWithAuth.mockImplementation(async () => response({}, 500));
+    render(<WispMemoryPage />);
+    expect(await screen.findByText('wispMemory.loadFailed')).toBeTruthy();
+    expect(screen.queryByTestId('wisp-memory-unavailable')).toBeNull();
   });
 
   it('renders My memory rows and shows content as inert pretty JSON', async () => {

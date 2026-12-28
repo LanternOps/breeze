@@ -20,8 +20,16 @@ var getentPaths = []string{"/usr/bin/getent", "/bin/getent"}
 // systemAccountEntry looks up a passwd entry by login name or numeric UID and
 // returns its name and UID.
 func systemAccountEntry(key string) (name, uid string, err error) {
+	out, err := lookupPasswdRecord(key)
+	if err != nil {
+		return "", "", err
+	}
+	return parsePasswdEntry(out)
+}
+
+func lookupPasswdRecord(key string) (string, error) {
 	if !validAccountName(key) {
-		return "", "", fmt.Errorf("%w: invalid account key", errAccountNotFound)
+		return "", fmt.Errorf("%w: invalid account key", errAccountNotFound)
 	}
 	getent := ""
 	for _, p := range getentPaths {
@@ -31,15 +39,15 @@ func systemAccountEntry(key string) (name, uid string, err error) {
 		}
 	}
 	if getent == "" {
-		return "", "", fmt.Errorf("%w: getent not available", errAccountDirectoryUnavailable)
+		return "", fmt.Errorf("%w: getent not available", errAccountDirectoryUnavailable)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), accountLookupTimeout)
 	defer cancel()
 	out, err := procspawn.CommandContext(ctx, getent, "passwd", key).Output()
 	if err != nil {
-		return "", "", classifyGetentError(ctx, err)
+		return "", classifyGetentError(ctx, err)
 	}
-	return parsePasswdEntry(string(out))
+	return string(out), nil
 }
 
 // classifyGetentError maps getent's exit status: 2 is "key not found"; 1

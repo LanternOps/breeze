@@ -8,7 +8,7 @@ import { Hono } from 'hono';
 // returning the token, an edit can switch between the two, and the fields the
 // old form sent (`auth`, `bearerToken`) are rejected instead of stripped.
 
-vi.mock('../services/unassignedPool/protectedOrg', () => ({ isHoldingOrg: vi.fn(async () => false) }));
+vi.mock('../services/unassignedPool/protectedOrg', () => ({ managedOrgRefusal: vi.fn(async () => null) }));
 
 const { validateWebhookUrlSafetyWithDnsMock } = vi.hoisted(() => ({
   validateWebhookUrlSafetyWithDnsMock: vi.fn(),

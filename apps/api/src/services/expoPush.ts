@@ -1,3 +1,4 @@
+import { DEFAULT_PROMPT_LOCALE, renderPromptMessage } from '@breeze/shared/promptCatalog';
 import { db } from '../db';
 import { mobileDevices } from '../db/schema/mobile';
 import { and, eq } from 'drizzle-orm';
@@ -266,25 +267,33 @@ export interface DispatchPushResult {
 export type DispatchApprovalPushResult = DispatchPushResult;
 
 /**
- * Lock-screen-safe ticket push (spec D11): internal number + org name only.
+ * Lock-screen-safe ticket push (spec D11): internal number + org name, plus the author for replies.
  * The subject NEVER appears — it loads after authenticated navigation.
  * No badge: the badge count is owned by the approval path.
  */
 export function buildTicketPush(args: {
   ticketId: string;
-  reason: 'assigned' | 'sla_breached';
-  target?: 'response' | 'resolution';
   internalNumber: string | null;
   orgName: string;
-}): PushSpec {
+} & (
+  | { reason: 'assigned' | 'sla_breached'; target?: 'response' | 'resolution' }
+  | { reason: 'requester_reply'; authorName: string | null; commentId?: string | null }
+)): PushSpec {
   const label = (args.internalNumber ?? 'Ticket').slice(0, MAX_LABEL_LEN);
   const org = args.orgName.slice(0, MAX_LABEL_LEN);
   const isSla = args.reason === 'sla_breached';
   const data: Record<string, unknown> = { type: 'ticket', ticketId: args.ticketId, reason: args.reason };
   if (isSla && args.target) data.target = args.target;
   if (args.internalNumber) data.internalNumber = args.internalNumber;
+  let title = isSla ? `SLA breached (${args.target ?? 'response'})` : 'Ticket assigned to you';
+  if (args.reason === 'requester_reply') {
+    const name = Array.from(args.authorName?.trim() ?? '').slice(0, MAX_LABEL_LEN).join('');
+    const key = name ? 'ticket.requesterReply.pushNamed' : 'ticket.requesterReply.pushAnonymous';
+    title = renderPromptMessage('common', key, DEFAULT_PROMPT_LOCALE, { name });
+    if (args.commentId) data.commentId = args.commentId;
+  }
   return {
-    title: isSla ? `SLA breached (${args.target ?? 'response'})` : 'Ticket assigned to you',
+    title,
     body: `${label} \u00b7 ${org}`,
     data,
     ttl: isSla ? TICKET_SLA_TTL_SECONDS : TICKET_ASSIGNED_TTL_SECONDS,
@@ -297,7 +306,7 @@ export function buildTicketPush(args: {
     // buildApnsRequest clamps as a backstop; do not rely on it.
     collapseId: isSla
       ? `ticket:${args.ticketId}:sla:${args.target ?? 'response'}`
-      : `ticket:${args.ticketId}:assigned`,
+      : `ticket:${args.ticketId}:${args.reason === 'requester_reply' ? 'reply' : 'assigned'}`,
     threadId: `ticket:${args.ticketId}`,
     category: 'BREEZE_TICKET',
     sound: 'default',

@@ -9,6 +9,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/breeze-rmm/agent/internal/netguard"
 )
 
 // ScanConfig defines the parameters for a network discovery scan.
@@ -28,6 +30,9 @@ type ScanConfig struct {
 	DeepScan         bool
 	IdentifyOS       bool
 	ResolveHostnames bool
+	// Bind holds a guarded scan to one proven interface. ScanContext and
+	// CredentialedPassContext need it, and Scan refuses it.
+	Bind *netguard.Binding
 }
 
 // OpenPort represents an open TCP port and the identified service.
@@ -64,6 +69,8 @@ type DiscoveredHost struct {
 // Scanner coordinates network discovery methods.
 type Scanner struct {
 	config ScanConfig
+	// guarded is what the guarded part resolved, once.
+	guarded *scanTargets
 }
 
 var (
@@ -102,6 +109,9 @@ func (s *Scanner) TargetCount() (int, error) {
 
 // Scan executes the configured discovery methods and returns discovered hosts.
 func (s *Scanner) Scan() ([]DiscoveredHost, error) {
+	if s.config.Bind != nil {
+		return nil, errBoundScan
+	}
 	slog.Info("Starting network discovery scan")
 
 	subnets, err := parseSubnets(s.config.Subnets)
@@ -188,7 +198,7 @@ func (s *Scanner) Scan() ([]DiscoveredHost, error) {
 
 	for _, host := range hosts {
 		if s.config.ResolveHostnames {
-			if hostname := resolveHostname(host.IP); hostname != "" {
+			if hostname := resolveHostname(context.Background(), nil, host.IP); hostname != "" {
 				host.Hostname = hostname
 			}
 		}
@@ -199,17 +209,20 @@ func (s *Scanner) Scan() ([]DiscoveredHost, error) {
 		host.LastSeen = time.Now()
 	}
 
+	result := sortedHosts(hosts)
+	slog.Info("Scan completed", "hostsDiscovered", len(result))
+	return result, nil
+}
+
+func sortedHosts(hosts map[string]*DiscoveredHost) []DiscoveredHost {
 	result := make([]DiscoveredHost, 0, len(hosts))
 	for _, host := range hosts {
 		result = append(result, *host)
 	}
-
 	sort.Slice(result, func(i, j int) bool {
 		return compareIPs(result[i].IP, result[j].IP)
 	})
-
-	slog.Info("Scan completed", "hostsDiscovered", len(result))
-	return result, nil
+	return result
 }
 
 func normalizeConfig(config ScanConfig) ScanConfig {
@@ -382,8 +395,8 @@ func addMethod(methods []string, method string) []string {
 	return append(methods, method)
 }
 
-func resolveHostname(ip string) string {
-	addrs, err := net.LookupAddr(ip)
+func resolveHostname(ctx context.Context, b *netguard.Binding, ip string) string {
+	addrs, err := openers.lookupAddr(ctx, b, ip)
 	if err != nil || len(addrs) == 0 {
 		return ""
 	}

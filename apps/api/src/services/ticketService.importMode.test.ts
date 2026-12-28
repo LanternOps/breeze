@@ -174,7 +174,7 @@ describe('createTicket in import mode', () => {
     // 2021-12-31T23:30Z is still 2021 in UTC whatever the server zone is.
     const newYearsEve = new Date('2021-12-31T23:30:00.000Z');
     const ticket = await createTicket(
-      { orgId: ORG, subject: '  Printer jam  ', description: 'It jams', source: 'email', submitterName: 'Maya', submitterEmail: 'maya@customer.example', tags: ['legacy'] },
+      { orgId: ORG, subject: '  Printer jam  ', description: 'It jams', source: 'email', submitterName: 'Maya', submitterEmail: 'maya@customer.example', tags: ['legacy'], requesterVerification: 'matched_contact' },
       actor,
       at(newYearsEve),
     );
@@ -199,6 +199,8 @@ describe('createTicket in import mode', () => {
     });
     expect(ticket.id).toBe('row-1');
     expectNoSideEffects();
+    // #4176 W03: an import is never a verified requester, whatever it passes.
+    expect(values).toMatchObject({ requesterVerification: 'none' });
     // #8883 W5 (spec §5.2): routing is skipped entirely for an import.
     expect(routingEvaluate).not.toHaveBeenCalled();
   });
@@ -278,6 +280,12 @@ describe('changeTicketStatus in import mode', () => {
     expectNoSideEffects();
   });
 
+  it('an imported note is never made visible in the portal', async () => {
+    state.selectQueue.push([storedTicket({ status: 'open' })], [storedTicket({ status: 'open' })]); // pre-read, then the re-read under the ticket lock
+    await changeTicketStatus(TICKET, { status: 'resolved' }, { resolutionNote: 'Note from the old desk' }, actor, at(LATER));
+    expect(state.updates[0]!.set).toMatchObject({ resolutionNote: 'Note from the old desk', resolutionNotePortalVisible: false });
+  });
+
   it('a live resolve still needs its note', async () => {
     state.selectQueue.push([storedTicket({ status: 'open' })]);
     await expect(changeTicketStatus(TICKET, { status: 'resolved' }, {}, { kind: 'user', userId: AGENT })).rejects.toThrow(/resolution note/);
@@ -351,6 +359,7 @@ describe('addTicketComment in import mode', () => {
     state.selectQueue.push([storedTicket()]);
     const result = await addTicketComment(TICKET, { content: 'Fixed it', isPublic: true, imported: staff }, actor, at(LATER));
     expect(inserted(ticketComments)[0]).toMatchObject({
+      channel: 'console', authorRole: 'technician',
       authorName: 'Former Tech',
       authorType: 'internal',
       originalAuthorEmail: 'former@msp.example',
@@ -374,7 +383,10 @@ describe('addTicketComment in import mode', () => {
   it("a requester's public reply is author_type email and is not a first response; an internal note neither", async () => {
     state.selectQueue.push([storedTicket()]);
     const result = await addTicketComment(TICKET, { content: 'Still broken', isPublic: true, imported: requester }, actor, at(LATER));
-    expect(inserted(ticketComments)[0]).toMatchObject({ authorType: 'email', originalAuthorKind: 'requester', authorName: 'Maya' });
+    expect(inserted(ticketComments)[0]).toMatchObject({
+      channel: 'email', authorRole: 'requester',
+      authorType: 'email', originalAuthorKind: 'requester', authorName: 'Maya',
+    });
     expect(state.updates).toEqual([]);
     expect(result.firstResponseStamped).toBe(false);
     state.selectQueue.push([storedTicket()]);

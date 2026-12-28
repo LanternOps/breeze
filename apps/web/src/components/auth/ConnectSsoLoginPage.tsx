@@ -12,6 +12,7 @@ import {
 } from '../../stores/auth';
 import type { MfaChallenge, MfaMethod } from '../../stores/auth';
 import { navigateTo } from '../../lib/navigation';
+import { waitForPartnerPreviews } from '../../stores/featuresStore';
 // Initializes the shared i18next singleton (this page's layout has no Sidebar).
 import '../../lib/i18n';
 
@@ -80,7 +81,10 @@ export default function ConnectSsoLoginPage() {
     if (result.user && result.tokens) {
       login(result.user as never, result.tokens as never);
       fetchAndApplyPreferences();
-      await navigateTo(result.requiresSetup ? '/setup' : (result.redirectPath || '/'));
+      const destination = result.requiresSetup ? '/setup' : (result.redirectPath || '/');
+      // #13663: a requested page may be a partner's preview page; see LoginPage's completeSignIn.
+      if (destination !== '/' && destination !== '/setup') await waitForPartnerPreviews();
+      await navigateTo(destination);
       return true;
     }
     // Defensive: a success without user/tokens (API drift) must not strand

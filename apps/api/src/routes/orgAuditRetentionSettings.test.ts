@@ -238,12 +238,35 @@ describe('PUT /organizations/:id/audit-retention', () => {
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.data).toMatchObject({ orgId: ORG_ID, configured: true, retentionDays: 180 });
-    expect(serviceMocks.upsertOrgAuditRetentionPolicy).toHaveBeenCalledWith(ORG_ID, 180, { enforceOrgFloor: false });
-    expect(auditSpy).toHaveBeenCalledTimes(1);
+    expect(serviceMocks.upsertOrgAuditRetentionPolicy).toHaveBeenCalledWith(
+      ORG_ID, 180, expect.objectContaining({ enforceOrgFloor: false, delayReduction: true }),
+    );
     const event = auditSpy.mock.calls[0]?.[1];
     expect(event.action).toBe('organization.audit_retention.update');
     expect(event.orgId).toBe(ORG_ID);
     expect(event.details).toEqual({ retentionDays: 180 });
+  });
+
+  it('records a partner-scope change in the partner trail as well as the org trail', async () => {
+    dbSelectResult.mockResolvedValueOnce([{ id: ORG_ID }]);
+    serviceMocks.upsertOrgAuditRetentionPolicy.mockResolvedValue({
+      orgId: ORG_ID, configured: true, retentionDays: 365, lastCleanupAt: null,
+      pendingRetentionDays: 1, pendingEffectiveAt: '2027-03-01T00:00:00.000Z',
+    });
+    const res = await put({ retentionDays: 1 });
+    expect(res.status).toBe(200);
+    expect(auditSpy).toHaveBeenCalledTimes(2);
+    const events = auditSpy.mock.calls.map((call) => call[1]);
+    const orgEvent = events.find((e) => e.orgId === ORG_ID);
+    const partnerEvent = events.find((e) => e.orgId === null);
+    expect(orgEvent).toBeDefined();
+    expect(partnerEvent).toMatchObject({
+      action: 'organization.audit_retention.update',
+      resourceType: 'organization',
+      resourceId: ORG_ID,
+      details: { retentionDays: 1, effectiveAt: '2027-03-01T00:00:00.000Z' },
+    });
+    expect(orgEvent.details).toEqual({ retentionDays: 1, effectiveAt: '2027-03-01T00:00:00.000Z' });
   });
 
   it('400 when retentionDays is missing', async () => {
@@ -281,8 +304,12 @@ describe('PUT /organizations/:id/audit-retention', () => {
     });
     const res = await put({ retentionDays: 120 });
     expect(res.status).toBe(200);
-    expect(serviceMocks.upsertOrgAuditRetentionPolicy).toHaveBeenCalledWith(ORG_ID, 120, { enforceOrgFloor: true });
+    expect(serviceMocks.upsertOrgAuditRetentionPolicy).toHaveBeenCalledWith(
+      ORG_ID, 120, expect.objectContaining({ enforceOrgFloor: true, delayReduction: false }),
+    );
+    // An organization-scope change lives in the org trail only.
     expect(auditSpy).toHaveBeenCalledTimes(1);
+    expect(auditSpy.mock.calls[0]?.[1].orgId).toBe(ORG_ID);
   });
 
   describe('org-floor enforcement', () => {
@@ -304,7 +331,9 @@ describe('PUT /organizations/:id/audit-retention', () => {
         orgId: ORG_ID, configured: true, retentionDays: 90, lastCleanupAt: null,
       });
       await put({ retentionDays: 90 });
-      expect(serviceMocks.upsertOrgAuditRetentionPolicy).toHaveBeenCalledWith(ORG_ID, 90, { enforceOrgFloor: true });
+      expect(serviceMocks.upsertOrgAuditRetentionPolicy).toHaveBeenCalledWith(
+        ORG_ID, 90, expect.objectContaining({ enforceOrgFloor: true, delayReduction: false }),
+      );
 
       vi.clearAllMocks();
       resetAuth({ scope: 'system' });
@@ -313,7 +342,9 @@ describe('PUT /organizations/:id/audit-retention', () => {
         orgId: ORG_ID, configured: true, retentionDays: 1, lastCleanupAt: null,
       });
       await put({ retentionDays: 1 });
-      expect(serviceMocks.upsertOrgAuditRetentionPolicy).toHaveBeenCalledWith(ORG_ID, 1, { enforceOrgFloor: false });
+      expect(serviceMocks.upsertOrgAuditRetentionPolicy).toHaveBeenCalledWith(
+        ORG_ID, 1, expect.objectContaining({ enforceOrgFloor: false, delayReduction: true }),
+      );
     });
   });
 

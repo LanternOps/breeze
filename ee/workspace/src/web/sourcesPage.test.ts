@@ -24,7 +24,7 @@ function pageContext(overrides: Record<string, unknown> = {}): Record<string, un
   return {
     contractVersion: 1,
     extensionName: 'workspace',
-    path: '/extensions/workspace/sources',
+    path: '/sources',
     organizationId: ORG_ID,
     ...overrides,
   };

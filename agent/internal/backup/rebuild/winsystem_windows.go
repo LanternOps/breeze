@@ -28,6 +28,7 @@ import (
 	"github.com/breeze-rmm/agent/internal/backup/wingpt"
 	"github.com/breeze-rmm/agent/internal/backup/winhive"
 	"github.com/breeze-rmm/agent/internal/procspawn"
+	"github.com/breeze-rmm/agent/internal/volinfo"
 )
 
 // virtdisk.h constants — used only by the calls below (the struct layouts
@@ -738,22 +739,11 @@ func (w *winSystemWindows) FlushVolume(volumeGUIDPath string) error {
 // FreeSpace answers for the nearest existing ancestor of dir (the output
 // directory of a vhdx: target may not exist yet).
 func (w *winSystemWindows) FreeSpace(dir string) (int64, error) {
-	for d := dir; ; d = filepath.Dir(d) {
-		if fi, err := os.Stat(d); err == nil && fi.IsDir() {
-			p, err := windows.UTF16PtrFromString(d)
-			if err != nil {
-				return 0, err
-			}
-			var free, total, totalFree uint64
-			if err := windows.GetDiskFreeSpaceEx(p, &free, &total, &totalFree); err != nil {
-				return 0, fmt.Errorf("GetDiskFreeSpaceExW %s: %w", d, err)
-			}
-			return int64(free), nil
-		}
-		if filepath.Dir(d) == d {
-			return 0, fmt.Errorf("no existing directory above %s", dir)
-		}
+	info, err := volinfo.Space(dir)
+	if err != nil {
+		return 0, err
 	}
+	return info.Free, nil
 }
 
 // LoadHive holds SeBackup+SeRestore (backup.AcquireHivePrivileges) from

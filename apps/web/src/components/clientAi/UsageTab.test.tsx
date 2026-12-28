@@ -1,10 +1,15 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import UsageTab from './UsageTab';
 import { fetchWithAuth } from '../../stores/auth';
 
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+
+const org = vi.hoisted(() => ({ currentOrgId: null as string | null, organizations: [] as { id: string; name: string }[] }));
+vi.mock('../../stores/orgStore', () => ({
+  useOrgStore: (selector: (s: typeof org) => unknown) => selector(org),
+}));
 
 const showToast = vi.fn();
 vi.mock('../shared/Toast', () => ({ showToast: (a: unknown) => showToast(a) }));
@@ -84,6 +89,8 @@ function mockApi() {
 describe('UsageTab', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    org.currentOrgId = null;
+    org.organizations = [];
     // jsdom has no createObjectURL — stub the pair the download path uses.
     URL.createObjectURL = vi.fn(() => 'blob:fake');
     URL.revokeObjectURL = vi.fn();
@@ -142,5 +149,47 @@ describe('UsageTab', () => {
     );
     await waitFor(() => expect(URL.createObjectURL).toHaveBeenCalled());
     expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:fake');
+  });
+
+  const reads = (path: string) => fetchMock.mock.calls.filter(([u]) => String(u).startsWith(`/client-ai/admin/${path}?`));
+
+  it('starts from the organization in the header, and "All organizations" reads them all', async () => {
+    mockApi();
+    org.currentOrgId = ORG_ID;
+    org.organizations = [{ id: ORG_ID, name: 'Contoso Accounting' }];
+    render(<UsageTab />);
+    await waitFor(() => expect(reads('usage')).not.toHaveLength(0));
+    expect(screen.getByTestId('ai-office-usage-org')).toHaveValue(ORG_ID);
+    expect(String(reads('usage')[0]![0])).toContain(`orgId=${ORG_ID}`);
+
+    fireEvent.change(screen.getByTestId('ai-office-usage-org'), { target: { value: '' } });
+    await waitFor(() => expect(String(reads('usage').at(-1)![0])).not.toContain('orgId='));
+    expect(reads('usage').at(-1)![1]).toMatchObject({ skipOrgIdInjection: true });
+
+    fireEvent.click(screen.getByTestId('ai-office-usage-export'));
+    await waitFor(() => expect(reads('usage.csv')).toHaveLength(1));
+    expect(reads('usage.csv')[0]![1]).toMatchObject({ skipOrgIdInjection: true });
+  });
+
+  it('follows the header to another organization and ignores the late answer of the one before', async () => {
+    mockApi();
+    const answer = fetchMock.getMockImplementation()!;
+    let releaseLate = () => {};
+    fetchMock.mockImplementation(async (input, init) => {
+      if (String(input).startsWith('/client-ai/admin/usage?') && String(input).includes(`orgId=${ORG_ID}`)) {
+        const held = new Promise<void>((resolve) => { releaseLate = resolve; });
+        return { ...makeJsonResponse({}), json: async () => { await held; return { rows: [], data: [] }; } } as Response;
+      }
+      return answer(input, init);
+    });
+    org.currentOrgId = ORG_ID;
+    const { rerender } = render(<UsageTab />);
+    await waitFor(() => expect(reads('usage')).not.toHaveLength(0));
+    org.currentOrgId = 'org-b';
+    rerender(<UsageTab />);
+    await waitFor(() => expect(String(reads('usage').at(-1)![0])).toContain('orgId=org-b'));
+    expect(await screen.findByText('Contoso Accounting', { selector: 'td, td *' })).toBeInTheDocument();
+    await act(async () => { releaseLate(); });
+    expect(screen.getByText('Contoso Accounting', { selector: 'td, td *' })).toBeInTheDocument();
   });
 });

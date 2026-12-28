@@ -23,6 +23,13 @@ vi.mock('../../db', () => ({
   runOutsideDbContext: <T>(fn: () => T) => fn(),
 }));
 vi.mock('../../services/tenantStatus', () => ({ getActiveOrgTenant: activeOrgMock }));
+// Whether unsealed invites are refused (the step finished or its time limit passed; read from the database).
+const inviteSealing = vi.hoisted(() => ({ complete: false }));
+vi.mock('../../services/cachedInviteSealingState', () => ({
+  unsealedInvitesRefused: vi.fn(async () => inviteSealing.complete),
+}));
+const auditSpy = vi.hoisted(() => vi.fn(async () => undefined));
+vi.mock('../../services/auditService', () => ({ createAuditLogAsync: auditSpy }));
 // W3: the access-policy resolver is mocked at its boundary (the pick stays real).
 const resolvePolicy = vi.hoisted(() => vi.fn());
 vi.mock('../../services/portalAccessPolicy', async (importOriginal) => ({
@@ -74,6 +81,8 @@ const v2 = (over: Partial<Extract<ConsumedCapability, { format: 'v2' }>['payload
 });
 
 beforeEach(() => {
+  inviteSealing.complete = false;
+  auditSpy.mockClear();
   portalInviteTokens.clear();
   portalResetTokens.clear();
   rowRef.current = invitedRow();
@@ -107,6 +116,27 @@ describe('issue + consume', () => {
     expect(portalResetTokens.has(sha(raw))).toBe(false);
   });
 
+  it('refuses a well-formed reset payload placed in the store without the API seal, and burns it', async () => {
+    const raw = 'unsealed-reset';
+    const payload = JSON.stringify({ v: 2, purpose: 'reset', portalUserId: USER, orgId: ORG, email: EMAIL, authEpoch: 3 });
+    portalResetTokens.set(sha(raw), { payload, expiresAt: new Date(Date.now() + 60_000), createdAt: new Date() });
+    expect(await consumePortalCapabilityToken('reset', raw)).toBeNull();
+    expect(portalResetTokens.has(sha(raw))).toBe(false);
+  });
+
+  it('refuses a sealed reset payload moved under another token', async () => {
+    const issued = await issuePortalCapabilityToken({ purpose: 'reset', portalUserId: USER, orgId: ORG, email: EMAIL, authEpoch: 3 });
+    const entry = portalResetTokens.get(sha(issued!))!;
+    portalResetTokens.set(sha('moved-reset'), { ...entry });
+    expect(await consumePortalCapabilityToken('reset', 'moved-reset')).toBeNull();
+  });
+
+  it('round-trips an issued reset token once', async () => {
+    const issued = await issuePortalCapabilityToken({ purpose: 'reset', portalUserId: USER, orgId: ORG, email: EMAIL, authEpoch: 3 });
+    expect(await consumePortalCapabilityToken('reset', issued!)).toEqual(v2({ purpose: 'reset' }));
+    expect(await consumePortalCapabilityToken('reset', issued!)).toBeNull();
+  });
+
   it('refuses an expired entry and an unknown payload version', async () => {
     portalInviteTokens.set(sha('expired'), {
       payload: JSON.stringify({ v: 2, purpose: 'invite', portalUserId: USER, orgId: ORG, email: EMAIL, authEpoch: 3 }),
@@ -119,11 +149,11 @@ describe('issue + consume', () => {
     expect(await consumePortalCapabilityToken('invite', 'junk')).toBeNull();
   });
 
-  it('parses a legacy {portalUserId} invite and a legacy {userId} reset', async () => {
+  it('parses a legacy {portalUserId} invite and refuses an unsealed legacy {userId} reset', async () => {
     portalInviteTokens.set(sha('old-invite'), { payload: JSON.stringify({ portalUserId: USER }), expiresAt: new Date(Date.now() + 60_000), createdAt: new Date() });
     expect(await consumePortalCapabilityToken('invite', 'old-invite')).toEqual({ format: 'legacy', portalUserId: USER });
     portalResetTokens.set(sha('old-reset'), { payload: JSON.stringify({ userId: USER }), expiresAt: new Date(Date.now() + 60_000), createdAt: new Date() });
-    expect(await consumePortalCapabilityToken('reset', 'old-reset')).toEqual({ format: 'legacy', portalUserId: USER });
+    expect(await consumePortalCapabilityToken('reset', 'old-reset')).toBeNull();
   });
 });
 
@@ -374,5 +404,104 @@ describe('W4: hash consume, peek, and the Microsoft invite validation', () => {
       resolvePolicy.mockImplementation(async (orgId: string) => policyFor(orgId, 'sso_only'));
       expect(await validatePortalCapability('invite', v2(), {})).toEqual({ ok: false, reason: 'invalid' });
     });
+  });
+});
+
+describe('sealed invites', () => {
+  const unsealedInvite = () => JSON.stringify({ v: 2, purpose: 'invite', portalUserId: USER, orgId: ORG, email: EMAIL, authEpoch: 3 });
+  const put = (raw: string, payload: string) =>
+    portalInviteTokens.set(sha(raw), { payload, expiresAt: new Date(Date.now() + 60_000), createdAt: new Date() });
+
+  it('stores an issued invite sealed by the API and round-trips it', async () => {
+    const raw = await issuePortalCapabilityToken({ purpose: 'invite', portalUserId: USER, orgId: ORG, email: EMAIL, authEpoch: 3 });
+    expect(portalInviteTokens.get(sha(raw!))!.payload).toMatch(/^sg1\./);
+    inviteSealing.complete = true;
+    expect(await peekPortalCapabilityToken('invite', raw!)).toEqual(v2());
+    expect(await consumePortalCapabilityToken('invite', raw!)).toEqual(v2());
+  });
+
+  it('honours an unsealed invite from an earlier release until the sealing step has finished', async () => {
+    put('earlier-invite', unsealedInvite());
+    put('earlier-legacy', JSON.stringify({ portalUserId: USER }));
+    expect(await peekPortalCapabilityToken('invite', 'earlier-invite')).toEqual(v2());
+    expect(await consumePortalCapabilityToken('invite', 'earlier-invite')).toEqual(v2());
+    expect(await consumePortalCapabilityToken('invite', 'earlier-legacy')).toEqual({ format: 'legacy', portalUserId: USER });
+    expect(auditSpy).not.toHaveBeenCalled();
+  });
+
+  it('after the sealing step, refuses an unsealed invite like an unknown token at peek and consume, burns it, and audits each refusal', async () => {
+    inviteSealing.complete = true;
+    put('unsealed-invite', unsealedInvite());
+    put('unsealed-legacy', JSON.stringify({ portalUserId: USER }));
+
+    expect(await peekPortalCapabilityToken('invite', 'unsealed-invite')).toBeNull();
+    expect(portalInviteTokens.has(sha('unsealed-invite'))).toBe(true);
+    expect(await consumePortalCapabilityToken('invite', 'unsealed-invite')).toBeNull();
+    expect(portalInviteTokens.has(sha('unsealed-invite'))).toBe(false);
+    expect(await consumePortalCapabilityTokenByHash('invite', sha('unsealed-legacy'))).toBeNull();
+
+    expect(auditSpy).toHaveBeenCalledTimes(3);
+    expect(auditSpy).toHaveBeenCalledWith(expect.objectContaining({
+      action: 'portal.auth.capability.refused',
+      result: 'denied',
+      resourceType: 'portal_auth',
+      details: { purpose: 'invite', refusal: 'unsealed', door: 'peek' },
+    }));
+    expect(auditSpy).toHaveBeenCalledWith(expect.objectContaining({
+      details: { purpose: 'invite', refusal: 'unsealed', door: 'consume' },
+    }));
+    // The refused value names no account the audit row could trust.
+    for (const [entry] of auditSpy.mock.calls as unknown as Array<[Record<string, unknown>]>) {
+      expect(entry.resourceId).toBeUndefined();
+      expect(entry.orgId).toBeUndefined();
+    }
+  });
+
+  it('refuses a sealed invite moved under another token, even before the sealing step has finished', async () => {
+    const issued = await issuePortalCapabilityToken({ purpose: 'invite', portalUserId: USER, orgId: ORG, email: EMAIL, authEpoch: 3 });
+    portalInviteTokens.set(sha('moved-invite'), { ...portalInviteTokens.get(sha(issued!))! });
+    expect(await consumePortalCapabilityToken('invite', 'moved-invite')).toBeNull();
+    expect(auditSpy).toHaveBeenCalledWith(expect.objectContaining({
+      details: { purpose: 'invite', refusal: 'signature', door: 'consume' },
+    }));
+  });
+
+  it('the refusal row carries the request IP and user agent when the route passes them', async () => {
+    portalResetTokens.set(sha('unsealed-reset-meta'), {
+      payload: JSON.stringify({ v: 2, purpose: 'reset', portalUserId: USER, orgId: ORG, email: EMAIL, authEpoch: 3 }),
+      expiresAt: new Date(Date.now() + 60_000), createdAt: new Date(),
+    });
+    portalInviteTokens.set(sha('unsealed-invite-meta'), {
+      payload: JSON.stringify({ portalUserId: USER }),
+      expiresAt: new Date(Date.now() + 60_000), createdAt: new Date(),
+    });
+    const meta = { ipAddress: '198.51.100.7', userAgent: 'UA/1.0' };
+    inviteSealing.complete = true;
+    try {
+      expect(await consumePortalCapabilityToken('reset', 'unsealed-reset-meta', meta)).toBeNull();
+      expect(await peekPortalCapabilityToken('invite', 'unsealed-invite-meta', meta)).toBeNull();
+    } finally {
+      inviteSealing.complete = false;
+    }
+    expect(auditSpy).toHaveBeenCalledWith(expect.objectContaining({
+      action: 'portal.auth.capability.refused', ipAddress: '198.51.100.7', userAgent: 'UA/1.0',
+      details: { purpose: 'reset', refusal: 'unsealed', door: 'consume' },
+    }));
+    expect(auditSpy).toHaveBeenCalledWith(expect.objectContaining({
+      action: 'portal.auth.capability.refused', ipAddress: '198.51.100.7', userAgent: 'UA/1.0',
+      details: { purpose: 'invite', refusal: 'unsealed', door: 'peek' },
+    }));
+  });
+
+  it('audits a reset value the API did not seal', async () => {
+    portalResetTokens.set(sha('unsealed-reset-audit'), {
+      payload: JSON.stringify({ v: 2, purpose: 'reset', portalUserId: USER, orgId: ORG, email: EMAIL, authEpoch: 3 }),
+      expiresAt: new Date(Date.now() + 60_000), createdAt: new Date(),
+    });
+    expect(await consumePortalCapabilityToken('reset', 'unsealed-reset-audit')).toBeNull();
+    expect(auditSpy).toHaveBeenCalledWith(expect.objectContaining({
+      action: 'portal.auth.capability.refused',
+      details: { purpose: 'reset', refusal: 'unsealed', door: 'consume' },
+    }));
   });
 });

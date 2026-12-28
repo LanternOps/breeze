@@ -56,6 +56,8 @@ Only new hydrations change format. Existing snapshots keep `rows` until they re-
 
 **GC outcomes:** the snapshot cleanup job's return value carries `checkpointGc: { deleted, refused, timedOut, failed }` (or `'error'`). Expected: `refused`, `timedOut` and `failed` always 0; `deleted` roughly the canary org's checkpoint creation rate.
 
+**Metrics (Prometheus, `/metrics`):** `breeze_backup_snapshot_file_index_total{event="publish",outcome="rows|delta|checkpoint"}` counts rows written by the format a publish used (`checkpoint` counts the entries of a new checkpoint). Expect `delta` to carry the canary org's steady-state publishes and `rows` to stay near zero except in the bursts described above. `breeze_backup_snapshot_index_delta_ratio` is a histogram of `(adds + tombstones) / checkpoint entries` per delta publish against an existing checkpoint; the rebase threshold is 0.05, so a distribution sitting near or above it means each checkpoint is replaced almost every publish. Neither carries an org, device or snapshot label, so they show the fleet, not the canary alone.
+
 **Database (read-only, system scope), daily:**
 
 ```sql

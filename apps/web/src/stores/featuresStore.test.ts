@@ -236,6 +236,68 @@ describe('load() de-duplication (#9949)', () => {
   });
 });
 
+describe('reload()', () => {
+  const pending = () => {
+    let settle!: (r: Response) => void;
+    fetchMock.mockReturnValueOnce(new Promise<Response>((r) => { settle = r; }));
+    return (r: Response) => settle(r);
+  };
+  const { load, reload } = useFeaturesStore.getState();
+
+  beforeEach(async () => {
+    fetchMock.mockReset();
+    useFeaturesStore.setState({ loaded: false, configOk: false });
+    fetchMock.mockResolvedValueOnce(res({ features: { flows: true } }));
+    await load();
+    fetchMock.mockClear();
+  });
+
+  it('reads again after a settled read, and never says meanwhile that nothing is known or on', async () => {
+    const answer = pending();
+    const seen: Array<[boolean, boolean, boolean]> = [];
+    const stop = useFeaturesStore.subscribe((s) => seen.push([s.loaded, s.configOk, s.features.flows]));
+    const done = reload();
+    expect(useFeaturesStore.getState()).toMatchObject({ loaded: true, reloading: true });
+    answer(res({ features: { flows: true, billing: true } }));
+    await done;
+    stop();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(seen.every(([loaded, ok, flows]) => loaded && ok && flows)).toBe(true);
+    expect(useFeaturesStore.getState()).toMatchObject({ loaded: true, configOk: true, reloading: false });
+    expect(useFeaturesStore.getState().features.billing).toBe(true);
+  });
+
+  it('two calls at once lead to one request, and both wait for its answer', async () => {
+    const answer = pending();
+    const both = Promise.all([reload(), reload()]);
+    answer(res({ features: { flows: false } }));
+    await both;
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(useFeaturesStore.getState().features.flows).toBe(false);
+  });
+
+  it('joins a first read that has not answered yet, so no older answer can come after it', async () => {
+    useFeaturesStore.setState({ loaded: false });
+    const answer = pending();
+    const first = load();
+    const again = reload();
+    answer(res({ features: { billing: true } }));
+    await Promise.all([first, again]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(useFeaturesStore.getState().features.billing).toBe(true);
+    expect(useFeaturesStore.getState().reloading).toBe(false);
+  });
+
+  it('a reload that fails keeps the features it had and says that the read failed', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    fetchMock.mockResolvedValueOnce(res({}, false, 503));
+    await reload();
+    expect(useFeaturesStore.getState()).toMatchObject({ loaded: true, configOk: false, reloading: false });
+    expect(useFeaturesStore.getState().features.flows).toBe(true);
+    errSpy.mockRestore();
+  });
+});
+
 describe('featuresStore browserDesktop (#9557)', () => {
   it('defaults browserDesktop to false and keeps it false when /config fails', async () => {
     expect(useFeaturesStore.getState().features.browserDesktop).toBe(false);
@@ -267,5 +329,62 @@ describe('featuresStore vendorUpdates (#11249)', () => {
       await useFeaturesStore.getState().load();
       expect(useFeaturesStore.getState().features.vendorUpdates).toBe(expected);
     }
+  });
+});
+
+describe('featuresStore previewFeatures (feature maturity registry)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    useFeaturesStore.setState({ loaded: false, configOk: false, previewFeatures: [] });
+  });
+
+  it('defaults to an empty list', () => {
+    expect(useFeaturesStore.getInitialState().previewFeatures).toEqual([]);
+  });
+
+  it('reads the hidden keys the server previews from /config', async () => {
+    fetchMock.mockResolvedValueOnce(res({ previewFeatures: ['asset_circuits', 'c2c_backup'] }));
+    await useFeaturesStore.getState().load();
+    // The effective list is in registry order; the server's own list keeps its order.
+    expect(useFeaturesStore.getState().previewFeatures).toEqual(['c2c_backup', 'asset_circuits']);
+    expect(useFeaturesStore.getState().serverPreviewFeatures).toEqual(['asset_circuits', 'c2c_backup']);
+  });
+
+  it('drops unknown, beta and non-string entries', async () => {
+    fetchMock.mockResolvedValueOnce(
+      res({ previewFeatures: ['asset_circuits', 'dr_plans', 'not_a_key', 42, null, 'toString'] }),
+    );
+    await useFeaturesStore.getState().load();
+    expect(useFeaturesStore.getState().previewFeatures).toEqual(['asset_circuits']);
+  });
+
+  it('a non-array field leaves the list empty', async () => {
+    fetchMock.mockResolvedValueOnce(res({ previewFeatures: 'asset_circuits' }));
+    await useFeaturesStore.getState().load();
+    expect(useFeaturesStore.getState().previewFeatures).toEqual([]);
+  });
+
+  it('an older payload without the field leaves the list empty', async () => {
+    fetchMock.mockResolvedValueOnce(res({ features: { flows: true } }));
+    await useFeaturesStore.getState().load();
+    expect(useFeaturesStore.getState().previewFeatures).toEqual([]);
+    expect(useFeaturesStore.getState().configOk).toBe(true);
+  });
+
+  it('a failed /config leaves the list empty and configOk false', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    fetchMock.mockRejectedValueOnce(new Error('network'));
+    await useFeaturesStore.getState().load();
+    expect(useFeaturesStore.getState().previewFeatures).toEqual([]);
+    expect(useFeaturesStore.getState().configOk).toBe(false);
+    errSpy.mockRestore();
+  });
+
+  it('a non-ok /config leaves the list empty', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    fetchMock.mockResolvedValueOnce(res({ previewFeatures: ['asset_circuits'] }, false, 503));
+    await useFeaturesStore.getState().load();
+    expect(useFeaturesStore.getState().previewFeatures).toEqual([]);
+    errSpy.mockRestore();
   });
 });

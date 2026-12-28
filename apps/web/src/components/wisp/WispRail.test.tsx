@@ -74,10 +74,12 @@ const concern = { id: 'c1', status: 'open' } as unknown as Concern;
 const link = { id: 'l1' } as unknown as WispThreadLink;
 
 const mkProps = (extra: Partial<WispRailProps> = {}): WispRailProps => ({
+  onNeedsYouCountChange: vi.fn(),
   wisp: mkWisp(),
   orgName: 'Acme',
   current: null,
   needsYou: [concern],
+  needsYouCount: 139,
   links: [link],
   onLinksChange: vi.fn(),
   onWispChange: vi.fn(),
@@ -142,7 +144,8 @@ describe('WispRail', () => {
     // The rail keeps the full controls (spend meter, pause); no focus picker, no live line of its own.
     expect(h.headerProps).toEqual({ wisp: props.wisp, wideningAvailable: true, controls: h.controls });
 
-    expect(h.needsYouProps).toMatchObject({ grantId: 'g1', threadId: 't1', initial: [concern], refreshKey: 3 });
+    // #12946: the server's count rides with the rows, and each reload's count goes back to the host's strip (#12979).
+    expect(h.needsYouProps).toMatchObject({ grantId: 'g1', threadId: 't1', initial: [concern], initialCount: 139, onCountChange: props.onNeedsYouCountChange, refreshKey: 3 });
     expect(h.workersProps).toMatchObject({ threadId: 't1', refreshKey: 3 });
     expect(h.linksProps).toMatchObject({ threadId: 't1', links: [link], onLinksChange: props.onLinksChange });
     expect(h.activityProps).toMatchObject({ threadId: 't1', refreshKey: 3, collapsible: true });

@@ -6,12 +6,14 @@ const cards = vi.hoisted(() => ({ assigned: null as unknown, fallback: null as u
 // The terms read returns: `queue` entries first (one per call), else `rows` when set, else it mirrors the chosen card.
 const terms = vi.hoisted(() => ({ rows: undefined as unknown[] | undefined, queue: [] as unknown[][] }));
 
+// The sessions the fallback read finds.
+const fallbackSessions = vi.hoisted(() => ({ ids: [] as string[] }));
 const executed = vi.hoisted(() => ({ count: 0 }));
 const loaders = vi.hoisted(() => ({ heads: vi.fn(), full: vi.fn() }));
 vi.mock('../../db', () => ({
   getCurrentDbAccessContext: () => (ctx.scope ? { scope: ctx.scope } : undefined),
   db: {
-    select: () => ({ from: () => ({ where: () => ({ limit: async () => [{ partnerId: 'p-1', currencyCode: 'USD' }] }) }) }),
+    select: () => ({ from: () => ({ where: () => Object.assign(Promise.resolve(fallbackSessions.ids.map((id) => ({ id }))), { limit: async () => [{ partnerId: 'p-1', currencyCode: 'USD' }] }) }) }),
     // The single-statement terms read (one snapshot): returns the chosen card's terms + rates.
     execute: async () => {
       executed.count += 1;
@@ -55,6 +57,13 @@ describe('stampChargeback (#7608)', () => {
     const [stamped] = await stampChargeback('org-1', [row()]);
     expect(stamped!.charge).toEqual({ chargeable: true, billingProfileId: 'card-1', coverage: 'billable',
       basis: 'markup', currency: 'USD', amount: '5.000000' });
+  });
+  it('does not charge a session whose org nobody chose; its other rows are charged as before', async () => {
+    fallbackSessions.ids = ['s-fallback'];
+    const stamped = await stampChargeback('org-1', [row({ sessionId: 's-fallback' }), row({ sessionId: 's-chosen' }), row()]);
+    fallbackSessions.ids = [];
+    expect(stamped.map((r) => r.charge?.chargeable)).toEqual([false, true, true]);
+    expect(stamped[0]!.charge).toMatchObject({ coverage: 'not_eligible', amount: null });
   });
   it('stamps a no-card snapshot when the org has no card in its currency', async () => {
     cards.fallback = { ...card, currencyCode: 'EUR' };

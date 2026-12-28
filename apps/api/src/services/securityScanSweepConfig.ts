@@ -54,5 +54,14 @@ export const iocHuntFourEyesDeviceThreshold = (): number =>
 export const manualScanQueueTtlMinutes = (): number =>
   parsePositiveIntEnv('SECURITY_SCAN_MANUAL_QUEUE_TTL_MINUTES', 24 * 60);
 
+/**
+ * How long a scheduled (policy) scan may wait in `queued` before it is
+ * expired. The claim expires it when its job runs; the orphan finalizer
+ * expires a row whose job never ran; until then the sweep pump re-admits a
+ * row whose job was lost.
+ */
+export const scheduledScanQueueTtlMinutes = (): number =>
+  parsePositiveIntEnv('SECURITY_SCAN_SCHEDULED_QUEUE_TTL_MINUTES', 24 * 60);
+
 /** The agent's longest scan deadline (the policy `scanTimeoutMinutes` ceiling, 720). */
 export const SECURITY_SCAN_TIMEOUT_CEILING_MINUTES = SECURITY_SCAN_TIMEOUT_MINUTES_RANGE[1];

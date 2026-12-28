@@ -5,6 +5,7 @@
 import { Loader2, Plug } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
+import RestrictedKeyNotice from "./RestrictedKeyNotice";
 import type { UnifiConnectionType } from "./unifiTypes";
 
 interface ConnectionChooserProps {
@@ -68,6 +69,7 @@ export default function ConnectionChooser({
           <p className="mt-4 text-sm text-muted-foreground">
             {t("unifiIntegration.connectYourUniFiSiteManagerAccountWithA")}
           </p>
+          <RestrictedKeyNotice className="mt-4 max-w-md" />
           <label
             className="mt-4 block text-sm font-medium"
             htmlFor="unifi-api-key"

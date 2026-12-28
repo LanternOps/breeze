@@ -12,6 +12,7 @@ import '../../lib/i18n';
 import { fetchWithAuth } from '../../stores/auth';
 import { getJwtClaims } from '../../lib/authScope';
 import { Dialog } from '../shared/Dialog';
+import ReadFailed from '../shared/ReadFailed';
 import { parseAddressList, MAX_RECIPIENTS } from './shared/addressList';
 
 /** Same date glyphs the invoice email uses (`invoicePdf.formatDate`). */
@@ -81,8 +82,11 @@ interface Props {
   confirmLabel: string;
   /** Label while `sending` — e.g. "Re-sending…". */
   sendingLabel: string;
-  /** Draft-time partner default. Issued composers never expose an override. */
-  partnerDeviceAppendix?: boolean;
+  /** What the appendix box starts at: the choice stored on the draft, else the
+   *  partner's default. Null = it could not be read; the box says so. Issued
+   *  composers never expose an override. */
+  defaultDeviceAppendix?: boolean | null;
+  onRetryDeviceAppendix?: () => void;
   /** Money and date fields so the subject hint matches the email template. */
   dueDate?: string | null;
   currencyCode?: string;
@@ -90,6 +94,9 @@ interface Props {
   balance?: string;
   depositDue?: string | null;
   documentLocale?: string | null;
+  /** The invoice behind this message could not be read again: Send is held. */
+  stale?: boolean;
+  onRetryStale?: () => unknown;
   /** Allows the draft Issue & Send flow to retain its established action id. */
   confirmTestId?: string;
 }
@@ -112,8 +119,9 @@ interface Props {
  */
 export default function InvoiceSendComposer({
   open, onClose, sending, onSend, orgId, invoiceNumber, title, intro, confirmLabel, sendingLabel,
-  isDraft = invoiceNumber === null, partnerDeviceAppendix = false, confirmTestId = 'invoice-send-confirm',
+  isDraft = invoiceNumber === null, defaultDeviceAppendix = false, onRetryDeviceAppendix, confirmTestId = 'invoice-send-confirm',
   dueDate = null, currencyCode = 'USD', amountPaid = '0', balance, depositDue = null, documentLocale = null,
+  stale = false, onRetryStale,
 }: Props) {
   const { t } = useTranslation('billing');
   const [to, setTo] = useState('');
@@ -122,7 +130,9 @@ export default function InvoiceSendComposer({
   const [subject, setSubject] = useState('');
   const [message, setMessage] = useState('');
   const [includePdf, setIncludePdf] = useState(true);
-  const [includeDeviceAppendix, setIncludeDeviceAppendix] = useState(partnerDeviceAppendix);
+  // Null = untouched: the box follows the default, also when Retry reads it late.
+  const [appendixChoice, setAppendixChoice] = useState<boolean | null>(null);
+  const includeDeviceAppendix = appendixChoice ?? defaultDeviceAppendix ?? false;
   const [signature, setSignature] = useState<string | null>(null);
   // What the subject hint needs from the partner; the hint itself is derived
   // below so an invoice prop changing while open never re-runs the reset.
@@ -146,7 +156,7 @@ export default function InvoiceSendComposer({
   useEffect(() => {
     if (!open) return;
     setTo(''); setCc(''); setCcOpen(false); setSubject(''); setMessage('');
-    setIncludePdf(true); setIncludeDeviceAppendix(partnerDeviceAppendix);
+    setIncludePdf(true); setAppendixChoice(null);
     setSignature(null); setPartnerPreview(null); setToMissing(false); setToPrefillMissing(false);
     let canceled = false;
     void (async () => {
@@ -186,7 +196,7 @@ export default function InvoiceSendComposer({
       })();
     }
     return () => { canceled = true; };
-  }, [open, orgId, partnerDeviceAppendix]);
+  }, [open, orgId]);
 
   const subjectHint = useMemo(() => {
     if (!partnerPreview) return null;
@@ -230,7 +240,7 @@ export default function InvoiceSendComposer({
   const valid = toParsed.emails.length > 0 && !toError && !ccError;
 
   const submit = useCallback(() => {
-    if (sending) return;
+    if (sending || stale) return;
     // The prerequisite IS the click's job: no valid recipient → focus the To
     // field and say why, rather than sitting disabled with no explanation.
     if (!valid) {
@@ -248,9 +258,11 @@ export default function InvoiceSendComposer({
     const note = message.trim();
     if (note) opts.message = note;
     if (!includePdf) opts.includePdf = false;
-    if (isDraft && includeDeviceAppendix !== partnerDeviceAppendix) opts.includeDeviceAppendix = includeDeviceAppendix;
+    // Always the choice shown, never "unchanged": the default behind the box may
+    // not have been read, or may have changed since.
+    if (isDraft) opts.includeDeviceAppendix = includeDeviceAppendix;
     onSend(opts);
-  }, [sending, valid, toParsed, toError, ccParsed, subject, message, includePdf, isDraft, includeDeviceAppendix, partnerDeviceAppendix, onSend]);
+  }, [sending, stale, valid, toParsed, toError, ccParsed, subject, message, includePdf, isDraft, includeDeviceAppendix, onSend]);
 
   return (
     <Dialog
@@ -398,12 +410,19 @@ export default function InvoiceSendComposer({
           <input
             type="checkbox"
             checked={includeDeviceAppendix}
-            onChange={(e) => setIncludeDeviceAppendix(e.target.checked)}
+            onChange={(e) => setAppendixChoice(e.target.checked)}
             disabled={sending}
             data-testid="invoice-send-include-device-appendix"
           />
           {t('invoiceActions.composer.includeDeviceAppendixLabel')}
         </label>
+      )}
+      {isDraft && defaultDeviceAppendix === null && (
+        <ReadFailed
+          testId="invoice-send-appendix-unread"
+          message={t('invoiceActions.composer.deviceAppendixUnread')}
+          onRetry={() => onRetryDeviceAppendix?.()}
+        />
       )}
 
       {/* The email's CTA is the durable no-login view-and-pay link — say so, so
@@ -411,6 +430,12 @@ export default function InvoiceSendComposer({
       <p className="mt-2 text-xs text-muted-foreground" data-testid="invoice-send-paylink-note">
         {t('invoiceActions.composer.payLinkNote')}
       </p>
+
+      {stale && !sending && (
+        <div className="mt-4" id="invoice-send-stale-reason">
+          <ReadFailed variant="warning" testId="invoice-send-stale" message={t('invoiceActions.staleHint')} onRetry={() => onRetryStale?.()} />
+        </div>
+      )}
 
       <div className="mt-6 flex justify-end gap-3">
         <button
@@ -424,8 +449,8 @@ export default function InvoiceSendComposer({
         <button
           type="button"
           onClick={submit}
-          disabled={sending}
-          aria-describedby={toMissing ? 'invoice-send-to-missing' : toError ? 'invoice-send-to-error' : undefined}
+          disabled={sending || stale}
+          aria-describedby={stale ? 'invoice-send-stale-reason' : toMissing ? 'invoice-send-to-missing' : toError ? 'invoice-send-to-error' : undefined}
           data-testid={confirmTestId}
           className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50"
         >

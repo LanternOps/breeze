@@ -9,7 +9,7 @@ test.describe('Dashboard', () => {
     await expect(dashboard.stats()).toBeVisible();
     await expect(dashboard.totalDevicesCard()).toBeVisible();
     await expect(dashboard.onlineCard()).toBeVisible();
-    await expect(dashboard.warningsCard()).toBeVisible();
+    await expect(dashboard.mediumCard()).toBeVisible();
     await expect(dashboard.criticalCard()).toBeVisible();
   });
 

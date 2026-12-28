@@ -3,6 +3,7 @@ import { zValidator } from '../lib/validation';
 import { z } from 'zod';
 import { randomUUID } from 'crypto';
 import { authMiddleware, requireMfa, requirePermission, requireScope } from '../middleware/auth';
+import { deprecatedRoute } from '../middleware/deprecatedRoute';
 import { writeRouteAudit } from '../services/auditEvents';
 import { PERMISSIONS } from '../services/permissions';
 
@@ -423,6 +424,8 @@ function findCategoryIdByName(name: string, orgId: string) {
 }
 
 scriptLibraryRoutes.use('*', authMiddleware);
+// Announced for removal (breaking-changes.json). This router owns its mount.
+scriptLibraryRoutes.use('*', deprecatedRoute('script-library-endpoints'));
 
 // ============================================
 // CATEGORIES

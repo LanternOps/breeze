@@ -8,6 +8,8 @@ describe('pre-assignment OpenAPI registration', () => {
     ['/pre-assignment/devices/{id}/assign', 'post', 'assignParkedDevice'],
     ['/pre-assignment/devices/assign-bulk', 'post', 'assignParkedDevicesBulk'],
     ['/pre-assignment/switch', 'post', 'setPreAssignmentSwitch'],
+    ['/pre-assignment/technician-access', 'post', 'setHoldingAreaTechnicianAccess'],
+    ['/pre-assignment/access', 'get', 'getHoldingAreaAccess'],
     ['/pre-assignment/deploy-keys/{deployKeyId}/expire-devices', 'post', 'expireDevicesParkedByDeployKey'],
     ['/pre-assignment/deploy-keys', 'get', 'listDeployKeys'],
     ['/pre-assignment/deploy-keys', 'post', 'mintDeployKey'],
@@ -18,5 +20,12 @@ describe('pre-assignment OpenAPI registration', () => {
     expect(op, `${method.toUpperCase()} ${path}`).toBeDefined();
     expect(op!.operationId).toBe(operationId);
     expect(op!.tags).toEqual(['Devices']);
+  });
+});
+
+describe('parked heartbeat signal (#8318 D-1a)', () => {
+  it('documents `parked` on the heartbeat response', () => {
+    const schemas = (openApiSpec.components as unknown as { schemas: Record<string, { properties: Record<string, { type: string }> }> }).schemas;
+    expect(schemas.HeartbeatResponse?.properties.parked?.type).toBe('boolean');
   });
 });

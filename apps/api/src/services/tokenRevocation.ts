@@ -3,6 +3,7 @@ import { getRedis } from './redis';
 import * as dbModule from '../db';
 import { refreshTokenFamilies } from '../db/schema/refreshTokenFamilies';
 
+const REFRESH_JTI_LOOKUP_TIMEOUT_MS = 2_000;
 const ACCESS_TOKEN_REVOCATION_TTL_SECONDS = 15 * 60;
 const REFRESH_TOKEN_REVOCATION_TTL_SECONDS = 7 * 24 * 60 * 60;
 const USER_REVOCATION_TTL_SECONDS = REFRESH_TOKEN_REVOCATION_TTL_SECONDS + ACCESS_TOKEN_REVOCATION_TTL_SECONDS;
@@ -59,7 +60,7 @@ function getRotationGraceKey(jti: string): string {
 }
 
 // Fail-closed: when Redis is unavailable we treat access tokens as revoked.
-// This matches the refresh-token behavior and ensures that a Redis outage
+// This ensures that a Redis outage
 // cannot silently re-enable revoked user sessions.  The trade-off is that
 // all authenticated traffic is blocked during a Redis outage, but this is
 // the correct security posture — revocation is a critical control, not a
@@ -229,20 +230,27 @@ export function isTokenIssuedBeforePasswordChange(
   return tokenIssuedAt < Math.floor(changedAtMs / 1000);
 }
 
-export async function isRefreshTokenJtiRevoked(jti: string): Promise<boolean> {
+export async function lookupRefreshTokenJti(jti: string): Promise<'clean' | 'revoked' | 'unavailable'> {
   const redis = getRedis();
-  if (!redis) {
-    console.error('[token-revocation] Redis unavailable — failing closed (treating refresh token as revoked)');
-    return true;
+  if (redis) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const marker = await Promise.race([
+        redis.get(getRevokedRefreshKey(jti)),
+        new Promise<undefined>((resolve) => {
+          timer = setTimeout(() => resolve(undefined), REFRESH_JTI_LOOKUP_TIMEOUT_MS);
+        }),
+      ]);
+      if (marker === null) return 'clean';
+      if (marker === '1') return 'revoked';
+    } catch {
+      // All unavailable outcomes share one identifier-free operational warning.
+    } finally {
+      clearTimeout(timer);
+    }
   }
-
-  try {
-    const revoked = await redis.get(getRevokedRefreshKey(jti));
-    return Boolean(revoked);
-  } catch (error) {
-    console.error('[token-revocation] Failed to check refresh token revocation — failing closed:', error);
-    return true;
-  }
+  console.warn('[token-revocation] Refresh token lookup unavailable');
+  return 'unavailable';
 }
 
 /**

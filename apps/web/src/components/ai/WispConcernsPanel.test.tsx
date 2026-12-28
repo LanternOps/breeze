@@ -10,7 +10,12 @@ const api = vi.hoisted(() => ({
   resolveWispConcern: vi.fn(),
   feedbackWispConcern: vi.fn(),
 }));
-vi.mock('../../lib/wispConcernsApi', () => api);
+const wire = vi.hoisted(() => ({ needsYouCount: null as unknown }));
+// The panel reads through loadWispConcerns (concerns + the server's count, #12946); these cases drive the list.
+vi.mock('../../lib/wispConcernsApi', () => ({
+  ...api,
+  loadWispConcerns: async (...a: unknown[]) => ({ concerns: await api.listWispConcerns(...a), needsYouCount: wire.needsYouCount }),
+}));
 // The real button is covered by WispTalkButton.test.tsx; here only what the card hands it.
 vi.mock('../wisp/WispTalkButton', () => ({
   default: (props: Record<string, unknown>) => <button type="button" data-testid="wisp-concern-discuss" data-props={JSON.stringify(props)} />,
@@ -41,6 +46,7 @@ const proposal = (extra: Record<string, unknown> = {}) => ({
 beforeEach(() => {
   vi.clearAllMocks();
   window.location.hash = '';
+  wire.needsYouCount = null;
   chat.wisp = { grantId: 'g1', status: 'active' };
   api.listWispConcerns.mockResolvedValue([]);
   api.snoozeWispConcern.mockResolvedValue(undefined);
@@ -682,5 +688,39 @@ describe('WispConcernsPanel: a digest review lists the concerns behind it first 
       standIn.uninstall();
       window.history.pushState({}, '', '/');
     }
+  });
+});
+
+describe('WispConcernsPanel: rolled-up concerns and the count (#12946)', () => {
+  const kid = (id: string) => concern(id, 'low', { subject: { kind: 'device', id: 'dev-' + id } });
+  const parent = (extra: Record<string, unknown> = {}) => concern('P', 'low', {
+    subject: { kind: 'incident', id: 'inc-1' }, summary: '3 devices: defender signatures stale',
+    evidence: { rollup: 'device_pattern' }, childConcernIds: ['k1', 'k2', 'k3'], ...extra,
+  });
+  const topLevelIds = (group: HTMLElement) =>
+    [...group.querySelectorAll(':scope > ul > [data-testid="wisp-concern-row"]')].map((r) => r.getAttribute('data-concern-id'));
+
+  it("a rollup parent's children are listed under it, not beside it", async () => {
+    await mountWith([parent(), kid('k1'), kid('k2'), kid('k3'), concern('solo', 'low')]);
+    expect(topLevelIds(screen.getByTestId('wisp-concerns-group-low'))).toEqual(['P', 'solo']);
+    const children = screen.getByTestId('wisp-concern-children-P');
+    expect(within(children).getAllByTestId('wisp-concern-row').map((r) => r.getAttribute('data-concern-id'))).toEqual(['k1', 'k2', 'k3']);
+    // Every row is still on the page, once.
+    expect(screen.getAllByTestId('wisp-concern-row')).toHaveLength(5);
+  });
+
+  it('a snoozed parent folds nothing, as in the brief: its children stand on their own', async () => {
+    await mountWith([parent({ status: 'snoozed' }), kid('k1'), kid('k2'), kid('k3')]);
+    expect(topLevelIds(screen.getByTestId('wisp-concerns-group-low'))).toEqual(['P', 'k1', 'k2', 'k3']);
+    expect(screen.queryByTestId('wisp-concern-children-P')).toBeNull();
+  });
+
+  it("hands the host each load's concerns with the server's count", async () => {
+    const count = { total: 250, bySeverity: { high: 0, medium: 0, low: 250, info: 0 } };
+    wire.needsYouCount = count;
+    api.listWispConcerns.mockResolvedValue([concern('a', 'low')]);
+    const onLoaded = vi.fn();
+    render(<WispConcernsPanel grantId="g1" threadId="t1" onLoaded={onLoaded} />);
+    await waitFor(() => expect(onLoaded).toHaveBeenCalledWith([expect.objectContaining({ id: 'a' })], count));
   });
 });

@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/spf13/viper"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v3"
 )
 
 // WatchdogConfig holds settings for the breeze-watchdog service.

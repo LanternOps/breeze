@@ -101,9 +101,13 @@ vi.mock('./devices/helpers', () => ({
   getDeviceByAgentWithOrgCheck: (...args: any[]) => mockGetDeviceWithOrgCheck(...args),
 }));
 
+// The routed send, answering whether the frame was written.
 const mockSendCommandToAgent = vi.fn();
-vi.mock('./agentWs', () => ({
-  sendCommandToAgent: (...args: any[]) => mockSendCommandToAgent(...args),
+vi.mock('../services/agentRouting', () => ({
+  sendIfConnected: vi.fn(async (...args: any[]) => {
+    const answered = mockSendCommandToAgent(...args);
+    return typeof answered === 'string' ? answered : answered ? 'delivered' : 'not_delivered';
+  }),
 }));
 
 vi.mock('fs/promises', () => ({

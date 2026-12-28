@@ -4,12 +4,12 @@ import {
   configPolicyAssignments,
   configPolicyEffectiveFeatureLinks,
   configurationPolicies,
-  deviceGroupMemberships,
   devices,
   organizations,
 } from '../db/schema';
 import type { HelperPermissionLevel } from './helperToolFilter';
-import { resolveExecutionSafeGroupIds, auditRefusedExecutionGroups } from './executionTargetGating';
+import { auditRefusedExecutionGroups } from './executionTargetGating';
+import { executionGroupsForDevice } from './executionGroupMembers';
 
 const DEFAULT_HELPER_PERMISSION_LEVEL: HelperPermissionLevel = 'standard';
 
@@ -54,23 +54,29 @@ export async function resolveHelperPermissionLevelForDevice(
     .where(eq(organizations.id, device.orgId))
     .limit(1);
 
-  const groupRows = await db
-    .select({ groupId: deviceGroupMemberships.groupId })
-    .from(deviceGroupMemberships)
-    .where(eq(deviceGroupMemberships.deviceId, deviceId));
-  const rawGroupIds = groupRows.map((row) => row.groupId);
-
   // Field-provenance tiering — this resolver is a standalone
   // reader (it does not go through configurationPolicy.ts's tiered gate),
   // and the 'helper' feature type is entirely execution_gated (grants
   // technician/AI-chat capability to the on-device helper). A device that
   // self-selects into a group via an agent-reported filter field must not be
-  // able to elevate its own helper permission level, so refused groups are
-  // dropped before the assignment match, same as the other execution paths.
-  const { allowedGroupIds: groupIds, refusedGroups } = await resolveExecutionSafeGroupIds(rawGroupIds);
+  // able to elevate its own helper permission level. It may LOWER it: simply
+  // dropping such a group's row would hand the device the broader
+  // assignment's level (or the fallback), which can only be higher.
+  //
+  // The helper level grants a capability, so a group's row is trusted only
+  // when the group is one of the device's execution groups (contract C5,
+  // `executionGroupMembers.ts`). Every stored group is still matched: a stored
+  // group that is not an execution group is restrictive only, and its row,
+  // when it would have won, is applied as a ceiling on what the trusted
+  // assignments resolve to.
+  const { storedGroupIds, executionGroupIds, refusedGroups } = await executionGroupsForDevice(deviceId, { scope: 'device' });
   if (refusedGroups.length > 0) {
     auditRefusedExecutionGroups(device.orgId, 'helper_permissions.execution_target_refused_agent_reported_fields', refusedGroups);
   }
+  const executionGroupKeys = new Set(executionGroupIds.map((id) => id.toLowerCase()));
+  // Stored and execution groups: while reviewed groups run, a device admitted
+  // to a group whose rule no longer matches it has no stored row there.
+  const groupIds = [...new Map([...storedGroupIds, ...executionGroupIds].map((id) => [id.toLowerCase(), id])).values()];
 
   const targetConditions = [
     and(eq(configPolicyAssignments.level, 'device'), eq(configPolicyAssignments.targetId, deviceId))!,
@@ -93,6 +99,7 @@ export async function resolveHelperPermissionLevelForDevice(
   const rows = await db
     .select({
       level: configPolicyAssignments.level,
+      targetId: configPolicyAssignments.targetId,
       assignmentPriority: configPolicyAssignments.priority,
       inlineSettings: configPolicyEffectiveFeatureLinks.inlineSettings,
     })
@@ -115,5 +122,18 @@ export async function resolveHelperPermissionLevelForDevice(
     return a.assignmentPriority - b.assignmentPriority;
   });
 
-  return deriveHelperPermissionLevelFromSettings(rows[0]?.inlineSettings, fallback);
+  const ceilingOnly = (row: (typeof rows)[number]) =>
+    row.level === 'device_group' && !executionGroupKeys.has(row.targetId.toLowerCase());
+  const trusted = rows.find((row) => !ceilingOnly(row));
+  const trustedLevel = trusted ? deriveHelperPermissionLevelFromSettings(trusted.inlineSettings, fallback) : fallback;
+  const top = rows[0]!;
+  if (!ceilingOnly(top)) return trustedLevel;
+  return lowerHelperPermissionLevel(trustedLevel, deriveHelperPermissionLevelFromSettings(top.inlineSettings, trustedLevel));
+}
+
+const HELPER_LEVEL_RANK: Record<HelperPermissionLevel, number> = { basic: 0, standard: 1, extended: 2 };
+
+/** The lower (more restrictive) of two helper permission levels. */
+export function lowerHelperPermissionLevel(a: HelperPermissionLevel, b: HelperPermissionLevel): HelperPermissionLevel {
+  return HELPER_LEVEL_RANK[b] < HELPER_LEVEL_RANK[a] ? b : a;
 }

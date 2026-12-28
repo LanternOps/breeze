@@ -82,6 +82,12 @@ export const auditRetentionPolicies = pgTable('audit_retention_policies', {
   retentionDays: integer('retention_days').notNull().default(365),
   archiveToS3: boolean('archive_to_s3').notNull().default(false),
   lastCleanupAt: timestamp('last_cleanup_at'),
+  // A shortened window waiting out its grace period (migration
+  // 2027-02-15-100800). `retentionDays` stays the enforced window until the
+  // audit retention job applies this one at `pendingEffectiveAt`. Both set or
+  // both null (CHECK audit_retention_policies_pending_pair_chk).
+  pendingRetentionDays: integer('pending_retention_days'),
+  pendingEffectiveAt: timestamp('pending_effective_at', { withTimezone: true }),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull()
 });

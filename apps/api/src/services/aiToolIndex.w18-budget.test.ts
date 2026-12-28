@@ -45,7 +45,7 @@ it('W18 PR B (#6789): the two writers land in lazy blocks; the always-on index i
   expect(renderDomainBlock('accounts', names)).toContain('manage_org_portal_settings (get/update/set_sensitive_access)');
   expect(renderDomainBlock('admin', names)).toContain('manage_report_recipients (list/add/remove/convert)');
   // No vocabulary change: PR B adds tools to domains that already have some, so B1 cannot move (W19-D1).
-  expect(B1).toBe(2551);
+  expect(B1).toBe(2528);
   expect(largestBlock).toBeLessThan(2048);
   expect(alertTurn).toBeLessThan(7040);
   expect(orgTurn).toBeLessThan(7040);

@@ -137,6 +137,13 @@ const create = (id: string, resolved: ReturnType<typeof modelWith>, ...rest: unk
   );
 
 describe('tool exposure wiring (#11393 W01)', () => {
+  it('keeps the technician chat session on its own tool registry and allowlist', async () => {
+    await create('s-tech', modelWith(undefined, { surface: 'chat' }));
+    expect(breezeArgs()[5]).toBeUndefined();
+    expect(registeredExtras()).not.toContain('propose_request');
+    expect(queryOptions().allowedTools).not.toContain('mcp__breeze__propose_request');
+  });
+
   const identityCases: Array<[string, ToolProfileFacts | undefined]> = [
     ['absent', undefined],
     ['explicit auto + unknown window', { toolProfile: 'auto', toolAllowlist: null, effectiveWindow: null, transport: 'gateway' }],

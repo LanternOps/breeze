@@ -9,6 +9,7 @@ const h = vi.hoisted(() => ({
   fetchWithAuth: vi.fn(),
   updateWisp: vi.fn(),
   showToast: vi.fn(),
+  modal: null as null | { open: boolean; refresh?: Record<string, unknown>; onGranted: (w: unknown) => void; onRefreshed?: (g: unknown) => void },
 }));
 vi.mock('@/lib/runAction', () => ({
   runAction: (o: unknown) => h.runAction(o),
@@ -28,7 +29,9 @@ vi.mock('@/stores/aiStore', () => ({
       closeSession: vi.fn(), enterWispMode: vi.fn(), sessionId: null, wisp: null,
     }),
 }));
-vi.mock('./WispGrantStepUpModal', () => ({ default: () => null }));
+vi.mock('./WispGrantStepUpModal', () => ({
+  default: (props: NonNullable<typeof h.modal>) => { h.modal = props; return null; },
+}));
 
 import { ActionError } from '@/lib/runAction';
 import WispGrantSettingsPanel from './WispGrantSettingsPanel';
@@ -55,13 +58,19 @@ function Harness({ w }: { w: Wisp }) {
     onWispChange: (patch) => { h.updateWisp(patch); setCurrent((prev) => ({ ...prev, ...patch })); },
   });
   settings = controls.settings;
-  return <WispGrantSettingsPanel settings={controls.settings} className="" />;
+  return (
+    <>
+      <WispGrantSettingsPanel settings={controls.settings} className="" />
+      {controls.dialogs}
+    </>
+  );
 }
 const renderPanel = (overrides: Partial<Wisp> = {}) => render(<Harness w={wisp(overrides)} />);
 const radio = (level: string) => screen.getByTestId(`wisp-autonomy-${level}`) as HTMLInputElement;
 
 beforeEach(() => {
   vi.clearAllMocks();
+  h.modal = null;
   h.runAction.mockImplementation(async (o: { request: () => Promise<Response> }) => (await o.request()).json());
   h.fetchWithAuth.mockResolvedValue({ ok: true, status: 200, json: async () => ({ id: G, assessmentAutonomy: 'record_only' }) });
 });
@@ -178,5 +187,85 @@ describe('Wisp grant settings: how far Wisp may act on what its checks find (#12
     await act(async () => { fireEvent.click(radio('record_only')); });
     expect(h.showToast).not.toHaveBeenCalled();
     expect(h.updateWisp).not.toHaveBeenCalled();
+  });
+
+  describe('the acting level (W03b): offered only when the server says so', () => {
+    const LISTED = { assessmentAutonomySelectable: ['record_only', 'ask', 'act_within_policy'] as never };
+
+    it('not listed: visible, not selectable, and says why in a sentence (never a raw key)', () => {
+      renderPanel({ assessmentAutonomy: 'ask' });
+      expect(radio('act_within_policy').disabled).toBe(true);
+      const why = screen.getByTestId('wisp-autonomy-act_within_policy-unavailable');
+      expect(why).toHaveTextContent('Not switched on for this organization yet.');
+      expect(why.textContent).not.toMatch(/wisp\.settings|act_within_policy/);
+    });
+
+    it('listed: selectable, with its own help sentence and no "not switched on" note', () => {
+      renderPanel({ assessmentAutonomy: 'ask', ...LISTED });
+      expect(radio('act_within_policy').disabled).toBe(false);
+      expect(screen.queryByTestId('wisp-autonomy-act_within_policy-unavailable')).toBeNull();
+      expect(screen.getByTestId('wisp-autonomy-act_within_policy-help')).toBeInTheDocument();
+    });
+
+    it('Full auto stays unselectable even if a server lists it', () => {
+      renderPanel({ assessmentAutonomy: 'ask', assessmentAutonomySelectable: ['record_only', 'ask', 'act_within_policy', 'full_auto'] as never });
+      expect(radio('full_auto').disabled).toBe(true);
+      expect(screen.getByTestId('wisp-autonomy-full_auto-unavailable')).toBeInTheDocument();
+    });
+
+    it('asked for directly while not listed, nothing opens and nothing is sent', async () => {
+      renderPanel({ assessmentAutonomy: 'ask' });
+      await act(async () => { await settings.setAssessmentAutonomy('act_within_policy'); });
+      expect(h.modal?.open ?? false).toBe(false);
+      expect(h.fetchWithAuth).not.toHaveBeenCalled();
+      expect(h.runAction).not.toHaveBeenCalled();
+    });
+
+    it('raising to it sends nothing at once: it opens the step-up refresh for the level, asked for at the moment of the action', async () => {
+      renderPanel({ assessmentAutonomy: 'ask', ...LISTED });
+      await act(async () => { fireEvent.click(radio('act_within_policy')); });
+      expect(h.fetchWithAuth).not.toHaveBeenCalled();
+      expect(h.runAction).not.toHaveBeenCalled();
+      expect(h.modal).toMatchObject({ open: true, refresh: { grantId: G, assessmentAutonomy: 'act_within_policy' } });
+      // The radio does not move until the server has committed the raise.
+      expect(radio('ask')).toBeChecked();
+    });
+
+    it('closing the step-up without confirming leaves the level where it was', async () => {
+      renderPanel({ assessmentAutonomy: 'ask', ...LISTED });
+      await act(async () => { fireEvent.click(radio('act_within_policy')); });
+      await act(async () => { (h.modal as unknown as { onClose: () => void }).onClose(); });
+      expect(h.modal?.open).toBe(false);
+      expect(radio('ask')).toBeChecked();
+    });
+
+    it('the level the thread read returns after the refresh is what the control shows (it survives a reload)', async () => {
+      renderPanel({ assessmentAutonomy: 'ask', ...LISTED });
+      await act(async () => { fireEvent.click(radio('act_within_policy')); });
+      await act(async () => {
+        h.modal!.onGranted({ ...wisp({ ...LISTED }), assessmentAutonomy: 'act_within_policy' });
+      });
+      expect(radio('act_within_policy')).toBeChecked();
+      expect(h.updateWisp).toHaveBeenCalledWith(expect.objectContaining({ assessmentAutonomy: 'act_within_policy' }));
+      expect(h.modal?.open).toBe(false);
+    });
+
+    it('lowering from it is the settings PATCH: no step-up, no modal', async () => {
+      renderPanel({ assessmentAutonomy: 'act_within_policy', ...LISTED });
+      await act(async () => { fireEvent.click(radio('ask')); });
+      expect(h.modal?.open ?? false).toBe(false);
+      expect(h.fetchWithAuth).toHaveBeenCalledWith(`/wisp/grants/${G}/settings`, expect.objectContaining({
+        method: 'PATCH', body: JSON.stringify({ assessmentAutonomy: 'ask' }),
+      }));
+      expect(h.updateWisp).toHaveBeenCalledWith({ assessmentAutonomy: 'ask' });
+    });
+
+    it('lowering still works when the server no longer lists it (switched off while it was on)', async () => {
+      renderPanel({ assessmentAutonomy: 'act_within_policy' });
+      expect(radio('act_within_policy')).toBeChecked();
+      expect(radio('ask').disabled).toBe(false);
+      await act(async () => { fireEvent.click(radio('record_only')); });
+      expect(h.fetchWithAuth).toHaveBeenCalledTimes(1);
+    });
   });
 });

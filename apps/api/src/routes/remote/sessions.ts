@@ -2,8 +2,9 @@ import { Hono } from 'hono';
 import { zValidator } from '../../lib/validation';
 import { ERROR_CODES } from '@breeze/shared';
 import { jsonError } from '../../lib/jsonError';
+import { escapeLike } from '../../utils/sql';
 import { z } from 'zod';
-import { and, eq, sql, desc, gte, lte, inArray, type SQL } from 'drizzle-orm';
+import { and, eq, sql, desc, gte, lte, ilike, inArray, or, type SQL } from 'drizzle-orm';
 import { db, withSystemDbAccessContext, withDbTransaction } from '../../db';
 import {
   remoteSessions,
@@ -15,6 +16,7 @@ import {
 } from '../../db/schema';
 import { requireScope, requirePermission } from '../../middleware/auth';
 import { sendCommandToAgent, sendDesktopIceCandidateToAgent } from '../agentWs';
+import { agentOnAnotherProcess, nameOwnerSlot, servedBySlot } from '../../middleware/apiSlotRouting';
 import { submitViewerIceCandidate } from '../../services/remoteDesktopIceTrickle';
 import { checkRemoteAccess, resolveDesktopSessionPolicy } from '../../services/remoteAccessPolicy';
 import { createDesktopConnectCode, createWsTicket } from '../../services/remoteSessionAuth';
@@ -392,6 +394,7 @@ sessionRoutes.post(
       getTrustedClientIpOrUndefined(c)
     );
 
+    nameOwnerSlot(c, device.agentId);
     return c.json({
       id: session.id,
       deviceId: session.deviceId,
@@ -555,13 +558,23 @@ sessionRoutes.get(
   }
 );
 
-// GET /remote/sessions/history - Session history with duration stats
+/** Empty means no date, as before; other text that is no date is refused, not ignored. */
+const readableDate = z.string().refine((value) => value === '' || !Number.isNaN(Date.parse(value)), 'Invalid date').optional();
+const sessionHistoryQuerySchema = sessionHistorySchema.extend({
+  startDate: readableDate,
+  endDate: readableDate,
+  /** Part of the device's hostname or display name. */
+  search: z.string().trim().max(200).optional(),
+});
+
+// GET /remote/sessions/history - Session history with duration stats.
+// `stats` and `pagination.total` cover every session that matches, not the page.
 sessionRoutes.get(
   '/sessions/history',
   requireScope('organization', 'partner', 'system'),
   // Populates c.get('permissions') so the allowedSiteIds site narrowing below runs (dead under requireScope alone — #1051 detector).
   requirePermission(PERMISSIONS.DEVICES_READ.resource, PERMISSIONS.DEVICES_READ.action),
-  zValidator('query', sessionHistorySchema),
+  zValidator('query', sessionHistoryQuerySchema),
   async (c) => {
     const auth = c.get('auth');
     const perms = c.get('permissions') as UserPermissions | undefined;
@@ -587,6 +600,13 @@ sessionRoutes.get(
       });
     }
     conditions.push(inArray(devices.orgId, orgIds));
+    }
+
+    if (query.orgId) {
+      if (!auth.canAccessOrg(query.orgId)) {
+        return jsonError(c, 403, ERROR_CODES.ACCESS_DENIED, 'Access to this organization denied');
+      }
+      conditions.push(eq(devices.orgId, query.orgId));
     }
 
     if (auth.scope !== 'system') {
@@ -639,6 +659,11 @@ sessionRoutes.get(
       conditions.push(lte(remoteSessions.createdAt, new Date(query.endDate)));
     }
 
+    if (query.search) {
+      const pattern = `%${escapeLike(query.search)}%`;
+      conditions.push(or(ilike(devices.hostname, pattern), ilike(devices.displayName, pattern))!);
+    }
+
     // Only include completed sessions in history
     conditions.push(
       inArray(remoteSessions.status, ['disconnected', 'failed'])
@@ -651,7 +676,9 @@ sessionRoutes.get(
       .select({
         count: sql<number>`count(*)`,
         totalDuration: sql<number>`COALESCE(SUM(${remoteSessions.durationSeconds}), 0)`,
-        avgDuration: sql<number>`COALESCE(AVG(${remoteSessions.durationSeconds}), 0)`
+        avgDuration: sql<number>`COALESCE(AVG(${remoteSessions.durationSeconds}), 0)`,
+        // Null when no session reported its bytes: that is not zero bytes.
+        totalBytes: sql<string | null>`SUM(${remoteSessions.bytesTransferred})`
       })
       .from(remoteSessions)
       .innerJoin(devices, eq(remoteSessions.deviceId, devices.id))
@@ -660,6 +687,7 @@ sessionRoutes.get(
     const total = Number(countResult[0]?.count ?? 0);
     const totalDurationSeconds = Number(countResult[0]?.totalDuration ?? 0);
     const avgDurationSeconds = Number(countResult[0]?.avgDuration ?? 0);
+    const totalBytes = countResult[0]?.totalBytes ?? null;
 
     // Get sessions with device and user info
     const sessionsList = await db
@@ -679,6 +707,7 @@ sessionRoutes.get(
         recordingUrl: remoteSessions.recordingUrl,
         createdAt: remoteSessions.createdAt,
         deviceHostname: devices.hostname,
+        deviceDisplayName: devices.displayName,
         deviceOsType: devices.osType,
         userName: users.name,
         userEmail: users.email
@@ -710,6 +739,7 @@ sessionRoutes.get(
         createdAt: s.createdAt,
         device: {
           hostname: s.deviceHostname,
+          displayName: s.deviceDisplayName,
           osType: s.deviceOsType
         },
         user: {
@@ -721,7 +751,8 @@ sessionRoutes.get(
       stats: {
         totalSessions: total,
         totalDurationSeconds,
-        avgDurationSeconds: Math.round(avgDurationSeconds)
+        avgDurationSeconds: Math.round(avgDurationSeconds),
+        totalBytesTransferred: totalBytes === null ? null : Number(totalBytes)
       }
     });
   }
@@ -841,6 +872,7 @@ sessionRoutes.post(
         sessionType: session.type,
         userId: auth.user.id,
         mfaSatisfied: true,
+        agentId: device.agentId,
         // Task 16: bind to issuer's trusted IP + UA so a stolen 60s
         // ticket can't be redeemed from a different network position.
         ip: getTrustedClientIp(c),
@@ -1109,6 +1141,12 @@ sessionRoutes.post(
     });
     if (!icePlan.ok) return c.json({ error: icePlan.error, code: icePlan.code }, 409);
 
+    // Before any side effect, and after every policy that can refuse the start:
+    // it must be sent by the process that holds the agent's socket (#13656 W3a2).
+    if (agentOnAnotherProcess(c, device.agentId)) {
+      return jsonError(c, 503, ERROR_CODES.DEVICE_UNREACHABLE, 'Agent is not currently connected. Please verify the device is online and try again.');
+    }
+
     const promptMode = prompt?.mode === 'consent' || prompt?.mode === 'notify' ? prompt.mode : 'off';
     const startCommandId = createDesktopStartCommandId(sessionId);
 
@@ -1221,6 +1259,8 @@ sessionRoutes.post(
 
       if (!agentReachable) {
         console.warn(`[Remote] Agent ${device.agentId} not connected, cannot send start_desktop for session ${sessionId}`);
+        // It may have moved since the check above; then the answer names where.
+        agentOnAnotherProcess(c, device.agentId);
         // 503, not 502: the device is temporarily unreachable, which is exactly
         // what 503 means — and unlike 502 the body survives Cloudflare.
         return jsonError(c, 503, ERROR_CODES.DEVICE_UNREACHABLE, 'Agent is not currently connected. Please verify the device is online and try again.');
@@ -1231,6 +1271,8 @@ sessionRoutes.post(
         id: sessionId,
         status: 'connecting',
         webrtcOffer: data.offer,
+        // Where the client posts the late ICE candidates of this offer.
+        ...servedBySlot(),
       });
     } finally {
       if (!dispatched) await releaseDesktopStartInFlight(sessionId, startCommandId);
@@ -1312,6 +1354,12 @@ sessionRoutes.post(
     }
     const capabilityDenial = await currentSessionCapabilityDenial(c, session, device);
     if (capabilityDenial) return capabilityDenial;
+
+    // Only the process that holds the agent's socket can pass it on; another
+    // one must not accept it and drop it (#13656 W3a2).
+    if (device.agentId && agentOnAnotherProcess(c, device.agentId)) {
+      return jsonError(c, 503, ERROR_CODES.DEVICE_UNREACHABLE, 'Agent is not currently connected. Please verify the device is online and try again.');
+    }
 
     // Same trickle path as the viewer-token route (#9182): stored against the
     // session's current start and relayed to the agent hosting it.

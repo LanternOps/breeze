@@ -8,7 +8,7 @@
 import { Queue, Worker, Job } from 'bullmq';
 import * as dbModule from '../db';
 import { networkMonitors, networkMonitorResults, devices, networkMonitorAlertRules, alerts, organizations } from '../db/schema';
-import { eq, and, sql, inArray, isNull } from 'drizzle-orm';
+import { eq, and, or, sql, inArray, isNull } from 'drizzle-orm';
 import { getBullMQConnection } from '../services/redis';
 import { createInstrumentedQueue } from '../services/bullmqQueue';
 import { isReusableState } from '../services/bullmqUtils';
@@ -18,6 +18,7 @@ import { isCooldownActive, setCooldown } from '../services/alertCooldown';
 import { resolveAlert, createSourcedAlert } from '../services/alertService';
 import { assertQueueJobName, parseQueueJobData } from '../services/bullmqValidation';
 import { excludeQuickSupportOrgs } from '../services/quickSupportOrg';
+import { buildAgentTenantActivePredicate, getAgentTenantState } from '../services/tenantStatus';
 import {
   monitorQueueJobDataSchema,
   type MonitorQueueJobData,
@@ -261,6 +262,13 @@ export async function processCheckMonitor(data: CheckMonitorJobData): Promise<{
   // previous executor so a changed scope cannot silently select a replacement.
   const current = await runWithSystemDbAccess(() => loadCheckMonitorInputs(data, agentId));
   if (current.status !== 'ok' || current.agentId !== agentId) {
+    return { dispatched: false, agentId: null };
+  }
+  // Every source of this job (scheduler, partner-wide fan-out, check-now
+  // route, a job queued before a status change) passes here: send only for an
+  // active org under an active partner.
+  if ((await getAgentTenantState(data.orgId)) !== 'active') {
+    console.warn(`[MonitorWorker] Not sending check for monitor ${data.monitorId}: org ${data.orgId} is not active`);
     return { dispatched: false, agentId: null };
   }
   const command = buildMonitorCommand(current.monitor);
@@ -603,20 +611,48 @@ export async function recordMonitorCheckResult(
 async function processCheckResult(data: ProcessCheckResultJobData): Promise<{
   resultWritten: boolean;
 }> {
+  // The same org test the check-monitor leg applies: the org a result is
+  // recorded for must be the monitor's own org or, for a partner-wide monitor,
+  // an org under its partner. Without it a queued result could write history
+  // and settle alerts on a monitor its reporting org has no claim to.
+  const [monitor] = await db
+    .select({ orgId: networkMonitors.orgId, partnerId: networkMonitors.partnerId })
+    .from(networkMonitors)
+    .where(eq(networkMonitors.id, data.monitorId))
+    .limit(1);
+  if (!monitor) {
+    console.warn(`[MonitorWorker] Dropping check result for monitor ${data.monitorId}: monitor not found`);
+    return { resultWritten: false };
+  }
+
   // #5291 W04 - a payload enqueued before this wave carries neither orgId nor
   // deviceId. Resolve the org from the monitor then; for an org-owned monitor
   // that IS the running org, and a partner-wide monitor cannot have such a
   // payload because it did not exist before this wave.
-  let orgId = data.orgId ?? null;
-  if (!orgId) {
-    const [owner] = await runWithSystemDbAccess(() =>
-      db
-        .select({ orgId: networkMonitors.orgId })
-        .from(networkMonitors)
-        .where(eq(networkMonitors.id, data.monitorId))
-        .limit(1)
+  const orgId = data.orgId ?? monitor.orgId;
+  if (data.orgId && !(await jobOrgIsAuthorized(monitor, data.orgId))) {
+    console.warn(
+      `[MonitorWorker] Dropping check result for monitor ${data.monitorId}: org ${data.orgId} is neither its own org nor an org under its partner`
     );
-    orgId = owner?.orgId ?? null;
+    return { resultWritten: false };
+  }
+
+  // The reporting device is stamped on the result row, so it must be a device
+  // of the org the row is recorded for.
+  if (data.deviceId) {
+    const [device] = orgId
+      ? await db
+        .select({ id: devices.id })
+        .from(devices)
+        .where(and(eq(devices.id, data.deviceId), eq(devices.orgId, orgId)))
+        .limit(1)
+      : [];
+    if (!device) {
+      console.warn(
+        `[MonitorWorker] Dropping check result for monitor ${data.monitorId}: device ${data.deviceId} is not a device of org ${orgId ?? 'none'}`
+      );
+      return { resultWritten: false };
+    }
   }
 
   await recordMonitorCheckResult(data.monitorId, data.result, { orgId, deviceId: data.deviceId ?? null });
@@ -652,6 +688,9 @@ export async function selectDueMonitorJobs(
       .where(
         and(
           eq(networkMonitors.isActive, true),
+          // An org-owned monitor runs only while its org and partner are active; a
+          // partner-wide one is filtered per org in the fan-out below.
+          or(isNull(networkMonitors.orgId), buildAgentTenantActivePredicate(networkMonitors.orgId)),
           sql`(${networkMonitors.lastChecked} IS NULL OR ${networkMonitors.lastChecked} + make_interval(secs => ${networkMonitors.pollingInterval}) <= ${now.toISOString()})`
         )
       )
@@ -676,7 +715,12 @@ export async function selectDueMonitorJobs(
         // a stranger's own machine mid support session, not fleet the
         // partner authored partner-wide network monitors against. Same
         // exclusion as monitorScriptWorker.ts's partner-wide fan-out.
-        .where(and(inArray(organizations.partnerId, partnerIds), excludeQuickSupportOrgs(), notHoldingOrgCondition()))
+        .where(and(
+          inArray(organizations.partnerId, partnerIds),
+          excludeQuickSupportOrgs(),
+          notHoldingOrgCondition(),
+          buildAgentTenantActivePredicate(organizations.id),
+        ))
     );
     for (const row of rows) {
       if (!row.partnerId) continue;

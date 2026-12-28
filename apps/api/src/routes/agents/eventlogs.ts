@@ -7,7 +7,7 @@ import { writeAuditEvent } from '../../services/auditEvents';
 import { recordAgentIngestSubmission, recordEventLogNoiseDropped } from '../metrics';
 import { getRedis } from '../../services/redis';
 import { rateLimiter } from '../../services/rate-limit';
-import { checkAndConsumeIngestQuota } from '../../services/ingestQuota';
+import { checkAndConsumeDeviceThenOrgIngestQuota } from '../../services/ingestQuotaScopes';
 import { eventLogRowSchema, submitEventLogsSchema } from './schemas';
 import { windowsSecurityNoiseEventId } from './eventLogNoiseFilter';
 import { getDeviceEventLogSettings, EVENT_LOG_DEFAULTS, sanitizeTimestamp, type EventLogSettings } from './helpers';
@@ -320,35 +320,26 @@ eventLogsRoutes.put('/:id/eventlogs', zValidator('json', submitEventLogsSchema),
   {
     const eventBatchBytes = Buffer.byteLength(JSON.stringify(rows), 'utf-8');
     const quotaRedis = getRedis();
-    const [deviceQuota, orgQuota] = await Promise.all([
-      checkAndConsumeIngestQuota({
-        redis: quotaRedis,
-        prefix: 'event_logs',
-        scope: 'device',
-        id: deviceId,
-        rows: rows.length,
-        bytes: eventBatchBytes,
-        // Row volume is already bounded by settings.rateLimitPerHour above;
-        // only bytes need a fresh daily ceiling here.
-        maxRows: Number.POSITIVE_INFINITY,
-        maxBytes: AGENT_EVENTLOG_MAX_BYTES_PER_DEVICE_PER_DAY,
-      }),
-      checkAndConsumeIngestQuota({
-        redis: quotaRedis,
-        prefix: 'event_logs',
-        scope: 'org',
-        id: deviceOrgId,
-        rows: rows.length,
-        bytes: eventBatchBytes,
-        maxRows: AGENT_EVENTLOG_MAX_ROWS_PER_ORG_PER_DAY,
-        maxBytes: AGENT_EVENTLOG_MAX_BYTES_PER_ORG_PER_DAY,
-      }),
-    ]);
+    // Device first: a batch the device's own budget refuses is not charged
+    // to the org (services/ingestQuotaScopes.ts).
+    const quota = await checkAndConsumeDeviceThenOrgIngestQuota({
+      redis: quotaRedis,
+      prefix: 'event_logs',
+      deviceId,
+      orgId: deviceOrgId,
+      rows: rows.length,
+      bytes: eventBatchBytes,
+      // Row volume is already bounded by settings.rateLimitPerHour above;
+      // only bytes need a fresh daily ceiling here.
+      device: { maxRows: Number.POSITIVE_INFINITY, maxBytes: AGENT_EVENTLOG_MAX_BYTES_PER_DEVICE_PER_DAY },
+      org: { maxRows: AGENT_EVENTLOG_MAX_ROWS_PER_ORG_PER_DAY, maxBytes: AGENT_EVENTLOG_MAX_BYTES_PER_ORG_PER_DAY },
+    });
 
-    if (!deviceQuota.allowed || !orgQuota.allowed) {
+    if (!quota.allowed) {
       console.warn(
         `[EventLogs] Daily ingest budget exceeded for device ${deviceId} org ${deviceOrgId} `
-        + `(device bytes=${deviceQuota.bytesUsed}, org rows=${orgQuota.rowsUsed} bytes=${orgQuota.bytesUsed}) `
+        + `(device bytes=${quota.device.bytesUsed}, `
+        + `org ${quota.org ? `rows=${quota.org.rowsUsed} bytes=${quota.org.bytesUsed}` : 'not charged'}) `
         + `— dropping ${rows.length} row(s)`,
       );
       return c.json({ error: 'Daily event-log ingest budget exceeded', count: 0, filtered: filteredCount, dropped: rows.length, ...dropCounts }, 429);

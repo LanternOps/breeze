@@ -685,6 +685,29 @@ describe('migration filename conventions', () => {
     expect(hasNoTransactionDirective(readFileSync(path.join(dir, files[c]!), 'utf8'))).toBe(false);
   });
 
+  it('the migration that gives new partitions statement-context policies is transactional and follows the predicate migration', () => {
+    const dir = path.join(__dirname, '../../migrations');
+    const predicate = '2027-02-18-130000-org-access-statement-predicate.sql';
+    const canary = '2027-02-18-130100-policy-predicate-canary-functions.sql';
+    expect(hasNoTransactionDirective(readFileSync(path.join(dir, canary), 'utf8'))).toBe(false);
+    const sorted = readdirSync(dir).filter((f) => /^\d{4}-.*\.sql$/.test(f)).sort((a, b) => a.localeCompare(b));
+    expect(sorted.indexOf(canary)).toBeGreaterThan(sorted.indexOf(predicate));
+    expect(sorted.indexOf(predicate)).toBeGreaterThan(-1);
+  });
+
+  it.each([
+    ['2027-02-18-130100-policy-predicate-canary-functions.sql', '2027-02-19-120000-policy-predicate-canary-tables-2.sql'],
+    ['2027-02-19-120000-policy-predicate-canary-tables-2.sql', '2027-02-19-150000-policy-predicate-canary-tables-3.sql'],
+  ])('the migration that adds tables to the start-up pass list is transactional and follows the one before it: %s, %s', (previous, listed) => {
+    const dir = path.join(__dirname, '../../migrations');
+    const text = readFileSync(path.join(dir, listed), 'utf8');
+    expect(hasNoTransactionDirective(text)).toBe(false);
+    expect(text).toMatch(/CREATE OR REPLACE FUNCTION public\.breeze_policy_predicate_canary_tables\(\)/);
+    const sorted = readdirSync(dir).filter((f) => /^\d{4}-.*\.sql$/.test(f)).sort((a, b) => a.localeCompare(b));
+    expect(sorted.indexOf(listed)).toBeGreaterThan(sorted.indexOf(previous));
+    expect(sorted.indexOf(previous)).toBeGreaterThan(-1);
+  });
+
   it('#4547 W01: the block-hours migrations sort 100000 < 100100 < 100200 < 100300; the enum file is one statement; only the time_entries file is no-transaction and validates its constraints', () => {
     const dir = path.join(__dirname, '../../migrations');
     const names = [
@@ -719,6 +742,20 @@ describe('migration filename conventions', () => {
     expect(entries.slice(cic + 1).some((s) => /NOT i\.indisvalid/.test(s) && /RAISE EXCEPTION/.test(s))).toBe(true);
     // No file writes a row (no scope election needed).
     for (const n of names) expect(body(n)).not.toMatch(/^\s*(INSERT\s+INTO|UPDATE\s+\w|DELETE\s+FROM)\b/im);
+  });
+
+  it('bounds the column lock wait and resets it before building the Assist reply nonce index', () => {
+    const filename = listMigrationFilenames().find((name) => name.endsWith('-ticket-comments-client-nonce.sql'));
+    expect(filename).toBeDefined();
+    const migration = readFileSync(path.join(__dirname, '../../migrations', filename!), 'utf8');
+    const statements = splitSqlStatements(migration);
+    expect(hasNoTransactionDirective(migration)).toBe(true);
+    expect(statements.slice(0, 4)).toEqual([
+      "SET lock_timeout = '5s'",
+      expect.stringMatching(/^ALTER TABLE public\.ticket_comments ADD COLUMN IF NOT EXISTS client_nonce uuid$/i),
+      'RESET lock_timeout',
+      expect.stringMatching(/^CREATE UNIQUE INDEX CONCURRENTLY/i),
+    ]);
   });
 
   it('adds no new migration to the closed 2026-08-06 reserved block', () => {
@@ -1681,5 +1718,36 @@ describe('webhook scheduled delivery migrations', () => {
     const { webhookDeliveryStatusEnum, webhookDeliveries } = await import('./schema/integrations');
     expect(webhookDeliveryStatusEnum.enumValues).toEqual(['pending', 'delivered', 'failed', 'retrying', 'scheduled']);
     expect(getTableConfig(webhookDeliveries).indexes.map(index => index.config.name)).toContain('webhook_deliveries_scheduled_due_idx');
+  });
+});
+
+describe('Assist attachment migration', () => {
+  const migration = readFileSync(path.resolve(__dirname, '../../migrations/2027-02-11-120100-ticket-attachments-assist-request.sql'), 'utf8');
+
+  it('checks, creates and validates the request FK by its Drizzle name', async () => {
+    const { ticketAttachments } = await import('./schema/ticketAttachments');
+    const fk = getTableConfig(ticketAttachments).foreignKeys.find(key => key.reference().columns.includes(ticketAttachments.assistRequestId));
+    const name = fk!.getName();
+    expect(migration).toContain(`conname = '${name}'`);
+    expect(migration).toContain(`ADD CONSTRAINT ${name}`);
+    expect(migration).toContain(`VALIDATE CONSTRAINT ${name}`);
+  });
+
+  it('rebuilds the pending index concurrently on replay and verifies the result', () => {
+    const drop = migration.indexOf('DROP INDEX CONCURRENTLY IF EXISTS public.ticket_attachments_pending_request_idx;');
+    const build = migration.indexOf('CREATE INDEX CONCURRENTLY IF NOT EXISTS ticket_attachments_pending_request_idx');
+    expect(drop).toBeGreaterThanOrEqual(0);
+    expect(build).toBeGreaterThan(drop);
+    expect(migration.indexOf('AND indisvalid')).toBeGreaterThan(build);
+  });
+});
+
+describe('org-access statement-predicate migration', () => {
+  it('the org-access statement-predicate migration applies in one transaction', () => {
+    const content = readFileSync(
+      path.join(MIGRATIONS_DIR, '2027-02-18-130000-org-access-statement-predicate.sql'),
+      'utf8',
+    );
+    expect(hasNoTransactionDirective(content)).toBe(false);
   });
 });

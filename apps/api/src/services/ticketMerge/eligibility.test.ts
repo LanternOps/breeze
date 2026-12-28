@@ -24,7 +24,7 @@ const base = (over: Partial<MergeTicketRow> = {}): MergeTicketRow => ({
 const SRC = base();
 const DST = base({ id: 'dst', internalNumber: 'T-2026-0002', ticketNumber: 'TKT-2' });
 const facts = (over: Partial<MergeEligibilityFacts> = {}): MergeEligibilityFacts => ({
-  orgStatus: 'active', ticketsWithApprovalRequests: new Set(), pinnedTicketIds: new Set(),
+  assistReplyNonceConflict: false, assistOwners: new Map(), orgStatus: 'active', ticketsWithApprovalRequests: new Set(), pinnedTicketIds: new Set(),
   openOrHiddenWindowIds: new Set(), pendingSourceIntents: 0, ...over,
 });
 const ok = { sourceAccessible: true, survivorAccessible: true };
@@ -33,6 +33,47 @@ const codes = (r: ReturnType<typeof evaluateMergeEligibility>) => r.map((x) => `
 describe('evaluateMergeEligibility (#8972 W1, spec §3.1)', () => {
   it('an ordinary same-org pair is eligible', () => {
     expect(evaluateMergeEligibility(SRC, DST, facts(), ok)).toEqual([]);
+  });
+
+  const owner = { originDeviceId: 'device', originAgentId: 'agent', originOwnershipEpoch: 1, ownerKey: 'win:user', foldedIntoRequestId: null as string | null };
+
+  it.each([SRC, DST])('requires a matching Assist request on both tickets ($id)', (ticket) => {
+    const assistOwners = new Map([[ticket.id, owner]]);
+    expect(codes(evaluateMergeEligibility(SRC, DST, facts({ assistOwners }), ok))).toEqual(['MERGE_ASSIST_OWNER_MISMATCH:both']);
+  });
+
+  it.each([
+    { ...owner, ownerKey: 'win:other' },
+    { ...owner, originAgentId: 'another-install' },
+    { ...owner, originDeviceId: 'another-device' },
+    { ...owner, originOwnershipEpoch: 2 },
+    { ...owner, originDeviceId: null },
+  ])('requires the same owner, device, install and epoch (%o)', (other) => {
+    const assistOwners = new Map([[SRC.id, owner], [DST.id, other]]);
+    expect(codes(evaluateMergeEligibility(SRC, DST, facts({ assistOwners }), ok))).toEqual(['MERGE_ASSIST_OWNER_MISMATCH:both']);
+  });
+
+  it('requires a known origin device on both requests', () => {
+    const detached = { ...owner, originDeviceId: null };
+    const assistOwners = new Map([[SRC.id, detached], [DST.id, detached]]);
+    expect(codes(evaluateMergeEligibility(SRC, DST, facts({ assistOwners }), ok))).toEqual(['MERGE_ASSIST_OWNER_MISMATCH:both']);
+  });
+
+  it('requires the surviving Assist request to be the current head even on an open ticket', () => {
+    const assistOwners = new Map([[SRC.id, owner], [DST.id, { ...owner, foldedIntoRequestId: 'continued-request' }]]);
+    expect(codes(evaluateMergeEligibility(SRC, DST, facts({ assistOwners }), ok)))
+      .toEqual(['MERGE_SURVIVOR_INELIGIBLE:survivor']);
+  });
+
+  it('allows two requests of one owner on one device, install and ownership epoch', () => {
+    const assistOwners = new Map([[SRC.id, owner], [DST.id, { ...owner }]]);
+    expect(evaluateMergeEligibility(SRC, DST, facts({ assistOwners }), ok)).toEqual([]);
+  });
+
+  it('preserves both replies when the source and survivor carry the same client nonce', () => {
+    const assistOwners = new Map([[SRC.id, owner], [DST.id, owner]]);
+    expect(codes(evaluateMergeEligibility(SRC, DST, facts({ assistOwners, assistReplyNonceConflict: true }), ok)))
+      .toEqual(['MERGE_ASSIST_REPLY_NONCE_CONFLICT:both']);
   });
 
   it('MERGE_SAME_TICKET', () => {

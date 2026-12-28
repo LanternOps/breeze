@@ -15,6 +15,10 @@ vi.mock('../db', () => ({
   db: { select: vi.fn(), insert: vi.fn(), update: vi.fn(), delete: vi.fn() },
 }));
 
+const listStorageRunwayMock = vi.hoisted(() => vi.fn());
+vi.mock('./storageRunway', () => ({ listStorageRunway: listStorageRunwayMock }));
+
+import { and } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import { db } from '../db';
 import { registerAnalyticsTools } from './aiToolsAnalytics';
@@ -88,7 +92,7 @@ function mockCapacityScans(orgDevices: Array<{ id: string; siteId: string }>) {
   return captured;
 }
 
-describe('query_analytics capacity_predictions — exact-device narrowing', () => {
+describe('query_analytics capacity_predictions (cpu) — exact-device narrowing', () => {
   beforeEach(() => vi.clearAllMocks());
 
   it('device-bound caller (site axis present) cannot reach a sibling device at the same site', async () => {
@@ -98,7 +102,7 @@ describe('query_analytics capacity_predictions — exact-device narrowing', () =
     ]);
 
     await handlerFor('query_analytics')(
-      { action: 'capacity_predictions' },
+      { action: 'capacity_predictions', metricType: 'cpu' },
       makeAuth({ allowedDeviceIds: ['dev-1'], allowedSiteIds: ['site-1'] }),
     );
 
@@ -113,7 +117,7 @@ describe('query_analytics capacity_predictions — exact-device narrowing', () =
     const captured = mockCapacityScans([]);
 
     await handlerFor('query_analytics')(
-      { action: 'capacity_predictions' },
+      { action: 'capacity_predictions', metricType: 'cpu' },
       makeAuth({ allowedDeviceIds: ['dev-1'] }),
     );
 
@@ -131,13 +135,13 @@ describe('query_analytics capacity_predictions — exact-device narrowing', () =
       }
       return {
         from: () => ({
-          where: () => ({ orderBy: () => ({ limit: () => Promise.resolve([{ id: 'p1', deviceId: 'dev-1', metricType: 'disk' }]) }) }),
+          where: () => ({ orderBy: () => ({ limit: () => Promise.resolve([{ id: 'p1', deviceId: 'dev-1', metricType: 'cpu' }]) }) }),
         }),
       };
     });
 
     const r = await handlerFor('query_analytics')(
-      { action: 'capacity_predictions' },
+      { action: 'capacity_predictions', metricType: 'cpu' },
       makeAuth({ allowedDeviceIds: ['dev-1'], allowedSiteIds: ['site-1'] }),
     );
     const parsed = JSON.parse(r);
@@ -148,12 +152,69 @@ describe('query_analytics capacity_predictions — exact-device narrowing', () =
   it('unrestricted caller gets NO device narrowing (no regression)', async () => {
     const captured = mockCapacityScans([]);
 
-    await handlerFor('query_analytics')({ action: 'capacity_predictions' }, makeAuth({}));
+    await handlerFor('query_analytics')({ action: 'capacity_predictions', metricType: 'cpu' }, makeAuth({}));
 
     for (const key of ['predictions', 'rollups'] as const) {
       const { sql } = renderWhere(captured[key]);
       expect(sql, `${key} WHERE sql`).not.toMatch(/device_id/);
     }
+  });
+});
+
+/**
+ * The disk answer reads the stored forecasts (#13096): the same four callers,
+ * with the exact-device axis landing in `listStorageRunway`'s scope.
+ */
+describe('query_analytics capacity_predictions (disk) — exact-device narrowing', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    listStorageRunwayMock.mockResolvedValue({ data: [], pagination: { page: 1, limit: 25, total: 0 }, gatheringCount: 0 });
+  });
+
+  const scopeOf = () => renderWhere(and(...listStorageRunwayMock.mock.calls[0]![0].scope));
+
+  it('device-bound caller (site axis present) cannot reach a sibling device at the same site', async () => {
+    await handlerFor('query_analytics')(
+      { action: 'capacity_predictions', metricType: 'disk' },
+      makeAuth({ allowedDeviceIds: ['dev-1'], allowedSiteIds: ['site-1'] }),
+    );
+    const { sql, params } = scopeOf();
+    expect(sql).toMatch(/"device_volumes"."device_id" in/);
+    expect(sql).toMatch(/"devices"."site_id" in/);
+    expect(params).toContain('dev-1');
+    expect(params).not.toContain('dev-2');
+    expect(mockDb.select).not.toHaveBeenCalled();
+  });
+
+  it('device-LESS analysis run (no site axis at all) still cannot reach a sibling device', async () => {
+    await handlerFor('query_analytics')({ action: 'capacity_predictions' }, makeAuth({ allowedDeviceIds: ['dev-1'] }));
+    const { sql, params } = scopeOf();
+    expect(sql).toMatch(/"device_volumes"."device_id" in/);
+    expect(params).toEqual(['dev-1']);
+  });
+
+  it('device-bound caller still reads its OWN device (no over-blocking)', async () => {
+    listStorageRunwayMock.mockResolvedValue({
+      data: [{ volumeId: 'v1', deviceId: 'dev-1', mountPoint: 'C:' }], pagination: { page: 1, limit: 25, total: 1 }, gatheringCount: 0,
+    });
+    const r = await handlerFor('query_analytics')(
+      { action: 'capacity_predictions', metricType: 'disk' },
+      makeAuth({ allowedDeviceIds: ['dev-1'], allowedSiteIds: ['site-1'] }),
+    );
+    const parsed = JSON.parse(r);
+    expect(parsed.showing).toBe(1);
+    expect(parsed.capacityPredictions[0].deviceId).toBe('dev-1');
+  });
+
+  it('unrestricted caller gets NO device narrowing (no regression)', async () => {
+    await handlerFor('query_analytics')({ action: 'capacity_predictions', metricType: 'disk' }, makeAuth({}));
+    expect(scopeOf().sql).not.toMatch(/device_id/);
+  });
+
+  it('an empty exact-device allowlist answers empty without reading', async () => {
+    const r = await handlerFor('query_analytics')({ action: 'capacity_predictions' }, makeAuth({ allowedDeviceIds: [] }));
+    expect(JSON.parse(r)).toMatchObject({ capacityPredictions: [], showing: 0 });
+    expect(listStorageRunwayMock).not.toHaveBeenCalled();
   });
 });
 

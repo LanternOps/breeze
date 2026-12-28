@@ -286,7 +286,7 @@ export type ToolExecutionContext = {
    */
   pinnedDeviceEventLogRead?: PinnedDeviceEventLogRead;
   /**
-   * #10973: the call a gate classified as one of the four unattended reads. Set
+   * #10973: the call a gate classified as an unattended read. Set
    * ONLY by `createSessionPreToolUse` and the troubleshooting run's pre-tool hook.
    * The SDK handler dispatches `pinned` in place of the model's arguments
    * (`dispatchArgs`, aiAgentSdkTools.ts), so the call that runs is the call that

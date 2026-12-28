@@ -1,6 +1,12 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { PgDialect } from 'drizzle-orm/pg-core';
 
+const reportRecipientAddressMocks = vi.hoisted(() => ({
+  guardContactAddressChange: vi.fn(async () => undefined),
+  guardContactSeriesRecipientGrowth: vi.fn(async () => undefined),
+  ContactReceivesScheduledReportsError: class ContactReceivesScheduledReportsError extends Error {},
+}));
+vi.mock('./reportRecipientAddress', () => reportRecipientAddressMocks);
 vi.mock('../../db', () => ({ db: {} }));
 vi.mock('../callerVerification/destinations', () => ({ recordDestinationChangeWithExecutor: vi.fn().mockResolvedValue(undefined) }));
 const responsibilityMocks = vi.hoisted(() => ({
@@ -205,7 +211,7 @@ describe('createContact', () => {
   it('inserts the trimmed row and returns it', async () => {
     const { exec, calls } = makeExec([]);
     const created = await createContact(exec, {
-      orgId: ORG,
+      createdVia: 'staff', orgId: ORG,
       name: '  Jane Ops  ',
       email: ' JANE@acme.example ',
       phone: '',
@@ -231,22 +237,22 @@ describe('createContact', () => {
 
   it('refuses a contact with no identifying field, mirroring contacts_identifiable_chk', async () => {
     const { exec, calls } = makeExec([]);
-    await expect(createContact(exec, { orgId: ORG, name: '   ', title: 'Nobody' }, ACTOR))
+    await expect(createContact(exec, { createdVia: 'staff', orgId: ORG, name: '   ', title: 'Nobody' }, ACTOR))
       .rejects.toMatchObject({ code: 'no-identifier' });
-    await expect(createContact(exec, { orgId: ORG, title: 'Nobody' }, ACTOR))
+    await expect(createContact(exec, { createdVia: 'staff', orgId: ORG, title: 'Nobody' }, ACTOR))
       .rejects.toBeInstanceOf(ContactValidationError);
     expect(calls.inserts).toHaveLength(0);
   });
 
   it('accepts a mobile-only contact', async () => {
     const { exec, calls } = makeExec([]);
-    await createContact(exec, { orgId: ORG, mobile: '555-0199' }, ACTOR);
+    await createContact(exec, { createdVia: 'staff', orgId: ORG, mobile: '555-0199' }, ACTOR);
     expect(calls.inserts[0]!.values).toMatchObject({ name: null, email: null, mobile: '555-0199' });
   });
 
   it('refuses a role outside the app vocabulary', async () => {
     const { exec, calls } = makeExec([]);
-    await expect(createContact(exec, { orgId: ORG, name: 'Jane', roles: ['owner'] }, ACTOR))
+    await expect(createContact(exec, { createdVia: 'staff', orgId: ORG, name: 'Jane', roles: ['owner'] }, ACTOR))
       .rejects.toMatchObject({ code: 'invalid-role' });
     expect(calls.inserts).toHaveLength(0);
   });
@@ -254,7 +260,7 @@ describe('createContact', () => {
   it('refuses a siteId that does not belong to the organization', async () => {
     // The site lookup finds nothing under this org.
     const { exec, calls } = makeExec([[]]);
-    await expect(createContact(exec, { orgId: ORG, siteId: SITE, name: 'Jane' }, ACTOR))
+    await expect(createContact(exec, { createdVia: 'staff', orgId: ORG, siteId: SITE, name: 'Jane' }, ACTOR))
       .rejects.toMatchObject({ code: 'site-not-in-org' });
     expect(calls.inserts).toHaveLength(0);
     // The lookup is org-scoped, so a cross-org site can never validate.
@@ -268,7 +274,7 @@ describe('createContact', () => {
     // organizations.billing_contact — the invoice recipient — at them.
     const { exec, calls } = makeExec([[]]);
     await createContact(exec, {
-      orgId: ORG, name: 'Dana Tech', email: 'dana@acme.example', roles: ['technical'], isPrimary: true,
+      createdVia: 'staff', orgId: ORG, name: 'Dana Tech', email: 'dana@acme.example', roles: ['technical'], isPrimary: true,
     }, ACTOR);
 
     const demotion = calls.updates.find((u) => u.table === contacts && u.set.isPrimary === false);
@@ -284,7 +290,7 @@ describe('createContact', () => {
     const billing = { name: 'Bill Payer', email: 'bill@acme.example', phone: null };
     // The org pre-lock, then the billing re-projection read.
     const { exec, calls } = makeExec([[], [billing]]);
-    await createContact(exec, { orgId: ORG, name: 'Bill Payer', email: 'bill@acme.example', roles: ['billing'] }, ACTOR);
+    await createContact(exec, { createdVia: 'staff', orgId: ORG, name: 'Bill Payer', email: 'bill@acme.example', roles: ['billing'] }, ACTOR);
 
     expect(orgBlobWrites(calls)).toEqual([billing]);
     const read = compile(billingProjectionRead(calls)!.where);
@@ -300,7 +306,7 @@ describe('createContact', () => {
 
   it('a site-level contact with the billing role does not feed billing_contact', async () => {
     const { exec, calls } = makeExec([[{ id: SITE }]]);
-    await createContact(exec, { orgId: ORG, siteId: SITE, name: 'Site AP', roles: ['billing'] }, ACTOR);
+    await createContact(exec, { createdVia: 'staff', orgId: ORG, siteId: SITE, name: 'Site AP', roles: ['billing'] }, ACTOR);
     expect(orgBlobWrites(calls)).toEqual([]);
     expect(lockReads(calls)).toEqual([]);
   });
@@ -311,13 +317,13 @@ describe('createContact', () => {
     const { exec, calls } = makeExec([[], [{ name: 'Carol AP', email: 'carol@acme.example', phone: null }]], {
       updateReturns: [[{ siteId: null, roles: ['billing'] }]],
     });
-    await createContact(exec, { orgId: ORG, name: 'Dana Tech', roles: ['technical'], isPrimary: true }, ACTOR);
+    await createContact(exec, { createdVia: 'staff', orgId: ORG, name: 'Dana Tech', roles: ['technical'], isPrimary: true }, ACTOR);
     expect(orgBlobWrites(calls)).toEqual([{ name: 'Carol AP', email: 'carol@acme.example', phone: null }]);
   });
 
   it('leaves the legacy jsonb alone for a non-primary contact', async () => {
     const { exec, calls } = makeExec([]);
-    await createContact(exec, { orgId: ORG, name: 'Jane Ops' }, ACTOR);
+    await createContact(exec, { createdVia: 'staff', orgId: ORG, name: 'Jane Ops' }, ACTOR);
     expect(orgBlobWrites(calls)).toEqual([]);
     expect(siteBlobWrites(calls)).toEqual([]);
   });
@@ -332,7 +338,7 @@ describe('createContact', () => {
       [{ id: CONTACT, ...sitePrimary }],
     ]);
     await createContact(exec, {
-      orgId: ORG, siteId: SITE, name: 'Sam Site', phone: '555-0111', isPrimary: true,
+      createdVia: 'staff', orgId: ORG, siteId: SITE, name: 'Sam Site', phone: '555-0111', isPrimary: true,
     }, ACTOR);
 
     expect(siteBlobWrites(calls)).toEqual([{ name: 'Sam Site', email: null, phone: '555-0111' }]);
@@ -350,7 +356,7 @@ describe('createContact', () => {
       [{ id: SITE }], [], [], [sitePrimary], [{ id: CONTACT, ...sitePrimary }],
     ]);
     await createContact(site.exec, {
-      orgId: ORG, siteId: SITE, name: 'Sam Site', phone: '555-0111', isPrimary: true,
+      createdVia: 'staff', orgId: ORG, siteId: SITE, name: 'Sam Site', phone: '555-0111', isPrimary: true,
     }, ACTOR);
 
     const siteDemotion = site.calls.updates.find(
@@ -366,7 +372,7 @@ describe('createContact', () => {
     const orgPrimary = { name: 'Jane Ops', email: 'jane@acme.example', phone: '555-0100', mobile: null };
     const org = makeExec([[], [orgPrimary], [{ id: CONTACT, ...orgPrimary }]]);
     await createContact(org.exec, {
-      orgId: ORG, name: 'Jane Ops', email: 'jane@acme.example', phone: '555-0100', isPrimary: true,
+      createdVia: 'staff', orgId: ORG, name: 'Jane Ops', email: 'jane@acme.example', phone: '555-0100', isPrimary: true,
     }, ACTOR);
 
     const orgDemotion = org.calls.updates.find(
@@ -561,7 +567,7 @@ describe('parent-first locking around a primary re-projection', () => {
     const primary = { name: 'Jane Ops', email: 'jane@acme.example', phone: '555-0100', mobile: null };
     const { exec, calls } = makeExec([[], [primary], [{ id: CONTACT, ...primary }]]);
     await createContact(exec, {
-      orgId: ORG, name: 'Jane Ops', email: 'jane@acme.example', phone: '555-0100', isPrimary: true,
+      createdVia: 'staff', orgId: ORG, name: 'Jane Ops', email: 'jane@acme.example', phone: '555-0100', isPrimary: true,
     }, ACTOR);
 
     const locks = lockReads(calls);
@@ -571,7 +577,7 @@ describe('parent-first locking around a primary re-projection', () => {
 
   it('takes no lock creating a non-primary contact', async () => {
     const { exec, calls } = makeExec([]);
-    await createContact(exec, { orgId: ORG, name: 'Jane Ops' }, ACTOR);
+    await createContact(exec, { createdVia: 'staff', orgId: ORG, name: 'Jane Ops' }, ACTOR);
     expect(lockReads(calls)).toEqual([]);
   });
 
@@ -664,6 +670,311 @@ describe('the target row is re-read UNDER the lock before anything is projected'
   });
 });
 
+describe('updateContact and the scheduled-report recipient rule', () => {
+  it('checks an address change, with the caller authority, before any write', async () => {
+    const { exec, calls } = makeExec([[{ ...PLAIN_ORG_ROW, siteId: SITE }]]);
+    const authority = { auth: { user: { id: 'editor' } } as never, permissions: undefined };
+    reportRecipientAddressMocks.guardContactAddressChange.mockImplementationOnce(async () => {
+      expect(calls.updates).toHaveLength(0);
+    });
+    await updateContact(exec, CONTACT, ORG, { email: 'New@Example.test' }, { ...ACTOR, reportRecipientAuthority: authority });
+
+    expect(reportRecipientAddressMocks.guardContactAddressChange).toHaveBeenCalledWith(exec, {
+      orgId: ORG, contactId: CONTACT, nextEmail: 'new@example.test', authority,
+    });
+  });
+
+  it('a refusal stops the write', async () => {
+    const { exec, calls } = makeExec([[{ ...PLAIN_ORG_ROW, siteId: SITE }]]);
+    reportRecipientAddressMocks.guardContactAddressChange.mockRejectedValueOnce(new Error('refused'));
+    await expect(updateContact(exec, CONTACT, ORG, { email: 'new@example.test' }, ACTOR)).rejects.toThrow('refused');
+    expect(calls.updates).toHaveLength(0);
+  });
+
+  it('a patch that leaves the address alone is not checked', async () => {
+    const { exec } = makeExec([[{ ...PLAIN_ORG_ROW, siteId: SITE }]]);
+    reportRecipientAddressMocks.guardContactAddressChange.mockClear();
+    await updateContact(exec, CONTACT, ORG, { phone: '222' }, ACTOR);
+    expect(reportRecipientAddressMocks.guardContactAddressChange).not.toHaveBeenCalled();
+  });
+});
+
+describe('contact writes that can make the contact a series report recipient', () => {
+  const authority = { auth: { user: { id: 'editor' } } as never, permissions: undefined };
+
+  it('createContact checks the planned contact, with the caller authority, before any write', async () => {
+    const { exec, calls } = makeExec([]);
+    reportRecipientAddressMocks.guardContactSeriesRecipientGrowth.mockImplementationOnce(async () => {
+      expect(calls.inserts).toHaveLength(0);
+      expect(calls.updates).toHaveLength(0);
+    });
+    await createContact(exec, {
+      createdVia: 'staff', orgId: ORG, name: 'Jane', email: ' Jane@Acme.example ', roles: ['billing'], isPrimary: true,
+    }, { ...ACTOR, reportRecipientAuthority: authority });
+
+    expect(reportRecipientAddressMocks.guardContactSeriesRecipientGrowth).toHaveBeenCalledWith(exec, {
+      orgId: ORG,
+      contactId: null,
+      planned: { siteId: null, isPrimary: true, roles: ['billing'], email: 'jane@acme.example' },
+      authority,
+      selfProvisionedAddress: false,
+    });
+  });
+
+  it('a refusal on create stops every write, the incumbent primary demotion included', async () => {
+    const { exec, calls } = makeExec([]);
+    reportRecipientAddressMocks.guardContactSeriesRecipientGrowth.mockRejectedValueOnce(new Error('refused'));
+    await expect(createContact(exec, {
+      createdVia: 'staff', orgId: ORG, name: 'Jane', email: 'jane@acme.example', isPrimary: true,
+    }, ACTOR)).rejects.toThrow('refused');
+    expect(calls.inserts).toHaveLength(0);
+    expect(calls.updates).toHaveLength(0);
+  });
+
+
+  it('updateContact checks a primary claim on the locked row before any write', async () => {
+    const { exec, calls } = makeExec([
+      [PLAIN_ORG_ROW],
+      [],
+      [{ isPrimary: false, siteId: null, roles: ['technical'], email: 'jane@acme.example' }],
+    ]);
+    reportRecipientAddressMocks.guardContactSeriesRecipientGrowth.mockImplementationOnce(async () => {
+      expect(calls.updates).toHaveLength(0);
+    });
+    await updateContact(exec, CONTACT, ORG, { isPrimary: true }, { ...ACTOR, reportRecipientAuthority: authority });
+
+    // A primary claim alone leaves the roles where they are (roles: null).
+    expect(reportRecipientAddressMocks.guardContactSeriesRecipientGrowth).toHaveBeenCalledWith(exec, {
+      orgId: ORG,
+      contactId: CONTACT,
+      planned: { siteId: null, isPrimary: true, roles: null, previousSiteId: null, email: 'jane@acme.example' },
+      authority,
+      selfProvisionedAddress: false,
+    });
+  });
+
+  it('updateContact checks a role grant and a move to the organization level with the patched values', async () => {
+    const { exec } = makeExec([
+      [{ ...PLAIN_ORG_ROW, siteId: SITE }],
+      [],
+      [{ isPrimary: false, siteId: SITE, roles: [], email: 'jane@acme.example' }],
+    ]);
+    await updateContact(exec, CONTACT, ORG, { roles: ['billing'], siteId: null }, ACTOR);
+
+    expect(reportRecipientAddressMocks.guardContactSeriesRecipientGrowth).toHaveBeenCalledWith(exec, expect.objectContaining({
+      contactId: CONTACT,
+      planned: { siteId: null, isPrimary: false, roles: ['billing'], previousSiteId: SITE, email: 'jane@acme.example' },
+    }));
+  });
+
+  it('updateContact checks a roles-only edit of a site-pinned contact on the row read under the organization lock', async () => {
+    // Unlocked read: pinned to SITE, not primary. Under the lock the row reads
+    // as moved to the organization level by an edit that committed meanwhile.
+    const { exec, calls } = makeExec([
+      [{ ...PLAIN_ORG_ROW, siteId: SITE }],
+      [],
+      [{ isPrimary: false, siteId: null, roles: [], email: 'jane@acme.example' }],
+    ]);
+    await updateContact(exec, CONTACT, ORG, { roles: ['billing'] }, ACTOR);
+
+    expect(lockReads(calls).map((s) => s.table)).toEqual([organizations, contacts]);
+    expect(reportRecipientAddressMocks.guardContactSeriesRecipientGrowth).toHaveBeenCalledWith(exec, expect.objectContaining({
+      contactId: CONTACT,
+      planned: expect.objectContaining({ siteId: null, roles: ['billing'] }),
+    }));
+  });
+
+  it('a refusal on update stops every write', async () => {
+    const { exec, calls } = makeExec([
+      [PLAIN_ORG_ROW],
+      [],
+      [{ isPrimary: false, siteId: null, roles: [] }],
+    ]);
+    reportRecipientAddressMocks.guardContactSeriesRecipientGrowth.mockRejectedValueOnce(new Error('refused'));
+    await expect(updateContact(exec, CONTACT, ORG, { isPrimary: true }, ACTOR)).rejects.toThrow('refused');
+    expect(calls.updates).toHaveLength(0);
+  });
+
+  it('an address change paired with a primary claim is refused by the series check before the address check re-stamps any report', async () => {
+    const { exec, calls } = makeExec([
+      [PLAIN_ORG_ROW],
+      [],
+      [{ isPrimary: false, siteId: null, roles: [] }],
+    ]);
+    reportRecipientAddressMocks.guardContactAddressChange.mockClear();
+    reportRecipientAddressMocks.guardContactSeriesRecipientGrowth.mockRejectedValueOnce(new Error('refused'));
+    await expect(
+      updateContact(exec, CONTACT, ORG, { email: 'new@acme.example', isPrimary: true }, ACTOR),
+    ).rejects.toThrow('refused');
+    expect(reportRecipientAddressMocks.guardContactAddressChange).not.toHaveBeenCalled();
+    expect(calls.updates).toHaveLength(0);
+  });
+
+  it('a login provisioning its own contact from a verified sign-in reaches the series check marked as such', async () => {
+    // The guard exempts only the portal role for this marker (its own tests);
+    // the contact service never skips the check.
+    const actor = { userId: null, seriesRecipientGrowth: 'login_self_provisioned_address' as const };
+    const created = makeExec([]);
+    await createContact(created.exec, {
+      createdVia: 'portal', orgId: ORG, email: 'jane@acme.example', roles: ['portal'],
+    }, actor);
+    expect(reportRecipientAddressMocks.guardContactSeriesRecipientGrowth).toHaveBeenLastCalledWith(
+      created.exec, expect.objectContaining({ selfProvisionedAddress: true, authority: undefined }),
+    );
+    const updated = makeExec([[PLAIN_ORG_ROW], [], [{ isPrimary: false, siteId: null, roles: [], email: 'jane@acme.example' }]]);
+    await updateContact(updated.exec, CONTACT, ORG, { roles: ['portal'] }, actor);
+    expect(reportRecipientAddressMocks.guardContactSeriesRecipientGrowth).toHaveBeenLastCalledWith(
+      updated.exec, expect.objectContaining({ selfProvisionedAddress: true, authority: undefined }),
+    );
+    expect(created.calls.inserts).toHaveLength(1);
+  });
+
+  it('a patch that leaves roles, the primary flag and the site alone is not checked', async () => {
+    const { exec } = makeExec([[{ ...PLAIN_ORG_ROW, siteId: SITE }]]);
+    await updateContact(exec, CONTACT, ORG, { phone: '222', email: 'x@acme.example' }, ACTOR);
+    expect(reportRecipientAddressMocks.guardContactSeriesRecipientGrowth).not.toHaveBeenCalled();
+  });
+});
+
+describe('contact writes that change whom a report series rule names', () => {
+  const authority = { auth: { user: { id: 'editor' } } as never, permissions: undefined };
+  const guard = reportRecipientAddressMocks.guardContactSeriesRecipientGrowth;
+
+  it('updateContact checks a promotion to org primary, against the locked row, before any write', async () => {
+    const { exec, calls } = makeExec([
+      [PLAIN_ORG_ROW],                                                        // getContact
+      [],                                                                     // org pre-lock
+      [{ isPrimary: false, siteId: null, roles: [], email: 'locked@acme.example' }], // locked re-read
+    ]);
+    guard.mockImplementationOnce(async () => {
+      expect(calls.updates).toHaveLength(0);
+    });
+    await updateContact(exec, CONTACT, ORG, { isPrimary: true }, { ...ACTOR, reportRecipientAuthority: authority });
+
+    expect(guard).toHaveBeenCalledWith(exec, {
+      orgId: ORG,
+      contactId: CONTACT,
+      planned: { siteId: null, isPrimary: true, roles: null, previousSiteId: null, email: 'locked@acme.example' },
+      authority,
+      selfProvisionedAddress: false,
+    });
+  });
+
+  it('updateContact checks a role change on an org-level contact with the roles it will hold there', async () => {
+    const { exec } = makeExec([
+      [PLAIN_ORG_ROW], [], [{ isPrimary: false, siteId: null, roles: [], email: 'jane@acme.example' }],
+    ]);
+    await updateContact(exec, CONTACT, ORG, { roles: ['billing'], email: 'New@Acme.example' }, ACTOR);
+
+    expect(guard).toHaveBeenCalledWith(exec, {
+      orgId: ORG,
+      contactId: CONTACT,
+      planned: {
+        siteId: null, isPrimary: false, roles: ['billing'], previousSiteId: null, email: 'new@acme.example',
+      },
+      authority: undefined,
+      selfProvisionedAddress: false,
+    });
+  });
+
+  it('updateContact: a pin to a site hands the guard the new pin', async () => {
+    const { exec } = makeExec([
+      [{ ...PLAIN_ORG_ROW, roles: ['billing'] }],                               // getContact
+      [{ id: SITE }],                                                           // assertSiteInOrg
+      [],                                                                       // org pre-lock
+      [{ isPrimary: false, siteId: null, roles: ['billing'], email: 'jane@acme.example' }],
+    ]);
+    await updateContact(exec, CONTACT, ORG, { siteId: SITE }, ACTOR);
+
+    expect(guard).toHaveBeenCalledWith(exec, expect.objectContaining({
+      planned: { siteId: SITE, isPrimary: false, roles: ['billing'], previousSiteId: null, email: 'jane@acme.example' },
+    }));
+  });
+
+  it('updateContact: a refusal stops the write', async () => {
+    const { exec, calls } = makeExec([
+      [PLAIN_ORG_ROW], [], [{ isPrimary: false, siteId: null, roles: [], email: 'jane@acme.example' }],
+    ]);
+    guard.mockRejectedValueOnce(new Error('refused'));
+    await expect(updateContact(exec, CONTACT, ORG, { isPrimary: true }, ACTOR)).rejects.toThrow('refused');
+    expect(calls.updates).toHaveLength(0);
+  });
+
+  it('updateContact: a patch that touches neither primary, roles nor site is not checked', async () => {
+    const { exec } = makeExec([[{ ...PLAIN_ORG_ROW, siteId: SITE }]]);
+    await updateContact(exec, CONTACT, ORG, { phone: '222' }, ACTOR);
+    expect(guard).not.toHaveBeenCalled();
+  });
+
+  it('createContact checks a new org primary after the org lock and before any write', async () => {
+    const { exec, calls } = makeExec([]);
+    guard.mockImplementationOnce(async () => {
+      // Organization first, then (inside the guard) any report row.
+      expect(lockReads(calls).map((l) => l.table)).toEqual([organizations]);
+      expect(calls.updates).toHaveLength(0);
+      expect(calls.inserts).toHaveLength(0);
+    });
+    await createContact(exec, {
+      createdVia: 'staff', orgId: ORG, name: 'Dana Tech', email: 'Dana@Acme.example', roles: ['technical'], isPrimary: true,
+    }, { ...ACTOR, reportRecipientAuthority: authority });
+
+    expect(guard).toHaveBeenCalledWith(exec, {
+      orgId: ORG,
+      contactId: null,
+      planned: { siteId: null, isPrimary: true, roles: ['technical'], email: 'dana@acme.example' },
+      authority,
+      selfProvisionedAddress: false,
+    });
+  });
+
+  it('updateContact: an un-pin hands the guard the pin it leaves', async () => {
+    const { exec } = makeExec([
+      [{ ...PLAIN_ORG_ROW, siteId: SITE, roles: ['billing'] }],                  // getContact
+      [],                                                                       // org pre-lock
+      [{ isPrimary: false, siteId: SITE, roles: ['billing'], email: 'jane@acme.example' }],
+    ]);
+    await updateContact(exec, CONTACT, ORG, { siteId: null }, ACTOR);
+
+    expect(guard).toHaveBeenCalledWith(exec, expect.objectContaining({
+      planned: { siteId: null, isPrimary: false, roles: ['billing'], previousSiteId: SITE, email: 'jane@acme.example' },
+    }));
+  });
+
+  it('passes a self-enrolling login through as such, and nothing else does', async () => {
+    const { exec } = makeExec([]);
+    await createContact(exec, {
+      createdVia: 'portal', orgId: ORG, email: 'person@acme.example', roles: ['portal'],
+    }, { userId: null, seriesRecipientGrowth: 'login_self_provisioned_address' });
+    expect(guard).toHaveBeenLastCalledWith(exec, expect.objectContaining({ selfProvisionedAddress: true, authority: undefined }));
+
+    await createContact(exec, {
+      createdVia: 'portal', orgId: ORG, email: 'person@acme.example', roles: ['portal'],
+    }, { userId: null });
+    expect(guard).toHaveBeenLastCalledWith(exec, expect.objectContaining({ selfProvisionedAddress: false }));
+  });
+
+  it('createContact: a refusal stops the insert', async () => {
+    const { exec, calls } = makeExec([]);
+    guard.mockRejectedValueOnce(new Error('refused'));
+    await expect(createContact(exec, {
+      createdVia: 'staff', orgId: ORG, name: 'Bill Payer', email: 'bill@acme.example', roles: ['billing'],
+    }, ACTOR)).rejects.toThrow('refused');
+    expect(calls.inserts).toHaveLength(0);
+    expect(calls.updates).toHaveLength(0);
+  });
+
+
+  it('createContact: a site contact hands the guard its site', async () => {
+    const { exec } = makeExec([[{ id: SITE }]]);
+    await createContact(exec, {
+      createdVia: 'staff', orgId: ORG, siteId: SITE, name: 'Site AP', email: 'ap@acme.example', roles: ['billing'],
+    }, ACTOR);
+    expect(guard).toHaveBeenCalledWith(exec, expect.objectContaining({
+      planned: { siteId: SITE, isPrimary: false, roles: ['billing'], email: 'ap@acme.example' },
+    }));
+  });
+});
+
 describe('updateContact writes only what the patch names', () => {
   it('SETs exactly the patched column plus updated_at', async () => {
     // Writing every identifier back on every PATCH makes two concurrent
@@ -715,7 +1026,12 @@ describe('updateContact writes only what the patch names', () => {
 
   it('adapts an explicit roles patch into the canonical responsibility set using the resulting site pin', async () => {
     const updated = { ...PLAIN_ORG_ROW, siteId: SITE, roles: ['admin'] };
-    const { exec } = makeExec([[{ ...PLAIN_ORG_ROW, siteId: SITE }]], { updateReturns: [[updated]] });
+    // getContact, then the organization lock and the re-read under it.
+    const { exec } = makeExec([
+      [{ ...PLAIN_ORG_ROW, siteId: SITE }],
+      [],
+      [{ isPrimary: false, siteId: SITE, roles: [], email: PLAIN_ORG_ROW.email }],
+    ], { updateReturns: [[updated]] });
     await updateContact(exec, CONTACT, ORG, { roles: ['admin'] }, ACTOR);
     expect(responsibilityMocks.syncLegacyContactRoles).toHaveBeenCalledWith(
       exec,

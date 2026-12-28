@@ -12,9 +12,9 @@ vi.mock('../db', () => ({
 }));
 import { db, getCurrentDbAccessContext, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import {
-  acquireGroupOrgMembershipLocks, acquirePartnerGroupRowLocks, acquireMembershipExportOrgLock, membershipLockKeysQuery,
+  acquireGroupOrgMembershipLocks, acquirePartnerGroupRowLocks, acquireMembershipExportOrgLock, tryAcquireGroupOrgMembershipLocksExclusive,
   findPartnerOwnedGroupIds, groupOwnerMatchesMembershipOrg, isPartnerOwnedGroup,
-  partnerGroupTargetRefusal, PARTNER_GROUP_READ_ONLY_BODY,
+  partnerGroupTargetRefusal, PARTNER_GROUP_READ_ONLY_BODY, PARTNER_GROUP_TARGET_UNSUPPORTED_MESSAGE,
 } from './deviceGroupOwnership';
 
 const dialect = new PgDialect();
@@ -77,9 +77,16 @@ describe('deviceGroupOwnership', () => {
 
   it('returns the target refusal code, ids and explanatory message', () => {
     expect(partnerGroupTargetRefusal(['a', 'b'])).toEqual({
-      error: 'Partner-wide device groups can only be targeted by partner configuration policies (a, b)',
+      error: 'Partner-wide device groups cannot be used as a target here (a, b)',
       code: 'PARTNER_GROUP_TARGET_UNSUPPORTED', groupIds: ['a', 'b'],
     });
+  });
+
+  it('does not name which surfaces accept partner-wide groups, since that list changes', () => {
+    // Automations and script runs accept them now; a sentence that lists the
+    // accepting surfaces goes stale each time one is added.
+    expect(PARTNER_GROUP_TARGET_UNSUPPORTED_MESSAGE).toBe('Partner-wide device groups cannot be used as a target here');
+    expect(partnerGroupTargetRefusal(['a']).error).toBe(`${PARTNER_GROUP_TARGET_UNSUPPORTED_MESSAGE} (a)`);
   });
 
   it('exports the read-only refusal body', () => {
@@ -91,26 +98,45 @@ describe('deviceGroupOwnership', () => {
 
 
 describe('partner membership lock ordering', () => {
-  it('builds namespaced PostgreSQL bigint keys with deduplicated input pairs', () => {
-    const query = dialect.sqlToQuery(membershipLockKeysQuery([
+  const executed = (index = 0) => {
+    const call = vi.mocked(db.execute).mock.calls[index];
+    if (!call || typeof call[0] === 'string') throw new Error('expected structured SQL');
+    return dialect.sqlToQuery(call[0].getSQL());
+  };
+
+  it('builds namespaced PostgreSQL bigint keys with deduplicated input pairs', async () => {
+    vi.mocked(db.execute).mockResolvedValue([] as never);
+    await acquireGroupOrgMembershipLocks([
       { groupId: 'g2', orgId: 'o' }, { groupId: 'g1', orgId: 'o' }, { groupId: 'g2', orgId: 'o' },
-    ]));
+    ], 'shared');
+    const query = executed();
     expect(query.sql).toContain('hashtextextended');
     expect(query.sql).toContain('device_group_membership:');
     expect(query.params).toEqual(['g2', 'o', 'g1', 'o']);
   });
 
-  it.each(['shared', 'exclusive'] as const)('acquires every %s lock once in numeric bigint order', async (mode) => {
-    vi.mocked(db.execute).mockResolvedValueOnce([
-      { key: '9223372036854775806' }, { key: '-2' }, { key: '11' }, { key: '3' }, { key: '-2' },
-    ] as never).mockResolvedValue([] as never);
-    await acquireGroupOrgMembershipLocks([{ groupId: 'g', orgId: 'o' }], mode);
-    const queries = vi.mocked(db.execute).mock.calls.slice(1).map(([query]) => {
-      if (typeof query === 'string') throw new Error('expected structured SQL');
-      return dialect.sqlToQuery(query.getSQL());
-    });
-    expect(queries.map((query) => query.params)).toEqual([['-2'], ['3'], ['11'], ['9223372036854775806']]);
-    expect(queries.every((query) => query.sql.includes(mode === 'shared' ? 'pg_advisory_xact_lock_shared' : 'pg_advisory_xact_lock('))).toBe(true);
+  it.each([
+    ['shared', 'pg_advisory_xact_lock_shared(keys.key)'],
+    ['exclusive', 'pg_advisory_xact_lock(keys.key)'],
+  ] as const)('takes every %s key in one statement, ordered by the bigint key', async (mode, call) => {
+    vi.mocked(db.execute).mockResolvedValue([] as never);
+    await acquireGroupOrgMembershipLocks(Array.from({ length: 40 }, (_, i) => ({ groupId: `g${i}`, orgId: 'o' })), mode);
+    expect(db.execute).toHaveBeenCalledTimes(1);
+    const query = executed();
+    expect(query.sql).toContain(`SELECT ${call} FROM (`);
+    // Ordered by the bigint itself, never by its text form.
+    expect(query.sql).toMatch(/\) AS keys ORDER BY keys\.key$/);
+    expect(query.sql).not.toContain('::text AS key');
+  });
+
+  it('tries every exclusive key in one statement and reports whether all were taken', async () => {
+    vi.mocked(db.execute).mockResolvedValueOnce([{ locked: false }] as never).mockResolvedValueOnce([{ locked: true }] as never);
+    await expect(tryAcquireGroupOrgMembershipLocksExclusive([{ groupId: 'g1', orgId: 'o' }, { groupId: 'g2', orgId: 'o' }])).resolves.toBe(false);
+    await expect(tryAcquireGroupOrgMembershipLocksExclusive([{ groupId: 'g1', orgId: 'o' }])).resolves.toBe(true);
+    expect(db.execute).toHaveBeenCalledTimes(2);
+    expect(executed().sql).toContain('pg_try_advisory_xact_lock(keys.key) AS locked');
+    await expect(tryAcquireGroupOrgMembershipLocksExclusive([])).resolves.toBe(true);
+    expect(db.execute).toHaveBeenCalledTimes(2);
   });
 
   it('locks group rows in ascending id order and only for partner owners', async () => {

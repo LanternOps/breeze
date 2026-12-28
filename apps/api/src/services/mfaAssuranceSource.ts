@@ -1,6 +1,6 @@
 /**
  * How a session's `mfa: true` claim was earned (spec 2026-09-18 device
- * move-org step-up, D6). Groundwork only — no gate reads this yet.
+ * move-org step-up, D6). Read by `sessionHasProvenFactor` below.
  *
  *   factor — Breeze itself verified a factor in this session's lineage
  *            (TOTP / SMS / recovery-code login, passkey login, enrollment
@@ -25,6 +25,18 @@ export const MFA_ASSURANCE_SOURCES: readonly MfaAssuranceSource[] = ['factor', '
 
 export function isMfaAssuranceSource(value: unknown): value is MfaAssuranceSource {
   return typeof value === 'string' && (MFA_ASSURANCE_SOURCES as readonly string[]).includes(value);
+}
+
+/**
+ * True only when Breeze itself verified a second factor in this session's
+ * lineage: `mfa: true` with `mfa_src: 'factor'`. A policy admission, an
+ * identity-provider assertion, or a token with no source is not factor proof.
+ * Read by `checkProvenSecondFactor` (middleware/provenSecondFactor.ts).
+ */
+export function sessionHasProvenFactor(
+  token: { mfa?: boolean; mfa_src?: unknown } | null | undefined,
+): boolean {
+  return token?.mfa === true && token.mfa_src === 'factor';
 }
 
 /** The claim to mint alongside `mfa: assured`: the source when assured, else absent. */

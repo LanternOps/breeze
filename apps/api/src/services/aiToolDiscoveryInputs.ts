@@ -14,7 +14,7 @@
  * (plus an optional extra condition on `ai_sessions`, such as the topology
  * site filter).
  */
-import { and, eq, gte, inArray, lte, sql, type SQL } from 'drizzle-orm';
+import { and, eq, getTableColumns, gte, inArray, lte, sql, type SQL } from 'drizzle-orm';
 import { db } from '../db';
 import { aiMessages, aiSessions, aiToolExecutions, aiToolSearchEvents } from '../db/schema/ai';
 import { isMcpInputValidationErrorText } from './aiSessionAutoFlag';
@@ -27,7 +27,12 @@ export type DiscoveryRows = Pick<
 >;
 
 /** Which sessions the reads cover: one org's (optionally narrowed further), or every session the context can see. */
-export type DiscoverySessionScope = { orgId: string; condition?: SQL } | 'all';
+export type DiscoverySessionScope = {
+  orgId: string;
+  condition?: SQL;
+  /** Which of those sessions' search words the caller may read (`aiSessionContentAccess.ts`); absent = all. */
+  contentVisible?: SQL<boolean>;
+} | 'all';
 
 const SESSION_CHUNK = 500;
 
@@ -54,7 +59,13 @@ export async function readDiscoveryRows(opts: {
       .where(and(eq(aiSessions.orgId, opts.sessions.orgId), opts.sessions.condition));
 
   const searchEvents = await db
-    .select()
+    .select(opts.sessions === 'all' || !opts.sessions.contentVisible ? getTableColumns(aiToolSearchEvents) : {
+      ...getTableColumns(aiToolSearchEvents),
+      // The words of a session whose text the caller may not read; its counts stay.
+      query: sql<string | null>`CASE WHEN EXISTS (
+        SELECT 1 FROM "ai_sessions" WHERE "ai_sessions"."id" = "ai_tool_search_events"."session_id" AND ${opts.sessions.contentVisible}
+      ) THEN "ai_tool_search_events"."query" END`,
+    })
     .from(aiToolSearchEvents)
     .where(and(
       gte(aiToolSearchEvents.createdAt, since),
@@ -154,16 +165,20 @@ export interface DiscoveryRegistryView {
  * CLI's tests nor the AI route's unit tests should load on import.
  */
 export async function loadDiscoveryRegistry(): Promise<DiscoveryRegistryView> {
-  const [{ aiTools }, { isEscalatedCall }, { TOOL_ACTION_INPUT_KEYS }] = await Promise.all([
+  const [{ aiTools }, { isEscalatedCall }, { TOOL_ACTION_INPUT_KEYS }, { isToolMaturityHidden }] = await Promise.all([
     import('./aiToolNames'),
     import('./aiToolDiscoveryEscalation'),
     import('./aiGuardrails'),
+    import('./aiToolEnvGates'),
   ]);
+  // A maturity-hidden feature's tools are left out (so never listed as `neverDiscovered`): the
+  // report must not reveal that they exist (no existence oracle).
+  const visible = [...aiTools].filter(([name]) => !isToolMaturityHidden(name));
   return {
     registry: {
-      allToolNames: [...aiTools.keys()],
-      searchHints: new Map([...aiTools].map(([name, tool]) => [name, tool.searchHint])),
-      alwaysLoad: new Set([...aiTools].filter(([, tool]) => tool.alwaysLoad === true).map(([name]) => name)),
+      allToolNames: visible.map(([name]) => name),
+      searchHints: new Map(visible.map(([name, tool]) => [name, tool.searchHint])),
+      alwaysLoad: new Set(visible.filter(([, tool]) => tool.alwaysLoad === true).map(([name]) => name)),
     },
     isEscalatedCall,
     actionInputKey: (tool) => TOOL_ACTION_INPUT_KEYS[tool] ?? 'action',

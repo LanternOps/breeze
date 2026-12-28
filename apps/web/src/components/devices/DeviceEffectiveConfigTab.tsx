@@ -24,44 +24,46 @@ import {
   Zap,
   type LucideIcon,
   Cpu,
+  KeyRound,
+  MonitorSmartphone,
   Power,
 } from "lucide-react";
 
 import type { ConfigFeatureType } from "@breeze/shared";
 
 import { friendlyFetchError } from "../../lib/utils";
-import { fetchWithAuth } from "../../stores/auth";
+import { useRecordFetch } from "@/hooks/useRecordOrg";
+import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
-import "../../lib/i18n";
+import { i18n } from "../../lib/i18n";
 import { configFeatureLabel, configTargetLevelLabel } from "../configurationPolicies/configPolicyLabels";
+import { useStoredName } from "../configurationPolicies/featureTabs/useStoredName";
+import { FEATURE_META } from "../configurationPolicies/featureTabs/types";
 import { useJwtClaims } from "../../lib/authScope";
 import EffectiveContainmentSummary from "./EffectiveContainmentSummary";
+import EffectiveRestrictionNotice, { type AppliedRestriction } from "./EffectiveRestrictionNotice";
 import { canOpenPolicy, lostClauses, type PolicyOwners } from "./effectiveConfigPrecedence";
 import { OEM_VENDOR_NAMES } from "./vendorUpdatesApi";
 import type { OemLane } from "@breeze/shared";
 
 // ── Types ────────────────────────────────────────────────────────────
 
-// Derived from the canonical CONFIG_FEATURE_TYPES (single source of truth in
-// @breeze/shared) minus the two baselines this tab can't represent. remote_access
-// and pam actively *apply* a value to an unassigned device (`applied: true` in
-// policyBaselineDefaults.ts — remote_access defaults ON, pam is present but
-// uacInterceptionEnabled:false), so the "Not enforced when unassigned" labeling
-// below would mislabel them. Deriving via Exclude (not a hand-listed union) means
-// a new canonical feature type makes EFFECTIVE_FEATURE_META below fail to compile until it
-// is accounted for, and DeviceEffectiveConfigTab.featureParity.test.ts asserts
-// the exclusions stay honest. (#2004)
-//
-// FeatureType is sourced FROM this tuple (not a parallel literal) so the runtime
-// exclusion list and the compile-time Exclude can't drift from each other.
-export const EFFECTIVE_CONFIG_EXCLUDED_FEATURE_TYPES = [
+// Every canonical feature type (single source of truth in @breeze/shared) has
+// its label and icon here: a new one makes EFFECTIVE_FEATURE_META below fail to
+// compile until it is accounted for. (#2004)
+type FeatureType = ConfigFeatureType;
+
+// The two baselines that *apply* a value to an unassigned device (`applied: true`
+// in policyBaselineDefaults.ts: remote_access defaults ON, pam is present with
+// uacInterceptionEnabled:false). A 'default' source still means something is in
+// effect, so they never stand in the "Not enforced" strip; they get a card when
+// a real policy wins. The parity test keeps this list honest.
+export const EFFECTIVE_CONFIG_APPLIED_BY_DEFAULT = [
   "remote_access",
   "pam",
-] as const;
-type FeatureType = Exclude<
-  ConfigFeatureType,
-  (typeof EFFECTIVE_CONFIG_EXCLUDED_FEATURE_TYPES)[number]
->;
+] as const satisfies readonly FeatureType[];
+const appliedByDefault = (ft: FeatureType) =>
+  (EFFECTIVE_CONFIG_APPLIED_BY_DEFAULT as readonly FeatureType[]).includes(ft);
 
 type AssignmentLevel =
   | "partner"
@@ -106,6 +108,10 @@ type EffectiveConfiguration = {
   // #12306: who owns each winning and chain policy. Absent from an API a
   // release behind; a policy with no entry is shown without a link.
   policyOwners?: PolicyOwners;
+  // A remote-access or containment policy that applies only as a restriction
+  // (a group matching on details the device reports), with the settings the
+  // device actually gets. Absent from an API a release behind.
+  restrictions?: Partial<Record<AppliedRestriction["featureType"], AppliedRestriction>>;
 };
 
 // ── Constants ────────────────────────────────────────────────────────
@@ -116,18 +122,6 @@ type EffectiveConfiguration = {
 // silently dropped from the grid — the original bug, where a resolved `warranty`
 // feature rendered no card because it was absent from a hand-maintained list.
 //
-// remote_access and pam are deliberately absent from FeatureType (and so from
-// this map): they are the two baselines that actively *apply* a value to an
-// unassigned device (`applied: true` in policyBaselineDefaults.ts — remote_access
-// defaults ON, pam is present but uacInterceptionEnabled:false). For them a
-// 'default' source still means something is in effect, so the "Not enforced"
-// labeling below would mislabel them. Every type present here is a "not enforced
-// when unassigned" baseline, so that labeling is safe.
-//
-// FeatureType is derived from the canonical CONFIG_FEATURE_TYPES (@breeze/shared)
-// minus those two, so a new canonical feature type makes this Record fail to
-// compile until it is accounted for, and featureParity.test.ts asserts the
-// exclusion set stays honest. (#2004)
 // Labels come from the shared, translated set (configPolicyLabels), so a card
 // names a feature exactly as the policy editor's tab does (#12306). Icons stay
 // local. Exported for the label parity test (configPolicyLabels.test.ts).
@@ -156,6 +150,8 @@ export const EFFECTIVE_FEATURE_META: Record<FeatureType, { readonly label: strin
   containment: { get label() { return configFeatureLabel("containment"); }, Icon: ShieldBan },
   oem_updates: { get label() { return configFeatureLabel("oem_updates"); }, Icon: Cpu },
   wake_on_lan: { get label() { return configFeatureLabel("wake_on_lan"); }, Icon: Power },
+  remote_access: { get label() { return configFeatureLabel("remote_access"); }, Icon: MonitorSmartphone },
+  pam: { get label() { return configFeatureLabel("pam"); }, Icon: KeyRound },
 };
 
 // Display order = EFFECTIVE_FEATURE_META insertion order. Derived (not hand-listed) so the
@@ -166,7 +162,38 @@ export const ALL_FEATURE_TYPES = Object.keys(EFFECTIVE_FEATURE_META) as FeatureT
 
 // ── Helpers ──────────────────────────────────────────────────────────
 
+/**
+ * The containment settings to list on the card: what the device gets when a
+ * restriction narrows the winner, else the winner's own. The view-only
+ * `restrictionUnreadable` flag is dropped so the strict schema still parses.
+ */
+function containmentShown(winner: unknown, restriction: AppliedRestriction | undefined): unknown {
+  if (!restriction) return winner;
+  const { restrictionUnreadable: _flag, ...settings } = restriction.appliedSettings;
+  return settings;
+}
+
 type SettingsSummaryItem = { label: string; value: string };
+
+const tab = (key: string, options?: Record<string, unknown>): string =>
+  i18n.t(/* i18n-dynamic */ `devices:deviceEffectiveConfigTab.${key}`, options);
+
+/** The translated name of a setting; a key without one is shown as words. */
+function settingLabel(key: string): string {
+  for (const group of ["fields", "restriction.settings"]) {
+    const path = `devices:deviceEffectiveConfigTab.${group}.${key}`;
+    if (i18n.exists(path)) return i18n.t(/* i18n-dynamic */ path);
+  }
+  const words = key.replace(/_/g, " ").replace(/([A-Z])/g, " $1").trim().toLowerCase();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+const yesNo = (value: boolean) => tab(value ? "values.yes" : "values.no");
+
+const weekday = (day: string): string => {
+  const path = `policies:configurationPolicies.featureTabs.vendorUpdatesTab.days.${day}`;
+  return i18n.exists(path) ? i18n.t(/* i18n-dynamic */ path) : day;
+};
 
 // #9565: the fields that describe each feature at a glance, in display order.
 // Without a pick list the summary followed JSONB key order, so the Maintenance
@@ -196,22 +223,28 @@ function orderSummaryEntries(
   return [...picked, ...entries.filter(([key]) => !pickedSet.has(key))];
 }
 
+/** The words the policy editors store as a setting's value; anything else is shown as stored. */
+const SETTING_WORDS = new Set([
+  "daily", "weekly", "monthly", "once", "never", "always", "if_required", "maintenance_window",
+  "manual", "interval", "info", "warning", "error", "critical", "monitor", "auto",
+]);
+/** A name somebody typed can equal one of those words. */
+const FREE_TEXT_SETTINGS = new Set(["name", "title", "description"]);
+
 function summarizeSettings(
   settings: Record<string, unknown> | null,
+  t: TFunction,
   pickedKeys?: readonly string[],
 ): SettingsSummaryItem[] {
   if (!settings || Object.keys(settings).length === 0) return [];
   const items: SettingsSummaryItem[] = [];
   for (const [key, value] of orderSummaryEntries(settings, pickedKeys)) {
     if (value === null || value === undefined) continue;
-    // Format key from camelCase/snake_case to readable
-    const label = key
-      .replace(/_/g, " ")
-      .replace(/([A-Z])/g, " $1")
-      .replace(/^\s/, "")
-      .toLowerCase();
+    const label = settingLabel(key);
     if (typeof value === "boolean") {
-      items.push({ label, value: value ? "yes" : "no" });
+      items.push({ label, value: yesNo(value) });
+    } else if (typeof value === "string" && SETTING_WORDS.has(value) && !FREE_TEXT_SETTINGS.has(key)) {
+      items.push({ label, value: t(/* i18n-dynamic */ `deviceEffectiveConfigTab.settingValue.${value}`) });
     } else if (typeof value === "string" || typeof value === "number") {
       // Values render verbatim — never CSS-title-cased. A raw id/UUID (e.g.
       // destinationConfigId) must not have its hyphen-delimited segments
@@ -220,7 +253,7 @@ function summarizeSettings(
     } else if (Array.isArray(value)) {
       items.push({
         label,
-        value: `${value.length} item${value.length !== 1 ? "s" : ""}`,
+        value: tab("values.items", { count: value.length }),
       });
     }
     if (items.length >= 4) break; // limit to 4 summary lines
@@ -247,18 +280,24 @@ function summarizeOemUpdates(settings: Record<string, unknown> | null): Settings
   if (!settings) return [];
   const items: SettingsSummaryItem[] = [];
   if (typeof settings.enabled === "boolean") {
-    items.push({ label: "enabled", value: settings.enabled ? "yes" : "no" });
+    items.push({ label: settingLabel("enabled"), value: yesNo(settings.enabled) });
   }
   const schedule = settings.schedule;
   if (schedule && typeof schedule === "object") {
     const { weekOfMonth, dayOfWeek, windowStart, windowHours } = schedule as Record<string, unknown>;
     if (typeof weekOfMonth === "string" && typeof dayOfWeek === "string") {
-      const when = `${weekOfMonth} ${dayOfWeek}`;
-      const window =
-        typeof windowStart === "string" && typeof windowHours === "number"
-          ? `, ${windowStart}, ${windowHours} h window`
-          : "";
-      items.push({ label: "schedule", value: `${when}${window}` });
+      const weekPath = `policies:configurationPolicies.featureTabs.vendorUpdatesTab.weeks.${weekOfMonth}`;
+      const names = {
+        week: i18n.exists(weekPath) ? i18n.t(/* i18n-dynamic */ weekPath) : weekOfMonth,
+        day: weekday(dayOfWeek),
+      };
+      items.push({
+        label: settingLabel("schedule"),
+        value:
+          typeof windowStart === "string" && typeof windowHours === "number"
+            ? tab("values.vendorScheduleWindow", { ...names, start: windowStart, hours: windowHours })
+            : tab("values.vendorSchedule", names),
+      });
     }
   }
   const vendors = settings.vendors;
@@ -266,7 +305,7 @@ function summarizeOemUpdates(settings: Record<string, unknown> | null): Settings
     const enabled = Object.entries(vendors as Record<string, unknown>)
       .filter(([, v]) => !!v && typeof v === "object" && (v as { enabled?: unknown }).enabled === true)
       .map(([lane]) => OEM_VENDOR_NAMES[lane as OemLane] ?? lane);
-    items.push({ label: "vendors", value: enabled.length > 0 ? enabled.join(", ") : "none enabled" });
+    items.push({ label: settingLabel("vendors"), value: enabled.length > 0 ? enabled.join(", ") : tab("values.noVendor") });
   }
   return items;
 }
@@ -280,9 +319,9 @@ function withMaintenanceDay(settings: Record<string, unknown> | null): Record<st
   if (!settings) return settings;
   const { dayOfWeek, dayOfMonth, ...rest } = settings;
   if (rest.recurrence === "weekly" && typeof dayOfWeek === "string") {
-    rest.recurrence = `weekly on ${dayOfWeek}`;
+    rest.recurrence = tab("values.weeklyOn", { day: weekday(dayOfWeek) });
   } else if (rest.recurrence === "monthly" && typeof dayOfMonth === "number") {
-    rest.recurrence = `monthly on day ${dayOfMonth}`;
+    rest.recurrence = tab("values.monthlyOnDay", { day: dayOfMonth });
   }
   return rest;
 }
@@ -291,20 +330,21 @@ function summarizeFeatureSettings(
   featureType: FeatureType,
   feature: ResolvedFeature,
   approvalItem: (ringLinked: boolean) => SettingsSummaryItem,
+  t: TFunction,
 ): SettingsSummaryItem[] {
   if (featureType === "oem_updates") return summarizeOemUpdates(feature.inlineSettings);
   const pickedKeys = FEATURE_SUMMARY_KEYS[featureType];
   if (featureType === "maintenance") {
-    return summarizeSettings(withMaintenanceDay(feature.inlineSettings), pickedKeys);
+    return summarizeSettings(withMaintenanceDay(feature.inlineSettings), t, pickedKeys);
   }
-  if (featureType !== "patch") return summarizeSettings(feature.inlineSettings, pickedKeys);
+  if (featureType !== "patch") return summarizeSettings(feature.inlineSettings, t, pickedKeys);
   const settings = feature.inlineSettings;
   const hasSettings = !!settings && Object.keys(settings).length > 0;
   if (!hasSettings && !feature.featurePolicyId) return [];
   const remaining = Object.fromEntries(
     Object.entries(settings ?? {}).filter(([key]) => !PATCH_UNUSED_APPROVAL_KEYS.has(key)),
   );
-  return [approvalItem(!!feature.featurePolicyId), ...summarizeSettings(remaining, pickedKeys)].slice(0, 4);
+  return [approvalItem(!!feature.featurePolicyId), ...summarizeSettings(remaining, t, pickedKeys)].slice(0, 4);
 }
 
 /**
@@ -326,6 +366,33 @@ function chainEntryContributes(
   );
 }
 
+/** Their routes have a list and no read of one item, so a name cannot be asked for. */
+const WITHOUT_ITEM_READ: ReadonlySet<FeatureType> = new Set<FeatureType>(["security", "sensitive_data"]);
+
+/**
+ * The item a feature takes from elsewhere (update ring, software policy ...),
+ * by its name. A backup link holds a profile, older ones a destination.
+ */
+function LinkedItem({ featureType, id }: { featureType: FeatureType; id: string }) {
+  const { t } = useTranslation("devices");
+  const isBackup = featureType === "backup";
+  const itemUrl = WITHOUT_ITEM_READ.has(featureType) ? undefined : (FEATURE_META[featureType].fetchUrl ?? undefined);
+  const stored = useStoredName(isBackup ? "/backup/profiles" : itemUrl, id);
+  const older = isBackup && stored.status === "unknown" && stored.missing;
+  const olderStored = useStoredName(older ? FEATURE_META.backup.fetchUrl ?? undefined : undefined, id);
+  const read = older ? olderStored : stored;
+  if (read.status === "loading") return null;
+  return (
+    <p className="mt-2 text-xs text-muted-foreground" data-testid={`effective-config-linked-${featureType}`}>
+      {read.status === "known"
+        ? t("deviceEffectiveConfigTab.linkedItem", { name: read.name })
+        : read.missing
+          ? t("deviceEffectiveConfigTab.linkedItemMissing")
+          : t("deviceEffectiveConfigTab.linkedItemUnreadable")}
+    </p>
+  );
+}
+
 // ── Component ────────────────────────────────────────────────────────
 
 type DeviceEffectiveConfigTabProps = {
@@ -335,6 +402,7 @@ type DeviceEffectiveConfigTabProps = {
 export default function DeviceEffectiveConfigTab({
   deviceId,
 }: DeviceEffectiveConfigTabProps) {
+  const fetchWithAuth = useRecordFetch();
   const { t } = useTranslation("devices");
   const jwtClaims = useJwtClaims();
   const [data, setData] = useState<EffectiveConfiguration | null>(null);
@@ -402,7 +470,8 @@ export default function DeviceEffectiveConfigTab({
         (f) => f.sourceLevel !== "default" || f.featureType === "hardware_monitoring",
       )
     : false;
-  if (!data || !hasRealFeatures) {
+  const hasRestrictions = !!data?.restrictions && Object.keys(data.restrictions).length > 0;
+  if (!data || (!hasRealFeatures && !hasRestrictions)) {
     return (
       <div className="rounded-lg border bg-card p-8 text-center shadow-xs">
         <Layers className="mx-auto h-10 w-10 text-muted-foreground/50" />
@@ -430,7 +499,7 @@ export default function DeviceEffectiveConfigTab({
     );
   }
 
-  const { features, inheritanceChain, policyOwners } = data;
+  const { features, inheritanceChain, policyOwners, restrictions } = data;
   // The Breeze Defaults layer (level 'default') is not a policy and has no page;
   // Hardware Monitoring renders an enforced card from it, so guard on level.
   const canOpen = (policyId: string, level: AssignmentLevel) =>
@@ -447,6 +516,8 @@ export default function DeviceEffectiveConfigTab({
     ) : (
       <span className="font-medium text-foreground">{name}</span>
     );
+  const restrictionPolicy = (r: AppliedRestriction) =>
+    policyName(r.sourcePolicyId, r.sourcePolicyName, r.sourceLevel as AssignmentLevel, "effective-config-restriction-link");
   // The synthetic "Breeze Defaults" layer (level 'default') is excluded from the
   // assigned-policy count AND the inheritance-chain table below — it is not a real
   // assigned policy and has no policy page to link to. Its feature types instead
@@ -455,14 +526,14 @@ export default function DeviceEffectiveConfigTab({
   const assignedChain = inheritanceChain.filter((e) => e.level !== "default");
   const configuredTypes = ALL_FEATURE_TYPES.filter((ft) => features[ft]);
   // Split enforced (a real assigned policy wins) from baseline fall-through.
-  // Every type in ALL_FEATURE_TYPES is "not enforced when unassigned", so a
-  // 'default' source unambiguously means baseline here (see the constant's note).
+  // Remote access and privileged access apply a value by default as well, so
+  // their 'default' source is neither (see the constant's note).
   // Hardware collection is applied even when its source is Breeze Defaults.
   const enforcedTypes = configuredTypes.filter(
     (ft) => features[ft]!.sourceLevel !== "default" || ft === "hardware_monitoring",
   );
   const baselineTypes = configuredTypes.filter(
-    (ft) => features[ft]!.sourceLevel === "default" && ft !== "hardware_monitoring",
+    (ft) => features[ft]!.sourceLevel === "default" && ft !== "hardware_monitoring" && !appliedByDefault(ft),
   );
 
   return (
@@ -474,14 +545,8 @@ export default function DeviceEffectiveConfigTab({
             {t("deviceEffectiveConfigTab.effectiveConfiguration")}
           </h3>
           <p className="text-sm text-muted-foreground">
-            {t("deviceEffectiveConfigTab.resolvedConfigurationFrom")}{" "}
-            {assignedChain.length} {t("deviceEffectiveConfigTab.assigned")}{" "}
-            {assignedChain.length === 1
-              ? t("deviceEffectiveConfigTab.policy")
-              : t("deviceEffectiveConfigTab.policies")}{" "}
-            · {enforcedTypes.length}{" "}
-            {t("deviceEffectiveConfigTab.enforcedFeature")}
-            {enforcedTypes.length !== 1 ? t("deviceEffectiveConfigTab.s") : ""}
+            {t("deviceEffectiveConfigTab.summaryPolicies", { count: assignedChain.length })}{" "}
+            · {t("deviceEffectiveConfigTab.summaryFeatures", { count: enforcedTypes.length })}
           </p>
         </div>
         <button
@@ -493,6 +558,27 @@ export default function DeviceEffectiveConfigTab({
           {t("deviceEffectiveConfigTab.refresh")}{" "}
         </button>
       </div>
+
+      {/* A restriction on a feature with no winning card is shown here (#14069);
+          with one, on the card. */}
+      {restrictions?.remote_access && !enforcedTypes.includes("remote_access") && (
+        <EffectiveRestrictionNotice
+          restriction={restrictions.remote_access}
+          policy={restrictionPolicy(restrictions.remote_access)}
+        />
+      )}
+      {restrictions?.containment && !enforcedTypes.includes("containment") && (
+        <EffectiveRestrictionNotice
+          restriction={restrictions.containment}
+          policy={restrictionPolicy(restrictions.containment)}
+        />
+      )}
+      {restrictions?.peripheral_control && !enforcedTypes.includes("peripheral_control") && (
+        <EffectiveRestrictionNotice
+          restriction={restrictions.peripheral_control}
+          policy={restrictionPolicy(restrictions.peripheral_control)}
+        />
+      )}
 
       {/* Enforced feature cards — only features a real assigned policy wins. */}
       {enforcedTypes.length > 0 && (
@@ -509,7 +595,7 @@ export default function DeviceEffectiveConfigTab({
                   value: ringLinked
                     ? t("deviceEffectiveConfigTab.patchApproval.byRing")
                     : t("deviceEffectiveConfigTab.patchApproval.manualOnly"),
-                }));
+                }), t);
 
             return (
               <div
@@ -563,7 +649,7 @@ export default function DeviceEffectiveConfigTab({
                     <ul className="space-y-0.5 text-xs text-muted-foreground">
                       {settings.map((s) => (
                         <li key={s.label}>
-                          <span className="capitalize">{s.label}</span>
+                          <span>{s.label}</span>
                           {": "}
                           <span>{s.value}</span>
                         </li>
@@ -573,18 +659,31 @@ export default function DeviceEffectiveConfigTab({
                 )}
 
                 {isContainment && (
-                  <EffectiveContainmentSummary inlineSettings={feature.inlineSettings} />
+                  <EffectiveContainmentSummary
+                    inlineSettings={containmentShown(feature.inlineSettings, restrictions?.containment)}
+                  />
+                )}
+                {isContainment && restrictions?.containment && (
+                  <EffectiveRestrictionNotice
+                    restriction={restrictions.containment}
+                    policy={restrictionPolicy(restrictions.containment)}
+                  />
+                )}
+                {ft === "remote_access" && restrictions?.remote_access && (
+                  <EffectiveRestrictionNotice
+                    restriction={restrictions.remote_access}
+                    policy={restrictionPolicy(restrictions.remote_access)}
+                  />
+                )}
+                {ft === "peripheral_control" && restrictions?.peripheral_control && (
+                  <EffectiveRestrictionNotice
+                    restriction={restrictions.peripheral_control}
+                    policy={restrictionPolicy(restrictions.peripheral_control)}
+                  />
                 )}
 
                 {/* Feature policy reference */}
-                {feature.featurePolicyId && (
-                  <p className="mt-2 text-xs text-muted-foreground">
-                    {t("deviceEffectiveConfigTab.linkedPolicy")}{" "}
-                    <span className="font-mono text-xs">
-                      {feature.featurePolicyId.slice(0, 8)}...
-                    </span>
-                  </p>
-                )}
+                {feature.featurePolicyId && <LinkedItem featureType={ft} id={feature.featurePolicyId} />}
               </div>
             );
           })}

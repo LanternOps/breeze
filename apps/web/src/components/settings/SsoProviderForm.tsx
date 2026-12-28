@@ -10,7 +10,10 @@ import { ConfirmDialog } from '../shared/ConfirmDialog';
 
 const createSsoProviderSchema = (t: TFunction) => z.object({
   name: z.string().min(1, t('ssoProviderForm.providerNameIsRequired')),
-  type: z.enum(['oidc', 'saml']),
+  // New providers are created with OpenID Connect only (the API rejects 'saml'
+  // on create), and a provider's type cannot be changed. The page omits `type`
+  // from edit PATCHes, so a legacy SAML row stays editable.
+  type: z.literal('oidc'),
   // Ownership axis (#2183, mirrors software policies #2126): 'partner' = a
   // partner-wide provider used for technician login. Surfaced on create only,
   // for partner-scope users (showOwnerScope); the server derives the partner
@@ -36,7 +39,8 @@ const createSsoProviderSchema = (t: TFunction) => z.object({
   // `amr: phr` in the id_token) as satisfying MFA-gated routes. Off by default — the API
   // schemas (createProviderSchema/updateProviderSchema) already mark it
   // optional and default it to false; this mirrors that on the client.
-  trustsIdpMfa: z.boolean()
+  trustsIdpMfa: z.boolean(),
+  stepUpAcr: z.string().trim().max(255).optional()
 });
 
 export type SsoProviderFormValues = z.infer<ReturnType<typeof createSsoProviderSchema>>;
@@ -212,6 +216,7 @@ export default function SsoProviderForm({
       allowedDomains: '',
       enforceSSO: false,
       trustsIdpMfa: false,
+      stepUpAcr: '',
       ownerScope: initialOwnerScope,
       ...defaultValues
     }
@@ -652,6 +657,21 @@ export default function SsoProviderForm({
             </div>
           </label>
 
+          <div className="space-y-2">
+            <label htmlFor="provider-step-up-acr" className="text-sm font-medium">
+              {t('ssoProviderForm.stepUpAcrLabel')}
+            </label>
+            <input
+              id="provider-step-up-acr"
+              data-testid="provider-step-up-acr"
+              className="h-10 w-full rounded-md border bg-background px-3 text-sm"
+              maxLength={255}
+              {...register('stepUpAcr')}
+            />
+            <p className="text-xs text-muted-foreground">{t('ssoProviderForm.stepUpAcrHelp')}</p>
+            {errors.stepUpAcr && <p className="text-xs text-destructive">{errors.stepUpAcr.message}</p>}
+          </div>
+
           {enforceSSO && (
             <div className="rounded-md border border-amber-200 bg-amber-50 p-4 dark:border-amber-800 dark:bg-amber-950">
               <div className="flex gap-3">
@@ -680,26 +700,28 @@ export default function SsoProviderForm({
 
       {/* Form Actions */}
       <div className="flex flex-col gap-3 border-t pt-6 sm:flex-row sm:justify-between">
-        <button
-          type="button"
-          onClick={onTestConnection}
-          disabled={testingConnection}
-          className="flex h-11 w-full items-center justify-center gap-2 rounded-md border bg-background text-sm font-medium text-foreground transition hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto sm:px-6"
-        >
-          {testingConnection ? (
-            <>
-              <div className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
-              {t('ssoProviderForm.testing')}</>
-          ) : (
-            <>
-              <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-              </svg>
-              {t('ssoProviderForm.testConnection')}</>
-          )}
-        </button>
+        {onTestConnection && (
+          <button
+            type="button"
+            onClick={onTestConnection}
+            disabled={testingConnection}
+            className="flex h-11 w-full items-center justify-center gap-2 rounded-md border bg-background text-sm font-medium text-foreground transition hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto sm:px-6"
+          >
+            {testingConnection ? (
+              <>
+                <div className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
+                {t('ssoProviderForm.testing')}</>
+            ) : (
+              <>
+                <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                </svg>
+                {t('ssoProviderForm.testConnection')}</>
+            )}
+          </button>
+        )}
 
-        <div className="flex flex-col gap-3 sm:flex-row">
+        <div className="flex flex-col gap-3 sm:ml-auto sm:flex-row">
           <button
             type="button"
             onClick={onCancel}

@@ -82,6 +82,7 @@ import {
 // from the intent-release path AND from the fix-watch worker, and pulling the
 // barrel would force every partial-mock unit test of those paths to stub the
 // entire schema surface.
+import { actionIntents } from '../../db/schema/actionIntents';
 import { aiAgentGraduation } from '../../db/schema/aiAgentGraduation';
 import { aiAgentRuns, aiAgents } from '../../db/schema/aiAgents';
 import { organizations } from '../../db/schema/orgs';
@@ -224,6 +225,22 @@ export async function demoteSupervisedKey(
       const stored = normalizeAgentPolicy(orgRow);
       const current = stored.actAssets.supervisedActionKeys ?? [];
       if (!current.includes(opKey)) return { revoked: false, orgAgentId: orgRow.id };
+
+      // #12956 W03b (wave map C12): an attempt Wisp's own policy authorised
+      // (no person approved it) belongs to the Wisp lane, whose authority is
+      // its promotion (`wisp_operation_promotions`). The ordinary lane is
+      // never written from it: not on its attempted failure (the release
+      // worker) and not on its recurrence (the fix watch). Its `failed` /
+      // `recurred` evidence is recorded by the caller as before. A
+      // person-approved Wisp attempt is unchanged.
+      if (intentId) {
+        const [origin] = await database
+          .select({ triggerKind: actionIntents.triggerKind, decidedVia: actionIntents.decidedVia })
+          .from(actionIntents)
+          .where(and(eq(actionIntents.id, intentId), eq(actionIntents.orgId, orgId)))
+          .limit(1);
+        if (origin?.triggerKind === 'wisp_assessment' && origin.decidedVia === 'policy') return NOTHING_TO_REVOKE;
+      }
 
       const demotedAt = new Date();
       // ONLY `act_assets` and `updated_at`. Not `enabled`, not `mode`, not

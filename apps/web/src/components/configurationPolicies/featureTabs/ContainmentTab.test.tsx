@@ -420,7 +420,7 @@ describe('ContainmentTab', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: /reset to parent/i }));
     fireEvent.click(screen.getByTestId('feature-tab-revert-confirm'));
-    await waitFor(() => expect(m.remove).toHaveBeenCalledWith('own-link'));
+    await waitFor(() => expect(m.remove).toHaveBeenCalledWith('own-link', { toParent: true }));
     await waitFor(() => expect(m.changed).toHaveBeenCalledWith(null, 'containment'));
   });
 

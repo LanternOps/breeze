@@ -589,3 +589,433 @@ describe('ChatController — draft & templates', () => {
     expect(controller.getState().draft).toBe('Summarize this sheet.\n\nThen list outliers.');
   });
 });
+
+describe('ChatController — write policy follows the session', () => {
+  const allowAuto = { sessionId: 'sess-1', writeMode: 'readwrite' as const, writeApproval: 'allow_auto' as const };
+  const ask = { sessionId: 'sess-2', writeMode: 'readwrite' as const, writeApproval: 'ask' as const };
+  const history = (writeApproval?: 'ask' | 'allow_auto') => ({
+    session: {
+      id: 'past-1', status: 'active', title: null, workbookName: null, model: 'm', turnCount: 0,
+      totalInputTokens: 0, totalOutputTokens: 0, totalCostCents: 0, createdAt: '', lastActivityAt: null,
+    },
+    messages: [],
+    ...(writeApproval ? { writeApproval } : {}),
+  });
+
+  it('clears Auto-apply when the next session comes back with the Ask policy (no pane reload)', async () => {
+    const createSession = vi.fn().mockResolvedValueOnce(allowAuto).mockResolvedValueOnce(ask);
+    const execute = vi.fn(async () => ({ written: true }));
+    const host = fakeHost({ toolExecutors: { write_range: execute }, mutatingTools: new Set(['write_range']) });
+    const api = stubApi({ createSession });
+    const controller = new ChatController({ api, host, captureContext: async () => undefined });
+
+    await controller.send('first');
+    controller.setAutoApply(true);
+    expect(controller.approvals.isAutoApply()).toBe(true);
+
+    // The org switches to Ask; the user starts a new chat in the same pane.
+    controller.startNewSession();
+    await controller.send('second');
+
+    expect(controller.getState().writeApproval).toBe('ask');
+    expect(controller.approvals.isAutoApply()).toBe(false);
+    expect(controller.getState().autoApply).toBe(false);
+
+    // A write in the new session waits for a click instead of running.
+    controller.handleEvent({
+      type: 'tool_request', toolUseId: 'tu-new', toolName: 'write_range', input: { address: 'A1' }, mutating: true,
+    });
+    await vi.waitFor(() => expect(controller.approvals.getPending()).toHaveLength(1));
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it('keeps Auto-apply when the next session still allows it', async () => {
+    const createSession = vi.fn().mockResolvedValue(allowAuto);
+    const controller = new ChatController({ api: stubApi({ createSession }), host: fakeHost(), captureContext: async () => undefined });
+    await controller.send('first');
+    controller.setAutoApply(true);
+    controller.startNewSession();
+    await controller.send('second');
+    expect(controller.approvals.isAutoApply()).toBe(true);
+  });
+
+  it('clears Auto-apply when a resumed session reports the Ask policy', async () => {
+    const api = stubApi({
+      createSession: vi.fn(async () => allowAuto),
+      getSession: vi.fn(async () => history('ask')),
+    });
+    const controller = new ChatController({ api, host: fakeHost(), captureContext: async () => undefined });
+    await controller.send('first');
+    controller.setAutoApply(true);
+
+    await controller.resumeSession('past-1');
+
+    expect(controller.getState().writeApproval).toBe('ask');
+    expect(controller.approvals.isAutoApply()).toBe(false);
+  });
+
+  it('keeps Auto-apply on resume when the resumed session still allows it', async () => {
+    const api = stubApi({
+      createSession: vi.fn(async () => allowAuto),
+      getSession: vi.fn(async () => history('allow_auto')),
+    });
+    const controller = new ChatController({ api, host: fakeHost(), captureContext: async () => undefined });
+    await controller.send('first');
+    controller.setAutoApply(true);
+    await controller.resumeSession('past-1');
+    expect(controller.getState().writeApproval).toBe('allow_auto');
+    expect(controller.approvals.isAutoApply()).toBe(true);
+  });
+
+  it('falls back to Ask when the resumed session history cannot be read', async () => {
+    const api = stubApi({
+      createSession: vi.fn(async () => allowAuto),
+      getSession: vi.fn(async () => {
+        throw new Error('offline');
+      }),
+    });
+    const controller = new ChatController({ api, host: fakeHost(), captureContext: async () => undefined });
+    await controller.send('first');
+    controller.setAutoApply(true);
+    await controller.resumeSession('past-1');
+    expect(controller.getState().writeApproval).toBe('ask');
+    expect(controller.approvals.isAutoApply()).toBe(false);
+  });
+});
+
+describe('ChatController — pending cards belong to their session', () => {
+  function writeHost(execute: (input: Record<string, unknown>) => Promise<unknown>) {
+    return fakeHost({ toolExecutors: { write_range: execute }, mutatingTools: new Set(['write_range']) });
+  }
+
+  it('a card from the old session does nothing after New chat', async () => {
+    const execute = vi.fn(async () => ({ written: true }));
+    const api = stubApi();
+    const controller = new ChatController({ api, host: writeHost(execute), captureContext: async () => undefined });
+    await controller.send('first');
+    controller.handleEvent({
+      type: 'tool_request', toolUseId: 'tu-old', toolName: 'write_range', input: { address: 'A1' }, mutating: true,
+    });
+    await vi.waitFor(() => expect(controller.approvals.getPending()).toHaveLength(1));
+
+    controller.startNewSession();
+    expect(controller.approvals.getPending()).toHaveLength(0);
+
+    await controller.send('second');
+    await controller.approvals.apply('tu-old');
+    expect(execute).not.toHaveBeenCalled();
+    expect(api.postToolResult).not.toHaveBeenCalled();
+  });
+
+  it('a card from the old session does nothing after Resume', async () => {
+    const execute = vi.fn(async () => ({ written: true }));
+    const api = stubApi();
+    const controller = new ChatController({ api, host: writeHost(execute), captureContext: async () => undefined });
+    await controller.send('first');
+    controller.handleEvent({
+      type: 'tool_request', toolUseId: 'tu-old', toolName: 'write_range', input: { address: 'A1' }, mutating: true,
+    });
+    await vi.waitFor(() => expect(controller.approvals.getPending()).toHaveLength(1));
+
+    await controller.resumeSession('past-1');
+    expect(controller.approvals.getPending()).toHaveLength(0);
+    await controller.approvals.apply('tu-old');
+    expect(execute).not.toHaveBeenCalled();
+    expect(api.postToolResult).not.toHaveBeenCalled();
+  });
+
+  it('a card still being prepared when New chat is pressed never appears', async () => {
+    let releasePreview!: () => void;
+    const previewGate = new Promise<void>((r) => {
+      releasePreview = r;
+    });
+    const execute = vi.fn(async () => ({ written: true }));
+    const host = fakeHost({
+      toolExecutors: { write_range: execute },
+      mutatingTools: new Set(['write_range']),
+      buildPreview: async (toolName: string) => {
+        await previewGate;
+        return { kind: 'summary' as const, toolName, target: 'A1', description: 'write' };
+      },
+    });
+    const api = stubApi();
+    const controller = new ChatController({ api, host, captureContext: async () => undefined });
+    await controller.send('first');
+    controller.handleEvent({
+      type: 'tool_request', toolUseId: 'tu-slow', toolName: 'write_range', input: { address: 'A1' }, mutating: true,
+    });
+    controller.startNewSession();
+    releasePreview();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(controller.approvals.getPending()).toHaveLength(0);
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it('cards in the current session still apply (honest path)', async () => {
+    const execute = vi.fn(async () => ({ written: true }));
+    const api = stubApi();
+    const controller = new ChatController({ api, host: writeHost(execute), captureContext: async () => undefined });
+    await controller.send('first');
+    controller.handleEvent({
+      type: 'tool_request', toolUseId: 'tu-1', toolName: 'write_range', input: { address: 'A1' }, mutating: true,
+    });
+    await vi.waitFor(() => expect(controller.approvals.getPending()).toHaveLength(1));
+    await controller.approvals.apply('tu-1');
+    expect(execute).toHaveBeenCalledTimes(1);
+    expect(api.postToolResult).toHaveBeenCalledWith('sess-1', expect.objectContaining({ toolUseId: 'tu-1', status: 'success' }));
+  });
+});
+
+describe('ChatController — a policy change reaches an open conversation', () => {
+  const allowAuto = { sessionId: 'sess-1', writeMode: 'readwrite' as const, writeApproval: 'allow_auto' as const };
+  const history = (writeApproval: 'ask' | 'allow_auto') => ({
+    session: {
+      id: 'sess-1', status: 'active', title: null, workbookName: null, model: 'm', turnCount: 0,
+      totalInputTokens: 0, totalOutputTokens: 0, totalCostCents: 0, createdAt: '', lastActivityAt: null,
+    },
+    messages: [],
+    writeApproval,
+  });
+  function writeHost(execute: (input: Record<string, unknown>) => Promise<unknown>, extra: Partial<HostAdapter> = {}) {
+    return fakeHost({ toolExecutors: { write_range: execute }, mutatingTools: new Set(['write_range']), ...extra });
+  }
+  const write = (toolUseId: string, writeApproval?: 'ask' | 'allow_auto') => ({
+    type: 'tool_request' as const,
+    toolUseId,
+    toolName: 'write_range',
+    input: { address: 'A1' },
+    mutating: true,
+    ...(writeApproval ? { writeApproval } : {}),
+  });
+
+  it('a tool request carrying Ask switches Auto-apply off, shows a card instead of writing, and tells the user once', async () => {
+    const execute = vi.fn(async () => ({ written: true }));
+    const api = stubApi({ createSession: vi.fn(async () => allowAuto) });
+    const controller = new ChatController({ api, host: writeHost(execute), captureContext: async () => undefined });
+    await controller.send('first');
+    controller.setAutoApply(true);
+
+    controller.handleEvent(write('tu-1', 'ask'));
+    await vi.waitFor(() => expect(controller.approvals.getPending()).toHaveLength(1));
+    expect(execute).not.toHaveBeenCalled();
+    expect(controller.approvals.isAutoApply()).toBe(false);
+    expect(controller.getState()).toMatchObject({ writeApproval: 'ask', autoApply: false });
+    expect(controller.getState().banner).toMatchObject({ kind: 'notice' });
+    expect(controller.getState().banner?.text).toMatch(/approv/i);
+
+    // Once: the next request under the same policy does not raise it again.
+    controller.dismissBanner();
+    controller.handleEvent(write('tu-2', 'ask'));
+    await vi.waitFor(() => expect(controller.approvals.getPending()).toHaveLength(2));
+    expect(controller.getState().banner).toBeNull();
+  });
+
+  it('the turn\'s start carrying Ask switches Auto-apply off before the first write of the turn', async () => {
+    const sendMessage = vi
+      .fn()
+      .mockResolvedValueOnce({ accepted: true, writeApproval: 'allow_auto' })
+      .mockResolvedValueOnce({ accepted: true, writeApproval: 'ask' });
+    const api = stubApi({ createSession: vi.fn(async () => allowAuto), sendMessage });
+    const controller = new ChatController({ api, host: fakeHost(), captureContext: async () => undefined });
+    await controller.send('first');
+    controller.setAutoApply(true);
+    controller.handleEvent({ type: 'turn_complete', usage: null });
+
+    await controller.send('second');
+    expect(controller.approvals.isAutoApply()).toBe(false);
+    expect(controller.getState().writeApproval).toBe('ask');
+    expect(controller.getState().banner).toMatchObject({ kind: 'notice' });
+  });
+
+  it('a write accepted under Auto that has not run yet when Ask arrives is not run', async () => {
+    let release!: () => void;
+    const checking = new Promise<void>((r) => {
+      release = r;
+    });
+    const execute = vi.fn(async () => ({ written: true }));
+    const host = writeHost(execute, {
+      buildPreview: async (toolName: string) => ({
+        kind: 'summary' as const,
+        toolName,
+        target: 'A1',
+        description: 'write',
+        targetCheck: async () => {
+          await checking;
+          return null;
+        },
+      }),
+    });
+    const api = stubApi({ createSession: vi.fn(async () => allowAuto) });
+    const controller = new ChatController({ api, host, captureContext: async () => undefined });
+    await controller.send('first');
+    controller.setAutoApply(true);
+
+    controller.handleEvent(write('tu-auto', 'allow_auto'));
+    await new Promise((r) => setTimeout(r, 0));
+    controller.handleEvent(write('tu-next', 'ask'));
+    release();
+    await vi.waitFor(() =>
+      expect(api.postToolResult).toHaveBeenCalledWith('sess-1', expect.objectContaining({ toolUseId: 'tu-auto', status: 'error' })),
+    );
+    expect(execute).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(controller.approvals.getPending().map((p) => p.toolUseId)).toEqual(['tu-next']));
+  });
+
+  it('a write request that carries no write policy is treated as Ask: Auto-apply goes off and a card is shown', async () => {
+    const execute = vi.fn(async () => ({ written: true }));
+    const api = stubApi({ createSession: vi.fn(async () => allowAuto) });
+    const controller = new ChatController({ api, host: writeHost(execute), captureContext: async () => undefined });
+    await controller.send('first');
+    controller.setAutoApply(true);
+
+    controller.handleEvent(write('tu-bare'));
+    await vi.waitFor(() => expect(controller.approvals.getPending()).toHaveLength(1));
+    expect(execute).not.toHaveBeenCalled();
+    expect(controller.approvals.isAutoApply()).toBe(false);
+    expect(controller.getState()).toMatchObject({ writeApproval: 'ask', autoApply: false });
+  });
+
+  it('a read request that carries no write policy leaves Auto-apply as it was', async () => {
+    const read = vi.fn(async () => ({ cells: [[1]] }));
+    const api = stubApi({ createSession: vi.fn(async () => allowAuto) });
+    const host = fakeHost({
+      toolExecutors: { read_range: read, write_range: vi.fn() },
+      mutatingTools: new Set(['write_range']),
+    });
+    const controller = new ChatController({ api, host, captureContext: async () => undefined });
+    await controller.send('first');
+    controller.setAutoApply(true);
+
+    controller.handleEvent({ type: 'tool_request', toolUseId: 'tu-read', toolName: 'read_range', input: {}, mutating: false });
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+    expect(controller.approvals.isAutoApply()).toBe(true);
+    expect(controller.getState().writeApproval).toBe('allow_auto');
+  });
+
+  it('a tool request carrying allow_auto keeps Auto-apply on and writes without a card (honest path)', async () => {
+    const execute = vi.fn(async () => ({ written: true }));
+    const api = stubApi({ createSession: vi.fn(async () => allowAuto) });
+    const controller = new ChatController({ api, host: writeHost(execute), captureContext: async () => undefined });
+    await controller.send('first');
+    controller.setAutoApply(true);
+    controller.handleEvent(write('tu-ok', 'allow_auto'));
+    await vi.waitFor(() => expect(execute).toHaveBeenCalledTimes(1));
+    expect(controller.approvals.isAutoApply()).toBe(true);
+    expect(controller.getState().banner).toBeNull();
+  });
+
+  it('a reconnect whose history reports Ask turns Auto-apply off', async () => {
+    let callbacks!: StreamCallbacks;
+    const api = stubApi({
+      createSession: vi.fn(async () => allowAuto),
+      getSession: vi.fn(async () => history('ask')),
+      streamEvents: vi.fn((_id: string, cb: StreamCallbacks) => {
+        callbacks = cb;
+        cb.onOpen?.();
+        return { stop: vi.fn() };
+      }),
+    });
+    const controller = new ChatController({ api, host: fakeHost(), captureContext: async () => undefined });
+    await controller.send('first');
+    controller.setAutoApply(true);
+
+    await callbacks.onReconnect?.();
+
+    expect(api.getSession).toHaveBeenCalledWith('sess-1');
+    expect(controller.approvals.isAutoApply()).toBe(false);
+    expect(controller.getState()).toMatchObject({ writeApproval: 'ask', autoApply: false });
+  });
+
+  it('a reconnect whose history still allows Auto keeps it on (honest path)', async () => {
+    let callbacks!: StreamCallbacks;
+    const api = stubApi({
+      createSession: vi.fn(async () => allowAuto),
+      getSession: vi.fn(async () => history('allow_auto')),
+      streamEvents: vi.fn((_id: string, cb: StreamCallbacks) => {
+        callbacks = cb;
+        cb.onOpen?.();
+        return { stop: vi.fn() };
+      }),
+    });
+    const controller = new ChatController({ api, host: fakeHost(), captureContext: async () => undefined });
+    await controller.send('first');
+    controller.setAutoApply(true);
+    await callbacks.onReconnect?.();
+    expect(controller.approvals.isAutoApply()).toBe(true);
+  });
+});
+
+describe('ChatController — an automatic write running when the conversation changes', () => {
+  it('posts nothing and raises no banner in the new chat', async () => {
+    let finish!: () => void;
+    const gate = new Promise<void>((r) => {
+      finish = r;
+    });
+    const execute = vi.fn(async () => {
+      await gate;
+      return { written: true };
+    });
+    const host = fakeHost({ toolExecutors: { write_range: execute }, mutatingTools: new Set(['write_range']) });
+    const api = stubApi({
+      createSession: vi.fn(async () => ({ sessionId: 'sess-1', writeMode: 'readwrite' as const, writeApproval: 'allow_auto' as const })),
+    });
+    const controller = new ChatController({ api, host, captureContext: async () => undefined });
+    await controller.send('first');
+    controller.setAutoApply(true);
+    controller.handleEvent({
+      type: 'tool_request', toolUseId: 'tu-run', toolName: 'write_range', input: { address: 'A1' }, mutating: true, writeApproval: 'allow_auto',
+    });
+    await vi.waitFor(() => expect(execute).toHaveBeenCalledTimes(1));
+
+    controller.startNewSession();
+    finish();
+    await new Promise((r) => setTimeout(r, 0));
+
+    expect(api.postToolResult).not.toHaveBeenCalled();
+    expect(controller.getState().banner).toBeNull();
+  });
+});
+
+describe('ChatController — a card refused because its target moved', () => {
+  const moved = (toolName: string) => ({
+    kind: 'summary' as const,
+    toolName,
+    target: 'selection',
+    description: 'Insert',
+    targetCheck: async () => 'The selection changed since this change was proposed.',
+  });
+
+  it('tells the user why on Apply, not only the model', async () => {
+    const execute = vi.fn(async () => ({ written: true }));
+    const host = fakeHost({ toolExecutors: { write_range: execute }, mutatingTools: new Set(['write_range']), buildPreview: async (t: string) => moved(t) });
+    const api = stubApi();
+    const controller = new ChatController({ api, host, captureContext: async () => undefined });
+    await controller.send('first');
+    controller.handleEvent({
+      type: 'tool_request', toolUseId: 'tu-m', toolName: 'write_range', input: { address: 'A1' }, mutating: true,
+    });
+    await vi.waitFor(() => expect(controller.approvals.getPending()).toHaveLength(1));
+    await controller.approvals.apply('tu-m');
+
+    expect(execute).not.toHaveBeenCalled();
+    expect(controller.getState().banner).toMatchObject({ kind: 'notice' });
+    expect(controller.getState().banner?.text).toMatch(/not applied/i);
+    expect(controller.getState().banner?.text).toContain('The selection changed since this change was proposed.');
+  });
+
+  it('tells the user why under Auto-apply too', async () => {
+    const execute = vi.fn(async () => ({ written: true }));
+    const host = fakeHost({ toolExecutors: { write_range: execute }, mutatingTools: new Set(['write_range']), buildPreview: async (t: string) => moved(t) });
+    const api = stubApi({
+      createSession: vi.fn(async () => ({ sessionId: 'sess-1', writeMode: 'readwrite' as const, writeApproval: 'allow_auto' as const })),
+    });
+    const controller = new ChatController({ api, host, captureContext: async () => undefined });
+    await controller.send('first');
+    controller.setAutoApply(true);
+    controller.handleEvent({
+      type: 'tool_request', toolUseId: 'tu-ma', toolName: 'write_range', input: { address: 'A1' }, mutating: true, writeApproval: 'allow_auto',
+    });
+    await vi.waitFor(() => expect(controller.getState().banner).toMatchObject({ kind: 'notice' }));
+    expect(controller.getState().banner?.text).toContain('The selection changed since this change was proposed.');
+  });
+});

@@ -18,7 +18,10 @@ vi.mock('../services/partnerGroupEvaluation', () => ({
   listPartnerGroupEvaluationOrgIds: mocks.page,
   evaluatePartnerGroupForOrg: mocks.evaluate,
 }));
-vi.mock('../services/groupMembership', () => ({ evaluateGroupMembership: mocks.orgEvaluate }));
+// Org groups the sweep finds are evaluated through the org-group evaluation
+// path: the group's row lock, the evaluation and its stamp, then the groups
+// that reference it (orgGroupEvaluationJobs.ts).
+vi.mock('./orgGroupEvaluationJobs', () => ({ processOrgGroupEvaluation: mocks.orgEvaluate }));
 vi.mock('../services/redis', () => ({ getBullMQConnection: () => ({}) }));
 vi.mock('./workerObservability', () => ({ attachWorkerObservability: vi.fn() }));
 vi.mock('bullmq', () => ({
@@ -44,6 +47,13 @@ function selectRows(rows: unknown[]) {
   mocks.select.mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where }) });
   return where;
 }
+/** The finalize's read of the group's row under its lock. */
+function lockedRows(rows: unknown[]) {
+  const forLock = vi.fn().mockResolvedValue(rows);
+  mocks.select.mockReturnValueOnce({ from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ for: forLock }) }) });
+  return forLock;
+}
+const settledRow = { filterConditions: null, filterFieldsUsed: [], reviewSettledRevision: 3 };
 function finalizeRows(rows: unknown[]) {
   const where = vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue(rows) });
   const set = vi.fn().mockReturnValue({ where });
@@ -75,6 +85,7 @@ describe('partner group evaluation jobs', () => {
     selectRows([group]);
     mocks.page.mockResolvedValueOnce(['org-c']);
     mocks.evaluate.mockResolvedValueOnce({ orgId: 'org-c', ok: false, status: 'failed', added: 0, removed: 0, matched: 0, filterMs: 500 });
+    lockedRows([settledRow]);
     const set = finalizeRows([{ id: group.id }]);
     if (!first.next) throw new Error('missing continuation');
     const last = await processPartnerGroupEvaluation(first.next, { enqueue, pageSize: 2, now: clock });
@@ -88,6 +99,7 @@ describe('partner group evaluation jobs', () => {
   it('finalize on a stale revision enqueues a fresh head job and never lowers evaluated_revision', async () => {
     selectRows([group]);
     mocks.page.mockResolvedValueOnce([]);
+    lockedRows([]);
     const set = finalizeRows([]);
     const enqueue = vi.fn();
     const result = await processPartnerGroupEvaluation(data({ revision: 3 }), { enqueue, now: clock });
@@ -99,12 +111,33 @@ describe('partner group evaluation jobs', () => {
   it('finalize UPDATE guards filter_revision with the evaluated revision parameter', async () => {
     selectRows([group]);
     mocks.page.mockResolvedValueOnce([]);
+    lockedRows([settledRow]);
     const set = finalizeRows([{ id: group.id }]);
     await processPartnerGroupEvaluation(data({ revision: 3 }), { enqueue: vi.fn(), now: clock });
     const where = set.mock.results[0]?.value.where;
     const query = new PgDialect().sqlToQuery(where.mock.calls[0]?.[0]);
     expect(query.sql).toMatch(/"filter_revision" = \$2/);
     expect(query.params).toEqual(['group', 3]);
+  });
+
+  it('finalize narrows the stored list out of review only for a revision a save settled', async () => {
+    const osRule = { operator: 'AND', conditions: [{ field: 'osType', operator: 'equals', value: 'linux' }] };
+    const union = { filterConditions: osRule, filterFieldsUsed: ['hostname', 'osType'] };
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    for (const [settled, narrowed] of [[3, true], [2, false], [null, false]] as const) {
+      selectRows([{ ...group, filterConditions: osRule }]);
+      mocks.page.mockResolvedValueOnce([]);
+      const forLock = lockedRows([{ ...union, reviewSettledRevision: settled }]);
+      const set = finalizeRows([{ id: group.id }]);
+      expect((await processPartnerGroupEvaluation(data({ revision: 3 }), { enqueue: vi.fn(), now: clock })).status).toBe('finalized');
+      expect(forLock).toHaveBeenCalledWith('no key update');
+      const update = set.mock.calls[0]?.[0];
+      if (narrowed) expect(update.filterFieldsUsed).toEqual(['osType']);
+      else expect(update).not.toHaveProperty('filterFieldsUsed');
+    }
+    // Both kept lists are the same group and revision: logged once.
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
   });
 
   it('stops before page discovery when the revision is already superseded', async () => {
@@ -222,13 +255,14 @@ describe('partner group evaluation jobs', () => {
     expect(await runPartnerGroupSweep({ enqueue, random: () => 0.5, now: clock })).toEqual({ partnerGroups: 2, orgGroups: 2 });
     expect(enqueue).toHaveBeenCalledTimes(2);
     expect(enqueue).toHaveBeenNthCalledWith(1, expect.objectContaining({ groupId: 'g1', revision: null }), expect.objectContaining({ delayMs: 450000 }));
-    expect(mocks.orgEvaluate.mock.calls).toEqual([['o1'], ['o2']]);
+    expect(mocks.orgEvaluate.mock.calls).toEqual([
+      [{ groupId: 'o1', reason: 'periodic_sweep' }], [{ groupId: 'o2', reason: 'periodic_sweep' }],
+    ]);
     const dialect = new PgDialect();
     expect(dialect.sqlToQuery(partnerWhere.mock.calls[0]?.[0]).sql).toMatch(/partner_id.*is not null/i);
     const orgSQL = dialect.sqlToQuery(orgWhere.mock.calls[0]?.[0]);
     expect(orgSQL.sql).toMatch(/unnest.*filter_fields_used/i);
     expect(orgSQL.sql).toMatch(/software\.%/);
-    expect(mocks.outside).toHaveBeenCalled();
     error.mockRestore();
   });
   it('collects enqueue and org-group failures, finishes the sweep, and rejects for retry', async () => {

@@ -46,6 +46,9 @@ const PINNED_EFFECT_DIGEST_REQUIRED_ACTIONS: ReadonlySet<string> = new Set([
   'manage_ai_agent_schedules:delete',
   'manage_fleet_designs:apply',
   'manage_fleet_designs:rollback',
+  // #8959 W7 (OD-6): an AI removal of an application is approved for the exact device list the approver saw; a
+  // release whose list differs, or that has no pin, runs nothing.
+  'manage_software_inventory:remove',
 ]);
 
 export function requiresPinnedEffectDigest(toolName: string, args?: Record<string, unknown> | null): boolean {

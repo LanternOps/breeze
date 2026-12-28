@@ -1206,6 +1206,42 @@ describe('latestPortalHardwareLifecycleRun', () => {
     const dto = await latestPortalHardwareLifecycleRun(ORG_ID, 'UTC');
     expect(dto.enableSelfService).toBe(false);
   });
+
+  // Owner decision 2026-12-04: the customer portal does not show the Storage
+  // section (#13090). Read-side, so portal-generated and MSP-generated runs of
+  // the portal definition are both covered and old runs need nothing.
+  it('leaves the Storage section out of the summary and keeps every other key', async () => {
+    const summary = {
+      org: { id: ORG_ID, name: 'Org A' },
+      generatedAt: '2026-12-03T12:00:00.000Z',
+      replaceAgeYears: 4,
+      computers: { total: 1 },
+      otherEquipmentCount: 0,
+      rows: [{ id: 'd1' }],
+      other: [],
+      recommendations: ['Plan replacements.'],
+      storage: { forecastsComputedFor: '2026-12-03', within90: [], within180: [], fastestGrowers: [], totals: { within90: 0, within180: 0, fastestGrowers: 0 }, gatheringCount: 2 },
+    };
+    state.selected.mockReset()
+      .mockResolvedValueOnce([{ enableLifecycle: true }])
+      .mockResolvedValueOnce([{ id: RUN_ID, result: { summary }, completedAt: new Date('2026-12-03T12:00:00.000Z') }]);
+
+    const dto = await latestPortalHardwareLifecycleRun(ORG_ID, 'UTC');
+
+    expect(dto.summary).not.toHaveProperty('storage');
+    const { storage: _storage, ...rest } = summary;
+    expect(dto.summary).toEqual(rest);
+  });
+
+  it('passes an old run without a Storage section through unchanged', async () => {
+    const summary = { generatedAt: '2026-09-02T18:00:00.000Z', rows: [], recommendations: ['x'] };
+    state.selected.mockReset()
+      .mockResolvedValueOnce([{ enableLifecycle: true }])
+      .mockResolvedValueOnce([{ id: RUN_ID, result: { summary }, completedAt: new Date('2026-09-02T18:00:00.000Z') }]);
+
+    const dto = await latestPortalHardwareLifecycleRun(ORG_ID, 'UTC');
+    expect(dto.summary).toEqual(summary);
+  });
 });
 
 describe('listPortalRuns', () => {
@@ -1323,7 +1359,18 @@ describe('portal run rendering', () => {
     }]);
     await renderRunCsv(RUN_ID, ORG_ID);
     // Label maps live in the shared serializer (reportRunCsv.test.ts).
-    expect(state.rowsToCsv).toHaveBeenCalledWith('ticket_sla_performance', [{ priority: 'high' }]);
+    expect(state.rowsToCsv).toHaveBeenCalledWith('ticket_sla_performance', [{ priority: 'high' }], []);
+  });
+
+  it('names the device groups that a run is limited to, as the staff download does', async () => {
+    state.selected.mockResolvedValue([{
+      id: RUN_ID,
+      type: 'device_inventory',
+      result: { rows: [{ hostname: 'WS-01' }], deviceGroups: [{ id: 'g1', name: 'Servers' }] },
+      completedAt: new Date('2026-09-02T12:00:00.000Z'),
+    }]);
+    await renderRunCsv(RUN_ID, ORG_ID);
+    expect(state.rowsToCsv).toHaveBeenCalledWith('device_inventory', [{ hostname: 'WS-01' }], ['Device groups: Servers']);
   });
 
   it('renders a stored run as PDF with the requested timezone', async () => {
@@ -1356,6 +1403,46 @@ describe('portal run rendering', () => {
       .toBeLessThan(state.buildReportPdf.mock.invocationCallOrder[0]!);
   });
 
+  it('renders a hardware_lifecycle run without its Storage section; every other key intact', async () => {
+    const summary = {
+      generatedAt: '2026-12-03T12:00:00.000Z',
+      rows: [{ id: 'd1' }],
+      other: [],
+      recommendations: ['Plan replacements.'],
+      storage: { forecastsComputedFor: '2026-12-03', within90: [], within180: [], fastestGrowers: [], totals: { within90: 0, within180: 0, fastestGrowers: 0 }, gatheringCount: 1 },
+    };
+    state.selected.mockResolvedValue([{
+      id: RUN_ID,
+      type: 'hardware_lifecycle',
+      result: { rows: [{ id: 'd1' }], summary },
+      completedAt: new Date('2026-12-03T12:00:00.000Z'),
+    }]);
+    state.buildReportPdf.mockReturnValue({ output: vi.fn(() => Uint8Array.from([1]).buffer) });
+
+    await renderRunPdf(RUN_ID, ORG_ID, 'UTC');
+
+    const passed = state.buildReportPdf.mock.calls[0]![1] as { summary: Record<string, unknown> };
+    expect(passed.summary).not.toHaveProperty('storage');
+    const { storage: _storage, ...rest } = summary;
+    expect(passed.summary).toEqual(rest);
+  });
+
+  it('passes another report type\'s summary unchanged, even one carrying a storage key', async () => {
+    const summary = { deviceCount: 12, storage: { anything: true } };
+    state.selected.mockResolvedValue([{
+      id: RUN_ID,
+      type: 'security_compliance_posture',
+      result: { rows: [], summary },
+      completedAt: new Date('2026-12-03T12:00:00.000Z'),
+    }]);
+    state.buildReportPdf.mockReturnValue({ output: vi.fn(() => Uint8Array.from([1]).buffer) });
+
+    await renderRunPdf(RUN_ID, ORG_ID, 'UTC');
+
+    const passed = state.buildReportPdf.mock.calls[0]![1] as { summary: unknown };
+    expect(passed.summary).toBe(summary);
+  });
+
   it('renders tabular stored results as CSV', async () => {
     const rows = [{ hostname: 'device-1' }];
     state.selected.mockResolvedValue([{
@@ -1369,7 +1456,7 @@ describe('portal run rendering', () => {
     await expect(renderRunCsv(RUN_ID, ORG_ID)).resolves.toBe(
       'hostname\ndevice-1',
     );
-    expect(state.rowsToCsv).toHaveBeenCalledWith('security_compliance_posture', rows);
+    expect(state.rowsToCsv).toHaveBeenCalledWith('security_compliance_posture', rows, []);
   });
 
   it('keeps raw keys for a report type with no CSV labels', async () => {
@@ -1383,7 +1470,7 @@ describe('portal run rendering', () => {
     state.rowsToCsv.mockReturnValue('hostname\ndevice-1');
 
     await renderRunCsv(RUN_ID, ORG_ID);
-    expect(state.rowsToCsv).toHaveBeenCalledWith('hardware_lifecycle', rows);
+    expect(state.rowsToCsv).toHaveBeenCalledWith('hardware_lifecycle', rows, []);
   });
 
   it('uses a typed conflict error when a run has no tabular result', async () => {

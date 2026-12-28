@@ -1,11 +1,14 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth, AuthSessionExpiredError } from '../../stores/auth';
 import { Dialog } from '../shared/Dialog';
 import LinkSubscriptionPicker from '../integrations/LinkSubscriptionPicker';
+import ReadFailed from '../shared/ReadFailed';
 import { formatNumber } from '@/lib/i18n/format';
 import '@/lib/i18n';
 import { useStableT } from '@/lib/i18n/useStableT';
+
+const PAGE_SIZE = 100;
 
 interface Pax8Subscription {
   id: string;
@@ -58,26 +61,54 @@ export default function ContractPax8Drawer({ open, orgId, integrationId, onClose
   // (#3632); JSX keeps the plain `t` so rendered text still re-translates.
   const stableT = useStableT(t);
   const [subs, setSubs] = useState<Pax8Subscription[] | null>(null);
+  const [total, setTotal] = useState<number | null>(null);
+  const [page, setPage] = useState(1);
   const [error, setError] = useState<string | null>(null);
+  const [moreFailed, setMoreFailed] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [picked, setPicked] = useState<Pax8Subscription | null>(null);
+  // An answer for another opening of the dialog, or another organization, is dropped.
+  const session = useRef(0);
+
+  const readPage = useCallback(async (n: number) => {
+    const mine = session.current;
+    const current = () => mine === session.current;
+    const fail = () => {
+      if (!current()) return;
+      if (n > 1) { setMoreFailed(true); return; }
+      setError(stableT('contracts.contractPax8Drawer.errors.loadSubscriptions'));
+      setSubs([]);
+    };
+    if (n > 1) { setLoadingMore(true); setMoreFailed(false); }
+    try {
+      const res = await fetchWithAuth(`/pax8/subscriptions?orgId=${encodeURIComponent(orgId)}&limit=${PAGE_SIZE}&page=${n}`);
+      if (!res.ok) { fail(); return; }
+      const body = (await res.json().catch(() => null)) as { data?: Pax8Subscription[]; pagination?: { total?: number } } | null;
+      if (!current()) return;
+      if (!Array.isArray(body?.data)) { fail(); return; }
+      const rows = body.data;
+      // A sync between two pages can move a row onto the next one: keep it once.
+      setSubs((prev) => (n === 1 || !prev ? rows : [...prev, ...rows.filter((r) => !prev.some((p) => p.id === r.id))]));
+      // An empty page ends the list, whatever the count says.
+      setTotal(rows.length === 0 ? null : body.pagination?.total ?? null);
+      setPage(n);
+    } catch (err) {
+      // A thrown fetch (network failure) must fail loud, not strand the drawer on
+      // "Loading subscriptions…" forever. Auth expiry self-redirects, so skip it.
+      if (err instanceof AuthSessionExpiredError) return;
+      fail();
+    } finally {
+      if (n > 1 && current()) setLoadingMore(false);
+    }
+  }, [orgId, stableT]);
 
   useEffect(() => {
-    if (!open) { setSubs(null); setError(null); setPicked(null); return; }
-    void (async () => {
-      try {
-        const res = await fetchWithAuth(`/pax8/subscriptions?orgId=${encodeURIComponent(orgId)}&limit=100`);
-        if (!res.ok) { setError(stableT('contracts.contractPax8Drawer.errors.loadSubscriptions')); setSubs([]); return; }
-        const body = (await res.json().catch(() => null)) as { data?: Pax8Subscription[] } | null;
-        setSubs(body?.data ?? []);
-      } catch (err) {
-        // A thrown fetch (network failure) must fail loud, not strand the drawer on
-        // "Loading subscriptions…" forever. Auth expiry self-redirects, so skip it.
-        if (err instanceof AuthSessionExpiredError) return;
-        setError(stableT('contracts.contractPax8Drawer.errors.loadSubscriptions'));
-        setSubs([]);
-      }
-    })();
-  }, [open, orgId, stableT]);
+    session.current += 1;
+    setSubs(null); setTotal(null); setPage(1); setError(null); setMoreFailed(false); setLoadingMore(false); setPicked(null);
+    if (open) void readPage(1);
+    return () => { session.current += 1; };
+  }, [open, readPage]);
+  const hasMore = subs !== null && total !== null && subs.length < total;
 
   const onDone = useCallback(() => { onLinked(); onClose(); }, [onLinked, onClose]);
 
@@ -131,6 +162,7 @@ export default function ContractPax8Drawer({ open, orgId, integrationId, onClose
               {t('contracts.contractPax8Drawer.empty')}
             </p>
           ) : (
+            <>
             <ul className="divide-y rounded-md border" data-testid="contract-pax8-list">
               {subs.map((s) => (
                 <li key={s.id} className="flex items-center justify-between gap-3 px-3 py-2.5">
@@ -156,6 +188,32 @@ export default function ContractPax8Drawer({ open, orgId, integrationId, onClose
                 </li>
               ))}
             </ul>
+            {hasMore && (
+              <div className="mt-3 space-y-2">
+                <div className="flex items-center justify-between gap-3">
+                  <p className="text-xs text-muted-foreground" data-testid="contract-pax8-shown">
+                    {t('invoiceDetail.devices.showing', { shown: formatNumber(subs.length), total: formatNumber(total) })}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => void readPage(page + 1)}
+                    disabled={loadingMore}
+                    className="inline-flex h-8 shrink-0 items-center rounded-md border px-3 text-xs font-medium hover:bg-muted disabled:opacity-50"
+                    data-testid="contract-pax8-more"
+                  >
+                    {t('contracts.hourBlock.history.loadMore')}
+                  </button>
+                </div>
+                {moreFailed && (
+                  <ReadFailed
+                    message={t('contracts.contractPax8Drawer.errors.loadMore')}
+                    onRetry={() => readPage(page + 1)}
+                    testId="contract-pax8-more-error"
+                  />
+                )}
+              </div>
+            )}
+            </>
           )}
         </div>
       </div>

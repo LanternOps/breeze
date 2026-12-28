@@ -6,12 +6,18 @@ import { fetchWithAuth } from '../../stores/auth';
 // orgStore calls registerOrgIdProvider at module scope, and useOrgScope pulls
 // orgStore in, so the mock has to expose it or the whole suite fails to import.
 // Same shape as the sibling DeploymentWizard.preselect.test.tsx.
+// Fleet mode (#13183) reads the account store and claims; these suites run as an organization user.
+vi.mock('./fleetDeployment/useFleetDeploymentMode', () => ({ useFleetDeploymentMode: () => ({ eligible: false, active: false }) }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   registerOrgIdProvider: vi.fn(),
   useAuthStore: { getState: () => ({ tokens: null }) },
 }));
-vi.mock('../filters/DeviceTargetSelector', () => ({ DeviceTargetSelector: () => null }));
+vi.mock('../filters/DeviceTargetSelector', () => ({
+  DeviceTargetSelector: (props: { executionTarget?: boolean }) => (
+    <span data-testid="target-selector-stub" data-execution-target={String(!!props.executionTarget)} />
+  ),
+}));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 const fetchMock = vi.mocked(fetchWithAuth);
 
@@ -150,6 +156,38 @@ describe('DeploymentWizard — package-manager deploys', () => {
       expect(body.deploymentType).toBe('install');
       expect(body.targetIds).toEqual([WIN_DEVICE]);
     });
+  });
+
+  it('passes on the notes a saved deployment answers with', async () => {
+    const { showToast } = await import('../shared/Toast');
+    mountWizard([WINGET_METHOD], [WIN_DEVICE]);
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (url === '/software/deployments' && init?.method === 'POST') {
+        return Promise.resolve(ok({ data: { id: 'dep-78' }, warnings: ['Group note one.', 7, 'Group note two.'] }));
+      }
+      return Promise.resolve(makeRoute([WINGET_METHOD])(url));
+    });
+    await waitForLoad();
+    await screen.findByRole('radio', { name: /Latest \(recommended\)/ });
+    for (let i = 0; i < 3; i++) fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create Deployment' }));
+
+    await waitFor(() =>
+      expect(showToast).toHaveBeenCalledWith({
+        type: 'warning',
+        message: 'Saved. Notes from the server: Group note one. Group note two.',
+        duration: 0,
+      }),
+    );
+  });
+
+  it('tells the advanced target selector that its groups are run on', async () => {
+    mountWizard([WINGET_METHOD], [WIN_DEVICE]);
+    await waitForLoad();
+    await screen.findByRole('radio', { name: /Latest \(recommended\)/ });
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    fireEvent.click(screen.getByRole('button', { name: /Advanced/ }));
+    expect(screen.getByTestId('target-selector-stub')).toHaveAttribute('data-execution-target', 'true');
   });
 
   it('posts versionMode exact with the typed requestedVersion', async () => {

@@ -5,6 +5,8 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -239,6 +241,47 @@ func TestSendPromptRefusesUngrantedKind(t *testing.T) {
 	env := recvPrompt(t, client)
 	if env.Type != ipc.TypePromptShow {
 		t.Fatalf("client got %s, want prompt_show", env.Type)
+	}
+}
+
+func TestBrandingSyncMatchesRendererIdentityVersion(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "packages", "shared", "src", "fixtures", "prompt-host", "v3", "branding_sync.tray_icon.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var body ipc.PromptBrandingSync
+	if err := json.Unmarshal(raw, &body); err != nil {
+		t.Fatal(err)
+	}
+	for _, version := range []int{0, 1, 2, 3, 4} {
+		t.Run(strconv.Itoa(version), func(t *testing.T) {
+			key := "assist-user-1"
+			b, session, client := newPromptBroker(t, key, ipc.HelperRoleAssist, "notice.info@1")
+			auth := promptAuth(ipc.HelperRoleAssist, 1, "notice.info@1")
+			if err := json.Unmarshal([]byte(`{"promptIdentityProtocolVersion":`+strconv.Itoa(version)+`}`), &auth); err != nil {
+				t.Fatal(err)
+			}
+			applyAuthAdvertisements(session, ipc.HelperRoleAssist, auth)
+			if err := b.SendPrompt(key, ipc.TypePromptBrandingSync, "", body); err != nil {
+				t.Fatal(err)
+			}
+			var want, got map[string]any
+			if err := json.Unmarshal(raw, &want); err != nil {
+				t.Fatal(err)
+			}
+			if version < 3 {
+				delete(want, "trayIcon")
+			}
+			if version < 2 {
+				delete(want, "support")
+			}
+			if err := json.Unmarshal(recvPrompt(t, client).Payload, &got); err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("renderer version %d received %+v, want %+v", version, got, want)
+			}
+		})
 	}
 }
 

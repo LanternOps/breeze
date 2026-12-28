@@ -13,8 +13,9 @@
  *  - a `failIntent` call is `not_dispatched` exactly when it does not pass
  *    `executed: true` (a stop before the tool ran), and `indeterminate`
  *    exactly when it does (the tool ran or may have run);
- *  - `failIntent`'s own terminal write and both of `releaseApprovedIntent`'s
- *    pass a `wispDispatch` in the patch;
+ *  - `failIntent`'s own terminal write, `releaseApprovedIntent`'s and those
+ *    of its tail `completeReleasedIntent` (#12956 W03b: shared with the
+ *    unattended delivery) pass a `wispDispatch` in the patch;
  *  - the pause back to `approved` (kill, inactive grant, unavailable ceiling)
  *    is a `transitionIntent` call and writes no disposition.
  *
@@ -59,6 +60,8 @@ const FAIL_INTENT_CALLS: Record<string, Entry> = {
   'releaseApprovedIntent::approver_required': { disposition: 'not_dispatched', count: 1 },
   'releaseApprovedIntent::actor_invalid': { disposition: 'not_dispatched', count: 1 },
   'releaseApprovedIntent::rbac_denied': { disposition: 'not_dispatched', count: 1 },
+  // Feature maturity registry: the tool's feature is hidden; refused before any dispatch.
+  'releaseApprovedIntent::tool_unavailable': { disposition: 'not_dispatched', count: 1 },
   'releaseApprovedIntent::digest_required': { disposition: 'not_dispatched', count: 1 },
   'releaseApprovedIntent::digest_check_failed': { disposition: 'not_dispatched', count: 1 },
   'releaseApprovedIntent::content_changed': { disposition: 'not_dispatched', count: 1 },
@@ -78,10 +81,13 @@ const FAIL_INTENT_CALLS: Record<string, Entry> = {
 const TERMINALIZE_CALLS: Record<string, Entry> = {
   'failIntent::failed': { disposition: 'from failIntent options.executed (wispDispatch in the patch)', count: 1 },
   'releaseInvokedFlowIntent::completed': { disposition: 'never a Wisp intent: an invoked-flow release', count: 1 },
-  // The returned-error write, and the write for a device-command report that
-  // arrived before the dispatch threw (the report decides, whatever followed it).
-  'releaseApprovedIntent::failed': { disposition: 'from the classifier (wispDispatch in the patch)', count: 2 },
-  'releaseApprovedIntent::completed': { disposition: 'from the classifier (wispDispatch in the patch)', count: 1 },
+  // The write for a device-command report that arrived before the dispatch
+  // threw (the report decides, whatever followed it).
+  'releaseApprovedIntent::failed': { disposition: 'from the classifier (wispDispatch in the patch)', count: 1 },
+  // #12956 W03b: the release's tail, extracted so the unattended delivery ends
+  // an attempt the same way: the returned-error write and the completion.
+  'completeReleasedIntent::failed': { disposition: 'from the classifier (wispDispatch in the patch)', count: 1 },
+  'completeReleasedIntent::completed': { disposition: 'from the classifier (wispDispatch in the patch)', count: 1 },
   // #12956 W02 Task 7 (plan D6): the stale-approval refusal of a Wisp restart
   // (wisp_service_running / wisp_service_unconfirmed), written in the claim
   // transaction before anything is sent.
@@ -186,7 +192,8 @@ describe('intentReleaseWorker — every terminal write records a Wisp dispositio
   it('the returned-error write stamps no executedAt for a not_dispatched Wisp attempt (no evidence, no demotion)', () => {
     // `executedAt` is what earns `failed` evidence and demotes a supervised key
     // (`isAttemptedTerminal`); a command that never left the server earns neither.
-    const sites = callsTo(sf, ['terminalizeIntent']).filter((s) => s.key === 'releaseApprovedIntent::failed');
+    const sites = callsTo(sf, ['terminalizeIntent'])
+      .filter((s) => s.key === 'releaseApprovedIntent::failed' || s.key === 'completeReleasedIntent::failed');
     expect(sites, 'the returned-error and reported-before-throw terminal writes').toHaveLength(2);
     expect(sites.map((s) => s.args[2]!.getText(sf).replace(/\s+/g, ' ').match(/executedAt: [^,]+,/)?.[0]).sort()).toEqual([
       'executedAt: returnedErrorExecutedAt(reported.disposition),',

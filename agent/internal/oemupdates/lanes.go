@@ -89,5 +89,6 @@ func systemDellHost() dellHost {
 			}
 			return out
 		},
+		installers: newSystemInstallers(),
 	}
 }

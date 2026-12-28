@@ -20,7 +20,17 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 // `open`: transactions opened by the runner / system context and not yet
 // committed. The send must observe 0.
 const txState = vi.hoisted(() => ({ open: 0 }));
+const preparedWhileOpen = vi.hoisted(() => [] as number[]);
 const events = vi.hoisted(() => [] as Array<{ kind: 'create' | 'send'; deviceId: string; open: number }>);
+
+// #13624 — the requester-authority gate reads the database in its own context.
+// This suite covers the rest of the pipeline, so every requester holds authority
+// (the gate has its own tests: scriptRequesterAuthority.test.ts).
+vi.mock('./scriptRequesterAuthority', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./scriptRequesterAuthority')>()),
+  findDevicesOutsideRequesterScriptAuthority: vi.fn(async () => new Set<string>()),
+  devicesOutsideRequesterScriptAuthority: vi.fn(async () => new Set<string>()),
+}));
 
 vi.mock('../db', () => ({
   db: {
@@ -48,6 +58,15 @@ vi.mock('./tenantVariableResolution', () => ({
 }));
 
 vi.mock('./sentry', () => ({ captureException: vi.fn() }));
+
+// #15416: the reads dispatch needs before the creation phase. Covered in
+// scriptDispatchPreparation.test.ts; here only the hand-over matters.
+vi.mock('./scriptDispatchPreparation', () => ({
+  prepareScriptDispatches: vi.fn(async (_run: unknown, devices: ReadonlyArray<{ id: string }>) => {
+    preparedWhileOpen.push(txState.open);
+    return new Map(devices.map((device) => [device.id, { ok: true, facts: { device } }]));
+  }),
+}));
 
 vi.mock('./scriptDispatch', () => ({
   dispatchScriptToDevice: vi.fn(),
@@ -381,5 +400,19 @@ describe('executeScriptOnDevices — commit before send (#7103)', () => {
     ]);
     expect(error).toHaveBeenCalledWith('[scriptExecution] failed to record a delivery outcome', expect.anything());
     error.mockRestore();
+  });
+
+  // #15416: the creation phase holds locks on every device it has written a row for.
+  it('prepares every dispatch with no transaction open, and hands each device its own preparation', async () => {
+    vi.mocked(db.select)
+      .mockReturnValueOnce(scriptSelectChain([script]) as any)
+      .mockReturnValueOnce(devicesSelectChain([device('d1'), device('d2')]) as any);
+    preparedWhileOpen.length = 0;
+    await executeScriptOnDevices({ scriptId: 'script-1', deviceIds: ['d1', 'd2'], auth, runInDbContext });
+    expect(preparedWhileOpen).toEqual([0]);
+    for (const [input] of vi.mocked(dispatchScriptToDevice).mock.calls) {
+      expect(input.preparation).toMatchObject({ ok: true, facts: { device: { id: input.device.id } } });
+    }
+    expect(vi.mocked(dispatchScriptToDevice).mock.calls.map(([input]) => input.device.id)).toEqual(['d1', 'd2']);
   });
 });

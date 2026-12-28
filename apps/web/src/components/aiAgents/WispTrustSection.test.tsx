@@ -18,6 +18,8 @@ vi.mock('@/lib/permissions', () => ({
 vi.mock('@/lib/authScope', () => ({
   useJwtClaims: () => ({ status: 'resolved', claims: { scope: viewer.scope, orgId: null, partnerId: null } }),
 }));
+const wispServer = vi.hoisted(() => ({ state: 'on' as 'loading' | 'on' | 'off' | 'error' }));
+vi.mock('@/lib/wispVisibility', () => ({ useWispServerState: () => wispServer.state }));
 const mint = vi.hoisted(() => ({ mintStepUpGrant: vi.fn() }));
 vi.mock('@/lib/mfaStepUp', async (importOriginal) => ({ ...(await importOriginal<object>()), mintStepUpGrant: mint.mintStepUpGrant }));
 
@@ -66,6 +68,7 @@ beforeEach(() => {
   org.currentOrgId = ORG;
   viewer.canWrite = true;
   viewer.scope = 'organization';
+  wispServer.state = 'on';
   let page = 0;
   route = {
     report: () => json(200, { data: report() }),
@@ -75,6 +78,7 @@ beforeEach(() => {
   fetchMock.mockImplementation(async (url, init) => {
     const u = String(url);
     if ((init as RequestInit | undefined)?.method === 'POST') return route.ack();
+    if (u.startsWith('/wisp/grants')) return json(404, { error: 'not found' });
     if (u.startsWith('/ai/agents/wisp-trust/suspensions')) {
       if (!u.includes('cursor=')) page = 0;
       const next = route.pages[Math.min(page, route.pages.length - 1)];
@@ -115,6 +119,31 @@ const fillAndConfirm = async (reason = '  Checked the spooler logs  ', code = '1
 };
 
 describe('WispTrustSection: the report', () => {
+  it('does not ask for grants when the server has Wisp off, and still reads the report (#13579)', async () => {
+    wispServer.state = 'off';
+    await mount();
+    expect(gets('/wisp/grants')).toHaveLength(0);
+    expect(gets('/ai/agents/wisp-trust?')).toHaveLength(1);
+  });
+
+  it('still asks for grants when the availability answer failed (error)', async () => {
+    wispServer.state = 'error';
+    await mount();
+    expect(gets('/wisp/grants').length).toBeGreaterThan(0);
+  });
+
+  it('asks nothing until the availability answer arrives', async () => {
+    wispServer.state = 'loading';
+    render(<WispTrustSection window={30} />);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('asks for grants when the server has Wisp on', async () => {
+    await mount();
+    expect(gets('/wisp/grants').length).toBeGreaterThan(0);
+  });
+
   it('asks for a single organization when none is chosen, and reads nothing', async () => {
     org.currentOrgId = null;
     render(<WispTrustSection window={30} />);
@@ -403,6 +432,19 @@ describe('WispTrustSection: acknowledging failures', () => {
     expect(JSON.parse(String((init as RequestInit).body))).toEqual({
       orgId: ORG, opKey: RESTART, attempts: shown, reason: 'Checked the spooler logs', stepUpGrantId: 'grant-1',
     });
+  });
+
+  it('W03b: an unconfirmed attempt is acknowledged from the list with kind unconfirmed, and the regenerated response is read', async () => {
+    const ack = await import('@/lib/__fixtures__/wispTrust/acknowledge-200.json');
+    route.pages = [() => json(200, { data: { items: [attempt(1, { kind: 'unconfirmed' })], next: null } })];
+    route.ack = () => json(200, { data: { ...ack.default.body.data, acknowledged: [id(1)] } });
+    await mount();
+    await openAck();
+    await fillAndConfirm();
+    const shown = [{ intentId: id(1), kind: 'unconfirmed', adverseAt: attempt(1).adverseAt }];
+    expect(mint.mintStepUpGrant.mock.calls[0][0].resource).toEqual({ orgId: ORG, opKey: RESTART, attempts: shown, reason: 'Checked the spooler logs' });
+    expect(JSON.parse(String((posts()[0][1] as RequestInit).body))).toMatchObject({ attempts: shown, stepUpGrantId: 'grant-1' });
+    expect(await screen.findByTestId('wisp-trust-ack-notice')).toBeInTheDocument();
   });
 
   it('acknowledging one kind of fix sends only its own attempts and key', async () => {

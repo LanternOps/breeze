@@ -26,6 +26,7 @@ import {
   type M365ConsentSessionProfile,
   type VerifiedConsentIdentity,
 } from './consentSessionService';
+import { consentInitiatorHoldsAuthorityInTransaction } from './consentInitiatorAuthority';
 import {
   buildMicrosoftIdentityAuthorizationUrl,
   buildMicrosoftTenantAdminConsentUrl,
@@ -132,17 +133,23 @@ export type ConnectionLifecycleErrorCode =
   | 'stale_attempt'
   | 'tenant_already_bound'
   | 'tenant_mismatch'
-  | 'manifest_current';
+  | 'manifest_current'
+  /** The user who started consent no longer holds the authority to finish it. */
+  | 'initiator_not_authorized';
 
 export class ConnectionLifecycleError extends Error {
-  constructor(readonly code: ConnectionLifecycleErrorCode) {
+  constructor(
+    readonly code: ConnectionLifecycleErrorCode,
+    /** The Breeze user the refused step acted as, when one is known (audit attribution). */
+    readonly actorId?: string,
+  ) {
     super(code);
     this.name = 'ConnectionLifecycleError';
   }
 }
 
-function lifecycleError(code: ConnectionLifecycleErrorCode): ConnectionLifecycleError {
-  return new ConnectionLifecycleError(code);
+function lifecycleError(code: ConnectionLifecycleErrorCode, actorId?: string): ConnectionLifecycleError {
+  return new ConnectionLifecycleError(code, actorId);
 }
 
 function requiredGrants(
@@ -332,6 +339,12 @@ export interface StartedConsentFinalization<P extends M365ConnectionProfile = M3
 export interface ConsentFinalization {
   verifiedTenantId: string;
   result: RetestResult;
+  /**
+   * The user who started consent. Re-checked inside the binding transaction:
+   * the application proof runs remotely between beginConsentFinalization and
+   * the bind, and authority can be withdrawn in between.
+   */
+  actorId: string;
 }
 
 /** One connection still on an older permission manifest (partner re-consent view). */
@@ -790,6 +803,19 @@ export function createConnectionService<
     return EXECUTABLE_STATUSES.includes(status as typeof EXECUTABLE_STATUSES[number]);
   }
 
+  /**
+   * The consent callbacks carry no Breeze session: they act as the user
+   * recorded when consent started. Re-check that user live (active, still a
+   * member with organizations:write and org-wide reach) before minting the
+   * next phase or starting finalization. Runs in the caller's system
+   * transaction.
+   */
+  async function requireInitiatorAuthority(userId: string, orgId: string): Promise<void> {
+    if (!(await consentInitiatorHoldsAuthorityInTransaction({ userId, orgId }))) {
+      throw lifecycleError('initiator_not_authorized', userId);
+    }
+  }
+
   /** The status an attempt must hold while its consent flow is in flight. */
   function inFlightStatusAllowed(status: M365ConnectionStatus, purpose: M365ConsentPurpose): boolean {
     return purpose === 'upgrade' ? isExecutable(status) : status === 'pending-consent';
@@ -830,6 +856,7 @@ export function createConnectionService<
       } else if (locked.tenantId && locked.tenantId !== input.verified.tenantId) {
         throw lifecycleError('tenant_mismatch');
       }
+      await requireInitiatorAuthority(input.actorId, locked.orgId);
 
       const created = await insertVerifiedConsentSessionInTransaction({
         connectionId: locked.id,
@@ -1005,6 +1032,9 @@ export function createConnectionService<
       // The consumed row is the authority on which flow this is; the
       // callback's non-consuming lookup only routed us here.
       if (!inFlightStatusAllowed(input.attempt.status, purpose)) throw lifecycleError('stale_attempt');
+      // Both a first-time consent and an upgrade finish as the session's
+      // user; the throw rolls the consume back with everything else.
+      await requireInitiatorAuthority(session.userId, input.attempt.orgId);
 
       if (purpose === 'upgrade') {
         const rows = await db.select().from(m365Connections)
@@ -1090,6 +1120,9 @@ export function createConnectionService<
         }).where(attemptPredicate(input)).returning());
       }
 
+      // The throw rolls back with the transaction, so nothing is bound.
+      await requireInitiatorAuthority(finalization.actorId, input.orgId);
+
       const verifiedAt = new Date(result.verifiedAt);
       const common = {
         tenantId: verifiedTenantId,
@@ -1172,6 +1205,9 @@ export function createConnectionService<
       if (!isUsableObservation(result)) {
         return { connection: current, failureCode: 'grant_reconciliation_unavailable' };
       }
+      // Under the row lock, before the only write: the throw leaves the live
+      // connection exactly as it was.
+      await requireInitiatorAuthority(finalization.actorId, input.orgId);
 
       const verifiedAt = new Date(result.verifiedAt);
       const grantsVerifiedAt = new Date(result.grantsVerifiedAt);

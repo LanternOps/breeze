@@ -2,6 +2,7 @@ import * as SecureStore from 'expo-secure-store';
 import { getServerUrl } from './serverConfig';
 import { fetchWithAuthRefresh } from './authedFetch';
 import type { ScriptProposalDetailDto } from '../screens/approvals/scriptProposalCopy';
+import type { TicketReplyDetailDto } from '../screens/approvals/ticketReplyCopy';
 
 const FALLBACK_API_BASE_URL = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:3001';
 const PREFIX = '/api/v1/mobile/approvals';
@@ -52,6 +53,11 @@ export interface ApprovalRequest {
    * Optional: absent from older servers.
    */
   intentId?: string | null;
+  /**
+   * #14843: the devices an assistant software removal is pinned to, named for
+   * this reader. Null for every other approval; absent from older servers.
+   */
+  targetDeviceList?: ApprovalDeviceListData | null;
   status: ApprovalStatus;
   expiresAt: string;
   decidedAt: string | null;
@@ -70,6 +76,19 @@ export interface ApprovalRequest {
    */
   isRecursive: boolean;
   createdAt: string;
+}
+
+/**
+ * Mirrors `AiApprovalDeviceList` (packages/shared/src/types/ai.ts), declared
+ * here because this app takes no `@breeze/shared` dependency. `devices` holds
+ * only what the reader may see; `notViewable` and `notFound` count the rest.
+ */
+export interface ApprovalDeviceListData {
+  orgName: string | null;
+  devices: Array<{ id: string; displayName: string | null; hostname: string }>;
+  total: number;
+  notViewable: number;
+  notFound: number;
 }
 
 export type OperatorPlanProvider = 'breeze' | 'm365' | 'google';
@@ -104,6 +123,14 @@ export function isOperatorPlanApproval(
   return a.actionToolName === OPERATOR_PLAN_TOOL;
 }
 
+export const TICKET_REPLY_TOOL = 'ticket_ai_reply';
+
+export function isTicketReplyApproval(
+  a: Pick<ApprovalRequest, 'actionToolName'>,
+): boolean {
+  return a.actionToolName === TICKET_REPLY_TOOL;
+}
+
 async function authedFetch(
   path: string,
   init?: RequestInit,
@@ -128,6 +155,15 @@ export async function fetchPendingApprovals(): Promise<ApprovalRequest[]> {
   if (!res.ok) throw new Error(`Failed to fetch approvals: ${res.status}`);
   const json = await res.json();
   return json.approvals;
+}
+
+/** W07 (#4176): the exact reply text an AI reply card will publish. */
+export async function fetchTicketReplyDetail(approvalId: string): Promise<TicketReplyDetailDto> {
+  const res = await authedFetch(`${PREFIX}/${approvalId}/ticket-reply`);
+  if (res.status === 404) throw new Error('NOT_FOUND');
+  if (!res.ok) throw new Error(`Failed to fetch reply detail: ${res.status}`);
+  const json = await res.json();
+  return json.data as TicketReplyDetailDto;
 }
 
 export async function fetchApproval(id: string): Promise<ApprovalRequest> {
@@ -217,9 +253,17 @@ async function approveUnauthorizedCode(res: Response, sentReauth: boolean): Prom
  * Anything else keeps the generic `Approve failed: 403`.
  */
 async function approveForbiddenCode(res: Response, reauth: ReauthFactor | undefined): Promise<string> {
-  const data = (await res.json().catch(() => null)) as { error?: unknown; message?: unknown; code?: unknown } | null;
+  const data = (await res.json().catch(() => null)) as { error?: unknown; message?: unknown; code?: unknown; reason?: unknown } | null;
   if (data?.code === 'MFA_REQUIRED') return 'MFA_REQUIRED';
-  if (data?.error === 'step_up_required') return 'STEP_UP_REQUIRED';
+  if (data?.error === 'step_up_required') {
+    // #13278: `reason` is additive. A registered phone whose key the server
+    // does not trust for critical requests must not be told to register. An
+    // older server sends no reason, and an unknown reason stays generic.
+    if (data.reason === 'device_not_attested') return 'STEP_UP_DEVICE_NOT_ATTESTED';
+    // The server wants a hardware-key assertion made for this very request.
+    if (data.reason === 'fresh_mfa_required') return 'STEP_UP_FRESH_FACTOR_REQUIRED';
+    return 'STEP_UP_REQUIRED';
+  }
   // The code check's own refusal carries `code: 'mfa_method_not_permitted'`.
   // A server that predates that code sends `error` and `message` as the same
   // prose; decide refusals that carry a message pair it with a snake_case token.

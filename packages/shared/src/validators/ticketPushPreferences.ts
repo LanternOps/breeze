@@ -11,6 +11,7 @@ export type TicketSlaPushScope = z.infer<typeof ticketSlaPushScopeSchema>;
 
 export const ticketPushPreferencesSchema = z.object({
   assignedEnabled: z.boolean(),
+  repliesEnabled: z.boolean(),
   slaScope: ticketSlaPushScopeSchema,
 });
 export type TicketPushPreferences = z.infer<typeof ticketPushPreferencesSchema>;
@@ -18,13 +19,14 @@ export type TicketPushPreferences = z.infer<typeof ticketPushPreferencesSchema>;
 export const updateTicketPushPreferencesSchema = ticketPushPreferencesSchema
   .partial()
   .strict()
-  .refine((v) => v.assignedEnabled !== undefined || v.slaScope !== undefined, {
+  .refine((v) => v.assignedEnabled !== undefined || v.repliesEnabled !== undefined || v.slaScope !== undefined, {
     message: 'No settings provided',
   });
 export type UpdateTicketPushPreferences = z.infer<typeof updateTicketPushPreferencesSchema>;
 
 export const TICKET_PUSH_PREFERENCE_DEFAULTS: TicketPushPreferences = Object.freeze({
   assignedEnabled: true,
+  repliesEnabled: true,
   slaScope: 'owned',
 }) as TicketPushPreferences;
 
@@ -38,6 +40,10 @@ export function resolveTicketPushPrefs(
       typeof row?.assignedEnabled === 'boolean'
         ? row.assignedEnabled
         : TICKET_PUSH_PREFERENCE_DEFAULTS.assignedEnabled,
+    repliesEnabled:
+      typeof row?.repliesEnabled === 'boolean'
+        ? row.repliesEnabled
+        : TICKET_PUSH_PREFERENCE_DEFAULTS.repliesEnabled,
     slaScope: scopeParsed.success ? scopeParsed.data : TICKET_PUSH_PREFERENCE_DEFAULTS.slaScope,
   };
 }

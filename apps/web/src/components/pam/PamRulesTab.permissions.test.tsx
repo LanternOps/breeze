@@ -2,6 +2,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import PamRulesTab from './PamRulesTab';
 import { fetchWithAuth } from '../../stores/auth';
+import { useOrgStore } from '../../stores/orgStore';
 import type { PamRule } from './types';
 
 type Perm = { resource: string; action: string };
@@ -15,6 +16,7 @@ const state = vi.hoisted(() => ({ permissions: [] as Perm[] }));
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
+  registerOrgIdProvider: vi.fn(),
   useAuthStore: Object.assign(
     (selector: (s: { user: { permissions: Perm[] } }) => unknown) => selector({ user: { permissions: state.permissions } }),
     { getState: () => ({ tokens: null }) },
@@ -59,6 +61,7 @@ function installFetchRoutes(rules: PamRule[]) {
 beforeEach(() => {
   vi.clearAllMocks();
   state.permissions = [{ resource: 'devices', action: 'execute' }];
+  useOrgStore.setState({ currentOrgId: 'org-1', allOrgs: false });
 });
 
 describe('PamRulesTab — permission gating (pam:manage_policy)', () => {

@@ -53,6 +53,9 @@ var hiveLogSuffixes = []string{".LOG1", ".LOG2"}
 
 // CollectOptions carries per-run context into system-state collection.
 type CollectOptions struct {
+	// StagingDir is the parent for this collection, empty for the OS default.
+	StagingDir string
+
 	// ShadowPaths is the run's VSS session map (vss.VSSSession.ShadowPaths):
 	// volume ("C:") -> shadow-copy device root, with no trailing separator
 	// (`\\?\GLOBALROOT\Device\HarddiskVolumeShadowCopyN`). When it covers the

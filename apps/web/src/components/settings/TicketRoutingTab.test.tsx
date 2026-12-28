@@ -9,6 +9,7 @@ const { scopeState, claimsState, showToast } = vi.hoisted(() => ({
     isPartnerScope: true,
     defaultOwnerScope: 'organization' as 'organization' | 'partner',
     canManagePartnerWide: true,
+    canWriteTickets: true,
   },
   claimsState: { scope: 'partner' as 'partner' | 'organization', orgId: null as string | null },
   showToast: vi.fn(),
@@ -18,6 +19,9 @@ vi.mock('../../stores/auth', () => ({
   fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a),
   useAuthStore: (sel: (s: unknown) => unknown) =>
     sel({ user: { canManagePartnerWide: scopeState.canManagePartnerWide } }),
+}));
+vi.mock('../../lib/permissions', () => ({
+  usePermissions: () => ({ can: (resource: string, action: string) => `${resource}:${action}` !== 'tickets:write' || scopeState.canWriteTickets }),
 }));
 vi.mock('../../stores/orgStore', () => {
   const state = {
@@ -37,6 +41,7 @@ vi.mock('../../hooks/useDefaultOwnerScope', () => ({
 }));
 vi.mock('../../lib/authScope', () => ({
   getJwtClaims: () => ({ scope: claimsState.scope, orgId: claimsState.orgId, partnerId: 'p-1' }),
+  useJwtClaims: () => ({ status: 'resolved', claims: { scope: claimsState.scope, orgId: claimsState.orgId, partnerId: 'p-1' } }),
   loginPathWithNext: () => '/login',
 }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
@@ -161,6 +166,7 @@ beforeEach(async () => {
   scopeState.isPartnerScope = true;
   scopeState.defaultOwnerScope = 'organization';
   scopeState.canManagePartnerWide = true;
+  scopeState.canWriteTickets = true;
   claimsState.scope = 'partner';
   claimsState.orgId = null;
   rules = [ORG_A, ORG_B, ORG_NOACT, PARTNER_ALL, PARTNER_LIMITED];
@@ -261,9 +267,25 @@ describe('TicketRoutingTab — hash selection', () => {
     expect(window.location.hash).toBe('#routing/a1');
     const drawer = await screen.findByTestId('routing-rule-drawer');
     expect((within(drawer).getByTestId('routing-rule-name') as HTMLInputElement).value).toBe('Rule a1');
-    fireEvent.click(screen.getByTestId('routing-rule-close'));
+    fireEvent.click(screen.getByTestId('routing-rule-drawer-close'));
     expect(window.location.hash).toBe('#routing');
     await waitFor(() => expect(screen.queryByTestId('routing-rule-drawer')).not.toBeInTheDocument());
+  });
+
+  it('opens a rule over the page, and asks before it drops an edit', async () => {
+    render(<TicketRoutingTab />);
+    fireEvent.click(await screen.findByTestId('routing-rule-open-a1'));
+    const drawer = await screen.findByRole('dialog');
+    expect(drawer).toHaveAttribute('aria-modal', 'true');
+    fireEvent.change(within(drawer).getByTestId('routing-rule-name'), { target: { value: 'Half typed' } });
+
+    fireEvent.keyDown(drawer, { key: 'Escape' });
+    expect(screen.getByTestId('settings-discard-dialog')).toBeInTheDocument();
+    expect(within(drawer).getByTestId('routing-rule-name')).toHaveValue('Half typed');
+
+    fireEvent.click(screen.getByTestId('settings-discard-confirm'));
+    await waitFor(() => expect(screen.queryByTestId('routing-rule-drawer')).toBeNull());
+    expect(window.location.hash).toBe('#routing');
   });
 
   it('opens the drawer from a #routing/<id> deep link', async () => {
@@ -412,6 +434,32 @@ describe('TicketRoutingTab — drawer', () => {
 });
 
 describe('TicketRoutingTab — scope gating', () => {
+  it('without tickets:write the rules can be read, and every change is off with the reason', async () => {
+    scopeState.canWriteTickets = false;
+    window.location.hash = '#routing/new';
+    render(<TicketRoutingTab />);
+    await screen.findByTestId('routing-rule-row-a1');
+    expect(screen.queryByTestId('routing-rule-drawer')).toBeNull();
+    const reason = 'Changing routing rules requires permission to edit tickets. You have view-only access.';
+    for (const id of ['routing-rule-create', 'routing-rule-enabled-a1', 'routing-rule-drag-a1']) {
+      expect(screen.getByTestId(id)).toBeDisabled();
+      expect(screen.getByTestId(id)).toHaveAccessibleDescription(reason);
+    }
+    expect(screen.getByTestId('routing-rule-row-a1')).toHaveAttribute('draggable', 'false');
+    fireEvent.click(screen.getByTestId('routing-rule-open-a1'));
+    const drawer = await screen.findByTestId('routing-rule-drawer');
+    expect(within(drawer).getByTestId('routing-rule-name')).toBeDisabled();
+    expect(within(drawer).queryByTestId('routing-rule-save')).toBeNull();
+    expect(within(drawer).queryByTestId('routing-rule-delete')).toBeNull();
+  });
+
+  it('gives no reason to somebody who can change the rules', async () => {
+    render(<TicketRoutingTab />);
+    await screen.findByTestId('routing-rule-row-a1');
+    expect(screen.queryByTestId('routing-readonly')).toBeNull();
+    expect(screen.getByTestId('routing-rule-create')).toBeEnabled();
+  });
+
   it('partner scope shows the fallback assignee editor', async () => {
     render(<TicketRoutingTab />);
     expect(await screen.findByTestId('routing-fallback-assignee')).toBeInTheDocument();
@@ -573,5 +621,82 @@ describe('buildInboundPayload (the one serializer of ticketing.inbound)', () => 
       fullMessageReply: true,
       address: 'help@self.example.com',
     });
+  });
+});
+
+describe('TicketRoutingTab — a rule whose category is switched off', () => {
+  const OFF = { id: 'c-off', name: 'Printers', isActive: false };
+  const withCategories = (answer: () => Promise<Response>) => {
+    const base = fetchWithAuth.getMockImplementation()!;
+    fetchWithAuth.mockImplementation((url: string, init?: { method?: string }) =>
+      url === '/ticket-categories' ? answer() : base(url, init));
+  };
+  const openRule = async (over: Partial<TicketRoutingRule>) => {
+    rules = [rule({ id: 'a1', ...over }), ORG_B];
+    render(<TicketRoutingTab />);
+    fireEvent.click(await screen.findByTestId('routing-rule-open-a1'));
+    await screen.findByTestId('routing-rule-drawer');
+  };
+  const select = (which: 'match' | 'set') => screen.getByTestId<HTMLSelectElement>(`routing-rule-${which}-category`);
+  const shown = (which: 'match' | 'set') => select(which).selectedOptions[0]!.textContent;
+  const offered = (which: 'match' | 'set') => [...select(which).options].map((o) => o.textContent);
+
+  it('shows it by its name as switched off, in the condition and in the action, and offers only active ones elsewhere', async () => {
+    withCategories(() => Promise.resolve(res({ data: [{ id: 'c-1', name: 'Network', isActive: true }, OFF] })));
+    await openRule({ matchCategoryId: 'c-off', setCategoryId: 'c-1' });
+    await waitFor(() => expect(shown('match')).toBe('Printers (switched off)'));
+    expect(shown('set')).toBe('Network');
+    expect(offered('set')).toEqual(['No change', 'Network']);
+  });
+
+  it('says "Unavailable category" when it no longer exists', async () => {
+    await openRule({ setCategoryId: 'gone' });
+    await waitFor(() => expect(shown('set')).toBe('Unavailable category'));
+  });
+
+  it('saves another field without changing the category', async () => {
+    withCategories(() => Promise.resolve(res({ data: [OFF] })));
+    await openRule({ matchCategoryId: 'c-off', setCategoryId: 'gone' });
+    fireEvent.change(screen.getByTestId('routing-rule-name'), { target: { value: 'Renamed' } });
+    fireEvent.click(screen.getByTestId('routing-rule-save'));
+    await waitFor(() => expect(callsTo('/ticket-routing-rules/a1', 'PATCH')).toHaveLength(1));
+    expect(bodyOf(callsTo('/ticket-routing-rules/a1', 'PATCH')[0]!)).toMatchObject({
+      name: 'Renamed', matchCategoryId: 'c-off', setCategoryId: 'gone',
+    });
+  });
+
+  it('does not call a category unavailable that could not be read', async () => {
+    withCategories(() => Promise.resolve(res({ error: 'boom' }, 500)));
+    await openRule({ matchCategoryId: 'c-off' });
+    await screen.findByTestId('routing-lookups-error');
+    expect(shown('match')).toBe('Stored category, its name could not be read');
+    expect(screen.queryByTestId('routing-rule-category-a1')).not.toBeInTheDocument();
+  });
+
+  it('marks the rule in the list, once per category', async () => {
+    withCategories(() => Promise.resolve(res({ data: [{ id: 'c-1', name: 'Network', isActive: true }, OFF] })));
+    rules = [
+      rule({ id: 'a1', matchCategoryId: 'c-off', setCategoryId: 'c-off' }),
+      rule({ id: 'a2', matchCategoryId: 'c-1', setCategoryId: 'gone' }),
+      rule({ id: 'a3', matchCategoryId: 'c-1' }),
+    ];
+    render(<TicketRoutingTab />);
+    expect(await screen.findByTestId('routing-rule-category-a1')).toHaveTextContent(/^Category switched off: Printers$/);
+    expect(screen.getByTestId('routing-rule-category-a2')).toHaveTextContent('Unavailable category');
+    expect(screen.queryByTestId('routing-rule-category-a3')).not.toBeInTheDocument();
+  });
+
+  it('names it in the result of a test as well', async () => {
+    withCategories(() => Promise.resolve(res({ data: [OFF] })));
+    const base = fetchWithAuth.getMockImplementation()!;
+    fetchWithAuth.mockImplementation((url: string, init?: { method?: string }) =>
+      url === '/ticket-routing-rules/test'
+        ? Promise.resolve(res({ data: { ruleId: 'a1', ruleName: 'Rule a1', applied: { categoryId: 'c-off' }, skipped: [] } }))
+        : base(url, init));
+    render(<TicketRoutingTab />);
+    const panel = await screen.findByTestId('routing-test-panel');
+    fireEvent.change(within(panel).getByTestId('routing-test-subject'), { target: { value: 'Paper jam' } });
+    fireEvent.click(within(panel).getByTestId('routing-test-run'));
+    expect(await within(panel).findByTestId('routing-test-applied')).toHaveTextContent('Printers');
   });
 });

@@ -12,11 +12,19 @@ import {
   type ClientToolDeclaration,
 } from '../lib/workspaceChatTools';
 import { useWorkspaceStore } from './workspaceStore';
+import { useCapabilitiesStore } from '../shell/capabilitiesStore';
+import {
+  checkRequestProposal,
+  newProposalCard,
+  type ProposalCardState,
+} from '../assistant/requestProposal';
 
 interface ChatMessage {
   id: string;
-  role: 'user' | 'assistant' | 'tool_use' | 'tool_result';
+  role: 'user' | 'assistant' | 'tool_use' | 'tool_result' | 'request_proposal';
   content: string;
+  /** For `request_proposal`: the card in `proposals` shown at this place. */
+  proposalId?: string;
   toolName?: string;
   toolInput?: Record<string, unknown>;
   toolOutput?: unknown;
@@ -43,37 +51,7 @@ type ConnectionState =
   | 'connected'
   | 'error';
 
-export interface DeviceContext {
-  hostname: string;
-  displayName?: string;
-  status: string;
-  lastSeenAt?: string;
-  activeSessions?: Array<{ username: string; activityState?: string; idleMinutes?: number; sessionType: string }>;
-}
-
-/** W03 (#5612): the trimmed AI script proposal block that rides the
- *  `approval_required` event (server: services/scriptProposals/approvalSummary.ts). */
-export interface PendingApprovalScriptProposal {
-  proposalId: string;
-  goal: string;
-  summary: string;
-  riskTier: string;
-  findings: string[];
-  content: string;
-  strictHits: string[];
-}
-
-export interface PendingApproval {
-  executionId: string;
-  toolName: string;
-  input: Record<string, unknown>;
-  description: string;
-  deviceContext?: DeviceContext;
-  /** Present only when the approval is for an AI-authored script proposal. */
-  scriptProposal?: PendingApprovalScriptProposal;
-}
-
-interface ChatState {
+export interface ChatState {
   connectionState: ConnectionState;
   connectionError: string | null;
   agentConfig: AgentConfig | null;
@@ -84,17 +62,71 @@ interface ChatState {
   username: string | null;
   sessions: SessionSummary[];
   sessionsLoading: boolean;
-  pendingApproval: PendingApproval | null;
+  /** A step in this turn waits for approval from the IT team (the
+   *  `approval_required` stream event). Assist only says so; approving
+   *  happens in Breeze, not here. */
+  approvalNeeded: boolean;
   isFlagged: boolean;
+  /** An assistant route answered `403 assistant_off`: the policy turned the
+   *  assistant off. The tab says it isn't available, and the capabilities
+   *  store refreshes at once (and clears this when the assistant is on). */
+  assistantOff: boolean;
+  /** The per-person credential's state, as `usePrincipal` last reported it (#13240 W04). */
+  principalStatus: PrincipalStatus;
+  /** A personal route could not carry the per-person credential: the
+   *  assistant shows its reconnecting state instead of an error. */
+  principalBlocked: boolean;
+  /** The step that hit `principalBlocked`, run once when the credential is ready. */
+  pendingRetry: (() => Promise<void>) | null;
+  /** The assistant's request proposals in this chat, by proposal id (#13240 W07). */
+  proposals: Record<string, ProposalCardState>;
 
   initialize: () => Promise<void>;
+  /** Record the credential's state; on becoming ready, run the waiting step. */
+  principalChanged: (status: PrincipalStatus) => void;
+  /** Run the step that waited for the credential, if any (once). */
+  retryPersonal: () => void;
   sendMessage: (content: string) => Promise<void>;
   clearMessages: () => Promise<void>;
-  setUsername: (name: string) => void;
   loadSessions: () => Promise<void>;
   loadSession: (id: string) => Promise<void>;
-  approveExecution: (executionId: string, approved: boolean) => Promise<void>;
   flagSession: (reason?: string) => Promise<void>;
+}
+
+// ---------------------------------------------------------------------------
+// Per-person credential (#13240 W04)
+// ---------------------------------------------------------------------------
+
+export type PrincipalStatus = 'ready' | 'unavailable' | 'not_supported';
+
+/** What `helper_fetch` answers for a personal route it sent nothing on. */
+export const PRINCIPAL_UNAVAILABLE = 'principal_unavailable';
+
+/** A personal route was refused for want of the per-person credential. */
+class PrincipalNeeded extends Error {
+  constructor() {
+    super(PRINCIPAL_UNAVAILABLE);
+  }
+}
+
+function isPrincipalUnavailable(err: unknown): boolean {
+  if (err instanceof PrincipalNeeded) return true;
+  return (err instanceof Error ? err.message : String(err)) === PRINCIPAL_UNAVAILABLE;
+}
+
+/**
+ * A personal route's 401 means "reconnecting" when the server asked for the
+ * per-person credential, or refused the one Assist sent. Any other 401 keeps
+ * today's error handling.
+ */
+function needsPrincipal(status: number, body: string, principalStatus: PrincipalStatus): boolean {
+  if (status !== 401) return false;
+  if (principalStatus === 'ready') return true;
+  try {
+    return (JSON.parse(body) as { code?: unknown } | null)?.code === 'principal_required';
+  } catch {
+    return false;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -189,16 +221,23 @@ async function helperStreamRequest(
       }
     }) as unknown as () => void;
 
-    // Now make the request — listener is already active
-    const resp = (await invoke('helper_fetch', {
-      request: {
-        url,
-        method: options.method ?? 'GET',
-        headers: options.headers ?? {},
-        body: options.body,
-        stream: true,
-      },
-    })) as HelperFetchResponse;
+    // Now make the request — listener is already active. A refused request
+    // (for example principal_unavailable) drops the listener before rethrowing.
+    let resp: HelperFetchResponse;
+    try {
+      resp = (await invoke('helper_fetch', {
+        request: {
+          url,
+          method: options.method ?? 'GET',
+          headers: options.headers ?? {},
+          body: options.body,
+          stream: true,
+        },
+      })) as HelperFetchResponse;
+    } catch (err) {
+      if (unlisten) { unlisten(); unlisten = null; }
+      throw err;
+    }
 
     const isOk = resp.status >= 200 && resp.status < 300;
     streamId = resp.stream_id;
@@ -358,11 +397,51 @@ async function handleClientToolRequest(event: {
   }
 }
 
+/**
+ * The cards this window can show, declared on every chat turn: the API offers
+ * the request proposal tool only to a turn that declares `request_proposal`,
+ * which Assist does while requests are on for this person (the card's rule).
+ */
+function turnCapabilities(): { capabilities?: string[] } {
+  return useCapabilitiesStore.getState().server?.requests === 'on' ? { capabilities: ['request_proposal'] } : {};
+}
+
+/** Chats that already logged an ignored proposal (one content-free line per chat). */
+const proposalLogged = new Set<string>();
+
+function logIgnoredProposal(sessionId: string | null, reason: string): void {
+  const key = sessionId ?? '';
+  if (proposalLogged.has(key)) return;
+  proposalLogged.add(key);
+  console.warn(`[assist] request_proposal ignored: ${reason}`);
+}
+
+/** Test seam: forget which chats logged an ignored proposal. */
+export function resetProposalLogForTests(): void {
+  proposalLogged.clear();
+}
+
+/**
+ * The chat with `card` added at its end: the card in `proposals`, and a
+ * marker message where it shows. Used by the stream and by Talk to a person.
+ */
+export function withProposalCard(s: ChatState, card: ProposalCardState): Pick<ChatState, 'messages' | 'proposals'> {
+  const id = card.proposal.proposalId;
+  const marker: ChatMessage = { id: `proposal-${id}`, role: 'request_proposal', content: '', proposalId: id, createdAt: new Date() };
+  return { messages: [...s.messages, marker], proposals: { ...s.proposals, [id]: card } };
+}
+
+/**
+ * Apply stream events to the chat. `streamSessionId` is the chat the stream
+ * belongs to: a request proposal is shown only in that chat, and only while
+ * it is the one on screen.
+ */
 export async function processSSELines(
   lines: string[],
   currentAssistantId: { value: string | null },
   set: (fn: (s: ChatState) => Partial<ChatState>) => void,
   setDirect: (partial: Partial<ChatState>) => void,
+  streamSessionId: string | null = null,
 ): Promise<void> {
   const pending: Promise<void>[] = [];
   for (const line of lines) {
@@ -443,16 +522,7 @@ export async function processSSELines(
         }
 
         case 'approval_required': {
-          setDirect({
-            pendingApproval: {
-              executionId: event.executionId,
-              toolName: event.toolName,
-              input: event.input,
-              description: event.description,
-              deviceContext: event.deviceContext,
-              scriptProposal: event.scriptProposal,
-            },
-          });
+          setDirect({ approvalNeeded: true });
           break;
         }
 
@@ -479,6 +549,40 @@ export async function processSSELines(
           break;
         }
 
+        case 'request_proposal': {
+          // Shown only while requests are on for this person (the Requests
+          // tab's availability); a malformed or repeated proposal is ignored.
+          const checked = checkRequestProposal(event);
+          if (!checked.ok) {
+            logIgnoredProposal(streamSessionId, checked.reason);
+            break;
+          }
+          if (useCapabilitiesStore.getState().server?.requests !== 'on') {
+            logIgnoredProposal(streamSessionId, 'requests_off');
+            break;
+          }
+          if (!streamSessionId) {
+            logIgnoredProposal(streamSessionId, 'no_session');
+            break;
+          }
+          const sessionId = streamSessionId;
+          const proposal = checked.proposal;
+          let ignored: string | null = null;
+          set((s) => {
+            if (s.sessionId !== sessionId) {
+              ignored = 'other_chat';
+              return {};
+            }
+            if (s.proposals[proposal.proposalId]) {
+              ignored = 'duplicate';
+              return {};
+            }
+            return withProposalCard(s, newProposalCard(proposal, sessionId));
+          });
+          if (ignored) logIgnoredProposal(streamSessionId, ignored);
+          break;
+        }
+
         case 'plan_approval_required':
         case 'plan_step_start':
         case 'plan_step_complete':
@@ -500,7 +604,8 @@ export async function processSSELines(
 // Store
 // ---------------------------------------------------------------------------
 
-const USERNAME_KEY = 'breeze-helper-username';
+/** A name typed into the old name prompt; deleted on start (#13240 W01). */
+const LEGACY_USERNAME_KEY = 'breeze-helper-username';
 
 // Shown when the agent never supplies the helper token. Keep in sync with
 // HELPER_TOKEN_UNAVAILABLE in src-tauri/src/lib.rs (returned by helper_fetch).
@@ -583,6 +688,26 @@ function selectWorkspaceChatTools(): ClientToolDeclaration[] {
   );
 }
 
+/** The server's answer when the policy turned the assistant off (#13240). */
+function isAssistantOff(status: number, data: unknown): boolean {
+  return status === 403 && (data as { code?: unknown } | null)?.code === 'assistant_off';
+}
+
+/** Not a chat error: the tab shows "the assistant isn't available" instead. */
+function markAssistantOff(userMsgId: string): void {
+  useChatStore.setState((s) => ({
+    messages: s.messages.filter((m) => m.id !== userMsgId),
+    assistantOff: true,
+    error: null,
+    isStreaming: false,
+  }));
+  getTauriInvoke()
+    .then((inv) => {
+      if (inv) inv('update_chat_active', { active: false }).catch(() => {});
+    })
+    .catch(() => {});
+}
+
 export const useChatStore = create<ChatState>((set, get) => ({
   connectionState: 'disconnected',
   connectionError: null,
@@ -594,8 +719,28 @@ export const useChatStore = create<ChatState>((set, get) => ({
   username: null,
   sessions: [],
   sessionsLoading: false,
-  pendingApproval: null,
+  approvalNeeded: false,
+  assistantOff: false,
   isFlagged: false,
+  principalStatus: 'not_supported',
+  principalBlocked: false,
+  pendingRetry: null,
+  proposals: {},
+
+  principalChanged: (status: PrincipalStatus) => {
+    const previous = get().principalStatus;
+    set({ principalStatus: status });
+    if (status === 'ready' && previous !== 'ready') get().retryPersonal();
+  },
+
+  retryPersonal: () => {
+    const { principalBlocked, pendingRetry } = get();
+    if (!principalBlocked) return;
+    set({ principalBlocked: false, pendingRetry: null });
+    if (pendingRetry) {
+      pendingRetry().catch((err) => console.error('[Helper] Retry after reconnecting failed:', err));
+    }
+  },
 
   initialize: async () => {
     // Avoid stacking concurrent inits (e.g. Retry pressed while a token poll is still running).
@@ -625,9 +770,14 @@ export const useChatStore = create<ChatState>((set, get) => ({
         config = { api_url: apiUrl, token, agent_id: agentId };
       }
 
-      // Restore username from localStorage, fall back to OS username
-      const stored = localStorage.getItem(USERNAME_KEY);
-      const username = stored || config.os_username || null;
+      // The OS account; Assist no longer asks for a name. helperUser keeps
+      // carrying it until the server derives the owner itself (W04 Task 20).
+      try {
+        localStorage.removeItem(LEGACY_USERNAME_KEY);
+      } catch {
+        /* storage unavailable: nothing to delete */
+      }
+      const username = config.os_username || null;
 
       // In Tauri, the helper auth token is delivered over IPC by the agent and
       // may not be present at the instant the window opens. Show a transient
@@ -689,11 +839,6 @@ export const useChatStore = create<ChatState>((set, get) => ({
     }
   },
 
-  setUsername: (name: string) => {
-    localStorage.setItem(USERNAME_KEY, name);
-    set({ username: name });
-  },
-
   loadSessions: async () => {
     const { agentConfig, username } = get();
     if (!agentConfig) return;
@@ -711,11 +856,17 @@ export const useChatStore = create<ChatState>((set, get) => ({
       if (res.ok) {
         const sessions = JSON.parse(res.body) as SessionSummary[];
         set({ sessions });
+      } else if (needsPrincipal(res.status, res.body, get().principalStatus)) {
+        throw new PrincipalNeeded();
       } else {
         console.error('[Helper] Failed to load sessions:', res.status);
       }
     } catch (err) {
-      console.error('[Helper] Failed to load sessions:', err);
+      if (isPrincipalUnavailable(err)) {
+        set({ principalBlocked: true, pendingRetry: () => get().loadSessions(), error: null });
+      } else {
+        console.error('[Helper] Failed to load sessions:', err);
+      }
     } finally {
       set({ sessionsLoading: false });
     }
@@ -733,6 +884,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       );
 
       if (!res.ok) {
+        if (needsPrincipal(res.status, res.body, get().principalStatus)) throw new PrincipalNeeded();
         const data = (() => {
           try { return JSON.parse(res.body); } catch { return { error: 'Failed to load session' }; }
         })();
@@ -760,8 +912,12 @@ export const useChatStore = create<ChatState>((set, get) => ({
         createdAt: new Date(m.createdAt),
       }));
 
-      set({ sessionId: id, messages, error: null });
+      set({ sessionId: id, messages, error: null, approvalNeeded: false, proposals: {} });
     } catch (err) {
+      if (isPrincipalUnavailable(err)) {
+        set({ principalBlocked: true, pendingRetry: () => get().loadSession(id), error: null });
+        return;
+      }
       set({ error: err instanceof Error ? err.message : 'Failed to load session' });
     }
   },
@@ -789,6 +945,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       messages: [...s.messages, userMsg],
       isStreaming: true,
       error: null,
+      approvalNeeded: false,
     }));
 
     try {
@@ -820,6 +977,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         );
 
         if (!createRes.ok) {
+          if (needsPrincipal(createRes.status, createRes.body, get().principalStatus)) throw new PrincipalNeeded();
           const data = (() => {
             try {
               return JSON.parse(createRes.body);
@@ -827,6 +985,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
               return { error: 'Failed to create session' };
             }
           })();
+          if (isAssistantOff(createRes.status, data)) {
+            markAssistantOff(userMsgId);
+            return;
+          }
           throw new Error(data.error || 'Failed to create session');
         }
 
@@ -838,6 +1000,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       // Send message and process SSE stream
       let buffer = '';
       const currentAssistantId = { value: null as string | null };
+      const streamSessionId = currentSessionId;
 
       const streamResult = await helperStreamRequest(
         agentConfig,
@@ -845,21 +1008,21 @@ export const useChatStore = create<ChatState>((set, get) => ({
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ content: trimmed }),
+          body: JSON.stringify({ content: trimmed, ...turnCapabilities() }),
         },
         // onChunk
         (text: string) => {
           buffer += text;
           const lines = buffer.split('\n');
           buffer = lines.pop() ?? '';
-          processSSELines(lines, currentAssistantId, set, (partial) => set(() => partial));
+          processSSELines(lines, currentAssistantId, set, (partial) => set(() => partial), streamSessionId);
         },
         // onDone
         (error?: string) => {
           // Process any remaining buffer
           if (buffer.trim()) {
             const lines = buffer.split('\n');
-            processSSELines(lines, currentAssistantId, set, (partial) => set(() => partial));
+            processSSELines(lines, currentAssistantId, set, (partial) => set(() => partial), streamSessionId);
           }
           if (error) {
             set(() => ({ error, isStreaming: false }));
@@ -874,6 +1037,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         // so the body is available in `buffer` from the onChunk callback.
         // For browser path: the error body was also passed through onChunk.
         const errorText = buffer.trim();
+        if (needsPrincipal(streamResult.status, errorText, get().principalStatus)) throw new PrincipalNeeded();
         const data = (() => {
           try {
             return JSON.parse(errorText);
@@ -881,6 +1045,11 @@ export const useChatStore = create<ChatState>((set, get) => ({
             return { error: errorText || 'Failed to send message' };
           }
         })();
+
+        if (isAssistantOff(streamResult.status, data)) {
+          markAssistantOff(userMsgId);
+          return;
+        }
 
         if (streamResult.status === 409) {
           set((s) => ({
@@ -893,6 +1062,21 @@ export const useChatStore = create<ChatState>((set, get) => ({
         throw new Error(data.error || 'Failed to send message');
       }
     } catch (err) {
+      if (isPrincipalUnavailable(err)) {
+        // Nothing reached the assistant. Keep the message on screen and send
+        // it once the credential is back (the copy shown now is replaced).
+        set({
+          principalBlocked: true,
+          isStreaming: false,
+          error: null,
+          pendingRetry: async () => {
+            set((s) => ({ messages: s.messages.filter((m) => m.id !== userMsgId) }));
+            await get().sendMessage(trimmed);
+          },
+        });
+        getTauriInvoke().then((inv) => { if (inv) inv('update_chat_active', { active: false }).catch(() => {}); }).catch(() => {});
+        return;
+      }
       set({
         error: err instanceof Error ? err.message : String(err),
         isStreaming: false,
@@ -931,37 +1115,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
       messages: [],
       isStreaming: false,
       error: null,
-      pendingApproval: null,
+      approvalNeeded: false,
       isFlagged: false,
+      proposals: {},
     });
-  },
-
-  approveExecution: async (executionId: string, approved: boolean) => {
-    const { agentConfig, sessionId } = get();
-    if (!agentConfig || !sessionId) return;
-
-    try {
-      const res = await helperRequest(
-        agentConfig,
-        `${agentConfig.api_url}/api/v1/helper/chat/sessions/${sessionId}/approve/${executionId}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ approved }),
-        },
-      );
-
-      if (!res.ok) {
-        const data = (() => {
-          try { return JSON.parse(res.body); } catch { console.error('[Helper] Failed to parse approval response:', res.body.slice(0, 200)); return { error: 'Failed to process approval' }; }
-        })();
-        set({ error: data.error || 'Failed to process approval' });
-      }
-    } catch (err) {
-      set({ error: err instanceof Error ? err.message : 'Failed to process approval' });
-    } finally {
-      set({ pendingApproval: null });
-    }
   },
 
   flagSession: async (reason?: string) => {
@@ -981,6 +1138,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
       if (res.ok) {
         set({ isFlagged: true });
+      } else if (needsPrincipal(res.status, res.body, get().principalStatus)) {
+        throw new PrincipalNeeded();
       } else {
         const data = (() => {
           try { return JSON.parse(res.body); } catch { return { error: 'Failed to flag session' }; }
@@ -988,6 +1147,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
         set({ error: data.error || 'Failed to flag session' });
       }
     } catch (err) {
+      if (isPrincipalUnavailable(err)) {
+        set({ principalBlocked: true, pendingRetry: () => get().flagSession(reason), error: null });
+        return;
+      }
       set({ error: err instanceof Error ? err.message : 'Failed to flag session' });
     }
   },

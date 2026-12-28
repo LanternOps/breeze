@@ -69,11 +69,17 @@ function mockServer({ aiOperatorTasks = false, toolSources = false, aiForOfficeE
   });
 }
 
-/** Headings and links of the AI section, in DOM order, as the user reads them. */
+/** Headings and links of the AI section, in DOM order, as the user reads them.
+ *  Decorative (aria-hidden) text such as the visible Beta tag is left out; its
+ *  screen-reader twin " (Beta)" stays. */
 function aiSectionEntries(container: HTMLElement): string[] {
   const section = container.querySelector('[data-testid="nav-section-ai"]');
   if (!section) return [];
-  return [...section.querySelectorAll('a, [data-testid^="nav-heading-"]')].map((el) => el.textContent?.trim() ?? '');
+  return [...section.querySelectorAll('a, [data-testid^="nav-heading-"]')].map((el) => {
+    const copy = el.cloneNode(true) as HTMLElement;
+    copy.querySelectorAll('[aria-hidden="true"]').forEach((node) => node.remove());
+    return copy.textContent?.trim() ?? '';
+  });
 }
 
 function aiSectionHrefs(container: HTMLElement): string[] {
@@ -115,13 +121,23 @@ describe('Sidebar — the AI section (#10135)', () => {
     state.user.permissions = ALL;
     mockServer({ aiOperatorTasks: true, toolSources: true, aiForOfficeEnabled: true, wispEnabled: true });
     const { container } = render(<Sidebar currentPath="/" />);
-    await waitFor(() => expect(aiSectionEntries(container)).toContain('Breeze AI for Office'));
+    await waitFor(() => expect(aiSectionEntries(container)).toContain('Breeze AI for Office (Beta)'));
     expect(aiSectionEntries(container)).toEqual([
-      'Wisp', 'Breeze AI', 'Workers', 'Agents', 'Runs', 'AI Tasks', 'Findings', 'Impact', 'Breeze AI for Office',
+      'Wisp (Beta)', 'Breeze AI', 'Workers', 'Agents', 'Runs', 'AI Tasks', 'Findings', 'Impact', 'Breeze AI for Office (Beta)', 'AI governance',
     ]);
     expect(aiSectionHrefs(container)).toEqual([
-      '/wisp', '/ai/chat', '/settings/ai-agents', '/ai-agents/runs', '/operator', '/fleet', '/ai-agents/impact', '/ai-for-office',
+      '/wisp', '/ai/chat', '/settings/ai-agents', '/ai-agents/runs', '/operator', '/fleet', '/ai-agents/impact', '/ai-for-office', '/ai-risk',
     ]);
+  });
+
+  it('lists AI governance as the last, un-headed AI entry and not under Security', () => {
+    const ai = navSections.find((s) => s.id === 'ai')!;
+    const last = ai.items[ai.items.length - 1];
+    expect(last).toMatchObject({ href: '/ai-risk', labelKey: 'nav.aiRisk' });
+    expect(last.heading).toBeUndefined();
+    const security = navSections.find((s) => s.id === 'security')!;
+    expect(security.items.map((i) => i.href)).not.toContain('/ai-risk');
+    expect(i18n.t('nav.aiRisk', { lng: 'en' })).toBe('AI governance');
   });
 
   it('shows no Workers heading to a user who holds only ai_sessions:use', async () => {
@@ -129,7 +145,7 @@ describe('Sidebar — the AI section (#10135)', () => {
     mockServer({ aiOperatorTasks: true, wispEnabled: true });
     const { container } = render(<Sidebar currentPath="/" />);
     await waitFor(() => expect(aiSectionEntries(container)).toContain('Breeze AI'));
-    expect(aiSectionEntries(container)).toEqual(['Wisp', 'Breeze AI']);
+    expect(aiSectionEntries(container)).toEqual(['Wisp (Beta)', 'Breeze AI']);
   });
 
   it('shows the Workers heading directly before Agents once a worker item is visible', async () => {
@@ -140,7 +156,7 @@ describe('Sidebar — the AI section (#10135)', () => {
     const entries = aiSectionEntries(container);
     expect(entries.indexOf('Agents')).toBe(entries.indexOf('Workers') + 1);
     // The AI Tasks flag is off: its entry hides, the rest of the group stays.
-    expect(entries).toEqual(['Wisp', 'Breeze AI', 'Workers', 'Agents', 'Runs', 'Findings', 'Impact']);
+    expect(entries).toEqual(['Wisp (Beta)', 'Breeze AI', 'Workers', 'Agents', 'Runs', 'Findings', 'Impact']);
   });
 
   it('keeps Breeze AI for Office outside the Workers group', async () => {
@@ -149,8 +165,8 @@ describe('Sidebar — the AI section (#10135)', () => {
     state.user.permissions = BILLING_ONLY;
     mockServer({ aiForOfficeEnabled: true });
     const { container } = render(<Sidebar currentPath="/" />);
-    await waitFor(() => expect(aiSectionEntries(container)).toContain('Breeze AI for Office'));
-    expect(aiSectionEntries(container)).toEqual(['Breeze AI for Office']);
+    await waitFor(() => expect(aiSectionEntries(container)).toContain('Breeze AI for Office (Beta)'));
+    expect(aiSectionEntries(container)).toEqual(['Breeze AI for Office (Beta)']);
   });
 
   it('hides the whole AI section from a user with no AI permission and no Office', async () => {
@@ -169,7 +185,7 @@ describe('Sidebar — the AI section (#10135)', () => {
     state.user.permissions = ALL;
     mockServer({ aiOperatorTasks: true, toolSources: true, aiForOfficeEnabled: true, wispEnabled: true });
     const { container } = render(<Sidebar currentPath="/" />);
-    await waitFor(() => expect(aiSectionEntries(container)).toContain('Breeze AI for Office'));
+    await waitFor(() => expect(aiSectionEntries(container)).toContain('Breeze AI for Office (Beta)'));
     for (const href of retired) expect(aiSectionHrefs(container), href).not.toContain(href);
     for (const label of ['AI Usage', 'Script authoring', 'Tool Sources', 'Fix memory', 'Fleet Design', 'Fleet Orchestration', 'AI Agent Runs']) {
       expect(aiSectionEntries(container), label).not.toContain(label);
@@ -297,73 +313,4 @@ describe('Sidebar — the Wisp entry is locked when the server has Wisp off (#10
     expect(container.querySelector('a[href="/wisp"]')).toBeNull();
     expect(container.querySelector('[data-testid="nav-wisp-locked"]')).toBeNull();
   });
-});
-
-// The Settings group links the Settings → AI hub (/settings/ai). Like the
-// Workers heading, the link never leads to nothing: it shows only while the
-// hub has at least one card this user may open.
-describe('Sidebar — the Settings → AI hub link (#10135)', () => {
-  beforeEach(() => {
-    localStorage.setItem('sidebar-sections', JSON.stringify({ ai: true, settings: true }));
-  });
-  const hubLink = (container: HTMLElement) =>
-    container.querySelector('[data-testid="nav-section-settings"] a[href="/settings/ai"]');
-
-  it('links the hub when an AI settings card is visible', async () => {
-    state.user.permissions = [...AI_SESSIONS_ONLY, { resource: 'ai_agents', action: 'read' }];
-    mockServer({});
-    const { container } = render(<Sidebar currentPath="/" />);
-    await waitFor(() => expect(hubLink(container)).not.toBeNull());
-  });
-
-  it('does not link an empty hub (org-scoped user holding only ai_sessions:use)', async () => {
-    // Every AI card needs partner scope, ai_agents:read, billing:manage,
-    // tool_sources:read, Wisp or the knowledge extension — this user has none.
-    state.scope = 'organization';
-    state.user.permissions = AI_SESSIONS_ONLY;
-    mockServer({});
-    const { container } = render(<Sidebar currentPath="/" />);
-    await waitFor(() => expect(container.querySelector('a[href="/ai/chat"]')).not.toBeNull());
-    await settle();
-    expect(hubLink(container)).toBeNull();
-  });
-
-  it('links the hub for that user once the knowledge extension contributes its sources page', async () => {
-    state.scope = 'organization';
-    state.user.permissions = AI_SESSIONS_ONLY;
-    state.extensionLinks = [{ name: 'Knowledge sources', href: '/extensions/workspace/sources' }];
-    mockServer({});
-    const { container } = render(<Sidebar currentPath="/" />);
-    await waitFor(() => expect(hubLink(container)).not.toBeNull());
-  });
-
-  it('links the hub for a role with ai_agents:read but not ai_sessions:use (Script authoring is its card)', async () => {
-    // These pages left the AI section for the hub; a role that could open
-    // them before must still reach them from the sidebar.
-    state.scope = 'organization';
-    state.user.permissions = [{ resource: 'ai_agents', action: 'read' }];
-    mockServer({});
-    const { container } = render(<Sidebar currentPath="/" />);
-    await waitFor(() => expect(hubLink(container)).not.toBeNull());
-  });
-
-  it('links the hub for a partner user with only ai_sessions:use (AI Usage is a partner card)', async () => {
-    state.user.permissions = AI_SESSIONS_ONLY;
-    mockServer({ wispEnabled: false });
-    const { container } = render(<Sidebar currentPath="/" />);
-    await waitFor(() => expect(hubLink(container)).not.toBeNull());
-  });
-
-  it.each(['/settings/ai-usage', '/settings/ai-script-authoring', '/settings/tool-sources', '/settings/wisp-memory'])(
-    'highlights the hub link on the AI settings page %s',
-    async (path) => {
-      state.user.permissions = ALL;
-      mockServer({ wispEnabled: true, toolSources: true });
-      const { container } = render(<Sidebar currentPath={path} />);
-      await waitFor(() => {
-        const active = [...container.querySelectorAll('a[aria-current="page"]')].map((a) => a.getAttribute('href'));
-        expect(active).toEqual(['/settings/ai']);
-      });
-    },
-  );
 });

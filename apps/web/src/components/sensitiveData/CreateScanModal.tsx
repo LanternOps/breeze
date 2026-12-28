@@ -1,11 +1,14 @@
 import '@/lib/i18n';
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Dialog } from '../shared/Dialog';
+import { rowsIn } from '../security/readListBody';
 import { fetchWithAuth } from '../../stores/auth';
 import { useDeviceOptions } from '../../hooks/useDeviceOptions';
 import { DeviceOptionPicker } from '../filters/DeviceOptionPicker';
+import ReadFailed from '../shared/ReadFailed';
+import { StateRegion, readBody, useRead } from '../shared/states';
 import { DETECTION_CLASSES } from './constants';
 
 type Policy = {
@@ -22,7 +25,6 @@ type CreateScanModalProps = {
 
 export default function CreateScanModal({ onClose, onCreated }: CreateScanModalProps) {
   const { t } = useTranslation('security');
-  const [policies, setPolicies] = useState<Policy[]>([]);
   const [policyId, setPolicyId] = useState('');
   const [deviceIds, setDeviceIds] = useState<string[]>([]);
   const [deviceSearch, setDeviceSearch] = useState('');
@@ -31,16 +33,11 @@ export default function CreateScanModal({ onClose, onCreated }: CreateScanModalP
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string>();
 
-  useEffect(() => {
-    fetchWithAuth('/sensitive-data/policies')
-      .then(async (res) => {
-        if (res.ok) {
-          const json = await res.json();
-          setPolicies((json.data ?? []).filter((p: Policy) => p.isActive));
-        }
-      })
-      .catch(() => {});
-  }, []);
+  const policyRead = useRead('/sensitive-data/policies', async (url, signal) => {
+    const json = await readBody<{ data?: Policy[] }>(await fetchWithAuth(url, { signal }));
+    return rowsIn(json.data).filter((p) => p.isActive);
+  });
+  const policies = policyRead.data ?? [];
 
   const toggleClass = (cls: string) => {
     setDetectionClasses((prev) => {
@@ -134,12 +131,14 @@ export default function CreateScanModal({ onClose, onCreated }: CreateScanModalP
         <div className="mt-4 space-y-4">
           {/* Policy selector */}
           <div>
-            <label className="text-sm font-medium">
+            <StateRegion label={t('sensitiveDataCreateScanModal.form.policyOptional')}>
+            <label className="text-sm font-medium" htmlFor="sensitive-scan-policy">
               {t('sensitiveDataCreateScanModal.form.policyOptional', {
                 defaultValue: 'Policy (optional)',
               })}
             </label>
             <select
+              id="sensitive-scan-policy"
               value={policyId}
               onChange={(e) => setPolicyId(e.target.value)}
               className="mt-1 h-10 w-full rounded-md border bg-background px-3 text-sm"
@@ -151,6 +150,22 @@ export default function CreateScanModal({ onClose, onCreated }: CreateScanModalP
               </option>
               {policies.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </select>
+            {policyRead.error?.kind === 'forbidden' && (
+              <p role="alert" className="mt-1 text-xs text-destructive" data-testid="sensitive-scan-policies-denied">
+                {t('sensitiveDataCreateScanModal.errors.policiesDenied')}
+              </p>
+            )}
+            {policyRead.error && policyRead.error.kind !== 'forbidden' && (
+              <div className="mt-1">
+                <ReadFailed
+                  message={t('sensitiveDataCreateScanModal.errors.policiesLoadFailed')}
+                  onRetry={policyRead.reload}
+                  testId="sensitive-scan-policies-failed"
+                  retryTestId="sensitive-scan-policies-retry"
+                />
+              </div>
+            )}
+            </StateRegion>
           </div>
 
           {/* Devices */}

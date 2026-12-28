@@ -1,5 +1,8 @@
 import { TIME_SYNC_FINDING_CODES, type MonitorKind } from '@breeze/shared';
 
+/** The script id of a new script monitor until a script is chosen: a valid id that is no script. */
+export const NO_SCRIPT_ID = '00000000-0000-0000-0000-000000000000';
+
 /**
  * The monitor editor's condition fields render from this map rather than
  * hand-coding each kind's form (#5289). Keys MUST match `monitorConditionSchemas`
@@ -7,11 +10,13 @@ import { TIME_SYNC_FINDING_CODES, type MonitorKind } from '@breeze/shared';
  * asserts every key here is a key of the corresponding zod object's shape, and
  * `defaultConditionFor` must produce a value the schema accepts.
  */
-export type FieldKind = 'number' | 'text' | 'select' | 'operator' | 'script' | 'boolean' | 'multiselect';
+export type FieldKind = 'number' | 'text' | 'select' | 'operator' | 'script' | 'boolean' | 'multiselect' | 'intList';
 
 export interface KindField {
   key: string;
   labelKey: string;
+  /** Optional help text rendered under the input (`condition-field-hint-<key>`). */
+  hintKey?: string;
   kind: FieldKind;
   options?: readonly string[];
   min?: number;
@@ -28,6 +33,25 @@ export interface KindField {
    * match.
    */
   showWhen?: { key: string; equals: string };
+}
+
+/**
+ * `intList` fields are typed as comma-separated text and stored as `number[]`.
+ * Text that is not a clean list of non-negative integers is returned unchanged
+ * so the zod schema rejects it at save time instead of it being silently dropped.
+ */
+export function parseIntList(value: unknown): number[] | string | undefined {
+  if (Array.isArray(value)) return value as number[];
+  if (value == null) return undefined;
+  const text = String(value).trim();
+  if (text === '') return undefined;
+  const parts = text.split(',').map((p) => p.trim()).filter((p) => p !== '');
+  if (parts.length === 0 || !parts.every((p) => /^\d+$/.test(p))) return text;
+  return [...new Set(parts.map(Number))];
+}
+
+export function formatIntList(value: unknown): string {
+  return Array.isArray(value) ? value.join(', ') : value == null ? '' : String(value);
 }
 
 const OPERATOR: KindField = { key: 'operator', labelKey: 'monitoring:fields.operator', kind: 'operator' };
@@ -61,6 +85,7 @@ export const MONITOR_KIND_FIELDS: Record<MonitorKind, readonly KindField[]> = {
     { key: 'level', labelKey: 'monitoring:fields.level', kind: 'select', options: ['info', 'warning', 'error', 'critical'] },
     { key: 'sourcePattern', labelKey: 'monitoring:fields.sourcePattern', kind: 'text', optional: true },
     { key: 'messagePattern', labelKey: 'monitoring:fields.messagePattern', kind: 'text', optional: true },
+    { key: 'eventIds', labelKey: 'monitoring:fields.eventIds', hintKey: 'monitoring:fields.eventIdsHint', kind: 'intList', optional: true },
     { key: 'countThreshold', labelKey: 'monitoring:fields.countThreshold', kind: 'number', min: 1 },
     { key: 'windowMinutes', labelKey: 'monitoring:fields.windowMinutes', kind: 'number', min: 1, max: 1440 },
   ],
@@ -189,6 +214,7 @@ export const MONITOR_KIND_FIELDS: Record<MonitorKind, readonly KindField[]> = {
     { key: 'scriptId', labelKey: 'monitoring:fields.script', kind: 'script' },
     { key: 'intervalMinutes', labelKey: 'monitoring:fields.intervalMinutes', kind: 'number', min: 5, max: 1440 },
     { key: 'timeoutSeconds', labelKey: 'monitoring:fields.timeoutSeconds', kind: 'number', min: 10, max: 3600 },
+    { ...DURATION_MINUTES(), hintKey: 'monitoring:fields.scriptDurationHint' },
     { key: 'breachOnNonZeroExit', labelKey: 'monitoring:fields.breachOnNonZeroExit', kind: 'boolean' },
     // `parameters` (free-form record) is intentionally not authored here —
     // the editor doesn't collect it this wave (#5291 Task 8).
@@ -302,7 +328,26 @@ export const MONITOR_KIND_FIELDS: Record<MonitorKind, readonly KindField[]> = {
       max: 365,
     },
   ],
+  disk_runway: [
+    {
+      key: 'withinDays',
+      labelKey: 'monitoring:monitors.fields.disk_runway.withinDays',
+      hintKey: 'monitoring:monitors.fields.disk_runway.withinDaysHint',
+      kind: 'number',
+      min: 1,
+      max: 365,
+    },
+  ],
 };
+
+/**
+ * Kinds whose NEW monitors start with auto-resolve On in the editor instead of
+ * Inherit. Applies only while the form's `autoResolve` is still `null`, and
+ * never to an existing monitor. The API and the AI tool keep `null` (inherit).
+ * `disk_runway`: an alert closes when the volume's projection recovers, which
+ * needs auto-resolve on, and the built-in default is off.
+ */
+export const NEW_MONITOR_AUTO_RESOLVE: Partial<Record<MonitorKind, true>> = { disk_runway: true };
 
 /**
  * Per-`checkType` default targets for the `network_check` kind (#MSA-1). When
@@ -365,7 +410,7 @@ export function defaultConditionFor(kind: MonitorKind): Record<string, unknown> 
       // Nil UUID placeholder — same idiom as `service`/`process`'s placeholder
       // names above; the editor's script picker replaces it once a real
       // script is chosen.
-      return { scriptId: '00000000-0000-0000-0000-000000000000', intervalMinutes: 60, timeoutSeconds: 300, breachOnNonZeroExit: true };
+      return { scriptId: NO_SCRIPT_ID, intervalMinutes: 60, timeoutSeconds: 300, breachOnNonZeroExit: true };
     case 'network_check':
       return { checkType: 'icmp_ping', target: '8.8.8.8', pollingIntervalSeconds: 60, timeoutSeconds: 5, consecutiveFailures: 2, degradedIsFailure: false };
     case 'composite':
@@ -390,5 +435,7 @@ export function defaultConditionFor(kind: MonitorKind): Record<string, unknown> 
       };
     case 'container_image_currency':
       return { minDaysBehind: 7 };
+    case 'disk_runway':
+      return { withinDays: 30 };
   }
 }

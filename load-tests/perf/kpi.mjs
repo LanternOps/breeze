@@ -79,11 +79,11 @@ function counterDelta(samples, field, start, end) {
  * crash-looping) would otherwise vanish into a straight line between two
  * distant samples.
  */
-function checkCoverage(samples, start, end) {
+function checkCoverage(samples, start, end, fields = ['cpuSeconds', 'xactCommit'], what = 'the API') {
   const a = toMs(start);
   const b = toMs(end);
   const good = samples
-    .filter((s) => s.scrapeOk && isFiniteNumber(s.cpuSeconds) && isFiniteNumber(s.xactCommit))
+    .filter((s) => s.scrapeOk && fields.every((f) => isFiniteNumber(s[f])))
     .map((s) => toMs(s.ts))
     .filter((t) => t >= a - EDGE_MAX_GAP_MS && t <= b + EDGE_MAX_GAP_MS)
     .sort((x, y) => x - y);
@@ -91,7 +91,7 @@ function checkCoverage(samples, start, end) {
     const gap = good[i] - good[i - 1];
     if (good[i] > a && good[i - 1] < b && gap > EDGE_MAX_GAP_MS) {
       throw new InvalidRunError(
-        `no good sample for ${Math.round(gap / 1000)} s inside the window (${new Date(good[i - 1]).toISOString()} → ${new Date(good[i]).toISOString()}): the API was not observed`,
+        `no good sample for ${Math.round(gap / 1000)} s inside the window (${new Date(good[i - 1]).toISOString()} → ${new Date(good[i]).toISOString()}): ${what} was not observed`,
       );
     }
   }
@@ -107,9 +107,13 @@ function finiteValues(rows, field) {
   return rows.map((r) => r[field]).filter(isFiniteNumber);
 }
 
+const IDLE_SETTLE_MS = 30_000;
+
+/** Skips the first 30 s of the idle sample, which still holds boot work (#13769). */
 function idleCpuMsPerMin(idle) {
   if (!Array.isArray(idle)) return null;
-  const ok = idle.filter((s) => s.scrapeOk && isFiniteNumber(s.cpuSeconds)).sort((a, b) => toMs(a.ts) - toMs(b.ts));
+  const all = idle.filter((s) => s.scrapeOk && isFiniteNumber(s.cpuSeconds)).sort((a, b) => toMs(a.ts) - toMs(b.ts));
+  const ok = all.filter((s) => toMs(s.ts) >= toMs(all[0].ts) + IDLE_SETTLE_MS);
   if (ok.length < 2) return null;
   const minutes = (toMs(ok[ok.length - 1].ts) - toMs(ok[0].ts)) / 60_000;
   if (minutes <= 0) return null;
@@ -133,9 +137,127 @@ function non2xxNotes(report) {
 }
 
 /**
- * samples/idle: [{ ts: Date, cpuSeconds, xactCommit, wsConnections, elu, lagMax, poolWaiting, scrapeOk }]
+ * Window delta of every keyed counter in long-format rows sampled at `times`
+ * (the good samples, in ms). Rows sharing a key and a time are summed; a key
+ * absent from a sample reads 0 there (a counter appears only after its first
+ * increment). Throws InvalidRunError like counterDelta, naming the key that decreased.
  */
-export function buildKpiRecord({ report, samples, idle, hardware, stack, gitSha, profile, measuredAt, sources }) {
+function keyedDeltas(times, rows, keyOf, valueOf, start, end) {
+  const known = new Set(times);
+  const byKey = new Map();
+  for (const r of rows) {
+    const t = toMs(r.ts);
+    const v = valueOf(r);
+    if (!known.has(t) || !isFiniteNumber(v)) continue;
+    let perTs = byKey.get(keyOf(r));
+    if (!perTs) byKey.set(keyOf(r), (perTs = new Map()));
+    perTs.set(t, (perTs.get(t) ?? 0) + v);
+  }
+  const deltas = new Map();
+  for (const [key, perTs] of byKey) {
+    const series = times.map((t) => ({ ts: new Date(t), scrapeOk: true, v: perTs.get(t) ?? 0 }));
+    try {
+      deltas.set(key, counterDelta(series, 'v', start, end));
+    } catch (e) {
+      if (!(e instanceof InvalidRunError) || !/decreased/.test(e.message)) throw e;
+      throw new InvalidRunError(`${key} decreased inside the window (counter reset or restart)`);
+    }
+  }
+  return deltas;
+}
+
+/** How many commands `redis.commands` lists (#13655). */
+export const TOP_REDIS_COMMANDS = 15;
+
+/**
+ * Redis or Valkey load over the window (#13655), from sample.sh's redis
+ * sidecar. Informational: InvalidRunError (a Redis restart, an uncovered
+ * window edge or gap) is turned into a note by the caller.
+ *
+ * redis: [{ ts: Date, engine, cpuSeconds, usedMemory, usedMemoryRss, maxmemory, scrapeOk }]
+ */
+function redisSummary(redis, start, end, agentMinutes) {
+  // Informational, so a failed call is skipped rather than failing a window edge.
+  const good = redis.filter((s) => s.scrapeOk);
+  checkCoverage(good, start, end, ['cpuSeconds'], 'Redis');
+  const cpuDelta = counterDelta(good, 'cpuSeconds', start, end);
+  const inWindow = windowSamples(good, start, end);
+  const max = (field) => {
+    const v = finiteValues(inWindow, field);
+    return v.length ? Math.max(...v) : null;
+  };
+  return {
+    engine: inWindow.at(-1)?.engine ?? null,
+    cpuMsPerAgentMin: (cpuDelta * 1000) / agentMinutes,
+    usedMemoryMaxBytes: max('usedMemory'),
+    usedMemoryRssMaxBytes: max('usedMemoryRss'),
+    maxmemoryBytes: max('maxmemory'),
+  };
+}
+
+/**
+ * Per-command load over the window (#13655), on the redis rows' timestamps.
+ * commands: [{ ts: Date, command, calls, usec }]. Separate from redisSummary so a
+ * commandstats reset (CONFIG RESETSTAT) drops only these fields.
+ */
+function redisCommandsSummary(redis, commands, start, end, agentMinutes) {
+  const times = redis.filter((s) => s.scrapeOk).map((s) => toMs(s.ts));
+  const usec = keyedDeltas(times, commands, (c) => c.command, (c) => c.usec, start, end);
+  const rows = [...keyedDeltas(times, commands, (c) => c.command, (c) => c.calls, start, end)]
+    .filter(([, calls]) => calls > 0)
+    .map(([command, calls]) => ({ command, calls, usec: usec.get(command) ?? 0 }));
+  // The sampler's own INFO is always counted, so no rows means the rows were not read.
+  if (!rows.length) throw new InvalidRunError('no commandstats rows inside the window');
+  // Ranked by server time: Redis runs commands on one thread, so time is what runs out.
+  rows.sort((a, b) => b.usec - a.usec || b.calls - a.calls || (a.command < b.command ? -1 : 1));
+  return {
+    callsPerAgentMin: rows.reduce((sum, r) => sum + r.calls, 0) / agentMinutes,
+    commands: Object.fromEntries(
+      rows.slice(0, TOP_REDIS_COMMANDS).map((r) => [r.command, { callsPerAgentMin: r.calls / agentMinutes, usecPerCall: r.usec / r.calls }]),
+    ),
+  };
+}
+
+/** How many labels `dbTxByLabel` lists, and how many label moves the comparator shows (#13611). */
+export const TOP_LABELS = 15;
+export const TOP_MOVES = 10;
+const MOVE_EPSILON = 0.005;
+
+/**
+ * Transactions per agent-minute by DB context label (#13611), from the
+ * `breeze_db_contexts_total` counters sampled next to xact_commit. A label's
+ * count is summed across scopes; one absent from a sample reads 0 there (a
+ * counter exists only after its first increment). Returns {} when there is
+ * nothing to report.
+ *
+ * Informational: a counter that went backwards or an uncovered window edge
+ * throws InvalidRunError here, and the caller drops the breakdown instead of
+ * failing the run (xact_commit and CPU already police restarts and coverage).
+ *
+ * contexts: [{ ts: Date, label, scope, count }]
+ */
+function contextBreakdown(samples, contexts, start, end, agentMinutes, dbTxPerAgentMin) {
+  const times = samples.filter((s) => s.scrapeOk).map((s) => toMs(s.ts));
+  const rates = [...keyedDeltas(times, contexts, (c) => c.label, (c) => c.count, start, end)]
+    .map(([label, delta]) => [label, delta / agentMinutes])
+    .filter(([, rate]) => rate > 0);
+  if (rates.length === 0) return {};
+  rates.sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1));
+  const labelled = rates.reduce((sum, [, r]) => sum + r, 0);
+  return {
+    dbTxByLabel: Object.fromEntries(rates.slice(0, TOP_LABELS)),
+    // Never clamped: a negative value (more labelled than committed) is a finding too.
+    dbTxUnattributedPerAgentMin: dbTxPerAgentMin - labelled,
+  };
+}
+
+/**
+ * samples/idle: [{ ts: Date, cpuSeconds, xactCommit, wsConnections, elu, lagMax, poolWaiting, scrapeOk }]
+ * contexts (optional): per-label counter rows, see contextBreakdown.
+ * redis, redisCommands (optional): Redis sidecar rows, see redisSummary; a
+ * *Note says why a sidecar could not be read.
+ */
+export function buildKpiRecord({ report, samples, idle, contexts, contextsNote, redis, redisNote, redisCommands, redisCommandsNote, hardware, stack, gitSha, profile, measuredAt, sources }) {
   if (!report || report.schema !== AGENTSIM_SCHEMA) {
     throw new InvalidRunError(`unsupported agentsim report schema ${JSON.stringify(report?.schema)}; expected ${AGENTSIM_SCHEMA}`);
   }
@@ -181,6 +303,48 @@ export function buildKpiRecord({ report, samples, idle, hardware, stack, gitSha,
     if (!isFiniteNumber(kpis[name])) throw new InvalidRunError(`gated KPI ${name} is not a finite number: ${kpis[name]}`);
   }
 
+  // Informational: when the breakdown cannot be produced, say so in `notes`
+  // (printed by compare) instead of failing the run or leaving it unexplained.
+  const infoNotes = [];
+  if (contextsNote) {
+    infoNotes.push(`dbTxByLabel omitted: ${contextsNote}`);
+  } else if (Array.isArray(contexts)) {
+    if (contexts.length === 0) {
+      infoNotes.push('dbTxByLabel omitted: no per-label counter rows were sampled');
+    } else {
+      try {
+        const breakdown = contextBreakdown(samples, contexts, start, end, agentMinutes, kpis.dbTxPerAgentMin);
+        Object.assign(kpis, breakdown);
+        if (!breakdown.dbTxByLabel) infoNotes.push('dbTxByLabel omitted: no label had a positive rate in the window');
+      } catch (e) {
+        if (!(e instanceof InvalidRunError)) throw e;
+        infoNotes.push(`dbTxByLabel omitted: ${e.message}`);
+      }
+    }
+  }
+
+  if (redisNote) {
+    infoNotes.push(`redis omitted: ${redisNote}`);
+  } else if (Array.isArray(redis) && !redis.length) {
+    infoNotes.push('redis omitted: no Redis rows were sampled');
+  } else if (Array.isArray(redis)) {
+    try {
+      kpis.redis = redisSummary(redis, start, end, agentMinutes);
+    } catch (e) {
+      if (!(e instanceof InvalidRunError)) throw e;
+      infoNotes.push(`redis omitted: ${e.message}`);
+    }
+    if (kpis.redis && redisCommandsNote) infoNotes.push(`redis.commands omitted: ${redisCommandsNote}`);
+    if (kpis.redis && Array.isArray(redisCommands)) {
+      try {
+        Object.assign(kpis.redis, redisCommandsSummary(redis, redisCommands, start, end, agentMinutes));
+      } catch (e) {
+        if (!(e instanceof InvalidRunError)) throw e;
+        infoNotes.push(`redis.commands omitted: ${e.message}`);
+      }
+    }
+  }
+
   return {
     schema: KPI_SCHEMA,
     profile,
@@ -196,7 +360,7 @@ export function buildKpiRecord({ report, samples, idle, hardware, stack, gitSha,
       agentMinutes,
     },
     kpis,
-    notes: non2xxNotes(report),
+    notes: [...non2xxNotes(report), ...infoNotes],
     sources: sources ?? {},
   };
 }
@@ -252,7 +416,27 @@ export function compare(baseline, candidate) {
       improved: rel < -THRESHOLD,
     };
   });
-  return { verdict: rows.some((r) => r.regressed) ? 'regression' : 'pass', rows };
+  return { verdict: rows.some((r) => r.regressed) ? 'regression' : 'pass', rows, labelMoves: labelMoves(baseline, candidate) };
+}
+
+const isLabelMap = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+/**
+ * Labels whose transactions-per-agent-minute moved most (#13611), biggest
+ * absolute change first. Informational: null when either record lacks the
+ * breakdown, and it never feeds the verdict. Each record lists only its top
+ * labels, so a label outside one list reads as 0 there.
+ */
+function labelMoves(baseline, candidate) {
+  const b = baseline.kpis?.dbTxByLabel;
+  const c = candidate.kpis?.dbTxByLabel;
+  if (!isLabelMap(b) || !isLabelMap(c)) return null;
+  const num = (v) => (isFiniteNumber(v) ? v : 0);
+  const moves = [...new Set([...Object.keys(b), ...Object.keys(c)])]
+    .map((label) => ({ label, baseline: num(b[label]), candidate: num(c[label]), delta: num(c[label]) - num(b[label]) }))
+    .filter((m) => Math.abs(m.delta) >= MOVE_EPSILON);
+  moves.sort((x, y) => Math.abs(y.delta) - Math.abs(x.delta) || (x.label < y.label ? -1 : 1));
+  return moves.slice(0, TOP_MOVES);
 }
 
 /** D5: fail only if the confirm run regresses on at least one KPI that regressed first. */

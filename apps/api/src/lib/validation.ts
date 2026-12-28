@@ -45,6 +45,12 @@ import type { z } from 'zod';
 
 export type ValidationErrorBody = {
   error: string;
+  /**
+   * The machine-readable code of the failure, when an issue names one: a
+   * custom issue may carry an `ERROR_CODES` value in `params.code` (the
+   * filter limits do, `FILTER_TOO_LARGE`). The first one found is sent.
+   */
+  code?: string;
   details: {
     formErrors: string[];
     fieldErrors: Record<string, string[]>;
@@ -60,6 +66,7 @@ type ZodIssueLike = {
   message: string;
   code?: string;
   format?: string;
+  params?: unknown;
   errors?: ReadonlyArray<ReadonlyArray<ZodIssueLike>>;
 };
 
@@ -88,14 +95,24 @@ type ZodErrorLike = {
   issues: ReadonlyArray<ZodIssueLike>;
 };
 
+function issueCode(issue: ZodIssueLike): string | undefined {
+  const params = issue.params;
+  if (!params || typeof params !== 'object') return undefined;
+  const code = (params as { code?: unknown }).code;
+  return typeof code === 'string' ? code : undefined;
+}
+
 function collectIssues(
   issues: ReadonlyArray<ZodIssueLike>,
   basePath: ReadonlyArray<PropertyKey>,
   formErrors: string[],
-  fieldErrors: Record<string, string[]>
+  fieldErrors: Record<string, string[]>,
+  codes: string[]
 ): void {
   for (const issue of issues) {
     const fullPath = [...basePath, ...issue.path];
+    const code = issueCode(issue);
+    if (code) codes.push(code);
 
     // zod v4 buries each union branch's real failures in a nested `errors`
     // array-of-arrays while the union issue's own message is just "Invalid
@@ -104,7 +121,7 @@ function collectIssues(
     // collapsed per bucket.
     if (issue.code === 'invalid_union' && Array.isArray(issue.errors) && issue.errors.length > 0) {
       for (const branch of issue.errors) {
-        collectIssues(branch, fullPath, formErrors, fieldErrors);
+        collectIssues(branch, fullPath, formErrors, fieldErrors, codes);
       }
       continue;
     }
@@ -119,8 +136,9 @@ function collectIssues(
 export function formatZodError(error: ZodErrorLike): ValidationErrorBody {
   const formErrors: string[] = [];
   const fieldErrors: Record<string, string[]> = {};
+  const codes: string[] = [];
 
-  collectIssues(error.issues, [], formErrors, fieldErrors);
+  collectIssues(error.issues, [], formErrors, fieldErrors, codes);
 
   const parts = [
     ...formErrors,
@@ -131,6 +149,7 @@ export function formatZodError(error: ZodErrorLike): ValidationErrorBody {
 
   return {
     error: parts.length > 0 ? parts.join('; ') : 'Validation failed',
+    ...(codes.length > 0 ? { code: codes[0] } : {}),
     details: { formErrors, fieldErrors },
   };
 }

@@ -1,5 +1,5 @@
 // apps/api/src/config/tunnelOrigin.test.ts
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   buildPathModeTicketUrl,
   buildTunnelEnterUrl,
@@ -102,6 +102,65 @@ describe('parseTunnelOriginConfig', () => {
     })).toEqual({ scheme: 'https', suffix: 'us.breezetunnel.test', port: '', frameAncestor: 'https://us.breeze-app.test' });
   });
 
+  describe('custom-scheme app origins (desktop/mobile app webviews)', () => {
+    const APP: TunnelOriginEnv = {
+      NODE_ENV: 'production',
+      PUBLIC_APP_URL: 'https://app.example.com',
+      PUBLIC_API_URL: 'https://app.example.com',
+      TUNNEL_ORIGIN_TEMPLATE: 'https://{id}.tunnel.example.net',
+    };
+    const OK = { scheme: 'https', suffix: 'tunnel.example.net', port: '', frameAncestor: 'https://app.example.com' };
+
+    it.each(['tauri://localhost', 'capacitor://localhost', 'chrome-extension://abcdefghijklmnopabcdefghijklmnop'])(
+      'boots in production with %s in CORS_ALLOWED_ORIGINS', (entry) => {
+        expect(issueText({ ...APP, CORS_ALLOWED_ORIGINS: `https://app.example.com,${entry}` })).toBe('');
+        expect(config({ ...APP, CORS_ALLOWED_ORIGINS: `https://app.example.com,${entry}` })).toEqual(OK);
+      });
+
+    it.each(['http://localhost:4321', 'http://api:3001'])(
+      'still refuses %s in production (no registrable domain)', (entry) => {
+        expect(issueText({ ...APP, CORS_ALLOWED_ORIGINS: `https://app.example.com,${entry}` }))
+          .toMatch(new RegExp(`cannot verify separation from CORS_ALLOWED_ORIGINS entry "${entry}": host has no registrable domain`));
+      });
+
+    // `localhost:4321` parses as scheme `localhost:` with no host: a missing
+    // scheme, not an app origin, so it must not ride the custom-scheme skip.
+    it.each(['localhost:4321', 'app.example.com:443'])(
+      'still refuses the scheme-less entry %s in production', (entry) => {
+        expect(issueText({ ...APP, CORS_ALLOWED_ORIGINS: `https://app.example.com,${entry}` }))
+          .toMatch(/cannot verify separation from CORS_ALLOWED_ORIGINS entry .*host has no registrable domain/);
+      });
+
+    it('still refuses an unparseable entry next to a custom-scheme entry', () => {
+      expect(issueText({ ...APP, CORS_ALLOWED_ORIGINS: 'tauri://localhost,not a url' }))
+        .toMatch(/cannot verify .*"not a url": not a parseable origin/);
+    });
+
+    it('does not let a custom-scheme entry mask a shared registrable domain in another entry', () => {
+      expect(issueText({
+        ...APP, CORS_ALLOWED_ORIGINS: 'https://app.example.com,tauri://localhost,https://portal.tunnel.example.net',
+      })).toMatch(/shares a registrable domain with CORS_ALLOWED_ORIGINS origin https:\/\/portal\.tunnel\.example\.net/);
+    });
+
+    it.each(['ws://x.tunnel.example.net', 'wss://x.tunnel.example.net'])(
+      'still compares the %s entry by registrable domain', (entry) => {
+        expect(issueText({ ...APP, CORS_ALLOWED_ORIGINS: `https://app.example.com,${entry}` }))
+          .toMatch(/shares a registrable domain/);
+      });
+
+    // Only CORS_ALLOWED_ORIGINS legitimately holds app-shell origins; a wrong
+    // scheme on a single-valued app URL is a typo and must still be compared.
+    it.each([
+      ['PUBLIC_APP_URL', 'htps://app.tunnel.example.net'],
+      ['PUBLIC_PORTAL_URL', 'ftp://portal.tunnel.example.net'],
+      ['WEBAUTHN_ORIGIN', 'tauri://login.tunnel.example.net'],
+    ] as const)('still compares a non-web-scheme %s by registrable domain', (key, value) => {
+      expect(issueText({
+        ...APP, TUNNEL_FRAME_ANCESTOR: 'https://app.example.com', CORS_ALLOWED_ORIGINS: 'https://app.example.com', [key]: value,
+      })).toMatch(new RegExp(`shares a registrable domain with ${key} origin`));
+    });
+  });
+
   it.each(['PUBLIC_PORTAL_URL', 'PUBLIC_WEB_URL', 'PUBLIC_URL', 'API_URL', 'WEBAUTHN_ORIGIN'] as const)(
     'rejects a %s on the tunnel registrable domain', (key) => {
       expect(issueText({ ...PROD, [key]: 'https://portal.breezetunnel.test', TUNNEL_ORIGIN_TEMPLATE: TEMPLATE }))
@@ -140,6 +199,26 @@ describe('tunnel URL builders and Host matching', () => {
     expect(buildPathModeTicketUrl(ID, 'a/b')).toBe(`/api/v1/tunnel-http/${ID}/?__bzt=a%2Fb`);
   });
 
+  it('puts the slot in the host, or in front of the path (#13656 W3a2)', () => {
+    expect(buildTunnelOrigin(cfg, ID, 'api-2')).toBe(`https://${ID}--api-2.us.breezetunnel.test`);
+    expect(buildTunnelEnterUrl(cfg, ID, 'T', 'tab', 'api-2')).toBe(`https://${ID}--api-2.us.breezetunnel.test/__bz/enter?t=T&mode=tab`);
+    expect(buildPathModeTicketUrl(ID, 'T', '/i/api-2')).toBe(`/i/api-2/api/v1/tunnel-http/${ID}/?__bzt=T`);
+  });
+
+  it('matches a tunnel host with a configured slot, and none without BREEZE_API_SLOTS', () => {
+    const host = (slot: string) => `${ID}${slot}.us.breezetunnel.test`;
+    expect(matchTunnelHost(host('--api-2'), cfg), 'no slots configured').toBeNull();
+    vi.stubEnv('BREEZE_API_SLOTS', 'api-1,api-2');
+    try {
+      expect(matchTunnelHost(host('--api-2'), cfg)).toEqual({ tunnelId: ID, slot: 'api-2' });
+      expect(matchTunnelHost(host('--API-2').toUpperCase(), cfg)).toEqual({ tunnelId: ID, slot: 'api-2' });
+      expect(matchTunnelHost(host(''), cfg)).toEqual({ tunnelId: ID, slot: null });
+      for (const slot of ['--api-9', '--', '-api-2', 'xxapi-2', '--api-2--api-1']) expect(matchTunnelHost(host(slot), cfg), slot).toBeNull();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it.each([
     [`${ID}.us.breezetunnel.test`, ID],
     [`${ID.toUpperCase()}.US.BREEZETUNNEL.TEST`, ID],
@@ -152,7 +231,7 @@ describe('tunnel URL builders and Host matching', () => {
     ['us.breeze-app.test', null],
     [undefined, null],
   ])('matchTunnelHost(%s) → %s', (host, expected) => {
-    expect(matchTunnelHost(host, cfg)).toBe(expected);
+    expect(matchTunnelHost(host, cfg)).toEqual(expected && { tunnelId: expected, slot: null });
   });
 
   it.each([

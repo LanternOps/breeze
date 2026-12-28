@@ -316,6 +316,23 @@ describe('list', () => {
   });
 });
 
+describe('list: switch and eligibility', () => {
+  it('reports the switch and the reason mint would be refused with', async () => {
+    await getTestDb().update(partners).set({ deployKeyEnrollmentEnabled: false }).where(eq(partners.id, partnerId));
+    expect(okOrThrow(await listDeployKeys(actor)).enrollment)
+      .toEqual({ switchEnabled: false, eligible: false, reason: 'enrollment_switch_off' });
+
+    process.env.PRE_ASSIGNMENT_ENROLLMENT_ENABLED = 'false';
+    expect(okOrThrow(await listDeployKeys(actor)).enrollment)
+      .toEqual({ switchEnabled: false, eligible: false, reason: 'platform_disabled' });
+  });
+
+  it('refuses a technician limited to selected orgs', async () => {
+    const limited = await actorFor(partnerId, { partnerOrgAccess: 'selected' });
+    expect(await listDeployKeys(limited)).toMatchObject({ ok: false, code: 'PARTNER_WIDE_WRITE_DENIED' });
+  });
+});
+
 describe('mint → rotate → revoke', () => {
   it('rotates into a linked successor, keeps the old key active, then revokes both', async () => {
     const first = okOrThrow(await mintDeployKey({ actor, key: { ...baseKey, sourceCidrs: ['192.168.0.0/16'] }, stepUp: null }));
@@ -352,6 +369,8 @@ describe('mint → rotate → revoke', () => {
 
     const listed = okOrThrow(await listDeployKeys(actor));
     expect(listed.keys.map((k) => k.id)).toEqual([again.key.id, rotated.key.id, first.key.id]);
+    expect(listed.enrollment).toEqual({ switchEnabled: true, eligible: true, reason: null });
+    expect(listed.holdingArea).toEqual({ parkedCount: 0, parkedCap: 50 });
     expect(JSON.stringify(listed.keys)).not.toMatch(/keyHash/);
     expect(listed.keys.every((k) => k.expired === false)).toBe(true);
   });
@@ -386,7 +405,18 @@ describe('revoke expires what the key parked', () => {
     await enrolled(b, key.key.id);
     await enrolled(untouched, otherKey.key.id);
 
+    // The list counts each key's live parked devices (wave D-2).
+    const parkedBy = async () => {
+      const listing = okOrThrow(await listDeployKeys(actor));
+      return {
+        total: listing.holdingArea.parkedCount,
+        byKey: Object.fromEntries(listing.keys.map((k) => [k.id, k.parkedCount])),
+      };
+    };
+    expect(await parkedBy()).toEqual({ total: 3, byKey: { [key.key.id]: 2, [otherKey.key.id]: 1 } });
+
     const revoked = okOrThrow(await revokeDeployKey({ actor, deployKeyId: key.key.id }));
+    expect(await parkedBy()).toEqual({ total: 1, byKey: { [key.key.id]: 0, [otherKey.key.id]: 1 } });
     expect(revoked.alreadyRevoked).toBe(false);
     expect(revoked.expiry).toEqual({ matched: 2, expired: 2, skipped: 0, failed: 0 });
     for (const d of [a, b]) {
@@ -462,7 +492,12 @@ describe('HTTP routes — self-managed DB context, end to end', () => {
 
     const empty = await call('GET', '/deploy-keys');
     expect(empty.status, await empty.clone().text()).toBe(200);
-    expect(await empty.json()).toEqual({ deployKeys: [] });
+    expect(await empty.json()).toMatchObject({
+      partnerId: env.partner.id,
+      deployKeys: [],
+      holdingArea: { parkedCount: 0, parkedCap: 50 },
+      limits: { maxTtlDays: 365, maxUsage: 1000, maxParked: 20, maxActivePerImage: 2, maxActivePerPartner: 50 },
+    });
 
     const noGrant = await call('POST', '/deploy-keys', { ...baseKey });
     expect(noGrant.status).toBe(403);

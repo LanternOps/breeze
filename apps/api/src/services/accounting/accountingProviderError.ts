@@ -80,6 +80,31 @@ export class AccountingProviderError extends Error {
   }
 }
 
+/**
+ * After a code exchange, the provider did not confirm that the new token
+ * belongs to the company the callback named. Nothing may be stored: the route
+ * audits it and answers `company_not_confirmed`. `reason` is `refused` when the
+ * provider answered 401/403 for that company, `unexpected_response` when it
+ * answered with something other than the company information, and
+ * `invalid_company_id` when the id is not a company id at all (refused before
+ * any request to the provider).
+ */
+export class AccountingCompanyNotConfirmedError extends AccountingProviderError {
+  readonly reason: 'refused' | 'unexpected_response' | 'invalid_company_id';
+
+  constructor(init: { provider: AccountingProviderId; reason: 'refused' | 'unexpected_response' | 'invalid_company_id'; httpStatus?: number }) {
+    super({
+      kind: 'validation',
+      provider: init.provider,
+      operation: 'company confirmation',
+      message: 'The provider did not confirm that the authorization belongs to the company named in the callback',
+      httpStatus: init.httpStatus,
+    });
+    this.name = 'AccountingCompanyNotConfirmedError';
+    this.reason = init.reason;
+  }
+}
+
 export function isAccountingProviderError(err: unknown): err is AccountingProviderError {
   return err instanceof AccountingProviderError;
 }
@@ -232,10 +257,16 @@ export function providerPermissionMessage(label: string): string {
  *                         on its own (#7300). A `remote_locked` variant whose fix is
  *                         different, so it gets its own text. Payment delete only.
  *                         Surfaced; never retried.
+ * About an invoice that may be in the books already (#15344, accountingInvoiceMatch.ts):
+ *  - remote_unclear     — one there may be ours, but the money or the number is not the same. A question to a person.
+ *  - number_taken       — another invoice has the number. A question to a person.
+ *  - remote_absent      — the books do not show it, and the create is too old to repeat. A question to a person.
+ *  - remote_not_visible — our number is in use, and no invoice shows it yet. Look again later.
  */
 export const ACCOUNTING_REFUSAL_CODES = [
   'duplicate_name', 'duplicate_key', 'remote_archived', 'remote_missing', 'insufficient_scope', 'remote_locked',
   'amount_exceeds_due', 'remote_deleted', 'remote_batched',
+  'remote_unclear', 'number_taken', 'remote_absent', 'remote_not_visible',
 ] as const;
 export type AccountingRefusalCode = typeof ACCOUNTING_REFUSAL_CODES[number];
 

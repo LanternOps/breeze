@@ -43,6 +43,12 @@ function parseConfigValue(raw: unknown): string | null {
   return null;
 }
 
+/** The one freshness rule: admission, the post-read recheck and `peek()` all use it. */
+function isWithinEvidenceWindow(observedAtMonotonicMs: number, now: number): boolean {
+  return Number.isFinite(observedAtMonotonicMs)
+    && now - observedAtMonotonicMs <= REMOTE_WS_TOPOLOGY_EVIDENCE_MAX_AGE_MS;
+}
+
 function isSupportedEvidence(evidence: RemoteWsRedisTopologyEvidence): boolean {
   return (
     evidence.role === 'master'
@@ -63,14 +69,28 @@ export function createRemoteWsRedisTopologyMonitor(input: {
   let status: RemoteWsRedisTopologyStatus = { ok: false, reason: 'unavailable' };
   let lastObservedAt = Number.NEGATIVE_INFINITY;
   let initialPrimaryIdentity: string | null = null;
-  let refreshInFlight = false;
+  let refreshInFlight: Promise<RemoteWsRedisTopologyStatus> | null = null;
 
-  async function refresh(): Promise<RemoteWsRedisTopologyStatus> {
-    if (refreshInFlight) {
-      status = { ok: false, reason: 'unavailable' };
-      return status;
-    }
-    refreshInFlight = true;
+  /**
+   * One topology read at a time per monitor. A caller that arrives while a
+   * read is in flight waits for that read and gets its result, success or
+   * failure (#14494): every remote session on this process renews on the same
+   * five-second rhythm as the evidence window, so callers collide routinely.
+   * The read is bounded by the Redis client's command deadline (`getRedis()`
+   * sets `commandTimeout`, which ioredis also applies to commands queued while
+   * reconnecting), so a waiter waits no longer than the caller that started it.
+   * `requireAdmission` re-checks the freshness of a shared result after the
+   * await, so joining a read never admits on evidence `peek()` calls stale.
+   */
+  function refresh(): Promise<RemoteWsRedisTopologyStatus> {
+    if (refreshInFlight) return refreshInFlight;
+    refreshInFlight = readTopology().finally(() => {
+      refreshInFlight = null;
+    });
+    return refreshInFlight;
+  }
+
+  async function readTopology(): Promise<RemoteWsRedisTopologyStatus> {
     try {
       if (input.requiredTopology !== 'standalone-single-primary') {
         status = { ok: false, reason: 'unsupported_topology' };
@@ -114,29 +134,30 @@ export function createRemoteWsRedisTopologyMonitor(input: {
     } catch {
       status = { ok: false, reason: 'unavailable' };
       return status;
-    } finally {
-      refreshInFlight = false;
     }
   }
 
   return {
     async requireAdmission() {
-      const now = monotonicNow();
-      if (
-        Number.isFinite(lastObservedAt)
-        && now - lastObservedAt <= REMOTE_WS_TOPOLOGY_EVIDENCE_MAX_AGE_MS
-      ) {
+      if (isWithinEvidenceWindow(lastObservedAt, monotonicNow())) {
         return status.ok ? { ok: true } : status;
       }
-      const refreshed = await refresh();
-      return refreshed.ok ? { ok: true } : refreshed;
+      // Good evidence from a shared read is only as fresh as the clock says
+      // when this caller resumes: a caller can join a read whose evidence was
+      // stamped just before the window passed (#14499 review). Stale evidence
+      // gets what a caller arriving with stale evidence gets: one new read.
+      // Evidence that is stale again after that read fails closed.
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        const refreshed = await refresh();
+        if (!refreshed.ok) return refreshed;
+        if (isWithinEvidenceWindow(refreshed.evidence.observedAtMonotonicMs, monotonicNow())) {
+          return { ok: true };
+        }
+      }
+      return { ok: false, reason: 'unavailable' };
     },
     peek() {
-      const now = monotonicNow();
-      if (
-        !Number.isFinite(lastObservedAt)
-        || now - lastObservedAt > REMOTE_WS_TOPOLOGY_EVIDENCE_MAX_AGE_MS
-      ) {
+      if (!isWithinEvidenceWindow(lastObservedAt, monotonicNow())) {
         return { ok: false, reason: 'unavailable' };
       }
       return status;

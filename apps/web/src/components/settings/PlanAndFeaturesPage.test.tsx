@@ -1,10 +1,12 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { ENTITLEMENTS, ENTITLEMENT_KEYS } from '@breeze/shared';
 import { useEntitlements, type UseEntitlementsResult } from '../../hooks/useEntitlement';
 import type { ClientEntitlement } from '../../lib/entitlementsCache';
 import { useFeaturesStore } from '../../stores/featuresStore';
 import PlanAndFeaturesPage from './PlanAndFeaturesPage';
+import { formatDate } from '@/lib/dateTimeFormat';
 
 vi.mock('../../hooks/useEntitlement', () => ({ useEntitlements: vi.fn() }));
 
@@ -88,9 +90,32 @@ describe('PlanAndFeaturesPage', () => {
     expect(screen.getByTestId('entitlement-state-wisp')).toHaveTextContent('Included');
     expect(screen.getByTestId('entitlement-source-wisp')).toHaveTextContent('Plan default');
     const row = screen.getByTestId('entitlement-row-wisp');
-    // Limits are rendered as key: value pairs, never a raw JSON dump.
-    expect(within(row).getByText('maxGrants: 25')).toBeInTheDocument();
+    // Limits are rendered as name: value pairs, never a raw JSON dump.
+    expect(within(row).getByText('Number of Wisps: 25')).toBeInTheDocument();
+    expect(within(row).getByText('Highest daily budget: $10.00')).toBeInTheDocument();
     expect(row.textContent).not.toContain('{');
+  });
+
+  it('names every limit of the registry, never by its key, and an unknown one in readable words', () => {
+    mockResult({
+      snapshot: {
+        plan: 'pro',
+        entitlements: ENTITLEMENT_KEYS.map((key) => ent({ key, limits: ENTITLEMENTS[key].defaultLimits?.pro })),
+      },
+    });
+    const { unmount } = render(<PlanAndFeaturesPage />);
+    for (const key of ENTITLEMENT_KEYS) {
+      const row = screen.getByTestId(`entitlement-row-${key}`);
+      for (const limit of Object.keys(ENTITLEMENTS[key].defaultLimits?.pro ?? {})) {
+        expect(row.textContent).not.toContain(limit);
+      }
+    }
+    expect(screen.getByText('Checks per run: 6')).toBeInTheDocument();
+    unmount();
+
+    mockResult({ snapshot: { plan: 'pro', entitlements: [ent({ key: 'wisp', limits: { maxNewThings: 1200 } })] } });
+    render(<PlanAndFeaturesPage />);
+    expect(screen.getByText('Max new things: 1,200')).toBeInTheDocument();
   });
 
   it('a null limit value (no cap) renders the placeholder, not an empty value', () => {
@@ -102,7 +127,7 @@ describe('PlanAndFeaturesPage', () => {
     });
     render(<PlanAndFeaturesPage />);
 
-    expect(within(screen.getByTestId('entitlement-row-verified_library')).getByText('maxVerifiedPackages: —')).toBeInTheDocument();
+    expect(within(screen.getByTestId('entitlement-row-verified_library')).getByText('Verified packages: —')).toBeInTheDocument();
   });
 
   it('locked row shows Locked and the why line', () => {
@@ -267,5 +292,66 @@ describe('PlanAndFeaturesPage', () => {
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
     expect(screen.queryByTestId('plan-enrollment-paused')).toBeNull();
     expect(screen.getByTestId('plan-change-link')).toBeInTheDocument();
+  });
+});
+
+describe('PlanAndFeaturesPage preview features', () => {
+  beforeEach(() => {
+    useEntitlementsMock.mockReset();
+    fetchMock.mockReset();
+    fetchMock.mockResolvedValue(capacityResponse({
+      limit: 110, activeCount: 12, enrollmentPaused: false, paused: false, reason: null,
+    }));
+    setBilling(false);
+    mockResult({ snapshot: proSnapshot() });
+    useFeaturesStore.setState({ partnerPreviews: [], partnerPreviewsSettled: true });
+  });
+
+  it('no Preview features section when nothing is on', () => {
+    render(<PlanAndFeaturesPage />);
+    expect(screen.getByTestId('plan-features-page')).toBeInTheDocument();
+    expect(screen.queryByTestId('plan-preview-features')).not.toBeInTheDocument();
+    expect(screen.queryByText('Preview features')).not.toBeInTheDocument();
+  });
+
+  it('lists each partner preview with its date and the unsupported notice, and never the reason', () => {
+    useFeaturesStore.setState({
+      partnerPreviews: [
+        { key: 'device_compare', enabledAt: '2026-12-02T10:00:00.000Z' },
+        { key: 'asset_circuits', enabledAt: '2026-12-01T10:00:00.000Z' },
+        // A field the store never keeps, set here to prove the page cannot show it.
+        { key: 'session_recording', enabledAt: '2026-12-03T10:00:00.000Z', reason: 'Lab tenant for ACME' } as never,
+      ],
+    });
+    render(<PlanAndFeaturesPage />);
+
+    const section = screen.getByTestId('plan-preview-features');
+    expect(within(section).getByRole('heading', { name: 'Preview features' })).toBeInTheDocument();
+    expect(section).toHaveTextContent('Unsupported preview: it may not work and may change');
+
+    const rows = within(section).getAllByTestId(/^plan-preview-feature-/);
+    expect(rows.map((row) => row.getAttribute('data-testid'))).toEqual([
+      'plan-preview-feature-device_compare',
+      'plan-preview-feature-asset_circuits',
+      'plan-preview-feature-session_recording',
+    ]);
+    expect(rows[0]).toHaveTextContent('Device comparison');
+    expect(rows[0]).toHaveTextContent(`Since ${formatDate('2026-12-02T10:00:00.000Z')}`);
+    expect(rows[1]).toHaveTextContent('Asset circuits');
+    expect(rows[1]).toHaveTextContent(`Since ${formatDate('2026-12-01T10:00:00.000Z')}`);
+    expect(rows[2]).toHaveTextContent('Session recording link');
+    expect(screen.queryByText(/Lab tenant/)).not.toBeInTheDocument();
+
+    // Read-only: nothing to switch.
+    expect(within(section).queryByRole('switch')).not.toBeInTheDocument();
+    expect(within(section).queryByRole('button')).not.toBeInTheDocument();
+    expect(within(section).queryByRole('checkbox')).not.toBeInTheDocument();
+  });
+
+  it('asks the store for the partner previews on mount', () => {
+    const loadPartnerPreviews = vi.fn().mockResolvedValue(undefined);
+    useFeaturesStore.setState({ loadPartnerPreviews });
+    render(<PlanAndFeaturesPage />);
+    expect(loadPartnerPreviews).toHaveBeenCalled();
   });
 });

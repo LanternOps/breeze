@@ -101,10 +101,9 @@ func (h *Heartbeat) postMessageEvent(ev messageEvent) error {
 	}
 	url := fmt.Sprintf("%s/api/v1/agents/%s/message-events", h.serverURL(), h.config.AgentID)
 	// W09: message receipts are re-reported (sticky messages), so a server
-	// deferral is honoured. Chat replies share the route but are exempt:
-	// a user is waiting on them (chat_events.go).
+	// deferral is honoured.
 	if !h.loopReady("POST", url) {
-		return ErrDeferred
+		return h.deferredErr()
 	}
 	headers := http.Header{
 		"Content-Type":  {"application/json"},

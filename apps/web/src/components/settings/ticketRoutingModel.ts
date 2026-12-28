@@ -3,6 +3,7 @@ import type {
   TicketRoutingRule,
   UpdateTicketRoutingRuleInput,
 } from '@breeze/shared';
+import { TICKET_SOURCES } from '../tickets/ticketSourceLabel';
 
 // Limits mirror packages/shared/src/validators/ticketRouting.ts. They are
 // restated here (rather than imported) because that module pulls zod into the
@@ -15,7 +16,7 @@ export const TAGS_MAX = 20;
 export const TAG_MAX_LEN = 50;
 export const NAME_MAX_LEN = 100;
 
-export const ROUTING_SOURCES = ['portal', 'email', 'alert', 'manual', 'api', 'ai'] as const;
+export const ROUTING_SOURCES = TICKET_SOURCES;
 export const ROUTING_PRIORITIES = ['low', 'normal', 'high', 'urgent'] as const;
 export type RoutingSource = (typeof ROUTING_SOURCES)[number];
 export type RoutingPriority = (typeof ROUTING_PRIORITIES)[number];

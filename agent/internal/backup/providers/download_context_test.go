@@ -19,9 +19,6 @@ import (
 // an uncancellable Download that one stalled object can wedge for hours.
 var (
 	_ ContextDownloader = (*S3Provider)(nil)
-	_ ContextDownloader = (*AzureProvider)(nil)
-	_ ContextDownloader = (*GCSProvider)(nil)
-	_ ContextDownloader = (*B2Provider)(nil)
 	_ ContextDownloader = (*LocalProvider)(nil)
 	_ ContextDownloader = (*FallbackProvider)(nil)
 )

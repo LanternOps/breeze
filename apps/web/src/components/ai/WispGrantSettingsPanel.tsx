@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next';
-import { ASSESSMENT_AUTONOMY_LEVELS, isSelectableAssessmentAutonomyLevel } from '@breeze/shared';
+import { ASSESSMENT_AUTONOMY_LEVELS } from '@breeze/shared';
 import { centsToDollars, TICK_MAX, type WispGrantSettingsControls } from './useWispGrantControls';
 
 /**
@@ -13,9 +13,9 @@ export default function WispGrantSettingsPanel({ settings, className }: { settin
   const { t } = useTranslation('ai');
   const {
     budget, setBudget, tick, setTick, saving, save, budgetMax, tickMin,
-    unattendedReadsOn, unattendedReadsSaving, toggleUnattendedReads,
+    unattendedReadsOn, unattendedReadsSaving, toggleUnattendedReads, eventLogsListed, eventLogsUnconfirmed, confirmEventLogs,
     summaryRefineOn, summaryRefineSaving, toggleSummaryRefine,
-    assessmentAutonomy, assessmentAutonomySaving, setAssessmentAutonomy,
+    assessmentAutonomy, assessmentAutonomySaving, assessmentAutonomySelectable, setAssessmentAutonomy,
   } = settings;
 
   return (
@@ -80,8 +80,23 @@ export default function WispGrantSettingsPanel({ settings, className }: { settin
           <li>{t('wisp.settings.unattendedReads.registryKey')}</li>
           <li>{t('wisp.settings.unattendedReads.registryValue')}</li>
           <li>{t('wisp.settings.unattendedReads.securityLog')}</li>
+          {eventLogsListed && <li>{t('wisp.settings.unattendedReads.eventLogs')}</li>}
           <li>{t('wisp.settings.unattendedReads.deviceNote')}</li>
         </ul>
+        {eventLogsListed && <p className="text-muted-foreground">{t('wisp.settings.unattendedReads.eventLogsNote')}</p>}
+        {eventLogsUnconfirmed && (
+          <div className="space-y-1 rounded border p-2" role="note" data-testid="wisp-unattended-event-logs-new">
+            <p>{t('wisp.settings.unattendedReads.eventLogsNew')}</p>
+            <button
+              type="button"
+              data-testid="wisp-unattended-event-logs-confirm"
+              onClick={confirmEventLogs}
+              className="rounded border px-2 py-1 hover:bg-muted"
+            >
+              {t('wisp.settings.unattendedReads.eventLogsConfirm')}
+            </button>
+          </div>
+        )}
         <p className="text-muted-foreground">{t('wisp.settings.unattendedReads.applies')}</p>
       </section>
       {/* #12956, settings rule 7: its own section, outside the Save form. Autosaves; a level not built yet is shown and cannot be chosen. */}
@@ -89,7 +104,8 @@ export default function WispGrantSettingsPanel({ settings, className }: { settin
         <legend className="font-medium">{t('wisp.settings.autonomy.title')}</legend>
         <p id="wisp-autonomy-description" className="text-muted-foreground">{t('wisp.settings.autonomy.description')}</p>
         {ASSESSMENT_AUTONOMY_LEVELS.map((level) => {
-          const selectable = isSelectableAssessmentAutonomyLevel(level);
+          // The server's list decides, never the client's own: a level it does not offer, and Full auto always, is shown and cannot be chosen.
+          const selectable = level !== 'full_auto' && assessmentAutonomySelectable.includes(level);
           return (
             <label key={level} className={`flex items-start gap-2 ${selectable ? '' : 'text-muted-foreground'}`}>
               <input
@@ -100,7 +116,7 @@ export default function WispGrantSettingsPanel({ settings, className }: { settin
                 checked={assessmentAutonomy === level}
                 disabled={!selectable || assessmentAutonomySaving}
                 onChange={() => {
-                  if (isSelectableAssessmentAutonomyLevel(level)) void setAssessmentAutonomy(level);
+                  if (selectable) void setAssessmentAutonomy(level);
                 }}
                 className="mt-0.5"
               />
@@ -108,7 +124,12 @@ export default function WispGrantSettingsPanel({ settings, className }: { settin
                 {t(/* i18n-dynamic */ `wisp.settings.autonomy.${level}`)}
                 {!selectable && (
                   <span className="ml-1 text-[11px]" data-testid={`wisp-autonomy-${level}-unavailable`}>
-                    ({t('wisp.settings.autonomy.notAvailable')})
+                    ({level === 'act_within_policy' ? t('wisp.settings.autonomy.actingUnavailable') : t('wisp.settings.autonomy.notAvailable')})
+                  </span>
+                )}
+                {selectable && level === 'act_within_policy' && (
+                  <span className="mt-0.5 block text-[11px] text-muted-foreground" data-testid="wisp-autonomy-act_within_policy-help">
+                    {t('wisp.settings.autonomy.actingHelp')}
                   </span>
                 )}
               </span>

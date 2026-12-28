@@ -25,8 +25,8 @@ export interface EmptyStateProps {
   /** data-testid passthrough on the outerframed card. */
   testId?: string;
   className?: string;
-  /** Heading level for the title. Defaults to 3 (`<h3>`). */
-  headingLevel?: 2 | 3 | 4;
+  /** Heading level for the title. Defaults to 3 (`<h3>`). 1 only where the card stands in place of the whole page. */
+  headingLevel?: 1 | 2 | 3 | 4;
 }
 
 const SIZE_CONTAINER_CLASSES: Record<'sm' | 'md', string> = {
@@ -70,7 +70,7 @@ export function EmptyState({
   className,
   headingLevel = 3,
 }: EmptyStateProps): JSX.Element {
-  const Heading = (`h${headingLevel}` as const) as 'h2' | 'h3' | 'h4';
+  const Heading = (`h${headingLevel}` as const) as 'h1' | 'h2' | 'h3' | 'h4';
   const containerClassName = [
     'rounded-xl text-center',
     // No `--border-strong` token exists (globals.css) — the plain `--border`

@@ -2,10 +2,16 @@
 title: Privileged Access Management Security Model
 description: Trust boundaries, elevation primitives, the dormant-admin pattern, and the audit guarantees behind Breeze just-in-time elevation, for security teams.
 sidebar:
+  badge:
+    text: Beta
+    variant: caution
   label: PAM Security Model
 ---
 
 import { Aside } from '@astrojs/starlight/components';
+import BetaNote from '../../../components/BetaNote.astro';
+
+<BetaNote feature="pam" />
 
 This document describes the security model behind Breeze **Privileged Access Management (PAM)** -- the just-in-time elevation system that replaces standing local-administrator rights with short-lived, recorded grants. It is written for security teams assessing Breeze for compliance or risk review. For the day-to-day administrative workflow, see [Privileged Access Management](/features/pam/); for the REST surface, see [PAM API](/reference/pam-api/).
 

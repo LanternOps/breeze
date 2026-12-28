@@ -151,6 +151,7 @@ describe('emailStatus (mirrors services/email.ts resolveEmailProviderConfig)', (
     ['SMTP_PORT', '999999'],
     ['SMTP_PORT', 'abc'],
     ['SMTP_SECURE', 'yesplz'],
+    ['SMTP_REQUIRE_TLS', 'sometimes'],
     ['SMTP_TIMEOUT_MS', '30s'],
     ['SMTP_TIMEOUT_MS', '500'],
   ])('SMTP with malformed %s=%j => misconfigured naming the var, never the value', (name, raw) => {

@@ -47,7 +47,7 @@
  * ## The window and its cutoff
  *
  * The lane's window starts at `GREATEST(now() - 30 days, <newest adverse time
- * of (org, op)>)`. An adverse attempt is wave 2's (`operationSuspension.ts`):
+ * of (org, op)>, <newest late-failure revocation of (org, op)>)`. An adverse attempt is wave 2's (`operationSuspension.ts`):
  * a dispatched failure, a legacy failure (no disposition, `executed_at` set,
  * not `execution_lost`), or a `did_not_hold` verdict, ACKNOWLEDGED OR NOT:
  * acknowledging a failure lifts the suspension, it does not bring back the
@@ -56,6 +56,16 @@
  * under the per-operation lock. A legacy row (no `wisp_op_key`) is keyed in
  * SQL from its stored `action_name` and `arguments` exactly as
  * `canonicalPolicyKey` keys it (see {@link wispIntentOpKeySql}).
+ *
+ * From W03b the window also starts after the newest `late_failure`
+ * revocation of a Wisp promotion of `(org, op)`
+ * ({@link newestWispLateFailureRevokedAtSql}): a restart Wisp could not
+ * confirm that later turned out to have failed ends the promotion, and the
+ * credit earned before that never counts toward a new one. The window also
+ * starts after the newest time such a failure was accepted
+ * ({@link newestWispLateFailureAcceptedAtSql}), which also covers a failure
+ * that arrived while no promotion existed. Nothing else about the window
+ * changes.
  *
  * ## Database time on both sides
  *
@@ -100,7 +110,12 @@ import { db, getCurrentDbAccessContext } from '../../db';
 import { aiAgentOpEvidence } from '../../db/schema/aiAgentOpEvidence';
 import { TOOL_ACTION_INPUT_KEYS } from '../aiToolActionKey';
 import { wispCanonicalServiceName } from './effectIdentity';
-import { WISP_ADVERSE_AT_SQL, WISP_ADVERSE_SQL } from './operationSuspension';
+import {
+  WISP_ADVERSE_AT_SQL,
+  WISP_ADVERSE_SQL,
+  WISP_TERMINAL_AT_SQL,
+  WISP_UNCONFIRMED_SQL,
+} from './operationSuspension';
 import { WISP_ZONE_SHIFT_MARGIN_SECONDS, wispZoneSteadySql } from './serviceChecks';
 import type { WispHoldWindow } from './serviceVerification';
 
@@ -159,6 +174,124 @@ export function newestWispAdverseAtSql(orgId: string, opKey: string): SQL {
        AND ${WISP_ADVERSE_SQL}
        AND (a.wisp_op_key = ${opKey}
             OR (a.wisp_op_key IS NULL AND ${wispIntentOpKeySql()} = ${opKey}))
+  )`;
+}
+
+/**
+ * W03b (plan D7, B24; wave map C12 "Late failure"). Scalar subquery: the
+ * newest `late_failure` revocation time (timestamptz) of `(org, op)`'s Wisp
+ * promotions; NULL when there is none. It is a cutoff for earning a promotion
+ * again: credit earned at or before it never counts. Written by
+ * `revokeWispPromotionForLateFailure` (`promotions.ts`) with
+ * `clock_timestamp()` under the operation lock, so it is the database's time,
+ * comparable with the verdict times the lane places credit at.
+ */
+export function newestWispLateFailureRevokedAtSql(orgId: string, opKey: string): SQL {
+  return sql`(
+    SELECT max(p.revoked_at)
+      FROM wisp_operation_promotions p
+     WHERE p.org_id = ${orgId}
+       AND p.op_key = ${opKey}
+       AND p.revoked_via = 'late_failure'
+  )`;
+}
+
+/**
+ * The keys `buildStoredCommandResult` can write from an agent's result frame,
+ * and the extra keys `markCommandResultProcessingFailed` adds when it parks
+ * one. The SQL twin of `AGENT_STORED_RESULT_KEYS` / `PARKED_RESULT_SERVER_KEYS`
+ * in `commandQueue.ts`; `wispUnconfirmed.integration.test.ts` checks that the
+ * SQL and `terminalCommandAgentStatus` agree.
+ */
+const AGENT_RESULT_KEYS_SQL = sql.raw(`'status', 'exitCode', 'stdout', 'stderr', 'durationMs', 'error', 'errorCode', 'restorePoint'`);
+const PARKED_RESULT_KEYS_SQL = sql.raw(`'agentStatus', 'processingFailedAt', 'processingError'`);
+
+/**
+ * #12956 W03b (plan D7, B24). The bound command (alias `dc` =
+ * `device_commands`) holds an ACCEPTED `failed` device result: the SQL twin of
+ * `terminalCommandAgentStatus(dc) === 'failed'` (`commandQueue.ts`). Either
+ * the result the ingest stored from an agent frame (top-level and stored
+ * status both `failed`, only the keys the ingest writes), or a parked result
+ * whose agent status is `failed`. A server outcome (a timeout marker, a
+ * cancellation, any key the ingest never writes) is not one. Applied inside
+ * the statement, before any limit, so server outcomes never fill a page.
+ */
+export const WISP_ACCEPTED_DEVICE_FAILURE_SQL: SQL = sql`COALESCE(
+  CASE WHEN dc.status = 'failed' AND jsonb_typeof(dc.result) = 'object' THEN (
+    (dc.result->>'status' = 'failed'
+     AND NOT EXISTS (
+       SELECT 1 FROM jsonb_object_keys(dc.result) k(key)
+        WHERE k.key NOT IN (${AGENT_RESULT_KEYS_SQL})))
+    OR
+    (dc.result->>'status' = 'result_processing_failed'
+     AND jsonb_typeof(dc.result->'processingFailedAt') = 'string'
+     AND dc.result->>'agentStatus' = 'failed'
+     AND NOT EXISTS (
+       SELECT 1 FROM jsonb_object_keys(dc.result) k(key)
+        WHERE k.key NOT IN (${AGENT_RESULT_KEYS_SQL}, ${PARKED_RESULT_KEYS_SQL})))
+  ) END,
+  false)`;
+
+/**
+ * #12956 W03b (plan D7, B24; wave map C12 "Late failure"). When the device's
+ * failure for an unconfirmed attempt (aliases `a` = `action_intents`, `dc` =
+ * its bound command) was accepted, as timestamptz: the command's
+ * `completed_at`, which the result ingest stamps in the same statement that
+ * accepts the result and nothing rewrites afterwards (an accepted `failed`
+ * agent result is final; a parked one is accepted again, at its new time, only
+ * when the agent resubmits it), never earlier than the attempt's own terminal
+ * time (the database's clock, under the operation lock). `completed_at` is a
+ * UTC `timestamp` from the ingesting worker's clock, read `AT TIME ZONE 'UTC'`.
+ *
+ * Each accepted failure is identified by this time: it ends the promotion in
+ * force when it was accepted ({@link wispPromotionPredatesLateFailureSql}),
+ * and it starts the window for earning promotion again
+ * ({@link newestWispLateFailureAcceptedAtSql}).
+ */
+export const WISP_LATE_FAILURE_ACCEPTED_AT_SQL: SQL = sql`GREATEST(
+  dc.completed_at AT TIME ZONE 'UTC',
+  ${WISP_TERMINAL_AT_SQL}
+)`;
+
+/**
+ * W03b (plan D7, B24; wave map C12). Over aliases `p` (a
+ * `wisp_operation_promotions` row), `a` and `dc` (an unconfirmed attempt and
+ * its bound command holding an accepted failure): the promotion was in force
+ * when the failure was accepted, so that failure ends it.
+ *
+ * "Granted before the failure was accepted" allows the ingesting worker's
+ * clock {@link WISP_LEDGER_CLOCK_MARGIN_HOURS} of error, the bound this lane
+ * already allows a worker's clock. The margin never reaches a promotion
+ * earned after the failure: the failure starts the earning window
+ * ({@link newestWispLateFailureAcceptedAtSql}), and a promotion needs its
+ * earliest credited success in that window to be
+ * `AI_AGENT_GRADUATION_MIN_AGE_DAYS` old, far longer than the margin
+ * (`wispCredit.lateFailure.test.ts` holds the two apart). So the same failure
+ * seen again on a later pass never ends a later promotion, and another
+ * attempt's failure accepted after that promotion was granted does.
+ */
+export function wispPromotionPredatesLateFailureSql(): SQL {
+  return sql`p.promoted_at < ${WISP_LATE_FAILURE_ACCEPTED_AT_SQL} + make_interval(hours => ${WISP_LEDGER_CLOCK_MARGIN_HOURS}::int)`;
+}
+
+/**
+ * W03b (plan D7, B24; wave map C12). Scalar subquery: the newest time a
+ * failure was accepted for a policy-authorised attempt of `(org, op)` that
+ * Wisp could not confirm ({@link WISP_LATE_FAILURE_ACCEPTED_AT_SQL}); NULL
+ * when there is none. A cutoff for earning promotion again, also when no
+ * promotion existed to revoke. The revocation time
+ * ({@link newestWispLateFailureRevokedAtSql}) stays a cutoff too, so the
+ * window holds after the command row is deleted.
+ */
+export function newestWispLateFailureAcceptedAtSql(orgId: string, opKey: string): SQL {
+  return sql`(
+    SELECT max(${WISP_LATE_FAILURE_ACCEPTED_AT_SQL})
+      FROM action_intents a
+      JOIN device_commands dc ON dc.id = a.wisp_command_id
+     WHERE a.org_id = ${orgId}
+       AND a.wisp_op_key = ${opKey}
+       AND ${WISP_UNCONFIRMED_SQL}
+       AND ${WISP_ACCEPTED_DEVICE_FAILURE_SQL}
   )`;
 }
 
@@ -316,9 +449,13 @@ export async function readWispLane(input: {
   const [row] = await rowsOf<LaneStatementRow>(sql`
     WITH RECURSIVE
     lane_bound AS MATERIALIZED (
+      -- GREATEST ignores NULLs: no adverse attempt and no late failure leave
+      -- the plain window start.
       SELECT GREATEST(
                now() - make_interval(days => ${AI_AGENT_GRADUATION_WINDOW_DAYS}::int),
-               ${newestWispAdverseAtSql(orgId, opKey)}
+               ${newestWispAdverseAtSql(orgId, opKey)},
+               ${newestWispLateFailureRevokedAtSql(orgId, opKey)},
+               ${newestWispLateFailureAcceptedAtSql(orgId, opKey)}
              ) AS lower_bound,
              (SELECT max(m.created_at) FROM org_merge_events m WHERE m.survivor_org_id = ${orgId}) AS merged_at
     ),
@@ -407,7 +544,8 @@ export async function readWispLane(input: {
        WHERE s.name IS NOT NULL
     ),
     -- wispMatchedNamesCte per candidate: exact → the canonical name;
-    -- systemd_unit → it and it + '.service'; case_insensitive → the stored
+    -- systemd_unit → it + '.service', and it unless it ends in '.service'
+    -- (that spelling is another unit); case_insensitive → the stored
     -- names whose trimmed lower() equals the canonical name.
     cand_names(evidence_id, name) AS (
       SELECT c.evidence_id, CAST(v.exact_name AS varchar)
@@ -417,6 +555,7 @@ export async function readWispLane(input: {
       SELECT c.evidence_id, CAST(v.systemd_name AS varchar)
         FROM cand c JOIN credit_names v ON v.raw = c.service_name
        WHERE c.rule = 'systemd_unit'
+         AND right(v.systemd_name, 8) <> '.service'
       UNION ALL
       SELECT c.evidence_id, CAST(v.systemd_name || '.service' AS varchar)
         FROM cand c JOIN credit_names v ON v.raw = c.service_name

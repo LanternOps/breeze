@@ -12,6 +12,7 @@
     "adminAccountDeletionRequestsDetail": "Demande de suppression de compte",
     "adminAccountDeletionRequests": "Demandes de suppression de compte",
     "adminAiKillSwitch": "Coupe-circuit IA",
+    "adminPreviewFeatures": "Fonctionnalités en aperçu",
     "adminConnectedApps": "Applications connectées (admin)",
     "adminLlmProviderCatalog": "Catalogue des fournisseurs LLM",
     "adminQuarantined": "Appareils en quarantaine",
@@ -29,7 +30,7 @@
     "aiAgentsRunsDetail": "Détail de l'exécution",
     "aiAgentsRuns": "Exécutions des agents",
     "aiForOffice": "Breeze AI for Office",
-    "aiRisk": "Moteur de risque IA",
+    "aiRisk": "Gouvernance de l'IA",
     "alertsDelivery": "Alertes – Livraison",
     "alertsCorrelations": "Corrélations d'alertes",
     "alertsDetail": "Détails de l'alerte",
@@ -37,9 +38,9 @@
     "alertsMonitorDetail": "Alertes – Moniteur",
     "alerts": "Alertes",
     "analytics": "Analytique",
-    "approvals": "Approbations",
-    "auditBaselinesDetail": "Référentiel d'audit",
-    "auditBaselines": "Référentiels d'audit",
+    "approvals": "Approbations d'actions",
+    "auditBaselinesDetail": "Référence de conformité",
+    "auditBaselines": "Références de conformité",
     "audit": "Trace d'audit",
     "auth": "Se connecter ou créer un compte",
     "authConnectSso": "Connecter votre accès",
@@ -48,7 +49,7 @@
     "jobsDetail": "Modifier la tâche",
     "jobs": "Tâches",
     "jobsNew": "Nouvelle tâche",
-    "backup": "Sauvegarde",
+    "backup": "Sauvegarde des appareils",
     "billingInvoices": "Factures",
     "billingInvoicesDetail": "Facture",
     "billingQuotes": "Devis",
@@ -76,7 +77,7 @@
     "fleet": "Constats",
     "forgotPassword": "Mot de passe oublié",
     "incidentsDetail": "Détail de l'incident",
-    "incidents": "Incidents de sécurité",
+    "incidents": "Réponse de sécurité",
     "dashboard": "Tableau de bord",
     "integrations": "Intégrations",
     "integrationsPsa": "Intégrations PSA",
@@ -84,19 +85,16 @@
     "login": "Se connecter",
     "logs": "Journaux",
     "monitoring": "Réseau",
+    "printers": "Imprimantes",
     "oauthConsent": "Autoriser l'accès",
     "oauthError": "Échec de la connexion de l’application",
     "onedrive": "OneDrive",
     "organizations": "Organisations",
     "organizationsDetail": "Organisation",
     "pam": "Accès privilégié",
-    "partner": "Portail partenaire",
+    "partner": "Vue d’ensemble du partenaire",
     "patches": "Correctifs",
     "peripherals": "Contrôle des périphériques",
-    "policiesCompliance": "Tableau de bord de conformité",
-    "policiesDetail": "Modifier la politique",
-    "policies": "Politiques",
-    "policiesNew": "Nouvelle politique",
     "quick": "Support rapide",
     "verify": "Vérifier une demande de soutien",
     "registerPartner": "Enregistrez votre entreprise",
@@ -106,11 +104,13 @@
     "remoteProxyTunnel": "Proxy réseau",
     "remoteQuickSupport": "Support rapide",
     "remoteSessions": "Historique des sessions",
+    "remoteDesktopDevice": "Bureau à distance",
     "remoteTerminalDevice": "Terminal distant",
     "remoteTerminal": "Démarrer une session terminal",
     "remoteTools": "Outils à distance",
     "remoteVncTunnel": "Bureau distant VNC",
     "reportsBuilder": "Générateur de rapports",
+    "reportsAdhoc": "Rapport ponctuel",
     "reportsDetailEdit": "Modifier le rapport",
     "reports": "Rapports",
     "reportsNew": "Créer un rapport",
@@ -132,7 +132,7 @@
     "securityScore": "Score de sécurité",
     "securityTrends": "Tendances de sécurité",
     "securityUserRisk": "Risque utilisateur",
-    "securityVulnerabilities": "Vulnérabilités",
+    "securityVulnerabilities": "Menaces",
     "sensitiveData": "Données sensibles",
     "settingsAccessReviews": "Revues d'accès",
     "settingsAiAgents": "Agents IA",
@@ -146,7 +146,6 @@
     "settingsDeliverableTemplates": "Modèles de livrables",
     "settingsCustomFields": "Champs personnalisés",
     "settingsEnrollmentKeys": "Clés d'inscription",
-    "settingsFilters": "Filtres enregistrés",
     "settings": "Paramètres",
     "settingsOfficeAddinBindings": "Liaisons du module complémentaire Outlook",
     "settingsOrganizationsDetail": "Paramètres de l'organisation",
@@ -193,7 +192,8 @@
     "aiTask": "Tâche IA",
     "settingsAi": "Paramètres de l’IA",
     "settingsFlowLimits": "Limites des flux",
-    "ticketsImport": "Importer des billets"
+    "ticketsImport": "Importer des billets",
+    "adminPatchAdvisories": "Avis de correctifs"
   },
   "layout": {
     "metaDescription": "Breeze RMM - Supervision et gestion à distance",
@@ -301,9 +301,6 @@
       "partnerServicePrincipals": {
         "title": "Principaux de service"
       },
-      "alertTemplates": {
-        "title": "Modèles d’alertes"
-      },
       "plan": {
         "title": "Forfait et fonctionnalités",
         "description": "Votre forfait, les fonctionnalités qu’il comprend et la provenance de chacune."
@@ -337,7 +334,7 @@
   },
   "settingsConnectedAppsPage": {
     "heading": "Applications connectées",
-    "description": "Clients IA autorisés à accéder à votre locataire via OAuth. Révoquez l'accès à tout moment — le jeton de l'application sera rejeté dans les 10 minutes."
+    "description": "Clients IA autorisés à accéder aux données de votre partenaire via OAuth. Révoquez l'accès à tout moment — le jeton de l'application sera rejeté dans les 10 minutes."
   },
   "settingsOrganizationBillingPage": {
     "backLink": "← Paramètres de l'organisation",
@@ -345,7 +342,6 @@
     "description": "Identité fiscale et adresse de facturation utilisées sur les factures de cette organisation."
   },
   "alertsCorrelationsPage": {
-    "heading": "Corrélations d'alertes",
     "description": "Consultez les incidents d'alertes regroupés, les preuves partagées et l'analyse RCA à la demande."
   },
   "reportsBuilderPage": {
@@ -353,6 +349,10 @@
     "breadcrumbBuilder": "Générateur",
     "heading": "Générateur de rapports",
     "description": "Concevez, planifiez et diffusez des rapports avec des aperçus en direct."
+  },
+  "reportsAdhocPage": {
+    "breadcrumbReports": "Rapports",
+    "breadcrumbAdhoc": "Ponctuel"
   },
   "reportsNewPage": {
     "breadcrumbReports": "Rapports",
@@ -364,6 +364,9 @@
     "loading": "Chargement des outils distants...",
     "loadingHint": "Sélectionnez un appareil pour accéder aux outils de gestion à distance"
   },
+  "remoteDesktopPage": {
+    "loading": "Chargement du bureau à distance..."
+  },
   "remoteTerminalPage": {
     "loading": "Chargement du terminal distant...",
     "loadingDeviceName": "Chargement de l'appareil..."
@@ -374,5 +377,9 @@
   "authPage": {
     "description": "Breeze RMM - Connectez-vous ou créez votre compte",
     "tagline": "Connectez-vous ou créez votre compte pour commencer."
+  },
+  "maturity": {
+    "beta": "Bêta",
+    "betaDisclaimer": "Cette fonctionnalité est en version bêta. Elle fonctionne, mais elle peut changer et n’a pas été testée sur toutes les configurations."
   }
 }

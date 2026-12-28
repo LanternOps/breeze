@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, type MockInstance } from 'vitest';
 import { UnrecoverableError } from 'bullmq';
 import { pgErrorCode } from '@breeze/shared/pgErrors';
 
@@ -127,6 +127,7 @@ const m = vi.hoisted(() => ({
   pollEdrActionStatus: vi.fn(),
   loadOpenDetectionRefs: vi.fn(),
   applyDetectionStatusUpdates: vi.fn(),
+  persistTenantHosts: vi.fn(),
   rereadDetectionStatus: vi.fn(),
 }));
 
@@ -163,6 +164,7 @@ vi.mock('../services/edrProviders/persist', () => ({
   clearExpiredTenantDenials: m.clearExpiredTenantDenials,
   loadOpenDetectionRefs: m.loadOpenDetectionRefs,
   applyDetectionStatusUpdates: m.applyDetectionStatusUpdates,
+  persistTenantHosts: (...a: unknown[]) => { events.push(`hosts@${contextDepth}`); return m.persistTenantHosts(...a); },
 }));
 vi.mock('../services/edrProviders/actionStatus', () => ({
   pollEdrActionStatus: m.pollEdrActionStatus,
@@ -241,7 +243,7 @@ beforeEach(() => {
   m.enrichEndpoints.mockResolvedValue([]);
   m.listDetections.mockImplementation(async () => { fetchDepths.push(contextDepth); return { detections: [], cursor: 'c1', warnings: [] }; });
   m.upsertTenants.mockResolvedValue({ total: 2, unmapped: 1, newlyMissing: 0 });
-  m.autoMapEdrTenants.mockResolvedValue({ mapped: 0, suggestions: [] });
+  m.autoMapEdrTenants.mockResolvedValue({ mapped: 0, suggestions: [], skippedClaimed: 0 });
   m.persistInventory.mockResolvedValue({ endpoints: 1, failedTenants: 0 });
   m.persistDetections.mockResolvedValue({ upserted: 0, failedTenants: 0, skipped: 0 });
   m.pruneMissingTenantEndpoints.mockResolvedValue(0);
@@ -262,6 +264,7 @@ beforeEach(() => {
   h.ackEdrHints.mockResolvedValue({ stillPending: false });
 });
 
+import { captureException } from '../services/sentry';
 import { nudgeConnectionHealth } from '../services/connectionHealth/nudge';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -502,6 +505,109 @@ describe('syncEdrInventory', () => {
   });
 });
 
+describe('per-tenant host: this run\'s, validated, never the stored one (#8169)', () => {
+  const OLD = 'https://eu1.gravityzone.bitdefender.com';
+  const FRESH = 'https://us2.gravityzone.bitdefender.com';
+  const refsSeen = (fn: ReturnType<typeof vi.fn>) => fn.mock.calls.map((c) => c[1]);
+  const inventoryResults = () => m.persistInventory.mock.calls[0]![2] as Array<Record<string, unknown> & { vendorTenantId: string }>;
+
+  beforeEach(() => {
+    tenantRows = [{ ...MAPPED, apiHost: OLD }, { ...MAPPED2, apiHost: OLD }, { ...UNMAPPED, apiHost: OLD }];
+    m.caps = { detectionStatusModel: 'reread_open_on_inventory' };
+    m.loadOpenDetectionRefs.mockResolvedValue(new Map([['t-mapped', [{ vendorDetectionId: 'a', vendorKind: 'incident' }]]]));
+  });
+
+  it('a tenant that moved region is read at its fresh host, in every call of the run', async () => {
+    m.listTenants.mockResolvedValue([{ ...vt('v-mapped'), apiHost: FRESH }, { ...vt('v-un'), apiHost: FRESH }]);
+    await syncEdrInventory(CONNECTION_ID);
+    expect(refsSeen(m.listEndpoints)).toEqual([{ vendorTenantId: 'v-mapped', apiHost: FRESH }]);
+    expect(refsSeen(m.enrichEndpoints)).toEqual([{ vendorTenantId: 'v-mapped', apiHost: FRESH }]);
+    expect(refsSeen(m.rereadDetectionStatus)).toEqual([{ vendorTenantId: 'v-mapped', apiHost: FRESH }]);
+    expect(refsSeen(m.countEndpoints)).toEqual([{ vendorTenantId: 'v-un', apiHost: FRESH }]);
+  });
+
+  it('a vendor that lists no host gets null, not the stored host', async () => {
+    m.listTenants.mockResolvedValue([vt('v-mapped')]);
+    await syncEdrInventory(CONNECTION_ID);
+    expect(refsSeen(m.listEndpoints)).toEqual([{ vendorTenantId: 'v-mapped', apiHost: null }]);
+  });
+
+  it.each([
+    ['another domain', 'https://us2.gravityzone.bitdefender.com.evil.example'],
+    ['plain http', 'http://us2.gravityzone.bitdefender.com'],
+    ['an IP literal', 'https://127.0.0.1'],
+  ])('a rejected host (%s) fails that tenant only, with no call for it at any host', async (_label, bad) => {
+    m.listTenants.mockResolvedValue([
+      { ...vt('v-mapped'), apiHost: bad }, { ...vt('v-mapped2'), apiHost: FRESH }, { ...vt('v-un'), apiHost: bad },
+    ]);
+    await syncEdrInventory(CONNECTION_ID);
+    for (const fn of [m.listEndpoints, m.enrichEndpoints, m.rereadDetectionStatus, m.countEndpoints]) {
+      expect(refsSeen(fn).every((r) => (r as { vendorTenantId: string }).vendorTenantId === 'v-mapped2')).toBe(true);
+    }
+    expect(refsSeen(m.listEndpoints)).toEqual([{ vendorTenantId: 'v-mapped2', apiHost: FRESH }]);
+    const byId = new Map(inventoryResults().map((r) => [r.vendorTenantId, r]));
+    for (const id of ['v-mapped', 'v-un']) {
+      expect(byId.get(id)).toEqual({ vendorTenantId: id, ok: false, scope: 'tenant', error: expect.stringMatching(/^api_host rejected/) });
+    }
+    expect(byId.get('v-mapped2')).toMatchObject({ ok: true });
+    // Phase 3 ran, so upsertTenants stored the hosts.
+    expect(m.persistTenantHosts).not.toHaveBeenCalled();
+  });
+
+  describe('when every tenant failed, Phase 3 does not run, but the stored hosts still move', () => {
+    // The detection stream and response actions call the STORED host.
+    it('a rejected host is cleared and a moved one replaced, then the run fails as before', async () => {
+      m.listTenants.mockResolvedValue([{ ...vt('v-mapped'), apiHost: 'http://evil.example' }, { ...vt('v-mapped2'), apiHost: FRESH }]);
+      m.listEndpoints.mockRejectedValue(new FakeEdrError('down', { code: 'vendor_error', reauth: false, scope: 'tenant' }));
+      await expect(syncEdrInventory(CONNECTION_ID)).rejects.toThrow(/^All 2 tenant fetch\(es\) failed: api_host rejected/);
+      expect(m.persistTenantHosts).toHaveBeenCalledTimes(1);
+      // The unlisted tenant (v-un) keeps its host: this run says nothing about it.
+      expect(m.persistTenantHosts.mock.calls[0]![1]).toEqual([
+        { tenantId: 't-mapped', apiHost: null }, { tenantId: 't-mapped2', apiHost: FRESH },
+      ]);
+      expect(events).toContain('hosts@1');
+      expect(m.upsertTenants).not.toHaveBeenCalled();
+      expect(m.persistInventory).not.toHaveBeenCalled();
+      expect(updatePayloads.some((u) => u.payload.lastInventorySyncStatus === 'error')).toBe(true);
+    });
+
+    it('a failing host write is logged, and the run still records why its tenants failed', async () => {
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      m.listTenants.mockResolvedValue([{ ...vt('v-mapped'), apiHost: 'http://evil.example' }]);
+      m.persistTenantHosts.mockRejectedValueOnce(new Error('connection terminated'));
+      await expect(syncEdrInventory(CONNECTION_ID)).rejects.toThrow(/^All 1 tenant fetch\(es\) failed: api_host rejected/);
+      const recorded = updatePayloads.find((u) => u.payload.lastInventorySyncStatus === 'error')!.payload;
+      expect(recorded.lastInventorySyncError).toMatch(/^All 1 tenant fetch\(es\) failed/);
+      expect(error.mock.calls.filter((c) => String(c[0]).includes(CONNECTION_ID) && String(c[0]).includes('hosts'))).toHaveLength(1);
+      expect(captureException).toHaveBeenCalledWith(expect.objectContaining({ message: 'connection terminated' }));
+    });
+
+    it('nothing is written when no host changed, or when the connection changed mid-fetch (the fence)', async () => {
+      m.listTenants.mockResolvedValue([{ ...vt('v-mapped'), apiHost: OLD }]);
+      m.listEndpoints.mockRejectedValue(new Error('down'));
+      await expect(syncEdrInventory(CONNECTION_ID)).rejects.toThrow(/All 1/);
+      expect(m.persistTenantHosts).not.toHaveBeenCalled();
+
+      m.listTenants.mockResolvedValue([{ ...vt('v-mapped'), apiHost: FRESH }]);
+      reReadRow = { ...BASE_ROW, credentialsEncrypted: 'rotated' };
+      await expect(syncEdrInventory(CONNECTION_ID)).rejects.toThrow(/All 1/);
+      expect(m.persistTenantHosts).not.toHaveBeenCalled();
+    });
+  });
+});
+
+describe('auto-map skips a vendor tenant another connection maps (#8169)', () => {
+  it('says so once, with the count only, and nothing when none was skipped', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const lines = () => warn.mock.calls.map((c) => String(c[0])).filter((l) => l.includes('another connection'));
+    await syncEdrInventory(CONNECTION_ID);
+    expect(lines()).toEqual([]);
+    m.autoMapEdrTenants.mockResolvedValue({ mapped: 0, suggestions: [], skippedClaimed: 2 });
+    await syncEdrInventory(CONNECTION_ID);
+    expect(lines()).toEqual([expect.stringContaining('2 tenant(s)')]);
+  });
+});
+
 describe('reread_open_on_inventory (A5)', () => {
   const REREAD = { detectionStatusModel: 'reread_open_on_inventory' };
   const ref = (id: string) => ({ vendorDetectionId: id, vendorKind: 'incident', vendorRef: `sha-${id}`, groupKey: `g-${id}` });
@@ -572,6 +678,44 @@ describe('reread_open_on_inventory (A5)', () => {
     m.rereadDetectionStatus.mockRejectedValue(new FakeEdrError('bad key', { code: 'auth', reauth: true, scope: 'connection' }));
     await expect(syncEdrInventory(CONNECTION_ID)).rejects.toBeInstanceOf(UnrecoverableError);
     expect(m.applyDetectionStatusUpdates).not.toHaveBeenCalled();
+  });
+
+  describe('closed updates need the capability (#8169)', () => {
+    const closed = (id: string) => ({
+      kind: 'closed', vendorDetectionId: id, vendorKind: 'incident', status: 'resolved', vendorStatus: 'gone', resolvedAt: new Date('2026-10-01T00:00:00Z'),
+    });
+    let warn: MockInstance<typeof console.warn>;
+    beforeEach(() => {
+      warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      tenantRows = [MAPPED, MAPPED2];
+      m.listTenants.mockResolvedValue([vt('v-mapped'), vt('v-mapped2')]);
+      m.loadOpenDetectionRefs.mockResolvedValue(new Map([['t-mapped', [ref('a'), ref('b')]], ['t-mapped2', [ref('z')]]]));
+      m.rereadDetectionStatus.mockImplementation(async (_c: unknown, t: { vendorTenantId: string }) =>
+        (t.vendorTenantId === 'v-mapped' ? [update('a'), closed('b')] : [closed('z')]));
+    });
+    const dropWarnings = () => warn.mock.calls.map((c) => String(c[0])).filter((l) => l.includes('closesAbsentDetections'));
+
+    it('an adapter that does not declare it: closed updates are dropped, the rest apply, one warning with counts only', async () => {
+      m.caps = { ...REREAD };
+      // A deadlock retry re-runs Phase 3; the warning must still be said once per run.
+      m.persistInventory.mockRejectedValueOnce(Object.assign(new Error('deadlock'), { code: '40P01' })).mockResolvedValue({ endpoints: 1, failedTenants: 0 });
+      await syncEdrInventory(CONNECTION_ID);
+      const applied = m.applyDetectionStatusUpdates.mock.calls.map((c) => c[1] as { tenantId: string; updates: unknown[]; attempted: unknown[] });
+      expect(applied.map((a) => [a.tenantId, a.updates])).toEqual([['t-mapped', [update('a')]], ['t-mapped2', []]]);
+      // Still attempted, so the writer rotates them like any ref the adapter had no answer for.
+      expect(applied[0]!.attempted).toHaveLength(2);
+      expect(applied[1]!.attempted).toHaveLength(1);
+      expect(dropWarnings()).toEqual([expect.stringMatching(/dropped 2 closed update\(s\) for 2 tenant\(s\)/)]);
+      expect(dropWarnings()[0]).not.toMatch(/v-mapped|sha-|gone/);
+    });
+
+    it('an adapter that declares it: closed updates reach the writer, no warning', async () => {
+      m.caps = { ...REREAD, closesAbsentDetections: true };
+      await syncEdrInventory(CONNECTION_ID);
+      expect(m.applyDetectionStatusUpdates.mock.calls.map((c) => (c[1] as { updates: unknown[] }).updates))
+        .toEqual([[update('a'), closed('b')], [closed('z')]]);
+      expect(dropWarnings()).toEqual([]);
+    });
   });
 
   it('a tenant with no open rows makes no re-read call', async () => {

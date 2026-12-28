@@ -11,9 +11,12 @@ import { writeRouteAudit } from '../../services/auditEvents';
 import { captureException } from '../../services/sentry';
 import { clearTenantInstallerMaterial } from '../../services/edrProviders/installerMaterial';
 import { listNameSuggestions, RemapEdrTenantError, remapEdrTenant } from '../../services/edrProviders/mapping';
+import { EdrTenantClaimedError } from '../../services/edrProviders/mappingGuard';
 import { enqueueEdrSync } from '../../jobs/edrProviderSync';
 import {
   EDR_TENANT_PUBLIC_SELECT,
+  edrTenantOrgReach,
+  edrTenantOrgReachCondition,
   isGateFailure,
   requireEdrPartnerAdmin,
   resolveEdrPartnerId,
@@ -38,7 +41,8 @@ edrTenantRoutes.get(
   zValidator('param', idParamSchema),
   async (c) => {
     const { id } = c.req.valid('param');
-    const gate = resolveEdrPartnerId(c.get('auth'));
+    const auth = c.get('auth');
+    const gate = resolveEdrPartnerId(auth);
     if (isGateFailure(gate)) return c.json({ error: gate.error }, gate.status);
 
     const [connection] = await db
@@ -52,10 +56,18 @@ edrTenantRoutes.get(
       .select({ ...EDR_TENANT_PUBLIC_SELECT, orgName: organizations.name })
       .from(edrTenants)
       .leftJoin(organizations, eq(edrTenants.orgId, organizations.id))
-      .where(and(eq(edrTenants.connectionId, id), eq(edrTenants.partnerId, gate.partnerId)))
+      .where(and(
+        eq(edrTenants.connectionId, id),
+        eq(edrTenants.partnerId, gate.partnerId),
+        edrTenantOrgReachCondition(auth),
+      ))
       .orderBy(edrTenants.vendorTenantName);
 
-    const suggestions = await listNameSuggestions(db, id);
+    // A selected-access member is shown suggestions only for orgs in reach.
+    const reach = edrTenantOrgReach(auth);
+    const reachSet = reach === null ? null : new Set(reach);
+    const suggestions = (await listNameSuggestions(db, id))
+      .filter((s) => reachSet === null || reachSet.has(s.orgId));
 
     // Endpoints of an unmapped tenant are counted, never stored (D5): without
     // this summary a partner-wide view silently implies complete coverage.
@@ -97,7 +109,7 @@ edrTenantRoutes.put(
     let result;
     try {
       // A nested db.transaction is a SAVEPOINT inside the request transaction, so
-      // a RemapEdrTenantError rolls back only the remap. The advisory lock is the
+      // a RemapEdrTenantError or EdrTenantClaimedError rolls back only the remap. The advisory lock is the
       // one sync Phase 3 takes: the remap serializes with an in-flight sync and
       // is released when the request transaction commits.
       result = await db.transaction(async (tx) => {
@@ -118,6 +130,11 @@ edrTenantRoutes.put(
     } catch (error) {
       if (error instanceof RemapEdrTenantError) {
         return c.json({ error: error.message, code: error.code }, error.code === 'NOT_FOUND' ? 404 : 422);
+      }
+      if (error instanceof EdrTenantClaimedError) {
+        // The name lets the web app show this in the viewer's language. The caller
+        // administers every connection of this partner, so it reveals nothing new.
+        return c.json({ error: error.message, code: error.code, connectionName: error.other.connectionName }, 409);
       }
       throw error;
     }

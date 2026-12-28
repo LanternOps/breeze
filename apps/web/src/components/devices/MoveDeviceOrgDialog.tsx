@@ -4,13 +4,17 @@ import { AlertTriangle, ArrowRightLeft } from 'lucide-react';
 import { Dialog } from '../shared/Dialog';
 import { pickReauthTier, type ReauthTier } from '../settings/StepUpPrompt';
 import { discoverReauthTier } from '../../lib/reauthTier';
-import { mintStepUpGrant, StepUpMintError } from '../../lib/mfaStepUp';
+import { mintStepUpGrant } from '../../lib/mfaStepUp';
+import { stepUpErrorMessage } from '../../lib/stepUpErrorMessage';
+import { submitOnEnter } from '../../lib/submitOnEnter';
+import { discoverDeviceMoveSsoProviders, mintDeviceMoveSsoGrant, type DeviceMoveSsoProvider } from '../../lib/deviceMoveSsoStepUp';
 import { fetchAllSites } from '@/lib/fetchAllSites';
 import { fetchWithAuth } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import { usePermissions } from '@/lib/permissions';
 import { canonicalMoveOrgResource, moveOrgRequestBody } from '../../lib/moveOrgResource';
-import { moveDeviceOrg } from '../../services/deviceActions';
+import { moveDeviceOrg, type MoveDeviceOrgLosses } from '../../services/deviceActions';
+import { readDeviceMoveLosses, type DeviceMoveLosses } from '../../lib/deviceMoveLosses';
 import '../../lib/i18n';
 import { useStableT } from '@/lib/i18n/useStableT';
 
@@ -28,7 +32,8 @@ export interface MoveDeviceOrgDialogProps {
   /** Whether an authenticator app is enrolled (`GET /users/me`), as primary or backup. */
   totpEnrolled?: boolean;
   onClose: () => void;
-  onCompleted: (result: { targetOrgId: string; targetOrgName: string }) => void;
+  /** `lost`: what the move dropped, in the numbers of its own answer. */
+  onCompleted: (result: { targetOrgId: string; targetOrgName: string; lost?: MoveDeviceOrgLosses }) => void;
 }
 
 type Phase = 'form' | 'stepUp';
@@ -77,10 +82,12 @@ export default function MoveDeviceOrgDialog({
 
   // Invalidate at unmount commit so a pending proof cannot resume a dispatch.
   const live = useRef(false);
+  const generation = useRef(0);
   useLayoutEffect(() => {
+    generation.current += 1;
     live.current = open;
-    return () => { live.current = false; };
-  }, [open]);
+    return () => { live.current = false; generation.current += 1; };
+  }, [open, device.id]);
 
   const [targetOrgId, setTargetOrgId] = useState('');
   const [targetSiteId, setTargetSiteId] = useState('');
@@ -93,6 +100,11 @@ export default function MoveDeviceOrgDialog({
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [discoveredTier, setDiscoveredTier] = useState<ReauthTier | null>(null);
+  const [ssoProviders, setSsoProviders] = useState<DeviceMoveSsoProvider[]>([]);
+  const [ssoProviderId, setSsoProviderId] = useState('');
+  const [ssoVerifying, setSsoVerifying] = useState(false);
+  const ssoAbort = useRef<AbortController | null>(null);
+  useEffect(() => () => { ssoAbort.current?.abort(); }, [open, device.id]);
   const [policyAssignments, setPolicyAssignments] = useState<DevicePolicyAssignment[]>([]);
 
   // Reset on (re)open: a stale target would otherwise be minted into a grant
@@ -109,7 +121,10 @@ export default function MoveDeviceOrgDialog({
     setError(null);
     setSubmitting(false);
     setDiscoveredTier(null);
-  }, [open]);
+    setSsoProviders([]);
+    setSsoProviderId('');
+    setSsoVerifying(false);
+  }, [open, device.id]);
 
   // Separate from the reset above: an org-store refresh while the dialog is
   // open must not wipe an in-progress step-up.
@@ -125,7 +140,7 @@ export default function MoveDeviceOrgDialog({
     if (!open) return;
     let cancelled = false;
     setPolicyAssignments([]);
-    fetchWithAuth(`/configuration-policies/assignments/target?level=device&targetId=${device.id}`)
+    fetchWithAuth(`/configuration-policies/assignments/target?level=device&targetId=${device.id}`, device.orgId ? { orgIdOverride: device.orgId } : {})
       .then(async (res) => {
         if (!res.ok) return;
         const body = await res.json();
@@ -133,7 +148,7 @@ export default function MoveDeviceOrgDialog({
       })
       .catch(() => {});
     return () => { cancelled = true; };
-  }, [open, device.id]);
+  }, [open, device.id, device.orgId]);
 
   const targets = useMemo(
     () => organizations.filter((o) => o.id !== device.orgId && MOVE_TARGET_STATUSES.has(o.status)),
@@ -148,6 +163,23 @@ export default function MoveDeviceOrgDialog({
     (a) => a.policyOrgId !== null || (targetOrg !== undefined && a.policyPartnerId !== targetOrg.partnerId),
   );
 
+  // What the move drops for good. `null` = not read yet; a failed read names the two kinds instead.
+  const [losses, setLosses] = useState<DeviceMoveLosses | 'unread' | null>(null);
+  const targetPartnerId = targetOrg?.partnerId;
+  useEffect(() => {
+    setLosses(null);
+    if (!open || !targetOrgId) return;
+    let cancelled = false;
+    readDeviceMoveLosses({ id: device.id, orgId: device.orgId }, { id: targetOrgId, partnerId: targetPartnerId })
+      .then((read) => { if (!cancelled) setLosses(read); })
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        console.warn('[MoveDeviceOrgDialog] could not read what the move drops', err);
+        setLosses('unread');
+      });
+    return () => { cancelled = true; };
+  }, [open, device.id, device.orgId, targetOrgId, targetPartnerId]);
+
   // Load the chosen org's sites. The route requires the target site to belong
   // to the target org, so the picker only offers those.
   useEffect(() => {
@@ -158,7 +190,7 @@ export default function MoveDeviceOrgDialog({
     // The route defaults to 50 (utils/pagination.ts) and caps at 100, and a
     // site missing from this list is a target the tech simply cannot move to
     // — `fetchAllSites` pages to exhaustion instead of a single fixed limit.
-    fetchAllSites<SiteOption>(`/orgs/sites?organizationId=${targetOrgId}`)
+    fetchAllSites<SiteOption>(`/orgs/sites?organizationId=${targetOrgId}`, { orgIdOverride: targetOrgId })
       .then((list) => {
         if (cancelled) return;
         setSites(list);
@@ -177,10 +209,12 @@ export default function MoveDeviceOrgDialog({
   );
   // `password` is not a valid step-up method for device_move_org and there is
   // no authenticated step-up SMS sender, so a submit could only ever 403.
-  const noUsableFactor = phase === 'stepUp' && tier === 'password';
+  const noUsableFactor = phase === 'stepUp' && tier === 'password' && !ssoProviderId;
   const canAcceptCurrency = can('invoices', 'write');
 
   const submit = useCallback(async () => {
+    const initiatingGeneration = generation.current;
+    const isLive = () => live.current && generation.current === initiatingGeneration;
     // ONE canonical object for both the mint and the body (see lib/moveOrgResource.ts).
     const resource = canonicalMoveOrgResource({
       deviceId: device.id,
@@ -192,25 +226,41 @@ export default function MoveDeviceOrgDialog({
     let stepUpGrant: string | undefined;
     if (phase === 'stepUp') {
       try {
-        stepUpGrant = await mintStepUpGrant({
-          operation: 'device_move_org',
-          resource,
-          reauth: tier === 'passkey' ? { method: 'passkey' } : { method: 'totp', code },
-        });
+        if (ssoProviderId) {
+          ssoAbort.current?.abort();
+          const controller = new AbortController();
+          ssoAbort.current = controller;
+          setSsoVerifying(true);
+          try {
+            stepUpGrant = await mintDeviceMoveSsoGrant({ providerId: ssoProviderId, resource, signal: controller.signal });
+          } finally {
+            if (isLive()) setSsoVerifying(false);
+          }
+          if (controller.signal.aborted) return;
+        } else {
+          stepUpGrant = await mintStepUpGrant({
+            operation: 'device_move_org',
+            resource,
+            reauth: tier === 'passkey' ? { method: 'passkey' } : { method: 'totp', code },
+          });
+        }
       } catch (err) {
-        setError(err instanceof StepUpMintError || err instanceof Error ? err.message : t('moveDeviceOrgDialog.genericError'));
+        if (!isLive() || ssoAbort.current?.signal.aborted) return;
+        setError(stepUpErrorMessage(t, err, !ssoProviderId && tier !== 'passkey', t('moveDeviceOrgDialog.genericError')));
         return;
       }
     }
 
-    if (!live.current) return;
+    if (!isLive()) return;
 
     try {
-      await moveDeviceOrg(device.id, moveOrgRequestBody(resource, stepUpGrant));
+      const moved = await moveDeviceOrg(device.id, moveOrgRequestBody(resource, stepUpGrant));
+      if (!isLive()) return;
       const targetOrgName = targets.find((o) => o.id === targetOrgId)?.name ?? '';
-      onCompleted({ targetOrgId, targetOrgName });
+      onCompleted({ targetOrgId, targetOrgName, ...(moved?.lost ? { lost: moved.lost } : {}) });
       onClose();
     } catch (err) {
+      if (!isLive()) return;
       // The client gave up waiting, but the server keeps running the move
       // transaction and may still commit it (#7988). Don't report a plain
       // failure that invites an immediate retry. A proxy in front of the API
@@ -233,19 +283,32 @@ export default function MoveDeviceOrgDialog({
           setError(t('moveDeviceOrgDialog.stepUpRetry'));
           return;
         }
-        if (tier === null) {
-          try {
-            setDiscoveredTier(await discoverReauthTier());
-          } catch {
-            setError(t('moveDeviceOrgDialog.genericError'));
+        try {
+          const [providerResult, localResult] = await Promise.allSettled([
+            discoverDeviceMoveSsoProviders(),
+            tier === null ? discoverReauthTier() : Promise.resolve(tier),
+          ]);
+          if (!isLive()) return;
+          if (localResult.status === 'rejected'
+            && (providerResult.status === 'rejected' || providerResult.value.length === 0)) {
+            setError(t('moveDeviceOrgDialog.ssoUnavailable'));
             return;
           }
+          if (providerResult.status === 'fulfilled') {
+            setSsoProviders(providerResult.value);
+            setSsoProviderId(providerResult.value[0]?.id ?? '');
+          }
+          if (localResult.status === 'fulfilled') setDiscoveredTier(localResult.value);
+          setPhase('stepUp');
+          setCode('');
+          setError(providerResult.status === 'rejected' || localResult.status === 'rejected'
+            ? t('moveDeviceOrgDialog.ssoUnavailable')
+            : null);
+          return;
+        } catch {
+          setError(t('moveDeviceOrgDialog.ssoUnavailable'));
+          return;
         }
-        // The SERVER decided a factor is needed. Only now does the step appear.
-        setPhase('stepUp');
-        setCode('');
-        setError(null);
-        return;
       }
       if (status === 403 && errCode === 'MFA_REQUIRED') {
         // A step-up factor cannot substitute for a full MFA sign-in, so do NOT
@@ -282,7 +345,7 @@ export default function MoveDeviceOrgDialog({
       }
       setError((err as { message?: string } | null)?.message ?? t('moveDeviceOrgDialog.genericError'));
     }
-  }, [device.id, targetOrgId, targetSiteId, acceptCurrencyMismatch, phase, tier, code, targets, onCompleted, onClose, t]);
+  }, [device.id, targetOrgId, targetSiteId, acceptCurrencyMismatch, phase, tier, code, ssoProviderId, targets, onCompleted, onClose, t]);
 
   const handleSubmit = useCallback(() => {
     if (submitting) return;
@@ -295,10 +358,10 @@ export default function MoveDeviceOrgDialog({
   const currencyGate = currencyBlock !== null && !acceptCurrencyMismatch;
   const canSubmit =
     targetChosen && !submitting && !currencyGate &&
-    (phase === 'form' || tier === 'passkey' || code.length === 6);
+    (phase === 'form' || ssoProviderId !== '' || tier === 'passkey' || code.length === 6);
 
   return (
-    <Dialog open={open} onClose={onClose} title={title} maxWidth="lg" className="p-6">
+    <Dialog open={open} onClose={submitting && !ssoVerifying ? () => {} : onClose} title={title} maxWidth="lg" className="p-6">
       <div className="flex gap-4">
         <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-warning/10">
           <ArrowRightLeft className="h-5 w-5 text-warning" aria-hidden="true" />
@@ -382,6 +445,25 @@ export default function MoveDeviceOrgDialog({
             </div>
           )}
 
+          {losses === 'unread' && (
+            <p className="rounded-md border border-warning/40 bg-warning/10 p-3 text-xs text-foreground" data-testid="move-org-losses">
+              {t('moveDeviceOrgDialog.lossesUnread')}
+            </p>
+          )}
+          {losses !== null && losses !== 'unread' && losses.customFields.length + losses.staticGroups.length > 0 && (
+            <div className="space-y-2 rounded-md border border-warning/40 bg-warning/10 p-3" data-testid="move-org-losses">
+              <p className="text-sm font-medium">{t('moveDeviceOrgDialog.lossesHeading')}</p>
+              <ul className="list-disc pl-5 text-xs break-words text-foreground">
+                {losses.customFields.length > 0 && (
+                  <li>{t('moveDeviceOrgDialog.lossesCustomFields', { count: losses.customFields.length, names: losses.customFields.join(', ') })}</li>
+                )}
+                {losses.staticGroups.length > 0 && (
+                  <li>{t('moveDeviceOrgDialog.lossesStaticGroups', { count: losses.staticGroups.length, names: losses.staticGroups.join(', ') })}</li>
+                )}
+              </ul>
+            </div>
+          )}
+
           {currencyBlock && (
             <div className="space-y-2 rounded-md border border-warning/40 bg-warning/10 p-3" data-testid="move-org-currency-block">
               <p className="text-sm font-medium">{t('moveDeviceOrgDialog.currencyMismatchHeading')}</p>
@@ -415,7 +497,25 @@ export default function MoveDeviceOrgDialog({
             <div className="space-y-2 rounded-md border p-3">
               <p className="text-sm font-medium">{t('moveDeviceOrgDialog.stepUpHeading')}</p>
               <p className="text-xs text-muted-foreground">{t('moveDeviceOrgDialog.stepUpIntro')}</p>
-              {tier === 'passkey' ? (
+              {ssoProviders.length > 0 && (
+                <div className="space-y-2">
+                  <label htmlFor="move-org-stepup-method" className="text-sm font-medium">{t('moveDeviceOrgDialog.ssoMethodLabel')}</label>
+                  <select
+                    id="move-org-stepup-method"
+                    data-testid="move-org-stepup-method"
+                    value={ssoProviderId}
+                    onChange={(e) => { setSsoProviderId(e.target.value); setCode(''); setError(null); }}
+                    disabled={submitting}
+                    className="h-10 w-full rounded-md border bg-background px-3 text-sm"
+                  >
+                    {ssoProviders.map((provider) => <option key={provider.id} value={provider.id}>{provider.name}</option>)}
+                    {tier !== null && tier !== 'password' && <option value="">{t('moveDeviceOrgDialog.ssoLocalMethod')}</option>}
+                  </select>
+                </div>
+              )}
+              {ssoProviderId ? (
+                <p className="text-xs text-muted-foreground" data-testid="move-org-stepup-sso">{t('moveDeviceOrgDialog.ssoNote')}</p>
+              ) : tier === 'passkey' ? (
                 <p className="text-xs text-muted-foreground" data-testid="move-org-stepup-passkey">
                   {t('moveDeviceOrgDialog.stepUpPasskeyNote')}
                 </p>
@@ -433,6 +533,7 @@ export default function MoveDeviceOrgDialog({
                     maxLength={6}
                     value={code}
                     onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
+                    onKeyDown={submitOnEnter(canSubmit, handleSubmit)}
                     disabled={submitting}
                     className="h-10 w-full rounded-md border bg-background px-3 text-sm"
                   />
@@ -454,7 +555,7 @@ export default function MoveDeviceOrgDialog({
         <button
           type="button"
           onClick={onClose}
-          disabled={submitting}
+          disabled={submitting && !ssoVerifying}
           className="rounded-md border px-4 py-2 text-sm font-medium text-foreground hover:bg-muted transition-colors disabled:opacity-50"
         >
           {t('moveDeviceOrgDialog.cancel')}

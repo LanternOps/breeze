@@ -1,13 +1,34 @@
-import { useCallback, useEffect, useId, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { FileText, HardDrive, ListChecks, Network, Package, Printer, Radar } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { resolveAlertTitle } from '@breeze/shared';
-import { formatDate, formatDateTime } from '@/lib/dateTimeFormat';
-import { formatCurrency, formatNumber } from '@/lib/i18n/format';
+import { formatDateOnly, utcDateOnly } from '@/lib/dateOnly';
+import { formatDateTime } from '@/lib/dateTimeFormat';
+import { formatNumber } from '@/lib/i18n/format';
 import { useAuditActionFormatter } from '@/lib/auditFormat';
-import type { AlertRow, AuditLogEntry } from '@/components/dashboard/types';
+import type { AlertRow, AlertsFeedData, AuditLogEntry } from '@/components/dashboard/types';
+import { auditResourceLink } from '@/components/audit/auditResourceLink';
+import { amountsByCode, formatByCurrency } from '@/components/billing/shared/format';
+import { UserLink } from '@/components/remote/UserLink';
 import { EntityLink } from '@/components/shared/EntityLink';
+import { encodeAlertsHash, type AlertsLink } from '@/components/alerts/alertsHash';
 import AlertSubjectChip, { isDeviceAlert } from '@/components/alerts/AlertSubjectChip';
 import HashLink from '@/components/shared/HashLink';
+import { useListFocus } from '@/components/shared/list/useListFocus';
+import RecordJumpOffs, { type JumpOff } from '@/components/shared/RecordJumpOffs';
+import { navigateTo } from '@/lib/navigation';
+import { applyOrgSwitch } from '@/lib/orgSwitch';
+import {
+  orgBackups,
+  orgConfigPolicies,
+  orgCustomFields,
+  orgNetworkAssets,
+  orgNetworkMap,
+  orgPrinters,
+  orgSoftwareInventory,
+} from '@/lib/orgLinks';
+import { usePermissions } from '@/lib/permissions';
+import { useOrgStore } from '@/stores/orgStore';
 import OrgKeyDatesCard from './OrgKeyDatesCard';
 import { useLatest, type OrgFetch, type OrgSummary } from './orgRecordFetch';
 import { ORG_RECORD_TABS, type OrgRecordTab, type ServiceManagementMode } from './orgRecordTabs';
@@ -17,6 +38,8 @@ export interface OrgOverviewTabProps {
   orgFetch: OrgFetch;
   summary: OrgSummary | null;
   summaryFailed: boolean;
+  /** Reads the summary again: its counts and the list below belong together. */
+  onReadSummaryAgain?: () => void;
   /**
    * The partner's Service Management mode (#5075 W04). Anything but `native`
    * withdraws the three stats the module owns.
@@ -92,14 +115,34 @@ const TONE_CLASS: Record<NonNullable<Metric['tone']>, string> = {
   high: 'text-warning-strong',
 };
 
-const CRITICAL_ALERTS_PATH = '/alerts?status=active&severity=critical&limit=10';
+/** The alerts that the summary counts as critical: the list and its link ask for the same ones. */
+const CRITICAL_ALERTS = { status: ['active', 'acknowledged'], severity: ['critical'] } satisfies AlertsLink;
+const CRITICAL_ALERTS_PATH = `/alerts?status=${CRITICAL_ALERTS.status.join(',')}&severity=${CRITICAL_ALERTS.severity.join(',')}&limit=10`;
+/** Every device state but removed, in the order the strip shows them. */
+const DEVICE_STATES = ['online', 'offline', 'maintenance', 'quarantined', 'updating', 'pending'] as const;
+/** The figures of the Invoices tab: the summary has one sum over every currency, which is no amount. */
+const INVOICE_TOTALS_PATH = '/invoices/totals';
 const RECENT_ACTIVITY_PATH = '/audit-logs/logs?limit=20&skipCount=true';
 
 /** Feed timestamps: date plus minute-precision time (no seconds). */
 const FEED_TIME_FORMAT = { dateStyle: 'medium', timeStyle: 'short' } as const;
 
+interface OutstandingInvoices {
+  byCurrency: Array<{ code: string; amount: number }>;
+  fallbackCurrencyCode: string | null;
+}
+
+/** Throws for an answer without amounts, so that the feed reads as failed. */
+function outstandingFrom(body: Record<string, unknown>): OutstandingInvoices {
+  const data = body.data as { outstanding?: unknown; fallbackCurrencyCode?: unknown } | undefined;
+  if (!Array.isArray(data?.outstanding)) throw new Error('Malformed invoice totals');
+  const byCurrency = amountsByCode(data.outstanding);
+  if (byCurrency.some(({ amount }) => !Number.isFinite(amount))) throw new Error('Malformed invoice amount');
+  return { byCurrency, fallbackCurrencyCode: typeof data.fallbackCurrencyCode === 'string' ? data.fallbackCurrencyCode : null };
+}
+
 /** `null` = still loading; `'failed'` = we could not find out; otherwise rows. */
-type FeedState<T> = T[] | 'failed' | null;
+type FeedState<T> = T | 'failed' | null;
 
 /**
  * One feed load, with "we could not find out" kept distinct from "there is
@@ -114,9 +157,9 @@ type FeedState<T> = T[] | 'failed' | null;
  */
 async function loadFeed<T>(
   request: Promise<Response>,
-  pick: (body: Record<string, unknown>) => T[],
+  pick: (body: Record<string, unknown>) => T,
   label: string,
-): Promise<T[] | 'failed'> {
+): Promise<T | 'failed'> {
   try {
     const res = await request;
     if (!res.ok) {
@@ -171,6 +214,18 @@ function StatContainer({
 }
 
 /**
+ * Whether the actor has a row in Settings, Users. An agent or a key has an id
+ * without one, and so has a customer of the portal or of AI for Office, whom
+ * the log calls a user as well. The details name such a customer, under one of
+ * two keys; the `portal.` actions do not, and only a customer writes them.
+ */
+const isStaffAction = (row: AuditLogEntry): boolean =>
+  row.user?.role === 'user' &&
+  !row.action.startsWith('portal.') &&
+  row.details?.principal !== 'portal_user' &&
+  row.details?.principalType !== 'portal_user';
+
+/**
  * The record's landing tab, in two tiers.
  *
  * Tier 1, the fleet strip, answers "is this customer OK": devices online and
@@ -192,25 +247,30 @@ export default function OrgOverviewTab({
   orgFetch,
   summary,
   summaryFailed,
+  onReadSummaryAgain,
   mode = 'native',
   tabs = ORG_RECORD_TABS,
   archived = false,
 }: OrgOverviewTabProps) {
-  const { t } = useTranslation('organizations');
+  const { t } = useTranslation(['organizations', 'common', 'discovery', 'devices', 'alerts']);
+  const { can } = usePermissions();
+  const orgName = useOrgStore((s) => s.organizations.find((o) => o.id === orgId)?.name);
   const formatAuditAction = useAuditActionFormatter();
   const fleetHeadingId = useId();
   const accountHeadingId = useId();
-  const [activity, setActivity] = useState<FeedState<AuditLogEntry>>(null);
-  const [alerts, setAlerts] = useState<FeedState<AlertRow>>(null);
+  const [activity, setActivity] = useState<FeedState<AuditLogEntry[]>>(null);
+  const [alerts, setAlerts] = useState<FeedState<AlertsFeedData>>(null);
   const activityLatest = useLatest<AuditLogEntry[] | 'failed'>();
-  const alertsLatest = useLatest<AlertRow[] | 'failed'>();
+  const alertsLatest = useLatest<AlertsFeedData | 'failed'>();
+  const [outstanding, setOutstanding] = useState<FeedState<OutstandingInvoices>>(null);
+  const outstandingLatest = useLatest<OutstandingInvoices | 'failed'>();
 
   const loadFeeds = useCallback(async () => {
     // The two feeds are independent: one failing (a tech without audit:read
     // gets a 403 on activity) must leave the other, and the stats, intact.
     const activityRun = activityLatest
       .run(
-        loadFeed<AuditLogEntry>(
+        loadFeed<AuditLogEntry[]>(
           orgFetch(RECENT_ACTIVITY_PATH),
           (j) => (j.logs ?? j.auditLogs ?? j.data ?? []) as AuditLogEntry[],
           'activity',
@@ -220,7 +280,14 @@ export default function OrgOverviewTab({
 
     const alertsRun = alertsLatest
       .run(
-        loadFeed<AlertRow>(orgFetch(CRITICAL_ALERTS_PATH), (j) => (j.data ?? []) as AlertRow[], 'critical alerts'),
+        loadFeed<AlertsFeedData>(
+          orgFetch(CRITICAL_ALERTS_PATH),
+          (j) => {
+            const total = (j.pagination as { total?: unknown } | undefined)?.total;
+            return { rows: (j.data ?? []) as AlertRow[], total: typeof total === 'number' ? total : null };
+          },
+          'critical alerts',
+        ),
       )
       .then((result) => result !== undefined && setAlerts(result));
 
@@ -232,24 +299,136 @@ export default function OrgOverviewTab({
     void loadFeeds();
   }, [loadFeeds, orgId, archived]);
 
+  const accountRef = useRef<HTMLElement>(null);
+  useListFocus(accountRef, t('orgRecord.overview.account.title'));
+  const showsInvoices = !archived && mode === 'native' && summary?.invoices !== undefined;
+  const loadOutstanding = useCallback(async () => {
+    if (!showsInvoices) return;
+    const result = await outstandingLatest.run(loadFeed(orgFetch(INVOICE_TOTALS_PATH), outstandingFrom, 'invoice totals'));
+    if (result !== undefined) setOutstanding(result);
+  }, [showsInvoices, orgFetch, outstandingLatest]);
+  useEffect(() => {
+    setOutstanding(null);
+    void loadOutstanding();
+  }, [loadOutstanding, orgId]);
+
+  /** Every Retry on the tab. An amount that is there stays until the new one is. */
+  const retry = () => {
+    setOutstanding((prev) => (prev === 'failed' ? null : prev));
+    void loadFeeds();
+    void loadOutstanding();
+  };
+
   /** A tab target survives only if this user can open that tab. */
   const resolveTarget = (target: StatTarget | null): StatTarget | null =>
     target && 'tab' in target && !tabs.includes(target.tab) ? null : target;
 
+  /**
+   * Software inventory, network assets and the map read the header's
+   * organization, so the click switches to this one first (the pattern of
+   * OrgDevicesTab's "Add device"); policies carry the organization in their
+   * hash and just go. A modified or middle click keeps the anchor's default.
+   */
+  const switchToOrgFirst = useCallback(
+    (event: MouseEvent<HTMLAnchorElement>, destination?: string) => {
+      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      const href = destination ?? event.currentTarget.getAttribute('href');
+      if (!href) return;
+      event.preventDefault();
+      if (useOrgStore.getState().currentOrgId === orgId) {
+        void navigateTo(href);
+        return;
+      }
+      void applyOrgSwitch(orgId, t('orgRecord.actions.workHereToast', { orgName: orgName ?? orgId }), href);
+    },
+    [orgId, orgName, t],
+  );
+
+  /** The click switches first; in a new tab `/alerts?orgId=` switches by itself. Both keep the filter. */
+  const criticalAlertsHash = encodeAlertsHash(CRITICAL_ALERTS);
+  const openCriticalAlerts = (event: MouseEvent<HTMLAnchorElement>) => switchToOrgFirst(event, `/alerts${criticalAlertsHash}`);
+
+  const jumpOffs = useMemo<JumpOff[]>(
+    () => [
+      {
+        id: 'policies',
+        label: t('common:nav.configPolicies'),
+        href: orgConfigPolicies(orgId),
+        icon: <FileText className="h-4 w-4" aria-hidden="true" />,
+        permission: { resource: 'devices', action: 'read' },
+      },
+      {
+        id: 'software',
+        label: t('common:nav.softwareInventory'),
+        href: orgSoftwareInventory(orgId),
+        icon: <Package className="h-4 w-4" aria-hidden="true" />,
+        onClick: switchToOrgFirst,
+        permission: { resource: 'devices', action: 'read' },
+      },
+      {
+        id: 'networkAssets',
+        label: t('discovery:discoveryPage.siteJumpOffs.networkAssets'),
+        href: orgNetworkAssets(orgId),
+        icon: <Radar className="h-4 w-4" aria-hidden="true" />,
+        onClick: switchToOrgFirst,
+        permission: { resource: 'devices', action: 'read' },
+      },
+      {
+        id: 'networkMap',
+        label: t('discovery:discoveryPage.siteJumpOffs.networkMap'),
+        // The map needs both grants; an entry carries one, so the other gates the href.
+        href: can('topology', 'read') ? orgNetworkMap(orgId) : null,
+        icon: <Network className="h-4 w-4" aria-hidden="true" />,
+        onClick: switchToOrgFirst,
+        permission: { resource: 'devices', action: 'read' },
+      },
+      {
+        id: 'printers',
+        label: t('common:nav.printers'),
+        href: orgPrinters(orgId),
+        icon: <Printer className="h-4 w-4" aria-hidden="true" />,
+        onClick: switchToOrgFirst,
+        permission: { resource: 'devices', action: 'read' },
+      },
+      {
+        id: 'backups',
+        label: t('common:nav.deviceBackup'),
+        href: orgBackups(orgId),
+        icon: <HardDrive className="h-4 w-4" aria-hidden="true" />,
+        onClick: switchToOrgFirst,
+        permission: { resource: 'backup', action: 'read' },
+      },
+      {
+        id: 'customFields',
+        label: t('common:nav.customFields'),
+        href: orgCustomFields(orgId),
+        icon: <ListChecks className="h-4 w-4" aria-hidden="true" />,
+        onClick: switchToOrgFirst,
+        permission: { resource: 'devices', action: 'read' },
+      },
+    ],
+    [orgId, can, t, switchToOrgFirst],
+  );
+
   const alertsHref = `/alerts?orgId=${encodeURIComponent(orgId)}`;
+  const countedCritical = summary?.alerts?.critical ?? 0;
+  const criticalTotal = alerts && alerts !== 'failed' ? (alerts.total ?? countedCritical) : 0;
   const fleet: FleetStat[] = [];
   if (summary?.devices) {
-    const { total, online, offline } = summary.devices;
+    const { total, online } = summary.devices;
     const metrics: Metric[] = [];
     let note: string | undefined;
     if (total === 0) {
       note = t('orgRecord.overview.fleet.noDevices');
-    } else if (offline === 0) {
+    } else if (online === total) {
       metrics.push({ key: 'total', value: total, label: t('orgRecord.overview.fleet.total') });
       note = t('orgRecord.overview.fleet.allOnline');
     } else {
-      if (online > 0) metrics.push({ key: 'online', value: online, label: t('orgRecord.devices.status.online') });
-      metrics.push({ key: 'offline', value: offline, label: t('orgRecord.devices.status.offline') });
+      for (const state of DEVICE_STATES) {
+        const value = summary.devices[state] ?? 0;
+        // The words of the Devices tab.
+        if (value > 0) metrics.push({ key: state, value, label: t(/* i18n-dynamic */ `devices:deviceList.statuses.full.${state}`) });
+      }
       metrics.push({ key: 'total', value: total, label: t('orgRecord.overview.fleet.total') });
     }
     fleet.push({ key: 'devices', label: t('orgRecord.overview.tiles.devices'), target: { tab: 'devices' }, metrics, note });
@@ -295,27 +474,26 @@ export default function OrgOverviewTab({
       target: { tab: 'billing' },
       value: formatNumber(summary.contracts.active),
       sub: summary.contracts.nextRenewalAt
-        ? t('orgRecord.overview.tiles.contractsSub', { date: formatDate(summary.contracts.nextRenewalAt) })
+        ? t('orgRecord.overview.tiles.contractsSub', { date: formatDateOnly(utcDateOnly(summary.contracts.nextRenewalAt)) })
         : t('orgRecord.overview.tiles.contractsNoRenewal'),
     });
   }
   if (summary?.invoices) {
-    const outstanding = Number(summary.invoices.outstanding);
     const overdue = summary.invoices.overdueCount > 0;
     account.push({
       key: 'invoices',
       label: t('orgRecord.overview.account.invoices'),
       target: { tab: 'billing' },
-      // The API sends a decimal STRING so cents survive the wire; only the
-      // display crosses into float, and a malformed value degrades to the raw
-      // string rather than rendering "NaN".
-      value: Number.isFinite(outstanding)
-        ? formatCurrency(outstanding, summary.invoices.currencyCode ?? 'USD')
-        : summary.invoices.outstanding,
+      // One amount for each currency; never the summary's sum over all of them.
+      value: outstanding === null
+        ? '…'
+        : outstanding === 'failed'
+          ? t('orgRecord.overview.account.invoicesFailed')
+          : formatByCurrency(outstanding.byCurrency, outstanding.fallbackCurrencyCode ?? summary.invoices.currencyCode),
       sub: overdue
         ? t('orgRecord.overview.tiles.invoicesOverdue', { count: summary.invoices.overdueCount })
         : summary.invoices.nextDueAt
-          ? t('orgRecord.overview.tiles.invoicesSub', { date: formatDate(summary.invoices.nextDueAt) })
+          ? t('orgRecord.overview.tiles.invoicesSub', { date: formatDateOnly(utcDateOnly(summary.invoices.nextDueAt)) })
           : t('orgRecord.overview.tiles.invoicesNothingDue'),
       subTone: overdue ? 'critical' : undefined,
     });
@@ -364,6 +542,8 @@ export default function OrgOverviewTab({
         </p>
       )}
 
+      <RecordJumpOffs entries={jumpOffs} couldNotLoadLabel={t('orgRecord.overview.noSummary')} />
+
       {visibleFleet.length > 0 && (
         <section data-testid="org-overview-fleet" aria-labelledby={fleetHeadingId} className="space-y-2">
           <h2 id={fleetHeadingId} className="text-sm font-semibold">
@@ -404,6 +584,7 @@ export default function OrgOverviewTab({
       <div data-testid="org-overview-account-tier" className="grid items-start gap-4 lg:grid-cols-3">
         {visibleAccount.length > 0 && (
           <section
+            ref={accountRef}
             data-testid="org-overview-account"
             aria-labelledby={accountHeadingId}
             className="space-y-2 lg:col-span-2"
@@ -413,22 +594,34 @@ export default function OrgOverviewTab({
             </h2>
             <div className="grid grid-cols-1 gap-1 rounded-lg border bg-card p-1 sm:grid-cols-2 2xl:grid-cols-4">
               {visibleAccount.map((stat) => (
-                <StatContainer
-                  key={stat.key}
-                  target={resolveTarget(stat.target)}
-                  testId={`org-overview-stat-${stat.key}`}
-                  className="block rounded-md px-3 py-2"
-                >
-                  <span className="block text-xs text-muted-foreground">{stat.label}</span>
-                  <span className="block text-sm font-semibold tabular-nums">{stat.value}</span>
-                  {stat.sub && (
-                    <span
-                      className={`block text-xs ${stat.subTone ? TONE_CLASS[stat.subTone] : 'text-muted-foreground'}`}
+                <div key={stat.key} className="flex flex-col">
+                  <StatContainer
+                    target={resolveTarget(stat.target)}
+                    testId={`org-overview-stat-${stat.key}`}
+                    className="block grow rounded-md px-3 py-2"
+                  >
+                    <span className="block text-xs text-muted-foreground">{stat.label}</span>
+                    <span className="block text-sm font-semibold tabular-nums">{stat.value}</span>
+                    {stat.sub && (
+                      <span
+                        className={`block text-xs ${stat.subTone ? TONE_CLASS[stat.subTone] : 'text-muted-foreground'}`}
+                      >
+                        {stat.sub}
+                      </span>
+                    )}
+                  </StatContainer>
+                  {/* Beside the link, not in it. */}
+                  {stat.key === 'invoices' && outstanding === 'failed' && (
+                    <button
+                      type="button"
+                      data-testid="org-overview-invoices-retry"
+                      onClick={() => void loadOutstanding()}
+                      className="self-start px-3 pb-2 text-xs text-primary hover:underline"
                     >
-                      {stat.sub}
-                    </span>
+                      {t('orgRecord.actions.retry')}
+                    </button>
                   )}
-                </StatContainer>
+                </div>
               ))}
             </div>
           </section>
@@ -442,7 +635,11 @@ export default function OrgOverviewTab({
         <section data-testid="org-overview-critical-alerts" className="rounded-lg border bg-card">
           <header className="flex items-center justify-between border-b px-4 py-2.5">
             <h2 className="text-sm font-semibold">{t('orgRecord.overview.criticalAlerts.title')}</h2>
-            <a className="text-xs text-primary hover:underline" href={alertsHref}>
+            <a
+              className="text-xs text-primary hover:underline"
+              href={`${alertsHref}${criticalAlertsHash}`}
+              onClick={openCriticalAlerts}
+            >
               {t('orgRecord.overview.criticalAlerts.viewAll')}
             </a>
           </header>
@@ -454,16 +651,33 @@ export default function OrgOverviewTab({
           ) : alerts === 'failed' ? (
             <div data-testid="org-overview-critical-alerts-failed" className="px-4 py-4 text-sm">
               <p className="text-muted-foreground">{t('orgRecord.overview.criticalAlerts.failed')}</p>
-              <button type="button" onClick={() => void loadFeeds()} className="mt-2 text-xs text-primary hover:underline">
+              <button type="button" onClick={retry} className="mt-2 text-xs text-primary hover:underline">
                 {t('orgRecord.actions.retry')}
               </button>
             </div>
-          ) : alerts.length === 0 ? (
+          ) : alerts.rows.length === 0 && countedCritical > 0 ? (
+            <div data-testid="org-overview-critical-alerts-mismatch" className="px-4 py-4 text-sm">
+              <p className="text-muted-foreground">
+                {t('orgRecord.overview.criticalAlerts.mismatch', { count: countedCritical })}
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  onReadSummaryAgain?.();
+                  retry();
+                }}
+                className="mt-2 text-xs text-primary hover:underline"
+              >
+                {t('orgRecord.actions.retry')}
+              </button>
+            </div>
+          ) : alerts.rows.length === 0 ? (
             <p className="px-4 py-4 text-sm text-muted-foreground">{t('orgRecord.overview.criticalAlerts.empty')}</p>
           ) : (
+            <>
             <ul className="divide-y">
-              {alerts.map((alert) => (
-                <li key={alert.id} className="px-4 py-2.5 text-sm">
+              {alerts.rows.map((alert) => (
+                <li key={alert.id} data-testid={`org-overview-critical-alert-${alert.id}`} className="px-4 py-2.5 text-sm">
                   <a className="font-medium hover:underline" href={`/alerts/${alert.id}`}>
                     {resolveAlertTitle(alert.title ?? alert.message, alert.subjectName || alert.deviceHostname, alert.id)}
                   </a>
@@ -479,11 +693,22 @@ export default function OrgOverviewTab({
                         {' · '}
                       </>
                     )}
+                    {t(/* i18n-dynamic */ `alerts:alertList.statusLabel.${alert.status}`, { defaultValue: alert.status })}
+                    {' · '}
                     {formatDateTime(alert.triggeredAt ?? alert.createdAt, FEED_TIME_FORMAT)}
                   </p>
                 </li>
               ))}
             </ul>
+            {criticalTotal > alerts.rows.length && (
+              <p
+                data-testid="org-overview-critical-alerts-more"
+                className="border-t px-4 py-2 text-xs text-muted-foreground"
+              >
+                {t('orgRecord.overview.criticalAlerts.more', { shown: alerts.rows.length, count: criticalTotal })}
+              </p>
+            )}
+            </>
           )}
         </section>
 
@@ -517,7 +742,7 @@ export default function OrgOverviewTab({
           ) : activity === 'failed' ? (
             <div data-testid="org-overview-activity-failed" className="px-4 py-4 text-sm">
               <p className="text-muted-foreground">{t('orgRecord.overview.activity.failed')}</p>
-              <button type="button" onClick={() => void loadFeeds()} className="mt-2 text-xs text-primary hover:underline">
+              <button type="button" onClick={retry} className="mt-2 text-xs text-primary hover:underline">
                 {t('orgRecord.actions.retry')}
               </button>
             </div>
@@ -525,19 +750,39 @@ export default function OrgOverviewTab({
             <p className="px-4 py-4 text-sm text-muted-foreground">{t('orgRecord.overview.activity.empty')}</p>
           ) : (
             <ul className="max-h-80 divide-y overflow-y-auto">
-              {activity.map((row) => (
-                <li key={row.id} className="px-4 py-2 text-sm">
-                  <span className="font-medium">{formatAuditAction(row.action)}</span>
-                  <p className="mt-0.5 text-xs text-muted-foreground">
-                    {[
-                      row.userName ?? row.user?.name,
-                      formatDateTime(row.timestamp ?? row.createdAt ?? '', FEED_TIME_FORMAT),
-                    ]
-                      .filter(Boolean)
-                      .join(' · ')}
-                  </p>
-                </li>
-              ))}
+              {activity.map((row) => {
+                const actor = row.userName ?? row.user?.name;
+                const resourceName = row.resource?.name;
+                const resourceLink = auditResourceLink(
+                  {
+                    action: row.action,
+                    resourceType: row.resource?.type ?? '',
+                    resourceId: row.resource?.id,
+                    details: JSON.stringify(row.details ?? {}),
+                  },
+                  can,
+                );
+                return (
+                  <li key={row.id} className="px-4 py-2 text-sm">
+                    <span className="font-medium">{formatAuditAction(row.action)}</span>
+                    <p className="mt-0.5 text-xs text-muted-foreground">
+                      {actor && (
+                        <>
+                          <UserLink id={isStaffAction(row) ? row.user?.id ?? null : null} name={actor} />
+                          {' · '}
+                        </>
+                      )}
+                      {resourceName && (
+                        <>
+                          {resourceLink ? <EntityLink {...resourceLink} name={resourceName} tone="muted" /> : <span>{resourceName}</span>}
+                          {' · '}
+                        </>
+                      )}
+                      {formatDateTime(row.timestamp ?? row.createdAt ?? '', FEED_TIME_FORMAT)}
+                    </p>
+                  </li>
+                );
+              })}
             </ul>
           )}
         </section>

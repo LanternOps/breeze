@@ -67,6 +67,10 @@ describe('manage_ticket_config (W06)', () => {
     for (const a of actions) expect(d).toContain(a);
   });
 
+  it('points work-type questions to manage_tickets (#11613)', () => {
+    expect(tool.definition.description).toContain('Work types: manage_tickets.');
+  });
+
   describe('scope and agent gates', () => {
     it('refuses an organization token for everything except list_categories', async () => {
       const org = makeAuth({ scope: 'organization', orgId: ORG, partnerOrgAccess: undefined });

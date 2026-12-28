@@ -64,12 +64,63 @@ struct ConsentRequestEvent<'a> {
     nonce: Option<&'a str>,
 }
 
-/// Payload emitted to the banner window's React frontend.
-#[derive(Debug, Serialize)]
-struct BannerShowEvent<'a> {
-    label: &'a str,
+/// What the session banner shows: the `banner-show` event payload, and what
+/// `get_banner_state` returns to a banner page that mounted after the event.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct BannerView {
+    pub label: String,
     #[serde(rename = "startedAt")]
-    started_at: i64,
+    pub started_at: i64,
+}
+
+impl From<&BannerShowRequest> for BannerView {
+    fn from(req: &BannerShowRequest) -> Self {
+        BannerView { label: req.label.clone(), started_at: req.started_at_unix_ms }
+    }
+}
+
+/// The banner currently on screen, held in Tauri managed state (#13047).
+/// `show_banner_window` creates the window and emits `banner-show` in the same
+/// call, before the page has mounted and started listening, so the event alone
+/// left a fresh banner empty. The page pulls this on mount instead, the same
+/// way the consent window pulls `get_consent_request`.
+#[derive(Default)]
+pub struct BannerState {
+    current: Mutex<Option<BannerView>>,
+}
+
+impl BannerState {
+    /// Record the banner to show, or `None` once it is hidden.
+    pub fn set(&self, view: Option<BannerView>) {
+        // A poisoned lock still holds a usable value; never leave a stale label.
+        *self.current.lock().unwrap_or_else(|e| e.into_inner()) = view;
+    }
+
+    /// The banner to show, if one is up.
+    pub fn current(&self) -> Option<BannerView> {
+        self.current.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+}
+
+/// Only the banner window reads the banner (it names the technician).
+pub fn banner_window_allowed(label: &str) -> bool {
+    label == BANNER_WINDOW_LABEL
+}
+
+/// What `get_banner_state` returns to the window labelled `label`.
+pub fn banner_view_for(label: &str, state: &BannerState) -> Option<BannerView> {
+    if banner_window_allowed(label) {
+        state.current()
+    } else {
+        None
+    }
+}
+
+fn set_banner_view(app: &AppHandle, view: Option<BannerView>) {
+    match app.try_state::<std::sync::Arc<BannerState>>() {
+        Some(state) => state.set(view),
+        None => eprintln!("[helper] session banner state not initialized"),
+    }
 }
 
 fn none_if_empty(s: &str) -> Option<&str> {
@@ -230,9 +281,15 @@ pub fn close_consent_window(app: &AppHandle) {
 /// `inner_size(360,52)`, top-center, `transparent(true).decorations(false)
 ///  .always_on_top(true).skip_taskbar(true).focused(false)`.
 pub fn show_banner_window(app: &AppHandle, req: &BannerShowRequest) {
+    let view = BannerView::from(req);
+    // Stored before the window is built or re-shown, and before `banner-show`
+    // is emitted, so a page that mounts after the event can still pull its
+    // label (#13047).
+    set_banner_view(app, Some(view.clone()));
+
     if let Some(win) = app.get_webview_window(BANNER_WINDOW_LABEL) {
         let _ = win.show();
-        emit_banner_show(app, req);
+        emit_banner_show(app, &view);
         return;
     }
 
@@ -263,8 +320,13 @@ pub fn show_banner_window(app: &AppHandle, req: &BannerShowRequest) {
     };
 
     match builder.build() {
-        Ok(_win) => emit_banner_show(app, req),
-        Err(e) => eprintln!("[helper] failed to create session banner window: {}", e),
+        // Best effort: the page also pulls the view on mount, so a missed
+        // event only delays the label, never loses it.
+        Ok(_win) => emit_banner_show(app, &view),
+        Err(e) => {
+            set_banner_view(app, None);
+            eprintln!("[helper] failed to create session banner window: {}", e);
+        }
     }
 }
 
@@ -283,18 +345,16 @@ fn primary_top_center(app: &AppHandle, w: f64, h: f64) -> Option<(f64, f64)> {
     Some((x, y))
 }
 
-fn emit_banner_show(app: &AppHandle, req: &BannerShowRequest) {
-    let event = BannerShowEvent {
-        label: &req.label,
-        started_at: req.started_at_unix_ms,
-    };
-    if let Err(e) = app.emit("banner-show", &event) {
+fn emit_banner_show(app: &AppHandle, view: &BannerView) {
+    if let Err(e) = app.emit("banner-show", view) {
         eprintln!("[helper] failed to emit banner-show: {}", e);
     }
 }
 
 /// Close the session banner window (on `banner_hide`).
 pub fn hide_banner_window(app: &AppHandle) {
+    // Cleared first: a page that has not mounted yet must not show it.
+    set_banner_view(app, None);
     if let Some(win) = app.get_webview_window(BANNER_WINDOW_LABEL) {
         if let Err(e) = win.close() {
             eprintln!("[helper] failed to close session banner window: {}", e);
@@ -347,40 +407,6 @@ pub fn place_card(work_area: Rect, size: Size, index: usize) -> Position {
     Position { x: x.clamp(work_area.x, max_x), y: y.clamp(work_area.y, max_y) }
 }
 
-/// Where the live-chat window goes: bottom-right of the work area, whole frame
-/// inside it. `outer` is the window's OUTER size (title bar and borders
-/// included): the chat window is decorated, so placing it by its client size
-/// left the reply box and Send button under the taskbar (#12312).
-pub fn place_chat_window(work_area: Rect, outer: Size) -> Position {
-    place_card(work_area, outer, 0)
-}
-
-/// Client size of the live-chat window, in logical pixels.
-pub const CHAT_W: f64 = 380.0;
-pub const CHAT_H: f64 = 520.0;
-/// Frame assumed when the real one cannot be measured. Windows 11 at 100%
-/// measured 16 x 39 around the client area; the height is rounded up.
-pub const CHAT_FRAME_FALLBACK_W: f64 = 16.0;
-pub const CHAT_FRAME_FALLBACK_H: f64 = 48.0;
-
-/// The outer size to place the chat window by. A measured frame smaller than
-/// the client area is not a frame: Linux/X11 reports about 0x0 until the
-/// window is mapped, and placing by that leaves only a corner on screen.
-pub fn chat_outer_size(measured: Option<Size>) -> Size {
-    match measured {
-        Some(m) if m.width >= CHAT_W && m.height >= CHAT_H => m,
-        _ => Size { width: CHAT_W + CHAT_FRAME_FALLBACK_W, height: CHAT_H + CHAT_FRAME_FALLBACK_H },
-    }
-}
-
-/// A logical position on a monitor of scale `monitor_scale`, in physical
-/// pixels. Work areas are in their own monitor's logical pixels, and a window
-/// converts a logical position with the scale of the monitor it is on now,
-/// which differs on a mixed-DPI desktop.
-pub fn to_physical(p: Position, monitor_scale: f64) -> (i32, i32) {
-    ((p.x * monitor_scale).round() as i32, (p.y * monitor_scale).round() as i32)
-}
-
 // ---------------------------------------------------------------------------
 // Prompt cards (#10190): windows
 // ---------------------------------------------------------------------------
@@ -396,7 +422,7 @@ pub const PROMPT_LIST_EVENT: &str = "prompt-list-updated";
 /// [`super::prompt::VersionNotice`] by type. Tauri 2.12 delivers every emit,
 /// `emit_to` included, to a JS `listen()` registered without a target (an
 /// `Any` listener) in ANY window, so targeting cannot keep a payload out of
-/// chat, consent, caller-verify or message windows; a version number reveals
+/// consent, caller-verify or message windows; a version number reveals
 /// nothing. Pinned by `lib.rs` `prompt_events_carry_only_version_notices`.
 fn emit_version_notice(app: &AppHandle, label: &str, event: &'static str, notice: super::prompt::VersionNotice) {
     if let Err(e) = app.emit_to(label, event, notice) {
@@ -577,14 +603,14 @@ pub fn publish_notification_list(app: &AppHandle) {
 }
 
 /// The one window that may read the notification list (#10190 W04): `main`,
-/// whose Notifications tab shows it. Cards, chat, consent, caller-verify and
+/// whose Notifications tab shows it. Cards, consent, caller-verify and
 /// banner windows may not. Lives here, not in prompt.rs (#8138 guard).
 pub fn list_window_allowed(label: &str) -> bool {
     label == "main"
 }
 
 /// Windows that may read the MSP identity (#10190 W03): the main window
-/// (Notifications tab locale) and prompt cards. Message, chat, consent and
+/// (Notifications tab locale) and prompt cards. Message, consent and
 /// other windows may not. Lives here, not in prompt.rs, which never names the
 /// main window (#8138 guard).
 pub fn identity_window_allowed(label: &str) -> bool {
@@ -614,11 +640,6 @@ pub fn publish_prompt_identity(app: &AppHandle) {
 
 /// The logical work area of the monitor holding the cursor (else the primary).
 fn cursor_work_area(app: &AppHandle) -> Option<Rect> {
-    cursor_work_area_scaled(app).map(|(area, _)| area)
-}
-
-/// [`cursor_work_area`] with that monitor's scale factor.
-fn cursor_work_area_scaled(app: &AppHandle) -> Option<(Rect, f64)> {
     let monitor = app
         .cursor_position()
         .ok()
@@ -628,7 +649,7 @@ fn cursor_work_area_scaled(app: &AppHandle) -> Option<(Rect, f64)> {
     let area = monitor.work_area();
     let pos = area.position.to_logical::<f64>(scale);
     let size = area.size.to_logical::<f64>(scale);
-    Some((Rect { x: pos.x, y: pos.y, width: size.width, height: size.height }, scale))
+    Some(Rect { x: pos.x, y: pos.y, width: size.width, height: size.height })
 }
 
 /// Create the small dedicated card window for an endpoint message (#8293).
@@ -698,95 +719,6 @@ pub fn close_message_window(app: &AppHandle, message_id: &str) {
     }
 }
 
-/// The event the chat window listens for; carries the full `ChatView`. Sent
-/// only to that window's label, never broadcast.
-pub const CHAT_UPDATED_EVENT: &str = "chat-updated";
-
-/// What the real chat window for `conversation_id` looks like right now.
-pub fn chat_win_state(app: &AppHandle, conversation_id: &str) -> super::chat::WinState {
-    match app.get_webview_window(&super::chat::window_label(conversation_id)) {
-        Some(win) => super::chat::WinState {
-            exists: true,
-            visible: win.is_visible().unwrap_or(false),
-            minimised: win.is_minimized().unwrap_or(false),
-        },
-        None => super::chat::WinState { exists: false, visible: false, minimised: false },
-    }
-}
-
-/// Create the endpoint live chat window (#8743): `chat-<conversationId>` /
-/// `index.html#chat/<id>`, its own webview, NEVER the main Assist window and
-/// not the AI chat. This is the deliberate "incoming call" interruption, so
-/// it takes focus when built. It is called only from the live `chat_open` arm
-/// (`user_initiated = false`) and from the tray's "Open chat" item
-/// (`user_initiated = true`). An existing window is left exactly as it is
-/// unless the user asked for it: nothing automatic may re-raise it.
-pub fn show_chat_window(app: &AppHandle, conversation_id: &str, user_initiated: bool) -> Result<(), String> {
-    use super::chat::{window_label, window_url};
-
-    let label = window_label(conversation_id);
-    if let Some(existing) = app.get_webview_window(&label) {
-        if user_initiated {
-            let _ = existing.unminimize();
-            let _ = existing.show();
-            let _ = existing.set_focus();
-        }
-        return Ok(());
-    }
-
-    let builder = WebviewWindowBuilder::new(app, label, WebviewUrl::App(window_url(conversation_id).into()))
-        .title(crate::native_string("native.chat.title"))
-        .inner_size(CHAT_W, CHAT_H)
-        .min_inner_size(300.0, 360.0)
-        .decorations(true)
-        .always_on_top(false)
-        .focused(true)
-        // In the taskbar so a new message can flash it.
-        .skip_taskbar(false)
-        .resizable(true)
-        // Built hidden: the outer (decorated) size is only known once the
-        // window exists, and it must be placed before the user sees it.
-        .visible(false);
-    let window = builder.build().map_err(|e| format!("create chat window: {}", e))?;
-    match cursor_work_area_scaled(app) {
-        Some((work_area, monitor_scale)) => {
-            let scale = window.scale_factor().unwrap_or(1.0);
-            let measured = window.outer_size().ok().map(|s| {
-                let s = s.to_logical::<f64>(scale);
-                Size { width: s.width, height: s.height }
-            });
-            let p = place_chat_window(work_area, chat_outer_size(measured));
-            let (x, y) = to_physical(p, monitor_scale);
-            let _ = window.set_position(tauri::PhysicalPosition::new(x, y));
-        }
-        None => {
-            let _ = window.center();
-        }
-    }
-    let _ = window.show();
-    let _ = window.set_focus();
-    Ok(())
-}
-
-/// Push the current view to the chat window (no-op when it is not open).
-pub fn emit_chat_update(app: &AppHandle, view: &super::chat::ChatView) {
-    let label = super::chat::window_label(&view.conversation_id);
-    if app.get_webview_window(&label).is_none() {
-        return;
-    }
-    if let Err(e) = app.emit_to(label.as_str(), CHAT_UPDATED_EVENT, view) {
-        eprintln!("[helper] failed to emit {}: {}", CHAT_UPDATED_EVENT, e);
-    }
-}
-
-/// Flash the chat window's taskbar button. Attention only: it neither shows
-/// nor focuses nor un-minimises the window.
-pub fn flash_chat_window(app: &AppHandle, conversation_id: &str) {
-    if let Some(win) = app.get_webview_window(&super::chat::window_label(conversation_id)) {
-        let _ = win.request_user_attention(Some(tauri::UserAttentionType::Informational));
-    }
-}
-
 /// Logical bottom-right coordinates for a `w`x`h` window on the primary monitor.
 fn primary_bottom_right(app: &AppHandle, w: f64, h: f64) -> Option<(f64, f64)> {
     let monitor = app.primary_monitor().ok().flatten()?;
@@ -809,72 +741,6 @@ mod tests {
             && p.y >= wa.y
             && p.x + size.width <= wa.x + wa.width + 1e-9
             && p.y + size.height <= wa.y + wa.height + 1e-9
-    }
-
-    /// #12312: the chat window has a native title bar, so its outer size is
-    /// larger than the 380x520 client area. Lab numbers (Windows 11, 1920x1080,
-    /// 100% scale): outer 396x559, work area 1920x1032. The old placement put
-    /// the top at y=496, so the bottom (1055) sat under the taskbar.
-    #[test]
-    fn place_chat_window_keeps_the_whole_frame_above_the_taskbar() {
-        let wa = Rect { x: 0.0, y: 0.0, width: 1920.0, height: 1032.0 };
-        let outer = Size { width: 396.0, height: 559.0 };
-        let p = place_chat_window(wa, outer);
-        assert_eq!(p, Position { x: 1920.0 - 396.0 - CARD_MARGIN, y: 1032.0 - 559.0 - CARD_MARGIN });
-        assert!(inside(wa, outer, p), "{p:?}");
-        assert_ne!(p.y, 496.0, "the old full-monitor placement");
-        // Taskbar on top or on the left, and a second monitor left of the primary.
-        for wa in [
-            Rect { x: 0.0, y: 48.0, width: 1920.0, height: 1032.0 },
-            Rect { x: 62.0, y: 0.0, width: 1858.0, height: 1080.0 },
-            Rect { x: -1280.0, y: 40.0, width: 1280.0, height: 984.0 },
-        ] {
-            assert!(inside(wa, outer, place_chat_window(wa, outer)), "{wa:?}");
-        }
-        // A work area smaller than the window: the top-left corner stays on screen.
-        let small = Rect { x: 0.0, y: 0.0, width: 360.0, height: 500.0 };
-        assert_eq!(place_chat_window(small, outer), Position { x: 0.0, y: 0.0 });
-    }
-
-    #[test]
-    fn chat_outer_size_falls_back_when_the_measured_frame_is_smaller_than_the_client_area() {
-        let fallback = Size { width: CHAT_W + CHAT_FRAME_FALLBACK_W, height: CHAT_H + CHAT_FRAME_FALLBACK_H };
-        // Windows 11 at 100%: a real frame is used as measured.
-        let real = Size { width: 396.0, height: 559.0 };
-        assert_eq!(chat_outer_size(Some(real)), real);
-        // Linux/X11 reports about 0x0 for a window that has not been mapped
-        // yet; placing by that would leave only a corner on screen.
-        assert_eq!(chat_outer_size(Some(Size { width: 0.0, height: 0.0 })), fallback);
-        assert_eq!(chat_outer_size(Some(Size { width: 396.0, height: 100.0 })), fallback);
-        assert_eq!(chat_outer_size(None), fallback);
-    }
-
-    /// The work area is in the target monitor's logical pixels, so the
-    /// position must be converted with THAT monitor's scale, not the scale of
-    /// the monitor the window was created on.
-    #[test]
-    fn to_physical_uses_the_given_monitor_scale() {
-        assert_eq!(to_physical(Position { x: 1508.0, y: 457.0 }, 1.0), (1508, 457));
-        assert_eq!(to_physical(Position { x: 1000.0, y: 500.5 }, 1.5), (1500, 751));
-        assert_eq!(to_physical(Position { x: -1280.0, y: 40.0 }, 2.0), (-2560, 80));
-    }
-
-    /// Wiring guard: the pure placement tests above cannot notice the window
-    /// going back to client-size or full-monitor placement.
-    #[test]
-    fn show_chat_window_places_the_outer_frame_in_the_work_area_before_showing() {
-        let src = include_str!("desktop.rs").split("\nmod tests {").next().unwrap();
-        let start = src.find("pub fn show_chat_window").expect("show_chat_window");
-        let end = src[start..].find("\n}\n").map(|i| i + start).expect("fn end");
-        let body = &src[start..end];
-        for needle in [".visible(false)", "outer_size()", "chat_outer_size(", "place_chat_window(", "cursor_work_area_scaled(", "to_physical(", ".show()"] {
-            assert!(body.contains(needle), "show_chat_window must contain {needle}");
-        }
-        assert!(!body.contains("primary_bottom_right"), "full-monitor placement put the window under the taskbar (#12312)");
-        let placed = body.find("set_position(").expect("set_position");
-        // The last `.show()`: the first is the early return for a window that already exists.
-        let shown = body.rfind(".show()").unwrap();
-        assert!(placed < shown, "the window is placed before the user sees it");
     }
 
     #[test]
@@ -927,5 +793,67 @@ mod tests {
         let small = Rect { x: 0.0, y: 0.0, width: 1024.0, height: 728.0 };
         let top = place_prompt(small, Presentation::Indicator, 0);
         assert!(inside(small, PROMPT_PILL_EXPANDED, top));
+    }
+
+    // #13047: the banner window is sent `banner-show` before its page listens,
+    // so the label it should show is held for the page to pull on mount.
+    fn banner_req(label: &str, started: i64) -> BannerShowRequest {
+        BannerShowRequest {
+            session_id: "sess-1".into(),
+            label: label.into(),
+            started_at_unix_ms: started,
+        }
+    }
+
+    #[test]
+    fn banner_state_holds_the_latest_show_until_hidden() {
+        let state = BannerState::default();
+        assert_eq!(state.current(), None);
+
+        state.set(Some(BannerView::from(&banner_req("Billy is connected", 1_000))));
+        state.set(Some(BannerView::from(&banner_req("Alice is connected", 2_000))));
+        assert_eq!(
+            state.current(),
+            Some(BannerView { label: "Alice is connected".into(), started_at: 2_000 })
+        );
+
+        // A banner hidden before its page mounted must not appear on a pull.
+        state.set(None);
+        assert_eq!(state.current(), None);
+    }
+
+    #[test]
+    fn banner_view_has_the_event_shape_the_page_reads() {
+        let v = serde_json::to_value(BannerView::from(&banner_req("Billy is connected", 42))).unwrap();
+        assert_eq!(v, serde_json::json!({ "label": "Billy is connected", "startedAt": 42 }));
+    }
+
+    #[test]
+    fn only_the_banner_window_reads_the_banner() {
+        let state = BannerState::default();
+        state.set(Some(BannerView::from(&banner_req("Billy is connected", 1))));
+        assert!(banner_view_for(BANNER_WINDOW_LABEL, &state).is_some());
+        for other in ["main", "consent", "message-1", "chat-1", "prompt-0123abcd", "caller-verify-1", "banner", ""] {
+            assert!(!banner_window_allowed(other), "{other}");
+            assert_eq!(banner_view_for(other, &state), None, "{other}");
+        }
+    }
+
+    // The window is created and `banner-show` emitted in the same call, so the
+    // view must be stored before the window is built (and dropped on hide).
+    #[test]
+    fn banner_show_stores_the_view_before_building_and_hide_clears_it() {
+        let src = include_str!("desktop.rs").split("\nmod tests {").next().unwrap();
+        let fn_body = |name: &str| {
+            let start = src.find(name).unwrap_or_else(|| panic!("{name}"));
+            let end = src[start..].find("\n}\n").map(|i| i + start).unwrap();
+            &src[start..end]
+        };
+        let show = fn_body("pub fn show_banner_window");
+        let stored = show.find("set_banner_view(app, Some(").expect("show stores the view");
+        assert!(stored < show.find("get_webview_window").unwrap(), "stored before reuse");
+        assert!(stored < show.find("builder.build()").unwrap(), "stored before build");
+        let hide = fn_body("pub fn hide_banner_window");
+        assert!(hide.contains("set_banner_view(app, None)"), "hide clears the view");
     }
 }

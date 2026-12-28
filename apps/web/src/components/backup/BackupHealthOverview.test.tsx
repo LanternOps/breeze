@@ -198,4 +198,62 @@ describe('BackupHealthOverview', () => {
     expect(await screen.findByTestId('backup-health-error')).toBeInTheDocument();
     expect(screen.queryByTestId('backup-health-empty')).toBeNull();
   });
+
+  it('reads again for another readAgain, with the filter that is chosen, and keeps the rows when that fails', async () => {
+    const { rerender } = render(<BackupHealthOverview orgId="org-1" readAgain={1} />);
+    await screen.findAllByText('SRV01');
+    const reads = fetchMock.mock.calls.length;
+    fetchMock.mockResolvedValue(res({}, false));
+    rerender(<BackupHealthOverview orgId="org-1" readAgain={2} />);
+    expect(await screen.findByTestId('backup-health-error')).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(reads + 1);
+    expect(screen.getAllByText('SRV01').length).toBeGreaterThan(0);
+  });
+
+  it('never shows the answer of an earlier read', async () => {
+    const { rerender } = render(<BackupHealthOverview orgId="org-1" readAgain={1} />);
+    await screen.findAllByText('SRV01');
+    let late!: (response: Response) => void;
+    fetchMock.mockReturnValueOnce(new Promise((resolve) => { late = resolve; }));
+    rerender(<BackupHealthOverview orgId="org-1" readAgain={2} />);
+    respond({ rows: [row({ name: 'NEWER' })] });
+    rerender(<BackupHealthOverview orgId="org-1" readAgain={3} />);
+    await screen.findAllByText('NEWER');
+    late(res({ data: { rows: [row({ name: 'OLDER' })], summary: summary() } }));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.queryByText('OLDER')).toBeNull();
+  });
+
+  const page = (names: string[], nextCursor: string | null) =>
+    res({ data: { rows: names.map((name) => row({ key: name, name })), summary: summary(), nextCursor } });
+
+  it('keeps the rows that "Load more" added when it reads again', async () => {
+    fetchMock.mockImplementation(async (url) => (String(url).includes('cursor=c1') ? page(['SRV02'], 'c2') : page(['SRV01'], 'c1')));
+    const { rerender } = render(<BackupHealthOverview orgId="org-1" readAgain={1} />);
+    fireEvent.click(await screen.findByTestId('backup-health-load-more'));
+    await screen.findAllByText('SRV02');
+    fetchMock.mockImplementation(async (url) => (String(url).includes('cursor=c1') ? page(['NEW02'], 'c2') : page(['NEW01'], 'c1')));
+    rerender(<BackupHealthOverview orgId="org-1" readAgain={2} />);
+    await screen.findAllByText('NEW01');
+    expect(screen.getAllByText('NEW02').length).toBeGreaterThan(0);
+    expect(screen.queryByText('SRV02')).toBeNull();
+    // Other filters begin at their first page again.
+    fetchMock.mockClear();
+    rerender(<BackupHealthOverview orgId="org-2" readAgain={2} />);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.queryByText('NEW02')).toBeNull());
+  });
+
+  it('shows no row of the organization before when the read of the next one fails', async () => {
+    respond({ nextCursor: 'c1', stale: true, unmappedDevices: 12 });
+    const { rerender } = render(<BackupHealthOverview orgId="org-1" />);
+    await screen.findAllByText('SRV01');
+    fetchMock.mockResolvedValue(res({}, false));
+    rerender(<BackupHealthOverview orgId="org-2" />);
+    await screen.findByTestId('backup-health-error');
+    expect(screen.queryByText('SRV01')).toBeNull();
+    expect(screen.queryByTestId('backup-health-load-more')).toBeNull();
+    expect(screen.queryByTestId('backup-health-stale')).toBeNull();
+    expect(screen.queryByText(/12/)).toBeNull();
+  });
 });

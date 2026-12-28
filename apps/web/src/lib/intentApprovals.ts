@@ -112,6 +112,34 @@ export function isTargetRemovedRefusal(body: unknown): boolean {
   return (body as { reason?: unknown } | null | undefined)?.reason === APPROVAL_TARGET_REMOVED_REASON;
 }
 
+/** Why a request can no longer be decided by this viewer. */
+export type ClosedRequestKind = 'targetRemoved' | 'alreadyDecided' | 'expired' | 'notWaiting';
+
+/**
+ * Reads the refusal body the decide and the assertion-challenge routes give for
+ * a request that is closed: `Expired`, `Already <status>` with a `finalStatus`,
+ * or `Not found` once the request is no longer this viewer's to decide. Null
+ * for any other refusal, such as a `digest_mismatch` or a device that moved.
+ */
+export function closedRequestKind(body: unknown): ClosedRequestKind | null {
+  if (isTargetRemovedRefusal(body)) return 'targetRemoved';
+  const refusal = body as { error?: unknown; finalStatus?: unknown } | null | undefined;
+  if (refusal?.error === 'Expired') return 'expired';
+  if (refusal?.error === 'Not found') return 'notWaiting';
+  if (refusal?.error === 'diagnostic_access_device_moved') return null;
+  return typeof refusal?.finalStatus === 'string' ? 'alreadyDecided' : null;
+}
+
+function closedRequestCopy(body: unknown): string | undefined {
+  switch (closedRequestKind(body)) {
+    case 'targetRemoved': return i18n.t('approvals:errors.targetRemoved');
+    case 'alreadyDecided': return i18n.t('approvals:errors.alreadyDecided');
+    case 'expired': return i18n.t('approvals:errors.expired');
+    case 'notWaiting': return i18n.t('approvals:errors.notWaiting');
+    default: return undefined;
+  }
+}
+
 /** The server's L3 self-approve rejection (approvals.ts, 403). Same remedy as
  *  a missing authenticator: register a device — so it drives the same CTA. */
 export function isStepUpRequired(err: unknown): boolean {
@@ -238,6 +266,11 @@ export function isApproverScopeRequired(err: unknown): boolean {
   return errorToken(err) === 'approver_scope_required';
 }
 
+/** A 403 answered when an organization's own approver decides an action that is the partner's (its invoice, its contract). */
+export function isPartnerApproverRequired(err: unknown): boolean {
+  return errorToken(err) === 'partner_approver_required';
+}
+
 /** Bare machine tokens the decide route emits in `error` (no `code`), mapped to
  *  translated copy. Without this the user is shown the literal token. Keys are
  *  spelled out as literals so the i18n key-usage scanner can see them. */
@@ -246,6 +279,7 @@ export function decideErrorCopy(token: string): string | undefined {
   if (token === 'not_sole_approver') return i18n.t('ai:aiApprovalDialog.notSoleApprover');
   if (token === 'site_ceiling') return i18n.t('ai:aiApprovalDialog.siteCeiling');
   if (token === 'approver_scope_required') return i18n.t('ai:aiApprovalDialog.approverScopeRequired');
+  if (token === 'partner_approver_required') return i18n.t('ai:aiApprovalDialog.partnerApproverRequired');
   // runAction hands `friendly` the body `code` when present, so the MFA
   // refusal (prose `error`, machine `code`) arrives as its code.
   if (token === 'MFA_REQUIRED') return i18n.t('ai:aiApprovalDialog.mfaRequired');
@@ -255,6 +289,11 @@ export function decideErrorCopy(token: string): string | undefined {
   if (token === 'mfa_check_throttled') return i18n.t('approvals:errors.codeThrottled');
   if (token === 'mfa_check_unavailable') return i18n.t('approvals:errors.codeUnavailable');
   if (token === 'mfa_method_not_permitted') return i18n.t('approvals:errors.codeNotPermitted');
+  // #13133: a critical approve that came without a fresh account re-auth.
+  // The default for a caller that cannot collect one names where to go; every
+  // surface with a re-auth field (the inbox, and #13279's chat approval card
+  // and run card) passes `reauthRequiredMessage` with its own copy instead.
+  if (token === 'reauth_required') return i18n.t('approvals:errors.reauthElsewhere');
   if (token === 'site_access_denied') return i18n.t('approvals:errors.siteAccessDenied');
   if (token === 'self_approval_forbidden') return i18n.t('approvals:errors.selfApprovalForbidden');
   // W03 (#5612): the decide route's 422 refusals of a submitted
@@ -470,12 +509,24 @@ export async function decideIntentApproval(
      * decision's second factor. Never stored or logged here.
      */
     mfaCode?: string;
-    /** Called as the POST carrying `mfaCode` is sent. Not called when the
+    /**
+     * #13133: the approver's account password, sent with an APPROVE only. A
+     * critical (L4) approve needs a fresh account re-authentication on top of
+     * the approver-device proof; the server verifies this once
+     * (`reauthPassword`, routes/approvals.ts) and otherwise answers 401
+     * `reauth_required`. A code in `mfaCode` satisfies the same re-auth.
+     * Never stored or logged here.
+     */
+    reauthPassword?: string;
+    /** Called as the POST carrying `mfaCode` or `reauthPassword` is sent. Not called when the
      *  approve stops before any POST (a cancelled ceremony, no device). */
     onCodeSent?: () => void;
     /** The caller's own copy for a 403 MFA_REQUIRED, for a surface that
      *  offers its own remedy (the approvals inbox's code field). */
     mfaRequiredMessage?: string;
+    /** The caller's own copy for a 401 `reauth_required`, for a surface that
+     *  collects the re-auth itself (`ApprovalReauthEntry`). */
+    reauthRequiredMessage?: string;
   },
 ): Promise<IntentDecisionOutcome> {
   const body: Record<string, unknown> = {};
@@ -487,9 +538,15 @@ export async function decideIntentApproval(
   const freshFactor = opts?.freshFactor === true;
   const supervisedApprove = decision === 'approve' && approvalScope === 'supervised' && !freshFactor;
   const mfaCode = decision === 'approve' ? opts?.mfaCode?.trim() || undefined : undefined;
-  // The server spends a code when it checks it, so an approve that carries
-  // one is sent exactly once: no optimistic attempt to retry, and no grant.
-  const optimisticApprove = supervisedApprove && !mfaCode;
+  // Not trimmed for sending: a password may legitimately start or end with a
+  // space. Only an all-blank value counts as absent.
+  const reauthPassword =
+    decision === 'approve' && opts?.reauthPassword?.trim() ? opts.reauthPassword : undefined;
+  // The server spends a code when it checks it, and counts each password
+  // check against a per-user attempt limit, so an approve that carries either
+  // is sent exactly once: no optimistic attempt to retry, and no grant.
+  const carriesSecret = Boolean(mfaCode || reauthPassword);
+  const optimisticApprove = supervisedApprove && !carriesSecret;
   // #5601: ONLY a supervised approve may spend a live step-up grant — it rides
   // the optimistic attempt in place of the proofless body, which is what lets
   // an enforcing partner's floor be met without a second passkey scan. Read
@@ -507,6 +564,17 @@ export async function decideIntentApproval(
       // POSTing. Unlike PamRespondModal, we do NOT submit without a proof:
       // the four_eyes self-approve gate requires L3.
       if (isNoApproverDeviceError(err)) return 'needs_device';
+      // The challenge route answers a closed request (#13572: its target was
+      // removed; or a colleague decided it) with the decide route's own
+      // refusal. That is not a failed verification: report it exactly as the
+      // decide refusal is reported (the toast runAction would show, then the
+      // same ActionError), so every caller's handling of it applies. Nothing
+      // was POSTed.
+      const message = err instanceof AssertionChallengeError ? closedRequestCopy(err.body) : undefined;
+      if (err instanceof AssertionChallengeError && message) {
+        showToast({ type: 'error', message });
+        throw new ActionError(message, err.status, undefined, err.body);
+      }
       throw new CeremonyError(err);
     }
   };
@@ -515,8 +583,8 @@ export async function decideIntentApproval(
     // four_eyes / unknown scope: always a fresh ceremony, never a grant.
     const noDevice = await collectProof();
     if (noDevice) return noDevice;
-  } else if (supervisedApprove && mfaCode) {
-    // Supervised with a code: the one POST carries a proof when the viewer
+  } else if (supervisedApprove && carriesSecret) {
+    // Supervised with a code or password: the one POST carries a proof when the viewer
     // has an approver device (an enforcing policy needs one, and the code
     // cannot be resent after a step-up refusal), and goes proofless otherwise.
     // A 'needs_device' result here only means the POST goes without a proof.
@@ -537,6 +605,7 @@ export async function decideIntentApproval(
   // is still unconsumed) — success toast, error toast and outcome mapping all
   // stay in exactly one place.
   if (mfaCode) body.reauthMfaCode = mfaCode;
+  if (reauthPassword) body.reauthPassword = reauthPassword;
 
   let settledResponse: Response | undefined;
   if (optimisticApprove) {
@@ -603,7 +672,7 @@ export async function decideIntentApproval(
       // the optimistic attempt above, already made and still unread.
       request: () => {
         if (settledResponse) return Promise.resolve(settledResponse);
-        if (mfaCode) opts?.onCodeSent?.();
+        if (carriesSecret) opts?.onCodeSent?.();
         return fetchWithAuth(`/mobile/approvals/${approvalRequestId}/${decision}`, {
           method: 'POST',
           body: JSON.stringify(body),
@@ -620,8 +689,15 @@ export async function decideIntentApproval(
       treatUnauthorizedAsError: true,
       // A fresh-factor refusal is a retryable scan, not "register a device".
       friendly: (token: string, _message: string, body?: unknown) => {
-        if (isTargetRemovedRefusal(body)) return i18n.t('approvals:errors.targetRemoved');
+        const closed = closedRequestCopy(body);
+        if (closed) return closed;
         if (token === 'MFA_REQUIRED' && opts?.mfaRequiredMessage) return opts.mfaRequiredMessage;
+        if (token === 'reauth_required' && opts?.reauthRequiredMessage) return opts.reauthRequiredMessage;
+        // A refused password shares the code's `invalid_credentials` token, but
+        // "each code works once" would be the wrong remedy for it.
+        if (token === 'invalid_credentials' && reauthPassword && !mfaCode) {
+          return i18n.t('approvals:errors.passwordRejected');
+        }
         if (freshFactor && token === 'step_up_required') return i18n.t('ai:aiApprovalDialog.freshFactorRequired');
         return decideErrorCopy(token);
       },

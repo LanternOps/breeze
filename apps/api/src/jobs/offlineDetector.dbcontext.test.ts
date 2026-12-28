@@ -119,6 +119,7 @@ vi.mock('drizzle-orm', () => ({
   inArray: (...a: unknown[]) => ({ op: 'inArray', a }),
   notInArray: (...a: unknown[]) => ({ op: 'notInArray', a }),
   isNull: (...a: unknown[]) => ({ op: 'isNull', a }),
+  getTableColumns: (table: Record<string, unknown>) => ({ ...table }),
 }));
 
 vi.mock('../services/redis', () => ({
@@ -357,6 +358,14 @@ describe('offlineDetector DB-context scoping (#3233)', () => {
 
   it('duplicate or stale mark-offline work loses the CAS and emits nothing', async () => {
     mockDb.update.mockImplementation(updateChain([]) as never);
+    // The re-read after the lost CAS finds the device moved on (seen again).
+    mockDb.select.mockReturnValueOnce({
+      from: () => ({
+        where: () => ({
+          limit: async () => { ctxState.events.push(`observationRead@depth${ctxState.depth}`); return []; },
+        }),
+      }),
+    } as never);
 
     const result = await runJob({
       type: 'mark-offline',
@@ -371,7 +380,7 @@ describe('offlineDetector DB-context scoping (#3233)', () => {
     }) as { transitioned: boolean; alertCreated: boolean };
 
     expect(result).toEqual({ transitioned: false, alertCreated: false });
-    expect(ctxState.events).toEqual(['ctx:enter', 'markOfflineCas@depth1', 'ctx:exit']);
+    expect(ctxState.events).toEqual(['ctx:enter', 'markOfflineCas@depth1', 'observationRead@depth1', 'ctx:exit']);
   });
 
   it('drains retired reevaluation sweeps without database or queue work', async () => {

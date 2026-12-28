@@ -23,6 +23,7 @@ const mocks = vi.hoisted(() => ({
   execute: vi.fn(),
   audit: vi.fn(async () => undefined),
   assertTtlWithinCap: vi.fn(async () => null as string | null),
+  clampTtlToCap: vi.fn(async (_orgId: string, ttlMinutes: number) => ttlMinutes),
   partnerContexts: [] as unknown[],
   systemContextOpens: 0,
   // Populated in beforeEach — vi.hoisted runs before module-level constants.
@@ -67,6 +68,7 @@ vi.mock('../../services/auditEvents', () => ({
 }));
 vi.mock('../../services/enrollmentDefaults', () => ({
   assertTtlWithinCap: mocks.assertTtlWithinCap,
+  clampTtlToCap: mocks.clampTtlToCap,
 }));
 vi.mock('../../middleware/partnerApiAuth', () => ({
   partnerApiAuthMiddleware: async (c: any, next: any) => {
@@ -246,6 +248,7 @@ beforeEach(() => {
   mocks.systemContextOpens = 0;
   mocks.accessibleOrgIds = [ORG_ID];
   mocks.assertTtlWithinCap.mockResolvedValue(null);
+  mocks.clampTtlToCap.mockImplementation(async (_orgId: string, ttlMinutes: number) => ttlMinutes);
   // A minting-capable principal by construction: both controls present.
   mocks.principalExpiresAt = new Date(Date.now() + 86_400_000);
   mocks.sourceCidrs = ['203.0.113.0/24'];
@@ -549,6 +552,19 @@ describe('POST /enrollment-keys', () => {
     expect(res.status).toBe(201);
     const stored = insertedValues[0] as { expiresAt: Date };
     expect(stored.expiresAt).toBeInstanceOf(Date);
+    const ttlMs = stored.expiresAt.getTime() - before;
+    expect(ttlMs).toBeGreaterThanOrEqual(59 * 60_000);
+    expect(ttlMs).toBeLessThanOrEqual(61 * 60_000);
+  });
+
+  it('bounds an omitted TTL by the partner cap', async () => {
+    mocks.clampTtlToCap.mockImplementation(async (_orgId: string, ttlMinutes: number) => Math.min(ttlMinutes, 60));
+    primeSuccess();
+    const before = Date.now();
+    const res = await post('/enrollment-keys', 'enrollment-keys:write', { orgId: ORG_ID, name: 'k' });
+    expect(res.status).toBe(201);
+    expect(mocks.clampTtlToCap).toHaveBeenCalledWith(ORG_ID, expect.any(Number));
+    const stored = insertedValues[0] as { expiresAt: Date };
     const ttlMs = stored.expiresAt.getTime() - before;
     expect(ttlMs).toBeGreaterThanOrEqual(59 * 60_000);
     expect(ttlMs).toBeLessThanOrEqual(61 * 60_000);

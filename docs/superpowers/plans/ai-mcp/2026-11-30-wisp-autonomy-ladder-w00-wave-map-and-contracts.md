@@ -593,11 +593,11 @@ Plan: `2026-12-02-wisp-autonomy-ladder-w03b-acting.md` (D14), third version. No 
 
 | Migration (W03b) | Contents |
 |---|---|
-| `2027-02-02-150000-action-intents-wisp-unattended.sql` | `SET LOCAL lock_timeout = '5s'`; four columns; CHECKs added `NOT VALID` only when absent, so a replay never un-validates one; the lifecycle guard copied from `2027-02-02-130000-action-intents-wisp-lifecycle.sql` plus the new rules |
-| `2027-02-02-150100-validate-action-intents-wisp-unattended-checks.sql` | one `ALTER TABLE` with every `VALIDATE CONSTRAINT` |
-| `2027-02-02-150200-wisp-thread-posts-action-report.sql` | when the kind CHECK lacks `action_report`: the widened CHECK `NOT VALID` in one short transaction; the Drizzle CHECK (`apps/api/src/db/schema/wispThreadPosts.ts:85`) changes with it |
-| `2027-02-02-150300-validate-wisp-thread-posts-kind.sql` | `VALIDATE CONSTRAINT` |
-| `2027-02-02-150400-wisp-operation-promotions-late-failure.sql` | `SET LOCAL lock_timeout = '5s'`; the `revoked_via` CHECK widened with `late_failure`; `wisp_operation_promotions_guard()` copied from `2027-02-02-140000-wisp-operation-promotions.sql` plus `late_failure` in system scope |
+| `2027-02-02-160000-action-intents-wisp-unattended.sql` | `SET LOCAL lock_timeout = '5s'`; four columns; CHECKs added `NOT VALID` only when absent, so a replay never un-validates one; the lifecycle guard copied from `2027-02-02-130000-action-intents-wisp-lifecycle.sql` plus the new rules |
+| `2027-02-02-160100-validate-action-intents-wisp-unattended-checks.sql` | one `ALTER TABLE` with every `VALIDATE CONSTRAINT` |
+| `2027-02-02-160200-wisp-thread-posts-action-report.sql` | when the kind CHECK lacks `action_report`: the widened CHECK `NOT VALID` in one short transaction; the Drizzle CHECK (`apps/api/src/db/schema/wispThreadPosts.ts:85`) changes with it |
+| `2027-02-02-160300-validate-wisp-thread-posts-kind.sql` | `VALIDATE CONSTRAINT` |
+| `2027-02-02-160400-wisp-operation-promotions-late-failure.sql` | `SET LOCAL lock_timeout = '5s'`; the `revoked_via` CHECK widened with `late_failure`; `wisp_operation_promotions_guard()` copied from `2027-02-02-140000-wisp-operation-promotions.sql` plus `late_failure` in system scope |
 
 An index file follows only if the report reconciler is shown to scan `action_intents` (W03b plan, Task 9 Step 1).
 

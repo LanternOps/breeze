@@ -1,3 +1,4 @@
+import { isPrivateCheckpoint, PRIVATE_CHECKPOINT } from '../../services/backupSeedProtection';
 import { Hono } from 'hono';
 import { zValidator } from '../../lib/validation';
 import { eq, and, desc, gte, lte, sql, inArray } from 'drizzle-orm';
@@ -12,7 +13,7 @@ import { resolveBackupProviderConfig, resolveBackupDestinationError } from '../.
 import { backupReadCredentialPayload } from '../../services/backupCommandCredentials';
 import { resolveScopedOrgId } from './helpers';
 import { attachDeviceNames, restoreModeFromTargetConfig } from './deviceNames';
-import { restoreListSchema, restoreSchema } from './schemas';
+import { idParamSchema, restoreListSchema, restoreSchema } from './schemas';
 import { selectedSnapshotPathError } from '../../services/backupSelectedPaths';
 import { IndexQueryTimeoutError, resolveSelectedSnapshotPathsInDb } from '../../services/backupSnapshotBrowse';
 import { readSnapshotIndexView } from '../../services/backupSnapshotIndexView';
@@ -24,9 +25,10 @@ import {
 import { BareMetalRecoveryError, cancelBareMetalRecovery } from '../../services/bareMetalRecoveryService';
 import { isBackupHelperUpdateRequiredError } from '../../services/backupReadHelperGate';
 import { isRestoreHelperUpdateRequiredError } from '../../services/backupRestoreGate';
+import { isTenantInactiveRefusal, tenantInactiveRefusalResponse } from '../../services/tenantWorkEligibility';
 import { randomUUID } from 'node:crypto';
 import { checkRestoreIntegrityRequest, recordRequestAuthorization, restoreIntegrityResponse } from './restoreIntegrityGate';
-import { isVolumeRootRestoreTarget, RESTORE_WOULD_OVERWRITE_ORIGINALS } from '@breeze/shared';
+import { checkpointRestoreRefusal, isVolumeRootRestoreTarget, RESTORE_WOULD_OVERWRITE_ORIGINALS } from '@breeze/shared';
 
 export const restoreRoutes = new Hono();
 
@@ -175,6 +177,7 @@ restoreRoutes.get(
 restoreRoutes.get(
   '/restore/:id',
   requirePermission(PERMISSIONS.BACKUP_READ.resource, PERMISSIONS.BACKUP_READ.action),
+  zValidator('param', idParamSchema),
   async (c) => {
     const auth = c.get('auth');
     const orgId = resolveScopedOrgId(auth, c.req.query('orgId'));
@@ -182,7 +185,7 @@ restoreRoutes.get(
       return c.json({ error: 'orgId is required for this scope' }, 400);
     }
 
-    const restoreId = c.req.param('id')!;
+    const restoreId = c.req.valid('param').id;
     const authorization = await authorizeRouteResilienceResources(c, orgId, [
       { kind: 'restore_job', id: restoreId, role: 'source' },
       { kind: 'restore_job', id: restoreId, role: 'target' },
@@ -256,6 +259,12 @@ restoreRoutes.post(
 
     if (!snapshot) {
       return c.json({ error: 'Snapshot not found' }, 404);
+    }
+
+    if (isPrivateCheckpoint(snapshot)) return c.json(PRIVATE_CHECKPOINT, 409);
+    if (snapshot.coverageKind === 'seed_checkpoint') {
+      const refusal = checkpointRestoreRefusal(snapshot, payload.restoreType);
+      if (refusal) return c.json(refusal, 409);
     }
 
     let selectedPaths: string[] = [];
@@ -376,13 +385,13 @@ restoreRoutes.post(
     );
 
     if (!row) {
-      return c.json({ error: 'Failed to create restore job' }, 500);
+      return c.json({ error: 'Failed to create restore job', code: 'restore_job_not_created' }, 500);
     }
 
     let responseRow = row;
 
     try {
-      const { command, error } = await runInOrg(orgId, () =>
+      const { command, error, refusal } = await runInOrg(orgId, () =>
         queueCommandForExecution(
           row.deviceId,
           CommandTypes.BACKUP_RESTORE,
@@ -421,7 +430,9 @@ restoreRoutes.post(
           },
           result: 'failure',
         });
-        return c.json({ error }, mapDispatchErrorStatus(error) as any);
+        if (isTenantInactiveRefusal({ refusal })) return tenantInactiveRefusalResponse(c);
+        // The code tells this answer from the page of a proxy: the restore did not start.
+        return c.json({ error, code: 'dispatch_refused' }, mapDispatchErrorStatus(error) as any);
       }
 
       if (!command?.id) {
@@ -505,6 +516,7 @@ restoreRoutes.post(
   requirePermission(PERMISSIONS.BACKUP_READ.resource, PERMISSIONS.BACKUP_READ.action),
   requirePermission(PERMISSIONS.DEVICES_EXECUTE.resource, PERMISSIONS.DEVICES_EXECUTE.action),
   requireMfa(),
+  zValidator('param', idParamSchema),
   async (c) => {
     const auth = c.get('auth');
     const orgId = resolveScopedOrgId(auth, c.req.query('orgId'));
@@ -512,7 +524,7 @@ restoreRoutes.post(
       return c.json({ error: 'orgId is required for this scope' }, 400);
     }
 
-    const restoreId = c.req.param('id')!;
+    const restoreId = c.req.valid('param').id;
     const authorization = await authorizeRouteResilienceResources(c, orgId, [
       { kind: 'restore_job', id: restoreId, role: 'source' },
       { kind: 'restore_job', id: restoreId, role: 'target' },
@@ -621,6 +633,10 @@ restoreRoutes.post(
     if (!rebuildRecoveryId && (current.status === 'running' || (current.status === 'pending' && !dispatchRemoved))) {
       try {
         const { error } = await queueBackupStopCommand(row.deviceId, {
+          // File restores are tracked by the device command ID in the helper.
+          ...(current.commandId && !config?.engine && !restoreModeFromTargetConfig(config)
+            && (current.restoreType === 'full' || current.restoreType === 'selective')
+            ? { jobId: current.commandId } : {}),
           userId: auth?.user?.id ?? undefined,
         });
         stopQueued = !error;
@@ -663,7 +679,9 @@ function isAdvisoryRestoreWarning(warning: string): boolean {
   return (
     trimmed.startsWith('system_state_requires_rebuild:') ||
     trimmed.includes('unattested snapshot: files were not checked against a snapshot attestation') ||
-    trimmed.startsWith('vault copy differs from backup; restored from primary storage')
+    trimmed.startsWith('vault copy differs from backup; restored from primary storage') ||
+    // Two folders became one. A file that was lost has a warning of its own.
+    /^\d+ folder\(s\) have the same place in the target folder as another folder of the backup/.test(trimmed)
   );
 }
 

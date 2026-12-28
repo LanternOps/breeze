@@ -57,7 +57,7 @@ function statusRow(overrides: Record<string, unknown>) {
     definitionsDate: null, realTimeProtection: true, threatCount: 0,
     firewallEnabled: true, encryptionStatus: 'encrypted', encryptionDetails: null,
     localAdminSummary: null, passwordPolicySummary: null, gatekeeperEnabled: null,
-    lastScan: null, lastScanType: null,
+    lastScan: null, lastScanType: null, hasStatusRow: true,
     ...overrides,
   };
 }
@@ -169,7 +169,27 @@ describe('GET /encryption', () => {
     expect(byName['win-empty-volumes'].encryptionMethod).toBe('bitlocker');
     expect(byName['win-empty-volumes'].volumes[0].method).toBe('BitLocker');
 
-    expect(json.summary.methodCounts).toEqual({ bitlocker: 2, filevault: 0, luks: 0, none: 1, unknown: 1 });
+    expect(json.summary.methodCounts).toEqual({ bitlocker: 2, filevault: 0, luks: 0, zfs: 0, none: 1, unknown: 1 });
+  });
+
+  // #13852: a Linux agent reports natively encrypted ZFS datasets as `zfs`.
+  it('counts a natively encrypted ZFS device under zfs', async () => {
+    listStatusRowsMock.mockResolvedValue([
+      statusRow({
+        deviceId: DEV_ESCROWED, deviceName: 'linux-zfs', os: 'linux',
+        encryptionDetails: { source: 'lsblk', volumes: [{ mount: '/', method: 'zfs', protected: true, status: 'available' }] },
+      }),
+      statusRow({
+        deviceId: DEV_BARE, deviceName: 'linux-luks', os: 'linux',
+        encryptionDetails: { source: 'lsblk', volumes: [{ mount: '/', method: 'luks', protected: true }] },
+      }),
+    ]);
+    mockEscrowRows([]);
+    const res = await buildApp().request('/encryption');
+    const json = await res.json();
+    const byName = Object.fromEntries(json.data.map((d: any) => [d.deviceName, d]));
+    expect(byName['linux-zfs'].encryptionMethod).toBe('zfs');
+    expect(json.summary.methodCounts).toEqual({ bitlocker: 0, filevault: 0, luks: 1, zfs: 1, none: 0, unknown: 0 });
   });
 });
 
@@ -292,5 +312,89 @@ describe('GET /trends — selected organization (#9639)', () => {
 
     expect(res.status).toBe(200);
     expect(vi.mocked(getSecurityPostureTrend).mock.calls[0]![0]).toMatchObject({ orgIds: [ORG_A, ORG_B], days: 30 });
+  });
+});
+
+describe('GET /password-policy', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getUserPermissionsMock.mockResolvedValue({
+      permissions: [{ resource: 'devices', action: 'read' }],
+      allowedSiteIds: undefined,
+    });
+  });
+
+  it('a device with no security report is not reported: neither compliant nor non-compliant, and in no failure (#13852)', async () => {
+    listStatusRowsMock.mockResolvedValue([
+      statusRow({ deviceId: DEV_ESCROWED, hasStatusRow: false, passwordPolicySummary: null }),
+      statusRow({
+        deviceId: DEV_BARE,
+        passwordPolicySummary: { checks: [{ rule: 'Minimum length', key: 'min_length', pass: false }, { rule: 'Complexity', key: 'complexity', pass: true }] },
+      }),
+    ]);
+    const res = await buildApp().request('/password-policy');
+    expect(res.status).toBe(200);
+    const body = await res.json() as { data: Array<{ deviceId: string; checks: unknown[] }>; summary: unknown };
+    expect(body.summary).toEqual({
+      total: 2, compliant: 0, nonCompliant: 1, unknown: 0, notReported: 1, compliancePercent: 0,
+      commonFailures: [{ rule: 'Minimum length', count: 1 }],
+    });
+    // The device itself is listed as before, with its unknown checks.
+    expect(body.data.find((d) => d.deviceId === DEV_ESCROWED)!.checks).toHaveLength(5);
+  });
+
+  it('compliancePercent is null when no device was measured', async () => {
+    listStatusRowsMock.mockResolvedValue([statusRow({ deviceId: DEV_BARE, passwordPolicySummary: null })]);
+    const body = await (await buildApp().request('/password-policy')).json() as { summary: unknown };
+    expect(body.summary).toMatchObject({ total: 1, compliant: 0, nonCompliant: 0, unknown: 1, compliancePercent: null });
+  });
+
+  it('compliancePercent is over the devices that were measured', async () => {
+    const good = { minLength: 14, complexityEnabled: true, maxAgeDays: 60, lockoutThreshold: 5, historyCount: 10 };
+    listStatusRowsMock.mockResolvedValue([
+      statusRow({ deviceId: 'a', passwordPolicySummary: good }),
+      statusRow({ deviceId: 'b', passwordPolicySummary: { ...good, minLength: 6 } }),
+      statusRow({ deviceId: 'c', passwordPolicySummary: null }),
+      statusRow({ deviceId: 'd', hasStatusRow: false }),
+    ]);
+    const body = await (await buildApp().request('/password-policy')).json() as { data: Array<Record<string, unknown>>; summary: unknown };
+    expect(body.summary).toMatchObject({ total: 4, compliant: 1, nonCompliant: 1, unknown: 1, notReported: 1, compliancePercent: 50 });
+    expect(body.data.map((d) => [d.compliance, d.compliant, d.reported])).toEqual([
+      ['compliant', true, true], ['non_compliant', false, true], ['unknown', false, true], ['not_reported', false, false],
+    ]);
+  });
+});
+
+describe('GET /admin-audit device name (#14760)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getUserPermissionsMock.mockResolvedValue({
+      permissions: [{ resource: 'devices', action: 'read' }],
+      allowedSiteIds: undefined,
+    });
+    listStatusRowsMock.mockResolvedValue([
+      statusRow({ deviceId: DEV_ESCROWED, deviceName: 'pc-01', deviceDisplayName: 'Front Desk' }),
+      statusRow({ deviceId: DEV_BARE, deviceName: 'pc-02', deviceDisplayName: null }),
+    ]);
+  });
+
+  it('gives the display name beside the hostname', async () => {
+    const body = await (await buildApp().request('/admin-audit')).json() as { data: unknown[] };
+    expect(body.data).toEqual([
+      expect.objectContaining({ deviceName: 'pc-01', deviceDisplayName: 'Front Desk' }),
+      expect.objectContaining({ deviceName: 'pc-02', deviceDisplayName: null }),
+    ]);
+  });
+
+  it.each([
+    ['the display name, in any case', 'FRONT', [DEV_ESCROWED]],
+    ['the hostname', 'pc-01', [DEV_ESCROWED]],
+    ['the hostname of a device with no display name', 'PC-02', [DEV_BARE]],
+    ['neither name', 'nowhere', []],
+    ['a wildcard character, taken literally', '%', []],
+  ])('search matches %s', async (_label, search, expected) => {
+    const res = await buildApp().request(`/admin-audit?search=${encodeURIComponent(search)}`);
+    const body = await res.json() as { data: Array<{ deviceId: string }> };
+    expect(body.data.map((row) => row.deviceId)).toEqual(expected);
   });
 });

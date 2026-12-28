@@ -27,7 +27,7 @@ function buildPreview(overrides: Partial<AgentPreviewDto> = {}): AgentPreviewDto
     readOnlyToolCount: 14, authorizedScriptCount: 0,
     operations: baseOperations,
     unrecognised: [],
-    triggers: { alertSeverities: ['critical', 'high'], respectMaintenanceWindows: true, ticketAutonomousWrites: false },
+    triggers: { alertSeverities: ['critical', 'high'], respectMaintenanceWindows: true, ticketAutonomousWrites: false, ticketReplyMode: 'draft' },
     protectedResources: { services: [], paths: [], registryKeys: [], deviceTags: [] },
     limits: { ...AI_AGENT_LIMIT_DEFAULTS },
     cooldownSeconds: 900,
@@ -279,18 +279,27 @@ describe('AgentSummaryCard', () => {
   });
 
   it('builds kind-specific "Runs when" phrasing for patch and helpdesk, appending maintenance-window and ticket-write clauses when set', () => {
-    const patchPreview = buildPreview({ kind: 'patch', triggers: { alertSeverities: [], respectMaintenanceWindows: false, ticketAutonomousWrites: false } });
+    const patchPreview = buildPreview({ kind: 'patch', triggers: { alertSeverities: [], respectMaintenanceWindows: false, ticketAutonomousWrites: false, ticketReplyMode: 'draft' } });
     const { rerender } = render(<AgentSummaryCard preview={patchPreview} name="Bot" orgName="Acme" />);
     expect(screen.getByTestId('agent-summary-row-runsWhen').textContent).not.toMatch(/maintenance window/i);
     expect(screen.getByTestId('agent-summary-row-runsWhen').textContent).toMatch(/patch/i);
 
     const helpdeskPreview = buildPreview({
       kind: 'helpdesk',
-      triggers: { alertSeverities: [], respectMaintenanceWindows: true, ticketAutonomousWrites: true },
+      triggers: { alertSeverities: [], respectMaintenanceWindows: true, ticketAutonomousWrites: true, ticketReplyMode: 'draft' },
     });
     rerender(<AgentSummaryCard preview={helpdeskPreview} name="Bot" orgName="Acme" />);
     const row = screen.getByTestId('agent-summary-row-runsWhen');
     expect(row.textContent).toMatch(/ticket/i);
     expect(row.textContent).toMatch(/maintenance window/i);
+  });
+
+  it('shows the reply-review line when ticketReplyMode is review', () => {
+    const preview = buildPreview({
+      kind: 'helpdesk',
+      triggers: { alertSeverities: [], respectMaintenanceWindows: false, ticketAutonomousWrites: false, ticketReplyMode: 'review' },
+    });
+    render(<AgentSummaryCard preview={preview} name="Bot" orgName="Acme" />);
+    expect(screen.getByTestId('agent-summary-row-runsWhen').textContent).toMatch(/after a technician approves/i);
   });
 });

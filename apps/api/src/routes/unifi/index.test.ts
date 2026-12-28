@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PgDialect } from 'drizzle-orm/pg-core';
 
 // The holding-org refusal reads the org; the positional db mocks below do not model it.
-vi.mock('../../services/unassignedPool/protectedOrg', () => ({ isHoldingOrg: vi.fn(async () => false) }));
+vi.mock('../../services/unassignedPool/protectedOrg', () => ({ managedOrgRefusal: vi.fn(async () => null) }));
 
 const PARTNER_ID = '11111111-1111-1111-1111-111111111111';
 const ORG_ID = '22222222-2222-2222-2222-222222222222';
@@ -157,7 +157,7 @@ import * as keySvc from '../../services/unifi/unifiKeyService';
 import * as collectorSvc from '../../services/unifi/unifiCollectorService';
 import { db, runOutsideDbContext } from '../../db';
 import * as topologyAuthority from '../../services/topology/unifiAuthority';
-import { isHoldingOrg } from '../../services/unassignedPool/protectedOrg';
+import { managedOrgRefusal } from '../../services/unassignedPool/protectedOrg';
 import { writeRouteAudit } from '../../services/auditEvents';
 
 function cloudConn() {
@@ -219,6 +219,12 @@ describe('unifi routes', () => {
     ['POST', '/sync'],
     ['GET', '/sync-runs'],
     ['GET', '/controller-sites'],
+    // #11808 W3: the key routes are mounted behind the same guard.
+    ['GET', '/keys'],
+    ['POST', '/keys'],
+    ['PATCH', '/keys/77777777-7777-4777-8777-777777777777'],
+    ['DELETE', '/keys/77777777-7777-4777-8777-777777777777'],
+    ['POST', '/keys/77777777-7777-4777-8777-777777777777/test'],
   ])('rejects selected-org partner access before shared integration work: %s %s', async (method, path) => {
     authState.partnerOrgAccess = 'selected';
 
@@ -357,7 +363,59 @@ describe('unifi routes', () => {
       await clients(hostsClient([], [], new Error('first down')), hostsClient([], [], new Error('second down')));
       const res = await unifiRoutes.request('/hosts', { method: 'GET' });
       expect(res.status).toBe(502);
-      await expect(res.json()).resolves.toEqual({ success: false, message: 'first down' });
+      await expect(res.json()).resolves.toEqual({
+        success: false,
+        message: 'first down',
+        reason: 'unavailable',
+        keys: [
+          { id: 'key-a', label: 'Independent', authFailure: false },
+          { id: 'key-b', label: 'Fabric', authFailure: false },
+        ],
+      });
+    });
+
+    it('GET /hosts 502 names each key and flags auth failures when every key is rejected', async () => {
+      vi.mocked(svc.getConnection).mockResolvedValue(cloudConn());
+      vi.mocked(keySvc.getSyncKeys).mockResolvedValue(twoKeys());
+      const { UnifiApiError } = await import('../../services/unifi/unifiClient');
+      await clients(
+        hostsClient([], [], new UnifiApiError('Unauthorized', 401)),
+        hostsClient([], [], new UnifiApiError('Forbidden', 403)),
+      );
+      const res = await unifiRoutes.request('/hosts', { method: 'GET' });
+      expect(res.status).toBe(502);
+      const body = await res.json();
+      expect(body).toEqual({
+        success: false,
+        message: 'Unauthorized',
+        reason: 'auth_failed',
+        keys: [
+          { id: 'key-a', label: 'Independent', authFailure: true },
+          { id: 'key-b', label: 'Fabric', authFailure: true },
+        ],
+      });
+      expect(JSON.stringify(body)).not.toContain('secret-');
+    });
+
+    it('GET /hosts 502 reports unavailable when the failures are not all auth failures', async () => {
+      vi.mocked(svc.getConnection).mockResolvedValue(cloudConn());
+      vi.mocked(keySvc.getSyncKeys).mockResolvedValue(twoKeys());
+      const { UnifiApiError } = await import('../../services/unifi/unifiClient');
+      await clients(
+        hostsClient([], [], new UnifiApiError('Unauthorized', 401)),
+        hostsClient([], [], new UnifiApiError('Bad gateway', 502)),
+      );
+      const res = await unifiRoutes.request('/hosts', { method: 'GET' });
+      expect(res.status).toBe(502);
+      await expect(res.json()).resolves.toEqual({
+        success: false,
+        message: 'Unauthorized',
+        reason: 'unavailable',
+        keys: [
+          { id: 'key-a', label: 'Independent', authFailure: true },
+          { id: 'key-b', label: 'Fabric', authFailure: false },
+        ],
+      });
     });
 
     it('GET /hosts reads keys inside the request context and calls UniFi outside it', async () => {
@@ -604,7 +662,7 @@ describe('unifi routes', () => {
     vi.mocked(db.select).mockReturnValueOnce({
       from: vi.fn(() => ({ where: vi.fn(() => ({ limit: vi.fn(async () => [{ id: SITE_ID, orgId: ORG_ID, partnerId: PARTNER_ID }]) })) })),
     } as any);
-    vi.mocked(isHoldingOrg).mockResolvedValueOnce(true);
+    vi.mocked(managedOrgRefusal).mockResolvedValueOnce({ error: 'The unassigned-device holding area is managed by Breeze and cannot be changed here', code: 'ORG_PROTECTED' as const });
 
     const res = await unifiRoutes.request('/mappings', {
       method: 'PUT',
@@ -613,7 +671,7 @@ describe('unifi routes', () => {
     });
     expect(res.status).toBe(409);
     await expect(res.json()).resolves.toMatchObject({ success: false, code: 'ORG_PROTECTED' });
-    expect(isHoldingOrg).toHaveBeenCalledWith(ORG_ID);
+    expect(managedOrgRefusal).toHaveBeenCalledWith(ORG_ID);
     expect(db.insert).not.toHaveBeenCalled();
   });
 
@@ -1487,7 +1545,7 @@ describe('unifi routes', () => {
     it('a PUT /mappings refused for a holding org writes no audit', async () => {
       vi.mocked(svc.getConnection).mockResolvedValue(CLOUD_CONN as any);
       vi.mocked(db.select).mockReturnValueOnce(rowLookup({ id: SITE_ID, orgId: ORG_ID, partnerId: PARTNER_ID }));
-      vi.mocked(isHoldingOrg).mockResolvedValueOnce(true);
+      vi.mocked(managedOrgRefusal).mockResolvedValueOnce({ error: 'The unassigned-device holding area is managed by Breeze and cannot be changed here', code: 'ORG_PROTECTED' as const });
 
       const res = await putMappings({ mappings: [{ unifiHostId: 'host-1', unifiSiteId: 'site-1', siteId: SITE_ID }] });
 

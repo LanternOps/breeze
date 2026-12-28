@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { isTerminalFlowRunStatus } from '@breeze/shared';
 import type { FlowRunDetailDto } from '@breeze/shared';
+import { loadErrorFromThrown, type LoadError } from '../shared/states';
 import { getFlowRun } from './api';
 
 const FAST_MS = 3_000;
@@ -10,10 +11,10 @@ const MAX_CONSECUTIVE_FAILURES = 3;
 
 export interface FlowRunPolling {
   run: FlowRunDetailDto | null;
-  /** True until the first response (or failure) arrives. */
+  /** True until the first response (or failure) arrives, and while Retry reads the run again. */
   loading: boolean;
-  /** Last HTTP status of a failed first load, e.g. 404. */
-  loadError: { status: number | null } | null;
+  /** Why the last read failed; null once one has answered. */
+  loadError: LoadError | null;
   /** Three consecutive failures: polling has stopped and the page must say so. */
   paused: boolean;
   /** Epoch ms of the last successful response. */
@@ -33,7 +34,7 @@ export interface FlowRunPolling {
 export function useFlowRunPolling(runId: string, enabled = true): FlowRunPolling {
   const [run, setRun] = useState<FlowRunDetailDto | null>(null);
   const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<{ status: number | null } | null>(null);
+  const [loadError, setLoadError] = useState<LoadError | null>(null);
   const [paused, setPaused] = useState(false);
   const [lastUpdated, setLastUpdated] = useState<number | null>(null);
   const controls = useRef<{ retry: () => void; refetch: () => void }>({ retry: () => {}, refetch: () => {} });
@@ -79,7 +80,7 @@ export function useFlowRunPolling(runId: string, enabled = true): FlowRunPolling
       } catch (err) {
         if (disposed) return;
         failures += 1;
-        setLoadError({ status: (err as { status?: number } | null)?.status ?? null });
+        setLoadError(loadErrorFromThrown(err));
         if (failures >= MAX_CONSECUTIVE_FAILURES) {
           stopped = true;
           setPaused(true);
@@ -110,6 +111,7 @@ export function useFlowRunPolling(runId: string, enabled = true): FlowRunPolling
         failures = 0;
         stopped = false;
         setPaused(false);
+        setLoading(true);
         void tick();
       },
       refetch: () => {

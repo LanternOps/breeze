@@ -148,6 +148,8 @@ export type TerminalClassification = 'increment' | 'reset' | 'neutral';
  * on a device, so a clean finish is real evidence that this agent is healthy
  * and resets its streak. It executes nothing itself (forced shadow), so its
  * verdict stays `no_action` and finding a problem never increments.
+ * `ticket_work` (#4176 W04) is absent for the same reason: a forced-shadow
+ * run working live on a ticket's device.
  */
 const STREAK_NEUTRAL_PROFILES: ReadonlySet<AiAgentRunProfile> = new Set([
   'verdict', 'sweep', 'narrative', 'triage', 'design',

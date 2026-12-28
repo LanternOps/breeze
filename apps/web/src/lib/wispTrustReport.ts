@@ -6,6 +6,9 @@
 // instead of reading as complete.
 import {
   AI_AGENT_IMPACT_WINDOWS,
+  ASSESSMENT_AUTONOMY_LEVELS,
+  ASSESSMENT_AUTONOMY_TERMS,
+  WISP_ACKNOWLEDGE_KINDS,
   WISP_ASSESSMENT_BLOCKED_REASONS,
   WISP_PROMOTION_BLOCKED_REASONS,
   WISP_PILOT_OP_KEY,
@@ -15,6 +18,7 @@ import {
   type AiAgentImpactWindow,
   type WispAcknowledgeResponse,
   type WispAdverseAttemptDto,
+  type WispActingLineDto,
   type WispAssessmentBlockedReason,
   type WispPromotionBlockedReason,
   type WispPromotionCurrentDto,
@@ -40,6 +44,8 @@ export const WISP_TRUST_COUNT_KEYS = [
   'notRunRunning',
   'notRunUnconfirmed',
   'notRunOther',
+  'notRunWithdrawn',
+  'notRunNotDelivered',
   'done',
   'failed',
   'indeterminate',
@@ -72,15 +78,23 @@ const isSiteRestricted = (v: Record<string, unknown>) => v.withheld === 'site_re
 
 /** The report, plus how many operation rows were malformed and dropped. */
 export type ParsedWispTrustReport = (WispTrustReportDto & { droppedOperations: number }) | { withheld: 'site_restricted' };
+/**
+ * One unacknowledged attempt. `lateResult` (W03b) is a device result that
+ * arrived after "could not confirm": only on an unconfirmed attempt, and only
+ * a value this build knows; otherwise null.
+ */
+export type ParsedWispAttempt = WispAdverseAttemptDto & { lateResult: 'completed' | 'failed' | null };
 /** One page, plus how many attempts were malformed and dropped. */
-export type ParsedWispSuspensionPage = (WispSuspensionPageDto & { dropped: number }) | { withheld: 'site_restricted' };
+export type ParsedWispSuspensionPage =
+  | (Omit<WispSuspensionPageDto, 'items'> & { items: ParsedWispAttempt[]; dropped: number })
+  | { withheld: 'site_restricted' };
 
 /**
  * Counts added after the first release of the report. An older API sends none
  * of them, so a missing one reads as 0; a present but malformed one still
  * refuses the counts.
  */
-const COUNTS_ABSENT_FROM_OLDER_APIS: ReadonlySet<string> = new Set(['notRunOther']);
+const COUNTS_ABSENT_FROM_OLDER_APIS: ReadonlySet<string> = new Set(['notRunOther', 'notRunWithdrawn', 'notRunNotDelivered']);
 
 export function parseWispTrustCounts(raw: unknown): WispTrustCounts | null {
   if (!isRecord(raw)) return null;
@@ -132,6 +146,27 @@ function parsePendingRequest(raw: unknown): WispPromotionPendingDto | null | und
   return { requestedBy, requestedAt };
 }
 
+const LEVELS: ReadonlySet<unknown> = new Set(ASSESSMENT_AUTONOMY_LEVELS);
+const TERMS: ReadonlySet<unknown> = new Set(ASSESSMENT_AUTONOMY_TERMS);
+
+/**
+ * W03b: why acting is or is not on for the pilot operation. Absent (an older
+ * API) or malformed reads as none: the page then says nothing about acting
+ * rather than a half-read line.
+ */
+function parseActingLine(raw: unknown): WispActingLineDto | null {
+  if (!isRecord(raw)) return null;
+  const { available, policyOptIn, promotionValid, blocked, grantId, grantLevel, limitedBy } = raw;
+  if (typeof available !== 'boolean' || typeof policyOptIn !== 'boolean' || typeof promotionValid !== 'boolean' || typeof blocked !== 'boolean') return null;
+  if (grantId !== null && !isUuid(grantId)) return null;
+  if (grantLevel !== null && !LEVELS.has(grantLevel)) return null;
+  if (limitedBy !== null && !TERMS.has(limitedBy)) return null;
+  return {
+    available, policyOptIn, promotionValid, blocked,
+    grantId, grantLevel: grantLevel as WispActingLineDto['grantLevel'], limitedBy: limitedBy as WispActingLineDto['limitedBy'],
+  };
+}
+
 /**
  * The pilot operation's promotion standing (W03a). Missing (an older API) or
  * malformed reads as null, and the page then shows no promotion at all: a
@@ -144,7 +179,8 @@ function parsePendingRequest(raw: unknown): WispPromotionPendingDto | null | und
 function parsePromotion(raw: unknown): WispTrustPromotionDto | null {
   if (!isRecord(raw)) return null;
   const { creditedHeld, bar, earliestCreditedAt, blockedReason, actingAvailable } = raw;
-  if (actingAvailable !== false) return null;
+  // An older API sends none: acting is not available there. Anything but a boolean is malformed.
+  if (actingAvailable !== undefined && typeof actingAvailable !== 'boolean') return null;
   if (!isCount(creditedHeld) || !isCount(bar)) return null;
   if (earliestCreditedAt !== null && !isTimestamp(earliestCreditedAt)) return null;
   if (blockedReason !== null && !PROMOTION_BLOCKED_REASONS.has(blockedReason)) return null;
@@ -162,7 +198,8 @@ function parsePromotion(raw: unknown): WispTrustPromotionDto | null {
     current,
     pendingRequest,
     requestRefusal: requestRefusal as WispPromotionRequestRefusal | null,
-    actingAvailable: false,
+    actingAvailable: actingAvailable === true,
+    acting: parseActingLine(raw.acting),
   };
 }
 
@@ -203,15 +240,24 @@ export function parseWispTrustReport(raw: unknown): ParsedWispTrustReport | null
   };
 }
 
-function parseAttempt(raw: unknown): WispAdverseAttemptDto | null {
+const ACK_KINDS: ReadonlySet<unknown> = new Set(WISP_ACKNOWLEDGE_KINDS);
+
+function parseAttempt(raw: unknown): ParsedWispAttempt | null {
   if (!isRecord(raw)) return null;
-  const { intentId, opKey, kind, adverseAt, deviceName } = raw;
+  const { intentId, opKey, kind, adverseAt, deviceName, lateResult } = raw;
   if (!isUuid(intentId) || !isOpKey(opKey)) return null;
-  if (kind !== 'failed' && kind !== 'did_not_hold') return null;
+  if (!ACK_KINDS.has(kind)) return null;
   // Kept as received: a person acknowledges exactly the adverse time the
   // server sent, and the server compares it.
   if (!isTimestamp(adverseAt)) return null;
-  return { intentId, opKey, kind, adverseAt, deviceName: typeof deviceName === 'string' ? deviceName : null };
+  return {
+    intentId,
+    opKey,
+    kind: kind as WispAdverseAttemptDto['kind'],
+    adverseAt,
+    deviceName: typeof deviceName === 'string' ? deviceName : null,
+    lateResult: kind === 'unconfirmed' && (lateResult === 'completed' || lateResult === 'failed') ? lateResult : null,
+  };
 }
 
 /** `null` is the last page; a malformed cursor is `undefined` and refuses the page. */
@@ -230,7 +276,7 @@ export function parseWispSuspensionPage(raw: unknown): ParsedWispSuspensionPage 
   if (!Array.isArray(raw.items) || raw.items.length > MAX_SUSPENSION_ITEMS) return null;
   const next = parseCursor(raw.next);
   if (next === undefined) return null;
-  const items: WispAdverseAttemptDto[] = [];
+  const items: ParsedWispAttempt[] = [];
   let dropped = 0;
   for (const candidate of raw.items) {
     const parsed = parseAttempt(candidate);
@@ -239,6 +285,9 @@ export function parseWispSuspensionPage(raw: unknown): ParsedWispSuspensionPage 
   }
   return { items, next, dropped };
 }
+
+// W03b: the canary report (its own file; re-exported here with the other readers).
+export { parseWispCanaryReport, type ParsedWispCanaryReport } from './wispCanaryReport';
 
 export function parseWispAcknowledgeResponse(raw: unknown): WispAcknowledgeResponse | null {
   if (!isRecord(raw)) return null;

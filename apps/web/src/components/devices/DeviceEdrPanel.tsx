@@ -8,10 +8,8 @@ import {
   fetchHuntressIncidents,
   fetchS1DeviceActive,
   isolateDevice,
-  runS1ThreatAction,
   type S1Threat,
   type HuntressIncident,
-  type S1ThreatActionType,
 } from "../../lib/edr";
 import {
   promoteToIncident,
@@ -21,6 +19,21 @@ import {
 import { handleActionError } from "../../lib/runAction";
 import { useTranslation } from "react-i18next";
 import "../../lib/i18n";
+import {
+  ThreatActionDialog,
+  threatActionLabel,
+  type ThreatActionRequest,
+} from "../security/ThreatActionDialog";
+import {
+  hasThreatRequest,
+  s1RequestKey,
+  useThreatRequests,
+} from "../security/threatRequests";
+import {
+  S1_ACTIONS,
+  s1ActionName,
+  sendS1ThreatRequest,
+} from "../security/s1ThreatRequest";
 import DeviceEdrGenericSection from "./DeviceEdrGenericSection";
 import SecurityAgentCoverageStateBadge from "../security/SecurityAgentCoverageStateBadge";
 import SecurityAgentCoverageSetupLink from "../security/SecurityAgentCoverageSetupLink";
@@ -71,7 +84,10 @@ export default function DeviceEdrPanel({ deviceId, orgId, timezone }: Props) {
   // device covered by an ACTIVE SentinelOne integration (#12789).
   const [s1Active, setS1Active] = useState(false);
   const [s1StatusUnknown, setS1StatusUnknown] = useState(false);
-  const [actingId, setActingId] = useState<string | null>(null);
+  const [threatRequest, setThreatRequest] = useState<ThreatActionRequest | null>(null);
+  const inFlight = useThreatRequests();
+  // Every threat here is of this device, also when the row does not repeat it.
+  const deviceRequestKey = s1RequestKey({ id: "", deviceId });
   const [promotingId, setPromotingId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -133,21 +149,6 @@ export default function DeviceEdrPanel({ deviceId, orgId, timezone }: Props) {
     } finally {
       setIsolating(false);
       setConfirmAction(null);
-    }
-  };
-
-  const doThreatAction = async (
-    threatId: string,
-    action: S1ThreatActionType,
-  ) => {
-    setActingId(threatId);
-    try {
-      await runS1ThreatAction(orgId, threatId, action);
-      await load();
-    } catch (err) {
-      handleActionError(err, `Failed to ${action} threat`);
-    } finally {
-      setActingId(null);
     }
   };
 
@@ -304,20 +305,32 @@ export default function DeviceEdrPanel({ deviceId, orgId, timezone }: Props) {
                   </p>
                   {threat.status === "active" && (
                     <div className="mt-3 flex flex-wrap items-center gap-2">
-                      {(["kill", "quarantine", "rollback"] as const).map(
+                      {S1_ACTIONS.map(
                         (action) => (
                           <button
                             key={action}
                             type="button"
-                            data-testid={`edr-threat-${action}-${threat.id}`}
-                            onClick={() => doThreatAction(threat.id, action)}
-                            disabled={actingId === threat.id}
-                            className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium capitalize hover:bg-muted disabled:opacity-60"
+                            data-testid={`edr-threat-${s1ActionName(action)}-${threat.id}`}
+                            onClick={() => {
+                              if (hasThreatRequest(deviceRequestKey)) return;
+                              setThreatRequest({
+                                action,
+                                targets: [{ ...threat, deviceId, orgId }],
+                              });
+                            }}
+                            // Not `disabled`: the question returns the focus here.
+                            aria-disabled={inFlight.has(deviceRequestKey)}
+                            title={
+                              inFlight.has(deviceRequestKey)
+                                ? tSecurity("threatActionDialog.deviceInFlight")
+                                : undefined
+                            }
+                            className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
                           >
-                            {actingId === threat.id && (
+                            {inFlight.has(deviceRequestKey) && (
                               <Loader2 className="h-3.5 w-3.5 animate-spin" />
                             )}
-                            {action}
+                            {threatActionLabel(tSecurity, action)}
                           </button>
                         ),
                       )}
@@ -501,6 +514,16 @@ export default function DeviceEdrPanel({ deviceId, orgId, timezone }: Props) {
             </div>
           </div>
         </div>
+      )}
+      {threatRequest && (
+        <ThreatActionDialog
+          request={threatRequest}
+          onClose={() => setThreatRequest(null)}
+          onConfirm={() => {
+            setThreatRequest(null);
+            void sendS1ThreatRequest(tSecurity, threatRequest, load);
+          }}
+        />
       )}
     </div>
   );

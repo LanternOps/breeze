@@ -42,6 +42,7 @@ export const DOCUMENT_LABELS_EN: DocumentLabels = Object.freeze({
     overdue: 'Overdue',
     paid: 'Paid',
     void: 'Void',
+    refunded: 'Refunded',
   }),
   perMonth: Object.freeze({ text: '/mo', srText: 'per month' }),
   perYear: Object.freeze({ text: '/yr', srText: 'per year' }),
@@ -50,6 +51,7 @@ export const DOCUMENT_LABELS_EN: DocumentLabels = Object.freeze({
     from: 'From',
     taxId: (id: string) => `Tax ID: ${id}`,
     payOnline: 'Pay online:',
+    refundedNotice: 'This invoice was refunded in full. No payment is due.',
     category: (name: string) => `Category: ${name}`,
   }),
 

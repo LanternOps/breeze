@@ -34,8 +34,16 @@ vi.mock('../services', async () => {
   return {
     getRedis: vi.fn(() => redisHolder.current),
     rateLimiter: actual.rateLimiter,
+    refundRateLimitEntries: actual.refundRateLimitEntries,
   };
 });
+
+// The per-source budget charged before the device lookup; its keying and
+// sizing are covered by services/credentialLookupSourceLimit.test.ts.
+vi.mock('../services/credentialLookupSourceLimit', () => ({
+  AGENT_LANE_SOURCE_LIMIT: { limit: 30000, windowSeconds: 60 },
+  chargeCredentialLookupSource: vi.fn(async () => ({ refusal: null, refund: async () => undefined })),
+}));
 
 vi.mock('../services/auditService', () => ({ createAuditLogAsync: vi.fn(async () => undefined) }));
 
@@ -64,6 +72,16 @@ vi.mock('../services/agentOrgRateLimit', async (importOriginal) => {
   return { ...actual, resolveOrgRateLimit: vi.fn(async () => actual.DEFAULT_AGENT_ORG_RATE_LIMIT) };
 });
 
+// The certificate binding gate's decision, per test: a refused request gives
+// back what it was charged to the device's and org's buckets.
+const binding = vi.hoisted(() => ({ allowed: true }));
+vi.mock('../services/agentCertificateBinding', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/agentCertificateBinding')>()),
+  enforceAgentCertificateBinding: vi.fn(async () => (binding.allowed
+    ? { allowed: true, mode: 'enforce' }
+    : { allowed: false, mode: 'enforce', reason: 'serial_mismatch' })),
+}));
+
 import { createHash } from 'crypto';
 import { Hono } from 'hono';
 import { db } from '../db';
@@ -80,16 +98,25 @@ const SESSIONS = [
   '2d8b2e9a-5f4c-4b7d-9a3e-0c9f8e7d6c5b',
 ];
 
+/**
+ * The device auth select ends `.limit(1).prepare(name).execute()` (#13884).
+ * The joined chain's `.limit()` returns no promise, so a lookup that skipped
+ * `.prepare` fails here instead of passing.
+ */
+function preparedLookup(rows: unknown[]) {
+  return { prepare: vi.fn(() => ({ execute: vi.fn().mockResolvedValue(rows) })) };
+}
+
 function mockDeviceLookup() {
-  const terminal = { where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([{
+  const terminal = { where: vi.fn().mockReturnValue({ limit: vi.fn().mockReturnValue(preparedLookup([{
     id: 'device-1', agentId: AGENT, orgId: 'org-1', siteId: 'site-1', partnerId: 'partner-1',
     agentTokenHash: createHash('sha256').update(TOKEN).digest('hex'),
     previousTokenHash: null, previousTokenExpiresAt: null, watchdogTokenHash: null,
     previousWatchdogTokenHash: null, previousWatchdogTokenExpiresAt: null,
     status: 'active', hostname: 'box-1', lastSeenIp: '203.0.113.5',
-  }]) }) };
+  }])) }) };
   vi.mocked(db.select).mockReturnValue({
-    from: vi.fn().mockReturnValue({ innerJoin: vi.fn().mockReturnValue(terminal), ...terminal }),
+    from: vi.fn().mockReturnValue({ innerJoin: vi.fn().mockReturnValue(terminal) }),
   } as never);
 }
 
@@ -121,20 +148,21 @@ describe('agentAuthMiddleware — storage-session rate accounting', () => {
     mockDeviceLookup();
   });
 
-  it('1,500 storage-session calls from one agent never make its heartbeat 429', async () => {
+  it('storage-session calls past the device ceiling never make the agent heartbeat 429', async () => {
     const app = buildApp();
     const statuses = new Map<number, number>();
     let retryAfter: string | null = null;
-    for (let i = 0; i < 1500; i += 1) {
+    const total = AGENT_STORAGE_DEVICE_RATE_LIMIT + 300;
+    for (let i = 0; i < total; i += 1) {
       const res = await storageCall(app, SESSIONS[i % SESSIONS.length]!);
       statuses.set(res.status, (statuses.get(res.status) ?? 0) + 1);
       if (res.status === 429) retryAfter = res.headers.get('Retry-After');
       // Interleave the agent's own traffic the way a live backup does.
-      if (i % 100 === 0) expect((await heartbeat(app)).status).toBe(200);
+      if (i % 200 === 0) expect((await heartbeat(app)).status).toBe(200);
     }
     // The storage ceilings were genuinely saturated…
     expect(statuses.get(200)).toBe(AGENT_STORAGE_DEVICE_RATE_LIMIT);
-    expect(statuses.get(429)).toBe(1500 - AGENT_STORAGE_DEVICE_RATE_LIMIT);
+    expect(statuses.get(429)).toBe(total - AGENT_STORAGE_DEVICE_RATE_LIMIT);
     // …and the refusal told the helper to come back when the window rolls, not in a second.
     expect(Number(retryAfter)).toBeGreaterThan(1);
     // …yet the heartbeat is still admitted.
@@ -148,7 +176,7 @@ describe('agentAuthMiddleware — storage-session rate accounting', () => {
   it('a single saturated session is refused on its own bucket and leaves other agent traffic alone', async () => {
     const app = buildApp();
     let ok = 0;
-    for (let i = 0; i < 1000; i += 1) {
+    for (let i = 0; i < AGENT_STORAGE_SESSION_RATE_LIMIT + 400; i += 1) {
       if ((await storageCall(app, SESSIONS[0]!)).status === 200) ok += 1;
     }
     expect(ok).toBe(AGENT_STORAGE_SESSION_RATE_LIMIT);
@@ -183,6 +211,46 @@ describe('agentAuthMiddleware — storage-session rate accounting', () => {
       if (res.status === 429) refused += 1;
     }
     expect(refused).toBe(10);
+  });
+});
+
+describe('agentAuthMiddleware — storage-session buckets and the certificate binding gate', () => {
+  let fake: SortedSetRedisFake;
+
+  beforeEach(() => {
+    fake = new SortedSetRedisFake();
+    redisHolder.current = fake;
+    binding.allowed = true;
+    mockDeviceLookup();
+  });
+
+  afterEach(() => {
+    binding.allowed = true;
+  });
+
+  const storageKeys = [
+    `agent_storage_rate:session:device-1:${SESSIONS[0]}`,
+    'agent_storage_rate:device:device-1',
+    'agent_storage_rate:org:org-1',
+  ];
+
+  it('a request the binding gate refuses gives back its session, device and org slots', async () => {
+    const app = buildApp();
+    binding.allowed = false;
+    for (let i = 0; i < AGENT_STORAGE_SESSION_RATE_LIMIT + 5; i += 1) {
+      expect((await storageCall(app, SESSIONS[0]!)).status).toBe(401);
+    }
+    for (const key of storageKeys) expect(await fake.zcard(key)).toBe(0);
+
+    // The device's own traffic still has its whole window.
+    binding.allowed = true;
+    expect((await storageCall(app, SESSIONS[0]!)).status).toBe(200);
+  });
+
+  it('an admitted request stays charged to all three', async () => {
+    const app = buildApp();
+    for (let i = 0; i < 3; i += 1) expect((await storageCall(app, SESSIONS[0]!)).status).toBe(200);
+    for (const key of storageKeys) expect(await fake.zcard(key)).toBe(3);
   });
 });
 
@@ -230,8 +298,10 @@ describe('agentAuthMiddleware — a refused agent request does not extend its wi
   });
 
   it('per-agent bucket: waiting the advertised Retry-After succeeds after a burst of retries', async () => {
-    // No trusted source IP: only the per-agent (and org) buckets apply.
-    vi.mocked(getTrustedClientIp).mockReturnValue('unknown');
+    // Every request from its own address, so no per-(agent, source) bucket
+    // fills and only the per-agent (and org) buckets apply.
+    let request = 0;
+    vi.mocked(getTrustedClientIp).mockImplementation(() => `198.51.100.${(request++ % 250) + 1}`);
     await burstThenHonourRetryAfter(120);
   });
 });

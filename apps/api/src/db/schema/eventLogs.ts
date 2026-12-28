@@ -46,7 +46,10 @@ export const deviceEventLogs = pgTable('device_event_logs', {
 }));
 
 export interface SavedLogSearchFilters {
+  /** Fixed times. An absent `end` means the moment the search runs. */
   timeRange?: { start?: string; end?: string };
+  /** The last N hours, counted back from the moment the search runs. Takes the place of `timeRange`. */
+  lastHours?: number;
   level?: Array<typeof eventLogLevelEnum.enumValues[number]>;
   category?: Array<typeof eventLogCategoryEnum.enumValues[number]>;
   query?: string;
@@ -94,6 +97,10 @@ export const logCorrelationRules = pgTable('log_correlation_rules', {
   alertOnMatch: boolean('alert_on_match').notNull().default(true),
   isActive: boolean('is_active').notNull().default(true),
   lastMatchedAt: timestamp('last_matched_at'),
+  // Runs in a row whose pattern hit the detection time limit, and the last
+  // one; the rule sweep backs off from these and a completed run resets them.
+  consecutiveTimeouts: integer('consecutive_timeouts').notNull().default(0),
+  lastTimeoutAt: timestamp('last_timeout_at', { withTimezone: true }),
   createdAt: timestamp('created_at').defaultNow().notNull()
 }, (table) => ({
   orgIdIdx: index('log_correlation_rules_org_id_idx').on(table.orgId),

@@ -36,6 +36,8 @@ const h = vi.hoisted(() => {
     authRef: { current: null as any },
     auditSpy: vi.fn(),
     approve: vi.fn(),
+    /** The recipient authority each approval was handed, kept apart so the input assertions stay exact. */
+    approveAuthority: vi.fn(),
     deny: vi.fn(),
     list: vi.fn(),
     summarize: vi.fn(),
@@ -121,7 +123,11 @@ vi.mock('../services/auditEvents', () => ({
 
 vi.mock('../services/portalAccessRequests', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../services/portalAccessRequests')>()),
-  approvePortalAccessRequest: (...args: unknown[]) => h.approve(...args),
+  approvePortalAccessRequest: (input: Record<string, unknown>, ...rest: unknown[]) => {
+    // The authority is also recorded on its own, so a test can pin it by identity.
+    h.approveAuthority(input.reportRecipientAuthority);
+    return h.approve(input, ...rest);
+  },
   denyPortalAccessRequest: (...args: unknown[]) => h.deny(...args),
   listPortalAccessRequests: (...args: unknown[]) => h.list(...args),
   readPortalAccessRequestForDecision: (...args: unknown[]) => h.readForDecision(...args),
@@ -144,6 +150,7 @@ vi.mock('./portal/helpers', () => ({
 
 import { authMiddleware } from '../middleware/auth';
 import { PortalAccessRequestError } from '../services/portalAccessRequests';
+import { ContactReceivesScheduledReportsError } from '../services/contacts/reportRecipientAddress';
 import { PORTAL_ACCOUNT_TRANSITION_REFUSED, PortalAccountTransitionError } from '../services/portalAccountState';
 import { registerOrgPortalAccessRequestRoutes } from './orgPortalAccessRequests';
 
@@ -242,6 +249,11 @@ function logged(spy: { mock: { calls: unknown[][] } }): string {
   return spy.mock.calls.flat().map((v) => (v instanceof Error ? `${v.message}\n${String(v.cause)}` : String(v))).join('\n');
 }
 
+/** The approver's own authority, which approve carries for the contact link's scheduled-report check. */
+const APPROVER = {
+  reportRecipientAuthority: expect.objectContaining({ auth: expect.objectContaining({ user: expect.objectContaining({ id: 'u-1' }) }) }),
+};
+
 describe('GET /organizations/:id/portal-access-requests', () => {
   it('GET pending lists live requests only; expired rows read status expired under ?status=decided', async () => {
     const live = { id: REQ_1, email: 'a@c.example', status: 'pending' };
@@ -312,6 +324,24 @@ describe('GET /organizations/:id/portal-access-requests', () => {
   });
 });
 
+describe('an approval and the scheduled-report recipient rule', () => {
+  it('hands the decider as the recipient authority to the approval (single and batch)', async () => {
+    h.approve.mockResolvedValue(approved('account_created', { portalUserId: PU_3 }));
+    await post(`${BASE}/${REQ_1}/approve`);
+    expect(h.approveAuthority).toHaveBeenLastCalledWith(expect.objectContaining({ auth: h.authRef.current }));
+    await post(`${BASE}/decide`, { requestIds: [REQ_2], decision: 'approve' });
+    expect(h.approveAuthority).toHaveBeenCalledTimes(2);
+    expect(h.approveAuthority).toHaveBeenLastCalledWith(expect.objectContaining({ auth: h.authRef.current }));
+  });
+
+  it('answers 403 with the recipient code when the contact link would add a report recipient the decider may not add', async () => {
+    h.approve.mockRejectedValueOnce(new ContactReceivesScheduledReportsError('adds_recipient'));
+    const res = await post(`${BASE}/${REQ_1}/approve`);
+    expect(res.status).toBe(403);
+    expect((await res.json()).code).toBe('contact_receives_scheduled_reports');
+  });
+});
+
 describe('POST approve / deny', () => {
   it('approve self sends the invite email; approve entra sends the approved email; deny sends the declined email', async () => {
     // self → invite_pending → the normal invite (OD3), never the "you can sign in" email.
@@ -319,7 +349,7 @@ describe('POST approve / deny', () => {
     const self = await post(`${BASE}/${REQ_1}/approve`);
     expect(self.status).toBe(200);
     expect(await self.json()).toEqual({ data: { outcome: 'invite_pending', portalUserId: PU_1 }, emailSent: true });
-    expect(h.approve).toHaveBeenLastCalledWith({ orgId: ORG_ID, requestId: REQ_1, deciderUserId: 'u-1' });
+    expect(h.approve).toHaveBeenLastCalledWith({ orgId: ORG_ID, requestId: REQ_1, deciderUserId: 'u-1', ...APPROVER });
     expect(h.issueAndSendInvite).toHaveBeenCalledTimes(1);
     expect(h.issueAndSendInvite.mock.calls[0]!.slice(1)).toEqual([
       ORG_ID, { id: PU_1, email: 'ada@customer.example', authEpoch: 7 }, 'Acme Co', 'Tess',
@@ -379,6 +409,15 @@ describe('POST approve / deny', () => {
     });
   });
 
+  it('403s with its code when the contact link would add the address to a scheduled report the approver may not send', async () => {
+    // Not a 500: the approval's savepoint rolled the link back.
+    h.readForDecision.mockResolvedValueOnce({ source: 'entra', email: 'cy@example.com' });
+    h.approve.mockRejectedValueOnce(new ContactReceivesScheduledReportsError('adds_recipient'));
+    const notAllowed = await post(`${BASE}/${REQ_1}/approve`);
+    expect(notAllowed.status).toBe(403);
+    expect((await notAllowed.json()).code).toBe('contact_receives_scheduled_reports');
+  });
+
   it('the route pre-checks the domain outside the request transaction and passes it to approve', async () => {
     h.readForDecision.mockResolvedValue({ source: 'self', email: 'Ada@Example.com' });
     h.isDomainVerified.mockResolvedValueOnce(true);
@@ -388,7 +427,7 @@ describe('POST approve / deny', () => {
     expect(h.readForDecision).toHaveBeenCalledWith(ORG_ID, REQ_1);
     expect(h.isDomainVerified).toHaveBeenCalledWith('example.com', ORG_ID);
     expect(h.w5CalledOutside).toEqual([true]);
-    expect(h.approve).toHaveBeenLastCalledWith({ orgId: ORG_ID, requestId: REQ_1, deciderUserId: 'u-1', selfDomainVerified: true });
+    expect(h.approve).toHaveBeenLastCalledWith({ orgId: ORG_ID, requestId: REQ_1, deciderUserId: 'u-1', ...APPROVER, selfDomainVerified: true });
 
     // A lapsed domain: approve gets false and refuses; the route maps the 409.
     h.isDomainVerified.mockResolvedValueOnce(false);
@@ -420,7 +459,7 @@ describe('POST approve / deny', () => {
     h.approve.mockResolvedValueOnce(approved('account_created'));
     expect((await post(`${BASE}/${REQ_2}/approve`)).status).toBe(200);
     expect(h.isDomainVerified).not.toHaveBeenCalled();
-    expect(h.approve).toHaveBeenLastCalledWith({ orgId: ORG_ID, requestId: REQ_2, deciderUserId: 'u-1' });
+    expect(h.approve).toHaveBeenLastCalledWith({ orgId: ORG_ID, requestId: REQ_2, deciderUserId: 'u-1', ...APPROVER });
   });
 
   it('approve maps ACCOUNT_EXISTS to 409 with code and writes no audit', async () => {
@@ -674,9 +713,9 @@ describe('POST /organizations/:id/portal-access-requests/decide', () => {
     expect(h.isDomainVerified.mock.calls).toEqual([['example.com', ORG_ID], ['lapsed.example.com', ORG_ID]]);
     expect(h.w5CalledOutside).toEqual([true, true]);
     expect(h.approve.mock.calls.map((call) => call[0])).toEqual([
-      { orgId: ORG_ID, requestId: REQ_1, deciderUserId: 'u-1', selfDomainVerified: true },
-      { orgId: ORG_ID, requestId: REQ_2, deciderUserId: 'u-1', selfDomainVerified: false },
-      { orgId: ORG_ID, requestId: REQ_3, deciderUserId: 'u-1' },
+      { orgId: ORG_ID, requestId: REQ_1, deciderUserId: 'u-1', ...APPROVER, selfDomainVerified: true },
+      { orgId: ORG_ID, requestId: REQ_2, deciderUserId: 'u-1', ...APPROVER, selfDomainVerified: false },
+      { orgId: ORG_ID, requestId: REQ_3, deciderUserId: 'u-1', ...APPROVER },
     ]);
     // A refusal is not an unexpected failure: no transaction check, no audit for it.
     expect(h.db.execute).not.toHaveBeenCalled();
@@ -878,7 +917,7 @@ describe('W7: google requests (approval re-check, contact rule, list)', () => {
     expect(h.isDomainVerified).not.toHaveBeenCalled();
     expect(h.w5CalledOutside).toEqual([true]);
     expect(h.approve).toHaveBeenLastCalledWith({
-      orgId: ORG_ID, requestId: REQ_1, deciderUserId: 'u-1', googleDomain: { verifiedAt: VERIFIED_AT }, googleContactAllowed: true,
+      orgId: ORG_ID, requestId: REQ_1, deciderUserId: 'u-1', ...APPROVER, googleDomain: { verifiedAt: VERIFIED_AT }, googleContactAllowed: true,
     });
 
     // The address is on another domain (OD2): the contact link needs that domain verified for THIS org.
@@ -894,7 +933,7 @@ describe('W7: google requests (approval re-check, contact rule, list)', () => {
       expect(h.isDomainVerified).toHaveBeenCalledWith('other.example.com', ORG_ID);
       expect(h.w5CalledOutside).toEqual([true, true]);
       expect(h.approve).toHaveBeenLastCalledWith({
-        orgId: ORG_ID, requestId: REQ_2, deciderUserId: 'u-1', googleDomain: { verifiedAt: VERIFIED_AT }, googleContactAllowed: verified,
+        orgId: ORG_ID, requestId: REQ_2, deciderUserId: 'u-1', ...APPROVER, googleDomain: { verifiedAt: VERIFIED_AT }, googleContactAllowed: verified,
       });
     }
   });
@@ -966,9 +1005,9 @@ describe('W7: google requests (approval re-check, contact rule, list)', () => {
     expect(h.isDomainVerified).not.toHaveBeenCalled();
     expect(h.w5CalledOutside).toEqual([true, true]);
     expect(h.approve.mock.calls.map((call) => call[0])).toEqual([
-      { orgId: ORG_ID, requestId: REQ_1, deciderUserId: 'u-1', googleDomain: { verifiedAt: VERIFIED_AT }, googleContactAllowed: true },
-      { orgId: ORG_ID, requestId: REQ_2, deciderUserId: 'u-1', googleDomain: null, googleContactAllowed: false },
-      { orgId: ORG_ID, requestId: REQ_3, deciderUserId: 'u-1' },
+      { orgId: ORG_ID, requestId: REQ_1, deciderUserId: 'u-1', ...APPROVER, googleDomain: { verifiedAt: VERIFIED_AT }, googleContactAllowed: true },
+      { orgId: ORG_ID, requestId: REQ_2, deciderUserId: 'u-1', ...APPROVER, googleDomain: null, googleContactAllowed: false },
+      { orgId: ORG_ID, requestId: REQ_3, deciderUserId: 'u-1', ...APPROVER },
     ]);
     // A refusal, not an unexpected failure: no transaction check, no audit or email for it.
     expect(h.db.execute).not.toHaveBeenCalled();

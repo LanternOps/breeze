@@ -2,9 +2,9 @@
   "status": 200,
   "body": {
     "data": {
-      "orgId": "376f7889-1aef-4b90-b7a1-c8abd9152734",
+      "orgId": "325e3ea0-7c03-44e7-9798-59c954e6e11a",
       "windowDays": 30,
-      "generatedAt": "2026-12-02T06:33:35.620Z",
+      "generatedAt": "2026-12-02T21:24:34.189Z",
       "totals": {
         "proposed": 6,
         "notSent": 0,
@@ -16,6 +16,8 @@
         "notRunRunning": 0,
         "notRunUnconfirmed": 0,
         "notRunOther": 0,
+        "notRunWithdrawn": 0,
+        "notRunNotDelivered": 0,
         "done": 6,
         "failed": 0,
         "indeterminate": 0,
@@ -39,6 +41,8 @@
             "notRunRunning": 0,
             "notRunUnconfirmed": 0,
             "notRunOther": 0,
+            "notRunWithdrawn": 0,
+            "notRunNotDelivered": 0,
             "done": 6,
             "failed": 0,
             "indeterminate": 0,
@@ -58,15 +62,24 @@
           "promotion": {
             "creditedHeld": 6,
             "bar": 6,
-            "earliestCreditedAt": "2026-11-12T06:33:34.022Z",
+            "earliestCreditedAt": "2026-11-12T21:24:33.030Z",
             "blockedReason": null,
             "current": null,
             "pendingRequest": {
               "requestedBy": "Test User",
-              "requestedAt": "2026-12-02T06:33:35.475Z"
+              "requestedAt": "2026-12-02T21:24:34.134Z"
             },
             "requestRefusal": "request_pending",
-            "actingAvailable": false
+            "actingAvailable": false,
+            "acting": {
+              "available": false,
+              "policyOptIn": false,
+              "promotionValid": false,
+              "blocked": false,
+              "grantId": null,
+              "grantLevel": null,
+              "limitedBy": null
+            }
           }
         }
       ],

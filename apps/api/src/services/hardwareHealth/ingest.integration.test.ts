@@ -31,3 +31,21 @@ it('serializes two same-sequence restart snapshots and rejects without writes',a
  const [unchanged]=await getTestDb().select().from(deviceHardwareHealth).where(eq(deviceHardwareHealth.deviceId,device!.id));
  expect(unchanged!.lastAgentSequence).toBe(0);
 });
+it('stores the rows of a tool as stale once another tool reads its controller',async()=>{
+ const partner=await createPartner(),org=await createOrganization({partnerId:partner!.id}),site=await createSite({orgId:org!.id});
+ const [device]=await getTestDb().insert(devices).values({orgId:org!.id,siteId:site!.id,agentId:randomUUID(),hostname:'raid',osType:'windows',osVersion:'1',architecture:'x64',agentVersion:'1.0.0'}).returning();
+ const ctx={scope:'organization' as const,orgId:org!.id,accessibleOrgIds:[org!.id],currentPartnerId:partner!.id};
+ let sequence=0;
+ const send=(sources:unknown[],tool:string,state:string)=>{
+  const receivedAt=new Date(Date.UTC(2026,11,26,12,10*++sequence));
+  return withDbAccessContext(ctx,()=>ingestHardwareHealthSnapshot({device:device!,writer:'agent',receivedAt,snapshot:hardwareHealthSnapshotSchema.parse({snapshotId:randomUUID(),sequence,collectedAt:receivedAt.toISOString(),agentVersion:'1',pollIntervalMinutes:10,diskHealthIntervalMinutes:60,tiersRun:['raid'],sources,
+   components:[{componentKey:`${tool}:c0`,componentType:'controller',source:tool,name:'PERC',serial:'SN1',state:'ok'},{componentKey:`${tool}:c0:v1`,componentType:'virtual_disk',parentKey:`${tool}:c0`,source:tool,name:'VD 1',state}]})}));
+ };
+ const rollup=async()=>(await getTestDb().select().from(deviceHardwareHealth).where(eq(deviceHardwareHealth.deviceId,device!.id)))[0]!;
+ await send([{source:'storcli',status:'ok',complete:true}],'storcli','degraded');
+ expect((await rollup()).health).toBe('critical');
+ await send([{source:'storcli',status:'superseded',warnings:['superseded by perccli']},{source:'perccli',status:'ok',complete:true}],'perccli','optimal');
+ expect(await rollup()).toMatchObject({health:'ok',collectorHealth:'ok',summary:{counts:{'controller:ok':1,'virtual_disk:ok':1},controllerNames:['PERC']}});
+ const rows=await getTestDb().select().from(deviceHardwareComponents).where(eq(deviceHardwareComponents.deviceId,device!.id));
+ expect(Object.fromEntries(rows.map(r=>[r.componentKey,r.stale]))).toEqual({'storcli:c0':true,'storcli:c0:v1':true,'perccli:c0':false,'perccli:c0:v1':false,'collector:perccli':false});
+});

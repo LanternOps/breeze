@@ -5,6 +5,9 @@
  * Uses streaming input mode via StreamingSessionManager for persistent sessions.
  */
 
+import { aiSessionContentVisible } from '../services/aiSessionContentAccess';
+import { aiSessionRecordOwner } from '../services/aiRecordOwner';
+import { auditPartnerRowCondition, auditPartnerScopeId } from '../services/auditReadScope';
 import { Hono } from 'hono';
 import { zValidator } from '../lib/validation';
 import { z } from 'zod';
@@ -38,9 +41,12 @@ import { runPreFlightChecks, abortActivePlan, settleBlockedTurnForNewMessage } f
 import { sanitizeThrownToolError } from '../services/aiToolErrors';
 import { redactPersistedToolInput } from '../services/aiToolOutput';
 import { streamingSessionManager } from '../services/streamingSessionManager';
+import { setLivePause, storePause } from '../services/aiSessionPause';
 import { exitPreStreamTiming, timePreStreamPhase, withPreStreamTiming } from '../services/aiPreStreamTiming';
 import { registerAiAttachRoute } from './aiAttach';
 import { registerAiToolDiscoveryRoute } from './aiToolDiscovery';
+import { registerAiActionRequestsRoute } from './aiActionRequests';
+import { shownExecutionError, shownExecutionStatus, shownRequestEnd, summarizeToolExecutions } from '../services/aiToolExecutionSummary';
 import { drainPendingRunResults } from '../services/workspace/chatRunBridge';
 import {
   checkBudgetDetailed,
@@ -62,9 +68,10 @@ import {
 import { normalizeAlertThresholds, evaluateAiBudgetThresholds } from '../services/aiBudgetAlerts';
 import { db, runAfterDbContextCommit, withDbTransaction } from '../db';
 import { aiSessions, aiMessages, aiToolExecutions, auditLogs, organizations, devices, actionIntents, scriptProposals, scriptExecutions, aiScriptLaneState } from '../db/schema';
-import { eq, and, desc, gte, inArray, lte, count, avg, sql as drizzleSql, type SQL } from 'drizzle-orm';
+import { eq, and, or, isNull, desc, gte, inArray, lte, count, sql as drizzleSql, type SQL } from 'drizzle-orm';
 import { REVEAL_WINDOW_DAYS } from '../services/actionIntents/resultSecrets';
-import { PERMISSIONS } from '../services/permissions';
+import { PERMISSIONS, type UserPermissions } from '../services/permissions';
+import { withDeviceNames } from './aiSessionDevices';
 import {
   createAiSessionSchema as sharedCreateAiSessionSchema,
   sendAiMessageSchema,
@@ -141,6 +148,7 @@ import {
   reserveAiBudget,
   type ReserveAiBudgetResult,
 } from '../services/aiBudgetReservations';
+import { aiProcessPin } from '../middleware/aiProcessPin';
 
 /**
  * Topology answer cache key (M4 Task 3): moves whenever the dispatch identity
@@ -245,6 +253,8 @@ const requireAiSessionsReadAll = requirePermission(
 const requireTicketsWrite = requirePermission(PERMISSIONS.TICKETS_WRITE.resource, PERMISSIONS.TICKETS_WRITE.action);
 
 aiRoutes.use('*', authMiddleware);
+// #13656 W4d: after authentication, the AI session routes run on the AI slot's process only (services/apiSlots.ts item 8).
+aiRoutes.use('/sessions/*', aiProcessPin());
 
 // ============================================
 // Session CRUD
@@ -268,7 +278,8 @@ aiRoutes.post(
         action: 'ai.session.create',
         resourceType: 'ai_session',
         resourceId: session.id,
-        resourceName: body.title
+        // Free text, and the author may work on another organization: the session keeps it.
+        ...(aiSessionRecordOwner(auth).orgId ? { resourceName: body.title } : {}),
       });
       return c.json(session, 201);
     } catch (err) {
@@ -306,7 +317,7 @@ aiRoutes.get(
       limit: (query.limit ? parseInt(query.limit, 10) : 20) || 20
     });
 
-    return c.json({ data: sessions });
+    return c.json({ data: await withDeviceNames(auth, c.get('permissions') as UserPermissions | undefined, sessions) });
   }
 );
 
@@ -338,8 +349,11 @@ aiRoutes.get(
     }
 
     const limit = Math.min(parseInt(c.req.query('limit') ?? '20', 10) || 20, 50);
-    const results = await searchSessions(auth, query, { limit });
-    return c.json({ data: results });
+    const { results, truncated } = await searchSessions(auth, query, { limit });
+    return c.json({
+      data: await withDeviceNames(auth, c.get('permissions') as UserPermissions | undefined, results),
+      truncated,
+    });
   }
 );
 
@@ -771,7 +785,8 @@ aiRoutes.post(
     let ticket;
     try {
       ticket = await createTicket(
-        { source: 'ai', orgId: session.orgId, subject: body.subject, description: body.description, deviceId, priority: body.priority },
+        // W03: the actor is the user, but the AI chose the device (W00 C5).
+        { source: 'ai', orgId: session.orgId, subject: body.subject, description: body.description, deviceId, deviceLinkSource: 'ai', priority: body.priority },
         actor,
       );
     } catch (err) {
@@ -782,7 +797,11 @@ aiRoutes.post(
     let resolved = false;
     if (body.status === 'resolved') {
       try {
-        await changeTicketStatus(ticket.id, { status: 'resolved' }, { resolutionNote: body.resolutionNote }, actor);
+        // Staff only: the chat's form does not say that the requester sees this
+        // note, and the new ticket has no requester address to e-mail it to.
+        await changeTicketStatus(
+          ticket.id, { status: 'resolved' }, { resolutionNote: body.resolutionNote, resolutionNoteStaffOnly: true }, actor,
+        );
         resolved = true;
       } catch (err) {
         console.error(`[AI] Ticket ${ticket.id} created but resolve failed:`, err);
@@ -955,6 +974,8 @@ aiRoutes.post(
     let standingState: { block: string; hash: string } | null = null;
     // Held from this import, so nothing after dispatch can fail on loading it.
     let markStandingStateSent: ((sessionId: string, hash: string) => Promise<void>) | null = null;
+    // The user's local date and time: on every turn, not only when the state changed.
+    let userClock: string | null = null;
     const wispGrantRevisionId = wispGrantId ? dbSession.wispGrantRevisionId : null;
     if (wispGrantId && wispGrantRevisionId) {
       try {
@@ -963,6 +984,7 @@ aiRoutes.post(
         standingState = await timePreStreamPhase('wispStandingState', () => standingStateTurn.standingStateForTurn({
           grantId: wispGrantId, revisionId: wispGrantRevisionId, sessionId, auth,
         }));
+        userClock = await standingStateTurn.userClockForTurn({ grantId: wispGrantId, revisionId: wispGrantRevisionId, auth });
       } catch (err) {
         console.warn('[AI] failed to build the Wisp standing state; sending the turn without it', {
           orgId: dbSession.orgId, sessionId, grantId: wispGrantId, error: err instanceof Error ? err.message : String(err),
@@ -1257,7 +1279,7 @@ aiRoutes.post(
         : continuationSummary ? withContinuationContext(continuationSummary, sanitizedContent) : sanitizedContent;
       // W04 (#10995) / #10426: after any analysis results (outermost), the
       // standing state, then fired check-ins; the user's own text stays last.
-      const turnContent = [standingState?.block, checkInBlock, baseTurn].filter(Boolean).join('\n\n');
+      const turnContent = [userClock, standingState?.block, checkInBlock, baseTurn].filter(Boolean).join('\n\n');
       // Subscribe BEFORE the turn is pushed: the session event bus has no
       // replay, and a fast transport can publish the turn's events (even its
       // error and done) before the SSE callback below would run.
@@ -1510,30 +1532,39 @@ aiRoutes.post(
       return c.json({ error: 'Session not found' }, 404);
     }
 
+    // Neither needs a live session. The chat rebuilds its session on every
+    // message, so a pause can arrive while there is none: it is saved, and the
+    // build reads it before the turn starts.
     const activeSession = streamingSessionManager.get(sessionId);
-    if (!activeSession) {
-      return c.json({ error: 'Session not active in memory' }, 404);
+
+    if (activeSession && paused) {
+      // The brake first: it holds even when the save below fails.
+      setLivePause([activeSession], true);
+      // If pausing while a plan is active, abort it
+      if (activeSession.activePlanId) await abortActivePlan(activeSession);
     }
 
-    activeSession.isPaused = paused;
+    // #11990 W01: on the row, so a rebuilt session and another process keep it.
+    await storePause(sessionId, session.orgId, paused);
 
-    // If pausing while a plan is active, abort it
-    if (paused && activeSession.activePlanId) {
-      await abortActivePlan(activeSession);
-    }
-
-    const effectiveMode = paused ? 'per_step' : activeSession.approvalMode;
-    activeSession.eventBus.publish({ type: 'approval_mode_changed', mode: effectiveMode });
+    const effectiveMode = paused ? 'per_step' : activeSession?.approvalMode;
+    // A resume takes effect only once it is saved. A pause is repeated here for
+    // a session the chat rebuilt while this request ran.
+    runAfterDbContextCommit('ai.session.pause', () => {
+      const current = streamingSessionManager.get(sessionId) ?? activeSession;
+      setLivePause(new Set([activeSession, current].filter((s) => s !== undefined)), paused);
+      current?.eventBus.publish({ type: 'approval_mode_changed', mode: paused ? 'per_step' : current.approvalMode, paused });
+    });
 
     writeRouteAudit(c, {
       orgId: session.orgId,
       action: 'ai.session.pause',
       resourceType: 'ai_session',
       resourceId: sessionId,
-      details: { paused, effectiveMode },
+      details: { paused, ...(effectiveMode ? { effectiveMode } : {}) },
     });
 
-    return c.json({ success: true, paused, effectiveMode });
+    return c.json({ success: true, paused, ...(effectiveMode ? { effectiveMode } : {}) });
   }
 );
 
@@ -1766,16 +1797,17 @@ aiRoutes.put(
   requireAiWrite,
   requireMfa(),
   zValidator('json', z.object({
-    enabled: z.boolean().optional(),
+    // `null` puts a field back to its default (no limit for the two amounts).
+    enabled: z.boolean().nullable().optional(),
     monthlyBudgetCents: z.number().int().min(0).nullable().optional(),
     dailyBudgetCents: z.number().int().min(0).nullable().optional(),
-    maxTurnsPerSession: z.number().int().min(1).max(200).optional(),
-    messagesPerMinutePerUser: z.number().int().min(1).max(100).optional(),
-    messagesPerHourPerOrg: z.number().int().min(1).max(10000).optional(),
-    approvalMode: z.enum(['per_step', 'action_plan', 'auto_approve', 'hybrid_plan']).optional(),
+    maxTurnsPerSession: z.number().int().min(1).max(200).nullable().optional(),
+    messagesPerMinutePerUser: z.number().int().min(1).max(100).nullable().optional(),
+    messagesPerHourPerOrg: z.number().int().min(1).max(10000).nullable().optional(),
+    approvalMode: z.enum(['per_step', 'action_plan', 'auto_approve', 'hybrid_plan']).nullable().optional(),
     alertThresholdPercents: z.array(z.number().int().min(1).max(99)).max(5).nullable().optional(),
     // #6476 — raises every per-tool AI/MCP rate limit; 1–10, never lowers one.
-    toolRateLimitMultiplier: toolRateLimitMultiplierSchema.optional(),
+    toolRateLimitMultiplier: toolRateLimitMultiplierSchema.nullable().optional(),
   })),
   async (c) => {
     const auth = c.get('auth');
@@ -1862,7 +1894,9 @@ aiRoutes.get(
     const orgId = c.req.query('orgId') || auth.orgId;
 
     if (!orgId) {
-      return c.json({ data: [] });
+      // `organizationRequired`: nothing was read, so the page must not say
+      // that there was nothing.
+      return c.json({ data: [], organizationRequired: true });
     }
 
     if (orgId !== auth.orgId && !auth.canAccessOrg(orgId)) {
@@ -1873,7 +1907,7 @@ aiRoutes.get(
     const offset = parseInt(c.req.query('offset') ?? '0', 10) || 0;
     const flagged = c.req.query('flagged') === 'true' ? true : undefined;
 
-    const sessions = await getSessionHistory(orgId, { limit, offset, flagged }, await resolveTopologySessionVisibility(auth));
+    const sessions = await getSessionHistory(orgId, { limit, offset, flagged }, await resolveTopologySessionVisibility(auth), aiSessionContentVisible(auth), auth.user.id);
     return c.json({ data: sessions });
   }
 );
@@ -1888,7 +1922,9 @@ aiRoutes.get(
     const orgId = c.req.query('orgId') || auth.orgId;
 
     if (!orgId) {
-      return c.json({ data: [] });
+      // `organizationRequired`: nothing was read, so the page must not say
+      // that there was nothing.
+      return c.json({ data: [], organizationRequired: true });
     }
 
     if (orgId !== auth.orgId && !auth.canAccessOrg(orgId)) {
@@ -1903,8 +1939,12 @@ aiRoutes.get(
       ? new Date(sinceParam)
       : new Date(Date.now() - 7 * 24 * 60 * 60 * 1000); // Default: last 7 days
 
+    // A tool call whose organization is not known is in the partner's own trail (aiRecordOwner.ts).
+    const partnerTrail = auditPartnerScopeId(auth);
     const conditions: SQL[] = [
-      eq(auditLogs.orgId, orgId),
+      partnerTrail
+        ? or(eq(auditLogs.orgId, orgId), and(isNull(auditLogs.orgId), eq(auditLogs.partnerId, partnerTrail), auditPartnerRowCondition(auth)))!
+        : eq(auditLogs.orgId, orgId),
       gte(auditLogs.timestamp, since),
       drizzleSql`(${auditLogs.action} LIKE 'ai.security.%' OR ${auditLogs.action} LIKE 'ai.tool.%')`,
     ];
@@ -1914,10 +1954,17 @@ aiRoutes.get(
     if (actionFilter) {
       conditions.push(eq(auditLogs.action, actionFilter));
     }
+    // `denied=true`: only what a guardrail or a permission stopped.
+    if (c.req.query('denied') === 'true') {
+      conditions.push(
+        drizzleSql`(${auditLogs.action} LIKE '%denied%' OR ${auditLogs.action} LIKE '%blocked%' OR ${auditLogs.result} = 'denied')`,
+      );
+    }
 
     const events = await db
       .select({
         id: auditLogs.id,
+        orgId: auditLogs.orgId,
         timestamp: auditLogs.timestamp,
         actorType: auditLogs.actorType,
         actorEmail: auditLogs.actorEmail,
@@ -1930,20 +1977,25 @@ aiRoutes.get(
       })
       .from(auditLogs)
       .where(and(...conditions))
-      .orderBy(desc(auditLogs.timestamp))
-      .limit(limit);
+      .orderBy(desc(auditLogs.timestamp), desc(auditLogs.id))
+      .limit(limit + 1);
 
     // #6577: rows written before the write-side sanitiser, and rows from
     // direct createAuditLog writers, can hold raw tool input / credentials in
     // details. Redact on read, as the #5570 history reads do.
     return c.json({
-      data: events.map((event) => ({
+      truncated: events.length > limit,
+      data: events.slice(0, limit).map((event) => ({
         ...event,
         details: redactPersistedToolInput(event.details),
       })),
     });
   }
 );
+
+const AI_TOOL_STATUSES = ['pending', 'approved', 'executing', 'completed', 'failed', 'rejected', 'refused'] as const;
+type AiToolStatus = (typeof AI_TOOL_STATUSES)[number];
+const isAiToolStatus = (value: string): value is AiToolStatus => (AI_TOOL_STATUSES as readonly string[]).includes(value);
 
 // GET /admin/tool-executions - Get tool execution analytics for AI risk dashboard
 aiRoutes.get(
@@ -1960,6 +2012,8 @@ aiRoutes.get(
         summary: { total: 0, byStatus: {}, byTool: [] },
         timeSeries: [],
         executions: [],
+        truncated: false,
+        organizationRequired: true,
       });
     }
 
@@ -1970,8 +2024,13 @@ aiRoutes.get(
     const limit = Math.min(parseInt(c.req.query('limit') ?? '100', 10) || 100, 200);
     const sinceParam = c.req.query('since');
     const untilParam = c.req.query('until');
-    const statusFilter = c.req.query('status');
+    // One status, or several separated by commas.
+    const statusFilter = (c.req.query('status') ?? '').split(',').map((s) => s.trim()).filter(Boolean);
     const toolNameFilter = c.req.query('toolName');
+    const unknownStatus = statusFilter.find((s) => !isAiToolStatus(s));
+    if (unknownStatus !== undefined) {
+      return c.json({ error: `Invalid 'status': ${unknownStatus}` }, 400);
+    }
 
     const since = sinceParam
       ? new Date(sinceParam)
@@ -1995,77 +2054,47 @@ aiRoutes.get(
     ];
     const siteCondition = topologySessionCondition(await resolveTopologySessionVisibility(auth));
     if (siteCondition) baseConditions.push(siteCondition);
-    if (statusFilter) {
-      baseConditions.push(drizzleSql`${aiToolExecutions.status} = ${statusFilter}`);
+    if (statusFilter.length > 0) {
+      baseConditions.push(inArray(shownExecutionStatus, statusFilter.filter(isAiToolStatus)));
     }
     if (toolNameFilter) {
       baseConditions.push(eq(aiToolExecutions.toolName, toolNameFilter));
     }
-
-    // 1. Status counts
-    const statusCounts = await db
-      .select({
-        status: aiToolExecutions.status,
-        count: count(),
-      })
-      .from(aiToolExecutions)
-      .innerJoin(aiSessions, eq(aiToolExecutions.sessionId, aiSessions.id))
-      .where(and(...baseConditions))
-      .groupBy(aiToolExecutions.status);
-
-    const byStatus: Record<string, number> = {};
-    let total = 0;
-    for (const row of statusCounts) {
-      byStatus[row.status] = Number(row.count);
-      total += Number(row.count);
+    // `needsApproval=true`: only actions that need approval, by the guardrail
+    // table. Loaded here because it pulls in the whole tool registry.
+    if (c.req.query('needsApproval') === 'true') {
+      const { needsApprovalCondition } = await import('../services/aiApprovalExecutionFilter');
+      baseConditions.push(needsApprovalCondition());
     }
 
-    // 2. Per-tool stats
-    const toolStats = await db
+    // 1. Every figure from one read: the filter on `tool_input` is evaluated
+    // once here and once for the list. Counted per tool, status and day, then
+    // added up three ways.
+    const groups = await db
       .select({
         toolName: aiToolExecutions.toolName,
-        count: count(),
-        avgDurationMs: avg(aiToolExecutions.durationMs),
-        completedCount: drizzleSql<number>`COUNT(*) FILTER (WHERE ${aiToolExecutions.status} = 'completed')`,
-      })
-      .from(aiToolExecutions)
-      .innerJoin(aiSessions, eq(aiToolExecutions.sessionId, aiSessions.id))
-      .where(and(...baseConditions))
-      .groupBy(aiToolExecutions.toolName)
-      .orderBy(drizzleSql`COUNT(*) DESC`);
-
-    const byTool = toolStats.map((row) => ({
-      toolName: row.toolName,
-      count: Number(row.count),
-      avgDurationMs: row.avgDurationMs ? Math.round(Number(row.avgDurationMs)) : null,
-      successRate: Number(row.count) > 0 ? Number(row.completedCount) / Number(row.count) : 0,
-    }));
-
-    // 3. Daily time series
-    const timeSeries = await db
-      .select({
+        status: shownExecutionStatus,
         date: drizzleSql<string>`DATE(${aiToolExecutions.createdAt})::text`,
-        completed: drizzleSql<number>`COUNT(*) FILTER (WHERE ${aiToolExecutions.status} = 'completed')`,
-        failed: drizzleSql<number>`COUNT(*) FILTER (WHERE ${aiToolExecutions.status} = 'failed')`,
-        rejected: drizzleSql<number>`COUNT(*) FILTER (WHERE ${aiToolExecutions.status} = 'rejected')`,
-        // #10411: platform refusals (guardrail, RBAC, rate limit, validation)
-        // are their own series; `rejected` stays the approval outcome.
-        refused: drizzleSql<number>`COUNT(*) FILTER (WHERE ${aiToolExecutions.status} = 'refused')`,
+        count: count(),
+        durationMsSum: drizzleSql<string | null>`SUM(${aiToolExecutions.durationMs})`,
+        durationMsCount: count(aiToolExecutions.durationMs),
       })
       .from(aiToolExecutions)
       .innerJoin(aiSessions, eq(aiToolExecutions.sessionId, aiSessions.id))
+      .leftJoin(actionIntents, eq(aiToolExecutions.intentId, actionIntents.id))
       .where(and(...baseConditions))
-      .groupBy(drizzleSql`DATE(${aiToolExecutions.createdAt})`)
-      .orderBy(drizzleSql`DATE(${aiToolExecutions.createdAt}) ASC`);
+      .groupBy(aiToolExecutions.toolName, shownExecutionStatus, drizzleSql`DATE(${aiToolExecutions.createdAt})`);
 
-    // 4. Raw executions list (leftJoin: only reset-password rows have an
-    // intent with a revealable secret; everything else derives NULL state)
+    const { total, byStatus, byTool, timeSeries } = summarizeToolExecutions(groups);
+
+    // 2. Raw executions list (only reset-password rows have an intent with a
+    // revealable secret; everything else derives NULL state)
     const executions = await db
       .select({
         id: aiToolExecutions.id,
         sessionId: aiToolExecutions.sessionId,
         toolName: aiToolExecutions.toolName,
-        status: aiToolExecutions.status,
+        status: shownExecutionStatus,
         toolInput: aiToolExecutions.toolInput,
         approvedBy: aiToolExecutions.approvedBy,
         approvedAt: aiToolExecutions.approvedAt,
@@ -2074,6 +2103,8 @@ aiRoutes.get(
         createdAt: aiToolExecutions.createdAt,
         completedAt: aiToolExecutions.completedAt,
         intentId: aiToolExecutions.intentId,
+        contentVisible: aiSessionContentVisible(auth),
+        requestEnd: shownRequestEnd,
         tempPasswordState: drizzleSql<'available' | 'revealed' | 'expired' | null>`CASE
           WHEN ${actionIntents.id} IS NULL THEN NULL
           WHEN ${actionIntents.result} ?| array['temporaryPasswordEnc', 'temporaryPassword'] THEN
@@ -2090,25 +2121,26 @@ aiRoutes.get(
       .innerJoin(aiSessions, eq(aiToolExecutions.sessionId, aiSessions.id))
       .leftJoin(actionIntents, eq(aiToolExecutions.intentId, actionIntents.id))
       .where(and(...baseConditions))
-      .orderBy(desc(aiToolExecutions.createdAt))
+      .orderBy(desc(aiToolExecutions.createdAt), desc(aiToolExecutions.id))
       .limit(limit);
 
     return c.json({
+      // The list holds the newest `limit`; the summary counts all of them.
+      truncated: total > executions.length,
       summary: { total, byStatus, byTool },
-      timeSeries: timeSeries.map((row) => ({
-        date: row.date,
-        completed: Number(row.completed),
-        failed: Number(row.failed),
-        rejected: Number(row.rejected),
-        refused: Number(row.refused),
-      })),
-      executions: executions.map((execution) => ({
+      timeSeries,
+      executions: executions.map(({ contentVisible, requestEnd, ...execution }) => ({
         ...execution,
-        toolInput: redactPersistedToolInput(execution.toolInput),
+        toolInput: contentVisible ? redactPersistedToolInput(execution.toolInput) : null,
+        errorMessage: contentVisible ? shownExecutionError(execution.errorMessage, requestEnd) : null,
+        contentWithheld: !contentVisible,
       })),
     });
   }
 );
+
+// GET /admin/action-requests - action requests beside the tool executions (AI risk)
+registerAiActionRequestsRoute(aiRoutes);
 
 // GET /admin/tool-discovery - AI risk dashboard "Tool discovery" tab (#12421 W04)
 registerAiToolDiscoveryRoute(aiRoutes);
@@ -2138,6 +2170,7 @@ aiRoutes.get(
           perDay: [], unattendedRuns: 0, laneState: null,
           reviewerDisagreements: { humanRejectedAfterApprove: 0, humanApprovedAfterReject: 0 },
         },
+        organizationRequired: true,
       });
     }
     if (orgId !== auth.orgId && !auth.canAccessOrg(orgId)) {

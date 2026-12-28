@@ -282,6 +282,12 @@ describe('intentExpiryReaper.reapExpiredIntents', () => {
       );
       expect(query).not.toMatch(/status\s*=\s*'approved'\s+AND\s+approval_expires_at/);
     });
+
+    it('leaves an approved authorisation Wisp\'s policy decided to the withdrawal pass (#12956 W03b)', async () => {
+      expect(await builtSql()).toMatch(
+        /AND NOT \(\s*trigger_kind\s+IS NOT DISTINCT FROM 'wisp_assessment'\s+AND\s+decided_via\s+IS NOT DISTINCT FROM 'policy'\s*\)/,
+      );
+    });
   });
 });
 
@@ -439,6 +445,13 @@ describe('intentExpiryReaper — flow run wake (#5219)', () => {
 // and the rest of the pass goes on; the pass then fails visibly.
 const { canonicalPolicyKeyMock } = vi.hoisted(() => ({ canonicalPolicyKeyMock: vi.fn() }));
 vi.mock('../services/actionIntents/canonicalPolicyKey', () => ({ canonicalPolicyKey: canonicalPolicyKeyMock }));
+// The unattended delivery module (lazily imported by the Wisp passes) is not
+// under test here; its report call is a no-op.
+vi.mock('../services/wisp/unattendedDelivery', () => ({
+  reportWispAttemptNow: vi.fn(async () => undefined),
+  withdrawWispAttempt: vi.fn(async () => false),
+  completeBoundWispAttempt: vi.fn(async () => false),
+}));
 
 describe('intentExpiryReaper — Wisp stale-executing failures', () => {
   beforeEach(() => {
@@ -450,6 +463,8 @@ describe('intentExpiryReaper — Wisp stale-executing failures', () => {
     canonicalPolicyKeyMock.mockImplementation(() => { throw new Error('unresolvable sub-operation'); });
     executeMock.mockImplementation(async (q: unknown) => {
       const text = sqlText(q);
+      // The late-failure pass reads nothing to revoke here.
+      if (text.includes('promoted_at')) return { rows: [] };
       if (text.includes('wisp_op_key')) {
         return { rows: [
           { id: 'intent-unkeyable', org_id: 'org-a', wisp_op_key: null, action_name: 'manage_services', arguments: {} },

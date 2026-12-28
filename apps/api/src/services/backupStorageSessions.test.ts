@@ -1,6 +1,7 @@
+import { S3Client } from '@aws-sdk/client-s3';
 import { createHash } from 'node:crypto';
-import { AGENT_STORAGE_SESSION_RATE_LIMIT } from './agentStorageSessionRateLimit';
-import { STORAGE_SESSION_CALL_BURST } from './backupStorageSessionBudget';
+import { readFileSync } from 'node:fs';
+import { STORAGE_SESSION_CALLS_PER_MINUTE, STORAGE_SESSION_CALL_BURST } from './backupStorageSessionBudget';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../db', () => ({
@@ -18,9 +19,10 @@ vi.mock('./backupCommandCredentials', () => ({
   materializeBackupStorageCredentials: vi.fn(),
 }));
 vi.mock('./backupStorageSessionStore', () => ({ drizzleBrokeredReadStore: {} }));
-vi.mock('./recoveryDownloadService', () => ({ presignSnapshotObjectGet: vi.fn() }));
+import * as guarded from './guardedS3Client';
 
 import {
+  defaultBrokeredReadDeps,
   BROKERED_READ_COMMAND_TYPES,
   STORAGE_OBJECT_URL_TTL_SECONDS,
   STORAGE_SESSION_LEASE_MS,
@@ -42,6 +44,10 @@ import {
 import { CommandDeliveryDeferredError, CommandDeliveryRefusedError } from './commandDeliveryRefusal';
 import { verificationDeadline } from '../routes/backup/verificationTimeout';
 import { BACKUP_HELPER_UPDATE_REQUIRED_MESSAGE } from './backupReadHelperGate';
+import {
+  HYPERV_CHECKPOINT_HELPER_UPDATE_REQUIRED_MESSAGE,
+  HYPERV_STAGING_HELPER_UPDATE_REQUIRED_MESSAGE,
+} from './backupWriteHelperGate';
 import type { IntegrityAttestationInput } from './backupRestoreIntegrity';
 import type { StoredRestoreAuthorization } from './backupRestoreAuthorization';
 import { RESTORE_HELPER_UPDATE_REQUIRED_MESSAGE, RESTORE_INTEGRITY_MESSAGES } from './backupRestoreGate';
@@ -123,6 +129,9 @@ function baseSnapshot(overrides: Partial<StorageSnapshotRow> = {}): StorageSnaps
     storageIdentity: IDENTITY,
     keyLayout: 'legacy_flat',
     keyPrefix: null,
+    coverageKind: null,
+    seedPromotedAt: null,
+    seedDroppedAt: null,
     fileIndexStatus: 'complete',
     fileIndexManifestSha256: MANIFEST_SHA,
     fileIndexError: null,
@@ -290,7 +299,128 @@ beforeEach(() => {
   tokenCounter = 0;
 });
 
+describe('manifest v4 delivery', () => {
+  it('refuses a v4 marker first observed during the mint-time integrity recheck', async () => {
+    const state = makeState();
+    const deps = makeDeps(state);
+    vi.mocked(deps.store.findSnapshots).mockResolvedValueOnce([makeSnapshot()])
+      .mockResolvedValueOnce([makeSnapshot({ metadata: { manifestFormatVersion: 4 } })]);
+    await expect(deliverBrokeredReadCommand(restorePayload(), ctx({ reportedBackupManifestProtocolVersion: 0 }), deps))
+      .rejects.toBeInstanceOf(CommandDeliveryRefusedError);
+    expect(state.sessions.size).toBe(0);
+  });
+
+  it.each(BROKERED_READ_COMMAND_TYPES)('gates %s before materialization or minting on this beat', async type => {
+    for (const report of [0, null, 2]) {
+      const state = makeState();
+      state.snapshots = [makeSnapshot({ metadata: { manifestFormatVersion: 4 } })];
+      const deps = makeDeps(state, { lookupDeviceManifestProtocol: vi.fn(async () => 1) });
+      const payload = type.startsWith('vm_') ? { restoreJobId: 'r1', snapshotId: SNAP, vmName: 'vm1' } : restorePayload();
+      const delivery = deliverBrokeredReadCommand(payload, ctx({ type, reportedBackupManifestProtocolVersion: report }), deps);
+      await expect(delivery).rejects.toBeInstanceOf(report === null ? CommandDeliveryDeferredError : CommandDeliveryRefusedError);
+      expect(deps.recordDispatch).toHaveBeenCalledExactlyOnceWith(type,
+        report === null ? 'deferred' : 'refused', report === null ? 'helper_unreported' : 'manifest_v4_helper_update_required');
+      expect(deps.lookupDeviceManifestProtocol).not.toHaveBeenCalled();
+      expect(state.sessions.size).toBe(0);
+    }
+  });
+
+  it.each([null, 0, 1])('uses stored manifest protocol %s unless the carrying beat reports 1', async stored => {
+    const state = makeState();
+    state.snapshots = [makeSnapshot({ metadata: { manifestFormatVersion: 4 } })];
+    const deps = makeDeps(state, { lookupDeviceManifestProtocol: vi.fn(async () => stored) });
+    const payload = { ...restorePayload(), provider: 'local' };
+    const delivery = deliverBrokeredReadCommand(payload, ctx(), deps);
+    if (stored === 1) await expect(delivery).resolves.toMatchObject({ provider: 'local' });
+    else {
+      await expect(delivery).rejects.toBeInstanceOf(stored === null ? CommandDeliveryDeferredError : CommandDeliveryRefusedError);
+      expect(deps.materializeLocalDestination).not.toHaveBeenCalled();
+    }
+    expect(deps.store.findSnapshots).toHaveBeenCalledTimes(1);
+    expect(deps.lookupDeviceManifestProtocol).toHaveBeenCalledExactlyOnceWith(EXEC_DEVICE);
+    await expect(deliverBrokeredReadCommand(restorePayload(), ctx({ reportedBackupManifestProtocolVersion: 1 }), deps))
+      .resolves.toHaveProperty('storageSession');
+  });
+});
+
 describe('brokered read delivery', () => {
+  it('preserves single-object delivery, dispatch, and control grants across manifest capability reports', async () => {
+    for (const report of [undefined, null, 0, 1]) {
+      const state = makeState();
+      const deps = makeDeps(state);
+      const result = await deliverBrokeredReadCommand(restorePayload(), ctx({ reportedBackupManifestProtocolVersion: report }), deps);
+      expect(result.storageSession).toMatchObject({ capabilities: ['resolve_batch', 'renew'] });
+      expect(deps.recordDispatch).toHaveBeenCalledExactlyOnceWith('backup_restore', 'brokered', 'ok');
+      expect([...state.sessions.values()][0]?.controlKeys).toContain(`snapshots/${SNAP}/manifest.json`);
+    }
+  });
+
+  it.each(['backup_restore', 'vm_restore_from_backup', 'vm_instant_boot', 'hyperv_restore', 'mssql_restore'])(
+    'blocks queued %s of a checkpoint before minting a session', async (type) => {
+      const state = makeState();
+      state.snapshots = [makeSnapshot({ coverageKind: 'seed_checkpoint', seedPromotedAt: NOW })];
+      const deps = makeDeps(state);
+      await expect(deliverBrokeredReadCommand(restorePayload(), ctx({ type }), deps)).rejects.toThrow('listed files only');
+      expect(deps.recordDispatch).toHaveBeenCalledWith(type, 'refused', 'checkpoint_selective_only');
+      expect(state.sessions.size).toBe(0);
+    },
+  );
+
+  it('refuses the private checkpoint at delivery before looking up the session source', async () => {
+    const state = makeState();
+    const deps = makeDeps(state);
+    vi.mocked(deps.store.findSnapshots).mockResolvedValueOnce([makeSnapshot({
+      coverageKind: 'seed_checkpoint', seedPromotedAt: NOW, metadata: {privateSeedCheckpoint: true},
+    })]);
+    await expect(deliverBrokeredReadCommand({...restorePayload(), selectedPaths: ['/file']}, ctx(), deps))
+      .rejects.toThrow('Choose a complete backup');
+    expect(deps.recordDispatch).toHaveBeenCalledWith('backup_restore', 'refused', 'private_checkpoint');
+    expect(deps.store.findSnapshots).toHaveBeenCalledTimes(1);
+    expect(state.sessions.size).toBe(0);
+  });
+
+  it('checks private visibility again when issuing the read session', async () => {
+    const state = makeState();
+    const deps = makeDeps(state);
+    vi.mocked(deps.store.findSnapshots).mockResolvedValueOnce([makeSnapshot()])
+      .mockResolvedValueOnce([makeSnapshot({ coverageKind: 'seed_checkpoint', seedPromotedAt: NOW,
+        metadata: { privateSeedCheckpoint: true } })]);
+    await expect(deliverBrokeredReadCommand(restorePayload(), ctx(), deps)).rejects.toThrow('complete backup');
+    expect(state.sessions.size).toBe(0);
+  });
+
+  it('does not extend a read session for a private checkpoint', async () => {
+    const state = makeState();
+    const { deps, row } = await mintSession(state);
+    state.snapshots = [makeSnapshot({ coverageKind: 'seed_checkpoint', seedPromotedAt: NOW,
+      metadata: { privateSeedCheckpoint: true } })];
+    expect(await renewStorageSession(row, deps)).toMatchObject({status: 410, error: expect.stringContaining('complete backup')});
+    expect(deps.store.extendLease).not.toHaveBeenCalled();
+  });
+
+  it('refuses a listed-file restore and stops an existing read session on a private checkpoint', async () => {
+    const state = makeState();
+    const { deps, row } = await mintSession(state);
+    state.snapshots = [makeSnapshot({ coverageKind: 'seed_checkpoint', seedPromotedAt: NOW,
+      metadata: { privateSeedCheckpoint: true } })];
+    await expect(deliverBrokeredReadCommand({ ...restorePayload(), selectedPaths: ['/file'] }, ctx(), deps))
+      .rejects.toThrow('complete backup');
+    expect(await resolveStorageSessionObjects(row, [`snapshots/${SNAP}/manifest.json`], deps))
+      .toMatchObject({ status: 410, error: expect.stringContaining('complete backup') });
+    expect(deps.store.revokeSession).toHaveBeenCalled();
+  });
+
+  it('rechecks dropped checkpoints at delivery of a listed-file restore', async () => {
+    const state = makeState();
+    state.snapshots = [makeSnapshot({ coverageKind: 'seed_checkpoint', seedPromotedAt: NOW, seedDroppedAt: NOW })];
+    const deps = makeDeps(state);
+    const payload = { ...restorePayload(), selectedPaths: ['/file'] };
+    await expect(deliverBrokeredReadCommand(payload, ctx(), deps)).rejects.toThrow('promotion');
+    expect(deps.recordDispatch).toHaveBeenCalledWith('backup_restore', 'refused', 'checkpoint_not_ready');
+    state.snapshots[0]!.seedDroppedAt = null;
+    await expect(deliverBrokeredReadCommand(payload, ctx(), deps)).resolves.toMatchObject({ selectedPaths: ['/file'] });
+  });
+
   it.each(['backup_restore', 'mssql_restore'])(
     'refuses %s for a snapshot written in a key layout this server cannot read',
     async (type) => {
@@ -379,10 +509,10 @@ describe('brokered read delivery', () => {
       controlRate: { perMinute: 600, burst: 600 },
     });
     expect(Object.keys(session).sort()).toEqual(
-      ['baseUrl', 'capabilities', 'controlRate', 'deadline', 'deadlineIn', 'expiresAt', 'expiresIn', 'maxBatch', 'sessionId', 'token', 'version'],
+      ['baseUrl', 'capabilities', 'controlRate', 'deadline', 'deadlineIn', 'expiresAt', 'expiresIn', 'maxBatch', 'rollingDeadline', 'sessionId', 'token', 'version'],
     );
     expect(session.controlRate).toEqual({
-      perMinute: AGENT_STORAGE_SESSION_RATE_LIMIT,
+      perMinute: STORAGE_SESSION_CALLS_PER_MINUTE,
       burst: STORAGE_SESSION_CALL_BURST,
     });
     expect(session.token).toMatch(/^[A-Za-z0-9_-]{43,}$/);
@@ -632,8 +762,9 @@ describe('brokered read delivery', () => {
     const deps = makeDeps(state);
     const out = await deliverBrokeredReadCommand(restorePayload(), ctx(), deps);
     const s = out.storageSession as SessionDescriptor;
-    // backup_restore runs on the 30-minute clock.
-    expect(Date.parse(s.deadline)).toBeLessThanOrEqual(NOW.getTime() + 30 * 60_000);
+    expect(s).toMatchObject({ rollingDeadline: true });
+    // backup_restore starts with a 30-minute idle window plus five minutes of grace.
+    expect(Date.parse(s.deadline)).toBe(NOW.getTime() + 35 * 60_000);
     expect(Date.parse(s.expiresAt)).toBeLessThanOrEqual(Date.parse(s.deadline));
   });
 
@@ -1026,6 +1157,62 @@ describe('storage session authentication', () => {
 });
 
 describe('storage session object resolution', () => {
+  it('uses one client per batch and skips a foreign org even with matching storage and device', async () => {
+    const state = makeState();
+    state.origins[0]!.originOrgId = crypto.randomUUID();
+    const { row, deps } = await mintSession(state);
+    const denied = 'snapshots/snap-older/files/c.txt';
+    const keys = [`snapshots/${SNAP}/manifest.json`, `snapshots/${SNAP}/files/a.txt`];
+    const build = vi.spyOn(guarded, 'createGuardedS3Client');
+    const destroy = vi.spyOn(S3Client.prototype, 'destroy');
+    try {
+      for (const credential of ['first', 'second']) {
+        state.config!.providerConfig.accessKey = credential;
+        const result = await resolveStorageSessionObjects(row, [...keys, denied], {
+          ...deps, presignGet: defaultBrokeredReadDeps.presignGet,
+        });
+        expect(result).toMatchObject({ status: 200, body: { denied: [denied], objects: keys.map(key => ({ key })) } });
+        if (result.status !== 200) throw new Error('Expected a resolved batch');
+        for (const { url, key } of result.body.objects) {
+          expect(new URL(url).pathname).toBe('/bucket-a/' + key);
+          expect(new URL(url).searchParams.get('X-Amz-Credential')).toMatch(new RegExp('^' + credential + '/'));
+          expect(new URL(url).searchParams.get('x-amz-checksum-mode')).toBe('ENABLED');
+        }
+      }
+      expect(build).toHaveBeenCalledTimes(2);
+      expect(destroy).toHaveBeenCalledTimes(2);
+    } finally {
+      build.mockRestore();
+      destroy.mockRestore();
+    }
+  });
+
+  it('grants manifest segments only under the snapshot bound to this read session', async () => {
+    const state = makeState();
+    const { row: single, deps: singleDeps } = await mintSession(state);
+    const budgetFor = (count: number) => storageSessionBudgets(count, 35 * 60);
+    expect(single).toMatchObject(budgetFor(7)); // 3 control keys, 4 indexed files
+    const key = `snapshots/${SNAP}/manifest-parts/000511-${'a'.repeat(64)}.bin`;
+    await expect(resolveStorageSessionObjects(single, [key], singleDeps))
+      .resolves.toMatchObject({ status: 200, body: { objects: [], denied: [key] } });
+    expect(singleDeps.presignGet).not.toHaveBeenCalled();
+    state.snapshots = [makeSnapshot({ metadata: { manifestFormatVersion: 4 } })];
+    const deps = makeDeps(state);
+    const out = await deliverBrokeredReadCommand(restorePayload(), ctx({ reportedBackupManifestProtocolVersion: 1 }), deps);
+    const row = state.sessions.get((out.storageSession as SessionDescriptor).sessionId)!;
+    expect.soft(row).toMatchObject(budgetFor(7 + 512));
+    const denied = [
+      key.replace(SNAP, 'snap-older'), key.replace(SNAP, 'snap-foreign'), key.replace('000511', '00511'),
+      key.replace('000511', '000512'), key.replace('aa', 'AA'), key + '.gz', key + '\n',
+      key.replace('manifest-parts', 'arbitrary'),
+    ];
+    // Even an indexed external ref with verified origin cannot grant a segment.
+    state.indexed.get(SNAPSHOT_DB_ID)!.push(denied[0]!, denied[2]!);
+    const result = await resolveStorageSessionObjects(row, [key, ...denied], deps);
+    expect(result).toMatchObject({ status: 200, body: { objects: [{ key }], denied } });
+    expect(deps.presignGet).toHaveBeenCalledTimes(1);
+  });
+
   it('grants exactly the authorized keys and answers every requested key once', async () => {
     const state = makeState();
     const { deps, row } = await mintSession(state);
@@ -1172,6 +1359,30 @@ describe('a write session queued behind another backup (#11012)', () => {
   const afterLongWait = (stored: StorageSessionRow) => new Date(stored.expiresAt.getTime() + 3 * 3600_000);
   const auth = (desc: SessionDescriptor, deps: BrokeredReadDeps) =>
     authenticateStorageSession({ sessionId: desc.sessionId, token: desc.token, agent }, deps);
+
+  it.each(['off', 'on'])('ordinary backup renewal stays byte-identical (flag %s)', async (flag) => {
+    vi.stubEnv('BACKUP_PROGRESSIVE_SEEDING', flag);
+    try {
+      const state = makeState();
+      const { stored } = await mintWriteSession(state);
+      const renewed = await renewStorageSession(stored, makeDeps(state));
+      expect(JSON.stringify(renewed)).toBe('{"status":200,"body":{"expiresAt":"2026-09-26T12:15:00Z","expiresIn":900}}');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('charges the renewal itself and reports the locked totals for a seed slice', async () => {
+    const state = makeState();
+    const { stored } = await mintWriteSession(state);
+    const deps = makeDeps(state);
+    const stale = { ...stored, seedSlice: true };
+    await deps.store.consumeBudget(stored.id, { calls: 1, objects: 8 }, NOW);
+    expect(await renewStorageSession(stale, deps)).toEqual({
+      status: 200,
+      body: { expiresAt: '2026-09-26T12:15:00Z', expiresIn: 900, usage: { calls: 2, resolvedObjects: 8 } },
+    });
+  });
 
   it('accepts an unused write session whose lease lapsed before its deadline, and renew issues a fresh lease from now', async () => {
     const state = makeState();
@@ -1477,6 +1688,162 @@ describe('storage session key grammar', () => {
     expect(deps.recordDispatch).toHaveBeenCalledWith(type, 'refused', 'invalid_snapshot_key');
     expect(deps.materializeLocalDestination).not.toHaveBeenCalled();
     expect(state.sessions.size).toBe(0);
+  });
+});
+
+describe('Hyper-V restore staging location at delivery (#13128)', () => {
+  const staged = () => ({ ...restorePayload(), vmName: 'vm-a', stagingDir: 'D:\\S' });
+
+  it('refuses a hyperv_restore with a staging location for a helper reporting write protocol 1', async () => {
+    const state = makeState();
+    const deps = makeDeps(state);
+    const err = await deliverBrokeredReadCommand(staged(), ctx({ type: 'hyperv_restore', reportedBackupWriteProtocolVersion: 1 }), deps)
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(CommandDeliveryRefusedError);
+    expect((err as Error).message).toBe(HYPERV_STAGING_HELPER_UPDATE_REQUIRED_MESSAGE);
+    expect(deps.recordDispatch).toHaveBeenCalledWith('hyperv_restore', 'refused', 'helper_staging_unsupported');
+    expect(state.sessions.size).toBe(0);
+  });
+
+  it('defers it for a device that has not reported its helper (it passed the request-time gate)', async () => {
+    const state = makeState();
+    const deps = makeDeps(state, { lookupDeviceWriteProtocol: vi.fn(async () => null) });
+    await expect(deliverBrokeredReadCommand(staged(), ctx({ type: 'hyperv_restore' }), deps))
+      .rejects.toBeInstanceOf(CommandDeliveryDeferredError);
+    expect(deps.recordDispatch).toHaveBeenCalledWith('hyperv_restore', 'deferred', 'helper_unreported');
+    expect(state.sessions.size).toBe(0);
+  });
+
+  it('refuses on the stored protocol when the heartbeat carries none', async () => {
+    const deps = makeDeps(makeState(), { lookupDeviceWriteProtocol: vi.fn(async () => 1) });
+    await expect(deliverBrokeredReadCommand(staged(), ctx({ type: 'hyperv_restore' }), deps))
+      .rejects.toThrow(HYPERV_STAGING_HELPER_UPDATE_REQUIRED_MESSAGE);
+  });
+
+  it('delivers it to a helper reporting write protocol 2', async () => {
+    const deps = makeDeps(makeState());
+    const out = await deliverBrokeredReadCommand(staged(), ctx({ type: 'hyperv_restore', reportedBackupWriteProtocolVersion: 2 }), deps);
+    expect(out.stagingDir).toBe('D:\\S');
+  });
+
+  it('leaves a restore without a staging location alone', async () => {
+    const lookup = vi.fn(async () => null);
+    const deps = makeDeps(makeState(), { lookupDeviceWriteProtocol: lookup });
+    await expect(deliverBrokeredReadCommand(restorePayload(), ctx({ type: 'hyperv_restore' }), deps)).resolves.toBeDefined();
+    expect(lookup).not.toHaveBeenCalled();
+  });
+});
+
+describe('Hyper-V checkpoint restore at delivery (#13125 W05a)', () => {
+  const checkpointRestore = () => ({ ...restorePayload(), vmName: 'vm-a', backupKind: 'hyperv_checkpoint' });
+
+  it('refuses delivery of a hyperv_restore of a hyperv_checkpoint snapshot to a helper reporting 0', async () => {
+    const state = makeState();
+    const deps = makeDeps(state);
+    const err = await deliverBrokeredReadCommand(
+      checkpointRestore(),
+      ctx({ type: 'hyperv_restore', reportedBackupHypervCheckpointProtocolVersion: 0 }),
+      deps,
+    ).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(CommandDeliveryRefusedError);
+    expect((err as Error).message).toBe(HYPERV_CHECKPOINT_HELPER_UPDATE_REQUIRED_MESSAGE);
+    expect(deps.recordDispatch).toHaveBeenCalledWith('hyperv_restore', 'refused', 'helper_checkpoint_unsupported');
+    expect(state.sessions.size).toBe(0);
+  });
+
+  it('defers it when the carrying beat reports null', async () => {
+    const state = makeState();
+    const lookup = vi.fn(async () => 1);
+    const deps = makeDeps(state, { lookupDeviceHypervCheckpointCapability: lookup });
+    await expect(deliverBrokeredReadCommand(
+      checkpointRestore(),
+      ctx({ type: 'hyperv_restore', reportedBackupHypervCheckpointProtocolVersion: null }),
+      deps,
+    )).rejects.toBeInstanceOf(CommandDeliveryDeferredError);
+    expect(lookup).not.toHaveBeenCalled();
+    expect(state.sessions.size).toBe(0);
+  });
+
+  it('decides on the stored capability when the heartbeat carries none', async () => {
+    const deps = makeDeps(makeState(), { lookupDeviceHypervCheckpointCapability: vi.fn(async () => null) });
+    await expect(deliverBrokeredReadCommand(checkpointRestore(), ctx({ type: 'hyperv_restore' }), deps))
+      .rejects.toBeInstanceOf(CommandDeliveryDeferredError);
+  });
+
+  it('delivers it to a helper reporting 1', async () => {
+    const deps = makeDeps(makeState());
+    const out = await deliverBrokeredReadCommand(
+      checkpointRestore(),
+      ctx({ type: 'hyperv_restore', reportedBackupHypervCheckpointProtocolVersion: 1 }),
+      deps,
+    );
+    expect(out.backupKind).toBe('hyperv_checkpoint');
+  });
+
+  it('leaves a hyperv_export restore alone for a helper reporting 0', async () => {
+    const lookup = vi.fn(async () => 0);
+    const deps = makeDeps(makeState(), { lookupDeviceHypervCheckpointCapability: lookup });
+    await expect(deliverBrokeredReadCommand(
+      { ...restorePayload(), vmName: 'vm-a', backupKind: 'hyperv_export' },
+      ctx({ type: 'hyperv_restore', reportedBackupHypervCheckpointProtocolVersion: 0 }),
+      deps,
+    )).resolves.toBeDefined();
+    expect(lookup).not.toHaveBeenCalled();
+  });
+});
+
+// #13226 (W05a Task 3): a checkpoint restore reads every disk of the chain,
+// bases included, though no attachment names a base. Each is a `files[]` entry
+// of the manifest, so the file index is what authorizes the read.
+describe('hyperv_checkpoint brokered reads through the file index (#13226)', () => {
+  const CHECKPOINT_SNAPSHOT_ID = 'hyperv-app01-1764867000-a1b2c3d4';
+  const EXPECTED_CHECKPOINT_KEYS = [
+    'snapshots/hyperv-app01-1764867000-a1b2c3d4/files/Virtual Hard Disks/APP01.vhdx',
+    'snapshots/hyperv-app01-1764867000-a1b2c3d4/files/Virtual Hard Disks/APP01_6E1D2C3B-4A59-4F68-9C7B-8D0E1F2A3B4C.avhdx',
+    'snapshots/hyperv-app01-1764867000-a1b2c3d4/files/Virtual Hard Disks/data.vhdx',
+    'snapshots/hyperv-app01-1764867000-a1b2c3d4/files/Virtual Hard Disks/data~3.vhdx',
+    'snapshots/hyperv-app01-1764867000-a1b2c3d4/files/Virtual Machines/3F2504E0-4F89-41D3-9A0C-0305E82C3301.vmcx',
+    'snapshots/hyperv-app01-1764867000-a1b2c3d4/files/Virtual Machines/3F2504E0-4F89-41D3-9A0C-0305E82C3301.vmgs',
+    'snapshots/hyperv-app01-1764867000-a1b2c3d4/files/Virtual Machines/3F2504E0-4F89-41D3-9A0C-0305E82C3301.VMRS',
+  ];
+  const BASE_DISK_KEY = 'snapshots/hyperv-app01-1764867000-a1b2c3d4/files/Virtual Hard Disks/APP01.vhdx';
+
+  it('grants a brokered read of an ancestor disk through the file index', async () => {
+    // The index rows are the fixture's backupPaths, as hydration writes them.
+    const fixture = JSON.parse(readFileSync(
+      new URL('../../../../packages/shared/src/validators/__fixtures__/hyperv-checkpoint-manifest.v1.json', import.meta.url),
+      'utf8',
+    )) as { id: string; files: Array<{ backupPath: string; nodeId?: string }> };
+    expect(fixture.id).toBe(CHECKPOINT_SNAPSHOT_ID);
+    expect(fixture.files.map((f) => f.backupPath)).toEqual(EXPECTED_CHECKPOINT_KEYS);
+    expect(fixture.files.find((f) => f.nodeId === 'd0')?.backupPath).toBe(BASE_DISK_KEY);
+
+    const state = makeState();
+    state.snapshots = [makeSnapshot({ snapshotId: CHECKPOINT_SNAPSHOT_ID })];
+    state.indexed = new Map([[SNAPSHOT_DB_ID, fixture.files.map((f) => f.backupPath)]]);
+    const deps = makeDeps(state);
+    const out = await deliverBrokeredReadCommand(
+      { ...restorePayload(), snapshotId: CHECKPOINT_SNAPSHOT_ID, vmName: 'APP01', backupKind: 'hyperv_checkpoint' },
+      ctx({ type: 'hyperv_restore', reportedBackupHypervCheckpointProtocolVersion: 1 }),
+      deps,
+    );
+    const row = state.sessions.get((out.storageSession as SessionDescriptor).sessionId)!;
+    expect(row.useFileIndex).toBe(true);
+
+    const notIndexed = 'snapshots/hyperv-app01-1764867000-a1b2c3d4/files/Virtual Hard Disks/other.vhdx';
+    const result = await resolveStorageSessionObjects(row, [BASE_DISK_KEY, notIndexed], deps);
+    expect(result.status).toBe(200);
+    if (result.status !== 200) return;
+    expect(result.body.objects.map((o) => o.key)).toEqual([BASE_DISK_KEY]);
+    expect(result.body.denied).toEqual([notIndexed]);
+    expect(deps.store.filterIndexedKeys).toHaveBeenCalledWith(SNAPSHOT_DB_ID, [BASE_DISK_KEY, notIndexed], MANIFEST_SHA);
+
+    // Every file of the chain is readable the same way.
+    const all = await resolveStorageSessionObjects(row, EXPECTED_CHECKPOINT_KEYS, deps);
+    expect(all.status).toBe(200);
+    if (all.status !== 200) return;
+    expect(all.body.objects.map((o) => o.key)).toEqual(EXPECTED_CHECKPOINT_KEYS);
+    expect(all.body.denied).toEqual([]);
   });
 });
 

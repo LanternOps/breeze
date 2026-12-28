@@ -16,6 +16,26 @@
     "pendingApproverTitle": "In attesa di un approvatore",
     "selfApproveTitle": "È richiesta la tua approvazione",
     "pendingApproverDescription": "Questa azione richiede l'approvazione nell'area Approvazioni o nell'app mobile Breeze.",
+    "askReason": {
+      "standing_instruction": "Richiesta dovuta a un’istruzione permanente che riguarda un dispositivo di questa richiesta",
+      "chat_paused": "Richiesta dovuta al fatto che questa chat è in pausa",
+      "pause_unknown": "Richiesta dovuta al fatto che Breeze non ha potuto verificare se questa chat è in pausa",
+      "outside_plan": "Richiesta dovuta al fatto che questo non è il passaggio successivo del piano approvato",
+      "many_devices": "Richiesta dovuta al fatto che riguarda {{count}} dispositivi",
+      "all_customers": "Richiesta dovuta al fatto che può riguardare tutte le organizzazioni del partner",
+      "runs_as_admin": "Richiesta dovuta al fatto che viene eseguita sul dispositivo come amministratore",
+      "remote_control": "Richiesta dovuta al fatto che prende il controllo remoto di un dispositivo",
+      "customer_sees": "Richiesta dovuta al fatto che può raggiungere un cliente o un utente finale",
+      "changes_access": "Richiesta dovuta al fatto che modifica account o accessi",
+      "affects_billing": "Richiesta dovuta al fatto che incide sulla fatturazione",
+      "reads_private": "Richiesta dovuta al fatto che può leggere dati privati sul dispositivo",
+      "lowers_protection": "Richiesta dovuta al fatto che rimuove una protezione di sicurezza",
+      "cannot_undo": "Richiesta dovuta al fatto che non si può annullare",
+      "changes_policy": "Richiesta dovuta al fatto che modifica un criterio",
+      "runs_on_its_own": "Richiesta dovuta al fatto che modifica ciò che viene eseguito automaticamente",
+      "changes_alerting": "Richiesta dovuta al fatto che modifica gli avvisi o il monitoraggio",
+      "needs_approver": "Richiesta dovuta al fatto che questo tipo di azione richiede un approvatore"
+    },
     "timeRemaining": "{{minutes}} minuti e {{seconds}} secondi rimanenti",
     "urgentWarning": "Meno di 30 secondi rimanenti. Questa richiesta verrà rifiutata automaticamente.",
     "progressLabel": "Tempo rimanente prima del rifiuto automatico",
@@ -65,6 +85,7 @@
     "policyRefused": "Il criterio di approvazione della tua organizzazione richiede una verifica più forte per approvare questa azione. È ancora in attesa: approvala nella pagina Approvazioni.",
     "openInApprovals": "Apri in Approvazioni",
     "codeRejected": "Il codice non è stato accettato. Ogni codice funziona una sola volta: attendi il codice successivo della tua app di autenticazione e riprova.",
+    "partnerApproverRequired": "Questa azione è del partner, quindi deve approvarla qualcuno del partner e non l'organizzazione interessata.",
     "approverScopeRequired": "Questa approvazione riguarda tutte le organizzazioni del partner, quindi richiede un approvatore a livello di partner con accesso a tutte le organizzazioni.",
     "noApproverDevice": "Approvare la tua stessa richiesta richiede Touch ID / Windows Hello.",
     "freshFactorRequired": "Questo controllo richiede una nuova conferma con passkey (Touch ID, Windows Hello o una chiave hardware) per questa approvazione. Riprova.",
@@ -86,7 +107,8 @@
     "waiting": "In attesa della risposta...",
     "placeholder": "Chiedi informazioni sui tuoi dispositivi...",
     "stopResponse": "Interrompi risposta",
-    "send": "Invia messaggio"
+    "send": "Invia messaggio",
+    "armed": "Verrà inviato al termine di questa risposta. Esc per trattenerlo."
   },
   "aiChatMessages": {
     "title": "Breeze AI",
@@ -97,6 +119,8 @@
     "unattendedRelease": "Verificato dal revisore di script dell'IA e rilasciato senza una scheda di approvazione.",
     "openScriptProposal": "Apri la proposta per vederne le esecuzioni o salvarla nella libreria",
     "pauseAi": "Metti in pausa l'AI",
+    "paused": "Questa chat è in pausa. Ogni modifica chiede prima l'approvazione.",
+    "resumeAi": "Riprendi",
     "quickActions": {
       "serverHealth": {
         "label": "Controlla integrità server",
@@ -154,7 +178,15 @@
     "noConversations": "Ancora nessuna conversazione",
     "m365Customer": "Cliente M365",
     "noM365Customer": "Nessun cliente M365",
-    "dismiss": "Ignora"
+    "dismiss": "Ignora",
+    "tabs": {
+      "label": "Modalità dell’assistente",
+      "session": "Sessione diretta",
+      "sessionHint": "Lavoraci tu stesso. Breeze AI agisce in questa chat e chiede qui ogni approvazione necessaria.",
+      "wispHint": "Il tuo assistente permanente. Wisp affida i lavori più lunghi agli specialisti e ti aggiorna."
+    },
+    "listTruncated": "Qui vengono lette solo le {{count}} conversazioni più recenti. Usa la ricerca per trovare quelle precedenti.",
+    "searchTruncated": "Potrebbero esserci altri risultati. Digita altro testo per restringere la ricerca."
   },
   "aiConversationMove": {
     "openInAssistant": "Apri in Breeze AI",
@@ -306,7 +338,11 @@
       "ruleNameRequired": "Ogni regola DLP personalizzata richiede un nome",
       "invalidPattern": "La regola DLP \"{{ruleName}}\" contiene un pattern non valido — correggilo prima di salvare",
       "save": "Impossibile salvare il criterio",
-      "load": "Impossibile caricare il criterio dell'organizzazione."
+      "load": "Impossibile caricare il criterio dell'organizzazione.",
+      "loadUsers": "Impossibile caricare gli utenti di questa organizzazione.",
+      "limitRange": "Inserisci un numero intero da {{min}} a {{max}}.",
+      "wholeOrBlank": "Inserisci un numero intero da {{min}} a {{max}} oppure lascia vuoto il campo.",
+      "amountOrBlank": "Inserisci un importo da {{min}} a {{max}} con al massimo due decimali oppure lascia vuoto il campo per non avere limiti."
     },
     "messages": {
       "saved": "Criterio salvato"
@@ -379,7 +415,12 @@
     "matchCount_other": "{{count}} corrispondenze nel campione",
     "patternCompiles": "Il pattern viene compilato — aggiungi un campione di test sopra per vedere le corrispondenze",
     "patternError": "Errore pattern: {{error}}",
-    "savePolicy": "Salva criterio"
+    "savePolicy": "Salva criterio",
+    "titleFor": "Criteri per {{organization}}",
+    "unsavedConfirm": "Questi criteri contengono modifiche non salvate. Uscire e annullarle?",
+    "discardTitle": "Eliminare le modifiche a questi criteri?",
+    "discardMessage": "Le modifiche non sono state salvate. Uscendo dai criteri andranno perse.",
+    "discardConfirm": "Elimina modifiche"
   },
   "sessionsTab": {
     "toolStatus": {
@@ -508,10 +549,28 @@
   "workspaceChatPanel": {
     "errors": {
       "autoDraft": "Impossibile generare automaticamente una bozza da questa conversazione — puoi compilare il ticket manualmente.",
-      "createTicket": "Impossibile creare il ticket."
+      "createTicket": "Impossibile creare il ticket.",
+      "restore": "Impossibile caricare questa conversazione.",
+      "restoreHint": "I messaggi sono ancora salvati. Riprova per leggerli.",
+      "rename": "Impossibile rinominare la chat.",
+      "start": "Impossibile avviare la conversazione.",
+      "send": "Impossibile inviare il messaggio.",
+      "abortPlan": "Impossibile interrompere il piano.",
+      "pause": "Impossibile mettere in pausa l’IA.",
+      "interrupt": "Impossibile interrompere la risposta.",
+      "flag": "Impossibile contrassegnare la conversazione.",
+      "unflag": "Impossibile rimuovere il contrassegno dalla conversazione."
     },
     "createTicket": "Crea ticket",
-    "dismiss": "Ignora"
+    "dismiss": "Ignora",
+    "conversation": "Conversazione",
+    "sessionClosed": "La conversazione di questa scheda è stata chiusa. Il prossimo messaggio ne avvia una nuova.",
+    "openTicket": "Apri ticket",
+    "ticketCreated": "Ticket {{number}} creato",
+    "ticketCreatedResolved": "Ticket {{number}} creato e risolto",
+    "ticketNotResolved": "Il ticket è stato creato, ma non è stato possibile risolverlo automaticamente. Risolvilo manualmente.",
+    "ticketTimeNotLogged": "Il ticket è stato creato, ma non è stato possibile registrare il tempo.",
+    "newChat": "Nuova chat"
   },
   "workspaceEmptyState": {
     "title": "Breeze AI",
@@ -720,7 +779,13 @@
       "open": "Apri",
       "opening": "Apertura…",
       "grantEnded": "Wisp non è più attivo per questo ambito. Conferma la tua identità per riattivarlo.",
-      "unattendedReadsTitle": "Attiva le letture non presidiate"
+      "unattendedReadsTitle": "Attiva le letture non presidiate",
+      "eventLogsTitle": "Consenti a Wisp di leggere altri registri eventi",
+      "actingTitle": "Consenti a Wisp di agire entro il criterio",
+      "actingExplain": "Questo consente a Wisp di riavviare un servizio fermo senza chiedere, ma solo dove il criterio dell’agente IA lo consente e due persone hanno promosso quel tipo di riavvio. Puoi abbassare questo livello in qualsiasi momento.",
+      "actingNeedsFactor": "Per attivarlo serve una passkey o un’app di autenticazione. Configurane prima una nel tuo profilo.",
+      "levelNotAvailable": "Agire entro il criterio non è attivato per questa organizzazione.",
+      "grantChanged": "Questa autorizzazione di Wisp è cambiata durante la conferma. Chiudi e riprova."
     },
     "header": {
       "scopeAll": "Tutte le organizzazioni",
@@ -759,6 +824,10 @@
         "registryKey": "Leggere una chiave del registro",
         "registryValue": "Leggere un valore del registro",
         "securityLog": "Cercare nel registro eventi di sicurezza",
+        "eventLogs": "Cercare in questi registri eventi: Applicazione, WMI, Windows Hello, accesso a Microsoft Entra, Hyper-V, stampa e attività pianificate, e ricerche filtrate in Sistema e Installazione",
+        "eventLogsNote": "I programmi scrivono il proprio testo in questi registri, che possono quindi contenere dati personali o una password. Per i registri di PowerShell viene sempre chiesta conferma.",
+        "eventLogsNew": "Novità: questa opzione può includere anche altri registri eventi, come Applicazione, Hyper-V e i registri di accesso. Wisp continua a chiedere prima di leggerli finché non confermi.",
+        "eventLogsConfirm": "Rivedi e conferma",
         "deviceNote": "Salvare una nota su un dispositivo",
         "applies": "Si applica alle nuove conversazioni e alle nuove esecuzioni in background."
       },
@@ -770,7 +839,9 @@
         "act_within_policy": "Agisci entro il criterio: il criterio di Breeze può accettare le correzioni che si sono guadagnate fiducia",
         "full_auto": "Automatico completo: il criterio di Breeze può accettare ogni correzione idonea che potresti eseguire tu stesso",
         "notAvailable": "Non ancora disponibile",
-        "applies": "Si applica dal prossimo controllo. Segnalazioni, promemoria e riepiloghi continuano a ogni livello."
+        "applies": "Si applica dal prossimo controllo. Segnalazioni, promemoria e riepiloghi continuano a ogni livello.",
+        "actingUnavailable": "Non ancora attivato per questa organizzazione.",
+        "actingHelp": "Wisp può riavviare in autonomia un servizio fermo, solo dove il tuo criterio lo consente e due persone hanno promosso quel tipo di riavvio. Attivarlo richiede di confermare che sei tu."
       },
       "summaryRefine": {
         "title": "Note di sessione scritte dal modello",
@@ -819,13 +890,17 @@
       "resumeFailed": "Impossibile riprendere Wisp",
       "unattendedReadsOn": "Letture non presidiate attivate",
       "unattendedReadsOnFailed": "Impossibile attivare le letture non presidiate",
+      "eventLogsOn": "Ora Wisp può leggere questi registri eventi senza chiedere",
+      "eventLogsOnFailed": "Impossibile aggiungere questi registri eventi",
       "unattendedReadsOff": "Letture non presidiate disattivate",
       "unattendedReadsOffFailed": "Impossibile disattivare le letture non presidiate",
       "summaryRefineOn": "Note di sessione attivate",
       "summaryRefineOff": "Note di sessione disattivate",
       "summaryRefineFailed": "Impossibile modificare le note di sessione",
       "autonomySaved": "Salvato. Si applica dal prossimo controllo.",
-      "autonomyFailed": "Impossibile modificare fino a dove può agire Wisp"
+      "autonomyFailed": "Impossibile modificare fino a dove può agire Wisp",
+      "actingOn": "Wisp ora può agire entro il tuo criterio",
+      "actingOnFailed": "Impossibile consentire a Wisp di agire entro il criterio"
     },
     "spend": {
       "meter": "{{spent}} su {{budget}} oggi",
@@ -982,7 +1057,10 @@
       "unread": "Non letto",
       "specialistResult": "Report dello specialista",
       "firstLook": "Prima occhiata",
-      "couldntLook": "Nessuna occhiata ancora"
+      "couldntLook": "Nessuna occhiata ancora",
+      "actionReport": "Rapporto sull’azione",
+      "unknownKind": "Aggiornamento",
+      "unknownBody": "Wisp ha pubblicato un aggiornamento che questa versione dell’app non può ancora mostrare."
     },
     "checkIn": {
       "runNow": "Esegui ora",
@@ -996,7 +1074,8 @@
       },
       "cancel": "Annulla controllo programmato",
       "cancelled": "Controllo programmato annullato",
-      "cancelFailed": "Impossibile annullare il controllo programmato."
+      "cancelFailed": "Impossibile annullare il controllo programmato.",
+      "labelledUntil": "{{label}} · fino a {{time}}"
     },
     "welcome": {
       "title": "Sto dando un’occhiata a {{scope}}.",
@@ -1082,6 +1161,13 @@
         "patch_install": "installare patch",
         "any_change": "apportare qualsiasi modifica"
       }
+    },
+    "nextMoves": {
+      "label": "Risposte rapide",
+      "accept": "Sì, procedi",
+      "acceptPrompt": "Sì, procedi.",
+      "about": "Altro su {{name}}",
+      "aboutPrompt": "Dimmi di più su {{name}}."
     }
   },
   "wispConcerns": {
@@ -1128,6 +1214,12 @@
       "readiness": "Prontezza"
     },
     "reviewApproval": "Rivedi approvazione",
+    "ack": {
+      "button": "Prendi atto",
+      "notFound": "Questo tentativo non è più in attesa di conferma.",
+      "lookupFailed": "Impossibile leggere il tentativo. Riprova.",
+      "withheld": "Vedi solo una parte di questa organizzazione, quindi non puoi confermarlo da qui."
+    },
     "openLink": "Apri",
     "useful": "Utile",
     "notUseful": "Non utile",
@@ -1146,7 +1238,9 @@
       "not_run": {
         "service_running": "Non eseguito: {{target}}. Il servizio era in esecuzione quando è stato approvato.",
         "unconfirmed": "Non eseguito: {{target}}. Il monitoraggio non ha potuto confermare che il servizio fosse fermo subito prima dell’esecuzione.",
-        "other": "Non eseguito: {{target}}. Breeze l’ha fermato prima dell’esecuzione, quindi non è stato inviato nulla."
+        "other": "Non eseguito: {{target}}. Breeze l’ha fermato prima dell’esecuzione, quindi non è stato inviato nulla.",
+        "withdrawn": "Non eseguito: {{target}}. Wisp l’ha ritirato prima dell’invio, quindi non è stato inviato nulla.",
+        "not_sent": "Non eseguito: {{target}}. Non è stato possibile recapitarlo, quindi non è stato inviato nulla."
       },
       "declined": "Rifiutato: {{target}}",
       "expired": "Non deciso in tempo: {{target}}",
@@ -1178,6 +1272,44 @@
         "did_not_hold": "Wisp ha eseguito questo: {{target}}. Non ha funzionato: il problema si è ripresentato.",
         "unknown": "Wisp ha eseguito questo: {{target}}. Breeze non ha potuto stabilire se ha funzionato.",
         "not_checked": "Wisp ha eseguito questo: {{target}}. Breeze non può verificare questo tipo di correzione."
+      },
+      "attempt": {
+        "inProgress": "Gestito da Wisp secondo il tuo criterio, in corso.",
+        "done": "Wisp l’ha fatto in autonomia secondo il tuo criterio: {{target}}.",
+        "restarted": {
+          "checking": "Wisp l’ha fatto in autonomia secondo il tuo criterio: {{target}}. Verifica in corso per capire se ha funzionato.",
+          "held": "Wisp l’ha fatto in autonomia secondo il tuo criterio: {{target}}. Ha funzionato.",
+          "did_not_hold": "Wisp l’ha fatto in autonomia secondo il tuo criterio: {{target}}. Non ha funzionato: il problema si è ripresentato.",
+          "unknown": "Wisp l’ha fatto in autonomia secondo il tuo criterio: {{target}}. Breeze non ha potuto stabilire se ha funzionato.",
+          "not_checked": "Wisp l’ha fatto in autonomia secondo il tuo criterio: {{target}}. Breeze non può verificare questo tipo di correzione."
+        },
+        "failed": "Wisp ha provato a farlo secondo il tuo criterio ed è fallito: {{target}}.",
+        "withdrawn": "Wisp non l’ha fatto: {{target}}. {{reason}}",
+        "notSent": "Wisp non l’ha fatto: {{target}}. Il dispositivo non era raggiungibile, quindi non è stato inviato nulla.",
+        "unconfirmed": "Wisp non ha potuto confermare se è stato eseguito: {{target}}. I riavvii non presidiati sono in pausa qui finché qualcuno non lo esamina.",
+        "why": {
+          "switchedOff": "L’azione in autonomia è stata disattivata prima che potesse essere inviato.",
+          "shape": "Non corrispondeva più a ciò che Wisp può fare in autonomia.",
+          "policy": "Il criterio dell’agente IA non lo consentiva al momento del controllo.",
+          "runStopped": "Il controllo che lo aveva proposto è stato interrotto.",
+          "runSlotUsed": "Wisp aveva già agito una volta per questo controllo.",
+          "kill": "L’interruttore di emergenza dell’IA era attivo.",
+          "wispOff": "Wisp era disattivato per questo partner.",
+          "agent": "L’agente IA è stato disattivato o modificato.",
+          "grant": "La tua delega a Wisp è cambiata.",
+          "standing": "Un’istruzione permanente dice di non farlo.",
+          "promotion": "L’autorizzazione di Wisp ad agire in autonomia qui era cambiata.",
+          "pausedHere": "I riavvii non presidiati qui sono in pausa finché qualcuno non esamina un tentativo precedente.",
+          "history": "Per un riavvio precedente di questo servizio non è ancora stato dimostrato che abbia funzionato.",
+          "repeat": "Wisp ha già agito su questo dispositivo nelle ultime 24 ore.",
+          "cap": "È stato raggiunto un limite a ciò che Wisp può fare in autonomia.",
+          "deviceUnreachable": "Il dispositivo non era raggiungibile.",
+          "observation": "Il servizio non risultava più fermo.",
+          "level": "Il livello di Wisp per questo controllo era inferiore ad agire.",
+          "finalCheck": "Un controllo finale prima dell’invio non è stato superato.",
+          "expired": "Il tempo concesso per l’invio è scaduto.",
+          "other": "Qualcosa è cambiato prima che potesse essere inviato."
+        }
       }
     },
     "review": {

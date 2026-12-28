@@ -28,6 +28,7 @@ vi.mock("../../lib/permissions", () => ({
 vi.mock("../../lib/authScope", () => ({
   loginPathWithNext: () => "/login?next=/integrations",
   getJwtClaims: () => ({ scope, orgId: null, partnerId: "partner-1" }),
+  useJwtClaims: () => ({ status: "resolved", claims: { scope, orgId: null, partnerId: "partner-1" } }),
 }));
 
 import AccountingConnectionPanel from "./AccountingConnectionPanel";
@@ -223,6 +224,9 @@ it('hides fee configuration with rollout off but retains ordinary settings and d
 
     render(<AccountingConnectionPanel provider="quickbooks" />);
     fireEvent.click(await screen.findByTestId("quickbooks-disconnect"));
+    expect(await screen.findByRole("dialog")).toHaveTextContent(/mappings/i);
+    expect(fetchWithAuthMock.mock.calls.some(([url]) => url === "/accounting/quickbooks/disconnect")).toBe(false);
+    fireEvent.click(screen.getByTestId("quickbooks-disconnect-confirm"));
 
     await waitFor(() =>
       expect(fetchWithAuth).toHaveBeenCalledWith(

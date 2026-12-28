@@ -16,6 +16,7 @@ import (
 // VerifyOptions tunes a VerifyIntegrity or TestRestore run. The zero value
 // is valid: no progress callback and no time budget.
 type VerifyOptions struct {
+	WorkRoot string // private helper state for verification staging
 	// Progress, when set, is called on the caller's goroutine each time a
 	// manifest entry finishes (verified, failed or skipped as content-less).
 	// done counts finished entries; total is the number of manifest entries.
@@ -248,7 +249,7 @@ func downloadStallWindow() time.Duration { return downloadTimeoutFloor }
 // those bytes when they arrived, and re-crediting them when the growth was
 // sampled, a window later, made a stall take about two windows to detect
 // (#6952). Destination size is not a byte count anyway: a ranged parallel
-// writer (Azure) can extend it past what has arrived. A provider that never
+// writer can extend it past what has arrived. A provider that never
 // reports is seen through growth alone, sampled only when the window is
 // about to expire and credited at the sample time, so it fails at most two
 // windows after its last byte and is never cut off early.
@@ -265,6 +266,7 @@ func downloadWithStallTimeout(ctx context.Context, provider providers.BackupProv
 	}
 	window := downloadStallWindow()
 
+	report, _ := ctx.Value(restoreByteProgress{}).(func(string, int64))
 	var received atomic.Int64
 	var lastProgress atomic.Int64 // UnixNano of the last observed progress
 	lastProgress.Store(downloadClock.Now().UnixNano())
@@ -273,6 +275,9 @@ func downloadWithStallTimeout(ctx context.Context, provider providers.BackupProv
 	defer cancel(nil)
 	fileCtx = providers.WithDownloadProgress(fileCtx, func(n int64) {
 		received.Add(n)
+		if report != nil && n > 0 {
+			report("downloading", n)
+		}
 		advanceProgress(&lastProgress, downloadClock.Now().UnixNano())
 	})
 
@@ -296,16 +301,20 @@ func downloadWithStallTimeout(ctx context.Context, provider providers.BackupProv
 			}
 			now := downloadClock.Now()
 			if size := localFileSize(localPath); size > maxSize {
+				growth := size - maxSize
 				maxSize = size
 				// A reporting provider's bytes were stamped by the callback
 				// when they landed; crediting growth again now would extend
 				// the deadline by up to a window past the last byte (#6952).
 				// received never resets within a download. That relies on
 				// every provider reporting its whole body to the progress
-				// callback (DownloadProgressWriter, or Azure's SDK progress
+				// callback (through DownloadProgressWriter or an SDK progress
 				// hook), so once one byte is reported, later bytes (including
 				// a fallback candidate's) are reported too.
 				if received.Load() == 0 {
+					if report != nil {
+						report("downloading", growth)
+					}
 					advanceProgress(&lastProgress, now.UnixNano())
 				}
 			}

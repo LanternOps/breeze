@@ -39,6 +39,7 @@ vi.mock('../db', () => ({
     select: vi.fn(),
     update: vi.fn(),
     insert: vi.fn(),
+    execute: vi.fn(),
   },
   withSystemDbAccessContext: undefined,
   withDbAccessContext: undefined,
@@ -54,7 +55,8 @@ vi.mock('../services/redis', () => ({
   isBullMQAvailable: vi.fn(() => true),
 }));
 
-vi.mock('../services/cronDue', () => ({
+vi.mock('../services/cronDue', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/cronDue')>()),
   isCronDue: vi.fn(),
 }));
 
@@ -73,9 +75,9 @@ vi.mock('./securityScanSweepPump', () => ({ pumpSweeps: (...a: unknown[]) => pum
 vi.mock('./workerObservability', () => ({ attachWorkerObservability: vi.fn() }));
 
 import { DelayedError } from 'bullmq';
-import { db } from '../db';
+import { db, runAfterDbContextCommit } from '../db';
 import { isCronDue } from '../services/cronDue';
-import { resolveAllSecurityScanScheduledDevices } from '../services/featureConfigResolver';
+import { resolveAllSecurityScanScheduledDevices, resolvePartnerTimezoneForOrg } from '../services/featureConfigResolver';
 import {
   buildSecurityScanPayload,
   enqueueSweepDispatches,
@@ -101,6 +103,11 @@ function chain(rows: unknown, onWhere?: (where: unknown) => void): any {
     return result;
   };
   return result;
+}
+
+/** Run the work the scheduler deferred until its transaction commits. */
+async function runCommittedWork(): Promise<void> {
+  for (const [, work] of vi.mocked(runAfterDbContextCommit).mock.calls) await (work as () => Promise<void>)();
 }
 
 const SCAN = '22222222-2222-4222-8222-222222222222';
@@ -214,6 +221,23 @@ describe('sweep pump wiring (#6263 W05)', () => {
     expect(addMock.mock.calls[0]![2]).toMatchObject({ jobId: `security-scan-${other}` });
   });
 
+  it('enqueueSweepDispatches reports the jobs it could not add, after trying every one', async () => {
+    getJobMock.mockResolvedValue(null);
+    const other = '44444444-4444-4444-8444-444444444444';
+    addMock.mockImplementation(async (_name: string, data: { scanId: string }) => {
+      if (data.scanId === SCAN) throw new Error('redis down');
+      return { id: 'ok' };
+    });
+    const failedJob = { type: 'dispatch-scan', scanId: SCAN, origin: 'manual' } as const;
+    const outcome = await enqueueSweepDispatches([
+      failedJob,
+      { type: 'dispatch-scan', scanId: other, origin: 'manual' },
+    ]);
+    expect(addMock).toHaveBeenCalledTimes(2);
+    expect(outcome).toEqual({ failed: [failedJob] });
+    addMock.mockReset();
+  });
+
   it('a pump-sweeps job runs on the wall clock, not its stored tickAt (repeat jobs reuse their data)', async () => {
     const { createSecurityScanWorker } = await import('./securityScanJobs');
     // The bullmq mock's Worker keeps the processor it was constructed with.
@@ -297,11 +321,73 @@ describe('schedule-policies repeatable tick evaluates cron on the wall clock (#1
     vi.setSystemTime(new Date('2026-09-18T02:00:30.000Z'));
     await expect(tick()).resolves.toEqual({ scheduledPolicies: 1, scansQueued: 1 });
     expect(vi.mocked(isCronDue).mock.calls[1]![2]).toEqual(new Date('2026-09-18T02:00:30.000Z'));
+    await runCommittedWork();
     expect(addBulkMock).toHaveBeenCalledWith([
       expect.objectContaining({
         data: expect.objectContaining({ origin: 'policy_scheduler', occurrenceIso: '2026-09-18T02:00:00.000Z' }),
       }),
     ]);
+  });
+});
+
+describe('schedule-policies tick skips a schedule that cannot be evaluated', () => {
+  const entry = (n: number) => ({
+    configPolicyId: `aaaaaaaa-aaaa-4aaa-8aaa-00000000000${n}`,
+    orgId: `org-${n}`,
+    partnerId: null,
+    settings: { ...SECURITY_SCAN_SETTINGS_DEFAULTS },
+    deviceIds: [`d${n}`],
+  });
+  let error: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-09-20T02:00:30.000Z'));
+    error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const actual = await vi.importActual<typeof import('../services/cronDue')>('../services/cronDue');
+    vi.mocked(isCronDue).mockImplementation(actual.isCronDue);
+    vi.mocked(resolveAllSecurityScanScheduledDevices).mockResolvedValue([entry(1), entry(2), entry(3)] as never);
+    // The policy's clock is its organization's partner time zone.
+    vi.mocked(resolvePartnerTimezoneForOrg).mockImplementation(async (orgId) => (orgId === 'org-2' ? 'Not/A_Zone' : 'UTC'));
+    addBulkMock.mockResolvedValue(undefined);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    error.mockRestore();
+    vi.mocked(isCronDue).mockReset();
+    vi.mocked(resolvePartnerTimezoneForOrg).mockReset();
+  });
+
+  it('runs a policy in UTC when the partner time zone is unknown, and names it once a day', async () => {
+    const { createSecurityScanWorker } = await import('./securityScanJobs');
+    const processor = (createSecurityScanWorker() as unknown as {
+      __processor: (job: unknown, token?: string) => Promise<unknown>;
+    }).__processor;
+    const tick = async () => {
+      const values = vi.fn((rows: Array<{ deviceId: string }>) => chain(rows.map((row) => ({ id: `scan-${row.deviceId}` }))));
+      vi.mocked(db.insert).mockReset().mockReturnValue({ values } as any);
+      const select = vi.mocked(db.select).mockReset();
+      for (const n of [1, 2, 3]) {
+        select
+          .mockReturnValueOnce(chain([{ id: `d${n}`, orgId: `org-${n}` }])) // device rows
+          .mockReturnValueOnce(chain([{ count: 0 }])) // getOrgQueuedScans
+          .mockReturnValueOnce(chain([])); // busy query
+      }
+      const result = await processor({ name: 'schedule-policies', data: { type: 'schedule-policies', scanAt: '2026-09-20T01:58:00.000Z' }, id: 'repeat:1' }, 'tok');
+      return { result, deviceIds: values.mock.calls.flatMap(([rows]) => rows.map((row) => row.deviceId)) };
+    };
+
+    expect(await tick()).toEqual({ result: { scheduledPolicies: 3, scansQueued: 3 }, deviceIds: ['d1', 'd2', 'd3'] });
+    await tick();
+
+    const lines = error.mock.calls.map((call: unknown) => JSON.stringify(call));
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain(entry(2).configPolicyId);
+    expect(lines[0]).toContain('security_scan_policy');
+    expect(lines[0]).toContain("the time zone in the partner's settings is not known (unknown_partner_time_zone); the schedule runs in UTC");
+    expect(lines[0]).not.toContain('Not/A_Zone');
   });
 });
 
@@ -374,6 +460,7 @@ describe('scheduled scans leave macOS out until #10375 closes', () => {
     ).resolves.toBe(2);
 
     expect(insertedDeviceIds()).toEqual(['d-win', 'd-lin']);
+    await runCommittedWork();
     expect(addBulkMock.mock.calls[0]![0]).toHaveLength(2);
   });
 
@@ -515,6 +602,7 @@ describe('schedulePolicyScans', () => {
     const created = await schedulePolicyScans(entry as any, new Date('2026-09-18T02:00:00Z'));
 
     expect(created).toBe(2);
+    await (vi.mocked(runAfterDbContextCommit).mock.calls[0]![1] as () => Promise<void>)();
     expect(insertValuesMock).toHaveBeenCalledWith([
       expect.objectContaining({ deviceId: 'd1', orgId: 'org-of-d1', initiatedBy: null }),
       expect.objectContaining({ deviceId: 'd2', orgId: 'org-of-d2', initiatedBy: null }),
@@ -529,6 +617,47 @@ describe('schedulePolicyScans', () => {
         data: expect.objectContaining({ origin: 'policy_scheduler', occurrenceIso: '2026-09-18T02:00:00.000Z' }),
       }),
     ]);
+  });
+
+  it('adds the dispatch jobs only after the scheduler transaction commits, and every row carries a queue expiry', async () => {
+    const insertValuesMock = vi.fn().mockReturnValue(chain([{ id: 'scan-d1' }]));
+    vi.mocked(db.insert).mockReturnValue({ values: insertValuesMock } as any);
+    vi.mocked(db.select)
+      .mockReturnValueOnce(chain([{ id: 'd1', orgId: 'org-1' }]))
+      .mockReturnValueOnce(chain([{ count: 0 }]))
+      .mockReturnValueOnce(chain([]));
+    const now = new Date('2026-09-18T02:00:00Z');
+
+    expect(await schedulePolicyScans({ ...entry, deviceIds: ['d1'] } as any, now)).toBe(1);
+
+    // Nothing reaches Redis while the rows are uncommitted.
+    expect(addBulkMock).not.toHaveBeenCalled();
+    expect(runAfterDbContextCommit).toHaveBeenCalledTimes(1);
+    const [row] = insertValuesMock.mock.calls[0]![0] as Array<{ queueExpiresAt: Date }>;
+    expect(row!.queueExpiresAt).toEqual(new Date(now.getTime() + 24 * 60 * 60_000));
+
+    const work = vi.mocked(runAfterDbContextCommit).mock.calls[0]![1] as () => Promise<void>;
+    await work();
+    expect(addBulkMock).toHaveBeenCalledWith([
+      expect.objectContaining({ name: 'dispatch-scan', opts: expect.objectContaining({ jobId: 'security-scan-scan-d1' }) }),
+    ]);
+  });
+
+  it('a failed post-commit add is reported, not thrown: the pump re-admits rows that carry a queue expiry', async () => {
+    const insertValuesMock = vi.fn().mockReturnValue(chain([{ id: 'scan-d1' }]));
+    vi.mocked(db.insert).mockReturnValue({ values: insertValuesMock } as any);
+    vi.mocked(db.select)
+      .mockReturnValueOnce(chain([{ id: 'd1', orgId: 'org-1' }]))
+      .mockReturnValueOnce(chain([{ count: 0 }]))
+      .mockReturnValueOnce(chain([]));
+    addBulkMock.mockRejectedValueOnce(new Error('redis down'));
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    await schedulePolicyScans({ ...entry, deviceIds: ['d1'] } as any, new Date('2026-09-18T02:00:00Z'));
+    const work = vi.mocked(runAfterDbContextCommit).mock.calls[0]![1] as () => Promise<void>;
+    await expect(work()).resolves.toBeUndefined();
+    expect(errorSpy).toHaveBeenCalled();
+    errorSpy.mockRestore();
   });
 
   it('skips a device that already has a queued or running scan', async () => {

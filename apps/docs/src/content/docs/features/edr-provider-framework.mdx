@@ -4,6 +4,9 @@ description: Connect additional EDR products to Breeze through a common framewor
 ---
 
 import { Steps, Aside } from '@astrojs/starlight/components';
+import BetaNote from '../../../components/BetaNote.astro';
+
+<BetaNote feature="edr_framework" />
 
 The EDR provider framework is a common way for Breeze to connect to Endpoint Detection and Response products. A provider supplies the vendor-specific parts (credentials, tenant and endpoint discovery, detections); Breeze supplies the shared parts: tenant-to-organization mapping, endpoint-to-device linking, the incidents feed, the device page section, alerts, and the customer portal summary.
 
@@ -24,7 +27,7 @@ Huntress and SentinelOne keep their own dedicated integrations; see [EDR Integra
 
 <Steps>
 1. Set your scope selector to **All orgs**. Connections are partner-level and require a partner admin with all-organization access.
-2. Go to **Integrations**, open the **Security** tab, and select **EDR providers**.
+2. Go to **Settings → Integrations**, open the **Security** tab, and select **EDR providers**.
 3. Choose the provider and give the connection a name.
 4. Fill in the credential fields. The fields come from the provider, so they differ per product. Secret values are encrypted at rest and are never shown again after saving.
 5. Enter the **Access URL** if the provider asks for one.
@@ -108,4 +111,4 @@ The portal flag `enableEdrVisibility` controls whether an organization's portal 
 
 When on, customers see a generic **Managed endpoint protection** status and threat counts from connected providers. Vendor and product names are never shown in the portal.
 
-To change it, open **Settings → Organizations**, choose the organization, open the **Customer Portal** tab, and toggle **Endpoint protection (EDR)**. See [Customer Portal](/features/portal/) for the full visibility list.
+To change it, open **Organizations**, choose the organization, select **Settings**, open the **Customer Portal** tab, and toggle **Endpoint protection (EDR)**. See [Customer Portal](/features/portal/) for the full visibility list.

@@ -17,6 +17,7 @@ const RESTORE_COMMAND_ID = '22222222-2222-4222-8222-222222222222';
 const queueCommandForExecutionMock = vi.fn();
 
 // Mock all services
+vi.mock('../services/unassignedPool/protectedOrg', () => ({ managedOrgRefusal: vi.fn(async () => null) }));
 vi.mock('../services', () => ({}));
 
 vi.mock('../services/auditEvents', () => ({
@@ -98,19 +99,8 @@ vi.mock('../db/schema', async () => {
     providerConfig: 'backup_configs.provider_config',
     name: 'backup_configs.name',
   },
-  backupJobs: {
-    id: 'backup_jobs.id',
-    orgId: 'backup_jobs.org_id',
-    deviceId: 'backup_jobs.device_id',
-    configId: 'backup_jobs.config_id',
-    status: 'backup_jobs.status',
-    type: 'backup_jobs.type',
-    createdAt: 'backup_jobs.created_at',
-    startedAt: 'backup_jobs.started_at',
-    completedAt: 'backup_jobs.completed_at',
-    totalSize: 'backup_jobs.total_size',
-    errorCount: 'backup_jobs.error_count',
-  },
+  // The real table: the job column list is built with getTableColumns.
+  backupJobs: actual.backupJobs,
   backupSnapshots: {
     id: 'backup_snapshots.id',
     orgId: 'backup_snapshots.org_id',

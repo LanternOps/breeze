@@ -18,6 +18,7 @@ import {
 } from '../../db/schema';
 import { prettySecurityProvider } from '../securityComplianceReportProducts';
 import { getSecurityPostureTrend } from '../securityPosture';
+import { effectivePatchSeverityFor } from '../patchSeverityOverlay';
 import { edrEndpointLinkedSql, edrEndpointProtectedSql, isEdrVisibilityEnabled } from './edrVisibility';
 import { PORTAL_EDR_LABEL, classifyDeviceProtection } from './protection';
 import { vulnerabilitySeverityForFindings } from './vulnerabilityCatalog';
@@ -191,6 +192,7 @@ export async function securityOverview(
     await Promise.all([
       getSecurityPostureTrend({ orgId, days }),
       db.select({
+        status: securityThreats.status,
         detectedAt: securityThreats.detectedAt,
         resolvedAt: securityThreats.resolvedAt,
       }).from(securityThreats).where(and(
@@ -273,7 +275,9 @@ export async function securityOverview(
       }
     }
   };
-  addEvents('native', nativeRows);
+  // A restore stores 'allowed' and sets resolved_at, but the file is back on the
+  // device: found, not cleared.
+  addEvents('native', nativeRows.map((row) => (row.status === 'allowed' ? { ...row, resolvedAt: null } : row)));
   addEvents('sentinelOne', s1Rows);
   addEvents('huntress', huntressRows);
   if (edrVisible) addEvents('edr', edrRows);
@@ -411,7 +415,7 @@ export async function securityDevicesPage(
         where dp.org_id = ${orgId}
           and dp.device_id = ${devices.id}
           and dp.status = 'pending'
-          and p.severity = 'critical'
+          and ${effectivePatchSeverityFor(sql`p.source`, sql`p.severity`, sql`dp.reported_severity`)} = 'critical'
       )`,
     })
       .from(devices)

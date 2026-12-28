@@ -8,18 +8,24 @@ import { getActiveOrgTenant } from '../tenantStatus';
 import { policyDecideEnabled } from '../../config/env';
 import { validateAuthorizationKeys } from './policyDecidable';
 import { buildAuthContextForIntent } from './actorContext';
+import { releaseActionTakesPartnerAxis } from './partnerAxisReleaseActions';
 import { isMcpOriginIntent } from '../mcpIntentEligibility';
-import { checkAgentReleaseAuthority } from './agentReleaseAuthority';
+import {
+  checkAgentReleaseAuthority,
+  checkWispUnattendedReleaseAuthority,
+  type WispUnattendedReleaseCheck,
+} from './agentReleaseAuthority';
 import { checkFlowReleaseAuthority } from '../flows/releaseAuthority';
 import { isFlowToolName } from '../flows/toolNames';
 import { isFlowBuiltinIntent } from '../flows/builtins/intentKind';
 import { flowBuiltinTierFor } from '@breeze/shared';
 import { isOrgWideGovernanceIntent } from './orgWideGovernanceTools';
-import { APPROVER_SCOPE_REQUIRED, APPROVER_SCOPE_REQUIRED_MESSAGE, mayHavePartnerWideEffect } from './partnerWideEffect';
+import { APPROVER_SCOPE_REQUIRED, approverRefusal, isPartnerSideAction, mayHavePartnerWideEffect } from './partnerWideEffect';
 import { canMutateOrgWideGovernance, SITE_CEILING_WRITE_DENIED_MESSAGE } from '../siteCeilingAccess';
 import { IntentScopeLostError } from './intentTargetScope';
 import { canonicalizeArguments, computeArgumentDigest } from './canonicalize';
 import { revalidateScriptReviewerEvidence } from './scriptReviewerAutonomy';
+import { refuseForeignTargetRelease } from './intentTargetRelease';
 import { checkSweepScheduleBrake } from '../aiAgents/sweepActMode';
 import { captureException } from '../sentry';
 import {
@@ -56,10 +62,10 @@ import { CALLER_VERIFICATION_REQUIRED_CODE } from '../callerVerification/refusal
  * sessions since #3087, is narrowed to the session/device org, whereas
  * `session.auth` stays the raw login context) — but only AFTER this returns
  * ok, i.e. only once the requester's CURRENT authorization has been
- * re-proven. The rebuilt `auth` and `session.toolAuth` describe the same
- * user + org (accessibleOrgIds === [intent.orgId] === session.orgId), so
- * they are interchangeable for tenant scope; the difference is only that
- * this one reflects live DB state.
+ * re-proven. The two describe the same user, not the same reach: the rebuilt
+ * `auth` is cut to the intent's org, while a partner session's `toolAuth` may
+ * reach several. That is why the target's org is compared here
+ * (`refuseForeignTargetRelease`) and not left to the handler's own reach.
  *
  * Every failure carries the same `errorCode` the worker has always CASed
  * `executing -> failed` with, so audit/metrics semantics are unchanged.
@@ -247,17 +253,18 @@ function isSystemDecided(intent: ActionIntent): boolean {
  * error leaves it to the stale-executing reaper's generic `execution_lost`. A failed
  * read refuses under its own code, so nobody reads it as the approver lacking authority.
  */
-async function refusePartnerWideRelease(
+async function refuseApproverRelease(
   intent: ActionIntent,
 ): Promise<{ ok: false; errorCode: string; details: Record<string, unknown> } | null> {
-  const refusal = { ok: false as const, errorCode: APPROVER_SCOPE_REQUIRED, details: { reason: APPROVER_SCOPE_REQUIRED_MESSAGE } };
   try {
-    const { intentRequiresPartnerAxisApprover, isPartnerAxisApprover } = await import('./partnerAxisApprover');
-    if (!(await intentRequiresPartnerAxisApprover(intent))) return null;
-    if (!intent.decidedByUserId) return refusal;
-    return (await isPartnerAxisApprover(intent.decidedByUserId, intent.orgId)) ? null : refusal;
+    const { isApproverInAudience, resolveApproverAudience } = await import('./partnerAxisApprover');
+    const audience = await resolveApproverAudience(intent);
+    if (!audience) return null;
+    if (intent.decidedByUserId && await isApproverInAudience(audience, intent.decidedByUserId, intent)) return null;
+    const { error, message } = approverRefusal(audience);
+    return { ok: false, errorCode: error, details: { reason: message } };
   } catch (error) {
-    console.error('[revalidateRelease] could not verify a partner-axis approver; refusing the release', error);
+    console.error('[revalidateRelease] could not verify the approver; refusing the release', error);
     captureException(error instanceof Error ? error : new Error(String(error)));
     return {
       ok: false,
@@ -591,11 +598,19 @@ async function revalidateApprovedIntentCore(
     return { ok: false, errorCode: 'org_inactive' };
   }
 
-  // (d') Approver scope on a partner-wide intent: the release-time twin of the decide
-  // gate. Placed before every origin's return below, so no origin skips it.
-  if (mayHavePartnerWideEffect(intent.actionName, intent.arguments)) {
-    const refused = await refusePartnerWideRelease(intent);
+  // (d') Who the second person had to be: the release-time twin of the decide gate.
+  // Placed before every origin's return below, so no origin skips it.
+  if (mayHavePartnerWideEffect(intent.actionName, intent.arguments) || isPartnerSideAction(intent.actionName, intent.arguments)) {
+    const refused = await refuseApproverRelease(intent);
     if (refused) return refused;
+  }
+
+  // (d'') What the action names is still in the org whose people approved it. Before every
+  // origin's return below, so no origin skips it. An external tool, an invoked flow and a
+  // flow built-in have no registry entry: their own bindings are revalidated above.
+  if (!isInvokedFlow && !isExternalTool && !isFlowBuiltinIntent(intent)) {
+    const foreign = await refuseForeignTargetRelease(intent);
+    if (foreign) return foreign;
   }
 
   // (e) Authority re-check. For an AGENT-originated intent there is no user
@@ -695,7 +710,18 @@ async function revalidateApprovedIntentCore(
     }
     return revalidateExternalToolForActor(intent, auth);
   }
-  const permissionDenial = await checkToolPermission(intent.actionName, intent.arguments, auth);
+  // A release that takes the partner axis rebuilt the actor from an uncached
+  // permission read (actorContext.ts); its tool RBAC check reads the same fresh
+  // state, so a grant removed in the last few minutes is not honoured from a
+  // stale per-process cache entry. The fresh read also refreshes that entry.
+  // Loaded on demand, like the approver check: every other release keeps its
+  // import graph.
+  const permissionDenial = releaseActionTakesPartnerAxis(intent.actionName, intent.arguments)
+    ? await (await import('../permissions')).runWithUncachedPermissionsFor(
+      auth.user.id,
+      () => checkToolPermission(intent.actionName, intent.arguments, auth),
+    )
+    : await checkToolPermission(intent.actionName, intent.arguments, auth);
   if (permissionDenial) {
     return { ok: false, errorCode: 'rbac_denied', details: { reason: permissionDenial } };
   }
@@ -785,4 +811,61 @@ async function revalidatePlanApprovedChild(intent: ActionIntent): Promise<Intent
     return { ok: false, errorCode: 'tool_not_in_agent_allowlist', details: { reason: ceiling.detail } };
   }
   return null;
+}
+
+/**
+ * #12956 W03b (plan D5 step 4): the release checks for an UNATTENDED Wisp
+ * restart, run on the claim's held system transaction with the consent the
+ * eligibility function returned on that same transaction.
+ *
+ * The same checks as `revalidateApprovedIntentForRelease` takes for a
+ * policy-decided agent intent, in the same order: the decision's provenance
+ * and its registry entry (`checkPolicyDecisionEvidence`, which also re-reads
+ * the policy-decide switch), the digest recomputed from the stored arguments,
+ * the live tier, the org still active, and the agent's authority on the
+ * snapshot and current policy (`checkWispUnattendedReleaseAuthority`). Not
+ * used: the user actor rebuild (an agent intent never consults user RBAC; the
+ * grantor's permission is the grant-ceiling check) and every lane that cannot
+ * be a Wisp restart (MCP, flow, external tool, plan child, sweep brake).
+ *
+ * Every read joins the ambient system context; nothing opens its own context
+ * or reads a cache. A refusal names its `release:*` reason.
+ */
+export async function revalidateWispUnattendedRelease(
+  intent: ActionIntent,
+  consent: { orgId: string; runId: string; agentId: string; deviceId: string; grantId: string; grantRevisionId: string },
+  killRow: { killed: boolean; epoch: number | string | bigint },
+): Promise<WispUnattendedReleaseCheck> {
+  if (
+    intent.decidedVia !== 'policy'
+    || intent.policyDecisionState !== 'authorized'
+    || !intent.requestingAgentRunId
+    || consent.orgId !== intent.orgId
+  ) {
+    return { ok: false, reason: 'release:other', errorCode: 'policy_authorization_revoked', details: { reason: 'not a policy-decided Wisp row' } };
+  }
+  const evidence = checkPolicyDecisionEvidence(intent);
+  if (!evidence.ok) {
+    const registry = !!evidence.details && 'key' in evidence.details;
+    return { ok: false, reason: registry ? 'release:registry' : 'release:other', errorCode: evidence.errorCode, details: evidence.details };
+  }
+  const recomputed = computeArgumentDigest(canonicalizeArguments(intent.arguments as Record<string, unknown>));
+  if (recomputed !== intent.argumentDigest) {
+    return { ok: false, reason: 'release:digest', errorCode: 'digest_mismatch' };
+  }
+  const currentTier = getToolTier(intent.actionName);
+  if (currentTier === undefined || currentTier > intent.riskTier) {
+    return {
+      ok: false,
+      reason: 'release:tier',
+      errorCode: 'tier_escalated',
+      details: { currentTier: currentTier ?? null, intentRiskTier: intent.riskTier },
+    };
+  }
+  const activeOrg = await getActiveOrgTenant(intent.orgId);
+  if (!activeOrg) return { ok: false, reason: 'release:other', errorCode: 'org_inactive' };
+  if (mayHavePartnerWideEffect(intent.actionName, intent.arguments)) {
+    return { ok: false, reason: 'release:other', errorCode: APPROVER_SCOPE_REQUIRED };
+  }
+  return checkWispUnattendedReleaseAuthority(intent, consent, killRow);
 }

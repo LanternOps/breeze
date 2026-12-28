@@ -1,4 +1,4 @@
-import { AI_AGENT_RUN_STATUSES, utf8MaxBytes, WISP_PROMOTION_LANES } from '@breeze/shared';
+import { AI_AGENT_RUN_STATUSES, TICKET_REPLY_CLASSES, softwarePolicyRuleSchema, utf8MaxBytes, WISP_PROMOTION_LANES } from '@breeze/shared';
 import { EXPORT_DATASETS } from './aiToolsExportDatasetNames';
 /**
  * AI Tool Input Schemas
@@ -51,6 +51,7 @@ import {
 import { WORKLOAD_RUNTIMES, WORKLOAD_STATES, ACTOR_TYPES, assignPolicySchema, AI_AGENT_ACTING_KINDS, INVOICE_STATUSES, QUOTE_ACCEPT_ON_BEHALF_METHODS, currencyCodeSchema, monitorKindSchema, ticketLinkTypeSchema, ticketTypeSchema } from '@breeze/shared';
 import {
   backupProfileSelectionsSchema,
+  onlyRetryablePatternCheckIssues,
   proposeScriptInputSchema,
   ringAutoApproveSchema,
   ringAppRulesSchema,
@@ -61,6 +62,7 @@ import {
   SYSTEM_CLEANUP_ACTION_IDS,
 } from '@breeze/shared/validators';
 import { aiRunContextInputShape } from './scriptRunRequest';
+import { ticketReplyIntentSchema } from './ticketReply/replyIntentSchema';
 import { findUnknownInputKeys, formatUnknownKeyFinding, unknownKeysCovered } from './aiToolUnknownKeys';
 import { SPECIALIST_KINDS, type SpecialistKind } from './wisp/specialistPolicy';
 import { keysetZodShape, pageZodShape } from './aiToolPagination';
@@ -158,7 +160,7 @@ export const deliveryToolShape = {
   severity: z.enum(['critical','high','medium','low','info']).optional(), kind: monitorKindSchema.optional(),
   siteId: uuid.optional(), monitorId: uuid.optional(), data: z.record(z.string(), z.unknown()).optional(),
 };
-const routingSource = z.enum(['portal', 'email', 'alert', 'manual', 'api', 'ai']);
+const routingSource = z.enum(['portal', 'email', 'alert', 'manual', 'api', 'ai', 'assist']);
 const routingPriority = z.enum(['low', 'normal', 'high', 'urgent']);
 /**
  * ioc_hunt (#6263 W05, #6268): one flat shape over seven actions; the
@@ -555,11 +557,16 @@ export const wispSpecialistRequestSchema = z.strictObject({
   pinnedDigest: z.string().regex(/^[0-9a-f]{64}$/).optional(),
 });
 
+// AI-run helpdesk loop W06 (#4176): the ticket_ai_reply carrier's arguments.
+export { ticketReplyIntentSchema };
+
 // Tool schemas
 export const toolInputSchemas: Record<string, z.ZodType> = {
   // Wisp W07 specialists.
   launch_specialist: launchSpecialistInputSchema,
   wisp_specialist_request: wispSpecialistRequestSchema,
+  // AI-run helpdesk loop W06: the human-only reply approval carrier.
+  ticket_ai_reply: ticketReplyIntentSchema,
   // Wisp W03 memory (services/wisp/memoryTools.ts).
   recall: z.object(recallShape),
   remember: rememberInputSchema,
@@ -884,6 +891,10 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
     ...pageZodShape(18, 100),
     // draft (P2-4): which ticket_drafts kind this proposal is.
     kind: z.enum(['reply', 'resolution_note']).optional(),
+    // draft (W01, #4176): what a reply draft does. The triage finisher passes
+    // the proposal's class through (already coerced to the closed list);
+    // a missing one stores 'other'. Ignored on a resolution note.
+    replyClass: z.enum(TICKET_REPLY_CLASSES).optional(),
     isPublic: z.boolean().optional(),
     pendingReason: z.string().max(500).optional(),
     timeEntryId: uuid.optional(),
@@ -1797,7 +1808,10 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
     // #9853: delete only — bypass the agent trash. The handler refuses it on
     // any other action and on agents below the cleanupGuard version gate.
     permanent: z.boolean().optional(),
-  }),
+  }).refine(
+    (data) => data.action !== 'rename' || data.newPath !== undefined,
+    { message: 'newPath (the full new path) is required for rename', path: ['newPath'] }
+  ),
 
   analyze_disk_usage: z.object({
     deviceId: uuid,
@@ -2028,6 +2042,8 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
     baselineId: uuid.optional(),
     baselineResultId: uuid.optional(),
     checkIds: z.array(z.string().min(1).max(120)).min(1).max(100),
+    // `rollback` is offered nowhere; it stays valid here so that an approval filed
+    // earlier ends in the handler's refusal, not in a schema error (#15501).
     action: z.enum(['apply', 'rollback']).default('apply'),
     reason: z.string().max(1000).optional(),
   }),
@@ -2047,14 +2063,8 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
     name: z.string().min(1).max(200).optional(),
     description: z.string().max(4000).optional(),
     mode: z.enum(['allowlist', 'blocklist', 'audit']).optional(),
-    software: z.array(z.object({
-      name: z.string().min(1).max(500),
-      vendor: z.string().max(200).optional(),
-      minVersion: z.string().max(100).optional(),
-      maxVersion: z.string().max(100).optional(),
-      catalogId: uuid.optional(),
-      reason: z.string().max(1000).optional(),
-    })).max(1000).optional(),
+    // One software rule schema for the route and this tool (#7947).
+    software: z.array(softwarePolicyRuleSchema).max(1000).optional(),
     allowUnknown: z.boolean().optional(),
     targetType: z.enum(['organization', 'site', 'device_group', 'devices']).optional(),
     targetIds: z.array(uuid).max(1000).optional(),
@@ -2066,7 +2076,7 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
       notifyUser: z.boolean().optional(),
       gracePeriod: z.number().int().min(0).max(24 * 90).optional(), // hours; max 90 days
       cooldownMinutes: z.number().int().min(1).max(24 * 90 * 60).optional(),
-      maintenanceWindowOnly: z.boolean().optional(),
+      maintenanceWindowOnly: z.boolean().optional(), // accepted for compatibility; does nothing and is not offered (#8959 OD-4)
     }).optional(),
     limit: z.number().int().min(1).max(200).optional(),
   }).refine(
@@ -2201,7 +2211,7 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
   list_ticket_routing_rules: z.object({ orgId: uuid.optional(), limit: z.number().int().min(0).max(200).optional() }),
   test_ticket_routing_rule: z.object({
     orgId: uuid,
-    source: z.enum(['portal', 'email', 'alert', 'manual', 'api', 'ai']),
+    source: z.enum(['portal', 'email', 'alert', 'manual', 'api', 'ai', 'assist']),
     subject: z.string().min(1).max(255),
     requesterEmail: z.string().max(320).nullable(),
     categoryId: uuid.optional(),
@@ -2568,20 +2578,6 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
     { message: 'name, type, and config are required for create' },
   ),
 
-  manage_saved_filters: z.object({
-    action: z.enum(['list', 'get', 'create', 'delete']),
-    filterId: uuid.optional(),
-    name: z.string().min(1).max(255).optional(),
-    description: z.string().max(2000).optional(),
-    conditions: z.record(z.string(), z.unknown()).optional(),
-  }).refine(
-    (d) => !['get', 'delete'].includes(d.action) || !!d.filterId,
-    { message: 'filterId is required for get/delete actions' },
-  ).refine(
-    (d) => d.action !== 'create' || (!!d.name && !!d.conditions),
-    { message: 'name and conditions are required for create' },
-  ),
-
   query_custom_fields: z.object({
     action: z.enum(['list_definitions', 'get_device_values']),
     deviceId: uuid.optional(),
@@ -2651,6 +2647,8 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
     autoApprove: ringAutoApproveSchema.optional(),
     appRules: ringAppRulesSchema.optional(),
     featureUpdates: ringFeatureUpdatesSchema.optional(),
+    holdFailingVersions: z.boolean().optional(),
+    restorePreviousOnMissing: z.boolean().optional(),
     enabled: z.boolean().optional(),
     limit: z.number().int().min(1).max(100).optional(),
   }),
@@ -2789,14 +2787,10 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
     description: z.string().max(4000).optional(),
     mode: z.enum(['allowlist', 'blocklist', 'audit']).optional(),
     rules: z.object({
-      software: z.array(z.object({
-        name: z.string().min(1).max(500),
-        vendor: z.string().max(200).optional(),
-        minVersion: z.string().max(100).optional(),
-        maxVersion: z.string().max(100).optional(),
-        catalogId: uuid.optional(),
-        reason: z.string().max(1000).optional(),
-      })).max(1000).optional(),
+      // #7947: the one software rule schema, so a rules replacement can keep
+      // permittedOnly / literalName (the handler refuses a mode-only key under
+      // another mode).
+      software: z.array(softwarePolicyRuleSchema).max(1000).optional(),
       allowUnknown: z.boolean().optional(),
     }).optional(),
     enforceMode: z.boolean().optional(),
@@ -2805,7 +2799,7 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
       notifyUser: z.boolean().optional(),
       gracePeriod: z.number().int().min(0).max(2160).optional(),
       cooldownMinutes: z.number().int().min(1).max(129600).optional(),
-      maintenanceWindowOnly: z.boolean().optional(),
+      maintenanceWindowOnly: z.boolean().optional(), // accepted for compatibility; does nothing and is not offered (#8959 OD-4)
     }).optional(),
     isActive: z.boolean().optional(),
     limit: z.number().int().min(1).max(100).optional(),
@@ -2850,6 +2844,9 @@ export const toolInputSchemas: Record<string, z.ZodType> = {
   ...m365ToolSchemas,
 };
 
+/** The answer for an input refused only because pattern checks were busy (retryable). */
+export const PATTERN_CHECK_BUSY_MESSAGE = 'Pattern checks are busy. Try again in a moment with the same input.';
+
 /**
  * Validate tool input against the registered schema.
  * Returns { success: true } if valid, or { success: false, error } with details.
@@ -2882,6 +2879,12 @@ export function validateToolInput(
     ? []
     : result.error.issues.filter((i) => !(i.code === 'unrecognized_keys' && unknownKeysCovered(unknown, i.path, i.keys)));
 
+  // A pattern check refused only because the shared per-turn probe budget was
+  // spent says nothing about the input: the same call can pass in a moment.
+  if (unknown.length === 0 && onlyRetryablePatternCheckIssues(zodIssues)) {
+    return { success: false, error: PATTERN_CHECK_BUSY_MESSAGE };
+  }
+
   // Object-level refinements (e.g. "install requires patchIds and deviceIds")
   // carry an empty `path`, so prefixing every message with `${path}: ` yields a
   // dangling `: message` and, once joined onto the banner, a doubled colon
@@ -2894,4 +2897,20 @@ export function validateToolInput(
     }),
   ].join('; ');
   return { success: false, error: `Invalid input: ${issues}` };
+}
+
+/**
+ * The input refusal for a call about to be filed as an approval, or null.
+ * #9854 (chat) and #14490 (background agent runs): a call this check refuses
+ * can never run, because `executeTool` applies the same `validateToolInput`
+ * when the approved action is released, so it must not be put to a human.
+ *
+ * A tool with no registered schema returns null: tenant (BYO MCP), extension,
+ * flow and session-aware (Microsoft 365, Google Workspace) tools validate on
+ * their own path, as in chat. Release keeps its own check either way.
+ */
+export function preApprovalToolInputRefusal(toolName: string, input: Record<string, unknown>): string | null {
+  if (!Object.hasOwn(toolInputSchemas, toolName)) return null;
+  const validation = validateToolInput(toolName, input);
+  return validation.success ? null : validation.error;
 }

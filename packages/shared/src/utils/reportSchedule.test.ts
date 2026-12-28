@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { formatNextOccurrence, isDue, lastOccurrenceKey, nextOccurrence, normalizeScheduleConfig } from './reportSchedule';
+import { formatNextOccurrence, isDue, lastOccurrenceKey, nextOccurrence, normalizeScheduleConfig, wallClockIn } from './reportSchedule';
 
 describe('lastOccurrenceKey', () => {
   it('daily: before today\'s time uses yesterday', () => {
@@ -108,6 +108,59 @@ describe('normalizeScheduleConfig', () => {
           }
         }
       }
+    }
+  });
+});
+
+describe('wallClockIn', () => {
+  it('reads an unknown zone as UTC, and says when the instant is no date', () => {
+    const at = new Date('2026-07-01T14:00:00Z');
+    expect(wallClockIn(at, 'Not/A_Zone')).toEqual(wallClockIn(at, 'UTC'));
+    for (const zone of ['UTC', 'Europe/Berlin', 'Not/A_Zone']) {
+      expect(() => wallClockIn(new Date(Number.NaN), zone)).toThrow('Invalid time value');
+    }
+  });
+});
+
+describe('a stored schedule whose values have another type', () => {
+  const now = new Date('2026-07-01T14:00:00Z'); // Wednesday UTC
+  // What JSON can hold in place of a string.
+  const OTHER: unknown[][] = [5, 1e300, true, false, null, [], ['x', 'y'], {}, { toString: 1, valueOf: 1 }].map((value) => [value]);
+  const stored = (cfg: Record<string, unknown>) => cfg as Parameters<typeof lastOccurrenceKey>[2];
+  const all = (cadence: 'daily' | 'weekly' | 'monthly', cfg: Record<string, unknown>) => ({
+    last: lastOccurrenceKey(now, cadence, stored(cfg), 'UTC'),
+    next: nextOccurrence(now, cadence, stored(cfg), 'UTC'),
+    normal: normalizeScheduleConfig(cadence, stored(cfg)),
+  });
+
+  it.each(OTHER)('day %j is monday, the default', (day) => {
+    expect(all('weekly', { time: '09:00', day })).toEqual(all('weekly', { time: '09:00', day: 'monday' }));
+  });
+
+  it.each(['someday', 'constructor', '__proto__'])('day %j is monday, the default', (day) => {
+    expect(all('weekly', { time: '09:00', day })).toEqual(all('weekly', { time: '09:00', day: 'monday' }));
+  });
+
+  it.each(OTHER)('time %j is 09:00, the default', (time) => {
+    for (const cadence of ['daily', 'weekly', 'monthly'] as const) {
+      expect(all(cadence, { time })).toEqual(all(cadence, { time: '09:00' }));
+    }
+  });
+
+  it.each<[unknown]>([[{}], [{ toString: 1, valueOf: 1 }], [['x', 'y']], [[]], [null], [false], ['x']])('date %j is the 1st, the default', (date) => {
+    expect(all('monthly', { time: '09:00', date })).toEqual(all('monthly', { time: '09:00', date: '1' }));
+  });
+
+  it('a value that is read today is read the same: a numeric date, one inside a list, a time inside a list', () => {
+    expect(all('monthly', { time: '09:00', date: 15 })).toEqual(all('monthly', { time: '09:00', date: '15' }));
+    expect(all('monthly', { time: '09:00', date: [15] })).toEqual(all('monthly', { time: '09:00', date: '15' }));
+    expect(all('monthly', { time: '09:00', date: 99 })).toEqual(all('monthly', { time: '09:00', date: '31' }));
+    expect(all('daily', { time: ['16:30'] })).toEqual(all('daily', { time: '16:30' }));
+  });
+
+  it.each<[unknown]>([[null], [5], ['text'], [true], [[]]])('a schedule that is %j has the defaults', (cfg) => {
+    for (const cadence of ['daily', 'weekly', 'monthly'] as const) {
+      expect(all(cadence, cfg as never)).toEqual(all(cadence, {}));
     }
   });
 });

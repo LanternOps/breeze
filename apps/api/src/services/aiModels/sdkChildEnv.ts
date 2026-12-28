@@ -11,6 +11,7 @@ import { lstat, mkdir, mkdtemp, readdir } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { isRecognizedSelfHostSignal } from '../../config/env';
+import { isTranscriptDirShared } from '../../config/sharedStorage';
 import type { ResolvedLlmEndpoint, UsableLlmConfig } from '../llm/llmConfigResolver';
 import { PLATFORM_LLM_CREDENTIAL_ENV_KEYS } from '../llm/llmAvailability';
 import { SDK_CHILD_HOST_CONTEXT_GUARDS } from '../llm/sdkChildEnvGuards';
@@ -64,6 +65,14 @@ const SDK_CHILD_ENV_PROXY_KEYS = new Set<string>([
   'no_proxy',
 ]);
 
+/**
+ * The transcript directory, only when it is declared shared (#14253): another
+ * API process then resumes and sweeps the transcripts the child writes there.
+ */
+function transcriptDirEnv(source: NodeJS.ProcessEnv): Record<string, string> {
+  return isTranscriptDirShared(source) ? { CLAUDE_CONFIG_DIR: source.CLAUDE_CONFIG_DIR! } : {};
+}
+
 /** The catalog endpoint of a partner session, or null for every other shape. */
 export function catalogEndpointOf(
   resolved: UsableLlmConfig,
@@ -83,6 +92,7 @@ export function buildClaudeSdkChildEnv(
   const env: Record<string, string> = {
     CI: 'true',
     CLAUDE_AGENT_SDK_CLIENT_APP: source.CLAUDE_AGENT_SDK_CLIENT_APP ?? 'breeze-api/ai-agent',
+    ...transcriptDirEnv(source),
     // HOME is forwarded below; without these the CLI prepends the host's
     // Claude Code auto-memory to every request (#7444). Shared by every return
     // path because they all return this object.
@@ -261,6 +271,7 @@ export function buildGatewaySdkChildEnv(input: {
   const env: Record<string, string> = {
     CI: 'true',
     CLAUDE_AGENT_SDK_CLIENT_APP: source.CLAUDE_AGENT_SDK_CLIENT_APP ?? 'breeze-api/ai-agent',
+    ...transcriptDirEnv(source),
     ...SDK_CHILD_HOST_CONTEXT_GUARDS,
   };
   for (const key of SDK_CHILD_ENV_ALLOWLIST) {

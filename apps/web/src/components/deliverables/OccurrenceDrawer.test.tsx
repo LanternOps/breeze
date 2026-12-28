@@ -10,7 +10,11 @@ import { showToast } from '../shared/Toast';
 import { fetchWithAuth } from '../../stores/auth';
 
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+// TicketChecklistCard reads the JWT scope (#13578); no token = unresolved = fetch as before.
+vi.mock('../../stores/auth', () => ({
+  fetchWithAuth: vi.fn(),
+  useAuthStore: Object.assign((sel: (s: unknown) => unknown) => sel({ tokens: null }), { getState: () => ({ tokens: null }) }),
+}));
 
 const checklistFetchMock = vi.mocked(fetchWithAuth);
 

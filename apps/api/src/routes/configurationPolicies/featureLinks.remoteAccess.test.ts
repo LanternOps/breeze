@@ -48,6 +48,7 @@ vi.mock('../../middleware/auth', () => ({
   requireScope: vi.fn(() => (c: any, next: any) => next()),
   requirePermission: vi.fn(() => (c: any, next: any) => next()),
   requireMfa: vi.fn(() => (_c: any, next: any) => next()),
+  hasSatisfiedMfa: vi.fn(() => true),
 }));
 
 import { featureLinkRoutes } from './featureLinks';
@@ -326,7 +327,9 @@ describe('featureLinks routes — remote_access inlineSettings validation', () =
           },
         }),
         POLICY_ID,
-        { userId: 'user-1' }
+        { userId: 'user-1' },
+        undefined,
+        { onLockedPrevious: expect.any(Function) },
       );
     });
 

@@ -17,9 +17,10 @@ import type {
   SendingDomainsCapabilityDto,
   SecurityLimitKey,
 } from '@breeze/shared';
-import { isValidMaintenanceWindow, isHttpUrl, SECURITY_LIMIT_KEYS } from '@breeze/shared';
+import { isValidMaintenanceWindow, isHttpUrl, SECURITY_LIMIT_KEYS, PORTAL_PRIMARY_COLOR_PATTERN, isPortalLogoUrl } from '@breeze/shared';
 import { fetchWithAuth } from '../../../stores/auth';
 import { runAction, ActionError } from '@/lib/runAction';
+import { isTrayIconErrorCode } from '@/lib/logoDataUrl';
 import { i18n } from '@/lib/i18n';
 import { navigateTo } from '@/lib/navigation';
 import { normalizeLocale } from '@/lib/appearance';
@@ -31,6 +32,7 @@ import { parseThresholds } from '../AiBudgetThresholdsInput';
 import type { PinnableVersions } from '../AgentVersionPinSelectors';
 import type { TopologyFeatureFlags } from '../PartnerModulesCard';
 import type { ServiceManagementMode } from '@/stores/orgStore';
+import { stableStringify } from './partnerSettingsDraftStore';
 import { UNIT_TABS, type PartnersMeTab, type SaveOutcome, type SaveUnit, type TabValidity } from './saveUnits';
 import type { TabKey } from './tabRegistry';
 import { useFeaturesStore } from '@/stores/featuresStore';
@@ -58,12 +60,13 @@ export type Partner = {
 export type PartnersMeState = {
   companyName: string;
   emailSignature: string;
-  contact: { name: string; email: string; phone: string; website: string };
+  contact: NonNullable<PartnerSettings['contact']>;
   address: NonNullable<PartnerSettings['address']>;
   timezone: string;
-  dateFormat: DateFormat;
-  timeFormat: TimeFormat;
-  language: SupportedLocale;
+  /** `undefined` is "not set" for these three. */
+  dateFormat: DateFormat | undefined;
+  timeFormat: TimeFormat | undefined;
+  language: SupportedLocale | undefined;
   security: InheritableSecuritySettings;
   notifications: InheritableNotificationSettings;
   eventLogs: InheritableEventLogSettings;
@@ -82,13 +85,14 @@ export type PartnersMeState = {
 };
 
 
-// Scalar security limits the API unsets when sent as null (see PATCH /partners/me).
-const CLEARABLE_SECURITY_KEYS = ['minLength', 'complexity', 'expirationDays', 'sessionTimeout', 'maxSessions'] as const;
-
 export const PARTNERS_ME_FIELD_IDS = {
+  companyName: 'company-name',
   website: 'contact-website',
   maintenanceWindow: 'partner-defaults-maintenance-window',
   aiBudgetThresholds: 'partner-ai-budget-thresholds',
+  brandingPrimaryColor: 'partner-branding-primary-color',
+  brandingSecondaryColor: 'partner-branding-secondary-color',
+  brandingLogoUrl: 'logo-url-input',
 } as const;
 
 export function stateFromPartner(data: Partner): PartnersMeState {
@@ -103,14 +107,16 @@ export function stateFromPartner(data: Partner): PartnersMeState {
       email: settings.contact?.email || '',
       phone: settings.contact?.phone || '',
       website: settings.contact?.website || '',
+      supportPhone: settings.contact?.supportPhone,
+      supportEmail: settings.contact?.supportEmail,
     },
     address: settings.address || {},
     // Prefer the legacy JSONB key the UI has always written, then the
     // first-class `partners.timezone` column (#1318), then UTC.
     timezone: settings.timezone || data.timezone || 'UTC',
-    dateFormat: settings.dateFormat || 'MM/DD/YYYY',
-    timeFormat: settings.timeFormat || '12h',
-    language: normalizeLocale(settings.language) ?? 'en',
+    dateFormat: settings.dateFormat || undefined,
+    timeFormat: settings.timeFormat || undefined,
+    language: normalizeLocale(settings.language) ?? undefined,
     security: settings.security || {},
     notifications: settings.notifications || {},
     eventLogs: settings.eventLogs || {},
@@ -124,61 +130,92 @@ export function stateFromPartner(data: Partner): PartnersMeState {
   };
 }
 
-/** The PATCH body. Byte-identical to the pre-W2 page `handleSave` (fixture-tested). */
-export function buildPartnersMePayload(state: PartnersMeState): Record<string, unknown> {
-  const { contact, address } = state;
-  const settings: Record<string, unknown> = {
-    timezone: state.timezone,
-    dateFormat: state.dateFormat,
-    timeFormat: state.timeFormat,
-    language: state.language,
-    contact: {
-      name: contact.name || undefined,
-      email: contact.email || undefined,
-      phone: contact.phone || undefined,
-      // Trimmed to match the validity check, so a whitespace-only entry never
-      // passes the client and then fails server-side.
-      website: contact.website.trim() || undefined,
-    },
-    address: {
-      street1: address.street1 || undefined,
-      street2: address.street2 || undefined,
-      city: address.city || undefined,
-      region: address.region || undefined,
-      postalCode: address.postalCode || undefined,
-      country: address.country || undefined,
-    },
+/** The contact block as the API stores it: trimmed, a blank field left out. */
+function contactPayload(contact: PartnersMeState['contact']) {
+  return {
+    name: contact.name || undefined,
+    email: contact.email || undefined,
+    phone: contact.phone || undefined,
+    // Trimmed to match the validity check, so a whitespace-only entry never
+    // passes the client and then fails server-side.
+    website: contact.website?.trim() || undefined,
+    // The API keeps these two when they are left out; '' clears one.
+    supportPhone: contact.supportPhone?.trim(),
+    supportEmail: contact.supportEmail?.trim(),
   };
+}
 
-  // Always include all categories so clearing all fields removes locks.
-  // The API deep-merges `security`, so an omitted key keeps its stored value;
-  // a cleared scalar limit must go out as an explicit null to be unset (#8976).
-  settings.security = {
-    ...state.security,
-    ...Object.fromEntries(
-      CLEARABLE_SECURITY_KEYS.filter(key => state.security[key] === undefined).map(key => [key, null])
-    ),
+function addressPayload(address: PartnersMeState['address']) {
+  return {
+    street1: address.street1 || undefined,
+    street2: address.street2 || undefined,
+    city: address.city || undefined,
+    region: address.region || undefined,
+    postalCode: address.postalCode || undefined,
+    country: address.country || undefined,
   };
-  settings.notifications = state.notifications;
-  settings.eventLogs = state.eventLogs;
-  settings.defaults = state.defaults;
-  settings.branding = state.branding;
-  settings.aiBudgets = state.aiBudgets;
-  settings.aiApprovals = state.aiApprovals;
-  settings.remoteAccessProviders = state.remoteAccess;
-  // Only an explicit choice is written. An unset value stays unset so the
-  // platform default (TUNNEL_ORIGIN_PARTNER_DEFAULT) can later flip for
-  // partners who never chose.
-  if (typeof state.networkProxy.dedicatedTunnelOrigin === 'boolean') {
-    settings.networkProxy = state.networkProxy;
+}
+
+/** What the company tab holds, in the form the API stores it; a blank field equals one never filled. */
+function companyValues(state: PartnersMeState) {
+  const contact = contactPayload(state.contact);
+  return {
+    name: state.companyName.trim(),
+    emailSignature: state.emailSignature.trim() ? state.emailSignature : null,
+    contact: { ...contact, supportPhone: contact.supportPhone || undefined, supportEmail: contact.supportEmail || undefined },
+    address: addressPayload(state.address),
+  };
+}
+
+const same = (a: unknown, b: unknown) => stableStringify(a) === stableStringify(b);
+
+/**
+ * Security fields that differ, one by one. An empty allowlist is "not set", and
+ * so is a step-up checkbox that was ticked and unticked again.
+ */
+function securityChanges(state: InheritableSecuritySettings, baseline: InheritableSecuritySettings) {
+  const values = (security: InheritableSecuritySettings): Record<string, unknown> =>
+    ({ ...security, ipAllowlist: security.ipAllowlist?.length ? security.ipAllowlist : undefined });
+  const next = values(state);
+  const was = values(baseline);
+  return Object.fromEntries(
+    [...new Set([...Object.keys(was), ...Object.keys(next)])]
+      .filter(key => !same(next[key], was[key]) && !(key === 'allowIdpStepUp' && !next[key] && !was[key]))
+      .map(key => [key, next[key] ?? null]),
+  );
+}
+
+/**
+ * The PATCH body: only what differs from the loaded settings, so a save leaves
+ * alone what another administrator stored meanwhile. The API merges `security`
+ * by field and replaces every other settings block as a whole, so a changed
+ * block goes out complete (a field left out of it is removed). `null` removes
+ * a security field or a regional setting.
+ */
+export function buildPartnersMePayload(state: PartnersMeState, baseline: PartnersMeState): Record<string, unknown> {
+  const settings: Record<string, unknown> = {};
+  if (state.timezone !== baseline.timezone) settings.timezone = state.timezone;
+  for (const key of ['dateFormat', 'timeFormat', 'language'] as const) {
+    if (state[key] !== baseline[key]) settings[key] = state[key] ?? null;
   }
 
-  const payload: Record<string, unknown> = { settings };
-  const trimmedName = state.companyName.trim();
-  if (trimmedName) payload.name = trimmedName;
-  // Top-level partner column (not settings JSONB). Always sent so clearing the
-  // field persists null; the server trims and stores empty as null too.
-  payload.emailSignature = state.emailSignature.trim() ? state.emailSignature : null;
+  const company = companyValues(state);
+  const savedCompany = companyValues(baseline);
+  if (!same(company.contact, savedCompany.contact)) settings.contact = contactPayload(state.contact);
+  if (!same(company.address, savedCompany.address)) settings.address = company.address;
+
+  const security = securityChanges(state.security, baseline.security);
+  if (Object.keys(security).length > 0) settings.security = security;
+
+  for (const key of ['notifications', 'eventLogs', 'defaults', 'branding', 'aiBudgets', 'aiApprovals', 'networkProxy'] as const) {
+    if (!same(state[key], baseline[key])) settings[key] = state[key];
+  }
+  if (!same(state.remoteAccess, baseline.remoteAccess)) settings.remoteAccessProviders = state.remoteAccess;
+
+  const payload: Record<string, unknown> = Object.keys(settings).length > 0 ? { settings } : {};
+  if (company.name && company.name !== savedCompany.name) payload.name = company.name;
+  // Top-level partner column (not settings JSONB): null clears it.
+  if (company.emailSignature !== savedCompany.emailSignature) payload.emailSignature = company.emailSignature;
   return payload;
 }
 
@@ -265,14 +302,32 @@ function tabValidity(invalidFieldIds: string[]): TabValidity {
 export function partnersMeValidity(
   state: PartnersMeState,
   serverErrors: SecurityServerErrors = {},
+  baseline?: PartnersMeState | null,
 ): Partial<Record<TabKey, TabValidity>> {
-  const website = state.contact.website.trim();
+  const website = state.contact.website?.trim() || '';
   const mw = state.defaults.maintenanceWindow;
   const raw = state.aiBudgetsThresholdsRaw;
   const rejected = activeSecurityServerErrors(state.security, serverErrors);
   const invalidLimits = new Set([...invalidSecurityLimits(state.security), ...(Object.keys(rejected) as SecurityLimitKey[])]);
+  // #11823: same rules as the API, applied only to a value the user changed; a legacy
+  // stored value must not block saving an unrelated tab (the API likewise accepts it).
+  const b = state.branding;
+  const was = baseline?.branding ?? {};
+  const bad = (v: string | undefined, prev: string | undefined, ok: (x: string) => boolean) => !!v && v !== prev && !ok(v);
+  const isHex = (x: string) => PORTAL_PRIMARY_COLOR_PATTERN.test(x);
+  const brandingInvalid = [
+    ...(bad(b.primaryColor, was.primaryColor, isHex) ? [PARTNERS_ME_FIELD_IDS.brandingPrimaryColor] : []),
+    ...(bad(b.secondaryColor, was.secondaryColor, isHex) ? [PARTNERS_ME_FIELD_IDS.brandingSecondaryColor] : []),
+    ...(bad(b.logoUrl, was.logoUrl, isPortalLogoUrl) ? [PARTNERS_ME_FIELD_IDS.brandingLogoUrl] : []),
+  ];
   return {
-    company: tabValidity(website !== '' && !isHttpUrl(website) ? [PARTNERS_ME_FIELD_IDS.website] : []),
+    branding: tabValidity(brandingInvalid),
+    company: tabValidity([
+      // Required. The save cannot carry an empty name (the old one would stay),
+      // so it is refused here. A partner stored without one can still save the rest.
+      ...(state.companyName.trim() === '' && baseline?.companyName.trim() !== '' ? [PARTNERS_ME_FIELD_IDS.companyName] : []),
+      ...(website !== '' && !isHttpUrl(website) ? [PARTNERS_ME_FIELD_IDS.website] : []),
+    ]),
     defaults: tabValidity(typeof mw === 'string' && mw.trim() !== '' && !isValidMaintenanceWindow(mw) ? [PARTNERS_ME_FIELD_IDS.maintenanceWindow] : []),
     // The box always renders (#9666: the caps no longer hide behind the AI switch).
     aiBudgets: tabValidity(raw !== null && !parseThresholds(raw).ok ? [PARTNERS_ME_FIELD_IDS.aiBudgetThresholds] : []),
@@ -290,16 +345,16 @@ export function tabSnapshots(state: PartnersMeState): Record<PartnersMeTab, stri
   // so it counts toward that tab's dirty state, not AI Budgets'.
   const { approvalMode, ...budgets } = state.aiBudgets;
   return {
-    company: JSON.stringify({ n: state.companyName, a: state.address, c: state.contact, s: state.emailSignature }),
-    regional: JSON.stringify([state.timezone, state.dateFormat, state.timeFormat, state.language]),
-    security: JSON.stringify(state.security),
-    notifications: JSON.stringify(state.notifications),
-    eventLogs: JSON.stringify(state.eventLogs),
-    defaults: JSON.stringify(state.defaults),
-    branding: JSON.stringify(state.branding),
-    aiBudgets: JSON.stringify({ b: budgets, t: thresholdsDraft }),
-    aiApprovals: JSON.stringify({ a: state.aiApprovals, m: approvalMode }),
-    remoteAccess: JSON.stringify({ r: state.remoteAccess, p: state.networkProxy }),
+    company: stableStringify(companyValues(state)),
+    regional: stableStringify([state.timezone, state.dateFormat, state.timeFormat, state.language]),
+    security: stableStringify(securityChanges(state.security, {})),
+    notifications: stableStringify(state.notifications),
+    eventLogs: stableStringify(state.eventLogs),
+    defaults: stableStringify(state.defaults),
+    branding: stableStringify(state.branding),
+    aiBudgets: stableStringify({ b: budgets, t: thresholdsDraft }),
+    aiApprovals: stableStringify({ a: state.aiApprovals, m: approvalMode }),
+    remoteAccess: stableStringify({ r: state.remoteAccess, p: state.networkProxy }),
   };
 }
 
@@ -319,7 +374,11 @@ export async function runPartnerSave(
     errorFallback: i18n.t('settings:partnerSettingsPage.saveFailed'),
     // A 400 whose every problem is shown on its field gets a plain toast; the
     // field and the status line say what to fix (#10081).
-    friendly: (_code, _message, body) => (deps.shownOnFields?.(body) ? i18n.t('settings:partnerSettingsPage.fieldRejected') : undefined),
+    // A refused tray icon (#13240) names its reason.
+    friendly: (code, _message, body) => {
+      if (isTrayIconErrorCode(code)) return i18n.t(/* i18n-dynamic */ `settings:partnerBranding.trayIconErrors.${code}`);
+      return deps.shownOnFields?.(body) ? i18n.t('settings:partnerSettingsPage.fieldRejected') : undefined;
+    },
     onUnauthorized: deps.onUnauthorized,
   });
 }
@@ -387,6 +446,8 @@ export function usePartnersMeUnit() {
   const generation = useRef(0);
   const stateRef = useRef(state);
   stateRef.current = state;
+  const baselineRef = useRef(baseline);
+  baselineRef.current = baseline;
   const ipRef = useRef({ ipStatus, ipStatusUnavailable });
   ipRef.current = { ipStatus, ipStatusUnavailable };
 
@@ -478,7 +539,7 @@ export function usePartnersMeUnit() {
     return dirty;
   }, [state, baseline]);
 
-  const validity = useMemo(() => (state ? partnersMeValidity(state, serverErrors) : {}), [state, serverErrors]);
+  const validity = useMemo(() => (state ? partnersMeValidity(state, serverErrors, baseline) : {}), [state, serverErrors, baseline]);
   const securityServerErrors = useMemo(
     () => (state ? activeSecurityServerErrors(state.security, serverErrors) : {}),
     [state, serverErrors],
@@ -491,12 +552,13 @@ export function usePartnersMeUnit() {
 
   const save = useCallback(async (): Promise<SaveOutcome> => {
     const sent = stateRef.current;
-    if (!sent) return { status: 'failed' };
+    const saved = baselineRef.current;
+    if (!sent || !saved) return { status: 'failed' };
     const gen = generation.current;
     if (!preflight(sent, ipRef.current.ipStatus, ipRef.current.ipStatusUnavailable)) return { status: 'cancelled' };
     setError(undefined);
     try {
-      const updated = await runPartnerSave(buildPartnersMePayload(sent), {
+      const updated = await runPartnerSave(buildPartnersMePayload(sent, saved), {
         onUnauthorized: toLogin,
         silentSuccess: true,
         shownOnFields: body => allValidationErrorsShownOnFields(body, sent.security, (stateRef.current ?? sent).security),

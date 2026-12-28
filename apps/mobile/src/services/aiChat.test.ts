@@ -41,9 +41,14 @@ vi.mock('./api', async () => {
   // Mock the low-level POST, but build the single-flight refresher from the
   // real factory around it, so these cases exercise the shared refresh logic
   // (persist, generation guard, null on failure) rather than a stand-in.
-  const { createTokenRefresher } = await import('./tokenRefresh');
+  const { createDetailedTokenRefresher } = await import('./tokenRefresh');
   const refreshToken = vi.fn();
-  return { refreshToken, refreshAccessToken: createTokenRefresher(refreshToken) };
+  const refreshAccessTokenDetailed = createDetailedTokenRefresher(refreshToken);
+  const refreshAccessToken = async () => {
+    const r = await refreshAccessTokenDetailed();
+    return r.kind === 'refreshed' ? r.token : null;
+  };
+  return { refreshToken, refreshAccessToken, refreshAccessTokenDetailed };
 });
 
 vi.mock('./auth', () => ({
@@ -61,6 +66,11 @@ function jsonResponse(body: unknown, status = 200): Response {
     json: async () => body,
     text: async () => JSON.stringify(body),
   } as unknown as Response;
+}
+
+/** What refreshToken() throws on a definitive refusal: an ApiError with the 401. */
+function refusal() {
+  return Object.assign(new Error('Invalid refresh token'), { name: 'ApiError', statusCode: 401 });
 }
 
 const sessionsBody = { data: [{ id: 's1', title: 'hi', status: 'active', turnCount: 1, lastActivityAt: null, createdAt: 'now' }] };
@@ -101,7 +111,7 @@ describe('authedFetch 401 refresh-and-retry (via listAiSessions)', () => {
 
   it('surfaces the original 401 when the refresh itself fails', async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse({ error: 'Unauthorized' }, 401));
-    refreshMock.mockRejectedValueOnce({ message: 'Failed to refresh token' });
+    refreshMock.mockRejectedValueOnce(refusal());
 
     await expect(listAiSessions()).rejects.toThrow('listAiSessions failed: 401');
     expect(fetchMock).toHaveBeenCalledTimes(1); // no retry without a new token
@@ -156,7 +166,7 @@ describe('authedFetch 401 refresh-and-retry (via listAiSessions)', () => {
 
   it('clears the single-flight guard after a failed refresh so a later 401 refreshes again', async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse({ error: 'Unauthorized' }, 401));
-    refreshMock.mockRejectedValueOnce({ message: 'offline' });
+    refreshMock.mockRejectedValueOnce(refusal());
     await expect(listAiSessions()).rejects.toThrow('listAiSessions failed: 401');
 
     // A transient failure must not poison the guard: the next 401 refreshes.
@@ -365,7 +375,7 @@ describe('streamChat 401 refresh-and-reopen', () => {
   });
 
   it('surfaces the original 401 when the refresh fails, without reopening', async () => {
-    refreshMock.mockRejectedValueOnce({ message: 'Failed to refresh token' });
+    refreshMock.mockRejectedValueOnce(refusal());
     const { events, onError, onDone } = startStream();
     await flushAsync();
 
@@ -378,6 +388,24 @@ describe('streamChat 401 refresh-and-reopen', () => {
     expect((onError.mock.calls[0][0] as Error).message).toBe('Unauthorized');
     expect(onDone).not.toHaveBeenCalled();
     expect(events).toEqual([]);
+  });
+
+  // #13507: a refresh with no verdict surfaces as temporary, not as the 401.
+  it('surfaces a temporary 503 when the refresh gives no verdict, without reopening', async () => {
+    refreshMock.mockRejectedValueOnce(Object.assign(new Error('Service temporarily unavailable'), { name: 'ApiError', statusCode: 503 }));
+    const { onError, onDone } = startStream();
+    await flushAsync();
+
+    FakeXhr.instances[0].finish(401, '{"error":"Unauthorized"}');
+    await flushAsync();
+
+    expect(FakeXhr.instances).toHaveLength(1);
+    expect(onError).toHaveBeenCalledTimes(1);
+    const err = onError.mock.calls[0][0] as Error & { status?: number };
+    expect(err.status).toBe(503);
+    expect(err.message).toMatch(/still signed in/i);
+    expect(onDone).not.toHaveBeenCalled();
+    expect(storeTokenMock).not.toHaveBeenCalled();
   });
 
   it('reopens only once — a second 401 surfaces without another refresh', async () => {
@@ -739,5 +767,31 @@ describe('streamChat model choice + provenance', () => {
     expect(err.message).toBe('switch');
     expect(err.status).toBe(409);
     expect(err.body).toEqual(body);
+  });
+});
+
+// #13507: a refresh with no verdict (503, 429, nothing arrived) fails the call
+// as temporary, not with the original 401, and keeps the stored token for the
+// next attempt.
+describe('authedFetch when refresh gives no verdict (#13507)', () => {
+  it.each([
+    ['503', () => Object.assign(new Error('Service temporarily unavailable'), { name: 'ApiError', statusCode: 503 })],
+    ['429', () => Object.assign(new Error('Too many'), { name: 'ApiError', statusCode: 429 })],
+    ['network failure', () => new TypeError('Network request failed')],
+  ])('a %s fails as a temporary 503 and the next call recovers', async (_label, failure) => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ error: 'Unauthorized' }, 401));
+    refreshMock.mockRejectedValueOnce(failure());
+    await expect(listAiSessions()).rejects.toThrow('listAiSessions failed: 503');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(storeTokenMock).not.toHaveBeenCalled();
+
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse({ error: 'Unauthorized' }, 401))
+      .mockResolvedValueOnce(jsonResponse(sessionsBody));
+    refreshMock.mockResolvedValueOnce({ token: 'fresh-token' });
+    await expect(listAiSessions()).resolves.toHaveLength(1);
+    // The later attempt presented the same stored token.
+    const bearers = fetchMock.mock.calls.map(([, init]) => ((init as RequestInit).headers as Record<string, string>).Authorization);
+    expect(bearers).toEqual(['Bearer stale-token', 'Bearer stale-token', 'Bearer fresh-token']);
   });
 });

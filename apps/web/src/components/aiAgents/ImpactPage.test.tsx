@@ -56,6 +56,11 @@ vi.mock('../reports/reportExport', () => ({
 vi.mock('./ImpactMeasuredBand', () => ({
   default: () => <div data-testid="ai-impact-measured-band-stub" />,
 }));
+// W01 (#12384): the helpdesk band also fetches its own data and has its own
+// suite (ImpactHelpdeskBand.test.tsx).
+vi.mock('./ImpactHelpdeskBand', () => ({
+  default: ({ window: w }: { window: number }) => <div data-testid="ai-impact-helpdesk-stub" data-window={w} />,
+}));
 // W02 (#12956): the Wisp trust section also fetches its own data and has its
 // own suite (WispTrustSection.test.tsx); here only that it is mounted, with the window.
 vi.mock('./WispTrustSection', () => ({
@@ -254,6 +259,19 @@ describe('ImpactPage', () => {
 
     const section = await screen.findByTestId('ai-impact-wisp-trust-stub');
     expect(section).toHaveAttribute('data-window', '7');
+  });
+
+  it('mounts the helpdesk band with the page window, after the measured band and before Wisp (#12384 W01)', async () => {
+    window.location.hash = '#7';
+    mockImpact(dto());
+    render(<ImpactPage />);
+
+    const band = await screen.findByTestId('ai-impact-helpdesk-stub');
+    expect(band).toHaveAttribute('data-window', '7');
+    const measured = screen.getByTestId('ai-impact-measured-band-stub');
+    const wisp = screen.getByTestId('ai-impact-wisp-trust-stub');
+    expect(measured.compareDocumentPosition(band) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(band.compareDocumentPosition(wisp) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('adopts the window from the hash on mount', async () => {
@@ -1109,5 +1127,15 @@ describe('ImpactPage — promotion-eligible tile', () => {
 
     await screen.findByTestId('ai-impact-tile-llm-cents');
     expect(screen.queryByTestId('ai-impact-tile-promote-eligible')).toBeNull();
+  });
+
+  it('keeps the parts with a read of their own when the main report fails', async () => {
+    fetchMock.mockResolvedValue(json({ error: 'boom' }, false, 500));
+    render(<ImpactPage />);
+
+    await waitFor(() => expect(screen.getByTestId('ai-impact-error')).toBeInTheDocument());
+    for (const id of ['ai-impact-measured-band-stub', 'ai-impact-helpdesk-stub', 'ai-impact-wisp-trust-stub']) {
+      expect(screen.getByTestId(id)).toBeInTheDocument();
+    }
   });
 });

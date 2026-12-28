@@ -497,6 +497,47 @@ describe('getDocsForPath', () => {
     });
   });
 
+  describe('disk space over time help links', () => {
+    const page = `${DOCS_BASE_URL}/features/disk-space-over-time/`;
+
+    it('maps the device Storage card (#performance/storage) to the feature page', () => {
+      const r = getDocsForPath('/devices/abc', '#performance/storage');
+      expect(r.url).toBe(page);
+      expect(r.label).toBe('Disk Space Over Time');
+    });
+
+    it('keeps #performance on Performance Metrics', () => {
+      expect(getDocsForPath('/devices/abc', '#performance').url).toBe(`${DOCS_BASE_URL}/features/performance-metrics/`);
+    });
+
+    it('falls back to the first-segment tab for an unknown second segment', () => {
+      const r = getDocsForPath('/devices/abc', '#performance/other');
+      expect(r.url).toBe(`${DOCS_BASE_URL}/features/performance-metrics/`);
+      expect(r.label).toBe('Performance Metrics');
+    });
+
+    it('maps the Analytics #capacity tab to the feature page', () => {
+      const r = getDocsForPath('/analytics', '#capacity');
+      expect(r.url).toBe(page);
+      expect(r.label).toBe('Disk Space Over Time');
+    });
+
+    it('treats edge hashes as no tab or the first-segment tab', () => {
+      expect(getDocsForPath('/devices/abc', 'performance/storage').label).toBe('Disk Space Over Time');
+      expect(getDocsForPath('/devices/abc', '#performance/').label).toBe('Performance Metrics');
+      expect(getDocsForPath('/analytics', '#/').label).toBe('Analytics');
+    });
+
+    it('ignores inherited object keys as tab ids', () => {
+      expect(getDocsForPath('/analytics', '#constructor').label).toBe('Analytics');
+      expect(getDocsForPath('/devices/abc', '#toString').label).toBe('Devices');
+    });
+
+    it('leaves other Analytics hashes on the page-level doc', () => {
+      expect(getDocsForPath('/analytics', '#other').label).toBe('Analytics');
+    });
+  });
+
   describe('previously-missing mappings', () => {
     it('/dns-security now maps to DNS Security docs', () => {
       const result = getDocsForPath('/dns-security');

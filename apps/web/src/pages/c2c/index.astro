@@ -1,6 +1,11 @@
 ---
 import DashboardLayout from '../../layouts/DashboardLayout.astro';
 import C2CDashboard from '../../components/c2c/C2CDashboard';
+import { isFeatureVisibleOnServer } from '../../lib/featureMaturity.server';
+
+// Hidden feature (feature maturity registry): answer exactly like an unknown URL unless this
+// server's BREEZE_PREVIEW_FEATURES lists c2c_backup. The island's FeatureGate stays as a second layer.
+if (!isFeatureVisibleOnServer('c2c_backup')) return Astro.rewrite('/404');
 ---
 
 <DashboardLayout titleKey="titles.c2c">

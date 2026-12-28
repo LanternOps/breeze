@@ -53,6 +53,11 @@ vi.mock('../jobs/peripheralJobs', () => ({
   schedulePeripheralPolicyDevice: mockSchedulePeripheralPolicyDevice,
 }));
 
+// The status-group presence keys live in Redis (#13956); not under test here.
+vi.mock('./statusGroupPresence', () => ({
+  beginStatusGroupEvaluation: vi.fn().mockResolvedValue(undefined),
+}));
+
 vi.mock('../db', () => ({
   runAfterDbContextCommit: (_label: string, work: () => unknown) => work(),
   db: {

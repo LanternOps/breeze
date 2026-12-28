@@ -1,6 +1,6 @@
 ---
 title: Backup API Reference
-description: REST API endpoints for backup storage configurations, jobs, snapshots, restores, VSS, SQL Server, Hyper-V, encryption keys, SLAs, and disaster recovery.
+description: REST API endpoints for backup storage configurations, jobs, snapshots, restores, VSS, SQL Server, Hyper-V, SLAs, and disaster recovery.
 sidebar:
   order: 16
   label: "API Reference"
@@ -35,10 +35,10 @@ This page lists all backup API endpoints for teams building integrations or auto
 |--------|------|-------------|
 | GET | `/backup/jobs` | List jobs (filter: `status`, `deviceId`, `date`, `from`, `to`) |
 | GET | `/backup/jobs/:id` | Get job details |
-| POST | `/backup/jobs/run/:deviceId` | Trigger manual backup |
+| POST | `/backup/jobs/run/:deviceId` | Trigger manual backup. A `409` carries a `code`: `offline`, `already_running` or `seed_not_due` |
 | POST | `/backup/jobs/:id/cancel` | Cancel a running/queued job |
-| GET | `/backup/jobs/run-all/preview` | Preview a run-all: counts of eligible, offline, and already-running devices |
-| POST | `/backup/jobs/run-all` | Trigger a manual backup on every device with an assigned backup policy |
+| GET | `/backup/jobs/run-all/preview` | Preview a run-all: counts of eligible, offline, and already-running devices, and in `leftOut` every device that would not start, with its `reason` |
+| POST | `/backup/jobs/run-all` | Trigger a manual backup on every device with an assigned backup policy. `notStarted` lists the devices that got no backup, or not all of theirs, each with a `reason` |
 
 ---
 
@@ -66,7 +66,7 @@ This page lists all backup API endpoints for teams building integrations or auto
 
 | Method | Path | Description |
 |--------|------|-------------|
-| GET | `/backup/dashboard` | Organization backup summary |
+| GET | `/backup/dashboard` | Organization backup summary. `overdueDevices` and `attentionItems` hold up to 20 rows; `overdueTotal` and `attentionTotal` say how many there are (`attentionTotalIsMinimum: true` means there can be more) |
 | GET | `/backup/status/:deviceId` | Per-device backup status and next scheduled run |
 | GET | `/backup/usage-history` | Storage usage time series (query: `days`, 3–90) |
 
@@ -84,13 +84,24 @@ This page lists all backup API endpoints for teams building integrations or auto
 
 | Method | Path | Description |
 |--------|------|-------------|
-| GET | `/backup/mssql/instances` | List all discovered instances (org-wide) |
+| GET | `/backup/mssql/instances` | List all discovered instances (org-wide), each with the name of its device (`deviceName`) |
 | GET | `/backup/mssql/instances/:deviceId` | List instances on a device |
-| POST | `/backup/mssql/backup` | Back up a database (`deviceId`, `instance`, `database`, `backupType`, `outputPath`) |
+| POST | `/backup/mssql/backup` | Back up a database (`deviceId`, `instance`, `database`, `backupType`, `outputPath`). `503` with the code `command_timeout` or `command_not_sent` and the `backupJobId` when the device does not answer in time — see note below |
+| GET | `/backup/mssql/chains` | List backup chains (org-wide), broken chains first. Each has its database, instance and device, whether it is active (`isActive`), its `health` and `continuity` codes (see note below), the last backup (`lastBackupAt`, `lastBackupType`), the time of its full backup (`lastFullBackupAt`; `null` when none is stored) and its latest backups (`snapshots`, at most `snapshotsPerChain` of them; `null` when the stored data does not tell which backups belong to the chain) |
 | POST | `/backup/mssql/restore` | Restore a database from a backup snapshot (`deviceId`, `snapshotId`, `targetDatabase`, optional `instance`, optional `noRecovery`). Returns `202` with `commandId` and `restoreJobId` once the restore is dispatched — see note below |
 
 <Aside type="note" title="SQL Server and Hyper-V restores are asynchronous (v0.117.0+)">
   `POST /backup/mssql/restore` and `POST /backup/hyperv/restore` return `202 Accepted` as soon as the restore command is queued, instead of holding the request open for up to 10 minutes and reporting a failure while the agent was still restoring. The response carries a `restoreJobId`; poll `GET /backup/restore/:id` for the terminal status. A device that is offline is rejected with `409`.
+</Aside>
+
+<Aside type="note" title="The health of a backup chain">
+  `health` is `active` when no break is recorded. It does not say that every backup since the full one is still stored, or that a restore works. It is `broken` when a break was recorded, and `continuity` then says why: `missing_full_backup` when no full backup is stored, `database_backup_lsn_mismatch` when a differential backup does not match the chain's full backup. A chain with a mismatch stays active (`isActive`), and its full backup is kept until the next full backup has taken its place.
+</Aside>
+
+<Aside type="note" title="A backup that the device does not answer in time">
+  `POST /backup/mssql/backup` and `POST /backup/hyperv/backup` wait up to 10 minutes for the device. Without an answer they return `503` with the code `command_timeout` and the `backupJobId`. This does not say that the backup failed: the job stays open, and a later result of the device completes it. The job stays open while the device reports that it is waiting or working, within the limits under [Running a Manual Backup](/backup/sql-server/#running-a-manual-backup). If the device never confirms that it took the backup, Breeze marks the job as failed after an hour. A successful result that still arrives is recorded, within the same limits. Read `GET /backup/jobs/:id` for the outcome before you start another backup.
+
+  When the backup was never sent to the device in that time, both routes return `503` with the code `command_not_sent` and the `backupJobId` instead. The job is marked as failed at once and the backup does not run later, so you can start another one.
 </Aside>
 
 ---
@@ -101,10 +112,10 @@ This page lists all backup API endpoints for teams building integrations or auto
 |--------|------|-------------|
 | GET | `/backup/hyperv/vms` | List VMs (org-wide) |
 | GET | `/backup/hyperv/vms/:deviceId` | List VMs on a host |
-| POST | `/backup/hyperv/backup` | Export a VM (`deviceId`, `vmName`, `exportPath`, optional `consistencyType`) |
+| POST | `/backup/hyperv/backup` | Export a VM (`deviceId`, `vmName`, `exportPath`, optional `consistencyType`). `503` with the code `command_timeout` or `command_not_sent` and the `backupJobId` when the host does not answer in time — see the note above |
 | POST | `/backup/hyperv/restore` | Import a VM from a backup snapshot (`deviceId`, `snapshotId`, optional `vmName`, optional `generateNewId`, default `true`). Returns `202` with `commandId` and `restoreJobId` once dispatched |
-| POST | `/backup/hyperv/checkpoints/:deviceId/:vmId` | Manage VM checkpoints |
-| POST | `/backup/hyperv/vm-state/:deviceId/:vmId` | Control VM power state |
+| POST | `/backup/hyperv/checkpoints/:deviceId/:vmId` | Manage VM checkpoints. `503` with the code `command_timeout` when the host does not answer in time; the action may still finish |
+| POST | `/backup/hyperv/vm-state/:deviceId/:vmId` | Control VM power state. `503` as above |
 
 ---
 
@@ -112,8 +123,7 @@ This page lists all backup API endpoints for teams building integrations or auto
 
 | Method | Path | Description |
 |--------|------|-------------|
-| POST | `/backup/restore/as-vm` | Restore a snapshot as a new VM |
-| POST | `/backup/restore/instant-boot` | Instant boot a VM from snapshot |
+| POST | `/backup/restore/as-vm` | Rebuild a whole-machine snapshot into a VHDX on a rebuild host (`engine: "rebuild"`) |
 
 ---
 
@@ -121,7 +131,8 @@ This page lists all backup API endpoints for teams building integrations or auto
 
 | Method | Path | Description |
 |--------|------|-------------|
-| POST | `/backup/bmr/tokens` | Generate recovery token (`snapshotId`, optional `expiresInHours`, `restoreType`, `targetConfig`) |
+| POST | `/backup/bmr/tokens` | Generate recovery token (`snapshotId`, optional `expiresInHours`, `restoreType`, `targetConfig`). Needs a proven second factor: a session signed in with one, a step-up grant in `secondFactorGrant` (operation `recovery_credential_mint`, resource `{ kind: "bmr_token", snapshotId }`), or a current authenticator code in `reauthMfaCode`. Refused with `TWO_FACTOR_DISABLED` when the server runs with `ENABLE_2FA=false` |
+| GET | `/backup/bmr/tokens` | List recovery tokens, newest first (`limit`, `offset`, `status`, `deviceId`, `snapshotId`). `pagination.total` is the number of tokens that match |
 | GET | `/backup/bmr/tokens/:id` | Get recovery token metadata |
 
 ### Boot Media
@@ -143,21 +154,9 @@ Bootable ISO images for BMR, built from a recovery token. Currently `linux`/`amd
 | Method | Path | Description |
 |--------|------|-------------|
 | POST | `/backup/verify` | Run verification (`deviceId`, `verificationType`: integrity/test_restore) |
-| GET | `/backup/verifications` | List verification results (filter: `deviceId`, `verificationType`, `status`, `from`, `to`) |
+| GET | `/backup/verifications` | List verification results (filter: `deviceId`, `verificationType`, `status`, `from`, `to`). `currentFailures=true` returns only failed and partial checks of devices still in use that no later passed check has replaced. A pass replaces a failure when both are of the same type and it checked the same backup job, or a job that finished no earlier and backed up the same thing; a job that does not record what it backed up (Hyper-V, SQL Server, a policy with custom settings instead of a backup profile, and older jobs) is matched only by itself. A failed check also leaves this list when the restore point of its job was deleted, for example by retention, because it can no longer be checked; without the filter it is still listed. The rows come with their number in `total`. `readFailed: true` means the list could not be read in full |
 | GET | `/backup/health` | Organization backup health summary (query: `refresh`) |
-| GET | `/backup/recovery-readiness` | Per-device readiness scores (query: `deviceId`, `refresh`) |
-
----
-
-## Encryption Keys
-
-| Method | Path | Description |
-|--------|------|-------------|
-| GET | `/backup/encryption/keys` | List encryption keys |
-| POST | `/backup/encryption/keys` | Create encryption key |
-| GET | `/backup/encryption/keys/:id` | Get key metadata |
-| POST | `/backup/encryption/keys/:id/rotate` | Rotate key |
-| DELETE | `/backup/encryption/keys/:id` | Deactivate a key (soft delete; blocked if a snapshot still references it) |
+| GET | `/backup/recovery-readiness` | Per-device readiness scores (query: `deviceId`, `refresh`). `readFailed: true` means the scores could not be read in full |
 
 ---
 
@@ -178,38 +177,14 @@ Bootable ISO images for BMR, built from a recovery token. Currently `linux`/`amd
 
 | Method | Path | Description |
 |--------|------|-------------|
-| POST | `/backup/sla/configs` | Create SLA configuration |
+| POST | `/backup/sla/configs` | Create SLA configuration. Requires at least one device or device group in `targetDevices` / `targetGroups`; otherwise `400` |
 | GET | `/backup/sla/configs` | List SLA configurations |
-| PATCH | `/backup/sla/configs/:id` | Update an SLA configuration |
+| PATCH | `/backup/sla/configs/:id` | Update an SLA configuration. `400` if the change would leave it with no devices and no groups |
 | DELETE | `/backup/sla/configs/:id` | Delete an SLA configuration and its events |
 | GET | `/backup/sla/events` | Query SLA events and breaches |
 | GET | `/backup/sla/dashboard` | Compliance dashboard: active configs, breach counts, average RPO/RTO |
 
----
-
-## Cloud-to-Cloud (C2C)
-
-<Aside type="caution">
-  Sync and restore execution are not yet implemented. `POST /c2c/configs/:id/run` creates a job that immediately fails with `c2c_sync_not_implemented`, and restore jobs fail the same way with `c2c_restore_not_implemented`. Connection and config setup below work today.
-</Aside>
-
-| Method | Path | Description |
-|--------|------|-------------|
-| GET | `/c2c/m365/config` | Check if platform M365 app is configured |
-| GET | `/c2c/m365/consent-url` | Generate Microsoft admin consent URL |
-| GET | `/c2c/m365/callback` | OAuth callback (public, CSRF-protected) |
-| GET | `/c2c/connections` | List C2C connections |
-| POST | `/c2c/connections` | Create connection (manual mode) |
-| GET | `/c2c/connections/:id` | Get connection details |
-| DELETE | `/c2c/connections/:id` | Revoke a connection |
-| POST | `/c2c/connections/:id/test` | Test a connection; for a platform-app connection this also refreshes (re-authorizes) its access token |
-| GET | `/c2c/configs` | List C2C backup configs |
-| POST | `/c2c/configs` | Create/update backup scope and schedule |
-| POST | `/c2c/configs/:id/run` | Trigger a sync (fails immediately — not yet implemented) |
-| GET | `/c2c/items` | Search/browse backed-up items (filter: `configId`, `userEmail`, `itemType`, `search`) |
-| GET | `/c2c/dashboard` | Connection, item, and storage summary stats |
-| POST | `/c2c/restore` | Restore items by id (fails immediately — not yet implemented, see caution above) |
-| GET | `/c2c/restore/:id` | Get a restore job's status |
+An SLA config that targets no device and no group measures nothing. The dashboard counts such configs in `unscopedConfigs` (and the rest in `measuredConfigs`), never as compliant. When no config is measured, `compliancePercent`, `avgRpoMinutes` and `avgRtoMinutes` are `null`, not 100 or 0. Configs saved with an empty scope before this rule are kept and can still be renamed or deactivated.
 
 ---
 

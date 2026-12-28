@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/signal"
@@ -50,6 +51,10 @@ func newBMRRecoverCommand() *cobra.Command {
 			}
 			cfg.TargetPaths = targetPaths
 
+			// The command is written correctly: what fails from here on is not
+			// answered with the usage text.
+			cmd.SilenceUsage = true
+
 			ctx, stop := recoveryContext()
 			defer stop()
 
@@ -61,8 +66,11 @@ func newBMRRecoverCommand() *cobra.Command {
 			// (e.g. a bare "context canceled" from an in-flight HTTP call).
 			// This only affects what the CLI prints/returns — the "complete"
 			// call runBMRRecovery already made to the server (it posts a
-			// failed completion on error) is untouched.
-			if ctx.Err() != nil {
+			// failed completion on error) is untouched. A recovery that was
+			// already finished when the signal came keeps its result: either
+			// it is reported (no error), or only its report failed.
+			var reportFailed *bmr.CompletionReportError
+			if err != nil && ctx.Err() != nil && !errors.As(err, &reportFailed) {
 				err = fmt.Errorf("recovery interrupted by signal: %w", ctx.Err())
 				if result != nil {
 					result.Error = err.Error()
@@ -81,7 +89,7 @@ func newBMRRecoverCommand() *cobra.Command {
 
 	cmd.Flags().StringVar(&token, "token", "", "BMR recovery token")
 	cmd.Flags().StringVar(&server, "server", "", "Breeze server URL")
-	cmd.Flags().StringArrayVar(&targetPathFlags, "target-path", nil, "Target path override in the form source=target; may be repeated")
+	cmd.Flags().StringArrayVar(&targetPathFlags, "target-path", nil, "Restore the file or folder source to target instead of its original path (source=target; may be repeated). A folder mapping covers everything below it; a mapping that matches nothing in the snapshot refuses the recovery")
 	_ = cmd.MarkFlagRequired("token")
 	_ = cmd.MarkFlagRequired("server")
 	return cmd
@@ -102,7 +110,11 @@ func parseTargetPathOverrides(values []string) (map[string]string, error) {
 		if !ok || strings.TrimSpace(source) == "" || strings.TrimSpace(target) == "" {
 			return nil, fmt.Errorf("invalid --target-path value %q, expected source=target", raw)
 		}
-		overrides[strings.TrimSpace(source)] = strings.TrimSpace(target)
+		source, target = strings.TrimSpace(source), strings.TrimSpace(target)
+		if prev, dup := overrides[source]; dup && prev != target {
+			return nil, fmt.Errorf("--target-path %q is given twice with different targets (%q, %q)", source, prev, target)
+		}
+		overrides[source] = target
 	}
 
 	if len(overrides) == 0 {

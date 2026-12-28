@@ -4,6 +4,9 @@ description: Inspect sandboxed AI agent analysis, findings and downloadable file
 ---
 
 import { Steps, Aside } from '@astrojs/starlight/components';
+import BetaNote from '../../../components/BetaNote.astro';
+
+<BetaNote feature="ai_analysis_runs" />
 
 AI agents can export data, run code against it in an isolated workspace, and produce findings plus downloadable files. The run page records what happened and the files produced.
 
@@ -12,7 +15,7 @@ AI agents can export data, run code against it in an isolated workspace, and pro
 </Aside>
 
 <Aside type="caution" title="This runs on rented compute, and it is off until you say otherwise">
-  Analysis code executes in a sandbox hosted in your organization's region — not on your devices, and not on your own servers. It is **off by default for every organization** and an administrator has to turn it on per organization under **Settings → Organization → Security**. Until then the capability is simply absent: nothing breaks, and nobody can start a run. Self-hosted Breeze does not have this feature at all.
+  Analysis code executes in a sandbox hosted in your organization's region — not on your devices, and not on your own servers. It is **off by default for every organization** and an administrator has to turn it on per organization under **Organizations → (organization) → Settings → Security**. Until then the capability is simply absent: nothing breaks, and nobody can start a run. Self-hosted Breeze does not have this feature at all.
 </Aside>
 
 ## What the workspace can and cannot do
@@ -109,7 +112,7 @@ A report run can attach the same file the same way, also by reference.
 
 1. Your operator enables the feature for the deployment.
 
-2. An administrator turns on **Allow sandboxed AI analysis** for each organization that wants it, under **Settings → Organization → Security**.
+2. An administrator turns on **Allow sandboxed AI analysis** for each organization that wants it, under **Organizations → (organization) → Settings → Security**.
 
 3. The organization's AI policy must include the **workspace** capability. Until it does, runs are refused with a message saying so.
 

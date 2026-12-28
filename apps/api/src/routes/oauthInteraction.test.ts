@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
+import { errors as oidcErrors } from 'oidc-provider';
 
 const PARTNER_ID = '11111111-1111-4111-8111-111111111111';
 
@@ -28,6 +29,10 @@ const mocks = vi.hoisted(() => {
   return {
     Grant,
     interactionDetails: vi.fn(),
+    // provider.interactionDetails(req, res): resolves the interaction named by
+    // the browser's signed `_interaction` cookie. Separate from
+    // `Interaction.find` so tests can model which browser is calling.
+    browserInteraction: vi.fn(),
     interactionResult: vi.fn(async () => 'https://client.example/callback'),
     select: vi.fn(),
     update: vi.fn(),
@@ -57,6 +62,7 @@ vi.mock('../oauth/log', () => ({
   ERROR_IDS: new Proxy({}, { get: (_target, property) => property }),
   logOauthError: vi.fn(),
   logOauthDebug: vi.fn(),
+  logOauthInfo: vi.fn(),
   logOAuthEvent: vi.fn(),
 }));
 
@@ -79,7 +85,7 @@ vi.mock('../oauth/provider', () => ({
   // seed canned details — tests still configure flow state by calling
   // `mocks.interactionDetails.mockResolvedValue(...)`.
   getProvider: vi.fn(async () => ({
-    interactionDetails: mocks.interactionDetails,
+    interactionDetails: mocks.browserInteraction,
     interactionResult: mocks.interactionResult,
     Grant: mocks.Grant,
     Interaction: { find: mocks.interactionDetails },
@@ -93,7 +99,15 @@ vi.mock('../middleware/auth', () => ({
   // the import chain doesn't blow up at module-load time.
   requirePermission: vi.fn(() => async (_c: any, next: any) => { await next(); }),
   requireScope: vi.fn(() => async (_c: any, next: any) => { await next(); }),
-  requireMfa: vi.fn(async (_c: any, next: any) => { await next(); }),
+  // Same contract as the real requireMfa(): a session whose `mfa` claim is
+  // not true is refused with 403 MFA_REQUIRED before the handler runs.
+  hasSatisfiedMfa: vi.fn((auth: any) => auth?.token?.mfa === true),
+  requireMfa: vi.fn(() => async (c: any, next: any) => {
+    if (c.get('auth')?.token?.mfa !== true) {
+      return c.json({ error: 'MFA required', code: 'MFA_REQUIRED' }, 403);
+    }
+    await next();
+  }),
 }));
 
 vi.mock('../db', () => ({
@@ -117,7 +131,12 @@ vi.mock('../services/auditEvents', () => ({
 const toolListModes = vi.hoisted(() => ({ getPriorConnectionToolListModes: vi.fn() }));
 vi.mock('../services/mcpConnectionToolListMode', () => toolListModes);
 
-import { oauthInteractionRoutes } from './oauthInteraction';
+import {
+  INTERACTION_NOT_IN_THIS_BROWSER_CODE,
+  INTERACTION_NOT_IN_THIS_BROWSER_MESSAGE,
+  oauthInteractionRoutes,
+} from './oauthInteraction';
+import { logOauthInfo } from '../oauth/log';
 
 function details(overrides: Record<string, unknown> = {}): {
   uid: string;
@@ -205,9 +224,12 @@ function queueInsertGrantReturning(opts: { firstConsented: boolean }) {
 
 function loadApp() {
   const app = new Hono().route('/api/v1/oauth', oauthInteractionRoutes);
+  // Like the app-level handler, a typed `code` (which the consent page
+  // switches on) is copied into the body.
   app.onError((err, c) => {
     if (err instanceof HTTPException) {
-      return c.json({ message: err.message }, err.status);
+      const code = (err as { code?: unknown }).code;
+      return c.json({ message: err.message, ...(typeof code === 'string' ? { code } : {}) }, err.status);
     }
     throw err;
   });
@@ -215,8 +237,24 @@ function loadApp() {
   return app;
 }
 
-async function request(app: Hono, path: string, init?: RequestInit) {
-  return app.request(path, init, { incoming: {}, outgoing: {} } as any);
+// By default the caller is the browser that started interaction `uid-1`
+// (it holds the provider's interaction cookie for it). Pass
+// `{ interactionCookie: null }` for a browser without one.
+async function request(
+  app: Hono,
+  path: string,
+  init?: RequestInit,
+  opts: { interactionCookie?: string | null } = {},
+) {
+  const cookieUid = opts.interactionCookie === undefined ? 'uid-1' : opts.interactionCookie;
+  const headers: Record<string, string> = cookieUid ? { cookie: `_interaction=${cookieUid}` } : {};
+  return app.request(path, init, { incoming: { headers }, outgoing: {} } as any);
+}
+
+async function fakeBrowserInteraction(req: { headers?: Record<string, string | undefined> }) {
+  const match = /(?:^|;\s*)_interaction=([^;]+)/.exec(req?.headers?.cookie ?? '');
+  if (!match) throw new oidcErrors.SessionNotFound('interaction session id cookie not found');
+  return { uid: match[1] };
 }
 
 /** #12429: the mode fields of a partner the user has no active connection for. */
@@ -230,6 +268,8 @@ describe('oauthInteractionRoutes', () => {
     vi.clearAllMocks();
     configState.billingUrl = undefined;
     mocks.interactionDetails.mockReset();
+    mocks.browserInteraction.mockReset();
+    mocks.browserInteraction.mockImplementation(fakeBrowserInteraction);
     mocks.select.mockReset();
     mocks.update.mockReset();
     mocks.insert.mockReset();
@@ -238,7 +278,7 @@ describe('oauthInteractionRoutes', () => {
     mocks.authMiddleware.mockImplementation(async (c: any, next: any) => {
       c.set('auth', {
         user: { id: 'u1', email: 'user@example.com', name: 'User One' },
-        token: {},
+        token: { mfa: true },
         partnerId: '11111111-1111-4111-8111-111111111111',
         orgId: 'current-org',
         scope: 'partner',
@@ -296,6 +336,7 @@ describe('oauthInteractionRoutes', () => {
       resource: 'https://api.example/mcp/server',
       partners: [{ partnerId: PARTNER_ID, partnerName: 'Acme MSP', effectiveScopes: ['mcp:read', 'mcp:write'], ...NO_PRIOR_MODE }],
       mcp_tool_list_default: 'full',
+      decision_requires_mfa: false,
     });
     // MCP-OAUTH-01: the effective scope set for this partner option must be
     // computed authoritatively, not just echoed from the request.
@@ -584,6 +625,72 @@ describe('oauthInteractionRoutes', () => {
     });
     expect(res.status).toBe(403);
     expect(await res.json()).toEqual({ message: 'not a member of this partner' });
+  });
+
+  it.each([
+    [false, true],
+    [true, false],
+  ] as const)('GET with session mfa=%s still loads and reports decision_requires_mfa=%s', async (mfa, expected) => {
+    mocks.authMiddleware.mockImplementation(async (c: any, next: any) => {
+      c.set('auth', {
+        user: { id: 'u1', email: 'user@example.com', name: 'User One' },
+        token: { mfa },
+        partnerId: '11111111-1111-4111-8111-111111111111',
+        orgId: 'current-org',
+        scope: 'partner',
+        accessibleOrgIds: null,
+        orgCondition: vi.fn(),
+        canAccessOrg: vi.fn(),
+      });
+      await next();
+    });
+    mocks.interactionDetails.mockResolvedValue(details());
+    queueSelect([{ partnerId: PARTNER_ID, partnerName: 'Acme MSP' }]);
+    queueSelect([{ metadata: { client_name: 'Example Agent' } }], 'limit');
+    const res = await request(loadApp(), '/api/v1/oauth/interaction/uid-1');
+    expect(res.status).toBe(200);
+    const body = await res.json() as { decision_requires_mfa?: unknown; partners: unknown[] };
+    expect(body.decision_requires_mfa).toBe(expected);
+    expect(body.partners).toHaveLength(1);
+  });
+
+  it.each([
+    ['approve', true],
+    ['deny', false],
+  ] as const)('refuses %s from a session without MFA with 403 and records nothing', async (_decision, approve) => {
+    mocks.authMiddleware.mockImplementation(async (c: any, next: any) => {
+      c.set('auth', {
+        user: { id: 'u1', email: 'user@example.com', name: 'User One' },
+        token: { mfa: false },
+        partnerId: '11111111-1111-4111-8111-111111111111',
+        orgId: 'current-org',
+        scope: 'partner',
+        accessibleOrgIds: null,
+        orgCondition: vi.fn(),
+        canAccessOrg: vi.fn(),
+      });
+      await next();
+    });
+    const d = details({
+      prompt: { details: { scopes: { new: ['openid', 'offline_access', 'mcp:read', 'mcp:write'] } } },
+    });
+    mocks.interactionDetails.mockResolvedValue(d);
+    // Everything a successful consent needs, so only the MFA gate can refuse.
+    queueSelect([{ partnerId: PARTNER_ID, userId: 'u1' }], 'limit');
+    queueSelect([{ partnerId: PARTNER_ID, orgId: 'org-1' }], 'limit');
+    queueSelect([{ status: 'active' }], 'limit');
+    queueUpdate();
+    queueInsertGrantReturning({ firstConsented: true });
+
+    const res = await request(loadApp(), '/api/v1/oauth/interaction/uid-1/consent', {
+      method: 'POST',
+      body: JSON.stringify({ partner_id: PARTNER_ID, approve }),
+    });
+
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ code: 'MFA_REQUIRED' });
+    expect(mocks.Grant.instances).toHaveLength(0);
+    expect(d.save).not.toHaveBeenCalled();
   });
 
   it('creates a stamped grant, binds the client partner, and returns a redirect', async () => {
@@ -1397,5 +1504,135 @@ describe('oauthInteractionRoutes', () => {
     });
     const res = await request(loadApp(), '/api/v1/oauth/interaction/uid-1');
     expect(res.status).toBe(401);
+  });
+  describe('decisions only from the browser that started the request', () => {
+    const consent = (body: Record<string, unknown>, interactionCookie: string | null) =>
+      request(loadApp(), '/api/v1/oauth/interaction/uid-1/consent', {
+        method: 'POST',
+        body: JSON.stringify(body),
+      }, { interactionCookie });
+
+    it('GET refuses a browser without the interaction cookie and reveals nothing', async () => {
+      mocks.interactionDetails.mockResolvedValueOnce(details());
+      const res = await request(loadApp(), '/api/v1/oauth/interaction/uid-1', undefined, { interactionCookie: null });
+      expect(res.status).toBe(403);
+      const body = await res.json() as { message: string; client?: unknown; partners?: unknown };
+      expect(body.message).toMatch(/started in another browser/);
+      expect(body.client).toBeUndefined();
+      expect(body.partners).toBeUndefined();
+      expect(mocks.select).not.toHaveBeenCalled();
+    });
+
+    it('GET refuses a browser whose interaction cookie names a different request', async () => {
+      mocks.interactionDetails.mockResolvedValueOnce(details());
+      const res = await request(loadApp(), '/api/v1/oauth/interaction/uid-1', undefined, { interactionCookie: 'uid-other' });
+      expect(res.status).toBe(403);
+      expect(mocks.select).not.toHaveBeenCalled();
+    });
+
+    it('approve from a browser without the interaction cookie changes nothing', async () => {
+      const interaction = details();
+      mocks.interactionDetails.mockResolvedValueOnce(interaction);
+      const res = await consent({ partner_id: PARTNER_ID, approve: true }, null);
+      expect(res.status).toBe(403);
+      expect(mocks.Grant.instances).toHaveLength(0);
+      expect(interaction.save).not.toHaveBeenCalled();
+      expect(interaction.result).toBeUndefined();
+      expect((interaction as { lastSubmission?: unknown }).lastSubmission).toBeUndefined();
+      expect(mocks.insert).not.toHaveBeenCalled();
+      expect(auditMocks.writeRouteAudit).not.toHaveBeenCalled();
+    });
+
+    it('approve from a browser holding the cookie of another request changes nothing', async () => {
+      const interaction = details();
+      mocks.interactionDetails.mockResolvedValueOnce(interaction);
+      const res = await consent({ partner_id: PARTNER_ID, approve: true }, 'uid-other');
+      expect(res.status).toBe(403);
+      expect(mocks.Grant.instances).toHaveLength(0);
+      expect(interaction.save).not.toHaveBeenCalled();
+      expect(interaction.result).toBeUndefined();
+    });
+
+    it('deny from a browser without the interaction cookie changes nothing', async () => {
+      const interaction = details();
+      mocks.interactionDetails.mockResolvedValueOnce(interaction);
+      const res = await consent({ partner_id: PARTNER_ID, approve: false }, null);
+      expect(res.status).toBe(403);
+      expect(interaction.save).not.toHaveBeenCalled();
+      expect(interaction.result).toBeUndefined();
+    });
+
+    it('reads the interaction cookie through the provider from the raw request', async () => {
+      mocks.interactionDetails.mockResolvedValueOnce(details());
+      queueSelect([]);
+      queueSelect([], 'limit');
+      await request(loadApp(), '/api/v1/oauth/interaction/uid-1');
+      expect(mocks.browserInteraction).toHaveBeenCalledTimes(1);
+      const [req, res] = mocks.browserInteraction.mock.calls[0] as [any, any];
+      expect(req.headers.cookie).toBe('_interaction=uid-1');
+      expect(res).toBeDefined();
+    });
+
+    it('returns 500, not a browser refusal, when the cookie lookup fails unexpectedly', async () => {
+      mocks.interactionDetails.mockResolvedValueOnce(details());
+      mocks.browserInteraction.mockRejectedValueOnce(new Error('adapter down'));
+      const res = await request(loadApp(), '/api/v1/oauth/interaction/uid-1');
+      expect(res.status).toBe(500);
+    });
+
+    // One message for every refusal: the server cannot tell an older request
+    // that a newer one in this browser replaced from a request another
+    // browser started, and the text must say nothing about anyone else's.
+    const refusals: Array<[string, () => void, string | null]> = [
+      ['a request another browser started (no cookie)', () => {}, null],
+      ['an older request replaced by a newer one in this browser', () => {}, 'uid-newer'],
+      ['a session that ended', () => {
+        mocks.browserInteraction.mockRejectedValueOnce(new oidcErrors.SessionNotFound('session not found'));
+      }, 'uid-1'],
+      ['a session whose account changed', () => {
+        mocks.browserInteraction.mockRejectedValueOnce(new oidcErrors.SessionNotFound('session principal changed'));
+      }, 'uid-1'],
+    ];
+    for (const [label, arrange, cookie] of refusals) {
+      it(`refusal for ${label} names every cause, carries a code, and reveals no other request`, async () => {
+        for (const approve of [undefined, true, false]) {
+          mocks.interactionDetails.mockResolvedValueOnce(details());
+          arrange();
+          const res = approve === undefined
+            ? await request(loadApp(), '/api/v1/oauth/interaction/uid-1', undefined, { interactionCookie: cookie })
+            : await consent({ partner_id: PARTNER_ID, approve }, cookie);
+          expect(res.status).toBe(403);
+          const body = await res.json() as Record<string, unknown>;
+          expect(body.code).toBe('interaction_not_in_this_browser');
+          expect(INTERACTION_NOT_IN_THIS_BROWSER_CODE).toBe(body.code);
+          expect(body.message).toBe(INTERACTION_NOT_IN_THIS_BROWSER_MESSAGE);
+          expect(String(body.message)).toMatch(/another browser/);
+          expect(String(body.message)).toMatch(/replaced by a newer request/);
+          expect(String(body.message)).toMatch(/session .* ended or changed/);
+          expect(JSON.stringify(body)).not.toContain('uid-newer');
+          expect(Object.keys(body).sort()).toEqual(['code', 'message']);
+        }
+      });
+    }
+
+    it('logs why the provider refused, so support can tell the cases apart', async () => {
+      const info = vi.mocked(logOauthInfo);
+      info.mockClear();
+      mocks.interactionDetails.mockResolvedValueOnce(details());
+      mocks.browserInteraction.mockRejectedValueOnce(new oidcErrors.SessionNotFound('session principal changed'));
+      await request(loadApp(), '/api/v1/oauth/interaction/uid-1');
+      mocks.interactionDetails.mockResolvedValueOnce(details());
+      await request(loadApp(), '/api/v1/oauth/interaction/uid-1', undefined, { interactionCookie: 'uid-newer' });
+      expect(info.mock.calls.map(([args]) => args.context)).toEqual([
+        { uid: 'uid-1', reason: 'session principal changed' },
+        { uid: 'uid-1', reason: 'cookie names a different request' },
+      ]);
+    });
+
+    it('still reports an expired request as 404 before checking the browser', async () => {
+      mocks.interactionDetails.mockResolvedValueOnce(undefined);
+      const res = await request(loadApp(), '/api/v1/oauth/interaction/uid-1', undefined, { interactionCookie: null });
+      expect(res.status).toBe(404);
+    });
   });
 });

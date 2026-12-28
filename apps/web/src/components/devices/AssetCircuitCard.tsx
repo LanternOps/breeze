@@ -3,10 +3,13 @@ import { Cable } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { fetchWithAuth } from '../../stores/auth';
+import { useRecordFetch } from '@/hooks/useRecordOrg';
 import { ActionError, handleActionError, runAction } from '../../lib/runAction';
 import { usePermissions } from '../../lib/permissions';
 import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authScope';
+import FeatureGate from '../shared/FeatureGate';
+import MaturityBadge from '../shared/MaturityBadge';
 
 const UNAUTHORIZED = () => void navigateTo(loginPathWithNext(), { replace: true });
 
@@ -102,7 +105,20 @@ function formatBandwidth(bps: number): string {
   return `${Number((bps / 1e6).toFixed(2))} Mbps`;
 }
 
-export default function AssetCircuitCard({ subject, id }: AssetCircuitCardProps) {
+/**
+ * Circuits are a hidden feature (`asset_circuits`): the card, its reads and its
+ * WAN-role writes stay unmounted unless the server previews the feature.
+ */
+export default function AssetCircuitCard(props: AssetCircuitCardProps) {
+  return (
+    <FeatureGate feature="asset_circuits">
+      <AssetCircuitCardBody {...props} />
+    </FeatureGate>
+  );
+}
+
+function AssetCircuitCardBody({ subject, id }: AssetCircuitCardProps) {
+  const fetchWithAuth = useRecordFetch();
   const { t } = useTranslation('devices');
   const { can } = usePermissions();
   const canWrite = can('devices', 'write');
@@ -190,6 +206,7 @@ export default function AssetCircuitCard({ subject, id }: AssetCircuitCardProps)
     <div className="flex items-center gap-2 text-sm text-muted-foreground">
       <Cable className="h-4 w-4" aria-hidden="true" />
       {t('assetCircuitCard.title')}
+      <MaturityBadge feature="asset_circuits" />
     </div>
   );
 

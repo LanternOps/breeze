@@ -194,6 +194,7 @@ export async function generateAutoEvidenceForOccurrence(args: AutoEvidenceOccurr
     const note = AUTO_EVIDENCE_REFUSAL_NOTES[reason];
     if (note && reason !== args.lastRefusal && args.ticketId) {
       await db.insert(ticketComments).values({
+        channel: 'console', authorRole: 'system',
         ticketId: args.ticketId, userId: null, authorName: 'Breeze', authorType: 'system',
         commentType: 'internal', content: note, isPublic: false,
         originPrincipalKind: 'system',
@@ -251,6 +252,7 @@ export async function generateAutoEvidenceForOccurrence(args: AutoEvidenceOccurr
 
     if (args.ticketId) {
       await db.insert(ticketComments).values({
+        channel: 'console', authorRole: 'system',
         ticketId: args.ticketId, userId: null, authorName: 'Breeze', authorType: 'system',
         commentType: 'internal', content: AUTO_EVIDENCE_TICKET_NOTE, isPublic: false,
         // Not 'user': the helpdesk loop guard treats any non-user origin as

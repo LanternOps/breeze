@@ -203,3 +203,23 @@ func snippetAt(s string, i int) string {
 	}
 	return s[i:end]
 }
+
+// The agent reads systemd-logind at start to decide who may reach its IPC
+// socket, so the unit starts it after logind (ordering only: a host without
+// logind still starts the agent).
+func TestUnitStartsAfterLogind(t *testing.T) {
+	for line := range strings.SplitSeq(linuxUnit, "\n") {
+		if strings.HasPrefix(line, "After=") && strings.Contains(" "+strings.TrimPrefix(line, "After=")+" ", " systemd-logind.service ") {
+			return
+		}
+	}
+	t.Fatal("the unit has no After= ordering on systemd-logind.service")
+}
+
+func TestUnitDoesNotRequireLogind(t *testing.T) {
+	for line := range strings.SplitSeq(linuxUnit, "\n") {
+		if (strings.HasPrefix(line, "Requires=") || strings.HasPrefix(line, "BindsTo=")) && strings.Contains(line, "systemd-logind") {
+			t.Fatalf("%q would stop the agent on a host without logind", line)
+		}
+	}
+}

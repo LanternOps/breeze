@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { aiTools } from './aiTools';
-import { toolInputSchemas } from './aiToolSchemas';
+import { toolInputSchemas, validateToolInput } from './aiToolSchemas';
 import { softwareToolSchemas } from './aiToolSchemasSoftware';
 
 /**
@@ -48,11 +48,46 @@ describe('W12 schemas (#6782)', () => {
     expect(shape.action.options).not.toContain('deploy');
   });
 
+  // validateToolInput runs before a call is put to a person for approval.
+  describe('a deployment for a later time names its schedule type', () => {
+    const ID = '00000000-0000-4000-8000-000000000000';
+    const create = { action: 'create', name: 'Package', softwareVersionId: ID, deviceIds: [ID] };
+    const scheduledAt = '2030-01-01T00:00:00.000Z';
+
+    it.each([
+      ['maintenanceWindowId', { maintenanceWindowId: ID }],
+      ['scheduledAt', { scheduledAt }],
+    ])('refuses a create with %s and no scheduleType', (_field, extra) => {
+      const result = validateToolInput('manage_software_deployments', { ...create, ...extra });
+      expect(result).toMatchObject({ success: false, error: expect.stringContaining('scheduleType is required') });
+    });
+
+    it.each([
+      ['no time and no window', {}],
+      ['a window and its type', { scheduleType: 'maintenance', maintenanceWindowId: ID }],
+      ['a time and its type', { scheduleType: 'scheduled', scheduledAt }],
+    ])('accepts a create with %s', (_label, extra) => {
+      expect(validateToolInput('manage_software_deployments', { ...create, ...extra })).toMatchObject({ success: true });
+    });
+  });
+
   it('fleet findings: no remediate action', () => {
     expect(softwareToolSchemas.manage_fleet_findings.shape.action.options).toEqual(['acknowledge', 'dismiss', 'reopen']);
   });
 
   it('rejects unknown keys (strict)', () => {
     expect(softwareToolSchemas.bootstrap_homebrew.safeParse({ deviceId: '00000000-0000-4000-8000-000000000000', installerUrl: 'x' }).success).toBe(false);
+  });
+});
+
+describe('software rule keys on manage_software_policies (#7947)', () => {
+  it('accepts permittedOnly and literalName on a rule', () => {
+    const parsed = toolInputSchemas.manage_software_policies!.safeParse({
+      action: 'update',
+      policyId: '55555555-5555-4555-8555-555555555555',
+      rules: { software: [{ name: 'Acme*', literalName: true, permittedOnly: true }] },
+    });
+    expect(parsed.success).toBe(true);
+    expect(parsed.success && (parsed.data as any).rules.software[0]).toMatchObject({ literalName: true, permittedOnly: true });
   });
 });

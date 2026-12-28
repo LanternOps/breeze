@@ -72,4 +72,8 @@ describe('search_tools golden gate', () => {
     expect(top8Rate, misses8.join('\n')).toBeGreaterThanOrEqual(0.9);
     expect(top3Rate).toBeGreaterThanOrEqual(0.75);
   });
+
+  it.each(['What work types do we have?', 'billable work types'])('"%s" ranks manage_tickets first (#11613)', (prompt) => {
+    expect(rankTools(catalog, prompt)[0]).toBe('manage_tickets');
+  });
 });

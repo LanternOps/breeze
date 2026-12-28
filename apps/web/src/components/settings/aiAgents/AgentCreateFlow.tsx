@@ -7,11 +7,23 @@ import { loginPathWithNext } from '@/lib/authScope';
 import { navigateTo } from '@/lib/navigation';
 import { useOrgScope } from '@/hooks/useOrgScope';
 import type { OwnerScope } from '@/hooks/useDefaultOwnerScope';
+import { ConfirmDialog } from '../../shared/ConfirmDialog';
+import { useUnsavedGuard } from '../partnerSettings/useUnsavedGuard';
 import SetupStepper from '../../setup/SetupStepper';
 import { useAgentToolCatalog } from './useAgentToolCatalog';
 import { useAgentFormLists } from './useAgentFormLists';
-import { ALERT_SEVERITY_KINDS, authorizedScriptCountFor, buildAgentSaveBody, type Draft, draftFrom, firstFreeKind, freeKinds } from './agentDraft';
-import { AGENT_ERROR_COPY, agentSaveIssuesFromError } from './agentErrors';
+import {
+  ALERT_SEVERITY_KINDS,
+  authorizedScriptCountFor,
+  buildAgentSaveBody,
+  type Draft,
+  draftChanged,
+  draftFrom,
+  firstFreeKind,
+  freeKinds,
+  toolCapabilitiesChosenToSend,
+} from './agentDraft';
+import { agentFriendlyError, agentSaveIssuesFromError } from './agentErrors';
 import PurposeStep from './steps/PurposeStep';
 import WhatItDoesStep from './steps/WhatItDoesStep';
 import SafetyStep from './steps/SafetyStep';
@@ -79,6 +91,10 @@ export default function AgentCreateFlow({
       kind: firstFreeKind(agents, ownerScope, orgScope.orgId) ?? AI_AGENT_KINDS[0],
     });
   });
+  const [initialDraft] = useState(draft);
+  const dirty = draftChanged(initialDraft, draft);
+  useUnsavedGuard(dirty, t('aiAgentsPage.unsavedAgent.leaveConfirm'));
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
   const patch = useCallback((values: Partial<Draft>) => setDraft((current) => ({ ...current, ...values })), []);
 
   const [step, setStep] = useState(0);
@@ -108,7 +124,7 @@ export default function AgentCreateFlow({
   const kindsExhausted = freeKinds(agents, draft.ownerScope, orgScope.orgId).length === 0;
 
   const ownerOrgId = draft.ownerScope === 'organization' ? orgScope.orgId : null;
-  const { catalog: fetchedCatalog, ceiling, ceilingResolved, ceilingFailed, loading: catalogLoading } = useAgentToolCatalog({
+  const { catalog: fetchedCatalog, ceiling, ceilingResolved, ceilingFailed, ceilingState, loading: catalogLoading } = useAgentToolCatalog({
     kind: draft.kind,
     ownerScope: draft.ownerScope,
     orgId: ownerOrgId,
@@ -186,7 +202,15 @@ export default function AgentCreateFlow({
     }
     setIssues([]);
     setSaving(true);
-    const body = buildAgentSaveBody(draft, { isCreate: true, orgId: orgScope.orgId });
+    // #13236 W2: the live chosen set, only when the picker could judge it
+    // (create then stores the schema default, []).
+    const body = buildAgentSaveBody(draft, {
+      isCreate: true,
+      orgId: orgScope.orgId,
+      toolCapabilitiesChosen: toolCapabilitiesChosenToSend(draft, { catalogLoaded: catalog !== null, ceilingState, ceiling }),
+    });
+    // #13113: quoted back by the cap sentence if the server refuses the list.
+    const toolAllowlistCount = Array.isArray(body.toolAllowlist) ? body.toolAllowlist.length : undefined;
 
     let created: AiAgentDto | null = null;
     try {
@@ -194,7 +218,7 @@ export default function AgentCreateFlow({
         request: () => fetchWithAuth('/ai/agents', { method: 'POST', body: JSON.stringify(body) }),
         successMessage: t('aiAgentsPage.toasts.saved'),
         errorFallback: t('aiAgentsPage.toasts.saveFailed'),
-        friendly: (code) => AGENT_ERROR_COPY[code]?.(t),
+        friendly: agentFriendlyError(t, { toolAllowlistCount }),
         onUnauthorized: UNAUTHORIZED,
       });
       created = result.data;
@@ -204,23 +228,33 @@ export default function AgentCreateFlow({
       // surfaces can never read a 422 differently. The issues render above
       // whichever step the operator lands on, so an Edit link back to
       // Safety keeps the reason in view.
-      const fieldIssues = agentSaveIssuesFromError(err, t, { recipientsSelected: draft.roleIds.length > 0 });
+      const fieldIssues = agentSaveIssuesFromError(err, t, { recipientsSelected: draft.roleIds.length > 0, toolAllowlistCount });
       if (fieldIssues) setIssues(fieldIssues);
     } finally {
       setSaving(false);
     }
     if (created) onCreated(created);
-  }, [draft, orgScope.orgId, saving, onCreated, t]);
+  }, [draft, orgScope.orgId, saving, onCreated, t, catalog, ceilingState, ceiling]);
 
   const orgName = draft.ownerScope === 'organization' ? (orgScope.org?.name ?? null) : null;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-testid="agent-create-flow">
+      <ConfirmDialog
+        open={confirmDiscard}
+        onClose={() => setConfirmDiscard(false)}
+        onConfirm={onCancel}
+        variant="warning"
+        title={t('aiAgentsPage.unsavedAgent.discardNewTitle')}
+        message={t('aiAgentsPage.unsavedAgent.discardNewMessage')}
+        confirmLabel={t('aiAgentsPage.unsavedAgent.discardConfirm')}
+        confirmTestId="agent-create-flow-discard-confirm"
+      />
       <div className="flex items-center justify-between border-b px-5 py-4">
         <h2 className="text-lg font-semibold">{t('aiAgentsPage.flow.title')}</h2>
         <button
           type="button"
-          onClick={onCancel}
+          onClick={() => (dirty ? setConfirmDiscard(true) : onCancel())}
           className="rounded-md border px-3 py-1.5 text-sm font-medium"
           data-testid="agent-create-flow-cancel"
         >
@@ -271,6 +305,7 @@ export default function AgentCreateFlow({
               patch={patch}
               catalog={catalog}
               ceiling={ceiling}
+              ceilingState={ceilingState}
               catalogLoading={catalogLoading}
               // #5065: scripts ticked on the Safety step drive run_script's
               // outcome here (partner ∩ org, like effectivePolicy.ts). Nothing

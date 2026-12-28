@@ -14,12 +14,13 @@ import { eq, and, desc, inArray, sql, type SQL } from 'drizzle-orm';
 import type { AuthContext } from '../middleware/auth';
 import type { AiPageContext, AiApprovalMode, AiApprovalOutcome } from '@breeze/shared/types/ai';
 import type { OfferingOptions } from '@breeze/shared';
-import { buildSessionContextSnapshot } from './aiSessionOrgAnchor';
+import { FALLBACK_ORG_ANCHOR, PAGE_CONTEXT_ORG_ANCHOR, buildSessionContextSnapshot } from './aiSessionOrgAnchor';
 import { CHAT_SESSION_TYPES } from './aiChatSessionTypes';
 import type { ActiveSession } from './streamingSessionManager';
 import type { ToolExposure } from './aiModels/toolExposure';
 import { escapeLike } from '../utils/sql';
 import { getActiveDeviceContext } from './brainDeviceContext';
+import { olderDeviceNotesLine } from './deviceNoteBounds';
 import { resolveEntityForCaller, resolveEntityRef, isResolveFailure } from './wisp/entityRefs';
 import { ceilingAdmitsTool, type GrantCeiling } from './wisp/grantAuthority';
 import {
@@ -231,6 +232,10 @@ export async function createSession(
   // AI writes can default to it. Only when the page anchor is what won the
   // chain above — never for an explicit orgId, a bound device, or a fallback.
   const orgAnchoredToPage = pageContextOrgId !== undefined && orgId === pageContextOrgId;
+  // Nobody chose this org: no site, explicit org, device, page, own org or Wisp focus named one,
+  // and the caller reaches several.
+  const orgIsFallback = !orgAnchoredToPage && !auth.orgId && !topologySite && !options.orgId && !deviceAnchorOrgId
+    && !wisp?.focusOrgId && auth.accessibleOrgIds?.length !== 1;
 
   // Cross-org validation (SECURITY-CRITICAL): a session may only be bound to an
   // active M365 connection that belongs to the session's org.
@@ -312,7 +317,10 @@ export async function createSession(
       options: choice.options,
       billingSource: choice.billingSource,
       title: options.title ?? null,
-      contextSnapshot: buildSessionContextSnapshot(sanitizedPageContext, orgAnchoredToPage),
+      contextSnapshot: buildSessionContextSnapshot(
+        sanitizedPageContext,
+        orgAnchoredToPage ? PAGE_CONTEXT_ORG_ANCHOR : orgIsFallback ? FALLBACK_ORG_ANCHOR : undefined,
+      ),
       delegantM365ConnectionId,
       deviceId,
       maxTurns: budget.maxTurnsPerSession,
@@ -1390,7 +1398,7 @@ export async function buildSystemPrompt(
         // a failed check we simply skip loading rather than throwing.
         try {
           if (await canLoadDeviceContext(pageContext.id, auth)) {
-            const context = await getActiveDeviceContext(pageContext.id, auth);
+            const { entries: context, olderCount } = await getActiveDeviceContext(pageContext.id, auth);
             if (context.length > 0) {
               // Device memory is persisted untrusted text/JSON. Render it inside
               // a delimited untrusted-data block so it is treated as data, not
@@ -1405,6 +1413,11 @@ export async function buildSystemPrompt(
                   `- [${sanitizeUntrustedText(c.contextType, 40, memoryFlags).toUpperCase()}] ${sanitizeUntrustedText(c.summary, UNTRUSTED_FIELD_MAX_LENGTH, memoryFlags)}${detail}`
                 );
               }
+              // The reader returns the newest notes; say how many older ones it
+              // left out (#11986). A number computed here, never note text.
+              // First, so the block's size cap cuts the oldest notes, never this line.
+              const olderLine = olderDeviceNotesLine(olderCount);
+              if (olderLine) lines.unshift(olderLine);
               const memoryBlock = wrapUntrustedData('device_memory', lines.join('\n'), memoryFlags);
               if (memoryFlags.length > 0) {
                 // Same rationale as the page-context flags above: the content is
@@ -1514,7 +1527,8 @@ export async function searchSessions(
   auth: AuthContext,
   query: string,
   options: { limit?: number }
-): Promise<AiSessionSearchResult[]> {
+): Promise<{ results: AiSessionSearchResult[]; truncated: boolean }> {
+  const limit = options.limit ?? 20;
   // #9427: chat conversations only (see listSessions); applied to both queries.
   const conditions: SQL[] = [eq(aiSessions.userId, auth.user.id), inArray(aiSessions.type, [...CHAT_SESSION_TYPES])];
   const orgCondition = auth.orgCondition(aiSessions.orgId);
@@ -1544,7 +1558,8 @@ export async function searchSessions(
       sql`${aiSessions.title} ILIKE ${searchPattern}`
     ))
     .orderBy(desc(aiSessions.lastActivityAt))
-    .limit(options.limit ?? 20);
+    // One more than is used, to know whether matches are left out.
+    .limit(limit + 1);
 
   // Then: search message content
   const messageMatches = await db
@@ -1566,13 +1581,13 @@ export async function searchSessions(
       sql`${aiMessages.role} IN ('user', 'assistant')`
     ))
     .orderBy(desc(aiMessages.createdAt))
-    .limit(options.limit ?? 20);
+    .limit(limit + 1);
 
   // Merge and deduplicate by session ID
   const seen = new Set<string>();
   const results: AiSessionSearchResult[] = [];
 
-  for (const t of titleMatches) {
+  for (const t of titleMatches.slice(0, limit)) {
     if (!seen.has(t.id)) {
       seen.add(t.id);
       results.push({
@@ -1582,7 +1597,7 @@ export async function searchSessions(
     }
   }
 
-  for (const m of messageMatches) {
+  for (const m of messageMatches.slice(0, limit)) {
     if (!seen.has(m.sessionId)) {
       seen.add(m.sessionId);
       // Truncate matched content for display
@@ -1605,7 +1620,10 @@ export async function searchSessions(
     }
   }
 
-  return results.slice(0, options.limit ?? 20);
+  return {
+    results: results.slice(0, limit),
+    truncated: titleMatches.length > limit || messageMatches.length > limit || results.length > limit,
+  };
 }
 
 // ============================================

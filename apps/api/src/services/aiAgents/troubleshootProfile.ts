@@ -180,7 +180,9 @@ function stepOutcome(step: ContinuationStep): StepOutcome | null {
 
 type PreparedStep = { header: string; outcome: StepOutcome | null };
 
-function renderSeed(fromRunId: string, summary: string, steps: PreparedStep[], omitted: number, room: number): string {
+type SeedFrame = { intro: string; fenceLabel: string };
+
+function renderSeed(frame: SeedFrame, summary: string, steps: PreparedStep[], omitted: number, room: number): string {
   const earlier = fitField(summary, Math.min(room, SEED_SUMMARY_MAX_CHARS)) || '(none)';
   const data: string[] = [`Earlier summary: ${earlier}`, 'Steps the earlier run proposed (oldest first):'];
   if (omitted > 0) data.push(`(${omitted} earlier step(s) omitted to fit)`);
@@ -190,23 +192,34 @@ function renderSeed(fromRunId: string, summary: string, steps: PreparedStep[], o
   }
   return [
     '## Continuation',
-    `This run continues an earlier troubleshooting run on the same device (run ${fromRunId}). `
-      + 'What it found and what happened to each step it proposed is below.',
+    frame.intro,
     CONTINUATION_NO_REPEAT_LINE,
     CONTINUATION_SHORTENED_LINE,
-    wrapUntrustedData('prior_troubleshoot_run', data.join('\n')),
+    wrapUntrustedData(frame.fenceLabel, data.join('\n')),
   ].join('\n');
 }
 
 /**
- * The seed (pure). Capped at TROUBLESHOOT_CONTINUATION_SEED_MAX_BYTES. Every
- * step stays: when the whole does not fit, the summary and the step outcomes
- * are cut to one shared length (the largest that fits), and each cut field is
- * marked. Only if the step lines alone cannot fit are the oldest steps left
- * out, and counted. The fixed lines always stay. `steps` are oldest first.
+ * A run-continuation seed (pure), shared by every profile that continues a
+ * settled run with a fresh one (troubleshoot, #4176 W05 ticket_work). Capped
+ * at `maxBytes`. Every step stays: when the whole does not fit, the summary
+ * and the step outcomes are cut to one shared length (the largest that fits),
+ * and each cut field is marked. Only if the step lines alone cannot fit are
+ * the oldest steps left out, and counted. The fixed lines always stay.
+ * `steps` are oldest first. `intro` and `fenceLabel` are the caller's fixed
+ * text (the intro may name the prior run's id, a server value); everything
+ * device- or model-written sits inside the ONE fence.
  */
-export function renderContinuationSeed(input: { fromRunId: string; summary: string | null; steps: ContinuationStep[] }): string {
-  const fits = (s: string) => Buffer.byteLength(s, 'utf8') <= TROUBLESHOOT_CONTINUATION_SEED_MAX_BYTES;
+export function renderRunContinuationSeed(input: {
+  fromRunId: string;
+  summary: string | null;
+  steps: ContinuationStep[];
+  intro: string;
+  fenceLabel: string;
+  maxBytes: number;
+}): string {
+  const fits = (s: string) => Buffer.byteLength(s, 'utf8') <= input.maxBytes;
+  const frame: SeedFrame = { intro: input.intro, fenceLabel: input.fenceLabel };
   const summary = input.summary ? seedLine(input.summary) : '';
   let steps: PreparedStep[] = input.steps.map((step) => ({
     header: `- [${STEP_STATUS_PHRASE[step.status] ?? 'status unknown'}] ${capChars(seedLine(step.label), SEED_LABEL_MAX_CHARS)}`,
@@ -215,7 +228,7 @@ export function renderContinuationSeed(input: { fromRunId: string; summary: stri
   let omitted = 0;
   const widest = Math.max(SEED_SUMMARY_MAX_CHARS, SEED_OUTCOME_MAX_CHARS);
   for (;;) {
-    const at = (room: number) => renderSeed(input.fromRunId, summary, steps, omitted, room);
+    const at = (room: number) => renderSeed(frame, summary, steps, omitted, room);
     const whole = at(widest);
     if (fits(whole)) return whole;
     const bare = at(0);
@@ -242,6 +255,20 @@ export function renderContinuationSeed(input: { fromRunId: string; summary: stri
     steps = steps.slice(1);
     omitted += 1;
   }
+}
+
+/**
+ * The troubleshoot seed (pure): `renderRunContinuationSeed` with the
+ * troubleshoot strings, capped at TROUBLESHOOT_CONTINUATION_SEED_MAX_BYTES.
+ */
+export function renderContinuationSeed(input: { fromRunId: string; summary: string | null; steps: ContinuationStep[] }): string {
+  return renderRunContinuationSeed({
+    ...input,
+    intro: `This run continues an earlier troubleshooting run on the same device (run ${input.fromRunId}). `
+      + 'What it found and what happened to each step it proposed is below.',
+    fenceLabel: 'prior_troubleshoot_run',
+    maxBytes: TROUBLESHOOT_CONTINUATION_SEED_MAX_BYTES,
+  });
 }
 
 export type TroubleshootPromptContext = {

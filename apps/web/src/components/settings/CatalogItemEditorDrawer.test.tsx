@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { resetPartnerCurrencyCache } from '../../lib/usePartnerCurrency';
 
@@ -8,6 +8,7 @@ import * as catalogApi from '../../lib/api/catalog';
 import * as authScope from '../../lib/authScope';
 import { fetchWithAuth } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
+import { PageWithGuard, asksBeforeLeaving } from './unsavedFormsFixture';
 
 // Keep the real presentation helpers + constants; stub only the network calls.
 vi.mock('../../lib/api/catalog', async (importActual) => {
@@ -15,6 +16,7 @@ vi.mock('../../lib/api/catalog', async (importActual) => {
   return {
     ...actual,
     getCatalogItem: vi.fn(),
+    listCatalog: vi.fn(),
     setOrgPriceOverride: vi.fn(),
     removeOrgPriceOverride: vi.fn(),
     setItemPrice: vi.fn(),
@@ -28,13 +30,24 @@ vi.mock('../../lib/api/catalog', async (importActual) => {
   };
 });
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
-// Raw fetches the drawer makes outside the catalog client: GET /orgs/partners/me
+// Raw fetches the drawer makes outside the catalog client: GET /catalog?limit=1 for the partner currency
 // (partner currency, via usePartnerCurrency) and the product-image preview.
 vi.mock('../../stores/auth', async (importActual) => {
   const actual = await importActual<typeof import('../../stores/auth')>();
   return { ...actual, fetchWithAuth: vi.fn() };
 });
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
+// The button's own search is tested beside it; here it hands over one result.
+vi.mock('../catalog/CatalogEnrichButton', async (importActual) => ({
+  ...(await importActual<object>()),
+  default: ({ onApply }: { onApply: (r: unknown) => void }) => (
+    <button
+      type="button"
+      data-testid="ai-fill"
+      onClick={() => onApply({ draft: { name: 'Laptop', description: null, itemType: 'hardware' }, estimatedCost: null, provenance: {} })}
+    />
+  ),
+}));
 vi.mock('../../lib/permissions', () => ({ usePermissions: () => ({ can: () => true }) }));
 vi.mock('@/stores/orgStore', () => ({
   useOrgStore: () => ({
@@ -46,10 +59,11 @@ vi.mock('@/stores/orgStore', () => ({
 // partner-scope user; individual tests override the scope as needed.
 vi.mock('../../lib/authScope', async (importActual) => {
   const actual = await importActual<typeof import('../../lib/authScope')>();
-  return { ...actual, getJwtClaims: vi.fn() };
+  return { ...actual, getJwtClaims: vi.fn(), useJwtClaims: () => ({ status: 'resolved', claims: authScope.getJwtClaims() }) };
 });
 
 const getMock = vi.mocked(catalogApi.getCatalogItem);
+const listMock = vi.mocked(catalogApi.listCatalog);
 const setMock = vi.mocked(catalogApi.setOrgPriceOverride);
 const delMock = vi.mocked(catalogApi.removeOrgPriceOverride);
 const claimsMock = vi.mocked(authScope.getJwtClaims);
@@ -62,7 +76,7 @@ const json = (payload: unknown, ok = true, status = ok ? 200 : 500): Response =>
 const seedPartner = (currencyCode: string | null = 'EUR') => {
   rawFetchMock.mockImplementation(async (url) => {
     const u = String(url);
-    if (u === '/orgs/partners/me') return currencyCode ? json({ id: 'p-1', currencyCode }) : json(null, false);
+    if (u === '/catalog?limit=1') return currencyCode ? json({ data: [], partnerCurrencyCode: currencyCode }) : json(null, false);
     return json(null, false, 404);
   });
 };
@@ -83,6 +97,7 @@ describe('CatalogItemEditorDrawer — per-org pricing (#1368)', () => {
   beforeEach(() => {
     resetPartnerCurrencyCache(); // module-level cache must not leak the previous test's partner currency
     vi.clearAllMocks();
+    listMock.mockResolvedValue(json({ data: [], nextCursor: null }));
     seedPartner('EUR');
     // Default: a partner-scope user (the audience for per-org pricing).
     claimsMock.mockReturnValue({ scope: 'partner', partnerId: 'p-1', orgId: null });
@@ -92,14 +107,15 @@ describe('CatalogItemEditorDrawer — per-org pricing (#1368)', () => {
   });
 
   const renderDrawer = (props: Partial<React.ComponentProps<typeof CatalogItemEditorDrawer>> = {}) =>
-    render(<CatalogItemEditorDrawer open item={item()} allItems={[]} onClose={vi.fn()} onSaved={vi.fn()} {...props} />);
+    render(<CatalogItemEditorDrawer open item={item()} onClose={vi.fn()} onSaved={vi.fn()} {...props} />);
 
   it('loads and lists existing overrides for an existing item', async () => {
     renderDrawer();
     await waitFor(() => expect(screen.getByTestId('catalog-org-pricing')).toBeInTheDocument());
     const row = await screen.findByTestId('catalog-override-row-org-1');
     expect(row).toHaveTextContent('Acme');
-    expect(screen.getByTestId('catalog-override-price-org-1')).toHaveTextContent('EUR 80.00');
+    expect(screen.getByTestId('catalog-override-price-org-1')).toHaveTextContent('€80.00');
+    expect(screen.getByRole('link', { name: 'Acme' })).toHaveAttribute('href', '/organizations/org-1');
   });
 
   it('sets a new override (PUT with a numeric price + currency) and a removable existing one (DELETE)', async () => {
@@ -159,6 +175,7 @@ describe('CatalogItemEditorDrawer — detail load failure (#1944)', () => {
   beforeEach(() => {
     resetPartnerCurrencyCache(); // module-level cache must not leak the previous test's partner currency
     vi.clearAllMocks();
+    listMock.mockResolvedValue(json({ data: [], nextCursor: null }));
     seedPartner('EUR');
     claimsMock.mockReturnValue({ scope: 'partner', partnerId: 'p-1', orgId: null });
     updateMock.mockResolvedValue(json({ data: item({ isBundle: true }) }));
@@ -171,17 +188,83 @@ describe('CatalogItemEditorDrawer — detail load failure (#1944)', () => {
       <CatalogItemEditorDrawer
         open
         item={item({ isBundle: true })}
-        allItems={[]}
+       
         onClose={vi.fn()}
         onSaved={vi.fn()}
       />,
     );
 
-  it('toasts and flags an inline error when the bundle detail load returns non-401 failure', async () => {
-    getMock.mockResolvedValue(json(null, false)); // status 500
+  it('shows the error with Retry in the editor, and Retry reads the bundle', async () => {
+    getMock.mockResolvedValueOnce(json(null, false)); // status 500
     renderBundle();
-    expect(await screen.findByTestId('catalog-bundle-load-error')).toBeInTheDocument();
-    expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
+    expect(await screen.findByTestId('catalog-detail-error')).toBeInTheDocument();
+    expect(screen.getByTestId('catalog-bundle-load-error')).toBeInTheDocument();
+    expect(screen.queryByTestId('catalog-bundle-add')).not.toBeInTheDocument();
+    expect(toastMock).not.toHaveBeenCalled();
+
+    getMock.mockResolvedValueOnce(json({ data: {
+      item: item({ isBundle: true }), prices: [priceRow('EUR', '100.00')], overrides: [],
+      components: [{ componentItemId: 'c-1', componentName: 'Archived part', quantity: '2', showOnInvoice: false }],
+    } }));
+    fireEvent.click(screen.getByTestId('catalog-detail-error-retry'));
+    // The component is not among the active items; its name comes with the bundle.
+    expect(await screen.findByTestId('catalog-bundle-item-0')).toHaveTextContent('Archived part');
+    expect(screen.queryByTestId('catalog-detail-error')).not.toBeInTheDocument();
+  });
+
+  it('does not say that every organization pays the base price when that was not read', async () => {
+    getMock.mockResolvedValueOnce(json(null, false));
+    render(<CatalogItemEditorDrawer open item={item()} onClose={vi.fn()} onSaved={vi.fn()} />);
+    expect(await screen.findByTestId('catalog-org-pricing-unknown')).toBeInTheDocument();
+    expect(screen.queryByTestId('catalog-org-pricing-empty')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('catalog-override-org')).not.toBeInTheDocument();
+
+    getMock.mockResolvedValueOnce(detail([{ orgId: 'org-1', unitPrice: '80.00' }]));
+    fireEvent.click(screen.getByTestId('catalog-detail-error-retry'));
+    expect(await screen.findByTestId('catalog-override-row-org-1')).toBeInTheDocument();
+  });
+
+  it('says nothing about own prices while they are being read, and keeps a bundle from being saved', async () => {
+    getMock.mockReturnValue(new Promise(() => {}));
+    const { unmount } = render(<CatalogItemEditorDrawer open item={item()} onClose={vi.fn()} onSaved={vi.fn()} />);
+    await screen.findByTestId('catalog-org-pricing');
+    expect(screen.queryByTestId('catalog-org-pricing-empty')).not.toBeInTheDocument();
+    unmount();
+    renderBundle();
+    await screen.findByTestId('catalog-form-price-row-EUR');
+    expect(screen.getByTestId('catalog-form-save')).toBeDisabled();
+  });
+
+  it('a retry keeps a price typed while the detail was missing', async () => {
+    getMock.mockResolvedValueOnce(json(null, false));
+    render(<CatalogItemEditorDrawer open item={item()} onClose={vi.fn()} onSaved={vi.fn()} />);
+    await screen.findByTestId('catalog-detail-error');
+    await screen.findByTestId('catalog-form-price-row-EUR');
+    fireEvent.change(screen.getByTestId('catalog-form-price-0'), { target: { value: '123' } });
+    getMock.mockResolvedValueOnce(detail([]));
+    fireEvent.click(screen.getByTestId('catalog-detail-error-retry'));
+    await screen.findByTestId('catalog-org-pricing-empty');
+    expect(screen.getByTestId('catalog-form-price-0')).toHaveValue('123');
+  });
+
+  it('offers every active item as a component, page after page', async () => {
+    getMock.mockResolvedValue(json({ data: { item: item({ isBundle: true }), prices: [], components: [], overrides: [] } }));
+    listMock.mockImplementation(async (q) => (q?.cursor
+      ? json({ data: [item({ id: 'c-2', name: 'Second page' })], nextCursor: null })
+      : json({ data: [item({ id: 'c-1', name: 'First page' })], nextCursor: 'c-1' })));
+    renderBundle();
+    await screen.findByTestId('catalog-bundle-empty');
+    fireEvent.click(screen.getByTestId('catalog-bundle-add'));
+    await waitFor(() => expect(screen.getByTestId('catalog-bundle-item-0')).toHaveTextContent('Second page'));
+    expect(screen.getByTestId('catalog-bundle-item-0')).toHaveTextContent('First page');
+  });
+
+  it('says so when the items to choose from cannot be read', async () => {
+    getMock.mockResolvedValue(json({ data: { item: item({ isBundle: true }), prices: [], components: [], overrides: [] } }));
+    listMock.mockResolvedValueOnce(json(null, false));
+    renderBundle();
+    fireEvent.click(await screen.findByTestId('catalog-bundle-choices-error-retry'));
+    await waitFor(() => expect(screen.queryByTestId('catalog-bundle-choices-error')).not.toBeInTheDocument());
   });
 
   it('treats a malformed (no data) body as a failure, not an empty bundle', async () => {
@@ -220,7 +303,6 @@ describe('CatalogItemEditorDrawer — detail load failure (#1944)', () => {
       <CatalogItemEditorDrawer
         open
         item={item({ isBundle: true })}
-        allItems={[{ ...item(), id: 'c-1', name: 'Component', isBundle: false, isActive: true }]}
         onClose={vi.fn()}
         onSaved={vi.fn()}
       />,
@@ -250,13 +332,14 @@ describe('CatalogItemEditorDrawer — product image from URL', () => {
   beforeEach(() => {
     resetPartnerCurrencyCache(); // module-level cache must not leak the previous test's partner currency
     vi.clearAllMocks();
+    listMock.mockResolvedValue(json({ data: [], nextCursor: null }));
     seedPartner('EUR');
     claimsMock.mockReturnValue({ scope: 'partner', partnerId: 'p-1', orgId: null });
     getMock.mockResolvedValue(json({ data: { item: item(), prices: [], components: [], overrides: [] } }));
   });
 
   const renderDrawer = () =>
-    render(<CatalogItemEditorDrawer open item={item()} allItems={[]} onClose={vi.fn()} onSaved={vi.fn()} />);
+    render(<CatalogItemEditorDrawer open item={item()} onClose={vi.fn()} onSaved={vi.fn()} />);
 
   it('posts the URL to the import endpoint and reports success', async () => {
     importUrlMock.mockResolvedValue(json({ data: { imageId: 'img-1' } }));
@@ -290,7 +373,7 @@ describe('CatalogItemEditorDrawer — product image from URL', () => {
   });
 
   it('hides the image controls for a new (unsaved) item until it is saved', async () => {
-    render(<CatalogItemEditorDrawer open item={null} allItems={[]} onClose={vi.fn()} onSaved={vi.fn()} />);
+    render(<CatalogItemEditorDrawer open item={null} onClose={vi.fn()} onSaved={vi.fn()} />);
     await waitFor(() => expect(screen.getByTestId('catalog-item-editor')).toBeInTheDocument());
     expect(screen.queryByTestId('catalog-form-image-url')).not.toBeInTheDocument();
     expect(screen.getByTestId('catalog-form-image-hint')).toBeInTheDocument();
@@ -298,7 +381,7 @@ describe('CatalogItemEditorDrawer — product image from URL', () => {
 });
 
 // Multi-currency wave 3 (#3775): sell prices live in a per-currency price book.
-// The partner currency comes ONLY from GET /orgs/partners/me — no USD fallback.
+// The partner currency comes ONLY from the catalog's own answer (a billing role may not read the partner) — no USD fallback.
 describe('CatalogItemEditorDrawer — price book + cost currency', () => {
   const createMock = vi.mocked(catalogApi.createCatalogItem);
   const updateMock = vi.mocked(catalogApi.updateCatalogItem);
@@ -308,6 +391,7 @@ describe('CatalogItemEditorDrawer — price book + cost currency', () => {
   beforeEach(() => {
     resetPartnerCurrencyCache(); // module-level cache must not leak the previous test's partner currency
     vi.clearAllMocks();
+    listMock.mockResolvedValue(json({ data: [], nextCursor: null }));
     seedPartner('EUR');
     claimsMock.mockReturnValue({ scope: 'partner', partnerId: 'p-1', orgId: null });
     createMock.mockResolvedValue(json({ data: item({ id: 'new-1' }) }));
@@ -317,7 +401,7 @@ describe('CatalogItemEditorDrawer — price book + cost currency', () => {
   });
 
   const renderDrawer = (props: Partial<React.ComponentProps<typeof CatalogItemEditorDrawer>> = {}) =>
-    render(<CatalogItemEditorDrawer open item={item()} allItems={[]} onClose={vi.fn()} onSaved={vi.fn()} {...props} />);
+    render(<CatalogItemEditorDrawer open item={item()} onClose={vi.fn()} onSaved={vi.fn()} {...props} />);
 
   it('renders one price row per detail.prices row for an existing item', async () => {
     getMock.mockResolvedValue(json({ data: {
@@ -334,7 +418,7 @@ describe('CatalogItemEditorDrawer — price book + cost currency', () => {
   it('seeds a new item with a single row in the partner currency (EUR, never USD) and disables Create until it resolves', async () => {
     let resolvePartner!: (r: Response) => void;
     rawFetchMock.mockImplementation((url) => {
-      if (String(url) === '/orgs/partners/me') return new Promise<Response>((res) => { resolvePartner = res; });
+      if (String(url) === '/catalog?limit=1') return new Promise<Response>((res) => { resolvePartner = res; });
       return Promise.resolve(json(null, false, 404));
     });
     renderDrawer({ item: null });
@@ -343,7 +427,7 @@ describe('CatalogItemEditorDrawer — price book + cost currency', () => {
     expect(screen.getByTestId('catalog-form-save')).toBeDisabled();
     expect(screen.queryByTestId('catalog-form-price-row-USD')).not.toBeInTheDocument();
 
-    resolvePartner(json({ id: 'p-1', currencyCode: 'EUR' }));
+    resolvePartner(json({ data: [], partnerCurrencyCode: 'EUR' }));
     await screen.findByTestId('catalog-form-price-row-EUR');
     expect(screen.queryByTestId('catalog-form-price-row-USD')).not.toBeInTheDocument();
     expect(screen.getByTestId('catalog-form-cost-currency')).toHaveValue('EUR');
@@ -439,6 +523,7 @@ describe('CatalogItemEditorDrawer — billing type (#8339)', () => {
   beforeEach(() => {
     resetPartnerCurrencyCache();
     vi.clearAllMocks();
+    listMock.mockResolvedValue(json({ data: [], nextCursor: null }));
     seedPartner('EUR');
     claimsMock.mockReturnValue({ scope: 'partner', partnerId: 'p-1', orgId: null });
     getMock.mockResolvedValue(detail([]));
@@ -447,7 +532,7 @@ describe('CatalogItemEditorDrawer — billing type (#8339)', () => {
   });
 
   it('posts billingType, frequency and term when creating a recurring monthly item', async () => {
-    render(<CatalogItemEditorDrawer open item={null} allItems={[]} onClose={vi.fn()} onSaved={vi.fn()} />);
+    render(<CatalogItemEditorDrawer open item={null} onClose={vi.fn()} onSaved={vi.fn()} />);
 
     fireEvent.change(await screen.findByTestId('catalog-form-name'), { target: { value: 'Managed IT - Essentials' } });
     // The drawer seeds one partner-currency price row once the currency resolves.
@@ -471,7 +556,7 @@ describe('CatalogItemEditorDrawer — billing type (#8339)', () => {
       <CatalogItemEditorDrawer
         open
         item={item({ billingType: 'recurring', billingFrequency: 'monthly', commitmentTermMonths: 12 })}
-        allItems={[]}
+       
         onClose={vi.fn()}
         onSaved={vi.fn()}
       />,
@@ -496,7 +581,7 @@ describe('CatalogItemEditorDrawer — billing type (#8339)', () => {
       <CatalogItemEditorDrawer
         open
         item={item({ billingType: 'recurring', billingFrequency: 'annual', commitmentTermMonths: 24 })}
-        allItems={[]}
+       
         onClose={vi.fn()}
         onSaved={vi.fn()}
       />,
@@ -505,5 +590,238 @@ describe('CatalogItemEditorDrawer — billing type (#8339)', () => {
     const freq = (await screen.findByTestId('catalog-form-billing-frequency')) as HTMLSelectElement;
     expect(freq.value).toBe('annual');
     expect((screen.getByTestId('catalog-form-commitment-term') as HTMLInputElement).value).toBe('24');
+  });
+});
+
+describe('CatalogItemEditorDrawer — taxable', () => {
+  const createMock = vi.mocked(catalogApi.createCatalogItem);
+  const updateMock = vi.mocked(catalogApi.updateCatalogItem);
+
+  beforeEach(() => {
+    resetPartnerCurrencyCache();
+    vi.clearAllMocks();
+    listMock.mockResolvedValue(json({ data: [], nextCursor: null }));
+    seedPartner('EUR');
+    claimsMock.mockReturnValue({ scope: 'partner', partnerId: 'p-1', orgId: null });
+    getMock.mockResolvedValue(detail([]));
+    createMock.mockResolvedValue(json({ data: item({ id: 'new-1' }) }));
+    updateMock.mockResolvedValue(json({ data: item() }));
+  });
+
+  /** What the server holds, `edited` unless said otherwise: the row of the list can be older. */
+  const open = async (edited: CatalogItem | null, stored = edited) => {
+    if (stored) getMock.mockResolvedValue(stands(stored));
+    render(<CatalogItemEditorDrawer open item={edited} onClose={vi.fn()} onSaved={vi.fn()} />);
+    await screen.findByTestId('catalog-form-price-row-EUR');
+    return screen.getByTestId<HTMLInputElement>('catalog-form-taxable');
+  };
+  const stands = (stored: CatalogItem) => json({ data: { item: stored, prices: [priceRow('EUR', '100.00')], components: [], overrides: [] } });
+  const save = async (mock: typeof createMock | typeof updateMock) => {
+    await waitFor(() => expect(screen.getByTestId('catalog-form-save')).not.toBeDisabled());
+    fireEvent.click(screen.getByTestId('catalog-form-save'));
+    await waitFor(() => expect(mock).toHaveBeenCalled());
+    return mock.mock.calls[0]!.at(-1) as Record<string, unknown>;
+  };
+  const fillNew = () => {
+    fireEvent.change(screen.getByTestId('catalog-form-name'), { target: { value: 'Widget' } });
+    fireEvent.change(screen.getByTestId('catalog-form-price-0'), { target: { value: '10' } });
+  };
+
+  it.each([true, false])('shows the stored value (%s), and an edit of another field does not send it', async (taxable) => {
+    const box = await open(item({ taxable }));
+    expect(box.checked).toBe(taxable);
+    fireEvent.change(screen.getByTestId('catalog-form-name'), { target: { value: 'Renamed' } });
+    expect(await save(updateMock)).not.toHaveProperty('taxable');
+  });
+
+  it('sends it when it was changed', async () => {
+    const box = await open(item({ taxable: true }));
+    fireEvent.click(box);
+    expect((await save(updateMock)).taxable).toBe(false);
+  });
+
+  it('does not send a value that was changed back', async () => {
+    const box = await open(item({ taxable: true }));
+    fireEvent.click(box);
+    fireEvent.click(box);
+    expect(await save(updateMock)).not.toHaveProperty('taxable');
+  });
+
+  it('starts a new item as the API does, and sends only another choice', async () => {
+    const box = await open(null);
+    expect(box.checked).toBe(true);
+    fillNew();
+    expect(await save(createMock)).not.toHaveProperty('taxable');
+  });
+
+  it('creates an item that is not taxable', async () => {
+    const box = await open(null);
+    fillNew();
+    fireEvent.click(box);
+    expect((await save(createMock)).taxable).toBe(false);
+  });
+
+  it('says where it is used, and what a bundle does with it', async () => {
+    await open(item());
+    expect(screen.getByTestId('catalog-form-taxable-hint')).toHaveTextContent(
+      'Lines on quotes and invoices keep their value; the next invoice from a contract takes the item’s new value.',
+    );
+    fireEvent.click(screen.getByTestId('catalog-form-bundle'));
+    expect(screen.getByTestId('catalog-form-taxable-hint')).toHaveTextContent(/always taxable/i);
+  });
+
+  it('reads the list again once the item was saved, and sends a box set back after the components failed', async () => {
+    const onSaved = vi.fn();
+    const onClose = vi.fn();
+    vi.mocked(catalogApi.setBundleComponents).mockResolvedValue(json({ error: 'no' }, false));
+    getMock.mockResolvedValue(stands(item({ isBundle: true, taxable: true })));
+    render(<CatalogItemEditorDrawer open item={item({ isBundle: true, taxable: true })} onClose={onClose} onSaved={onSaved} />);
+    const box = screen.getByTestId<HTMLInputElement>('catalog-form-taxable');
+    fireEvent.click(box);
+    expect((await save(updateMock)).taxable).toBe(false);
+    await waitFor(() => expect(catalogApi.setBundleComponents).toHaveBeenCalled());
+    expect(onSaved).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(box);
+    await waitFor(() => expect(screen.getByTestId('catalog-form-save')).not.toBeDisabled());
+    fireEvent.click(screen.getByTestId('catalog-form-save'));
+    await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(2));
+    expect(updateMock.mock.calls[1]![1]).toHaveProperty('taxable', true);
+  });
+
+  it('opens with the stored value when the row of the list is older', async () => {
+    const box = await open(item({ taxable: true }), item({ taxable: false }));
+    await waitFor(() => expect(box.checked).toBe(false));
+  });
+
+  it('keeps a choice made before the stored value arrived', async () => {
+    let answer!: (r: Response) => void;
+    getMock.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    const box = await open(item({ taxable: true }), null);
+    fireEvent.click(box);
+    await act(async () => answer(stands(item({ taxable: true }))));
+    expect(box.checked).toBe(false);
+  });
+
+  it('does not take a saved choice back when the detail was read before the save', async () => {
+    let answer!: (r: Response) => void;
+    getMock.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    vi.mocked(catalogApi.setItemPrice).mockResolvedValue(json({ error: 'no' }, false));
+    const box = await open(item({ taxable: true }), null);
+    fireEvent.click(box);
+    fireEvent.change(screen.getByTestId('catalog-form-price-0'), { target: { value: '55.00' } });
+    expect((await save(updateMock)).taxable).toBe(false);
+    await waitFor(() => expect(catalogApi.setItemPrice).toHaveBeenCalled());
+    await act(async () => answer(stands(item({ taxable: true }))));
+    fireEvent.click(box);
+    fireEvent.click(screen.getByTestId('catalog-form-save'));
+    await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(2));
+    expect(updateMock.mock.calls[1]![1]).toHaveProperty('taxable', true);
+  });
+
+  it('starts a new item from the default after an item that is not taxable', async () => {
+    const props = { onClose: vi.fn(), onSaved: vi.fn() };
+    const { rerender } = render(<CatalogItemEditorDrawer open item={item({ taxable: false })} {...props} />);
+    expect(screen.getByTestId<HTMLInputElement>('catalog-form-taxable').checked).toBe(false);
+    rerender(<CatalogItemEditorDrawer open={false} item={null} {...props} />);
+    rerender(<CatalogItemEditorDrawer open item={null} {...props} />);
+    await screen.findByTestId('catalog-form-price-row-EUR');
+    expect(screen.getByTestId<HTMLInputElement>('catalog-form-taxable').checked).toBe(true);
+    fillNew();
+    expect(await save(createMock)).not.toHaveProperty('taxable');
+  });
+
+  it.each([true, false])('leaves the box as it is when the AI fills the form (%s)', async (taxable) => {
+    const box = await open(null);
+    if (!taxable) fireEvent.click(box);
+    fireEvent.click(screen.getByTestId('ai-fill'));
+    expect(screen.getByTestId('catalog-form-name')).toHaveValue('Laptop');
+    expect(box.checked).toBe(taxable);
+  });
+});
+
+describe('CatalogItemEditorDrawer — closing with unsaved changes', () => {
+  beforeEach(() => {
+    resetPartnerCurrencyCache();
+    vi.clearAllMocks();
+    listMock.mockResolvedValue(json({ data: [], nextCursor: null }));
+    seedPartner('EUR');
+    claimsMock.mockReturnValue({ scope: 'partner', partnerId: 'p-1', orgId: null });
+    getMock.mockResolvedValue(detail([]));
+  });
+
+  const open = async (edited: CatalogItem | null = item()) => {
+    const onClose = vi.fn();
+    render(<PageWithGuard><CatalogItemEditorDrawer open item={edited} onClose={onClose} onSaved={vi.fn()} /></PageWithGuard>);
+    await screen.findByTestId('catalog-form-price-row-EUR');
+    if (edited) await screen.findByTestId('catalog-override-org');
+    return onClose;
+  };
+  const question = () => screen.queryByTestId('settings-discard-dialog');
+
+  const ways: Array<[string, () => void]> = [
+    ['Escape', () => fireEvent.keyDown(screen.getByTestId('catalog-form-name'), { key: 'Escape' })],
+    ['Cancel', () => fireEvent.click(screen.getByTestId('catalog-form-cancel'))],
+    ['the close button', () => fireEvent.click(screen.getByTestId('catalog-item-editor-close'))],
+    ['a click outside', () => fireEvent.click(screen.getByTestId('catalog-item-editor-backdrop'))],
+  ];
+
+  it.each(ways)('%s asks before a typed name is dropped', async (_way, close) => {
+    const onClose = await open();
+    fireEvent.change(screen.getByTestId('catalog-form-name'), { target: { value: 'Renamed' } });
+    close();
+    expect(question()).toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByTestId('catalog-form-name')).toHaveValue('Renamed');
+    fireEvent.click(screen.getByTestId('settings-discard-confirm'));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(ways)('%s closes an item nobody changed at once', async (_way, close) => {
+    const onClose = await open();
+    close();
+    expect(question()).toBeNull();
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes a new item nobody typed in at once, although its currency was filled in', async () => {
+    const onClose = await open(null);
+    fireEvent.click(screen.getByTestId('catalog-form-cancel'));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['a price', 'catalog-form-price-0', '55'],
+    ['a cost', 'catalog-form-cost', '20'],
+    ['an organization price that was not set yet', 'catalog-override-price-input', '70'],
+    ['an image address that was not imported yet', 'catalog-form-image-url', 'https://example.com/a.png'],
+  ])('asks for %s, and not once it is put back', async (_what, field, value) => {
+    const onClose = await open();
+    const before = (screen.getByTestId(field) as HTMLInputElement).value;
+    fireEvent.change(screen.getByTestId(field), { target: { value } });
+    expect(asksBeforeLeaving()).toBe(true);
+    fireEvent.click(screen.getByTestId('catalog-form-cancel'));
+    expect(question()).toBeInTheDocument();
+    fireEvent.click(within(question()!.closest('[role="dialog"]') as HTMLElement).getByRole('button', { name: 'Cancel' }));
+    fireEvent.change(screen.getByTestId(field), { target: { value: before } });
+    expect(asksBeforeLeaving()).toBe(false);
+    fireEvent.click(screen.getByTestId('catalog-form-cancel'));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not ask after a save', async () => {
+    vi.mocked(catalogApi.updateCatalogItem).mockResolvedValue(json({ data: item({ name: 'Renamed' }) }));
+    const onClose = await open();
+    fireEvent.change(screen.getByTestId('catalog-form-name'), { target: { value: 'Renamed' } });
+    fireEvent.click(screen.getByTestId('catalog-form-save'));
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(question()).toBeNull();
+  });
+
+  it('says that organization prices and the image do not wait for Save', async () => {
+    await open();
+    for (const section of ['catalog-org-pricing', 'catalog-form-image']) {
+      expect(screen.getByTestId(section)).toHaveTextContent('Saved at once, not with “Save changes”.');
+    }
   });
 });

@@ -26,6 +26,27 @@ import {
   wispNotRunReason,
   wispProposalIdempotencyKey,
   wispRefusedErrorCode,
+  ASSESSMENT_AUTONOMY_BUILT_LEVELS,
+  isBuiltAssessmentAutonomyLevel,
+  WISP_UNATTENDED_AUTHORIZED,
+  WISP_UNATTENDED_PERSON_PREFIX,
+  WISP_UNATTENDED_SAMPLE_PREFIX,
+  WISP_UNATTENDED_REASON_MAX,
+  WISP_UNATTENDED_REFUSAL_REASONS,
+  WISP_UNATTENDED_REASONS,
+  WISP_CLAIM_REFUSAL_REASONS,
+  WISP_WITHDRAWAL_REASONS,
+  WISP_WITHDRAWN_ERROR_PREFIX,
+  WISP_NOT_DELIVERED_ERROR_CODE,
+  wispWithdrawnErrorCode,
+  parseWispWithdrawnErrorCode,
+  WISP_ATTEMPT_PHASES,
+  deriveConcernAttempt,
+  WISP_AGENT_OWN_SERVICE_NAMES,
+  WISP_SERVICE_NAME_MAX,
+  WISP_RESTART_SERVICE_NAMES_MAX,
+  WISP_SYSTEMD_NON_SERVICE_UNIT_SUFFIXES,
+  isWispLiteralServiceName,
 } from '../index';
 
 describe('assessment autonomy levels', () => {
@@ -279,5 +300,123 @@ describe('deriveProposalVerification (#12956 W02, C8)', () => {
 
   it('a verdict value this build does not know reads as unknown, never held', () => {
     expect(deriveProposalVerification({ ...done, verdict: 'verified', watchState: 'pending' })).toBe('unknown');
+  });
+});
+
+describe('W03b vocabulary (#12956)', () => {
+  it('built levels extend selectable ones with act_within_policy', () => {
+    expect([...ASSESSMENT_AUTONOMY_SELECTABLE_LEVELS]).toEqual(['record_only', 'ask']);
+    expect([...ASSESSMENT_AUTONOMY_BUILT_LEVELS]).toEqual(['record_only', 'ask', 'act_within_policy']);
+    expect(isBuiltAssessmentAutonomyLevel('act_within_policy')).toBe(true);
+    expect(isBuiltAssessmentAutonomyLevel('full_auto')).toBe(false);
+    expect(isBuiltAssessmentAutonomyLevel(undefined)).toBe(false);
+  });
+
+  it('names the decision record vocabulary', () => {
+    expect(WISP_UNATTENDED_AUTHORIZED).toBe('authorized');
+    expect(WISP_UNATTENDED_PERSON_PREFIX).toBe('person:');
+    expect(WISP_UNATTENDED_SAMPLE_PREFIX).toBe('sample:');
+    expect(WISP_UNATTENDED_REASON_MAX).toBe(200);
+  });
+
+  it('lists refusal reasons in order', () => {
+    expect(WISP_UNATTENDED_REFUSAL_REASONS).toHaveLength(53);
+    expect(WISP_UNATTENDED_REFUSAL_REASONS[0]).toBe('availability:off');
+    expect(WISP_UNATTENDED_REFUSAL_REASONS[WISP_UNATTENDED_REFUSAL_REASONS.length - 1]).toBe('level:recorded');
+    expect(new Set(WISP_UNATTENDED_REFUSAL_REASONS).size).toBe(WISP_UNATTENDED_REFUSAL_REASONS.length);
+    // The plan's name for the same list (Task 1): one array, two names.
+    expect(WISP_UNATTENDED_REASONS).toBe(WISP_UNATTENDED_REFUSAL_REASONS);
+    expect([...WISP_CLAIM_REFUSAL_REASONS]).toEqual([
+      'claim:scope_mismatch', 'claim:org_mismatch', 'claim:not_claimed', 'lease_expired',
+      'release:digest', 'release:tier', 'release:registry', 'release:guardrail', 'release:permission', 'release:other',
+    ]);
+    expect([...WISP_WITHDRAWAL_REASONS]).toEqual([...WISP_UNATTENDED_REFUSAL_REASONS, ...WISP_CLAIM_REFUSAL_REASONS, 'other']);
+  });
+
+  it('round-trips withdrawn error codes; an unknown suffix reads as other', () => {
+    expect(WISP_WITHDRAWN_ERROR_PREFIX).toBe('wisp_withdrawn:');
+    expect(wispWithdrawnErrorCode('kill:engaged')).toBe('wisp_withdrawn:kill:engaged');
+    expect(parseWispWithdrawnErrorCode('wisp_withdrawn:kill:engaged')).toBe('kill:engaged');
+    expect(parseWispWithdrawnErrorCode('wisp_withdrawn:something_new')).toBe('other');
+    expect(parseWispWithdrawnErrorCode('wisp_refused:x')).toBeNull();
+    expect(parseWispWithdrawnErrorCode(null)).toBeNull();
+    expect(WISP_NOT_DELIVERED_ERROR_CODE).toBe('wisp_not_delivered');
+  });
+
+  it('maps withdrawn and not-delivered codes to not_run', () => {
+    expect(wispNotRunReason('wisp_withdrawn:kill:engaged')).toBe('withdrawn');
+    expect(wispNotRunReason('wisp_not_delivered')).toBe('not_sent');
+    expect(deriveConcernProposalState({ status: 'cancelled', errorCode: 'wisp_withdrawn:kill:engaged' })).toBe('not_run');
+    expect(deriveConcernProposalState({ status: 'failed', errorCode: 'wisp_not_delivered' })).toBe('not_run');
+    expect(deriveConcernProposalState({ status: 'cancelled', errorCode: 'wisp_record_only' })).toBe('would_do');
+    expect(deriveConcernProposalState({ status: 'cancelled', errorCode: 'wisp_refused:propose_cap' })).toBe('refused');
+    expect(deriveConcernProposalState({ status: 'cancelled', errorCode: null })).toBe('withdrawn');
+  });
+
+  const base = {
+    status: 'approved', decidedVia: 'policy', triggerKind: 'wisp_assessment', errorCode: null,
+    wispDispatch: null, wispCommandId: null, wispUnattendedReason: 'authorized',
+  } as Record<string, string | null>;
+  const a = (o: Record<string, string | null>) => deriveConcernAttempt({ ...base, ...o } as Parameters<typeof deriveConcernAttempt>[0]);
+
+  it('derives the attempt phase', () => {
+    expect([...WISP_ATTEMPT_PHASES]).toEqual(['authorized', 'sent', 'withdrawn', 'not_sent', 'unconfirmed']);
+    expect(a({})).toEqual({ phase: 'authorized', reason: null });
+    expect(a({ status: 'executing' })).toEqual({ phase: 'sent', reason: null });
+    expect(a({ status: 'cancelled', errorCode: 'wisp_withdrawn:kill:engaged' })).toEqual({ phase: 'withdrawn', reason: 'kill:engaged' });
+    expect(a({ status: 'failed', errorCode: 'wisp_not_delivered' })).toEqual({ phase: 'not_sent', reason: null });
+    for (const status of ['completed', 'failed', 'cancelled', 'expired']) {
+      expect(a({ status, wispDispatch: 'indeterminate' })).toEqual({ phase: 'unconfirmed', reason: null });
+    }
+    expect(a({ status: 'completed', wispDispatch: 'dispatched' })).toEqual({ phase: 'sent', reason: null });
+    expect(a({ status: 'failed', wispDispatch: 'dispatched' })).toEqual({ phase: 'sent', reason: null });
+    expect(a({ status: 'executing', wispCommandId: 'c' })).toEqual({ phase: 'sent', reason: null });
+    expect(a({ status: 'completed', wispCommandId: 'c' })).toEqual({ phase: 'sent', reason: null });
+    expect(a({ status: 'completed' })).toEqual({ phase: 'authorized', reason: null });
+  });
+
+  it('derives no attempt unless a policy-decided authorised Wisp row', () => {
+    for (const o of <Record<string, string | null>[]>[
+      { triggerKind: 'alert' },{ triggerKind: null }, { decidedVia: 'person' }, { decidedVia: null },
+      { wispUnattendedReason: null }, { wispUnattendedReason: 'person:x' }, { wispUnattendedReason: 'sample:x' },
+    ]) {
+      expect(a(o)).toBeNull();
+    }
+  });
+});
+
+describe('isWispLiteralServiceName (D3a)', () => {
+  it('exports the constants', () => {
+    expect([...WISP_AGENT_OWN_SERVICE_NAMES]).toEqual(['breezeagent', 'breeze-agent', 'com.breeze.agent']);
+    expect(WISP_SERVICE_NAME_MAX).toBe(256);
+    expect(WISP_RESTART_SERVICE_NAMES_MAX).toBe(20);
+    expect([...WISP_SYSTEMD_NON_SERVICE_UNIT_SUFFIXES]).toEqual([
+      '.socket', '.timer', '.mount', '.target', '.path', '.slice', '.scope', '.device', '.swap', '.automount',
+    ]);
+  });
+
+  it.each(['nginx', 'nginx.service', 'Spooler', 'my svc', 'a'.repeat(256)])('accepts %s', (n) => {
+    expect(isWispLiteralServiceName(n)).toBe(true);
+  });
+
+  it.each([
+    ['empty', ''], ['star', 'ng*'], ['question', 'ng?'], ['open bracket', 'a['], ['close bracket', 'a]'],
+    ['slash', 'a/b'], ['backslash', 'a\\b'], ['leading space', ' x'], ['trailing space', 'x '],
+    ['tab', 'a\tb'], ['DEL', 'a\u007fb'], ['NUL', 'a\u0000b'], ['257 chars', 'a'.repeat(257)],
+    ['C1 control (NEL)', 'a\u0085b'], ['C1 control (CSI)', 'a\u009bb'],
+    ['zero-width space (format)', 'Spooler\u200b'], ['right-to-left override (format)', 'a\u202eb'],
+    ['byte order mark (format)', '\ufeffnginx'],
+    ['timer unit', 'backup.timer'], ['socket unit', 'x.socket'], ['upper timer unit', 'x.TIMER'],
+    ['own name', 'BreezeAgent'], ['own name 2', 'breeze-agent'], ['own name 3', 'com.breeze.agent'],
+    ['own name .service', 'breeze-agent.service'], ['own name padded', 'BREEZEAGENT.SERVICE'],
+  ])('refuses %s', (_l, n) => {
+    expect(isWispLiteralServiceName(n)).toBe(false);
+  });
+
+  it('skips the systemd suffix rule when systemd is false', () => {
+    expect(isWispLiteralServiceName('backup.timer', { systemd: false })).toBe(true);
+    expect(isWispLiteralServiceName('backup.timer', { systemd: true })).toBe(false);
+    expect(isWispLiteralServiceName('breezeagent', { systemd: false })).toBe(false);
+    expect(isWispLiteralServiceName('a*', { systemd: false })).toBe(false);
   });
 });

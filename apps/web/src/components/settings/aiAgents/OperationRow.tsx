@@ -33,6 +33,9 @@ export interface OperationRowProps {
    *  act-eligible in act mode (#5048 QA: `run_script` until a script is
    *  authorized). Rendered under the label; omitted when nothing blocks it. */
   note?: string;
+  /** #13236 W2: a marker the picker's review row puts on an operation the
+   *  agent does not hold ("Not granted"), with its own test id. */
+  flag?: { label: string; testId: string };
   onToggle: (key: string) => void;
 }
 
@@ -47,6 +50,7 @@ export default function OperationRow({
   policyDecidableTitle,
   notInCeilingLabel,
   note,
+  flag,
   onToggle,
 }: OperationRowProps) {
   const noteId = `operation-note-${op.key.replace(/[^A-Za-z0-9_-]+/g, '-')}`;
@@ -80,6 +84,11 @@ export default function OperationRow({
           />
         )}
         {!withinCeiling && <span className={badgeClass('muted', { size: 'sm' })}>{notInCeilingLabel}</span>}
+        {flag && (
+          <span className={badgeClass('warning', { size: 'sm' })} data-testid={flag.testId}>
+            {flag.label}
+          </span>
+        )}
         {note && (
           <span id={noteId} className="basis-full text-xs text-muted-foreground" data-testid={`operation-note-${op.key}`}>
             {note}

@@ -80,7 +80,7 @@ const mocks = vi.hoisted(() => {
     declareExpectedConsumers: vi.fn<(input: DeclareExpectedConsumersInput) => void>(),
     consumersForInitializer: vi.fn((_name: string): readonly string[] => []),
     startRegisteredWorkers: vi.fn(
-      async (_role: string, hooks: { onResult: (n: string, ok: boolean, e?: unknown) => void }) => {
+      async (_role: string, hooks: { onResult: (n: string, ok: boolean, e?: unknown) => void; endProcess?: () => void }) => {
         hooks.onResult('fakeGlobalWorker', true);
       },
     ),
@@ -94,6 +94,7 @@ const mocks = vi.hoisted(() => {
     getClusterCacheBus: vi.fn(),
     shutdownPhaseTasks: [] as Array<{ name: string; tasks: Array<() => unknown> }>,
     drainAuditRetryQueue: vi.fn(async () => {}),
+    waitForRunningCorrections: vi.fn(async (_limitMs: number) => {}),
     shutdownPhaseCalls: [] as string[][],
     runShutdownPhases: vi.fn(
       async (phases: Array<{ name: string }>): Promise<{ failures: unknown[]; timedOutPhases: string[] }> => {
@@ -117,6 +118,8 @@ vi.mock('./config/env', () => ({
   // declareExpectedConsumers, and isPartnerLaneConfigured() reads the
   // EMAIL_DOMAINS_* config, which consults isHosted() for its send-cap default.
   isHosted: () => false,
+  // W03b (#12956, plan D13): the start-up line of the four acting inputs.
+  wispActingInputsSummary: () => ({ evidence: false, act: true, policyDecide: false, actOrgIds: [] }),
 }));
 vi.mock('./config/validate', () => ({ validateConfig: mocks.validateConfig }));
 vi.mock('./services/sentry', () => ({
@@ -205,11 +208,15 @@ vi.mock('./services/eventDispatchQueue', () => ({ shutdownEventDispatchQueue: mo
 vi.mock('./services/eventBus', () => ({ getEventBus: mocks.getEventBus }));
 vi.mock('./services/clusterCacheBus', () => ({ getClusterCacheBus: mocks.getClusterCacheBus }));
 vi.mock('./services/auditService', () => ({ drainAuditRetryQueue: mocks.drainAuditRetryQueue }));
+vi.mock('./services/auditCorrections', () => ({ waitForRunningCorrections: mocks.waitForRunningCorrections }));
 // Stubbed rather than left real: real `runShutdownPhases` is already covered
 // by Part A's own tests, and stubbing it lets this suite assert exactly
 // which phase NAMES (and in what order) worker.ts hands it, with no need to
 // drive real per-task timing.
-vi.mock('./services/shutdownPhases', () => ({ runShutdownPhases: mocks.runShutdownPhases }));
+vi.mock('./services/shutdownPhases', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./services/shutdownPhases')>()),
+  runShutdownPhases: mocks.runShutdownPhases,
+}));
 
 type WorkerModule = typeof import('./worker');
 
@@ -750,6 +757,33 @@ describe('worker.ts boot (#4086 Task 6)', () => {
     expect(exitCalls).toEqual([0]);
   });
 
+  it('waits for running audit corrections before it drains the audit queue (#14783)', async () => {
+    const worker = await importFreshWorker();
+    await waitFor(() => worker._getWorkerInitPhaseForTest() === 'started');
+    mocks.shutdownPhaseTasks.length = 0;
+    process.emit('SIGTERM');
+    await waitFor(() => mocks.shutdownPhaseTasks.length > 0);
+
+    const order: string[] = [];
+    mocks.waitForRunningCorrections.mockImplementationOnce(async (limitMs) => { order.push(`corrections ${limitMs}`); });
+    mocks.drainAuditRetryQueue.mockImplementationOnce(async () => { order.push('queue'); });
+    await Promise.all(mocks.shutdownPhaseTasks.find((p) => p.name === 'drain')!.tasks.map((task) => task()));
+    expect(order).toEqual(['corrections 2500', 'queue']);
+  });
+
+  it('ends itself through the same phases when recurring jobs cannot be registered again, with a failure code', async () => {
+    const worker = await importFreshWorker();
+    await waitFor(() => worker._getWorkerInitPhaseForTest() === 'started');
+
+    mocks.startRegisteredWorkers.mock.calls[0]![1].endProcess!();
+    await waitFor(() => exitCalls.length > 0);
+
+    expect(mocks.shutdownPhaseCalls).toHaveLength(1);
+    expect(mocks.shutdownPhaseCalls[0]).toEqual(expect.arrayContaining(['drain', 'workers', 'redis', 'db']));
+    // Not 0, so that a supervisor that restarts only on failure starts it again.
+    expect(exitCalls).toEqual([1]);
+  });
+
   it('a second SIGTERM during shutdown force-exits with 130', async () => {
     let resolveShutdown!: (report: { failures: unknown[]; timedOutPhases: string[] }) => void;
     mocks.runShutdownPhases.mockImplementation((phases: Array<{ name: string }>) => {
@@ -961,6 +995,19 @@ describe('worker.ts observability monitors (#4143)', () => {
     // The never-throwing variant specifically: this runs on error paths, where
     // a throw would cost the original report.
     expect(mocks.setConnectTimeoutClassifier).toHaveBeenCalledWith(mocks.safeDiagnoseConnectTimeout);
+  });
+
+  it('logs the four Wisp acting inputs once at start-up (W03b #12956, plan D13 / S1)', async () => {
+    const log = vi.spyOn(console, 'log');
+    const worker = await importFreshWorker();
+    await waitFor(() => worker._getWorkerInitPhaseForTest() === 'started');
+
+    const lines = log.mock.calls.filter((args) => String(args[0]).startsWith('[worker][wisp] acting inputs'));
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toEqual([
+      '[worker][wisp] acting inputs',
+      JSON.stringify({ evidence: false, act: true, policyDecide: false, actOrgIds: [] }),
+    ]);
   });
 
   it('starts the DB pool-health watchdog', async () => {

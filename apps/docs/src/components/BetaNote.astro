@@ -1,0 +1,16 @@
+---
+import { Aside } from '@astrojs/starlight/components';
+
+interface Props {
+  /** Feature maturity registry key (packages/shared/src/featureMaturity.ts). Checked by maturityDocs.test.ts. */
+  feature: string;
+  /** Optional factual limit for this feature, shown after the standard sentence. */
+  detail?: string;
+}
+
+const { detail } = Astro.props;
+---
+
+<Aside type="caution" title="Beta">
+  <p>This feature is in Beta: behaviour and settings may change.{detail ? ` ${detail}` : ''}</p>
+</Aside>

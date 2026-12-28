@@ -35,14 +35,17 @@ const { redisMock, getRedisMock, dbSelectMock, activeOrgResult, userRow, capture
     };
   });
 
-vi.mock('../db', () => ({
-  db: { select: dbSelectMock },
-  withDbAccessContext: vi.fn((ctx: unknown, fn: () => unknown) => {
-    capturedDbContexts.push(ctx);
-    return fn();
-  }),
-  withSystemDbAccessContext: vi.fn((fn: () => unknown) => fn()),
-}));
+vi.mock('../db', () => {
+  const dbMock = {
+    db: { select: dbSelectMock },
+    withDbAccessContext: vi.fn((ctx: unknown, fn: () => unknown) => {
+      capturedDbContexts.push(ctx);
+      return fn();
+    }),
+    withSystemDbAccessContext: vi.fn((fn: () => unknown) => fn()),
+  };
+  return { ...dbMock, withRequestDbAccessContext: dbMock.withDbAccessContext };
+});
 vi.mock('../services/redis', () => ({ getRedis: getRedisMock }));
 vi.mock('../services/clientAiPolicy', () => ({
   getOrgPolicy: vi.fn(),

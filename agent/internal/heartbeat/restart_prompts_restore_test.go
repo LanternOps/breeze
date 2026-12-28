@@ -151,12 +151,28 @@ func TestHeartbeatRestorePendingRebootFeedsTheNextHeartbeat(t *testing.T) {
 	if noLog.RestorePendingReboot("") {
 		t.Fatal("restored with the audit log disabled")
 	}
+	// The drop reaches the console (#12833).
+	dropped := noLog.rebootDroppedForHeartbeat()
+	if dropped == nil || dropped.Reason != "audit_log_disabled" || dropped.AtUnixMs == 0 ||
+		!dropped.ScheduledAt.Round(0).Equal(want.Round(0)) {
+		t.Fatalf("heartbeat rebootDropped = %+v, want audit_log_disabled for the restart at %v", dropped, want)
+	}
+	if h.rebootDroppedForHeartbeat() != nil {
+		t.Fatal("a restored restart was reported dropped")
+	}
 }
 
 // restoreTestManagers returns a constructor for successive agent processes on
 // one machine: same boot, same enrollment, same version, sharing a ledger and
 // an agent start history. Every OS restart is counted, never run.
 func restoreTestManagers(t *testing.T) func(timers *e2eTimers, osCalls *int) *patching.RebootManager {
+	t.Helper()
+	return restoreTestManagersNotifying(t, func(string, string, string) {})
+}
+
+// restoreTestManagersNotifying is restoreTestManagers with notify receiving
+// every notification the managers send.
+func restoreTestManagersNotifying(t *testing.T, notify patching.NotifyFunc) func(timers *e2eTimers, osCalls *int) *patching.RebootManager {
 	t.Helper()
 	dir := t.TempDir()
 	var starts []string
@@ -173,7 +189,7 @@ func restoreTestManagers(t *testing.T) func(timers *e2eTimers, osCalls *int) *pa
 		return nil, false, nil
 	}
 	return func(timers *e2eTimers, osCalls *int) *patching.RebootManager {
-		m := patching.NewRebootManagerWithSeams(func(string, string, string) {}, nil, 3, patching.RebootSeams{
+		m := patching.NewRebootManagerWithSeams(notify, nil, 3, patching.RebootSeams{
 			Now:              time.Now,
 			AfterFunc:        timers.afterFunc,
 			ExecOSReboot:     func(time.Duration) error { *osCalls++; return nil },
@@ -231,6 +247,107 @@ func TestRestoredRestartCardIsShownWhenTheFirstSessionConnects(t *testing.T) {
 		t.Errorf("card time = %d, want %d", shows[0].Timing.DeadlineUnixMs, want)
 	}
 	withDeadline(t, "second session connects", m2.AudienceConnected)
+	if again := rcShows(f.dir.take(), "assist-a"); len(again) != 0 {
+		t.Fatalf("announced again to a later session: %+v", again)
+	}
+	if os1 != 0 || os2 != 0 {
+		t.Fatalf("OS invoked during the test: %d / %d", os1, os2)
+	}
+}
+
+// On Windows the SYSTEM-role helper often authenticates before the user-role
+// helper, and its toast is refused with access denied (#12845). It must not
+// use up the restored restart's one announcement: the user-role helper that
+// connects next is the one that can show it.
+func TestRestoredRestartIsAnnouncedToTheUserHelperNotTheSystemHelper(t *testing.T) {
+	var sent []string
+	newMgr := restoreTestManagersNotifying(t, func(title, _, _ string) { sent = append(sent, title) })
+
+	t1, os1 := &e2eTimers{fns: map[time.Duration][]func(){}}, 0
+	m1 := newMgr(t1, &os1)
+	if err := m1.Schedule(time.Hour, time.Now().Add(time.Hour), "Patch", "patch_job"); err != nil {
+		t.Fatal(err)
+	}
+	m1.Stop()
+
+	t2, os2 := &e2eTimers{fns: map[time.Duration][]func(){}}, 0
+	m2 := newMgr(t2, &os2)
+	t.Cleanup(m2.Stop)
+	if !m2.RestorePendingReboot() {
+		t.Fatal("not restored")
+	}
+	withDeadline(t, "restored lead rung", func() { t2.runAt(0) })
+	sent = nil
+
+	system := newHelperTokenSession(t, "system-1", []string{"notify", "tray", "clipboard", "desktop"})
+	system.session.HelperRole, system.session.WinSessionID = ipc.HelperRoleSystem, "1"
+	user := newHelperTokenSession(t, "user-1", []string{"notify", "clipboard", "run_as_user"})
+	user.session.HelperRole, user.session.WinSessionID = ipc.HelperRoleUser, "1"
+
+	h := &Heartbeat{rebootMgr: m2, sessionBroker: newTestBrokerWithSessions(t, system.session)}
+	withDeadline(t, "system helper connects", h.announceRestoredRestart)
+	if len(sent) != 0 {
+		t.Fatalf("announced to the SYSTEM helper alone: %v", sent)
+	}
+
+	h.sessionBroker = newTestBrokerWithSessions(t, system.session, user.session)
+	withDeadline(t, "user helper connects", h.announceRestoredRestart)
+	if len(sent) != 1 || sent[0] != "Restart Scheduled" {
+		t.Fatalf("after the user helper connected sent = %v, want one Restart Scheduled", sent)
+	}
+	withDeadline(t, "another helper connects", h.announceRestoredRestart)
+	if len(sent) != 1 {
+		t.Fatalf("announced more than once: %v", sent)
+	}
+	if os1 != 0 || os2 != 0 {
+		t.Fatalf("OS invoked during the test: %d / %d", os1, os2)
+	}
+}
+
+// The re-announce wiring at the broker level (#12833): a helper whose session
+// authenticates draws the restored restart's card through the broker's notify
+// targets, and a session that cannot show a warning does not use it up.
+func TestSessionAuthenticatedHandlerAnnouncesTheRestoredRestart(t *testing.T) {
+	newMgr := restoreTestManagers(t)
+	t1, os1 := &e2eTimers{fns: map[time.Duration][]func(){}}, 0
+	m1 := newMgr(t1, &os1)
+	if err := m1.Schedule(time.Hour, time.Now().Add(time.Hour), "Patch", "patch_job"); err != nil {
+		t.Fatal(err)
+	}
+	m1.Stop()
+
+	f := newRCFixture(t, "notice.info", "restart.prompt", "restart.final")
+	f.owners = nil
+	f.clock.mu.Lock()
+	f.clock.t = time.Now()
+	f.clock.mu.Unlock()
+	t2, os2 := &e2eTimers{fns: map[time.Duration][]func(){}}, 0
+	m2 := newMgr(t2, &os2)
+	f.card.mgr = m2
+	m2.SetRestartSurface(f.card)
+	t.Cleanup(m2.Stop)
+	if !m2.RestorePendingReboot() {
+		t.Fatal("not restored")
+	}
+	withDeadline(t, "restored lead rung", func() { t2.runAt(0) })
+	f.dir.take()
+
+	watchdog := newHelperTokenSession(t, "watchdog-auth", []string{"watchdog"})
+	h := &Heartbeat{rebootMgr: m2, sessionBroker: newTestBrokerWithSessions(t, watchdog.session)}
+	f.owners = []prompthost.Owner{rcOwnerA}
+	withDeadline(t, "watchdog authenticates", func() { h.handleHelperSessionAuthenticated(watchdog.session) })
+	if shows := rcShows(f.dir.take(), "assist-a"); len(shows) != 0 {
+		t.Fatalf("a session with no notify target used up the announcement: %+v", shows)
+	}
+
+	user := newHelperTokenSession(t, "user-auth", []string{"notify"})
+	user.session.HelperRole = ipc.HelperRoleUser
+	h.sessionBroker = newTestBrokerWithSessions(t, watchdog.session, user.session)
+	withDeadline(t, "user helper authenticates", func() { h.handleHelperSessionAuthenticated(user.session) })
+	if shows := rcShows(f.dir.take(), "assist-a"); len(shows) != 1 {
+		t.Fatalf("cards after a notify helper authenticated = %+v, want the restored restart's card", shows)
+	}
+	withDeadline(t, "second helper authenticates", func() { h.handleHelperSessionAuthenticated(user.session) })
 	if again := rcShows(f.dir.take(), "assist-a"); len(again) != 0 {
 		t.Fatalf("announced again to a later session: %+v", again)
 	}

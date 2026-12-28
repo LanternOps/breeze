@@ -11,8 +11,18 @@ vi.mock('./unassignedPool/deliveryEligibility', async () => ({
   isParkedDevice: vi.fn(async (_reader: unknown, deviceId: string) => parkedDeviceIds.has(deviceId)),
 }));
 
+// #13624 — the requester-authority gate reads the database in its own context.
+// This suite covers the rest of the pipeline, so every requester holds authority
+// (the gate has its own tests: scriptRequesterAuthority.test.ts).
+vi.mock('./scriptRequesterAuthority', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./scriptRequesterAuthority')>()),
+  findDevicesOutsideRequesterScriptAuthority: vi.fn(async () => new Set<string>()),
+  devicesOutsideRequesterScriptAuthority: vi.fn(async () => new Set<string>()),
+}));
+
 vi.mock('../db', () => ({
   db: { select: vi.fn(), insert: vi.fn(), update: vi.fn(), delete: vi.fn() },
+  getCurrentDbAccessContext: vi.fn(() => undefined),
   runOutsideDbContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
   withDbTransaction: vi.fn(async (fn: () => Promise<unknown>) => fn()),
@@ -100,6 +110,7 @@ import {
 } from './scriptSecretDelivery';
 import { dispatchScriptToDevice } from './scriptDispatch';
 import type { ResolvedVariable, TenantVariableScope } from './tenantVariableResolution';
+import { tenantReadErrorByDevice, tenantStateByDevice } from '../__tests__/tenantWorkFixture';
 
 const savedScript = (o = {}) => ({
   id: 'script-1', orgId: 'org-a', partnerId: null, isSystem: false,
@@ -271,6 +282,34 @@ describe('dispatchScriptToDevice — invariants', () => {
     } finally {
       parkedDeviceIds.clear();
     }
+  });
+
+  it.each([null, 'draining'] as const)(
+    'refuses a device whose tenant state is %s before any row is written or payload sealed',
+    async (state) => {
+      const target = device();
+      tenantStateByDevice.set(target.id, state);
+      try {
+        const r = await dispatchScriptToDevice({ device: target, source: { kind: 'saved', script: savedScript() } });
+        expect(r.ok).toBe(false);
+        if (!r.ok) expect(r.code).toBe('tenant_inactive');
+        expect(db.insert).not.toHaveBeenCalled();
+        expect(encryptSensitivePayloadFields).not.toHaveBeenCalled();
+        expect(queueCommand).not.toHaveBeenCalled();
+      } finally {
+        tenantStateByDevice.clear();
+      }
+    },
+  );
+
+  it('lets a failed tenant read reject, as the parked read beside it does, writing no execution or command row', async () => {
+    const target = device();
+    tenantReadErrorByDevice.set(target.id, new Error('status read failed'));
+    await expect(dispatchScriptToDevice({ device: target, source: { kind: 'saved', script: savedScript() } }))
+      .rejects.toThrow('status read failed');
+    expect(db.insert).not.toHaveBeenCalled();
+    expect(encryptSensitivePayloadFields).not.toHaveBeenCalled();
+    expect(queueCommand).not.toHaveBeenCalled();
   });
 
   it('rejects offline device under a reject policy (snapshot and live read agree)', async () => {
@@ -687,6 +726,55 @@ describe('dispatchScriptToDevice — users-FK probe-and-degrade (#3826)', () => 
   });
 });
 
+// #13624 — the delivery-time requester-authority rule, applied before any row.
+describe('dispatchScriptToDevice — requester authority at admission (#13624)', () => {
+  it('refuses a requester the delivery check would cancel for: no execution row, no command', async () => {
+    const authority = await import('./scriptRequesterAuthority');
+    mockUsersProbe(true);
+    vi.mocked(authority.devicesOutsideRequesterScriptAuthority).mockResolvedValueOnce(new Set(['device-1']));
+
+    const r = await dispatchScriptToDevice({
+      device: device(),
+      source: { kind: 'saved', script: savedScript() },
+      triggeredBy: 'user-1',
+      createdBy: 'user-1',
+    });
+
+    expect(r).toEqual({
+      ok: false,
+      code: 'requester_no_authority',
+      error: authority.REQUESTER_NO_SCRIPT_AUTHORITY_MESSAGE,
+    });
+    expect(authority.devicesOutsideRequesterScriptAuthority).toHaveBeenCalledWith(db, 'user-1', [device()]);
+    expect(db.insert).not.toHaveBeenCalled();
+    expect(queueCommand).not.toHaveBeenCalled();
+  });
+
+  it('asks only about createdBy: a requester-less (automation/system) dispatch is never checked', async () => {
+    const authority = await import('./scriptRequesterAuthority');
+    mockUsersProbe(true);
+    const r = await dispatchScriptToDevice({
+      device: device(),
+      source: { kind: 'saved', script: savedScript() },
+      triggeredBy: 'user-1',
+    });
+    expect(r.ok).toBe(true);
+    expect(authority.devicesOutsideRequesterScriptAuthority).not.toHaveBeenCalled();
+  });
+
+  it('does not check an id that is not a users row (it is stamped created_by NULL, which delivery skips)', async () => {
+    const authority = await import('./scriptRequesterAuthority');
+    mockUsersProbe(false);
+    const r = await dispatchScriptToDevice({
+      device: device(),
+      source: { kind: 'saved', script: savedScript() },
+      createdBy: 'agent-shaped-id-3',
+    });
+    expect(r.ok).toBe(true);
+    expect(authority.devicesOutsideRequesterScriptAuthority).not.toHaveBeenCalled();
+  });
+});
+
 describe('dispatchScriptToDevice — delivery', () => {
   it('claims, decrypts via decryptCommandForDelivery, sends, and marks execution running (guarded)', async () => {
     const setSpy = vi.fn();
@@ -959,7 +1047,7 @@ describe('dispatchScriptToDevice — deferDelivery (#3445)', () => {
 
   it('a relayed delivery (via relay) counts as delivered: stamps running', async () => {
     const executedAt = new Date('2026-09-26T00:00:00Z');
-    vi.mocked(claimPendingCommandForDelivery).mockResolvedValue({ status: 'claimed', id: 'cmd-1', executedAt, agentId: 'agent-1' } as any);
+    vi.mocked(claimPendingCommandForDelivery).mockResolvedValue({ status: 'claimed', id: 'cmd-1', executedAt, recordUnder: executedAt, agentId: 'agent-1' } as any);
     vi.mocked(dispatchCommandToAgent).mockResolvedValueOnce({ status: 'sent', via: 'relay' } as any);
     vi.mocked(db.update).mockReturnValue({ set: () => ({ where: () => Promise.resolve(undefined) }) } as any);
 
@@ -968,6 +1056,7 @@ describe('dispatchScriptToDevice — deferDelivery (#3445)', () => {
     expect(r.delivered).toBe(true);
     expect(r.deliveryOutcome).toBe('sent');
     expect(db.update).toHaveBeenCalled();
+    expect(vi.mocked(dispatchCommandToAgent).mock.lastCall![2]).toEqual({ recordUnder: executedAt }); // for its delivery record (#14621)
   });
 
   it.each(['offline', 'expired', 'owner_mismatch', 'infrastructure_error'])(

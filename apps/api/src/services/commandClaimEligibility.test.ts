@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PgDialect } from 'drizzle-orm/pg-core';
 
 const {
@@ -10,6 +10,7 @@ const {
   whereMock,
   returningMock,
   propagateMock,
+  propagateNarrowedMock,
   captureExceptionMock,
 } = vi.hoisted(() => ({
   assertAllowedMock: vi.fn(),
@@ -20,6 +21,7 @@ const {
   whereMock: vi.fn(),
   returningMock: vi.fn(),
   propagateMock: vi.fn(),
+  propagateNarrowedMock: vi.fn(),
   captureExceptionMock: vi.fn(),
 }));
 
@@ -39,7 +41,20 @@ vi.mock('./partnerTrust.commands', () => ({
     }
   },
 }));
+// The claim-time hold runs on its savepoint through `runOnDbTransaction`, which
+// asserts a held context. These unit tests hold none, so it runs `fn` and
+// records the handle it was given; the real binding is proven on Postgres in
+// `__tests__/integration/commandClaimHoldFault.integration.test.ts`.
+const { runOnDbTransactionMock } = vi.hoisted(() => ({
+  runOnDbTransactionMock: vi.fn(async (_sp: unknown, fn: () => Promise<unknown>) => fn()),
+}));
+vi.mock('../db', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../db')>()),
+  runOnDbTransaction: (sp: unknown, fn: () => Promise<unknown>) => runOnDbTransactionMock(sp, fn),
+}));
+
 vi.mock('../db/schema', () => ({
+  drExecutions: { id: 'dre.id', executionType: 'dre.executionType' },
   deviceCommands: {
     id: 'dc.id',
     type: 'dc.type',
@@ -61,6 +76,7 @@ vi.mock('./sentry', () => ({ captureException: (...a: unknown[]) => captureExcep
 // Mocked at the seam so this suite can assert exactly which rows reach it.
 vi.mock('./commandCancelPropagation', () => ({
   propagateCancelledDeviceCommands: (...a: unknown[]) => propagateMock(...(a as [])),
+  propagateNarrowedDeviceCommand: (...a: unknown[]) => propagateNarrowedMock(...(a as [])),
 }));
 // #12169 — the minimum-OS read is its own unit (agentOsFloorCommands.test.ts);
 // here only its verdict is a seam. Which types it covers stays real.
@@ -72,6 +88,22 @@ vi.mock('./agentOsFloorCommands', async (importOriginal) => ({
 // The isolation upgrade floor (its own suite) reads tables this file does not
 // mock; the update_agent cases below are about the OS floor only.
 vi.mock('./networkIsolation/upgradeFloor', () => ({ isolationUpgradeFloorRefusal: async () => null }));
+// A caller verification's own state is read in callerVerification/commandEligibility.ts
+// (proven on Postgres in callerVerificationWorkstation.integration.test.ts).
+const { withLiveVerificationMock } = vi.hoisted(() => ({ withLiveVerificationMock: vi.fn() }));
+vi.mock('./callerVerification/commandEligibility', () => ({
+  commandsWithLiveVerification: (...a: unknown[]) => withLiveVerificationMock(...(a as [])),
+}));
+// #13202 — these cases set their own BitLocker-suspend minimum, so they do not
+// move with the shipped one.
+const bitlockerMin = vi.hoisted(() => ({ value: '0.140.0' as string | null }));
+vi.mock('@breeze/shared', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@breeze/shared')>();
+  return {
+    ...actual,
+    agentSupportsBitLockerSuspend: (v: string | null | undefined) => actual.agentVersionAtLeast(v, bitlockerMin.value),
+  };
+});
 
 import {
   POWER_STATE_BARRIER_TYPES,
@@ -91,7 +123,10 @@ const ORG = '22222222-2222-4222-8222-222222222222';
 const OTHER_ORG = '33333333-3333-4333-8333-333333333333';
 const USER = '44444444-4444-4444-8444-444444444444';
 const OTHER_USER = '55555555-5555-4555-8555-555555555555';
-const device = { id: 'd1', orgId: ORG, status: 'online', orgType: 'customer', installIncarnation: 1 };
+const device = {
+  id: 'd1', orgId: ORG, status: 'online', orgType: 'customer', installIncarnation: 1,
+  osType: 'windows', agentVersion: '0.140.0',
+};
 
 type Row = Parameters<typeof partitionClaimable>[2][number];
 const row = (over: Partial<Row> = {}): Row => ({
@@ -102,6 +137,8 @@ const row = (over: Partial<Row> = {}): Row => ({
   submittedOrgId: ORG,
   deliverBy: null,
   payload: null,
+  bitlockerSuspend: false,
+  authorizationSubject: null,
   ...over,
 });
 
@@ -136,6 +173,13 @@ describe('partitionClaimable (#5128 W1 §G)', () => {
     requesterActiveMock.mockResolvedValue([{ active: true }]);
     __resetTypeHoldsForTests();
     __resetEligibilityFaultThrottleForTests();
+    // Power-state and containment rows carry a registered requester re-check in
+    // production (deviceActionCommandRevalidation.ts); these cases are about the
+    // barrier and the other gates, so it passes here.
+    __resetCommandRevalidationsForTests();
+    for (const type of ['reboot', 'shutdown', 'reboot_safe_mode', 'force_reboot', 'execute_containment', 'software_install']) {
+      registerCommandRevalidation(type, async () => null);
+    }
   });
 
   it('#12169: a queued update_agent / update_watchdog above the Mac\'s minimum OS is cancelled at delivery', async () => {
@@ -162,6 +206,223 @@ describe('partitionClaimable (#5128 W1 §G)', () => {
     const r = await partitionClaimable(tx(), device, [row({ type: 'update_agent', payload: { version: '9.0.0' } })]);
     expect(r.claimable.map((x) => x.id)).toEqual(['c1']);
     expect(r.cancelled).toEqual([]);
+  });
+
+  describe('restore commands of a DR rehearsal', () => {
+    const RUN = '66666666-6666-4666-8666-666666666666';
+    /** What the run's own row says; null = no row; an Error = the read fails. */
+    const claim = async (type: string, payload: Record<string, unknown>, run: string | null | Error) => {
+      const reads = vi.fn();
+      const savepoints = vi.fn();
+      const limit = async () => {
+        if (run instanceof Error) throw run;
+        return run ? [{ executionType: run }] : [];
+      };
+      const handle = {
+        ...(tx() as Record<string, unknown>),
+        transaction: async (fn: (sp: unknown) => Promise<unknown>) => {
+          savepoints();
+          return fn({
+            execute: async (q: unknown) => requesterActiveMock(q),
+            select: () => { reads(); return { from: () => ({ where: () => ({ limit }) }) }; },
+          });
+        },
+      } as never;
+      return { ...(await partitionClaimable(handle, device, [row({ type, payload })])), reads, savepoints };
+    };
+    const WITHOUT_FORM = ['vm_restore_from_backup', 'vm_instant_boot', 'hyperv_restore', 'mssql_restore', 'bmr_recover'];
+
+    it.each(WITHOUT_FORM.flatMap((type) => ['rehearsal', 'failover', 'x', undefined].map((said) => [type, said] as const)))(
+      '%s: refused when the row says rehearsal and the payload says %s', async (type, executionType) => {
+        const r = await claim(type, { drExecutionId: RUN, executionType }, 'rehearsal');
+        expect(r.cancelled).toEqual([{ id: 'c1', reason: 'rehearsal_not_supported' }]);
+        expect(r.claimable).toEqual([]);
+      },
+    );
+
+    it.each(WITHOUT_FORM.flatMap((type) => ['failover', 'failback'].flatMap((run) =>
+      [run, 'rehearsal', undefined].map((said) => [type, run, said] as const))))(
+      '%s: delivered when the row says %s and the payload says %s', async (type, run, executionType) => {
+        const r = await claim(type, { drExecutionId: RUN, executionType }, run);
+        expect(r.claimable.map((x) => x.id)).toEqual(['c1']);
+        expect(r.cancelled).toEqual([]);
+      },
+    );
+
+    it.each([[RUN], ['not-an-id'], [undefined]])('without a readable row the payload decides (drExecutionId %s)', async (drExecutionId) => {
+      for (const type of WITHOUT_FORM) {
+        const refused = await claim(type, { drExecutionId, executionType: 'rehearsal' }, null);
+        expect(refused.cancelled).toEqual([{ id: 'c1', reason: 'rehearsal_not_supported' }]);
+        for (const executionType of ['failover', 'failback', 'x', undefined]) {
+          const delivered = await claim(type, { drExecutionId, executionType }, null);
+          expect(delivered.claimable.map((x) => x.id)).toEqual(['c1']);
+          expect(delivered.cancelled).toEqual([]);
+        }
+      }
+    });
+
+    it.each(['rehearsal', 'failover'])('a failed read of the row holds a command that says %s for the next claim', async (executionType) => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const r = await claim('hyperv_restore', { drExecutionId: RUN, executionType }, new Error('connection lost'));
+      expect(r.held).toEqual([{ id: 'c1', reason: 'eligibility_check_failed' }]);
+      expect(r.claimable).toEqual([]);
+      expect(r.cancelled).toEqual([]);
+      errorSpy.mockRestore();
+    });
+
+    it('a rebuild, a restore outside DR and any other command are delivered without a query', async () => {
+      for (const [type, payload] of [
+        ['bare_metal_rebuild', { drExecutionId: RUN, executionType: 'rehearsal' }],
+        ['hyperv_restore', {}],
+        ['list_processes', { drExecutionId: RUN, executionType: 'rehearsal' }],
+      ] as const) {
+        const r = await claim(type, payload, 'rehearsal');
+        expect(r.claimable.map((x) => x.id)).toEqual(['c1']);
+        expect(r.reads).not.toHaveBeenCalled();
+        expect(r.savepoints).not.toHaveBeenCalled();
+      }
+    });
+  });
+
+  // #12321 — a row carrying the BitLocker-suspend key is never handed to an
+  // agent: not a row queued before the write-time fence existed, not one that
+  // reached the table some other way. Checked ahead of the drain and teardown
+  // exemptions, so no command type can carry it past this point.
+  it('#12321: cancels every row whose payload carries suspendBitLocker, the drain and teardown types included', async () => {
+    const r = await partitionClaimable(tx(), device, [
+      row({ id: 'reboot', type: 'reboot', payload: { suspendBitLocker: true } }),
+      row({ id: 'scheduled', type: 'schedule_reboot', payload: { delayMinutes: 15, suspendBitLocker: false } }),
+      row({ id: 'uninstall', type: 'self_uninstall', payload: { suspendBitLocker: true } }),
+      row({ id: 'teardown', type: 'terminal_stop', payload: { suspendBitLocker: true } }),
+      row({ id: 'cased', type: 'force_reboot', payload: { SuspendBitLocker: true } }),
+      row({ id: 'plain-reboot', type: 'reboot', payload: { delay: 0 } }),
+    ]);
+    expect(r.cancelled).toEqual([
+      { id: 'reboot', reason: 'restart_suspend_not_allowed' },
+      { id: 'scheduled', reason: 'restart_suspend_not_allowed' },
+      { id: 'uninstall', reason: 'restart_suspend_not_allowed' },
+      { id: 'teardown', reason: 'restart_suspend_not_allowed' },
+      { id: 'cased', reason: 'restart_suspend_not_allowed' },
+    ]);
+    expect(r.claimable.map((x) => x.id)).toEqual(['plain-reboot']);
+    // Cancelled inside the claim transaction, never left pending for a later claim.
+    expect(setMock).toHaveBeenCalledWith(expect.objectContaining({ status: 'cancelled' }));
+  });
+
+  // #13202 — the server's decision marks a restart it put the key on. Only
+  // such a row reaches the agent, and only while the device is Windows and its
+  // CURRENT agent can suspend.
+  it('#13202: a marked restart for a supported Windows agent is claimable', async () => {
+    // One at a time: the power-state barrier claims a single restart per batch.
+    for (const [type, payload] of [
+      ['reboot', { suspendBitLocker: true }],
+      ['schedule_reboot', { delayMinutes: 15, suspendBitLocker: true }],
+    ] as const) {
+      const r = await partitionClaimable(tx(), device, [row({ id: type, type, payload, bitlockerSuspend: true })]);
+      expect(r.cancelled).toEqual([]);
+      expect(r.claimable.map((x) => x.id)).toEqual([type]);
+    }
+  });
+
+  it('#13202: a marked restart for an agent downgraded since is cancelled as too old', async () => {
+    const r = await partitionClaimable(tx(), { ...device, agentVersion: '0.139.2' }, [
+      row({ id: 'reboot', type: 'reboot', payload: { suspendBitLocker: true }, bitlockerSuspend: true }),
+    ]);
+    expect(r.cancelled).toEqual([{ id: 'reboot', reason: 'restart_suspend_agent_too_old' }]);
+    expect(r.claimable).toEqual([]);
+  });
+
+  it('#13202: a marked non-restart row, or a marked row for a non-Windows device, is cancelled', async () => {
+    const r = await partitionClaimable(tx(), device, [
+      row({ id: 'script', type: 'script', payload: { suspendBitLocker: true }, bitlockerSuspend: true }),
+      row({ id: 'uninstall', type: 'self_uninstall', payload: { suspendBitLocker: true }, bitlockerSuspend: true }),
+    ]);
+    expect(r.cancelled).toEqual([
+      { id: 'script', reason: 'restart_suspend_not_allowed' },
+      { id: 'uninstall', reason: 'restart_suspend_not_allowed' },
+    ]);
+    const mac = await partitionClaimable(tx(), { ...device, osType: 'macos' }, [
+      row({ id: 'reboot', type: 'reboot', payload: { suspendBitLocker: true }, bitlockerSuspend: true }),
+    ]);
+    expect(mac.cancelled).toEqual([{ id: 'reboot', reason: 'restart_suspend_not_allowed' }]);
+  });
+
+  it('#13202: a marked row without the key is an ordinary restart', async () => {
+    const r = await partitionClaimable(tx(), { ...device, agentVersion: '0.1.0' }, [
+      row({ id: 'reboot', type: 'reboot', payload: { delay: 0 }, bitlockerSuspend: true }),
+    ]);
+    expect(r.cancelled).toEqual([]);
+    expect(r.claimable.map((x) => x.id)).toEqual(['reboot']);
+  });
+
+  it('#13202: a marked carrier still passes the later checks (a moved device cancels it)', async () => {
+    const r = await partitionClaimable(tx(), device, [
+      row({ id: 'reboot', type: 'reboot', payload: { suspendBitLocker: true }, bitlockerSuspend: true, submittedOrgId: OTHER_ORG }),
+    ]);
+    expect(r.cancelled).toEqual([{ id: 'reboot', reason: 'device_moved_org' }]);
+  });
+
+  it('#14375: a queued lock is delivered while the device still qualifies', async () => {
+    registerCommandRevalidation('lock', async () => null);
+    for (const d of [device, { ...device, osType: 'linux' }, { ...device, agentVersion: '0.134.0-rc.1' }]) {
+      const r = await partitionClaimable(tx(), d, [row({ id: 'lock', type: 'lock' })]);
+      expect(r.cancelled).toEqual([]);
+      expect(r.claimable.map((x) => x.id)).toEqual(['lock']);
+    }
+  });
+
+  it('#14375: a queued lock for an agent rolled back below the minimum is cancelled, with a readable reason', async () => {
+    registerCommandRevalidation('lock', async () => null);
+    const r = await partitionClaimable(tx(), { ...device, agentVersion: '0.133.9' }, [row({ id: 'lock', type: 'lock' })]);
+    expect(r.claimable).toEqual([]);
+    expect(r.cancelled).toEqual([{
+      id: 'lock',
+      reason: 'lock_no_longer_supported',
+      detail: { skipReason: 'lockAgentUpgrade', osType: 'windows', agentVersion: '0.133.9', minAgentVersion: '0.134.0' },
+      error: "Lock cancelled: the device's agent no longer supports Lock (agent 0.133.9; Lock needs 0.134.0 or later), so the lock was never sent.",
+    }]);
+    // The history sentence is written onto the row's result.
+    expect(setMock).toHaveBeenCalledWith(expect.objectContaining({
+      status: 'cancelled',
+      result: expect.objectContaining({
+        reason: 'lock_no_longer_supported',
+        cancelledBy: 'claim_eligibility',
+        error: expect.stringMatching(/^Lock cancelled: /),
+      }),
+    }));
+  });
+
+  it('#14375: a queued lock for a device that now reports macOS, or an unparseable agent version, is cancelled', async () => {
+    registerCommandRevalidation('lock', async () => null);
+    const mac = await partitionClaimable(tx(), { ...device, osType: 'macos' }, [row({ id: 'lock', type: 'lock' })]);
+    expect(mac.cancelled).toMatchObject([{ id: 'lock', reason: 'lock_no_longer_supported', detail: { skipReason: 'lockMacos' } }]);
+    expect(mac.cancelled[0]!.error).toBe('Lock cancelled: the device now runs macOS, where Lock is not supported, so the lock was never sent.');
+    const dev = await partitionClaimable(tx(), { ...device, agentVersion: 'dev' }, [row({ id: 'lock', type: 'lock' })]);
+    expect(dev.cancelled).toMatchObject([{ id: 'lock', reason: 'lock_no_longer_supported', detail: { skipReason: 'lockAgentUpgrade' } }]);
+  });
+
+  it.each(['0.133.9', '', null])('a queued threat restore for a device whose agent now reports %j is cancelled, with a readable reason', async (agentVersion) => {
+    const r = await partitionClaimable(tx(), { ...device, agentVersion }, [row({ id: 'restore', type: 'security_threat_restore' })]);
+    expect(r.claimable).toEqual([]);
+    expect(r.cancelled).toEqual([{
+      id: 'restore',
+      reason: 'threat_restore_not_supported',
+      detail: { agentVersion, minAgentVersion: '0.134.0' },
+      error: `Restore cancelled: restoring a quarantined file needs Breeze agent 0.134.0 or later, and this device now runs ${agentVersion || 'an unknown version'}. The file stays in quarantine. Update the agent, then restore the file again.`,
+    }]);
+  });
+
+  it('a queued threat restore is delivered while the agent still has the version it needs; quarantine and remove need none', async () => {
+    const restore = await partitionClaimable(tx(), { ...device, agentVersion: '0.134.0' }, [row({ id: 'restore', type: 'security_threat_restore' })]);
+    expect(restore.claimable.map((x) => x.id)).toEqual(['restore']);
+    const others = [row({ id: 'q', type: 'security_threat_quarantine' }), row({ id: 'r', type: 'security_threat_remove' })];
+    expect((await partitionClaimable(tx(), { ...device, agentVersion: '0.133.9' }, others)).claimable.map((x) => x.id)).toEqual(['q', 'r']);
+  });
+
+  it('#14375: the lock check leaves other types alone, old agent or not', async () => {
+    const r = await partitionClaimable(tx(), { ...device, osType: 'macos', agentVersion: '0.1.0' }, [row({ id: 'inv' })]);
+    expect(r.cancelled).toEqual([]);
+    expect(r.claimable.map((x) => x.id)).toEqual(['inv']);
   });
 
   it('passes an ordinary row through and writes nothing', async () => {
@@ -559,6 +820,55 @@ describe('partitionClaimable (#5128 W1 §G)', () => {
     }
   });
 
+  describe('a revalidation that narrows the payload', () => {
+    const payload = { patchJobId: 'job-1', patchIds: ['p1', 'p2'] };
+    const narrowedPayload = { patchJobId: 'job-1', patchIds: ['p2'], leftOutByDecision: { p1: 'declined' } };
+    const install = (over: Partial<Row> = {}) => row({ id: 'inst', type: 'install_patches', payload, ...over });
+    beforeEach(() => registerCommandRevalidation('install_patches', async () => ({ narrowedPayload })));
+
+    it('stores it while the row is pending, records it on the owning rows, and delivers it', async () => {
+      const r = await partitionClaimable(tx(), device, [install(), row({ id: 'plain' })]);
+      expect(r.claimable.map(({ id, payload: p }) => [id, p])).toEqual([['inst', narrowedPayload], ['plain', null]]);
+      expect(r).toMatchObject({ cancelled: [], held: [] });
+      expect(setMock.mock.calls).toEqual([[{ payload: narrowedPayload }]]);
+      expect(new PgDialect().sqlToQuery(whereMock.mock.calls[0]![0]).params).toEqual(expect.arrayContaining(['inst', 'pending']));
+      expect(propagateNarrowedMock).toHaveBeenCalledTimes(1);
+      expect(propagateNarrowedMock.mock.calls[0]![0]).toMatchObject({ type: 'install_patches', deviceId: 'd1', payload: narrowedPayload });
+    });
+
+    it('a row that is no longer pending is held, never delivered whole', async () => {
+      const handle = tx();
+      returningMock.mockResolvedValue([]);
+      const r = await partitionClaimable(handle, device, [install()]);
+      expect(r.claimable).toEqual([]);
+      expect(r.held).toEqual([{ id: 'inst', reason: 'eligibility_check_failed' }]);
+      expect(propagateNarrowedMock).not.toHaveBeenCalled();
+    });
+
+    it('a row that a later check holds keeps the stored payload', async () => {
+      registerTypeHold('install_patches', async () => true);
+      const r = await partitionClaimable(tx(), device, [install()]);
+      expect(r.held).toHaveLength(1);
+      expect(updateMock).not.toHaveBeenCalled();
+      expect(propagateNarrowedMock).not.toHaveBeenCalled();
+    });
+
+    it('with a cancel it is stored first, and the owning rows are closed from it', async () => {
+      __resetCommandRevalidationsForTests();
+      registerCommandRevalidation('install_patches', async () => ({
+        cancel: 'all_patches_left_out_by_decision', detail: {}, recordReasonOnOwner: true, narrowedPayload,
+      }));
+      const r = await partitionClaimable(tx(), device, [install()]);
+      expect(r.claimable).toEqual([]);
+      expect(setMock.mock.calls[0]).toEqual([{ payload: narrowedPayload }]);
+      expect(setMock.mock.calls[1]![0]).toMatchObject({ status: 'cancelled' });
+      const [subjects] = propagateMock.mock.calls[0] as [Array<Record<string, unknown>>];
+      expect(subjects).toEqual([
+        { id: 'inst', type: 'install_patches', payload: narrowedPayload, patchCancelReason: 'all_patches_left_out_by_decision' },
+      ]);
+    });
+  });
+
   it('holds a pending caller_verify row (does not cancel it) while the workstation tier is off, passes it with the flag on', async () => {
     try {
       delete process.env.CALLER_VERIFICATION_WORKSTATION_ENABLED;
@@ -566,13 +876,45 @@ describe('partitionClaimable (#5128 W1 §G)', () => {
       expect(off.held).toEqual([{ id: 'c1', reason: 'held_feature_disabled' }]);
       expect(off.claimable.map((x) => x.id)).toEqual(['c2']);
       expect(off.cancelled).toEqual([]);
+      expect(withLiveVerificationMock).not.toHaveBeenCalled();
       process.env.CALLER_VERIFICATION_WORKSTATION_ENABLED = 'true';
+      withLiveVerificationMock.mockResolvedValue(new Set(['c1']));
       const on = await partitionClaimable(tx(), device, [row({ type: 'caller_verify' })]);
       expect(on.claimable.map((x) => x.id)).toEqual(['c1']);
       expect(on.held).toEqual([]);
     } finally {
       delete process.env.CALLER_VERIFICATION_WORKSTATION_ENABLED;
     }
+  });
+
+  describe('a caller_verify row and its verification', () => {
+    beforeEach(() => { process.env.CALLER_VERIFICATION_WORKSTATION_ENABLED = 'true'; });
+    afterEach(() => { delete process.env.CALLER_VERIFICATION_WORKSTATION_ENABLED; });
+    const batch = () => [row({ id: 'v1', type: 'caller_verify' }), row({ id: 'c2' }), row({ id: 'v3', type: 'caller_verify' })];
+
+    it('asks once for all of the batch, and cancels the one whose verification has ended', async () => {
+      withLiveVerificationMock.mockResolvedValue(new Set(['v3']));
+      const r = await partitionClaimable(tx(), device, batch());
+      expect(withLiveVerificationMock.mock.calls.map(([, ids]) => ids)).toEqual([['v1', 'v3']]);
+      expect(r.claimable.map((x) => x.id)).toEqual(['c2', 'v3']);
+      expect(r.cancelled).toEqual([{ id: 'v1', reason: 'caller_verification_ended' }]);
+    });
+
+    it('asks nothing for a batch without one', async () => {
+      await partitionClaimable(tx(), device, [row({ id: 'c2' })]);
+      expect(withLiveVerificationMock).not.toHaveBeenCalled();
+    });
+
+    it('holds them, and delivers the rest, when it cannot be read', async () => {
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      withLiveVerificationMock.mockRejectedValue(new Error('read failed'));
+      const r = await partitionClaimable(tx(), device, batch());
+      expect(withLiveVerificationMock).toHaveBeenCalledTimes(1);
+      expect(r.claimable.map((x) => x.id)).toEqual(['c2']);
+      expect(r.held).toEqual(['v1', 'v3'].map((id) => ({ id, reason: 'eligibility_check_failed' })));
+      expect(r.cancelled).toEqual([]);
+      error.mockRestore();
+    });
   });
 
   it('#12493: an object-form cancel without recordReasonOnOwner keeps the generic owner reason', async () => {
@@ -599,6 +941,65 @@ describe('partitionClaimable (#5128 W1 §G)', () => {
       typeHolds.install_patches = async () => false;
       const r = await partitionClaimable(tx(), device, [row({ type: 'install_patches' })]);
       expect(r.claimable).toHaveLength(1);
+    } finally {
+      __resetCommandRevalidationsForTests();
+    }
+  });
+
+  it('passes the row (id, type, deviceId, payload, createdBy) to the hold', async () => {
+    // #8959 W2: the software_uninstall hold decides on the payload source and
+    // the requester, so a hold sees the row, not only the device id.
+    __resetCommandRevalidationsForTests();
+    registerCommandRevalidation('install_patches', async () => null);
+    try {
+      const seen: unknown[] = [];
+      typeHolds.install_patches = async (r) => {
+        seen.push(r);
+        return false;
+      };
+      const payload = { patchJobId: 'job-1' };
+      await partitionClaimable(tx(), device, [
+        row({ id: 'inst', type: 'install_patches', payload, createdBy: USER }),
+      ]);
+      expect(seen).toEqual([
+        { id: 'inst', type: 'install_patches', deviceId: 'd1', payload, createdBy: USER },
+      ]);
+    } finally {
+      __resetCommandRevalidationsForTests();
+    }
+  });
+
+  it('a hold that throws holds only its row (fail-closed, in a savepoint) and the rest of the batch still goes out', async () => {
+    // #8959 W2: the software_uninstall hold reads the maintenance window from
+    // the database inside the heartbeat claim. A fault there must not 500 the
+    // heartbeat (re-selected every heartbeat, the device never checks in), and
+    // must never deliver the row unchecked: hold it, like the trust and
+    // requester checks.
+    __resetCommandRevalidationsForTests();
+    registerCommandRevalidation('install_patches', async () => null);
+    try {
+      let savepoints = 0;
+      const t = tx() as unknown as { transaction: (fn: (sp: unknown) => Promise<unknown>) => Promise<unknown> };
+      const savepoint = { savepoint: true };
+      t.transaction = async (fn) => {
+        savepoints += 1;
+        return fn(savepoint);
+      };
+      typeHolds.install_patches = async () => {
+        throw new Error('maintenance window lookup failed');
+      };
+      const r = await partitionClaimable(t as never, device, [
+        row({ id: 'inst', type: 'install_patches' }),
+        row({ id: 'ok' }),
+        row({ id: 'moved', submittedOrgId: OTHER_ORG }),
+      ]);
+      expect(r.held).toEqual([{ id: 'inst', reason: 'eligibility_check_failed' }]);
+      expect(r.claimable.map((x) => x.id)).toEqual(['ok']);
+      expect(r.cancelled).toEqual([{ id: 'moved', reason: 'device_moved_org' }]);
+      expect(savepoints).toBeGreaterThanOrEqual(1);
+      // The hold's statements run on the savepoint handle, not the outer scope.
+      expect(runOnDbTransactionMock).toHaveBeenCalledWith(savepoint, expect.any(Function));
+      expect(captureExceptionMock).toHaveBeenCalledTimes(1);
     } finally {
       __resetCommandRevalidationsForTests();
     }

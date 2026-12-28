@@ -6,7 +6,7 @@ vi.mock('./delivery/railContracts', async original => ({ ...await original<typeo
 vi.mock('./delivery/describeDelivery', () => ({ previewDelivery: vi.fn() }));
 vi.mock('./delivery/inheritedRails', () => ({ readInheritedRails: vi.fn(async () => []) }));
 vi.mock('./delivery/railOwnership', async original => ({ ...await original<typeof import('./delivery/railOwnership')>(), partnerIdForOrg: vi.fn(async () => null) }));
-vi.mock('./delivery/routingRuleWrites', async original => ({ ...await original<typeof import('./delivery/routingRuleWrites')>(), upsertDefaultRow: vi.fn(), escalationPolicyCompatible: vi.fn(async () => true) }));
+vi.mock('./delivery/routingRuleWrites', async original => ({ ...await original<typeof import('./delivery/routingRuleWrites')>(), upsertDefaultRow: vi.fn(), escalationPolicyCompatible: vi.fn(async () => true), assertChannelsWritable: vi.fn(async () => undefined) }));
 vi.mock('./auditEvents', () => ({ writeAuditEvent: vi.fn(), requestLikeFromSnapshot: vi.fn(() => ({})) }));
 import { writeAuditEvent } from './auditEvents';
 import { db } from '../db';
@@ -16,7 +16,7 @@ import { getRoutingRuleWithAccess, canAccessRoutingSites } from './delivery/rail
 import { getEscalationPolicyWithOrgCheck } from './delivery/railContracts';
 import { previewDelivery } from './delivery/describeDelivery';
 import { readInheritedRails } from './delivery/inheritedRails';
-import { upsertDefaultRow, escalationPolicyCompatible } from './delivery/routingRuleWrites';
+import { upsertDefaultRow, escalationPolicyCompatible, assertChannelsWritable, DeliveryWriteError } from './delivery/routingRuleWrites';
 import { registerDeliveryTools } from './aiToolsDelivery';
 import type { AiTool } from './aiTools';
 import { WRITE_OWNER_AMBIGUOUS_ERROR } from './aiToolWriteOrg';
@@ -41,6 +41,42 @@ beforeEach(() => {
   vi.mocked(readInheritedRails).mockResolvedValue([]);
   vi.mocked(getRoutingRuleWithAccess).mockResolvedValue(row as never);
   vi.mocked(upsertDefaultRow).mockResolvedValue(row as never);
+  vi.mocked(assertChannelsWritable).mockResolvedValue(undefined);
+});
+describe('manage_delivery channel check (shared with the routes)', () => {
+  const rule = { name: 'High', priority: 1, conditions: {}, channelIds: [CH] };
+  it('create_routing refuses a channel the shared check refuses, writing nothing', async () => {
+    channels([CH]);
+    vi.mocked(assertChannelsWritable).mockRejectedValue(new DeliveryWriteError(400, 'Notification channels are not available to this rule owner'));
+    expect(await call({ action: 'create_routing', data: rule })).toMatchObject({ status: 400 });
+    expect(db.insert).not.toHaveBeenCalled();
+    expect(assertChannelsWritable).toHaveBeenCalledWith([CH], { orgId: ORG, partnerId: null }, expect.anything(), { keep: [] });
+  });
+  it('update_routing keeps the ids the rule already holds', async () => {
+    channels([ID, CH]);
+    vi.mocked(getRoutingRuleWithAccess).mockResolvedValue({ ...row, isDefault: false, channelIds: [ID] } as never);
+    vi.mocked(db.update).mockReturnValue({ set: () => ({ where: () => ({ returning: async () => [{ id: ID }] }) }) } as never);
+    await call({ action: 'update_routing', id: ID, data: { channelIds: [ID, CH] } });
+    expect(assertChannelsWritable).toHaveBeenCalledWith([ID, CH], { orgId: ORG, partnerId: null }, expect.anything(), { keep: [ID] });
+  });
+  it('a partner-wide rule may name a channel of one of its orgs, as through the routes (one shared predicate)', async () => {
+    const partnerAuth = auth({ scope: 'partner', orgId: null, partnerId: OTHER, partnerOrgAccess: 'all', accessibleOrgIds: [ORG] } as Partial<AuthContext>);
+    channels([]); // the org channel is not a partner-wide channel of OTHER
+    const values = insertReturning({ ...row, orgId: null, partnerId: OTHER, isDefault: false });
+    const created = await call({ action: 'create_routing', ownerScope: 'partner', data: rule }, partnerAuth);
+    expect(created).toMatchObject({ data: { partnerId: OTHER } });
+    expect(values).toHaveBeenCalled();
+    expect(assertChannelsWritable).toHaveBeenCalledWith([CH], { orgId: null, partnerId: OTHER }, expect.anything(), { keep: [] });
+    // The same predicate refuses what the routes refuse.
+    vi.mocked(assertChannelsWritable).mockRejectedValueOnce(new DeliveryWriteError(400, 'Notification channels are not available to this rule owner'));
+    expect(await call({ action: 'create_routing', ownerScope: 'partner', data: rule }, partnerAuth)).toMatchObject({ status: 400 });
+  });
+  it('set_default leaves the check to the shared writer, which knows the stored row', async () => {
+    channels([CH]);
+    await call({ action: 'set_default', data: { channelIds: [CH] } });
+    expect(assertChannelsWritable).not.toHaveBeenCalled();
+    expect(upsertDefaultRow).toHaveBeenCalled();
+  });
 });
 describe('manage_delivery', () => {
   it('returns the authorized shared preview unchanged', async () => {
@@ -76,6 +112,7 @@ describe('manage_delivery', () => {
   });
   it('rejects foreign channels, foreign escalation, default rename, and partner default deletion', async () => {
     channels([]);
+    vi.mocked(upsertDefaultRow).mockRejectedValueOnce(new DeliveryWriteError(400, 'Notification channels are not available to this rule owner'));
     expect(await call({ action: 'set_default', data: { channelIds: [CH] } })).toMatchObject({ status: 400 });
     vi.mocked(escalationPolicyCompatible).mockResolvedValue(false);
     expect(await call({ action: 'set_default', data: { channelIds: [], escalationPolicyId: ID } })).toMatchObject({ status: 400 });

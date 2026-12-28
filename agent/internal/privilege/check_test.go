@@ -23,6 +23,8 @@ func TestRequiresElevationTrueForElevatedCommands(t *testing.T) {
 		tools.CmdStopService,
 		tools.CmdRestartService,
 		tools.CmdInstallPatches,
+		tools.CmdVerifyPackages,
+		tools.CmdRepairPackage,
 		tools.CmdRollbackPatches,
 		tools.CmdRegistrySet,
 		tools.CmdRegistryDelete,

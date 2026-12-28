@@ -18,9 +18,7 @@ import {
   OIDC_FETCH_TIMEOUT_MS,
   type OIDCConfig,
   type OIDCDiscoveryDocument,
-  PROVIDER_PRESETS,
-  SAML_PROVIDER_PRESETS,
-  ALL_SSO_PRESETS
+  PROVIDER_PRESETS
 } from './sso';
 import { createRemoteJWKSet, customFetch } from 'jose';
 import { safeFetch, ResponseDeadlineError, SsrfBlockedError } from './urlSafety';
@@ -288,26 +286,6 @@ describe('sso service', () => {
         expect(preset.scopes).toBeTruthy();
         expect(preset.attributeMapping.email).toBeTruthy();
         expect(preset.attributeMapping.name).toBeTruthy();
-      }
-    });
-
-    it('should define SAML provider presets with required fields', () => {
-      for (const preset of Object.values(SAML_PROVIDER_PRESETS)) {
-        expect(preset.type).toBe('saml');
-        expect(preset.name).toBeTruthy();
-        expect(preset.certificateInstructions).toBeTruthy();
-        expect(preset.attributeMapping.email).toBeTruthy();
-        expect(preset.attributeMapping.name).toBeTruthy();
-      }
-    });
-
-    it('should combine all presets in ALL_SSO_PRESETS', () => {
-      for (const [key, preset] of Object.entries(PROVIDER_PRESETS)) {
-        expect(ALL_SSO_PRESETS[key]).toBe(preset);
-      }
-
-      for (const [key, preset] of Object.entries(SAML_PROVIDER_PRESETS)) {
-        expect(ALL_SSO_PRESETS[key]).toBe(preset);
       }
     });
   });
@@ -711,6 +689,17 @@ describe('buildAuthorizationUrl re-auth params', () => {
     // turn a forced re-auth into an ordinary (cache-satisfiable) login.
     expect(url.searchParams.get('max_age')).toBe('0');
   });
+
+  it('requests the configured fresh-MFA assurance context and essential signed claims', () => {
+    const claims = { id_token: { acr: { essential: true, value: 'breeze-fresh-mfa' }, amr: { essential: true } } };
+    const url = new URL(buildAuthorizationUrl({
+      config: CONFIG, state: 's', nonce: 'n', redirectUri: 'https://app/cb',
+      prompt: 'login', maxAge: 0, acrValues: 'breeze-fresh-mfa', claims,
+    }));
+    expect(url.searchParams.get('acr_values')).toBe('breeze-fresh-mfa');
+    expect(JSON.parse(url.searchParams.get('claims')!)).toEqual(claims);
+    expect(url.searchParams.get('max_age')).toBe('0');
+  });
 });
 
 describe('assertFreshIdpAuthentication', () => {
@@ -812,6 +801,28 @@ describe('verifyIdTokenSignature clock tolerance + diagnostics (#8862)', () => {
       sub: 'external-sub-8862',
       nonce: NONCE,
     });
+  });
+
+  it('refuses a correctly signed token whose issuer is not the provider issuer, in every mode', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { SignJWT } = await vi.importActual<typeof import('jose')>('jose');
+    const now = nowSec();
+    const token = await new SignJWT({ nonce: NONCE, email: 'tech@acme.example', iat: now, exp: now + 3600 })
+      .setProtectedHeader({ alg: 'RS256', kid: 'k1' })
+      .setIssuer('https://other-idp.example.net')
+      .setAudience(config.clientId)
+      .setSubject('external-sub-8862')
+      .sign(privateKey);
+
+    for (const options of [
+      { mode: 'login' as const },
+      { mode: 'link' as const },
+      { mode: 'reauth' as const, clockToleranceSeconds: 300 },
+    ]) {
+      await expect(verifyIdTokenSignature(token, config, NONCE, options)).rejects.toMatchObject({
+        failureKind: 'claims',
+      });
+    }
   });
 
   it('re-auth tolerance accepts a token that expired 200s ago (the Entra max_age=0 shape)', async () => {

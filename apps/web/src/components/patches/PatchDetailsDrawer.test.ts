@@ -51,4 +51,11 @@ describe('projectRingAutoApproval (#9544)', () => {
       .toMatchObject({ at: new Date('2026-04-08T00:00:00.000Z') });
     expect(projectRingAutoApproval(patch({ releaseDate: 'garbage' }), ring()).kind).toBe('needsDate');
   });
+
+  it('a macOS major upgrade (apple + feature) is always manual; Windows feature updates and macOS point updates are not (#13529)', () => {
+    expect(projectRingAutoApproval(patch({ source: 'apple', category: 'feature' }), ring({ deferralDays: 0 })).kind).toBe('manual');
+    expect(projectRingAutoApproval(patch({ source: 'apple', category: 'feature' }), ring()).kind).toBe('manual');
+    expect(projectRingAutoApproval(patch({ source: 'apple', category: 'system' }), ring({ deferralDays: 0 })).kind).toBe('immediate');
+    expect(projectRingAutoApproval(patch({ source: 'microsoft', category: 'feature' }), ring({ deferralDays: 0 })).kind).toBe('immediate');
+  });
 });

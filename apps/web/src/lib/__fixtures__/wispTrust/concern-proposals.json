@@ -1,62 +1,67 @@
 {
   "held": {
-    "intentId": "1be3d9bb-3e6c-4c16-ad52-df8ecb8925bd",
+    "intentId": "bd823c26-e0e1-481a-9979-e199ad7b30fd",
     "state": "done",
     "actionName": "manage_services",
     "targetSummary": "Restart Spooler",
     "actionLabel": "Manage services: restart Spooler",
     "decidedBy": "person",
     "refusal": null,
-    "at": "2026-12-01T20:27:30.850Z",
+    "at": "2026-12-02T21:51:23.724Z",
     "verification": "held",
-    "notRun": null
+    "notRun": null,
+    "attempt": null
   },
   "checking": {
-    "intentId": "1383350c-1af8-4ce7-94d8-fafd72c805a7",
+    "intentId": "6c4b1608-8207-460d-96a0-54a8549680a9",
     "state": "done",
     "actionName": "manage_services",
     "targetSummary": "Restart Spooler",
     "actionLabel": "Manage services: restart Spooler",
     "decidedBy": "person",
     "refusal": null,
-    "at": "2026-12-01T20:27:30.879Z",
+    "at": "2026-12-02T21:51:23.738Z",
     "verification": "checking",
-    "notRun": null
+    "notRun": null,
+    "attempt": null
   },
   "running": {
-    "intentId": "58d477a1-debf-40ae-843d-2f0fd185d3f1",
+    "intentId": "1192185a-9dc7-4684-ae31-6a05be42303c",
     "state": "not_run",
     "actionName": "manage_services",
     "targetSummary": "Restart Spooler",
     "actionLabel": "Manage services: restart Spooler",
     "decidedBy": "person",
     "refusal": null,
-    "at": "2026-12-01T20:27:30.929Z",
+    "at": "2026-12-02T21:51:23.761Z",
     "verification": null,
-    "notRun": "service_running"
+    "notRun": "service_running",
+    "attempt": null
   },
   "unconfirmed": {
-    "intentId": "d5b0c0fe-c2d5-4485-adef-39ff501a2137",
+    "intentId": "b6f2a836-e009-4a8b-a8c1-f099cd92720e",
     "state": "not_run",
     "actionName": "manage_services",
     "targetSummary": "Restart Spooler",
     "actionLabel": "Manage services: restart Spooler",
     "decidedBy": "person",
     "refusal": null,
-    "at": "2026-12-01T20:27:30.938Z",
+    "at": "2026-12-02T21:51:23.763Z",
     "verification": null,
-    "notRun": "unconfirmed"
+    "notRun": "unconfirmed",
+    "attempt": null
   },
   "broken": {
-    "intentId": "49e7e4ac-2011-4ac5-bff7-7a9c482801a1",
+    "intentId": "97c7437b-99e2-4cab-947b-78df10469e23",
     "state": "failed",
     "actionName": "manage_services",
     "targetSummary": "Restart Spooler",
     "actionLabel": "Manage services: restart Spooler",
     "decidedBy": "person",
     "refusal": null,
-    "at": "2026-12-01T20:27:30.943Z",
+    "at": "2026-12-02T21:51:23.768Z",
     "verification": null,
-    "notRun": null
+    "notRun": null,
+    "attempt": null
   }
 }

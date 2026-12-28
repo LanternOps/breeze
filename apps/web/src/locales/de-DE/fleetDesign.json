@@ -61,7 +61,13 @@
         "actPrerequisitesNotMet": "Der Designer-Agent braucht einen Empfänger, bevor er laufen kann. Fügen Sie einen unter Einstellungen → KI-Agenten hinzu.",
         "invalidRecipients": "Ihr Konto konnte nicht als Empfänger des Designers gesetzt werden. Fügen Sie einen unter Einstellungen → KI-Agenten hinzu."
       }
-    }
+    },
+    "evidenceTruncated": "Die Nachweise wurden gekürzt — dieses Design hat nicht die gesamte Flotte gesehen.",
+    "sitesLoadError": "Die Standorte konnten nicht geladen werden.",
+    "runFailed": "Der Flottendesign-Lauf endete ohne Design.",
+    "openRun": "Lauf öffnen",
+    "openDesign": "Dieses Design öffnen",
+    "newestOnly": "Nur die neuesten {{count}} Designs werden angezeigt."
   },
   "sections": {
     "found": "Was gefunden wurde",
@@ -78,7 +84,10 @@
     "applied": "Angewendet",
     "findingCount": "{{title}} — {{count}} Geräte",
     "functionMeta": "{{count}} Geräte · {{pct}}% Konfidenz",
-    "roleCorrectionLabel": "{{from}} → {{to}}"
+    "roleCorrectionLabel": "{{from}} → {{to}}",
+    "lowConfidence": "Bei dieser Rolle unsicher: {{role}}",
+    "unreachableCount_one": "{{count}} Gerät war nicht erreichbar",
+    "unreachableCount_other": "{{count}} Geräte waren nicht erreichbar"
   },
   "automation": {
     "showContent": "Skriptinhalt anzeigen"
@@ -129,7 +138,9 @@
     "rollback": "Angewendete Änderungen zurücksetzen",
     "rollbackDone": "{{count}} Element(e) zurückgesetzt.",
     "rollbackRefused": "Einige Elemente konnten nicht zurückgesetzt werden:",
-    "close": "Schließen"
+    "close": "Schließen",
+    "rollbackConfirmTitle": "Dieses Design zurücksetzen?",
+    "rollbackConfirmBody": "Die von diesem Design gesetzten Gerätegruppen, Richtlinien und Rollen werden zurückgenommen. Seither Geändertes bleibt unverändert, und erstellte Skripte bleiben in der Bibliothek."
   },
   "errors": {
     "genericPreview": "Die Vorschau dieses Flottendesigns ist fehlgeschlagen.",
@@ -156,6 +167,12 @@
       "item": "Element",
       "scope": "Funktion / Richtlinie",
       "detail": "Einzelheit"
+    },
+    "kinds": {
+      "watch": "Überwachung",
+      "rule": "Regel",
+      "assignment": "Zuweisung",
+      "group_member": "Gruppenmitglied"
     }
   },
   "evidence": {

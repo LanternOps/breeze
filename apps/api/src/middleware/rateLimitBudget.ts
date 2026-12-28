@@ -74,9 +74,15 @@ export async function spendFromBucket(
   windowSeconds: number,
   options?: RateLimiterOptions,
 ): Promise<boolean> {
-  const redis = getRedis();
-
+  let redis: ReturnType<typeof getRedis>;
+  try {
+    redis = getRedis();
+  } catch (cause) {
+    options?.onStoreUnavailable?.(cause);
+    throw cause;
+  }
   if (!redis) {
+    options?.onStoreUnavailable?.(new Error('Rate limit Redis client unavailable'));
     if (!inMemoryFallbackLogged) {
       console.warn('[RateLimit] Redis unavailable, using in-memory fallback');
       inMemoryFallbackLogged = true;

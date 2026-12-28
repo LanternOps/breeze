@@ -16,6 +16,26 @@
     "pendingApproverTitle": "Waiting for an Approver",
     "selfApproveTitle": "Your Approval Is Required",
     "pendingApproverDescription": "This action needs approval in the Approvals area or the Breeze mobile app.",
+    "askReason": {
+      "standing_instruction": "Asking because a standing instruction covers a device in this request",
+      "chat_paused": "Asking because this chat is paused",
+      "pause_unknown": "Asking because Breeze could not check whether this chat is paused",
+      "outside_plan": "Asking because this is not the next step of the approved plan",
+      "many_devices": "Asking because it reaches {{count}} devices",
+      "all_customers": "Asking because it can affect every organization under the partner",
+      "runs_as_admin": "Asking because it runs on the device as an administrator",
+      "remote_control": "Asking because it takes remote control of a device",
+      "customer_sees": "Asking because it can reach a customer or an end user",
+      "changes_access": "Asking because it changes accounts or access",
+      "affects_billing": "Asking because it affects billing",
+      "reads_private": "Asking because it can read private data on the device",
+      "lowers_protection": "Asking because it lifts a security protection",
+      "cannot_undo": "Asking because it cannot be undone",
+      "changes_policy": "Asking because this changes a policy",
+      "runs_on_its_own": "Asking because this changes what runs automatically",
+      "changes_alerting": "Asking because this changes alerts or monitoring",
+      "needs_approver": "Asking because this kind of action needs an approver"
+    },
     "timeRemaining": "{{minutes}} minutes {{seconds}} seconds remaining",
     "urgentWarning": "Less than 30 seconds remaining. This request will be denied automatically.",
     "progressLabel": "Time left before this is denied automatically",
@@ -65,6 +85,7 @@
     "policyRefused": "Your organization's approval policy needs a stronger verification to approve this action. It is still waiting: approve it on the Approvals page.",
     "openInApprovals": "Open in Approvals",
     "codeRejected": "That code was not accepted. Each code works once, so wait for the next code from your authenticator app and try again.",
+    "partnerApproverRequired": "This action is the partner's own, so someone at the partner needs to approve it, not the organization it concerns.",
     "approverScopeRequired": "This approval affects every organization under the partner, so it needs a partner-level approver with access to all organizations.",
     "noApproverDevice": "Approving your own request requires Touch ID / Windows Hello.",
     "freshFactorRequired": "This check needs a fresh passkey confirmation (Touch ID, Windows Hello or a hardware key) made for this approval. Try again.",
@@ -86,7 +107,8 @@
     "waiting": "Waiting for response...",
     "placeholder": "Ask about your devices...",
     "stopResponse": "Stop response",
-    "send": "Send message"
+    "send": "Send message",
+    "armed": "Sends when this reply is done. Esc to hold it."
   },
   "aiChatMessages": {
     "title": "Breeze AI",
@@ -97,6 +119,8 @@
     "unattendedRelease": "Reviewed by the AI script reviewer and released without an approval card.",
     "openScriptProposal": "Open the proposal to see its runs or save it to the library",
     "pauseAi": "Pause AI",
+    "paused": "This chat is paused. Every change asks first.",
+    "resumeAi": "Resume",
     "quickActions": {
       "serverHealth": {
         "label": "Check server health",
@@ -154,7 +178,15 @@
     "noConversations": "No conversations yet",
     "m365Customer": "M365 customer",
     "noM365Customer": "No M365 customer",
-    "dismiss": "Dismiss"
+    "dismiss": "Dismiss",
+    "tabs": {
+      "label": "Assistant mode",
+      "session": "Direct session",
+      "sessionHint": "Work on this yourself. Breeze AI acts in this chat and asks here for any approval it needs.",
+      "wispHint": "Your standing assistant. Wisp hands longer jobs to specialists and reports back."
+    },
+    "listTruncated": "Only your {{count}} newest conversations are read here. Search to find older ones.",
+    "searchTruncated": "There may be more matches. Type more to narrow the search."
   },
   "aiConversationMove": {
     "openInAssistant": "Open in Breeze AI",
@@ -306,7 +338,11 @@
       "ruleNameRequired": "Every custom DLP rule needs a name",
       "invalidPattern": "DLP rule \"{{ruleName}}\" has an invalid pattern — fix it before saving",
       "save": "Failed to save policy",
-      "load": "Failed to load the org policy."
+      "load": "Failed to load the org policy.",
+      "loadUsers": "The users of this organization could not be loaded.",
+      "limitRange": "Enter a whole number from {{min}} to {{max}}.",
+      "wholeOrBlank": "Enter a whole number from {{min}} to {{max}}, or leave it blank.",
+      "amountOrBlank": "Enter an amount from {{min}} to {{max}} with at most two decimals, or leave it blank for no limit."
     },
     "messages": {
       "saved": "Policy saved"
@@ -379,7 +415,12 @@
     "matchCount_other": "{{count}} matches in the sample",
     "patternCompiles": "Pattern compiles — add a test sample above to see matches",
     "patternError": "Pattern error: {{error}}",
-    "savePolicy": "Save policy"
+    "savePolicy": "Save policy",
+    "titleFor": "Policy for {{organization}}",
+    "unsavedConfirm": "This policy has unsaved changes. Leave and discard them?",
+    "discardTitle": "Discard changes to this policy?",
+    "discardMessage": "Your changes have not been saved. Leaving the policy discards them.",
+    "discardConfirm": "Discard changes"
   },
   "sessionsTab": {
     "toolStatus": {
@@ -508,10 +549,28 @@
   "workspaceChatPanel": {
     "errors": {
       "autoDraft": "Couldn't auto-draft from this conversation — you can fill in the ticket manually.",
-      "createTicket": "Could not create the ticket."
+      "createTicket": "Could not create the ticket.",
+      "restore": "This conversation could not be loaded.",
+      "restoreHint": "Its messages are still saved. Try again to read them.",
+      "rename": "Failed to rename chat",
+      "start": "Failed to create session",
+      "send": "Failed to send message",
+      "abortPlan": "Failed to abort plan",
+      "pause": "Failed to pause AI",
+      "interrupt": "Could not interrupt the response",
+      "flag": "Failed to flag session",
+      "unflag": "Failed to unflag session"
     },
     "createTicket": "Create Ticket",
-    "dismiss": "Dismiss"
+    "dismiss": "Dismiss",
+    "conversation": "Conversation",
+    "sessionClosed": "The conversation in this tab has been closed. Your next message starts a new one.",
+    "openTicket": "Open ticket",
+    "ticketCreated": "Ticket {{number}} created",
+    "ticketCreatedResolved": "Ticket {{number}} created and resolved",
+    "ticketNotResolved": "Ticket created, but it could not be resolved automatically — please resolve it manually.",
+    "ticketTimeNotLogged": "Ticket created, but the time entry could not be logged.",
+    "newChat": "New Chat"
   },
   "workspaceEmptyState": {
     "title": "Breeze AI",
@@ -720,7 +779,13 @@
       "open": "Open",
       "opening": "Opening…",
       "grantEnded": "Wisp is no longer on for this scope. Confirm it is you to turn it on again.",
-      "unattendedReadsTitle": "Turn on unattended reads"
+      "unattendedReadsTitle": "Turn on unattended reads",
+      "eventLogsTitle": "Let Wisp read more event logs",
+      "actingTitle": "Let Wisp act within policy",
+      "actingExplain": "This lets Wisp restart a stopped service without asking, but only where your AI agent policy allows it and two people have promoted that kind of restart. You can lower this at any time.",
+      "actingNeedsFactor": "Turning this on needs a passkey or an authenticator app. Set one up in your profile first.",
+      "levelNotAvailable": "Acting within policy is not switched on for this organization.",
+      "grantChanged": "This Wisp grant changed while you were confirming. Close this and try again."
     },
     "header": {
       "scopeAll": "All organizations",
@@ -759,6 +824,10 @@
         "registryKey": "Read a registry key",
         "registryValue": "Read a registry value",
         "securityLog": "Search the Security event log",
+        "eventLogs": "Search these event logs: Application, WMI, Windows Hello, Microsoft Entra sign-in, Hyper-V, printing and scheduled tasks, and filtered searches of System and Setup",
+        "eventLogsNote": "Programs write their own text to these logs, so they can hold personal data or a password. PowerShell logs always ask.",
+        "eventLogsNew": "New: this switch can also cover more event logs, such as Application, Hyper-V and sign-in logs. Wisp still asks before reading them until you confirm.",
+        "eventLogsConfirm": "Review and confirm",
         "deviceNote": "Save a note about a device",
         "applies": "Applies to new conversations and new background runs."
       },
@@ -770,7 +839,9 @@
         "act_within_policy": "Act within policy: Breeze's policy may accept fixes that have earned trust",
         "full_auto": "Full auto: Breeze's policy may accept every qualified fix you could do yourself",
         "notAvailable": "Not available yet",
-        "applies": "Applies from the next check. Concerns, nudges and digests continue at every level."
+        "applies": "Applies from the next check. Concerns, nudges and digests continue at every level.",
+        "actingUnavailable": "Not switched on for this organization yet.",
+        "actingHelp": "Wisp may restart one stopped service on its own, only where your policy allows it and two people have promoted that kind of restart. Turning this on asks you to confirm it is you."
       },
       "summaryRefine": {
         "title": "Model-written session notes",
@@ -819,13 +890,17 @@
       "resumeFailed": "Could not resume Wisp",
       "unattendedReadsOn": "Unattended reads turned on",
       "unattendedReadsOnFailed": "Couldn't turn on unattended reads",
+      "eventLogsOn": "Wisp can now read these event logs without asking",
+      "eventLogsOnFailed": "Couldn't add these event logs",
       "unattendedReadsOff": "Unattended reads turned off",
       "unattendedReadsOffFailed": "Couldn't turn off unattended reads",
       "summaryRefineOn": "Session notes turned on",
       "summaryRefineOff": "Session notes turned off",
       "summaryRefineFailed": "Couldn't change session notes",
       "autonomySaved": "Saved. Applies from the next check.",
-      "autonomyFailed": "Couldn't change how far Wisp may act"
+      "autonomyFailed": "Couldn't change how far Wisp may act",
+      "actingOn": "Wisp may now act within your policy",
+      "actingOnFailed": "Couldn't let Wisp act within policy"
     },
     "spend": {
       "meter": "{{spent}} of {{budget}} today",
@@ -982,7 +1057,10 @@
       "unread": "Unread",
       "specialistResult": "Specialist report",
       "firstLook": "First look",
-      "couldntLook": "Couldn't look yet"
+      "couldntLook": "Couldn't look yet",
+      "actionReport": "Action report",
+      "unknownKind": "Update",
+      "unknownBody": "Wisp posted an update this version of the app cannot show yet."
     },
     "checkIn": {
       "runNow": "Run now",
@@ -996,7 +1074,8 @@
       },
       "cancel": "Cancel check-in",
       "cancelled": "Check-in cancelled",
-      "cancelFailed": "Could not cancel the check-in."
+      "cancelFailed": "Could not cancel the check-in.",
+      "labelledUntil": "{{label}} · gives up {{time}}"
     },
     "welcome": {
       "title": "I'm looking around {{scope}}.",
@@ -1082,6 +1161,13 @@
         "patch_install": "install patches",
         "any_change": "make any change"
       }
+    },
+    "nextMoves": {
+      "label": "Quick replies",
+      "accept": "Yes, go ahead",
+      "acceptPrompt": "Yes, go ahead.",
+      "about": "More on {{name}}",
+      "aboutPrompt": "Tell me more about {{name}}."
     }
   },
   "wispConcerns": {
@@ -1128,6 +1214,12 @@
       "readiness": "Readiness"
     },
     "reviewApproval": "Review approval",
+    "ack": {
+      "button": "Acknowledge",
+      "notFound": "This attempt is no longer waiting for acknowledgement.",
+      "lookupFailed": "Could not read the attempt to acknowledge. Try again.",
+      "withheld": "You can only see part of this organization, so you cannot acknowledge this here."
+    },
     "openLink": "Open",
     "useful": "Useful",
     "notUseful": "Not useful",
@@ -1146,7 +1238,9 @@
       "not_run": {
         "service_running": "Not run: {{target}}. The service was running when it was approved.",
         "unconfirmed": "Not run: {{target}}. Monitoring could not confirm the service was down at release.",
-        "other": "Not run: {{target}}. Breeze stopped it before it ran, so nothing was sent."
+        "other": "Not run: {{target}}. Breeze stopped it before it ran, so nothing was sent.",
+        "withdrawn": "Not run: {{target}}. Wisp withdrew it before sending, so nothing was sent.",
+        "not_sent": "Not run: {{target}}. It could not be delivered, so nothing was sent."
       },
       "declined": "Denied: {{target}}",
       "expired": "Not decided in time: {{target}}",
@@ -1178,6 +1272,44 @@
         "did_not_hold": "Wisp did this: {{target}}. It did not hold: the problem came back.",
         "unknown": "Wisp did this: {{target}}. Breeze could not tell whether it held.",
         "not_checked": "Wisp did this: {{target}}. Breeze cannot check this kind of fix."
+      },
+      "attempt": {
+        "inProgress": "Handled by Wisp under your policy, in progress.",
+        "done": "Wisp did this on its own under your policy: {{target}}.",
+        "restarted": {
+          "checking": "Wisp did this on its own under your policy: {{target}}. Checking whether it held.",
+          "held": "Wisp did this on its own under your policy: {{target}}. It held.",
+          "did_not_hold": "Wisp did this on its own under your policy: {{target}}. It did not hold: the problem came back.",
+          "unknown": "Wisp did this on its own under your policy: {{target}}. Breeze could not tell whether it held.",
+          "not_checked": "Wisp did this on its own under your policy: {{target}}. Breeze cannot check this kind of fix."
+        },
+        "failed": "Wisp tried this under your policy and it failed: {{target}}.",
+        "withdrawn": "Wisp did not do this: {{target}}. {{reason}}",
+        "notSent": "Wisp did not do this: {{target}}. The device could not be reached, so nothing was sent.",
+        "unconfirmed": "Wisp could not confirm whether this ran: {{target}}. Unattended restarts are paused here until someone reviews it.",
+        "why": {
+          "switchedOff": "Acting on its own was switched off before it could be sent.",
+          "shape": "It no longer matched what Wisp is allowed to do on its own.",
+          "policy": "Your AI agent policy did not allow it when it was checked.",
+          "runStopped": "The check that proposed it was stopped.",
+          "runSlotUsed": "Wisp had already acted once for this check.",
+          "kill": "The AI kill switch was on.",
+          "wispOff": "Wisp was switched off for this partner.",
+          "agent": "The AI agent was turned off or changed.",
+          "grant": "Your delegation to Wisp changed.",
+          "standing": "A standing instruction says not to do this.",
+          "promotion": "Wisp's permission to act on its own here had changed.",
+          "pausedHere": "Unattended restarts here are paused until someone reviews an earlier attempt.",
+          "history": "An earlier restart of this service has not been proven to hold yet.",
+          "repeat": "Wisp already acted on this device in the last 24 hours.",
+          "cap": "A limit on how much Wisp may do on its own was reached.",
+          "deviceUnreachable": "The device was not reachable.",
+          "observation": "The service was no longer seen stopped.",
+          "level": "Wisp's level for this check was lower than acting.",
+          "finalCheck": "A final check before sending did not pass.",
+          "expired": "The time allowed to send it ran out.",
+          "other": "Something changed before it could be sent."
+        }
       }
     },
     "review": {

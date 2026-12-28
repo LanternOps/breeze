@@ -8,18 +8,16 @@ import { voidInvoiceSchema } from '@breeze/shared';
 import { issueInvoice, voidInvoice, requireOrgAccess, requireSiteAccess } from '../../services/invoiceService';
 import { getOrMintInvoiceLink, resetInvoiceLink, buildPublicInvoiceUrl } from '../../services/invoiceLinkToken';
 import { InvoiceServiceError } from '../../services/invoiceTypes';
-import {
-  assertInvoiceSessionsRevoked,
-  requestInvoiceSessionRevocation,
-} from '../../services/stripeSessionRevocation';
+import { requestInvoiceSessionRevocation } from '../../services/stripeSessionRevocation';
 import { db } from '../../db';
 import { invoices, invoiceDocuments } from '../../db/schema';
 import { enqueueInvoicePdfRender } from '../../jobs/invoiceWorker';
-import { and, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { sendInvoiceEmail, resendInvoiceEmail, type SendInvoiceEmailOptions } from '../../services/invoicePdf'; // added in Phase 5
 import { writeRouteAudit } from '../../services/auditEvents';
 import { assertInvoiceBillingEnabled, assertInvoiceBillingEnabledById } from '../../services/invoiceBillingGate';
 import { invoiceActorFrom, handleServiceError } from './invoices';
+import { sendInsteadOfPass } from '../../services/invoiceStaffSend';
 
 export const invoiceLifecycleRoutes = new Hono();
 const scopes = requireScope('partner', 'system');
@@ -44,25 +42,6 @@ invoiceLifecycleRoutes.post('/:id/issue', scopes, sendPerm, zValidator('param', 
   catch (err) { return handleServiceError(c, err); }
 });
 
-/**
- * #3205 W07 decision 14a: a DRAFT-GUARDED ATOMIC update, never a read-then-write.
- * A check-then-write would race a concurrent issue and mutate an issued invoice.
- * 0 affected rows means the invoice was not (or no longer) a draft -> 409, and
- * the send is REFUSED rather than proceeding while silently ignoring the flag.
- */
-async function applyDeviceAppendixOverride(invoiceId: string, value: boolean): Promise<void> {
-  const updated = await db.update(invoices)
-    .set({ deviceAppendix: value, updatedAt: new Date() })
-    .where(and(eq(invoices.id, invoiceId), eq(invoices.status, 'draft')))
-    .returning({ id: invoices.id });
-  if (updated.length === 0) {
-    throw new InvoiceServiceError(
-      'This invoice has already been issued — the billed-devices appendix can only be chosen while it is a draft',
-      409, 'INVOICE_ALREADY_ISSUED',
-    );
-  }
-}
-
 // POST /:id/send — issue (if still a draft) + email. The composer body is
 // optional and shared with /resend: bulk-send, the MCP tools and the contract
 // worker POST nothing and get the classic billing-contact send unchanged.
@@ -71,13 +50,14 @@ invoiceLifecycleRoutes.post('/:id/send', scopes, sendPerm, zValidator('param', i
   if (!parsed.ok) return c.json({ error: parsed.error }, 400);
   const id = c.req.valid('param').id;
   try {
-    // Billing master switch FIRST: applyDeviceAppendixOverride below writes.
     await assertInvoiceBillingEnabledById(id);
-    // BEFORE sendInvoiceEmail (which issues, which enqueues the async render).
-    if (parsed.data.includeDeviceAppendix !== undefined) {
-      await applyDeviceAppendixOverride(id, parsed.data.includeDeviceAppendix);
-    }
-    return c.json({ data: await sendInvoiceEmail(id, invoiceActorFrom(c), composerOptions(parsed.data)) });
+    // The appendix choice travels with the issue, which writes it on the row it
+    // locks. Never update the invoice here first: issue locks it on its own
+    // connection, and this request's transaction would still hold it.
+    const actor = invoiceActorFrom(c);
+    return c.json({ data: await sendInsteadOfPass(id, actor, () => sendInvoiceEmail(id, actor, composerOptions(parsed.data), {
+      deviceAppendix: parsed.data.includeDeviceAppendix,
+    })) });
   } catch (err) { return handleServiceError(c, err); }
 });
 
@@ -92,7 +72,8 @@ invoiceLifecycleRoutes.post('/:id/resend', scopes, sendPerm, zValidator('param',
   if (!parsed.ok) return c.json({ error: parsed.error }, 400);
   try {
     await assertInvoiceBillingEnabledById(id);
-    const result = await resendInvoiceEmail(id, invoiceActorFrom(c), composerOptions(parsed.data));
+    const actor = invoiceActorFrom(c);
+    const result = await sendInsteadOfPass(id, actor, () => resendInvoiceEmail(id, actor, composerOptions(parsed.data)));
     writeRouteAudit(c, {
       orgId: result.invoice.orgId,
       action: 'invoice.resend',
@@ -173,7 +154,8 @@ invoiceLifecycleRoutes.post('/:id/reset-link', scopes, sendPerm, zValidator('par
     await requestInvoiceSessionRevocation({
       invoiceId: inv.id, reason: 'link_reset', requestedByUserId: invoiceActorFrom(c).userId,
     });
-    await assertInvoiceSessionsRevoked(inv.id);
+    // Locks the invoice row, refuses while a session is still open, then
+    // replaces the link under that lock (see resetInvoiceLink).
     const link = await resetInvoiceLink({ id: inv.id, dueDate: inv.dueDate });
     // The stored PDF prints the OLD link ("Pay online: …"), and both re-send
     // and download reuse the artifact without re-rendering — purge it so the

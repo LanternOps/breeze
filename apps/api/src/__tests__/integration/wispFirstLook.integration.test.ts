@@ -127,7 +127,7 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs());
 
 describe('postFirstLookIfDone (real Postgres)', () => {
-  it('the batch settling writes exactly one post + one notification with the counts; a retry writes nothing', async () => {
+  it('the batch settling writes exactly one post + one notification with what stood out and the counts; a retry writes nothing', async () => {
     const t = await seedTenant(2);
     await seedRun(t, t.orgs[0]!, 'completed');
     await seedRun(t, t.orgs[1]!, 'awaiting_approval');
@@ -140,7 +140,9 @@ describe('postFirstLookIfDone (real Postgres)', () => {
 
     const posts = await postsFor(t.grantId);
     expect(posts).toHaveLength(1);
-    expect(posts[0]).toMatchObject({ kind: 'first_look', orgId: null, dedupeKey: firstLookDedupeKey(t.grantId), title: 'First look done: 2 of 2 organizations' });
+    expect(posts[0]).toMatchObject({ kind: 'first_look', orgId: null, dedupeKey: firstLookDedupeKey(t.grantId), title: 'First look: 1 thing stood out' });
+    // Only the high concern stands out; a ticket subject is never named.
+    expect(posts[0]!.body!.split('\n\n')[0]).toBe('What stood out:\n• A high concern');
     expect(posts[0]!.body).toContain('I looked at your 2 organizations.');
     expect(posts[0]!.body).toContain('Open concerns: 1 high, 2 low.');
     // Nothing is configured in these orgs, so the readiness inventory names real gaps.

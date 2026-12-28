@@ -11,7 +11,9 @@ import '@/lib/i18n';
 import type { AiOperatorTaskListItemDto } from '@breeze/shared';
 import { fetchWithAuth } from '../../stores/auth';
 import { formatDateTime } from '@/lib/dateTimeFormat';
-import { taskStateLabel } from './operatorTaskLabels';
+import { EntityLink } from '../shared/EntityLink';
+import ReadFailed from '../shared/ReadFailed';
+import { isTaskUnfinished, taskAgentHref, taskStateLabel, TASK_REFRESH_MS, waitReasonLabel } from './operatorTaskLabels';
 import { WorkflowsLoadError, readServerError } from '@/lib/api/aiOperatorWorkflows';
 
 const PAGE_SIZE = 25;
@@ -31,7 +33,8 @@ async function fetchPage(cursor: string | null): Promise<Page> {
   return { data: body.data as AiOperatorTaskListItemDto[], nextCursor: typeof body.nextCursor === 'string' ? body.nextCursor : null };
 }
 
-export default function OperatorTaskList() {
+/** `active`: false while the list is mounted behind another tab of the page, where it is not kept up to date. */
+export default function OperatorTaskList({ active = true }: { active?: boolean }) {
   const { t } = useTranslation('aiOperator');
   const [tasks, setTasks] = useState<AiOperatorTaskListItemDto[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
@@ -39,7 +42,13 @@ export default function OperatorTaskList() {
   /** A 4xx refusal's own text, shown without a Retry that cannot change it. */
   const [refusal, setRefusal] = useState<string | null>(null);
   const [moreStatus, setMoreStatus] = useState<'idle' | 'loading' | 'error'>('idle');
+  // When the shown rows were read, and whether an update failed since.
+  const [readAt, setReadAt] = useState<string | null>(null);
+  const [refreshFailed, setRefreshFailed] = useState(false);
   const seq = useRef(0);
+  const pages = useRef(1);
+  const loadingMore = useRef(false);
+  const refreshing = useRef(false);
 
   const loadFirst = useCallback(async () => {
     const mine = ++seq.current;
@@ -49,6 +58,9 @@ export default function OperatorTaskList() {
       if (mine !== seq.current) return;
       setTasks(page.data);
       setCursor(page.nextCursor);
+      pages.current = 1;
+      setReadAt(new Date().toISOString());
+      setRefreshFailed(false);
       setStatus('ready');
     } catch (err) {
       if (mine !== seq.current) return;
@@ -60,25 +72,67 @@ export default function OperatorTaskList() {
 
   const loadMore = useCallback(async () => {
     if (!cursor) return;
-    const mine = seq.current;
+    // An update under way would answer for fewer pages than are shown.
+    const mine = ++seq.current;
+    loadingMore.current = true;
     setMoreStatus('loading');
     try {
       const page = await fetchPage(cursor);
       if (mine !== seq.current) return;
       setTasks((prev) => [...prev, ...page.data.filter((p) => !prev.some((x) => x.id === p.id))]);
       setCursor(page.nextCursor);
+      pages.current += 1;
       setMoreStatus('idle');
     } catch (err) {
       if (mine !== seq.current) return;
       console.error('[operator-task-list] next page failed', err);
       setMoreStatus('error');
+    } finally {
+      if (mine === seq.current) loadingMore.current = false;
     }
   }, [cursor]);
+
+  /** The pages shown, read again. The rows stay as they are when a read fails. */
+  const refresh = useCallback(async () => {
+    // One at a time: a slow update would otherwise be dropped at every tick.
+    if (loadingMore.current || refreshing.current) return;
+    refreshing.current = true;
+    const mine = ++seq.current;
+    try {
+      const rows = new Map<string, AiOperatorTaskListItemDto>();
+      let next: string | null = null;
+      for (let n = 0; n < pages.current && (n === 0 || next); n += 1) {
+        const page = await fetchPage(next);
+        if (mine !== seq.current) return;
+        for (const row of page.data) rows.set(row.id, row);
+        next = page.nextCursor;
+      }
+      setTasks([...rows.values()]);
+      setCursor(next);
+      setReadAt(new Date().toISOString());
+      setRefreshFailed(false);
+    } catch (err) {
+      if (mine !== seq.current) return;
+      console.error('[operator-task-list] update failed', err);
+      setRefreshFailed(true);
+    } finally {
+      refreshing.current = false;
+    }
+  }, []);
 
   useEffect(() => {
     void loadFirst();
     return () => { seq.current += 1; };
   }, [loadFirst]);
+
+  const unfinished = status === 'ready' && tasks.some((task) => isTaskUnfinished(task.state));
+  useEffect(() => {
+    if (!unfinished || !active) return undefined;
+    const interval = setInterval(() => {
+      if (document.visibilityState === 'visible') void refresh();
+    }, TASK_REFRESH_MS);
+    return () => clearInterval(interval);
+  }, [unfinished, active, refresh]);
 
   if (status === 'loading') {
     return <p data-testid="operator-task-list-loading" className="text-sm text-muted-foreground">{t('taskList.loading')}</p>;
@@ -111,20 +165,43 @@ export default function OperatorTaskList() {
 
   return (
     <div className="space-y-3">
+      {refreshFailed && readAt && (
+        <ReadFailed
+          variant="warning"
+          message={t('taskList.refreshFailed', { time: formatDateTime(readAt) })}
+          onRetry={refresh}
+          testId="operator-task-list-refresh-failed"
+          retryTestId="operator-task-list-refresh-retry"
+        />
+      )}
       <ul data-testid="operator-task-list" className="divide-y rounded-lg border">
         {tasks.map((task) => (
-          <li key={task.id}>
-            <a
-              href={`/operator/tasks/${task.id}`}
-              data-testid={`operator-task-list-row-${task.id}`}
-              className="flex items-center gap-3 px-4 py-2.5 text-sm hover:bg-muted/50"
-            >
+          <li key={task.id} data-testid={`operator-task-list-item-${task.id}`} className="px-4 py-2.5 text-sm hover:bg-muted/50">
+            <div className="flex items-center gap-3">
               <span className="inline-flex shrink-0 items-center rounded-md border px-1.5 py-0.5 text-xs font-medium">
                 {taskStateLabel(t, task.state)}
               </span>
-              <span className="truncate font-medium">{task.objective}</span>
+              <a
+                href={`/operator/tasks/${task.id}`}
+                data-testid={`operator-task-list-row-${task.id}`}
+                className="min-w-0 truncate font-medium hover:underline"
+              >
+                {task.objective}
+              </a>
               <span className="ml-auto shrink-0 text-xs text-muted-foreground">{formatDateTime(task.updatedAt)}</span>
-            </a>
+            </div>
+            <div className="mt-1 flex flex-wrap items-center gap-x-3 text-xs text-muted-foreground">
+              {/* A task about a person has no device; its label is the person's name. */}
+              {task.target.deviceId
+                ? <EntityLink kind="device" id={task.target.deviceId} name={task.target.label ?? task.target.deviceId} tone="muted" />
+                : task.target.label && <span>{task.target.label}</span>}
+              <a href={taskAgentHref(task.agent.id)} className="underline underline-offset-4 decoration-border hover:decoration-current">
+                {task.agent.name}
+              </a>
+              {task.waitReason && isTaskUnfinished(task.state) && (
+                <span>{t('operatorTaskDetail.waitReason.label')}: {waitReasonLabel(t, task.waitReason)}</span>
+              )}
+            </div>
           </li>
         ))}
       </ul>

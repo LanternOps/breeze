@@ -238,7 +238,7 @@ describe('SLA card details (#9940)', () => {
     render(<AnalyticsPage />);
     const list = await screen.findByTestId('analytics-sla-exclusions');
     expect(within(list).getByText('Weekends excluded')).toBeInTheDocument();
-    expect(within(list).getByText('Maintenance windows excluded')).toBeInTheDocument();
+    expect(within(list).getByText('Configuration policy maintenance windows excluded')).toBeInTheDocument();
   });
 
   it('says so when the definition applies no exclusions', async () => {
@@ -278,13 +278,14 @@ describe('SLA card details (#9940)', () => {
     render(<AnalyticsPage />);
     expect(await screen.findByText('SLA Compliance', { selector: 'p' })).toBeInTheDocument();
     expect(screen.queryByTestId('analytics-sla-exclusions')).not.toBeInTheDocument();
-    expect(screen.queryByText('Maintenance windows excluded')).not.toBeInTheDocument();
+    expect(screen.queryByText('Configuration policy maintenance windows excluded')).not.toBeInTheDocument();
   });
 
   it('reports a load failure, not nothing, when a definition yields no figure', async () => {
     routes['/analytics/sla'] = { data: [{ id: 'sla-1', name: 'Gold support', uptimeTarget: 99.5 }] };
     // 200 without a liveUptime field at all.
     routes['/analytics/sla/sla-1/compliance'] = { uptimeTarget: 99.5 };
+    routes['/alerts/summary'] = { openBySeverity: {} };
     render(<AnalyticsPage />);
     await settle();
     expect(screen.getByText('Unable to load: sla')).toBeInTheDocument();

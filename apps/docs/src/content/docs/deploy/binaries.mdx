@@ -301,6 +301,8 @@ S3 is activated when `S3_BUCKET`, `S3_ACCESS_KEY`, and `S3_SECRET_KEY` are all s
 
 The sync runs to completion on every API start before the API begins serving, so S3 always matches the binaries staged for the running release.
 
+Each directory is also kept under a per-release prefix, `s3://{bucket}/<prefix>/versions/<version>/`, where `<version>` comes from the binaries volume's `VERSION` file. A later upgrade does not overwrite these copies. They let the server keep serving the release that is still promoted after an upgrade has replaced the binaries volume. With `AGENT_AUTO_PROMOTE=false` that is the case until you promote, and the Windows install command always downloads the promoted release. Without S3, the server holds only the staged build, so a Windows install fails in that window until you promote the new release. Breeze never deletes the per-release copies. Remove old `versions/` prefixes yourself once no promoted or pinned release needs them.
+
 <Aside type="note" title="Upgrading from v0.119.x or earlier">
   Before v0.120.0, watchdog, backup, user-helper and recovery-media downloads looked for objects under `backup/`, `watchdog/`, `user-helper/` and `recovery-iso/` prefixes that the startup sync never wrote, so they fell back to streaming from disk through the API, and the Assist installer was not synced at all. From v0.120.0 those downloads are served from `agent/` and those four prefixes are no longer read. If you copied objects into them by hand, you can delete them; no manual S3 step is needed on future upgrades.
 </Aside>

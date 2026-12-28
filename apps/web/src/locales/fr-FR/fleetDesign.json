@@ -61,7 +61,13 @@
         "actPrerequisitesNotMet": "L'agent designer a besoin d'un destinataire avant de pouvoir s'exécuter. Ajoutez-en un dans Paramètres → Agents IA.",
         "invalidRecipients": "Votre compte n'a pas pu être défini comme destinataire du designer. Ajoutez-en un dans Paramètres → Agents IA."
       }
-    }
+    },
+    "evidenceTruncated": "Les preuves ont été tronquées — cette conception n'a pas vu l'ensemble du parc.",
+    "sitesLoadError": "Impossible de charger les sites.",
+    "runFailed": "L’exécution s’est terminée sans conception de flotte.",
+    "openRun": "Ouvrir l’exécution",
+    "openDesign": "Ouvrir cette conception",
+    "newestOnly": "Seules les {{count}} conceptions les plus récentes sont affichées."
   },
   "sections": {
     "found": "Ce qui a été trouvé",
@@ -78,7 +84,10 @@
     "applied": "Appliqué",
     "findingCount": "{{title}} — {{count}} appareils",
     "functionMeta": "{{count}} appareils · {{pct}}% de confiance",
-    "roleCorrectionLabel": "{{from}} → {{to}}"
+    "roleCorrectionLabel": "{{from}} → {{to}}",
+    "lowConfidence": "Rôle incertain : {{role}}",
+    "unreachableCount_one": "{{count}} appareil n’a pas pu être joint",
+    "unreachableCount_other": "{{count}} appareils n’ont pas pu être joints"
   },
   "automation": {
     "showContent": "Afficher le contenu du script"
@@ -129,7 +138,9 @@
     "rollback": "Annuler ce qui a été appliqué",
     "rollbackDone": "{{count}} élément(s) annulé(s).",
     "rollbackRefused": "Certains éléments n'ont pas pu être annulés :",
-    "close": "Fermer"
+    "close": "Fermer",
+    "rollbackConfirmTitle": "Annuler cette conception ?",
+    "rollbackConfirmBody": "Les groupes d’appareils, stratégies et rôles définis par cette conception sont annulés. Ce qui a changé depuis reste tel quel, et les scripts créés restent dans la bibliothèque."
   },
   "errors": {
     "genericPreview": "Échec de l'aperçu de cette conception de flotte.",
@@ -156,6 +167,12 @@
       "item": "Élément",
       "scope": "Fonction / politique",
       "detail": "Détail"
+    },
+    "kinds": {
+      "watch": "Surveillance",
+      "rule": "Règle",
+      "assignment": "Attribution",
+      "group_member": "Membre du groupe"
     }
   },
   "evidence": {

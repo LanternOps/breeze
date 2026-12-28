@@ -4,6 +4,7 @@ import { ClientRouter } from 'astro:transitions';
 import AuthPanelBranding from '../components/auth/AuthPanelBranding';
 import { tServer } from '../lib/i18n/server';
 import { currentSecurityContacts, getAuthFooterLinks } from '../lib/securityContact';
+import { loadLoginContextForSsr } from '../lib/loginContextServer';
 
 interface Props {
   title?: string;
@@ -24,6 +25,11 @@ const {
 const pageTitle = titleKey ? tServer(Astro.locals.locale, titleKey) : title;
 // Operator abuse/security links (#8872): server-side env, empty unless configured.
 const footerLinks = getAuthFooterLinks(currentSecurityContacts(), Astro.url.host);
+// #13209: resolve the partner branding before the page is sent, so the first
+// paint is already branded. Bounded by a short timeout and never throws; null
+// (not resolved) leaves the island on its client-side lookup.
+const loginContext = await loadLoginContextForSsr(partnerSlug);
+const ssrBranding = loginContext ? loginContext.branding : undefined;
 ---
 
 <!DOCTYPE html>
@@ -53,7 +59,7 @@ const footerLinks = getAuthFooterLinks(currentSecurityContacts(), Astro.url.host
     <div class="flex min-h-screen">
 
       <!-- Left branded panel (partner-aware island) -->
-      <AuthPanelBranding tagline={tagline} partnerSlug={partnerSlug} client:load />
+      <AuthPanelBranding tagline={tagline} partnerSlug={partnerSlug} ssrBranding={ssrBranding} client:load />
 
       <!-- Right form panel -->
       <div class="flex flex-1 flex-col items-center justify-center px-6 py-12 sm:px-12">

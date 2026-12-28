@@ -75,6 +75,7 @@ export const statusConfig: Record<AlertStatus, { label: string; color: string }>
 };
 
 export const severityOrder: AlertSeverity[] = ['critical', 'high', 'medium', 'low', 'info'];
+export const statusOrder: AlertStatus[] = ['active', 'acknowledged', 'resolved', 'suppressed', 'dismissed'];
 
 export function formatRelativeTime(dateString: string): string {
   const date = new Date(dateString);
@@ -97,4 +98,12 @@ export function formatDateTime(dateString: string): string {
   const date = new Date(dateString);
   if (Number.isNaN(date.getTime())) return dateString;
   return formatUserDateTime(date);
+}
+
+/** An action on this many alerts or more asks first; on fewer, one press is enough. */
+export const CONFIRM_BULK_FROM = 3;
+
+/** A ticket somebody still works on: a second one for the same alert would duplicate it. */
+export function isOpenTicketStatus(status: string): boolean {
+  return status !== 'resolved' && status !== 'closed';
 }

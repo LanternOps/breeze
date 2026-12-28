@@ -4,7 +4,12 @@ import { fireEvent, render, within, waitFor, act } from '@testing-library/react'
 const fetchWithAuth = vi.fn();
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a) }));
 const orgState: { currentOrgId: string | null } = { currentOrgId: null };
-vi.mock('../../stores/orgStore', () => ({ useOrgStore: () => ({ currentOrgId: orgState.currentOrgId }) }));
+vi.mock('../../stores/orgStore', () => ({
+  useOrgStore: (select?: (state: unknown) => unknown) => {
+    const state = { currentOrgId: orgState.currentOrgId, organizations: [{ id: 'org-9', name: 'Acme' }] };
+    return select ? select(state) : state;
+  },
+}));
 
 import AiUsagePage from './AiUsagePage';
 import { useFeaturesStore } from '../../stores/featuresStore';
@@ -297,6 +302,24 @@ describe('AiUsagePage effective budget panel (#6004)', () => {
     expect(chip.textContent).toContain('Default');
     expect(chip.tagName).not.toBe('A');
   });
+
+  // #13578 — an organization user without organizations:read gets only the
+  // session timeout from effective-settings. No aiBudgets is not "every value
+  // is the default": the panel says the budget is unavailable.
+  it('an answer without aiBudgets reads as unavailable, never as the defaults', async () => {
+    fetchWithAuth.mockImplementation((url: string) => {
+      if (url === '/ai/usage') return Promise.resolve(jsonRes(usageBody('platform')));
+      if (url.startsWith('/ai/admin/sessions')) return Promise.resolve(jsonRes({ data: [] }));
+      if (url === '/orgs/organizations/org-1/effective-settings') {
+        return Promise.resolve(jsonRes({ effective: { security: { sessionTimeout: 45 } } }));
+      }
+      return Promise.resolve(jsonRes({ data: [] }));
+    });
+    const { findByTestId, queryByTestId } = renderPage();
+
+    expect(await findByTestId('ai-effective-budget-unavailable')).toBeTruthy();
+    expect(queryByTestId('ai-effective-budget-source-messagesPerHourPerOrg')).toBeNull();
+  });
 });
 
 describe('AiUsagePage with the switcher on All organizations (#6004)', () => {
@@ -454,10 +477,51 @@ describe('AiUsagePage sessions removed by retention (#4342 W4)', () => {
     expect(r.getByTestId('ai-usage-session-title-s-1')).not.toHaveTextContent('Untitled');
   });
 
+  it('says the state of a conversation, and why it is flagged, in words', async () => {
+    mockSessions([session({ status: 'expired', flaggedAt: '2026-01-03T00:00:00Z' })]);
+    const r = renderPage();
+    expect(await r.findByTestId('ai-usage-session-status-s-1')).toHaveTextContent(/^Expired$/);
+    expect(r.getByTestId('ai-usage-session-flag-s-1')).not.toHaveAttribute('title');
+  });
+
   it('keeps Untitled when the session was not purged', async () => {
     mockSessions([session({ transcriptPurgedAt: null })]);
     const r = renderPage();
     await waitFor(() => expect(r.getByTestId('ai-usage-session-title-s-1')).toHaveTextContent('Untitled'));
     expect(r.getByTestId('ai-usage-session-title-s-1')).not.toHaveTextContent('Removed by retention');
+  });
+});
+
+describe('AiUsagePage says what it shows', () => {
+  const rows = (n: number) => Array.from({ length: n }, (_, i) => ({
+    id: `s${i}`, userId: 'u', title: `Chat ${i}`, model: 'claude-x', turnCount: 1, totalCostCents: 1, status: 'closed',
+    flaggedAt: null, flaggedBy: null, flagReason: null, createdAt: '2026-10-20T10:00:00.000Z',
+  }));
+  const mockSessions = (n: number) => fetchWithAuth.mockImplementation((url: string) => Promise.resolve(jsonRes(
+    url === '/ai/usage' ? usageBody() : { data: url.startsWith('/ai/admin/sessions') ? rows(n) : [] })));
+  afterEach(() => { orgState.currentOrgId = null; });
+
+  it('names the organization', async () => {
+    orgState.currentOrgId = 'org-9';
+    mockSessions(0);
+    const { findByTestId } = renderPage();
+    expect(within(await findByTestId('ai-usage-organization')).getByRole('link', { name: 'Acme' })).toHaveAttribute('href', '/organizations/org-9');
+  });
+
+  it('shows 50 conversations and says that older ones are left out', async () => {
+    orgState.currentOrgId = 'org-9';
+    mockSessions(51);
+    const { findByTestId, queryByTestId } = renderPage();
+    expect(await findByTestId('ai-usage-sessions-truncated')).toHaveTextContent('Only the 50 newest conversations are listed.');
+    expect(queryByTestId('ai-usage-session-title-s49')).toBeInTheDocument();
+    expect(queryByTestId('ai-usage-session-title-s50')).not.toBeInTheDocument();
+  });
+
+  it('does not say so when all 50 are there', async () => {
+    orgState.currentOrgId = 'org-9';
+    mockSessions(50);
+    const { findByTestId, queryByTestId } = renderPage();
+    await findByTestId('ai-usage-session-title-s49');
+    expect(queryByTestId('ai-usage-sessions-truncated')).not.toBeInTheDocument();
   });
 });

@@ -12,12 +12,14 @@ import {
   runOutsideDbContext,
   withDbAccessContext,
 } from '../db';
+import { getRequestStatementBudgetMs } from '../db/requestStatementBudget';
 import {
   fleetScope,
-  fleetTimeFiltersSchema,
+  fleetReportFiltersSchema,
   listFleetTimeStatus,
   FleetTimeForbidden,
 } from '../services/timeSync/fleet';
+import { listFleetTimeDomains } from '../services/timeSync/fleetDomains';
 import {
   exportCurrentTimeCsv,
   exportHistoryTimeCsv,
@@ -49,9 +51,10 @@ timeStatusRoutes.onError((error, c) => {
  * the start (bad range re-parse, RLS denial, DB outage) is a real 500 through
  * onError instead of a 200 followed by a reset. Later pages run after the
  * request transaction has ended, each in a fresh context carrying the caller's
- * access; a failure there can no longer change the status, so it errors the
- * stream (the client must not keep a truncated evidence file as complete) and
- * is logged and reported here, because nothing downstream does either.
+ * access and the request's statement limit; a failure there can no longer
+ * change the status, so it errors the stream (the client must not keep a
+ * truncated evidence file as complete) and is logged and reported here,
+ * because nothing downstream does either.
  */
 async function csvResponse(
   c: Context,
@@ -61,6 +64,10 @@ async function csvResponse(
   const context = getCurrentDbAccessContext();
   if (!context)
     throw new Error('Time export requires a database access context');
+  // Later pages are pulled by the client's reads, outside this request's
+  // async context, so the request's default per-statement limit (`0`
+  // included) is captured now and passed explicitly to every page's context.
+  const statementTimeoutMs = getRequestStatementBudgetMs();
   const primed: string[] = [];
   let exhausted = false;
   try {
@@ -88,7 +95,9 @@ async function csvResponse(
       }
       try {
         const next = await runOutsideDbContext(() =>
-          withDbAccessContext(context, () => iterator.next()),
+          withDbAccessContext(context, () => iterator.next(), {
+            statementTimeoutMs,
+          }),
         );
         if (cancelled) return;
         if (next.done) {
@@ -121,13 +130,21 @@ async function csvResponse(
 }
 timeStatusRoutes.get(
   '/',
-  zValidator('query', fleetTimeFiltersSchema),
+  zValidator('query', fleetReportFiltersSchema),
   async (c) =>
     c.json(await listFleetTimeStatus(c.req.valid('query'), c.get('auth'))),
 );
+// The domains of the same devices, with their numbers. `page` and `limit` count
+// domains here; the other filters are those of the list.
+timeStatusRoutes.get(
+  '/domains',
+  zValidator('query', fleetReportFiltersSchema),
+  async (c) =>
+    c.json(await listFleetTimeDomains(c.req.valid('query'), c.get('auth'))),
+);
 timeStatusRoutes.get(
   '/export',
-  zValidator('query', fleetTimeFiltersSchema),
+  zValidator('query', fleetReportFiltersSchema),
   async (c) => {
     const q = c.req.valid('query'),
       auth = c.get('auth');

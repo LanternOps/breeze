@@ -63,7 +63,7 @@ describe('resolveTargetsOnce', () => {
   it('groups target returns only run-org members (resolved with the run org as the owner)', async () => {
     m.resolve.mockResolvedValue({ deviceIds: [D2, D1], warnings: [], problems: [] });
     m.devices.mockResolvedValue(rows([D1, D2]));
-    const out = await resolveTargetsOnce({ orgId: ORG, partnerId: PARTNER }, { target: { type: 'groups', groupIds: [GROUP] } });
+    const out = await resolveTargetsOnce({ orgId: ORG, partnerId: PARTNER }, { target: { type: 'groups', groupIds: [GROUP] } }, { orgId: ORG, partnerId: PARTNER });
     expect(m.resolve.mock.calls[0]![1]).toEqual({ orgId: ORG, partnerId: null, conditions: { type: 'groups', groupIds: [GROUP] }, trigger: {} });
     expect(out.deviceIds).toEqual([D1, D2]);
   });
@@ -72,14 +72,14 @@ describe('resolveTargetsOnce', () => {
     const conditions = [{ type: 'tag', operator: 'contains', value: 'prod' }];
     m.resolve.mockResolvedValue({ deviceIds: [D1], warnings: [], problems: [] });
     m.devices.mockResolvedValue(rows([D1]));
-    await resolveTargetsOnce({ orgId: ORG, partnerId: PARTNER }, { conditions: conditions as never });
+    await resolveTargetsOnce({ orgId: ORG, partnerId: PARTNER }, { conditions: conditions as never }, { orgId: ORG, partnerId: PARTNER });
     expect(m.resolve.mock.calls[0]![1]).toMatchObject({ conditions });
   });
 
   it('empty conditions return every run-org device', async () => {
     m.resolve.mockResolvedValue({ deviceIds: [D1, D2], warnings: [], problems: [] });
     m.devices.mockResolvedValue(rows([D1, D2]));
-    const out = await resolveTargetsOnce({ orgId: ORG, partnerId: PARTNER }, { conditions: [] });
+    const out = await resolveTargetsOnce({ orgId: ORG, partnerId: PARTNER }, { conditions: [] }, { orgId: ORG, partnerId: PARTNER });
     expect(m.resolve.mock.calls[0]![1]).toMatchObject({ conditions: [] });
     expect(out.deviceIds).toEqual([D1, D2]);
   });
@@ -87,14 +87,14 @@ describe('resolveTargetsOnce', () => {
   it('reads run under the flow principal\'s org context', async () => {
     m.resolve.mockResolvedValue({ deviceIds: [D1], warnings: [], problems: [] });
     m.devices.mockResolvedValue(rows([D1]));
-    await resolveTargetsOnce({ orgId: ORG, partnerId: PARTNER }, { conditions: [] });
+    await resolveTargetsOnce({ orgId: ORG, partnerId: PARTNER }, { conditions: [] }, { orgId: ORG, partnerId: PARTNER });
     expect(m.resolve.mock.calls[0]![0]).toBe(`org:${ORG}:${PARTNER}`);
   });
 
   it('deduplicates, sorts and drops ids the run org does not hold', async () => {
     m.resolve.mockResolvedValue({ deviceIds: [D2, D1, D2], warnings: [], problems: [] });
     m.devices.mockResolvedValue(rows([D1])); // D2 vanished between resolve and load
-    const out = await resolveTargetsOnce({ orgId: ORG, partnerId: PARTNER }, { conditions: [] });
+    const out = await resolveTargetsOnce({ orgId: ORG, partnerId: PARTNER }, { conditions: [] }, { orgId: ORG, partnerId: PARTNER });
     expect(out.deviceIds).toEqual([D1]);
     expect(out.devices).toEqual([{ id: D1, hostname: 'host-0', name: 'Web One' }]);
   });

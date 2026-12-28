@@ -34,7 +34,6 @@ import { WISP_ACKNOWLEDGE_MAX_ATTEMPTS, WISP_PILOT_OP_KEY } from '@breeze/shared
 import type {
   AiAgentImpactWindow,
   WispAcknowledgeResponse,
-  WispAdverseAttemptDto,
   WispTrustCounts,
   WispTrustOperationRow,
 } from '@breeze/shared';
@@ -42,12 +41,14 @@ import { fetchWithAuth } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import { useJwtClaims } from '@/lib/authScope';
 import { usePermissions } from '@/lib/permissions';
+import { useWispServerState } from '@/lib/wispVisibility';
 import { formatNumber } from '@/lib/i18n/format';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { formatRelativeTime } from '@/lib/utils';
-import { parseWispSuspensionPage, parseWispTrustReport, type ParsedWispTrustReport } from '@/lib/wispTrustReport';
+import { parseWispSuspensionPage, parseWispTrustReport, type ParsedWispAttempt, type ParsedWispTrustReport } from '@/lib/wispTrustReport';
 import WispTrustAcknowledgeDialog from './WispTrustAcknowledgeDialog';
 import WispTrustPromotion from './WispTrustPromotion';
+import WispTrustUnattended from './WispTrustUnattended';
 
 /** The pilot operation, the one kind of fix with its own name. */
 const RESTART_SERVICE_OP_KEY = 'manage_services:restart';
@@ -57,7 +58,7 @@ const COUNT_GROUPS: ReadonlyArray<{ key: 'proposals' | 'outcomes' | 'held'; coun
     key: 'proposals',
     counts: ['proposed', 'notSent', 'awaitingApproval', 'acceptedByPerson', 'acceptedByPolicy', 'declined', 'expiredOrWithdrawn'],
   },
-  { key: 'outcomes', counts: ['done', 'failed', 'indeterminate', 'notRunRunning', 'notRunUnconfirmed', 'notRunOther'] },
+  { key: 'outcomes', counts: ['done', 'failed', 'indeterminate', 'notRunRunning', 'notRunUnconfirmed', 'notRunWithdrawn', 'notRunNotDelivered', 'notRunOther'] },
   { key: 'held', counts: ['held', 'didNotHold', 'unknown', 'checking', 'notChecked'] },
 ];
 
@@ -74,7 +75,7 @@ type PausedState =
   | { status: 'withheld' }
   | {
     status: 'ready';
-    items: WispAdverseAttemptDto[];
+    items: ParsedWispAttempt[];
     next: { adverseAt: string; intentId: string } | null;
     more: 'idle' | 'loading' | 'error';
     /** Attempts the server sent that this page could not read; never shown as "nothing paused". */
@@ -84,7 +85,7 @@ type PausedState =
 /** What the last acknowledgement came back with; `unread` when its 2xx body could not be read. */
 type Notice = WispAcknowledgeResponse | 'unread';
 /** An acknowledgement in progress, frozen when the dialog opened. */
-type Acknowledging = { orgId: string; opKey: string; opLabel: string; attempts: WispAdverseAttemptDto[] };
+type Acknowledging = { orgId: string; opKey: string; opLabel: string; attempts: ParsedWispAttempt[] };
 
 /** Reads `{ data }` from a GET; a failed or unreadable response throws. */
 async function readData(url: string): Promise<unknown> {
@@ -93,6 +94,29 @@ async function readData(url: string): Promise<unknown> {
   const body = (await response.json().catch(() => null)) as { data?: unknown } | null;
   if (!body || typeof body !== 'object' || !('data' in body)) throw new Error('wisp_trust_load_malformed');
   return body.data;
+}
+
+/**
+ * The caller's own active Wisp grant that reaches `orgId`: the one for this
+ * organization, else a partner-wide one. The report needs it to say what level
+ * the pilot acts at. A refused or unreadable answer (an organization-scope
+ * caller, Wisp off) is "none": the report is then read without it.
+ */
+async function resolveGrantId(orgId: string): Promise<string | null> {
+  try {
+    const response = await fetchWithAuth('/wisp/grants', { skipOrgIdInjection: true });
+    if (!response.ok) return null;
+    const body = (await response.json().catch(() => null)) as { grants?: unknown } | null;
+    if (!body || !Array.isArray(body.grants)) return null;
+    const live = body.grants.filter((g): g is { id: string; orgId: string | null; status: string } => {
+      if (!g || typeof g !== 'object') return false;
+      const r = g as Record<string, unknown>;
+      return typeof r.id === 'string' && r.status === 'active' && (r.orgId === null || typeof r.orgId === 'string');
+    });
+    return (live.find((g) => g.orgId === orgId) ?? live.find((g) => g.orgId === null))?.id ?? null;
+  } catch {
+    return null;
+  }
 }
 
 function suspensionsUrl(orgId: string, cursor: { adverseAt: string; intentId: string } | null): string {
@@ -111,6 +135,8 @@ export default function WispTrustSection({ window: windowDays }: WispTrustSectio
   const shownOrgId = useRef(orgId);
   shownOrgId.current = orgId;
   const jwt = useJwtClaims();
+  // Where the server has Wisp off, /wisp/grants only answers 404: skip it (the report reads fine without a grant).
+  const wispState = useWispServerState();
   const { permissions, can } = usePermissions();
   /** Why this viewer is offered no acknowledge control; null when they are. Unknown yet: no control, no sentence. */
   const ackUnavailable: 'systemScope' | 'noWrite' | 'unknown' | null =
@@ -138,13 +164,18 @@ export default function WispTrustSection({ window: windowDays }: WispTrustSectio
   }, [orgId, windowDays]);
 
   useEffect(() => {
-    if (!orgId) return;
+    if (!orgId || wispState === 'loading') return;
     const seq = ++loadSeq.current;
     const current = () => seq === loadSeq.current;
     setReport({ status: 'loading' });
     setPaused({ status: 'loading' });
     setSelected(new Set());
-    readData(`/ai/agents/wisp-trust?orgId=${encodeURIComponent(orgId)}&window=${windowDays}`)
+    (wispState === 'off' ? Promise.resolve(null) : resolveGrantId(orgId))
+      .then((grantId) => {
+        if (!current()) return undefined;
+        const grantQuery = grantId ? `&grantId=${encodeURIComponent(grantId)}` : '';
+        return readData(`/ai/agents/wisp-trust?orgId=${encodeURIComponent(orgId)}&window=${windowDays}${grantQuery}`);
+      })
       .then((raw) => {
         if (!current()) return;
         const parsed = parseWispTrustReport(raw);
@@ -174,7 +205,7 @@ export default function WispTrustSection({ window: windowDays }: WispTrustSectio
         console.error('[wisp-trust] paused fixes load failed', err);
         setPaused({ status: 'error' });
       });
-  }, [orgId, windowDays, reloadToken]);
+  }, [orgId, windowDays, reloadToken, wispState]);
 
   const reload = useCallback(() => setReloadToken((n) => n + 1), []);
 
@@ -230,7 +261,7 @@ export default function WispTrustSection({ window: windowDays }: WispTrustSectio
 
   const pausedGroups = useMemo(() => {
     if (paused.status !== 'ready') return [];
-    const groups = new Map<string, WispAdverseAttemptDto[]>();
+    const groups = new Map<string, ParsedWispAttempt[]>();
     for (const item of paused.items) {
       const list = groups.get(item.opKey) ?? [];
       list.push(item);
@@ -239,7 +270,7 @@ export default function WispTrustSection({ window: windowDays }: WispTrustSectio
     return [...groups.entries()].map(([opKey, items]) => ({ opKey, items }));
   }, [paused]);
 
-  const toggle = (intentId: string, groupItems: WispAdverseAttemptDto[]) => {
+  const toggle = (intentId: string, groupItems: ParsedWispAttempt[]) => {
     setSelected((prev) => {
       const next = new Set(prev);
       if (next.has(intentId)) next.delete(intentId);
@@ -248,9 +279,17 @@ export default function WispTrustSection({ window: windowDays }: WispTrustSectio
     });
   };
 
-  const attemptSentence = (item: WispAdverseAttemptDto): string => {
+  const attemptSentence = (item: ParsedWispAttempt): string => {
     const device = item.deviceName ?? t('aiAgentsPage.wispTrust.suspended.unknownDevice');
     const when = formatRelativeTime(new Date(item.adverseAt));
+    if (item.kind === 'unconfirmed') {
+      // A device result that arrived after "could not confirm" is said as well, in words.
+      const base = t('aiAgentsPage.wispTrust.suspended.unconfirmed', { device, when });
+      if (item.lateResult === null) return base;
+      return item.lateResult === 'completed'
+        ? `${base} ${t('aiAgentsPage.wispTrust.suspended.lateCompleted')}`
+        : `${base} ${t('aiAgentsPage.wispTrust.suspended.lateFailed')}`;
+    }
     return item.kind === 'did_not_hold'
       ? t('aiAgentsPage.wispTrust.suspended.didNotHold', { device, when })
       : t('aiAgentsPage.wispTrust.suspended.failed', { device, when });
@@ -372,6 +411,9 @@ export default function WispTrustSection({ window: windowDays }: WispTrustSectio
                 canWrite={canManagePromotion}
                 onChanged={reload}
               />
+            )}
+            {row.promotion && row.opKey === WISP_PILOT_OP_KEY && (
+              <WispTrustUnattended orgId={dto.orgId} opKey={row.opKey} windowDays={dto.windowDays} promotion={row.promotion} counts={row.counts} />
             )}
           </div>
         ))}

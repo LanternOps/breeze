@@ -1,14 +1,19 @@
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect, useRef } from 'react';
 import { X, Search, Play, Loader2, ChevronLeft } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import { Dialog } from '../shared/Dialog';
-import { fetchLiveSessions, type LiveSession } from '../../services/deviceActions';
+import { fetchLiveSessions, scriptTargetSessions, type LiveSession } from '../../services/deviceActions';
 import { usePermissions } from '../../lib/permissions';
 import { hasSecretParameters, runtimeParameters, secretsBlockedForRun, type ScriptParameter } from '../scripts/ScriptFormSchema';
 import ScriptParametersForm, { validateParameters } from '../scripts/ScriptParametersForm';
+import { fetchWithAuth } from '@/stores/auth';
 import { fetchAllScripts } from '@/lib/scriptsFetch';
 import { ScopeBadge } from '../shared/ScopeBadge';
+import { loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
+import { LoadErrorState } from '../shared/states/LoadErrorState';
+import { StateRegion } from '../shared/states/StateRegion';
+import { RunContextChip, RunContextSelect, isRunContextValue, launchRunContextFor } from '../common/RunContext';
 
 export type ScriptLanguage = 'powershell' | 'bash' | 'python' | 'cmd';
 export type OSType = 'windows' | 'macos' | 'linux';
@@ -42,11 +47,14 @@ export type Script = {
 type ScriptPickerModalProps = {
   isOpen: boolean;
   onClose: () => void;
-  onSelect: (script: Script, runAs: ScriptRunAsSelection, parameters?: Record<string, unknown>, targetSessionId?: number) => void;
+  /** `false`: the choice was not taken and the caller has said why; the picker then stays open. */
+  onSelect: (script: Script, runAs: ScriptRunAsSelection, parameters?: Record<string, unknown>, targetSessionId?: number) => unknown;
   deviceHostname?: string;
+  /** How many devices the script runs on, named when there is no single `deviceHostname`. */
+  deviceCount?: number;
   deviceOs?: OSType | OSType[];
   // Single-device context only: enables the RDS session-target dropdown for
-  // runAs=user when the device reports on-demand helper lifecycle.
+  // runs as the logged-in user when the device reports on-demand helper lifecycle.
   deviceId?: string;
   helperLifecycleMode?: 'always-on' | 'on-demand' | null;
   /**
@@ -58,10 +66,19 @@ type ScriptPickerModalProps = {
    * honoured. FixPickerModal hides it and renders a `RunContextSelect` that
    * can express "leave the script's default alone".
    *
-   * When hidden, `onSelect` still receives a `runAs` argument (`'system'`);
-   * a host that hides the control must ignore it.
+   * When hidden, `onSelect` still receives a `runAs` argument: the script's
+   * saved context mapped by `launchRunContextFor` (#13076; it was a constant
+   * `'system'` before). A host that hides the control owns the decision and
+   * should ignore it, as FixPickerModal does.
    */
   showRunAsSelector?: boolean;
+  /**
+   * The organization whose scripts are offered (#14310): a list pinned to an
+   * organization other than the switcher's (an organization record) runs
+   * scripts on that organization's devices. Null: a list over every
+   * organization, whatever the switcher names. Absent = the switcher's scope.
+   */
+  orgId?: string | null;
 };
 
 const languageConfig: Record<ScriptLanguage, { label: string; color: string; icon: string }> = {
@@ -76,25 +93,55 @@ export default function ScriptPickerModal({
   onClose,
   onSelect,
   deviceHostname,
+  deviceCount,
   deviceOs,
   deviceId,
   helperLifecycleMode,
-  showRunAsSelector = true
+  showRunAsSelector = true,
+  orgId
 }: ScriptPickerModalProps) {
   const { t } = useTranslation('devices');
   const [scripts, setScripts] = useState<Script[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
+  const [error, setError] = useState<LoadError | null>(null);
+  // An answer of an older read never replaces a newer one.
+  const readSeq = useRef(0);
   const [query, setQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
-  const [runAs, setRunAs] = useState<ScriptRunAsSelection>('system');
+  // #13076 — the run context starts from the script's SAVED value, mapped the
+  // same way as the Scripts page Run dialog (`launchRunContextFor`). It used to
+  // start at 'system' for every script, so a script saved and tested as a
+  // logged-in-user script ran as SYSTEM/root from here unless the operator
+  // spotted the select.
+  //
+  // The list step is chosen BEFORE any script, and a parameterless script runs
+  // the moment its row is clicked, so this control cannot be prefilled from
+  // one script: `null` ("Script default") means "each script's own saved
+  // context". An explicit value here is the operator's override for whatever
+  // they pick next.
+  const [runAsChoice, setRunAsChoice] = useState<ScriptRunAsSelection | null>(null);
+  // The parameter step's context, prefilled for the selected script and bound
+  // to it: a hand-made change survives Back + re-selecting the same script, and
+  // a different script starts again from its own saved value. Its session starts
+  // from the one chosen in the list.
+  const [scriptRunAs, setScriptRunAs] = useState<
+    { scriptId: string; value: ScriptRunAsSelection; sessionId?: number } | null
+  >(null);
 
   // RDS session targeting: only offered for a single on-demand device when
   // running as the logged-in user. All sessions (incl. disconnected) are
   // selectable for scripts — a process keeps running in a disconnected session.
   const [liveSessions, setLiveSessions] = useState<LiveSession[]>([]);
+  // The session chosen in the list, for every script that runs as the user.
   const [targetSessionId, setTargetSessionId] = useState<number | undefined>();
-  const showSessionTarget = showRunAsSelector && runAs === 'user' && helperLifecycleMode === 'on-demand' && !!deviceId;
+  const sessionTargetEligible = showRunAsSelector && helperLifecycleMode === 'on-demand' && !!deviceId;
+  // The session for a run in `runAs`: only a user run on an eligible device
+  // carries one (the API refuses it for anything else), and only one that the
+  // dropdown lists, so that what is sent is what is shown.
+  const sessionFor = (runAs: ScriptRunAsSelection, sessionId: number | undefined) =>
+    sessionTargetEligible && runAs === 'user' && liveSessions.some((session) => session.sessionId === sessionId)
+      ? sessionId
+      : undefined;
 
   // Parameter step state
   const [view, setView] = useState<'list' | 'params'>('list');
@@ -102,9 +149,17 @@ export default function ScriptPickerModal({
   const [paramValues, setParamValues] = useState<Record<string, unknown>>({});
   const [paramError, setParamError] = useState<string | undefined>();
 
+  // Whichever control is on screen decides whether a session can be chosen.
+  // "Script default" is a user run for the scripts saved that way.
+  const visibleRunAs = view === 'params' ? scriptRunAs?.value ?? null : runAsChoice;
+  const showSessionTarget = isOpen && sessionTargetEligible
+    && (visibleRunAs === 'user'
+      || (visibleRunAs === null && scripts.some((script) => launchRunContextFor(script.runAs) === 'user')));
+
   useEffect(() => {
     if (isOpen) {
-      setRunAs('system');
+      setRunAsChoice(null);
+      setScriptRunAs(null);
       setView('list');
       setSelectedScript(null);
       setParamValues({});
@@ -126,17 +181,27 @@ export default function ScriptPickerModal({
   const canListLiveSessions = can('devices', 'execute') || can('remote', 'access');
   useEffect(() => {
     if (!showSessionTarget || !deviceId || !canListLiveSessions) return;
-    fetchLiveSessions(deviceId).then(setLiveSessions).catch(() => setLiveSessions([]));
+    fetchLiveSessions(deviceId)
+      .then((sessions) => setLiveSessions(scriptTargetSessions(sessions)))
+      .catch(() => setLiveSessions([]));
   }, [showSessionTarget, deviceId, canListLiveSessions]);
 
   async function fetchScripts() {
+    const seq = ++readSeq.current;
     try {
       setLoading(true);
-      setError(undefined);
+      setError(null);
 
       // #3301 — walk every page; a bare request returned only the first 50, so
       // a script past that could not be picked to run on a device.
-      const { data: scriptList } = await fetchAllScripts({ includeSystem: true });
+      const { data: scriptList } = await fetchAllScripts({
+        includeSystem: true,
+        ...(orgId ? { orgId } : {}),
+        ...(orgId === null
+          ? { fetcher: (url, init) => fetchWithAuth(url, { ...init, skipOrgIdInjection: true }) }
+          : {}),
+      });
+      if (seq !== readSeq.current) return;
 
       // Transform scripts
       const transformedScripts: Script[] = scriptList
@@ -150,18 +215,21 @@ export default function ScriptPickerModal({
           isSystem: s.isSystem as boolean | undefined,
           orgId: s.orgId as string | null | undefined,
           partnerId: s.partnerId as string | null | undefined,
-          parameters: Array.isArray(s.parameters) ? (s.parameters as ScriptParameter[]) : undefined
+          parameters: Array.isArray(s.parameters) ? (s.parameters as ScriptParameter[]) : undefined,
+          // #13076 — the saved context was dropped here, so nothing downstream
+          // could start from it.
+          runAs: isRunContextValue(s.runAs) ? s.runAs : undefined
         }));
 
       setScripts(transformedScripts);
+      setLoading(false);
     } catch (err) {
-      // fetchAllScripts throws the failed Response, not an Error.
-      if (err instanceof Response) {
-        setError(t('scriptPickerModal.errors.fetch'));
-        return;
-      }
-      setError(err instanceof Error ? err.message : t('scriptPickerModal.errors.load'));
-    } finally {
+      if (seq !== readSeq.current) return;
+      // fetchAllScripts throws the failed Response, not an Error: its status says what failed.
+      const failure = loadErrorFromThrown(err instanceof Response ? { status: err.status } : err);
+      // Null: the session ended and the auth redirect takes over.
+      if (!failure) return;
+      setError(failure);
       setLoading(false);
     }
   }
@@ -191,13 +259,15 @@ export default function ScriptPickerModal({
   }, [scripts, query, categoryFilter, deviceOs]);
 
   const handleSelect = (script: Script) => {
+    const runAs = runAsChoice ?? launchRunContextFor(script.runAs);
+
     // The parameter STEP is gated on the whole definition list: a fully-bound
     // script asks for nothing but still injects values per device, so the
     // operator sees the contract (and a Run button) rather than a run that
     // fires the instant they click the row. Only a script with no parameters
     // at all runs straight through.
     if (!script.parameters || script.parameters.length === 0) {
-      onSelect(script, runAs, undefined, showSessionTarget ? targetSessionId : undefined);
+      if (onSelect(script, runAs, undefined, sessionFor(runAs, targetSessionId)) === false) return;
       onClose();
       return;
     }
@@ -220,6 +290,9 @@ export default function ScriptPickerModal({
       }
     }
     setParamValues(defaults);
+    if (scriptRunAs?.scriptId !== script.id) {
+      setScriptRunAs({ scriptId: script.id, value: runAs, sessionId: sessionFor(runAs, targetSessionId) });
+    }
     setSelectedScript(script);
     setParamError(undefined);
     setView('params');
@@ -231,8 +304,17 @@ export default function ScriptPickerModal({
   // list step and the script on the parameter step, so this is the first point
   // where both halves are known. Advisory only: the server gate is
   // authoritative and the operator may still submit.
+  const paramRunAs: ScriptRunAsSelection = scriptRunAs?.value ?? 'system';
+  const paramSessionId = sessionFor(paramRunAs, scriptRunAs?.sessionId);
   const secretsBlocked = hasSecretParameters(selectedScript?.parameters)
-    && secretsBlockedForRun({ runAs, targetSessionId: showSessionTarget ? targetSessionId : undefined });
+    && secretsBlockedForRun({ runAs: paramRunAs, targetSessionId: paramSessionId });
+
+  const sessionTargetFor = (value: number | undefined, choose: (sessionId: number | undefined) => void) => ({
+    sessions: liveSessions,
+    value: value ?? null,
+    onChange: (next: number | null) => choose(next ?? undefined),
+    testId: 'script-session-target',
+  });
 
   const handleBack = () => {
     setSelectedScript(null);
@@ -248,7 +330,7 @@ export default function ScriptPickerModal({
       setParamError(error);
       return;
     }
-    onSelect(selectedScript, runAs, paramValues, showSessionTarget ? targetSessionId : undefined);
+    if (onSelect(selectedScript, paramRunAs, paramValues, paramSessionId) === false) return;
     onClose();
   };
 
@@ -260,9 +342,11 @@ export default function ScriptPickerModal({
           <div className="flex items-center justify-between border-b px-6 py-4">
             <div>
               <h2 className="text-lg font-semibold">{t('scriptPickerModal.title')}</h2>
-              {deviceHostname && (
+              {(deviceHostname || deviceCount) && (
                 <p className="text-sm text-muted-foreground">
-                  {t('scriptPickerModal.runOnDevice', { hostname: deviceHostname })}
+                  {deviceHostname
+                    ? t('scriptPickerModal.runOnDevice', { hostname: deviceHostname })
+                    : t('scriptPickerModal.runOnDevices', { count: deviceCount })}
                 </p>
               )}
             </div>
@@ -302,47 +386,51 @@ export default function ScriptPickerModal({
                   ))}
                 </select>
               )}
-              {showRunAsSelector && (
-                <select
-                  value={runAs}
-                  onChange={e => setRunAs(e.target.value as ScriptRunAsSelection)}
-                  data-testid="script-run-as"
-                  aria-label={t('common:runContext.label')}
-                  className="h-9 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-                >
-                  <option value="system">{t('scriptPickerModal.runAs.system')}</option>
-                  <option value="user">{t('scriptPickerModal.runAs.user')}</option>
-                </select>
-              )}
-              {showSessionTarget && (
-                <select
-                  value={targetSessionId ?? ''}
-                  onChange={e => setTargetSessionId(e.target.value === '' ? undefined : Number(e.target.value))}
-                  data-testid="script-session-target"
-                  aria-label={t('common:runContext.sessionLabel')}
-                  className="h-9 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-                >
-                  <option value="">{t('scriptPickerModal.sessionAny')}</option>
-                  {liveSessions.map(s => (
-                    <option key={s.sessionId} value={s.sessionId}>
-                      {s.username} — {s.sessionId} ({s.state})
-                    </option>
-                  ))}
-                </select>
-              )}
             </div>
+            {/* In a row of its own: its hints are wide and would take the width of the search field. */}
+            {showRunAsSelector && (
+              <RunContextSelect
+                id="script-picker-run-as"
+                className="mt-2"
+                showLabel
+                value={runAsChoice}
+                onChange={(next) => {
+                  setRunAsChoice(next);
+                  // A new list-level decision supersedes one made for a
+                  // script, session included.
+                  setScriptRunAs(null);
+                  setTargetSessionId(undefined);
+                }}
+                allowScriptDefault
+                testId="script-run-as"
+                // "Script default" names no identity, so it asks for a session
+                // only when there is one to choose.
+                sessionTarget={showSessionTarget && (runAsChoice === 'user' || liveSessions.length > 0)
+                  ? sessionTargetFor(targetSessionId, (sessionId) => {
+                      setTargetSessionId(sessionId);
+                      // Like the identity: a new list-level choice supersedes a script's own.
+                      setScriptRunAs(null);
+                    })
+                  : undefined}
+              />
+            )}
           </div>
 
           {/* Content */}
           <div className="flex-1 overflow-y-auto p-4">
+            <StateRegion label={t('scriptPickerModal.title')}>
             {loading ? (
-              <div className="flex items-center justify-center py-12">
+              <div className="flex items-center justify-center py-12" data-state-loading="">
                 <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
               </div>
             ) : error ? (
-              <div className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-                {error}
-              </div>
+              <LoadErrorState
+                error={error}
+                onRetry={() => void fetchScripts()}
+                title={t('scriptPickerModal.errors.load')}
+                size="sm"
+                testId="script-picker-error"
+              />
             ) : filteredScripts.length === 0 ? (
               <div className="py-12 text-center text-sm text-muted-foreground">
                 {scripts.length === 0 ? t('scriptPickerModal.empty') : t('scriptPickerModal.emptySearch')}
@@ -401,6 +489,16 @@ export default function ScriptPickerModal({
                               {t('scriptPickerModal.paramCount', { count: runtimeCount })}
                             </span>
                           )}
+                          {/* #13076 — a parameterless script runs on click, so
+                              its saved context has to be readable before then.
+                              Only the non-default one is badged. */}
+                          {launchRunContextFor(script.runAs) === 'user' && (
+                            <RunContextChip
+                              runAs="user"
+                              testId={`script-run-context-${script.id}`}
+                              className="px-2 py-0.5"
+                            />
+                          )}
                           {boundCount > 0 && (
                             <span
                               data-testid={`script-bound-param-count-${script.id}`}
@@ -417,12 +515,13 @@ export default function ScriptPickerModal({
                 })}
               </div>
             )}
+            </StateRegion>
           </div>
 
           {/* Footer */}
           <div className="flex items-center justify-between border-t px-6 py-4">
             <p className="text-sm text-muted-foreground">
-              {t('scriptPickerModal.availableCount', { count: filteredScripts.length })}
+              {!error && t('scriptPickerModal.availableCount', { count: filteredScripts.length })}
             </p>
             <button
               type="button"
@@ -476,6 +575,21 @@ export default function ScriptPickerModal({
               >
                 {t('scripts:secretParameters.requiresSystemContext')}
               </p>
+            )}
+            {showRunAsSelector && scriptRunAs && (
+              <RunContextSelect
+                id="script-picker-param-run-as"
+                showLabel
+                value={scriptRunAs.value}
+                onChange={(next) => {
+                  if (next) setScriptRunAs({ scriptId: scriptRunAs.scriptId, value: next });
+                }}
+                testId="script-param-run-as"
+                sessionTarget={showSessionTarget
+                  ? sessionTargetFor(scriptRunAs.sessionId, (sessionId) =>
+                      setScriptRunAs((current) => current && { ...current, sessionId }))
+                  : undefined}
+              />
             )}
             {selectedScript?.parameters && (
               <ScriptParametersForm

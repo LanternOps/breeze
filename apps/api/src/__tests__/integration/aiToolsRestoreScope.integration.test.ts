@@ -18,7 +18,7 @@
  */
 import './setup';
 import { randomUUID } from 'node:crypto';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { eq, inArray } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
 
@@ -255,6 +255,12 @@ describe('AI restore tools — org binding and cross-site permission', () => {
   beforeEach(async () => {
     vi.mocked(aiQueueCommandForExecution).mockClear();
     await clearPermissionCache();
+    // restore_as_vm's Hyper-V engine is a hidden feature (backup_vm_restore_new); preview it here.
+    vi.stubEnv('BREEZE_PREVIEW_FEATURES', 'backup_vm_restore_new');
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
   });
 
   describe.each(RESTORE_CASES)('$tool', ({ tool, input }) => {
@@ -328,6 +334,25 @@ describe('manage_dr_plan groups stay in the plan org', () => {
     expect(result.error).toBe('One or more devices do not belong to this organization');
     const groups = await getTestDb().select({ id: drPlanGroups.id }).from(drPlanGroups).where(eq(drPlanGroups.planId, planId));
     expect(groups).toHaveLength(0);
+  });
+
+  runDb('add_group and update_group keep the rebuild host in the plan org', async () => {
+    const fx = await seedFixture();
+    const planId = await seedPlan(fx, fx.orgA);
+    const rebuild = (rebuildHostDeviceId: string) => ({ commandType: 'BARE_METAL_REBUILD', rebuildHostDeviceId });
+    const add = (host: string) => run(fx, 'manage_dr_plan', {
+      action: 'add_group', planId, name: 'g', devices: [fx.targetA1], restoreConfig: rebuild(host),
+    });
+
+    expect((await add(fx.targetB)).error).toBe('One or more devices do not belong to this organization');
+    const added = await add(fx.targetA1);
+    expect(added.success).toBe(true);
+    const updated = await run(fx, 'manage_dr_plan', {
+      action: 'update_group', planId, groupId: (added.group as { id: string }).id, restoreConfig: rebuild(fx.targetB),
+    });
+    expect(updated.error).toBe('One or more devices do not belong to this organization');
+    const groups = await getTestDb().select().from(drPlanGroups).where(eq(drPlanGroups.planId, planId));
+    expect(groups.map((group) => group.restoreConfig)).toEqual([expect.objectContaining(rebuild(fx.targetA1))]);
   });
 
   runDb('update_group refuses a device from another org and a dependsOnGroupId from another plan', async () => {

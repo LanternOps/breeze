@@ -79,7 +79,7 @@ vi.mock('../services/networkBaselineAuthority', async () => {
   return { ...actual, resolveBaselineDispatchAuthority: resolveAuthorityMock };
 });
 
-import { processExecuteScan } from './networkBaselineWorker';
+import { processExecuteScan, runManualBaselineScan } from './networkBaselineWorker';
 import { BASELINE_BLOCKED_REASON } from '../services/networkBaselineAuthority';
 
 const BASELINE = {
@@ -182,32 +182,64 @@ describe('processExecuteScan authority gate', () => {
   });
 
   /**
-   * Review F1. The recurring-authority envelope answers "may this
-   * schedule keep firing with nobody watching". An interactive "Scan Now" is a
-   * live request that POST /network/baselines/:id/scan already authorized
-   * (org + site ceiling + devices:write). Running the recurring gate on it made
-   * "Scan Now" fail for exactly the baselines an operator most needs to scan:
-   * a paused one, and every legacy row awaiting re-approval.
+   * An interactive "Scan Now" is dispatched by the request that authorized it
+   * (POST /network/baselines/:id/scan writes the discovery job itself), so a
+   * queued payload that merely says `trigger: 'manual'` has no server-written
+   * request behind it. It must not skip the recurring gate: it is refused with
+   * no job, no profile, no queue effect and no blocked-reason write.
    */
+  it('refuses a queued manual payload: no request row, no job, no profile, no queue effect', async () => {
+    selectQueue.push([BASELINE], [{ id: 'profile-1', subnets: ['10.0.0.0/24'] }]);
+    createDiscoveryJobMock.mockResolvedValue({ job: { id: 'discovery-2' }, created: true });
+
+    const result = await processExecuteScan({ ...JOB, trigger: 'manual', authorityGeneration: undefined } as never);
+
+    expect(result).toMatchObject({ queued: false, discoveryJobId: null });
+    expect(createDiscoveryJobMock).not.toHaveBeenCalled();
+    expect(enqueueDiscoveryScanMock).not.toHaveBeenCalled();
+    expect(addMock).not.toHaveBeenCalled();
+    for (const call of updateCalls) {
+      expect(call).not.toHaveProperty('scheduleBlockedReason');
+    }
+  });
+});
+
+/**
+ * The interactive scan the request runs itself. The recurring-authority
+ * envelope answers "may this schedule keep firing with nobody watching"; the
+ * request that calls this was authorized live (org + site ceiling +
+ * devices:write), so the envelope is not consulted — running it here broke
+ * "Scan Now" for exactly the baselines an operator most needs to scan: a paused
+ * one, and every legacy row awaiting re-approval.
+ */
+describe('runManualBaselineScan', () => {
   it.each([
     ['a LEGACY baseline with no envelope', { ...BASELINE, authorityUserId: null, authorityFingerprint: null }],
     ['a PAUSED baseline', { ...BASELINE, scanSchedule: { enabled: false, intervalHours: 4 } }],
     ['a baseline already stamped blocked', { ...BASELINE, scheduleBlockedReason: 'reapproval_required' }],
-  ])('an interactive (manual) dispatch runs for %s and never stamps a blocked reason', async (_label, row) => {
+  ])('dispatches for %s and never stamps a blocked reason', async (_label, row) => {
     selectQueue.push([row], [{ id: 'profile-1', subnets: ['10.0.0.0/24'] }]);
     createDiscoveryJobMock.mockResolvedValue({ job: { id: 'discovery-2' }, created: true });
     enqueueDiscoveryScanMock.mockReturnValue(undefined);
 
-    const result = await processExecuteScan({ ...JOB, trigger: 'manual', authorityGeneration: undefined } as never);
+    const result = await runManualBaselineScan('baseline-1');
 
     expect(result).toEqual({ queued: true, discoveryJobId: 'discovery-2' });
-    // The recurring gate is not consulted at all for a live-authorized scan.
     expect(resolveAuthorityMock).not.toHaveBeenCalled();
-    expect(createDiscoveryJobMock).toHaveBeenCalledTimes(1);
-    // ...and a manual run must never write scheduleBlockedReason, in either
-    // direction: it neither blocks a schedule nor silently clears one.
+    expect(createDiscoveryJobMock).toHaveBeenCalledWith({ profileId: 'profile-1', orgId: 'org-1', siteId: 'site-1' });
+    expect(enqueueDiscoveryScanMock).toHaveBeenCalledTimes(1);
+    // No baseline-scan queue job: the request itself is the dispatch.
+    expect(addMock).not.toHaveBeenCalled();
+    expect(updateCalls).toEqual([expect.objectContaining({ lastScanJobId: 'discovery-2' })]);
     for (const call of updateCalls) {
       expect(call).not.toHaveProperty('scheduleBlockedReason');
     }
+  });
+
+  it('returns not-queued when the baseline is gone', async () => {
+    selectQueue.push([]);
+    const result = await runManualBaselineScan('baseline-1');
+    expect(result).toEqual({ queued: false, discoveryJobId: null });
+    expect(createDiscoveryJobMock).not.toHaveBeenCalled();
   });
 });

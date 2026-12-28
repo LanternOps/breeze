@@ -7,6 +7,8 @@ import { fetchWithAuth } from '../../stores/auth';
 import { showToast } from '../shared/Toast';
 
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('@/lib/authScope', () => ({ getJwtClaims: () => ({ scope: 'partner', orgId: null, partnerId: null }) }));
+vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: () => true }) }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 // Stand-in for the filter panel: one button applies a known filter set, and it
@@ -41,6 +43,7 @@ const jsonResponse = (payload: unknown, ok = true, status = ok ? 200 : 500): Res
 
 describe('AuditLogViewer', () => {
   beforeEach(() => {
+    window.history.replaceState(null, '', '/audit');
     fetchMock.mockReset();
     vi.mocked(showToast).mockReset();
     fetchMock.mockResolvedValue(jsonResponse({ data: [], pagination: { total: 0, totalPages: 1 } }));
@@ -114,7 +117,8 @@ describe('AuditLogViewer', () => {
   it('reopens the filter panel seeded with the applied filters (#9941)', async () => {
     render(<AuditLogViewer />);
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
-    const filtersToggle = () => screen.getByRole('button', { name: /filters/i });
+    // Not "Clear filters" of the no-match state.
+    const filtersToggle = () => screen.getByRole('button', { name: /^filters/i });
 
     fireEvent.click(filtersToggle());
     expect(JSON.parse(screen.getByTestId('mock-initial-filters').textContent!)).toBeNull();
@@ -129,6 +133,7 @@ describe('AuditLogViewer', () => {
       userEmail: 'dana@example.com',
       actions: ['login'],
       resources: ['device'],
+      results: [],
       search: 'abc',
     });
   });

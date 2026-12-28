@@ -3,7 +3,16 @@
   // the .d.ts emitted by tsconfig.src.json, so src is checked once, not twice.
   // Always run through build mode so those declarations are never stale:
   //   tsc -b apps/api/tsconfig.tests.json
+  //
+  // Incremental, like the src half: a second run in the same checkout re-checks
+  // only the changed test files and the tests whose src declarations changed,
+  // instead of all of them (apiTypecheckProjects.test.ts has the measurements).
+  // A clean checkout, as in CI, still checks everything.
   "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "incremental": true,
+    "tsBuildInfoFile": "./.tsbuild/tests.tsbuildinfo"
+  },
   "include": [
     "src/**/*.test.ts",
     "src/**/*.test.tsx",

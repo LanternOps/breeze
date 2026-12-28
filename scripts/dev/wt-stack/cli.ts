@@ -5,7 +5,7 @@ import { downStack } from './down';
 import { writeDescriptor, readDescriptor, readRecordedProject, removeDescriptor } from './descriptor';
 import { writeEnvStack, readStackEnvValue, pinWebAuthnForStack, caddyPortPin } from './env';
 import {
-  composeUp, waitHealthy, publishedPort, containerName, seedDatabase, composeDown, recreateService,
+  composeUp, waitHealthy, publishedPort, containerName, seedDatabase, seedOrgUsers, composeDown, recreateService,
   listBreezeProjects, composeProjectExists, portOwners,
 } from './compose';
 import { upStack } from './up';
@@ -19,7 +19,7 @@ function currentBranch(): string | undefined {
   } catch { return undefined; }
 }
 
-function up(shared: boolean, rebuild: boolean): void {
+function up(shared: boolean, rebuild: boolean, orgUsers: boolean): void {
   const worktreePath = process.cwd();
   // #9864 — reuse the project this worktree's descriptor recorded, so a
   // checkout (detached HEAD, branch switch) re-ups the same stack, not a second one.
@@ -33,8 +33,8 @@ function up(shared: boolean, rebuild: boolean): void {
   console.log(`[wt-stack] project=${project} (from ${source}) engine=${dockerContext()}`);
   const pinnedCaddyPort = caddyPortPin();
   if (pinnedCaddyPort !== null) assertCaddyPortAvailable(pinnedCaddyPort, project, portOwners(pinnedCaddyPort));
-  const descriptor = upStack({ worktreePath, project, rebuild, admin: ADMIN, pinnedCaddyPort }, {
-    writeEnvStack, composeUp, waitHealthy, seedDatabase, publishedPort,
+  const descriptor = upStack({ worktreePath, project, rebuild, admin: ADMIN, pinnedCaddyPort, orgUsers }, {
+    writeEnvStack, composeUp, waitHealthy, seedDatabase, seedOrgUsers, publishedPort,
     pinWebAuthnForStack, recreateService, containerName, writeDescriptor,
   });
   console.log(JSON.stringify(descriptor, null, 2));
@@ -103,13 +103,13 @@ function ls(): void {
 function main(): void {
   const [cmd, ...rest] = process.argv.slice(2);
   switch (cmd) {
-    case 'up': up(rest.includes('--shared'), rest.includes('--rebuild')); break;
+    case 'up': up(rest.includes('--shared'), rest.includes('--rebuild'), rest.includes('--org-users')); break;
     case 'info': info(); break;
     case 'down': down(rest.includes('--keep-volumes')); break;
     case 'test': test(rest[0] === '--' ? rest.slice(1) : rest); break;
     case 'ls': ls(); break;
     default:
-      console.error('Usage: wt-stack <up|down|info|test|ls> [--shared] [--rebuild] [--keep-volumes]');
+      console.error('Usage: wt-stack <up|down|info|test|ls> [--shared] [--rebuild] [--org-users] [--keep-volumes]');
       process.exit(1);
   }
 }

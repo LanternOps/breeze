@@ -1,4 +1,6 @@
+import { useId } from 'react';
 import { useTranslation } from 'react-i18next';
+import { usePermissions } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
 import type { LiveSession } from '@/services/deviceActions';
 
@@ -26,6 +28,40 @@ export type RunContextValue = 'system' | 'user' | 'elevated';
 
 export function isRunContextValue(value: unknown): value is RunContextValue {
   return value === 'system' || value === 'user' || value === 'elevated';
+}
+
+/**
+ * The launch-time run context a "run it now" control starts from, given the
+ * script's SAVED `runAs` (#13076).
+ *
+ * One mapping for every launch surface — the Scripts page Run dialog and the
+ * device/bulk script picker — so the same script never starts as the user on
+ * one page and as SYSTEM on another. `elevated` is save-time only (the launch
+ * enum cannot express it) and a missing value falls back to `system`, as the
+ * Scripts page always has.
+ */
+export function launchRunContextFor(saved: unknown): RunContextChoice {
+  return saved === 'user' ? 'user' : 'system';
+}
+
+/**
+ * Whether the user may choose another identity than the script's saved one.
+ * The server asks for `scripts:write` for that, because it is part of the
+ * script; without it a script runs as saved.
+ */
+export function useMayChooseRunContext(): boolean {
+  return usePermissions().can('scripts', 'write');
+}
+
+/** Says why the other identities cannot be selected. Renders nothing for who may choose. */
+export function RunContextPermissionHint({ id, className }: { id?: string; className?: string }) {
+  const { t } = useTranslation('common');
+  if (useMayChooseRunContext()) return null;
+  return (
+    <p id={id} data-testid="run-context-permission-hint" className={cn('text-xs text-muted-foreground', className)}>
+      {t('runContext.needsScriptWrite')}
+    </p>
+  );
 }
 
 const SELECT_CLASS =
@@ -61,6 +97,11 @@ type RunContextSelectProps = {
    * Session targeting for a `user` run. Only meaningful on a single device
    * whose helper is on-demand — the caller decides that and simply omits this
    * prop otherwise (the API rejects `targetSessionId` for anything else).
+   *
+   * Also drawn beside "Script default": the caller passes it there when the
+   * default can be the logged-in user, and sends the session, together with
+   * `runAs: 'user'`, only for a script saved that way. That names the saved
+   * identity, so it needs no permission to choose another one.
    */
   sessionTarget?: {
     sessions: LiveSession[];
@@ -83,6 +124,15 @@ export function RunContextSelect({
   sessionTarget,
 }: RunContextSelectProps) {
   const { t } = useTranslation('common');
+  const mayChoose = useMayChooseRunContext();
+  const hintId = useId();
+  const sessionHintId = useId();
+  // The value in effect stays selectable, so the control always shows it.
+  const locked = (option: RunContextChoice) => !mayChoose && option !== value;
+
+  const takesSession = sessionTarget && (value === 'user' || value === null);
+  // Without a named default the choice stands for a list of scripts, and only some may take a session.
+  const sessionForSome = takesSession && value === null && !scriptDefault;
 
   const defaultLabel = scriptDefault
     ? t('runContext.scriptDefaultNamed', { context: t(/* i18n-dynamic */ `runContext.${scriptDefault}`) })
@@ -110,11 +160,12 @@ export function RunContextSelect({
         disabled={disabled}
         data-testid={testId}
         aria-label={showLabel ? undefined : t('runContext.label')}
+        aria-describedby={mayChoose ? undefined : hintId}
         className={SELECT_CLASS}
       >
         {allowScriptDefault && <option value="">{defaultLabel}</option>}
-        <option value="system">{t('runContext.system')}</option>
-        <option value="user">{t('runContext.user')}</option>
+        <option value="system" disabled={locked('system')}>{t('runContext.system')}</option>
+        <option value="user" disabled={locked('user')}>{t('runContext.user')}</option>
         {/* A stored `elevated` is shown so the control displays the value that
             is actually in effect, and DISABLED because elevation is not a
             launch-time choice this control may hand out. Without the option
@@ -130,7 +181,7 @@ export function RunContextSelect({
         )}
       </select>
 
-      {sessionTarget && value === 'user' && (
+      {takesSession && (
         <select
           value={sessionTarget.value ?? ''}
           onChange={(event) =>
@@ -139,6 +190,7 @@ export function RunContextSelect({
           disabled={disabled}
           data-testid={sessionTarget.testId ?? 'run-context-session-target'}
           aria-label={t('runContext.sessionLabel')}
+          aria-describedby={sessionForSome ? sessionHintId : undefined}
           className={SELECT_CLASS}
         >
           <option value="">{t('runContext.sessionAny')}</option>
@@ -149,6 +201,12 @@ export function RunContextSelect({
           ))}
         </select>
       )}
+      {sessionForSome && (
+        <p id={sessionHintId} className="basis-full text-xs text-muted-foreground">
+          {t('runContext.sessionForUserScripts')}
+        </p>
+      )}
+      <RunContextPermissionHint id={hintId} className="basis-full" />
     </div>
   );
 }

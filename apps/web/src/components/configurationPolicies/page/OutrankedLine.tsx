@@ -1,9 +1,9 @@
 import { useTranslation } from 'react-i18next';
-import { Layers } from 'lucide-react';
+import { Layers, ShieldMinus } from 'lucide-react';
 import { i18n } from '@/lib/i18n';
 import type { FeatureType } from '../featureTabs/types';
 import type { FeatureState } from './featureState';
-import { outrankedFor, type PolicyPrecedence } from './precedenceApi';
+import { outrankedFor, restrictingFor, type PolicyPrecedence } from './precedenceApi';
 
 type OutrankedLineProps = {
   featureType: FeatureType;
@@ -21,7 +21,59 @@ type OutrankedLineProps = {
 export default function OutrankedLine({ featureType, state, precedence }: OutrankedLineProps) {
   useTranslation('policies');
   const outranked = outrankedFor(precedence, featureType, state);
-  if (!outranked) return null;
+  const restricting = restrictingFor(precedence, featureType, state);
+  if (!outranked && !restricting) return null;
+  return (
+    <>
+      {restricting && <RestrictingNote featureType={featureType} {...restricting} />}
+      {outranked && <OutrankedNote outranked={outranked} />}
+    </>
+  );
+}
+
+/**
+ * Remote access and containment: where this policy comes through a group that
+ * matches on details the device reports, it only restricts. Peripheral control
+ * (#14069): where it comes through a group the device is a member of but does
+ * not run in, it applies only to the device classes where it is at least as
+ * strict; the devices not admitted yet get it in full once they are. Names the
+ * groups.
+ */
+function RestrictingNote({ featureType, count, groups, awaitingAdmission }: {
+  featureType: FeatureType;
+  count: number;
+  groups: Array<{ id: string; name: string | null }>;
+  awaitingAdmission: number;
+}) {
+  const names = groups.map((g) => g.name ?? g.id).join(', ');
+  return (
+    <div
+      data-testid="config-policy-restricting"
+      role="note"
+      className="flex items-start gap-2 rounded-md border bg-muted/40 px-3 py-2 text-sm"
+    >
+      <ShieldMinus className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+      <p>
+        <span className="font-medium">{i18n.t('policies:configurationPolicies.restricting.line', { count })}</span>{' '}
+        <span className="text-muted-foreground">
+          {featureType === 'peripheral_control'
+            ? i18n.t('policies:configurationPolicies.restricting.peripheralDetail', { groups: names })
+            : i18n.t('policies:configurationPolicies.restricting.detail', { groups: names })}
+        </span>
+        {awaitingAdmission > 0 && (
+          <>
+            {' '}
+            <span data-testid="config-policy-restricting-awaiting-admission" className="text-muted-foreground">
+              {i18n.t('policies:configurationPolicies.restricting.awaitingAdmission', { count: awaitingAdmission })}
+            </span>
+          </>
+        )}
+      </p>
+    </div>
+  );
+}
+
+function OutrankedNote({ outranked }: { outranked: NonNullable<ReturnType<typeof outrankedFor>> }) {
   return (
     <div
       data-testid="config-policy-outranked"

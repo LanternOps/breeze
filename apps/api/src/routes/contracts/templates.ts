@@ -16,6 +16,7 @@ import {
   getTemplate,
   updateTemplate,
   archiveTemplate,
+  restoreTemplate,
   createDraftVersion,
   createUploadedVersion,
   getTemplateVersion,
@@ -144,6 +145,16 @@ contractTemplateRoutes.post('/:id/archive', scopes, writePerm, zValidator('param
   try {
     const { id } = c.req.valid('param');
     await archiveTemplate(authFrom(c), id);
+    return c.json({ data: { ok: true } });
+  } catch (err) {
+    return handleTemplateError(c, err);
+  }
+});
+
+contractTemplateRoutes.post('/:id/restore', scopes, writePerm, zValidator('param', idParam), async (c) => {
+  try {
+    const { id } = c.req.valid('param');
+    await restoreTemplate(authFrom(c), id);
     return c.json({ data: { ok: true } });
   } catch (err) {
     return handleTemplateError(c, err);

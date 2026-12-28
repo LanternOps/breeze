@@ -4,15 +4,12 @@ import (
 	"time"
 
 	"bytes"
-	"cloud.google.com/go/storage"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/xml"
 	"errors"
 	"fmt"
-	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
-	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob/bloberror"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -546,18 +543,5 @@ func TestLocalProvider_SweepStaleUploadsRemovesOnlyOldTempFiles(t *testing.T) {
 	}
 	if _, err := privateTestLocalProvider(t, base).SweepStaleUploads("../escape", time.Hour); err == nil {
 		t.Fatal("a prefix outside the base must be refused")
-	}
-}
-
-func TestDeleteNotFoundClassifiers(t *testing.T) {
-	if !gcsIsNotFound(fmt.Errorf("wrapped: %w", storage.ErrObjectNotExist)) || gcsIsNotFound(errors.New("boom")) {
-		t.Fatal("gcs not-found classification wrong")
-	}
-	notFound := &azcore.ResponseError{ErrorCode: string(bloberror.BlobNotFound), StatusCode: http.StatusNotFound}
-	if !azureIsNotFound(fmt.Errorf("wrapped: %w", notFound)) || azureIsNotFound(&azcore.ResponseError{ErrorCode: "AuthorizationFailure", StatusCode: 403}) {
-		t.Fatal("azure not-found classification wrong")
-	}
-	if b2IsNotFound(errors.New("boom")) {
-		t.Fatal("b2 not-found classification wrong")
 	}
 }

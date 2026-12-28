@@ -7,18 +7,21 @@ const { authState, gates, dbState, ctxState, remapState } = vi.hoisted(() => ({
     orgId: null as string | null,
     partnerId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' as string | null,
     partnerOrgAccess: 'all' as 'all' | 'selected' | 'none' | null,
+    accessibleOrgIds: null as string[] | null,
   },
   gates: { mfa: false },
   dbState: {
     connection: null as null | Record<string, unknown>,
     tenant: null as null | Record<string, unknown>,
     tenantRows: [] as Array<Record<string, unknown>>,
+    tenantWhere: undefined as unknown,
     executed: [] as string[],
     txOpened: 0,
   },
   ctxState: { deferred: [] as Array<() => unknown>, deferredInTx: [] as boolean[], inTx: false, remapInTx: null as boolean | null },
   remapState: {
     error: null as null | { code: string; message: string },
+    claimedBy: null as null | { tenantId: string; connectionId: string; connectionName: string },
     result: {
       tenantId: 'x', previousOrgId: null as string | null, orgId: null as string | null,
       endpointsDeleted: 0, detectionsDetached: 0, actionsDetached: 0,
@@ -57,7 +60,9 @@ vi.mock('../../db', () => ({
             }
             return finish(dbState.connection ? [dbState.connection] : []);
           }),
-          leftJoin: vi.fn(() => ({ where: vi.fn(() => finish(dbState.tenantRows)) })),
+          leftJoin: vi.fn(() => ({
+            where: vi.fn((cond: unknown) => { dbState.tenantWhere = cond; return finish(dbState.tenantRows); }),
+          })),
         };
       }),
     })),
@@ -99,6 +104,7 @@ vi.mock('../../services/edrProviders/mapping', () => {
     listNameSuggestions: vi.fn(async () => [{ tenantId: TENANT_ID, orgId: ORG_B, orgName: 'Acme' }]),
     remapEdrTenant: vi.fn(async () => {
       ctxState.remapInTx = ctxState.inTx;
+      if (remapState.claimedBy) throw new EdrTenantClaimedError(remapState.claimedBy);
       if (remapState.error) throw new RemapEdrTenantError(remapState.error.code, remapState.error.message);
       return remapState.result;
     }),
@@ -116,7 +122,10 @@ vi.mock('../../jobs/edrProviderSync', () => ({
 import { writeRouteAudit } from '../../services/auditEvents';
 import { captureException } from '../../services/sentry';
 import { remapEdrTenant } from '../../services/edrProviders/mapping';
+import { EdrTenantClaimedError } from '../../services/edrProviders/mappingGuard';
 import { edrTenantRoutes } from './tenants';
+import { PgDialect } from 'drizzle-orm/pg-core';
+import type { SQL } from 'drizzle-orm';
 
 async function runDeferred(): Promise<void> {
   const work = ctxState.deferred.splice(0);
@@ -137,6 +146,8 @@ describe('EDR tenant routes', () => {
     authState.orgId = null;
     authState.partnerId = PARTNER_ID;
     authState.partnerOrgAccess = 'all';
+    authState.accessibleOrgIds = null;
+    dbState.tenantWhere = undefined;
     dbState.connection = { id: CONNECTION_ID };
     dbState.tenant = { connectionId: CONNECTION_ID };
     dbState.tenantRows = [];
@@ -147,6 +158,7 @@ describe('EDR tenant routes', () => {
     ctxState.inTx = false;
     ctxState.remapInTx = null;
     remapState.error = null;
+    remapState.claimedBy = null;
     remapState.result = {
       tenantId: TENANT_ID, previousOrgId: ORG_A, orgId: ORG_B,
       endpointsDeleted: 5, detectionsDetached: 2, actionsDetached: 0,
@@ -158,6 +170,8 @@ describe('EDR tenant routes', () => {
         orgId: authState.orgId,
         partnerId: authState.partnerId,
         partnerOrgAccess: authState.partnerOrgAccess,
+        accessibleOrgIds: authState.accessibleOrgIds,
+        canAccessOrg: (id: string) => authState.accessibleOrgIds === null || authState.accessibleOrgIds.includes(id),
         user: { id: '99999999-9999-4999-8999-999999999999', email: 'tech@example.com' },
       } as never);
       return next();
@@ -185,6 +199,37 @@ describe('EDR tenant routes', () => {
       authState.scope = 'organization';
       authState.partnerOrgAccess = null;
       expect((await app.request(`/edr/connections/${CONNECTION_ID}/tenants`)).status).toBe(403);
+    });
+
+    it('a selected-org partner user sees mapped tenants only for orgs in reach, plus unmapped tenants', async () => {
+      authState.partnerOrgAccess = 'selected';
+      authState.accessibleOrgIds = [ORG_A];
+      const res = await app.request(`/edr/connections/${CONNECTION_ID}/tenants`);
+      expect(res.status).toBe(200);
+      const q = new PgDialect().sqlToQuery(dbState.tenantWhere as SQL);
+      expect(q.sql).toMatch(/"edr_tenants"\."org_id" is null or "edr_tenants"\."org_id" in/);
+      expect(q.params).toContain(ORG_A);
+      expect(q.params).not.toContain(ORG_B);
+      // The mocked suggestion points at ORG_B, outside this user's reach.
+      expect((await res.json()).suggestions).toEqual([]);
+    });
+
+    it('a selected-org partner user with no orgs sees only unmapped tenants', async () => {
+      authState.partnerOrgAccess = 'selected';
+      authState.accessibleOrgIds = [];
+      const res = await app.request(`/edr/connections/${CONNECTION_ID}/tenants`);
+      expect(res.status).toBe(200);
+      const q = new PgDialect().sqlToQuery(dbState.tenantWhere as SQL);
+      expect(q.sql).toMatch(/"edr_tenants"\."org_id" is null/);
+      expect(q.sql).not.toMatch(/"edr_tenants"\."org_id" in/);
+    });
+
+    it('an all-orgs partner user sees every tenant of the connection', async () => {
+      const res = await app.request(`/edr/connections/${CONNECTION_ID}/tenants`);
+      expect(res.status).toBe(200);
+      const q = new PgDialect().sqlToQuery(dbState.tenantWhere as SQL);
+      expect(q.sql).not.toMatch(/"edr_tenants"\."org_id"/);
+      expect((await res.json()).suggestions).toHaveLength(1);
     });
 
     it('404 for a connection the partner does not own', async () => {
@@ -273,6 +318,21 @@ describe('EDR tenant routes', () => {
       expect(res.status).toBe(422);
       expect((await res.json()).code).toBe('HOLDING_ORG');
       expect(writeRouteAudit).not.toHaveBeenCalled();
+      expect(enqueueMock).not.toHaveBeenCalled();
+    });
+
+    it('a vendor tenant mapped through another connection -> 409 naming it; no audit row, no material change, no sync (#8169)', async () => {
+      remapState.claimedBy = { tenantId: 'other-tenant', connectionId: 'other-conn', connectionName: 'Partner key' };
+      const res = await put(app, { orgId: ORG_B });
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({
+        error: 'This vendor tenant is already mapped through the connection "Partner key". Unmap it there first.',
+        code: 'tenant_mapped_elsewhere',
+        connectionName: 'Partner key',
+      });
+      expect(writeRouteAudit).not.toHaveBeenCalled();
+      expect(clearMaterial).not.toHaveBeenCalled();
+      expect(ctxState.deferred).toHaveLength(0);
       expect(enqueueMock).not.toHaveBeenCalled();
     });
 

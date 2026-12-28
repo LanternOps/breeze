@@ -13,6 +13,7 @@ import (
 
 	"github.com/breeze-rmm/agent/internal/httputil"
 	"github.com/breeze-rmm/agent/internal/observability"
+	"github.com/breeze-rmm/agent/internal/parked"
 )
 
 type CollectorConfig struct {
@@ -61,6 +62,11 @@ type CollectorDeps struct {
 	// server says this device has collectors. Nil is valid: the loop then
 	// relies on the idle re-check alone.
 	Wake *Waker
+	// Parked is the holding-area state (#8318 D-1a). While it reads parked
+	// the loop neither fetches nor uploads (the server refuses both for a
+	// parked device); it waits for the state to change and fetches at once
+	// when the device is assigned. Nil keeps the old behaviour.
+	Parked *parked.State
 
 	// schedule overrides the fetch cadence; nil means defaultFetchSchedule.
 	schedule *fetchSchedule
@@ -125,14 +131,17 @@ type uploadDevice struct {
 	// WHEN the statistics/latest fetch is implemented: omitempty can no longer
 	// carry this meaning, because a genuine zero would be dropped too. Switch
 	// these to pointers (nil = not collected, &0 = measured zero) at that point.
-	UptimeSeconds int64           `json:"uptimeSeconds,omitempty"`
-	CPUPct        float64         `json:"cpuPct,omitempty"`
-	MemPct        float64         `json:"memPct,omitempty"`
-	TxBytes       int64           `json:"txBytes,omitempty"`
-	RxBytes       int64           `json:"rxBytes,omitempty"`
-	NumClients    int             `json:"numClients,omitempty"`
-	PoePorts      []PoePort       `json:"poePorts,omitempty"`
-	Raw           json.RawMessage `json:"raw,omitempty"`
+	UptimeSeconds int64   `json:"uptimeSeconds,omitempty"`
+	CPUPct        float64 `json:"cpuPct,omitempty"`
+	MemPct        float64 `json:"memPct,omitempty"`
+	TxBytes       int64   `json:"txBytes,omitempty"`
+	RxBytes       int64   `json:"rxBytes,omitempty"`
+	NumClients    int     `json:"numClients,omitempty"`
+	// PoePorts: absent = this poll did not read the device's detail (outside the
+	// rotating window, 404 or failed); [] = read, no PoE port. A pointer, because
+	// omitempty would drop the meaningful empty list.
+	PoePorts *[]PoePort      `json:"poePorts,omitempty"`
+	Raw      json.RawMessage `json:"raw,omitempty"`
 }
 
 type uploadClient struct {
@@ -180,10 +189,29 @@ func toUploadDevices(in []Device) []uploadDevice {
 			UnifiDeviceID: d.ID, UnifiSiteID: d.SiteID, Mac: d.Mac, Name: d.Name,
 			UptimeSeconds: d.UptimeSeconds, CPUPct: d.CPUPct, MemPct: d.MemPct,
 			TxBytes: d.TxBytes, RxBytes: d.RxBytes, NumClients: d.NumClients,
-			PoePorts: d.PoePorts, Raw: d.Raw,
+			Raw: d.Raw,
+		}
+		if d.PoePorts != nil {
+			ports := d.PoePorts
+			out[i].PoePorts = &ports
 		}
 	}
 	return out
+}
+
+// dropPoeWithoutCompanion clears every device's PoE when the upload carries no
+// topology companion. The API learns that this poll read device details in a
+// rotating window only from the companion's presence; without it, an absent
+// poePorts means "no PoE" and is stored as NULL, so sending PoE for just the
+// visited devices would blank every other device's PoE. Reached when the
+// companion is omitted after collection (e.g. over its byte limit).
+func dropPoeWithoutCompanion(p *telemetryPayload) {
+	if p.TopologyV1 != nil || p.TopologyV2 != nil {
+		return
+	}
+	for i := range p.Devices {
+		p.Devices[i].PoePorts = nil
+	}
 }
 
 func toUploadClients(in []Client) []uploadClient {
@@ -250,6 +278,7 @@ func RunOnce(ctx context.Context, deps CollectorDeps, cfg CollectorConfig, contr
 			payload.TopologyV1 = topo.build(deps, cfg, snap, capturedAt)
 		}
 	}
+	dropPoeWithoutCompanion(&payload)
 	body, err := json.Marshal(payload)
 	if err != nil {
 		return err
@@ -454,9 +483,18 @@ func StartCollectorLoop(ctx context.Context, deps CollectorDeps) <-chan struct{}
 		idle := false
 		var lastFetch time.Time
 		for {
+			// Taken before the Parked() check below so a change in between
+			// is not missed. Nil (never fires) without a parked state.
+			parkedChanged := deps.Parked.Changed()
 			select {
 			case <-ctx.Done():
 				return
+			case <-parkedChanged:
+				// Only leaving matters: fetch now instead of at the timer.
+				if deps.Parked.Parked() {
+					continue
+				}
+				timer.Stop()
 			case <-deps.Wake.C():
 				// Only an idle loop gains anything; an active one fetches
 				// within ActiveFetchInterval anyway.
@@ -468,6 +506,11 @@ func StartCollectorLoop(ctx context.Context, deps CollectorDeps) <-chan struct{}
 				}
 				timer.Stop()
 			case <-timer.C:
+			}
+			if deps.Parked.Parked() {
+				// Suspended: no request until the state changes. The timer
+				// is spent (or stopped) and is re-armed after the next fetch.
+				continue
 			}
 			configs, err := fetchConfigs(ctx, deps)
 			lastFetch = time.Now()

@@ -23,6 +23,7 @@ A run that the agent stopped on purpose shows **Cancelled**, even when its statu
 | **Device offline** | The device lost its connection to Breeze, or was not connected when the backup was due. | Keep the device powered on and online through the backup window. See [Job stuck in Queued status](#job-stuck-in-queued-status). |
 | **Stalled or timed out** | The backup stopped making progress, ran past its time limit, or never finished starting. | The device's load and the size of the selection. See [Multi-terabyte selection does not finish in one run](#multi-terabyte-selection-does-not-finish-in-one-run). |
 | **Storage problem** | Breeze or the agent could not write to the backup destination (including a local or network path the agent cannot write to), or the storage session for the upload expired. | Test the storage configuration, then check its credentials and free space. See [Job fails immediately](#job-fails-immediately). |
+| **Staging drive low on space** | A Hyper-V backup or restore was refused, or stopped, because the volume holding the host's temporary copy of the VM is too small or ran low on free space. The message names the volume, how much was free and how much was needed. | Free up space on that volume, or set `backup_staging_dir` to a directory on a volume with more room, then run it again. See [Where the export is staged](/backup/hyperv/#where-the-export-is-staged). |
 | **Agent problem** | The backup component on the device stopped unexpectedly, or has not reported what it supports. | Update the agent and run the backup again. See [Backup job fails with "backup helper exited unexpectedly"](#backup-job-fails-with-backup-helper-exited-unexpectedly) and [Backup waits for the backup component to report](#backup-waits-for-the-backup-component-to-report). |
 | **Configuration problem** | There was nothing valid to back up, or the backup policy, profile, destination or device's organization changed while the job was starting. | Review the device's backup profile and policy, then run the backup again. See [No backup configuration available](#no-backup-configuration-available). |
 | **Files could not be read** | Some files were locked, in use, or not readable by the agent, or the VSS shadow copy could not be created. A partial or completed-with-errors run gets this category unless its message points to another one. | The files listed in the job details, and the VSS status. See [VSS writers in Failed state](#vss-writers-in-failed-state). |
@@ -31,7 +32,7 @@ A run that the agent stopped on purpose shows **Cancelled**, even when its statu
 
 ### Specific causes
 
-When the message says more than the category, Breeze also names a specific cause and shows its advice in place of the category's general advice. The badge keeps the category. A failure with no recognised cause keeps the category advice.
+When the message says more than the category, Breeze also names a specific cause and shows its advice in place of the category's general advice. The badge keeps the category, except for **Interrupted by an agent restart**, which replaces **Cancelled**. A failure with no recognised cause keeps the category advice.
 
 | Cause | What Breeze can tell from the message | What to do |
 |---|---|---|
@@ -42,6 +43,7 @@ When the message says more than the category, Breeze also names a specific cause
 | **Storage operation failed** | Breeze tried a storage operation several times and the destination kept answering with a server error (HTTP 5xx). | Usually temporary or a provider incompatibility. Contact support if it repeats. |
 | **Upload session ended** | The upload session expired or could not be renewed before the run finished. | Nothing. The next run continues from where this one stopped. |
 | **Backup process stopped** | The backup process on the device exited mid-run. | Commonly the device slept, restarted or shut down. Keep it awake and on during the backup window. |
+| **Interrupted by an agent restart** | The agent stopped the backup process itself because it was being updated, its service was stopped, or the device was shutting down. Shown in the **Cancelled** category. Needs a Breeze agent that reports this cause. With an older agent, the failure shows as **Agent problem** with **Backup process stopped**. | Nothing. The next run continues from where this one stopped. |
 | **Run interrupted on the device** | The run was cancelled on the device. | Commonly a restart or shutdown. |
 | **Run never started** | Breeze queued the run but the device never started it. | Usually another backup was still running or the agent was restarting. |
 | **No signal from the device** | Breeze stopped hearing from the device during the run. | Check that the device stayed online. |
@@ -53,7 +55,7 @@ Refusals from Breeze itself, such as an upload session that Breeze would not iss
 When the devices that back up to one destination fail for a reason Breeze can tie to the destination (it refused access, reached an account cap or quota, reports missing data, rejected the request time, or kept failing storage operations), Breeze treats it as one problem with the destination, not one per device:
 
 - The backup overview's attention list leads with a single critical item for the destination. It names the destination, how many of its devices are failing (for example "3 of 4"), the cause when most of the failing devices agree on it, and links to the backup profiles where you can run **Test connection**. The per-device items stay below it.
-- The users who can manage backups for that organization get one in-app notice, and the destination appears in the **Connection health** panel on **Integrations** and in the daily connection health digest (see [Connection health checks](/features/notifications/#connection-health-checks)).
+- The users who can manage backups for that organization get one in-app notice, and the destination appears in the **Connection health** panel on **Settings → Integrations** and in the daily connection health digest (see [Connection health checks](/features/notifications/#connection-health-checks)).
 
 Both decide "failing" with the same rule:
 
@@ -127,7 +129,17 @@ A backup is also stopped and marked failed if the device moves to another organi
 
 **Cause:** One backup run is limited to 24 hours, and transfer time alone can use all of it: 2.4 TB over a 30 MB/s uplink needs about 22 hours. On a destination that uses a storage session, the agent compares its observed upload rate with the time left once it has been uploading for 15 minutes, and adds the warning if the rest will not fit. A run that resumes an interrupted snapshot first re-reads every file the earlier run uploaded (and, when a new job continues the snapshot, reads the stored copy back too) to confirm it is still good. That check reports its own progress rather than transferred bytes, and it counts against the same 24 hours.
 
-**Fix:** The warning is not a failure. Let the next run continue: it picks up from the checkpoint journal, which is kept for 7 days from when the first of these runs started. A selection that needs more than 7 days of runs in total starts over. If runs keep ending before they get through the selection, split it into smaller selections or schedule the largest folders separately, so that each one can finish inside a single run.
+**Fix:** The warning is not a failure. Let the next run continue: it picks up from the checkpoint journal, which is kept for 7 days from when the first of these runs started. On a destination that uses a storage session, only a run that begins within 4.5 days of the first one can continue it. A selection that needs more time than that starts over. The job then shows **Started again from the beginning**. An interrupted backup that has no earlier restore point to build on shows **Not enough time to finish** beforehand, when it is clear that the rest does not fit. It helps to start the next run sooner (a more frequent schedule or **Run backup now**), to back up less data, to use a faster connection and to restart the device less often. If runs keep ending before they get through the selection, split it into smaller selections or schedule the largest folders separately, so that each one can finish inside a single run.
+
+---
+
+## File backup fails with `disk_full:`
+
+**Symptom:** A file backup fails with a message starting `disk_full:` that names a folder on the device and ends "nothing was published and the next run resumes".
+
+**Cause:** From agent 0.133.0 a file backup keeps its list of files in working files on the device's disk. The volume holding them filled up during the run. See [Working files on the device](/backup/incremental-backups/#working-files-on-the-device-v01330).
+
+**Fix:** Free space on the volume named in the message so the next run can reuse the checkpoint journal. If you need more room, you can change `backup_staging_dir` in the agent's `agent.yaml`. The agent looks for the journal only in the new directory, so the backup may start over. To go back to the old in-memory method on that computer, set `BREEZE_BACKUP_FILE_PASS=inmemory` in the backup helper's environment.
 
 ---
 
@@ -277,11 +289,16 @@ Breeze does not create simulated verification records or silent pending restores
 
 ## SQL Server backup chain broken
 
-**Symptom:** Differential or log backups fail with a chain continuity error.
+**Symptom:** The backup chain of a database is marked broken. Backups keep running and keep succeeding: the mark is about what they can be restored on.
 
-**Cause:** A full backup is needed to start a new chain. This happens after a database restore, a backup to a different tool, or a missed full backup.
+**Cause:** The reason stored with the chain says which of these it is:
 
-**Fix:** Run a manual **Full** backup for the affected database from the [SQL Server tab](/backup/sql-server/). Subsequent differential and log backups will chain from it.
+- `database_backup_lsn_mismatch`: a differential backup builds on a full backup that is not the one Breeze has for this chain. This happens after another tool made a full backup of the database, or when a full backup finished in SQL Server but its upload did not. Later differentials do not build on the stored full backup either, until the next full backup. Log backups are not affected: they can still be restored on top of it, as long as none is missing.
+- `missing_full_backup`: Breeze has no full backup for the chain, because none was taken yet or the stored one was deleted, so the differential and log backups cannot be restored from Breeze alone.
+
+**What happens to the stored backups:** While a chain has a full backup, that backup is kept past its retention window until the next full backup has taken its place, because the backups already taken may still need it. This is so for every chain, broken or not. After that, a full, differential, or log backup still stays as long as a stored backup that has not expired cannot be restored without it. See [How Long Backups Are Kept](/backup/sql-server/#how-long-backups-are-kept).
+
+**Fix:** Run a manual **Full** backup for the affected database from the [SQL Server tab](/backup/sql-server/). It repairs the chain, and later differential and log backups build on it. A later differential backup does not clear the mark while the chain still has the same full backup. If the full backup that the differentials build on was only late, the chain goes on from it as soon as its upload is recorded, and the mark goes away without a new one. If another tool also backs up the database, have it make copy-only full backups, which leave the chain alone.
 
 ---
 
@@ -294,7 +311,7 @@ Breeze does not create simulated verification records or silent pending restores
 **Fix:**
 1. Check available disk space at the export destination.
 2. Verify the VM state — exports work best when the VM is **Running** or **Off**.
-3. For application-consistent exports, ensure Hyper-V integration services are installed and running in the guest OS.
+3. For application-consistent exports, the guest must be quiesced. A message containing `hyperv_export_consistency` names the cause (Hyper-V itself reports "Can not create an application consistent checkpoint."): turn on the VM's **Backup** integration service (Hyper-V Volume Shadow Copy Requestor) in its Hyper-V settings and make sure its guest side runs (`vmicvss` in a Windows guest; `hv_vss_daemon` in a Linux guest, on Ubuntu from the `linux-cloud-tools` package for the running kernel). A **Saved** or **Paused** VM is refused: start or shut it down first. Otherwise choose crash-consistent for that VM.
 4. Try a **crash-consistent** export if application-consistent fails — but not for a VM that is **Off**. Known issue in v0.120.0: a crash-consistent backup of a powered-off VM fails with `failed to save VM state … Save-VM`; use **Application-consistent** for powered-off VMs.
 
 ---

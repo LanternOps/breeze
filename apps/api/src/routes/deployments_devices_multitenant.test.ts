@@ -17,7 +17,6 @@ vi.mock('../services/auditEvents', () => ({
 }));
 
 vi.mock('../services/deploymentEngine', () => ({
-  initializeDeployment: vi.fn().mockResolvedValue({ success: true, deviceCount: 5 }),
   getDeploymentProgress: vi.fn().mockResolvedValue({
     total: 5,
     pending: 3,
@@ -27,9 +26,7 @@ vi.mock('../services/deploymentEngine', () => ({
     skipped: 0
   }),
   pauseDeployment: vi.fn().mockResolvedValue(undefined),
-  resumeDeployment: vi.fn().mockResolvedValue(undefined),
-  cancelDeployment: vi.fn().mockResolvedValue(undefined),
-  incrementRetryCount: vi.fn().mockResolvedValue({ canRetry: true, retryCount: 1 })
+  cancelDeployment: vi.fn().mockResolvedValue(undefined)
 }));
 
 vi.mock('../db', () => ({
@@ -103,7 +100,6 @@ vi.mock('../middleware/auth', () => ({
 
 import { db } from '../db';
 import { authMiddleware } from '../middleware/auth';
-import { initializeDeployment, getDeploymentProgress, pauseDeployment, cancelDeployment, incrementRetryCount } from '../services/deploymentEngine';
 
 function makeDeployment(overrides: Record<string, unknown> = {}) {
   return {
@@ -296,167 +292,6 @@ describe('deployment routes', () => {
   });
 
   // ----------------------------------------------------------------
-  // POST /:id/devices/:deviceId/retry - Retry failed device
-  // ----------------------------------------------------------------
-  describe('POST /deployments/:id/devices/:deviceId/retry', () => {
-    it('should retry a failed device', async () => {
-      vi.mocked(db.select)
-        // getDeploymentWithAccess
-        .mockReturnValueOnce({
-          from: vi.fn().mockReturnValue({
-            where: vi.fn().mockReturnValue({
-              limit: vi.fn().mockResolvedValue([makeDeployment({ status: 'installing' })])
-            })
-          })
-        } as any)
-        // find deployment device
-        .mockReturnValueOnce({
-          from: vi.fn().mockReturnValue({
-            where: vi.fn().mockReturnValue({
-              limit: vi.fn().mockResolvedValue([{
-                id: 'dd-1',
-                deploymentId: DEPLOYMENT_ID_1,
-                deviceId: DEVICE_ID,
-                status: 'failed',
-                retryCount: 0,
-                maxRetries: 3
-              }])
-            })
-          })
-        } as any)
-        // fetch updated device record
-        .mockReturnValueOnce({
-          from: vi.fn().mockReturnValue({
-            leftJoin: vi.fn().mockReturnValue({
-              where: vi.fn().mockReturnValue({
-                limit: vi.fn().mockResolvedValue([{
-                  id: 'dd-1',
-                  deploymentId: DEPLOYMENT_ID_1,
-                  deviceId: DEVICE_ID,
-                  batchNumber: 1,
-                  status: 'pending',
-                  retryCount: 1,
-                  maxRetries: 3,
-                  startedAt: null,
-                  completedAt: null,
-                  result: null,
-                  hostname: 'host-1',
-                  displayName: 'Host 1'
-                }])
-              })
-            })
-          })
-        } as any);
-
-      const res = await app.request(`/deployments/${DEPLOYMENT_ID_1}/devices/${DEVICE_ID}/retry`, {
-        method: 'POST',
-        headers: { Authorization: 'Bearer token' }
-      });
-
-      expect(res.status).toBe(200);
-      const body = await res.json();
-      expect(body.data.retryCount).toBe(1);
-      expect(vi.mocked(incrementRetryCount)).toHaveBeenCalledWith(DEPLOYMENT_ID_1, DEVICE_ID);
-    });
-
-    it('should reject retrying non-failed device', async () => {
-      vi.mocked(db.select)
-        .mockReturnValueOnce({
-          from: vi.fn().mockReturnValue({
-            where: vi.fn().mockReturnValue({
-              limit: vi.fn().mockResolvedValue([makeDeployment()])
-            })
-          })
-        } as any)
-        .mockReturnValueOnce({
-          from: vi.fn().mockReturnValue({
-            where: vi.fn().mockReturnValue({
-              limit: vi.fn().mockResolvedValue([{
-                id: 'dd-1',
-                deploymentId: DEPLOYMENT_ID_1,
-                deviceId: DEVICE_ID,
-                status: 'completed',
-                retryCount: 0,
-                maxRetries: 3
-              }])
-            })
-          })
-        } as any);
-
-      const res = await app.request(`/deployments/${DEPLOYMENT_ID_1}/devices/${DEVICE_ID}/retry`, {
-        method: 'POST',
-        headers: { Authorization: 'Bearer token' }
-      });
-
-      expect(res.status).toBe(400);
-      const body = await res.json();
-      expect(body.error).toContain('Only failed devices');
-    });
-
-    it('should reject when device not in deployment', async () => {
-      vi.mocked(db.select)
-        .mockReturnValueOnce({
-          from: vi.fn().mockReturnValue({
-            where: vi.fn().mockReturnValue({
-              limit: vi.fn().mockResolvedValue([makeDeployment()])
-            })
-          })
-        } as any)
-        .mockReturnValueOnce({
-          from: vi.fn().mockReturnValue({
-            where: vi.fn().mockReturnValue({
-              limit: vi.fn().mockResolvedValue([])
-            })
-          })
-        } as any);
-
-      const res = await app.request(`/deployments/${DEPLOYMENT_ID_1}/devices/${DEVICE_ID}/retry`, {
-        method: 'POST',
-        headers: { Authorization: 'Bearer token' }
-      });
-
-      expect(res.status).toBe(404);
-      const body = await res.json();
-      expect(body.error).toContain('Device not found');
-    });
-
-    it('should reject when max retries exceeded', async () => {
-      vi.mocked(db.select)
-        .mockReturnValueOnce({
-          from: vi.fn().mockReturnValue({
-            where: vi.fn().mockReturnValue({
-              limit: vi.fn().mockResolvedValue([makeDeployment()])
-            })
-          })
-        } as any)
-        .mockReturnValueOnce({
-          from: vi.fn().mockReturnValue({
-            where: vi.fn().mockReturnValue({
-              limit: vi.fn().mockResolvedValue([{
-                id: 'dd-1',
-                deploymentId: DEPLOYMENT_ID_1,
-                deviceId: DEVICE_ID,
-                status: 'failed',
-                retryCount: 3,
-                maxRetries: 3
-              }])
-            })
-          })
-        } as any);
-      vi.mocked(incrementRetryCount).mockResolvedValueOnce({ canRetry: false, retryCount: 3 });
-
-      const res = await app.request(`/deployments/${DEPLOYMENT_ID_1}/devices/${DEVICE_ID}/retry`, {
-        method: 'POST',
-        headers: { Authorization: 'Bearer token' }
-      });
-
-      expect(res.status).toBe(400);
-      const body = await res.json();
-      expect(body.error).toContain('Maximum retry count');
-    });
-  });
-
-  // ----------------------------------------------------------------
   // Multi-tenant isolation for partner
   // ----------------------------------------------------------------
   describe('partner scope multi-tenant isolation', () => {
@@ -475,6 +310,13 @@ describe('deployment routes', () => {
     });
 
     it('should auto-select org for partner with single org', async () => {
+      // The shared ownership check in createDraftDeployment reads devices
+      // before inserting; the single org owns the listed device.
+      vi.mocked(db.select).mockReturnValueOnce({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockResolvedValue([{ id: DEVICE_ID }])
+        })
+      } as any);
       vi.mocked(db.insert).mockReturnValueOnce({
         values: vi.fn().mockReturnValue({
           returning: vi.fn().mockResolvedValue([makeDeployment()])

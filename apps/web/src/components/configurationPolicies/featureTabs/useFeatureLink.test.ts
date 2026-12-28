@@ -6,7 +6,7 @@ import { useFeatureLink } from './useFeatureLink';
 import { fetchWithAuth } from '../../../stores/auth';
 import { showToast } from '../../shared/Toast';
 import { navigateTo } from '@/lib/navigation';
-vi.mock('../../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 vi.mock('../../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 const POLICY = '10000000-0000-4000-8000-000000000009';
@@ -54,6 +54,26 @@ describe('feature Save action feedback', () => {
       type: 'error',
       message: expect.not.stringContaining('MONITOR_NOT_ATTACHABLE'),
     }));
+  });
+  it('maps a 403 FEATURE_HIDDEN to a readable sentence instead of "Not found"', async () => {
+    vi.mocked(fetchWithAuth).mockResolvedValue(
+      new Response(JSON.stringify({ error: 'Not found', code: 'FEATURE_HIDDEN' }), { status: 403 }),
+    );
+    const { result } = renderHook(() => useFeatureLink(POLICY));
+    await act(async () => { expect(await result.current.save(LINK, payload)).toBeNull(); });
+    expect(result.current.error).toBe('This option is not available on this server.');
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'error',
+      message: 'This option is not available on this server.',
+    }));
+  });
+  it('leaves other 403 codes alone', async () => {
+    vi.mocked(fetchWithAuth).mockResolvedValue(
+      new Response(JSON.stringify({ error: 'Denied', code: 'SOMETHING_ELSE' }), { status: 403 }),
+    );
+    const { result } = renderHook(() => useFeatureLink(POLICY));
+    await act(async () => { expect(await result.current.save(LINK, payload)).toBeNull(); });
+    expect(result.current.error).toBe('Denied');
   });
   it.each([
     ['TOO_MANY_RULE_SETS', /at most 20 rule sets/],
@@ -129,6 +149,17 @@ describe('shared hook stays feature-neutral', () => {
     const messages = vi.mocked(showToast).mock.calls.map(([toast]) => toast.message);
     expect(messages).toHaveLength(2);
     for (const message of messages) expect(message).not.toMatch(/monitor/i);
+  });
+  it('says what a remove and a reset to parent did', async () => {
+    vi.mocked(fetchWithAuth).mockImplementation(async () => new Response(null, { status: 204 }));
+    vi.mocked(showToast).mockClear();
+    const { result } = renderHook(() => useFeatureLink(POLICY));
+    await act(async () => { await result.current.remove(LINK); });
+    await act(async () => { await result.current.remove(LINK, { toParent: true }); });
+    expect(vi.mocked(showToast).mock.calls.map(([toast]) => toast.message)).toEqual([
+      'Removed from this policy',
+      "Reset: the parent policy's settings apply again",
+    ]);
   });
   it('toasts success on remove by default; successMessage overrides and null silences', async () => {
     vi.mocked(fetchWithAuth).mockImplementation(async () => new Response(null, { status: 204 }));

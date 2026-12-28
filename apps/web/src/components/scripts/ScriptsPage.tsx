@@ -1,10 +1,11 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useLayoutEffect, useMemo, useRef } from 'react';
 import { postScriptExecute, isGroupTarget, type ScriptExecuteResult, type ScriptRunTarget } from '@/lib/scriptExecute';
 import { useTranslation } from 'react-i18next';
 import { Plus, Download, Search, Upload, X, Loader2, Check, FileCode, ArrowRight } from 'lucide-react';
 import ScriptList, { type Script, type ScriptLanguage, type OSType } from './ScriptList';
 import { ScriptBundleExportModal, ScriptBundleImportModal } from './ScriptBundleImport';
-import ScriptExecutionModal, { type Site } from './ScriptExecutionModal';
+import ScriptExecutionModal from './ScriptExecutionModal';
+import { useRunSites } from './useRunSites';
 import ExecutionDetails from './ExecutionDetails';
 import type { ScriptExecution } from './ExecutionHistory';
 import type { ScriptParameter } from './ScriptForm';
@@ -13,8 +14,16 @@ import { usePermissions } from '@/lib/permissions';
 import { fetchAllScripts } from '@/lib/scriptsFetch';
 import { useJwtClaims } from '@/lib/authScope';
 import { useOrgStore } from '../../stores/orgStore';
+import { keepHashAcrossOrgSwitch } from '../../lib/orgSwitch';
+import { replaceUrl } from '../../lib/replaceUrl';
+import { useListSetChange } from '../shared/list/useListSetChange';
+import { SCRIPT_LEGACY_KEYS, scriptsHashAcrossOrgSwitch, withoutLibraryLink } from './scriptFilterQuery';
 import { showToast } from '../shared/Toast';
 import { PageHeader } from '../shared/PageHeader';
+import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { Dialog } from '../shared/Dialog';
+import ReadFailed from '../shared/ReadFailed';
+import { loadErrorFromStatus, loadErrorFromThrown, LoadingState, readBody, ReadRegion, StateRegion, useRead, type LoadError } from '../shared/states';
 import { cn } from '@/lib/utils';
 import { navigateTo } from '@/lib/navigation';
 import { asList } from '@/lib/asList';
@@ -25,7 +34,6 @@ import { deviceScriptsHref, scriptExecutionsHref } from '@/lib/deviceScriptsLink
 // an island that hydrates before whichever other island happens to pull i18n in
 // would otherwise render raw keys (and mismatch the SSR markup).
 import '../../lib/i18n';
-import { useStableT } from '@/lib/i18n/useStableT';
 
 type ModalMode =
   | 'closed'
@@ -50,27 +58,45 @@ type SystemScript = {
   osTypes: OSType[];
 };
 
+const NO_SCRIPTS: SystemScript[] = [];
+const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
+
+async function loadLibrary(url: string): Promise<SystemScript[]> {
+  const { data } = await readBody<{ data?: SystemScript[] }>(await fetchWithAuth(url));
+  if (!Array.isArray(data)) throw new Error('The script library came without a list');
+  return data;
+}
+
 export default function ScriptsPage() {
   const { t } = useTranslation('scripts');
   const { can } = usePermissions();
   const canWrite = can('scripts', 'write'); // UX gate; API enforces scripts.write
-  const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const [scripts, setScripts] = useState<ScriptWithDetails[]>([]);
-  const [sites, setSites] = useState<Site[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
-  const [modalMode, setModalMode] = useState<ModalMode>('closed');
+  const [error, setError] = useState<LoadError | null>(null);
+  const [modalMode, setMode] = useState<ModalMode>('closed');
+  // Counts what was asked for: a late answer to Run opens nothing over a later dialog.
+  const asked = useRef(0);
+  const setModalMode = (mode: ModalMode) => {
+    asked.current++;
+    setMode(mode);
+  };
+  const [bulkQuestion, setBulkQuestion] = useState(false);
+  const onBulkQuestion = useCallback((open: boolean) => {
+    if (open) asked.current++;
+    setBulkQuestion(open);
+  }, []);
   const [selectedScript, setSelectedScript] = useState<ScriptWithDetails | null>(null);
   const [selectedExecution, setSelectedExecution] = useState<ScriptExecution | null>(null);
-  const [submitting, setSubmitting] = useState(false);
-  const [systemScripts, setSystemScripts] = useState<SystemScript[]>([]);
-  const [loadingLibrary, setLoadingLibrary] = useState(false);
+  const sites = useRunSites(modalMode === 'execute' ? selectedScript : null);
+  const library = useRead(modalMode === 'import-library' ? '/scripts/system-library' : null, loadLibrary);
+  const systemScripts = library.data ?? NO_SCRIPTS;
   const [importingId, setImportingId] = useState<string | null>(null);
   const [duplicatingId, setDuplicatingId] = useState<string | null>(null);
   const [libraryQuery, setLibraryQuery] = useState('');
   const [libraryCategoryFilter, setLibraryCategoryFilter] = useState<string>('all');
 
-  const { organizations, currentOrgId } = useOrgStore();
+  const { organizations, currentOrgId, organizationsLoaded, error: organizationsError } = useOrgStore();
   const claims = useJwtClaims();
   const isPartner = claims.status === 'resolved' && claims.claims.scope === 'partner';
   const canManagePartnerWide = useAuthStore(s => s.user?.canManagePartnerWide ?? true);
@@ -80,71 +106,63 @@ export default function ScriptsPage() {
   const targetKey = isPartner ? importTarget : (currentOrgId ?? 'organization');
   const currentOrg = organizations.find(o => o.id === currentOrgId) ?? null;
 
+  // An answer that a newer read has overtaken is dropped.
+  const readSeq = useRef(0);
   const fetchScripts = useCallback(async (opts: { silent?: boolean } = {}) => {
+    const mine = ++readSeq.current;
     try {
-      // `silent` skips the full-page loading state for a background refetch
-      // (e.g. the list refresh after a bundle import) — flipping `loading`
-      // true unmounts the whole page body, including any open modal, which
-      // discards that modal's own state (#6005: the bundle-import success
-      // screen reset to the blank picker because its parent's own refetch
-      // tore it down mid-flight).
-      if (!opts.silent) setLoading(true);
-      setError(undefined);
+      // `silent` keeps the list on screen for a background refetch (e.g. the
+      // refresh after a bundle import, or a retry of one).
+      if (!opts.silent) {
+        setLoading(true);
+        setError(null);
+      }
       // #3301 — walk every page. A bare `/scripts` returns only the first 50,
       // and this page has no pagination controls, so script 51+ was simply
       // unreachable here.
       const { data } = await fetchAllScripts<ScriptWithDetails>();
+      if (mine !== readSeq.current) return;
       setScripts(data);
+      setError(null);
+      setLoading(false);
     } catch (err) {
       // fetchAllScripts throws the failed Response (not an Error), so the 401
       // redirect has to be checked on that shape — an `instanceof Error` test
       // alone would drop the logout and show a generic message instead.
-      if (err instanceof Response) {
-        if (err.status === 401) {
-          void navigateTo('/login', { replace: true });
-          return;
-        }
-        if (!opts.silent) setError(stableT('scriptsPage.errors.fetch'));
+      if (err instanceof Response && err.status === 401) {
+        void navigateTo('/login', { replace: true });
         return;
       }
-      // A silent (background) refetch must not swap the page for the error
-      // branch either — that would unmount the open import modal (#6005).
-      if (!opts.silent) setError(err instanceof Error ? err.message : stableT('scriptsPage.errors.generic'));
-    } finally {
-      if (!opts.silent) setLoading(false);
-    }
-  }, [stableT]);
-
-  const fetchSites = useCallback(async () => {
-    try {
-      const response = await fetchWithAuth('/orgs/sites');
-      if (response.ok) {
-        const data = await response.json();
-        setSites(asList(data, 'sites'));
-      }
-    } catch {
-      // Silently fail - sites will be empty
+      const failure = err instanceof Response
+        ? loadErrorFromStatus(err.status, await err.json().catch(() => null))
+        : loadErrorFromThrown(err);
+      if (mine !== readSeq.current || !failure) return;
+      // The list on screen stays under a notice, unless the person may no longer see it.
+      if (failure.kind === 'forbidden') setScripts([]);
+      setError(failure);
+      setLoading(false); // not for an ended session: the auth redirect follows, and "none" would be untrue
     }
   }, []);
 
   useEffect(() => {
     fetchScripts();
-    fetchSites();
-  }, [fetchScripts, fetchSites]);
+  }, [fetchScripts]);
 
   const handleRun = async (script: Script) => {
+    const mine = ++asked.current;
     // Fetch full script details including parameters
+    let details: ScriptWithDetails = script;
     try {
       const response = await fetchWithAuth(`/scripts/${script.id}`);
       if (response.ok) {
         const data = await response.json();
-        setSelectedScript(data.script ?? data);
-      } else {
-        setSelectedScript(script);
+        details = data.script ?? data;
       }
     } catch {
-      setSelectedScript(script);
+      // The dialog opens with what the list knows.
     }
+    if (mine !== asked.current) return;
+    setSelectedScript(details);
     setModalMode('execute');
   };
 
@@ -183,6 +201,11 @@ export default function ScriptsPage() {
     setSelectedScript(null);
     setSelectedExecution(null);
   };
+  // A question, and a Run still on its way, are about a row of the list as it was.
+  useListSetChange(() => {
+    asked.current++;
+    if (modalMode === 'delete') handleCloseModal();
+  }, { legacyKeys: SCRIPT_LEGACY_KEYS });
 
   const handleExecute = async (
     scriptId: string,
@@ -240,40 +263,55 @@ export default function ScriptsPage() {
     setTimeout(async () => {
       if (cancelled) return;
       try {
-        const response = await fetchWithAuth(`/scripts/${scriptToDelete.id}`, {
-          method: 'DELETE'
+        await runAction({
+          request: () => fetchWithAuth(`/scripts/${scriptToDelete.id}`, { method: 'DELETE' }),
+          errorFallback: t('scriptsPage.errors.delete'),
+          successMessage: t('scriptsPage.toast.deleted', { name: scriptToDelete.name }),
+          onUnauthorized: () => void navigateTo('/login', { replace: true }),
         });
-
-        if (!response.ok) {
-          throw new Error(t('scriptsPage.errors.delete'));
-        }
-
-        showToast({ type: 'success', message: t('scriptsPage.toast.deleted', { name: scriptToDelete.name }) });
-        await fetchScripts();
+        await fetchScripts({ silent: true });
       } catch (err) {
-        showToast({ type: 'error', message: err instanceof Error ? err.message : t('scriptsPage.errors.deleteTryAgain') });
+        handleActionError(err, t('scriptsPage.errors.deleteTryAgain'));
       }
     }, 5000);
   };
 
-  const handleOpenLibrary = async () => {
+  const handleOpenLibrary = () => {
     setImportTarget(currentOrgId ?? (isPartner && canManagePartnerWide ? 'partner' : organizations.length === 1 ? organizations[0].id : ''));
     setModalMode('import-library');
     setLibraryQuery('');
     setLibraryCategoryFilter('all');
-    setLoadingLibrary(true);
-    try {
-      const response = await fetchWithAuth('/scripts/system-library');
-      if (response.ok) {
-        const data = await response.json();
-        setSystemScripts(data.data ?? []);
-      }
-    } catch {
-      // handled inline
-    } finally {
-      setLoadingLibrary(false);
-    }
   };
+
+  useEffect(() => keepHashAcrossOrgSwitch(() => scriptsHashAcrossOrgSwitch(window.location.hash)), []);
+
+  // `#origin=system` is an old link to the built-in scripts, which are in the library and not in the list.
+  const [libraryAsked, setLibraryAsked] = useState(false);
+  // The list tidies the address as it opens, so it waits until the page has read it.
+  const [linkRead, setLinkRead] = useState(false);
+  useIsomorphicLayoutEffect(() => {
+    const take = (followed: string) => {
+      if (withoutLibraryLink(followed) === null) return;
+      const rest = withoutLibraryLink(window.location.hash);
+      if (rest !== null) replaceUrl(window.location.pathname + window.location.search + rest);
+      setLibraryAsked(true);
+    };
+    take(window.location.hash);
+    setLinkRead(true);
+    // The link as it was followed: the list can have rewritten the address before this is called.
+    const onHashChange = ({ newURL }: HashChangeEvent) => take(newURL ? new URL(newURL).hash : window.location.hash);
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+  // The library opens on the target to import into, so it waits until that is known, and for an open dialog or question.
+  const targetKnown = claims.status === 'resolved' && (currentOrgId !== null || organizationsLoaded || organizationsError !== null);
+  useEffect(() => {
+    if (!libraryAsked) return;
+    if (modalMode === 'import-library') setLibraryAsked(false); // open already
+    if (!targetKnown || modalMode !== 'closed' || bulkQuestion) return;
+    setLibraryAsked(false);
+    handleOpenLibrary();
+  }, [libraryAsked, targetKnown, modalMode, bulkQuestion]);
 
   const handleImport = async (systemScript: SystemScript) => {
     if (isPartner && !importTarget) return;
@@ -323,32 +361,6 @@ export default function ScriptsPage() {
     const cats = new Set(systemScripts.map(s => s.category));
     return Array.from(cats).sort();
   }, [systemScripts]);
-
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center py-12">
-        <div className="text-center">
-          <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent mx-auto" />
-          <p className="mt-4 text-sm text-muted-foreground">{t('scriptsPage.loading')}</p>
-        </div>
-      </div>
-    );
-  }
-
-  if (error && scripts.length === 0) {
-    return (
-      <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
-        <p className="text-sm text-destructive">{error}</p>
-        <button
-          type="button"
-          onClick={() => void fetchScripts()}
-          className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
-        >
-          {t('common:actions.retry')}
-        </button>
-      </div>
-    );
-  }
 
   return (
     <div className="space-y-6" data-testid="scripts-page">
@@ -402,13 +414,19 @@ export default function ScriptsPage() {
         }
       />
 
-      {error && (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-          {error}
-        </div>
+      <StateRegion label={t('scriptsPage.title')} className="space-y-6">
+      {error && scripts.length > 0 && (
+        <ReadFailed
+          variant="warning"
+          message={t('scriptsPage.errors.fetch')}
+          onRetry={() => fetchScripts({ silent: true })}
+          testId="scripts-stale"
+        />
       )}
 
-      {scripts.length === 0 ? (
+      {!linkRead ? (
+        <LoadingState layout="rows" label={t('scriptsPage.loading')} testId="scripts-loading" />
+      ) : !loading && !error && scripts.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-16 text-center">
           <div className="rounded-full bg-primary/10 p-4 mb-4">
             <FileCode className="h-8 w-8 text-primary" />
@@ -427,14 +445,22 @@ export default function ScriptsPage() {
       ) : (
         <ScriptList
           scripts={scripts}
-          onRun={handleRun}
+          onRun={can('scripts', 'execute') ? handleRun : undefined}
           onEdit={handleEdit}
           onDuplicate={(script) => void handleDuplicate(script)}
           onDelete={handleDelete}
-          onOpenLibrary={() => void handleOpenLibrary()}
+          onOpenLibrary={canWrite ? handleOpenLibrary : undefined}
+          onQuestion={onBulkQuestion}
+          onChanged={() => void fetchScripts({ silent: true })}
           organizations={organizations}
+          loading={loading}
+          // Scripts on screen stay, under the notice above. The state's own title says what failed;
+          // the server's text for a fault ("Internal Server Error") adds nothing to it.
+          error={error && scripts.length === 0 ? { ...error, message: error.retryable ? undefined : error.message } : null}
+          onRetry={() => void fetchScripts()}
         />
       )}
+      </StateRegion>
 
       {/* Execute Modal */}
       {modalMode === 'execute' && selectedScript && (
@@ -456,36 +482,17 @@ export default function ScriptsPage() {
         />
       )}
 
-      {/* Delete Confirmation Modal */}
-      {modalMode === 'delete' && selectedScript && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 px-4 py-8">
-          <div className="w-full max-w-md rounded-lg border bg-card p-6 shadow-xs">
-            <h2 className="text-lg font-semibold">{t('scriptsPage.deleteDialog.title')}</h2>
-            <p className="mt-2 text-sm text-muted-foreground">
-              {t('scriptsPage.deleteDialog.confirmPrefix')}{' '}
-              <span className="font-medium">{selectedScript.name}</span>?{' '}
-              {t('scriptsPage.deleteDialog.confirmSuffix')}
-            </p>
-            <div className="mt-6 flex justify-end gap-3">
-              <button
-                type="button"
-                onClick={handleCloseModal}
-                className="h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground transition hover:text-foreground"
-              >
-                {t('common:actions.cancel')}
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmDelete}
-                disabled={submitting}
-                className="inline-flex h-10 items-center justify-center rounded-md bg-destructive px-4 text-sm font-medium text-destructive-foreground transition hover:bg-destructive/90 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {submitting ? t('scriptsPage.actions.deleting') : t('common:actions.delete')}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Delete confirmation (the delete itself waits out an undo window) */}
+      <ConfirmDialog
+        open={modalMode === 'delete' && selectedScript !== null}
+        onClose={handleCloseModal}
+        onConfirm={handleConfirmDelete}
+        title={t('scriptsPage.deleteDialog.title')}
+        message={`${t('scriptsPage.deleteDialog.confirmPrefix')} ${selectedScript?.name ?? ''}? ${t('scriptsPage.deleteDialog.confirmSuffix')}`}
+        confirmLabel={t('common:actions.delete')}
+        confirmTestId="script-delete-confirm"
+        dialogTestId="script-delete-dialog"
+      />
 
       {/* Bundle export/import (#3245) */}
       {modalMode === 'bundle-export' && (
@@ -501,16 +508,17 @@ export default function ScriptsPage() {
 
       {/* Import from Library Modal */}
       {modalMode === 'import-library' && (
-        <div data-testid="scripts-library-dialog" className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 px-4 py-8">
-          <div className="w-full max-w-2xl max-h-[80vh] overflow-hidden rounded-lg border bg-card shadow-lg flex flex-col">
+        <Dialog open onClose={handleCloseModal} title={t('scriptsPage.library.title')} labelledBy="scripts-library-title" maxWidth="2xl">
+          <div data-testid="scripts-library-dialog" className="flex max-h-[80vh] flex-col overflow-hidden rounded-lg">
             <div className="flex items-center justify-between border-b px-6 py-4">
               <div>
-                <h2 className="text-lg font-semibold">{t('scriptsPage.library.title')}</h2>
-                <p className="text-sm text-muted-foreground">{t('scriptsPage.library.description')}</p>
+                <h2 id="scripts-library-title" className="text-lg font-semibold">{t('scriptsPage.library.title')}</h2>
+                {canWrite && <p className="text-sm text-muted-foreground">{t('scriptsPage.library.description')}</p>}
               </div>
               <button
                 type="button"
                 onClick={handleCloseModal}
+                aria-label={t('common:actions.close')}
                 data-testid="scripts-library-close"
                 className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted"
               >
@@ -518,7 +526,7 @@ export default function ScriptsPage() {
               </button>
             </div>
 
-            {isPartner && (
+            {canWrite && isPartner && (
               <div className="space-y-2 border-b px-6 py-3">
                 <label htmlFor="scripts-library-target" className="block text-sm font-medium">
                   {t('scriptsPage.library.target')}
@@ -572,11 +580,14 @@ export default function ScriptsPage() {
             </div>
 
             <div className="flex-1 overflow-y-auto p-4">
-              {loadingLibrary ? (
-                <div className="flex items-center justify-center py-12">
-                  <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-                </div>
-              ) : filteredSystemScripts.length === 0 ? (
+              <ReadRegion
+                read={library}
+                label={t('scriptsPage.library.title')}
+                errorTitle={t('scriptsPage.library.loadFailed')}
+                layout="block"
+                testId="scripts-library"
+              >
+              {() => (filteredSystemScripts.length === 0 ? (
                 <div className="py-12 text-center text-sm text-muted-foreground">
                   {systemScripts.length === 0 ? t('scriptsPage.library.empty') : t('scriptsPage.library.noMatches')}
                 </div>
@@ -618,7 +629,7 @@ export default function ScriptsPage() {
                             <Check className="h-4 w-4" />
                             {t('scriptsPage.library.imported')}
                           </span>
-                        ) : (
+                        ) : canWrite && (
                           <button
                             type="button"
                             data-testid={`scripts-library-import-${script.id}`}
@@ -638,12 +649,13 @@ export default function ScriptsPage() {
                     );
                   })}
                 </div>
-              )}
+              ))}
+              </ReadRegion>
             </div>
 
             <div className="flex items-center justify-between border-t px-6 py-4">
               <p className="text-sm text-muted-foreground">
-                {t('scriptsPage.library.availableCount', { count: filteredSystemScripts.length })}
+                {library.data && t('scriptsPage.library.availableCount', { count: filteredSystemScripts.length })}
               </p>
               <button
                 type="button"
@@ -654,7 +666,7 @@ export default function ScriptsPage() {
               </button>
             </div>
           </div>
-        </div>
+        </Dialog>
       )}
     </div>
   );

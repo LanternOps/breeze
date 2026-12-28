@@ -31,6 +31,16 @@
  * assignment rows (`GET /:id/assignments`, the AI `get_configuration_policy`),
  * so the readers cannot drift apart. `assignmentCount`-style totals stay
  * unfiltered on purpose (plan D2); this only decides which rows are returned.
+ *
+ * One stated exception: the policies that apply to a site
+ * (`GET /orgs/sites/:id/applied-policies`, `siteAppliedPolicies.ts`, #14513 D6).
+ * It starts from a site the caller may open, not from a policy, and returns the
+ * partner, organization and device group assignments that reach that site's
+ * devices, also to a caller limited to sites, because those policies govern the
+ * devices the caller works with. It returns the policy's name, the level, the
+ * feature types and a count of devices at that site. It never returns a target
+ * id other than that of a group the caller may name, a policy's other targets,
+ * or its settings. The policy itself must still pass `policyReadCondition`.
  */
 import { inArray } from 'drizzle-orm';
 import { db } from '../db';

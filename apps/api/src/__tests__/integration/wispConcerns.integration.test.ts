@@ -41,6 +41,7 @@ import {
   recordNudge,
   resolveConcern,
   snoozeConcern,
+  stampConcernsAssessed,
   updateConcern,
   upsertConcern,
 } from '../../services/wisp/concerns';
@@ -309,6 +310,23 @@ describe('upsertConcern', () => {
     expect(await concernById(c.id)).toMatchObject({ status: 'snoozed', severity: 'high' });
   });
 
+  it('stampConcernsAssessed stamps live concerns without moving updated_at, and skips closed ones (#12948)', async () => {
+    const f = await seed();
+    const open = await upsertConcern(input(f, f.orgA, { subject: { kind: 'ticket', id: randomUUID() } }));
+    const snoozed = await upsertConcern(input(f, f.orgA, { subject: { kind: 'ticket', id: randomUUID() } }));
+    await snoozeConcern(snoozed.id, { grantId: f.grant, userId: f.user }, new Date(Date.now() + 86_400_000));
+    const resolved = await upsertConcern(input(f, f.orgA, { subject: { kind: 'ticket', id: randomUUID() } }));
+    await resolveConcern(resolved.id, { userId: f.user }, 'fixed');
+    const ids = [open.id, snoozed.id, resolved.id];
+    const before = await Promise.all(ids.map(concernById));
+    const runId = randomUUID();
+    await stampConcernsAssessed(ids, runId);
+    const after = await Promise.all(ids.map(concernById));
+    expect(after.map((r) => r.lastAssessedRunId)).toEqual([runId, runId, before[2]!.lastAssessedRunId]);
+    expect(after.map((r) => r.updatedAt.getTime())).toEqual(before.map((r) => r.updatedAt.getTime()));
+    await expect(stampConcernsAssessed([], runId)).resolves.toBeUndefined();
+  });
+
   it('resolve then upsert → a new row', async () => {
     const f = await seed();
     const i = input(f, f.orgA);
@@ -503,8 +521,12 @@ describe('resolveConcern with a live grant', () => {
 // #12945 (wave map C8): a concern reads its linked proposal's state from the
 // real action_intents row; the approval link is set only while it is pending.
 describe('a concern reads its proposal state (#12945)', () => {
-  /** An agent-originated intent in `orgId`, moved to `status` when not pending. */
-  async function intentIn(partnerId: string, orgId: string, userId: string, status: 'pending_approval' | 'rejected') {
+  /**
+   * An agent-originated intent in `orgId`, moved to `status` when not pending.
+   * `request`: a pending one also gets `userId`'s live approval request (W03b,
+   * D11: review is offered only while a person's request is live).
+   */
+  async function intentIn(partnerId: string, orgId: string, userId: string, status: 'pending_approval' | 'rejected', o: { request?: boolean } = {}) {
     // One agent per (org, kind): reuse the org's triage agent when it exists.
     const agentId = await asSystem(async () => {
       const [existing] = await db.select({ id: aiAgents.id }).from(aiAgents)
@@ -520,6 +542,13 @@ describe('a concern reads its proposal state (#12945)', () => {
       return run!.id;
     });
     const id = await insertAgentIntent(orgId, partnerId, agentId, runId);
+    if (o.request && status === 'pending_approval') {
+      await asSystem(() => db.insert(approvalRequests).values({
+        userId, intentId: id, requestingClientLabel: 'Triage', actionLabel: 'Disable the mailbox of user@example.com',
+        actionToolName: 'm365.mailbox.disable', riskTier: 'high', riskSummary: 'User loses mailbox access immediately',
+        expiresAt: new Date(Date.now() + 3_600_000),
+      }));
+    }
     if (status !== 'pending_approval') {
       await asSystem(() => db.update(actionIntents)
         .set({ status, decidedAt: new Date(), decidedByUserId: userId })
@@ -530,9 +559,9 @@ describe('a concern reads its proposal state (#12945)', () => {
 
   it('a rejected intent reports no approval link and a declined proposal; a pending one keeps its link; another org\'s is never shown', async () => {
     const f = await seed();
-    const pending = await intentIn(f.partner, f.orgA, f.user, 'pending_approval');
+    const pending = await intentIn(f.partner, f.orgA, f.user, 'pending_approval', { request: true });
     const rejected = await intentIn(f.partner, f.orgA, f.user, 'rejected');
-    const foreign = await intentIn(f.partner, f.orgB, f.user, 'pending_approval');
+    const foreign = await intentIn(f.partner, f.orgB, f.user, 'pending_approval', { request: true });
     const cP = await upsertConcern(input(f, f.orgA, { evidence: { approvalIntentId: pending } }));
     const cR = await upsertConcern(input(f, f.orgA, { evidence: { approvalIntentId: rejected } }));
     const cF = await upsertConcern(input(f, f.orgA, { evidence: { approvalIntentId: foreign } }));
@@ -635,7 +664,7 @@ describe('a concern reads its proposal state (#12945)', () => {
       return g!.id;
     });
 
-    const pending = await intentIn(partner.id, org.id, grantor.id, 'pending_approval');
+    const pending = await intentIn(partner.id, org.id, grantor.id, 'pending_approval', { request: true });
     const rejected = await intentIn(partner.id, org.id, grantor.id, 'rejected');
     // MEDIUM and LOW: neither needs you by severity alone, only by a waiting approval.
     const waiting = await upsertConcern({

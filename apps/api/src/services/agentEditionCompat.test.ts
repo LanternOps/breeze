@@ -284,6 +284,9 @@ describe('agent-binary update command types are only named at known sites (#4093
     // device's macOS floor, at dispatch (commandQueue) and claim time
     // (commandClaimEligibility). It never builds, inserts or dispatches one.
     'apps/api/src/services/agentOsFloorCommands.ts',
+    // #14621: the reconcile policy registry lists every command type to
+    // classify it (these are `leave`). It never builds or dispatches one.
+    'apps/api/src/services/commandReconcilePolicy.ts',
   ]);
 
   function walk(dir: string, out: string[] = []): string[] {

@@ -1,11 +1,12 @@
 import { createHash } from 'crypto';
 import { db } from '../db';
-import { organizations, partners } from '../db/schema';
+import { devices, organizations, partners } from '../db/schema';
 import { readWithPartnerAxisVisibility } from '../db/partnerAxisRead';
 import { eq } from 'drizzle-orm';
 import { decryptForColumn } from './secretCrypto';
 import { captureException } from './sentry';
 import { safeFetch, SsrfBlockedError, ResponseTooLargeError } from './urlSafety';
+import { readResponseTextPrefix } from './httpFailureMessage';
 
 // The destination type and its pure resolver live in a dependency-free module
 // so settings code (effectiveSettings, the partner inheritance bindings) can ask
@@ -23,6 +24,9 @@ import {
  * small.
  */
 export const LOG_FORWARDING_MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
+
+/** Most of a refusal body read for the log line; the rest is cancelled unread. */
+const REFUSAL_BODY_PREFIX_BYTES = 4 * 1024;
 
 export {
   resolveForwardingDestination,
@@ -75,6 +79,25 @@ export async function getOrgForwardingConfig(orgId: string): Promise<LogForwardi
     elasticsearchApiKey: decryptForColumn(table, 'settings', config.elasticsearchApiKey) ?? undefined,
     elasticsearchPassword: decryptForColumn(table, 'settings', config.elasticsearchPassword) ?? undefined,
   };
+}
+
+/**
+ * The destination for one device's events, or null when that device is not in
+ * `orgId` (or no longer exists). A forwarding job names its org and device;
+ * the org's external log store receives a device's events only while the
+ * device belongs to that org, whoever wrote the job.
+ */
+export async function getDeviceForwardingConfig(orgId: string, deviceId: string): Promise<LogForwardingConfig | null> {
+  const [device] = await db
+    .select({ orgId: devices.orgId })
+    .from(devices)
+    .where(eq(devices.id, deviceId))
+    .limit(1);
+  if (!device || device.orgId !== orgId) {
+    console.warn(`[logForwarding] Not forwarding: device ${deviceId} is not in org ${orgId}`);
+    return null;
+  }
+  return getOrgForwardingConfig(orgId);
 }
 
 // ES/OpenSearch index names must be lowercase and may not contain
@@ -168,6 +191,10 @@ export async function bulkIndexToEndpoint(
       body: buildBulkBody(indexName, events),
       timeoutMs: 30_000,
       maxBytes: LOG_FORWARDING_MAX_RESPONSE_BYTES,
+      // A live body: a refusal is read only up to its prefix and the socket
+      // is dropped there. `maxBytes` still bounds a success reply, but as a
+      // stream error from the body read below, not as a rejected fetch.
+      streamResponse: true,
     });
   } catch (err) {
     if (err instanceof SsrfBlockedError) {
@@ -191,7 +218,9 @@ export async function bulkIndexToEndpoint(
   }
 
   if (!response.ok) {
-    const detail = await response.text().catch(() => '');
+    const detail = await readResponseTextPrefix(response, REFUSAL_BODY_PREFIX_BYTES)
+      .then((prefix) => prefix.text)
+      .catch(() => '');
     const message = `[logForwarding] Bulk request failed: HTTP ${response.status}${orgSuffix} ${detail.slice(0, 200)}`;
     if (isRetryableStatus(response.status)) {
       throw new Error(message);
@@ -208,7 +237,18 @@ export async function bulkIndexToEndpoint(
   let result: { errors?: boolean; items?: Array<{ index?: { status?: number; error?: unknown } }> };
   try {
     result = await response.json();
-  } catch {
+  } catch (err) {
+    if (err instanceof ResponseTooLargeError) {
+      // Same outcome as an over-size reply caught at the fetch: terminal.
+      console.error(`[logForwarding] Bulk reply exceeded ${LOG_FORWARDING_MAX_RESPONSE_BYTES} bytes${orgSuffix}; dropping batch`);
+      captureException(err);
+      return { indexed: 0, errors: events.length };
+    }
+    if (!(err instanceof SyntaxError)) {
+      // The body read itself failed (reset, timeout, deadline): transient,
+      // as a transport failure before the reply is. The worker retries.
+      throw err;
+    }
     // 2xx but unparseable body (e.g. a proxy ack page). The server reported
     // success, so assume indexed — but surface it so a misbehaving proxy in
     // front of the sink is visible rather than silently masking dropped logs.

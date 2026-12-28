@@ -123,6 +123,7 @@ import {
 } from './metrics';
 import {
   recordAgentEnrollment,
+  recordAuthRateLimited,
   recordCommandDispatch,
   recordFailedLogin,
 } from '../services/anomalyMetrics';
@@ -731,6 +732,26 @@ describe('metrics routes', () => {
       { timestamp: '2026-06-18T00:00:00.000Z', cpu: 21, memory: 76 },
     ]);
     expect(selectMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('sends null for the one of processor and memory that a day has no measurement of', async () => {
+    const { db } = await import('../db');
+    const selectMock = vi.mocked(db.select);
+    mockRollupTrendRows(selectMock, [
+      { bucket: new Date('2026-06-17T00:00:00.000Z'), metricName: 'ram_percent', value: 66.6 },
+      { bucket: new Date('2026-06-18T00:00:00.000Z'), metricName: 'cpu_percent', value: 0 },
+      { bucket: new Date('2026-06-18T00:00:00.000Z'), metricName: 'ram_percent', value: null },
+    ]);
+    const rollups = await app.request('/trends?range=7d', { headers: { Authorization: 'Bearer token' } });
+    expect(await rollups.json()).toEqual([
+      { timestamp: '2026-06-17T00:00:00.000Z', cpu: null, memory: 67 },
+      { timestamp: '2026-06-18T00:00:00.000Z', cpu: 0, memory: null },
+    ]);
+
+    mockRollupTrendRows(selectMock, []);
+    mockRawTrendRows(selectMock, [{ bucket: '2026-06-18T00:00:00.000Z', cpu: null, memory: 75.8 }]);
+    const raw = await app.request('/trends?range=7d', { headers: { Authorization: 'Bearer token' } });
+    expect(await raw.json()).toEqual([{ timestamp: '2026-06-18T00:00:00.000Z', cpu: null, memory: 76 }]);
   });
 
   it('normalises the raw fallback bucket to ISO UTC, matching the rollup path (#11284)', async () => {
@@ -1588,6 +1609,31 @@ describe('metrics routes', () => {
     ).toBe(true);
   });
 
+  it('counts limited sign-up and verify-email requests apart from failed logins', async () => {
+    recordAuthRateLimited('signup');
+    recordAuthRateLimited('verify_email');
+    recordAuthRateLimited('verify_email');
+
+    const res = await app.request('/metrics', {
+      headers: { Authorization: 'Bearer token' }
+    });
+    const body = await res.text();
+
+    expect(getMetricLine(body, 'breeze_auth_rate_limited_total', { route: 'signup' })?.endsWith(' 1')).toBe(true);
+    expect(getMetricLine(body, 'breeze_auth_rate_limited_total', { route: 'verify_email' })?.endsWith(' 2')).toBe(true);
+    expect(body).not.toMatch(/breeze_failed_logins_total\{[^}]*reason="rate_limited_(signup|verify_email)"/);
+  });
+
+  it('the limited-request counter starts at zero for each route', async () => {
+    const res = await app.request('/metrics', {
+      headers: { Authorization: 'Bearer token' }
+    });
+    const body = await res.text();
+
+    expect(getMetricLine(body, 'breeze_auth_rate_limited_total', { route: 'signup' })?.endsWith(' 0')).toBe(true);
+    expect(getMetricLine(body, 'breeze_auth_rate_limited_total', { route: 'verify_email' })?.endsWith(' 0')).toBe(true);
+  });
+
   it('redacts the tenant label on anomaly counters in production', async () => {
     const prevNodeEnv = process.env.NODE_ENV;
     process.env.NODE_ENV = 'production';
@@ -1652,7 +1698,7 @@ describe('metrics routes', () => {
 
       expect(res.status).toBe(200);
       const body = await res.json();
-      expect(body.data.devices).toEqual({ total: 1, online: 1, offline: 0, pending: 0 });
+      expect(body.data.devices).toEqual({ total: 1, online: 1, offline: 0, pending: 0, byStatus: { online: 1 } });
       expect(body.data.remoteSessions).toBe(1);
       expect(body.data.sessions).toBe(2);
       expect(body.data.business_metrics).toEqual({
@@ -1683,7 +1729,7 @@ describe('metrics routes', () => {
           uptime: 0,
           remoteSessions: 0,
           sessions: 0,
-          devices: { total: 0, online: 0, offline: 0, pending: 0 },
+          devices: { total: 0, online: 0, offline: 0, pending: 0, byStatus: {} },
           business_metrics: {
             devices_total: 0,
             devices_active: 0,
@@ -1736,7 +1782,7 @@ describe('metrics routes', () => {
 
       expect(res.status).toBe(200);
       const body = await res.json();
-      expect(body.data.devices).toEqual({ total: 3, online: 2, offline: 1, pending: 0 });
+      expect(body.data.devices).toEqual({ total: 3, online: 2, offline: 1, pending: 0, byStatus: { online: 2, offline: 1 } });
       expect(body.data.remoteSessions).toBe(3);
       expect(body.data.sessions).toBe(4);
 
@@ -1966,12 +2012,25 @@ describe('backup storage-session and helper-capability metrics', () => {
     return data.values.map((v) => ({ labels: v.labels as Record<string, string | number>, value: v.value }));
   }
 
+  it('counts GC units once with only bounded labels in the combined API and worker process', async () => {
+    const { recordBackupGcUnit } = await import('../services/backupMetrics');
+    recordBackupGcUnit('blocked', 'manifest_unreadable');
+    recordBackupGcUnit('swept', 'none');
+    const series = await seriesOf('breeze_backup_gc_units_total');
+    expect(series.filter(s => s.value > 0)).toEqual(expect.arrayContaining([
+      { labels: { outcome: 'blocked', reason: 'manifest_unreadable' }, value: 1 },
+      { labels: { outcome: 'swept', reason: 'none' }, value: 1 },
+    ]));
+  });
+
   it('counts storage-session calls, resolved objects and mints without per-session or per-device labels', async () => {
     const {
       recordStorageSessionCall,
       recordStorageSessionObjects,
       recordStorageSessionMint,
     } = await import('../services/backupMetrics');
+    recordStorageSessionCall('snapshot_write', 'head', 200);
+    recordStorageSessionObjects('snapshot_write', 'HEAD', 2);
     recordStorageSessionCall('snapshot_read', 'resolve', 200);
     recordStorageSessionCall('snapshot_read', 'renew', 410);
     recordStorageSessionObjects('snapshot_read', 'GET', 7);
@@ -1980,13 +2039,17 @@ describe('backup storage-session and helper-capability metrics', () => {
 
     const calls = await seriesOf('breeze_backup_storage_session_calls_total');
     expect(calls).toEqual(expect.arrayContaining([
+      { labels: { scope: 'snapshot_write', op: 'head', status: '200' }, value: 1 },
       { labels: { scope: 'snapshot_read', op: 'resolve', status: '200' }, value: 1 },
       { labels: { scope: 'snapshot_read', op: 'renew', status: '410' }, value: 1 },
     ]));
     for (const s of calls) expect(Object.keys(s.labels).sort()).toEqual(['op', 'scope', 'status']);
 
     const objects = await seriesOf('breeze_backup_storage_session_objects_total');
-    expect(objects).toEqual([{ labels: { scope: 'snapshot_read', method: 'GET' }, value: 7 }]);
+    expect(objects).toEqual([
+      { labels: { scope: 'snapshot_write', method: 'HEAD' }, value: 2 },
+      { labels: { scope: 'snapshot_read', method: 'GET' }, value: 7 },
+    ]);
 
     const mints = await seriesOf('breeze_backup_storage_session_mint_total');
     expect(mints).toEqual(expect.arrayContaining([
@@ -2038,6 +2101,29 @@ describe('backup storage-session and helper-capability metrics', () => {
       { labels: { event: 'hydration', outcome: 'manifest_missing' }, value: 1 },
     ]));
     for (const s of series) expect(Object.keys(s.labels).sort()).toEqual(['event', 'outcome']);
+  });
+
+  it('counts snapshot index publishes by format and observes the delta ratio without ids (#12741)', async () => {
+    const { recordSnapshotFileIndex, recordSnapshotIndexDeltaRatio } = await import('../services/backupMetrics');
+    recordSnapshotFileIndex('publish', 'rows', 300);
+    recordSnapshotFileIndex('publish', 'delta', 7);
+    recordSnapshotFileIndex('publish', 'delta', 3);
+    recordSnapshotFileIndex('publish', 'checkpoint', 300);
+    recordSnapshotIndexDeltaRatio(0.01);
+    recordSnapshotIndexDeltaRatio(0.04);
+
+    const series = await seriesOf('breeze_backup_snapshot_file_index_total');
+    expect(series).toEqual(expect.arrayContaining([
+      { labels: { event: 'publish', outcome: 'rows' }, value: 300 },
+      { labels: { event: 'publish', outcome: 'delta' }, value: 10 },
+      { labels: { event: 'publish', outcome: 'checkpoint' }, value: 300 },
+    ]));
+
+    const ratio = await seriesOf('breeze_backup_snapshot_index_delta_ratio');
+    // The bucket bound is the only label: a ratio carries no org, device or snapshot.
+    for (const v of ratio) expect(Object.keys(v.labels).filter((k) => k !== 'le')).toEqual([]);
+    expect(ratio.find((v) => v.labels.le === 0.01)?.value).toBe(1);
+    expect(ratio.find((v) => v.labels.le === 0.05)?.value).toBe(2);
   });
 
   it('counts restore integrity expectations by command type, status and reason', async () => {

@@ -8,6 +8,7 @@ const state = vi.hoisted(() => ({
   ceilingSource: 'both' as 'both' | 'auth-only' | 'permissions-only',
 }));
 const listBackupVerificationsMock = vi.hoisted(() => vi.fn<(...args: unknown[]) => Promise<Record<string, unknown>[]>>(async () => []));
+const countBackupVerificationsMock = vi.hoisted(() => vi.fn<(...args: unknown[]) => Promise<number>>(async () => 0));
 const listRecoveryReadinessMock = vi.hoisted(() => vi.fn<(...args: unknown[]) => Promise<Record<string, unknown>[]>>(async () => []));
 const getBackupHealthSummaryMock = vi.hoisted(() => vi.fn<(...args: unknown[]) => Promise<Record<string, unknown>>>(async () => ({
   verification: { total: 0, passedLast24h: 0, failedLast24h: 0, partialLast24h: 0, coveragePercent: 100 },
@@ -47,12 +48,27 @@ vi.mock('./helpers', () => ({
   resolveScopedOrgId: (auth: { orgId?: string }) => auth.orgId,
   toDateOrNull: () => null,
 }));
-vi.mock('./verificationService', () => ({
+vi.mock('./verificationService', () => {
+  class BackupVerificationDispatchError extends Error {
+    statusCode: number;
+    constructor(message: string, statusCode: number) {
+      super(message);
+      this.statusCode = statusCode;
+    }
+  }
+  class BackupVerificationTenantInactiveError extends BackupVerificationDispatchError {
+    constructor(message: string) {
+      super(message, 409);
+    }
+  }
+  return {
   BACKUP_HIGH_READINESS_THRESHOLD: 85,
   BACKUP_LOW_READINESS_THRESHOLD: 60,
-  BackupVerificationDispatchError: class BackupVerificationDispatchError extends Error {},
+  BackupVerificationDispatchError,
+  BackupVerificationTenantInactiveError,
   getBackupHealthSummary: (...args: unknown[]) => getBackupHealthSummaryMock(...args),
   listBackupVerifications: (...args: unknown[]) => listBackupVerificationsMock(...args),
+  countBackupVerifications: (...args: unknown[]) => countBackupVerificationsMock(...args),
   listRecoveryReadiness: (...args: unknown[]) => listRecoveryReadinessMock(...args),
   recalculateReadinessScores: (...args: unknown[]) => recalculateReadinessScoresMock(...args),
   runBackupVerification: vi.fn(),
@@ -73,21 +89,55 @@ vi.mock('./verificationService', () => ({
     }
     return { ...row, details: Object.keys(details).length > 0 ? details : null };
   },
-}));
+  };
+});
 
 vi.mock('./deviceNames', () => ({
   attachDeviceNames: async (_orgId: string, rows: unknown[]) => rows,
 }));
 
 import { backupVerificationRoutes } from './verification';
+import { BackupVerificationDispatchError, BackupVerificationTenantInactiveError, runBackupVerification } from './verificationService';
+import { db } from '../../db';
+import { canAccessSite } from '../../services/permissions';
 
 describe('backup verification read site scope', () => {
-  const app = new Hono().route('/backup', backupVerificationRoutes);
+  // The read gate (#13578) needs an authenticated caller before it probes
+  // organizations:read; the requirePermission mock above then sets the full
+  // auth and permissions the routes read.
+  const app = new Hono()
+    .use('*', async (c, next) => {
+      c.set('auth', { orgId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', scope: 'organization', user: { id: 'user-1' } } as never);
+      await next();
+    })
+    .route('/backup', backupVerificationRoutes);
 
   beforeEach(() => {
     vi.clearAllMocks();
     state.allowedSiteIds = undefined;
     state.ceilingSource = 'both';
+  });
+
+  it('lists the current failures with their number, inside the site ceiling', async () => {
+    state.allowedSiteIds = ['aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'];
+    listBackupVerificationsMock.mockResolvedValueOnce([{ id: 'v-1', status: 'failed' }]);
+    countBackupVerificationsMock.mockResolvedValueOnce(130);
+    const res = await app.request('/backup/verifications?currentFailures=true&limit=1');
+    expect(await res.json()).toMatchObject({ data: [{ id: 'v-1' }], total: 130 });
+    const filters = expect.objectContaining({ currentFailures: true, allowedSiteIds: state.allowedSiteIds });
+    expect(listBackupVerificationsMock).toHaveBeenCalledWith(expect.any(String), filters);
+    expect(countBackupVerificationsMock).toHaveBeenCalledWith(expect.any(String), filters);
+  });
+
+  it('gives no number of current failures when it could not be read', async () => {
+    listBackupVerificationsMock.mockResolvedValueOnce([{ id: 'v-1', status: 'failed' }]);
+    countBackupVerificationsMock.mockImplementationOnce(async (_org, filters) => {
+      (filters as { onDbReadFailure: () => void }).onDbReadFailure();
+      return 0;
+    });
+    const body = await (await app.request('/backup/verifications?currentFailures=true&limit=1')).json();
+    expect(body).toMatchObject({ readFailed: true });
+    expect(body).not.toHaveProperty('total');
   });
 
   it('propagates a selected-site ceiling through lists, aggregates, and refresh', async () => {
@@ -104,6 +154,7 @@ describe('backup verification read site scope', () => {
     expect(listRecoveryReadinessMock).toHaveBeenCalledWith(
       'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
       state.allowedSiteIds,
+      expect.any(Function),
     );
     expect(getBackupHealthSummaryMock).toHaveBeenCalledWith(
       'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
@@ -115,6 +166,16 @@ describe('backup verification read site scope', () => {
       'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
       state.allowedSiteIds,
     );
+  });
+
+  it('says when a list could not be read, instead of answering with an empty one', async () => {
+    listBackupVerificationsMock.mockImplementationOnce(async (_org: unknown, filters: any) => { filters.onDbReadFailure(); return []; });
+    listRecoveryReadinessMock.mockImplementationOnce(async (_org: unknown, _sites: unknown, failed: any) => { failed(); return []; });
+    expect(await (await app.request('/backup/verifications')).json()).toEqual({ data: [], readFailed: true });
+    expect((await (await app.request('/backup/recovery-readiness')).json()).data.readFailed).toBe(true);
+
+    expect(await (await app.request('/backup/verifications')).json()).not.toHaveProperty('readFailed');
+    expect((await (await app.request('/backup/recovery-readiness')).json()).data).not.toHaveProperty('readFailed');
   });
 
   it('returns zero-safe shapes for an empty ceiling without service or DB work', async () => {
@@ -152,6 +213,7 @@ describe('backup verification read site scope', () => {
     expect(listRecoveryReadinessMock).toHaveBeenCalledWith(
       'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
       undefined,
+      expect.any(Function),
     );
     expect(getBackupHealthSummaryMock).toHaveBeenCalledWith(
       'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
@@ -174,6 +236,7 @@ describe('backup verification read site scope', () => {
     expect(listRecoveryReadinessMock).toHaveBeenCalledWith(
       'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
       state.allowedSiteIds,
+      expect.any(Function),
     );
     expect(getBackupHealthSummaryMock).toHaveBeenCalledWith(
       'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
@@ -236,5 +299,55 @@ describe('backup verification read site scope', () => {
     expect(JSON.stringify(body)).not.toContain('command-internal');
     expect(JSON.stringify(body)).not.toContain('command-timeout');
     expect(JSON.stringify(body)).not.toContain('agent-controlled output');
+  });
+});
+
+describe('POST /backup/verify for a device whose organization or partner is not active', () => {
+  const app = new Hono().route('/backup', backupVerificationRoutes);
+  const DEVICE_ID = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+  const post = () => app.request('/backup/verify', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ deviceId: DEVICE_ID }),
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    state.allowedSiteIds = undefined;
+    state.ceilingSource = 'both';
+  });
+
+  it('answers 409 TENANT_INACTIVE with the shared body', async () => {
+    const message = 'This device belongs to an organization or partner that is not active; it can only receive removal and stop commands';
+    vi.mocked(runBackupVerification).mockRejectedValueOnce(new BackupVerificationTenantInactiveError(message));
+
+    const res = await post();
+
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: message, message, code: 'TENANT_INACTIVE' });
+  });
+
+  it('keeps any other dispatch failure as before', async () => {
+    vi.mocked(runBackupVerification).mockRejectedValueOnce(new BackupVerificationDispatchError('Failed to queue command', 502));
+
+    const res = await post();
+
+    expect(res.status).toBe(502);
+    expect(await res.json()).toEqual({ error: 'Failed to queue command' });
+  });
+
+  it('a caller denied the device\'s site still gets 403, and nothing is dispatched', async () => {
+    state.allowedSiteIds = ['aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'];
+    vi.mocked(db.select).mockReturnValueOnce({
+      from: () => ({ where: () => ({ limit: async () => [{ siteId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb' }] }) }),
+    } as never);
+    vi.mocked(canAccessSite).mockReturnValueOnce(false);
+    vi.mocked(runBackupVerification).mockRejectedValue(new BackupVerificationTenantInactiveError('not active'));
+
+    const res = await post();
+
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: 'Access to this site denied' });
+    expect(runBackupVerification).not.toHaveBeenCalled();
   });
 });

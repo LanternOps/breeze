@@ -29,6 +29,8 @@ interface EventStreamOptions {
   onEvent: (event: EventStreamEvent) => void;
   onConnected?: () => void;
   onDisconnected?: () => void;
+  /** False keeps the stream closed (a list pinned to another organization than the stream's, #14310). */
+  enabled?: boolean;
 }
 
 export function useEventStream(options: EventStreamOptions) {
@@ -37,7 +39,8 @@ export function useEventStream(options: EventStreamOptions) {
   const currentOrgId = useOrgStore((state) => state.currentOrgId);
   const hasSelectedOrg = !!currentOrgId
     && (typeof window === 'undefined' || !isGlobalScopeRoute(window.location.pathname));
-  const enabled = jwt.status === 'resolved'
+  const enabled = options.enabled !== false
+    && jwt.status === 'resolved'
     && (jwt.claims.scope !== 'system' || !!partnerId || hasSelectedOrg || !!jwt.claims.orgId);
   const generationRef = useRef(0);
   const connectWsRef = useRef<() => void>(() => {});
@@ -63,7 +66,10 @@ export function useEventStream(options: EventStreamOptions) {
     if (stoppedRef.current) return;
     if (reconnectTimerRef.current) return;
 
-    const delay = Math.min(1000 * Math.pow(2, retriesRef.current), MAX_BACKOFF_MS);
+    // Somewhere in the upper half of the step, so hooks that failed together
+    // (several can mount on one page) do not all retry at the same moment.
+    const step = Math.min(1000 * Math.pow(2, retriesRef.current), MAX_BACKOFF_MS);
+    const delay = Math.round(step / 2 + Math.random() * (step / 2));
     retriesRef.current++;
 
     reconnectTimerRef.current = setTimeout(() => {
@@ -90,9 +96,12 @@ export function useEventStream(options: EventStreamOptions) {
         // 403 = the caller lacks the read permission the stream requires.
         // Retrying cannot change that; pages fall back to their own polling.
         if (res.status === 403) return;
-        ticketFailuresRef.current++;
+        // 5xx and 429 are transient (the server's Redis can be down for a while):
+        // back off and keep retrying without counting toward the give-up limit.
+        const transient = res.status >= 500 || res.status === 429;
+        if (!transient) ticketFailuresRef.current++;
         // Stop retrying after repeated ticket failures to avoid burning refresh tokens
-        if (ticketFailuresRef.current >= MAX_TICKET_RETRIES) {
+        if (!transient && ticketFailuresRef.current >= MAX_TICKET_RETRIES) {
           console.warn('[useEventStream] Giving up after', MAX_TICKET_RETRIES, 'ticket failures');
           return;
         }

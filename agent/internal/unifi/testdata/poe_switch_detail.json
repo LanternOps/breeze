@@ -1,0 +1,11 @@
+{
+  "_comment": "Switch device-detail ports as returned by a real controller (UniFi Network 10.6.106, official Integration API, GET /v1/sites/{siteId}/devices/{deviceId}), posted to issue #7271. Only the three port objects come from the capture, verbatim; the envelope id is a placeholder and every identifier was removed. Port keys are exactly the published set (idx, connector, state, maxSpeedMbps, speedMbps, poe). poe.type arrives as a JSON integer although the OpenAPI enum spells it as a string. Optical ports carry no poe key.",
+  "detail": {
+    "id": "dev-switch-poe",
+    "interfaces": {"ports": [
+      {"idx": 3, "connector": "RJ45", "state": "UP", "maxSpeedMbps": 2500, "speedMbps": 100, "poe": {"standard": "802.3bt", "type": 4, "enabled": true, "state": "UP"}},
+      {"idx": 8, "connector": "RJ45", "state": "UP", "maxSpeedMbps": 2500, "speedMbps": 1000, "poe": {"standard": "802.3bt", "type": 4, "enabled": false, "state": "DOWN"}},
+      {"idx": 1, "connector": "SFP28", "state": "UP", "maxSpeedMbps": 25000, "speedMbps": 25000}
+    ]}
+  }
+}

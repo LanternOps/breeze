@@ -1,12 +1,15 @@
 import { useState } from 'react';
+import { usePageHistory } from '@/lib/usePageHistory';
 import { useTranslation } from 'react-i18next';
-import { cn } from '@/lib/utils';
+import { OverflowTabs, overflowPanelId, overflowTabId, type OverflowTab } from '../shared/OverflowTabs';
 import TicketCategoriesPage from './TicketCategoriesPage';
 import TicketStatusesTab from './TicketStatusesTab';
 import TicketPrioritiesTab from './TicketPrioritiesTab';
 import InboundEmailCard from './InboundEmailCard';
+import AiReplyDisclosureCard from './AiReplyDisclosureCard';
 import M365MailboxCard from './M365MailboxCard';
 import GmailMailboxCard from './GmailMailboxCard';
+import ImapMailboxCard from './ImapMailboxCard';
 import CannedResponsesCard from './CannedResponsesCard';
 import TicketFormsCard from './TicketFormsCard';
 import TicketChecklistTemplatesPage from './TicketChecklistTemplatesPage';
@@ -15,6 +18,8 @@ import TimeTrackingSettingsCard from './TimeTrackingSettingsCard';
 import { useJwtClaims } from '../../lib/authScope';
 import { usePermissions } from '../../lib/permissions';
 import { useHashState } from '../../lib/useHashState';
+import { useAuthStore } from '../../stores/auth';
+import { UnsavedFormsContext, useUnsavedForms } from './unsavedForms';
 
 export const TICKETING_HUB_TABS = [
   'statuses', 'priorities', 'categories', 'routing', 'forms', 'email', 'templates', 'timeTracking',
@@ -43,6 +48,10 @@ const PARTNER_ONLY_TABS: Array<{ id: TicketingHubTab; labelKey: string }> = [
 ];
 const PARTNER_ONLY_TAB_IDS: readonly TicketingHubTab[] = PARTNER_ONLY_TABS.map((tab) => tab.id);
 
+// One set for all organizations of the partner: the server refuses these, reading
+// included, to a partner user who is limited to some organizations.
+const PARTNER_WIDE_TAB_IDS: readonly TicketingHubTab[] = ['statuses', 'priorities', 'categories'];
+
 const BASE_TABS: Array<{ id: TicketingHubTab; labelKey: string }> = [
   { id: 'statuses', labelKey: 'ticketingSettingsTabs.statuses' },
   { id: 'priorities', labelKey: 'ticketingSettingsTabs.prioritiesSLAs' },
@@ -50,6 +59,13 @@ const BASE_TABS: Array<{ id: TicketingHubTab; labelKey: string }> = [
   { id: 'routing', labelKey: 'ticketingSettingsTabs.routing' },
   { id: 'templates', labelKey: 'ticketingSettingsTabs.templates' },
 ];
+
+const TAB_PREFIX = 'ticketing-tab-';
+
+function tabFromHash(hash: string): TicketingHubTab | undefined {
+  const head = hash.split('/')[0] as TicketingHubTab;
+  return (TICKETING_HUB_TABS as readonly string[]).includes(head) ? head : undefined;
+}
 
 /**
  * `/settings/ticketing` — single-level hash tabs, symmetrical with
@@ -64,6 +80,7 @@ const BASE_TABS: Array<{ id: TicketingHubTab; labelKey: string }> = [
  * "not known yet", never "denied" — see the pending placeholder below.
  */
 export default function TicketingSettingsTabs() {
+  usePageHistory();
   const { t } = useTranslation('settings');
   const { can } = usePermissions();
   const canReadMailbox = can('ticket_mailbox', 'read');
@@ -74,6 +91,7 @@ export default function TicketingSettingsTabs() {
   const inboundAccess: 'unresolved' | 'allowed' | 'denied' =
     jwt.status === 'unresolved' ? 'unresolved' : jwt.claims.scope === 'partner' ? 'allowed' : 'denied';
   const canManagePartnerTicketing = inboundAccess === 'allowed';
+  const limitedPartnerUser = useAuthStore((s) => s.user?.canManagePartnerWide) === false && canManagePartnerTicketing;
 
   // A `?ticketMailbox=` query param on mount (M365 OAuth consent return) seeds
   // the Email tab even before scope resolves — the replacement for the old
@@ -84,45 +102,51 @@ export default function TicketingSettingsTabs() {
   );
   // The hash is `<tab>` or `<tab>/<detail>` (e.g. `priorities/<calendarId>`, the selected
   // business-hours calendar) — only the head segment picks the tab.
-  const [activeTab, setActiveTab] = useHashState<TicketingHubTab>(
-    deepLinkMailbox ? 'email' : 'statuses',
-    (hash) => {
-      const head = hash.split('/')[0] as TicketingHubTab;
-      return (TICKETING_HUB_TABS as readonly string[]).includes(head) ? head : undefined;
-    },
-  );
+  const defaultTab: TicketingHubTab = deepLinkMailbox ? 'email' : 'statuses';
+  const [hashTab, setActiveTab] = useHashState<TicketingHubTab>(defaultTab, tabFromHash);
+  const offered = (tab: TicketingHubTab) =>
+    limitedPartnerUser && PARTNER_WIDE_TAB_IDS.includes(tab) ? 'routing' : tab;
+  const activeTab = offered(hashTab);
+  // An open routing rule is a view of its own: Back from it would drop its text.
+  const viewOf = (hash: string) => {
+    const tab = offered(tabFromHash(hash) ?? defaultTab);
+    return tab === 'routing' && hash.startsWith('routing/') ? hash : tab;
+  };
+  const [hash] = useHashState('', (raw) => raw);
+  const { register, leaveView, leaveViewDialog } = useUnsavedForms({ view: viewOf(hash), viewOf });
 
-  const TABS = [...BASE_TABS, ...(canManagePartnerTicketing ? PARTNER_ONLY_TABS : [])].map((tab) => ({
-    ...tab,
-    label: t(/* i18n-dynamic */ tab.labelKey),
-  }));
+  const TABS: OverflowTab[] = [
+    ...BASE_TABS.filter(({ id }) => offered(id) === id),
+    ...(canManagePartnerTicketing ? PARTNER_ONLY_TABS : []),
+  ].map(({ id, labelKey }) => ({ id, label: t(/* i18n-dynamic */ labelKey), icon: null }));
 
   const switchTab = (tab: TicketingHubTab) => {
-    window.location.hash = tab;
-    setActiveTab(tab);
+    const show = () => {
+      window.location.hash = tab;
+      setActiveTab(tab);
+    };
+    if (tab === activeTab) show();
+    else leaveView(show);
   };
 
   return (
+    <UnsavedFormsContext.Provider value={register}>
     <div className="space-y-6">
-      <div role="tablist" className="flex flex-wrap gap-1 border-b" data-testid="ticketing-settings-tabs">
-        {TABS.map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            role="tab"
-            aria-selected={activeTab === tab.id}
-            onClick={() => switchTab(tab.id)}
-            data-testid={`ticketing-tab-${tab.id}`}
-            className={cn(
-              'border-b-2 px-4 py-2 text-sm font-medium transition-colors -mb-px',
-              activeTab === tab.id ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'
-            )}
-          >
-            {tab.label}
-          </button>
-        ))}
+      <div data-testid="ticketing-settings-tabs">
+        <OverflowTabs
+          tabs={TABS}
+          activeTab={activeTab}
+          onTabChange={(id) => switchTab(id as TicketingHubTab)}
+          testIdPrefix={TAB_PREFIX}
+        />
       </div>
 
+      <div
+        role="tabpanel"
+        id={overflowPanelId(activeTab, TAB_PREFIX)}
+        aria-labelledby={overflowTabId(activeTab, TAB_PREFIX)}
+        tabIndex={-1}
+      >
       {inboundAccess === 'unresolved' && PARTNER_ONLY_TAB_IDS.includes(activeTab) && (
         <div data-testid="ticketing-tab-panel-pending" className="text-sm text-muted-foreground">
           {t('ticketingSettingsTabs.checkingAccess')}
@@ -144,20 +168,25 @@ export default function TicketingSettingsTabs() {
       )}
       {activeTab === 'email' && canManagePartnerTicketing && (
         <div data-testid="ticketing-tab-panel-email" className="space-y-6">
+          <AiReplyDisclosureCard />
           <InboundEmailCard />
           {canReadMailbox ? <M365MailboxCard /> : null}
           {canReadMailbox ? <GmailMailboxCard /> : null}
+          {canReadMailbox ? <ImapMailboxCard /> : null}
         </div>
       )}
       {activeTab === 'templates' && (
         <div data-testid="ticketing-tab-panel-templates" className="space-y-6">
-          {canManagePartnerTicketing && <CannedResponsesCard />}
+          {canManagePartnerTicketing && !limitedPartnerUser && <CannedResponsesCard />}
           <TicketChecklistTemplatesPage />
         </div>
       )}
       {activeTab === 'timeTracking' && canManagePartnerTicketing && (
         <div data-testid="ticketing-tab-panel-timeTracking"><TimeTrackingSettingsCard /></div>
       )}
+      </div>
     </div>
+    {leaveViewDialog}
+    </UnsavedFormsContext.Provider>
   );
 }

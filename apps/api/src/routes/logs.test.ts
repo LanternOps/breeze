@@ -38,11 +38,13 @@ const { getLogCorrelationDetectionJobMock } = vi.hoisted(() => ({
 const {
   captureLogReadAuthorityMock,
   correlationResultWithinCurrentDeviceCeilingMock,
+  isLogReadAuthorityCurrentMock,
   resolveCurrentLogReadDeviceIdsMock,
   revalidateLogReadAuthorityMock,
 } = vi.hoisted(() => ({
   captureLogReadAuthorityMock: vi.fn(),
   correlationResultWithinCurrentDeviceCeilingMock: vi.fn(),
+  isLogReadAuthorityCurrentMock: vi.fn(),
   resolveCurrentLogReadDeviceIdsMock: vi.fn(),
   revalidateLogReadAuthorityMock: vi.fn(),
 }));
@@ -100,6 +102,7 @@ vi.mock('../services/logReadAuthority', () => ({
     const rightSet = new Set(right);
     return left.filter((id: string) => rightSet.has(id));
   }),
+  isLogReadAuthorityCurrent: isLogReadAuthorityCurrentMock,
   resolveCurrentLogReadDeviceIds: resolveCurrentLogReadDeviceIdsMock,
   revalidateLogReadAuthority: revalidateLogReadAuthorityMock,
 }));
@@ -117,6 +120,10 @@ vi.mock('../services/logSearch', () => ({
     ...savedFilters,
     ...requestFilters,
     query: requestFilters.query ?? savedFilters.query ?? savedFilters.search,
+  }),
+  resolveSavedTimeRange: ({ lastHours }: { lastHours: number }, now: Date) => ({
+    start: new Date(now.getTime() - lastHours * 3_600_000).toISOString(),
+    end: now.toISOString(),
   }),
   resolveSingleOrgId: (auth: any, requestedOrgId?: string) => {
     if (requestedOrgId) {
@@ -225,6 +232,7 @@ describe('logs routes', () => {
       allowedSiteIds: null,
     });
     correlationResultWithinCurrentDeviceCeilingMock.mockResolvedValue(true);
+    isLogReadAuthorityCurrentMock.mockReturnValue(true);
   });
 
   it('applies saved query filters and request overrides in POST /logs/search', async () => {
@@ -331,6 +339,41 @@ describe('logs routes', () => {
     expect(getLogTrendsMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
       allowedDeviceIds: ['visible-device'],
     }));
+  });
+
+  describe('one organization of the caller', () => {
+    const OWN = '11111111-1111-1111-1111-111111111111';
+    const OTHER = '22222222-2222-2222-2222-222222222222';
+    const search = (body: object) => app.request('/logs/search', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+    });
+
+    it('reaches search, aggregation and trends', async () => {
+      expect((await search({ orgId: OWN })).status).toBe(200);
+      expect(searchFleetLogsMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ orgId: OWN }));
+      getLogAggregationMock.mockResolvedValue({});
+      expect((await app.request(`/logs/aggregation?orgId=${OWN}`)).status).toBe(200);
+      expect(getLogAggregationMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ orgId: OWN }));
+      getLogTrendsMock.mockResolvedValue({});
+      expect((await app.request(`/logs/trends?orgId=${OWN}`)).status).toBe(200);
+      expect(getLogTrendsMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ orgId: OWN }));
+      expect(resolveCurrentLogReadDeviceIdsMock.mock.calls.map(([, orgId]) => orgId)).toEqual([OWN, OWN, OWN]);
+    });
+
+    it('also narrows a saved search', async () => {
+      getSavedLogSearchQueryMock.mockResolvedValue({ id: OTHER, filters: { source: 'ntfs' } });
+      expect((await search({ savedQueryId: OTHER, orgId: OWN })).status).toBe(200);
+      expect(searchFleetLogsMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ orgId: OWN }));
+    });
+
+    it('is refused with 403 when the caller may not use it', async () => {
+      expect((await search({ orgId: OTHER })).status).toBe(403);
+      expect((await app.request(`/logs/aggregation?orgId=${OTHER}`)).status).toBe(403);
+      expect((await app.request(`/logs/trends?orgId=${OTHER}`)).status).toBe(403);
+      expect(searchFleetLogsMock).not.toHaveBeenCalled();
+      expect(getLogAggregationMock).not.toHaveBeenCalled();
+      expect(getLogTrendsMock).not.toHaveBeenCalled();
+    });
   });
 
   it('queues ad-hoc correlation detection jobs and returns 202', async () => {
@@ -720,6 +763,89 @@ describe('logs routes', () => {
     expect(body.data.id).toBe('new-query-id');
   });
 
+  const saveFilters = (filters: unknown) => app.request('/logs/queries', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name: 'My Search', filters }),
+  });
+
+  it.each([
+    ['the last hours', { lastHours: 24 }],
+    ['a start without an end', { timeRange: { start: '2026-06-01T00:00:00.000Z' } }],
+  ])('POST /logs/queries keeps %s as such', async (_name, filters) => {
+    createSavedLogSearchQueryMock.mockResolvedValue({ id: 'new-query-id' });
+    expect((await saveFilters(filters)).status).toBe(201);
+    expect(createSavedLogSearchQueryMock).toHaveBeenLastCalledWith(
+      expect.anything(), expect.objectContaining({ filters: expect.objectContaining(filters) }),
+    );
+  });
+
+  it.each([
+    ['both kinds of range', { lastHours: 24, timeRange: { start: '2026-06-01T00:00:00.000Z', end: '2026-06-02T00:00:00.000Z' } }],
+    ['no hours', { lastHours: 0 }],
+    ['more than a year', { lastHours: 8_761 }],
+  ])('POST /logs/queries refuses %s', async (_name, filters) => {
+    createSavedLogSearchQueryMock.mockClear();
+    expect((await saveFilters(filters)).status).toBe(400);
+    expect(createSavedLogSearchQueryMock).not.toHaveBeenCalled();
+  });
+
+  it('POST /logs/search returns the time a saved search covered, and only for one', async () => {
+    const savedQueryId = '22222222-2222-4222-8222-222222222222';
+    const timeRange = { start: '2026-06-09T12:00:00.000Z', end: '2026-06-10T12:00:00.000Z' };
+    const later = { start: '2026-06-10T12:00:00.000Z', end: '2026-06-11T12:00:00.000Z' };
+    const search = async (body: unknown) => (await app.request('/logs/search', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+    })).json();
+
+    getSavedLogSearchQueryMock.mockResolvedValue({ filters: { timeRange } });
+    expect((await search({ savedQueryId })).timeRange).toEqual(timeRange);
+
+    // The next page sends the first page's range back, and that one is used.
+    getSavedLogSearchQueryMock.mockResolvedValue({ filters: { timeRange: later } });
+    expect((await search({ savedQueryId, offset: 100, timeRange })).timeRange).toEqual(timeRange);
+    expect(searchFleetLogsMock).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ timeRange, offset: 100 }));
+
+    expect(await search({ timeRange })).not.toHaveProperty('timeRange');
+  });
+
+  describe('POST /logs/search with lastHours', () => {
+    const post = (body: unknown) => app.request('/logs/search', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+    });
+
+    it('searches that many hours up to now, and gives the range for the next page', async () => {
+      const before = Date.now();
+      const res = await post({ lastHours: 48 });
+      expect(res.status).toBe(200);
+      const { timeRange } = await res.json();
+      const sent = searchFleetLogsMock.mock.calls.at(-1)![1];
+      expect(sent.timeRange).toEqual(timeRange);
+      expect(sent).not.toHaveProperty('lastHours');
+      expect(Date.parse(timeRange.end) - Date.parse(timeRange.start)).toBe(48 * 3_600_000);
+      expect(Date.parse(timeRange.end)).toBeGreaterThanOrEqual(before);
+    });
+
+    it('goes before the range of a saved search', async () => {
+      getSavedLogSearchQueryMock.mockResolvedValue({
+        filters: { timeRange: { start: '2026-01-01T00:00:00.000Z', end: '2026-01-02T00:00:00.000Z' } },
+      });
+      const { timeRange } = await (await post({ savedQueryId: '22222222-2222-4222-8222-222222222222', lastHours: 1 })).json();
+      expect(Date.parse(timeRange.end) - Date.parse(timeRange.start)).toBe(3_600_000);
+    });
+
+    it.each([
+      ['together with timeRange', { lastHours: 24, timeRange: { start: '2026-01-01T00:00:00.000Z', end: '2026-01-02T00:00:00.000Z' } }],
+      ['of no hours', { lastHours: 0 }],
+      ['over a year', { lastHours: 8_761 }],
+      ['inside "filters", as a saved search holds it', { filters: { lastHours: 24 } }],
+    ])('refuses one %s', async (_name, body) => {
+      searchFleetLogsMock.mockClear();
+      expect((await post(body)).status).toBe(400);
+      expect(searchFleetLogsMock).not.toHaveBeenCalled();
+    });
+  });
+
   it('GET /logs/queries/:id returns 404 when query not found', async () => {
     getSavedLogSearchQueryMock.mockResolvedValue(null);
 
@@ -747,5 +873,47 @@ describe('logs routes', () => {
 
     const res = await app.request('/logs/correlation/detect/nonexistent-job');
     expect(res.status).toBe(404);
+  });
+  describe('a detection job whose authority this server cannot verify', () => {
+    function job(requesterId: string, state = 'completed') {
+      return {
+        id: 'job-earlier', name: 'pattern-detect', state,
+        data: {
+          type: 'pattern', orgId: '11111111-1111-1111-1111-111111111111',
+          pattern: 'panic', isRegex: false, queuedAt: '2026-02-21T19:00:00.000Z',
+          authority: { requesterId, fingerprint: 'e'.repeat(64) },
+        },
+        result: { mode: 'pattern', detected: true, result: { sampleLogs: [{ deviceId: 'd', message: 'line' }], affectedDevices: [] } },
+        failedReason: state === 'failed' ? 'Log detection authority is no longer valid' : null,
+        attemptsMade: 1, processedOn: null, finishedOn: null,
+      };
+    }
+
+    it.each(['completed', 'failed', 'waiting'])('answers its requester 410 "run it again" and returns nothing of a %s job', async (state) => {
+      getLogCorrelationDetectionJobMock.mockResolvedValue(job('user-1', state));
+      isLogReadAuthorityCurrentMock.mockReturnValue(false);
+
+      const res = await app.request('/logs/correlation/detect/job-earlier');
+      expect(res.status).toBe(410);
+      const body = await res.json();
+      expect(body).toEqual({
+        error: 'This detection job has expired. Run the detection again.',
+        code: 'detection_job_expired',
+      });
+      expect(isLogReadAuthorityCurrentMock).toHaveBeenCalledWith(job('user-1').data.authority);
+      expect(revalidateLogReadAuthorityMock).not.toHaveBeenCalled();
+    });
+
+    it('still answers anyone else 404', async () => {
+      getLogCorrelationDetectionJobMock.mockResolvedValue(job('other-user'));
+      isLogReadAuthorityCurrentMock.mockReturnValue(false);
+      expect((await app.request('/logs/correlation/detect/job-earlier')).status).toBe(404);
+    });
+
+    it('a job whose authority verifies but is no longer held by its requester stays 404', async () => {
+      getLogCorrelationDetectionJobMock.mockResolvedValue(job('user-1'));
+      revalidateLogReadAuthorityMock.mockResolvedValue(null);
+      expect((await app.request('/logs/correlation/detect/job-earlier')).status).toBe(404);
+    });
   });
 });

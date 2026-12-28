@@ -4,9 +4,11 @@ import { CheckCircle2, Clock } from 'lucide-react';
 import type { WispTimelinePost } from '@breeze/shared';
 import { formatRelativeTime } from '@/lib/utils';
 import RunSummaryMarkdown from '../aiAgents/RunSummaryMarkdown';
+import { MentionText } from '../ai/ChatMentions';
 import WispBriefPost from './WispBriefPost';
 import { claimSamePageHashClick } from '@/lib/samePageHashClick';
 import { safeActivityHref } from './wispActivity';
+import { isKnownPostKind } from './wispTimeline';
 import { NEEDS_YOU_HASH, checkInIdFromLink, hashForReview, isBareThreadLink, reviewIdsFromLink } from './wispThreadHash';
 
 /**
@@ -78,6 +80,23 @@ export default function WispPost({
   const { t } = useTranslation('ai');
   const unread = post.read === false;
 
+  // A kind this build does not know (a newer server): one neutral line and none
+  // of the server's text, so an older web never breaks on such a post.
+  if (!isKnownPostKind(post.kind)) {
+    return (
+      <article data-testid="wisp-post" data-kind="unknown" className="space-y-1">
+        <p className="text-xs font-medium text-muted-foreground">
+          <span className="uppercase tracking-wide">{t('wisp.post.unknownKind')}</span>
+          {' · '}
+          <time dateTime={post.createdAt} data-testid="wisp-post-sent">
+            {t('wisp.home.briefSentAt', { time: formatRelativeTime(new Date(post.createdAt)) })}
+          </time>
+        </p>
+        <p data-testid="wisp-post-unknown" className="text-sm text-muted-foreground">{t('wisp.post.unknownBody')}</p>
+      </article>
+    );
+  }
+
   if (post.kind === 'brief' && (post.sections?.length ?? 0) > 0) {
     return (
       <div data-testid="wisp-post" data-kind="brief">
@@ -102,6 +121,8 @@ export default function WispPost({
             ? t('wisp.post.checkIn')
             : post.kind === 'specialist_result'
               ? t('wisp.post.specialistResult')
+              : post.kind === 'action_report'
+              ? t('wisp.post.actionReport')
               : post.kind === 'first_look'
                 ? post.variant === 'couldnt_look' ? t('wisp.post.couldntLook') : t('wisp.post.firstLook')
                 : t('wisp.post.brief');
@@ -152,7 +173,7 @@ export default function WispPost({
       )}
       {post.body && post.bodyFormat !== 'markdown' && (
         <p data-testid="wisp-post-body" className="whitespace-pre-wrap break-words text-sm text-foreground">
-          {post.body}
+          <MentionText text={post.body} />
         </p>
       )}
       {href && (

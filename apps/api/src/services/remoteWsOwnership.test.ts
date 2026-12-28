@@ -138,7 +138,7 @@ describe('remote websocket local ownership', () => {
     expect(sessions.get(shared.sessionId)?.safeForwardingUntilMonotonicMs).toBe(0);
   });
 
-  it('expires the exact installed lease before renewal and updates only the same entry on success', async () => {
+  it('keeps the current deadline during a renewal, ends it on failure and moves it on success', async () => {
     const sessions = new Map<string, RemoteConnectionLease>();
     const shared = claim();
     const expected = identity(shared);
@@ -160,7 +160,10 @@ describe('remote websocket local ownership', () => {
       ws,
       () => failedRenewal,
     );
-    expect(sessions.get(shared.sessionId)?.safeForwardingUntilMonotonicMs).toBe(0);
+    // A renewal in flight does not interrupt the session; the deadline of the
+    // lease it already holds still ends it.
+    expect(ownsSafeRemoteConnection(sessions, shared.sessionId, expected, ws, 19_999)).toBe(true);
+    expect(ownsSafeRemoteConnection(sessions, shared.sessionId, expected, ws, 20_000)).toBe(false);
     rejectRenewal(new Error('redis unavailable'));
     await expect(failed).resolves.toBe(false);
     expect(sessions.get(shared.sessionId)?.safeForwardingUntilMonotonicMs).toBe(0);
@@ -176,6 +179,29 @@ describe('remote websocket local ownership', () => {
       ),
     ).toBe(true);
     expect(sessions.get(shared.sessionId)?.safeForwardingUntilMonotonicMs).toBe(45_000);
+  });
+
+  it('ends forwarding when a renewal answers for another connection', async () => {
+    const sessions = new Map<string, RemoteConnectionLease>();
+    const shared = claim();
+    const expected = identity(shared);
+    const ws = fakeWs();
+    installLocalRemoteConnection(sessions, shared.sessionId, shared, (value) => ({
+      ...value,
+      state: 'active',
+      userWs: ws,
+    }));
+
+    expect(
+      await renewExactRemoteConnectionLease(
+        sessions,
+        shared.sessionId,
+        expected,
+        ws,
+        async () => ({ ...shared, generation: 9, safeForwardingUntilMonotonicMs: 45_000 }),
+      ),
+    ).toBe(false);
+    expect(ownsSafeRemoteConnection(sessions, shared.sessionId, expected, ws, 10_000)).toBe(false);
   });
 
   it('a stale close cannot remove a newer generation', () => {

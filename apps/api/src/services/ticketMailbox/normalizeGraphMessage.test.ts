@@ -3,6 +3,7 @@ import { normalizeGraphMessage } from './normalizeGraphMessage';
 import { MAX_BODY_BYTES } from './normalizeGmailMessage';
 import type { GraphMessage } from './graphMailClient';
 import type { ArcEvaluation } from './arcSeal';
+import { senderAuthNamesSender } from '../inboundEmail/requesterVerification';
 
 const msg: GraphMessage = {
   id: 'AAA-graph-id',
@@ -98,7 +99,18 @@ describe('normalizeGraphMessage', () => {
 
   it('extracts a full sender-auth verdict (dmarc=pass -> verified)', () => {
     const n = normalizeGraphMessage(msg, 'partner-9', 'support@a.com');
-    expect(n.senderAuth).toEqual({ spf: 'pass', dkim: 'pass', dmarc: 'pass', verified: true, authenticatedDomain: 'x.com' });
+    expect(n.senderAuth).toEqual({ spf: 'pass', dkim: 'pass', dmarc: 'pass', verified: true, source: 'mailbox-domain-stamp', authenticatedDomain: 'x.com' });
+    expect(n.raw).toMatchObject({ senderAuthSource: 'mailbox-domain-stamp' });
+  });
+
+  // #12388: Exchange does not write a mailbox-domain Authentication-Results
+  // line, so on mail Exchange did not mark external that line can be the
+  // sender's own. It still passes the R4 gate (unchanged), but it names no
+  // sender: never a contact stamp or a matched requester.
+  it('lane: a mailbox-domain line is tagged mailbox-domain-stamp and does not name the sender', () => {
+    const n = normalizeGraphMessage(msg, 'partner-9', 'support@a.com');
+    expect(n.senderAuth?.source).toBe('mailbox-domain-stamp');
+    expect(senderAuthNamesSender(n.senderAuth?.source)).toBe(false);
   });
 
   it.each([
@@ -206,8 +218,8 @@ describe('normalizeGraphMessage', () => {
       expect(n.senderAuth?.authenticatedDomain).toBeNull();
     });
 
-    it('does not mark DMARC-verified or unverified mail with an audit source', () => {
-      expect(normalizeGraphMessage(msg, 'partner-9', 'support@a.com').raw).not.toHaveProperty('senderAuthSource');
+    it('records a mailbox-domain pass as such, and unverified mail with no audit source', () => {
+      expect(normalizeGraphMessage(msg, 'partner-9', 'support@a.com').raw).toMatchObject({ senderAuthSource: 'mailbox-domain-stamp' });
       expect(normalizeGraphMessage(internal([]), 'partner-9', 'support@a.com').raw).not.toHaveProperty('senderAuthSource');
     });
 
@@ -315,7 +327,12 @@ describe('normalizeGraphMessage', () => {
         { name: 'X-MS-Exchange-Organization-AuthAs', value: 'Internal' },
         { name: 'X-MS-Exchange-Organization-MessageDirectionality', value: 'Originating' },
       ]), 'partner-9', 'support@a.com');
-      expect(n.senderAuth).toEqual({ spf: 'pass', dkim: 'pass', dmarc: 'pass', verified: true, authenticatedDomain: 'a.com' });
+      expect(n.senderAuth).toEqual({ spf: 'pass', dkim: 'pass', dmarc: 'pass', verified: true, source: 'mailbox-domain-stamp', authenticatedDomain: 'a.com' });
+    });
+
+    it('lane: exchange-internal does not name the sender', () => {
+      const n = normalizeGraphMessage(internal(INTERNAL_HEADERS), 'partner-9', 'support@a.com');
+      expect(senderAuthNamesSender(n.senderAuth?.source)).toBe(false);
     });
   });
 
@@ -349,6 +366,8 @@ describe('normalizeGraphMessage', () => {
         const n = run([...external, eopPass]);
         expect(n.senderAuth).toEqual({ spf: 'pass', dkim: 'pass', dmarc: 'pass', verified: true, source: 'exchange-online', authenticatedDomain: 'x.com' });
         expect(n.raw).toMatchObject({ senderAuthSource: 'exchange-online' });
+        // lane: Exchange's own DMARC verdict for the From domain names the sender.
+        expect(senderAuthNamesSender(n.senderAuth?.source)).toBe(true);
         expect(n.senderAuthConsulted).toBeUndefined();
       });
 
@@ -514,6 +533,8 @@ describe('normalizeGraphMessage', () => {
         const n = run([...external, eopFail, originalResults], verifiedArc());
         expect(n.senderAuth).toEqual({ spf: 'pass', dkim: 'pass', dmarc: 'unknown', verified: true, source: 'trusted-arc-sealer', authenticatedDomain: 'x.com' });
         expect(n.raw).toMatchObject({ senderAuthSource: 'trusted-arc-sealer' });
+        // lane: a verified seal's verdict for the From domain names the sender.
+        expect(senderAuthNamesSender(n.senderAuth?.source)).toBe(true);
       });
 
       it('does not align a sealed DKIM pass on the signature\'s header.i', () => {
@@ -661,6 +682,68 @@ describe('normalizeGraphMessage', () => {
         const n = run([...external, eopFail], { status: 'invalid', sealer: 'avanan.net', reason: 'signature' });
         expect(n.senderAuth?.verified).toBe(false);
         expect(n.senderAuthConsulted).toBe('trusted ARC sealer avanan.net: seal did not verify (signature); Exchange Online stamp: dmarc=fail');
+      });
+
+      describe('which sealed results are read', () => {
+        const sealed = (results: string) => run([...external, eopFail], verifiedArc(results));
+
+        it.each([
+          ['an SPF fail for the envelope sender beside an SPF pass for HELO', 'mx.gw.test; spf=fail smtp.mailfrom=bounce@other.test; spf=pass smtp.helo=x.com'],
+          ['an SPF pass for HELO alone', 'mx.gw.test; spf=pass smtp.helo=x.com'],
+          ['two SPF clauses for the envelope sender', 'mx.gw.test; spf=pass smtp.mailfrom=a@other.test; spf=pass smtp.mailfrom=b@x.com'],
+        ])('does not verify %s', (_name, results) => {
+          expect(sealed(results).senderAuth?.verified).toBe(false);
+        });
+
+        it.each([
+          ['in the DMARC clause', 'mx.gw.test; spf=none smtp.helo="h"; dmarc=pass header.from="x.com"'],
+          ['in the DMARC clause, after two SPF clauses', 'mx.gw.test; spf=none smtp.mailfrom="a@other.test"; spf=none smtp.helo="h"; dmarc=pass header.from="x.com"'],
+          ['in a clause after DMARC', 'mx.gw.test; spf=none smtp.helo="h"; dmarc=pass header.from=x.com; compauth=pass reason="1"'],
+          ['in a sealed dmarc=fail', 'mx.gw.test; dmarc=fail header.from="x.com"'],
+        ])('reads no verdict from sealed results with a quoted value %s', (_name, results) => {
+          const n = run([...external, eopPass], verifiedArc(results));
+          expect(n.senderAuth?.verified).toBe(false);
+          // Results that cannot be read decide like a sealed fail: no fallback to Exchange's pass.
+          expect(n.senderAuthConsulted).toBe('trusted ARC sealer avanan.net: results could not be read');
+        });
+
+        it.each([
+          ['a clause between two clauses that hold quoted values', 'mx.gw.test; dkim=pass header.d=other.test; spf=none smtp.helo="h"; dkim=pass header.d=x.com; x=pass y=""'],
+          ['the later of two clauses that hold quoted values', 'mx.gw.test; spf=none smtp.helo="h"; dkim=pass header.d=x.com y=""'],
+          ['an SPF clause that is the later of two holding quoted values', 'mx.gw.test; spf=none smtp.helo="h"; dkim=none; spf=pass smtp.mailfrom="b@x.com"'],
+          ['a property after the first of two quoted values in one clause', 'mx.gw.test; dkim=pass header.d=other.test; spf=pass smtp.helo="mail.other.test" smtp.mailfrom="a@x.com"'],
+          ['a property after the first quoted value, with the second in a later clause', 'mx.gw.test; spf=pass smtp.helo="h" smtp.mailfrom=a@x.com; x=none y=""'],
+          ['a DKIM signing domain after the first of two quoted values in one clause', 'mx.gw.test; dkim=pass header.s="s1" header.d=x.com y=""'],
+        ])('does not read a pass from %s', (_name, results) => {
+          const n = sealed(results);
+          expect(n.senderAuth?.verified).toBe(false);
+        });
+
+        it('reads passes before the first or after the last clause that holds a quoted value', () => {
+          expect(sealed('mx.gw.test; dkim=pass header.d=x.com; spf=none smtp.helo="h"; x=none y="z"').senderAuth)
+            .toMatchObject({ verified: true, source: 'trusted-arc-sealer' });
+          expect(sealed('mx.gw.test; spf=none smtp.helo="h"; x=none y="z"; dkim=pass header.d=x.com').senderAuth)
+            .toMatchObject({ verified: true, source: 'trusted-arc-sealer' });
+          expect(sealed('mx.gw.test; spf=pass smtp.mailfrom="b@x.com" smtp.helo="h"; dkim=none').senderAuth)
+            .toMatchObject({ verified: true, source: 'trusted-arc-sealer' });
+          expect(sealed('mx.gw.test; dkim=pass header.d=x.com header.s="s1"; spf=none smtp.mailfrom="b@other.test"').senderAuth)
+            .toMatchObject({ verified: true, source: 'trusted-arc-sealer' });
+        });
+
+        it('still verifies a sealed DMARC pass with quoted values only before the DMARC clause', () => {
+          const n = sealed('mx.gw.test; spf=none smtp.helo="mail.x.com"; dkim=pass header.d=x.com; dmarc=pass header.from=x.com');
+          expect(n.senderAuth).toMatchObject({ dmarc: 'pass', verified: true, source: 'trusted-arc-sealer', authenticatedDomain: 'x.com' });
+        });
+
+        it('still verifies a sealed result with no DMARC clause and a quoted envelope sender', () => {
+          const n = sealed('mx.gw.test; dkim=pass header.d=mg.x.com; spf=pass smtp.mailfrom="b@x.com"');
+          expect(n.senderAuth).toMatchObject({ verified: true, source: 'trusted-arc-sealer', authenticatedDomain: 'x.com' });
+        });
+
+        it('still verifies a sealed DMARC pass followed by plain clauses', () => {
+          const n = sealed('mx.gw.test; spf=pass smtp.mailfrom="b@x.com"; dmarc=pass header.from=x.com; compauth=pass reason=100');
+          expect(n.senderAuth).toMatchObject({ verified: true, source: 'trusted-arc-sealer' });
+        });
       });
 
       it('names a DNS outage and the no-trusted-seal case', () => {

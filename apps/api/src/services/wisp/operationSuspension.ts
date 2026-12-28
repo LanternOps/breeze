@@ -14,6 +14,17 @@
  *      - was seen not to hold: `wisp_verification = 'did_not_hold'` (kind
  *        `did_not_hold`, adverse at `wisp_verified_at`).
  *    `unknown`, `indeterminate` and `not_dispatched` never suspend.
+ *  - An **unconfirmed attempt** (W03b, plan D7) is a POLICY-AUTHORISED Wisp row
+ *    (`decided_via = 'policy'`, `wisp_unattended_reason = 'authorized'`)
+ *    whose disposition is `indeterminate` ("could not confirm"), kind
+ *    `unconfirmed`, shown at its terminal time
+ *    (`COALESCE(status_changed_at, created_at)`, the time a dispatched failure
+ *    shows). It is not adverse: it does not suspend person-approved work and
+ *    does not end a promotion. Unacknowledged, it blocks UNATTENDED work
+ *    ({@link readWispOperationBlocked}), is listed beside the adverse attempts
+ *    ({@link pageWispSuspensions}) and is acknowledged the same way
+ *    ({@link acknowledgeWispAttempts}). A person-approved attempt that ended
+ *    `indeterminate` is never unconfirmed.
  *  - An `(org, op key)` is **suspended** while it has an unacknowledged
  *    (`wisp_ack_at IS NULL`) adverse attempt. The suspension is org-wide: it
  *    applies to every grant of the org, which is why no read here takes a
@@ -22,7 +33,7 @@
  *
  * The rule above is the same one the lifecycle trigger applies to the
  * acknowledgement and to deletion
- * (migrations/2027-02-02-130000-action-intents-wisp-lifecycle.sql); keep the
+ * (newest definition: migrations/2027-02-02-160000-action-intents-wisp-unattended.sql); keep the
  * three in step.
  *
  * **Adverse time on the wire.** `adverseAt` is the database value rendered as
@@ -46,7 +57,7 @@
  * trigger accepts it only from `breeze_current_user_id()`.
  */
 import { sql, type SQL } from 'drizzle-orm';
-import { WISP_ACKNOWLEDGE_MAX_ATTEMPTS } from '@breeze/shared';
+import { WISP_ACKNOWLEDGE_MAX_ATTEMPTS, type WispAcknowledgeKind } from '@breeze/shared';
 import { db as ambientDb, assertInTransaction, getCurrentDbAccessContext, type Database } from '../../db';
 import { canonicalPolicyKey } from '../actionIntents/canonicalPolicyKey';
 import { wispOperationLockKey } from './effectIdentity';
@@ -67,15 +78,24 @@ export interface WispSuspensionCursor {
   intentId: string;
 }
 
+/** One listed attempt: adverse, or (W03b) unconfirmed, with the time the page shows. */
+export interface WispListedAttempt {
+  intentId: string;
+  kind: WispAcknowledgeKind;
+  /** The adverse time, or an unconfirmed attempt's terminal time, exactly as the database holds it. */
+  adverseAt: string;
+  deviceId: string | null;
+}
+
 export interface WispSuspensionPage {
-  items: Array<AdverseAttempt & { opKey: string }>;
+  items: Array<WispListedAttempt & { opKey: string }>;
   next: WispSuspensionCursor | null;
 }
 
 /** An attempt as the page showed it. */
 export interface WispShownAttempt {
   intentId: string;
-  kind: WispAdverseKind;
+  kind: WispAcknowledgeKind;
   adverseAt: string;
 }
 
@@ -146,21 +166,67 @@ const UNACKNOWLEDGED_ADVERSE = sql`(
 const KIND = sql`(CASE WHEN a.wisp_verification = 'did_not_hold' THEN 'did_not_hold' ELSE 'failed' END)`;
 
 /**
- * The adverse time as timestamptz. `status_changed_at` is stamped on every
- * status change (and defaults to the insert time); `created_at` only stands in
- * for a row that somehow has none, so the time is never NULL.
+ * W03b (plan D7): a policy-authorised attempt that could not be confirmed,
+ * acknowledged or not. The lifecycle trigger's acknowledgement rule
+ * (migrations/2027-02-02-160000-action-intents-wisp-unattended.sql) admits
+ * exactly these besides the adverse ones; keep the two in step.
  */
-const ADVERSE_AT = sql`(CASE WHEN a.wisp_verification = 'did_not_hold' THEN a.wisp_verified_at ELSE COALESCE(a.status_changed_at, a.created_at) END)`;
+const UNCONFIRMED = sql`(
+  a.trigger_kind = 'wisp_assessment'
+  AND a.decided_via = 'policy'
+  AND a.wisp_unattended_reason = 'authorized'
+  AND a.wisp_dispatch = 'indeterminate'
+)`;
+
+/** Unconfirmed and not yet acknowledged: what blocks unattended work besides the suspension. */
+const UNACKNOWLEDGED_UNCONFIRMED = sql`(${UNCONFIRMED} AND a.wisp_ack_at IS NULL)`;
+
+/**
+ * An attempt's terminal time as timestamptz. `status_changed_at` is stamped on
+ * every status change (and defaults to the insert time); `created_at` only
+ * stands in for a row that somehow has none, so the time is never NULL. It is
+ * a dispatched failure's adverse time and an unconfirmed attempt's shown time.
+ */
+const TERMINAL_AT = sql`COALESCE(a.status_changed_at, a.created_at)`;
+
+/** The adverse time as timestamptz. */
+const ADVERSE_AT = sql`(CASE WHEN a.wisp_verification = 'did_not_hold' THEN a.wisp_verified_at ELSE ${TERMINAL_AT} END)`;
+
+/**
+ * The kind a page shows for a listed attempt, and the kind an acknowledgement
+ * must name: adverse first (`did_not_hold`, then a failure), then
+ * `unconfirmed`; NULL for an attempt that is neither (never acknowledged).
+ */
+const SHOWN_KIND = sql`(CASE
+  WHEN a.wisp_verification = 'did_not_hold' THEN 'did_not_hold'
+  WHEN ${ADVERSE} THEN 'failed'
+  WHEN ${UNCONFIRMED} THEN 'unconfirmed'
+END)`;
+
+/**
+ * The time a page shows beside {@link SHOWN_KIND}: the adverse time. An
+ * unconfirmed attempt is never `did_not_hold` there (adverse comes first), so
+ * it is shown at {@link TERMINAL_AT}. ONE expression for the list, its cursor
+ * and the acknowledgement.
+ */
+const SHOWN_AT = ADVERSE_AT;
 
 /**
  * The adverse predicate (acknowledged or not, legacy rule included) and the
  * adverse time, over alias `a` = action_intents. Exported so W03a's credit
- * cutoff (`wispCredit.ts`) reads the one rule rather than a copy.
+ * cutoff (`wispCredit.ts`) reads the one rule rather than a copy. The
+ * unconfirmed predicate and the terminal time are exported for the same
+ * reason (the late-failure revoke in `promotions.ts`).
  */
-export { ADVERSE as WISP_ADVERSE_SQL, ADVERSE_AT as WISP_ADVERSE_AT_SQL };
+export {
+  ADVERSE as WISP_ADVERSE_SQL,
+  ADVERSE_AT as WISP_ADVERSE_AT_SQL,
+  UNCONFIRMED as WISP_UNCONFIRMED_SQL,
+  TERMINAL_AT as WISP_TERMINAL_AT_SQL,
+};
 
-/** The adverse time as wire text: UTC, microseconds. */
-const ADVERSE_AT_TEXT = sql`to_char(${ADVERSE_AT} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
+/** The shown (adverse) time as wire text: UTC, microseconds. */
+const ADVERSE_AT_TEXT = sql`to_char(${SHOWN_AT} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
 
 interface AttemptRow {
   id: string;
@@ -235,10 +301,54 @@ export async function readWispOperationSuspension(
 }
 
 /**
+ * W03b (plan D7 "Two predicates"; wave map C7 "Suspension", C11): what blocks
+ * UNATTENDED work for `(org, op key)`. A superset of the suspension above:
+ *  - every unacknowledged adverse attempt ({@link readWispOperationSuspension},
+ *    legacy rows included, same bound and fault); and
+ *  - every unacknowledged POLICY-AUTHORISED attempt (`decided_via = 'policy'`
+ *    and `wisp_unattended_reason = 'authorized'`) recorded `indeterminate`
+ *    ("could not confirm"). Such an attempt does not suspend person-approved
+ *    work and does not end a promotion; it holds unattended work until a person
+ *    acknowledges it (kind `unconfirmed`), which stamps `wisp_ack_at`.
+ * Policy-authorised attempts exist only from W03b, so every one is keyed
+ * (`wisp_op_key` set); no legacy scan is needed for the second set.
+ *
+ * Reads only, on the ambient context by default (the caller's transaction:
+ * the unattended decision and the last check). Throws on a read fault, which
+ * callers treat as a fault (nothing authorised), never as "not blocked".
+ */
+export interface WispOperationBlock {
+  blocked: boolean;
+  adverse: AdverseAttempt[];
+  unconfirmed: Array<{ intentId: string; deviceId: string | null }>;
+}
+
+export async function readWispOperationBlocked(
+  orgId: string,
+  opKey: string,
+  executor: Database = ambientDb,
+): Promise<WispOperationBlock> {
+  const adverse = await readWispOperationSuspension(orgId, opKey, executor);
+  const unconfirmed = await rowsOf<{ id: string; scope_device_id: string | null }>(executor, sql`
+    SELECT a.id, a.scope_device_id
+      FROM action_intents a
+     WHERE a.org_id = ${orgId}
+       AND a.wisp_op_key = ${opKey}
+       AND ${UNACKNOWLEDGED_UNCONFIRMED}
+     ORDER BY a.id`);
+  return {
+    blocked: adverse.length > 0 || unconfirmed.length > 0,
+    adverse,
+    unconfirmed: unconfirmed.map((row) => ({ intentId: row.id, deviceId: row.scope_device_id })),
+  };
+}
+
+/**
  * One page (at most {@link WISP_SUSPENSION_PAGE_SIZE}) of the org's
- * unacknowledged adverse attempts across every operation, ordered by
- * `(adverseAt, intentId)`, after `cursor`. Independent of any operations
- * list. `next` is the last item's position when more follow.
+ * unacknowledged adverse attempts and (W03b) unacknowledged unconfirmed
+ * attempts (kind `unconfirmed`, at their terminal time) across every
+ * operation, ordered by `(adverseAt, intentId)`, after `cursor`. Independent
+ * of any operations list. `next` is the last item's position when more follow.
  *
  * The cursor is validated (wire time format, uuid) and throws a `TypeError`
  * when malformed; the route validates first.
@@ -253,17 +363,25 @@ export async function pageWispSuspensions(
   }
   const after = cursor === null
     ? sql`TRUE`
-    : sql`(${ADVERSE_AT}, a.id) > (${cursor.adverseAt}::timestamptz, ${cursor.intentId.toLowerCase()}::uuid)`;
+    : sql`(${SHOWN_AT}, a.id) > (${cursor.adverseAt}::timestamptz, ${cursor.intentId.toLowerCase()}::uuid)`;
 
-  const rows = await rowsOf<AttemptRow & { wisp_op_key: string | null; action_name: string; args: unknown }>(executor, sql`
-    SELECT a.id, ${KIND} AS kind, ${ADVERSE_AT_TEXT} AS adverse_at, a.scope_device_id,
+  const rows = await rowsOf<{
+    id: string;
+    kind: WispAcknowledgeKind;
+    adverse_at: string;
+    scope_device_id: string | null;
+    wisp_op_key: string | null;
+    action_name: string;
+    args: unknown;
+  }>(executor, sql`
+    SELECT a.id, ${SHOWN_KIND} AS kind, ${ADVERSE_AT_TEXT} AS adverse_at, a.scope_device_id,
            a.wisp_op_key, a.action_name,
            CASE WHEN a.wisp_op_key IS NULL THEN a.arguments END AS args
       FROM action_intents a
      WHERE a.org_id = ${orgId}
-       AND ${UNACKNOWLEDGED_ADVERSE}
+       AND (${UNACKNOWLEDGED_ADVERSE} OR ${UNACKNOWLEDGED_UNCONFIRMED})
        AND ${after}
-     ORDER BY ${ADVERSE_AT}, a.id
+     ORDER BY ${SHOWN_AT}, a.id
      LIMIT ${WISP_SUSPENSION_PAGE_SIZE + 1}`);
 
   const items = rows.slice(0, WISP_SUSPENSION_PAGE_SIZE).map((row) => ({
@@ -281,10 +399,11 @@ export async function pageWispSuspensions(
 }
 
 /**
- * A person acknowledges the adverse attempts they were shown, under the
- * per-operation lock, in the caller's transaction.
+ * A person acknowledges the adverse attempts, and (W03b) the unconfirmed
+ * attempts, they were shown, under the per-operation lock, in the caller's
+ * transaction.
  *
- * The route (Task 12) calls this on its request-scoped executor (the
+ * The route (routes/aiAgentWispTrust.ts) calls this on its request-scoped executor (the
  * person's org scope and user id), then writes its audit row in the same
  * transaction. Nothing here commits, and nothing switches to system scope:
  * the lifecycle trigger accepts the write only from the session's own user.
@@ -299,16 +418,21 @@ export async function pageWispSuspensions(
  *     so no failure of this operation commits while this runs;
  *  4. the listed rows `FOR UPDATE`, in id order;
  *  5. any id not found (another org, or not visible), not a Wisp row, or of
- *     another operation → `wrong_operation`; any whose adverse kind or adverse
- *     time differs from what was shown, or that is not adverse now →
- *     `not_as_shown`. Either refuses the whole request with nothing written;
+ *     another operation → `wrong_operation`; any whose kind or time NOW
+ *     ({@link SHOWN_KIND}, {@link SHOWN_AT}) differs from what was shown, or
+ *     that is neither adverse nor unconfirmed now → `not_as_shown`. So an
+ *     attempt shown as `unconfirmed` that has since become adverse is
+ *     refused, and so is a person-approved `indeterminate` attempt shown as
+ *     `unconfirmed` (it is never unconfirmed). Either refuses the whole
+ *     request with nothing written;
  *  6. rows someone already acknowledged are skipped and reported;
  *  7. the rest are stamped in one statement (rows already locked in id order):
  *     `wisp_ack_by_user_id = userId`, `wisp_ack_reason = <trimmed reason>`;
  *     the trigger stamps `wisp_ack_at`;
- *  8. `stillSuspended` = whether any unacknowledged adverse attempt of the
- *     operation remains (one that committed after the page rendered keeps it
- *     suspended).
+ *  8. `stillSuspended` = whether unattended work of the operation is still
+ *     held, by the full blocking rule ({@link readWispOperationBlocked}): an
+ *     unacknowledged adverse attempt, or an unacknowledged attempt Wisp could
+ *     not confirm (one that committed after the page rendered keeps it held).
  *
  * This is the one transaction allowed to update several intents (plan D8).
  *
@@ -347,6 +471,15 @@ export async function acknowledgeWispAttempts(
   await executor.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${wispOperationLockKey(orgId, input.opKey)}, 0))`);
 
   const ids = [...shown.keys()].sort();
+  const idList = sql.join(ids.map((id) => sql`${id}::uuid`), sql`, `);
+  // Step 4 on its own, short statement (it is what a waiter's
+  // pg_stat_activity shows); step 5 then reads the locked rows' current
+  // values in a new snapshot.
+  await executor.execute(sql`
+    SELECT a.id FROM action_intents a
+     WHERE a.id IN (${idList})
+     ORDER BY a.id
+       FOR UPDATE`);
   const rows = await rowsOf<{
     id: string;
     org_id: string;
@@ -354,21 +487,18 @@ export async function acknowledgeWispAttempts(
     wisp_op_key: string | null;
     action_name: string;
     args: unknown;
-    adverse: boolean;
-    kind: WispAdverseKind;
+    kind: WispAcknowledgeKind | null;
     adverse_at: string;
     acknowledged: boolean;
   }>(executor, sql`
     SELECT a.id, a.org_id, a.trigger_kind, a.wisp_op_key, a.action_name,
            CASE WHEN a.wisp_op_key IS NULL THEN a.arguments END AS args,
-           ${ADVERSE} AS adverse,
-           ${KIND} AS kind,
+           ${SHOWN_KIND} AS kind,
            ${ADVERSE_AT_TEXT} AS adverse_at,
            (a.wisp_ack_at IS NOT NULL) AS acknowledged
       FROM action_intents a
-     WHERE a.id IN (${sql.join(ids.map((id) => sql`${id}::uuid`), sql`, `)})
-     ORDER BY a.id
-       FOR UPDATE`);
+     WHERE a.id IN (${idList})
+     ORDER BY a.id`);
 
   const found = new Map(rows.map((row) => [row.id, row]));
   for (const id of ids) {
@@ -380,7 +510,8 @@ export async function acknowledgeWispAttempts(
   for (const id of ids) {
     const row = found.get(id)!;
     const attempt = shown.get(id)!;
-    if (!row.adverse || row.kind !== attempt.kind || row.adverse_at !== attempt.adverseAt) {
+    // Neither adverse nor unconfirmed now (kind NULL), another kind, or another time.
+    if (row.kind === null || row.kind !== attempt.kind || row.adverse_at !== attempt.adverseAt) {
       return { refused: 'not_as_shown' };
     }
   }
@@ -404,6 +535,8 @@ export async function acknowledgeWispAttempts(
     }
   }
 
-  const remaining = await readWispOperationSuspension(orgId, input.opKey, executor);
-  return { acknowledged, alreadyAcknowledged, stillSuspended: remaining.length > 0 };
+  // The full blocking rule, read in this transaction under the operation
+  // lock taken above (held to commit).
+  const block = await readWispOperationBlocked(orgId, input.opKey, executor);
+  return { acknowledged, alreadyAcknowledged, stillSuspended: block.blocked };
 }

@@ -9,14 +9,21 @@ import { fetchAllSites, ListFetchError } from "../../../lib/fetchAllSites";
 import { fetchAllOrganizationsFrom } from "../../../lib/fetchAllOrganizations";
 import { runAction, handleActionError, ActionError } from "../../../lib/runAction";
 import { navigateTo } from "@/lib/navigation";
-import { loginPathWithNext, getJwtClaims } from "../../../lib/authScope";
+import { loginPathWithNext, useJwtClaims } from "../../../lib/authScope";
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
 import {
+  computeRemoveMappingIds,
   defaultControllerSiteId,
   groupSitesByOrg,
   loadAgentDevices,
 } from "./unifiHelpers";
+import {
+  parseHostsResponse,
+  rejectedKeyLabels,
+  parseSyncRuns,
+  parseUnifiStatus,
+} from "./unifiParsers";
 import {
   mapKey,
   type AgentDevice,
@@ -31,6 +38,7 @@ import {
   type TelemetryClient,
   type TelemetryDevice,
   type UnifiCollector,
+  type HostKeyOutcome,
   type UnifiConnectionType,
   type UnifiHostOption,
   type UnifiStatus,
@@ -86,8 +94,8 @@ const emptyControllerDraft: ControllerDraft = {
 
 export function useUnifiIntegration() {
   const { t } = useTranslation("integrations");
-  const claims = getJwtClaims();
-  const isOrgScoped = claims.scope === "organization";
+  const jwt = useJwtClaims();
+  const isOrgScoped = jwt.status === "resolved" && jwt.claims.scope === "organization";
 
   const [status, setStatus] = useState<UnifiStatus | null>(null);
   const [apiKey, setApiKey] = useState("");
@@ -106,6 +114,16 @@ export function useUnifiIntegration() {
   const [hosts, setHosts] = useState<UnifiHostOption[] | null>(null);
   const [hostsLoading, setHostsLoading] = useState(false);
   const [hostsError, setHostsError] = useState<string | null>(null);
+  // Labels of the keys UniFi rejected when every key failed to authenticate.
+  const [hostsRejectedKeys, setHostsRejectedKeys] = useState<string[]>([]);
+  // False when a key failed during the last GET /unifi/hosts, so the list may
+  // be short (#11808). Per-key outcomes drive the "via <label>" chips.
+  const [hostsComplete, setHostsComplete] = useState(true);
+  const [hostKeys, setHostKeys] = useState<HostKeyOutcome[]>([]);
+  const [savedMappings, setSavedMappings] = useState<SavedMapping[]>([]);
+  // `error` = the stored mappings were not read, so the pickers would show
+  // "Not mapped" for mapped sites: the card then draws no picker and no Save.
+  const [mappingsState, setMappingsState] = useState<"loading" | "ready" | "error">("loading");
   const [breezeSites, setBreezeSites] = useState<BreezeSiteOption[]>([]);
   const [orgs, setOrgs] = useState<OrgOption[]>([]);
   const [selection, setSelection] = useState<Record<string, string>>({});
@@ -188,7 +206,7 @@ export function useUnifiIntegration() {
         t("unifiIntegration.failedToLoadStatusCode", { status: res.status }),
       );
     }
-    return json as UnifiStatus;
+    return parseUnifiStatus(json);
   }, [onUnauthorized]);
 
   const load = useCallback(async () => {
@@ -221,6 +239,7 @@ export function useUnifiIntegration() {
   const loadHosts = useCallback(async () => {
     setHostsLoading(true);
     setHostsError(null);
+    setHostsRejectedKeys([]);
     try {
       const res = await fetchWithAuth("/unifi/hosts");
       if (res.status === 401) {
@@ -230,15 +249,23 @@ export function useUnifiIntegration() {
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
         setHosts(null);
+        // Never show the API's raw message on its own ("unauthorized" tells the
+        // user nothing). An auth failure names the keys; anything else is generic.
+        setHostsRejectedKeys(rejectedKeyLabels(json));
+        // A 4xx is Breeze's own refusal ("Not connected", "Reconnect the
+        // integration") and its message is the guidance; a 5xx relays UniFi.
+        const message = (json as { message?: unknown }).message;
         setHostsError(
-          (json as { message?: string }).message ??
-            t("unifiIntegration.couldNotLoadSitesCode", {
-              status: res.status,
-            }),
+          res.status >= 400 && res.status < 500 && typeof message === "string" && message
+            ? message
+            : t("unifiIntegration.hostsLoadFailed"),
         );
         return;
       }
-      setHosts((json as { hosts?: UnifiHostOption[] }).hosts ?? []);
+      const parsed = parseHostsResponse(json);
+      setHosts(parsed.hosts);
+      setHostsComplete(parsed.complete);
+      setHostKeys(parsed.keys);
     } catch {
       setHosts(null);
       setHostsError(t("unifiIntegration.couldNotReachUniFi"));
@@ -249,6 +276,7 @@ export function useUnifiIntegration() {
 
   const loadDetails = useCallback(async () => {
     setDetailsError(null);
+    setMappingsState((s) => (s === "error" ? "loading" : s));
     try {
       const [
         sitesRes,
@@ -284,20 +312,23 @@ export function useUnifiIntegration() {
       const orgsJson = await orgsRes.json().catch(() => ({}));
       if (orgsRes.ok) setOrgs((orgsJson as { data?: OrgOption[] }).data ?? []);
       else failed.push("organizations");
-      const mappingsJson = await mappingsRes.json().catch(() => ({}));
-      if (mappingsRes.ok) {
-        const saved =
-          (mappingsJson as { mappings?: SavedMapping[] }).mappings ?? [];
+      const mappingsJson = await mappingsRes.json().catch(() => null);
+      const saved = (mappingsJson as { mappings?: SavedMapping[] } | null)?.mappings;
+      if (mappingsRes.ok && Array.isArray(saved)) {
+        setSavedMappings(saved);
+        setMappingsState("ready");
         // Seed the picker selections from what's already persisted.
         setSelection(
           Object.fromEntries(
             saved.map((m) => [mapKey(m.unifiHostId, m.unifiSiteId), m.siteId]),
           ),
         );
-      } else failed.push("mappings");
+      } else {
+        setMappingsState("error");
+        failed.push("mappings");
+      }
       const runsJson = await runsRes.json().catch(() => ({}));
-      if (runsRes.ok)
-        setSyncRuns((runsJson as { runs?: SyncRun[] }).runs ?? []);
+      if (runsRes.ok) setSyncRuns(parseSyncRuns(runsJson));
       else failed.push("sync history");
       const collectorsJson = await collectorsRes.json().catch(() => ({}));
       if (collectorsRes.ok) {
@@ -350,6 +381,7 @@ export function useUnifiIntegration() {
     } catch {
       // A rejected fetch (network drop, CORS) would otherwise be an unhandled
       // promise that silently leaves every picker empty.
+      setMappingsState("error");
       setDetailsError(t("unifiIntegration.couldNotLoadConfiguration"));
     }
   }, [onUnauthorized, loadHosts]);
@@ -360,6 +392,7 @@ export function useUnifiIntegration() {
   // the on-network agent's poll (GET /unifi/controller-sites).
   const loadSelfHosted = useCallback(async () => {
     setDetailsError(null);
+    setMappingsState((s) => (s === "error" ? "loading" : s));
     try {
       const [
         sitesRes,
@@ -397,16 +430,20 @@ export function useUnifiIntegration() {
       const orgsJson = await orgsRes.json().catch(() => ({}));
       if (orgsRes.ok) setOrgs((orgsJson as { data?: OrgOption[] }).data ?? []);
       else failed.push("organizations");
-      const mappingsJson = await mappingsRes.json().catch(() => ({}));
-      if (mappingsRes.ok) {
-        const saved =
-          (mappingsJson as { mappings?: SavedMapping[] }).mappings ?? [];
+      const mappingsJson = await mappingsRes.json().catch(() => null);
+      const saved = (mappingsJson as { mappings?: SavedMapping[] } | null)?.mappings;
+      if (mappingsRes.ok && Array.isArray(saved)) {
+        setSavedMappings(saved);
+        setMappingsState("ready");
         setSelection(
           Object.fromEntries(
             saved.map((m) => [mapKey(m.unifiHostId, m.unifiSiteId), m.siteId]),
           ),
         );
-      } else failed.push("mappings");
+      } else {
+        setMappingsState("error");
+        failed.push("mappings");
+      }
       const collectorsJson = await collectorsRes.json().catch(() => ({}));
       if (collectorsRes.ok)
         setSelfHostedCollectors(
@@ -441,6 +478,7 @@ export function useUnifiIntegration() {
         );
       }
     } catch {
+      setMappingsState("error");
       setDetailsError(t("unifiIntegration.couldNotLoadConfiguration"));
     }
   }, [onUnauthorized]);
@@ -459,7 +497,7 @@ export function useUnifiIntegration() {
   }, [status?.connected, status?.connectionType, loadSelfHosted]);
 
   const handleSaveMappings = useCallback(async () => {
-    if (!hosts) return;
+    if (!hosts || mappingsState !== "ready") return;
     const mappings = hosts.flatMap((h) =>
       h.sites.flatMap((s) => {
         const siteId = selection[mapKey(h.id, s.id)];
@@ -475,30 +513,60 @@ export function useUnifiIntegration() {
         ];
       }),
     );
+    // Deletions are explicit (#11808): only mappings the user cleared on a row
+    // that is in the live list. Never `hostIds` - a key that failed to read
+    // makes hosts disappear, and absence must not delete a mapping.
+    const removeMappingIds = computeRemoveMappingIds(
+      savedMappings,
+      hosts,
+      selection,
+      mappings,
+    );
     setSavingMappings(true);
     try {
       await runAction({
-        // Send the full enumerated host set so the server's replace-all cleanup is
-        // scoped to hosts the user actually saw — a host transiently missing from this
-        // live list must not have its mapping (and synced devices) deleted.
         request: () =>
           fetchWithAuth("/unifi/mappings", {
             method: "PUT",
-            body: JSON.stringify({ mappings, hostIds: hosts.map((h) => h.id) }),
+            body: JSON.stringify({ mappings, removeMappingIds }),
           }),
         errorFallback: t("unifiIntegration.failedToSaveSiteMappings"),
         successMessage: t("unifiIntegration.siteMappingsSaved"),
+        // A stale tab (loaded before this release) cannot name its deletions.
+        friendly: (code) =>
+          code === "UNIFI_EXPLICIT_DELETES_REQUIRED"
+            ? t("unifiIntegration.saveNeedsReload")
+            : undefined,
         onUnauthorized,
       });
       await loadDetails();
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
+      if (
+        err instanceof ActionError &&
+        err.code === "UNIFI_EXPLICIT_DELETES_REQUIRED"
+      ) {
+        setLoadError(t("unifiIntegration.saveNeedsReload"));
+        return;
+      }
       if (!(err instanceof ActionError))
         handleActionError(err, t("unifiIntegration.failedToSaveSiteMappings"));
     } finally {
       setSavingMappings(false);
     }
-  }, [hosts, selection, onUnauthorized, loadDetails]);
+  }, [hosts, selection, savedMappings, mappingsState, onUnauthorized, loadDetails]);
+
+  // After a key mutation: refresh the key list (from GET /unifi) and the live
+  // hosts/mappings WITHOUT the full-panel loading state `load()` shows.
+  const handleKeysChanged = useCallback(async () => {
+    try {
+      const data = await fetchStatus();
+      if (data) setStatus(data);
+      await loadDetails();
+    } catch {
+      setDetailsError(t("unifiIntegration.couldNotLoadConfiguration"));
+    }
+  }, [fetchStatus, loadDetails]);
 
   // Register/update a self-hosted controller, then reload collectors + controller sites.
   const handleRegisterController = useCallback(async () => {
@@ -555,7 +623,7 @@ export function useUnifiIntegration() {
   // Map each agent-discovered controller site to a Breeze site via the shared
   // PUT /unifi/mappings, using the collector id as the sentinel unifiHostId.
   const handleSaveControllerMappings = useCallback(async () => {
-    if (!controllerSites) return;
+    if (!controllerSites || mappingsState !== "ready") return;
     const mappings = controllerSites.flatMap((s) => {
       const siteId = selection[mapKey(s.collectorId, s.localSiteId)];
       if (!siteId) return [];
@@ -568,18 +636,25 @@ export function useUnifiIntegration() {
         },
       ];
     });
+    // As for cloud: only the mappings cleared on a row that is shown, by id. A
+    // site the agent no longer reports must not lose its mapping by absence.
+    const removeMappingIds = computeRemoveMappingIds(
+      savedMappings,
+      controllerSites.map((s) => ({
+        id: s.collectorId,
+        name: s.collectorId,
+        sites: [{ id: s.localSiteId, name: s.name ?? s.localSiteId }],
+      })),
+      selection,
+      mappings,
+    );
     setSavingControllerMappings(true);
     try {
       await runAction({
-        // Scope replace-all to the controller sites enumerated here (keyed by collector
-        // id, the sentinel host id), so other controllers' mappings are never purged.
         request: () =>
           fetchWithAuth("/unifi/mappings", {
             method: "PUT",
-            body: JSON.stringify({
-              mappings,
-              hostIds: controllerSites.map((s) => s.collectorId),
-            }),
+            body: JSON.stringify({ mappings, removeMappingIds }),
           }),
         errorFallback: t("unifiIntegration.failedToSaveSiteMappings"),
         successMessage: t("unifiIntegration.siteMappingsSaved"),
@@ -593,7 +668,7 @@ export function useUnifiIntegration() {
     } finally {
       setSavingControllerMappings(false);
     }
-  }, [controllerSites, selection, onUnauthorized, loadSelfHosted]);
+  }, [controllerSites, selection, savedMappings, mappingsState, onUnauthorized, loadSelfHosted]);
 
   const updateDraft = useCallback(
     (hostId: string, patch: Partial<CollectorDraft>) => {
@@ -827,6 +902,13 @@ export function useUnifiIntegration() {
     hosts,
     hostsLoading,
     hostsError,
+    hostsRejectedKeys,
+    hostsComplete,
+    hostKeys,
+    savedMappings,
+    mappingsState,
+    loadDetails,
+    handleKeysChanged,
     selection,
     setSelection,
     savingMappings,

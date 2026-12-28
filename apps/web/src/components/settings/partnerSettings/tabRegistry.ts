@@ -22,6 +22,8 @@ import {
   Wifi,
   type LucideIcon,
 } from 'lucide-react';
+import type { FeatureKey } from '@breeze/shared';
+import { isFeatureHiddenForViewer } from '../../../lib/featureMaturity';
 
 export type TabKey =
   | 'company' | 'regional' | 'modules'
@@ -41,6 +43,8 @@ export type TabDef = {
   /** `link` tabs navigate to `href` instead of rendering a panel in the page. */
   kind: 'panel' | 'link';
   href?: string;
+  /** Feature maturity registry key. A hidden key drops the tab unless the server previews it. */
+  feature?: FeatureKey;
 };
 
 export type TabGroupId = 'company' | 'devices' | 'security' | 'communications' | 'ai' | 'branding';
@@ -135,15 +139,20 @@ export function tabFromHash(hash: string): TabKey | null {
 }
 
 /**
- * Rail groups with capability-gated tabs removed. Hash resolution is
- * unaffected: `#sending-domains` and `#caller-verification` still resolve so a
- * bookmark can wait for its capability to settle before falling back.
+ * Rail groups with capability-gated tabs removed, and tabs of hidden features
+ * the server does not preview (`previewFeatures` absent counts as []). Hash
+ * resolution is unaffected: `#sending-domains` and `#caller-verification` still
+ * resolve so a bookmark can wait for its capability to settle before falling back.
  */
-export function visibleTabGroups(v: { sendingDomains: boolean; callerVerification: boolean }): readonly TabGroup[] {
-  return TAB_GROUPS.map(group => ({
+export function visibleTabGroups(
+  v: { sendingDomains: boolean; callerVerification: boolean; previewFeatures?: readonly string[] },
+  groups: readonly TabGroup[] = TAB_GROUPS,
+): readonly TabGroup[] {
+  return groups.map(group => ({
     ...group,
     tabs: group.tabs.filter(tab =>
       (tab.key !== 'sendingDomains' || v.sendingDomains) &&
-      (tab.key !== 'callerVerification' || v.callerVerification)),
+      (tab.key !== 'callerVerification' || v.callerVerification) &&
+      !(tab.feature && isFeatureHiddenForViewer(tab.feature, v.previewFeatures))),
   }));
 }

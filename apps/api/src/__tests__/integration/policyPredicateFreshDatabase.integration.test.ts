@@ -1,0 +1,114 @@
+/**
+ * Migrations alone leave every org-access policy in the form the migrations
+ * create; only the start-up pass converts the listed tables. Checked on a
+ * disposable database migrated by the real autoMigrate() with no pass, plus
+ * the harness contract on the shared integration database: the harness runs
+ * the same pass after migrating, so every listed table is converted there.
+ */
+import postgres from 'postgres';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { dependentRelations, ONE_ARG, THREE_ARG } from './policyPredicateCatalog';
+import {
+  canary, createMigratedScratchDatabase, holdLocks, ledgerCount, remainingIn, type Hold, type ScratchDatabase,
+} from './policyPredicateScratchDatabase';
+
+const SUMMARY = /^breeze_policy_predicates_converge: (\d+) tables converted, (\d+) tables skipped, (\d+) tables remaining$/;
+const THREE_ARG_CALL =
+  'public.breeze_has_org_access(org_id, (SELECT public.breeze_current_scope()), (SELECT public.breeze_accessible_org_ids()))';
+
+let scratch: ScratchDatabase;
+
+beforeAll(async () => {
+  scratch = await createMigratedScratchDatabase('breeze_test_policy_fresh');
+}, 600_000);
+
+afterAll(async () => {
+  await scratch?.drop();
+}, 60_000);
+
+describe('a database migrated with no start-up pass', () => {
+  it('migrations alone convert nothing', async () => {
+    expect(await dependentRelations(scratch.owner, THREE_ARG)).toEqual([]);
+    expect((await dependentRelations(scratch.owner, ONE_ARG)).length).toBeGreaterThan(0);
+    expect(await remainingIn(scratch.owner, await canary(scratch.owner))).toBeGreaterThan(0);
+    expect(await remainingIn(scratch.owner, ['public.device_custom_field_values'])).toBe(4);
+    expect(await remainingIn(scratch.owner, ['public.organizations'])).toBe(4);
+    expect(await remainingIn(scratch.owner, ['public.device_patches'])).toBe(4);
+    expect(await ledgerCount(scratch.owner)).toBe(0);
+  });
+
+  it('a per_row pass with no list attempts an unlogged table and never a temporary or other-schema one', async () => {
+    // Nothing in this database is in the statement-context form except the
+    // three fixtures below, so a pass with no list has exactly these to visit.
+    await scratch.owner.unsafe(`
+      CREATE SCHEMA ppf_other;
+      CREATE TABLE ppf_other.ppf_t (id integer, org_id uuid);
+      ALTER TABLE ppf_other.ppf_t ENABLE ROW LEVEL SECURITY;
+      CREATE POLICY p ON ppf_other.ppf_t USING (${THREE_ARG_CALL});
+      CREATE UNLOGGED TABLE public.ppf_unlogged (id integer, org_id uuid);
+      ALTER TABLE public.ppf_unlogged ENABLE ROW LEVEL SECURITY;
+      CREATE POLICY p ON public.ppf_unlogged USING (${THREE_ARG_CALL});
+    `);
+    const caller = postgres(scratch.url, { max: 1, onnotice: (n) => { notices.push(String(n.message)); } });
+    const notices: string[] = [];
+    const holds: Hold[] = [];
+    try {
+      await caller.unsafe(`
+        CREATE TEMP TABLE ppf_tmp (id integer, org_id uuid);
+        ALTER TABLE ppf_tmp ENABLE ROW LEVEL SECURITY;
+        CREATE POLICY p ON ppf_tmp USING (${THREE_ARG_CALL});
+      `);
+      const [temp] = await caller<{ name: string }[]>`
+        SELECT format('%I.%I', n.nspname, c.relname) AS name
+          FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+         WHERE c.oid = 'pg_temp.ppf_tmp'::regclass`;
+      // A reader on both: an attempt on either would be skipped with 55P03.
+      holds.push(await holdLocks(scratch.url, [temp!.name, 'ppf_other.ppf_t']));
+
+      notices.length = 0;
+      await caller.unsafe("CALL public.breeze_policy_predicates_converge(NULL, 'per_row')");
+      expect(notices).toEqual([expect.stringMatching(SUMMARY)]);
+      const [, converted, skipped, remaining] = SUMMARY.exec(notices[0]!)!;
+      expect({ converted, skipped, remaining }).toEqual({ converted: '1', skipped: '0', remaining: '0' });
+
+      const [forms] = await caller<{ temp: string[]; other: string[]; unlogged: string[] }[]>`
+        SELECT
+          (SELECT coalesce(array_agg(d.refobjid::regprocedure::text), '{}') FROM pg_policy p
+             JOIN pg_depend d ON d.classid = 'pg_policy'::regclass AND d.objid = p.oid AND d.refclassid = 'pg_proc'::regclass
+            WHERE p.polrelid = 'pg_temp.ppf_tmp'::regclass
+              AND d.refobjid IN (${ONE_ARG}::regprocedure, ${THREE_ARG}::regprocedure)) AS temp,
+          (SELECT coalesce(array_agg(d.refobjid::regprocedure::text), '{}') FROM pg_policy p
+             JOIN pg_depend d ON d.classid = 'pg_policy'::regclass AND d.objid = p.oid AND d.refclassid = 'pg_proc'::regclass
+            WHERE p.polrelid = 'ppf_other.ppf_t'::regclass
+              AND d.refobjid IN (${ONE_ARG}::regprocedure, ${THREE_ARG}::regprocedure)) AS other,
+          (SELECT coalesce(array_agg(d.refobjid::regprocedure::text), '{}') FROM pg_policy p
+             JOIN pg_depend d ON d.classid = 'pg_policy'::regclass AND d.objid = p.oid AND d.refclassid = 'pg_proc'::regclass
+            WHERE p.polrelid = 'public.ppf_unlogged'::regclass
+              AND d.refobjid IN (${ONE_ARG}::regprocedure, ${THREE_ARG}::regprocedure)) AS unlogged`;
+      const asStored = (fns: string[]) => fns.map((f) => (f.includes('text') ? THREE_ARG : ONE_ARG));
+      expect(asStored(forms!.temp)).toEqual([THREE_ARG]);
+      expect(asStored(forms!.other)).toEqual([THREE_ARG]);
+      expect(asStored(forms!.unlogged)).toEqual([ONE_ARG]);
+    } finally {
+      for (const h of holds) await h.release();
+      await caller.end({ timeout: 5 });
+      await scratch.owner.unsafe('DROP SCHEMA IF EXISTS ppf_other CASCADE; DROP TABLE IF EXISTS public.ppf_unlogged');
+    }
+  });
+});
+
+describe('the shared integration database', () => {
+  it('every listed table is converted on the database the harness set up', async () => {
+    const owner = postgres(process.env.DATABASE_URL!, { max: 1, onnotice: () => {} });
+    try {
+      const listed = await canary(owner);
+      expect(listed).toEqual(expect.arrayContaining([
+        'public.devices', 'public.metric_rollups', 'public.device_custom_field_values', 'public.organizations',
+        'public.device_patches',
+      ]));
+      expect(await remainingIn(owner, listed)).toBe(0);
+    } finally {
+      await owner.end({ timeout: 5 });
+    }
+  });
+});

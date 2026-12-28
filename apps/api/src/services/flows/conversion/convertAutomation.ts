@@ -33,6 +33,7 @@ import {
   fidelityOf,
   flowStep,
   isStructurallyValidCron,
+  isValidIanaTimezone,
   type FlowConversionFidelity,
   type ActiveSet,
   type FleetChainSet,
@@ -41,8 +42,10 @@ import {
 } from '@breeze/shared';
 import type { automations } from '../../../db/schema';
 import { canonicalizeArguments } from '../../actionIntents/canonicalize';
+import { automationTargetLimits } from '../../automationTargetShape';
 import { isCronDue } from '../../cronDue';
 import { isChannelMessageType } from '../../notificationSenders/channelMessageTypes';
+import { refusedTargetFilterFields } from '../../targetFilterRefusal';
 import type { ToolOwnerRef } from '../../toolSources/resolver';
 import { classifyAutomation } from './classify';
 import { finding, sortFindings } from './findings';
@@ -118,15 +121,6 @@ export function automationSourceDigest(row: Pick<AutomationRow, 'trigger' | 'con
 export function generatedScriptPlaceholderId(automationId: string, actionIndex: number): string {
   const h = sha256(`flow-conversion-generated-script:${automationId}:${actionIndex}`);
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`;
-}
-
-function validTimeZone(tz: string): boolean {
-  try {
-    new Intl.DateTimeFormat('en-US', { timeZone: tz });
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 /** Fixed window so the estimate is deterministic: 30 days from 2027-01-04 (a Monday). */
@@ -224,7 +218,7 @@ export function convertAutomation(row: AutomationRow, ctx: ConversionContext): C
   if (triggerType === 'schedule') {
     const cron = str(t.cronExpression) ?? str(t.cron) ?? '';
     const tz = str(t.timezone) ?? 'UTC';
-    if (!isStructurallyValidCron(cron) || !validTimeZone(tz)) {
+    if (!isStructurallyValidCron(cron) || !isValidIanaTimezone(tz)) {
       findings.push(finding('cron_semantics_differ', null, 'trigger.cronExpression / trigger.timezone'));
     } else {
       estimatedMonthlyRuns = scheduledRunsPerMonth(cron, tz);
@@ -277,7 +271,13 @@ export function convertAutomation(row: AutomationRow, ctx: ConversionContext): C
   if (ctx.creatorHasSiteCeiling) findings.push(finding('site_ceiling_removed', null, 'created_by has a site ceiling'));
 
   // ── 4. targets ───────────────────────────────────────────────────────────
-  const selector = selectorOf(row, triggerType === 'event', findings, partnerWide);
+  const selector = selectorOf(row, triggerType === 'event', findings);
+  // The Job checks its own target for each event; the draft runs on the event's device and holds no target.
+  const eventTargetLimits = triggerType === 'event' ? automationTargetLimits(row) : [];
+  if (eventTargetLimits.length > 0) findings.push(finding('event_target_not_carried', null, eventTargetLimits.join(', ')));
+  // No run uses such a filter, and the draft could not be saved with it.
+  const refusedFields = refusedTargetFilterFields(row.conditions);
+  if (refusedFields.length > 0) findings.push(finding('target_filter_refused', null, `conditions.filter: ${refusedFields.join(', ')}`));
   if (ctx.currentTargets && ctx.currentTargets.count > CONVERSION_TARGET_HEADROOM) {
     findings.push(finding('targets_over_cap', null, `${ctx.currentTargets.count} current targets`));
   }
@@ -460,12 +460,14 @@ function checkChannel(channelId: string, i: number | null, ctx: ConversionContex
 }
 
 /** The legacy target, as a fleet selector. */
-function selectorOf(row: AutomationRow, eventBound: boolean, findings: FlowConversionFinding[], partnerWide: boolean): Selector {
-  // An event whose payload names a device binds that device (legacy: boundDeviceIds = [payload.deviceId]).
+function selectorOf(row: AutomationRow, eventBound: boolean, findings: FlowConversionFinding[]): Selector {
+  // The device the event names, as the Job binds it. The Job's own target is not in the
+  // document: `event_target_not_carried` keeps a Job whose target leaves a device out.
   if (eventBound) return { kind: 'trigger_device', input: { deviceIds: ['{{trigger.device.id}}'] } };
   const c = row.conditions;
   if (isRecord(c) && typeof c.type === 'string') {
-    if (partnerWide && c.type === 'groups') findings.push(finding('partner_wide_group_target', null, 'conditions.type groups'));
+    // A partner-wide Job's groups carry over as they are (#14683): the flow validator decides at save
+    // and at run whether each is the partner's own group (anything else is refused, so no draft saves).
     const target: Record<string, unknown> = { type: c.type };
     if (Array.isArray(c.deviceIds)) target.deviceIds = c.deviceIds;
     if (Array.isArray(c.groupIds)) target.groupIds = c.groupIds;

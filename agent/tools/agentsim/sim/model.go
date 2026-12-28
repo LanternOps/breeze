@@ -26,7 +26,7 @@ func ExpectedPerAgentMinute(c Cadence, crawlConfigAbsent bool) map[string]float6
 	}
 	m := map[string]float64{
 		RouteHeartbeat:     perMinuteOf(c.Heartbeat),
-		RouteUnifi:         perMinuteOf(c.UnifiPoll),
+		RouteUnifi:         perMinuteOf(unifiInterval(c)),
 		RouteProcessSample: perMinuteOf(c.ProcessSample),
 		RouteSecurity:      gated(c.Security),
 		RouteSessions:      gated(c.Sessions),
@@ -38,7 +38,35 @@ func ExpectedPerAgentMinute(c Cadence, crawlConfigAbsent bool) map[string]float6
 		m[r] = gated(c.Inventory)
 	}
 	if !crawlConfigAbsent {
-		m[RouteCrawlConfig] = perMinuteOf(c.CrawlConfig)
+		m[RouteCrawlConfig] = perMinuteOf(crawlConfigInterval(c))
 	}
 	return m
+}
+
+// unifiInterval is the mean unifi-collectors interval of an agent with no
+// collectors, which is what a simulated agent is: the idle interval when the
+// profile has one (its ±25 % jitter is symmetric), else the fixed poll.
+func unifiInterval(c Cadence) time.Duration {
+	if c.UnifiPoll <= 0 { // disabled: the loop sends nothing
+		return 0
+	}
+	if c.UnifiIdle > 0 {
+		return c.UnifiIdle
+	}
+	return c.UnifiPoll
+}
+
+// crawlConfigInterval is the mean crawl-config interval the model expects.
+//
+// Known approximation: the real loop evaluates its next fetch on a 60 s ticker,
+// so its mean interval is a little above the nominal one; the sim waits the
+// jittered interval exactly and so sends slightly more than a real agent.
+func crawlConfigInterval(c Cadence) time.Duration {
+	if c.CrawlConfig <= 0 { // disabled: the loop sends nothing
+		return 0
+	}
+	if c.CrawlConfigFromServer && c.CrawlConfigServer > 0 {
+		return c.CrawlConfigServer
+	}
+	return c.CrawlConfig
 }

@@ -14,16 +14,23 @@ const cleanups: Array<() => Promise<void>> = [];
 
 /**
  * Make writes to `table` raise. `when` is a trigger WHEN condition, and it may
- * only name OLD when `ops` excludes INSERT.
+ * only name OLD when `ops` excludes INSERT. `violates` raises as that constraint
+ * does, for a race that a sequential request cannot reach because the service
+ * checks first.
  */
 export async function failWritesOn(
   table: string,
-  { ops = 'INSERT OR UPDATE', when = 'true' }: { ops?: string; when?: string } = {},
+  { ops = 'INSERT OR UPDATE', when = 'true', violates }: {
+    ops?: string;
+    when?: string;
+    violates?: { errcode: string; constraint: string };
+  } = {},
 ): Promise<void> {
   const name = `caught_query_fault_${table}`;
+  const using = violates ? ` USING ERRCODE = '${violates.errcode}', CONSTRAINT = '${violates.constraint}'` : '';
   await getTestDb().execute(sql.raw(`
     CREATE OR REPLACE FUNCTION ${name}() RETURNS trigger LANGUAGE plpgsql AS $fault$
-    BEGIN RAISE EXCEPTION 'forced statement failure on ${table}'; END
+    BEGIN RAISE EXCEPTION 'forced statement failure on ${table}'${using}; END
     $fault$`));
   await getTestDb().execute(sql.raw(`DROP TRIGGER IF EXISTS ${name} ON ${table}`));
   await getTestDb().execute(sql.raw(`

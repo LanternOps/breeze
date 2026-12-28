@@ -94,7 +94,7 @@ export async function enqueueAutopayNotice(tx: Tx, scheduleId: string): Promise<
 export const invoiceAutopayNoticeSent: NoticeSentHandler = async (tx, row) => {
   if (!row.invoiceId || !row.sentAt) return;
   const [invoice] = await tx.select().from(invoices).where(eq(invoices.id, row.invoiceId)).limit(1).for('update');
-  if (!invoice || ['void', 'paid', 'draft'].includes(invoice.status)) return;
+  if (!invoice || ['void', 'paid', 'refunded', 'draft'].includes(invoice.status)) return;
   const [schedule] = await tx.select().from(invoiceAutopaySchedules).where(and(
     eq(invoiceAutopaySchedules.invoiceId, invoice.id), eq(invoiceAutopaySchedules.noticeOutboxId, row.id),
   )).limit(1).for('update');

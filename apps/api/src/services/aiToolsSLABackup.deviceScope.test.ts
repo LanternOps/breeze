@@ -112,7 +112,7 @@ describe('configure_backup_sla — org-wide governance ceiling (#6096 I3)', () =
 
   it('still lets an unrestricted caller create (no regression)', async () => {
     const r = JSON.parse(await handlerFor('configure_backup_sla')(
-      { action: 'create', name: 'X', rpoTargetMinutes: 60, rtoTargetMinutes: 120 },
+      { action: 'create', name: 'X', rpoTargetMinutes: 60, rtoTargetMinutes: 120, targetDevices: ['ffffffff-ffff-4fff-8fff-ffffffffffff'] },
       unrestricted(),
     ));
     expect(r.success).toBe(true);

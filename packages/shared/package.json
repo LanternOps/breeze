@@ -19,7 +19,9 @@
     "./m365/commsDigests": "./src/m365/commsDigests.ts",
     "./m365/commsPlanVectors": "./src/m365/commsPlanVectors.ts",
     "./pgErrors": "./src/pgErrors/index.ts",
+    "./testing/mssqlBackupChains": "./src/testing/mssqlBackupChains.ts",
     "./testing/topologyFleet": "./src/testing/topologyFleet.ts",
+    "./testing/reportFilterCases": "./src/testing/reportFilterCases.ts",
     "./validators/complianceInlineSettings": "./src/validators/complianceInlineSettings.ts",
     "./validators/ai": "./src/validators/ai.ts",
     "./validators/topology": "./src/validators/topology.ts",
@@ -32,7 +34,8 @@
     "./entitlements": "./src/entitlements/index.ts",
     "./promptHost": "./src/promptHost/index.ts",
     "./promptCatalog": "./src/promptCatalog/index.ts",
-    "./utils/brandContrast": "./src/utils/brandContrast.ts"
+    "./utils/brandContrast": "./src/utils/brandContrast.ts",
+    "./featureOwnership": "./src/featureOwnership/index.ts"
   },
   "scripts": {
     "test": "vitest",

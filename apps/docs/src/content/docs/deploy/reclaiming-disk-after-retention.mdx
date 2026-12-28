@@ -18,7 +18,7 @@ This page is an **optional, one-time operator task**. Nothing in Breeze requires
 
 ## Prerequisites
 
-- **Retention is enforcing.** Both jobs are report-only by default and delete nothing until `DEVICE_COMMAND_RETENTION_ENFORCE=true` and `FILESYSTEM_SNAPSHOT_RETENTION_ENFORCE=true` are set (see [Environment Variables](/deploy/environment/)). A `REPORT-ONLY` log line means no drain has happened yet.
+- **Retention is enforcing.** `FILESYSTEM_SNAPSHOT_RETENTION_ENFORCE` enforces by default (set it to `false` to opt out); `DEVICE_COMMAND_RETENTION_ENFORCE` is report-only by default and deletes nothing until `DEVICE_COMMAND_RETENTION_ENFORCE=true` is set (see [Environment Variables](/deploy/environment/)). A `REPORT-ONLY` log line means no drain has happened yet.
 - **The drain is done.** The nightly retention run caps the batches it deletes, so a large backlog is cleared over several nights. Wait until the API logs stop showing `Hit the N-batch cap on <table> with rows still eligible` for both tables.
 - **Free disk headroom.** Per the pg_repack documentation, a full-table repack needs free disk about **twice the size of the target table and its indexes**. `VACUUM FULL` needs room for a second full copy of the table (and its rebuilt indexes). Measure first (step 1) and make sure the data volume, plus WAL growth and any replicas, can absorb it.
 - **A tested backup.** See the [Upgrade Guide](/deploy/upgrades/) for `./scripts/backup.sh --db`.

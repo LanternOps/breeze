@@ -881,7 +881,11 @@ describe('POST /ai/sessions/:id/ticket', () => {
   it('creates a ticket with source ai and logs time for a partner-scope caller', async () => {
     const res = await postTicket('s1', partnerAuth, body);
     expect(res.status).toBe(201);
-    expect(createTicketMock).toHaveBeenCalledWith(expect.objectContaining({ source: 'ai', orgId: 'org1', deviceId: 'dev1' }), expect.any(Object));
+    // W03: a user actor, but the AI chose the device (W00 C5).
+    expect(createTicketMock).toHaveBeenCalledWith(
+      expect.objectContaining({ source: 'ai', orgId: 'org1', deviceId: 'dev1', deviceLinkSource: 'ai' }),
+      expect.objectContaining({ kind: 'user' }),
+    );
     expect(createTimeEntryMock).toHaveBeenCalledTimes(1);
     const json = await res.json();
     expect(json).toMatchObject({ resolved: false, timeLogged: true });
@@ -915,10 +919,11 @@ describe('POST /ai/sessions/:id/ticket', () => {
     expect(await res.json()).toMatchObject({ timeLogged: false });
   });
 
-  it('resolves the ticket and sets the resolution note', async () => {
+  // The chat's own form does not say that the requester sees the note.
+  it('resolves the ticket and sets the resolution note, for staff only', async () => {
     const res = await postTicket('s1', partnerAuth, { ...body, status: 'resolved', resolutionNote: 'Fixed it.' });
     expect(res.status).toBe(201);
-    expect(changeStatusMock).toHaveBeenCalledWith('t1', { status: 'resolved' }, { resolutionNote: 'Fixed it.' }, expect.any(Object));
+    expect(changeStatusMock).toHaveBeenCalledWith('t1', { status: 'resolved' }, { resolutionNote: 'Fixed it.', resolutionNoteStaffOnly: true }, expect.any(Object));
     expect((await res.json()).resolved).toBe(true);
   });
 
@@ -928,7 +933,7 @@ describe('POST /ai/sessions/:id/ticket', () => {
     const res = await postTicket('s1', partnerAuth, { ...body, status: 'resolved', resolutionNote: 'Fixed it.' });
 
     expect(res.status).toBe(201);
-    expect(changeStatusMock).toHaveBeenCalledWith('t1', { status: 'resolved' }, { resolutionNote: 'Fixed it.' }, expect.any(Object));
+    expect(changeStatusMock).toHaveBeenCalledWith('t1', { status: 'resolved' }, { resolutionNote: 'Fixed it.', resolutionNoteStaffOnly: true }, expect.any(Object));
     expect(await res.json()).toMatchObject({
       data: { id: 't1', ticketNumber: 'ORG-1' },
       resolved: false,

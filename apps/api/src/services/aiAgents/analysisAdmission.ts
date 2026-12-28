@@ -230,6 +230,13 @@ export const SKIP_REASON_REFUSALS = {
   max_concurrent_troubleshoot_runs: 'max_concurrent_analysis_runs',
   troubleshoot_rate: 'analysis_rate',
   troubleshoot_requires_grant: 'analysis_not_available',
+  // AI-run helpdesk loop W04 (#4176) — ticket_work guards; unreachable here.
+  max_concurrent_ticket_work_runs: 'max_concurrent_analysis_runs',
+  ticket_work_rate: 'analysis_rate',
+  ticket_work_requires_ticket_device: 'analysis_not_available',
+  ticket_work_run_active: 'analysis_not_available',
+  ticket_work_ceiling: 'analysis_not_available',
+  ticket_work_device_changed: 'analysis_not_available',
 } satisfies Record<AgentRunSkipReason, AnalysisAdmissionRefusal>;
 
 /** Extra sentence for the reasons whose refusal alone would mislead. */

@@ -4,6 +4,7 @@ import { fetchWithAuth } from '@/stores/auth';
 import { useAiStore, type WispState } from '@/stores/aiStore';
 import { useOrgStore } from '@/stores/orgStore';
 import { wispStateFromThread } from '@/lib/wispGrant';
+import { loadWispConcerns } from '@/lib/wispConcernsApi';
 import WispCompanionShell from './WispCompanionShell';
 import WispHomeThread from './WispHomeThread';
 import WispRail from './WispRail';
@@ -52,6 +53,8 @@ export default function WispThreadPage({ threadId }: { threadId: string }) {
   const { t } = useTranslation('ai');
   const [view, setView] = useState<View>({ kind: 'loading' });
   const [activityKey, setActivityKey] = useState(0);
+  // #12979: the server's needs-you count (#12946) for the strip; null until read.
+  const [needsYouCount, setNeedsYouCount] = useState<number | null>(null);
   const organizations = useOrgStore((s) => s.organizations);
   const storeWisp = useAiStore((s) => s.wisp);
   const updateStoreWisp = useAiStore((s) => s.updateWisp);
@@ -135,6 +138,26 @@ export default function WispThreadPage({ threadId }: { threadId: string }) {
     lastLiveKey.current = liveKey;
   }, [liveKey]);
 
+  // #12979: below `lg` the rail (and its list) mounts only inside the drawer,
+  // so the strip reads the count itself: the same grant-wide read the rail's
+  // list makes, on load and whenever the rail's panes reload. An ended grant
+  // reads nothing (the rail says it ended).
+  const countGrantId = view.kind === 'ready' && view.wisp.status !== 'revoked' && view.wisp.status !== 'expired'
+    ? view.wisp.grantId
+    : null;
+  useEffect(() => {
+    if (!countGrantId) {
+      setNeedsYouCount(null);
+      return;
+    }
+    let current = true;
+    loadWispConcerns(countGrantId, ['open', 'snoozed'], { crossOrg: true }).then(
+      ({ needsYouCount: count }) => { if (current && count) setNeedsYouCount(count.total); },
+      (err: unknown) => console.error('[WispThreadPage] reading the needs-you count failed', err),
+    );
+    return () => { current = false; };
+  }, [countGrantId, activityKey]);
+
   const ownsStore = storeWisp?.threadId === threadId;
 
   const onWispChange = (patch: Partial<Wisp>) => {
@@ -176,7 +199,7 @@ export default function WispThreadPage({ threadId }: { threadId: string }) {
       testId="wisp-thread-page"
       wisp={wisp}
       current={current}
-      needsYouCount={0}
+      needsYouCount={needsYouCount ?? 0}
       banners={stale && (
         <div className="flex flex-wrap items-center gap-2 rounded border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300" data-testid="wisp-thread-stale" role="status">
           <span>{t('wisp.thread.stale')}</span>
@@ -207,6 +230,8 @@ export default function WispThreadPage({ threadId }: { threadId: string }) {
           orgName={orgName}
           current={current}
           needsYou={[]}
+          needsYouCount={needsYouCount}
+          onNeedsYouCountChange={setNeedsYouCount}
           links={null}
           onLinksChange={ignoreLinks}
           onWispChange={onWispChange}

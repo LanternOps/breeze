@@ -34,7 +34,7 @@
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { safeErrorMessage } from '../aiModels/safeDbError';
 
-import { db, withDbTransaction } from '../../db';
+import { db, runAfterDbContextCommit, withDbTransaction } from '../../db';
 import { sqlTimestamp } from '../../db/sqlValues';
 import { devices, scripts } from '../../db/schema';
 import { deviceCommands } from '../../db/schema/devices';
@@ -48,6 +48,7 @@ import {
 import type { AuthContext } from '../../middleware/auth';
 import { CommandTypes, queueCommandForExecution } from '../commandQueue';
 import { terminalPayloadErasureSet } from '../sensitiveCommandPayload';
+import { choosesAnotherRunAs, mayChooseRunAs, RUN_AS_CHOICE_CODE, RUN_AS_CHOICE_MESSAGE } from '../scriptRunAsAuthority';
 import { captureException } from '../sentry';
 import {
   buildRestorePointRequest,
@@ -57,7 +58,9 @@ import {
 } from '../restorePointRequest';
 import { checkScriptMaintenanceSuppression } from '../scriptMaintenanceGate';
 import { hasTenantVariableBoundParameters } from '../sourcedParameters';
+import { getUserPermissions, hasPermission, PERMISSIONS } from '../permissions';
 import { getFleetFinding } from './query';
+import { payloadCarriesRestartSuspendKey, RESTART_SUSPEND_NOT_ALLOWED_MESSAGE } from '../restartSuspendFence';
 
 /** Real commandType values a caller may request under `actionKind: 'command'`. */
 export const REMEDIATION_COMMAND_TYPE_ALLOWLIST = ['restart_service', 'reboot'] as const;
@@ -185,7 +188,7 @@ function chunkArray<T>(items: T[], size: number): T[][] {
 }
 
 export class RemediationRequestError extends Error {
-  constructor(message: string, public status: 400 | 403 = 400) {
+  constructor(message: string, public status: 400 | 403 = 400, readonly code?: string) {
     super(message);
     this.name = 'RemediationRequestError';
   }
@@ -307,6 +310,16 @@ export async function createRemediationRun(
   findingId: string,
   req: RemediateRequest
 ): Promise<CreateRemediationRunResult> {
+  // #12321: a command run's parameters become top-level payload keys of every
+  // command it dispatches, so a command run carrying the server-only
+  // BitLocker-suspend key is refused here, before it is stored. A script run
+  // nests its parameters under `payload.parameters`, which no restart handler
+  // reads, so it is not checked. A static check on the request, so it reveals
+  // nothing about the finding.
+  if (req.actionKind === 'command' && payloadCarriesRestartSuspendKey(req.parameters)) {
+    throw new RemediationRequestError(RESTART_SUSPEND_NOT_ALLOWED_MESSAGE, 400);
+  }
+
   // Fails closed exactly like GET /:id: null means not found, inaccessible
   // org, OR (site-restricted caller) zero in-scope members.
   const finding = await getFleetFinding(auth, findingId);
@@ -314,9 +327,33 @@ export async function createRemediationRun(
     throw new RemediationRequestError('Finding not found or access denied', 403);
   }
 
+  // A script run executes a saved script on every target, so it needs the
+  // same `scripts:execute` grant as running that script directly
+  // (POST /scripts/:id/execute); the route's `devices:execute` gate alone is
+  // what a command run (reboot, restart_service) needs. Resolved the way
+  // requirePermission resolves it, and checked after the finding read so a
+  // caller who cannot see the finding still gets the same answer.
+  let permissions: Awaited<ReturnType<typeof getUserPermissions>> = null;
+  if (req.actionKind === 'script') {
+    permissions = await getUserPermissions(auth.user.id, {
+      partnerId: auth.partnerId || undefined,
+      orgId: auth.orgId || undefined,
+      scope: auth.scope,
+    });
+    if (
+      !permissions
+      || !hasPermission(permissions, PERMISSIONS.SCRIPTS_EXECUTE.resource, PERMISSIONS.SCRIPTS_EXECUTE.action)
+    ) {
+      throw new RemediationRequestError('Running a script remediation requires the scripts:execute permission', 403);
+    }
+  }
+
   const scriptCheck = req.actionKind === 'script' ? await validateRemediationScript(req.scriptId, finding.orgId) : null;
   if (scriptCheck?.error) {
     throw new RemediationRequestError(scriptCheck.error, 400);
+  }
+  if (req.actionKind === 'script' && choosesAnotherRunAs(req.runAs, scriptCheck?.runAs) && !mayChooseRunAs(permissions)) {
+    throw new RemediationRequestError(RUN_AS_CHOICE_MESSAGE, 403, RUN_AS_CHOICE_CODE);
   }
 
   // Raw membership is still needed to revalidate an explicitly requested id.
@@ -482,9 +519,9 @@ export async function createRemediationRun(
 async function validateRemediationScript(
   scriptId: string,
   findingOrgId: string
-): Promise<{ error?: string }> {
+): Promise<{ error?: string; runAs?: string }> {
   const [script] = await db
-    .select({ id: scripts.id, orgId: scripts.orgId, parameters: scripts.parameters })
+    .select({ id: scripts.id, orgId: scripts.orgId, parameters: scripts.parameters, runAs: scripts.runAs })
     .from(scripts)
     .where(and(eq(scripts.id, scriptId), isNull(scripts.deletedAt)))
     .limit(1);
@@ -501,7 +538,7 @@ async function validateRemediationScript(
   if (hasServerResolvedParameters(script.parameters)) {
     return { error: REMEDIATION_BOUND_PARAMETER_ERROR };
   }
-  return {};
+  return { runAs: script.runAs };
 }
 
 /**
@@ -561,10 +598,17 @@ async function markTargetFailed(runId: string, deviceId: string, message: string
 
 /**
  * Fans out one BullMQ job's worth (<= REMEDIATION_CHUNK_SIZE) of `pending`
- * targets for `runId`, dispatching each via `queueCommandForExecution`. No
- * DB transaction wraps the loop — each target's outcome (queued/failed) is
- * committed independently as it resolves, so a mid-chunk crash leaves
- * already-dispatched targets correctly marked rather than rolled back.
+ * targets for `runId`, dispatching each via `queueCommandForExecution`.
+ *
+ * The whole chunk runs inside ONE transaction: the worker wraps this call in
+ * `withSystemDbAccessContext`. Each target's claim, command row and outcome
+ * are written through it (a per-target savepoint isolates a failing target),
+ * so a crash or a failed commit rolls the chunk back as a unit and a BullMQ
+ * retry dispatches it again from `pending`. That is only safe because nothing
+ * reaches an agent before the commit: every command is queued with
+ * `deferDelivery` and its socket push is registered with
+ * `runAfterDbContextCommit`, which a rollback drops. An online agent without a
+ * push picks the committed row up at its next heartbeat.
  */
 export async function dispatchRunChunk(runId: string, chunkIndex: number): Promise<void> {
   const [run] = await db.select().from(fleetRemediationRuns).where(eq(fleetRemediationRuns.id, runId)).limit(1);
@@ -759,7 +803,7 @@ export async function dispatchRunChunk(runId: string, chunkIndex: number): Promi
     try {
       // Per-target savepoint: the chunk shares one transaction, and the catch below
       // marks this target failed on it and moves to the next (#11225).
-      await withDbTransaction(async () => {
+      const deliver = await withDbTransaction(async (): Promise<(() => Promise<unknown>) | undefined> => {
         let type: string;
         let payload: Record<string, unknown>;
 
@@ -829,12 +873,13 @@ export async function dispatchRunChunk(runId: string, chunkIndex: number): Promi
         const result = await queueCommandForExecution(target.targetDeviceUuid, type, payload, {
           userId: run.createdBy ?? undefined,
           expectedOrgId: target.orgId,
+          deferDelivery: true,
         });
 
         if (result.error || !result.command) {
           await discardRestorePointRequest(restorePoint);
           await markTargetFailed(runId, target.targetDeviceUuid, result.error ?? 'Failed to queue command');
-          return;
+          return undefined;
         }
         await linkRestorePointCommand(restorePoint, result.command.id);
 
@@ -849,7 +894,13 @@ export async function dispatchRunChunk(runId: string, chunkIndex: number): Promi
               eq(fleetRemediationRunTargets.targetDeviceUuid, target.targetDeviceUuid)
             )
           );
+        return result.deliver;
       });
+      // Registered after the savepoint settled, so only a target whose writes
+      // stand is pushed, and only once the chunk's transaction commits.
+      if (deliver) {
+        runAfterDbContextCommit(`fleet remediation run ${runId}: deliver command`, deliver);
+      }
     } catch (err) {
       // Everything the dispatcher EXPECTS to go wrong (a queue refusal, a
       // vanished script) is handled above by an explicit markTargetFailed.

@@ -119,6 +119,9 @@ function rank(state: IsolationState): number {
   return isIsolating(state) ? PROGRESS_RANK[state] : -1;
 }
 
+/** How far ahead of the server's clock a device's own expiry may run and still count as the expiry. */
+const EXPIRY_CLOCK_SKEW_MS = 60_000;
+
 const INVALID: EpisodeTransition = Object.freeze({ ignored: 'invalid_transition' as const });
 const TERMINAL: EpisodeTransition = Object.freeze({ ignored: 'already_terminal' as const });
 
@@ -242,6 +245,14 @@ export function applyEpisodeEvent(row: EpisodeSnapshot, ev: EpisodeEvent): Episo
       return { next: withSeq(row, ev, ended(row, at, 'released', row.releaseKind ?? (ev.type === 'agent_released' ? ev.kind : 'system'))) };
 
     case 'agent_expired':
+      // The agent's clock decided this, so it is believed only once the server's own expiry has passed.
+      // Earlier, the device dropped its rules on its own: a pending release is satisfied, otherwise it is a
+      // self-release a human must acknowledge, with the kind the device claimed.
+      if (at.getTime() + EXPIRY_CLOCK_SKEW_MS < row.expiresAt.getTime()) {
+        return releasing
+          ? { next: withSeq(row, ev, ended(row, at, 'released', row.releaseKind)) }
+          : { next: withSeq(row, ev, ended(row, at, 'self_released', 'expired')) };
+      }
       return { next: withSeq(row, ev, ended(row, at, 'expired', 'expired')) };
 
     case 'agent_self_released':

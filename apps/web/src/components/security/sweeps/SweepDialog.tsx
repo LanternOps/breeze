@@ -28,6 +28,7 @@ import {
   type SweepPreview,
   type SweepRequest,
 } from "./sweepsApi";
+import { claimSamePageHashClick } from "@/lib/samePageHashClick";
 
 type Step = "scope" | "type" | "duration" | "preview" | "confirm";
 const STEP_ORDER: readonly Step[] = ["scope", "type", "duration", "preview", "confirm"];
@@ -416,7 +417,6 @@ export default function SweepDialog({ prefill, onClose }: { prefill: SweepDialog
                   modes={["groups"]}
                   orgId={currentOrgId ?? undefined}
                   showPreview={false}
-                  showSavedFilters={false}
                 />
               )}
 
@@ -427,7 +427,6 @@ export default function SweepDialog({ prefill, onClose }: { prefill: SweepDialog
                   modes={["manual"]}
                   orgId={currentOrgId ?? undefined}
                   showPreview={false}
-                  showSavedFilters={false}
                 />
               )}
             </div>
@@ -532,7 +531,7 @@ export default function SweepDialog({ prefill, onClose }: { prefill: SweepDialog
                 <p
                   data-testid="sweep-dialog-scope-changed"
                   role="status"
-                  className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-800"
+                  className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-warning-ink"
                 >
                   {t("sweeps.dialog.preview.scopeChanged")}
                 </p>
@@ -594,7 +593,7 @@ export default function SweepDialog({ prefill, onClose }: { prefill: SweepDialog
             <p
               data-testid="sweep-dialog-mfa-required"
               role="alert"
-              className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+              className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink"
             >
               {t("sweeps.errors.mfaRequired", mfaRequired)}
             </p>
@@ -604,13 +603,17 @@ export default function SweepDialog({ prefill, onClose }: { prefill: SweepDialog
             <div
               data-testid="sweep-dialog-error"
               role="alert"
-              className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+              className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink"
             >
               <p>{error}</p>
               {runningGroupId && (
                 <a
                   data-testid="sweep-dialog-already-running-link"
                   href={sweepGroupHref(runningGroupId)}
+                  onClick={(event) => {
+                    // On the scans page itself nothing reloads, so the dialog must make way.
+                    if (claimSamePageHashClick(event)) onClose();
+                  }}
                   className="mt-1 inline-block font-medium underline"
                 >
                   {t("sweeps.dialog.viewRunning")}

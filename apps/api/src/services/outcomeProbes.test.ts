@@ -113,6 +113,16 @@ describe('probeTelemetryFreshness counts only the measurement itself', () => {
     expect(q.sql).toContain('"disk_read_bps" IS NOT NULL');
   });
 
+  it('scopes the sample query to the org of the device row, and to the device', async () => {
+    rows.push([{ orgId: 'org-of-device', status: 'online', lastSeenAt: new Date('2026-11-01T23:50:00Z') }]);
+    executeRows.push([{ buckets: 40 }]);
+    await probeTelemetryFreshness({ deviceId: 'd', from, to, probe: CPU });
+    const q = new PgDialect().sqlToQuery(vi.mocked(db.execute).mock.calls[0]![0] as never);
+    const bound = (column: string) => q.params[Number(new RegExp(`${column} = \\$(\\d+)`).exec(q.sql)![1]) - 1];
+    expect(bound('org_id')).toBe('org-of-device');
+    expect(bound('device_id')).toBe('d');
+  });
+
   it('an unmapped family is metric_unmapped without touching the metrics tables', async () => {
     rows.push([{ status: 'online', lastSeenAt: new Date('2026-11-01T23:50:00Z') }]);
     await expect(probeTelemetryFreshness({ deviceId: 'd', from, to, probe: null }))

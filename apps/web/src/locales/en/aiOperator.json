@@ -111,7 +111,8 @@
     },
     "errors": {
       "load": "The task failed to load."
-    }
+    },
+    "refreshFailed": "The task could not be updated. This page shows it as of {{time}}."
   },
   "operatorTaskFeed": {
     "loading": "Loading AI tasks…",
@@ -171,7 +172,8 @@
     "empty": "No AI tasks yet.",
     "emptyHint": "Tasks you start from the Library, a ticket, a contact or an alert appear here.",
     "loadMore": "Load more",
-    "loadMoreFailed": "More tasks failed to load."
+    "loadMoreFailed": "More tasks failed to load.",
+    "refreshFailed": "The tasks could not be updated. The list shows them as of {{time}}."
   },
   "recipeLibrary": {
     "loading": "Loading recipes...",

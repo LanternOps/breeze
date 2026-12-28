@@ -333,7 +333,7 @@ export default function SecurityPolicyEditor({
               <button
                 type="button"
                 onClick={() => setScheduledEnabled(!scheduledEnabled)}
-                className={`rounded-full border px-3 py-1 text-xs font-semibold ${scheduledEnabled ? "bg-emerald-500/15 text-emerald-700" : "bg-muted text-muted-foreground"}`}
+                className={`rounded-full border px-3 py-1 text-xs font-semibold ${scheduledEnabled ? "bg-success/15 text-success-ink" : "bg-muted text-muted-foreground"}`}
               >
                 {scheduledEnabled
                   ? t("securitySecurityPolicyEditor.enabled")

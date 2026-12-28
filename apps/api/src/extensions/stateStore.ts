@@ -1,6 +1,6 @@
 import { eq, sql } from 'drizzle-orm';
 import { gt, valid as validSemver } from 'semver';
-import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
+import { db, getCurrentDbAccessContext, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import {
   installedExtensions,
   extensionSchemaHistory,
@@ -178,6 +178,32 @@ export class ExtensionStateStore {
     }
     return highest;
   }
+}
+
+/**
+ * #13615 — read `installed_extensions.enabled` in the system DB context the
+ * caller already holds (agent auth's device lookup transaction), without
+ * opening a transaction or taking a second pooled connection.
+ *
+ * This is the one read in this module that does NOT escalate through
+ * `runOutsideDbContext` (see `DrizzleExtensionStateBackend.asSystem`), so it
+ * refuses to run unless the held context is genuinely system-scoped: in any
+ * other scope the FORCE-RLS policy would hide the row and the read would
+ * report "disabled" for every extension without an error.
+ */
+export async function readEnabledInHeldSystemContext(name: string): Promise<boolean> {
+  const scope = getCurrentDbAccessContext()?.scope;
+  if (scope !== 'system') {
+    throw new Error(
+      `installed_extensions.enabled must be read in a held system DB context (held scope: ${scope ?? 'none'})`,
+    );
+  }
+  const [row] = await db
+    .select({ enabled: installedExtensions.enabled })
+    .from(installedExtensions)
+    .where(eq(installedExtensions.name, name))
+    .limit(1);
+  return row?.enabled ?? false;
 }
 
 /**

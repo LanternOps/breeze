@@ -21,6 +21,7 @@ import type { AuthContext } from '../middleware/auth';
 import { isAutomationPrincipal } from '../middleware/principalKind';
 import type { AiTool } from './aiTools';
 import { schedulePolicySync } from '../jobs/dnsSyncJob';
+import { pendingRemovalsAfterEdit } from './dnsPolicyPendingRemovals';
 import { canMutateOrgWideGovernance } from './siteCeilingAccess';
 import {
   deviceScopeCondition,
@@ -34,6 +35,7 @@ import {
   applyAllowedTrafficCoverage,
   type DnsStatsSummary
 } from './dnsProviders/syncScope';
+import { managedOrgRefusal } from './unassignedPool/protectedOrg';
 
 type AiToolTier = 1 | 2 | 3 | 4;
 type DnsStatsAction = 'allowed' | 'blocked' | 'redirected' | undefined;
@@ -523,6 +525,9 @@ export function registerDnsTools(aiTools: Map<string, AiTool>): void {
       if (!integration) {
         return JSON.stringify({ error: 'Integration not found or access denied' });
       }
+      // Neither Breeze-managed org (holding, Quick Support) takes configuration.
+      const managedOrg = await managedOrgRefusal(integration.orgId);
+      if (managedOrg) return JSON.stringify({ error: managedOrg.error, code: managedOrg.code });
 
       const policyType = action === 'add_block' || action === 'remove_block' ? 'blocklist' : 'allowlist';
       const policyName = policyType === 'blocklist' ? 'AI Managed Blocklist' : 'AI Managed Allowlist';
@@ -628,6 +633,8 @@ export function registerDnsTools(aiTools: Map<string, AiTool>): void {
         .update(dnsPolicies)
         .set({
           domains: Array.from(domainMap.values()),
+          // The sync removes from the provider only what this record lists.
+          pendingRemovals: pendingRemovalsAfterEdit({ removed, added }),
           syncStatus: 'pending',
           syncError: null,
           updatedAt: new Date()
@@ -638,7 +645,7 @@ export function registerDnsTools(aiTools: Map<string, AiTool>): void {
       let warning: string | undefined;
       if (added.length > 0 || removed.length > 0) {
         try {
-          await schedulePolicySync(policy.id, { add: added, remove: removed });
+          await schedulePolicySync(policy.id, { add: added });
           syncScheduled = true;
         } catch (error) {
           console.error('[AiTools] Failed to schedule DNS policy sync:', error);

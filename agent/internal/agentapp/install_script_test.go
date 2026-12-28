@@ -29,12 +29,12 @@ func readInstallScript(t *testing.T) string {
 func TestInstallScriptStartsTheAgentItStopped(t *testing.T) {
 	script := readInstallScript(t)
 
-	if !strings.Contains(script, "systemctl stop breeze-agent") {
-		t.Skip("script no longer stops the agent; the start requirement below no longer applies")
-	}
+	// Since #13234 the script no longer stops the agent up front, but the
+	// final restart is still what puts the new binary into service — and,
+	// if the script ever stops it again, what brings it back.
 	if !strings.Contains(script, "systemctl restart breeze-agent") {
-		t.Error("install-linux.sh stops breeze-agent but never starts it again — " +
-			"an already-enrolled remote host is left offline with no management path (#5252)")
+		t.Error("install-linux.sh never restarts breeze-agent — the new binary never takes over, and " +
+			"an already-enrolled remote host can be left offline with no management path (#5252)")
 	}
 }
 
@@ -146,5 +146,49 @@ func TestInstallScriptsWarnWhenNoWatchdogIsBundled(t *testing.T) {
 		if elif < 0 || warn < elif {
 			t.Errorf("%s: the warning must sit in the else branch after the bundled-watchdog checks", path)
 		}
+	}
+}
+
+// TestInstallScriptNeverOverwritesAnInstalledBinaryInPlace is the shape guard
+// for #13234. `cp new /usr/local/bin/breeze-agent` opens the installed file
+// for writing; while any process is executing it (a signed-in user's
+// autostarted `breeze-agent user-helper`) Linux refuses with ETXTBSY and the
+// installer aborts under `set -e`. Every executable must be staged beside its
+// target and renamed into place (stage_binary / commit_staged_binary). The
+// behaviour itself is exercised on Linux in install_script_linux_test.go.
+func TestInstallScriptNeverOverwritesAnInstalledBinaryInPlace(t *testing.T) {
+	script := readInstallScript(t)
+	for i, line := range strings.Split(script, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "#") || strings.HasPrefix(trimmed, "echo ") {
+			continue
+		}
+		fields := strings.Fields(trimmed)
+		if len(fields) < 3 || (fields[0] != "cp" && fields[0] != "install") {
+			continue
+		}
+		dst := strings.Trim(fields[len(fields)-1], `"`)
+		if strings.HasPrefix(dst, "/usr/local/bin/") || dst == "$BINARY" {
+			t.Errorf("install-linux.sh:%d overwrites an installed executable in place (%q); "+
+				"a running copy makes that fail with 'Text file busy' (#13234) — use stage_binary/commit_staged_binary",
+				i+1, trimmed)
+		}
+	}
+}
+
+// TestInstallScriptKeepsTheOldAgentRunningUntilTheNewOneIsInPlace — a rename
+// does not need the agent stopped, and stopping it early meant any failure
+// between the stop and the final restart left the host with no running agent
+// (#5252, #13234). If the script ever stops the agent again, it must be after
+// every binary has been committed.
+func TestInstallScriptKeepsTheOldAgentRunningUntilTheNewOneIsInPlace(t *testing.T) {
+	script := readInstallScript(t)
+	lastCommit := strings.LastIndex(script, "commit_staged_binary \"")
+	if lastCommit < 0 {
+		t.Fatal("install-linux.sh no longer commits staged binaries; re-check this guard (#13234)")
+	}
+	if stop := strings.Index(script, "systemctl stop breeze-agent"); stop >= 0 && stop < lastCommit {
+		t.Error("install-linux.sh stops breeze-agent before the new binaries are in place; " +
+			"a failure in between leaves the host with no running agent (#13234)")
 	}
 }

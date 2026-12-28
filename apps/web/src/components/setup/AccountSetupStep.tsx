@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Eye, EyeOff, Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth, apiLogin, useAuthStore } from '../../stores/auth';
@@ -17,6 +17,9 @@ export default function AccountSetupStep({ onNext }: AccountSetupStepProps) {
   const [showPasswords, setShowPasswords] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string>();
+  // Shown at the field: a new password needs the present one.
+  const [currentPasswordError, setCurrentPasswordError] = useState<string>();
+  const currentPasswordRef = useRef<HTMLInputElement>(null);
   const [success, setSuccess] = useState<string>();
   const [showTrustNotice, setShowTrustNotice] = useState(false);
   // Set once an email change has been requested: the step then shows where
@@ -48,9 +51,16 @@ export default function AccountSetupStep({ onNext }: AccountSetupStepProps) {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(undefined);
+    setCurrentPasswordError(undefined);
     setSuccess(undefined);
 
-    if (newPassword && newPassword !== confirmPassword) {
+    if (newPassword && !currentPassword) {
+      setCurrentPasswordError(t('setup.account.errors.currentPasswordRequiredForPassword'));
+      currentPasswordRef.current?.focus();
+      return;
+    }
+
+    if ((newPassword || confirmPassword) && newPassword !== confirmPassword) {
       setError(t('setup.account.errors.passwordsDoNotMatch'));
       return;
     }
@@ -131,11 +141,7 @@ export default function AccountSetupStep({ onNext }: AccountSetupStepProps) {
     }
   };
 
-  const hasChanges = !!(email || (currentPassword && newPassword));
-  // Only warn about an incomplete password change when a NEW password was
-  // entered without the current one. A current password alone is now valid on
-  // its own (it's the step-up for an email change), so it must not warn here.
-  const partialPassword = !!(newPassword && !currentPassword);
+  const hasChanges = Boolean((email && email !== user?.email) || newPassword);
 
   return (
     <div className="space-y-6">
@@ -186,12 +192,23 @@ export default function AccountSetupStep({ onNext }: AccountSetupStepProps) {
               </label>
               <input
                 id="setup-current-pw"
+                ref={currentPasswordRef}
                 type={showPasswords ? 'text' : 'password'}
                 value={currentPassword}
-                onChange={(e) => setCurrentPassword(e.target.value)}
+                onChange={(e) => {
+                  setCurrentPassword(e.target.value);
+                  setCurrentPasswordError(undefined);
+                }}
+                aria-invalid={currentPasswordError ? true : undefined}
+                aria-describedby={currentPasswordError ? 'setup-current-pw-error' : undefined}
                 placeholder={t('setup.account.currentPasswordPlaceholder')}
                 className="mt-1 block w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-xs placeholder:text-muted-foreground focus:border-primary focus:outline-hidden focus:ring-1 focus:ring-primary"
               />
+              {currentPasswordError && (
+                <p id="setup-current-pw-error" role="alert" className="mt-1 text-xs text-destructive">
+                  {currentPasswordError}
+                </p>
+              )}
             </div>
 
             <div>
@@ -232,12 +249,6 @@ export default function AccountSetupStep({ onNext }: AccountSetupStepProps) {
             </button>
           </div>
         </div>
-
-        {partialPassword && (
-          <div className="rounded-md border border-yellow-500/50 bg-yellow-500/10 px-3 py-2 text-sm text-yellow-700 dark:text-yellow-400">
-            {t('setup.account.partialPasswordWarning')}
-          </div>
-        )}
 
         {error && (
           <div className="rounded-md border border-destructive/50 bg-destructive/10 px-3 py-2 text-sm text-destructive">

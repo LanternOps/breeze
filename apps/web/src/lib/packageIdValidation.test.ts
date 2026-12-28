@@ -9,7 +9,7 @@ import {
 
 describe('validatePackageIdForKind', () => {
   describe('winget', () => {
-    it.each(['Google.Chrome', '7zip.7zip', 'Microsoft.VisualStudio.2022.Community', 'a', 'A-b_c.1'])(
+    it.each(['Google.Chrome', '7zip.7zip', 'Microsoft.VisualStudio.2022.Community', 'a', 'A-b_c.1', 'Notepad++.Notepad++'])(
       'accepts %s',
       (id) => {
         expect(validatePackageIdForKind('winget', id)).toBeNull();
@@ -24,6 +24,17 @@ describe('validatePackageIdForKind', () => {
       ['has/slash', 'invalid_winget'],
       ['semi;colon', 'invalid_winget'],
       ['unicodeé', 'invalid_winget'],
+      ['+Leading', 'invalid_winget'],
+      ['a&b', 'invalid_winget'],
+      ['a|b', 'invalid_winget'],
+      ['a"b', 'invalid_winget'],
+      ["a'b", 'invalid_winget'],
+      ['a`b', 'invalid_winget'],
+      ['a$b', 'invalid_winget'],
+      ['$(calc)', 'invalid_winget'],
+      ['a%b', 'invalid_winget'],
+      ['a(b)', 'invalid_winget'],
+      ['a\nb', 'invalid_winget'],
     ])('rejects %s', (id, code) => {
       expect(validatePackageIdForKind('winget', id)).toBe(code);
     });

@@ -278,3 +278,14 @@ describe('claim-eligibility cancel detail in command history (#12493)', () => {
     });
   });
 });
+
+describe('the captured requester stays server-side (#5137)', () => {
+  it('command history does not return authorizationSubject', () => {
+    const out = sanitizeCommandForHistory({
+      id: 'cmd-1', type: 'rollback_patches', payload: null, result: null, createdBy: 'u1',
+      authorizationSubject: { v: 1, kind: 'user', userId: 'u1', permission: { resource: 'devices', action: 'execute' } },
+    });
+    expect(out).not.toHaveProperty('authorizationSubject');
+    expect(out).toMatchObject({ id: 'cmd-1', createdBy: 'u1' });
+  });
+});

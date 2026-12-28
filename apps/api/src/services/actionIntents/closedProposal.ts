@@ -24,16 +24,16 @@
  * this file and there is no import cycle.
  */
 import { randomUUID } from 'node:crypto';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import {
   ASSESSMENT_AUTONOMY_REASON_MAX,
   WISP_PROPOSAL_REFUSAL_CODES,
-  isSelectableAssessmentAutonomyLevel,
+  isBuiltAssessmentAutonomyLevel,
   serializeAiOrigin,
   wispAssessmentTriggerKey,
   wispProposalIdempotencyKey,
   wispRefusedErrorCode,
-  type SelectableAssessmentAutonomyLevel,
+  type BuiltAssessmentAutonomyLevel,
   type WispProposalRefusalCode,
 } from '@breeze/shared';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
@@ -197,8 +197,8 @@ export interface RecordRefusedProposalInput {
   reason: string;
   tier: number;
   refusal: WispProposalRefusalCode;
-  /** Only a level a person may choose today, as for `createActionIntent`. */
-  level: SelectableAssessmentAutonomyLevel;
+  /** A level a grant may store (the built list), as for `createActionIntent`. */
+  level: BuiltAssessmentAutonomyLevel;
   /** The resolver's reason, 1..ASSESSMENT_AUTONOMY_REASON_MAX characters. */
   levelReason: string;
   concernId: string | null;
@@ -279,7 +279,7 @@ export async function recordRefusedProposal(input: RecordRefusedProposalInput): 
   }
   if (!Number.isInteger(input.ordinal) || input.ordinal < 0) invalid('Proposal ordinal must be a non-negative integer');
   if (!REFUSAL_CODE_SET.has(input.refusal)) invalid('Unknown refusal code');
-  if (!isSelectableAssessmentAutonomyLevel(input.level)) invalid('Assessment autonomy level is not selectable');
+  if (!isBuiltAssessmentAutonomyLevel(input.level)) invalid('Assessment autonomy level is not built');
   if (
     typeof input.levelReason !== 'string'
     || input.levelReason.length === 0
@@ -411,10 +411,10 @@ export async function recordRefusedProposal(input: RecordRefusedProposalInput): 
           wispEffectKey: identity.ok ? identity.effectKey : null,
         })
         // The arbiter is action_intents_wisp_proposal_uq; its predicate must
-        // match the index exactly for Postgres to infer it.
+        // match the index exactly, as literal SQL, for Postgres to infer it.
         .onConflictDoNothing({
           target: [actionIntents.orgId, actionIntents.requestingAgentRunId, actionIntents.idempotencyKey],
-          where: eq(actionIntents.triggerKind, 'wisp_assessment'),
+          where: sql`${actionIntents.triggerKind} = 'wisp_assessment'`,
         })
         .returning({ id: actionIntents.id });
       if (inserted) return { id: inserted.id, replayed: false, ...ids };

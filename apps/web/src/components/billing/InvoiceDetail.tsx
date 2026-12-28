@@ -1,4 +1,5 @@
-import { autopayReasonKey, chargeBlockedKey, chargeNowAttempted, chargeNowFailureKey, chargeNowResultUnknown, chargeNowSuccessKey, STEP_UP_UNAVAILABLE } from './autopayReason';
+import { hasAtMostTwoDecimals } from '@/lib/twoDecimals';
+import { autopayReasonKey, chargeBlockedKey, chargeNowAttempted, chargeNowFailureKey, chargeNowResultUnknown, chargeNowSuccessKey, excludeBlockedReason, STEP_UP_UNAVAILABLE } from './autopayReason';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '../../lib/i18n';
@@ -8,13 +9,19 @@ import { runAction, handleActionError, ActionError } from '../../lib/runAction';
 import { usePermissions } from '../../lib/permissions';
 import { showToast } from '../shared/Toast';
 import { Dialog } from '../shared/Dialog';
+import { EntityLink } from '../shared/EntityLink';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import ReadFailed from '../shared/ReadFailed';
+import { ErrorState } from '../shared/states/ErrorState';
+import { LoadingState } from '../shared/states/LoadingState';
+import { StateRegion } from '../shared/states/StateRegion';
 import { useBillingStepUp, suppressBillingStepUpToast } from './useBillingStepUp';
 import ChangeCurrencyDialog, { type CurrencyChangeMode } from './ChangeCurrencyDialog';
 import {
   type InvoiceDetail as InvoiceDetailData,
   type InvoiceLine,
   type InvoicePayment,
+  type InvoiceReload,
   type PaymentMethod,
   PAYMENT_METHOD_LABELS,
   STATUS_ROLES,
@@ -49,14 +56,16 @@ interface Props {
   detail: InvoiceDetailData;
   /** Refetch the invoice. May return a promise — AccountingSyncCard's sync
    *  watch awaits it so its polls cannot overlap. */
-  onChanged: () => void | Promise<void>;
+  onChanged: InvoiceReload;
   /** The workspace header owns the primary actions (Issue / Issue & Send /
    *  Download PDF / Delete draft) — suppress the rail copy so the two don't
    *  render at once (mirrors QuoteDetail.actionsInHeader). */
   actionsInHeader?: boolean;
+  /** The invoice could not be read again, so the balance here may be old. */
+  stale?: boolean;
 }
 
-export default function InvoiceDetail({ detail, onChanged, actionsInHeader = false }: Props) {
+export default function InvoiceDetail({ detail, onChanged, actionsInHeader = false, stale = false }: Props) {
   const { t } = useTranslation('billing');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const { can } = usePermissions();
@@ -108,7 +117,7 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
     if (chargePending || !detail.autopay?.canChargeNow || !detail.autopay.chargePreview) return;
     setChargePending(true);
     // The charge already happened (or was attempted): a failed refetch must not read as a failed charge.
-    const reloadAfterCharge = () => Promise.allSettled([Promise.resolve(onChanged()), loadPayments()]);
+    const reloadAfterCharge = (done?: 'done') => Promise.allSettled([Promise.resolve(onChanged(done)), loadPayments()]);
     try {
       // The route confirms with Stripe synchronously: a lost or unreadable response can follow
       // money moving, so it is reported as an unknown result, never "try again" (R4).
@@ -128,7 +137,7 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
         onUnauthorized: UNAUTHORIZED }));
       // Closed at the confirmation: nothing was charged and nothing needs reloading.
       if (!outcome.confirmed) return;
-      await reloadAfterCharge();
+      await reloadAfterCharge('done');
     } catch (error) {
       if (error instanceof ActionError && chargeNowResultUnknown(error)) {
         // Network failures and unreadable bodies were already toasted with the fallback.
@@ -154,13 +163,14 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
         friendly: (code, _message, body) => code === 'COLLECTION_IN_PROGRESS'
           && (body as { details?: { reason?: string } } | null)?.details?.reason === 'payment_processing'
           ? t('autopay.excludeRefusedProcessing') : undefined });
-      await onChanged();
+      await onChanged('done');
     } catch (error) { handleActionError(error, t('autopay.failed')); }
     finally { setAutopaySaving(false); }
   };
 
   const [showMargin, toggleMargin] = useShowMargin();
-  const [payments, setPayments] = useState<InvoicePayment[]>([]);
+  /** Null until the payments have been read once. */
+  const [payments, setPayments] = useState<InvoicePayment[] | null>(null);
   const [paymentsError, setPaymentsError] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -212,24 +222,34 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
     setDueDateDraft(dueDateSeed);
   }
 
+  const paymentsSeq = useRef(0);
   const loadPayments = useCallback(async () => {
-    const res = await fetchWithAuth(`/invoices/${invoice.id}/payments`);
-    if (res.status === 401) return UNAUTHORIZED();
-    if (!res.ok) {
-      // An operator must NOT read "No payments recorded" when the fetch actually
+    const seq = ++paymentsSeq.current;
+    try {
+      const res = await fetchWithAuth(`/invoices/${invoice.id}/payments`);
+      if (res.status === 401) return UNAUTHORIZED();
+      if (!res.ok) throw new Error(res.statusText);
+      const body = (await res.json()) as { data?: InvoicePayment[] } | null;
+      if (!Array.isArray(body?.data)) throw new Error('malformed payments response');
+      if (seq !== paymentsSeq.current) return;
+      setPayments(body.data);
+      setPaymentsError(false);
+    } catch (err) {
+      if (seq !== paymentsSeq.current) return;
+      // An operator must NOT read "No payments recorded" when the read actually
       // failed — surface a visible error (with inline retry) and a toast.
       setPaymentsError(true);
-      handleActionError(new Error(res.statusText), stableT('invoiceDetail.payments.loadFailed'));
-      return;
+      handleActionError(err, stableT('invoiceDetail.payments.loadFailed'));
     }
-    setPaymentsError(false);
-    const body = (await res.json()) as { data: InvoicePayment[] };
-    setPayments(body.data ?? []);
   }, [invoice.id, stableT]);
 
   useEffect(() => { void loadPayments(); }, [loadPayments]);
 
-  const refresh = useCallback(() => { onChanged(); void loadPayments(); }, [onChanged, loadPayments]);
+  // Called only after an action that succeeded. Resolves when both reads have
+  // answered, so a money action can stay busy until the balance is current.
+  const refresh = useCallback(async () => {
+    await Promise.allSettled([Promise.resolve(onChanged('done')), loadPayments()]);
+  }, [onChanged, loadPayments]);
 
   // Cost/margin is an internal read affordance, visible to anyone who can read
   // the invoice (the same read-level gate the quote rails use for `quotes:read`;
@@ -252,6 +272,9 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
     return formatMoney(revenue - cost, currency);
   };
 
+  // A second payment is never offered on a balance that may be old without saying so.
+  const staleBalanceText = t('invoiceDetail.payments.staleBalance', { balance: formatMoney(invoice.balance, currency) });
+
   // Per-line Tax column appears only when this invoice carries tax (mirrors the
   // header Tax row), otherwise it'd be a column of dashes.
   const showTax = Number(invoice.taxTotal) > 0;
@@ -260,10 +283,11 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
   // yet, so taking money against it would book a payment to an invoice that was
   // never issued. Gate on a non-draft, unpaid, still-owing status.
   const canRecordPayment =
-    invoice.status !== 'draft' && invoice.status !== 'void' && invoice.status !== 'paid' && Number(invoice.balance) > 0;
-  const canVoid = invoice.status !== 'void' && invoice.status !== 'draft';
+    invoice.status !== 'draft' && invoice.status !== 'void' && invoice.status !== 'paid' && invoice.status !== 'refunded' && Number(invoice.balance) > 0;
+  const canVoid = invoice.status !== 'void' && invoice.status !== 'draft' && invoice.status !== 'refunded';
   // Same statuses the collection service accepts; a paid or void invoice has nothing to charge.
   const autopayChargeable = ['sent', 'partially_paid', 'overdue'].includes(invoice.status) && Number(invoice.balance) > 0;
+  const excludeBlocked = excludeBlockedReason(detail, can('invoices', 'write'));
   const autopayStateText = detail.autopay ? t(/* i18n-dynamic */ `autopay.states.${detail.autopay.state}`, { defaultValue: detail.autopay.state }) : '';
   const autopayReasonText = detail.autopay?.reason ? t(/* i18n-dynamic */ autopayReasonKey(detail.autopay.reason), {nsSeparator:false}) : '';
 
@@ -280,7 +304,7 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
   // isn't payable yet and a void invoice owes nothing, so neither has a deposit
   // "due now"; a zero charge (balance already cleared) has nothing to lead with.
   const leadWithDeposit =
-    chargeNow.isDeposit && invoice.status !== 'void' && invoice.status !== 'draft' && Number(chargeNow.amount) > 0;
+    chargeNow.isDeposit && invoice.status !== 'void' && invoice.status !== 'refunded' && invoice.status !== 'draft' && Number(chargeNow.amount) > 0;
 
   // The due date is editable once the invoice is live (issued/partially paid/overdue);
   // the /due-date route is gated on invoices:write.
@@ -313,12 +337,19 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
     }
   }, [busy, dueDateDraft, invoice.id, refresh, t]);
 
+  // Voiding releases time and parts, never the period of a contract: only the
+  // reissue in the same dialog bills that again.
+  const madeByContract = detail.lines.some((l) => l.sourceType === 'contract');
+
   // Client-side mirror of the server's OVERPAYMENT check (kept server-side too):
   // compare in whole cents so 0.1 + 0.2 style float noise can't misfire.
   const payOverBalance = payAmount !== '' && Math.round(Number(payAmount) * 100) > Math.round(Number(invoice.balance) * 100);
 
+  // The server takes only an amount above zero with at most two decimals.
+  const payAmountInvalid = payAmount !== '' && !(Number(payAmount) > 0 && hasAtMostTwoDecimals(Number(payAmount)));
+
   const recordPayment = useCallback(async () => {
-    if (busy || !payAmount || payOverBalance) return;
+    if (busy || !payAmount || payAmountInvalid || payOverBalance) return;
     setBusy(true);
     const payment = {
       amount: Number(payAmount),
@@ -348,13 +379,13 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
       });
       paymentAttemptRef.current = null;
       setPayAmount(''); setPayRef('');
-      refresh();
+      await refresh();
     } catch (err) {
       handleActionError(err, t('invoiceDetail.payments.recordError'));
     } finally {
       setBusy(false);
     }
-  }, [busy, payAmount, payOverBalance, payMethod, payRef, payDate, invoice.id, refresh, t]);
+  }, [busy, payAmount, payAmountInvalid, payOverBalance, payMethod, payRef, payDate, invoice.id, refresh, t]);
 
   const voidPayment = useCallback(async (paymentId: string) => {
     if (busy) return;
@@ -378,7 +409,7 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
         ? { type: 'warning', message: t('invoiceDetail.payments.reverseInProviderToo', { provider: reversalProviderName }) }
         : { type: 'success', message: t('invoiceDetail.payments.reverseSuccess') });
       setReversePayment(null);
-      refresh();
+      await refresh();
     } catch (err) {
       handleActionError(err, t('invoiceDetail.payments.reverseError'));
     } finally {
@@ -424,7 +455,7 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
       if (voidReissue && newId && newId !== invoice.id) {
         void navigateTo(`/billing/invoices/${newId}`);
       } else {
-        refresh();
+        await refresh();
       }
     } catch (err) {
       handleActionError(err, t('invoiceDetail.void.error'));
@@ -542,7 +573,7 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
                         data-testid={`invoice-detail-line-ticket-${l.id}`}
                         className="inline-flex items-center rounded bg-primary/10 px-1.5 py-0.5 font-medium text-primary"
                       >
-                        {t('invoiceDocument.ticketHeader', { number: l.ticketNumber })}
+                        <EntityLink kind="ticket" id={l.ticketId ?? ''} name={t('invoiceDocument.ticketHeader', { number: l.ticketNumber })} />
                       </span>
                     </div>
                   )}
@@ -598,8 +629,14 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
             {autopayReasonText && autopayReasonText !== autopayStateText && <p className="text-sm text-muted-foreground">{autopayReasonText}</p>}
             {detail.autopay.collectOn && <p className="text-sm">{t('autopay.chargeDate', { date: formatDate(detail.autopay.collectOn) })}</p>}
             <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" data-testid="autopay-invoice-excluded"
-              checked={detail.autopay.excluded} disabled={autopaySaving || !can('invoices', 'write') || !detail.autopay.canExclude}
+              checked={detail.autopay.excluded} disabled={autopaySaving || excludeBlocked !== null}
+              aria-describedby={excludeBlocked ? 'autopay-invoice-excluded-reason' : undefined}
               onChange={event => void setAutopayExcluded(event.target.checked)} />{t('autopay.excludeInvoice')}</label>
+            {excludeBlocked && (
+              <p id="autopay-invoice-excluded-reason" className="text-xs text-muted-foreground" data-testid="autopay-invoice-excluded-reason">
+                {t(/* i18n-dynamic */ `autopay.excludeBlocked.${excludeBlocked}`)}
+              </p>
+            )}
             {autopayChargeable && <button type="button" data-testid="autopay-charge-now" className="rounded-md border px-3 py-2 text-sm disabled:opacity-50"
               disabled={chargePending || !can('invoices', 'write') || !detail.autopay.canChargeNow || !detail.autopay.chargePreview}
               onClick={() => setChargeConfirmOpen(true)}>{t('autopay.chargeNow')}</button>}
@@ -666,8 +703,8 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
             </dl>
             {/* Balance-due focal number */}
             <div className="mt-3 flex min-w-0 items-end justify-between gap-2 border-t pt-3">
-              {invoice.status === 'void' ? (
-                // A void invoice owes nothing — show the state, not a stale balance.
+              {invoice.status === 'void' || invoice.status === 'refunded' ? (
+                // A void or refunded invoice owes nothing — show the state, not a stale balance.
                 <span className="text-2xl font-semibold uppercase tracking-wide text-muted-foreground" data-testid="invoice-detail-void-state">
                   {invoiceStatusLabel}
                 </span>
@@ -752,6 +789,7 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
             sync={detail.accountingSync}
             invoiceStatus={invoice.status}
             invoiceTouchedAt={invoice.updatedAt}
+            invoice={{ number: invoice.invoiceNumber, total: invoice.total, currency, date: invoice.issueDate }}
             canPush={canPushInvoices}
             onChanged={onChanged}
           />
@@ -770,8 +808,8 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
               written-reason dialog belongs with the issued-lifecycle rail, not
               the header. */}
           <div className="space-y-2">
-            {!actionsInHeader && <InvoiceActions detail={detail} onChanged={onChanged} variant="rail" />}
-            {invoice.status !== 'draft' && invoice.status !== 'void' && can('invoices', 'send') && (
+            {!actionsInHeader && <InvoiceActions detail={detail} onChanged={onChanged} variant="rail" stale={stale} />}
+            {invoice.status !== 'draft' && invoice.status !== 'void' && invoice.status !== 'refunded' && can('invoices', 'send') && (
               <button
                 type="button" onClick={() => setResetLinkOpen(true)}
                 data-testid="invoice-reset-link-open"
@@ -808,12 +846,16 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
           {/* Payments */}
           <div className="rounded-lg border bg-card p-4" data-testid="invoice-payments">
             <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t('invoiceDetail.payments.title')}</h3>
-            {paymentsError ? (
-              <p className="text-sm text-destructive" data-testid="invoice-payments-error">
-                {t('invoiceDetail.payments.loadFailed')}{' '}
-                <button type="button" onClick={() => void loadPayments()} className="underline hover:text-foreground">{t('common:actions.retry')}</button>
-              </p>
+            <StateRegion label={t('invoiceDetail.payments.title')}>
+            {paymentsError && (payments ? (
+              <ReadFailed testId="invoice-payments-error" message={t('invoiceDetail.payments.refreshFailed')} onRetry={() => loadPayments()} />
+            ) : (
+              <ErrorState size="sm" testId="invoice-payments-error" title={t('invoiceDetail.payments.loadFailed')} onRetry={() => void loadPayments()} />
+            ))}
+            {payments === null ? (
+              !paymentsError && <LoadingState layout="block" rows={2} testId="invoice-payments-loading" />
             ) : payments.length === 0 ? (
+              !paymentsError &&
               <p className="text-sm text-muted-foreground" data-testid="invoice-payments-empty">{t('invoiceDetail.payments.empty')}</p>
             ) : (
               <ul className="divide-y text-sm">
@@ -862,7 +904,7 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
                       <span className="whitespace-nowrap text-[11px] text-muted-foreground">{t('invoiceDetail.payments.viaStripe')}</span>
                     ) : can('invoices', 'send') ? (
                       <button
-                        type="button" onClick={() => setReversePayment(p)} disabled={busy || invoice.status === 'void'}
+                        type="button" onClick={() => setReversePayment(p)} disabled={busy || invoice.status === 'void' || invoice.status === 'refunded'}
                         aria-label={t('invoiceDetail.payments.reverseAria', { amount: formatMoney(p.amount, currency) })}
                         data-testid={`invoice-payment-void-${p.id}`}
                         className="rounded-md border border-destructive/40 px-2 py-0.5 text-xs font-medium text-destructive hover:bg-destructive/10 disabled:opacity-50"
@@ -874,6 +916,7 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
                 ))}
               </ul>
             )}
+            </StateRegion>
 
             {invoice.status === 'draft' && (
               <p className="mt-3 text-xs text-muted-foreground" data-testid="invoice-payments-draft-hint">
@@ -909,6 +952,11 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
               <div className="mt-3 space-y-2 border-t pt-3" data-testid="invoice-payment-form">
                 {/* One-click amount fills (#8786). The deposit figure is computeChargeNow's,
                     so it matches what the customer's Pay button would charge. */}
+                {stale && (
+                  <p role="alert" className="text-xs text-warning-foreground dark:text-warning" data-testid="invoice-payment-stale">
+                    {staleBalanceText}
+                  </p>
+                )}
                 <div className="flex flex-wrap gap-2" role="group" aria-label={t('invoiceDetail.payments.fillLabel')}>
                   {leadWithDeposit && (
                     <button
@@ -932,6 +980,8 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
                     type="number" min="0" step="0.01" placeholder={t('invoiceDetail.payments.amount')} value={payAmount}
                     onChange={(e) => setPayAmount(e.target.value)}
                     aria-label={t('invoiceDetail.payments.amount')}
+                    aria-invalid={payAmountInvalid ? true : undefined}
+                    aria-describedby={payAmountInvalid ? 'invoice-payment-invalid-amount' : undefined}
                     data-testid="invoice-payment-amount"
                     className="h-9 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                   />
@@ -959,13 +1009,18 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
                     className="h-9 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                   />
                 </div>
+                {payAmountInvalid && (
+                  <p id="invoice-payment-invalid-amount" role="alert" className="text-xs text-destructive" data-testid="invoice-payment-invalid-amount">
+                    {t('invoiceDetail.payments.amountInvalid')}
+                  </p>
+                )}
                 {payOverBalance && (
                   <p role="alert" className="text-xs text-destructive" data-testid="invoice-payment-overpayment">
                     {t('invoiceDetail.payments.overpayment', { balance: formatMoney(invoice.balance, currency) })}
                   </p>
                 )}
                 <button
-                  type="button" onClick={() => setPayConfirmOpen(true)} disabled={busy || !payAmount || payOverBalance}
+                  type="button" onClick={() => setPayConfirmOpen(true)} disabled={busy || !payAmount || payAmountInvalid || payOverBalance}
                   title={!payAmount ? t('invoiceDetail.payments.amountRequired') : undefined}
                   aria-describedby={!payAmount ? 'invoice-payment-submit-hint' : undefined}
                   data-testid="invoice-payment-submit"
@@ -998,7 +1053,12 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
         confirmDisabled={!detail.autopay?.canChargeNow || !detail.autopay.chargePreview || !can('invoices', 'write')}
         confirmTestId="autopay-charge-confirm"
         dialogTestId="autopay-charge-dialog"
-      >{chargeStepUp.prompt}</ConfirmDialog>
+      >
+        {stale && (
+          <p className="text-sm text-warning-foreground dark:text-warning" data-testid="autopay-charge-stale">{staleBalanceText}</p>
+        )}
+        {chargeStepUp.prompt}
+      </ConfirmDialog>
 
       {/* Reverse-a-payment confirm dialog */}
       <ConfirmDialog
@@ -1030,7 +1090,11 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
         })}
         confirmLabel={t('invoiceDetail.payments.record')}
         confirmTestId="invoice-payment-confirm"
-      />
+      >
+        {stale && (
+          <p className="text-sm text-warning-foreground dark:text-warning" data-testid="invoice-payment-confirm-stale">{staleBalanceText}</p>
+        )}
+      </ConfirmDialog>
 
       {/* Reset-link confirm dialog */}
       <Dialog open={resetLinkOpen} onClose={() => setResetLinkOpen(false)} title={t('invoiceDetail.resetLink.title')} labelledBy="invoice-reset-link-title" maxWidth="md" className="p-6">
@@ -1058,7 +1122,9 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
           <div>
             <h2 id="invoice-void-title" className="text-lg font-semibold">{t('invoiceDetail.void.title')}</h2>
             <p className="mt-1 text-sm text-muted-foreground">
-              {t('invoiceDetail.void.description')}
+              {madeByContract
+                ? t('invoiceDetail.void.contractDescription', { reissue: t('invoiceDetail.void.reissue') })
+                : t('invoiceDetail.void.description')}
             </p>
           </div>
           <label className="flex flex-col gap-1 text-sm">

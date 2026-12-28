@@ -51,6 +51,51 @@ describe('DiscoveryProfileForm', () => {
     expect(screen.queryByTestId('discovery-snmp-settings')).not.toBeInTheDocument();
   });
 
+  it.each(['', '0', '29', '2.5'])('refuses "%s" as the day of the month, says so beside it, and saves the one that is typed', (typed) => {
+    const onSubmit = vi.fn();
+    const { container } = render(<DiscoveryProfileForm initialValues={{ ...baseProfile, schedule: { ...baseProfile.schedule, cadence: 'monthly', dayOfMonth: '15' } }} sites={[]} onSubmit={onSubmit} />);
+    const day = screen.getByLabelText('Day of month');
+    fireEvent.change(day, { target: { value: typed } });
+    fireEvent.submit(container.querySelector('form')!);
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(day).toHaveAccessibleDescription('Enter a day from 1 to 28.');
+    expect(day).toBeInvalid();
+    expect(day).toHaveFocus();
+
+    fireEvent.change(day, { target: { value: '20' } });
+    expect(screen.queryByText('Enter a day from 1 to 28.')).not.toBeInTheDocument();
+    fireEvent.submit(container.querySelector('form')!);
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ schedule: expect.objectContaining({ dayOfMonth: '20' }) }));
+  });
+
+  it.each(['daily', 'weekly', 'monthly'] as const)('refuses an empty start time (%s), says so beside it, and saves the one that is typed', (cadence) => {
+    const onSubmit = vi.fn();
+    const { container } = render(<DiscoveryProfileForm initialValues={{ ...baseProfile, schedule: { ...baseProfile.schedule, cadence } }} sites={[]} onSubmit={onSubmit} />);
+    const time = screen.getByLabelText('Time');
+    fireEvent.change(time, { target: { value: '' } });
+    fireEvent.submit(container.querySelector('form')!);
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(time).toHaveAccessibleDescription('Enter a start time.');
+    expect(time).toBeInvalid();
+    expect(time).toHaveFocus();
+
+    fireEvent.change(time, { target: { value: '03:30' } });
+    expect(screen.queryByText('Enter a start time.')).not.toBeInTheDocument();
+    fireEvent.submit(container.querySelector('form')!);
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(onSubmit.mock.calls[0]![0].schedule).toMatchObject({ cadence, time: '03:30' });
+  });
+
+  it('an empty start time does not hold back a schedule that has none', () => {
+    const onSubmit = vi.fn();
+    const { container } = render(<DiscoveryProfileForm initialValues={baseProfile} sites={[]} onSubmit={onSubmit} />);
+    fireEvent.change(screen.getByLabelText('Time'), { target: { value: '' } });
+    fireEvent.submit(container.querySelector('form')!);
+    fireEvent.change(screen.getByDisplayValue('Daily'), { target: { value: 'hourly' } });
+    fireEvent.submit(container.querySelector('form')!);
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+
   it('rejects a subnet the agent would skip (> 65,536 hosts) inline and does not submit', () => {
     const onSubmit = vi.fn();
     const { container } = render(<DiscoveryProfileForm initialValues={baseProfile} sites={[]} onSubmit={onSubmit} />);
@@ -64,6 +109,22 @@ describe('DiscoveryProfileForm', () => {
 
     // A /16 is exactly at the limit and is accepted.
     fireEvent.change(textarea, { target: { value: '10.1.0.0/16' } });
+    fireEvent.submit(container.querySelector('form')!);
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects a blank profile name inline, focuses the field and does not submit (#12859)', () => {
+    const onSubmit = vi.fn();
+    const { container } = render(<DiscoveryProfileForm initialValues={{ ...baseProfile, name: '  ' }} sites={[]} onSubmit={onSubmit} />);
+
+    fireEvent.submit(container.querySelector('form')!);
+
+    expect(screen.getByText('Enter a profile name.')).toBeInTheDocument();
+    expect(container.querySelector('input[aria-invalid="true"]')).toHaveFocus();
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    fireEvent.change(container.querySelector('input[aria-invalid="true"]')!, { target: { value: 'HQ' } });
+    expect(screen.queryByText('Enter a profile name.')).not.toBeInTheDocument();
     fireEvent.submit(container.querySelector('form')!);
     expect(onSubmit).toHaveBeenCalledTimes(1);
   });
@@ -92,7 +153,7 @@ describe('DiscoveryProfileForm', () => {
       expect(screen.getByTestId('discovery-profile-site-move-notice')).toBeInTheDocument();
       const checkbox = screen.getByTestId('discovery-profile-move-assets');
       expect(checkbox).not.toBeChecked();
-      expect(await screen.findByText('Also move the 12 network devices this profile discovered to the new site')).toBeInTheDocument();
+      expect(await screen.findByText('Also move the 12 network assets this profile discovered to the new site')).toBeInTheDocument();
       expect(loadMovableAssetCount).toHaveBeenCalledTimes(1);
 
       // Unchecked by default: the site change alone never moves assets.
@@ -124,9 +185,9 @@ describe('DiscoveryProfileForm', () => {
 
       fireEvent.change(siteSelect(), { target: { value: 'site-2' } });
 
-      expect(screen.getByText('Also move the network devices this profile discovered to the new site')).toBeInTheDocument();
+      expect(screen.getByText('Also move the network assets this profile discovered to the new site')).toBeInTheDocument();
       await waitFor(() => expect(loadMovableAssetCount).toHaveBeenCalledTimes(1));
-      expect(screen.getByText('Also move the network devices this profile discovered to the new site')).toBeInTheDocument();
+      expect(screen.getByText('Also move the network assets this profile discovered to the new site')).toBeInTheDocument();
       expect(screen.getByTestId('discovery-profile-move-assets')).toBeInTheDocument();
     });
 
@@ -251,3 +312,21 @@ describe('DiscoveryProfileForm topology note (site location W2)', () => {
 });
 
 import '@/lib/i18n';
+
+describe('DiscoveryProfileForm field labels (#12858)', () => {
+  it('ties each label to its control and links subnet errors', () => {
+    render(<DiscoveryProfileForm initialValues={{ ...baseProfile, subnets: ['999.1.1.0/99'] }} sites={[]} onSubmit={vi.fn()} />);
+    for (const name of [/Profile name/i, /Subnets/i, /^Time$/i]) {
+      expect(screen.getByLabelText(name)).toBeInTheDocument();
+    }
+  });
+});
+
+it('keeps what was typed when the list of sites arrives later', () => {
+  const { rerender } = render(<DiscoveryProfileForm sites={[]} onSubmit={vi.fn()} />);
+  fireEvent.change(screen.getByLabelText('Profile name'), { target: { value: 'Typed' } });
+  rerender(<DiscoveryProfileForm sites={[{ id: 'site-1', name: 'HQ' }]} onSubmit={vi.fn()} />);
+  expect(screen.getByLabelText('Profile name')).toHaveValue('Typed');
+  // The only site there is, is chosen.
+  expect(screen.getByLabelText('Site')).toHaveValue('site-1');
+});

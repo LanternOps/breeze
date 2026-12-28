@@ -4,6 +4,7 @@ import '@/lib/i18n';
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(async () => ({ ok: true, json: async () => ({ data: [] }) })),
+  registerOrgIdProvider: vi.fn(),
 }));
 
 import UpdateRingForm, { type UpdateRingFormValues } from './UpdateRingForm';
@@ -558,6 +559,32 @@ describe('UpdateRingForm — Windows feature updates', () => {
     expect((onSubmit.mock.calls[0][0] as UpdateRingFormValues).featureUpdates)
       .toEqual({ mode: 'pin', product: 'windows-10', targetVersion: '22H2' });
   });
+
+  // #13529: the feature-update policy and a Feature Updates override apply to
+  // Windows; the form says macOS major upgrades always need manual approval.
+  const WINDOWS_ONLY = 'These apply to Windows. macOS major upgrades always need manual approval.';
+
+  it('the feature-update section says it applies to Windows only', () => {
+    render(<UpdateRingForm onSubmit={vi.fn()} />);
+    expect(screen.getByTestId('ring-feature-updates-windows-only')).toHaveTextContent(WINDOWS_ONLY);
+  });
+
+  it('a Feature Updates override row carries the same note; other categories do not', () => {
+    render(
+      <UpdateRingForm
+        onSubmit={vi.fn()}
+        defaultValues={{
+          name: 'Pilot',
+          categoryRules: [
+            { category: 'security', autoApprove: true, autoApproveSeverities: ['critical'] },
+            { category: 'feature', autoApprove: true, autoApproveSeverities: ['critical'] },
+          ],
+        }}
+      />
+    );
+    expect(screen.queryByTestId('ring-category-0-windows-only')).not.toBeInTheDocument();
+    expect(screen.getByTestId('ring-category-1-windows-only')).toHaveTextContent(WINDOWS_ONLY);
+  });
 });
 
 // #9565: a new ring defaulted to rollout order 0 no matter which rings already
@@ -608,5 +635,167 @@ describe('UpdateRingForm onDirtyChange (#12305)', () => {
 
     fireEvent.change(name, { target: { value: '' } });
     await waitFor(() => expect(onDirtyChange).toHaveBeenLastCalledWith(false));
+  });
+});
+
+// #14134 (spec §8.5): the two outcome switches live in the Install enforcement zone.
+describe('UpdateRingForm: outcome switches (#14134)', () => {
+  const holdSwitch = () => screen.getByTestId('ring-hold-failing-versions');
+  const restoreSwitch = () => screen.getByTestId('ring-restore-previous-on-missing');
+
+  it('defaults both on for a new ring and submits both', async () => {
+    const onSubmit = vi.fn();
+    render(<UpdateRingForm onSubmit={onSubmit} />);
+    expect(holdSwitch()).toHaveAttribute('aria-checked', 'true');
+    expect(restoreSwitch()).toHaveAttribute('aria-checked', 'true');
+
+    fireEvent.change(screen.getByPlaceholderText('e.g. Pilot, Broad'), { target: { value: 'Pilot' } });
+    fireEvent.click(screen.getByRole('button', { name: /save ring/i }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    const values = onSubmit.mock.calls[0][0] as UpdateRingFormValues;
+    expect(values.holdFailingVersions).toBe(true);
+    expect(values.restorePreviousOnMissing).toBe(true);
+  });
+
+  it('loads an existing ring\'s values and submits a flipped switch', async () => {
+    const onSubmit = vi.fn();
+    render(
+      <UpdateRingForm
+        onSubmit={onSubmit}
+        defaultValues={{ name: 'Broad', holdFailingVersions: false, restorePreviousOnMissing: true }}
+      />,
+    );
+    expect(holdSwitch()).toHaveAttribute('aria-checked', 'false');
+    expect(restoreSwitch()).toHaveAttribute('aria-checked', 'true');
+
+    fireEvent.click(restoreSwitch());
+    expect(restoreSwitch()).toHaveAttribute('aria-checked', 'false');
+    fireEvent.click(screen.getByRole('button', { name: /save ring/i }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    const values = onSubmit.mock.calls[0][0] as UpdateRingFormValues;
+    expect(values.holdFailingVersions).toBe(false);
+    expect(values.restorePreviousOnMissing).toBe(false);
+  });
+
+  it('treats a ring that omits the fields as on', () => {
+    render(<UpdateRingForm onSubmit={vi.fn()} defaultValues={{ name: 'Old' }} />);
+    expect(holdSwitch()).toHaveAttribute('aria-checked', 'true');
+    expect(restoreSwitch()).toHaveAttribute('aria-checked', 'true');
+  });
+
+  it('marks the form dirty when a switch flips', () => {
+    const onDirtyChange = vi.fn();
+    render(<UpdateRingForm onSubmit={vi.fn()} onDirtyChange={onDirtyChange} />);
+    fireEvent.click(holdSwitch());
+    expect(onDirtyChange).toHaveBeenLastCalledWith(true);
+  });
+});
+
+describe('UpdateRingForm indefinitely held warning (#13079)', () => {
+  const warning = () => screen.queryByTestId('ring-held-indefinitely-warning');
+  const saved = {
+    name: 'Broad',
+    autoApprove: { enabled: true, severities: ['critical' as const], deferralDays: 7, thirdPartyApps: false, thirdPartyDeferralDays: 0, autoApproveUnrated: false },
+  };
+  const pastDebounce = () => new Promise((resolve) => setTimeout(resolve, 700));
+
+  it('shows how many pending patches the hold would never release', async () => {
+    const previewHeld = vi.fn().mockResolvedValue({ patchCount: 12, deviceCount: 4 });
+    render(<UpdateRingForm defaultValues={saved} previewHeld={previewHeld} />);
+
+    await waitFor(() => expect(warning()).toBeInTheDocument());
+    expect(warning()).toHaveTextContent('Pending patches with no release date: 12 (devices waiting: 4)');
+    expect(previewHeld).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks again with the unsaved hold, and drops the warning when the hold goes to 0', async () => {
+    const previewHeld = vi.fn().mockResolvedValue({ patchCount: 2, deviceCount: 1 });
+    render(<UpdateRingForm defaultValues={saved} previewHeld={previewHeld} />);
+    await waitFor(() => expect(warning()).toBeInTheDocument());
+
+    fireEvent.change(screen.getByTestId('ring-auto-approve-deferral'), { target: { value: '30' } });
+    await waitFor(() => expect(previewHeld).toHaveBeenCalledTimes(2));
+    expect(previewHeld.mock.calls[1][0]).toMatchObject({ deferralDays: 30, autoApprove: { deferralDays: 30 } });
+    await waitFor(() => expect(warning()).toBeInTheDocument());
+
+    fireEvent.change(screen.getByTestId('ring-auto-approve-deferral'), { target: { value: '0' } });
+    await waitFor(() => expect(warning()).not.toBeInTheDocument());
+    await pastDebounce();
+    expect(previewHeld).toHaveBeenCalledTimes(2);
+  });
+
+  it('asks for a category override that holds, though the default rule does not', async () => {
+    const previewHeld = vi.fn().mockResolvedValue({ patchCount: 1, deviceCount: 1 });
+    render(
+      <UpdateRingForm
+        defaultValues={{
+          ...saved,
+          autoApprove: { ...saved.autoApprove, deferralDays: 0 },
+          categoryRules: [{ category: 'security', autoApprove: true, autoApproveSeverities: ['critical'], deferralDaysOverride: 5 }],
+        }}
+        previewHeld={previewHeld}
+      />,
+    );
+    await waitFor(() => expect(warning()).toBeInTheDocument());
+  });
+
+  it('does not ask when the ring approves manually, whatever hold it had stored', async () => {
+    const previewHeld = vi.fn().mockResolvedValue({ patchCount: 9, deviceCount: 9 });
+    render(<UpdateRingForm defaultValues={{ ...saved, autoApprove: { ...saved.autoApprove, enabled: false } }} previewHeld={previewHeld} />);
+    await pastDebounce();
+    expect(previewHeld).not.toHaveBeenCalled();
+  });
+
+  it('ignores an answer for settings that have changed since', async () => {
+    let answerFirst: (held: { patchCount: number; deviceCount: number }) => void = () => {};
+    const previewHeld = vi.fn()
+      .mockImplementationOnce(() => new Promise((resolve) => { answerFirst = resolve; }))
+      .mockResolvedValue({ patchCount: 0, deviceCount: 0 });
+    render(<UpdateRingForm defaultValues={saved} previewHeld={previewHeld} />);
+    await waitFor(() => expect(previewHeld).toHaveBeenCalledTimes(1));
+
+    fireEvent.click(screen.getByTestId('ring-auto-approve-severity-low'));
+    await waitFor(() => expect(previewHeld).toHaveBeenCalledTimes(2));
+    answerFirst({ patchCount: 50, deviceCount: 50 });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(warning()).not.toBeInTheDocument();
+  });
+
+  it('shows no warning and no notice when nothing is held', async () => {
+    const previewHeld = vi.fn().mockResolvedValue({ patchCount: 0, deviceCount: 0 });
+    render(<UpdateRingForm defaultValues={saved} previewHeld={previewHeld} />);
+    await waitFor(() => expect(previewHeld).toHaveBeenCalledTimes(1));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(warning()).not.toBeInTheDocument();
+    expect(screen.queryByTestId('ring-held-preview-failed')).toBeNull();
+  });
+
+  it('says that the count failed, and Retry asks again', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const previewHeld = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue({ patchCount: 3, deviceCount: 1 });
+    render(<UpdateRingForm defaultValues={saved} previewHeld={previewHeld} />);
+    expect(await screen.findByTestId('ring-held-preview-failed', undefined, { timeout: 2000 })).toBeInTheDocument();
+    expect(warning()).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('ring-held-preview-retry'));
+    await waitFor(() => expect(warning()).toBeInTheDocument());
+    expect(screen.queryByTestId('ring-held-preview-failed')).toBeNull();
+    errSpy.mockRestore();
+  });
+
+  it('a refused count says that access is missing, without Retry', async () => {
+    const previewHeld = vi.fn().mockRejectedValue({ kind: 'forbidden', retryable: false });
+    render(<UpdateRingForm defaultValues={saved} previewHeld={previewHeld} />);
+    expect(await screen.findByTestId('ring-held-preview-denied', undefined, { timeout: 2000 })).toHaveTextContent(/permission/i);
+    expect(screen.queryByTestId('ring-held-preview-retry')).toBeNull();
+  });
+
+  it('other settings take the notice away', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const previewHeld = vi.fn().mockRejectedValue(new Error('offline'));
+    render(<UpdateRingForm defaultValues={saved} previewHeld={previewHeld} />);
+    await screen.findByTestId('ring-held-preview-failed', undefined, { timeout: 2000 });
+    fireEvent.change(screen.getByTestId('ring-auto-approve-deferral'), { target: { value: '0' } });
+    await waitFor(() => expect(screen.queryByTestId('ring-held-preview-failed')).toBeNull());
+    errSpy.mockRestore();
   });
 });

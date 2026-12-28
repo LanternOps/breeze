@@ -1,7 +1,8 @@
 import { ERROR_CODES } from '@breeze/shared';
 import { and, eq, inArray, isNull, or, sql, type SQL } from 'drizzle-orm';
 import { db, getCurrentDbAccessContext, runOutsideDbContext, withSystemDbAccessContext } from '../db';
-import { deviceGroupMemberships, deviceGroups, organizations } from '../db/schema';
+import { deviceGroupMemberships, deviceGroups, devices, organizations } from '../db/schema';
+import { PG_UUID_REGEX } from '../utils/uuid';
 
 /** Partner-owned definitions have no owning organization. */
 export function isPartnerOwnedGroup(g: { orgId: string | null }): boolean {
@@ -17,6 +18,20 @@ export function groupOwnerMatchesMembershipOrg(): SQL {
     OR (${deviceGroups.orgId} IS NULL AND ${deviceGroups.partnerId} =
       (SELECT ${organizations.partnerId} FROM ${organizations}
        WHERE ${organizations.id} = ${deviceGroupMemberships.orgId})))`;
+}
+
+/**
+ * Owner predicate for a statement that selects from `devices` and joins
+ * `device_groups`: an org group shares the device's org, a partner group
+ * belongs to the partner of the device's org. For a caller that selects the
+ * devices the shared member reader returned (`executionGroupMembers.ts`). The
+ * scalar subquery keeps it independent of any organizations join around it.
+ */
+export function groupOwnerMatchesDeviceOrg(): SQL {
+  return sql`(${deviceGroups.orgId} = ${devices.orgId}
+    OR (${deviceGroups.orgId} IS NULL AND ${deviceGroups.partnerId} =
+      (SELECT ${organizations.partnerId} FROM ${organizations}
+       WHERE ${organizations.id} = ${devices.orgId})))`;
 }
 
 /**
@@ -71,11 +86,71 @@ export async function findPartnerOwnedGroupIds(ids: readonly string[]): Promise<
   return [...new Set(rows.map((row) => row.id))];
 }
 
+/**
+ * Which of `ids` name a partner-owned group of `partnerId`, ignoring unknown
+ * ids, repeats and every other partner's groups.
+ *
+ * For readers that act for one organization with no caller to pin the lookup
+ * to: the saved-filter conversion job (system scope, where the unpinned
+ * lookup above would see every partner) and its classification read. The
+ * caller passes the organization's own partner, read from that organization's
+ * row. A request-scoped caller reads in system scope pinned to that partner,
+ * as the lookup above does.
+ *
+ * A value that is not a UUID names no group (a group NAME saved into a rule,
+ * #8760; the filter engine drops it the same way), so it is dropped here
+ * instead of raising 22P02 against the uuid column.
+ */
+export async function findPartnerOwnedGroupIdsOfPartner(ids: readonly string[], partnerId: string): Promise<string[]> {
+  const uniqueIds = [...new Set(ids)].filter((id) => PG_UUID_REGEX.test(id));
+  if (uniqueIds.length === 0) return [];
+  const ctx = getCurrentDbAccessContext();
+  if (!ctx) throw new Error('Group filter reference validation requires a database access context');
+  const read = () => db.select({ id: deviceGroups.id }).from(deviceGroups)
+    .where(and(inArray(deviceGroups.id, uniqueIds), isNull(deviceGroups.orgId), eq(deviceGroups.partnerId, partnerId)));
+  const rows = ctx.scope === 'system' ? await read() : await runOutsideDbContext(() => withSystemDbAccessContext(read));
+  return [...new Set(rows.map((row) => row.id))];
+}
+
+/**
+ * Which of `ids` any device group holds, whatever its owner.
+ *
+ * UNSCOPED: the read runs in system scope across ALL owners (every
+ * organization and every partner), whatever the caller's scope, and returns
+ * existence only (no row data; values that are not UUIDs are never taken).
+ *
+ * Give it ONLY server-generated ids, never an id taken from a request. With
+ * caller-chosen ids it would tell the caller whether a device group exists in
+ * another tenant. Its callers pass saved filter ids, which the server
+ * generates: the saved-filter conversion's id check (`checkConvertedOrgGroup`,
+ * in the job's system scope) and the unconverted list (a request, which
+ * reaches it as it reaches `findPartnerOwnedGroupIdsOfPartner` above), so the
+ * list, the report and the conversion agree on an id another organization
+ * holds.
+ */
+export async function deviceGroupIdsTakenByAnyOwner(ids: readonly string[]): Promise<Set<string>> {
+  const uniqueIds = [...new Set(ids)].filter((id) => PG_UUID_REGEX.test(id));
+  if (uniqueIds.length === 0) return new Set();
+  const ctx = getCurrentDbAccessContext();
+  if (!ctx) throw new Error('Device group id check requires a database access context');
+  const read = () => db.select({ id: deviceGroups.id }).from(deviceGroups).where(inArray(deviceGroups.id, uniqueIds));
+  const rows = ctx.scope === 'system' ? await read() : await runOutsideDbContext(() => withSystemDbAccessContext(read));
+  return new Set(rows.map((row) => row.id));
+}
+
+/**
+ * The one sentence every target surface answers with when it refuses a
+ * partner-wide group. It does not list the surfaces that accept them: that
+ * list grows (configuration policies, partner-wide automations, fleet-scope
+ * script runs) and a sentence that names it goes stale.
+ */
+export const PARTNER_GROUP_TARGET_UNSUPPORTED_MESSAGE = 'Partner-wide device groups cannot be used as a target here';
+
 export function partnerGroupTargetRefusal(ids: string[]): {
   error: string; code: 'PARTNER_GROUP_TARGET_UNSUPPORTED'; groupIds: string[];
 } {
   return {
-    error: `Partner-wide device groups can only be targeted by partner configuration policies (${ids.join(', ')})`,
+    error: `${PARTNER_GROUP_TARGET_UNSUPPORTED_MESSAGE} (${ids.join(', ')})`,
     code: ERROR_CODES.PARTNER_GROUP_TARGET_UNSUPPORTED,
     groupIds: ids,
   };
@@ -113,33 +188,72 @@ export async function acquirePartnerGroupRowLocks(groupIds: readonly string[]): 
     ORDER BY id FOR KEY SHARE`);
 }
 
-/** Keep PostgreSQL's exact signed 64-bit hash; JavaScript numbers lose precision. */
-export function membershipLockKeysQuery(pairs: readonly GroupOrgMembershipPair[]): SQL {
+/**
+ * Every distinct (group, org) key of `pairs`, as PostgreSQL's signed 64-bit
+ * hash. Org-owned and partner-owned groups share this key space: a group id
+ * names one group whatever its owner.
+ */
+function membershipLockKeys(pairs: readonly GroupOrgMembershipPair[]): SQL {
   const unique = new Map(pairs.map((pair) => [`${pair.groupId}:${pair.orgId}`, pair]));
   const values = [...unique.values()].map(({ groupId, orgId }) => sql`(${groupId}::uuid, ${orgId}::uuid)`);
   return sql`SELECT DISTINCT hashtextextended(
-    'device_group_membership:' || group_id::text || ':' || org_id::text, 0)::text AS key
+    'device_group_membership:' || group_id::text || ':' || org_id::text, 0) AS key
     FROM (VALUES ${sql.join(values, sql`, `)}) AS pairs(group_id, org_id)`;
 }
 
 /**
- * Shared per-device writers commute; a whole-org writer holds ONE exclusive key.
- * Compute and acquire the complete set before touching memberships/logs/devices.
+ * Takes the (group, org) membership keys of `pairs` in ONE statement, in
+ * ascending signed bigint order, the order every holder of more than one key
+ * uses (#13917). The lock call sits in the output list of a query ordered by
+ * the key, so PostgreSQL evaluates it row by row after the sort: a waiter
+ * holds exactly the keys below the one it waits for.
+ *
+ * Per-device writers hold the keys of their candidate groups shared, so they
+ * commute. A whole-group writer holds its groups' keys exclusively: a
+ * partner-wide group's evaluation ONE key; an org group save the keys of the
+ * saved group and the groups that reference it, all taken in this one call.
+ * Compute and acquire the complete set before touching memberships, logs or
+ * devices, and never after an export lock.
  */
 export async function acquireGroupOrgMembershipLocks(
   pairs: readonly GroupOrgMembershipPair[],
   mode: 'shared' | 'exclusive',
 ): Promise<void> {
   if (pairs.length === 0) return;
-  const rows = await db.execute<{ key: string }>(membershipLockKeysQuery(pairs));
-  const keys = [...new Set(rows.map(({ key }) => BigInt(key)))].sort((a, b) => a < b ? -1 : a > b ? 1 : 0);
-  for (const key of keys) {
-    await db.execute(mode === 'shared'
-      ? sql`SELECT pg_advisory_xact_lock_shared(${key.toString()}::bigint)`
-      : sql`SELECT pg_advisory_xact_lock(${key.toString()}::bigint)`);
-  }
+  const lock = mode === 'shared' ? sql`pg_advisory_xact_lock_shared` : sql`pg_advisory_xact_lock`;
+  await db.execute(sql`SELECT ${lock}(keys.key) FROM (${membershipLockKeys(pairs)}) AS keys ORDER BY keys.key`);
 }
 
+/**
+ * The exclusive keys of `pairs` without waiting: true when this transaction
+ * now holds every one of them. On false some may be held; the caller rolls
+ * back. For a writer that already holds a lock a key holder may wait on.
+ */
+export async function tryAcquireGroupOrgMembershipLocksExclusive(
+  pairs: readonly GroupOrgMembershipPair[],
+): Promise<boolean> {
+  return tryAcquireGroupOrgMembershipLocks(pairs, sql`pg_try_advisory_xact_lock`);
+}
+
+/**
+ * The shared keys of `pairs` without waiting, for a per-device job that
+ * already holds keys and learns of more groups after its read phase
+ * (deviceMembershipReferences.ts): it cannot wait for them in key order, so a
+ * miss means a writer holds one exclusively and the job rolls back and retries.
+ * True when this transaction now holds every one; on false some may be held.
+ */
+export async function tryAcquireGroupOrgMembershipLocksShared(
+  pairs: readonly GroupOrgMembershipPair[],
+): Promise<boolean> {
+  return tryAcquireGroupOrgMembershipLocks(pairs, sql`pg_try_advisory_xact_lock_shared`);
+}
+
+async function tryAcquireGroupOrgMembershipLocks(pairs: readonly GroupOrgMembershipPair[], lock: SQL): Promise<boolean> {
+  if (pairs.length === 0) return true;
+  const [row] = await db.execute<{ locked: boolean }>(sql`SELECT coalesce(bool_and(attempts.locked), true) AS locked
+    FROM (SELECT ${lock}(keys.key) AS locked FROM (${membershipLockKeys(pairs)}) AS keys ORDER BY keys.key) AS attempts`);
+  return row?.locked === true;
+}
 
 /**
  * Match org-move/merge order: export admission must precede membership rows.

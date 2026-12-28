@@ -569,10 +569,66 @@ describe('filterEngine related-table fields via correlated subqueries (no joins)
     expect(render({ field: 'groupId', operator: 'notIn', value: ['Cash Registers'] })).toMatch(/true/i);
   });
 
-  it('validateFilter accepts notEquals/notIn on groupId only among hierarchy fields', () => {
+  it('validateFilter accepts notEquals/notIn on groupId and siteId among hierarchy fields', () => {
     expect(validateFilter({ field: 'groupId', operator: 'notEquals', value: G1 }).valid).toBe(true);
     expect(validateFilter({ field: 'groupId', operator: 'notIn', value: [G1] }).valid).toBe(true);
-    expect(validateFilter({ field: 'siteId', operator: 'notEquals', value: G1 }).valid).toBe(false);
+    expect(validateFilter({ field: 'siteId', operator: 'notEquals', value: G1 }).valid).toBe(true);
+    expect(validateFilter({ field: 'siteId', operator: 'notIn', value: [G1] }).valid).toBe(true);
+    expect(validateFilter({ field: 'orgId', operator: 'notEquals', value: G1 }).valid).toBe(false);
+  });
+
+  // #8957: `siteId notIn []` compiles to TRUE, so a rule holding it would
+  // match every device its owner can see. Refused on every path that runs
+  // validateFilter, stored rules included.
+  it('validateFilter refuses siteId notIn with an empty list', () => {
+    for (const options of [{}, { storedRule: true }]) {
+      const result = validateFilter({ field: 'siteId', operator: 'notIn', value: [] }, options);
+      expect(result.valid).toBe(false);
+      expect(result.errors).toContain('Choose at least one site to exclude');
+    }
+  });
+
+  it('siteId notIn [] nested in an OR group is refused too', () => {
+    const result = validateFilter({
+      operator: 'AND',
+      conditions: [
+        { field: 'osType', operator: 'equals', value: 'windows' },
+        { operator: 'OR', conditions: [
+          { field: 'hostname', operator: 'contains', value: 'pos' },
+          { field: 'siteId', operator: 'notIn', value: [] },
+        ] },
+      ],
+    });
+    expect(result.valid).toBe(false);
+    expect(result.errors).toContain('Choose at least one site to exclude');
+  });
+
+  // A non-list value would pass the catalog and fail at compile with a plain
+  // Error (a 500), so it is refused here as a 400.
+  it('validateFilter refuses siteId notIn with a value that is not a list', () => {
+    for (const value of [G1, '', null]) {
+      const result = validateFilter({ field: 'siteId', operator: 'notIn', value } as FilterCondition);
+      expect(result.valid, JSON.stringify(value)).toBe(false);
+      expect(result.errors).toContain('siteId notIn takes a list of site ids');
+    }
+  });
+
+  it('siteId in [] is still accepted (it matches nothing)', () => {
+    expect(validateFilter({ field: 'siteId', operator: 'in', value: [] }).valid).toBe(true);
+    expect(render({ field: 'siteId', operator: 'in', value: [] })).toMatch(/false/i);
+  });
+
+  it('siteId notEquals compiles to site_id <> the id', () => {
+    const q = dialect.sqlToQuery(buildConditionSQL({ field: 'siteId', operator: 'notEquals', value: G1 }));
+    expect(q.sql).toMatch(/"devices"\."site_id" != \$1/i);
+    expect(q.params).toEqual([G1]);
+  });
+
+  it('siteId notIn compiles to NOT IN with one bound parameter per id', () => {
+    const q = dialect.sqlToQuery(buildConditionSQL({ field: 'siteId', operator: 'notIn', value: [G1, G2] }));
+    expect(q.sql).toMatch(/"devices"\."site_id" not in \(\$1, \$2\)/i);
+    expect(q.sql).not.toMatch(/any\s*\(/i);
+    expect(q.params).toEqual([G1, G2]);
   });
 
   // #8760: a group NAME where an id belongs raised 22P02 and failed the whole
