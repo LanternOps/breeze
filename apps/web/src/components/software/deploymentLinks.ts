@@ -103,3 +103,32 @@ export function parseDeploymentListView(hash: string): DeploymentListView {
     page: Number(taken('page', (value) => /^[1-9]\d{0,8}$/.test(value), '1')),
   };
 }
+
+/** The start of a day (YYYY-MM-DD) in the reader's own time; `new Date(day)` would be its start in UTC. */
+function startOfDay(day: string, daysLater = 0): string {
+  const [year, month, date] = day.split('-').map(Number);
+  const start = new Date(year!, month! - 1, date! + daysLater).getTime();
+  // The API reads years of four digits.
+  return new Date(Math.min(start, Date.UTC(9999, 11, 31))).toISOString();
+}
+
+/** The day (YYYY-MM-DD) so many days ago in the reader's own time. */
+export function dayBefore(days: number, now = new Date()): string {
+  const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() - days);
+  const two = (n: number) => String(n).padStart(2, '0');
+  return `${day.getFullYear()}-${two(day.getMonth() + 1)}-${two(day.getDate())}`;
+}
+
+/**
+ * What the server is asked for a view, without its page. The numbers above the
+ * list and the list itself both ask with it, so a number is the length of the
+ * list it opens. Both chosen days are whole: up to the start of the next one.
+ */
+export function deploymentListQuery({ status, type, from, to }: DeploymentListView): Record<string, string> {
+  return {
+    ...(status !== 'all' ? { status } : {}),
+    ...(type !== 'all' ? { scheduleType: type } : {}),
+    ...(from ? { createdFrom: startOfDay(from) } : {}),
+    ...(to ? { createdBefore: startOfDay(to, 1) } : {}),
+  };
+}

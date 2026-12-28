@@ -338,7 +338,12 @@ export default function SoftwareCatalog() {
     setDeployDeviceIds(undefined);
     setShowDeployWizard(true);
   };
+  // The numbers above the deployments and the list below are read again together.
+  const [deploymentsChanged, setDeploymentsChanged] = useState(0);
+  const noteDeploymentsChanged = useCallback(() => setDeploymentsChanged((n) => n + 1), []);
   const closeDeployWizard = () => {
+    // What was deployed in it belongs in the list behind it.
+    noteDeploymentsChanged();
     setShowDeployWizard(false);
     setDeployPackage(undefined);
     setDeployDeviceIds(undefined);
@@ -813,8 +818,10 @@ export default function SoftwareCatalog() {
           />
         ) : (
           <div className="space-y-6">
-            <DeploymentSummaryCards />
+            <DeploymentSummaryCards refreshToken={deploymentsChanged} />
             <DeploymentList
+              refreshToken={deploymentsChanged}
+              onChanged={noteDeploymentsChanged}
               onSelectDeployment={openDeploymentDetail}
               onSelectFleetRequest={openFleetRequest}
               canDeploy={canDeploy}

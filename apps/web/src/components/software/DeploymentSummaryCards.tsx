@@ -1,80 +1,120 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
+import { formatNumber } from '@/lib/i18n/format';
+import { useHashState } from '@/lib/useHashState';
+import { cn } from '@/lib/utils';
 import { fetchWithAuth } from '../../stores/auth';
 import ReadFailed from '../shared/ReadFailed';
 import { StateRegion, loadErrorFromThrown, readBody, type LoadError } from '../shared/states';
+import {
+  FIRST_DEPLOYMENT_LIST_VIEW,
+  dayBefore,
+  deploymentListHash,
+  deploymentListQuery,
+  parseDeploymentListView,
+  type DeploymentListView,
+} from './deploymentLinks';
 import { useDeploymentsScope } from './useDeploymentsScope';
 
-/** Shape of GET /software/deployments/summary → data. */
-interface DeploymentSummary {
-  active: number;
-  scheduled: number;
-  completedLast7d: number;
-  failedLast7d: number;
-}
+/** What each number counts: the state as the list's filter means it. Finished ones pile up, so those are of the last days. */
+const CARDS = [
+  { status: 'in_progress', recent: false },
+  { status: 'pending', recent: false },
+  { status: 'completed', recent: true },
+  { status: 'completed_with_errors', recent: true },
+  { status: 'failed', recent: true },
+] as const;
+type CardStatus = (typeof CARDS)[number]['status'];
+/** Today is one of them. */
+const RECENT_DAYS = 7;
 
-async function readSummary(): Promise<DeploymentSummary> {
-  const payload = await readBody<{ data?: Partial<DeploymentSummary> } | null>(
-    await fetchWithAuth('/software/deployments/summary'),
+/** The list a number opens. */
+const viewOf = ({ status, recent }: (typeof CARDS)[number], firstDay: string): DeploymentListView => ({
+  ...FIRST_DEPLOYMENT_LIST_VIEW,
+  status,
+  from: recent ? firstDay : '',
+});
+
+/** How many deployments that list has: the list's own total, so the two cannot differ in what they count. */
+async function readTotal(view: DeploymentListView): Promise<number> {
+  const params = new URLSearchParams({ page: '1', limit: '1', ...deploymentListQuery(view) });
+  const body = await readBody<{ pagination?: { total?: unknown } } | null>(
+    await fetchWithAuth(`/software/deployments?${params}`),
   );
-  const data = payload?.data;
-  // An answer without the numbers must not read as "no deployments".
-  if (typeof data?.active !== 'number') throw new Error('deployment summary: malformed response');
-  return {
-    active: data.active,
-    scheduled: Number(data.scheduled ?? 0),
-    completedLast7d: Number(data.completedLast7d ?? 0),
-    failedLast7d: Number(data.failedLast7d ?? 0),
-  };
+  const total = body?.pagination?.total;
+  // An answer without the number must not read as "no deployments".
+  if (typeof total !== 'number') throw new Error('deployment numbers: malformed response');
+  return total;
 }
 
 /**
  * The numbers above the deployment list, for one organization: without one the
- * server has no summary, and nothing is read. The list says why. Mounted with the list, so coming
- * back to it reads them again.
+ * server has no list, and nothing is read. The list says why. Mounted with the list, so coming
+ * back to it reads them again; so does a new `refreshToken`.
  */
-export default function DeploymentSummaryCards() {
-  const { t } = useTranslation('policies');
-  const { status, key } = useDeploymentsScope();
+export default function DeploymentSummaryCards({ refreshToken = 0 }: { refreshToken?: number }) {
+  const { t } = useTranslation(['policies', 'common']);
+  const { status, key: scopeKey } = useDeploymentsScope();
   const ready = status === 'ready';
-  const [answer, setAnswer] = useState<{ key: string; summary: DeploymentSummary | null; error: LoadError | null } | null>(null);
+  const firstDay = dayBefore(RECENT_DAYS - 1);
+  const key = `${scopeKey}|${firstDay}`;
+  const [answer, setAnswer] = useState<{ key: string; totals: Record<CardStatus, number> | null; error: LoadError | null } | null>(null);
+  const [shown] = useHashState<DeploymentListView>(FIRST_DEPLOYMENT_LIST_VIEW, parseDeploymentListView);
   const seq = useRef(0);
   // The failure stays until the next answer, so that its Retry keeps focus.
   const load = useCallback(async () => {
     const mine = ++seq.current;
     try {
-      const summary = await readSummary();
-      if (mine === seq.current) setAnswer({ key, summary, error: null });
+      const totals = await Promise.all(CARDS.map(async (card) => [card.status, await readTotal(viewOf(card, firstDay))] as const));
+      if (mine === seq.current) setAnswer({ key, totals: Object.fromEntries(totals) as Record<CardStatus, number>, error: null });
     } catch (err) {
-      if (mine === seq.current) setAnswer({ key, summary: null, error: loadErrorFromThrown(err) });
+      if (mine === seq.current) setAnswer({ key, totals: null, error: loadErrorFromThrown(err) });
     }
-  }, [key]);
+  }, [key, firstDay]);
   useEffect(() => {
     if (ready) void load();
     return () => { seq.current += 1; };
-  }, [load, ready]);
+  }, [load, ready, refreshToken]);
 
   if (!ready) return null;
-  const { summary, error } = answer?.key === key ? answer : { summary: null, error: null };
-  const cards = summary
-    ? [
-        { key: 'active', label: t('software.deploymentList.inProgress'), value: summary.active },
-        { key: 'scheduled', label: t('software.deploymentList.scheduled'), value: summary.scheduled },
-        { key: 'completed-7d', label: t('software.softwareCatalog.summaryCompleted7d'), value: summary.completedLast7d },
-        { key: 'failed-7d', label: t('software.softwareCatalog.summaryFailed7d'), value: summary.failedLast7d },
-      ]
-    : [];
+  const { totals, error } = answer?.key === key ? answer : { totals: null, error: null };
+  const labels: Record<CardStatus, string> = {
+    in_progress: t('software.deploymentList.inProgress'),
+    pending: t('common:states.pending'),
+    completed: t('software.deploymentList.completed2'),
+    completed_with_errors: t('software.deploymentList.completedWithErrors'),
+    failed: t('software.deploymentList.failed2'),
+  };
+  const shownHash = deploymentListHash({ ...shown, page: 1 });
   return (
     <StateRegion label={t('software.deploymentList.deployments')}>
-      {cards.length > 0 && (
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4" data-testid="deployment-summary-cards">
-          {cards.map((card) => (
-            <div key={card.key} data-testid={`deployment-summary-${card.key}`} className="rounded-lg border bg-card p-4 shadow-xs">
-              <p className="text-xs font-medium uppercase text-muted-foreground">{card.label}</p>
-              <p className="mt-1 text-2xl font-semibold">{card.value}</p>
-            </div>
-          ))}
+      {totals && (
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5" data-testid="deployment-summary-cards">
+          {CARDS.map((card) => {
+            const hash = deploymentListHash(viewOf(card, firstDay));
+            const current = hash === shownHash;
+            return (
+              <a
+                key={card.status}
+                href={`/software${hash}`}
+                aria-current={current ? 'true' : undefined}
+                data-testid={`deployment-summary-${card.status}`}
+                className={cn(
+                  'block rounded-lg border bg-card p-4 shadow-xs hover:border-primary/50 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring',
+                  current && 'border-primary',
+                )}
+              >
+                <span className="block text-xs font-medium uppercase text-muted-foreground">{labels[card.status]}</span>
+                <span className="mt-1 block text-2xl font-semibold">{formatNumber(totals[card.status])}</span>
+                {card.recent && (
+                  <span className="mt-1 block text-xs text-muted-foreground">
+                    {t('software.deploymentList.createdLastDays', { count: RECENT_DAYS })}
+                  </span>
+                )}
+              </a>
+            );
+          })}
         </div>
       )}
       {error?.kind === 'forbidden' ? (
@@ -86,7 +126,7 @@ export default function DeploymentSummaryCards() {
           variant="warning"
           message={t('software.softwareCatalog.summaryFailedToLoad')}
           onRetry={load}
-          testId="deployment-summary-failed"
+          testId="deployment-summary-failed-read"
         />
       ) : null}
     </StateRegion>

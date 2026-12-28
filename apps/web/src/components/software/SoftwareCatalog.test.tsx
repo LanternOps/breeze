@@ -930,14 +930,16 @@ describe('SoftwareCatalog built-in packages', () => {
   });
 });
 
-const SUMMARY = { active: 2, scheduled: 1, completedLast7d: 3, failedLast7d: 4 };
+const TOTALS: Record<string, number> = { in_progress: 2, pending: 1, completed: 3, failed: 4 };
 
 /** Route catalog + summary fetches by URL so hash-driven mounts are order-robust. */
 function routeDeployments() {
   fetchMock.mockImplementation((url: string) => {
     if (isCatalogRead(url)) return Promise.resolve(jsonResponse(catalogAnswer(url, [ITEM])));
-    if (url === '/software/deployments/summary')
-      return Promise.resolve(jsonResponse({ data: SUMMARY }));
+    if (url.startsWith('/software/deployments?')) {
+      const status = new URLSearchParams(url.split('?')[1]).get('status') ?? '';
+      return Promise.resolve(jsonResponse({ data: [], pagination: { total: TOTALS[status] ?? 0 } }));
+    }
     return Promise.resolve(jsonResponse({ data: null }));
   });
 }
@@ -975,10 +977,10 @@ describe('SoftwareCatalog deployments tab (hash-driven)', () => {
     await waitFor(() =>
       expect(screen.getByTestId('deployment-summary-cards')).toBeInTheDocument(),
     );
-    expect(screen.getByTestId('deployment-summary-active')).toHaveTextContent('2');
-    expect(screen.getByTestId('deployment-summary-scheduled')).toHaveTextContent('1');
-    expect(screen.getByTestId('deployment-summary-completed-7d')).toHaveTextContent('3');
-    expect(screen.getByTestId('deployment-summary-failed-7d')).toHaveTextContent('4');
+    expect(screen.getByTestId('deployment-summary-in_progress')).toHaveTextContent('2');
+    expect(screen.getByTestId('deployment-summary-pending')).toHaveTextContent('1');
+    expect(screen.getByTestId('deployment-summary-completed')).toHaveTextContent('3');
+    expect(screen.getByTestId('deployment-summary-failed')).toHaveTextContent('4');
   });
 
   it('deep link #deployment=<id> renders that deployment progress view; back returns to the list', async () => {
