@@ -1,3 +1,4 @@
+components/layout/CommandPalette.tsx | block nearest: the row the arrow keys mark, inside the palette's own list
 components/settings/SettingsSectionNav.tsx | block nearest: keeps the active tab in view inside the section nav strip
 components/settings/orgDomains/OrgDomainsTab.tsx | block nearest: brings the opened panel just into view below the table
 components/shared/OverflowTabs.tsx | block and inline nearest: keeps the active tab in view inside the scrolling tab strip
