@@ -2,7 +2,7 @@ import { sql, type SQL } from 'drizzle-orm';
 import { discoveredAssets } from '../db/schema';
 import type { DiscoveredHostResult } from './discoveryWorker';
 
-type HostPorts = Pick<DiscoveredHostResult, 'openPorts' | 'openPortsPartial'>;
+type HostPorts = Pick<DiscoveredHostResult, 'openPorts' | 'openPortsPartial' | 'methods'>;
 
 /**
  * Which hosts of a scan answer had their ports not scanned (#15481), so the
