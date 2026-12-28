@@ -4,6 +4,7 @@ import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { ArrowLeft } from 'lucide-react';
 import { useHashState } from '@/lib/useHashState';
+import { usePageHistory } from '@/lib/usePageHistory';
 import { useJwtClaims } from '../../lib/authScope';
 import SetupStepper from '../setup/SetupStepper';
 import { useTicketImportAccess } from './importAccess';
@@ -67,6 +68,7 @@ const STEP_LABEL: Record<ImportStep, string> = {
 const importView = ({ sourceId, step }: ImportHash): string => formatImportHash({ sourceId, step: step ?? (sourceId ? 'preflight' : null) });
 
 export default function TicketImportPage() {
+  usePageHistory();
   const { t } = useTranslation('ticketImport');
   const access = useTicketImportAccess();
   const claims = useJwtClaims();
