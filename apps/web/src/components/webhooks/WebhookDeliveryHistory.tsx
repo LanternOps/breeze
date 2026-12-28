@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { CheckCircle, XCircle, Clock, RotateCcw } from 'lucide-react';
 import { CHIP_TONE } from '../shared/chipTones';
 import { cn } from '@/lib/utils';
@@ -6,6 +6,7 @@ import { formatDateTime } from '@/lib/dateTimeFormat';
 import { useTranslation } from 'react-i18next';
 import { useOrgStore } from '../../stores/orgStore';
 import { EntityLink } from '../shared/EntityLink';
+import { webhookEventLabel } from './webhookEventLabel';
 
 export type WebhookDeliveryStatus = 'success' | 'failed' | 'pending' | 'waiting';
 
@@ -58,7 +59,12 @@ export function normalizeDelivery(raw: Record<string, unknown>): WebhookDelivery
 }
 
 type WebhookDeliveryHistoryProps = {
+  /** One page of them. */
   deliveries: WebhookDelivery[];
+  /** How many there are on all pages; without it, `deliveries` is all there is. */
+  total?: number;
+  /** The way to the other pages, drawn under the table. */
+  pager?: ReactNode;
   onRetry?: (delivery: WebhookDelivery) => void | Promise<void>;
   timezone?: string;
   showOrganization?: boolean;
@@ -124,6 +130,8 @@ function formatTimestamp(value: string, timezone?: string) {
 
 export default function WebhookDeliveryHistory({
   deliveries,
+  total = deliveries.length,
+  pager,
   onRetry,
   timezone,
   showOrganization = false,
@@ -148,11 +156,12 @@ export default function WebhookDeliveryHistory({
       <div>
         <h2 className="text-lg font-semibold">{t('longTail.webhooks.WebhookDeliveryHistory.title')}</h2>
         <p className="text-sm text-muted-foreground">
-          {t('longTail.webhooks.WebhookDeliveryHistory.deliveryAttempts', { count: deliveries.length })}
+          {t('longTail.webhooks.WebhookDeliveryHistory.deliveryAttempts', { count: total })}
         </p>
       </div>
 
-      <div className="mt-6 overflow-x-auto rounded-md border">
+      <div className="mt-6 rounded-md border">
+      <div className="overflow-x-auto">
         <table className="min-w-full divide-y">
           <thead className="bg-muted/40">
             <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
@@ -185,7 +194,7 @@ export default function WebhookDeliveryHistory({
                     <td className="px-4 py-3 text-sm text-muted-foreground">
                       {formatTimestamp(delivery.timestamp, timezone)}
                     </td>
-                    <td className="px-4 py-3 text-sm font-medium">{delivery.event}</td>
+                    <td className="px-4 py-3 text-sm font-medium" title={delivery.event}>{webhookEventLabel(delivery.event, t)}</td>
                     {showOrganization && (
                       <td className="px-4 py-3 text-sm text-muted-foreground">
                         {delivery.orgId ? <DeliveryOrganization orgId={delivery.orgId} /> : t('longTail.webhooks.ownership.test')}
@@ -240,6 +249,8 @@ export default function WebhookDeliveryHistory({
             )}
           </tbody>
         </table>
+      </div>
+      {pager}
       </div>
     </div>
   );

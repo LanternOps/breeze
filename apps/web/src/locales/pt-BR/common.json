@@ -1799,7 +1799,6 @@
           "deleteWebhook": "Falha ao excluir webhook",
           "disableWebhook": "Falha ao desativar webhook",
           "enableWebhook": "Falha ao ativar webhook",
-          "fetchDeliveries": "Falha ao buscar histórico de entrega",
           "fetchWebhooks": "Falha ao buscar webhooks",
           "generic": "Ocorreu um erro",
           "invalidPayloadTemplate": "O modelo de payload não é JSON válido.",

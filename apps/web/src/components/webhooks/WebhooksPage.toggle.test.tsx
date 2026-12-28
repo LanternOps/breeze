@@ -45,7 +45,7 @@ function webhook(overrides: Record<string, unknown> = {}) {
 function serve(row: Record<string, unknown>, patch: (body: Record<string, unknown>) => Promise<Response>) {
   fetchWithAuth.mockImplementation((url: string, init?: RequestInit) => {
     if (init?.method === 'PATCH') return patch(JSON.parse(init.body as string));
-    if (url.startsWith('/webhooks/wh-1/deliveries')) return json({ data: [] });
+    if (url.startsWith('/webhooks/wh-1/deliveries')) return json({ data: [], pagination: { total: 0 } });
     if (url.startsWith('/webhooks')) return json({ data: [row] });
     return json({}, 404);
   });
@@ -155,7 +155,7 @@ describe('WebhooksPage — delivery retry', () => {
           ? json({ message: 'Delivery retry queued', delivery: { id: 'del-10', status: 'pending' } }, 202)
           : json({ error: 'Not Found' }, 404);
       }
-      if (url.startsWith('/webhooks/wh-1/deliveries')) return json({ data: [failed] });
+      if (url.startsWith('/webhooks/wh-1/deliveries')) return json({ data: [failed], pagination: { total: 1 } });
       if (url.startsWith('/webhooks')) return json({ data: [webhook()] });
       return json({}, 404);
     });

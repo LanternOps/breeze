@@ -1799,7 +1799,6 @@
           "deleteWebhook": "Impossible de supprimer le webhook",
           "disableWebhook": "Impossible de désactiver le webhook",
           "enableWebhook": "Impossible d’activer le webhook",
-          "fetchDeliveries": "Impossible de récupérer l’historique des livraisons",
           "fetchWebhooks": "Impossible de récupérer des webhooks",
           "generic": "Une erreur s’est produite",
           "invalidPayloadTemplate": "Le modèle de charge utile n’est pas valide JSON.",

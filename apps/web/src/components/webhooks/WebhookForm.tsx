@@ -88,7 +88,7 @@ export const webhookEventOptions = [
 export const NEVER_DELIVERED_EVENTS: readonly string[] = [];
 
 const catalogEventValues = new Set<string>(webhookEventOptions.map(option => option.value));
-const ALL_EVENTS = '*';
+export const ALL_EVENTS = '*';
 
 const generateSecret = (length = 32) => {
   const chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';

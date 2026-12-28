@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import '../../lib/i18n';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -32,7 +32,7 @@ async function openEdit(events: string[], payloadVersion?: 1 | 2) {
   fetchWithAuth.mockImplementation((rawUrl: unknown, init?: RequestInit) => {
     const url = String(rawUrl);
     if (init?.method === 'PATCH') return json(row);
-    if (url.startsWith('/webhooks/wh-1/deliveries')) return json({ data: [] });
+    if (url.startsWith('/webhooks/wh-1/deliveries')) return json({ data: [], pagination: { total: 0 } });
     if (url.startsWith('/webhooks')) return json({ data: [row] });
     return json({}, 404);
   });
@@ -82,7 +82,7 @@ describe('WebhooksPage edit — events without a checkbox (#9693)', () => {
 
   it('keeps "*" in the PATCH when only the URL changes, and shows it as a chip', async () => {
     await openEdit(['*']);
-    expect(screen.getByText('All events (*)')).toBeTruthy();
+    expect(within(screen.getByRole('dialog')).getByText('All events (*)')).toBeTruthy();
     fireEvent.change(document.getElementById('webhook-url')!, { target: { value: 'https://hooks.example.com/b' } });
     const body = await save();
     expect(body.events).toEqual(['*']);

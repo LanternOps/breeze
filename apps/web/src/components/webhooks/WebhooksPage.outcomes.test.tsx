@@ -42,7 +42,7 @@ function serve(rows: unknown[], deliveries: unknown[] = [failedDelivery]) {
   posts = {};
   fetchWithAuth.mockImplementation((url: string, init?: RequestInit) => {
     if (init?.method === 'POST') return (posts[url] ?? (() => json({}, 202)))();
-    if (url.includes('/deliveries')) return json({ data: deliveries });
+    if (url.includes('/deliveries')) return json({ data: deliveries, pagination: { total: deliveries.length } });
     // Slow enough for the page to draw what it shows while it reads.
     return new Promise((resolve) => setTimeout(() => resolve(json({ data: rows })), 20));
   });
@@ -111,7 +111,7 @@ describe('WebhooksPage after an action', () => {
     fireEvent.change(screen.getByRole('combobox', { name: 'Status' }), { target: { value: 'active' } });
     // The history is read again last, after the list: both answers are in then.
     await screen.findByText('HTTP 500');
-    const historyReads = () => fetchWithAuth.mock.calls.filter(([url]) => url === '/webhooks/wh-1/deliveries').length;
+    const historyReads = () => fetchWithAuth.mock.calls.filter(([url]) => String(url).startsWith('/webhooks/wh-1/deliveries')).length;
     const before = historyReads();
     fireEvent.click(screen.getByRole('button', { name: /^test$/i }));
     await waitFor(() => expect(historyReads()).toBeGreaterThan(before));
@@ -138,7 +138,11 @@ describe('WebhooksPage after an action', () => {
     await waitFor(() => expect(listReads()).toHaveLength(2));
     finishTest();
     await waitFor(() => expect(listReads()).toHaveLength(3));
-    expect(listReads()).toEqual(['/webhooks', '/webhooks?ownerScope=partner', '/webhooks?ownerScope=partner']);
+    expect(listReads()).toEqual([
+      '/webhooks?page=1&limit=100',
+      '/webhooks?page=1&limit=100&ownerScope=partner',
+      '/webhooks?page=1&limit=100&ownerScope=partner',
+    ]);
   });
 
   it('does not put the deliveries of a tested webhook under another one opened meanwhile', async () => {
@@ -147,12 +151,12 @@ describe('WebhooksPage after an action', () => {
     let finishTest!: () => void;
     fetchWithAuth.mockImplementation((url: string, init?: RequestInit) => {
       if (url === '/webhooks/wh-1/test') return new Promise((resolve) => { finishTest = () => resolve(json({}, 202)); });
-      if (url === '/webhooks/wh-2/deliveries') return json({ data: [{ ...failedDelivery, id: 'd-2', responseStatus: 418 }] });
+      if (url.startsWith('/webhooks/wh-2/deliveries')) return json({ data: [{ ...failedDelivery, id: 'd-2', responseStatus: 418 }], pagination: { total: 1 } });
       return base(url, init);
     });
     render(<WebhooksPage />);
     await screen.findByText('HTTP 500');
-    const listReads = () => fetchWithAuth.mock.calls.filter(([url]) => url === '/webhooks').length;
+    const listReads = () => fetchWithAuth.mock.calls.filter(([url]) => String(url).startsWith('/webhooks?')).length;
     fireEvent.click(screen.getAllByRole('button', { name: /^test$/i })[0]!);
     fireEvent.click(screen.getByText('Other relay'));
     await screen.findByText('HTTP 418');

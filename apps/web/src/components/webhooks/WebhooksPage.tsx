@@ -12,6 +12,12 @@ import { ActionError, handleActionError, runAction } from '@/lib/runAction';
 import { formSecretValue, isMaskedSecret, MASKED_SECRET } from '@/lib/redactedSecret';
 import { Trans, useTranslation } from 'react-i18next';
 import { Dialog } from '../shared/Dialog';
+import { PageHeader } from '../shared/PageHeader';
+import { ErrorState, StateRegion } from '../shared/states';
+import { ListPager } from '../shared/list/ListPager';
+import { parsePagedAnswer, shownPage, usePagedRead, type PagedAnswer } from '../shared/list/usePagedRead';
+import { fetchAllPages } from '@/lib/fetchAllPages';
+import { webhookEventLabel } from './webhookEventLabel';
 import { IntegrationPanelHeader } from '../integrations/IntegrationPanelHeader';
 // Initializes the shared i18next singleton. Islands hydrate independently, so
 // an island that hydrates before whichever other island happens to pull i18n in
@@ -29,6 +35,9 @@ export interface WebhooksPageProps {
    *  the title drops to an h2 panel header. Standalone routes keep the h1. */
   embedded?: boolean;
 }
+
+/** The page size the API uses by itself. */
+const DELIVERIES_PER_PAGE = 50;
 
 const defaultEventType = webhookEventOptions[0]?.value ?? 'device.online';
 
@@ -85,9 +94,6 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
   const [selectedWebhook, setSelectedWebhook] = useState<Webhook | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [activeWebhookId, setActiveWebhookId] = useState<string | null>(null);
-  const [deliveries, setDeliveries] = useState<WebhookDelivery[]>([]);
-  const [deliveriesLoading, setDeliveriesLoading] = useState(false);
-  const [deliveriesError, setDeliveriesError] = useState<string>();
   const [testEvent, setTestEvent] = useState<string>(defaultEventType);
 
   // The newest request wins. A quiet one, after an action, keeps the list on
@@ -105,44 +111,23 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
       if (!quiet) setLoading(true);
       setError(undefined);
       const owner = ownerScopeRef.current;
-      const url = owner === 'all' ? '/webhooks' : `/webhooks?ownerScope=${owner}`;
-      const response = await fetchWithAuth(url);
-      if (!response.ok) {
-        throw new Error(stableT('longTail.webhooks.WebhooksPage.errors.fetchWebhooks'));
-      }
-      const data = await response.json();
+      const ownerQuery = owner === 'all' ? '' : `&ownerScope=${owner}`;
+      // Every page: the count, the search and the filters below cover all webhooks.
+      const rows = await fetchAllPages<Webhook>(async (page, limit) => {
+        const response = await fetchWithAuth(`/webhooks?page=${page}&limit=${limit}${ownerQuery}`);
+        if (!response.ok) {
+          throw new Error(stableT('longTail.webhooks.WebhooksPage.errors.fetchWebhooks'));
+        }
+        return response.json();
+      });
       if (request !== listRequestRef.current) return;
-      setWebhooks(data.data ?? data.webhooks ?? []);
+      // A webhook added while the pages are read moves another one to the next page as well.
+      setWebhooks([...new Map((rows ?? []).map(row => [row.id, row])).values()]);
     } catch (err) {
       if (request !== listRequestRef.current) return;
       setError(err instanceof Error ? err.message : stableT('longTail.webhooks.WebhooksPage.errors.generic'));
     } finally {
       if (request === listRequestRef.current) setLoading(false);
-    }
-  }, [stableT]);
-
-  const fetchDeliveries = useCallback(async (webhookId: string) => {
-    // The history on screen belongs to the open webhook: an answer for another
-    // one, asked for before the user moved on, is dropped.
-    const isOpen = () => activeWebhookIdRef.current === webhookId;
-    if (!isOpen()) return;
-    try {
-      setDeliveriesLoading(true);
-      setDeliveriesError(undefined);
-      const response = await fetchWithAuth(`/webhooks/${webhookId}/deliveries`);
-      if (!response.ok) {
-        throw new Error(stableT('longTail.webhooks.WebhooksPage.errors.fetchDeliveries'));
-      }
-      const data = await response.json();
-      const rows: Record<string, unknown>[] = data.data ?? data.deliveries ?? [];
-      if (!isOpen()) return;
-      setDeliveries(rows.map(normalizeDelivery));
-    } catch (err) {
-      if (!isOpen()) return;
-      setDeliveriesError(err instanceof Error ? err.message : stableT('longTail.webhooks.WebhooksPage.errors.loadDeliveries'));
-      setDeliveries([]);
-    } finally {
-      if (isOpen()) setDeliveriesLoading(false);
     }
   }, [stableT]);
 
@@ -167,22 +152,20 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
     }
   }, [webhooks, activeWebhookId]);
 
-  useEffect(() => {
-    if (activeWebhookId) {
-      fetchDeliveries(activeWebhookId);
-    }
-  }, [activeWebhookId, fetchDeliveries]);
+  // A page number belongs to the webhook it was chosen for; another one starts at its newest delivery.
+  const [chosenPage, setChosenPage] = useState<{ webhookId: string | null; page: number }>({ webhookId: null, page: 1 });
+  const deliveriesPage = chosenPage.webhookId === activeWebhookId ? chosenPage.page : 1;
+  const history = usePagedRead<PagedAnswer<Record<string, unknown>>>(
+    activeWebhookId && `/webhooks/${activeWebhookId}/deliveries?page=${deliveriesPage}&limit=${DELIVERIES_PER_PAGE}`,
+    { scope: activeWebhookId ?? '', parse: parsePagedAnswer },
+  );
+  const deliveries = useMemo(() => history.answer?.data.map(normalizeDelivery) ?? [], [history.answer]);
+  const reloadDeliveries = history.reload;
 
   const activeWebhook = useMemo(
     () => webhooks.find(webhook => webhook.id === activeWebhookId) ?? null,
     [webhooks, activeWebhookId]
   );
-
-  const labelMap = useMemo(() => {
-    const map = new Map<string, string>();
-    webhookEventOptions.forEach(option => map.set(option.value, t(/* i18n-dynamic */ option.labelKey)));
-    return map;
-  }, [t]);
 
   useEffect(() => {
     if (!activeWebhook) return;
@@ -221,7 +204,7 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
       });
 
       await fetchWebhooks({ quiet: true });
-      await fetchDeliveries(webhook.id);
+      if (activeWebhookIdRef.current === webhook.id) reloadDeliveries();
     } catch (err) {
       handleActionError(err, t('longTail.webhooks.WebhooksPage.errors.testFailed'));
     }
@@ -424,7 +407,7 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
         onUnauthorized: handleSessionExpired,
       });
 
-      await fetchDeliveries(activeWebhookId);
+      if (activeWebhookIdRef.current === activeWebhookId) reloadDeliveries();
     } catch (err) {
       // A message only: the history that was read is still true.
       handleActionError(err, t('longTail.webhooks.WebhooksPage.errors.retryDelivery'));
@@ -491,13 +474,11 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
           headingTestId="webhooks-panel-heading"
         />
       ) : (
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h1 className="text-xl font-semibold tracking-tight">{t('longTail.webhooks.WebhooksPage.title')}</h1>
-            <p className="text-muted-foreground">{t('longTail.webhooks.WebhooksPage.subtitle')}</p>
-          </div>
-          {newWebhookButton}
-        </div>
+        <PageHeader
+          title={t('longTail.webhooks.WebhooksPage.title')}
+          description={t('longTail.webhooks.WebhooksPage.subtitle')}
+          actions={newWebhookButton}
+        />
       )}
 
       {error && modalMode === 'closed' && (
@@ -574,7 +555,7 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
                   >
                     {testEventOptions.map(eventType => (
                       <option key={eventType} value={eventType}>
-                        {labelMap.get(eventType) ?? eventType}
+                        {webhookEventLabel(eventType, t)}
                       </option>
                     ))}
                   </select>
@@ -597,33 +578,46 @@ function WebhooksPageContent({ embedded }: { embedded: boolean }) {
           </div>
 
           <div className="min-w-0">
-            {deliveriesLoading ? (
+            <StateRegion label={t('longTail.webhooks.WebhookDeliveryHistory.title')}>
+            {history.error ? (
+              <ErrorState
+                title={t('longTail.webhooks.WebhooksPage.errors.loadDeliveries')}
+                message={history.error.message}
+                kind={history.error.kind === 'timeout' ? 'timeout' : 'error'}
+                onRetry={history.error.retryable ? reloadDeliveries : undefined}
+                testId="webhook-deliveries-error"
+              />
+            ) : !history.answer ? (
               <div className="flex items-center justify-center rounded-lg border bg-card p-6 shadow-xs">
                 <div className="text-center">
                   <div className="mx-auto h-6 w-6 animate-spin rounded-full border-2 border-primary border-t-transparent" />
                   <p className="mt-3 text-sm text-muted-foreground">{t('longTail.webhooks.WebhooksPage.loadingDeliveryHistory')}</p>
                 </div>
               </div>
-            ) : deliveriesError ? (
-              <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
-                <p className="text-sm text-destructive">{deliveriesError}</p>
-                <button
-                  type="button"
-                  onClick={() => activeWebhookId && fetchDeliveries(activeWebhookId)}
-                  className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
-                >
-                  {t('longTail.webhooks.WebhooksPage.actions.tryAgain')}
-                </button>
-              </div>
             ) : (
               <WebhookDeliveryHistory
                 showOrganization={Boolean(activeWebhook.partnerId)}
                 deliveries={deliveries}
+                total={history.answer.pagination.total}
+                pager={history.answer.pagination.total > DELIVERIES_PER_PAGE && (
+                  <ListPager
+                    page={shownPage(deliveriesPage, DELIVERIES_PER_PAGE, history.answer.pagination.total, history.loading)}
+                    pageSize={DELIVERIES_PER_PAGE}
+                    pageSizes={[DELIVERIES_PER_PAGE]}
+                    total={history.answer.pagination.total}
+                    pageRowCount={deliveries.length}
+                    onPageChange={page => setChosenPage({ webhookId: activeWebhookId, page })}
+                    onPageSizeChange={() => {}}
+                    busy={history.loading}
+                    testId="webhook-deliveries-pager"
+                  />
+                )}
                 onRetry={canManage ? handleRetryDelivery : undefined}
                 retryDisabledReason={inactiveNote}
                 hasCountedDeliveries={(activeWebhook.successCount ?? 0) + (activeWebhook.failureCount ?? 0) > 0}
               />
             )}
+            </StateRegion>
           </div>
         </div>
       ) : (

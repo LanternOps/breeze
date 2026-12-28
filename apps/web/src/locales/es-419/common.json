@@ -1799,7 +1799,6 @@
           "deleteWebhook": "No se pudo eliminar el webhook",
           "disableWebhook": "No se pudo desactivar el webhook",
           "enableWebhook": "No se pudo habilitar el webhook",
-          "fetchDeliveries": "No se pudo recuperar el historial de entregas",
           "fetchWebhooks": "No se pudieron recuperar los webhooks",
           "generic": "Se produjo un error",
           "invalidPayloadTemplate": "La plantilla de carga útil no es válida JSON.",

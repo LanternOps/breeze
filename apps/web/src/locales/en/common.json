@@ -1799,7 +1799,6 @@
           "deleteWebhook": "Failed to delete webhook",
           "disableWebhook": "Failed to disable webhook",
           "enableWebhook": "Failed to enable webhook",
-          "fetchDeliveries": "Failed to fetch delivery history",
           "fetchWebhooks": "Failed to fetch webhooks",
           "generic": "An error occurred",
           "invalidPayloadTemplate": "Payload template is not valid JSON.",

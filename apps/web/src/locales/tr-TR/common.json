@@ -1799,7 +1799,6 @@
           "deleteWebhook": "Webhook silinemedi",
           "disableWebhook": "Web kancası devre dışı bırakılamadı",
           "enableWebhook": "Web kancası etkinleştirilemedi",
-          "fetchDeliveries": "Teslimat geçmişi getirilemedi",
           "fetchWebhooks": "Web kancaları getirilemedi",
           "generic": "Bir hata oluştu",
           "invalidPayloadTemplate": "Yük şablonu geçerli JSON değil.",

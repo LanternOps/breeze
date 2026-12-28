@@ -5,12 +5,12 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('../../stores/auth', async importOriginal => ({
   ...(await importOriginal<typeof import('../../stores/auth')>()),
   fetchWithAuth: vi.fn((url: string) => {
-    if (String(url).startsWith('/webhooks/') && String(url).endsWith('/deliveries')) {
+    if (String(url).startsWith('/webhooks/') && String(url).includes('/deliveries')) {
       return Promise.resolve({
         ok: true,
         status: 200,
         statusText: 'OK',
-        json: vi.fn().mockResolvedValue({ data: [] }),
+        json: vi.fn().mockResolvedValue({ data: [], pagination: { total: 0 } }),
       });
     }
     return Promise.resolve({

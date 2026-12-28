@@ -1799,7 +1799,6 @@
           "deleteWebhook": "Webhook konnte nicht gelöscht werden",
           "disableWebhook": "Webhook konnte nicht deaktiviert werden",
           "enableWebhook": "Webhook konnte nicht aktiviert werden",
-          "fetchDeliveries": "Der Lieferverlauf konnte nicht abgerufen werden",
           "fetchWebhooks": "Webhooks konnten nicht abgerufen werden",
           "generic": "Es ist ein Fehler aufgetreten",
           "invalidPayloadTemplate": "Payload-Vorlage ist ungültig JSON.",
