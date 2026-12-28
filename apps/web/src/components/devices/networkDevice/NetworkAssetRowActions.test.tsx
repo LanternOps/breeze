@@ -105,7 +105,7 @@ describe('NetworkAssetRowActions', () => {
     await userEvent.click(screen.getByTestId('network-row-open-web-ui-a1'));
     await waitFor(() => expect(showToast).toHaveBeenCalledTimes(1));
     const toast = vi.mocked(showToast).mock.calls[0]![0];
-    expect(toast).toMatchObject({ type: 'info', message, action: { label: 'Open device page' } });
+    expect(toast).toMatchObject({ type: 'info', message, action: { label: 'Open network asset' } });
     toast.action!.onClick();
     expect(navigateTo).toHaveBeenCalledWith('/devices/network/a1');
     expect(screen.queryByTestId('network-detail-proxy-popover')).toBeNull();
