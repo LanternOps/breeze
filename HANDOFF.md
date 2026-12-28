@@ -111,6 +111,8 @@ Ten points of an independent review of `8b5346c587`, fixed on the same branch an
 | 9 | Device picker with English text in the code | fixed: all of its texts, 8 languages | 1 test, in German |
 | 10 | Unrated patches link: test never red | shown: with `critical` in place of `unrated` in the link the test fails, and passes again with the right filter. No code changed | yes, by that change |
 
+Two more tests guard what must stay and passed from the start: an earlier end that the person chose is kept (point 2), and nothing is called missing when the lists could not be read (point 6).
+
 ### Tests that changed
 
 - `AuditLogViewer.loadMore.test.tsx`: the test with two new lines and one press is replaced by the two for point 2.
