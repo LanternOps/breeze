@@ -1960,7 +1960,7 @@
     "disconnectMessage": "Los correos enviados a {{address}} dejan de convertirse en tickets y las respuestas ya no se envían desde ese buzón. Los tickets existentes se conservan. Para volver a usarlo hay que conectarlo de nuevo.",
     "title": "Buzón de soporte de Microsoft 365",
     "description": "Conecte su buzón de correo de soporte compartido para que el correo electrónico del cliente se convierta en tickets y desde allí se envíen las respuestas. No se requieren MX ni cambios de reenvío.",
-    "changeNeedsPartnerWide": "Volver a probar o desconectar un buzón, o cambiar su puerta de enlace de correo, requiere acceso completo a las organizaciones del socio.",
+    "changeNeedsPartnerWide": "Conectar, volver a probar, cambiar o desconectar un buzón requiere acceso completo a las organizaciones del socio.",
     "status": {
       "pending_consent": "Pendiente de consentimiento",
       "connected": "Conectado",
@@ -1998,6 +1998,7 @@
   "imapMailbox": {
     "title": "Buzones IMAP",
     "description": "Verifica y guarda un buzón de soporte alojado en tu propio servidor. Esta versión no importa correos.",
+    "changeNeedsPartnerWide": "Agregar, cambiar o desactivar un buzón requiere acceso completo a las organizaciones del socio.",
     "unavailable": "El operador del servidor desactivó la configuración de IMAP.",
     "loadFailed": "No se pudieron cargar los buzones IMAP.",
     "verified": "Conexión verificada",

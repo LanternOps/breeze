@@ -1960,7 +1960,7 @@
     "disconnectMessage": "E-Mails an {{address}} werden nicht mehr zu Tickets, und Ticketantworten werden nicht mehr von dort gesendet. Vorhandene Tickets bleiben. Um das Postfach wieder zu nutzen, müssen Sie es neu verbinden.",
     "title": "Microsoft 365-Supportpostfach",
     "description": "Verbinden Sie Ihr gemeinsames Support-Postfach, damit Kunden-E-Mails zu Tickets werden und Antworten von dort gesendet werden. Keine MX- oder Weiterleitungsänderungen erforderlich.",
-    "changeNeedsPartnerWide": "Zum erneuten Testen oder Trennen eines Postfachs und zum Ändern seines E-Mail-Gateways ist voller Zugriff auf die Partnerorganisationen nötig.",
+    "changeNeedsPartnerWide": "Zum Verbinden, erneuten Testen, Ändern oder Trennen eines Postfachs ist voller Zugriff auf die Partnerorganisationen nötig.",
     "status": {
       "pending_consent": "Bis zur Einwilligung",
       "connected": "Verbunden",
@@ -1998,6 +1998,7 @@
   "imapMailbox": {
     "title": "IMAP-Postfächer",
     "description": "Prüfen und speichern Sie ein selbst gehostetes Support-Postfach. Diese Version importiert keine E-Mails.",
+    "changeNeedsPartnerWide": "Zum Hinzufügen, Ändern oder Deaktivieren eines Postfachs ist voller Zugriff auf die Partnerorganisationen nötig.",
     "unavailable": "Der Serverbetreiber hat die IMAP-Einrichtung deaktiviert.",
     "loadFailed": "IMAP-Postfächer konnten nicht geladen werden.",
     "verified": "Verbindung geprüft",

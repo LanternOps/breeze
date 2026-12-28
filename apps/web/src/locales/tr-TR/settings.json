@@ -1960,7 +1960,7 @@
     "disconnectMessage": "{{address}} adresine gelen e-postalar artık bilete dönüşmez ve bilet yanıtları bu adresten gönderilmez. Mevcut biletler kalır. Posta kutusunu yeniden kullanmak için tekrar bağlamanız gerekir.",
     "title": "Microsoft 365 destek posta kutusu",
     "description": "Paylaşılan destek posta kutunuzu bağlayın, böylece müşteri e-postası destek bildirimlerine dönüşür ve yanıtlar buradan gönderilir. MX veya yönlendirme değişikliği gerekmez.",
-    "changeNeedsPartnerWide": "Bir posta kutusunu yeniden test etmek, bağlantısını kesmek veya posta ağ geçidini değiştirmek için iş ortağı kuruluşlarına tam erişim gerekir.",
+    "changeNeedsPartnerWide": "Bir posta kutusunu bağlamak, yeniden test etmek, değiştirmek veya bağlantısını kesmek için iş ortağı kuruluşlarına tam erişim gerekir.",
     "status": {
       "pending_consent": "İzin bekleniyor",
       "connected": "Bağlandı",
@@ -1998,6 +1998,7 @@
   "imapMailbox": {
     "title": "IMAP posta kutuları",
     "description": "Kendi sunucunuzda barındırılan bir destek posta kutusunu doğrulayıp kaydedin. Bu sürüm e-postaları içe aktarmaz.",
+    "changeNeedsPartnerWide": "Bir posta kutusunu eklemek, değiştirmek veya devre dışı bırakmak için iş ortağı kuruluşlarına tam erişim gerekir.",
     "unavailable": "Sunucu işletmecisi IMAP kurulumunu devre dışı bıraktı.",
     "loadFailed": "IMAP posta kutuları yüklenemedi.",
     "verified": "Bağlantı doğrulandı",

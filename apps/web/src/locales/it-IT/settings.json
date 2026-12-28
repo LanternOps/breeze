@@ -1960,7 +1960,7 @@
     "disconnectMessage": "Le email inviate a {{address}} non diventano più ticket e le risposte non partono più da questa cassetta. I ticket esistenti restano. Per usarla di nuovo bisogna riconnetterla.",
     "title": "Cassetta postale di assistenza Microsoft 365",
     "description": "Connetti la cassetta postale condivisa dell'assistenza in modo che le email dei clienti diventino ticket e le risposte vengano inviate da essa. Non sono necessarie modifiche a MX o inoltro.",
-    "changeNeedsPartnerWide": "Per testare di nuovo o disconnettere una casella, o per modificarne il gateway di posta, serve l’accesso completo alle organizzazioni del partner.",
+    "changeNeedsPartnerWide": "Per connettere, testare di nuovo, modificare o disconnettere una casella serve l’accesso completo alle organizzazioni del partner.",
     "status": {
       "pending_consent": "Consenso in sospeso",
       "connected": "Connesso",
@@ -1998,6 +1998,7 @@
   "imapMailbox": {
     "title": "Caselle di posta IMAP",
     "description": "Verifica e salva una casella di assistenza ospitata sul tuo server. Questa versione non importa le email.",
+    "changeNeedsPartnerWide": "Per aggiungere, modificare o disattivare una casella serve l’accesso completo alle organizzazioni del partner.",
     "unavailable": "Il gestore del server ha disattivato la configurazione IMAP.",
     "loadFailed": "Impossibile caricare le caselle di posta IMAP.",
     "verified": "Connessione verificata",

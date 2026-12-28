@@ -1960,7 +1960,7 @@
     "disconnectMessage": "Os e-mails enviados para {{address}} deixam de virar tickets e as respostas não saem mais dessa caixa. Os tickets existentes permanecem. Para usá-la de novo, é preciso conectá-la novamente.",
     "title": "Caixa de correio de suporte do Microsoft 365",
     "description": "Conecte sua caixa de correio de suporte compartilhada para transformar e-mails de clientes em chamados e enviar respostas por ela. Nenhuma alteração de MX ou encaminhamento é necessária.",
-    "changeNeedsPartnerWide": "Testar novamente ou desconectar uma caixa de correio, ou alterar seu gateway de e-mail, exige acesso total às organizações do parceiro.",
+    "changeNeedsPartnerWide": "Conectar, testar novamente, alterar ou desconectar uma caixa de correio exige acesso total às organizações do parceiro.",
     "status": {
       "pending_consent": "Consentimento pendente",
       "connected": "Conectada",
@@ -1998,6 +1998,7 @@
   "imapMailbox": {
     "title": "Caixas de correio IMAP",
     "description": "Verifique e salve uma caixa de suporte hospedada no seu próprio servidor. Esta versão não importa e-mails.",
+    "changeNeedsPartnerWide": "Adicionar, alterar ou desativar uma caixa de correio exige acesso total às organizações do parceiro.",
     "unavailable": "O operador do servidor desativou a configuração de IMAP.",
     "loadFailed": "Não foi possível carregar as caixas de correio IMAP.",
     "verified": "Conexão verificada",

@@ -1960,7 +1960,7 @@
     "disconnectMessage": "Les courriels envoyés à {{address}} ne deviennent plus des tickets et les réponses ne partent plus de cette boîte. Les tickets existants restent. Pour l’utiliser à nouveau, il faut la reconnecter.",
     "title": "Boîte aux lettres de support Microsoft 365",
     "description": "Connectez votre boîte de soutien partagée afin que les courriels des clients deviennent des billets et que les réponses soient envoyées depuis celle-ci. Aucune modification des enregistrements MX ni du transfert n’est requise.",
-    "changeNeedsPartnerWide": "Tester de nouveau ou déconnecter une boîte aux lettres, ou modifier sa passerelle de courriel, exige un accès complet aux organisations du partenaire.",
+    "changeNeedsPartnerWide": "Connecter, tester de nouveau, modifier ou déconnecter une boîte aux lettres exige un accès complet aux organisations du partenaire.",
     "status": {
       "pending_consent": "Sous réserve de consentement",
       "connected": "Connectée",
@@ -1998,6 +1998,7 @@
   "imapMailbox": {
     "title": "Boîtes aux lettres IMAP",
     "description": "Vérifiez et enregistrez une boîte aux lettres d’assistance autohébergée. Cette version n’importe pas les courriels.",
+    "changeNeedsPartnerWide": "Ajouter, modifier ou désactiver une boîte aux lettres exige un accès complet aux organisations du partenaire.",
     "unavailable": "L’exploitant du serveur a désactivé la configuration IMAP.",
     "loadFailed": "Impossible de charger les boîtes aux lettres IMAP.",
     "verified": "Connexion vérifiée",
