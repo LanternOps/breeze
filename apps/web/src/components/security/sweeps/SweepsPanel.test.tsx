@@ -12,7 +12,12 @@ vi.mock('../../shared/Toast', () => ({ showToast }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('../../filters/DeviceTargetSelector', () => ({ DeviceTargetSelector: () => null }));
 
+import { useAuthStore } from '@/stores/auth';
+import { parseDetectionRulesHash } from '../detectionRules/DetectionRulesPage';
 import SweepsPanel from './SweepsPanel';
+
+const signIn = (...actions: string[]) =>
+  useAuthStore.setState({ user: { id: 'u1', permissions: actions.map((action) => ({ resource: 'devices', action })) } } as never);
 
 const json = (status: number, payload: unknown) =>
   ({
@@ -63,7 +68,9 @@ function route() {
       return json(200, { data: { groupId: 'grp-1', sweeps: groupRows, targeted: 10, progress: progress() } });
     }
     if (u.startsWith('/security/sweeps')) {
-      return json(200, { data: listRows, pagination: { page: 1, limit: 50, total: listRows.length } });
+      const query = new URL(u, 'http://x').searchParams;
+      const [page, limit] = [Number(query.get('page')), Number(query.get('limit'))];
+      return json(200, { data: listRows.slice((page - 1) * limit, page * limit), pagination: { page, limit, total: listRows.length } });
     }
     if (u === '/security/yara/rule-sets') {
       return json(200, {
@@ -91,6 +98,8 @@ const renderPanel = async (group: string | null = null, onSelectGroup = vi.fn())
 describe('SweepsPanel', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    window.location.hash = '';
+    signIn('read', 'execute');
     listRows = [sweep()];
     groupRows = [sweep()];
     publishedVersions = { 'set-1': 1 };
@@ -152,6 +161,7 @@ describe('SweepsPanel', () => {
     await renderPanel();
     listRows = [sweep({ state: 'cancelled', progress: progress({ cancelled: 6, completed: 4 }) })];
     fireEvent.click(screen.getByTestId('sweep-cancel-sw-1'));
+    fireEvent.click(screen.getByTestId('sweep-cancel-confirm'));
     await settle();
 
     const post = fetchWithAuth.mock.calls.find(([, init]) => (init as RequestInit | undefined)?.method === 'POST');
@@ -167,6 +177,7 @@ describe('SweepsPanel', () => {
     cancelResponse = json(403, { error: 'Permission denied' });
     await renderPanel();
     fireEvent.click(screen.getByTestId('sweep-cancel-sw-1'));
+    fireEvent.click(screen.getByTestId('sweep-cancel-confirm'));
     await settle();
     expect(screen.getByTestId('sweep-state-sw-1').textContent).toBe('Active');
     expect(showToast.mock.calls.some(([t]) => t.type === 'error')).toBe(true);
@@ -232,6 +243,7 @@ describe('SweepsPanel', () => {
     expect(screen.getByTestId('sweep-group-detail')).toBeInTheDocument();
     expect(screen.getByTestId('sweep-row-sw-2').textContent).toContain('Globex');
     fireEvent.click(screen.getByTestId('sweep-group-cancel-all'));
+    fireEvent.click(screen.getByTestId('sweep-cancel-confirm'));
     await settle();
     const post = fetchWithAuth.mock.calls.find(([, init]) => (init as RequestInit | undefined)?.method === 'POST');
     expect(post?.[0]).toBe('/security/sweeps/groups/grp-1/cancel');
@@ -276,5 +288,139 @@ describe('SweepsPanel', () => {
       await vi.advanceTimersByTimeAsync(30_000);
     });
     expect(lists()).toBe(2);
+  });
+
+  const posts = () => fetchWithAuth.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === 'POST');
+
+  describe('the question before a cancel', () => {
+    it('names the sweep and the devices that are not done, says what a started device does, and sends nothing until confirmed', async () => {
+      listRows = [sweep({ progress: progress({ queued: 6, running: 2, completed: 2 }) })];
+      await renderPanel();
+      fireEvent.click(screen.getByTestId('sweep-cancel-sw-1'));
+      const question = screen.getByTestId('sweep-cancel-dialog');
+      expect(question).toHaveTextContent('Cancel this sweep on 8 devices?');
+      expect(question).toHaveTextContent('EICAR set · Acme');
+      expect(question).toHaveTextContent('Queued: 6 · Running: 2');
+      expect(question).toHaveTextContent('A device that already received its scan finishes it');
+      expect(posts()).toHaveLength(0);
+      fireEvent.click(screen.getByRole('button', { name: 'Keep it running' }));
+      expect(screen.queryByTestId('sweep-cancel-dialog')).toBeNull();
+      expect(posts()).toHaveLength(0);
+    });
+
+    it('counts and names every active sweep of a group, and leaves the ended ones out', async () => {
+      groupRows = [
+        sweep(),
+        sweep({ id: 'sw-2', orgId: 'org-2', orgName: 'Globex', progress: progress({ running: 3 }) }),
+        sweep({ id: 'sw-3', orgId: 'org-3', orgName: 'Initech', state: 'completed', progress: progress({ completed: 5 }) }),
+      ];
+      await renderPanel('grp-1');
+      fireEvent.click(screen.getByTestId('sweep-group-cancel-all'));
+      const question = screen.getByTestId('sweep-cancel-dialog');
+      expect(question).toHaveTextContent('Cancel 2 sweeps?');
+      expect(question).toHaveTextContent('On 9 devices.');
+      expect(question).toHaveTextContent('Globex');
+      expect(question).not.toHaveTextContent('Initech');
+    });
+
+    it('stays about the sweep it was opened for when the list is read again', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      await renderPanel();
+      fireEvent.click(screen.getByTestId('sweep-cancel-sw-1'));
+      listRows = [sweep({ id: 'sw-new', orgName: 'Globex' }), ...listRows];
+      await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+      expect(screen.getByTestId('sweep-row-sw-new')).toBeInTheDocument();
+      expect(screen.getByTestId('sweep-cancel-dialog')).toHaveTextContent('EICAR set · Acme');
+      fireEvent.click(screen.getByTestId('sweep-cancel-confirm'));
+      await settle();
+      expect(posts().map(([url]) => url)).toEqual(['/security/sweeps/sw-1/cancel']);
+    });
+
+    it('is not offered to a person who may not run commands on devices', async () => {
+      signIn('read');
+      listRows = [sweep({ progress: progress({ queued: 1, failed: 1, ruleSetChanged: 1 }) })];
+      const { unmount } = await renderPanel();
+      expect(screen.getByTestId('sweep-row-sw-1')).toBeInTheDocument();
+      expect(screen.queryByTestId('sweep-cancel-sw-1')).toBeNull();
+      expect(screen.queryByTestId('sweep-resweep-sw-1')).toBeNull();
+      unmount();
+      await renderPanel('grp-1');
+      expect(screen.queryByTestId('sweep-group-cancel-all')).toBeNull();
+    });
+  });
+
+  describe('more sweeps than one page', () => {
+    const many = (count: number) => Array.from({ length: count }, (_, i) => sweep({ id: `sw-${i + 1}`, state: 'completed' }));
+
+    it('says how many there are, and leads to the older ones and back', async () => {
+      listRows = many(60);
+      await renderPanel();
+      expect(screen.getByTestId('sweeps-pager-range')).toHaveTextContent('1–50 of 60');
+      expect(screen.queryByTestId('sweep-row-sw-60')).toBeNull();
+      fireEvent.click(screen.getByTestId('sweeps-pager-next'));
+      await settle();
+      expect(screen.getByTestId('sweep-row-sw-60')).toBeInTheDocument();
+      expect(screen.queryByTestId('sweep-row-sw-1')).toBeNull();
+      expect(window.location.hash).toContain('sweeps.page=2');
+      fireEvent.click(screen.getByTestId('sweeps-pager-first'));
+      await settle();
+      expect(screen.getByTestId('sweep-row-sw-1')).toBeInTheDocument();
+      expect(window.location.hash).not.toContain('sweeps.page');
+    });
+
+    it('opens on the page of its address, and a page that is gone leads to the last one', async () => {
+      listRows = many(60);
+      window.location.hash = '#sweeps&sweeps.page=9';
+      await renderPanel();
+      expect(screen.getByTestId('sweep-row-sw-60')).toBeInTheDocument();
+      expect(screen.queryByTestId('sweeps-empty')).toBeNull();
+      expect(window.location.hash).toBe('#sweeps&sweeps.page=2');
+    });
+
+    it('a page that cannot be read shows no rows of the other page, and the way back stays', async () => {
+      listRows = many(60);
+      await renderPanel();
+      fetchWithAuth.mockImplementation(async () => json(500, { error: 'boom' }));
+      fireEvent.click(screen.getByTestId('sweeps-pager-next'));
+      await settle();
+      expect(screen.getByTestId('sweeps-retry')).toBeInTheDocument();
+      expect(screen.queryByTestId('sweep-row-sw-1')).toBeNull();
+      route();
+      fireEvent.click(screen.getByTestId('sweeps-pager-prev'));
+      await settle();
+      expect(screen.getByTestId('sweep-row-sw-1')).toBeInTheDocument();
+    });
+
+    it('never shows the rows of the list as those of a group', async () => {
+      const { rerender } = await renderPanel();
+      expect(screen.getByTestId('sweep-row-sw-1')).toBeInTheDocument();
+      fetchWithAuth.mockImplementation(() => new Promise(() => {}));
+      rerender(<SweepsPanel group="grp-1" onSelectGroup={vi.fn()} />);
+      await settle();
+      expect(screen.queryByTestId('sweep-row-sw-1')).toBeNull();
+    });
+  });
+
+  it('writes out why devices were skipped, with the number for each reason', async () => {
+    listRows = [sweep({ skipped: { agent_too_old: 2, busy_same_sweep: 1, rule_set_not_eligible: 0 } })];
+    await renderPanel();
+    const cell = screen.getByTestId('sweep-skipped-sw-1');
+    expect(cell).toHaveTextContent('3');
+    expect(cell).toHaveTextContent('2 devices with an agent that is too old');
+    expect(cell).toHaveTextContent('1 device already running this sweep');
+    expect(cell).not.toHaveTextContent('do not apply');
+    expect(cell).not.toHaveTextContent('agent_too_old');
+    expect(cell).not.toHaveAttribute('title');
+  });
+
+  it('links each rule set to its editor, and leaves one that cannot be opened as text', async () => {
+    listRows = [sweep({ ruleSets: [{ id: 'set-1', name: 'EICAR set', version: 1 }, { id: 'set-gone', name: null, version: 4 }] })];
+    await renderPanel();
+    const link = screen.getByRole('link', { name: 'EICAR set' });
+    const [path, hash] = link.getAttribute('href')!.split('#');
+    expect(path).toBe('/security/detection-rules');
+    expect(parseDetectionRulesHash(hash!)).toEqual({ setId: 'set-1', tab: 'rules' });
+    expect(screen.getByTestId('sweep-row-sw-1')).toHaveTextContent('set-gone');
+    expect(screen.queryByRole('link', { name: /set-gone/ })).toBeNull();
   });
 });

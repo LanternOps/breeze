@@ -831,6 +831,12 @@
     "activeScans": "Active scans",
     "allScanRequestsFailed": "All {{count}} scan requests failed",
     "cData": "C:\\\\Data\\\\",
+    "cancelTitle": "Cancel the scan on {{device}}?",
+    "cancelMessage": "1 device: the scan has not started yet and will not run. If the device starts it first, it finishes the scan, and Breeze tells you.",
+    "keepScan": "Keep the scan",
+    "scanAlreadyEnded": "The scan has already ended.",
+    "scanOfSweep": "This scan is part of a sweep. Cancel the sweep instead.",
+    "partOfSweep": "Part of a sweep",
     "customPath": "Custom path",
     "customScan": "Custom scan",
     "device": "Device",
@@ -2869,6 +2875,16 @@
       "busy_same_sweep": "An identical sweep is still active on these devices.",
       "rule_set_not_eligible": "The device's operating system or organization is outside the rule set's reach."
     },
+    "cancelDialog": {
+      "title_one": "Cancel this sweep on {{count}} device?",
+      "title_other": "Cancel this sweep on {{count}} devices?",
+      "titleMany_one": "Cancel {{count}} sweep?",
+      "titleMany_other": "Cancel {{count}} sweeps?",
+      "message": "Devices that still wait are not scanned. A device that already received its scan finishes it and still reports what it finds. A cancelled sweep cannot be resumed.",
+      "confirm": "Cancel sweep",
+      "confirmMany": "Cancel all sweeps",
+      "keep": "Keep it running"
+    },
     "dialog": {
       "title": "Sweep devices for IOC matches",
       "ruleSets": "Rule sets: {{names}}",
@@ -2935,6 +2951,7 @@
     },
     "panel": {
       "empty": "No IOC sweeps yet. Start one from a detection rule set.",
+      "loadFailed": "The sweeps could not be loaded",
       "refreshFailed": "The list could not be refreshed. What you see may be out of date.",
       "allSweeps": "All sweeps",
       "openGroup": "Open group",
@@ -2948,6 +2965,7 @@
         "ruleSets": "Rule sets",
         "origin": "Started from",
         "progress": "Progress",
+        "actions": "Actions",
         "skipped": "Skipped",
         "degraded": "Degraded",
         "threats": "Threats",

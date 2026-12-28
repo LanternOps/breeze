@@ -1,31 +1,52 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, Loader2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
-import type { SweepSummary } from "@breeze/shared";
+import { SECURITY_SWEEP_SKIP_REASONS, type SweepSummary } from "@breeze/shared";
 import { formatDateTime } from "@/lib/dateTimeFormat";
-import { errorKindOf, type LoadErrorKind } from "@/lib/httpError";
-import { ActionError } from "@/lib/runAction";
-import { friendlyFetchError } from "@/lib/utils";
+import { parseHashGrammar, writeHashKeys } from "@/lib/hashParams";
+import { usePermissions } from "@/lib/permissions";
+import { replaceUrl } from "@/lib/replaceUrl";
+import { handleActionError } from "@/lib/runAction";
+import { useHashState } from "@/lib/useHashState";
+import { cn } from "@/lib/utils";
 import AccessDenied from "../../shared/AccessDenied";
-import { showToast } from "../../shared/Toast";
+import { ListPager } from "../../shared/list";
+import { LoadErrorState, StateRegion } from "../../shared/states";
+import { SCANS_TABS } from "../scansHash";
+import { useListPaging } from "../useListPaging";
+import { useListRead } from "../useListRead";
+import SweepCancelDialog, { type SweepCancelRequest } from "./SweepCancelDialog";
 import SweepDialog, { type SweepDialogPrefill } from "./SweepDialog";
 import { describeSweepProgress } from "./sweepProgress";
 import { cancelSweep, cancelSweepGroup, getSweepGroup, listSweeps } from "./sweepsApi";
 
 /** Active sweeps are re-read this often while the tab is mounted. */
 const POLL_MS = 10_000;
+const PAGE_SIZE = 50;
+const PAGE_SIZES = [PAGE_SIZE] as const;
+/** The page of the list in the address, beside the keys of `scansHash.ts`, which leave it as it is. */
+const PAGE_KEY = "sweeps.page";
+
+const parsePage = (hash: string): number => {
+  const value = parseHashGrammar(hash, SCANS_TABS).params[PAGE_KEY]?.[0] ?? "";
+  return /^[1-9]\d{0,5}$/.test(value) ? Number(value) : 1;
+};
+
+interface SweepsAnswer {
+  /** The group it is of; null for the list of all sweeps. */
+  group: string | null;
+  rows: SweepSummary[];
+  total: number;
+}
+
+const NO_SWEEPS: SweepSummary[] = [];
 
 const TONE_BAR: Record<"info" | "success" | "warning", string> = {
   info: "bg-sky-500",
   success: "bg-emerald-500",
   warning: "bg-amber-500",
 };
-
-function handleMutationError(err: unknown, fallback: string): void {
-  if (err instanceof ActionError && err.status === 401) return;
-  if (!(err instanceof ActionError)) showToast({ type: "error", message: fallback });
-}
 
 export default function SweepsPanel({
   group,
@@ -36,73 +57,65 @@ export default function SweepsPanel({
   onSelectGroup: (groupId: string | null) => void;
 }) {
   const { t } = useTranslation("security");
-  const [sweeps, setSweeps] = useState<SweepSummary[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [errorKind, setErrorKind] = useState<LoadErrorKind>("none");
-  const [loadError, setLoadError] = useState<string>();
-  const [busyId, setBusyId] = useState<string | null>(null);
+  // What the routes that cancel a sweep and start one ask for.
+  const canRun = usePermissions().can("devices", "execute");
+  // Null until the address is read, so that no other page is asked for first.
+  const [page, setPage] = useHashState<number | null>(null, parsePage);
+  const [busyIds, setBusyIds] = useState<ReadonlySet<string>>(new Set());
+  const [question, setQuestion] = useState<SweepCancelRequest | null>(null);
   const [resweep, setResweep] = useState<SweepDialogPrefill | null>(null);
-  const loadedRef = useRef(false);
-  const requestSeq = useRef(0);
 
-  const load = useCallback(async () => {
-    const seq = ++requestSeq.current;
-    try {
-      const rows = group ? (await getSweepGroup(group)).sweeps : (await listSweeps({ limit: 50 })).data;
-      if (seq !== requestSeq.current) return;
-      setSweeps(rows);
-      setErrorKind("none");
-      setLoadError(undefined);
-      loadedRef.current = true;
-    } catch (err) {
-      if (seq !== requestSeq.current) return;
-      console.error("[SweepsPanel] load:", err);
-      const kind = errorKindOf(err);
-      setErrorKind(kind);
-      if (kind === "other") setLoadError(friendlyFetchError(err));
-      if (kind === "denied") setSweeps([]);
-    } finally {
-      if (seq === requestSeq.current) setLoading(false);
-    }
-  }, [group]);
-
-  useEffect(() => {
-    loadedRef.current = false;
-    setLoading(true);
-    void load();
-    return () => {
-      requestSeq.current += 1;
-    };
-  }, [load]);
-
-  const hasActive = sweeps.some((s) => s.state === "active");
-  useEffect(() => {
-    if (!hasActive) return;
-    const timer = setInterval(() => void load(), POLL_MS);
-    return () => clearInterval(timer);
-  }, [hasActive, load]);
-
-  const cancelOne = async (s: SweepSummary) => {
-    setBusyId(s.id);
-    try {
-      await cancelSweep(s.id);
-      await load();
-    } catch (err) {
-      handleMutationError(err, t("common:states.error"));
-    } finally {
-      setBusyId(null);
-    }
+  const key = group ? `group:${group}` : page === null ? null : `page:${page}`;
+  const answer = useListRead<SweepsAnswer>(
+    key,
+    async () => {
+      if (group) {
+        const { sweeps: rows } = await getSweepGroup(group);
+        return { group, rows, total: rows.length };
+      }
+      const { data: rows, total } = await listSweeps({ page: page ?? 1, limit: PAGE_SIZE });
+      return { group: null, rows, total };
+    },
+    { keepOnFailure: (data) => data.rows.length > 0 },
+  );
+  // `replace`: in place of an address whose page is gone, to which Back would only lead again.
+  const goToPage = (next: number, replace = false) => {
+    const hash = writeHashKeys(window.location.hash, { [PAGE_KEY]: next > 1 ? [String(next)] : null }, SCANS_TABS);
+    if (replace) replaceUrl(window.location.pathname + window.location.search + hash);
+    else window.location.hash = hash;
+    setPage(next);
   };
+  const { read, known } = useListPaging(answer, {
+    listKey: group ?? "",
+    page: group ? 1 : (page ?? 1),
+    goToPage: (next) => goToPage(next, true),
+    rowsOf: (data: SweepsAnswer) => data.rows.length,
+    pagesOf: (data: SweepsAnswer) => (data.group ? 1 : Math.ceil(data.total / PAGE_SIZE)),
+  });
+  // Rows of the list never stand in for those of a group, nor the other way round.
+  const shown = read.data?.group === group ? read.data : null;
+  const sweeps = shown?.rows ?? NO_SWEEPS;
+  const turning = shown !== null && answer.busy;
 
-  const cancelAll = async (groupId: string) => {
-    setBusyId(groupId);
+  const active = useMemo(() => sweeps.filter((s) => s.state === "active"), [sweeps]);
+  const hasActive = active.length > 0;
+  const { loading, reload } = answer;
+  useEffect(() => {
+    if (!hasActive || loading) return;
+    const timer = setTimeout(reload, POLL_MS);
+    return () => clearTimeout(timer);
+  }, [hasActive, loading, reload]);
+
+  // Cancels exactly what the question named, whatever the list shows by now.
+  const cancel = async ({ id, group: whole }: SweepCancelRequest) => {
+    setBusyIds((ids) => new Set(ids).add(id));
     try {
-      await cancelSweepGroup(groupId);
-      await load();
+      await (whole ? cancelSweepGroup(id) : cancelSweep(id));
+      reload();
     } catch (err) {
-      handleMutationError(err, t("common:states.error"));
+      handleActionError(err, t("common:states.error"));
     } finally {
-      setBusyId(null);
+      setBusyIds((ids) => new Set([...ids].filter((other) => other !== id)));
     }
   };
 
@@ -117,39 +130,12 @@ export default function SweepsPanel({
       rescope: true,
     });
 
-  const groupActive = useMemo(() => sweeps.some((s) => s.state === "active"), [sweeps]);
-
-  if (errorKind === "denied") return <AccessDenied testId="sweeps-denied" />;
-
-  if (loading && !loadedRef.current) {
-    return (
-      <div data-testid="sweeps-panel" className="flex justify-center py-10">
-        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-      </div>
-    );
-  }
-
-  if (errorKind === "other" && !loadedRef.current) {
-    return (
-      <div data-testid="sweeps-panel" className="py-6">
-        <div role="alert" className="flex items-center justify-between gap-3 rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive-ink">
-          <span data-testid="sweeps-error">{loadError}</span>
-          <button
-            type="button"
-            data-testid="sweeps-retry"
-            onClick={() => void load()}
-            className="rounded-md border border-destructive/40 bg-background px-3 py-1 text-xs font-medium"
-          >
-            {t("common:actions.retry")}
-          </button>
-        </div>
-      </div>
-    );
-  }
+  if (read.error?.kind === "forbidden") return <AccessDenied testId="sweeps-denied" />;
 
   return (
+    <StateRegion label={t("sweeps.title")}>
     <div data-testid="sweeps-panel" className="space-y-4">
-      {errorKind === "other" && (
+      {shown && read.error && (
         <div role="alert" data-testid="sweeps-refresh-error" className="rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-2 text-sm text-destructive-ink">
           {t("sweeps.panel.refreshFailed")}
         </div>
@@ -166,13 +152,14 @@ export default function SweepsPanel({
             <ArrowLeft className="h-4 w-4" />
             {t("sweeps.panel.allSweeps")}
           </button>
-          {groupActive && (
+          {canRun && hasActive && (
             <button
               type="button"
               data-testid="sweep-group-cancel-all"
-              disabled={busyId === group}
-              onClick={() => void cancelAll(group)}
-              className="rounded-md border border-destructive/40 px-3 py-1.5 text-sm text-destructive hover:bg-destructive/10 disabled:opacity-50"
+              // Not `disabled`: the question returns the focus here.
+              aria-disabled={busyIds.has(group)}
+              onClick={() => { if (!busyIds.has(group)) setQuestion({ id: group, group: true, sweeps: active }); }}
+              className="rounded-md border border-destructive/40 px-3 py-1.5 text-sm text-destructive hover:bg-destructive/10 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
             >
               {t("sweeps.panel.cancelAll")}
             </button>
@@ -180,12 +167,20 @@ export default function SweepsPanel({
         </div>
       )}
 
-      {sweeps.length === 0 ? (
+      {!shown ? (
+        read.error ? (
+          <LoadErrorState error={read.error} onRetry={read.reload} title={t("sweeps.panel.loadFailed")} testId="sweeps" />
+        ) : (
+          <div className="flex justify-center py-10" data-state-loading>
+            <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+          </div>
+        )
+      ) : sweeps.length === 0 ? (
         <p data-testid="sweeps-empty" className="rounded-lg border bg-card p-6 text-sm text-muted-foreground">
           {t("sweeps.panel.empty")}
         </p>
       ) : (
-        <div className="overflow-x-auto rounded-lg border bg-card">
+        <div className={cn("overflow-x-auto rounded-lg border bg-card", turning && "opacity-60")} aria-busy={turning || undefined}>
           <table className="w-full text-sm">
             <thead className="border-b text-left text-xs uppercase text-muted-foreground">
               <tr>
@@ -197,7 +192,7 @@ export default function SweepsPanel({
                 <th className="px-3 py-2">{t("sweeps.panel.columns.threats")}</th>
                 <th className="px-3 py-2">{t("sweeps.panel.columns.created")}</th>
                 <th className="px-3 py-2">{t("sweeps.panel.columns.state")}</th>
-                <th className="px-3 py-2" />
+                <th className="sticky right-0 bg-card px-3 py-2"><span className="sr-only">{t("sweeps.panel.columns.actions")}</span></th>
               </tr>
             </thead>
             <tbody>
@@ -214,7 +209,15 @@ export default function SweepsPanel({
                       <ul className="space-y-0.5">
                         {s.ruleSets.map((r) => (
                           <li key={r.id}>
-                            {r.name ?? r.id} · {t("sweeps.version", { version: r.version })}
+                            {r.name ? (
+                              <a href={`/security/detection-rules#${r.id}`} className="font-medium text-primary hover:underline">
+                                {r.name}
+                              </a>
+                            ) : (
+                              // Deleted, or not this person's to see: there is nothing to open.
+                              r.id
+                            )}{" "}
+                            · {t("sweeps.version", { version: r.version })}
                           </li>
                         ))}
                       </ul>
@@ -253,8 +256,15 @@ export default function SweepsPanel({
                         )}
                       </div>
                     </td>
-                    <td className="px-3 py-2" title={restricted ? undefined : Object.entries(s.skipped).map(([k, v]) => `${k}: ${v}`).join(", ")}>
+                    <td className="min-w-48 px-3 py-2" data-testid={`sweep-skipped-${s.id}`}>
                       {restricted ? "—" : skippedTotal}
+                      {skippedTotal > 0 && (
+                        <ul className="mt-0.5 space-y-0.5 text-xs text-muted-foreground">
+                          {SECURITY_SWEEP_SKIP_REASONS.filter((reason) => (s.skipped[reason] ?? 0) > 0).map((reason) => (
+                            <li key={reason}>{t(/* i18n-dynamic */ `sweeps.skipReasons.${reason}`, { count: s.skipped[reason] ?? 0 })}</li>
+                          ))}
+                        </ul>
+                      )}
                     </td>
                     <td className="px-3 py-2">{s.progress.degraded}</td>
                     <td className="px-3 py-2">{s.progress.threatsFound}</td>
@@ -265,19 +275,20 @@ export default function SweepsPanel({
                     <td className="px-3 py-2">
                       <span data-testid={`sweep-state-${s.id}`}>{t(/* i18n-dynamic */ `sweeps.panel.state.${s.state}`)}</span>
                     </td>
-                    <td className="space-y-1 px-3 py-2 text-right">
-                      {s.state === "active" && (
+                    <td className="sticky right-0 space-y-1 bg-card px-3 py-2 text-right">
+                      {canRun && s.state === "active" && (
                         <button
                           type="button"
                           data-testid={`sweep-cancel-${s.id}`}
-                          disabled={busyId === s.id}
-                          onClick={() => void cancelOne(s)}
-                          className="block w-full rounded-md border border-destructive/40 px-2 py-1 text-xs text-destructive hover:bg-destructive/10 disabled:opacity-50"
+                          // Not `disabled`: the question returns the focus here.
+                          aria-disabled={busyIds.has(s.id)}
+                          onClick={() => { if (!busyIds.has(s.id)) setQuestion({ id: s.id, sweeps: [s] }); }}
+                          className="block w-full rounded-md border border-destructive/40 px-2 py-1 text-xs text-destructive hover:bg-destructive/10 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                         >
                           {t("sweeps.panel.cancel")}
                         </button>
                       )}
-                      {changed && (
+                      {canRun && changed && (
                         <button
                           type="button"
                           data-testid={`sweep-resweep-${s.id}`}
@@ -306,7 +317,32 @@ export default function SweepsPanel({
         </div>
       )}
 
+      {!group && known && known.total > 0 && (
+        <ListPager
+          page={page ?? 1}
+          pageSize={PAGE_SIZE}
+          total={known.total}
+          pageRowCount={sweeps.length}
+          onPageChange={goToPage}
+          onPageSizeChange={() => {}}
+          pageSizes={PAGE_SIZES}
+          busy={turning}
+          testId="sweeps-pager"
+        />
+      )}
+
+      {question && (
+        <SweepCancelDialog
+          request={question}
+          onClose={() => setQuestion(null)}
+          onConfirm={() => {
+            setQuestion(null);
+            void cancel(question);
+          }}
+        />
+      )}
       {resweep && <SweepDialog prefill={resweep} onClose={() => setResweep(null)} />}
     </div>
+    </StateRegion>
   );
 }

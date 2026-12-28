@@ -831,6 +831,12 @@
     "activeScans": "Scansioni attive",
     "allScanRequestsFailed": "Tutte le {{count}} richieste di scansione sono fallite",
     "cData": "C:\\\\Data\\\\",
+    "cancelTitle": "Annullare la scansione su {{device}}?",
+    "cancelMessage": "1 dispositivo: la scansione non è ancora iniziata e non verrà eseguita. Se il dispositivo la avvia prima, la porta a termine e Breeze te lo segnala.",
+    "keepScan": "Mantieni la scansione",
+    "scanAlreadyEnded": "La scansione è già terminata.",
+    "scanOfSweep": "Questa scansione fa parte di una scansione di massa. Annulla invece la scansione di massa.",
+    "partOfSweep": "Parte di una scansione di massa",
     "customPath": "Percorso personalizzato",
     "customScan": "Scansione personalizzata",
     "device": "Dispositivo",
@@ -2869,6 +2875,16 @@
       "busy_same_sweep": "Una scansione di massa identica è ancora attiva su questi dispositivi.",
       "rule_set_not_eligible": "Il sistema operativo o l'organizzazione del dispositivo è fuori dalla portata del set di regole."
     },
+    "cancelDialog": {
+      "title_one": "Annullare questa scansione di massa su {{count}} dispositivo?",
+      "title_other": "Annullare questa scansione di massa su {{count}} dispositivi?",
+      "titleMany_one": "Annullare {{count}} scansione di massa?",
+      "titleMany_other": "Annullare {{count}} scansioni di massa?",
+      "message": "I dispositivi ancora in attesa non vengono analizzati. Un dispositivo che ha già ricevuto la sua scansione la porta a termine e segnala comunque ciò che trova. Una scansione di massa annullata non può essere ripresa.",
+      "confirm": "Annulla scansione di massa",
+      "confirmMany": "Annulla tutte le scansioni",
+      "keep": "Lascia proseguire"
+    },
     "dialog": {
       "title": "Cerca corrispondenze IOC sui dispositivi",
       "ruleSets": "Set di regole: {{names}}",
@@ -2935,6 +2951,7 @@
     },
     "panel": {
       "empty": "Nessuna scansione di massa IOC finora. Avviane una da un set di regole di rilevamento.",
+      "loadFailed": "Impossibile caricare le scansioni di massa",
       "refreshFailed": "Impossibile aggiornare l'elenco. Quanto vedi potrebbe non essere aggiornato.",
       "allSweeps": "Tutte le scansioni di massa",
       "openGroup": "Apri gruppo",
@@ -2948,6 +2965,7 @@
         "ruleSets": "Set di regole",
         "origin": "Avviata da",
         "progress": "Avanzamento",
+        "actions": "Azioni",
         "skipped": "Saltati",
         "degraded": "Copertura ridotta",
         "threats": "Minacce",

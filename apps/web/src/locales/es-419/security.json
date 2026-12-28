@@ -831,6 +831,12 @@
     "activeScans": "Escaneos activos",
     "allScanRequestsFailed": "Todas las solicitudes de escaneo {{count}} fallaron",
     "cData": "C:\\\\Data\\\\",
+    "cancelTitle": "¿Cancelar el análisis en {{device}}?",
+    "cancelMessage": "1 dispositivo: el análisis aún no ha empezado y no se ejecutará. Si el dispositivo lo inicia antes, lo termina, y Breeze se lo indica.",
+    "keepScan": "Mantener el análisis",
+    "scanAlreadyEnded": "El análisis ya terminó.",
+    "scanOfSweep": "Este análisis forma parte de un barrido. Cancele el barrido.",
+    "partOfSweep": "Parte de un barrido",
     "customPath": "Ruta personalizada",
     "customScan": "Escaneo personalizado",
     "device": "Dispositivo",
@@ -2869,6 +2875,16 @@
       "busy_same_sweep": "Un barrido idéntico sigue activo en estos dispositivos.",
       "rule_set_not_eligible": "El sistema operativo o la organización del dispositivo quedan fuera del alcance del conjunto de reglas."
     },
+    "cancelDialog": {
+      "title_one": "¿Cancelar este barrido en {{count}} dispositivo?",
+      "title_other": "¿Cancelar este barrido en {{count}} dispositivos?",
+      "titleMany_one": "¿Cancelar {{count}} barrido?",
+      "titleMany_other": "¿Cancelar {{count}} barridos?",
+      "message": "Los dispositivos que aún esperan no se analizan. Un dispositivo que ya recibió su análisis lo termina e informa igualmente lo que encuentra. Un barrido cancelado no se puede reanudar.",
+      "confirm": "Cancelar barrido",
+      "confirmMany": "Cancelar todos los barridos",
+      "keep": "Dejar que continúe"
+    },
     "dialog": {
       "title": "Barrer dispositivos en busca de coincidencias de IOC",
       "ruleSets": "Conjuntos de reglas: {{names}}",
@@ -2935,6 +2951,7 @@
     },
     "panel": {
       "empty": "Aún no hay barridos de IOC. Inicie uno desde un conjunto de reglas de detección.",
+      "loadFailed": "No se pudieron cargar los barridos",
       "refreshFailed": "No se pudo actualizar la lista. Lo que ve puede estar desactualizado.",
       "allSweeps": "Todos los barridos",
       "openGroup": "Abrir grupo",
@@ -2948,6 +2965,7 @@
         "ruleSets": "Conjuntos de reglas",
         "origin": "Iniciado desde",
         "progress": "Progreso",
+        "actions": "Acciones",
         "skipped": "Omitidos",
         "degraded": "Con cobertura reducida",
         "threats": "Amenazas",

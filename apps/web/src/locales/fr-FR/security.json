@@ -831,6 +831,12 @@
     "activeScans": "Scans actifs",
     "allScanRequestsFailed": "Les {{count}} demandes d’analyse ont échoué",
     "cData": "C:\\\\Data\\\\",
+    "cancelTitle": "Annuler l'analyse sur {{device}} ?",
+    "cancelMessage": "1 appareil : l'analyse n'a pas encore commencé et ne sera pas exécutée. Si l'appareil la commence avant, il la termine, et Breeze vous le signale.",
+    "keepScan": "Conserver l'analyse",
+    "scanAlreadyEnded": "L'analyse est déjà terminée.",
+    "scanOfSweep": "Cette analyse fait partie d'un balayage. Annulez plutôt le balayage.",
+    "partOfSweep": "Fait partie d'un balayage",
     "customPath": "Chemin personnalisé",
     "customScan": "Scan personnalisé",
     "device": "Dispositif",
@@ -2869,6 +2875,16 @@
       "busy_same_sweep": "Un balayage identique est encore actif sur ces appareils.",
       "rule_set_not_eligible": "Le système d'exploitation ou l'organisation de l'appareil est hors de portée de l'ensemble de règles."
     },
+    "cancelDialog": {
+      "title_one": "Annuler ce balayage sur {{count}} appareil ?",
+      "title_other": "Annuler ce balayage sur {{count}} appareils ?",
+      "titleMany_one": "Annuler {{count}} balayage ?",
+      "titleMany_other": "Annuler {{count}} balayages ?",
+      "message": "Les appareils encore en attente ne sont pas analysés. Un appareil qui a déjà reçu son analyse la termine et signale tout de même ce qu'il trouve. Un balayage annulé ne peut pas être repris.",
+      "confirm": "Annuler le balayage",
+      "confirmMany": "Annuler tous les balayages",
+      "keep": "Laisser continuer"
+    },
     "dialog": {
       "title": "Balayer les appareils à la recherche de correspondances IOC",
       "ruleSets": "Ensembles de règles : {{names}}",
@@ -2935,6 +2951,7 @@
     },
     "panel": {
       "empty": "Aucun balayage IOC pour le moment. Lancez-en un depuis un ensemble de règles de détection.",
+      "loadFailed": "Les balayages n'ont pas pu être chargés",
       "refreshFailed": "La liste n'a pas pu être actualisée. Ce que vous voyez est peut-être obsolète.",
       "allSweeps": "Tous les balayages",
       "openGroup": "Ouvrir le groupe",
@@ -2948,6 +2965,7 @@
         "ruleSets": "Ensembles de règles",
         "origin": "Lancé depuis",
         "progress": "Progression",
+        "actions": "Actions",
         "skipped": "Ignorés",
         "degraded": "Couverture réduite",
         "threats": "Menaces",

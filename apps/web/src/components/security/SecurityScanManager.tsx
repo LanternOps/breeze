@@ -1,7 +1,7 @@
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
 import { useState } from "react";
-import { Loader2, Play } from "lucide-react";
+import { Loader2, Play, RefreshCw } from "lucide-react";
 import { fetchWithAuth } from "@/stores/auth";
 import { friendlyFetchError } from "@/lib/utils";
 import { usePermissions } from "@/lib/permissions";
@@ -151,14 +151,38 @@ export default function SecurityScanManager({ view: keptView, onViewChange }: Se
       setRunningScan(false);
     }
   };
+  // When Refresh was pressed: it works until the running scans, which every state of the filter reads, have come anew.
+  const [refreshedAt, setRefreshedAt] = useState<number | null>(null);
+  const { error: activeError, loadedAt } = scans.active.read;
+  const refreshing = refreshedAt !== null && !activeError && (loadedAt === null || loadedAt.getTime() < refreshedAt);
   const managerHeader = (
-    <div className="flex flex-col gap-2">
-      <h2 className="text-lg font-semibold">
-        {t("securitySecurityScanManager.securityScanManager")}
-      </h2>
-      <p className="text-sm text-muted-foreground">
-        {t("securitySecurityScanManager.startScansWatchProgressAndReviewScan")}
-      </p>
+    <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="flex min-w-0 flex-col gap-2">
+        <h2 className="text-lg font-semibold">
+          {t("securitySecurityScanManager.securityScanManager")}
+        </h2>
+        <p className="text-sm text-muted-foreground">
+          {t("securitySecurityScanManager.startScansWatchProgressAndReviewScan")}
+        </p>
+      </div>
+      {!scans.denied && (
+        <button
+          type="button"
+          data-testid="scan-refresh"
+          // Not `disabled`: the button keeps its focus.
+          aria-disabled={refreshing || undefined}
+          aria-busy={refreshing || undefined}
+          onClick={() => {
+            if (refreshing) return;
+            setRefreshedAt(Date.now());
+            scans.reload();
+          }}
+          className="inline-flex h-9 shrink-0 items-center gap-2 rounded-md border bg-background px-3 text-sm hover:bg-muted aria-disabled:opacity-60"
+        >
+          <RefreshCw className={`h-4 w-4 ${refreshing ? "animate-spin" : ""}`} aria-hidden="true" />
+          {t("securitySecurityPageHeader.refresh")}
+        </button>
+      )}
     </div>
   );
   // A 403 is terminal: without the scans there is nothing to watch here, and an

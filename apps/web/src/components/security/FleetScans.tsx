@@ -1,11 +1,16 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
-import { Activity, HardDrive } from "lucide-react";
+import { Activity, HardDrive, Loader2, XCircle } from "lucide-react";
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import { formatNumber } from "@/lib/i18n/format";
+import { usePermissions } from "@/lib/permissions";
+import { handleActionError, runAction } from "@/lib/runAction";
+import { claimSamePageHashClick } from "@/lib/samePageHashClick";
 import { cn } from "@/lib/utils";
+import { fetchWithAuth } from "@/stores/auth";
 import { deviceDisplayLabel } from "../../lib/deviceDisplayLabel";
+import { ConfirmDialog } from "../shared/ConfirmDialog";
 import { FilterSelect } from "../shared/FilterSelect";
 import { DeviceCell, ListPager } from "../shared/list";
 import ReadFailed from "../shared/ReadFailed";
@@ -14,10 +19,17 @@ import { LoadErrorState, LoadingState, MissingValue, StateRegion } from "../shar
 import ScanDeviceFilter from "./ScanDeviceFilter";
 import ScanOutcome from "./ScanOutcome";
 import { scanStatusLabel, scanTypeLabel } from "./securityLabels";
-import type { ScansView } from "./scansHash";
+import { encodeScansHash, type ScansView } from "./scansHash";
 import { SCANS_PAGE_SIZE, type FleetScansRead, type ScanRecord, type ScansPage } from "./useFleetScans";
 
 const PAGE_SIZES = [SCANS_PAGE_SIZE] as const;
+const SWEEPS_HREF = `/security/scans${encodeScansHash({ tab: "sweeps", group: null })}`;
+
+/** A scan of the list; the endpoint also says which sweep it belongs to. */
+type ListedScan = ScanRecord & { sweepId?: string | null };
+
+/** The device has not started it: it waits for its turn, or for the device to fetch it. */
+const isWaiting = (scan: ScanRecord) => scan.status === "queued" || scan.waitingForDevice === true;
 
 function ScanDevice({ scan }: { scan: ScanRecord }) {
   return (
@@ -114,7 +126,58 @@ interface FleetScansProps {
 
 /** The running scans and the history of all devices the user may see, with their filters. */
 export default function FleetScans({ view, onViewChange, scans }: FleetScansProps) {
-  const { t } = useTranslation("security");
+  const { t } = useTranslation(["security", "devices"]);
+  // What POST /security/scans/:scanId/cancel asks for.
+  const canCancel = usePermissions().can("devices", "execute");
+  // The scan the question was opened for, whatever the list shows meanwhile.
+  const [asked, setAsked] = useState<ScanRecord | null>(null);
+  const [cancelling, setCancelling] = useState<ReadonlySet<string>>(new Set());
+  const cancelScan = async ({ id }: ScanRecord) => {
+    setCancelling((ids) => new Set(ids).add(id));
+    try {
+      await runAction({
+        request: () => fetchWithAuth(`/security/scans/${id}/cancel`, { method: "POST" }),
+        errorFallback: t("devices:deviceSecurityTab.cancelScanFailed"),
+        successMessage: t("devices:deviceSecurityTab.scanCancelled"),
+        friendly: (code) =>
+          code === "SCAN_RUNNING" ? t("devices:deviceSecurityTab.scanAlreadyRunning")
+            : code === "SCAN_FINISHED" ? t("securitySecurityScanManager.scanAlreadyEnded")
+              : code === "SWEEP_SCAN" ? t("securitySecurityScanManager.scanOfSweep")
+                : undefined,
+      });
+    } catch (err) {
+      handleActionError(err, t("devices:deviceSecurityTab.cancelScanFailed"));
+    } finally {
+      setCancelling((ids) => new Set([...ids].filter((other) => other !== id)));
+      scans.reload();
+    }
+  };
+  const renderCancel = (scan: ListedScan) => {
+    if (!isWaiting(scan)) return null;
+    // The server cancels it only together with its sweep.
+    if (scan.sweepId) {
+      return (
+        <a href={SWEEPS_HREF} onClick={(event) => claimSamePageHashClick(event)} className="mt-2 inline-block text-xs font-medium text-primary hover:underline">
+          {t("securitySecurityScanManager.partOfSweep")}
+        </a>
+      );
+    }
+    if (!canCancel) return null;
+    const busy = cancelling.has(scan.id);
+    return (
+      <button
+        type="button"
+        data-testid={`scan-cancel-${scan.id}`}
+        // Not `disabled`: the question returns the focus here.
+        aria-disabled={busy}
+        onClick={() => { if (!busy) setAsked(scan); }}
+        className="mt-2 inline-flex items-center gap-1 rounded-md border bg-background px-2.5 py-1 text-xs font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-60 pointer-coarse:min-h-11"
+      >
+        {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : <XCircle className="h-3.5 w-3.5" aria-hidden="true" />}
+        {t("devices:deviceSecurityTab.cancelScan")}
+      </button>
+    );
+  };
   // Another filter is another list, from its first page.
   const filter = (change: Pick<ScansView, "state" | "device">) =>
     onViewChange({ state: view.state, device: view.device, ...change });
@@ -167,6 +230,7 @@ export default function FleetScans({ view, onViewChange, scans }: FleetScansProp
                         status: scanStatusLabel(scan.waitingForDevice ? "waiting_for_device" : scan.status, t),
                       })}
                     </div>
+                    {renderCancel(scan)}
                   </li>
                 ))}
               </ul>
@@ -231,6 +295,24 @@ export default function FleetScans({ view, onViewChange, scans }: FleetScansProp
           </ScansSection>
         )}
       </div>
+
+      {asked && (
+        <ConfirmDialog
+          open
+          onClose={() => setAsked(null)}
+          onConfirm={() => {
+            setAsked(null);
+            void cancelScan(asked);
+          }}
+          title={t("securitySecurityScanManager.cancelTitle", { device: deviceDisplayLabel(asked.deviceDisplayName, asked.deviceName) })}
+          message={t("securitySecurityScanManager.cancelMessage")}
+          confirmLabel={t("devices:deviceSecurityTab.cancelScan")}
+          cancelLabel={t("securitySecurityScanManager.keepScan")}
+          variant="warning"
+          confirmTestId="scan-cancel-confirm"
+          dialogTestId="scan-cancel-dialog"
+        />
+      )}
     </div>
   );
 }

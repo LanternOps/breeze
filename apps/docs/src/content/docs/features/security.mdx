@@ -110,8 +110,8 @@ ThreatDown (Malwarebytes' business brand) reports as `malwarebytes`. F-Secure pr
 
 **Security → IOC Scans** (`/security/scans`) is the console for running on-demand scans and working detected threats without leaving the browser. It has three tabs:
 
-- **Scans** — pick one or more devices (single- or multi-select), choose a scan type (Quick, Full, or Custom with an explicit path), and start the scan. Submission progress is shown per device as each request queues. Starting a scan needs `devices:execute`; without it the page shows the scans only. Below that are the scans of all devices you can see: **Active Scans** shows every scan that is queued or running (**Waiting for the device** while a device, for example an offline one, has not picked its scan up), and **Scan History** lists the ended scans, newest first, with their result and duration, page by page with the total. Filter both by state and by device; the filters and the page are in the address, so you can share it. New states arrive while the page is open. A later page of the history stays as it was when you opened the first page, so rows do not move while you go through it; newer scans are on the first page.
-- **Threats** — a list of detected threats across the fleet. Filter it by severity, status, category, device and the day of detection, or search it; the filters and the page are in the address, so you can share it. The **Threats** page (`/security/vulnerabilities`) has the same filters. Selecting a threat opens its detail view, where you can **Quarantine**, **Restore**, or permanently remove it; the bulk-action toolbar on the list lets you quarantine or remove several threats at once. Restoring a quarantined threat moves it back to allowed without re-scanning.
+- **Scans** — pick one or more devices (single- or multi-select), choose a scan type (Quick, Full, or Custom with an explicit path), and start the scan. Submission progress is shown per device as each request queues. Starting a scan needs `devices:execute`; without it the page shows the scans only. Below that are the scans of all devices you can see: **Active Scans** shows every scan that is queued or running (**Waiting for the device** while a device, for example an offline one, has not picked its scan up), and **Scan History** lists the ended scans, newest first, with their result and duration, page by page with the total. Filter both by state and by device; the filters and the page are in the address, so you can share it. New states arrive while the page is open, and **Refresh** reads them at once. **Cancel scan** withdraws a scan that the device has not started yet, after a question; it needs `devices:execute`. A scan that is part of a sweep is cancelled with its sweep. A later page of the history stays as it was when you opened the first page, so rows do not move while you go through it; newer scans are on the first page.
+- **Threats** — a list of detected threats across the fleet. Filter it by severity, status, category, device and the day of detection, or search it; the filters and the page are in the address, so you can share it. The **Threats** page (`/security/vulnerabilities`) has the same filters. While a filter is on, the numbers at the top of that page count only the threats that match it, and say so. Each of its rows has a menu for the threat (open, quarantine, remove) and one for the device. Selecting a threat opens its detail view, where you can **Quarantine**, **Restore**, or permanently remove it; the bulk-action toolbar on the list lets you quarantine or remove several threats at once. Restoring a quarantined threat moves it back to allowed without re-scanning.
 - **Sweeps** — run a detection rule set across many devices at once and follow the progress, cancel it, or open a group of sweeps by its link. See [IOC sweeps](#ioc-sweeps).
 
 <Aside type="note">
@@ -172,7 +172,7 @@ A detection rule set lives under **Security → Detection Rules**; each time you
 
 ### What a sweep is
 
-A sweep is one request that fans out into one ordinary IOC scan per eligible device, so every result shows up in the usual **Scan History** and **Threats** views. Start one from a rule set (**Sweep now** in the rule-set editor), from the API, or from the AI assistant. Follow it on the **Sweeps** tab of **Security → IOC Scans**: the list shows the rule sets and their versions, progress, how many scans ran with degraded coverage, threats found, who started it and when, and its state (**Active**, **Completed**, **Cancelled** or **Expired**). A sweep that spans several organizations is stored as one row per organization; they share a group, and `#sweeps&group=<groupId>` in the page address opens that group.
+A sweep is one request that fans out into one ordinary IOC scan per eligible device, so every result shows up in the usual **Scan History** and **Threats** views. Start one from a rule set (**Sweep now** in the rule-set editor), from the API, or from the AI assistant. Follow it on the **Sweeps** tab of **Security → IOC Scans**: the list shows the rule sets and their versions, progress, how many scans ran with degraded coverage, threats found, who started it and when, and its state (**Active**, **Completed**, **Cancelled** or **Expired**). It shows 50 sweeps to a page, newest first, with the total. Each rule set is a link to its editor. A sweep that spans several organizations is stored as one row per organization; they share a group, and `#sweeps&group=<groupId>` in the page address opens that group.
 
 ### Sweeps only detect
 
@@ -195,7 +195,7 @@ A device in scope can be skipped for one of three reasons, each shown with its c
 | `busy_same_sweep` | An identical sweep is still active on the device. |
 | `rule_set_not_eligible` | The device's operating system or organization is outside the rule set's reach. |
 
-Users limited to certain sites or devices do not see skip counts; the Sweeps tab shows a dash for them.
+The Sweeps tab shows how many devices were skipped and the number for each reason. Users limited to certain sites or devices do not see skip counts; the Sweeps tab shows a dash for them.
 
 ### Preview and confirmation
 
@@ -231,7 +231,7 @@ Each device runs one scan at a time. The server hands scans to devices in small 
 
 ### Cancel
 
-**Cancel** stops a sweep; **Cancel all** stops every sweep of a group. Scans still queued stop at once. A scan already delivered to a device finishes there, because the agent cannot be recalled, and the confirmation says how many are still finishing. Cancelling an already finished sweep does nothing. You need permission to run commands on the devices, and a user limited to certain sites or devices can cancel only sweeps they started.
+**Cancel** stops a sweep; **Cancel all** stops every sweep of a group. Both ask first and name the sweeps and the number of devices that are not done. Scans still queued stop at once. A scan already delivered to a device finishes there, because the agent cannot be recalled, and the confirmation says how many are still finishing. Cancelling an already finished sweep does nothing. You need permission to run commands on the devices, and a user limited to certain sites or devices can cancel only sweeps they started.
 
 ### Running it again
 

@@ -831,6 +831,12 @@
     "activeScans": "Varreduras ativas",
     "allScanRequestsFailed": "Todas as {{count}} solicitações de varredura falharam",
     "cData": "C:\\\\Dados\\\\",
+    "cancelTitle": "Cancelar a verificação em {{device}}?",
+    "cancelMessage": "1 dispositivo: a verificação ainda não começou e não será executada. Se o dispositivo a iniciar antes, ele a conclui, e o Breeze avisa você.",
+    "keepScan": "Manter a verificação",
+    "scanAlreadyEnded": "A verificação já terminou.",
+    "scanOfSweep": "Esta verificação faz parte de uma varredura. Cancele a varredura.",
+    "partOfSweep": "Parte de uma varredura",
     "customPath": "Caminho personalizado",
     "customScan": "Varredura personalizada",
     "device": "Dispositivo",
@@ -2869,6 +2875,16 @@
       "busy_same_sweep": "Uma varredura idêntica ainda está ativa nestes dispositivos.",
       "rule_set_not_eligible": "O sistema operacional ou a organização do dispositivo está fora do alcance do conjunto de regras."
     },
+    "cancelDialog": {
+      "title_one": "Cancelar esta varredura em {{count}} dispositivo?",
+      "title_other": "Cancelar esta varredura em {{count}} dispositivos?",
+      "titleMany_one": "Cancelar {{count}} varredura?",
+      "titleMany_other": "Cancelar {{count}} varreduras?",
+      "message": "Os dispositivos que ainda aguardam não são verificados. Um dispositivo que já recebeu a sua verificação a conclui e ainda informa o que encontrar. Uma varredura cancelada não pode ser retomada.",
+      "confirm": "Cancelar varredura",
+      "confirmMany": "Cancelar todas as varreduras",
+      "keep": "Deixar continuar"
+    },
     "dialog": {
       "title": "Varrer dispositivos em busca de correspondências de IOC",
       "ruleSets": "Conjuntos de regras: {{names}}",
@@ -2935,6 +2951,7 @@
     },
     "panel": {
       "empty": "Ainda não há varreduras de IOC. Inicie uma a partir de um conjunto de regras de detecção.",
+      "loadFailed": "Não foi possível carregar as varreduras",
       "refreshFailed": "Não foi possível atualizar a lista. O que você vê pode estar desatualizado.",
       "allSweeps": "Todas as varreduras",
       "openGroup": "Abrir grupo",
@@ -2948,6 +2965,7 @@
         "ruleSets": "Conjuntos de regras",
         "origin": "Iniciada por",
         "progress": "Progresso",
+        "actions": "Ações",
         "skipped": "Ignorados",
         "degraded": "Cobertura reduzida",
         "threats": "Ameaças",

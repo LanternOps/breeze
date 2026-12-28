@@ -831,6 +831,12 @@
     "activeScans": "Aktive Scans",
     "allScanRequestsFailed": "Alle {{count}} Scan-Anfragen sind fehlgeschlagen",
     "cData": "C:\\\\Data\\\\",
+    "cancelTitle": "Scan auf {{device}} abbrechen?",
+    "cancelMessage": "1 Gerät: Der Scan hat noch nicht begonnen und wird nicht ausgeführt. Beginnt ihn das Gerät vorher, führt es ihn zu Ende, und Breeze weist Sie darauf hin.",
+    "keepScan": "Scan beibehalten",
+    "scanAlreadyEnded": "Der Scan ist bereits beendet.",
+    "scanOfSweep": "Dieser Scan gehört zu einem Sweep. Brechen Sie stattdessen den Sweep ab.",
+    "partOfSweep": "Teil eines Sweeps",
     "customPath": "Benutzerdefinierter Pfad",
     "customScan": "Benutzerdefinierter Scan",
     "device": "Gerät",
@@ -2869,6 +2875,16 @@
       "busy_same_sweep": "Auf diesen Geräten ist noch ein identischer Sweep aktiv.",
       "rule_set_not_eligible": "Betriebssystem oder Organisation des Geräts liegen außerhalb der Reichweite des Regelsatzes."
     },
+    "cancelDialog": {
+      "title_one": "Diesen Sweep auf {{count}} Gerät abbrechen?",
+      "title_other": "Diesen Sweep auf {{count}} Geräten abbrechen?",
+      "titleMany_one": "{{count}} Sweep abbrechen?",
+      "titleMany_other": "{{count}} Sweeps abbrechen?",
+      "message": "Geräte, die noch warten, werden nicht geprüft. Ein Gerät, das seinen Scan bereits erhalten hat, führt ihn zu Ende und meldet weiterhin, was es findet. Ein abgebrochener Sweep kann nicht fortgesetzt werden.",
+      "confirm": "Sweep abbrechen",
+      "confirmMany": "Alle Sweeps abbrechen",
+      "keep": "Weiterlaufen lassen"
+    },
     "dialog": {
       "title": "Geräte auf IOC-Treffer prüfen",
       "ruleSets": "Regelsätze: {{names}}",
@@ -2935,6 +2951,7 @@
     },
     "panel": {
       "empty": "Noch keine IOC-Sweeps. Starten Sie einen über einen Regelsatz für Erkennungsregeln.",
+      "loadFailed": "Die Sweeps konnten nicht geladen werden",
       "refreshFailed": "Die Liste konnte nicht aktualisiert werden. Die Anzeige ist möglicherweise veraltet.",
       "allSweeps": "Alle Sweeps",
       "openGroup": "Gruppe öffnen",
@@ -2948,6 +2965,7 @@
         "ruleSets": "Regelsätze",
         "origin": "Gestartet über",
         "progress": "Fortschritt",
+        "actions": "Aktionen",
         "skipped": "Übersprungen",
         "degraded": "Eingeschränkt",
         "threats": "Bedrohungen",

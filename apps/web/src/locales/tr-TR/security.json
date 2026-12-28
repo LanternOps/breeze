@@ -831,6 +831,12 @@
     "activeScans": "Aktif taramalar",
     "allScanRequestsFailed": "Tüm {{count}} tarama istekleri başarısız oldu",
     "cData": "C:\\\\Data\\\\",
+    "cancelTitle": "{{device}} üzerindeki tarama iptal edilsin mi?",
+    "cancelMessage": "1 cihaz: tarama henüz başlamadı ve çalıştırılmayacak. Cihaz taramayı daha önce başlatırsa tamamlar ve Breeze bunu size bildirir.",
+    "keepScan": "Taramayı sürdür",
+    "scanAlreadyEnded": "Tarama zaten sona erdi.",
+    "scanOfSweep": "Bu tarama bir toplu taramanın parçası. Bunun yerine toplu taramayı iptal edin.",
+    "partOfSweep": "Toplu taramanın parçası",
     "customPath": "Özel yol",
     "customScan": "Özel tarama",
     "device": "Cihaz",
@@ -2869,6 +2875,16 @@
       "busy_same_sweep": "Bu cihazlarda aynı toplu tarama hâlâ etkin.",
       "rule_set_not_eligible": "Cihazın işletim sistemi veya kuruluşu kural kümesinin kapsamı dışında."
     },
+    "cancelDialog": {
+      "title_one": "Bu toplu tarama {{count}} cihazda iptal edilsin mi?",
+      "title_other": "Bu toplu tarama {{count}} cihazda iptal edilsin mi?",
+      "titleMany_one": "{{count}} toplu tarama iptal edilsin mi?",
+      "titleMany_other": "{{count}} toplu tarama iptal edilsin mi?",
+      "message": "Hâlâ bekleyen cihazlar taranmaz. Taramasını zaten almış olan bir cihaz taramayı tamamlar ve bulduklarını yine bildirir. İptal edilen bir toplu tarama sürdürülemez.",
+      "confirm": "Toplu taramayı iptal et",
+      "confirmMany": "Tüm toplu taramaları iptal et",
+      "keep": "Çalışmaya devam etsin"
+    },
     "dialog": {
       "title": "Cihazlarda IOC eşleşmesi tara",
       "ruleSets": "Kural kümeleri: {{names}}",
@@ -2935,6 +2951,7 @@
     },
     "panel": {
       "empty": "Henüz IOC toplu taraması yok. Bir tespit kuralı kümesinden başlatın.",
+      "loadFailed": "Toplu taramalar yüklenemedi",
       "refreshFailed": "Liste yenilenemedi. Gördükleriniz güncel olmayabilir.",
       "allSweeps": "Tüm toplu taramalar",
       "openGroup": "Grubu aç",
@@ -2948,6 +2965,7 @@
         "ruleSets": "Kural kümeleri",
         "origin": "Başlatıldığı yer",
         "progress": "İlerleme",
+        "actions": "İşlemler",
         "skipped": "Atlananlar",
         "degraded": "Sınırlı kapsam",
         "threats": "Tehditler",
