@@ -7,7 +7,7 @@ vi.mock('../../stores/auth', () => ({ fetchWithAuth: fetchMock }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
 import RunReport from './RunReport';
-import { importRun, json } from './testFixtures';
+import { ORG_A, counters, importRun, json } from './testFixtures';
 
 const issue = (id: string, kind = 'failed') => ({ id, kind, code: null, sourceTicketKey: id, sourceTicketNumber: id, count: 1 });
 const report = () => render(<RunReport run={importRun()} nameOfOrg={() => 'Acme'} />);
@@ -54,4 +54,12 @@ describe('RunReport — the issues cannot be read', () => {
     expect(screen.queryByTestId('ticket-import-issue-i-late')).toBeNull();
     expect(screen.getByTestId('ticket-import-issue-i-row')).toBeInTheDocument();
   });
+});
+
+it('names the organization of new contacts as a link to its record', () => {
+  fetchMock.mockImplementation(async () => json(200, { data: [], next: null }));
+  const c = counters();
+  render(<RunReport run={importRun({ counters: { ...c, predicted: { ...c.predicted, contactsToCreate: { [ORG_A]: 3 } } } })} nameOfOrg={() => 'Acme'} />);
+  expect(screen.getByTestId(`ticket-import-report-contacts-org-${ORG_A}`)).toHaveTextContent('Acme: 3 contacts');
+  expect(screen.getByRole('link', { name: 'Acme' })).toHaveAttribute('href', `/organizations/${ORG_A}`);
 });

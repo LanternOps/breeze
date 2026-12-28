@@ -3766,7 +3766,6 @@
   "tickets.inboundReviewQueue.createTicket",
   "tickets.slaTimers.firstResponse",
   "tickets.slaTimers.state.notMet",
-  "tickets.ticketArchivedList.status.on_hold",
   "tickets.ticketComposer.addInternalNote",
   "tickets.ticketComposer.internalNote",
   "tickets.ticketComposer.sendReply",

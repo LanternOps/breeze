@@ -37,6 +37,8 @@ const jsonResponse = (payload: unknown, ok = true, status = ok ? 200 : 500): Res
 describe('OrgSitesTab', () => {
   beforeEach(() => {
     fetchMock.mockReset();
+    window.location.hash = '';
+    window.localStorage.clear();
     granted.clear();
     granted.add('sites:write');
     // The switcher points at a DIFFERENT org than the record — every request
@@ -69,8 +71,8 @@ describe('OrgSitesTab', () => {
     render(<OrgSitesTab orgId={orgId} orgName="Acme Dental" />);
     const link = (await screen.findAllByRole('link', { name: /^1 removed/ }))[0]!;
     expect(link.getAttribute('href')).toMatch(/^\/devices#.*removed=1/);
-    await user.click(screen.getByTestId(`site-${id}-menu`));
-    expect(screen.getByTestId(`site-${id}-delete`)).toHaveAttribute('aria-disabled', 'true');
+    await user.click(screen.getAllByTestId(`sites-list-menu-${id}`)[0]!);
+    expect(screen.getByTestId(`sites-list-action-delete-${id}`)).toHaveAttribute('aria-disabled', 'true');
   });
 
   it('the add flow POSTs a site scoped to the record org, then refreshes the list', async () => {
@@ -108,9 +110,9 @@ describe('OrgSitesTab', () => {
     const user = userEvent.setup();
     render(<OrgSitesTab orgId={RECORD_ORG} orgName="Acme Dental" />);
 
-    await waitFor(() => expect(screen.getByTestId('site-row-site-1')).toBeTruthy());
+    await waitFor(() => expect(screen.getByTestId('sites-list-table-row-site-1')).toBeTruthy());
     vi.mocked(navigateTo).mockClear();
-    await user.click(screen.getByTestId('site-site-1-menu'));
+    await user.click(screen.getAllByTestId('sites-list-menu-site-1')[0]!);
     await user.click(screen.getByRole('menuitem', { name: 'Edit' }));
 
     expect(navigateTo).toHaveBeenCalledWith('/settings/sites/site-1#details');
@@ -122,8 +124,8 @@ describe('OrgSitesTab', () => {
     fetchMock.mockResolvedValue(jsonResponse({ data: [SITE] }));
     render(<OrgSitesTab orgId={RECORD_ORG} orgName="Acme Dental" />);
 
-    await waitFor(() => expect(screen.getByTestId('site-row-site-1')).toBeTruthy());
-    expect(screen.queryByTestId('site-site-1-menu')).toBeNull();
+    await waitFor(() => expect(screen.getByTestId('sites-list-table-row-site-1')).toBeTruthy());
+    expect(screen.queryByTestId('sites-list-menu-site-1')).toBeNull();
     expect(screen.queryByRole('menuitem', { name: 'Edit' })).toBeNull();
   });
 
@@ -134,24 +136,21 @@ describe('OrgSitesTab', () => {
     const onSitesChanged = vi.fn();
     render(<OrgSitesTab orgId={RECORD_ORG} orgName="Acme Dental" onSitesChanged={onSitesChanged} />);
 
-    await waitFor(() => expect(screen.getByTestId('site-row-site-1')).toBeTruthy());
-    await user.click(screen.getByTestId('site-site-1-menu'));
+    await waitFor(() => expect(screen.getByTestId('sites-list-table-row-site-1')).toBeTruthy());
+    await user.click(screen.getAllByTestId('sites-list-menu-site-1')[0]!);
     await user.click(screen.getByRole('menuitem', { name: 'Delete' }));
     await user.click(await screen.findByTestId('site-delete-confirm'));
     await waitFor(() => expect(onSitesChanged).toHaveBeenCalledTimes(1));
   });
 
-  it('a row click and the row\'s "Open" both open the site page (#9022)', async () => {
+  it('the row\'s "Open" opens the site page (#9022)', async () => {
     fetchMock.mockResolvedValue(jsonResponse({ data: [SITE] }));
     const user = userEvent.setup();
     render(<OrgSitesTab orgId={RECORD_ORG} orgName="Acme Dental" />);
 
-    await waitFor(() => expect(screen.getByTestId('site-row-site-1')).toBeTruthy());
-    await user.click(screen.getByTestId('site-row-site-1'));
-    expect(navigateTo).toHaveBeenLastCalledWith('/settings/sites/site-1');
-
+    await waitFor(() => expect(screen.getByTestId('sites-list-table-row-site-1')).toBeTruthy());
     vi.mocked(navigateTo).mockClear();
-    await user.click(screen.getAllByRole('button', { name: 'Open Downtown Office' })[0]);
+    await user.click(screen.getAllByTestId('sites-list-inline-open-site-1')[0]!);
     expect(navigateTo).toHaveBeenCalledTimes(1);
     expect(navigateTo).toHaveBeenCalledWith('/settings/sites/site-1');
   });

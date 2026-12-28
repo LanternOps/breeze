@@ -7551,11 +7551,41 @@
       "survivorPlaceholder": "Hayatta kalan bir kuruluş seçin...",
       "noEligibleSurvivors": "Birleştirilebilecek uygun kuruluş yok.",
       "previewLoading": "Neyin taşınacağı hesaplanıyor...",
-      "totalMovableRows": "{{count}} satır taşınacak",
-      "tablesHeading": "Etkilenen tablolar",
-      "tableRowSummary": "{{table}}: {{loserRows}} satır, {{wouldDrop}} satır bırakılacak",
+      "totalMovableRows": "{{count}} kayıt taşınacak",
+      "tablesHeading": "Bu kuruluşun kayıtları",
+      "tableRowSummary": "{{group}}: {{outcome}}",
+      "outcome": {
+        "moves_one": "{{records}} kayıt taşınacak",
+        "moves_other": "{{records}} kayıt taşınacak",
+        "movesNotAll_one": "{{records}} kayıt taşınacak ama korunmayacak",
+        "movesNotAll_other": "{{records}} kayıt taşınacak, bunlardan korunmayacak olan: {{notKept}}",
+        "stays_one": "{{records}} kayıt eski kuruluşta kalacak",
+        "stays_other": "{{records}} kayıt eski kuruluşta kalacak",
+        "deleted_one": "{{records}} kayıt kalıcı olarak silinecek",
+        "deleted_other": "{{records}} kayıt kalıcı olarak silinecek"
+      },
+      "groups": {
+        "devices": "Cihazlar",
+        "sites": "Siteler",
+        "people": "Kişiler, kullanıcılar ve erişim",
+        "tickets": "Biletler ve hizmet",
+        "assets": "Manuel varlıklar ve zimmetler",
+        "billing": "Faturalama ve sözleşmeler",
+        "documents": "Belgeler ve raporlar",
+        "settings": "Özel alanlar, değişkenler ve kayıtlı filtreler",
+        "monitoring": "Uyarılar ve izleme",
+        "network": "Ağ",
+        "software": "Yazılım ve yamalar",
+        "automation": "Betikler, politikalar ve otomasyonlar",
+        "backups": "Yedekler",
+        "security": "Güvenlik",
+        "integrations": "Entegrasyonlar",
+        "ai": "Yapay zekâ",
+        "audit": "Denetim geçmişi",
+        "other": "Diğer kayıtlar"
+      },
       "warningsHeading": "Uyarılar",
-      "tooLarge": "Bu birleştirme, otomatik olarak çalıştırılamayacak kadar çok satır taşır. Manuel bir birleştirme planlamak için destek ekibiyle iletişime geçin.",
+      "tooLarge": "Bu birleştirme, otomatik olarak çalıştırılamayacak kadar çok kayıt taşır. Manuel bir birleştirme planlamak için destek ekibiyle iletişime geçin.",
       "confirmLabel": "Onaylamak için \"{{name}}\" yazın",
       "cancel": "İptal",
       "confirmButton": "Kuruluşu birleştir",
@@ -7563,7 +7593,7 @@
       "progressTitle": "Birleştirme devam ediyor",
       "progressDescription": "Bu işlem birkaç dakika sürebilir.",
       "doneTitle": "Birleştirme tamamlandı",
-      "resultSummary": "{{moved}} satır taşındı, {{dropped}} satır bırakıldı",
+      "resultSummary": "Taşınan kayıtlar: {{moved}}. Korunmayanlar: {{dropped}}.",
       "close": "Kapat",
       "failedTitle": "Birleştirme başarısız oldu",
       "retry": "Birleştirmeyi yeniden dene",
@@ -7659,7 +7689,8 @@
       "devices": "Cihazlar"
     },
     "details": {
-      "title": "Site Bilgileri"
+      "title": "Site Bilgileri",
+      "readOnly": "Bu siteyi görüntüleyebilirsiniz ancak değiştiremezsiniz."
     },
     "address": {
       "title": "Adres"
@@ -7792,8 +7823,8 @@
   },
   "siteList": {
     "title": "Siteler",
-    "count": "{{filtered}} / {{total}} site",
-    "searchPlaceholder": "Sitelerde ara",
+    "searchPlaceholder": "Ad, adres veya kişi ara",
+    "searchWithOrganization": "Ad, kuruluş, adres veya kişi ara",
     "removedDevices_one": "{{count}} çıkarılan",
     "removedDevices_other": "{{count}} çıkarılan",
     "viewRemovedDevicesAt": "{{name}} sitesindeki çıkarılan cihazları göster",
@@ -7801,11 +7832,7 @@
     "deleteBlockedByRemoved_other": "{{count}} çıkarılan cihaz hâlâ bu siteye ait. Önce onları kalıcı olarak silin.",
     "actions": {
       "add": "Site ekle",
-      "open": "Aç",
-      "openSite": "{{name}} aç",
-      "rowMenu": "{{name}} için eylemler",
-      "editSite": "{{name}} düzenle",
-      "deleteSite": "{{name}} sil"
+      "open": "Aç"
     },
     "columns": {
       "timezone": "Saat Dilimi",
@@ -8472,6 +8499,7 @@
     "description": "Ekibinizin bu müşteride ulaştığı kişiler. Bir kişi tek bir siteye bağlanabilir ya da kuruluşun tamamı için geçerli olabilir.",
     "organizationLevel": "Kuruluş",
     "unknownSite": "Site kullanılamıyor",
+    "objectPlural": "kişiler",
     "empty": "Henüz kişi yok. Bir tane ekleyin ya da önceki aracınızdan bir CSV içe aktarın.",
     "loading": "Kişiler yükleniyor…",
     "deleteTitle": "Kişi silinsin mi?",
