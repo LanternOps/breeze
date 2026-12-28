@@ -50,6 +50,7 @@ import {
   type MonitorObservation,
 } from './monitors/episodeService';
 import { fireEscalationLatch } from './monitors/escalationLatch';
+import { hasOwnEvaluationPass } from './monitors/monitorEvaluationPass';
 import { isSubjectMonitorKind } from './monitors/subjectMonitorKinds';
 import { evaluateSubjectAlerts } from './alertSubjects';
 import { isDeviceEligibleForAlertEvaluation } from './alertSweepEligibility';
@@ -1359,19 +1360,21 @@ type DeviceEvaluationMode =
  * What one pass does with one applicable rule. `count_only` skips the
  * evaluation but still counts the monitor as evaluated: the per-device sweep
  * does that for the kinds another pass owns, or its detach scan would close
- * their open episode as `monitor_detached` every minute.
+ * their open episode as `monitor_detached` every minute. Which kinds those are
+ * comes from `monitorEvaluationPass.ts`, shared with the stale-alert marker
+ * (#13532). Exported for the test that checks both for every kind.
  */
 type RuleDisposition = 'evaluate' | 'count_only' | 'skip';
 
-function ruleDisposition(
+export function ruleDisposition(
   mode: DeviceEvaluationMode,
-  rule: RuleWithTemplate['rule'],
-  monitor: RuleWithTemplate['monitor'],
+  rule: Pick<RuleWithTemplate['rule'], 'managedByMonitorId'>,
+  monitor: Pick<NonNullable<RuleWithTemplate['monitor']>, 'kind'> | null,
 ): RuleDisposition {
   const kind = monitor?.kind;
   switch (mode.kind) {
     case 'device_sweep':
-      return kind === 'network_check' || kind === 'disk_runway' ? 'count_only' : 'evaluate';
+      return hasOwnEvaluationPass(kind) ? 'count_only' : 'evaluate';
     case 'network_check':
       return kind === 'network_check' && !!rule.managedByMonitorId && mode.monitorIds.has(rule.managedByMonitorId)
         ? 'evaluate'
