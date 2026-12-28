@@ -360,8 +360,8 @@ importers:
         specifier: ^4.1.11
         version: 4.1.11(vitest@4.1.12)
       cron-parser:
-        specifier: 5.10.1
-        version: 5.10.1
+        specifier: 5.12.0
+        version: 5.12.0
       dotenv:
         specifier: ^18.0.10
         version: 18.0.10
@@ -7509,8 +7509,8 @@ packages:
     resolution: {integrity: sha512-IBWsY8xznyQrcHn8h4bC8/4ErNke5elzgG8GcqF4RFPw6aHkWWRc7Tgw6upjaTX/CT/yQgqYENkxYsTYN+hW2g==}
     engines: {node: '>=18'}
 
-  cron-parser@5.10.1:
-    resolution: {integrity: sha512-pKRrRagItwk9rGIStcUyMxFX34x56zoX3KDf9HJ4ttwkXIK1qxK63EvXvEDmlxI9AdPJ+Y7TEKRftRlW5eSS7A==}
+  cron-parser@5.12.0:
+    resolution: {integrity: sha512-yDoIDkBWB+pzzd556dl91UxHK+nTZN5HU7a6IONqIP9Ai3YiOuP/FshROunHxE1ty3T4lbFY4Twewr2wANi4xQ==}
     engines: {node: '>=18'}
 
   cross-env@10.1.0:
@@ -19120,7 +19120,7 @@ snapshots:
 
   bullmq@5.81.2(patch_hash=a58b486c85be4743d665562572420aad34ad93da448857595c80fd225d6de603):
     dependencies:
-      cron-parser: 5.10.1
+      cron-parser: 5.12.0
       ioredis: 5.11.1
       msgpackr: 2.0.4
       node-abort-controller: 3.1.1
@@ -19460,7 +19460,7 @@ snapshots:
       crc-32: 1.2.2
       readable-stream: 4.7.0
 
-  cron-parser@5.10.1:
+  cron-parser@5.12.0:
     dependencies:
       luxon: 3.7.2
 
