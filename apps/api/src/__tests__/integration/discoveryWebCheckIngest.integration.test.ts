@@ -38,9 +38,13 @@ async function seed(methods: readonly Methods[number][] = PORT_SCAN) {
 type Fixture = Awaited<ReturnType<typeof seed>>;
 
 /** One scan of the profile, delivered the way the queue delivers it. `host` overrides the one host it saw. */
-async function scan(f: Fixture, host: Record<string, unknown>, others: Array<Record<string, unknown>> = []) {
+async function scan(f: Fixture, host: Record<string, unknown>, others: Array<Record<string, unknown>> = [], sentMethods?: Methods) {
   const [job] = await sys(() => db.insert(discoveryJobs).values({
     profileId: f.profileId, orgId: f.orgId, siteId: f.siteId, status: 'running',
+    ...(sentMethods ? { networkDispatch: {
+      version: 1, mode: 'unrestricted', agentId: 'agent-1', deviceId: 'device-1', allowedNetworkIds: [], allowedGatewayIds: [],
+      decidedAt: new Date().toISOString(), methods: sentMethods,
+    } } : {}),
   }).returning({ id: discoveryJobs.id }));
   await sys(() => db.update(networkBaselines).set({ lastScanJobId: job!.id }).where(eq(networkBaselines.id, f.baselineId)));
   const queued = JSON.parse(JSON.stringify(discoveryQueueJobDataSchema.parse({
@@ -116,18 +120,36 @@ describe('a scan without port scanning (real DB)', () => {
     expect(row!.hostname).toBe('renamed');
   });
 
-  // An ARP or SNMP host that does not answer the ping is not port scanned, though the methods include it.
-  it('keeps the ports of a host the port scan left out', async () => {
-    const f = await seed(['arp', 'ping', 'port_scan']);
+  const WINDOWS = { ip: '10.1.0.6', assetType: 'workstation', methods: ['ping', 'port_scan'], openPorts: [
+    { port: 135, service: 'msrpc' }, { port: 445, service: 'microsoft-ds' }, // no port a web check asks
+  ] };
+
+  it('null keeps the ports although ports were scanned: beside a complete list, and when every host has null', async () => {
+    const f = await seed();
     await scan(f, { openPorts: PORTS });
-    await scan(f, { methods: ['arp'] }, [{ ip: '10.1.0.6', assetType: 'unknown', methods: ['ping'], openPorts: [] }]);
+    await scan(f, { openPorts: null }, [WINDOWS]);
+    expect(await storedPorts(f)).toEqual(PORTS);
+    await scan(f, { openPorts: null }, [{ ...WINDOWS, openPorts: null }]);
     expect(await storedPorts(f)).toEqual(PORTS);
   });
 
-  it('an older agent\'s answer without ports clears them as before, whichever way it found the host', async () => {
-    const f = await seed(['arp', 'ping', 'port_scan']);
+  it('a missing key is an older agent\'s "nothing open" after a port scan: beside a complete list, and in every host', async () => {
+    const { openPorts: _none, ...older } = WINDOWS;
+    for (const other of [WINDOWS, older]) {
+      const f = await seed();
+      await scan(f, { openPorts: PORTS });
+      await scan(f, {}, [other]);
+      expect(await storedPorts(f)).toBeNull();
+    }
+  });
+
+  it('uses the methods sent with the scan when the profile was edited since', async () => {
+    const f = await seed();
     await scan(f, { openPorts: PORTS });
-    await scan(f, { methods: ['arp'] }, [{ ip: '10.1.0.6', assetType: 'unknown', methods: ['ping', 'port_scan'], openPorts: [{ port: 22, service: 'ssh' }] }]);
+    await scan(f, {}, [], ['ping']); // the profile now scans ports, this scan did not
+    expect(await storedPorts(f)).toEqual(PORTS);
+    await setMethods(f, ['ping']);
+    await scan(f, {}, [], ['ping', 'port_scan']);
     expect(await storedPorts(f)).toBeNull();
   });
 
@@ -206,11 +228,42 @@ describe('a partial port list (real DB)', () => {
     expect(await storedPorts(f)).toEqual([]);
   });
 
-  it('keeps one entry per port and no stored port outside the port range, so the row stays bounded', async () => {
+  /** Puts a value in the row that the schema would no longer let through. */
+  const setStored = (f: Fixture, value: unknown) =>
+    sys(() => db.update(discoveredAssets).set({ openPorts: value }).where(eq(discoveredAssets.orgId, f.orgId)));
+
+  it('skips stored entries that are not a port, without losing the scan', async () => {
     const f = await seed();
-    await scan(f, { openPorts: [...STORED, { port: 99999999999, service: 'x' }] });
-    for (let i = 0; i < 3; i++) await scan(f, { openPortsPartial: true, openPorts: [STORED[1]] });
-    expect(await storedPorts(f)).toEqual(STORED);
+    await scan(f, { openPorts: [] });
+    await setStored(f, [
+      ...STORED, { port: 'http', service: 'x' }, { port: '81', service: 'x' }, { port: null }, { service: 'x' }, { port: 80.5 },
+      { port: 0 }, { port: 65536 }, { port: 1e30 }, 'text', 7, null, [1],
+      { port: 443, service: 'older duplicate' },
+    ]);
+    await scan(f, { hostname: 'renamed', openPortsPartial: true, openPorts: [{ port: 8443, service: 'https-alt' }] });
+    expect(await storedPorts(f)).toEqual([...STORED, { port: 8443, service: 'https-alt' }]);
+    await setStored(f, { not: 'a list' });
+    await scan(f, { openPortsPartial: true, openPorts: [STORED[0]] });
+    expect(await storedPorts(f)).toEqual([STORED[0]]);
+  });
+
+  it('never holds more entries than there are ports', async () => {
+    const f = await seed();
+    await scan(f, { openPorts: [] });
+    await setStored(f, Array.from({ length: 70_000 }, (_, i) => ({ port: i, service: 'x' })));
+    await scan(f, { openPortsPartial: true, openPorts: [STORED[1], STORED[1], { port: 70_000, service: 'x' }] });
+    const stored = await storedPorts(f) as Array<{ port: number }>;
+    expect(stored).toHaveLength(65_535);
+    expect(new Set(stored.map((p) => p.port)).size).toBe(65_535);
+    expect(stored[442]).toEqual(STORED[1]);
+  });
+
+  it('stores one entry per port on the replace path too', async () => {
+    const f = await seed();
+    for (let i = 0; i < 2; i++) { // insert, then update
+      await scan(f, { openPorts: [{ port: 443, service: 'x' }, STORED[1], { port: 443, service: 'y' }] });
+      expect(await storedPorts(f)).toEqual([STORED[1]]);
+    }
   });
 
   it('raises no event', async () => {
@@ -219,6 +272,83 @@ describe('a partial port list (real DB)', () => {
     const before = await events(f);
     await scan(f, { openPortsPartial: true, openPorts: [{ port: 10000, service: 'webmin', web: LATER }] });
     expect(await events(f)).toEqual(before);
+  });
+});
+
+describe('an address that belongs to another device now (real DB)', () => {
+  const PORTS = [{ port: 443, service: 'https', web: HTTPS }];
+  const OTHER = { mac: 'aa:bb:cc:00:00:99' };
+  const PARTIAL = { openPortsPartial: true, openPorts: [{ port: 22, service: 'ssh' }] };
+
+  const changedPorts = (f: Fixture) => sys(() => db.select({ state: networkChangeEvents.currentState }).from(networkChangeEvents)
+    .where(and(eq(networkChangeEvents.orgId, f.orgId), eq(networkChangeEvents.eventType, 'device_changed'))));
+
+  it.each([
+    ['a partial list', PARTIAL, PARTIAL.openPorts],
+    ['null', { openPorts: null }, null],
+    ['a partial list without a port', { openPortsPartial: true, openPorts: [] }, null],
+  ])('%s takes nothing over from the earlier device, and the event does not list its ports', async (_name, host, expected) => {
+    const f = await seed();
+    await scan(f, { openPorts: PORTS });
+    await scan(f, { ...host, ...OTHER });
+    expect(await storedPorts(f)).toEqual(expected);
+    const changed = await changedPorts(f);
+    expect(changed).toHaveLength(1);
+    expect((changed[0]!.state as { openPorts: unknown }).openPorts).toEqual(expected ?? []);
+  });
+
+  it('a scan without port scanning takes nothing over either', async () => {
+    const f = await seed(['ping']);
+    await scan(f, { openPorts: PORTS });
+    await scan(f, OTHER);
+    expect(await storedPorts(f)).toBeNull();
+  });
+
+  it.each([['the incoming', undefined, 'aa:bb:cc:00:00:05'], ['the stored', 'aa:bb:cc:00:00:05', undefined]])(
+    'keeps and merges when %s MAC is unknown', async (_name, incoming, first) => {
+      for (const [host, expected] of [[{ openPorts: null }, PORTS], [PARTIAL, [...PARTIAL.openPorts, ...PORTS]]] as const) {
+        const f = await seed();
+        await scan(f, { openPorts: PORTS, mac: first });
+        await scan(f, { ...host, mac: incoming });
+        expect(await storedPorts(f)).toEqual(expected);
+      }
+    });
+
+  it('the same MAC written another way is the same device', async () => {
+    const f = await seed();
+    await scan(f, { openPorts: PORTS });
+    await scan(f, { openPorts: null, mac: 'AA-BB-CC-00-00-05' });
+    expect(await storedPorts(f)).toEqual(PORTS);
+  });
+});
+
+describe('the device type after an incomplete port list (real DB)', () => {
+  const types = async (f: Fixture) => {
+    const [row] = await sys(() => db.select({
+      type: discoveredAssets.assetType, detected: discoveredAssets.detectedAssetType, source: discoveredAssets.detectedTypeSource,
+    }).from(discoveredAssets).where(and(eq(discoveredAssets.orgId, f.orgId), sql`${discoveredAssets.ipAddress} = ${IP}`)));
+    return row!;
+  };
+  const FEWER = { openPortsPartial: true, openPorts: [{ port: 22, service: 'ssh' }] };
+
+  it.each([['a partial list', FEWER], ['null', { openPorts: null }]])('%s does not change a type an earlier scan gave', async (_name, host) => {
+    const f = await seed();
+    await scan(f, { assetType: 'server', openPorts: [{ port: 22, service: 'ssh' }, { port: 5432, service: 'postgresql' }] });
+    const before = await events(f);
+    await scan(f, { ...host, assetType: 'workstation' });
+    expect(await types(f)).toEqual({ type: 'server', detected: 'server', source: 'agent_scan' });
+    expect(await events(f)).toEqual(before);
+    await scan(f, { assetType: 'workstation', openPorts: FEWER.openPorts }); // a complete list decides again
+    expect(await types(f)).toMatchObject({ type: 'workstation', detected: 'workstation' });
+  });
+
+  it('gives an unknown type, and another device at the address, the new one', async () => {
+    const f = await seed();
+    await scan(f, { assetType: 'unknown', openPorts: [] });
+    await scan(f, { ...FEWER, assetType: 'workstation' });
+    expect(await types(f)).toEqual({ type: 'workstation', detected: 'workstation', source: 'agent_scan' });
+    await scan(f, { ...FEWER, assetType: 'printer', mac: 'aa:bb:cc:00:00:99' });
+    expect(await types(f)).toMatchObject({ type: 'printer', detected: 'printer' });
   });
 });
 

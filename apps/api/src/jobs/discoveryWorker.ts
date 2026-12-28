@@ -73,9 +73,9 @@ import { evaluateDiscoveryGate, gateProfileFromRow } from '../services/learnedNe
 import {
   explainGuardedAgent, explainNoEligibleAgent, loadEligibleGuardedAgents,
 } from '../services/learnedNetworks/eligibility';
-import { mergePartialPorts, portsNotScanned } from './discoveryPortCoverage';
+import { applyPortCoverage, portsToStore } from './discoveryPortCoverage';
 import { buildDiscoveryScanCommand, DISCOVERY_SCAN_FAMILY } from '../services/learnedNetworks/scanCommand';
-import { loadProfileForDispatch, recordDispatchAttempt } from '../services/learnedNetworks/attempt';
+import { loadProfileForDispatch, parseNetworkDispatchRecord, recordDispatchAttempt } from '../services/learnedNetworks/attempt';
 import { attemptFromRecord, verifyDiscoveryResult } from '../services/learnedNetworks/verify';
 import { CROSS_NETWORK_WINDOW_DAYS } from '../services/learnedNetworks/constants';
 import { agentNotEligibleMessage, NO_AGENT_MESSAGES } from '../services/learnedNetworks/messages';
@@ -950,6 +950,7 @@ async function decideAndRecordDispatch(
     allowedNetworkIds: [...new Set(sent.map((g) => g.networkId))],
     allowedGatewayIds: sent.map((g) => g.gatewayId),
     decidedAt: new Date().toISOString(),
+    methods: profile.methods ?? [],
   });
   if (!recorded) {
     console.log(`[DiscoveryWorker] Not sending job ${data.jobId}: it left 'scheduled' before the attempt was recorded`);
@@ -1462,7 +1463,10 @@ export async function processResults(data: ProcessResultsJobData): Promise<{
   let changeEventsCreated = 0;
   let hostErrors = 0;
 
-  const hostPortsNotScanned = portsNotScanned(profileMethods, data.hosts);
+  // The methods sent with the scan (#15481); the profile may have been edited since. A job
+  // dispatched before they were recorded falls back to the profile.
+  const dispatchRecord = parseNetworkDispatchRecord(currentJob.networkDispatch);
+  const scanMethods = (dispatchRecord !== 'invalid' && dispatchRecord?.methods) || profileMethods;
 
   for (const host of data.hosts) {
     if (!host.ip) continue;
@@ -1538,7 +1542,7 @@ export async function processResults(data: ProcessResultsJobData): Promise<{
       netbiosName: host.netbiosName ?? null,
       manufacturer: resolvedManufacturer,
       model: identity.model,
-      openPorts: hostPortsNotScanned(host) ? null : host.openPorts ?? null,
+      openPorts: portsToStore(host),
       osFingerprint: host.osFingerprint ? { os: host.osFingerprint } : null,
       snmpData: host.snmpData ?? null,
       responseTimeMs: host.responseTimeMs ?? null,
@@ -1574,9 +1578,8 @@ export async function processResults(data: ProcessResultsJobData): Promise<{
       // the first insert and by manual moves. A scan re-finding an asset that
       // was moved to a sibling site must not drag it back.
       const updateSet = buildScanUpdateSet(assetData, classification);
-      // Ports this scan did not scan keep what an earlier one found (#15481).
-      if (hostPortsNotScanned(host)) delete updateSet.openPorts;
-      else if (host.openPortsPartial && host.openPorts) updateSet.openPorts = mergePartialPorts(host.openPorts);
+      // What an earlier scan found stands where this one did not try every port (#15481).
+      applyPortCoverage(updateSet, host, scanMethods);
       // A verified guarded scan stamps the sighting with its network (#12369),
       // and counts an asset it last saw on a different network within the window.
       if (scanNetworkId) {

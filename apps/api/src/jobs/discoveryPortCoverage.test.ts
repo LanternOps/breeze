@@ -1,54 +1,60 @@
 import { describe, expect, it } from 'vitest';
-import { portsNotScanned } from './discoveryPortCoverage';
+import { portsToStore, storedPortsStand } from './discoveryPortCoverage';
+import { normalizeOpenPorts } from './queueSchemas';
 
 const SCAN = ['arp', 'ping', 'port_scan', 'snmp'];
 const web = { scheme: 'https' as const, checkedAt: '2026-12-28T10:00:00Z' };
-const pinged = { methods: ['ping'] };
-const arpOnly = { methods: ['arp'] };
-const withPorts = (openPorts: Array<{ port: number; service: string; web?: typeof web | null }>) => ({ methods: ['ping', 'port_scan'], openPorts });
-const check = (methods: string[] | null, host: Parameters<ReturnType<typeof portsNotScanned>>[0], others: Array<typeof host> = []) =>
-  portsNotScanned(methods, [host, ...others])(host);
+const ssh = { port: 22, service: 'ssh' };
 
-describe('portsNotScanned (#15481)', () => {
-  it('a host that carries ports, also [], was scanned', () => {
-    expect(check(['ping'], { ...pinged, openPorts: [] })).toBe(false);
-    expect(check(SCAN, withPorts([{ port: 22, service: 'ssh' }]))).toBe(false);
+describe('storedPortsStand (#15481)', () => {
+  it('a list that carries ports, or a complete empty one, is an answer whatever the methods say', () => {
+    for (const methods of [SCAN, ['ping'], [], null]) {
+      expect(storedPortsStand({ openPorts: [ssh] }, methods)).toBe(false);
+      expect(storedPortsStand({ openPorts: [ssh], openPortsPartial: true }, methods)).toBe(false);
+      expect(storedPortsStand({ openPorts: [] }, methods)).toBe(false);
+    }
   });
 
-  it.each([
-    ['an empty list elsewhere', { ...pinged, openPorts: [] }],
-    ['a web object elsewhere', withPorts([{ port: 443, service: 'https', web }])],
-    ['a web null elsewhere', withPorts([{ port: 80, service: 'http', web: null }])],
-  ])('a missing list means not scanned when the agent shows it sends empty ones: %s', (_name, other) => {
-    expect(check(SCAN, arpOnly, [other])).toBe(true);
-    expect(check(SCAN, pinged, [other])).toBe(true);
+  it('null, and a partial list without a port, say nothing about the ports whatever the methods say', () => {
+    for (const methods of [SCAN, ['ping'], [], null]) {
+      expect(storedPortsStand({ openPorts: null }, methods)).toBe(true);
+      expect(storedPortsStand({ openPorts: [], openPortsPartial: true }, methods)).toBe(true);
+      expect(storedPortsStand({ openPortsPartial: true }, methods)).toBe(true);
+    }
   });
 
-  it('an older agent\'s missing list is "nothing open", whichever way it found the host', () => {
-    const older = withPorts([{ port: 22, service: 'ssh' }]);
-    expect(check(SCAN, pinged, [older])).toBe(false);
-    expect(check(SCAN, arpOnly, [older, pinged])).toBe(false);
-    expect(check(SCAN, arpOnly)).toBe(false);
+  it('a missing key is an older agent: only its methods tell whether ports were scanned', () => {
+    expect(storedPortsStand({}, ['arp', 'ping'])).toBe(true);
+    expect(storedPortsStand({}, SCAN)).toBe(false);
+    expect(storedPortsStand({}, [])).toBe(false); // the agent then uses its defaults, port scan included
+    expect(storedPortsStand({}, null)).toBe(false);
+  });
+});
+
+describe('portsToStore (#15481)', () => {
+  it('gives null for no list and for a partial list without a port', () => {
+    expect([{}, { openPorts: null }, { openPorts: [], openPortsPartial: true as const }].map(portsToStore)).toEqual([null, null, null]);
+    expect(portsToStore({ openPorts: [] })).toEqual([]);
+    expect(portsToStore({ openPorts: [ssh], openPortsPartial: true })).toEqual([ssh]);
+  });
+});
+
+describe('normalizeOpenPorts (#15481)', () => {
+  it('keeps one entry per port, preferring a web server, then a checked port, then the first', () => {
+    expect(normalizeOpenPorts([
+      { port: 443, service: 'a' }, { port: 443, service: 'b', web }, { port: 443, service: 'c', web: null },
+      { port: 80, service: 'a' }, { port: 80, service: 'b', web: null },
+      { port: 22, service: 'first' }, { port: 22, service: 'second' },
+    ])).toEqual([{ port: 443, service: 'b', web }, { port: 80, service: 'b', web: null }, { port: 22, service: 'first' }]);
   });
 
-  it('a partial list without a port says nothing about the stored ones; with ports it does', () => {
-    expect(check(SCAN, { ...pinged, openPortsPartial: true })).toBe(true);
-    expect(check(SCAN, { ...pinged, openPorts: [], openPortsPartial: true })).toBe(true);
-    expect(check(SCAN, { ...withPorts([{ port: 22, service: 'ssh' }]), openPortsPartial: true })).toBe(false);
+  it('treats a dropped web value like a missing one', () => {
+    expect(normalizeOpenPorts([{ port: 443, service: 'a', web: undefined }, { port: 443, service: 'b', web }]))
+      .toEqual([{ port: 443, service: 'b', web }]);
   });
 
-  it('an agent that sends a partial list also sends empty ones, so a missing list elsewhere means not scanned', () => {
-    expect(check(SCAN, pinged, [{ ...withPorts([{ port: 22, service: 'ssh' }]), openPortsPartial: true }])).toBe(true);
-  });
-
-  it('an explicit null means not scanned', () => {
-    expect(check(SCAN, { ...pinged, openPorts: null })).toBe(true);
-  });
-
-  it('reads the methods: left out, included, empty (agent defaults) and unknown', () => {
-    expect(check(['arp', 'ping'], pinged)).toBe(true);
-    expect(check(SCAN, pinged)).toBe(false);
-    expect(check([], pinged)).toBe(false);
-    expect(check(null, pinged)).toBe(false);
+  it('drops what is not a port number', () => {
+    expect(normalizeOpenPorts([{ port: 0, service: 'x' }, { port: 65536, service: 'x' }, { port: 65535, service: 'x' }, { port: 1, service: 'x' }])
+      .map((p) => p.port)).toEqual([65535, 1]);
   });
 });

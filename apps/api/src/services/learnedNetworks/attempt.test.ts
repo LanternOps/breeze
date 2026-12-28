@@ -23,6 +23,11 @@ describe('parseNetworkDispatchRecord (E9)', () => {
     expect(parseNetworkDispatchRecord(unrestricted)).toEqual(unrestricted);
   });
 
+  it('carries the methods that were sent; a record without them, or with unreadable ones, stays valid', () => {
+    expect(parseNetworkDispatchRecord({ ...record, methods: ['ping'] })).toEqual({ ...record, methods: ['ping'] });
+    expect(parseNetworkDispatchRecord({ ...record, methods: 7 })).toEqual(record);
+  });
+
   it('marks any other shape invalid', () => {
     const { mode: _mode, ...noMode } = record;
     for (const bad of [{ ...record, version: 2 }, noMode, { ...record, allowedGatewayIds: 'g-1' },

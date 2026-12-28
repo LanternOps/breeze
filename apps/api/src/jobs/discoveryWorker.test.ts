@@ -54,6 +54,8 @@ vi.mock('../db/schema', () => ({
     orgId: 'discoveredAssets.orgId',
     siteId: 'discoveredAssets.siteId',
     ipAddress: 'discoveredAssets.ipAddress',
+    macAddress: 'discoveredAssets.macAddress',
+    openPorts: 'discoveredAssets.openPorts',
     linkedDeviceId: 'discoveredAssets.linkedDeviceId',
     linkSource: 'discoveredAssets.linkSource',
     typeSource: 'discoveredAssets.typeSource',
@@ -514,6 +516,7 @@ describe('processResults — type_source', () => {
     ['no methods (the agent uses its defaults)', [], undefined, null],
     ['a profile that is gone', null, undefined, null],
     ['an answer that carries ports after all', ['ping'], [], []],
+    ['null in the answer', ['ping', 'port_scan'], null, 'kept'],
   ])('stored open ports after %s', async (_name, methods, openPorts, expected) => {
     selectQueue = [
       [{ status: 'running', orgId: 'org-1', siteId: 'site-1', profileId: 'profile-1' }], // job row
@@ -524,13 +527,58 @@ describe('processResults — type_source', () => {
     ];
 
     await processResults({
-      ...makeData([{ ip: '192.168.1.50', assetType: 'workstation', methods: ['ping'], ...(openPorts ? { openPorts } : {}) }]),
+      ...makeData([{ ip: '192.168.1.50', assetType: 'workstation', methods: ['ping'], ...(openPorts !== undefined ? { openPorts } : {}) }]),
       profileId: 'profile-1',
     });
 
     expect(capturedUpdateSet).not.toBeNull();
     if (expected === 'kept') expect(capturedUpdateSet).not.toHaveProperty('openPorts');
     else expect(capturedUpdateSet).toHaveProperty('openPorts', expected);
+  });
+
+  it('reads whether ports were scanned from the methods sent with the scan, not from the profile as it is now', async () => {
+    for (const [sent, now, expected] of [[['ping'], ['ping', 'port_scan'], 'kept'], [['ping', 'port_scan'], ['ping'], null]] as const) {
+      capturedUpdateSet = null;
+      selectCallIndex = 0;
+      selectQueue = [
+        [{ status: 'running', orgId: 'org-1', siteId: 'site-1', profileId: 'profile-1', networkDispatch: {
+          version: 1, mode: 'unrestricted', agentId: 'a', deviceId: 'd', allowedNetworkIds: [], allowedGatewayIds: [], decidedAt: 'x', methods: sent,
+        } }],
+        [{ id: 'profile-1', subnets: [], methods: now }],
+        [{ partnerId: null }], [], [], [{ id: 'baseline-1' }],
+        [{ id: 'asset-1', typeSource: 'auto', detectedTypeSource: null }],
+        [{ linkedDeviceId: null }],
+      ];
+      await processResults({ ...makeData([{ ip: '192.168.1.50', assetType: 'workstation', methods: ['ping'] }]), profileId: 'profile-1' });
+      if (expected === 'kept') expect(capturedUpdateSet).not.toHaveProperty('openPorts');
+      else expect(capturedUpdateSet).toHaveProperty('openPorts', expected);
+    }
+  });
+
+  it('merges a partial list into the stored ports and holds the stored scan type; a complete list does neither', async () => {
+    const run = async (extra: Partial<DiscoveredHostResult>) => {
+      capturedUpdateSet = null;
+      selectCallIndex = 0;
+      selectQueue = [
+        ...baseSelectQueue(),
+        [{ id: 'asset-1', typeSource: 'auto', detectedTypeSource: null }],
+        [{ linkedDeviceId: null }],
+      ];
+      await processResults(makeData([{
+        ip: '192.168.1.50', assetType: 'workstation', methods: ['port_scan'], openPorts: [{ port: 22, service: 'ssh' }], ...extra,
+      }]));
+      return capturedUpdateSet!;
+    };
+
+    const partial = await run({ openPortsPartial: true });
+    const merge = renderSqlQuery(partial.openPorts);
+    expect(merge.params).toContain('discoveredAssets.openPorts'); // reads the stored list
+    expect(merge.params).toContain(JSON.stringify([{ port: 22, service: 'ssh' }]));
+    expect(renderSqlQuery(partial.assetType).sql).not.toBe(ASSET_TYPE_CASE_SQL);
+
+    const complete = await run({});
+    expect(complete.openPorts).toEqual([{ port: 22, service: 'ssh' }]);
+    expect(renderSqlQuery(complete.assetType).sql).toBe(ASSET_TYPE_CASE_SQL);
   });
 
   it('does not mark topology identity dirty when a scan only refreshes existing assets', async () => {

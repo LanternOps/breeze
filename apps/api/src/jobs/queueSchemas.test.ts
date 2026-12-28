@@ -12,6 +12,8 @@ import {
   scriptReviewQueueJobDataSchema,
   scriptVerifyQueueJobDataSchema,
 } from './queueSchemas';
+import { commandResultSchema } from '../routes/agents/schemas';
+import { normalizeDiscoveryHosts } from '../services/commandResultHandlers';
 
 describe('desktopSessionFinalizationJobDataSchema', () => {
   const valid = {
@@ -781,6 +783,34 @@ describe('discovery process-results web check (#15481)', () => {
     const longest = { scheme: 'https', tls: 'untrusted', checkedAt };
     const stored = JSON.stringify(parsePort({ port: 65535, service: '', web: longest }));
     expect(stored.length - JSON.stringify({ port: 65535, service: '' }).length).toBeLessThanOrEqual(128);
+  });
+
+  it('keeps null, [] and a missing openPorts apart through a transport, the queue and JSON', () => {
+    const host = { ip: '10.0.0.5', assetType: 'unknown', methods: ['ping'] };
+    const upload = commandResultSchema.parse(JSON.parse(JSON.stringify({
+      status: 'completed', result: { jobId: 'job-1', hosts: [{ ...host, openPorts: null }, { ...host, openPorts: [] }, host] },
+    })));
+    const queued = discoveryQueueJobDataSchema.parse({
+      type: 'process-results', jobId: 'job-1', orgId: 'o', siteId: 's', hostsScanned: 3, hostsDiscovered: 3,
+      hosts: normalizeDiscoveryHosts((upload.result as { hosts: never[] }).hosts),
+    });
+    const dequeued = discoveryQueueJobDataSchema.parse(JSON.parse(JSON.stringify(queued)));
+    if (dequeued.type !== 'process-results') throw new Error('unexpected job type');
+    expect(dequeued.hosts.map((h) => ('openPorts' in h ? h.openPorts : 'absent'))).toEqual([null, [], 'absent']);
+  });
+
+  it('keeps one entry per port and the first 64 characters of a service', () => {
+    const web = { scheme: 'http', checkedAt };
+    const parsed = discoveryQueueJobDataSchema.parse({
+      type: 'process-results', jobId: 'job-1', orgId: 'o', siteId: 's', hostsScanned: 1, hostsDiscovered: 1,
+      hosts: [{ ip: '10.0.0.5', assetType: 'unknown', methods: ['port_scan'], openPorts: [
+        { port: 80, service: 'x'.repeat(5000) }, { port: 80, service: 'http', web }, { port: 81, service: '\u{1F5A8}'.repeat(100) },
+      ] }],
+    });
+    if (parsed.type !== 'process-results') throw new Error('unexpected job type');
+    // Whole characters: half of a surrogate pair is not valid in jsonb.
+    expect(parsed.hosts[0]!.openPorts).toEqual([{ port: 80, service: 'http', web }, { port: 81, service: '\u{1F5A8}'.repeat(64) }]);
+    expect(parsePort({ port: 80, service: 'x'.repeat(5000) }).service).toBe('x'.repeat(64));
   });
 
   it('accepts openPortsPartial only as the literal true', () => {

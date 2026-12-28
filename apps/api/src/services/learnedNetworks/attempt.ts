@@ -15,6 +15,7 @@ import { DISCOVERY_SCAN_FAMILY } from './scanCommand';
 export type NetworkDispatchRecord = {
   version: 1; mode: 'unrestricted' | 'guarded'; agentId: string; deviceId: string;
   allowedNetworkIds: string[]; allowedGatewayIds: string[]; decidedAt: string;
+  methods?: string[]; // the scan methods sent (#15481); absent on a job dispatched before this shipped
 };  // allowedGatewayIds holds the fingerprints actually sent (at most 64): what the agent can prove
 
 const networkDispatchRecordSchema = z.object({
@@ -25,6 +26,8 @@ const networkDispatchRecordSchema = z.object({
   allowedNetworkIds: z.array(z.string()),
   allowedGatewayIds: z.array(z.string()),
   decidedAt: z.string(),
+  // Never decides whether a result is accepted, so an unreadable value is dropped alone.
+  methods: z.array(z.string()).optional().catch(undefined),
 });
 
 /** `null` for SQL null (a job dispatched before this shipped); `'invalid'` for any other shape. */

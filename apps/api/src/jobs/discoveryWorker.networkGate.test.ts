@@ -154,7 +154,7 @@ describe('processDispatchScan network gate order (E9)', () => {
       'gate@depth1', 'recordAttempt@depth1', 'ctx:exit', 'wsDispatch@depth0']);
     expect(attemptMock.recordDispatchAttempt).toHaveBeenCalledWith('job-1', {
       version: 1, mode: 'unrestricted', agentId: 'agent-1', deviceId: 'dev-1',
-      allowedNetworkIds: [], allowedGatewayIds: [], decidedAt: expect.any(String),
+      allowedNetworkIds: [], allowedGatewayIds: [], decidedAt: expect.any(String), methods: ['ping'],
     });
     const [, command] = agentRelayMock.dispatchCommandToAgent.mock.calls[0]! as [string, { type: string; payload: Record<string, unknown> }];
     expect(command.type).toBe('network_discovery');

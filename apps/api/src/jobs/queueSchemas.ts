@@ -180,14 +180,33 @@ const discoveredPortWebSchema = z.discriminatedUnion('scheme', [
   }).strict(),
 ]);
 
+/** A port's `service` is a short name; anything longer is cut to this many characters, never refused. */
+const MAX_SERVICE_CHARS = 64;
+
 const discoveredOpenPortSchema = z.object({
   port: z.number().int().nonnegative(),
-  service: z.string(),
+  // Cut by whole characters (at most two UTF-16 units each): jsonb refuses half of a surrogate pair.
+  service: z.string().transform((s) => Array.from(s.slice(0, MAX_SERVICE_CHARS * 2)).slice(0, MAX_SERVICE_CHARS).join('')),
   // Absent: not checked for a web server. null: checked, none answered. An
   // unusable value becomes absent instead of failing the whole scan's result.
   web: discoveredPortWebSchema.nullable().optional().catch(undefined),
 }).strict();
 export type DiscoveredOpenPort = z.infer<typeof discoveredOpenPortSchema>;
+
+/**
+ * One entry per valid port number, so a host lists at most 65535. Of two entries
+ * for a port, one with a web server wins, then one that was checked, then the first.
+ */
+export function normalizeOpenPorts(ports: readonly DiscoveredOpenPort[]): DiscoveredOpenPort[] {
+  const rank = ({ web }: DiscoveredOpenPort) => (web ? 2 : web === null ? 1 : 0);
+  const byPort = new Map<number, DiscoveredOpenPort>();
+  for (const entry of ports) {
+    if (entry.port < 1 || entry.port > 65535) continue;
+    const kept = byPort.get(entry.port);
+    if (!kept || rank(entry) > rank(kept)) byPort.set(entry.port, entry);
+  }
+  return [...byPort.values()];
+}
 
 /** How many `web` values of a scan result the schema above drops as unusable, so the caller can log it once. */
 export function countUnusableWebChecks(hosts: ReadonlyArray<{ openPorts?: ReadonlyArray<{ web?: unknown }> | null }>): number {
@@ -203,8 +222,9 @@ export const discoveredHostResultSchema = z.object({
   assetType: z.string().min(1),
   manufacturer: z.string().min(1).optional(),
   model: z.string().min(1).optional(),
-  // []: ports scanned, none open. null or absent: ports not scanned, or an older agent found none.
-  openPorts: z.array(discoveredOpenPortSchema).nullable().optional(),
+  // []: every port tried, none open. null: none found open, but not every port was tried, or none was scanned.
+  // Absent: an agent without the web check, which found none open or scanned none.
+  openPorts: z.array(discoveredOpenPortSchema).transform(normalizeOpenPorts).nullable().optional(),
   // #15481: not every port was tried, so a port missing from openPorts is not known to be closed.
   openPortsPartial: z.literal(true).optional(),
   osFingerprint: z.string().min(1).optional(),
