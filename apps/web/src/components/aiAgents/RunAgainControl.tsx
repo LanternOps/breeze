@@ -18,7 +18,6 @@ import { ActionError, mayHaveHappened, runAction } from '@/lib/runAction';
 import { loginPathWithNext } from '@/lib/authNext';
 import { navigateTo } from '@/lib/navigation';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
-import { taskAgentHref } from '../aiOperator/operatorTaskLabels';
 
 type TFn = (key: string, options?: Record<string, unknown>) => string;
 
@@ -153,7 +152,7 @@ export function RunAgainButton({ run }: { run: AiAgentRunDetailDto }) {
         {notice === 'cooldown' && (
           <div role="alert" data-testid="run-again-refused" className="space-y-1 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm">
             <p>{t('aiAgentsRuns.again.cooldown')}</p>
-            <a href={taskAgentHref(run.agentId)} className="font-medium underline underline-offset-4">{t('aiAgentsRuns.again.openAgent')}</a>
+            <a href={`/settings/ai-agents#agent=${encodeURIComponent(run.agentId)}`} className="font-medium underline underline-offset-4">{t('aiAgentsRuns.again.openAgent')}</a>
           </div>
         )}
         {notice === 'unsure' && (
