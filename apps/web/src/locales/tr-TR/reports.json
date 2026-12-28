@@ -30,6 +30,7 @@
       },
       "lastUpdated": "Güncellendi {{time}}",
       "subtitle": "Filonuz ve hizmetleriniz hakkında bilgiler",
+      "tilesAsOfNow": "Yalnızca uzaktan oturumlar tarih aralığını izler. Diğer sayılar şu anki durumu gösterir.",
       "title": "Analitik",
       "trend": {
         "operationalHealth": "Operasyonel sağlık",
@@ -37,6 +38,7 @@
       },
       "widgets": {
         "alertTable": {
+          "asOfNow": "Şu anda açık olan uyarılar. Tarih aralığı bu sayıları değiştirmez.",
           "count": "Sayım",
           "severity": "Önem",
           "title": "Uyarı İstatistikleri"
@@ -110,6 +112,9 @@
         "sum": "Toplam"
       },
       "coverageNote": "Sorgular yalnızca ilk {{count}} çevrimiçi cihazı kapsar. Çevrimdışı cihazlar ve daha büyük bir filonun geri kalanı dahil değildir.",
+      "coverageNone": "Şu anda çevrimiçi cihaz yok, bu yüzden sorgulanacak bir şey de yok. Çevrimdışı cihazlar dahil değildir.",
+      "coverageOnline_one": "Sorgu, şu anda çevrimiçi olan {{count}} cihazı kapsar. Çevrimdışı cihazlar dahil değildir.",
+      "coverageOnline_other": "Sorgu, şu anda çevrimiçi olan {{count}} cihazı kapsar. Çevrimdışı cihazlar dahil değildir.",
       "customRangeIncomplete": "Sorguyu çalıştırmak için önce başlangıç olmak üzere bir başlangıç ve bitiş tarihi seçin.",
       "description": "Çevrimiçi cihazlarınızı sorgulamak için bir ölçüm ve toplama seçin",
       "errors": {
@@ -128,7 +133,7 @@
         "cpuUtilization": "CPU Kullanımı",
         "diskUsage": "Disk Kullanımı",
         "memoryUtilization": "Bellek Kullanımı",
-        "networkThroughput": "Ağ Verimi"
+        "networkThroughput": "Ağ verimi, yalnızca gelen"
       },
       "metricTypes": {
         "performance": "Performans"

@@ -32,6 +32,7 @@
       "lastUpdated": "Updated {{time}}",
       "nothingToMeasure": "No enrolled device to measure",
       "subtitle": "Insights across your fleet and services",
+      "tilesAsOfNow": "Only the remote sessions follow the date range. The other figures are as of now.",
       "title": "Analytics",
       "trend": {
         "operationalHealth": "Operational health",
@@ -40,6 +41,7 @@
       "valueNotLoaded": "This figure could not be loaded",
       "widgets": {
         "alertTable": {
+          "asOfNow": "Alerts that are open now. The date range does not change these counts.",
           "count": "Count",
           "severity": "Severity",
           "title": "Alert Statistics"
@@ -110,6 +112,9 @@
         "sum": "Sum"
       },
       "coverageNote": "Queries cover the first {{count}} online devices only. Offline devices and the rest of a larger fleet are not included.",
+      "coverageNone": "No device is online now, so there is nothing to query. Offline devices are left out.",
+      "coverageOnline_one": "The query covers the {{count}} device that is online now. Offline devices are left out.",
+      "coverageOnline_other": "The query covers the {{count}} devices that are online now. Offline devices are left out.",
       "customRangeIncomplete": "Choose a start and an end date, start first, to run the query.",
       "description": "Choose a metric and aggregation to query across your online devices",
       "errors": {
@@ -128,7 +133,7 @@
         "cpuUtilization": "CPU Utilization",
         "diskUsage": "Disk Usage",
         "memoryUtilization": "Memory Utilization",
-        "networkThroughput": "Network Throughput"
+        "networkThroughput": "Network throughput, incoming only"
       },
       "metricTypes": {
         "performance": "Performance"
