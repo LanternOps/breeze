@@ -1577,6 +1577,11 @@
       "devicesNotReady": "L'elenco dei dispositivi è ancora in caricamento o incompleto. Attendi il completamento e riprova.",
       "devicesLoadFailed": "Impossibile caricare l'elenco dei dispositivi. Usa Riprova nell'elenco dei dispositivi, poi riprova."
     },
+    "started": {
+      "scans": "Scansioni avviate: {{scans}}",
+      "skipped": "Scansioni avviate: {{scans}}. Dispositivi ignorati: {{skipped}}",
+      "again": "Questa scansione era già stata avviata"
+    },
     "title": "Crea scansione",
     "form": {
       "policyOptional": "Criterio (facoltativo)",
@@ -1604,8 +1609,8 @@
       "openFindings": "Rilevamenti aperti"
     },
     "charts": {
-      "findingsByDataType": "Rilevamenti per tipo di dato",
-      "riskDistribution": "Distribuzione del rischio"
+      "findingsByDataType": "Tutti i rilevamenti per tipo di dato, aperti e chiusi",
+      "riskDistribution": "Tutti i rilevamenti per rischio, aperti e chiusi"
     }
   },
   "sensitiveDataFindingsTab": {
@@ -1635,7 +1640,7 @@
       "confidence": "Confidenza",
       "status": "Stato",
       "device": "Dispositivo",
-      "found": "Trovato",
+      "lastSeen": "Ultimo rilevamento",
       "actions": "Azioni"
     },
     "empty": {
@@ -1671,6 +1676,8 @@
     },
     "toasts": {
       "policyUpdated": "Criterio aggiornato",
+      "policyOn": "Criterio \"{{name}}\" attivato",
+      "policyOff": "Criterio \"{{name}}\" disattivato",
       "policyCreated": "Criterio creato",
       "policyDeleted": "Criterio \"{{name}}\" eliminato"
     },
@@ -1782,6 +1789,7 @@
       "started": "Avviata",
       "duration": "Durata"
     },
+    "newest": "Sono mostrate le {{shown}} scansioni più recenti. Quelle precedenti non sono in elenco.",
     "empty": "Nessuna scansione ancora. Crea una nuova scansione per iniziare."
   },
   "sensitiveDataSensitiveDataPage": {

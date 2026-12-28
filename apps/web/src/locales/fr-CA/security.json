@@ -1577,6 +1577,11 @@
       "devicesNotReady": "La liste des appareils est encore en cours de chargement ou est incomplète. Attendez la fin du chargement, puis réessayez.",
       "devicesLoadFailed": "La liste des appareils n'a pas pu être chargée. Utilisez Réessayer dans la liste des appareils, puis réessayez."
     },
+    "started": {
+      "scans": "Analyses lancées : {{scans}}",
+      "skipped": "Analyses lancées : {{scans}}. Appareils ignorés : {{skipped}}",
+      "again": "Cette analyse était déjà lancée"
+    },
     "title": "Créer un balayage",
     "form": {
       "policyOptional": "Politique (optionnelle)",
@@ -1604,8 +1609,8 @@
       "openFindings": "Constats ouverts"
     },
     "charts": {
-      "findingsByDataType": "Constats par type de données",
-      "riskDistribution": "Répartition des risques"
+      "findingsByDataType": "Tous les constats par type de données, ouverts et fermés",
+      "riskDistribution": "Tous les constats par risque, ouverts et fermés"
     }
   },
   "sensitiveDataFindingsTab": {
@@ -1635,7 +1640,7 @@
       "confidence": "Confiance",
       "status": "Statut",
       "device": "Dispositif",
-      "found": "Trouvé",
+      "lastSeen": "Dernière détection",
       "actions": "Actions"
     },
     "empty": {
@@ -1671,6 +1676,8 @@
     },
     "toasts": {
       "policyUpdated": "Politique mise à jour",
+      "policyOn": "Politique « {{name}} » activée",
+      "policyOff": "Politique « {{name}} » désactivée",
       "policyCreated": "Politique créée",
       "policyDeleted": "Politique « {{name}} » supprimée"
     },
@@ -1782,6 +1789,7 @@
       "started": "Démarré",
       "duration": "Durée"
     },
+    "newest": "Les {{shown}} analyses les plus récentes sont affichées. Les plus anciennes ne figurent pas dans la liste.",
     "empty": "Pas encore de scans. Créez un nouveau scan pour commencer."
   },
   "sensitiveDataSensitiveDataPage": {

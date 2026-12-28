@@ -231,6 +231,7 @@ export default function PoliciesTab() {
             body: JSON.stringify({ isActive: !policy.isActive }),
           }),
         errorFallback: fallback,
+        successMessage: t(/* i18n-dynamic */ `sensitiveDataPoliciesTab.toasts.${policy.isActive ? 'policyOff' : 'policyOn'}`, { name: policy.name }),
         onUnauthorized: handleSessionExpired,
       });
       setError(undefined);

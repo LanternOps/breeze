@@ -1577,6 +1577,11 @@
       "devicesNotReady": "La lista de dispositivos aún se está cargando o está incompleta. Espera a que termine e inténtalo de nuevo.",
       "devicesLoadFailed": "No se pudo cargar la lista de dispositivos. Usa Reintentar en la lista de dispositivos e inténtalo de nuevo."
     },
+    "started": {
+      "scans": "Escaneos iniciados: {{scans}}",
+      "skipped": "Escaneos iniciados: {{scans}}. Dispositivos omitidos: {{skipped}}",
+      "again": "Este escaneo ya se había iniciado"
+    },
     "title": "Crear escaneo",
     "form": {
       "policyOptional": "Política (opcional)",
@@ -1604,8 +1609,8 @@
       "openFindings": "Hallazgos abiertos"
     },
     "charts": {
-      "findingsByDataType": "Hallazgos por tipo de datos",
-      "riskDistribution": "Distribución de riesgos"
+      "findingsByDataType": "Todos los hallazgos por tipo de datos, abiertos y cerrados",
+      "riskDistribution": "Todos los hallazgos por riesgo, abiertos y cerrados"
     }
   },
   "sensitiveDataFindingsTab": {
@@ -1635,7 +1640,7 @@
       "confidence": "Confianza",
       "status": "Estado",
       "device": "Dispositivo",
-      "found": "Encontrado",
+      "lastSeen": "Visto por última vez",
       "actions": "Acciones"
     },
     "empty": {
@@ -1671,6 +1676,8 @@
     },
     "toasts": {
       "policyUpdated": "Política actualizada",
+      "policyOn": "Política \"{{name}}\" activada",
+      "policyOff": "Política \"{{name}}\" desactivada",
       "policyCreated": "Política creada",
       "policyDeleted": "Política \"{{name}}\" eliminada"
     },
@@ -1782,6 +1789,7 @@
       "started": "Iniciado",
       "duration": "Duración"
     },
+    "newest": "Se muestran los {{shown}} escaneos más recientes. Los anteriores no aparecen en la lista.",
     "empty": "Aún no hay escaneos. Cree un nuevo escaneo para comenzar."
   },
   "sensitiveDataSensitiveDataPage": {

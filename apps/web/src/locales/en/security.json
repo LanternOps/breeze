@@ -1577,6 +1577,11 @@
       "devicesNotReady": "The device list is still loading or incomplete. Wait for it to finish, then try again.",
       "devicesLoadFailed": "The device list could not be loaded. Use Retry in the device list, then try again."
     },
+    "started": {
+      "scans": "Scans started: {{scans}}",
+      "skipped": "Scans started: {{scans}}. Devices skipped: {{skipped}}",
+      "again": "This scan was already started"
+    },
     "title": "Create Scan",
     "form": {
       "policyOptional": "Policy (optional)",
@@ -1604,8 +1609,8 @@
       "openFindings": "Open Findings"
     },
     "charts": {
-      "findingsByDataType": "Findings by Data Type",
-      "riskDistribution": "Risk Distribution"
+      "findingsByDataType": "All findings by data type, open and closed",
+      "riskDistribution": "All findings by risk, open and closed"
     }
   },
   "sensitiveDataFindingsTab": {
@@ -1635,7 +1640,7 @@
       "confidence": "Confidence",
       "status": "Status",
       "device": "Device",
-      "found": "Found",
+      "lastSeen": "Last seen",
       "actions": "Actions"
     },
     "empty": {
@@ -1671,6 +1676,8 @@
     },
     "toasts": {
       "policyUpdated": "Policy updated",
+      "policyOn": "Policy \"{{name}}\" switched on",
+      "policyOff": "Policy \"{{name}}\" switched off",
       "policyCreated": "Policy created",
       "policyDeleted": "Policy \"{{name}}\" deleted"
     },
@@ -1782,6 +1789,7 @@
       "started": "Started",
       "duration": "Duration"
     },
+    "newest": "Showing the newest {{shown}} scans. Older ones are not listed.",
     "empty": "No scans yet. Create a new scan to get started."
   },
   "sensitiveDataSensitiveDataPage": {

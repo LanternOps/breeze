@@ -1577,6 +1577,11 @@
       "devicesNotReady": "A lista de dispositivos ainda está carregando ou está incompleta. Aguarde a conclusão e tente novamente.",
       "devicesLoadFailed": "Não foi possível carregar a lista de dispositivos. Use Tentar novamente na lista de dispositivos e tente de novo."
     },
+    "started": {
+      "scans": "Varreduras iniciadas: {{scans}}",
+      "skipped": "Varreduras iniciadas: {{scans}}. Dispositivos ignorados: {{skipped}}",
+      "again": "Esta varredura já tinha sido iniciada"
+    },
     "title": "Criar varredura",
     "form": {
       "policyOptional": "Política (opcional)",
@@ -1604,8 +1609,8 @@
       "openFindings": "Achados abertos"
     },
     "charts": {
-      "findingsByDataType": "Achados por tipo de dado",
-      "riskDistribution": "Distribuição de risco"
+      "findingsByDataType": "Todos os achados por tipo de dado, abertos e fechados",
+      "riskDistribution": "Todos os achados por risco, abertos e fechados"
     }
   },
   "sensitiveDataFindingsTab": {
@@ -1635,7 +1640,7 @@
       "confidence": "Confiança",
       "status": "Status",
       "device": "Dispositivo",
-      "found": "Encontrado",
+      "lastSeen": "Visto pela última vez",
       "actions": "Ações"
     },
     "empty": {
@@ -1671,6 +1676,8 @@
     },
     "toasts": {
       "policyUpdated": "Política atualizada",
+      "policyOn": "Política \"{{name}}\" ativada",
+      "policyOff": "Política \"{{name}}\" desativada",
       "policyCreated": "Política criada",
       "policyDeleted": "Política \"{{name}}\" excluída"
     },
@@ -1782,6 +1789,7 @@
       "started": "Iniciada",
       "duration": "Duração"
     },
+    "newest": "Mostrando as {{shown}} varreduras mais recentes. As mais antigas não aparecem na lista.",
     "empty": "Ainda não há varreduras. Crie uma nova varredura para começar."
   },
   "sensitiveDataSensitiveDataPage": {

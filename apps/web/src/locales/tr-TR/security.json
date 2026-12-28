@@ -1577,6 +1577,11 @@
       "devicesNotReady": "Cihaz listesi hâlâ yükleniyor veya eksik. Tamamlanmasını bekleyin ve tekrar deneyin.",
       "devicesLoadFailed": "Cihaz listesi yüklenemedi. Cihaz listesindeki Yeniden dene düğmesini kullanın, ardından tekrar deneyin."
     },
+    "started": {
+      "scans": "Başlatılan taramalar: {{scans}}",
+      "skipped": "Başlatılan taramalar: {{scans}}. Atlanan cihazlar: {{skipped}}",
+      "again": "Bu tarama zaten başlatılmıştı"
+    },
     "title": "Tarama Oluştur",
     "form": {
       "policyOptional": "Politika (isteğe bağlı)",
@@ -1604,8 +1609,8 @@
       "openFindings": "Açık Bulgular"
     },
     "charts": {
-      "findingsByDataType": "Veri Türüne Göre Bulgular",
-      "riskDistribution": "Risk Dağılımı"
+      "findingsByDataType": "Veri türüne göre tüm bulgular, açık ve kapalı",
+      "riskDistribution": "Riske göre tüm bulgular, açık ve kapalı"
     }
   },
   "sensitiveDataFindingsTab": {
@@ -1635,7 +1640,7 @@
       "confidence": "Güven",
       "status": "Durum",
       "device": "Cihaz",
-      "found": "Bulundu",
+      "lastSeen": "Son görülme",
       "actions": "Eylemler"
     },
     "empty": {
@@ -1671,6 +1676,8 @@
     },
     "toasts": {
       "policyUpdated": "Politika güncellendi",
+      "policyOn": "\"{{name}}\" politikası açıldı",
+      "policyOff": "\"{{name}}\" politikası kapatıldı",
       "policyCreated": "Politika oluşturuldu",
       "policyDeleted": "\"{{name}}\" Politikası silindi"
     },
@@ -1782,6 +1789,7 @@
       "started": "Başlatıldı",
       "duration": "Süre"
     },
+    "newest": "En yeni {{shown}} tarama gösteriliyor. Daha eskileri listelenmez.",
     "empty": "Henüz tarama yok. Başlamak için yeni bir tarama oluşturun."
   },
   "sensitiveDataSensitiveDataPage": {

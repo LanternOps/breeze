@@ -3083,7 +3083,6 @@
   "security.sensitiveDataCreateScanModal.actions.createScan",
   "security.sensitiveDataCreateScanModal.errors.createScan",
   "security.sensitiveDataCreateScanModal.form.detectionClasses",
-  "security.sensitiveDataDashboardTab.charts.riskDistribution",
   "security.sensitiveDataDashboardTab.empty.noDataYet",
   "security.sensitiveDataDashboardTab.errors.fetchDashboard",
   "security.sensitiveDataDashboardTab.stats.criticalOpen",

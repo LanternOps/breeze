@@ -4,7 +4,9 @@ import { X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Dialog } from '../shared/Dialog';
 import { rowsIn } from '../security/readListBody';
-import { fetchWithAuth } from '../../stores/auth';
+import { fetchWithAuth, handleSessionExpired } from '../../stores/auth';
+import { ActionError, runAction } from '@/lib/runAction';
+import { formatNumber } from '@/lib/i18n/format';
 import { useDeviceOptions } from '../../hooks/useDeviceOptions';
 import { DeviceOptionPicker } from '../filters/DeviceOptionPicker';
 import ReadFailed from '../shared/ReadFailed';
@@ -17,6 +19,14 @@ type Policy = {
   detectionClasses: unknown;
   isActive: boolean;
 };
+
+interface StartedScans {
+  scans?: Array<{ id: string; deviceId: string; orgId: string }>;
+  /** Asked for, but not the person's to scan or no longer there. */
+  skippedDeviceIds?: string[];
+  /** The same request was answered before: nothing new was started. */
+  idempotentReuse?: boolean;
+}
 
 type CreateScanModalProps = {
   onClose: () => void;
@@ -82,31 +92,23 @@ export default function CreateScanModal({ onClose, onCreated }: CreateScanModalP
       if (policyId) body.policyId = policyId;
       else if (detectionClasses.length > 0) body.detectionClasses = detectionClasses;
 
-      const res = await fetchWithAuth('/sensitive-data/scan', {
-        method: 'POST',
-        body: JSON.stringify(body),
+      const json = await runAction<{ data?: StartedScans }>({
+        request: () => fetchWithAuth('/sensitive-data/scan', { method: 'POST', body: JSON.stringify(body) }),
+        errorFallback: t('sensitiveDataCreateScanModal.errors.createScan'),
+        successMessage: ({ data }) => {
+          const skipped = data?.skippedDeviceIds?.length ?? 0;
+          const outcome = data?.idempotentReuse ? 'again' : skipped > 0 ? 'skipped' : 'scans';
+          return t(/* i18n-dynamic */ `sensitiveDataCreateScanModal.started.${outcome}`, {
+            scans: formatNumber(data?.scans?.length ?? 0),
+            skipped: formatNumber(skipped),
+          });
+        },
+        onUnauthorized: handleSessionExpired,
       });
-
-      if (!res.ok) {
-        const json = await res.json().catch(() => ({}));
-        throw new Error(
-          json.error ||
-            t('sensitiveDataCreateScanModal.errors.createScan', {
-              defaultValue: 'Failed to create scan',
-            }),
-        );
-      }
-
-      const json = await res.json();
       onCreated(json.data?.scans ?? []);
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : t('sensitiveDataCreateScanModal.errors.createScan', {
-              defaultValue: 'Failed to create scan',
-            }),
-      );
+      if (err instanceof ActionError && err.status === 401) return;
+      setError(err instanceof Error ? err.message : t('sensitiveDataCreateScanModal.errors.createScan'));
     } finally {
       setSubmitting(false);
     }

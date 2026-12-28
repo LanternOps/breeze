@@ -1577,6 +1577,11 @@
       "devicesNotReady": "Die Geräteliste wird noch geladen oder ist unvollständig. Warten Sie, bis sie fertig ist, und versuchen Sie es erneut.",
       "devicesLoadFailed": "Die Geräteliste konnte nicht geladen werden. Verwenden Sie „Wiederholen“ in der Geräteliste und versuchen Sie es erneut."
     },
+    "started": {
+      "scans": "Gestartete Scans: {{scans}}",
+      "skipped": "Gestartete Scans: {{scans}}. Übersprungene Geräte: {{skipped}}",
+      "again": "Dieser Scan wurde bereits gestartet"
+    },
     "title": "Scan erstellen",
     "form": {
       "policyOptional": "Richtlinie (optional)",
@@ -1604,8 +1609,8 @@
       "openFindings": "Offene Befunde"
     },
     "charts": {
-      "findingsByDataType": "Befunde nach Datentyp",
-      "riskDistribution": "Risikoverteilung"
+      "findingsByDataType": "Alle Befunde nach Datentyp, offene und geschlossene",
+      "riskDistribution": "Alle Befunde nach Risiko, offene und geschlossene"
     }
   },
   "sensitiveDataFindingsTab": {
@@ -1635,7 +1640,7 @@
       "confidence": "Vertrauen",
       "status": "Status",
       "device": "Gerät",
-      "found": "Gefunden",
+      "lastSeen": "Zuletzt gesehen",
       "actions": "Aktionen"
     },
     "empty": {
@@ -1671,6 +1676,8 @@
     },
     "toasts": {
       "policyUpdated": "Richtlinie aktualisiert",
+      "policyOn": "Richtlinie „{{name}}“ eingeschaltet",
+      "policyOff": "Richtlinie „{{name}}“ ausgeschaltet",
       "policyCreated": "Richtlinie erstellt",
       "policyDeleted": "Richtlinie „{{name}}“ gelöscht"
     },
@@ -1782,6 +1789,7 @@
       "started": "Begonnen",
       "duration": "Dauer"
     },
+    "newest": "Es werden die neuesten {{shown}} Scans angezeigt. Ältere sind nicht aufgeführt.",
     "empty": "Noch keine Scans. Erstellen Sie zunächst einen neuen Scan."
   },
   "sensitiveDataSensitiveDataPage": {
