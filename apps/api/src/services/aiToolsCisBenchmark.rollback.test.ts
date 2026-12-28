@@ -96,6 +96,13 @@ describe('apply_cis_remediation handler', () => {
     expect(mockDb.insert).not.toHaveBeenCalled();
   });
 
+  it('refuses it for an agent approval released as its approver', async () => {
+    arrangeApply();
+    const release = { approverRelease: { approverUserId: 'u1' } } as Parameters<AiTool['handler']>[2];
+    expect(JSON.parse(await tool().handler(input('rollback'), auth(), release)).code).toBe(CIS_ROLLBACK_NOT_AVAILABLE_CODE);
+    expect(mockDb.insert).not.toHaveBeenCalled();
+  });
+
   it('answers the device access refusal first', async () => {
     arrangeApply();
     const out = JSON.parse(await tool().handler(input('rollback'), auth(['site-other'])));

@@ -102,7 +102,7 @@ const ACTION_GUARD_ALIASES: ReadonlyMap<string, readonly string[]> = new Map([
   // (proven against the s1_threat_action tool definition, not just asserted).
   ['services/aiToolsSentinelOne.ts:463', ['kill', 'quarantine', 'rollback']],
   // aiToolsCisBenchmark.ts: apply_cis_remediation is single-purpose (no
-  // dispatch multiplexing — no `if (action === …)` anywhere in the handler),
+  // dispatch multiplexing — its only `if (action === …)` refuses a rollback),
   // but its input accepts an `action` field, `apply` when omitted. The worker's
   // `userOwnedReleaseKey` reads the RAW `args.action` off the intent's
   // original call arguments, independent of any handler dispatch, so both
