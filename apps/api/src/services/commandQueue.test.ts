@@ -40,6 +40,11 @@ import { tenantReadErrorByDevice, tenantStateByDevice } from '../__tests__/tenan
 
 const partnerTrustCommandMocks = vi.hoisted(() => ({
   assertDeviceExecuteAllowed: vi.fn(),
+  assertDeviceExecuteAllowedOnHeldTransaction: vi.fn(),
+}));
+vi.mock('./orgTrustSnapshot', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./orgTrustSnapshot')>()),
+  assertDeviceExecuteAllowedOnHeldTransaction: partnerTrustCommandMocks.assertDeviceExecuteAllowedOnHeldTransaction,
 }));
 
 vi.mock('./partnerTrust.commands', async () => {
@@ -2868,6 +2873,38 @@ describe('created_by FK guard (#3978)', () => {
     })) as any);
     return { wheres };
   }
+
+  // #15416: the script dispatch core holds locks on the device by now.
+  describe('preread facts', () => {
+    const preread = { tenantAccepts: true, orgId: 'org-1', createdBy: HUMAN_ID };
+
+    it('stamps the resolved id and reads neither tenant, users nor trust on another connection', async () => {
+      // No users row: a probe made here would degrade the id to NULL.
+      mockUsersProbe([]);
+      const inserted = captureCommandInsert();
+      tenantReadErrorByDevice.set(DEVICE_ID, new Error('must not be read'));
+      await queueCommand(DEVICE_ID, 'script', {}, HUMAN_ID, { preread });
+      tenantReadErrorByDevice.delete(DEVICE_ID);
+      expect(onlyInsert(inserted).createdBy).toBe(HUMAN_ID);
+      expect(partnerTrustCommandMocks.assertDeviceExecuteAllowed).not.toHaveBeenCalled();
+      expect(partnerTrustCommandMocks.assertDeviceExecuteAllowedOnHeldTransaction)
+        .toHaveBeenCalledWith({ id: DEVICE_ID, orgId: 'org-1' }, 'script', HUMAN_ID);
+    });
+
+    it('still refuses a tenant that is not active', async () => {
+      const inserted = captureCommandInsert();
+      await expect(queueCommand(DEVICE_ID, 'script', {}, HUMAN_ID, { preread: { ...preread, tenantAccepts: false } }))
+        .rejects.toMatchObject({ name: 'TenantInactiveCommandRefusedError' });
+      expect(inserted).toHaveLength(0);
+    });
+
+    it('still refuses on partner trust, before the insert', async () => {
+      const inserted = captureCommandInsert();
+      partnerTrustCommandMocks.assertDeviceExecuteAllowedOnHeldTransaction.mockRejectedValueOnce(new Error('trust denied'));
+      await expect(queueCommand(DEVICE_ID, 'script', {}, HUMAN_ID, { preread })).rejects.toThrow('trust denied');
+      expect(inserted).toHaveLength(0);
+    });
+  });
 
   it('stamps created_by NULL for an ai_agent id that is not a users row', async () => {
     mockUsersProbe([]); // no matching users row — the agent case
