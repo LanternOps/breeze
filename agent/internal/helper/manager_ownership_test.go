@@ -249,6 +249,42 @@ func TestTrustedAssistVersionRequiresMatchingAgentInstall(t *testing.T) {
 	}
 }
 
+// #14383: the Linux binary names no version, and before a helper has run in a
+// tracked session no status file does either. The record of the agent's own
+// install does, for exactly that file.
+func TestInstalledVersionFromInstallRecordWithoutVersionMetadata(t *testing.T) {
+	f := newOwnershipFixture(t, true)
+	m := newOwnershipManager(t, f, &ownershipCalls{}, WithMachineInstallOwner(true))
+	m.recordTrusted = func(string) bool { return true }
+	if got := m.InstalledVersion(); got != "" {
+		t.Fatalf("no record yet: InstalledVersion() = %q", got)
+	}
+	m.markInstalledLocked("1.9.0")
+	if got := m.InstalledVersion(); got != "1.9.0" {
+		t.Fatalf("InstalledVersion() = %q, want the recorded 1.9.0", got)
+	}
+	// Unchanged file: read from the kept hash, still the same answer.
+	if m.binaryDigest.sum == "" {
+		t.Fatal("the hash of the binary was not kept")
+	}
+	if got := m.DowngradeFloorVersion(); got != "1.9.0" {
+		t.Fatalf("DowngradeFloorVersion() = %q, want 1.9.0", got)
+	}
+	// Another binary in its place is not what the record describes.
+	if err := os.WriteFile(f.binaryPath, []byte("another build, put there by hand"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if got := m.InstalledVersion(); got != "" {
+		t.Fatalf("replaced binary: InstalledVersion() = %q, want none", got)
+	}
+	// A record that others can write proves nothing.
+	m.markInstalledLocked("9.9.9")
+	m.recordTrusted = func(string) bool { return false }
+	if got := m.InstalledVersion(); got != "" {
+		t.Fatalf("untrusted record: InstalledVersion() = %q, want none", got)
+	}
+}
+
 func TestTrustedAssistVersionRejectsWritableReceipt(t *testing.T) {
 	f := newOwnershipFixture(t, true)
 	m := newOwnershipManager(t, f, &ownershipCalls{}, WithMachineInstallOwner(true))

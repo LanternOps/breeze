@@ -1,5 +1,10 @@
 package heartbeat
 
+import (
+	"strings"
+	"sync"
+)
+
 // helperOfferSink is the part of *helper.Manager that consumes the heartbeat's
 // helper version offer.
 type helperOfferSink interface {
@@ -21,19 +26,31 @@ type helperOfferSink interface {
 // heartbeat (download info 404 after the helper row was deleted).
 func applyHelperOffer(mgr helperOfferSink, target string) {
 	if target == "" {
+		unreadableHelperVersion.clear()
 		mgr.WithdrawOffer()
 		return
 	}
 	installedHelper := mgr.DowngradeFloorVersion()
 	installedOnDisk := mgr.IsInstalled()
+	unreadable := installedOnDisk && strings.TrimSpace(installedHelper) == ""
+	if !unreadable {
+		unreadableHelperVersion.clear()
+	}
 	if allowed, reason := helperUpgradeAllowed(target, installedHelper, installedOnDisk); !allowed {
+		if unreadable {
+			// Still refused, but nothing says that this is a downgrade: say it
+			// once per target, not as a security refusal on every heartbeat
+			// (#14383).
+			if unreadableHelperVersion.first(target) {
+				log.Warn("helper update skipped: the version of the installed helper cannot be read",
+					"targetVersion", target, "reason", reason)
+			}
+			return
+		}
 		// SECURITY: never auto-downgrade the helper. The signed manifest
 		// only binds manifest.Release == requested version, so a
 		// compromised/MITM'd control plane could replay an older,
 		// validly-signed, known-vulnerable helper release.
-		// installedOnDisk distinguishes a genuine downgrade directive from
-		// "binary present but its version unreadable" (#6252), which
-		// otherwise looks identical in the log.
 		log.Error("SECURITY: refusing server-directed helper update",
 			"installedVersion", installedHelper,
 			"installedOnDisk", installedOnDisk,
@@ -42,4 +59,29 @@ func applyHelperOffer(mgr helperOfferSink, target string) {
 		return
 	}
 	mgr.CheckUpdate(target)
+}
+
+// offerNotice remembers the target it was last given for. Heartbeat answers
+// are handled one at a time per agent; the lock is for tests.
+type offerNotice struct {
+	mu     sync.Mutex
+	target string
+}
+
+var unreadableHelperVersion offerNotice
+
+func (n *offerNotice) first(target string) bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.target == target {
+		return false
+	}
+	n.target = target
+	return true
+}
+
+func (n *offerNotice) clear() {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.target = ""
 }
