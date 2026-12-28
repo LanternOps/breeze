@@ -6,7 +6,8 @@ import { ActionError, runAction } from '../../lib/runAction';
 import { i18n } from '../../lib/i18n';
 import { showToast } from '../shared/Toast';
 import { PARTNER_WIDE, type ImportSource, type Preflight } from './ticketImportApi';
-import { Notice, Panel, buttonPrimary, buttonSecondary, formatCount, importFriendly } from './importUi';
+import { formatNumber } from '../../lib/i18n/format';
+import { Notice, Panel, buttonPrimary, buttonSecondary, importFriendly } from './importUi';
 
 /**
  * Step 2, Preflight (#8313 W6; spec 2026-10-19 §5.11 step 2, §6.1): object
@@ -22,8 +23,27 @@ type Props = {
   onContinue: () => void;
 };
 
-/** A preflight call, shared with the mappings step when it has no catalog yet. */
-export async function runPreflight(sourceId: string, t: ReturnType<typeof useTranslation>['t']): Promise<Preflight | null> {
+/** The preflight on its way, per source: whoever asks meanwhile takes its answer. */
+const running = new Map<string, Promise<Preflight | null>>();
+/** Sources whose last preflight failed: the next one starts on a click only. */
+const failed = new Set<string>();
+export const lastPreflightFailed = (sourceId: string): boolean => failed.has(sourceId);
+
+/** A preflight call, shared with the mappings step when it has no catalog yet. One per source at a time. */
+export function runPreflight(sourceId: string, t: ReturnType<typeof useTranslation>['t']): Promise<Preflight | null> {
+  const started = running.get(sourceId);
+  if (started) return started;
+  const call = requestPreflight(sourceId, t).then((result) => {
+    running.delete(sourceId);
+    if (result) failed.delete(sourceId);
+    else failed.add(sourceId);
+    return result;
+  });
+  running.set(sourceId, call);
+  return call;
+}
+
+async function requestPreflight(sourceId: string, t: ReturnType<typeof useTranslation>['t']): Promise<Preflight | null> {
   try {
     const body = await runAction<{ data: Preflight }>({
       request: () => fetchWithAuth(`/ticket-imports/sources/${sourceId}/preflight`, { ...PARTNER_WIDE, method: 'POST' }),
@@ -107,16 +127,16 @@ export default function PreflightStep({ source, preflight, onPreflight, onContin
           <div>
             <h3 className="mb-1 text-sm font-medium">{t('preflight.countsTitle')}</h3>
             <dl className="grid grid-cols-2 gap-x-6 gap-y-1 text-sm sm:grid-cols-4" data-testid="ticket-import-preflight-counts">
-              <dt className="text-muted-foreground">{t('preflight.counts.orgs')}</dt><dd>{formatCount(preflight.catalog.orgs.length)}</dd>
-              <dt className="text-muted-foreground">{t('preflight.counts.groups')}</dt><dd>{formatCount(preflight.catalog.groups.length)}</dd>
-              <dt className="text-muted-foreground">{t('preflight.counts.users')}</dt><dd>{formatCount(preflight.catalog.counts.users ?? 0)}</dd>
-              <dt className="text-muted-foreground">{t('preflight.counts.states')}</dt><dd>{formatCount(preflight.catalog.states.length)}</dd>
-              <dt className="text-muted-foreground">{t('preflight.counts.priorities')}</dt><dd>{formatCount(preflight.catalog.priorities.length)}</dd>
-              <dt className="text-muted-foreground">{t('preflight.counts.attributes')}</dt><dd>{formatCount(preflight.catalog.attributes.length)}</dd>
+              <dt className="text-muted-foreground">{t('preflight.counts.orgs')}</dt><dd>{formatNumber(preflight.catalog.orgs.length)}</dd>
+              <dt className="text-muted-foreground">{t('preflight.counts.groups')}</dt><dd>{formatNumber(preflight.catalog.groups.length)}</dd>
+              <dt className="text-muted-foreground">{t('preflight.counts.users')}</dt><dd>{formatNumber(preflight.catalog.counts.users ?? 0)}</dd>
+              <dt className="text-muted-foreground">{t('preflight.counts.states')}</dt><dd>{formatNumber(preflight.catalog.states.length)}</dd>
+              <dt className="text-muted-foreground">{t('preflight.counts.priorities')}</dt><dd>{formatNumber(preflight.catalog.priorities.length)}</dd>
+              <dt className="text-muted-foreground">{t('preflight.counts.attributes')}</dt><dd>{formatNumber(preflight.catalog.attributes.length)}</dd>
               {(preflight.catalog.counts.invalidRows ?? 0) > 0 && (
                 <>
                   <dt className="text-muted-foreground">{t('preflight.counts.invalidRows')}</dt>
-                  <dd>{formatCount(preflight.catalog.counts.invalidRows ?? 0)}</dd>
+                  <dd>{formatNumber(preflight.catalog.counts.invalidRows ?? 0)}</dd>
                 </>
               )}
             </dl>

@@ -916,6 +916,7 @@
   },
   "audit": {
     "actions": {
+      "audit.entry.corrected": "Correction of an earlier entry",
       "script.execute_group_target": "Requested a script run on device groups",
       "automation.run.cancel": "Cancelled an automation run",
       "alert.suppress": "Suppressed an alert",
@@ -1460,7 +1461,6 @@
     "auditLogDetail": {
       "title": "Audit Log Detail",
       "subtitle": "{{action}} on {{resource}}",
-      "close": "Close",
       "activitySummary": "Activity Summary",
       "changesSnapshot": "Changes Snapshot",
       "before": "Before",
@@ -1478,6 +1478,17 @@
         "session": "Session:",
         "result": "Result:"
       }
+    },
+    "correction": {
+      "notSaved": "Request not saved",
+      "unknown": "Request outcome unknown",
+      "notSavedSentence": "The request that recorded this did not save its database changes.",
+      "partNotSavedSentence": "The part of the request that recorded this did not save its database changes.",
+      "unknownSentence": "It is not known whether the request that recorded this saved its database changes.",
+      "correctsAction": "Corrects the entry: {{action}}",
+      "showCorrecting": "Show the correcting entry",
+      "showCorrected": "Show the corrected entry",
+      "loadFailed": "The other entry could not be loaded."
     },
     "auditLogViewer": {
       "title": "Audit Trail",
@@ -1508,13 +1519,6 @@
         "fieldsUpdated_one": "{{count}} field updated",
         "fieldsUpdated_other": "{{count}} fields updated",
         "reviewFullSnapshot": "Review full snapshot"
-      },
-      "pagination": {
-        "showingRange": "Showing {{from}}-{{to}}",
-        "showingOf": "Showing {{from}}-{{to}} of {{total}}",
-        "previous": "Previous",
-        "page": "Page {{page}}",
-        "next": "Next"
       },
       "results": {
         "success": "Succeeded",

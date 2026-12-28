@@ -8,6 +8,7 @@ import { handleActionError, runAction } from '../../lib/runAction';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { showBulkResult, type BulkResultAction } from '../shared/list/bulkResultToast';
 import type { ActionTargets, ObjectAction } from '../shared/list/types';
+import DeployMonitorDialog from './DeployMonitorDialog';
 import { useListSetChange } from '../shared/list/useListSetChange';
 import '../../lib/i18n';
 
@@ -57,7 +58,10 @@ export function useMonitorListActions({ rows, refresh, listKey = '' }: {
   const [pendingDisable, setPendingDisable] = useState<string[] | null>(null);
   const [disabling, setDisabling] = useState<string[] | null>(null);
   // Another filter, search or list: the monitors a question names may not be on screen any more.
+  // The one monitor whose Attach dialog is open.
+  const [attaching, setAttaching] = useState<string | null>(null);
   const dropQuestions = () => {
+    setAttaching(null);
     setPendingDelete(null);
     setPendingDisable(null);
   };
@@ -94,6 +98,7 @@ export function useMonitorListActions({ rows, refresh, listKey = '' }: {
         await runAction({
           request: () => fetchWithAuth(`/monitor-definitions/${first}`, { method: 'DELETE' }),
           errorFallback: fallbackFor('delete'),
+          successMessage: t('monitoring:list.deleted', { name: rowById.get(first!)?.name ?? '' }),
           onUnauthorized: UNAUTHORIZED,
         });
         refresh();
@@ -143,6 +148,14 @@ export function useMonitorListActions({ rows, refresh, listKey = '' }: {
     toggle('enable', t('common:actions.enable'), (ids) => switchBulk('enable', ids)),
     toggle('disable', t('common:actions.disable'), setPendingDisable),
     {
+      id: 'attach',
+      label: t('monitoring:deploy.attachToPolicy'),
+      permission: WRITE,
+      appliesTo: () => true,
+      surfaces: ['row'],
+      run: async (targets) => setAttaching(idsOf(targets)[0] ?? null),
+    },
+    {
       id: 'delete',
       label: t('monitoring:editor.actions.delete'),
       permission: WRITE,
@@ -168,8 +181,22 @@ export function useMonitorListActions({ rows, refresh, listKey = '' }: {
   const disableNote = attachedNote(pendingDisable);
   const disableCount = pendingDisable?.length ?? 0;
 
+  const attachRow = attaching ? rowById.get(attaching) : undefined;
   const element = (
     <>
+      {attachRow && (
+        <DeployMonitorDialog
+          open
+          monitorId={attachRow.id}
+          monitorName={attachRow.name}
+          orgId={attachRow.orgId}
+          onClose={() => setAttaching(null)}
+          onDeployed={() => {
+            setAttaching(null);
+            refresh();
+          }}
+        />
+      )}
       <ConfirmDialog
         open={!!pendingDisable}
         variant="warning"

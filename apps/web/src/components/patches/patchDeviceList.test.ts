@@ -1,8 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import type { ReactElement } from 'react';
+import { render } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { deviceListQuerySchema, isDeviceListSortKey, type FilterConditionGroup } from '@breeze/shared';
 import { i18n } from '@/lib/i18n';
+import type { DeviceRow } from '@/lib/deviceList/types';
 import {
   COMPLIANCE_STATUS_CONDITIONS,
   PATCH_COMPLIANCE_DEFAULT_COLUMNS,
@@ -63,6 +66,44 @@ describe('patch device list contract with the API', () => {
       filter: { operator: 'AND', conditions: [condition] },
     });
     expect(parsed.error?.issues ?? []).toEqual([]);
+  });
+});
+
+describe('Last patch installed column (#15498)', () => {
+  const ISO = '2026-12-01T10:11:12.345Z';
+  const columns = patchComplianceColumns(t);
+  const column = columns.find((col) => col.id === 'patchLastInstalled');
+  const row = (patch: object | null, rowClass = 'agent') =>
+    ({ id: 'd1', class: rowClass, projections: patch ? { patch } : undefined }) as unknown as DeviceRow;
+  const text = (r: DeviceRow) => render(column!.cell(r) as ReactElement).container.textContent;
+
+  it('sits right after Last Activity and sorts by the last install', () => {
+    const ids = columns.map((col) => col.id);
+    expect(ids[ids.indexOf('patchLastActivity') + 1]).toBe('patchLastInstalled');
+    expect(column).toMatchObject({ label: 'Last patch installed', sortKey: 'patch.lastInstalledAt', card: 'field' });
+  });
+
+  it('exports the exact ISO time, and nothing without an install', () => {
+    expect(column!.exportProjection).toEqual({ projection: 'patch', field: 'lastInstalledAt' });
+    expect(column!.exportValue!(row({ lastInstalledAt: ISO }))).toBe(ISO);
+    expect(column!.exportValue!(row({ lastInstalledAt: null }))).toBeNull();
+    expect(column!.exportValue!(row(null))).toBeNull();
+  });
+
+  it('draws a dash without patch data: no projection, another class, or never scanned', () => {
+    expect(text(row(null))).toBe('-');
+    expect(text(row({ lastInstalledAt: null, compliant: null }, 'network'))).toBe('-');
+    expect(text(row({ lastInstalledAt: null, lastScannedAt: null, pending: 0, compliant: null }))).toBe('-');
+    // A stale container image alone makes a device non-compliant without any patch scan.
+    expect(text(row({ lastInstalledAt: null, lastScannedAt: null, pending: 0, staleImages: 1, compliant: false }))).toBe('-');
+  });
+
+  it('draws Never for a scanned device without an install, and the time of an install in any case', () => {
+    // A clean scan can leave no scan time, and an outstanding patch is patch data by itself.
+    expect(text(row({ lastInstalledAt: null, lastScannedAt: null, pending: 0, compliant: true }))).toBe('Never');
+    expect(text(row({ lastInstalledAt: null, lastScannedAt: null, pending: 2, compliant: false }))).toBe('Never');
+    expect(text(row({ lastInstalledAt: null, lastScannedAt: ISO, pending: 0, staleImages: 1, compliant: false }))).toBe('Never');
+    expect(text(row({ lastInstalledAt: new Date(Date.now() - 2 * 3_600_000).toISOString(), compliant: null }))).toBe('2h ago');
   });
 });
 

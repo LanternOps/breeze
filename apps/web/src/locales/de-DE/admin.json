@@ -916,6 +916,7 @@
   },
   "audit": {
     "actions": {
+      "audit.entry.corrected": "Korrektur eines früheren Eintrags",
       "script.execute_group_target": "Skriptausführung für Gerätegruppen angefordert",
       "automation.run.cancel": "Automatisierungslauf abgebrochen",
       "alert.suppress": "Warnung unterdrückt",
@@ -1460,7 +1461,6 @@
     "auditLogDetail": {
       "title": "Auditprotokolldetails",
       "subtitle": "{{action}} für {{resource}}",
-      "close": "Schließen",
       "activitySummary": "Aktivitätsübersicht",
       "changesSnapshot": "Momentaufnahme der Änderungen",
       "before": "Vorher",
@@ -1478,6 +1478,17 @@
         "session": "Sitzung:",
         "result": "Ergebnis:"
       }
+    },
+    "correction": {
+      "notSaved": "Anfrage nicht gespeichert",
+      "unknown": "Ausgang der Anfrage unbekannt",
+      "notSavedSentence": "Die Anfrage, die dies aufgezeichnet hat, hat ihre Datenbankänderungen nicht gespeichert.",
+      "partNotSavedSentence": "Der Teil der Anfrage, der dies aufgezeichnet hat, hat seine Datenbankänderungen nicht gespeichert.",
+      "unknownSentence": "Es ist nicht bekannt, ob die Anfrage, die dies aufgezeichnet hat, ihre Datenbankänderungen gespeichert hat.",
+      "correctsAction": "Korrigiert den Eintrag: {{action}}",
+      "showCorrecting": "Korrigierenden Eintrag anzeigen",
+      "showCorrected": "Korrigierten Eintrag anzeigen",
+      "loadFailed": "Der andere Eintrag konnte nicht geladen werden."
     },
     "auditLogViewer": {
       "title": "Auditprotokoll",
@@ -1508,13 +1519,6 @@
         "fieldsUpdated_one": "{{count}} Feld aktualisiert",
         "fieldsUpdated_other": "{{count}} Felder aktualisiert",
         "reviewFullSnapshot": "Vollständige Momentaufnahme prüfen"
-      },
-      "pagination": {
-        "showingRange": "{{from}}-{{to}} werden angezeigt",
-        "showingOf": "{{from}}-{{to}} von {{total}} werden angezeigt",
-        "previous": "Zurück",
-        "page": "Seite {{page}}",
-        "next": "Weiter"
       },
       "results": {
         "success": "Erfolgreich",

@@ -64,6 +64,7 @@ import {
   reserveNewSnapshotId,
   type SnapshotIdReservation,
 } from './backupSnapshotIdReservations';
+import { earlierBackupTooOld, markStartedOver } from './backupUnfinishedNotice';
 import { conditionalWriteProbeDue, readConditionalWrites, scheduleConditionalWriteProbe } from './backupStorageCapabilityProbe';
 import {
   MAX_PARTS,
@@ -603,6 +604,7 @@ export async function mintBackupWriteSession(
     const existing = await findReservedForJob(input.jobId);
     let snapshotId: string;
     let generationOfReservation: number;
+    let startsOver = false;
     if (existing) {
       // The redelivered session writes under the root recorded at the first
       // mint, never the destination's current one. One this server cannot
@@ -660,6 +662,8 @@ export async function mintBackupWriteSession(
         keyRoot,
       }, { now, random: deps.random });
       generationOfReservation = 1;
+      // The helper asks for an earlier backup only while it has a record of it.
+      startsOver = await earlierBackupTooOld(input.jobId, now);
     }
     const [g] = await db
       .select({ g: max(backupStorageSessions.generation) })
@@ -692,7 +696,9 @@ export async function mintBackupWriteSession(
       reservationGeneration: generationOfReservation,
       conditionalWrites,
     });
-    await db.update(backupJobs).set({ snapshotId, updatedAt: now }).where(eq(backupJobs.id, input.jobId));
+    await db.update(backupJobs)
+      .set({ snapshotId, updatedAt: now, ...(startsOver ? { seedResult: markStartedOver() } : {}) })
+      .where(eq(backupJobs.id, input.jobId));
     return { snapshotId, sessionId };
   });
   if ('refused' in minted) {
@@ -1662,7 +1668,8 @@ export type ResumeJobView = { status: string; baseSnapshotId: string | null };
 export type ResumeDecision =
   | { kind: 'read_only' }
   | { kind: 'write'; takeover: boolean }
-  | { kind: 'refuse' }
+  /** `too_old`: nothing but its age keeps the id from being continued. */
+  | { kind: 'refuse'; reason?: 'too_old' }
   | { kind: 'wait'; retryAfterSeconds: number };
 
 function dispatchedBase(job: ResumeJobView): string | null {
@@ -1719,7 +1726,7 @@ export function decideResumeTarget(
   if (target.state === 'reserved' && sameJob) return { kind: 'write', takeover: false };
   if (target.state !== 'reserved' && target.state !== 'abandoned') return { kind: 'refuse' };
   if (sameJob || target.publishedSnapshotDbId !== null) return { kind: 'refuse' };
-  if (now.getTime() - target.createdAt.getTime() > SNAPSHOT_TAKEOVER_MAX_AGE_MS) return { kind: 'refuse' };
+  if (now.getTime() - target.createdAt.getTime() > SNAPSHOT_TAKEOVER_MAX_AGE_MS) return { kind: 'refuse', reason: 'too_old' };
   if (LIVE_JOB_STATUSES.includes(prior.status)) return { kind: 'wait', retryAfterSeconds: RESUME_WAIT_SECONDS };
   if (target.state === 'abandoned' && target.uploadsSweptAt === null) {
     return { kind: 'wait', retryAfterSeconds: RESUME_WAIT_SECONDS };
@@ -1779,7 +1786,15 @@ async function resumePhase(
     jobs.get(session.jobId!) ?? null,
     now,
   );
-  if (decision.kind === 'refuse') return { status: 409, code: 'not_resumable' };
+  if (decision.kind === 'refuse') {
+    // The helper only learns that it must start fresh. The job says why.
+    if (decision.reason === 'too_old' && snapshotKeyRootOf(target!)) {
+      await db.update(backupJobs).set({ seedResult: markStartedOver(), updatedAt: now })
+        // A part of a large first backup begins only that part again.
+        .where(and(eq(backupJobs.id, session.jobId!), isNull(backupJobs.seedOrdinal)));
+    }
+    return { status: 409, code: 'not_resumable' };
+  }
   if (decision.kind === 'wait') {
     return { status: 409, code: 'previous_writer_active', retryAfterSeconds: decision.retryAfterSeconds };
   }

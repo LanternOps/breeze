@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { usePageHistory } from '@/lib/usePageHistory';
+import { useHashState } from '@/lib/useHashState';
 import MaturityBadge from '@/components/shared/MaturityBadge';
+import { OverflowTabs, overflowPanelId, overflowTabId } from '../shared/OverflowTabs';
+import { PageHeader } from '../shared/PageHeader';
 import {
   Activity,
   AlertTriangle,
@@ -9,15 +12,27 @@ import {
   HardDrive,
   Loader2,
   RefreshCw,
+  ShieldCheck,
   TrendingDown,
   TrendingUp,
   WifiOff,
   type LucideIcon
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import {
+  analyticsHashWith,
+  DEFAULT_ANALYTICS_VIEW,
+  isCompleteCustomRange,
+  keepInAddress,
+  parseAnalyticsHash,
+  type AnalyticsRange,
+  type AnalyticsTab,
+  type AnalyticsView,
+  type CustomRange
+} from './analyticsHash';
 import ChartWidget from './ChartWidget';
 import GaugeWidget from './GaugeWidget';
-import QueryBuilder, { type QueryResult } from './QueryBuilder';
+import QueryBuilder, { metricLabelKey, type QueryResult } from './QueryBuilder';
 import StorageRunway from './StorageRunway';
 import SLAComplianceCard, { type SlaExclusions } from './SLAComplianceCard';
 import SlaAgreementPicker, { type SlaAgreement } from './SlaAgreementPicker';
@@ -34,13 +49,13 @@ import { utcDateOnly } from '@/lib/dateOnly';
 import { formatPercent } from '@/lib/i18n/format';
 import { useStableT } from '@/lib/i18n/useStableT';
 
-const dashboardOptions = [
-  { value: 'operations', labelKey: 'analytics.analyticsPage.dashboardOptions.operations' },
-  { value: 'capacity', labelKey: 'analytics.analyticsPage.dashboardOptions.capacity' },
-  { value: 'sla', labelKey: 'analytics.analyticsPage.dashboardOptions.sla' }
+const dashboardOptions: Array<{ value: AnalyticsTab; labelKey: string; icon: ReactNode }> = [
+  { value: 'operations', labelKey: 'analytics.analyticsPage.dashboardOptions.operations', icon: <Activity className="h-4 w-4" aria-hidden="true" /> },
+  { value: 'capacity', labelKey: 'analytics.analyticsPage.dashboardOptions.capacity', icon: <HardDrive className="h-4 w-4" aria-hidden="true" /> },
+  { value: 'sla', labelKey: 'analytics.analyticsPage.dashboardOptions.sla', icon: <ShieldCheck className="h-4 w-4" aria-hidden="true" /> }
 ];
 
-/** Online devices the Query Builder covers; the page says so when it is hit. */
+/** Online devices the Query Builder covers at most. */
 const QUERY_DEVICE_LIMIT = 100;
 
 /** Agreements the SLA tab lists (the API's own page limit); it says when there are more. */
@@ -55,7 +70,9 @@ type ReadSource = (typeof READ_SOURCES)[number];
 
 const UNREAD: LoadError = { kind: 'error', retryable: true };
 
-const dateRanges = [
+const TAB_PREFIX = 'analytics-tab-';
+
+const dateRanges: Array<{ value: AnalyticsRange; labelKey: string }> = [
   { value: '24h', labelKey: 'analytics.analyticsPage.dateRanges.last24Hours' },
   { value: '7d', labelKey: 'analytics.analyticsPage.dateRanges.last7Days' },
   { value: '30d', labelKey: 'analytics.analyticsPage.dateRanges.last30Days' },
@@ -447,8 +464,6 @@ type KpiTile = {
 /** Slices beyond the top five collapse into one neutral "Other" segment. */
 const OS_PIE_SLICE_LIMIT = 5;
 
-const isDashboardValue = (value: string) => dashboardOptions.some(option => option.value === value);
-
 /** `YYYY-MM-DD` for a local calendar day — the value shape `<input type="date">` uses. */
 const toDateInputValue = (date: Date) => {
   const month = String(date.getMonth() + 1).padStart(2, '0');
@@ -456,34 +471,19 @@ const toDateInputValue = (date: Date) => {
   return `${date.getFullYear()}-${month}-${day}`;
 };
 
-/** Mirrors the API's MAX_CUSTOM_RANGE_DAYS (apps/api/src/routes/analyticsQueryScope.ts). */
-const MAX_CUSTOM_RANGE_DAYS = 366;
-
-/** A custom range as `YYYY-MM-DD` local calendar days, end inclusive. */
-type CustomRange = { start: string; end: string };
-
-/**
- * A custom range is applied only when both dates are set, in order
- * (`YYYY-MM-DD` compares correctly as a string) and within the API's cap
- * (end date inclusive). The API rejects anything else with a 400; before
- * #9649 it silently fell back to 30 days.
- */
-const isCompleteCustomRange = (start: string, end: string) => {
-  if (!start || !end || start > end) return false;
-  const spanDays = (Date.parse(`${end}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`)) / 86_400_000 + 1;
-  return Number.isFinite(spanDays) && spanDays <= MAX_CUSTOM_RANGE_DAYS;
-};
-
 export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
   usePageHistory();
   const { t } = useTranslation(['reports', 'common']);
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
-  const [selectedDashboard, setSelectedDashboard] = useState('operations');
-  const [dateRange, setDateRange] = useState('30d');
+  // Null until the address was read, so its range is the first one asked for.
+  const [view, setView] = useHashState<AnalyticsView | null>(null, parseAnalyticsHash);
+  const { tab: selectedDashboard, range: dateRange } = view ?? DEFAULT_ANALYTICS_VIEW;
+  const viewRead = view !== null;
   // The date inputs edit a draft; only an applied range is requested (#9942),
   // so typing a date no longer reloads every card per keystroke.
   const [customStartDate, setCustomStartDate] = useState('');
   const [customEndDate, setCustomEndDate] = useState('');
+  /** The custom range applied last; it outlives a change to a fixed range. */
   const [appliedCustomRange, setAppliedCustomRange] = useState<CustomRange | null>(null);
   const [summaryMetrics, setSummaryMetrics] = useState<SummaryMetrics>({});
   const [performanceData, setPerformanceData] = useState<PerformancePoint[]>([]);
@@ -506,6 +506,7 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
   const [selectedSlaId, setSelectedSlaId] = useState<string | null>(null);
   // The choice outlives a refresh, so the loader reads it without depending on it.
   const selectedSlaRef = useRef<string | null>(null);
+  const loadSeq = useRef(0);
   // Only the newest read of an agreement's figure may draw.
   const slaSeq = useRef(0);
   const [slaLoading, setSlaLoading] = useState(false);
@@ -524,24 +525,29 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
   const [readErrors, setReadErrors] = useState<Partial<Record<ReadSource, LoadError>>>({});
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [exploreOpen, setExploreOpen] = useState(false);
-  const [queryResult, setQueryResult] = useState<{ label: string; data: Array<{ timestamp: string; value: number | null }> } | null>(null);
+  const [queryResult, setQueryResult] = useState<{ metric: string; data: Array<{ timestamp: string; value: number | null }> } | null>(null);
 
-  // Selected view lives in the URL hash (repo convention for transient UI
-  // state) so a view survives refresh and can be linked directly.
-  useEffect(() => {
-    const applyHash = () => {
-      const hash = window.location.hash.replace('#', '');
-      if (isDashboardValue(hash)) setSelectedDashboard(hash);
-    };
-    applyHash();
-    window.addEventListener('hashchange', applyHash);
-    return () => window.removeEventListener('hashchange', applyHash);
-  }, []);
+  // The tab, the range and the storage list's window and page live in the URL
+  // hash, so a view survives a reload and can be linked directly.
+  const changeView = useCallback((change: Partial<AnalyticsView>) => {
+    keepInAddress(change);
+    setView(parseAnalyticsHash(window.location.hash));
+  }, [setView]);
 
-  const selectDashboard = useCallback((value: string) => {
-    setSelectedDashboard(value);
-    if (typeof window !== 'undefined') window.location.hash = value;
-  }, []);
+  const selectDashboard = useCallback((tab: string) => {
+    // Unlike a filter, a tab is a step of Back.
+    window.location.hash = analyticsHashWith({ tab: tab as AnalyticsTab });
+    setView(parseAnalyticsHash(window.location.hash));
+  }, [setView]);
+
+  // The dates of the range on screen; from the address, so also on load and with Back.
+  const customStart = view?.custom?.start;
+  const customEnd = view?.custom?.end;
+  if (customStart && customEnd && (appliedCustomRange?.start !== customStart || appliedCustomRange.end !== customEnd)) {
+    setAppliedCustomRange({ start: customStart, end: customEnd });
+    setCustomStartDate(customStart);
+    setCustomEndDate(customEnd);
+  }
 
   const customDraftComplete = isCompleteCustomRange(customStartDate, customEndDate);
   const customDraftApplied = appliedCustomRange !== null
@@ -549,35 +555,34 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
     && appliedCustomRange.end === customEndDate;
   const canApplyCustomRange = customDraftComplete && !customDraftApplied;
 
-  const changeDateRange = useCallback((value: string) => {
-    if (value === 'custom') {
-      if (appliedCustomRange) {
-        // Coming back to a range applied earlier: show it again, drop any
-        // unapplied edits, so the inputs match what the cards show.
-        setCustomStartDate(appliedCustomRange.start);
-        setCustomEndDate(appliedCustomRange.end);
-      } else {
-        // First switch: seed the last 30 days and apply it at once, so the
-        // "Custom range" label sits over a real, visible window instead of an
-        // implicit default (#9649). That is the one load this switch costs.
-        const today = new Date();
-        const start = new Date(today);
-        start.setDate(start.getDate() - 30);
-        const seeded = { start: toDateInputValue(start), end: toDateInputValue(today) };
-        setCustomStartDate(seeded.start);
-        setCustomEndDate(seeded.end);
-        setAppliedCustomRange(seeded);
-      }
+  const changeDateRange = useCallback((range: AnalyticsRange) => {
+    if (range !== 'custom') {
+      changeView({ range, custom: null });
+      return;
     }
-    setDateRange(value);
-  }, [appliedCustomRange]);
+    if (appliedCustomRange) {
+      // Coming back to a range applied earlier: show it again, drop any
+      // unapplied edits, so the inputs match what the cards show.
+      setCustomStartDate(appliedCustomRange.start);
+      setCustomEndDate(appliedCustomRange.end);
+      changeView({ range, custom: appliedCustomRange });
+      return;
+    }
+    // First switch: seed the last 30 days and apply it at once, so the
+    // "Custom range" label sits over a real, visible window instead of an
+    // implicit default (#9649). That is the one load this switch costs.
+    const today = new Date();
+    const start = new Date(today);
+    start.setDate(start.getDate() - 30);
+    changeView({ range, custom: { start: toDateInputValue(start), end: toDateInputValue(today) } });
+  }, [appliedCustomRange, changeView]);
 
   /** Apply button and Enter in a date input (form submit) — the only way an edited range loads. */
   const applyCustomRange = useCallback((event?: React.FormEvent) => {
     event?.preventDefault();
     if (!canApplyCustomRange) return;
-    setAppliedCustomRange({ start: customStartDate, end: customEndDate });
-  }, [canApplyCustomRange, customStartDate, customEndDate]);
+    changeView({ range: 'custom', custom: { start: customStartDate, end: customEndDate } });
+  }, [canApplyCustomRange, changeView, customStartDate, customEndDate]);
 
   /** Reads one agreement's live figure; false when there is none to show. */
   const loadSlaFigure = useCallback(async (agreement: SlaAgreement): Promise<boolean> => {
@@ -613,14 +618,17 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
   }, []);
 
   const fetchAnalyticsData = useCallback(async () => {
-    // Defensive: "custom" is only ever selected together with an applied
-    // range (see changeDateRange). Never request without a window — the API
-    // used to answer that with 30 days under a "Custom range" label.
-    if (dateRange === 'custom' && !appliedCustomRange) {
-      setError(undefined);
-      setLoading(false);
-      return;
-    }
+    if (!viewRead) return;
+    // Only the newest load may draw: an answer for the range before never settles.
+    const seq = ++loadSeq.current;
+    const newest = async <T,>(read: Promise<T>): Promise<T> => {
+      try {
+        return await read;
+      } finally {
+        if (seq !== loadSeq.current) await new Promise<never>(() => {});
+      }
+    };
+    const readJson = (url: string) => newest(fetchJson(url));
     setError(undefined);
     setLoading(true);
     setAlertRows([]);
@@ -634,9 +642,9 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
     const readDone = (source: ReadSource) => setReadErrors((prev) => ({ ...prev, [source]: undefined }));
     const params = new URLSearchParams();
 
-    if (dateRange === 'custom' && appliedCustomRange) {
-      params.set('startDate', appliedCustomRange.start);
-      params.set('endDate', appliedCustomRange.end);
+    if (customStart && customEnd) {
+      params.set('startDate', customStart);
+      params.set('endDate', customEnd);
     } else {
       params.set('range', dateRange);
     }
@@ -651,9 +659,9 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
       await Promise.all([
         (async () => {
           try {
-            let metricsData = await fetchJson(withQuery('/metrics'));
+            let metricsData = await readJson(withQuery('/metrics'));
             if (!metricsData) {
-              metricsData = await fetchJson(withQuery('/metrics/json'));
+              metricsData = await readJson(withQuery('/metrics/json'));
             }
             const metricsPayload = getRecord(metricsData);
             const dataPayload = isRecord(metricsPayload.data) ? metricsPayload.data : metricsPayload;
@@ -693,7 +701,7 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
         })(),
         (async () => {
           try {
-            const analyticsData = await fetchJson(withQuery('/analytics/executive-summary'));
+            const analyticsData = await readJson(withQuery('/analytics/executive-summary'));
             const analyticsPayload = getRecord(analyticsData);
             const dataPayload = isRecord(analyticsPayload.data) ? analyticsPayload.data : analyticsPayload;
             analyticsRecord = getRecord(dataPayload);
@@ -705,7 +713,7 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
         })(),
         (async () => {
           try {
-            const trends = await fetchTrends(withQuery('/metrics/trends'));
+            const trends = await newest(fetchTrends(withQuery('/metrics/trends')));
             readDone('performance');
             if (trends.unavailable) {
               setPerformanceUnavailable(true);
@@ -722,8 +730,8 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
         })(),
         (async () => {
           try {
-            const osData = await fetchJson(withQuery('/analytics/os-distribution'));
-            const fallback = osData ?? await fetchJson(withQuery('/devices/stats'));
+            const osData = await readJson(withQuery('/analytics/os-distribution'));
+            const fallback = osData ?? await readJson(withQuery('/devices/stats'));
             setOsDistribution(normalizeOsDistribution(fallback));
             readDone('os');
           } catch (err) {
@@ -733,7 +741,7 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
         })(),
         (async () => {
           try {
-            const alertData = await fetchJson(withQuery('/alerts/summary'));
+            const alertData = await readJson(withQuery('/alerts/summary'));
             const rows = readOpenAlertRows(alertData);
             if (rows === null) throw new Error('No open alert counts in the response');
             setAlertRows(rows);
@@ -745,9 +753,9 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
         })(),
         (async () => {
           try {
-            let complianceData = await fetchJson(withQuery('/policies/compliance/stats'));
+            let complianceData = await readJson(withQuery('/policies/compliance/stats'));
             if (!complianceData) {
-              complianceData = await fetchJson(withQuery('/policies/compliance/summary'));
+              complianceData = await readJson(withQuery('/policies/compliance/summary'));
             }
             setComplianceStats(normalizeComplianceStats(complianceData));
             readDone('compliance');
@@ -760,7 +768,7 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
           try {
             const slaParams = new URLSearchParams(params);
             slaParams.set('limit', String(SLA_AGREEMENT_LIMIT));
-            const slaData = await fetchJson(`/analytics/sla?${slaParams}`);
+            const slaData = await readJson(`/analytics/sla?${slaParams}`);
             readDone('sla');
 
             // `/analytics/sla` lists SLA *definitions*; the measured numbers
@@ -808,7 +816,7 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
         })(),
         (async () => {
           try {
-            const devicesData = await fetchJson(`/devices?limit=${QUERY_DEVICE_LIMIT}&status=online`);
+            const devicesData = await readJson(`/devices?limit=${QUERY_DEVICE_LIMIT}&status=online`);
             const payload = getRecord(devicesData);
             const data = Array.isArray(payload.data) ? payload.data : [];
             setDeviceIds(
@@ -828,6 +836,8 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
           }
         })()
       ]);
+
+      if (seq !== loadSeq.current) return;
 
       const businessMetrics = getRecord(metricsRecord.business_metrics);
       const analyticsDevices = getRecord(analyticsRecord.devices);
@@ -880,9 +890,9 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
     } catch (err) {
       setError(err instanceof Error ? err.message : stableT('analytics.analyticsPage.errors.failedToLoadAnalytics'));
     } finally {
-      setLoading(false);
+      if (seq === loadSeq.current) setLoading(false);
     }
-  }, [dateRange, appliedCustomRange, stableT, loadSlaFigure]);
+  }, [viewRead, dateRange, customStart, customEnd, stableT, loadSlaFigure]);
 
   useEffect(() => {
     fetchAnalyticsData();
@@ -974,7 +984,7 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
     const series = getRecord(result.series?.[0]);
     const data = Array.isArray(series.data) ? series.data : [];
     setQueryResult({
-      label: result.query.metricName,
+      metric: result.query.metricName,
       data: data.map((point, index) => {
         const entry = getRecord(point);
         const timestamp = entry.timestamp ?? entry.time ?? entry.label ?? String(index + 1);
@@ -1036,6 +1046,9 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
             {t('analytics.analyticsPage.widgets.alertTable.title')}
           </a>
         </h3>
+        <p className="text-xs text-muted-foreground" data-testid="analytics-alerts-now">
+          {t('analytics.analyticsPage.widgets.alertTable.asOfNow')}
+        </p>
       </div>
       {failureOf('alerts') ?? (alertRows.length === 0 ? (
         <div className="flex flex-1 items-center justify-center rounded-md border border-dashed py-10 text-xs text-muted-foreground">
@@ -1177,17 +1190,11 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight">
-            {t('analytics.analyticsPage.title')}{' '}
-            <span className="ml-2 align-middle">
-              <MaturityBadge feature="analytics" />
-            </span>
-          </h1>
-          <p className="text-sm text-muted-foreground">{t('analytics.analyticsPage.subtitle')}</p>
-        </div>
-        <div className="flex flex-wrap items-center gap-3">
+      <PageHeader
+        title={t('analytics.analyticsPage.title')}
+        badge={<MaturityBadge feature="analytics" />}
+        description={t('analytics.analyticsPage.subtitle')}
+        actions={<>
           {lastUpdated && (
             <span className="text-xs text-muted-foreground">
               {t('analytics.analyticsPage.lastUpdated', { time: formatTime(lastUpdated, { timeZone: timezone }) })}
@@ -1196,7 +1203,7 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
           <FilterSelect
             label={t('analytics.analyticsPage.dateRangeSelectLabel')}
             value={dateRange}
-            onChange={event => changeDateRange(event.target.value)}
+            onChange={event => changeDateRange(event.target.value as AnalyticsRange)}
             className="h-9"
           >
             {dateRanges.map(option => (
@@ -1214,8 +1221,8 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
             {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
             {t('analytics.analyticsPage.actions.refresh')}
           </button>
-        </div>
-      </div>
+        </>}
+      />
 
       {dateRange === 'custom' && (
         <form
@@ -1257,27 +1264,14 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
         </form>
       )}
 
-      <div className="flex gap-1 border-b" role="tablist">
-        {dashboardOptions.map(option => (
-          <button
-            key={option.value}
-            type="button"
-            role="tab"
-            id={`analytics-tab-${option.value}`}
-            aria-controls={`analytics-tabpanel-${option.value}`}
-            aria-selected={selectedDashboard === option.value}
-            onClick={() => selectDashboard(option.value)}
-            className={cn(
-              '-mb-px border-b-2 px-3 py-2 text-sm font-medium transition-colors',
-              selectedDashboard === option.value
-                ? 'border-primary text-foreground'
-                : 'border-transparent text-muted-foreground hover:text-foreground'
-            )}
-          >
-            {t(/* i18n-dynamic */ option.labelKey)}
-          </button>
-        ))}
-      </div>
+      <OverflowTabs
+        tabs={dashboardOptions.map(option => ({ id: option.value, icon: option.icon, label: t(/* i18n-dynamic */ option.labelKey) }))}
+        activeTab={selectedDashboard}
+        onTabChange={selectDashboard}
+        testIdPrefix={TAB_PREFIX}
+        ariaLabel={t('analytics.analyticsPage.title')}
+        mobileMode="scroll"
+      />
 
       {error && (
         <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-4 text-center">
@@ -1368,12 +1362,15 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
               );
             })}
           </div>
+          <p className="text-xs text-muted-foreground" data-testid="analytics-tiles-now">
+            {t('analytics.analyticsPage.tilesAsOfNow')}
+          </p>
 
           {selectedDashboard === 'operations' && (
             <div
-              id="analytics-tabpanel-operations"
+              id={overflowPanelId('operations', TAB_PREFIX)}
               role="tabpanel"
-              aria-labelledby="analytics-tab-operations"
+              aria-labelledby={overflowTabId('operations', TAB_PREFIX)}
               tabIndex={0}
               className="grid items-start gap-6 lg:grid-cols-3"
             >
@@ -1387,9 +1384,9 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
 
           {selectedDashboard === 'capacity' && (
             <div
-              id="analytics-tabpanel-capacity"
+              id={overflowPanelId('capacity', TAB_PREFIX)}
               role="tabpanel"
-              aria-labelledby="analytics-tab-capacity"
+              aria-labelledby={overflowTabId('capacity', TAB_PREFIX)}
               tabIndex={0}
               className="grid items-start gap-6 lg:grid-cols-3"
             >
@@ -1404,9 +1401,9 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
 
           {selectedDashboard === 'sla' && (
             <div
-              id="analytics-tabpanel-sla"
+              id={overflowPanelId('sla', TAB_PREFIX)}
               role="tabpanel"
-              aria-labelledby="analytics-tab-sla"
+              aria-labelledby={overflowTabId('sla', TAB_PREFIX)}
               tabIndex={0}
               className="grid items-start gap-6 lg:grid-cols-3"
             >
@@ -1430,19 +1427,23 @@ export default function AnalyticsPage({ timezone }: AnalyticsPageProps) {
             </button>
             {exploreOpen && (
               <>
-                {deviceIds.length >= QUERY_DEVICE_LIMIT && (
-                  <p className="text-xs text-muted-foreground">
-                    {t('analytics.queryBuilder.coverageNote', { count: QUERY_DEVICE_LIMIT })}
+                {!readErrors.devices && (
+                  <p className="text-xs text-muted-foreground" data-testid="analytics-query-coverage">
+                    {deviceIds.length >= QUERY_DEVICE_LIMIT
+                      ? t('analytics.queryBuilder.coverageNote', { count: QUERY_DEVICE_LIMIT })
+                      : deviceIds.length === 0
+                        ? t('analytics.queryBuilder.coverageNone')
+                        : t('analytics.queryBuilder.coverageOnline', { count: deviceIds.length })}
                   </p>
                 )}
                 <QueryBuilder deviceIds={deviceIds} onQueryResult={handleQueryResult} />
                 {queryResult && (
                   <ChartWidget
-                    title={queryResult.label}
+                    title={t(/* i18n-dynamic */ metricLabelKey(queryResult.metric))}
                     type="line"
                     data={queryResult.data}
                     xKey="timestamp"
-                    series={[{ key: 'value', label: queryResult.label, color: 'hsl(var(--primary))' }]}
+                    series={[{ key: 'value', label: t(/* i18n-dynamic */ metricLabelKey(queryResult.metric)), color: 'hsl(var(--primary))' }]}
                     height={240}
                   />
                 )}

@@ -30,6 +30,24 @@ export function orgNetworkAssets(orgId: string): string | null {
   return `/discovery#${formatDiscoveryHash({ tab: 'assets' })}`;
 }
 
+/** Printers, in the header's organization. */
+export function orgPrinters(orgId: string): string | null {
+  if (!isOrgIdForHash(orgId)) return null;
+  return '/monitoring/printers';
+}
+
+/** The custom fields devices of this organization have, in the header's organization. */
+export function orgCustomFields(orgId: string): string | null {
+  if (!isOrgIdForHash(orgId)) return null;
+  return '/settings/custom-fields';
+}
+
+/** Device backup, in the header's organization. */
+export function orgBackups(orgId: string): string | null {
+  if (!isOrgIdForHash(orgId)) return null;
+  return '/backup';
+}
+
 /** The network map, in the header's organization (no site: the organization's whole map). */
 export function orgNetworkMap(orgId: string): string | null {
   if (!isOrgIdForHash(orgId)) return null;

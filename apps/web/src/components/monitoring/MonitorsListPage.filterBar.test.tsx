@@ -321,7 +321,7 @@ describe('the search', () => {
     ['the name', 'volume', ['disk']],
     ['the kind as the row reads', 'offline', ['offline']],
     ['the severity', 'critical', ['offline']],
-    ['where it is deployed', '2 policies', ['disk']],
+    ['where it is deployed', '2 configuration policies', ['disk']],
     ['the organization', 'contoso', ['load']],
     ['partner-wide', 'partner-wide', ['offline']],
     ['the built-in badge', 'built-in', ['offline']],
@@ -478,7 +478,7 @@ describe('a switch that takes its row out of the filter', () => {
     el.focus();
     fireEvent.click(el);
     await waitFor(() => expect(shown()).toEqual(['offline']));
-    expect(cards().getByTestId('monitors-list-enabled-offline')).toHaveFocus();
+    await waitFor(() => expect(cards().getByTestId('monitors-list-enabled-offline')).toHaveFocus());
   });
 
   const pressCard = (id: string) => {
@@ -493,7 +493,7 @@ describe('a switch that takes its row out of the filter', () => {
     await open(`#${filters(ENABLED)}`);
     pressCard('disk');
     await waitFor(() => expect(shown()).toEqual(['offline', 'load']));
-    expect(within(screen.getByTestId('monitors-list-cards')).getByTestId('monitors-list-enabled-load')).toHaveFocus();
+    await waitFor(() => expect(within(screen.getByTestId('monitors-list-cards')).getByTestId('monitors-list-enabled-load')).toHaveFocus());
   });
 
   it('on the phone cards: the only row of the last page leaves focus on the Filters button', async () => {
@@ -503,7 +503,7 @@ describe('a switch that takes its row out of the filter', () => {
     expect(shown()).toEqual(['r25']);
     pressCard('r25');
     await waitFor(() => expect(shown()).toHaveLength(25));
-    expect(screen.getByTestId('monitors-filter-filters')).toHaveFocus();
+    await waitFor(() => expect(screen.getByTestId('monitors-filter-filters')).toHaveFocus());
   });
 
   it('leaves focus where the user put it meanwhile', async () => {
@@ -514,11 +514,12 @@ describe('a switch that takes its row out of the filter', () => {
     expect(screen.getByTestId('monitors-filter-search')).toHaveFocus();
   });
 
-  it('says nothing when the row stays, or when the write is refused', async () => {
+  it('says that the row was switched when it stays, and not when the write is refused', async () => {
     await open(`#${filters(HIGH)}`);
     press('disk');
     await waitFor(() => expect(reads()).toBe(2));
-    expect(showToast).not.toHaveBeenCalled();
+    expect(showToast).toHaveBeenCalledExactlyOnceWith({ type: 'success', message: expect.stringMatching(/^Monitor .+ disabled$/) });
+    vi.mocked(showToast).mockClear();
     openHash(`#${filters(where('enabled', 'equals', false))}`);
     fetchMock.mockImplementation(async (url, init) => (isRead(String(url), init) ? json({ data: rows }) : json({ error: 'no' }, 403)));
     press('load');
@@ -595,7 +596,7 @@ describe('a switch that takes its row out of the filter', () => {
     await next[1]!.answer(json({ data: rows.map((row) => (row.id === 'offline' ? { ...row, enabled: false } : row)) }));
     expect(shown()).toEqual(['load']);
     expect(patches().map(([url]) => url)).toEqual(['/monitor-definitions/disk', '/monitor-definitions/offline']);
-    expect(within(screen.getByTestId('monitors-list-cards')).getByTestId('monitors-list-enabled-load')).toHaveFocus();
+    await waitFor(() => expect(within(screen.getByTestId('monitors-list-cards')).getByTestId('monitors-list-enabled-load')).toHaveFocus());
   });
 
   it('an answer that comes after the filter changed is told by the filter of now', async () => {
@@ -605,7 +606,8 @@ describe('a switch that takes its row out of the filter', () => {
     openHash(`#${filters(HIGH)}`);
     await writes[0]!.answer(json({ data: {} }));
     // The row stays under this filter.
-    expect(showToast).not.toHaveBeenCalled();
+    expect(showToast).toHaveBeenCalledExactlyOnceWith({ type: 'success', message: expect.stringMatching(/^Monitor .+ disabled$/) });
+    vi.mocked(showToast).mockClear();
     openHash('');
     press('offline');
     openHash(`#${filters(ENABLED)}`);

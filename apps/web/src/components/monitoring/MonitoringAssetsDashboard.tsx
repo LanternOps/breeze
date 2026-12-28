@@ -1,24 +1,25 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  Activity,
-  AlertTriangle,
-  CheckCircle,
-  PowerOff,
-  RefreshCw
-} from 'lucide-react';
+import { RefreshCw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import { useOrgScope } from '@/hooks/useOrgScope';
 import { OrgRequiredState } from '../shared/OrgRequiredState';
 import { OrgLoadFailedState } from '../shared/OrgLoadFailedState';
-import { LoadErrorState, LoadingState, StateRegion, loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states';
+import { LoadErrorState, LoadingState, NoMatchState, StateRegion, loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states';
 import { EmptyState } from '../shared/EmptyState';
+import { FilterSelect } from '../shared/FilterSelect';
+import { SearchBox } from '../shared/filter/SearchBox';
+import { StatCard } from '../billing/shared/StatCard';
 import { ResponsiveTable, DataCard, CardField, CardActions } from '../shared/ResponsiveTable';
 import { navigateTo } from '@/lib/navigation';
+import { formatLastSeen } from '@/lib/formatTime';
+import { formatNumber } from '@/lib/i18n/format';
+import { formatInterval } from '@/lib/timeFormat';
 import { NetworkAssetRowActions } from '../devices/networkDevice/NetworkAssetRowActions';
 import { buildDetailHash } from '../devices/networkDevice/settings/settingsHash';
 import { typeConfig, type DiscoveredAssetType } from '../discovery/DiscoveredAssetList';
+import { useMonitoringFilters } from './useMonitoringFilters';
 
 /** W01 (spec §4.2). Absent on a pre-W01 API — treat every field as optional. */
 type Reachability = {
@@ -49,15 +50,20 @@ const REACHABILITY_SOURCE_KEYS: Record<string, string> = {
  * table; this is the row-level summary derived from the fields the list
  * already carries, including W01's new `no_template` last_status (§6.1).
  */
-type CollectionState = 'not_configured' | 'paused' | 'no_template' | 'never_polled' | 'collecting' | 'partial' | 'failing';
+type CollectionState = 'not_configured' | 'paused' | 'no_template' | 'no_agent' | 'never_polled' | 'collecting' | 'partial' | 'failing';
+
+/** The last poll failed, also when none ever succeeded. */
+const FAILED_STATUSES: ReadonlySet<string> = new Set(['offline', 'warning', 'asset_missing', 'asset_no_site']);
 
 function collectionStateOf(snmp: MonitoringAsset['snmp']): CollectionState {
   if (!snmp.configured) return 'not_configured';
   if (!snmp.isActive) return 'paused';
   if (snmp.lastStatus === 'no_template') return 'no_template';
-  if (!snmp.lastPolled) return 'never_polled';
+  if (snmp.lastStatus === 'no_agent_in_site') return 'no_agent';
+  if (!snmp.lastPolled && !(snmp.lastStatus && FAILED_STATUSES.has(snmp.lastStatus))) return 'never_polled';
   if (snmp.lastStatus === 'online') return 'collecting';
-  if (snmp.lastStatus === 'warning') return 'partial';
+  // A warning brought no value; without an earlier one there is nothing partial.
+  if (snmp.lastStatus === 'warning' && snmp.lastPolled) return 'partial';
   return 'failing';
 }
 
@@ -65,6 +71,7 @@ const COLLECTION_STYLES: Record<CollectionState, string> = {
   collecting: 'bg-success/15 text-success border-success/30',
   partial: 'bg-warning/15 text-warning border-warning/30',
   no_template: 'bg-warning/15 text-warning border-warning/30',
+  no_agent: 'bg-warning/15 text-warning border-warning/30',
   failing: 'bg-destructive/15 text-destructive border-destructive/30',
   paused: 'bg-muted text-muted-foreground border-muted',
   never_polled: 'bg-muted text-muted-foreground border-muted',
@@ -104,33 +111,22 @@ type MonitoringAsset = {
 
 const assetName = (asset: MonitoringAsset) => asset.label || asset.hostname || asset.ipAddress || '—';
 
-function formatRelativeTime(dateString: string | null, t: (key: string, options?: Record<string, unknown>) => string) {
-  if (!dateString) return t('longTail.monitoring.MonitoringAssetsDashboard.relative.never');
-  const date = new Date(dateString);
-  if (Number.isNaN(date.getTime())) return dateString;
-  const now = new Date();
-  const diffMs = now.getTime() - date.getTime();
-  const diffMins = Math.floor(diffMs / (1000 * 60));
-  if (diffMins < 1) return t('longTail.monitoring.MonitoringAssetsDashboard.relative.justNow');
-  if (diffMins < 60) return t('longTail.monitoring.MonitoringAssetsDashboard.relative.minutesAgo', { count: diffMins });
-  const diffHours = Math.floor(diffMins / 60);
-  if (diffHours < 24) return t('longTail.monitoring.MonitoringAssetsDashboard.relative.hoursAgo', { count: diffHours });
-  const diffDays = Math.floor(diffHours / 24);
-  return t('longTail.monitoring.MonitoringAssetsDashboard.relative.daysAgo', { count: diffDays });
-}
+const ATTENTION: ReadonlySet<CollectionState> = new Set<CollectionState>(['partial', 'no_template', 'no_agent', 'failing']);
 
-function formatInterval(seconds: number | null) {
-  if (!seconds || seconds <= 0) return '—';
-  if (seconds < 60) return `${seconds}s`;
-  if (seconds < 3600) return `${Math.floor(seconds / 60)}m`;
-  return `${Math.floor(seconds / 3600)}h`;
-}
+/** The states to filter by. A tile and the list it opens go through the same test. */
+const STATE_FILTERS = {
+  configured: { labelKey: 'longTail.monitoring.MonitoringAssetsDashboard.summary.configured', test: (a: MonitoringAsset) => a.monitoring.configured },
+  active: { labelKey: 'common:states.active', test: (a: MonitoringAsset) => a.monitoring.active },
+  paused: { labelKey: 'longTail.monitoring.MonitoringAssetsDashboard.paused', test: (a: MonitoringAsset) => a.monitoring.configured && !a.monitoring.active },
+  attention: { labelKey: 'longTail.monitoring.MonitoringAssetsDashboard.summary.snmpWarnings', test: (a: MonitoringAsset) => ATTENTION.has(collectionStateOf(a.snmp)) },
+  unconfigured: { labelKey: 'longTail.monitoring.MonitoringAssetsDashboard.notConfigured', test: (a: MonitoringAsset) => !a.monitoring.configured },
+};
+type StateFilter = keyof typeof STATE_FILTERS;
+const TILES = ['configured', 'active', 'paused', 'attention'] as const satisfies readonly StateFilter[];
 
 type Props = {
   initialAssetId?: string | null;
   onOpenChecks?: () => void;
-  /** Start on "all discovered assets", e.g. after adding an unmonitored one (#11824). */
-  showAllInitially?: boolean;
   /** Only the assets at this site (#14512). */
   siteId?: string;
   /** Drops the site filter; offered when the site has nothing to show. */
@@ -139,7 +135,7 @@ type Props = {
 
 const NO_ASSETS: MonitoringAsset[] = [];
 
-export default function MonitoringAssetsDashboard({ initialAssetId, onOpenChecks, showAllInitially = false, siteId, onClearSite }: Props) {
+export default function MonitoringAssetsDashboard({ initialAssetId, onOpenChecks, siteId, onClearSite }: Props) {
   const { t } = useTranslation('common');
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
   // Monitoring assets are scoped to a single org; the API returns 400
@@ -153,7 +149,8 @@ export default function MonitoringAssetsDashboard({ initialAssetId, onOpenChecks
   const [loaded, setLoaded] = useState<{ query: string; rows: MonitoringAsset[] } | null>(null);
   const assets = loaded?.rows ?? NO_ASSETS;
   const [loadError, setLoadError] = useState<LoadError | null>(null);
-  const [showAll, setShowAll] = useState(showAllInitially);
+  const [filters, setFilters] = useMonitoringFilters();
+  const showAll = filters.all === '1';
 
   // The site can be dropped while a read for it is in flight: only the newest
   // read may answer, and rows read for one organization or site never stand in for another's.
@@ -202,13 +199,24 @@ export default function MonitoringAssetsDashboard({ initialAssetId, onOpenChecks
     fetchAssets();
   }, [fetchAssets]);
 
-  const configuredCount = useMemo(() => assets.filter((a) => a.monitoring.configured).length, [assets]);
-  const activeCount = useMemo(() => assets.filter((a) => a.monitoring.active).length, [assets]);
-  const pausedCount = useMemo(() => assets.filter((a) => a.monitoring.configured && !a.monitoring.active).length, [assets]);
-  const snmpWarningOrOffline = useMemo(() => assets.filter((a) => {
-    if (!a.snmp.configured || !a.snmp.isActive) return false;
-    return a.snmp.lastStatus === 'warning' || a.snmp.lastStatus === 'offline';
-  }).length, [assets]);
+  const stateFilter = filters.state && Object.hasOwn(STATE_FILTERS, filters.state) ? (filters.state as StateFilter) : null;
+  const typeFilter = filters.type && Object.hasOwn(typeConfig, filters.type) ? filters.type : null;
+  const search = filters.q ?? '';
+  const visible = useMemo(() => {
+    const needle = search.trim().toLowerCase();
+    return assets.filter((asset) =>
+      (!stateFilter || STATE_FILTERS[stateFilter].test(asset))
+      && (!typeFilter || asset.assetType === typeFilter)
+      && (needle === '' || [asset.label, asset.hostname, asset.ipAddress].some((value) => value?.toLowerCase().includes(needle))));
+  }, [assets, stateFilter, typeFilter, search]);
+  const filtered = Boolean(stateFilter || typeFilter || search);
+  // The types that occur, and the chosen one also when no asset has it.
+  const typeOptions = useMemo(
+    () => Object.keys(typeConfig).filter((type) => type === typeFilter || assets.some((asset) => asset.assetType === type)),
+    [assets, typeFilter],
+  );
+  /** A tile counts all loaded assets, so its list drops the search and the type. */
+  const showOnly = (state: StateFilter | null) => setFilters({ state: state ?? '', type: '', q: '' });
 
   // The ?assetId= deep link used to open an in-page editor. That editor is
   // gone, so send the operator to the surface that replaced it rather than
@@ -239,7 +247,7 @@ export default function MonitoringAssetsDashboard({ initialAssetId, onOpenChecks
         {' · '}
         {t(/* i18n-dynamic */ REACHABILITY_SOURCE_KEYS[r.source] ?? REACHABILITY_SOURCE_KEYS.scan)}
         {' '}
-        {formatRelativeTime(r.observedAt, t)}
+        {formatLastSeen(r.observedAt)}
       </span>
     );
   };
@@ -256,7 +264,7 @@ export default function MonitoringAssetsDashboard({ initialAssetId, onOpenChecks
         {asset.snmp.configured && asset.snmp.lastPolled && asset.reachability?.source !== 'snmp' && (
           <div className="text-xs text-muted-foreground">
             {t('longTail.monitoring.MonitoringAssetsDashboard.lastPolled', {
-              time: formatRelativeTime(asset.snmp.lastPolled, t),
+              time: formatLastSeen(asset.snmp.lastPolled),
             })}
           </div>
         )}
@@ -302,7 +310,7 @@ export default function MonitoringAssetsDashboard({ initialAssetId, onOpenChecks
       <div className="space-y-1">
         <div className="flex items-center gap-2">
           <span className="text-xs text-muted-foreground">
-            {asset.snmp.snmpVersion ?? '—'} • {t('longTail.monitoring.MonitoringAssetsDashboard.everyInterval', { interval: formatInterval(asset.snmp.pollingInterval) })}
+            {asset.snmp.snmpVersion ?? '—'} • {t('longTail.monitoring.MonitoringAssetsDashboard.everyInterval', { interval: asset.snmp.pollingInterval ? formatInterval(asset.snmp.pollingInterval) : '—' })}
           </span>
         </div>
       </div>
@@ -319,6 +327,17 @@ export default function MonitoringAssetsDashboard({ initialAssetId, onOpenChecks
 
   // Under a site filter an empty list is about the site, and only once a read answered.
   const renderEmpty = () => {
+    if (filtered && assets.length > 0) {
+      return (
+        <NoMatchState
+          object={t('stateParts.objects.networkAssets')}
+          size="sm"
+          variant="plain"
+          testId="monitoring-assets-no-match"
+          onClearFilters={() => showOnly(null)}
+        />
+      );
+    }
     if (!siteId) return t('longTail.monitoring.MonitoringAssetsDashboard.emptyAssets');
     return (
       <EmptyState
@@ -359,11 +378,11 @@ export default function MonitoringAssetsDashboard({ initialAssetId, onOpenChecks
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <button
             type="button"
-            onClick={() => setShowAll((v) => !v)}
+            onClick={() => setFilters({ all: showAll ? '' : '1', ...(stateFilter === 'unconfigured' ? { state: '' } : {}) })}
             className="h-9 rounded-md border px-3 text-sm font-medium hover:bg-muted"
           >
             {showAll ? t('longTail.monitoring.MonitoringAssetsDashboard.showingAllDiscoveredAssets') : t('longTail.monitoring.MonitoringAssetsDashboard.showingMonitoredAssets')}
@@ -400,63 +419,25 @@ export default function MonitoringAssetsDashboard({ initialAssetId, onOpenChecks
       {!loaded && !loadError && loadingAssets}
       {loaded && (
       <>
-      {/* Summary */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5" data-testid="monitoring-assets-summary">
-        <div className="rounded-lg border bg-card p-4 shadow-xs">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10">
-              <Activity className="h-5 w-5 text-primary" />
-            </div>
-            <div>
-              <p className="text-2xl font-bold">{configuredCount}</p>
-              <p className="text-xs text-muted-foreground">{t('longTail.monitoring.MonitoringAssetsDashboard.summary.configured')}</p>
-            </div>
-          </div>
-        </div>
-        <div className="rounded-lg border bg-card p-4 shadow-xs">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-green-500/10">
-              <CheckCircle className="h-5 w-5 text-green-600" />
-            </div>
-            <div>
-              <p className="text-2xl font-bold">{activeCount}</p>
-              <p className="text-xs text-muted-foreground">{t('common:states.active')}</p>
-            </div>
-          </div>
-        </div>
-        <div className="rounded-lg border bg-card p-4 shadow-xs">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-muted">
-              <PowerOff className="h-5 w-5 text-muted-foreground" />
-            </div>
-            <div>
-              <p className="text-2xl font-bold">{pausedCount}</p>
-              <p className="text-xs text-muted-foreground">{t('longTail.monitoring.MonitoringAssetsDashboard.paused')}</p>
-            </div>
-          </div>
-        </div>
-        <div className="rounded-lg border bg-card p-4 shadow-xs">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-yellow-500/10">
-              <AlertTriangle className="h-5 w-5 text-yellow-600" />
-            </div>
-            <div>
-              <p className="text-2xl font-bold">{snmpWarningOrOffline}</p>
-              <p className="text-xs text-muted-foreground">{t('longTail.monitoring.MonitoringAssetsDashboard.summary.snmpWarnings')}</p>
-            </div>
-          </div>
-        </div>
-        <div className="rounded-lg border bg-card p-4 shadow-xs">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10">
-              <Activity className="h-5 w-5 text-primary" />
-            </div>
-            <div>
-              <p className="text-2xl font-bold">{assets.length}</p>
-              <p className="text-xs text-muted-foreground">{t('longTail.monitoring.MonitoringAssetsDashboard.summary.shown')}</p>
-            </div>
-          </div>
-        </div>
+      {/* Summary: each tile lists what it counts; pressed again, it lists all. */}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5" data-testid="monitoring-assets-summary">
+        {TILES.map((id) => (
+          <StatCard
+            key={id}
+            label={t(/* i18n-dynamic */ STATE_FILTERS[id].labelKey)}
+            value={formatNumber(assets.filter(STATE_FILTERS[id].test).length)}
+            active={stateFilter === id}
+            onClick={() => showOnly(stateFilter === id ? null : id)}
+            testId={`monitoring-tile-${id}`}
+          />
+        ))}
+        <StatCard
+          label={t('longTail.monitoring.MonitoringAssetsDashboard.summary.shown')}
+          value={formatNumber(assets.length)}
+          active={!filtered}
+          onClick={() => showOnly(null)}
+          testId="monitoring-tile-all"
+        />
       </div>
 
       <div className="rounded-lg border bg-card p-6 shadow-xs">
@@ -469,8 +450,39 @@ export default function MonitoringAssetsDashboard({ initialAssetId, onOpenChecks
           </div>
         </div>
 
+        <div className="mt-4 flex flex-wrap items-center gap-2">
+          <div className="flex h-10 items-center rounded-md border bg-background px-3">
+            <SearchBox
+              value={search}
+              onChange={(q) => setFilters({ q })}
+              scope={t('longTail.monitoring.MonitoringAssetsDashboard.search')}
+              testId="monitoring-assets-search"
+            />
+          </div>
+          <FilterSelect
+            label={t('common:labels.type')}
+            value={typeFilter ?? ''}
+            onChange={(event) => setFilters({ type: event.target.value })}
+            data-testid="monitoring-assets-filter-type"
+          >
+            <option value="">{t('longTail.monitoring.MonitoringAssetsDashboard.allTypes')}</option>
+            {typeOptions.map((type) => <option key={type} value={type}>{renderAssetType(type)}</option>)}
+          </FilterSelect>
+          <FilterSelect
+            label={t('common:labels.status')}
+            value={stateFilter ?? ''}
+            onChange={(event) => setFilters({ state: event.target.value })}
+            data-testid="monitoring-assets-filter-state"
+          >
+            <option value="">{t('longTail.monitoring.MonitoringAssetsDashboard.allStates')}</option>
+            {(Object.keys(STATE_FILTERS) as StateFilter[])
+              .filter((id) => id !== 'unconfigured' || showAll || stateFilter === id)
+              .map((id) => <option key={id} value={id}>{t(/* i18n-dynamic */ STATE_FILTERS[id].labelKey)}</option>)}
+          </FilterSelect>
+        </div>
+
         <ResponsiveTable
-          className="mt-6"
+          className="mt-4"
           table={
             <table className="min-w-full divide-y">
               <thead className="bg-muted/40">
@@ -487,14 +499,14 @@ export default function MonitoringAssetsDashboard({ initialAssetId, onOpenChecks
                 </tr>
               </thead>
               <tbody className="divide-y">
-                {assets.length === 0 ? (
+                {visible.length === 0 ? (
                   <tr>
                     <td colSpan={9} className="px-4 py-6 text-center text-sm text-muted-foreground">
                       {renderEmpty()}
                     </td>
                   </tr>
                 ) : (
-                  assets.map((asset) => (
+                  visible.map((asset) => (
                     <tr key={asset.id} className="transition hover:bg-muted/40">
                       <td className="px-4 py-3">
                         <div className="min-w-0">
@@ -522,12 +534,12 @@ export default function MonitoringAssetsDashboard({ initialAssetId, onOpenChecks
             </table>
           }
           cards={
-            assets.length === 0 ? (
+            visible.length === 0 ? (
               <DataCard>
                 <div className="py-2 text-center text-sm text-muted-foreground">{renderEmpty()}</div>
               </DataCard>
             ) : (
-              assets.map((asset) => (
+              visible.map((asset) => (
                 <DataCard key={asset.id}>
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">

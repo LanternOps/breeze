@@ -99,6 +99,7 @@
       "thirdParty": "3. Taraf",
       "critical": "Kritik",
       "lastActivity": "Son Etkinlik",
+      "lastInstalled": "Son yama kurulumu",
       "reboot": "Yeniden başlat"
     },
     "status": {
@@ -120,6 +121,8 @@
       "daysAgo": "{{count}}d önce"
     },
     "activity": {
+      "never": "Hiçbir zaman",
+      "neverHint": "Tarihi olan bir yama kurulumu kaydı yok",
       "noActivity": "Hiçbir aktivite kaydedilmedi",
       "installed": "Yüklendi {{time}}",
       "scanned": "Tarandı {{time}}",
@@ -437,7 +440,6 @@
       "scanning": "Taranıyor...",
       "newRing": "Yeni Yüzük",
       "scan": "Tara",
-      "close": "Kapat",
       "saving": "Kaydediliyor...",
       "creating": "Oluşturuluyor...",
       "saveChanges": "Değişiklikleri Kaydet",
@@ -520,6 +522,7 @@
     "empty": "Henüz yama işi yok. Politikalar, güncelleme halkaları veya Breeze AI tarafından oluşturulan işler burada görünecek.",
     "columns": {
       "name": "İş",
+      "organization": "Kuruluş",
       "status": "Durum",
       "devices": "Cihazlar",
       "createdBy": "Oluşturan",
@@ -537,6 +540,7 @@
     "devicesSummary": "{{completed}}/{{total}} tamamlandı",
     "devicesSummaryWithFailed": "{{completed}}/{{total}} tamamlandı, {{failed}} başarısız",
     "createdBySystem": "Sistem",
+    "unknownOrganization": "Bilinmeyen kuruluş",
     "notScheduled": "—",
     "actions": {
       "previousPage": "Önceki",
@@ -734,7 +738,6 @@
       "deferral": "Erteleme",
       "deadline": "Son tarih",
       "devices": "Cihazlar",
-      "compliance": "Uyumluluk",
       "updated": "Güncellendi",
       "actions": "Eylemler",
       "autoApprove": "Otomatik onaylama",

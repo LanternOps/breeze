@@ -17,8 +17,11 @@
       "receivedAnInvalidResponseFromTheServer": "Sunucudan geçersiz bir yanıt alındı.",
       "breezeDefaults": "Breeze Varsayılanlar",
       "howDevicesBehaveOutOfTheBox": "Cihazların herhangi bir yapılandırma ilkesi atanmadan kutudan çıktığı haliyle nasıl davrandığı. Bunlar salt okunurdur; herhangi birini geçersiz kılmak için bir politika oluşturun.",
+      "searchFeatures": "Özellik ara",
+      "features": "özellikler",
       "createOverridePolicy": "Geçersiz kılma politikası oluştur",
       "activeDefault": "Etkin varsayılan",
+      "offByDefault": "Varsayılan olarak kapalı",
       "notEnforced": "Zorunlu değil"
     },
     "complianceStatusTab": {
@@ -89,9 +92,6 @@
       "archived2": "Arşivlendi",
       "features": "Özellikler",
       "noPoliciesYet": "Henüz yapılandırma politikası yok. Bir tane oluşturun, ardından nereye uygulanacağını seçin.",
-      "page": "Sayfa",
-      "of2": "arasında",
-      "itsOwningOrganization": "kendi sahibi kuruluş",
       "rangeSummary": "{{from}}-{{to}} / {{total}} politika",
       "deviceCountsFailed": "Politika başına cihaz sayısı okunamadı.",
       "organizationFilterLabel": "Kuruluş",
@@ -100,8 +100,12 @@
       "inheritsBadge": "Devralıyor",
       "statusFilterLabel": "Durum",
       "appliesToHeader": "Uygulandığı yer",
-      "managedByOrganization": "Yöneten: {{organization}}",
+      "managedByHeader": "Yöneten",
+      "managedByYourMsp": "MSP’niz",
       "notAppliedChip": "Uygulanmıyor",
+      "moreActionsFor": "{{name}} için diğer işlemler",
+      "openToActivate": "Etkinleştirmek için aç",
+      "openToActivateHint": "Henüz hiçbir yere uygulanmıyor. Sayfasında nereye uygulanacağını seçin, ardından etkinleştirin.",
       "inUseChip_one": "{{count}} politika aracılığıyla kullanımda",
       "inUseChip_other": "{{count}} politika aracılığıyla kullanımda"
     },
@@ -116,10 +120,6 @@
       "newPolicy": "Yeni Politika",
       "totalPolicies": "Toplam Politikalar",
       "deletePolicy": "Politikayı Sil",
-      "areYouSureYouWantToDelete": "Silmek istediğinizden emin misiniz?",
-      "thisWillAlsoRemoveAllFeatureLinks": "? Bu aynı zamanda tüm özellik bağlantılarını ve atamalarını da kaldıracaktır. Bu eylem geri alınamaz.",
-      "delete": "sil",
-      "deleting": "Siliniyor...",
       "deleteBlockedByChildren": "Önce bundan devralan politikaları silin:"
     },
     "featureTabs": {
@@ -582,7 +582,6 @@
         "automaticallyRemediateNonCompliance": "Uyumsuzluğu otomatik olarak düzeltin.",
         "exact": "= (tam)",
         "minimum": ">= (minimum)",
-        "above": "> (yukarıda)",
         "maximum": "<= (maksimum)",
         "complianceRuleSets": "Uyumluluk Kural Setleri",
         "addComplianceRule": "Uyumluluk Kuralı Ekle",
@@ -674,6 +673,7 @@
         "rateLimitPerHour": "Saat başına ücret sınırı",
         "aPISidePerDeviceRateLimitEvents": "API-taraflı cihaz başına hız sınırı (olay/saat).",
         "collectCategories": "Kategorileri Topla",
+        "lastCategoryKept": "En az bir kategori seçili kalmalıdır.",
         "retentionDays2": "saklamaGünleri",
         "maxEventsPerCycle2": "maxEventsPerCycle",
         "minimumLevel": "minimumSeviye",
@@ -843,6 +843,7 @@
         "noMonitorsAttached": "Bu politikaya henüz izleyici eklenmedi.",
         "inherited": "Devralındı",
         "overrideValue": "Geçersiz kılma değeri",
+        "overrideIgnored": "Bu izleyici türü geçersiz kılma değeri kullanmaz. Kaldırmak için alanı temizleyin.",
         "overridesLabel": "Geçersiz kılmalar:",
         "failedToLoadMonitors": "İzleyiciler yüklenemedi",
         "monitorsUnread": "Seçilebilecek izleyiciler yüklenemedi.",
@@ -994,6 +995,7 @@
         "loadingPolicies": "Politikalar yükleniyor...",
         "noExistingPoliciesFound": "Mevcut politika bulunamadı.",
         "selectAPolicy": "Bir politika seçin...",
+        "chooseFirst": "Önce bağlanacak bir ilke seçin.",
         "clearSelection": "Seçimi temizle",
         "allOrgs": "Tüm kuruluşlar",
         "otherOrg": "başka bir kuruluş",
@@ -1098,7 +1100,7 @@
         "dayOfWeek": "Haftanın günü",
         "exclusions": "Hariç Tutulanlar",
         "skipTrustedLocationsDuringScans": "Taramalar sırasında güvenilen konumları atlayın.",
-        "addPathOrProcess": "Yol veya süreç ekle",
+        "addPath": "Dosya veya klasör yolu ekle",
         "autoQuarantine": "Otomatik karantina",
         "moveThreatsToQuarantineImmediately": "Tehditleri hemen karantinaya taşıyın.",
         "autoQuarantineReapproval": "Otomatik karantina duraklatıldı: devices:execute iznine sahip bir kullanıcı bu ayarları yeniden kaydedene kadar taramalar yalnızca algılama yapar.",
@@ -1148,6 +1150,7 @@
         "financial": "Finansal",
         "bankAccountsRoutingNumbers": "Banka hesapları, yönlendirme numaraları",
         "detectionClasses": "Algılama Sınıfları",
+        "lastClassKept": "En az bir algılama sınıfı seçili kalmalıdır.",
         "selectWhichTypesOfSensitiveDataTo": "Hangi tür hassas verilerin taranacağını seçin.",
         "homeVarData": "/ev, /var/data",
         "tmpProc": "/tmp, /proc",
@@ -1482,7 +1485,10 @@
       },
       "removedDone": "Bu politikadan kaldırıldı",
       "resetToParentDone": "Sıfırlandı: üst politikanın ayarları yeniden geçerli",
-      "linkedPolicyFailed": "Bağlı ilke yüklenemedi."
+      "linkedPolicyFailed": "Bağlı ilke yüklenemedi.",
+      "numberInput": {
+        "corrected": "{{typed}}, {{to}} olarak değiştirildi. İzin verilen: {{min}} ile {{max}} arasındaki tam sayılar."
+      }
     },
     "featureNames": {
       "patch": {
@@ -1672,6 +1678,7 @@
       "loading": "Yükleniyor…",
       "loadFailed": "Hedefler yüklenemedi",
       "noResults": "Eşleşme yok",
+      "moreExist": "Yalnızca ilk {{shown}} öğe listeleniyor. Diğerlerini bulmak için arama yapın.",
       "alreadyListed": "Zaten listede",
       "changeOrganization": "Kuruluşu değiştir",
       "chooseOrganizationFirst": "Önce kuruluşu seçin.",
@@ -1778,6 +1785,7 @@
       "restoreAction": "Geri yükle",
       "restoreHint": "Politikayı Etkin değil olarak geri yükler.",
       "deactivateConfirmTitle": "Bu politika devre dışı bırakılsın mı?",
+      "deactivateNamedTitle": "“{{name}}” devre dışı bırakılsın mı?",
       "deactivateConfirmMessage": "Doğrudan hedeflediği cihazlara ayarlarını uygulamayı durdurur. Daha sonra yeniden etkinleştirebilirsiniz.",
       "deactivateImpactDirect": "Doğrudan hedefi: {{devices}}. Bu cihazlar artık ayarlarını almaz.",
       "deactivateImpactNoneVisible": "Doğrudan görebileceğiniz hiçbir cihazı hedeflemiyor.",
@@ -1789,6 +1797,12 @@
       "deactivatedToast": "Politika devre dışı bırakıldı",
       "archivedToast": "Politika arşivlendi",
       "restoredToast": "Politika Etkin değil olarak geri yüklendi"
+    },
+    "deletePolicy": {
+      "message": "“{{name}}” silinsin mi? Özellik ayarları ve uygulandığı yerler de silinir. Bu işlem geri alınamaz.",
+      "deleted": "“{{name}}” ilkesi silindi.",
+      "notActive": "Etkin değil, bu nedenle şu anda hiçbir cihaz ayarlarını onun üzerinden kullanmıyor.",
+      "devicesUnknown": "Uygulandığı cihaz sayısı okunamadı."
     },
     "policyCreate": {
       "title": "Yeni yapılandırma politikası",
@@ -2247,6 +2261,8 @@
     "deploymentWizard": {
       "preselectedQuarantinedLeftOut_one": "Önceden seçilen {{count}} cihaz dışarıda bırakıldı: karantinada.",
       "preselectedQuarantinedLeftOut_other": "Önceden seçilen {{count}} cihaz dışarıda bırakıldı: karantinadalar.",
+      "preselectedNotFoundLeftOut_one": "Önceden seçilen {{count}} cihaz dışarıda bırakıldı: bu kuruluşta bulunamadı.",
+      "preselectedNotFoundLeftOut_other": "Önceden seçilen {{count}} cihaz dışarıda bırakıldı: bu kuruluşta bulunamadılar.",
       "selectSoftware": "Yazılımı Seçin",
       "selectTargets": "Hedefleri Seçin",
       "configure": "Yapılandır",
@@ -2385,7 +2401,10 @@
       "windowTargetNote": "Dağıtım, bu sihirbazda seçilen cihazlara gider; pencerenin yalnızca saatleri kullanılır.",
       "organization": "Kuruluş",
       "allTargetsBelongToThisOrganization": "Seçilen tüm hedefler bu kuruluşa aittir.",
-      "allOrgsSelectOrganization": "Tüm kuruluşları görüntülüyorsunuz. Bu dağıtımı hedeflemek için kuruluş değiştiriciden bir kuruluş seçin.",
+      "allOrgsSelectOrganization": "Bir dağıtım tek bir kuruluşa yapılır. Yazılımı ve cihazları seçmeden önce kuruluşu seçin. Sayfanın üst kısmı da bu kuruluşa geçer.",
+      "allOrgsDevicesChosen": "Bir dağıtım tek bir kuruluşa yapılır. Seçtiğiniz cihazlardan yalnızca bu kuruluşa ait olanlar seçili kalır. Sayfanın üst kısmı da bu kuruluşa geçer.",
+      "organizationOwnsPackage": "{{name}}, {{organization}} kuruluşuna aittir; bu nedenle yalnızca orada dağıtılabilir. Sayfanın üst kısmı da bu kuruluşa geçer.",
+      "continueWithOrganization": "Devam et",
       "selectDevicesForDeployment": "Dağıtım için cihazları seçin.",
       "tipGroupsInAdvanced": "İpucu: Bir gruba dağıtmak için Gelişmiş seçeneğini kullanın.",
       "chosen": {
@@ -2534,11 +2553,13 @@
       "deploy": "Dağıt",
       "details": "Ayrıntılar",
       "versions": "Versiyonlar",
+      "packageGone": "Bu paket kitaplıkta değil",
+      "packageGoneInOrganization": "Bu paket {{organization}} kitaplığında değil. Başka bir kuruluşa aitse sayfanın üst kısmından o kuruluşu seçin ve bağlantıyı yeniden açın.",
+      "packageNotLoaded": "Paket yüklenemedi",
       "deploy2": "Dağıt",
       "deletePackage": "Paket silinsin mi?",
-      "deletePackage2": "Paket silinsin mi?",
-      "thisRemoves": "Bu, şunları kaldırır:",
-      "fromTheSoftwareLibraryAlongWithAll": ", tüm sürümleri ve kayıtlı yükleyici referanslarıyla birlikte yazılım kitaplığından. Bu geri alınamaz.",
+      "deletePackageMeaning": "“{{name}}”, tüm sürümleri ve kayıtlı yükleyici başvurularıyla birlikte yazılım kitaplığından kaldırılır. Bu işlem geri alınamaz.",
+      "packageDeleted": "“{{name}}” silindi",
       "softwareDeployment": "Yazılım dağıtımı",
       "noSoftwarePackagesYetAddOneTo": "Henüz yazılım paketi yok. Başlamak için bir tane ekleyin.",
       "details2": "ayrıntılar",
@@ -2551,7 +2572,6 @@
       "versions2": "versiyonları",
       "deletePackageTitle": "paket başlığını sil",
       "md": "md",
-      "deleting": "Siliniyor...",
       "deployWizardTitle": "konuşlandırma sihirbazı başlığı",
       "deploySoftware": "Yazılımı Dağıtın",
       "bulkSoftwareDeployment": "Toplu Yazılım Dağıtımı",
@@ -2714,6 +2734,20 @@
       "uploadSave": "Yükle ve Kaydet",
       "saveVersion": "Sürümü Kaydet",
       "setAsLatest": "En yeni olarak ayarla",
+      "setLatestQuestion": "{{version}} sürümü en yeni olarak ayarlansın mı?",
+      "setLatestMeaning": "{{name}} paketinin {{version}} sürümü, {{current}} yerine en yeni sürüm olur. Yeni dağıtımlar önce bu sürümü önerir; bu paketin en yeni sürümünü yükleyen ilkeler ve otomasyonlar bu sürümü yükler. Var olan dağıtımlar kendi sürümlerini korur.",
+      "setLatestManaged": "{{managers}} bu paketi yüklüyorsa ilkeler bu işareti değil, onu izler.",
+      "versionMayBeAdded": "{{version}} sürümü yine de eklenmiş olabilir; bu durumda en yeni sürüm odur. Yeniden eklemeden önce listeyi kontrol edin.",
+      "checkVersionsAgain": "Yeniden kontrol et",
+      "leaveQuestion": "Bir sürüm gönderilirken ayrılmak istiyor musunuz?",
+      "leaveMeaning": "Bir sürüm hâlâ yükleniyor veya kaydediliyor. Ayrılırsanız yükleme durur, ancak neredeyse tamamlanmış bir sürüm yine de eklenebilir.",
+      "leave": "Ayrıl",
+      "stay": "Kal",
+      "latestChanged": "{{version}} sürümü artık en yeni sürüm",
+      "failedToSetLatest": "En yeni sürüm değiştirilemedi",
+      "versionAdded": "{{version}} sürümü eklendi ve artık en yeni sürüm",
+      "versionSaved": "{{version}} sürümü kaydedildi",
+      "failedToUploadVersion": "Sürüm yüklenemedi",
       "installerType": "Yükleyici türü",
       "autoDetectFromUrl": "URL'den otomatik algıla",
       "autoDetectedType": "Otomatik algıla ({{type}})",
@@ -3043,6 +3077,7 @@
   "oneDriveLibraryPicker": {
     "connectionFailed": "Microsoft 365 bağlantısı okunamadı.",
     "librariesFailed": "SharePoint kitaplıkları okunamadı.",
-    "label": "SharePoint kitaplıkları"
+    "label": "SharePoint kitaplıkları",
+    "siteLimit": "En fazla 100 SharePoint sitesinin kitaplıkları listelenir. Başka bir siteden eklemek için kitaplık kimliğini yapıştırın."
   }
 }

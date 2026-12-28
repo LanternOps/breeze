@@ -219,13 +219,19 @@
       "applyPolicy": "Saat ilkesini şimdi uygula",
       "bulkResync": "Seçili cihazları yeniden eşitle",
       "bulkSetTimezone": "Seçili cihazların beklenen saat dilimlerini ayarla",
+      "confirmTimezoneTitle_one": "{{count}} cihazın saat dilimi ayarlansın mı?",
+      "confirmTimezoneTitle_other": "{{count}} cihazın saat dilimi ayarlansın mı?",
+      "confirmTimezoneMessage": "Her cihaz kendi beklenen saat dilimine ayarlanır. Beklenen saat dilimi olmayan cihaz atlanır. Çevrimdışı bir cihaz, komutu yalnızca 1 saat içinde yeniden çevrimiçi olursa alır.",
+      "confirmTimezone": "Saat dilimini ayarla",
+      "tickFirst": "Önce listeden cihaz işaretleyin.",
+      "tooMany": "Bir saat komutu aynı anda en fazla {{max}} cihaza gönderilebilir; {{ticked}} cihaz işaretli. Bazılarının işaretini kaldırın.",
+      "sending": "Komutlar gönderiliyor.",
       "queued": "Saat komutu kuyruğa alındı",
       "failed": "Saat komutu kuyruğa alınamadı",
       "awaiting": "Kuyrukta — yürütülmeyi bekliyor",
       "offline": "Çevrimdışıyken kuyruğa alındı — 1 saat sonra süresi dolar",
       "delivered": "İletildi — yürütülmeyi bekliyor",
       "noExpected": "Atlandı — beklenen saat dilimi yok",
-      "select": "Cihaz seç",
       "outcomes": "Komut sonuçları",
       "checking": "Geçerli beklenen saat dilimi denetleniyor"
     },
@@ -416,6 +422,7 @@
     "moveDevice": "Cihazı taşı"
   },
   "deviceActions": {
+    "lockUnavailable": "Kilitlenemiyor: {{reasons}}",
     "moreActions": "Diğer işlemler",
     "unavailable": {
       "offline": "Cihaz çevrimdışı",
@@ -457,6 +464,12 @@
         "title": "Cihazı kapat",
         "message": "{{hostname}}'yi kapatmak istediğinizden emin misiniz? Cihaz çevrimdışı olacak ve manuel olarak tekrar açılması gerekecektir.",
         "confirm": "Kapat"
+      },
+      "lock": {
+        "title": "Cihazı kilitle",
+        "message": "{{hostname}} ekranı kilitlensin mi? Oturum açmış kişinin parolasını yeniden girmesi gerekir. Hiçbir şey kapatılmaz.",
+        "messageOffline": "{{hostname}} çevrimiçi değil. Yalnızca {{minutes}} dakika içinde yeniden bağlanırsa kilitlenir; bundan sonra kilit komutunun süresi dolar ve hiç çalışmaz.",
+        "confirm": "Kilitle"
       },
       "exitMaintenance": {
         "title": "Bakım modunu bitir",
@@ -594,10 +607,16 @@
     }
   },
   "deviceAlertHistory": {
+    "anyStatus": "Kapatılanlar dışında tüm durumlar",
     "failedToFetchAlertHistory": "Uyarı geçmişi getirilemedi",
+    "from": "Başlangıç",
     "loadingAlertHistory": "Uyarı geçmişi yükleniyor...",
+    "newestShown": "En yeni {{count}} uyarı gösteriliyor. Daha fazlası var.",
+    "noneMatch": "Bu cihazın hiçbir uyarısı filtreyle eşleşmiyor.",
     "retry": "Tekrar dene",
     "alertHistory": "Uyarı Geçmişi",
+    "showMore": "Daha fazla göster",
+    "statusFilter": "Durum",
     "to": "'ye",
     "apply": "Uygula",
     "clear": "Temizle",
@@ -775,6 +794,7 @@
     "loadingDevices": "Cihazlar yükleniyor...",
     "deviceComparison": "Cihaz Karşılaştırması",
     "exportPdf": "PDF'yi dışa aktar",
+    "pdfWindowBlocked": "Tarayıcı, PDF penceresini engelledi. Bu site için açılır pencerelere izin verin ve yeniden dışa aktarın.",
     "exportCsv": "CSV'yi dışa aktar",
     "linkCopied": "Bağlantı kopyalandı",
     "shareLink": "Bağlantıyı paylaş",
@@ -823,16 +843,6 @@
     "deviceCount_other": "{{count}} cihazlar",
     "values": {
       "device": "Cihaz"
-    },
-    "status": {
-      "online": "Çevrimiçi",
-      "offline": "Çevrimdışı",
-      "maintenance": "Bakım",
-      "decommissioned": "Çıkarıldı",
-      "quarantined": "Karantinaya alındı",
-      "updating": "Güncelleniyor",
-      "pending": "Beklemede",
-      "unknown": "Bilinmiyor"
     },
     "operatingSystems": {
       "windows": "Windows",
@@ -1556,7 +1566,8 @@
     "move": {
       "done": "{{device}}, {{source}} grubundan {{target}} grubuna taşındı.",
       "notKnown": "Yanıt gelmedi, bu nedenle {{device}} cihazının {{source}} grubundan {{target}} grubuna taşınıp taşınmadığı bilinmiyor. Gruplar yeniden okunuyor.",
-      "inBoth": "{{device}} artık {{target}} grubunda ve hâlâ {{source}} grubunda: {{reason}}"
+      "inBoth": "{{device}} artık {{target}} grubunda ve hâlâ {{source}} grubunda: {{reason}}",
+      "menuLabel": "{{device}} cihazını başka bir gruba taşı"
     },
     "loadingGroupMembership": "Grup üyeliği yükleniyor...",
     "failedToLoadGroupMembership": "Grup üyeliği yüklenemedi",
@@ -1626,6 +1637,7 @@
     "deleteGroup2": "Grubu sil",
     "applyPolicyToGroups": "Politikayı Gruplara Uygula",
     "policy2": "Politika",
+    "noPolicy": "Politika yok",
     "selectAPolicy": "Bir politika seçin",
     "applying": "Başvuruluyor...",
     "ownerFilterAll": "Tüm gruplar",
@@ -1983,10 +1995,21 @@
     "linkAsMultiBoot": "Çoklu önyükleme olarak bağlantı",
     "toGroupThemWhenOnlyOne": "gruplamak için. Yalnızca tek bir profil çevrimiçi olduğunda, beklenen çevrimdışı kardeşler, cihaz listesinde küçük şeritler halinde bu profilin altına yerleştirilir; her cihaz, kendi envanteri ve geçmişiyle tam olarak yönetilen bir uç nokta olarak kalır.",
     "profiles": "profilleri",
+    "guests_one": "{{count}} konuk",
+    "guests_other": "{{count}} konuk",
     "unlinkThisDevice": "Bu cihazın bağlantısını kaldır",
     "removeLink": "Bağlantıyı kaldır",
     "vmHostTitle": "VM ana bilgisayarı + konuklar",
     "multibootTitle": "Bağlı önyükleme profilleri",
+    "confirmUnlink": {
+      "title": "Bu cihazın bağlantısı kaldırılsın mı?",
+      "host_one": "Bu cihaz ana makinedir: tüm grup kaldırılır ve {{count}} diğer cihazın bağlantısı da kesilir. Tüm cihazlar yönetilmeye devam eder.",
+      "host_other": "Bu cihaz ana makinedir: tüm grup kaldırılır ve {{count}} diğer cihazın bağlantısı da kesilir. Tüm cihazlar yönetilmeye devam eder.",
+      "last": "Bu grupta yalnızca bir cihaz daha var: tüm grup kaldırılır. Her iki cihaz da yönetilmeye devam eder.",
+      "message_one": "Bu cihaz gruptan çıkar; {{count}} diğer cihaz bağlı kalır. Daha sonra yeniden bağlayabilirsiniz.",
+      "message_other": "Bu cihaz gruptan çıkar; {{count}} diğer cihaz bağlı kalır. Daha sonra yeniden bağlayabilirsiniz.",
+      "confirm": "Bağlantıyı kaldır"
+    },
     "confirmDissolve": {
       "title": "Bu bağlantı kaldırılsın mı?",
       "message": "Bu, tüm {{count}} bağlantılı cihazların grubunu çözer. Her biri kendi envanterine ve geçmişine sahip, tam olarak yönetilen bir uç nokta olarak kalır; yalnızca gruplandırma kaldırılır. Bunları daha sonra cihaz listesinden yeniden bağlayabilirsiniz.",
@@ -2287,6 +2310,8 @@
     "confirm": {
       "install": "Yükle",
       "title": "Bekleyen yamaları yükleyin",
+      "titleOne": "Bu yama yüklensin mi?",
+      "messageOne": "{{name}} bu cihaza yüklensin mi? Cihaz yeniden başlayabilir.",
       "message_one": "{{count}} yamanın bu cihaza yüklenmesi kuyruğa alınsın mı? Yeniden başlatma gerekebilir.",
       "message_other": "{{count}} yamanın bu cihaza yüklenmesi kuyruğa alınsın mı? Yeniden başlatma gerekebilir."
     },
@@ -2519,6 +2544,7 @@
       "policy_override": "Politikayı Geçersiz Kılma"
     },
     "recentEvents": "Son 24 saatin olayları",
+    "newestShown": "{{count}} olaydan en yeni {{shown}} tanesi gösteriliyor.",
     "summary": {
       "activePolicies": "Aktif Politikalar",
       "blocked24h": "Engellendi (24 saat)",
@@ -2702,6 +2728,8 @@
       "runAs": "Çalıştırma Bağlamı",
       "startedAt": "Başlangıç Tarihi"
     },
+    "newestShown": "En yeni {{count}} betik çalıştırması gösteriliyor; daha eskileri burada listelenmez.",
+    "runsOf": "{{name}} çalıştırmaları",
     "noOutput": "Çıkış yok",
     "output": "Çıkış",
     "queuedExpires": "Sona erme: {{when}}",
@@ -2862,6 +2890,12 @@
       "reopen": "Yeniden aç"
     },
     "available": "Mevcut",
+    "confirm": {
+      "title": "Düzeltme yüklensin mi?",
+      "one": "{{cve}} sorununu gideren yama bu cihaza yüklenir. Cihaz yeniden başlayabilir.",
+      "group_one": "{{name}} içindeki {{count}} bulgunun yaması bu cihaza yüklenir. Cihaz yeniden başlayabilir.",
+      "group_other": "{{name}} içindeki {{count}} bulgunun yamaları bu cihaza yüklenir. Cihaz yeniden başlayabilir."
+    },
     "emptyAll": "Bu cihazda herhangi bir güvenlik açığı tespit edilmedi.",
     "emptyOpen": "Bu cihazda açık güvenlik açığı tespit edilmedi.",
     "emptyStatus": "Bu cihazda {{status}} güvenlik açığı yok.",
@@ -2876,13 +2910,14 @@
     "hideFindings": "Bulguları Gizle",
     "knownExploited": "Bilinen İstismar Edildi",
     "modal": {
-      "acceptTitle": "Başlığı Kabul Et",
+      "acceptTitle": "{{cve}} riskini kabul et",
       "acceptedUntil": "Kabul edildi",
-      "mitigateTitle": "Başlığı Azalt",
+      "mitigateTitle": "{{cve}} azaltıldı olarak işaretle",
       "mitigationNote": "Azaltma Notu",
       "reason": "Sebep"
     },
     "noPatchAvailable": "Yama mevcut değil",
+    "noneShown": "Seçilen sayıyla eşleşen güvenlik açığı yok.",
     "patch": "Yama",
     "patchAvailable": "Yama mevcut",
     "severity": {
@@ -2892,6 +2927,7 @@
       "medium": "Orta",
       "unknown": "Bilinmiyor"
     },
+    "showAll": "Tümünü göster",
     "showFindings": "Bulguları Göster",
     "stats": {
       "accepted": "Kabul edildi",
@@ -2910,7 +2946,7 @@
       "patched": "Yamalı",
       "unknown": "Bilinmiyor"
     },
-    "statusLabel": "Durum Etiketi",
+    "statusLabel": "Durum",
     "table": {
       "actions": "Eylemler",
       "cve": "CVE",
@@ -2999,6 +3035,10 @@
       "message_other": "Seçilen {{total}} cihazdan {{skipped}} tanesi çıkarıldı ve atlanacak — artık yönetilen bir aracıları yok. Kalan {{count}} cihazla devam edilsin mi? Çevrimdışı olanlar bir sonraki bağlantıda bunu çalıştıracaktır."
     },
     "confirmRunAction": "Çalıştır {{script}}",
+    "confirmRunOffline_one": "{{count}} cihaz çevrimdışı ve yalnızca zamanında yeniden çevrimiçi olursa çalıştırır; sonra çalıştırmanın süresi dolar.",
+    "confirmRunOffline_other": "{{count}} cihaz çevrimdışı ve yalnızca zamanında yeniden çevrimiçi olurlarsa çalıştırır; sonra çalıştırmanın süresi dolar.",
+    "confirmRunOfflineAtLeast_one": "En az {{count}} cihaz çevrimdışı. Çevrimdışı bir cihaz yalnızca zamanında yeniden çevrimiçi olursa çalıştırır; sonra çalıştırmanın süresi dolar.",
+    "confirmRunOfflineAtLeast_other": "En az {{count}} cihaz çevrimdışı. Çevrimdışı bir cihaz yalnızca zamanında yeniden çevrimiçi olursa çalıştırır; sonra çalıştırmanın süresi dolar.",
     "confirmRunOrgsUnknown": "{{action}}? Cihaz sayısı: {{total}}. Liste hepsini göstermedi, bu nedenle birden fazla kuruluşa ait olabilirler.",
     "confirmScriptRun": "Komut dosyasının çalıştırılmasını onaylayın",
     "emptyDescription": "İlk cihazınızı ekleyerek başlayın. Yükleyici ve kayıt anahtarı otomatik olarak oluşturulur.",
@@ -3049,10 +3089,6 @@
       "commandSent": "{{action}}, {{hostname}} adlı kişiye gönderildi",
       "commandCancelled": "{{action}}, {{hostname}} cihazına gönderilmedi: komut iptal edildi ({{reason}})",
       "compareNeedsTwo": "Karşılaştırma en az 2 aracı cihaza ihtiyaç duyar.",
-      "decommissionCancelled": "Çıkarma İptal Edildi",
-      "decommissionFailed": "Çıkarma Başarısız",
-      "decommissioned": "Çıkarıldı",
-      "decommissioning": "Çıkarılıyor",
       "deleteFailed": "{{hostname}} silinemedi",
       "deviceOnline": "{{hostname}} artık çevrimiçi.",
       "inventoryRefreshRequested": "{{hostname}} için envanter yenilemesi istendi. Güncel veriler 1–2 dakika içinde hazır olur.",
@@ -3062,9 +3098,6 @@
       "networkSkipped_one": "1 ağ cihazı atlandı — bu işlem yalnızca ajanlı cihazlar için geçerlidir.",
       "networkSkipped_other": "{{count}} ağ cihazı atlandı — bu işlem yalnızca ajanlı cihazlar için geçerlidir.",
       "networkSkipped": "{{count}} ağ cihazı atlandı — bu işlem yalnızca ajanlı cihazlar için geçerlidir.",
-      "permanentDeleteCancelled": "Kalıcı Silme İptal Edildi",
-      "permanentDeleting": "{{hostname}} kalıcı olarak siliniyor…",
-      "permanentlyDeleted": "{{hostname}} kalıcı olarak silindi",
       "restored": "Yenilendi",
       "scriptQueueFailed": "Betik kuyruğa alınamadı",
       "scriptOutcomeNotKnown": "Sunucu yanıt vermedi, bu nedenle betiğin kuyruğa alınıp alınmadığı bilinmiyor. Betiğin çalıştırma listesi bunu gösterir.",
@@ -3143,7 +3176,7 @@
       "bulkWakeAllBlockedByPolicy": "Uyandırma gönderilmedi: {{count}} cihaz Wake-on-LAN ilkesi tarafından engellendi",
       "bulkWakeLookupFailedSkipped": "{{count}} cihaz denetlenemedi, tekrar deneyin",
       "bulkWakeAllLookupFailed": "Uyandırma gönderilmedi: {{count}} cihaz denetlenemedi, tekrar deneyin",
-      "scriptQueuedOneOffline": "\"{{script}}\" betiği {{hostname}} için kuyruğa alındı — cihaz yeniden bağlandığında çalışacak",
+      "scriptQueuedOneOffline": "\"{{script}}\" betiği {{hostname}} için kuyruğa alındı — cihaz, çalıştırmanın süresi dolmadan yeniden bağlanırsa çalışacak",
       "matchingOrgUnknown": "Eşleşen cihazların kuruluşu belirlenemedi. Bunun yerine sayfadaki cihazları işaretleyin.",
       "matchingBusy": "Başka bir işlem hâlâ sürüyor. Bittiğinde yeniden deneyin."
     },
@@ -3206,7 +3239,11 @@
       "nothingToAdd": "Seçilen tüm cihazlar zaten bu bağlantı grubunda.",
       "tooMany": "Bir bağlantı grubuna tek seferde en fazla {{max}} cihaz ekleyin.",
       "addFailed": "Cihazlar bağlantı grubuna eklenemedi",
+      "linkFailed": "Cihazlar bağlanamadı",
+      "selectHostAndGuests": "En az iki cihaz seçin: bir ana sunucu ve konuk sanal makineleri.",
       "theHost": "ana sunucu",
+      "guestsLinked_one": "{{count}} konuk sanal makine {{host}} altına bağlandı.",
+      "guestsLinked_other": "{{count}} konuk sanal makine {{host}} altına bağlandı.",
       "guestsAdded_one": "{{host}} altına {{count}} konuk VM eklendi.",
       "guestsAdded_other": "{{host}} altına {{count}} konuk VM eklendi.",
       "profilesAdded_one": "Bağlı gruba {{count}} önyükleme profili eklendi.",
@@ -3536,6 +3573,14 @@
     "notConfigured": "Yapılandırılmadı",
     "notLinked": "Henüz yönetilen bir cihaza bağlanmadı.",
     "openWebUi": "Web kullanıcı arayüzünü aç",
+    "webPages": {
+      "none": "Bu cihazda web sayfası bulunamadı",
+      "unchecked": "Bu cihazda henüz web sayfası aranmadı",
+      "notConfirmed": "Tarama, bu bağlantı noktasında bir web sayfasının yanıt verip vermediğini denetlemedi.",
+      "notVerified": "Bu cihazın sertifikası bu adres için doğrulanamadı. Bağlanmak için aşağıdaki kutuyu işaretleyin.",
+      "otherPort": "Başka bağlantı noktası",
+      "otherPortHint": "Taramanın kapsamadığı bir bağlantı noktasında web sayfası aç"
+    },
     "ports": {
       "insecure": "Şifrelenmemiş",
       "insecureHint": "Bu hizmet kimlik bilgilerini düz metin olarak gönderir. Mümkünse cihazda devre dışı bırakın.",
@@ -4015,6 +4060,8 @@
     "generalCategory": "Genel",
     "boundParamCount": "{{count}} otomatik sağlanır",
     "runOnDevice": "Komut dosyasını {{hostname}} üzerinde çalıştır",
+    "runOnDevices_one": "Komut dosyasını {{count}} cihazda çalıştır",
+    "runOnDevices_other": "Komut dosyasını {{count}} cihazda çalıştır",
     "runScript": "Komut Dosyasını Çalıştır",
     "searchPlaceholder": "Arama komut dosyaları...",
     "title": "Komut Dosyasını Seçin",
@@ -4037,6 +4084,19 @@
     "disconnectedNotShadowable": "Bağlantısı kesilen oturumlar görüntülenemiyor; yakalanacak aktif masaüstü yok",
     "cancel": "İptal"
   },
+  "deviceOptionPicker": {
+    "search": "Cihaz ara",
+    "loading": "Cihazlar yükleniyor…",
+    "stale": "Cihaz seçenekleri güncelleniyor. İşlem bitene kadar gösterilen adlar güncel değildir.",
+    "failed": "Cihazlar yüklenemedi.",
+    "unresolved_one": "Seçilen bir cihaz erişim kapsamınızda bulunamadı.",
+    "unresolved_other": "Seçilen {{count}} cihaz erişim kapsamınızda bulunamadı.",
+    "truncated": "Bu eksiksiz seçim gönderilmeden önce daha fazla cihaz yüklenmelidir.",
+    "empty": "Cihaz bulunamadı.",
+    "choices": "Cihaz seçenekleri",
+    "loadMore": "Daha fazla yükle",
+    "selectAll": "Tümünü seç"
+  },
   "possibleReplacementBanner": {
     "decommissionFailed": "Eski cihaz çıkarılamadı",
     "decommissionOldDevice": "Eski cihazı çıkar",
@@ -4057,11 +4117,28 @@
     "title": "Filo Duruş Raporu",
     "subtitle": "Hangi uç noktalar hala rakip yönetim araçlarını çalıştırıyor ve bu uç noktaları orada devre dışı bırakmanın güvenli olup olmadığı.",
     "labelCategory": "Kategori",
+    "categories": {
+      "mdm": "MDM",
+      "rmm": "RMM",
+      "remoteAccess": "Uzaktan erişim",
+      "endpointSecurity": "Uç nokta güvenliği",
+      "policyEngine": "İlke motoru",
+      "backup": "Yedekleme",
+      "identityMfa": "Kimlik / MFA",
+      "siem": "SIEM",
+      "dnsFiltering": "DNS filtreleme",
+      "zeroTrustVpn": "Zero Trust / VPN",
+      "patchManagement": "Yama yönetimi"
+    },
     "labelWindow": "Tazelik penceresi",
     "windowDays_one": "{{count}} gün",
     "windowDays_other": "{{count}} gün",
     "refresh": "Yenile",
     "exportCsv": "CSV'yi dışa aktar",
+    "exportLoading": "Rapor hâlâ yükleniyor.",
+    "exportNothing": "Dışa aktarılacak rapor yok. Önce yeniden yükleyin.",
+    "csvMetric": "Ölçüt",
+    "csvFresh": "Yeni taramalar (son {{days}} gün içinde)",
     "loading": "Filo duruşu yükleniyor…",
     "retry": "Tekrar dene",
     "totalDevices": "Kayıtlı cihazlar",
@@ -4308,6 +4385,11 @@
     "linkSectionTitle": "Mevcut bir cihaza veya ağ varlığına bağla",
     "linkDevicePlaceholder": "Bir cihaz seçin…",
     "linkAssetPlaceholder": "Bir ağ varlığı seçin…",
+    "linkSearchDevices": "Cihazlarda ara",
+    "linkSearchAssets": "Ağ varlıklarında ara",
+    "linkMoreMatches": "{{total}} sonuçtan {{shown}} tanesi gösteriliyor. Listeyi daraltmak için arama yapın.",
+    "linkNoneFound": "Bu kuruluşta eşleşme yok.",
+    "linkReadFailed": "Liste okunamadı.",
     "linkToDevice": "Bağla",
     "linkToAsset": "Bağla",
     "linkedTo": "{{name}} ile bağlantılı",
@@ -4438,11 +4520,16 @@
       "deployKeys": "Dağıtım anahtarları"
     },
     "refresh": "Yenile",
+    "batchGone_one": "Seçilen cihazlardan {{count}} tanesi artık atama beklemiyor.",
+    "batchGone_other": "Seçilen cihazlardan {{count}} tanesi artık atama beklemiyor.",
     "bulkAssign": "Seçilenleri ata ({{count}})",
     "reportedCaption": "Ana bilgisayar adı, işletim sistemi, seri numarası, MAC adresi ve model her cihaz tarafından bildirilir ve doğrulanmaz.",
     "loading": "Cihazlar yükleniyor…",
     "loadFailed": "Atanmamış cihazlar yüklenemedi.",
     "empty": "Atanmayı bekleyen cihaz yok.",
+    "emptyNext": "Bir cihaz, dağıtım anahtarıyla kaydolduğunda burada görünür. Bir anahtar oluşturun, makine kalıbına ekleyin, ardından gelen cihazları atayın.",
+    "emptyNextTechnician": "Bir cihaz, iş ortağınızın dağıtım anahtarlarından biriyle kaydolduğunda burada görünür. Anahtarları tam yetkili bir iş ortağı yöneticisi yönetir.",
+    "openDeployKeys": "Dağıtım anahtarlarını aç",
     "selectAll": "Tüm cihazları seç",
     "selectRow": "{{hostname}} öğesini seç",
     "never": "Hiçbir zaman",
@@ -4474,6 +4561,8 @@
     "usage": "{{maxActive}} anahtardan {{active}} etkin · {{cap}} cihazdan {{parked}} bekliyor",
     "loading": "Dağıtım anahtarları yükleniyor…",
     "loadFailed": "Dağıtım anahtarları yüklenemedi.",
+    "onlyNamed": "Yalnızca “{{name}}” adlı anahtarlar gösteriliyor.",
+    "showAll": "Tüm anahtarları göster",
     "rotatedSuccessor": "Rotasyon halefi",
     "neverUsed": "Hiç kullanılmadı",
     "anySource": "Herhangi bir ağ",
@@ -4684,6 +4773,7 @@
     "readFromPdc": "PDC’den okundu:",
     "domain": "AD etki alanı",
     "clearDomain": "Tüm etki alanlarını göster",
+    "clearOrganization": "Tüm kuruluşları göster",
     "pdcMissing": "PDC, erişebildiğiniz envantere kayıtlı değil. Erişim kapsamınızın dışında olabilir.",
     "exportCurrent": "Güncel CSV’yi dışa aktar",
     "exportHistory": "Günlük CSV’yi dışa aktar",
@@ -6300,6 +6390,7 @@
       "removeFailed": "Bağlantı kaldırılamadı",
       "vmHostHint": "Bir sanallaştırma ana bilgisayarı ve konuk VM’leri için bunun yerine \"{{action}}\" seçeneğini kullanın: konuklar cihaz listesinde ana sunucunun satırının altında görünür ve tam yönetilen uç noktalar olarak kalır."
     },
+    "waitsWhileOffline": "Cihaz çevrimdışı. İşlem yalnızca cihaz zamanında yeniden çevrimiçi olursa çalışır; sonra süresi dolar ve hiç çalışmaz.",
     "alertReported": "Uyarı bildirildi",
     "onedrive": {
       "signedIn": "Oturum açık",

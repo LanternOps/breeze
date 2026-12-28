@@ -8,6 +8,8 @@ import { showToast } from '../../shared/Toast';
 import { navigateTo } from '@/lib/navigation';
 import { Drawer } from '../../shared/Drawer';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
+import { useUnsavedForm } from '../unsavedForms';
+import { useDiscardGuard } from '../useDiscardGuard';
 import { isBaseUrlRefusal, registryFriendly } from './surfaceLabels';
 import { ConnectionKindForm, type KindDraft } from './connectionForms/ConnectionKindForm';
 import type { OpenAiDraft as OpenAiDraftT } from './connectionForms/OpenAiCompatibleConnectionForm';
@@ -85,6 +87,17 @@ export default function ConnectionDrawer({ connection, catalog, catalogEnabled, 
     : connection === null
     ? keyDirty
     : (keyDirty || endpointDirty || nameDirty || geoDirty) && !bothCredentialsDirty && !consentMissing && !nameInvalid;
+
+  const typedNew = isGateway
+    ? gatewayDraft !== null && [gatewayDraft.name, gatewayDraft.baseUrl, gatewayDraft.apiKey].some((text) => text.trim() !== '')
+    : keyDirty || name.trim() !== '';
+  const dirty = connection === null ? typedNew : isGateway ? gatewayDirty : keyDirty || endpointDirty || nameDirty || geoDirty;
+  useUnsavedForm(dirty);
+  const { requestClose, discardDialog } = useDiscardGuard({
+    dirty,
+    busy,
+    onClose,
+  });
 
   const geoOptions = useMemo(() => {
     const geos = new Set(connection?.supportedInferenceGeos ?? []);
@@ -314,9 +327,10 @@ export default function ConnectionDrawer({ connection, catalog, catalogEnabled, 
   const inputClass = 'h-10 w-full rounded-md border bg-background px-3 text-sm';
 
   return (
+    <>
     <Drawer
       open
-      onClose={onClose}
+      onClose={requestClose}
       title={connection === null ? t('aiModels.drawer.titleCreate') : t('aiModels.drawer.titleEdit', { name: connection.name })}
       dataTestId="ai-connection-drawer"
       closeDisabled={busy}
@@ -432,7 +446,7 @@ export default function ConnectionDrawer({ connection, catalog, catalogEnabled, 
           )}
         </div>
         <div className="flex gap-2">
-          <button type="button" data-testid="ai-connection-cancel" onClick={onClose} disabled={busy}
+          <button type="button" data-testid="ai-connection-cancel" onClick={requestClose} disabled={busy}
             className="rounded-md border px-4 py-2 text-sm font-medium transition-colors hover:bg-muted disabled:opacity-50">
             {t('common:actions.cancel')}
           </button>
@@ -455,5 +469,7 @@ export default function ConnectionDrawer({ connection, catalog, catalogEnabled, 
         isLoading={disconnecting}
       />
     </Drawer>
+    {discardDialog}
+    </>
   );
 }

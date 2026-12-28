@@ -30,6 +30,13 @@ vi.mock('./featureConfigResolver', () => ({
   }),
 }));
 
+// #15416: the reads dispatch needs before the creation phase. Covered in
+// scriptDispatchPreparation.test.ts; here only the hand-over matters.
+vi.mock('./scriptDispatchPreparation', () => ({
+  prepareScriptDispatches: vi.fn(async (_run: unknown, devices: ReadonlyArray<{ id: string }>) => (
+    new Map(devices.map((device) => [device.id, { ok: true, facts: { device } }]))
+  )),
+}));
 vi.mock('./scriptDispatch', () => ({
   dispatchScriptToDevice: vi.fn(),
 }));

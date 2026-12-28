@@ -39,8 +39,8 @@
     "alerts": "Alerts",
     "analytics": "Analytics",
     "approvals": "Action approvals",
-    "auditBaselinesDetail": "Audit Baseline",
-    "auditBaselines": "Audit Baselines",
+    "auditBaselinesDetail": "Compliance Baseline",
+    "auditBaselines": "Compliance Baselines",
     "audit": "Audit Trail",
     "auth": "Sign in or create account",
     "authConnectSso": "Connect your sign-in",
@@ -49,7 +49,7 @@
     "jobsDetail": "Edit Job",
     "jobs": "Jobs",
     "jobsNew": "New Job",
-    "backup": "Backup",
+    "backup": "Device Backup",
     "billingInvoices": "Invoices",
     "billingInvoicesDetail": "Invoice",
     "billingQuotes": "Quotes",
@@ -92,7 +92,7 @@
     "organizations": "Organizations",
     "organizationsDetail": "Organization",
     "pam": "Privileged Access",
-    "partner": "Partner Portal",
+    "partner": "Partner overview",
     "patches": "Patches",
     "peripherals": "Peripheral Control",
     "quick": "Quick Support",
@@ -242,7 +242,7 @@
   },
   "settingsIndex": {
     "heading": "Settings",
-    "description": "Manage your organization settings, users, and sites.",
+    "description": "Accounts, billing, devices, AI, and integrations: every settings page, grouped and searchable.",
     "cards": {
       "ticketing": {
         "title": "Ticketing",
@@ -256,6 +256,9 @@
         "title": "Billing",
         "description": "Invoice currency, tax, numbering, terms, and footer defaults."
       },
+      "billingPayments": {
+        "description": "Payment reminders, automatic payment, and card fees."
+      },
       "organizations": {
         "title": "Organizations",
         "description": "Manage organizations, contracts, and account settings."
@@ -263,6 +266,9 @@
       "users": {
         "title": "Users",
         "description": "Invite users, manage roles, and control access permissions."
+      },
+      "roles": {
+        "description": "Define what each role can see and change."
       },
       "sso": {
         "title": "Single Sign-On",
@@ -276,6 +282,9 @@
         "title": "Connected Apps",
         "description": "Review and revoke AI clients authorized to access your tenant."
       },
+      "integrations": {
+        "description": "Connect Microsoft 365, accounting, security, backup, and other services."
+      },
       "officeAddinBindings": {
         "title": "Outlook Add-in Bindings",
         "description": "Manage technicians bound to the Outlook tech add-in, and revoke access."
@@ -288,18 +297,30 @@
         "title": "Deliverable Templates",
         "description": "Define a service tier once and apply its deliverables to any customer."
       },
+      "enrollmentKeys": {
+        "description": "Keys that add new devices to a site when the agent is installed."
+      },
+      "customFields": {
+        "description": "Extra fields for your devices, such as an asset tag or a purchase date."
+      },
+      "variables": {
+        "description": "Values and secrets that scripts read when they run."
+      },
       "ticketChecklistTemplates": {
         "title": "Ticket checklist templates",
         "description": "Reusable step lists your technicians can apply to any ticket."
       },
       "profile": {
-        "title": "My profile"
+        "title": "My profile",
+        "description": "Your name, password, two-factor sign-in, language, and approver devices."
       },
       "apiKeys": {
-        "title": "API keys"
+        "title": "API keys",
+        "description": "Create and revoke keys that scripts and other systems use to call the Breeze API."
       },
       "partnerServicePrincipals": {
-        "title": "Service principals"
+        "title": "Service principals",
+        "description": "Accounts for software that works across your organizations without a person signing in."
       },
       "plan": {
         "title": "Plan & features",
@@ -308,6 +329,24 @@
       "wispMemory": {
         "title": "Wisp memory",
         "description": "Review, confirm, and retract what Wisp remembers."
+      },
+      "aiAgents": {
+        "description": "Turn AI agents on or off and set what they may do on their own."
+      },
+      "aiUsage": {
+        "description": "AI messages, tokens, and cost, by organization."
+      },
+      "aiModels": {
+        "description": "Connect AI providers, set model prices, and choose the default model."
+      },
+      "aiScriptAuthoring": {
+        "description": "What AI may do when it writes and runs scripts."
+      },
+      "toolSources": {
+        "description": "Connect outside tools that AI agents and flows can use."
+      },
+      "knowledgeSources": {
+        "description": "Documents and web pages that AI reads to answer questions."
       },
       "flowLimits": {
         "title": "Flow limits",
@@ -326,7 +365,9 @@
       "label": "Search settings",
       "placeholder": "Search settings…"
     },
-    "noResults": "No settings match your search."
+    "noResults": "No settings match your search.",
+    "noResultsAi": "No AI settings match your search.",
+    "openAll": "Open all settings"
   },
   "settingsBillingPage": {
     "heading": "Billing settings",
@@ -334,7 +375,7 @@
   },
   "settingsConnectedAppsPage": {
     "heading": "Connected apps",
-    "description": "AI clients that have been authorized to access your tenant via OAuth. Revoke access at any time — the app's token will be rejected within 10 minutes."
+    "description": "AI clients that have been authorized to access your partner's data via OAuth. Revoke access at any time — the app's token will be rejected within 10 minutes."
   },
   "settingsOrganizationBillingPage": {
     "backLink": "← Organization settings",
@@ -342,7 +383,6 @@
     "description": "Tax identity and billing address used on this organization's invoices."
   },
   "alertsCorrelationsPage": {
-    "heading": "Alert Correlations",
     "description": "Review grouped alert incidents, shared evidence, and on-demand RCA."
   },
   "reportsBuilderPage": {
@@ -382,8 +422,5 @@
   "maturity": {
     "beta": "Beta",
     "betaDisclaimer": "This feature is in beta. It works, but it may change, and it has not been tested on every configuration."
-  },
-  "breadcrumbs": {
-    "alertsDelivery": "Delivery"
   }
 }

@@ -916,6 +916,7 @@
   },
   "audit": {
     "actions": {
+      "audit.entry.corrected": "Correction d’une entrée antérieure",
       "script.execute_group_target": "Exécution de script sur des groupes d’appareils demandée",
       "automation.run.cancel": "Exécution d’automatisation annulée",
       "alert.suppress": "Alerte masquée",
@@ -1460,7 +1461,6 @@
     "auditLogDetail": {
       "title": "Détails du journal d’audit",
       "subtitle": "{{action}} sur {{resource}}",
-      "close": "Fermer",
       "activitySummary": "Résumé de l’activité",
       "changesSnapshot": "Instantané des changements",
       "before": "Avant",
@@ -1478,6 +1478,17 @@
         "session": "Session :",
         "result": "Résultat :"
       }
+    },
+    "correction": {
+      "notSaved": "Requête non sauvegardée",
+      "unknown": "Issue de la requête inconnue",
+      "notSavedSentence": "La requête à l’origine de cette entrée n’a pas enregistré ses modifications dans la base de données.",
+      "partNotSavedSentence": "La partie de la requête à l’origine de cette entrée n’a pas enregistré ses modifications dans la base de données.",
+      "unknownSentence": "On ignore si la requête à l’origine de cette entrée a enregistré ses modifications dans la base de données.",
+      "correctsAction": "Corrige l’entrée : {{action}}",
+      "showCorrecting": "Afficher l’entrée de correction",
+      "showCorrected": "Afficher l’entrée corrigée",
+      "loadFailed": "Impossible de charger l’autre entrée."
     },
     "auditLogViewer": {
       "title": "Trace d’audit",
@@ -1508,13 +1519,6 @@
         "fieldsUpdated_one": "{{count}} champ mis à jour",
         "fieldsUpdated_other": "{{count}} champs mis à jour",
         "reviewFullSnapshot": "Aperçu complet de la relecture"
-      },
-      "pagination": {
-        "showingRange": "Affichage de {{from}} à {{to}}",
-        "showingOf": "Affichage de {{from}} à {{to}} sur {{total}}",
-        "previous": "Précédent",
-        "page": "Page {{page}}",
-        "next": "Suivant"
       },
       "results": {
         "success": "Réussie",

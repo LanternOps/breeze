@@ -1,6 +1,7 @@
 import { useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
+import { PageHeader } from '../shared/PageHeader';
 import SiteList, { type Site } from './SiteList';
 import SiteModals from './SiteModals';
 import { useSiteCrud } from './useSiteCrud';
@@ -79,10 +80,20 @@ export default function SitesPage() {
 
   return (
     <div data-testid="sites-page" className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold">{t('sites.page.title')}</h1>
-        <p className="text-muted-foreground">{t('sites.page.description')}</p>
-      </div>
+      <PageHeader
+        title={t('sites.page.title')}
+        description={t('sites.page.description')}
+        actions={canWrite && !siteCrud.sitesLoading && !siteCrud.sitesFailed && (
+          <button
+            type="button"
+            onClick={openAdd}
+            data-testid="sites-add-button"
+            className="flex h-9 items-center justify-center rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground transition hover:opacity-90"
+          >
+            {t('siteList.actions.add')}
+          </button>
+        )}
+      />
 
       {/* A spinner on every load, like the org record's Sites tab, so an org
           switch never shows the previous org's rows under the new scope. */}
@@ -101,8 +112,9 @@ export default function SitesPage() {
         </div>
       ) : (
         <SiteList
+          listId="settings.sites"
           sites={sites}
-          onAddSite={canWrite ? openAdd : undefined}
+          heading={false}
           onEdit={canWrite ? (site) => void navigateTo(siteRecordHref(site.id, 'details') ?? `/settings/sites/${site.id}#details`) : undefined}
           onDelete={canWrite ? siteCrud.openDelete : undefined}
           onSiteClick={(site) => void navigateTo(`/settings/sites/${site.id}`)}
@@ -110,8 +122,6 @@ export default function SitesPage() {
           deviceCountHref={(site) => (site.orgId ? siteDevicesHref(site.orgId, site.id) : null)}
           removedDevicesHref={(site) => (canReadDevices && site.orgId ? siteRemovedDevicesHref(site.orgId, site.id) : null)}
           linkOrg={canOpenOrg}
-          rowTestIdPrefix="sites-row"
-          addButtonTestId="sites-add-button"
           emptyMessage={t('sites.page.empty')}
         />
       )}

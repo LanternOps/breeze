@@ -19,6 +19,9 @@ class ResizeObserverStub {
 }
 (globalThis as unknown as { ResizeObserver: unknown }).ResizeObserver = ResizeObserverStub;
 
+// jsdom lays nothing out: without a width the tab strip folds into "More".
+Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => 1200 });
+
 const jsonResponse = (
   payload: unknown,
   init: { status?: number; statusText?: string } = {}

@@ -94,6 +94,11 @@ describe('the tab of the open ticket', () => {
     expect(hashAcrossOrgSwitch('#T-1&tab=details&sort=due')).toBe('sort=due');
   });
 
+  it('a device belongs to one organization, a status to all', () => {
+    const device = is('device', '55555555-5555-4555-8555-555555555555');
+    expect(hashAcrossOrgSwitch(`#${filters(device, is('status', 'pending'))}`)).toBe(`filters=${encodeURIComponent(encodeListFilter(all(is('status', 'pending')))!)}`);
+  });
+
   // Every form a link to the queue has: the same view with the tab as without.
   it.each([
     'T-1', 'T-1&queue=mine', 'T-1&sort=due', 'T-1&site=', 'T-1&site=not-a-uuid', 'T-1&q=vpn', 'T-1&merged=1', 'T-1&x=1',

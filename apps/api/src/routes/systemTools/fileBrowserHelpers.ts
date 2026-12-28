@@ -106,7 +106,7 @@ export type CommandFailure = {
  * classifier outcome — a future edit cannot quietly reintroduce a swallowed
  * body.
  */
-export const CLOUDFLARE_SWALLOWED_STATUSES = [502, 504] as const;
+export { CLOUDFLARE_SWALLOWED_STATUSES } from '../../lib/cdnSwallowedStatuses';
 
 /**
  * Deterministic refusals: the agent understood a well-formed command and

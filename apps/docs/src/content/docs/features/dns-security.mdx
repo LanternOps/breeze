@@ -227,7 +227,7 @@ Content-Type: application/json
 { "retentionDays": 30 }
 ```
 
-Send `"retentionDays": null` to clear the override and fall back to the default. This requires MFA and the `orgs:write` permission. Only `retentionDays`, `storeAllowedTraffic`, for Pi-hole integrations `piholeVersion` (`v5` or `v6`), and for DNSFilter integrations `organizationId` and `policyId` (numeric strings, or `null` to clear) can be changed after an integration is created.
+Send `"retentionDays": null` to clear the override and fall back to the default. This requires MFA and the `organizations:write` permission. Only `retentionDays`, `storeAllowedTraffic`, for Pi-hole integrations `piholeVersion` (`v5` or `v6`), and for DNSFilter integrations `organizationId` and `policyId` (numeric strings, or `null` to clear) can be changed after an integration is created.
 
 The job deletes in batches, and each batch commits on its own, so it never holds a long lock on the tables the sync writes to. On a large backlog, the first runs after an upgrade may not reach the window in one night: the job logs a warning, reports the backlog to Sentry, and continues the next night. These environment variables control it:
 
@@ -250,7 +250,7 @@ DELETE /dns-security/integrations/:id
 The request answers `202 Accepted` with `{ "success": true, "id": "<id>", "status": "deleting" }`. The integration stops syncing right away and is shown as **Deleting…**. A background job then removes its daily statistics and security events in batches, then its policies and the integration itself. On a large history this can take minutes to hours; the integration disappears from the list when it is done. Sending the same `DELETE` again while it is deleting re-queues the job without other effect, and the nightly retention job re-queues any delete whose job was lost.
 
 <Aside type="caution">
-  Deleting an integration permanently removes its policies, security events and statistics. This action requires MFA verification and the `orgs:write` permission.
+  Deleting an integration permanently removes its policies, security events and statistics. This action requires MFA verification and the `organizations:write` permission.
 </Aside>
 
 ---
@@ -321,6 +321,8 @@ Content-Type: application/json
 ```
 
 At least one domain must be provided in `add` or `remove`. Domains are normalized to lowercase with trailing dots stripped. Duplicate domains are silently ignored. The response includes the updated domain count and lists of successfully added and removed domains.
+
+Changing policy domains needs the `organizations:write` permission, through the API and through the AI assistant or MCP (`manage_dns_policy`).
 
 <Aside>
   Domain changes trigger an automatic sync job to push the updates to the DNS provider. If the sync cannot be scheduled (e.g., BullMQ is unavailable), the domains are still saved locally and a `warning` field is returned in the response.
@@ -504,9 +506,9 @@ Control D endpoints that you delete in the Control D dashboard also uninstall th
 | Method | Path | Description |
 |--------|------|-------------|
 | GET | `/dns-security/integrations` | List all integrations for the organization |
-| POST | `/dns-security/integrations` | Create a new DNS filter integration (requires MFA, `orgs:write`) |
-| PATCH | `/dns-security/integrations/:id` | Change `retentionDays` and/or `storeAllowedTraffic` (requires MFA, `orgs:write`) |
-| DELETE | `/dns-security/integrations/:id` | Delete the integration and all associated data in the background; answers 202 (requires MFA, `orgs:write`) |
+| POST | `/dns-security/integrations` | Create a new DNS filter integration (requires MFA, `organizations:write`) |
+| PATCH | `/dns-security/integrations/:id` | Change `retentionDays` and/or `storeAllowedTraffic` (requires MFA, `organizations:write`) |
+| DELETE | `/dns-security/integrations/:id` | Delete the integration and all associated data in the background; answers 202 (requires MFA, `organizations:write`) |
 | POST | `/dns-security/integrations/:id/sync` | Trigger immediate event sync from the provider |
 
 ### Events
@@ -527,8 +529,8 @@ Control D endpoints that you delete in the Control D dashboard also uninstall th
 | Method | Path | Description |
 |--------|------|-------------|
 | GET | `/dns-security/policies` | List all DNS policies for the organization |
-| POST | `/dns-security/policies` | Create a new allowlist or blocklist policy (requires `orgs:write`) |
-| PATCH | `/dns-security/policies/:id/domains` | Add or remove domains from a policy (requires `orgs:write`) |
+| POST | `/dns-security/policies` | Create a new allowlist or blocklist policy (requires `organizations:write`) |
+| PATCH | `/dns-security/policies/:id/domains` | Add or remove domains from a policy (requires `organizations:write`) |
 
 <Aside>
   All DNS security endpoints require authentication and one of these scopes: `organization`, `partner`, or `system`. Organization-scoped tokens are automatically restricted to their own organization's data. Creating, editing and deleting integrations additionally require MFA verification.

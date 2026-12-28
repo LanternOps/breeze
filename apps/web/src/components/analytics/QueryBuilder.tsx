@@ -78,6 +78,10 @@ const metricNamesByType: Record<MetricType, Array<{ value: string; labelKey: str
   ]
 };
 
+/** The name a person reads for a metric that was queried. */
+export const metricLabelKey = (metricName: string): string =>
+  Object.values(metricNamesByType).flat().find(({ value }) => value === metricName)?.labelKey ?? metricName;
+
 const aggregationOptions = [
   { value: 'avg', labelKey: 'analytics.queryBuilder.aggregations.average' },
   { value: 'sum', labelKey: 'analytics.queryBuilder.aggregations.sum' },

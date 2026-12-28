@@ -219,13 +219,19 @@
       "applyPolicy": "Apply time policy now",
       "bulkResync": "Resync selected devices",
       "bulkSetTimezone": "Set selected devices to their expected timezone",
+      "confirmTimezoneTitle_one": "Set the timezone of {{count}} device?",
+      "confirmTimezoneTitle_other": "Set the timezone of {{count}} devices?",
+      "confirmTimezoneMessage": "Each device is set to its own expected timezone. A device without one is skipped. A device that is offline gets the command only if it is back online within 1 hour.",
+      "confirmTimezone": "Set timezone",
+      "tickFirst": "Tick devices in the list first.",
+      "tooMany": "A time command takes up to {{max}} devices at once; {{ticked}} are ticked. Untick some of them.",
+      "sending": "The commands are being sent.",
       "queued": "Time command queued",
       "failed": "Could not queue time command",
       "awaiting": "Queued — awaiting execution",
       "offline": "Queued offline — expires after 1 hour",
       "delivered": "Delivered — awaiting execution",
       "noExpected": "Skipped — no expected timezone",
-      "select": "Select device",
       "outcomes": "Command outcomes",
       "checking": "Checking current expected timezone"
     },
@@ -416,6 +422,7 @@
     "moveDevice": "Move device"
   },
   "deviceActions": {
+    "lockUnavailable": "Cannot be locked: {{reasons}}",
     "moreActions": "More actions",
     "unavailable": {
       "offline": "Device is offline",
@@ -457,6 +464,12 @@
         "title": "Shut down device",
         "message": "Are you sure you want to shut down {{hostname}}? The device will go offline and will need to be manually powered on again.",
         "confirm": "Shut down"
+      },
+      "lock": {
+        "title": "Lock device",
+        "message": "Lock the screen of {{hostname}}? The person who is signed in must enter their password again. Nothing is closed.",
+        "messageOffline": "{{hostname}} is not online. It is locked only if it reconnects within {{minutes}} minutes; after that the lock expires and never runs.",
+        "confirm": "Lock"
       },
       "exitMaintenance": {
         "title": "End maintenance",
@@ -594,10 +607,16 @@
     }
   },
   "deviceAlertHistory": {
+    "anyStatus": "Every status except dismissed",
     "failedToFetchAlertHistory": "Failed to fetch alert history",
+    "from": "From",
     "loadingAlertHistory": "Loading alert history...",
+    "newestShown": "The newest {{count}} alerts are shown. There are more.",
+    "noneMatch": "No alert of this device matches the filter.",
     "retry": "Retry",
     "alertHistory": "Alert History",
+    "showMore": "Show more",
+    "statusFilter": "Status",
     "to": "to",
     "apply": "Apply",
     "clear": "Clear",
@@ -775,6 +794,7 @@
     "loadingDevices": "Loading devices...",
     "deviceComparison": "Device Comparison",
     "exportPdf": "Export PDF",
+    "pdfWindowBlocked": "The browser blocked the window with the PDF. Allow pop-ups for this site and export again.",
     "exportCsv": "Export CSV",
     "linkCopied": "Link copied",
     "shareLink": "Share link",
@@ -823,16 +843,6 @@
     "deviceCount_other": "{{count}} devices",
     "values": {
       "device": "Device"
-    },
-    "status": {
-      "online": "Online",
-      "offline": "Offline",
-      "maintenance": "Maintenance",
-      "decommissioned": "Removed",
-      "quarantined": "Quarantined",
-      "updating": "Updating",
-      "pending": "Pending",
-      "unknown": "Unknown"
     },
     "operatingSystems": {
       "windows": "Windows",
@@ -1556,7 +1566,8 @@
     "move": {
       "done": "{{device}} moved from {{source}} to {{target}}.",
       "notKnown": "No answer came back, so it is not known whether {{device}} was moved from {{source}} to {{target}}. The groups are being read again.",
-      "inBoth": "{{device}} is now in {{target}} and still in {{source}}: {{reason}}"
+      "inBoth": "{{device}} is now in {{target}} and still in {{source}}: {{reason}}",
+      "menuLabel": "Move {{device}} to another group"
     },
     "loadingGroupMembership": "Loading group membership...",
     "failedToLoadGroupMembership": "Failed to load group membership",
@@ -1626,6 +1637,7 @@
     "deleteGroup2": "Delete group",
     "applyPolicyToGroups": "Apply Policy to Groups",
     "policy2": "Policy",
+    "noPolicy": "No policy",
     "selectAPolicy": "Select a policy",
     "applying": "Applying...",
     "ownerFilterAll": "All groups",
@@ -1983,10 +1995,21 @@
     "linkAsMultiBoot": "Link as multi-boot",
     "toGroupThemWhenOnlyOne": "to group them. When only one profile is online, the expected-offline siblings tuck beneath it in the device list as small strips — every device stays a fully managed endpoint with its own inventory and history.",
     "profiles": "profiles",
+    "guests_one": "{{count}} guest",
+    "guests_other": "{{count}} guests",
     "unlinkThisDevice": "Unlink this device",
     "removeLink": "Remove link",
     "vmHostTitle": "VM host + guests",
     "multibootTitle": "Linked boot profiles",
+    "confirmUnlink": {
+      "title": "Unlink this device?",
+      "host_one": "This device is the host: the whole group is removed and {{count}} other device is unlinked too. Every device stays managed.",
+      "host_other": "This device is the host: the whole group is removed and {{count}} other devices are unlinked too. Every device stays managed.",
+      "last": "Only one other device is in this group: the whole group is removed. Both devices stay managed.",
+      "message_one": "This device leaves the group; {{count}} other device stays linked. You can link it again later.",
+      "message_other": "This device leaves the group; {{count}} other devices stay linked. You can link it again later.",
+      "confirm": "Unlink"
+    },
     "confirmDissolve": {
       "title": "Remove this link?",
       "message": "This ungroups all {{count}} linked devices. Each stays a fully managed endpoint with its own inventory and history — only the grouping is removed. You can re-link them later from the device list.",
@@ -2287,6 +2310,8 @@
     "confirm": {
       "install": "Install",
       "title": "Install pending patches",
+      "titleOne": "Install this patch?",
+      "messageOne": "Install {{name}} on this device? The device may restart.",
       "message_one": "Queue installation of {{count}} patch on this device? This may require a reboot.",
       "message_other": "Queue installation of {{count}} patches on this device? This may require a reboot."
     },
@@ -2519,6 +2544,7 @@
       "policy_override": "Policy Override"
     },
     "recentEvents": "Events, last 24 hours",
+    "newestShown": "The newest {{shown}} of {{count}} events are shown.",
     "summary": {
       "activePolicies": "Active Policies",
       "blocked24h": "Blocked (24h)",
@@ -2702,6 +2728,8 @@
       "runAs": "Run context",
       "startedAt": "Started At"
     },
+    "newestShown": "The newest {{count}} script runs are shown; older runs are not listed here.",
+    "runsOf": "Runs of {{name}}",
     "noOutput": "No output",
     "output": "Output",
     "queuedExpires": "Expires {{when}}",
@@ -2862,6 +2890,12 @@
       "reopen": "Reopen"
     },
     "available": "Available",
+    "confirm": {
+      "title": "Install the fix?",
+      "one": "The patch that fixes {{cve}} is installed on this device. The device may restart.",
+      "group_one": "The patch for {{count}} finding in {{name}} is installed on this device. The device may restart.",
+      "group_other": "The patches for {{count}} findings in {{name}} are installed on this device. The device may restart."
+    },
     "emptyAll": "No vulnerabilities detected on this device.",
     "emptyOpen": "No open vulnerabilities detected on this device.",
     "emptyStatus": "No {{status}} vulnerabilities on this device.",
@@ -2876,13 +2910,14 @@
     "hideFindings": "Hide Findings",
     "knownExploited": "Known Exploited",
     "modal": {
-      "acceptTitle": "Accept Title",
+      "acceptTitle": "Accept the risk of {{cve}}",
       "acceptedUntil": "Accepted Until",
-      "mitigateTitle": "Mitigate Title",
+      "mitigateTitle": "Mark {{cve}} as mitigated",
       "mitigationNote": "Mitigation Note",
       "reason": "Reason"
     },
     "noPatchAvailable": "No patch available",
+    "noneShown": "No vulnerability matches the chosen number.",
     "patch": "Patch",
     "patchAvailable": "Patch available",
     "severity": {
@@ -2892,6 +2927,7 @@
       "medium": "Medium",
       "unknown": "Unknown"
     },
+    "showAll": "Show all",
     "showFindings": "Show Findings",
     "stats": {
       "accepted": "Accepted",
@@ -2910,7 +2946,7 @@
       "patched": "Patched",
       "unknown": "Unknown"
     },
-    "statusLabel": "Status Label",
+    "statusLabel": "Status",
     "table": {
       "actions": "Actions",
       "cve": "CVE",
@@ -3000,6 +3036,10 @@
       "message_other": "{{skipped}} of {{total}} selected devices are removed and will be skipped — they no longer have a managed agent. Continue with the remaining {{count}} devices? Any that are offline will run this when they next check in."
     },
     "confirmRunAction": "Run {{script}}",
+    "confirmRunOffline_one": "{{count}} device is offline and runs it only if it is back online in time; after that the run expires.",
+    "confirmRunOffline_other": "{{count}} devices are offline and run it only if they are back online in time; after that the run expires.",
+    "confirmRunOfflineAtLeast_one": "At least {{count}} device is offline. An offline device runs it only if it is back online in time; after that the run expires.",
+    "confirmRunOfflineAtLeast_other": "At least {{count}} devices are offline. An offline device runs it only if it is back online in time; after that the run expires.",
     "confirmRunOrgsUnknown": "{{action}}? Number of devices: {{total}}. The list did not show all of them, so they can belong to several organizations.",
     "confirmScriptRun": "Confirm script run",
     "emptyDescription": "Get started by adding your first device. The installer and enrollment key are generated automatically.",
@@ -3050,10 +3090,6 @@
       "commandSent": "{{action}} sent to {{hostname}}",
       "commandCancelled": "{{action}} was not sent to {{hostname}}: the command was cancelled ({{reason}})",
       "compareNeedsTwo": "Comparison needs at least 2 agent devices.",
-      "decommissionCancelled": "Removal Cancelled",
-      "decommissionFailed": "Remove Failed",
-      "decommissioned": "Removed",
-      "decommissioning": "Removing",
       "deleteFailed": "Failed to delete {{hostname}}",
       "deviceOnline": "{{hostname}} is now online.",
       "inventoryRefreshRequested": "Inventory refresh requested for {{hostname}}. Fresh data in 1–2 minutes.",
@@ -3063,9 +3099,6 @@
       "networkSkipped_one": "1 network device skipped — this action applies to agent devices only.",
       "networkSkipped_other": "{{count}} network devices skipped — this action applies to agent devices only.",
       "networkSkipped": "{{count}} network devices skipped — this action applies to agent devices only.",
-      "permanentDeleteCancelled": "Permanent delete cancelled",
-      "permanentDeleting": "Permanently deleting {{hostname}}…",
-      "permanentlyDeleted": "{{hostname}} permanently deleted",
       "restored": "Restored",
       "runsWhenOnline": "Runs when the device is online — expires {{date}}",
       "runsWhenOnlineNoExpiry": "Runs when the device is online",
@@ -3144,7 +3177,7 @@
       "bulkWakeAllBlockedByPolicy": "No wake sent: {{count}} blocked by Wake-on-LAN policy",
       "bulkWakeLookupFailedSkipped": "{{count}} could not be checked, try again",
       "bulkWakeAllLookupFailed": "No wake sent: {{count}} could not be checked, try again",
-      "scriptQueuedOneOffline": "Script \"{{script}}\" queued for {{hostname}} — runs when the device reconnects",
+      "scriptQueuedOneOffline": "Script \"{{script}}\" queued for {{hostname}} — runs if the device reconnects before the run expires",
       "matchingOrgUnknown": "The organization of the matching devices could not be determined. Tick the devices on the page instead.",
       "matchingBusy": "Another action is still running. Try again when it finishes."
     },
@@ -3206,7 +3239,11 @@
       "nothingToAdd": "Every selected device is already in this link group.",
       "tooMany": "Add at most {{max}} devices to a link group at a time.",
       "addFailed": "Could not add the devices to the link group",
+      "linkFailed": "Could not link the devices",
+      "selectHostAndGuests": "Select at least two devices: one host server and its guest VMs.",
       "theHost": "the host server",
+      "guestsLinked_one": "Linked {{count}} guest VM under {{host}}.",
+      "guestsLinked_other": "Linked {{count}} guest VMs under {{host}}.",
       "guestsAdded_one": "Added {{count}} guest VM under {{host}}.",
       "guestsAdded_other": "Added {{count}} guest VMs under {{host}}.",
       "profilesAdded_one": "Added {{count}} boot profile to the linked group.",
@@ -3756,6 +3793,14 @@
     "notConfigured": "Not configured",
     "notLinked": "Not linked to a managed device yet.",
     "openWebUi": "Open Web UI",
+    "webPages": {
+      "none": "No web page was found on this device",
+      "unchecked": "This device was not checked for web pages yet",
+      "notConfirmed": "The scan did not check whether a web page answers on this port.",
+      "notVerified": "The certificate of this device could not be verified for this address. To connect, tick the box below.",
+      "otherPort": "Other port",
+      "otherPortHint": "Open a web page on a port that the scan does not cover"
+    },
     "ports": {
       "insecure": "Unencrypted",
       "insecureHint": "This service sends credentials in clear text. Disable it on the device if you can.",
@@ -4035,6 +4080,8 @@
     "generalCategory": "General",
     "boundParamCount": "{{count}} auto-supplied",
     "runOnDevice": "Run script on {{hostname}}",
+    "runOnDevices_one": "Run script on {{count}} device",
+    "runOnDevices_other": "Run script on {{count}} devices",
     "runScript": "Run Script",
     "searchPlaceholder": "Search scripts...",
     "title": "Select Script",
@@ -4057,6 +4104,19 @@
     "disconnectedNotShadowable": "Disconnected sessions cannot be viewed — no active desktop to capture",
     "cancel": "Cancel"
   },
+  "deviceOptionPicker": {
+    "search": "Search devices",
+    "loading": "Loading devices…",
+    "stale": "Updating device choices. Existing labels are stale until this request completes.",
+    "failed": "Unable to load devices.",
+    "unresolved_one": "A selected device could not be resolved in the authorized scope.",
+    "unresolved_other": "{{count}} selected devices could not be resolved in the authorized scope.",
+    "truncated": "More devices must be loaded before this complete selection can be submitted.",
+    "empty": "No devices found.",
+    "choices": "Device choices",
+    "loadMore": "Load more",
+    "selectAll": "Select all"
+  },
   "possibleReplacementBanner": {
     "decommissionFailed": "Failed to remove the old device",
     "decommissionOldDevice": "Remove old device",
@@ -4077,11 +4137,28 @@
     "title": "Fleet Posture Report",
     "subtitle": "Which endpoints still run competing management tooling — and whether it is safe to remove it there.",
     "labelCategory": "Category",
+    "categories": {
+      "mdm": "MDM",
+      "rmm": "RMM",
+      "remoteAccess": "Remote Access",
+      "endpointSecurity": "Endpoint Security",
+      "policyEngine": "Policy Engine",
+      "backup": "Backup",
+      "identityMfa": "Identity / MFA",
+      "siem": "SIEM",
+      "dnsFiltering": "DNS Filtering",
+      "zeroTrustVpn": "Zero Trust / VPN",
+      "patchManagement": "Patch Management"
+    },
     "labelWindow": "Freshness window",
     "windowDays_one": "{{count}} day",
     "windowDays_other": "{{count}} days",
     "refresh": "Refresh",
     "exportCsv": "Export CSV",
+    "exportLoading": "The report is still loading.",
+    "exportNothing": "There is no report to export. Load it again first.",
+    "csvMetric": "Metric",
+    "csvFresh": "Fresh scans (within {{days}} days)",
     "loading": "Loading fleet posture…",
     "retry": "Retry",
     "totalDevices": "Enrolled devices",
@@ -4308,6 +4385,11 @@
     "linkSectionTitle": "Link to an existing device or network asset",
     "linkDevicePlaceholder": "Select a device…",
     "linkAssetPlaceholder": "Select a network asset…",
+    "linkSearchDevices": "Search devices",
+    "linkSearchAssets": "Search network assets",
+    "linkMoreMatches": "Shows {{shown}} of {{total}}. Search to narrow the list.",
+    "linkNoneFound": "No match in this organization.",
+    "linkReadFailed": "The list could not be read.",
     "linkToDevice": "Link",
     "linkToAsset": "Link",
     "linkedTo": "Linked to {{name}}",
@@ -4438,11 +4520,16 @@
       "deployKeys": "Deploy keys"
     },
     "refresh": "Refresh",
+    "batchGone_one": "{{count}} of the chosen devices is no longer waiting for assignment.",
+    "batchGone_other": "{{count}} of the chosen devices are no longer waiting for assignment.",
     "bulkAssign": "Assign selected ({{count}})",
     "reportedCaption": "Hostname, operating system, serial number, MAC address and model are reported by each device and are not verified.",
     "loading": "Loading devices…",
     "loadFailed": "Could not load unassigned devices.",
     "empty": "No devices are waiting for assignment.",
+    "emptyNext": "A device appears here when it enrolls with a deploy key. Create a key, put it in a machine image, then assign the devices that arrive.",
+    "emptyNextTechnician": "A device appears here when it enrolls with one of your partner's deploy keys. A full partner administrator manages the keys.",
+    "openDeployKeys": "Open deploy keys",
     "selectAll": "Select all devices",
     "selectRow": "Select {{hostname}}",
     "never": "Never",
@@ -4474,6 +4561,8 @@
     "usage": "{{active}} of {{maxActive}} active keys · {{parked}} of {{cap}} devices waiting",
     "loading": "Loading deploy keys…",
     "loadFailed": "Could not load deploy keys.",
+    "onlyNamed": "Shows only the keys named “{{name}}”.",
+    "showAll": "Show all keys",
     "rotatedSuccessor": "Rotation successor",
     "neverUsed": "Never used",
     "anySource": "Any network",
@@ -4684,6 +4773,7 @@
     "readFromPdc": "Read from the PDC",
     "domain": "AD domain",
     "clearDomain": "Show all domains",
+    "clearOrganization": "Show all organizations",
     "pdcMissing": "PDC not enrolled in your accessible inventory. It may be outside your access.",
     "exportCurrent": "Export current CSV",
     "exportHistory": "Export daily CSV",
@@ -6300,6 +6390,7 @@
       "removeFailed": "Could not remove the link",
       "vmHostHint": "For a virtualization host and its guest VMs, choose \"{{action}}\" instead: the guests nest under the host server's row in the device list and stay fully managed endpoints."
     },
+    "waitsWhileOffline": "The device is offline. This runs only if the device comes back online in time; after that it expires and never runs.",
     "alertReported": "Alert reported",
     "onedrive": {
       "signedIn": "Signed in",

@@ -13,7 +13,7 @@ const { fetchWithAuth, showToast, fetchPendingCounts, claims, canManagePartnerWi
   viewer: { id: 'viewer-1' },
 }));
 vi.mock('../../../stores/auth', () => ({
-  fetchWithAuth,
+  fetchWithAuth, registerOrgIdProvider: vi.fn(),
   useAuthStore: (sel: (s: { user: { id: string; canManagePartnerWide: boolean } }) => unknown) => sel({ user: { id: viewer.id, canManagePartnerWide: canManagePartnerWide.value } }),
 }));
 vi.mock('@/lib/authScope', () => ({ useJwtClaims: () => ({ status: 'resolved', claims }) }));
@@ -36,7 +36,7 @@ describe('ConversionPendingBanner', () => {
   it('states the counts and Review hands off to the caller', async () => {
     const onReview = vi.fn();
     render(<ConversionPendingBanner orgId="org-1" onReview={onReview} />);
-    expect(await screen.findByTestId('conversion-pending-banner')).toHaveTextContent(/12 legacy rules across 3 policies/);
+    expect(await screen.findByTestId('conversion-pending-banner')).toHaveTextContent(/12 legacy rules across 3 configuration policies/);
     fireEvent.click(screen.getByTestId('conversion-pending-review'));
     expect(onReview).toHaveBeenCalled();
   });
@@ -44,7 +44,7 @@ describe('ConversionPendingBanner', () => {
     fetchPendingCounts.mockResolvedValue({ policies: 1, rows: 1, unconvertible: [], sweep: null });
     render(<ConversionPendingBanner orgId="org-1" onReview={vi.fn()} />);
     const banner = await screen.findByTestId('conversion-pending-banner');
-    expect(banner).toHaveTextContent('1 legacy rule across 1 policy');
+    expect(banner).toHaveTextContent('1 legacy rule across 1 configuration policy');
     expect(banner).not.toHaveTextContent('1 policies');
     expect(banner).not.toHaveTextContent('1 legacy rules');
   });
@@ -55,6 +55,8 @@ describe('ConversionPendingBanner', () => {
     render(<ConversionPendingBanner orgId="org-1" onReview={vi.fn()} onConverted={onConverted} />);
     fireEvent.click(await screen.findByTestId('conversion-convert-everything'));
     expect(await screen.findByTestId('conversion-convert-everything-confirm')).toHaveTextContent(/40 legacy rules/);
+    // Asked in a dialog above the page, not in the banner.
+    expect(screen.getByRole('dialog')).toContainElement(screen.getByTestId('conversion-convert-everything-confirm'));
     expect(screen.getByTestId('conversion-convert-everything-confirm')).toHaveTextContent('Custom');
     // The confirm list must resolve unconvertible:* reasons through the same
     // reason map as the retirement banner, not print the raw token alone.
