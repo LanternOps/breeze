@@ -1,7 +1,7 @@
 // The address of DNS security: `#<tab>[&<key>=<value>]…`, and the words for its codes.
 import type { TFunction } from 'i18next';
 import { writeHashKeys } from '@/lib/hashParams';
-import type { HashParams } from '@/lib/useHashParams';
+import { readChoice, readId, readText, type HashParams } from '@/lib/useHashParams';
 
 export const DNS_TABS = ['overview', 'integrations', 'policies', 'events'] as const;
 export type DnsTab = (typeof DNS_TABS)[number];
@@ -26,11 +26,8 @@ export const DNS_CATEGORIES = [
   'adult_content', 'gambling', 'social_media', 'streaming', 'unknown',
 ] as const;
 
-const oneOf = <T extends string>(allowed: readonly T[], value: string | undefined): T | undefined =>
-  allowed.find((entry) => entry === value);
-
 export const readRange = (params: HashParams): DnsRange =>
-  oneOf(Object.keys(DNS_RANGES) as DnsRange[], params.range?.[0]) ?? DEFAULT_RANGE;
+  readChoice(params, 'range', Object.keys(DNS_RANGES) as DnsRange[]) ?? DEFAULT_RANGE;
 
 export interface DnsEventFilters {
   range: DnsRange;
@@ -44,11 +41,11 @@ export interface DnsEventFilters {
 
 export const readEventFilters = (params: HashParams): DnsEventFilters => ({
   range: readRange(params),
-  action: oneOf(DNS_ACTIONS, params.action?.[0]) ?? 'blocked',
-  domain: params.domain?.[0],
-  category: oneOf(DNS_CATEGORIES, params.category?.[0]),
-  device: params.device?.[0],
-  integration: params.integration?.[0],
+  action: readChoice(params, 'action', DNS_ACTIONS) ?? 'blocked',
+  domain: readText(params, 'domain', MAX_DOMAIN_LENGTH),
+  category: readChoice(params, 'category', DNS_CATEGORIES),
+  device: readId(params, 'device'),
+  integration: readId(params, 'integration'),
 });
 
 /** The address of the events that match these filters. */
@@ -74,7 +71,7 @@ export const providerLabel = (provider: string, t: T): string => {
 
 /** A category the server adds later is shown as it is written. */
 export const categoryLabel = (category: string, t: T): string =>
-  oneOf(DNS_CATEGORIES, category) ? t(/* i18n-dynamic */ `security:dnsSecurityDnsSecurityEventsTab.categories.${category}`) : category;
+  DNS_CATEGORIES.some((known) => known === category) ? t(/* i18n-dynamic */ `security:dnsSecurityDnsSecurityEventsTab.categories.${category}`) : category;
 
 /** What the server takes in one request, and in one name. */
 export const MAX_DOMAINS = 500;

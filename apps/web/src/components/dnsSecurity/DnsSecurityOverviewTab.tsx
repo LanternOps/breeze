@@ -30,9 +30,9 @@ interface DnsStats {
   allowedTraffic: AllowedTrafficCoverage;
 }
 
-/** null stays null (not stored); a missing or unreadable field was not read, and is never 0. */
-function readCount(value: unknown): Count {
-  if (value === null) return null;
+/** A period without events is summed up as null: that is 0. A missing or unreadable field was not read, and is never 0. */
+function readCount(value: unknown): number | undefined {
+  if (value === null) return 0;
   if (typeof value !== 'number' && (typeof value !== 'string' || value.trim() === '')) return undefined;
   const count = Number(value);
   return Number.isFinite(count) ? count : undefined;
@@ -218,6 +218,8 @@ export default function DnsSecurityOverviewTab() {
                     hash={eventsHash({ range: range ?? undefined, domain: entry.domain, category: entry.category ?? undefined })}
                     className="break-all hover:underline"
                     aria-label={t('dnsSecurityDnsSecurityOverviewTab.topBlocked.search', { domain: entry.domain })}
+                    // The server's filter means "contains", so there can be more events than the number says.
+                    title={t('dnsSecurityDnsSecurityOverviewTab.topBlocked.search', { domain: entry.domain })}
                   >
                     {entry.domain}
                   </HashLink>

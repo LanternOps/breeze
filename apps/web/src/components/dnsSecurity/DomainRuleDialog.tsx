@@ -103,10 +103,10 @@ export default function DomainRuleDialog({ request, onClose }: { request: Domain
           size="sm"
           testId="dns-rule-policies"
         >
-          {({ choices, already }) => choices.length === 0 ? (
+          {({ choices, already, against }) => choices.length === 0 ? (
             <p className="text-sm">
               {already.length > 0
-                ? t('dnsSecurityDnsSecurityEventsTab.rule.already', { policies: nameList(already) })
+                ? t('dnsSecurityDnsSecurityEventsTab.rule.already', { policies: nameList(already) }) + ' ' + t('dnsSecurityDnsSecurityEventsTab.rule.before')
                 : t(/* i18n-dynamic */ `dnsSecurityDnsSecurityEventsTab.rule.none.${verdict}`)}{' '}
               <HashLink hash="#policies" className="text-primary hover:underline">{t('dnsSecurityDnsSecurityEventsTab.rule.openPolicies')}</HashLink>
             </p>
@@ -114,7 +114,11 @@ export default function DomainRuleDialog({ request, onClose }: { request: Domain
             <fieldset className="space-y-2" disabled={saving}>
               <legend className="sr-only">{t('dnsSecurityDnsSecurityPoliciesTab.title')}</legend>
               {already.length > 0 && (
-                <p className="text-sm">{t('dnsSecurityDnsSecurityEventsTab.rule.already', { policies: nameList(already) })}</p>
+                <p className="text-sm">
+                  {t('dnsSecurityDnsSecurityEventsTab.rule.already', { policies: nameList(already) })}
+                  {/* While another list says the opposite, that one may be the reason, not an older event. */}
+                  {against.length === 0 && ` ${t('dnsSecurityDnsSecurityEventsTab.rule.before')}`}
+                </p>
               )}
               {choices.map(({ policy, change }, index) => (
                 <label key={`${change}-${policy.id}`} className="flex items-start gap-2 text-sm">

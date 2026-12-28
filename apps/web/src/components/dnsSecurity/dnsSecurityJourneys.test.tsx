@@ -23,6 +23,8 @@ const TOP = '/dns-security/top-blocked';
 const POLICIES = '/dns-security/policies';
 const INTEGRATIONS = '/dns-security/integrations';
 const DAY = 86_400_000;
+const DEVICE_ID = '22222222-2222-4222-8222-222222222222';
+const INTEGRATION_ID = '33333333-3333-4333-8333-333333333333';
 
 const integration = (over = {}) => ({ id: 'int-1', orgId: 'org-1', name: 'Main Umbrella', provider: 'umbrella', isActive: true, lastSync: null, lastSyncStatus: null, lastSyncError: null, totalEventsProcessed: 1, ...over });
 const policy = (over = {}) => ({
@@ -93,9 +95,21 @@ describe('Overview', () => {
     expect(screen.queryByRole('link', { name: /Allowed/ })).toBeNull();
   });
 
+  it('a period without events counts 0, and only allowed traffic that nobody keeps is not stored', async () => {
+    const quiet = { totalQueries: 0, blockedQueries: null, allowedQueries: null, redirectedQueries: null };
+    const shown = () => ['total', 'blocked', 'allowed', 'redirected'].map((name) => screen.getByTestId(`dns-overview-${name}-value`).textContent);
+    routes[STATS] = json({ summary: quiet, allowedTraffic: 'all' });
+    const page = open('');
+    await waitFor(() => expect(shown()).toEqual(['0', '0', '0', '0']));
+    page.unmount();
+    routes[STATS] = json({ summary: quiet, allowedTraffic: 'none' });
+    open('');
+    await waitFor(() => expect(shown()).toEqual(['0', '0', 'Not stored', '0']));
+  });
+
   it('a blocked domain opens its blocked events, of the category that was counted', async () => {
     open('');
-    await follow((await screen.findAllByRole('link', { name: 'Search the events for bad.example' }))[0]!);
+    await follow((await screen.findAllByRole('link', { name: 'Events whose domain contains bad.example, also longer names' }))[0]!);
     await waitFor(() => expect(urls(EVENTS)).toHaveLength(1));
     expect(Object.fromEntries(urls(EVENTS)[0]!)).toMatchObject({ action: 'blocked', domain: 'bad.example', category: 'malware' });
   });
@@ -121,7 +135,7 @@ it('reads a name with its closing dot as the name the server stores', () => {
 describe('Overview, another period', () => {
   it('does not show the domains of the earlier period under the new one', async () => {
     open('');
-    expect(await screen.findAllByRole('link', { name: 'Search the events for bad.example' })).toHaveLength(2);
+    expect(await screen.findAllByRole('link', { name: 'Events whose domain contains bad.example, also longer names' })).toHaveLength(2);
     routes[TOP] = () => deferred<Response>().promise;
     fireEvent.change(screen.getByLabelText('Time range'), { target: { value: 'last24h' } });
     await waitFor(() => expect(screen.queryByRole('link', { name: /bad.example/ })).toBeNull());
@@ -130,11 +144,18 @@ describe('Overview, another period', () => {
 
 describe('Events', () => {
   it('opens with the filters of its address and asks for exactly those', async () => {
-    open('#events&range=last24h&action=allowed&domain=shop.example&device=dev-1&integration=int-1&category=malware');
+    routes[INTEGRATIONS] = json({ data: [integration({ id: INTEGRATION_ID })] });
+    open(`#events&range=last24h&action=allowed&domain=shop.example&device=${DEVICE_ID}&integration=${INTEGRATION_ID}&category=malware`);
     await waitFor(() => expect(urls(EVENTS)).toHaveLength(1));
-    expect(Object.fromEntries(urls(EVENTS)[0]!)).toMatchObject({ action: 'allowed', domain: 'shop.example', deviceId: 'dev-1', integrationId: 'int-1', category: 'malware' });
+    expect(Object.fromEntries(urls(EVENTS)[0]!)).toMatchObject({ action: 'allowed', domain: 'shop.example', deviceId: DEVICE_ID, integrationId: INTEGRATION_ID, category: 'malware' });
     expect(screen.getByLabelText('Domain contains')).toHaveValue('shop.example');
     expect(await screen.findByLabelText('Integration')).toHaveDisplayValue('Main Umbrella');
+  });
+
+  it('drops what the server would refuse: an id that is none, and a name that is too long', async () => {
+    open(`#events&device=dev-1&integration=int-1&domain=${'a'.repeat(501)}`);
+    expect(await screen.findByText('bad.example')).toBeInTheDocument();
+    expect([...urls(EVENTS)[0]!.keys()].sort()).toEqual(['action', 'limit', 'start']);
   });
 
   it('writes a chosen filter into the address, and the tab stays', async () => {
@@ -157,7 +178,7 @@ describe('Events', () => {
   });
 
   it('names the button that clears the device for what it does here', async () => {
-    open('#events&device=dev-1');
+    open(`#events&device=${DEVICE_ID}`);
     expect(await screen.findByTestId('scan-filter-device-clear')).toHaveAccessibleName('All devices');
   });
 
@@ -217,6 +238,21 @@ describe('Allow or block a domain from its event', () => {
     fireEvent.click(await screen.findByTestId('dns-event-rule-evt-1'));
     expect(await screen.findByRole('radio', { name: /Second/ })).toBeChecked();
     expect(screen.getByText(/already in “Block list”/)).toBeInTheDocument();
+  });
+
+  it('names the older events as the reason only while no other list says the opposite', async () => {
+    const holds = { domains: [{ domain: 'bad.example' }] };
+    routes[POLICIES] = json({ data: [policy(), { ...allowlist, ...holds }] });
+    const page = open('#events');
+    fireEvent.click(await screen.findByRole('button', { name: 'Allow bad.example' }));
+    expect(await screen.findByLabelText('Remove it from the blocklist “Block list”')).toBeChecked();
+    expect(screen.getByText(/already in “Allow list”/)).toBeInTheDocument();
+    expect(screen.getByRole('dialog')).not.toHaveTextContent('Events from before');
+    page.unmount();
+    routes[POLICIES] = json({ data: [{ ...allowlist, ...holds }, { ...allowlist, id: 'pol-3', name: 'Second' }] });
+    open('#events');
+    fireEvent.click(await screen.findByRole('button', { name: 'Allow bad.example' }));
+    expect(await screen.findByText(/already in “Allow list”.*Events from before/)).toBeInTheDocument();
   });
 
   it('blocks first by adding to a blocklist, and names the allowlist that still lets the domain through', async () => {
@@ -286,6 +322,18 @@ describe('Policies', () => {
     fireEvent.click(await screen.findByTestId('settings-discard-confirm'));
     expect(await screen.findByTestId('dns-events-filters')).toBeInTheDocument();
     expect(window.location.hash).toBe('#events');
+  });
+
+  it.each([
+    ['policies', 'New policy', 'Policy name'],
+    ['integrations', 'Add integration', 'Display name'],
+  ])('asks before a new one on the tab %s is lost to another tab', async (tab, button, field) => {
+    open(`#${tab}`);
+    fireEvent.click(await screen.findByRole('button', { name: button }));
+    fireEvent.change(await screen.findByLabelText(field), { target: { value: 'My list' } });
+    window.location.hash = '#events';
+    fireEvent.click(await screen.findByTestId('settings-discard-confirm'));
+    expect(await screen.findByTestId('dns-events-filters')).toBeInTheDocument();
   });
 
   it('refuses what the server would refuse and names it: a name that is too long, more than 500', async () => {

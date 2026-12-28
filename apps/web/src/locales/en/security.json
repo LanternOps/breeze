@@ -1991,7 +1991,7 @@
     },
     "topBlocked": {
       "title": "Top blocked domains",
-      "search": "Search the events for {{domain}}",
+      "search": "Events whose domain contains {{domain}}, also longer names",
       "empty": "No blocked domains in the current window."
     },
     "loading": "Loading…",
@@ -2208,7 +2208,8 @@
         "allow": "This integration has no active allowlist to add the domain to, and none of its blocklists names it.",
         "block": "This integration has no active blocklist to add the domain to, and none of its allowlists names it."
       },
-      "already": "The domain is already in “{{policies}}”. Events from before that change still show what happened then.",
+      "already": "The domain is already in “{{policies}}”.",
+      "before": "Events from before that change still show what happened then.",
       "still": "Another list still names the domain and may decide instead: {{policies}}",
       "openPolicies": "Open policies"
     },

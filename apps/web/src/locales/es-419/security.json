@@ -1991,7 +1991,7 @@
     },
     "topBlocked": {
       "title": "Principales dominios bloqueados",
-      "search": "Buscar {{domain}} en los eventos",
+      "search": "Eventos cuyo dominio contiene {{domain}}, también nombres más largos",
       "empty": "No hay dominios bloqueados en la ventana actual."
     },
     "loading": "Cargando…",
@@ -2208,7 +2208,8 @@
         "allow": "Esta integración no tiene una lista de permitidos activa para agregar el dominio, y ninguna de sus listas de bloqueo lo incluye.",
         "block": "Esta integración no tiene una lista de bloqueo activa para agregar el dominio, y ninguna de sus listas de permitidos lo incluye."
       },
-      "already": "El dominio ya está en «{{policies}}». Los eventos anteriores a ese cambio siguen mostrando lo que ocurrió entonces.",
+      "already": "El dominio ya está en «{{policies}}».",
+      "before": "Los eventos anteriores a ese cambio siguen mostrando lo que ocurrió entonces.",
       "still": "Otra lista aún contiene el dominio y puede decidir en su lugar: {{policies}}",
       "openPolicies": "Abrir políticas"
     },
