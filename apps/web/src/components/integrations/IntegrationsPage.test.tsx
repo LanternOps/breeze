@@ -1223,13 +1223,25 @@ describe("IntegrationsPage — health overview, status badges, scope (critique 1
   describe("after a repair", () => {
     const answer = (list: unknown[]) => new Response(JSON.stringify({ data: list, truncated: false }), { status: 200 });
     let open: () => Promise<Response>;
+    let recent: (() => Promise<Response>) | null;
+    // A read younger than ten seconds is not repeated for a return.
+    const comeBack = async () => {
+      await act(async () => { await vi.advanceTimersByTimeAsync(11_000); });
+      await act(async () => {
+        document.dispatchEvent(new Event("visibilitychange"));
+        window.dispatchEvent(new Event("focus"));
+      });
+    };
 
     beforeEach(() => {
       vi.useFakeTimers({ shouldAdvanceTime: true });
+      recent = null;
       open = async () => answer([incident({ id: "a" })]);
       const base = fetchWithAuthMock.getMockImplementation()!;
       fetchWithAuthMock.mockImplementation((url: string, ...rest: unknown[]) =>
-        url.includes("/connection-health/incidents?status=open") ? open() : base(url, ...rest),
+        url.includes("/connection-health/incidents?status=open")
+          ? open()
+          : recent && url.includes("/connection-health/incidents?status=recent") ? recent() : base(url, ...rest),
       );
     });
     afterEach(() => {
@@ -1255,7 +1267,7 @@ describe("IntegrationsPage — health overview, status badges, scope (critique 1
       render(<IntegrationsPage />);
       await screen.findByTestId("integrations-nav-status-huntress");
       open = async () => answer([]);
-      await act(async () => { window.dispatchEvent(new Event("focus")); });
+      await comeBack();
       await waitFor(() => expect(badge()).toBeNull());
 
       open = async () => answer([incident({ id: "b" })]);
@@ -1268,10 +1280,36 @@ describe("IntegrationsPage — health overview, status badges, scope (critique 1
       await screen.findByTestId("integrations-nav-status-huntress");
       const failing = vi.fn(async () => new Response("{}", { status: 500 }));
       open = failing;
-      await act(async () => { window.dispatchEvent(new Event("focus")); });
+      await comeBack();
       expect(failing).toHaveBeenCalledTimes(1);
       expect(badge()).toBeInTheDocument();
       expect(screen.queryByTestId("connection-health-error")).toBeNull();
+    });
+
+    it("reads once for one return, and not again within ten seconds", async () => {
+      render(<IntegrationsPage />);
+      await screen.findByTestId("integrations-nav-status-huntress");
+      const reads = vi.fn(async () => answer([]));
+      open = reads;
+      await act(async () => { window.dispatchEvent(new Event("focus")); });
+      expect(reads).not.toHaveBeenCalled(); // the page was read a moment ago
+      await comeBack(); // visibilitychange and focus
+      expect(reads).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps what was recently resolved when only that part of a later read fails", async () => {
+      const row = incident({ id: "r", displayName: "Repaired Pax8", resolvedAt: new Date().toISOString(), resolution: "recovered" });
+      recent = async () => answer([row]);
+      render(<IntegrationsPage />);
+      await screen.findByTestId("integrations-nav-status-huntress");
+      const toggle = await screen.findByTestId("connection-health-recent-toggle");
+      open = async () => answer([]);
+      recent = async () => new Response("{}", { status: 500 });
+      await comeBack();
+      await waitFor(() => expect(badge()).toBeNull());
+      expect(toggle).toBeInTheDocument();
+      fireEvent.click(screen.getByTestId("connection-health-recent-toggle"));
+      expect(screen.getByText("Repaired Pax8")).toBeInTheDocument();
     });
 
     it("does not let an older answer replace a newer one", async () => {
@@ -1279,9 +1317,9 @@ describe("IntegrationsPage — health overview, status badges, scope (critique 1
       await screen.findByTestId("integrations-nav-status-huntress");
       let releaseOld: (r: Response) => void = () => undefined;
       open = () => new Promise<Response>((resolve) => { releaseOld = resolve; });
-      await act(async () => { window.dispatchEvent(new Event("focus")); });
+      await comeBack();
       open = async () => answer([]);
-      await act(async () => { window.dispatchEvent(new Event("focus")); });
+      await comeBack();
       await waitFor(() => expect(badge()).toBeNull());
       await act(async () => releaseOld(answer([incident({ id: "a" })])));
       expect(badge()).toBeNull();

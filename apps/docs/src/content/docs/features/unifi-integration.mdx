@@ -163,7 +163,7 @@ A cloud Site Manager key is deliberately shallow -- it can't see per-port PoE, t
 
 2. Click **Enable deep telemetry**. Breeze encrypts the local key, pushes the configuration to the chosen agent, and the agent begins polling on schedule (about once a minute). To change an existing collector, edit the fields and click **Update collector** -- leave the key blank to keep the stored one.
 
-   To stop deep telemetry for one console, click **Remove collector** and confirm. The agent stops polling that controller, and Breeze deletes its stored key and the telemetry read from it. The cloud sync of the console goes on.
+   To stop deep telemetry for one console, click **Remove collector** and confirm. The agent stops polling that controller, the network map data that comes from it stops, and Breeze deletes its stored key and the telemetry read from it. The cloud sync of the console goes on.
 
 3. Open the **Deep telemetry** card and select a site to view its device table (ports delivering PoE out of the PoE-capable ports, with when PoE was last read, and client counts) and its connected-clients table.
 

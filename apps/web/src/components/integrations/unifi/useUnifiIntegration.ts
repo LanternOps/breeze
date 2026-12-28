@@ -9,7 +9,7 @@ import { fetchAllSites, ListFetchError } from "../../../lib/fetchAllSites";
 import { fetchAllOrganizationsFrom } from "../../../lib/fetchAllOrganizations";
 import { runAction, handleActionError, ActionError } from "../../../lib/runAction";
 import { showToast } from "../../shared/Toast";
-import { waitForSyncCompletion } from "../pax8SyncPoll";
+import { pollUntil } from "../pax8SyncPoll";
 import { navigateTo } from "@/lib/navigation";
 import { loginPathWithNext, useJwtClaims } from "../../../lib/authScope";
 import { useTranslation } from "react-i18next";
@@ -875,57 +875,85 @@ export function useUnifiIntegration() {
     const controller = new AbortController();
     syncAbortRef.current = controller;
     setSyncing(true);
-    const read = async () => {
-      const next = await fetchStatus();
-      return next && { ...next, lastSyncAt: next.lastSyncAt ?? null };
+    const readRuns = async (): Promise<SyncRun[]> => {
+      const res = await fetchWithAuth("/unifi/sync-runs");
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return parseSyncRuns(await res.json());
     };
+    const syncedAt = (row: UnifiStatus) => row.lastSyncAt ?? null;
     try {
-      // Read before asking: a scheduled sync may have ended since the page was
-      // opened, and that one must not count as the new one.
-      const before = (await read().catch(() => null)) ?? { lastSyncAt: status?.lastSyncAt ?? null };
+      // What was there before the request. A read that fails here is made up for
+      // by the first good one after it, never by what the page loaded earlier.
+      const [startStatus, startRuns] = await Promise.all([
+        fetchStatus().catch(() => null),
+        readRuns().catch(() => null),
+      ]);
+      let beforeAt = startStatus?.connected ? syncedAt(startStatus) : undefined;
+      let known = startRuns && new Set(startRuns.map((run) => run.id));
       await runAction({
         request: () => fetchWithAuth("/unifi/sync", { method: "POST" }),
         errorFallback: t("unifiIntegration.failedToSyncUniFiSites"),
         successMessage: t("unifiIntegration.unifiSyncStarted"),
         onUnauthorized,
       });
-      let latest: UnifiStatus | null = null;
-      const finished = await waitForSyncCompletion({
-        before,
+      type SyncEnd = { status?: string | null; error?: string | null };
+      const seen: { status: UnifiStatus | null; runs: SyncRun[] | null; run: SyncRun | null; end: SyncEnd | null } =
+        { status: null, runs: null, run: null, end: null };
+      await pollUntil({
         signal: controller.signal,
-        read: async () => {
-          const next = await read();
-          if (next && !next.connected && !controller.signal.aborted) {
+        check: async () => {
+          // The status first: a run saves its row before it moves the status.
+          const now = await fetchStatus();
+          if (!now || controller.signal.aborted) return false;
+          if (!now.connected) {
             // Disconnected somewhere else: show that, there is no sync to report.
-            setStatus(next);
+            setStatus(now);
             controller.abort();
-            return null;
+            return false;
           }
-          latest = next;
-          return next;
+          const lastAt = seen.status ? syncedAt(seen.status) : beforeAt;
+          seen.status = now;
+          const runs = await readRuns();
+          seen.runs = runs;
+          if (known === null || beforeAt === undefined) {
+            known ??= new Set(runs.map((run) => run.id));
+            beforeAt ??= syncedAt(now);
+            return false;
+          }
+          const before = known;
+          const added = runs.filter((run) => !before.has(run.id));
+          const mine = added.find((run) => run.trigger === "manual" && run.status !== "running");
+          if (mine) {
+            seen.end = mine;
+            // The status follows the row a moment later; one more read shows both.
+            if (seen.run || syncedAt(now) !== lastAt) return true;
+            seen.run = mine;
+            return false;
+          }
+          // A run that could not be saved leaves no row, only a failed status.
+          if (added.length === 0 && now.lastSyncStatus === "failed" && syncedAt(now) !== beforeAt) {
+            seen.end = { status: now.lastSyncStatus, error: now.lastSyncError };
+            return true;
+          }
+          return false;
         },
       });
       if (controller.signal.aborted) return;
-      if (!finished) {
-        showToast({ type: "warning", message: t("unifiIntegration.syncStillRunning") });
-        return;
-      }
       // Status and history only: the other cards hold what the user is typing.
-      const end = latest as UnifiStatus | null;
-      if (end) setStatus(end);
-      const runsRes = await fetchWithAuth("/unifi/sync-runs").catch(() => null);
-      if (controller.signal.aborted) return;
-      if (runsRes?.ok) setSyncRuns(parseSyncRuns(await runsRes.json().catch(() => ({}))));
-      else setDetailsError(t("unifiIntegration.someConfigurationFailed", { details: "sync history" }));
-      const reason = end?.lastSyncError ?? "";
-      if (end?.lastSyncStatus === "failed") {
+      if (seen.status) setStatus(seen.status);
+      if (seen.runs) setSyncRuns(seen.runs);
+      const { end } = seen;
+      const reason = end?.error ?? "";
+      if (!end) {
+        showToast({ type: "warning", message: t("unifiIntegration.syncStillRunning") });
+      } else if (end.status === "failed") {
         showToast({
           type: "error",
           message: reason
             ? t("unifiIntegration.syncFailedReason", { reason })
             : t("unifiIntegration.syncFailed"),
         });
-      } else if (end?.lastSyncStatus === "partial") {
+      } else if (end.status === "partial") {
         showToast({
           type: "warning",
           message: reason
@@ -941,7 +969,7 @@ export function useUnifiIntegration() {
       if (syncAbortRef.current === controller) syncAbortRef.current = null;
       setSyncing(false);
     }
-  }, [fetchStatus, status?.lastSyncAt, onUnauthorized, t]);
+  }, [fetchStatus, onUnauthorized, t]);
 
   const handleDisconnect = useCallback(async () => {
     setDisconnecting(true);

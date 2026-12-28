@@ -930,10 +930,13 @@
     "failedToScheduleASentinelOneSync": "Es konnte keine SentinelOne-Synchronisierung geplant werden.",
     "sentineloneSyncTriggered": "SentinelOne-Synchronisierung ausgelöst",
     "syncTriggered": "Synchronisierung ausgelöst",
-    "syncFinished": "SentinelOne-Synchronisierung abgeschlossen",
     "syncFailed": "SentinelOne-Synchronisierung fehlgeschlagen",
     "syncFailedReason": "SentinelOne-Synchronisierung fehlgeschlagen: {{reason}}",
-    "syncPartial": "SentinelOne-Synchronisierung mit Lücken beendet: {{reason}}",
+    "syncRetrying": "Der letzte Versuch ist fehlgeschlagen. Breeze versucht es erneut.",
+    "syncRetryingReason": "Der letzte Versuch ist fehlgeschlagen: {{reason}}. Breeze versucht es erneut.",
+    "syncEnded": "Eine SentinelOne-Synchronisierung endete: {{time}}",
+    "syncEndedPartial": "Eine SentinelOne-Synchronisierung endete mit Lücken ({{time}}): {{reason}}",
+    "syncNotConnected": "SentinelOne ist nicht mehr verbunden.",
     "syncStillRunning": "Die Synchronisierung läuft noch oder ihr Status ist nicht verfügbar. Bitte in einigen Minuten erneut prüfen.",
     "failedToMapTheSentinelOneSite": "Die SentinelOne-Standort konnte nicht zugeordnet werden.",
     "sentineloneIntegration": "SentinelOne-Integration",
@@ -1141,7 +1144,7 @@
     "removeCollector": "Collector entfernen",
     "removeCollectorConfirm": {
       "title": "Tiefe Telemetrie von {{name}} entfernen?",
-      "message": "Breeze liest {{name}} nicht mehr über den Collector-Agent unter {{url}} aus. Der gespeicherte Schlüssel dieses Controllers und die ausgelesenen Port-, Durchsatz- und Clientdaten werden gelöscht. Die Geräte aus der Cloud-Synchronisierung bleiben erhalten."
+      "message": "Breeze liest den Controller unter {{url}} für {{name}} nicht mehr aus. Auch die Daten für die Netzwerkkarte, die von diesem Controller kommen, bleiben aus. Der gespeicherte Schlüssel dieses Controllers und die ausgelesenen Port-, Durchsatz- und Clientdaten werden gelöscht. Die Geräte aus der Cloud-Synchronisierung bleiben erhalten."
     },
     "enableDeepTelemetry": "Aktivieren Sie umfassende Telemetrie",
     "wired": "Verkabelt",

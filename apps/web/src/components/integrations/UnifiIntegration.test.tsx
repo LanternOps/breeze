@@ -1170,6 +1170,15 @@ describe("UnifiIntegration: sync now and removing a collector (cloud)", () => {
   let status: Record<string, unknown>;
   let runs: unknown[];
   let deleteAnswer: Response;
+  const run = (over: Record<string, unknown> = {}) => ({
+    id: "run-1", startedAt: "2026-06-19T12:00:00.000Z", trigger: "manual", status: "success", error: null,
+    hostsSeen: 1, devicesCreated: 0, devicesUpdated: 0, devicesUnchanged: 0, devicesRemoved: 0, ...over,
+  });
+  const wait = (ms: number) =>
+    act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+  const said = (message: string) => vi.mocked(showToast).mock.calls.some(([toast]) => toast.message === message);
 
   beforeEach(() => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -1204,7 +1213,7 @@ describe("UnifiIntegration: sync now and removing a collector (cloud)", () => {
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ message: "UniFi sync started" })));
     expect(screen.getByTestId("unifi-sync")).toBeDisabled();
     status = { ...BEFORE, lastSyncAt: "2026-06-19T12:00:00.000Z", ...next };
-    runs = [{ id: "run-1", startedAt: "2026-06-19T12:00:00.000Z", trigger: "manual", status: "success", hostsSeen: 1, devicesCreated: 0, devicesUpdated: 0, devicesUnchanged: 0, devicesRemoved: 0 }];
+    runs = [run({ status: next.lastSyncStatus ?? "success", error: next.lastSyncError ?? null })];
     await act(async () => {
       await vi.advanceTimersByTimeAsync(3100);
     });
@@ -1232,6 +1241,59 @@ describe("UnifiIntegration: sync now and removing a collector (cloud)", () => {
     await syncEnds(next);
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type, message })));
     expect(showToast).not.toHaveBeenCalledWith(expect.objectContaining({ message: "UniFi sync finished" }));
+  });
+
+  it("waits for the requested sync when a scheduled one ends first", async () => {
+    runs = [run({ id: "old-manual" })];
+    render(<UnifiIntegration />);
+    fireEvent.click(await screen.findByTestId("unifi-sync"));
+    await waitFor(() => expect(said("UniFi sync started")).toBe(true));
+    status = { ...BEFORE, lastSyncAt: "2026-06-19T12:00:00.000Z", lastSyncStatus: "failed", lastSyncError: "Scheduled trouble" };
+    runs = [run({ id: "sched", trigger: "scheduled", status: "failed", error: "Scheduled trouble" }), run({ id: "old-manual" })];
+    await wait(6100);
+    expect(screen.getByTestId("unifi-sync")).toBeDisabled();
+    expect(said("UniFi sync failed: Scheduled trouble")).toBe(false);
+
+    status = { ...BEFORE, lastSyncAt: "2026-06-19T12:01:00.000Z" };
+    runs = [run({ id: "new-manual" }), ...runs];
+    await wait(3100);
+    await waitFor(() => expect(said("UniFi sync finished")).toBe(true));
+    expect(screen.getAllByTestId("unifi-history-row")).toHaveLength(3);
+  });
+
+  it("does not take a sync that ended before the click for the new one when the reads before the click fail", async () => {
+    render(<UnifiIntegration />);
+    const button = await screen.findByTestId("unifi-sync");
+    await screen.findByTestId("unifi-history-empty");
+    await screen.findAllByTestId("unifi-collector-url");
+    // A sync of the last minutes, since the page was opened.
+    status = { ...BEFORE, lastSyncAt: "2026-06-19T11:59:00.000Z" };
+    runs = [run({ id: "minutes-ago" })];
+    const base = fetchMock.getMockImplementation()!;
+    let posted = false;
+    fetchMock.mockImplementation((url, init) => {
+      if (url === "/unifi/sync") posted = true;
+      if (!posted && (url === "/unifi" || url === "/unifi/sync-runs")) return Promise.resolve(res({ error: "busy" }, false, 503));
+      return base(url, init);
+    });
+    fireEvent.click(button);
+    await waitFor(() => expect(said("UniFi sync started")).toBe(true));
+    await wait(6100);
+    expect(said("UniFi sync finished")).toBe(false);
+
+    status = { ...BEFORE, lastSyncAt: "2026-06-19T12:01:00.000Z" };
+    runs = [run({ id: "new-manual" }), ...runs];
+    await wait(3100);
+    await waitFor(() => expect(said("UniFi sync finished")).toBe(true));
+  });
+
+  it("reports a sync that failed without leaving a row in the history", async () => {
+    render(<UnifiIntegration />);
+    fireEvent.click(await screen.findByTestId("unifi-sync"));
+    await waitFor(() => expect(said("UniFi sync started")).toBe(true));
+    status = { ...BEFORE, lastSyncAt: "2026-06-19T12:00:00.000Z", lastSyncStatus: "failed", lastSyncError: "Could not be saved" };
+    await wait(3100);
+    await waitFor(() => expect(said("UniFi sync failed: Could not be saved")).toBe(true));
   });
 
   it("does not call a sync finished when UniFi was disconnected elsewhere", async () => {
@@ -1278,7 +1340,8 @@ describe("UnifiIntegration: sync now and removing a collector (cloud)", () => {
 
     fireEvent.click(within(rows[0]!).getByTestId("unifi-collector-remove"));
     const question = await screen.findByTestId("unifi-collector-remove-dialog");
-    for (const text of ["UDM Pro", "https://192.0.2.1", "stops reading", "deleted"]) expect(question).toHaveTextContent(text);
+    expect(question).toHaveTextContent("Breeze stops reading the controller at https://192.0.2.1 for UDM Pro.");
+    for (const text of ["network map data", "deleted"]) expect(question).toHaveTextContent(text);
     expect(fetchMock.mock.calls.filter(([, init]) => init?.method === "DELETE")).toHaveLength(0);
 
     fireEvent.click(screen.getByTestId("unifi-collector-remove-confirm"));

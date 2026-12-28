@@ -930,10 +930,13 @@
     "failedToScheduleASentinelOneSync": "Impossibile pianificare una sincronizzazione SentinelOne.",
     "sentineloneSyncTriggered": "Sincronizzazione SentinelOne avviata",
     "syncTriggered": "Sincronizzazione avviata",
-    "syncFinished": "Sincronizzazione SentinelOne completata",
     "syncFailed": "Sincronizzazione SentinelOne non riuscita",
     "syncFailedReason": "Sincronizzazione SentinelOne non riuscita: {{reason}}",
-    "syncPartial": "Sincronizzazione SentinelOne terminata con dati mancanti: {{reason}}",
+    "syncRetrying": "L'ultimo tentativo non è riuscito. Breeze riprova.",
+    "syncRetryingReason": "L'ultimo tentativo non è riuscito: {{reason}}. Breeze riprova.",
+    "syncEnded": "Una sincronizzazione SentinelOne è terminata: {{time}}",
+    "syncEndedPartial": "Una sincronizzazione SentinelOne è terminata con dati mancanti ({{time}}): {{reason}}",
+    "syncNotConnected": "SentinelOne non è più connesso.",
     "syncStillRunning": "La sincronizzazione è ancora in corso o il suo stato non è disponibile. Riprova tra qualche minuto.",
     "failedToMapTheSentinelOneSite": "Impossibile mappare il sito SentinelOne.",
     "sentineloneIntegration": "Integrazione SentinelOne",
@@ -1141,7 +1144,7 @@
     "removeCollector": "Rimuovi collettore",
     "removeCollectorConfirm": {
       "title": "Rimuovere la telemetria approfondita da {{name}}?",
-      "message": "Breeze smette di leggere {{name}} tramite l'agente collettore su {{url}}. La chiave salvata di questo controller e i dati di porte, velocità e client letti vengono eliminati. I dispositivi della sincronizzazione cloud restano."
+      "message": "Breeze smette di leggere il controller su {{url}} per {{name}}. Si interrompono anche i dati della mappa di rete che provengono da questo controller. La chiave salvata di questo controller e i dati di porte, velocità e client letti vengono eliminati. I dispositivi della sincronizzazione cloud restano."
     },
     "enableDeepTelemetry": "Abilita telemetria approfondita",
     "wired": "Cablato",

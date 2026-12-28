@@ -909,10 +909,13 @@
     "failedToScheduleASentinelOneSync": "Failed to schedule a SentinelOne sync.",
     "sentineloneSyncTriggered": "SentinelOne sync triggered",
     "syncTriggered": "Sync triggered",
-    "syncFinished": "SentinelOne sync finished",
     "syncFailed": "SentinelOne sync failed",
     "syncFailedReason": "SentinelOne sync failed: {{reason}}",
-    "syncPartial": "SentinelOne sync finished with gaps: {{reason}}",
+    "syncRetrying": "The last try failed. Breeze tries again.",
+    "syncRetryingReason": "The last try failed: {{reason}}. Breeze tries again.",
+    "syncEnded": "A SentinelOne sync ended at {{time}}",
+    "syncEndedPartial": "A SentinelOne sync ended at {{time}}, with gaps: {{reason}}",
+    "syncNotConnected": "SentinelOne is not connected any more.",
     "syncStillRunning": "The sync is still running or its status is unavailable. Check back in a few minutes.",
     "failedToMapTheSentinelOneSite": "Failed to map the SentinelOne site.",
     "sentineloneIntegration": "SentinelOne Integration",
@@ -1120,7 +1123,7 @@
     "removeCollector": "Remove collector",
     "removeCollectorConfirm": {
       "title": "Remove deep telemetry from {{name}}?",
-      "message": "Breeze stops reading {{name}} through the collector agent at {{url}}. The stored key of this controller and the port, throughput and client data read from it are deleted. The devices from the cloud sync stay."
+      "message": "Breeze stops reading the controller at {{url}} for {{name}}. The network map data that comes from this controller stops too. The stored key of this controller and the port, throughput and client data read from it are deleted. The devices from the cloud sync stay."
     },
     "enableDeepTelemetry": "Enable deep telemetry",
     "wired": "Wired",

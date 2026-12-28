@@ -10,52 +10,78 @@ export const SYNC_POLL_MAX_ATTEMPTS = 40;
 /** A sync finished when lastSyncAt moved, or it failed and updatedAt moved. */
 export function syncFinished(before: SyncSnapshot, now: SyncSnapshot): boolean {
   if ((now.lastSyncAt ?? null) !== (before.lastSyncAt ?? null)) return true;
-  // Pax8 and UniFi write "failed", SentinelOne writes "error".
-  const failed = now.lastSyncStatus === "failed" || now.lastSyncStatus === "error";
-  return failed && (now.updatedAt ?? null) !== (before.updatedAt ?? null);
+  return now.lastSyncStatus === "failed" && (now.updatedAt ?? null) !== (before.updatedAt ?? null);
 }
 
 /**
- * Poll `read` every `intervalMs` (at most `maxAttempts` times) until the sync
- * snapshot changes. Resolves true when it finished, false on timeout or abort.
- * Read errors count as an attempt; they never reject.
- *
- * `failureReads`: how many reads in a row must show the same failure before it
- * counts. A worker that tries a failed job again records each attempt.
+ * Resolves with the visible milliseconds that passed: after `ms`, or sooner
+ * when the page went into the background, and then only once it is back.
  */
-export async function waitForSyncCompletion(opts: {
+function waitVisible(ms: number, signal: AbortSignal): Promise<number> {
+  return new Promise((resolve) => {
+    let spent = 0;
+    let since = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const finish = (visibleMs: number) => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", onAbort);
+      document.removeEventListener("visibilitychange", onVisibility);
+      resolve(visibleMs);
+    };
+    const onAbort = () => finish(spent);
+    const start = () => {
+      since = Date.now();
+      timer = setTimeout(() => finish(ms), ms);
+    };
+    const onVisibility = () => {
+      if (document.visibilityState !== "hidden") return finish(spent);
+      clearTimeout(timer);
+      spent = Math.min(ms, Math.max(0, Date.now() - since));
+    };
+    signal.addEventListener("abort", onAbort);
+    document.addEventListener("visibilitychange", onVisibility);
+    if (document.visibilityState !== "hidden") start();
+  });
+}
+
+/**
+ * Run `check` every `intervalMs` until it answers true. Resolves true then, and
+ * false on abort or when the page was visible for `maxAttempts` intervals. A
+ * page in the background does not read; it reads once when it comes back.
+ * A check that throws counts as "not yet"; it never rejects.
+ */
+export async function pollUntil(opts: {
+  check: () => Promise<boolean>;
+  signal: AbortSignal;
+  intervalMs?: number;
+  maxAttempts?: number;
+}): Promise<boolean> {
+  const { check, signal, intervalMs = SYNC_POLL_INTERVAL_MS, maxAttempts = SYNC_POLL_MAX_ATTEMPTS } = opts;
+  let left = intervalMs * maxAttempts;
+  while (left > 0 && !signal.aborted) {
+    left -= await waitVisible(Math.min(intervalMs, left), signal);
+    if (signal.aborted) return false;
+    const done = await check().catch(() => false);
+    if (signal.aborted) return false;
+    if (done) return true;
+  }
+  return false;
+}
+
+/** `pollUntil` for a caller that only needs to know that the snapshot moved. */
+export function waitForSyncCompletion(opts: {
   before: SyncSnapshot;
   read: () => Promise<SyncSnapshot | null>;
   signal: AbortSignal;
   intervalMs?: number;
   maxAttempts?: number;
-  failureReads?: number;
 }): Promise<boolean> {
-  const { before, read, signal, intervalMs = SYNC_POLL_INTERVAL_MS, maxAttempts = SYNC_POLL_MAX_ATTEMPTS, failureReads = 1 } = opts;
-  let failure = { updatedAt: null as string | null, reads: 0 };
-  for (let attempt = 0; attempt < maxAttempts; attempt++) {
-    await new Promise<void>((resolve) => {
-      const done = () => {
-        clearTimeout(timer);
-        signal.removeEventListener("abort", done);
-        resolve();
-      };
-      const timer = setTimeout(done, intervalMs);
-      signal.addEventListener("abort", done);
-    });
-    if (signal.aborted) return false;
-    let now: SyncSnapshot | null = null;
-    try {
-      now = await read();
-    } catch {
-      now = null;
-    }
-    if (signal.aborted) return false;
-    if (!now || !syncFinished(before, now)) continue;
-    if ((now.lastSyncAt ?? null) !== (before.lastSyncAt ?? null)) return true;
-    const updatedAt = now.updatedAt ?? null;
-    failure = { updatedAt, reads: failure.updatedAt === updatedAt ? failure.reads + 1 : 1 };
-    if (failure.reads >= failureReads) return true;
-  }
-  return false;
+  const { before, read, ...poll } = opts;
+  return pollUntil({
+    ...poll,
+    check: async () => {
+      const now = await read();
+      return now !== null && syncFinished(before, now);
+    },
+  });
 }
