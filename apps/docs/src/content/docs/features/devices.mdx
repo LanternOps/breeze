@@ -284,7 +284,7 @@ A partner technician can relocate a device -- with its history, tickets, custom-
 
 2. **A signed-in technician.** API keys, MCP tools and other machine principals cannot move devices. The route requires an interactive user session whether or not two-factor authentication is enabled for the deployment.
 
-3. **A fresh second factor.** An assured session is not enough on its own -- the technician re-verifies with an authenticator app code or a passkey at the moment of the move. A technician whose only second factor is SMS must add an authenticator app or a passkey first. The verification is bound to the exact device, target organization and target site chosen, so it cannot be replayed for a different move.
+3. **A fresh second factor.** An assured session is not enough on its own -- the technician re-verifies with an authenticator app code or a passkey at the moment of the move. A technician whose only second factor is SMS confirms with a code sent to their verified phone, where the policy allows SMS; otherwise they must add an authenticator app or a passkey first. The verification is bound to the exact device, target organization and target site chosen, so it cannot be replayed for a different move.
 </Steps>
 
 ### Unbilled work in another currency

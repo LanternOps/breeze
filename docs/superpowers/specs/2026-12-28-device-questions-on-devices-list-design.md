@@ -1,6 +1,6 @@
 ---
 title: Device questions belong on the Devices list
-status: draft, owner questions open (§9)
+status: approved (2026-12-28)
 date: 2026-12-28
 issues: "#14971, #14969, #14998, #15038"
 related: "docs/agents/ui-coherence.md rules 5, 6 and 7; docs/superpowers/specs/web-ui/2026-12-11-shared-list-component-spec.md"
@@ -153,7 +153,7 @@ scanned, scan failed, and a score of 0. In a group's rule, dates take only "with
   They are offered only to people who have it. A request that names one without it gets 403 `ACCESS_DENIED` and no partial
   answer. The page says: "You need permission to read audit data for the filter 'Baseline result'. Remove it to see the
   list."
-- **Baseline facts are list fields.** Until sharing of such groups is decided (question 7), no rule can hold one: not a
+- **Baseline facts are list fields.** Such groups are not shared (decision 7), so no rule can hold one: not a
   group, its preview or its member list, not an alert rule, and not an AI tool that saves a rule. `checkRequestRule` refuses
   it for everybody, and the save button says: "Groups cannot use 'Baseline result' yet. Remove it to save this filter."
 
@@ -218,7 +218,7 @@ row action **Details** opens a drawer with the accounts (name, type, enabled, la
 `PasswordPolicyDetailsDrawer`. The old keys `issue`, `os` and `page` are translated once; `q` stays (§4.7). The old
 `issue=not_reported` means "no account list", so it becomes "reported is no **or** admin issues is unknown". Four of the
 seven tiles add up accounts today; they become device counts ("Devices with a default account"), so each opens its list.
-Account names are searchable, but an export holds them only when the person ticks "Include account names" (question 6).
+Account names are searchable, but an export holds them only when the person ticks "Include account names" (decision 6).
 
 *Stored values.* Issues and names are worked out only in TypeScript today, from many shapes of JSON, so SQL has nothing to
 read. Migration on `security_status`: `admin_issue_types`, `admin_account_names` (text arrays, names in lower case),
@@ -237,7 +237,7 @@ as today). All old hash keys keep their meaning.
   policy of the moment at each report): the list, "By domain", both downloads, the device's own page and the AI tools. Today
   "By domain", the current download and the device page work the policy in live (`fleetHealth`, `getDeviceTimeStatusView`),
   so their numbers could differ from the list. A policy change shows after the next report; "Last report" makes that visible
-  (question 4).
+  (decision 4).
 - **By domain** keeps its groups, also "No domain", and its four counts, also "Unknown". Each count links to the list with
   the same condition that counted it. A device without a report is in both groups today and stays there: Unknown is "health
   is unknown **or** reported is no", and No domain is "domain is empty **or** reported is no".
@@ -264,7 +264,7 @@ all use.
 
 - *Baseline:* the newest result against the one active baseline for the device's organization and system.
 - *CIS:* of the newest results against each active baseline, the measured one with the **lowest score**; equal scores: the
-  newest, then the baseline's id. Score, failed checks and date all come from that row (question 2).
+  newest, then the baseline's id. Score, failed checks and date all come from that row (decision 2).
 
 **Drift.** `baseline.result` is one of:
 
@@ -403,15 +403,17 @@ run at the same time.
 | P14, P15 | each tile equals its list; nothing offered without `audit:read`; page fields cannot be saved; an old `q` finds a baseline name | click Drifting, open Deviations of a carried-over drift; use Below 70, open Findings |
 | P11, P16 | a mixed set of old and new servers: nothing offered before the pass is recorded | the docs' own steps, once |
 
-## 9. Owner questions
+## 9. Decisions
 
-| | Question | Recommended | If nobody answers |
-|---|---|---|---|
-| 1 | Do Antivirus and Firewall stay as pages? | Yes, as prepared openings of the list | They stay |
-| 2 | Which CIS score counts when a device has several baselines? | The lowest; an average hides a bad result | The lowest |
-| 3 | Should a baseline fact need `audit:read` on the Devices list? | Yes, as on the baseline API today | `audit:read` |
-| 4 | May time health be as old as the last report (about 30 minutes for an online device)? | Yes, on the condition that every view of device time uses the same stored state | Yes, with that condition |
-| 5 | Do we ship ready-made device groups ("No disk encryption")? | Not now; quick filters give the same start | None |
-| 6 | May admin account names be stored as a searchable column? | Yes, else the search of Admin audit is lost; they stay out of exports unless asked for | Yes, and out of exports |
-| 7 | May a device group that uses a baseline fact be shared with people without `audit:read`? | No; stage 3 keeps these fields out of saved groups | No |
-| 8 | Is stage 1 enough for version 1.0? | Yes; stages 2 and 3 come after it | Yes |
+Decided by the owner on 2026-12-28.
+
+| | Question | Decision |
+|---|---|---|
+| 1 | Do Antivirus and Firewall stay as pages? | Yes, as prepared openings of the list |
+| 2 | Which CIS score counts when a device has several baselines? | The lowest; an average hides a bad result |
+| 3 | Should a baseline fact need `audit:read` on the Devices list? | Yes, as on the baseline API today |
+| 4 | May time health be as old as the last report (about 30 minutes for an online device)? | Yes, on the condition that every view of device time uses the same stored state |
+| 5 | Do we ship ready-made device groups ("No disk encryption")? | Not now; quick filters give the same start |
+| 6 | May admin account names be stored as a searchable column? | Yes, else the search of Admin audit is lost; they stay out of exports unless asked for |
+| 7 | May a device group that uses a baseline fact be shared with people without `audit:read`? | No; stage 3 keeps these fields out of saved groups |
+| 8 | Is stage 1 enough for version 1.0? | Yes; stages 2 and 3 come after it |
