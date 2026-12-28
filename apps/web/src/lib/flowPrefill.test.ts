@@ -191,6 +191,8 @@ describe('flowPrefill', () => {
       ['/devices#list&search=pc', '/devices#list&search=pc'],
       ['/scripts/1/executions?x=1#a', '/scripts/1/executions?x=1#a'],
       ['//host/devices', '/flows'],
+      [`//${window.location.host}/devices`, '/flows'],
+      [`/\\${window.location.host}/devices`, '/flows'],
       ['/\\host', '/flows'],
       ['/\t/host', '/flows'],
       ['https://host/devices', '/flows'],
@@ -244,6 +246,14 @@ describe('flowPrefill', () => {
       const refused = refuseWrites();
       expect(updateFlowPrefill(key, ME, { draft: draft({ text: 'second' }) })).toBe(false);
       refused.mockRestore();
+      expect(readFlowPrefill(key, ME)?.draft?.text).toBe('first');
+    });
+
+    it('answers false and keeps the earlier entry for a change that reading would refuse', () => {
+      const key = putFlowPrefill(choice(), by);
+      updateFlowPrefill(key, ME, { draft: draft({ text: 'first' }) });
+      const noOrg = draft({ text: 'second', owner: { scope: 'organization', orgId: '' } });
+      expect(updateFlowPrefill(key, ME, { draft: noOrg })).toBe(false);
       expect(readFlowPrefill(key, ME)?.draft?.text).toBe('first');
     });
 

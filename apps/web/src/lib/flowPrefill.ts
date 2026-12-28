@@ -43,7 +43,10 @@ export interface FlowPrefill {
   from: string;
 }
 
-/** What the editor holds after a change. `text` is the document as text, also when it is not valid JSON. */
+/**
+ * What the editor holds after a change. `text` is the document as text, also when it is not valid JSON.
+ * While the person has not chosen an organization yet, `owner` is the last one that was known.
+ */
 export interface FlowPrefillDraft {
   text: string;
   owner: FlowPrefillOwner;
@@ -122,9 +125,12 @@ function cutName(name: string): string {
   return name.slice(0, FLOW_PREFILL_NAME_MAX).replace(/[\uD800-\uDBFF]$/, '');
 }
 
-/** A link of this application, else `/flows`. The URL parser decides, because it also reads `/\host` as a host. */
+/**
+ * A link of this application, else `/flows`. One `/` must start it, as in `getSafeNext`; the URL
+ * parser decides about the rest, because it skips tabs and line breaks (`/<tab>/host`).
+ */
 function ownAddress(from: string): string {
-  if (!from.startsWith('/')) return FALLBACK_FROM;
+  if (!/^\/(?![/\\])/.test(from)) return FALLBACK_FROM;
   try {
     return new URL(from, window.location.origin).origin === window.location.origin ? from : FALLBACK_FROM;
   } catch {
@@ -254,7 +260,8 @@ export function readFlowPrefill(key: string, userId: string, now: number = Date.
 /**
  * Writes what the editor holds now back to the entry. Fields that are not given
  * stay, and the entry does not live longer. False when there is no entry for
- * this person or the browser refused the write; then the entry is as before.
+ * this person, the browser refused the write, or the change is one that reading
+ * would refuse (an owner without an organization); then the entry is as before.
  */
 export function updateFlowPrefill(
   key: string,
@@ -269,7 +276,9 @@ export function updateFlowPrefill(
     timezone: change.timezone ?? entry.timezone,
   };
   try {
-    window.sessionStorage.setItem(slotOf(key), JSON.stringify(next));
+    const text = JSON.stringify(next);
+    if (!parseEntry(text)) throw new TypeError('The change has a field that cannot be stored.');
+    window.sessionStorage.setItem(slotOf(key), text);
     return true;
   } catch (err) {
     console.warn('[flowPrefill] could not store the change', err);
