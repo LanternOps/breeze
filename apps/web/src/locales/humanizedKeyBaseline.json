@@ -1950,7 +1950,6 @@
   "patches.patchList.actions.tryAgain",
   "patches.patchList.errors.approvePatches",
   "patches.patchList.errors.declinePatches",
-  "patches.patchList.pagination.rowsPerPage",
   "patches.patchList.selection.deselectAll",
   "patches.patchList.selection.deselectAllPatches",
   "patches.patchList.selection.selectAll",
