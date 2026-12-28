@@ -40,7 +40,7 @@ Checks of round 2:
 | `pnpm pre-pr` on the last commit | 62 passed, 1 did not finish: **`typecheck @breeze/api` was stopped for lack of memory**. Read the job "Type Check" in the CI |
 | typecheck of the changed API files and all they import | 0 errors |
 
-A first `pre-pr` of this round also found a type error in `samePageLinks.test.tsx` (a new required property); fixed, and the run above came after it. The other contract tests were not repeated: this round changed nothing they read except `fleet.ts`, and `parkedFanout` was run. No browser check in this round, so the fading and the focus are shown by unit tests only. Playwright was not run. `main` had not moved at the last push. The PR body was corrected. No second reviewer, as asked.
+A first `pre-pr` of this round also found a type error in `samePageLinks.test.tsx` (a new required property); fixed, and the run above came after it. Of the contract and scope tests, those that read the source tree or the time sync files were repeated: 105 files, 2489 passed. No browser check in this round, so the fading and the focus are shown by unit tests only. Playwright was not run. `main` had not moved at the last push; it did afterwards, without a file of this PR, and merges without a conflict. The PR body was corrected. No second reviewer, as asked.
 
 PR: #15592, https://github.com/LanternOps/breeze/pull/15592 (branch `fix/time-status-and-network-changes-name-their-rows`, to `main`, `Refs #14998, #15038, #14905`). Not merged, no issue closed.
 
