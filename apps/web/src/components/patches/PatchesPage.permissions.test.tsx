@@ -26,9 +26,10 @@ vi.mock('../../lib/authScope', () => {
 });
 
 import PatchesPage from './PatchesPage';
+import { withCatalog } from './patchCatalogTestKit';
 import { fetchWithAuth } from '../../stores/auth';
 
-const fetchMock = vi.mocked(fetchWithAuth);
+const fetchMock = withCatalog(vi.mocked(fetchWithAuth));
 const json = (payload: unknown, ok = true, status = ok ? 200 : 500) =>
   ({ ok, status, statusText: ok ? 'OK' : 'ERROR', json: vi.fn().mockResolvedValue(payload) }) as unknown as Response;
 
@@ -40,7 +41,7 @@ describe('PatchesPage Run Scan is permission-gated (#7215)', () => {
     fetchMock.mockImplementation(async (input) => {
       const url = String(input);
       if (url === '/update-rings') return json({ data: [] });
-      if (url === '/patches?limit=200') return json({ data: [] });
+      if (url === '/patches?view=catalog') return json({ data: [] });
       if (url === '/patches/compliance') {
         return json({ data: { totalDevices: 0, compliantDevices: 0, devicesNeedingPatches: [] } });
       }
@@ -80,7 +81,7 @@ describe('PatchesPage Deploy follows devices:execute', () => {
     fetchMock.mockImplementation(async (input) => {
       const url = String(input);
       if (url === '/update-rings') return json({ data: [] });
-      if (url === '/patches?limit=200') return json({ data: ROWS });
+      if (url === '/patches?view=catalog') return json({ data: ROWS });
       if (url === '/patches/compliance') {
         return json({ data: { totalDevices: 0, compliantDevices: 0, devicesNeedingPatches: [] } });
       }
@@ -130,7 +131,7 @@ describe('PatchesPage approvals follow devices:execute (#14309)', () => {
     fetchMock.mockImplementation(async (input) => {
       const url = String(input);
       if (url === '/update-rings') return json({ data: [] });
-      if (url === '/patches?limit=200') {
+      if (url === '/patches?view=catalog') {
         return json({ data: [patchRow('patch-1', 'Pending Update', 'pending'), patchRow('patch-2', 'Approved Update', 'approved')] });
       }
       if (url === '/patches/bulk-approve') return json({ approved: ['patch-1'], failed: [] });
