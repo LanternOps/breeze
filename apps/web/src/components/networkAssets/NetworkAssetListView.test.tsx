@@ -261,7 +261,8 @@ describe('the tiles', () => {
     fetchMock.mockResolvedValue(answer(403, { error: 'Forbidden' }));
     show('', { tiles });
     await screen.findByTestId('network-assets-state-forbidden');
-    expect(screen.queryByTestId('network-assets-tile-pending')).toBeNull();
+    // The list says so after it is drawn.
+    await waitFor(() => expect(screen.queryByTestId('network-assets-tile-pending')).toBeNull());
     expect(screen.queryByTestId('bar')).toBeNull();
   });
 });
