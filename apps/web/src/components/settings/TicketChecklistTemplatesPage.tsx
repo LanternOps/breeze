@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useId, useState } from 'react';
+import { Fragment, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
-import { Plus, Pencil, Trash2, ListChecks, Copy } from 'lucide-react';
+import { ArrowDown, ArrowUp, Plus, Pencil, Trash2, ListChecks, Copy } from 'lucide-react';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import { useDefaultOwnerScope, type OwnerScope } from '../../hooks/useDefaultOwnerScope';
@@ -12,18 +12,31 @@ import {
   duplicateChecklistTemplate,
   listChecklistTemplates,
   removeChecklistTemplateItem,
+  reorderChecklistTemplateItems,
   updateChecklistTemplate,
+  updateChecklistTemplateItem,
   type ChecklistTemplate,
   type ChecklistTemplateItem,
 } from '../../lib/api/ticketChecklistTemplates';
 import { ActionError, handleActionError } from '../../lib/runAction';
 import { runClientAction } from '../../lib/runClientAction';
+import { usePermissions } from '../../lib/permissions';
+import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { Dialog } from '../shared/Dialog';
+import { showToast } from '../shared/Toast';
 import { LoadErrorState } from '../shared/states/LoadErrorState';
 import { LoadingState } from '../shared/states/LoadingState';
 import { StateRegion } from '../shared/states/StateRegion';
 import { loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
+import { useDiscardGuard } from './useDiscardGuard';
+import { useUnsavedForm } from './unsavedForms';
 
-type ModalMode = 'closed' | 'create' | 'edit' | 'delete';
+type ModalMode = 'closed' | 'create' | 'edit';
+
+/** The answers to a write that was built on steps somebody else has changed since. */
+const isStale = (status: number) => status === 400 || status === 404 || status === 409;
+
+const CLOSED_FORM = { name: '', description: '', instructions: '', isActive: true };
 
 interface LoadFailure {
   failed: LoadError;
@@ -65,12 +78,43 @@ export default function TicketChecklistTemplatesPage() {
   const [formError, setFormError] = useState<string | null>(null);
 
   const [duplicatingId, setDuplicatingId] = useState<string | null>(null);
-  const [itemEditor, setItemEditor] = useState<{ templateId: string } | null>(null);
+  // One step is written at a time: a new one (`item` null) or the text of a stored one.
+  const [itemEditor, setItemEditor] = useState<{ templateId: string; item: ChecklistTemplateItem | null } | null>(null);
   const [itemLabel, setItemLabel] = useState('');
   const [itemSubmitting, setItemSubmitting] = useState(false);
+  // What a question is about, also when the list changes under it.
+  const [deleting, setDeleting] = useState<ChecklistTemplate | null>(null);
+  const [deletingItem, setDeletingItem] = useState<{ tpl: ChecklistTemplate; item: ChecklistTemplateItem } | null>(null);
 
+  // Every write route asks for tickets:write.
+  const { can } = usePermissions();
+  const canWrite = can('tickets', 'write');
   /** A partner-wide template is visible to everyone but editable only by a full-partner admin. */
-  const canMutate = (tpl: ChecklistTemplate) => tpl.orgId !== null || canManagePartnerWide;
+  const canMutate = (tpl: ChecklistTemplate) => canWrite && (tpl.orgId !== null || canManagePartnerWide);
+
+  const opened = selected
+    ? { name: selected.name, description: selected.description ?? '', instructions: selected.instructions ?? '', isActive: selected.isActive }
+    : CLOSED_FORM;
+  const formDirty = modalMode !== 'closed' && (
+    formName !== opened.name || formDescription !== opened.description
+    || formInstructions !== opened.instructions || formIsActive !== opened.isActive
+  );
+  const itemDirty = itemEditor !== null && itemLabel.trim() !== (itemEditor.item?.label ?? '');
+  useUnsavedForm(formDirty || itemDirty);
+  // Another step, or Cancel, drops the text of the open one, so it asks.
+  const nextItem = useRef<typeof itemEditor>(null);
+  const { requestClose: requestItemClose, discardDialog: itemDiscardDialog } = useDiscardGuard({
+    dirty: itemDirty,
+    busy: itemSubmitting,
+    onClose: () => {
+      setItemLabel(nextItem.current?.item?.label ?? '');
+      setItemEditor(nextItem.current);
+    },
+  });
+  const openItem = (next: typeof itemEditor) => {
+    nextItem.current = next;
+    requestItemClose();
+  };
 
   const load = useCallback(async () => {
     try {
@@ -116,17 +160,12 @@ export default function TicketChecklistTemplatesPage() {
     setModalMode('edit');
   };
 
-  const openDelete = (tpl: ChecklistTemplate) => {
-    setSelected(tpl);
-    setFormError(null);
-    setModalMode('delete');
-  };
-
   const closeModal = () => {
     setModalMode('closed');
     setSelected(null);
     resetForm();
   };
+  const { requestClose, discardDialog } = useDiscardGuard({ dirty: formDirty, busy: submitting, onClose: closeModal });
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -151,7 +190,7 @@ export default function TicketChecklistTemplatesPage() {
               instructions,
               isActive: formIsActive,
             }),
-          { errorFallback: t('templates.errors.saveFailed') },
+          { errorFallback: t('templates.errors.saveFailed'), successMessage: t('templates.toast.saved') },
         );
         setTemplates((prev) =>
           Array.isArray(prev) ? prev.map((x) => (x.id === saved.id ? saved : x)) : prev,
@@ -173,7 +212,7 @@ export default function TicketChecklistTemplatesPage() {
               instructions,
               items: [],
             }),
-          { errorFallback: t('templates.errors.saveFailed') },
+          { errorFallback: t('templates.errors.saveFailed'), successMessage: t('templates.toast.created') },
         );
         setTemplates((prev) => (Array.isArray(prev) ? [...prev, created] : [created]));
       }
@@ -187,18 +226,17 @@ export default function TicketChecklistTemplatesPage() {
     }
   };
 
-  const handleDelete = async () => {
-    if (!selected) return;
+  const handleDelete = async (tpl: ChecklistTemplate) => {
     setSubmitting(true);
-    setFormError(null);
     try {
-      await runClientAction(() => deleteChecklistTemplate(fetchWithAuth, selected.id), {
+      await runClientAction(() => deleteChecklistTemplate(fetchWithAuth, tpl.id), {
         errorFallback: t('templates.errors.saveFailed'),
+        successMessage: t('templates.toast.deleted'),
       });
-      setTemplates((prev) => (Array.isArray(prev) ? prev.filter((x) => x.id !== selected.id) : prev));
-      closeModal();
+      setTemplates((prev) => (Array.isArray(prev) ? prev.filter((x) => x.id !== tpl.id) : prev));
+      setItemEditor((open) => (open?.templateId === tpl.id ? null : open));
+      setDeleting(null);
     } catch (err) {
-      if (err instanceof ActionError && err.status !== 401) setFormError(err.message);
       handleActionError(err, t('templates.errors.saveFailed'));
     } finally {
       setSubmitting(false);
@@ -225,62 +263,168 @@ export default function TicketChecklistTemplatesPage() {
     }
   };
 
-  const applyItem = (templateId: string, item: ChecklistTemplateItem, remove = false) => {
-    setTemplates((prev) => {
-      if (!Array.isArray(prev)) return prev;
-      return prev.map((tpl) => {
-        if (tpl.id !== templateId) return tpl;
-        const items = remove
-          ? tpl.items.filter((i) => i.id !== item.id)
-          : [...tpl.items, item];
-        return { ...tpl, items };
-      });
-    });
+  const changeItems = (templateId: string, change: (items: ChecklistTemplateItem[]) => ChecklistTemplateItem[]) =>
+    setTemplates((prev) =>
+      Array.isArray(prev)
+        ? prev.map((tpl) => (tpl.id === templateId ? { ...tpl, items: change(tpl.items) } : tpl))
+        : prev,
+    );
+
+  /** A write to a step was refused: read the template again, and say what happened to it. */
+  const rereadSteps = async (tpl: ChecklistTemplate, refused: ActionError) => {
+    const say = (message: string) => showToast({ type: 'error', message });
+    let fresh: ChecklistTemplate | undefined;
+    try {
+      fresh = (await listChecklistTemplates(fetchWithAuth, { includeInactive: true })).find((x) => x.id === tpl.id);
+    } catch (err) {
+      console.error('[TicketChecklistTemplatesPage] failed to read the steps again', err);
+      say(refused.message);
+      return;
+    }
+    if (!fresh) {
+      setTemplates((prev) => (Array.isArray(prev) ? prev.filter((x) => x.id !== tpl.id) : prev));
+      setItemEditor((open) => (open?.templateId === tpl.id ? null : open));
+      setDeletingItem(null);
+      say(t('templates.errors.templateGone', { name: tpl.name }));
+      return;
+    }
+    const { items } = fresh;
+    changeItems(tpl.id, () => items);
+    setDeletingItem((asked) => (asked && !items.some((i) => i.id === asked.item.id) ? null : asked));
+    const renamed = itemEditor?.templateId === tpl.id ? itemEditor.item : null;
+    if (renamed && !items.some((i) => i.id === renamed.id)) {
+      // The row of the step is gone, the typed text is not.
+      setItemEditor({ templateId: tpl.id, item: null });
+      say(t('templates.errors.stepGone', { name: renamed.label }));
+      return;
+    }
+    const same = items.length === tpl.items.length
+      && items.every((i, at) => i.id === tpl.items[at]?.id && i.label === tpl.items[at]?.label);
+    say(same ? refused.message : t('templates.errors.stepsChanged', { name: tpl.name }));
   };
 
-  const handleAddItem = async (e: React.FormEvent, tpl: ChecklistTemplate) => {
-    e.preventDefault();
-    const label = itemLabel.trim();
-    if (!label) return;
+  /** One write to the steps of a template: only one runs at a time, and it says how it went. */
+  const writeItems = async (tpl: ChecklistTemplate, write: () => Promise<void>) => {
+    if (itemSubmitting) return;
     setItemSubmitting(true);
     try {
-      const saved = await runClientAction(
-        () =>
-          addChecklistTemplateItem(fetchWithAuth, tpl.id, {
-            label,
-            sortOrder: tpl.items.length,
-          }),
-        { errorFallback: t('templates.errors.saveFailed') },
-      );
-      applyItem(tpl.id, saved);
-      setItemLabel('');
-      setItemEditor(null);
+      await write();
     } catch (err) {
-      handleActionError(err, t('templates.errors.saveFailed'));
+      if (err instanceof ActionError && isStale(err.status)) await rereadSteps(tpl, err);
+      else handleActionError(err, t('templates.errors.saveFailed'));
     } finally {
       setItemSubmitting(false);
     }
   };
 
-  const handleRemoveItem = async (templateId: string, item: ChecklistTemplateItem) => {
-    try {
+  const handleSaveItem = (e: React.FormEvent, tpl: ChecklistTemplate) => {
+    e.preventDefault();
+    const label = itemLabel.trim();
+    const item = itemEditor?.item;
+    if (!label) return;
+    if (item && label === item.label) {
+      setItemEditor(null);
+      return;
+    }
+    void writeItems(tpl, async () => {
+      const saved = await runClientAction(
+        () =>
+          item
+            ? updateChecklistTemplateItem(fetchWithAuth, item.id, { label })
+            : addChecklistTemplateItem(fetchWithAuth, tpl.id, {
+                label,
+                sortOrder: Math.max(-1, ...tpl.items.map((i) => i.sortOrder)) + 1,
+              }),
+        {
+          errorFallback: t('templates.errors.saveFailed'),
+          suppressErrorToast: isStale,
+          successMessage: item ? t('templates.toast.stepSaved') : t('templates.toast.stepAdded'),
+        },
+      );
+      changeItems(tpl.id, (items) => (item ? items.map((i) => (i.id === item.id ? saved : i)) : [...items, saved]));
+      setItemEditor(null);
+    });
+  };
+
+  const handleRemoveItem = (tpl: ChecklistTemplate, item: ChecklistTemplateItem) =>
+    writeItems(tpl, async () => {
       await runClientAction(() => removeChecklistTemplateItem(fetchWithAuth, item.id), {
         errorFallback: t('templates.errors.saveFailed'),
+        suppressErrorToast: isStale,
+        successMessage: t('templates.toast.stepDeleted'),
       });
-      applyItem(templateId, item, true);
-    } catch (err) {
-      handleActionError(err, t('templates.errors.saveFailed'));
-    }
-  };
+      changeItems(tpl.id, (items) => items.filter((i) => i.id !== item.id));
+      setItemEditor((open) => (open?.item?.id === item.id ? null : open));
+      setDeletingItem(null);
+    });
+
+  const handleMoveItem = (tpl: ChecklistTemplate, index: number, dir: -1 | 1) =>
+    writeItems(tpl, async () => {
+      const ids = tpl.items.map((i) => i.id);
+      [ids[index], ids[index + dir]] = [ids[index + dir], ids[index]];
+      await runClientAction(() => reorderChecklistTemplateItems(fetchWithAuth, tpl.id, ids), {
+        errorFallback: t('errors.reorderFailed'),
+        suppressErrorToast: isStale,
+        successMessage: t('templates.toast.orderSaved'),
+      });
+      changeItems(tpl.id, (items) =>
+        ids.flatMap((id, sortOrder) => {
+          const moved = items.find((i) => i.id === id);
+          return moved ? [{ ...moved, sortOrder }] : [];
+        }),
+      );
+    });
+
+  const itemActions = (tpl: ChecklistTemplate, item: ChecklistTemplateItem, index: number) => [
+    { id: 'up', label: t('actions.moveUp'), icon: ArrowUp, disabled: index === 0, onClick: () => void handleMoveItem(tpl, index, -1) },
+    { id: 'down', label: t('actions.moveDown'), icon: ArrowDown, disabled: index === tpl.items.length - 1, onClick: () => void handleMoveItem(tpl, index, 1) },
+    { id: 'edit', label: t('actions.edit'), icon: Pencil, disabled: false, onClick: () => openItem({ templateId: tpl.id, item }) },
+    { id: 'remove', label: t('actions.delete'), icon: Trash2, disabled: false, onClick: () => setDeletingItem({ tpl, item }) },
+  ];
+
+  const itemForm = (tpl: ChecklistTemplate) => (
+    <form
+      onSubmit={(e) => handleSaveItem(e, tpl)}
+      className="flex items-center gap-2 px-4 py-3"
+      data-testid="checklist-template-item-form"
+    >
+      <input
+        aria-label={t('templates.stepLabelPlaceholder')}
+        data-testid={itemEditor?.item ? 'checklist-template-item-rename' : 'checklist-template-item-label'}
+        className={inputClass}
+        value={itemLabel}
+        onChange={(e) => setItemLabel(e.target.value)}
+        maxLength={500}
+        autoFocus
+      />
+      <button
+        type="submit"
+        data-testid="checklist-template-item-submit"
+        disabled={itemSubmitting || !itemLabel.trim()}
+        className="h-9 shrink-0 rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground disabled:opacity-50"
+      >
+        {t('templates.save')}
+      </button>
+      <button
+        type="button"
+        data-testid="checklist-template-item-cancel"
+        disabled={itemSubmitting}
+        onClick={() => openItem(null)}
+        className="h-9 shrink-0 rounded-md border px-3 text-sm font-medium hover:bg-muted disabled:opacity-50"
+      >
+        {t('templates.cancel')}
+      </button>
+    </form>
+  );
 
   return (
     <div className="space-y-6" data-testid="checklist-templates-page">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight">{t('templates.title')}</h1>
-          <p className="text-muted-foreground">{t('templates.subtitle')}</p>
+          <h2 className="text-lg font-semibold">{t('templates.title')}</h2>
+          <p className="text-sm text-muted-foreground">{t('templates.subtitle')}</p>
         </div>
-        {Array.isArray(templates) && (
+        {canWrite && Array.isArray(templates) && (
           <button
             type="button"
             data-testid="checklist-template-add"
@@ -327,7 +471,7 @@ export default function TicketChecklistTemplatesPage() {
                       data-testid={`checklist-template-inactive-${tpl.id}`}
                       className="ml-2 rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground"
                     >
-                      {t('templates.isActive')}
+                      {t('templates.inactive')}
                     </span>
                   )}
                   {tpl.description && (
@@ -359,7 +503,7 @@ export default function TicketChecklistTemplatesPage() {
                     <button
                       type="button"
                       data-testid={`checklist-template-delete-${tpl.id}`}
-                      onClick={() => openDelete(tpl)}
+                      onClick={() => setDeleting(tpl)}
                       className="inline-flex h-8 w-8 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-destructive"
                       title={t('templates.delete')}
                     >
@@ -370,59 +514,44 @@ export default function TicketChecklistTemplatesPage() {
               </div>
 
               <div className="divide-y">
-                {tpl.items.map((item) => (
+                {tpl.items.map((item, index) => (
+                  itemEditor?.item?.id === item.id ? <Fragment key={item.id}>{itemForm(tpl)}</Fragment> : (
                   <div
                     key={item.id}
                     className="flex items-center justify-between gap-3 px-4 py-2 text-sm"
                     data-testid={`checklist-template-item-${item.id}`}
                   >
-                    <span>{item.label}</span>
+                    <span className="min-w-0 break-words" data-testid={`checklist-template-step-label-${item.id}`}>{item.label}</span>
                     {canMutate(tpl) && (
-                      <button
-                        type="button"
-                        onClick={() => void handleRemoveItem(tpl.id, item)}
-                        className="inline-flex h-7 w-7 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-destructive"
-                        title={t('templates.delete')}
-                        data-testid={`checklist-template-item-remove-${item.id}`}
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
+                      <div className="flex shrink-0 items-center gap-1">
+                        {itemActions(tpl, item, index).map(({ id, label, icon: Icon, disabled, onClick }) => (
+                          <button
+                            key={id}
+                            type="button"
+                            onClick={onClick}
+                            disabled={itemSubmitting || disabled}
+                            className={`inline-flex h-7 w-7 items-center justify-center rounded text-muted-foreground hover:bg-muted disabled:opacity-40 ${id === 'remove' ? 'hover:text-destructive' : 'hover:text-foreground'}`}
+                            title={label}
+                            aria-label={`${label}: ${item.label}`}
+                            data-testid={`checklist-template-item-${id}-${item.id}`}
+                          >
+                            <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                        ))}
+                      </div>
                     )}
                   </div>
+                  )
                 ))}
 
                 {canMutate(tpl) &&
-                  (itemEditor?.templateId === tpl.id ? (
-                    <form
-                      onSubmit={(e) => void handleAddItem(e, tpl)}
-                      className="flex items-center gap-2 px-4 py-3"
-                      data-testid="checklist-template-item-form"
-                    >
-                      <input
-                        aria-label={t('templates.stepLabelPlaceholder')}
-                        data-testid="checklist-template-item-label"
-                        className={inputClass}
-                        value={itemLabel}
-                        onChange={(e) => setItemLabel(e.target.value)}
-                        maxLength={500}
-                      />
-                      <button
-                        type="submit"
-                        data-testid="checklist-template-item-submit"
-                        disabled={itemSubmitting || !itemLabel.trim()}
-                        className="h-9 shrink-0 rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground disabled:opacity-50"
-                      >
-                        {t('templates.save')}
-                      </button>
-                    </form>
+                  (itemEditor?.templateId === tpl.id && itemEditor.item === null ? (
+                    itemForm(tpl)
                   ) : (
                     <button
                       type="button"
                       data-testid={`checklist-template-add-step-${tpl.id}`}
-                      onClick={() => {
-                        setItemLabel('');
-                        setItemEditor({ templateId: tpl.id });
-                      }}
+                      onClick={() => openItem({ templateId: tpl.id, item: null })}
                       className="w-full px-4 py-2 text-left text-sm text-muted-foreground hover:text-foreground"
                     >
                       {t('templates.addStep')}
@@ -435,10 +564,14 @@ export default function TicketChecklistTemplatesPage() {
       )}
       </StateRegion>
 
-      {(modalMode === 'create' || modalMode === 'edit') && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 px-4">
-          <div className="w-full max-w-lg rounded-lg border bg-card p-6 shadow-lg">
-            <h2 className="text-lg font-semibold">
+      <Dialog
+        open={modalMode !== 'closed'}
+        onClose={requestClose}
+        title={modalMode === 'create' ? t('templates.create') : t('actions.edit')}
+        labelledBy={`${uid}-title`}
+        className="max-h-[90vh] overflow-y-auto p-6"
+      >
+            <h2 id={`${uid}-title`} className="text-lg font-semibold">
               {modalMode === 'create' ? t('templates.create') : t('actions.edit')}
             </h2>
             <form onSubmit={(e) => void handleSubmit(e)} className="mt-4 space-y-3">
@@ -553,7 +686,7 @@ export default function TicketChecklistTemplatesPage() {
               <div className="flex justify-end gap-3 pt-2">
                 <button
                   type="button"
-                  onClick={closeModal}
+                  onClick={requestClose}
                   className="h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground hover:text-foreground"
                 >
                   {t('templates.cancel')}
@@ -568,43 +701,32 @@ export default function TicketChecklistTemplatesPage() {
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+      </Dialog>
+      {discardDialog}
+      {itemDiscardDialog}
 
-      {modalMode === 'delete' && selected && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 px-4">
-          <div className="w-full max-w-md rounded-lg border bg-card p-6 shadow-lg">
-            <h2 className="text-lg font-semibold">{t('templates.delete')}</h2>
-            <p className="mt-2 text-sm text-muted-foreground">{selected.name}</p>
-
-            {formError && (
-              <div className="mt-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-                {formError}
-              </div>
-            )}
-
-            <div className="mt-6 flex justify-end gap-3">
-              <button
-                type="button"
-                onClick={closeModal}
-                className="h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground hover:text-foreground"
-              >
-                {t('templates.cancel')}
-              </button>
-              <button
-                type="button"
-                data-testid="checklist-template-delete-confirm"
-                onClick={() => void handleDelete()}
-                disabled={submitting}
-                className="h-10 rounded-md bg-destructive px-4 text-sm font-medium text-destructive-foreground hover:opacity-90 disabled:opacity-50"
-              >
-                {t('templates.delete')}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <ConfirmDialog
+        open={deleting !== null}
+        onClose={() => { if (!submitting) setDeleting(null); }}
+        onConfirm={() => { if (deleting) void handleDelete(deleting); }}
+        title={t('templates.deleteTitle')}
+        message={t('templates.deleteMessage', { name: deleting?.name })}
+        confirmLabel={t('templates.delete')}
+        isLoading={submitting}
+        confirmTestId="checklist-template-delete-confirm"
+        dialogTestId="checklist-template-delete-dialog"
+      />
+      <ConfirmDialog
+        open={deletingItem !== null}
+        onClose={() => { if (!itemSubmitting) setDeletingItem(null); }}
+        onConfirm={() => { if (deletingItem) void handleRemoveItem(deletingItem.tpl, deletingItem.item); }}
+        title={t('deleteConfirm.title')}
+        message={t('templates.deleteStepMessage', { step: deletingItem?.item.label, template: deletingItem?.tpl.name })}
+        confirmLabel={t('actions.delete')}
+        isLoading={itemSubmitting}
+        confirmTestId="checklist-template-item-delete-confirm"
+        dialogTestId="checklist-template-item-delete-dialog"
+      />
     </div>
   );
 }

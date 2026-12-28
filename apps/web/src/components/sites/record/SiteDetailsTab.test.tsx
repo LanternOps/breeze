@@ -116,8 +116,11 @@ describe('SiteDetailsTab', () => {
     const { unmount } = renderTab({ canWrite: false });
     expect(screen.queryByTestId('site-details-save')).toBeNull();
     expect(screen.getByPlaceholderText('San Francisco')).toBeDisabled();
+    // The form says why it takes no input.
+    expect(screen.getByRole('note')).toHaveTextContent('You can view this site but not change it.');
     unmount();
     renderTab();
+    expect(screen.queryByRole('note')).toBeNull();
     expect(screen.getByTestId('site-details-save')).toBeInTheDocument();
     expect(screen.getByPlaceholderText('San Francisco')).toBeEnabled();
   });

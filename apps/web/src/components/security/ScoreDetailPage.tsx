@@ -15,6 +15,9 @@ import {
 import { MissingValue } from "../shared/states/MissingValue";
 import { scoreStatusLabel, securityFactorLabel } from "./securityLabels";
 import ReadFailed from "../shared/ReadFailed";
+import { ENTITY_LINK_CLASS } from "../shared/EntityLink";
+import { claimSamePageHashClick } from "../../lib/samePageHashClick";
+import { POSTURE_DEVICES_MAX, securityPartPage } from "./securityPosture";
 import SecurityPageHeader from "./SecurityPageHeader";
 import SecurityStatCard from "./SecurityStatCard";
 type ScoreComponent = {
@@ -42,8 +45,8 @@ const statusBadge: Record<string, string> = {
   critical: "bg-destructive/15 text-destructive-ink border-destructive/30",
   no_data: "bg-muted text-muted-foreground border-border",
 };
-const scoreBarColor = (score: number) =>
-  score >= 80 ? "bg-emerald-500" : score >= 60 ? "bg-amber-500" : "bg-red-500";
+/** The bar has the colour of the badge beside it: both show the part's state. */
+const statusBar: Record<string, string> = { good: "bg-emerald-500", warning: "bg-amber-500", critical: "bg-red-500" };
 export default function ScoreDetailPage() {
   const { t } = useTranslation("security");
   const { data, error, loading, reload } = useRead(
@@ -150,6 +153,12 @@ export default function ScoreDetailPage() {
         />
       </div>
 
+      {data.devicesAudited >= POSTURE_DEVICES_MAX && (
+        <p className="text-sm text-muted-foreground" data-testid="security-score-capped">
+          {t("securitySecurityDashboard.postureCapped", { limit: formatNumber(POSTURE_DEVICES_MAX) })}
+        </p>
+      )}
+
       <div className="rounded-lg border bg-card shadow-xs">
         <div className="overflow-x-auto rounded-lg">
           <table className="min-w-full divide-y">
@@ -182,7 +191,13 @@ export default function ScoreDetailPage() {
                   className="transition hover:bg-muted/40"
                 >
                   <td className="px-4 py-3 text-sm font-medium">
-                    {securityFactorLabel(comp.category, t)}
+                    {securityPartPage(comp.category) ? (
+                      <a href={securityPartPage(comp.category)} onClick={(event) => claimSamePageHashClick(event)} className={ENTITY_LINK_CLASS}>
+                        {securityFactorLabel(comp.category, t)}
+                      </a>
+                    ) : (
+                      securityFactorLabel(comp.category, t)
+                    )}
                   </td>
                   <td className="px-4 py-3">
                     {comp.score === null ? (
@@ -193,7 +208,7 @@ export default function ScoreDetailPage() {
                         <div
                           className={cn(
                             "h-2 rounded-full",
-                            scoreBarColor(comp.score),
+                            statusBar[comp.status] ?? statusBar.warning,
                             widthPercentClass(comp.score),
                           )}
                         />

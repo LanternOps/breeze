@@ -42,6 +42,8 @@ vi.mock('../stores/auth', () => ({
 }));
 vi.mock('./shared/Toast', () => ({ showToast: (...a: unknown[]) => showToast(...a) }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
+// Money is what this file asserts; the device list below it reads its own routes.
+vi.mock('./partner/PartnerDevices', () => ({ default: () => null }));
 
 import InvoicesPage from './billing/InvoicesPage';
 import QuotesPage from './billing/quotes/QuotesPage';

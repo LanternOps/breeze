@@ -8,7 +8,8 @@ import { dateFromSqlValue } from '../services/portal/sqlTimestamp';
 import { auditLogs as auditLogsTable, users, devices } from '../db/schema';
 import { authMiddleware, requireMfa, requirePermission } from '../middleware/auth';
 import { writeRouteAudit } from '../services/auditEvents';
-import { auditLogReadCondition, auditPartnerRowCondition, auditPartnerScopeId } from '../services/auditReadScope';
+import { AUDIT_CORRECTION_ACTION, correctsOf, loadCorrections, type AuditCorrection } from '../services/auditCorrections';
+import { auditLogReadCondition, auditPartnerReadCondition, auditPartnerScopeId, type AuditReadAuth } from '../services/auditReadScope';
 import { canAccessSite, PERMISSIONS, type UserPermissions } from '../services/permissions';
 import { csvRow } from '../services/spreadsheetExport';
 import { redactPersistedToolInput } from '../services/aiToolOutput';
@@ -86,7 +87,9 @@ const auditExportColumns = [
   'result',
   'ipAddress',
   'userAgent',
-  'details'
+  'details',
+  // Last on purpose; see normalizeExportColumns.
+  'correction'
 ] as const;
 
 type AuditExportColumn = typeof auditExportColumns[number];
@@ -330,6 +333,27 @@ function toFullEntry(row: DbRow, includeDetails = true) {
   return entry;
 }
 
+type Corrections = Map<string, AuditCorrection>;
+
+/** The corrections of the entries just read (#14783), in the caller's own database context. */
+function correctionsFor(rows: DbRow[]): Promise<Corrections> {
+  return loadCorrections(rows.map((row) => row.log.id));
+}
+
+/**
+ * An entry with both directions: `correction` on one whose request did not save
+ * its changes, `corrects` (and the full sentence) on the entry that says so.
+ */
+function withCorrection<T extends object>(entry: T, row: DbRow, corrections: Corrections) {
+  const corrects = correctsOf(row.log);
+  return {
+    ...entry,
+    correction: corrections.get(row.log.id) ?? null,
+    corrects,
+    ...(corrects ? { errorMessage: row.log.errorMessage ?? '' } : {}),
+  };
+}
+
 function parseCommaList(raw: string | undefined): string[] {
   if (!raw) return [];
   return raw
@@ -421,10 +445,16 @@ function buildFilterConditions(
 
   const excludeList = parseCommaList(filters.excludeActions);
   if (excludeList.length > 0) {
-    conditions.push(not(inArray(auditLogsTable.action, excludeList)));
+    conditions.push(not(inArray(auditLogsTable.action, excludeList)), notCorrectionOf(excludeList));
   }
 
   return conditions.length > 0 ? and(...conditions) : undefined;
+}
+
+/** Hiding an action hides its corrections too, or those of routine agent traffic fill a short list (#14783). */
+function notCorrectionOf(actions: string[]): SQL {
+  const list = sql.join(actions.map((action) => sql`${action}`), sql`, `);
+  return sql`NOT (${auditLogsTable.action} = ${AUDIT_CORRECTION_ACTION} AND coalesce(${auditLogsTable.details}->>'correctsAction', '') IN (${list}))`;
 }
 
 function buildSearchCondition(q: string): SQL {
@@ -444,7 +474,7 @@ function buildSearchCondition(q: string): SQL {
  * accessible-org condition. `denied` mirrors the list's 403.
  */
 function resolveListOrgScope(
-  auth: Parameters<typeof auditLogReadCondition>[0] & { canAccessOrg: (orgId: string) => boolean },
+  auth: AuditReadAuth & { canAccessOrg: (orgId: string) => boolean },
   orgId: string | undefined
 ): { denied: true } | { denied: false; orgCond: SQL | undefined } {
   if (orgId && !auth.canAccessOrg(orgId)) return { denied: true };
@@ -519,7 +549,7 @@ async function queryLatestPerOrg(
   // partner-scoped rows (org_id NULL, partner_id = this) via their own partial
   // index (audit_logs_partner_scope_idx, #7696).
   partnerId: string | null = null,
-  /** `auditPartnerRowCondition` for that caller. */
+  /** `auditPartnerReadCondition` for that caller. */
   partnerRowCondition?: SQL
 ): Promise<DbRow[]> {
   const orgIdsSql = sql.join(orgIds.map((id) => sql`${id}::uuid`), sql`, `);
@@ -527,7 +557,7 @@ async function queryLatestPerOrg(
   // LIMIT N kicks in after filtering noise — otherwise we fetch N noisy rows
   // per org and drop them all.
   const excludeFilter = excludeActions.length > 0
-    ? sql` AND audit_logs.action <> ALL(ARRAY[${sql.join(excludeActions.map((a) => sql`${a}`), sql`, `)}]::text[])`
+    ? sql` AND audit_logs.action <> ALL(ARRAY[${sql.join(excludeActions.map((a) => sql`${a}`), sql`, `)}]::text[]) AND ${notCorrectionOf(excludeActions)}`
     : sql``;
   const partnerBranch = partnerId
     ? sql`
@@ -657,10 +687,24 @@ async function fetchAllForReports(orgCond: SQL | undefined, filters: { from?: st
 
 function normalizeExportColumns(columns: AuditExportColumn[] | undefined, includeDetails: boolean): AuditExportColumn[] {
   const requested = columns === undefined ? [...auditExportColumns] : columns;
-  return requested.filter((column) => includeDetails || column !== 'details');
+  const kept = requested.filter((column) => column !== 'correction' && (includeDetails || column !== 'details'));
+  // Whoever exports what was done, or how it ended, is also told that it was
+  // corrected, even with columns of their own choice (#14783). Always last.
+  const marked = requested.some((column) => column === 'correction' || column === 'action' || column === 'result');
+  return marked ? [...kept, 'correction'] : kept;
 }
 
-function toExportRecord(row: DbRow, includeDetails: boolean): Record<AuditExportColumn, string> {
+/** The corrections an export with these columns has to look up. */
+function exportCorrections(rows: DbRow[], columns: AuditExportColumn[]): Promise<Corrections> {
+  return columns.includes('correction') ? correctionsFor(rows) : Promise.resolve(new Map());
+}
+
+function correctionCell(row: DbRow, corrections: Corrections): string {
+  const corrects = correctsOf(row.log);
+  return corrects ? `corrects ${corrects.id}` : corrections.get(row.log.id)?.outcome ?? '';
+}
+
+function toExportRecord(row: DbRow, includeDetails: boolean, corrections: Corrections): Record<AuditExportColumn, string> {
   const log = row.log;
   const actorName = resolveActorName(row, log.details as Record<string, unknown> | null);
   return {
@@ -677,25 +721,31 @@ function toExportRecord(row: DbRow, includeDetails: boolean): Record<AuditExport
     result: log.result,
     ipAddress: log.ipAddress ?? '',
     userAgent: log.userAgent ?? '',
-    details: includeDetails ? JSON.stringify(redactedDetails(log) ?? {}) : ''
+    details: includeDetails ? JSON.stringify(redactedDetails(log) ?? {}) : '',
+    correction: correctionCell(row, corrections)
   };
 }
 
 function pickExportColumns(
   row: DbRow,
   columns: AuditExportColumn[],
-  includeDetails: boolean
+  includeDetails: boolean,
+  corrections: Corrections
 ): Record<string, string> {
-  const record = toExportRecord(row, includeDetails);
+  const record = toExportRecord(row, includeDetails, corrections);
   return Object.fromEntries(columns.map((column) => [column, record[column]]));
 }
 
-function toCsv(rows: DbRow[], options: { columns?: AuditExportColumn[]; includeDetails?: boolean; cutOf?: number | null } = {}): string {
+function toCsv(
+  rows: DbRow[],
+  corrections: Corrections,
+  options: { columns?: AuditExportColumn[]; includeDetails?: boolean; cutOf?: number | null } = {}
+): string {
   const includeDetails = options.includeDetails ?? true;
   const headers = normalizeExportColumns(options.columns, includeDetails);
 
   const csvRows = rows.map((row) => {
-    const record = toExportRecord(row, includeDetails);
+    const record = toExportRecord(row, includeDetails, corrections);
     return csvRow(headers.map((header) => record[header]));
   });
 
@@ -758,7 +808,7 @@ function summarizeCategories(rows: DbRow[]) {
 
 function paginatedListHandler(
   dataKey: string,
-  mapFn: (row: DbRow) => unknown
+  mapFn: (row: DbRow) => object
 ) {
   return async (c: any) => {
     const auth = c.get('auth');
@@ -812,14 +862,16 @@ function paginatedListHandler(
     const [total, rows] = await Promise.all([
       skipCount ? Promise.resolve(-1) : countRows(where),
       canUseFastPath
-        ? queryLatestPerOrg(fastPathOrgIds as string[], limit, excludeActions, fastPathPartnerId, auditPartnerRowCondition(auth))
+        ? queryLatestPerOrg(fastPathOrgIds as string[], limit, excludeActions, fastPathPartnerId, auditPartnerReadCondition(auth))
         : queryRows(where, limit, offset)
     ]);
+
+    const corrections = await correctionsFor(rows);
 
     return c.json({
       // Arrow wrapper, not `rows.map(mapFn)`: map's index argument would land
       // in toFullEntry's `includeDetails` and drop details from row 0.
-      [dataKey]: rows.map((row) => mapFn(row)),
+      [dataKey]: rows.map((row) => withCorrection(mapFn(row), row, corrections)),
       pagination: {
         page,
         limit,
@@ -888,7 +940,7 @@ auditLogRoutes.get(
       return c.json({ error: 'Audit log not found or access denied' }, 403);
     }
 
-    return c.json(toFullEntry(row));
+    return c.json(withCorrection(toFullEntry(row), row, await correctionsFor([row])));
   }
 );
 
@@ -915,8 +967,10 @@ auditLogRoutes.get(
       queryRows(where, limit, offset)
     ]);
 
+    const corrections = await correctionsFor(rows);
+
     return c.json({
-      data: rows.map((row) => toFullEntry(row)),
+      data: rows.map((row) => withCorrection(toFullEntry(row), row, corrections)),
       query: query.q,
       pagination: {
         page,
@@ -947,6 +1001,7 @@ auditLogRoutes.post(
 
     const { rows, matched, cut } = await queryExportRows(where);
     const exportColumns = normalizeExportColumns(body.columns, body.includeDetails);
+    const corrections = await exportCorrections(rows, exportColumns);
 
     writeRouteAudit(c, {
       orgId: auth.orgId,
@@ -966,7 +1021,7 @@ auditLogRoutes.post(
     if (body.format === 'csv') {
       c.header('Content-Type', 'text/csv');
       c.header('Content-Disposition', 'attachment; filename="audit-logs.csv"');
-      return c.body(toCsv(rows, {
+      return c.body(toCsv(rows, corrections, {
         columns: exportColumns,
         includeDetails: body.includeDetails,
         cutOf: cut ? matched : undefined
@@ -974,8 +1029,8 @@ auditLogRoutes.post(
     }
 
     const data = body.columns === undefined
-      ? rows.map((row) => toFullEntry(row, body.includeDetails))
-      : rows.map((row) => pickExportColumns(row, exportColumns, body.includeDetails));
+      ? rows.map((row) => withCorrection(toFullEntry(row, body.includeDetails), row, corrections))
+      : rows.map((row) => pickExportColumns(row, exportColumns, body.includeDetails, corrections));
 
     return c.json({ data, total: rows.length, matched, truncated: cut });
   }
@@ -1021,6 +1076,7 @@ auditLogRoutes.get(
     const exportColumns = normalizeExportColumns(parsedColumns, includeDetails);
     const where = buildListWhere(scope.orgCond, query);
     const { rows, matched, cut } = await queryExportRows(where);
+    const corrections = await exportCorrections(rows, exportColumns);
 
     // #9672: record the export in the trail that was exported. A partner
     // technician has no orgId of their own, so a pinned (accessible - checked
@@ -1052,7 +1108,7 @@ auditLogRoutes.get(
 
     c.header('Content-Type', 'text/csv');
     c.header('Content-Disposition', 'attachment; filename="audit-logs.csv"');
-    return c.body(toCsv(rows, { columns: exportColumns, includeDetails, cutOf: cut ? matched : undefined }));
+    return c.body(toCsv(rows, corrections, { columns: exportColumns, includeDetails, cutOf: cut ? matched : undefined }));
   }
 );
 

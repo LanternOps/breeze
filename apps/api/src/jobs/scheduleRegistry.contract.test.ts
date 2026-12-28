@@ -753,8 +753,44 @@ describe('BullMQ repeatable schedule registry', { timeout: 60_000 }, () => {
     expect(second - first).not.toBe(5 * 60 * 1000);
   });
 
+  it('collapses a value listed twice, which cron-parser 5 refuses', async () => {
+    // cron-parser 4 accepted these, so a self-hoster can have one set today.
+    // Version 5 throws on them, and that throw is the outage described below.
+    const { cronFromEnv } = await import('./scheduleRegistry');
+    const previous = process.env.BREEZE_TEST_CRON_OVERRIDE;
+    const cases: Array<[override: string, expected: string]> = [
+      ['0 3 * * 0,7', '0 3 * * 0'],
+      ['0 3 * * 5-7,0', '0 3 * * 0,5,6'],
+      ['0 3 * * sun,0,Mon', '0 3 * * 0,1'],
+      ['*/15,0 * * * *', '0,15,30,45 * * * *'],
+      ['0-30/10,30 * * * *', '0,10,20,30 * * * *'],
+      ['0 3 1,15,1 jan,1 *', '0 3 1,15 1 *'],
+      ['0 3 1,* * *', '0 3 * * *'],
+      ['0 3 1 * *,1', '0 3 1 * 0,1,2,3,4,5,6'],
+      ['0,0 5 3 * * *', '0 5 3 * * *'],
+      // Nothing repeated: left exactly as written.
+      ['30 4 * * 1-5', '30 4 * * 1-5'],
+      ['15 2,14 * * mon,fri', '15 2,14 * * mon,fri'],
+      ['0 3 * * 0-7', '0 3 * * 0-7'],
+    ];
+    try {
+      for (const [override, expected] of cases) {
+        process.env.BREEZE_TEST_CRON_OVERRIDE = override;
+        const pattern = cronFromEnv('BREEZE_TEST_CRON_OVERRIDE', 'user-risk-scan');
+        expect(pattern, override).toBe(expected);
+        expect(
+          () => CronExpressionParser.parse(pattern, { currentDate: REFERENCE_START, tz: 'UTC' }),
+          `'${override}' became '${pattern}', which the real parser rejects`,
+        ).not.toThrow();
+      }
+    } finally {
+      if (previous === undefined) delete process.env.BREEZE_TEST_CRON_OVERRIDE;
+      else process.env.BREEZE_TEST_CRON_OVERRIDE = previous;
+    }
+  });
+
   it('falls back to the allocated slot instead of bricking the API', async () => {
-    // BullMQ's getNextMillis calls parseExpression OUTSIDE its try/catch, so an
+    // BullMQ's getNextMillis parses the pattern OUTSIDE its try/catch, so an
     // invalid pattern rejects queue.add, which propagates to the initializer
     // catch in index.ts — and that pins /ready to not-ready for the process
     // lifetime. A cadence typo must never cost the whole API.

@@ -63,7 +63,7 @@ async function apiJson<T>(
 }
 
 test.describe('organization record', () => {
-  test('open from the list, deep-link a tab, stay org-pinned under a mismatched switcher, and Work in this org', async ({ authedPage: page }, testInfo) => {
+  test('open from the list, deep-link a tab, stay org-pinned under a mismatched switcher, and Work in this organization', async ({ authedPage: page }, testInfo) => {
     test.setTimeout(120_000);
     const record = new OrganizationRecordPage(page);
     const token = await readAccessToken(page);
@@ -125,7 +125,7 @@ test.describe('organization record', () => {
       expect(req.url()).not.toContain(orgB.id);
     });
 
-    await test.step('4. Work in this org switches the workspace to the record org', async () => {
+    await test.step('4. Work in this organization switches the workspace to the record org', async () => {
       await record.goto(orgA.id);
       await record.workHereButton().click();
       await page.waitForURL((url) => url.pathname === '/');

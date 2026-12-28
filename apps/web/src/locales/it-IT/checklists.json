@@ -59,6 +59,7 @@
     "instructions": "Istruzioni interne",
     "instructionsHint": "Interno — mai mostrato al cliente.",
     "isActive": "Attivo",
+    "inactive": "Inattivo",
     "inactiveHint": "I modelli inattivi restano collegati dove sono già utilizzati, ma non compaiono più nei selettori.",
     "steps": "Passaggi",
     "addStep": "Aggiungi un passaggio",
@@ -68,6 +69,9 @@
     "save": "Salva",
     "cancel": "Annulla",
     "delete": "Elimina",
+    "deleteTitle": "Eliminare il modello di checklist?",
+    "deleteMessage": "“{{name}}” e i suoi passaggi vengono eliminati. Le checklist già presenti nei ticket restano. L’operazione non può essere annullata.",
+    "deleteStepMessage": "“{{step}}” viene rimosso dal modello “{{template}}”. Le checklist già presenti nei ticket lo mantengono. L’operazione non può essere annullata.",
     "apply": "Applica modello",
     "applyCta": "Applica",
     "choosePlaceholder": "Scegli un modello",
@@ -78,6 +82,9 @@
     "errors": {
       "loadFailed": "Impossibile caricare i modelli di checklist.",
       "saveFailed": "Impossibile salvare il modello di checklist.",
+      "stepsChanged": "Operazione non eseguita: nel frattempo i passaggi di “{{name}}” sono cambiati. L’elenco li mostra come sono ora.",
+      "stepGone": "Nel frattempo il passaggio “{{name}}” è stato eliminato. Il testo si trova ora nel campo per un nuovo passaggio.",
+      "templateGone": "Il modello “{{name}}” non esiste più.",
       "applyFailed": "Impossibile applicare il modello di checklist.",
       "operatorStepWaiting": "Un'attività IA sta aspettando un passaggio non spuntato di questo ticket, quindi il modello non può sostituirli. Scegli “Aggiungi questi passaggi alla checklist esistente”, spunta il passaggio quando hai finito, oppure ferma prima l'attività.",
       "saveAsFailed": "Impossibile salvare la checklist come modello.",
@@ -86,6 +93,15 @@
     },
     "duplicate": "Duplica",
     "duplicateSuccess": "Duplicato come “{{name}}”.",
+    "toast": {
+      "created": "Modello creato",
+      "saved": "Modello salvato",
+      "deleted": "Modello eliminato",
+      "stepAdded": "Passaggio aggiunto",
+      "stepSaved": "Passaggio salvato",
+      "stepDeleted": "Passaggio eliminato",
+      "orderSaved": "Ordine salvato"
+    },
     "saveAs": {
       "cta": "Salva come modello",
       "name": "Nome del modello",

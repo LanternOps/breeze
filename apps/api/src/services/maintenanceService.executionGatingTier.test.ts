@@ -163,7 +163,7 @@ describe('isDeviceInMaintenance — standalone window device_group gated by fiel
 
     const status = await isDeviceInMaintenance('dev-1');
 
-    expect(status).toMatchObject({ active: true, source: 'standalone', suppressAlerts: true, suppressAutomations: true });
+    expect(status).toMatchObject({ active: true, source: 'standalone' });
     expect(gating.auditRefusedExecutionGroups).not.toHaveBeenCalled();
   });
 

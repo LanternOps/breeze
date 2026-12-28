@@ -343,7 +343,7 @@ describe('CIS hardening — site-scope enforcement', () => {
   });
 
   describe('POST /cis/remediate', () => {
-    it('returns 403 when caller is site-restricted away from the device site', async () => {
+    it.each(['apply', 'rollback'])('returns 403 for %s when caller is site-restricted away from the device site', async (action) => {
       rigDeviceLookup({
         id: DEVICE_ID,
         orgId: ORG_ID,
@@ -361,6 +361,7 @@ describe('CIS hardening — site-scope enforcement', () => {
         body: JSON.stringify({
           deviceId: DEVICE_ID,
           checkIds: ['1.1.1'],
+          action,
         }),
       });
       expect(res.status).toBe(403);
@@ -496,10 +497,11 @@ describe('CIS hardening — site-scope enforcement', () => {
       } as never);
     }
 
-    it('returns 403 when an action targets a device outside the site allowlist', async () => {
+    it.each(['apply', 'rollback'])('returns 403 when an action (%s) targets a device outside the site allowlist', async (action) => {
       rigActionsLookup([
         {
           id: ACTION_ID,
+          action,
           orgId: ORG_ID,
           deviceId: DEVICE_ID,
           status: 'pending_approval',

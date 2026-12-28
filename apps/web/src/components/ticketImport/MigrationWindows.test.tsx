@@ -6,6 +6,7 @@ const { fetchMock, toastMock } = vi.hoisted(() => ({ fetchMock: vi.fn(), toastMo
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: fetchMock }));
 vi.mock('../shared/Toast', () => ({ showToast: toastMock }));
 
+import { writeLocalePreference } from '../../lib/appearance';
 import MigrationWindowList from './MigrationWindows';
 import CloseStep from './CloseStep';
 import { ORG_A, WINDOW_ID, json, migrationWindow, sourceDetail } from './testFixtures';
@@ -67,5 +68,34 @@ describe('CloseStep (#8313 W6)', () => {
   it('says when the source has no window', () => {
     render(<CloseStep source={sourceDetail()} latestWindow={null} runActive={false} nameOfOrg={nameOfOrg} onClosed={vi.fn()} onManageSource={vi.fn()} />);
     expect(screen.getByTestId('ticket-import-close-no-window')).toBeInTheDocument();
+  });
+});
+
+describe('MigrationWindowList — organizations and numbers', () => {
+  const show = (over = {}) => {
+    render(<MigrationWindowList windows={[migrationWindow(over)]} loadError={null} onRetry={vi.fn()} nameOfOrg={nameOfOrg} onChanged={vi.fn()} />);
+    fireEvent.click(screen.getByTestId(`ticket-import-window-toggle-${WINDOW_ID}`));
+  };
+  const counts = (orgId: string, n = 5) => ({ counts: { orgs: [{ orgId, ticketsImported: n, commentsImported: 9, attachmentsImported: 1 }], ticketsImported: n, commentsImported: 9, attachmentsImported: 1 } });
+
+  it('an organization opens its record', () => {
+    show();
+    expect(screen.getByRole('link', { name: 'Acme' })).toHaveAttribute('href', `/organizations/${ORG_A}`);
+  });
+
+  it('an organization without a known name is not a link', () => {
+    show(counts('org-gone'));
+    expect(screen.getByText('org-gone')).toBeInTheDocument();
+    expect(screen.queryByRole('link')).toBeNull();
+  });
+
+  it('writes numbers as the rest of the console does', () => {
+    writeLocalePreference('de-DE');
+    try {
+      show(counts(ORG_A, 12345));
+      expect(screen.getByTestId(`ticket-import-window-total-tickets-${WINDOW_ID}`)).toHaveTextContent('12.345');
+    } finally {
+      writeLocalePreference('en');
+    }
   });
 });

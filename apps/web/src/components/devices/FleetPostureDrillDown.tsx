@@ -14,6 +14,7 @@ import {
   postureInclude,
   posturePreset,
 } from './fleetPostureList';
+import { useListDeviceActions } from './useListDeviceActions';
 
 export interface FleetPostureDrillDownProps {
   category: CategoryKey;
@@ -43,6 +44,7 @@ export function FleetPostureDrillDown({ category, product, status, orgId }: Flee
   const preset = useMemo(() => posturePreset(t, product, status), [t, product, status]);
   const columns = useMemo(() => postureColumns(t), [t]);
   const filterFields = useMemo(() => postureFilterFields(t), [t]);
+  const actions = useListDeviceActions({ context, scopeKey: JSON.stringify([category, product, status, orgId]) });
 
   // The scan defines three statuses and the projection takes no other; a
   // summary row with another one cannot be listed exactly, so it is not listed.
@@ -66,12 +68,13 @@ export function FleetPostureDrillDown({ category, product, status, orgId }: Flee
         extraColumns={columns}
         defaultColumns={FLEET_POSTURE_DEFAULT_COLUMNS}
         filterFields={filterFields}
-        handlers={{}}
-        rowSelection={false}
+        handlers={actions.handlers}
+        onMatchingTargets={actions.onMatchingTargets}
         messagingEnabled={ENABLE_ENDPOINT_MESSAGING}
         emptyState={<p className="px-6 py-8 text-center text-sm text-muted-foreground">{t('fleetPosture.drilldownEmpty')}</p>}
         testId={LIST_TEST_ID}
       />
+      {actions.dialogs}
     </div>
   );
 }

@@ -916,6 +916,7 @@
   },
   "audit": {
     "actions": {
+      "audit.entry.corrected": "Correzione di una voce precedente",
       "script.execute_group_target": "Richiesta l’esecuzione di uno script su gruppi di dispositivi",
       "automation.run.cancel": "Esecuzione dell’automazione annullata",
       "alert.suppress": "Avviso soppresso",
@@ -1478,6 +1479,17 @@
         "session": "Sessione:",
         "result": "Risultato:"
       }
+    },
+    "correction": {
+      "notSaved": "Richiesta non salvata",
+      "unknown": "Esito della richiesta sconosciuto",
+      "notSavedSentence": "La richiesta che ha registrato questa voce non ha salvato le modifiche al database.",
+      "partNotSavedSentence": "La parte della richiesta che ha registrato questa voce non ha salvato le modifiche al database.",
+      "unknownSentence": "Non è noto se la richiesta che ha registrato questa voce abbia salvato le modifiche al database.",
+      "correctsAction": "Corregge la voce: {{action}}",
+      "showCorrecting": "Mostra la voce di correzione",
+      "showCorrected": "Mostra la voce corretta",
+      "loadFailed": "Impossibile caricare l’altra voce."
     },
     "auditLogViewer": {
       "title": "Audit trail",
