@@ -32,9 +32,8 @@ const MONITORING_STATES: ReadonlyMap<string, FilterCondition> = new Map<string, 
 export const DISCOVERY_LEGACY_KEYS: LegacyFilterKeys = {
   'assets.status': legacyKey((value) => taken('approval', value)),
   'assets.type': type,
-  // One that is gone stays, finds nothing and can be removed. One that is no id is refused by the API;
-  // no page ever wrote one, so it is left out and does not hold the list.
-  'assets.profile': legacyKey((value) => taken('profile', value) ?? undefined),
+  // One that is gone stays, finds nothing and can be removed.
+  'assets.profile': legacyKey((value) => taken('profile', value)),
   'assets.subnet': legacyKey((value) => {
     const word = SUBNET_WORDS.get(value);
     return word === undefined && value === 'outside' ? null : taken('network', word ?? value);

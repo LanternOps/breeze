@@ -92,8 +92,8 @@ describe('old keys', () => {
     }
   });
 
-  it('a profile that is no id is left out and does not hold the list', () => {
-    expect(DISCOVERY_LEGACY_KEYS['assets.profile']!(['office'])).toBeUndefined();
+  it('a profile that is no id holds the list, as every value that cannot be read', () => {
+    expect(DISCOVERY_LEGACY_KEYS['assets.profile']!(['office'])).toBeNull();
   });
 });
 
