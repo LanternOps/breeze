@@ -23,11 +23,14 @@ export default function RecommendedMonitors<Row extends Recommendation>({
   rows,
   isShown,
   ready = true,
+  canAttach = true,
   onAttached,
 }: {
   rows: Row[];
   /** False while the rows are not known to be current: the strip goes, and an open dialog stays with what was chosen in it. */
   ready?: boolean;
+  /** False for a person whom the route that attaches would refuse. */
+  canAttach?: boolean;
   /** Whether the list below shows the row under its filter. The strip attaches the others too, and says so. */
   isShown?: (row: Row) => boolean;
   onAttached: () => void;
@@ -41,7 +44,6 @@ export default function RecommendedMonitors<Row extends Recommendation>({
   const hidden = isShown ? candidates.filter((row) => !isShown(row)).length : 0;
   // As they were when the dialog opened: the list may be read again under it.
   const [attaching, setAttaching] = useState<Row[] | null>(null);
-
 
   return (
     <>
@@ -64,11 +66,13 @@ export default function RecommendedMonitors<Row extends Recommendation>({
                   })}
             </p>
           )}
+          {!canAttach && <p className="text-sm text-muted-foreground" data-testid="recommended-read-only">{t('monitoring:list.readOnly')}</p>}
         </div>
         <button
           type="button"
           data-testid="recommended-open"
           onClick={() => setAttaching(candidates)}
+          disabled={!canAttach}
           className="h-9 rounded-md border px-3 text-sm font-medium hover:bg-muted disabled:opacity-50"
         >
           {t('monitoring:deploy.attachToPolicy')}
