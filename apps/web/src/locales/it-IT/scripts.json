@@ -596,16 +596,18 @@
       "exitCode": "Codice di uscita"
     },
     "empty": "Nessuna esecuzione trovata. Prova a modificare i filtri.",
+    "requested": "Richiesta {{time}}",
     "pageOnly": {
       "note": "Ricerca, periodo, ordinamento e “Interruzione” riguardano solo le {{count}} esecuzioni di questa pagina: {{shown}} mostrate. Gli altri stati vengono cercati in tutte le esecuzioni.",
       "empty": "Nessuna esecuzione in questa pagina corrisponde. Può essercene una nelle altre pagine."
     },
     "actions": {
       "viewDetails": "Visualizza dettagli",
+      "runAgainOn": "Esegui di nuovo su {{device}}",
       "stop": "Interrompi",
       "forceStop": "Interrompi immediatamente",
       "confirmStopTitle": "Interrompere questa esecuzione?",
-      "confirmStopMessage": "Breeze chiederà al dispositivo di interrompere {{script}}. L'operazione può richiedere alcuni secondi — “Interrompi immediatamente” salta il periodo di tolleranza e termina il processo all'istante."
+      "confirmStopMessage": "Breeze chiederà al dispositivo di interrompere {{script}} su {{device}}. L'operazione può richiedere alcuni secondi — “Interrompi immediatamente” salta il periodo di tolleranza e termina il processo all'istante."
     },
     "errors": {
       "noLongerCancellable": "Questa esecuzione è già terminata e non può più essere interrotta.",
@@ -888,12 +890,12 @@
     "errors": {
       "fetchScript": "Impossibile recuperare lo script",
       "fetchExecutions": "Impossibile recuperare le esecuzioni",
+      "openRun": "Impossibile aprire l’esecuzione di questo link.",
       "execute": "Impossibile eseguire lo script"
     },
     "loading": "Caricamento esecuzioni...",
     "actions": {
       "backToScripts": "Torna agli script",
-      "backToScript": "Torna allo script",
       "runScript": "Esegui script"
     },
     "breadcrumb": {

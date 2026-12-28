@@ -171,10 +171,12 @@ Scripts can be set up to request a Windows System Restore checkpoint before they
 
 Navigate to **Fleet → Scripts** and click a script name to open the editor, then click **Execution History** in the top-right corner. The Execution History page shows all past runs for the script.
 
-- **Search and filter.** Filter by status (Pending, Running, Completed, Failed, Timeout), time range (Last Hour, Last 24 Hours, Last 7 Days, Last 30 Days), or search by script name or device hostname.
+- **Search and filter.** Filter by status (Pending, Running, Completed, Failed, Timeout), time range (Last Hour, Last 24 Hours, Last 7 Days, Last 30 Days), or search by script name or device hostname. A run that still waits for its device counts by the time it was asked for. The status is looked for in all runs; search, time range and sorting look at the page on screen.
 - **Sort columns.** Click column headers (Script, Device, Status, Started, Duration, Exit Code) to sort ascending or descending.
-- **View details.** Click any execution row to open the detail view with full stdout, stderr, exit code, error messages, and timing information.
-- **Paginate.** Results are paginated with 10 per page by default.
+- **View details.** Click any execution row to open the detail view with full stdout, stderr, exit code, error messages, and timing information. The reason of a run that failed or timed out is also on its row.
+- **Run again.** Click **Run again** on a row to run the script on the same device (see below).
+- **Share a view.** The page, the filters, the sorting and the open run are in the address, so a copied link opens the same view.
+- **Paginate.** Results are paginated with 50 per page by default.
 
 ### Script Execution History on a device
 
@@ -188,9 +190,9 @@ Each device also has its own history. Open a device from **Devices & Assets** an
 
 ### Run again
 
-Open any past execution and click **Run again**. The Run modal reopens with the same device and the same parameter values already filled in, so re-running a fix on a machine that regressed is one click and a confirmation rather than a re-entry exercise. Change anything you like before confirming — nothing is locked.
+Click **Run again** on the row of a past execution on the script's execution history, or open any past execution and click **Run again** there. The Run modal reopens with the same device and the same parameter values already filled in, so re-running a fix on a machine that regressed is one click and a confirmation rather than a re-entry exercise. Change anything you like before confirming — nothing is locked.
 
-After the run is dispatched, a single-device re-run takes you to that device's **Scripts** tab with the new execution highlighted, so you can watch it finish in context. A multi-device run leaves you on the execution history.
+After the run is dispatched, a single-device re-run takes you to that device's **Scripts** tab with the new execution highlighted, so you can watch it finish in context. A multi-device run leaves you on the execution history. When some of the devices are refused, the Run window stays open with the reason for each of them.
 
 ---
 

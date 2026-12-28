@@ -596,16 +596,18 @@
       "exitCode": "Código de saída"
     },
     "empty": "Nenhuma execução encontrada. Tente ajustar os filtros.",
+    "requested": "Solicitada {{time}}",
     "pageOnly": {
       "note": "A busca, o período, a ordenação e “Interrompendo” consideram só as {{count}} execuções desta página: {{shown}} exibidas. Os demais status são procurados em todas as execuções.",
       "empty": "Nenhuma execução desta página corresponde. Pode haver uma nas outras páginas."
     },
     "actions": {
       "viewDetails": "Ver detalhes",
+      "runAgainOn": "Executar novamente em {{device}}",
       "stop": "Interromper",
       "forceStop": "Interromper imediatamente",
       "confirmStopTitle": "Interromper esta execução?",
-      "confirmStopMessage": "O Breeze pedirá ao dispositivo que interrompa {{script}}. Isso pode levar alguns segundos — “Interromper imediatamente” pula o período de tolerância e encerra o processo na hora."
+      "confirmStopMessage": "O Breeze pedirá ao dispositivo que interrompa {{script}} em {{device}}. Isso pode levar alguns segundos — “Interromper imediatamente” pula o período de tolerância e encerra o processo na hora."
     },
     "errors": {
       "noLongerCancellable": "Esta execução já foi concluída e não pode mais ser interrompida.",
@@ -888,12 +890,12 @@
     "errors": {
       "fetchScript": "Falha ao buscar script",
       "fetchExecutions": "Falha ao buscar execuções",
+      "openRun": "Não foi possível abrir a execução deste link.",
       "execute": "Falha ao executar script"
     },
     "loading": "Carregando execuções...",
     "actions": {
       "backToScripts": "Voltar para scripts",
-      "backToScript": "Voltar para o script",
       "runScript": "Executar script"
     },
     "breadcrumb": {

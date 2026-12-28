@@ -596,16 +596,18 @@
       "exitCode": "Código de salida"
     },
     "empty": "No se encontraron ejecuciones. Intente ajustar sus filtros.",
+    "requested": "Solicitada {{time}}",
     "pageOnly": {
       "note": "La búsqueda, el período, el orden y «Deteniendo» solo miran en las {{count}} ejecuciones de esta página: se muestran {{shown}}. Los demás estados se buscan en todas las ejecuciones.",
       "empty": "Ninguna ejecución de esta página coincide. Puede haber alguna en las otras páginas."
     },
     "actions": {
       "viewDetails": "Ver detalles",
+      "runAgainOn": "Ejecutar de nuevo en {{device}}",
       "stop": "Detener",
       "forceStop": "Detener inmediatamente",
       "confirmStopTitle": "¿Detener esta ejecución?",
-      "confirmStopMessage": "Breeze le pedirá al dispositivo que detenga {{script}}. Esto puede tardar unos segundos. \"Detener inmediatamente\" omite el período de gracia y finaliza el proceso de inmediato."
+      "confirmStopMessage": "Breeze le pedirá al dispositivo que detenga {{script}} en {{device}}. Esto puede tardar unos segundos. \"Detener inmediatamente\" omite el período de gracia y finaliza el proceso de inmediato."
     },
     "errors": {
       "noLongerCancellable": "Esta ejecución ya terminó y ya no se puede detener.",
@@ -888,12 +890,12 @@
     "errors": {
       "fetchScript": "No se pudo recuperar el script",
       "fetchExecutions": "No se pudieron recuperar las ejecuciones",
+      "openRun": "No se pudo abrir la ejecución de este enlace.",
       "execute": "No se pudo ejecutar el script"
     },
     "loading": "Cargando ejecuciones...",
     "actions": {
       "backToScripts": "Volver a scripts",
-      "backToScript": "Volver al script",
       "runScript": "Ejecutar secuencia de comandos"
     },
     "breadcrumb": {

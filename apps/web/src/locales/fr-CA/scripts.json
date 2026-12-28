@@ -596,16 +596,18 @@
       "exitCode": "Code de sortie"
     },
     "empty": "Aucune exécution trouvée. Essayez d’ajuster vos filtres.",
+    "requested": "Demandée {{time}}",
     "pageOnly": {
       "note": "La recherche, la période, le tri et « Arrêt en cours » ne portent que sur les {{count}} exécutions de cette page : {{shown}} affichées. Les autres états sont cherchés dans toutes les exécutions.",
       "empty": "Aucune exécution de cette page ne correspond. Il peut y en avoir une dans les autres pages."
     },
     "actions": {
       "viewDetails": "Voir les détails",
+      "runAgainOn": "Exécuter à nouveau sur {{device}}",
       "stop": "Arrêter",
       "forceStop": "Arrêter immédiatement",
       "confirmStopTitle": "Arrêter cette exécution ?",
-      "confirmStopMessage": "Breeze demandera à l'appareil d'arrêter {{script}}. Cela peut prendre quelques secondes — « Arrêter immédiatement » ignore le délai de grâce et met fin au processus sur-le-champ."
+      "confirmStopMessage": "Breeze demandera à l'appareil d'arrêter {{script}} sur {{device}}. Cela peut prendre quelques secondes — « Arrêter immédiatement » ignore le délai de grâce et met fin au processus sur-le-champ."
     },
     "errors": {
       "noLongerCancellable": "Cette exécution est déjà terminée et ne peut plus être arrêtée.",
@@ -888,12 +890,12 @@
     "errors": {
       "fetchScript": "Impossible de récupérer le script",
       "fetchExecutions": "Impossible de charger les exécutions",
+      "openRun": "L’exécution de ce lien n’a pas pu être ouverte.",
       "execute": "Impossible d’exécuter un script"
     },
     "loading": "Chargement des exécutions...",
     "actions": {
       "backToScripts": "Retour aux scripts",
-      "backToScript": "Retour au script",
       "runScript": "Exécuter un script"
     },
     "breadcrumb": {

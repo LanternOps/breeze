@@ -596,16 +596,18 @@
       "exitCode": "Çıkış Kodu"
     },
     "empty": "Hiçbir yürütme bulunamadı. Filtrelerinizi ayarlamayı deneyin.",
+    "requested": "İstendi: {{time}}",
     "pageOnly": {
       "note": "Arama, dönem, sıralama ve “Durduruluyor” yalnızca bu sayfadaki {{count}} çalıştırmaya bakar: {{shown}} gösteriliyor. Diğer durumlar tüm çalıştırmalarda aranır.",
       "empty": "Bu sayfada eşleşen çalıştırma yok. Diğer sayfalarda olabilir."
     },
     "actions": {
       "viewDetails": "Ayrıntıları görüntüle",
+      "runAgainOn": "{{device}} üzerinde tekrar çalıştır",
       "stop": "Durdur",
       "forceStop": "Hemen durdur",
       "confirmStopTitle": "Bu yürütme durdurulsun mu?",
-      "confirmStopMessage": "Breeze, cihazdan {{script}} işlemini durdurmasını isteyecek. Bu birkaç saniye sürebilir — “Hemen durdur” bekleme süresini atlar ve işlemi anında sonlandırır."
+      "confirmStopMessage": "Breeze, {{device}} cihazından {{script}} işlemini durdurmasını isteyecek. Bu birkaç saniye sürebilir — “Hemen durdur” bekleme süresini atlar ve işlemi anında sonlandırır."
     },
     "errors": {
       "noLongerCancellable": "Bu yürütme zaten tamamlandı ve artık durdurulamaz.",
@@ -888,12 +890,12 @@
     "errors": {
       "fetchScript": "Komut dosyası getirilemedi",
       "fetchExecutions": "Yürütmeler getirilemedi",
+      "openRun": "Bu bağlantıdaki yürütme açılamadı.",
       "execute": "Komut dosyası yürütülemedi"
     },
     "loading": "Yürütmeler yükleniyor...",
     "actions": {
       "backToScripts": "Komut Dosyalarına Geri Dön",
-      "backToScript": "Komut Dosyasına Geri Dön",
       "runScript": "Komut Dosyasını Çalıştır"
     },
     "breadcrumb": {

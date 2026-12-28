@@ -596,6 +596,7 @@
       "exitCode": "Exit Code"
     },
     "empty": "No executions found. Try adjusting your filters.",
+    "requested": "Requested {{time}}",
     "pageOnly": {
       "note": "Search, period, sorting and “Stopping” look only at the {{count}} runs on this page: {{shown}} shown. The other statuses are looked for in all runs.",
       "empty": "No run on this page matches. There can be one on the other pages."
@@ -606,10 +607,11 @@
     },
     "actions": {
       "viewDetails": "View details",
+      "runAgainOn": "Run again on {{device}}",
       "stop": "Stop",
       "forceStop": "Force stop",
       "confirmStopTitle": "Stop this execution?",
-      "confirmStopMessage": "Breeze will ask the device to stop {{script}}. This can take a few seconds — Force stop skips the grace period and kills the process immediately."
+      "confirmStopMessage": "Breeze will ask the device to stop {{script}} on {{device}}. This can take a few seconds — Force stop skips the grace period and kills the process immediately."
     }
   },
   "scriptAiInput": {
@@ -888,12 +890,12 @@
     "errors": {
       "fetchScript": "Failed to fetch script",
       "fetchExecutions": "Failed to fetch executions",
+      "openRun": "The run of this link could not be opened.",
       "execute": "Failed to execute script"
     },
     "loading": "Loading executions...",
     "actions": {
       "backToScripts": "Back to Scripts",
-      "backToScript": "Back to Script",
       "runScript": "Run Script"
     },
     "breadcrumb": {
