@@ -59,7 +59,7 @@ describe('the result column of the audit log table', () => {
   it.each(['not_saved', 'unknown'] as const)('says what a correcting entry corrects, and not that it failed (%s)', async (outcome) => {
     const { tr, resultCell } = await renderRow(correcting(outcome));
     const note = within(resultCell).getByTestId('audit-corrects-note');
-    expect(note).toHaveTextContent(/^Corrects the entry: Device updated$/);
+    expect(note).toHaveTextContent(/^Corrects the entry: Updated device$/);
     expect(within(tr).queryByTestId('audit-result')).toBeNull();
     expect(tr).not.toHaveTextContent('Failed');
     // A width of its own: a table cell without one grows to hold the note on one line.
