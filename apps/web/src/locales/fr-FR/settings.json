@@ -7604,7 +7604,8 @@
       "devices": "Dispositifs"
     },
     "details": {
-      "title": "Informations sur le site"
+      "title": "Informations sur le site",
+      "readOnly": "Vous pouvez consulter ce site, mais pas le modifier."
     },
     "address": {
       "title": "Adresse"

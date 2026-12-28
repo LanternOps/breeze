@@ -7667,7 +7667,8 @@
       "devices": "Dispositivos"
     },
     "details": {
-      "title": "Informações do site"
+      "title": "Informações do site",
+      "readOnly": "Você pode ver este site, mas não alterá-lo."
     },
     "address": {
       "title": "Endereço"

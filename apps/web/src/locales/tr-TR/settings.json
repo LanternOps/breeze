@@ -7667,7 +7667,8 @@
       "devices": "Cihazlar"
     },
     "details": {
-      "title": "Site Bilgileri"
+      "title": "Site Bilgileri",
+      "readOnly": "Bu siteyi görüntüleyebilirsiniz ancak değiştiremezsiniz."
     },
     "address": {
       "title": "Adres"

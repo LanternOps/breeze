@@ -7657,7 +7657,8 @@
       "devices": "Dispositivi"
     },
     "details": {
-      "title": "Informazioni sito"
+      "title": "Informazioni sito",
+      "readOnly": "Puoi visualizzare questo sito, ma non modificarlo."
     },
     "address": {
       "title": "Indirizzo"

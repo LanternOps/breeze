@@ -7604,7 +7604,8 @@
       "devices": "Geräte"
     },
     "details": {
-      "title": "Standort-Informationen"
+      "title": "Standort-Informationen",
+      "readOnly": "Sie können diesen Standort ansehen, aber nicht ändern."
     },
     "address": {
       "title": "Adresse"

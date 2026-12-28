@@ -7662,7 +7662,8 @@
       "devices": "Devices"
     },
     "details": {
-      "title": "Site Information"
+      "title": "Site Information",
+      "readOnly": "You can view this site but not change it."
     },
     "address": {
       "title": "Address"
