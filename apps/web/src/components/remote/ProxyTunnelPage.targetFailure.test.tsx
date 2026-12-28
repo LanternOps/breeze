@@ -1,0 +1,353 @@
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import ProxyTunnelPage from './ProxyTunnelPage';
+import { PROXY_TARGET_CODES } from './proxyTargetCodes';
+import { fetchWithAuth } from '@/stores/auth';
+
+// The session is open, but its page did not open: GET /tunnels/:id carries a
+// `target_*` code in errorMessage (apps/api/src/routes/tunnelTargetFailure.ts).
+
+vi.mock('@/stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
+vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
+
+const fetchMock = vi.mocked(fetchWithAuth);
+const makeResponse = (payload: unknown = {}, status = 200): Response =>
+  ({
+    ok: status < 300, status, json: vi.fn().mockResolvedValue(payload),
+    clone() { return makeResponse(payload, status); },
+  }) as unknown as Response;
+
+const TUNNEL_ID = 'aaaaaaaa-1111-4111-8111-111111111111';
+const HOST_ORIGIN = `https://${TUNNEL_ID}.tunnel.example.net`;
+const originalLocation = Object.getOwnPropertyDescriptor(window, 'location')!;
+let hrefs: string[] = [];
+
+let row: Record<string, unknown>;
+/** Overrides one poll, for an answer that is held back. */
+let nextPoll: (() => Promise<Response>) | null;
+let device: () => Response;
+let mint: () => Response;
+let create: () => Response;
+
+const calls = (path: string, method?: string) =>
+  fetchMock.mock.calls.filter(([url, o]) => url === path && (o as RequestInit | undefined)?.method === method);
+const mints = () => calls(`/tunnels/${TUNNEL_ID}/http-ticket`, 'POST');
+const flush = (ms = 0) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+const frame = () => screen.queryByTestId('network-proxy-frame');
+const failure = () => screen.queryByTestId('proxy-target-error');
+const loadFrame = async () => { fireEvent.load(frame()!); await flush(); };
+
+const open = async (props: { target?: string; assetId?: string } = {}) => {
+  render(<ProxyTunnelPage tunnelId={TUNNEL_ID} target={props.target ?? '10.1.2.209:443'} assetId={props.assetId} />);
+  await flush();
+  await flush();
+};
+/** The page as it is after its first request failed. */
+const openFailed = async (code: string, fields: Record<string, unknown> = {}, props?: { target?: string; assetId?: string }) => {
+  row = { ...row, ...fields };
+  await open(props);
+  row = { ...row, errorMessage: code };
+  await loadFrame();
+};
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
+  hrefs = [];
+  Object.defineProperty(window, 'location', {
+    configurable: true, writable: true,
+    value: {
+      origin: 'http://localhost:3000',
+      get href() { return `http://localhost:3000/remote/proxy/${TUNNEL_ID}`; },
+      set href(next: string) { hrefs.push(next); },
+    },
+  });
+  row = {
+    deviceId: 'device-abc', targetHost: '10.1.2.209', targetPort: 443, scheme: 'https', skipTlsVerify: false,
+    status: 'active', errorMessage: null, idleSeconds: 0,
+  };
+  nextPoll = null;
+  device = () => makeResponse({ id: 'device-abc', hostname: 'srv-01', status: 'online' });
+  let n = 0;
+  mint = () => makeResponse({ ticket: { ticket: `TKT-${++n}`, expiresInSeconds: 300 } });
+  create = () => makeResponse({ id: 'tunnel-456' });
+  fetchMock.mockReset();
+  fetchMock.mockImplementation(async (url: string, opts?: RequestInit) => {
+    if (url.startsWith(`/tunnels/${TUNNEL_ID}/http-ticket`)) return mint();
+    if (url === `/tunnels/${TUNNEL_ID}` && !opts?.method) {
+      const held = nextPoll;
+      nextPoll = null;
+      return held ? held() : makeResponse({ ...row });
+    }
+    if (url === '/tunnels' && opts?.method === 'POST') return create();
+    if (url === '/devices/device-abc') return device();
+    return makeResponse({});
+  });
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  Object.defineProperty(window, 'location', originalLocation);
+});
+
+describe('ProxyTunnelPage: the device did not serve its page', () => {
+  it('says so in place of the frame, and does not say "Connected"', async () => {
+    await open();
+    await loadFrame();
+    expect(screen.getByTestId('proxy-status')).toHaveTextContent('Connected');
+    row.errorMessage = 'target_timeout';
+    await flush(5000);
+    expect(failure()).toHaveTextContent('The device did not answer on port 443');
+    expect(failure()).toHaveTextContent('The bridge computer srv-01 is online and tried to connect.');
+    expect(frame()).toBeNull();
+    expect(screen.queryByText('Connected')).toBeNull();
+    expect(screen.queryByTestId('proxy-session-expired-overlay')).toBeNull();
+  });
+
+  it.each([
+    ['is offline', () => makeResponse({ id: 'device-abc', hostname: 'srv-01', status: 'offline' })],
+    ['could not be read', () => makeResponse({ error: 'no' }, 500)],
+  ])('does not call the bridge computer online when it %s', async (_name, answer) => {
+    device = answer;
+    await openFailed('target_timeout');
+    expect(failure()).toHaveTextContent('The bridge computer tried to connect.');
+    expect(failure()).not.toHaveTextContent('online');
+  });
+
+  it('gives every code its own title and text', async () => {
+    const texts = new Set<string>();
+    for (const code of PROXY_TARGET_CODES) {
+      await openFailed(code, { errorMessage: null });
+      const text = failure()!.textContent!;
+      expect(text, code).not.toMatch(/target_|targetError/);
+      texts.add(text);
+      cleanup();
+    }
+    expect(PROXY_TARGET_CODES).toHaveLength(7);
+    expect(texts.size).toBe(7);
+  });
+
+  it('a code this page does not know keeps the frame and is not shown', async () => {
+    await openFailed('target_something_new');
+    expect(frame()).not.toBeNull();
+    expect(document.body.textContent).not.toContain('target_something_new');
+  });
+
+  describe('Try again', () => {
+    const retry = async () => {
+      fireEvent.click(screen.getByTestId('proxy-target-error-retry'));
+      await flush();
+    };
+
+    it('opens the page again with a new ticket in the same session', async () => {
+      await openFailed('target_timeout');
+      expect(screen.getByTestId('proxy-target-error-retry')).toHaveTextContent('Try again');
+      expect(mints()).toHaveLength(1);
+      await retry();
+      expect(mints()).toHaveLength(2);
+      expect(failure()).toBeNull();
+      expect(frame()!.getAttribute('src')).toContain('__bzt=TKT-2');
+      expect(calls('/tunnels', 'POST')).toHaveLength(0);
+      expect(hrefs).toEqual([]);
+    });
+
+    it('a poll from before it does not bring the old error back', async () => {
+      await openFailed('target_timeout');
+      let answer!: (res: Response) => void;
+      nextPoll = () => new Promise((resolve) => { answer = resolve; });
+      await flush(5000);
+      await retry();
+      const old = makeResponse({ ...row });
+      row.errorMessage = null;
+      await loadFrame();
+      await act(async () => answer(old));
+      await flush();
+      expect(failure()).toBeNull();
+      expect(frame()).not.toBeNull();
+      expect(screen.getByTestId('proxy-status')).toHaveTextContent('Connected');
+    });
+
+    it('while the new request runs, the row still holds the old code: no error, and no "Connected"', async () => {
+      await openFailed('target_timeout');
+      await retry();
+      await flush(10_000);
+      expect(failure()).toBeNull();
+      expect(frame()).not.toBeNull();
+      expect(screen.getByTestId('proxy-status')).toHaveTextContent('Connecting');
+      // It failed as well, for another reason.
+      row.errorMessage = 'target_refused';
+      await loadFrame();
+      expect(failure()).toHaveTextContent('The device refused the connection on port 443');
+    });
+
+    it('in host mode the first load is only the entry page', async () => {
+      mint = () => makeResponse({
+        ticket: { ticket: 'T', expiresInSeconds: 300 }, mode: 'host', url: `${HOST_ORIGIN}/__bz/enter?t=T`,
+      });
+      await openFailed('target_timeout');
+      expect(failure()).not.toBeNull();
+      await retry();
+      expect(frame()).toHaveAttribute('data-proxy-mode', 'host');
+      await loadFrame();
+      expect(failure()).toBeNull();
+      expect(frame()).not.toBeNull();
+      await loadFrame();
+      expect(failure()).not.toBeNull();
+    });
+
+    it('believes the row again when the frame never reports a load', async () => {
+      await openFailed('target_timeout');
+      await retry();
+      await flush(45_000);
+      expect(failure()).not.toBeNull();
+    });
+
+    it('says why when no ticket could be had, and can be pressed again', async () => {
+      await openFailed('target_timeout');
+      const working = mint;
+      mint = () => makeResponse({ error: 'No proxy access' }, 403);
+      await retry();
+      expect(screen.getByTestId('proxy-open-error')).toHaveTextContent('No proxy access');
+      mint = working;
+      fireEvent.click(screen.getByTestId('proxy-open-error-retry'));
+      await flush();
+      expect(frame()).not.toBeNull();
+    });
+  });
+
+  it('opens the page by itself once the device has answered in another tab', async () => {
+    await openFailed('target_timeout');
+    row.errorMessage = null;
+    await flush(5000);
+    await flush();
+    expect(failure()).toBeNull();
+    expect(mints()).toHaveLength(2);
+    expect(frame()!.getAttribute('src')).toContain('__bzt=TKT-2');
+    await flush(10_000);
+    expect(mints()).toHaveLength(2);
+  });
+
+  it('a slower, older poll does not take a newer code away', async () => {
+    await open();
+    let answer!: (res: Response) => void;
+    nextPoll = () => new Promise((resolve) => { answer = resolve; });
+    await flush(5000);
+    const old = makeResponse({ ...row });
+    row.errorMessage = 'target_timeout';
+    await flush(5000);
+    expect(failure()).not.toBeNull();
+    await act(async () => answer(old));
+    await flush();
+    expect(failure()).not.toBeNull();
+    expect(mints()).toHaveLength(1);
+  });
+
+  describe('the other port', () => {
+    const HTTP = 'proxy-target-error-port-80';
+    const HTTPS = 'proxy-target-error-port-443';
+
+    it.each([
+      ['target_timeout', true], ['target_refused', true], ['target_tls_failed', true], ['target_not_http', true],
+      ['target_unreachable', false], ['target_response_timeout', false], ['target_connection_closed', false],
+    ])('%s on port 443: offers port 80: %s', async (code, offered) => {
+      await openFailed(code);
+      expect(screen.queryByTestId(HTTP) !== null).toBe(offered);
+      expect(screen.queryByTestId(HTTPS)).toBeNull();
+    });
+
+    it('is not offered when the failed port is neither of the two', async () => {
+      await openFailed('target_refused', { targetPort: 8443 }, { target: '10.1.2.209:8443' });
+      expect(failure()).toHaveTextContent('port 8443');
+      expect(screen.queryByTestId(HTTP)).toBeNull();
+      expect(screen.queryByTestId(HTTPS)).toBeNull();
+    });
+
+    it('opens a new session on port 80, and the new page knows its target and its asset', async () => {
+      await openFailed('target_refused', { skipTlsVerify: true }, { assetId: 'asset-789' });
+      expect(screen.getByTestId(HTTP)).toHaveTextContent('Try port 80 (HTTP)');
+      fireEvent.click(screen.getByTestId(HTTP));
+      await flush();
+      expect(calls('/tunnels', 'POST')).toHaveLength(1);
+      expect(JSON.parse((calls('/tunnels', 'POST')[0]![1] as RequestInit).body as string)).toEqual({
+        deviceId: 'device-abc', type: 'proxy', targetHost: '10.1.2.209', targetPort: 80, scheme: 'http', skipTlsVerify: false,
+      });
+      expect(hrefs).toEqual(['/remote/proxy/tunnel-456?target=10.1.2.209%3A80&asset=asset-789']);
+    });
+
+    it('opens port 443 as HTTPS with certificate checks on', async () => {
+      await openFailed('target_refused', { targetPort: 80, scheme: 'http' }, { target: '10.1.2.209:80' });
+      expect(screen.getByTestId(HTTPS)).toHaveTextContent('Try port 443 (HTTPS)');
+      fireEvent.click(screen.getByTestId(HTTPS));
+      await flush();
+      expect(JSON.parse((calls('/tunnels', 'POST')[0]![1] as RequestInit).body as string))
+        .toMatchObject({ targetPort: 443, scheme: 'https', skipTlsVerify: false });
+      expect(hrefs).toEqual(['/remote/proxy/tunnel-456?target=10.1.2.209%3A443']);
+    });
+
+    it('says why when the new session is refused, and keeps the choices', async () => {
+      create = () => makeResponse({ error: 'Target not permitted by allowlist.' }, 403);
+      await openFailed('target_refused');
+      fireEvent.click(screen.getByTestId(HTTP));
+      await flush();
+      expect(screen.getByText('Target not permitted by allowlist.')).toBeInTheDocument();
+      expect(hrefs).toEqual([]);
+      expect(screen.getByTestId(HTTP)).not.toHaveAttribute('aria-disabled');
+      fireEvent.click(screen.getByTestId('proxy-target-error-retry'));
+      await flush();
+      expect(screen.queryByText('Target not permitted by allowlist.')).toBeNull();
+    });
+  });
+
+  describe('which state is shown', () => {
+    it('an untrusted certificate, over a code from before', async () => {
+      await openFailed('target_timeout');
+      row = { ...row, status: 'failed', errorMessage: 'tls_cert_untrusted' };
+      await flush(5000);
+      expect(screen.getByText('This device presented an untrusted or self-signed certificate.')).toBeInTheDocument();
+      expect(failure()).toBeNull();
+    });
+
+    it('a moved agent, over a code from before', async () => {
+      await openFailed('target_timeout');
+      row = { ...row, status: 'disconnected', errorMessage: 'agent_moved' };
+      await flush(5000);
+      expect(screen.getByText('Connection interrupted')).toBeInTheDocument();
+      expect(failure()).toBeNull();
+      expect(frame()).toBeNull();
+    });
+
+    it('an idle session, over a code; Reconnect asks the device again', async () => {
+      await openFailed('target_timeout');
+      row.idleSeconds = 400;
+      await flush(5000);
+      expect(screen.getByTestId('proxy-session-expired-overlay')).toHaveTextContent('Session expired');
+      expect(failure()).toBeNull();
+      expect(frame()).toBeNull();
+      row.idleSeconds = 0;
+      fireEvent.click(screen.getByRole('button', { name: 'Reconnect' }));
+      await flush(5000);
+      expect(failure()).toBeNull();
+      expect(frame()!.getAttribute('src')).toContain('__bzt=TKT-2');
+    });
+
+    it('a closed session, over a code, also when the ended row still holds it', async () => {
+      await openFailed('target_timeout');
+      fireEvent.click(screen.getByTestId('proxy-close'));
+      await flush();
+      row = { ...row, status: 'disconnected' };
+      await flush(5000);
+      expect(screen.getByTestId('proxy-session-expired-overlay')).toHaveTextContent('You closed this session');
+      expect(failure()).toBeNull();
+      expect(frame()).toBeNull();
+      expect(document.body.textContent).not.toContain('target_');
+    });
+
+    it('a code on a failed session is not shown as text', async () => {
+      row = { ...row, status: 'failed', errorMessage: 'target_timeout' };
+      await open();
+      expect(screen.getByTestId('proxy-open-error')).toHaveTextContent('Tunnel failed to open');
+      expect(document.body.textContent).not.toContain('target_');
+      expect(failure()).toBeNull();
+    });
+  });
+});

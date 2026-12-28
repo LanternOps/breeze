@@ -12,6 +12,8 @@ import { useStableT } from '@/lib/i18n/useStableT';
 import { showToast } from '../shared/Toast';
 import { runAction, ActionError } from '@/lib/runAction';
 import { ErrorState, StateRegion } from '../shared/states';
+import { ProxyTargetError } from './ProxyTargetError';
+import { isProxyTargetCode, targetOnPort, type ProxyTargetCode } from './proxyTargetCodes';
 import {
   HOST_MODE_SANDBOX,
   PATH_MODE_SANDBOX,
@@ -60,6 +62,11 @@ const IDLE_EXPIRY_SECONDS = 330;
 // `{ type, tunnelId, reason: 'cookie' | 'storage' }`.
 const COOKIE_BLOCKED_MESSAGE_TYPE = 'breeze-tunnel-cookie-blocked';
 type CookieBlockedReason = 'cookie' | 'storage';
+
+// After "Try again" the row keeps the old code until the device was asked, and
+// the frame's load says that it was. Longer than the API waits for the agent
+// (25 s), for a frame that never reports a load.
+const ATTEMPT_SETTLED_AFTER_MS = 40_000;
 
 /**
  * Network Proxy page. Renders the proxied device's web UI in an iframe. The
@@ -119,10 +126,31 @@ export default function ProxyTunnelPage({ tunnelId, target, assetId }: Props) {
   // runs the row has ended, and Close is disabled.)
   const closeIntentRef = useRef(false);
 
+  // What the device did when its page was asked for, while the session is open.
+  const [targetCode, setTargetCode] = useState<ProxyTargetCode | null>(null);
+  const targetCodeRef = useRef<ProxyTargetCode | null>(null);
+  const showTargetCode = useCallback((code: ProxyTargetCode | null) => {
+    targetCodeRef.current = code;
+    setTargetCode(code);
+  }, []);
+  // The device is asked again after a failure, with no outcome yet.
+  const [askingAgain, setAskingAgain] = useState(false);
+  // A poll speaks for the attempt it was started in, once that attempt has an
+  // outcome (`loadsLeft` 0), and never over a poll that was started after it.
+  const attemptRef = useRef({ loadsLeft: 0 });
+  const attemptTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const pollOrderRef = useRef({ started: 0, applied: 0 });
+  // The device answered a page outside this frame: load it here too. A ref,
+  // because the ticket is minted by a callback further down.
+  const reloadFrameRef = useRef<() => void>(() => {});
+
   // Poll GET /tunnels/:id — authoritative for both a server-side
   // failure/teardown AND honest idle detection (server-computed `idleSeconds`,
   // never diffed against the browser's own clock).
   const pollStatus = useCallback(async () => {
+    const order = ++pollOrderRef.current.started;
+    const attempt = attemptRef.current;
+    const settled = attempt.loadsLeft === 0;
     try {
       const res = await fetchWithAuth(`/tunnels/${tunnelId}`);
       if (res.ok) {
@@ -145,6 +173,14 @@ export default function ProxyTunnelPage({ tunnelId, target, assetId }: Props) {
           // An ended tunnel stays ended: a slower answer from before must not revive it.
           const next = data.status === 'active' ? 'active' : 'connecting';
           setStatus((s) => (s === 'failed' || s === 'disconnected' ? s : next));
+          if (settled && attempt === attemptRef.current && order > pollOrderRef.current.applied) {
+            pollOrderRef.current.applied = order;
+            const code = isProxyTargetCode(data.errorMessage) ? data.errorMessage : null;
+            const answeredElsewhere = targetCodeRef.current !== null && code === null;
+            setAskingAgain(false);
+            showTargetCode(code);
+            if (answeredElsewhere) reloadFrameRef.current();
+          }
         }
       } else if (res.status !== 401) {
         setStatusUnread(true);
@@ -152,7 +188,24 @@ export default function ProxyTunnelPage({ tunnelId, target, assetId }: Props) {
     } catch {
       setStatusUnread(true);
     }
-  }, [tunnelId]);
+  }, [tunnelId, showTargetCode]);
+
+  // Ask the device again: from here no earlier poll says anything about it.
+  // Host mode loads its own entry page first, then the device's.
+  const startAttempt = useCallback((loadsLeft: number) => {
+    clearTimeout(attemptTimerRef.current);
+    const attempt = { loadsLeft };
+    attemptRef.current = attempt;
+    if (loadsLeft > 0) {
+      attemptTimerRef.current = setTimeout(() => { attempt.loadsLeft = 0; }, ATTEMPT_SETTLED_AFTER_MS);
+    }
+  }, []);
+  useEffect(() => () => clearTimeout(attemptTimerRef.current), []);
+  const handleFrameLoad = useCallback(() => {
+    const attempt = attemptRef.current;
+    if (attempt.loadsLeft > 0) attempt.loadsLeft -= 1;
+    void pollStatus();
+  }, [pollStatus]);
 
   useEffect(() => {
     pollStatus();
@@ -204,17 +257,23 @@ export default function ProxyTunnelPage({ tunnelId, target, assetId }: Props) {
   // Mints (or re-mints) the one-time http-ticket and points the iframe at the
   // validated server URL. Reused by the initial mount AND the idle-reconnect
   // branch below.
-  const mintTicket = useCallback(async (): Promise<boolean> => {
+  const mintTicket = useCallback(async (): Promise<ProxyTarget | null> => {
     try {
       const next = await requestTarget('frame');
       setBlockedReason(null);
       setProxyTarget(next);
-      return true;
+      return next;
     } catch (err) {
       setError(err instanceof Error ? err.message : stableT('proxyTunnelPage.errors.prepareConnection'));
-      return false;
+      return null;
     }
   }, [requestTarget, stableT]);
+
+  reloadFrameRef.current = () => {
+    // The shown ticket was used up by the frame that failed.
+    setProxyTarget(null);
+    void mintTicket();
+  };
 
   // The iframe's ticket was consumed by the iframe, so the new tab mints its
   // own. The tab is opened synchronously inside the click (an `await` first
@@ -255,6 +314,9 @@ export default function ProxyTunnelPage({ tunnelId, target, assetId }: Props) {
       if (msg.type !== COOKIE_BLOCKED_MESSAGE_TYPE) return;
       if (typeof msg.tunnelId !== 'string' || msg.tunnelId.toLowerCase() !== expectedTunnelId) return;
       setBlockedReason(msg.reason === 'storage' ? 'storage' : 'cookie');
+      // This frame never asks the device, so no code on the row is about it.
+      clearTimeout(attemptTimerRef.current);
+      attemptRef.current = { loadsLeft: Infinity };
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
@@ -269,7 +331,9 @@ export default function ProxyTunnelPage({ tunnelId, target, assetId }: Props) {
   // TLS self-signed retry (which forces `skipTlsVerify:true` regardless of
   // the row's original value). `target`/`asset` query params are carried
   // forward so Back keeps working on the new page.
-  const openNewTunnel = useCallback(async (forceSkipTlsVerify?: boolean, isCancelled?: () => boolean) => {
+  // `port` opens the other web port of the same host instead, with its usual
+  // scheme and with certificate checks on.
+  const openNewTunnel = useCallback(async (forceSkipTlsVerify?: boolean, isCancelled?: () => boolean, port?: 80 | 443) => {
     if (!sessionFields) throw statusError(t('proxyTunnelPage.errors.tunnelFailed'));
     const res = await fetchFromAgentOwner('/tunnels', {
       method: 'POST',
@@ -277,9 +341,9 @@ export default function ProxyTunnelPage({ tunnelId, target, assetId }: Props) {
         deviceId: sessionFields.deviceId,
         type: 'proxy',
         targetHost: sessionFields.targetHost,
-        targetPort: sessionFields.targetPort,
-        scheme: sessionFields.scheme ?? undefined,
-        skipTlsVerify: forceSkipTlsVerify ?? sessionFields.skipTlsVerify,
+        targetPort: port ?? sessionFields.targetPort,
+        scheme: port ? (port === 443 ? 'https' : 'http') : sessionFields.scheme ?? undefined,
+        skipTlsVerify: port ? false : forceSkipTlsVerify ?? sessionFields.skipTlsVerify,
       }),
     });
     if (!res.ok) {
@@ -295,18 +359,19 @@ export default function ProxyTunnelPage({ tunnelId, target, assetId }: Props) {
       return;
     }
     const params = new URLSearchParams();
-    if (target) params.set('target', target);
+    const newTarget = port ? targetOnPort(target, sessionFields.targetHost, sessionFields.targetPort, port) : target;
+    if (newTarget) params.set('target', newTarget);
     if (assetId) params.set('asset', assetId);
     const qs = params.toString();
     window.location.href = `/remote/proxy/${newSession.id}${qs ? `?${qs}` : ''}`;
   }, [sessionFields, target, assetId, t]);
 
-  const createTunnelAndNavigate = useCallback(async (forceSkipTlsVerify?: boolean) => {
+  const createTunnelAndNavigate = useCallback(async (forceSkipTlsVerify?: boolean, port?: 80 | 443) => {
     if (!sessionFields) return;
     setReconnecting(true);
     setReconnectError(null);
     try {
-      await openNewTunnel(forceSkipTlsVerify);
+      await openNewTunnel(forceSkipTlsVerify, undefined, port);
     } catch (err) {
       setReconnecting(false);
       setReconnectError(err instanceof Error ? err.message : t('proxyTunnelPage.errors.tunnelFailed'));
@@ -343,14 +408,18 @@ export default function ProxyTunnelPage({ tunnelId, target, assetId }: Props) {
     };
   }, []);
 
-  // Idle-but-connectable branch: re-mint a ticket and reload the iframe in
-  // place — no new tunnel row.
+  // Idle-but-connectable branch, and "Try again" after the device did not serve
+  // its page: re-mint a ticket and reload the iframe in place — no new tunnel row.
   const handleReconnectIdle = useCallback(async () => {
     setReconnecting(true);
     setReconnectError(null);
-    const ok = await mintTicket();
+    startAttempt(1);
+    const minted = await mintTicket();
     setReconnecting(false);
-    if (ok) {
+    startAttempt(minted === null ? 0 : minted.mode === 'host' ? 2 : 1);
+    if (minted) {
+      setAskingAgain(targetCodeRef.current !== null);
+      showTargetCode(null);
       setIdleSeconds(0);
       // A successful re-mint means the row is genuinely connectable again —
       // clear whatever error/errorCode a prior poll had recorded so the
@@ -358,10 +427,14 @@ export default function ProxyTunnelPage({ tunnelId, target, assetId }: Props) {
       setError(null);
       setErrorCode(null);
     }
-  }, [mintTicket]);
+  }, [mintTicket, startAttempt, showTargetCode]);
 
   const handleReconnectTerminal = useCallback(() => {
     void createTunnelAndNavigate();
+  }, [createTunnelAndNavigate]);
+
+  const handleTryPort = useCallback((port: 80 | 443) => {
+    void createTunnelAndNavigate(undefined, port);
   }, [createTunnelAndNavigate]);
 
   const handleReconnectSelfSigned = useCallback(() => {
@@ -402,20 +475,27 @@ export default function ProxyTunnelPage({ tunnelId, target, assetId }: Props) {
   const showExpiredOverlay = status === 'disconnected' || (status !== 'failed' && isIdleExpired);
   const overlay = movedRestarting ? 'agentMoved' : closedByUser ? 'closedByUser' : 'sessionExpired';
   const isUnread = statusUnread && !isTerminal;
+  // One state at a time, in this order: untrusted certificate, a tunnel or a
+  // ticket that failed, the overlay (moved, closed, expired), what the device
+  // did, the device page. A failed page is not put back behind the overlay:
+  // its ticket is used up.
+  const showTargetError = targetCode !== null && !isTerminal && !error && !showExpiredOverlay;
+  // "Connected" would be about the session; the person asked for the page.
+  const shownStatus = askingAgain && status === 'active' ? 'connecting' : status;
 
   const statusColor = isUnread ? 'text-amber-500' : {
     connecting: 'text-amber-500',
     active: 'text-green-500',
     disconnected: 'text-gray-500',
     failed: 'text-red-500',
-  }[status];
+  }[shownStatus];
 
   const statusLabel = isUnread ? t('proxyTunnelPage.status.unread') : {
     connecting: t('proxyTunnelPage.status.connecting'),
     active: t('proxyTunnelPage.status.connected'),
     disconnected: t('proxyTunnelPage.status.disconnected'),
     failed: t('proxyTunnelPage.status.failed'),
-  }[status];
+  }[shownStatus];
 
   const backHref = assetId ? `/devices/network/${assetId}` : '/remote';
 
@@ -445,8 +525,9 @@ export default function ProxyTunnelPage({ tunnelId, target, assetId }: Props) {
               actually terminal or idle-expired — the overlay below is the source
               of truth in that case, so the badge steps aside for it. Likewise
               for the cookie/storage-blocked notice: the iframe "loaded" (the
-              bootstrap page), but the embedded session cannot work. */}
-          {!showExpiredOverlay && !blockedReason && (
+              bootstrap page), but the embedded session cannot work. And for a
+              page the device did not serve, which says so itself. */}
+          {!showExpiredOverlay && !blockedReason && !showTargetError && (
             <span data-testid="proxy-status" className={`shrink-0 text-xs font-medium ${statusColor}`}>{statusLabel}</span>
           )}
         </div>
@@ -550,6 +631,18 @@ export default function ProxyTunnelPage({ tunnelId, target, assetId }: Props) {
               </div>
             </div>
           </div>
+        ) : targetCode ? (
+          showTargetError && (
+            <ProxyTargetError
+              code={targetCode}
+              bridgeDeviceId={sessionFields?.deviceId ?? null}
+              port={sessionFields?.targetPort ?? 0}
+              busy={reconnecting}
+              actionError={reconnectError}
+              onRetry={() => void handleReconnectIdle()}
+              onTryPort={handleTryPort}
+            />
+          )
         ) : proxyTarget ? (
           <iframe
             ref={frameRef}
@@ -567,7 +660,7 @@ export default function ProxyTunnelPage({ tunnelId, target, assetId }: Props) {
             // depth with the server-set sandbox CSP).
             sandbox={proxyTarget.mode === 'host' ? HOST_MODE_SANDBOX : PATH_MODE_SANDBOX}
             className="h-full w-full border-0"
-            onLoad={() => void pollStatus()}
+            onLoad={handleFrameLoad}
           />
         ) : (
           <div className="flex h-full items-center justify-center p-8 text-sm text-muted-foreground">

@@ -426,6 +426,39 @@
     "closedByUser": {
       "title": "You closed this session",
       "body": "The connection to the device page has ended. Reconnect opens a new session."
+    },
+    "targetErrors": {
+      "tryHttp": "Try port 80 (HTTP)",
+      "tryHttps": "Try port 443 (HTTPS)",
+      "timeout": {
+        "title": "The device did not answer on port {{port}}",
+        "body": "The bridge computer tried to connect. The device may be off, or it may have no web page on this port.",
+        "bodyBridgeOnline": "The bridge computer {{name}} is online and tried to connect. The device may be off, or it may have no web page on this port."
+      },
+      "refused": {
+        "title": "The device refused the connection on port {{port}}",
+        "body": "The device is on the network, but nothing is listening on this port."
+      },
+      "unreachable": {
+        "title": "The bridge computer cannot reach the device",
+        "body": "There is no network route from the bridge computer to this address. Check that the address is right and that both are on networks that are connected."
+      },
+      "tlsFailed": {
+        "title": "The secure connection on port {{port}} failed",
+        "body": "The port answers, but a secure connection could not be set up. The device may use plain HTTP on this port, or only an old version of encryption."
+      },
+      "notHttp": {
+        "title": "Port {{port}} does not serve a web page",
+        "body": "The port answers, but with something other than a web page. Another service may be using it."
+      },
+      "responseTimeout": {
+        "title": "The device did not finish its answer on port {{port}}",
+        "body": "The bridge computer connected, but no complete answer came in time. The device may be busy or still starting."
+      },
+      "connectionClosed": {
+        "title": "The device closed the connection on port {{port}}",
+        "body": "The connection ended before the device sent a complete page. It may be restarting, or it may not accept this kind of connection."
+      }
     }
   },
   "registryEditor": {

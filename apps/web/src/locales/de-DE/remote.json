@@ -426,6 +426,39 @@
     "closedByUser": {
       "title": "Sie haben diese Sitzung geschlossen",
       "body": "Die Verbindung zur Geräteseite ist beendet. „Wieder verbinden“ öffnet eine neue Sitzung."
+    },
+    "targetErrors": {
+      "tryHttp": "Port 80 (HTTP) versuchen",
+      "tryHttps": "Port 443 (HTTPS) versuchen",
+      "timeout": {
+        "title": "Das Gerät hat auf Port {{port}} nicht geantwortet",
+        "body": "Der Brückencomputer hat versucht, eine Verbindung herzustellen. Das Gerät ist möglicherweise ausgeschaltet oder hat auf diesem Port keine Webseite.",
+        "bodyBridgeOnline": "Der Brückencomputer {{name}} ist online und hat versucht, eine Verbindung herzustellen. Das Gerät ist möglicherweise ausgeschaltet oder hat auf diesem Port keine Webseite."
+      },
+      "refused": {
+        "title": "Das Gerät hat die Verbindung auf Port {{port}} abgelehnt",
+        "body": "Das Gerät ist im Netzwerk, aber auf diesem Port nimmt kein Dienst Verbindungen an."
+      },
+      "unreachable": {
+        "title": "Der Brückencomputer kann das Gerät nicht erreichen",
+        "body": "Vom Brückencomputer führt keine Netzwerkroute zu dieser Adresse. Prüfen Sie, ob die Adresse stimmt und ob beide Netzwerke miteinander verbunden sind."
+      },
+      "tlsFailed": {
+        "title": "Die sichere Verbindung auf Port {{port}} ist fehlgeschlagen",
+        "body": "Der Port antwortet, aber eine sichere Verbindung konnte nicht aufgebaut werden. Das Gerät verwendet auf diesem Port möglicherweise unverschlüsseltes HTTP oder nur eine alte Verschlüsselungsversion."
+      },
+      "notHttp": {
+        "title": "Port {{port}} stellt keine Webseite bereit",
+        "body": "Der Port antwortet, aber nicht mit einer Webseite. Möglicherweise wird er von einem anderen Dienst verwendet."
+      },
+      "responseTimeout": {
+        "title": "Das Gerät hat seine Antwort auf Port {{port}} nicht abgeschlossen",
+        "body": "Der Brückencomputer hat eine Verbindung hergestellt, aber es kam nicht rechtzeitig eine vollständige Antwort. Das Gerät ist möglicherweise ausgelastet oder startet noch."
+      },
+      "connectionClosed": {
+        "title": "Das Gerät hat die Verbindung auf Port {{port}} geschlossen",
+        "body": "Die Verbindung endete, bevor das Gerät eine vollständige Seite gesendet hat. Möglicherweise startet es neu oder akzeptiert diese Art von Verbindung nicht."
+      }
     }
   },
   "registryEditor": {

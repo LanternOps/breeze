@@ -426,6 +426,39 @@
     "closedByUser": {
       "title": "Você fechou esta sessão",
       "body": "A conexão com a página do dispositivo foi encerrada. Reconectar abre uma nova sessão."
+    },
+    "targetErrors": {
+      "tryHttp": "Tentar a porta 80 (HTTP)",
+      "tryHttps": "Tentar a porta 443 (HTTPS)",
+      "timeout": {
+        "title": "O dispositivo não respondeu na porta {{port}}",
+        "body": "O computador ponte tentou se conectar. O dispositivo pode estar desligado ou não ter uma página web nesta porta.",
+        "bodyBridgeOnline": "O computador ponte {{name}} está online e tentou se conectar. O dispositivo pode estar desligado ou não ter uma página web nesta porta."
+      },
+      "refused": {
+        "title": "O dispositivo recusou a conexão na porta {{port}}",
+        "body": "O dispositivo está na rede, mas nenhum serviço está escutando nesta porta."
+      },
+      "unreachable": {
+        "title": "O computador ponte não consegue alcançar o dispositivo",
+        "body": "Não há uma rota de rede do computador ponte até este endereço. Verifique se o endereço está correto e se as duas redes estão conectadas."
+      },
+      "tlsFailed": {
+        "title": "A conexão segura na porta {{port}} falhou",
+        "body": "A porta responde, mas não foi possível estabelecer uma conexão segura. O dispositivo pode usar HTTP sem criptografia nesta porta ou apenas uma versão antiga de criptografia."
+      },
+      "notHttp": {
+        "title": "A porta {{port}} não oferece uma página web",
+        "body": "A porta responde, mas não com uma página web. Outro serviço pode estar usando essa porta."
+      },
+      "responseTimeout": {
+        "title": "O dispositivo não concluiu a resposta na porta {{port}}",
+        "body": "O computador ponte se conectou, mas nenhuma resposta completa chegou a tempo. O dispositivo pode estar ocupado ou ainda iniciando."
+      },
+      "connectionClosed": {
+        "title": "O dispositivo encerrou a conexão na porta {{port}}",
+        "body": "A conexão terminou antes que o dispositivo enviasse uma página completa. Ele pode estar reiniciando ou não aceitar esse tipo de conexão."
+      }
     }
   },
   "registryEditor": {

@@ -426,6 +426,39 @@
     "closedByUser": {
       "title": "Usted cerró esta sesión",
       "body": "La conexión con la página del dispositivo ha finalizado. Reconectar abre una nueva sesión."
+    },
+    "targetErrors": {
+      "tryHttp": "Probar el puerto 80 (HTTP)",
+      "tryHttps": "Probar el puerto 443 (HTTPS)",
+      "timeout": {
+        "title": "El dispositivo no respondió en el puerto {{port}}",
+        "body": "El equipo puente intentó conectarse. Es posible que el dispositivo esté apagado o que no tenga una página web en este puerto.",
+        "bodyBridgeOnline": "El equipo puente {{name}} está en línea e intentó conectarse. Es posible que el dispositivo esté apagado o que no tenga una página web en este puerto."
+      },
+      "refused": {
+        "title": "El dispositivo rechazó la conexión en el puerto {{port}}",
+        "body": "El dispositivo está en la red, pero ningún servicio escucha en este puerto."
+      },
+      "unreachable": {
+        "title": "El equipo puente no puede llegar al dispositivo",
+        "body": "No hay una ruta de red desde el equipo puente hasta esta dirección. Compruebe que la dirección sea correcta y que ambas redes estén conectadas entre sí."
+      },
+      "tlsFailed": {
+        "title": "Falló la conexión segura en el puerto {{port}}",
+        "body": "El puerto responde, pero no se pudo establecer una conexión segura. Es posible que el dispositivo use HTTP sin cifrar en este puerto o solo una versión antigua de cifrado."
+      },
+      "notHttp": {
+        "title": "El puerto {{port}} no ofrece una página web",
+        "body": "El puerto responde, pero no con una página web. Es posible que lo use otro servicio."
+      },
+      "responseTimeout": {
+        "title": "El dispositivo no terminó su respuesta en el puerto {{port}}",
+        "body": "El equipo puente se conectó, pero no llegó una respuesta completa a tiempo. Es posible que el dispositivo esté ocupado o que todavía se esté iniciando."
+      },
+      "connectionClosed": {
+        "title": "El dispositivo cerró la conexión en el puerto {{port}}",
+        "body": "La conexión terminó antes de que el dispositivo enviara una página completa. Es posible que se esté reiniciando o que no acepte este tipo de conexión."
+      }
     }
   },
   "registryEditor": {

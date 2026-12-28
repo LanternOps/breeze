@@ -426,6 +426,39 @@
     "closedByUser": {
       "title": "Vous avez fermé cette session",
       "body": "La connexion à la page de l’appareil est terminée. « Reconnecter » ouvre une nouvelle session."
+    },
+    "targetErrors": {
+      "tryHttp": "Essayer le port 80 (HTTP)",
+      "tryHttps": "Essayer le port 443 (HTTPS)",
+      "timeout": {
+        "title": "L’appareil n’a pas répondu sur le port {{port}}",
+        "body": "L’ordinateur relais a essayé de se connecter. L’appareil est peut-être éteint ou n’a pas de page web sur ce port.",
+        "bodyBridgeOnline": "L’ordinateur relais {{name}} est en ligne et a essayé de se connecter. L’appareil est peut-être éteint ou n’a pas de page web sur ce port."
+      },
+      "refused": {
+        "title": "L’appareil a refusé la connexion sur le port {{port}}",
+        "body": "L’appareil est sur le réseau, mais aucun service n’écoute sur ce port."
+      },
+      "unreachable": {
+        "title": "L’ordinateur relais ne peut pas joindre l’appareil",
+        "body": "Aucune route réseau ne mène de l’ordinateur relais à cette adresse. Vérifiez que l’adresse est correcte et que les deux réseaux sont reliés."
+      },
+      "tlsFailed": {
+        "title": "La connexion sécurisée sur le port {{port}} a échoué",
+        "body": "Le port répond, mais une connexion sécurisée n’a pas pu être établie. L’appareil utilise peut-être HTTP sans chiffrement sur ce port, ou seulement une ancienne version de chiffrement."
+      },
+      "notHttp": {
+        "title": "Le port {{port}} ne propose pas de page web",
+        "body": "Le port répond, mais pas avec une page web. Un autre service l’utilise peut-être."
+      },
+      "responseTimeout": {
+        "title": "L’appareil n’a pas terminé sa réponse sur le port {{port}}",
+        "body": "L’ordinateur relais s’est connecté, mais aucune réponse complète n’est arrivée à temps. L’appareil est peut-être occupé ou encore en cours de démarrage."
+      },
+      "connectionClosed": {
+        "title": "L’appareil a fermé la connexion sur le port {{port}}",
+        "body": "La connexion s’est terminée avant que l’appareil envoie une page complète. Il est peut-être en train de redémarrer ou n’accepte pas ce type de connexion."
+      }
     }
   },
   "registryEditor": {
