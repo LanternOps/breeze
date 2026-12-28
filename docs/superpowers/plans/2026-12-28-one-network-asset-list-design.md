@@ -1,3 +1,7 @@
+---
+tracking_issue: LanternOps/breeze#15691
+---
+
 # One List of Network Assets, for All Organizations — Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: use superpowers:subagent-driven-development (recommended) or
