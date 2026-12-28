@@ -122,8 +122,7 @@
       "create_alert": "Uyarı oluştur"
     },
     "notify": {
-      "channel": "Kanal: {{channel}}",
-      "openDelivery": "Teslimat ayarlarını aç"
+      "channel": "Kanal: {{channel}}"
     },
     "http": {
       "request": "{{method}} {{origin}}",

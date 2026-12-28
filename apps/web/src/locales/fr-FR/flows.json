@@ -122,8 +122,7 @@
       "create_alert": "Déclencher une alerte"
     },
     "notify": {
-      "channel": "Canal : {{channel}}",
-      "openDelivery": "Ouvrir les paramètres de livraison"
+      "channel": "Canal : {{channel}}"
     },
     "http": {
       "request": "{{method}} {{origin}}",

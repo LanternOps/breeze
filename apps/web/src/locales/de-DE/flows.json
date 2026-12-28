@@ -122,8 +122,7 @@
       "create_alert": "Warnung auslösen"
     },
     "notify": {
-      "channel": "Kanal: {{channel}}",
-      "openDelivery": "Zustellungseinstellungen öffnen"
+      "channel": "Kanal: {{channel}}"
     },
     "http": {
       "request": "{{method}} {{origin}}",

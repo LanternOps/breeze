@@ -46,6 +46,11 @@
       "everyMinute": "cada minuto",
       "everyNMinutes": "Cada {{count}} minutos",
       "everyHourAtMinute": "Cada hora al minuto {{minute}}",
+      "everyDayAt": "Todos los días a las {{times}}",
+      "onWeekdays": "Cada {{days}} a las {{times}}",
+      "onMonthDay": "El día {{day}} de cada mes a las {{times}}",
+      "onMonthDays": "Los días {{days}} de cada mes a las {{times}}",
+      "exceptShortMonths": "{{schedule}}, salvo en los meses que no tienen ese día",
       "timezone": "Zona horaria: {{timezone}}",
       "quickPresets": "Preajustes rápidos:",
       "presets": {

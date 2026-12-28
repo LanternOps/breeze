@@ -183,7 +183,7 @@ describe('FlowStepList names instead of ids', () => {
     expect(screen.getByTitle(SCRIPT_ID)).toBeTruthy();
   });
 
-  it('links the script that the viewer can read and the page of the channels, and leaves the others as text', async () => {
+  it('links the script and the channel that the viewer can read, and leaves the others as text', async () => {
     lists();
     const other = '99999999-2222-4222-8222-222222222222';
     render(
@@ -200,10 +200,11 @@ describe('FlowStepList names instead of ids', () => {
     expect(script).toHaveAttribute('href', `/scripts/${SCRIPT_ID}`);
     expect(script.textContent).toBe('Clear temp files');
     const channel = await screen.findByTestId('notificationChannel-record-link');
-    expect(channel).toHaveAttribute('href', '/alerts/delivery');
-    // The page lists channels; it has no address for this one, so the link does not carry its name.
-    expect(channel.textContent).toBe('Open delivery settings');
+    expect(channel).toHaveAttribute('href', `/alerts/delivery#channel=${CHANNEL_ID}`);
+    // The delivery page opens the form of the channel that this address names (`useRecordForm('channel')`).
+    expect(channel.textContent).toBe('Ops Slack');
     expect(screen.getByTestId('flow-step-builtin-tell').textContent).toContain('Channel: Ops Slack');
+    expect(screen.queryByText('Open delivery settings')).toBeNull();
     expect(screen.getAllByTestId('script-record-link')).toHaveLength(1);
     expect(screen.getByTestId('flow-step-builtin-gone').textContent).toContain('A script that was deleted or that you cannot see');
   });

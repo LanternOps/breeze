@@ -46,6 +46,11 @@
       "everyMinute": "Her dakika",
       "everyNMinutes": "Her {{count}} dakikada bir",
       "everyHourAtMinute": "Her saat, dakika {{minute}}",
+      "everyDayAt": "Her gün, saat {{times}}",
+      "onWeekdays": "Her {{days}}, saat {{times}}",
+      "onMonthDay": "Her ayın {{day}}. günü, saat {{times}}",
+      "onMonthDays": "Her ayın şu günleri: {{days}}, saat {{times}}",
+      "exceptShortMonths": "{{schedule}} (o günün olmadığı aylar hariç)",
       "timezone": "Saat dilimi: {{timezone}}",
       "quickPresets": "Hızlı ön ayarlar:",
       "presets": {

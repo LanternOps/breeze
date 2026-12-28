@@ -113,17 +113,18 @@ function BuiltinStepSummary({ stepId, tool, input, names }: { stepId: string; to
   const fields = topLevelFields(data.output);
   // Known only when the server listed the channel to this viewer.
   const channelName = names.channels.get(String(data.channelId));
+  const [channelBefore, channelAfter] = t('step.notify.channel', { channel: SLOT }).split(SLOT);
   return (
     <div className="mt-2 space-y-0.5 text-xs" data-testid={`flow-step-builtin-${stepId}`}>
       <div className="font-medium">{t(/* i18n-dynamic */ `step.builtin.${tool}`)}</div>
       {tool === 'notify' && typeof data.channelId === 'string' && (
         <div className="font-mono" title={data.channelId}>
-          {t('step.notify.channel', { channel: channelName ?? data.channelId })}
-          {/* The page of all channels: it has no address for one, so the link does not promise it. */}
-          {channelName !== undefined && (
+          {channelName === undefined ? t('step.notify.channel', { channel: data.channelId }) : (
             <>
-              {' '}
-              <EntityLink kind="notificationChannel" id={data.channelId} name={t('step.notify.openDelivery')} tone="muted" />
+              {channelBefore}
+              {/* The address that opens this channel on the page of all channels. */}
+              <EntityLink kind="notificationChannel" id={data.channelId} hash={`channel=${encodeURIComponent(data.channelId)}`} name={channelName} />
+              {channelAfter}
             </>
           )}
         </div>
