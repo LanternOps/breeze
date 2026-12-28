@@ -111,6 +111,15 @@ describe('OrganizationsBoardPage — Archived filter', () => {
     expect(ids).toEqual([`org-board-action-openRecord-${ARCHIVED_ORG.id}`, `org-board-action-restore-${ARCHIVED_ORG.id}`]);
   });
 
+  it('a click on an archived row opens its record', async () => {
+    mockBoardApi(fetchMock, { archivedOrgs: [ARCHIVED_ORG] });
+    render(<OrganizationsBoardPage />);
+    await settle();
+    await openArchived();
+    fireEvent.click(desktop().getByTestId(`org-board-table-row-${ARCHIVED_ORG.id}`));
+    expect(navigateTo).toHaveBeenCalledExactlyOnceWith(`/organizations/${ARCHIVED_ORG.id}`);
+  });
+
   it('forwards the search term server-side and narrows the rows', async () => {
     mockBoardApi(fetchMock, { archivedOrgs: [ARCHIVED_ORG, { ...DRAINING_ORG, name: 'Zeta Archived', status: 'archived' }] });
     render(<OrganizationsBoardPage />);

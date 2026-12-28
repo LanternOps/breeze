@@ -364,7 +364,8 @@ export default function OrganizationsBoardPage() {
   const openRow = (event: MouseEvent<HTMLElement>) => {
     const target = event.target as Element;
     const id = target.closest(CONTROL) ? null : target.closest('[data-focus-row]')?.getAttribute('data-focus-row');
-    if (id) void navigateTo(`/organizations/${id}`);
+    const row = listedRows.find(({ org }) => org.id === id);
+    if (row) void navigateTo(`/organizations/${row.org.id}`);
   };
 
   // ---- Row actions ----
