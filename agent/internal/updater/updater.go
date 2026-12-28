@@ -1971,7 +1971,7 @@ func (u *Updater) downloadFromURL(rawURL string) (string, error) {
 
 	// TempDir (when set) keeps the artifact inside a caller-owned private
 	// directory; "" is the OS temp dir, as before.
-	tempFile, err := os.CreateTemp(u.config.TempDir, "breeze-agent-dev-*")
+	tempFile, err := os.CreateTemp(u.config.TempDir, downloadTempPattern)
 	if err != nil {
 		return "", err
 	}

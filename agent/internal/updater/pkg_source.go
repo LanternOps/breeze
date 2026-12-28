@@ -107,7 +107,7 @@ func (u *Updater) downloadPkgFrom(rawURL string) (string, error) {
 		return "", fmt.Errorf("pkg download failed with status %d", resp.StatusCode)
 	}
 
-	f, err := os.CreateTemp("", "breeze-agent-*.pkg")
+	f, err := os.CreateTemp("", pkgTempPattern)
 	if err != nil {
 		return "", fmt.Errorf("failed to create temp pkg file: %w", err)
 	}
