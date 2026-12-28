@@ -139,7 +139,8 @@ type AppliesTo = ReturnType<typeof parseAppliesTo>;
 // or malformed summary is unknown: an em dash, never "Not applied". The device
 // count follows when the page's reach read answered (#12467), and says that it is
 // unknown when that read failed.
-function AppliesToCell({ summary, reach, reachFailed }: { summary: AppliesTo; reach?: ConfigPolicyReach; reachFailed: boolean }) {
+// `policyOrgId`: an organization's policy applies to groups of that organization only.
+function AppliesToCell({ policyOrgId, summary, reach, reachFailed }: { policyOrgId: string | null; summary: AppliesTo; reach?: ConfigPolicyReach; reachFailed: boolean }) {
   const unknownCount = !reach && reachFailed && (
     <span className="text-xs" data-testid="config-policy-applies-to-reach-unknown">
       <MissingValue reason="unknown" hint={i18n.t("policies:configurationPolicies.configPolicyList.deviceCountsFailed")} />
@@ -168,7 +169,7 @@ function AppliesToCell({ summary, reach, reachFailed }: { summary: AppliesTo; re
             key={target.key}
             className="inline-flex items-center gap-1 rounded-full border bg-muted/50 px-2 py-0.5 text-xs text-foreground"
           >
-            <TargetLink level={target.level} id={target.targetId} name={target.text} />
+            <TargetLink level={target.level} id={target.targetId} name={target.text} orgId={policyOrgId ?? undefined} />
           </span>
         ))}
         {more > 0 && (
@@ -545,7 +546,7 @@ export default function ConfigPolicyList({
                     </a>
                   </td>
                   <td className="px-4 py-3" data-testid="config-policy-applies-to-cell">
-                    <AppliesToCell summary={appliesTo} reach={reachById[policy.id]} reachFailed={reachError !== null} />
+                    <AppliesToCell policyOrgId={policy.orgId} summary={appliesTo} reach={reachById[policy.id]} reachFailed={reachError !== null} />
                   </td>
                   <td className="px-4 py-3">
                     <div className="flex flex-wrap items-center gap-1.5">

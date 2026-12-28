@@ -2466,6 +2466,8 @@
       "confirm": "Activar"
     },
     "baselineCount": "líneas base {{count}}",
+    "shownOfTotal": "{{shown}} de {{total}} líneas base",
+    "hiddenByFilter": "“{{name}}” no aparece en la lista: la búsqueda o un filtro lo excluye.",
     "baselineCount_one": "línea base {{count}}",
     "baselineCount_other": "líneas base {{count}}",
     "table": {

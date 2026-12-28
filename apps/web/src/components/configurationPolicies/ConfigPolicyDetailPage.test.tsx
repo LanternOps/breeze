@@ -902,6 +902,23 @@ describe('ConfigPolicyDetailPage — unsaved-changes guard (#12469)', () => {
     expect(e.defaultPrevented).toBe(true);
   });
 
+  it('cancelling the activation drawer throws its targets away: leaving asks nothing any more', async () => {
+    mockPolicy({ orgId: 'org-1', partnerId: null }, [], { status: 'inactive', appliesTo: { assignmentCount: 0, allOrganizations: false, targets: [], childPolicyCount: 0 } });
+    render(<ConfigPolicyDetailPage policyId="pol-1" />);
+    await screen.findByRole('heading', { name: 'Test Policy' });
+    fireEvent.click(screen.getByTestId('config-policy-activate'));
+    fireEvent.click(await screen.findByTestId('stub-change-targets'));
+    const leaves = () => {
+      const e = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(e);
+      return !e.defaultPrevented;
+    };
+    expect(leaves()).toBe(false);
+    fireEvent.click(screen.getByTestId('config-policy-applies-to-drawer-close'));
+    await waitFor(() => expect(screen.queryByTestId('stub-change-targets')).toBeNull());
+    expect(leaves()).toBe(true);
+  });
+
   it('unsaved details also guard leaving the page', async () => {
     mockPolicy({ orgId: 'org-1', partnerId: null });
     render(<ConfigPolicyDetailPage policyId="pol-1" />);

@@ -2466,6 +2466,8 @@
       "confirm": "Attiva"
     },
     "baselineCount": "{{count}} baseline",
+    "shownOfTotal": "{{shown}} di {{total}} baseline",
+    "hiddenByFilter": "“{{name}}” non è nell’elenco: la ricerca o un filtro lo esclude.",
     "baselineCount_one": "{{count}} baseline",
     "baselineCount_other": "{{count}} baseline",
     "table": {

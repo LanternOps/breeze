@@ -16,6 +16,8 @@ type TargetRowProps = {
   row: DraftRow;
   /** The target's name; null for a partner row (All organizations) or a name that could not be read. */
   name: string | null;
+  /** The target's organization: null for a group of all organizations, undefined while it is not known. */
+  orgId?: string | null;
   onEdit: (patch: RowEdits) => void;
   onRemove: () => void;
   onRestore: () => void;
@@ -34,7 +36,7 @@ function rowState(row: DraftRow): RowState {
   return row.edits ? 'changed' : 'unchanged';
 }
 
-export default function TargetRow({ row, name, onEdit, onRemove, onRestore, problem, preview, disabled = false }: TargetRowProps) {
+export default function TargetRow({ row, name, orgId, onEdit, onRemove, onRestore, problem, preview, disabled = false }: TargetRowProps) {
   const { t } = useTranslation('policies');
   const values = effectiveRow(row);
   const state = rowState(row);
@@ -68,7 +70,7 @@ export default function TargetRow({ row, name, onEdit, onRemove, onRestore, prob
               </span>
             )}
             <span className={cn('break-words text-sm font-medium', state === 'removed' && 'text-muted-foreground line-through')}>
-              {name === null ? label : <TargetLink level={values.level} id={values.targetId} name={name} />}
+              {name === null ? label : <TargetLink level={values.level} id={values.targetId} name={name} orgId={orgId} />}
             </span>
             {state === 'added' && (
               <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
