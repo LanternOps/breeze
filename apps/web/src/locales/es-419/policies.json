@@ -2385,7 +2385,8 @@
       "windowTargetNote": "La implementación se dirige a los dispositivos elegidos en este asistente; de la ventana solo se usan los horarios.",
       "organization": "Organización",
       "allTargetsBelongToThisOrganization": "Todos los objetivos seleccionados pertenecen a esta organización.",
-      "allOrgsSelectOrganization": "Está viendo todas las organizaciones. Elija una organización en el selector de organizaciones para dirigir esta implementación.",
+      "allOrgsSelectOrganization": "Una implementación se dirige a una sola organización. Elíjala antes de seleccionar el software y los dispositivos. La parte superior de la página también cambia a ella.",
+      "continueWithOrganization": "Continuar",
       "selectDevicesForDeployment": "Seleccione dispositivos para la implementación.",
       "tipGroupsInAdvanced": "Consejo: para implementar en un grupo, elija Avanzado.",
       "chosen": {

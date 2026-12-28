@@ -2385,7 +2385,8 @@
       "windowTargetNote": "Die Bereitstellung geht an die in diesem Assistenten ausgewählten Geräte; vom Wartungsfenster werden nur die Zeiten verwendet.",
       "organization": "Organisation",
       "allTargetsBelongToThisOrganization": "Alle ausgewählten Ziele gehören zu dieser Organisation.",
-      "allOrgsSelectOrganization": "Sie sehen alle Organisationen. Wählen Sie im Organisations-Umschalter eine Organisation aus, um diese Bereitstellung zu adressieren.",
+      "allOrgsSelectOrganization": "Eine Bereitstellung gilt für eine Organisation. Wählen Sie sie aus, bevor Sie Software und Geräte auswählen. Die Auswahl oben auf der Seite wechselt ebenfalls dorthin.",
+      "continueWithOrganization": "Weiter",
       "selectDevicesForDeployment": "Wählen Sie Geräte für die Bereitstellung aus.",
       "tipGroupsInAdvanced": "Tipp: Um an eine Gruppe bereitzustellen, wählen Sie „Erweitert“.",
       "chosen": {

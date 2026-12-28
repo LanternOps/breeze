@@ -2385,7 +2385,8 @@
       "windowTargetNote": "A implantação vai para os dispositivos escolhidos neste assistente; da janela são usados apenas os horários.",
       "organization": "Organização",
       "allTargetsBelongToThisOrganization": "Todos os alvos selecionados pertencem a esta organização.",
-      "allOrgsSelectOrganization": "Você está vendo todas as organizações. Escolha uma organização no seletor de organizações para direcionar esta implantação.",
+      "allOrgsSelectOrganization": "Uma implantação vai para uma única organização. Escolha-a antes de selecionar o software e os dispositivos. O topo da página também muda para ela.",
+      "continueWithOrganization": "Continuar",
       "selectDevicesForDeployment": "Selecione dispositivos para a implantação.",
       "tipGroupsInAdvanced": "Dica: para implantar em um grupo, escolha Avançado.",
       "chosen": {

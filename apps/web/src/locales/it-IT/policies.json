@@ -2385,7 +2385,8 @@
       "windowTargetNote": "La distribuzione è destinata ai dispositivi scelti in questa procedura guidata; della finestra vengono usati solo gli orari.",
       "organization": "Organizzazione",
       "allTargetsBelongToThisOrganization": "Tutti i target selezionati appartengono a questa organizzazione.",
-      "allOrgsSelectOrganization": "Stai visualizzando tutte le organizzazioni. Scegli un'organizzazione nel selettore delle organizzazioni per indirizzare questa distribuzione.",
+      "allOrgsSelectOrganization": "Una distribuzione riguarda una sola organizzazione. Sceglila prima di selezionare il software e i dispositivi. Anche la parte superiore della pagina passa a quella organizzazione.",
+      "continueWithOrganization": "Continua",
       "selectDevicesForDeployment": "Seleziona i dispositivi per la distribuzione.",
       "tipGroupsInAdvanced": "Suggerimento: per distribuire a un gruppo, scegli Avanzate.",
       "chosen": {

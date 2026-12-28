@@ -97,7 +97,8 @@ describe('SoftwareVersionManager', () => {
     render(<SoftwareVersionManager catalogId="cat-1" embedded />);
     await screen.findByText('v1.0.0');
     answer = FAULTS[1]![1];
-    fireEvent.click(screen.getAllByRole('checkbox').find((box) => !(box as HTMLInputElement).checked)!);
+    fireEvent.click(screen.getByRole('button', { name: 'Set as latest' }));
+    fireEvent.click(await screen.findByTestId('version-latest-confirm-submit'));
     const notice = await screen.findByTestId('software-versions-stale');
     expect(screen.getByText('v1.0.0')).toBeInTheDocument();
     answer = () => Promise.resolve(res({ data: [version('v2', '2.0.0')] }));

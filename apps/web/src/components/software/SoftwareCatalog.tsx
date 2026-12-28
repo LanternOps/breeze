@@ -1300,6 +1300,7 @@ export default function SoftwareCatalog() {
               changedPackage={changedPackage}
               onViewDeployment={handleViewDeployment}
               onViewFleetRequest={handleViewFleetRequest}
+              onOrganizationChosen={rereadLibrary}
             />
           </div>
         </Dialog>

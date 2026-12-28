@@ -57,6 +57,9 @@ import { ChosenTargets, type ChosenTarget } from "./deploymentWizard/ChosenTarge
 import { readAskedPackage } from "./deploymentWizard/readAskedPackage";
 import { readPackageOptions, totalOf, type SoftwareOption } from "./deploymentWizard/packageOptions";
 import { PACKAGE_PAGE_SIZE, usePackagePage } from "./deploymentWizard/usePackagePage";
+import OrganizationStep from "./deploymentWizard/OrganizationStep";
+import { useDeploymentsScope } from "./useDeploymentsScope";
+import { OrgLoadFailedState } from "../shared/OrgLoadFailedState";
 import { ListPager } from "../shared/list/ListPager";
 type WizardStep = "software" | "targets" | "configure" | "review";
 const defaultVersionIdOf = (item: SoftwareOption | undefined) =>
@@ -276,6 +279,8 @@ interface DeploymentWizardProps {
   onViewDeployment?: (id: string) => void;
   /** Invoked when the user opens a fleet request from its result (#13183); without a handler the wizard navigates to /software#fleet-request=<id>. */
   onViewFleetRequest?: (requestId: string) => void;
+  /** Invoked after the wizard moved the header to the organization chosen in it: the page around it was read for all of them. */
+  onOrganizationChosen?: () => void;
 }
 
 /** The 200 body of a fleet create that made nothing, or a 201 body: both carry the per-organization outcomes. */
@@ -288,14 +293,27 @@ function parseFleetResult(data: unknown): FleetCreateResult {
     organizations: body.organizations,
   };
 }
-export default function DeploymentWizard({
+/** A deployment goes to one organization: without one, and outside fleet mode, that is asked before the first step. */
+export default function DeploymentWizard({ onOrganizationChosen, ...props }: DeploymentWizardProps = {}) {
+  const { t } = useTranslation("policies");
+  const { status } = useDeploymentsScope();
+  const fleet = useFleetDeploymentMode();
+  if (!fleet.active && status === "failed") return <OrgLoadFailedState />;
+  if (!fleet.active && status === "needsOrg") {
+    return fleet.pending
+      ? <LoadingState layout="rows" label={t("software.deploymentWizard.loadingDeploymentOptions")} testId="deployment-mode-loading" />
+      : <OrganizationStep onChosen={onOrganizationChosen} />;
+  }
+  return <DeploymentWizardSteps {...props} />;
+}
+function DeploymentWizardSteps({
   initialCatalogId,
   initialCatalogName,
   changedPackage,
   initialDeviceIds,
   onViewDeployment,
   onViewFleetRequest,
-}: DeploymentWizardProps = {}) {
+}: Omit<DeploymentWizardProps, "onOrganizationChosen">) {
   useTranslation("policies");
   const steps = createSteps();
   const scheduleOptions = createScheduleOptions();
@@ -2009,15 +2027,6 @@ export default function DeploymentWizard({
           )}
         </p>
       </div>
-
-      {orgScope.scope === "all" && !fleetActive && (
-        <div
-          className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-700 dark:text-amber-400"
-          data-testid="deployment-all-orgs-notice"
-        >
-          {i18n.t("policies:software.deploymentWizard.allOrgsSelectOrganization")}
-        </div>
-      )}
 
       {error && activeStep !== "review" && (
         <div className="rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">

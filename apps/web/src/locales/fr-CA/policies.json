@@ -2385,7 +2385,8 @@
       "windowTargetNote": "Le déploiement vise les appareils choisis dans cet assistant; seules les heures de la fenêtre sont utilisées.",
       "organization": "Organisation",
       "allTargetsBelongToThisOrganization": "Toutes les cibles sélectionnées appartiennent à cette organisation.",
-      "allOrgsSelectOrganization": "Vous consultez toutes les organisations. Choisissez une organisation dans le sélecteur d'organisation pour cibler ce déploiement.",
+      "allOrgsSelectOrganization": "Un déploiement concerne une seule organisation. Choisissez-la avant de sélectionner le logiciel et les appareils. Le haut de la page passe aussi à cette organisation.",
+      "continueWithOrganization": "Continuer",
       "selectDevicesForDeployment": "Sélectionnez les appareils visés par le déploiement.",
       "tipGroupsInAdvanced": "Conseil : pour déployer vers un groupe, choisissez Avancé.",
       "chosen": {

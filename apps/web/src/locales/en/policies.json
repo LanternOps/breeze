@@ -2385,7 +2385,8 @@
       "windowTargetNote": "The deployment goes to the devices chosen in this wizard; only the times of the window are used.",
       "organization": "Organization",
       "allTargetsBelongToThisOrganization": "All selected targets belong to this organization.",
-      "allOrgsSelectOrganization": "You're viewing all organizations. Pick an organization in the organization switcher to target this deployment.",
+      "allOrgsSelectOrganization": "A deployment goes to one organization. Choose it before you pick software and devices. The top of the page moves to it as well.",
+      "continueWithOrganization": "Continue",
       "selectDevicesForDeployment": "Select devices for deployment.",
       "tipGroupsInAdvanced": "Tip: To deploy to a group, choose Advanced.",
       "chosen": {
