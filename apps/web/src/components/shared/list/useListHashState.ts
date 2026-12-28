@@ -7,6 +7,7 @@ import { replaceUrl } from '../../../lib/replaceUrl';
 import { useHashState } from '../../../lib/useHashState';
 import { translateLegacyFilterKeys, type LegacyFilterKeys } from '../filter/legacyFilterKeys';
 import type { SetListFilter } from '../filter/types';
+import { translateLegacySort, type LegacySortKeys } from './legacySortKeys';
 import { decodeListFilter, encodeListFilter, linkableFilter, unreadableValue } from './listFilterCodec';
 import { useStableFilter } from './useStableFilter';
 
@@ -43,6 +44,15 @@ export interface ListHashOptions {
   knownTabs?: readonly string[];
   /** Keys the list's links used before `filters`, each turned into conditions (`legacyFilterKeys.ts`). */
   legacyKeys?: LegacyFilterKeys;
+  /** Sort names the list's links used before `<key>.<direction>` (`legacySortKeys.ts`). */
+  legacySortKeys?: LegacySortKeys;
+  /** The page holds `filters` and `q` (`useListState`): they are not read here, and every rewrite leaves them alone. */
+  pageHoldsFilter?: boolean;
+}
+
+/** The hash in today's form: old filter keys, then an old sort. */
+function translateLegacy(hash: string, opts?: ListHashOptions): string {
+  return translateLegacySort(translateLegacyFilterKeys(hash, opts), opts);
 }
 
 const MAX_PAGE_SIZE = 200;
@@ -53,20 +63,20 @@ function keyName(name: string, opts?: ListHashOptions): string {
 }
 
 export function parseListHash(hash: string, opts?: ListHashOptions): ListHashState {
-  const { params } = parseHashGrammar(translateLegacyFilterKeys(hash, opts), opts?.knownTabs ?? []);
+  const { params } = parseHashGrammar(translateLegacy(hash, opts), opts?.knownTabs ?? []);
   const get = (name: string): string | null => {
     const v = params[keyName(name, opts)];
     return v && v.length > 0 ? v.join(',') : null;
   };
 
-  const filterRaw = get('filters') ?? '';
+  const filterRaw = (opts?.pageHoldsFilter ? null : get('filters')) ?? '';
   const filter = decodeListFilter(filterRaw);
   const unreadable = filterRaw !== '' && filter === null;
 
   const groupRaw = params[keyName('group', opts)];
   const groupIds = groupRaw ? [...groupRaw] : [];
 
-  const search = get('q') ?? '';
+  const search = (opts?.pageHoldsFilter ? null : get('q')) ?? '';
 
   let sort: ListHashState['sort'] = null;
   const sortRaw = get('sort');
@@ -113,15 +123,15 @@ export function writeListHash(
 ): string {
   const filterRaw = encodeListFilter(state.filter) || state.unreadableFilter;
   const owned: Record<string, string[] | null> = {
-    [keyName('filters', opts)]: filterRaw ? [filterRaw] : null,
+    ...(opts?.pageHoldsFilter ? {} : { [keyName('filters', opts)]: filterRaw ? [filterRaw] : null }),
     [keyName('group', opts)]: state.groupIds.length > 0 ? state.groupIds : null,
-    [keyName('q', opts)]: state.search !== '' ? [state.search] : null,
+    ...(opts?.pageHoldsFilter ? {} : { [keyName('q', opts)]: state.search !== '' ? [state.search] : null }),
     [keyName('sort', opts)]: state.sort ? [`${state.sort.key}.${state.sort.dir}`] : null,
     [keyName('page', opts)]: state.page > 1 ? [String(state.page)] : null,
     [keyName('size', opts)]: state.pageSize !== null ? [String(state.pageSize)] : null,
     [keyName('class', opts)]: state.cls ? [state.cls] : null,
   };
-  return writeHashKeys(translateLegacyFilterKeys(currentHash, opts), owned, opts?.knownTabs ?? []);
+  return writeHashKeys(translateLegacy(currentHash, opts), owned, opts?.knownTabs ?? []);
 }
 
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
@@ -131,14 +141,21 @@ export function useListHashState(opts?: ListHashOptions): {
   update(patch: Partial<ListHashState>): void;
   /** The filter alone; see `SetListFilter` for a stored one. */
   setFilter: SetListFilter;
+  /** How often the address was read (on load, Back, a link), as against changed from here. */
+  adoptions: number;
 } {
-  const [state, setState] = useHashState<ListHashState>(EMPTY_LIST_HASH_STATE, (hash) =>
-    parseListHash(hash, opts),
-  );
+  const adoptions = useRef(0);
+  const [state, setState] = useHashState<ListHashState>(EMPTY_LIST_HASH_STATE, (hash) => {
+    adoptions.current += 1;
+    return parseListHash(hash, opts);
+  });
   const prefix = opts?.hashPrefix;
   const tabs = opts?.knownTabs;
   const legacyRef = useRef(opts?.legacyKeys);
   legacyRef.current = opts?.legacyKeys;
+  const legacySortRef = useRef(opts?.legacySortKeys);
+  legacySortRef.current = opts?.legacySortKeys;
+  const pageHoldsFilter = opts?.pageHoldsFilter;
 
   // Back shows the address of the page it goes to while this list is still on
   // screen. The list writes to its own page's address only: `status` there is
@@ -150,16 +167,28 @@ export function useListHashState(opts?: ListHashOptions): {
   // A link with old keys is rewritten in place each time the hash is adopted
   // (on load, Back, an organization switch), so a copied link has one form.
   useIsomorphicLayoutEffect(() => {
-    if (typeof window === 'undefined' || !legacyRef.current || window.location.pathname !== ownPath.current) return;
+    if (typeof window === 'undefined' || window.location.pathname !== ownPath.current) return;
+    if (!legacyRef.current && !legacySortRef.current) return;
     const hash = window.location.hash;
-    const next = translateLegacyFilterKeys(hash, { hashPrefix: prefix, knownTabs: tabs, legacyKeys: legacyRef.current });
+    const next = translateLegacy(hash, {
+      hashPrefix: prefix,
+      knownTabs: tabs,
+      legacyKeys: legacyRef.current,
+      legacySortKeys: legacySortRef.current,
+    });
     if (next !== hash) replaceUrl(window.location.pathname + window.location.search + next);
   }, [state, prefix, tabs]);
 
   const update = useCallback(
     ({ stored, ...patch }: Partial<ListHashState> & { stored?: boolean }) => {
       if (typeof window === 'undefined') return;
-      const o: ListHashOptions = { hashPrefix: prefix, knownTabs: tabs, legacyKeys: legacyRef.current };
+      const o: ListHashOptions = {
+        hashPrefix: prefix,
+        knownTabs: tabs,
+        legacyKeys: legacyRef.current,
+        legacySortKeys: legacySortRef.current,
+        pageHoldsFilter,
+      };
       // The URL is the source of truth, so rapid successive updates never go stale.
       const onOwnPage = window.location.pathname === ownPath.current;
       const current = onOwnPage ? parseListHash(window.location.hash, o) : latestState.current;
@@ -184,7 +213,8 @@ export function useListHashState(opts?: ListHashOptions): {
         !same(current.groupIds, next.groupIds);
       if (resets) next.page = 1;
 
-      if (onOwnPage) {
+      // After a change of the page's own filter the address already says all of this: no second write for it.
+      if (onOwnPage && !(pageHoldsFilter && same(current, next))) {
         const newHash = writeListHash(window.location.hash, { ...next, filter: written }, o);
         if (newHash !== window.location.hash) {
           replaceUrl(window.location.pathname + window.location.search + newHash);
@@ -192,11 +222,11 @@ export function useListHashState(opts?: ListHashOptions): {
       }
       setState(next);
     },
-    [prefix, tabs, setState],
+    [prefix, tabs, pageHoldsFilter, setState],
   );
 
   const filter = useStableFilter(state.filter);
   const shown = useMemo(() => (state.filter === filter ? state : { ...state, filter }), [state, filter]);
   const setFilter = useCallback<SetListFilter>((next, opts) => update({ filter: next, stored: opts?.stored }), [update]);
-  return { state: shown, update, setFilter };
+  return { state: shown, update, setFilter, adoptions: adoptions.current };
 }

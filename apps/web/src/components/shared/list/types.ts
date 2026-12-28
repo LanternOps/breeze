@@ -124,6 +124,8 @@ export type ListSource<Row, Q> =
       kind: 'static';
       /** Every row: the list sorts and pages them in the browser. */
       rows: Row[];
+      /** The page holds every row on purpose (its read has no pages): no warning in development for a long source. */
+      whole?: true;
       /**
        * Whether a row is in the list for this state: its filter, search and
        * class. The list leaves the others out, counts and pages what is left,

@@ -1,6 +1,6 @@
 import { act, renderHook } from '@testing-library/react';
 import { useEffect } from 'react';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FilterConditionGroup } from '@breeze/shared';
 import { encodeListFilter, parseListHash } from '../list/useListHashState';
 import type { FilterSupport } from './types';
@@ -148,5 +148,30 @@ describe('useListFilterHash', () => {
     const { result } = renderHook(() => useListFilterHash({ legacyKeys, supports }));
     expect(result.current).toMatchObject({ search: 'ab c', filter: null, held: false });
     expect(window.location.hash).toBe('#q=ab%20c');
+  });
+
+  it('replaces filter and search in one write, drops the page and keeps the rest', () => {
+    go('#assets/site/s1&left.sort=name.asc&left.page=3&left.q=old&page=2');
+    const { result } = renderHook(() => useListFilterHash({ hashPrefix: 'left', supports }));
+    const { replace } = result.current;
+    const writes = vi.spyOn(window.history, 'replaceState');
+    act(() => replace({ filter: OPEN, search: 'web' }));
+    expect(writes).toHaveBeenCalledTimes(1);
+    expect(result.current).toMatchObject({ filter: OPEN, search: 'web' });
+    expect(result.current.replace).toBe(replace);
+    expect(window.location.hash).toBe(`#assets/site/s1&left.sort=name.asc&page=2&left.filters=${encodeListFilter(OPEN)}&left.q=web`);
+    act(() => replace({ filter: null, search: '' }));
+    expect(writes).toHaveBeenCalledTimes(2);
+    expect(result.current).toMatchObject({ filter: null, search: '' });
+    expect(window.location.hash).toBe('#assets/site/s1&left.sort=name.asc&page=2');
+    writes.mockRestore();
+  });
+
+  it('replacing lets an unreadable link go', () => {
+    go('#filters=broken&q=x');
+    const { result } = renderHook(() => useListFilterHash({ supports }));
+    act(() => result.current.replace({ filter: null, search: '' }));
+    expect(result.current).toMatchObject({ unreadable: false, held: false, filter: null, search: '' });
+    expect(window.location.hash).toBe('');
   });
 });
