@@ -23,7 +23,7 @@ vi.mock('../../stores/auth', () => ({
 }));
 vi.mock('../../lib/permissions', () => ({
   usePermissions: () => ({ can: (resource: string, action: string) =>
-    ({ 'tickets:write': scopeState.canWriteTickets, 'organizations:write': scopeState.canWriteOrgs })[`${resource}:${action}`] ?? true }),
+    ({ 'tickets:write': scopeState.canWriteTickets, 'organizations:write': scopeState.canWriteOrgs } as Record<string, boolean>)[`${resource}:${action}`] ?? true }),
 }));
 vi.mock('../../stores/orgStore', () => {
   const state = {
